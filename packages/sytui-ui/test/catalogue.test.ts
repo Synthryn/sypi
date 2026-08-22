@@ -81,10 +81,11 @@ describe("@sytui/ui component catalogue", () => {
     expect(childAt(content, 1).props).toMatchObject({
       semantics: { role: "list", name: "command palette results" },
     });
-    expect(childAt(childAt(content, 1), 0).props).toMatchObject({
-      semantics: { role: "listitem", name: "Build" },
-      bindings: [{ commandId: "task.build" }],
-    });
+    const result = childAt(childAt(content, 1), 0);
+    expect(result.props).toMatchObject({ semantics: { role: "listitem", name: "Build" } });
+    expect(result.props.bindings).toEqual(
+      expect.arrayContaining([expect.objectContaining({ commandId: "task.build" })]),
+    );
   });
 
   it("flattens expanded tree branches with separate select and toggle routes", () => {

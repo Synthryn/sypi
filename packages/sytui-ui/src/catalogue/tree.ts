@@ -72,7 +72,7 @@ export const Tree = (props: TreeProps): UIElement => {
             entry,
             selectCommandId,
             toggleCommandId,
-            controller === undefined || activeId === String(entry.item.id),
+            activeId === String(entry.item.id),
             controller !== undefined && activeId === String(entry.item.id),
           ),
         );
@@ -147,7 +147,6 @@ function treeItem(
     ...(hasChildren
       ? [
           createActionBinding({
-            actionId: item.id,
             commandId: item.toggleCommandId ?? defaultToggleCommandId,
             title: `${expanded ? "collapse" : "expand"} ${item.label}`,
             disabled,
@@ -157,7 +156,7 @@ function treeItem(
           ...(navigation ? [] : treeExpansionBindings(item, disabled)),
         ]
       : []),
-    ...(navigation ? treeNavigationBindings(item.id, disabled) : []),
+    ...(navigation ? treeNavigationBindings(disabled) : []),
   ];
   return NativeView(
     cleanProps({
@@ -191,7 +190,6 @@ function treeExpansionBindings(
 ): readonly ReturnType<typeof createActionBinding>[] {
   return [
     createActionBinding({
-      actionId: item.id,
       commandId: item.collapseCommandId ?? "tree.collapse",
       title: `collapse ${item.label}`,
       disabled,
@@ -199,7 +197,6 @@ function treeExpansionBindings(
       pointerRoutes: [],
     }),
     createActionBinding({
-      actionId: item.id,
       commandId: item.expandCommandId ?? "tree.expand",
       title: `expand ${item.label}`,
       disabled,
@@ -210,12 +207,10 @@ function treeExpansionBindings(
 }
 
 function treeNavigationBindings(
-  actionId: UIKey,
   disabled: boolean,
 ): readonly ReturnType<typeof createActionBinding>[] {
   return [
     createActionBinding({
-      actionId,
       commandId: "tree.previous",
       title: "previous tree item",
       disabled,
@@ -223,7 +218,6 @@ function treeNavigationBindings(
       pointerRoutes: [],
     }),
     createActionBinding({
-      actionId,
       commandId: "tree.next",
       title: "next tree item",
       disabled,
@@ -231,7 +225,6 @@ function treeNavigationBindings(
       pointerRoutes: [],
     }),
     createActionBinding({
-      actionId,
       commandId: "tree.first",
       title: "first tree item",
       disabled,
@@ -239,7 +232,6 @@ function treeNavigationBindings(
       pointerRoutes: [],
     }),
     createActionBinding({
-      actionId,
       commandId: "tree.last",
       title: "last tree item",
       disabled,
@@ -247,7 +239,6 @@ function treeNavigationBindings(
       pointerRoutes: [],
     }),
     createActionBinding({
-      actionId,
       commandId: "tree.parent",
       title: "parent tree item",
       disabled,
@@ -255,7 +246,6 @@ function treeNavigationBindings(
       pointerRoutes: [],
     }),
     createActionBinding({
-      actionId,
       commandId: "tree.child",
       title: "child tree item",
       disabled,

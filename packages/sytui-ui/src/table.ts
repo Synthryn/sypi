@@ -9,6 +9,7 @@ import {
 } from "./component-helpers.ts";
 import {
   actionBindings,
+  activeTabIndex,
   cellLayout,
   cleanProps,
   sameKey,
@@ -44,9 +45,12 @@ export const Table = (props: TableProps): UIElement => {
           controller.snapshot,
           rows.map((row) => row.id),
         );
+  const activeIndex = activeTabIndex(rows, selectedId, selection?.activeIndex);
   const header = tableHeader(label, columns, compact);
+  const enabledCount = rows.reduce((count, row) => count + (row.disabled === true ? 0 : 1), 0);
+  const surfaceDisabled = enabledCount === 0 || rest.style?.interaction?.disabled === true;
   const rowChildren = rows.map((row, index) => {
-    const disabled = row.disabled === true;
+    const disabled = surfaceDisabled || row.disabled === true;
     const selected =
       !disabled &&
       (selection?.selectedIndices.includes(index) ??
@@ -75,7 +79,7 @@ export const Table = (props: TableProps): UIElement => {
           mergeLayout(undefined, { direction: compact ? "column" : "row", overflow: "clip" }),
           {
             disabled,
-            focusable: true,
+            focusable: !disabled && index === activeIndex,
           },
         ),
         semantics: withRole(
@@ -83,27 +87,23 @@ export const Table = (props: TableProps): UIElement => {
           "listitem",
           `row ${String(row.id)}`,
         ),
-        bindings: actionBindings(
-          row.commandId ?? rowCommandId,
-          `select row ${String(row.id)}`,
-          disabled,
-          ["Enter", " "],
-          row.id,
-        ),
+        bindings: [
+          ...actionBindings(
+            row.commandId ?? rowCommandId,
+            `select row ${String(row.id)}`,
+            disabled,
+            ["Enter", " "],
+            row.id,
+          ),
+          ...(navigation && enabledCount > 0 && index === activeIndex
+            ? selectionNavigationBindings(label, disabled)
+            : []),
+        ],
       }),
     );
   });
   const selectedRowLabel = selectedTableRowLabel(rows, selection, selectedId);
-  const enabledCount = rows.reduce((count, row) => count + (row.disabled === true ? 0 : 1), 0);
-  const surfaceDisabled = enabledCount === 0 || rest.style?.interaction?.disabled === true;
-  const navigationBindings =
-    bindings === undefined
-      ? navigation && enabledCount > 0
-        ? selectionNavigationBindings(label, surfaceDisabled)
-        : undefined
-      : surfaceDisabled
-        ? disableBindings(bindings)
-        : bindings;
+  const rootBindings = surfaceDisabled ? disableBindings(bindings) : bindings;
   return NativeView(
     cleanProps({
       ...rest,
@@ -115,14 +115,14 @@ export const Table = (props: TableProps): UIElement => {
       ],
       style: mergeInteraction(mergeLayout(rest.style, { direction: "column", overflow: "clip" }), {
         disabled: surfaceDisabled,
-        focusable: rest.style?.interaction?.focusable ?? (navigation && enabledCount > 0),
+        focusable: false,
       }),
       semantics: withRole(
         { ...rest.semantics, value: rest.semantics?.value ?? selectedRowLabel ?? emptyLabel },
         "grid",
         label,
       ),
-      bindings: navigationBindings,
+      bindings: rootBindings,
     }),
   );
 };

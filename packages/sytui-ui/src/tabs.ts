@@ -50,7 +50,7 @@ export const Tabs = (props: TabsProps): UIElement => {
         children: selected ? [selectionMarker(), tabLabel] : tabLabel,
         style: mergeInteraction(
           mergeLayout(undefined, { direction: "row", width: fraction(1), overflow: "clip" }),
-          { disabled, focusable: true },
+          { disabled, focusable: selected },
         ),
         semantics: withRole(
           withTabState({ name: item.label }, selected, disabled),

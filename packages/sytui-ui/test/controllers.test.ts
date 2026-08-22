@@ -298,7 +298,7 @@ describe("@sytui/ui headless controllers", () => {
       ],
     });
     expect(table.props).toMatchObject({ semantics: { role: "grid", value: "job-one" } });
-    expect(table.props.bindings).toEqual(
+    expect(childAt(table, 1).props.bindings).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ commandId: "selection.previous" }),
         expect.objectContaining({ commandId: "selection.next" }),

@@ -9,6 +9,7 @@ import {
 } from "./component-helpers.ts";
 import {
   actionBindings,
+  activeTabIndex,
   cleanProps,
   sameKey,
   selectionNavigationBindings,
@@ -37,19 +38,13 @@ export const List = (props: ListProps): UIElement => {
           controller.snapshot,
           items.map((item) => item.id),
         );
+  const activeIndex = activeTabIndex(items, selectedId, selection?.activeIndex);
   const selectedLabel = selectedItemLabel(items, selection, selectedId);
   const enabledCount = items.reduce((count, item) => count + (item.disabled === true ? 0 : 1), 0);
   const surfaceDisabled = enabledCount === 0 || rest.style?.interaction?.disabled === true;
-  const navigationBindings =
-    bindings === undefined
-      ? navigation && enabledCount > 0
-        ? selectionNavigationBindings(label, surfaceDisabled)
-        : undefined
-      : surfaceDisabled
-        ? disableBindings(bindings)
-        : bindings;
+  const rootBindings = surfaceDisabled ? disableBindings(bindings) : bindings;
   const itemChildren = items.map((item, index) => {
-    const disabled = item.disabled === true;
+    const disabled = surfaceDisabled || item.disabled === true;
     const selected =
       !disabled &&
       (selection?.selectedIndices.includes(index) ??
@@ -66,7 +61,7 @@ export const List = (props: ListProps): UIElement => {
         ],
         style: mergeInteraction(mergeLayout(undefined, { direction: "column", overflow: "clip" }), {
           disabled,
-          focusable: true,
+          focusable: !disabled && index === activeIndex,
         }),
         semantics: withRole(
           withSelection(
@@ -77,13 +72,18 @@ export const List = (props: ListProps): UIElement => {
           "listitem",
           item.label,
         ),
-        bindings: actionBindings(
-          item.commandId ?? "list.select",
-          `select ${item.label}`,
-          disabled,
-          ["Enter", " "],
-          item.id,
-        ),
+        bindings: [
+          ...actionBindings(
+            item.commandId ?? "list.select",
+            `select ${item.label}`,
+            disabled,
+            ["Enter", " "],
+            item.id,
+          ),
+          ...(navigation && enabledCount > 0 && index === activeIndex
+            ? selectionNavigationBindings(label, disabled)
+            : []),
+        ],
       }),
     );
   });
@@ -96,14 +96,14 @@ export const List = (props: ListProps): UIElement => {
       children: [...visibleChildren, ...(children === undefined ? [] : [children])],
       style: mergeInteraction(mergeLayout(rest.style, { direction: "column", overflow: "clip" }), {
         disabled: surfaceDisabled,
-        focusable: rest.style?.interaction?.focusable ?? (navigation && enabledCount > 0),
+        focusable: false,
       }),
       semantics: withRole(
         { ...rest.semantics, value: rest.semantics?.value ?? selectedLabel ?? emptyLabel },
         "list",
         label,
       ),
-      bindings: navigationBindings,
+      bindings: rootBindings,
     }),
   );
 };

@@ -173,8 +173,15 @@ describe("@sytui/ui data widgets", () => {
         layout: { direction: "column", overflow: "clip" },
         interaction: { focusable: true },
       },
-      bindings: [{ commandId: "list.select", pointerRoutes: [{ gesture: "activate" }] }],
     });
+    expect(selectedItem.props.bindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          commandId: "list.select",
+          pointerRoutes: [{ gesture: "activate", button: "primary" }],
+        }),
+      ]),
+    );
     expect(table.props).toMatchObject({ semantics: { role: "grid" } });
     expect(header.children[0]?.props).toMatchObject({
       style: { layout: { width: { kind: "fraction", weight: 1 }, overflow: "clip" } },
@@ -182,8 +189,10 @@ describe("@sytui/ui data widgets", () => {
     expect(selectedRow.props).toMatchObject({
       semantics: { role: "listitem", state: { selected: true } },
       style: { layout: { direction: "row", overflow: "clip" }, interaction: { focusable: true } },
-      bindings: [{ commandId: "table.select" }],
     });
+    expect(selectedRow.props.bindings).toEqual(
+      expect.arrayContaining([expect.objectContaining({ commandId: "table.select" })]),
+    );
   });
 
   it("carries semantic glyph names instead of terminal characters", () => {
