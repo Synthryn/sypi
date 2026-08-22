@@ -75,6 +75,7 @@
     "sytui:errors": "node scripts/sytui/check-errors.mjs",
     "sytui:quality": "node scripts/sytui/check-quality.mjs --check",
     "sytui:quality:test": "node --test scripts/sytui/check-quality.test.mjs",
+    "sytui:package:metadata": "npm --prefix packages/sytui run metadata:check",
     "sytui:package:build": "npm --prefix packages/sytui-spec run build && npm --prefix packages/sytui-core run build && npm --prefix packages/sytui-controllers run build && npm --prefix packages/sytui-extension-sdk run build && npm --prefix packages/sytui-host-node run build && npm --prefix packages/sytui-jsx run build && npm --prefix packages/sytui-primitives run build && npm --prefix packages/sytui-extension-host run build && npm --prefix packages/sytui-ui run build && npm --prefix packages/sytui-testing run build && npm --prefix packages/sytui-vue run build && npm --prefix packages/sytui-react run build && npm --prefix packages/sytui-solid run build && npm --prefix packages/sytui run build",
     "sytui:package:test": "node scripts/run-parallel.mjs sytui:package:test:controllers sytui:package:test:core sytui:package:test:extension-host sytui:package:test:extension-sdk sytui:package:test:host-node sytui:package:test:jsx sytui:package:test:primitives sytui:package:test:react sytui:package:test:solid sytui:package:test:spec sytui:package:test:testing sytui:package:test:ui sytui:package:test:vue sytui:package:test:sytui",
     "sytui:package:test:controllers": "npm --prefix packages/sytui-controllers run test",

@@ -18,6 +18,7 @@ const silentLogger = Object.freeze({
 void test("default gate keeps the full aggregate bounded", () => {
   assert.ok(FAST_GATE_STAGES.includes("sytui:example:runtime:check"));
   assert.ok(FAST_GATE_STAGES.includes("sytui:script:test:fast"));
+  assert.ok(FAST_GATE_STAGES.includes("sytui:package:metadata"));
   assert.equal(FAST_GATE_STAGES.includes("sytui:script:test:rest"), false);
   assert.equal(FAST_GATE_STAGES.includes("sytui:example:check"), false);
   for (const timeoutMs of Object.values(FAST_GATE_STAGE_TIMEOUTS_MS)) {

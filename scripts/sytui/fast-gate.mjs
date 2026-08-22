@@ -9,6 +9,7 @@ const NPM_COMMAND = process.platform === "win32" ? "npm.cmd" : "npm";
 
 export const FAST_GATE_STAGE_DEADLINES = Object.freeze([
   Object.freeze({ name: "sytui:typecheck", timeoutMs: 120_000 }),
+  Object.freeze({ name: "sytui:package:metadata", timeoutMs: 60_000 }),
   Object.freeze({ name: "sytui:package:build", timeoutMs: 180_000 }),
   Object.freeze({ name: "sytui:lint:fast", timeoutMs: 180_000 }),
   Object.freeze({ name: "sytui:format:check", timeoutMs: 120_000 }),
