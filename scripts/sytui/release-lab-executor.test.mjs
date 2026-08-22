@@ -7,6 +7,7 @@ import { test } from "node:test";
 import {
   buildReleaseLabArtifacts,
   consumeRouteAdmissionMarker,
+  executeReleaseLabCase,
   loadReleaseLabCases,
   routeAttestationDigest,
   routeAdmissionNonceDirectory,
@@ -55,7 +56,8 @@ void test("executes a deterministic fail-closed release matrix with per-case evi
           item.status === "conditional" &&
           item.match === true &&
           item.observed.routeObserved === false &&
-          item.observed.physicalClaim === false,
+          item.observed.physicalClaim === false &&
+          item.observed.observation === "skipped",
       ),
   );
 
@@ -98,6 +100,25 @@ void test("executes a deterministic fail-closed release matrix with per-case evi
     assert.equal(unsupported.match, true);
     assert.equal(unsupported.blocker.caseId, id);
   }
+});
+
+void test("does not trust caller-shaped route evidence in a direct case execution", () => {
+  const lab = loadReleaseLabCases();
+  const item = validateReleaseLabCases(lab.cases).cases.find(
+    (candidate) => candidate.id === "terminal-darwin-arm64-pty",
+  );
+  assert.ok(item);
+  const result = executeReleaseLabCase(item, lab.fixtureDigest, lab.cases.executionPolicy, [
+    {
+      architecture: item.architecture,
+      platform: item.platform,
+      route: item.route,
+      status: "available",
+    },
+  ]);
+  assert.equal(result.status, "conditional");
+  assert.equal(result.observed.physicalClaim, false);
+  assert.equal(result.observed.observation, "skipped");
 });
 
 void test("rejects an oracle that would make a physical route claim", () => {

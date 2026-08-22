@@ -1152,7 +1152,6 @@ function finalizeCase(item, evidence, observed, reason, command = null, oracle =
     evidenceDigest: digestJson(completeEvidence),
   };
 }
-
 function executePhysicalRoute(item, fixtureDigest, policy, routeEvidence = []) {
   const evidence = baseEvidence(item, fixtureDigest, policy, routeEvidence);
   const admitted =
@@ -1160,6 +1159,7 @@ function executePhysicalRoute(item, fixtureDigest, policy, routeEvidence = []) {
     routeEvidence.some(
       (candidate) =>
         isRecord(candidate) &&
+        candidate.verification?.status === "verified" &&
         candidate.status === "available" &&
         candidate.platform === item.platform &&
         candidate.architecture === item.architecture &&
@@ -1177,9 +1177,7 @@ function executePhysicalRoute(item, fixtureDigest, policy, routeEvidence = []) {
     coverage: item.coverage,
     coverageObserved: admitted,
     capabilityDisabled: !admitted,
-    observation: admitted
-      ? "authenticated route evidence was bound to this release cell"
-      : "no physical PTY, ConPTY, or multiplexer route was opened",
+    observation: admitted ? "verified" : "skipped",
   };
   const reason = admitted
     ? "authenticated Tier B route evidence was bound to this release cell"
@@ -1191,7 +1189,6 @@ function executePhysicalRoute(item, fixtureDigest, policy, routeEvidence = []) {
     : item.oracle;
   return finalizeCase(item, evidence, observed, reason, null, oracle);
 }
-
 function validateRouteEvidence(value, options, fixtureDigest, testDate) {
   if (!Array.isArray(value)) throw new Error("release lab route evidence must be an array");
   if (value.length === 0) return [];
