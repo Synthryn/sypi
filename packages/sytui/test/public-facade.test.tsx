@@ -1370,7 +1370,7 @@ describe("sytui public facade", () => {
     await app.close();
   });
 
-  it("leaves unsupported focused-input keys unhandled on sync and async routes", async () => {
+  it("routes supported editor keys and leaves unknown keys unhandled", async () => {
     const controller = new TextInputController();
     const app = createApp({
       ...appOptions(new TestInput(), new TestOutput()),
@@ -1391,7 +1391,7 @@ describe("sytui public facade", () => {
         routeGeneration: "1",
         type: "key",
       }),
-    ).toMatchObject({ ok: true, value: { handled: false } });
+    ).toMatchObject({ ok: true, value: { handled: true } });
     await expect(
       app.interaction.dispatchAsync({
         key: "c",

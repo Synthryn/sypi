@@ -77,6 +77,19 @@ function requireSytuiError(value: unknown): SytuiError {
   return value;
 }
 
+function requireInputHandlers(
+  options: ReturnType<typeof createActionInteractionOptions>,
+): Readonly<{
+  readonly onKey: NonNullable<NonNullable<typeof options>["onKey"]>;
+  readonly onText: NonNullable<NonNullable<typeof options>["onText"]>;
+}> {
+  const onKey = options?.onKey;
+  const onText = options?.onText;
+  if (onKey === undefined) throw new Error("input keyboard bridge was not installed");
+  if (onText === undefined) throw new Error("input text bridge was not installed");
+  return { onKey, onText };
+}
+
 describe("public input keyboard bridge", () => {
   it("preserves supported modifier chords and named editing keys", () => {
     const controller = new TextInputController({ value: "abcd" });
@@ -96,8 +109,83 @@ describe("public input keyboard bridge", () => {
     expect(controller.snapshot.cursor).toBe(1);
     expect(onKey(key("left"))).toBe(true);
     expect(controller.snapshot.cursor).toBe(0);
-    expect(onKey(key("up"))).toBe(false);
+    expect(onKey(key("up"))).toBe(true);
     expect(onKey(key("c", ["ctrl"]))).toBe(false);
+  });
+
+  it("routes vertical movement, word editing, and shift selection", () => {
+    const controller = new TextInputController({ value: "one, two 😀three" });
+    const artifacts = artifactsFor(
+      <input
+        id={9n}
+        semantics={{ name: "editor input", role: "textbox" }}
+        style={{ interaction: { focusable: true } }}
+        value={controller.snapshot.value}
+      />,
+    );
+    const onKey = bridge({ nodeId: 9n, controller }, artifacts);
+
+    expect(onKey(key("home"))).toBe(true);
+    expect(onKey(key("right", ["alt"]))).toBe(true);
+    expect(controller.snapshot.cursor).toBe(3);
+    expect(onKey(key("right", ["alt"]))).toBe(true);
+    expect(controller.snapshot.cursor).toBe(4);
+    expect(onKey(key("end"))).toBe(true);
+    expect(onKey(key("backspace", ["alt"]))).toBe(true);
+    expect(controller.snapshot.value).toBe("one, two 😀");
+
+    const selected = new TextInputController({ value: "A😀B" });
+    const selectedArtifacts = artifactsFor(
+      <input
+        id={10n}
+        semantics={{ name: "selection input", role: "textbox" }}
+        style={{ interaction: { focusable: true } }}
+        value={selected.snapshot.value}
+      />,
+    );
+    const selectKey = bridge({ nodeId: 10n, controller: selected }, selectedArtifacts);
+    expect(selectKey(key("home"))).toBe(true);
+    expect(selectKey(key("right", ["shift"]))).toBe(true);
+    expect(selected.snapshot).toMatchObject({ selectionStart: 0, selectionEnd: 1 });
+  });
+
+  it("routes Ctrl and Cmd history shortcuts without duplicating associated text", () => {
+    const controller = new TextInputController();
+    const artifacts = artifactsFor(
+      <input
+        id={11n}
+        semantics={{ name: "history input", role: "textbox" }}
+        style={{ interaction: { focusable: true } }}
+      />,
+    );
+    const options = createActionInteractionOptions(
+      undefined,
+      undefined,
+      undefined,
+      [{ nodeId: 11n, controller }],
+      () => artifacts,
+      () => 11n,
+    );
+    const handlers = requireInputHandlers(options);
+
+    expect(handlers.onKey(key("x"))).toBe(true);
+    expect(controller.snapshot.value).toBe("x");
+    expect(handlers.onKey(key("z", ["ctrl"]))).toBe(true);
+    expect(controller.snapshot.value).toBe("");
+    expect(handlers.onKey(key("z", ["meta", "shift"]))).toBe(true);
+    expect(controller.snapshot.value).toBe("x");
+
+    const associated = { ...key("e"), text: "e\u0301" };
+    expect(handlers.onKey(associated)).toBe(false);
+    expect(
+      handlers.onText({
+        routeGeneration: "1",
+        sourceKeyEvent: associated,
+        text: "e\u0301",
+        type: "text",
+      }),
+    ).toBe(true);
+    expect(controller.snapshot.value).toBe("xe\u0301");
   });
 
   it("maps Enter to a newline only for an explicitly multiline binding", () => {
@@ -128,8 +216,10 @@ describe("public input keyboard bridge", () => {
     );
     expect(multilineKey(key("enter"))).toBe(true);
     expect(multiline.snapshot.value).toBe("\n");
+    expect(multilineKey(key("enter", ["shift"]))).toBe(true);
+    expect(multiline.snapshot.value).toBe("\n\n");
     expect(multilineKey(key("enter", ["ctrl"]))).toBe(false);
-    expect(multiline.snapshot.value).toBe("\n");
+    expect(multiline.snapshot.value).toBe("\n\n");
   });
 
   it("matches controller shortcuts through Kitty base-layout metadata", () => {
