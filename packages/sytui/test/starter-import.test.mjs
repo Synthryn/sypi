@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -28,6 +28,32 @@ const localToolPackages = Object.freeze([
   "node_modules/undici-types",
   `node_modules/@typescript/typescript-${process.platform}-${process.arch}`,
 ]);
+
+async function runWithEof(command, arguments_, options) {
+  const child = spawn(command, arguments_, {
+    ...options,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  let stdout = "";
+  let stderr = "";
+  child.stdout.on("data", (chunk) => {
+    stdout += chunk;
+  });
+  child.stderr.on("data", (chunk) => {
+    stderr += chunk;
+  });
+  child.stdin.end();
+  const timeout = setTimeout(() => child.kill("SIGTERM"), 10_000);
+  const result = await new Promise((_resolve, reject) => {
+    child.on("error", reject);
+    child.on("close", (code, signal) => {
+      clearTimeout(timeout);
+      _resolve({ code, signal });
+    });
+  });
+  assert.equal(result.code, 0, `${command} exited with ${result.code ?? result.signal}: ${stderr}`);
+  return { stderr, stdout };
+}
 
 test("compiled starter subpath exports the deterministic generator", async () => {
   const starter = await import("sytui/starter");
@@ -157,6 +183,12 @@ test("generated app follows the documented offline packed-package runbook", asyn
         maxBuffer: 1_000_000,
       },
     );
+    const started = await runWithEof(
+      "npm",
+      ["--offline", "--cache", cacheDirectory, "run", "start", "--silent"],
+      { cwd: destination },
+    );
+    assert.match(started.stdout, /sytui starter/u);
     assert.equal(existsSync(join(destination, "dist", "app.js")), true);
     assert.equal(existsSync(join(destination, "dist", "main.js")), true);
   } finally {
