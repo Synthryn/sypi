@@ -113,7 +113,7 @@ async function main() {
         if (typeof value !== "function") throw new Error("packed public export is not callable");
       }
       const model = createAgentConsoleModel();
-      const renderer = testRender(model.source, {
+      const renderer = testRender(shiftSceneIds(model.source, 9_000n), {
         actions: model.actions,
         viewport: { columns: 80, rows: 24 },
       });
@@ -128,8 +128,14 @@ async function main() {
       if (!close.ok || model.source.getSnapshot().paletteOpen) {
         throw new Error("packed consumer keyboard dispatch did not close the palette");
       }
+      const dialogButton = renderer.screen.getByRole("button", {
+        name: "open confirmation dialog",
+      });
+      const dialogNodeId = dialogButton.nodeId;
+      if (dialogNodeId === null) throw new Error("packed consumer dialog button was not identified");
       const dialogRegion = renderer.output.interaction.hitRegions.find(
-        (region) => region.targetId === 6n,
+        (region) =>
+          region.ownerId.toString() === dialogNodeId || region.targetId.toString() === dialogNodeId,
       );
       if (dialogRegion === undefined) throw new Error("packed consumer dialog button was not rendered");
       const pointer = await renderer.user.click(
@@ -162,6 +168,25 @@ async function main() {
       });
       if (disposedAppend.ok || disposedAppend.error.code !== "controller-disposed") {
         throw new Error("packed consumer did not expose a typed disposed-controller error");
+      }
+
+      function shiftSceneIds(source, offset) {
+        return {
+          getSnapshot: () => source.getSnapshot(),
+          subscribe: (listener) => source.subscribe(listener),
+          render: (state, context) => shiftElementIds(source.render(state, context), offset),
+          dispose: () => undefined,
+        };
+      }
+
+      function shiftElementIds(element, offset) {
+        const id = element.props.id;
+        const props = typeof id === "bigint" ? { ...element.props, id: id + offset } : element.props;
+        return {
+          ...element,
+          props,
+          children: element.children.map((child) => shiftElementIds(child, offset)),
+        };
       }
     `;
     const probePath = path.join(temporaryDirectory, "probe.mjs");
