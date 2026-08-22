@@ -24,6 +24,7 @@ import {
   type SytuiActionPolicy,
   type SytuiInputBinding,
 } from "./input-binding.ts";
+import { createInputAttachmentManager, createInputAwareSource } from "./input-attachment.ts";
 import {
   combineInterruptCleanupFailure,
   createInterruptCloser,
@@ -45,7 +46,20 @@ export {
   type SytuiError,
 } from "./errors.ts";
 
-export type { SytuiActionHandlers, SytuiActionPolicy, SytuiInputBinding } from "./input-binding.ts";
+export type {
+  SytuiActionHandlers,
+  SytuiActionPolicy,
+  SytuiInputBinding,
+  SytuiTextInputController,
+} from "./input-binding.ts";
+export {
+  attachInput,
+  createInputAttachment,
+  createInputRef,
+  type SytuiInputAttachment,
+  type SytuiInputAttachmentController,
+  type SytuiInputAttachmentOptions,
+} from "./input-attachment.ts";
 export { createThemeProvider, defineTheme, glyph, token } from "./theme.ts";
 export type {
   ThemeColorDepth,
@@ -578,13 +592,15 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
       inputBinding,
       inputBindings: configuredInputBindings,
       render,
-      source,
+      source: configuredSource,
       styleEnvironment,
       theme,
     } = options;
     const { environment, input, interrupts, onRead, output, rawMode, resourceProfile, surfaceId } =
       options.advanced ?? {};
-    const inputBindings = normalizeInputBindings(inputBinding, configuredInputBindings);
+    const explicitInputBindings = normalizeInputBindings(inputBinding, configuredInputBindings);
+    const inputAttachmentManager = createInputAttachmentManager(explicitInputBindings);
+    const source = createInputAwareSource(configuredSource, inputAttachmentManager);
     let latestArtifacts: InputInteractionArtifactSnapshot | null = null;
     const renderParts = splitRenderOptions(render);
     const requestedStyleEnvironment = mergeStyleEnvironments(
@@ -602,8 +618,10 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
       () => resolvedStyleEnvironment,
     );
     const renderRoot: SytuiRenderRoot = (root, context) => {
+      inputAttachmentManager.discover(root);
       const renderedOutput = canonicalRenderRoot(root, context);
       const artifacts = renderedOutput.artifacts ?? null;
+      const inputBindings = inputAttachmentManager.bindings();
       validateInputBindings(inputBindings, artifacts);
       return Object.freeze({
         ...renderedOutput,
@@ -628,7 +646,7 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
       existingInteractionOptions,
       actions,
       actionPolicy,
-      inputBindings,
+      inputAttachmentManager.bindings,
       () => latestArtifacts,
       () => currentInteraction?.snapshot.focusedNodeId ?? null,
     );

@@ -52,10 +52,12 @@ type SytuiControllerDispatchResult =
   | Readonly<{ readonly ok: false; readonly error: SytuiControllerError }>;
 
 /** Structural controller contract that keeps the concrete controller package private. */
-interface SytuiTextInputController {
+export interface SytuiTextInputController {
   readonly snapshot: Readonly<{ readonly focused: boolean }>;
   dispatch(input: SytuiControllerInput): SytuiControllerDispatchResult;
 }
+
+type SytuiInputBindingsSource = readonly SytuiInputBinding[] | (() => readonly SytuiInputBinding[]);
 
 interface SytuiInputAccessibilityNode {
   readonly id: string;
@@ -108,36 +110,34 @@ export function createActionInteractionOptions(
   existing: SytuiInputInteractionOptions | undefined,
   actions: SytuiActionHandlers | undefined,
   actionPolicy: SytuiActionPolicy | undefined,
-  inputBindings: readonly SytuiInputBinding[],
+  inputBindings: SytuiInputBindingsSource,
   getArtifacts: () => SytuiInputInteractionArtifactSnapshot | null,
   getFocusedNodeId: () => bigint | null,
 ): Partial<SytuiInputInteractionOptions> | undefined {
   const resolvedActionPolicy = actionPolicy ?? "strict";
-  if (
-    actions === undefined &&
-    inputBindings.length === 0 &&
-    resolvedActionPolicy === "allow-unmanaged"
-  ) {
+  const getInputBindings =
+    typeof inputBindings === "function"
+      ? inputBindings
+      : (): readonly SytuiInputBinding[] => inputBindings;
+  const hasInputBindings = typeof inputBindings === "function" || inputBindings.length > 0;
+  if (actions === undefined && !hasInputBindings && resolvedActionPolicy === "allow-unmanaged") {
     return existing;
   }
   const options: MutablePartial<SytuiInputInteractionOptions> = {
     ...existing,
   };
-  if (
-    actions !== undefined ||
-    inputBindings.length > 0 ||
-    resolvedActionPolicy !== "allow-unmanaged"
-  ) {
+  if (actions !== undefined || hasInputBindings || resolvedActionPolicy !== "allow-unmanaged") {
     options.onCommandAsync = async (invocation) => {
       const artifacts = getArtifacts();
       const context = actionContext(invocation, artifacts);
+      const bindings = getInputBindings();
       const handler =
         actions === undefined
           ? undefined
           : (actions[context.commandId] ?? actions[invocation.commandId]);
       const binding =
         context.commandId === "input.focus"
-          ? inputBindingForNode(inputBindings, context.nodeId)
+          ? inputBindingForNode(bindings, context.nodeId)
           : undefined;
       const canFocusBinding = binding !== undefined && isTextInputTarget(artifacts, context.nodeId);
       if (existing?.onCommandAsync !== undefined) {
@@ -147,7 +147,7 @@ export function createActionInteractionOptions(
       }
       if (typeof handler === "function") {
         await handler(context);
-      } else if (inputBindings.length > 0 && canFocusBinding) {
+      } else if (bindings.length > 0 && canFocusBinding) {
         if (binding === undefined) return;
         dispatchInputController(binding.controller, {
           kind: "command",
@@ -158,11 +158,11 @@ export function createActionInteractionOptions(
       }
     };
   }
-  if (inputBindings.length > 0) {
+  if (hasInputBindings) {
     addInputBindingInteractionOptions(
       options,
       existing,
-      inputBindings,
+      getInputBindings,
       getArtifacts,
       getFocusedNodeId,
     );
@@ -173,13 +173,13 @@ export function createActionInteractionOptions(
 function addInputBindingInteractionOptions(
   options: MutablePartial<SytuiInputInteractionOptions>,
   existing: SytuiInputInteractionOptions | undefined,
-  inputBindings: readonly SytuiInputBinding[],
+  getInputBindings: () => readonly SytuiInputBinding[],
   getArtifacts: () => SytuiInputInteractionArtifactSnapshot | null,
   getFocusedNodeId: () => bigint | null,
 ): void {
   const keyBindings = new WeakMap<SytuiInputKeyEvent, SytuiInputBinding>();
   options.onKey = (event) => {
-    const binding = focusedInputBinding(inputBindings, getArtifacts(), getFocusedNodeId());
+    const binding = focusedInputBinding(getInputBindings(), getArtifacts(), getFocusedNodeId());
     if (binding !== undefined) keyBindings.set(event, binding);
     const existingResult = existing?.onKey?.(event);
     if (existingResult === true) return true;
@@ -194,7 +194,7 @@ function addInputBindingInteractionOptions(
   options.onText = (event) => {
     const binding =
       (event.sourceKeyEvent === undefined ? undefined : keyBindings.get(event.sourceKeyEvent)) ??
-      focusedInputBinding(inputBindings, getArtifacts(), getFocusedNodeId());
+      focusedInputBinding(getInputBindings(), getArtifacts(), getFocusedNodeId());
     const existingResult = existing?.onText?.(event);
     return (
       existingResult === true ||
@@ -207,7 +207,7 @@ function addInputBindingInteractionOptions(
     );
   };
   options.onPaste = (event) => {
-    const binding = focusedInputBinding(inputBindings, getArtifacts(), getFocusedNodeId());
+    const binding = focusedInputBinding(getInputBindings(), getArtifacts(), getFocusedNodeId());
     const existingResult = existing?.onPaste?.(event);
     return (
       existingResult === true ||
@@ -223,7 +223,7 @@ function addInputBindingInteractionOptions(
     options.onTextAsync = async (event) => {
       const binding =
         (event.sourceKeyEvent === undefined ? undefined : keyBindings.get(event.sourceKeyEvent)) ??
-        focusedInputBinding(inputBindings, getArtifacts(), getFocusedNodeId());
+        focusedInputBinding(getInputBindings(), getArtifacts(), getFocusedNodeId());
       const existingResult = await existing.onTextAsync?.(event);
       return (
         existingResult === true ||
@@ -238,7 +238,7 @@ function addInputBindingInteractionOptions(
   }
   if (existing?.onPasteAsync !== undefined) {
     options.onPasteAsync = async (event) => {
-      const binding = focusedInputBinding(inputBindings, getArtifacts(), getFocusedNodeId());
+      const binding = focusedInputBinding(getInputBindings(), getArtifacts(), getFocusedNodeId());
       const existingResult = await existing.onPasteAsync?.(event);
       return (
         existingResult === true ||
@@ -253,7 +253,7 @@ function addInputBindingInteractionOptions(
   }
   if (existing?.onKeyAsync !== undefined || existing?.onTextAsync !== undefined) {
     options.onKeyAsync = async (event) => {
-      const binding = focusedInputBinding(inputBindings, getArtifacts(), getFocusedNodeId());
+      const binding = focusedInputBinding(getInputBindings(), getArtifacts(), getFocusedNodeId());
       if (binding !== undefined) keyBindings.set(event, binding);
       const existingResult =
         existing.onKeyAsync === undefined

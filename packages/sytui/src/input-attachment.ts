@@ -1,0 +1,277 @@
+import type { AppSource, UIElement } from "./public-types.ts";
+import {
+  normalizeInputBindings,
+  type SytuiInputBinding,
+  type SytuiTextInputController,
+} from "./input-binding.ts";
+
+const ATTACHMENT_NODE_ID_START = 9_223_372_036_854_775_808n;
+const MAX_SCENE_NODE_ID = 18_446_744_073_709_551_615n;
+
+/** Controller contract required by the facade-owned attachment lifecycle. */
+export interface SytuiInputAttachmentController extends SytuiTextInputController {
+  subscribe(listener: () => void): () => void;
+}
+
+/** Options for a controller attachment created by the high-level facade. */
+export interface SytuiInputAttachmentOptions {
+  /** Set when the attached surface accepts newline insertion. */
+  readonly multiline?: boolean;
+}
+
+/**
+ * An app-local reference that gives one public input controller a stable
+ * rendered identity without asking the caller to author a numeric scene ID.
+ */
+export interface SytuiInputAttachment {
+  readonly controller: SytuiInputAttachmentController;
+  readonly multiline?: boolean;
+  attach(element: UIElement): UIElement;
+}
+
+interface AttachmentRecord {
+  readonly attachment: SytuiInputAttachment;
+  readonly controller: SytuiInputAttachmentController;
+  readonly nodeId: bigint;
+  readonly multiline: boolean | undefined;
+}
+
+const attachmentByElement = new WeakMap<UIElement, AttachmentRecord>();
+const recordByAttachment = new WeakMap<SytuiInputAttachment, AttachmentRecord>();
+let nextAttachmentNodeId = ATTACHMENT_NODE_ID_START;
+
+/** Create a facade-owned reference for one controlled Input or Editor. */
+export function createInputAttachment(
+  controller: SytuiInputAttachmentController,
+  options: SytuiInputAttachmentOptions = {},
+): SytuiInputAttachment {
+  const nodeId = allocateAttachmentNodeId();
+  let attachment: SytuiInputAttachment;
+  const record: AttachmentRecord = {
+    get attachment(): SytuiInputAttachment {
+      return attachment;
+    },
+    controller,
+    nodeId,
+    multiline: options.multiline,
+  };
+  attachment = Object.freeze({
+    controller,
+    ...(options.multiline === undefined ? {} : { multiline: options.multiline }),
+    attach: (element: UIElement): UIElement => attachElement(element, record),
+  });
+  recordByAttachment.set(attachment, record);
+  return attachment;
+}
+
+/** Familiar ref spelling for callers that prefer React-style terminology. */
+export const createInputRef = createInputAttachment;
+
+/** Attach a facade-owned input reference without manually editing scene IDs. */
+export function attachInput(element: UIElement, attachment: SytuiInputAttachment): UIElement {
+  const record = recordByAttachment.get(attachment);
+  if (record === undefined) {
+    throw new TypeError("input attachment must be created by createInputAttachment");
+  }
+  return attachElement(element, record);
+}
+
+function attachElement(element: UIElement, record: AttachmentRecord): UIElement {
+  if (element.kind !== "input") {
+    throw new TypeError("input attachments can only be attached to Input or Editor elements");
+  }
+  if (element.props.id !== undefined) {
+    throw new TypeError("input attachments own the scene ID; remove id from the input element");
+  }
+  const attached = Object.freeze({
+    ...element,
+    props: Object.freeze({ ...element.props, id: record.nodeId }),
+  });
+  attachmentByElement.set(attached, record);
+  return attached;
+}
+
+function allocateAttachmentNodeId(): bigint {
+  if (nextAttachmentNodeId > MAX_SCENE_NODE_ID) {
+    throw new RangeError("the facade input attachment ID budget is exhausted");
+  }
+  const allocated = nextAttachmentNodeId;
+  nextAttachmentNodeId += 1n;
+  return allocated;
+}
+
+/** Find all facade-owned input references retained by one rendered element tree. */
+export function collectInputAttachments(root: UIElement): readonly SytuiInputBinding[] {
+  const bindings: SytuiInputBinding[] = [];
+  const visited = new Set<UIElement>();
+  visit(root, bindings, visited, 0);
+  return Object.freeze(bindings);
+}
+
+function visit(
+  element: UIElement,
+  bindings: SytuiInputBinding[],
+  visited: Set<UIElement>,
+  depth: number,
+): void {
+  if (depth > 256 || visited.has(element)) return;
+  visited.add(element);
+  const record = attachmentByElement.get(element);
+  if (record !== undefined) {
+    bindings.push({
+      nodeId: record.nodeId,
+      controller: record.controller,
+      ...(record.multiline === undefined
+        ? element.props.multiline === true
+          ? { multiline: true }
+          : {}
+        : { multiline: record.multiline }),
+    });
+  }
+  for (const child of element.children) visit(child, bindings, visited, depth + 1);
+}
+
+/**
+ * Tracks discovered attachments and subscribes them to facade invalidation.
+ * Explicit numeric bindings remain in the same registry for advanced users.
+ */
+export interface SytuiInputAttachmentManager {
+  readonly bindings: () => readonly SytuiInputBinding[];
+  readonly discover: (root: UIElement) => void;
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly dispose: () => void;
+}
+
+export function createInputAttachmentManager(
+  explicitBindings: readonly SytuiInputBinding[],
+): SytuiInputAttachmentManager {
+  let currentBindings = explicitBindings;
+  let currentAttachments = new Map<SytuiInputAttachment, AttachmentRecord>();
+  const controllerUnsubscribers = new Map<SytuiInputAttachment, () => void>();
+  const listeners = new Set<() => void>();
+  let disposed = false;
+
+  const manager: SytuiInputAttachmentManager = {
+    bindings: (): readonly SytuiInputBinding[] => currentBindings,
+    discover: (root): void => {
+      if (disposed) return;
+      const nextRecords = recordsForRoot(root);
+      const nextBindings = normalizeInputBindings(
+        undefined,
+        Object.freeze([
+          ...explicitBindings,
+          ...[...nextRecords.values()].map((record) => bindingForRecord(record)),
+        ]),
+      );
+      for (const [attachment, unsubscribe] of controllerUnsubscribers) {
+        if (nextRecords.has(attachment)) continue;
+        unsubscribe();
+        controllerUnsubscribers.delete(attachment);
+      }
+      for (const [attachment, record] of nextRecords) {
+        if (currentAttachments.has(attachment)) continue;
+        const unsubscribe = record.controller.subscribe(() => notify());
+        controllerUnsubscribers.set(attachment, unsubscribe);
+      }
+      currentAttachments = nextRecords;
+      currentBindings = nextBindings;
+    },
+    subscribe: (listener): (() => void) => {
+      if (disposed) return () => undefined;
+      listeners.add(listener);
+      let subscribed = true;
+      return (): void => {
+        if (!subscribed) return;
+        subscribed = false;
+        listeners.delete(listener);
+      };
+    },
+    dispose: (): void => {
+      if (disposed) return;
+      disposed = true;
+      for (const unsubscribe of controllerUnsubscribers.values()) unsubscribe();
+      controllerUnsubscribers.clear();
+      currentAttachments = new Map();
+      currentBindings = explicitBindings;
+      listeners.clear();
+    },
+  };
+
+  function notify(): void {
+    if (disposed) return;
+    for (const listener of new Set(listeners)) listener();
+  }
+
+  return Object.freeze(manager);
+}
+
+function recordsForRoot(root: UIElement): Map<SytuiInputAttachment, AttachmentRecord> {
+  const records = new Map<SytuiInputAttachment, AttachmentRecord>();
+  const visited = new Set<UIElement>();
+  collectRecords(root, records, visited, 0);
+  return records;
+}
+
+function collectRecords(
+  element: UIElement,
+  records: Map<SytuiInputAttachment, AttachmentRecord>,
+  visited: Set<UIElement>,
+  depth: number,
+): void {
+  if (depth > 256 || visited.has(element)) return;
+  visited.add(element);
+  const record = attachmentByElement.get(element);
+  if (record !== undefined) records.set(record.attachment, record);
+  for (const child of element.children) collectRecords(child, records, visited, depth + 1);
+}
+
+function bindingForRecord(record: AttachmentRecord): SytuiInputBinding {
+  return {
+    nodeId: record.nodeId,
+    controller: record.controller,
+    ...(record.multiline === undefined ? {} : { multiline: record.multiline }),
+  };
+}
+
+/** Wrap a source so discovered controllers invalidate it without manual subscriptions. */
+export function createInputAwareSource<State>(
+  source: AppSource<State>,
+  manager: SytuiInputAttachmentManager,
+): AppSource<State> {
+  let disposed = false;
+  const listeners = new Set<() => void>();
+  const unsubscribeManager = manager.subscribe(() => {
+    for (const listener of new Set(listeners)) listener();
+  });
+  return Object.freeze({
+    getSnapshot: (): State => source.getSnapshot(),
+    render: (state: State, context?: Parameters<AppSource<State>["render"]>[1]): UIElement =>
+      source.render(state, context),
+    subscribe: (listener: () => void): (() => void) => {
+      if (disposed) return () => undefined;
+      listeners.add(listener);
+      let unsubscribeSource: (() => void) | undefined;
+      try {
+        unsubscribeSource = source.subscribe(listener);
+      } catch (cause: unknown) {
+        listeners.delete(listener);
+        throw cause;
+      }
+      let subscribed = true;
+      return (): void => {
+        if (!subscribed) return;
+        subscribed = false;
+        listeners.delete(listener);
+        unsubscribeSource?.();
+      };
+    },
+    dispose: (): void => {
+      if (disposed) return;
+      disposed = true;
+      unsubscribeManager();
+      manager.dispose();
+      listeners.clear();
+      source.dispose();
+    },
+  });
+}

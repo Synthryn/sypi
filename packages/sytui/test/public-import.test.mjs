@@ -27,8 +27,11 @@ test("compiled facade entrypoint exposes the application lifecycle", () => {
   assert.deepEqual(Object.keys(facade).toSorted(), [
     "DEFAULT_RESOURCE_PROFILE",
     "SytuiAppError",
+    "attachInput",
     "createApp",
     "createAppSource",
+    "createInputAttachment",
+    "createInputRef",
     "createSytuiApp",
     "createSytuiRenderRoot",
     "createThemeProvider",
