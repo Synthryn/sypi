@@ -5,6 +5,8 @@ import {
   CommandPalette,
   Inspector,
   ResponsiveShell,
+  Radio,
+  Switch,
   Text,
   type ButtonProps,
   type BoxProps,
@@ -23,6 +25,8 @@ import {
   type UIStyle,
   type InspectorItem,
   type InspectorProps,
+  type RadioProps,
+  type SwitchProps,
 } from "../src/index.ts";
 describe("@sytui/ui public authoring types", () => {
   it("exposes the shared child, key, style, and interaction contracts", () => {
@@ -67,6 +71,16 @@ describe("@sytui/ui public authoring types", () => {
     };
 
     expect(Inspector(props).kind).toBe("view");
+  });
+
+  it("exposes the contract-safe radio and switch controls", () => {
+    const radio: RadioProps = { label: "Fast", selected: true };
+    const switchControl: SwitchProps = { label: "Notifications", checked: true };
+    const radioElement = Radio(radio);
+    const switchElement = Switch(switchControl);
+
+    expect(radioElement.props.semantics).toMatchObject({ role: "checkbox" });
+    expect(switchElement.props.semantics).toMatchObject({ role: "checkbox" });
   });
 
   it("rejects misspelled public props without closing raw runtime records", () => {
