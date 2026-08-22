@@ -337,7 +337,7 @@ process.stdout.write(\`sytui-pack: \${packageNames.length} clean consumer roots 
         compilerOptions: {
           exactOptionalPropertyTypes: true,
           forceConsistentCasingInFileNames: true,
-          lib: ["ES2024"],
+          lib: ["ES2024", "DOM", "DOM.Iterable"],
           module: "NodeNext",
           moduleResolution: "NodeNext",
           noEmit: true,

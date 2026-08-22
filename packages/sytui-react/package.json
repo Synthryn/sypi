@@ -30,11 +30,11 @@
     "test": "npm run build && vitest run --config vitest.config.ts && node --test test/public-import.test.mjs"
   },
   "dependencies": {
+    "@sytui/core": "0.0.0",
     "@sytui/jsx": "0.0.0",
     "@sytui/spec": "0.0.0"
   },
   "devDependencies": {
-    "@sytui/core": "0.0.0",
     "@sytui/vue": "0.0.0",
     "@types/react": "19.2.18",
     "@types/react-reconciler": "0.33.0",
