@@ -92,7 +92,10 @@ describe("@sytui/ui overlays and editing", () => {
           interaction: { focusable: true, disabled: false },
         },
         bindings: [
-          { commandId: "editor.focus" },
+          {
+            commandId: "editor.focus",
+            keyboardRoutes: [{ keys: ["Control+Enter"] }],
+          },
           { commandId: "editor.save", keyboardRoutes: [{ keys: ["Control+S"] }] },
           { commandId: "editor.cancel", keyboardRoutes: [{ keys: ["Escape"] }] },
         ],

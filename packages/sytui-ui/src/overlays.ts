@@ -117,7 +117,7 @@ export const Editor = (props: EditorProps): UIElement => {
       ),
       bindings:
         bindings === undefined
-          ? editorBindings(saveCommandId, cancelCommandId, disabled)
+          ? multilineEditorBindings(saveCommandId, cancelCommandId, disabled)
           : disabled
             ? disableBindings(bindings)
             : bindings,
@@ -126,3 +126,20 @@ export const Editor = (props: EditorProps): UIElement => {
 };
 
 export type { EditorProps, PopoverProps };
+
+function multilineEditorBindings(
+  saveCommandId: string,
+  cancelCommandId: string,
+  disabled: boolean,
+): ReturnType<typeof editorBindings> {
+  return Object.freeze(
+    editorBindings(saveCommandId, cancelCommandId, disabled).map((binding) =>
+      binding.commandId === "editor.focus"
+        ? Object.freeze({
+            ...binding,
+            keyboardRoutes: Object.freeze([{ keys: Object.freeze(["Control+Enter"]) }]),
+          })
+        : binding,
+    ),
+  );
+}

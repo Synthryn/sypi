@@ -67,6 +67,7 @@ export const Text = (props: TextProps): UIElement => {
 
 export const Input = (props: InputProps): UIElement => {
   const { label = "input", disabled = false, controller, ...rest } = props;
+  const multiline = rest.multiline === true;
   const value = controller?.snapshot.value ?? rest.value;
   const cursor = controller?.snapshot.cursor ?? rest.cursor;
   const selectionStart = controller?.snapshot.selectionStart ?? rest.selectionStart;
@@ -78,6 +79,7 @@ export const Input = (props: InputProps): UIElement => {
       selectionStart,
       selectionEnd,
       value,
+      multiline,
       style: mergeInteraction(rest.style, { disabled, focusable: true }),
       semantics: withRole(
         withValue(withDisabled(rest.semantics, disabled), value),
@@ -86,7 +88,9 @@ export const Input = (props: InputProps): UIElement => {
       ),
       bindings:
         rest.bindings === undefined
-          ? actionBindings("input.focus", "focus input", disabled, ["Enter"])
+          ? actionBindings("input.focus", "focus input", disabled, [
+              multiline ? "Control+Enter" : "Enter",
+            ])
           : disabled
             ? disableBindings(rest.bindings)
             : rest.bindings,

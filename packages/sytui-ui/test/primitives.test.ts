@@ -52,6 +52,34 @@ describe("@sytui/ui primitive bindings", () => {
     });
   });
 
+  it("keeps multiline input Enter available for newline insertion", async () => {
+    const input = Input({ id: "multiline", label: "Notes", multiline: true });
+
+    expect(input.props).toMatchObject({
+      multiline: true,
+      bindings: [
+        {
+          commandId: "input.focus",
+          keyboardRoutes: [{ keys: ["Control+Enter"] }],
+        },
+      ],
+    });
+
+    const scene = projectUi(input);
+    const registry = createActionRegistry();
+    expect(registry.register("input.focus", () => undefined)).toMatchObject({ ok: true });
+    const node = nodeForCommand(scene, "input.focus");
+    await expect(
+      registry.dispatch(scene, node.id, { kind: "keyboard", key: "Enter" }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "action-not-found" } });
+    await expect(
+      registry.dispatch(scene, node.id, {
+        kind: "keyboard",
+        key: "Control+Enter",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { commandId: "input.focus" } });
+  });
+
   it("creates an immutable paired binding for third-party primitives", () => {
     const binding = createActionBinding({
       commandId: "document.open",
