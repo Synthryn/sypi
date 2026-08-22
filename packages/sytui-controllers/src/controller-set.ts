@@ -19,35 +19,71 @@ export type ControllerSetMap = Readonly<Record<string, Controller<ControllerSnap
 
 export type ControllerSetListener = (name: string, snapshot: ControllerSnapshot) => void;
 
+function releaseSubscriptions(
+  unsubscribers: readonly (() => void)[],
+  operation: string,
+): ControllerError | null {
+  let failureResult: ControllerError | null = null;
+  for (const unsubscribe of unsubscribers) {
+    try {
+      unsubscribe();
+    } catch (cause: unknown) {
+      failureResult ??= errorRecord(
+        "controller-listener-failed",
+        operation,
+        ["a non-throwing subscription cleanup callback"],
+        [describeCause(cause)],
+        "repair the controller subscription cleanup before disposing again",
+      );
+    }
+  }
+  return failureResult;
+}
+
 export class ControllerSet<Controllers extends ControllerSetMap = ControllerSetMap> {
   readonly #controllers: Controllers;
   readonly #listeners = new Set<ControllerSetListener>();
   readonly #unsubscribers: (() => void)[] = [];
   #listenerFailure: ControllerError | null = null;
+  #disposeFailure: ControllerError | null = null;
   #disposed = false;
 
   constructor(controllers: Controllers) {
     this.#controllers = controllers;
-    for (const [name, controller] of Object.entries(controllers)) {
-      this.#unsubscribers.push(
-        controller.subscribe((snapshot) => {
-          const listeners = [...this.#listeners];
-          for (const listener of listeners) {
-            try {
-              listener(name, snapshot);
-            } catch (cause: unknown) {
-              this.#listenerFailure ??= errorRecord(
-                "controller-listener-failed",
-                "controller-set.notify",
-                ["a non-throwing subscriber"],
-                [describeCause(cause)],
-                "repair or remove the subscriber before dispatching again",
-              );
-              this.#listeners.delete(listener);
+    try {
+      for (const [name, controller] of Object.entries(controllers)) {
+        this.#unsubscribers.push(
+          controller.subscribe((snapshot) => {
+            const listeners = [...this.#listeners];
+            for (const listener of listeners) {
+              try {
+                listener(name, snapshot);
+              } catch (cause: unknown) {
+                this.#listenerFailure ??= errorRecord(
+                  "controller-listener-failed",
+                  "controller-set.notify",
+                  ["a non-throwing subscriber"],
+                  [describeCause(cause)],
+                  "repair or remove the subscriber before dispatching again",
+                );
+                this.#listeners.delete(listener);
+              }
             }
-          }
-        }),
+          }),
+        );
+      }
+    } catch (cause: unknown) {
+      const rollbackFailure = releaseSubscriptions(
+        this.#unsubscribers.splice(0),
+        "controller-set.setup",
       );
+      if (rollbackFailure !== null) {
+        throw new Error(
+          `controller set subscription setup and rollback failed (${rollbackFailure.received.join(",")})`,
+          { cause },
+        );
+      }
+      throw cause;
     }
   }
 
@@ -104,10 +140,24 @@ export class ControllerSet<Controllers extends ControllerSetMap = ControllerSetM
   }
 
   dispose(): ControllerResult<null> {
-    if (this.#disposed) return success(null);
+    if (this.#disposed) {
+      return this.#disposeFailure === null ? success(null) : failure(this.#disposeFailure);
+    }
     this.#disposed = true;
-    for (const unsubscribe of this.#unsubscribers.splice(0)) unsubscribe();
-    this.#listeners.clear();
+    let cleanupFailure: ControllerError | null = null;
+    try {
+      cleanupFailure = releaseSubscriptions(
+        this.#unsubscribers.splice(0),
+        "controller-set.dispose",
+      );
+    } finally {
+      this.#listeners.clear();
+    }
+    if (cleanupFailure !== null) {
+      this.#disposeFailure = cleanupFailure;
+      this.#listenerFailure ??= cleanupFailure;
+      return failure(cleanupFailure);
+    }
     return success(null);
   }
 }

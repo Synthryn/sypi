@@ -1,7 +1,77 @@
 import { describe, expect, it } from "vitest";
 
-import { ControllerSet, TextInputController, TabsController } from "../src/index.ts";
 import { MAX_CONTROLLER_LISTENERS } from "../src/shared.ts";
+
+import {
+  ControllerSet,
+  TextInputController,
+  TabsController,
+  type Controller,
+  type ControllerListener,
+  type ControllerSnapshot,
+} from "../src/index.ts";
+
+interface TestController extends Controller<ControllerSnapshot> {
+  readonly subscribeCalls: number;
+  readonly unsubscribeCalls: number;
+  emit(): void;
+}
+
+function createTestController(
+  options: {
+    readonly throwOnSubscribe?: boolean;
+    readonly throwOnUnsubscribe?: boolean;
+  } = {},
+): TestController {
+  let snapshot: ControllerSnapshot = Object.freeze({ revision: 0n, status: "active" });
+  const listeners = new Set<ControllerListener<ControllerSnapshot>>();
+  let subscribeCalls = 0;
+  let unsubscribeCalls = 0;
+  return {
+    get snapshot() {
+      return snapshot;
+    },
+    listenerFailure: null,
+    get subscribeCalls() {
+      return subscribeCalls;
+    },
+    get unsubscribeCalls() {
+      return unsubscribeCalls;
+    },
+    subscribe(listener) {
+      subscribeCalls += 1;
+      if (options.throwOnSubscribe === true) throw new Error("subscribe failed");
+      listeners.add(listener);
+      let subscribed = true;
+      return () => {
+        if (!subscribed) return;
+        subscribed = false;
+        unsubscribeCalls += 1;
+        if (options.throwOnUnsubscribe === true) throw new Error("unsubscribe failed");
+        listeners.delete(listener);
+      };
+    },
+    dispatch(input) {
+      void input;
+      return {
+        ok: true,
+        value: {
+          commandId: "test.dispatch",
+          changed: false,
+          activated: false,
+          snapshot,
+        },
+      };
+    },
+    dispose() {
+      return { ok: true, value: null };
+    },
+    emit() {
+      snapshot = Object.freeze({ revision: snapshot.revision + 1n, status: "active" });
+      for (const listener of listeners) listener(snapshot);
+    },
+  };
+}
 
 describe("ControllerSet", () => {
   it("fans out named snapshots and dispatches without manual subscriptions", () => {
@@ -53,6 +123,40 @@ describe("ControllerSet", () => {
     );
     expect(input.snapshot.value).toBe("a");
     expect(set.dispose()).toMatchObject({ ok: true });
+  });
+
+  it("rolls back acquired subscriptions when setup fails", () => {
+    const first = createTestController();
+    const failing = createTestController({ throwOnSubscribe: true });
+
+    expect(() => new ControllerSet({ first, failing })).toThrow("subscribe failed");
+    expect(first.subscribeCalls).toBe(1);
+    expect(first.unsubscribeCalls).toBe(1);
+    expect(failing.subscribeCalls).toBe(1);
+  });
+
+  it("attempts every cleanup and clears listeners when an unsubscriber throws", () => {
+    const throwing = createTestController({ throwOnUnsubscribe: true });
+    const healthy = createTestController();
+    const set = new ControllerSet({ throwing, healthy });
+    const events: string[] = [];
+    set.subscribe((name) => events.push(name));
+
+    expect(set.dispose()).toMatchObject({
+      ok: false,
+      error: { code: "controller-listener-failed", operation: "controller-set.dispose" },
+    });
+    expect(throwing.unsubscribeCalls).toBe(1);
+    expect(healthy.unsubscribeCalls).toBe(1);
+    expect(set.listenerFailure).toMatchObject({ operation: "controller-set.dispose" });
+
+    throwing.emit();
+    healthy.emit();
+    expect(events).toEqual([]);
+    expect(set.dispose()).toMatchObject({
+      ok: false,
+      error: { code: "controller-listener-failed", operation: "controller-set.dispose" },
+    });
   });
 
   it("removes throwing listeners and keeps healthy listeners on current and future updates", () => {
