@@ -73,6 +73,23 @@ describe("SyTUI content surfaces", () => {
     expect(controller.snapshot.metrics.resets).toBe(1);
   });
 
+  it("retains parser work for growing source revisions", () => {
+    const controller = new MarkdownController();
+    let source = "";
+    for (const chunk of ["# title\n", "\n", "body ", "continues\n"]) {
+      source += chunk;
+      controller.setSource(source);
+    }
+
+    expect(controller.snapshot.source).toBe(source);
+    expect(controller.snapshot.blocks.map((block) => block.source)).toEqual([
+      "title",
+      "body continues",
+    ]);
+    expect(controller.snapshot.metrics.parsedCharacters).toBe(source.length);
+    expect(controller.snapshot.metrics.resets).toBe(0);
+  });
+
   it("renders source revisions without retaining stale blocks", () => {
     const controller = new MarkdownController();
     const first = Markdown({ controller, source: "# first\n\nold body" });
@@ -109,6 +126,42 @@ describe("SyTUI content surfaces", () => {
     expect(controller.snapshot.metrics.parsedCharacters).toBe("first line\n".length);
     expect(controller.snapshot.metrics.resets).toBe(0);
     expect(textOf(surface)).toContain("first line");
+  });
+
+  it("retains parser work when growing chunk arrays are recreated", () => {
+    const controller = new MarkdownController();
+    const chunks: string[] = [];
+    const sourceChunks = ["# title\n", "\n", "body ", "continues\n"];
+
+    for (const chunk of sourceChunks) {
+      chunks.push(chunk);
+      controller.setChunks([...chunks]);
+    }
+
+    const snapshot = controller.snapshot;
+    expect(snapshot.source).toBe(sourceChunks.join(""));
+    expect(snapshot.blocks.map((block) => block.source)).toEqual(["title", "body continues"]);
+    expect(snapshot.metrics.parsedCharacters).toBe(snapshot.source.length);
+    expect(snapshot.metrics.resets).toBe(0);
+  });
+
+  it("resets chunk input when a recreated list changes its retained prefix", () => {
+    const controller = new MarkdownController();
+    controller.setChunks(["first\n"]);
+    controller.setChunks(["second\n"]);
+
+    expect(controller.snapshot.blocks.map((block) => block.source)).toEqual(["second"]);
+    expect(controller.snapshot.metrics.resets).toBe(1);
+  });
+
+  it("accepts recreated chunk lists with a changed boundary", () => {
+    const controller = new MarkdownController();
+    controller.setChunks(["first"]);
+    controller.setChunks(["fi", "rst\nnext"]);
+
+    expect(controller.snapshot.source).toBe("first\nnext");
+    expect(controller.snapshot.blocks.map((block) => block.source)).toEqual(["first", "next"]);
+    expect(controller.snapshot.metrics.resets).toBe(0);
   });
 
   it("keeps fenced code bounded and semantically named", () => {

@@ -16,9 +16,9 @@ export const MAX_CODE_BLOCK_LINES = 4_096;
 export const MAX_MARKDOWN_LABEL_LENGTH = 4_096;
 
 export interface MarkdownProps extends UICommonProps {
-  /** Complete text for a replacement revision; use a controller's append API for streams. */
+  /** Complete text for a replacement revision, or a growing prefix for a stream. */
   readonly source?: string;
-  /** Append-only chunks; reuse the array identity with a controller for incremental revisions. */
+  /** Append-only chunks; growing lists are accepted when their retained prefix is unchanged. */
   readonly chunks?: readonly string[];
   /** App-local retained parser for append-only streaming revisions. */
   readonly controller?: MarkdownController;
@@ -157,6 +157,7 @@ export class MarkdownController {
   private snapshotValue: MarkdownControllerSnapshot | undefined;
   private chunksInputValue: readonly string[] | undefined;
   private consumedChunksValue = 0;
+  private consumedChunkOffsetValue = 0;
 
   get snapshot(): MarkdownControllerSnapshot {
     if (this.snapshotValue !== undefined) return this.snapshotValue;
@@ -197,37 +198,51 @@ export class MarkdownController {
     return this.snapshot;
   }
 
-  /** Replace the current input. Use append or appendMany for streaming text. */
+  /** Replace unrelated input, or append the suffix of a growing source revision. */
   setSource(source: string): MarkdownControllerSnapshot {
     if (typeof source !== "string") throw new TypeError("markdown source must be a string");
-    const bounded = source.slice(0, MAX_MARKDOWN_SOURCE_LENGTH);
+    const bounded = boundedText(source);
     this.clearChunkInput();
     if (bounded === this.sourceValue) return this.snapshot;
+    if (bounded.startsWith(this.sourceValue)) {
+      this.appendInternal(bounded.slice(this.sourceValue.length));
+      return this.snapshot;
+    }
     this.replaceInput();
     this.appendInternal(bounded);
     return this.snapshot;
   }
 
   /**
-   * Consume an append-only chunk list. Reuse the same array identity as it
-   * grows; replacing the array starts a bounded replacement parse.
+   * Consume an append-only chunk list. Reusing the array identity is the fast
+   * path. A new array is accepted when its content retains the current source
+   * prefix; unrelated input starts a bounded replacement parse.
    */
   setChunks(chunks: readonly string[]): MarkdownControllerSnapshot {
-    if (chunks === this.chunksInputValue) {
-      if (chunks.length < this.consumedChunksValue) {
+    if (chunks !== this.chunksInputValue) {
+      const boundary = this.findChunkBoundary(chunks);
+      if (boundary === null) {
         this.replaceInput();
         this.chunksInputValue = chunks;
         this.consumedChunksValue = 0;
+        this.consumedChunkOffsetValue = 0;
+      } else {
+        this.chunksInputValue = chunks;
+        this.consumedChunksValue = boundary.index;
+        this.consumedChunkOffsetValue = boundary.offset;
       }
-    } else {
+    } else if (chunks.length < this.consumedChunksValue) {
       this.replaceInput();
       this.chunksInputValue = chunks;
       this.consumedChunksValue = 0;
+      this.consumedChunkOffsetValue = 0;
     }
     for (; this.consumedChunksValue < chunks.length; this.consumedChunksValue += 1) {
       const chunk = chunks[this.consumedChunksValue];
       if (typeof chunk !== "string") throw new TypeError("markdown chunk must be a string");
-      this.appendInternal(chunk);
+      const offset = this.consumedChunkOffsetValue;
+      this.consumedChunkOffsetValue = 0;
+      this.appendInternal(offset === 0 ? chunk : chunk.slice(offset));
     }
     return this.snapshot;
   }
@@ -348,6 +363,32 @@ export class MarkdownController {
     this.clearChunkInput();
   }
 
+  private findChunkBoundary(
+    chunks: readonly string[],
+  ): { readonly index: number; readonly offset: number } | null {
+    if (this.sourceValue.length === 0) return { index: 0, offset: 0 };
+    let sourceOffset = 0;
+    for (let index = 0; index < chunks.length; index += 1) {
+      const chunk = chunks[index];
+      if (typeof chunk !== "string") throw new TypeError("markdown chunk must be a string");
+      if (chunk.length === 0) continue;
+      const remaining = this.sourceValue.length - sourceOffset;
+      if (chunk.length <= remaining && this.sourceValue.startsWith(chunk, sourceOffset)) {
+        sourceOffset += chunk.length;
+        if (sourceOffset === this.sourceValue.length) return { index: index + 1, offset: 0 };
+        continue;
+      }
+      if (
+        chunk.length > remaining &&
+        this.sourceValue.startsWith(chunk.slice(0, remaining), sourceOffset)
+      ) {
+        return { index, offset: remaining };
+      }
+      return null;
+    }
+    return sourceOffset === this.sourceValue.length ? { index: chunks.length, offset: 0 } : null;
+  }
+
   private replaceInput(): void {
     if (
       this.sourceValue.length > 0 ||
@@ -366,6 +407,7 @@ export class MarkdownController {
   private clearChunkInput(): void {
     this.chunksInputValue = undefined;
     this.consumedChunksValue = 0;
+    this.consumedChunkOffsetValue = 0;
   }
 }
 

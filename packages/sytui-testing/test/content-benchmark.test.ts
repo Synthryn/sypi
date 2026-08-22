@@ -39,8 +39,10 @@ describe("public Markdown and Transcript benchmark", () => {
       materializedEntries: CONTENT_BENCHMARK_MATERIALIZED_ENTRIES,
       maxMaterializedRows: CONTENT_BENCHMARK_MATERIALIZED_ENTRIES,
       queuePeak: 0,
+      renderPasses: 10,
       transcriptRevisions: CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS,
     });
+    expect(execution.counters.allocations).toBe(execution.counters.nodesVisited);
     expect(execution.counters.bytes).toBeGreaterThan(CONTENT_BENCHMARK_INPUT_BYTES);
     expect(execution.counters.queuePeak).toBe(0);
   }, 30_000);

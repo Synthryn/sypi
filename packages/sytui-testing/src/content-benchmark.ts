@@ -19,10 +19,15 @@ const HIGH_RATE_BURST_SIZE = 4_096;
 const HIGH_RATE_MARKDOWN_FILL = " bounded".repeat(192);
 
 export interface ContentBenchmarkCounters {
+  /** Scene-shape evidence from the rendered frames; not allocator telemetry. */
   readonly allocations: number;
+  /** Bytes supplied to the public content surfaces. */
   readonly bytes: number;
+  /** Cells examined by the renderer across sampled frames. */
   readonly cellsScanned: number;
+  /** Changed spans emitted by the renderer across sampled frames. */
   readonly changedCells: number;
+  /** Scene nodes visited by the renderer across sampled frames. */
   readonly nodesVisited: number;
   /** Direct component renders have no hidden scheduler queue. */
   readonly queuePeak: number;
@@ -86,9 +91,13 @@ export function runPublicContentBenchmark(nowMicros: () => number): ContentBench
     transcript.value.scene.nodes.length;
   const inputChunks =
     markdown.oneByteChunks.length + markdown.burstChunks.length + markdown.highRateChunks.length;
+  const markdownInputBytes =
+    markdown.oneByteChunks.reduce((total, chunk) => total + chunk.length, 0) +
+    markdown.burstChunks.reduce((total, chunk) => total + chunk.length, 0) +
+    markdown.highRateChunks.reduce((total, chunk) => total + chunk.length, 0) +
+    MARKDOWN_SOURCE.length;
   const bytes =
-    MARKDOWN_SOURCE.length * 2 +
-    CONTENT_BENCHMARK_INPUT_BYTES +
+    markdownInputBytes +
     transcript.entries.reduce((total, entry) => total + entry.content.length, 0);
   const metrics = Object.freeze({
     frameCells,
@@ -103,7 +112,7 @@ export function runPublicContentBenchmark(nowMicros: () => number): ContentBench
       markdown.oneByte.passes +
       markdown.burst.passes +
       markdown.highRate.passes +
-      1 +
+      markdown.sourcePasses +
       transcript.passes,
     transcriptRevisions: transcript.passes,
   });
@@ -140,7 +149,7 @@ export function runPublicContentBenchmark(nowMicros: () => number): ContentBench
   };
   return Object.freeze({
     counters: Object.freeze({
-      allocations: inputChunks + transcript.entries.length + nodesVisited,
+      allocations: nodesVisited,
       bytes,
       cellsScanned: frameCells,
       changedCells,
@@ -163,6 +172,7 @@ interface MarkdownBenchmarkExecution {
   readonly oneByte: MarkdownStreamExecution;
   readonly oneByteChunks: readonly string[];
   readonly source: RenderedElement;
+  readonly sourcePasses: number;
 }
 
 function runMarkdownBenchmark(
@@ -181,12 +191,17 @@ function runMarkdownBenchmark(
     nowMicros,
     phases,
   );
-  const source = renderMarkdown(
-    Markdown({ source: MARKDOWN_SOURCE, label: "source revision" }),
+  const sourceRevision = renderMarkdownSourceRevisions(
+    chunkText(MARKDOWN_SOURCE, BURST_SIZE),
+    "source revision",
     nowMicros,
     phases,
   );
-  if (oneByte.source !== MARKDOWN_SOURCE || burst.source !== MARKDOWN_SOURCE) {
+  if (
+    oneByte.source !== MARKDOWN_SOURCE ||
+    burst.source !== MARKDOWN_SOURCE ||
+    sourceRevision.source !== MARKDOWN_SOURCE
+  ) {
     throw new ContentBenchmarkFailure("append-only Markdown source was not retained exactly");
   }
   return Object.freeze({
@@ -196,7 +211,8 @@ function runMarkdownBenchmark(
     highRateChunks,
     oneByte,
     oneByteChunks,
-    source,
+    source: sourceRevision.value,
+    sourcePasses: sourceRevision.passes,
   });
 }
 
@@ -260,19 +276,46 @@ function renderMarkdownStream(
   phases: Record<SceneRenderStage, number>,
 ): MarkdownStreamExecution {
   const controller = new MarkdownController();
+  const revisions: string[] = [];
   const sampledRevisions = sampleRevisionIndexes(chunks.length);
   let value: RenderedElement | undefined;
   let passes = 0;
   for (let index = 0; index < chunks.length; index += 1) {
     const chunk = chunks[index];
     if (chunk === undefined) continue;
-    controller.append(chunk);
+    revisions.push(chunk);
+    const element = Markdown({ controller, chunks: revisions, label, streaming });
     if (sampledRevisions.has(index)) {
-      value = renderMarkdown(Markdown({ controller, label, streaming }), nowMicros, phases);
+      value = renderMarkdown(element, nowMicros, phases);
       passes += 1;
     }
   }
   if (value === undefined) throw new ContentBenchmarkFailure(`${label} stream had no chunks`);
+  return Object.freeze({ passes, source: controller.snapshot.source, value });
+}
+
+function renderMarkdownSourceRevisions(
+  chunks: readonly string[],
+  label: string,
+  nowMicros: () => number,
+  phases: Record<SceneRenderStage, number>,
+): MarkdownStreamExecution {
+  const controller = new MarkdownController();
+  const sampledRevisions = sampleRevisionIndexes(chunks.length);
+  let source = "";
+  let value: RenderedElement | undefined;
+  let passes = 0;
+  for (let index = 0; index < chunks.length; index += 1) {
+    const chunk = chunks[index];
+    if (chunk === undefined) continue;
+    source += chunk;
+    const element = Markdown({ controller, source, label, streaming: true });
+    if (sampledRevisions.has(index)) {
+      value = renderMarkdown(element, nowMicros, phases);
+      passes += 1;
+    }
+  }
+  if (value === undefined) throw new ContentBenchmarkFailure(`${label} source had no revisions`);
   return Object.freeze({ passes, source: controller.snapshot.source, value });
 }
 
