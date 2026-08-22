@@ -237,7 +237,7 @@ function addInputBindingInteractionOptions(
       (binding !== undefined &&
         dispatchInputController(binding.controller, {
           kind: "command",
-          commandId: "input.insert",
+          commandId: "input.paste",
           text: event.text,
         }))
     );
@@ -264,7 +264,7 @@ function addInputBindingInteractionOptions(
         (binding !== undefined &&
           dispatchInputController(binding.controller, {
             kind: "command",
-            commandId: "input.insert",
+            commandId: "input.paste",
             text: event.text,
           }))
       );
@@ -535,9 +535,9 @@ function dispatchInputController(
   if (!result.ok) {
     if (
       input.kind === "command" &&
-      input.commandId === "input.insert" &&
+      (input.commandId === "input.insert" || input.commandId === "input.paste") &&
       result.error.code === "controller-invalid-input" &&
-      result.error.operation === "input.insert" &&
+      result.error.operation === input.commandId &&
       result.error.expected.includes("text within maxLength")
     ) {
       return true;

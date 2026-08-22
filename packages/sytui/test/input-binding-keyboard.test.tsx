@@ -11,7 +11,11 @@ import {
 import { Fragment, renderElement, type UIActionContext, type UIElement } from "@sytui/jsx";
 
 import { isSytuiError, type SytuiError } from "../src/errors.ts";
-import { createActionInteractionOptions, type SytuiInputBinding } from "../src/input-binding.ts";
+import {
+  createActionInteractionOptions,
+  type SytuiInputBinding,
+  type SytuiTextInputController,
+} from "../src/input-binding.ts";
 
 function artifactsFor(element: UIElement): InputInteractionArtifactSnapshot {
   const rendered = renderElement(element, {
@@ -72,6 +76,22 @@ function requireAsyncTextHandler(
   return handler;
 }
 
+function requirePasteHandler(
+  options: ReturnType<typeof createActionInteractionOptions>,
+): NonNullable<NonNullable<ReturnType<typeof createActionInteractionOptions>>["onPaste"]> {
+  const handler = options?.onPaste;
+  if (handler === undefined) throw new Error("input paste bridge unavailable");
+  return handler;
+}
+
+function requireAsyncPasteHandler(
+  options: ReturnType<typeof createActionInteractionOptions>,
+): NonNullable<NonNullable<ReturnType<typeof createActionInteractionOptions>>["onPasteAsync"]> {
+  const handler = options?.onPasteAsync;
+  if (handler === undefined) throw new Error("async input paste bridge unavailable");
+  return handler;
+}
+
 function requireSytuiError(value: unknown): SytuiError {
   if (!isSytuiError(value)) throw new Error("expected a public SyTUI error");
   return value;
@@ -90,7 +110,62 @@ function requireInputHandlers(
   return { onKey, onText };
 }
 
+function structuralPasteController(commandIds: string[]): SytuiTextInputController {
+  return {
+    snapshot: { focused: true },
+    dispatch: (input) => {
+      if (input.kind === "command") {
+        commandIds.push(input.commandId);
+        return {
+          ok: false as const,
+          error: {
+            code: "controller-invalid-input",
+            operation: input.commandId,
+            expected: ["text within maxLength"],
+            received: [input.text ?? ""],
+            remedy: "shorten the pasted text",
+          },
+        };
+      }
+      return { ok: true as const, value: undefined };
+    },
+  };
+}
+
 describe("public input keyboard bridge", () => {
+  it("uses the structural input.paste command for sync and async paste routes", async () => {
+    const commandIds: string[] = [];
+    const controller = structuralPasteController(commandIds);
+    const artifacts = artifactsFor(
+      <input
+        id={15n}
+        semantics={{ name: "paste input", role: "textbox" }}
+        style={{ interaction: { focusable: true } }}
+      />,
+    );
+    const event = { routeGeneration: "1", text: "over-limit", type: "paste" as const };
+    const syncOptions = createActionInteractionOptions(
+      undefined,
+      undefined,
+      undefined,
+      [{ nodeId: 15n, controller }],
+      () => artifacts,
+      () => 15n,
+    );
+    expect(requirePasteHandler(syncOptions)(event)).toBe(true);
+
+    const asyncOptions = createActionInteractionOptions(
+      { onPasteAsync: () => Promise.resolve(false) },
+      undefined,
+      undefined,
+      [{ nodeId: 15n, controller }],
+      () => artifacts,
+      () => 15n,
+    );
+    await expect(requireAsyncPasteHandler(asyncOptions)(event)).resolves.toBe(true);
+    expect(commandIds).toEqual(["input.paste", "input.paste"]);
+  });
+
   it("preserves supported modifier chords and named editing keys", () => {
     const controller = new TextInputController({ value: "abcd" });
     const artifacts = artifactsFor(
