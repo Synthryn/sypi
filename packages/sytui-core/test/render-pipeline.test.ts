@@ -1413,6 +1413,69 @@ describe("SyTUI scene render pipeline", () => {
     expect(result.frame.cursor).toMatchObject({ row: 1, column: 4, visible: true });
   });
 
+  it("honors an explicit controller viewport for multiline input", () => {
+    const value = "top\nmiddle\nbottom";
+    const cursor = "top\nmidd".length;
+    const result = requireResult(
+      renderScene(withFixedMultilineInput(value, 5, 2), {
+        focusedNodeId: "14",
+        inputSelection: {
+          cursor,
+          viewport: { leftColumn: 2, topLine: 1 },
+        },
+        viewport: { columns: 5, rows: 2 },
+      }),
+    );
+
+    expect(
+      sourceSpans(result)
+        .map((span) => span.text)
+        .join(""),
+    ).toBe("ddlebotto");
+    expect(result.frame.cursor).toMatchObject({ column: 2, row: 0, visible: true });
+  });
+
+  it("paints a focused editor selection with the theme selection style", () => {
+    const value = "a界b";
+    const result = requireResult(
+      renderScene(withFixedMultilineInput(value, 8, 1), {
+        focusedNodeId: "14",
+        inputSelection: { cursor: value.length, selectionEnd: 3, selectionStart: 1 },
+        viewport: { columns: 8, rows: 1 },
+      }),
+    );
+
+    const source = sourceSpans(result).toSorted(compareFrameSpans);
+    expect(source.map((span) => span.text)).toEqual(["a", "界", "b"]);
+    const selectedStyleIds = new Set(
+      source.filter((span) => span.sourceStart >= 1).map((span) => span.styleId),
+    );
+    const selectedStyles = result.frame.styles.filter((style) => selectedStyleIds.has(style.id));
+    expect(selectedStyles).toHaveLength(1);
+    expect(selectedStyles[0]).toMatchObject({ background: "blue" });
+    expect(result.frame.styles.find((style) => style.id === source[0]?.styleId)).toMatchObject({
+      background: "default",
+    });
+  });
+
+  it("reveals a blank line after a wrapped predecessor", () => {
+    const value = "abcdefgh\n\nthird";
+    const result = requireResult(
+      renderScene(withFixedMultilineInput(value, 4, 2), {
+        focusedNodeId: "14",
+        inputSelection: { cursor: "abcdefgh\n".length },
+        viewport: { columns: 4, rows: 2 },
+      }),
+    );
+
+    expect(
+      sourceSpans(result)
+        .map((span) => span.text)
+        .join(""),
+    ).toBe("third");
+    expect(result.frame.cursor).toMatchObject({ column: 0, row: 0, visible: true });
+  });
+
   it("keeps the caret on the final blank line after repeated hard breaks", () => {
     const value = "first\n\n";
     const result = requireResult(

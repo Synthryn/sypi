@@ -349,6 +349,13 @@ function snapshotRenderOptions(options: SceneRenderOptions): RenderOptionsSnapsh
               cursor: options.inputSelection.cursor,
               selectionEnd: options.inputSelection.selectionEnd,
               selectionStart: options.inputSelection.selectionStart,
+              viewport:
+                options.inputSelection.viewport === undefined
+                  ? undefined
+                  : Object.freeze({
+                      leftColumn: options.inputSelection.viewport.leftColumn,
+                      topLine: options.inputSelection.viewport.topLine,
+                    }),
             }),
     viewport: Object.freeze({ columns: viewport.columns, rows: viewport.rows }),
   });
