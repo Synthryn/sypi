@@ -613,7 +613,7 @@ function committedStyleState(
   context: SytuiRenderContext,
 ): ReturnType<typeof createStyleStateSnapshot> | undefined {
   if (artifacts === null) return undefined;
-  const targetIds = new Set(artifacts.targets.map((target) => target.nodeId.toString(10)));
+  const targetIds = new Set<string>(artifacts.targets.map((target) => target.nodeId.toString(10)));
   const focusedNodeId = context.interaction.focusedNodeId;
   const committedFocus =
     focusedNodeId !== null && targetIds.has(focusedNodeId.toString(10)) ? focusedNodeId : null;

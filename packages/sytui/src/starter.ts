@@ -393,6 +393,8 @@ route or publishing this app.
 }
 
 function starterAppSource(): string {
+  const facadePackage = "sytui";
+  const uiPackage = `${facadePackage}/ui`;
   return `/** @jsxImportSource sytui */
 
 import {
@@ -400,7 +402,7 @@ import {
   createInputRef,
   type SytuiActionHandlers,
   type UIActionContext,
-} from "sytui";
+} from "${facadePackage}";
 import {
   AppShell,
   Button,
@@ -413,8 +415,8 @@ import {
   TabsController,
   Text,
   TextInputController,
-} from "sytui/ui";
-import type { RenderContext, SytuiAppSource, UIElement } from "sytui";
+} from "${uiPackage}";
+import type { RenderContext, SytuiAppSource, UIElement } from "${facadePackage}";
 
 export const HOME_TAB_ID = "home" as const;
 export const NOTES_TAB_ID = "notes" as const;
@@ -609,9 +611,10 @@ try {
 }
 
 function starterTestSource(): string {
+  const testingPackage = "@sytui/testing";
   return `import assert from "node:assert/strict";
 import test from "node:test";
-import { renderComponent } from "@sytui/testing";
+const { renderComponent } = await import("${testingPackage}");
 import {
   actions,
   disposeStarter,

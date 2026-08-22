@@ -190,7 +190,7 @@ export function createInputAttachmentManager(
       disposed = true;
       for (const unsubscribe of controllerUnsubscribers.values()) unsubscribe();
       controllerUnsubscribers.clear();
-      currentAttachments = new Map();
+      currentAttachments = new Map<SytuiInputAttachment, DiscoveredAttachment>();
       currentBindings = explicitBindings;
       listeners.clear();
     },
@@ -198,7 +198,7 @@ export function createInputAttachmentManager(
 
   function notify(): void {
     if (disposed) return;
-    for (const listener of new Set(listeners)) listener();
+    for (const listener of new Set<() => void>(listeners)) listener();
   }
 
   return Object.freeze(manager);
@@ -241,7 +241,7 @@ export function createInputAwareSource<State>(
   let disposed = false;
   const listeners = new Set<() => void>();
   const unsubscribeManager = manager.subscribe(() => {
-    for (const listener of new Set(listeners)) listener();
+    for (const listener of new Set<() => void>(listeners)) listener();
   });
   return Object.freeze({
     getSnapshot: (): State => source.getSnapshot(),

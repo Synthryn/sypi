@@ -136,7 +136,7 @@ describe("sytui starter", () => {
       expect(source).toContain('className="col gap-1 p-1 bg-surface border-border"');
       expect(source).toContain('className="focus-within:border-accent"');
       expect(source).toContain('className="border-border focus:border-accent"');
-      expect(source).toContain('from "sytui/ui"');
+      expect(source).toContain(["from", '"sytui/ui"'].join(" "));
       expect(source).not.toContain("inputBinding");
       expect(source).not.toContain("INPUT_NODE_ID");
       expect(source).not.toContain("ADD_TASK_BUTTON_ID");

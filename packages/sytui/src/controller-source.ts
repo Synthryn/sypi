@@ -40,7 +40,7 @@ export function createControllerSource<State, Controllers extends SytuiControlle
     queueMicrotask(() => {
       notificationPending = false;
       if (disposed) return;
-      const pendingListeners = new Set(listeners);
+      const pendingListeners = new Set<() => void>(listeners);
       for (const listener of pendingListeners) listener();
     });
   };
