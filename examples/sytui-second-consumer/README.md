@@ -17,6 +17,11 @@ Run the bounded checks from this directory:
 npm run sytui:check
 ```
 
+The check also packs every public package used by the example, installs those
+archives into a temporary offline project, and imports the consumer from its
+packed entry point. Build the SyTUI package `dist` directories first when
+running `npm run sytui:pack:install` directly.
+
 The package is private incubation material. The manifest is descriptive only;
 it does not claim adapter conformance, terminal compatibility, or P5
 acceptance.
