@@ -20,14 +20,17 @@ function renderAt(element: UIElement, columns: number): RenderedElement {
 
 function activeNode(
   rendered: RenderedElement,
-  role: "listitem" | "treeitem",
+  role: "listitem" | "row" | "treeitem",
 ): RenderedElement["scene"]["nodes"][number] | undefined {
   return rendered.scene.nodes.find(
     (node) => node.semantics?.role === role && node.style.interaction.focusable,
   );
 }
 
-function assertActivePlacement(rendered: RenderedElement, role: "listitem" | "treeitem"): void {
+function assertActivePlacement(
+  rendered: RenderedElement,
+  role: "listitem" | "row" | "treeitem",
+): void {
   const active = activeNode(rendered, role);
   if (active === undefined) throw new Error(`missing active ${role}`);
   const focusable = rendered.scene.nodes.filter(
@@ -41,7 +44,10 @@ function assertActivePlacement(rendered: RenderedElement, role: "listitem" | "tr
   expect(placement?.clippedRect).not.toBeNull();
 }
 
-function assertPointerSelection(rendered: RenderedElement, role: "listitem" | "treeitem"): void {
+function assertPointerSelection(
+  rendered: RenderedElement,
+  role: "listitem" | "row" | "treeitem",
+): void {
   const active = activeNode(rendered, role);
   if (active === undefined) throw new Error(`missing active ${role}`);
   expect(active.bindings).toEqual(
@@ -54,7 +60,7 @@ function assertPointerSelection(rendered: RenderedElement, role: "listitem" | "t
 }
 
 function isTableRow(node: RenderedElement["scene"]["nodes"][number]): boolean {
-  return node.semantics?.role === "listitem" && (node.semantics.name?.startsWith("row ") ?? false);
+  return node.semantics?.role === "row" && (node.semantics.name?.startsWith("row ") ?? false);
 }
 
 describe("@sytui/ui bounded composite windows", () => {
@@ -92,8 +98,8 @@ describe("@sytui/ui bounded composite windows", () => {
     const tableRows = rendered.scene.nodes.filter(isTableRow);
     expect(tableRows).toHaveLength(WINDOW_SIZE);
     expect(tableRows.some((node) => node.semantics?.name === "row row-39")).toBe(true);
-    assertActivePlacement(rendered, "listitem");
-    assertPointerSelection(rendered, "listitem");
+    assertActivePlacement(rendered, "row");
+    assertPointerSelection(rendered, "row");
   });
 
   it.each(VIEWPORTS)("keeps an active tree item materialized at %i columns", (columns) => {
