@@ -169,6 +169,15 @@ export interface ResolvedStyleEnvironment {
   readonly ascii: boolean;
 }
 
+/** Per-render cache for expensive truecolor and ANSI256 palette lowering. */
+export interface StyleColorLoweringCache {
+  readonly values: Map<string, string>;
+}
+
+export function createStyleColorLoweringCache(): StyleColorLoweringCache {
+  return { values: new Map<string, string>() };
+}
+
 export function resolveStyleEnvironment(
   environment: StyleEnvironment = {},
   fallbackColorDepth: ColorDepth = DEFAULT_THEME.colorDepth,
@@ -197,7 +206,14 @@ export function resolveStyleEnvironment(
  * actually emit. The identifier-safe `ansi256:<index>` and
  * `truecolor:<rrggbb>` forms keep the immutable CellFrame contract JSON-only.
  */
-export function lowerTerminalColor(value: string, colorDepth: ColorDepth): string {
+export function lowerTerminalColor(
+  value: string,
+  colorDepth: ColorDepth,
+  cache?: StyleColorLoweringCache,
+): string {
+  const cacheKey = `${colorDepth}\u0000${value}`;
+  const cached = cache?.values.get(cacheKey);
+  if (cached !== undefined) return cached;
   const parsed = parseTerminalColor(value);
   if (parsed === null) {
     throw new StyleInputError(
@@ -207,7 +223,9 @@ export function lowerTerminalColor(value: string, colorDepth: ColorDepth): strin
       "use default, an ANSI16 name, ansi256:<0-255>, or truecolor:<rrggbb>",
     );
   }
-  return serializeTerminalColor(lowerParsedColor(parsed, colorDepth));
+  const lowered = serializeTerminalColor(lowerParsedColor(parsed, colorDepth));
+  cache?.values.set(cacheKey, lowered);
+  return lowered;
 }
 
 function lowerParsedColor(
@@ -309,22 +327,27 @@ export function resolveStylePaint(
   paint: PaintStyle,
   environment: ResolvedStyleEnvironment,
   theme?: ResolvedTheme,
+  cache?: StyleColorLoweringCache,
 ): PaintStyle {
-  if (theme !== undefined) return resolveThemePaint(paint, environment, theme);
+  if (theme !== undefined) return resolveThemePaint(paint, environment, theme, cache);
   if (environment.noColor) {
     return Object.freeze({ ...paint, foreground: "default", background: "default" });
   }
   return Object.freeze({
     ...paint,
-    foreground: lowerPaintValue(paint.foreground, environment.colorDepth),
-    background: lowerPaintValue(paint.background, environment.colorDepth),
+    foreground: lowerPaintValue(paint.foreground, environment.colorDepth, cache),
+    background: lowerPaintValue(paint.background, environment.colorDepth, cache),
   });
 }
 
-function lowerPaintValue(value: string, colorDepth: ColorDepth): string {
-  if (isSupportedTerminalColor(value)) return lowerTerminalColor(value, colorDepth);
+function lowerPaintValue(
+  value: string,
+  colorDepth: ColorDepth,
+  cache?: StyleColorLoweringCache,
+): string {
+  if (isSupportedTerminalColor(value)) return lowerTerminalColor(value, colorDepth, cache);
   if (/^(?:#|ansi16[:-]|ansi256[:-]|truecolor[:-]|rgb[:-])/iu.test(value)) {
-    return lowerTerminalColor(value, colorDepth);
+    return lowerTerminalColor(value, colorDepth, cache);
   }
   return value;
 }
@@ -342,9 +365,10 @@ export function resolveThemeColor(
   value: string,
   theme: ResolvedTheme,
   colorDepth: ColorDepth = theme.colorDepth,
+  cache?: StyleColorLoweringCache,
 ): string {
   const literal = terminalColorLiteral(value);
-  if (literal !== null) return lowerTerminalColor(literal, colorDepth);
+  if (literal !== null) return lowerTerminalColor(literal, colorDepth, cache);
   let current = value;
   const visited = new Set<string>();
   for (let depth = 0; depth < MAX_THEME_ALIAS_DEPTH; depth += 1) {
@@ -369,17 +393,17 @@ export function resolveThemeColor(
     if (token !== undefined) {
       validateColorReference(token, "theme color value");
       const tokenLiteral = terminalColorLiteral(token);
-      if (tokenLiteral !== null) return lowerTerminalColor(tokenLiteral, colorDepth);
+      if (tokenLiteral !== null) return lowerTerminalColor(tokenLiteral, colorDepth, cache);
       const semanticColor = DEFAULT_THEME_TERMINAL_COLORS[token];
-      if (semanticColor !== undefined) return lowerTerminalColor(semanticColor, colorDepth);
+      if (semanticColor !== undefined) return lowerTerminalColor(semanticColor, colorDepth, cache);
       current = token;
       continue;
     }
 
     const currentLiteral = terminalColorLiteral(current);
-    if (currentLiteral !== null) return lowerTerminalColor(currentLiteral, colorDepth);
+    if (currentLiteral !== null) return lowerTerminalColor(currentLiteral, colorDepth, cache);
     const semanticColor = DEFAULT_THEME_TERMINAL_COLORS[current];
-    if (semanticColor !== undefined) return lowerTerminalColor(semanticColor, colorDepth);
+    if (semanticColor !== undefined) return lowerTerminalColor(semanticColor, colorDepth, cache);
     throw new StyleInputError(
       "SYTUI_BOUNDARY_MALFORMED_VALUE",
       "a declared theme color token, alias, or terminal color",
@@ -407,11 +431,12 @@ export function resolveThemePaint(
   paint: PaintStyle,
   environment: ResolvedStyleEnvironment,
   theme: ResolvedTheme,
+  cache?: StyleColorLoweringCache,
 ): PaintStyle {
   // Validate before applying NO_COLOR so an invalid token cannot be hidden by
   // the terminal's lack of colour support.
-  const foreground = resolveThemeColor(paint.foreground, theme, environment.colorDepth);
-  const background = resolveThemeColor(paint.background, theme, environment.colorDepth);
+  const foreground = resolveThemeColor(paint.foreground, theme, environment.colorDepth, cache);
+  const background = resolveThemeColor(paint.background, theme, environment.colorDepth, cache);
   if (environment.noColor) {
     return Object.freeze({ ...paint, foreground: "default", background: "default" });
   }

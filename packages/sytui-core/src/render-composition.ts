@@ -1,4 +1,4 @@
-import { type CellStyleRecord, type SceneNode } from "@sytui/spec";
+import { type CellStyleRecord, type PaintStyle, type SceneNode } from "@sytui/spec";
 
 import { type CellFrameCursorInput, type CellFrameSpanInput } from "./frame.ts";
 import { type LayoutResult, type LayoutViewport } from "./layout.ts";
@@ -6,7 +6,12 @@ import { visualLayerRank, type VisualLayer } from "./interaction.ts";
 import { layerForNode, renderWrappedText } from "./render-layout.ts";
 import { segmentUnicode, type UnicodeProfileId, type UnicodeSpan } from "./unicode.ts";
 import { displayTextForNode, inputDisplayText } from "./render-shared.ts";
-import { resolveThemePaint, type ResolvedStyleEnvironment } from "./style-theme.ts";
+import {
+  createStyleColorLoweringCache,
+  resolveThemePaint,
+  type ResolvedStyleEnvironment,
+  type StyleColorLoweringCache,
+} from "./style-theme.ts";
 import type { ResolvedTheme } from "./style.ts";
 
 /** Logical input offsets used to place the terminal caret without changing the scene contract. */
@@ -291,6 +296,13 @@ function cellKey(row: number, column: number): string {
   return `${row}:${column}`;
 }
 
+interface StyleCollectionCache {
+  readonly colors: StyleColorLoweringCache;
+  readonly paints: ReadonlyMap<string, PaintStyle>;
+}
+
+const styleCollectionCaches = new WeakMap<object, StyleCollectionCache>();
+
 export function collectStyles(
   layout: LayoutResult,
   nodes: ReadonlyMap<string, SceneNode>,
@@ -302,10 +314,13 @@ export function collectStyles(
 }> {
   const records: CellStyleRecord[] = [];
   const ids = new Map<string, string>();
+  const colors = createStyleColorLoweringCache();
+  const paints = new Map<string, PaintStyle>();
   for (const placement of layout.placements) {
     const node = nodes.get(placement.id);
     if (node === undefined) continue;
-    const paint = resolveThemePaint(node.style.paint, environment, theme);
+    const paint = resolveThemePaint(node.style.paint, environment, theme, colors);
+    paints.set(node.id, paint);
     if (displayTextForNode(node, environment, theme) === "" && paint.background === "default") {
       continue;
     }
@@ -320,6 +335,7 @@ export function collectStyles(
       id,
     });
   }
+  styleCollectionCaches.set(ids, { colors, paints });
   return Object.freeze({ ids, records: Object.freeze(records) });
 }
 
@@ -338,6 +354,7 @@ export function composeSceneSpans(
 ): readonly CellFrameSpanInput[] {
   const occupied = new Set<string>();
   const spans: CellFrameSpanInput[] = [];
+  const styleCache = styleCollectionCaches.get(styleIds);
   const placements = layout.placements.toSorted((left, right) => {
     const leftLayer = visualLayerRank(layerForNode(nodes.get(left.id), layers));
     const rightLayer = visualLayerRank(layerForNode(nodes.get(right.id), layers));
@@ -357,7 +374,9 @@ export function composeSceneSpans(
     )
       continue;
     const text = displayTextForNode(node, environment, theme);
-    const paint = resolveThemePaint(node.style.paint, environment, theme);
+    const paint =
+      styleCache?.paints.get(node.id) ??
+      resolveThemePaint(node.style.paint, environment, theme, styleCache?.colors);
     if (text === "" && paint.background === "default") continue;
     const styleKey = JSON.stringify([paint.foreground, paint.background, paint.emphasis]);
     const style = styleIds.get(styleKey);

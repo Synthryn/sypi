@@ -10,7 +10,12 @@ import {
   type SceneRenderResult,
   type StyleTheme,
 } from "../src/index.ts";
-import { resolveThemeColor, resolvedThemeProfileHash } from "../src/style-theme.ts";
+import {
+  createStyleColorLoweringCache,
+  resolveThemeColor,
+  resolveThemePaint,
+  resolvedThemeProfileHash,
+} from "../src/style-theme.ts";
 
 const baseStyle = {
   interaction: { disabled: false, focusable: false, pointerEvents: "auto" as const },
@@ -278,6 +283,63 @@ describe("active theme paint resolution", () => {
         tokens: { ...DEFAULT_THEME.tokens, invalid: "truecolor:12345" },
       }),
     ).toMatchObject({ ok: false, error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" } });
+  });
+
+  it("keeps large custom ANSI256 scenes within the lowering budget", () => {
+    const custom: StyleTheme = {
+      ...DEFAULT_THEME,
+      colorDepth: "ansi256",
+      id: "large-ansi256-cache-test-theme",
+      tokens: {
+        ...DEFAULT_THEME.tokens,
+        customBackground: "truecolor:ab3412",
+        customForeground: "truecolor:12ab34",
+      },
+    };
+    const resolved = requireTheme(resolveTheme(custom));
+    const environment = {
+      ascii: false,
+      colorDepth: "ansi256" as const,
+      colorScheme: "dark" as const,
+      mouse: false,
+      noColor: false,
+      reducedMotion: false,
+    };
+    const paint = {
+      background: "customBackground",
+      emphasis: [],
+      foreground: "customForeground",
+    };
+    const colors = createStyleColorLoweringCache();
+    for (let index = 0; index < 512; index += 1) {
+      resolveThemePaint(paint, environment, resolved, colors);
+    }
+    expect(colors.values).toHaveLength(2);
+
+    const textNodes = Array.from({ length: 512 }, (_, index) => ({
+      ...scene.nodes[1],
+      id: String(index + 2),
+      props: { ...scene.nodes[1].props, text: "paint" },
+      style: { ...scene.nodes[1].style, paint },
+    }));
+    const largeScene = {
+      ...scene,
+      nodes: [{ ...scene.nodes[0], children: textNodes.map((node) => node.id) }, ...textNodes],
+    } satisfies SceneSnapshot;
+    const rendered = requireRender(
+      renderScene(largeScene, {
+        styleEnvironment: { colorDepth: "ansi256" },
+        theme: custom,
+        viewport: { columns: 20, rows: 4 },
+      }),
+    );
+
+    expect(rendered.frame.styles).toContainEqual({
+      attributes: [],
+      background: resolveThemeColor("customBackground", resolved, "ansi256"),
+      foreground: resolveThemeColor("customForeground", resolved, "ansi256"),
+      id: "1",
+    });
   });
 
   it("hashes canonical resolved themes independent of object insertion order", () => {
