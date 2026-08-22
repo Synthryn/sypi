@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
+import { adaptPublicFailure } from "../src/error-boundary.ts";
 import { SytuiAppError, formatSytuiError, isSytuiError, type SytuiError } from "../src/errors.ts";
+
+function requireSytuiError(value: unknown): SytuiError {
+  if (!isSytuiError(value)) throw new Error("expected a public SyTUI error");
+  return value;
+}
+
+function requireAggregateError(value: unknown): AggregateError {
+  if (!(value instanceof AggregateError)) throw new Error("expected an aggregate error");
+  return value;
+}
 
 describe("sytui public errors", () => {
   it("exposes a frozen, serializable error shape", () => {
@@ -110,5 +121,47 @@ describe("sytui public errors", () => {
     expect(formatSytuiError({ reason: "not an error" })).toBe(
       "SYTUI_UNKNOWN_ERROR: unexpected application failure — review the application error and try again",
     );
+  });
+
+  it("adapts unknown failures without retaining the source error", () => {
+    const source = new Error("source failed\u001b[31m");
+    const adapted = adaptPublicFailure(source);
+
+    expect(adapted).toBeInstanceOf(SytuiAppError);
+    expect(adapted).not.toBe(source);
+    const publicError = requireSytuiError(adapted);
+    expect(publicError.code).toBe("SYTUI_APP_FAILURE");
+    expect(publicError.message).toBe("source failed");
+    expect(publicError.cause).toBe("source failed");
+    expect(publicError.redacted).toBe(true);
+  });
+
+  it("does not trust a partial serialized error marker", () => {
+    const forged = Object.freeze({ redacted: true, code: "SYTUI_APP_FAILURE" });
+    const adapted = adaptPublicFailure(forged);
+
+    expect(adapted).toBeInstanceOf(SytuiAppError);
+    expect(adapted).not.toBe(forged);
+    const publicError = requireSytuiError(adapted);
+    expect(publicError.code).toBe("SYTUI_APP_FAILURE");
+    expect(publicError.message).toBe("unexpected application failure");
+    expect(publicError.redacted).toBe(true);
+  });
+
+  it("redacts aggregate members and bounds their public shape", () => {
+    const source = new Error("private\u001b[31m details");
+    const forged = { redacted: true, code: "SYTUI_APP_FAILURE" };
+    const adapted = adaptPublicFailure(
+      new AggregateError([source, forged], "private aggregate details\u001b[31m"),
+    );
+
+    const aggregate = requireAggregateError(adapted);
+    expect(aggregate.message).toBe("SyTUI operation failed");
+    expect(aggregate.errors).toHaveLength(2);
+    expect(aggregate.errors).not.toContain(source);
+    expect(aggregate.errors.every((cause) => isSytuiError(cause))).toBe(true);
+    const first = requireSytuiError(aggregate.errors[0]);
+    expect(first.message).toBe("private details");
+    expect(first.message).not.toContain("\u001b");
   });
 });

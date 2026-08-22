@@ -5,9 +5,15 @@ import type {
   SytuiStepReceipt,
   SytuiWriteReceipt,
 } from "./index.ts";
-import { SytuiAppError } from "./errors.ts";
+import { isSytuiError, SytuiAppError } from "./errors.ts";
 
-interface InternalTerminalError extends Error {
+const PUBLIC_FAILURE_CODE = "SYTUI_APP_FAILURE";
+const PUBLIC_FAILURE_REMEDY = "review the application error and try again";
+const PUBLIC_AGGREGATE_MESSAGE = "SyTUI operation failed";
+const MAX_PUBLIC_AGGREGATE_ERRORS = 16;
+const MAX_PUBLIC_ERROR_DEPTH = 8;
+
+interface InternalTerminalError {
   readonly code: string;
   readonly expected: string;
   readonly received: string;
@@ -16,14 +22,7 @@ interface InternalTerminalError extends Error {
 
 /** Convert host-only failures before they can enter a public app receipt. */
 export function adaptPublicFailure(value: unknown): unknown {
-  if (value instanceof SytuiAppError || isSytuiShape(value)) return value;
-  if (isInternalTerminalError(value)) return adaptInternalTerminalError(value);
-  if (value instanceof AggregateError) {
-    const errors = value.errors.map((cause) => adaptPublicFailure(cause));
-    if (errors.every((cause, index) => cause === value.errors[index])) return value;
-    return new AggregateError(errors, "SyTUI operation failed");
-  }
-  return value;
+  return adaptFailure(value, new WeakSet<object>(), 0);
 }
 
 /** Keep the public facade's asynchronous methods free of host error classes. */
@@ -85,23 +84,53 @@ export function adaptPublicApp<State>(app: SytuiApp<State>): SytuiApp<State> {
   });
 }
 
-function isInternalTerminalError(value: unknown): value is InternalTerminalError {
-  if (!(value instanceof Error)) return false;
-  if (value.name !== "TerminalAppError") return false;
-  if (!isRecord(value)) return false;
-  return (
-    typeof value.code === "string" &&
-    typeof value.expected === "string" &&
-    typeof value.received === "string" &&
-    typeof value.remedy === "string"
+function adaptFailure(
+  value: unknown,
+  aggregates: WeakSet<object>,
+  depth: number,
+): SytuiAppError | AggregateError {
+  if (value instanceof SytuiAppError) return value;
+  const serialized = adaptSerializedPublicError(value);
+  if (serialized !== null) return serialized;
+  if (value instanceof AggregateError) return adaptAggregateError(value, aggregates, depth);
+  const terminal = readInternalTerminalError(value);
+  if (terminal !== null) return adaptInternalTerminalError(terminal);
+  return adaptUnknownFailure(value);
+}
+
+function adaptAggregateError(
+  error: AggregateError,
+  aggregates: WeakSet<object>,
+  depth: number,
+): AggregateError | SytuiAppError {
+  if (depth >= MAX_PUBLIC_ERROR_DEPTH || aggregates.has(error)) {
+    return new SytuiAppError({
+      code: PUBLIC_FAILURE_CODE,
+      message: "nested aggregate failure",
+      remedy: PUBLIC_FAILURE_REMEDY,
+    });
+  }
+  aggregates.add(error);
+  const members = readAggregateMembers(error);
+  const boundedMembers = members.slice(0, MAX_PUBLIC_AGGREGATE_ERRORS);
+  const adaptedMembers = boundedMembers.map((member) =>
+    adaptFailure(member, aggregates, depth + 1),
   );
+  if (members.length > MAX_PUBLIC_AGGREGATE_ERRORS) {
+    adaptedMembers.push(
+      new SytuiAppError({
+        code: PUBLIC_FAILURE_CODE,
+        message: `additional aggregate failures omitted: ${members.length - MAX_PUBLIC_AGGREGATE_ERRORS}`,
+        remedy: PUBLIC_FAILURE_REMEDY,
+      }),
+    );
+  }
+  const sanitized = new AggregateError(Object.freeze(adaptedMembers), PUBLIC_AGGREGATE_MESSAGE);
+  return Object.freeze(sanitized);
 }
 
 function adaptInternalTerminalError(error: InternalTerminalError): SytuiAppError {
-  const cause =
-    "cause" in error && error.cause !== undefined
-      ? error.cause
-      : `expected ${error.expected}; received ${error.received}`;
+  const cause = `expected ${error.expected}; received ${error.received}`;
   return new SytuiAppError({
     code: error.code,
     message: error.received,
@@ -110,8 +139,70 @@ function adaptInternalTerminalError(error: InternalTerminalError): SytuiAppError
   });
 }
 
-function isSytuiShape(value: unknown): boolean {
-  return isRecord(value) && value.redacted === true && typeof value.code === "string";
+function adaptSerializedPublicError(value: unknown): SytuiAppError | null {
+  if (value instanceof SytuiAppError) return value;
+  try {
+    if (!isSytuiError(value) || !isRecord(value)) return null;
+    return new SytuiAppError({
+      code: value.code,
+      message: value.message,
+      remedy: value.remedy,
+      ...(value.cause === undefined ? {} : { cause: value.cause }),
+    });
+  } catch {
+    return null;
+  }
+}
+
+function readInternalTerminalError(value: unknown): InternalTerminalError | null {
+  if (!(value instanceof Error) || !isRecord(value)) return null;
+  const name = readString(value, "name");
+  if (name !== "TerminalAppError") return null;
+  const code = readString(value, "code");
+  const expected = readString(value, "expected");
+  const received = readString(value, "received");
+  const remedy = readString(value, "remedy");
+  if (code === null || expected === null || received === null || remedy === null) return null;
+  return { code, expected, received, remedy };
+}
+
+function adaptUnknownFailure(value: unknown): SytuiAppError {
+  const message = readFailureMessage(value);
+  return new SytuiAppError({
+    code: PUBLIC_FAILURE_CODE,
+    message,
+    remedy: PUBLIC_FAILURE_REMEDY,
+    cause: message,
+  });
+}
+
+function readFailureMessage(value: unknown): string {
+  if (value instanceof Error) {
+    try {
+      return typeof value.message === "string" ? value.message : "unexpected application failure";
+    } catch {
+      return "unexpected application failure";
+    }
+  }
+  if (!isRecord(value)) return "unexpected application failure";
+  return readString(value, "message") ?? "unexpected application failure";
+}
+
+function readAggregateMembers(value: AggregateError): readonly unknown[] {
+  try {
+    return Array.isArray(value.errors) ? value.errors : [];
+  } catch {
+    return [];
+  }
+}
+
+function readString(value: Record<string, unknown>, key: string): string | null {
+  try {
+    const field = value[key];
+    return typeof field === "string" ? field : null;
+  } catch {
+    return null;
+  }
 }
 
 function adaptRunReceipt(receipt: SytuiRunReceipt): SytuiRunReceipt {
