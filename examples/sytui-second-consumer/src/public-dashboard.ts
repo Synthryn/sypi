@@ -16,6 +16,7 @@ import type {
   InputResizeEvent,
   InputTextEvent,
 } from "@sytui/host-node";
+import { View as NativeView } from "@sytui/jsx";
 import {
   CommandRegistry,
   EventDispatcher,
@@ -25,6 +26,7 @@ import {
 } from "@sytui/core";
 import {
   Button,
+  createActionBinding,
   Dialog,
   Input,
   List,
@@ -33,8 +35,8 @@ import {
   ResponsiveShell,
   Stack,
   Table,
-  Tabs,
   Text,
+  UI_THEME_GLYPHS,
   selectionIndexForAction,
 } from "@sytui/ui";
 import {
@@ -322,15 +324,10 @@ function renderPublicDashboard(
           label: "run summary",
           style: { layout: { width: { kind: "percent", basisPoints: 10_000 } } },
           children: [
-            Tabs({
+            publicTabs({
               id: 906n,
               label: "views",
-              items: tabItems.map((item) => ({
-                id: item.id,
-                label: item.label,
-                commandId: "tabs.select",
-                panel: Text({ text: `${item.fullLabel} view`, tone: "muted" }),
-              })),
+              items: tabItems,
               activeId: selectedId(state.tabs),
               controller: controllers.tabs,
             }),
@@ -397,6 +394,92 @@ interface PublicRenderedTab {
   readonly id: bigint;
   readonly label: string;
   readonly fullLabel: string;
+}
+
+interface PublicTabsProps {
+  readonly id: bigint;
+  readonly label: string;
+  readonly items: readonly PublicRenderedTab[];
+  readonly activeId?: bigint;
+  readonly controller: TabsController;
+}
+
+function publicTabs(props: PublicTabsProps): UIElement {
+  const { id, label, items, activeId, controller } = props;
+  const activeIndex = publicTabIndex(items, activeId, controller.snapshot.activeIndex);
+  const active = activeIndex < 0 ? undefined : items[activeIndex];
+  const tabChildren = items.map((item, index) => {
+    const selected = activeIndex === index;
+    return NativeView({
+      id: item.id,
+      bindings: [
+        createActionBinding({
+          actionId: item.id,
+          commandId: "tabs.select",
+          title: `select ${item.fullLabel}`,
+          keyboardRoutes: [{ keys: ["Enter"] }, { keys: [" "] }],
+          pointerRoutes: [{ gesture: "activate", button: "primary" }],
+        }),
+      ],
+      label: item.fullLabel,
+      children: selected
+        ? [
+            Text({ text: UI_THEME_GLYPHS.selection.unicode, glyph: "selection" }),
+            Text({ text: item.label }),
+          ]
+        : Text({ text: item.label }),
+      style: {
+        layout: { direction: "row", width: { kind: "fraction", weight: 1 }, overflow: "clip" },
+        interaction: { disabled: false, focusable: true },
+      },
+      semantics: {
+        role: "tab",
+        name: item.fullLabel,
+        state: { disabled: false, selected },
+      },
+    });
+  });
+  const tabList = NativeView({
+    label: `${label} list`,
+    children: tabChildren,
+    style: { layout: { direction: "row", gap: 1, overflow: "scroll" } },
+    semantics: {
+      role: "tablist",
+      name: `${label} list`,
+      value: active?.fullLabel ?? "no tabs",
+    },
+  });
+  const panel = NativeView({
+    id: `${String(id)}:panel`,
+    label: active?.fullLabel ?? `${label} panel`,
+    children:
+      active === undefined
+        ? Text({ text: "no tabs", tone: "muted" })
+        : Text({ text: `${active.fullLabel} view`, tone: "muted" }),
+    style: { layout: { overflow: "clip" } },
+    semantics: {
+      role: "tabpanel",
+      name: active?.fullLabel ?? `${label} panel`,
+      value: active?.fullLabel ?? "no tabs",
+    },
+  });
+  return NativeView({
+    id,
+    label,
+    children: [tabList, panel],
+    style: { layout: { direction: "column", overflow: "clip" } },
+    semantics: { role: "region", name: label },
+  });
+}
+
+function publicTabIndex(
+  items: readonly PublicRenderedTab[],
+  activeId: bigint | undefined,
+  controllerIndex: number,
+): number {
+  if (controllerIndex >= 0 && controllerIndex < items.length) return controllerIndex;
+  if (activeId === undefined) return items.length === 0 ? -1 : 0;
+  return items.findIndex((item) => item.id === activeId);
 }
 
 function publicTabItems(columns: number): readonly PublicRenderedTab[] {

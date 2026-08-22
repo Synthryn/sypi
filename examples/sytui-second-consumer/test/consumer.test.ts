@@ -624,6 +624,14 @@ describe("independent SyTUI second consumer", () => {
       expect(content.rect.width).toBe(geometry.width);
       const selectedTabs = artifacts.accessibility.nodes.filter(isSelectedTabNode);
       expect(selectedTabs.map((node) => node.id)).toEqual(["303"]);
+      const tabs = artifacts.accessibility.nodes.filter((node) => node.role === "tab");
+      expect(tabs.map((node) => node.name)).toEqual(["overview", "activity", "output"]);
+      expect(artifacts.accessibility.nodes.find((node) => node.role === "tablist")?.value).toBe(
+        "output",
+      );
+      expect(artifacts.accessibility.nodes.find((node) => node.role === "tabpanel")?.value).toBe(
+        "output",
+      );
       const outputTab = requireDefined(targetRegion(visibleHitRegions, 303n));
       expect(outputTab.clipRect.width).toBeGreaterThanOrEqual(4);
       for (const region of visibleHitRegions) {
