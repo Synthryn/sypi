@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SYTUI_CORE_REVISION, type SceneSnapshot } from "@sytui/spec";
+import { SYTUI_CORE_REVISION, type PaintStyle, type SceneSnapshot } from "@sytui/spec";
 
 import {
   DEFAULT_THEME,
@@ -95,7 +95,7 @@ function requireRender(result: ReturnType<typeof renderScene>): SceneRenderResul
   return result.value;
 }
 
-function sceneWithPaint(sceneValue: SceneSnapshot, paint: Readonly<Record<string, string>>) {
+function sceneWithPaint(sceneValue: SceneSnapshot, paint: PaintStyle): SceneSnapshot {
   return {
     ...sceneValue,
     nodes: sceneValue.nodes.map((node) =>

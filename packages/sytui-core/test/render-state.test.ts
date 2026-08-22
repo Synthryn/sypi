@@ -9,9 +9,33 @@ const interaction = {
     { childId: 3n, parentId: 2n },
   ],
   targets: [
-    { disabled: false, focusable: true, nodeId: 1n, pointerEvents: "auto" as const, visible: true },
-    { disabled: false, focusable: true, nodeId: 2n, pointerEvents: "auto" as const, visible: true },
-    { disabled: true, focusable: false, nodeId: 3n, pointerEvents: "none" as const, visible: true },
+    {
+      disabled: false,
+      focusable: true,
+      layer: "content" as const,
+      nodeId: 1n,
+      parentId: null,
+      pointerEvents: "auto" as const,
+      visible: true,
+    },
+    {
+      disabled: false,
+      focusable: true,
+      layer: "content" as const,
+      nodeId: 2n,
+      parentId: 1n,
+      pointerEvents: "auto" as const,
+      visible: true,
+    },
+    {
+      disabled: true,
+      focusable: false,
+      layer: "content" as const,
+      nodeId: 3n,
+      parentId: 2n,
+      pointerEvents: "none" as const,
+      visible: true,
+    },
   ],
 };
 

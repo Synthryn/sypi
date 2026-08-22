@@ -7,6 +7,7 @@ import {
   Progress,
   type LogViewerEntry,
 } from "../src/index.ts";
+import { semanticRole } from "./helpers.ts";
 
 const VIEWPORTS = [20, 40, 80, 120] as const;
 const ROWS = 12;
@@ -71,9 +72,7 @@ describe("SyTUI progress and log content surfaces", () => {
     const surface = LogViewer({ entries, maxMaterialized: 7, columns: 80 });
 
     expect(surface.children).toHaveLength(7);
-    expect(surface.children.every((child) => child.props.semantics?.role === "listitem")).toBe(
-      true,
-    );
+    expect(surface.children.every((child) => semanticRole(child) === "listitem")).toBe(true);
     expect(surface.props).toMatchObject({
       semantics: { role: "log", value: `${String(entries.length)} entries`, live: "polite" },
     });

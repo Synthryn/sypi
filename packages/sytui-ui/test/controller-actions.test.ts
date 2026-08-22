@@ -13,7 +13,7 @@ import {
 } from "../src/index.ts";
 import { nodeForCommand, projectUi } from "./helpers.ts";
 
-type ControllerSetMapForTest = ControllerSetMap & { readonly files: ListController };
+type ControllerSetMapForTest = { readonly files: ListController };
 
 function actionContext(
   inputRoute: UIActionContext["inputRoute"],
@@ -97,10 +97,10 @@ describe("@sytui/ui controller action helpers", () => {
   it.each(["__proto__", "constructor", "toString"])(
     "rejects reserved controller names in action maps: %s",
     (name) => {
-      const set = new ControllerSet({
+      const set = new ControllerSet<ControllerSetMap>({
         files: new ListController({ items: [{ id: "readme", label: "README" }] }),
       });
-      const actions = { "files.open": name } as ControllerActionMap<ControllerSetMapForTest>;
+      const actions: ControllerActionMap<ControllerSetMap> = { "files.open": name };
 
       const result = dispatchControllerSetAction(set, actions, actionContext("programmatic"));
       expect(result).toMatchObject({
@@ -173,7 +173,7 @@ describe("@sytui/ui controller action helpers", () => {
     const controller = new ListController({ items: [{ id: "readme", label: "README" }] });
     const set = new ControllerSet({ files: controller });
     const target = { "files.open": "files" } as const;
-    const actions: ControllerActionMap<ControllerSetMap> = new Proxy(target, {
+    const actions: ControllerActionMap<ControllerSetMapForTest> = new Proxy(target, {
       getOwnPropertyDescriptor() {
         throw new Error("descriptor failed");
       },
@@ -215,7 +215,7 @@ describe("@sytui/ui controller action helpers", () => {
       ok: false,
       error: {
         code: "controller-invalid-input",
-        operation: "controller-action.dispatch",
+        operation: "controller-set.dispatch",
         redacted: true,
       },
     });

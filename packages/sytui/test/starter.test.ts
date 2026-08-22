@@ -274,5 +274,5 @@ function readRecord(path: string): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new Error(`expected a JSON object in ${path}`);
   }
-  return value;
+  return Object.fromEntries(Object.entries(value));
 }

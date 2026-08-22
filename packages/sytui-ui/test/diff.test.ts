@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { renderElement, type RenderedElement, type UIElement } from "@sytui/jsx";
 import { Diff, MAX_DIFF_MATERIALIZED, type DiffLineInput } from "../src/index.ts";
+import { semanticRole } from "./helpers.ts";
 
 const VIEWPORTS = [20, 40, 80, 120] as const;
 const ROWS = 12;
@@ -51,9 +52,7 @@ describe("SyTUI Diff surface", () => {
     expect(textOf(surface)).toContain("-old value");
     expect(textOf(surface)).toContain("+new value");
     expect(textOf(surface)).toContain("+added");
-    expect(surface.children.every((child) => child.props.semantics?.role === "listitem")).toBe(
-      true,
-    );
+    expect(surface.children.every((child) => semanticRole(child) === "listitem")).toBe(true);
   });
 
   it("parses a unified patch without treating file headers as additions", () => {

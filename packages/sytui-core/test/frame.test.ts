@@ -209,6 +209,8 @@ describe("SyTUI immutable CellFrame composition", () => {
           {
             ...baseInput.styles?.[0],
             foreground: "#123456",
+            background: "default",
+            attributes: ["bold"],
           },
         ],
       }),

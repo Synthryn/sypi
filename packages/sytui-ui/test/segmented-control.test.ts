@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { renderElement } from "@sytui/jsx";
 import { SegmentedControl } from "../src/segmented-control.ts";
-import { requireRender } from "./helpers.ts";
+import { childAt, propArrayItem, requireRender } from "./helpers.ts";
 
 const VIEWPORTS = [20, 40, 80, 120] as const;
 
@@ -17,40 +17,40 @@ describe("@sytui/ui segmented control", () => {
         { id: "disabled", label: "Disabled", disabled: true },
       ],
     });
-    const selected = control.children[1];
-    const disabled = control.children[2];
+    const selected = childAt(control, 1);
+    const disabled = childAt(control, 2);
 
     expect(control.props).toMatchObject({
       semantics: { role: "tablist", name: "view", value: "Logs" },
       style: { layout: { direction: "row", overflow: "scroll" } },
     });
-    expect(selected?.props).toMatchObject({
+    expect(selected.props).toMatchObject({
       semantics: { role: "tab", name: "Logs", state: { selected: true, disabled: false } },
       style: { interaction: { focusable: true, disabled: false } },
     });
-    expect(selected?.props.bindings?.[0]).toMatchObject({
+    expect(propArrayItem(selected, "bindings", 0)).toMatchObject({
       commandId: "segmented.select",
       actionId: "logs",
       keyboardRoutes: [{ keys: ["Enter"] }, { keys: [" "] }],
       pointerRoutes: [{ gesture: "activate", button: "primary" }],
     });
-    expect(selected?.props.bindings?.[1]).toMatchObject({
+    expect(propArrayItem(selected, "bindings", 1)).toMatchObject({
       commandId: "selection.previous",
       keyboardRoutes: [{ keys: ["ArrowLeft"] }],
     });
-    expect(selected?.props.bindings?.[2]).toMatchObject({
+    expect(propArrayItem(selected, "bindings", 2)).toMatchObject({
       commandId: "selection.next",
       keyboardRoutes: [{ keys: ["ArrowRight"] }],
     });
-    expect(disabled?.props).toMatchObject({
+    expect(disabled.props).toMatchObject({
       semantics: { role: "tab", state: { selected: false, disabled: true } },
       style: { interaction: { focusable: false, disabled: true } },
     });
-    expect(disabled?.props.bindings?.[0]).toMatchObject({
+    expect(propArrayItem(disabled, "bindings", 0)).toMatchObject({
       commandId: "segmented.select",
       disabled: true,
     });
-    expect(disabled?.props.bindings?.[1]).toMatchObject({
+    expect(propArrayItem(disabled, "bindings", 1)).toMatchObject({
       commandId: "selection.previous",
       disabled: true,
     });
@@ -62,21 +62,21 @@ describe("@sytui/ui segmented control", () => {
       orientation: "vertical",
       items: [{ id: "one", label: "First section", displayLabel: "1st" }],
     });
-    const item = control.children[0];
+    const item = childAt(control, 0);
 
-    expect(item?.props).toMatchObject({
+    expect(item.props).toMatchObject({
       label: "First section",
       semantics: { role: "tab", name: "First section", state: { selected: true } },
     });
-    expect(item?.props.bindings?.[1]).toMatchObject({
+    expect(propArrayItem(item, "bindings", 1)).toMatchObject({
       commandId: "selection.previous",
       keyboardRoutes: [{ keys: ["ArrowUp"] }],
     });
-    expect(item?.props.bindings?.[2]).toMatchObject({
+    expect(propArrayItem(item, "bindings", 2)).toMatchObject({
       commandId: "selection.next",
       keyboardRoutes: [{ keys: ["ArrowDown"] }],
     });
-    expect(item?.children.at(-1)?.props).toMatchObject({ text: "1st" });
+    expect(item.children.at(-1)?.props).toMatchObject({ text: "1st" });
     expect(control.props).toMatchObject({ style: { layout: { direction: "column" } } });
   });
 

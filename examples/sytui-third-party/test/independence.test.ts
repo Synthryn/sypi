@@ -196,8 +196,10 @@ describe("third-party headless example", () => {
     output.columns = 40;
     output.rows = 10;
     output.emitResize();
-    await waitFor(() => terminal.app.interaction.snapshot.viewport.columns === 40);
-    expect(terminal.app.interaction.snapshot.viewport.rows).toBe(10);
+    await waitFor(() => terminal.app.interaction.snapshot.viewport?.columns === 40);
+    const viewport = terminal.app.interaction.snapshot.viewport;
+    if (viewport === null) throw new Error("viewport was not published after resize");
+    expect(viewport.rows).toBe(10);
     expect(readTypes).toContain("resize");
 
     input.emitData(Uint8Array.of(3));

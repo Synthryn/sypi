@@ -3,15 +3,7 @@
 import { EventEmitter } from "node:events";
 
 import { describe, expect, it } from "vitest";
-import {
-  CommandRegistry,
-  DEFAULT_THEME,
-  EventDispatcher,
-  FocusManager,
-  HitTester,
-  type HitRegion,
-  type StyleTheme,
-} from "@sytui/core";
+import { DEFAULT_THEME, type HitRegion, type StyleTheme } from "@sytui/core";
 import { TextInputController } from "@sytui/controllers";
 import { Button, Input, Text } from "@sytui/ui";
 
@@ -108,7 +100,14 @@ type NodeAssemblyOptionKey = Extract<
   | "writer"
 >;
 
-type PublicFacadeAssemblyLeak = Extract<keyof SytuiAppOptions<null>, NodeAssemblyOptionKey>;
+type PublicFacadeAssemblyLeak = Extract<
+  keyof SytuiAppOptions<null>,
+  Exclude<NodeAssemblyOptionKey, "advanced">
+>;
+type PublicAppAssemblyLeak = Extract<
+  keyof SytuiApp<null>,
+  Exclude<keyof NodeTerminalApp<null, UIElement>, "interaction">
+>;
 
 type FlatHostOptionKey =
   | "environment"
@@ -475,9 +474,7 @@ describe("sytui public facade", () => {
   });
 
   it("keeps the assembled host boundaries out of the public app type", async () => {
-    assertNoInternalFacadeFields<
-      Extract<keyof SytuiApp<null>, keyof NodeTerminalApp<null, UIElement>>
-    >(null);
+    assertNoInternalFacadeFields<PublicAppAssemblyLeak>(null);
     assertNoInternalFacadeFields<PublicFacadeAssemblyLeak>(null);
     assertNoInternalFacadeFields<PublicRenderAssemblyLeak>(null);
     assertNoInternalFacadeFields<PublicLifecycleAssemblyLeak>(null);
@@ -793,7 +790,7 @@ describe("sytui public facade", () => {
     const pointer = {
       button: "primary" as const,
       column: 0,
-      delta: 0,
+      delta: 0 as const,
       modifiers: [],
       routeGeneration: "1",
       row: 0,
@@ -1553,10 +1550,6 @@ describe("sytui public facade", () => {
       ...appOptions(new TestInput(), new TestOutput()),
       inputBinding: { nodeId: 101n, controller },
       interactionOptions: {
-        commands: new CommandRegistry(),
-        dispatcher: new EventDispatcher(),
-        focus: new FocusManager(),
-        hitTester: new HitTester(),
         onKeyAsync: () => consume,
       },
       source: {

@@ -68,8 +68,16 @@ describe("@sytui/ui composer", () => {
     const scene = projectUi(composer);
     const registry = createActionRegistry();
     const seen: string[] = [];
-    expect(registry.register("message.send", () => seen.push("send"))).toMatchObject({ ok: true });
-    expect(registry.register("message.cancel", () => seen.push("cancel"))).toMatchObject({
+    expect(
+      registry.register("message.send", () => {
+        seen.push("send");
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      registry.register("message.cancel", () => {
+        seen.push("cancel");
+      }),
+    ).toMatchObject({
       ok: true,
     });
 
@@ -109,8 +117,16 @@ describe("@sytui/ui composer", () => {
     const scene = projectUi(composer);
     const registry = createActionRegistry();
     const seen: string[] = [];
-    expect(registry.register("message.send", () => seen.push("send"))).toMatchObject({ ok: true });
-    expect(registry.register("message.cancel", () => seen.push("cancel"))).toMatchObject({
+    expect(
+      registry.register("message.send", () => {
+        seen.push("send");
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      registry.register("message.cancel", () => {
+        seen.push("cancel");
+      }),
+    ).toMatchObject({
       ok: true,
     });
 
@@ -190,10 +206,18 @@ describe("@sytui/ui composer", () => {
     const scene = projectUi(composer);
     const registry = createActionRegistry();
     const seen: string[] = [];
-    expect(registry.register("composer.submit", () => seen.push("submit"))).toMatchObject({
+    expect(
+      registry.register("composer.submit", () => {
+        seen.push("submit");
+      }),
+    ).toMatchObject({
       ok: true,
     });
-    expect(registry.register("composer.cancel", () => seen.push("cancel"))).toMatchObject({
+    expect(
+      registry.register("composer.cancel", () => {
+        seen.push("cancel");
+      }),
+    ).toMatchObject({
       ok: true,
     });
     const editorNode = editorNodeForComposer(scene);

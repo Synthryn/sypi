@@ -205,10 +205,15 @@ function isSelectedTabNode(node: {
 }
 
 function hasVisibleContentRegion(
-  regions: readonly { readonly clipRect: { readonly width: number }; readonly targetId: bigint }[],
+  regions: readonly {
+    readonly clipRect?: { readonly width: number } | null;
+    readonly targetId: bigint;
+  }[],
   targetId: bigint,
 ): boolean {
-  return regions.some((region) => region.targetId === targetId && region.clipRect.width > 0);
+  return regions.some(
+    (region) => region.targetId === targetId && (region.clipRect?.width ?? 0) > 0,
+  );
 }
 
 describe("independent SyTUI second consumer", () => {
@@ -498,6 +503,7 @@ describe("independent SyTUI second consumer", () => {
     const input = new TestInput();
     const output = new TestOutput();
     const source: AppSource<null> = {
+      dispose: () => {},
       getSnapshot: () => null,
       subscribe: () => () => undefined,
       render: () => Text({ glyph: "border", text: "─", tone: "accent" }),
@@ -617,9 +623,10 @@ describe("independent SyTUI second consumer", () => {
         "output",
       );
       const outputTab = requireDefined(targetRegion(visibleHitRegions, 303n));
-      expect(outputTab.clipRect.width).toBeGreaterThanOrEqual(4);
+      expect(outputTab.clipRect?.width ?? 0).toBeGreaterThanOrEqual(4);
       expect(latestVisibleOutput(output)).toContain(requireDefined(expectedTabText.get(columns)));
       for (const region of visibleHitRegions) {
+        if (region.clipRect === undefined || region.clipRect === null) continue;
         expect(region.clipRect.column).toBeGreaterThanOrEqual(0);
         expect(region.clipRect.column + region.clipRect.width).toBeLessThanOrEqual(columns);
       }

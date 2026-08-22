@@ -16,10 +16,10 @@ function controllerItems(): readonly {
   readonly label: string;
   readonly disabled?: boolean;
 }[] {
-  return items.map(({ id, label, disabled }) => ({
-    id,
-    label,
-    disabled: disabled === true,
+  return items.map((item) => ({
+    id: item.id,
+    label: item.label,
+    disabled: "disabled" in item && item.disabled,
   }));
 }
 

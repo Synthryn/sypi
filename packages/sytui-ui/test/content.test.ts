@@ -5,6 +5,7 @@ import { renderElement } from "@sytui/jsx";
 import { CodeBlock, Markdown, Transcript, type UIElement } from "../src/index.ts";
 import { MAX_MARKDOWN_SOURCE_LENGTH, MarkdownController } from "../src/markdown.ts";
 import { MAX_TRANSCRIPT_SEMANTIC_PREVIEW_LENGTH } from "../src/transcript.ts";
+import { childAt, semanticRole, semanticValue } from "./helpers.ts";
 
 function textOf(element: UIElement): string {
   const own = element.props.text;
@@ -37,7 +38,7 @@ describe("SyTUI content surfaces", () => {
     expect(oneByte.children[0]?.props).toMatchObject({ semantics: { role: "heading" } });
     const link = oneByte.children
       .flatMap((block) => block.children)
-      .find((child) => child.props.semantics?.role === "link");
+      .find((child) => semanticRole(child) === "link");
     expect(link?.props).toMatchObject({
       semantics: { role: "link", value: "https://example.com" },
     });
@@ -188,9 +189,7 @@ describe("SyTUI content surfaces", () => {
     const surface = Transcript({ controller, maxMaterialized: 24 });
 
     expect(surface.children).toHaveLength(24);
-    expect(surface.children.every((child) => child.props.semantics?.role === "listitem")).toBe(
-      true,
-    );
+    expect(surface.children.every((child) => semanticRole(child) === "listitem")).toBe(true);
     expect(surface.props).toMatchObject({
       semantics: { role: "log", value: "10000 entries", description: "following tail" },
     });
@@ -209,8 +208,9 @@ describe("SyTUI content surfaces", () => {
     });
 
     expect(surface.children).toHaveLength(8);
-    expect(typeof surface.children[0]?.props.semantics?.value).toBe("string");
-    expect(String(surface.children[0]?.props.semantics?.value).length).toBeLessThanOrEqual(
+    const first = childAt(surface, 0);
+    expect(typeof semanticValue(first)).toBe("string");
+    expect(String(semanticValue(first)).length).toBeLessThanOrEqual(
       MAX_TRANSCRIPT_SEMANTIC_PREVIEW_LENGTH,
     );
   });

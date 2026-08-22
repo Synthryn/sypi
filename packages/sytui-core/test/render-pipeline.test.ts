@@ -356,13 +356,21 @@ function withTextValue(value: string): SceneSnapshot {
   };
 }
 
-function hasSourceRange(span: SceneRenderResult["frame"]["spans"][number]): boolean {
+function hasSourceRange(
+  span: SceneRenderResult["frame"]["spans"][number],
+): span is SceneRenderResult["frame"]["spans"][number] & {
+  readonly sourceStart: number;
+  readonly sourceEnd: number;
+} {
   return span.sourceStart !== null && span.sourceEnd !== null;
 }
 
 function sourceSpans(
   result: SceneRenderResult,
-): readonly SceneRenderResult["frame"]["spans"][number][] {
+): readonly (SceneRenderResult["frame"]["spans"][number] & {
+  readonly sourceStart: number;
+  readonly sourceEnd: number;
+})[] {
   return result.frame.spans.filter(hasSourceRange);
 }
 
@@ -398,10 +406,12 @@ function withFocus(): SceneSnapshot {
 }
 
 function withOverflowVisibleDescendant(): SceneSnapshot {
-  const root = {
-    ...scene.nodes[0],
+  const rootNode = scene.nodes[0];
+  if (rootNode === undefined) throw new Error("overflow scene root is missing");
+  const root: SceneSnapshot["nodes"][number] = {
+    ...rootNode,
     children: ["50"],
-    style: { ...scene.nodes[0]?.style, layout: { ...baseLayout, direction: "column" } },
+    style: { ...rootNode.style, layout: { ...baseLayout, direction: "column" } },
   };
   const collapsedParent = {
     bindings: [],
@@ -952,8 +962,8 @@ describe("SyTUI scene render pipeline", () => {
       expect(wide).toMatchObject({ text: "界", width: 2 });
       expect(
         spans
-          .toSorted((left, right) => Number(left.sourceStart) - Number(right.sourceStart))
-          .map((span) => source.slice(Number(span.sourceStart), Number(span.sourceEnd)))
+          .toSorted((left, right) => left.sourceStart - right.sourceStart)
+          .map((span) => source.slice(span.sourceStart, span.sourceEnd))
           .join(""),
       ).toBe(source);
     },
@@ -970,8 +980,8 @@ describe("SyTUI scene render pipeline", () => {
     expect([...byRow.values()]).toEqual(["alpha ", "beta"]);
     expect(
       spans
-        .toSorted((left, right) => Number(left.sourceStart) - Number(right.sourceStart))
-        .map((span) => source.slice(Number(span.sourceStart), Number(span.sourceEnd)))
+        .toSorted((left, right) => left.sourceStart - right.sourceStart)
+        .map((span) => source.slice(span.sourceStart, span.sourceEnd))
         .join(""),
     ).toBe(source);
   });
@@ -990,8 +1000,8 @@ describe("SyTUI scene render pipeline", () => {
     expect([...byRow.values()]).toEqual(expectedRows);
     expect(
       spans
-        .toSorted((left, right) => Number(left.sourceStart) - Number(right.sourceStart))
-        .map((span) => source.slice(Number(span.sourceStart), Number(span.sourceEnd)))
+        .toSorted((left, right) => left.sourceStart - right.sourceStart)
+        .map((span) => source.slice(span.sourceStart, span.sourceEnd))
         .join(""),
     ).toBe(source);
   });
@@ -1322,8 +1332,8 @@ describe("SyTUI scene render pipeline", () => {
       }
       expect(
         spans
-          .toSorted((left, right) => Number(left.sourceStart) - Number(right.sourceStart))
-          .map((span) => value.slice(Number(span.sourceStart), Number(span.sourceEnd)))
+          .toSorted((left, right) => left.sourceStart - right.sourceStart)
+          .map((span) => value.slice(span.sourceStart, span.sourceEnd))
           .join(""),
       ).toBe(value.replace(/\n/gu, ""));
       expect(result.frame.cursor).not.toBeNull();

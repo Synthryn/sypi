@@ -8,7 +8,7 @@ import {
   type InputKeyEvent,
   type InputModifier,
 } from "@sytui/host-node";
-import { renderElement, type UIActionContext, type UIElement } from "@sytui/jsx";
+import { Fragment, renderElement, type UIActionContext, type UIElement } from "@sytui/jsx";
 
 import { isSytuiError, type SytuiError } from "../src/errors.ts";
 import { createActionInteractionOptions, type SytuiInputBinding } from "../src/input-binding.ts";
@@ -31,7 +31,7 @@ function key(value: string, modifiers: readonly InputModifier[] = []): InputKeyE
 function bridge(
   binding: SytuiInputBinding,
   artifacts: InputInteractionArtifactSnapshot,
-): NonNullable<ReturnType<typeof createActionInteractionOptions>>["onKey"] {
+): NonNullable<NonNullable<ReturnType<typeof createActionInteractionOptions>>["onKey"]> {
   const options = createActionInteractionOptions(
     undefined,
     undefined,
@@ -58,7 +58,7 @@ function requireActionCommandHandler(
 
 function requireAsyncKeyHandler(
   options: ReturnType<typeof createActionInteractionOptions>,
-): NonNullable<ReturnType<typeof createActionInteractionOptions>>["onKeyAsync"] {
+): NonNullable<NonNullable<ReturnType<typeof createActionInteractionOptions>>["onKeyAsync"]> {
   const handler = options?.onKeyAsync;
   if (handler === undefined) throw new Error("async input key bridge unavailable");
   return handler;
@@ -66,7 +66,7 @@ function requireAsyncKeyHandler(
 
 function requireAsyncTextHandler(
   options: ReturnType<typeof createActionInteractionOptions>,
-): NonNullable<ReturnType<typeof createActionInteractionOptions>>["onTextAsync"] {
+): NonNullable<NonNullable<ReturnType<typeof createActionInteractionOptions>>["onTextAsync"]> {
   const handler = options?.onTextAsync;
   if (handler === undefined) throw new Error("async input text bridge unavailable");
   return handler;
@@ -251,7 +251,7 @@ describe("public input keyboard bridge", () => {
       baseLayoutKey: "a",
       shiftedKey: "A",
     } satisfies InputKeyEvent;
-    expect(options?.onKey?.(event)).toBe(true);
+    expect(requireInputHandlers(options).onKey(event)).toBe(true);
     expect(controller.snapshot.cursor).toBe(0);
     expect(seen).toEqual([event]);
   });
@@ -292,7 +292,7 @@ describe("public input keyboard bridge", () => {
     const first = new TextInputController();
     const second = new TextInputController();
     const artifacts = artifactsFor(
-      <fragment>
+      <Fragment>
         <input
           id={7n}
           semantics={{ name: "first input", role: "textbox" }}
@@ -303,7 +303,7 @@ describe("public input keyboard bridge", () => {
           semantics={{ name: "second input", role: "textbox" }}
           style={{ interaction: { focusable: true } }}
         />
-      </fragment>,
+      </Fragment>,
     );
     let focusedNodeId = 7n;
     const entered = Promise.withResolvers<void>();
@@ -347,7 +347,11 @@ describe("public input keyboard bridge", () => {
     const contexts: UIActionContext[] = [];
     const options = createActionInteractionOptions(
       undefined,
-      { probe: (context) => contexts.push(context) },
+      {
+        probe: (context) => {
+          contexts.push(context);
+        },
+      },
       undefined,
       [],
       () => null,
@@ -419,7 +423,9 @@ describe("public input keyboard bridge", () => {
       () => null,
       () => null,
     );
-    const omittedFailure = await requireActionCommandHandler(omitted)(invocation).then(
+    const omittedFailure = await Promise.resolve(
+      requireActionCommandHandler(omitted)(invocation),
+    ).then(
       () => null,
       (error: unknown) => error,
     );
@@ -434,7 +440,7 @@ describe("public input keyboard bridge", () => {
       () => null,
     );
     const handler = requireActionCommandHandler(options);
-    const failure = await handler(invocation).then(
+    const failure = await Promise.resolve(handler(invocation)).then(
       () => null,
       (error: unknown) => error,
     );
