@@ -3,6 +3,7 @@ import { SYTUI_CORE_REVISION, type SceneSnapshot } from "@sytui/spec";
 
 import {
   DEFAULT_THEME,
+  LIGHT_THEME,
   renderScene,
   resolveTheme,
   type SceneRenderResult,
@@ -137,8 +138,7 @@ describe("active theme paint resolution", () => {
   });
 
   it("lowers default semantic tokens and branches to terminal colors", () => {
-    const supportedColor =
-      /^(?:default|black|red|green|yellow|blue|magenta|cyan|white|#[0-9a-f]{6})$/iu;
+    const supportedColor = /^(?:default|black|red|green|yellow|blue|magenta|cyan|white)$/u;
     const dark = requireTheme(resolveTheme(DEFAULT_THEME, { colorScheme: "dark" }));
     const light = requireTheme(resolveTheme(DEFAULT_THEME, { colorScheme: "light" }));
 
@@ -163,17 +163,12 @@ describe("active theme paint resolution", () => {
 
     expect(() => resolveThemeColor("invalid", custom)).toThrow("SYTUI_BOUNDARY_MALFORMED_VALUE");
     expect(
-      resolveThemeColor(
-        "validHex",
-        requireTheme(
-          resolveTheme({
-            ...DEFAULT_THEME,
-            id: "valid-color-test-theme",
-            tokens: { ...DEFAULT_THEME.tokens, validHex: "#123456" },
-          }),
-        ),
-      ),
-    ).toBe("#123456");
+      resolveTheme({
+        ...DEFAULT_THEME,
+        id: "hex-color-test-theme",
+        tokens: { ...DEFAULT_THEME.tokens, hex: "#123456" },
+      }),
+    ).toMatchObject({ ok: false, error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" } });
   });
 
   it("hashes canonical resolved themes independent of object insertion order", () => {

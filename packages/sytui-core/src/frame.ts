@@ -88,6 +88,7 @@ export interface FrameContinuationResolution extends FrameCellResolution {
 type FrameFailureCode =
   | "SYTUI_BOUNDARY_INVALID_UNICODE"
   | "SYTUI_BOUNDARY_LIMIT_EXCEEDED"
+  | "SYTUI_BOUNDARY_MALFORMED_VALUE"
   | "SYTUI_BOUNDARY_UNSAFE_NUMBER";
 
 class FrameInputError extends Error {
@@ -309,8 +310,8 @@ function normalizeStyles(styles: readonly CellFrameStyleInput[]): NormalizedStyl
   for (const [index, style] of styles.entries()) {
     const sourceId = style.id ?? `style-${index}`;
     if (ids.has(sourceId)) invalid("unique style IDs", sourceId);
-    validateIdentifier(style.foreground, "style foreground");
-    validateIdentifier(style.background, "style background");
+    validateColorReference(style.foreground, "style foreground");
+    validateColorReference(style.background, "style background");
     const attributes = normalizeAttributes(style.attributes);
     const id = String(records.length);
     ids.set(sourceId, id);
@@ -471,6 +472,17 @@ function validateIdentifier(value: string, label: string): void {
   }
 }
 
+function validateColorReference(value: string, label: string): void {
+  if (/^#[0-9a-f]{6}$/iu.test(value)) {
+    malformed(
+      "a semantic or named terminal color reference",
+      value,
+      "use a semantic theme token or named terminal color; #RRGGBB requires a newer CellFrame contract",
+    );
+  }
+  validateIdentifier(value, label);
+}
+
 function validateDimension(value: number, label: string): void {
   if (!Number.isSafeInteger(value) || value < 0) unsafe(label, value);
   if (value > MAX_DIMENSION) limit(label, value);
@@ -483,6 +495,10 @@ function invalid(expected: string, received: string): never {
     received,
     "repair the frame value and retry",
   );
+}
+
+function malformed(expected: string, received: string, remedy: string): never {
+  throw new FrameInputError("SYTUI_BOUNDARY_MALFORMED_VALUE", expected, received, remedy);
 }
 
 function limit(label: string, received: number): never {

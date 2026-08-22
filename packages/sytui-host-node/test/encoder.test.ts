@@ -716,6 +716,49 @@ describe("SyTUI terminal encoder", () => {
     });
   });
 
+  it("refuses hex CellFrame colors until a newer contract is available", () => {
+    const composed = requireFrame(
+      composeCellFrame({
+        frameId: "1",
+        sceneRevision: "1",
+        columns: 2,
+        rows: 1,
+        unicodeProfileHash: HASH_A,
+        themeProfileHash: HASH_A,
+        spans: [
+          {
+            id: "content",
+            row: 0,
+            startColumn: 0,
+            width: 2,
+            text: "ok",
+            semanticOwner: "surface",
+            hitOwner: null,
+          },
+        ],
+      }),
+    );
+    const forged = {
+      ...composed,
+      styles: [
+        {
+          id: "0",
+          foreground: "#123456",
+          background: "default",
+          attributes: [],
+        },
+      ],
+    } as CellFrame;
+
+    expect(encodeTerminalTransaction(input(forged, { kind: "ansi" }))).toMatchObject({
+      ok: false,
+      error: {
+        code: "SYTUI_BOUNDARY_MALFORMED_VALUE",
+        received: ["foreground=#123456"],
+      },
+    });
+  });
+
   it("reports whether a terminfo name uses the native-free fallback", () => {
     expect(resolveEncoderProfile({ kind: "terminfo", name: "xterm-256color" })).toMatchObject({
       kind: "ansi",

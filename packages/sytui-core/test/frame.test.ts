@@ -197,4 +197,25 @@ describe("SyTUI immutable CellFrame composition", () => {
       error: { code: "SYTUI_BOUNDARY_LIMIT_EXCEEDED" },
     });
   });
+
+  it("refuses hex colors until a newer CellFrame contract is available", () => {
+    expect(
+      composeCellFrame({
+        ...baseInput,
+        styles: [
+          {
+            ...baseInput.styles?.[0],
+            foreground: "#123456",
+          },
+        ],
+      }),
+    ).toMatchObject({
+      ok: false,
+      error: {
+        code: "SYTUI_BOUNDARY_MALFORMED_VALUE",
+        expected: ["a semantic or named terminal color reference"],
+        received: ["#123456"],
+      },
+    });
+  });
 });

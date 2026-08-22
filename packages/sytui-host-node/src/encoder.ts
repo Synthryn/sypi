@@ -460,25 +460,14 @@ function styleBytes(style: CellStyleRecord, noColor = false): number[] {
 function colorCode(color: string, background: boolean): string {
   const defaultCode = background ? "49" : "39";
   if (color === "default") return defaultCode;
-  const rgb = parseRgb(color);
-  if (rgb !== null) return `${background ? "48" : "38"};2;${rgb[0]};${rgb[1]};${rgb[2]}`;
   const named = ansiColorCode(color, background);
   if (named !== null) return named;
   throw new EncoderInputError(
     "SYTUI_BOUNDARY_MALFORMED_VALUE",
-    "default, an ANSI color name, or a #RRGGBB color",
+    "default or an ANSI color name",
     color,
-    "resolve semantic colors before encoding the CellFrame",
+    "resolve semantic colors to a named terminal color before encoding the CellFrame; #RRGGBB requires a newer CellFrame contract",
   );
-}
-
-function parseRgb(value: string): readonly [number, number, number] | null {
-  if (!/^#[0-9a-f]{6}$/iu.test(value)) return null;
-  return Object.freeze([
-    Number.parseInt(value.slice(1, 3), 16),
-    Number.parseInt(value.slice(3, 5), 16),
-    Number.parseInt(value.slice(5, 7), 16),
-  ]);
 }
 
 function ansiColorCode(color: string, background: boolean): string | null {
@@ -728,18 +717,14 @@ function validateFrameColors(frame: CellFrame): void {
 }
 
 function validateFrameColor(value: string, label: string): void {
-  if (
-    value === "default" ||
-    ANSI_COLOR_NAMES.has(value.toLowerCase()) ||
-    /^#[0-9a-f]{6}$/iu.test(value)
-  ) {
+  if (value === "default" || ANSI_COLOR_NAMES.has(value.toLowerCase())) {
     return;
   }
   throw new EncoderInputError(
     "SYTUI_BOUNDARY_MALFORMED_VALUE",
-    "default, an ANSI color name, or a #RRGGBB color",
+    "default or an ANSI color name",
     `${label}=${value}`,
-    "resolve semantic colors before encoding the CellFrame",
+    "resolve semantic colors to a named terminal color before encoding the CellFrame; #RRGGBB requires a newer CellFrame contract",
   );
 }
 

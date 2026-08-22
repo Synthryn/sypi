@@ -22,7 +22,6 @@ const MAX_STYLE_VALUE = 32_768;
 const MAX_TOKEN_COUNT = 256;
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9@][A-Za-z0-9@._:+/-]{0,127}$/u;
 const UTILITY_NAME_PATTERN = /^[A-Za-z0-9@._/+:-]{1,128}$/u;
-const HEX_COLOR_PATTERN = /^#[0-9a-f]{6}$/iu;
 const TERMINAL_COLOR_NAMES = new Set([
   "black",
   "red",
@@ -221,11 +220,7 @@ export function validateColorReference(value: string, label: string): void {
 }
 
 export function isSupportedTerminalColor(value: string): boolean {
-  return (
-    value === "default" ||
-    TERMINAL_COLOR_NAMES.has(value.toLowerCase()) ||
-    HEX_COLOR_PATTERN.test(value)
-  );
+  return value === "default" || TERMINAL_COLOR_NAMES.has(value.toLowerCase());
 }
 
 export function validateBound(value: number, label: string): void {
