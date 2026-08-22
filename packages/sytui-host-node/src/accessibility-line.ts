@@ -740,7 +740,7 @@ function isJsonObject(value: JsonValue): value is JsonObject {
 }
 
 function hasOnlyLineKeys(object: JsonObject, keys: readonly string[]): boolean {
-  const allowed = new Set(keys);
+  const allowed = new Set<string>(keys);
   return Object.keys(object).every((key) => allowed.has(key));
 }
 

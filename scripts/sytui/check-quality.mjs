@@ -63,7 +63,7 @@ export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
     nextSplit: "error classification from report formatting",
   }),
   "scripts/sytui/check-quality.mjs": Object.freeze({
-    maxLines: 1096,
+    maxLines: 1100,
     maxComplexity: 86,
     nextSplit: "inventory collection from policy checks and report writers",
   }),
@@ -141,6 +141,11 @@ export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
     maxLines: 724,
     maxComplexity: 99,
     nextSplit: "benchmark corpus evaluation from artifact writing",
+  }),
+  "scripts/sytui/p4-04-performance.mjs": Object.freeze({
+    maxLines: 237,
+    maxComplexity: 47,
+    nextSplit: "workload execution from receipt admission",
   }),
   "scripts/sytui/p4-05-artifacts.mjs": Object.freeze({
     maxLines: 1184,

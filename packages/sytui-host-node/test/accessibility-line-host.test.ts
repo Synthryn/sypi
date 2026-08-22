@@ -89,8 +89,14 @@ describe("line accessibility host adapter", () => {
     const host = requireHost(
       createOptionalLineAccessibilityHost({
         sessionGeneration: 11n,
-        line: { writeLine: (line) => lines.push(line) },
-        actionSink: (value) => actions.push(value),
+        line: {
+          writeLine: (line) => {
+            lines.push(line);
+          },
+        },
+        actionSink: (value) => {
+          actions.push(value);
+        },
       }),
     );
 
@@ -146,7 +152,9 @@ describe("line accessibility host adapter", () => {
   it("negotiates revisions and fails closed before or after an incompatible peer", async () => {
     const lines: string[] = [];
     const transport = createLineAccessibilityTransport({
-      writeLine: (line) => lines.push(line),
+      writeLine: (line) => {
+        lines.push(line);
+      },
     });
     expect(transport.negotiation).toBe("pending");
     expect(transport.receiveLine(JSON.stringify({ kind: "resync" }))).toMatchObject({
@@ -158,7 +166,7 @@ describe("line accessibility host adapter", () => {
       error: { code: "SYTUI_ACCESSIBILITY_HOST_CONTRACT_UNSUPPORTED" },
     });
     expect(transport.negotiation).toBe("rejected");
-    await transport.close();
+    await transport.close?.();
   });
 
   it("retains partial UTF-8 lines only until a bounded terminator arrives", async () => {
@@ -169,7 +177,7 @@ describe("line accessibility host adapter", () => {
       { ok: true, value: { kind: "hello" } },
     ]);
     expect(transport.negotiation).toBe("accepted");
-    await transport.close();
+    await transport.close?.();
   });
 
   it("bounds complete and partial lines without exposing hostile payloads", async () => {
@@ -187,7 +195,7 @@ describe("line accessibility host adapter", () => {
     expect(await transport.feed("x".repeat(257))).toMatchObject([
       { ok: false, error: { code: "SYTUI_ACCESSIBILITY_HOST_LINE_LIMIT" } },
     ]);
-    await transport.close();
+    await transport.close?.();
     expect(transport.receiveLine(peerHello())).toMatchObject({
       ok: false,
       error: { code: "SYTUI_ACCESSIBILITY_HOST_CLOSED" },

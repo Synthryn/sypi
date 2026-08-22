@@ -207,12 +207,12 @@ export function Card() {
 
 The built-in vocabulary is:
 
-| Group | Utilities |
-| --- | --- |
-| Layout | `row`, `col`, `grow`, `gap-N`, `p-N`, `w-N`, `h-N`, `min-w-N`, `min-h-N`, `overflow-clip`, `overflow-scroll`, `overflow-visible` |
-| Paint | `fg-TOKEN`, `bg-TOKEN`, `border-TOKEN` |
-| Emphasis | `bold`, `dim`, `inverse`, `italic`, `underline` |
-| Behavior | `truncate`, `disabled` |
+| Group    | Utilities                                                                                                                        |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Layout   | `row`, `col`, `grow`, `gap-N`, `p-N`, `w-N`, `h-N`, `min-w-N`, `min-h-N`, `overflow-clip`, `overflow-scroll`, `overflow-visible` |
+| Paint    | `fg-TOKEN`, `bg-TOKEN`, `border-TOKEN`                                                                                           |
+| Emphasis | `bold`, `dim`, `inverse`, `italic`, `underline`                                                                                  |
+| Behavior | `truncate`, `disabled`                                                                                                           |
 
 `N` is a non-negative terminal-cell count. `TOKEN` must be a declared theme
 token or token alias. Supported variant prefixes are `focus:`,
