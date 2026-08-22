@@ -79,7 +79,7 @@ export interface InputKeyEvent extends InputEventBase {
   readonly key: string;
   readonly modifiers: readonly InputModifier[];
   /** Present for Kitty key-report events that are not ordinary presses. */
-  readonly eventType?: Exclude<InputKeyEventType, "press">;
+  readonly eventType?: InputKeyEventType;
 }
 
 export interface InputTextEvent extends InputEventBase {
