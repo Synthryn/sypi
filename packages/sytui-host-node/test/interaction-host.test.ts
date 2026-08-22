@@ -453,9 +453,7 @@ function accessibilityFixture() {
 }
 
 function textInputHostFixture(
-  onKey: (
-    event: Extract<InputParserEvent, { type: "key" }>,
-  ) => InputInteractionHandlerResult | Promise<InputInteractionHandlerResult>,
+  onKey: (event: Extract<InputParserEvent, { type: "key" }>) => InputInteractionHandlerResult,
   onText: (event: Extract<InputParserEvent, { type: "text" }>) => InputInteractionHandlerResult,
   asynchronous: boolean,
 ) {
@@ -1076,13 +1074,69 @@ describe("SyTUI input interaction host", () => {
     const dispatcher = new EventDispatcher();
     const focus = new FocusManager();
     const targets = [
-      { nodeId: 1n, parentId: null, layer: "content" as const, focusable: true },
-      { nodeId: 10n, parentId: null, layer: "modal" as const, focusable: false },
-      { nodeId: 11n, parentId: 10n, layer: "modal" as const, focusable: false },
-      { nodeId: 12n, parentId: 10n, layer: "modal" as const, focusable: true },
-      { nodeId: 20n, parentId: 10n, layer: "modal" as const, focusable: false },
-      { nodeId: 21n, parentId: 20n, layer: "modal" as const, focusable: false },
-      { nodeId: 22n, parentId: 20n, layer: "modal" as const, focusable: true },
+      {
+        nodeId: 1n,
+        parentId: null,
+        layer: "content" as const,
+        focusable: true,
+        visible: true,
+        pointerEvents: "auto" as const,
+        disabled: false,
+      },
+      {
+        nodeId: 10n,
+        parentId: null,
+        layer: "modal" as const,
+        focusable: false,
+        visible: true,
+        pointerEvents: "auto" as const,
+        disabled: false,
+      },
+      {
+        nodeId: 11n,
+        parentId: 10n,
+        layer: "modal" as const,
+        focusable: false,
+        visible: true,
+        pointerEvents: "auto" as const,
+        disabled: false,
+      },
+      {
+        nodeId: 12n,
+        parentId: 10n,
+        layer: "modal" as const,
+        focusable: true,
+        visible: true,
+        pointerEvents: "auto" as const,
+        disabled: false,
+      },
+      {
+        nodeId: 20n,
+        parentId: 10n,
+        layer: "modal" as const,
+        focusable: false,
+        visible: true,
+        pointerEvents: "auto" as const,
+        disabled: false,
+      },
+      {
+        nodeId: 21n,
+        parentId: 20n,
+        layer: "modal" as const,
+        focusable: false,
+        visible: true,
+        pointerEvents: "auto" as const,
+        disabled: false,
+      },
+      {
+        nodeId: 22n,
+        parentId: 20n,
+        layer: "modal" as const,
+        focusable: true,
+        visible: true,
+        pointerEvents: "auto" as const,
+        disabled: false,
+      },
     ];
     for (const target of targets) {
       expect(

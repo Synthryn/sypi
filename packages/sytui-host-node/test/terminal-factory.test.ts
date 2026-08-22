@@ -181,6 +181,29 @@ function advancedOptions(
   };
 }
 
+function withUnsupportedPosixProfile(
+  assembly: NodeTerminalAppAdvancedAssembly,
+): NodeTerminalAppAdvancedAssembly {
+  if (assembly.routeConfiguration.kind !== "posix-tty" || assembly.selection.kind !== "posix-tty") {
+    throw new Error("advanced fixture did not select a POSIX route");
+  }
+  return {
+    ...assembly,
+    routeConfiguration: {
+      ...assembly.routeConfiguration,
+      profile: {
+        kind: "posix-tty" as const,
+        revision: "0.1" as const,
+        terminfoProfile: "vt100",
+      },
+    },
+    selection: {
+      ...assembly.selection,
+      profile: { kind: "terminfo" as const, name: "vt100" },
+    },
+  };
+}
+
 function alternateProbe(capabilities: CapabilityLedger): ProbeBroker {
   return new ProbeBroker({
     ledger: capabilities,
@@ -1201,21 +1224,7 @@ describe("terminal app factory", () => {
 
   it("rejects advanced POSIX modes that the declared terminal profile cannot prove", () => {
     const injected = advancedInputs();
-    const assembly = {
-      ...injected.assembly,
-      routeConfiguration: {
-        ...injected.assembly.routeConfiguration,
-        profile: {
-          kind: "posix-tty" as const,
-          revision: "0.1" as const,
-          terminfoProfile: "vt100",
-        },
-      },
-      selection: {
-        ...injected.assembly.selection,
-        profile: { kind: "terminfo" as const, name: "vt100" },
-      },
-    };
+    const assembly = withUnsupportedPosixProfile(injected.assembly);
 
     expect(() => createNodeTerminalApp(advancedOptions(assembly))).toThrowError(
       expect.objectContaining({ code: "SYTUI_APP_INVALID_STATE" }),

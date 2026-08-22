@@ -48,7 +48,7 @@ function replayBoundedRemainder(input: Uint8Array): BoundedReplayResult {
   const pending: Uint8Array[] = [input];
   let acceptedBytes = 0;
   let atMs = 0;
-  let remainder = new Uint8Array();
+  let remainder: Uint8Array = new Uint8Array();
   while (pending.length > 0) {
     const inputChunk = pending.shift();
     if (inputChunk === undefined || inputChunk.byteLength === 0) continue;
