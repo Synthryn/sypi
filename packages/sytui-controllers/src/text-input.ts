@@ -119,7 +119,11 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
       throw new ControllerInputError(`maxLength must be between 1 and ${MAX_TEXT_LENGTH}`);
     }
     const viewportSize = options.viewport ?? DEFAULT_TEXT_INPUT_VIEWPORT;
-    validateViewportSize(viewportSize);
+    if (!isValidTextInputViewportSize(viewportSize)) {
+      throw new ControllerInputError(
+        `viewport width and height must be between 1 and ${MAX_TEXT_INPUT_VIEWPORT_DIMENSION}`,
+      );
+    }
     const value = options.value ?? "";
     if (value.length > maxLength) throw new ControllerInputError("initial text exceeds maxLength");
     const cursor = value.length;
@@ -259,27 +263,19 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     if (!accepted || this.snapshot.selectionStart === this.snapshot.selectionEnd) {
       return success(this.snapshot);
     }
-    return this.deleteSelection();
+    return this.deleteRange(this.snapshot.selectionStart, this.snapshot.selectionEnd);
   }
   startComposition(text?: string, cursor?: number): ControllerResult<TextInputSnapshot> {
-    const active = this.active("input.composition-start");
-    if (!active.ok) return active;
-    return this.composition("composition-start", text, cursor);
+    return this.compositionCommand("input.composition-start", "composition-start", text, cursor);
   }
   updateComposition(text: string, cursor = text.length): ControllerResult<TextInputSnapshot> {
-    const active = this.active("input.composition-update");
-    if (!active.ok) return active;
-    return this.compositionUpdate(text, cursor);
+    return this.compositionCommand("input.composition-update", "composition-update", text, cursor);
   }
   endComposition(text?: string, cursor?: number): ControllerResult<TextInputSnapshot> {
-    const active = this.active("input.composition-end");
-    if (!active.ok) return active;
-    return this.composition("composition-end", text, cursor);
+    return this.compositionCommand("input.composition-end", "composition-end", text, cursor);
   }
   cancelComposition(): ControllerResult<TextInputSnapshot> {
-    const active = this.active("input.composition-cancel");
-    if (!active.ok) return active;
-    return this.composition("composition-cancel", undefined, undefined);
+    return this.compositionCommand("input.composition-cancel", "composition-cancel");
   }
   resizeViewport(width: number, height: number): ControllerResult<TextInputSnapshot> {
     const active = this.active("input.resize-viewport");
@@ -429,6 +425,16 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     );
   }
 
+  private compositionCommand(
+    operation: string,
+    kind: "composition-start" | "composition-update" | "composition-end" | "composition-cancel",
+    text?: string,
+    cursor?: number,
+  ): ControllerResult<TextInputSnapshot> {
+    const active = this.active(operation);
+    return active.ok ? this.composition(kind, text, cursor) : active;
+  }
+
   private insert(text: string, operation = "input.insert"): ControllerResult<TextInputSnapshot> {
     if (text.length === 0) return success(this.snapshot);
     if (!isWellFormedUtf16(text)) {
@@ -540,12 +546,6 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     return this.deleteRange(start, end);
   }
 
-  private deleteSelection(): ControllerResult<TextInputSnapshot> {
-    const { selectionStart, selectionEnd } = this.snapshot;
-    if (selectionStart === selectionEnd) return success(this.snapshot);
-    return this.deleteRange(selectionStart, selectionEnd);
-  }
-
   private deleteRange(start: number, end: number): ControllerResult<TextInputSnapshot> {
     const { value } = this.snapshot;
     this.pushUndo();
@@ -612,6 +612,14 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
 
     const active = this.#composition;
     if (active === null) {
+      if (kind === "composition-end" && text !== undefined) {
+        const cursor = compositionCursor ?? text.length;
+        const valid = validateCompositionCursor(text, cursor, "input.composition-end");
+        if (!valid.ok) return valid;
+        const started = this.startComposition(text, valid.value);
+        if (!started.ok) return started;
+        return this.endComposition();
+      }
       return failure(
         invalidInput(`input.${kind}`, "no active composition", "an active composition"),
       );
@@ -826,14 +834,6 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
       start,
       end,
       inserted.length,
-    );
-  }
-}
-
-function validateViewportSize(size: TextInputViewportSize): void {
-  if (!isValidTextInputViewportSize(size)) {
-    throw new ControllerInputError(
-      `viewport width and height must be between 1 and ${MAX_TEXT_INPUT_VIEWPORT_DIMENSION}`,
     );
   }
 }
