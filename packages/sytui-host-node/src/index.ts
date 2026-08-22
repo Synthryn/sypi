@@ -245,11 +245,38 @@ export type {
   AccessibilityHostUnavailable,
   AccessibilityHostUnavailableReason,
   AccessibilityNativeHostErrorCode,
+  AccessibilityNativeHostContractRevision,
   AccessibilityNativeHostOptions,
   AccessibilityNativeHostResult,
   AccessibilityNativeHostTransport,
   OptionalAccessibilityHostResult,
 } from "./accessibility-host.ts";
+export {
+  ACCESSIBILITY_LINE_PROTOCOL,
+  ACCESSIBILITY_LINE_PROTOCOL_REVISION,
+  DEFAULT_ACCESSIBILITY_LINE_TRANSPORT_LIMITS,
+  createAccessibilityLineHost,
+  createAccessibilityLineTransport,
+  createLineAccessibilityHost,
+  createLineAccessibilityTransport,
+  createOptionalLineAccessibilityHost,
+} from "./accessibility-line.ts";
+export type {
+  AccessibilityBridgeActionMessageForLine,
+  AccessibilityBridgeMessageForLine,
+  AccessibilityBridgeResyncMessageForLine,
+  AccessibilityLineHello,
+  AccessibilityLineHelloReceipt,
+  AccessibilityLineHost,
+  AccessibilityLineHostAvailable,
+  AccessibilityLineInput,
+  AccessibilityLineNegotiationState,
+  AccessibilityLineProtocolRevision,
+  AccessibilityLineTransport,
+  AccessibilityLineTransportLimits,
+  AccessibilityLineTransportOptions,
+  OptionalAccessibilityLineHostResult,
+} from "./accessibility-line.ts";
 export {
   StdioTerminalHandle,
   createStdioTerminal,

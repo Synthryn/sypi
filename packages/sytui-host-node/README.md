@@ -44,6 +44,16 @@ cooperating native host. It carries versioned SyTUI snapshots and validated
 actions only; it does not include AccessKit, claim physical OS accessibility
 support, or become a requirement for PTY, SSH, rendering, input, or scheduling.
 
+`createLineAccessibilityHost` adds a host-neutral newline-delimited adapter for
+controlled integrations and tests. Its injected `writeLine` callback receives
+canonical JSON without the trailing line feed. Call `announce()` first, then
+feed the peer's `hello` line before publishing a projection. The negotiated
+line carries focus, values, redaction markers, live-region updates, and
+validated action/resync messages. Limits cover each line, partial input, and
+one feed call; malformed or unnegotiated input fails closed. The adapter owns
+no OS accessibility API and is not evidence of screen-reader or platform
+support.
+
 This package is a supported low-level host for controlled SyTUI consumers, not
 a public stability promise. Read the [support and handoff
 matrix](../sytui/STABILITY.md) for the Node baseline, route behavior, lifecycle

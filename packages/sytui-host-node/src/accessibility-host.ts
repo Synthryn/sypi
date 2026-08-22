@@ -36,7 +36,10 @@ type AccessibilityNativeHostLegacySnapshot = Omit<AccessibilitySnapshot, "nodes"
     readonly spec: Readonly<{ readonly contractId: "accessibility"; readonly revision: "0.2" }>;
   }>;
 
-type AccessibilityNativeHostSnapshotMessage = Omit<AccessibilityBridgeSnapshotMessage, "snapshot"> &
+export type AccessibilityNativeHostSnapshotMessage = Omit<
+  AccessibilityBridgeSnapshotMessage,
+  "snapshot"
+> &
   Readonly<{
     readonly snapshot: AccessibilitySnapshot | AccessibilityNativeHostLegacySnapshot;
   }>;
@@ -58,6 +61,9 @@ export interface AccessibilityNativeHostOptions {
 export type AccessibilityNativeHostErrorCode =
   | "SYTUI_ACCESSIBILITY_HOST_CLOSED"
   | "SYTUI_ACCESSIBILITY_HOST_CONTRACT_UNSUPPORTED"
+  | "SYTUI_ACCESSIBILITY_HOST_LINE_LIMIT"
+  | "SYTUI_ACCESSIBILITY_HOST_NEGOTIATION_REQUIRED"
+  | "SYTUI_ACCESSIBILITY_HOST_PROTOCOL_MALFORMED"
   | "SYTUI_ACCESSIBILITY_HOST_TRANSPORT_FAILURE"
   | "SYTUI_ACCESSIBILITY_HOST_UNAVAILABLE";
 
@@ -77,6 +83,21 @@ const ACCESSIBILITY_HOST_ERROR_SUMMARIES = Object.freeze({
     expected: "an accessibility projection representable by the transport contract",
     received: "optional accessibility host transport cannot represent the projection",
     remedy: "advertise accessibility contract 0.3 or remove unsupported semantic roles",
+  }),
+  SYTUI_ACCESSIBILITY_HOST_LINE_LIMIT: Object.freeze({
+    expected: "a bounded UTF-8 accessibility protocol line",
+    received: "optional accessibility host line exceeded its configured boundary",
+    remedy: "split the message or increase the explicitly configured line limit",
+  }),
+  SYTUI_ACCESSIBILITY_HOST_NEGOTIATION_REQUIRED: Object.freeze({
+    expected: "an accepted accessibility protocol revision",
+    received: "optional accessibility host peer has not completed revision negotiation",
+    remedy: "exchange the line protocol hello before sending accessibility actions",
+  }),
+  SYTUI_ACCESSIBILITY_HOST_PROTOCOL_MALFORMED: Object.freeze({
+    expected: "a versioned accessibility protocol line",
+    received: "optional accessibility host protocol line was malformed",
+    remedy: "send one canonical JSON hello, action, or resync line",
   }),
   SYTUI_ACCESSIBILITY_HOST_TRANSPORT_FAILURE: Object.freeze({
     expected: "a cooperating native host transport",
