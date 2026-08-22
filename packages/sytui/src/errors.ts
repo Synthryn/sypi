@@ -1,0 +1,170 @@
+const MAX_ERROR_TEXT_LENGTH = 256;
+const MAX_ERROR_CODE_LENGTH = 80;
+const DEFAULT_ERROR_REMEDY = "review the application error and try again";
+const UNKNOWN_ERROR_CODE = "SYTUI_UNKNOWN_ERROR";
+
+/** The serializable error shape exposed by the SyTUI facade. */
+export interface SytuiError {
+  readonly code: string;
+  readonly message: string;
+  readonly remedy: string;
+  readonly redacted: true;
+}
+
+/** Options for constructing a public application error. */
+export interface SytuiAppErrorOptions {
+  readonly code: string;
+  readonly message: string;
+  readonly remedy?: string;
+  /** Accepted for wrapping callers' failures; it is never retained or exposed. */
+  readonly cause?: unknown;
+}
+
+/**
+ * A bounded, credential-redacted error owned by the public facade.
+ *
+ * The optional cause is deliberately not stored. Host-specific errors and
+ * their diagnostic context are implementation details, not an application
+ * contract.
+ */
+export class SytuiAppError extends Error implements SytuiError {
+  readonly code: string;
+  readonly remedy: string;
+  readonly redacted = true as const;
+
+  constructor(options: SytuiAppErrorOptions);
+  constructor(code: string, message: string, remedy?: string, cause?: unknown);
+  constructor(
+    optionsOrCode: SytuiAppErrorOptions | string,
+    message?: string,
+    remedy?: string,
+    _cause?: unknown,
+  ) {
+    const input =
+      typeof optionsOrCode === "string"
+        ? { code: optionsOrCode, message: message ?? "", remedy }
+        : optionsOrCode;
+    const safeCode = sanitizeCode(input.code);
+    const safeMessage = sanitizeDiagnostic(input.message, "unexpected application failure");
+    const safeRemedy = sanitizeDiagnostic(
+      input.remedy ?? DEFAULT_ERROR_REMEDY,
+      DEFAULT_ERROR_REMEDY,
+    );
+    super(safeMessage);
+    this.name = "SytuiAppError";
+    this.code = safeCode;
+    this.remedy = safeRemedy;
+    Object.freeze(this);
+  }
+
+  /** Return the stable public shape instead of Error's empty JSON object. */
+  toJSON(): SytuiError {
+    return Object.freeze({
+      code: this.code,
+      message: this.message,
+      remedy: this.remedy,
+      redacted: true as const,
+    });
+  }
+}
+
+/** Identify a public SyTUI error, including its serialized form. */
+export function isSytuiError(value: unknown): value is SytuiError {
+  if (value instanceof SytuiAppError) return true;
+  if (!isRecord(value)) return false;
+  return (
+    value.redacted === true &&
+    isSafeCode(value.code) &&
+    isBoundedText(value.message) &&
+    isBoundedText(value.remedy)
+  );
+}
+
+/** Format a public or unknown failure without leaking raw diagnostics. */
+export function formatSytuiError(value: unknown): string {
+  if (isSytuiError(value)) {
+    return formatParts(value.code, value.message, value.remedy);
+  }
+  if (value instanceof Error) {
+    return formatParts(
+      UNKNOWN_ERROR_CODE,
+      sanitizeDiagnostic(value.message, "unexpected application failure"),
+      DEFAULT_ERROR_REMEDY,
+    );
+  }
+  return formatParts(UNKNOWN_ERROR_CODE, "unexpected application failure", DEFAULT_ERROR_REMEDY);
+}
+
+function formatParts(code: string, message: string, remedy: string): string {
+  return `${code}: ${message} — ${remedy}`;
+}
+
+function sanitizeCode(value: string): string {
+  return isSafeCode(value) ? value : "SYTUI_APP_FAILURE";
+}
+
+function isSafeCode(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= MAX_ERROR_CODE_LENGTH &&
+    /^[A-Za-z][A-Za-z0-9_.-]*$/u.test(value)
+  );
+}
+
+function isBoundedText(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= MAX_ERROR_TEXT_LENGTH;
+}
+
+function sanitizeDiagnostic(value: string, fallback: string): string {
+  const sanitized = replaceTerminalControls(value).replace(/\s+/gu, " ").trim();
+  if (sanitized.length === 0) return fallback;
+  if (SECRET_PATTERN.test(sanitized)) return "<redacted>";
+  if (sanitized.length > MAX_ERROR_TEXT_LENGTH) return `<text:length=${value.length}>`;
+  return sanitized;
+}
+
+function replaceTerminalControls(value: string): string {
+  let output = "";
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code === 0x1b) {
+      const end = terminalEscapeEnd(value, index);
+      if (end !== null) {
+        index = end;
+        continue;
+      }
+      output += "�";
+      continue;
+    }
+    output += code <= 0x1f || (code >= 0x7f && code <= 0x9f) ? "�" : value.charAt(index);
+  }
+  return output;
+}
+
+function terminalEscapeEnd(value: string, start: number): number | null {
+  const next = value.charCodeAt(start + 1);
+  if (next === 0x5b) {
+    for (let index = start + 2; index < value.length; index += 1) {
+      const code = value.charCodeAt(index);
+      if (code >= 0x40 && code <= 0x7e) return index;
+    }
+    return null;
+  }
+  if (next === 0x5d || next === 0x50 || next === 0x58 || next === 0x5e || next === 0x5f) {
+    for (let index = start + 2; index < value.length; index += 1) {
+      const code = value.charCodeAt(index);
+      if (code === 0x07) return index;
+      if (code === 0x1b && value.charCodeAt(index + 1) === 0x5c) return index + 1;
+    }
+    return null;
+  }
+  return next >= 0x40 && next <= 0x5f ? start + 1 : null;
+}
+
+const SECRET_PATTERN =
+  /\b(?:gh[oprsu]|github_pat|glpat|npm|pk|rk|sk|xox[baprs])[-_][A-Za-z0-9_-]{4,}\b|\bAKIA[0-9A-Z]{16}\b|\bBearer\s+[A-Za-z0-9._~+/=-]{4,}|\b(?:access[_-]?token|api[_-]?key|auth[_-]?token|credential|passwd|password|secret)\b\s*[:=]\s*[^\s,;]+|https?:\/\/[^\s/@:]+:[^\s/@]+@|-----BEGIN\s+(?:EC\s+|OPENSSH\s+|RSA\s+)?PRIVATE\s+KEY-----/iu;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
