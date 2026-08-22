@@ -28,6 +28,7 @@ export const ContextMenu = (props: ContextMenuProps): UIElement => {
     selectedId,
     open = false,
     emptyLabel = "no menu items",
+    loading = false,
     label = "context menu",
     anchorId,
     controller,
@@ -40,8 +41,9 @@ export const ContextMenu = (props: ContextMenuProps): UIElement => {
     style,
     ...rest
   } = props;
-  const disabled = style?.interaction?.disabled === true;
-  const expanded = (controller?.snapshot.open ?? open) && !disabled;
+  const styledDisabled = style?.interaction?.disabled === true;
+  const disabled = styledDisabled || loading;
+  const expanded = (controller?.snapshot.open ?? open) && !styledDisabled;
   const triggerBindings = bindings ?? contextTriggerBindings(openCommandId, disabled, label);
   const trigger =
     children === undefined
@@ -73,6 +75,7 @@ export const ContextMenu = (props: ContextMenuProps): UIElement => {
       commandId: item.commandId ?? selectCommandId,
     })),
     selectedId,
+    loading,
     controller,
     emptyLabel,
     closeCommandId,
@@ -92,14 +95,14 @@ export const ContextMenu = (props: ContextMenuProps): UIElement => {
     id: suffixedId(id, "close"),
     label,
     commandId: closeCommandId,
-    disabled: !expanded,
+    disabled: !expanded || loading,
   });
   const popover = Popover({
     id: suffixedId(id, "popover"),
     label,
     description: `actions for ${label}`,
     open: expanded,
-    dismissible: true,
+    dismissible: !loading,
     closeCommandId,
     anchorId: anchorId ?? suffixedId(id, "trigger"),
     role: "menu",

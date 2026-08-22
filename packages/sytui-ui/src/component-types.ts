@@ -132,6 +132,8 @@ export interface MenuProps extends UICommonProps {
   readonly items: readonly MenuItem[];
   readonly selectedId?: UIKey;
   readonly emptyLabel?: string;
+  /** Keeps the menu mounted while its items are being resolved. */
+  readonly loading?: boolean;
   /** Adds arrow/Home/End routes to the active menu item. */
   readonly navigation?: boolean;
   /** Optional headless menu selection state. */
@@ -163,6 +165,8 @@ export interface ContextMenuProps extends UICommonProps {
   readonly selectedId?: UIKey;
   readonly open?: boolean;
   readonly emptyLabel?: string;
+  /** Keeps the context surface mounted while its actions are being resolved. */
+  readonly loading?: boolean;
   readonly anchorId?: UIKey;
   readonly controller?: ContextMenuController;
   readonly openCommandId?: string;

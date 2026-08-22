@@ -146,4 +146,76 @@ describe("navigation catalogue", () => {
     );
     expect(rendered.cellFrame.cells).toHaveLength(40 * 8);
   });
+
+  it("keeps a loading menu semantic and inert while applying its recipe", () => {
+    const menu = Menu({
+      id: "loading-actions",
+      label: "Actions",
+      items,
+      loading: true,
+      className: "custom-menu",
+    });
+
+    expect(menu.props).toMatchObject({
+      className:
+        "col p-1 bg-surface fg-text border-border focus:border-focus focus:inverse disabled:dim disabled:fg-muted custom-menu",
+      semantics: {
+        role: "menu",
+        name: "Actions",
+        value: "loading...",
+        description: "menu items are loading",
+        state: { disabled: true },
+      },
+      style: { interaction: { disabled: true, focusable: false } },
+    });
+    expect(menu.children).toHaveLength(1);
+    expect(childAt(menu, 0)).toMatchObject({ props: { text: "loading..." } });
+    expect(menu.props.bindings).toBeUndefined();
+  });
+
+  it("keeps a loading context menu open but blocks trigger and dismissal routes", () => {
+    const controller = new ContextMenuController({ items: controllerItems(), open: true });
+    const contextMenu = ContextMenu({
+      id: "file",
+      label: "File actions",
+      children: "README.md",
+      items,
+      loading: true,
+      controller,
+    });
+    const trigger = childAt(contextMenu, 0);
+    const popover = childAt(contextMenu, 1);
+    const menu = childAt(childAt(popover, 0), 0);
+    const backdrop = childAt(popover, 1);
+
+    expect(trigger.props).toMatchObject({
+      semantics: { state: { disabled: true, expanded: true } },
+      bindings: [{ commandId: "context-menu.open", disabled: true }],
+    });
+    expect(popover.props).toMatchObject({
+      semantics: { role: "menu" },
+    });
+    expect(popover.props.bindings).toBeUndefined();
+    expect(menu.props).toMatchObject({
+      semantics: { value: "loading...", state: { disabled: true } },
+    });
+    expect(backdrop.props).toMatchObject({
+      style: { interaction: { disabled: true, pointerEvents: "auto" } },
+      bindings: [{ commandId: "context-menu.close", disabled: true }],
+    });
+  });
+
+  it.each([20, 40, 80, 120])("keeps a loading menu frame bounded at %i columns", (columns) => {
+    const rendered = requireRender(
+      renderElement(Menu({ label: "Actions", items, loading: true }), {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        viewport: { columns, rows: 8 },
+      }),
+    );
+
+    expect(rendered.cellFrame.columns).toBe(columns);
+    expect(rendered.cellFrame.cells).toHaveLength(columns * 8);
+  });
 });

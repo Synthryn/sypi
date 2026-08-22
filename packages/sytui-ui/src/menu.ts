@@ -5,6 +5,7 @@ import {
   disableBindings,
   mergeInteraction,
   mergeLayout,
+  withDisabled,
   withRole,
   withSelection,
 } from "./component-helpers.ts";
@@ -20,6 +21,7 @@ import { Text } from "./controls.ts";
 import { selectionLine } from "./selection.ts";
 import type { MenuItem, MenuProps } from "./component-types.ts";
 import { matchingSelectionSnapshot } from "./controllers.ts";
+import { mergeUIClassName, UI_THEME_CLASS_NAMES } from "./theme.ts";
 
 /** A keyboard- and pointer-navigable menu surface. */
 export const Menu = (props: MenuProps): UIElement => {
@@ -28,19 +30,22 @@ export const Menu = (props: MenuProps): UIElement => {
     items,
     selectedId,
     emptyLabel = "no menu items",
+    loading = false,
     label = "menu",
     navigation = true,
     controller,
     selectCommandId = "menu.select",
     closeCommandId = "menu.close",
+    className: sourceClassName,
     bindings,
     ...rest
   } = props;
   const selection = matchingMenuSelection(controller, items);
-  const activeIndex = activeTabIndex(items, selectedId, selection?.activeIndex);
+  const activeIndex = loading ? -1 : activeTabIndex(items, selectedId, selection?.activeIndex);
   const active = activeIndex < 0 ? undefined : items[activeIndex];
   const enabledCount = items.reduce((count, item) => count + (item.disabled === true ? 0 : 1), 0);
-  const surfaceDisabled = enabledCount === 0 || rest.style?.interaction?.disabled === true;
+  const surfaceDisabled =
+    loading || enabledCount === 0 || rest.style?.interaction?.disabled === true;
   const routedBindings = surfaceDisabled ? disableBindings(bindings) : bindings;
   const itemChildren = items.map((item, index) => {
     const disabled = surfaceDisabled || item.disabled === true;
@@ -89,22 +94,36 @@ export const Menu = (props: MenuProps): UIElement => {
       }),
     );
   });
-  const visibleChildren =
-    itemChildren.length === 0 ? [Text({ text: emptyLabel, tone: "muted" })] : itemChildren;
+  const visibleChildren = loading
+    ? [Text({ text: "loading...", tone: "muted" })]
+    : itemChildren.length === 0
+      ? [Text({ text: emptyLabel, tone: "muted" })]
+      : itemChildren;
   return NativeView(
     cleanProps({
       ...rest,
       label,
       children: [...visibleChildren, ...(children === undefined ? [] : [children])],
+      className: mergeUIClassName(
+        rest.style?.recipe === undefined ? UI_THEME_CLASS_NAMES["ui-menu"] : undefined,
+        sourceClassName,
+      ),
       style: mergeInteraction(mergeLayout(rest.style, { direction: "column", overflow: "clip" }), {
         disabled: surfaceDisabled,
         focusable: false,
       }),
       semantics: withRole(
-        {
-          ...rest.semantics,
-          value: rest.semantics?.value ?? active?.label ?? emptyLabel,
-        },
+        withDisabled(
+          {
+            ...rest.semantics,
+            value:
+              rest.semantics?.value ?? (loading ? "loading..." : (active?.label ?? emptyLabel)),
+            ...(loading && rest.semantics?.description === undefined
+              ? { description: "menu items are loading" }
+              : {}),
+          },
+          surfaceDisabled,
+        ),
         "menu",
         label,
       ),
