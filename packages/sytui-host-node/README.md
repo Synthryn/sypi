@@ -37,6 +37,13 @@ cooperating native host. It carries versioned SyTUI snapshots and validated
 actions only; it does not include AccessKit, claim physical OS accessibility
 support, or become a requirement for PTY, SSH, rendering, input, or scheduling.
 
+This package is a supported low-level host for controlled SyTUI consumers, not
+a public stability promise. Read the [support and handoff
+matrix](../sytui/STABILITY.md) for the Node baseline, route behavior, lifecycle
+ownership, and terminal cells that remain unclaimed until physical matrix
+testing is complete. A route that cannot prove its capabilities falls back to
+control-free output rather than guessing.
+
 ## Packed consumer check
 
 Run `npm run pack:check` to build this package and its local runtime closure,

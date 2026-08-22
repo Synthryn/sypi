@@ -29,6 +29,10 @@ SyPi. `runApp` owns process interrupt handlers and consumes raw Ctrl-C before it
 can reach application handlers. `createApp` is the equivalent caller-managed
 lifecycle and does not install process handlers:
 
+See [the support and handoff matrix](./STABILITY.md) before choosing a package,
+terminal route, or integration boundary. The matrix is explicit about what is
+supported for controlled use versus what is not yet a release promise.
+
 ```tsx
 /** @jsxImportSource @sytui/jsx */
 
@@ -67,3 +71,14 @@ assembly remains private to the facade. After building, run
 a fresh offline consumer, and verifies that the public imports resolve from
 that consumer instead of workspace links or repository `dist`. The package
 test command runs the compiled import check after the source suite.
+
+SyTUI is not published to a registry yet. From this checkout, build and verify
+the public facade with:
+
+```sh
+npm --prefix packages/sytui run build
+npm --prefix packages/sytui run pack:check
+```
+
+The packed-consumer check is the install proof; do not depend on workspace
+links or repository `dist` files when validating an application.
