@@ -387,10 +387,13 @@ function renderMarkdownStream(
     const chunk = chunks[index];
     if (chunk === undefined) continue;
     inputBytes += utf8ByteLength(chunk);
-    const previous = controller.snapshot;
+    const previousParsedCharacters = controller.snapshot.metrics.parsedCharacters;
     const snapshot = controller.append(chunk);
-    const accepted = acceptedSuffix(previous.source, snapshot.source, label);
-    acceptedBytes += utf8ByteLength(accepted);
+    if (snapshot.metrics.resets !== 0) {
+      throw new ContentBenchmarkFailure(`${label} append path unexpectedly reset`);
+    }
+    const acceptedCharacters = snapshot.metrics.parsedCharacters - previousParsedCharacters;
+    acceptedBytes += utf8ByteLength(chunk.slice(0, acceptedCharacters));
     if (sampledRevisions.has(index)) {
       const element = Markdown({ controller, label, streaming });
       value = renderMarkdown(element, nowMicros, phases);
@@ -428,11 +431,15 @@ function renderMarkdownSourceRevisions(
     const chunk = chunks[index];
     if (chunk === undefined) continue;
     inputBytes += utf8ByteLength(chunk);
-    const previous = controller.snapshot;
+    const previousParsedCharacters = controller.snapshot.metrics.parsedCharacters;
     source += chunk;
     const element = Markdown({ controller, source, label, streaming: true });
     const snapshot = controller.snapshot;
-    acceptedBytes += utf8ByteLength(acceptedSuffix(previous.source, snapshot.source, label));
+    if (snapshot.metrics.resets !== 0) {
+      throw new ContentBenchmarkFailure(`${label} source path unexpectedly reset`);
+    }
+    const acceptedCharacters = snapshot.metrics.parsedCharacters - previousParsedCharacters;
+    acceptedBytes += utf8ByteLength(chunk.slice(0, acceptedCharacters));
     if (sampledRevisions.has(index)) {
       value = renderMarkdown(element, nowMicros, phases);
       passes += 1;
@@ -489,13 +496,6 @@ function transcriptEntries(): readonly TranscriptEntry[] {
       role: index % 2 === 0 ? ("assistant" as const) : ("tool" as const),
     })),
   );
-}
-
-function acceptedSuffix(previous: string, next: string, label: string): string {
-  if (!next.startsWith(previous)) {
-    throw new ContentBenchmarkFailure(`${label} controller replaced an append-only source`);
-  }
-  return next.slice(previous.length);
 }
 
 function utf8ByteLength(value: string): number {

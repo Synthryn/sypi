@@ -91,6 +91,20 @@ describe("SyTUI content surfaces", () => {
     expect(controller.snapshot.metrics.resets).toBe(0);
   });
 
+  it("keeps streamed fenced code lazy and snapshot-stable", () => {
+    const controller = new MarkdownController();
+    const first = controller.append("```ts\n");
+    controller.append("const answer = 42;\n");
+    const second = controller.append("```\nnext");
+
+    expect(first.blocks).toEqual([{ kind: "code", language: "ts", source: "" }]);
+    expect(second.blocks).toEqual([
+      { kind: "code", language: "ts", source: "const answer = 42;" },
+      { kind: "paragraph", source: "next" },
+    ]);
+    expect(first.blocks).toEqual([{ kind: "code", language: "ts", source: "" }]);
+  });
+
   it("renders source revisions without retaining stale blocks", () => {
     const controller = new MarkdownController();
     const first = Markdown({ controller, source: "# first\n\nold body" });
@@ -213,6 +227,37 @@ describe("SyTUI content surfaces", () => {
     expect(String(semanticValue(first)).length).toBeLessThanOrEqual(
       MAX_TRANSCRIPT_SEMANTIC_PREVIEW_LENGTH,
     );
+  });
+
+  it("makes transcript overflow observable without expanding the render window", () => {
+    const directEntries = Array.from({ length: 17 }, (_, index) => ({
+      id: index,
+      content: "x".repeat(1_000_000),
+      kind: "plain" as const,
+    }));
+    const direct = Transcript({ entries: directEntries, maxMaterialized: 2 });
+
+    expect(direct.children).toHaveLength(2);
+    expect(direct.props).toMatchObject({
+      semantics: {
+        role: "log",
+        value: "17 entries",
+        description: "following tail; older entries omitted",
+      },
+    });
+
+    const controller = new TranscriptController({ maxEntries: 2 });
+    expect(
+      controller.append(directEntries.slice(0, 3).map((entry) => ({ ...entry, content: "entry" })))
+        .ok,
+    ).toBe(true);
+    const controlled = Transcript({ controller });
+    expect(controlled.props).toMatchObject({
+      semantics: {
+        value: "2 entries",
+        description: "following tail; older entries omitted",
+      },
+    });
   });
 
   it.each([20, 40, 80, 120])("keeps transcript semantics visible at %i columns", (columns) => {

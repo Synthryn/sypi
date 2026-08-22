@@ -66,7 +66,10 @@ export const Transcript = (props: TranscriptProps): UIElement => {
   } = props;
   const limit = boundedMaterialized(maxMaterialized);
   const snapshot = controller?.snapshot;
-  const entries = boundedEntries(snapshot?.entries ?? suppliedEntries ?? [], snapshot?.bytes);
+  const sourceEntries = snapshot?.entries ?? suppliedEntries ?? [];
+  const bounded = boundedEntries(sourceEntries, snapshot?.bytes);
+  const entries = bounded.entries;
+  const overflowed = hasOverflow(bounded.overflowed, snapshot?.trimmed);
   const followTail = requestedFollowTail ?? snapshot?.followTail ?? true;
   const window = materialize(entries, limit, offset, followTail);
   const status = resolveStatus(requestedStatus, entries.length);
@@ -80,7 +83,7 @@ export const Transcript = (props: TranscriptProps): UIElement => {
           : undefined;
   const entryChildren = window.entries.map((entry) => transcriptEntry(entry));
   const content = stateChild === undefined ? entryChildren : [stateChild];
-  const logicalCount = snapshot?.entries.length ?? entries.length;
+  const logicalCount = sourceEntries.length;
   const value = `${String(logicalCount)} ${logicalCount === 1 ? "entry" : "entries"}`;
   return NativeView(
     cleanProps({
@@ -92,7 +95,7 @@ export const Transcript = (props: TranscriptProps): UIElement => {
         width: fraction(1),
         overflow: rest.style?.layout?.overflow ?? "clip",
       }),
-      semantics: transcriptSemantics(rest.semantics, label, value, status, followTail),
+      semantics: transcriptSemantics(rest.semantics, label, value, status, followTail, overflowed),
     }),
   );
 };
@@ -130,13 +133,21 @@ function entryContent(entry: TranscriptEntry): UIElement {
   });
 }
 
+interface BoundedEntries {
+  readonly entries: readonly TranscriptEntry[];
+  readonly overflowed: boolean;
+}
+
 function boundedEntries(
   entries: readonly TranscriptEntry[],
   knownBytes: number | undefined,
-): readonly TranscriptEntry[] {
+): BoundedEntries {
   const start = Math.max(0, entries.length - MAX_TRANSCRIPT_ENTRIES);
   const candidates = start === 0 ? entries : entries.slice(start);
-  if (knownBytes !== undefined && knownBytes <= MAX_TRANSCRIPT_SURFACE_BYTES) return candidates;
+  const countOverflowed = candidates.length < entries.length;
+  if (knownBytes !== undefined && knownBytes <= MAX_TRANSCRIPT_SURFACE_BYTES) {
+    return { entries: candidates, overflowed: countOverflowed };
+  }
   let bytes = 0;
   const retained: TranscriptEntry[] = [];
   for (let index = candidates.length - 1; index >= 0; index--) {
@@ -148,7 +159,15 @@ function boundedEntries(
     bytes += size;
   }
   retained.reverse();
-  return retained.length === candidates.length ? candidates : Object.freeze(retained);
+  return {
+    entries: retained.length === candidates.length ? candidates : Object.freeze(retained),
+    overflowed: countOverflowed || retained.length < candidates.length,
+  };
+}
+
+function hasOverflow(surfaceOverflow: boolean, trimmed: number | undefined): boolean {
+  if (surfaceOverflow) return true;
+  return trimmed !== undefined && trimmed > 0;
 }
 
 function materialize(
@@ -176,7 +195,9 @@ function transcriptSemantics(
   value: string,
   status: TranscriptStatus,
   followTail: boolean,
+  overflowed: boolean,
 ): UISemantics {
+  const position = followTail ? "following tail" : "scroll position retained";
   return {
     ...source,
     role: "log",
@@ -184,7 +205,7 @@ function transcriptSemantics(
     value: source?.value ?? value,
     live: source?.live ?? (status === "error" ? "assertive" : "polite"),
     description:
-      source?.description ?? (followTail ? "following tail" : "scroll position retained"),
+      source?.description ?? (overflowed ? `${position}; older entries omitted` : position),
   };
 }
 
