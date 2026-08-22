@@ -1,3 +1,4 @@
+import { segmentUnicode } from "@sytui/core";
 import {
   ControllerBase,
   ControllerInputError,
@@ -11,7 +12,21 @@ import {
   type ControllerSnapshot,
   MAX_TEXT_LENGTH,
 } from "./shared.ts";
-import { segmentUnicode } from "@sytui/core";
+import {
+  findWordBackward,
+  findWordForward,
+  lineIndexAt,
+  lineRanges,
+  moveVertically,
+} from "./text-input-navigation.ts";
+import {
+  isDelete,
+  isMovement,
+  isWellFormedUtf16,
+  textCommand,
+  type DeleteKind,
+  type MovementKind,
+} from "./text-input-commands.ts";
 
 export interface TextInputSnapshot extends ControllerSnapshot {
   readonly kind: "text-input";
@@ -28,10 +43,22 @@ export interface TextInputControllerOptions {
   readonly maxLength?: number;
 }
 
+interface TextHistory {
+  readonly value: string;
+  readonly cursor: number;
+  readonly anchor: number;
+}
+
+const MAX_UNDO_ENTRIES = 512;
+
 export class TextInputController extends ControllerBase<TextInputSnapshot> {
   #boundaries: readonly number[] | undefined;
   #boundariesValue: string | undefined;
   #independentAscii = false;
+  #anchor = 0;
+  #preferredColumn: number | undefined;
+  #undoStack: TextHistory[] = [];
+  #redoStack: TextHistory[] = [];
 
   constructor(options: TextInputControllerOptions = {}) {
     const maxLength = options.maxLength ?? MAX_TEXT_LENGTH;
@@ -59,9 +86,12 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     this.#boundariesValue = value;
     this.#boundaries = boundaries;
     this.#independentAscii = independentAscii;
+    this.#anchor = cursor;
   }
 
   setValue(value: string): ControllerResult<TextInputSnapshot> {
+    const active = this.active("input.set-value");
+    if (!active.ok) return active;
     if (value.length > this.snapshot.maxLength) {
       return failure(
         invalidInput("input.set-value", String(value.length), "text within maxLength"),
@@ -72,9 +102,17 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
         invalidInput("input.set-value", "malformed UTF-16 text", "well-formed UTF-16 text"),
       );
     }
+    if (value === this.snapshot.value) return success(this.snapshot);
+    this.pushUndo();
     const boundaries = graphemeBoundaries(value);
+    this.#boundariesValue = value;
+    this.#boundaries = boundaries;
     this.#independentAscii = isIndependentAscii(value);
-    return this.commit(this.nextTextState(value, value.length, false, boundaries));
+    this.#anchor = value.length;
+    this.#preferredColumn = undefined;
+    return this.commitState(
+      this.textState(value, value.length, value.length, this.snapshot.focused),
+    );
   }
 
   dispatch(input: ControllerInput): ControllerResult<ControllerDispatch<TextInputSnapshot>> {
@@ -82,54 +120,55 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     if (!active.ok) return active;
     const command = textCommand(input);
     if (!command.ok) return command;
-    if (command.value.kind === "focus") {
-      const focused = this.commit(
-        Object.freeze({ ...this.snapshot, revision: this.nextRevision(), focused: true }),
+    const before = this.snapshot;
+
+    if (command.value.kind === "focus" || command.value.kind === "blur") {
+      const focused = command.value.kind === "focus";
+      const next = this.commitState(
+        Object.freeze({ ...before, revision: this.nextRevision(), focused }),
       );
-      if (!focused.ok) return focused;
-      return success(
-        Object.freeze({
-          commandId: "input.focus",
-          changed: true,
-          activated: false,
-          snapshot: focused.value,
-        }),
-      );
-    }
-    if (command.value.kind === "blur") {
-      const blurred = this.commit(
-        Object.freeze({ ...this.snapshot, revision: this.nextRevision(), focused: false }),
-      );
-      if (!blurred.ok) return blurred;
-      return success(
-        Object.freeze({
-          commandId: "input.blur",
-          changed: true,
-          activated: false,
-          snapshot: blurred.value,
-        }),
-      );
+      if (!next.ok) return next;
+      return this.dispatchResult(command.value.commandId, before, next.value);
     }
     if (command.value.kind === "insert") {
       const inserted = this.insert(command.value.text);
       if (!inserted.ok) return inserted;
-      return success(
-        Object.freeze({
-          commandId: "input.insert",
-          changed: true,
-          activated: false,
-          snapshot: inserted.value,
-        }),
-      );
+      return this.dispatchResult(command.value.commandId, before, inserted.value);
     }
-    const next = this.edit(command.value.kind);
+    if (command.value.kind === "undo" || command.value.kind === "redo") {
+      const next = command.value.kind === "undo" ? this.undo() : this.redo();
+      if (!next.ok) return next;
+      return this.dispatchResult(command.value.commandId, before, next.value);
+    }
+    if (command.value.kind === "select-all" || command.value.kind === "clear-selection") {
+      const next = this.selection(command.value.kind);
+      if (!next.ok) return next;
+      return this.dispatchResult(command.value.commandId, before, next.value);
+    }
+    if ("extend" in command.value && isMovement(command.value.kind)) {
+      const next = this.move(command.value.kind, command.value.extend);
+      if (!next.ok) return next;
+      return this.dispatchResult(command.value.commandId, before, next.value);
+    }
+    if (!isDelete(command.value.kind)) {
+      return failure(invalidInput("input.command", command.value.kind, "an editing command"));
+    }
+    const next = this.delete(command.value.kind);
     if (!next.ok) return next;
+    return this.dispatchResult(command.value.commandId, before, next.value);
+  }
+
+  private dispatchResult(
+    commandId: string,
+    before: TextInputSnapshot,
+    snapshot: TextInputSnapshot,
+  ): ControllerResult<ControllerDispatch<TextInputSnapshot>> {
     return success(
       Object.freeze({
-        commandId: `input.${command.value.kind}`,
-        changed: true,
+        commandId,
+        changed: snapshot !== before,
         activated: false,
-        snapshot: next.value,
+        snapshot,
       }),
     );
   }
@@ -148,6 +187,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
         invalidInput("input.insert", String(retainedLength + text.length), "text within maxLength"),
       );
     }
+    this.pushUndo();
     const before = value.slice(0, selectionStart);
     const after = value.slice(selectionEnd);
     const nextValue = `${before}${text}${after}`;
@@ -158,72 +198,175 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
       selectionEnd,
       text,
     );
-    return this.commit(
-      this.nextTextState(nextValue, before.length + text.length, true, boundaries),
+    const cursor = before.length + text.length;
+    this.#anchor = cursor;
+    this.#preferredColumn = undefined;
+    return this.commitState(this.textState(nextValue, cursor, cursor, true, boundaries));
+  }
+
+  private move(kind: MovementKind, extend: boolean): ControllerResult<TextInputSnapshot> {
+    const { cursor, selectionStart, selectionEnd, value } = this.snapshot;
+    const hasSelection = selectionStart !== selectionEnd;
+    if (!extend && hasSelection) {
+      const collapseToStart =
+        kind === "left" ||
+        kind === "word-left" ||
+        kind === "home" ||
+        kind === "document-home" ||
+        kind === "up";
+      const target = collapseToStart ? selectionStart : selectionEnd;
+      this.#anchor = target;
+      this.#preferredColumn = undefined;
+      return this.commitState(this.textState(value, target, target, true));
+    }
+
+    const boundaries = this.boundariesFor(value);
+    if (kind !== "up" && kind !== "down") this.#preferredColumn = undefined;
+    let target = cursor;
+    if (kind === "left") target = previousBoundary(boundaries, cursor);
+    else if (kind === "right") target = nextBoundary(boundaries, cursor);
+    else if (kind === "word-left") target = findWordBackward(value, cursor);
+    else if (kind === "word-right") target = findWordForward(value, cursor);
+    else if (kind === "home" || kind === "end") {
+      const lines = lineRanges(value);
+      const line = lines[lineIndexAt(lines, cursor)];
+      if (line !== undefined) target = kind === "home" ? line.start : line.end;
+      this.#preferredColumn = undefined;
+    } else if (kind === "document-home") {
+      target = 0;
+      this.#preferredColumn = undefined;
+    } else if (kind === "document-end") {
+      target = value.length;
+      this.#preferredColumn = undefined;
+    } else {
+      const lines = lineRanges(value);
+      const vertical = moveVertically(
+        lines,
+        boundaries,
+        cursor,
+        kind === "up" ? -1 : 1,
+        this.#preferredColumn,
+      );
+      target = vertical.cursor;
+      this.#preferredColumn = vertical.column;
+    }
+
+    const anchor = extend ? this.#anchor : target;
+    if (!extend) this.#anchor = target;
+    return this.commitState(this.textState(value, target, anchor, true, boundaries));
+  }
+
+  private delete(kind: DeleteKind): ControllerResult<TextInputSnapshot> {
+    const { cursor, selectionStart, selectionEnd, value } = this.snapshot;
+    let start = selectionStart;
+    let end = selectionEnd;
+    const boundaries = this.boundariesFor(value);
+    if (start === end) {
+      if (kind === "delete-backward") start = previousBoundary(boundaries, cursor);
+      else if (kind === "delete-forward") end = nextBoundary(boundaries, cursor);
+      else if (kind === "delete-word-backward") start = findWordBackward(value, cursor);
+      else if (kind === "delete-word-forward") end = findWordForward(value, cursor);
+      else {
+        const lines = lineRanges(value);
+        const line = lines[lineIndexAt(lines, cursor)];
+        if (line !== undefined) {
+          if (kind === "delete-line-backward") start = line.start;
+          else end = line.end;
+        }
+      }
+    }
+    if (start === end) return success(this.snapshot);
+    this.pushUndo();
+    const nextValue = `${value.slice(0, start)}${value.slice(end)}`;
+    const nextBoundaries = this.boundariesForEdit(value, nextValue, start, end, "");
+    this.#anchor = start;
+    this.#preferredColumn = undefined;
+    return this.commitState(this.textState(nextValue, start, start, true, nextBoundaries));
+  }
+
+  private selection(kind: "select-all" | "clear-selection"): ControllerResult<TextInputSnapshot> {
+    const { value, cursor } = this.snapshot;
+    const target = kind === "select-all" ? value.length : cursor;
+    const anchor = kind === "select-all" ? 0 : target;
+    this.#anchor = anchor;
+    this.#preferredColumn = undefined;
+    return this.commitState(this.textState(value, target, anchor, true));
+  }
+
+  private undo(): ControllerResult<TextInputSnapshot> {
+    const previous = this.#undoStack.pop();
+    if (previous === undefined) return success(this.snapshot);
+    this.#redoStack.push(this.historyState());
+    this.#anchor = previous.anchor;
+    this.#preferredColumn = undefined;
+    const boundaries = this.boundariesFor(previous.value);
+    return this.commitState(
+      this.textState(previous.value, previous.cursor, previous.anchor, true, boundaries),
     );
   }
 
-  private edit(
-    kind: "delete-backward" | "delete-forward" | "left" | "right" | "home" | "end",
-  ): ControllerResult<TextInputSnapshot> {
-    const { cursor, selectionStart, selectionEnd, value } = this.snapshot;
-    const boundaries = this.boundariesFor(value);
-    if (kind === "left") {
-      return this.commit(
-        this.nextTextState(value, previousBoundary(boundaries, cursor), true, boundaries),
-      );
-    }
-    if (kind === "right") {
-      return this.commit(
-        this.nextTextState(value, nextBoundary(boundaries, cursor), true, boundaries),
-      );
-    }
-    if (kind === "home") return this.commit(this.nextTextState(value, 0, true));
-    if (kind === "end") return this.commit(this.nextTextState(value, value.length, true));
-    if (selectionStart !== selectionEnd) {
-      const nextValue = `${value.slice(0, selectionStart)}${value.slice(selectionEnd)}`;
-      const nextBoundaries = this.boundariesForEdit(
-        value,
-        nextValue,
-        selectionStart,
-        selectionEnd,
-        "",
-      );
-      return this.commit(this.nextTextState(nextValue, selectionStart, true, nextBoundaries));
-    }
-    if (kind === "delete-backward" && cursor > 0) {
-      const start = previousBoundary(boundaries, cursor);
-      const nextValue = `${value.slice(0, start)}${value.slice(cursor)}`;
-      const nextBoundaries = this.boundariesForEdit(value, nextValue, start, cursor, "");
-      return this.commit(this.nextTextState(nextValue, start, true, nextBoundaries));
-    }
-    if (kind === "delete-forward" && cursor < value.length) {
-      const end = nextBoundary(boundaries, cursor);
-      const nextValue = `${value.slice(0, cursor)}${value.slice(end)}`;
-      const nextBoundaries = this.boundariesForEdit(value, nextValue, cursor, end, "");
-      return this.commit(this.nextTextState(nextValue, cursor, true, nextBoundaries));
-    }
-    return success(this.snapshot);
+  private redo(): ControllerResult<TextInputSnapshot> {
+    const next = this.#redoStack.pop();
+    if (next === undefined) return success(this.snapshot);
+    this.#undoStack.push(this.historyState());
+    this.#anchor = next.anchor;
+    this.#preferredColumn = undefined;
+    const boundaries = this.boundariesFor(next.value);
+    return this.commitState(this.textState(next.value, next.cursor, next.anchor, true, boundaries));
   }
 
-  private nextTextState(
+  private pushUndo(): void {
+    this.#undoStack.push(this.historyState());
+    if (this.#undoStack.length > MAX_UNDO_ENTRIES) this.#undoStack.shift();
+    this.#redoStack = [];
+  }
+
+  private historyState(): TextHistory {
+    return {
+      value: this.snapshot.value,
+      cursor: this.snapshot.cursor,
+      anchor: this.#anchor,
+    };
+  }
+
+  private textState(
     value: string,
     cursor: number,
+    anchor: number,
     focused: boolean,
     boundaries = this.boundariesFor(value),
   ): TextInputSnapshot {
     const normalizedCursor = cursorBoundary(boundaries, cursor);
+    const normalizedAnchor = cursorBoundary(boundaries, anchor);
+    const selectionStart = Math.min(normalizedAnchor, normalizedCursor);
+    const selectionEnd = Math.max(normalizedAnchor, normalizedCursor);
+    this.#anchor = normalizedAnchor;
     this.#boundariesValue = value;
     this.#boundaries = boundaries;
+    this.#independentAscii = isIndependentAscii(value);
     return Object.freeze({
       ...this.snapshot,
       revision: this.nextRevision(),
       value,
       cursor: normalizedCursor,
-      selectionStart: normalizedCursor,
-      selectionEnd: normalizedCursor,
+      selectionStart,
+      selectionEnd,
       focused,
     });
+  }
+
+  private commitState(next: TextInputSnapshot): ControllerResult<TextInputSnapshot> {
+    const current = this.snapshot;
+    if (
+      current.value === next.value &&
+      current.cursor === next.cursor &&
+      current.selectionStart === next.selectionStart &&
+      current.selectionEnd === next.selectionEnd &&
+      current.focused === next.focused
+    ) {
+      return success(current);
+    }
+    return this.commit(next);
   }
 
   private boundariesFor(value: string): readonly number[] {
@@ -233,6 +376,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     const boundaries = graphemeBoundaries(value);
     this.#boundariesValue = value;
     this.#boundaries = boundaries;
+    this.#independentAscii = isIndependentAscii(value);
     return boundaries;
   }
 
@@ -247,7 +391,6 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     if (this.#independentAscii && isIndependentAscii(inserted)) {
       return spliceIndependentBoundaries(previousBoundaries, start, end, inserted.length);
     }
-    this.#independentAscii = false;
     return incrementalGraphemeBoundaries(
       previousBoundaries,
       nextValue,
@@ -262,21 +405,6 @@ function isIndependentAscii(value: string): boolean {
   for (let index = 0; index < value.length; index += 1) {
     const codeUnit = value.charCodeAt(index);
     if (codeUnit < 0x20 || codeUnit > 0x7e) return false;
-  }
-  return true;
-}
-
-function isWellFormedUtf16(value: string): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    const codeUnit = value.charCodeAt(index);
-    if (codeUnit >= 0xd800 && codeUnit <= 0xdbff) {
-      if (index + 1 >= value.length) return false;
-      const next = value.charCodeAt(index + 1);
-      if (next < 0xdc00 || next > 0xdfff) return false;
-      index += 1;
-    } else if (codeUnit >= 0xdc00 && codeUnit <= 0xdfff) {
-      return false;
-    }
   }
   return true;
 }
@@ -368,9 +496,7 @@ function graphemeBoundaries(value: string): readonly number[] {
   const boundaries = [0];
   for (const cluster of segmentation.value.clusters) {
     const previous = boundaries[boundaries.length - 1];
-    if (previous !== undefined && cluster.sourceEnd > previous) {
-      boundaries.push(cluster.sourceEnd);
-    }
+    if (previous !== undefined && cluster.sourceEnd > previous) boundaries.push(cluster.sourceEnd);
   }
   if (boundaries[boundaries.length - 1] !== value.length) boundaries.push(value.length);
   return Object.freeze(boundaries);
@@ -419,118 +545,4 @@ function upperBound(boundaries: readonly number[], value: number): number {
     else start = middle + 1;
   }
   return start;
-}
-
-type TextCommand =
-  | Readonly<{ readonly kind: "focus" }>
-  | Readonly<{ readonly kind: "blur" }>
-  | Readonly<{ readonly kind: "insert"; readonly text: string }>
-  | Readonly<{
-      readonly kind: "delete-backward" | "delete-forward" | "left" | "right" | "home" | "end";
-    }>;
-
-function textCommand(input: ControllerInput): ControllerResult<TextCommand> {
-  if (input.kind === "command") {
-    if (input.commandId === "input.focus") return success({ kind: "focus" });
-    if (input.commandId === "input.blur") return success({ kind: "blur" });
-    if (input.commandId === "input.insert") {
-      if (typeof input.text !== "string") {
-        return failure(invalidInput("input.insert", "missing text", "text to insert"));
-      }
-      return success({ kind: "insert", text: input.text });
-    }
-    const commandIds: Readonly<Record<string, Exclude<TextCommand["kind"], "focus" | "insert">>> = {
-      "input.delete-backward": "delete-backward",
-      "input.delete-forward": "delete-forward",
-      "input.left": "left",
-      "input.right": "right",
-      "input.home": "home",
-      "input.end": "end",
-    };
-    const kind = commandIds[input.commandId];
-    if (kind !== undefined) return success({ kind });
-    return failure(invalidInput("input.command", input.commandId, "an input command"));
-  }
-  if (input.kind === "pointer") {
-    if (input.gesture === "activate") return success({ kind: "focus" });
-    return failure(invalidInput("input.pointer", input.gesture, "activate"));
-  }
-  const key = canonicalKey(input.key);
-  const modifiers = input.modifiers ?? [];
-  const control = controlCommand(key, modifiers);
-  if (control !== undefined) return success({ kind: control });
-  const edit = EDIT_KEY_COMMANDS[key];
-  if (edit !== undefined && onlyShift(modifiers)) return success({ kind: edit });
-  if (textInsertionAllowed(modifiers) && isPrintableText(input.key)) {
-    return success({ kind: "insert", text: input.key });
-  }
-  return failure(invalidInput("input.keyboard", input.key, "a supported editing key"));
-}
-
-type TextEditKind = Exclude<TextCommand["kind"], "focus" | "blur" | "insert">;
-
-const EDIT_KEY_COMMANDS: Readonly<Record<string, TextEditKind>> = Object.freeze({
-  ArrowLeft: "left",
-  ArrowRight: "right",
-  Backspace: "delete-backward",
-  Delete: "delete-forward",
-  End: "end",
-  Home: "home",
-});
-
-const KEY_ALIASES: Readonly<Record<string, string>> = Object.freeze({
-  arrowleft: "ArrowLeft",
-  arrowright: "ArrowRight",
-  backspace: "Backspace",
-  del: "Delete",
-  delete: "Delete",
-  end: "End",
-  home: "Home",
-  "kp-delete": "Delete",
-  "kp-end": "End",
-  "kp-home": "Home",
-  "kp-left": "ArrowLeft",
-  "kp-right": "ArrowRight",
-  left: "ArrowLeft",
-  right: "ArrowRight",
-});
-
-const CONTROL_EDIT_COMMANDS: Readonly<Record<string, TextEditKind>> = Object.freeze({
-  a: "home",
-  b: "left",
-  d: "delete-forward",
-  e: "end",
-  f: "right",
-  h: "delete-backward",
-});
-
-function canonicalKey(key: string): string {
-  return KEY_ALIASES[key] ?? KEY_ALIASES[key.toLowerCase()] ?? key;
-}
-
-function controlCommand(key: string, modifiers: readonly string[]): TextEditKind | undefined {
-  if (!modifiers.includes("control")) return undefined;
-  if (modifiers.some((modifier) => modifier !== "control" && modifier !== "shift")) {
-    return undefined;
-  }
-  return CONTROL_EDIT_COMMANDS[key.toLowerCase()];
-}
-
-function onlyShift(modifiers: readonly string[]): boolean {
-  return modifiers.length === 0 || (modifiers.length === 1 && modifiers[0] === "shift");
-}
-
-function textInsertionAllowed(modifiers: readonly string[]): boolean {
-  return onlyShift(modifiers);
-}
-
-function isPrintableText(value: string): boolean {
-  if (value.length === 0 || !isWellFormedUtf16(value)) return false;
-  let hasNonAscii = false;
-  for (const character of value) {
-    const codePoint = character.codePointAt(0) ?? 0;
-    if (codePoint < 0x20 || (codePoint >= 0x7f && codePoint <= 0x9f)) return false;
-    if (codePoint > 0x7f) hasNonAscii = true;
-  }
-  return value.length === 1 || hasNonAscii;
 }
