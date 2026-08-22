@@ -164,6 +164,8 @@
     "sytui:package:format:check:vue": "npm --prefix packages/sytui-vue run format:check",
     "sytui:package:format:sytui": "npm --prefix packages/sytui run format",
     "sytui:package:format:check:sytui": "npm --prefix packages/sytui run format:check",
+    "sytui:pack:smoke": "node scripts/sytui/pack-smoke.mjs",
+    "sytui:pack:smoke:test": "node --test --test-concurrency=1 scripts/sytui/pack-smoke.test.mjs",
     "sytui:format:scripts": "oxfmt --config .oxfmtrc.json --no-error-on-unmatched-pattern --write scripts/sytui",
     "sytui:format:scripts:check": "oxfmt --config .oxfmtrc.json --no-error-on-unmatched-pattern --check scripts/sytui",
     "sytui:format:benchmarks": "oxfmt --config .oxfmtrc.json --no-error-on-unmatched-pattern --write benchmarks/sytui",
