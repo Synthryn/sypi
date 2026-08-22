@@ -318,7 +318,11 @@ function environmentInput<State, Root>(
 
 function readAmbientEnvironment(): Readonly<{ readonly noColor: boolean; readonly term?: string }> {
   const environment = process.env;
-  const noColor = readOwnEnvironmentValue(environment, "NO_COLOR") !== undefined;
+  const noColorValue = readOwnEnvironmentValue(environment, "NO_COLOR");
+  // NO_COLOR is opt-in only when its value is non-empty. An empty export is
+  // commonly produced by shell configuration and must not unexpectedly turn
+  // an interactive color profile into monochrome output.
+  const noColor = typeof noColorValue === "string" && noColorValue.length > 0;
   const term = readOwnEnvironmentValue(environment, "TERM");
   return Object.freeze({
     noColor,

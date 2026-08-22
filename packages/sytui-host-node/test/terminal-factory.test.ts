@@ -698,6 +698,27 @@ describe("terminal app factory", () => {
     });
   });
 
+  it("treats an empty ambient NO_COLOR value as unset", () => {
+    withProcessEnvironment({ noColor: "", term: "xterm-256color" }, () => {
+      const runtime = createNodeTerminalApp({
+        ...factoryOptions(new FactoryInput(), new FactoryOutput()),
+        environment: {
+          inputIsTTY: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+        },
+      });
+
+      expect(runtime.selection.kind).toBe("posix-tty");
+      expect(runtime.selection.profile).toEqual({
+        kind: "terminfo",
+        name: "xterm-256color",
+      });
+      runtime.app.dispose();
+    });
+  });
+
   it("forwards merged host style defaults to direct Node app sources", async () => {
     let seen: Readonly<StyleEnvironment> | undefined;
     const input = new FactoryInput();
