@@ -234,6 +234,43 @@ describe("@sytui/ui tree", () => {
     });
   });
 
+  it("keeps a controlled active descendant visible when the projection is bounded", () => {
+    const items = [
+      { id: "one", label: "One" },
+      { id: "two", label: "Two" },
+      { id: "three", label: "Three" },
+      { id: "four", label: "Four" },
+    ];
+    const controller = new TreeController({ items, activeId: "three" });
+    const tree = Tree({ controller, items, maxVisibleItems: 2 });
+
+    expect(tree.children).toHaveLength(2);
+    expect(childAt(tree, 0).props).toMatchObject({
+      id: "two",
+      style: { interaction: { focusable: false } },
+    });
+    expect(childAt(tree, 1).props).toMatchObject({
+      id: "three",
+      style: { interaction: { focusable: true } },
+    });
+  });
+
+  it("keeps the tree root non-focusable and propagates disabled state", () => {
+    const tree = Tree({
+      style: { interaction: { disabled: true, focusable: true } },
+      items: [{ id: "only", label: "Only" }],
+    });
+
+    expect(tree.props).toMatchObject({
+      style: { interaction: { disabled: true, focusable: false } },
+      semantics: { role: "tree", state: { disabled: true } },
+    });
+    expect(childAt(tree, 0).props).toMatchObject({
+      style: { interaction: { disabled: true, focusable: false } },
+      semantics: { state: { disabled: true } },
+    });
+  });
+
   it("projects current controller state after setItems keeps the tree shape", () => {
     const controller = new TreeController({
       items: [

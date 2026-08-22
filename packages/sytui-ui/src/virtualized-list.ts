@@ -40,6 +40,8 @@ import { EmptyState, FailureState } from "./states.ts";
 /** Fixed style lengths stay within the shared style validator's cell bound. */
 const MAX_SPACER_HEIGHT = 32_768;
 const MAX_SPACER_CHUNKS = Math.ceil(MAX_SCROLL_OFFSET / MAX_SPACER_HEIGHT);
+/** Keep ordinary row renderers below the core scene node admission bound. */
+const MAX_RENDERED_ROWS = 512;
 
 /** Context supplied to a row renderer without exposing the virtualizer state. */
 export interface VirtualizedListRenderContext<Item> {
@@ -251,22 +253,28 @@ function renderWindow<Item>(
   const rowHeight = window.rows[0]?.height ?? 1;
   const logicalOffsetRow = window.offset * rowHeight;
   const usesGlobalOrigin = logicalOffsetRow <= MAX_SCROLL_OFFSET;
+  const visibleRows = window.visibleEnd - window.visibleStart;
+  const renderLimit = Math.max(MAX_RENDERED_ROWS, visibleRows);
+  const contextLimit = Math.max(0, renderLimit - visibleRows);
+  const availableBefore = window.visibleStart - window.start;
+  const availableAfter = window.end - window.visibleEnd;
   // Keep large cell offsets local to the materialized window. The controller
-  // owns the logical offset; only the bounded overscan prefix/suffix need
-  // layout space once the contract's cell coordinate bound is exceeded.
+  // owns the logical offset; only a bounded overscan prefix/suffix need layout
+  // space once the contract's cell coordinate bound is exceeded. The same
+  // cap keeps a caller-selected maximum overscan below scene node admission.
   const beforeRows = Math.min(
-    window.visibleStart - window.start,
+    availableBefore,
+    Math.floor(contextLimit / 2),
     Math.floor(MAX_SCROLL_OFFSET / rowHeight),
   );
   const afterRows = Math.min(
-    window.end - window.visibleEnd,
+    availableAfter,
+    contextLimit - beforeRows,
     Math.floor(MAX_SCROLL_OFFSET / rowHeight),
   );
   const renderStart = window.visibleStart - beforeRows;
   const renderEnd = window.visibleEnd + afterRows;
-  const sourceRows = usesGlobalOrigin
-    ? window.rows
-    : window.rows.filter((row) => row.index >= renderStart && row.index < renderEnd);
+  const sourceRows = window.rows.filter((row) => row.index >= renderStart && row.index < renderEnd);
   const rows = sourceRows.map((row) =>
     NativeView(
       cleanProps({
@@ -280,13 +288,16 @@ function renderWindow<Item>(
             height: cells(row.height),
             overflow: "clip",
           }),
-          { disabled: false, focusable: true },
+          // The scroll area is the composite's sole focus stop. A row wrapper
+          // is structural; callers can still expose focusable controls inside
+          // the row renderer without adding a second row-level stop.
+          { disabled: false, focusable: false },
         ),
         semantics: withRole({ value: String(row.index) }, "listitem", `row ${row.key}`),
       }),
     ),
   );
-  const before = usesGlobalOrigin ? spacerChunks(window.start * rowHeight) : [];
+  const before = usesGlobalOrigin ? spacerChunks(renderStart * rowHeight) : [];
   const after = usesGlobalOrigin ? [] : spacerChunks(afterRows * rowHeight);
   const scrollBindings = listBindings(options, label);
   const viewport = ScrollArea({

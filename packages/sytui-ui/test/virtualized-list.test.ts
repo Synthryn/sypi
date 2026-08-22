@@ -6,7 +6,7 @@ import {
   type VirtualizedListOptions,
 } from "../src/virtualized-list.ts";
 import { Text } from "../src/controls.ts";
-import { ScrollArea } from "../src/scroll-area.ts";
+import { MAX_SCROLL_OFFSET, ScrollArea } from "../src/scroll-area.ts";
 import { VirtualizationController } from "@sytui/controllers";
 import {
   renderScene,
@@ -14,8 +14,9 @@ import {
   type VirtualListDataSource,
   type VirtualListResult,
 } from "@sytui/core";
-import { projectElement, type UIElement } from "@sytui/jsx";
+import { projectElement, renderElement, type UIElement } from "@sytui/jsx";
 import type { SceneSnapshot } from "@sytui/spec";
+import { requireRender } from "./helpers.ts";
 
 interface SourceCalls {
   key: number;
@@ -123,6 +124,12 @@ function firstVisiblePlacement(
       candidate.semantics?.role === "listitem" && candidate.semantics.value === String(index),
   );
   return surface.result.layout.placements.find((placement) => placement.id === node?.id);
+}
+
+function requireScrollViewport(scene: SceneSnapshot): SceneSnapshot["nodes"][number] {
+  const node = scene.nodes.find((candidate) => candidate.kind === "ScrollArea");
+  if (node === undefined) throw new Error("missing scroll viewport");
+  return node;
 }
 
 function expectBoundedRender(surface: RenderedSurface, rowLimit: number): void {
@@ -303,6 +310,23 @@ describe("VirtualizedList", () => {
     });
   });
 
+  it("keeps structural rows out of the focus order", () => {
+    const model = createVirtualizedList(options(source(100, { key: 0, item: 0 })));
+    const rendered = renderElement(model.render(), {
+      sessionGeneration: 1n,
+      revision: 1n,
+      baseRevision: null,
+      viewport: model.list.viewport,
+    });
+    const value = requireRender(rendered);
+    const rows = value.scene.nodes.filter((node) => node.semantics?.role === "listitem");
+    const viewport = requireScrollViewport(value.scene);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.filter((node) => node.style.interaction.focusable)).toHaveLength(0);
+    expect(viewport.style.interaction.focusable).toBe(true);
+    expect(value.interaction.focusOrder).toEqual([BigInt(viewport.id)]);
+  });
+
   it("projects multi-cell row offsets into the scroll-area scene", () => {
     const model = createVirtualizedList({
       ...options(source(100, { key: 0, item: 0 })),
@@ -333,6 +357,22 @@ describe("VirtualizedList", () => {
       expect(viewport?.semantics?.value).toBe(`row ${offsetRow}`);
     },
   );
+
+  it("clamps invalid scroll offsets before scene admission", () => {
+    const negative = projectSurface(
+      ScrollArea({ offsetRow: -1, children: Text({ text: "activity" }) }),
+    );
+    const oversized = projectSurface(
+      ScrollArea({ offsetRow: Number.MAX_SAFE_INTEGER, children: Text({ text: "activity" }) }),
+    );
+
+    expect(negative.nodes.find((node) => node.kind === "ScrollArea")?.props).toMatchObject({
+      offsetRow: 0,
+    });
+    expect(oversized.nodes.find((node) => node.kind === "ScrollArea")?.props).toMatchObject({
+      offsetRow: MAX_SCROLL_OFFSET,
+    });
+  });
 
   it("keeps disabled scroll surfaces inert", () => {
     const scene = projectSurface(
@@ -417,6 +457,22 @@ describe("VirtualizedList", () => {
     expect(rendered.result.frame.cells).toHaveLength(
       model.list.viewport.columns * model.list.viewport.rows,
     );
+  });
+
+  it("keeps high offsets renderable with the maximum logical overscan", () => {
+    const model = createVirtualizedList({
+      ...options(source(1_000_000, { key: 0, item: 0 })),
+      overscan: 1_024,
+    });
+    requireValue(model.scrollTo(65_536));
+
+    const rendered = renderSurface(model.render(), model.list.viewport);
+    const viewport = rendered.scene.nodes.find((node) => node.kind === "ScrollArea");
+
+    expect(viewport?.props).toMatchObject({ offsetRow: 65_536 });
+    expectBoundedRender(rendered, 512);
+    expect(rendered.scene.nodes.length).toBeLessThan(2_100);
+    expect(firstVisiblePlacement(rendered, 65_536)?.rect).toMatchObject({ y: 0, height: 1 });
   });
 
   it("keeps the million-row boundary projected and bounded", () => {

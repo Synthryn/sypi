@@ -55,6 +55,7 @@ export const Tree = (props: TreeProps): UIElement => {
     ...rest
   } = props;
   const maximum = boundedCount(maxVisibleItems);
+  const surfaceDisabled = rest.style?.interaction?.disabled === true;
   const controlled =
     controller === undefined || !sameTreeShape(items, controller.snapshot.items)
       ? undefined
@@ -75,6 +76,7 @@ export const Tree = (props: TreeProps): UIElement => {
             activeId === String(entry.item.id),
             controlled !== undefined && activeId === String(entry.item.id),
             activeId === String(entry.item.id),
+            surfaceDisabled,
           ),
         );
   return NativeView(
@@ -82,8 +84,11 @@ export const Tree = (props: TreeProps): UIElement => {
       ...rest,
       children: children === undefined ? rows : [...rows, children],
       label,
-      style: mergeLayout(rest.style, { direction: "column", overflow: "scroll" }),
-      semantics: treeSemantics(rest.semantics, label, visible.length),
+      style: mergeInteraction(
+        mergeLayout(rest.style, { direction: "column", overflow: "scroll" }),
+        { disabled: surfaceDisabled, focusable: false },
+      ),
+      semantics: treeSemantics(rest.semantics, label, visible.length, surfaceDisabled),
     }),
   );
 };
@@ -132,9 +137,10 @@ function treeItem(
   focusable: boolean,
   structuralNavigation: boolean,
   linearNavigation: boolean,
+  surfaceDisabled: boolean,
 ): UIElement {
   const { item, depth, selected, hasChildren, expanded } = entry;
-  const disabled = item.disabled === true;
+  const disabled = surfaceDisabled || item.disabled === true;
   const marker = hasChildren ? (expanded ? "v" : ">") : " ";
   const prefix = `${"  ".repeat(Math.min(depth, MAX_TREE_DEPTH))}${marker} `;
   const bindings = [
@@ -176,7 +182,7 @@ function treeItem(
       ],
       style: mergeInteraction(mergeLayout(undefined, { direction: "column", overflow: "clip" }), {
         disabled,
-        focusable,
+        focusable: focusable && !disabled,
       }),
       semantics: {
         role: "treeitem",
@@ -273,12 +279,14 @@ function treeSemantics(
   source: UISemantics | undefined,
   label: string,
   visibleCount: number,
+  disabled: boolean,
 ): UISemantics {
   return {
     ...source,
     role: "tree",
     name: source?.name ?? label,
     value: source?.value ?? `${String(visibleCount)} visible items`,
+    state: { ...source?.state, disabled },
   };
 }
 
@@ -289,9 +297,19 @@ function flattenControlledTree(
 ): readonly VisibleTreeItem[] {
   const byId = new Map<string, TreeItem>();
   collectTreeItems(items, byId);
+  const activeIndex =
+    snapshot.activeId === null
+      ? -1
+      : snapshot.visibleItems.findIndex((entry) => entry.id === snapshot.activeId);
+  const start =
+    activeIndex < maximum
+      ? 0
+      : Math.min(activeIndex - maximum + 1, snapshot.visibleItems.length - maximum);
+  const end = Math.min(snapshot.visibleItems.length, start + maximum);
   const visible: VisibleTreeItem[] = [];
-  for (const entry of snapshot.visibleItems) {
-    if (visible.length >= maximum) break;
+  for (let index = start; index < end; index += 1) {
+    const entry = snapshot.visibleItems[index];
+    if (entry === undefined) continue;
     const item = byId.get(entry.id);
     if (item === undefined) return flattenTree(items, undefined, maximum);
     visible.push({
