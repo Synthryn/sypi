@@ -138,7 +138,7 @@ function isSafeDiagnostic(value: unknown): value is string {
 function sanitizeDiagnostic(value: string, fallback: string): string {
   const sanitized = replaceTerminalControls(value).replace(/\s+/gu, " ").trim();
   if (sanitized.length === 0) return fallback;
-  if (SECRET_PATTERN.test(sanitized)) return "<redacted>";
+  if (SECRET_PATTERNS.some((pattern) => pattern.test(sanitized))) return "<redacted>";
   if (sanitized.length > MAX_ERROR_TEXT_LENGTH) return `<text:length=${value.length}>`;
   return sanitized;
 }
@@ -190,8 +190,16 @@ function terminalEscapeEnd(value: string, start: number): number | null {
   return next >= 0x40 && next <= 0x5f ? start + 1 : null;
 }
 
-const SECRET_PATTERN =
-  /\b(?:gh[oprsu]|github_pat|glpat|npm|pk|rk|sk|xox[baprs])[-_][A-Za-z0-9_-]{4,}\b|\bAKIA[0-9A-Z]{16}\b|\bBearer\s+[A-Za-z0-9._~+/=-]{4,}|\b(?:access[_-]?token|api[_-]?key|auth[_-]?token|credential|passwd|password|secret)\b\s*[:=]\s*[^\s,;]+|https?:\/\/[^\s/@:]+:[^\s/@]+@|-----BEGIN\s+(?:EC\s+|OPENSSH\s+|RSA\s+)?PRIVATE\s+KEY-----/iu;
+const SECRET_PATTERNS: readonly RegExp[] = [
+  /\b(?:gh[oprsu]|github_pat|glpat|npm|pk|rk|sk|xox[baprs])[-_][A-Za-z0-9_-]{4,}\b/iu,
+  /\bAKIA[0-9A-Z]{16}\b/u,
+  /\bBearer\s+[A-Za-z0-9._~+/=-]{4,}(?=$|[^A-Za-z0-9._~+/=-])/iu,
+  /\bBasic\s+[A-Za-z0-9+/=_-]+(?=$|[^A-Za-z0-9+/=_-])/iu,
+  /\b(?:access[_-]?token|api[_-]?key|auth[_-]?token|client[_-]?secret|credential|id[_-]?token|jwt|passwd|password|private[_-]?key|refresh[_-]?token|secret|session[_-]?token|token)\b["']?\s*[:=]\s*["']?[^\s,;}"]+/iu,
+  /\b[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s/@:]+:[^\s/@]+@/u,
+  /\b(?:eyJ|eyI)[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}(?:\.[A-Za-z0-9_-]{4,}(?:\.[A-Za-z0-9_-]{4,})?)?(?=$|[^A-Za-z0-9_-])/u,
+  /-----BEGIN\s+(?:EC\s+|OPENSSH\s+|RSA\s+)?PRIVATE\s+KEY-----/iu,
+];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;

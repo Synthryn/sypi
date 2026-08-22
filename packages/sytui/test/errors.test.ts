@@ -94,6 +94,29 @@ describe("sytui public errors", () => {
     expect(formatSytuiError(long).length).toBeLessThan(400);
   });
 
+  it("redacts connection credentials, basic auth, JWTs, and named tokens", () => {
+    const diagnostics = [
+      "database connection failed: postgres://app_user:super-secret@db.example:5432/app",
+      "request failed: Authorization: Basic YXBwOnN1cGVyLXNlY3JldA==",
+      "request failed: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjMifQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+      "request failed: client_secret=super-secret",
+    ] as const;
+
+    for (const diagnostic of diagnostics) {
+      const error = new SytuiAppError(
+        "SYTUI_APP_FAILURE",
+        diagnostic,
+        "retry with a safe configuration",
+        diagnostic,
+      );
+
+      expect(error.message).toBe("<redacted>");
+      expect(error.cause).toBe("<redacted>");
+      expect(formatSytuiError(error)).not.toContain(diagnostic);
+      expect(JSON.stringify(error)).not.toContain(diagnostic);
+    }
+  });
+
   it("guards only the marked public shape", () => {
     const serialized: SytuiError = {
       code: "SYTUI_INPUT_FAILURE",
