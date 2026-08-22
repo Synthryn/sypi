@@ -6,7 +6,7 @@ import {
   type ControllerSetMap,
   type ControllerSnapshot,
 } from "@sytui/controllers";
-import type { UIActionContext } from "@sytui/jsx";
+import type { UIActionContext, UIActionHandler } from "@sytui/jsx";
 import { dispatchControllerAction, type ControllerActionOptions } from "./controllers.ts";
 
 export { ControllerSet };
@@ -19,10 +19,8 @@ export type ControllerActionMap<Controllers extends ControllerSetMap> = Readonly
 export type ControllerSetActionMap<Controllers extends ControllerSetMap> =
   ControllerActionMap<Controllers>;
 
-/** A result-returning handler suitable for UIActionRegistry.register. */
-export type ControllerSetActionHandler = (
-  context: UIActionContext,
-) => ControllerResult<ControllerDispatch<ControllerSnapshot>>;
+/** A registry handler that reports failed controller dispatches as action failures. */
+export type ControllerSetActionHandler = UIActionHandler;
 
 /**
  * Dispatches one public action through the named controller selected by its
@@ -69,7 +67,20 @@ export function createControllerSetActionHandler<Controllers extends ControllerS
   set: ControllerSet<Controllers>,
   actions: ControllerActionMap<Controllers>,
 ): ControllerSetActionHandler {
-  return (context) => dispatchControllerSetAction(set, actions, context);
+  return (context) => {
+    const result = dispatchControllerSetAction(set, actions, context);
+    if (!result.ok) throw new ControllerSetActionError(result.error);
+  };
+}
+
+class ControllerSetActionError extends Error {
+  readonly controllerError: ControllerError;
+
+  constructor(error: ControllerError) {
+    super(`controller action dispatch failed: ${error.code}`);
+    this.name = "ControllerSetActionError";
+    this.controllerError = error;
+  }
 }
 
 function failure(

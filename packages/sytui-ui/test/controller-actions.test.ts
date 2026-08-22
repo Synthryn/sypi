@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 
+import { View, type UIActionContext } from "@sytui/jsx";
+
 import {
   ControllerSet,
   ListController,
+  createActionRegistry,
   createControllerSetActionHandler,
   dispatchControllerSetAction,
 } from "../src/index.ts";
-import type { UIActionContext } from "@sytui/jsx";
+import { nodeForCommand, projectUi } from "./helpers.ts";
 
 function actionContext(
   inputRoute: UIActionContext["inputRoute"],
@@ -70,7 +73,7 @@ describe("@sytui/ui controller action helpers", () => {
     });
   });
 
-  it("creates a direct result handler suitable for action registry registration", () => {
+  it("reports successful dispatches through a registered action handler", async () => {
     const controller = new ListController({
       items: [
         { id: "readme", label: "README" },
@@ -79,28 +82,78 @@ describe("@sytui/ui controller action helpers", () => {
     });
     const set = new ControllerSet({ files: controller });
     const handler = createControllerSetActionHandler(set, { "files.open": "files" });
+    const registry = createActionRegistry();
+    const scene = projectUi(
+      View({
+        id: "files",
+        bindings: [{ actionId: "plan", commandId: "files.open" }],
+      }),
+    );
+    const node = nodeForCommand(scene, "files.open");
 
-    expect(handler(actionContext("pointer"))).toMatchObject({
+    expect(registry.register("files.open", handler)).toMatchObject({ ok: true });
+    await expect(
+      registry.dispatch(scene, node.id, {
+        kind: "pointer",
+        gesture: "activate",
+        button: "primary",
+      }),
+    ).resolves.toMatchObject({
       ok: true,
-      value: { commandId: "selection.select", snapshot: { activeIndex: 1 } },
+      value: { commandId: "files.open", inputRoute: "pointer" },
+    });
+    expect(controller.snapshot.activeIndex).toBe(1);
+  });
+
+  it("reports disposed controller failures through the action registry", async () => {
+    const controller = new ListController({
+      items: [{ id: "readme", label: "README" }],
+    });
+    const set = new ControllerSet({ files: controller });
+    const registry = createActionRegistry();
+    const scene = projectUi(
+      View({
+        id: "files",
+        bindings: [{ commandId: "files.open" }],
+      }),
+    );
+    const node = nodeForCommand(scene, "files.open");
+    expect(
+      registry.register(
+        "files.open",
+        createControllerSetActionHandler(set, { "files.open": "files" }),
+      ),
+    ).toMatchObject({ ok: true });
+    expect(set.dispose()).toMatchObject({ ok: true });
+    await expect(
+      registry.dispatch(scene, node.id, { kind: "programmatic", commandId: "files.open" }),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { code: "action-handler-failed", operation: "action.dispatch" },
     });
   });
 
-  it("preserves controller errors after the named set is disposed", () => {
+  it("reports an invalid command map through the action registry", async () => {
     const set = new ControllerSet({
       files: new ListController({ items: [{ id: "readme", label: "README" }] }),
     });
-    expect(set.dispose()).toMatchObject({ ok: true });
-
-    const result = dispatchControllerSetAction(
-      set,
-      { "files.open": "files" },
-      actionContext("programmatic"),
+    const registry = createActionRegistry();
+    const scene = projectUi(
+      View({
+        id: "files",
+        bindings: [{ commandId: "files.open" }],
+      }),
     );
+    const node = nodeForCommand(scene, "files.open");
+    expect(
+      registry.register("files.open", createControllerSetActionHandler(set, {})),
+    ).toMatchObject({ ok: true });
 
-    expect(result).toMatchObject({
+    await expect(
+      registry.dispatch(scene, node.id, { kind: "programmatic", commandId: "files.open" }),
+    ).resolves.toMatchObject({
       ok: false,
-      error: { code: "controller-disposed", operation: "selection.dispatch" },
+      error: { code: "action-handler-failed", operation: "action.dispatch" },
     });
   });
 });
