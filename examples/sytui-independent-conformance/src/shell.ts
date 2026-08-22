@@ -20,8 +20,14 @@ import { failure, reportFailure, shellOperationError, success } from "./shell-er
 import { createHost } from "./shell-host.js";
 import { createShellOperations } from "./shell-operations.js";
 import { renderShell, type ShellRender } from "./shell-renderer.js";
-import { type MutableShellState, type ShellInput, type ShellTarget } from "./shell-state.js";
-export type { ShellTarget } from "./shell-state.js";
+import {
+  freezeShellDataState,
+  type MutableShellState,
+  type ShellDataState,
+  type ShellInput,
+  type ShellTarget,
+} from "./shell-state.js";
+export type { ShellDataState, ShellTarget } from "./shell-state.js";
 
 export interface ShellSnapshot {
   readonly target: ShellTarget;
@@ -32,6 +38,7 @@ export interface ShellSnapshot {
   readonly jobOffset: number;
   readonly searchValue: string;
   readonly modalValue: string;
+  readonly dataState: ShellDataState;
   readonly statusMessage: string;
   readonly dialogOpen: boolean;
   readonly focusedNodeId: string | null;
@@ -66,6 +73,8 @@ export interface ShellRenderOptions {
 export interface ShellDemoOptions {
   /** Initial style capabilities for direct, host-free renders. */
   readonly styleEnvironment?: Readonly<StyleEnvironment>;
+  /** Initial data state used by the independent shell's jobs surface. */
+  readonly dataState?: ShellDataState;
 }
 
 export interface ShellTerminalDispatch {
@@ -80,6 +89,8 @@ export interface ShellDemo {
   readonly widgets: ShellWidgetControllers;
   /** Replace the style capabilities used by subsequent default renders. */
   readonly setStyleEnvironment: (environment: Readonly<StyleEnvironment>) => void;
+  /** Replace the jobs state and publish the corresponding authored view. */
+  readonly setDataState: (dataState: ShellDataState) => UIActionResult<ShellRender>;
   /** The one interaction host used by direct dispatch and TerminalApp. */
   readonly interaction: InputInteractionHost;
   /** Subscribe to state changes initiated through the public shell API. */
@@ -110,21 +121,7 @@ export interface ShellDemo {
 }
 
 export function createShellDemo(options: ShellDemoOptions = {}): ShellDemo {
-  const state: MutableShellState = {
-    target: "tabs",
-    viewport: { columns: 80, rows: 24 },
-    navbarIndex: 0,
-    sidebarIndex: 0,
-    tabIndex: 0,
-    jobOffset: 0,
-    searchValue: "",
-    modalValue: "",
-    statusMessage: "ready",
-    dialogOpen: false,
-    focusedNodeId: null,
-    modalInvokerNodeId: null,
-    revision: 1n,
-  };
+  const state = createInitialShellState(options);
   let styleEnvironment = freezeStyleEnvironment(options.styleEnvironment ?? {});
   const setStyleEnvironment = (environment: Readonly<StyleEnvironment>): void => {
     styleEnvironment = freezeStyleEnvironment(environment);
@@ -225,6 +222,8 @@ export function createShellDemo(options: ShellDemoOptions = {}): ShellDemo {
   return Object.freeze({
     interaction: host,
     setStyleEnvironment,
+    setDataState: (dataState: ShellDataState) =>
+      updateDataState(dataState, state, rerenderSafely, notify),
     subscribe: (listener: () => void): (() => void) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -236,6 +235,38 @@ export function createShellDemo(options: ShellDemoOptions = {}): ShellDemo {
     ...operations,
     openModal,
   });
+}
+
+function createInitialShellState(options: ShellDemoOptions): MutableShellState {
+  return {
+    target: "tabs",
+    viewport: { columns: 80, rows: 24 },
+    navbarIndex: 0,
+    sidebarIndex: 0,
+    tabIndex: 0,
+    jobOffset: 0,
+    searchValue: "",
+    modalValue: "",
+    dataState: freezeShellDataState(options.dataState ?? { kind: "ready" }),
+    statusMessage: "ready",
+    dialogOpen: false,
+    focusedNodeId: null,
+    modalInvokerNodeId: null,
+    revision: 1n,
+  };
+}
+
+function updateDataState(
+  dataState: ShellDataState,
+  state: MutableShellState,
+  rerenderSafely: () => UIActionResult<ShellRender>,
+  notify: () => void,
+): UIActionResult<ShellRender> {
+  state.dataState = freezeShellDataState(dataState);
+  state.revision += 1n;
+  const result = rerenderSafely();
+  if (result.ok) notify();
+  return result;
 }
 
 function reconcileResponsiveState(state: MutableShellState, columns: number): void {

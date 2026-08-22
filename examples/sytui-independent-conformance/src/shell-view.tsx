@@ -16,7 +16,12 @@ import {
   Text,
 } from "@sytui/ui";
 
-import type { ShellSnapshot, ShellTarget, ShellWidgetControllers } from "./shell.js";
+import type {
+  ShellDataState,
+  ShellSnapshot,
+  ShellTarget,
+  ShellWidgetControllers,
+} from "./shell.js";
 
 const DEFAULT_LAYOUT = Object.freeze({
   direction: "column" as const,
@@ -48,9 +53,32 @@ export function authoredShell(
       {contentView(viewState, viewport, narrow, sidebarWidth, activeTarget, widgets)}
       {statusFooter(viewState, viewport.columns)}
       <Text
+        id="focus-help"
+        text={focusHelp(activeTarget, viewport.columns)}
+        tone="muted"
+        semantics={{
+          role: "status",
+          name: "focus help",
+          description: "controls for the focused surface",
+          value: focusHelp(activeTarget, viewport.columns),
+          live: "off",
+        }}
+        style={{
+          layout: { ...DEFAULT_LAYOUT, width: fraction(1), height: cells(1), overflow: "clip" },
+          paint: { emphasis: ["dim"] },
+        }}
+      />
+      <Text
         id="key-legend"
         text={keyLegend(viewState, viewport.columns)}
         tone="muted"
+        semantics={{
+          role: "status",
+          name: "keyboard legend",
+          description: "keyboard and pointer controls",
+          value: keyLegend(viewState, viewport.columns),
+          live: "off",
+        }}
         style={{
           layout: { ...DEFAULT_LAYOUT, width: fraction(1), height: cells(1), overflow: "clip" },
           paint: { emphasis: ["dim"] },
@@ -207,6 +235,7 @@ function workspaceView(
         name: "workspace",
         description: "active workspace content",
         value: tabLabel(state.tabIndex),
+        state: { expanded: activeTarget !== "navbar" && activeTarget !== "sidebar" },
       }}
       style={{
         layout: {
@@ -219,6 +248,7 @@ function workspaceView(
       }}
     >
       <Text text={narrow ? "overview" : workspaceHeading(state)} tone="accent" />
+      {narrow ? dataStateBanner(state) : null}
       {narrow ? null : <Text text={workspaceSummary(state)} tone="muted" />}
       {tabsView(state, viewport.columns >= 80, activeTarget === "tabs", widgets)}
       <Input
@@ -303,7 +333,9 @@ function jobsView(
         { id: "detail", label: "detail" },
       ];
   const matching = JOBS.filter((job) => matchesQuery(job, state.searchValue));
-  const rows = matching.map((job, index) => ({
+  const dataState = effectiveDataState(state.dataState, matching.length, state.searchValue);
+  const visibleJobs = dataState.kind === "ready" ? matching : [];
+  const rows = visibleJobs.map((job, index) => ({
     id: `job-${index}`,
     cells: compact ? [job.label] : [job.label, job.detail],
     commandId: `shell.jobs.select.${index}`,
@@ -321,19 +353,87 @@ function jobsView(
         role: "grid",
         name: "jobs",
         description: "recent workspace jobs",
-        value: `offset ${state.jobOffset}`,
+        value: `state ${dataState.kind} · offset ${state.jobOffset}`,
       }}
       style={{
         ...focusPaint(focused),
         layout: { ...DEFAULT_LAYOUT, width: fraction(1), height: cells(4) },
         interaction: { focusable: true, disabled: false, pointerEvents: "auto" },
       }}
+      emptyLabel={dataStateMessage(dataState, state.searchValue)}
       bindings={jobBindings()}
     >
-      {rows.length === 0 ? (
-        <Text text={`no jobs match ${JSON.stringify(state.searchValue)}`} />
-      ) : null}
+      {dataStateNotice(dataState, focused)}
     </Table>
+  );
+}
+
+function effectiveDataState(
+  dataState: ShellDataState,
+  matchingJobs: number,
+  query: string,
+): ShellDataState {
+  if (dataState.kind !== "ready") return dataState;
+  if (matchingJobs > 0) return dataState;
+  return {
+    kind: "empty",
+    message: `no jobs match ${JSON.stringify(query)}`,
+  };
+}
+
+function dataStateBanner(state: ShellSnapshot): UIElement | null {
+  const dataState = effectiveDataState(
+    state.dataState,
+    jobMatchCount(state.searchValue),
+    state.searchValue,
+  );
+  if (dataState.kind === "ready") return null;
+  const message = dataStateMessage(dataState, state.searchValue);
+  return (
+    <Text
+      id="workspace-state"
+      text={message}
+      tone={dataState.kind === "failure" ? "danger" : "muted"}
+      semantics={{
+        role: dataState.kind === "loading" ? "progressbar" : "status",
+        name: `${dataState.kind} jobs`,
+        description: "compact jobs state",
+        value: message,
+        live: dataState.kind === "failure" ? "assertive" : "polite",
+      }}
+      style={{ layout: { ...DEFAULT_LAYOUT, width: fraction(1), height: cells(1) } }}
+    />
+  );
+}
+
+function dataStateMessage(dataState: ShellDataState, query: string): string {
+  if (dataState.kind === "ready") return `no jobs match ${JSON.stringify(query)}`;
+  if (dataState.kind === "empty") return dataState.message ?? "no jobs available";
+  if (dataState.kind === "loading") return dataState.message ?? "loading jobs";
+  return dataState.message;
+}
+
+function dataStateNotice(dataState: ShellDataState, focused: boolean): UIElement | null {
+  if (dataState.kind === "ready") return null;
+  const message = dataStateMessage(dataState, "");
+  const detail = dataState.kind === "failure" ? (dataState.retryLabel ?? "retry") : undefined;
+  const text = detail === undefined ? message : `${message} · ${detail}`;
+  return (
+    <Text
+      id="jobs-state"
+      text={text}
+      tone={dataState.kind === "failure" ? "danger" : "muted"}
+      semantics={{
+        role: dataState.kind === "loading" ? "progressbar" : "status",
+        name: `${dataState.kind} jobs`,
+        description: focused ? "focused jobs state" : "jobs state",
+        value: message,
+        live: dataState.kind === "failure" ? "assertive" : "polite",
+      }}
+      style={{
+        layout: { ...DEFAULT_LAYOUT, width: fraction(1), height: cells(1), overflow: "clip" },
+      }}
+    />
   );
 }
 
@@ -527,6 +627,32 @@ function keyLegend(state: ShellSnapshot, columns: number): string {
   return state.dialogOpen
     ? "esc close   type note   click outside blocked"
     : "tab focus   1-3 select   enter run   click select   / filter";
+}
+
+function focusHelp(target: ShellTarget, columns: number): string {
+  const compact = columns < 40;
+  switch (target) {
+    case "navbar":
+      return compact
+        ? "nav focused · enter run"
+        : "navigation focused · left/right move · enter run";
+    case "sidebar":
+      return compact
+        ? "files focused · space select"
+        : "explorer focused · up/down move · space select";
+    case "tabs":
+      return compact
+        ? "views focused · tab move"
+        : "views focused · tab/backtab move · enter select";
+    case "search":
+      return compact ? "filter focused · type" : "filter focused · type to narrow jobs · esc clear";
+    case "jobs":
+      return compact
+        ? "jobs focused · 1-3 select"
+        : "jobs focused · pageup/pagedown move · . select";
+    case "dialog":
+      return compact ? "dialog focused · esc close" : "run details focused · type note · esc close";
+  }
 }
 
 function navigationBindings(): readonly UIActionBinding[] {

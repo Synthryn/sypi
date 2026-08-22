@@ -42,6 +42,14 @@ function findAccessibilityNode(rendered, targetId) {
   return rendered.accessibility.nodes.find((node) => node.id.toString() === targetId.toString());
 }
 
+function findAccessibilityByName(rendered, name) {
+  return rendered.accessibility.nodes.find((node) => node.name === name);
+}
+
+function findAccessibilityRegion(rendered, name) {
+  return rendered.accessibility.nodes.find((node) => node.name === name && node.role === "region");
+}
+
 function findSceneText(rendered, text) {
   for (const node of rendered.scene.nodes) {
     if (node.props.kind === "text" && node.props.text === text) return node;
@@ -150,6 +158,70 @@ describe("independent SyTUI shell demo", () => {
     const split = requireSuccess(createShellDemo().render({ columns: 40, rows: 24 }));
     assert.ok(!split.lines.some((line) => line.includes("componentsfilter")));
     assert.ok(!split.lines.some((line) => line.includes("workspacetabs")));
+  });
+
+  test("renders empty, loading, and failure states through the public TSX consumer", () => {
+    const states = [
+      { kind: "empty", message: "no jobs yet", role: "status" },
+      { kind: "loading", message: "loading jobs", role: "progressbar" },
+      { kind: "failure", message: "jobs unavailable", retryLabel: "retry", role: "status" },
+    ];
+    for (const dataState of states) {
+      const app = createShellDemo({ dataState });
+      for (const viewport of [
+        { columns: 20, rows: 12 },
+        { columns: 40, rows: 24 },
+        { columns: 80, rows: 24 },
+        { columns: 120, rows: 24 },
+      ]) {
+        const rendered = requireSuccess(app.render(viewport));
+        assert.ok(rendered.lines.some((line) => line.includes(dataState.message)));
+        assert.ok(rendered.lines.every((line) => line.length <= viewport.columns));
+        const stateNode = findAccessibilityByName(rendered, `${dataState.kind} jobs`);
+        assert.ok(stateNode, `${dataState.kind} state has accessibility metadata`);
+        assert.equal(stateNode.role, dataState.role);
+        assert.equal(stateNode.value, dataState.message);
+      }
+    }
+  });
+
+  test("publishes a keyboard legend and expands focus help with the active target", async () => {
+    const app = createShellDemo();
+    const initial = requireSuccess(app.render({ columns: 20, rows: 12 }));
+    const initialLegend = findAccessibilityByName(initial, "keyboard legend");
+    const initialHelp = findAccessibilityByName(initial, "focus help");
+    const initialWorkspace = findAccessibilityRegion(initial, "workspace");
+    assert.ok(initialLegend);
+    assert.equal(initialLegend.value, "tab 1-3 / filter");
+    assert.ok(initialHelp);
+    assert.match(initialHelp.value, /views focused/u);
+    assert.ok(initialWorkspace);
+    assert.equal(initialWorkspace.state.expanded, true);
+
+    requireSuccess(await app.dispatch("search", { kind: "keyboard", key: "/" }));
+    const focused = requireSuccess(app.render({ columns: 20, rows: 12 }));
+    const focusedHelp = findAccessibilityByName(focused, "focus help");
+    assert.ok(focusedHelp);
+    assert.match(focusedHelp.value, /filter focused/u);
+    assert.notEqual(focusedHelp.value, initialHelp.value);
+    assert.ok(focused.lines.some((line) => line.includes("filter focused")));
+    assert.ok(focused.lines.every((line) => line.length <= 20));
+
+    requireSuccess(await app.dispatch("sidebar", { kind: "keyboard", key: "ArrowDown" }));
+    const sidebar = requireSuccess(app.render({ columns: 20, rows: 12 }));
+    const sidebarWorkspace = findAccessibilityRegion(sidebar, "workspace");
+    assert.ok(sidebarWorkspace);
+    assert.equal(sidebarWorkspace.state.expanded, false);
+  });
+
+  test("publishes data-state transitions without rebuilding interaction topology", () => {
+    const app = createShellDemo({ dataState: { kind: "loading", message: "loading jobs" } });
+    const loading = requireSuccess(app.render({ columns: 80, rows: 24 }));
+    const loadingTargets = loading.targets;
+    const ready = requireSuccess(app.setDataState({ kind: "ready" }));
+    assert.equal(app.snapshot().dataState.kind, "ready");
+    assert.deepEqual(ready.targets, loadingTargets);
+    assert.ok(ready.lines.some((line) => line.includes("jobs: build ready")));
   });
 
   test("routes keyboard and pointer actions through the shared registry", async () => {
@@ -540,6 +612,24 @@ describe("independent SyTUI shell demo", () => {
     assert.equal(openDialog.state.disabled, false);
     assert.equal(openDialog.state.expanded, true);
     assert.ok(modal.accessibilityView.lines.some((line) => line.includes("run details")));
+  });
+
+  test("does not publish hidden dialog semantics at any required width", () => {
+    const app = createShellDemo();
+    for (const columns of [20, 40, 80, 120]) {
+      const rendered = requireSuccess(app.render({ columns, rows: 12 }));
+      assert.equal(
+        rendered.accessibility.nodes.some((node) => node.role === "dialog"),
+        false,
+        `${columns}-column closed dialog is absent from accessibility`,
+      );
+      assert.equal(
+        rendered.scene.nodes.some((node) => node.semantics?.role === "dialog"),
+        false,
+        `${columns}-column closed dialog has no scene semantics`,
+      );
+      assert.equal(rendered.focusableNodeIds.includes(rendered.targets.dialog), false);
+    }
   });
 
   test("reconciles the output tab when resizing to a narrow viewport", async () => {
