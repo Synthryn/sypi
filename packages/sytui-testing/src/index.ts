@@ -85,6 +85,22 @@ export {
   type TierAWorkload,
 } from "./benchmarks.ts";
 export {
+  RENDER_BUDGET_REVISION,
+  RENDER_BUDGET_WORKLOADS,
+  RenderBudgetFailure,
+  runRenderBudgetDiagnostics,
+} from "./render-budgets.ts";
+export type {
+  RenderBudgetExecution,
+  RenderBudgetLimit,
+  RenderBudgetMeasurement,
+  RenderBudgetOutcome,
+  RenderBudgetReport,
+  RenderBudgetRunOptions,
+  RenderBudgetRunner,
+  RenderBudgetWorkload,
+} from "./render-budgets.ts";
+export {
   createDedicatedEnvironment,
   createDedicatedEnvironmentManifest,
   createDeterministicClock,

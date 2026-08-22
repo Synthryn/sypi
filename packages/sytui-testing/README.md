@@ -37,6 +37,14 @@ The `allocations` counter is a deterministic bounded object-work estimate from
 the workload, not a claim about VM allocator events; RSS is sampled from the
 owning process.
 
+`runRenderBudgetDiagnostics` measures the reference renderer across no-op,
+one-cell, 1k-row, virtualized 10k-row, long-editor, and stream-append
+workloads. It reports sample percentiles, stage timings, correctness hashes,
+and optional diagnostic-only p95/max budgets. Limits are reported as within or
+over budget; they are never enforced as a release gate. The 10k-row case
+renders only the visible window so it exercises the bounded virtualization
+path that a terminal can support.
+
 P3-08 adds bounded diagnostics without adding terminal ownership. `minimizeScenario`
 uses a deterministic failure predicate and a hard evaluation/pass budget to
 remove events while preserving the predicate. `serializeReplayArtifact` and

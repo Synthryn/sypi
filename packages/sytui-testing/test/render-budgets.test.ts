@@ -1,0 +1,145 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  RENDER_BUDGET_WORKLOADS,
+  RenderBudgetFailure,
+  runRenderBudgetDiagnostics,
+  type RenderBudgetExecution,
+  type RenderBudgetWorkload,
+} from "../src/index.ts";
+
+const environment = {
+  architecture: "test-arch",
+  artifactHash: "a".repeat(64),
+  clock: "injected monotonic test clock",
+  compiler: "test compiler",
+  cpu: "test cpu",
+  environmentId: "render-budget-test",
+  memoryBytes: 1_000_000,
+  os: "test os",
+  powerPolicy: "test power policy",
+  routeHash: "b".repeat(64),
+  runtime: "test runtime",
+};
+
+function stepClock(): () => number {
+  let now = 0;
+  return (): number => {
+    now += 1;
+    return now;
+  };
+}
+
+function deterministicRunner(
+  workloadId: RenderBudgetWorkload,
+  nowMicros: () => number,
+): RenderBudgetExecution {
+  nowMicros();
+  return {
+    correctness: { workloadId },
+    phaseMicros: {
+      admission: 1,
+      composition: 2,
+      interaction: 3,
+      layout: 4,
+      unicode: 5,
+    },
+    variant: "deterministic",
+  };
+}
+
+describe("render budget diagnostics", () => {
+  it("measures the complete workload inventory without enforcing timing", () => {
+    const report = runRenderBudgetDiagnostics({
+      environment,
+      nowMicros: stepClock(),
+      runner: deterministicRunner,
+      samples: 2,
+      warmup: 1,
+    });
+
+    expect(report.measurements.map((measurement) => measurement.workloadId)).toEqual([
+      ...RENDER_BUDGET_WORKLOADS,
+    ]);
+    expect(report.budgetsEnforced).toBe(false);
+    expect(report.timing).toEqual({ status: "diagnostic", source: "injected-monotonic-clock" });
+    expect(
+      report.measurements.every((measurement) => measurement.budgetOutcome === "not-configured"),
+    ).toBe(true);
+    expect(report.measurements.every((measurement) => measurement.samplesMicros.length === 2)).toBe(
+      true,
+    );
+    expect(report.correctnessHash).toHaveLength(64);
+  });
+
+  it("reports an exceeded limit instead of turning it into a release gate", () => {
+    const report = runRenderBudgetDiagnostics({
+      budgets: { "no-op": { maxMicros: 0 } },
+      environment,
+      nowMicros: stepClock(),
+      runner: deterministicRunner,
+      samples: 1,
+      warmup: 0,
+      workloads: ["no-op"],
+    });
+
+    expect(report.budgetsEnforced).toBe(false);
+    expect(report.measurements[0]).toMatchObject({
+      budget: { maxMicros: 0 },
+      budgetOutcome: "over-budget",
+    });
+  });
+
+  it("rejects duplicate workloads and unsafe budget values", () => {
+    expect(() =>
+      runRenderBudgetDiagnostics({
+        environment,
+        runner: deterministicRunner,
+        workloads: ["no-op", "no-op"],
+      }),
+    ).toThrow(RenderBudgetFailure);
+    expect(() =>
+      runRenderBudgetDiagnostics({
+        budgets: { "one-cell": { p95Micros: -1 } },
+        environment,
+        runner: deterministicRunner,
+        workloads: ["one-cell"],
+      }),
+    ).toThrow(RenderBudgetFailure);
+  });
+
+  it("fails closed when a diagnostic clock moves backwards", () => {
+    const readings = [0, 3, 2];
+    let index = 0;
+    expect(() =>
+      runRenderBudgetDiagnostics({
+        environment,
+        nowMicros: () => readings[index++],
+        runner: deterministicRunner,
+        samples: 1,
+        warmup: 0,
+        workloads: ["no-op"],
+      }),
+    ).toThrow("clock must return finite non-negative monotonic microseconds");
+  });
+
+  it("runs the built-in renderer workload path for rows, editor, and streams", () => {
+    const report = runRenderBudgetDiagnostics({
+      environment,
+      samples: 1,
+      warmup: 0,
+      workloads: ["rows-1k", "rows-10k", "long-editor", "stream-append"],
+    });
+
+    expect(report.measurements).toHaveLength(4);
+    expect(
+      report.measurements.every((measurement) => measurement.correctnessHash.length === 64),
+    ).toBe(true);
+    expect(report.measurements.map((measurement) => measurement.variant)).toEqual([
+      "1k-rows",
+      "10k-rows-virtualized",
+      "long-editor-8k",
+      "stream-append-8-chunks",
+    ]);
+  }, 30_000);
+});
