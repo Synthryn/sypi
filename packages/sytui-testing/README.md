@@ -82,8 +82,12 @@ resolve from the consumer rather than workspace links or repository `dist`.
 
 ## Component tests
 
-`renderComponent` renders one JSX component through the canonical SyTUI scene
-and frame pipeline. Its output includes semantic, accessibility, frame, and
-interaction projections; `renderer.user` provides deterministic keyboard,
-text, paste, pointer, resize, flush, and idle events. Call `dispose` when the
-test ends; repeated disposal is safe.
+`testRender` (also available as `renderComponent`) renders one JSX component
+through the canonical SyTUI scene and frame pipeline. Its output includes
+semantic, accessibility, frame, and interaction projections; `renderer.user`
+provides deterministic keyboard, text, paste, pointer, resize, flush, and idle
+events. `renderer.screen` exposes the current visible `text`, `captureText`,
+`queryByText`, and accessibility-backed `getByRole` helpers. `waitFor` and
+`waitForText` retry only within a bounded microtask budget, so tests never sleep
+or depend on a wall clock. Call `dispose` when the test ends; repeated disposal
+is safe.
