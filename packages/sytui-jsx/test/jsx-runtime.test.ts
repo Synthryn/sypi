@@ -456,7 +456,7 @@ describe("SyTUI native JSX runtime", () => {
 
     expect(normal.cellFrame.styles).toContainEqual({
       attributes: ["bold"],
-      background: "surface",
+      background: "black",
       foreground: "cyan",
       id: "1",
     });

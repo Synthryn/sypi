@@ -2,7 +2,6 @@ import {
   KeyboardRouter,
   PointerRouter,
   type CommandRegistry,
-  type CommandContext,
   type CommandInvocation,
   type EventDispatcher,
   type FocusManager,
