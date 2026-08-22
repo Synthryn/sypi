@@ -338,7 +338,9 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   }
 
   enqueue(result: NodeTerminalHandleReadResult): void {
-    if (this.#queueFailure !== null) return;
+    if (this.#queueFailure !== null || this.#state === "closing" || this.#state === "closed") {
+      return;
+    }
     if (this.#eof && result.outcome !== "eof") return;
     if (result.outcome === "eof") this.#eof = true;
     const normalized = Object.freeze(result);

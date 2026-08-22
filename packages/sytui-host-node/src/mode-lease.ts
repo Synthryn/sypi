@@ -250,7 +250,7 @@ export class ModeLeaseManager {
   }
 
   private async suspendExclusive(): Promise<ModeRestoreReport> {
-    if (this.#suspended) return Object.freeze({ restored: [], errors: [] });
+    if (!this.hasUnsuspendedLeases()) return Object.freeze({ restored: [], errors: [] });
     const restored: ModeLeaseRecord[] = [];
     const errors: ModeLeaseError[] = [];
     const modes = [...this.#modes.values()];
@@ -278,7 +278,7 @@ export class ModeLeaseManager {
         errors.push(toModeError(cause, "suspend", modeEntry.mode));
       }
     }
-    this.#suspended = true;
+    this.#suspended = this.hasSuspendedLeases();
     this.#epoch += 1n;
     return Object.freeze({ restored: Object.freeze(restored), errors: Object.freeze(errors) });
   }
@@ -291,7 +291,7 @@ export class ModeLeaseManager {
   }
 
   private async resumeExclusive(): Promise<ModeRestoreReport> {
-    if (!this.#suspended) return Object.freeze({ restored: [], errors: [] });
+    if (!this.hasSuspendedLeases()) return Object.freeze({ restored: [], errors: [] });
     const restored: ModeLeaseRecord[] = [];
     const errors: ModeLeaseError[] = [];
     for (const modeEntry of this.#modes.values()) {
@@ -310,10 +310,16 @@ export class ModeLeaseManager {
           restored.push(this.record(entry));
         }
       } catch (cause: unknown) {
+        for (const entry of entries) {
+          if (entry.count > 0) {
+            entry.suspended = true;
+            entry.state = "released";
+          }
+        }
         errors.push(toModeError(cause, "resume", modeEntry.mode));
       }
     }
-    this.#suspended = false;
+    this.#suspended = this.hasSuspendedLeases();
     this.#epoch += 1n;
     return Object.freeze({ restored: Object.freeze(restored), errors: Object.freeze(errors) });
   }
@@ -355,7 +361,7 @@ export class ModeLeaseManager {
         errors.push(toModeError(cause, "restore", modeEntry.mode));
       }
     }
-    this.#suspended = false;
+    this.#suspended = this.hasSuspendedLeases();
     if (restored.length > 0) this.#epoch += 1n;
     this.pruneReleased();
     return Object.freeze({ restored: Object.freeze(restored), errors: Object.freeze(errors) });
@@ -416,6 +422,7 @@ export class ModeLeaseManager {
       this.#epoch += 1n;
       const record = this.record(entry);
       if (entry.count === 0) this.removeEntry(entry);
+      this.#suspended = this.hasSuspendedLeases();
       return Object.freeze({
         mode: modeEntry.mode,
         surfaceId,
@@ -428,6 +435,7 @@ export class ModeLeaseManager {
       entry.suspended = false;
       entry.state = "released";
       this.removeEntry(entry);
+      this.#suspended = this.hasSuspendedLeases();
       return Object.freeze({
         mode: modeEntry.mode,
         surfaceId,
@@ -444,6 +452,7 @@ export class ModeLeaseManager {
       entry.suspended = false;
       const record = this.record(entry);
       this.removeEntry(entry);
+      this.#suspended = this.hasSuspendedLeases();
       return Object.freeze({
         mode: modeEntry.mode,
         surfaceId,
@@ -509,6 +518,14 @@ export class ModeLeaseManager {
 
   private entriesFor(modeEntry: ModeEntry): LeaseEntry[] {
     return this.#entries.filter((entry) => entry.modeEntry === modeEntry);
+  }
+
+  private hasUnsuspendedLeases(): boolean {
+    return this.#entries.some((entry) => entry.count > 0 && !entry.suspended);
+  }
+
+  private hasSuspendedLeases(): boolean {
+    return this.#entries.some((entry) => entry.count > 0 && entry.suspended);
   }
 
   private enqueue<Value>(operation: () => Value | PromiseLike<Value>): Promise<Value> {

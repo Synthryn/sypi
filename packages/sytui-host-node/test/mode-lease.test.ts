@@ -281,6 +281,61 @@ describe("SyTUI mode leases", () => {
     expect(state.calls).toEqual(["mouse:enabled", "mouse:disabled", "mouse:enabled"]);
   });
 
+  it("retries a mode that failed to suspend instead of treating it as restored", async () => {
+    const state: ControllerState = { prior: {}, calls: [] };
+    let setMode: ModeController["set"] = (mode, enabled) => {
+      state.calls.push(modeCall(mode, enabled));
+    };
+    const manager = new ModeLeaseManager({
+      read: () => "disabled",
+      set: (mode, enabled) => setMode(mode, enabled),
+    });
+    await manager.acquire("mouse", { surfaceId: "app", surfaceKind: "fullscreen" });
+
+    setMode = () => {
+      throw new Error("disable failed");
+    };
+    const failedSuspend = await manager.suspend();
+    expect(failedSuspend.errors).toHaveLength(1);
+    expect(failedSuspend.errors[0]).toMatchObject({ code: "SYTUI_MODE_CONTROLLER_FAILURE" });
+    expect(manager.snapshot).toMatchObject({ suspended: false, leases: [{ state: "acquired" }] });
+
+    setMode = (mode, enabled) => {
+      state.calls.push(modeCall(mode, enabled));
+    };
+    await expect(manager.suspend()).resolves.toMatchObject({ errors: [] });
+    expect(manager.snapshot).toMatchObject({ suspended: true, leases: [{ state: "released" }] });
+    expect(state.calls).toEqual(["mouse:enabled", "mouse:disabled"]);
+  });
+
+  it("retains a failed resume as suspended and retries it", async () => {
+    const state: ControllerState = { prior: {}, calls: [] };
+    let setMode: ModeController["set"] = (mode, enabled) => {
+      state.calls.push(modeCall(mode, enabled));
+    };
+    const manager = new ModeLeaseManager({
+      read: () => "disabled",
+      set: (mode, enabled) => setMode(mode, enabled),
+    });
+    await manager.acquire("mouse", { surfaceId: "app", surfaceKind: "fullscreen" });
+    await manager.suspend();
+
+    setMode = () => {
+      throw new Error("enable failed");
+    };
+    const failedResume = await manager.resume();
+    expect(failedResume.errors).toHaveLength(1);
+    expect(failedResume.errors[0]).toMatchObject({ code: "SYTUI_MODE_CONTROLLER_FAILURE" });
+    expect(manager.snapshot).toMatchObject({ suspended: true, leases: [{ state: "released" }] });
+
+    setMode = (mode, enabled) => {
+      state.calls.push(modeCall(mode, enabled));
+    };
+    await expect(manager.resume()).resolves.toMatchObject({ errors: [] });
+    expect(manager.snapshot).toMatchObject({ suspended: false, leases: [{ state: "acquired" }] });
+    expect(state.calls).toEqual(["mouse:enabled", "mouse:disabled", "mouse:enabled"]);
+  });
+
   it("makes duplicate token release safe", async () => {
     const state: ControllerState = { prior: {}, calls: [] };
     const manager = new ModeLeaseManager(controller(state));

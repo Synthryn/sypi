@@ -444,6 +444,23 @@ describe("SyTUI stdio terminal boundary", () => {
     expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
   });
 
+  it("drops injected reads after cleanup has started", async () => {
+    const handle = createStdioTerminalHandle({
+      input: new FakeInput(),
+      output: new FakeOutput(),
+      rawMode: false,
+    });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    handle.enqueue({ outcome: "input", input: Uint8Array.of(0x61) });
+
+    await expect(handle.read()).resolves.toEqual({
+      outcome: "unavailable",
+      reason: "stdio terminal handle is closed",
+    });
+  });
+
   it("fails closed instead of silently dropping an input burst", async () => {
     const input = new FakeInput();
     const output = new FakeOutput();
