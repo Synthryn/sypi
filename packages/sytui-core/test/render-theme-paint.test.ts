@@ -253,6 +253,16 @@ describe("active theme paint resolution", () => {
     expect(resolveThemeColor("hex", custom, "ansi16")).toBe("bright-red");
     expect(resolveThemeColor("branch", custom, "ansi16")).toBe("bright-green");
 
+    const ansi16Theme = requireTheme(
+      resolveTheme({
+        ...DEFAULT_THEME,
+        id: "typed-color-ansi16-test-theme",
+        colorDepth: "ansi16",
+        tokens: { ...DEFAULT_THEME.tokens, hex: "#ff0000" },
+      }),
+    );
+    expect(resolveThemeColor("hex", ansi16Theme)).toBe("bright-red");
+
     const invalid = requireTheme(
       resolveTheme({
         ...DEFAULT_THEME,

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
@@ -30,6 +31,17 @@ const vectorsUrl = new URL("../../../spec/sytui/revision-vectors.json", import.m
 const matrixUrl = new URL("../../../spec/sytui/compatibility-matrix.json", import.meta.url);
 const invalidFixturesUrl = new URL("../../../spec/sytui/invalid-fixtures.md", import.meta.url);
 const ledgerUrl = new URL("../../../spec/sytui/revision-ledger.json", import.meta.url);
+const closedSchemaReportUrl = new URL(
+  "../../../spec/sytui/closed-schema-report.json",
+  import.meta.url,
+);
+
+const IMMUTABLE_0_2_MANIFEST_BYTES_SHA256 =
+  "b2ce2cce587418e222947d7dcc6f6521716f98d3b0f025b79980c50cad2f9516";
+const IMMUTABLE_0_2_MANIFEST_DIGEST =
+  "8be71296f668f84910e77a48bebee6f3f6dd9c5829da71f0b993c08c0476eb88";
+const MUTATED_0_2_MANIFEST_BYTES_SHA256 =
+  "965e7dfdfc710674d8b508ab1161a0e5ec04737b3f0cf92b86c269b2444938da";
 
 interface UnknownObject {
   readonly [key: string]: unknown;
@@ -137,6 +149,37 @@ function request(manifest: ContractManifest): CompatibilityRequest {
 
 function isUnknownObject(value: unknown): value is UnknownObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function requireUnknownObject(value: unknown, message: string): UnknownObject {
+  if (!isUnknownObject(value)) throw new Error(message);
+  return value;
+}
+
+function requireUnknownArray(value: unknown, message: string): readonly unknown[] {
+  if (!Array.isArray(value)) throw new Error(message);
+  return value;
+}
+
+function findLedgerEntry(value: JsonValue, revision: string): UnknownObject {
+  const ledger = requireUnknownObject(value, "revision ledger has no object root");
+  const entries = requireUnknownArray(ledger.entries, "revision ledger has no entries");
+  const entry = entries.find(
+    (candidate) => isUnknownObject(candidate) && candidate.revision === revision,
+  );
+  return requireUnknownObject(entry, `revision ledger has no ${revision} entry`);
+}
+
+function reportPreviousManifestDigest(value: JsonValue): string {
+  const report = requireUnknownObject(value, "closed schema report has no object root");
+  const decision = requireUnknownObject(
+    report.identityDecision,
+    "closed schema report has no revision decision",
+  );
+  if (typeof decision.previousManifestDigest !== "string") {
+    throw new Error("closed schema report has no previous manifest digest");
+  }
+  return decision.previousManifestDigest;
 }
 
 function isContractId(value: unknown): value is ContractId {
@@ -550,9 +593,7 @@ describe("SyTUI contract manifest", () => {
     const previousBytes = readFileSync(previousManifestUrl, "utf8");
     const previousValue = readJson(previousManifestUrl);
 
-    expect(sha256Text(previousBytes)).toBe(
-      "b2ce2cce587418e222947d7dcc6f6521716f98d3b0f025b79980c50cad2f9516",
-    );
+    expect(sha256Text(previousBytes)).toBe(IMMUTABLE_0_2_MANIFEST_BYTES_SHA256);
     expect(previousValue).toMatchObject({
       contractId: "sytui.core",
       revision: "0.2",
@@ -561,13 +602,26 @@ describe("SyTUI contract manifest", () => {
         "sytui.core": "ee033b0944971b8249cc42cbe38cca3159aaedb16c4ca1a06245420d55ee10a8",
       },
       vectorSetDigest: "d9c3de7130a16523d4c7b21a60a9a9f42875c91628840fd18cddf7b17038ced3",
-      manifestDigest: "8be71296f668f84910e77a48bebee6f3f6dd9c5829da71f0b993c08c0476eb88",
+      manifestDigest: IMMUTABLE_0_2_MANIFEST_DIGEST,
       artifactDigests: {
         canonicalValues: "ae9f251fb0e0e42921b653f21b0c724158a9175977163d657db0b607070116da",
         compatibilityMatrix: "3b05866d8af1ff924f2def8e8a6ff4baba30b876114035257804b282d1e2b6f1",
         invalidFixtures: "e19ba8bcd3cdd5064756d66da874f364294775e1a84282bde981d4bb91350897",
       },
     });
+  });
+
+  it("binds the immutable 0.2 bytes to the ledger and revision report", () => {
+    const previousBytes = readFileSync(previousManifestUrl);
+    const byteDigest = createHash("sha256").update(previousBytes).digest("hex");
+    expect(byteDigest).toBe(IMMUTABLE_0_2_MANIFEST_BYTES_SHA256);
+    expect(byteDigest).not.toBe(MUTATED_0_2_MANIFEST_BYTES_SHA256);
+
+    const immutableEntry = findLedgerEntry(readJson(ledgerUrl), "0.2");
+    expect(immutableEntry.manifestDigest).toBe(IMMUTABLE_0_2_MANIFEST_DIGEST);
+    expect(reportPreviousManifestDigest(readJson(closedSchemaReportUrl))).toBe(
+      IMMUTABLE_0_2_MANIFEST_DIGEST,
+    );
   });
 
   it("preserves and refuses the historical 0.1 and immutable 0.2 manifests", () => {
@@ -582,7 +636,7 @@ describe("SyTUI contract manifest", () => {
     expect(previousValue).toMatchObject({
       contractId: "sytui.core",
       revision: "0.2",
-      manifestDigest: "8be71296f668f84910e77a48bebee6f3f6dd9c5829da71f0b993c08c0476eb88",
+      manifestDigest: IMMUTABLE_0_2_MANIFEST_DIGEST,
     });
     expect(requireFailureCode(verifyManifest(previousValue))).toBe("SYTUI_MANIFEST_MALFORMED");
     expect(requireFailureCode(validateContractValue("ContractManifest", previousValue))).toBe(
@@ -607,9 +661,7 @@ describe("SyTUI contract manifest", () => {
     const immutableEntry = TRUSTED_REVISION_LEDGER.entries.find(
       (entry) => entry.revision === "0.2",
     );
-    expect(immutableEntry?.manifestDigest).toBe(
-      "8be71296f668f84910e77a48bebee6f3f6dd9c5829da71f0b993c08c0476eb88",
-    );
+    expect(immutableEntry?.manifestDigest).toBe(IMMUTABLE_0_2_MANIFEST_DIGEST);
   });
 
   it.each(revisionVectors.cases)("executes revision vector $id", (fixture) => {

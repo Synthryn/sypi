@@ -341,7 +341,7 @@ export function styleEnvironmentProfileHash(
 export function resolveThemeColor(
   value: string,
   theme: ResolvedTheme,
-  colorDepth: ColorDepth = "truecolor",
+  colorDepth: ColorDepth = theme.colorDepth,
 ): string {
   const literal = terminalColorLiteral(value);
   if (literal !== null) return lowerTerminalColor(literal, colorDepth);
