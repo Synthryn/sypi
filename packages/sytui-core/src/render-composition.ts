@@ -11,6 +11,7 @@ import {
   resolveThemeGlyphText,
   type ResolvedStyleEnvironment,
 } from "./style-theme.ts";
+import type { ResolvedTheme } from "./style.ts";
 
 function spanFits(
   width: number,
@@ -79,6 +80,7 @@ export function composeSceneSpans(
   layers: ReadonlyMap<string, VisualLayer>,
   hitOwners: ReadonlyMap<string, string | null>,
   environment: ResolvedStyleEnvironment,
+  theme: ResolvedTheme,
 ): readonly CellFrameSpanInput[] {
   const occupied = new Set<string>();
   const spans: CellFrameSpanInput[] = [];
@@ -101,7 +103,12 @@ export function composeSceneSpans(
     )
       continue;
     const glyphName = node.props.kind === "text" ? node.props.glyph : undefined;
-    const text = resolveThemeGlyphText(textForNode(node), environment.ascii, glyphName);
+    const text = resolveThemeGlyphText(
+      textForNode(node),
+      environment.ascii,
+      glyphName,
+      theme.glyphs,
+    );
     const paint = resolveStylePaint(node.style.paint, environment);
     if (text === "" && paint.background === "default") continue;
     const styleKey = JSON.stringify([paint.foreground, paint.background, paint.emphasis]);

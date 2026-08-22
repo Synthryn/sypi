@@ -177,17 +177,22 @@ export function resolveGlyph(
 /**
  * Lowers text explicitly marked with a theme glyph identity for an ASCII
  * terminal. Unmarked text is authored content and must not be inferred as a
- * theme glyph merely because its code points happen to match one.
+ * theme glyph merely because its code points happen to match one. The caller
+ * supplies the already validated registry selected for the current render;
+ * an unknown identity is rejected rather than silently rendered as authored
+ * text.
  */
 export function resolveThemeGlyphText(
   text: string,
   ascii: boolean,
-  glyphName?: string | null,
-  glyphs: Readonly<Record<string, ThemeGlyph>> = DEFAULT_THEME.glyphs,
+  glyphName: string | null | undefined,
+  glyphs: Readonly<Record<string, ThemeGlyph>>,
 ): string {
-  if (!ascii || text === "" || glyphName === undefined || glyphName === null) return text;
+  if (glyphName === undefined || glyphName === null) return text;
   const glyph = glyphs[glyphName];
-  if (glyph === undefined || glyph.unicode === glyph.ascii) return text;
+  if (glyph === undefined) invalid("a declared theme glyph name", glyphName);
+  validateGlyph(glyph, glyphName);
+  if (!ascii || text === "" || glyph.unicode === glyph.ascii) return text;
   return text.split(glyph.unicode).join(glyph.ascii);
 }
 

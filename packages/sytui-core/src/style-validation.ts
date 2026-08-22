@@ -98,6 +98,11 @@ export function validateTheme(theme: StyleTheme): void {
     }
   }
   for (const [name, glyph] of Object.entries(theme.glyphs)) validateGlyph(glyph, name);
+  for (const branch of Object.values(theme.branches ?? {})) {
+    for (const [name, glyph] of Object.entries(branch?.glyphs ?? {})) {
+      validateGlyph(glyph, name);
+    }
+  }
 }
 
 export function validateGlyph(glyph: ThemeGlyph, name: string): void {

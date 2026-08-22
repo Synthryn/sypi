@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SceneSnapshot } from "@sytui/spec";
 
-import { renderScene } from "../src/index.ts";
+import { DEFAULT_THEME, renderScene, type StyleTheme } from "../src/index.ts";
 
 const baseStyle = {
   interaction: { disabled: false, focusable: false, pointerEvents: "auto" as const },
@@ -61,9 +61,10 @@ function scene(text: string, glyph?: string): SceneSnapshot {
   };
 }
 
-function requireFrame(text: string, ascii: boolean, glyph?: string) {
+function requireFrame(text: string, ascii: boolean, glyph?: string, theme?: StyleTheme) {
   const result = renderScene(scene(text, glyph), {
     styleEnvironment: { ascii },
+    ...(theme === undefined ? {} : { theme }),
     viewport: { columns: 20, rows: 2 },
   });
   if (!result.ok) throw new Error(result.error.code);
@@ -111,5 +112,33 @@ describe("ASCII theme glyph lowering", () => {
     const frame = requireFrame("界─", true, "horizontal");
 
     expect(frame.spans.map((span) => span.text).join("")).toBe("界-");
+  });
+
+  it("resolves semantic glyphs from a validated custom registry", () => {
+    const theme: StyleTheme = {
+      ...DEFAULT_THEME,
+      glyphs: {
+        ...DEFAULT_THEME.glyphs,
+        horizontal: { ascii: "=", unicode: "╸" },
+      },
+      id: "custom-border-theme",
+    };
+    const unicode = requireFrame("╸╸", false, "horizontal", theme);
+    const ascii = requireFrame("╸╸", true, "horizontal", theme);
+
+    expect(unicode.spans.map((span) => span.text).join("")).toBe("╸╸");
+    expect(ascii.spans.map((span) => span.text).join("")).toBe("==");
+  });
+
+  it("rejects an unknown semantic glyph instead of rewriting authored text", () => {
+    const result = renderScene(scene("────", "missing"), {
+      styleEnvironment: { ascii: true },
+      viewport: { columns: 20, rows: 2 },
+    });
+
+    expect(result).toMatchObject({
+      error: { code: "SYTUI_SCHEMA_VALIDATION_FAILED" },
+      ok: false,
+    });
   });
 });

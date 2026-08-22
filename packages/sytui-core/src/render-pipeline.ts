@@ -19,10 +19,11 @@ import { attachBackgroundHitOwners } from "./render-pipeline-spans.ts";
 import { renderFailure } from "./render-shared.ts";
 import {
   resolveStyleEnvironment,
+  resolveTheme,
   styleEnvironmentProfileHash,
   type ResolvedStyleEnvironment,
 } from "./style-theme.ts";
-import type { StyleEnvironment } from "./style.ts";
+import type { ResolvedTheme, StyleEnvironment, StyleTheme } from "./style.ts";
 
 export interface SceneRenderOptions {
   readonly viewport: LayoutViewport;
@@ -33,6 +34,8 @@ export interface SceneRenderOptions {
   readonly cursor?: CellFrameCursorInput | null;
   readonly focusedNodeId?: string | bigint | null;
   readonly styleEnvironment?: StyleEnvironment;
+  /** Theme registry used to resolve semantic glyph identities in the scene. */
+  readonly theme?: StyleTheme;
 }
 
 export interface SceneRenderResult extends SceneRenderInteraction {
@@ -40,6 +43,7 @@ export interface SceneRenderResult extends SceneRenderInteraction {
   readonly frame: CellFrame;
   readonly layout: LayoutResult;
   readonly styleEnvironment: ResolvedStyleEnvironment;
+  readonly theme: ResolvedTheme;
 }
 
 interface RenderOptionsSnapshot {
@@ -49,6 +53,7 @@ interface RenderOptionsSnapshot {
   readonly profile: UnicodeProfileId | undefined;
   readonly sceneRevision: string | bigint | undefined;
   readonly styleEnvironment: StyleEnvironment;
+  readonly theme: StyleTheme | undefined;
   readonly themeProfileHash: string | undefined;
   readonly viewport: LayoutViewport;
 }
@@ -74,6 +79,9 @@ export function renderScene(
     const styleEnvironmentResult = resolveStyleEnvironment(renderOptions.styleEnvironment);
     if (!styleEnvironmentResult.ok) return styleEnvironmentResult;
     const styleEnvironment = styleEnvironmentResult.value;
+    const themeResult = resolveTheme(renderOptions.theme, styleEnvironment);
+    if (!themeResult.ok) return themeResult;
+    const theme = themeResult.value;
     const profile = getUnicodeProfile(renderOptions.profile);
     const nodes = new Map<string, SceneNode>(
       admittedScene.nodes.map((node) => [node.id, node] as const),
@@ -107,6 +115,7 @@ export function renderScene(
         layers,
         hitOwners,
         styleEnvironment,
+        theme,
       ),
       hitOwners,
     );
@@ -151,6 +160,7 @@ export function renderScene(
         layout: layout.value,
         parents: interactions.parents,
         styleEnvironment,
+        theme,
         targets: interactions.targets,
       }),
     );
@@ -215,6 +225,7 @@ function snapshotRenderOptions(options: SceneRenderOptions): RenderOptionsSnapsh
             noColor: options.styleEnvironment.noColor,
             reducedMotion: options.styleEnvironment.reducedMotion,
           }),
+    theme: options.theme,
     themeProfileHash: options.themeProfileHash,
     viewport: Object.freeze({ columns: viewport.columns, rows: viewport.rows }),
   });
