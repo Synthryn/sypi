@@ -74,7 +74,43 @@ const INITIAL_TRANSCRIPT = Object.freeze([
 ]);
 
 export function createAgentConsoleModel(): AgentConsoleModel {
-  const controllers: AgentConsoleControllers = Object.freeze({
+  const controllers = createControllers();
+  let disposed = false;
+
+  const source = createAppSource<AgentConsoleState>({
+    initialState: {
+      status: "ready",
+      streamEntries: INITIAL_TRANSCRIPT.length,
+      selectedActivity: 0,
+      paletteOpen: false,
+    },
+    render: (state, context): UIElement => renderAgentConsoleView(state, controllers, context),
+  });
+
+  const update: StateUpdater = (updater) => {
+    if (disposed) return;
+    source.updateState(updater);
+  };
+  const actions = createActions(controllers, update);
+  const stream = createStreamHandlers(controllers, update, () => disposed);
+  const dispose = (): void => {
+    if (disposed) return;
+    disposed = true;
+    disposeModel(source, controllers);
+  };
+
+  return Object.freeze({
+    source,
+    actions,
+    controllers,
+    appendStreamChunk: stream.appendStreamChunk,
+    flushStream: stream.flushStream,
+    dispose,
+  });
+}
+
+function createControllers(): AgentConsoleControllers {
+  return Object.freeze({
     dialog: new DialogController({ focusableIds: ["console.confirm", "console.cancel"] }),
     editor: new TextInputController({ value: "review the latest run", maxLength: 4_096 }),
     palette: new ListController({
@@ -95,27 +131,15 @@ export function createAgentConsoleModel(): AgentConsoleModel {
       overscan: 2,
     }),
   });
+}
 
-  let pendingStream = "";
-  let nextStreamId = INITIAL_TRANSCRIPT.length;
-  let disposed = false;
+type StateUpdater = (updater: (state: AgentConsoleState) => AgentConsoleState) => void;
 
-  const source = createAppSource<AgentConsoleState>({
-    initialState: {
-      status: "ready",
-      streamEntries: INITIAL_TRANSCRIPT.length,
-      selectedActivity: 0,
-      paletteOpen: false,
-    },
-    render: (state, context): UIElement => renderAgentConsoleView(state, controllers, context),
-  });
-
-  const update = (updater: (state: AgentConsoleState) => AgentConsoleState): void => {
-    if (disposed) return;
-    source.updateState(updater);
-  };
-
-  const actions: SytuiActionHandlers = Object.freeze({
+function createActions(
+  controllers: AgentConsoleControllers,
+  update: StateUpdater,
+): SytuiActionHandlers {
+  return Object.freeze({
     "console.dialog.open": () => {
       requireController(controllers.dialog.open("console.dialog-open"));
       update((state) => ({ ...state, status: "ready" }));
@@ -159,9 +183,23 @@ export function createAgentConsoleModel(): AgentConsoleModel {
     "selection.scroll": () => undefined,
     "table.select": () => update((state) => ({ ...state, selectedActivity: 0 })),
   });
+}
+
+interface StreamHandlers {
+  readonly appendStreamChunk: (chunk: string) => void;
+  readonly flushStream: () => void;
+}
+
+function createStreamHandlers(
+  controllers: AgentConsoleControllers,
+  update: StateUpdater,
+  isDisposed: () => boolean,
+): StreamHandlers {
+  let pendingStream = "";
+  let nextStreamId = INITIAL_TRANSCRIPT.length;
 
   function appendStreamChunk(chunk: string): void {
-    if (disposed || chunk.length === 0) return;
+    if (isDisposed() || chunk.length === 0) return;
     pendingStream += chunk;
     const lines = pendingStream.split("\n");
     pendingStream = lines.pop() ?? "";
@@ -169,7 +207,7 @@ export function createAgentConsoleModel(): AgentConsoleModel {
   }
 
   function flushStream(): void {
-    if (disposed || pendingStream.length === 0) return;
+    if (isDisposed() || pendingStream.length === 0) return;
     appendLines([pendingStream]);
     pendingStream = "";
   }
@@ -194,26 +232,20 @@ export function createAgentConsoleModel(): AgentConsoleModel {
     }));
   }
 
-  function dispose(): void {
-    if (disposed) return;
-    disposed = true;
-    source.dispose();
-    controllers.dialog.dispose();
-    controllers.editor.dispose();
-    controllers.palette.dispose();
-    controllers.paletteQuery.dispose();
-    controllers.transcript.dispose();
-    controllers.activity.dispose();
-  }
+  return Object.freeze({ appendStreamChunk, flushStream });
+}
 
-  return Object.freeze({
-    source,
-    actions,
-    controllers,
-    appendStreamChunk,
-    flushStream,
-    dispose,
-  });
+function disposeModel(
+  source: SytuiAppSource<AgentConsoleState>,
+  controllers: AgentConsoleControllers,
+): void {
+  source.dispose();
+  controllers.dialog.dispose();
+  controllers.editor.dispose();
+  controllers.palette.dispose();
+  controllers.paletteQuery.dispose();
+  controllers.transcript.dispose();
+  controllers.activity.dispose();
 }
 
 export function createAgentConsoleApp(options: AgentConsoleOptions = {}): AgentConsoleApp {
