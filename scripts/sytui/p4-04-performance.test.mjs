@@ -102,7 +102,7 @@ test("rejects a self-hashed manifest without a current artifact binding", () => 
     writeFileSync(manifestPath, `${JSON.stringify(timingManifest(), null, 2)}\n`);
     const result = run(["--", "--manifest", manifestPath, "--output", output]);
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /current implementation/u);
+    assert.match(result.stderr, /independently authenticated control-plane trust root/u);
     assert.equal(existsSync(join(output, PERFORMANCE_EVIDENCE_FILE)), false);
   } finally {
     rmSync(root, { force: true, recursive: true });

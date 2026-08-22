@@ -5,22 +5,100 @@ import { fileURLToPath } from "node:url";
 import { serializeCanonicalJson, sha256Text } from "@sytui/spec";
 import { validateDedicatedEnvironmentManifest } from "./dedicated-benchmarks-manifest.ts";
 import { MIN_TIMING_SAMPLES, type DedicatedEnvironment } from "./dedicated-benchmarks-types.ts";
-import type {
-  NamedPerformanceDedicatedEvidence,
-  NamedPerformanceGateOutcome,
-  NamedPerformanceMeasurement,
-  NamedPerformanceOptions,
-  NamedPerformanceThreshold,
-  NamedPerformanceWorkload,
+import {
+  NAMED_PERFORMANCE_REQUIRED_METRICS,
+  type NamedPerformanceDedicatedEvidence,
+  type NamedPerformanceGateOutcome,
+  type NamedPerformanceMetricName,
+  type NamedPerformanceMeasurement,
+  type NamedPerformanceMetrics,
+  type NamedPerformanceOptions,
+  type NamedPerformanceThreshold,
+  type NamedPerformanceWorkload,
 } from "./performance-budgets.ts";
 
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
+
+/**
+ * Dedicated performance admission remains closed until a configuration-
+ * independent control-plane trust root is provisioned. A manifest can
+ * describe a host, but a caller-created manifest cannot make that host
+ * trusted by setting `dedicatedHost` or `timingGate`.
+ */
+export const NAMED_PERFORMANCE_EVIDENCE_ADMISSION = Object.freeze({
+  enabled: false,
+  reason:
+    "dedicated performance evidence admission is disabled until an independently authenticated control-plane trust root is provisioned",
+});
+
+const NAMED_PERFORMANCE_ARTIFACT_INPUTS = Object.freeze([
+  "package-lock.json",
+  "packages/sytui-testing/package.json",
+  "packages/sytui-testing/src/benchmarks.ts",
+  "packages/sytui-testing/src/content-benchmark-measurement.ts",
+  "packages/sytui-testing/src/content-benchmark.ts",
+  "packages/sytui-testing/src/dedicated-benchmarks-manifest.ts",
+  "packages/sytui-testing/src/dedicated-benchmarks-types.ts",
+  "packages/sytui-testing/src/dedicated-benchmarks.ts",
+  "packages/sytui-testing/src/performance-budgets-gate.ts",
+  "packages/sytui-testing/src/performance-budgets.ts",
+  "packages/sytui-testing/src/render-budget-metrics.ts",
+  "packages/sytui-testing/src/render-budgets.ts",
+  "scripts/sytui/p4-04-performance.mjs",
+] as const);
 
 export class NamedPerformanceFailure extends Error {
   constructor(message: string) {
     super(message);
     this.name = "NamedPerformanceFailure";
   }
+}
+
+export function hasMeasuredNamedPerformanceMetric(
+  metrics: NamedPerformanceMetrics,
+  metric: NamedPerformanceMetricName,
+): boolean {
+  return metric === "queuePeak"
+    ? metrics.queuePeak !== undefined
+    : metrics.idleFrames !== undefined;
+}
+
+export function validateNamedPerformanceMetrics(metrics: NamedPerformanceMetrics): void {
+  if (!Number.isSafeInteger(metrics.operations) || metrics.operations < 0) {
+    throw new Error("runner returned an invalid operations");
+  }
+  if (!Number.isSafeInteger(metrics.bytes) || metrics.bytes < 0) {
+    throw new Error("runner returned an invalid bytes");
+  }
+  for (const [name, value] of Object.entries(metrics)) {
+    if (value !== undefined && (!Number.isSafeInteger(value) || value < 0)) {
+      throw new Error(`runner returned an invalid ${name}`);
+    }
+  }
+}
+
+export function normalizeNamedPerformanceRequiredMetrics(
+  required: readonly NamedPerformanceMetricName[] | undefined,
+  workloads: readonly NamedPerformanceWorkload[] | undefined,
+): readonly NamedPerformanceMetricName[] {
+  if (required === undefined) return Object.freeze([]);
+  if (workloads === undefined) {
+    throw new NamedPerformanceFailure("required metrics need required workloads");
+  }
+  if (required.length === 0 || required.length > NAMED_PERFORMANCE_REQUIRED_METRICS.length) {
+    throw new NamedPerformanceFailure(
+      `required metrics must contain one through ${NAMED_PERFORMANCE_REQUIRED_METRICS.length} entries`,
+    );
+  }
+  const seen = new Set<NamedPerformanceMetricName>();
+  for (const metric of required) {
+    if (!NAMED_PERFORMANCE_REQUIRED_METRICS.includes(metric)) {
+      throw new NamedPerformanceFailure(`unsupported required metric ${metric}`);
+    }
+    if (seen.has(metric)) throw new NamedPerformanceFailure(`duplicate required metric ${metric}`);
+    seen.add(metric);
+  }
+  return Object.freeze([...required]);
 }
 
 type NamedPerformanceThresholdField = keyof NamedPerformanceThreshold;
@@ -69,10 +147,11 @@ export function normalizeNamedPerformanceThresholds(
 }
 
 export interface NamedPerformanceEvidenceResolution {
+  readonly artifactHash: string | null;
   readonly environment: DedicatedEnvironment | null;
   readonly manifestHash: string | null;
   readonly reason: string;
-  readonly status: "absent" | "accepted";
+  readonly status: "absent" | "untrusted" | "accepted";
 }
 
 export function resolveNamedPerformanceEvidence(
@@ -80,6 +159,7 @@ export function resolveNamedPerformanceEvidence(
 ): NamedPerformanceEvidenceResolution {
   if (evidence === undefined) {
     return {
+      artifactHash: null,
       environment: null,
       manifestHash: null,
       reason: "dedicated timing-gated environment evidence is required",
@@ -105,10 +185,13 @@ export function resolveNamedPerformanceEvidence(
   }
   validateCurrentBinding(environment, evidence.binding);
   return {
+    artifactHash: environment.artifactHash,
     environment,
     manifestHash: evidence.manifest.manifestHash,
-    reason: "dedicated environment manifest accepted",
-    status: "accepted",
+    reason: NAMED_PERFORMANCE_EVIDENCE_ADMISSION.enabled
+      ? "dedicated environment manifest accepted"
+      : NAMED_PERFORMANCE_EVIDENCE_ADMISSION.reason,
+    status: NAMED_PERFORMANCE_EVIDENCE_ADMISSION.enabled ? "accepted" : "untrusted",
   };
 }
 
@@ -124,7 +207,7 @@ function validateCurrentBinding(
   if (!SHA256_PATTERN.test(binding.artifactHash)) {
     throw new NamedPerformanceFailure("dedicated evidence has an invalid artifact binding");
   }
-  const expectedArtifactHash = currentArtifactHash();
+  const expectedArtifactHash = namedPerformanceArtifactHash();
   if (expectedArtifactHash === null || binding.artifactHash !== expectedArtifactHash) {
     throw new NamedPerformanceFailure(
       "dedicated evidence artifact is not bound to the current implementation",
@@ -148,23 +231,26 @@ function validateCurrentBinding(
   }
 }
 
-function currentArtifactHash(): string | null {
+export function namedPerformanceArtifactHash(): string | null {
   const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-  const paths = {
-    packageLock: join(repositoryRoot, "package-lock.json"),
-    benchmark: join(repositoryRoot, "packages/sytui-testing/src/benchmarks.ts"),
-    dedicated: join(repositoryRoot, "packages/sytui-testing/src/dedicated-benchmarks.ts"),
-  } as const;
-  if (Object.values(paths).some((path) => !existsSync(path))) return null;
+  const paths = NAMED_PERFORMANCE_ARTIFACT_INPUTS.map((relativePath) => ({
+    relativePath,
+    absolutePath: join(repositoryRoot, relativePath),
+  }));
+  if (paths.some(({ absolutePath }) => !existsSync(absolutePath))) return null;
   try {
     return sha256Text(
       serializeCanonicalJson({
-        packageLock: sha256Text(readFileSync(paths.packageLock, "utf8")),
-        benchmark: sha256Text(readFileSync(paths.benchmark, "utf8")),
-        dedicated: sha256Text(readFileSync(paths.dedicated, "utf8")),
+        inputs: Object.fromEntries(
+          paths.map(({ absolutePath, relativePath }) => [
+            relativePath,
+            sha256Text(readFileSync(absolutePath, "utf8")),
+          ]),
+        ),
       }),
     );
   } catch {
+    // An unreadable input cannot produce a valid implementation binding.
     return null;
   }
 }
@@ -185,6 +271,9 @@ export function namedPerformanceGateBlockReason(
   sampleResources: boolean,
 ): string | null {
   if (environment === null) return "dedicated timing-gated environment evidence is required";
+  if (!NAMED_PERFORMANCE_EVIDENCE_ADMISSION.enabled) {
+    return NAMED_PERFORMANCE_EVIDENCE_ADMISSION.reason;
+  }
   if (environment.availability !== "available") return "dedicated environment is not available";
   if (!environment.dedicatedHost || !environment.timingGate) {
     return "dedicated environment is not timing-gated";

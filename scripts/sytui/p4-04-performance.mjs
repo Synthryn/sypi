@@ -22,6 +22,11 @@ const DEFAULT_MANIFEST = join(CONTROL_ROOT, "artifacts", "P4-04", "environment-m
 const DEFAULT_OUTPUT = join(CONTROL_ROOT, "artifacts", "P4-04", "performance-evidence");
 export const PERFORMANCE_EVIDENCE_SCHEMA = 1;
 export const PERFORMANCE_EVIDENCE_FILE = "named-performance-evidence.json";
+export const PERFORMANCE_EVIDENCE_ADMISSION = Object.freeze({
+  enabled: false,
+  reason:
+    "dedicated performance evidence admission is disabled until an independently authenticated control-plane trust root is provisioned",
+});
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 
 const { DEDICATED_PERFORMANCE_WORKLOADS, MIN_TIMING_SAMPLES, runNamedPerformanceBenchmarks } =
@@ -165,7 +170,14 @@ function writeEvidence(output, evidence) {
 }
 
 export function createEvidenceReceipt(report, environment) {
-  if (report.gate.outcome !== "passed" || report.thresholdsEnforced !== true) {
+  if (!PERFORMANCE_EVIDENCE_ADMISSION.enabled) {
+    throw new Error(PERFORMANCE_EVIDENCE_ADMISSION.reason);
+  }
+  if (
+    report.gate.outcome !== "passed" ||
+    report.thresholdsEnforced !== true ||
+    report.evidence.status !== "accepted"
+  ) {
     throw new Error("dedicated performance report did not pass its enforced gate");
   }
   if (
@@ -173,6 +185,13 @@ export function createEvidenceReceipt(report, environment) {
     !SHA256_PATTERN.test(report.evidence.manifestHash)
   ) {
     throw new Error("dedicated performance report has no valid manifest hash");
+  }
+  if (
+    typeof report.evidence.artifactHash !== "string" ||
+    !SHA256_PATTERN.test(report.evidence.artifactHash) ||
+    report.evidence.artifactHash !== environment.artifactHash
+  ) {
+    throw new Error("dedicated performance report has no current artifact binding");
   }
   const receipt = {
     environment: {
@@ -182,6 +201,7 @@ export function createEvidenceReceipt(report, environment) {
       runtime: environment.runtime,
     },
     manifestHash: report.evidence.manifestHash,
+    artifactHash: report.evidence.artifactHash,
     requiredWorkloads: [...DEDICATED_PERFORMANCE_WORKLOADS],
     report,
     schemaVersion: PERFORMANCE_EVIDENCE_SCHEMA,
@@ -197,11 +217,15 @@ export async function runDedicatedPerformanceEvidence({
 } = {}) {
   const manifest = readManifest(manifestPath);
   const environment = selectEnvironment(manifest, environmentId);
+  if (!PERFORMANCE_EVIDENCE_ADMISSION.enabled) {
+    throw new Error(PERFORMANCE_EVIDENCE_ADMISSION.reason);
+  }
   const binding = { artifactHash: environment.artifactHash, runtime: environment.runtime };
   const report = await runNamedPerformanceBenchmarks({
     dedicatedEvidence: { binding, environmentId: environment.environmentId, manifest },
     enforceThresholds: true,
     requiredWorkloads: DEDICATED_PERFORMANCE_WORKLOADS,
+    requiredMetrics: ["queuePeak", "idleFrames"],
     samples: MIN_TIMING_SAMPLES,
     warmup: 0,
     workloads: DEDICATED_PERFORMANCE_WORKLOADS,

@@ -1,9 +1,6 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
 import { describe, expect, it } from "vitest";
 
-import { serializeCanonicalJson, sha256Text } from "@sytui/spec";
+import { sha256Text } from "@sytui/spec";
 import {
   assertNamedPerformanceGate,
   createDedicatedEnvironmentManifest,
@@ -12,6 +9,7 @@ import {
   NAMED_PERFORMANCE_WORKLOADS,
   runNamedPerformanceBenchmarks,
 } from "../src/index.ts";
+import { namedPerformanceArtifactHash } from "../src/performance-budgets-gate.ts";
 
 function stepClock(): () => number {
   let now = 0;
@@ -23,21 +21,8 @@ function stepClock(): () => number {
 
 function dedicatedEvidence() {
   const routeHash = sha256Text("named-performance-test-route");
-  const repositoryRoot = join(process.cwd(), "../..");
-  const artifactHash = sha256Text(
-    serializeCanonicalJson({
-      packageLock: sha256Text(readFileSync(join(repositoryRoot, "package-lock.json"), "utf8")),
-      benchmark: sha256Text(
-        readFileSync(join(repositoryRoot, "packages/sytui-testing/src/benchmarks.ts"), "utf8"),
-      ),
-      dedicated: sha256Text(
-        readFileSync(
-          join(repositoryRoot, "packages/sytui-testing/src/dedicated-benchmarks.ts"),
-          "utf8",
-        ),
-      ),
-    }),
-  );
+  const artifactHash = namedPerformanceArtifactHash();
+  if (artifactHash === null) throw new Error("named performance test artifact is unavailable");
   const environmentId = "linux-x64-dedicated-test";
   const manifest = createDedicatedEnvironmentManifest(
     [
@@ -193,7 +178,7 @@ describe("named TypeScript performance measurements", () => {
     expect(() => assertNamedPerformanceGate(report)).toThrow("named performance gate blocked");
   });
 
-  it("fails a dedicated gate on an observed RSS threshold", async () => {
+  it("does not admit self-authored dedicated-host trust", async () => {
     const report = await runNamedPerformanceBenchmarks({
       dedicatedEvidence: dedicatedEvidence(),
       samples: MIN_TIMING_SAMPLES,
@@ -204,14 +189,20 @@ describe("named TypeScript performance measurements", () => {
     const measurement = report.measurements[0];
 
     expect(report).toMatchObject({
-      dedicatedHost: true,
-      gate: { failures: 1, outcome: "failed" },
-      thresholdsEnforced: true,
-      timing: { status: "enforced", source: "dedicated-monotonic-clock" },
+      dedicatedHost: false,
+      evidence: { status: "untrusted" },
+      gate: {
+        failures: 1,
+        outcome: "blocked",
+        reason:
+          "dedicated performance evidence admission is disabled until an independently authenticated control-plane trust root is provisioned",
+      },
+      thresholdsEnforced: false,
+      timing: { status: "blocked", source: "performance.now" },
     });
     expect(measurement?.rssBytes).toBeGreaterThan(0);
     expect(measurement?.thresholdOutcome).toBe("over-threshold");
-    expect(() => assertNamedPerformanceGate(report)).toThrow("named performance gate failed");
+    expect(() => assertNamedPerformanceGate(report)).toThrow("named performance gate blocked");
   }, 30_000);
 
   it("fails closed when a required dedicated workload is omitted", async () => {
@@ -227,7 +218,7 @@ describe("named TypeScript performance measurements", () => {
     ).rejects.toThrow("required workload one-cell is not selected");
   }, 30_000);
 
-  it("records repeatable CPU samples and applies a CPU threshold", async () => {
+  it("records repeatable CPU samples while keeping untrusted evidence blocked", async () => {
     const report = await runNamedPerformanceBenchmarks({
       dedicatedEvidence: dedicatedEvidence(),
       samples: MIN_TIMING_SAMPLES,
@@ -240,8 +231,27 @@ describe("named TypeScript performance measurements", () => {
     expect(measurement?.cpuSamplesMicros).toHaveLength(MIN_TIMING_SAMPLES);
     expect(measurement?.cpuP95Micros).toBeGreaterThanOrEqual(0);
     expect(measurement?.thresholdOutcome).toBe("over-threshold");
-    expect(report.gate.outcome).toBe("failed");
+    expect(report.gate.outcome).toBe("blocked");
   }, 30_000);
+
+  it("marks required queue and idle metrics as not measured", async () => {
+    const report = await runNamedPerformanceBenchmarks({
+      requiredMetrics: ["queuePeak", "idleFrames"],
+      requiredWorkloads: ["idle"],
+      sampleResources: false,
+      samples: 1,
+      warmup: 0,
+      workloads: ["idle"],
+    });
+    const measurement = report.measurements[0];
+
+    expect(measurement).toMatchObject({
+      idleFrames: null,
+      queuePeak: null,
+      thresholdOutcome: "not-measured",
+    });
+    expect(report.gate.outcome).toBe("blocked");
+  });
 
   it("proves bounded parser remainder and partial writer progress", async () => {
     const options = {

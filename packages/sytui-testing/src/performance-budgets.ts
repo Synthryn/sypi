@@ -15,9 +15,12 @@ import {
   NamedPerformanceFailure,
   namedPerformanceGateBlockReason,
   namedPerformanceGateReady,
+  hasMeasuredNamedPerformanceMetric,
+  normalizeNamedPerformanceRequiredMetrics,
   normalizeNamedPerformanceThresholds,
   resolveNamedPerformanceEvidence,
   summarizeNamedPerformanceGate,
+  validateNamedPerformanceMetrics,
 } from "./performance-budgets-gate.ts";
 import {
   MIN_TIMING_SAMPLES,
@@ -61,6 +64,13 @@ export type NamedPerformanceThresholdOutcome =
 
 export type NamedPerformanceGateOutcome = "blocked" | "passed" | "failed";
 
+export const NAMED_PERFORMANCE_REQUIRED_METRICS = Object.freeze([
+  "queuePeak",
+  "idleFrames",
+] as const);
+
+export type NamedPerformanceMetricName = (typeof NAMED_PERFORMANCE_REQUIRED_METRICS)[number];
+
 export interface NamedPerformanceDedicatedEvidence {
   readonly manifest: DedicatedEnvironmentManifest;
   readonly environmentId: string;
@@ -73,22 +83,22 @@ export interface NamedPerformanceDedicatedEvidence {
  * timing-gated dedicated environment.
  */
 const makeThreshold = (p95Micros: number, cpuP95Micros = p95Micros) =>
-  Object.freeze({ cpuP95Micros, p95Micros, queuePeak: 0, rssBytes: 256 * 1024 * 1024 });
+  Object.freeze({ cpuP95Micros, p95Micros, rssBytes: 256 * 1024 * 1024 });
 const NAMED_RENDER_THRESHOLD = makeThreshold(100_000);
 const NAMED_VIRTUALIZED_THRESHOLD = makeThreshold(500_000);
 export const NAMED_PERFORMANCE_THRESHOLDS: Readonly<
   Record<NamedPerformanceWorkload, NamedPerformanceThreshold>
 > = Object.freeze({
-  "no-op": Object.freeze({ ...makeThreshold(4_000, 10_000), idleFrames: 0 }),
+  "no-op": makeThreshold(4_000, 10_000),
   "one-cell": makeThreshold(4_000, 8_000),
   "rows-1k": NAMED_RENDER_THRESHOLD,
   "rows-10k": NAMED_VIRTUALIZED_THRESHOLD,
   "long-editor": NAMED_RENDER_THRESHOLD,
   "stream-append": NAMED_RENDER_THRESHOLD,
   "markdown-stream": NAMED_RENDER_THRESHOLD,
-  editor: Object.freeze({ ...makeThreshold(8_000, 33_000), idleFrames: 0 }),
+  editor: makeThreshold(8_000, 33_000),
   "virtualized-10k": NAMED_VIRTUALIZED_THRESHOLD,
-  idle: Object.freeze({ ...makeThreshold(500, 10_000), idleFrames: 0 }),
+  idle: makeThreshold(500, 10_000),
   stream: makeThreshold(33_000),
   "parser-flood": Object.freeze({ p95Micros: 33_000, rssBytes: 256 * 1024 * 1024 }),
   "partial-writer": Object.freeze({ p95Micros: 33_000, queuePeak: 2, rssBytes: 256 * 1024 * 1024 }),
@@ -148,6 +158,8 @@ export interface NamedPerformanceOptions {
   readonly sampleResources?: boolean;
   /** Required matrix for a release-style gate; diagnostics may select a subset. */
   readonly requiredWorkloads?: readonly NamedPerformanceWorkload[];
+  /** Metrics that every required workload must measure; missing values fail closed. */
+  readonly requiredMetrics?: readonly NamedPerformanceMetricName[];
 }
 
 export interface NamedPerformanceMeasurement {
@@ -176,9 +188,10 @@ export interface NamedPerformanceReport {
   readonly dedicatedHost: boolean;
   readonly thresholdsEnforced: boolean;
   readonly evidence: Readonly<{
+    readonly artifactHash: string | null;
     readonly environmentId: string | null;
     readonly manifestHash: string | null;
-    readonly status: "absent" | "accepted";
+    readonly status: "absent" | "untrusted" | "accepted";
   }>;
   readonly gate: Readonly<{
     readonly failures: number;
@@ -222,6 +235,11 @@ export async function runNamedPerformanceBenchmarks(
 ): Promise<NamedPerformanceReport> {
   const workloads = normalizeWorkloads(options.workloads);
   validateRequiredWorkloads(workloads, options.requiredWorkloads);
+  const requiredMetrics = normalizeNamedPerformanceRequiredMetrics(
+    options.requiredMetrics ??
+      (options.requiredWorkloads === undefined ? undefined : NAMED_PERFORMANCE_REQUIRED_METRICS),
+    options.requiredWorkloads,
+  );
   const evidence = resolveNamedPerformanceEvidence(options.dedicatedEvidence);
   const samples = boundedCount(
     options.samples ?? (evidence.environment === null ? 3 : MIN_TIMING_SAMPLES),
@@ -248,6 +266,7 @@ export async function runNamedPerformanceBenchmarks(
         runner,
         clock,
         resourceSampling,
+        options.requiredWorkloads?.includes(workloadId) === true ? requiredMetrics : [],
         thresholds[workloadId] ?? NAMED_PERFORMANCE_THRESHOLDS[workloadId],
       ),
     );
@@ -281,6 +300,7 @@ export async function runNamedPerformanceBenchmarks(
     correctnessHash,
     dedicatedHost: gateReady,
     evidence: Object.freeze({
+      artifactHash: evidence.artifactHash,
       environmentId: evidence.environment?.environmentId ?? null,
       manifestHash: evidence.manifestHash,
       status: evidence.status,
@@ -310,6 +330,7 @@ async function measureWorkload(
   runner: PerformanceRunner,
   nowMicros: PerformanceClock,
   sampleResources: boolean,
+  requiredMetrics: readonly NamedPerformanceMetricName[],
   threshold: NamedPerformanceThreshold,
 ): Promise<NamedPerformanceMeasurement> {
   for (let index = 0; index < warmup; index += 1) {
@@ -383,6 +404,7 @@ async function measureWorkload(
       percentile(samplesValue, 0.95),
       queuePeak,
       metrics,
+      requiredMetrics,
       sampleResources,
       rssBytes,
     ),
@@ -405,6 +427,7 @@ async function runWorkload(
     ) {
       throw new Error("runner returned an invalid queue peak");
     }
+    validateNamedPerformanceMetrics(execution.metrics);
     return execution;
   } catch (cause: unknown) {
     if (cause instanceof NamedPerformanceFailure) throw cause;
@@ -747,9 +770,13 @@ function thresholdOutcome(
   p95Micros: number,
   queuePeak: number | undefined,
   metrics: NamedPerformanceMetrics,
+  requiredMetrics: readonly NamedPerformanceMetricName[],
   sampleResources: boolean,
   rssBytes: number,
 ): NamedPerformanceThresholdOutcome {
+  if (requiredMetrics.some((metric) => !hasMeasuredNamedPerformanceMetric(metrics, metric))) {
+    return "not-measured";
+  }
   if (threshold.p95Micros !== undefined && p95Micros > threshold.p95Micros) {
     return "over-threshold";
   }
