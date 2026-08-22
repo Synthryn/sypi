@@ -461,6 +461,50 @@ describe("SyTUI terminal encoder", () => {
     expect(screen.snapshot().rows).toEqual(["one", "two"]);
   });
 
+  it("positions spans and the cursor by declared terminal cell width", () => {
+    const target = requireFrame(
+      composeCellFrame({
+        frameId: "1",
+        sceneRevision: "1",
+        columns: 4,
+        rows: 1,
+        unicodeProfileHash: HASH_A,
+        themeProfileHash: HASH_A,
+        cursor: { column: 2, row: 0, visible: true, shape: "bar" },
+        spans: [
+          {
+            id: "wide",
+            row: 0,
+            startColumn: 0,
+            width: 2,
+            text: "界",
+            semanticOwner: "surface",
+            hitOwner: null,
+          },
+          {
+            id: "tail",
+            row: 0,
+            startColumn: 2,
+            width: 2,
+            text: "ok",
+            semanticOwner: "surface",
+            hitOwner: null,
+          },
+        ],
+      }),
+    );
+    const ansi = requireTransaction(encodeTerminalTransaction(input(target, { kind: "ansi" })));
+    const plain = requireTransaction(encodeTerminalTransaction(input(target, { kind: "plain" })));
+    const ansiOutput = new TextDecoder().decode(Uint8Array.from(bytes(ansi)));
+    const plainOutput = new TextDecoder().decode(Uint8Array.from(bytes(plain)));
+
+    expect(ansiOutput).toBe(
+      "\u001b[2J\u001b[1;1H\u001b[0;39;49m界\u001b[1;3H\u001b[0;39;49mok\u001b[0m\u001b[K\u001b[1;3H\u001b[?25h",
+    );
+    expect(plainOutput).toBe("界ok");
+    expect(plainOutput).not.toContain("\u001b");
+  });
+
   it("encodes out-of-order spans in row-major order for plain and ANSI output", () => {
     const target = outOfOrderFrame("1");
     const plain = requireTransaction(encodeTerminalTransaction(input(target, { kind: "plain" })));

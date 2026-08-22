@@ -42,8 +42,8 @@ const ANSI_COLOR_NAMES = new Set([
   "white",
 ]);
 const TEXT_ENCODER = new TextEncoder();
-const CLOSE_LINK_BYTES = Object.freeze([ESC, OSC, ...TEXT_ENCODER.encode("8;;"), BEL]);
-const CLOSE_SYNC_OUTPUT_BYTES = Object.freeze([ESC, CSI, ...TEXT_ENCODER.encode("?2026l")]);
+const CLOSE_LINK_BYTES = Uint8Array.from([ESC, OSC, ...TEXT_ENCODER.encode("8;;"), BEL]);
+const CLOSE_SYNC_OUTPUT_BYTES = Uint8Array.from([ESC, CSI, ...TEXT_ENCODER.encode("?2026l")]);
 
 type FrameSpan = CellFrame["spans"][number];
 
@@ -58,9 +58,9 @@ interface FrameIndex {
   readonly plainRowTexts: readonly string[];
   readonly rowSignatures: readonly string[];
   readonly styles: ReadonlyMap<string, CellStyleRecord>;
-  readonly styleBytes: ReadonlyMap<string, readonly number[]>;
+  readonly styleBytes: ReadonlyMap<string, Uint8Array>;
   readonly links: ReadonlyMap<string, CellLinkRecord>;
-  readonly linkBytes: ReadonlyMap<string, readonly number[]>;
+  readonly linkBytes: ReadonlyMap<string, Uint8Array>;
 }
 
 export type EncoderProfile =
@@ -237,7 +237,7 @@ class TransactionByteWriter {
   closeSynchronizedOutput(): void {
     this.#reservedBytes = 0;
     this.#reservedBoundaries = 0;
-    this.append(Uint8Array.from(CLOSE_SYNC_OUTPUT_BYTES));
+    this.append(CLOSE_SYNC_OUTPUT_BYTES);
   }
 
   append(bytes: Uint8Array): void {
@@ -422,23 +422,23 @@ function appendText(writer: TransactionByteWriter, text: string): void {
   writer.append(TEXT_ENCODER.encode(text));
 }
 
-function appendBytes(writer: TransactionByteWriter, bytes: readonly number[]): void {
-  writer.append(Uint8Array.from(bytes));
+function appendBytes(writer: TransactionByteWriter, bytes: Uint8Array): void {
+  writer.append(bytes);
 }
 
-function csi(payload: string): number[] {
-  return [ESC, CSI, ...TEXT_ENCODER.encode(payload)];
+function csi(payload: string): Uint8Array {
+  return Uint8Array.from([ESC, CSI, ...TEXT_ENCODER.encode(payload)]);
 }
 
-function cursor(row: number, column: number): number[] {
+function cursor(row: number, column: number): Uint8Array {
   return csi(`${row + 1};${column + 1}H`);
 }
 
-function linkBytesForUri(uri: string): readonly number[] {
-  return [ESC, OSC, ...TEXT_ENCODER.encode(`8;;${uri}`), BEL];
+function linkBytesForUri(uri: string): Uint8Array {
+  return Uint8Array.from([ESC, OSC, ...TEXT_ENCODER.encode(`8;;${uri}`), BEL]);
 }
 
-function styleBytes(style: CellStyleRecord, noColor = false): number[] {
+function styleBytes(style: CellStyleRecord, noColor = false): Uint8Array {
   const codes: string[] = ["0"];
   for (const attribute of style.attributes) {
     codes.push(
@@ -520,10 +520,10 @@ function createFrameIndex(frame: CellFrame, noColor: boolean): FrameIndex {
   const links = new Map<string, CellLinkRecord>(
     frame.links.map((link) => [link.id, link] as const),
   );
-  const styleBytesById = new Map<string, readonly number[]>(
+  const styleBytesById = new Map<string, Uint8Array>(
     frame.styles.map((style) => [style.id, styleBytes(style, noColor)] as const),
   );
-  const linkBytesById = new Map<string, readonly number[]>(
+  const linkBytesById = new Map<string, Uint8Array>(
     frame.links.map((link) => [link.id, linkBytesForUri(link.uri)] as const),
   );
   const rowSignatures = rows.map((spans, row) =>
@@ -593,7 +593,7 @@ function rowSignature(
   return `${text}|${signature}`;
 }
 
-function encodedLinkBytes(frame: FrameIndex, linkId: string): readonly number[] {
+function encodedLinkBytes(frame: FrameIndex, linkId: string): Uint8Array {
   const bytes = frame.linkBytes.get(linkId);
   if (bytes !== undefined) return bytes;
   throw new EncoderInputError(
