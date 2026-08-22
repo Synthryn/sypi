@@ -105,7 +105,7 @@ describe("scene style environment", () => {
     });
     expect(rendered.frame.styles).toContainEqual({
       attributes: ["bold"],
-      background: "surface",
+      background: "black",
       foreground: "cyan",
       id: "1",
     });

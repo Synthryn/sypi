@@ -10,7 +10,14 @@ import {
   watchEffect,
   type Component,
 } from "vue";
-import { CommandRegistry, FocusManager, type CommandContext } from "@sytui/core";
+import {
+  CommandRegistry,
+  DEFAULT_THEME,
+  FocusManager,
+  renderScene,
+  type CommandContext,
+  type StyleTheme,
+} from "@sytui/core";
 import { Input, Overlay, Portal, Text, View, jsx, jsxs, type UIElement } from "@sytui/jsx";
 import {
   deriveSceneArtifacts,
@@ -126,6 +133,22 @@ function requireProjected(element: UIElement, options: SceneProjectionOptions) {
   return result.value;
 }
 
+function withHorizontalGlyph(scene: ReturnType<typeof requireProjected>) {
+  return {
+    ...scene,
+    nodes: scene.nodes.map((node) =>
+      node.props.kind === "text"
+        ? { ...node, props: { ...node.props, glyph: "horizontal" } }
+        : node,
+    ),
+  };
+}
+
+function requireCanonicalRender(result: ReturnType<typeof renderScene>) {
+  if (!result.ok) throw new Error(JSON.stringify(result.error));
+  return result.value;
+}
+
 function requireResult<Value>(
   result: VueAdapterResult<Value> | { readonly ok: boolean; readonly value?: Value },
 ): Value {
@@ -150,6 +173,30 @@ function commandContext(
 }
 
 describe("SyTUI Vue adapter", () => {
+  it("matches canonical renderScene artifacts, including a custom theme", () => {
+    const viewport = { columns: 20, rows: 2 };
+    const projected = requireProjected(jsx("text", { id: 11n, text: "────" }), {
+      ...sceneOptions,
+      viewport,
+    });
+    const scene = withHorizontalGlyph(projected);
+    const theme: StyleTheme = {
+      ...DEFAULT_THEME,
+      id: "vue-adapter-custom-theme",
+      glyphs: {
+        ...DEFAULT_THEME.glyphs,
+        horizontal: { ascii: "=", unicode: "╸" },
+      },
+    };
+    const options = { focusedNodeId: null, viewport, theme };
+    const artifacts = requireResult(deriveSceneArtifacts(scene, options));
+    const canonical = requireCanonicalRender(renderScene(scene, options));
+
+    expect(artifacts.accessibility).toEqual(canonical.accessibility);
+    expect(artifacts.cellFrame).toEqual(canonical.frame);
+    expect(artifacts.cellFrame.spans.map((span) => span.text).join("")).toBe("╸╸╸╸");
+  });
+
   it("emits native-parity scenes, commands, focus, portals, accessibility, and CellFrames", () => {
     const nativeScene = requireProjected(nativeShell("wide", "sidebar"), sceneOptions);
     const value = ref("wide");

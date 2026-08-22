@@ -674,6 +674,48 @@ describe("SyTUI terminal encoder", () => {
     expect(result).toMatchObject({ ok: false, error: { code: "SYTUI_BOUNDARY_LIMIT_EXCEEDED" } });
   });
 
+  it("rejects unknown CellFrame colors instead of defaulting them", () => {
+    const target = requireFrame(
+      composeCellFrame({
+        frameId: "1",
+        sceneRevision: "1",
+        columns: 2,
+        rows: 1,
+        unicodeProfileHash: HASH_A,
+        themeProfileHash: HASH_A,
+        styles: [
+          {
+            id: "semantic",
+            foreground: "dark-text",
+            background: "default",
+            attributes: [],
+          },
+        ],
+        spans: [
+          {
+            id: "content",
+            row: 0,
+            startColumn: 0,
+            width: 2,
+            text: "ok",
+            styleId: "semantic",
+            linkId: null,
+            semanticOwner: "surface",
+            hitOwner: null,
+          },
+        ],
+      }),
+    );
+
+    expect(encodeTerminalTransaction(input(target, { kind: "ansi" }))).toMatchObject({
+      ok: false,
+      error: {
+        code: "SYTUI_BOUNDARY_MALFORMED_VALUE",
+        received: ["foreground=dark-text"],
+      },
+    });
+  });
+
   it("reports whether a terminfo name uses the native-free fallback", () => {
     expect(resolveEncoderProfile({ kind: "terminfo", name: "xterm-256color" })).toMatchObject({
       kind: "ansi",

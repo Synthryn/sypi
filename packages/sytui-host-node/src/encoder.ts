@@ -31,6 +31,16 @@ const KNOWN_TERMINFO_PROFILES = [
   "xterm",
   "xterm-256color",
 ] as const;
+const ANSI_COLOR_NAMES = new Set([
+  "black",
+  "red",
+  "green",
+  "yellow",
+  "blue",
+  "magenta",
+  "cyan",
+  "white",
+]);
 const TEXT_ENCODER = new TextEncoder();
 const CLOSE_LINK_BYTES = Object.freeze([ESC, OSC, ...TEXT_ENCODER.encode("8;;"), BEL]);
 const CLOSE_SYNC_OUTPUT_BYTES = Object.freeze([ESC, CSI, ...TEXT_ENCODER.encode("?2026l")]);
@@ -453,7 +463,13 @@ function colorCode(color: string, background: boolean): string {
   const rgb = parseRgb(color);
   if (rgb !== null) return `${background ? "48" : "38"};2;${rgb[0]};${rgb[1]};${rgb[2]}`;
   const named = ansiColorCode(color, background);
-  return named ?? defaultCode;
+  if (named !== null) return named;
+  throw new EncoderInputError(
+    "SYTUI_BOUNDARY_MALFORMED_VALUE",
+    "default, an ANSI color name, or a #RRGGBB color",
+    color,
+    "resolve semantic colors before encoding the CellFrame",
+  );
 }
 
 function parseRgb(value: string): readonly [number, number, number] | null {
@@ -617,8 +633,10 @@ function validateInput(input: TerminalEncoderInput): void {
     );
   }
   validateFrameText(input.targetFrame);
+  validateFrameColors(input.targetFrame);
   if (input.baselineFrame !== undefined && input.baselineFrame !== null) {
     validateFrameText(input.baselineFrame);
+    validateFrameColors(input.baselineFrame);
   }
   const frame = validateContractValue("CellFrame", input.targetFrame);
   if (!frame.ok)
@@ -700,6 +718,29 @@ function validateFrameText(frame: CellFrame): void {
       }
     }
   }
+}
+
+function validateFrameColors(frame: CellFrame): void {
+  for (const style of frame.styles) {
+    validateFrameColor(style.foreground, "foreground");
+    validateFrameColor(style.background, "background");
+  }
+}
+
+function validateFrameColor(value: string, label: string): void {
+  if (
+    value === "default" ||
+    ANSI_COLOR_NAMES.has(value.toLowerCase()) ||
+    /^#[0-9a-f]{6}$/iu.test(value)
+  ) {
+    return;
+  }
+  throw new EncoderInputError(
+    "SYTUI_BOUNDARY_MALFORMED_VALUE",
+    "default, an ANSI color name, or a #RRGGBB color",
+    `${label}=${value}`,
+    "resolve semantic colors before encoding the CellFrame",
+  );
 }
 
 function hasUnpairedSurrogate(value: string): boolean {

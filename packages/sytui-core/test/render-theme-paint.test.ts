@@ -136,6 +136,46 @@ describe("active theme paint resolution", () => {
     });
   });
 
+  it("lowers default semantic tokens and branches to terminal colors", () => {
+    const supportedColor =
+      /^(?:default|black|red|green|yellow|blue|magenta|cyan|white|#[0-9a-f]{6})$/iu;
+    const dark = requireTheme(resolveTheme(DEFAULT_THEME, { colorScheme: "dark" }));
+    const light = requireTheme(resolveTheme(DEFAULT_THEME, { colorScheme: "light" }));
+
+    for (const activeTheme of [dark, light]) {
+      for (const token of Object.keys(DEFAULT_THEME.tokens)) {
+        expect(resolveThemeColor(token, activeTheme)).toMatch(supportedColor);
+      }
+      for (const value of Object.values(activeTheme.tokens)) {
+        expect(resolveThemeColor(value, activeTheme)).toMatch(supportedColor);
+      }
+    }
+  });
+
+  it("rejects custom token values that are not terminal colors", () => {
+    const custom = requireTheme(
+      resolveTheme({
+        ...DEFAULT_THEME,
+        id: "invalid-color-test-theme",
+        tokens: { ...DEFAULT_THEME.tokens, invalid: "brand-blue" },
+      }),
+    );
+
+    expect(() => resolveThemeColor("invalid", custom)).toThrow("SYTUI_BOUNDARY_MALFORMED_VALUE");
+    expect(
+      resolveThemeColor(
+        "validHex",
+        requireTheme(
+          resolveTheme({
+            ...DEFAULT_THEME,
+            id: "valid-color-test-theme",
+            tokens: { ...DEFAULT_THEME.tokens, validHex: "#123456" },
+          }),
+        ),
+      ),
+    ).toBe("#123456");
+  });
+
   it("hashes canonical resolved themes independent of object insertion order", () => {
     const resolved = requireTheme(resolveTheme(theme));
     const reordered = requireTheme(

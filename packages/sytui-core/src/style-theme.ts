@@ -11,6 +11,8 @@ import {
   StyleInputError,
   invalid,
   styleFailure,
+  isSupportedTerminalColor,
+  validateColorReference,
   validateEnvironment,
   validateGlyph,
   validateIdentifier,
@@ -69,16 +71,27 @@ export const LIGHT_THEME: StyleTheme = Object.freeze({
 
 const DEFAULT_THEME_PROFILE_ID = "sytui.theme.adaptive-terminal-default";
 const MAX_THEME_ALIAS_DEPTH = 32;
-const TERMINAL_COLOR_NAMES = new Set([
-  "black",
-  "red",
-  "green",
-  "yellow",
-  "blue",
-  "magenta",
-  "cyan",
-  "white",
-]);
+const DEFAULT_THEME_TERMINAL_COLORS: Readonly<Record<string, string>> = Object.freeze({
+  canvas: "default",
+  surface: "black",
+  raised: "blue",
+  text: "white",
+  muted: "cyan",
+  heading: "white",
+  accent: "cyan",
+  focus: "yellow",
+  selection: "blue",
+  border: "blue",
+  success: "green",
+  warning: "yellow",
+  danger: "red",
+  "dark-text": "white",
+  "dark-muted": "cyan",
+  "dark-accent": "cyan",
+  "light-text": "black",
+  "light-muted": "blue",
+  "light-accent": "blue",
+});
 const DEFAULT_THEME_PROFILE_ENVIRONMENT = Object.freeze({
   ascii: false,
   colorDepth: "truecolor" as const,
@@ -167,11 +180,17 @@ export function resolveThemeColor(value: string, theme: ResolvedTheme): string {
 
     const token = theme.tokens[current];
     if (token !== undefined) {
-      validateIdentifier(token, "theme color value");
-      return token;
+      validateColorReference(token, "theme color value");
+      if (isSupportedTerminalColor(token)) return token;
+      const semanticColor = DEFAULT_THEME_TERMINAL_COLORS[token];
+      if (semanticColor !== undefined) return semanticColor;
+      current = token;
+      continue;
     }
 
-    if (isTerminalColor(current)) return current;
+    if (isSupportedTerminalColor(current)) return current;
+    const semanticColor = DEFAULT_THEME_TERMINAL_COLORS[current];
+    if (semanticColor !== undefined) return semanticColor;
     throw new StyleInputError(
       "SYTUI_BOUNDARY_MALFORMED_VALUE",
       "a declared theme color token, alias, or terminal color",
@@ -309,10 +328,6 @@ function requireResolvedTheme(
   const result = resolveTheme(theme, environment);
   if (!result.ok) throw new Error(`default theme failed to resolve: ${result.error.code}`);
   return result.value;
-}
-
-function isTerminalColor(value: string): boolean {
-  return TERMINAL_COLOR_NAMES.has(value.toLowerCase()) || /^#[0-9a-f]{6}$/iu.test(value);
 }
 
 function canonicalJson(value: unknown): string {

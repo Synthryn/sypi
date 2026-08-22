@@ -22,6 +22,17 @@ const MAX_STYLE_VALUE = 32_768;
 const MAX_TOKEN_COUNT = 256;
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9@][A-Za-z0-9@._:+/-]{0,127}$/u;
 const UTILITY_NAME_PATTERN = /^[A-Za-z0-9@._/+:-]{1,128}$/u;
+const HEX_COLOR_PATTERN = /^#[0-9a-f]{6}$/iu;
+const TERMINAL_COLOR_NAMES = new Set([
+  "black",
+  "red",
+  "green",
+  "yellow",
+  "blue",
+  "magenta",
+  "cyan",
+  "white",
+]);
 export const STYLE_ATTRIBUTES = ["bold", "dim", "inverse", "italic", "underline"] as const;
 
 export function validateCompileInput(input: StyleCompileInput): void {
@@ -51,9 +62,11 @@ export function validateAuthorStyle(style: AuthorStyle, label: string): void {
   }
   if (style.paint !== undefined) {
     const paint = style.paint;
-    if (paint.foreground !== undefined) validateIdentifier(paint.foreground, `${label} foreground`);
-    if (paint.background !== undefined) validateIdentifier(paint.background, `${label} background`);
-    if (paint.border !== undefined) validateIdentifier(paint.border, `${label} border`);
+    if (paint.foreground !== undefined)
+      validateColorReference(paint.foreground, `${label} foreground`);
+    if (paint.background !== undefined)
+      validateColorReference(paint.background, `${label} background`);
+    if (paint.border !== undefined) validateColorReference(paint.border, `${label} border`);
     if (paint.emphasis !== undefined) validateAttributes(paint.emphasis, label);
   }
 }
@@ -86,7 +99,7 @@ export function validateTheme(theme: StyleTheme): void {
   validateColorDepth(theme.colorDepth);
   for (const [name, value] of Object.entries(theme.tokens)) {
     validateIdentifier(name, "theme token name");
-    validateIdentifier(value, "theme color value");
+    validateColorReference(value, "theme color value");
   }
   for (const [name, value] of Object.entries(theme.tokenAliases ?? {})) {
     validateIdentifier(name, "theme token alias");
@@ -199,6 +212,20 @@ export function validateUtilityToken(token: string): void {
 
 export function validateIdentifier(value: string, label: string): void {
   if (!IDENTIFIER_PATTERN.test(value)) invalid(`a safe ${label}`, value);
+}
+
+/** Validate a literal terminal colour or a semantic token reference. */
+export function validateColorReference(value: string, label: string): void {
+  if (isSupportedTerminalColor(value)) return;
+  validateIdentifier(value, label);
+}
+
+export function isSupportedTerminalColor(value: string): boolean {
+  return (
+    value === "default" ||
+    TERMINAL_COLOR_NAMES.has(value.toLowerCase()) ||
+    HEX_COLOR_PATTERN.test(value)
+  );
 }
 
 export function validateBound(value: number, label: string): void {
