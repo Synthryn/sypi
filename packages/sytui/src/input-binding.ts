@@ -30,6 +30,7 @@ type SytuiControllerInput =
       readonly index?: number;
       readonly amount?: number;
       readonly text?: string;
+      readonly compositionCursor?: number;
     }>
   | Readonly<{
       readonly kind: "pointer";
@@ -199,11 +200,7 @@ function addInputBindingInteractionOptions(
     return (
       existingResult === true ||
       (binding !== undefined &&
-        dispatchInputController(binding.controller, {
-          kind: "command",
-          commandId: "input.insert",
-          text: event.text,
-        }))
+        dispatchInputController(binding.controller, textControllerInput(event)))
     );
   };
   options.onPaste = (event) => {
@@ -228,11 +225,7 @@ function addInputBindingInteractionOptions(
       return (
         existingResult === true ||
         (binding !== undefined &&
-          dispatchInputController(binding.controller, {
-            kind: "command",
-            commandId: "input.insert",
-            text: event.text,
-          }))
+          dispatchInputController(binding.controller, textControllerInput(event)))
       );
     };
   }
@@ -293,6 +286,17 @@ function keyboardControllerInput(
     kind: "keyboard",
     key,
     modifiers,
+  };
+}
+
+function textControllerInput(event: SytuiInputTextEvent): SytuiControllerInput {
+  return {
+    kind: "command",
+    commandId: event.composition === "end" ? "input.composition-end" : "input.insert",
+    text: event.text,
+    ...(event.compositionCursor === undefined
+      ? {}
+      : { compositionCursor: event.compositionCursor }),
   };
 }
 

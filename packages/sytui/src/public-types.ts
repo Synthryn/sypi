@@ -200,6 +200,10 @@ export interface SytuiInputKeyEvent extends SytuiInputEventBase {
 export interface SytuiInputTextEvent extends SytuiInputEventBase {
   readonly type: "text";
   readonly text: string;
+  /** Marks a native IME commit rather than ordinary associated text. */
+  readonly composition?: "end";
+  /** UTF-16 caret offset within the committed composition, when supplied. */
+  readonly compositionCursor?: number;
   readonly sourceKeyEvent?: SytuiInputKeyEvent;
 }
 export interface SytuiInputPasteEvent extends SytuiInputEventBase {

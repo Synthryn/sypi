@@ -114,6 +114,7 @@ export {
 } from "./performance-budgets.ts";
 export type {
   NamedPerformanceDedicatedEvidence,
+  DedicatedPerformanceWorkload,
   NamedPerformanceExecution,
   NamedPerformanceGateOutcome,
   NamedPerformanceMeasurement,

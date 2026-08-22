@@ -271,6 +271,38 @@ describe("public input keyboard bridge", () => {
     expect(controller.snapshot.value).toBe("");
   });
 
+  it("routes native IME commits to the composition-end command", () => {
+    const controller = new TextInputController({ value: "base" });
+    expect(controller.startComposition()).toMatchObject({ ok: true });
+    const artifacts = artifactsFor(
+      <input
+        id={12n}
+        semantics={{ name: "composition input", role: "textbox" }}
+        style={{ interaction: { focusable: true } }}
+      />,
+    );
+    const options = createActionInteractionOptions(
+      undefined,
+      undefined,
+      undefined,
+      [{ nodeId: 12n, controller }],
+      () => artifacts,
+      () => 12n,
+    );
+    const onText = requireInputHandlers(options).onText;
+
+    expect(
+      onText({
+        composition: "end",
+        compositionCursor: 2,
+        routeGeneration: "1",
+        text: "日本",
+        type: "text",
+      }),
+    ).toBe(true);
+    expect(controller.snapshot).toMatchObject({ value: "base日本", composition: null });
+  });
+
   it("preserves Kitty shifted characters and treats empty text as a key event", () => {
     const controller = new TextInputController();
     const artifacts = artifactsFor(
