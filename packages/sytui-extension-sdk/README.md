@@ -16,6 +16,11 @@ The legacy package boundary marker remains exported for compatibility:
 export type PackageBoundary = never;
 ```
 
+App-owned component slots are declared as closed value-only records with a
+`componentId`, `slotId`, and JSON `defaultValue`. The SDK parses declarations
+and optional JSON overrides, but does not register components or execute
+factories. Hosts create a slot scope for each application instance.
+
 ## Packed consumer check
 
 Run `npm run pack:check` to build this package and its local runtime closure,

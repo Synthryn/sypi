@@ -14,6 +14,11 @@ This package is a deterministic test host, not a production Wasm sandbox or a
 terminal backend. A future process runner must implement the same injected
 runner and deadline boundaries without broadening this private contract.
 
+The host also exposes an app-local component-slot scope. A scope is created
+from SDK declarations and optional JSON overrides, resolves defaults without
+executing them, and is isolated to the caller. There is no process-global slot
+registry or in-process plugin loader.
+
 ## Packed consumer check
 
 Run `npm run pack:check` to build this package and its local runtime closure,

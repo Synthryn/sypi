@@ -1,5 +1,18 @@
 export type PackageBoundary = never;
 export {
+  MAX_APP_LOCAL_COMPONENT_SLOTS,
+  parseAppLocalComponentSlotOverrides,
+  parseAppLocalComponentSlotScope,
+  parseAppLocalComponentSlots,
+} from "./component-slots.ts";
+export type {
+  AppLocalComponentSlot,
+  AppLocalComponentSlotOverride,
+  AppLocalComponentSlotScope,
+  ComponentSlotAddress,
+  ResolvedComponentSlot,
+} from "./component-slots.ts";
+export {
   computeDeclarativePackageDigest,
   DEFAULT_DECLARATIVE_PACKAGE_LIMITS,
   loadDeclarativePackage,

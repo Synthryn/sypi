@@ -39,3 +39,5 @@ export {
 } from "./policy.ts";
 export { createComponentSupervisor } from "./supervisor.ts";
 export type { ComponentSupervisor } from "./supervisor.ts";
+export { createAppLocalComponentSlotScope, createComponentSlotScope } from "./component-slots.ts";
+export type { ComponentSlotScope } from "./component-slots.ts";
