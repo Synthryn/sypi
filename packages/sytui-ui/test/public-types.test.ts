@@ -19,13 +19,13 @@ import {
   type UICommonProps,
   type UIElement,
   type UIKey,
-  type UIProps,
   type UISemantics,
   type UIStyle,
   type InspectorItem,
   type InspectorProps,
   type SwitchProps,
 } from "../src/index.ts";
+import { createElement, Text as NativeText } from "@sytui/jsx";
 describe("@sytui/ui public authoring types", () => {
   it("exposes the shared child, key, style, and interaction contracts", () => {
     const id: UIKey = "public-node";
@@ -35,7 +35,7 @@ describe("@sytui/ui public authoring types", () => {
     const common: UICommonProps = { id, style, semantics, bindings: [binding] };
     const child: UIChild = [Text({ text: "content" }), "details"];
     const element: UIElement = Box({ ...common, children: child });
-    const props: UIProps = { ...common };
+    const props: UICommonProps = { ...common };
 
     expect(element.kind).toBe("view");
     expect(props).toMatchObject({ id, style, semantics });
@@ -79,17 +79,20 @@ describe("@sytui/ui public authoring types", () => {
   });
 
   it("rejects misspelled public props without closing raw runtime records", () => {
-    const raw: UIProps = { rendererExtension: "kept for normalization" };
+    const raw = createElement("text", { rendererExtension: "kept for normalization" });
     const extension: UICommonProps & { readonly badge: string } = {
       badge: "new",
       className: "fg-accent",
     };
     const button: ButtonProps = { className: "p-1", commandId: "open" };
+    const nativeClassName = NativeText({ className: "fg-accent" });
     const chart: ChartProps = { points: [], maxValue: 10 };
     const palette: CommandPaletteProps = { items: [], query: "" };
 
     // @ts-expect-error Public common props must reject typo keys.
     const typoCommon: UICommonProps = { classNmae: "fg-accent" };
+    // @ts-expect-error Native JSX components must reject typo keys.
+    const typoNative = NativeText({ classNmae: "fg-accent" });
     // @ts-expect-error Public component props must reject typo keys.
     const typoButton = Button({ commmandId: "open" });
     // @ts-expect-error Catalogue props must reject typo keys.
@@ -97,10 +100,18 @@ describe("@sytui/ui public authoring types", () => {
     // @ts-expect-error Catalogue component calls must reject typo keys.
     const typoPalette = CommandPalette({ items: [], selecctedId: "first" });
 
-    expect(raw.rendererExtension).toBe("kept for normalization");
+    expect(raw.props.rendererExtension).toBe("kept for normalization");
     expect(extension.badge).toBe("new");
-    expect([button, chart, palette, typoCommon, typoButton, typoChart, typoPalette]).toHaveLength(
-      7,
-    );
+    expect([
+      nativeClassName,
+      button,
+      chart,
+      palette,
+      typoCommon,
+      typoNative,
+      typoButton,
+      typoChart,
+      typoPalette,
+    ]).toHaveLength(9);
   });
 });

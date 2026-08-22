@@ -3,7 +3,6 @@ import {
   type UIActionBinding,
   type UICommonProps,
   type UIElement,
-  type UIProps,
   type UILayoutStyle,
   type UISemantics,
   type UIStyle,
@@ -112,7 +111,7 @@ function withRole(
   return { ...semantics, role, name: semantics?.name ?? fallbackName };
 }
 
-function cleanProps(props: Readonly<Record<string, unknown>>): UIProps {
+function cleanProps(props: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
   const clean: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(props)) {
     if (value !== undefined) clean[key] = value;

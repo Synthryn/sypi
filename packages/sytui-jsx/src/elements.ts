@@ -7,31 +7,40 @@ import type {
   UIElementType,
   UIKey,
   UIPropValue,
-  UIProps,
+  UICommonProps,
+  ViewProps,
+  TextProps,
+  InputProps,
+  ScrollAreaProps,
+  PortalProps,
+  OverlayProps,
+  CustomSurfaceProps,
 } from "./types.ts";
+
+type RawProps = Readonly<object>;
 
 function keyValue(value: UIKey | null | undefined): string | null {
   return value === null || value === undefined ? null : String(value);
 }
 
-function readChildren(props: UIProps): UIChild | undefined {
-  const value = props.children;
+function readChildren(props: RawProps): UIChild | undefined {
+  const value = objectProperty(props, "children");
   if (value === undefined || isUIChild(value)) return value;
   throw new UIInputError("children must be text, UIElements, or bounded child arrays");
 }
 
-function readString(props: UIProps, name: string, fallback: string): string {
-  const value = props[name];
+function readString(props: RawProps, name: string, fallback: string): string {
+  const value = objectProperty(props, name);
   return typeof value === "string" ? value : fallback;
 }
 
-function readBoolean(props: UIProps, name: string, fallback: boolean): boolean {
-  const value = props[name];
+function readBoolean(props: RawProps, name: string, fallback: boolean): boolean {
+  const value = objectProperty(props, name);
   return typeof value === "boolean" ? value : fallback;
 }
 
-function readNumber(props: UIProps, name: string, fallback: number): number {
-  const value = props[name];
+function readNumber(props: RawProps, name: string, fallback: number): number {
+  const value = objectProperty(props, name);
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
@@ -122,7 +131,7 @@ function normalizePropValue(value: unknown, depth = 0): UIPropValue {
   return value;
 }
 
-function normalizeProps(props: UIProps): Readonly<{ readonly [key: string]: UIPropValue }> {
+function normalizeProps(props: RawProps): Readonly<{ readonly [key: string]: UIPropValue }> {
   const entries = Object.entries(props).filter(([key]) => key !== "children");
   if (entries.length > MAX_PROPS) throw new UIInputError("prop count exceeds the supported limit");
   const normalized: { [key: string]: UIPropValue } = {};
@@ -132,7 +141,7 @@ function normalizeProps(props: UIProps): Readonly<{ readonly [key: string]: UIPr
 
 export function createElement(
   kind: UIElementKind,
-  props: UIProps = {},
+  props: RawProps = {},
   children: UIChild | undefined = readChildren(props),
   key?: UIKey | null,
 ): UIElement {
@@ -151,34 +160,72 @@ function withKey(element: UIElement, key: UIKey | null | undefined): UIElement {
     : Object.freeze({ ...element, key: normalizedKey });
 }
 
-export function jsx(type: UIElementType, props: UIProps = {}, key?: UIKey | null): UIElement {
-  if (typeof type === "function") return withKey(type(props), key);
+export function jsx<Props extends object>(
+  type: UIComponent<Props>,
+  props?: Props,
+  key?: UIKey | null,
+): UIElement;
+export function jsx(type: UIElementKind, props?: RawProps, key?: UIKey | null): UIElement;
+export function jsx(type: UIElementType, props: RawProps = {}, key?: UIKey | null): UIElement {
+  return renderJSX(type, props, key);
+}
+
+function renderJSX(type: UIElementType, props: RawProps, key?: UIKey | null): UIElement {
+  if (isComponent(type)) return withKey(type(props), key);
+  if (typeof type !== "string")
+    throw new UIInputError("component type must be a string or function");
   if (!isElementKind(type)) throw new UIInputError(`unsupported intrinsic element ${String(type)}`);
   return createElement(type, props, readChildren(props), key);
 }
 
-export function jsxs(type: UIElementType, props: UIProps = {}, key?: UIKey | null): UIElement {
-  return jsx(type, props, key);
+function isComponent(type: UIElementType): type is (props: RawProps) => UIElement {
+  return typeof type === "function";
 }
 
+export function jsxs<Props extends object>(
+  type: UIComponent<Props>,
+  props?: Props,
+  key?: UIKey | null,
+): UIElement;
+export function jsxs(type: UIElementKind, props?: RawProps, key?: UIKey | null): UIElement;
+export function jsxs(type: UIElementType, props: RawProps = {}, key?: UIKey | null): UIElement {
+  return renderJSX(type, props, key);
+}
+
+export function jsxDEV<Props extends object>(
+  type: UIComponent<Props>,
+  props?: Props,
+  key?: UIKey | null,
+  _isStaticChildren?: boolean,
+  _source?: unknown,
+  _self?: unknown,
+): UIElement;
+export function jsxDEV(
+  type: UIElementKind,
+  props?: RawProps,
+  key?: UIKey | null,
+  _isStaticChildren?: boolean,
+  _source?: unknown,
+  _self?: unknown,
+): UIElement;
 export function jsxDEV(
   type: UIElementType,
-  props: UIProps = {},
+  props: RawProps = {},
   key?: UIKey | null,
   _isStaticChildren?: boolean,
   _source?: unknown,
   _self?: unknown,
 ): UIElement {
-  return jsx(type, props, key);
+  return renderJSX(type, props, key);
 }
 
-export const Fragment: UIComponent = (props) =>
+export const Fragment: UIComponent<UICommonProps> = (props) =>
   createElement("fragment", props, readChildren(props));
 
-export const View: UIComponent = (props) =>
+export const View: UIComponent<ViewProps> = (props) =>
   createElement("view", { ...props, label: readString(props, "label", "") }, readChildren(props));
 
-export const Text: UIComponent = (props) =>
+export const Text: UIComponent<TextProps> = (props) =>
   createElement(
     "text",
     {
@@ -189,7 +236,7 @@ export const Text: UIComponent = (props) =>
     readChildren(props),
   );
 
-export const Input: UIComponent = (props) =>
+export const Input: UIComponent<InputProps> = (props) =>
   createElement(
     "input",
     {
@@ -201,7 +248,7 @@ export const Input: UIComponent = (props) =>
     readChildren(props),
   );
 
-export const ScrollArea: UIComponent = (props) =>
+export const ScrollArea: UIComponent<ScrollAreaProps> = (props) =>
   createElement(
     "scroll-area",
     {
@@ -212,17 +259,17 @@ export const ScrollArea: UIComponent = (props) =>
     readChildren(props),
   );
 
-export const Portal: UIComponent = (props) =>
+export const Portal: UIComponent<PortalProps> = (props) =>
   createElement(
     "portal",
     { ...props, target: readString(props, "target", "") },
     readChildren(props),
   );
 
-export const Overlay: UIComponent = (props) =>
+export const Overlay: UIComponent<OverlayProps> = (props) =>
   createElement("overlay", { ...props, layer: readLayer(props) }, readChildren(props));
 
-export const CustomSurface: UIComponent = (props) =>
+export const CustomSurface: UIComponent<CustomSurfaceProps> = (props) =>
   createElement(
     "custom-surface",
     {
@@ -233,8 +280,8 @@ export const CustomSurface: UIComponent = (props) =>
     readChildren(props),
   );
 
-function readLayer(props: UIProps): "chrome" | "popover" | "modal" | "system" {
-  const value = props.layer;
+function readLayer(props: RawProps): "chrome" | "popover" | "modal" | "system" {
+  const value = objectProperty(props, "layer");
   return value === "chrome" || value === "popover" || value === "modal" || value === "system"
     ? value
     : "popover";

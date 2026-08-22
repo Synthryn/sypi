@@ -47,7 +47,6 @@ import {
   type UIChild,
   type UIElement,
   type UIKey,
-  type UIProps,
   type UISemantics,
   type UIStyle,
 } from "@sytui/jsx";
@@ -589,16 +588,7 @@ export const ResponsiveShell = (props: ResponsiveShellProps): UIElement => {
 };
 
 /** Public authoring types needed by third-party component libraries. */
-export type {
-  UIActionBinding,
-  UIChild,
-  UICommonProps,
-  UIElement,
-  UIKey,
-  UIProps,
-  UISemantics,
-  UIStyle,
-};
+export type { UIActionBinding, UIChild, UICommonProps, UIElement, UIKey, UISemantics, UIStyle };
 
 function mergeDialogStyle(style: UIStyle | undefined): UIStyle {
   return {
@@ -693,7 +683,7 @@ function drawerCells(value: number): Readonly<{ readonly kind: "cells"; readonly
   });
 }
 
-function cleanProps(props: Readonly<Record<string, unknown>>): UIProps {
+function cleanProps(props: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
   const clean: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(props)) {
     if (value !== undefined) clean[key] = value;

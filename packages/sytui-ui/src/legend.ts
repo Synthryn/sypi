@@ -3,7 +3,6 @@ import {
   View as NativeView,
   type UICommonProps,
   type UIElement,
-  type UIProps,
   type UISemantics,
   type UIStyle,
 } from "@sytui/jsx";
@@ -96,7 +95,7 @@ function legendSemantics(
   };
 }
 
-function cleanProps(props: Readonly<Record<string, unknown>>): UIProps {
+function cleanProps(props: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
   const clean: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(props)) {
     if (value !== undefined) clean[key] = value;

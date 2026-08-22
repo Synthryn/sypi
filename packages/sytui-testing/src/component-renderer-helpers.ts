@@ -7,7 +7,7 @@ import type {
   SemanticSnapshot,
   SceneSnapshot,
 } from "@sytui/spec";
-import type { AppSource, UIActionContext, UIActionInput, UIElement, UIProps } from "@sytui/jsx";
+import type { AppSource, UIActionContext, UIActionInput, UIElement } from "@sytui/jsx";
 import type { TextInputController } from "@sytui/controllers";
 
 import type {
@@ -91,7 +91,7 @@ function semanticParent(
 
 export function elementFromInput<State>(
   input: ComponentTestInput<State>,
-  props: UIProps | undefined,
+  props: Readonly<Record<string, unknown>> | undefined,
 ): UIElement {
   if (typeof input === "function") return input(props ?? {});
   if (isAppSource(input)) throw new Error("a component root or AppSource is required");

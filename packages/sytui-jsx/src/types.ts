@@ -210,24 +210,12 @@ export type UIPropValue =
 
 export type UIChild = UIElement | boolean | null | number | string | bigint | readonly UIChild[];
 
-/**
- * Raw property bag accepted by the low-level JSX runtime.
- *
- * Component authoring contracts intentionally do not extend this type: the
- * index signature is useful while normalizing JSX records, but would disable
- * excess-property checks for every public component prop interface.
- */
-export type UIProps = Readonly<{ readonly [key: string]: unknown }>;
-
 export interface UIElement {
   readonly kind: UIElementKind;
   readonly key: string | null;
   readonly props: Readonly<{ readonly [key: string]: UIPropValue }>;
   readonly children: readonly UIElement[];
 }
-
-export type UIComponent = (props: UIProps) => UIElement;
-export type UIElementType = UIElementKind | UIComponent;
 
 export interface UICommonProps {
   readonly children?: UIChild;
@@ -239,12 +227,24 @@ export interface UICommonProps {
   readonly bindings?: readonly UIActionBinding[];
 }
 
-export interface ViewProps extends UICommonProps {
+/** Optional narrow and wide labels/text values selected by the active viewport. */
+export interface UIResponsiveProps {
+  readonly responsive?: Readonly<{
+    readonly narrowLabel?: string;
+    readonly wideLabel?: string;
+    readonly narrowText?: string;
+    readonly wideText?: string;
+    readonly narrowValue?: string;
+    readonly wideValue?: string;
+  }>;
+}
+
+export interface ViewProps extends UICommonProps, UIResponsiveProps {
   readonly children?: UIChild;
   readonly label?: string;
 }
 
-export interface TextProps extends UICommonProps {
+export interface TextProps extends UICommonProps, UIResponsiveProps {
   readonly children?: UIChild;
   readonly text?: string;
   readonly selectable?: boolean;
@@ -252,7 +252,7 @@ export interface TextProps extends UICommonProps {
   readonly glyph?: UIThemeGlyphName;
 }
 
-export interface InputProps extends UICommonProps {
+export interface InputProps extends UICommonProps, UIResponsiveProps {
   readonly children?: UIChild;
   readonly value?: string;
   readonly placeholder?: string;
@@ -286,6 +286,10 @@ export interface CustomSurfaceProps extends UICommonProps {
   readonly protocol?: string;
   readonly alt?: string;
 }
+
+/** A typed component authoring function. Define a props object for custom components. */
+export type UIComponent<Props extends object = object> = (props: Props) => UIElement;
+export type UIElementType = UIElementKind | UIComponent<never>;
 
 export namespace JSX {
   export type Element = UIElement;

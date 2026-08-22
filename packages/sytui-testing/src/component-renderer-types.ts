@@ -31,7 +31,6 @@ import type {
   UIActionRegistry,
   UIComponent,
   UIElement,
-  UIProps,
 } from "@sytui/jsx";
 import type { TextInputController } from "@sytui/controllers";
 
@@ -60,7 +59,7 @@ export interface ComponentTestRendererOptions {
   readonly styleEnvironment?: StyleEnvironment;
   readonly inputSelection?: InputCursorSelection | null;
   readonly focusedNodeId?: bigint | null;
-  readonly props?: UIProps;
+  readonly props?: Readonly<Record<string, unknown>>;
   readonly actions?: Readonly<Record<string, UIActionHandler>>;
   readonly actionRegistry?: UIActionRegistry;
   readonly inputBindings?: readonly ComponentTestInputBinding[];
