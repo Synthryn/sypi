@@ -411,7 +411,16 @@ export const ResponsiveShell = (props: ResponsiveShellProps): UIElement => {
 };
 
 /** Public authoring types needed by third-party component libraries. */
-export type { UIActionBinding, UICommonProps, UIElement, UIProps, UISemantics, UIStyle };
+export type {
+  UIActionBinding,
+  UIChild,
+  UICommonProps,
+  UIElement,
+  UIKey,
+  UIProps,
+  UISemantics,
+  UIStyle,
+};
 
 function mergeDialogStyle(style: UIStyle | undefined): UIStyle {
   return {

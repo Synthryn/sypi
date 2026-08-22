@@ -45,3 +45,11 @@ SyPi. Low-level route, host, interaction, and terminal options remain owned by
 Ctrl-C before it can reach application handlers. Use `createApp` when managing
 the lifecycle yourself; it does not install process handlers. The source
 remains caller-owned; dispose it when its application lifecycle ends.
+
+The package root is the public convenience surface: `createApp`, `runApp`,
+`createSytuiApp`, `runSytuiApp`, and `createSytuiRenderRoot` are the runtime
+entrypoints, with their `Sytui*`, source, render, and host-boundary types. The
+underlying renderer and interaction-host constructors are intentionally not
+re-exported. After building, run `node --test test/public-import.test.mjs` to
+verify the compiled root import; the package test command runs this check after
+the source suite.

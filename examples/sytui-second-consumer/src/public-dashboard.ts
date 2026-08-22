@@ -12,6 +12,7 @@ import {
 } from "@sytui/controllers";
 import type {
   InputKeyEvent,
+  InputParserEvent,
   InputPasteEvent,
   InputResizeEvent,
   InputTextEvent,
@@ -111,10 +112,33 @@ export interface PublicDashboardConsumer {
   readonly dispose: () => void;
 }
 
+/**
+ * The deliberately small root surface consumed by the example.
+ *
+ * `createApp` also returns its assembled host and adapter boundaries for
+ * diagnostics. A consumer should not depend on those fields, so this root
+ * exposes only lifecycle, invalidation, and the bounded interaction evidence
+ * needed by the example's input tests.
+ */
+export type PublicDashboardRoot = Readonly<{
+  readonly snapshot: SytuiApp<PublicDashboardSnapshot>["snapshot"];
+  readonly start: SytuiApp<PublicDashboardSnapshot>["start"];
+  readonly whenIdle: SytuiApp<PublicDashboardSnapshot>["whenIdle"];
+  readonly close: SytuiApp<PublicDashboardSnapshot>["close"];
+  readonly invalidate: SytuiApp<PublicDashboardSnapshot>["invalidate"];
+  readonly interaction: Readonly<{
+    readonly artifacts: SytuiApp<PublicDashboardSnapshot>["interaction"]["artifacts"];
+    readonly snapshot: SytuiApp<PublicDashboardSnapshot>["interaction"]["snapshot"];
+    readonly dispatch: SytuiApp<PublicDashboardSnapshot>["interaction"]["dispatch"];
+    readonly dispatchAsync: SytuiApp<PublicDashboardSnapshot>["interaction"]["dispatchAsync"];
+  }>;
+}>;
+
 export interface PublicDashboardTerminalApp {
-  readonly app: SytuiApp<PublicDashboardSnapshot>;
+  /** Public root facade; assembled `.app`, host, and adapter are not exposed. */
+  readonly app: PublicDashboardRoot;
   readonly consumer: PublicDashboardConsumer;
-  readonly close: () => ReturnType<SytuiApp<PublicDashboardSnapshot>["close"]>;
+  readonly close: () => ReturnType<PublicDashboardRoot["close"]>;
 }
 
 /**
@@ -262,12 +286,31 @@ export function createPublicDashboardTerminalApp(
     interactionOptions: consumer.interactionOptions,
     source: consumer.source,
   });
+  const publicApp: PublicDashboardRoot = Object.freeze({
+    get snapshot() {
+      return app.snapshot;
+    },
+    start: () => app.start(),
+    whenIdle: () => app.whenIdle(),
+    close: () => app.close(),
+    invalidate: () => app.invalidate(),
+    interaction: Object.freeze({
+      get artifacts() {
+        return app.interaction.artifacts;
+      },
+      get snapshot() {
+        return app.interaction.snapshot;
+      },
+      dispatch: (event: InputParserEvent) => app.interaction.dispatch(event),
+      dispatchAsync: (event: InputParserEvent) => app.interaction.dispatchAsync(event),
+    }),
+  });
   return Object.freeze({
-    app,
+    app: publicApp,
     consumer,
     close: async () => {
       try {
-        return await app.close();
+        return await publicApp.close();
       } finally {
         consumer.dispose();
       }

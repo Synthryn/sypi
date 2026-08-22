@@ -5,6 +5,12 @@ Owns the replaceable SyTUI component library. The browser-familiar primitives
 compose ordinary `@sytui/jsx` elements and remain replaceable by third-party
 libraries.
 
+The package root (`@sytui/ui`) also exports the operational `Dialog`, `Drawer`,
+`ResponsiveShell`, `ScrollArea`, `List`, `Table`, `Tabs`, `Editor`, state,
+legend, action, and controller APIs, plus the `UIChild` and `UIKey` authoring
+types. Host and JSX implementation modules are not re-exported from this
+package.
+
 `Button` and `Input` set focusable semantics and ship equal keyboard/pointer
 bindings by default. Pass `bindings` to replace those routes with application
 commands; the public scene projector keeps the resulting IDs and semantics
@@ -23,3 +29,7 @@ Closed overlays render an empty, non-interactive view. Empty lists, tables, and
 tabs render explicit muted labels, while disabled items keep their bindings
 present but non-dispatchable. Component defaults remain terminal-safe: clipped
 content and bounded tracks let the core renderer handle narrow viewports.
+
+After building the package, run `node --test test/public-import.test.mjs` to
+verify the compiled public entrypoint. The package test command runs this
+smoke check after the source suite.

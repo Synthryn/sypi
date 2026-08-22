@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+const ui = await import("@sytui/ui");
+
+const WIDGET_EXPORTS = Object.freeze([
+  "Box",
+  "Button",
+  "Column",
+  "Dialog",
+  "Drawer",
+  "Editor",
+  "EmptyState",
+  "FailureState",
+  "Focusable",
+  "Input",
+  "KeyboardLegend",
+  "List",
+  "LoadingState",
+  "Navbar",
+  "Panel",
+  "Popover",
+  "ResponsiveShell",
+  "Row",
+  "ScrollArea",
+  "Sidebar",
+  "Stack",
+  "StatusState",
+  "Table",
+  "Tabs",
+  "Text",
+]);
+
+const CONTROLLER_EXPORTS = Object.freeze([
+  "DialogController",
+  "ListController",
+  "SelectionController",
+  "TableController",
+  "TabsController",
+  "TextInputController",
+  "VirtualizationController",
+]);
+
+test("compiled ui entrypoint exposes operational widgets and controllers", () => {
+  for (const name of [...WIDGET_EXPORTS, ...CONTROLLER_EXPORTS]) {
+    assert.equal(typeof ui[name], "function", `missing compiled @sytui/ui export: ${name}`);
+  }
+  assert.equal(typeof ui.createActionBinding, "function");
+  assert.equal(typeof ui.createActionRegistry, "function");
+  assert.equal(typeof ui.responsiveMode, "function");
+});
+
+test("compiled ui entrypoint does not expose implementation helpers", () => {
+  for (const name of ["NativeOverlay", "NativeView", "cleanProps", "drawerCells"]) {
+    assert.equal(name in ui, false, `private implementation leaked from @sytui/ui: ${name}`);
+  }
+});
