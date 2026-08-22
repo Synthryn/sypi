@@ -2,8 +2,15 @@ import { EventEmitter } from "node:events";
 
 import { describe, expect, it } from "vitest";
 import type { StdioInputStream, StdioOutputStream } from "@sytui/host-node";
-import { Stack, Text } from "@sytui/ui";
-import { createApp, type AppSource, type UIActionContext, type RenderContext } from "sytui";
+import { Button, createActionBinding, Input, Stack, Text, TextInputController } from "@sytui/ui";
+import {
+  createApp,
+  type AppSource,
+  type RenderContext,
+  type SytuiProcessHooks,
+  type SytuiProcessSignal,
+  type UIActionContext,
+} from "sytui";
 
 import {
   createPublicDashboardConsumer,
@@ -72,6 +79,26 @@ class TestOutput extends EventEmitter implements StdioOutputStream {
     this.writes.push(write);
     this.bytes.push(...write);
     return true;
+  }
+}
+
+class TestProcessHooks implements SytuiProcessHooks {
+  readonly #listeners = new Map<SytuiProcessSignal, Set<() => void>>();
+  readonly removeAttempts: SytuiProcessSignal[] = [];
+  readonly removeFailures = new Set<SytuiProcessSignal>();
+
+  on(signal: SytuiProcessSignal, listener: () => void): this {
+    const listeners = this.#listeners.get(signal) ?? new Set<() => void>();
+    listeners.add(listener);
+    this.#listeners.set(signal, listeners);
+    return this;
+  }
+
+  removeListener(signal: SytuiProcessSignal, listener: () => void): this {
+    this.removeAttempts.push(signal);
+    this.#listeners.get(signal)?.delete(listener);
+    if (this.removeFailures.has(signal)) throw new Error(`signal cleanup failed: ${signal}`);
+    return this;
   }
 }
 
@@ -857,5 +884,183 @@ describe("independent SyTUI second consumer", () => {
     expect(receipt.outcome).toBe("closed");
     expect(runOutput.bytes.length).toBeGreaterThan(0);
     expect(runInput.rawCalls).toEqual([true, false]);
+  });
+
+  it("routes multiline Enter and Ctrl editing through the public input binding", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const controller = new TextInputController({ value: "abc" });
+    const source: AppSource<typeof controller.snapshot> = {
+      getSnapshot: () => controller.snapshot,
+      render: (state) =>
+        Stack({
+          children: [
+            Input({
+              id: 701n,
+              label: "notes",
+              controller,
+              multiline: true,
+              bindings: [],
+              value: state.value,
+            }),
+          ],
+        }),
+      subscribe: (listener) => controller.subscribe(() => listener()),
+      dispose: () => {
+        controller.dispose();
+      },
+    };
+    const app = createApp({
+      environment: {
+        inputIsTTY: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+      input,
+      output,
+      resourceProfile,
+      inputBinding: { nodeId: 701n, controller, multiline: true },
+      source,
+    });
+
+    await app.start();
+    expect(app.interaction.snapshot.focusedNodeId).toBe(701n);
+    expect(
+      await app.interaction.dispatchAsync({
+        type: "key",
+        key: "Enter",
+        modifiers: [],
+        routeGeneration: "1",
+      }),
+    ).toMatchObject({ ok: true, value: { handled: true, route: "keyboard" } });
+    expect(controller.snapshot.value).toBe("abc\n");
+
+    for (const key of ["a", "f", "h"] as const) {
+      expect(
+        await app.interaction.dispatchAsync({
+          type: "key",
+          key,
+          modifiers: ["ctrl"],
+          routeGeneration: "1",
+        }),
+      ).toMatchObject({ ok: true, value: { handled: true, route: "keyboard" } });
+    }
+    expect(controller.snapshot.value).toBe("bc\n");
+    expect(controller.snapshot.cursor).toBe(0);
+    await app.close();
+  });
+
+  it("preserves complete keyboard and pointer action context at the public boundary", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const contexts: UIActionContext[] = [];
+    const source: AppSource<null> = {
+      getSnapshot: () => null,
+      render: () =>
+        Button({
+          id: 751n,
+          label: "context probe",
+          bindings: [
+            createActionBinding({
+              commandId: "context.probe",
+              keyboardRoutes: [{ keys: ["Control+K"] }],
+              pointerRoutes: [{ gesture: "context", button: "secondary" }],
+            }),
+          ],
+          children: Text({ text: "probe" }),
+        }),
+      subscribe: () => () => undefined,
+      dispose: () => undefined,
+    };
+    const app = createApp({
+      environment: {
+        inputIsTTY: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+      input,
+      output,
+      resourceProfile,
+      actions: {
+        "context.probe": (context) => {
+          contexts.push(context);
+        },
+      },
+      source,
+    });
+
+    await app.start();
+    const artifacts = requireDefined(app.interaction.artifacts);
+    const region = requireDefined(targetRegion(artifacts.hitRegions, 751n));
+    expect(
+      await app.interaction.dispatchAsync({
+        type: "key",
+        key: "k",
+        modifiers: ["ctrl"],
+        routeGeneration: "1",
+      }),
+    ).toMatchObject({ ok: true, value: { handled: true, route: "keyboard" } });
+    for (const action of ["press", "release"] as const) {
+      expect(
+        await app.interaction.dispatchAsync({
+          type: "mouse",
+          action,
+          button: "secondary",
+          column: region.rect.column,
+          row: region.rect.row,
+          delta: 0,
+          modifiers: [],
+          routeGeneration: "1",
+        }),
+      ).toMatchObject({ ok: true });
+    }
+
+    expect(contexts).toHaveLength(2);
+    expect(contexts[0]).toMatchObject({
+      commandId: "context.probe",
+      inputRoute: "keyboard",
+      nodeId: "751",
+      key: "k",
+      modifiers: ["control"],
+      sequence: [{ key: "k", modifiers: ["control"] }],
+    });
+    expect(contexts[1]).toMatchObject({
+      commandId: "context.probe",
+      inputRoute: "pointer",
+      nodeId: "751",
+      gesture: "context",
+      button: "secondary",
+    });
+    await app.close();
+  });
+
+  it("reports an explicit process-listener cleanup failure through public runApp", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const processHooks = new TestProcessHooks();
+    processHooks.removeFailures.add("SIGINT");
+    const running = runPublicDashboardApp({
+      environment: {
+        inputIsTTY: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+      input,
+      output,
+      resourceProfile,
+      interrupts: { process: processHooks },
+    });
+
+    await waitForInput(input);
+    input.emitData(Uint8Array.of(3));
+
+    await expect(running).rejects.toMatchObject({ name: "AggregateError" });
+    expect(processHooks.removeAttempts).toEqual(["SIGINT", "SIGTERM"]);
   });
 });
