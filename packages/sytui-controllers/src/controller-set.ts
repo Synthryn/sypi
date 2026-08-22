@@ -45,6 +45,7 @@ function releaseSubscriptions(
 export class ControllerSet<Controllers extends ControllerSetMap = ControllerSetMap> {
   readonly #controllers: ReadonlyMap<string, Controller<ControllerSnapshot>>;
   readonly #listeners = new Set<ControllerSetListener>();
+  readonly #listenerSubscriptions = new Map<ControllerSetListener, number>();
   readonly #unsubscribers: (() => void)[] = [];
   #listenerFailure: ControllerError | null = null;
   #disposeFailure: ControllerError | null = null;
@@ -60,6 +61,7 @@ export class ControllerSet<Controllers extends ControllerSetMap = ControllerSetM
       for (const [name, controller] of this.#controllers) {
         this.#unsubscribers.push(
           controller.subscribe((snapshot) => {
+            if (this.#disposed) return;
             const listeners = [...this.#listeners];
             for (const listener of listeners) {
               try {
@@ -73,21 +75,24 @@ export class ControllerSet<Controllers extends ControllerSetMap = ControllerSetM
                   "repair or remove the subscriber before dispatching again",
                 );
                 this.#listeners.delete(listener);
+                this.#listenerSubscriptions.delete(listener);
               }
             }
           }),
         );
       }
     } catch (cause: unknown) {
-      const rollbackFailure = releaseSubscriptions(
+      const failedUnsubscribers: (() => void)[] = [];
+      let rollbackFailure = releaseSubscriptions(
         this.#unsubscribers.splice(0),
         "controller-set.setup",
+        failedUnsubscribers,
       );
+      if (rollbackFailure !== null && failedUnsubscribers.length > 0) {
+        rollbackFailure = releaseSubscriptions(failedUnsubscribers, "controller-set.setup");
+      }
       if (rollbackFailure !== null) {
-        throw new Error(
-          `controller set subscription setup and rollback failed (${rollbackFailure.received.join(",")})`,
-          { cause },
-        );
+        throw new Error("controller set subscription setup and rollback failed", { cause });
       }
       throw cause;
     }
@@ -115,15 +120,23 @@ export class ControllerSet<Controllers extends ControllerSetMap = ControllerSetM
 
   subscribe(listener: ControllerSetListener): () => void {
     if (this.#disposed) return () => undefined;
-    if (this.#listeners.size >= MAX_CONTROLLER_LISTENERS) {
+    const subscriptions = this.#listenerSubscriptions.get(listener) ?? 0;
+    if (subscriptions === 0 && this.#listeners.size >= MAX_CONTROLLER_LISTENERS) {
       throw new ControllerInputError(`at most ${MAX_CONTROLLER_LISTENERS} listeners are supported`);
     }
     this.#listeners.add(listener);
+    this.#listenerSubscriptions.set(listener, subscriptions + 1);
     let subscribed = true;
     return () => {
       if (!subscribed) return;
       subscribed = false;
-      this.#listeners.delete(listener);
+      const current = this.#listenerSubscriptions.get(listener);
+      if (current === undefined || current <= 1) {
+        this.#listenerSubscriptions.delete(listener);
+        this.#listeners.delete(listener);
+      } else {
+        this.#listenerSubscriptions.set(listener, current - 1);
+      }
     };
   }
 
@@ -146,7 +159,19 @@ export class ControllerSet<Controllers extends ControllerSetMap = ControllerSetM
         },
       });
     }
-    return controller.dispatch(input);
+    try {
+      return controller.dispatch(input);
+    } catch (cause: unknown) {
+      return failure(
+        errorRecord(
+          "controller-invalid-input",
+          "controller-set.dispatch",
+          ["a controller that returns a typed dispatch result"],
+          [describeCause(cause)],
+          "repair the registered controller before dispatching input",
+        ),
+      );
+    }
   }
 
   dispose(): ControllerResult<null> {
@@ -167,6 +192,8 @@ export class ControllerSet<Controllers extends ControllerSetMap = ControllerSetM
       return failure(retryFailure);
     }
     this.#disposed = true;
+    this.#listeners.clear();
+    this.#listenerSubscriptions.clear();
     const failedUnsubscribers: (() => void)[] = [];
     let cleanupFailure: ControllerError | null = null;
     try {
@@ -177,6 +204,7 @@ export class ControllerSet<Controllers extends ControllerSetMap = ControllerSetM
       );
     } finally {
       this.#listeners.clear();
+      this.#listenerSubscriptions.clear();
     }
     this.#unsubscribers.push(...failedUnsubscribers);
     if (cleanupFailure !== null) {

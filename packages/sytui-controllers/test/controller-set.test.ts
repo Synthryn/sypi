@@ -22,6 +22,8 @@ function createTestController(
     readonly throwOnSubscribe?: boolean;
     readonly throwOnUnsubscribe?: boolean;
     readonly throwOnUnsubscribeOnce?: boolean;
+    readonly emitOnUnsubscribe?: boolean;
+    readonly throwOnDispatch?: boolean;
   } = {},
 ): TestController {
   let snapshot: ControllerSnapshot = Object.freeze({ revision: 0n, status: "active" });
@@ -48,6 +50,10 @@ function createTestController(
       return () => {
         if (!subscribed) return;
         unsubscribeCalls += 1;
+        if (options.emitOnUnsubscribe === true) {
+          snapshot = Object.freeze({ revision: snapshot.revision + 1n, status: "active" });
+          for (const subscribedListener of listeners) subscribedListener(snapshot);
+        }
         if (options.throwOnUnsubscribe === true || throwOnUnsubscribeOnce) {
           throwOnUnsubscribeOnce = false;
           throw new Error("unsubscribe failed");
@@ -58,6 +64,7 @@ function createTestController(
     },
     dispatch(input) {
       void input;
+      if (options.throwOnDispatch === true) throw new Error("dispatch failed");
       return {
         ok: true,
         value: {
@@ -130,6 +137,21 @@ describe("ControllerSet", () => {
     expect(set.dispose()).toMatchObject({ ok: true });
   });
 
+  it("redacts a caller-owned controller that throws during dispatch", () => {
+    const controller = createTestController({ throwOnDispatch: true });
+    const set = new ControllerSet({ controller });
+
+    expect(set.dispatch("controller", { kind: "keyboard", key: "Enter" })).toMatchObject({
+      ok: false,
+      error: {
+        code: "controller-invalid-input",
+        operation: "controller-set.dispatch",
+        redacted: true,
+      },
+    });
+    expect(set.dispose()).toMatchObject({ ok: true });
+  });
+
   it("accepts own prototype-shaped names while ignoring inherited controllers", () => {
     const protoInput = new TextInputController({ value: "" });
     const constructorInput = new TextInputController({ value: "" });
@@ -160,6 +182,26 @@ describe("ControllerSet", () => {
     expect(first.subscribeCalls).toBe(1);
     expect(first.unsubscribeCalls).toBe(1);
     expect(failing.subscribeCalls).toBe(1);
+  });
+
+  it("retries rollback cleanup without leaking a transient unsubscribe failure", () => {
+    const first = createTestController({ throwOnUnsubscribeOnce: true });
+    const failing = createTestController({ throwOnSubscribe: true });
+
+    expect(() => new ControllerSet({ first, failing })).toThrow("subscribe failed");
+    expect(first.unsubscribeCalls).toBe(2);
+    expect(failing.subscribeCalls).toBe(1);
+    first.emit();
+  });
+
+  it("does not notify set listeners while teardown callbacks emit", () => {
+    const controller = createTestController({ emitOnUnsubscribe: true });
+    const set = new ControllerSet({ controller });
+    const events: string[] = [];
+    set.subscribe((name) => events.push(name));
+
+    expect(set.dispose()).toMatchObject({ ok: true });
+    expect(events).toEqual([]);
   });
 
   it("attempts every cleanup and clears listeners when an unsubscriber throws", () => {
@@ -246,6 +288,39 @@ describe("ControllerSet", () => {
       code: "controller-listener-failed",
       operation: "controller-set.notify",
     });
+  });
+
+  it("keeps duplicate subscription handles independent while notifying once", () => {
+    const input = new TextInputController({ value: "" });
+    const set = new ControllerSet({ input });
+    const events: string[] = [];
+    const listener = () => events.push("change");
+    const unsubscribeFirst = set.subscribe(listener);
+    const unsubscribeSecond = set.subscribe(listener);
+
+    expect(input.dispatch({ kind: "command", commandId: "input.insert", text: "a" })).toMatchObject(
+      {
+        ok: true,
+      },
+    );
+    expect(events).toEqual(["change"]);
+
+    unsubscribeFirst();
+    expect(input.dispatch({ kind: "command", commandId: "input.insert", text: "b" })).toMatchObject(
+      {
+        ok: true,
+      },
+    );
+    expect(events).toEqual(["change", "change"]);
+
+    unsubscribeSecond();
+    expect(input.dispatch({ kind: "command", commandId: "input.insert", text: "c" })).toMatchObject(
+      {
+        ok: true,
+      },
+    );
+    expect(events).toEqual(["change", "change"]);
+    expect(set.dispose()).toMatchObject({ ok: true });
   });
 
   it("defers reentrant subscriptions and bounds subscriber count", () => {

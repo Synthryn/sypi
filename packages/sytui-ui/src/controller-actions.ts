@@ -53,7 +53,16 @@ export function dispatchControllerSetAction<Controllers extends ControllerSetMap
     );
   }
   const controller = controllerSetProxy(set, name, registeredController);
-  return dispatchControllerAction(controller, context, options);
+  try {
+    return dispatchControllerAction(controller, context, options);
+  } catch {
+    return failure(
+      "controller-action.dispatch",
+      context.commandId,
+      "a controller that returns a typed dispatch result",
+      "repair the mapped controller before dispatching the action",
+    );
+  }
 }
 
 /** Creates a registry-compatible handler without duplicating route plumbing. */
@@ -116,7 +125,12 @@ function ownMappedControllerName(actions: unknown, commandId: string): string | 
   if ((typeof actions !== "object" && typeof actions !== "function") || actions === null) {
     return undefined;
   }
-  const descriptor = Object.getOwnPropertyDescriptor(actions, commandId);
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(actions, commandId);
+  } catch {
+    return undefined;
+  }
   if (descriptor === undefined || !("value" in descriptor)) return undefined;
   return typeof descriptor.value === "string" ? descriptor.value : undefined;
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { View, type UIActionContext } from "@sytui/jsx";
-import type { ControllerSetMap } from "@sytui/controllers";
+import type { Controller, ControllerSetMap, ControllerSnapshot } from "@sytui/controllers";
 
 import {
   ControllerSet,
@@ -130,6 +130,92 @@ describe("@sytui/ui controller action helpers", () => {
         code: "controller-invalid-input",
         operation: "controller-action.route",
         received: ["files.open"],
+        redacted: true,
+      },
+    });
+    expect(set.dispose()).toMatchObject({ ok: true });
+  });
+
+  it("routes own prototype-shaped action and controller names", () => {
+    const controller = new ListController({
+      items: [
+        { id: "readme", label: "README" },
+        { id: "plan", label: "PLAN" },
+      ],
+    });
+    const controllers: Record<string, ListController> = {};
+    Object.defineProperty(controllers, "constructor", {
+      enumerable: true,
+      value: controller,
+    });
+    const set = new ControllerSet(controllers);
+    const actions: ControllerActionMap<ControllerSetMap> = {};
+    Object.defineProperty(actions, "__proto__", {
+      enumerable: true,
+      value: "constructor",
+    });
+
+    const result = dispatchControllerSetAction(
+      set,
+      actions,
+      actionContext("programmatic", { commandId: "__proto__" }),
+    );
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: { commandId: "selection.select", snapshot: { activeIndex: 1 } },
+    });
+    expect(controller.snapshot.activeIndex).toBe(1);
+    expect(set.dispose()).toMatchObject({ ok: true });
+  });
+
+  it("keeps malformed action-map descriptors inside the typed failure boundary", () => {
+    const controller = new ListController({ items: [{ id: "readme", label: "README" }] });
+    const set = new ControllerSet({ files: controller });
+    const target = { "files.open": "files" } as const;
+    const actions: ControllerActionMap<ControllerSetMap> = new Proxy(target, {
+      getOwnPropertyDescriptor() {
+        throw new Error("descriptor failed");
+      },
+    });
+
+    const result = dispatchControllerSetAction(set, actions, actionContext("programmatic"));
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        code: "controller-invalid-input",
+        operation: "controller-action.route",
+        redacted: true,
+      },
+    });
+    expect(set.dispose()).toMatchObject({ ok: true });
+  });
+
+  it("redacts a throwing caller-owned controller dispatch", () => {
+    const snapshot: ControllerSnapshot = Object.freeze({ revision: 0n, status: "active" });
+    const controller: Controller<ControllerSnapshot> = {
+      snapshot,
+      listenerFailure: null,
+      subscribe: () => () => undefined,
+      dispatch: () => {
+        throw new Error("dispatch failed");
+      },
+      dispose: () => ({ ok: true, value: null }),
+    };
+    const set = new ControllerSet({ files: controller });
+
+    const result = dispatchControllerSetAction(
+      set,
+      { "files.open": "files" },
+      actionContext("programmatic"),
+    );
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        code: "controller-invalid-input",
+        operation: "controller-action.dispatch",
         redacted: true,
       },
     });
