@@ -597,9 +597,14 @@ function createFrameIndex(frame: CellFrame, noColor: boolean, colorDepth: ColorD
   const styleBytesById = new Map<string, Uint8Array>(
     frame.styles.map((style) => [style.id, encodeStyleBytes(style, noColor, colorDepth)] as const),
   );
+  const referencedLinkIds = new Set(
+    frame.spans.flatMap((span) => (span.linkId === null ? [] : [span.linkId])),
+  );
   const linkBytesById = new Map<string, Uint8Array>();
   for (const link of frame.links) {
-    if (isSafeHyperlinkUri(link.uri)) linkBytesById.set(link.id, linkBytesForUri(link.uri));
+    if (referencedLinkIds.has(link.id) && isSafeHyperlinkUri(link.uri)) {
+      linkBytesById.set(link.id, linkBytesForUri(link.uri));
+    }
   }
   const safeLinkIds = new Set(linkBytesById.keys());
   const rowSignatures = rows.map((spans, row) =>

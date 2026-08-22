@@ -254,4 +254,14 @@ describe("SyTUI immutable CellFrame composition", () => {
       error: { code: "SYTUI_BOUNDARY_LIMIT_EXCEEDED" },
     });
   });
+
+  it("rejects hyperlink tables whose aggregate UTF-8 metadata exceeds the frame budget", () => {
+    const uri = `https://${"a".repeat(MAX_HYPERLINK_URI_LENGTH - 8)}`;
+    const links = Array.from({ length: 65 }, (_, index) => ({ id: `link-${index}`, uri }));
+
+    expect(composeCellFrame({ ...baseInput, links, spans: [] })).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_BOUNDARY_LIMIT_EXCEEDED" },
+    });
+  });
 });

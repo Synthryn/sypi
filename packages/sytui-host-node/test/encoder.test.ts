@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { composeCellFrame, DEFAULT_THEME, renderScene, type CellFrameInput } from "@sytui/core";
+import {
+  composeCellFrame,
+  DEFAULT_THEME,
+  MAX_HYPERLINK_URI_LENGTH,
+  renderScene,
+  type CellFrameInput,
+} from "@sytui/core";
 import {
   encodeTerminalTransaction,
   resolveEncoderProfile,
@@ -1116,6 +1122,46 @@ describe("SyTUI terminal encoder", () => {
     expect(bytes(transaction)).toContain(0x5d);
     expect(transaction.operations).toContainEqual({ kind: "link", linkId: "0" });
     expect(transaction.operations).toContainEqual({ kind: "link", linkId: null });
+  });
+
+  it("does not materialize safe hyperlink records that no span references", () => {
+    const unusedUri = `https://${"a".repeat(MAX_HYPERLINK_URI_LENGTH - 8)}`;
+    const target = requireFrame(
+      composeCellFrame({
+        frameId: "1",
+        sceneRevision: "1",
+        columns: 4,
+        rows: 1,
+        unicodeProfileHash: HASH_A,
+        themeProfileHash: HASH_A,
+        cursor: null,
+        links: [
+          { id: "used", uri: "https://example.test/used" },
+          { id: "unused", uri: unusedUri },
+        ],
+        spans: [
+          {
+            id: "content",
+            row: 0,
+            startColumn: 0,
+            width: 4,
+            text: "used",
+            linkId: "used",
+            semanticOwner: "surface",
+            hitOwner: null,
+          },
+        ],
+      }),
+    );
+    const transaction = requireTransaction(
+      encodeTerminalTransaction(
+        input(target, { kind: "ansi", osc8: true }, { capabilitySnapshot: capabilities(true) }),
+      ),
+    );
+    const output = new TextDecoder().decode(Uint8Array.from(bytes(transaction)));
+
+    expect(output).toContain("https://example.test/used");
+    expect(output).not.toContain(unusedUri);
   });
 
   it("closes an OSC 8 link before an unlinked span", () => {

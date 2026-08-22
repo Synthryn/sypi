@@ -18,11 +18,13 @@ const MAX_DIMENSION = 32_768;
 const MAX_FRAME_CELLS = 1_000_000;
 const MAX_TEXT = 1_000_000;
 const MAX_TABLE_ENTRIES = 65_536;
+const MAX_HYPERLINK_METADATA_BYTES = 1_048_576;
 const MAX_ID_LENGTH = 128;
 const UINT64_MAX = 18_446_744_073_709_551_615n;
 const HASH_PATTERN = /^[a-f0-9]{64}$/u;
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9@][A-Za-z0-9@._:+/-]{0,127}$/u;
 const STYLE_ATTRIBUTES = ["bold", "dim", "inverse", "italic", "underline"] as const;
+const TEXT_ENCODER = new TextEncoder();
 
 export type FrameAttribute = (typeof STYLE_ATTRIBUTES)[number];
 
@@ -332,6 +334,7 @@ function normalizeLinks(links: readonly CellFrameLinkInput[]): NormalizedLinkTab
   if (links.length > MAX_TABLE_ENTRIES) limit("link records", links.length);
   const records: CellLinkRecord[] = [];
   const ids = new Map<string, string>();
+  let metadataBytes = 0;
   for (const [index, link] of links.entries()) {
     const sourceId = link.id ?? `link-${index}`;
     if (ids.has(sourceId)) invalid("unique link IDs", sourceId);
@@ -340,6 +343,10 @@ function normalizeLinks(links: readonly CellFrameLinkInput[]): NormalizedLinkTab
     }
     if (link.uri.length > MAX_HYPERLINK_URI_LENGTH) {
       limit("link URI", link.uri.length);
+    }
+    metadataBytes += TEXT_ENCODER.encode(link.uri).byteLength;
+    if (metadataBytes > MAX_HYPERLINK_METADATA_BYTES) {
+      limit("aggregate hyperlink metadata", metadataBytes);
     }
     const id = String(records.length);
     ids.set(sourceId, id);
