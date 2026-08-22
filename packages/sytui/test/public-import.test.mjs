@@ -7,6 +7,19 @@ const devRuntime = await import("sytui/jsx-dev-runtime");
 const ui = await import("sytui/ui");
 
 test("compiled facade entrypoint exposes the application lifecycle", () => {
+  assert.deepEqual(Object.keys(facade).toSorted(), [
+    "DEFAULT_RESOURCE_PROFILE",
+    "SytuiAppError",
+    "createApp",
+    "createAppSource",
+    "createSytuiApp",
+    "createSytuiRenderRoot",
+    "formatSytuiError",
+    "isSytuiError",
+    "runApp",
+    "runSytuiApp",
+    "staticSource",
+  ]);
   for (const name of [
     "createApp",
     "createSytuiApp",

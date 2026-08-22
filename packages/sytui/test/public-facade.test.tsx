@@ -25,9 +25,12 @@ import {
   staticSource,
   type SytuiApp,
   type SytuiAppOptions,
+  type SytuiCloseReport,
   type SytuiProcessHooks,
   type SytuiProcessSignal,
+  type SytuiRenderOptions,
   type SytuiSignalPolicy,
+  type SytuiWriteReceipt,
 } from "../src/index.ts";
 import {
   InputParser,
@@ -113,6 +116,16 @@ type NodeAssemblyOptionKey = Extract<
 >;
 
 type PublicFacadeAssemblyLeak = Extract<keyof SytuiAppOptions<null>, NodeAssemblyOptionKey>;
+
+type PublicRenderAssemblyLeak = Extract<
+  keyof SytuiRenderOptions,
+  "sessionGeneration" | "themeProfileHash" | "unicodeProfile"
+>;
+
+type PublicLifecycleAssemblyLeak = Extract<
+  keyof SytuiWriteReceipt | keyof SytuiCloseReport,
+  "session" | "writer"
+>;
 
 function stripAnsiCsi(value: string): string {
   return value.replace(ANSI_CSI, "");
@@ -448,6 +461,8 @@ describe("sytui public facade", () => {
       Extract<keyof SytuiApp<null>, keyof NodeTerminalApp<null, UIElement>>
     >(null);
     assertNoInternalFacadeFields<PublicFacadeAssemblyLeak>(null);
+    assertNoInternalFacadeFields<PublicRenderAssemblyLeak>(null);
+    assertNoInternalFacadeFields<PublicLifecycleAssemblyLeak>(null);
     assertNoInternalFacadeFields<Extract<"SIGHUP" | "SIGTSTP", SytuiProcessSignal>>(null);
     const callerPolicy: SytuiSignalPolicy = "caller";
     expect(callerPolicy).toBe("caller");
