@@ -1,0 +1,25 @@
+{
+  "name": "@example/sytui-pty-smoke",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Real POSIX PTY smoke for the public SyTUI facade",
+  "license": "MIT",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "scripts": {
+    "sytui:build": "tsc -p tsconfig.build.json",
+    "sytui:test": "npm run sytui:build && node --test test/pty-smoke.test.mjs",
+    "sytui:lint": "oxlint --config ../../packages/sytui-oxlint.json --type-aware --tsconfig tsconfig.oxlint.json --deny-warnings --report-unused-disable-directives src test",
+    "sytui:format": "oxfmt --config ../../.oxfmtrc.json --write src test",
+    "sytui:format:check": "oxfmt --config ../../.oxfmtrc.json --check src test",
+    "sytui:check": "npm run sytui:build && npm run sytui:test && npm run sytui:lint && npm run sytui:format:check"
+  },
+  "peerDependencies": {
+    "@sytui/ui": "0.0.0",
+    "sytui": "0.0.0"
+  }
+}

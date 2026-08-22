@@ -1,0 +1,159 @@
+import {
+  createApp,
+  type AppSource,
+  type RenderContext,
+  type SytuiActionHandlers,
+  type SytuiApp,
+  type UIElement,
+} from "sytui";
+import { Button, createActionBinding, Stack, Text } from "@sytui/ui";
+
+const INITIAL_VIEWPORT = Object.freeze({ columns: 80, rows: 24 });
+const ROOT_STYLE = Object.freeze({
+  layout: Object.freeze({
+    direction: "column" as const,
+    width: Object.freeze({ kind: "fraction" as const, weight: 1 }),
+    height: Object.freeze({ kind: "fraction" as const, weight: 1 }),
+    padding: 1,
+  }),
+});
+
+interface SmokeState {
+  readonly keyboard: string;
+  readonly resize: string;
+  readonly viewport: Readonly<{ readonly columns: number; readonly rows: number }>;
+}
+
+interface SmokeSource extends AppSource<SmokeState> {
+  recordKeyboard(key: string): void;
+  recordResize(columns: number, rows: number): void;
+}
+
+interface SmokeReadEvent {
+  readonly key?: string;
+  readonly text?: string;
+  readonly type: string;
+}
+
+interface SmokeReadReceipt {
+  readonly events: readonly SmokeReadEvent[];
+}
+
+/**
+ * A deliberately small application used only by the external PTY harness.
+ * Every state transition goes through the public source and facade contracts.
+ */
+export function createSmokeSource(): SmokeSource {
+  let state: SmokeState = Object.freeze({
+    keyboard: "waiting",
+    resize: "waiting",
+    viewport: INITIAL_VIEWPORT,
+  });
+  let disposed = false;
+  const listeners = new Set<() => void>();
+
+  const notify = (): void => {
+    if (disposed) return;
+    for (const listener of listeners) listener();
+  };
+
+  const update = (next: SmokeState): void => {
+    if (disposed) return;
+    state = Object.freeze(next);
+    notify();
+  };
+
+  return {
+    getSnapshot: () => state,
+    subscribe(listener) {
+      if (disposed) return () => undefined;
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    render(snapshot, context?: RenderContext): UIElement {
+      const viewport = context?.viewport ?? snapshot.viewport;
+      return renderSmokeView(snapshot, viewport);
+    },
+    dispose: () => {
+      disposed = true;
+      listeners.clear();
+    },
+    recordKeyboard: (key) => update({ ...state, keyboard: key, viewport: state.viewport }),
+    recordResize: (columns, rows) => {
+      const viewport = Object.freeze({ columns, rows });
+      update({ ...state, resize: `${columns}x${rows}`, viewport });
+    },
+  };
+}
+
+function renderSmokeView(
+  state: SmokeState,
+  viewport: Readonly<{ readonly columns: number; readonly rows: number }>,
+): UIElement {
+  return Stack({
+    id: 1n,
+    style: ROOT_STYLE,
+    children: [
+      Text({ text: "sytui pty smoke", tone: "accent" }),
+      Text({ text: `keyboard ${state.keyboard}` }),
+      Text({ text: `resize ${state.resize}` }),
+      Text({ text: `viewport ${viewport.columns}x${viewport.rows}`, tone: "muted" }),
+      Button({
+        id: 2n,
+        label: "acknowledge keyboard",
+        commandId: "pty.ack",
+        bindings: [
+          createActionBinding({
+            commandId: "pty.ack",
+            title: "acknowledge keyboard",
+            keyboardRoutes: [{ keys: ["Enter"] }],
+            pointerRoutes: [{ gesture: "activate", button: "primary" }],
+          }),
+        ],
+        children: Text({ text: "[ press enter ]", tone: "success" }),
+      }),
+    ],
+  });
+}
+
+export async function runSmokeApp(): Promise<void> {
+  const source = createSmokeSource();
+  let app: SytuiApp<SmokeState> | undefined;
+
+  const actions: SytuiActionHandlers = Object.freeze({
+    "pty.ack": () => source.recordKeyboard("enter"),
+  });
+  const appOptions = {
+    source,
+    actions,
+    interrupts: { enabled: false as const },
+    onRead: (receipt: SmokeReadReceipt): void => {
+      if (!receipt.events.some(isQuitEvent)) return;
+      const closeOperation = app?.close();
+      if (closeOperation !== undefined) void closeOperation.catch(() => undefined);
+    },
+    interactionOptions: {
+      onKey: (event: { readonly key: string }): boolean => {
+        source.recordKeyboard(event.key);
+        return true;
+      },
+      onResize: (event: { readonly columns: number; readonly rows: number }): void => {
+        source.recordResize(event.columns, event.rows);
+      },
+    },
+    render: {
+      defaultViewport: INITIAL_VIEWPORT,
+    },
+  };
+  app = createApp(appOptions);
+  const receipt = await app.run();
+  if (receipt.outcome !== "closed") {
+    throw new Error(`PTY smoke ended with ${receipt.outcome}`);
+  }
+}
+
+function isQuitEvent(event: SmokeReadEvent): boolean {
+  return event.type === "text" ? event.text === "q" : event.type === "key" && event.key === "q";
+}
+
+await runSmokeApp();

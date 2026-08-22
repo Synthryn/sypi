@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.sytui.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node"],
+    "typeRoots": ["../../node_modules/@types"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "paths": {
+      "@sytui/ui": ["../../packages/sytui-ui/dist/index.d.ts"],
+      "sytui": ["../../packages/sytui/dist/index.d.ts"]
+    }
+  },
+  "include": ["src/**/*.ts"]
+}
