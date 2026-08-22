@@ -1449,6 +1449,50 @@ describe("sytui public facade", () => {
     expect(output.bytes.length).toBeGreaterThan(0);
   });
 
+  it("uses a public ConPTY build witness for input, resize, and restoration", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const app = createApp({
+      ...appOptions(input, output),
+      environment: {
+        conptyBuild: { build: 17_763, major: 10, minor: 0 },
+        inputIsTTY: true,
+        noColor: false,
+        outputIsTTY: true,
+        platform: "win32",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+    });
+
+    await app.start();
+    expect(input.rawCalls).toEqual([true]);
+    expect(new TextDecoder().decode(Uint8Array.from(output.bytes))).toContain("\u001b[?1049h");
+
+    const inputStep = app.step();
+    input.emit("data", Uint8Array.from([0x78]));
+    await expect(inputStep).resolves.toMatchObject({
+      input: { events: [{ text: "x", type: "text" }] },
+      outcome: "events",
+    });
+
+    output.columns = 40;
+    output.rows = 8;
+    const resizeStep = app.step();
+    output.emit("resize");
+    await expect(resizeStep).resolves.toMatchObject({
+      input: { events: [{ columns: 40, rows: 8, type: "resize" }] },
+      outcome: "events",
+    });
+    expect(app.interaction.snapshot.viewport).toEqual({ columns: 40, rows: 8 });
+
+    await expect(app.close()).resolves.toMatchObject({ outcome: "closed" });
+    expect(input.rawCalls).toEqual([true, false]);
+    expect(input.listenerCount("data")).toBe(0);
+    expect(output.listenerCount("resize")).toBe(0);
+    expect(new TextDecoder().decode(Uint8Array.from(output.bytes))).toContain("\u001b[?1049l");
+  });
+
   it("applies app style options and preserves the host NO_COLOR constraint", async () => {
     const input = new TestInput();
     const output = new TestOutput();

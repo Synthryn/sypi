@@ -132,8 +132,21 @@ export interface SytuiInteraction {
   ): Promise<readonly SytuiInteractionDispatchResult[]>;
 }
 
+/** Bounded Windows build evidence used to select the ConPTY route. */
+export interface SytuiConptyBuild {
+  readonly major: number;
+  readonly minor: number;
+  readonly build: number;
+}
+
 /** Terminal environment hints accepted by the high-level Node facade. */
 export interface SytuiTerminalEnvironment {
+  /**
+   * A caller-provided Windows build witness. The host validates this tuple
+   * before enabling ConPTY; malformed or unsupported evidence falls back to
+   * the control-free route.
+   */
+  readonly conptyBuild?: SytuiConptyBuild;
   readonly inputIsTTY?: boolean;
   readonly noColor?: boolean;
   readonly outputIsTTY?: boolean;
