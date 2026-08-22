@@ -72,6 +72,31 @@ a fresh offline consumer, and verifies that the public imports resolve from
 that consumer instead of workspace links or repository `dist`. The package
 test command runs the compiled import check after the source suite.
 
+## Starter application
+
+While the package set is private, the facade includes an extraction-ready
+starter generator. It writes a small TSX application that uses only the
+documented `sytui` and `@sytui/ui` surfaces; it never installs dependencies or
+overwrites a non-empty directory:
+
+```sh
+sytui starter ./my-terminal-app
+```
+
+The generated project contains a strict `tsconfig.json`, a responsive
+`AppShell` with navbar/sidebar/content/status regions, and a caller-owned
+`runApp` entrypoint. Embedders can use the same deterministic generator via
+`sytui/starter`:
+
+```ts
+import { generateSytuiStarter } from "sytui/starter";
+
+generateSytuiStarter({ directory: "./my-terminal-app", name: "my-terminal-app" });
+```
+
+Destination paths containing parent-directory segments are rejected. The
+starter is an incubation aid, not a release or install script.
+
 SyTUI is not published to a registry yet. From this checkout, build and verify
 the public facade with:
 

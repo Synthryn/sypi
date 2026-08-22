@@ -4,6 +4,9 @@
   "private": true,
   "description": "SyTUI TypeScript convenience facade",
   "license": "MIT",
+  "bin": {
+    "sytui": "./dist/cli.js"
+  },
   "files": [
     "dist",
     "README.md",
@@ -19,6 +22,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./starter": {
+      "types": "./dist/starter.d.ts",
+      "import": "./dist/starter.js"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {
@@ -28,7 +35,7 @@
     "format:check": "oxfmt --config ../../.oxfmtrc.json --check src test scripts",
     "metadata:check": "node --test test/package-metadata.test.mjs",
     "pack:check": "npm run metadata:check && node scripts/pack-check.mjs",
-    "test": "npm run build && vitest run --config vitest.config.ts && node --test test/public-import.test.mjs"
+    "test": "npm run build && vitest run --config vitest.config.ts && node --test test/public-import.test.mjs test/starter-import.test.mjs"
   },
   "dependencies": {
     "@sytui/controllers": "0.0.0",
