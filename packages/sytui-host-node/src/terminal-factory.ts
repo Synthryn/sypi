@@ -147,22 +147,41 @@ function resolveHostEnvironment(
 ): TerminalAppHostEnvironment {
   const ambient = readAmbientEnvironment();
   try {
+    const configuredInputIsTTY = environment?.inputIsTTY;
+    const configuredNoColor = environment?.noColor;
+    const configuredOutputIsTTY = environment?.outputIsTTY;
+    const configuredTerm = environment?.term;
+    if (
+      !isOptionalBoolean(configuredInputIsTTY) ||
+      !isOptionalBoolean(configuredNoColor) ||
+      !isOptionalBoolean(configuredOutputIsTTY) ||
+      (configuredTerm !== undefined &&
+        (typeof configuredTerm !== "string" || configuredTerm.length === 0))
+    ) {
+      return conservativeHostEnvironment(ambient);
+    }
     return Object.freeze({
-      inputIsTTY: environment?.inputIsTTY ?? streamIsTTY(input),
-      noColor: environment?.noColor ?? ambient.noColor,
-      outputIsTTY: environment?.outputIsTTY ?? streamIsTTY(output),
-      ...(environment?.term === undefined && ambient.term === undefined
+      inputIsTTY: configuredInputIsTTY ?? streamIsTTY(input),
+      noColor: configuredNoColor ?? ambient.noColor,
+      outputIsTTY: configuredOutputIsTTY ?? streamIsTTY(output),
+      ...(configuredTerm === undefined && ambient.term === undefined
         ? {}
-        : { term: environment?.term ?? ambient.term }),
+        : { term: configuredTerm ?? ambient.term }),
     });
   } catch {
-    return Object.freeze({
-      inputIsTTY: false,
-      noColor: ambient.noColor,
-      outputIsTTY: false,
-      ...(ambient.term === undefined ? {} : { term: ambient.term }),
-    });
+    return conservativeHostEnvironment(ambient);
   }
+}
+
+function conservativeHostEnvironment(
+  ambient: Readonly<{ readonly noColor: boolean; readonly term?: string }>,
+): TerminalAppHostEnvironment {
+  return Object.freeze({
+    inputIsTTY: false,
+    noColor: ambient.noColor,
+    outputIsTTY: false,
+    ...(ambient.term === undefined ? {} : { term: ambient.term }),
+  });
 }
 
 function streamIsTTY(stream: StdioInputStream | StdioOutputStream): boolean {
@@ -171,6 +190,10 @@ function streamIsTTY(stream: StdioInputStream | StdioOutputStream): boolean {
   } catch {
     return false;
   }
+}
+
+function isOptionalBoolean(value: unknown): value is boolean | undefined {
+  return value === undefined || typeof value === "boolean";
 }
 
 function readAmbientEnvironment(): Readonly<{ readonly noColor: boolean; readonly term?: string }> {

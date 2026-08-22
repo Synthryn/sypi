@@ -34,6 +34,7 @@ import {
 export type { SytuiActionHandlers, SytuiInputBinding } from "./input-binding.ts";
 
 const DEFAULT_VIEWPORT = Object.freeze({ columns: 80, rows: 24 });
+declare const SYTUI_APP_STATE: unique symbol;
 
 /** A bounded pair of Unicode and ASCII terminal representations for one glyph. */
 export type SytuiThemeGlyph = NonNullable<SceneRenderOptions["theme"]>["glyphs"][string];
@@ -114,15 +115,10 @@ export interface SytuiAppOptions<State> extends Omit<
   readonly styleEnvironment?: StyleEnvironment;
 }
 
-/**
- * The application returned by the high-level facade.
- *
- * The assembled terminal boundaries remain available under their existing
- * names for diagnostics and adapters.  Lifecycle methods are also exposed on
- * the root so application code does not need to know about the internal
- * `app.app` assembly property.
- */
-export type SytuiApp<State> = NodeTerminalApp<State, UIElement> & {
+/** The lifecycle surface returned by the high-level facade. */
+export interface SytuiApp<State> {
+  /** @internal Keeps the state parameter attached without exposing source state. */
+  readonly [SYTUI_APP_STATE]?: State;
   readonly snapshot: TerminalAppSnapshot;
   /** Last source or facade lifecycle failure observed without an awaiter. */
   readonly lastError: unknown;
@@ -133,7 +129,7 @@ export type SytuiApp<State> = NodeTerminalApp<State, UIElement> & {
   whenIdle(): Promise<void>;
   /** Close the terminal and restore owned input/mode/listener state. */
   dispose(): Promise<NodeHostCloseReport>;
-};
+}
 
 export type SytuiRenderRoot = (
   root: UIElement,

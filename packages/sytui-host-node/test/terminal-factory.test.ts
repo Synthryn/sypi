@@ -788,6 +788,24 @@ describe("terminal app factory", () => {
     runtime.app.dispose();
   });
 
+  it("fails closed for malformed environment TTY hints", () => {
+    const options = {
+      ...factoryOptions(new FactoryInput(), new FactoryOutput()),
+      environment: {
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+    };
+    Reflect.set(options.environment, "inputIsTTY", null);
+
+    const runtime = createNodeTerminalApp(options);
+
+    expect(runtime.selection).toMatchObject({ kind: "plain", rawMode: false });
+    runtime.app.dispose();
+  });
+
   it("lets explicit environment values override ambient TERM and NO_COLOR", () => {
     withProcessEnvironment({ noColor: "1", term: "dumb" }, () => {
       const runtime = createNodeTerminalApp({

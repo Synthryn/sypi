@@ -16,11 +16,12 @@ import { TextInputController } from "@sytui/controllers";
 import { Button, Input, Text } from "@sytui/ui";
 
 import {
-  createApp,
-  createSytuiApp,
+  createApp as createPublicApp,
+  createSytuiApp as createPublicSytuiApp,
   createSytuiRenderRoot,
   runApp,
   runSytuiApp,
+  type SytuiApp,
   type SytuiAppOptions,
   type SytuiProcessHooks,
   type SytuiProcessSignal,
@@ -29,6 +30,7 @@ import type {
   InputInteractionReceipt,
   InputInteractionArtifactSnapshot,
   InputMouseEvent,
+  NodeTerminalApp,
   StdioInputStream,
   StdioOutputStream,
   TerminalAppRenderContext,
@@ -67,6 +69,31 @@ const renderContext: TerminalAppRenderContext = {
 
 const ESC = "\u001b";
 const ANSI_CSI = new RegExp(`${ESC}\\[[0-?]*[ -/]*[@-~]`, "gu");
+
+type TestApp<State> = SytuiApp<State> &
+  Pick<NodeTerminalApp<State, UIElement>, "app" | "interaction">;
+
+function exposeTestAssembly<State>(app: SytuiApp<State>): TestApp<State> {
+  if (!isTestApp(app)) throw new Error("test app assembly missing");
+  return app;
+}
+
+function isTestApp<State>(app: SytuiApp<State>): app is TestApp<State> {
+  return "app" in app && "interaction" in app;
+}
+
+function createApp<State>(options: SytuiAppOptions<State>): TestApp<State> {
+  return exposeTestAssembly(createPublicApp(options));
+}
+
+function createSytuiApp<State>(options: SytuiAppOptions<State>): TestApp<State> {
+  return exposeTestAssembly(createPublicSytuiApp(options));
+}
+
+function assertNoInternalFacadeFields<Fields extends never>(fields: Fields | null): Fields | null {
+  expect(fields).toBeNull();
+  return fields;
+}
 
 function stripAnsiCsi(value: string): string {
   return value.replace(ANSI_CSI, "");
@@ -355,6 +382,13 @@ function requireInteractionArtifacts(
 }
 
 describe("sytui public facade", () => {
+  it("keeps the assembled host boundaries out of the public app type", () => {
+    assertNoInternalFacadeFields<
+      Extract<keyof SytuiApp<null>, keyof NodeTerminalApp<null, UIElement>>
+    >(null);
+    expect(true).toBe(true);
+  });
+
   it("renders a root TSX element through the canonical JSX pipeline", () => {
     const renderRoot = createSytuiRenderRoot();
     const first = renderRoot(<text>Hello</text>, renderContext);
