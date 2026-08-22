@@ -24,7 +24,7 @@
     "lint": "oxlint --type-aware --deny-warnings src test",
     "format": "oxfmt --config ../../.oxfmtrc.json --write src test",
     "format:check": "oxfmt --config ../../.oxfmtrc.json --check src test",
-    "pack:check": "npm_config_cache=\"/private/tmp/sytui-pack-cache-$$\" npm pack --dry-run --ignore-scripts",
+    "pack:check": "node scripts/pack-check.mjs",
     "test": "npm run build && vitest run --config vitest.config.ts && node --test test/public-import.test.mjs"
   },
   "dependencies": {
