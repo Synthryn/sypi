@@ -21,15 +21,6 @@ const MAX_CLEANUP_REASON_LENGTH = 512;
 const MAX_QUEUED_READS = 256;
 const INPUT_QUEUE_OVERFLOW_REASON = "stdio input queue capacity exceeded";
 
-const PROCESS_SIGNAL_SOURCE: StdioSignalSource = Object.freeze({
-  on: (_event: "SIGINT", listener: () => void): void => {
-    process.on("SIGINT", listener);
-  },
-  removeListener: (_event: "SIGINT", listener: () => void): void => {
-    process.removeListener("SIGINT", listener);
-  },
-});
-
 type StdioTerminalMode = "alternateScreen" | "bracketedPaste" | "cursor" | "mouse";
 
 interface StdioTerminalModeSequences {
@@ -89,7 +80,11 @@ export interface StdioTerminalOptions {
   /** Override stream TTY detection when the host has already validated it. */
   readonly outputIsTTY?: boolean;
   readonly rawMode?: boolean;
-  /** Override the process signal boundary in tests or an embedding host. */
+  /**
+   * Opt into a low-level process signal boundary. The high-level facade does
+   * not pass this option because `runApp` owns process signals and `createApp`
+   * is explicitly caller-managed.
+   */
   readonly signalSource?: StdioSignalSource;
 }
 
@@ -112,7 +107,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   readonly #modes: readonly StdioTerminalMode[];
   readonly #output: StdioOutputStream;
   readonly #rawMode: boolean;
-  readonly #signalSource: StdioSignalSource;
+  readonly #signalSource: StdioSignalSource | null;
   readonly #sink: WriterSink;
   readonly #queuedReads: NodeTerminalHandleReadResult[] = [];
   readonly #pendingReads: PendingRead[] = [];
@@ -175,7 +170,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
     const interactive = inputIsTTY && outputIsTTY;
     this.#modes = enabledModes(options.modes, interactive);
     this.#rawMode = interactive && providedBoolean(options.rawMode, true);
-    this.#signalSource = options.signalSource ?? PROCESS_SIGNAL_SOURCE;
+    this.#signalSource = options.signalSource ?? null;
     this.#sink = createStdioWriter(this.#output);
   }
 
@@ -192,8 +187,10 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
     this.#openRawMode = plan.kind !== "open-plain" && this.#rawMode;
     try {
       this.#openedModes = this.#activeModes.length > 0;
-      this.#signalSource.on("SIGINT", this.#onSignal);
-      this.#signalAttached = true;
+      if (this.#signalSource !== null) {
+        this.#signalSource.on("SIGINT", this.#onSignal);
+        this.#signalAttached = true;
+      }
       this.#output.on("error", this.#onOutputError);
       this.#output.on("close", this.#onOutputClose);
       this.#writeModes(true);
@@ -299,9 +296,10 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   }
 
   #detachSignal(failures: CleanupFailure[]): void {
-    if (!this.#signalAttached) return;
+    const signalSource = this.#signalSource;
+    if (!this.#signalAttached || signalSource === null) return;
     try {
-      this.#signalSource.removeListener("SIGINT", this.#onSignal);
+      signalSource.removeListener("SIGINT", this.#onSignal);
       this.#signalAttached = false;
     } catch (cause: unknown) {
       failures.push({ cause, stage: "detach" });

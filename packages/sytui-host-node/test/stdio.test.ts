@@ -93,22 +93,26 @@ class FakeOutput extends EventEmitter implements StdioOutputStream {
 }
 
 class FakeSignalSource {
-  #listener: (() => void) | null = null;
+  readonly #listeners = new Set<() => void>();
 
   on(_event: "SIGINT", listener: () => void): void {
-    this.#listener = listener;
+    this.#listeners.add(listener);
   }
 
   removeListener(_event: "SIGINT", listener: () => void): void {
-    if (this.#listener === listener) this.#listener = null;
+    this.#listeners.delete(listener);
   }
 
   emit(): void {
-    this.#listener?.();
+    for (const listener of this.#listeners) listener();
   }
 
   get listenerAttached(): boolean {
-    return this.#listener !== null;
+    return this.#listeners.size > 0;
+  }
+
+  listenerCount(): number {
+    return this.#listeners.size;
   }
 }
 
@@ -543,6 +547,35 @@ describe("SyTUI stdio terminal boundary", () => {
     expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
     expect(input.rawCalls).toEqual([true, false]);
     expect(output.writes).toHaveLength(2);
+  });
+
+  it("cleans up every opt-in signal listener from concurrent handles", () => {
+    const signals = new FakeSignalSource();
+    const firstInput = new FakeInput();
+    const secondInput = new FakeInput();
+    const first = createStdioTerminalHandle({
+      input: firstInput,
+      output: new FakeOutput(),
+      rawMode: false,
+      signalSource: signals,
+    });
+    const second = createStdioTerminalHandle({
+      input: secondInput,
+      output: new FakeOutput(),
+      rawMode: false,
+      signalSource: signals,
+    });
+
+    expect(first.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    expect(second.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    expect(signals.listenerCount()).toBe(2);
+
+    expect(first.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    expect(signals.listenerCount()).toBe(1);
+    expect(second.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    expect(signals.listenerCount()).toBe(0);
+    expect(firstInput.listenerCount("data")).toBe(0);
+    expect(secondInput.listenerCount("data")).toBe(0);
   });
 
   it("writes only through the injected stdout and waits for backpressure", async () => {

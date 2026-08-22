@@ -1,19 +1,23 @@
+import { CommandRegistry, EventDispatcher, FocusManager, HitTester } from "@sytui/core";
 import {
   createInputInteractionArtifactSnapshot,
   createFacadeInteractionHost,
   createNodeTerminalApp,
   TerminalAppError,
-  type NodeTerminalApp,
-  type NodeTerminalAppFactoryOptions,
   type InputParserEvent,
+  type InputInteractionHost,
+  type InputInteractionHostOptions,
   type NodeHostCloseReport,
   type NodeHostReadReceipt,
   type NodeHostWriteReceipt,
   type TerminalAppRenderContext,
   type TerminalAppRenderOutput,
   type TerminalAppSnapshot,
+  type TerminalAppStepReceipt,
   type TerminalAppRunReceipt,
   type InputInteractionArtifactSnapshot,
+  type StdioInputStream,
+  type StdioOutputStream,
 } from "@sytui/host-node";
 import {
   renderElement,
@@ -54,9 +58,24 @@ export interface SytuiRenderOptions {
 }
 
 /** Resource budget used when an application does not need a custom profile. */
-export type SytuiResourceProfile = NonNullable<
-  NodeTerminalAppFactoryOptions<unknown, UIElement>["resourceProfile"]
->;
+export interface SytuiResourceProfile {
+  readonly profileId: string;
+  readonly revision: "0.1";
+  readonly memoryBytes: number;
+  readonly stackBytes: number;
+  readonly executionMicros: number;
+  readonly hostCallMicros: number;
+  readonly messageBytes: number;
+  readonly sceneNodes: number;
+  readonly sceneDepth: number;
+  readonly pendingTasks: number;
+  readonly eventsPerSecond: number;
+  readonly outputBytes: number;
+  readonly terminalOperations: number;
+  readonly writeBoundaries: number;
+  readonly persistentStateBytes: number;
+  readonly restartsPerMinute: number;
+}
 
 /** Conservative bounded defaults for small and medium terminal applications. */
 export const DEFAULT_RESOURCE_PROFILE: SytuiResourceProfile = Object.freeze({
@@ -95,11 +114,46 @@ export interface SytuiInterruptOptions {
   readonly process?: SytuiProcessHooks;
 }
 
-export interface SytuiAppOptions<State> extends Omit<
-  NodeTerminalAppFactoryOptions<State, UIElement>,
-  "renderRoot" | "source" | "resourceProfile"
-> {
+export type SytuiInteractionOptions = Omit<
+  Partial<InputInteractionHostOptions>,
+  "commands" | "dispatcher" | "focus" | "hitTester"
+>;
+
+export type SytuiInteractionDispatchResult = ReturnType<InputInteractionHost["dispatch"]>;
+
+/** Programmatic input surface shared by terminal hosts and deterministic tests. */
+export interface SytuiInteraction {
+  readonly artifacts: InputInteractionArtifactSnapshot | null;
+  readonly snapshot: InputInteractionHost["snapshot"];
+  dispatch(event: InputParserEvent): SytuiInteractionDispatchResult;
+  dispatchAsync(event: InputParserEvent): Promise<SytuiInteractionDispatchResult>;
+  dispatchBatchAsync(
+    events: readonly InputParserEvent[],
+  ): Promise<readonly SytuiInteractionDispatchResult[]>;
+}
+
+/** Terminal environment hints accepted by the high-level Node facade. */
+export interface SytuiTerminalEnvironment {
+  readonly inputIsTTY?: boolean;
+  readonly noColor?: boolean;
+  readonly outputIsTTY?: boolean;
+  readonly platform?: string;
+  readonly rawModeAvailable?: boolean;
+  readonly term?: string;
+}
+
+/** Explicit high-level options for the standard SyTUI application facade. */
+export interface SytuiAppOptions<State> {
   readonly source: AppSource<State>;
+  readonly environment?: SytuiTerminalEnvironment;
+  readonly input?: StdioInputStream;
+  readonly output?: StdioOutputStream;
+  readonly rawMode?: boolean;
+  readonly surfaceId?: string;
+  /** Observe bounded input receipts without owning the terminal lifecycle. */
+  readonly onRead?: (receipt: NodeHostReadReceipt) => void;
+  /** Callback-only interaction customization; registry construction stays internal. */
+  readonly interactionOptions?: SytuiInteractionOptions;
   /** Semantic command handlers shared by keyboard and pointer routes. */
   readonly actions?: SytuiActionHandlers;
   /** Optional controller bridge for the focused public `<Input>`. */
@@ -120,9 +174,12 @@ export interface SytuiApp<State> {
   /** @internal Keeps the state parameter attached without exposing source state. */
   readonly [SYTUI_APP_STATE]?: State;
   readonly snapshot: TerminalAppSnapshot;
+  readonly interaction: SytuiInteraction;
+  readonly styleEnvironment: Readonly<StyleEnvironment>;
   /** Last source or facade lifecycle failure observed without an awaiter. */
   readonly lastError: unknown;
   start(): Promise<TerminalAppSnapshot>;
+  step(): Promise<TerminalAppStepReceipt>;
   run(): Promise<TerminalAppRunReceipt>;
   close(): Promise<NodeHostCloseReport>;
   invalidate(): Promise<NodeHostWriteReceipt | null>;
@@ -191,27 +248,22 @@ function createSytuiRenderRootWithProvider(
 export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp<State> {
   const {
     actions,
+    environment,
     inputBinding,
     inputBindings: configuredInputBindings,
-    interaction,
+    input,
     interrupts,
     onRead,
+    output,
     render,
     resourceProfile,
     source,
+    rawMode,
     styleEnvironment,
+    surfaceId,
     theme,
-    ...hostOptions
   } = options;
   const inputBindings = normalizeInputBindings(inputBinding, configuredInputBindings);
-  if ((actions !== undefined || inputBindings.length > 0) && interaction !== undefined) {
-    throw new TerminalAppError(
-      "SYTUI_APP_INVALID_STATE",
-      "an interactionOptions-backed host when public actions are configured",
-      "a preassembled interaction host when public actions or input bindings are configured",
-      "remove interaction and configure the public actions/inputBinding map instead",
-    );
-  }
   let latestArtifacts: InputInteractionArtifactSnapshot | null = null;
   const renderParts = splitRenderOptions(render);
   const requestedStyleEnvironment = mergeStyleEnvironments(
@@ -229,13 +281,13 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
     () => resolvedStyleEnvironment,
   );
   const renderRoot: SytuiRenderRoot = (root, context) => {
-    const output = canonicalRenderRoot(root, context);
-    const artifacts = output.artifacts ?? null;
+    const renderedOutput = canonicalRenderRoot(root, context);
+    const artifacts = renderedOutput.artifacts ?? null;
     validateInputBindings(inputBindings, artifacts);
     return Object.freeze({
-      ...output,
+      ...renderedOutput,
       onCommit: (): void => {
-        latestArtifacts = output.artifacts ?? latestArtifacts;
+        latestArtifacts = renderedOutput.artifacts ?? latestArtifacts;
         if (artifacts !== null) {
           if (inputBindings.length > 0) {
             synchronizeBoundInputFocus(
@@ -245,26 +297,24 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
             );
           }
         }
-        output.onCommit?.();
+        renderedOutput.onCommit?.();
       },
     });
   };
   let currentInteraction: ReturnType<typeof createFacadeInteractionHost> | undefined;
+  const existingInteractionOptions = materializeInteractionOptions(options.interactionOptions);
   const interactionOptions = createActionInteractionOptions(
-    options.interactionOptions,
+    existingInteractionOptions,
     actions,
     inputBindings,
     () => latestArtifacts,
     () => currentInteraction?.snapshot.focusedNodeId ?? null,
   );
-  const publicInteraction =
-    actions === undefined && inputBindings.length === 0
-      ? interaction
-      : createFacadeInteractionHost(
-          { ...options.interactionOptions, ...interactionOptions },
-          initialViewport(options, render),
-          options.advanced?.routeConfiguration.route.routeGeneration,
-        );
+  const publicInteraction = createFacadeInteractionHost(
+    { ...existingInteractionOptions, ...interactionOptions },
+    initialViewport(options, render),
+  );
+  const interactionSurface = createSytuiInteractionSurface(publicInteraction);
   currentInteraction = publicInteraction;
   let app: SytuiApp<State> | null = null;
   const closeOnInterrupt = createInterruptCloser(() => app?.close());
@@ -278,14 +328,13 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
           onRead?.(receipt);
         };
   const assembled = createNodeTerminalApp({
-    ...hostOptions,
+    ...(environment === undefined ? {} : { environment }),
+    ...(input === undefined ? {} : { input }),
     ...(read === undefined ? {} : { onRead: read }),
-    ...(actions === undefined &&
-    inputBindings.length === 0 &&
-    options.interactionOptions !== undefined
-      ? { interactionOptions: options.interactionOptions }
-      : {}),
-    ...(publicInteraction === undefined ? {} : { interaction: publicInteraction }),
+    ...(output === undefined ? {} : { output }),
+    ...(rawMode === undefined ? {} : { rawMode }),
+    ...(surfaceId === undefined ? {} : { surfaceId }),
+    interaction: publicInteraction,
     renderRoot,
     resourceProfile: resourceProfile ?? DEFAULT_RESOURCE_PROFILE,
     source,
@@ -294,7 +343,7 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
       : { styleEnvironment: requestedStyleEnvironment }),
   });
   resolvedStyleEnvironment = assembled.app.styleEnvironment;
-  app = exposeLifecycle(assembled);
+  app = exposeLifecycle(assembled, interactionSurface);
   return app;
 }
 
@@ -367,10 +416,10 @@ export type {
 } from "@sytui/jsx";
 export type { UIActionContext, UIActionHandler } from "@sytui/jsx";
 export type {
-  NodeTerminalAppFactoryOptions,
   TerminalAppRenderContext,
   TerminalAppRenderOutput,
   TerminalAppRunReceipt,
+  TerminalAppStepReceipt,
   TerminalAppSourceRenderContext,
 } from "@sytui/host-node";
 
@@ -427,17 +476,53 @@ function installInterruptHandlers<State>(
   };
 }
 
-function exposeLifecycle<State>(assembled: NodeTerminalApp<State, UIElement>): SytuiApp<State> {
+function createSytuiInteractionSurface(host: InputInteractionHost): SytuiInteraction {
+  return Object.freeze({
+    get artifacts(): InputInteractionArtifactSnapshot | null {
+      return host.artifacts;
+    },
+    get snapshot(): InputInteractionHost["snapshot"] {
+      return host.snapshot;
+    },
+    dispatch: (event: InputParserEvent): SytuiInteractionDispatchResult => host.dispatch(event),
+    dispatchAsync: (event: InputParserEvent): Promise<SytuiInteractionDispatchResult> =>
+      host.dispatchAsync(event),
+    dispatchBatchAsync: (
+      events: readonly InputParserEvent[],
+    ): Promise<readonly SytuiInteractionDispatchResult[]> => host.dispatchBatchAsync(events),
+  });
+}
+
+function exposeLifecycle<State>(
+  assembled: {
+    readonly app: {
+      readonly app: {
+        step(): Promise<TerminalAppStepReceipt>;
+      };
+      readonly snapshot: TerminalAppSnapshot;
+      readonly lastError: unknown;
+      readonly styleEnvironment: Readonly<StyleEnvironment>;
+      start(): Promise<TerminalAppSnapshot>;
+      run(): Promise<TerminalAppRunReceipt>;
+      close(): Promise<NodeHostCloseReport>;
+      invalidate(): Promise<NodeHostWriteReceipt | null>;
+      whenIdle(): Promise<void>;
+    };
+  },
+  interaction: SytuiInteraction,
+): SytuiApp<State> {
   const facade = assembled.app;
   return Object.freeze({
-    ...assembled,
     get snapshot(): TerminalAppSnapshot {
       return facade.snapshot;
     },
+    interaction,
+    styleEnvironment: facade.styleEnvironment,
     get lastError(): unknown {
       return facade.lastError;
     },
     start: (): Promise<TerminalAppSnapshot> => facade.start(),
+    step: (): Promise<TerminalAppStepReceipt> => facade.app.step(),
     run: async (): Promise<TerminalAppRunReceipt> => {
       const receipt = await facade.run();
       assertFacadeHealthy(facade);
@@ -487,6 +572,19 @@ function combineInterruptCleanupFailure(primary: unknown, cleanup: unknown): Agg
     [primary, cleanup].slice(0, MAX_INTERRUPT_CLEANUP_FAILURES),
     "SyTUI application and interrupt handler cleanup failed",
   );
+}
+
+function materializeInteractionOptions(
+  options: SytuiInteractionOptions | undefined,
+): InputInteractionHostOptions | undefined {
+  if (options === undefined) return undefined;
+  return {
+    commands: new CommandRegistry(),
+    dispatcher: new EventDispatcher(),
+    focus: new FocusManager(),
+    hitTester: new HitTester(),
+    ...options,
+  };
 }
 
 function splitRenderOptions(render: SytuiRenderOptions | undefined): Readonly<{

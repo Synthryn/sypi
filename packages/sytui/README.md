@@ -53,6 +53,11 @@ try {
 The source remains caller-owned; the facade calls its `dispose` hook once when
 the application lifecycle closes.
 
+`SytuiApp.interaction` is the typed programmatic keyboard, mouse, text, paste,
+focus, and resize surface. `SytuiApp.styleEnvironment` reports the same
+terminal-derived style constraints used by the renderer; terminal host
+assembly remains private to the facade.
+
 The package root is the public convenience surface: `createApp`, `runApp`,
 `createSytuiApp`, `runSytuiApp`, and `createSytuiRenderRoot` are the runtime
 entrypoints, with their `Sytui*`, source, and render types. Low-level terminal

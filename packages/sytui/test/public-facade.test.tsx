@@ -2,7 +2,7 @@
 
 import { EventEmitter } from "node:events";
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   CommandRegistry,
   DEFAULT_THEME,
@@ -70,24 +70,14 @@ const renderContext: TerminalAppRenderContext = {
 const ESC = "\u001b";
 const ANSI_CSI = new RegExp(`${ESC}\\[[0-?]*[ -/]*[@-~]`, "gu");
 
-type TestApp<State> = SytuiApp<State> &
-  Pick<NodeTerminalApp<State, UIElement>, "app" | "interaction">;
-
-function exposeTestAssembly<State>(app: SytuiApp<State>): TestApp<State> {
-  if (!isTestApp(app)) throw new Error("test app assembly missing");
-  return app;
-}
-
-function isTestApp<State>(app: SytuiApp<State>): app is TestApp<State> {
-  return "app" in app && "interaction" in app;
-}
+type TestApp<State> = SytuiApp<State>;
 
 function createApp<State>(options: SytuiAppOptions<State>): TestApp<State> {
-  return exposeTestAssembly(createPublicApp(options));
+  return createPublicApp(options);
 }
 
 function createSytuiApp<State>(options: SytuiAppOptions<State>): TestApp<State> {
-  return exposeTestAssembly(createPublicSytuiApp(options));
+  return createPublicSytuiApp(options);
 }
 
 function assertNoInternalFacadeFields<Fields extends never>(fields: Fields | null): Fields | null {
@@ -382,11 +372,15 @@ function requireInteractionArtifacts(
 }
 
 describe("sytui public facade", () => {
-  it("keeps the assembled host boundaries out of the public app type", () => {
+  it("keeps the assembled host boundaries out of the public app type", async () => {
     assertNoInternalFacadeFields<
       Extract<keyof SytuiApp<null>, keyof NodeTerminalApp<null, UIElement>>
     >(null);
-    expect(true).toBe(true);
+    const app = createApp({ source: createSource() });
+    expect(app).not.toHaveProperty("app");
+    expect(app).not.toHaveProperty("host");
+    expect(app).not.toHaveProperty("writer");
+    await app.dispose();
   });
 
   it("renders a root TSX element through the canonical JSX pipeline", () => {
@@ -1426,7 +1420,7 @@ describe("sytui public facade", () => {
     });
 
     await app.start();
-    const running = app.app.run();
+    const running = app.run();
     await waitForInput(input);
     input.emit(
       "data",
@@ -1506,7 +1500,7 @@ describe("sytui public facade", () => {
     await app.start();
     const outputText = new TextDecoder().decode(Uint8Array.from(output.bytes));
 
-    expect(app.app.styleEnvironment).toEqual({
+    expect(app.styleEnvironment).toEqual({
       ascii: true,
       colorDepth: "monochrome",
       mouse: false,
@@ -1539,7 +1533,7 @@ describe("sytui public facade", () => {
 
     await app.start();
 
-    expect(app.app.styleEnvironment).toEqual({
+    expect(app.styleEnvironment).toEqual({
       ascii: true,
       colorDepth: "monochrome",
       mouse: false,
@@ -1760,7 +1754,7 @@ describe("sytui public facade", () => {
       output.columns = viewport.columns;
       output.rows = viewport.rows;
       output.emit("resize");
-      await app.app.app.step();
+      await app.step();
     }
 
     expect(viewports).toEqual([
@@ -1815,15 +1809,18 @@ describe("sytui public facade", () => {
   it("consumes raw Ctrl-C before interaction handlers receive it", async () => {
     const input = new TestInput();
     const output = new TestOutput();
-    const app = createSytuiApp(appOptions(input, output));
-    const dispatch = vi.spyOn(app.interaction, "dispatchBatchAsync");
-    const running = app.app.run();
+    let dispatched = false;
+    const app = createSytuiApp({
+      ...appOptions(input, output),
+      interactionOptions: { onKey: () => (dispatched = true) },
+    });
+    const running = app.run();
 
     await waitForInput(input);
     input.emit("data", Uint8Array.from([0x03]));
 
     await expect(running).resolves.toMatchObject({ outcome: "closed", inputEvents: 1 });
-    expect(dispatch).not.toHaveBeenCalled();
+    expect(dispatched).toBe(false);
   });
 
   it("preserves an input observer failure when Ctrl-C requests close", async () => {
@@ -1960,14 +1957,30 @@ describe("sytui public facade", () => {
     expect(input.rawCalls).toEqual([true, false]);
   });
 
+  it("leaves process signal ownership with caller-managed createApp", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const processHooks = new TestProcessHooks();
+    const app = createSytuiApp(
+      appOptions(input, output, { interrupts: { process: processHooks } }),
+    );
+
+    await app.start();
+    expect(processHooks.listenerCount("SIGINT")).toBe(0);
+    expect(processHooks.listenerCount("SIGTERM")).toBe(0);
+    await app.close();
+    expect(processHooks.listenerCount("SIGINT")).toBe(0);
+    expect(processHooks.listenerCount("SIGTERM")).toBe(0);
+  });
+
   it("shares concurrent close and restores terminal modes once", async () => {
     const input = new TestInput();
     const output = new TestOutput();
     const app = createSytuiApp(appOptions(input, output));
-    await app.app.start();
+    await app.start();
 
-    const first = app.app.close();
-    const second = app.app.close();
+    const first = app.close();
+    const second = app.close();
 
     await Promise.all([first, second]);
     expect(input.rawCalls).toEqual([true, false]);
