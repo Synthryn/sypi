@@ -1,6 +1,6 @@
 {
-  "matrixRevision": "0.4",
-  "contract": "sytui.core:0.4",
+  "matrixRevision": "0.5",
+  "contract": "sytui.core:0.5",
   "matching": "exact-v0",
   "axes": [
     {
@@ -10,7 +10,7 @@
     },
     {
       "axis": "spec",
-      "identity": "sytui.core:0.4",
+      "identity": "sytui.core:0.5",
       "authority": "semantic-contract"
     },
     {
@@ -39,7 +39,7 @@
       "id": "current-exact",
       "mutation": {
         "kind": "none",
-        "value": "0.4"
+        "value": "0.5"
       },
       "outcome": "accepted"
     },
@@ -55,7 +55,7 @@
       "id": "next-revision",
       "mutation": {
         "kind": "spec-revision",
-        "value": "0.5"
+        "value": "0.6"
       },
       "outcome": "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
     },
@@ -119,7 +119,7 @@
       "id": "package-cannot-substitute",
       "mutation": {
         "kind": "package-and-spec-revision",
-        "value": "0.1.0/0.5"
+        "value": "0.1.0/0.6"
       },
       "outcome": "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
     },

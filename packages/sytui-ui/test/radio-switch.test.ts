@@ -12,7 +12,7 @@ describe("@sytui/ui radio and switch", () => {
     expect(radio).toMatchObject({
       props: {
         semantics: {
-          role: "checkbox",
+          role: "radio",
           name: "Fast",
           state: { checked: true, selected: true, disabled: false },
         },
@@ -51,7 +51,7 @@ describe("@sytui/ui radio and switch", () => {
     expect(switchControl).toMatchObject({
       props: {
         semantics: {
-          role: "checkbox",
+          role: "switch",
           name: "Notifications",
           value: "loading",
           description: "loading",

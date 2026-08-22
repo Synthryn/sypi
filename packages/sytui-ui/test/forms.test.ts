@@ -66,6 +66,7 @@ describe("@sytui/ui forms", () => {
       children: FormField({ label: "Name", children: Input({ label: "Name" }) }),
     });
     const submit = form.children.find((child) => child.props.bindings !== undefined);
+    expect(form.props).toMatchObject({ semantics: { role: "form", name: "Profile" } });
     expect(submit?.props).toMatchObject({
       semantics: { role: "button", name: "Save profile" },
       bindings: [

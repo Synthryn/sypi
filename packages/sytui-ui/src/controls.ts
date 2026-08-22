@@ -172,7 +172,7 @@ export const Radio = (props: RadioProps): UIElement => {
             disabled: unavailable,
           },
         },
-        "checkbox",
+        "radio",
         label,
       ),
       bindings:
@@ -235,7 +235,7 @@ export const Switch = (props: SwitchProps): UIElement => {
           state: { ...rest.semantics?.state, checked, disabled: unavailable },
           value: rest.semantics?.value ?? state,
         },
-        "checkbox",
+        "switch",
         label,
       ),
       bindings:

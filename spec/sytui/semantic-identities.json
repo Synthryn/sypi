@@ -5,27 +5,29 @@
     {
       "contractId": "sytui.core",
       "identityKind": "semantic",
-      "revision": "0.1",
+      "revision": "0.5",
       "identity": {
         "invariants": [
           "complete-scene-replacement",
           "exact-v0-revision",
           "independent-compatibility-axes",
           "required-refuses-optional-degrades",
-          "keyboard-pointer-command-parity"
+          "keyboard-pointer-command-parity",
+          "closed-semantic-role-vocabulary"
         ]
       }
     },
     {
       "contractId": "events",
       "identityKind": "semantic",
-      "revision": "0.1",
+      "revision": "0.4",
       "identity": {
         "invariants": [
           "ordered-normalized-events",
           "keyboard-pointer-command-parity",
           "focus-disabled-cancel-error-parity",
-          "route-generation-bound-capability-evidence"
+          "route-generation-bound-capability-evidence",
+          "closed-semantic-role-vocabulary"
         ]
       }
     },
@@ -58,13 +60,14 @@
     {
       "contractId": "accessibility",
       "identityKind": "semantic",
-      "revision": "0.1",
+      "revision": "0.4",
       "identity": {
         "invariants": [
           "textual-accessibility-projection",
           "optional-native-bridge",
           "generation-safe-actions",
-          "redacted-sensitive-values"
+          "redacted-sensitive-values",
+          "closed-semantic-role-vocabulary"
         ]
       }
     },

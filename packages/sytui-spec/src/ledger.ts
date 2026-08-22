@@ -1,17 +1,17 @@
 export interface RevisionLedgerEntry {
   readonly contractId: "sytui.core";
-  readonly revision: "0.1" | "0.2" | "0.3" | "0.4";
+  readonly revision: "0.1" | "0.2" | "0.3" | "0.4" | "0.5";
   readonly manifestDigest: string;
 }
 
 export interface RevisionLedger {
-  readonly ledgerRevision: "0.4";
+  readonly ledgerRevision: "0.5";
   readonly hashAlgorithm: "sha256";
   readonly entries: readonly RevisionLedgerEntry[];
 }
 
 export const TRUSTED_REVISION_LEDGER: RevisionLedger = Object.freeze({
-  ledgerRevision: "0.4",
+  ledgerRevision: "0.5",
   hashAlgorithm: "sha256",
   entries: Object.freeze([
     Object.freeze({
@@ -33,6 +33,11 @@ export const TRUSTED_REVISION_LEDGER: RevisionLedger = Object.freeze({
       contractId: "sytui.core",
       revision: "0.4",
       manifestDigest: "87741508fa9f2e3ed4c759bafc1366e3afe6e5235ba8f262ef3c1f33c38f8781",
+    }),
+    Object.freeze({
+      contractId: "sytui.core",
+      revision: "0.5",
+      manifestDigest: "0ca647f42afe31414b122876c37c8d1cc849905957baa7eb980d2d4211c74acb",
     }),
   ]),
 });

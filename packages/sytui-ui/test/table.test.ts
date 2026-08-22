@@ -50,6 +50,20 @@ function assertBounded(rendered: ReturnType<typeof renderAt>, columns: number): 
 }
 
 describe("@sytui/ui responsive table", () => {
+  it("projects grid rows, cells, and column headers with accurate roles", () => {
+    const table = tableAt(80);
+    const header = childAt(table, 0);
+    const row = childAt(table, 1);
+
+    expect(table.props).toMatchObject({ semantics: { role: "grid", name: "jobs" } });
+    expect(header.props).toMatchObject({ semantics: { role: "row" } });
+    expect(header.children[0]?.props).toMatchObject({
+      semantics: { role: "columnheader", name: "name" },
+    });
+    expect(row.props).toMatchObject({ semantics: { role: "row", name: "row build" } });
+    expect(row.children[0]?.props).toMatchObject({ semantics: { role: "cell", name: "name" } });
+  });
+
   it.each(VIEWPORTS)("keeps every table surface bounded at %i columns", (columns) => {
     const element = tableAt(columns);
     const rendered = renderAt(element, columns);

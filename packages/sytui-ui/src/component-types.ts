@@ -142,6 +142,8 @@ export interface MenuProps extends UICommonProps {
   readonly controller?: MenuController;
   readonly selectCommandId?: string;
   readonly closeCommandId?: string;
+  /** Semantic surface role; listboxes expose options instead of menuitems. */
+  readonly role?: "menu" | "listbox";
 }
 
 /** A query-driven single-choice menu surface. Items may be pre-filtered by the caller. */
@@ -208,7 +210,7 @@ export interface TableProps extends UICommonProps {
   readonly controller?: TableController;
 }
 
-export type PopoverRole = "dialog" | "menu" | "region";
+export type PopoverRole = "dialog" | "listbox" | "menu" | "region";
 
 export interface PopoverProps extends UICommonProps {
   readonly label?: string;

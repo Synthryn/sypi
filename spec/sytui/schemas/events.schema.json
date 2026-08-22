@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://sytui.dev/spec/0.3/events.schema.json",
+  "$id": "https://sytui.dev/spec/0.4/events.schema.json",
   "title": "SyTUI semantic event contract",
   "$ref": "#/$defs/SemanticSnapshot",
   "$defs": {
@@ -92,26 +92,38 @@
           "type": "string",
           "enum": [
             "application",
+            "alert",
             "button",
             "checkbox",
             "chart",
+            "cell",
+            "columnheader",
+            "combobox",
             "dialog",
             "document",
+            "form",
             "grid",
             "heading",
             "link",
+            "listbox",
             "list",
             "listitem",
             "log",
             "menu",
             "menuitem",
+            "option",
             "progressbar",
+            "radio",
             "region",
+            "row",
+            "separator",
             "status",
+            "switch",
             "tab",
             "tablist",
             "tabpanel",
             "textbox",
+            "toolbar",
             "tree",
             "treeitem"
           ]
@@ -184,7 +196,7 @@
           "const": "events"
         },
         "revision": {
-          "const": "0.3"
+          "const": "0.4"
         }
       },
       "required": ["contractId", "revision"],

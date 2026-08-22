@@ -22,7 +22,7 @@ describe("@sytui/ui feedback catalogue", () => {
       kind: "view",
       props: {
         semantics: {
-          role: "status",
+          role: "alert",
           name: "sync error",
           value: "retry the request",
           live: "assertive",

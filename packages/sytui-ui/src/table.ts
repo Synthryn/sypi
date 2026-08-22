@@ -68,14 +68,24 @@ export const Table = (props: TableProps): UIElement => {
           const style = cellLayout(1);
           return selected && columnIndex === 0
             ? selectionCell(text, column.label, style)
-            : Text({ text, label: column.label, style: mergeLayout(undefined, style) });
+            : Text({
+                text,
+                label: column.label,
+                style: mergeLayout(undefined, style),
+                semantics: withRole({}, "cell", column.label),
+              });
         })
       : columns.map((column, columnIndex) => {
           const text = tableCell(row.cells[columnIndex]);
           const style = cellLayout(columns.length);
           return selected && columnIndex === 0
             ? selectionCell(text, column.label, style)
-            : Text({ text, label: column.label, style: mergeLayout(undefined, style) });
+            : Text({
+                text,
+                label: column.label,
+                style: mergeLayout(undefined, style),
+                semantics: withRole({}, "cell", column.label),
+              });
         });
     return NativeView(
       cleanProps({
@@ -89,11 +99,7 @@ export const Table = (props: TableProps): UIElement => {
             focusable: !disabled && index === activeIndex,
           },
         ),
-        semantics: withRole(
-          withSelection({}, selected, disabled),
-          "listitem",
-          `row ${String(row.id)}`,
-        ),
+        semantics: withRole(withSelection({}, selected, disabled), "row", `row ${String(row.id)}`),
         bindings: [
           ...(index === activeIndex && routedBindings !== undefined ? routedBindings : []),
           ...actionBindings(
@@ -141,10 +147,14 @@ function tableHeader(label: string, columns: TableProps["columns"], compact: boo
       cleanProps({
         label: `${label} columns`,
         children: columns.map((column) =>
-          Text({ text: column.label, style: mergeLayout(undefined, cellLayout(columns.length)) }),
+          Text({
+            text: column.label,
+            style: mergeLayout(undefined, cellLayout(columns.length)),
+            semantics: withRole({}, "columnheader", column.label),
+          }),
         ),
         style: mergeLayout(undefined, { direction: "row", overflow: "clip" }),
-        semantics: withRole({}, "heading", `${label} columns`),
+        semantics: withRole({}, "row", `${label} columns`),
       }),
     );
   }
@@ -152,7 +162,11 @@ function tableHeader(label: string, columns: TableProps["columns"], compact: boo
     cleanProps({
       label: `${label} records`,
       children: [
-        Text({ text: `${label} records`, tone: "accent" }),
+        Text({
+          text: `${label} records`,
+          tone: "accent",
+          semantics: withRole({}, "columnheader", `${label} records`),
+        }),
         Text({
           text:
             columns.length === 0 ? "no fields" : columns.map((column) => column.label).join(", "),
@@ -160,7 +174,7 @@ function tableHeader(label: string, columns: TableProps["columns"], compact: boo
         }),
       ],
       style: mergeLayout(undefined, { direction: "column", overflow: "clip" }),
-      semantics: withRole({}, "heading", `${label} records`),
+      semantics: withRole({}, "row", `${label} records`),
     }),
   );
 }

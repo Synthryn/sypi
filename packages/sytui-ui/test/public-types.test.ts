@@ -75,7 +75,7 @@ describe("@sytui/ui public authoring types", () => {
     const switchControl: SwitchProps = { label: "Notifications", checked: true };
     const switchElement = Switch(switchControl);
 
-    expect(switchElement.props.semantics).toMatchObject({ role: "checkbox" });
+    expect(switchElement.props.semantics).toMatchObject({ role: "switch" });
   });
 
   it("rejects misspelled public props without closing raw runtime records", () => {

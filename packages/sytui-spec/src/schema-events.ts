@@ -66,7 +66,7 @@ export const EVENTS_SCHEMA: JsonSchemaDocument = document(
     ...COMMON_DEFINITIONS,
     SemanticState: SEMANTIC_STATE,
     SemanticInput: SEMANTIC_INPUT,
-    EventsIdentity: object({ contractId: literal("events"), revision: literal("0.3") }),
+    EventsIdentity: object({ contractId: literal("events"), revision: literal("0.4") }),
     SemanticNodeProjection: object({
       id: reference("Uint64"),
       parentId: nullable(reference("Uint64")),
@@ -84,5 +84,5 @@ export const EVENTS_SCHEMA: JsonSchemaDocument = document(
       trace: array(reference("SemanticEvent")),
     }),
   },
-  "0.3",
+  "0.4",
 );

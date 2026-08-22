@@ -1,16 +1,16 @@
 {
-  "reportRevision": "0.4",
-  "contractRevision": "sytui.core:0.4",
+  "reportRevision": "0.5",
+  "contractRevision": "sytui.core:0.5",
   "schemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "canonicalization": "RFC8785",
   "closure": "additionalProperties-false-on-every-object-schema",
-  "manifestDigest": "87741508fa9f2e3ed4c759bafc1366e3afe6e5235ba8f262ef3c1f33c38f8781",
+  "manifestDigest": "0ca647f42afe31414b122876c37c8d1cc849905957baa7eb980d2d4211c74acb",
   "identityDecision": {
     "kind": "new-minor-revision",
-    "from": "sytui.core:0.3",
-    "to": "sytui.core:0.4",
-    "previousManifestDigest": "54b3a5d705fa58c3fcaef44e1cfefa41b4f0c28506f6fd3041b3232d7c42bf91",
-    "reason": "checkbox semantic role extends the immutable 0.3 accessibility schemas"
+    "from": "sytui.core:0.4",
+    "to": "sytui.core:0.5",
+    "previousManifestDigest": "87741508fa9f2e3ed4c759bafc1366e3afe6e5235ba8f262ef3c1f33c38f8781",
+    "reason": "expanded semantic roles extend the immutable 0.4 scene and accessibility schemas"
   },
   "documents": [
     {
@@ -31,17 +31,17 @@
     },
     {
       "contractId": "accessibility",
-      "revision": "0.3",
+      "revision": "0.4",
       "path": "schemas/accessibility.schema.json",
-      "canonicalSha256": "7e6f9c052cb7ce5a2c2fd681e092c29bf3c7faf8c6e7ad370c7681a982ad7a26",
+      "canonicalSha256": "484dd660cbecdaba5fc8f9e0fb4111819e08a28eccca3a6321d0c10d76ad3bc4",
       "closedObjectSchemas": 11,
       "entrypoints": ["AccessibilitySnapshot", "BridgeAction"]
     },
     {
       "contractId": "events",
-      "revision": "0.3",
+      "revision": "0.4",
       "path": "schemas/events.schema.json",
-      "canonicalSha256": "3bc9dcdfd63037ccfeb51ce6bfe83de428e2e6a6f224504307e990367320dcaf",
+      "canonicalSha256": "d6e1e5f2c25f70e783bd25e94e24926429409f227a4c40c1470560c8b1c4abd8",
       "closedObjectSchemas": 12,
       "entrypoints": ["SemanticSnapshot"]
     },
@@ -55,9 +55,9 @@
     },
     {
       "contractId": "sytui.core",
-      "revision": "0.4",
+      "revision": "0.5",
       "path": "schemas/sytui.core.schema.json",
-      "canonicalSha256": "ee922f528a3e9e985d22b28f3477310c6480c5d6b9d2805d8da875ed00dc0550",
+      "canonicalSha256": "eeeddbfa075076051055b376e3499a718e12a61b3e39f4fb440d6d3398550291",
       "closedObjectSchemas": 42,
       "entrypoints": [
         "CapabilityRequest",
@@ -81,5 +81,5 @@
       "entrypoints": ["BenchmarkEnvironment", "BenchmarkResult", "TraceGap", "TraceRecord"]
     }
   ],
-  "catalogDigest": "524ca64a8c6cb1e48582cae908be209c87c71d8ae2b29abe4799ee4240d632ab"
+  "catalogDigest": "4d7e281d8990b447d84db5dffb8469295058b1b2696546e2dad61df5ec4fe889"
 }

@@ -81,6 +81,7 @@ export const Combobox = (props: ComboboxProps): UIElement => {
     selectedId: effectiveSelectedId,
     controller: visibleController,
     emptyLabel,
+    role: "listbox",
     selectCommandId,
     closeCommandId,
     style: { layout: { direction: "column", overflow: "scroll" } },
@@ -107,7 +108,7 @@ export const Combobox = (props: ComboboxProps): UIElement => {
           value: semantics?.value ?? ((selected?.label ?? displayValue) || emptyLabel),
           state: { ...semantics?.state, disabled: unavailable, expanded },
         },
-        "region",
+        "combobox",
         label,
       ),
     }),
@@ -191,7 +192,7 @@ function renderPopover(options: {
     dismissible: true,
     closeCommandId: options.closeCommandId,
     anchorId: suffixedId(options.id, "input"),
-    role: "menu",
+    role: "listbox",
     layer: "popover",
     style: {
       layout: {

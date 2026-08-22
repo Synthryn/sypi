@@ -74,6 +74,9 @@ describe("navigation catalogue", () => {
     const panel = childAt(popover, 0);
     const menu = childAt(panel, 0);
 
+    expect(combobox.props).toMatchObject({
+      semantics: { role: "combobox", name: "Command", state: { expanded: true } },
+    });
     expect(input).toMatchObject({
       kind: "input",
       props: {
@@ -87,12 +90,14 @@ describe("navigation catalogue", () => {
     expect(popover).toMatchObject({
       kind: "overlay",
       props: {
-        semantics: { role: "menu", relationships: ["command:input"] },
+        semantics: { role: "listbox", relationships: ["command:input"] },
       },
     });
-    expect(menu.props).toMatchObject({ semantics: { role: "menu", value: "Rename" } });
+    expect(menu.props).toMatchObject({ semantics: { role: "listbox", value: "Rename" } });
     expect(menu.children).toHaveLength(1);
-    expect(childAt(menu, 0).props).toMatchObject({ semantics: { name: "Rename" } });
+    expect(childAt(menu, 0).props).toMatchObject({
+      semantics: { role: "option", name: "Rename" },
+    });
   });
 
   it("projects a context trigger and secondary-click close surface safely", () => {

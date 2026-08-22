@@ -90,6 +90,7 @@ export const Form = (props: FormProps): UIElement => {
         descriptionText,
         semanticError,
         effectiveDisabled,
+        "form",
       ),
       bindings: effectiveDisabled ? disableBindings(bindings) : bindings,
     }),
@@ -144,6 +145,7 @@ export const FormField = (props: FormFieldProps): UIElement => {
         descriptionText,
         errorText,
         effectiveDisabled,
+        "region",
       ),
       bindings: effectiveDisabled ? disableBindings(bindings) : bindings,
     }),
@@ -169,11 +171,12 @@ function surfaceSemantics(
   description: string | undefined,
   error: string | undefined,
   disabled: boolean,
+  role: "form" | "region",
 ): UISemantics {
   const semanticDescription = joinDescription(source?.description, description, error);
   return {
     ...source,
-    role: "region",
+    role,
     name: source?.name ?? label,
     ...(semanticDescription === undefined ? {} : { description: semanticDescription }),
     state: { ...source?.state, disabled },

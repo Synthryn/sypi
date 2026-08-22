@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://sytui.dev/spec/0.4/sytui.core.schema.json",
+  "$id": "https://sytui.dev/spec/0.5/sytui.core.schema.json",
   "title": "SyTUI scene contract",
   "$ref": "#/$defs/SceneSnapshot",
   "$defs": {
@@ -29,7 +29,7 @@
           "const": "sytui.core"
         },
         "revision": {
-          "const": "0.4"
+          "const": "0.5"
         }
       },
       "required": ["contractId", "revision"],
@@ -92,26 +92,38 @@
           "type": "string",
           "enum": [
             "application",
+            "alert",
             "button",
             "checkbox",
             "chart",
+            "cell",
+            "columnheader",
+            "combobox",
             "dialog",
             "document",
+            "form",
             "grid",
             "heading",
             "link",
+            "listbox",
             "list",
             "listitem",
             "log",
             "menu",
             "menuitem",
+            "option",
             "progressbar",
+            "radio",
             "region",
+            "row",
+            "separator",
             "status",
+            "switch",
             "tab",
             "tablist",
             "tabpanel",
             "textbox",
+            "toolbar",
             "tree",
             "treeitem"
           ]
@@ -830,7 +842,7 @@
         },
         "revision": {
           "type": "string",
-          "enum": ["0.2", "0.3", "0.4"]
+          "enum": ["0.2", "0.3", "0.4", "0.5"]
         },
         "semanticHash": {
           "$ref": "#/$defs/Sha256"
@@ -893,7 +905,7 @@
           "const": "sytui.core"
         },
         "revision": {
-          "const": "0.4"
+          "const": "0.5"
         },
         "hashAlgorithm": {
           "const": "sha256"
@@ -1011,7 +1023,7 @@
           "const": "sytui.core"
         },
         "contractRevision": {
-          "const": "0.4"
+          "const": "0.5"
         },
         "semanticHash": {
           "$ref": "#/$defs/Sha256"

@@ -159,7 +159,7 @@ export function createAccessibilitySnapshot(
 
     const focusedNodeId = normalizeFocusedNodeId(input.focusedNodeId, ids);
     const snapshot: AccessibilitySnapshot = Object.freeze({
-      spec: Object.freeze({ contractId: "accessibility" as const, revision: "0.3" as const }),
+      spec: Object.freeze({ contractId: "accessibility" as const, revision: "0.4" as const }),
       sessionGeneration,
       revision,
       focusedNodeId,
@@ -407,6 +407,6 @@ function accessibilityFailure(cause: unknown): ContractResult<never> {
     expected: [isInput ? cause.expected : "a valid accessibility projection"],
     received: [isInput ? cause.received : cause instanceof Error ? `<${cause.name}>` : "<unknown>"],
     remedy: "repair the semantic projection and retry",
-    context: contractErrorContext({ contractId: "accessibility", contractRevision: "0.3" }),
+    context: contractErrorContext({ contractId: "accessibility", contractRevision: "0.4" }),
   });
 }

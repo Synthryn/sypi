@@ -1,5 +1,5 @@
 {
-  "ledgerRevision": "0.4",
+  "ledgerRevision": "0.5",
   "hashAlgorithm": "sha256",
   "entries": [
     {
@@ -21,6 +21,11 @@
       "contractId": "sytui.core",
       "revision": "0.4",
       "manifestDigest": "87741508fa9f2e3ed4c759bafc1366e3afe6e5235ba8f262ef3c1f33c38f8781"
+    },
+    {
+      "contractId": "sytui.core",
+      "revision": "0.5",
+      "manifestDigest": "0ca647f42afe31414b122876c37c8d1cc849905957baa7eb980d2d4211c74acb"
     }
   ]
 }

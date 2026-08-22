@@ -36,6 +36,7 @@ export const Menu = (props: MenuProps): UIElement => {
     controller,
     selectCommandId = "menu.select",
     closeCommandId = "menu.close",
+    role = "menu",
     className: sourceClassName,
     bindings,
     ...rest
@@ -74,7 +75,7 @@ export const Menu = (props: MenuProps): UIElement => {
             selected,
             disabled,
           ),
-          "menuitem",
+          role === "listbox" ? "option" : "menuitem",
           item.label,
         ),
         bindings: [
@@ -124,7 +125,7 @@ export const Menu = (props: MenuProps): UIElement => {
           },
           surfaceDisabled,
         ),
-        "menu",
+        role,
         label,
       ),
     }),

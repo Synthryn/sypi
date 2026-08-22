@@ -134,6 +134,7 @@ export const Alert = (props: AlertProps): UIElement => {
         alertDescription,
         tone,
         unavailable,
+        "alert",
       ),
       bindings: actions,
     }),
@@ -208,6 +209,7 @@ export const Toast = (props: ToastProps): UIElement => {
         toastDescription,
         tone,
         unavailable,
+        "status",
       ),
       bindings: actions,
     }),
@@ -448,10 +450,11 @@ function feedbackSemantics(
   description: string | undefined,
   tone: FeedbackTone,
   disabled: boolean,
+  role: "alert" | "status",
 ): UISemantics {
   return {
     ...source,
-    role: "status",
+    role,
     name: source?.name ?? label,
     value: source?.value ?? message,
     ...(description === undefined && source?.description === undefined

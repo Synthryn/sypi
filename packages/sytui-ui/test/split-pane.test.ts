@@ -52,7 +52,7 @@ describe("@sytui/ui split pane", () => {
     expect(divider.props).toMatchObject({
       id: "workspace:divider",
       semantics: {
-        role: "button",
+        role: "separator",
         name: "resize divider",
         value: "resizable",
         state: { disabled: false },

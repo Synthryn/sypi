@@ -1,5 +1,5 @@
 {
-  "fixtureRevision": "0.4",
+  "fixtureRevision": "0.5",
   "hashAlgorithm": "sha256",
   "identityArtifacts": {
     "semantic": "semantic-identities.json"
@@ -17,15 +17,15 @@
   "identityDigests": [
     {
       "contractId": "sytui.core",
-      "revision": "0.4",
-      "semanticHash": "181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26",
-      "schemaHash": "ee922f528a3e9e985d22b28f3477310c6480c5d6b9d2805d8da875ed00dc0550"
+      "revision": "0.5",
+      "semanticHash": "c3c42d8f6b9a0733a73d225c5ec51627f1c53e5db5a06cb1811dc7264faa3050",
+      "schemaHash": "eeeddbfa075076051055b376e3499a718e12a61b3e39f4fb440d6d3398550291"
     },
     {
       "contractId": "events",
-      "revision": "0.3",
-      "semanticHash": "5845a59f79fde2cb4f5eedc89d91461d93ae47b07c330eed8d36cd012dd517eb",
-      "schemaHash": "3bc9dcdfd63037ccfeb51ce6bfe83de428e2e6a6f224504307e990367320dcaf"
+      "revision": "0.4",
+      "semanticHash": "dbf109ab8e2f172e1a6506026b7bd69d18e2f3535fdcef00db1ac9445d215eac",
+      "schemaHash": "d6e1e5f2c25f70e783bd25e94e24926429409f227a4c40c1470560c8b1c4abd8"
     },
     {
       "contractId": "CellFrame",
@@ -41,9 +41,9 @@
     },
     {
       "contractId": "accessibility",
-      "revision": "0.3",
-      "semanticHash": "085073e068113acf65ca7167404c3cd18c4c1c1e0e182a81fcf17c43fc7f9695",
-      "schemaHash": "7e6f9c052cb7ce5a2c2fd681e092c29bf3c7faf8c6e7ad370c7681a982ad7a26"
+      "revision": "0.4",
+      "semanticHash": "b7e0f4be58eff6caded7bb3c5adf82232114ef2656cac64faf8558f32d7b79a4",
+      "schemaHash": "484dd660cbecdaba5fc8f9e0fb4111819e08a28eccca3a6321d0c10d76ad3bc4"
     },
     {
       "contractId": "scenarios",
@@ -63,7 +63,7 @@
       "id": "current-exact",
       "mutation": {
         "kind": "none",
-        "value": "0.4"
+        "value": "0.5"
       },
       "expected": "accepted"
     },
@@ -79,7 +79,7 @@
       "id": "next-revision",
       "mutation": {
         "kind": "spec-revision",
-        "value": "0.5"
+        "value": "0.6"
       },
       "expected": "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
     },
@@ -143,7 +143,7 @@
       "id": "package-version-cannot-substitute",
       "mutation": {
         "kind": "package-and-spec-revision",
-        "value": "0.1.0/0.5"
+        "value": "0.1.0/0.6"
       },
       "expected": "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
     },

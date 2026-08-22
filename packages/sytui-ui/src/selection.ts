@@ -1,5 +1,5 @@
 import { View as NativeView, type UIElement, type UILayoutStyle } from "@sytui/jsx";
-import { mergeLayout } from "./component-helpers.ts";
+import { mergeLayout, withRole } from "./component-helpers.ts";
 import { Text } from "./controls.ts";
 import { UI_THEME_GLYPHS } from "./theme.ts";
 import { cleanProps } from "./component-utils.ts";
@@ -23,6 +23,7 @@ export function selectionCell(text: string, label: string, style: UILayoutStyle)
     cleanProps({
       children: [selectionMarker(), Text({ text, label })],
       style: mergeLayout(undefined, { ...style, direction: "row" }),
+      semantics: withRole({}, "cell", label),
     }),
   );
 }

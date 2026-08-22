@@ -363,7 +363,7 @@ function dividerSurface(options: {
           value: options.compact ? "stacked" : "resizable",
           state: { disabled: unavailable },
         },
-        "button",
+        "separator",
         options.label,
       ),
       bindings: actionBindings,
