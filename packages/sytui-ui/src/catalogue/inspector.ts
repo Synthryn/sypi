@@ -36,7 +36,7 @@ export interface InspectorItem {
   readonly value?: InspectorValue;
   readonly description?: string;
   readonly sensitive?: boolean;
-  /** Essential values remain in the bounded projection when limits are hit. */
+  /** Essential values are prioritized within the bounded admission window. */
   readonly essential?: boolean;
 }
 
@@ -106,7 +106,7 @@ export const Inspector = (props: InspectorProps): UIElement => {
       label: safeLabel,
       children: content,
       style: mergeLayout(rest.style, { direction: "column", overflow: "clip" }),
-      semantics: inspectorSemantics(rest.semantics, safeLabel, budget.items, content.length === 1),
+      semantics: inspectorSemantics(rest.semantics, safeLabel, budget.items, budget.sections),
     }),
   );
 };
@@ -135,25 +135,26 @@ function renderItems(
   options: RenderOptions,
   budget: RenderBudget,
 ): UIElement[] {
-  const ordered = orderItems(items);
+  const remaining = options.limits.items - budget.items;
+  if (remaining <= 0) return [];
+
+  // Admit only a bounded prefix. The two small buckets preserve essential
+  // ordering without materializing or walking an untrusted collection.
+  const admissionCount = boundedArrayLength(items, remaining);
+  const essential: InspectorItem[] = [];
+  const ordinary: InspectorItem[] = [];
+  for (let index = 0; index < admissionCount; index += 1) {
+    const item = items[index];
+    if (item.essential === true) essential.push(item);
+    else ordinary.push(item);
+  }
   const rendered: UIElement[] = [];
-  for (const item of ordered) {
+  for (const item of [...essential, ...ordinary]) {
     if (budget.items >= options.limits.items) break;
     rendered.push(renderItem(item, options, 0));
     budget.items += 1;
   }
   return rendered;
-}
-
-function orderItems(items: readonly InspectorItem[]): InspectorItem[] {
-  const ordered: InspectorItem[] = [];
-  for (const item of items) {
-    if (item.essential === true) ordered.push(item);
-  }
-  for (const item of items) {
-    if (item.essential !== true) ordered.push(item);
-  }
-  return ordered;
 }
 
 function renderSections(
@@ -165,7 +166,10 @@ function renderSections(
 ): UIElement[] {
   if (depth >= options.limits.depth) return [];
   const rendered: UIElement[] = [];
-  for (const section of sections) {
+  const remaining = options.limits.sections - budget.sections;
+  const admissionCount = boundedArrayLength(sections, remaining);
+  for (let index = 0; index < admissionCount; index += 1) {
+    const section = sections[index];
     if (budget.sections >= options.limits.sections || ancestors.has(section)) break;
     budget.sections += 1;
     rendered.push(renderSection(section, options, budget, depth, ancestors));
@@ -295,14 +299,21 @@ function inspectorSemantics(
   source: UISemantics | undefined,
   label: string,
   itemCount: number,
-  empty: boolean,
+  sectionCount: number,
 ): UISemantics {
+  const empty = itemCount === 0 && sectionCount === 0;
   return {
     ...source,
     role: "list",
     name: source?.name ?? label,
     value: source?.value ?? (empty ? "no properties" : `${String(itemCount)} properties`),
   };
+}
+
+function boundedArrayLength(values: readonly unknown[], limit: number): number {
+  const length = values.length;
+  if (!Number.isSafeInteger(length) || length <= 0) return 0;
+  return Math.min(length, Math.max(0, limit));
 }
 
 function labelColumns(columns: number): number {

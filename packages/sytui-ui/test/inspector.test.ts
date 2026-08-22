@@ -10,6 +10,56 @@ import {
 import { childAt, projectUi, requireRender } from "./helpers.ts";
 
 describe("@sytui/ui Inspector", () => {
+  it("derives the empty semantic from admitted items and sections", () => {
+    expect(Inspector({}).props).toMatchObject({
+      semantics: { role: "list", value: "no properties" },
+    });
+    expect(
+      Inspector({ items: [{ id: "only", label: "only", value: "value" }] }).props,
+    ).toMatchObject({ semantics: { value: "1 properties" } });
+    expect(
+      Inspector({
+        sections: [{ id: "runtime", label: "runtime", expanded: false }],
+      }).props,
+    ).toMatchObject({ semantics: { value: "0 properties" } });
+  });
+
+  it("bounds indexed admission for large item and section proxies", () => {
+    let itemIndexReads = 0;
+    let sectionIndexReads = 0;
+    const items = new Proxy(
+      Array.from({ length: 1_000_000 }, (_, index) => ({
+        id: `item-${String(index)}`,
+        label: `item ${String(index)}`,
+        value: index,
+      })),
+      {
+        get(target, property, receiver) {
+          itemIndexReads += Number(Number.isSafeInteger(Number(String(property))));
+          return Reflect.get(target, property, receiver) as unknown;
+        },
+      },
+    );
+    const sections = new Proxy(
+      Array.from({ length: 1_000_000 }, (_, index) => ({
+        id: `section-${String(index)}`,
+        label: `section ${String(index)}`,
+      })),
+      {
+        get(target, property, receiver) {
+          sectionIndexReads += Number(Number.isSafeInteger(Number(String(property))));
+          return Reflect.get(target, property, receiver) as unknown;
+        },
+      },
+    );
+
+    const inspector = Inspector({ items, sections, maxItems: 4, maxSections: 3 });
+
+    expect(itemIndexReads).toBe(4);
+    expect(sectionIndexReads).toBe(3);
+    expect(inspector.props).toMatchObject({ semantics: { value: "4 properties" } });
+  });
+
   it("renders property values with conservative list semantics and an empty state", () => {
     const inspector = Inspector({
       items: [
