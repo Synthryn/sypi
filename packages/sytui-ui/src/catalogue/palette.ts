@@ -1,10 +1,19 @@
 import type { UICommonProps, UIElement, UIKey } from "@sytui/jsx";
 import type { ListController, TextInputController } from "@sytui/controllers";
 import { Input } from "../controls.ts";
+import { EmptyState, FailureState, LoadingState } from "../states.ts";
 import { Stack } from "../layout.ts";
 import { List, type ListProps } from "../list.ts";
 import { Popover } from "../overlays.ts";
+import { sameKey } from "../component-utils.ts";
 import { suffixedId } from "./shell-policy.ts";
+
+/** Hard limits keep filtering work proportional to the caller's visible data. */
+export const MAX_COMMAND_PALETTE_ITEMS = 4_096;
+export const MAX_COMMAND_PALETTE_RESULTS = 256;
+export const MAX_COMMAND_PALETTE_QUERY_LENGTH = 512;
+const MAX_COMMAND_PALETTE_TEXT_LENGTH = 4_096;
+const MAX_COMMAND_PALETTE_KEYWORDS = 64;
 
 export interface CommandPaletteItem {
   readonly id: UIKey;
@@ -15,6 +24,8 @@ export interface CommandPaletteItem {
   readonly selected?: boolean;
   readonly commandId?: string;
 }
+
+export type CommandPaletteStatus = "ready" | "loading" | "error";
 
 export interface CommandPaletteProps extends UICommonProps {
   readonly items: readonly CommandPaletteItem[];
@@ -28,14 +39,46 @@ export interface CommandPaletteProps extends UICommonProps {
   readonly controller?: ListController;
   readonly queryController?: TextInputController;
   readonly emptyLabel?: string;
+  readonly loadingLabel?: string;
+  readonly errorLabel?: string;
+  readonly status?: CommandPaletteStatus;
+  readonly maxResults?: number;
   readonly closeCommandId?: string;
   readonly dismissible?: boolean;
 }
 
 /**
- * A controlled command surface. Filtering belongs to the caller: `items` is
- * already the visible result set, while `query` is the controlled input.
+ * Filters command entries by all query tokens and ranks the closest matches.
+ * Labels, descriptions, keywords, and command IDs are searchable. The input
+ * and output limits are deliberate so a palette cannot turn typing into an
+ * unbounded render or sort operation.
  */
+export function filterCommandPaletteItems(
+  items: readonly CommandPaletteItem[],
+  query: string,
+  maxResults = MAX_COMMAND_PALETTE_RESULTS,
+): readonly CommandPaletteItem[] {
+  const limit = boundedLimit(maxResults, MAX_COMMAND_PALETTE_RESULTS, MAX_COMMAND_PALETTE_RESULTS);
+  const boundedItems = items.slice(0, MAX_COMMAND_PALETTE_ITEMS);
+  const tokens = tokenize(query);
+  if (tokens.length === 0) return boundedItems.slice(0, limit);
+
+  const matches: Array<{
+    readonly item: CommandPaletteItem;
+    readonly score: number;
+    readonly index: number;
+  }> = [];
+  for (let index = 0; index < boundedItems.length; index += 1) {
+    const item = boundedItems[index];
+    if (item === undefined) continue;
+    const score = itemScore(item, tokens);
+    if (score !== undefined) matches.push({ item, score, index });
+  }
+  matches.sort((left, right) => left.score - right.score || left.index - right.index);
+  return matches.slice(0, limit).map((match) => match.item);
+}
+
+/** A controlled palette with built-in bounded search and explicit async states. */
 export const CommandPalette = (props: CommandPaletteProps): UIElement => {
   const {
     children,
@@ -50,12 +93,19 @@ export const CommandPalette = (props: CommandPaletteProps): UIElement => {
     controller,
     queryController,
     emptyLabel = "no matching commands",
+    loadingLabel = "loading commands",
+    errorLabel = "unable to load commands",
+    status = "ready",
+    maxResults,
     closeCommandId = "command-palette.close",
     dismissible = true,
     id,
     ...rest
   } = props;
-  const listItems: ListProps["items"] = items.map((item) => ({
+  const boundedQuery = query.slice(0, MAX_COMMAND_PALETTE_QUERY_LENGTH);
+  const visibleItems = filterCommandPaletteItems(items, boundedQuery, maxResults);
+  const activeId = selectedId ?? controllerActiveId(controller, visibleItems);
+  const listItems: ListProps["items"] = visibleItems.map((item) => ({
     id: item.id,
     label: item.label,
     description: item.description,
@@ -66,23 +116,26 @@ export const CommandPalette = (props: CommandPaletteProps): UIElement => {
   const search = Input({
     id: suffixedId(id, "query"),
     label: queryLabel,
-    value: query,
+    value: boundedQuery,
     placeholder,
     controller: queryController,
     style: { layout: { width: { kind: "percent", basisPoints: 10_000 } } },
   });
-  const results = List({
-    id: suffixedId(id, "results"),
-    label: `${label} results`,
-    items: listItems,
-    selectedId,
-    controller,
+  const result = paletteResult({
+    status,
+    visibleItems,
+    listItems,
+    listController: controller,
+    selectedId: activeId,
+    resultId: suffixedId(id, "results"),
+    label,
     emptyLabel,
-    style: { layout: { width: { kind: "percent", basisPoints: 10_000 } } },
+    loadingLabel,
+    errorLabel,
   });
   const content = Stack({
     direction: "column",
-    children: children === undefined ? [search, results] : [search, results, children],
+    children: children === undefined ? [search, result] : [search, result, children],
     style: { layout: { overflow: "clip" } },
   });
   return Popover({
@@ -98,3 +151,113 @@ export const CommandPalette = (props: CommandPaletteProps): UIElement => {
     children: content,
   });
 };
+
+function paletteResult(options: {
+  readonly status: CommandPaletteStatus;
+  readonly visibleItems: readonly CommandPaletteItem[];
+  readonly listItems: ListProps["items"];
+  readonly listController: ListController | undefined;
+  readonly selectedId: UIKey | undefined;
+  readonly resultId: UIKey | undefined;
+  readonly label: string;
+  readonly emptyLabel: string;
+  readonly loadingLabel: string;
+  readonly errorLabel: string;
+}): UIElement {
+  const statusLabel = `${options.label} status`;
+  switch (options.status) {
+    case "loading":
+      return LoadingState({ label: statusLabel, message: options.loadingLabel });
+    case "error":
+      return FailureState({ label: statusLabel, message: options.errorLabel });
+    case "ready":
+      if (options.visibleItems.length === 0) {
+        return EmptyState({ label: statusLabel, message: options.emptyLabel });
+      }
+      return List({
+        id: options.resultId,
+        label: `${options.label} results`,
+        items: options.listItems,
+        selectedId: options.selectedId,
+        controller: options.listController,
+        emptyLabel: options.emptyLabel,
+        style: { layout: { width: { kind: "percent", basisPoints: 10_000 } } },
+      });
+  }
+}
+
+function controllerActiveId(
+  controller: ListController | undefined,
+  items: readonly CommandPaletteItem[],
+): UIKey | undefined {
+  const activeIndex = controller?.snapshot.activeIndex;
+  if (activeIndex === undefined || activeIndex < 0 || controller === undefined) return undefined;
+  const activeControllerItem = controller.snapshot.items[activeIndex];
+  if (activeControllerItem === undefined) return undefined;
+  return items.find((item) => sameKey(item.id, activeControllerItem.id))?.id;
+}
+
+function itemScore(item: CommandPaletteItem, tokens: readonly string[]): number | undefined {
+  const fields = [
+    item.label,
+    item.description,
+    item.commandId,
+    ...(item.keywords ?? []).slice(0, MAX_COMMAND_PALETTE_KEYWORDS),
+  ].filter((field): field is string => field !== undefined);
+  let total = 0;
+  for (const token of tokens) {
+    let best: number | undefined;
+    for (const field of fields) {
+      const score = fuzzyTokenScore(token, field);
+      if (score !== undefined && (best === undefined || score < best)) best = score;
+    }
+    if (best === undefined) return undefined;
+    total += best;
+  }
+  return total;
+}
+
+function fuzzyTokenScore(token: string, source: string): number | undefined {
+  const candidate = normalizeSearchText(source);
+  if (token.length === 0 || candidate.length === 0) return undefined;
+  if (candidate === token) return -100_000;
+  const directIndex = candidate.indexOf(token);
+  if (directIndex >= 0) {
+    const boundaryBonus =
+      directIndex === 0 || isBoundary(candidate[directIndex - 1] ?? "") ? -1_000 : 0;
+    return boundaryBonus + directIndex * 2 + token.length - candidate.length / 10_000;
+  }
+
+  let tokenIndex = 0;
+  let previousIndex = -1;
+  let score = 10_000;
+  for (let index = 0; index < candidate.length && tokenIndex < token.length; index += 1) {
+    if (candidate[index] !== token[tokenIndex]) continue;
+    const contiguous = previousIndex === index - 1;
+    score -= contiguous ? 30 : 4;
+    if (index === 0 || isBoundary(candidate[index - 1] ?? "")) score -= 12;
+    score += index;
+    previousIndex = index;
+    tokenIndex += 1;
+  }
+  return tokenIndex === token.length ? score : undefined;
+}
+
+function tokenize(query: string): readonly string[] {
+  return normalizeSearchText(query)
+    .split(/[\s/]+/u)
+    .filter((token) => token.length > 0);
+}
+
+function normalizeSearchText(value: string): string {
+  return value.slice(0, MAX_COMMAND_PALETTE_TEXT_LENGTH).toLowerCase();
+}
+
+function isBoundary(value: string): boolean {
+  return /[\s_\-.:(/]/u.test(value);
+}
+
+function boundedLimit(value: number, fallback: number, maximum: number): number {
+  if (!Number.isFinite(value) || !Number.isInteger(value)) return fallback;
+  return Math.min(maximum, Math.max(1, value));
+}
