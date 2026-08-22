@@ -20,6 +20,10 @@ import {
   type InputMouseEvent,
   type InputParserEvent,
 } from "../src/index.ts";
+import {
+  isPointerTargetAllowed,
+  type PointerAuthorizationScopes,
+} from "../src/interaction-pointer-authorization.ts";
 
 const escape = String.fromCharCode(0x1b);
 
@@ -909,6 +913,112 @@ describe("SyTUI input interaction host", () => {
       value: { targetId: null, pointer: { captured: false } },
     });
     expect(listenerCounts.get(11n)).toBe(0);
+  });
+
+  it("authorizes a non-focusable top-modal backdrop but not lower capture targets", () => {
+    const dispatcher = new EventDispatcher();
+    const focus = new FocusManager();
+    const targets = [
+      { nodeId: 1n, parentId: null, layer: "content" as const, focusable: true },
+      { nodeId: 10n, parentId: null, layer: "modal" as const, focusable: false },
+      { nodeId: 11n, parentId: 10n, layer: "modal" as const, focusable: false },
+      { nodeId: 12n, parentId: 10n, layer: "modal" as const, focusable: true },
+      { nodeId: 20n, parentId: 10n, layer: "modal" as const, focusable: false },
+      { nodeId: 21n, parentId: 20n, layer: "modal" as const, focusable: false },
+      { nodeId: 22n, parentId: 20n, layer: "modal" as const, focusable: true },
+    ];
+    for (const target of targets) {
+      expect(
+        dispatcher.registerTarget({
+          ...target,
+          disabled: false,
+          pointerEvents: "auto",
+          visible: true,
+        }),
+      ).toEqual({ ok: true, value: true });
+    }
+    const focusScopes = [
+      { id: "root", nodeIds: [1n] },
+      { id: "lower", modal: true, nodeIds: [12n], parentId: "root" },
+      { id: "upper", modal: true, nodeIds: [22n], parentId: "lower" },
+    ] as const;
+    expect(focus.replaceScopes(focusScopes)).toEqual({ ok: true, value: true });
+    expect(focus.pushModal("lower")).toEqual({ ok: true, value: 1n });
+    expect(focus.focus(12n)).toEqual({ ok: true, value: 12n });
+    expect(focus.pushModal("upper")).toEqual({ ok: true, value: 12n });
+    expect(focus.focus(22n)).toEqual({ ok: true, value: 22n });
+    const scopes: PointerAuthorizationScopes = { focusScopes, targets };
+
+    expect(isPointerTargetAllowed(focus, dispatcher, 21n, 20n, scopes)).toBe(true);
+    expect(isPointerTargetAllowed(focus, dispatcher, 22n, 20n, scopes)).toBe(true);
+    expect(isPointerTargetAllowed(focus, dispatcher, 11n, 10n, scopes)).toBe(false);
+    expect(isPointerTargetAllowed(focus, dispatcher, 12n, 12n, scopes)).toBe(false);
+    expect(isPointerTargetAllowed(focus, dispatcher, 1n, 1n, scopes)).toBe(false);
+    expect(isPointerTargetAllowed(focus, dispatcher, 11n, 20n, scopes)).toBe(false);
+
+    const interactionTargets = targets.map((target) => ({
+      ...target,
+      disabled: false,
+      pointerEvents: "auto" as const,
+      visible: true,
+    }));
+    const host = new InputInteractionHost({
+      commands: new CommandRegistry(),
+      dispatcher,
+      focus,
+      hitTester: new HitTester(),
+    });
+    expect(
+      host.replaceArtifacts({
+        accessibility: accessibilityFixture(),
+        bindings: [],
+        focusOrder: [1n, 12n, 22n],
+        focusScopes,
+        hitRegions: [
+          {
+            targetId: 21n,
+            ownerId: 21n,
+            rect: { column: 0, row: 0, width: 2, height: 1 },
+            layer: "modal",
+            paintOrder: 2,
+            visible: true,
+            pointerEvents: "auto",
+          },
+          {
+            targetId: 11n,
+            ownerId: 11n,
+            rect: { column: 2, row: 0, width: 2, height: 1 },
+            layer: "modal",
+            paintOrder: 1,
+            visible: true,
+            pointerEvents: "auto",
+          },
+        ],
+        parents: interactionTargets.map(({ nodeId, parentId }) => ({
+          childId: nodeId,
+          parentId,
+        })),
+        sceneRevision: "1",
+        sessionGeneration: "1",
+        targets: interactionTargets,
+      }),
+    ).toEqual({ ok: true, value: true });
+    expect(host.dispatch(firstEvent(parse(`${escape}[<0;1;1M`)))).toMatchObject({
+      ok: true,
+      value: { targetId: 21n, pointer: { captured: false } },
+    });
+    expect(host.capturePointer(11n)).toMatchObject({
+      error: { operation: "interaction.pointer.capture" },
+      ok: false,
+    });
+    expect(host.capturePointer(21n)).toEqual({ ok: true, value: true });
+    expect(host.dispatch(firstEvent(parse(`${escape}[<32;8;1M`)))).toMatchObject({
+      ok: true,
+      value: { targetId: 21n, pointer: { captured: true } },
+    });
+    expect(focus.popModal()).toEqual({ ok: true, value: 12n });
+    expect(isPointerTargetAllowed(focus, dispatcher, 11n, 10n, scopes)).toBe(true);
+    expect(isPointerTargetAllowed(focus, dispatcher, 21n, 20n, scopes)).toBe(false);
   });
 
   it("keeps a captured top-modal pointer alive until the modal closes", () => {

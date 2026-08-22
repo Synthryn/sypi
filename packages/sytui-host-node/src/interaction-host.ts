@@ -203,8 +203,7 @@ export class InputInteractionHost {
     this.#onText = options.onText;
     this.#onTextAsync = options.onTextAsync;
     this.#pointer = new PointerRouter(options.hitTester, options.dispatcher, {
-      isTargetAllowed: (targetId, ownerId) =>
-        isPointerTargetAllowed(this.#focus, this.#dispatcher, targetId, ownerId),
+      isTargetAllowed: (targetId, ownerId) => this.pointerTargetAllowed(targetId, ownerId),
     });
     this.#artifactLimits = Object.freeze({
       maxBindings: options.commands.limits.maxBindings,
@@ -321,9 +320,14 @@ export class InputInteractionHost {
     return authorizedWheel(
       hit.value.targetId,
       hit.value.ownerId,
-      isPointerTargetAllowed(this.#focus, this.#dispatcher, hit.value.targetId, hit.value.ownerId),
+      this.pointerTargetAllowed(hit.value.targetId, hit.value.ownerId),
       (nodeId) => pointerTargetEnabled(this.#dispatcher.getTarget(nodeId)),
     );
+  }
+
+  private pointerTargetAllowed(targetId: bigint, ownerId: bigint): boolean {
+    const scopes = this.#artifactSnapshot ?? undefined;
+    return isPointerTargetAllowed(this.#focus, this.#dispatcher, targetId, ownerId, scopes);
   }
 
   dispatch(event: InputParserEvent): InteractionResult<InputInteractionReceipt> {
@@ -611,10 +615,7 @@ export class InputInteractionHost {
     if (event.action === "press") {
       const hit = this.#hitTester.hitTest(event.column, event.row);
       if (!hit.ok) return failure(hit.error);
-      if (
-        hit.value !== null &&
-        isPointerTargetAllowed(this.#focus, this.#dispatcher, hit.value.targetId, hit.value.ownerId)
-      ) {
+      if (hit.value !== null && this.pointerTargetAllowed(hit.value.targetId, hit.value.ownerId)) {
         const target = this.#dispatcher.getTarget(hit.value.ownerId);
         if (target?.focusable === true && target.visible && !target.disabled) {
           const focused = this.#focus.focus(hit.value.ownerId);
@@ -687,10 +688,7 @@ export class InputInteractionHost {
     if (event.action === "press") {
       const hit = this.#hitTester.hitTest(event.column, event.row);
       if (!hit.ok) return failure(hit.error);
-      if (
-        hit.value !== null &&
-        isPointerTargetAllowed(this.#focus, this.#dispatcher, hit.value.targetId, hit.value.ownerId)
-      ) {
+      if (hit.value !== null && this.pointerTargetAllowed(hit.value.targetId, hit.value.ownerId)) {
         const target = this.#dispatcher.getTarget(hit.value.ownerId);
         if (target?.focusable === true && target.visible && !target.disabled) {
           const focused = this.#focus.focus(hit.value.ownerId);
