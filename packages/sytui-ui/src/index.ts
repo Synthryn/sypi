@@ -101,6 +101,7 @@ export {
   SelectionController,
   TableController,
   TabsController,
+  TranscriptController,
   TextInputController,
   VirtualizationController,
 } from "./controllers.ts";
@@ -113,6 +114,7 @@ export type {
   DialogSnapshot,
   SelectionSnapshot,
   TextInputSnapshot,
+  TranscriptSnapshot,
   VirtualizationSnapshot,
 } from "./controllers.ts";
 

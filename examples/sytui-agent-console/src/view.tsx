@@ -87,7 +87,7 @@ export function renderAgentConsoleView(
           }),
           Transcript({
             id: 13n,
-            entries: state.transcriptEntries,
+            controller: controllers.transcript,
             label: "agent transcript",
             maxMaterialized: 24,
             followTail: true,

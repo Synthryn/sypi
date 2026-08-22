@@ -4,6 +4,7 @@ import {
   SelectionController,
   TableController,
   TabsController,
+  TranscriptController,
   TextInputController,
   TreeController,
   VirtualizationController,
@@ -15,6 +16,7 @@ import {
   type DialogSnapshot,
   type SelectionSnapshot,
   type TextInputSnapshot,
+  type TranscriptSnapshot,
   type TreeSnapshot,
   type VirtualizationSnapshot,
 } from "@sytui/controllers";
@@ -29,6 +31,7 @@ export {
   SelectionController,
   TableController,
   TabsController,
+  TranscriptController,
   TextInputController,
   TreeController,
   VirtualizationController,
@@ -42,6 +45,7 @@ export type {
   DialogSnapshot,
   SelectionSnapshot,
   TextInputSnapshot,
+  TranscriptSnapshot,
   TreeSnapshot,
   VirtualizationSnapshot,
 };

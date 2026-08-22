@@ -12,8 +12,8 @@ import {
   DialogController,
   ListController,
   TextInputController,
+  TranscriptController,
   VirtualizationController,
-  type TranscriptEntry,
 } from "sytui/ui";
 import { renderAgentConsoleView } from "./view.tsx";
 
@@ -22,7 +22,6 @@ export interface AgentConsoleState {
   readonly streamEntries: number;
   readonly selectedActivity: number;
   readonly paletteOpen: boolean;
-  readonly transcriptEntries: readonly TranscriptEntry[];
 }
 
 export interface AgentConsoleControllers {
@@ -30,6 +29,7 @@ export interface AgentConsoleControllers {
   readonly editor: TextInputController;
   readonly palette: ListController;
   readonly paletteQuery: TextInputController;
+  readonly transcript: TranscriptController;
   readonly activity: VirtualizationController;
 }
 
@@ -85,6 +85,10 @@ export function createAgentConsoleModel(): AgentConsoleModel {
       ],
     }),
     paletteQuery: new TextInputController({ maxLength: 256 }),
+    transcript: new TranscriptController({
+      entries: INITIAL_TRANSCRIPT,
+      maxEntries: TRANSCRIPT_MAX_ENTRIES,
+    }),
     activity: new VirtualizationController({
       itemCount: ACTIVITY_COUNT,
       viewportSize: ACTIVITY_VIEWPORT_ROWS,
@@ -102,7 +106,6 @@ export function createAgentConsoleModel(): AgentConsoleModel {
       streamEntries: INITIAL_TRANSCRIPT.length,
       selectedActivity: 0,
       paletteOpen: false,
-      transcriptEntries: INITIAL_TRANSCRIPT,
     },
     render: (state, context): UIElement => renderAgentConsoleView(state, controllers, context),
   });
@@ -182,13 +185,12 @@ export function createAgentConsoleModel(): AgentConsoleModel {
         role: "assistant" as const,
       };
     });
-    const currentEntries = source.getSnapshot().transcriptEntries;
-    const nextEntries = [...currentEntries, ...entries].slice(-TRANSCRIPT_MAX_ENTRIES);
+    const appended = controllers.transcript.append(entries);
+    requireController(appended);
     update((state) => ({
       ...state,
       status: "streaming",
-      streamEntries: nextEntries.length,
-      transcriptEntries: Object.freeze(nextEntries),
+      streamEntries: controllers.transcript.snapshot.entries.length,
     }));
   }
 

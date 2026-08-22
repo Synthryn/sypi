@@ -27,8 +27,8 @@ describe("agent console consumer", () => {
     burst.appendStreamChunk("first\nsecond\npartial");
     burst.flushStream();
 
-    expect(oneByte.source.getSnapshot().transcriptEntries).toEqual(
-      burst.source.getSnapshot().transcriptEntries,
+    expect(oneByte.controllers.transcript.snapshot.entries).toEqual(
+      burst.controllers.transcript.snapshot.entries,
     );
     expect(oneByte.source.getSnapshot().status).toBe("streaming");
     oneByte.dispose();
@@ -41,7 +41,7 @@ describe("agent console consumer", () => {
     model.appendStreamChunk(lines);
     model.flushStream();
 
-    expect(model.source.getSnapshot().transcriptEntries).toHaveLength(10_000);
+    expect(model.controllers.transcript.snapshot.entries).toHaveLength(10_000);
     const renderer = testRender(model.source, rendererOptions(model));
     expect(renderer.scene.nodes.length).toBeLessThan(240);
     expect(renderer.screen.text).toMatch(/event 99\d+/u);
