@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "currentChannel": "alpha",
+  "packageSet": {
+    "version": "0.0.0",
+    "private": true,
+    "nodeEngine": ">=22 <25",
+    "internalDependencyPins": "exact",
+    "packageNames": [
+      "sytui",
+      "@sytui/controllers",
+      "@sytui/core",
+      "@sytui/extension-host",
+      "@sytui/extension-sdk",
+      "@sytui/host-node",
+      "@sytui/jsx",
+      "@sytui/primitives",
+      "@sytui/react",
+      "@sytui/solid",
+      "@sytui/spec",
+      "@sytui/testing",
+      "@sytui/ui",
+      "@sytui/vue"
+    ]
+  },
+  "contract": {
+    "id": "sytui.core",
+    "revision": "0.3",
+    "migrationKey": "contract-major-minor"
+  },
+  "channels": {
+    "alpha": {
+      "versionPattern": "0.x.y",
+      "publication": "private-only",
+      "breakingChanges": "minor",
+      "deprecation": "document-before-removal",
+      "migration": "contract-major-minor"
+    },
+    "beta": {
+      "versionPattern": "0.x.y-beta.N",
+      "publication": "private-only",
+      "breakingChanges": "minor",
+      "deprecation": "document-before-removal",
+      "migration": "contract-major-minor"
+    },
+    "stable": {
+      "versionPattern": "1.x.y",
+      "publication": "stable-gate-only",
+      "breakingChanges": "major",
+      "deprecation": "one-minor-before-removal",
+      "migration": "contract-major-minor"
+    }
+  }
+}

@@ -33,5 +33,8 @@
     "@sytui/core": "0.0.0",
     "@sytui/extension-sdk": "0.0.0",
     "@sytui/spec": "0.0.0"
+  },
+  "engines": {
+    "node": ">=22 <25"
   }
 }

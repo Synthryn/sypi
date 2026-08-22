@@ -26,7 +26,8 @@
     "lint": "oxlint --type-aware --deny-warnings src test scripts",
     "format": "oxfmt --config ../../.oxfmtrc.json --write src test scripts",
     "format:check": "oxfmt --config ../../.oxfmtrc.json --check src test scripts",
-    "pack:check": "node scripts/pack-check.mjs",
+    "metadata:check": "node --test test/package-metadata.test.mjs",
+    "pack:check": "npm run metadata:check && node scripts/pack-check.mjs",
     "test": "npm run build && vitest run --config vitest.config.ts && node --test test/public-import.test.mjs"
   },
   "dependencies": {
@@ -37,5 +38,8 @@
   },
   "devDependencies": {
     "@sytui/core": "0.0.0"
+  },
+  "engines": {
+    "node": ">=22 <25"
   }
 }

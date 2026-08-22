@@ -31,5 +31,8 @@
     "pack:check": "node ../sytui/scripts/pack-check.mjs",
     "test": "vitest run --config vitest.config.ts && node --test test/packed-import.test.mjs",
     "ticket:p0-03": "npm run test && npm run artifacts:check"
+  },
+  "engines": {
+    "node": ">=22 <25"
   }
 }

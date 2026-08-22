@@ -44,5 +44,8 @@
   "peerDependencies": {
     "react": "19.2.8",
     "react-reconciler": "0.33.0"
+  },
+  "engines": {
+    "node": ">=22 <25"
   }
 }

@@ -41,5 +41,8 @@
     "@sytui/controllers": "0.0.0",
     "@sytui/core": "0.0.0",
     "@sytui/spec": "0.0.0"
+  },
+  "engines": {
+    "node": ">=22 <25"
   }
 }
