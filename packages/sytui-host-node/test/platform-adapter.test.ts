@@ -492,6 +492,21 @@ describe("SyTUI platform adapters", () => {
     });
   });
 
+  it("does not let plain or POSIX adapters claim a ConPTY route", () => {
+    const conptyRoute = route("conpty");
+
+    expect(PLAIN_ADAPTER.validate({ ...plainConfiguration(), route: conptyRoute })).toMatchObject({
+      outcome: "refused",
+      error: { code: "SYTUI_PLATFORM_CONFIGURATION_INVALID" },
+    });
+    expect(
+      POSIX_TTY_ADAPTER.validate({ ...posixConfiguration(), route: conptyRoute }),
+    ).toMatchObject({
+      outcome: "refused",
+      error: { code: "SYTUI_PLATFORM_CONFIGURATION_INVALID" },
+    });
+  });
+
   it("accepts plain and null-prototype configuration but refuses inherited or accessor data", () => {
     const valid = posixConfiguration();
     const inherited: unknown = Object.create(valid);

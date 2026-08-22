@@ -436,6 +436,12 @@ function parsePosixTtyRoute(configuration: unknown): ParsedPosixTtyRoute | Platf
   }
   const common = parseCommonConfiguration(configuration);
   if (common instanceof PlatformAdapterError) return common;
+  if (common.route.topology.some((hop) => hop.kind === "conpty")) {
+    return configurationFailure(
+      "POSIX TTY route evidence without a ConPTY hop",
+      "route evidence containing a ConPTY hop",
+    );
+  }
   const profile = parsePosixProfile(configuration.profile);
   if (profile instanceof PlatformAdapterError) return profile;
   return Object.freeze({ kind: "posix-tty", ...common, profile });
@@ -457,6 +463,12 @@ function parsePlainRoute(configuration: unknown): ParsedPlainRoute | PlatformAda
   }
   const common = parseCommonConfiguration(configuration);
   if (common instanceof PlatformAdapterError) return common;
+  if (common.route.topology.some((hop) => hop.kind === "conpty")) {
+    return configurationFailure(
+      "plain route evidence without a ConPTY hop",
+      "route evidence containing a ConPTY hop",
+    );
+  }
   const profile = parsePlainProfile(configuration.profile);
   if (profile instanceof PlatformAdapterError) return profile;
   return Object.freeze({ kind: "plain", ...common, profile });
