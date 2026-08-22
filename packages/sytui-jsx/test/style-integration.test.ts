@@ -54,6 +54,35 @@ describe("JSX style authoring integration", () => {
     expect(utilityFrame).toEqual(typedFrame);
   });
 
+  it("accepts className as a utility alias and composes it before explicit utilities", () => {
+    const className = jsx(Text, {
+      id: "class-name",
+      text: "same",
+      className: "fg-text bg-surface bold",
+    });
+    const utilities = jsx(Text, {
+      id: "class-name",
+      text: "same",
+      style: { utilities: "fg-text bg-surface bold" },
+    });
+    const merged = jsx(Text, {
+      id: "merged-class-name",
+      text: "merged",
+      className: "bg-surface",
+      style: { utilities: "bg-accent" },
+    });
+
+    expect(
+      requireRendered(renderElement(className, { ...baseOptions, theme: DARK_THEME })).cellFrame,
+    ).toEqual(
+      requireRendered(renderElement(utilities, { ...baseOptions, theme: DARK_THEME })).cellFrame,
+    );
+    expect(
+      requireRendered(renderElement(merged, { ...baseOptions, theme: DARK_THEME })).cellFrame
+        .styles,
+    ).toContainEqual(expect.objectContaining({ background: "cyan" }));
+  });
+
   it("composes recipes, conditions, and variants before scene admission", () => {
     const theme: StyleTheme = {
       ...DARK_THEME,
@@ -172,5 +201,23 @@ describe("JSX style authoring integration", () => {
     expect(() => compileUIStyle({ unexpected: true }, createStyleCompiler())).toThrowError(
       UIStyleInputError,
     );
+  });
+
+  it("validates className at the same bounded style boundary", () => {
+    expect(() =>
+      compileUIStyle(undefined, createStyleCompiler(), undefined, undefined, 42),
+    ).toThrowError(UIStyleInputError);
+
+    let thrown: unknown;
+    try {
+      compileUIStyle(undefined, createStyleCompiler(), undefined, undefined, "not-a-utility");
+    } catch (cause: unknown) {
+      thrown = cause;
+    }
+    expect(requireStyleError(thrown)).toMatchObject({
+      code: "style-unknown-utility",
+      path: "className",
+      received: "not-a-utility",
+    });
   });
 });

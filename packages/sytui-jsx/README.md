@@ -34,26 +34,74 @@ const title = jsx(Text, {
 });
 ```
 
-Styles also accept bounded utility, recipe, variant, and condition fields.
-Every form is lowered by the same core compiler before scene admission, so a
-utility style and its typed equivalent produce the same `CellFrame`:
+## Tailwind-like styles
+
+SyTUI accepts a bounded utility vocabulary inspired by Tailwind, without a
+Tailwind or CSS runtime. `className` is the short form for utility tokens;
+`style.utilities` remains available when a style object is more convenient.
+When both are present, `className` utilities are applied first and
+`style.utilities` utilities second. Both forms are lowered by the same core
+compiler before scene admission, so a utility style and its typed equivalent
+produce the same `CellFrame`:
 
 ```ts
 const utilityTitle = jsx(Text, {
+  className: "row gap-1 fg-heading bold",
+  text: "SyTUI",
+});
+
+const composedTitle = jsx(Text, {
   style: {
     conditions: ["compact"],
     recipe: "heading",
-    utilities: "row gap-1 fg-heading bold",
+    utilities: "p-1",
     variant: { paint: { emphasis: ["underline"] } },
   },
   text: "SyTUI",
 });
 ```
 
+Recipes hold reusable base styles and state or capability variants. Themes
+also declare custom color tokens and utility aliases; `createThemeProvider`
+keeps token and glyph names typed for component authors:
+
+```ts
+const theme = defineTheme({
+  ...DEFAULT_THEME,
+  id: "app-theme",
+  tokens: { ...DEFAULT_THEME.tokens, brand: "truecolor:5b8cff" },
+  utilityAliases: { card: "col gap-1 p-2 bg-surface border-border" },
+  recipes: {
+    button: {
+      base: { paint: { background: "surface" } },
+      variants: [
+        { when: { state: { focus: true } }, style: { paint: { background: "focus" } } },
+        {
+          when: { capabilities: { colorDepth: "ansi256" } },
+          style: { paint: { foreground: "brand" } },
+        },
+      ],
+    },
+  },
+});
+const provider = createThemeProvider(theme);
+const card = jsx(Text, {
+  className: "card",
+  style: {
+    recipe: "button",
+    paint: { foreground: provider.token("brand") },
+  },
+});
+```
+
 The style object is a closed contract. Unknown style keys, malformed values,
-and unknown utility tokens are rejected at the JSX boundary instead of being
-silently ignored. Pass `theme` and `styleEnvironment` to `renderElement` when
-the scene needs a non-default theme, ASCII glyphs, or `NO_COLOR` behavior.
+and unknown utility tokens are rejected at the JSX boundary instead of silently
+becoming CSS or being ignored. Capability-dependent utilities only apply when
+the renderer supports them; unmatched recipe variants are skipped. `className`
+only accepts utility text; it does not create an arbitrary CSS cascade.
+
+Pass `theme` and `styleEnvironment` to `renderElement` when the scene needs a
+non-default theme, ASCII glyphs, or `NO_COLOR` behavior.
 
 ## Packed consumer check
 

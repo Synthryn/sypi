@@ -231,7 +231,7 @@ function walkElement(element: UIElement, path: string, state: ProjectionState): 
     kind: primitiveKind(element),
     children: Object.freeze([]),
     props,
-    style: declaredStyle(element.props.style, id, state),
+    style: declaredStyle(element.props.style, element.props.className, id, state),
     semantics: semanticInput(element),
     bindings: actionBindings(element, id, state),
     portalTarget:
@@ -448,13 +448,19 @@ function capitalize(value: string): string {
 
 function declaredStyle(
   value: UIPropValue | undefined,
+  className: UIPropValue | undefined,
   id: string,
   state: ProjectionState,
 ): DeclaredStyle {
   const styleState = state.styleState?.states[id];
   return (
-    compileUIStyle(value, state.styleCompiler, state.options.styleEnvironment, styleState) ??
-    DEFAULT_STYLE
+    compileUIStyle(
+      value,
+      state.styleCompiler,
+      state.options.styleEnvironment,
+      styleState,
+      className,
+    ) ?? DEFAULT_STYLE
   );
 }
 

@@ -223,6 +223,8 @@ export type UIElementType = UIElementKind | UIComponent;
 
 export interface UICommonProps extends UIProps {
   readonly children?: UIChild;
+  /** Tailwind-like utility shorthand lowered by the canonical style compiler. */
+  readonly className?: string;
   readonly id?: UIKey;
   readonly style?: UIStyle;
   readonly semantics?: UISemantics;
@@ -396,14 +398,21 @@ export function compileUIStyle(
   compiler: StyleCompiler,
   environment?: StyleEnvironment,
   state?: StyleState,
+  classNameValue?: UIPropValue,
 ): DeclaredStyle | undefined {
   const source = optionalRecord(value, "style");
-  if (source === undefined) return undefined;
-  assertKeys(source, STYLE_KEYS, "style");
-  const recipe = optionalString(source.recipe, "style recipe");
-  const variant = optionalRecord(source.variant, "style variant");
-  const utilities = utilityInput(source.utilities);
-  const conditions = stringArray(source.conditions, "style conditions");
+  const className = optionalString(classNameValue, "className");
+  if (source === undefined && className === undefined) return undefined;
+  if (source !== undefined) assertKeys(source, STYLE_KEYS, "style");
+  const recipe = source === undefined ? undefined : optionalString(source.recipe, "style recipe");
+  const variant =
+    source === undefined ? undefined : optionalRecord(source.variant, "style variant");
+  const styleUtilities = source === undefined ? undefined : utilityInput(source.utilities);
+  const utilities = mergeUtilityInputs(className, styleUtilities);
+  const utilityPath =
+    className !== undefined && styleUtilities === undefined ? "className" : "style.utilities";
+  const conditions =
+    source === undefined ? undefined : stringArray(source.conditions, "style conditions");
   const input: StyleCompileInput = {
     ...(recipe === undefined ? {} : { recipe }),
     ...(variant === undefined
@@ -411,7 +420,7 @@ export function compileUIStyle(
       : { componentVariant: authorStylePatch(variant, "style variant") }),
     ...(utilities === undefined ? {} : { utilities }),
     ...(conditions === undefined ? {} : { conditions }),
-    style: authorStylePatch(source, "style", true),
+    ...(source === undefined ? {} : { style: authorStylePatch(source, "style", true) }),
     ...(state === undefined ? {} : { state }),
     ...(environment === undefined ? {} : { environment }),
   };
@@ -424,7 +433,7 @@ export function compileUIStyle(
         : "style-compilation-failed";
     throw new UIStyleInputError({
       code,
-      path: "style.utilities",
+      path: utilityPath,
       expected: error.expected.join(" or "),
       received: error.received.join(", "),
       remedy:
@@ -572,6 +581,21 @@ function utilityInput(value: UIPropValue | undefined): string | readonly string[
     throw styleValueError("style.utilities", value, "text or a text array");
   }
   return Object.freeze(values.map((item, index) => requiredString(item, `style utility ${index}`)));
+}
+
+function mergeUtilityInputs(
+  className: string | undefined,
+  utilities: string | readonly string[] | undefined,
+): string | readonly string[] | undefined {
+  if (className === undefined) return utilities;
+  if (utilities === undefined) return className;
+  return Object.freeze([...utilityTokens(className), ...utilityTokens(utilities)]);
+}
+
+function utilityTokens(value: string | readonly string[]): readonly string[] {
+  return typeof value === "string"
+    ? value.split(/\s+/u).filter((token) => token.length > 0)
+    : value;
 }
 
 function stringArray(value: UIPropValue | undefined, label: string): readonly string[] | undefined {
