@@ -35,7 +35,8 @@ function assertPtyResult(result) {
 
   const visible = stripTerminalBytes(`${result.stdout}\n${result.stderr}`);
   assert.match(visible, /sytui pty smoke/u);
-  assert.match(visible, /keyboard enter/u);
+  assert.match(visible, /keyboard waiting/u);
+  assert.match(visible, /enter/u);
   assert.match(visible, /resize 40x8/u);
   for (const sequence of ["\u001b[?25h", "\u001b[?2004l", "\u001b[?1049l"]) {
     assert.ok(result.stdout.includes(sequence), `missing teardown sequence ${sequence}`);

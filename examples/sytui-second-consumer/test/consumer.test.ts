@@ -778,7 +778,8 @@ describe("independent SyTUI second consumer", () => {
     await terminal.app.whenIdle();
 
     expect(output.writes.length).toBeGreaterThan(writesBeforeMutation);
-    expect(latestVisibleOutput(output)).toContain("status: source refreshed");
+    expect(latestVisibleOutput(output)).toContain("source refreshed");
+    expect(terminal.consumer.snapshot().status).toBe("source refreshed");
     expect(terminal.app.snapshot.inputEvents).toBe(0);
     await terminal.close();
   });
