@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { SYTUI_CORE_REVISION, type SceneSnapshot } from "@sytui/spec";
 
-import { DEFAULT_THEME, renderScene, type StyleTheme } from "../src/index.ts";
+import {
+  DEFAULT_THEME,
+  renderScene,
+  type SceneRenderResult,
+  type StyleTheme,
+} from "../src/index.ts";
 
 const baseStyle = {
   interaction: { disabled: false, focusable: false, pointerEvents: "auto" as const },
@@ -69,6 +74,20 @@ function requireFrame(text: string, ascii: boolean, glyph?: string, theme?: Styl
   });
   if (!result.ok) throw new Error(result.error.code);
   return result.value.frame;
+}
+
+function requireSceneNode(
+  sceneValue: SceneSnapshot,
+  index: number,
+): SceneSnapshot["nodes"][number] {
+  const node = sceneValue.nodes[index];
+  if (node === undefined) throw new Error(`glyph scene node ${index} is missing`);
+  return node;
+}
+
+function requireRenderResult(result: ReturnType<typeof renderScene>): SceneRenderResult {
+  if (!result.ok) throw new Error(result.error.code);
+  return result.value;
 }
 
 describe("ASCII theme glyph lowering", () => {
@@ -147,6 +166,49 @@ describe("ASCII theme glyph lowering", () => {
 
     const authored = requireFrame("▸", true, undefined, theme);
     expect(authored.spans.map((span) => span.text).join("")).toBe("▸");
+  });
+
+  it("measures custom glyph cell width before laying out an auto-sized row", () => {
+    const customTheme: StyleTheme = {
+      ...DEFAULT_THEME,
+      glyphs: {
+        ...DEFAULT_THEME.glyphs,
+        selection: { ascii: ">", unicode: "界" },
+      },
+      id: "wide-selection-theme",
+    };
+    const candidate = scene("▸", "selection");
+    const root = requireSceneNode(candidate, 0);
+    const rowScene: SceneSnapshot = {
+      ...candidate,
+      nodes: [
+        {
+          ...root,
+          style: {
+            ...root.style,
+            layout: { ...root.style.layout, direction: "row" },
+          },
+        },
+        ...candidate.nodes.slice(1),
+      ],
+      surfaces: [{ ...candidate.surfaces[0], columns: 2, rows: 1 }],
+    };
+
+    const rendered = requireRenderResult(
+      renderScene(rowScene, {
+        theme: customTheme,
+        viewport: { columns: 2, rows: 1 },
+      }),
+    );
+
+    expect(rendered.layout.placements.find((placement) => placement.id === "11")?.rect).toEqual({
+      height: 1,
+      width: 2,
+      x: 0,
+      y: 0,
+    });
+    expect(rendered.frame.spans.map((span) => span.text).join("")).toBe("界");
+    expect(rendered.frame.cells).toHaveLength(2);
   });
 
   it("rejects an unknown semantic glyph instead of rewriting authored text", () => {

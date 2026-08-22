@@ -6,6 +6,9 @@ import {
   type SceneNode,
 } from "@sytui/spec";
 
+import { resolveThemeGlyphText, type ResolvedStyleEnvironment } from "./style-theme.ts";
+import type { ResolvedTheme } from "./style.ts";
+
 export const SYNTHETIC_ROOT_ID = "sytui-surface-root";
 
 export function textForNode(node: SceneNode): string {
@@ -23,6 +26,20 @@ export function textForNode(node: SceneNode): string {
     case "scroll-area":
       return "";
   }
+}
+
+/**
+ * Return the text that participates in cell measurement and paint. Semantic
+ * projections keep using `textForNode`; only authored text marked with a
+ * theme glyph is replaced for the visual pipeline.
+ */
+export function displayTextForNode(
+  node: SceneNode,
+  environment: ResolvedStyleEnvironment,
+  theme: ResolvedTheme,
+): string {
+  if (node.props.kind !== "text") return textForNode(node);
+  return resolveThemeGlyphText(node.props.text, environment.ascii, node.props.glyph, theme.glyphs);
 }
 
 /** Single-line inputs consume pasted line breaks as visible spaces. */

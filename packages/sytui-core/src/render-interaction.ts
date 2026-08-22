@@ -73,6 +73,8 @@ export function buildInteractionArtifacts(
       if (layer === "modal") modalFocus.push(targetId);
       else rootFocus.push(targetId);
     }
+    // Scroll offsets are applied while laying out descendants. Translating a
+    // scroll-area's own region again would make its visible hit box drift.
     hitRegions.push(
       Object.freeze({
         clipRect: clippedRect,
@@ -89,14 +91,6 @@ export function buildInteractionArtifacts(
         rect,
         targetId,
         visible: true,
-        ...(node.props.kind === "scroll-area"
-          ? {
-              scrollOffset: Object.freeze({
-                column: node.props.offsetColumn,
-                row: node.props.offsetRow,
-              }),
-            }
-          : {}),
       }),
     );
   }

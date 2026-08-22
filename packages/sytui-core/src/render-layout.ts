@@ -29,10 +29,12 @@ import {
 } from "./unicode.ts";
 import {
   SYNTHETIC_ROOT_ID,
+  displayTextForNode,
   inputDisplayText,
   renderFailure,
-  textForNode,
 } from "./render-shared.ts";
+import type { ResolvedStyleEnvironment } from "./style-theme.ts";
+import type { ResolvedTheme } from "./style.ts";
 
 const MAX_RENDER_ROWS = 32_768;
 
@@ -42,6 +44,8 @@ export function solveSceneLayout(
   profile: UnicodeProfileId,
   viewport: LayoutViewport,
   layers: ReadonlyMap<string, VisualLayer>,
+  environment: ResolvedStyleEnvironment,
+  theme: ResolvedTheme,
 ): ContractResult<LayoutResult> {
   const intrinsicHeights = new Map<string, number>();
   const surfaceByNode = mapNodeSurfaces(scene, nodes);
@@ -72,6 +76,8 @@ export function solveSceneLayout(
         surfaceViewport,
         surface.id,
         intrinsicHeights,
+        environment,
+        theme,
       );
       const solved = solveLayout({ root, viewport: surfaceViewport });
       if (!solved.ok) return solved;
@@ -84,6 +90,8 @@ export function solveSceneLayout(
           surfaceViewport,
           surface.id,
           intrinsicHeights,
+          environment,
+          theme,
           `${SYNTHETIC_ROOT_ID}:floating:${floatingId}`,
         );
         const floating = solveLayout({ root: floatingTree, viewport: surfaceViewport });
@@ -106,7 +114,7 @@ export function solveSceneLayout(
         node === undefined ||
         (node.props.kind === "input" && !node.props.multiline
           ? inputDisplayText(node)
-          : textForNode(node)) === "" ||
+          : displayTextForNode(node, environment, theme)) === "" ||
         node.style.layout.height.kind !== "auto"
       ) {
         continue;
@@ -116,7 +124,7 @@ export function solveSceneLayout(
       const text =
         node.props.kind === "input" && !node.props.multiline
           ? inputDisplayText(node)
-          : textForNode(node);
+          : displayTextForNode(node, environment, theme);
       const measured =
         node.props.kind === "input" && !node.props.multiline
           ? 1
@@ -278,12 +286,14 @@ function createLayoutTree(
   viewport: LayoutViewport,
   surfaceId: string,
   intrinsicHeights: ReadonlyMap<string, number>,
+  environment: ResolvedStyleEnvironment,
+  theme: ResolvedTheme,
   syntheticRootId = `${SYNTHETIC_ROOT_ID}:${surfaceId}`,
 ): LayoutNode {
   return {
     align: "stretch",
     children: roots.map((nodeId) =>
-      nodeToLayout(nodeId, nodes, profile, viewport, "row", intrinsicHeights),
+      nodeToLayout(nodeId, nodes, profile, viewport, "row", intrinsicHeights, environment, theme),
     ),
     direction: "row",
     height: fixed(viewport.rows),
@@ -299,6 +309,8 @@ function nodeToLayout(
   viewport: LayoutViewport,
   parentAxis: "row" | "column" = "row",
   intrinsicHeights: ReadonlyMap<string, number> = new Map<string, number>(),
+  environment: ResolvedStyleEnvironment,
+  theme: ResolvedTheme,
 ): LayoutNode {
   const node = nodes.get(nodeId);
   if (node === undefined) throw new Error(`scene node ${nodeId} is missing`);
@@ -306,7 +318,7 @@ function nodeToLayout(
   const text =
     node.props.kind === "input" && !node.props.multiline
       ? inputDisplayText(node)
-      : textForNode(node);
+      : displayTextForNode(node, environment, theme);
   const metrics = textMetrics(text, profile);
   const boundedMetrics = metricsForLayout(metrics, viewport);
   const inputMetrics =
@@ -325,7 +337,16 @@ function nodeToLayout(
     .map((childId) =>
       isFloatingNode(nodes.get(childId))
         ? null
-        : nodeToLayout(childId, nodes, profile, viewport, layout.direction, intrinsicHeights),
+        : nodeToLayout(
+            childId,
+            nodes,
+            profile,
+            viewport,
+            layout.direction,
+            intrinsicHeights,
+            environment,
+            theme,
+          ),
     )
     .filter((child): child is LayoutNode => child !== null);
   const scroll =

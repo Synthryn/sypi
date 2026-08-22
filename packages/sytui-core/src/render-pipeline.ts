@@ -105,6 +105,8 @@ export function renderScene(
       profile.id,
       renderOptions.viewport,
       layers,
+      styleEnvironment,
+      theme,
     );
     if (!layout.ok) return layout;
 

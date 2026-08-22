@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { SceneNode } from "@sytui/spec";
 
-import { FocusManager } from "../src/index.ts";
+import { FocusManager, HitTester } from "../src/index.ts";
 import { type LayoutResult } from "../src/layout.ts";
 import { buildInteractionArtifacts } from "../src/render-interaction.ts";
 
@@ -170,6 +170,35 @@ describe("render interaction focus scopes", () => {
     expect(artifacts.hitRegions).toContainEqual(
       expect.objectContaining({ ownerId: 2n, pointerEvents: "auto", targetId: 2n }),
     );
+  });
+
+  it("keeps a scroll area's own hit box fixed while descendants scroll", () => {
+    const scrollArea: SceneNode = {
+      ...node("8"),
+      props: { kind: "scroll-area", offsetColumn: 8, offsetRow: 0 },
+    };
+    const artifacts = buildInteractionArtifacts(
+      {
+        ...layout,
+        placements: [
+          {
+            ...layout.placements[0],
+            id: "8",
+            rect: { height: 1, width: 8, x: 0, y: 0 },
+            clippedRect: { height: 1, width: 8, x: 0, y: 0 },
+          },
+        ],
+      },
+      new Map([["8", scrollArea]]),
+      new Map([["8", "content" as const]]),
+      new Map([["8", "8"]]),
+    );
+    const hitTester = new HitTester();
+    expect(hitTester.replace(artifacts.hitRegions)).toEqual({ ok: true, value: true });
+    expect(hitTester.hitTest(0, 0)).toMatchObject({
+      ok: true,
+      value: { ownerId: 8n, targetId: 8n },
+    });
   });
 
   it("fails closed when a render hit owner is not target ancestry", () => {

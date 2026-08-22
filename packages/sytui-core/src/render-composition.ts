@@ -5,12 +5,8 @@ import { type LayoutResult, type LayoutViewport } from "./layout.ts";
 import { visualLayerRank, type VisualLayer } from "./interaction.ts";
 import { layerForNode, renderWrappedText } from "./render-layout.ts";
 import { segmentUnicode, type UnicodeProfileId, type UnicodeSpan } from "./unicode.ts";
-import { inputDisplayText, textForNode } from "./render-shared.ts";
-import {
-  resolveThemeGlyphText,
-  resolveThemePaint,
-  type ResolvedStyleEnvironment,
-} from "./style-theme.ts";
+import { displayTextForNode, inputDisplayText } from "./render-shared.ts";
+import { resolveThemePaint, type ResolvedStyleEnvironment } from "./style-theme.ts";
 import type { ResolvedTheme } from "./style.ts";
 
 /** Logical input offsets used to place the terminal caret without changing the scene contract. */
@@ -310,7 +306,7 @@ export function collectStyles(
     const node = nodes.get(placement.id);
     if (node === undefined) continue;
     const paint = resolveThemePaint(node.style.paint, environment, theme);
-    if (textForNode(node) === "" && paint.background === "default") {
+    if (displayTextForNode(node, environment, theme) === "" && paint.background === "default") {
       continue;
     }
     const key = JSON.stringify([paint.foreground, paint.background, paint.emphasis]);
@@ -360,13 +356,7 @@ export function composeSceneSpans(
       clippedRect.height < 1
     )
       continue;
-    const glyphName = node.props.kind === "text" ? node.props.glyph : undefined;
-    const text = resolveThemeGlyphText(
-      textForNode(node),
-      environment.ascii,
-      glyphName,
-      theme.glyphs,
-    );
+    const text = displayTextForNode(node, environment, theme);
     const paint = resolveThemePaint(node.style.paint, environment, theme);
     if (text === "" && paint.background === "default") continue;
     const styleKey = JSON.stringify([paint.foreground, paint.background, paint.emphasis]);
