@@ -6,6 +6,7 @@ import {
   type VirtualizedListOptions,
 } from "../src/virtualized-list.ts";
 import { Text } from "../src/controls.ts";
+import { ScrollArea } from "../src/scroll-area.ts";
 import { VirtualizationController } from "@sytui/controllers";
 import {
   renderScene,
@@ -315,6 +316,23 @@ describe("VirtualizedList", () => {
     expect(viewport?.props).toMatchObject({ kind: "scroll-area", offsetRow: 6 });
     expect(viewport?.semantics?.value).toBe("row 6");
   });
+
+  it.each([32_768, 65_536, 1_000_000])(
+    "preserves contract-valid scroll offsets at %i cells",
+    (offsetRow) => {
+      const scene = projectSurface(
+        ScrollArea({
+          label: "activity",
+          offsetRow,
+          children: Text({ text: "activity" }),
+        }),
+      );
+      const viewport = scene.nodes.find((node) => node.kind === "ScrollArea");
+
+      expect(viewport?.props).toMatchObject({ offsetRow });
+      expect(viewport?.semantics?.value).toBe(`row ${offsetRow}`);
+    },
+  );
 
   it("keeps high cell offsets exact without unbounded spacer nodes", () => {
     const rowHeight = 2;

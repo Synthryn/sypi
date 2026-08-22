@@ -39,6 +39,7 @@ import { EmptyState, FailureState } from "./states.ts";
 
 /** Fixed style lengths stay within the shared style validator's cell bound. */
 const MAX_SPACER_HEIGHT = 32_768;
+const MAX_SPACER_CHUNKS = Math.ceil(MAX_SCROLL_OFFSET / MAX_SPACER_HEIGHT);
 
 /** Context supplied to a row renderer without exposing the virtualizer state. */
 export interface VirtualizedListRenderContext<Item> {
@@ -325,9 +326,12 @@ function renderWindow<Item>(
 }
 
 function spacerChunks(height: number): readonly UIElement[] {
+  if (!Number.isSafeInteger(height) || height < 0 || height > MAX_SCROLL_OFFSET) {
+    throw new Error("virtualized spacer exceeds the bounded scene scroll range");
+  }
   const chunks: UIElement[] = [];
   let remaining = height;
-  while (remaining > 0) {
+  while (remaining > 0 && chunks.length < MAX_SPACER_CHUNKS) {
     const chunk = Math.min(MAX_SPACER_HEIGHT, remaining);
     chunks.push(
       NativeView({
@@ -339,6 +343,7 @@ function spacerChunks(height: number): readonly UIElement[] {
     );
     remaining -= chunk;
   }
+  if (remaining > 0) throw new Error("virtualized spacer chunk count exceeded");
   return chunks;
 }
 
