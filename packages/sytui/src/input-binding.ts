@@ -112,11 +112,22 @@ export function createActionInteractionOptions(
   getArtifacts: () => SytuiInputInteractionArtifactSnapshot | null,
   getFocusedNodeId: () => bigint | null,
 ): Partial<SytuiInputInteractionOptions> | undefined {
-  if (actions === undefined && inputBindings.length === 0) return existing;
+  const resolvedActionPolicy = actionPolicy ?? "strict";
+  if (
+    actions === undefined &&
+    inputBindings.length === 0 &&
+    resolvedActionPolicy === "allow-unmanaged"
+  ) {
+    return existing;
+  }
   const options: MutablePartial<SytuiInputInteractionOptions> = {
     ...existing,
   };
-  if (actions !== undefined || inputBindings.length > 0) {
+  if (
+    actions !== undefined ||
+    inputBindings.length > 0 ||
+    resolvedActionPolicy !== "allow-unmanaged"
+  ) {
     options.onCommandAsync = async (invocation) => {
       const artifacts = getArtifacts();
       const context = actionContext(invocation, artifacts);
@@ -142,7 +153,7 @@ export function createActionInteractionOptions(
           kind: "command",
           commandId: "input.focus",
         });
-      } else if (actions !== undefined && actionPolicy !== "allow-unmanaged") {
+      } else if (resolvedActionPolicy === "strict") {
         throw missingActionHandler(context);
       }
     };

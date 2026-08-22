@@ -309,15 +309,6 @@ describe("public input keyboard bridge", () => {
   });
 
   it("fails missing action handlers unless unmanaged commands are opted in", async () => {
-    const options = createActionInteractionOptions(
-      undefined,
-      {},
-      undefined,
-      [],
-      () => null,
-      () => null,
-    );
-    const handler = requireActionCommandHandler(options);
     const invocation = {
       actionId: "9",
       arguments: {},
@@ -330,7 +321,29 @@ describe("public input keyboard bridge", () => {
       sequence: [{ key: "s", modifiers: ["control"] as const }],
       targetId: 1n,
     };
+    const omitted = createActionInteractionOptions(
+      undefined,
+      undefined,
+      undefined,
+      [],
+      () => null,
+      () => null,
+    );
+    const omittedFailure = await requireActionCommandHandler(omitted)(invocation).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(requireSytuiError(omittedFailure).code).toBe("SYTUI_APP_ACTION_HANDLER_MISSING");
 
+    const options = createActionInteractionOptions(
+      undefined,
+      {},
+      undefined,
+      [],
+      () => null,
+      () => null,
+    );
+    const handler = requireActionCommandHandler(options);
     const failure = await handler(invocation).then(
       () => null,
       (error: unknown) => error,
@@ -348,5 +361,16 @@ describe("public input keyboard bridge", () => {
       () => null,
     );
     await expect(requireActionCommandHandler(unmanaged)(invocation)).resolves.toBeUndefined();
+
+    expect(
+      createActionInteractionOptions(
+        undefined,
+        undefined,
+        "allow-unmanaged",
+        [],
+        () => null,
+        () => null,
+      ),
+    ).toBeUndefined();
   });
 });
