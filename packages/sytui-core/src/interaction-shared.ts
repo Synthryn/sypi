@@ -120,6 +120,16 @@ export interface CommandInvocation {
   readonly inputRoute: "keyboard" | "pointer" | "programmatic";
   readonly targetId: NodeId | null;
   readonly arguments: Readonly<Record<string, CommandArgumentValue>>;
+  /** The normalized key for a single/composite keyboard route's final stroke. */
+  readonly key?: string;
+  /** Modifiers carried by the matched keyboard route's final stroke. */
+  readonly modifiers?: readonly KeyModifier[];
+  /** The complete normalized keyboard sequence that matched the command. */
+  readonly sequence?: readonly KeyStroke[];
+  /** The pointer gesture that matched the command. */
+  readonly gesture?: PointerGesture;
+  /** The pointer button that matched the command, or null for any button. */
+  readonly button?: PointerButton;
 }
 
 export type CommandInput =

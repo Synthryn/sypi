@@ -79,6 +79,43 @@ export function keySignature(keys: readonly KeyStroke[]): InteractionResult<stri
   return success(normalized.join(">"));
 }
 
+function matchedKeyboardInput(sequence: readonly KeyStroke[]): InteractionResult<
+  Readonly<{
+    readonly key: string;
+    readonly modifiers: readonly KeyModifier[];
+    readonly sequence: readonly KeyStroke[];
+  }>
+> {
+  const signature = keySignature(sequence);
+  if (!signature.ok) return signature;
+  const normalized: KeyStroke[] = [];
+  for (const stroke of sequence) {
+    const checked = normalizeKeyStroke(stroke);
+    if (!checked.ok) return checked;
+    normalized.push(checked.value);
+  }
+  const frozenSequence = Object.freeze(normalized);
+  const last = frozenSequence.at(-1);
+  if (last === undefined) {
+    return failure(
+      errorRecord(
+        "interaction-command-invalid",
+        "interaction.key-sequence",
+        ["at least one key stroke"],
+        ["empty"],
+        "register and dispatch a non-empty key sequence",
+      ),
+    );
+  }
+  return success(
+    Object.freeze({
+      key: last.key,
+      modifiers: last.modifiers ?? Object.freeze([]),
+      sequence: frozenSequence,
+    }),
+  );
+}
+
 export class CommandRegistry {
   readonly #commands = new Map<string, StoredCommand>();
   readonly #conflicts: CommandConflictDiagnostic[] = [];
@@ -367,21 +404,37 @@ export class CommandRegistry {
       input.kind === "programmatic" ? input.arguments : undefined,
     );
     if (!argumentsResult.ok) return argumentsResult;
-    const inputRoute =
+    const inputRoute: CommandInvocation["inputRoute"] =
       input.kind === "keyboard"
         ? "keyboard"
         : input.kind === "pointer"
           ? "pointer"
           : "programmatic";
-    return success(
-      Object.freeze({
-        commandId: selected.definition.id,
-        actionId: actionIdValue(selected.definition.actionId),
-        inputRoute,
-        targetId: input.targetId ?? selected.definition.targetId ?? null,
-        arguments: argumentsResult.value,
-      }),
-    );
+    const base: Pick<
+      CommandInvocation,
+      "commandId" | "actionId" | "inputRoute" | "targetId" | "arguments"
+    > = {
+      commandId: selected.definition.id,
+      actionId: actionIdValue(selected.definition.actionId),
+      inputRoute,
+      targetId: input.targetId ?? selected.definition.targetId ?? null,
+      arguments: argumentsResult.value,
+    };
+    if (input.kind === "keyboard") {
+      const matched = matchedKeyboardInput(input.sequence);
+      if (!matched.ok) return matched;
+      return success(Object.freeze({ ...base, ...matched.value }));
+    }
+    if (input.kind === "pointer") {
+      return success(
+        Object.freeze({
+          ...base,
+          button: input.button ?? null,
+          gesture: input.gesture,
+        }),
+      );
+    }
+    return success(Object.freeze(base));
   }
 
   private matchesInput(stored: StoredCommand, input: CommandInput): boolean {

@@ -9,6 +9,7 @@ import {
   KeyboardRouter,
   PointerRouter,
   type CommandContext,
+  type CommandInvocation,
   type InteractionInput,
 } from "../src/index.ts";
 
@@ -47,6 +48,11 @@ function pointerTarget(
   };
 }
 
+function requireInvocation(result: ReturnType<CommandRegistry["dispatch"]>): CommandInvocation {
+  if (!result.ok) throw new Error(`unexpected command dispatch failure: ${result.error.code}`);
+  return result.value;
+}
+
 describe("SyTUI interaction kernel", () => {
   it("normalizes terminal key aliases before matching routes", () => {
     const registry = new CommandRegistry();
@@ -72,6 +78,72 @@ describe("SyTUI interaction kernel", () => {
     expect(
       registry.dispatch({ kind: "keyboard", sequence: [stroke("tab")] }, context),
     ).toMatchObject({ ok: true, value: { commandId: "navigation.tab" } });
+  });
+
+  it("carries an immutable normalized keyboard match through the invocation", () => {
+    const registry = new CommandRegistry();
+    expect(
+      registry.register({
+        id: "navigation.next",
+        title: "next item",
+        source: "application",
+        keyboardRoutes: [
+          {
+            keys: [stroke("ArrowDown", ["shift"]), stroke("Enter", ["control"])],
+          },
+        ],
+      }).ok,
+    ).toBe(true);
+    const sequence = [stroke("ArrowDown", ["shift"]), stroke("Return", ["control"])];
+    const result = registry.dispatch({ kind: "keyboard", sequence, targetId: 2n }, context);
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        commandId: "navigation.next",
+        inputRoute: "keyboard",
+        key: "enter",
+        modifiers: ["control"],
+        sequence: [
+          { key: "down", modifiers: ["shift"] },
+          { key: "enter", modifiers: ["control"] },
+        ],
+      },
+    });
+    const invocation = requireInvocation(result);
+    expect(Object.isFrozen(invocation)).toBe(true);
+    expect(Object.isFrozen(invocation.sequence)).toBe(true);
+    expect(Object.isFrozen(invocation.sequence?.[0])).toBe(true);
+    expect(Object.isFrozen(invocation.modifiers)).toBe(true);
+    expect(invocation.sequence).not.toBe(sequence);
+  });
+
+  it("carries an immutable pointer gesture and button through the invocation", () => {
+    const registry = new CommandRegistry();
+    expect(
+      registry.register({
+        id: "menu.open",
+        title: "open menu",
+        source: "application",
+        pointerRoutes: [{ gesture: "context", button: "secondary" }],
+      }).ok,
+    ).toBe(true);
+
+    const result = registry.dispatch(
+      { kind: "pointer", gesture: "context", button: "secondary", targetId: 2n },
+      { ...context, inputRoute: "pointer" },
+    );
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        button: "secondary",
+        commandId: "menu.open",
+        gesture: "context",
+        inputRoute: "pointer",
+      },
+    });
+    expect(Object.isFrozen(requireInvocation(result))).toBe(true);
   });
 
   it("allows equal routes for distinct target and context domains", () => {
