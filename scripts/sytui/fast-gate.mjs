@@ -1,11 +1,16 @@
 #!/usr/bin/env node
 
-import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { dirname, resolve as resolvePath } from "node:path";
+import { resolve as resolvePath } from "node:path";
 
-const ROOT = resolvePath(dirname(fileURLToPath(import.meta.url)), "../..");
-const NPM_COMMAND = process.platform === "win32" ? "npm.cmd" : "npm";
+import {
+  FAST_GATE_KILL_GRACE_MS,
+  errorMessage,
+  runStageProcess,
+  terminateProcessTree,
+} from "./fast-gate-process.mjs";
+
+export { FAST_GATE_KILL_GRACE_MS, terminateProcessTree } from "./fast-gate-process.mjs";
 
 export const FAST_GATE_STAGE_DEADLINES = Object.freeze([
   Object.freeze({ name: "sytui:typecheck", timeoutMs: 120_000 }),
@@ -28,7 +33,6 @@ export const FAST_GATE_STAGE_TIMEOUTS_MS = Object.freeze(
   Object.fromEntries(FAST_GATE_STAGE_DEADLINES.map(({ name, timeoutMs }) => [name, timeoutMs])),
 );
 export const FAST_GATE_TOTAL_TIMEOUT_MS = 900_000;
-export const FAST_GATE_KILL_GRACE_MS = 250;
 
 const DEFAULT_LOGGER = Object.freeze({
   info: (...args) => console.log(...args),
@@ -45,15 +49,12 @@ function positiveInteger(value, label) {
 function timeoutFromEnvironment(environment, key) {
   const value = environment[key];
   if (value === undefined) return undefined;
-  const timeoutMs = Number(value);
-  return positiveInteger(timeoutMs, key);
+  return positiveInteger(Number(value), key);
 }
 
 function stageTimeout(stage, stageTimeouts) {
   if (stageTimeouts instanceof Map) return stageTimeouts.get(stage);
-  if (typeof stageTimeouts === "object" && stageTimeouts !== null) {
-    return stageTimeouts[stage];
-  }
+  if (typeof stageTimeouts === "object" && stageTimeouts !== null) return stageTimeouts[stage];
   return undefined;
 }
 
@@ -61,246 +62,10 @@ function elapsedSince(startedAt) {
   return Math.round(performance.now() - startedAt);
 }
 
-function errorMessage(error) {
-  return error instanceof Error ? error.message : String(error);
-}
-
-function isMissingProcess(error) {
-  return error instanceof Error && "code" in error && error.code === "ESRCH";
-}
-
-function signalProcess(kill, pid, signal) {
-  try {
-    kill(-pid, signal);
-    return;
-  } catch (error) {
-    if (!isMissingProcess(error)) throw error;
-  }
-
-  try {
-    kill(pid, signal);
-  } catch (error) {
-    if (!isMissingProcess(error)) throw error;
-  }
-}
-
-function runTaskkill(pid) {
-  const { promise, resolve, reject } = Promise.withResolvers();
-  const taskkill = spawn("taskkill", ["/pid", String(pid), "/t", "/f"], {
-    stdio: "ignore",
-    windowsHide: true,
-  });
-  taskkill.once("error", reject);
-  taskkill.once("close", (code) => {
-    if (code === 0 || code === 128) resolve();
-    else reject(new Error(`taskkill exited with code ${String(code)}`));
-  });
-  return promise;
-}
-
-/**
- * Terminate a child and every process in its detached process group.
- * Windows has no process-group signal equivalent, so taskkill's tree mode is
- * used there instead.
- */
-export async function terminateProcessTree(
-  pid,
-  {
-    platform = process.platform,
-    kill = (targetPid, signal) => process.kill(targetPid, signal),
-    graceMs = FAST_GATE_KILL_GRACE_MS,
-  } = {},
-) {
-  if (!Number.isInteger(pid) || pid <= 0) return;
-  if (platform === "win32") {
-    try {
-      await runTaskkill(pid);
-    } catch (error) {
-      try {
-        kill(pid, "SIGTERM");
-      } catch (fallbackError) {
-        if (!isMissingProcess(fallbackError)) {
-          throw new Error(`${errorMessage(error)}; ${errorMessage(fallbackError)}`, {
-            cause: fallbackError,
-          });
-        }
-      }
-    }
-    return;
-  }
-
-  signalProcess(kill, pid, "SIGTERM");
-  const delay = Promise.withResolvers();
-  setTimeout(() => delay.resolve(), graceMs);
-  await delay.promise;
-  signalProcess(kill, pid, "SIGKILL");
-}
-
-function timeoutResult(stage, reason, timeoutMs, startedAt, pid, terminationError) {
-  const reasonLabel = reason === "total-timeout" ? "total deadline" : "stage deadline";
-  const message =
-    reason === "total-timeout"
-      ? `[sytui:fast] total deadline exceeded while running ${stage}`
-      : `[sytui:fast] stage ${stage} timed out after ${timeoutMs}ms`;
-  return {
-    ok: false,
-    status: reason === "total-timeout" ? "total-timeout" : "timed-out",
-    reason,
-    stage,
-    failedStage: stage,
-    pid,
-    timeoutMs,
-    elapsedMs: elapsedSince(startedAt),
-    message:
-      terminationError === undefined ? message : `${message}; ${reasonLabel}: ${terminationError}`,
-  };
-}
-
-/**
- * Run one gate stage with its own deadline. The caller may abort the stage
- * with a total-deadline reason; both paths terminate the complete child tree.
- */
-export function runStage(
-  stage,
-  {
-    command = NPM_COMMAND,
-    args = ["run", stage],
-    cwd = ROOT,
-    env = process.env,
-    timeoutMs = FAST_GATE_STAGE_TIMEOUTS_MS[stage],
-    signal,
-    spawnProcess = spawn,
-    terminate = terminateProcessTree,
-    killGraceMs = FAST_GATE_KILL_GRACE_MS,
-    logger = DEFAULT_LOGGER,
-  } = {},
-) {
-  positiveInteger(timeoutMs, `deadline for ${stage}`);
-  if (signal?.aborted) {
-    return Promise.resolve(
-      timeoutResult(stage, "total-timeout", timeoutMs, performance.now(), undefined),
-    );
-  }
-
-  const startedAt = performance.now();
-  let child;
-  try {
-    child = spawnProcess(command, args, {
-      cwd,
-      env,
-      stdio: "inherit",
-      detached: process.platform !== "win32",
-      shell: process.platform === "win32",
-      windowsHide: true,
-    });
-  } catch (error) {
-    const message = `[sytui:fast] stage ${stage} failed to start: ${errorMessage(error)}`;
-    logger.error(message);
-    return Promise.resolve({
-      ok: false,
-      status: "failed",
-      reason: "spawn-failed",
-      stage,
-      failedStage: stage,
-      elapsedMs: elapsedSince(startedAt),
-      message,
-    });
-  }
-
-  const deferred = Promise.withResolvers();
-  const { promise, resolve } = deferred;
-  const run = () => {
-    const pid = child.pid;
-    let settled = false;
-    let stopPromise;
-    let timeoutReason;
-    let timer;
-
-    const settle = (result) => {
-      if (settled) return;
-      settled = true;
-      if (timer !== undefined) clearTimeout(timer);
-      signal?.removeEventListener("abort", onAbort);
-      resolve(result);
-    };
-
-    const stop = (reason) => {
-      if (stopPromise !== undefined) return stopPromise;
-      timeoutReason = reason;
-      const timeout = reason === "total-timeout" ? undefined : timeoutMs;
-      const timeoutMessage = `[sytui:fast] stage ${stage} timed out after ${timeoutMs}ms`;
-      if (reason === "stage-timeout") logger.error(timeoutMessage);
-      stopPromise = (async () => {
-        let terminationError;
-        try {
-          await terminate(pid, { graceMs: killGraceMs });
-        } catch (error) {
-          terminationError = errorMessage(error);
-        }
-        settle(timeoutResult(stage, reason, timeout, startedAt, pid, terminationError));
-      })();
-      return stopPromise;
-    };
-
-    const onAbort = () => {
-      void stop("total-timeout");
-    };
-
-    timer = setTimeout(() => {
-      void stop("stage-timeout");
-    }, timeoutMs);
-    signal?.addEventListener("abort", onAbort, { once: true });
-
-    child.once("error", (error) => {
-      if (timeoutReason !== undefined) return;
-      const message = `[sytui:fast] stage ${stage} failed to start: ${errorMessage(error)}`;
-      logger.error(message);
-      settle({
-        ok: false,
-        status: "failed",
-        reason: "spawn-failed",
-        stage,
-        failedStage: stage,
-        pid,
-        elapsedMs: elapsedSince(startedAt),
-        message,
-      });
-    });
-    child.once("close", (code, signalName) => {
-      if (timeoutReason !== undefined) return;
-      if (code === 0) {
-        const elapsedMs = elapsedSince(startedAt);
-        logger.info(`[sytui:fast] stage ${stage} passed in ${elapsedMs}ms`);
-        settle({
-          ok: true,
-          status: "passed",
-          reason: "passed",
-          stage,
-          pid,
-          code,
-          elapsedMs,
-        });
-        return;
-      }
-      const exit = signalName === null ? `exit code ${String(code)}` : `signal ${signalName}`;
-      const message = `[sytui:fast] stage ${stage} failed with ${exit}`;
-      logger.error(message);
-      settle({
-        ok: false,
-        status: "failed",
-        reason: "stage-failed",
-        stage,
-        failedStage: stage,
-        pid,
-        code,
-        signal: signalName,
-        elapsedMs: elapsedSince(startedAt),
-        message,
-      });
-    });
-  };
-  run();
-  return promise;
+/** Preserve the stage runner API while keeping process supervision isolated. */
+export function runStage(stage, options = {}) {
+  const timeoutMs = options.timeoutMs ?? FAST_GATE_STAGE_TIMEOUTS_MS[stage];
+  return runStageProcess(stage, { ...options, timeoutMs });
 }
 
 function totalTimeoutResult(startedAt, timeoutMs, stage, results) {
@@ -323,11 +88,11 @@ export async function runFastGate({
   stageTimeoutsMs = FAST_GATE_STAGE_TIMEOUTS_MS,
   stageTimeoutMs,
   totalTimeoutMs = FAST_GATE_TOTAL_TIMEOUT_MS,
-  command = NPM_COMMAND,
+  command,
   argsForStage = (stage) => ["run", stage],
-  cwd = ROOT,
+  cwd,
   env = process.env,
-  spawnProcess = spawn,
+  spawnProcess,
   terminate = terminateProcessTree,
   killGraceMs = FAST_GATE_KILL_GRACE_MS,
   logger = DEFAULT_LOGGER,
@@ -337,15 +102,12 @@ export async function runFastGate({
   const controller = new AbortController();
   const results = [];
   let currentStage = "before stages";
-  let totalTimer;
-
-  const onTotalTimeout = () => {
+  const totalTimer = setTimeout(() => {
     logger.error(
       `[sytui:fast] total deadline exceeded after ${totalTimeoutMs}ms while running ${currentStage}`,
     );
     controller.abort({ kind: "total-timeout", stage: currentStage });
-  };
-  totalTimer = setTimeout(onTotalTimeout, totalTimeoutMs);
+  }, totalTimeoutMs);
 
   try {
     for (const stage of stages) {
@@ -403,16 +165,15 @@ export function parseFastGateArguments(args) {
   let totalTimeoutMs;
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
-    if (argument === "--stage-timeout-ms" || argument === "--total-timeout-ms") {
-      const value = args[index + 1];
-      if (value === undefined) throw new Error(`${argument} requires a value`);
-      const timeoutMs = positiveInteger(Number(value), argument);
-      if (argument === "--stage-timeout-ms") stageTimeoutMs = timeoutMs;
-      else totalTimeoutMs = timeoutMs;
-      index += 1;
-      continue;
+    if (argument !== "--stage-timeout-ms" && argument !== "--total-timeout-ms") {
+      throw new Error(`unknown argument ${argument}`);
     }
-    throw new Error(`unknown argument ${argument}`);
+    const value = args[index + 1];
+    if (value === undefined) throw new Error(`${argument} requires a value`);
+    const timeoutMs = positiveInteger(Number(value), argument);
+    if (argument === "--stage-timeout-ms") stageTimeoutMs = timeoutMs;
+    else totalTimeoutMs = timeoutMs;
+    index += 1;
   }
   return { stageTimeoutMs, totalTimeoutMs };
 }

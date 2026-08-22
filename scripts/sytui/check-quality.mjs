@@ -77,6 +77,11 @@ export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
     maxComplexity: 57,
     nextSplit: "stage scheduling from process supervision",
   }),
+  "scripts/sytui/fast-gate-process.mjs": Object.freeze({
+    maxLines: 268,
+    maxComplexity: 46,
+    nextSplit: "split",
+  }),
   "scripts/sytui/localization-report.mjs": Object.freeze({
     maxLines: 98,
     maxComplexity: 10,
@@ -173,7 +178,6 @@ export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
     nextSplit: "filesystem admission from schema validation and ticket commands",
   }),
 });
-
 const GENERATED_DATA_PATH = /^scripts\/sytui\/[A-Za-z0-9._-]+\.generated-data\.mjs$/u;
 const GENERATED_DATA_HEADER = /^\/\/\s*@generated\s+data\b/u;
 const AMBIENT_IO_BOUNDARY_FILES = new Set([
@@ -249,7 +253,6 @@ export function collectQualityInput(root = ROOT) {
     specManifest: readOptionalJson(join(root, "spec/sytui/manifest.json")),
   });
 }
-
 export function auditQuality(input) {
   const findings = [];
   const add = (rule, path, message, remedy) => {

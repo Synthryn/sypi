@@ -121,6 +121,8 @@ test("generated app follows the documented offline packed-package runbook", asyn
       [
         "install",
         "--offline",
+        "--cache",
+        cacheDirectory,
         "--ignore-scripts",
         "--no-audit",
         "--no-fund",
@@ -130,15 +132,17 @@ test("generated app follows the documented offline packed-package runbook", asyn
       ],
       {
         cwd: destination,
-        env: offlineEnvironment(cacheDirectory),
         maxBuffer: 1_000_000,
       },
     );
-    await execFileAsync("npm", ["run", "check", "--silent"], {
-      cwd: destination,
-      env: offlineEnvironment(cacheDirectory),
-      maxBuffer: 1_000_000,
-    });
+    await execFileAsync(
+      "npm",
+      ["--offline", "--cache", cacheDirectory, "run", "check", "--silent"],
+      {
+        cwd: destination,
+        maxBuffer: 1_000_000,
+      },
+    );
     assert.equal(existsSync(join(destination, "dist", "app.js")), true);
     assert.equal(existsSync(join(destination, "dist", "main.js")), true);
   } finally {
@@ -167,19 +171,6 @@ async function ensureLocalRuntimePackages() {
   if (missing) await buildLocalRuntimePackages();
 }
 
-function offlineEnvironment(cacheDirectory) {
-  return {
-    ...process.env,
-    npm_config_audit: "false",
-    npm_config_cache: cacheDirectory,
-    npm_config_fund: "false",
-    npm_config_loglevel: "error",
-    npm_config_offline: "true",
-    npm_config_progress: "false",
-    npm_config_update_notifier: "false",
-  };
-}
-
 async function packLocalPackages(destination, cacheDirectory) {
   const directories = [
     ...localRuntimePackages.map((name) => join("packages", name)),
@@ -195,6 +186,7 @@ async function packLocalPackages(destination, cacheDirectory) {
       "npm",
       [
         "pack",
+        "--offline",
         "--ignore-scripts",
         "--pack-destination",
         destination,
@@ -205,7 +197,6 @@ async function packLocalPackages(destination, cacheDirectory) {
       ],
       {
         cwd: packageDirectory,
-        env: offlineEnvironment(cacheDirectory),
         maxBuffer: 1_000_000,
       },
     );
