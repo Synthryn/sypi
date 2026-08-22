@@ -4,6 +4,15 @@ export { Tabs } from "./tabs.ts";
 export { List } from "./list.ts";
 export { Table } from "./table.ts";
 export { Popover, Editor } from "./overlays.ts";
+export { Alert, ConfirmDialog, Toast } from "./feedback.ts";
+export type {
+  AlertProps,
+  ConfirmDialogAction,
+  ConfirmDialogProps,
+  ConfirmDialogSeverity,
+  FeedbackTone,
+  ToastProps,
+} from "./feedback.ts";
 export {
   AppShell,
   Chart,

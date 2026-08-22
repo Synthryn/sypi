@@ -1,8 +1,10 @@
 import {
   Button,
   AppShell,
+  Alert,
   Chart,
   CommandPalette,
+  ConfirmDialog,
   Editor,
   Focusable,
   Form,
@@ -27,6 +29,7 @@ import {
   Table,
   Tabs,
   Text,
+  Toast,
   Tree,
   type StackProps,
 } from "./components.ts";
@@ -135,10 +138,12 @@ export type {
 
 export {
   AppShell,
+  Alert,
   Button,
   Checkbox,
   Chart,
   CommandPalette,
+  ConfirmDialog,
   Diff,
   Editor,
   Focusable,
@@ -168,6 +173,7 @@ export {
   Table,
   Tabs,
   Text,
+  Toast,
   Tree,
 };
 export type {
@@ -178,6 +184,10 @@ export type {
   CommandPaletteItem,
   CommandPaletteProps,
   ButtonProps,
+  AlertProps,
+  ConfirmDialogProps,
+  ConfirmDialogAction,
+  ConfirmDialogSeverity,
   EditorProps,
   FocusableProps,
   FormFieldProps,
@@ -207,7 +217,9 @@ export type {
   TextProps,
   TreeItem,
   TreeProps,
+  ToastProps,
   SwitchProps,
+  FeedbackTone,
 } from "./components.ts";
 export type { CheckboxProps } from "./checkbox.ts";
 export { filterCommandPaletteItems } from "./catalogue/palette.ts";

@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+
+import { DialogController } from "@sytui/controllers";
+import { ConfirmDialog, Alert, Toast } from "../src/index.ts";
+
+function required<Value>(value: Value | undefined, message: string): Value {
+  if (value === undefined) throw new Error(message);
+  return value;
+}
+
+describe("@sytui/ui feedback catalogue", () => {
+  it("renders an assertive alert with a paired dismiss action", () => {
+    const alert = Alert({
+      label: "sync error",
+      title: "sync failed",
+      message: "retry the request",
+      tone: "danger",
+      dismissible: true,
+    });
+
+    expect(alert).toMatchObject({
+      kind: "view",
+      props: {
+        semantics: {
+          role: "status",
+          name: "sync error",
+          value: "retry the request",
+          live: "assertive",
+          state: { disabled: false },
+        },
+        style: { interaction: { disabled: false, focusable: true } },
+        bindings: [
+          {
+            commandId: "alert.dismiss",
+            keyboardRoutes: [{ keys: ["Escape"] }],
+            pointerRoutes: [{ gesture: "context", button: "secondary" }],
+          },
+        ],
+      },
+    });
+    expect(alert.children.at(-1)).toMatchObject({
+      props: { semantics: { role: "button", name: "dismiss sync error" } },
+    });
+  });
+
+  it("keeps loading feedback visible while making dismissal inert", () => {
+    const toast = Toast({
+      open: true,
+      message: "uploading",
+      loading: true,
+      dismissible: true,
+    });
+
+    expect(toast).toMatchObject({
+      kind: "overlay",
+      props: {
+        layer: "system",
+        semantics: { role: "status", state: { disabled: true }, live: "polite" },
+        style: { interaction: { disabled: true, focusable: false } },
+        bindings: [{ commandId: "toast.dismiss", disabled: true }],
+      },
+    });
+    expect(toast.children.at(-1)).toMatchObject({
+      props: { semantics: { state: { disabled: true } } },
+    });
+    expect(toast.children.some((child) => child.props.text === "loading...")).toBe(true);
+  });
+
+  it("renders closed toasts as inert zero-sized surfaces", () => {
+    expect(Toast({ open: false, message: "hidden" })).toMatchObject({
+      kind: "view",
+      children: [],
+      props: {
+        style: {
+          layout: {
+            width: { kind: "cells", value: 0 },
+            height: { kind: "cells", value: 0 },
+          },
+          interaction: { disabled: true, focusable: false, pointerEvents: "none" },
+        },
+      },
+    });
+  });
+
+  it("exposes confirm actions and preserves the controller invoker relationship", () => {
+    const controller = new DialogController({ focusableIds: ["confirm", "cancel"] });
+    expect(controller.open("open-button")).toMatchObject({ ok: true });
+    const dialog = ConfirmDialog({
+      controller,
+      label: "delete file",
+      title: "delete file?",
+      message: "this cannot be undone",
+      severity: "destructive",
+      confirmId: "confirm",
+      cancelId: "cancel",
+      defaultAction: "confirm",
+    });
+
+    expect(dialog).toMatchObject({
+      kind: "overlay",
+      props: {
+        layer: "modal",
+        semantics: {
+          role: "dialog",
+          name: "delete file",
+          relationships: ["open-button"],
+        },
+        bindings: [
+          {
+            commandId: "confirm-dialog.cancel",
+            keyboardRoutes: [{ keys: ["Escape"] }],
+          },
+        ],
+      },
+    });
+    const body = required(dialog.children[0], "missing dialog body");
+    const actions = required(body.children.at(-1), "missing dialog actions");
+    const buttons = actions.children;
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0]).toMatchObject({
+      props: {
+        id: "confirm",
+        bindings: [{ commandId: "confirm-dialog.confirm", disabled: false }],
+        semantics: { state: { selected: true, disabled: false } },
+      },
+    });
+    expect(buttons[1]).toMatchObject({
+      props: {
+        id: "cancel",
+        bindings: [{ commandId: "confirm-dialog.cancel", disabled: false }],
+        semantics: { state: { selected: false, disabled: false } },
+      },
+    });
+  });
+
+  it("disables confirm, cancel, and Escape while a confirmation is loading", () => {
+    const dialog = ConfirmDialog({
+      open: true,
+      loading: true,
+      confirmDisabled: false,
+      cancelDisabled: false,
+    });
+
+    expect(dialog).toMatchObject({
+      kind: "overlay",
+      props: {
+        bindings: [{ commandId: "confirm-dialog.cancel", disabled: true }],
+        semantics: { state: { disabled: true } },
+      },
+    });
+    const body = required(dialog.children[0], "missing dialog body");
+    const actions = required(body.children.at(-1), "missing dialog actions");
+    const buttons = actions.children;
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons) {
+      expect(button).toMatchObject({ props: { style: { interaction: { disabled: true } } } });
+      expect(button.props.bindings).toMatchObject([{ disabled: true }]);
+    }
+  });
+});
