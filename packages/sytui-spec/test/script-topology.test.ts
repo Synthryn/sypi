@@ -86,6 +86,7 @@ const EXPECTED_SYTUI_SCRIPT_TEST_FILES = [
   "p4-04-artifacts.test.mjs",
   "p4-05-artifacts.test.mjs",
   "p5-03-focused.test.mjs",
+  "pack-smoke.test.mjs",
   "release-lab-executor.test.mjs",
   "security-fuzz-case.test.mjs",
   "ticket-runner.test.mjs",
