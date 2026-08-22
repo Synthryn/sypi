@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createElement, Text, View, type AppSource, type UIElement } from "@sytui/jsx";
 
-import { renderComponent } from "../src/index.ts";
+import { ComponentTestRendererException, renderComponent } from "../src/index.ts";
 
 function button(): UIElement {
   return View({
@@ -17,6 +17,20 @@ function button(): UIElement {
     id: 1n,
     semantics: { name: "Activate", role: "button" },
     style: { interaction: { focusable: true } },
+  });
+}
+
+function focusableButton(): UIElement {
+  return View({
+    id: 7n,
+    semantics: { name: "Focus me", role: "button" },
+    style: {
+      interaction: { focusable: true },
+      layout: {
+        height: { kind: "cells", value: 1 },
+        width: { kind: "cells", value: 10 },
+      },
+    },
   });
 }
 
@@ -68,6 +82,42 @@ describe("component test renderer", () => {
     expect(commands).toEqual([]);
   });
 
+  it("applies an explicitly requested initial focus", () => {
+    const renderer = renderComponent(focusableButton, { focusedNodeId: 7n });
+
+    expect(renderer.semantic.focusedNodeId).toBe("7");
+    expect(renderer.accessibility.focusedNodeId).toBe("7");
+    expect(renderer.snapshot.status).toBe("active");
+    expect(renderer.dispose().ok).toBe(true);
+  });
+
+  it("awaits asynchronous resize callbacks before publishing the next frame", async () => {
+    let calls = 0;
+    let resolveResize: (() => void) | undefined;
+    const resizeComplete = new Promise<void>((resolve) => {
+      resolveResize = resolve;
+    });
+    const callbacks: readonly (void | Promise<void>)[] = [undefined, resizeComplete];
+    const renderer = renderComponent(button, {
+      onResize: () => callbacks[calls++],
+    });
+
+    let settled = false;
+    const resize = renderer.user.resize({ columns: 30, rows: 5 }).then((result) => {
+      settled = true;
+      return result;
+    });
+    await Promise.resolve();
+    expect(calls).toBe(2);
+    expect(settled).toBe(false);
+
+    resolveResize?.();
+    expect((await resize).ok).toBe(true);
+    expect(renderer.frame.columns).toBe(30);
+    expect(renderer.frame.rows).toBe(5);
+    expect(renderer.dispose().ok).toBe(true);
+  });
+
   it("rerenders an AppSource after notification and disposes idempotently", async () => {
     let value = "before";
     let notify: (() => void) | undefined;
@@ -92,6 +142,10 @@ describe("component test renderer", () => {
     expect((await renderer.user.idle()).ok).toBe(true);
     expect(renderer.snapshot.revision).toBeGreaterThan(initialRevision);
     expect(JSON.stringify(renderer.scene.nodes)).toContain('"text":"after"');
+    expect(renderer.rerender(button())).toMatchObject({
+      error: { code: "component-test-invalid-input" },
+      ok: false,
+    });
 
     expect(renderer.dispose()).toMatchObject({ ok: true });
     expect(renderer.dispose()).toMatchObject({ ok: true });
@@ -110,5 +164,62 @@ describe("component test renderer", () => {
       ok: false,
     });
     expect(renderer.dispose().ok).toBe(true);
+  });
+
+  it("cleans every subscription when construction fails", () => {
+    let unsubscribed = 0;
+    let disposed = 0;
+    const source: AppSource<null> = {
+      dispose: () => {
+        disposed += 1;
+      },
+      getSnapshot: () => null,
+      render: () => {
+        throw new Error("render failed");
+      },
+      subscribe: () => {
+        return () => {
+          unsubscribed += 1;
+          throw new Error("unsubscribe failed");
+        };
+      },
+    };
+
+    expect(() => renderComponent(source)).toThrowError(ComponentTestRendererException);
+    expect(unsubscribed).toBe(1);
+    expect(disposed).toBe(1);
+  });
+
+  it("attempts all disposal callbacks and stays disposed after a cleanup failure", async () => {
+    let unsubscribed = 0;
+    let disposed = 0;
+    const source: AppSource<null> = {
+      dispose: () => {
+        disposed += 1;
+        throw new Error("dispose failed");
+      },
+      getSnapshot: () => null,
+      render: () => Text({ text: "ok" }),
+      subscribe: () => {
+        return () => {
+          unsubscribed += 1;
+          throw new Error("unsubscribe failed");
+        };
+      },
+    };
+    const renderer = renderComponent(source);
+
+    const result = renderer.dispose();
+    expect(result).toMatchObject({
+      error: { code: "component-test-interaction-failed" },
+      ok: false,
+    });
+    expect(renderer.snapshot.status).toBe("disposed");
+    expect(unsubscribed).toBe(1);
+    expect(disposed).toBe(1);
+    await expect(renderer.user.flush()).resolves.toMatchObject({
+      error: { code: "component-test-disposed" },
+      ok: false,
+    });
   });
 });

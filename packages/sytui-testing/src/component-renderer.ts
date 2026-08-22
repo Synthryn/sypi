@@ -12,7 +12,7 @@ import {
   type InputResizeEvent,
   type InputTextEvent,
 } from "@sytui/host-node";
-import type { CommandInvocation } from "@sytui/core";
+import { FocusManager, type CommandInvocation } from "@sytui/core";
 import type {
   AccessibilitySnapshot,
   CellFrame,
@@ -64,6 +64,7 @@ const MAX_SEMANTIC_TRACE = 4_096;
 export class ComponentTestRenderer<State = unknown> {
   readonly #options: ComponentTestRendererOptions;
   readonly #source: AppSource<State> | null;
+  readonly #focus: FocusManager;
   readonly #interaction: InputInteractionHost;
   readonly #inputUnsubscribers: (() => void)[] = [];
   #element: UIElement | null;
@@ -74,36 +75,67 @@ export class ComponentTestRenderer<State = unknown> {
   #viewport: ComponentTestViewport;
   #dirty = false;
   #scheduled: Promise<void> | null = null;
+  #pendingResizeCallbacks: Promise<ComponentTestError | null>[] = [];
   #disposed = false;
+  #constructing = true;
   #semanticTrace: SemanticEvent[] = [];
   #semanticSequence = 0n;
 
   constructor(input: ComponentTestInput<State>, options: ComponentTestRendererOptions = {}) {
     this.#options = Object.freeze({ ...options });
-    this.#viewport = checkedViewport(options.viewport ?? DEFAULT_VIEWPORT);
-    this.#source = isAppSource<State>(input) ? input : null;
-    this.#element = this.#source === null ? elementFromInput(input, options.props) : null;
-    this.#interaction = createFacadeInteractionHost(
-      {
-        onCommandAsync: async (invocation) => this.#dispatchCommand(invocation),
-        onKeyAsync: (event) => this.#dispatchKey(event),
-        onPasteAsync: (event) => this.#dispatchPaste(event),
-        onResize: (event) => this.#handleResize(event),
-        onTextAsync: (event) => this.#dispatchText(event),
-      },
-      this.#viewport,
-      options.routeGeneration ?? DEFAULT_ROUTE_GENERATION,
-    );
-    if (this.#source !== null) {
-      const unsubscribe = this.#source.subscribe(() => this.#markDirty());
-      this.#inputUnsubscribers.push(unsubscribe);
-    }
-    for (const binding of options.inputBindings ?? []) this.subscribeInput(binding);
-    const rendered = this.#commitRender("render.create");
-    if (!rendered.ok) {
-      this.#status = "failed";
-      this.#error = rendered.error;
-      throw new ComponentTestRendererException(rendered.error);
+    const source = isAppSource<State>(input) ? input : null;
+    this.#source = source;
+    try {
+      this.#viewport = checkedViewport(options.viewport ?? DEFAULT_VIEWPORT);
+      if (
+        options.focusedNodeId !== undefined &&
+        options.focusedNodeId !== null &&
+        !isNodeId(options.focusedNodeId)
+      ) {
+        throw new ComponentTestRendererException(
+          inputError(
+            "render.focus",
+            ["a non-negative uint64 node ID or null"],
+            [String(options.focusedNodeId)],
+            "focus an admitted semantic node or leave the option unset",
+          ),
+        );
+      }
+      this.#element = source === null ? elementFromInput(input, options.props) : null;
+      this.#focus = new FocusManager();
+      this.#interaction = createFacadeInteractionHost(
+        {
+          focus: this.#focus,
+          onCommandAsync: async (invocation) => this.#dispatchCommand(invocation),
+          onKeyAsync: (event) => this.#dispatchKey(event),
+          onPasteAsync: (event) => this.#dispatchPaste(event),
+          onResize: (event) => this.#handleResize(event),
+          onTextAsync: (event) => this.#dispatchText(event),
+        },
+        this.#viewport,
+        options.routeGeneration ?? DEFAULT_ROUTE_GENERATION,
+      );
+      if (source !== null) {
+        const unsubscribe = source.subscribe(() => this.#markDirty());
+        this.#inputUnsubscribers.push(unsubscribe);
+      }
+      for (const binding of options.inputBindings ?? []) this.subscribeInput(binding);
+      const rendered = this.#commitRender("render.create");
+      if (!rendered.ok) throw new ComponentTestRendererException(rendered.error);
+      this.#constructing = false;
+    } catch (cause: unknown) {
+      this.#disposeConstructionResources();
+      if (cause instanceof ComponentTestRendererException) throw cause;
+      throw new ComponentTestRendererException(
+        errorRecord(
+          "component-test-render-failed",
+          "render.create",
+          ["a component that renders a complete semantic and frame output"],
+          [causeCode(cause)],
+          "repair the component or renderer options before retrying",
+          cause,
+        ),
+      );
     }
   }
 
@@ -148,6 +180,16 @@ export class ComponentTestRenderer<State = unknown> {
   rerender(input: UIElement | UIComponent): ComponentTestResult<ComponentTestOutput> {
     const active = this.requireActive("render.rerender");
     if (!active.ok) return active;
+    if (this.#source !== null) {
+      return failure(
+        inputError(
+          "render.rerender",
+          ["a renderer created from a UIElement or UIComponent"],
+          ["AppSource"],
+          "update the AppSource snapshot and notify its subscribers instead",
+        ),
+      );
+    }
     try {
       this.#element = elementFromInput(input, this.#options.props);
     } catch (cause: unknown) {
@@ -159,6 +201,8 @@ export class ComponentTestRenderer<State = unknown> {
   async flush(): Promise<ComponentTestResult<ComponentTestOutput>> {
     const active = this.requireActive("render.flush");
     if (!active.ok) return active;
+    const resizeError = await this.#waitForResizeCallbacks();
+    if (resizeError !== null) return failure(resizeError);
     await this.#waitForScheduled();
     if (this.#dirty) {
       const rendered = this.#commitRender("render.flush");
@@ -172,6 +216,8 @@ export class ComponentTestRenderer<State = unknown> {
   async idle(): Promise<ComponentTestResult<null>> {
     const active = this.requireActive("render.idle");
     if (!active.ok) return active;
+    const resizeError = await this.#waitForResizeCallbacks();
+    if (resizeError !== null) return failure(resizeError);
     await this.#waitForScheduled();
     if (this.#dirty) {
       const rendered = this.#commitRender("render.idle");
@@ -185,15 +231,24 @@ export class ComponentTestRenderer<State = unknown> {
     this.#disposed = true;
     this.#status = "disposed";
     this.#dirty = false;
-    for (const unsubscribe of this.#inputUnsubscribers.splice(0)) unsubscribe();
-    let cause: unknown = null;
+    const causes = this.#disposeSubscriptions();
     try {
       this.#source?.dispose();
     } catch (error: unknown) {
-      cause = error;
+      causes.push(error);
     }
-    if (cause !== null) {
-      return this.captureError("render.dispose", "component-test-interaction-failed", cause);
+    if (causes.length > 0) {
+      const cause = causes.length === 1 ? causes[0] : new AggregateError(causes);
+      const error = errorRecord(
+        "component-test-interaction-failed",
+        "render.dispose",
+        ["non-throwing renderer cleanup callbacks"],
+        [causeCode(cause)],
+        "repair cleanup callbacks before disposing the renderer again",
+        cause,
+      );
+      this.#error = error;
+      return failure(error);
     }
     return success(null);
   }
@@ -205,6 +260,8 @@ export class ComponentTestRenderer<State = unknown> {
     if (!result.ok) {
       return this.captureInteractionError("user.dispatch", result.error.code, result.error);
     }
+    const resizeError = await this.#waitForResizeCallbacks();
+    if (resizeError !== null) return failure(resizeError);
     this.#recordReceipt(result.value);
     this.#syncInputFocus();
     const flushed = await this.flush();
@@ -379,21 +436,31 @@ export class ComponentTestRenderer<State = unknown> {
   #handleResize(event: InputResizeEvent): void {
     this.#viewport = checkedViewport({ columns: event.columns, rows: event.rows });
     const callback = this.#options.onResize?.(event);
-    if (callback !== undefined && typeof callback === "object" && "then" in callback) {
-      void callback.catch((cause: unknown) =>
-        this.#captureFailure(
-          errorRecord(
+    if (callback === undefined) {
+      if (!this.#constructing) this.#markDirty();
+      return;
+    }
+    const scheduleRender = !this.#constructing;
+    this.#pendingResizeCallbacks.push(
+      Promise.resolve(callback).then(
+        () => {
+          if (scheduleRender) this.#markDirty();
+          return null;
+        },
+        (cause: unknown) => {
+          const error = errorRecord(
             "component-test-interaction-failed",
             "user.resize",
             ["a resize callback that completes"],
             [causeCode(cause)],
             "repair the resize callback before retrying",
             cause,
-          ),
-        ),
-      );
-    }
-    this.#markDirty();
+          );
+          this.#captureFailure(error);
+          return error;
+        },
+      ),
+    );
   }
 
   private dispatchController(
@@ -471,6 +538,13 @@ export class ComponentTestRenderer<State = unknown> {
     while (this.#scheduled !== null) await this.#scheduled;
   }
 
+  async #waitForResizeCallbacks(): Promise<ComponentTestError | null> {
+    const pending = this.#pendingResizeCallbacks.splice(0);
+    if (pending.length === 0) return null;
+    const results = await Promise.all(pending);
+    return results.find((result) => result !== null) ?? null;
+  }
+
   #commitRender(operation: string): ComponentTestResult<ComponentTestOutput> {
     const active = this.requireActive(operation);
     if (!active.ok) return active;
@@ -478,7 +552,10 @@ export class ComponentTestRenderer<State = unknown> {
       const element = this.currentElement();
       const rendered = renderElement(element, {
         baseRevision: this.#output === null ? null : this.#revision,
-        focusedNodeId: this.#interaction.snapshot.focusedNodeId,
+        focusedNodeId:
+          this.#revision === 0n && this.#options.focusedNodeId !== undefined
+            ? this.#options.focusedNodeId
+            : this.#interaction.snapshot.focusedNodeId,
         inputSelection: this.#options.inputSelection,
         revision: this.#revision + 1n,
         sessionGeneration: this.#options.sessionGeneration ?? 1n,
@@ -494,6 +571,12 @@ export class ComponentTestRenderer<State = unknown> {
       const published = this.#interaction.replaceArtifacts(artifacts);
       if (!published.ok) {
         return this.captureInteractionError(operation, published.error.code, published.error);
+      }
+      if (this.#revision === 0n && this.#options.focusedNodeId !== undefined) {
+        const focused = this.#focus.focus(this.#options.focusedNodeId);
+        if (!focused.ok) {
+          return this.captureInteractionError(operation, focused.error.code, focused.error);
+        }
       }
       this.#revision += 1n;
       this.#dirty = false;
@@ -624,7 +707,38 @@ export class ComponentTestRenderer<State = unknown> {
 
   #captureFailure(error: ComponentTestError): void {
     this.#error = error;
-    this.#status = "failed";
+    if (this.#status !== "disposed") this.#status = "failed";
+  }
+
+  #disposeSubscriptions(): unknown[] {
+    const causes: unknown[] = [];
+    for (const unsubscribe of this.#inputUnsubscribers.splice(0)) {
+      try {
+        unsubscribe();
+      } catch (cause: unknown) {
+        causes.push(cause);
+      }
+    }
+    return causes;
+  }
+
+  #disposeConstructionResources(): void {
+    const causes = this.#disposeSubscriptions();
+    try {
+      this.#source?.dispose();
+    } catch (cause: unknown) {
+      causes.push(cause);
+    }
+    if (causes.length > 0) {
+      this.#error = errorRecord(
+        "component-test-interaction-failed",
+        "render.create.cleanup",
+        ["non-throwing renderer cleanup callbacks"],
+        [causeCode(causes.length === 1 ? causes[0] : new AggregateError(causes))],
+        "repair cleanup callbacks before creating the renderer again",
+        causes.length === 1 ? causes[0] : new AggregateError(causes),
+      );
+    }
   }
 
   private missingOutputError(): ComponentTestError {
