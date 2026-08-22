@@ -1,7 +1,7 @@
 {
   "manifestRevision": "0.1",
   "contractId": "sytui.core",
-  "contractRevision": "0.4",
+  "contractRevision": "0.5",
   "packageId": "example/sytui-second-consumer",
   "adapterId": "second-consumer-dashboard",
   "adapterRevision": "0.1",

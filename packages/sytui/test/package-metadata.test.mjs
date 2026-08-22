@@ -10,6 +10,7 @@ const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PACKAGES_ROOT = resolve(PACKAGE_ROOT, "..");
 const REPOSITORY_ROOT = resolve(PACKAGE_ROOT, "../..");
 const CI_WORKFLOW = join(REPOSITORY_ROOT, ".github/workflows/ci.yml");
+const SPEC_MANIFEST = join(REPOSITORY_ROOT, "spec/sytui/manifest.json");
 const NPM_COMMAND = process.platform === "win32" ? "npm.cmd" : "npm";
 const TAR_COMMAND = process.platform === "win32" ? "tar.exe" : "tar";
 const NODE_ENGINE = ">=22 <25";
@@ -75,6 +76,7 @@ test("keeps the private package set on one release metadata contract", () => {
 
 test("documents the current incubation-alpha contract", () => {
   const metadata = readJson(join(PACKAGE_ROOT, "release-metadata.json"));
+  const specManifest = readJson(SPEC_MANIFEST);
 
   assert.deepEqual(metadata.runtimeEvidence, {
     node: {
@@ -85,8 +87,8 @@ test("documents the current incubation-alpha contract", () => {
     },
   });
   assert.deepEqual(metadata.contract, {
-    id: "sytui.core",
-    revision: "0.4",
+    id: specManifest.contractId,
+    revision: specManifest.revision,
     migrationKey: "contract-major-minor",
   });
   assert.deepEqual(Object.keys(metadata.channels), ["incubation-alpha"]);

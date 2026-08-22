@@ -6,6 +6,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 
+import { SYTUI_CORE_CONTRACT_ID, SYTUI_CORE_REVISION } from "@sytui/spec";
+
 import {
   buildTierBcdArtifacts,
   createTestExecutionCache,
@@ -33,6 +35,7 @@ import {
 } from "../../benchmarks/sytui/tier-c-evaluator.mjs";
 
 const testExecutionCache = createTestExecutionCache();
+const CORE_SPEC_REVISION = `${SYTUI_CORE_CONTRACT_ID}:${SYTUI_CORE_REVISION}`;
 
 function buildArtifacts(lab, options = {}) {
   return buildTierBcdArtifacts(lab, { ...options, executionCache: testExecutionCache });
@@ -246,7 +249,7 @@ function trustedEvidenceFor(target, job, overrides = {}) {
     observedAt: evidence.observedAt,
     source: "dedicated worker route receipt",
     commit: expectedCommit,
-    specRevision: "sytui.core:0.4",
+    specRevision: CORE_SPEC_REVISION,
     fixtureDigest: "0".repeat(64),
     probe: {
       routeObserved: true,
@@ -744,7 +747,7 @@ function signedSchedulerFixture(schedule, validated, rows, overrides = {}) {
     startedAt: "2026-08-20T02:00:00Z",
     finishedAt: "2026-08-20T02:01:00Z",
     commit: expectedCommit,
-    specRevision: "sytui.core:0.4",
+    specRevision: CORE_SPEC_REVISION,
     fixtureDigest: base.fixtureDigest,
     evaluatorDigest: scheduleEvaluatorDigest(base),
     runDigest: scheduleRunDigest(base),
