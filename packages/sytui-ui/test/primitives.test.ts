@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   Button,
+  Editor,
   Input,
   List,
   Tabs,
@@ -179,6 +180,7 @@ describe("@sytui/ui primitive bindings", () => {
     for (const element of [
       Button({ disabled: true, bindings }),
       Input({ disabled: true, bindings }),
+      Editor({ disabled: true, bindings }),
     ]) {
       expect(element.props).toMatchObject({
         style: { interaction: { disabled: true } },
@@ -186,13 +188,25 @@ describe("@sytui/ui primitive bindings", () => {
       });
     }
 
-    const scene = projectUi(Button({ id: "save", disabled: true, bindings }));
     const registry = createActionRegistry();
     expect(registry.register("document.save", () => undefined)).toMatchObject({ ok: true });
-    const node = nodeForCommand(scene, "document.save");
-    await expect(
-      registry.dispatch(scene, node.id, { kind: "keyboard", key: "Control+S" }),
-    ).resolves.toMatchObject({ ok: false, error: { code: "action-not-found" } });
+    for (const element of [
+      Button({ id: "save", disabled: true, bindings }),
+      Editor({ id: "editor", disabled: true, bindings }),
+    ]) {
+      const scene = projectUi(element);
+      const node = nodeForCommand(scene, "document.save");
+      await expect(
+        registry.dispatch(scene, node.id, { kind: "keyboard", key: "Control+S" }),
+      ).resolves.toMatchObject({ ok: false, error: { code: "action-not-found" } });
+      await expect(
+        registry.dispatch(scene, node.id, {
+          kind: "pointer",
+          gesture: "activate",
+          button: "primary",
+        }),
+      ).resolves.toMatchObject({ ok: false, error: { code: "action-not-found" } });
+    }
   });
 
   it("provides neutral box and fixed-direction composition helpers", () => {

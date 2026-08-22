@@ -7,6 +7,7 @@ import {
 import {
   cells,
   closedOverlayStyle,
+  disableBindings,
   mergeInteraction,
   mergeLayout,
   withDisabled,
@@ -114,7 +115,12 @@ export const Editor = (props: EditorProps): UIElement => {
         "textbox",
         label,
       ),
-      bindings: bindings ?? editorBindings(saveCommandId, cancelCommandId, disabled),
+      bindings:
+        bindings === undefined
+          ? editorBindings(saveCommandId, cancelCommandId, disabled)
+          : disabled
+            ? disableBindings(bindings)
+            : bindings,
     }),
   );
 };
