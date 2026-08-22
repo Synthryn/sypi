@@ -63,7 +63,56 @@ const element = (
   </view>
 );
 
+const utilityElement = (
+  <view id={10n} className="bg-surface focus-within:bg-focus" semantics={{ role: "region" }}>
+    <text
+      id={11n}
+      text="focused"
+      className="fg-text focus:fg-danger"
+      style={{ interaction: { focusable: true } }}
+    />
+    <text
+      id={12n}
+      text="selected"
+      className="fg-text selected:fg-success active:fg-warning"
+      semantics={{ role: "button", state: { selected: true } }}
+    />
+  </view>
+);
+
+const utilityElementWithoutSelection = (
+  <view id={10n} className="bg-surface focus-within:bg-focus" semantics={{ role: "region" }}>
+    <text
+      id={11n}
+      text="focused"
+      className="fg-text focus:fg-danger"
+      style={{ interaction: { focusable: true } }}
+    />
+    <text
+      id={12n}
+      text="selected"
+      className="fg-text selected:fg-success active:fg-warning"
+      semantics={{ role: "button" }}
+    />
+  </view>
+);
+
 describe("public style-state projection", () => {
+  it("projects utility state variants from the committed public interaction graph", () => {
+    const renderRoot = createSytuiRenderRoot();
+    const initial = renderRoot(utilityElement, baseContext);
+    initial.onCommit?.();
+
+    const focused = renderRoot(utilityElementWithoutSelection, {
+      ...baseContext,
+      interaction: { ...baseContext.interaction, focusedNodeId: 11n },
+    });
+
+    expect(focused.frame.styles).toContainEqual(expect.objectContaining({ foreground: "red" }));
+    expect(focused.frame.styles).toContainEqual(expect.objectContaining({ foreground: "green" }));
+    expect(focused.frame.styles).toContainEqual(expect.objectContaining({ background: "yellow" }));
+  });
+
   it("applies focus, focus-within, selected, and disabled variants in one render", () => {
     const renderRoot = createSytuiRenderRoot({ theme });
     const rendered = renderRoot(element, {

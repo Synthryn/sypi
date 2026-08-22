@@ -283,7 +283,7 @@ function walkElement(element: UIElement, path: string, state: ProjectionState): 
       state,
       focused,
       focusWithin,
-      semantics,
+      element,
     ),
   });
   return id;
@@ -481,7 +481,7 @@ function declaredStyle(
   state: ProjectionState,
   focused: boolean,
   focusWithin: boolean,
-  semantics: SemanticInput | null,
+  element: UIElement,
 ): DeclaredStyle {
   const baseline = compileUIStyle(
     value,
@@ -491,13 +491,16 @@ function declaredStyle(
     className,
   );
   const committed = state.styleState?.states[id];
-  const semanticSelected = semantics?.state.selected;
-  const semanticDisabled = semantics?.state.disabled;
+  const semanticSelected = semanticStateBoolean(element, "selected");
+  const semanticDisabled = semanticStateBoolean(element, "disabled");
   const styleState: StyleState = Object.freeze({
     active: committed?.active ?? false,
-    disabled: (baseline?.interaction.disabled ?? false) || (semanticDisabled ?? false),
-    focus: state.focusedNodeId === null ? (committed?.focus ?? false) : focused,
-    focusWithin: state.focusedNodeId === null ? (committed?.focusWithin ?? false) : focusWithin,
+    disabled:
+      (baseline?.interaction.disabled ?? false) ||
+      (semanticDisabled ?? false) ||
+      (committed?.disabled ?? false),
+    focus: committed?.focus ?? (state.focusedNodeId === null ? false : focused),
+    focusWithin: committed?.focusWithin ?? (state.focusedNodeId === null ? false : focusWithin),
     selected: semanticSelected ?? committed?.selected ?? false,
   });
   if (
@@ -549,6 +552,15 @@ function semanticInput(element: UIElement): SemanticInput | null {
     live: liveValue(source.live),
     sensitive: booleanValue(source.sensitive) ?? false,
   });
+}
+
+function semanticStateBoolean(
+  element: UIElement,
+  key: "disabled" | "selected",
+): boolean | undefined {
+  const source = recordValue(element.props.semantics);
+  const state = recordValue(source?.state);
+  return booleanValue(state?.[key]) ?? undefined;
 }
 
 function actionBindings(
