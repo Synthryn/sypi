@@ -31,8 +31,9 @@ export function toInputRemainder(input: Uint8Array | string): InputRemainder {
 
 export function prependInputBytes(prefix: Uint8Array, suffix: InputRemainder): InputRemainder {
   if (prefix.byteLength === 0) return suffix;
-  if (isInputRemainderEmpty(suffix)) return prefix;
-  const parts: InputRemainder[] = [prefix];
+  const ownedPrefix = ownByteView(prefix);
+  if (isInputRemainderEmpty(suffix)) return ownedPrefix;
+  const parts: InputRemainder[] = [ownedPrefix];
   appendRemainderParts(parts, suffix);
   return Object.freeze({ kind: "sequence" as const, parts: Object.freeze(parts) });
 }
@@ -63,15 +64,15 @@ export function takeInputBytes(
   if (maxBytes === 0 || isInputRemainderEmpty(input)) {
     return Object.freeze({ bytes: new Uint8Array(), remainder: input });
   }
-  const output = new Uint8Array(maxBytes);
+  const output = new Uint8Array(boundedRemainderByteLength(input, maxBytes));
   const parts: InputRemainder[] = [];
   appendRemainderParts(parts, input);
   let partIndex = 0;
   let current: InputRemainder | undefined = parts[partIndex];
   let written = 0;
-  while (current !== undefined && written < maxBytes) {
+  while (current !== undefined && written < output.byteLength) {
     if (current instanceof Uint8Array) {
-      const amount = Math.min(current.byteLength, maxBytes - written);
+      const amount = Math.min(current.byteLength, output.byteLength - written);
       output.set(current.subarray(0, amount), written);
       written += amount;
       current = amount === current.byteLength ? undefined : current.subarray(amount);
@@ -94,7 +95,7 @@ export function takeInputBytes(
     if (part !== undefined) remainderParts.push(part);
   }
   return Object.freeze({
-    bytes: output.subarray(0, written),
+    bytes: output,
     remainder: remainderFromParts(remainderParts),
   });
 }
@@ -167,6 +168,30 @@ function remainderFromParts(parts: readonly InputRemainder[]): InputRemainder {
     if (only !== undefined) return only;
   }
   return Object.freeze({ kind: "sequence" as const, parts: Object.freeze([...parts]) });
+}
+
+function ownByteView(input: Uint8Array): Uint8Array {
+  if (input.byteOffset === 0 && input.byteLength === input.buffer.byteLength) return input;
+  return input.slice();
+}
+
+function boundedRemainderByteLength(input: InputRemainder, maxBytes: number): number {
+  if (maxBytes === 0) return 0;
+  if (input instanceof Uint8Array) return Math.min(input.byteLength, maxBytes);
+  if (input.kind === "string") {
+    const pendingBytes = Math.min(input.pendingBytes.byteLength, maxBytes);
+    if (pendingBytes === maxBytes) return maxBytes;
+    return (
+      pendingBytes + boundedStringByteLength(input.source, input.offset, maxBytes - pendingBytes)
+    );
+  }
+
+  let total = 0;
+  for (const part of input.parts) {
+    total += boundedRemainderByteLength(part, maxBytes - total);
+    if (total === maxBytes) return maxBytes;
+  }
+  return total;
 }
 
 function copyStringBytes(
@@ -271,19 +296,27 @@ function stringByteLength(source: string, start: number): number {
   let bytes = 0;
   while (offset < source.length) {
     const scalar = stringScalarAt(source, offset);
-    bytes = boundedAdd(
-      bytes,
-      scalar.codePoint <= 0x7f
-        ? 1
-        : scalar.codePoint <= 0x7ff
-          ? 2
-          : scalar.codePoint <= 0xffff
-            ? 3
-            : 4,
-    );
+    bytes = boundedAdd(bytes, scalarByteLength(scalar.codePoint));
     offset = scalar.nextOffset;
   }
   return bytes;
+}
+
+function boundedStringByteLength(source: string, start: number, maxBytes: number): number {
+  let offset = start;
+  let bytes = 0;
+  while (offset < source.length) {
+    const scalar = stringScalarAt(source, offset);
+    const byteLength = scalarByteLength(scalar.codePoint);
+    if (byteLength > maxBytes - bytes) return maxBytes;
+    bytes += byteLength;
+    offset = scalar.nextOffset;
+  }
+  return bytes;
+}
+
+function scalarByteLength(codePoint: number): number {
+  return codePoint <= 0x7f ? 1 : codePoint <= 0x7ff ? 2 : codePoint <= 0xffff ? 3 : 4;
 }
 
 function boundedAdd(current: number, increment: number): number {

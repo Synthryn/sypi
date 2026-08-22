@@ -489,6 +489,7 @@ describe("SyTUI bounded input parser", () => {
     expect(errorCodes(first)).toEqual(["SYTUI_INPUT_LIMIT_EXCEEDED"]);
     expect(first.acceptedByteOffset).toBe(6);
     expect(first.remainder).toEqual(new TextEncoder().encode(`${escape}[C`));
+    expect(first.remainder.buffer.byteLength).toBe(first.remainder.byteLength);
     expect(parser.snapshot.quarantinedBytes).toBe(0);
 
     const second = parser.feed(first.remainder, { atMs: 2 });
@@ -513,6 +514,20 @@ describe("SyTUI bounded input parser", () => {
     ]);
   });
 
+  it("does not retain a large chunk capacity for tiny remainders", () => {
+    const input = `${escape}[A${escape}[B${escape}[C`;
+    const encoded = new TextEncoder().encode(input);
+    for (const maxInputBytes of [65_536, 4_194_304]) {
+      for (const source of [input, encoded]) {
+        const parser = new InputParser({ limits: { maxInputBytes, maxEventsPerFeed: 2 } });
+        const first = parser.feed(source, { atMs: 1 });
+
+        expect(first.remainder).toEqual(encoded.slice(6));
+        expect(first.remainder.buffer.byteLength).toBe(first.remainder.byteLength);
+      }
+    }
+  });
+
   it("bounds a large string feed without eagerly encoding its tail", () => {
     const parser = new InputParser({ limits: { maxInputBytes: 3 } });
     const input = `${"🙂a".repeat(20_000)}!`;
@@ -522,14 +537,14 @@ describe("SyTUI bounded input parser", () => {
     expect(first.acceptedByteOffset).toBe(3);
     expect(errorCodes(first)).toEqual(["SYTUI_INPUT_LIMIT_EXCEEDED"]);
     expect(first.remainder.byteLength).toBeLessThanOrEqual(3);
-    expect(first.remainder.buffer.byteLength).toBeLessThanOrEqual(3);
+    expect(first.remainder.buffer.byteLength).toBe(first.remainder.byteLength);
 
     const tail = collectRemainderChunks(first.remainder, first.remainderContinuation);
     let offset = first.acceptedByteOffset;
     let atMs = 1;
     for (const chunk of tail) {
       expect(chunk.byteLength).toBeLessThanOrEqual(3);
-      expect(chunk.buffer.byteLength).toBeLessThanOrEqual(3);
+      expect(chunk.buffer.byteLength).toBe(chunk.byteLength);
       expect(chunk).toEqual(encoded.slice(offset, offset + chunk.byteLength));
       offset += chunk.byteLength;
       atMs += 1;
