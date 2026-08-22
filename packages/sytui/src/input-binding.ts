@@ -1,4 +1,4 @@
-import { TerminalAppError } from "@sytui/host-node";
+import { SytuiAppError } from "./errors.ts";
 import type {
   SytuiCommandInvocation,
   SytuiInputKeyEvent,
@@ -13,6 +13,9 @@ const MAX_SCENE_NODE_ID = 18_446_744_073_709_551_615n;
 
 /** A command handler keyed by the semantic command ID authored in TSX. */
 export type SytuiActionHandlers = Readonly<Record<string, UIActionHandler>>;
+
+/** Policy for commands that do not have an entry in the public action map. */
+export type SytuiActionPolicy = "strict" | "allow-unmanaged";
 
 /** The bounded controller input subset used by the facade's text bridge. */
 type SytuiControllerInput =
@@ -104,6 +107,7 @@ export interface SytuiInputBinding {
 export function createActionInteractionOptions(
   existing: SytuiInputInteractionOptions | undefined,
   actions: SytuiActionHandlers | undefined,
+  actionPolicy: SytuiActionPolicy | undefined,
   inputBindings: readonly SytuiInputBinding[],
   getArtifacts: () => SytuiInputInteractionArtifactSnapshot | null,
   getFocusedNodeId: () => bigint | null,
@@ -138,6 +142,8 @@ export function createActionInteractionOptions(
           kind: "command",
           commandId: "input.focus",
         });
+      } else if (actions !== undefined && actionPolicy !== "allow-unmanaged") {
+        throw missingActionHandler(context);
       }
     };
   }
@@ -348,12 +354,8 @@ function dispatchInputController(
     ) {
       return true;
     }
-    throw new TerminalAppError(
-      "SYTUI_APP_INPUT_FAILURE",
-      "a bounded text input controller dispatch",
-      `${result.error.code}: ${result.error.received.join(", ")}`,
-      result.error.remedy,
-    );
+    const received = `${result.error.code}: ${result.error.received.join(", ")}`;
+    throw inputFailure("a bounded text input controller dispatch", received, result.error.remedy);
   }
   return true;
 }
@@ -381,8 +383,7 @@ export function normalizeInputBindings(
       binding.nodeId < 0n ||
       binding.nodeId > MAX_SCENE_NODE_ID
     ) {
-      throw new TerminalAppError(
-        "SYTUI_APP_INVALID_STATE",
+      throw inputFailure(
         "public input binding node IDs within the scene range",
         String(binding.nodeId),
         "use a non-negative bigint no greater than 18446744073709551615",
@@ -390,8 +391,7 @@ export function normalizeInputBindings(
     }
     const nodeId = binding.nodeId.toString(10);
     if (seen.has(nodeId)) {
-      throw new TerminalAppError(
-        "SYTUI_APP_INVALID_STATE",
+      throw inputFailure(
         "unique public input binding node IDs",
         nodeId,
         "assign each bound controller to one distinct numeric Input node ID",
@@ -402,8 +402,7 @@ export function normalizeInputBindings(
   const controllers = new Set<SytuiTextInputController>();
   for (const binding of combined) {
     if (controllers.has(binding.controller)) {
-      throw new TerminalAppError(
-        "SYTUI_APP_INVALID_STATE",
+      throw inputFailure(
         "one public input binding per text controller",
         binding.nodeId.toString(10),
         "bind each text controller to exactly one Input node ID",
@@ -420,8 +419,7 @@ export function validateInputBindings(
 ): void {
   if (bindings.length === 0) return;
   if (artifacts === null) {
-    throw new TerminalAppError(
-      "SYTUI_APP_INVALID_STATE",
+    throw inputFailure(
       "a complete public input artifact snapshot",
       "missing interaction artifacts",
       "render a complete Input scene before installing controller bindings",
@@ -432,8 +430,7 @@ export function validateInputBindings(
       (candidate) => candidate.id === binding.nodeId.toString(10),
     );
     if (node !== undefined && node.role !== "textbox") {
-      throw new TerminalAppError(
-        "SYTUI_APP_INVALID_STATE",
+      throw inputFailure(
         "a bound numeric scene node with textbox semantics",
         binding.nodeId.toString(10),
         "set the same numeric ID on a public Input element and render it as a textbox",
@@ -477,12 +474,12 @@ export function synchronizeBoundInputFocus(
       commandId: shouldFocus ? "input.focus" : "input.blur",
     });
     if (!result.ok) {
-      throw new TerminalAppError(
-        "SYTUI_APP_INPUT_FAILURE",
+      const received = `${result.error.code}: ${result.error.received.join(", ")}`;
+      throw inputFailure(
         shouldFocus
           ? "an active text input controller focus"
           : "an active text input controller blur",
-        `${result.error.code}: ${result.error.received.join(", ")}`,
+        received,
         result.error.remedy,
       );
     }
@@ -529,4 +526,22 @@ function copyKeySequence(
       }),
     ),
   );
+}
+
+function missingActionHandler(context: UIActionContext): SytuiAppError {
+  return new SytuiAppError({
+    code: "SYTUI_APP_ACTION_HANDLER_MISSING",
+    message: `no action handler is registered for ${context.commandId}`,
+    remedy: 'register the command in actions or set actionPolicy to "allow-unmanaged"',
+    cause: context.commandId,
+  });
+}
+
+function inputFailure(expected: string, received: string, remedy: string): SytuiAppError {
+  return new SytuiAppError({
+    code: "SYTUI_APP_INPUT_FAILURE",
+    message: received,
+    remedy,
+    cause: `expected ${expected}; received ${received}`,
+  });
 }

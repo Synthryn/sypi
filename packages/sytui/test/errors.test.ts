@@ -16,10 +16,11 @@ describe("sytui public errors", () => {
       code: "SYTUI_APP_FAILURE",
       message: "the source failed to render",
       remedy: "fix the source render callback",
+      cause: "private host details",
       redacted: true,
     });
     expect(Object.isFrozen(error)).toBe(true);
-    expect(Object.hasOwn(error, "cause")).toBe(false);
+    expect(Object.hasOwn(error, "cause")).toBe(true);
     expect(isSytuiError(error)).toBe(true);
 
     const serialized: unknown = JSON.parse(JSON.stringify(error));
@@ -27,6 +28,7 @@ describe("sytui public errors", () => {
       code: "SYTUI_APP_FAILURE",
       message: "the source failed to render",
       remedy: "fix the source render callback",
+      cause: "private host details",
       redacted: true,
     });
     expect(isSytuiError(serialized)).toBe(true);

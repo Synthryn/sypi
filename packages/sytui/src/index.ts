@@ -6,7 +6,6 @@ import {
   DEFAULT_TERMINAL_DIMENSIONS,
   parseTerminalDimensions,
   readStreamDimensions,
-  TerminalAppError,
   type InputInteractionHostOptions,
   type NodeHostReadReceipt,
   type InputInteractionArtifactSnapshot,
@@ -22,6 +21,7 @@ import {
   synchronizeBoundInputFocus,
   validateInputBindings,
   type SytuiActionHandlers,
+  type SytuiActionPolicy,
   type SytuiInputBinding,
 } from "./input-binding.ts";
 import {
@@ -32,6 +32,8 @@ import {
   hasInterrupt,
   installInterruptHandlers,
 } from "./app-lifecycle.ts";
+import { adaptPublicApp, adaptPublicFailure } from "./error-boundary.ts";
+import { SytuiAppError } from "./errors.ts";
 
 export type * from "./public-types.ts";
 
@@ -43,7 +45,7 @@ export {
   type SytuiError,
 } from "./errors.ts";
 
-export type { SytuiActionHandlers, SytuiInputBinding } from "./input-binding.ts";
+export type { SytuiActionHandlers, SytuiActionPolicy, SytuiInputBinding } from "./input-binding.ts";
 
 const DEFAULT_VIEWPORT = DEFAULT_TERMINAL_DIMENSIONS;
 declare const SYTUI_APP_STATE: unique symbol;
@@ -360,6 +362,8 @@ export interface SytuiAppOptions<State> {
   readonly interactionOptions?: SytuiInteractionOptions;
   /** Semantic command handlers shared by keyboard and pointer routes. */
   readonly actions?: SytuiActionHandlers;
+  /** Missing action handlers fail by default; opt in to unmanaged commands. */
+  readonly actionPolicy?: SytuiActionPolicy;
   /** Optional controller bridge for the focused public `<Input>`. */
   readonly inputBinding?: SytuiInputBinding;
   /** Multiple independently-owned public inputs keyed by numeric scene node ID. */
@@ -409,7 +413,10 @@ export interface SytuiAppSourceOptions<State> {
 
 /** A source with a small, synchronous state update surface for app code. */
 export interface SytuiAppSource<State> extends PublicTypes.AppSource<State> {
-  setState(next: State | ((current: State) => State)): void;
+  /** Replace the snapshot, including when the snapshot itself is callable. */
+  setState(next: State): void;
+  /** Derive a replacement snapshot from the current value. */
+  updateState(updater: (current: State) => State): void;
 }
 
 /** A static element or a viewport-aware element factory. */
@@ -441,13 +448,18 @@ export function createAppSource<State>(
         listeners.delete(listener);
       };
     },
-    setState: (next: State | ((current: State) => State)): void => {
+    setState: (next: State): void => {
       if (disposed) return;
-      const nextState = isStateUpdater(next) ? next(state) : next;
+      if (Object.is(next, state)) return;
+      state = next;
+      notify();
+    },
+    updateState: (updater: (current: State) => State): void => {
+      if (disposed) return;
+      const nextState = updater(state);
       if (Object.is(nextState, state)) return;
       state = nextState;
-      const pendingListeners = new Set<() => void>(listeners);
-      for (const listener of pendingListeners) listener();
+      notify();
     },
     dispose: (): void => {
       if (disposed) return;
@@ -455,13 +467,13 @@ export function createAppSource<State>(
       listeners.clear();
     },
   };
-  return Object.freeze(source);
-}
 
-function isStateUpdater<State>(
-  value: State | ((current: State) => State),
-): value is (current: State) => State {
-  return typeof value === "function";
+  function notify(): void {
+    const pendingListeners = new Set<() => void>(listeners);
+    for (const listener of pendingListeners) listener();
+  }
+
+  return Object.freeze(source);
 }
 
 /**
@@ -502,135 +514,145 @@ function createSytuiRenderRootWithProvider(
   const sessionGeneration = options.sessionGeneration ?? 1n;
   let revision = 0n;
   return (root, context) => {
-    const nextRevision = revision + 1n;
-    const viewport = context.interaction.viewport ?? defaultViewport;
-    // Keep theme data on the canonical JSX options; the facade owns no
-    // duplicate glyph or scene-rendering pipeline.
-    const renderOptions: InternalSceneRenderOptions = {
-      baseRevision: revision === 0n ? null : revision,
-      focusedNodeId: context.interaction.focusedNodeId,
-      revision: nextRevision,
-      sessionGeneration,
-      theme: options.theme,
-      themeProfileHash: options.themeProfileHash,
-      styleEnvironment: styleEnvironment(),
-      unicodeProfile: options.unicodeProfile,
-      viewport,
-    };
-    const rendered = renderElement(root, renderOptions);
-    if (!rendered.ok) {
-      throw new TerminalAppError(
-        "SYTUI_APP_RENDER_FAILURE",
-        "a PublicTypes.UIElement tree that renders to a valid CellFrame",
-        rendered.error.code,
-        rendered.error.remedy,
-      );
+    try {
+      const nextRevision = revision + 1n;
+      const viewport = context.interaction.viewport ?? defaultViewport;
+      // Keep theme data on the canonical JSX options; the facade owns no
+      // duplicate glyph or scene-rendering pipeline.
+      const renderOptions: InternalSceneRenderOptions = {
+        baseRevision: revision === 0n ? null : revision,
+        focusedNodeId: context.interaction.focusedNodeId,
+        revision: nextRevision,
+        sessionGeneration,
+        theme: options.theme,
+        themeProfileHash: options.themeProfileHash,
+        styleEnvironment: styleEnvironment(),
+        unicodeProfile: options.unicodeProfile,
+        viewport,
+      };
+      const rendered = renderElement(root, renderOptions);
+      if (!rendered.ok) {
+        throw new SytuiAppError({
+          code: "SYTUI_APP_RENDER_FAILURE",
+          message: rendered.error.code,
+          remedy: rendered.error.remedy,
+          cause: rendered.error.received.join(", "),
+        });
+      }
+      revision = nextRevision;
+      return Object.freeze({
+        artifacts: createInputInteractionArtifactSnapshot(rendered.value.result),
+        frame: rendered.value.cellFrame,
+      });
+    } catch (cause: unknown) {
+      throw adaptPublicFailure(cause);
     }
-    revision = nextRevision;
-    return Object.freeze({
-      artifacts: createInputInteractionArtifactSnapshot(rendered.value.result),
-      frame: rendered.value.cellFrame,
-    });
   };
 }
 
 /** Create a source-backed app using SyTUI's canonical Node host and renderer. */
 export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp<State> {
-  const {
-    actions,
-    inputBinding,
-    inputBindings: configuredInputBindings,
-    render,
-    source,
-    styleEnvironment,
-    theme,
-  } = options;
-  const { environment, input, interrupts, onRead, output, rawMode, resourceProfile, surfaceId } =
-    options.advanced ?? {};
-  const inputBindings = normalizeInputBindings(inputBinding, configuredInputBindings);
-  let latestArtifacts: InputInteractionArtifactSnapshot | null = null;
-  const renderParts = splitRenderOptions(render);
-  const requestedStyleEnvironment = mergeStyleEnvironments(
-    styleEnvironment,
-    renderParts.styleEnvironment,
-  );
-  const requestedTheme = renderParts.options.theme ?? theme;
-  const canonicalRenderOptions: SytuiRenderOptions =
-    requestedTheme === undefined
-      ? renderParts.options
-      : Object.freeze({ ...renderParts.options, theme: requestedTheme });
-  let resolvedStyleEnvironment: Readonly<PublicTypes.StyleEnvironment> | undefined;
-  const canonicalRenderRoot = createSytuiRenderRootWithProvider(
-    canonicalRenderOptions,
-    () => resolvedStyleEnvironment,
-  );
-  const renderRoot: SytuiRenderRoot = (root, context) => {
-    const renderedOutput = canonicalRenderRoot(root, context);
-    const artifacts = renderedOutput.artifacts ?? null;
-    validateInputBindings(inputBindings, artifacts);
-    return Object.freeze({
-      ...renderedOutput,
-      onCommit: (): void => {
-        latestArtifacts = renderedOutput.artifacts ?? latestArtifacts;
-        if (artifacts !== null) {
-          if (inputBindings.length > 0) {
-            synchronizeBoundInputFocus(
-              inputBindings,
-              artifacts,
-              currentInteraction?.snapshot.focusedNodeId ?? null,
-            );
+  try {
+    const {
+      actionPolicy,
+      actions,
+      inputBinding,
+      inputBindings: configuredInputBindings,
+      render,
+      source,
+      styleEnvironment,
+      theme,
+    } = options;
+    const { environment, input, interrupts, onRead, output, rawMode, resourceProfile, surfaceId } =
+      options.advanced ?? {};
+    const inputBindings = normalizeInputBindings(inputBinding, configuredInputBindings);
+    let latestArtifacts: InputInteractionArtifactSnapshot | null = null;
+    const renderParts = splitRenderOptions(render);
+    const requestedStyleEnvironment = mergeStyleEnvironments(
+      styleEnvironment,
+      renderParts.styleEnvironment,
+    );
+    const requestedTheme = renderParts.options.theme ?? theme;
+    const canonicalRenderOptions: SytuiRenderOptions =
+      requestedTheme === undefined
+        ? renderParts.options
+        : Object.freeze({ ...renderParts.options, theme: requestedTheme });
+    let resolvedStyleEnvironment: Readonly<PublicTypes.StyleEnvironment> | undefined;
+    const canonicalRenderRoot = createSytuiRenderRootWithProvider(
+      canonicalRenderOptions,
+      () => resolvedStyleEnvironment,
+    );
+    const renderRoot: SytuiRenderRoot = (root, context) => {
+      const renderedOutput = canonicalRenderRoot(root, context);
+      const artifacts = renderedOutput.artifacts ?? null;
+      validateInputBindings(inputBindings, artifacts);
+      return Object.freeze({
+        ...renderedOutput,
+        onCommit: (): void => {
+          latestArtifacts = renderedOutput.artifacts ?? latestArtifacts;
+          if (artifacts !== null) {
+            if (inputBindings.length > 0) {
+              synchronizeBoundInputFocus(
+                inputBindings,
+                artifacts,
+                currentInteraction?.snapshot.focusedNodeId ?? null,
+              );
+            }
           }
-        }
-        renderedOutput.onCommit?.();
-      },
+          renderedOutput.onCommit?.();
+        },
+      });
+    };
+    let currentInteraction: ReturnType<typeof createFacadeInteractionHost> | undefined;
+    const existingInteractionOptions = materializeInteractionOptions(options.interactionOptions);
+    const interactionOptions = createActionInteractionOptions(
+      existingInteractionOptions,
+      actions,
+      actionPolicy,
+      inputBindings,
+      () => latestArtifacts,
+      () => currentInteraction?.snapshot.focusedNodeId ?? null,
+    );
+    const dimensions = initialViewport(options, render);
+    const publicInteraction = createFacadeInteractionHost(
+      { ...existingInteractionOptions, ...interactionOptions },
+      dimensions,
+    );
+    const interactionSurface = createSytuiInteractionSurface(publicInteraction);
+    currentInteraction = publicInteraction;
+    let app: SytuiApp<State> | null = null;
+    const closeOnInterrupt = createInterruptCloser(() => app?.close());
+    const read =
+      interrupts?.enabled === false && onRead === undefined
+        ? undefined
+        : (receipt: NodeHostReadReceipt): void => {
+            if (interrupts?.enabled !== false && hasInterrupt(receipt.events)) {
+              closeOnInterrupt();
+            }
+            onRead?.(receipt);
+          };
+    const assembled = createNodeTerminalApp({
+      ...(environment === undefined ? {} : { environment }),
+      dimensions,
+      ...(input === undefined ? {} : { input }),
+      ...(read === undefined ? {} : { onRead: read }),
+      ...(output === undefined ? {} : { output }),
+      ...(rawMode === undefined ? {} : { rawMode }),
+      ...(surfaceId === undefined ? {} : { surfaceId }),
+      interaction: publicInteraction,
+      renderRoot,
+      resourceProfile: resourceProfile ?? DEFAULT_RESOURCE_PROFILE,
+      source,
+      ...(requestedStyleEnvironment === undefined
+        ? {}
+        : { styleEnvironment: requestedStyleEnvironment }),
     });
-  };
-  let currentInteraction: ReturnType<typeof createFacadeInteractionHost> | undefined;
-  const existingInteractionOptions = materializeInteractionOptions(options.interactionOptions);
-  const interactionOptions = createActionInteractionOptions(
-    existingInteractionOptions,
-    actions,
-    inputBindings,
-    () => latestArtifacts,
-    () => currentInteraction?.snapshot.focusedNodeId ?? null,
-  );
-  const dimensions = initialViewport(options, render);
-  const publicInteraction = createFacadeInteractionHost(
-    { ...existingInteractionOptions, ...interactionOptions },
-    dimensions,
-  );
-  const interactionSurface = createSytuiInteractionSurface(publicInteraction);
-  currentInteraction = publicInteraction;
-  let app: SytuiApp<State> | null = null;
-  const closeOnInterrupt = createInterruptCloser(() => app?.close());
-  const read =
-    interrupts?.enabled === false && onRead === undefined
-      ? undefined
-      : (receipt: NodeHostReadReceipt): void => {
-          if (interrupts?.enabled !== false && hasInterrupt(receipt.events)) {
-            closeOnInterrupt();
-          }
-          onRead?.(receipt);
-        };
-  const assembled = createNodeTerminalApp({
-    ...(environment === undefined ? {} : { environment }),
-    dimensions,
-    ...(input === undefined ? {} : { input }),
-    ...(read === undefined ? {} : { onRead: read }),
-    ...(output === undefined ? {} : { output }),
-    ...(rawMode === undefined ? {} : { rawMode }),
-    ...(surfaceId === undefined ? {} : { surfaceId }),
-    interaction: publicInteraction,
-    renderRoot,
-    resourceProfile: resourceProfile ?? DEFAULT_RESOURCE_PROFILE,
-    source,
-    ...(requestedStyleEnvironment === undefined
-      ? {}
-      : { styleEnvironment: requestedStyleEnvironment }),
-  });
-  resolvedStyleEnvironment = assembled.app.styleEnvironment;
-  app = exposeLifecycle(assembled.app, interactionSurface);
-  return app;
+    resolvedStyleEnvironment = assembled.app.styleEnvironment;
+    app = exposeLifecycle(assembled.app, interactionSurface);
+    return adaptPublicApp(app);
+  } catch (cause: unknown) {
+    throw adaptPublicFailure(cause);
+  }
 }
 
 /** Run a source-backed app until the canonical host returns its receipt. */
@@ -671,14 +693,13 @@ export async function runSytuiApp<State>(
     }
   }
   if (outcome === null) {
-    throw new TerminalAppError(
-      "SYTUI_APP_INVALID_STATE",
-      "a completed high-level application run",
-      "an empty run outcome",
-      "retry the application run",
-    );
+    throw new SytuiAppError({
+      code: "SYTUI_APP_INVALID_STATE",
+      message: "an empty run outcome",
+      remedy: "retry the application run",
+    });
   }
-  if (outcome.kind === "rejected") throw outcome.cause;
+  if (outcome.kind === "rejected") throw adaptPublicFailure(outcome.cause);
   return outcome.value;
 }
 

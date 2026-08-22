@@ -8,6 +8,8 @@ export interface SytuiError {
   readonly code: string;
   readonly message: string;
   readonly remedy: string;
+  /** A bounded, redacted description of the originating failure when known. */
+  readonly cause?: string;
   readonly redacted: true;
 }
 
@@ -16,20 +18,21 @@ export interface SytuiAppErrorOptions {
   readonly code: string;
   readonly message: string;
   readonly remedy?: string;
-  /** Accepted for wrapping callers' failures; it is never retained or exposed. */
+  /** A failure description that is sanitized before it crosses the facade. */
   readonly cause?: unknown;
 }
 
 /**
  * A bounded, credential-redacted error owned by the public facade.
  *
- * The optional cause is deliberately not stored. Host-specific errors and
- * their diagnostic context are implementation details, not an application
- * contract.
+ * Host-specific errors and their diagnostic context are implementation
+ * details. When a cause is supplied, only a bounded diagnostic string crosses
+ * the facade; the original object is never retained.
  */
 export class SytuiAppError extends Error implements SytuiError {
   readonly code: string;
   readonly remedy: string;
+  readonly cause?: string;
   readonly redacted = true as const;
 
   constructor(options: SytuiAppErrorOptions);
@@ -50,10 +53,20 @@ export class SytuiAppError extends Error implements SytuiError {
       input.remedy ?? DEFAULT_ERROR_REMEDY,
       DEFAULT_ERROR_REMEDY,
     );
+    const safeCause =
+      input.cause === undefined ? undefined : sanitizeCause(input.cause, "unknown failure cause");
     super(safeMessage);
     this.name = "SytuiAppError";
     this.code = safeCode;
     this.remedy = safeRemedy;
+    if (safeCause !== undefined) {
+      Object.defineProperty(this, "cause", {
+        configurable: false,
+        enumerable: true,
+        value: safeCause,
+        writable: false,
+      });
+    }
     Object.freeze(this);
   }
 
@@ -63,6 +76,7 @@ export class SytuiAppError extends Error implements SytuiError {
       code: this.code,
       message: this.message,
       remedy: this.remedy,
+      ...(this.cause === undefined ? {} : { cause: this.cause }),
       redacted: true as const,
     });
   }
@@ -76,7 +90,8 @@ export function isSytuiError(value: unknown): value is SytuiError {
     value.redacted === true &&
     isSafeCode(value.code) &&
     isSafeDiagnostic(value.message) &&
-    isSafeDiagnostic(value.remedy)
+    isSafeDiagnostic(value.remedy) &&
+    (value.cause === undefined || isSafeDiagnostic(value.cause))
   );
 }
 
@@ -126,6 +141,15 @@ function sanitizeDiagnostic(value: string, fallback: string): string {
   if (SECRET_PATTERN.test(sanitized)) return "<redacted>";
   if (sanitized.length > MAX_ERROR_TEXT_LENGTH) return `<text:length=${value.length}>`;
   return sanitized;
+}
+
+function sanitizeCause(value: unknown, fallback: string): string {
+  if (typeof value === "string") return sanitizeDiagnostic(value, fallback);
+  if (value instanceof Error) return sanitizeDiagnostic(value.message, fallback);
+  if (isRecord(value) && typeof value.message === "string") {
+    return sanitizeDiagnostic(value.message, fallback);
+  }
+  return fallback;
 }
 
 function replaceTerminalControls(value: string): string {

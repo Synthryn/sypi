@@ -449,7 +449,7 @@ describe("sytui public facade", () => {
     });
 
     source.setState({ count: 1 });
-    source.setState((state) => ({ count: state.count + 1 }));
+    source.updateState((state) => ({ count: state.count + 1 }));
     expect(source.getSnapshot()).toEqual({ count: 2 });
     expect(notifications).toBe(2);
 

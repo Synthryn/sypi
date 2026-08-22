@@ -10,6 +10,7 @@ import {
 } from "@sytui/host-node";
 import { renderElement, type UIActionContext, type UIElement } from "@sytui/jsx";
 
+import { isSytuiError, type SytuiError } from "../src/errors.ts";
 import { createActionInteractionOptions, type SytuiInputBinding } from "../src/input-binding.ts";
 
 function artifactsFor(element: UIElement): InputInteractionArtifactSnapshot {
@@ -32,6 +33,7 @@ function bridge(
   artifacts: InputInteractionArtifactSnapshot,
 ): NonNullable<ReturnType<typeof createActionInteractionOptions>>["onKey"] {
   const options = createActionInteractionOptions(
+    undefined,
     undefined,
     undefined,
     [binding],
@@ -68,6 +70,11 @@ function requireAsyncTextHandler(
   const handler = options?.onTextAsync;
   if (handler === undefined) throw new Error("async input text bridge unavailable");
   return handler;
+}
+
+function requireSytuiError(value: unknown): SytuiError {
+  if (!isSytuiError(value)) throw new Error("expected a public SyTUI error");
+  return value;
 }
 
 describe("public input keyboard bridge", () => {
@@ -143,6 +150,7 @@ describe("public input keyboard bridge", () => {
           return false;
         },
       },
+      undefined,
       undefined,
       [{ nodeId: 4n, controller }],
       () => artifacts,
@@ -220,6 +228,7 @@ describe("public input keyboard bridge", () => {
         onTextAsync: () => Promise.resolve(false),
       },
       undefined,
+      undefined,
       [
         { nodeId: 7n, controller: first },
         { nodeId: 8n, controller: second },
@@ -249,6 +258,7 @@ describe("public input keyboard bridge", () => {
     const options = createActionInteractionOptions(
       undefined,
       { probe: (context) => contexts.push(context) },
+      undefined,
       [],
       () => null,
       () => null,
@@ -296,5 +306,47 @@ describe("public input keyboard bridge", () => {
         nodeId: "1",
       },
     ]);
+  });
+
+  it("fails missing action handlers unless unmanaged commands are opted in", async () => {
+    const options = createActionInteractionOptions(
+      undefined,
+      {},
+      undefined,
+      [],
+      () => null,
+      () => null,
+    );
+    const handler = requireActionCommandHandler(options);
+    const invocation = {
+      actionId: "9",
+      arguments: {},
+      button: undefined,
+      commandId: "document.save",
+      gesture: undefined,
+      inputRoute: "keyboard" as const,
+      key: "s",
+      modifiers: ["control"] as const,
+      sequence: [{ key: "s", modifiers: ["control"] as const }],
+      targetId: 1n,
+    };
+
+    const failure = await handler(invocation).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    const publicFailure = requireSytuiError(failure);
+    expect(publicFailure.code).toBe("SYTUI_APP_ACTION_HANDLER_MISSING");
+    expect(publicFailure.remedy).toContain("allow-unmanaged");
+    expect(publicFailure.cause).toBe("document.save");
+    const unmanaged = createActionInteractionOptions(
+      undefined,
+      {},
+      "allow-unmanaged",
+      [],
+      () => null,
+      () => null,
+    );
+    await expect(requireActionCommandHandler(unmanaged)(invocation)).resolves.toBeUndefined();
   });
 });
