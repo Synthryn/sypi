@@ -8,6 +8,8 @@ import test from "node:test";
 
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PACKAGES_ROOT = resolve(PACKAGE_ROOT, "..");
+const REPOSITORY_ROOT = resolve(PACKAGE_ROOT, "../..");
+const CI_WORKFLOW = join(REPOSITORY_ROOT, ".github/workflows/ci.yml");
 const NPM_COMMAND = process.platform === "win32" ? "npm.cmd" : "npm";
 const TAR_COMMAND = process.platform === "win32" ? "tar.exe" : "tar";
 const NODE_ENGINE = ">=22 <25";
@@ -50,7 +52,7 @@ test("keeps the private package set on one release metadata contract", () => {
   const manifests = packageManifests();
 
   assert.equal(metadata.schemaVersion, 1);
-  assert.equal(metadata.currentChannel, "alpha");
+  assert.equal(metadata.currentChannel, "incubation-alpha");
   assert.deepEqual(metadata.packageSet.packageNames, EXPECTED_PACKAGE_NAMES);
   assert.equal(metadata.packageSet.version, "0.0.0");
   assert.equal(metadata.packageSet.private, true);
@@ -71,35 +73,41 @@ test("keeps the private package set on one release metadata contract", () => {
   }
 });
 
-test("documents version, deprecation, and migration policy for each channel", () => {
+test("documents the current incubation-alpha contract", () => {
   const metadata = readJson(join(PACKAGE_ROOT, "release-metadata.json"));
 
+  assert.deepEqual(metadata.runtimeEvidence, {
+    node: {
+      versions: ["22.x", "24.x"],
+      required: true,
+      workflow: ".github/workflows/ci.yml",
+      job: "sytui",
+    },
+  });
   assert.deepEqual(metadata.contract, {
     id: "sytui.core",
     revision: "0.3",
     migrationKey: "contract-major-minor",
   });
-  assert.deepEqual(metadata.channels.alpha, {
-    versionPattern: "0.x.y",
+  assert.deepEqual(Object.keys(metadata.channels), ["incubation-alpha"]);
+  assert.deepEqual(metadata.channels["incubation-alpha"], {
+    version: "0.0.0",
     publication: "private-only",
-    breakingChanges: "minor",
+    releaseAuthorization: "not-authorized",
+    breakingChanges: "allowed-with-notice",
     deprecation: "document-before-removal",
     migration: "contract-major-minor",
   });
-  assert.deepEqual(metadata.channels.beta, {
-    versionPattern: "0.x.y-beta.N",
-    publication: "private-only",
-    breakingChanges: "minor",
-    deprecation: "document-before-removal",
-    migration: "contract-major-minor",
-  });
-  assert.deepEqual(metadata.channels.stable, {
-    versionPattern: "1.x.y",
-    publication: "stable-gate-only",
-    breakingChanges: "major",
-    deprecation: "one-minor-before-removal",
-    migration: "contract-major-minor",
-  });
+});
+
+test("requires Node 22 and Node 24 evidence cells in SyTUI CI", () => {
+  const workflow = readFileSync(CI_WORKFLOW, "utf8");
+  const sytuiJob = workflow.match(/\n  sytui:\n([\s\S]*?)\n  model_catalog:\n/u)?.[1];
+
+  assert.equal(typeof sytuiJob, "string");
+  assert.match(sytuiJob, /node-version: \["22\.x", "24\.x"\]/u);
+  assert.match(sytuiJob, /node-version: \$\{\{ matrix\.node-version \}\}/u);
+  assert.doesNotMatch(sytuiJob, /acceptance:natives|\brust\b|\bgo\b|\bwasm\b/u);
 });
 
 test("preserves release metadata in the packed manifest without publishing it", () => {

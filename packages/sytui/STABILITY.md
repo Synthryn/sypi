@@ -42,11 +42,12 @@ are semver-stable or ready for an unpinned public install.
 
 ## Runtime baseline
 
-- **Node:** Node 22 and Node 24 LTS are the first supported validation
-  baselines. Other versions may work, but are unsupported until tested.
+- **Node:** Node 22 and Node 24 LTS are the required validation baselines. The
+  release metadata declares both evidence cells, and the SyTUI CI job runs the
+  same gate on each. Other versions may work, but are unsupported until
+  separately tested.
 - **Package policy:** every SyTUI manifest enforces `engines.node` as
-  `>=22 <25`. Node 22 is the local validation baseline; Node 24 still requires
-  an external validation run before it can be reported as tested.
+  `>=22 <25`.
 - **Runtime shape:** TypeScript/Node only. Rust, Go, Wasm, native acceleration,
   and a native accessibility library are not requirements for the core path.
 - **Authoring:** TSX uses `jsxImportSource: "@sytui/jsx"`; the native JSX
@@ -112,45 +113,43 @@ state directory for core rendering.
   revision, not the package patch number.
 - Import package roots only. Internal source paths, workspace links, and
   repository `dist` directories are not consumer contracts.
-- Stable-candidate packages must be versioned and pinned in lockstep when they
-  leave incubation. Adapter compatibility ranges remain separate from the
-  core contract.
+- If a future release is separately authorized, its packages must be versioned
+  and pinned in lockstep when they leave incubation. Adapter compatibility
+  ranges remain separate from the core contract.
 - Unknown critical features refuse with a typed remedy. Unknown optional
   capabilities remain explicit and are never silently treated as enabled.
 - The packed-consumer check must pass from clean tarballs with no registry,
   network, credentials, lifecycle scripts, or workspace links.
 
-## Release, deprecation, and migration policy
+## Current release contract
 
 The machine-readable baseline is `release-metadata.json`. It is repository
 metadata and is intentionally excluded from package `files` allowlists while
-the package set remains private. The current package manifests stay at
-`0.0.0` and `private: true`; this is an incubation safeguard, not a claim that
-the packages are ready to publish.
+the package set remains private. The current package manifests stay at `0.0.0`
+and `private: true`; this is an incubation safeguard, not a claim that the
+packages are ready to publish.
 
-- **Alpha:** once a versioned alpha line is authorized, use `0.x.y`. Compatible
-  fixes increment the patch; planned API or contract changes increment the
-  minor. All internal SyTUI packages use the same exact version.
-- **Beta:** use `0.x.y-beta.N` for private candidate builds. The `0.x` minor
-  still identifies a potentially breaking API line, while `N` identifies a
-  candidate rebuild. Beta packages remain private until the stable gate and
-  extraction review pass.
-- **Stable:** the first public line is `1.x.y` after the stable release gate.
-  SemVer then applies: major is breaking, minor is additive, and patch is a
-  compatible fix. Internal packages remain exact-version peers; framework
-  adapters publish a separate compatibility range.
-- **Deprecation:** announce a replacement, removal target, and migration note
-  in release notes before removal. Keep a deprecated API for at least one
-  compatible minor in a stable line; alpha and beta may shorten that window
-  only for a documented security or terminal-safety issue.
+- **Current channel:** `incubation-alpha` only. It is a private,
+  controlled-consumer state with no public registry artifact or release
+  authorization.
+- **Versioning:** the package set remains `0.0.0` until a separate release
+  decision authorizes a versioned line. Internal SyTUI packages must continue
+  to use the same exact version and exact internal dependency pins.
+- **Change policy:** the `0.x` API is not stabilized. Breaking changes are
+  allowed with a migration note; deprecations document the replacement and
+  removal target before removal.
 - **Migration:** branch migration logic on the `sytui.core` contract
   `major.minor` revision and on-disk revision integers, never on a package
   patch or build number. Required unknown revisions refuse with a remedy;
   optional capabilities remain explicit and may degrade.
+- **Promotion:** beta and stable are future proposals, not current channels or
+  publication promises. Each would require a new metadata revision, fresh
+  evidence, and an explicit release decision before any version or publication
+  change.
 
-The release gate must verify that the package set is still private, all
-internal pins are exact, and the Node engine range remains `>=22 <25` before
-any version or publication change.
+The release checks must verify that the package set remains private, all
+internal pins are exact, the Node engine range remains `>=22 <25`, and both
+Node 22 and Node 24 evidence cells are declared before considering promotion.
 
 ## Build, install, and run
 

@@ -164,13 +164,17 @@ jobs:
           SYPI_CODING_AGENT_DIR: ${{ runner.temp }}/sypi-state
 
   sytui:
-    name: sytui check
+    name: sytui check (Node ${{ matrix.node-version }})
     needs: scope
     if: needs.scope.outputs.model_catalog_only != 'true'
     runs-on: ubuntu-latest
     # The bounded developer gate runs on every PR and protected-branch push.
     # The exhaustive SyTUI release lab remains in its scheduled workflow.
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ["22.x", "24.x"]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -178,7 +182,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version: ${{ matrix.node-version }}
           cache: npm
       # SyTUI runs credentialless and networkless after dependency setup; skip
       # lifecycle hooks so installation cannot execute repository code first.

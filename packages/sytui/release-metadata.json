@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "currentChannel": "alpha",
+  "currentChannel": "incubation-alpha",
   "packageSet": {
     "version": "0.0.0",
     "private": true,
@@ -28,26 +28,21 @@
     "revision": "0.3",
     "migrationKey": "contract-major-minor"
   },
+  "runtimeEvidence": {
+    "node": {
+      "versions": ["22.x", "24.x"],
+      "required": true,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "sytui"
+    }
+  },
   "channels": {
-    "alpha": {
-      "versionPattern": "0.x.y",
+    "incubation-alpha": {
+      "version": "0.0.0",
       "publication": "private-only",
-      "breakingChanges": "minor",
+      "releaseAuthorization": "not-authorized",
+      "breakingChanges": "allowed-with-notice",
       "deprecation": "document-before-removal",
-      "migration": "contract-major-minor"
-    },
-    "beta": {
-      "versionPattern": "0.x.y-beta.N",
-      "publication": "private-only",
-      "breakingChanges": "minor",
-      "deprecation": "document-before-removal",
-      "migration": "contract-major-minor"
-    },
-    "stable": {
-      "versionPattern": "1.x.y",
-      "publication": "stable-gate-only",
-      "breakingChanges": "major",
-      "deprecation": "one-minor-before-removal",
       "migration": "contract-major-minor"
     }
   }

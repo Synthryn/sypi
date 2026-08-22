@@ -69,7 +69,7 @@ defaults:
     shell: bash
 
 env:
-  NODE_VERSION: "26.7.0"
+  NODE_VERSION: "22.x"
   # The runner may install repository dependencies, but the evaluated SyTUI
   # process cannot use credentials or network access. Git prompts are also
   # disabled so an accidental dependency fetch fails instead of hanging.
