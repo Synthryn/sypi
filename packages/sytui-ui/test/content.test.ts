@@ -63,28 +63,22 @@ describe("SyTUI content surfaces", () => {
     expect(controller.snapshot.metrics.parsedChunks).toBe(source.length);
   });
 
-  it("treats source revisions as bounded replacements", () => {
+  it("fast-forwards append-only source revisions without reparsing the prefix", () => {
     const controller = new MarkdownController();
     controller.setSource("first line\n");
-    controller.setSource("second line\n");
+    const parsedBeforeAppend = controller.snapshot.metrics.parsedCharacters;
 
-    expect(controller.snapshot.blocks.map((block) => block.source)).toEqual(["second line"]);
+    controller.setSource("first line\nsecond line\n");
+
     expect(controller.snapshot.metrics.parsedCharacters).toBe("first line\nsecond line\n".length);
-    expect(controller.snapshot.metrics.resets).toBe(1);
-  });
-
-  it("retains append-only chunk revisions when the array identity is stable", () => {
-    const controller = new MarkdownController();
-    const chunks: string[] = ["first"];
-
-    Markdown({ controller, chunks });
-    chunks.push(" line\n");
-    const surface = Markdown({ controller, chunks });
-
-    expect(controller.snapshot.blocks.map((block) => block.source)).toEqual(["first line"]);
-    expect(controller.snapshot.metrics.parsedCharacters).toBe("first line\n".length);
+    expect(controller.snapshot.metrics.parsedCharacters - parsedBeforeAppend).toBe(
+      "second line\n".length,
+    );
     expect(controller.snapshot.metrics.resets).toBe(0);
-    expect(textOf(surface)).toContain("first line");
+    expect(controller.snapshot.blocks.map((block) => block.source)).toEqual([
+      "first line",
+      "second line",
+    ]);
   });
 
   it("keeps fenced code bounded and semantically named", () => {

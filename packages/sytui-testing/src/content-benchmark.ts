@@ -179,16 +179,14 @@ function renderMarkdownStream(
   phases: Record<SceneRenderStage, number>,
 ): MarkdownStreamExecution {
   const controller = new MarkdownController();
-  const revisions: string[] = [];
   let value: RenderedElement | undefined;
   let passes = 0;
   for (let index = 0; index < chunks.length; index += 1) {
     const chunk = chunks[index];
     if (chunk === undefined) continue;
-    revisions.push(chunk);
-    const element = Markdown({ controller, chunks: revisions, label, streaming });
+    controller.append(chunk);
     if (index === 0 || index === chunks.length - 1) {
-      value = renderMarkdown(element, nowMicros, phases);
+      value = renderMarkdown(Markdown({ controller, label, streaming }), nowMicros, phases);
       passes += 1;
     }
   }

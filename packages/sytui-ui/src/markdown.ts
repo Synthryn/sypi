@@ -16,9 +16,9 @@ export const MAX_CODE_BLOCK_LINES = 4_096;
 export const MAX_MARKDOWN_LABEL_LENGTH = 4_096;
 
 export interface MarkdownProps extends UICommonProps {
-  /** Complete text for a replacement revision; use a controller's append API for streams. */
+  /** Complete text at the current stream revision. Chunks are an equivalent input. */
   readonly source?: string;
-  /** Append-only chunks; reuse the array identity with a controller for incremental revisions. */
+  /** Ordered chunks used by streaming callers; no chunk is parsed twice. */
   readonly chunks?: readonly string[];
   /** App-local retained parser for append-only streaming revisions. */
   readonly controller?: MarkdownController;
@@ -155,8 +155,6 @@ export class MarkdownController {
   private parsedChunksValue = 0;
   private resetsValue = 0;
   private snapshotValue: MarkdownControllerSnapshot | undefined;
-  private chunksInputValue: readonly string[] | undefined;
-  private consumedChunksValue = 0;
 
   get snapshot(): MarkdownControllerSnapshot {
     if (this.snapshotValue !== undefined) return this.snapshotValue;
@@ -182,14 +180,12 @@ export class MarkdownController {
   /** Add one chunk without reparsing any earlier chunk. */
   append(chunk: string): MarkdownControllerSnapshot {
     if (typeof chunk !== "string") throw new TypeError("markdown chunk must be a string");
-    this.clearChunkInput();
     this.appendInternal(chunk);
     return this.snapshot;
   }
 
   /** Add a burst of chunks and publish one resulting snapshot. */
   appendMany(chunks: readonly string[]): MarkdownControllerSnapshot {
-    this.clearChunkInput();
     for (const chunk of chunks) {
       if (typeof chunk !== "string") throw new TypeError("markdown chunk must be a string");
       this.appendInternal(chunk);
@@ -197,39 +193,30 @@ export class MarkdownController {
     return this.snapshot;
   }
 
-  /** Replace the current input. Use append or appendMany for streaming text. */
+  /**
+   * Replace the current input, using the append-only fast path when the new
+   * source extends the current source. A changed prefix starts a fresh parse.
+   */
   setSource(source: string): MarkdownControllerSnapshot {
     if (typeof source !== "string") throw new TypeError("markdown source must be a string");
     const bounded = source.slice(0, MAX_MARKDOWN_SOURCE_LENGTH);
-    this.clearChunkInput();
     if (bounded === this.sourceValue) return this.snapshot;
-    this.replaceInput();
+    if (bounded.startsWith(this.sourceValue)) {
+      this.appendInternal(bounded.slice(this.sourceValue.length));
+      return this.snapshot;
+    }
+    this.resetInternal();
     this.appendInternal(bounded);
     return this.snapshot;
   }
 
   /**
-   * Consume an append-only chunk list. Reuse the same array identity as it
-   * grows; replacing the array starts a bounded replacement parse.
+   * Consume an append-only chunk list. This permits a component to pass its
+   * growing `chunks` prop on every revision without reparsing the prefix.
    */
   setChunks(chunks: readonly string[]): MarkdownControllerSnapshot {
-    if (chunks === this.chunksInputValue) {
-      if (chunks.length < this.consumedChunksValue) {
-        this.replaceInput();
-        this.chunksInputValue = chunks;
-        this.consumedChunksValue = 0;
-      }
-    } else {
-      this.replaceInput();
-      this.chunksInputValue = chunks;
-      this.consumedChunksValue = 0;
-    }
-    for (; this.consumedChunksValue < chunks.length; this.consumedChunksValue += 1) {
-      const chunk = chunks[this.consumedChunksValue];
-      if (typeof chunk !== "string") throw new TypeError("markdown chunk must be a string");
-      this.appendInternal(chunk);
-    }
-    return this.snapshot;
+    const source = joinChunks(chunks);
+    return this.setSource(source);
   }
 
   /** Discard retained parser state and begin the next input at an empty source. */
@@ -345,27 +332,6 @@ export class MarkdownController {
     this.revisionValue += 1;
     this.resetsValue += 1;
     this.snapshotValue = undefined;
-    this.clearChunkInput();
-  }
-
-  private replaceInput(): void {
-    if (
-      this.sourceValue.length > 0 ||
-      this.blocksValue.length > 0 ||
-      this.pendingValue.length > 0 ||
-      this.codeLines.length > 0 ||
-      this.activeCodeLanguage !== null
-    ) {
-      this.resetInternal();
-      return;
-    }
-    this.snapshotValue = undefined;
-    this.clearChunkInput();
-  }
-
-  private clearChunkInput(): void {
-    this.chunksInputValue = undefined;
-    this.consumedChunksValue = 0;
   }
 }
 

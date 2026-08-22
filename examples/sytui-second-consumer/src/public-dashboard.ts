@@ -156,64 +156,29 @@ export function createPublicDashboardConsumer(
     readonly rows: number;
   }> = DEFAULT_PUBLIC_VIEWPORT,
 ): PublicDashboardConsumer {
-  const controllers: PublicDashboardControllers = Object.freeze({
-    nav: new SelectionController({ items: controllerItems(PUBLIC_NAV_ITEMS) }),
-    sidebar: new SelectionController({ items: controllerItems(PUBLIC_SIDEBAR_ITEMS) }),
-    tabs: new TabsController({ items: controllerItems(PUBLIC_TAB_ITEMS) }),
-    table: new TableController({
-      items: controllerItems(
-        PUBLIC_TABLE_ROWS.map((row) => ({
-          controllerId: row.controllerId,
-          label: row.cells[0] ?? "row",
-        })),
-      ),
-    }),
-    dialog: new DialogController({ focusableIds: ["dialog.confirm", "dialog.cancel"] }),
-    search: new TextInputController({ value: "", maxLength: 80 }),
-  });
+  const controllers = createPublicDashboardControllers();
   const listeners = new Set<() => void>();
-  const subscriptions = [
-    controllers.nav.subscribe(notify),
-    controllers.sidebar.subscribe(notify),
-    controllers.tabs.subscribe(notify),
-    controllers.table.subscribe(notify),
-    controllers.dialog.subscribe(notify),
-    controllers.search.subscribe(notify),
-  ];
   let target: DashboardTarget = "tabs";
   let status = "ready";
   let searchDisabled = false;
-  let viewport = safeViewport(initialViewport);
+  const viewport = safeViewport(initialViewport);
   let disposed = false;
 
   function notify(): void {
     for (const listener of listeners) listener();
   }
 
+  const subscriptions = subscribeToPublicDashboardControllers(controllers, notify);
   const snapshot = (): PublicDashboardSnapshot =>
-    Object.freeze({
-      target,
-      status,
-      searchDisabled,
-      nav: controllers.nav.snapshot,
-      sidebar: controllers.sidebar.snapshot,
-      tabs: controllers.tabs.snapshot,
-      table: controllers.table.snapshot,
-      dialog: controllers.dialog.snapshot,
-      search: controllers.search.snapshot,
-    });
-
-  const source: AppSource<PublicDashboardSnapshot> = {
-    getSnapshot: snapshot,
-    subscribe(listener) {
-      if (disposed) return () => undefined;
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    render: (state, context?: RenderContext) =>
-      renderPublicDashboard(state, controllers, context?.viewport ?? viewport),
-    dispose: () => dispose(),
-  };
+    publicDashboardSnapshot(controllers, target, status, searchDisabled);
+  const source = createPublicDashboardSource(
+    controllers,
+    snapshot,
+    listeners,
+    () => viewport,
+    () => disposed,
+    dispose,
+  );
 
   const dispatch = (invocation: PublicCommandInvocation): ControllerResult<unknown> => {
     if (disposed) return failure(publicConsumerDisposedError());
@@ -225,39 +190,8 @@ export function createPublicDashboardConsumer(
     return result;
   };
 
-  const actions: SytuiActionHandlers = Object.freeze({
-    "nav.select": (context) =>
-      handleAction(context, controllers, (nextTarget) => {
-        target = nextTarget;
-      }),
-    "sidebar.select": (context) =>
-      handleAction(context, controllers, (nextTarget) => {
-        target = nextTarget;
-      }),
-    "tabs.select": (context) =>
-      handleAction(context, controllers, (nextTarget) => {
-        target = nextTarget;
-      }),
-    "table.select": (context) =>
-      handleAction(context, controllers, (nextTarget) => {
-        target = nextTarget;
-      }),
-    "dialog.open": () => {
-      target = "dialog";
-      requireController(controllers.dialog.open("open-run-details"));
-    },
-    "dialog.close": () => {
-      target = "dialog";
-      requireController(controllers.dialog.close());
-    },
-    "dialog.cancel": () => {
-      target = "dialog";
-      requireController(controllers.dialog.close());
-    },
-    "dialog.confirm": () => {
-      target = "dialog";
-      requireController(controllers.dialog.close());
-    },
+  const actions = createPublicDashboardActions(controllers, (nextTarget) => {
+    target = nextTarget;
   });
 
   const inputBinding: SytuiInputBinding = Object.freeze({
@@ -300,6 +234,106 @@ export function createPublicDashboardConsumer(
     updateStatus,
     setSearchEnabled,
     dispose,
+  });
+}
+
+function createPublicDashboardControllers(): PublicDashboardControllers {
+  return Object.freeze({
+    nav: new SelectionController({ items: controllerItems(PUBLIC_NAV_ITEMS) }),
+    sidebar: new SelectionController({ items: controllerItems(PUBLIC_SIDEBAR_ITEMS) }),
+    tabs: new TabsController({ items: controllerItems(PUBLIC_TAB_ITEMS) }),
+    table: new TableController({
+      items: controllerItems(
+        PUBLIC_TABLE_ROWS.map((row) => ({
+          controllerId: row.controllerId,
+          label: row.cells[0] ?? "row",
+        })),
+      ),
+    }),
+    dialog: new DialogController({ focusableIds: ["dialog.confirm", "dialog.cancel"] }),
+    search: new TextInputController({ value: "", maxLength: 80 }),
+  });
+}
+
+function subscribeToPublicDashboardControllers(
+  controllers: PublicDashboardControllers,
+  notify: () => void,
+): readonly (() => void)[] {
+  return [
+    controllers.nav.subscribe(notify),
+    controllers.sidebar.subscribe(notify),
+    controllers.tabs.subscribe(notify),
+    controllers.table.subscribe(notify),
+    controllers.dialog.subscribe(notify),
+    controllers.search.subscribe(notify),
+  ];
+}
+
+function publicDashboardSnapshot(
+  controllers: PublicDashboardControllers,
+  target: DashboardTarget,
+  status: string,
+  searchDisabled: boolean,
+): PublicDashboardSnapshot {
+  return Object.freeze({
+    target,
+    status,
+    searchDisabled,
+    nav: controllers.nav.snapshot,
+    sidebar: controllers.sidebar.snapshot,
+    tabs: controllers.tabs.snapshot,
+    table: controllers.table.snapshot,
+    dialog: controllers.dialog.snapshot,
+    search: controllers.search.snapshot,
+  });
+}
+
+function createPublicDashboardSource(
+  controllers: PublicDashboardControllers,
+  snapshot: () => PublicDashboardSnapshot,
+  listeners: Set<() => void>,
+  viewport: () => Readonly<{ readonly columns: number; readonly rows: number }>,
+  isDisposed: () => boolean,
+  dispose: () => void,
+): AppSource<PublicDashboardSnapshot> {
+  return {
+    getSnapshot: snapshot,
+    subscribe(listener) {
+      if (isDisposed()) return () => undefined;
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    render: (state, context?: RenderContext) =>
+      renderPublicDashboard(state, controllers, context?.viewport ?? viewport()),
+    dispose,
+  };
+}
+
+function createPublicDashboardActions(
+  controllers: PublicDashboardControllers,
+  setTarget: (target: DashboardTarget) => void,
+): SytuiActionHandlers {
+  return Object.freeze({
+    "nav.select": (context) => handleAction(context, controllers, setTarget),
+    "sidebar.select": (context) => handleAction(context, controllers, setTarget),
+    "tabs.select": (context) => handleAction(context, controllers, setTarget),
+    "table.select": (context) => handleAction(context, controllers, setTarget),
+    "dialog.open": () => {
+      setTarget("dialog");
+      requireController(controllers.dialog.open("open-run-details"));
+    },
+    "dialog.close": () => {
+      setTarget("dialog");
+      requireController(controllers.dialog.close());
+    },
+    "dialog.cancel": () => {
+      setTarget("dialog");
+      requireController(controllers.dialog.close());
+    },
+    "dialog.confirm": () => {
+      setTarget("dialog");
+      requireController(controllers.dialog.close());
+    },
   });
 }
 
