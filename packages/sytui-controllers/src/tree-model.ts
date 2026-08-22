@@ -244,12 +244,13 @@ export function firstChildIndex(
   activeIndex: number,
   parentId: string,
 ): number {
+  const activeDepth = visible[activeIndex]?.depth ?? 0;
   for (let index = activeIndex + 1; index < visible.length; index += 1) {
     const candidate = visible[index];
-    if (candidate === undefined || candidate.depth <= (visible[activeIndex]?.depth ?? 0)) break;
-    if (candidate.parentId === parentId) return candidate.disabled ? -1 : index;
-    if (candidate.depth === (visible[activeIndex]?.depth ?? 0) + 1)
-      return candidate.disabled ? -1 : index;
+    if (candidate === undefined || candidate.depth <= activeDepth) break;
+    if (candidate.depth === activeDepth + 1 && candidate.parentId === parentId) {
+      if (!candidate.disabled) return index;
+    }
   }
   return -1;
 }

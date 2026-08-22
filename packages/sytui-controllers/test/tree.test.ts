@@ -104,6 +104,42 @@ describe("TreeController", () => {
     ).toMatchObject({ ok: false, error: { code: "controller-invalid-input" } });
   });
 
+  it("skips disabled immediate children while preserving an all-disabled no-op", () => {
+    const controller = new TreeController({
+      items: [
+        {
+          id: "root",
+          label: "Root",
+          children: [
+            { id: "disabled", label: "Disabled", disabled: true },
+            { id: "enabled", label: "Enabled" },
+          ],
+        },
+      ],
+    });
+    requireSuccess(controller.dispatch({ kind: "keyboard", key: "ArrowRight" }));
+    expect(
+      requireSuccess(controller.dispatch({ kind: "keyboard", key: "ArrowRight" })),
+    ).toMatchObject({ changed: true, snapshot: { activeId: "enabled" } });
+
+    const allDisabled = new TreeController({
+      items: [
+        {
+          id: "root",
+          label: "Root",
+          children: [
+            { id: "disabled-one", label: "Disabled one", disabled: true },
+            { id: "disabled-two", label: "Disabled two", disabled: true },
+          ],
+        },
+      ],
+    });
+    requireSuccess(allDisabled.dispatch({ kind: "keyboard", key: "ArrowRight" }));
+    expect(
+      requireSuccess(allDisabled.dispatch({ kind: "keyboard", key: "ArrowRight" })),
+    ).toMatchObject({ changed: false, snapshot: { activeId: "root" } });
+  });
+
   it("preserves bounded identity while replacing tree data", () => {
     const controller = new TreeController({ items: [{ id: "one", label: "One" }] });
     requireSuccess(controller.dispatch({ kind: "command", commandId: "tree.select" }));
