@@ -3,6 +3,7 @@
 import { EventEmitter } from "node:events";
 
 import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_THEME, type StyleTheme } from "@sytui/core";
 
 import {
   createApp,
@@ -158,6 +159,15 @@ function createStyledSource(): AppSource<null> {
   };
 }
 
+function createGlyphSource(text: string): AppSource<null> {
+  return {
+    getSnapshot: () => null,
+    render: () => <text text={text} glyph="horizontal" />,
+    subscribe: () => () => undefined,
+    dispose: () => undefined,
+  };
+}
+
 function appOptions(
   input: TestInput,
   output: TestOutput,
@@ -230,6 +240,66 @@ describe("sytui public facade", () => {
       id: "1",
     });
     expect(artifacts.sceneRevision).toBe(rendered.frame.sceneRevision);
+  });
+
+  it("forwards a custom semantic glyph registry through the public renderer", () => {
+    const theme: StyleTheme = {
+      ...DEFAULT_THEME,
+      glyphs: {
+        ...DEFAULT_THEME.glyphs,
+        horizontal: { ascii: "=", unicode: "╸" },
+      },
+      id: "public-facade-glyphs",
+    };
+    const renderRoot = createSytuiRenderRoot({
+      styleEnvironment: { ascii: true },
+      theme,
+    });
+
+    const rendered = renderRoot(<text text="╸╸" glyph="horizontal" />, renderContext);
+
+    expect(rendered.frame.spans.map((span) => span.text).join("")).toBe("==");
+  });
+
+  it("carries custom glyphs through createApp and fails closed on invalid mappings", async () => {
+    const theme: StyleTheme = {
+      ...DEFAULT_THEME,
+      glyphs: {
+        ...DEFAULT_THEME.glyphs,
+        horizontal: { ascii: "=", unicode: "╸" },
+      },
+      id: "public-facade-app-glyphs",
+    };
+    const input = new TestInput();
+    const output = new TestOutput();
+    const app = createApp({
+      ...appOptions(input, output),
+      source: createGlyphSource("╸╸"),
+      styleEnvironment: { ascii: true },
+      theme,
+    });
+
+    await app.start();
+    const outputText = new TextDecoder().decode(Uint8Array.from(output.bytes));
+    expect(outputText).toContain("==");
+    await app.close();
+
+    const invalidTheme: StyleTheme = {
+      ...theme,
+      glyphs: {
+        ...theme.glyphs,
+        horizontal: { ascii: "=", unicode: "\u001b" },
+      },
+    };
+    const invalidApp = createApp({
+      ...appOptions(new TestInput(), new TestOutput()),
+      source: createGlyphSource("╸"),
+      theme: invalidTheme,
+    });
+
+    await expect(invalidApp.start()).rejects.toMatchObject({
+      code: "SYTUI_APP_RENDER_FAILURE",
+    });
   });
 
   it("uses committed focus instead of pointer targets when rendering artifacts", () => {

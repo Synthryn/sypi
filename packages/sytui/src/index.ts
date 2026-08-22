@@ -28,10 +28,18 @@ import {
 
 const DEFAULT_VIEWPORT = Object.freeze({ columns: 80, rows: 24 });
 
+/** A bounded pair of Unicode and ASCII terminal representations for one glyph. */
+export type SytuiThemeGlyph = NonNullable<SceneRenderOptions["theme"]>["glyphs"][string];
+
+/** Declarative theme data accepted by the public facade. */
+export type SytuiTheme = NonNullable<SceneRenderOptions["theme"]>;
+
 export interface SytuiRenderOptions {
   readonly defaultViewport?: Readonly<{ readonly columns: number; readonly rows: number }>;
   readonly sessionGeneration?: bigint;
   readonly themeProfileHash?: string;
+  /** Declarative theme and semantic glyph registry used by the canonical renderer. */
+  readonly theme?: SytuiTheme;
   readonly unicodeProfile?: SceneRenderOptions["unicodeProfile"];
   /** Style capabilities and terminal preferences applied to every rendered frame. */
   readonly styleEnvironment?: StyleEnvironment;
@@ -90,6 +98,8 @@ export interface SytuiAppOptions<State> extends Omit<
   readonly interrupts?: SytuiInterruptOptions;
   readonly resourceProfile?: SytuiResourceProfile;
   readonly render?: SytuiRenderOptions;
+  /** Declarative theme and semantic glyph registry used by the canonical renderer. */
+  readonly theme?: SytuiTheme;
   /** Style capabilities and terminal preferences applied to every rendered frame. */
   readonly styleEnvironment?: StyleEnvironment;
 }
@@ -139,16 +149,20 @@ function createSytuiRenderRootWithProvider(
   return (root, context) => {
     const nextRevision = revision + 1n;
     const viewport = context.interaction.viewport ?? defaultViewport;
-    const rendered = renderElement(root, {
+    // Keep theme data on the canonical JSX options; the facade owns no
+    // duplicate glyph or scene-rendering pipeline.
+    const renderOptions: SceneRenderOptions = {
       baseRevision: revision === 0n ? null : revision,
       focusedNodeId: context.interaction.focusedNodeId,
       revision: nextRevision,
       sessionGeneration,
+      theme: options.theme,
       themeProfileHash: options.themeProfileHash,
       styleEnvironment: styleEnvironment(),
       unicodeProfile: options.unicodeProfile,
       viewport,
-    });
+    };
+    const rendered = renderElement(root, renderOptions);
     if (!rendered.ok) {
       throw new TerminalAppError(
         "SYTUI_APP_RENDER_FAILURE",
@@ -176,6 +190,7 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
     resourceProfile,
     source,
     styleEnvironment,
+    theme,
     ...hostOptions
   } = options;
   if (actions !== undefined && interaction !== undefined) {
@@ -192,9 +207,14 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
     styleEnvironment,
     renderParts.styleEnvironment,
   );
+  const requestedTheme = renderParts.options.theme ?? theme;
+  const canonicalRenderOptions: SytuiRenderOptions =
+    requestedTheme === undefined
+      ? renderParts.options
+      : Object.freeze({ ...renderParts.options, theme: requestedTheme });
   let resolvedStyleEnvironment: Readonly<StyleEnvironment> | undefined;
   const canonicalRenderRoot = createSytuiRenderRootWithProvider(
-    renderParts.options,
+    canonicalRenderOptions,
     () => resolvedStyleEnvironment,
   );
   const renderRoot: SytuiRenderRoot = (root, context) => {
