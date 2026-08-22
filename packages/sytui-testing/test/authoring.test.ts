@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { SYTUI_CORE_REVISION } from "@sytui/spec";
 
 import {
   ADAPTER_FIXTURE_CORPUS,
@@ -61,7 +62,11 @@ describe("SyTUI author and adapter test kit", () => {
     const valid = manifest("vue");
     expect(validateAdapterManifest(valid)).toMatchObject({
       ok: true,
-      value: { adapterId: "vue", manifestRevision: "0.1", contractRevision: "0.2" },
+      value: {
+        adapterId: "vue",
+        manifestRevision: "0.1",
+        contractRevision: SYTUI_CORE_REVISION,
+      },
     });
     expect(validateAdapterManifest({ ...valid, unknown: true })).toMatchObject({
       ok: false,

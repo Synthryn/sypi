@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { SYTUI_CORE_REVISION } from "@sytui/spec";
 
 import {
   computeDeclarativePackageDigest,
@@ -94,7 +95,7 @@ function makeManifest(
     artifactVersion: "1.0.0",
     artifactDigest: computeDeclarativePackageDigest(resources),
     contractId: "sytui.core",
-    contractRevision: "0.2",
+    contractRevision: SYTUI_CORE_REVISION,
     semanticHash: SEMANTIC_HASH,
     contributionId: "example.theme",
     displayName: "Example theme",
@@ -124,7 +125,7 @@ function options(overrides: Partial<DeclarativeLoaderOptions> = {}): Declarative
     profile: "default:0.1",
     capabilities: ["mouse"],
     ...(overrides.contractRange === undefined && overrides.supportedContractRange === undefined
-      ? { supportedContractRange: "0.2" }
+      ? { supportedContractRange: SYTUI_CORE_REVISION }
       : {}),
     ...overrides,
   };

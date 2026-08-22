@@ -5,13 +5,14 @@ import {
   normalizeJsonValue,
   serializeCanonicalJson,
   sha256Text,
+  SYTUI_CORE_REVISION,
   type ContractResult,
   type JsonObject,
   type JsonValue,
 } from "@sytui/spec";
 
 const ADAPTER_MANIFEST_REVISION = "0.1" as const;
-const ADAPTER_CONTRACT_REVISION = "0.2" as const;
+const ADAPTER_CONTRACT_REVISION = SYTUI_CORE_REVISION;
 const ADAPTER_MANIFEST_KEYS = Object.freeze([
   "adapterId",
   "adapterRevision",
@@ -152,7 +153,10 @@ export function validateAdapterManifest(
         expected: [options.expectedArtifactDigest],
         received: [candidate.artifactDigest],
         remedy: "rebuild the adapter artifact and regenerate its manifest digest",
-        context: contractErrorContext({ contractId: "sytui.core", contractRevision: "0.2" }),
+        context: contractErrorContext({
+          contractId: "sytui.core",
+          contractRevision: ADAPTER_CONTRACT_REVISION,
+        }),
       });
     }
   }
@@ -166,7 +170,10 @@ export function validateAdapterManifest(
       expected: [candidate.manifestDigest],
       received: [computedDigest],
       remedy: "regenerate manifestDigest from the exact closed manifest fields",
-      context: contractErrorContext({ contractId: "sytui.core", contractRevision: "0.2" }),
+      context: contractErrorContext({
+        contractId: "sytui.core",
+        contractRevision: ADAPTER_CONTRACT_REVISION,
+      }),
     });
   }
   return contractSuccess(
@@ -261,7 +268,10 @@ function manifestFailure(
     expected: [expected],
     received: [received],
     remedy,
-    context: contractErrorContext({ contractId: "sytui.core", contractRevision: "0.2" }),
+    context: contractErrorContext({
+      contractId: "sytui.core",
+      contractRevision: ADAPTER_CONTRACT_REVISION,
+    }),
   });
 }
 function omitManifestDigest(value: JsonObject): JsonObject {

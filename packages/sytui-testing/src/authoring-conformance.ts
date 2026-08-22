@@ -2,6 +2,7 @@ import {
   normalizeJsonValue,
   serializeCanonicalJson,
   sha256Text,
+  SYTUI_CORE_REVISION,
   validateContractValue,
   type JsonValue,
   type Scenario,
@@ -557,7 +558,7 @@ export const ADAPTER_FIXTURE_CORPUS: readonly AdapterFixture[] = Object.freeze([
     description: "a focused semantic action has equal keyboard and pointer routes",
     viewport: Object.freeze({ columns: 80, rows: 24 }),
     scene: Object.freeze({
-      spec: Object.freeze({ contractId: "sytui.core", revision: "0.2" }),
+      spec: Object.freeze({ contractId: "sytui.core", revision: SYTUI_CORE_REVISION }),
       sessionGeneration: "7",
       baseRevision: null,
       revision: "1",

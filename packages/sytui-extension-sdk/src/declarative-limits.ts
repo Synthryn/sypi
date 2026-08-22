@@ -1,9 +1,9 @@
-import type { ResourceProfile } from "@sytui/spec";
+import { SYTUI_CORE_REVISION, type ResourceProfile } from "@sytui/spec";
 import type { DeclarativePackageLimits } from "./declarative-types.ts";
 
 export const MANIFEST_REVISION = "0.1";
 export const CONTRACT_ID = "sytui.core";
-export const CONTRACT_REVISION = "0.2";
+export const CONTRACT_REVISION = SYTUI_CORE_REVISION;
 export const CONTRACT_SEMANTIC_HASH =
   "181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26";
 export const MAX_STRING_LENGTH = 4_096;

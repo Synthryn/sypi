@@ -13,6 +13,7 @@ import {
 import {
   serializeCanonicalJson,
   sha256Text,
+  SYTUI_CORE_REVISION,
   type CellFrame,
   type JsonValue,
   type SceneNode,
@@ -288,7 +289,10 @@ function sceneFor(
     revision,
     roots: Object.freeze([{ nodeId: "1", surfaceId: "1" }]),
     sessionGeneration: "1",
-    spec: { contractId: "sytui.core" as const, revision: "0.2" as const },
+    spec: {
+      contractId: "sytui.core" as const,
+      revision: SYTUI_CORE_REVISION,
+    },
     surfaces: Object.freeze([
       {
         columns: 120,

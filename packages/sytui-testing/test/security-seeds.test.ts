@@ -1,5 +1,6 @@
 import canonicalValues from "../../../spec/sytui/canonical-values.json" with { type: "json" };
 import { describe, expect, it } from "vitest";
+import { SYTUI_CORE_REVISION } from "@sytui/spec";
 
 import {
   createComponentSupervisor,
@@ -99,7 +100,7 @@ function componentManifest(overrides: Readonly<Record<string, unknown>> = {}): u
     artifactVersion: "1.0.0",
     artifactDigest: "a".repeat(64),
     contractId: "sytui.core",
-    contractRevision: "0.2",
+    contractRevision: SYTUI_CORE_REVISION,
     semanticHash: "b".repeat(64),
     contributionId: "security.surface",
     installationId: "security.install",
@@ -352,7 +353,7 @@ describe("SyTUI P4-03 adversarial security corpus", () => {
         artifactVersion: "1.0.0",
         artifactDigest: computeDeclarativePackageDigest(DECLARATIVE_RESOURCES),
         contractId: "sytui.core",
-        contractRevision: "0.2",
+        contractRevision: SYTUI_CORE_REVISION,
         semanticHash: SEMANTIC_HASH,
         contributionId: "security.theme",
         displayName: "Security theme",
