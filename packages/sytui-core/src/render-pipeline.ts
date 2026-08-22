@@ -191,7 +191,7 @@ function buildVisibleHitOwners(
   parents: ReadonlyMap<string, string>,
   layout: LayoutResult,
 ): ReadonlyMap<string, string | null> {
-  const visibleIds = new Set(
+  const visibleIds = new Set<string>(
     layout.placements
       .filter((placement) => placement.visible && placement.clippedRect !== null)
       .map((placement) => placement.id),

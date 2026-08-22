@@ -22,7 +22,7 @@ const MAX_STYLE_VALUE = 32_768;
 const MAX_TOKEN_COUNT = 256;
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9@][A-Za-z0-9@._:+/-]{0,127}$/u;
 const UTILITY_NAME_PATTERN = /^[A-Za-z0-9@._/+:-]{1,128}$/u;
-const TERMINAL_COLOR_NAMES = new Set([
+const TERMINAL_COLOR_NAMES = new Set<string>([
   "black",
   "red",
   "green",

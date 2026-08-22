@@ -31,7 +31,7 @@ const KNOWN_TERMINFO_PROFILES = [
   "xterm",
   "xterm-256color",
 ] as const;
-const ANSI_COLOR_NAMES = new Set([
+const ANSI_COLOR_NAMES = new Set<string>([
   "black",
   "red",
   "green",
