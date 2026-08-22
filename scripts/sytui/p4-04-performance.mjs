@@ -63,10 +63,6 @@ function canonicalRoot(value, label) {
   return root;
 }
 
-function outputRoot(value) {
-  return canonicalRoot(value, "P4-04 performance output root");
-}
-
 function parseArguments(argv) {
   let manifest = DEFAULT_MANIFEST;
   let output = DEFAULT_OUTPUT;
@@ -88,7 +84,7 @@ function parseArguments(argv) {
       if (value === undefined || value.startsWith("--")) {
         throw new Error("--output requires an absolute directory");
       }
-      output = outputRoot(value);
+      output = canonicalRoot(value, "P4-04 performance output root");
       index += 1;
       continue;
     }
@@ -183,6 +179,7 @@ export function createEvidenceReceipt(report, environment) {
       artifactHash: environment.artifactHash,
       environmentId: environment.environmentId,
       routeHash: environment.routeHash,
+      runtime: environment.runtime,
     },
     manifestHash: report.evidence.manifestHash,
     requiredWorkloads: [...DEDICATED_PERFORMANCE_WORKLOADS],
@@ -200,8 +197,9 @@ export async function runDedicatedPerformanceEvidence({
 } = {}) {
   const manifest = readManifest(manifestPath);
   const environment = selectEnvironment(manifest, environmentId);
+  const binding = { artifactHash: environment.artifactHash, runtime: environment.runtime };
   const report = await runNamedPerformanceBenchmarks({
-    dedicatedEvidence: { environmentId: environment.environmentId, manifest },
+    dedicatedEvidence: { binding, environmentId: environment.environmentId, manifest },
     enforceThresholds: true,
     requiredWorkloads: DEDICATED_PERFORMANCE_WORKLOADS,
     samples: MIN_TIMING_SAMPLES,

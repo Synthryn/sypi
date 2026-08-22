@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
-import { sha256Text } from "@sytui/spec";
+import { serializeCanonicalJson, sha256Text } from "@sytui/spec";
 import {
   assertNamedPerformanceGate,
   createDedicatedEnvironmentManifest,
@@ -20,7 +23,21 @@ function stepClock(): () => number {
 
 function dedicatedEvidence() {
   const routeHash = sha256Text("named-performance-test-route");
-  const artifactHash = sha256Text("named-performance-test-artifact");
+  const repositoryRoot = join(process.cwd(), "../..");
+  const artifactHash = sha256Text(
+    serializeCanonicalJson({
+      packageLock: sha256Text(readFileSync(join(repositoryRoot, "package-lock.json"), "utf8")),
+      benchmark: sha256Text(
+        readFileSync(join(repositoryRoot, "packages/sytui-testing/src/benchmarks.ts"), "utf8"),
+      ),
+      dedicated: sha256Text(
+        readFileSync(
+          join(repositoryRoot, "packages/sytui-testing/src/dedicated-benchmarks.ts"),
+          "utf8",
+        ),
+      ),
+    }),
+  );
   const environmentId = "linux-x64-dedicated-test";
   const manifest = createDedicatedEnvironmentManifest(
     [
@@ -29,7 +46,7 @@ function dedicatedEvidence() {
         allocator: "test allocator",
         dedicatedHost: true,
         environment: {
-          architecture: "x64",
+          architecture: process.arch,
           artifactHash,
           clock: "dedicated monotonic test clock",
           compiler: "TypeScript native-free reference",
@@ -39,7 +56,7 @@ function dedicatedEvidence() {
           os: "linux test",
           powerPolicy: "test power policy",
           routeHash,
-          runtime: "Node test",
+          runtime: `Node ${process.versions.node}`,
         },
         limitations: [],
         nextCommand: null,
@@ -61,7 +78,11 @@ function dedicatedEvidence() {
       source: "hermetic test capability probe",
     },
   );
-  return { environmentId, manifest };
+  return {
+    binding: { artifactHash, runtime: `Node ${process.versions.node}` },
+    environmentId,
+    manifest,
+  };
 }
 
 describe("named TypeScript performance measurements", () => {
@@ -78,9 +99,9 @@ describe("named TypeScript performance measurements", () => {
     expect(report.measurements.map((measurement) => measurement.workloadId)).toEqual([
       ...DEDICATED_PERFORMANCE_WORKLOADS,
     ]);
-    expect(report.measurements.map((measurement) => measurement.metrics.idleFrames)).toEqual([
-      0, 0, 0, 0, 0,
-    ]);
+    expect(report.measurements.map((measurement) => measurement.idleFrames)).toEqual(
+      DEDICATED_PERFORMANCE_WORKLOADS.map(() => null),
+    );
     expect(report.measurements[4]?.metrics.frameCells).toBeTypeOf("number");
     expect(report.measurements[4]?.metrics.renderPasses).toBeTypeOf("number");
     expect(report.measurements[4]?.correctnessHash).toMatch(/^[a-f0-9]{64}$/u);

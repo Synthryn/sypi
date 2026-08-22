@@ -1,3 +1,8 @@
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { serializeCanonicalJson, sha256Text } from "@sytui/spec";
 import { validateDedicatedEnvironmentManifest } from "./dedicated-benchmarks-manifest.ts";
 import { MIN_TIMING_SAMPLES, type DedicatedEnvironment } from "./dedicated-benchmarks-types.ts";
 import type {
@@ -8,6 +13,8 @@ import type {
   NamedPerformanceThreshold,
   NamedPerformanceWorkload,
 } from "./performance-budgets.ts";
+
+const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 
 export class NamedPerformanceFailure extends Error {
   constructor(message: string) {
@@ -96,12 +103,70 @@ export function resolveNamedPerformanceEvidence(
       `dedicated evidence environment ${evidence.environmentId} is not present in the manifest`,
     );
   }
+  validateCurrentBinding(environment, evidence.binding);
   return {
     environment,
     manifestHash: evidence.manifest.manifestHash,
     reason: "dedicated environment manifest accepted",
     status: "accepted",
   };
+}
+
+function validateCurrentBinding(
+  environment: DedicatedEnvironment,
+  binding: NamedPerformanceDedicatedEvidence["binding"] | undefined,
+): void {
+  if (binding === undefined) {
+    throw new NamedPerformanceFailure(
+      "dedicated evidence must bind the current artifact and runtime",
+    );
+  }
+  if (!SHA256_PATTERN.test(binding.artifactHash)) {
+    throw new NamedPerformanceFailure("dedicated evidence has an invalid artifact binding");
+  }
+  const expectedArtifactHash = currentArtifactHash();
+  if (expectedArtifactHash === null || binding.artifactHash !== expectedArtifactHash) {
+    throw new NamedPerformanceFailure(
+      "dedicated evidence artifact is not bound to the current implementation",
+    );
+  }
+  const expectedRuntime = `Node ${process.versions.node}`;
+  if (binding.runtime !== expectedRuntime || environment.runtime !== expectedRuntime) {
+    throw new NamedPerformanceFailure(
+      "dedicated evidence runtime is not bound to the current runtime",
+    );
+  }
+  if (environment.artifactHash !== binding.artifactHash) {
+    throw new NamedPerformanceFailure(
+      "dedicated evidence environment is not bound to the current artifact",
+    );
+  }
+  if (environment.architecture !== process.arch) {
+    throw new NamedPerformanceFailure(
+      "dedicated evidence environment is not bound to the current architecture",
+    );
+  }
+}
+
+function currentArtifactHash(): string | null {
+  const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+  const paths = {
+    packageLock: join(repositoryRoot, "package-lock.json"),
+    benchmark: join(repositoryRoot, "packages/sytui-testing/src/benchmarks.ts"),
+    dedicated: join(repositoryRoot, "packages/sytui-testing/src/dedicated-benchmarks.ts"),
+  } as const;
+  if (Object.values(paths).some((path) => !existsSync(path))) return null;
+  try {
+    return sha256Text(
+      serializeCanonicalJson({
+        packageLock: sha256Text(readFileSync(paths.packageLock, "utf8")),
+        benchmark: sha256Text(readFileSync(paths.benchmark, "utf8")),
+        dedicated: sha256Text(readFileSync(paths.dedicated, "utf8")),
+      }),
+    );
+  } catch {
+    return null;
+  }
 }
 
 export function namedPerformanceGateReady(

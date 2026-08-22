@@ -30,6 +30,10 @@ export { NamedPerformanceFailure } from "./performance-budgets-gate.ts";
 export const NAMED_PERFORMANCE_WORKLOADS = Object.freeze([
   "no-op",
   "one-cell",
+  "rows-1k",
+  "rows-10k",
+  "long-editor",
+  "stream-append",
   "markdown-stream",
   "editor",
   "virtualized-10k",
@@ -60,6 +64,7 @@ export type NamedPerformanceGateOutcome = "blocked" | "passed" | "failed";
 export interface NamedPerformanceDedicatedEvidence {
   readonly manifest: DedicatedEnvironmentManifest;
   readonly environmentId: string;
+  readonly binding: Readonly<{ readonly artifactHash: string; readonly runtime: string }>;
 }
 
 /**
@@ -67,54 +72,24 @@ export interface NamedPerformanceDedicatedEvidence {
  * reported for comparison on local machines and enforced only with a
  * timing-gated dedicated environment.
  */
+const makeThreshold = (p95Micros: number, cpuP95Micros = p95Micros) =>
+  Object.freeze({ cpuP95Micros, p95Micros, queuePeak: 0, rssBytes: 256 * 1024 * 1024 });
+const NAMED_RENDER_THRESHOLD = makeThreshold(100_000);
+const NAMED_VIRTUALIZED_THRESHOLD = makeThreshold(500_000);
 export const NAMED_PERFORMANCE_THRESHOLDS: Readonly<
   Record<NamedPerformanceWorkload, NamedPerformanceThreshold>
 > = Object.freeze({
-  "no-op": Object.freeze({
-    cpuP95Micros: 10_000,
-    idleFrames: 0,
-    p95Micros: 4_000,
-    queuePeak: 0,
-    rssBytes: 256 * 1024 * 1024,
-  }),
-  "one-cell": Object.freeze({
-    cpuP95Micros: 8_000,
-    p95Micros: 4_000,
-    queuePeak: 0,
-    rssBytes: 256 * 1024 * 1024,
-  }),
-  "markdown-stream": Object.freeze({
-    cpuP95Micros: 100_000,
-    p95Micros: 100_000,
-    queuePeak: 0,
-    rssBytes: 256 * 1024 * 1024,
-  }),
-  editor: Object.freeze({
-    cpuP95Micros: 33_000,
-    idleFrames: 0,
-    p95Micros: 8_000,
-    queuePeak: 0,
-    rssBytes: 256 * 1024 * 1024,
-  }),
-  "virtualized-10k": Object.freeze({
-    cpuP95Micros: 500_000,
-    p95Micros: 500_000,
-    queuePeak: 0,
-    rssBytes: 256 * 1024 * 1024,
-  }),
-  idle: Object.freeze({
-    cpuP95Micros: 10_000,
-    idleFrames: 0,
-    p95Micros: 500,
-    queuePeak: 0,
-    rssBytes: 256 * 1024 * 1024,
-  }),
-  stream: Object.freeze({
-    cpuP95Micros: 33_000,
-    p95Micros: 33_000,
-    queuePeak: 0,
-    rssBytes: 256 * 1024 * 1024,
-  }),
+  "no-op": Object.freeze({ ...makeThreshold(4_000, 10_000), idleFrames: 0 }),
+  "one-cell": makeThreshold(4_000, 8_000),
+  "rows-1k": NAMED_RENDER_THRESHOLD,
+  "rows-10k": NAMED_VIRTUALIZED_THRESHOLD,
+  "long-editor": NAMED_RENDER_THRESHOLD,
+  "stream-append": NAMED_RENDER_THRESHOLD,
+  "markdown-stream": NAMED_RENDER_THRESHOLD,
+  editor: Object.freeze({ ...makeThreshold(8_000, 33_000), idleFrames: 0 }),
+  "virtualized-10k": NAMED_VIRTUALIZED_THRESHOLD,
+  idle: Object.freeze({ ...makeThreshold(500, 10_000), idleFrames: 0 }),
+  stream: makeThreshold(33_000),
   "parser-flood": Object.freeze({ p95Micros: 33_000, rssBytes: 256 * 1024 * 1024 }),
   "partial-writer": Object.freeze({ p95Micros: 33_000, queuePeak: 2, rssBytes: 256 * 1024 * 1024 }),
 });
@@ -122,16 +97,22 @@ export const NAMED_PERFORMANCE_THRESHOLDS: Readonly<
 export const DEDICATED_PERFORMANCE_WORKLOADS = Object.freeze([
   "no-op",
   "one-cell",
+  "rows-1k",
+  "rows-10k",
+  "long-editor",
+  "stream-append",
   "markdown-stream",
-  "editor",
-  "virtualized-10k",
+  "stream",
+  "parser-flood",
+  "partial-writer",
+  "idle",
 ] as const);
 
 export type DedicatedPerformanceWorkload = (typeof DEDICATED_PERFORMANCE_WORKLOADS)[number];
 
 export interface NamedPerformanceMetrics {
   readonly operations: number;
-  readonly queuePeak: number;
+  readonly queuePeak?: number;
   readonly bytes: number;
   readonly acceptedBytes?: number;
   readonly editorCommands?: number;
@@ -181,7 +162,8 @@ export interface NamedPerformanceMeasurement {
   readonly cpuP95Micros: number;
   readonly cpuMicros: number;
   readonly rssBytes: number;
-  readonly queuePeak: number;
+  readonly queuePeak: number | null;
+  readonly idleFrames: number | null;
   readonly metrics: NamedPerformanceMetrics;
   readonly correctnessHash: string;
   readonly threshold: NamedPerformanceThreshold;
@@ -337,7 +319,7 @@ async function measureWorkload(
   const cpuSamplesMicros: number[] = [];
   let cpuMicros = 0;
   let rssBytes = 0;
-  let queuePeak = 0;
+  let queuePeak: number | undefined;
   let correctnessHash: string | undefined;
   let metrics: NamedPerformanceMetrics | undefined;
   let variant = "default";
@@ -352,7 +334,9 @@ async function measureWorkload(
     }
     samplesMicros.push(Math.round(elapsed));
     variant = execution.variant;
-    queuePeak = Math.max(queuePeak, execution.metrics.queuePeak);
+    if (execution.metrics.queuePeak !== undefined) {
+      queuePeak = Math.max(queuePeak ?? 0, execution.metrics.queuePeak);
+    }
     const currentHash = hashJson(execution.correctness);
     if (correctnessHash === undefined) correctnessHash = currentHash;
     else if (correctnessHash !== currentHash) {
@@ -387,7 +371,8 @@ async function measureWorkload(
     p50Micros: percentile(samplesValue, 0.5),
     p95Micros: percentile(samplesValue, 0.95),
     p99Micros: percentile(samplesValue, 0.99),
-    queuePeak,
+    idleFrames: metrics.idleFrames ?? null,
+    queuePeak: queuePeak ?? null,
     rssBytes,
     samplesMicros: samplesValue,
     threshold,
@@ -414,7 +399,10 @@ async function runWorkload(
   try {
     const execution = await runner(workloadId, nowMicros);
     if (execution.variant.length === 0) throw new Error("runner returned an empty variant");
-    if (execution.metrics.queuePeak < 0 || !Number.isSafeInteger(execution.metrics.queuePeak)) {
+    if (
+      execution.metrics.queuePeak !== undefined &&
+      (execution.metrics.queuePeak < 0 || !Number.isSafeInteger(execution.metrics.queuePeak))
+    ) {
       throw new Error("runner returned an invalid queue peak");
     }
     return execution;
@@ -432,18 +420,24 @@ async function runNamedWorkload(
   switch (workloadId) {
     case "no-op":
       return runRenderWorkload("no-op", nowMicros, "no-op-public-renderer");
-    case "markdown-stream":
-      return runStream();
+    case "rows-1k":
+      return runRenderWorkload("rows-1k", nowMicros, "1k-rows-public-renderer");
+    case "rows-10k":
     case "virtualized-10k":
       return runRenderWorkload("rows-10k", nowMicros, "10k-rows-public-virtual-list");
+    case "long-editor":
+      return runRenderWorkload("long-editor", nowMicros, "long-editor-public-renderer");
+    case "stream-append":
+      return runStream();
+    case "markdown-stream":
+    case "stream":
+      return runStream();
     case "idle":
       return runIdle();
     case "one-cell":
       return runOneCell(nowMicros);
     case "editor":
       return runEditor();
-    case "stream":
-      return runStream();
     case "parser-flood":
       return runParserFlood();
     case "partial-writer":
@@ -452,7 +446,7 @@ async function runNamedWorkload(
 }
 
 function runRenderWorkload(
-  workloadId: "no-op" | "rows-10k" | "one-cell",
+  workloadId: "no-op" | "one-cell" | "rows-1k" | "rows-10k" | "long-editor",
   nowMicros: PerformanceClock,
   variant: string,
 ): NamedPerformanceExecution {
@@ -474,10 +468,9 @@ function runRenderWorkload(
     metrics: {
       bytes: 0,
       frameCells: measurement.metrics?.frameCells ?? 0,
-      idleFrames: 0,
       operations: measurement.metrics?.renderPasses ?? 1,
-      queuePeak: measurement.metrics?.queuePeak ?? 0,
       renderPasses: measurement.metrics?.renderPasses ?? 1,
+      queuePeak: measurement.metrics?.queuePeak,
     },
     variant,
   };
@@ -485,8 +478,8 @@ function runRenderWorkload(
 
 function runIdle(): NamedPerformanceExecution {
   return {
-    correctness: { idleFrames: 0, invalidation: false, operations: 1 },
-    metrics: { bytes: 0, idleFrames: 0, operations: 1, queuePeak: 0 },
+    correctness: { invalidation: false, operations: 1 },
+    metrics: { bytes: 0, operations: 1 },
     variant: "idle-no-invalidation",
   };
 }
@@ -526,9 +519,7 @@ function runEditor(): NamedPerformanceExecution {
     metrics: {
       bytes: snapshot.value.length,
       editorCommands: commands.length,
-      idleFrames: 0,
       operations: commands.length + 1,
-      queuePeak: 0,
     },
     variant: "text-input-grapheme-history",
   };
@@ -565,9 +556,7 @@ function runStream(): NamedPerformanceExecution {
     metrics: {
       bytes,
       frameCells,
-      idleFrames: 0,
       operations: STREAM_CHUNKS.length,
-      queuePeak: 0,
       renderPasses: STREAM_CHUNKS.length,
     },
     variant: "markdown-controller-stream-revisions",
@@ -637,7 +626,6 @@ function runParserFlood(): NamedPerformanceExecution {
       acceptedBytes,
       bytes: source.byteLength,
       errors: errorCount,
-      idleFrames: 0,
       events: eventCount,
       operations: parserChunks,
       parserChunks,
@@ -691,7 +679,6 @@ async function runPartialWriter(): Promise<NamedPerformanceExecution> {
     metrics: {
       acceptedBytes: bytes.byteLength + 128,
       bytes: bytes.byteLength + 128,
-      idleFrames: 0,
       operations: 2,
       queuePeak: 2,
       writerCalls: writes,
@@ -758,7 +745,7 @@ function thresholdOutcome(
   cpuP95Micros: number,
   cpuMicros: number,
   p95Micros: number,
-  queuePeak: number,
+  queuePeak: number | undefined,
   metrics: NamedPerformanceMetrics,
   sampleResources: boolean,
   rssBytes: number,
@@ -774,16 +761,17 @@ function thresholdOutcome(
     if (!sampleResources) return "not-measured";
     if (cpuMicros > threshold.cpuMicros) return "over-threshold";
   }
-  if (threshold.queuePeak !== undefined && queuePeak > threshold.queuePeak) {
-    return "over-threshold";
+  if (threshold.rssBytes !== undefined) {
+    if (!sampleResources) return "not-measured";
+    if (rssBytes > threshold.rssBytes) return "over-threshold";
+  }
+  if (threshold.queuePeak !== undefined) {
+    if (queuePeak === undefined) return "not-measured";
+    if (queuePeak > threshold.queuePeak) return "over-threshold";
   }
   if (threshold.idleFrames !== undefined) {
     if (metrics.idleFrames === undefined) return "not-measured";
     if (metrics.idleFrames > threshold.idleFrames) return "over-threshold";
-  }
-  if (threshold.rssBytes !== undefined) {
-    if (!sampleResources) return "not-measured";
-    if (rssBytes > threshold.rssBytes) return "over-threshold";
   }
   return "within-threshold";
 }
@@ -819,8 +807,8 @@ function metricsJson(metrics: NamedPerformanceMetrics): JsonObject {
   const value: Record<string, JsonValue> = {
     bytes: metrics.bytes,
     operations: metrics.operations,
-    queuePeak: metrics.queuePeak,
   };
+  if (metrics.queuePeak !== undefined) value.queuePeak = metrics.queuePeak;
   if (metrics.acceptedBytes !== undefined) value.acceptedBytes = metrics.acceptedBytes;
   if (metrics.editorCommands !== undefined) value.editorCommands = metrics.editorCommands;
   if (metrics.events !== undefined) value.events = metrics.events;

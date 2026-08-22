@@ -1,13 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -101,29 +94,16 @@ test("fails closed when the dedicated manifest is missing", () => {
   }
 });
 
-test("writes a receipt only after the complete dedicated matrix passes", () => {
+test("rejects a self-hashed manifest without a current artifact binding", () => {
   const root = mkdtempSync(join(TEST_TMP, "sytui-p4-04-performance-accepted-"));
   try {
     const manifestPath = join(root, "manifest.json");
     const output = join(root, "evidence");
     writeFileSync(manifestPath, `${JSON.stringify(timingManifest(), null, 2)}\n`);
     const result = run(["--", "--manifest", manifestPath, "--output", output]);
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(JSON.parse(result.stdout).status, "passed");
-    const receipt = JSON.parse(readFileSync(join(output, PERFORMANCE_EVIDENCE_FILE), "utf8"));
-    assert.equal(receipt.schemaVersion, 1);
-    assert.equal(receipt.report.gate.outcome, "passed");
-    assert.equal(receipt.report.thresholdsEnforced, true);
-    assert.equal(receipt.report.measurements.length, 5);
-    assert.ok(
-      receipt.report.measurements.every(
-        (measurement) =>
-          measurement.samplesMicros.length >= 30 &&
-          measurement.cpuSamplesMicros.length >= 30 &&
-          measurement.metrics.idleFrames === 0 &&
-          measurement.queuePeak === 0,
-      ),
-    );
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /current implementation/u);
+    assert.equal(existsSync(join(output, PERFORMANCE_EVIDENCE_FILE)), false);
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
