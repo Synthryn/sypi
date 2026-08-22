@@ -4,6 +4,15 @@ import { join } from "node:path";
 import test from "node:test";
 
 const declaration = readFileSync(join(import.meta.dirname, "..", "dist", "index.d.ts"), "utf8");
+const uiDeclaration = readFileSync(join(import.meta.dirname, "..", "dist", "ui.d.ts"), "utf8");
+const jsxRuntimeDeclaration = readFileSync(
+  join(import.meta.dirname, "..", "dist", "jsx-runtime.d.ts"),
+  "utf8",
+);
+const jsxDevRuntimeDeclaration = readFileSync(
+  join(import.meta.dirname, "..", "dist", "jsx-dev-runtime.d.ts"),
+  "utf8",
+);
 const inputBindingDeclaration = readFileSync(
   join(import.meta.dirname, "..", "dist", "input-binding.d.ts"),
   "utf8",
@@ -67,4 +76,15 @@ test("compiled facade declarations keep implementation packages private", () => 
   assert.doesNotMatch(declaration, /export type \{[^}]+\} from ["']@sytui\//u);
   assert.doesNotMatch(inputBindingDeclaration, /from ["']@sytui\/(?:core|host-node|jsx|spec)["']/u);
   assert.doesNotMatch(inputBindingDeclaration, /export type \{[^}]+\} from ["']@sytui\//u);
+});
+
+test("compiled facade declarations expose semantic options and supported subpaths", () => {
+  assert.match(declaration, /readonly advanced\?: SytuiAdvancedAppOptions/u);
+  assert.doesNotMatch(declaration, /interface SytuiAppOptions[\s\S]*readonly environment\?/u);
+  assert.match(uiDeclaration, /from ["']@sytui\/ui["']/u);
+  assert.match(jsxRuntimeDeclaration, /from ["']@sytui\/jsx\/jsx-runtime["']/u);
+  assert.match(jsxDevRuntimeDeclaration, /from ["']@sytui\/jsx\/jsx-dev-runtime["']/u);
+  assert.doesNotMatch(uiDeclaration, /@sytui\/host-node/u);
+  assert.doesNotMatch(jsxRuntimeDeclaration, /@sytui\/host-node/u);
+  assert.doesNotMatch(jsxDevRuntimeDeclaration, /@sytui\/host-node/u);
 });

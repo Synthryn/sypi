@@ -88,17 +88,19 @@ function appOptions(
   theme: StyleTheme,
 ): SytuiAppOptions<null> {
   return {
-    environment: {
-      inputIsTTY: true,
-      outputIsTTY: true,
-      platform: "linux",
-      rawModeAvailable: true,
-      term: "xterm-256color",
-      noColor: false,
+    advanced: {
+      environment: {
+        inputIsTTY: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+        noColor: false,
+      },
+      input,
+      output,
+      resourceProfile: DEFAULT_RESOURCE_PROFILE,
     },
-    input,
-    output,
-    resourceProfile: DEFAULT_RESOURCE_PROFILE,
     source: source(),
     theme,
   };

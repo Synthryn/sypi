@@ -20,15 +20,17 @@ import {
   createAppSource,
   createSytuiApp as createPublicSytuiApp,
   createSytuiRenderRoot,
-  runApp,
-  runSytuiApp,
+  runApp as runPublicApp,
+  runSytuiApp as runPublicSytuiApp,
   staticSource,
   type SytuiApp,
+  type SytuiAdvancedAppOptions,
   type SytuiAppOptions,
   type SytuiCloseReport,
   type SytuiProcessHooks,
   type SytuiProcessSignal,
   type SytuiRenderOptions,
+  type SytuiRunReceipt,
   type SytuiSignalPolicy,
   type SytuiWriteReceipt,
 } from "../src/index.ts";
@@ -80,12 +82,56 @@ const ANSI_CSI = new RegExp(`${ESC}\\[[0-?]*[ -/]*[@-~]`, "gu");
 
 type TestApp<State> = SytuiApp<State>;
 
-function createApp<State>(options: SytuiAppOptions<State>): TestApp<State> {
-  return createPublicApp(options);
+type FacadeTestOptions<State> = Omit<SytuiAppOptions<State>, "advanced"> &
+  Partial<SytuiAdvancedAppOptions> & {
+    readonly advanced?: SytuiAdvancedAppOptions;
+  };
+
+function toPublicOptions<State>(options: FacadeTestOptions<State>): SytuiAppOptions<State> {
+  const {
+    advanced,
+    environment,
+    input,
+    onRead,
+    output,
+    rawMode,
+    resourceProfile: configuredResourceProfile,
+    surfaceId,
+    interrupts,
+    ...semanticOptions
+  } = options;
+  return {
+    ...semanticOptions,
+    advanced: {
+      ...advanced,
+      ...(environment === undefined ? {} : { environment }),
+      ...(input === undefined ? {} : { input }),
+      ...(onRead === undefined ? {} : { onRead }),
+      ...(output === undefined ? {} : { output }),
+      ...(rawMode === undefined ? {} : { rawMode }),
+      ...(configuredResourceProfile === undefined
+        ? {}
+        : { resourceProfile: configuredResourceProfile }),
+      ...(surfaceId === undefined ? {} : { surfaceId }),
+      ...(interrupts === undefined ? {} : { interrupts }),
+    },
+  };
 }
 
-function createSytuiApp<State>(options: SytuiAppOptions<State>): TestApp<State> {
-  return createPublicSytuiApp(options);
+function createApp<State>(options: FacadeTestOptions<State>): TestApp<State> {
+  return createPublicApp(toPublicOptions(options));
+}
+
+function createSytuiApp<State>(options: FacadeTestOptions<State>): TestApp<State> {
+  return createPublicSytuiApp(toPublicOptions(options));
+}
+
+function runApp<State>(options: FacadeTestOptions<State>): Promise<SytuiRunReceipt> {
+  return runPublicApp(toPublicOptions(options));
+}
+
+function runSytuiApp<State>(options: FacadeTestOptions<State>): Promise<SytuiRunReceipt> {
+  return runPublicSytuiApp(toPublicOptions(options));
 }
 
 function assertNoInternalFacadeFields<Fields extends never>(fields: Fields | null): Fields | null {
@@ -116,6 +162,18 @@ type NodeAssemblyOptionKey = Extract<
 >;
 
 type PublicFacadeAssemblyLeak = Extract<keyof SytuiAppOptions<null>, NodeAssemblyOptionKey>;
+
+type FlatHostOptionKey =
+  | "environment"
+  | "input"
+  | "interrupts"
+  | "onRead"
+  | "output"
+  | "rawMode"
+  | "resourceProfile"
+  | "surfaceId";
+
+type PublicFacadeFlatHostLeak = Extract<keyof SytuiAppOptions<null>, FlatHostOptionKey>;
 
 type PublicRenderAssemblyLeak = Extract<
   keyof SytuiRenderOptions,
@@ -352,8 +410,8 @@ function renderTwoInputs(
 function appOptions(
   input: TestInput,
   output: TestOutput,
-  options: Pick<SytuiAppOptions<Readonly<{ readonly label: string }>>, "interrupts"> = {},
-): SytuiAppOptions<Readonly<{ readonly label: string }>> {
+  options: Pick<SytuiAdvancedAppOptions, "interrupts"> = {},
+): FacadeTestOptions<Readonly<{ readonly label: string }>> {
   return {
     environment: {
       inputIsTTY: true,
@@ -484,6 +542,26 @@ describe("sytui public facade", () => {
       "whenIdle",
     ]);
     await app.dispose();
+  });
+
+  it("keeps host integration controls behind the advanced boundary", () => {
+    assertNoInternalFacadeFields<PublicFacadeFlatHostLeak>(null);
+    const semanticOptions = {
+      actions: {},
+      inputBindings: [],
+      render: { defaultViewport: { columns: 80, rows: 24 } },
+      source: createStyledSource(),
+      styleEnvironment: { ascii: true },
+    } satisfies SytuiAppOptions<null>;
+    const advancedOptions = {
+      environment: { inputIsTTY: true, outputIsTTY: true, platform: "linux" },
+      input: new TestInput(),
+      output: new TestOutput(),
+      resourceProfile,
+    } satisfies SytuiAdvancedAppOptions;
+
+    expect(semanticOptions.source.getSnapshot()).toBe(null);
+    expect(advancedOptions.environment?.platform).toBe("linux");
   });
 
   it("renders a root TSX element through the canonical JSX pipeline", () => {
@@ -697,7 +775,7 @@ describe("sytui public facade", () => {
       subscribe: () => () => undefined,
       dispose: () => undefined,
     };
-    const options = { resourceProfile, source } satisfies SytuiAppOptions<
+    const options = { advanced: { resourceProfile }, source } satisfies SytuiAppOptions<
       Readonly<{ readonly label: string }>
     >;
 
@@ -1618,9 +1696,22 @@ describe("sytui public facade", () => {
   });
 
   it("delegates lifecycle and terminal output to the Node host", async () => {
+    const input = new TestInput();
     const output = new TestOutput();
     const app = createApp({
-      ...appOptions(new TestInput(), output),
+      advanced: {
+        environment: {
+          inputIsTTY: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
+        input,
+        output,
+        resourceProfile,
+      },
+      source: createSource(),
     });
 
     const started = await app.start();

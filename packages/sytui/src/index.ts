@@ -250,6 +250,25 @@ export interface SytuiTerminalEnvironment {
   readonly term?: string;
 }
 
+/**
+ * Private-incubation host integration controls for deterministic embeddings.
+ *
+ * These options are deliberately nested so the default application contract
+ * remains semantic. They are available for injected streams, lifecycle
+ * ownership, and route evidence while the package is not a public release.
+ */
+export interface SytuiAdvancedAppOptions {
+  readonly environment?: SytuiTerminalEnvironment;
+  readonly input?: SytuiInputStream;
+  readonly output?: SytuiOutputStream;
+  readonly rawMode?: boolean;
+  readonly surfaceId?: string;
+  /** Observe bounded input receipts without owning the terminal lifecycle. */
+  readonly onRead?: (receipt: SytuiInputReadReceipt) => void;
+  readonly interrupts?: SytuiInterruptOptions;
+  readonly resourceProfile?: SytuiResourceProfile;
+}
+
 /** Public lifecycle state for one high-level terminal application. */
 export type SytuiAppState = "active" | "closed" | "closing" | "failed" | "new" | "opening";
 
@@ -336,13 +355,8 @@ export interface SytuiRenderOutput {
 /** Explicit high-level options for the standard SyTUI application facade. */
 export interface SytuiAppOptions<State> {
   readonly source: PublicTypes.AppSource<State>;
-  readonly environment?: SytuiTerminalEnvironment;
-  readonly input?: SytuiInputStream;
-  readonly output?: SytuiOutputStream;
-  readonly rawMode?: boolean;
-  readonly surfaceId?: string;
-  /** Observe bounded input receipts without owning the terminal lifecycle. */
-  readonly onRead?: (receipt: SytuiInputReadReceipt) => void;
+  /** Optional semantic host integration controls for private incubation use. */
+  readonly advanced?: SytuiAdvancedAppOptions;
   /** Callback-only interaction customization; registry construction stays internal. */
   readonly interactionOptions?: SytuiInteractionOptions;
   /** Semantic command handlers shared by keyboard and pointer routes. */
@@ -351,8 +365,6 @@ export interface SytuiAppOptions<State> {
   readonly inputBinding?: SytuiInputBinding;
   /** Multiple independently-owned public inputs keyed by numeric scene node ID. */
   readonly inputBindings?: readonly SytuiInputBinding[];
-  readonly interrupts?: SytuiInterruptOptions;
-  readonly resourceProfile?: SytuiResourceProfile;
   readonly render?: SytuiRenderOptions;
   /** Declarative theme and semantic glyph registry used by the canonical renderer. */
   readonly theme?: PublicTypes.SytuiTheme;
@@ -527,21 +539,15 @@ function createSytuiRenderRootWithProvider(
 export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp<State> {
   const {
     actions,
-    environment,
     inputBinding,
     inputBindings: configuredInputBindings,
-    input,
-    interrupts,
-    onRead,
-    output,
     render,
-    resourceProfile,
     source,
-    rawMode,
     styleEnvironment,
-    surfaceId,
     theme,
   } = options;
+  const { environment, input, interrupts, onRead, output, rawMode, resourceProfile, surfaceId } =
+    options.advanced ?? {};
   const inputBindings = normalizeInputBindings(inputBinding, configuredInputBindings);
   let latestArtifacts: InputInteractionArtifactSnapshot | null = null;
   const renderParts = splitRenderOptions(render);
@@ -639,7 +645,7 @@ export async function runSytuiApp<State>(
     | Readonly<{ readonly kind: "rejected"; readonly cause: unknown }>
     | null = null;
   try {
-    removeSignals = installInterruptHandlers(app, options.interrupts);
+    removeSignals = installInterruptHandlers(app, options.advanced?.interrupts);
     outcome = Object.freeze({ kind: "fulfilled", value: await app.run() });
   } catch (cause: unknown) {
     let failure: unknown = cause;
@@ -878,13 +884,14 @@ function initialViewport<State>(
   options: SytuiAppOptions<State>,
   render: SytuiRenderOptions | undefined,
 ): TerminalDimensions {
-  const input = options.input ?? process.stdin;
-  const output = options.output ?? process.stdout;
-  const outputIsTTY = configuredTTY(options.environment?.outputIsTTY, output);
-  const inputIsTTY = configuredTTY(options.environment?.inputIsTTY, input);
+  const advanced = options.advanced;
+  const input = advanced?.input ?? process.stdin;
+  const output = advanced?.output ?? process.stdout;
+  const outputIsTTY = configuredTTY(advanced?.environment?.outputIsTTY, output);
+  const inputIsTTY = configuredTTY(advanced?.environment?.inputIsTTY, input);
   return (
     parseTerminalDimensions(render?.defaultViewport) ??
-    parseTerminalDimensions(options.environment?.dimensions) ??
+    parseTerminalDimensions(advanced?.environment?.dimensions) ??
     (outputIsTTY ? readStreamDimensions(output) : null) ??
     (inputIsTTY ? readStreamDimensions(input) : null) ??
     DEFAULT_TERMINAL_DIMENSIONS
