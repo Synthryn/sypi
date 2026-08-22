@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { captureFrameText, testRender } from "@sytui/testing";
 import { createAgentConsoleModel } from "../src/index.ts";
+import { MAX_PENDING_STREAM_BYTES } from "../src/model.ts";
 import manifestFile from "../sytui.manifest.json" with { type: "json" };
 import packageFile from "../package.json" with { type: "json" };
 
@@ -33,6 +34,23 @@ describe("agent console consumer", () => {
     expect(oneByte.source.getSnapshot().status).toBe("streaming");
     oneByte.dispose();
     burst.dispose();
+  });
+
+  it("drops an oversized newline-free line and recovers on the next boundary", () => {
+    const model = createAgentConsoleModel();
+    const before = model.controllers.transcript.snapshot;
+
+    model.appendStreamChunk("x".repeat(MAX_PENDING_STREAM_BYTES * 3));
+    expect(model.controllers.transcript.snapshot).toBe(before);
+    expect(() => model.flushStream()).not.toThrow();
+    expect(model.controllers.transcript.snapshot).toBe(before);
+
+    model.appendStreamChunk("recovered\n");
+    expect(model.controllers.transcript.snapshot.entries.at(-1)?.content).toBe("recovered");
+    expect(model.controllers.transcript.snapshot.bytes).toBeLessThanOrEqual(
+      model.controllers.transcript.snapshot.maxBytes,
+    );
+    model.dispose();
   });
 
   it("disposes the transcript with the model and rejects post-dispose appends", () => {

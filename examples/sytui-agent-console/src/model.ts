@@ -60,6 +60,8 @@ export interface AgentConsoleApp {
 const ACTIVITY_COUNT = 10_000;
 const ACTIVITY_VIEWPORT_ROWS = 8;
 const TRANSCRIPT_MAX_ENTRIES = 10_000;
+const MAX_PENDING_STREAM_BYTES = 1_000_000;
+const MAX_PENDING_STREAM_CHUNKS = 4_096;
 
 const INITIAL_TRANSCRIPT = Object.freeze([
   Object.freeze({
@@ -109,6 +111,7 @@ export function createAgentConsoleModel(): AgentConsoleModel {
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
+    stream.dispose();
     disposeModel(source, controllerSet, controllers);
   };
 
@@ -256,6 +259,7 @@ function tableSelectionOffset(actionId: string, currentOffset: number): number {
 interface StreamHandlers {
   readonly appendStreamChunk: (chunk: string) => void;
   readonly flushStream: () => void;
+  readonly dispose: () => void;
 }
 
 function createStreamHandlers(
@@ -263,21 +267,40 @@ function createStreamHandlers(
   update: StateUpdater,
   isDisposed: () => boolean,
 ): StreamHandlers {
-  let pendingStream = "";
+  let pendingChunks: string[] = [];
+  let pendingBytes = 0;
+  let droppingLine = false;
   let nextStreamId = INITIAL_TRANSCRIPT.length;
 
   function appendStreamChunk(chunk: string): void {
     if (isDisposed() || chunk.length === 0) return;
-    pendingStream += chunk;
-    const lines = pendingStream.split("\n");
-    pendingStream = lines.pop() ?? "";
-    appendLines(lines);
+    let start = 0;
+    while (start < chunk.length) {
+      const newline = chunk.indexOf("\n", start);
+      if (newline < 0) {
+        bufferPartial(chunk.slice(start));
+        return;
+      }
+      bufferPartial(chunk.slice(start, newline));
+      appendPendingLine();
+      start = newline + 1;
+    }
   }
 
   function flushStream(): void {
-    if (isDisposed() || pendingStream.length === 0) return;
-    appendLines([pendingStream]);
-    pendingStream = "";
+    if (isDisposed() || (pendingBytes === 0 && !droppingLine)) return;
+    const content = pendingChunks.join("");
+    clearPending();
+    if (droppingLine) {
+      droppingLine = false;
+      return;
+    }
+    appendLines([content]);
+  }
+
+  function dispose(): void {
+    clearPending();
+    droppingLine = false;
   }
 
   function appendLines(lines: readonly string[]): void {
@@ -300,7 +323,61 @@ function createStreamHandlers(
     }));
   }
 
-  return Object.freeze({ appendStreamChunk, flushStream });
+  function bufferPartial(value: string): void {
+    if (droppingLine || value.length === 0) return;
+    const bytes = utf8ByteLength(value);
+    if (pendingBytes + bytes > MAX_PENDING_STREAM_BYTES) {
+      clearPending();
+      droppingLine = true;
+      return;
+    }
+    pendingChunks.push(value);
+    pendingBytes += bytes;
+    if (pendingChunks.length >= MAX_PENDING_STREAM_CHUNKS) {
+      pendingChunks = [pendingChunks.join("")];
+    }
+  }
+
+  function appendPendingLine(): void {
+    if (droppingLine) {
+      clearPending();
+      droppingLine = false;
+      return;
+    }
+    const content = pendingChunks.join("");
+    clearPending();
+    appendLines([content]);
+  }
+
+  function clearPending(): void {
+    pendingChunks = [];
+    pendingBytes = 0;
+  }
+
+  return Object.freeze({ appendStreamChunk, flushStream, dispose });
+}
+
+function utf8ByteLength(value: string): number {
+  let bytes = 0;
+  for (let index = 0; index < value.length; index++) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x7f) {
+      bytes += 1;
+    } else if (code <= 0x7ff) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff && index + 1 < value.length) {
+      const next = value.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        index += 1;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
 }
 
 function disposeModel(
@@ -362,4 +439,4 @@ function requireController<Value>(
   return result.value;
 }
 
-export { ACTIVITY_COUNT, TRANSCRIPT_MAX_ENTRIES };
+export { ACTIVITY_COUNT, MAX_PENDING_STREAM_BYTES, TRANSCRIPT_MAX_ENTRIES };
