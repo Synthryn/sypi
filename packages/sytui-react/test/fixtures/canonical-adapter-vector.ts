@@ -24,7 +24,7 @@ export const canonicalVector = {
   scene: {
     spec: {
       contractId: "sytui.core",
-      revision: "0.3",
+      revision: "0.4",
     },
     sessionGeneration: "7",
     baseRevision: null,
@@ -208,7 +208,7 @@ export const canonicalVector = {
   accessibility: {
     spec: {
       contractId: "accessibility",
-      revision: "0.2",
+      revision: "0.3",
     },
     sessionGeneration: "7",
     revision: "1",

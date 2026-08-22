@@ -33,6 +33,7 @@ const wideContext = {
   revision: 1n,
   baseRevision: null,
   viewport: { columns: 80, rows: 24 },
+  styleEnvironment: {},
   focusedNodeId: 2n,
 } as const;
 

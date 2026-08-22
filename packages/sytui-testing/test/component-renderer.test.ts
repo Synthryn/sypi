@@ -54,7 +54,9 @@ describe("component test renderer", () => {
     const text: string[] = [];
     const resizes: number[] = [];
     const renderer = renderComponent(button, {
-      onCommand: (command) => commands.push(command.commandId),
+      onCommand: (command) => {
+        commands.push(command.commandId);
+      },
       onKey: (event) => {
         keys.push(event.key);
         return event.key === "ArrowLeft";
@@ -63,7 +65,9 @@ describe("component test renderer", () => {
         pastes.push(event.text);
         return true;
       },
-      onResize: (event) => resizes.push(event.columns),
+      onResize: (event) => {
+        resizes.push(event.columns);
+      },
       onText: (event) => {
         text.push(event.text);
         return true;

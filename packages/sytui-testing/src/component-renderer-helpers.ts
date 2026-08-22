@@ -68,7 +68,7 @@ export function semanticFor(
     revision: scene.revision,
     selectedNodeIds: Object.freeze([]),
     sessionGeneration: scene.sessionGeneration,
-    spec: Object.freeze({ contractId: "events" as const, revision: "0.2" as const }),
+    spec: Object.freeze({ contractId: "events" as const, revision: "0.3" as const }),
     trace: Object.freeze([...trace]),
   });
 }

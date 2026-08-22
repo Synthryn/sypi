@@ -12,6 +12,7 @@ const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 const ROLE_NAMES = Object.freeze([
   "application",
   "button",
+  "checkbox",
   "chart",
   "dialog",
   "document",
