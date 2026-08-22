@@ -186,9 +186,10 @@ export function resolveThemeGlyphText(
   text: string,
   ascii: boolean,
   glyphName: string | null | undefined,
-  glyphs: Readonly<Record<string, ThemeGlyph>>,
+  glyphs?: Readonly<Record<string, ThemeGlyph>>,
 ): string {
   if (glyphName === undefined || glyphName === null) return text;
+  if (glyphs === undefined) invalid("a validated theme glyph registry", "missing");
   const glyph = glyphs[glyphName];
   if (glyph === undefined) invalid("a declared theme glyph name", glyphName);
   validateGlyph(glyph, glyphName);
