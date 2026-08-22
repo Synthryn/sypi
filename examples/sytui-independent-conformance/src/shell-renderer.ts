@@ -457,26 +457,12 @@ function inputCursor(
     Math.max(visible.x, placement.rect.x + Math.max(0, cellWidth)),
     lastColumn,
   );
-  const column = cursorColumn(rendered, visible.y, requestedColumn, visible.x, lastColumn);
   return Object.freeze({
-    column,
+    column: requestedColumn,
     row: Math.min(Math.max(visible.y, placement.rect.y), visible.y + visible.height - 1),
     shape: "bar",
     visible: true,
   });
-}
-
-function cursorColumn(
-  rendered: SceneRenderResult,
-  row: number,
-  requested: number,
-  firstColumn: number,
-  lastColumn: number,
-): number {
-  const bounded = Math.min(Math.max(firstColumn, requested), lastColumn);
-  const cell = rendered.frame.cells[row * rendered.frame.columns + bounded];
-  if (cell?.kind !== "continuation") return bounded;
-  return Math.max(firstColumn, bounded - cell.headOffset);
 }
 
 function lastLineCellWidth(

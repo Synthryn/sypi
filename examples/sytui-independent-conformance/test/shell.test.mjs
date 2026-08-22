@@ -912,7 +912,7 @@ describe("independent SyTUI shell demo", () => {
     const search = findExactHitRegion(rendered.render, rendered.render.targets.search);
     assert.ok(search);
     assert.deepEqual(rendered.render.frame.cursor, {
-      column: search.rect.column,
+      column: search.rect.column + 1,
       row: search.rect.row,
       shape: "bar",
       visible: true,
@@ -928,6 +928,20 @@ describe("independent SyTUI shell demo", () => {
     assert.deepEqual(combiningRender.render.frame.cursor, {
       column: combiningSearch.rect.column,
       row: combiningSearch.rect.row,
+      shape: "bar",
+      visible: true,
+    });
+
+    const grapheme = createShellDemo();
+    const graphemeRender = requireSuccess(grapheme.dispatchText("search", "👩‍💻"));
+    const graphemeSearch = findExactHitRegion(
+      graphemeRender.render,
+      graphemeRender.render.targets.search,
+    );
+    assert.ok(graphemeSearch);
+    assert.deepEqual(graphemeRender.render.frame.cursor, {
+      column: graphemeSearch.rect.column + 1,
+      row: graphemeSearch.rect.row,
       shape: "bar",
       visible: true,
     });
