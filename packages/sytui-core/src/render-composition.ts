@@ -7,8 +7,8 @@ import { layerForNode, renderWrappedText } from "./render-layout.ts";
 import { type UnicodeProfileId } from "./unicode.ts";
 import { textForNode } from "./render-shared.ts";
 import {
-  resolveStylePaint,
   resolveThemeGlyphText,
+  resolveThemePaint,
   type ResolvedStyleEnvironment,
 } from "./style-theme.ts";
 import type { ResolvedTheme } from "./style.ts";
@@ -44,6 +44,7 @@ export function collectStyles(
   layout: LayoutResult,
   nodes: ReadonlyMap<string, SceneNode>,
   environment: ResolvedStyleEnvironment,
+  theme: ResolvedTheme,
 ): Readonly<{
   readonly records: readonly CellStyleRecord[];
   readonly ids: ReadonlyMap<string, string>;
@@ -53,7 +54,7 @@ export function collectStyles(
   for (const placement of layout.placements) {
     const node = nodes.get(placement.id);
     if (node === undefined) continue;
-    const paint = resolveStylePaint(node.style.paint, environment);
+    const paint = resolveThemePaint(node.style.paint, environment, theme);
     if (textForNode(node) === "" && paint.background === "default") {
       continue;
     }
@@ -109,7 +110,7 @@ export function composeSceneSpans(
       glyphName,
       theme.glyphs,
     );
-    const paint = resolveStylePaint(node.style.paint, environment);
+    const paint = resolveThemePaint(node.style.paint, environment, theme);
     if (text === "" && paint.background === "default") continue;
     const styleKey = JSON.stringify([paint.foreground, paint.background, paint.emphasis]);
     const style = styleIds.get(styleKey);

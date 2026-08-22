@@ -20,7 +20,7 @@ import { renderFailure } from "./render-shared.ts";
 import {
   resolveStyleEnvironment,
   resolveTheme,
-  styleEnvironmentProfileHash,
+  resolvedThemeProfileHash,
   type ResolvedStyleEnvironment,
 } from "./style-theme.ts";
 import type { ResolvedTheme, StyleEnvironment, StyleTheme } from "./style.ts";
@@ -104,7 +104,7 @@ export function renderScene(
     // ancestors while preserving the nearest visible actionable owner.
     const hitOwners = buildVisibleHitOwners(nodes, parents, layout.value);
 
-    const styles = collectStyles(layout.value, nodes, styleEnvironment);
+    const styles = collectStyles(layout.value, nodes, styleEnvironment, theme);
     const spans = attachBackgroundHitOwners(
       composeSceneSpans(
         layout.value,
@@ -129,7 +129,7 @@ export function renderScene(
       spans,
       styles: styles.records,
       themeProfileHash:
-        renderOptions.themeProfileHash ?? styleEnvironmentProfileHash(styleEnvironment),
+        renderOptions.themeProfileHash ?? resolvedThemeProfileHash(theme, styleEnvironment),
       unicodeProfileHash: profile.hash,
     });
     if (!frame.ok) return frame;

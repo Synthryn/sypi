@@ -8,10 +8,12 @@ import type {
   ThemeGlyph,
 } from "./style.ts";
 import {
+  StyleInputError,
   invalid,
   styleFailure,
   validateEnvironment,
   validateGlyph,
+  validateIdentifier,
   validateTheme,
 } from "./style-validation.ts";
 
@@ -66,7 +68,26 @@ export const LIGHT_THEME: StyleTheme = Object.freeze({
 });
 
 const DEFAULT_THEME_PROFILE_ID = "sytui.theme.adaptive-terminal-default";
-export const DEFAULT_THEME_PROFILE_HASH = sha256Text(DEFAULT_THEME_PROFILE_ID);
+const MAX_THEME_ALIAS_DEPTH = 32;
+const TERMINAL_COLOR_NAMES = new Set([
+  "black",
+  "red",
+  "green",
+  "yellow",
+  "blue",
+  "magenta",
+  "cyan",
+  "white",
+]);
+const DEFAULT_THEME_PROFILE_ENVIRONMENT = Object.freeze({
+  ascii: false,
+  colorDepth: "truecolor" as const,
+  colorScheme: "dark" as const,
+  mouse: false,
+  noColor: false,
+  reducedMotion: false,
+});
+export const DEFAULT_THEME_PROFILE_HASH = defaultThemeProfileHash();
 
 /** The immutable environment used by the renderer after boundary validation. */
 export interface ResolvedStyleEnvironment {
@@ -106,23 +127,90 @@ export function resolveStyleEnvironment(
 export function resolveStylePaint(
   paint: PaintStyle,
   environment: ResolvedStyleEnvironment,
+  theme?: ResolvedTheme,
 ): PaintStyle {
+  if (theme !== undefined) return resolveThemePaint(paint, environment, theme);
   if (!environment.noColor) return paint;
   return Object.freeze({ ...paint, foreground: "default", background: "default" });
 }
 
-export function styleEnvironmentProfileHash(environment: ResolvedStyleEnvironment): string {
-  if (
-    environment.colorScheme === "dark" &&
-    environment.colorDepth === "truecolor" &&
-    !environment.mouse &&
-    !environment.reducedMotion &&
-    !environment.noColor &&
-    !environment.ascii
-  ) {
-    return DEFAULT_THEME_PROFILE_HASH;
+export function styleEnvironmentProfileHash(
+  environment: ResolvedStyleEnvironment,
+  theme?: ResolvedTheme,
+): string {
+  const activeTheme = theme ?? requireResolvedTheme(DEFAULT_THEME, environment);
+  return resolvedThemeProfileHash(activeTheme, environment);
+}
+
+/** Resolve one authored paint value against the active theme. */
+export function resolveThemeColor(value: string, theme: ResolvedTheme): string {
+  if (value === "default") return value;
+  let current = value;
+  const visited = new Set<string>();
+  for (let depth = 0; depth < MAX_THEME_ALIAS_DEPTH; depth += 1) {
+    if (visited.has(current)) {
+      throw new StyleInputError(
+        "SYTUI_BOUNDARY_CYCLE",
+        "an acyclic theme token alias graph",
+        current,
+        "remove the theme token alias cycle and retry",
+      );
+    }
+    visited.add(current);
+
+    const alias = theme.tokenAliases[current];
+    if (alias !== undefined) {
+      validateIdentifier(alias, "theme token alias target");
+      current = alias;
+      continue;
+    }
+
+    const token = theme.tokens[current];
+    if (token !== undefined) {
+      validateIdentifier(token, "theme color value");
+      return token;
+    }
+
+    if (isTerminalColor(current)) return current;
+    throw new StyleInputError(
+      "SYTUI_BOUNDARY_MALFORMED_VALUE",
+      "a declared theme color token, alias, or terminal color",
+      current,
+      "declare the paint value in the active theme and retry",
+    );
   }
-  return sha256Text(`${DEFAULT_THEME_PROFILE_ID}:${JSON.stringify(environment)}`);
+  throw new StyleInputError(
+    "SYTUI_BOUNDARY_CYCLE",
+    "a bounded theme token alias graph",
+    value,
+    "shorten the theme token alias chain and retry",
+  );
+}
+
+/** Resolve scene paint before it enters the CellFrame style table. */
+export function resolveThemePaint(
+  paint: PaintStyle,
+  environment: ResolvedStyleEnvironment,
+  theme: ResolvedTheme,
+): PaintStyle {
+  // Validate before applying NO_COLOR so an invalid token cannot be hidden by
+  // the terminal's lack of colour support.
+  const foreground = resolveThemeColor(paint.foreground, theme);
+  const background = resolveThemeColor(paint.background, theme);
+  if (environment.noColor) {
+    return Object.freeze({ ...paint, foreground: "default", background: "default" });
+  }
+  return Object.freeze({ ...paint, foreground, background });
+}
+
+/** Hash the complete resolved theme and environment with stable key order. */
+export function resolvedThemeProfileHash(
+  theme: ResolvedTheme,
+  environment: ResolvedStyleEnvironment,
+): string {
+  return sha256Text(
+    `${DEFAULT_THEME_PROFILE_ID}:${canonicalJson(theme)}:${canonicalJson(environment)}`,
+  );
 }
 
 export function resolveTheme(
@@ -205,6 +293,45 @@ export function resolveThemeGlyphText(
     output = output.split(defaultGlyph.unicode).join(resolved);
   }
   return output;
+}
+
+function defaultThemeProfileHash(): string {
+  return resolvedThemeProfileHash(
+    requireResolvedTheme(DEFAULT_THEME, DEFAULT_THEME_PROFILE_ENVIRONMENT),
+    DEFAULT_THEME_PROFILE_ENVIRONMENT,
+  );
+}
+
+function requireResolvedTheme(
+  theme: StyleTheme,
+  environment: StyleEnvironment | ResolvedStyleEnvironment,
+): ResolvedTheme {
+  const result = resolveTheme(theme, environment);
+  if (!result.ok) throw new Error(`default theme failed to resolve: ${result.error.code}`);
+  return result.value;
+}
+
+function isTerminalColor(value: string): boolean {
+  return TERMINAL_COLOR_NAMES.has(value.toLowerCase()) || /^#[0-9a-f]{6}$/iu.test(value);
+}
+
+function canonicalJson(value: unknown): string {
+  if (value === null) return "null";
+  if (typeof value === "string") return JSON.stringify(value);
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (Array.isArray(value)) return `[${value.map((entry) => canonicalJson(entry)).join(",")}]`;
+  if (isRecord(value)) {
+    const record = value;
+    return `{${Object.keys(record)
+      .toSorted()
+      .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
+      .join(",")}}`;
+  }
+  return "null";
+}
+
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function freezeGlyphs(
