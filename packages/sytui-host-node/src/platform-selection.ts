@@ -372,6 +372,8 @@ function parseModeCapabilities(value: unknown): PlatformModeCapabilities | null 
   if (!isRecord(value)) return null;
   const allowed = new Set(["alternateScreen", "bracketedPaste", "cursor", "mouse"]);
   try {
+    const prototype = Object.getPrototypeOf(value) as unknown;
+    if (prototype !== Object.prototype && prototype !== null) return null;
     const keys = Reflect.ownKeys(value);
     if (keys.some((key) => typeof key !== "string" || !allowed.has(key))) return null;
     const parsed: Record<string, boolean> = {};
