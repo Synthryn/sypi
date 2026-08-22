@@ -1,6 +1,7 @@
-import type { CellStyleRecord } from "@sytui/spec";
-
 import type { FrameIndex, FrameSpan } from "./encoder.ts";
+
+const EMPTY_SPAN_SIGNATURE = "empty";
+const SPAN_SIGNATURE_CACHE = new WeakMap<FrameIndex, readonly (readonly string[])[]>();
 
 export function hasAnsiOutput(
   frame: FrameIndex,
@@ -28,23 +29,41 @@ export function changedRuns(
   if (frame.rowSignatures[row] === baseline.rowSignatures[row]) return [];
   const target = frame.rowSpans[row] ?? [];
   const previous = baseline.rowSpans[row] ?? [];
-  const boundaries = new Set<number>([0, frame.columns]);
-  for (const span of target) {
-    boundaries.add(span.startColumn);
-    boundaries.add(span.startColumn + span.width);
-  }
-  for (const span of previous) {
-    boundaries.add(span.startColumn);
-    boundaries.add(span.startColumn + span.width);
-  }
-  const points = [...boundaries].toSorted((left, right) => left - right);
+  const targetSignatures = indexedSpanSignatures(frame)[row] ?? [];
+  const previousSignatures = indexedSpanSignatures(baseline)[row] ?? [];
   const runs: Array<{ start: number; end: number }> = [];
+  let targetIndex = 0;
+  let previousIndex = 0;
+  let column = 0;
   let start = -1;
-  for (let index = 0; index + 1 < points.length; index += 1) {
-    const column = points[index] ?? 0;
-    const equal =
-      spanSignature(frame, spanAt(target, column)) ===
-      spanSignature(baseline, spanAt(previous, column));
+  while (column < frame.columns) {
+    targetIndex = advancePastEndedSpan(target, targetIndex, column);
+    previousIndex = advancePastEndedSpan(previous, previousIndex, column);
+    const targetSpan = target[targetIndex];
+    const previousSpan = previous[previousIndex];
+    const targetActive = targetSpan !== undefined && targetSpan.startColumn <= column;
+    const previousActive = previousSpan !== undefined && previousSpan.startColumn <= column;
+    const targetBoundary = targetActive
+      ? spanEnd(targetSpan)
+      : (targetSpan?.startColumn ?? frame.columns);
+    const previousBoundary = previousActive
+      ? spanEnd(previousSpan)
+      : (previousSpan?.startColumn ?? frame.columns);
+    const end = Math.min(targetBoundary, previousBoundary, frame.columns);
+    if (end <= column) {
+      // A validated CellFrame cannot contain an invalid span, but avoid a
+      // stuck sweep if a caller supplies a hand-built FrameIndex.
+      if (targetSpan !== undefined) targetIndex += 1;
+      if (previousSpan !== undefined) previousIndex += 1;
+      continue;
+    }
+    const targetSignature = targetActive
+      ? (targetSignatures[targetIndex] ?? EMPTY_SPAN_SIGNATURE)
+      : EMPTY_SPAN_SIGNATURE;
+    const previousSignature = previousActive
+      ? (previousSignatures[previousIndex] ?? EMPTY_SPAN_SIGNATURE)
+      : EMPTY_SPAN_SIGNATURE;
+    const equal = targetSignature === previousSignature;
     if (equal) {
       if (start !== -1) {
         runs.push({ start, end: column });
@@ -53,31 +72,45 @@ export function changedRuns(
     } else if (start === -1) {
       start = column;
     }
+    column = end;
   }
   if (start !== -1) runs.push({ start, end: frame.columns });
   return mergeExpandedRuns(runs, frame, baseline, row);
 }
 
-function spanAt(spans: readonly FrameSpan[], column: number): FrameSpan | null {
-  for (const span of spans) {
-    if (span.startColumn <= column && column < span.startColumn + span.width) return span;
-  }
-  return null;
+function spanEnd(span: FrameSpan): number {
+  return span.startColumn + span.width;
 }
 
-function spanSignature(frame: FrameIndex, span: FrameSpan | null): string {
-  if (span === null) return "empty";
-  const style = frame.styles.get(span.styleId);
-  const link = span.linkId === null ? null : (frame.links.get(span.linkId)?.uri ?? null);
-  return (
-    JSON.stringify([
-      span.startColumn,
-      span.width,
-      span.text,
-      style === undefined ? null : styleSignature(style),
-      link,
-    ]) ?? ""
+function advancePastEndedSpan(spans: readonly FrameSpan[], index: number, column: number): number {
+  while (index < spans.length) {
+    const span = spans[index];
+    if (span === undefined || spanEnd(span) > column) return index;
+    index += 1;
+  }
+  return index;
+}
+
+function indexedSpanSignatures(frame: FrameIndex): readonly (readonly string[])[] {
+  const cached = SPAN_SIGNATURE_CACHE.get(frame);
+  if (cached !== undefined) return cached;
+  const signatures = frame.rowSpans.map((spans) =>
+    spans.map((span) => {
+      const style = frame.styles.get(span.styleId);
+      const link = span.linkId === null ? null : (frame.links.get(span.linkId)?.uri ?? null);
+      return (
+        JSON.stringify([
+          span.startColumn,
+          span.width,
+          span.text,
+          style === undefined ? null : [style.foreground, style.background, style.attributes],
+          link,
+        ]) ?? ""
+      );
+    }),
   );
+  SPAN_SIGNATURE_CACHE.set(frame, signatures);
+  return signatures;
 }
 
 function mergeExpandedRuns(
@@ -86,49 +119,78 @@ function mergeExpandedRuns(
   baseline: FrameIndex,
   row: number,
 ): readonly Readonly<{ readonly start: number; readonly end: number }>[] {
+  const target = frame.rowSpans[row] ?? [];
+  const previous = baseline.rowSpans[row] ?? [];
+  const spanRanges = mergedSpanRanges(target, previous);
   const merged: Array<{ start: number; end: number }> = [];
-  for (const run of runs.map((value) => expandRun(value, frame, baseline, row))) {
-    const previous = merged.at(-1);
-    if (previous !== undefined && run.start <= previous.end) {
-      previous.end = Math.max(previous.end, run.end);
+  let rangeIndex = 0;
+  for (const run of runs) {
+    while (rangeIndex < spanRanges.length && (spanRanges[rangeIndex]?.end ?? 0) <= run.start) {
+      rangeIndex += 1;
+    }
+    let start = run.start;
+    let end = run.end;
+    let overlappingIndex = rangeIndex;
+    while (
+      overlappingIndex < spanRanges.length &&
+      (spanRanges[overlappingIndex]?.start ?? frame.columns) < end &&
+      (spanRanges[overlappingIndex]?.end ?? 0) > start
+    ) {
+      const range = spanRanges[overlappingIndex];
+      if (range === undefined) break;
+      start = Math.min(start, range.start);
+      end = Math.max(end, range.end);
+      overlappingIndex += 1;
+    }
+    rangeIndex = overlappingIndex;
+    const expandedRun = { start, end };
+    const priorRun = merged.at(-1);
+    if (priorRun !== undefined && expandedRun.start <= priorRun.end) {
+      priorRun.end = Math.max(priorRun.end, expandedRun.end);
     } else {
-      merged.push({ ...run });
+      merged.push(expandedRun);
+    }
+  }
+  if (merged[0]?.start === 0) {
+    const end = merged[0].end;
+    for (const span of target) {
+      if (span.startColumn === end) {
+        merged[0].end += span.width;
+        break;
+      }
     }
   }
   return merged;
 }
 
-function expandRun(
-  initial: Readonly<{ readonly start: number; readonly end: number }>,
-  frame: FrameIndex,
-  baseline: FrameIndex,
-  row: number,
-): Readonly<{ readonly start: number; readonly end: number }> {
-  let start = initial.start;
-  let end = initial.end;
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const span of [...(frame.rowSpans[row] ?? []), ...(baseline.rowSpans[row] ?? [])]) {
-      const spanEnd = span.startColumn + span.width;
-      if (span.startColumn < end && spanEnd > start) {
-        changed ||= span.startColumn < start || spanEnd > end;
-        start = Math.min(start, span.startColumn);
-        end = Math.max(end, spanEnd);
-      }
-    }
-  }
-  if (start === 0) {
-    for (const span of frame.rowSpans[row] ?? []) {
-      if (span.startColumn === end) {
-        end += span.width;
-        break;
-      }
-    }
-  }
-  return { start, end };
+interface SpanRange {
+  start: number;
+  end: number;
 }
 
-function styleSignature(style: CellStyleRecord): readonly [string, string, readonly string[]] {
-  return [style.foreground, style.background, style.attributes];
+function mergedSpanRanges(
+  target: readonly FrameSpan[],
+  previous: readonly FrameSpan[],
+): SpanRange[] {
+  const ranges: SpanRange[] = [];
+  let targetIndex = 0;
+  let previousIndex = 0;
+  while (targetIndex < target.length || previousIndex < previous.length) {
+    const targetSpan = target[targetIndex];
+    const previousSpan = previous[previousIndex];
+    const useTarget =
+      previousSpan === undefined ||
+      (targetSpan !== undefined && targetSpan.startColumn <= previousSpan.startColumn);
+    const span = useTarget ? targetSpan : previousSpan;
+    if (span === undefined) break;
+    if (useTarget) targetIndex += 1;
+    else previousIndex += 1;
+    const range = ranges.at(-1);
+    if (range !== undefined && span.startColumn < range.end) {
+      range.end = Math.max(range.end, spanEnd(span));
+    } else {
+      ranges.push({ start: span.startColumn, end: spanEnd(span) });
+    }
+  }
+  return ranges;
 }

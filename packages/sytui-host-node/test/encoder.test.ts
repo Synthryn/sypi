@@ -294,6 +294,75 @@ function outOfOrderFrame(frameId: string): CellFrame {
   );
 }
 
+function movedSparseSpanFrame(frameId: string, middleStart: number): CellFrame {
+  return requireFrame(
+    composeCellFrame({
+      frameId,
+      sceneRevision: "1",
+      columns: 10,
+      rows: 1,
+      unicodeProfileHash: HASH_A,
+      themeProfileHash: HASH_A,
+      spans: [
+        {
+          id: "prefix",
+          row: 0,
+          startColumn: 0,
+          width: 2,
+          text: "ab",
+          semanticOwner: "surface",
+          hitOwner: null,
+        },
+        {
+          id: "middle",
+          row: 0,
+          startColumn: middleStart,
+          width: 2,
+          text: "cd",
+          semanticOwner: "surface",
+          hitOwner: null,
+        },
+        {
+          id: "suffix",
+          row: 0,
+          startColumn: 8,
+          width: 2,
+          text: "ef",
+          semanticOwner: "surface",
+          hitOwner: null,
+        },
+      ],
+    }),
+  );
+}
+
+function largeSparseRowFrame(
+  frameId: string,
+  spanCount: number,
+  changedIndex: number,
+  changedText: string,
+): CellFrame {
+  return requireFrame(
+    composeCellFrame({
+      frameId,
+      sceneRevision: "1",
+      columns: spanCount * 2,
+      rows: 1,
+      unicodeProfileHash: HASH_A,
+      themeProfileHash: HASH_A,
+      spans: Array.from({ length: spanCount }, (_, index) => ({
+        id: `cell-${index}`,
+        row: 0,
+        startColumn: index * 2,
+        width: 1,
+        text: index === changedIndex ? changedText : "x",
+        semanticOwner: "surface",
+        hitOwner: null,
+      })),
+    }),
+  );
+}
+
 function colorFrame(foreground: string, background = "default"): CellFrame {
   return requireFrame(
     composeCellFrame({
@@ -928,6 +997,45 @@ describe("SyTUI terminal encoder", () => {
       const screen = createVirtualScreen(6, 2);
       screen.apply(Uint8Array.from(bytes(transaction)));
       expect(screen.snapshot().rows).toEqual(["ABCDEF", "second"]);
+    } finally {
+      sortSpy.mockRestore();
+    }
+  });
+
+  it("diffs moved sparse spans without leaving stale cells", () => {
+    const baseline = movedSparseSpanFrame("1", 4);
+    const target = movedSparseSpanFrame("2", 5);
+    const full = requireTransaction(encodeTerminalTransaction(input(baseline, { kind: "ansi" })));
+    const incremental = requireTransaction(
+      encodeTerminalTransaction(input(target, { kind: "ansi" }, { baselineFrame: baseline })),
+    );
+    const screen = createVirtualScreen(10, 1);
+    screen.apply(Uint8Array.from(bytes(full)));
+    screen.apply(Uint8Array.from(bytes(incremental)));
+
+    expect(incremental.operations).toContainEqual({ kind: "cursor", column: 4, row: 0 });
+    expect(screen.snapshot().rows).toEqual(["ab   cd ef"]);
+  });
+
+  it("keeps a bounded large sparse-row diff on the indexed sweep path", () => {
+    const spanCount = 4096;
+    const changedIndex = spanCount - 1;
+    const baseline = largeSparseRowFrame("1", spanCount, -1, "y");
+    const target = largeSparseRowFrame("2", spanCount, changedIndex, "y");
+    const sortSpy = vi.spyOn(Array.prototype, "toSorted");
+
+    try {
+      const transaction = requireTransaction(
+        encodeTerminalTransaction(input(target, { kind: "ansi" }, { baselineFrame: baseline })),
+      );
+
+      expect(sortSpy).not.toHaveBeenCalled();
+      expect(transaction.operations).toEqual([
+        { kind: "cursor", column: changedIndex * 2, row: 0 },
+        { kind: "style", styleId: "0" },
+        { kind: "text", text: "y" },
+        { kind: "style", styleId: "0" },
+      ]);
     } finally {
       sortSpy.mockRestore();
     }
