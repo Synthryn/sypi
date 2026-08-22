@@ -41,9 +41,11 @@ owning process.
 one-cell, 1k-row, virtualized 10k-row, long-editor, and stream-append
 workloads. It reports sample percentiles, stage timings, correctness hashes,
 and optional diagnostic-only p95/max budgets. Limits are reported as within or
-over budget; they are never enforced as a release gate. The 10k-row case
-renders only the visible window so it exercises the bounded virtualization
-path that a terminal can support.
+over budget; they are never enforced as a release gate. The 10k-row case builds
+a deterministic 10,000-row source, walks fixed scroll offsets, and materializes
+only the viewport plus four-row overscan on each side (at most 48 rows). Its
+correctness hash covers the source and every sampled window, while timing and
+memory remain diagnostic rather than release gates.
 
 P3-08 adds bounded diagnostics without adding terminal ownership. `minimizeScenario`
 uses a deterministic failure predicate and a hard evaluation/pass budget to

@@ -137,9 +137,29 @@ describe("render budget diagnostics", () => {
     ).toBe(true);
     expect(report.measurements.map((measurement) => measurement.variant)).toEqual([
       "1k-rows",
-      "10k-rows-virtualized",
+      "10k-rows-virtualized-windowed",
       "long-editor-8k",
       "stream-append-8-chunks",
     ]);
+  }, 30_000);
+
+  it("keeps the 10k virtual window bounded and repeatable", () => {
+    const options = {
+      environment,
+      workloads: ["rows-10k"] as const,
+      samples: 2,
+      warmup: 0,
+    };
+    const first = runRenderBudgetDiagnostics(options);
+    const second = runRenderBudgetDiagnostics(options);
+    const measurement = first.measurements[0];
+
+    expect(first.correctnessHash).toBe(second.correctnessHash);
+    expect(measurement?.correctnessHash).toMatch(/^[a-f0-9]{64}$/u);
+    expect(measurement?.variant).toBe("10k-rows-virtualized-windowed");
+    expect(measurement?.p95Micros).toBeGreaterThanOrEqual(measurement?.p50Micros);
+    expect(measurement?.p95Micros).toBeLessThan(500_000);
+    expect(first.budgetsEnforced).toBe(false);
+    expect(first.timing.status).toBe("diagnostic");
   }, 30_000);
 });

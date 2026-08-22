@@ -6,6 +6,7 @@ import {
   serializeCanonicalJson,
   sha256Text,
   SYTUI_CORE_REVISION,
+  type JsonObject,
   type JsonValue,
   type SceneNode,
   type SceneSnapshot,
@@ -121,6 +122,11 @@ const STREAM_CHUNKS = Object.freeze([
   "sixth ",
   "seventh",
 ]);
+
+const VIRTUALIZED_ROW_COUNT = 10_000;
+const VIRTUALIZED_VIEWPORT_ROWS = 40;
+const VIRTUALIZED_OVERSCAN_ROWS = 4;
+const VIRTUALIZED_SCROLL_OFFSETS = Object.freeze([0, 1, 2_500, 4_980, 7_500, 9_960]);
 
 export function runRenderBudgetDiagnostics(
   options: RenderBudgetRunOptions = {},
@@ -408,16 +414,7 @@ function runDefaultRenderBudgetWorkload(
         nowMicros,
       );
     case "rows-10k":
-      return renderOne(
-        "10k-rows-virtualized",
-        sceneForRows(40, (index) => `row-${index + 4_980}`),
-        {
-          columns: 120,
-          rows: 40,
-        },
-        nowMicros,
-        10_000,
-      );
+      return runVirtualizedRows10k(nowMicros);
     case "long-editor":
       return renderOne(
         "long-editor-8k",
@@ -449,12 +446,88 @@ function runDefaultRenderBudgetWorkload(
   }
 }
 
+function runVirtualizedRows10k(nowMicros: () => number): RenderBudgetExecution {
+  const rows = Array.from({ length: VIRTUALIZED_ROW_COUNT }, (_, index) => `row-${index}`);
+  const sourceHash = hashJson(rows);
+  const windows: JsonValue[] = [];
+  const phases: Record<SceneRenderStage, number> = { ...EMPTY_PHASE_MICROS };
+  let maxMaterializedRows = 0;
+  let totalMaterializedRows = 0;
+
+  for (const offset of VIRTUALIZED_SCROLL_OFFSETS) {
+    const window = virtualWindow(
+      VIRTUALIZED_ROW_COUNT,
+      VIRTUALIZED_VIEWPORT_ROWS,
+      VIRTUALIZED_OVERSCAN_ROWS,
+      offset,
+    );
+    const materializedRows = window.end - window.start;
+    const execution = renderOne(
+      "10k-rows-virtualized-window",
+      sceneForRows(
+        materializedRows,
+        (index) => {
+          const row = rows[window.start + index];
+          if (row === undefined) throw new Error("virtualized row source returned no row");
+          return row;
+        },
+        "text",
+        "virtual",
+      ),
+      { columns: 120, rows: VIRTUALIZED_VIEWPORT_ROWS },
+      nowMicros,
+      VIRTUALIZED_ROW_COUNT,
+      {
+        window: {
+          end: window.end,
+          offset: window.offset,
+          start: window.start,
+          visibleRows: rows.slice(window.start, window.end),
+        },
+      },
+    );
+    addPhases(phases, execution.phaseMicros);
+    windows.push(execution.correctness);
+    maxMaterializedRows = Math.max(maxMaterializedRows, materializedRows);
+    totalMaterializedRows += materializedRows;
+  }
+
+  return {
+    correctness: {
+      logicalRows: VIRTUALIZED_ROW_COUNT,
+      maxMaterializedRows,
+      overscanRows: VIRTUALIZED_OVERSCAN_ROWS,
+      sourceHash,
+      totalMaterializedRows,
+      viewportRows: VIRTUALIZED_VIEWPORT_ROWS,
+      windows,
+    },
+    phaseMicros: Object.freeze(phases),
+    variant: "10k-rows-virtualized-windowed",
+  };
+}
+
+function virtualWindow(
+  itemCount: number,
+  viewportRows: number,
+  overscanRows: number,
+  requestedOffset: number,
+): Readonly<{ readonly end: number; readonly offset: number; readonly start: number }> {
+  const offset = Math.min(Math.max(0, requestedOffset), Math.max(0, itemCount - viewportRows));
+  return Object.freeze({
+    end: Math.min(itemCount, offset + viewportRows + overscanRows),
+    offset,
+    start: Math.max(0, offset - overscanRows),
+  });
+}
+
 function renderOne(
   variant: string,
   scene: SceneSnapshot,
   viewport: { readonly columns: number; readonly rows: number },
   nowMicros: () => number,
   logicalRows = scene.nodes.length - 1,
+  metadata?: JsonObject,
 ): RenderBudgetExecution {
   const result = renderScene(scene, {
     metrics: { now: () => nowMicros() / 1_000 },
@@ -464,12 +537,21 @@ function renderOne(
     throw new Error(`render returned ${result.error.code}`);
   }
   return {
-    correctness: {
-      cells: result.value.frame.cells.length,
-      frameHash: result.value.frame.frameHash,
-      logicalRows,
-      spans: result.value.frame.spans.length,
-    },
+    correctness:
+      metadata === undefined
+        ? {
+            cells: result.value.frame.cells.length,
+            frameHash: result.value.frame.frameHash,
+            logicalRows,
+            spans: result.value.frame.spans.length,
+          }
+        : {
+            cells: result.value.frame.cells.length,
+            frameHash: result.value.frame.frameHash,
+            logicalRows,
+            metadata,
+            spans: result.value.frame.spans.length,
+          },
     phaseMicros: sceneMetrics(result.value),
     variant,
   };
@@ -508,6 +590,7 @@ function sceneForRows(
   count: number,
   text: (index: number) => string,
   kind: "text" | "input" = "text",
+  surfaceKind: "fullscreen" | "virtual" = "fullscreen",
 ): SceneSnapshot {
   const children: string[] = [];
   const nodes: SceneNode[] = [
@@ -547,7 +630,7 @@ function sceneForRows(
     sessionGeneration: "1",
     spec: { contractId: "sytui.core", revision: SYTUI_CORE_REVISION },
     surfaces: [
-      { columns: 120, id: "1", kind: "fullscreen", ownership: "entire-viewport", rows: 40 },
+      { columns: 120, id: "1", kind: surfaceKind, ownership: "entire-viewport", rows: 40 },
     ],
   };
 }

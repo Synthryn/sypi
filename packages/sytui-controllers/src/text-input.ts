@@ -299,7 +299,7 @@ function incrementalGraphemeBoundaries(
     const lastLocalIndex = local.length - 2;
     const rightStable =
       rightIndex === clusterCount ||
-      local[lastLocalIndex] === right - (oldRight - (previous[rightIndex - 1] ?? oldRight));
+      local[lastLocalIndex] === right - (oldRight - (previous[rightIndex - 1] ?? oldRight)) - left;
     if ((leftStable && rightStable) || (leftIndex === 0 && rightIndex === clusterCount)) {
       return spliceLocalBoundaries(previous, local, leftIndex, rightIndex, delta);
     }

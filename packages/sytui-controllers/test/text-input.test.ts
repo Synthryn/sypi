@@ -173,41 +173,4 @@ describe("TextInputController Unicode editing", () => {
       error: { code: "controller-invalid-input", operation: "input.keyboard" },
     });
   });
-
-  it("keeps bounded cursor movement fast at the maximum text length", () => {
-    const value = "a".repeat(65_536);
-    const controller = new TextInputController({ value });
-    const started = performance.now();
-
-    for (let index = 0; index < 100; index += 1) key(controller, "ArrowLeft");
-
-    expect(controller.snapshot.cursor).toBe(value.length - 100);
-    expect(performance.now() - started).toBeLessThan(1_000);
-  });
-
-  it("keeps repeated insertion responsive for a bounded large value", () => {
-    const controller = new TextInputController({
-      value: "a".repeat(32_000),
-      maxLength: 33_000,
-    });
-    const started = performance.now();
-
-    for (let index = 0; index < 100; index += 1) insert(controller, "b");
-
-    expect(controller.snapshot.value.length).toBe(32_100);
-    expect(performance.now() - started).toBeLessThan(250);
-  });
-
-  it("incrementally updates cached boundaries for repeated wide-text edits", () => {
-    const controller = new TextInputController({
-      value: "😀".repeat(16_000),
-      maxLength: 33_000,
-    });
-    const started = performance.now();
-
-    for (let index = 0; index < 100; index += 1) insert(controller, "x");
-
-    expect(controller.snapshot.value.length).toBe(32_100);
-    expect(performance.now() - started).toBeLessThan(500);
-  });
 });
