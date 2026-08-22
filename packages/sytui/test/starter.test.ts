@@ -34,6 +34,7 @@ describe("sytui starter", () => {
         ".gitignore",
         "src/app.tsx",
         "src/main.tsx",
+        "test/app.test.mjs",
       ]);
       expect(secondResult.files).toEqual(firstResult.files);
       expect(readGeneratedFiles(first, firstResult.files)).toEqual(
@@ -41,11 +42,15 @@ describe("sytui starter", () => {
       );
 
       const manifest = readRecord(join(first, "package.json"));
-      expect(manifest.dependencies).toEqual({ sytui: "0.0.0" });
+      expect(manifest.dependencies).toEqual({
+        "@sytui/testing": "0.0.0",
+        sytui: "0.0.0",
+      });
       expect(manifest.scripts).toEqual({
         build: "tsc -p tsconfig.json",
         start: "node dist/main.js",
-        check: "npm run build",
+        test: "npm run build && node --test test/app.test.mjs",
+        check: "npm test",
       });
       const tsconfig = readRecord(join(first, "tsconfig.json"));
       expect(tsconfig.compilerOptions).toMatchObject({
@@ -56,8 +61,13 @@ describe("sytui starter", () => {
       const source = readFileSync(join(first, "src/app.tsx"), "utf8");
       expect(source).toContain("<AppShell");
       expect(source).toContain("columns={columns}");
-      expect(source).toContain("<List");
       expect(source).toContain("<StatusBar");
+      expect(source).toContain("<Tabs");
+      expect(source).toContain("<Input");
+      expect(source).toContain("createAppSource");
+      expect(source).toContain("starter.navigate");
+      expect(source).toContain("disposeStarter");
+      expect(source).toContain("columns < 48");
       expect(source).toContain('from "sytui/ui"');
       expect(source).not.toMatch(/@sytui\//u);
       expect(readFileSync(join(first, "src/main.tsx"), "utf8")).not.toMatch(/@sytui\//u);
@@ -68,7 +78,9 @@ describe("sytui starter", () => {
       expect(readme).toContain('npm --prefix "$SYPI_ROOT/packages/$package" run build --silent');
       expect(readme).toContain("private incubation software");
       expect(readme).toContain("`sytui/ui`");
-      expect(readme).not.toMatch(/@sytui\//u);
+      expect(readme).toContain("`@sytui/testing`");
+      expect(readme).toContain("npm test");
+      expect(readme).not.toMatch(/@sytui\/(?!testing\b)/u);
       expect(readme).not.toMatch(/^npm install$/mu);
     } finally {
       cleanup(root);
@@ -90,7 +102,7 @@ describe("sytui starter", () => {
       const occupied = join(root, "occupied");
       const occupiedFile = join(occupied, "keep.txt");
       const result = generateSytuiStarter({ directory: occupied, name: "occupied" });
-      expect(result.files).toHaveLength(6);
+      expect(result.files).toHaveLength(7);
       writeFileSync(occupiedFile, "keep\n");
       expect(() => generateSytuiStarter({ directory: occupied, name: "occupied" })).toThrowError(
         expect.objectContaining({ code: "starter-directory-not-empty" }),

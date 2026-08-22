@@ -19,6 +19,7 @@ const localRuntimePackages = Object.freeze([
   "sytui-jsx",
   "sytui-primitives",
   "sytui-ui",
+  "sytui-testing",
   "sytui",
 ]);
 const localToolPackages = Object.freeze([
@@ -68,6 +69,19 @@ test("compiled sytui starter command creates an app without installing anything"
   } finally {
     await rm(root, { force: true, recursive: true });
   }
+});
+
+test("compiled sytui starter command exposes successful help and version", async () => {
+  const help = await execFileAsync(process.execPath, [
+    join(packageRoot, "dist", "cli.js"),
+    "--help",
+  ]);
+  assert.match(help.stdout, /usage: sytui starter/u);
+  const version = await execFileAsync(process.execPath, [
+    join(packageRoot, "dist", "cli.js"),
+    "--version",
+  ]);
+  assert.equal(version.stdout.trim(), "0.0.0");
 });
 
 test("generated app builds and imports in a clean temporary directory", async () => {

@@ -1,5 +1,14 @@
-import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 export type SytuiStarterErrorCode =
   | "starter-invalid-directory"
@@ -47,6 +56,7 @@ const GENERATED_FILES = Object.freeze([
   ".gitignore",
   "src/app.tsx",
   "src/main.tsx",
+  "test/app.test.mjs",
 ]);
 
 /**
@@ -57,12 +67,15 @@ const GENERATED_FILES = Object.freeze([
 export function generateSytuiStarter(options: SytuiStarterOptions): SytuiStarterResult {
   const directory = validateDirectory(options.directory);
   const packageName = validateProjectName(options.name ?? basename(directory));
-  ensureEmptyDirectory(directory);
+  const destinationExisted = ensureEmptyDirectory(directory);
   const files = starterFiles(packageName);
+  const stagingDirectory = createStagingDirectory(directory);
 
   try {
-    for (const file of files) writeStarterFile(directory, file);
+    for (const file of files) writeStarterFile(stagingDirectory, file);
+    commitStagedFiles(directory, stagingDirectory, destinationExisted);
   } catch (cause: unknown) {
+    cleanupStagingDirectory(stagingDirectory);
     if (cause instanceof SytuiStarterError) throw cause;
     throw new SytuiStarterError(
       "starter-write-failed",
@@ -131,10 +144,10 @@ function rejectTraversal(value: string, subject: string): void {
   );
 }
 
-function ensureEmptyDirectory(directory: string): void {
+function ensureEmptyDirectory(directory: string): boolean {
   if (!existsSync(directory)) {
-    mkdirSync(directory, { recursive: true });
-    return;
+    mkdirSync(dirname(directory), { recursive: true });
+    return false;
   }
   if (!statSync(directory).isDirectory()) {
     throw new SytuiStarterError(
@@ -149,6 +162,56 @@ function ensureEmptyDirectory(directory: string): void {
       `starter destination is not empty: ${directory}`,
       "choose an empty directory; the starter never overwrites existing files",
     );
+  }
+  return true;
+}
+
+function createStagingDirectory(directory: string): string {
+  return mkdtempSync(join(dirname(directory), `.${basename(directory)}.sytui-starter-`));
+}
+
+function commitStagedFiles(
+  directory: string,
+  stagingDirectory: string,
+  destinationExisted: boolean,
+): void {
+  if (!destinationExisted) {
+    renameSync(stagingDirectory, directory);
+    return;
+  }
+  const moved: string[] = [];
+  try {
+    for (const entry of readdirSync(stagingDirectory)) {
+      renameSync(join(stagingDirectory, entry), join(directory, entry));
+      moved.push(entry);
+    }
+    rmSync(stagingDirectory, { force: true, recursive: true });
+  } catch (cause: unknown) {
+    let rollbackCause: unknown;
+    try {
+      for (const entry of moved.toReversed()) {
+        renameSync(join(directory, entry), join(stagingDirectory, entry));
+      }
+    } catch (error: unknown) {
+      rollbackCause = error;
+    }
+    if (rollbackCause !== undefined) {
+      throw new Error("starter commit rollback failed", {
+        cause,
+      });
+    }
+    throw cause;
+  }
+}
+
+function cleanupStagingDirectory(stagingDirectory: string): void {
+  if (!existsSync(stagingDirectory)) return;
+  try {
+    rmSync(stagingDirectory, { force: true, recursive: true });
+  } catch (cleanupCause: unknown) {
+    throw new Error("starter staging cleanup failed", {
+      cause: cleanupCause,
+    });
   }
 }
 
@@ -178,6 +241,7 @@ function starterFiles(packageName: string): readonly StarterFile[] {
     { path: ".gitignore", contents: "dist/\nnode_modules/\n" },
     { path: "src/app.tsx", contents: starterAppSource() },
     { path: "src/main.tsx", contents: starterMainSource() },
+    { path: "test/app.test.mjs", contents: starterTestSource() },
   ];
   if (files.length !== GENERATED_FILES.length) {
     throw new Error("SyTUI starter file inventory drifted");
@@ -196,9 +260,11 @@ function packageManifest(packageName: string): string {
       scripts: {
         build: "tsc -p tsconfig.json",
         start: "node dist/main.js",
-        check: "npm run build",
+        test: "npm run build && node --test test/app.test.mjs",
+        check: "npm test",
       },
       dependencies: {
+        "@sytui/testing": "0.0.0",
         sytui: "0.0.0",
       },
       devDependencies: {
@@ -257,7 +323,7 @@ private packages. Build and install the local package archives instead:
 \`\`\`sh
 SYPI_ROOT=/absolute/path/to/sypi
 PACK_DIR="$(mktemp -d)"
-for package in sytui-spec sytui-core sytui-controllers sytui-host-node sytui-jsx sytui-primitives sytui-ui sytui; do
+for package in sytui-spec sytui-core sytui-controllers sytui-host-node sytui-jsx sytui-primitives sytui-ui sytui-testing sytui; do
   npm --prefix "$SYPI_ROOT/packages/$package" run build --silent
   npm --prefix "$SYPI_ROOT/packages/$package" pack \\
     --ignore-scripts --pack-destination "$PACK_DIR" --silent
@@ -272,11 +338,13 @@ locally for the TypeScript compiler. The install command never contacts a
 registry, runs package install hooks, or publishes an archive. Run the built
 app with \`npm start\`, then remove \`$PACK_DIR\` when finished.
 
-The generated \`src/app.tsx\` is deliberately small. Keep application state
-and actions there, replace the catalogue components with your own library when
-needed, and keep terminal ownership at the \`runApp\` boundary in
-\`src/main.tsx\`. \`AppShell\` supplies a browser-familiar navbar, sidebar,
-content panel, and status bar while adapting below narrow terminal widths.
+The generated \`src/app.tsx\` is deliberately small but interactive. It has a
+controlled text input, keyboard-navigable tabs, one typed action, and a
+viewport-aware shell. Keep application state and actions there, replace the
+catalogue components with your own library when needed, and keep terminal
+ownership at the \`runApp\` boundary in \`src/main.tsx\`. Run \`npm test\` to
+exercise the same source through the deterministic \`@sytui/testing\` renderer
+at normal and narrow viewports.
 
 Check the support matrix in the SyTUI checkout before relying on a terminal
 route or publishing this app.
@@ -286,58 +354,157 @@ route or publishing this app.
 function starterAppSource(): string {
   return `/** @jsxImportSource sytui */
 
-import { AppShell, List, Panel, Stack, StatusBar, Text } from "sytui/ui";
-import type { AppSource, RenderContext, UIElement } from "sytui";
+import { createAppSource, type SytuiActionHandlers, type UIActionContext } from "sytui";
+import {
+  AppShell,
+  dispatchControllerAction,
+  Input,
+  Panel,
+  Stack,
+  StatusBar,
+  Tabs,
+  TabsController,
+  Text,
+  TextInputController,
+} from "sytui/ui";
+import type { RenderContext, SytuiAppSource, UIElement } from "sytui";
+
+export const INPUT_NODE_ID = 7n;
+export const HOME_TAB_ID = "home" as const;
+export const NOTES_TAB_ID = "notes" as const;
+const NAVIGATE_COMMAND = "starter.navigate" as const;
+
+export type StarterTabId = typeof HOME_TAB_ID | typeof NOTES_TAB_ID;
 
 export interface StarterState {
+  readonly activeTab: StarterTabId;
   readonly status: string;
+  readonly inputValue: string;
 }
 
-const state: StarterState = Object.freeze({ status: "ready" });
-const listeners = new Set<() => void>();
-
-export const source: AppSource<StarterState> = Object.freeze({
-  getSnapshot: (): StarterState => state,
-  subscribe: (listener: () => void): (() => void) => {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
-  },
-  render: (snapshot: StarterState, context?: RenderContext): UIElement =>
-    renderStarter(snapshot, context),
-  dispose: (): void => {
-    listeners.clear();
-  },
+export const inputController = new TextInputController({ maxLength: 120 });
+export const tabsController = new TabsController({
+  items: [
+    { id: HOME_TAB_ID, label: "home" },
+    { id: NOTES_TAB_ID, label: "notes" },
+  ],
+  loop: true,
 });
 
-function renderStarter(snapshot: StarterState, context?: RenderContext): UIElement {
+const initialState: StarterState = Object.freeze({
+  activeTab: HOME_TAB_ID,
+  inputValue: inputController.snapshot.value,
+  status: "ready",
+});
+
+export const source: SytuiAppSource<StarterState> = createAppSource({
+  initialState,
+  render: (snapshot: StarterState, context?: RenderContext): UIElement =>
+    renderStarter(snapshot, context),
+});
+
+const removeInputSubscription = inputController.subscribe((snapshot) => {
+  source.updateState((current) => ({ ...current, inputValue: snapshot.value }));
+});
+const removeTabsSubscription = tabsController.subscribe((snapshot) => {
+  const active = snapshot.items[snapshot.activeIndex];
+  if (active === undefined) return;
+  source.updateState((current) => ({
+    ...current,
+    activeTab: active.id as StarterTabId,
+    status: \`viewing \${active.label}\`,
+  }));
+});
+
+export const actions: SytuiActionHandlers = {
+  [NAVIGATE_COMMAND]: (context: UIActionContext): void => {
+    if (context.commandId !== NAVIGATE_COMMAND) return;
+    const result = dispatchControllerAction(tabsController, context);
+    if (!result.ok) throw new Error(\`starter navigation failed: \${result.error.code}\`);
+  },
+};
+
+let disposed = false;
+
+export function disposeStarter(): void {
+  if (disposed) return;
+  disposed = true;
+  removeInputSubscription();
+  removeTabsSubscription();
+  inputController.dispose();
+  tabsController.dispose();
+}
+
+${starterRenderSource()}
+`;
+}
+
+function starterRenderSource(): string {
+  return `function renderStarter(snapshot: StarterState, context?: RenderContext): UIElement {
   const columns = context?.viewport.columns ?? 80;
+  const narrow = columns < 48;
+  const activePanel =
+    snapshot.activeTab === NOTES_TAB_ID
+      ? "Use the tabs above to switch between starter views."
+      : "This screen is yours to customize.";
   return (
     <AppShell
       columns={columns}
       label="starter application"
-      navbar={<Text text="sytui starter" tone="accent" />}
-      sidebar={
-        <List
-          label="navigation"
-          items={[
-            { id: "overview", label: "overview", selected: true },
-            { id: "settings", label: "settings" },
-          ]}
-          selectedId="overview"
-        />
-      }
+      navbar={<Text text={narrow ? "sytui" : "sytui starter"} tone="accent" />}
       statusBar={
         <StatusBar
-          items={[{ id: "status", label: "status", value: snapshot.status, tone: "success" }]}
+          items={[
+            { id: "status", label: "status", value: snapshot.status, tone: "success" },
+            { id: "hint", label: "input", value: "type below", tone: "muted" },
+          ]}
         />
       }
     >
-      <Panel label="main content">
-        <Stack direction="column">
-          <Text text="welcome to SyTUI" tone="accent" />
-          <Text text="replace this shell with your application" tone="muted" />
-        </Stack>
-      </Panel>
+      <Stack direction="column" gap={1}>
+        <Tabs
+          label="starter views"
+          activeId={snapshot.activeTab}
+          items={[
+            {
+              id: HOME_TAB_ID,
+              label: "home",
+              commandId: NAVIGATE_COMMAND,
+              panel: <Text text={activePanel} />,
+            },
+            {
+              id: NOTES_TAB_ID,
+              label: "notes",
+              commandId: NAVIGATE_COMMAND,
+              panel: <Text text={activePanel} />,
+            },
+          ]}
+          controller={tabsController}
+        />
+        <Panel label="message">
+          <Stack direction="column" gap={1}>
+            <Text text={narrow ? "name" : "type a name"} tone="accent" />
+            <Input
+              id={INPUT_NODE_ID}
+              controller={inputController}
+              label="name"
+              placeholder="your name"
+            />
+            <Text
+              text={snapshot.inputValue === "" ? "ready for input" : \`hello, \${snapshot.inputValue}\`}
+              tone="muted"
+            />
+          </Stack>
+        </Panel>
+        <Text
+          text={
+            narrow
+              ? "arrows switch views · enter focuses input"
+              : "left/right switch views · enter focuses input"
+          }
+          tone="muted"
+        />
+      </Stack>
     </AppShell>
   );
 }
@@ -346,8 +513,71 @@ function renderStarter(snapshot: StarterState, context?: RenderContext): UIEleme
 
 function starterMainSource(): string {
   return `import { runApp } from "sytui";
-import { source } from "./app.js";
+import {
+  actions,
+  disposeStarter,
+  INPUT_NODE_ID,
+  inputController,
+  source,
+} from "./app.js";
 
-await runApp({ source });
+try {
+  await runApp({
+    actions,
+    inputBinding: { controller: inputController, nodeId: INPUT_NODE_ID },
+    source,
+  });
+} finally {
+  disposeStarter();
+}
+`;
+}
+
+function starterTestSource(): string {
+  return `import assert from "node:assert/strict";
+import test from "node:test";
+import { renderComponent } from "@sytui/testing";
+import {
+  actions,
+  disposeStarter,
+  INPUT_NODE_ID,
+  inputController,
+  source,
+} from "../dist/app.js";
+
+test("starter supports actions, controlled input, and narrow viewports", async () => {
+  const renderer = renderComponent(source, {
+    actions,
+    focusedNodeId: 1n,
+    inputBindings: [{ controller: inputController, nodeId: INPUT_NODE_ID }],
+    viewport: { columns: 56, rows: 14 },
+  });
+  try {
+    assert.match(renderer.screen.text, /sytui starter/u);
+    assert.equal((await renderer.user.keyboard("ArrowRight")).ok, true);
+    await renderer.user.idle();
+    assert.match(renderer.screen.text, /viewing notes/u);
+
+    const inputRegion = renderer.output.interaction.hitRegions.find(
+      (region) => region.targetId === INPUT_NODE_ID,
+    );
+    assert.ok(inputRegion, "the controlled input should have a pointer region");
+    assert.equal(
+      (await renderer.user.click(inputRegion.rect.column, inputRegion.rect.row)).ok,
+      true,
+    );
+    assert.equal((await renderer.user.text("Ada")).ok, true);
+    await renderer.user.idle();
+    assert.match(renderer.screen.text, /hello, Ada/u);
+
+    assert.equal((await renderer.user.resize({ columns: 24, rows: 8 })).ok, true);
+    assert.equal(renderer.frame.columns, 24);
+    assert.equal(renderer.frame.rows, 8);
+  } finally {
+    renderer.dispose();
+    disposeStarter();
+    disposeStarter();
+  }
+});
 `;
 }

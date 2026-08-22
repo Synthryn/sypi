@@ -1,13 +1,28 @@
 #!/usr/bin/env node
 
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { generateSytuiStarter, SytuiStarterError, type SytuiStarterOptions } from "./starter.ts";
 
-const USAGE = `usage: sytui starter <directory> [--name <package-name>]`;
+const USAGE =
+  "usage: sytui starter <directory> [--name <package-name>]\n" +
+  "       sytui --help\n" +
+  "       sytui --version";
+const PACKAGE_METADATA = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+) as unknown;
+const VERSION =
+  isRecord(PACKAGE_METADATA) && typeof PACKAGE_METADATA.version === "string"
+    ? PACKAGE_METADATA.version
+    : "0.0.0";
+
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
 function parseStarterArguments(arguments_: readonly string[]): SytuiStarterOptions {
-  if (arguments_.length === 0 || arguments_[0] === "--help") {
+  if (arguments_.length === 0) {
     throw new SytuiStarterError(
       "starter-invalid-directory",
       USAGE,
@@ -51,6 +66,14 @@ function parseStarterArguments(arguments_: readonly string[]): SytuiStarterOptio
 
 function run(arguments_: readonly string[]): void {
   const [command, ...rest] = arguments_;
+  if (command === "--help" || command === "-h") {
+    process.stdout.write(`${USAGE}\n`);
+    return;
+  }
+  if (command === "--version" || command === "-v") {
+    process.stdout.write(`${VERSION}\n`);
+    return;
+  }
   if (command !== "starter") {
     process.stderr.write(`${USAGE}\n`);
     process.exitCode = 1;
