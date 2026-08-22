@@ -1,9 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { Tree } from "../src/index.ts";
-import { childAt } from "./helpers.ts";
-import { dispatchControllerAction } from "../src/controllers.ts";
+import { createActionRegistry, dispatchControllerAction, Tree } from "../src/index.ts";
+import { childAt, projectUi } from "./helpers.ts";
 import { TreeController } from "@sytui/controllers";
+
+function requireTreeNode(
+  scene: ReturnType<typeof projectUi>,
+  name: string,
+): ReturnType<typeof projectUi>["nodes"][number] {
+  const node = scene.nodes.find((candidate) => candidate.semantics?.name === name);
+  if (node === undefined) throw new Error(`missing ${name} treeitem`);
+  return node;
+}
 
 describe("@sytui/ui tree", () => {
   it("projects controller focus as one roving treeitem and routes structural keys", () => {
@@ -100,6 +108,90 @@ describe("@sytui/ui tree", () => {
         }),
       ]),
     );
+  });
+
+  it("puts linear navigation on the active uncontrolled row", () => {
+    const tree = Tree({
+      selectedId: "second",
+      items: [
+        { id: "first", label: "First" },
+        { id: "second", label: "Second" },
+        { id: "third", label: "Third" },
+      ],
+    });
+
+    expect(childAt(tree, 0).props.bindings).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ commandId: "tree.previous" }),
+        expect.objectContaining({ commandId: "tree.next" }),
+      ]),
+    );
+    expect(childAt(tree, 1).props.bindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          commandId: "tree.previous",
+          keyboardRoutes: [{ keys: ["ArrowUp"] }, { keys: ["k"] }],
+        }),
+        expect.objectContaining({
+          commandId: "tree.next",
+          keyboardRoutes: [{ keys: ["ArrowDown"] }, { keys: ["j"] }],
+        }),
+        expect.objectContaining({ commandId: "tree.first", keyboardRoutes: [{ keys: ["Home"] }] }),
+        expect.objectContaining({ commandId: "tree.last", keyboardRoutes: [{ keys: ["End"] }] }),
+      ]),
+    );
+  });
+
+  it("routes a context toggle to its clicked branch through the public registry", async () => {
+    const controller = new TreeController({
+      items: [
+        { id: "active", label: "Active" },
+        {
+          id: "branch",
+          label: "Branch",
+          expanded: true,
+          children: [{ id: "leaf", label: "Leaf" }],
+        },
+      ],
+    });
+    const tree = Tree({
+      controller,
+      items: [
+        { id: "active", label: "Active" },
+        {
+          id: "branch",
+          label: "Branch",
+          expanded: true,
+          children: [{ id: "leaf", label: "Leaf" }],
+        },
+      ],
+    });
+    const scene = projectUi(tree);
+    const branch = requireTreeNode(scene, "Branch");
+    const selectBinding = branch.bindings.find((binding) => binding.commandId === "tree.select");
+    const toggleBinding = branch.bindings.find((binding) => binding.commandId === "tree.toggle");
+    expect(toggleBinding?.actionId).toBeDefined();
+    expect(toggleBinding?.actionId).not.toBe(selectBinding?.actionId);
+
+    const registry = createActionRegistry();
+    expect(
+      registry.register("tree.toggle", (context) => {
+        const result = dispatchControllerAction(controller, context);
+        expect(result).toMatchObject({ ok: true });
+      }),
+    ).toMatchObject({ ok: true });
+    await expect(
+      registry.dispatch(scene, branch.id, {
+        kind: "pointer",
+        gesture: "context",
+        button: "secondary",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { commandId: "tree.toggle" } });
+    expect(controller.snapshot.activeId).toBe("branch");
+    expect(controller.snapshot.visibleItems).toEqual([
+      expect.objectContaining({ id: "active" }),
+      expect.objectContaining({ id: "branch", expanded: false }),
+    ]);
   });
 
   it("keeps disabled rows semantic and bounds controlled projections on resize", () => {

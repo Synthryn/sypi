@@ -108,7 +108,9 @@ function controllerInput(
       : undefined);
   const treeIndex =
     options.index ??
-    (isTreeSnapshot(snapshot) ? treeIndexForAction(snapshot, context.actionId) : undefined);
+    (isTreeSnapshot(snapshot)
+      ? treeIndexForAction(snapshot, context.actionId, context.nodeId)
+      : undefined);
   const actionIndex = selectionIndex ?? treeIndex;
   if (context.inputRoute === "pointer") {
     return {
@@ -174,10 +176,20 @@ function isTreeSnapshot(snapshot: ControllerSnapshot): snapshot is TreeSnapshot 
   return "kind" in snapshot && snapshot.kind === "tree";
 }
 
-function treeIndexForAction(snapshot: TreeSnapshot, actionId: UIKey): number | undefined {
+function treeIndexForAction(
+  snapshot: TreeSnapshot,
+  actionId: UIKey,
+  nodeId: string,
+): number | undefined {
   const candidate = String(actionId);
-  const index = snapshot.visibleItems.findIndex((item) => item.id === candidate);
-  return index < 0 ? undefined : index;
+  const index = snapshot.visibleItems.findIndex(
+    (item) => item.id === candidate || canonicalIdentifier(item.id) === candidate,
+  );
+  if (index >= 0) return index;
+  const nodeIndex = snapshot.visibleItems.findIndex(
+    (item) => canonicalIdentifier(item.id) === nodeId,
+  );
+  return nodeIndex < 0 ? undefined : nodeIndex;
 }
 
 function isActivationKey(key: string): boolean {

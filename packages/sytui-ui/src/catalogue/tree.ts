@@ -73,7 +73,8 @@ export const Tree = (props: TreeProps): UIElement => {
             selectCommandId,
             toggleCommandId,
             activeId === String(entry.item.id),
-            controller !== undefined && activeId === String(entry.item.id),
+            controlled !== undefined && activeId === String(entry.item.id),
+            activeId === String(entry.item.id),
           ),
         );
   return NativeView(
@@ -129,7 +130,8 @@ function treeItem(
   selectCommandId: string,
   defaultToggleCommandId: string,
   focusable: boolean,
-  navigation: boolean,
+  structuralNavigation: boolean,
+  linearNavigation: boolean,
 ): UIElement {
   const { item, depth, selected, hasChildren, expanded } = entry;
   const disabled = item.disabled === true;
@@ -153,10 +155,14 @@ function treeItem(
             keyboardRoutes: [],
             pointerRoutes: [{ gesture: "context", button: "secondary" }],
           }),
-          ...(navigation ? [] : treeExpansionBindings(item, disabled)),
+          ...(structuralNavigation ? [] : treeExpansionBindings(item, disabled)),
         ]
       : []),
-    ...(navigation ? treeNavigationBindings(disabled) : []),
+    ...(structuralNavigation
+      ? treeNavigationBindings(disabled)
+      : linearNavigation
+        ? treeLinearNavigationBindings(disabled)
+        : []),
   ];
   return NativeView(
     cleanProps({
@@ -210,6 +216,28 @@ function treeNavigationBindings(
   disabled: boolean,
 ): readonly ReturnType<typeof createActionBinding>[] {
   return [
+    ...treeLinearNavigationBindings(disabled),
+    createActionBinding({
+      commandId: "tree.parent",
+      title: "parent tree item",
+      disabled,
+      keyboardRoutes: [{ keys: ["ArrowLeft"] }],
+      pointerRoutes: [],
+    }),
+    createActionBinding({
+      commandId: "tree.child",
+      title: "child tree item",
+      disabled,
+      keyboardRoutes: [{ keys: ["ArrowRight"] }],
+      pointerRoutes: [],
+    }),
+  ];
+}
+
+function treeLinearNavigationBindings(
+  disabled: boolean,
+): readonly ReturnType<typeof createActionBinding>[] {
+  return [
     createActionBinding({
       commandId: "tree.previous",
       title: "previous tree item",
@@ -236,20 +264,6 @@ function treeNavigationBindings(
       title: "last tree item",
       disabled,
       keyboardRoutes: [{ keys: ["End"] }],
-      pointerRoutes: [],
-    }),
-    createActionBinding({
-      commandId: "tree.parent",
-      title: "parent tree item",
-      disabled,
-      keyboardRoutes: [{ keys: ["ArrowLeft"] }],
-      pointerRoutes: [],
-    }),
-    createActionBinding({
-      commandId: "tree.child",
-      title: "child tree item",
-      disabled,
-      keyboardRoutes: [{ keys: ["ArrowRight"] }],
       pointerRoutes: [],
     }),
   ];
