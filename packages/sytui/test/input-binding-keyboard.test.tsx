@@ -1,0 +1,99 @@
+/** @jsxImportSource @sytui/jsx */
+
+import { describe, expect, it } from "vitest";
+import { TextInputController } from "@sytui/controllers";
+import {
+  createInputInteractionArtifactSnapshot,
+  type InputInteractionArtifactSnapshot,
+  type InputKeyEvent,
+  type InputModifier,
+} from "@sytui/host-node";
+import { renderElement, type UIElement } from "@sytui/jsx";
+
+import { createActionInteractionOptions, type SytuiInputBinding } from "../src/input-binding.ts";
+
+function artifactsFor(element: UIElement): InputInteractionArtifactSnapshot {
+  const rendered = renderElement(element, {
+    baseRevision: null,
+    revision: 1n,
+    sessionGeneration: 1n,
+    viewport: { columns: 20, rows: 4 },
+  });
+  if (!rendered.ok) throw new Error(`render failed: ${rendered.error.code}`);
+  return createInputInteractionArtifactSnapshot(rendered.value.result);
+}
+
+function key(value: string, modifiers: readonly InputModifier[] = []): InputKeyEvent {
+  return { key: value, modifiers, routeGeneration: "1", type: "key" };
+}
+
+function bridge(
+  binding: SytuiInputBinding,
+  artifacts: InputInteractionArtifactSnapshot,
+): NonNullable<ReturnType<typeof createActionInteractionOptions>>["onKey"] {
+  const options = createActionInteractionOptions(
+    undefined,
+    undefined,
+    [binding],
+    () => artifacts,
+    () => binding.nodeId,
+  );
+  if (options?.onKey === undefined) throw new Error("input key bridge was not installed");
+  return options.onKey;
+}
+
+describe("public input keyboard bridge", () => {
+  it("preserves supported modifier chords and named editing keys", () => {
+    const controller = new TextInputController({ value: "abcd" });
+    const artifacts = artifactsFor(
+      <input
+        id={1n}
+        semantics={{ name: "single-line input", role: "textbox" }}
+        style={{ interaction: { focusable: true } }}
+        value="abcd"
+      />,
+    );
+    const onKey = bridge({ nodeId: 1n, controller }, artifacts);
+
+    expect(onKey(key("a", ["ctrl"]))).toBe(true);
+    expect(controller.snapshot.cursor).toBe(0);
+    expect(onKey(key("f", ["ctrl", "shift"]))).toBe(true);
+    expect(controller.snapshot.cursor).toBe(1);
+    expect(onKey(key("left"))).toBe(true);
+    expect(controller.snapshot.cursor).toBe(0);
+    expect(onKey(key("up"))).toBe(false);
+    expect(onKey(key("c", ["ctrl"]))).toBe(false);
+  });
+
+  it("maps Enter to a newline only for an explicitly multiline binding", () => {
+    const singleLine = new TextInputController();
+    const singleLineArtifacts = artifactsFor(
+      <input
+        id={2n}
+        semantics={{ name: "single-line input", role: "textbox" }}
+        style={{ interaction: { focusable: true } }}
+      />,
+    );
+    const singleLineKey = bridge({ nodeId: 2n, controller: singleLine }, singleLineArtifacts);
+    expect(singleLineKey(key("enter"))).toBe(false);
+    expect(singleLine.snapshot.value).toBe("");
+
+    const multiline = new TextInputController();
+    const multilineArtifacts = artifactsFor(
+      <input
+        id={3n}
+        multiline
+        semantics={{ name: "multiline input", role: "textbox" }}
+        style={{ interaction: { focusable: true } }}
+      />,
+    );
+    const multilineKey = bridge(
+      { nodeId: 3n, controller: multiline, multiline: true },
+      multilineArtifacts,
+    );
+    expect(multilineKey(key("enter"))).toBe(true);
+    expect(multiline.snapshot.value).toBe("\n");
+    expect(multilineKey(key("enter", ["ctrl"]))).toBe(false);
+    expect(multiline.snapshot.value).toBe("\n");
+  });
+});

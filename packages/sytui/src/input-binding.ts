@@ -23,6 +23,8 @@ export interface SytuiInputBinding {
   /** Numeric scene node ID shared with the bound `<Input id={...}>`. */
   readonly nodeId: bigint;
   readonly controller: TextInputController;
+  /** Set when the bound `<Input>` or `<Editor>` accepts newline insertion. */
+  readonly multiline?: boolean;
 }
 
 type SytuiCommandInvocation = Parameters<
@@ -90,7 +92,7 @@ function addInputBindingInteractionOptions(
 ): void {
   options.onKey = (event) => {
     const binding = focusedInputBinding(inputBindings, getArtifacts(), getFocusedNodeId());
-    const controllerInput = keyboardControllerInput(event);
+    const controllerInput = keyboardControllerInput(event, binding?.multiline === true);
     const existingResult = existing?.onKey?.(event);
     return (
       existingResult === true ||
@@ -158,7 +160,7 @@ function addInputBindingInteractionOptions(
   if (existing?.onKeyAsync !== undefined) {
     options.onKeyAsync = async (event) => {
       const binding = focusedInputBinding(inputBindings, getArtifacts(), getFocusedNodeId());
-      const controllerInput = keyboardControllerInput(event);
+      const controllerInput = keyboardControllerInput(event, binding?.multiline === true);
       const existingResult = await existing.onKeyAsync?.(event);
       return (
         existingResult === true ||
@@ -170,15 +172,41 @@ function addInputBindingInteractionOptions(
   }
 }
 
-function keyboardControllerInput(event: InputKeyEvent): ControllerInput | undefined {
-  if (event.modifiers.length > 0) return undefined;
+function keyboardControllerInput(
+  event: InputKeyEvent,
+  multiline: boolean,
+): ControllerInput | undefined {
   const key = controllerKey(event.key);
-  if (!CONTROLLER_EDIT_KEYS.has(key) && key.length !== 1) return undefined;
+  const modifiers = event.modifiers.map((modifier) =>
+    modifier === "ctrl" ? ("control" as const) : modifier,
+  );
+  if (key === "Enter" && multiline && onlyShift(modifiers)) {
+    return { kind: "command", commandId: "input.insert", text: "\n" };
+  }
+  if (!supportedControllerKey(key, modifiers)) return undefined;
   return {
     kind: "keyboard",
     key,
-    modifiers: [],
+    modifiers,
   };
+}
+
+function supportedControllerKey(
+  key: string,
+  modifiers: readonly ControllerInputModifier[],
+): boolean {
+  if (modifiers.some((modifier) => modifier !== "control" && modifier !== "shift")) {
+    return false;
+  }
+  if (modifiers.includes("control")) {
+    return CONTROL_EDIT_KEYS.has(key.toLowerCase());
+  }
+  if (CONTROLLER_EDIT_KEYS.has(key)) return onlyShift(modifiers);
+  return key.length === 1 && onlyShift(modifiers);
+}
+
+function onlyShift(modifiers: readonly ControllerInputModifier[]): boolean {
+  return modifiers.length === 0 || (modifiers.length === 1 && modifiers[0] === "shift");
 }
 
 function controllerKey(key: string): string {
@@ -192,9 +220,13 @@ const CONTROLLER_KEY_ALIASES: Readonly<Record<string, string>> = Object.freeze({
   Delete: "Delete",
   End: "End",
   Home: "Home",
+  Enter: "Enter",
+  arrowleft: "ArrowLeft",
+  arrowright: "ArrowRight",
   backspace: "Backspace",
   delete: "Delete",
   end: "End",
+  enter: "Enter",
   home: "Home",
   left: "ArrowLeft",
   right: "ArrowRight",
@@ -208,6 +240,10 @@ const CONTROLLER_EDIT_KEYS: ReadonlySet<string> = new Set<string>([
   "End",
   "Home",
 ]);
+
+const CONTROL_EDIT_KEYS: ReadonlySet<string> = new Set<string>(["a", "b", "d", "e", "f", "h"]);
+
+type ControllerInputModifier = "alt" | "control" | "meta" | "shift";
 
 function dispatchInputController(controller: TextInputController, input: ControllerInput): boolean {
   const result = controller.dispatch(input);
