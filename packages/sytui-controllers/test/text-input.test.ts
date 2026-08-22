@@ -113,4 +113,15 @@ describe("TextInputController Unicode editing", () => {
     expect(controller.snapshot.value).toBe("AB");
     expect(controller.snapshot.cursor).toBe(1);
   });
+
+  it("keeps bounded cursor movement fast at the maximum text length", () => {
+    const value = "a".repeat(65_536);
+    const controller = new TextInputController({ value });
+    const started = performance.now();
+
+    for (let index = 0; index < 100; index += 1) key(controller, "ArrowLeft");
+
+    expect(controller.snapshot.cursor).toBe(value.length - 100);
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
 });

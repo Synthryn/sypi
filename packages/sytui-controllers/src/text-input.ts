@@ -29,6 +29,9 @@ export interface TextInputControllerOptions {
 }
 
 export class TextInputController extends ControllerBase<TextInputSnapshot> {
+  #boundaries: readonly number[] | undefined;
+  #boundariesValue: string | undefined;
+
   constructor(options: TextInputControllerOptions = {}) {
     const maxLength = options.maxLength ?? MAX_TEXT_LENGTH;
     if (!isFiniteInteger(maxLength) || maxLength < 1 || maxLength > MAX_TEXT_LENGTH) {
@@ -119,14 +122,13 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     kind: "delete-backward" | "delete-forward" | "left" | "right" | "home" | "end",
   ): ControllerResult<TextInputSnapshot> {
     const { cursor, selectionStart, selectionEnd, value } = this.snapshot;
+    const boundaries = this.boundariesFor(value);
     if (kind === "left") {
-      const boundaries = graphemeBoundaries(value);
       return this.commit(
         this.nextTextState(value, previousBoundary(boundaries, cursor), true, boundaries),
       );
     }
     if (kind === "right") {
-      const boundaries = graphemeBoundaries(value);
       return this.commit(
         this.nextTextState(value, nextBoundary(boundaries, cursor), true, boundaries),
       );
@@ -137,7 +139,6 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
       const nextValue = `${value.slice(0, selectionStart)}${value.slice(selectionEnd)}`;
       return this.commit(this.nextTextState(nextValue, selectionStart, true));
     }
-    const boundaries = graphemeBoundaries(value);
     if (kind === "delete-backward" && cursor > 0) {
       const start = previousBoundary(boundaries, cursor);
       const nextValue = `${value.slice(0, start)}${value.slice(cursor)}`;
@@ -155,7 +156,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     value: string,
     cursor: number,
     focused: boolean,
-    boundaries = graphemeBoundaries(value),
+    boundaries = this.boundariesFor(value),
   ): TextInputSnapshot {
     const normalizedCursor = cursorBoundary(boundaries, cursor);
     return Object.freeze({
@@ -167,6 +168,16 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
       selectionEnd: normalizedCursor,
       focused,
     });
+  }
+
+  private boundariesFor(value: string): readonly number[] {
+    if (this.#boundaries !== undefined && this.#boundariesValue === value) {
+      return this.#boundaries;
+    }
+    const boundaries = graphemeBoundaries(value);
+    this.#boundariesValue = value;
+    this.#boundaries = boundaries;
+    return boundaries;
   }
 }
 
@@ -187,21 +198,42 @@ function graphemeBoundaries(value: string): readonly number[] {
 }
 
 function previousBoundary(boundaries: readonly number[], cursor: number): number {
-  for (let index = boundaries.length - 1; index >= 0; index -= 1) {
-    const boundary = boundaries[index];
-    if (boundary !== undefined && boundary < cursor) return boundary;
-  }
-  return 0;
+  return boundaries[lowerBound(boundaries, cursor) - 1] ?? 0;
 }
 
 function nextBoundary(boundaries: readonly number[], cursor: number): number {
-  for (const boundary of boundaries) if (boundary > cursor) return boundary;
-  return boundaries[boundaries.length - 1] ?? cursor;
+  return boundaries[upperBound(boundaries, cursor)] ?? boundaries[boundaries.length - 1] ?? cursor;
 }
 
 function cursorBoundary(boundaries: readonly number[], cursor: number): number {
-  if (boundaries.includes(cursor)) return cursor;
-  return nextBoundary(boundaries, cursor);
+  const index = lowerBound(boundaries, cursor);
+  return boundaries[index] === cursor
+    ? cursor
+    : (boundaries[index] ?? boundaries[boundaries.length - 1] ?? cursor);
+}
+
+function lowerBound(boundaries: readonly number[], value: number): number {
+  let start = 0;
+  let end = boundaries.length;
+  while (start < end) {
+    const middle = start + Math.floor((end - start) / 2);
+    const boundary = boundaries[middle];
+    if (boundary === undefined || boundary >= value) end = middle;
+    else start = middle + 1;
+  }
+  return start;
+}
+
+function upperBound(boundaries: readonly number[], value: number): number {
+  let start = 0;
+  let end = boundaries.length;
+  while (start < end) {
+    const middle = start + Math.floor((end - start) / 2);
+    const boundary = boundaries[middle];
+    if (boundary === undefined || boundary > value) end = middle;
+    else start = middle + 1;
+  }
+  return start;
 }
 
 type TextCommand =
