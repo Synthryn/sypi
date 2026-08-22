@@ -378,6 +378,12 @@ ownership at the \`runApp\` boundary in \`src/main.tsx\`. Run \`npm test\` to
 exercise the same source through the deterministic \`@sytui/testing\` renderer
 at normal and narrow viewports, including the empty-task error path.
 
+The sample also demonstrates Tailwind-like \`className\` utilities. For
+example, \`col gap-1 p-1 bg-surface border-border\` gives a component a
+terminal layout and theme paint without a CSS runtime. Utilities are bounded
+SyTUI tokens; use \`style.utilities\` when a typed style object is easier to
+compose.
+
 Check the support matrix in the SyTUI checkout before relying on a terminal
 route or publishing this app.
 `;
@@ -498,11 +504,19 @@ function starterRenderSource(): string {
       : "This screen is yours to customize.";
   return (
     <AppShell
+      className="col gap-1 bg-surface"
       columns={columns}
       label="starter application"
-      navbar={<Text text={narrow ? "sytui" : "sytui starter"} tone="accent" />}
+      navbar={
+        <Text
+          className="fg-accent bold"
+          text={narrow ? "sytui" : "sytui starter"}
+          tone="accent"
+        />
+      }
       statusBar={
         <StatusBar
+          className="row gap-1"
           items={[
             { id: "status", label: "status", value: snapshot.status, tone: "success" },
             { id: "hint", label: "input", value: "type below", tone: "muted" },
@@ -510,8 +524,9 @@ function starterRenderSource(): string {
         />
       }
     >
-      <Stack direction="column" gap={1}>
+      <Stack className="col gap-1" direction="column" gap={1}>
         <Tabs
+          className="col gap-1"
           label="starter views"
           activeId={snapshot.activeTab}
           items={[
@@ -530,19 +545,30 @@ function starterRenderSource(): string {
           ]}
           controller={tabsController}
         />
-        <Panel label="message">
-          <Stack direction="column" gap={1}>
-            <Text text={narrow ? "task" : "type a task"} tone="accent" />
+        <Panel className="col gap-1 p-1 bg-surface border-border" label="message">
+          <Stack className="col gap-1" direction="column" gap={1}>
+            <Text
+              className="fg-accent bold"
+              text={narrow ? "task" : "type a task"}
+              tone="accent"
+            />
             <Input
+              className="focus-within:border-accent"
               id={INPUT_NODE_ID}
               controller={inputController}
               label="task name"
               placeholder="task name"
             />
-            <Button id={ADD_TASK_BUTTON_ID} commandId={ADD_TASK_COMMAND} label="add task">
+            <Button
+              className="border-border focus:border-accent"
+              id={ADD_TASK_BUTTON_ID}
+              commandId={ADD_TASK_COMMAND}
+              label="add task"
+            >
               add task
             </Button>
             <Text
+              className="fg-text"
               text={
                 snapshot.tasks.length === 0
                   ? snapshot.inputValue === ""

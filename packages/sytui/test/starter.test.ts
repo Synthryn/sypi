@@ -130,6 +130,10 @@ describe("sytui starter", () => {
       expect(source).toContain("starter task name is required");
       expect(source).toContain("disposeStarter");
       expect(source).toContain("columns < 48");
+      expect(source).toContain('className="col gap-1 bg-surface"');
+      expect(source).toContain('className="col gap-1 p-1 bg-surface border-border"');
+      expect(source).toContain('className="focus-within:border-accent"');
+      expect(source).toContain('className="border-border focus:border-accent"');
       expect(source).toContain('from "sytui/ui"');
       expect(source).not.toMatch(/@sytui\//u);
       for (const file of ["src/app.tsx", "src/main.tsx"] as const) {
@@ -143,6 +147,8 @@ describe("sytui starter", () => {
       expect(readme).toContain("private incubation software");
       expect(readme).toContain("`sytui/ui`");
       expect(readme).toContain("`@sytui/testing`");
+      expect(readme).toContain("Tailwind-like `className` utilities");
+      expect(readme).toContain("`col gap-1 p-1 bg-surface border-border`");
       expect(readme).toContain("npm test");
       expect(readme).not.toMatch(/@sytui\/(?!testing\b)/u);
       expect(readme).not.toMatch(/^npm install$/mu);
