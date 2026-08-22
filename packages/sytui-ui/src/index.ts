@@ -34,8 +34,15 @@ import {
   type UIStyle,
 } from "@sytui/jsx";
 import type { DialogController } from "@sytui/controllers";
-import { responsiveVariant } from "@sytui/primitives";
 import { createActionBinding } from "./actions.ts";
+import {
+  boundedColumns,
+  boundedSidebarWidth,
+  narrowDrawerWidth,
+  responsiveMode,
+  shellSemantics,
+  suffixedId,
+} from "./catalogue/shell-policy.ts";
 
 export { UI_THEME_GLYPHS, withUIThemeGlyphs } from "./theme.ts";
 export type { UIThemeGlyphName, UIThemeGlyphProps } from "./theme.ts";
@@ -301,7 +308,7 @@ export const Drawer = (props: DrawerProps): UIElement => {
   });
 };
 
-export type ResponsiveMode = "wide" | "narrow";
+export type { ResponsiveMode } from "./catalogue/shell-policy.ts";
 export type ResponsiveNarrowMode = "drawer" | "stack";
 
 export interface ResponsiveShellProps extends UICommonProps {
@@ -327,15 +334,7 @@ export interface ResponsiveShellProps extends UICommonProps {
   readonly drawerController?: DialogController;
 }
 
-/**
- * Chooses the shared wide/narrow policy used by responsive terminal surfaces.
- * Invalid widths fail closed to the narrow layout so navigation never consumes
- * the whole screen by accident.
- */
-export function responsiveMode(columns: number): ResponsiveMode {
-  const safeColumns = Number.isSafeInteger(columns) ? columns : 0;
-  return responsiveVariant("sidebar", safeColumns) === "sidebar" ? "wide" : "narrow";
-}
+export { responsiveMode } from "./catalogue/shell-policy.ts";
 
 /**
  * Composes a browser-familiar application shell without coupling it to an app
@@ -533,27 +532,6 @@ function drawerCells(value: number): Readonly<{ readonly kind: "cells"; readonly
     kind: "cells",
     value: Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0,
   });
-}
-
-function boundedColumns(columns: number): number {
-  return Number.isSafeInteger(columns) ? Math.min(32_768, Math.max(1, columns)) : 1;
-}
-
-function boundedSidebarWidth(width: number): number {
-  return Number.isSafeInteger(width) ? Math.min(32_768, Math.max(1, width)) : 1;
-}
-
-function narrowDrawerWidth(columns: number, sidebarWidth: number): number {
-  const preferred = Math.max(1, Math.floor(columns * 0.75));
-  return Math.max(1, Math.min(sidebarWidth, preferred));
-}
-
-function suffixedId(id: UIKey | undefined, suffix: string): UIKey | undefined {
-  return id === undefined ? undefined : `${String(id)}:${suffix}`;
-}
-
-function shellSemantics(source: UISemantics | undefined, label: string): UISemantics {
-  return Object.freeze({ ...source, role: "application", name: source?.name ?? label });
 }
 
 function cleanProps(props: Readonly<Record<string, unknown>>): UIProps {

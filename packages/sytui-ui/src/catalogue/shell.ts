@@ -1,0 +1,155 @@
+import type { UIChild, UICommonProps, UIElement, UIKey } from "@sytui/jsx";
+import { Button, Text } from "../controls.ts";
+import { Navbar, Panel, Sidebar, Stack } from "../layout.ts";
+import { Popover } from "../overlays.ts";
+import { StatusBar } from "./status.ts";
+import {
+  boundedColumns,
+  boundedSidebarWidth,
+  responsiveMode,
+  shellSemantics,
+  suffixedId,
+} from "./shell-policy.ts";
+
+export interface AppShellProps extends UICommonProps {
+  readonly columns?: number;
+  readonly label?: string;
+  readonly navbar?: UIChild;
+  readonly navbarLabel?: string;
+  readonly sidebar?: UIChild;
+  readonly sidebarLabel?: string;
+  readonly sidebarWidth?: number;
+  readonly sidebarNarrowMode?: "drawer" | "stack";
+  readonly sidebarOpen?: boolean;
+  readonly sidebarToggleCommandId?: string;
+  readonly sidebarCloseCommandId?: string;
+  readonly contentLabel?: string;
+  readonly statusBar?: UIChild;
+  readonly statusBarLabel?: string;
+}
+
+/**
+ * Composes the catalogue's application landmarks without owning application
+ * state. Narrow drawer visibility is controlled by the caller and its command
+ * registry, so the component remains usable with any state model.
+ */
+export const AppShell = (props: AppShellProps): UIElement => {
+  const {
+    children,
+    columns,
+    label = "application",
+    navbar,
+    navbarLabel = "navigation",
+    sidebar,
+    sidebarLabel = "sidebar",
+    sidebarWidth = 24,
+    sidebarNarrowMode = "drawer",
+    sidebarOpen = false,
+    sidebarToggleCommandId = "shell.sidebar.toggle",
+    sidebarCloseCommandId = "shell.sidebar.close",
+    contentLabel = "main content",
+    statusBar,
+    statusBarLabel = "status",
+    id,
+    semantics: sourceSemantics,
+    ...rest
+  } = props;
+  const safeColumns = boundedColumns(columns);
+  const narrow = responsiveMode(safeColumns) === "narrow";
+  const navigation =
+    sidebar === undefined
+      ? undefined
+      : Sidebar({
+          id: suffixedId(id, "sidebar"),
+          label: sidebarLabel,
+          width: Math.min(safeColumns, boundedSidebarWidth(sidebarWidth)),
+          children: sidebar,
+        });
+  const content = Panel({
+    id: suffixedId(id, "content"),
+    label: contentLabel,
+    children,
+    style: { layout: { width: { kind: "fraction", weight: 1 } } },
+  });
+  const body =
+    navigation === undefined
+      ? content
+      : narrow && sidebarNarrowMode === "drawer"
+        ? narrowDrawerBody({
+            id,
+            navigation,
+            content,
+            label: sidebarLabel,
+            open: sidebarOpen,
+            toggleCommandId: sidebarToggleCommandId,
+            closeCommandId: sidebarCloseCommandId,
+          })
+        : Stack({
+            id: suffixedId(id, "body"),
+            direction: narrow ? "column" : "row",
+            children: [navigation, content],
+            style: { layout: { width: { kind: "percent", basisPoints: 10_000 } } },
+          });
+  const chrome =
+    navbar === undefined
+      ? undefined
+      : Navbar({
+          id: suffixedId(id, "navbar"),
+          label: navbarLabel,
+          children: navbar,
+          style: { layout: { overflow: "scroll" } },
+        });
+  const footer =
+    statusBar === undefined
+      ? undefined
+      : StatusBar({ id: suffixedId(id, "status"), label: statusBarLabel, children: statusBar });
+  const rootChildren = [chrome, body, footer].filter(isElement);
+  return Stack({
+    ...rest,
+    id,
+    label,
+    direction: "column",
+    children: rootChildren,
+    semantics: shellSemantics(sourceSemantics, label),
+  });
+};
+
+function narrowDrawerBody(options: {
+  readonly id: UIKey | undefined;
+  readonly navigation: UIElement;
+  readonly content: UIElement;
+  readonly label: string;
+  readonly open: boolean;
+  readonly toggleCommandId: string;
+  readonly closeCommandId: string;
+}): UIElement {
+  const toggleLabel = `open ${options.label}`;
+  const toggle = Button({
+    id: suffixedId(options.id, "sidebar-toggle"),
+    label: toggleLabel,
+    commandId: options.toggleCommandId,
+    semantics: { role: "button", state: { expanded: options.open } },
+    children: Text({ text: toggleLabel }),
+  });
+  const drawer = Popover({
+    id: suffixedId(options.id, "sidebar-drawer"),
+    label: options.label,
+    description: `${options.label} navigation`,
+    open: options.open,
+    role: "menu",
+    layer: "modal",
+    dismissible: true,
+    closeCommandId: options.closeCommandId,
+    children: options.navigation,
+  });
+  return Stack({
+    id: suffixedId(options.id, "body"),
+    direction: "column",
+    children: [toggle, options.content, drawer],
+    style: { layout: { width: { kind: "percent", basisPoints: 10_000 } } },
+  });
+}
+
+function isElement(value: UIElement | undefined): value is UIElement {
+  return value !== undefined;
+}

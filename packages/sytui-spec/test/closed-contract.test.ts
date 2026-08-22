@@ -25,6 +25,7 @@ const artifactRoot = new URL("../../../spec/sytui/", import.meta.url);
 const vectorsUrl = new URL("canonical-values.json", artifactRoot);
 const reportUrl = new URL("closed-schema-report.json", artifactRoot);
 const manifestUrl = new URL("manifest.json", artifactRoot);
+const previousManifestUrl = new URL("manifest-0.2.json", artifactRoot);
 
 interface UnknownObject {
   readonly [key: string]: unknown;
@@ -280,6 +281,14 @@ function requireUnknownObject(value: unknown, message: string): UnknownObject {
   return value;
 }
 
+function requireManifestDigest(value: unknown): string {
+  const manifest = requireUnknownObject(value, "immutable 0.2 manifest is malformed");
+  if (typeof manifest.manifestDigest !== "string") {
+    throw new Error("immutable 0.2 manifest digest is malformed");
+  }
+  return manifest.manifestDigest;
+}
+
 function requireValidVector(schemaId: ContractSchemaId): ValidVector {
   const vector = vectors.cases.find((fixture) => fixture.schemaId === schemaId);
   if (vector === undefined) throw new Error(`${schemaId} fixture is missing`);
@@ -418,9 +427,12 @@ describe("SyTUI closed JSON Schema contract", () => {
       kind: "new-minor-revision",
       from: "sytui.core:0.2",
       to: "sytui.core:0.3",
-      previousManifestDigest: "6492c7d6abcf11ed3b6d61c8276e69dd7be0d35092e6d458a1f4190737268031",
+      previousManifestDigest: "8be71296f668f84910e77a48bebee6f3f6dd9c5829da71f0b993c08c0476eb88",
       reason: "semantic glyph identity extends the immutable 0.2 closed schemas",
     });
+    expect(schemaReport.identityDecision.previousManifestDigest).toBe(
+      requireManifestDigest(readJson(previousManifestUrl)),
+    );
     expect(vectors.schemaCatalogDigest).toBe(schemaReport.catalogDigest);
   });
 
