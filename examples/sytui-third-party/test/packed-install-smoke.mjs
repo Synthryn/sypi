@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -74,10 +76,26 @@ async function main() {
       },
     );
 
+    const require = createRequire(import.meta.url);
+    const manifestPath = require.resolve("@example/sytui-third-party-headless/manifest", {
+      paths: [temporaryDirectory],
+    });
+    const packageRoot = path.dirname(manifestPath);
+    const artifactSource = await readFile(path.join(packageRoot, "dist/index.js"), "utf8");
+    const normalizedArtifact = artifactSource.replace(
+      /THIRD_PARTY_ARTIFACT_DIGEST = "[0-9a-f]{64}"/u,
+      `THIRD_PARTY_ARTIFACT_DIGEST = "${"0".repeat(64)}"`,
+    );
+    const artifactDigest = createHash("sha256").update(normalizedArtifact, "utf8").digest("hex");
+    const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+    if (manifest.artifactDigest !== artifactDigest) {
+      throw new Error("packed adapter artifact digest does not match normalized output bytes");
+    }
+
     const probe = `
       import { createThirdPartyTerminalApp } from "@example/sytui-third-party-headless";
       import { createApp } from "sytui";
-      import { Button } from "@sytui/ui";
+      import { Button } from "sytui/ui";
 
       for (const value of [createApp, Button, createThirdPartyTerminalApp]) {
         if (typeof value !== "function") throw new Error("packed public export is not callable");

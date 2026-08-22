@@ -148,7 +148,7 @@ describe("third-party headless example", () => {
     const library = createHeadlessLibrary();
     expect(library.manifest.packageId).toBe(THIRD_PARTY_PACKAGE_ID);
     expect(library.manifest.adapterId).toBe(THIRD_PARTY_ADAPTER_ID);
-    expect(library.manifest.publicImports).toEqual(["@sytui/testing", "@sytui/ui", "sytui"]);
+    expect(library.manifest.publicImports).toEqual(["@sytui/testing", "sytui", "sytui/ui"]);
     expect(library.conformanceAdapter().manifest).toBe(library.manifest);
     expect(library.fixtures).toHaveLength(1);
   });

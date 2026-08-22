@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-
 import {
   ADAPTER_FIXTURE_CORPUS,
   createAdapterManifest,
@@ -8,7 +6,7 @@ import {
   type AdapterFixtureAction,
   type AdapterTestManifest,
 } from "@sytui/testing";
-import { Button, Stack, Text } from "@sytui/ui";
+import { Button, Stack, Text } from "sytui/ui";
 import {
   createApp,
   type AppSource,
@@ -20,11 +18,8 @@ import {
 
 export const THIRD_PARTY_PACKAGE_ID = "example/sytui-third-party-headless" as const;
 export const THIRD_PARTY_ADAPTER_ID = "third-party-headless" as const;
-export const THIRD_PARTY_ARTIFACT_PAYLOAD =
-  "example/sytui-third-party-headless\u00000.1.0\u0000sytui.core:0.4\u0000third-party-headless:0.1" as const;
-export const THIRD_PARTY_ARTIFACT_DIGEST = createHash("sha256")
-  .update(THIRD_PARTY_ARTIFACT_PAYLOAD, "utf8")
-  .digest("hex");
+export const THIRD_PARTY_ARTIFACT_DIGEST =
+  "36e08cacaa3e91505acc945ab47bf504897a63e994503d23283f727f17a67e44" as const;
 
 export interface HeadlessState {
   readonly selected: boolean;
@@ -78,7 +73,7 @@ const MANIFEST = createAdapterManifest({
   lifecycleTrace: true,
   packageId: THIRD_PARTY_PACKAGE_ID,
   peerRange: null,
-  publicImports: Object.freeze(["@sytui/testing", "@sytui/ui", "sytui"]),
+  publicImports: Object.freeze(["@sytui/testing", "sytui", "sytui/ui"]),
   supportLabel: "supported",
 });
 

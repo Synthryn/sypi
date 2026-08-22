@@ -30,7 +30,6 @@
   },
   "peerDependencies": {
     "@sytui/testing": "0.0.0",
-    "@sytui/ui": "0.0.0",
     "sytui": "0.0.0"
   }
 }
