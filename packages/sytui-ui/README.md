@@ -11,6 +11,16 @@ legend, action, and controller APIs, plus the `UIChild` and `UIKey` authoring
 types. Host and JSX implementation modules are not re-exported from this
 package.
 
+The component catalogue adds controlled `AppShell`, `StatusBar`,
+`CommandPalette`, `Tree`, and `Chart` surfaces. `AppShell` changes its
+navigation to a controlled modal drawer below forty columns; callers own the
+open state and command registry. `CommandPalette` receives the already-filtered
+result set and controlled query, while `Tree` receives expanded item snapshots.
+This keeps state and filtering in application controllers rather than hiding a
+second lifecycle system inside the component library. `Chart` always exposes a
+text value summary and uses that summary at narrow widths, so data remains
+keyboard and accessibility friendly without colour, mouse, or Unicode glyphs.
+
 The public primitives return immutable authoring values and need no framework
 or terminal handle:
 

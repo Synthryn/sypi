@@ -1,0 +1,149 @@
+import { describe, expect, it } from "vitest";
+
+import { AppShell, Chart, CommandPalette, StatusBar, Tree, Text } from "../src/index.ts";
+import { childAt, projectUi, requireRender } from "./helpers.ts";
+import { renderElement } from "@sytui/jsx";
+
+describe("@sytui/ui component catalogue", () => {
+  it("keeps app landmarks and changes navigation structure below the narrow breakpoint", () => {
+    const wide = AppShell({
+      id: "app",
+      columns: 80,
+      navbar: Text({ text: "workspace" }),
+      sidebar: Text({ text: "files" }),
+      statusBar: Text({ text: "ready" }),
+      children: Text({ text: "content" }),
+    });
+    const narrow = AppShell({
+      id: "app",
+      columns: 20,
+      sidebar: Text({ text: "files" }),
+      sidebarOpen: true,
+      children: Text({ text: "content" }),
+    });
+
+    expect(wide.props).toMatchObject({ semantics: { role: "application", name: "application" } });
+    expect(wide.children).toHaveLength(3);
+    expect(childAt(childAt(wide, 1), 0).props).toMatchObject({
+      semantics: { role: "list", name: "sidebar" },
+    });
+    expect(narrow.children).toHaveLength(1);
+    expect(childAt(childAt(narrow, 0), 0).props).toMatchObject({
+      semantics: { role: "button", state: { expanded: true } },
+      bindings: [{ commandId: "shell.sidebar.toggle", pointerRoutes: [{ gesture: "activate" }] }],
+    });
+    expect(childAt(childAt(narrow, 0), 2).props).toMatchObject({
+      semantics: { role: "menu", name: "sidebar" },
+    });
+  });
+
+  it("gives actionable status items paired routes while keeping passive status semantic", () => {
+    const status = StatusBar({
+      items: [
+        { id: "branch", label: "branch", value: "main" },
+        { id: "sync", label: "sync", value: "push", commandId: "sync.push", tone: "accent" },
+      ],
+    });
+
+    expect(status.props).toMatchObject({
+      semantics: { role: "status", value: "2 status items", live: "polite" },
+    });
+    expect(childAt(status, 0).props).toMatchObject({
+      semantics: { role: "status", value: "main" },
+    });
+    expect(childAt(status, 2).props).toMatchObject({
+      semantics: { role: "button" },
+      bindings: [
+        {
+          commandId: "sync.push",
+          keyboardRoutes: [{ keys: ["Enter"] }, { keys: [" "] }],
+          pointerRoutes: [{ gesture: "activate", button: "primary" }],
+        },
+      ],
+    });
+  });
+
+  it("keeps command palette filtering controlled and exposes query plus result semantics", () => {
+    const closed = CommandPalette({ items: [], open: false });
+    const open = CommandPalette({
+      id: "palette",
+      open: true,
+      query: "bu",
+      items: [{ id: "build", label: "Build", description: "run checks", commandId: "task.build" }],
+    });
+
+    expect(closed.children).toHaveLength(0);
+    expect(open.props).toMatchObject({ semantics: { role: "dialog", name: "command palette" } });
+    const content = childAt(open, 0);
+    expect(childAt(content, 0).props).toMatchObject({
+      semantics: { role: "textbox", name: "command search", value: "bu" },
+    });
+    expect(childAt(content, 1).props).toMatchObject({
+      semantics: { role: "list", name: "command palette results" },
+    });
+    expect(childAt(childAt(content, 1), 0).props).toMatchObject({
+      semantics: { role: "listitem", name: "Build" },
+      bindings: [{ commandId: "task.build" }],
+    });
+  });
+
+  it("flattens expanded tree branches with separate select and toggle routes", () => {
+    const tree = Tree({
+      selectedId: "child",
+      items: [
+        {
+          id: "root",
+          label: "Root",
+          expanded: true,
+          children: [{ id: "child", label: "Child" }],
+        },
+        { id: "other", label: "Other" },
+      ],
+    });
+
+    expect(tree.props).toMatchObject({
+      semantics: { role: "tree", value: "3 visible items" },
+    });
+    expect(tree.children).toHaveLength(3);
+    expect(childAt(tree, 0).props).toMatchObject({
+      semantics: { role: "treeitem", state: { expanded: true, selected: false } },
+      bindings: [
+        { commandId: "tree.select", keyboardRoutes: [{ keys: ["Enter"] }, { keys: [" "] }] },
+        {
+          commandId: "tree.toggle",
+          keyboardRoutes: [{ keys: ["ArrowLeft"] }, { keys: ["ArrowRight"] }],
+          pointerRoutes: [{ gesture: "context", button: "secondary" }],
+        },
+      ],
+    });
+    expect(childAt(tree, 1).props).toMatchObject({
+      semantics: { role: "treeitem", name: "Child", state: { selected: true, expanded: null } },
+    });
+  });
+
+  it("keeps chart values accessible and switches to a linear summary at twenty columns", () => {
+    const chart = Chart({
+      columns: 20,
+      points: [
+        { id: "one", label: "one", value: 3 },
+        { id: "two", label: "two", value: 7 },
+      ],
+      valueSuffix: "%",
+    });
+
+    expect(chart.props).toMatchObject({
+      semantics: { role: "chart", value: "one: 3%, two: 7%" },
+    });
+    expect(chart.children[0]?.children[0]?.props).toMatchObject({ text: "one: 3%" });
+    const rendered = requireRender(
+      renderElement(chart, {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        viewport: { columns: 20, rows: 4 },
+      }),
+    );
+    expect(rendered.cellFrame).toMatchObject({ columns: 20, rows: 4 });
+    expect(projectUi(chart).nodes.some((node) => node.semantics?.role === "chart")).toBe(true);
+  });
+});

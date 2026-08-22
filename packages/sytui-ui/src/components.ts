@@ -4,6 +4,19 @@ export { Tabs } from "./tabs.ts";
 export { List } from "./list.ts";
 export { Table } from "./table.ts";
 export { Popover, Editor } from "./overlays.ts";
+export { AppShell, Chart, CommandPalette, StatusBar, Tree } from "./catalogue.ts";
+export type {
+  AppShellProps,
+  CatalogueTone,
+  ChartPoint,
+  ChartProps,
+  CommandPaletteItem,
+  CommandPaletteProps,
+  StatusBarItem,
+  StatusBarProps,
+  TreeItem,
+  TreeProps,
+} from "./catalogue.ts";
 
 export type {
   ButtonProps,

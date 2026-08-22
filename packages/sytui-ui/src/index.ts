@@ -1,5 +1,8 @@
 import {
   Button,
+  AppShell,
+  Chart,
+  CommandPalette,
   Editor,
   Focusable,
   Input,
@@ -10,9 +13,11 @@ import {
   type PopoverProps,
   Sidebar,
   Stack,
+  StatusBar,
   Table,
   Tabs,
   Text,
+  Tree,
   type StackProps,
 } from "./components.ts";
 import { ScrollArea } from "./scroll-area.ts";
@@ -75,7 +80,10 @@ export type {
 } from "./controllers.ts";
 
 export {
+  AppShell,
   Button,
+  Chart,
+  CommandPalette,
   Editor,
   Focusable,
   Input,
@@ -86,11 +94,19 @@ export {
   Sidebar,
   ScrollArea,
   Stack,
+  StatusBar,
   Table,
   Tabs,
   Text,
+  Tree,
 };
 export type {
+  AppShellProps,
+  CatalogueTone,
+  ChartPoint,
+  ChartProps,
+  CommandPaletteItem,
+  CommandPaletteProps,
   ButtonProps,
   EditorProps,
   FocusableProps,
@@ -103,6 +119,8 @@ export type {
   PopoverRole,
   SidebarProps,
   StackProps,
+  StatusBarItem,
+  StatusBarProps,
   TabItem,
   TableCell,
   TableColumn,
@@ -110,6 +128,8 @@ export type {
   TableRow,
   TabsProps,
   TextProps,
+  TreeItem,
+  TreeProps,
 } from "./components.ts";
 export type { ScrollAreaProps } from "./scroll-area.ts";
 export { EmptyState, FailureState, LoadingState, StatusState } from "./states.ts";
