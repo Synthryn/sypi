@@ -6,6 +6,21 @@ const PACKAGES_ROOT = join(ROOT, "packages");
 const TAR_COMMAND = process.platform === "win32" ? "tar.exe" : "tar";
 const MAX_PEER_PACKAGES = 32;
 
+const PACKED_MANIFEST_FIELDS = Object.freeze([
+  "name",
+  "version",
+  "private",
+  "license",
+  "type",
+  "main",
+  "types",
+  "files",
+  "exports",
+  "dependencies",
+  "peerDependencies",
+  "engines",
+]);
+
 export const PUBLIC_PACKAGE_NAMES = Object.freeze([
   "@sytui/spec",
   "@sytui/core",
@@ -168,24 +183,95 @@ export function readPackedMetadata(tarball, name, environment, runCommand) {
   }
 }
 
+export function readPackedArchiveEntries(tarball, name, environment, runCommand) {
+  const output = runCommand(TAR_COMMAND, ["-tf", tarball], {
+    cwd: ROOT,
+    env: environment,
+    label: `listing packed archive for ${name}`,
+  });
+  return new Set(output.split(/\r?\n/u).filter(Boolean));
+}
+
+function collectExportTargets(value, subpath, targets) {
+  if (typeof value === "string") {
+    targets.push(Object.freeze({ subpath, target: value }));
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const candidate of value) collectExportTargets(candidate, subpath, targets);
+    return;
+  }
+  if (value === null || typeof value !== "object") return;
+  for (const candidate of Object.values(value)) collectExportTargets(candidate, subpath, targets);
+}
+
+export function publicExportSubpaths(exportsField) {
+  if (typeof exportsField === "string" || Array.isArray(exportsField)) return ["."];
+  if (exportsField === null || typeof exportsField !== "object") return [];
+  const keys = Object.keys(exportsField);
+  if (!keys.some((key) => key === "." || key.startsWith("./"))) return ["."];
+  return keys.filter((key) => key === "." || key.startsWith("./")).toSorted();
+}
+
+export function publicExportTargets(exportsField) {
+  const targets = [];
+  for (const subpath of publicExportSubpaths(exportsField)) {
+    if (typeof exportsField === "string" || Array.isArray(exportsField)) {
+      collectExportTargets(exportsField, subpath, targets);
+      continue;
+    }
+    if (exportsField === null || typeof exportsField !== "object") continue;
+    const value =
+      publicExportSubpaths(exportsField).length === 1 && !("." in exportsField)
+        ? exportsField
+        : exportsField[subpath];
+    collectExportTargets(value, subpath, targets);
+  }
+  return targets;
+}
+
+function archiveTargetMatches(target, archiveEntries) {
+  if (!target.startsWith("./")) return [];
+  const relativeTarget = target.slice(2);
+  if (!relativeTarget.includes("*")) {
+    const archivePath = `package/${relativeTarget}`;
+    return archiveEntries.has(archivePath) ? [archivePath] : [];
+  }
+  const pattern = new RegExp(
+    `^package/${relativeTarget.split("*").map(escapeRegExp).join("(.+)")}$`,
+  );
+  return [...archiveEntries].filter((entry) => pattern.test(entry));
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+}
+
+export function assertPackedExportTargets(name, packedManifest, archiveEntries) {
+  const targets = publicExportTargets(packedManifest.exports);
+  const subpaths = publicExportSubpaths(packedManifest.exports);
+  if (targets.length === 0 && subpaths.length > 0) {
+    throw new Error(`packed ${name} exports no target for ${subpaths.join(", ")}`);
+  }
+  for (const subpath of subpaths) {
+    if (!targets.some((entry) => entry.subpath === subpath)) {
+      throw new Error(`packed ${name} exports no target for ${subpath}`);
+    }
+  }
+  for (const { subpath, target } of targets) {
+    const matches = archiveTargetMatches(target, archiveEntries);
+    if (matches.length === 0) {
+      throw new Error(`packed ${name} export ${subpath} points to missing ${target}`);
+    }
+  }
+}
+
 function sameJson(left, right) {
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
 export function assertPackedEntryMetadata(name, sourceManifest, packedManifest) {
-  for (const field of [
-    "name",
-    "version",
-    "private",
-    "license",
-    "type",
-    "main",
-    "types",
-    "files",
-    "exports",
-    "dependencies",
-    "peerDependencies",
-  ]) {
+  for (const field of PACKED_MANIFEST_FIELDS) {
     if (!sameJson(packedManifest[field], sourceManifest[field])) {
       throw new Error(`packed ${name} metadata changed its public ${field} entry`);
     }
@@ -245,15 +331,18 @@ export function copyPeerPackageTree(adapterNames, entries, consumerDirectory) {
     }
   }
 
+  const peerNames = new Set();
   for (const adapterName of adapterNames) {
     const peers = entries.get(adapterName)?.manifest.peerDependencies ?? {};
-    for (const peer of Object.keys(peers)) {
-      const source = resolveInstalledPackageDirectory(ROOT, peer);
-      copyPackage(
-        source,
-        join(consumerDirectory, "node_modules", ...peer.split("/")),
-        consumerDirectory,
-      );
-    }
+    for (const peer of Object.keys(peers)) peerNames.add(peer);
+  }
+  if (adapterNames.includes("@sytui/react")) peerNames.add("@types/react");
+  for (const peer of peerNames) {
+    const source = resolveInstalledPackageDirectory(ROOT, peer);
+    copyPackage(
+      source,
+      join(consumerDirectory, "node_modules", ...peer.split("/")),
+      consumerDirectory,
+    );
   }
 }

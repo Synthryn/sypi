@@ -9,16 +9,21 @@ import {
   ADAPTER_CONDITIONS,
   PUBLIC_PACKAGE_NAMES,
   assertPackageInventory,
+  assertPackedExportTargets,
   assertPackedEntryMetadata,
   assertRuntimeDependencyGraph,
   copyPeerPackageTree,
   packageBuildOrder,
   packageEntries,
   packageRuntimeClosure,
+  publicExportSubpaths,
   readPackedMetadata,
+  readPackedArchiveEntries,
 } from "./pack-smoke-support.mjs";
 
 const NPM_COMMAND = process.platform === "win32" ? "npm.cmd" : "npm";
+const TAR_COMMAND = process.platform === "win32" ? "tar.exe" : "tar";
+const TYPESCRIPT_CLI = resolve(import.meta.dirname, "../../node_modules/typescript/bin/tsc");
 export const PACK_SMOKE_COMMAND_TIMEOUT_MS = 120_000;
 
 export {
@@ -27,9 +32,13 @@ export {
   PUBLIC_PACKAGE_NAMES,
   REQUIRED_PUBLIC_IMPORTS,
   assertPackageInventory,
+  assertPackedEntryMetadata,
+  assertPackedExportTargets,
   assertRuntimeDependencyGraph,
   packageBuildOrder,
   packageRuntimeClosure,
+  publicExportSubpaths,
+  publicExportTargets,
 } from "./pack-smoke-support.mjs";
 
 function createTemporaryDirectory() {
@@ -106,12 +115,25 @@ function packPackage(entry, destination, environment) {
   return packDirectory(entry.directory, entry.manifest.name, destination, environment);
 }
 
-function consumerProbeSource(packageNames, requiredNames, fixtureName) {
+function publicImportEntries(packageNames, entries) {
+  return packageNames.flatMap((packageName) => {
+    const entry = entries.get(packageName);
+    if (entry === undefined) throw new Error(`missing package metadata for ${packageName}`);
+    return publicExportSubpaths(entry.manifest.exports).map((subpath) => ({
+      kind: subpath === "./package.json" ? "json" : "module",
+      specifier: subpath === "." ? packageName : `${packageName}/${subpath.slice(2)}`,
+    }));
+  });
+}
+
+function consumerProbeSource(packageNames, requiredNames, fixtureName, publicImports) {
   const imports = JSON.stringify(packageNames);
   const requiredImports = JSON.stringify(requiredNames);
+  const exportImports = JSON.stringify(publicImports);
   return `
 const packageNames = ${imports};
 const requiredNames = new Set(${requiredImports});
+const publicImports = ${exportImports};
 const loadedNames = new Set();
 
 for (const packageName of packageNames) {
@@ -122,6 +144,17 @@ for (const packageName of packageNames) {
 
 for (const packageName of requiredNames) {
   if (!loadedNames.has(packageName)) throw new Error(\`required public root was not loaded: \${packageName}\`);
+}
+
+for (const { kind, specifier } of publicImports) {
+  const resolved = await import.meta.resolve(specifier);
+  if (kind === "module") {
+    const module = await import(specifier);
+    if (Object.keys(module).length === 0) throw new Error(\`empty public export: \${specifier}\`);
+  }
+  if (!resolved.includes("/node_modules/")) {
+    throw new Error(\`workspace resolution for \${specifier}: \${resolved}\`);
+  }
 }
 
 for (const packageName of packageNames) {
@@ -138,6 +171,39 @@ for (const packageName of packageNames) {
 
 process.stdout.write(\`sytui-pack: ${fixtureName}: \${packageNames.length} public roots and private subpaths verified\\n\`);
 `;
+}
+
+function typeConsumerSource(publicImports) {
+  const moduleImports = publicImports.filter(({ kind }) => kind === "module");
+  const imports = moduleImports.map(
+    ({ specifier }, index) =>
+      `import type * as PublicExport${String(index)} from ${JSON.stringify(specifier)};`,
+  );
+  const surfaces = moduleImports.map((_, index) => `typeof PublicExport${String(index)}`);
+  return `${imports.join("\n")}\n\ntype PackedPublicSurface = [${surfaces.join(", ")}];\nexport type { PackedPublicSurface };\n`;
+}
+
+function typeConsumerConfig() {
+  return `${JSON.stringify(
+    {
+      compilerOptions: {
+        exactOptionalPropertyTypes: true,
+        forceConsistentCasingInFileNames: true,
+        lib: ["ES2024"],
+        module: "NodeNext",
+        moduleResolution: "NodeNext",
+        noEmit: true,
+        noImplicitOverride: true,
+        noUncheckedIndexedAccess: true,
+        strict: true,
+        target: "ES2024",
+        types: [],
+      },
+      include: ["verify.ts"],
+    },
+    null,
+    2,
+  )}\n`;
 }
 
 function writeConsumer(directory, packageNames, tarballs, options) {
@@ -166,8 +232,15 @@ function writeConsumer(directory, packageNames, tarballs, options) {
   );
   writeFileSync(
     join(directory, "verify.mjs"),
-    consumerProbeSource(packageNames, options.requiredImports ?? packageNames, options.name),
+    consumerProbeSource(
+      options.probeNames ?? packageNames,
+      options.requiredImports ?? options.probeNames ?? packageNames,
+      options.name,
+      options.publicImports ?? [],
+    ),
   );
+  writeFileSync(join(directory, "verify.ts"), typeConsumerSource(options.publicImports ?? []));
+  writeFileSync(join(directory, "tsconfig.json"), typeConsumerConfig());
 }
 
 function installConsumer(directory, environment, name) {
@@ -198,6 +271,73 @@ function runConsumer(directory, environment, name, conditions = ["node", "import
   process.stdout.write(`${probeOutput}\n`);
 }
 
+function extractPackedPackage(
+  name,
+  parentNodeModules,
+  tarballs,
+  packedManifests,
+  environment,
+  active,
+) {
+  const packageDirectory = join(parentNodeModules, ...name.split("/"));
+  if (existsSync(join(packageDirectory, "package.json"))) return;
+  if (active.has(name)) throw new Error(`packed package dependency cycle at ${name}`);
+  const tarball = tarballs.get(name);
+  if (tarball === undefined) throw new Error(`missing packed tarball for ${name}`);
+  const manifest = packedManifests.get(name);
+  if (manifest === undefined) throw new Error(`missing packed metadata for ${name}`);
+  active.add(name);
+  mkdirSync(packageDirectory, { recursive: true });
+  runCommand(TAR_COMMAND, ["-xf", tarball, "-C", packageDirectory, "--strip-components=1"], {
+    cwd: packageDirectory,
+    env: environment,
+    label: `extracting ${name}`,
+  });
+  for (const dependency of Object.keys(manifest.dependencies ?? {})) {
+    if (!tarballs.has(dependency)) {
+      throw new Error(`${name} packed dependency is not in the local pack set: ${dependency}`);
+    }
+    extractPackedPackage(
+      dependency,
+      join(packageDirectory, "node_modules"),
+      tarballs,
+      packedManifests,
+      environment,
+      active,
+    );
+  }
+  active.delete(name);
+}
+
+function installIsolatedPackageTree(
+  name,
+  consumerDirectory,
+  tarballs,
+  packedManifests,
+  environment,
+) {
+  const nodeModulesDirectory = join(consumerDirectory, "node_modules");
+  rmSync(nodeModulesDirectory, { recursive: true, force: true });
+  mkdirSync(nodeModulesDirectory, { recursive: true });
+  extractPackedPackage(
+    name,
+    nodeModulesDirectory,
+    tarballs,
+    packedManifests,
+    environment,
+    new Set(),
+  );
+}
+
+function runTypeConsumer(directory, environment, name) {
+  if (!existsSync(TYPESCRIPT_CLI)) throw new Error(`missing TypeScript compiler for ${name}`);
+  runCommand(
+    process.execPath,
+    [TYPESCRIPT_CLI, "--project", "tsconfig.json", "--pretty", "false"],
+    { cwd: directory, env: environment, label: `typechecking ${name} consumer` },
+  );
+}
+
 export function runPackSmoke() {
   const entries = packageEntries();
   assertPackageInventory(PUBLIC_PACKAGE_NAMES, entries);
@@ -213,6 +353,7 @@ export function runPackSmoke() {
   writeFileSync(userConfigPath, "# isolated SyTUI pack smoke configuration\n");
   const environment = commandEnvironment(cacheDirectory, userConfigPath);
   const tarballs = new Map();
+  const packedManifests = new Map();
 
   try {
     for (const name of buildOrder) {
@@ -231,6 +372,12 @@ export function runPackSmoke() {
       tarballs.set(name, tarball);
       const packedMetadata = readPackedMetadata(tarball, name, environment, runCommand);
       assertPackedEntryMetadata(name, entry.manifest, packedMetadata);
+      assertPackedExportTargets(
+        name,
+        packedMetadata,
+        readPackedArchiveEntries(tarball, name, environment, runCommand),
+      );
+      packedManifests.set(name, packedMetadata);
     }
     for (const name of PUBLIC_PACKAGE_NAMES) {
       const entry = entries.get(name);
@@ -244,10 +391,15 @@ export function runPackSmoke() {
       writeConsumer(consumerDirectory, localClosure, tarballs, {
         name,
         peerDependencies: entry.manifest.peerDependencies ?? {},
+        probeNames: [name],
+        requiredImports: [name],
+        publicImports: publicImportEntries([name], entries),
       });
       installConsumer(consumerDirectory, environment, `${name} consumer`);
+      installIsolatedPackageTree(name, consumerDirectory, tarballs, packedManifests, environment);
       copyPeerPackageTree([name], entries, consumerDirectory);
       runConsumer(consumerDirectory, environment, `${name} consumer`, ADAPTER_CONDITIONS[name]);
+      runTypeConsumer(consumerDirectory, environment, `${name} consumer`);
     }
     return Object.freeze({ packageNames: PUBLIC_PACKAGE_NAMES, buildOrder });
   } finally {

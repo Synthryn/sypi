@@ -11,9 +11,13 @@ import {
   PUBLIC_PACKAGE_NAMES,
   REQUIRED_PUBLIC_IMPORTS,
   assertPackageInventory,
+  assertPackedEntryMetadata,
+  assertPackedExportTargets,
   assertRuntimeDependencyGraph,
   packageBuildOrder,
   packageRuntimeClosure,
+  publicExportSubpaths,
+  publicExportTargets,
 } from "./pack-smoke.mjs";
 import { packageEntries } from "./pack-smoke-support.mjs";
 
@@ -74,4 +78,47 @@ void test("keeps attribution assets declared and byte-identical in every package
       assert.deepEqual(readFileSync(join(entry.directory, name)), rootAssets[index]);
     }
   }
+});
+
+void test("locks packed manifests, engines, and every exported artifact target", () => {
+  for (const entry of packageEntries().values()) {
+    const { manifest } = entry;
+    const targets = publicExportTargets(manifest.exports);
+    const archiveEntries = new Set(targets.map(({ target }) => `package/${target.slice(2)}`));
+    assert.deepEqual(
+      publicExportSubpaths(manifest.exports),
+      Object.keys(manifest.exports).toSorted(),
+    );
+    assert.doesNotThrow(() => assertPackedEntryMetadata(manifest.name, manifest, manifest));
+    assert.doesNotThrow(() => assertPackedExportTargets(manifest.name, manifest, archiveEntries));
+    const changedEngines = { ...manifest, engines: { node: ">=99" } };
+    assert.throws(
+      () => assertPackedEntryMetadata(manifest.name, manifest, changedEngines),
+      /engines entry/,
+    );
+  }
+});
+
+void test("rejects an exported subpath whose packed target is absent", () => {
+  const manifest = {
+    name: "@sytui/example",
+    exports: {
+      ".": { types: "./dist/index.d.ts", import: "./dist/index.js" },
+      "./package.json": "./package.json",
+    },
+  };
+  assert.deepEqual(publicExportTargets(manifest.exports), [
+    { subpath: ".", target: "./dist/index.d.ts" },
+    { subpath: ".", target: "./dist/index.js" },
+    { subpath: "./package.json", target: "./package.json" },
+  ]);
+  assert.throws(
+    () =>
+      assertPackedExportTargets(
+        manifest.name,
+        manifest,
+        new Set(["package/package.json", "package/dist/index.js"]),
+      ),
+    /missing \.\/dist\/index\.d\.ts/u,
+  );
 });
