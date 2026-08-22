@@ -26,8 +26,8 @@ void test("validates terminal, accessibility, and install release matrices", () 
   const validated = validateReleaseLabCases(lab.cases);
 
   assert.equal(validated.ticket, "P4-02");
-  assert.equal(validated.cases.length, 13);
-  assert.equal(validated.cases.filter((item) => item.matrix === "terminal").length, 6);
+  assert.equal(validated.cases.length, 16);
+  assert.equal(validated.cases.filter((item) => item.matrix === "terminal").length, 9);
   assert.equal(validated.cases.filter((item) => item.matrix === "accessibility").length, 3);
   assert.equal(validated.cases.filter((item) => item.matrix === "install").length, 4);
   assert.deepEqual(validated.executionPolicy, {
@@ -56,6 +56,7 @@ void test("executes a deterministic fail-closed release matrix with per-case evi
           item.status === "conditional" &&
           item.match === true &&
           item.observed.routeObserved === false &&
+          item.observed.ptyObserved === false &&
           item.observed.physicalClaim === false &&
           item.observed.observation === "skipped",
       ),

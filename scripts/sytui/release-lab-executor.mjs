@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-
 import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import {
@@ -14,10 +13,8 @@ import {
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-
 import { auditQuality, collectQualityInput } from "./check-quality.mjs";
 import { auditSecurity, collectSecurityInput } from "./check-security.mjs";
-
 const ROOT = resolve(import.meta.dirname, "../..");
 export const RELEASE_LAB_CASES_PATH = join(
   ROOT,
@@ -93,6 +90,8 @@ const ROUTE_ATTESTATION_FIELDS = [
   "specRevision",
   "fixtureDigest",
   "probe",
+  "scenarioResults",
+  "scenarioDigests",
   "signature",
 ];
 const ROUTE_PROBE_FIELDS = [
@@ -101,6 +100,10 @@ const ROUTE_PROBE_FIELDS = [
   "conptyObserved",
   "multiplexerObserved",
 ];
+const ROUTE_SCENARIO_NAMES = Object.freeze(
+  "resize splitInput splitProbe teardown restoration partialWriter suspend".split(" "),
+);
+const ROUTE_SCENARIO_NAME_SET = new Set(ROUTE_SCENARIO_NAMES);
 const ROUTE_TRUSTED_ISSUER = "sytui-controlled-ci";
 const ROUTE_SIGNATURE_PATTERN = /^[A-Za-z0-9_-]{64,}$/u;
 const COMMIT_PATTERN = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
@@ -202,38 +205,34 @@ const ACCESSIBILITY_RUNNER = "tsx";
 const ACCESSIBILITY_RUNNER_PACKAGE = join(ROOT, "node_modules/tsx/package.json");
 const ACCESSIBILITY_PROBE_SCRIPT = join(ROOT, "scripts/sytui/release-lab-executor.mjs");
 const ACCESSIBILITY_PROBE_ARGUMENT = "--accessibility-probe";
-
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-
 function requireRecord(value, label) {
   if (!isRecord(value)) throw new Error(`${label} must be an object`);
   return value;
 }
-
 function requireString(value, label) {
-  if (typeof value !== "string" || value.length === 0) {
+  if (typeof value !== "string" || value.length === 0)
     throw new Error(`${label} must be a non-empty string`);
-  }
   return value;
 }
-
+function requireSha256(value, label) {
+  const digest = requireString(value, label);
+  if (!SHA256_PATTERN.test(digest)) throw new Error(`${label} must be a SHA-256 digest`);
+  return digest;
+}
 function requireArray(value, label) {
-  if (!Array.isArray(value) || value.length === 0) {
+  if (!Array.isArray(value) || value.length === 0)
     throw new Error(`${label} must be a non-empty array`);
-  }
   return value;
 }
-
 function requireDate(value, label) {
   const date = requireString(value, label);
-  if (!DATE_PATTERN.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
+  if (!DATE_PATTERN.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`)))
     throw new Error(`${label} must be an ISO calendar date`);
-  }
   return date;
 }
-
 function requireExactKeys(value, keys, label) {
   for (const key of Object.keys(value)) {
     if (!keys.includes(key)) throw new Error(`${label} has unknown field ${key}`);
@@ -242,13 +241,21 @@ function requireExactKeys(value, keys, label) {
     if (!Object.hasOwn(value, key)) throw new Error(`${label}.${key} is required`);
   }
 }
-
+function requireScenarioRequirements(value, label) {
+  const requirements = requireArray(value, label).map((name, index) =>
+    requireString(name, `${label}[${index}]`),
+  );
+  if (new Set(requirements).size !== requirements.length)
+    throw new Error(`${label} has duplicate scenario names`);
+  if (requirements.some((name) => !ROUTE_SCENARIO_NAME_SET.has(name)))
+    throw new Error(`${label} has an unsupported scenario`);
+  return requirements;
+}
 function requireStatus(value, label) {
   const status = requireString(value, label);
   if (!STATUSES.has(status)) throw new Error(`${label} has unsupported status ${status}`);
   return status;
 }
-
 function canonicalize(value) {
   if (Array.isArray(value)) return `[${value.map(canonicalize).join(",")}]`;
   if (isRecord(value)) {
@@ -260,15 +267,12 @@ function canonicalize(value) {
   if (value === undefined) return "undefined";
   return JSON.stringify(value);
 }
-
 export function sha256Text(value) {
   return createHash("sha256").update(value).digest("hex");
 }
-
 function digestJson(value) {
   return sha256Text(canonicalize(value));
 }
-
 function readJson(path, label) {
   if (!existsSync(path)) throw new Error(`${label} is missing at ${path}`);
   try {
@@ -282,7 +286,6 @@ function readJson(path, label) {
     );
   }
 }
-
 function immutableTrustFile(path) {
   const resolved = resolve(path);
   const stat = lstatSync(resolved);
@@ -294,7 +297,6 @@ function immutableTrustFile(path) {
   const bytes = readFileSync(resolved);
   return { resolved, bytes, value: JSON.parse(bytes.toString("utf8")) };
 }
-
 function secureExternalControlPlaneDirectory(path) {
   const resolved = requireExternalControlPlanePath(path, "route admission consumer ledger");
   const stat = lstatSync(resolved);
@@ -311,7 +313,6 @@ function secureExternalControlPlaneDirectory(path) {
   }
   return resolved;
 }
-
 function secureExternalControlPlaneFile(path, label) {
   const resolved = requireExternalControlPlanePath(path, label);
   const stat = lstatSync(resolved);
@@ -328,7 +329,6 @@ function secureExternalControlPlaneFile(path, label) {
   }
   return resolved;
 }
-
 function trustedStateRoot() {
   const configured = process.env.SYPI_CODING_AGENT_DIR?.trim();
   if (configured === undefined || configured.length === 0) return join(homedir(), ".sypi");
@@ -336,11 +336,9 @@ function trustedStateRoot() {
   if (configured.startsWith("~/")) return join(homedir(), configured.slice(2));
   return resolve(configured);
 }
-
 export function routeAdmissionNonceDirectory() {
   return join(trustedStateRoot(), "control-plane", "route-admission-nonces");
 }
-
 function requireExternalControlPlanePath(path, label) {
   const resolved = resolve(path);
   if (resolved === ROOT || resolved.startsWith(`${ROOT}${sep}`)) {
@@ -348,7 +346,6 @@ function requireExternalControlPlanePath(path, label) {
   }
   return resolved;
 }
-
 function routeAttestationPayload(attestation) {
   return canonicalize(
     Object.fromEntries(
@@ -359,7 +356,6 @@ function routeAttestationPayload(attestation) {
     ),
   );
 }
-
 function routeRegistryPayload(registry) {
   return Object.fromEntries(
     Object.keys(registry)
@@ -367,7 +363,6 @@ function routeRegistryPayload(registry) {
       .map((field) => [field, registry[field]]),
   );
 }
-
 function routeAdmissionPayload(admission) {
   return canonicalize(
     Object.fromEntries(
@@ -378,7 +373,6 @@ function routeAdmissionPayload(admission) {
     ),
   );
 }
-
 function routeAdmissionMarkerPayload(marker) {
   return canonicalize(
     Object.fromEntries(
@@ -389,7 +383,6 @@ function routeAdmissionMarkerPayload(marker) {
     ),
   );
 }
-
 function routeAdmissionConsumeResponsePayload(response) {
   return canonicalize(
     Object.fromEntries(
@@ -399,23 +392,18 @@ function routeAdmissionConsumeResponsePayload(response) {
     ),
   );
 }
-
 export function routeReceiptDigest(receipt) {
   return digestJson(receipt);
 }
-
 export function routeAttestationDigest(attestation) {
   return digestJson(attestation);
 }
-
 export function routeProbeDigest(probe) {
   return digestJson(probe);
 }
-
 export function routeSourceDigest(source) {
   return digestJson(source);
 }
-
 function currentCommit() {
   const result = spawnSync("git", ["rev-parse", "HEAD"], {
     cwd: ROOT,
@@ -426,7 +414,6 @@ function currentCommit() {
   const commit = result.stdout.trim();
   return COMMIT_PATTERN.test(commit) ? commit : null;
 }
-
 function verifyRouteTrustRegistry(path, expectedDigest) {
   if (typeof path !== "string" || path.length === 0) {
     throw new Error("route evidence requires a controlled trust registry path");
@@ -500,7 +487,6 @@ function verifyRouteTrustRegistry(path, expectedDigest) {
     path: trustFile.resolved,
   };
 }
-
 export function verifyRouteAdmissionMarker(
   path,
   expectedCommit,
@@ -572,7 +558,6 @@ export function verifyRouteAdmissionMarker(
     runId,
   };
 }
-
 function routeAdmissionConsumptionKey(marker) {
   return digestJson({
     schemaVersion: 1,
@@ -580,7 +565,6 @@ function routeAdmissionConsumptionKey(marker) {
     nonce: marker.nonce,
   });
 }
-
 function secureExternalConsumerCommand(path) {
   const resolved = requireExternalControlPlanePath(path, "route admission consumer service");
   const stat = lstatSync(resolved);
@@ -597,7 +581,6 @@ function secureExternalConsumerCommand(path) {
   }
   return resolved;
 }
-
 export function consumeRouteAdmissionMarker(marker, ledgerDirectory, admission, routeEvidence) {
   const ledger = secureExternalControlPlaneDirectory(ledgerDirectory);
   const markerPath = resolve(marker.path);
@@ -736,7 +719,6 @@ export function consumeRouteAdmissionMarker(marker, ledgerDirectory, admission, 
     throw new Error("route control-plane consumer response signature is invalid");
   return response;
 }
-
 export function verifyRouteAdmission(path, expectedCommit, fixtureDigest, trustDigest) {
   if (typeof path !== "string" || path.length === 0) return null;
   const admissionFile = immutableTrustFile(
@@ -819,7 +801,6 @@ export function verifyRouteAdmission(path, expectedCommit, fixtureDigest, trustD
     targets: new Map(admission.targets.map((target) => [target.targetId, target])),
   };
 }
-
 function loadControlledRouteInput(expectedCommit, fixtureDigest) {
   const admissionPath = process.env[ROUTE_ADMISSION_ENV];
   if (typeof admissionPath !== "string") return null;
@@ -864,7 +845,16 @@ function loadControlledRouteInput(expectedCommit, fixtureDigest) {
   }
   return { trust, admission, marker, ledger };
 }
-
+function validateRouteScenarios(attestation, requirements, label) {
+  const results = requireRecord(attestation.scenarioResults, `${label}.scenarioResults`);
+  const digests = requireRecord(attestation.scenarioDigests, `${label}.scenarioDigests`);
+  requireExactKeys(results, requirements, `${label}.scenarioResults`);
+  requireExactKeys(digests, requirements, `${label}.scenarioDigests`);
+  for (const name of requirements) {
+    if (results[name] !== "passed") throw new Error(`${label} scenario ${name} did not pass`);
+    requireSha256(digests[name], `${label}.scenarioDigests.${name}`);
+  }
+}
 function requireUniqueIds(values, label) {
   const ids = new Set();
   values.forEach((value, index) => {
@@ -874,16 +864,23 @@ function requireUniqueIds(values, label) {
   });
   return ids;
 }
-
 function validateOracle(oracle, item, index) {
   const value = requireRecord(oracle, `release case ${index}.oracle`);
   const status = requireStatus(value.status, `release case ${item.id}.oracle.status`);
   if (item.matrix === "terminal") {
-    requireExactKeys(value, ["status", "routeObserved", "physicalClaim"], `oracle ${item.id}`);
+    requireExactKeys(
+      value,
+      ["status", "routeObserved", "ptyObserved", "physicalClaim"],
+      `oracle ${item.id}`,
+    );
     if (status !== "conditional") {
       throw new Error(`physical route oracle ${item.id} must remain conditional`);
     }
-    if (value.routeObserved !== false || value.physicalClaim !== false) {
+    if (
+      value.routeObserved !== false ||
+      value.ptyObserved !== false ||
+      value.physicalClaim !== false
+    ) {
       throw new Error(`physical route oracle ${item.id} must not claim a route`);
     }
     return value;
@@ -949,7 +946,6 @@ function validateOracle(oracle, item, index) {
   }
   return value;
 }
-
 function validateCase(item, index) {
   const value = requireRecord(item, `release case ${index}`);
   const id = requireString(value.id, `release case ${index}.id`);
@@ -974,6 +970,7 @@ function validateCase(item, index) {
         "platform",
         "architecture",
         "route",
+        "scenarioRequirements",
         "oracle",
         "nextCommand",
       ],
@@ -987,6 +984,13 @@ function validateCase(item, index) {
       throw new Error(`release case ${id} has invalid architecture ${architecture}`);
     }
     requireString(value.route, `release case ${id}.route`);
+    const scenarioRequirements = requireScenarioRequirements(
+      value.scenarioRequirements,
+      `release case ${id}.scenarioRequirements`,
+    );
+    if (scenarioRequirements.length !== ROUTE_SCENARIO_NAMES.length) {
+      throw new Error(`release case ${id} must require every route scenario`);
+    }
   } else {
     requireExactKeys(
       value,
@@ -1000,7 +1004,6 @@ function validateCase(item, index) {
   validateOracle(value.oracle, value, index);
   return Object.freeze({ ...value, boundary, coverage, nextCommand });
 }
-
 export function validateReleaseLabCases(input) {
   const cases = requireRecord(input, "release lab cases");
   requireExactKeys(
@@ -1047,7 +1050,6 @@ export function validateReleaseLabCases(input) {
     cases: Object.freeze(validated),
   });
 }
-
 export function loadReleaseLabCases(options = {}) {
   const casesPath = options.casesPath ?? RELEASE_LAB_CASES_PATH;
   const cases = readJson(casesPath, "release lab cases");
@@ -1057,17 +1059,14 @@ export function loadReleaseLabCases(options = {}) {
     fixtureDigest: digestJson(cases),
   };
 }
-
 function sourcePathsFor(item) {
   if (item.matrix === "terminal") return SOURCE_PATHS.terminal;
   return SOURCE_PATHS[item.kind] ?? SOURCE_PATHS.install;
 }
-
 function fileDigest(path) {
   if (!existsSync(path)) return null;
   return sha256Text(readFileSync(path));
 }
-
 function implementationEvidence(item) {
   const sources = sourcePathsFor(item).map((path) => ({
     path,
@@ -1079,14 +1078,12 @@ function implementationEvidence(item) {
     implementationDigest: digestJson(sources),
   };
 }
-
 function commandEvidence(command) {
   return {
     command,
     commandDigest: digestJson(command),
   };
 }
-
 function baseEvidence(item, fixtureDigest, policy, routeEvidence = null) {
   const implementation = implementationEvidence(item);
   return {
@@ -1100,7 +1097,6 @@ function baseEvidence(item, fixtureDigest, policy, routeEvidence = null) {
     routeEvidenceDigest: routeEvidence === null ? null : digestJson(routeEvidence),
   };
 }
-
 function blocker(item, reason) {
   return {
     id: `release-case:${item.id}`,
@@ -1109,11 +1105,9 @@ function blocker(item, reason) {
     nextCommand: item.nextCommand,
   };
 }
-
 function compareOracle(oracle, observed) {
   return Object.entries(oracle).every(([key, value]) => observed[key] === value);
 }
-
 function finalizeCase(item, evidence, observed, reason, command = null, oracle = item.oracle) {
   const matchesOracle = compareOracle(oracle, observed);
   const boundEvidence = { ...evidence, oracleDigest: digestJson(oracle) };
@@ -1186,11 +1180,17 @@ function executePhysicalRoute(item, fixtureDigest, policy, routeEvidence = []) {
       ? "physical route evidence is unavailable in a credentialless local execution"
       : `route boundary source is missing: ${evidence.missingSources.join(", ")}`;
   const oracle = admitted
-    ? { ...item.oracle, status: "passed", routeObserved: true, physicalClaim: true }
+    ? {
+        ...item.oracle,
+        status: "passed",
+        routeObserved: true,
+        ptyObserved: true,
+        physicalClaim: true,
+      }
     : item.oracle;
   return finalizeCase(item, evidence, observed, reason, null, oracle);
 }
-function validateRouteEvidence(value, options, fixtureDigest, testDate) {
+function validateRouteEvidence(value, options, fixtureDigest, testDate, requirementsByTarget) {
   if (!Array.isArray(value)) throw new Error("release lab route evidence must be an array");
   if (value.length === 0) return [];
   const expectedCommit = currentCommit();
@@ -1288,6 +1288,17 @@ function validateRouteEvidence(value, options, fixtureDigest, testDate) {
     if (attestation.fixtureDigest !== fixtureDigest) {
       throw new Error(`release lab route evidence ${index} attestation fixture digest is stale`);
     }
+    const scenarioRequirements = requirementsByTarget.get(targetId);
+    if (scenarioRequirements === undefined) {
+      throw new Error(
+        `release lab route evidence ${index} target is absent from the release matrix`,
+      );
+    }
+    validateRouteScenarios(
+      attestation,
+      scenarioRequirements,
+      `release lab route evidence ${index}.receipt.attestation`,
+    );
     const probe = requireRecord(
       attestation.probe,
       `release lab route evidence ${index}.receipt.attestation.probe`,
@@ -1403,7 +1414,6 @@ function validateRouteEvidence(value, options, fixtureDigest, testDate) {
   consumeRouteAdmissionMarker(marker, ledger, admission, validated);
   return validated;
 }
-
 function minimalEnvironment() {
   return {
     LANG: "C.UTF-8",
@@ -1414,7 +1424,6 @@ function minimalEnvironment() {
     TERM: "xterm-256color",
   };
 }
-
 function executeBridgeFreeAccessibility(item, fixtureDigest, policy) {
   const evidence = baseEvidence(item, fixtureDigest, policy);
   const command = [
@@ -1523,7 +1532,6 @@ function executeBridgeFreeAccessibility(item, fixtureDigest, policy) {
     commandInfo,
   );
 }
-
 function executeNativeAccessibility(item, fixtureDigest, policy) {
   const evidence = baseEvidence(item, fixtureDigest, policy);
   const observed = {
@@ -1540,7 +1548,6 @@ function executeNativeAccessibility(item, fixtureDigest, policy) {
       : `native accessibility boundary source is missing: ${evidence.missingSources.join(", ")}`;
   return finalizeCase(item, evidence, observed, reason);
 }
-
 function executeUnsupportedInstall(item, fixtureDigest, policy) {
   const evidence = baseEvidence(item, fixtureDigest, policy);
   return finalizeCase(
@@ -1556,7 +1563,6 @@ function executeUnsupportedInstall(item, fixtureDigest, policy) {
     `${item.coverage} verification is not implemented in the credentialless runner`,
   );
 }
-
 function countManifestFacts(input) {
   let lifecycleHooks = 0;
   let externalDependencies = 0;
@@ -1577,7 +1583,6 @@ function countManifestFacts(input) {
   }
   return { lifecycleHooks, externalDependencies };
 }
-
 function cloneWithInstallHook(input) {
   const cloned = structuredClone(input);
   const first = cloned.packageFiles?.[0] ?? cloned.packageManifests?.[0];
@@ -1586,7 +1591,6 @@ function cloneWithInstallHook(input) {
   first.manifest.scripts = { postinstall: "node download.js" };
   return cloned;
 }
-
 function executeInstallAudit(item, fixtureDigest, policy) {
   const evidence = baseEvidence(item, fixtureDigest, policy);
   try {
@@ -1631,7 +1635,6 @@ function executeInstallAudit(item, fixtureDigest, policy) {
     );
   }
 }
-
 function executeInstallNegative(item, fixtureDigest, policy) {
   const evidence = baseEvidence(item, fixtureDigest, policy);
   try {
@@ -1680,7 +1683,6 @@ function executeInstallNegative(item, fixtureDigest, policy) {
     );
   }
 }
-
 export function executeReleaseLabCase(item, fixtureDigest, policy, routeEvidence = []) {
   if (item.matrix === "terminal") {
     return executePhysicalRoute(item, fixtureDigest, policy, routeEvidence);
@@ -1694,7 +1696,6 @@ export function executeReleaseLabCase(item, fixtureDigest, policy, routeEvidence
   if (item.kind === "manifest-audit") return executeInstallAudit(item, fixtureDigest, policy);
   return executeInstallNegative(item, fixtureDigest, policy);
 }
-
 function releaseMarkdown(report) {
   const lines = [
     "# P4-02 release lab matrix",
@@ -1723,7 +1724,6 @@ function releaseMarkdown(report) {
   ];
   return lines.join("\n");
 }
-
 function buildReport(validated, fixtureDigest, executions) {
   const failures = executions
     .filter((execution) => !execution.match)
@@ -1793,16 +1793,21 @@ function buildReport(validated, fixtureDigest, executions) {
     nextCommand: blockers[0]?.nextCommand ?? "none",
   };
 }
-
 export async function buildReleaseLabArtifacts(lab, options = {}) {
   const validated = validateReleaseLabCases(lab.cases ?? lab);
   const fixtureDigest = lab.fixtureDigest ?? digestJson(lab.cases ?? lab);
   if (!SHA256_PATTERN.test(fixtureDigest)) throw new Error("release lab fixture digest is invalid");
+  const requirementsByTarget = new Map(
+    validated.cases
+      .filter((item) => item.matrix === "terminal")
+      .map((item) => [item.id, item.scenarioRequirements]),
+  );
   const routeEvidence = validateRouteEvidence(
     options.routeEvidence ?? [],
     options,
     fixtureDigest,
     validated.testDate,
+    requirementsByTarget,
   );
   const executions = validated.cases.map((item) =>
     executeReleaseLabCase(item, fixtureDigest, validated.executionPolicy, routeEvidence),
@@ -1840,7 +1845,6 @@ export async function buildReleaseLabArtifacts(lab, options = {}) {
     "release-lab-matrix.md": `${releaseMarkdown(report)}\n`,
   };
 }
-
 function atomicWrite(path, content) {
   mkdirSync(dirname(path), { recursive: true });
   const temporaryDirectory = join(dirname(path), `.${basename(path)}.tmp-${process.pid}`);
@@ -1853,14 +1857,12 @@ function atomicWrite(path, content) {
     rmSync(temporaryDirectory, { force: true, recursive: true });
   }
 }
-
 export function writeReleaseLabArtifacts(outputDirectory, artifacts) {
   mkdirSync(outputDirectory, { recursive: true });
   for (const [name, content] of Object.entries(artifacts)) {
     atomicWrite(join(outputDirectory, name), content);
   }
 }
-
 function parseArguments(argv) {
   let output = null;
   let check = false;
@@ -1892,7 +1894,6 @@ function parseArguments(argv) {
     routeEvidence,
   };
 }
-
 async function main() {
   const options = parseArguments(process.argv.slice(2));
   const lab = loadReleaseLabCases();
@@ -1928,7 +1929,6 @@ async function main() {
   if (report.status === "failed") process.exitCode = 1;
   else if (report.status !== "passed") process.exitCode = 2;
 }
-
 async function accessibilityProbeMain() {
   const { accessibility, createAccessibilitySnapshot } =
     await import("../../packages/sytui-core/src/index.ts");
@@ -1975,7 +1975,6 @@ async function accessibilityProbeMain() {
     })}\n`,
   );
 }
-
 if (
   process.argv[1] !== undefined &&
   import.meta.url === pathToFileURL(resolve(process.argv[1])).href

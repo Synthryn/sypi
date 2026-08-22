@@ -20,10 +20,20 @@
       "oracle": {
         "status": "conditional",
         "routeObserved": false,
-        "physicalClaim": false
+        "physicalClaim": false,
+        "ptyObserved": false
       },
       "nextCommand": "open a POSIX PTY route on a darwin arm64 worker and attach a trusted receipt",
-      "coverage": "terminal-route"
+      "coverage": "terminal-route",
+      "scenarioRequirements": [
+        "resize",
+        "splitInput",
+        "splitProbe",
+        "teardown",
+        "restoration",
+        "partialWriter",
+        "suspend"
+      ]
     },
     {
       "id": "terminal-linux-x64-pty",
@@ -36,10 +46,20 @@
       "oracle": {
         "status": "conditional",
         "routeObserved": false,
-        "physicalClaim": false
+        "physicalClaim": false,
+        "ptyObserved": false
       },
       "nextCommand": "open a POSIX PTY route on a linux x64 worker and attach a trusted receipt",
-      "coverage": "terminal-color"
+      "coverage": "terminal-color",
+      "scenarioRequirements": [
+        "resize",
+        "splitInput",
+        "splitProbe",
+        "teardown",
+        "restoration",
+        "partialWriter",
+        "suspend"
+      ]
     },
     {
       "id": "terminal-windows-x64-conpty",
@@ -52,10 +72,20 @@
       "oracle": {
         "status": "conditional",
         "routeObserved": false,
-        "physicalClaim": false
+        "physicalClaim": false,
+        "ptyObserved": false
       },
       "nextCommand": "run the ConPTY route on a Windows x64 worker and attach a trusted receipt",
-      "coverage": "terminal-brand"
+      "coverage": "terminal-brand",
+      "scenarioRequirements": [
+        "resize",
+        "splitInput",
+        "splitProbe",
+        "teardown",
+        "restoration",
+        "partialWriter",
+        "suspend"
+      ]
     },
     {
       "id": "terminal-darwin-arm64-tmux",
@@ -68,10 +98,20 @@
       "oracle": {
         "status": "conditional",
         "routeObserved": false,
-        "physicalClaim": false
+        "physicalClaim": false,
+        "ptyObserved": false
       },
       "nextCommand": "open a tmux PTY route on a darwin arm64 worker and attach a trusted receipt",
-      "coverage": "terminal-route"
+      "coverage": "terminal-route",
+      "scenarioRequirements": [
+        "resize",
+        "splitInput",
+        "splitProbe",
+        "teardown",
+        "restoration",
+        "partialWriter",
+        "suspend"
+      ]
     },
     {
       "id": "terminal-linux-x64-zellij",
@@ -84,10 +124,20 @@
       "oracle": {
         "status": "conditional",
         "routeObserved": false,
-        "physicalClaim": false
+        "physicalClaim": false,
+        "ptyObserved": false
       },
       "nextCommand": "open a Zellij PTY route on a linux x64 worker and attach a trusted receipt",
-      "coverage": "terminal-route"
+      "coverage": "terminal-route",
+      "scenarioRequirements": [
+        "resize",
+        "splitInput",
+        "splitProbe",
+        "teardown",
+        "restoration",
+        "partialWriter",
+        "suspend"
+      ]
     },
     {
       "id": "terminal-linux-x64-screen",
@@ -100,10 +150,20 @@
       "oracle": {
         "status": "conditional",
         "routeObserved": false,
-        "physicalClaim": false
+        "physicalClaim": false,
+        "ptyObserved": false
       },
       "nextCommand": "open a GNU Screen PTY route on a linux x64 worker and attach a trusted receipt",
-      "coverage": "terminal-route"
+      "coverage": "terminal-route",
+      "scenarioRequirements": [
+        "resize",
+        "splitInput",
+        "splitProbe",
+        "teardown",
+        "restoration",
+        "partialWriter",
+        "suspend"
+      ]
     },
     {
       "id": "accessibility-pty-bridge-free",
@@ -197,6 +257,84 @@
         "supported": false
       },
       "nextCommand": "build and inspect the packed artifact in a clean networkless worker"
+    },
+    {
+      "id": "terminal-linux-x64-ssh",
+      "matrix": "terminal",
+      "kind": "physical-route",
+      "boundary": "host-node.route",
+      "platform": "linux",
+      "architecture": "x64",
+      "route": "ssh",
+      "scenarioRequirements": [
+        "resize",
+        "splitInput",
+        "splitProbe",
+        "teardown",
+        "restoration",
+        "partialWriter",
+        "suspend"
+      ],
+      "oracle": {
+        "status": "conditional",
+        "routeObserved": false,
+        "ptyObserved": false,
+        "physicalClaim": false
+      },
+      "nextCommand": "open an SSH PTY route on a linux x64 worker and attach a trusted receipt",
+      "coverage": "terminal-route"
+    },
+    {
+      "id": "terminal-linux-x64-proxy",
+      "matrix": "terminal",
+      "kind": "physical-route",
+      "boundary": "host-node.route",
+      "platform": "linux",
+      "architecture": "x64",
+      "route": "proxy",
+      "scenarioRequirements": [
+        "resize",
+        "splitInput",
+        "splitProbe",
+        "teardown",
+        "restoration",
+        "partialWriter",
+        "suspend"
+      ],
+      "oracle": {
+        "status": "conditional",
+        "routeObserved": false,
+        "ptyObserved": false,
+        "physicalClaim": false
+      },
+      "nextCommand": "open a proxied PTY route on a linux x64 worker and attach a trusted receipt",
+      "coverage": "terminal-route"
+    },
+    {
+      "id": "terminal-linux-x64-suspend",
+      "matrix": "terminal",
+      "kind": "physical-route",
+      "boundary": "host-node.route",
+      "platform": "linux",
+      "architecture": "x64",
+      "route": "suspend",
+      "scenarioRequirements": [
+        "resize",
+        "splitInput",
+        "splitProbe",
+        "teardown",
+        "restoration",
+        "partialWriter",
+        "suspend"
+      ],
+      "oracle": {
+        "status": "conditional",
+        "routeObserved": false,
+        "ptyObserved": false,
+        "physicalClaim": false
+      },
+      "nextCommand": "open a suspend and resume PTY route on a linux x64 worker and attach a trusted receipt",
+      "coverage": "terminal-route"
     }
   ]
 }
