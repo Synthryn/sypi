@@ -117,22 +117,27 @@ try {
 }
 ```
 
-`setState` accepts a value or an updater function. Updates notify subscribers
-synchronously and are ignored after the source has been disposed. The app
-closes and disposes its source at most once through the normal lifecycle.
+`setState` accepts a replacement state value. `updateState` accepts an updater
+function and derives a replacement from the current state. Both operations
+notify subscribers synchronously and are ignored after the source has been
+disposed. The app closes and disposes its source at most once through the
+normal lifecycle.
 
 ## UI catalogue
 
 The `sytui/ui` entrypoint provides layout, content, input, navigation, and
 state components, including:
 
-- Layout: `AppShell`, `Stack`, `Row`, `Column`, `Panel`, `Sidebar`, `Navbar`,
-  `Box`, and `ScrollArea`.
-- Content and feedback: `Text`, `StatusBar`, `EmptyState`, `LoadingState`,
-  `FailureState`, `StatusState`, and `KeyboardLegend`.
+- Layout: `AppShell`, `ResponsiveShell`, `Stack`, `Row`, `Column`, `Panel`,
+  `Sidebar`, `Navbar`, `Box`, and `ScrollArea`.
+- Content and feedback: `Text`, `Markdown`, `CodeBlock`, `Transcript`,
+  `StatusBar`, `EmptyState`, `LoadingState`, `FailureState`, `StatusState`,
+  and `KeyboardLegend`.
 - Input and navigation: `Button`, `Input`, `List`, `Table`, `Tabs`, `Tree`,
-  `CommandPalette`, `Dialog`, `Drawer`, and `Popover`.
-- Rich surfaces: `Editor`, `Chart`, and `VirtualList`.
+  `CommandPalette`, `Dialog`, `Drawer`, `Popover`, `Focusable`, `Form`, and
+  `FormField`.
+- Data and rich surfaces: `Editor`, `Chart`, `Inspector`, and
+  `VirtualizedList`.
 
 Components accept normal JSX children plus their documented props. Prefer
 semantic props such as `label`, `tone`, `selected`, `disabled`, and `items`
@@ -169,6 +174,37 @@ export function View(): UIElement {
   );
 }
 ```
+
+`Markdown` accepts bounded complete text, chunks, or a retained
+`MarkdownController` for append-only streams. `CodeBlock` renders bounded
+fenced code with an optional language label. `Transcript` accepts entries or a
+retained `TranscriptController` and materializes only a bounded window.
+`VirtualizedList` renders a bounded viewport from a keyed data source; use
+`createVirtualizedList` when the list needs retained scroll or resize state.
+
+## Themes
+
+Theme data is defined at the public facade and passed through `theme` options;
+applications do not need to import a renderer theme type:
+
+```ts
+import { createThemeProvider, defineTheme, glyph, token } from "sytui";
+
+const theme = defineTheme({
+  id: "app",
+  mode: "dark",
+  colorDepth: "ansi256",
+  tokens: { accent: "cyan" },
+  glyphs: { marker: glyph("◆", "+") },
+});
+
+const provider = createThemeProvider(theme);
+const accent = provider.token(token("accent"));
+```
+
+Pass the resulting `theme` to `createApp` or `runApp`. `defineTheme` freezes
+the declarative contract; `createThemeProvider` supplies typed token and glyph
+references plus environment-aware compilation and resolution.
 
 ## Starter generator
 

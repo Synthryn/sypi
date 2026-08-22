@@ -18,10 +18,11 @@ await runApp({ source: staticSource(<Text>hello</Text>) });
 ```
 
 `createAppSource({ initialState, render })` adds a small synchronous state
-store for applications that need updates. Call `source.setState(next)` (or
-pass an updater function), and subscribed apps repaint through the same host
-owned by `runApp`. Both helpers return the public `AppSource` contract; no
-terminal or writer object is exposed.
+store for applications that need updates. Call `source.setState(next)` to
+replace the snapshot or `source.updateState(updater)` to derive one from the
+current snapshot; subscribed apps repaint through the same host owned by
+`runApp`. Both helpers return the public `AppSource` contract; no terminal or
+writer object is exposed.
 
 The package is incubator-only and private while SyTUI is developed inside
 SyPi. `runApp` owns process interrupt handlers and consumes raw Ctrl-C before it
@@ -58,6 +59,11 @@ the application lifecycle closes.
 focus, and resize surface. `SytuiApp.styleEnvironment` reports the same
 terminal-derived style constraints used by the renderer; terminal host
 assembly remains private to the facade.
+
+The `sytui/ui` catalogue includes layout, input, navigation, feedback, and
+rich-content surfaces such as `Markdown`, `CodeBlock`, `Transcript`, and
+`VirtualizedList`. The root facade also exports the theme helpers
+`defineTheme`, `createThemeProvider`, `token`, and `glyph`.
 
 The package root is the public convenience surface: `createApp`, `runApp`,
 `createSytuiApp`, `runSytuiApp`, and `createSytuiRenderRoot` are the runtime

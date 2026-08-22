@@ -282,10 +282,6 @@ export interface SytuiInteractionError {
 export type SytuiInteractionResult<Value> =
   | Readonly<{ readonly ok: true; readonly value: Value }>
   | Readonly<{ readonly ok: false; readonly error: SytuiInteractionError }>;
-export interface SytuiKeyStroke {
-  readonly key: string;
-  readonly modifiers?: readonly ("alt" | "control" | "meta" | "shift")[];
-}
 export interface SytuiCommandContext {
   readonly focusedNodeId: SytuiNodeId | null;
   readonly modalScopeId: string | null;

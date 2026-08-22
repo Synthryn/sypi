@@ -54,6 +54,13 @@ const PACKAGE_DIRECTORIES = [
   "sytui-ui",
   "sytui-vue",
 ];
+const EXAMPLE_DIRECTORIES = [
+  "sytui-agent-console",
+  "sytui-independent-conformance",
+  "sytui-pty-smoke",
+  "sytui-second-consumer",
+  "sytui-third-party",
+];
 const INDEPENDENT_EXAMPLE_ROOT = `${ROOT}examples/sytui-independent-conformance`;
 
 void test("all SyTUI package lint commands load their strict nested config", () => {
@@ -94,7 +101,7 @@ void test("the independent conformance lint lane loads the strict nested config"
     "example strict TypeScript rules",
   );
   const sourceOverride = printed.overrides?.find((override) =>
-    override.files?.includes("src/**/*.ts"),
+    override.files?.includes("**/src/**/*.ts"),
   );
   assert.deepEqual(sourceOverride?.rules?.["max-lines"], [
     "deny",
@@ -109,6 +116,10 @@ void test("the independent conformance lint lane loads the strict nested config"
 
 void test("authored package sources reject god files while exempting only generated Unicode data", () => {
   assert.doesNotThrow(verifyGodFileTopology);
+});
+
+void test("every SyTUI example lint lane inherits the bounded source policy", () => {
+  assert.doesNotThrow(verifyExampleLintTopology);
 });
 
 void test("syntax boundary finds explicit any forms without matching prose", () => {
@@ -142,9 +153,9 @@ void test("syntax boundary finds explicit any forms without matching prose", () 
 function verifyGodFileTopology() {
   const shared = readRecord(`${ROOT}packages/sytui-oxlint.json`);
   const sourceOverride = shared.overrides?.find(
-    (override) => Array.isArray(override.files) && override.files.includes("src/**/*.ts"),
+    (override) => Array.isArray(override.files) && override.files.includes("**/src/**/*.ts"),
   );
-  assert.deepEqual(sourceOverride?.files, ["src/**/*.ts", "src/**/*.tsx"]);
+  assert.deepEqual(sourceOverride?.files, ["**/src/**/*.ts", "**/src/**/*.tsx"]);
   assert.deepEqual(sourceOverride?.rules?.["max-lines"], [
     "error",
     { max: 800, skipBlankLines: true, skipComments: true },
@@ -214,7 +225,7 @@ function verifyGodFileTopology() {
     }),
   );
   const printedSourceOverride = sourceConfig.overrides?.find(
-    (override) => Array.isArray(override.files) && override.files.includes("src/**/*.ts"),
+    (override) => Array.isArray(override.files) && override.files.includes("**/src/**/*.ts"),
   );
   assert.equal(printedSourceOverride?.rules?.["max-lines"]?.[0], "deny");
   assert.equal(printedSourceOverride?.rules?.["max-lines-per-function"]?.[0], "deny");
@@ -263,26 +274,71 @@ function verifyGodFileTopology() {
         "",
       ].join("\n"),
     );
-    const lintFailure = (path) => {
-      try {
-        execFileSync(OXLINT, ["--type-aware", "--deny-warnings", path], {
-          cwd: packageRoot,
-          encoding: "utf8",
-        });
-      } catch (error) {
-        return `${error.stdout ?? ""}${error.stderr ?? ""}`;
-      }
-      return "";
-    };
-    const fileFailure = lintFailure(syntheticPath);
-    const functionFailure = lintFailure(syntheticFunctionPath);
-    const complexityFailure = lintFailure(syntheticComplexityPath);
+    const fileFailure = lintFailure(syntheticPath, packageRoot);
+    const functionFailure = lintFailure(syntheticFunctionPath, packageRoot);
+    const complexityFailure = lintFailure(syntheticComplexityPath, packageRoot);
     assert.match(fileFailure, /max-lines/u);
     assert.match(functionFailure, /max-lines-per-function/u);
     assert.match(complexityFailure, /complexity/u);
   } finally {
     rmSync(temporaryDirectory, { recursive: true, force: true });
   }
+
+  const exampleRoot = `${ROOT}examples/sytui-second-consumer`;
+  const exampleTemporaryDirectory = mkdtempSync(join(exampleRoot, "src", "lint-topology-"));
+  const exampleSyntheticPath = join(exampleTemporaryDirectory, "too-large.ts");
+  try {
+    writeFileSync(
+      exampleSyntheticPath,
+      Array.from({ length: 801 }, (_, index) => `export const line${index} = ${index};`).join(
+        "\n",
+      ) + "\n",
+    );
+    const exampleFailure = lintFailure(exampleSyntheticPath, exampleRoot, [
+      "--config",
+      "../../packages/sytui-oxlint.json",
+      "--tsconfig",
+      "../../tsconfig.sytui.json",
+    ]);
+    assert.match(exampleFailure, /max-lines/u);
+  } finally {
+    rmSync(exampleTemporaryDirectory, { recursive: true, force: true });
+  }
+}
+
+function verifyExampleLintTopology() {
+  for (const directory of EXAMPLE_DIRECTORIES) {
+    const exampleRoot = `${ROOT}examples/${directory}`;
+    const manifest = readRecord(`${exampleRoot}/package.json`);
+    const lint = manifest.scripts?.["sytui:lint"];
+    assert.equal(typeof lint, "string", `${directory} lint command`);
+    assert.match(lint, /--type-aware/u, `${directory} type-aware lint`);
+    assert.match(lint, /--deny-warnings/u, `${directory} warning gate`);
+    assert.match(lint, /(?:^|\s)src test$/u, `${directory} source/test targets`);
+    if (directory === "sytui-independent-conformance") {
+      const config = readRecord(`${exampleRoot}/.oxlintrc.json`);
+      assert.deepEqual(config.extends, ["../../packages/sytui-oxlint.json"]);
+      assert.match(lint, /--config \.oxlintrc\.json/u, `${directory} strict config`);
+    } else {
+      assert.match(
+        lint,
+        /--config \.\.\/\.\.\/packages\/sytui-oxlint\.json/u,
+        `${directory} strict config`,
+      );
+    }
+  }
+}
+
+function lintFailure(path, cwd, options = []) {
+  try {
+    execFileSync(OXLINT, [...options, "--type-aware", "--deny-warnings", path], {
+      cwd,
+      encoding: "utf8",
+    });
+  } catch (error) {
+    return `${error.stdout ?? ""}${error.stderr ?? ""}`;
+  }
+  return "";
 }
 
 void test("testing benchmarks declare every adapter package they import", () => {
