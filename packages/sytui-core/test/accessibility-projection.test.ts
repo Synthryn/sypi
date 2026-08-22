@@ -95,6 +95,41 @@ function accessibilityNode(rendered: SceneRenderResult, id: string) {
   return node;
 }
 
+function disabledBindingScene(): Readonly<{
+  readonly scene: SceneSnapshot;
+  readonly nodeId: string;
+}> {
+  const source = scene("1");
+  const semantic = source.nodes.find((node) => node.id === "2");
+  if (semantic === undefined) throw new Error("missing semantic node");
+  const binding = {
+    actionId: "9",
+    commandId: "save",
+    disabled: false,
+    keyboardRoutes: [{ keys: ["Enter"] }],
+    pointerRoutes: [{ button: "primary" as const, gesture: "activate" as const }],
+    title: "save",
+  };
+  return {
+    nodeId: semantic.id,
+    scene: {
+      ...source,
+      nodes: source.nodes.map((node) =>
+        node.id === semantic.id
+          ? {
+              ...node,
+              bindings: [binding],
+              style: {
+                ...node.style,
+                interaction: { ...node.style.interaction, disabled: true },
+              },
+            }
+          : node,
+      ),
+    },
+  };
+}
+
 describe("scene accessibility projection", () => {
   it("publishes current scene names, roles, values, and states with the frame revision", () => {
     const initial = requireRender(
@@ -138,5 +173,17 @@ describe("scene accessibility projection", () => {
     expect(updatedNode.role).not.toBe(initialNode.role);
     expect(updatedNode.value).not.toBe(initialNode.value);
     expect(updatedNode.state).not.toEqual(initialNode.state);
+  });
+
+  it("keeps disabled style state and action availability aligned", () => {
+    const { nodeId, scene: disabled } = disabledBindingScene();
+
+    const rendered = requireRender(
+      renderScene(disabled, { focusedNodeId: nodeId, viewport: { columns: 20, rows: 4 } }),
+    );
+    const node = accessibilityNode(rendered, nodeId);
+
+    expect(node.state.disabled).toBe(true);
+    expect(node.actions).toEqual([]);
   });
 });

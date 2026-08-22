@@ -118,6 +118,13 @@ describe("@sytui/ui lifecycle states", () => {
     expect(value.endsWith("\ud83d")).toBe(false);
   });
 
+  it("keeps blank lifecycle labels and values announced with safe defaults", () => {
+    expect(LoadingState({ label: "   ", message: "   " }).props).toMatchObject({
+      label: "loading state",
+      semantics: { name: "loading state", value: "loading..." },
+    });
+  });
+
   it("resolves lifecycle message tones from the active theme", () => {
     const theme: StyleTheme = {
       ...DEFAULT_THEME,

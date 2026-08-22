@@ -182,6 +182,7 @@ export function buildAccessibility(
       placement?.clippedRect === null || placement?.clippedRect === undefined
         ? null
         : interactionRect(placement.clippedRect);
+    const state = accessibilityState(node);
     sources.push({
       actions: accessibilityActions(node),
       bounds,
@@ -193,7 +194,7 @@ export function buildAccessibility(
       relationships: semantics.relationships.map(parseDecimalId),
       role: semantics.role,
       sensitive: semantics.sensitive,
-      state: semantics.state,
+      state,
       text: semantics.sensitive ? "" : text,
       textRange: semantics.sensitive ? null : { end: text.length, start: 0 },
       value: semantics.value,
@@ -232,10 +233,37 @@ function semanticParent(
 
 function accessibilityActions(node: SceneNode): readonly AccessibilityAction[] {
   const actions: AccessibilityAction[] = [];
-  if (node.bindings.length > 0) actions.push("activate");
+  const disabled = accessibilityState(node).disabled;
+  if (disabled) return Object.freeze(actions);
+  if (
+    node.bindings.some(
+      (binding) =>
+        !binding.disabled && binding.keyboardRoutes.length > 0 && binding.pointerRoutes.length > 0,
+    )
+  ) {
+    actions.push("activate");
+  }
   if (node.style.interaction.focusable) actions.push("focus");
   if (node.props.kind === "input") actions.push("set-value");
   return Object.freeze([...new Set<AccessibilityAction>(actions)]);
+}
+
+function accessibilityState(node: SceneNode): AccessibilitySourceNode["state"] {
+  const source = node.semantics?.state;
+  if (source === undefined) {
+    return Object.freeze({
+      checked: null,
+      disabled: node.style.interaction.disabled,
+      expanded: null,
+      selected: false,
+    });
+  }
+  return Object.freeze({
+    checked: source.checked,
+    disabled: source.disabled || node.style.interaction.disabled,
+    expanded: source.expanded,
+    selected: source.selected,
+  });
 }
 
 function normalizeFocusedId(value: string | bigint | null): bigint | null {

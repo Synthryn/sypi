@@ -45,6 +45,14 @@ function projection(): AccessibilityProjectionInput {
   };
 }
 
+function blankNameProjection(): AccessibilityProjectionInput {
+  const source = projection();
+  return {
+    ...source,
+    nodes: source.nodes.map((node) => (node.id === 2n ? { ...node, name: "   " } : node)),
+  };
+}
+
 describe("SyTUI responsive and accessibility core", () => {
   it("creates a validated sibling accessibility snapshot and opens a text view", () => {
     const snapshot = requireValue(createAccessibilitySnapshot(projection()));
@@ -109,6 +117,12 @@ describe("SyTUI responsive and accessibility core", () => {
       ...source,
       nodes: first.concat(first),
     });
+
+    expect(result).toMatchObject({ ok: false, error: { code: "SYTUI_SCHEMA_VALIDATION_FAILED" } });
+  });
+
+  it("rejects blank accessibility names instead of emitting an unusable node", () => {
+    const result = createAccessibilitySnapshot(blankNameProjection());
 
     expect(result).toMatchObject({ ok: false, error: { code: "SYTUI_SCHEMA_VALIDATION_FAILED" } });
   });

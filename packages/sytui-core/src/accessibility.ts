@@ -100,15 +100,16 @@ export function createAccessibilitySnapshot(
         invalid("parent IDs that name a projected node", parentId);
       }
       const sensitive = source.sensitive === true;
+      const name = accessibilityName(source.name);
       const description = source.description ?? null;
       const value = sensitive ? null : (source.value ?? null);
-      const text = accessibilityText(source.name, value, description, source.text, sensitive);
+      const text = accessibilityText(name, value, description, source.text, sensitive);
       const actions = uniqueActions(source.actions ?? []);
       const node = Object.freeze({
         id,
         parentId,
         role: source.role,
-        name: boundedText(source.name, "accessibility name"),
+        name,
         description:
           description === null ? null : boundedText(description, "accessibility description"),
         value: value === null ? null : boundedText(value, "accessibility value"),
@@ -254,6 +255,12 @@ function accessibilityText(
     parts.push(boundedText(description, "accessibility description"));
   }
   return parts.join(": ");
+}
+
+function accessibilityName(value: string): string {
+  const bounded = boundedText(value, "accessibility name");
+  if (bounded.trim().length === 0) invalid("a non-empty accessibility name", "empty");
+  return bounded;
 }
 
 function boundedText(value: string, label: string): string {

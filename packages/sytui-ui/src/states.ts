@@ -9,6 +9,7 @@ import {
 } from "@sytui/jsx";
 
 const MAX_STATUS_DESCRIPTION_LENGTH = 16_384;
+const MAX_STATUS_NAME_LENGTH = 4_096;
 const MAX_STATUS_VALUE_LENGTH = 65_536;
 
 /** Stable lifecycle states shared by data-bearing surfaces. */
@@ -30,11 +31,13 @@ export const StatusState = (props: StatusStateProps): UIElement => {
   const {
     children,
     kind,
-    label = defaultLabel(kind),
-    message = defaultMessage(kind),
+    label: sourceLabel,
+    message: sourceMessage,
     description,
     ...rest
   } = props;
+  const label = statusText(sourceLabel, defaultLabel(kind), MAX_STATUS_NAME_LENGTH);
+  const message = statusText(sourceMessage, defaultMessage(kind), MAX_STATUS_VALUE_LENGTH);
   const content = children ?? [
     NativeText({ text: message, style: messageStyle(kind) }),
     ...(description === undefined ? [] : [NativeText({ text: description })]),
@@ -113,8 +116,8 @@ function statusSemantics(
   return {
     ...source,
     role: "status",
-    name: source?.name ?? label,
-    value: boundedStatusText(source?.value ?? message, MAX_STATUS_VALUE_LENGTH),
+    name: statusText(source?.name, label, MAX_STATUS_NAME_LENGTH),
+    value: statusText(source?.value, message, MAX_STATUS_VALUE_LENGTH),
     ...(semanticDescription === undefined
       ? {}
       : {
@@ -130,6 +133,11 @@ function boundedStatusText(value: string, maximumLength: number): string {
   const bounded = value.slice(0, maximumLength);
   const finalCodeUnit = bounded.charCodeAt(bounded.length - 1);
   return finalCodeUnit >= 0xd800 && finalCodeUnit <= 0xdbff ? bounded.slice(0, -1) : bounded;
+}
+
+function statusText(value: string | undefined, fallback: string, maximumLength: number): string {
+  const bounded = boundedStatusText(value ?? fallback, maximumLength);
+  return bounded.trim().length === 0 ? fallback : bounded;
 }
 
 function cleanProps(props: Readonly<Record<string, unknown>>): UIProps {
