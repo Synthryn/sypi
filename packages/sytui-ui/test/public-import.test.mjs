@@ -13,6 +13,8 @@ const WIDGET_EXPORTS = Object.freeze([
   "EmptyState",
   "FailureState",
   "Focusable",
+  "Form",
+  "FormField",
   "Input",
   "KeyboardLegend",
   "List",

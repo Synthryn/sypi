@@ -5,6 +5,7 @@ export { List } from "./list.ts";
 export { Table } from "./table.ts";
 export { Popover, Editor } from "./overlays.ts";
 export { AppShell, Chart, CommandPalette, StatusBar, Tree } from "./catalogue.ts";
+export { Form, FormField } from "./forms.ts";
 export type {
   AppShellProps,
   CatalogueTone,
@@ -17,6 +18,7 @@ export type {
   TreeItem,
   TreeProps,
 } from "./catalogue.ts";
+export type { FormFieldProps, FormProps } from "./forms.ts";
 
 export type {
   ButtonProps,
