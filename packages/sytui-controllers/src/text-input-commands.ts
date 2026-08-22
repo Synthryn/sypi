@@ -26,12 +26,23 @@ export type DeleteKind =
   | "delete-line-backward"
   | "delete-line-forward";
 
+export type CompositionKind =
+  | "composition-start"
+  | "composition-update"
+  | "composition-end"
+  | "composition-cancel";
+
 export type TextCommand =
   | Readonly<{
       readonly kind: "focus" | "blur" | "undo" | "redo" | "select-all" | "clear-selection";
       readonly commandId: string;
     }>
-  | Readonly<{ readonly kind: "insert"; readonly commandId: string; readonly text: string }>
+  | Readonly<{
+      readonly kind: "insert" | "paste" | "composition-update";
+      readonly commandId: string;
+      readonly text: string;
+    }>
+  | Readonly<{ readonly kind: CompositionKind; readonly commandId: string }>
   | Readonly<{
       readonly kind: MovementKind | DeleteKind;
       readonly commandId: string;
@@ -49,6 +60,11 @@ const COMMAND_KINDS: Readonly<Record<string, CommandKind>> = Object.freeze({
   "input.delete-word-forward": "delete-word-forward",
   "input.delete-line-backward": "delete-line-backward",
   "input.delete-line-forward": "delete-line-forward",
+  "input.paste": "paste",
+  "input.composition-start": "composition-start",
+  "input.composition-update": "composition-update",
+  "input.composition-end": "composition-end",
+  "input.composition-cancel": "composition-cancel",
   "input.left": "left",
   "input.right": "right",
   "input.word-left": "word-left",
@@ -61,6 +77,8 @@ const COMMAND_KINDS: Readonly<Record<string, CommandKind>> = Object.freeze({
   "input.select-word-right": "word-right",
   "input.select-home": "home",
   "input.select-end": "end",
+  "input.select-line-home": "home",
+  "input.select-line-end": "end",
   "input.select-document-home": "document-home",
   "input.select-document-end": "document-end",
   "input.select-up": "up",
@@ -86,6 +104,11 @@ const COMMAND_IDS: Readonly<Record<CommandKind, string>> = Object.freeze({
   focus: "input.focus",
   blur: "input.blur",
   insert: "input.insert",
+  paste: "input.paste",
+  "composition-start": "input.composition-start",
+  "composition-update": "input.composition-update",
+  "composition-end": "input.composition-end",
+  "composition-cancel": "input.composition-cancel",
   "delete-backward": "input.delete-backward",
   "delete-forward": "input.delete-forward",
   "delete-word-backward": "input.delete-word-backward",
@@ -190,11 +213,24 @@ export function textCommand(input: ControllerInput): ControllerResult<TextComman
 }
 
 function commandInput(commandId: string, text: string | undefined): ControllerResult<TextCommand> {
-  if (commandId === "input.insert") {
+  if (
+    commandId === "input.insert" ||
+    commandId === "input.paste" ||
+    commandId === "input.composition-update"
+  ) {
     if (typeof text !== "string") {
-      return failure(invalidInput("input.insert", "missing text", "text to insert"));
+      return failure(invalidInput(commandId, "missing text", "bounded text"));
     }
-    return success({ kind: "insert", commandId: "input.insert", text });
+    return success({
+      kind:
+        commandId === "input.insert"
+          ? "insert"
+          : commandId === "input.paste"
+            ? "paste"
+            : "composition-update",
+      commandId,
+      text,
+    });
   }
   const kind = COMMAND_KINDS[commandId];
   if (kind === undefined || kind === "insert") {
@@ -206,9 +242,15 @@ function commandInput(commandId: string, text: string | undefined): ControllerRe
     kind === "undo" ||
     kind === "redo" ||
     kind === "select-all" ||
-    kind === "clear-selection"
+    kind === "clear-selection" ||
+    kind === "composition-start" ||
+    kind === "composition-end" ||
+    kind === "composition-cancel"
   ) {
     return success({ kind, commandId: canonicalCommandId(kind) });
+  }
+  if (kind === "paste" || kind === "composition-update") {
+    return failure(invalidInput(commandId, "missing text", "bounded text"));
   }
   return success({
     kind,

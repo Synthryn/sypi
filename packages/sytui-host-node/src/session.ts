@@ -269,7 +269,7 @@ export class TerminalSession {
   signal(signal: InputParserSignal, atMs?: number): readonly InputParserEvent[] {
     this.assertInteractive();
     const events = this.#parser.signal(signal, atMs);
-    if (signal === "window-change") this.invalidateBaseline();
+    if (signal === "window-change" && hasEvent(events, "signal")) this.invalidateBaseline();
     return events;
   }
 
@@ -280,6 +280,7 @@ export class TerminalSession {
     this.assertInteractive();
     const nextGeneration = validateRouteGeneration(routeGeneration);
     const events = this.#parser.beginRoute(nextGeneration, options);
+    if (events.some((event) => event.type === "error")) return events;
     this.#routeGeneration.value = nextGeneration;
     this.invalidateBaseline();
     return events;

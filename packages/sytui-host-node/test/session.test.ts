@@ -186,6 +186,44 @@ describe("SyTUI terminal session", () => {
     await session.close();
   });
 
+  it("does not publish a rejected route transition", async () => {
+    const harness = createSession();
+    await harness.session.open();
+    expect(harness.session.feedInput("seed", { atMs: 10 })).toMatchObject([
+      { type: "text", text: "seed", routeGeneration: "0" },
+    ]);
+
+    expect(harness.session.beginRoute("next", { atMs: 9 })).toMatchObject([
+      { type: "error", code: "SYTUI_INPUT_INVALID_TIMESTAMP" },
+    ]);
+    expect(harness.session.snapshot.routeGeneration).toBe("0");
+    expect(harness.session.feedInput("ready", { atMs: 11 })).toMatchObject([
+      { type: "text", text: "ready", routeGeneration: "0" },
+    ]);
+
+    await harness.session.close();
+  });
+
+  it("does not invalidate the baseline for a rejected window-change signal", async () => {
+    const harness = createSession();
+    await harness.session.open();
+    await expect(harness.session.send(output("tx-1", "frame-1", true))).resolves.toMatchObject({
+      outcome: "completed",
+      baselineFrameId: "frame-1",
+      recoveryState: "none",
+    });
+
+    expect(harness.session.signal("window-change", -1)).toMatchObject([
+      { type: "error", code: "SYTUI_INPUT_INVALID_TIMESTAMP" },
+    ]);
+    expect(harness.session.snapshot).toMatchObject({
+      baselineFrameId: "frame-1",
+      recoveryState: "none",
+    });
+
+    await harness.session.close();
+  });
+
   it("continues mode restoration when one token release rejects", async () => {
     const modeCalls: string[] = [];
     const modes = new FailingTokenReleaseManager({

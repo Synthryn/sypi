@@ -1,4 +1,3 @@
-import { segmentUnicode } from "@sytui/core";
 import {
   ControllerBase,
   ControllerInputError,
@@ -27,6 +26,32 @@ import {
   type DeleteKind,
   type MovementKind,
 } from "./text-input-commands.ts";
+import {
+  MAX_TEXT_INPUT_COMPOSITION_LENGTH,
+  TEXT_INPUT_CAPABILITIES,
+  type TextInputCapabilities,
+  type TextInputComposition,
+} from "./text-input-composition.ts";
+import {
+  clampTextInputViewport,
+  DEFAULT_TEXT_INPUT_VIEWPORT,
+  MAX_TEXT_INPUT_VIEWPORT_DIMENSION,
+  revealTextInputCaret,
+  textInputCaret,
+  textInputViewport,
+  type TextInputCaret,
+  type TextInputViewport,
+  type TextInputViewportSize,
+} from "./text-input-viewport.ts";
+import {
+  cursorBoundary,
+  graphemeBoundaries,
+  incrementalGraphemeBoundaries,
+  isIndependentAscii,
+  nextBoundary,
+  previousBoundary,
+  spliceIndependentBoundaries,
+} from "./text-input-graphemes.ts";
 
 export interface TextInputSnapshot extends ControllerSnapshot {
   readonly kind: "text-input";
@@ -36,11 +61,18 @@ export interface TextInputSnapshot extends ControllerSnapshot {
   readonly selectionEnd: number;
   readonly focused: boolean;
   readonly maxLength: number;
+  readonly caret: TextInputCaret;
+  readonly viewport: TextInputViewport;
+  readonly canUndo: boolean;
+  readonly canRedo: boolean;
+  readonly composition: TextInputComposition | null;
+  readonly capabilities: TextInputCapabilities;
 }
 
 export interface TextInputControllerOptions {
   readonly value?: string;
   readonly maxLength?: number;
+  readonly viewport?: TextInputViewportSize;
 }
 
 interface TextHistory {
@@ -49,7 +81,13 @@ interface TextHistory {
   readonly anchor: number;
 }
 
-const MAX_UNDO_ENTRIES = 512;
+export const MAX_TEXT_INPUT_HISTORY = 512;
+
+interface ActiveComposition extends TextInputComposition {
+  readonly baseValue: string;
+  readonly baseCursor: number;
+  readonly baseAnchor: number;
+}
 
 export class TextInputController extends ControllerBase<TextInputSnapshot> {
   #boundaries: readonly number[] | undefined;
@@ -59,17 +97,27 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
   #preferredColumn: number | undefined;
   #undoStack: TextHistory[] = [];
   #redoStack: TextHistory[] = [];
+  #viewport: TextInputViewport;
+  #composition: ActiveComposition | null = null;
 
   constructor(options: TextInputControllerOptions = {}) {
     const maxLength = options.maxLength ?? MAX_TEXT_LENGTH;
     if (!isFiniteInteger(maxLength) || maxLength < 1 || maxLength > MAX_TEXT_LENGTH) {
       throw new ControllerInputError(`maxLength must be between 1 and ${MAX_TEXT_LENGTH}`);
     }
+    const viewportSize = options.viewport ?? DEFAULT_TEXT_INPUT_VIEWPORT;
+    validateViewportSize(viewportSize);
     const value = options.value ?? "";
     if (value.length > maxLength) throw new ControllerInputError("initial text exceeds maxLength");
     const cursor = value.length;
     const boundaries = graphemeBoundaries(value);
     const independentAscii = isIndependentAscii(value);
+    const caret = textInputCaret(value, boundaries, cursor);
+    const viewport = revealTextInputCaret(
+      textInputViewport(viewportSize),
+      caret,
+      lineRanges(value).length,
+    );
     super(
       Object.freeze({
         kind: "text-input" as const,
@@ -81,8 +129,15 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
         selectionEnd: cursor,
         focused: false,
         maxLength,
+        caret,
+        viewport,
+        canUndo: false,
+        canRedo: false,
+        composition: null,
+        capabilities: TEXT_INPUT_CAPABILITIES,
       }),
     );
+    this.#viewport = viewport;
     this.#boundariesValue = value;
     this.#boundaries = boundaries;
     this.#independentAscii = independentAscii;
@@ -92,6 +147,11 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
   setValue(value: string): ControllerResult<TextInputSnapshot> {
     const active = this.active("input.set-value");
     if (!active.ok) return active;
+    if (this.#composition !== null) {
+      return failure(
+        invalidInput("input.set-value", "active composition", "end or cancel composition first"),
+      );
+    }
     if (value.length > this.snapshot.maxLength) {
       return failure(
         invalidInput("input.set-value", String(value.length), "text within maxLength"),
@@ -115,6 +175,70 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     );
   }
 
+  resizeViewport(width: number, height: number): ControllerResult<TextInputSnapshot> {
+    const active = this.active("input.resize-viewport");
+    if (!active.ok) return active;
+    const size = { width, height } satisfies TextInputViewportSize;
+    if (!isValidViewportSize(size)) {
+      return failure(
+        invalidInput(
+          "input.resize-viewport",
+          `${width},${height}`,
+          `positive dimensions no larger than ${MAX_TEXT_INPUT_VIEWPORT_DIMENSION}`,
+        ),
+      );
+    }
+    this.#viewport = revealTextInputCaret(
+      Object.freeze({ ...this.#viewport, width, height }),
+      this.snapshot.caret,
+      lineRanges(this.snapshot.value).length,
+    );
+    return this.commitState(
+      Object.freeze({
+        ...this.snapshot,
+        revision: this.nextRevision(),
+        viewport: this.#viewport,
+      }),
+    );
+  }
+
+  scrollViewport(
+    topLine: number,
+    leftColumn = this.snapshot.viewport.leftColumn,
+  ): ControllerResult<TextInputSnapshot> {
+    const active = this.active("input.scroll-viewport");
+    if (!active.ok) return active;
+    if (
+      !isFiniteInteger(topLine) ||
+      topLine < 0 ||
+      topLine > MAX_TEXT_INPUT_VIEWPORT_DIMENSION ||
+      !isFiniteInteger(leftColumn) ||
+      leftColumn < 0 ||
+      leftColumn > MAX_TEXT_INPUT_VIEWPORT_DIMENSION
+    ) {
+      return failure(
+        invalidInput(
+          "input.scroll-viewport",
+          `${topLine},${leftColumn}`,
+          "non-negative integer viewport offsets",
+        ),
+      );
+    }
+    this.#viewport = clampTextInputViewport(
+      this.#viewport,
+      lineRanges(this.snapshot.value).length,
+      topLine,
+      leftColumn,
+    );
+    return this.commitState(
+      Object.freeze({
+        ...this.snapshot,
+        revision: this.nextRevision(),
+        viewport: this.#viewport,
+      }),
+    );
+  }
+
   dispatch(input: ControllerInput): ControllerResult<ControllerDispatch<TextInputSnapshot>> {
     const active = this.active("input.dispatch");
     if (!active.ok) return active;
@@ -130,8 +254,33 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
       if (!next.ok) return next;
       return this.dispatchResult(command.value.commandId, before, next.value);
     }
-    if (command.value.kind === "insert") {
-      const inserted = this.insert(command.value.text);
+    if (
+      command.value.kind === "composition-start" ||
+      command.value.kind === "composition-update" ||
+      command.value.kind === "composition-end" ||
+      command.value.kind === "composition-cancel"
+    ) {
+      const next = this.composition(
+        command.value.kind,
+        "text" in command.value ? command.value.text : undefined,
+      );
+      if (!next.ok) return next;
+      return this.dispatchResult(command.value.commandId, before, next.value);
+    }
+    if (this.#composition !== null) {
+      return failure(
+        invalidInput(
+          "input.dispatch",
+          command.value.kind,
+          "composition update, end, or cancel while composing",
+        ),
+      );
+    }
+    if (command.value.kind === "insert" || command.value.kind === "paste") {
+      const inserted = this.insert(
+        command.value.text,
+        command.value.kind === "paste" ? "input.paste" : "input.insert",
+      );
       if (!inserted.ok) return inserted;
       return this.dispatchResult(command.value.commandId, before, inserted.value);
     }
@@ -173,18 +322,16 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     );
   }
 
-  private insert(text: string): ControllerResult<TextInputSnapshot> {
+  private insert(text: string, operation = "input.insert"): ControllerResult<TextInputSnapshot> {
     if (text.length === 0) return success(this.snapshot);
     if (!isWellFormedUtf16(text)) {
-      return failure(
-        invalidInput("input.insert", "malformed UTF-16 text", "well-formed UTF-16 text"),
-      );
+      return failure(invalidInput(operation, "malformed UTF-16 text", "well-formed UTF-16 text"));
     }
     const { selectionStart, selectionEnd, value } = this.snapshot;
     const retainedLength = selectionStart + value.length - selectionEnd;
     if (text.length > this.snapshot.maxLength - retainedLength) {
       return failure(
-        invalidInput("input.insert", String(retainedLength + text.length), "text within maxLength"),
+        invalidInput(operation, String(retainedLength + text.length), "text within maxLength"),
       );
     }
     this.pushUndo();
@@ -293,6 +440,119 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     return this.commitState(this.textState(value, target, anchor, true));
   }
 
+  private composition(
+    kind: "composition-start" | "composition-update" | "composition-end" | "composition-cancel",
+    text: string | undefined,
+  ): ControllerResult<TextInputSnapshot> {
+    if (kind === "composition-start") {
+      if (this.#composition !== null) {
+        return failure(
+          invalidInput("input.composition-start", "active composition", "no active composition"),
+        );
+      }
+      const { selectionStart, selectionEnd, value, cursor } = this.snapshot;
+      this.#composition = {
+        baseValue: value,
+        baseCursor: cursor,
+        baseAnchor: this.#anchor,
+        start: selectionStart,
+        end: selectionEnd,
+        text: "",
+      };
+      if (text === undefined || text.length === 0) {
+        return this.commitState(this.textState(value, cursor, this.#anchor, true, undefined));
+      }
+      return this.updateComposition(text);
+    }
+
+    if (kind === "composition-update") {
+      if (text === undefined) {
+        return failure(invalidInput("input.composition-update", "missing text", "bounded text"));
+      }
+      return this.updateComposition(text);
+    }
+
+    const active = this.#composition;
+    if (active === null) {
+      return failure(
+        invalidInput(`input.${kind}`, "no active composition", "an active composition"),
+      );
+    }
+    if (kind === "composition-cancel") {
+      this.#composition = null;
+      this.#anchor = active.baseAnchor;
+      this.#preferredColumn = undefined;
+      const boundaries = this.boundariesFor(active.baseValue);
+      return this.commitState(
+        this.textState(
+          active.baseValue,
+          active.baseCursor,
+          active.baseAnchor,
+          this.snapshot.focused,
+          boundaries,
+          null,
+        ),
+      );
+    }
+
+    if (active.baseValue !== this.snapshot.value) {
+      this.pushUndo({
+        value: active.baseValue,
+        cursor: active.baseCursor,
+        anchor: active.baseAnchor,
+      });
+    }
+    this.#composition = null;
+    return this.commitState(
+      this.textState(
+        this.snapshot.value,
+        this.snapshot.cursor,
+        this.#anchor,
+        this.snapshot.focused,
+        this.boundariesFor(this.snapshot.value),
+        null,
+      ),
+    );
+  }
+
+  private updateComposition(text: string): ControllerResult<TextInputSnapshot> {
+    if (!isWellFormedUtf16(text) || text.length > MAX_TEXT_INPUT_COMPOSITION_LENGTH) {
+      return failure(
+        invalidInput(
+          "input.composition-update",
+          String(text.length),
+          `well-formed text no longer than ${MAX_TEXT_INPUT_COMPOSITION_LENGTH}`,
+        ),
+      );
+    }
+    const active = this.#composition;
+    if (active === null) {
+      return failure(
+        invalidInput("input.composition-update", "no active composition", "an active composition"),
+      );
+    }
+    const value = this.snapshot.value;
+    const retainedLength = active.start + value.length - active.end;
+    if (text.length > this.snapshot.maxLength - retainedLength) {
+      return failure(
+        invalidInput(
+          "input.composition-update",
+          String(retainedLength + text.length),
+          "text within maxLength",
+        ),
+      );
+    }
+    const nextValue = `${value.slice(0, active.start)}${text}${value.slice(active.end)}`;
+    const nextEnd = active.start + text.length;
+    this.#composition = Object.freeze({ ...active, end: nextEnd, text });
+    this.#anchor = nextEnd;
+    this.#preferredColumn = undefined;
+    const boundaries = this.boundariesForEdit(value, nextValue, active.start, active.end, text);
+    return this.commitState(
+      this.textState(nextValue, nextEnd, nextEnd, true, boundaries, this.compositionSnapshot()),
+    );
+  }
+
   private undo(): ControllerResult<TextInputSnapshot> {
     const previous = this.#undoStack.pop();
     if (previous === undefined) return success(this.snapshot);
@@ -315,9 +575,9 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     return this.commitState(this.textState(next.value, next.cursor, next.anchor, true, boundaries));
   }
 
-  private pushUndo(): void {
-    this.#undoStack.push(this.historyState());
-    if (this.#undoStack.length > MAX_UNDO_ENTRIES) this.#undoStack.shift();
+  private pushUndo(state = this.historyState()): void {
+    this.#undoStack.push(state);
+    if (this.#undoStack.length > MAX_TEXT_INPUT_HISTORY) this.#undoStack.shift();
     this.#redoStack = [];
   }
 
@@ -335,11 +595,14 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     anchor: number,
     focused: boolean,
     boundaries = this.boundariesFor(value),
+    composition: TextInputComposition | null = this.compositionSnapshot(),
   ): TextInputSnapshot {
     const normalizedCursor = cursorBoundary(boundaries, cursor);
     const normalizedAnchor = cursorBoundary(boundaries, anchor);
     const selectionStart = Math.min(normalizedAnchor, normalizedCursor);
     const selectionEnd = Math.max(normalizedAnchor, normalizedCursor);
+    const caret = textInputCaret(value, boundaries, normalizedCursor);
+    this.#viewport = revealTextInputCaret(this.#viewport, caret, lineRanges(value).length);
     this.#anchor = normalizedAnchor;
     this.#boundariesValue = value;
     this.#boundaries = boundaries;
@@ -352,6 +615,21 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
       selectionStart,
       selectionEnd,
       focused,
+      caret,
+      viewport: this.#viewport,
+      canUndo: this.#undoStack.length > 0,
+      canRedo: this.#redoStack.length > 0,
+      composition,
+      capabilities: TEXT_INPUT_CAPABILITIES,
+    });
+  }
+
+  private compositionSnapshot(): TextInputComposition | null {
+    if (this.#composition === null) return null;
+    return Object.freeze({
+      start: this.#composition.start,
+      end: this.#composition.end,
+      text: this.#composition.text,
     });
   }
 
@@ -362,7 +640,12 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
       current.cursor === next.cursor &&
       current.selectionStart === next.selectionStart &&
       current.selectionEnd === next.selectionEnd &&
-      current.focused === next.focused
+      current.focused === next.focused &&
+      current.caret === next.caret &&
+      current.viewport === next.viewport &&
+      current.canUndo === next.canUndo &&
+      current.canRedo === next.canRedo &&
+      current.composition === next.composition
     ) {
       return success(current);
     }
@@ -401,148 +684,21 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
   }
 }
 
-function isIndependentAscii(value: string): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    const codeUnit = value.charCodeAt(index);
-    if (codeUnit < 0x20 || codeUnit > 0x7e) return false;
-  }
-  return true;
-}
-
-function spliceIndependentBoundaries(
-  boundaries: readonly number[],
-  start: number,
-  end: number,
-  insertedLength: number,
-): readonly number[] {
-  const removedLength = end - start;
-  const nextLength = boundaries.length - removedLength + insertedLength;
-  const next: number[] = [];
-  next.length = nextLength;
-  let index = 0;
-  while (index <= start) {
-    next[index] = index;
-    index += 1;
-  }
-  while (index <= start + insertedLength) {
-    next[index] = index;
-    index += 1;
-  }
-  const delta = insertedLength - removedLength;
-  for (let oldIndex = end + 1; oldIndex < boundaries.length; oldIndex += 1) {
-    next[oldIndex + delta] = boundaries[oldIndex] + delta;
-  }
-  return Object.freeze(next);
-}
-
-function incrementalGraphemeBoundaries(
-  previous: readonly number[],
-  nextValue: string,
-  start: number,
-  end: number,
-  insertedLength: number,
-): readonly number[] {
-  const clusterCount = previous.length - 1;
-  const startIndex = lowerBound(previous, start);
-  const endIndex = lowerBound(previous, end);
-  let leftIndex = Math.max(0, startIndex - 1);
-  let rightIndex = Math.min(clusterCount, endIndex + 1);
-  const delta = insertedLength - (end - start);
-
-  while (true) {
-    const left = previous[leftIndex] ?? 0;
-    const oldRight = previous[rightIndex] ?? previous[previous.length - 1] ?? 0;
-    const right = oldRight + delta;
-    const local = graphemeBoundaries(nextValue.slice(left, right));
-    const leftStable = leftIndex === 0 || local[1] === (previous[leftIndex + 1] ?? left) - left;
-    const lastLocalIndex = local.length - 2;
-    const rightStable =
-      rightIndex === clusterCount ||
-      local[lastLocalIndex] === right - (oldRight - (previous[rightIndex - 1] ?? oldRight)) - left;
-    if ((leftStable && rightStable) || (leftIndex === 0 && rightIndex === clusterCount)) {
-      return spliceLocalBoundaries(previous, local, leftIndex, rightIndex, delta);
-    }
-    if (!leftStable && leftIndex > 0) leftIndex -= 1;
-    if (!rightStable && rightIndex < clusterCount) rightIndex += 1;
+function validateViewportSize(size: TextInputViewportSize): void {
+  if (!isValidViewportSize(size)) {
+    throw new ControllerInputError(
+      `viewport width and height must be between 1 and ${MAX_TEXT_INPUT_VIEWPORT_DIMENSION}`,
+    );
   }
 }
 
-function spliceLocalBoundaries(
-  previous: readonly number[],
-  local: readonly number[],
-  leftIndex: number,
-  rightIndex: number,
-  delta: number,
-): readonly number[] {
-  const left = previous[leftIndex] ?? 0;
-  const next: number[] = previous.slice(0, leftIndex + 1);
-  for (let index = 1; index < local.length; index += 1) {
-    const boundary = local[index];
-    if (boundary !== undefined) next.push(left + boundary);
-  }
-  for (let index = rightIndex + 1; index < previous.length; index += 1) {
-    const boundary = previous[index];
-    if (boundary !== undefined) next.push(boundary + delta);
-  }
-  return Object.freeze(next);
-}
-
-function graphemeBoundaries(value: string): readonly number[] {
-  if (isIndependentAscii(value)) return asciiBoundaries(value.length);
-  const segmentation = segmentUnicode({ text: value });
-  if (!segmentation.ok) {
-    throw new ControllerInputError("text could not be segmented into grapheme boundaries");
-  }
-  const boundaries = [0];
-  for (const cluster of segmentation.value.clusters) {
-    const previous = boundaries[boundaries.length - 1];
-    if (previous !== undefined && cluster.sourceEnd > previous) boundaries.push(cluster.sourceEnd);
-  }
-  if (boundaries[boundaries.length - 1] !== value.length) boundaries.push(value.length);
-  return Object.freeze(boundaries);
-}
-
-function asciiBoundaries(length: number): readonly number[] {
-  const boundaries: number[] = [];
-  for (let index = 0; index <= length; index += 1) boundaries.push(index);
-  return Object.freeze(boundaries);
-}
-
-function previousBoundary(boundaries: readonly number[], cursor: number): number {
-  return boundaries[lowerBound(boundaries, cursor) - 1] ?? 0;
-}
-
-function nextBoundary(boundaries: readonly number[], cursor: number): number {
-  return boundaries[upperBound(boundaries, cursor)] ?? boundaries[boundaries.length - 1] ?? cursor;
-}
-
-function cursorBoundary(boundaries: readonly number[], cursor: number): number {
-  const index = lowerBound(boundaries, cursor);
-  return boundaries[index] === cursor
-    ? cursor
-    : (boundaries[index] ?? boundaries[boundaries.length - 1] ?? cursor);
-}
-
-function lowerBound(boundaries: readonly number[], value: number): number {
-  let start = 0;
-  let end = boundaries.length;
-  while (start < end) {
-    const middle = start + Math.floor((end - start) / 2);
-    const boundary = boundaries[middle];
-    if (boundary === undefined || boundary >= value) end = middle;
-    else start = middle + 1;
-  }
-  return start;
-}
-
-function upperBound(boundaries: readonly number[], value: number): number {
-  let start = 0;
-  let end = boundaries.length;
-  while (start < end) {
-    const middle = start + Math.floor((end - start) / 2);
-    const boundary = boundaries[middle];
-    if (boundary === undefined || boundary > value) end = middle;
-    else start = middle + 1;
-  }
-  return start;
+function isValidViewportSize(size: TextInputViewportSize): boolean {
+  return (
+    isFiniteInteger(size.width) &&
+    isFiniteInteger(size.height) &&
+    size.width >= 1 &&
+    size.height >= 1 &&
+    size.width <= MAX_TEXT_INPUT_VIEWPORT_DIMENSION &&
+    size.height <= MAX_TEXT_INPUT_VIEWPORT_DIMENSION
+  );
 }

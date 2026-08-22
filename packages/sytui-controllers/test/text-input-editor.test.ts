@@ -80,4 +80,97 @@ describe("TextInputController editor movement and history", () => {
     command(controller, "input.redo");
     expect(controller.snapshot).toMatchObject({ value: "xB", cursor: 1 });
   });
+
+  it("keeps the caret visible in a bounded logical viewport", () => {
+    const controller = new TextInputController({
+      value: "one\ntwo\nthree\nfour",
+      viewport: { width: 3, height: 2 },
+    });
+
+    expect(controller.snapshot).toMatchObject({
+      caret: { line: 3, column: 4 },
+      viewport: { topLine: 2, leftColumn: 2, width: 3, height: 2 },
+    });
+    command(controller, "input.document-home");
+    expect(controller.snapshot.viewport).toMatchObject({ topLine: 0, leftColumn: 0 });
+
+    expect(controller.scrollViewport(1, 1)).toMatchObject({ ok: true });
+    expect(controller.snapshot.viewport).toMatchObject({ topLine: 1, leftColumn: 1 });
+    expect(controller.resizeViewport(0, 2)).toMatchObject({
+      ok: false,
+      error: { operation: "input.resize-viewport" },
+    });
+    command(controller, "input.right");
+    expect(controller.snapshot.viewport).toMatchObject({ topLine: 0, leftColumn: 1 });
+    expect(controller.resizeViewport(8, 4)).toMatchObject({ ok: true });
+    expect(controller.snapshot.viewport).toMatchObject({ width: 8, height: 4 });
+  });
+
+  it("routes paste as one history unit and exposes undo/redo capabilities", () => {
+    const controller = new TextInputController({ value: "draft" });
+    command(controller, "input.document-home");
+    const pasted = controller.dispatch({
+      kind: "command",
+      commandId: "input.paste",
+      text: "A\nB",
+    });
+
+    expect(pasted).toMatchObject({ ok: true, value: { commandId: "input.paste", changed: true } });
+    expect(controller.snapshot).toMatchObject({
+      value: "A\nBdraft",
+      canUndo: true,
+      canRedo: false,
+    });
+    command(controller, "input.undo");
+    expect(controller.snapshot).toMatchObject({ value: "draft", canUndo: false, canRedo: true });
+    command(controller, "input.redo");
+    expect(controller.snapshot).toMatchObject({
+      value: "A\nBdraft",
+      canUndo: true,
+      canRedo: false,
+    });
+  });
+
+  it("keeps composition previews reversible without leaking private base state", () => {
+    const controller = new TextInputController({ value: "hello" });
+    command(controller, "input.document-home");
+    command(controller, "input.composition-start");
+    command(controller, "input.composition-update", "あ");
+    expect(controller.snapshot).toMatchObject({
+      value: "あhello",
+      composition: { start: 0, end: "あ".length, text: "あ" },
+    });
+    expect(controller.snapshot.composition).not.toHaveProperty("baseValue");
+
+    const blocked = controller.dispatch({ kind: "command", commandId: "input.insert", text: "x" });
+    expect(blocked).toMatchObject({ ok: false, error: { operation: "input.dispatch" } });
+    command(controller, "input.composition-update", "あい");
+    command(controller, "input.composition-end");
+    expect(controller.snapshot).toMatchObject({
+      value: "あいhello",
+      composition: null,
+      canUndo: true,
+    });
+    command(controller, "input.undo");
+    expect(controller.snapshot).toMatchObject({ value: "hello", canUndo: false });
+
+    command(controller, "input.composition-start");
+    command(controller, "input.composition-update", "再入力");
+    command(controller, "input.composition-cancel");
+    expect(controller.snapshot).toMatchObject({
+      value: "hello",
+      composition: null,
+      canUndo: false,
+    });
+  });
+
+  it("supports explicit line selection aliases", () => {
+    const controller = new TextInputController({ value: "first\nsecond" });
+    command(controller, "input.document-home");
+    command(controller, "input.select-line-end");
+    expect(controller.snapshot).toMatchObject({
+      selectionStart: 0,
+      selectionEnd: "first".length,
+    });
+  });
 });

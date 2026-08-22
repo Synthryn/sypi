@@ -92,6 +92,13 @@ export const Editor = (props: EditorProps): UIElement => {
   const controllerCursor = controller?.snapshot.cursor;
   const controllerSelectionStart = controller?.snapshot.selectionStart;
   const controllerSelectionEnd = controller?.snapshot.selectionEnd;
+  const controllerSelection =
+    controller === undefined
+      ? undefined
+      : Object.freeze({
+          start: controller.snapshot.selectionStart,
+          end: controller.snapshot.selectionEnd,
+        });
   return NativeInput(
     cleanProps({
       ...rest,
@@ -99,6 +106,7 @@ export const Editor = (props: EditorProps): UIElement => {
       cursor: controllerCursor ?? rest.cursor,
       selectionStart: controllerSelectionStart ?? rest.selectionStart,
       selectionEnd: controllerSelectionEnd ?? rest.selectionEnd,
+      selection: controllerSelection ?? rest.selection,
       value: controllerValue ?? value,
       placeholder,
       multiline: true,

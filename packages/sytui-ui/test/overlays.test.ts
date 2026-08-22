@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { Dialog, Editor, Popover, Stack, Text } from "../src/index.ts";
 import { renderElement } from "@sytui/jsx";
+import { TextInputController } from "@sytui/controllers";
 import { requireRender } from "./helpers.ts";
 
 describe("@sytui/ui overlays and editing", () => {
@@ -171,5 +172,23 @@ describe("@sytui/ui overlays and editing", () => {
         visible: false,
       });
     }
+  });
+
+  it("projects controller selection through the editor overlay", () => {
+    const controller = new TextInputController({ value: "draft" });
+    const result = controller.dispatch({ kind: "command", commandId: "input.select-all" });
+    expect(result).toMatchObject({ ok: true });
+
+    const editor = Editor({ controller, label: "message" });
+    expect(editor).toMatchObject({
+      kind: "input",
+      props: {
+        value: "draft",
+        cursor: "draft".length,
+        selectionStart: 0,
+        selectionEnd: "draft".length,
+        selection: { start: 0, end: "draft".length },
+      },
+    });
   });
 });
