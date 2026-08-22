@@ -4,15 +4,21 @@
   "artifactDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "artifactVersion": "0.1.0",
   "contractId": "sytui.core",
-  "contractRevision": "0.2",
-  "fixtureIds": ["adapter-shell-activate"],
+  "contractRevision": "0.3",
+  "fixtureIds": [
+    "adapter-shell-activate"
+  ],
   "keyboardPointerParity": true,
   "licenseExpression": "MIT",
   "lifecycleTrace": true,
-  "manifestDigest": "1d4992e290f7049ffed9fb7f13bb1f6af0288a0d3ddfb0d83f6da9550a601a4f",
   "manifestRevision": "0.1",
   "packageId": "example/sytui-third-party-headless",
   "peerRange": null,
-  "publicImports": ["@sytui/testing"],
-  "supportLabel": "supported"
+  "publicImports": [
+    "@sytui/testing",
+    "@sytui/ui",
+    "sytui"
+  ],
+  "supportLabel": "supported",
+  "manifestDigest": "0680799dee7ac863cb92233eae98d973bac389a861b0762dc3bf21ed6eca2851"
 }

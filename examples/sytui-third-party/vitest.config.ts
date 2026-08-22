@@ -5,6 +5,8 @@ export default defineConfig({
     alias: {
       "@sytui/testing": new URL("../../packages/sytui-testing/dist/index.js", import.meta.url)
         .pathname,
+      "@sytui/ui": new URL("../../packages/sytui-ui/dist/index.js", import.meta.url).pathname,
+      sytui: new URL("../../packages/sytui/dist/index.js", import.meta.url).pathname,
     },
   },
   test: {

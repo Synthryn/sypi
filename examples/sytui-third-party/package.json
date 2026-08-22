@@ -22,10 +22,15 @@
   "scripts": {
     "sytui:build": "tsc -p tsconfig.build.json",
     "sytui:test": "vitest run --config vitest.config.ts",
-    "sytui:pack": "npm pack --ignore-scripts --dry-run",
-    "sytui:check": "npm run sytui:build && npm run sytui:test && npm run sytui:pack"
+    "sytui:lint": "oxlint --config ../../packages/sytui-oxlint.json --type-aware --tsconfig ../../tsconfig.sytui.json --deny-warnings --report-unused-disable-directives src test",
+    "sytui:format:check": "oxfmt --config ../../.oxfmtrc.json --check src test",
+    "sytui:pack": "npm_config_cache=\"${TMPDIR:-/tmp}/sytui-third-party-npm-cache\" npm pack --ignore-scripts --dry-run",
+    "sytui:pack:install": "node test/packed-install-smoke.mjs",
+    "sytui:check": "npm run sytui:build && npm run sytui:test && npm run sytui:lint && npm run sytui:format:check && npm run sytui:pack && npm run sytui:pack:install"
   },
   "peerDependencies": {
-    "@sytui/testing": "0.0.0"
+    "@sytui/testing": "0.0.0",
+    "@sytui/ui": "0.0.0",
+    "sytui": "0.0.0"
   }
 }
