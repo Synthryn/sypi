@@ -77,7 +77,7 @@ export class TreeController extends ControllerBase<TreeSnapshot> {
     if (!active.ok) return active;
     try {
       const normalized = validateTreeItems(items);
-      const selectedId = initialSelectedId(normalized, this.snapshot.selectedId ?? undefined);
+      const selectedId = retainedSelectedId(normalized, this.snapshot.selectedId);
       const next = createSnapshot(
         normalized,
         this.snapshot.activeId ?? undefined,
@@ -244,4 +244,20 @@ export class TreeController extends ControllerBase<TreeSnapshot> {
       activated: false,
     });
   }
+}
+
+function retainedSelectedId(
+  items: readonly TreeControllerItem[],
+  selectedId: string | null,
+): string | undefined {
+  if (selectedId !== null && enabledTreeItem(items, selectedId)) return selectedId;
+  return initialSelectedId(items, undefined);
+}
+
+function enabledTreeItem(items: readonly TreeControllerItem[], id: string): boolean {
+  for (const item of items) {
+    if (item.id === id) return item.disabled !== true;
+    if (item.children !== undefined && enabledTreeItem(item.children, id)) return true;
+  }
+  return false;
 }

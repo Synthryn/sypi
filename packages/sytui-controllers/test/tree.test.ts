@@ -214,6 +214,36 @@ describe("TreeController", () => {
     expect(replaced).toSatisfy((snapshot: TreeSnapshot) => Object.isFrozen(snapshot.items));
   });
 
+  it("reconciles a selection that becomes disabled or disappears", () => {
+    const controller = new TreeController({
+      items: [
+        { id: "root", label: "Root" },
+        { id: "selected", label: "Selected" },
+      ],
+      selectedId: "selected",
+    });
+
+    const disabled = requireSuccess(
+      controller.setItems([
+        { id: "root", label: "Root" },
+        { id: "selected", label: "Selected", disabled: true },
+        { id: "replacement", label: "Replacement", selected: true },
+      ]),
+    );
+    expect(disabled).toMatchObject({
+      activeId: "replacement",
+      selectedId: "replacement",
+      visibleItems: [
+        { id: "root", selected: false },
+        { id: "selected", disabled: true, selected: false },
+        { id: "replacement", selected: true },
+      ],
+    });
+
+    const removed = requireSuccess(controller.setItems([{ id: "root", label: "Root" }]));
+    expect(removed).toMatchObject({ activeId: "root", selectedId: null });
+  });
+
   it("fails closed for duplicate IDs and excessive depth", () => {
     expect(
       () =>

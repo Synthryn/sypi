@@ -295,8 +295,6 @@ function flattenControlledTree(
   snapshot: TreeSnapshot,
   maximum: number,
 ): readonly VisibleTreeItem[] {
-  const byId = new Map<string, TreeItem>();
-  collectTreeItems(items, byId);
   const activeIndex =
     snapshot.activeId === null
       ? -1
@@ -306,6 +304,13 @@ function flattenControlledTree(
       ? 0
       : Math.min(activeIndex - maximum + 1, snapshot.visibleItems.length - maximum);
   const end = Math.min(snapshot.visibleItems.length, start + maximum);
+  const requestedIds = new Set<string>();
+  for (let index = start; index < end; index += 1) {
+    const entry = snapshot.visibleItems[index];
+    if (entry !== undefined) requestedIds.add(entry.id);
+  }
+  const byId = new Map<string, TreeItem>();
+  collectTreeItems(items, byId, requestedIds);
   const visible: VisibleTreeItem[] = [];
   for (let index = start; index < end; index += 1) {
     const entry = snapshot.visibleItems[index];
@@ -329,10 +334,24 @@ function flattenControlledTree(
   return visible;
 }
 
-function collectTreeItems(items: readonly TreeItem[], byId: Map<string, TreeItem>): void {
+function collectTreeItems(
+  items: readonly TreeItem[],
+  byId: Map<string, TreeItem>,
+  requestedIds: ReadonlySet<string>,
+  ancestors: ReadonlySet<TreeItem> = new Set<TreeItem>(),
+  depth = 0,
+): void {
+  if (depth > MAX_TREE_DEPTH || byId.size >= requestedIds.size) return;
   for (const item of items) {
-    byId.set(String(item.id), item);
-    if (item.children !== undefined) collectTreeItems(item.children, byId);
+    if (ancestors.has(item)) continue;
+    const id = String(item.id);
+    if (requestedIds.has(id)) byId.set(id, item);
+    if (item.children !== undefined) {
+      const nextAncestors = new Set<TreeItem>(ancestors);
+      nextAncestors.add(item);
+      collectTreeItems(item.children, byId, requestedIds, nextAncestors, depth + 1);
+      if (byId.size >= requestedIds.size) return;
+    }
   }
 }
 

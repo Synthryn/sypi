@@ -13,6 +13,15 @@ function requireTreeNode(
   return node;
 }
 
+function requireTreeBinding(
+  node: ReturnType<typeof projectUi>["nodes"][number],
+  commandId: string,
+): ReturnType<typeof projectUi>["nodes"][number]["bindings"][number] {
+  const binding = node.bindings.find((candidate) => candidate.commandId === commandId);
+  if (binding === undefined) throw new Error(`missing ${commandId} binding`);
+  return binding;
+}
+
 describe("@sytui/ui tree", () => {
   it("projects controller focus as one roving treeitem and routes structural keys", () => {
     const controller = new TreeController({
@@ -252,6 +261,50 @@ describe("@sytui/ui tree", () => {
     expect(childAt(tree, 1).props).toMatchObject({
       id: "three",
       style: { interaction: { focusable: true } },
+    });
+  });
+
+  it("uses the same stable row identity for bounded pointer and keyboard routes", () => {
+    const items = [
+      { id: "one", label: "One" },
+      { id: "two", label: "Two" },
+      { id: "three", label: "Three" },
+      { id: "four", label: "Four" },
+      { id: "five", label: "Five" },
+    ];
+    const controller = new TreeController({ items, activeId: "four" });
+    const scene = projectUi(Tree({ controller, items, maxVisibleItems: 2 }));
+    const three = requireTreeNode(scene, "Three");
+
+    expect(
+      dispatchControllerAction(controller, {
+        nodeId: three.id,
+        actionId: "three",
+        commandId: "tree.select",
+        inputRoute: "pointer",
+        gesture: "activate",
+        button: "primary",
+      }),
+    ).toMatchObject({
+      ok: true,
+      value: { commandId: "tree.select", snapshot: { activeId: "three" } },
+    });
+
+    const activeScene = projectUi(Tree({ controller, items, maxVisibleItems: 2 }));
+    const activeThree = requireTreeNode(activeScene, "Three");
+    const next = requireTreeBinding(activeThree, "tree.next");
+
+    expect(
+      dispatchControllerAction(controller, {
+        nodeId: activeThree.id,
+        actionId: next.actionId,
+        commandId: "tree.next",
+        inputRoute: "keyboard",
+        key: "ArrowDown",
+      }),
+    ).toMatchObject({
+      ok: true,
+      value: { commandId: "tree.next", snapshot: { activeId: "four" } },
     });
   });
 
