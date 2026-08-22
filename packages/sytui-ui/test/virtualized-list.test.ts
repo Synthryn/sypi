@@ -108,6 +108,16 @@ describe("VirtualizedList", () => {
     expect(replacementCalls.item).toBe(8);
   });
 
+  it("scrolls valid sources beyond the controller item bound", () => {
+    const model = createVirtualizedList(options(source(65_537, { key: 0, item: 0 })));
+
+    const scrolled = requireValue(model.scrollTo(1_000));
+
+    expect(model.controller).toBeUndefined();
+    expect(scrolled.offset).toBe(1_000);
+    expect(scrolled.visibleStart).toBe(1_000);
+  });
+
   it("shares virtualization scroll commands across keyboard and pointer routes", () => {
     const calls = { key: 0, item: 0 };
     const keyboardController = new VirtualizationController({
@@ -145,6 +155,19 @@ describe("VirtualizedList", () => {
       keyboardRoutes: [{ keys: ["ArrowUp"] }, { keys: ["ArrowDown"] }],
       pointerRoutes: [{ gesture: "scroll", button: null }],
     });
+  });
+
+  it("projects multi-cell row offsets into the scroll-area scene", () => {
+    const model = createVirtualizedList({
+      ...options(source(100, { key: 0, item: 0 })),
+      rowHeight: 2,
+    });
+    requireValue(model.scrollTo(3));
+
+    const scene = projectSurface(model.render());
+    const viewport = scene.nodes.find((node) => node.kind === "ScrollArea");
+
+    expect(viewport?.props).toMatchObject({ kind: "scroll-area", offsetRow: 6 });
   });
 
   it("renders useful empty and failure states instead of throwing on malformed sources", () => {

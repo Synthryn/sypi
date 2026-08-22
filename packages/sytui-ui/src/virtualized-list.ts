@@ -146,6 +146,9 @@ class VirtualizedListModelImpl<Item> implements VirtualizedListModel<Item> {
     if (this.controller !== undefined) {
       const controlled = this.controller.scrollTo(offset);
       if (!controlled.ok) return controllerFailure("virtualization.scroll", controlled.error.code);
+    } else {
+      const moved = this.list.scrollTo(offset);
+      if (!moved.ok) return moved;
     }
     return this.materializeAtCurrentController();
   }
@@ -243,7 +246,6 @@ function renderWindow<Item>(
   const scrollBindings = listBindings(options, label);
   const viewport = ScrollArea({
     label: `${label} viewport`,
-    controller,
     offsetRow: window.offset * rowHeight,
     style: {
       interaction: {
