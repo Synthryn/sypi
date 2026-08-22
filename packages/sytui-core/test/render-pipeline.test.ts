@@ -207,6 +207,40 @@ function withInput(value: string, width?: number): SceneSnapshot {
   };
 }
 
+function withMultilineInput(value: string): SceneSnapshot {
+  const root = scene.nodes[0];
+  if (root === undefined) throw new Error("multiline input scene root is missing");
+  return {
+    ...scene,
+    nodes: [
+      {
+        ...root,
+        children: ["14"],
+        style: { ...root.style, layout: { ...baseLayout, direction: "column" } },
+      },
+      {
+        bindings: [],
+        children: [],
+        id: "14",
+        kind: "Input",
+        portalTarget: null,
+        props: { kind: "input", multiline: true, placeholder: "", value },
+        semantics: null,
+        style: {
+          interaction: { ...baseInteraction, focusable: true },
+          layout: {
+            ...baseLayout,
+            height: { kind: "auto" },
+            width: { kind: "fraction", weight: 1 },
+          },
+          paint: basePaint,
+        },
+      },
+    ],
+    roots: [{ nodeId: "10", surfaceId: "1" }],
+  };
+}
+
 function withScrolledText(offsetColumn: number, offsetRow: number, value: string): SceneSnapshot {
   return {
     ...scene,
@@ -454,6 +488,44 @@ function withNestedModal(): SceneSnapshot {
       modalRoot,
       modalText,
     ],
+  };
+}
+
+function withModalAction(): SceneSnapshot {
+  const modal = withNestedModal();
+  return {
+    ...modal,
+    nodes: modal.nodes.map((node) =>
+      node.id === "30"
+        ? {
+            ...node,
+            bindings: [
+              {
+                actionId: "44",
+                commandId: "modal.confirm",
+                disabled: false,
+                keyboardRoutes: [{ keys: ["Enter"] }],
+                pointerRoutes: [{ button: "primary" as const, gesture: "activate" as const }],
+                title: "confirm",
+              },
+            ],
+            semantics: {
+              description: null,
+              live: "off" as const,
+              name: "Confirm dialog",
+              relationships: [],
+              role: "dialog" as const,
+              sensitive: false,
+              state: { checked: null, disabled: false, expanded: null, selected: false },
+              value: null,
+            },
+            style: {
+              ...node.style,
+              interaction: { ...node.style.interaction, focusable: true },
+            },
+          }
+        : node,
+    ),
   };
 }
 
@@ -1221,6 +1293,47 @@ describe("SyTUI scene render pipeline", () => {
     expect(result.frame.spans.map((span) => span.text).join("")).toBe("f");
   });
 
+  it.each([20, 40, 80, 120])(
+    "renders multiline input text and caret inside the %d-column frame",
+    (columns) => {
+      const value = "alpha 界 beta\n" + "second 👩‍💻 line ".repeat(3) + "\nthird row";
+      const result = requireResult(
+        renderScene(withMultilineInput(value), {
+          focusedNodeId: "14",
+          inputSelection: { cursor: value.length },
+          viewport: { columns, rows: 8 },
+        }),
+      );
+      const placement = requirePlacement(result, "14");
+      const spans = sourceSpans(result);
+
+      expect(placement.rect.width).toBe(columns);
+      expect(placement.rect.height).toBeGreaterThan(0);
+      expect(placement.clippedRect).toEqual(placement.rect);
+      expect(spans.length).toBeGreaterThan(0);
+      for (const span of spans) {
+        expect(span.row).toBeGreaterThanOrEqual(0);
+        expect(span.row).toBeLessThan(8);
+        expect(span.startColumn).toBeGreaterThanOrEqual(0);
+        expect(span.startColumn + span.width).toBeLessThanOrEqual(columns);
+        expect(span.sourceStart).toBeGreaterThanOrEqual(0);
+        expect(span.sourceEnd).toBeLessThanOrEqual(value.length);
+        expect(span.sourceEnd).toBeGreaterThan(span.sourceStart);
+      }
+      expect(
+        spans
+          .toSorted((left, right) => Number(left.sourceStart) - Number(right.sourceStart))
+          .map((span) => value.slice(Number(span.sourceStart), Number(span.sourceEnd)))
+          .join(""),
+      ).toBe(value.replace(/\n/gu, ""));
+      expect(result.frame.cursor).not.toBeNull();
+      expect(result.frame.cursor?.shape).toBe("bar");
+      expect(result.frame.cursor?.visible).toBe(true);
+      expect(result.frame.cursor?.column).toBeLessThan(columns);
+      expect(result.frame.cursor?.row).toBeLessThan(8);
+    },
+  );
+
   it("windows a clipped single-line input against its visible width", () => {
     const result = requireResult(
       renderScene(withInput("abcdef", 20), {
@@ -1254,6 +1367,80 @@ describe("SyTUI scene render pipeline", () => {
     ]);
     expect(result.frame.cursor).toMatchObject({ column: 3, row: 0 });
   });
+
+  it.each([20, 40, 80, 120])(
+    "keeps modal action context and revisions aligned at %d columns",
+    (columns) => {
+      const result = requireResult(
+        renderScene(withModalAction(), {
+          focusedNodeId: "30",
+          frameId: 900n,
+          sceneRevision: 77n,
+          viewport: { columns, rows: 4 },
+        }),
+      );
+      const modalPlacement = requirePlacement(result, "30");
+      const modalRegion = result.hitRegions.find((region) => region.targetId === 30n);
+      const modalTarget = result.targets.find((target) => target.nodeId === 30n);
+      const command = result.bindings.find((binding) => binding.id === "modal.confirm");
+      const commandTarget = result.commandTargets.find(
+        (target) => target.semanticCommandId === "modal.confirm",
+      );
+      const semanticNode = result.accessibility.nodes.find((node) => node.id === "30");
+
+      expect(result.frame.frameId).toBe("900");
+      expect(result.frame.sceneRevision).toBe("77");
+      expect(result.accessibility.revision).toBe("77");
+      expect(result.focusOrder).toEqual([30n]);
+      expect(result.focusScopes).toEqual([
+        { id: "root", nodeIds: [] },
+        { id: "modal", modal: true, nodeIds: [30n], parentId: "root" },
+      ]);
+      expect(command).toMatchObject({
+        contextDomain: "modal.confirm",
+        id: "modal.confirm",
+        source: "modal-scope",
+        targetId: 30n,
+      });
+      expect(command?.keyboardRoutes).toEqual([{ keys: [{ key: "Enter" }] }]);
+      expect(command?.pointerRoutes).toEqual([{ button: "primary", gesture: "activate" }]);
+      expect(commandTarget).toMatchObject({ actionId: 44n, nodeId: 30n });
+      expect(modalTarget).toMatchObject({
+        disabled: false,
+        focusable: true,
+        layer: "modal",
+        nodeId: 30n,
+        visible: true,
+      });
+      expect(modalRegion).toMatchObject({
+        clipRect: {
+          column: modalPlacement.clippedRect?.x,
+          height: modalPlacement.clippedRect?.height,
+          row: modalPlacement.clippedRect?.y,
+          width: modalPlacement.clippedRect?.width,
+        },
+        layer: "modal",
+        ownerId: 30n,
+        targetId: 30n,
+      });
+      expect(semanticNode).toMatchObject({
+        bounds: {
+          column: modalPlacement.clippedRect?.x,
+          height: modalPlacement.clippedRect?.height,
+          row: modalPlacement.clippedRect?.y,
+          width: modalPlacement.clippedRect?.width,
+        },
+        id: "30",
+      });
+
+      const hitTester = new HitTester();
+      expect(hitTester.replace(result.hitRegions)).toEqual({ ok: true, value: true });
+      expect(hitTester.hitTest(1, 1)).toMatchObject({
+        ok: true,
+        value: { layer: "modal", ownerId: 30n, targetId: 30n },
+      });
+    },
+  );
 
   it("keeps frame and accessibility revisions identical when overridden", () => {
     const result = requireResult(
