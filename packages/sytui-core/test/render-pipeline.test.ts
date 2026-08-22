@@ -1431,8 +1431,47 @@ describe("SyTUI scene render pipeline", () => {
       sourceSpans(result)
         .map((span) => span.text)
         .join(""),
-    ).toBe("ddlebotto");
+    ).toBe("ddlettom");
     expect(result.frame.cursor).toMatchObject({ column: 2, row: 0, visible: true });
+  });
+
+  it("hides a caret outside an explicit horizontal viewport", () => {
+    const value = "abcdef";
+    const result = requireResult(
+      renderScene(withFixedMultilineInput(value, 4, 1), {
+        focusedNodeId: "14",
+        inputSelection: {
+          cursor: 0,
+          viewport: { leftColumn: 2, topLine: 0 },
+        },
+        viewport: { columns: 4, rows: 1 },
+      }),
+    );
+    expect(result.frame.cursor).toBeNull();
+
+    const rightEdge = requireResult(
+      renderScene(withFixedMultilineInput(value, 4, 1), {
+        focusedNodeId: "14",
+        inputSelection: {
+          cursor: value.length,
+          viewport: { leftColumn: 2, topLine: 0 },
+        },
+        viewport: { columns: 4, rows: 1 },
+      }),
+    );
+    expect(rightEdge.frame.cursor).toBeNull();
+
+    const blankLine = requireResult(
+      renderScene(withFixedMultilineInput("\n", 4, 1), {
+        focusedNodeId: "14",
+        inputSelection: {
+          cursor: 0,
+          viewport: { leftColumn: 1, topLine: 0 },
+        },
+        viewport: { columns: 4, rows: 1 },
+      }),
+    );
+    expect(blankLine.frame.cursor).toBeNull();
   });
 
   it("paints a focused editor selection with the theme selection style", () => {

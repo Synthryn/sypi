@@ -416,6 +416,7 @@ function inputSelectionForElement(element: UIElement, value: string): InputCurso
   const cursor = inputOffset(props.cursor, "cursor", value.length);
   const selectionStart = inputOffset(props.selectionStart, "selectionStart", value.length);
   const selectionEnd = inputOffset(props.selectionEnd, "selectionEnd", value.length);
+  const viewport = inputViewportForElement(element);
   const nested = recordValue(props.selection);
   if (props.selection !== undefined && nested === null) {
     throw new SceneInputError("input selection must be a bounded object");
@@ -427,7 +428,8 @@ function inputSelectionForElement(element: UIElement, value: string): InputCurso
   if (start !== undefined && end !== undefined && start > end) {
     throw new SceneInputError("input selection start must not exceed selection end");
   }
-  if (cursor === undefined && start === undefined && end === undefined) return null;
+  if (cursor === undefined && start === undefined && end === undefined && viewport === undefined)
+    return null;
   if (cursor !== undefined && start !== undefined && cursor < start) {
     throw new SceneInputError("input cursor must be inside its selection range");
   }
@@ -438,7 +440,21 @@ function inputSelectionForElement(element: UIElement, value: string): InputCurso
     ...(cursor === undefined ? {} : { cursor }),
     ...(start === undefined ? {} : { selectionStart: start }),
     ...(end === undefined ? {} : { selectionEnd: end }),
+    ...(viewport === undefined ? {} : { viewport }),
   });
+}
+
+function inputViewportForElement(element: UIElement): InputCursorSelection["viewport"] {
+  const raw = element.props.viewport;
+  if (raw === undefined) return undefined;
+  const viewport = recordValue(raw);
+  if (viewport === null) throw new SceneInputError("input viewport must be a bounded object");
+  const topLine = nonNegativeInteger(viewport.topLine);
+  const leftColumn = nonNegativeInteger(viewport.leftColumn);
+  if (topLine === null || leftColumn === null) {
+    throw new SceneInputError("input viewport offsets must be non-negative safe integers");
+  }
+  return Object.freeze({ leftColumn, topLine });
 }
 
 function inputOffset(

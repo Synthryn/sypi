@@ -1,9 +1,21 @@
 import { describe, expect, it } from "vitest";
 
 import { Dialog, Editor, Popover, Stack, Text } from "../src/index.ts";
-import { renderElement } from "@sytui/jsx";
+import { projectElement, renderElement } from "@sytui/jsx";
 import { TextInputController } from "@sytui/controllers";
+import type { SceneNode, SceneSnapshot } from "@sytui/spec";
 import { requireRender } from "./helpers.ts";
+
+function requireProjectedScene(result: ReturnType<typeof projectElement>): SceneSnapshot {
+  if (!result.ok) throw new Error(result.error.code);
+  return result.value;
+}
+
+function requireInputNode(scene: SceneSnapshot): SceneNode {
+  const input = scene.nodes.find((node) => node.props.kind === "input");
+  if (input === undefined) throw new Error("editor input node missing");
+  return input;
+}
 
 describe("@sytui/ui overlays and editing", () => {
   it("creates a modal dialog with opt-in dismissal and preserved semantics", () => {
@@ -202,5 +214,47 @@ describe("@sytui/ui overlays and editing", () => {
     expect(editor.props).toMatchObject({
       style: { layout: { height: { kind: "cells", value: 2 } } },
     });
+  });
+
+  it("projects the controller viewport into the public editor render", () => {
+    const controller = new TextInputController({
+      value: "top\nmiddle\nbottom",
+      viewport: { height: 2, width: 5 },
+    });
+    expect(controller.scrollViewport(1, 2)).toMatchObject({ ok: true });
+    const editor = Editor({ controller, label: "message" });
+    expect(editor.props).toMatchObject({
+      viewport: { leftColumn: 2, topLine: 1 },
+    });
+
+    const renderOptions = {
+      baseRevision: null,
+      revision: 1n,
+      sessionGeneration: 1n,
+      viewport: { columns: 5, rows: 2 },
+    } as const;
+    const input = requireInputNode(requireProjectedScene(projectElement(editor, renderOptions)));
+    const rendered = requireRender(
+      renderElement(editor, { ...renderOptions, focusedNodeId: BigInt(input.id) }),
+    );
+    expect(
+      rendered.result.frame.spans
+        .filter((span) => span.sourceStart !== null)
+        .map((span) => span.text)
+        .join(""),
+    ).toBe("ddlettom");
+
+    expect(controller.scrollViewport(0, 0)).toMatchObject({ ok: true });
+    const offscreenEditor = Editor({ controller, label: "message" });
+    const offscreenInput = requireInputNode(
+      requireProjectedScene(projectElement(offscreenEditor, renderOptions)),
+    );
+    const offscreen = requireRender(
+      renderElement(offscreenEditor, {
+        ...renderOptions,
+        focusedNodeId: BigInt(offscreenInput.id),
+      }),
+    );
+    expect(offscreen.result.frame.cursor).toBeNull();
   });
 });

@@ -108,6 +108,7 @@ export const Editor = (props: EditorProps): UIElement => {
       selectionStart: controllerSelectionStart ?? rest.selectionStart,
       selectionEnd: controllerSelectionEnd ?? rest.selectionEnd,
       selection: controllerSelection ?? rest.selection,
+      viewport: controller?.snapshot.viewport,
       value: controllerValue ?? value,
       placeholder,
       multiline: true,
