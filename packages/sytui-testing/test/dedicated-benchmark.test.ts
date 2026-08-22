@@ -128,7 +128,7 @@ describe("P4-04 dedicated benchmark harness", () => {
     expect(content?.counters.changedCells).toBeGreaterThan(0);
     expect(content?.counters.nodesVisited).toBeGreaterThan(0);
     expect(content?.counters.queuePeak).toBe(0);
-    expect(content?.counters.writeCalls).toBe(4);
+    expect(content?.counters.writeCalls).toBe(7);
   });
 
   it("returns a blocked W00-W11 result when the selected host is unavailable", () => {

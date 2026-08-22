@@ -97,19 +97,19 @@ export function runPublicContentBenchmark(nowMicros: () => number): ContentBench
     }),
   );
   const frameCells =
-    oneByte.cellFrame.cells.length +
-    burst.cellFrame.cells.length +
-    highRate.cellFrame.cells.length +
+    oneByte.value.cellFrame.cells.length +
+    burst.value.cellFrame.cells.length +
+    highRate.value.cellFrame.cells.length +
     transcript.cellFrame.cells.length;
   const changedCells =
-    oneByte.cellFrame.spans.length +
-    burst.cellFrame.spans.length +
-    highRate.cellFrame.spans.length +
+    oneByte.value.cellFrame.spans.length +
+    burst.value.cellFrame.spans.length +
+    highRate.value.cellFrame.spans.length +
     transcript.cellFrame.spans.length;
   const nodesVisited =
-    oneByte.scene.nodes.length +
-    burst.scene.nodes.length +
-    highRate.scene.nodes.length +
+    oneByte.value.scene.nodes.length +
+    burst.value.scene.nodes.length +
+    highRate.value.scene.nodes.length +
     transcript.scene.nodes.length;
   const inputChunks = oneByteChunks.length + burstChunks.length + highRateChunks.length;
   const bytes =
@@ -124,7 +124,7 @@ export function runPublicContentBenchmark(nowMicros: () => number): ContentBench
     materializedEntries,
     maxMaterializedRows: materializedEntries,
     queuePeak: 0,
-    renderPasses: 4,
+    renderPasses: oneByte.passes + burst.passes + highRate.passes + 1,
   });
   const correctness: JsonValue = {
     idleCalls: metrics.idleCalls,
@@ -136,10 +136,10 @@ export function runPublicContentBenchmark(nowMicros: () => number): ContentBench
       acceptedHighRateBytes: Math.min(CONTENT_BENCHMARK_INPUT_BYTES, MAX_MARKDOWN_SOURCE_LENGTH),
     },
     markdown: {
-      burstFrameHash: burst.cellFrame.frameHash,
-      highRateFrameHash: highRate.cellFrame.frameHash,
-      oneByteFrameHash: oneByte.cellFrame.frameHash,
-      oneByteEqualsBurst: oneByte.cellFrame.frameHash === burst.cellFrame.frameHash,
+      burstFrameHash: burst.value.cellFrame.frameHash,
+      highRateFrameHash: highRate.value.cellFrame.frameHash,
+      oneByteFrameHash: oneByte.value.cellFrame.frameHash,
+      oneByteEqualsBurst: oneByte.value.cellFrame.frameHash === burst.value.cellFrame.frameHash,
     },
     queuePeak: metrics.queuePeak,
     transcript: {
@@ -166,10 +166,9 @@ export function runPublicContentBenchmark(nowMicros: () => number): ContentBench
   });
 }
 
-function markdownController(chunks: readonly string[]): MarkdownController {
-  const controller = new MarkdownController();
-  controller.appendMany(chunks);
-  return controller;
+interface MarkdownStreamExecution {
+  readonly passes: number;
+  readonly value: RenderedElement;
 }
 
 function renderMarkdownStream(
@@ -178,12 +177,21 @@ function renderMarkdownStream(
   streaming: boolean,
   nowMicros: () => number,
   phases: Record<SceneRenderStage, number>,
-): RenderedElement {
-  return renderMarkdown(
-    Markdown({ controller: markdownController(chunks), label, streaming }),
-    nowMicros,
-    phases,
-  );
+): MarkdownStreamExecution {
+  const controller = new MarkdownController();
+  let value: RenderedElement | undefined;
+  let passes = 0;
+  for (let index = 0; index < chunks.length; index += 1) {
+    const chunk = chunks[index];
+    if (chunk === undefined) continue;
+    controller.append(chunk);
+    if (index === 0 || index === chunks.length - 1) {
+      value = renderMarkdown(Markdown({ controller, label, streaming }), nowMicros, phases);
+      passes += 1;
+    }
+  }
+  if (value === undefined) throw new ContentBenchmarkFailure(`${label} stream had no chunks`);
+  return Object.freeze({ passes, value });
 }
 
 function renderMarkdown(
