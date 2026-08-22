@@ -373,10 +373,22 @@ export class ModeLeaseManager {
     const operation = this.enqueue(async () => {
       if (this.#closed) return Object.freeze({ restored: [], errors: [] });
       const report = await this.restoreAllExclusive();
-      this.#closed = true;
+      if (report.errors.length === 0) this.#closed = true;
       return report;
     });
     this.#closeOperation = operation;
+    void operation.then(
+      (report) => {
+        if (this.#closeOperation === operation && report.errors.length > 0) {
+          this.#closeOperation = null;
+        }
+        return undefined;
+      },
+      () => {
+        if (this.#closeOperation === operation) this.#closeOperation = null;
+        return undefined;
+      },
+    );
     return operation;
   }
 

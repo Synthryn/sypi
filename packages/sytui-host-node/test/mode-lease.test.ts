@@ -234,6 +234,38 @@ describe("SyTUI mode leases", () => {
     expect(calls).toEqual(["raw:enabled", "raw:disabled"]);
   });
 
+  it("retries close after a failed restoration and recovers later", async () => {
+    const calls: string[] = [];
+    let setMode: ModeController["set"] = (mode, enabled) => {
+      calls.push(modeCall(mode, enabled));
+    };
+    const manager = new ModeLeaseManager({
+      read: () => "disabled",
+      set: (mode, enabled) => setMode(mode, enabled),
+    });
+    await manager.acquire("mouse", { surfaceId: "app", surfaceKind: "fullscreen" });
+
+    setMode = (mode, enabled) => {
+      calls.push(modeCall(mode, enabled));
+      throw new Error("restore failed");
+    };
+    const failed = await manager.close();
+    expect(failed.errors).toHaveLength(1);
+    expect(manager.snapshot).toMatchObject({
+      suspended: false,
+      leases: [{ mode: "mouse", state: "restoring", count: 1 }],
+    });
+
+    setMode = (mode, enabled) => {
+      calls.push(modeCall(mode, enabled));
+    };
+    const recovered = await manager.close();
+    expect(recovered.errors).toEqual([]);
+    expect(recovered.restored).toMatchObject([{ mode: "mouse", state: "released", count: 0 }]);
+    expect(manager.snapshot.leases).toEqual([]);
+    expect(calls).toEqual(["mouse:enabled", "mouse:disabled", "mouse:disabled"]);
+  });
+
   it("restores active modes in reverse acquisition order", async () => {
     const state: ControllerState = { prior: {}, calls: [] };
     const manager = new ModeLeaseManager(controller(state));
