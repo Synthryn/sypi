@@ -284,6 +284,55 @@ describe("SyTUI platform adapters", () => {
     ).toEqual({ kind: "plain" });
   });
 
+  it("keeps an explicit direct route from becoming a TERM-derived peer", () => {
+    const selected = selectPlatformProfile({
+      inputIsTTY: true,
+      noColor: false,
+      outputIsTTY: true,
+      platform: "linux",
+      rawModeAvailable: true,
+      route: "direct",
+      term: "screen-256color",
+    });
+
+    expect(selected).toMatchObject({
+      kind: "posix-tty",
+      profile: { kind: "terminfo", name: "screen-256color" },
+      rawMode: true,
+      modes: { alternateScreen: true, bracketedPaste: false, cursor: true, mouse: false },
+    });
+    expect(selected.route).toBeUndefined();
+    expect(firstRouteHop(createPlatformRouteEvidence(selected))).toMatchObject({
+      kind: "terminal",
+      name: "stdio",
+    });
+  });
+
+  it("does not claim peer topology from a TERM identity without a route witness", () => {
+    for (const term of ["tmux-256color", "screen-256color"] as const) {
+      const selected = selectPlatformProfile({
+        inputIsTTY: true,
+        noColor: false,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term,
+      });
+
+      expect(selected).toMatchObject({
+        kind: "posix-tty",
+        profile: { kind: "terminfo", name: term },
+        rawMode: true,
+        modes: { alternateScreen: true, bracketedPaste: false, cursor: true, mouse: false },
+      });
+      expect(selected.route).toBeUndefined();
+      expect(firstRouteHop(createPlatformRouteEvidence(selected))).toMatchObject({
+        kind: "terminal",
+        name: "stdio",
+      });
+    }
+  });
+
   it("keeps active route peers on a conservative mode floor", () => {
     const base = {
       inputIsTTY: true,

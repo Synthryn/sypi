@@ -494,9 +494,12 @@ function posixProfile(
   ) {
     return { modes: DIRECT_MODES };
   }
-  if (inferredRoute === "tmux") return { modes: MUX_MODES, route: inferredRoute };
-  if (inferredRoute === "screen") return { modes: SCREEN_MODES, route: inferredRoute };
-  if (inferredRoute === "zellij") return { modes: MUX_MODES, route: inferredRoute };
+  // TERM names can provide a conservative mode floor, but they are identity
+  // hints rather than route witnesses. Only an explicit route hint may appear
+  // in the selected topology; this also keeps route:"direct" authoritative.
+  if (inferredRoute === "tmux") return { modes: MUX_MODES };
+  if (inferredRoute === "screen") return { modes: SCREEN_MODES };
+  if (inferredRoute === "zellij") return { modes: MUX_MODES };
   if (terminalFamily(normalized, "linux")) return { modes: LINUX_MODES };
   if (terminalFamily(normalized, "ansi")) return { modes: ANSI_MODES };
   if (terminalFamily(normalized, "vt100")) return { modes: VT100_MODES };
