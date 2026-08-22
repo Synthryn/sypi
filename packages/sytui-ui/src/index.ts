@@ -33,6 +33,7 @@ import { Checkbox } from "./checkbox.ts";
 import { createVirtualizedList, VirtualizedList } from "./virtualized-list.ts";
 import { ScrollArea } from "./scroll-area.ts";
 import { SegmentedControl } from "./segmented-control.ts";
+import { Select } from "./select.ts";
 import { Diff } from "./diff.ts";
 import {
   Overlay as NativeOverlay,
@@ -159,6 +160,7 @@ export {
   Sidebar,
   ScrollArea,
   SegmentedControl,
+  Select,
   Stack,
   StatusBar,
   Table,
@@ -207,6 +209,7 @@ export type {
 export type { CheckboxProps } from "./checkbox.ts";
 export { filterCommandPaletteItems } from "./catalogue/palette.ts";
 export type { SegmentedControlItem, SegmentedControlProps } from "./segmented-control.ts";
+export type { SelectItem, SelectOption, SelectProps } from "./select.ts";
 export {
   DEFAULT_DIFF_MAX_LINES,
   MAX_DIFF_LABEL_LENGTH,

@@ -29,6 +29,7 @@ const WIDGET_EXPORTS = Object.freeze([
   "Row",
   "ScrollArea",
   "SegmentedControl",
+  "Select",
   "Sidebar",
   "Stack",
   "StatusState",
