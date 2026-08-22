@@ -550,6 +550,7 @@ function hasInterrupt(events: readonly InputParserEvent[]): boolean {
   return events.some(
     (event) =>
       (event.type === "key" &&
+        event.eventType !== "release" &&
         (event.key === "c" || event.baseLayoutKey === "c") &&
         event.modifiers.includes("ctrl")) ||
       (event.type === "signal" && (event.signal === "interrupt" || event.signal === "terminate")),
