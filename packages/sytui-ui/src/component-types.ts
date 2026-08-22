@@ -118,6 +118,8 @@ export interface TableProps extends UICommonProps {
   readonly label?: string;
   readonly columns: readonly TableColumn[];
   readonly rows: readonly TableRow[];
+  /** Terminal width used to choose the structural table variant. */
+  readonly viewportColumns?: number;
   readonly selectedId?: UIKey;
   readonly rowCommandId?: string;
   readonly emptyLabel?: string;
