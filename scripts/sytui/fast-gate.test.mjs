@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  FAST_GATE_CONDITIONAL_EVIDENCE,
   FAST_GATE_STAGE_TIMEOUTS_MS,
   FAST_GATE_STAGES,
   runFastGate,
@@ -21,6 +22,17 @@ void test("default gate keeps the full aggregate bounded", () => {
   assert.ok(FAST_GATE_STAGES.includes("sytui:package:metadata"));
   assert.equal(FAST_GATE_STAGES.includes("sytui:script:test:rest"), false);
   assert.equal(FAST_GATE_STAGES.includes("sytui:example:check"), false);
+  for (const stage of [
+    "sytui:example:agent-console:build",
+    "sytui:example:agent-console:test",
+    "sytui:example:agent-console:pack-install",
+    "sytui:example:agent-console:pty",
+    "sytui:example:pty-smoke",
+  ]) {
+    assert.ok(FAST_GATE_STAGES.includes(stage), `${stage} is required by the fast gate`);
+    assert.ok(FAST_GATE_STAGE_TIMEOUTS_MS[stage] < 30_000, `${stage} must stay under 30 seconds`);
+  }
+  assert.match(FAST_GATE_CONDITIONAL_EVIDENCE["sytui:example:pty-smoke"], /explicit skip/u);
   for (const timeoutMs of Object.values(FAST_GATE_STAGE_TIMEOUTS_MS)) {
     assert.ok(timeoutMs > 0 && timeoutMs <= 300_000);
   }
@@ -80,4 +92,22 @@ void test("reports a non-zero stage exit with its stage name", async () => {
   assert.equal(result.reason, "stage-failed");
   assert.equal(result.failedStage, "sytui:failing");
   assert.match(result.message, /sytui:failing/u);
+});
+
+void test("labels conditional PTY evidence before its required stage", async () => {
+  const messages = [];
+  const result = await runFastGate({
+    stages: ["sytui:example:pty-smoke"],
+    stageTimeoutMs: 1000,
+    totalTimeoutMs: 2000,
+    command: process.execPath,
+    argsForStage: () => ["-e", ""],
+    logger: {
+      info: (message) => messages.push(message),
+      error() {},
+    },
+  });
+
+  assert.equal(result.ok, true);
+  assert.ok(messages.some((message) => /physical PTY evidence is conditional/u.test(message)));
 });

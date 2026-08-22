@@ -23,6 +23,11 @@ export const FAST_GATE_STAGE_DEADLINES = Object.freeze([
   Object.freeze({ name: "sytui:quality", timeoutMs: 120_000 }),
   Object.freeze({ name: "sytui:quality:test", timeoutMs: 120_000 }),
   Object.freeze({ name: "sytui:package:test", timeoutMs: 300_000 }),
+  Object.freeze({ name: "sytui:example:agent-console:build", timeoutMs: 25_000 }),
+  Object.freeze({ name: "sytui:example:agent-console:test", timeoutMs: 25_000 }),
+  Object.freeze({ name: "sytui:example:agent-console:pack-install", timeoutMs: 25_000 }),
+  Object.freeze({ name: "sytui:example:agent-console:pty", timeoutMs: 25_000 }),
+  Object.freeze({ name: "sytui:example:pty-smoke", timeoutMs: 25_000 }),
   Object.freeze({ name: "sytui:example:runtime:check", timeoutMs: 300_000 }),
   Object.freeze({ name: "sytui:artifacts:check", timeoutMs: 120_000 }),
   Object.freeze({ name: "sytui:script:test:fast", timeoutMs: 300_000 }),
@@ -33,6 +38,11 @@ export const FAST_GATE_STAGE_TIMEOUTS_MS = Object.freeze(
   Object.fromEntries(FAST_GATE_STAGE_DEADLINES.map(({ name, timeoutMs }) => [name, timeoutMs])),
 );
 export const FAST_GATE_TOTAL_TIMEOUT_MS = 900_000;
+
+export const FAST_GATE_CONDITIONAL_EVIDENCE = Object.freeze({
+  "sytui:example:pty-smoke":
+    "physical PTY evidence is conditional; unavailable primitives must report an explicit skip",
+});
 
 const DEFAULT_LOGGER = Object.freeze({
   info: (...args) => console.log(...args),
@@ -112,6 +122,8 @@ export async function runFastGate({
   try {
     for (const stage of stages) {
       currentStage = stage;
+      const evidenceNote = FAST_GATE_CONDITIONAL_EVIDENCE[stage];
+      if (evidenceNote !== undefined) logger.info(`[sytui:fast] ${stage}: ${evidenceNote}`);
       if (controller.signal.aborted) {
         return totalTimeoutResult(startedAt, totalTimeoutMs, currentStage, results);
       }
