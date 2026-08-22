@@ -173,7 +173,7 @@ function withResponsiveText(): SceneSnapshot {
   };
 }
 
-function withInput(value: string, width: number | undefined = undefined): SceneSnapshot {
+function withInput(value: string, width?: number): SceneSnapshot {
   const root = scene.nodes[0];
   if (root === undefined) throw new Error("input scene root is missing");
   return {
