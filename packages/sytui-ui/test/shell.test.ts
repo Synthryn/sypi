@@ -26,6 +26,12 @@ function isContentNode(node: {
   return node.semantics?.role === "region" && node.semantics.name === "application content";
 }
 
+function isDrawerNavigation(node: {
+  readonly semantics: { readonly role: string; readonly name?: string } | null;
+}): boolean {
+  return node.semantics?.role === "list" && node.semantics.name === "sidebar";
+}
+
 describe("@sytui/ui responsive shell", () => {
   it("exports composable shell primitives with semantic roles", () => {
     const shell = Stack({
@@ -100,6 +106,8 @@ describe("@sytui/ui responsive shell", () => {
         },
       ],
     });
+
+    expect(toggle.props).toMatchObject({ semantics: { state: { expanded: true } } });
     expect(drawer).toMatchObject({
       kind: "overlay",
       props: {
@@ -199,5 +207,93 @@ describe("@sytui/ui responsive shell", () => {
     );
     expect(placement.visible).toBe(true);
     expect(placement.rect).toMatchObject({ x: 24, width: columns - 24 });
+  });
+
+  it("keeps a narrow stacked shell usable at twenty columns", () => {
+    const rendered = requireRender(
+      renderElement(
+        ResponsiveShell({
+          id: "narrow-stack",
+          columns: 20,
+          narrowMode: "stack",
+          sidebar: Text({ text: "navigation" }),
+          children: Text({ text: "content" }),
+        }),
+        {
+          sessionGeneration: 1n,
+          revision: 1n,
+          baseRevision: null,
+          viewport: { columns: 20, rows: 8 },
+        },
+      ),
+    );
+    const navigation = required(
+      rendered.scene.nodes.find((node) => node.semantics?.name === "sidebar"),
+      "missing narrow navigation",
+    );
+    const content = required(rendered.scene.nodes.find(isContentNode), "missing narrow content");
+    const navigationPlacement = required(
+      rendered.result.layout.placements.find((candidate) => candidate.id === navigation.id),
+      "missing narrow navigation placement",
+    );
+    const contentPlacement = required(
+      rendered.result.layout.placements.find((candidate) => candidate.id === content.id),
+      "missing narrow content placement",
+    );
+    expect(navigationPlacement).toMatchObject({ visible: true, rect: { x: 0, width: 20 } });
+    expect(contentPlacement.visible).toBe(true);
+  });
+
+  it("fits an open drawer and its navigation panel inside twenty columns", () => {
+    const rendered = requireRender(
+      renderElement(
+        ResponsiveShell({
+          id: "narrow-drawer",
+          columns: 20,
+          drawerOpen: true,
+          sidebar: Text({ text: "navigation" }),
+          children: Text({ text: "content" }),
+        }),
+        {
+          sessionGeneration: 1n,
+          revision: 1n,
+          baseRevision: null,
+          viewport: { columns: 20, rows: 8 },
+        },
+      ),
+    );
+    const drawerNavigation = required(
+      rendered.scene.nodes.find(isDrawerNavigation),
+      "missing drawer navigation",
+    );
+    const placement = required(
+      rendered.result.layout.placements.find((candidate) => candidate.id === drawerNavigation.id),
+      "missing drawer navigation placement",
+    );
+    expect(placement).toMatchObject({ visible: true, rect: { x: 0, width: 15 } });
+    expect(placement.rect.width).toBeLessThanOrEqual(20);
+  });
+
+  it("lets a focus model expand the sidebar without changing shell semantics", () => {
+    const collapsed = ResponsiveShell({
+      columns: 80,
+      sidebarExpanded: false,
+      sidebar: Text({ text: "navigation" }),
+      children: Text({ text: "content" }),
+    });
+    const expanded = ResponsiveShell({
+      columns: 80,
+      sidebarExpanded: true,
+      sidebar: Text({ text: "navigation" }),
+      children: Text({ text: "content" }),
+    });
+    expect(childAt(collapsed, 0).props).toMatchObject({
+      style: { layout: { width: { kind: "cells", value: 3 } } },
+      semantics: { state: { expanded: false } },
+    });
+    expect(childAt(expanded, 0).props).toMatchObject({
+      style: { layout: { width: { kind: "cells", value: 24 } } },
+      semantics: { state: { expanded: true } },
+    });
   });
 });

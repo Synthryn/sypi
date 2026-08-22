@@ -9,6 +9,7 @@ import {
   Sidebar,
   Table,
   Tabs,
+  TabsController,
   Stack,
   Text,
   UI_THEME_GLYPHS,
@@ -56,6 +57,35 @@ describe("@sytui/ui data widgets", () => {
       ],
     });
     expect(panel.props).toMatchObject({ semantics: { role: "tabpanel", name: "Logs" } });
+  });
+
+  it("reconciles an invalid or disabled active tab to the first enabled tab", () => {
+    const controller = new TabsController({
+      items: [
+        { id: "disabled", label: "Disabled" },
+        { id: "enabled", label: "Enabled" },
+      ],
+    });
+    const controllerTabs = Tabs({
+      controller,
+      activeId: "missing",
+      items: [
+        { id: "disabled", label: "Disabled", disabled: true, panel: Text({ text: "bad" }) },
+        { id: "enabled", label: "Enabled", panel: Text({ text: "good" }) },
+      ],
+    });
+    const tabList = childAt(controllerTabs, 0);
+    const enabledTab = childAt(tabList, 1);
+
+    expect(childAt(tabList, 0).props).toMatchObject({
+      semantics: { state: { selected: false, disabled: true } },
+    });
+    expect(enabledTab.props).toMatchObject({
+      semantics: { state: { selected: true, disabled: false } },
+    });
+    expect(childAt(controllerTabs, 1).props).toMatchObject({
+      semantics: { role: "tabpanel", name: "Enabled", value: "Enabled" },
+    });
   });
 
   it("makes list items and table rows selectable action surfaces", () => {

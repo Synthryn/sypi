@@ -35,6 +35,10 @@ export interface StackProps extends UICommonProps {
 export interface SidebarProps extends UICommonProps {
   readonly label?: string;
   readonly width?: number;
+  /** Keep the rail compact until the caller's focus model expands it. */
+  readonly expanded?: boolean;
+  /** Width used while `expanded` is false. Defaults to three cells. */
+  readonly collapsedWidth?: number;
 }
 
 export interface NavbarProps extends UICommonProps {
@@ -169,14 +173,20 @@ export const Stack = (props: StackProps): UIElement => {
 };
 
 export const Sidebar = (props: SidebarProps): UIElement => {
-  const { children, label = "sidebar", width = 24, ...rest } = props;
+  const { children, label = "sidebar", width = 24, expanded, collapsedWidth = 3, ...rest } = props;
+  const isExpanded = expanded ?? true;
+  const effectiveWidth = isExpanded ? width : Math.min(width, collapsedWidth);
   return NativeView(
     cleanProps({
       ...rest,
       children,
       label,
-      style: mergeLayout(rest.style, { direction: "column", width: cells(width) }),
-      semantics: withRole(rest.semantics, "list", label),
+      style: mergeLayout(rest.style, { direction: "column", width: cells(effectiveWidth) }),
+      semantics: withRole(
+        expanded === undefined ? rest.semantics : withExpanded(rest.semantics, isExpanded),
+        "list",
+        label,
+      ),
     }),
   );
 };
@@ -322,12 +332,11 @@ export const Tabs = (props: TabsProps): UIElement => {
           controller.snapshot,
           items.map((item) => item.id),
         );
-  const activeIndex = selection?.activeIndex ?? activeTabIndex(items, activeId);
+  const activeIndex = activeTabIndex(items, activeId, selection?.activeIndex);
   const active = activeIndex < 0 ? undefined : items[activeIndex];
   const tabChildren = items.map((item, index) => {
     const disabled = item.disabled === true;
-    const selected =
-      !disabled && (selection?.selectedIndices.includes(index) ?? activeIndex === index);
+    const selected = !disabled && activeIndex === index;
     return NativeView(
       cleanProps({
         id: item.id,
@@ -740,6 +749,13 @@ function withSelection(
   return { ...semantics, state: { ...semantics?.state, disabled, selected } };
 }
 
+function withExpanded(
+  semantics: UISemanticsPatch | undefined,
+  expanded: boolean,
+): UISemanticsPatch {
+  return { ...semantics, state: { ...semantics?.state, expanded } };
+}
+
 function withTabState(
   semantics: UISemanticsPatch | undefined,
   selected: boolean,
@@ -755,8 +771,20 @@ function withValue(
   return value === undefined ? semantics : { ...semantics, value: semantics?.value ?? value };
 }
 
-function activeTabIndex(items: readonly TabItem[], activeId: UIKey | undefined): number {
+function activeTabIndex(
+  items: readonly TabItem[],
+  activeId: UIKey | undefined,
+  controllerIndex?: number,
+): number {
   if (items.length === 0) return -1;
+  if (
+    controllerIndex !== undefined &&
+    controllerIndex >= 0 &&
+    controllerIndex < items.length &&
+    items[controllerIndex]?.disabled !== true
+  ) {
+    return controllerIndex;
+  }
   if (activeId !== undefined) {
     const requested = items.findIndex((item) => sameKey(item.id, activeId));
     if (requested >= 0 && items[requested]?.disabled !== true) return requested;

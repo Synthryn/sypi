@@ -1,0 +1,126 @@
+import {
+  Text as NativeText,
+  View as NativeView,
+  type UICommonProps,
+  type UIElement,
+  type UIProps,
+  type UISemantics,
+  type UIStyle,
+} from "@sytui/jsx";
+
+/** Stable lifecycle states shared by data-bearing surfaces. */
+export type StatusStateKind = "empty" | "loading" | "failure";
+
+export interface StatusStateProps extends UICommonProps {
+  readonly kind: StatusStateKind;
+  readonly label?: string;
+  readonly message?: string;
+  readonly description?: string;
+}
+
+export type EmptyStateProps = Omit<StatusStateProps, "kind">;
+export type LoadingStateProps = Omit<StatusStateProps, "kind">;
+export type FailureStateProps = Omit<StatusStateProps, "kind">;
+
+/** A visible, semantic lifecycle message that remains useful without colour. */
+export const StatusState = (props: StatusStateProps): UIElement => {
+  const {
+    children,
+    kind,
+    label = defaultLabel(kind),
+    message = defaultMessage(kind),
+    description,
+    ...rest
+  } = props;
+  const content = children ?? [
+    NativeText({ text: message, style: messageStyle(kind) }),
+    ...(description === undefined ? [] : [NativeText({ text: description })]),
+  ];
+  return NativeView(
+    cleanProps({
+      ...rest,
+      children: content,
+      label,
+      style: mergeLayout(rest.style),
+      semantics: statusSemantics(rest.semantics, kind, label, description),
+    }),
+  );
+};
+
+/** Renders a stable empty state instead of leaving a data surface blank. */
+export const EmptyState = (props: EmptyStateProps): UIElement =>
+  StatusState({ ...props, kind: "empty" });
+
+/** Renders a stable in-progress state without requiring animation. */
+export const LoadingState = (props: LoadingStateProps): UIElement =>
+  StatusState({ ...props, kind: "loading" });
+
+/** Renders an actionable failure state while retaining caller-owned recovery text. */
+export const FailureState = (props: FailureStateProps): UIElement =>
+  StatusState({ ...props, kind: "failure" });
+
+function defaultLabel(kind: StatusStateKind): string {
+  switch (kind) {
+    case "empty":
+      return "empty state";
+    case "loading":
+      return "loading state";
+    case "failure":
+      return "failure state";
+  }
+}
+
+function defaultMessage(kind: StatusStateKind): string {
+  switch (kind) {
+    case "empty":
+      return "nothing to show";
+    case "loading":
+      return "loading...";
+    case "failure":
+      return "unable to load content";
+  }
+}
+
+function messageStyle(kind: StatusStateKind): UIStyle {
+  if (kind === "failure") return { paint: { emphasis: ["bold"], foreground: "red" } };
+  if (kind === "loading") return { paint: { emphasis: ["dim"], foreground: "cyan" } };
+  return { paint: { emphasis: ["dim"] } };
+}
+
+function mergeLayout(style: UIStyle | undefined): UIStyle {
+  return {
+    ...style,
+    layout: {
+      ...style?.layout,
+      direction: style?.layout?.direction ?? "column",
+      width: style?.layout?.width ?? { kind: "percent", basisPoints: 10_000 },
+      overflow: style?.layout?.overflow ?? "clip",
+    },
+  };
+}
+
+function statusSemantics(
+  source: UISemantics | undefined,
+  kind: StatusStateKind,
+  label: string,
+  description: string | undefined,
+): UISemantics {
+  return {
+    ...source,
+    role: "status",
+    name: source?.name ?? label,
+    ...(description === undefined && source?.description === undefined
+      ? {}
+      : { description: description ?? source?.description }),
+    live:
+      source?.live ?? (kind === "failure" ? "assertive" : kind === "loading" ? "polite" : "off"),
+  };
+}
+
+function cleanProps(props: Readonly<Record<string, unknown>>): UIProps {
+  const clean: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(props)) {
+    if (value !== undefined) clean[key] = value;
+  }
+  return clean;
+}

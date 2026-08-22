@@ -112,6 +112,16 @@ export type {
   TextProps,
 } from "./components.ts";
 export type { ScrollAreaProps } from "./scroll-area.ts";
+export { EmptyState, FailureState, LoadingState, StatusState } from "./states.ts";
+export type {
+  EmptyStateProps,
+  FailureStateProps,
+  LoadingStateProps,
+  StatusStateKind,
+  StatusStateProps,
+} from "./states.ts";
+export { KeyboardLegend } from "./legend.ts";
+export type { KeyboardLegendItem, KeyboardLegendProps } from "./legend.ts";
 
 /** A neutral layout surface for composing application-owned primitives. */
 export interface BoxProps extends UICommonProps {
@@ -282,6 +292,10 @@ export interface ResponsiveShellProps extends UICommonProps {
   readonly sidebar?: UIChild;
   readonly sidebarLabel?: string;
   readonly sidebarWidth?: number;
+  /** Controlled expansion state; focus managers can re-render this value. */
+  readonly sidebarExpanded?: boolean;
+  /** Compact rail width used while `sidebarExpanded` is false. */
+  readonly sidebarCollapsedWidth?: number;
   readonly contentLabel?: string;
   /** Narrow mode keeps navigation visible or turns it into a controlled drawer. */
   readonly narrowMode?: ResponsiveNarrowMode;
@@ -315,6 +329,8 @@ export const ResponsiveShell = (props: ResponsiveShellProps): UIElement => {
     sidebar,
     sidebarLabel = "sidebar",
     sidebarWidth = 24,
+    sidebarExpanded,
+    sidebarCollapsedWidth,
     contentLabel,
     label = "application",
     narrowMode = "drawer",
@@ -342,6 +358,8 @@ export const ResponsiveShell = (props: ResponsiveShellProps): UIElement => {
     id: suffixedId(id, "sidebar"),
     label: sidebarLabel,
     width: safeSidebarWidth,
+    ...(sidebarExpanded === undefined ? {} : { expanded: sidebarExpanded }),
+    ...(sidebarCollapsedWidth === undefined ? {} : { collapsedWidth: sidebarCollapsedWidth }),
     children: sidebar,
   });
   const semantics = shellSemantics(sourceSemantics, label);
@@ -358,17 +376,18 @@ export const ResponsiveShell = (props: ResponsiveShellProps): UIElement => {
     });
   }
 
+  const drawerIsOpen = drawerController?.snapshot.open ?? drawerOpen;
   const drawer = Drawer({
     id: suffixedId(id, "drawer"),
     label: sidebarLabel,
     description: `${sidebarLabel} navigation`,
-    open: drawerOpen,
+    open: drawerIsOpen,
     closeCommandId: drawerCloseCommandId,
     panelWidth: drawerWidth,
     controller: drawerController,
     children: Sidebar({
       label: sidebarLabel,
-      width: safeSidebarWidth,
+      width: drawerWidth,
       children: sidebar,
     }),
     ...(drawerBindings === undefined ? {} : { bindings: drawerBindings }),
@@ -377,6 +396,7 @@ export const ResponsiveShell = (props: ResponsiveShellProps): UIElement => {
     id: suffixedId(id, "drawer-toggle"),
     label: drawerLabel,
     commandId: drawerCommandId,
+    semantics: { role: "button", state: { expanded: drawerIsOpen } },
     children: Text({ text: drawerLabel }),
   });
   return Stack({
