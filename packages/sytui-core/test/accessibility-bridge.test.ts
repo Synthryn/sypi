@@ -287,7 +287,7 @@ describe("AccessibilityBridge", () => {
     const decodedAction = decodeAccessibilityBridgeMessage(actionMessage(legacyAction));
     expect(decodedAction).toMatchObject({
       ok: true,
-      value: { action: { spec: { contractId: "accessibility", revision: "0.3" } } },
+      value: { action: { spec: { contractId: "accessibility", revision: "0.4" } } },
     });
 
     const bridge = new AccessibilityBridge(7n);
@@ -305,10 +305,10 @@ describe("AccessibilityBridge", () => {
     });
     expect(decodedSnapshot).toMatchObject({
       ok: true,
-      value: { snapshot: { spec: { contractId: "accessibility", revision: "0.3" } } },
+      value: { snapshot: { spec: { contractId: "accessibility", revision: "0.4" } } },
     });
 
-    const legacyCheckboxSnapshot = {
+    const legacyCheckboxSnapshotV02 = {
       ...legacySnapshot,
       nodes: legacySnapshot.nodes.map((node) => ({ ...node, role: "checkbox" })),
     };
@@ -317,9 +317,42 @@ describe("AccessibilityBridge", () => {
       kind: "snapshot",
       projectionEpoch: published.projectionEpoch,
       projectionIdentity: published.projectionIdentity,
-      snapshot: legacyCheckboxSnapshot,
+      snapshot: legacyCheckboxSnapshotV02,
     });
     expect(rejectedCheckbox).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" },
+    });
+
+    const legacyCheckboxSnapshotV03 = {
+      ...published.snapshot,
+      spec: { contractId: "accessibility", revision: "0.3" },
+      nodes: published.snapshot.nodes.map((node) => ({ ...node, role: "checkbox" })),
+    };
+    const decodedCheckbox = decodeAccessibilityBridgeMessage({
+      bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
+      kind: "snapshot",
+      projectionEpoch: published.projectionEpoch,
+      projectionIdentity: published.projectionIdentity,
+      snapshot: legacyCheckboxSnapshotV03,
+    });
+    expect(decodedCheckbox).toMatchObject({
+      ok: true,
+      value: { snapshot: { spec: { contractId: "accessibility", revision: "0.4" } } },
+    });
+
+    const mislabeledRoleSnapshot = {
+      ...legacyCheckboxSnapshotV03,
+      nodes: legacyCheckboxSnapshotV03.nodes.map((node) => ({ ...node, role: "radio" })),
+    };
+    const rejectedMislabeledRole = decodeAccessibilityBridgeMessage({
+      bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
+      kind: "snapshot",
+      projectionEpoch: published.projectionEpoch,
+      projectionIdentity: published.projectionIdentity,
+      snapshot: mislabeledRoleSnapshot,
+    });
+    expect(rejectedMislabeledRole).toMatchObject({
       ok: false,
       error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" },
     });

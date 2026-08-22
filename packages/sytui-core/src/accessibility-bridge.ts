@@ -19,7 +19,63 @@ import { createAccessibilitySnapshot, type AccessibilityProjectionInput } from "
 
 const UINT64_MAX = 18_446_744_073_709_551_615n;
 const ACCESSIBILITY_CONTRACT_REVISION = "0.4" as const;
-const LEGACY_ACCESSIBILITY_CONTRACT_REVISION = "0.2" as const;
+const LEGACY_ACCESSIBILITY_CONTRACT_REVISIONS = ["0.2", "0.3"] as const;
+
+type LegacyAccessibilityContractRevision = (typeof LEGACY_ACCESSIBILITY_CONTRACT_REVISIONS)[number];
+
+const ACCESSIBILITY_ROLES_BY_LEGACY_REVISION: Readonly<
+  Record<LegacyAccessibilityContractRevision, ReadonlySet<string>>
+> = Object.freeze({
+  "0.2": new Set([
+    "application",
+    "button",
+    "chart",
+    "dialog",
+    "document",
+    "grid",
+    "heading",
+    "link",
+    "list",
+    "listitem",
+    "log",
+    "menu",
+    "menuitem",
+    "progressbar",
+    "region",
+    "status",
+    "tab",
+    "tablist",
+    "tabpanel",
+    "textbox",
+    "tree",
+    "treeitem",
+  ]),
+  "0.3": new Set([
+    "application",
+    "button",
+    "checkbox",
+    "chart",
+    "dialog",
+    "document",
+    "grid",
+    "heading",
+    "link",
+    "list",
+    "listitem",
+    "log",
+    "menu",
+    "menuitem",
+    "progressbar",
+    "region",
+    "status",
+    "tab",
+    "tablist",
+    "tabpanel",
+    "textbox",
+    "tree",
+    "treeitem",
+  ]),
+});
 
 export const ACCESSIBILITY_BRIDGE_REVISION = "0.1" as const;
 export const ACCESSIBILITY_BRIDGE_FEATURE = "accessibility-bridge" as const;
@@ -485,20 +541,29 @@ function upgradeAccessibilityContractRevision(value: JsonValue): JsonValue | nul
   if (!isJsonObject(value) || !isJsonObject(value.spec)) return null;
   if (value.spec.contractId !== "accessibility") return null;
   if (value.spec.revision === ACCESSIBILITY_CONTRACT_REVISION) return value;
-  if (value.spec.revision !== LEGACY_ACCESSIBILITY_CONTRACT_REVISION) return null;
-
-  // Bridge revision 0.1 remains wire-compatible with the additive accessibility
-  // 0.2 -> 0.3 change. Legacy senders cannot opt into the new checkbox role.
-  if (
-    Array.isArray(value.nodes) &&
-    value.nodes.some((node) => isJsonObject(node) && node.role === "checkbox")
-  ) {
-    return null;
-  }
+  if (!isLegacyAccessibilityContractRevision(value.spec.revision)) return null;
+  if (!hasLegacyAccessibilityRoles(value.nodes, value.spec.revision)) return null;
   return Object.freeze({
     ...value,
     spec: Object.freeze({ contractId: "accessibility", revision: ACCESSIBILITY_CONTRACT_REVISION }),
   });
+}
+
+function isLegacyAccessibilityContractRevision(
+  value: JsonValue,
+): value is LegacyAccessibilityContractRevision {
+  return value === "0.2" || value === "0.3";
+}
+
+function hasLegacyAccessibilityRoles(
+  nodes: JsonValue | undefined,
+  revision: LegacyAccessibilityContractRevision,
+): boolean {
+  if (!Array.isArray(nodes)) return true;
+  const roles = ACCESSIBILITY_ROLES_BY_LEGACY_REVISION[revision];
+  return nodes.every(
+    (node) => isJsonObject(node) && typeof node.role === "string" && roles.has(node.role),
+  );
 }
 
 function isAccessibilitySnapshot(value: unknown): value is AccessibilitySnapshot {
