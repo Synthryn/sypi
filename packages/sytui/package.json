@@ -21,9 +21,9 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "lint": "oxlint --type-aware --deny-warnings src test",
-    "format": "oxfmt --config ../../.oxfmtrc.json --write src test",
-    "format:check": "oxfmt --config ../../.oxfmtrc.json --check src test",
+    "lint": "oxlint --type-aware --deny-warnings src test scripts",
+    "format": "oxfmt --config ../../.oxfmtrc.json --write src test scripts",
+    "format:check": "oxfmt --config ../../.oxfmtrc.json --check src test scripts",
     "pack:check": "node scripts/pack-check.mjs",
     "test": "npm run build && vitest run --config vitest.config.ts && node --test test/public-import.test.mjs"
   },

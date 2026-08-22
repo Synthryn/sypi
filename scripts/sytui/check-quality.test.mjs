@@ -44,7 +44,7 @@ void test("accepts the current attribution, package, and strict-gate inventory",
   assert.equal(audit.pass, true);
   assert.equal(audit.findings.length, 0);
   assert.equal(audit.packageCount, 14);
-  assert.equal(audit.packageScriptCount, 2);
+  assert.equal(audit.packageScriptCount, 3);
   assert.deepEqual(
     input.packageFiles.map((file) => file.directory),
     [
@@ -298,7 +298,11 @@ void test("keeps the packed-import ambient-I/O exception exact", () => {
   const packedImport = input.sourceFiles.find(
     (file) => file.path === "packages/sytui-spec/test/packed-import.test.mjs",
   );
+  const packCheck = input.sourceFiles.find(
+    (file) => file.path === "packages/sytui/scripts/pack-check.mjs",
+  );
   assert.ok(packedImport);
+  assert.ok(packCheck);
   const audit = auditQuality({
     ...input,
     sourceFiles: [
@@ -314,6 +318,13 @@ void test("keeps the packed-import ambient-I/O exception exact", () => {
     audit.findings.some(
       (finding) =>
         finding.rule === "SYTUI-AMBIENT-IO" && finding.path.startsWith(`${packedImport.path}:`),
+    ),
+    false,
+  );
+  assert.equal(
+    audit.findings.some(
+      (finding) =>
+        finding.rule === "SYTUI-AMBIENT-IO" && finding.path.startsWith(`${packCheck.path}:`),
     ),
     false,
   );

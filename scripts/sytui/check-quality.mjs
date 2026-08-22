@@ -174,6 +174,7 @@ const GENERATED_DATA_HEADER = /^\/\/\s*@generated\s+data\b/u;
 const AMBIENT_IO_BOUNDARY_FILES = new Set([
   "packages/sytui-host-node/src/terminal-factory.ts",
   "packages/sytui-host-node/test/terminal-factory.test.ts",
+  "packages/sytui/scripts/pack-check.mjs",
   "packages/sytui-spec/test/packed-import.test.mjs",
 ]);
 export function collectQualityInput(root = ROOT) {
