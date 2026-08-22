@@ -125,6 +125,28 @@ describe("ControllerSet", () => {
     expect(set.dispose()).toMatchObject({ ok: true });
   });
 
+  it.each(["__proto__", "constructor", "toString"])(
+    "does not resolve the reserved controller name %s",
+    (name) => {
+      const input = new TextInputController({ value: "" });
+      const controllers = { input };
+      const set = new ControllerSet(controllers);
+
+      expect(set.controller(name)).toBeUndefined();
+      expect(set.snapshot(name)).toBeUndefined();
+      expect(set.dispatch(name, { kind: "keyboard", key: "Enter" })).toMatchObject({
+        ok: false,
+        error: {
+          code: "controller-invalid-input",
+          operation: "controller-set.dispatch",
+          received: [name],
+          redacted: true,
+        },
+      });
+      expect(set.dispose()).toMatchObject({ ok: true });
+    },
+  );
+
   it("rolls back acquired subscriptions when setup fails", () => {
     const first = createTestController();
     const failing = createTestController({ throwOnSubscribe: true });

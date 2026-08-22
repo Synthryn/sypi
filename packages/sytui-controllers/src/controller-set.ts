@@ -19,6 +19,8 @@ export type ControllerSetMap = Readonly<Record<string, Controller<ControllerSnap
 
 export type ControllerSetListener = (name: string, snapshot: ControllerSnapshot) => void;
 
+const RESERVED_CONTROLLER_NAMES = new Set(["__proto__", "constructor", "toString"]);
+
 function releaseSubscriptions(
   unsubscribers: readonly (() => void)[],
   operation: string,
@@ -41,7 +43,7 @@ function releaseSubscriptions(
 }
 
 export class ControllerSet<Controllers extends ControllerSetMap = ControllerSetMap> {
-  readonly #controllers: Controllers;
+  readonly #controllers: ReadonlyMap<string, Controller<ControllerSnapshot>>;
   readonly #listeners = new Set<ControllerSetListener>();
   readonly #unsubscribers: (() => void)[] = [];
   #listenerFailure: ControllerError | null = null;
@@ -49,9 +51,14 @@ export class ControllerSet<Controllers extends ControllerSetMap = ControllerSetM
   #disposed = false;
 
   constructor(controllers: Controllers) {
-    this.#controllers = controllers;
+    const controllerMap = new Map<string, Controller<ControllerSnapshot>>();
+    for (const name of Object.keys(controllers)) {
+      if (RESERVED_CONTROLLER_NAMES.has(name)) continue;
+      controllerMap.set(name, controllers[name]);
+    }
+    this.#controllers = controllerMap;
     try {
-      for (const [name, controller] of Object.entries(controllers)) {
+      for (const [name, controller] of this.#controllers) {
         this.#unsubscribers.push(
           controller.subscribe((snapshot) => {
             const listeners = [...this.#listeners];
@@ -95,12 +102,16 @@ export class ControllerSet<Controllers extends ControllerSetMap = ControllerSetM
     return this.#listenerFailure;
   }
 
-  controller<Name extends keyof Controllers>(name: Name): Controllers[Name] {
-    return this.#controllers[name];
+  controller<Name extends keyof Controllers>(name: Name): Controllers[Name];
+  controller(name: string): Controller<ControllerSnapshot> | undefined;
+  controller(name: string): Controller<ControllerSnapshot> | undefined {
+    return this.#controllers.get(name);
   }
 
-  snapshot<Name extends keyof Controllers>(name: Name): Controllers[Name]["snapshot"] {
-    return this.#controllers[name].snapshot;
+  snapshot<Name extends keyof Controllers>(name: Name): Controllers[Name]["snapshot"];
+  snapshot(name: string): ControllerSnapshot | undefined;
+  snapshot(name: string): ControllerSnapshot | undefined {
+    return this.#controllers.get(name)?.snapshot;
   }
 
   subscribe(listener: ControllerSetListener): () => void {
@@ -122,7 +133,7 @@ export class ControllerSet<Controllers extends ControllerSetMap = ControllerSetM
     input: ControllerInput,
   ): ControllerResult<ControllerDispatch<ControllerSnapshot>> {
     if (this.#disposed) return failure(activeError("controller-set.dispatch"));
-    const controller = this.#controllers[name];
+    const controller = this.#controllers.get(name);
     if (controller === undefined) {
       return Object.freeze({
         ok: false as const,

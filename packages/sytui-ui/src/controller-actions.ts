@@ -34,21 +34,13 @@ export function dispatchControllerSetAction<Controllers extends ControllerSetMap
   context: UIActionContext,
   options?: ControllerActionOptions,
 ): ControllerResult<ControllerDispatch<ControllerSnapshot>> {
-  if (!Object.prototype.hasOwnProperty.call(actions, context.commandId)) {
-    return failure(
-      "controller-action.route",
-      context.commandId,
-      "a command ID mapped to a named controller",
-      "map the public command ID before dispatching the action",
-    );
-  }
-  const name = actions[context.commandId];
+  const name = ownMappedControllerName(actions, context.commandId);
   if (name === undefined) {
     return failure(
       "controller-action.route",
       context.commandId,
       "a command ID mapped to a named controller",
-      "map the public command ID to an existing controller",
+      "map the public command ID before dispatching the action",
     );
   }
   const registeredController = set.controller(name);
@@ -60,7 +52,7 @@ export function dispatchControllerSetAction<Controllers extends ControllerSetMap
       "register the mapped controller before dispatching the action",
     );
   }
-  const controller = controllerSetProxy(set, name);
+  const controller = controllerSetProxy(set, name, registeredController);
   return dispatchControllerAction(controller, context, options);
 }
 
@@ -87,11 +79,12 @@ class ControllerSetActionError extends Error {
 
 function controllerSetProxy<Controllers extends ControllerSetMap>(
   set: ControllerSet<Controllers>,
-  name: Extract<keyof Controllers, string>,
+  name: string,
+  registeredController: Controller<ControllerSnapshot>,
 ): Controller<ControllerSnapshot> {
   return {
     get snapshot() {
-      return set.snapshot(name);
+      return registeredController.snapshot;
     },
     get listenerFailure() {
       return set.listenerFailure;
@@ -117,4 +110,13 @@ function failure(
     redacted: true,
   });
   return Object.freeze({ ok: false as const, error });
+}
+
+function ownMappedControllerName(actions: unknown, commandId: string): string | undefined {
+  if ((typeof actions !== "object" && typeof actions !== "function") || actions === null) {
+    return undefined;
+  }
+  const descriptor = Object.getOwnPropertyDescriptor(actions, commandId);
+  if (descriptor === undefined || !("value" in descriptor)) return undefined;
+  return typeof descriptor.value === "string" ? descriptor.value : undefined;
 }

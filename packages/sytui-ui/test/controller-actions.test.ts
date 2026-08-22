@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { View, type UIActionContext } from "@sytui/jsx";
+import type { ControllerSetMap } from "@sytui/controllers";
 
 import {
   ControllerSet,
@@ -8,8 +9,11 @@ import {
   createActionRegistry,
   createControllerSetActionHandler,
   dispatchControllerSetAction,
+  type ControllerActionMap,
 } from "../src/index.ts";
 import { nodeForCommand, projectUi } from "./helpers.ts";
+
+type ControllerSetMapForTest = ControllerSetMap & { readonly files: ListController };
 
 function actionContext(
   inputRoute: UIActionContext["inputRoute"],
@@ -88,6 +92,48 @@ describe("@sytui/ui controller action helpers", () => {
         received: ["missing"],
       },
     });
+  });
+
+  it.each(["__proto__", "constructor", "toString"])(
+    "rejects reserved controller names in action maps: %s",
+    (name) => {
+      const set = new ControllerSet({
+        files: new ListController({ items: [{ id: "readme", label: "README" }] }),
+      });
+      const actions = { "files.open": name } as ControllerActionMap<ControllerSetMapForTest>;
+
+      const result = dispatchControllerSetAction(set, actions, actionContext("programmatic"));
+      expect(result).toMatchObject({
+        ok: false,
+        error: {
+          code: "controller-invalid-input",
+          operation: "controller-action.controller",
+          received: [name],
+          redacted: true,
+        },
+      });
+      expect(set.dispose()).toMatchObject({ ok: true });
+    },
+  );
+
+  it("does not accept inherited action-map entries", () => {
+    const set = new ControllerSet({
+      files: new ListController({ items: [{ id: "readme", label: "README" }] }),
+    });
+    const inherited: ControllerActionMap<ControllerSetMapForTest> = {};
+    Object.setPrototypeOf(inherited, { "files.open": "files" });
+
+    const result = dispatchControllerSetAction(set, inherited, actionContext("programmatic"));
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        code: "controller-invalid-input",
+        operation: "controller-action.route",
+        received: ["files.open"],
+        redacted: true,
+      },
+    });
+    expect(set.dispose()).toMatchObject({ ok: true });
   });
 
   it("reports successful dispatches through a registered action handler", async () => {
