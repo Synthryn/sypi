@@ -156,18 +156,20 @@ describe("third-party headless example", () => {
     const output = new PosixPtyOutput();
     const readTypes: string[] = [];
     const terminal = createThirdPartyTerminalApp({
-      environment: {
-        inputIsTTY: true,
-        outputIsTTY: true,
-        platform: "linux",
-        rawModeAvailable: true,
-        term: "xterm-256color",
+      advanced: {
+        environment: {
+          inputIsTTY: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
+        input,
+        onRead: (receipt: unknown): void => {
+          readTypes.push(...readEventTypes(receipt));
+        },
+        output,
       },
-      input,
-      onRead: (receipt: unknown): void => {
-        readTypes.push(...readEventTypes(receipt));
-      },
-      output,
     });
 
     const running = terminal.app.run();
