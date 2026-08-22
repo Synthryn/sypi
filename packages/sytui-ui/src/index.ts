@@ -39,6 +39,9 @@ import { ScrollArea } from "./scroll-area.ts";
 import { SegmentedControl } from "./segmented-control.ts";
 import { Select } from "./select.ts";
 import { Diff } from "./diff.ts";
+import { Combobox } from "./combobox.ts";
+import { ContextMenu } from "./context-menu.ts";
+import { Menu } from "./menu.ts";
 import {
   Overlay as NativeOverlay,
   View as NativeView,
@@ -113,8 +116,11 @@ export type {
   ControllerSetActionMap,
 } from "./controller-actions.ts";
 export {
+  ComboboxController,
+  ContextMenuController,
   DialogController,
   ListController,
+  MenuController,
   SelectionController,
   TableController,
   TabsController,
@@ -128,7 +134,12 @@ export type {
   ControllerInput,
   ControllerResult,
   ControllerSnapshot,
+  ComboboxControllerOptions,
+  ComboboxSnapshot,
+  ContextMenuControllerOptions,
+  ContextMenuSnapshot,
   DialogSnapshot,
+  SelectionControllerOptions,
   SelectionSnapshot,
   TextInputSnapshot,
   TranscriptSnapshot,
@@ -142,7 +153,9 @@ export {
   Checkbox,
   Chart,
   CommandPalette,
+  Combobox,
   ConfirmDialog,
+  ContextMenu,
   Diff,
   Editor,
   Focusable,
@@ -159,6 +172,7 @@ export {
   MAX_INSPECTOR_SECTIONS,
   MAX_INSPECTOR_VALUE_LENGTH,
   List,
+  Menu,
   Navbar,
   Panel,
   Popover,
@@ -224,6 +238,7 @@ export type { CheckboxProps } from "./checkbox.ts";
 export { filterCommandPaletteItems } from "./catalogue/palette.ts";
 export type { SegmentedControlItem, SegmentedControlProps } from "./segmented-control.ts";
 export type { SelectItem, SelectOption, SelectProps } from "./select.ts";
+export type { ComboboxProps, ContextMenuProps, MenuItem, MenuProps } from "./component-types.ts";
 export {
   DEFAULT_DIFF_MAX_LINES,
   MAX_DIFF_LABEL_LENGTH,
