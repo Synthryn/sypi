@@ -19,17 +19,17 @@ export type ControllerSetMap = Readonly<Record<string, Controller<ControllerSnap
 
 export type ControllerSetListener = (name: string, snapshot: ControllerSnapshot) => void;
 
-const RESERVED_CONTROLLER_NAMES = new Set(["__proto__", "constructor", "toString"]);
-
 function releaseSubscriptions(
   unsubscribers: readonly (() => void)[],
   operation: string,
+  failedUnsubscribers: (() => void)[] = [],
 ): ControllerError | null {
   let failureResult: ControllerError | null = null;
   for (const unsubscribe of unsubscribers) {
     try {
       unsubscribe();
     } catch (cause: unknown) {
+      failedUnsubscribers.push(unsubscribe);
       failureResult ??= errorRecord(
         "controller-listener-failed",
         operation,
@@ -53,7 +53,6 @@ export class ControllerSet<Controllers extends ControllerSetMap = ControllerSetM
   constructor(controllers: Controllers) {
     const controllerMap = new Map<string, Controller<ControllerSnapshot>>();
     for (const name of Object.keys(controllers)) {
-      if (RESERVED_CONTROLLER_NAMES.has(name)) continue;
       controllerMap.set(name, controllers[name]);
     }
     this.#controllers = controllerMap;
@@ -152,18 +151,34 @@ export class ControllerSet<Controllers extends ControllerSetMap = ControllerSetM
 
   dispose(): ControllerResult<null> {
     if (this.#disposed) {
-      return this.#disposeFailure === null ? success(null) : failure(this.#disposeFailure);
+      if (this.#disposeFailure === null) return success(null);
+      const failedUnsubscribers: (() => void)[] = [];
+      const retryFailure = releaseSubscriptions(
+        this.#unsubscribers.splice(0),
+        "controller-set.dispose",
+        failedUnsubscribers,
+      );
+      this.#unsubscribers.push(...failedUnsubscribers);
+      if (retryFailure === null) {
+        this.#disposeFailure = null;
+        return success(null);
+      }
+      this.#disposeFailure = retryFailure;
+      return failure(retryFailure);
     }
     this.#disposed = true;
+    const failedUnsubscribers: (() => void)[] = [];
     let cleanupFailure: ControllerError | null = null;
     try {
       cleanupFailure = releaseSubscriptions(
         this.#unsubscribers.splice(0),
         "controller-set.dispose",
+        failedUnsubscribers,
       );
     } finally {
       this.#listeners.clear();
     }
+    this.#unsubscribers.push(...failedUnsubscribers);
     if (cleanupFailure !== null) {
       this.#disposeFailure = cleanupFailure;
       this.#listenerFailure ??= cleanupFailure;

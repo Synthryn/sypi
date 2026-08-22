@@ -21,12 +21,14 @@ function createTestController(
   options: {
     readonly throwOnSubscribe?: boolean;
     readonly throwOnUnsubscribe?: boolean;
+    readonly throwOnUnsubscribeOnce?: boolean;
   } = {},
 ): TestController {
   let snapshot: ControllerSnapshot = Object.freeze({ revision: 0n, status: "active" });
   const listeners = new Set<ControllerListener<ControllerSnapshot>>();
   let subscribeCalls = 0;
   let unsubscribeCalls = 0;
+  let throwOnUnsubscribeOnce = options.throwOnUnsubscribeOnce === true;
   return {
     get snapshot() {
       return snapshot;
@@ -45,9 +47,12 @@ function createTestController(
       let subscribed = true;
       return () => {
         if (!subscribed) return;
-        subscribed = false;
         unsubscribeCalls += 1;
-        if (options.throwOnUnsubscribe === true) throw new Error("unsubscribe failed");
+        if (options.throwOnUnsubscribe === true || throwOnUnsubscribeOnce) {
+          throwOnUnsubscribeOnce = false;
+          throw new Error("unsubscribe failed");
+        }
+        subscribed = false;
         listeners.delete(listener);
       };
     },
@@ -125,27 +130,27 @@ describe("ControllerSet", () => {
     expect(set.dispose()).toMatchObject({ ok: true });
   });
 
-  it.each(["__proto__", "constructor", "toString"])(
-    "does not resolve the reserved controller name %s",
-    (name) => {
-      const input = new TextInputController({ value: "" });
-      const controllers = { input };
-      const set = new ControllerSet(controllers);
+  it("accepts own prototype-shaped names while ignoring inherited controllers", () => {
+    const protoInput = new TextInputController({ value: "" });
+    const constructorInput = new TextInputController({ value: "" });
+    const stringInput = new TextInputController({ value: "" });
+    const inheritedInput = new TextInputController({ value: "" });
+    const controllers: Record<string, Controller<ControllerSnapshot>> = {};
+    Object.setPrototypeOf(controllers, { inherited: inheritedInput });
+    Object.defineProperties(controllers, {
+      ["__proto__"]: { enumerable: true, value: protoInput },
+      constructor: { enumerable: true, value: constructorInput },
+      toString: { enumerable: true, value: stringInput },
+    });
+    const set = new ControllerSet(controllers);
 
-      expect(set.controller(name)).toBeUndefined();
-      expect(set.snapshot(name)).toBeUndefined();
-      expect(set.dispatch(name, { kind: "keyboard", key: "Enter" })).toMatchObject({
-        ok: false,
-        error: {
-          code: "controller-invalid-input",
-          operation: "controller-set.dispatch",
-          received: [name],
-          redacted: true,
-        },
-      });
-      expect(set.dispose()).toMatchObject({ ok: true });
-    },
-  );
+    expect(set.controller("__proto__")).toBe(protoInput);
+    expect(set.controller("constructor")).toBe(constructorInput);
+    expect(set.controller("toString")).toBe(stringInput);
+    expect(set.controller("inherited")).toBeUndefined();
+    expect(set.snapshot("__proto__")).toBe(protoInput.snapshot);
+    expect(set.dispose()).toMatchObject({ ok: true });
+  });
 
   it("rolls back acquired subscriptions when setup fails", () => {
     const first = createTestController();
@@ -179,6 +184,30 @@ describe("ControllerSet", () => {
       ok: false,
       error: { code: "controller-listener-failed", operation: "controller-set.dispose" },
     });
+  });
+
+  it("retries a failed cleanup callback and clears the disposal failure", () => {
+    const throwing = createTestController({ throwOnUnsubscribeOnce: true });
+    const healthy = createTestController();
+    const set = new ControllerSet({ throwing, healthy });
+    const events: string[] = [];
+    set.subscribe((name) => events.push(name));
+
+    expect(set.dispose()).toMatchObject({
+      ok: false,
+      error: { code: "controller-listener-failed", operation: "controller-set.dispose" },
+    });
+    expect(throwing.unsubscribeCalls).toBe(1);
+    expect(healthy.unsubscribeCalls).toBe(1);
+
+    expect(set.dispose()).toMatchObject({ ok: true });
+    expect(throwing.unsubscribeCalls).toBe(2);
+    expect(healthy.unsubscribeCalls).toBe(1);
+
+    throwing.emit();
+    healthy.emit();
+    expect(events).toEqual([]);
+    expect(set.dispose()).toMatchObject({ ok: true });
   });
 
   it("removes throwing listeners and keeps healthy listeners on current and future updates", () => {
