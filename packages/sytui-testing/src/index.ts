@@ -105,13 +105,16 @@ export type {
   RenderBudgetWorkload,
 } from "./render-budgets.ts";
 export {
+  assertNamedPerformanceGate,
   NAMED_PERFORMANCE_THRESHOLDS,
   NAMED_PERFORMANCE_WORKLOADS,
   NamedPerformanceFailure,
   runNamedPerformanceBenchmarks,
 } from "./performance-budgets.ts";
 export type {
+  NamedPerformanceDedicatedEvidence,
   NamedPerformanceExecution,
+  NamedPerformanceGateOutcome,
   NamedPerformanceMeasurement,
   NamedPerformanceMetrics,
   NamedPerformanceOptions,

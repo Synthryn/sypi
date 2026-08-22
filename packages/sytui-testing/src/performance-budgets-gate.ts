@@ -1,0 +1,195 @@
+import { validateDedicatedEnvironmentManifest } from "./dedicated-benchmarks-manifest.ts";
+import { MIN_TIMING_SAMPLES, type DedicatedEnvironment } from "./dedicated-benchmarks-types.ts";
+import type {
+  NamedPerformanceDedicatedEvidence,
+  NamedPerformanceGateOutcome,
+  NamedPerformanceMeasurement,
+  NamedPerformanceOptions,
+  NamedPerformanceThreshold,
+  NamedPerformanceWorkload,
+} from "./performance-budgets.ts";
+
+export class NamedPerformanceFailure extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "NamedPerformanceFailure";
+  }
+}
+
+type NamedPerformanceThresholdField = keyof NamedPerformanceThreshold;
+
+const NAMED_PERFORMANCE_THRESHOLD_FIELDS: readonly NamedPerformanceThresholdField[] = Object.freeze(
+  ["p95Micros", "rssBytes", "queuePeak", "idleFrames"],
+);
+
+export function normalizeNamedPerformanceThresholds(
+  overrides: Partial<Record<NamedPerformanceWorkload, NamedPerformanceThreshold>> | undefined,
+  baselines: Readonly<Record<NamedPerformanceWorkload, NamedPerformanceThreshold>>,
+): Partial<Record<NamedPerformanceWorkload, NamedPerformanceThreshold>> {
+  if (overrides === undefined) return {};
+  const normalized: Partial<Record<NamedPerformanceWorkload, NamedPerformanceThreshold>> = {};
+  for (const [workload, value] of Object.entries(overrides)) {
+    if (!isNamedPerformanceWorkload(workload, baselines)) {
+      throw new NamedPerformanceFailure(`unsupported named performance threshold ${workload}`);
+    }
+    if (value === undefined) continue;
+    if (value === null || typeof value !== "object" || Array.isArray(value)) {
+      throw new NamedPerformanceFailure(`${workload} threshold must be a plain object`);
+    }
+    const unknownField = Object.keys(value).find((field) => !isThresholdField(field));
+    if (unknownField !== undefined) {
+      throw new NamedPerformanceFailure(`unsupported ${workload} threshold field ${unknownField}`);
+    }
+    const baseline = baselines[workload];
+    for (const field of NAMED_PERFORMANCE_THRESHOLD_FIELDS) {
+      const limit = value[field];
+      if (limit === undefined) continue;
+      if (!Number.isSafeInteger(limit) || limit < 0) {
+        throw new NamedPerformanceFailure(
+          `${workload} ${field} must be a non-negative safe integer`,
+        );
+      }
+      const baselineLimit = baseline[field];
+      if (baselineLimit !== undefined && limit > baselineLimit) {
+        throw new NamedPerformanceFailure(
+          `${workload} ${field} cannot weaken the named performance threshold`,
+        );
+      }
+    }
+    normalized[workload] = Object.freeze({ ...baseline, ...value });
+  }
+  return Object.freeze(normalized);
+}
+
+export interface NamedPerformanceEvidenceResolution {
+  readonly environment: DedicatedEnvironment | null;
+  readonly manifestHash: string | null;
+  readonly reason: string;
+  readonly status: "absent" | "accepted";
+}
+
+export function resolveNamedPerformanceEvidence(
+  evidence: NamedPerformanceDedicatedEvidence | undefined,
+): NamedPerformanceEvidenceResolution {
+  if (evidence === undefined) {
+    return {
+      environment: null,
+      manifestHash: null,
+      reason: "dedicated timing-gated environment evidence is required",
+      status: "absent",
+    };
+  }
+  if (evidence.environmentId.length === 0) {
+    throw new NamedPerformanceFailure("dedicated evidence environmentId is empty");
+  }
+  try {
+    validateDedicatedEnvironmentManifest(evidence.manifest);
+  } catch (cause: unknown) {
+    const detail = cause instanceof Error ? cause.message : "unknown manifest failure";
+    throw new NamedPerformanceFailure(`dedicated evidence is invalid: ${detail}`);
+  }
+  const environment = evidence.manifest.environments.find(
+    (candidate) => candidate.environmentId === evidence.environmentId,
+  );
+  if (environment === undefined) {
+    throw new NamedPerformanceFailure(
+      `dedicated evidence environment ${evidence.environmentId} is not present in the manifest`,
+    );
+  }
+  return {
+    environment,
+    manifestHash: evidence.manifest.manifestHash,
+    reason: "dedicated environment manifest accepted",
+    status: "accepted",
+  };
+}
+
+export function namedPerformanceGateReady(
+  environment: DedicatedEnvironment | null,
+  options: NamedPerformanceOptions,
+  samples: number,
+  sampleResources: boolean,
+): boolean {
+  return namedPerformanceGateBlockReason(environment, options, samples, sampleResources) === null;
+}
+
+export function namedPerformanceGateBlockReason(
+  environment: DedicatedEnvironment | null,
+  options: NamedPerformanceOptions,
+  samples: number,
+  sampleResources: boolean,
+): string | null {
+  if (environment === null) return "dedicated timing-gated environment evidence is required";
+  if (environment.availability !== "available") return "dedicated environment is not available";
+  if (!environment.dedicatedHost || !environment.timingGate) {
+    return "dedicated environment is not timing-gated";
+  }
+  if (environment.limitations.length > 0 || environment.nextCommand !== null) {
+    return "dedicated environment has unresolved limitations";
+  }
+  if (
+    environment.clockMetadata.source !== "monotonic" ||
+    environment.clockMetadata.unit !== "microseconds" ||
+    environment.clockMetadata.wallClock !== "excluded" ||
+    environment.clockMetadata.traces !== "disabled" ||
+    environment.clockMetadata.resolutionMicros === null ||
+    environment.clockMetadata.resolutionMicros <= 0
+  ) {
+    return "dedicated environment has no pinned monotonic clock resolution";
+  }
+  if (options.nowMicros !== undefined)
+    return "injected clocks cannot produce dedicated timing evidence";
+  if (!sampleResources) return "process resource sampling is required for a dedicated gate";
+  if (samples < MIN_TIMING_SAMPLES) {
+    return `dedicated gates require at least ${MIN_TIMING_SAMPLES} timing samples`;
+  }
+  return null;
+}
+
+export function summarizeNamedPerformanceGate(
+  evidence: NamedPerformanceEvidenceResolution,
+  gateReady: boolean,
+  failures: readonly NamedPerformanceMeasurement[],
+  blockReason: string | null,
+): {
+  readonly failures: number;
+  readonly outcome: NamedPerformanceGateOutcome;
+  readonly reason: string;
+} {
+  if (!gateReady) {
+    return {
+      failures: failures.length,
+      outcome: "blocked",
+      reason: blockReason ?? evidence.reason,
+    };
+  }
+  if (failures.length > 0) {
+    const unmeasured = failures.filter(
+      (measurement) => measurement.thresholdOutcome === "not-measured",
+    );
+    return {
+      failures: failures.length,
+      outcome: "failed",
+      reason:
+        unmeasured.length > 0
+          ? `${unmeasured.map((measurement) => measurement.workloadId).join(", ")} did not produce required threshold measurements`
+          : `${failures.map((measurement) => measurement.workloadId).join(", ")} exceeded a named threshold`,
+    };
+  }
+  return {
+    failures: 0,
+    outcome: "passed",
+    reason: "all named thresholds passed on the dedicated timing-gated environment",
+  };
+}
+
+function isNamedPerformanceWorkload(
+  value: string,
+  baselines: Readonly<Record<NamedPerformanceWorkload, NamedPerformanceThreshold>>,
+): value is NamedPerformanceWorkload {
+  return Object.keys(baselines).some((workload) => workload === value);
+}
+
+function isThresholdField(value: string): value is NamedPerformanceThresholdField {
+  return NAMED_PERFORMANCE_THRESHOLD_FIELDS.some((field) => field === value);
+}

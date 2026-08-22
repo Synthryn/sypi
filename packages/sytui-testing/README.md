@@ -53,12 +53,28 @@ and `lazySourceAccess: "materialized-range"`; source access counts prove that
 the 10,000 logical rows are not eagerly materialized. Timing and memory remain
 diagnostic rather than release gates.
 
-The named TypeScript workload matrix also records whether each sample is within
-its initial p95/queue-shape comparison threshold. An `over-threshold` result is
-visible diagnostic evidence, not a release failure: `thresholdsEnforced` stays
-false until a dedicated host supplies the physical timing evidence required by
-the roadmap. This prevents a slow local run from being reported as an
-unqualified green performance gate.
+The named TypeScript workload matrix reports p95 microseconds, peak RSS, queue
+shape, and idle-frame evidence. An `over-threshold` result is visible diagnostic
+evidence on a normal machine. `thresholdsEnforced` stays false and the report's
+gate is `blocked` until a caller supplies an accepted, timing-gated dedicated
+environment manifest. The gate also requires the host's pinned monotonic clock,
+process resource sampling, and at least 30 samples; injected clocks and missing
+manifests can never produce a green timing claim. Pass `enforceThresholds: true`
+to turn a blocked or failed gate into a `NamedPerformanceFailure`.
+
+The dedicated evidence is a capability receipt, not a way to label local
+measurements as physical results:
+
+```ts
+const report = await runNamedPerformanceBenchmarks({
+  dedicatedEvidence: { manifest, environmentId: "linux-x64-dedicated" },
+  enforceThresholds: true,
+});
+```
+
+The manifest must be hash-valid, available, dedicated, timing-gated, and free
+of unresolved limitations. Local runs should omit it and retain their fast
+diagnostic mode.
 
 P3-08 adds bounded diagnostics without adding terminal ownership. `minimizeScenario`
 uses a deterministic failure predicate and a hard evaluation/pass budget to

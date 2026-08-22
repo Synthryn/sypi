@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { NAMED_PERFORMANCE_WORKLOADS, runNamedPerformanceBenchmarks } from "../src/index.ts";
+import { sha256Text } from "@sytui/spec";
+import {
+  assertNamedPerformanceGate,
+  createDedicatedEnvironmentManifest,
+  MIN_TIMING_SAMPLES,
+  NAMED_PERFORMANCE_WORKLOADS,
+  runNamedPerformanceBenchmarks,
+} from "../src/index.ts";
 
 function stepClock(): () => number {
   let now = 0;
@@ -8,6 +15,52 @@ function stepClock(): () => number {
     now += 1;
     return now;
   };
+}
+
+function dedicatedEvidence() {
+  const routeHash = sha256Text("named-performance-test-route");
+  const artifactHash = sha256Text("named-performance-test-artifact");
+  const environmentId = "linux-x64-dedicated-test";
+  const manifest = createDedicatedEnvironmentManifest(
+    [
+      {
+        availability: "available",
+        allocator: "test allocator",
+        dedicatedHost: true,
+        environment: {
+          architecture: "x64",
+          artifactHash,
+          clock: "dedicated monotonic test clock",
+          compiler: "TypeScript native-free reference",
+          cpu: "test cpu",
+          environmentId,
+          memoryBytes: 16_777_216,
+          os: "linux test",
+          powerPolicy: "test power policy",
+          routeHash,
+          runtime: "Node test",
+        },
+        limitations: [],
+        nextCommand: null,
+        route: { routeHash, routeId: "dedicated-test", topology: "dedicated host" },
+        timingGate: true,
+        thermalPolicy: "test thermal policy",
+        clockMetadata: {
+          resolutionMicros: 1,
+        },
+      },
+    ],
+    {
+      availability: "unavailable",
+      correctness: "unavailable",
+      limitations: ["not used by this test"],
+      nextCommand: "node test",
+      performance: "unavailable",
+      platform: "windows-x64",
+      source: "hermetic test capability probe",
+    },
+  );
+  return { environmentId, manifest };
 }
 
 describe("named TypeScript performance measurements", () => {
@@ -38,7 +91,7 @@ describe("named TypeScript performance measurements", () => {
       expect(measurement.p95Micros).toBeGreaterThanOrEqual(measurement.p50Micros);
       expect(measurement.p99Micros).toBeGreaterThanOrEqual(measurement.p95Micros);
       expect(measurement.maxMicros).toBeGreaterThanOrEqual(measurement.p99Micros);
-      expect(measurement.thresholdOutcome).toBe("within-threshold");
+      expect(measurement.thresholdOutcome).toBe("not-measured");
       expect(measurement.cpuMicros).toBe(0);
       expect(measurement.rssBytes).toBe(0);
     }
@@ -76,6 +129,47 @@ describe("named TypeScript performance measurements", () => {
       thresholdOutcome: "over-threshold",
     });
   });
+
+  it("blocks the threshold gate when dedicated evidence is absent", async () => {
+    const report = await runNamedPerformanceBenchmarks({
+      sampleResources: false,
+      samples: 1,
+      warmup: 0,
+      workloads: ["idle"],
+    });
+
+    expect(report).toMatchObject({
+      dedicatedHost: false,
+      gate: {
+        outcome: "blocked",
+        reason: "dedicated timing-gated environment evidence is required",
+      },
+      thresholdsEnforced: false,
+      timing: { status: "diagnostic" },
+    });
+    expect(() => assertNamedPerformanceGate(report)).toThrow("named performance gate blocked");
+  });
+
+  it("fails a dedicated gate on an observed RSS threshold", async () => {
+    const report = await runNamedPerformanceBenchmarks({
+      dedicatedEvidence: dedicatedEvidence(),
+      samples: MIN_TIMING_SAMPLES,
+      thresholds: { idle: { rssBytes: 0 } },
+      warmup: 0,
+      workloads: ["idle"],
+    });
+    const measurement = report.measurements[0];
+
+    expect(report).toMatchObject({
+      dedicatedHost: true,
+      gate: { failures: 1, outcome: "failed" },
+      thresholdsEnforced: true,
+      timing: { status: "enforced", source: "dedicated-monotonic-clock" },
+    });
+    expect(measurement?.rssBytes).toBeGreaterThan(0);
+    expect(measurement?.thresholdOutcome).toBe("over-threshold");
+    expect(() => assertNamedPerformanceGate(report)).toThrow("named performance gate failed");
+  }, 30_000);
 
   it("proves bounded parser remainder and partial writer progress", async () => {
     const options = {

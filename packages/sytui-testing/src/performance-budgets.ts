@@ -11,7 +11,21 @@ import { performance } from "node:perf_hooks";
 import { sha256Text, serializeCanonicalJson, type JsonObject, type JsonValue } from "@sytui/spec";
 import { Markdown, MarkdownController } from "@sytui/ui";
 
+import {
+  NamedPerformanceFailure,
+  namedPerformanceGateBlockReason,
+  namedPerformanceGateReady,
+  normalizeNamedPerformanceThresholds,
+  resolveNamedPerformanceEvidence,
+  summarizeNamedPerformanceGate,
+} from "./performance-budgets-gate.ts";
+import {
+  MIN_TIMING_SAMPLES,
+  type DedicatedEnvironmentManifest,
+} from "./dedicated-benchmarks-types.ts";
 import { runRenderBudgetDiagnostics } from "./render-budgets.ts";
+
+export { NamedPerformanceFailure } from "./performance-budgets-gate.ts";
 
 export const NAMED_PERFORMANCE_WORKLOADS = Object.freeze([
   "idle",
@@ -26,24 +40,37 @@ export type NamedPerformanceWorkload = (typeof NAMED_PERFORMANCE_WORKLOADS)[numb
 
 export interface NamedPerformanceThreshold {
   readonly p95Micros?: number;
+  readonly rssBytes?: number;
   readonly queuePeak?: number;
+  readonly idleFrames?: number;
 }
 
-export type NamedPerformanceThresholdOutcome = "within-threshold" | "over-threshold";
+export type NamedPerformanceThresholdOutcome =
+  | "within-threshold"
+  | "over-threshold"
+  | "not-measured";
+
+export type NamedPerformanceGateOutcome = "blocked" | "passed" | "failed";
+
+export interface NamedPerformanceDedicatedEvidence {
+  readonly manifest: DedicatedEnvironmentManifest;
+  readonly environmentId: string;
+}
 
 /**
  * Initial product targets from the TypeScript performance section. They are
- * reported for comparison only; local machines do not enforce these values.
+ * reported for comparison on local machines and enforced only with a
+ * timing-gated dedicated environment.
  */
 export const NAMED_PERFORMANCE_THRESHOLDS: Readonly<
   Record<NamedPerformanceWorkload, NamedPerformanceThreshold>
 > = Object.freeze({
-  editor: Object.freeze({ p95Micros: 8_000 }),
-  idle: Object.freeze({ p95Micros: 500, queuePeak: 0 }),
-  "one-cell": Object.freeze({ p95Micros: 4_000, queuePeak: 0 }),
-  "parser-flood": Object.freeze({ p95Micros: 33_000 }),
-  "partial-writer": Object.freeze({ p95Micros: 33_000, queuePeak: 2 }),
-  stream: Object.freeze({ p95Micros: 33_000 }),
+  editor: Object.freeze({ p95Micros: 8_000, rssBytes: 256 * 1024 * 1024 }),
+  idle: Object.freeze({ idleFrames: 0, p95Micros: 500, queuePeak: 0, rssBytes: 256 * 1024 * 1024 }),
+  "one-cell": Object.freeze({ p95Micros: 4_000, queuePeak: 0, rssBytes: 256 * 1024 * 1024 }),
+  "parser-flood": Object.freeze({ p95Micros: 33_000, rssBytes: 256 * 1024 * 1024 }),
+  "partial-writer": Object.freeze({ p95Micros: 33_000, queuePeak: 2, rssBytes: 256 * 1024 * 1024 }),
+  stream: Object.freeze({ p95Micros: 33_000, rssBytes: 256 * 1024 * 1024 }),
 });
 
 export interface NamedPerformanceMetrics {
@@ -55,6 +82,7 @@ export interface NamedPerformanceMetrics {
   readonly events?: number;
   readonly errors?: number;
   readonly frameCells?: number;
+  readonly idleFrames?: number;
   readonly parserChunks?: number;
   readonly remainderBytes?: number;
   readonly renderPasses?: number;
@@ -68,12 +96,18 @@ export interface NamedPerformanceExecution {
 }
 
 export interface NamedPerformanceOptions {
+  /** A manifest-backed capability receipt; absent receipts never enable a gate. */
+  readonly dedicatedEvidence?: NamedPerformanceDedicatedEvidence;
+  /** Throw when the run cannot produce a passing dedicated gate. */
+  readonly enforceThresholds?: boolean;
   readonly workloads?: readonly NamedPerformanceWorkload[];
   readonly samples?: number;
   readonly warmup?: number;
+  /** Stricter comparison limits for a diagnostic or dedicated run. */
+  readonly thresholds?: Partial<Record<NamedPerformanceWorkload, NamedPerformanceThreshold>>;
   /** Monotonic microseconds; defaults to performance.now for diagnostics. */
   readonly nowMicros?: () => number;
-  /** Process CPU/RSS are diagnostic samples, never release gates. */
+  /** Process CPU/RSS are sampled for diagnostics and dedicated gates. */
   readonly sampleResources?: boolean;
 }
 
@@ -97,22 +131,32 @@ export interface NamedPerformanceMeasurement {
 
 export interface NamedPerformanceReport {
   readonly revision: "0.1";
-  readonly dedicatedHost: false;
-  readonly thresholdsEnforced: false;
+  readonly dedicatedHost: boolean;
+  readonly thresholdsEnforced: boolean;
+  readonly evidence: Readonly<{
+    readonly environmentId: string | null;
+    readonly manifestHash: string | null;
+    readonly status: "absent" | "accepted";
+  }>;
+  readonly gate: Readonly<{
+    readonly failures: number;
+    readonly outcome: NamedPerformanceGateOutcome;
+    readonly reason: string;
+  }>;
   readonly timing: Readonly<{
-    readonly status: "diagnostic";
-    readonly source: "performance.now" | "injected-monotonic-clock";
+    readonly status: "blocked" | "diagnostic" | "enforced";
+    readonly source: "dedicated-monotonic-clock" | "performance.now" | "injected-monotonic-clock";
     readonly resources: "process" | "disabled";
   }>;
   readonly correctnessHash: string;
   readonly measurements: readonly NamedPerformanceMeasurement[];
 }
 
-export class NamedPerformanceFailure extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "NamedPerformanceFailure";
-  }
+export function assertNamedPerformanceGate(report: NamedPerformanceReport): void {
+  if (report.gate.outcome === "passed") return;
+  throw new NamedPerformanceFailure(
+    `named performance gate ${report.gate.outcome}: ${report.gate.reason}`,
+  );
 }
 
 const STREAM_CHUNKS = Object.freeze([
@@ -135,16 +179,34 @@ export async function runNamedPerformanceBenchmarks(
   options: NamedPerformanceOptions = {},
 ): Promise<NamedPerformanceReport> {
   const workloads = normalizeWorkloads(options.workloads);
-  const samples = boundedCount(options.samples ?? 3, "samples", 1, 30);
+  const evidence = resolveNamedPerformanceEvidence(options.dedicatedEvidence);
+  const samples = boundedCount(
+    options.samples ?? (evidence.environment === null ? 3 : MIN_TIMING_SAMPLES),
+    "samples",
+    1,
+    30,
+  );
   const warmup = boundedCount(options.warmup ?? 1, "warmup", 0, 5);
   const resourceSampling = options.sampleResources ?? true;
+  const thresholds = normalizeNamedPerformanceThresholds(
+    options.thresholds,
+    NAMED_PERFORMANCE_THRESHOLDS,
+  );
   const source = options.nowMicros === undefined ? "performance.now" : "injected-monotonic-clock";
   const clock = monotonicClock(options.nowMicros ?? defaultNowMicros);
   const runner = runNamedWorkload;
   const measurements: NamedPerformanceMeasurement[] = [];
   for (const workloadId of workloads) {
     measurements.push(
-      await measureWorkload(workloadId, samples, warmup, runner, clock, resourceSampling),
+      await measureWorkload(
+        workloadId,
+        samples,
+        warmup,
+        runner,
+        clock,
+        resourceSampling,
+        thresholds[workloadId] ?? NAMED_PERFORMANCE_THRESHOLDS[workloadId],
+      ),
     );
   }
   const correctnessHash = sha256Text(
@@ -157,18 +219,45 @@ export async function runNamedPerformanceBenchmarks(
       })),
     ),
   );
-  return Object.freeze({
+  const thresholdFailures = measurements.filter(
+    (measurement) => measurement.thresholdOutcome !== "within-threshold",
+  );
+  const gateReady = namedPerformanceGateReady(
+    evidence.environment,
+    options,
+    samples,
+    resourceSampling,
+  );
+  const gate = summarizeNamedPerformanceGate(
+    evidence,
+    gateReady,
+    thresholdFailures,
+    namedPerformanceGateBlockReason(evidence.environment, options, samples, resourceSampling),
+  );
+  const report = Object.freeze({
     correctnessHash,
-    dedicatedHost: false as const,
+    dedicatedHost: gateReady,
+    evidence: Object.freeze({
+      environmentId: evidence.environment?.environmentId ?? null,
+      manifestHash: evidence.manifestHash,
+      status: evidence.status,
+    }),
+    gate: Object.freeze(gate),
     measurements: Object.freeze(measurements),
     revision: "0.1" as const,
-    thresholdsEnforced: false as const,
+    thresholdsEnforced: gateReady,
     timing: Object.freeze({
       resources: resourceSampling ? ("process" as const) : ("disabled" as const),
-      source,
-      status: "diagnostic" as const,
+      source: gateReady ? "dedicated-monotonic-clock" : source,
+      status: gateReady
+        ? ("enforced" as const)
+        : evidence.environment === null
+          ? ("diagnostic" as const)
+          : ("blocked" as const),
     }),
   });
+  if (options.enforceThresholds === true) assertNamedPerformanceGate(report);
+  return report;
 }
 
 async function measureWorkload(
@@ -178,6 +267,7 @@ async function measureWorkload(
   runner: PerformanceRunner,
   nowMicros: PerformanceClock,
   sampleResources: boolean,
+  threshold: NamedPerformanceThreshold,
 ): Promise<NamedPerformanceMeasurement> {
   for (let index = 0; index < warmup; index += 1) {
     await runWorkload(workloadId, runner, nowMicros);
@@ -230,11 +320,14 @@ async function measureWorkload(
     queuePeak,
     rssBytes,
     samplesMicros: samplesValue,
-    threshold: NAMED_PERFORMANCE_THRESHOLDS[workloadId],
+    threshold,
     thresholdOutcome: thresholdOutcome(
-      NAMED_PERFORMANCE_THRESHOLDS[workloadId],
+      threshold,
       percentile(samplesValue, 0.95),
       queuePeak,
+      metrics,
+      sampleResources,
+      rssBytes,
     ),
     variant,
     workloadId,
@@ -282,8 +375,8 @@ async function runNamedWorkload(
 
 function runIdle(): NamedPerformanceExecution {
   return {
-    correctness: { invalidation: false, operations: 1 },
-    metrics: { bytes: 0, operations: 1, queuePeak: 0 },
+    correctness: { idleFrames: 0, invalidation: false, operations: 1 },
+    metrics: { bytes: 0, idleFrames: 0, operations: 1, queuePeak: 0 },
     variant: "idle-no-invalidation",
   };
 }
@@ -574,12 +667,23 @@ function thresholdOutcome(
   threshold: NamedPerformanceThreshold,
   p95Micros: number,
   queuePeak: number,
+  metrics: NamedPerformanceMetrics,
+  sampleResources: boolean,
+  rssBytes: number,
 ): NamedPerformanceThresholdOutcome {
   if (threshold.p95Micros !== undefined && p95Micros > threshold.p95Micros) {
     return "over-threshold";
   }
   if (threshold.queuePeak !== undefined && queuePeak > threshold.queuePeak) {
     return "over-threshold";
+  }
+  if (threshold.idleFrames !== undefined) {
+    if (metrics.idleFrames === undefined) return "not-measured";
+    if (metrics.idleFrames > threshold.idleFrames) return "over-threshold";
+  }
+  if (threshold.rssBytes !== undefined) {
+    if (!sampleResources) return "not-measured";
+    if (rssBytes > threshold.rssBytes) return "over-threshold";
   }
   return "within-threshold";
 }
@@ -599,6 +703,7 @@ function metricsJson(metrics: NamedPerformanceMetrics): JsonObject {
   if (metrics.events !== undefined) value.events = metrics.events;
   if (metrics.errors !== undefined) value.errors = metrics.errors;
   if (metrics.frameCells !== undefined) value.frameCells = metrics.frameCells;
+  if (metrics.idleFrames !== undefined) value.idleFrames = metrics.idleFrames;
   if (metrics.parserChunks !== undefined) value.parserChunks = metrics.parserChunks;
   if (metrics.remainderBytes !== undefined) value.remainderBytes = metrics.remainderBytes;
   if (metrics.renderPasses !== undefined) value.renderPasses = metrics.renderPasses;
