@@ -303,6 +303,12 @@ describe("independent SyTUI second consumer", () => {
     const consumer = createPublicDashboardConsumer();
     const calls: UIActionContext[] = [];
     const handlerState = { activations: 0, dialogOpen: false };
+    let firstOpenStarted = false;
+    let firstOpenFinished = false;
+    let releaseFirstOpen: (() => void) | undefined;
+    const firstOpenGate = new Promise<void>((resolve) => {
+      releaseFirstOpen = resolve;
+    });
     const source: AppSource<ReturnType<typeof consumer.source.getSnapshot>> = {
       getSnapshot: () => consumer.source.getSnapshot(),
       subscribe: (listener) => consumer.source.subscribe(listener),
@@ -331,9 +337,12 @@ describe("independent SyTUI second consumer", () => {
         noColor: false,
       },
       actions: {
-        "dialog.open": (context) => {
+        "dialog.open": async (context) => {
           calls.push(context);
           handlerState.activations += 1;
+          firstOpenStarted = true;
+          await firstOpenGate;
+          firstOpenFinished = true;
           handlerState.dialogOpen = requireSuccess(
             consumer.controllers.dialog.open("public-action"),
           ).open;
@@ -349,21 +358,36 @@ describe("independent SyTUI second consumer", () => {
     await app.start();
     let artifacts = requireDefined(app.interaction.artifacts);
     const openButton = requireDefined(targetRegion(artifacts.hitRegions, 902n));
-    for (const action of ["press", "release"] as const) {
-      const pointer = await app.interaction.dispatchAsync({
-        type: "mouse",
-        action,
-        button: "primary",
-        column: openButton.rect.column,
-        row: openButton.rect.row,
-        delta: 0,
-        modifiers: [],
-        routeGeneration: "1",
-      });
-      expect(pointer.ok).toBe(true);
-    }
+    const pointerPress = await app.interaction.dispatchAsync({
+      type: "mouse",
+      action: "press",
+      button: "primary",
+      column: openButton.rect.column,
+      row: openButton.rect.row,
+      delta: 0,
+      modifiers: [],
+      routeGeneration: "1",
+    });
+    expect(pointerPress.ok).toBe(true);
+    const pointerRelease = app.interaction.dispatchAsync({
+      type: "mouse",
+      action: "release",
+      button: "primary",
+      column: openButton.rect.column,
+      row: openButton.rect.row,
+      delta: 0,
+      modifiers: [],
+      routeGeneration: "1",
+    });
+    await Promise.resolve();
+    expect(firstOpenStarted).toBe(true);
+    expect(firstOpenFinished).toBe(false);
+    expect(handlerState.dialogOpen).toBe(false);
+    requireDefined(releaseFirstOpen)();
+    expect((await pointerRelease).ok).toBe(true);
     await app.whenIdle();
     expect(handlerState).toMatchObject({ activations: 1, dialogOpen: true });
+    expect(firstOpenFinished).toBe(true);
     expect(calls.map((context) => context.inputRoute)).toEqual(["pointer"]);
     expect(consumer.snapshot().dialog.open).toBe(true);
 
@@ -397,6 +421,49 @@ describe("independent SyTUI second consumer", () => {
     expect(consumer.snapshot().dialog.open).toBe(true);
 
     await app.close();
+  });
+
+  it("lowers the public frame for ASCII and no-color terminals", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const source: AppSource<null> = {
+      getSnapshot: () => null,
+      subscribe: () => () => undefined,
+      render: () => Text({ glyph: "border", text: "─", tone: "accent" }),
+    };
+    const app = createApp({
+      environment: {
+        inputIsTTY: true,
+        noColor: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+      input,
+      output,
+      profile: { kind: "ansi", noColor: true },
+      resourceProfile,
+      styleEnvironment: {
+        ascii: true,
+        colorDepth: "monochrome",
+        noColor: true,
+      },
+      source,
+    });
+
+    const started = await app.start();
+    expect(started.framesWritten).toBe(1);
+    const rawOutput = new TextDecoder().decode(Uint8Array.from(output.bytes));
+    const sgr = new RegExp(`${String.fromCodePoint(0x1b)}\\[[0-9;]*m`, "u");
+    const sgrMatches = [...rawOutput.matchAll(new RegExp(sgr.source, "gu"))].map(
+      ([match]) => match,
+    );
+    expect([...new Set(sgrMatches)]).toEqual([`${String.fromCodePoint(0x1b)}[0m`]);
+    expect(visibleOutput(output.bytes)).toBe("-");
+
+    await app.close();
+    expect(input.rawCalls).toEqual([true, false]);
   });
 
   it("keeps the public dashboard responsive across bounded live resizes", async () => {
