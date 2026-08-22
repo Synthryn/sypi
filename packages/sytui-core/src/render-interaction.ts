@@ -50,6 +50,7 @@ export function buildInteractionArtifacts(
   const modalFocus: bigint[] = [];
   const hitRegions: HitRegion[] = [];
   let hasModalLayer = false;
+  const parents = mapNodeParentsFromNodes(nodes);
   for (const placement of layout.placements) {
     const node = nodes.get(placement.id);
     if (node === undefined || !placement.visible || placement.clippedRect === null) continue;
@@ -57,6 +58,9 @@ export function buildInteractionArtifacts(
     if (layer === "modal") hasModalLayer = true;
     const targetId = parseDecimalId(node.id);
     const hitOwner = hitOwners.get(node.id) ?? null;
+    if (hitOwner !== null && !isDeclaredHitOwner(node.id, hitOwner, parents)) {
+      throw new Error(`hit owner ${hitOwner} is not an ancestor of target ${node.id}`);
+    }
     const blocksBackground =
       layer === "modal" &&
       placement.isOverlay &&
@@ -114,6 +118,34 @@ export function buildInteractionArtifacts(
     focusScopes: Object.freeze(scopes),
     hitRegions: Object.freeze(hitRegions),
   });
+}
+
+function mapNodeParentsFromNodes(
+  nodes: ReadonlyMap<string, SceneNode>,
+): ReadonlyMap<string, string> {
+  const parents = new Map<string, string>();
+  for (const node of nodes.values()) {
+    for (const childId of node.children) {
+      if (!parents.has(childId)) parents.set(childId, node.id);
+    }
+  }
+  return parents;
+}
+
+function isDeclaredHitOwner(
+  targetId: string,
+  ownerId: string,
+  parents: ReadonlyMap<string, string>,
+): boolean {
+  const seen = new Set<string>();
+  let current: string | undefined = targetId;
+  while (current !== undefined) {
+    if (current === ownerId) return true;
+    if (seen.has(current)) throw new Error(`scene parent cycle at ${current}`);
+    seen.add(current);
+    current = parents.get(current);
+  }
+  return false;
 }
 
 function interactionRect(

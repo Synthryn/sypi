@@ -332,7 +332,43 @@ function validateArtifactReferences(
       );
     }
   }
+  return validateHitOwnership(artifacts.hitRegions, parents);
+}
+
+function validateHitOwnership(
+  regions: readonly HitRegion[],
+  parents: ReadonlyMap<string, bigint | null>,
+): InteractionResult<boolean> {
+  for (const region of regions) {
+    if (isDeclaredOwner(region.targetId, region.ownerId, parents)) continue;
+    return failure(
+      artifactError(
+        "interaction-hit-test-invalid",
+        "interaction.artifacts.hit-regions",
+        ["hit owners that are the target or one of its admitted ancestors"],
+        [region.targetId.toString(10), region.ownerId.toString(10)],
+        "derive each hit owner from the target parent ancestry",
+      ),
+    );
+  }
   return success(true);
+}
+
+function isDeclaredOwner(
+  targetId: bigint,
+  ownerId: bigint,
+  parents: ReadonlyMap<string, bigint | null>,
+): boolean {
+  const seen = new Set<string>();
+  let current: bigint | null = targetId;
+  while (current !== null) {
+    const key = current.toString(10);
+    if (current === ownerId) return true;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    current = parents.get(key) ?? null;
+  }
+  return false;
 }
 
 export function artifactError(

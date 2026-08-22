@@ -763,6 +763,49 @@ describe("SyTUI input interaction host", () => {
     expect(focus.state.focusedNodeId).toBe(20n);
   });
 
+  it("rejects a lower modal target paired with an active upper owner", () => {
+    const { host, invocations, listenerCounts } = nestedModalMouseFixture();
+    expect(
+      host.replaceArtifacts({
+        hitRegions: [
+          {
+            targetId: 11n,
+            ownerId: 20n,
+            rect: { column: 0, row: 0, width: 3, height: 2 },
+            layer: "modal",
+            paintOrder: 4,
+            visible: true,
+            pointerEvents: "auto",
+          },
+        ],
+      }),
+    ).toEqual({ ok: true, value: true });
+
+    expect(host.dispatchBatch(mouseClick("primary", 1))).toMatchObject([
+      { ok: true, value: { targetId: null, pointer: { targetId: null } } },
+      { ok: true, value: { targetId: null, command: null } },
+    ]);
+    expect(invocations).toEqual([]);
+    expect(listenerCounts.get(11n)).toBe(0);
+  });
+
+  it("rejects pointer capture of a lower modal target while an upper modal is active", () => {
+    const { host, listenerCounts } = nestedModalMouseFixture();
+    expect(host.dispatch(firstEvent(parse(`${escape}[<0;10;1M`)))).toMatchObject({
+      ok: true,
+      value: { targetId: 21n, pointer: { captured: false } },
+    });
+    expect(host.capturePointer(11n)).toMatchObject({
+      ok: false,
+      error: { operation: "interaction.pointer.capture" },
+    });
+    expect(host.dispatch(firstEvent(parse(`${escape}[<32;4;1M`)))).toMatchObject({
+      ok: true,
+      value: { targetId: null, pointer: { captured: false } },
+    });
+    expect(listenerCounts.get(11n)).toBe(0);
+  });
+
   it("keeps a captured top-modal pointer alive until the modal closes", () => {
     const { focus, host, listenerCounts } = nestedModalMouseFixture();
     expect(host.dispatch(firstEvent(parse(`${escape}[<0;7;1M`)))).toMatchObject({
@@ -1206,5 +1249,78 @@ describe("SyTUI input interaction host", () => {
         ],
       }),
     ).toMatchObject({ ok: false, error: { code: "interaction-limit-exceeded" } });
+  });
+
+  it("rejects reversed hit ownership during complete artifact admission", () => {
+    const host = new InputInteractionHost({
+      commands: new CommandRegistry(),
+      dispatcher: new EventDispatcher(),
+      focus: new FocusManager(),
+      hitTester: new HitTester(),
+    });
+    const invalid: InputInteractionArtifactSnapshot = {
+      accessibility: accessibilityFixture(),
+      bindings: [],
+      focusOrder: [],
+      focusScopes: [
+        { id: "root", nodeIds: [] },
+        { id: "lower", nodeIds: [10n], modal: true, parentId: "root" },
+        { id: "upper", nodeIds: [20n], modal: true, parentId: "lower" },
+      ],
+      hitRegions: [
+        {
+          targetId: 11n,
+          ownerId: 20n,
+          rect: { column: 0, row: 0, width: 3, height: 2 },
+          layer: "modal",
+          paintOrder: 0,
+          visible: true,
+          pointerEvents: "auto",
+        },
+      ],
+      parents: [
+        { childId: 10n, parentId: null },
+        { childId: 11n, parentId: 10n },
+        { childId: 20n, parentId: 10n },
+      ],
+      sceneRevision: "1",
+      sessionGeneration: "1",
+      targets: [
+        {
+          nodeId: 10n,
+          parentId: null,
+          layer: "modal",
+          visible: true,
+          pointerEvents: "auto",
+          focusable: true,
+          disabled: false,
+        },
+        {
+          nodeId: 11n,
+          parentId: 10n,
+          layer: "modal",
+          visible: true,
+          pointerEvents: "auto",
+          focusable: false,
+          disabled: false,
+        },
+        {
+          nodeId: 20n,
+          parentId: 10n,
+          layer: "modal",
+          visible: true,
+          pointerEvents: "auto",
+          focusable: true,
+          disabled: false,
+        },
+      ],
+    };
+    expect(host.prepareArtifacts(invalid)).toMatchObject({
+      ok: false,
+      error: {
+        code: "interaction-hit-test-invalid",
+        operation: "interaction.artifacts.hit-regions",
+      },
+    });
   });
 });

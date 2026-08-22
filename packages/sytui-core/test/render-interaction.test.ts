@@ -171,4 +171,27 @@ describe("render interaction focus scopes", () => {
       expect.objectContaining({ ownerId: 2n, pointerEvents: "auto", targetId: 2n }),
     );
   });
+
+  it("fails closed when a render hit owner is not target ancestry", () => {
+    const parent = { ...node("1"), children: ["2"] };
+    const nodes = new Map<string, SceneNode>([
+      ["1", parent],
+      ["2", node("2")],
+    ]);
+
+    expect(() =>
+      buildInteractionArtifacts(
+        layout,
+        nodes,
+        new Map([
+          ["1", "content" as const],
+          ["2", "content" as const],
+        ]),
+        new Map([
+          ["1", "2"],
+          ["2", null],
+        ]),
+      ),
+    ).toThrow("hit owner 2 is not an ancestor of target 1");
+  });
 });
