@@ -1,81 +1,39 @@
 #!/usr/bin/env node
 
 import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
+import {
+  ADAPTER_CONDITIONS,
+  ADAPTER_PACKAGE_NAMES,
+  CORE_PUBLIC_PACKAGE_NAMES,
+  PUBLIC_PACKAGE_NAMES,
+  REQUIRED_PUBLIC_IMPORTS,
+  assertPackageInventory,
+  assertPackedEntryMetadata,
+  assertRuntimeDependencyGraph,
+  copyPeerPackageTree,
+  packageBuildOrder,
+  packageEntries,
+  packageRuntimeClosure,
+  readPackedMetadata,
+} from "./pack-smoke-support.mjs";
 
-const ROOT = resolve(import.meta.dirname, "../..");
-const PACKAGES_ROOT = join(ROOT, "packages");
 const NPM_COMMAND = process.platform === "win32" ? "npm.cmd" : "npm";
 export const PACK_SMOKE_COMMAND_TIMEOUT_MS = 120_000;
 
-export const PUBLIC_PACKAGE_NAMES = Object.freeze([
-  "@sytui/spec",
-  "@sytui/core",
-  "@sytui/controllers",
-  "@sytui/jsx",
-  "@sytui/primitives",
-  "@sytui/host-node",
-  "@sytui/ui",
-  "sytui",
-]);
-
-export const REQUIRED_PUBLIC_IMPORTS = Object.freeze([
-  "@sytui/spec",
-  "@sytui/core",
-  "@sytui/ui",
-  "sytui",
-]);
-
-function packageEntries() {
-  const entries = new Map();
-  for (const entry of readdirSync(PACKAGES_ROOT, { withFileTypes: true })) {
-    if (!entry.isDirectory() || (entry.name !== "sytui" && !entry.name.startsWith("sytui-"))) {
-      continue;
-    }
-    const directory = join(PACKAGES_ROOT, entry.name);
-    const manifestPath = join(directory, "package.json");
-    if (!existsSync(manifestPath)) continue;
-    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-    if (typeof manifest.name !== "string")
-      throw new Error(`missing package name in ${manifestPath}`);
-    entries.set(manifest.name, { directory, manifest });
-  }
-  return entries;
-}
-
-export function packageBuildOrder(packageNames = PUBLIC_PACKAGE_NAMES, entries = packageEntries()) {
-  const visiting = new Set();
-  const visited = new Set();
-  const order = [];
-
-  function visit(name) {
-    if (visited.has(name)) return;
-    const entry = entries.get(name);
-    if (entry === undefined) throw new Error(`missing local SyTUI package ${name}`);
-    if (visiting.has(name)) throw new Error(`SyTUI package dependency cycle at ${name}`);
-    visiting.add(name);
-    for (const dependency of Object.keys(entry.manifest.dependencies ?? {})) {
-      if (entries.has(dependency)) visit(dependency);
-    }
-    visiting.delete(name);
-    visited.add(name);
-    order.push(name);
-  }
-
-  for (const name of packageNames) visit(name);
-  return order;
-}
+export {
+  ADAPTER_PACKAGE_NAMES,
+  CORE_PUBLIC_PACKAGE_NAMES,
+  PUBLIC_PACKAGE_NAMES,
+  REQUIRED_PUBLIC_IMPORTS,
+  assertPackageInventory,
+  assertRuntimeDependencyGraph,
+  packageBuildOrder,
+  packageRuntimeClosure,
+} from "./pack-smoke-support.mjs";
 
 function createTemporaryDirectory() {
   const candidates =
@@ -128,32 +86,32 @@ function runCommand(command, args, options) {
   return result.stdout;
 }
 
-function packPackage(entry, destination, environment) {
+function packDirectory(directory, name, destination, environment) {
   const output = runCommand(
     NPM_COMMAND,
     ["pack", "--ignore-scripts", "--pack-destination", destination, "--json", "--loglevel=error"],
-    { cwd: entry.directory, env: environment, label: `packing ${entry.manifest.name}` },
+    { cwd: directory, env: environment, label: `packing ${name}` },
   );
   let records;
   try {
     records = JSON.parse(output);
   } catch (error) {
-    throw new Error(`packing ${entry.manifest.name} returned invalid npm metadata`, {
-      cause: error,
-    });
+    throw new Error(`packing ${name} returned invalid npm metadata`, { cause: error });
   }
   const filename = records[0]?.filename;
-  if (typeof filename !== "string")
-    throw new Error(`packing ${entry.manifest.name} returned no tarball`);
+  if (typeof filename !== "string") throw new Error(`packing ${name} returned no tarball`);
   const tarball = join(destination, filename);
-  if (!existsSync(tarball))
-    throw new Error(`packing ${entry.manifest.name} did not create ${filename}`);
+  if (!existsSync(tarball)) throw new Error(`packing ${name} did not create ${filename}`);
   return tarball;
 }
 
-function consumerProbeSource() {
-  const imports = JSON.stringify(PUBLIC_PACKAGE_NAMES);
-  const requiredImports = JSON.stringify(REQUIRED_PUBLIC_IMPORTS);
+function packPackage(entry, destination, environment) {
+  return packDirectory(entry.directory, entry.manifest.name, destination, environment);
+}
+
+function consumerProbeSource(packageNames, requiredNames, fixtureName) {
+  const imports = JSON.stringify(packageNames);
+  const requiredImports = JSON.stringify(requiredNames);
   return `
 const packageNames = ${imports};
 const requiredNames = new Set(${requiredImports});
@@ -181,18 +139,19 @@ for (const packageName of packageNames) {
   }
 }
 
-process.stdout.write(\`sytui-pack: \${packageNames.length} public roots and private subpaths verified\\n\`);
+process.stdout.write(\`sytui-pack: ${fixtureName}: \${packageNames.length} public roots and private subpaths verified\\n\`);
 `;
 }
 
-function writeConsumer(directory, tarballs) {
+function writeConsumer(directory, packageNames, tarballs, options) {
   const dependencies = Object.fromEntries(
-    PUBLIC_PACKAGE_NAMES.map((name) => {
+    (options.dependencyNames ?? packageNames).map((name) => {
       const tarball = tarballs.get(name);
       if (tarball === undefined) throw new Error(`missing packed tarball for ${name}`);
       return [name, `file:${tarball}`];
     }),
   );
+  const peerDependencies = options.peerDependencies ?? {};
   writeFileSync(
     join(directory, "package.json"),
     `${JSON.stringify(
@@ -202,23 +161,58 @@ function writeConsumer(directory, tarballs) {
         private: true,
         type: "module",
         dependencies,
+        ...(Object.keys(peerDependencies).length === 0 ? {} : { peerDependencies }),
       },
       null,
       2,
     )}\n`,
   );
-  writeFileSync(join(directory, "verify.mjs"), consumerProbeSource());
+  writeFileSync(
+    join(directory, "verify.mjs"),
+    consumerProbeSource(packageNames, options.requiredImports ?? packageNames, options.name),
+  );
+}
+
+function installConsumer(directory, environment, name) {
+  runCommand(
+    NPM_COMMAND,
+    [
+      "install",
+      "--offline",
+      "--ignore-scripts",
+      "--omit=peer",
+      "--legacy-peer-deps",
+      "--no-audit",
+      "--no-fund",
+      "--no-package-lock",
+      "--loglevel=error",
+    ],
+    { cwd: directory, env: environment, label: `installing ${name}` },
+  );
+}
+
+function runConsumer(directory, environment, name, conditions) {
+  const conditionArguments = conditions.flatMap((condition) => ["--conditions", condition]);
+  const probeOutput = runCommand(process.execPath, [...conditionArguments, "verify.mjs"], {
+    cwd: directory,
+    env: environment,
+    label: `running ${name}`,
+  }).trim();
+  process.stdout.write(`${probeOutput}\n`);
 }
 
 export function runPackSmoke() {
   const entries = packageEntries();
+  assertPackageInventory(PUBLIC_PACKAGE_NAMES, entries);
+  assertRuntimeDependencyGraph(PUBLIC_PACKAGE_NAMES, entries);
+  assertRuntimeDependencyGraph(CORE_PUBLIC_PACKAGE_NAMES, entries);
   const buildOrder = packageBuildOrder(PUBLIC_PACKAGE_NAMES, entries);
   const temporaryDirectory = createTemporaryDirectory();
   const cacheDirectory = join(temporaryDirectory, "npm-cache");
-  const packDirectory = join(temporaryDirectory, "packs");
-  const consumerDirectory = join(temporaryDirectory, "consumer");
+  const packsDirectory = join(temporaryDirectory, "packs");
+  const coreConsumerDirectory = join(temporaryDirectory, "core-consumer");
   const userConfigPath = join(temporaryDirectory, "npmrc");
-  for (const directory of [cacheDirectory, packDirectory, consumerDirectory]) {
+  for (const directory of [cacheDirectory, packsDirectory, coreConsumerDirectory]) {
     mkdirSync(directory, { recursive: true });
   }
   writeFileSync(userConfigPath, "# isolated SyTUI pack smoke configuration\n");
@@ -238,29 +232,42 @@ export function runPackSmoke() {
     for (const name of PUBLIC_PACKAGE_NAMES) {
       const entry = entries.get(name);
       if (entry === undefined) throw new Error(`missing package metadata for ${name}`);
-      tarballs.set(name, packPackage(entry, packDirectory, environment));
+      const tarball = packPackage(entry, packsDirectory, environment);
+      tarballs.set(name, tarball);
+      const packedMetadata = readPackedMetadata(tarball, name, environment, runCommand);
+      assertPackedEntryMetadata(name, entry.manifest, packedMetadata);
     }
-    writeConsumer(consumerDirectory, tarballs);
-    runCommand(
-      NPM_COMMAND,
-      [
-        "install",
-        "--offline",
-        "--ignore-scripts",
-        "--omit=peer",
-        "--no-audit",
-        "--no-fund",
-        "--no-package-lock",
-        "--loglevel=error",
-      ],
-      { cwd: consumerDirectory, env: environment, label: "installing packed consumer" },
-    );
-    const probeOutput = runCommand(process.execPath, ["verify.mjs"], {
-      cwd: consumerDirectory,
-      env: environment,
-      label: "running packed consumer",
-    }).trim();
-    process.stdout.write(`${probeOutput}\n`);
+    writeConsumer(coreConsumerDirectory, CORE_PUBLIC_PACKAGE_NAMES, tarballs, {
+      name: "core",
+      requiredImports: REQUIRED_PUBLIC_IMPORTS,
+    });
+    installConsumer(coreConsumerDirectory, environment, "core consumer");
+    runConsumer(coreConsumerDirectory, environment, "core consumer", ["node", "import"]);
+
+    for (const name of ADAPTER_PACKAGE_NAMES) {
+      const entry = entries.get(name);
+      if (entry === undefined) throw new Error(`missing package metadata for ${name}`);
+      const consumerDirectory = join(
+        temporaryDirectory,
+        `${name.replaceAll("/", "-").replaceAll("@", "")}-consumer`,
+      );
+      mkdirSync(consumerDirectory, { recursive: true });
+      const localClosure = packageRuntimeClosure(name, entries);
+      const peerDependencies = entry.manifest.peerDependencies ?? {};
+      writeConsumer(consumerDirectory, localClosure, tarballs, {
+        name,
+        requiredImports: [name],
+        peerDependencies,
+      });
+      installConsumer(consumerDirectory, environment, `${name} adapter consumer`);
+      copyPeerPackageTree([name], entries, consumerDirectory);
+      runConsumer(
+        consumerDirectory,
+        environment,
+        `${name} adapter consumer`,
+        ADAPTER_CONDITIONS[name],
+      );
+    }
     return Object.freeze({ packageNames: PUBLIC_PACKAGE_NAMES, buildOrder });
   } finally {
     rmSync(temporaryDirectory, { recursive: true, force: true });
