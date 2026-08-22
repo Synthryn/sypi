@@ -334,6 +334,22 @@ describe("VirtualizedList", () => {
     },
   );
 
+  it("keeps disabled scroll surfaces inert", () => {
+    const scene = projectSurface(
+      ScrollArea({
+        label: "activity",
+        style: { interaction: { disabled: true } },
+        children: Text({ text: "activity" }),
+      }),
+    );
+    const viewport = scene.nodes.find((node) => node.kind === "ScrollArea");
+
+    expect(viewport?.style.interaction).toMatchObject({ disabled: true, focusable: false });
+    expect(viewport?.bindings).toEqual(
+      expect.arrayContaining([expect.objectContaining({ disabled: true })]),
+    );
+  });
+
   it("keeps high cell offsets exact without unbounded spacer nodes", () => {
     const rowHeight = 2;
     const model = createVirtualizedList({

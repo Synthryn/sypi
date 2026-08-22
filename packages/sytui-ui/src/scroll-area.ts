@@ -10,6 +10,7 @@ import {
 } from "@sytui/jsx";
 import type { VirtualizationController } from "@sytui/controllers";
 import { createActionBinding } from "./actions.ts";
+import { disableBindings } from "./component-helpers.ts";
 
 /** Scene scroll coordinates use the contract's bounded cell dimension. */
 export const MAX_SCROLL_OFFSET = 1_000_000;
@@ -36,7 +37,9 @@ export const ScrollArea = (props: ScrollAreaProps): UIElement => {
     bindings,
     ...rest
   } = props;
+  const disabled = rest.style?.interaction?.disabled === true;
   const row = controller?.snapshot.offset ?? offsetRow;
+  const routedBindings = bindings ?? scrollBindings(scrollCommandId, label);
   return NativeScrollArea(
     cleanProps({
       ...rest,
@@ -44,7 +47,13 @@ export const ScrollArea = (props: ScrollAreaProps): UIElement => {
       offsetColumn: nonNegativeOffset(offsetColumn),
       offsetRow: nonNegativeOffset(row),
       label,
-      style: mergeInteraction(mergeLayout(rest.style, { direction: "column", overflow: "scroll" })),
+      style: mergeInteraction(
+        mergeLayout(rest.style, { direction: "column", overflow: "scroll" }),
+        {
+          disabled,
+          focusable: !disabled,
+        },
+      ),
       semantics: withRole(
         {
           ...rest.semantics,
@@ -53,7 +62,7 @@ export const ScrollArea = (props: ScrollAreaProps): UIElement => {
         "region",
         label,
       ),
-      bindings: bindings ?? scrollBindings(scrollCommandId, label),
+      bindings: disabled ? disableBindings(routedBindings) : routedBindings,
     }),
   );
 };
@@ -80,13 +89,17 @@ function mergeLayout(style: UIStyle | undefined, patch: UILayoutStyle): UIStyle 
   return { ...style, layout: { ...style?.layout, ...patch } };
 }
 
-function mergeInteraction(style: UIStyle): UIStyle {
+function mergeInteraction(
+  style: UIStyle | undefined,
+  patch: Readonly<{ readonly disabled: boolean; readonly focusable: boolean }>,
+): UIStyle {
+  const baseStyle = style ?? {};
   return {
-    ...style,
+    ...baseStyle,
     interaction: {
-      ...style.interaction,
-      focusable: style.interaction?.focusable ?? true,
-      pointerEvents: style.interaction?.pointerEvents ?? "auto",
+      ...baseStyle.interaction,
+      ...patch,
+      pointerEvents: baseStyle.interaction?.pointerEvents ?? "auto",
     },
   };
 }
