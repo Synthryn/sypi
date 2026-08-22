@@ -1,4 +1,5 @@
 import {
+  SYTUI_CORE_REVISION,
   isContractIdentifier,
   isSha256Digest,
   normalizeJsonValue,
@@ -195,7 +196,7 @@ function parseManifest(value: unknown): ComponentHostResult<ComponentManifest> {
     artifactDigest === null ||
     !isSha256Digest(artifactDigest) ||
     contractId !== "sytui.core" ||
-    contractRevision !== "0.2" ||
+    contractRevision !== SYTUI_CORE_REVISION ||
     semanticHash === null ||
     !isSha256Digest(semanticHash) ||
     contributionId === null ||

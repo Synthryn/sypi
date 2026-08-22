@@ -1,4 +1,4 @@
-import type { JsonValue, ResourceProfile } from "@sytui/spec";
+import type { JsonValue, ResourceProfile, SYTUI_CORE_REVISION } from "@sytui/spec";
 
 export const COMPONENT_WORLD_REVISION = "0.1" as const;
 const MAX_ERROR_TEXT = 512;
@@ -62,7 +62,7 @@ export interface ComponentManifest {
   readonly artifactVersion: string;
   readonly artifactDigest: string;
   readonly contractId: "sytui.core";
-  readonly contractRevision: "0.2";
+  readonly contractRevision: typeof SYTUI_CORE_REVISION;
   readonly semanticHash: string;
   readonly contributionId: string;
   readonly installationId: string;

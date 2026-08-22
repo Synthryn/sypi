@@ -1,4 +1,5 @@
 import {
+  SYTUI_CORE_REVISION,
   canonicalizeContractValue,
   contractErrorContext,
   contractFailure,
@@ -183,7 +184,7 @@ export function projectElement(
       });
     }
     const scene = Object.freeze({
-      spec: Object.freeze({ contractId: "sytui.core" as const, revision: "0.2" as const }),
+      spec: Object.freeze({ contractId: "sytui.core" as const, revision: SYTUI_CORE_REVISION }),
       sessionGeneration: String(options.sessionGeneration),
       baseRevision: options.baseRevision === null ? null : String(options.baseRevision),
       revision: String(options.revision),
@@ -707,7 +708,10 @@ function sceneFailure(details: FailureDetails): ContractResult<never> {
     expected: [details.expected],
     received: [details.received],
     remedy: details.remedy,
-    context: contractErrorContext({ contractId: "sytui.core", contractRevision: "0.2" }),
+    context: contractErrorContext({
+      contractId: "sytui.core",
+      contractRevision: SYTUI_CORE_REVISION,
+    }),
   });
 }
 
