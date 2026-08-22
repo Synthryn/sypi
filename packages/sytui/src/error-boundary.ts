@@ -21,7 +21,10 @@ interface InternalTerminalError {
 }
 
 /** Convert host-only failures before they can enter a public app receipt. */
-export function adaptPublicFailure(value: unknown): unknown {
+export function adaptPublicFailure(value: null): null;
+export function adaptPublicFailure(value: unknown): SytuiAppError | AggregateError;
+export function adaptPublicFailure(value: unknown): SytuiAppError | AggregateError | null {
+  if (value === null) return null;
   return adaptFailure(value, new WeakSet<object>(), 0);
 }
 
