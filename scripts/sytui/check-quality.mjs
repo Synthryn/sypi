@@ -5,28 +5,11 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { basename, join, relative, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dirname, "../..");
-const PACKAGE_GRAPH = Object.freeze({
-  sytui: ["@sytui/host-node", "@sytui/jsx"],
-  "sytui-controllers": ["@sytui/core", "@sytui/spec"],
-  "sytui-core": ["@sytui/spec"],
-  "sytui-extension-host": ["@sytui/core", "@sytui/extension-sdk", "@sytui/spec"],
-  "sytui-extension-sdk": ["@sytui/core", "@sytui/spec"],
-  "sytui-host-node": ["@sytui/core", "@sytui/spec"],
-  "sytui-jsx": ["@sytui/controllers", "@sytui/core", "@sytui/spec"],
-  "sytui-primitives": ["@sytui/controllers", "@sytui/core", "@sytui/jsx", "@sytui/spec"],
-  "sytui-react": ["@sytui/core", "@sytui/jsx", "@sytui/spec", "@sytui/vue"],
-  "sytui-spec": [],
-  "sytui-solid": ["@sytui/core", "@sytui/jsx", "@sytui/spec", "@sytui/vue"],
-  "sytui-testing": ["@sytui/controllers", "@sytui/core", "@sytui/jsx", "@sytui/spec"],
-  "sytui-ui": [
-    "@sytui/controllers",
-    "@sytui/core",
-    "@sytui/jsx",
-    "@sytui/primitives",
-    "@sytui/spec",
-  ],
-  "sytui-vue": ["@sytui/core", "@sytui/jsx", "@sytui/spec"],
-});
+const PACKAGE_GRAPHS = JSON.parse(
+  readFileSync(join(import.meta.dirname, "check-quality-graph.json"), "utf8"),
+);
+export const PACKAGE_GRAPH = Object.freeze(PACKAGE_GRAPHS.runtime);
+export const PACKAGE_TEST_GRAPH = Object.freeze(PACKAGE_GRAPHS.test);
 const ROOT_EXCLUSIONS = [
   "packages/sytui",
   "packages/sytui-*",
@@ -532,6 +515,7 @@ function checkPackages(packageFiles, packageScriptFiles, add) {
       );
   }
   for (const [directory, allowedDependencies] of Object.entries(PACKAGE_GRAPH)) {
+    const allowedTestDependencies = PACKAGE_TEST_GRAPH[directory] ?? [];
     const packageFile = packageFiles.find((candidate) => candidate.directory === directory);
     if (packageFile === undefined || !isRecord(packageFile.manifest)) {
       add(
@@ -585,11 +569,8 @@ function checkPackages(packageFiles, packageScriptFiles, add) {
       );
     }
     const runtimeDependencies = objectField(manifest, "dependencies");
-    const allDependencies = {
-      ...runtimeDependencies,
-      ...objectField(manifest, "devDependencies"),
-      ...objectField(manifest, "peerDependencies"),
-    };
+    const devDependencies = objectField(manifest, "devDependencies");
+    const peerDependencies = objectField(manifest, "peerDependencies");
     for (const dependency of Object.keys(runtimeDependencies)) {
       if (!dependency.startsWith("@sytui/"))
         add(
@@ -599,19 +580,15 @@ function checkPackages(packageFiles, packageScriptFiles, add) {
           "use an inward SyTUI package or defer the dependency",
         );
     }
-    for (const [dependency, version] of Object.entries(allDependencies)) {
-      if (
-        dependency.startsWith("@sytui/") &&
-        (!allowedDependencies.includes(dependency) || version !== "0.0.0")
-      ) {
-        add(
-          "SYTUI-EDGE",
-          packageFile.path,
-          `dependency ${dependency} is outside the declared graph or is not pinned to 0.0.0`,
-          "use only allowed exact internal pins",
-        );
-      }
-    }
+    checkInternalEdges(runtimeDependencies, allowedDependencies, "runtime", packageFile.path, add);
+    checkInternalEdges(peerDependencies, allowedDependencies, "runtime", packageFile.path, add);
+    checkInternalEdges(
+      devDependencies,
+      allowedTestDependencies,
+      "test-only",
+      packageFile.path,
+      add,
+    );
     const packageScripts = objectField(manifest, "scripts");
     const packageRoots = ["src", "test"];
     if (packageScriptFiles.some((path) => path.startsWith(`packages/${directory}/scripts/`)))
@@ -641,6 +618,14 @@ function checkPackages(packageFiles, packageScriptFiles, add) {
         );
     }
   }
+}
+
+function checkInternalEdges(dependencies, allowedDependencies, kind, packagePath, add) {
+  Object.entries(dependencies).forEach(([dependency, version]) => {
+    if (!dependency.startsWith("@sytui/")) return;
+    if (allowedDependencies.includes(dependency) && version === "0.0.0") return;
+    add("SYTUI-EDGE", packagePath, `${kind} edge ${dependency} invalid`, "use exact sibling pins");
+  });
 }
 
 function checkNestedPolicy(input, add) {

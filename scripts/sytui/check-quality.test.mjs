@@ -10,6 +10,8 @@ import { test } from "node:test";
 import {
   auditQuality,
   collectQualityInput,
+  PACKAGE_GRAPH,
+  PACKAGE_TEST_GRAPH,
   SYTUI_ORCHESTRATION_BUDGETS,
 } from "./check-quality.mjs";
 
@@ -245,6 +247,75 @@ void test("rejects aggregate package lanes that omit a closed package", () => {
         finding.rule === "SYTUI-PACKAGE-AGGREGATE" &&
         finding.path === "sytui:package:build" &&
         finding.message.includes("sytui"),
+    ),
+  );
+});
+
+void test("keeps the runtime graph separate from exact test-only sibling edges", () => {
+  assert.equal(Object.keys(PACKAGE_GRAPH).length, 14);
+  assert.deepEqual(PACKAGE_GRAPH.sytui, ["@sytui/controllers", "@sytui/host-node", "@sytui/jsx"]);
+  assert.deepEqual(PACKAGE_TEST_GRAPH.sytui, ["@sytui/core", "@sytui/ui"]);
+  assert.deepEqual(PACKAGE_TEST_GRAPH["sytui-testing"], ["@sytui/controllers", "@sytui/jsx"]);
+});
+
+void test("rejects a test-only sibling promoted into runtime dependencies", () => {
+  const packageFile = input.packageFiles.find((file) => file.directory === "sytui");
+  assert.ok(packageFile);
+  const audit = auditQuality({
+    ...input,
+    packageFiles: input.packageFiles.map((file) =>
+      file.directory === "sytui"
+        ? {
+            ...file,
+            manifest: {
+              ...file.manifest,
+              dependencies: {
+                ...file.manifest.dependencies,
+                "@sytui/ui": "0.0.0",
+              },
+            },
+          }
+        : file,
+    ),
+  });
+
+  assert.ok(
+    audit.findings.some(
+      (finding) =>
+        finding.rule === "SYTUI-EDGE" &&
+        finding.path === packageFile.path &&
+        finding.message.includes("runtime edge @sytui/ui"),
+    ),
+  );
+});
+
+void test("rejects an undeclared test-only sibling edge", () => {
+  const packageFile = input.packageFiles.find((file) => file.directory === "sytui");
+  assert.ok(packageFile);
+  const audit = auditQuality({
+    ...input,
+    packageFiles: input.packageFiles.map((file) =>
+      file.directory === "sytui"
+        ? {
+            ...file,
+            manifest: {
+              ...file.manifest,
+              devDependencies: {
+                ...file.manifest.devDependencies,
+                "@sytui/primitives": "0.0.0",
+              },
+            },
+          }
+        : file,
+    ),
+  });
+
+  assert.ok(
+    audit.findings.some(
+      (finding) =>
+        finding.rule === "SYTUI-EDGE" &&
+        finding.path === packageFile.path &&
+        finding.message.includes("test-only edge @sytui/primitives"),
     ),
   );
 });
