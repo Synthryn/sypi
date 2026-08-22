@@ -41,7 +41,7 @@ consumer rather than running a normal registry install:
 export PACK_DIR="$(mktemp -d)"
 for package in \
   sytui-spec sytui-core sytui-controllers sytui-host-node sytui-jsx \
-  sytui-primitives sytui-ui sytui; do
+  sytui-primitives sytui-ui sytui-testing sytui; do
   npm --prefix "$SYPI_ROOT/packages/$package" pack \
     --ignore-scripts --pack-destination "$PACK_DIR" --silent
 done
