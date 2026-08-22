@@ -44,8 +44,23 @@ export interface RenderBudgetExecution {
   readonly variant: string;
   readonly correctness: JsonValue;
   readonly phaseMicros: Readonly<Record<SceneRenderStage, number>>;
+  /** Deterministic shape counters; these are not allocator or wall-time claims. */
+  readonly metrics?: RenderBudgetMetrics;
   /** Coverage describes what a diagnostic rendered; it is not a release claim. */
   readonly coverage?: RenderBudgetCoverage;
+}
+
+/**
+ * Stable render-shape counters for local regression checks.
+ *
+ * These counters describe the work admitted to the reference pipeline. They
+ * intentionally exclude process memory, allocator events, and elapsed time;
+ * those measurements require a dedicated benchmark host.
+ */
+export interface RenderBudgetMetrics extends JsonObject {
+  readonly frameCells: number;
+  readonly maxMaterializedRows: number;
+  readonly renderPasses: number;
 }
 
 /** Scope of the public VirtualList diagnostic. */
@@ -94,6 +109,7 @@ export interface RenderBudgetMeasurement {
   readonly p95Micros: number;
   readonly maxMicros: number;
   readonly phaseMicros: Readonly<Record<SceneRenderStage, number>>;
+  readonly metrics: RenderBudgetMetrics | null;
   readonly correctnessHash: string;
   readonly budget: RenderBudgetLimit | null;
   readonly budgetOutcome: RenderBudgetOutcome;
@@ -180,6 +196,7 @@ export function runRenderBudgetDiagnostics(
       measurements.map((measurement) => ({
         correctnessHash: measurement.correctnessHash,
         coverage: measurement.coverage,
+        metrics: measurement.metrics,
         variant: measurement.variant,
         workloadId: measurement.workloadId,
       })),
@@ -212,6 +229,8 @@ function measureWorkload(
   let correctnessHash: string | undefined;
   let coverage: RenderBudgetCoverage | null = null;
   let coverageHash: string | undefined;
+  let metrics: RenderBudgetMetrics | null = null;
+  let metricsHash: string | undefined;
   let variant = "default";
   for (let index = 0; index < samples; index += 1) {
     const started = nowMicros();
@@ -254,6 +273,17 @@ function measureWorkload(
         `${workloadId} changed coverage across samples`,
       );
     }
+    const currentMetrics = execution.metrics ?? null;
+    const currentMetricsHash = hashJson(currentMetrics);
+    if (metricsHash === undefined) {
+      metricsHash = currentMetricsHash;
+      metrics = currentMetrics;
+    } else if (metricsHash !== currentMetricsHash) {
+      throw new RenderBudgetFailure(
+        "SYTUI_RENDER_BUDGET_CORRECTNESS_MISMATCH",
+        `${workloadId} changed deterministic metrics across samples`,
+      );
+    }
   }
   const p50Micros = percentile(samplesMicros, 0.5);
   const p95Micros = percentile(samplesMicros, 0.95);
@@ -264,6 +294,7 @@ function measureWorkload(
     coverage,
     correctnessHash: correctnessHash ?? hashJson(null),
     maxMicros,
+    metrics: metrics === null ? null : Object.freeze(metrics),
     p50Micros,
     p95Micros,
     phaseMicros: Object.freeze(phases),
@@ -508,6 +539,7 @@ function runVirtualizedRows10k(nowMicros: () => number): RenderBudgetExecution {
   const invalidationReasons: string[] = [];
   const revisions: string[] = [];
   const phases: Record<SceneRenderStage, number> = { ...EMPTY_PHASE_MICROS };
+  let metrics: RenderBudgetMetrics | undefined;
   let maxMaterializedRows = 0;
   let totalMaterializedRows = 0;
 
@@ -517,6 +549,7 @@ function runVirtualizedRows10k(nowMicros: () => number): RenderBudgetExecution {
   ): void => {
     const { execution, window } = frame;
     addPhases(phases, execution.phaseMicros);
+    metrics = addRenderMetrics(metrics, execution.metrics);
     windows.push({ operation, window: execution.correctness });
     operations.push(operation);
     invalidationReasons.push(window.invalidationReason);
@@ -576,6 +609,7 @@ function runVirtualizedRows10k(nowMicros: () => number): RenderBudgetExecution {
       viewportRows: VIRTUALIZED_VIEWPORT_ROWS,
       windowing: "framework-owned" as const,
     }),
+    metrics,
     phaseMicros: Object.freeze(phases),
     variant: "10k-rows-core-virtual-list",
   };
@@ -651,6 +685,11 @@ function renderVirtualListFrame(
         sceneNodes: window.rows.length + 1,
         spans: result.value.frame.spans.length,
       },
+      metrics: {
+        frameCells: result.value.frame.cells.length,
+        maxMaterializedRows: window.rows.length,
+        renderPasses: 1,
+      },
       phaseMicros: sceneMetrics(result.value),
       variant,
     },
@@ -701,6 +740,11 @@ function renderOne(
             spans: result.value.frame.spans.length,
           },
     phaseMicros: sceneMetrics(result.value),
+    metrics: {
+      frameCells: result.value.frame.cells.length,
+      maxMaterializedRows: logicalRows,
+      renderPasses: 1,
+    },
     variant,
   };
 }
@@ -724,6 +768,19 @@ function addPhases(
   for (const phase of RENDER_STAGES) {
     target[phase] = Math.min(Number.MAX_SAFE_INTEGER, target[phase] + source[phase]);
   }
+}
+
+function addRenderMetrics(
+  target: RenderBudgetMetrics | undefined,
+  source: RenderBudgetMetrics | undefined,
+): RenderBudgetMetrics {
+  if (source === undefined) throw new Error("render workload omitted deterministic metrics");
+  if (target === undefined) return source;
+  return Object.freeze({
+    frameCells: Math.min(Number.MAX_SAFE_INTEGER, target.frameCells + source.frameCells),
+    maxMaterializedRows: Math.max(target.maxMaterializedRows, source.maxMaterializedRows),
+    renderPasses: Math.min(Number.MAX_SAFE_INTEGER, target.renderPasses + source.renderPasses),
+  });
 }
 
 function textScene(text: string): SceneSnapshot {

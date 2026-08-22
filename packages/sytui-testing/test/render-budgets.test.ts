@@ -90,6 +90,46 @@ describe("render budget diagnostics", () => {
     });
   });
 
+  it("reports deterministic render-shape metrics without making a timing claim", () => {
+    const options = {
+      environment,
+      nowMicros: stepClock(),
+      samples: 1,
+      warmup: 0,
+      workloads: ["no-op", "one-cell", "rows-1k", "rows-10k"] as const,
+    };
+    const report = runRenderBudgetDiagnostics(options);
+
+    expect(report.timing).toEqual({ status: "diagnostic", source: "injected-monotonic-clock" });
+    expect(report.budgetsEnforced).toBe(false);
+    expect(report.measurements.map((measurement) => measurement.metrics)).toEqual([
+      {
+        frameCells: 80,
+        maxMaterializedRows: 0,
+        renderPasses: 1,
+      },
+      {
+        frameCells: 1,
+        maxMaterializedRows: 1,
+        renderPasses: 1,
+      },
+      {
+        frameCells: 4_800,
+        maxMaterializedRows: 1_000,
+        renderPasses: 1,
+      },
+      {
+        frameCells: 36_800,
+        maxMaterializedRows: 48,
+        renderPasses: 9,
+      },
+    ]);
+    expect(report.measurements.every((measurement) => measurement.metrics !== null)).toBe(true);
+    expect(report.measurements.every((measurement) => Object.isFrozen(measurement.metrics))).toBe(
+      true,
+    );
+  });
+
   it("rejects duplicate workloads and unsafe budget values", () => {
     expect(() =>
       runRenderBudgetDiagnostics({
