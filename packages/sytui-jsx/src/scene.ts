@@ -20,6 +20,7 @@ import {
   type InputCursorSelection,
   type StyleCompiler,
   type StyleEnvironment,
+  type StyleStateSnapshot,
   type StyleTheme,
 } from "@sytui/core";
 
@@ -41,6 +42,8 @@ export interface SceneProjectionOptions {
   /** Optional theme and environment used while lowering JSX style authoring. */
   readonly theme?: StyleTheme;
   readonly styleEnvironment?: StyleEnvironment;
+  /** Stateful recipe predicates derived from the committed interaction artifacts. */
+  readonly styleState?: StyleStateSnapshot;
 }
 
 export interface ProjectedElement {
@@ -64,6 +67,7 @@ interface ProjectionState {
   readonly portalSurfaceIds: Map<string, string>;
   readonly usedSurfaceIds: Set<string>;
   readonly inputSelections: Map<string, InputCursorSelection>;
+  readonly styleState: StyleStateSnapshot | undefined;
 }
 
 const DEFAULT_STYLE: DeclaredStyle = Object.freeze({
@@ -138,6 +142,7 @@ export function projectElementWithMetadata(
       portalSurfaceIds: new Map<string, string>(),
       usedSurfaceIds: new Set<string>(["1"]),
       inputSelections: new Map<string, InputCursorSelection>(),
+      styleState: options.styleState,
     };
     const rootId = walkElement(element, "0", state);
     let mainRootId = rootId;
@@ -226,7 +231,7 @@ function walkElement(element: UIElement, path: string, state: ProjectionState): 
     kind: primitiveKind(element),
     children: Object.freeze([]),
     props,
-    style: declaredStyle(element.props.style, state),
+    style: declaredStyle(element.props.style, id, state),
     semantics: semanticInput(element),
     bindings: actionBindings(element, id, state),
     portalTarget:
@@ -441,9 +446,15 @@ function capitalize(value: string): string {
   return `${value.slice(0, 1).toUpperCase()}${value.slice(1)}`;
 }
 
-function declaredStyle(value: UIPropValue | undefined, state: ProjectionState): DeclaredStyle {
+function declaredStyle(
+  value: UIPropValue | undefined,
+  id: string,
+  state: ProjectionState,
+): DeclaredStyle {
+  const styleState = state.styleState?.states[id];
   return (
-    compileUIStyle(value, state.styleCompiler, state.options.styleEnvironment) ?? DEFAULT_STYLE
+    compileUIStyle(value, state.styleCompiler, state.options.styleEnvironment, styleState) ??
+    DEFAULT_STYLE
   );
 }
 

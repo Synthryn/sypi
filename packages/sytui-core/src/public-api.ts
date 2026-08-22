@@ -223,6 +223,12 @@ export type {
   SceneRenderInteraction,
   SceneRenderParent,
 } from "./render-artifacts.ts";
+export { createStyleStateSnapshot, styleStateForNode } from "./render-state.ts";
+export type {
+  StyleStateInteraction,
+  StyleStateSnapshot,
+  StyleStateSnapshotInput,
+} from "./render-state.ts";
 export {
   compileStyle,
   createStyleCompiler,

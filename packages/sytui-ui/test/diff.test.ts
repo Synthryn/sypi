@@ -1,0 +1,158 @@
+import { describe, expect, it } from "vitest";
+
+import { renderElement, type RenderedElement, type UIElement } from "@sytui/jsx";
+import { Diff, MAX_DIFF_MATERIALIZED, type DiffLineInput } from "../src/index.ts";
+
+const VIEWPORTS = [20, 40, 80, 120] as const;
+const ROWS = 12;
+
+function renderAt(element: UIElement, columns: number): RenderedElement {
+  const rendered = renderElement(element, {
+    sessionGeneration: 1n,
+    revision: 1n,
+    baseRevision: null,
+    viewport: { columns, rows: ROWS },
+  });
+  if (!rendered.ok) throw new Error(rendered.error.code);
+  return rendered.value;
+}
+
+function textOf(element: UIElement): string {
+  const value = element.props.text;
+  return (typeof value === "string" ? value : "") + element.children.map(textOf).join("");
+}
+
+function expectBounded(rendered: RenderedElement, columns: number): void {
+  expect(rendered.cellFrame).toMatchObject({ columns, rows: ROWS });
+  expect(rendered.cellFrame.cells).toHaveLength(columns * ROWS);
+  for (const placement of rendered.result.layout.placements) {
+    const clipped = placement.clippedRect ?? { x: 0, y: 0, width: 0, height: 0 };
+    expect(placement.visible).toBe(placement.clippedRect !== null);
+    expect(clipped.x).toBeGreaterThanOrEqual(0);
+    expect(clipped.y).toBeGreaterThanOrEqual(0);
+    expect(clipped.x + clipped.width).toBeLessThanOrEqual(columns);
+    expect(clipped.y + clipped.height).toBeLessThanOrEqual(ROWS);
+  }
+}
+
+describe("SyTUI Diff surface", () => {
+  it("computes a unified diff from before and after text", () => {
+    const surface = Diff({
+      before: ["same", "old value"],
+      after: ["same", "new value", "added"],
+      columns: 80,
+    });
+
+    expect(surface.props).toMatchObject({
+      label: "diff",
+      semantics: { role: "list", name: "diff", value: "2 additions, 1 deletions, 4 lines" },
+    });
+    expect(surface.children).toHaveLength(4);
+    expect(textOf(surface)).toContain("-old value");
+    expect(textOf(surface)).toContain("+new value");
+    expect(textOf(surface)).toContain("+added");
+    expect(surface.children.every((child) => child.props.semantics?.role === "listitem")).toBe(
+      true,
+    );
+  });
+
+  it("parses a unified patch without treating file headers as additions", () => {
+    const surface = Diff({
+      diff: [
+        "diff --git a/readme.md b/readme.md",
+        "--- a/readme.md",
+        "+++ b/readme.md",
+        "@@ -1,2 +1,3 @@",
+        " unchanged",
+        "-old",
+        "+new",
+        "+another",
+        "\\ No newline at end of file",
+      ].join("\n"),
+    });
+
+    expect(surface.children.map((child) => child.props.label)).toEqual([
+      "meta line",
+      "meta line",
+      "meta line",
+      "hunk line",
+      "context line",
+      "removed line",
+      "added line",
+      "added line",
+      "meta line",
+    ]);
+    expect(textOf(surface)).toContain("+new");
+    expect(surface.children[2]?.props.label).toBe("meta line");
+  });
+
+  it("accepts structured rows, preserves ids, and keeps line numbers bounded", () => {
+    const rows: readonly DiffLineInput[] = [
+      { id: "one", kind: "context", content: "same", oldLine: 10, newLine: 20 },
+      { id: "two", type: "removed", text: "gone" },
+      { id: "three", kind: "added", content: "back" },
+    ];
+    const surface = Diff({ lines: rows, columns: 120, showLineNumbers: true });
+
+    expect(surface.children.map((child) => child.props.id)).toEqual(["one", "two", "three"]);
+    expect(surface.children[1]?.props.semantics).toMatchObject({
+      role: "listitem",
+      name: "removed line",
+      value: "gone",
+    });
+    expect(textOf(surface)).toContain("   10    20");
+  });
+
+  it.each(VIEWPORTS)("keeps unified output and semantics bounded at %i columns", (columns) => {
+    const rendered = renderAt(
+      Diff({
+        before: "same\nold café 😀\n",
+        after: "same\nnew café 😀\n",
+        columns,
+      }),
+      columns,
+    );
+    expectBounded(rendered, columns);
+    expect(rendered.scene.nodes.some((node) => node.semantics?.role === "list")).toBe(true);
+    expect(rendered.scene.nodes.some((node) => node.semantics?.role === "listitem")).toBe(true);
+  });
+
+  it("uses plain ASCII markers and omits paint hints in no-color mode", () => {
+    const surface = Diff({
+      before: "old",
+      after: "new",
+      columns: 20,
+      noColor: true,
+    });
+    expect(textOf(surface)).toContain("-old");
+    expect(textOf(surface)).toContain("+new");
+    expect(surface.children.every((child) => child.children[0]?.props.style === undefined)).toBe(
+      true,
+    );
+  });
+
+  it("materializes a bounded prefix and reports truncation", () => {
+    const lines = Array.from({ length: MAX_DIFF_MATERIALIZED + 20 }, (_, index) => ({
+      id: index,
+      kind: "context" as const,
+      content: `line ${String(index)}`,
+    }));
+    const surface = Diff({ lines, maxLines: 7 });
+
+    expect(surface.children).toHaveLength(7);
+    expect(textOf(surface)).toContain("line 0");
+    expect(textOf(surface)).toContain("diff truncated");
+    expect(surface.props.semantics).toMatchObject({
+      role: "list",
+      value: "0 additions, 0 deletions, 2068 lines",
+    });
+  });
+
+  it("renders an explicit empty state", () => {
+    const surface = Diff({ emptyLabel: "working tree clean" });
+    expect(surface.children[0]?.props).toMatchObject({
+      text: "working tree clean",
+      semantics: { role: "status", value: "working tree clean" },
+    });
+  });
+});

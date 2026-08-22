@@ -32,6 +32,7 @@ import {
 import { createVirtualizedList, VirtualizedList } from "./virtualized-list.ts";
 import { ScrollArea } from "./scroll-area.ts";
 import { SegmentedControl } from "./segmented-control.ts";
+import { Diff } from "./diff.ts";
 import {
   Overlay as NativeOverlay,
   View as NativeView,
@@ -124,6 +125,7 @@ export {
   Button,
   Chart,
   CommandPalette,
+  Diff,
   Editor,
   Focusable,
   Form,
@@ -191,6 +193,16 @@ export type {
   TreeProps,
 } from "./components.ts";
 export type { SegmentedControlItem, SegmentedControlProps } from "./segmented-control.ts";
+export {
+  DEFAULT_DIFF_MAX_LINES,
+  MAX_DIFF_LABEL_LENGTH,
+  MAX_DIFF_LINE_LENGTH,
+  MAX_DIFF_LINES,
+  MAX_DIFF_MATERIALIZED,
+  MAX_DIFF_SEMANTIC_PREVIEW_LENGTH,
+  MAX_DIFF_SOURCE_LENGTH,
+} from "./diff.ts";
+export type { DiffLine, DiffLineInput, DiffLineKind, DiffProps, DiffSource } from "./diff.ts";
 export type {
   VirtualizedListModel,
   VirtualizedListOptions,

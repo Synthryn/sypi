@@ -5,6 +5,7 @@ import type {
   StyleCompiler,
   StyleCompileInput,
   StyleEnvironment,
+  StyleState,
 } from "@sytui/core";
 
 export type UIKey = string | number | bigint;
@@ -394,6 +395,7 @@ export function compileUIStyle(
   value: UIPropValue | undefined,
   compiler: StyleCompiler,
   environment?: StyleEnvironment,
+  state?: StyleState,
 ): DeclaredStyle | undefined {
   const source = optionalRecord(value, "style");
   if (source === undefined) return undefined;
@@ -410,6 +412,7 @@ export function compileUIStyle(
     ...(utilities === undefined ? {} : { utilities }),
     ...(conditions === undefined ? {} : { conditions }),
     style: authorStylePatch(source, "style", true),
+    ...(state === undefined ? {} : { state }),
     ...(environment === undefined ? {} : { environment }),
   };
   const compiled = compiler.compile(input);
