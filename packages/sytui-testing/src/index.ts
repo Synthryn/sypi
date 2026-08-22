@@ -228,8 +228,15 @@ export {
   render,
   renderComponent,
   renderTestComponent,
+  testRender,
   userEvent,
 } from "./component-renderer.ts";
+export {
+  captureFrameText,
+  createScreen,
+  getByRole,
+  queryByText,
+} from "./component-renderer-screen.ts";
 export type {
   ComponentTestError,
   ComponentTestErrorCode,
@@ -243,4 +250,11 @@ export type {
   ComponentTestSnapshot,
   ComponentTestUserEvent,
   ComponentTestViewport,
+  ComponentTestRoleQueryOptions,
+  ComponentTestScreen,
+  ComponentTestScreenMatch,
+  ComponentTestTextMatcher,
+  ComponentTestTextQueryOptions,
+  ComponentTestWaitForTextOptions,
+  ComponentTestWaitOptions,
 } from "./component-renderer-types.ts";
