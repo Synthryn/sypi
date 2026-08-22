@@ -1,5 +1,7 @@
 import type { CommandInvocation, InteractionError, InteractionResult } from "@sytui/core";
 
+const HANDLER_CAUSES = new WeakMap<InteractionError, unknown>();
+
 type HandlerResult = boolean | void;
 type InputHandlerOperation = "key" | "paste" | "text";
 type SyncInputHandler<Event> = (event: Event) => HandlerResult;
@@ -69,7 +71,7 @@ export async function invokeCommandAsync(
 export function handlerError(operation: string, cause: unknown): InteractionError {
   const received =
     cause instanceof Error ? "handler threw an Error" : "handler threw an unknown value";
-  return Object.freeze({
+  const error = Object.freeze({
     code: "interaction-event-failed" as const,
     operation: `interaction.input.${operation}`,
     expected: Object.freeze([`a non-throwing ${operation} input handler`]),
@@ -78,6 +80,12 @@ export function handlerError(operation: string, cause: unknown): InteractionErro
     severity: "error" as const,
     redacted: true as const,
   });
+  HANDLER_CAUSES.set(error, cause);
+  return error;
+}
+
+export function getInteractionHandlerCause(error: InteractionError): unknown {
+  return HANDLER_CAUSES.get(error);
 }
 
 function asyncHandlerError(operation: string): InteractionError {

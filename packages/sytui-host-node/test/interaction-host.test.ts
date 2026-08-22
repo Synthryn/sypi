@@ -148,7 +148,7 @@ function modalMouseFixture(
   expect(
     dispatcher.registerTarget({
       nodeId: 20n,
-      parentId: null,
+      parentId: 10n,
       layer: "modal",
       visible: true,
       pointerEvents: "auto",
@@ -258,6 +258,131 @@ function modalMouseFixture(
           },
   });
   return { focus, gestures, host, invocations };
+}
+
+function nestedModalMouseFixture() {
+  const commands = new CommandRegistry();
+  const dispatcher = new EventDispatcher();
+  const focus = new FocusManager();
+  const hitTester = new HitTester();
+  const targets = [
+    { nodeId: 1n, parentId: null, layer: "content" as const, focusable: true },
+    { nodeId: 10n, parentId: null, layer: "modal" as const, focusable: true },
+    { nodeId: 11n, parentId: 10n, layer: "modal" as const, focusable: false },
+    { nodeId: 20n, parentId: 10n, layer: "modal" as const, focusable: true },
+    { nodeId: 21n, parentId: 20n, layer: "modal" as const, focusable: false },
+  ];
+  for (const target of targets) {
+    expect(
+      dispatcher.registerTarget({
+        ...target,
+        visible: true,
+        pointerEvents: "auto",
+        disabled: false,
+      }),
+    ).toEqual({ ok: true, value: true });
+  }
+  expect(
+    focus.replaceScopes([
+      { id: "root", nodeIds: [1n] },
+      { id: "lower", nodeIds: [10n], modal: true, parentId: "root" },
+      { id: "upper", nodeIds: [20n], modal: true, parentId: "lower" },
+    ]),
+  ).toEqual({ ok: true, value: true });
+  expect(focus.pushModal("lower")).toEqual({ ok: true, value: 1n });
+  expect(focus.focus(10n)).toEqual({ ok: true, value: 10n });
+  expect(focus.pushModal("upper")).toEqual({ ok: true, value: 10n });
+  expect(focus.focus(20n)).toEqual({ ok: true, value: 20n });
+
+  for (const [commandId, targetId] of [
+    ["lower.backdrop", 11n],
+    ["upper.submit", 20n],
+    ["upper.backdrop", 21n],
+  ] as const) {
+    expect(
+      commands.register({
+        id: commandId,
+        title: commandId,
+        source: "modal-scope",
+        targetId,
+        pointerRoutes: [
+          { gesture: "activate", button: "primary" },
+          { gesture: "context", button: "secondary" },
+        ],
+      }),
+    ).toMatchObject({ ok: true });
+  }
+  expect(
+    hitTester.replace([
+      {
+        targetId: 10n,
+        ownerId: 10n,
+        rect: { column: 0, row: 0, width: 3, height: 2 },
+        layer: "modal",
+        paintOrder: 0,
+        visible: true,
+        pointerEvents: "auto",
+      },
+      {
+        targetId: 11n,
+        ownerId: 11n,
+        rect: { column: 3, row: 0, width: 3, height: 2 },
+        layer: "modal",
+        paintOrder: 1,
+        visible: true,
+        pointerEvents: "auto",
+      },
+      {
+        targetId: 20n,
+        ownerId: 20n,
+        rect: { column: 6, row: 0, width: 3, height: 2 },
+        layer: "modal",
+        paintOrder: 2,
+        visible: true,
+        pointerEvents: "auto",
+      },
+      {
+        targetId: 21n,
+        ownerId: 21n,
+        rect: { column: 9, row: 0, width: 3, height: 2 },
+        layer: "modal",
+        paintOrder: 3,
+        visible: true,
+        pointerEvents: "auto",
+      },
+      {
+        targetId: 1n,
+        ownerId: 1n,
+        rect: { column: 12, row: 0, width: 3, height: 2 },
+        layer: "content",
+        paintOrder: 0,
+        visible: true,
+        pointerEvents: "auto",
+      },
+    ]),
+  ).toEqual({ ok: true, value: true });
+
+  const listenerCounts = new Map<bigint, number>(targets.map(({ nodeId }) => [nodeId, 0]));
+  for (const { nodeId } of targets) {
+    expect(
+      dispatcher.addListener(nodeId, "target", () => {
+        const count = listenerCounts.get(nodeId);
+        if (count === undefined) throw new Error(`missing listener count for ${nodeId}`);
+        listenerCounts.set(nodeId, count + 1);
+      }),
+    ).toMatchObject({ ok: true });
+  }
+  const invocations: CommandInvocation[] = [];
+  const host = new InputInteractionHost({
+    commands,
+    dispatcher,
+    focus,
+    hitTester,
+    onCommand: (invocation) => {
+      invocations.push(invocation);
+    },
+  });
+  return { focus, host, invocations, listenerCounts };
 }
 
 function parse(input: string): readonly InputParserEvent[] {
@@ -575,6 +700,92 @@ describe("SyTUI input interaction host", () => {
       "activate:primary",
     ]);
     expect(focus.state.focusedNodeId).toBe(10n);
+  });
+
+  it("authorizes only the top nested modal tree and keeps lower and root targets inert", () => {
+    const { focus, host, invocations, listenerCounts } = nestedModalMouseFixture();
+
+    const lowerPanel = host.dispatchBatch(mouseClick("primary", 1));
+    const lowerBackdrop = host.dispatchBatch(mouseClick("primary", 4));
+    expect(lowerPanel[1]).toMatchObject({
+      ok: true,
+      value: { handled: false, targetId: null, command: null },
+    });
+    expect(lowerBackdrop[1]).toMatchObject({
+      ok: true,
+      value: { handled: false, targetId: null, command: null },
+    });
+
+    const upperBackdropPrimary = host.dispatchBatch(mouseClick("primary", 10));
+    const upperBackdropSecondary = host.dispatchBatch(mouseClick("secondary", 10));
+    const upperPanel = host.dispatchBatch(mouseClick("primary", 7));
+    const root = host.dispatchBatch(mouseClick("primary", 13));
+    expect(upperBackdropPrimary[1]).toMatchObject({
+      ok: true,
+      value: {
+        handled: true,
+        targetId: 21n,
+        command: { commandId: "upper.backdrop" },
+      },
+    });
+    expect(upperBackdropSecondary[1]).toMatchObject({
+      ok: true,
+      value: {
+        handled: true,
+        targetId: 21n,
+        command: { commandId: "upper.backdrop" },
+      },
+    });
+    expect(upperPanel[1]).toMatchObject({
+      ok: true,
+      value: {
+        handled: true,
+        targetId: 20n,
+        command: { commandId: "upper.submit" },
+      },
+    });
+    expect(root[1]).toMatchObject({
+      ok: true,
+      value: { handled: false, targetId: null, command: null },
+    });
+    expect(invocations.map((invocation) => invocation.commandId)).toEqual([
+      "upper.backdrop",
+      "upper.backdrop",
+      "upper.submit",
+    ]);
+    expect([...listenerCounts.entries()]).toEqual([
+      [1n, 0],
+      [10n, 0],
+      [11n, 0],
+      [20n, 2],
+      [21n, 4],
+    ]);
+    expect(focus.state.focusedNodeId).toBe(20n);
+  });
+
+  it("keeps a captured top-modal pointer alive until the modal closes", () => {
+    const { focus, host, listenerCounts } = nestedModalMouseFixture();
+    expect(host.dispatch(firstEvent(parse(`${escape}[<0;7;1M`)))).toMatchObject({
+      ok: true,
+      value: { targetId: 20n, pointer: { captured: false } },
+    });
+    expect(host.capturePointer(20n)).toEqual({ ok: true, value: true });
+    expect(host.dispatch(firstEvent(parse(`${escape}[<32;13;1M`)))).toMatchObject({
+      ok: true,
+      value: { targetId: 20n, pointer: { captured: true } },
+    });
+    expect(focus.popModal()).toEqual({ ok: true, value: 10n });
+    expect(host.dispatch(firstEvent(parse(`${escape}[<32;13;1M`)))).toMatchObject({
+      ok: true,
+      value: { targetId: null, pointer: { captured: false } },
+    });
+    expect([...listenerCounts.entries()]).toEqual([
+      [1n, 0],
+      [10n, 0],
+      [11n, 0],
+      [20n, 2],
+      [21n, 0],
+    ]);
   });
 
   it("keeps background pointer and keyboard input inert while a modal is active", () => {

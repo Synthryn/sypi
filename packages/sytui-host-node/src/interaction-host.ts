@@ -1,5 +1,6 @@
 import {
   KeyboardRouter,
+  MAX_INTERACTION_DEPTH,
   PointerRouter,
   type CommandRegistry,
   type CommandContext,
@@ -713,11 +714,15 @@ export class InputInteractionHost {
   }
 
   private pointerTargetAllowed(targetId: bigint, ownerId: bigint): boolean {
-    if (this.#focus.state.modalScopeIds.length === 0) return true;
-    if (this.#focus.allowsNode(targetId) || this.#focus.allowsNode(ownerId)) return true;
-    const target = this.#dispatcher.getTarget(targetId);
-    const owner = this.#dispatcher.getTarget(ownerId);
-    return target?.layer === "modal" && owner?.layer === "modal";
+    return this.isInActiveModalTree(targetId) || this.isInActiveModalTree(ownerId);
+  }
+
+  private isInActiveModalTree(nodeId: bigint | null, depth = 0): boolean {
+    if (nodeId === null || depth >= MAX_INTERACTION_DEPTH) return false;
+    const target = this.#dispatcher.getTarget(nodeId);
+    if (this.#focus.allowsNode(nodeId)) return true;
+    if (target?.layer === "modal" && target.focusable) return false;
+    return this.isInActiveModalTree(target?.parentId ?? null, depth + 1);
   }
 
   private dispatchFocus(event: InputFocusEvent): InteractionResult<InputInteractionReceipt> {

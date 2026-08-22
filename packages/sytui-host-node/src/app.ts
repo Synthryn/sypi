@@ -15,6 +15,7 @@ import type {
 } from "./interaction-host.ts";
 import type { CellFrame, ResourceProfile, TerminalTransaction } from "@sytui/spec";
 import type { InputParserEvent } from "./index.ts";
+import { getInteractionHandlerCause } from "./interaction-handlers.ts";
 
 export type TerminalAppRenderReason = "initial" | "input" | "refresh";
 
@@ -89,6 +90,8 @@ class DeferredInputRenderState implements DeferredInputRender {
     });
   }
 }
+
+const APP_ERROR_CAUSES = new WeakMap<TerminalAppError, unknown>();
 
 export type TerminalAppErrorCode =
   | "SYTUI_APP_ENCODE_FAILURE"
@@ -434,12 +437,15 @@ export class TerminalApp {
     const routed: InputInteractionReceipt[] = [];
     for (const result of results) {
       if (!result.ok) {
-        throw new TerminalAppError(
+        const error = new TerminalAppError(
           "SYTUI_APP_INPUT_FAILURE",
           "input events accepted by the interaction host",
           result.error.received[0] ?? result.error.code,
           result.error.remedy,
         );
+        const handlerCause = getInteractionHandlerCause(result.error);
+        if (handlerCause !== undefined) APP_ERROR_CAUSES.set(error, handlerCause);
+        throw error;
       }
       routed.push(result.value);
     }
@@ -737,11 +743,10 @@ function describeCause(cause: unknown): string {
 }
 
 function isRequestedCloseCancellation(cause: unknown): boolean {
-  return (
-    cause instanceof TerminalAppError &&
-    cause.code === "SYTUI_APP_INVALID_STATE" &&
-    cause.received === "closing"
-  );
+  if (!(cause instanceof TerminalAppError)) return false;
+  if (cause.code === "SYTUI_APP_INVALID_STATE" && cause.received === "closing") return true;
+  const nested = APP_ERROR_CAUSES.get(cause);
+  return nested !== undefined && isRequestedCloseCancellation(nested);
 }
 
 function isTerminalAppRenderOutput(
