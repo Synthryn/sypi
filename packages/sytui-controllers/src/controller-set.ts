@@ -1,9 +1,14 @@
 import {
+  activeError,
   type Controller,
   type ControllerDispatch,
+  type ControllerError,
   type ControllerInput,
   type ControllerResult,
   type ControllerSnapshot,
+  describeCause,
+  errorRecord,
+  failure,
   success,
 } from "./shared.ts";
 
@@ -16,6 +21,7 @@ export class ControllerSet<Controllers extends ControllerSetMap = ControllerSetM
   readonly #controllers: Controllers;
   readonly #listeners = new Set<ControllerSetListener>();
   readonly #unsubscribers: (() => void)[] = [];
+  #listenerFailure: ControllerError | null = null;
   #disposed = false;
 
   constructor(controllers: Controllers) {
@@ -23,7 +29,20 @@ export class ControllerSet<Controllers extends ControllerSetMap = ControllerSetM
     for (const [name, controller] of Object.entries(controllers)) {
       this.#unsubscribers.push(
         controller.subscribe((snapshot) => {
-          for (const listener of this.#listeners) listener(name, snapshot);
+          for (const listener of this.#listeners) {
+            try {
+              listener(name, snapshot);
+            } catch (cause: unknown) {
+              this.#listenerFailure ??= errorRecord(
+                "controller-listener-failed",
+                "controller-set.notify",
+                ["a non-throwing subscriber"],
+                [describeCause(cause)],
+                "repair or remove the subscriber before dispatching again",
+              );
+              this.#listeners.delete(listener);
+            }
+          }
         }),
       );
     }
@@ -31,6 +50,10 @@ export class ControllerSet<Controllers extends ControllerSetMap = ControllerSetM
 
   get disposed(): boolean {
     return this.#disposed;
+  }
+
+  get listenerFailure(): ControllerError | null {
+    return this.#listenerFailure;
   }
 
   controller<Name extends keyof Controllers>(name: Name): Controllers[Name] {
@@ -56,22 +79,7 @@ export class ControllerSet<Controllers extends ControllerSetMap = ControllerSetM
     name: string,
     input: ControllerInput,
   ): ControllerResult<ControllerDispatch<ControllerSnapshot>> {
-    if (this.#disposed) {
-      return (
-        this.#controllers[name]?.dispatch(input) ??
-        Object.freeze({
-          ok: false as const,
-          error: {
-            code: "controller-disposed" as const,
-            operation: "controller-set.dispatch",
-            expected: Object.freeze(["a named controller"]),
-            received: Object.freeze([name]),
-            remedy: "dispatch before disposing the controller set",
-            redacted: true as const,
-          },
-        })
-      );
-    }
+    if (this.#disposed) return failure(activeError("controller-set.dispatch"));
     const controller = this.#controllers[name];
     if (controller === undefined) {
       return Object.freeze({
@@ -94,10 +102,6 @@ export class ControllerSet<Controllers extends ControllerSetMap = ControllerSetM
     this.#disposed = true;
     for (const unsubscribe of this.#unsubscribers.splice(0)) unsubscribe();
     this.#listeners.clear();
-    const failures = Object.values(this.#controllers)
-      .map((controller) => controller.dispose())
-      .filter((result) => !result.ok);
-    const firstFailure = failures[0];
-    return firstFailure === undefined ? success(null) : firstFailure;
+    return success(null);
   }
 }

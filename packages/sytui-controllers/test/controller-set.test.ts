@@ -30,7 +30,7 @@ describe("ControllerSet", () => {
     expect(set.dispose()).toMatchObject({ ok: true });
   });
 
-  it("returns a bounded error for unknown names and does not dispose borrowed controllers twice", () => {
+  it("does not own controllers and rejects dispatch after disposal", () => {
     const input = new TextInputController({ value: "" });
     const set = new ControllerSet({ input });
     expect(set.dispatch("missing", { kind: "keyboard", key: "Enter" })).toMatchObject({
@@ -38,6 +38,57 @@ describe("ControllerSet", () => {
       error: { code: "controller-invalid-input", redacted: true },
     });
     expect(set.dispose()).toMatchObject({ ok: true });
-    expect(input.dispose()).toMatchObject({ ok: true });
+    expect(
+      set.dispatch("input", { kind: "command", commandId: "input.insert", text: "a" }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: "controller-disposed", redacted: true },
+    });
+    expect(input.snapshot.value).toBe("");
+    expect(input.dispatch({ kind: "command", commandId: "input.insert", text: "a" })).toMatchObject(
+      {
+        ok: true,
+      },
+    );
+    expect(input.snapshot.value).toBe("a");
+    expect(set.dispose()).toMatchObject({ ok: true });
+  });
+
+  it("removes throwing listeners and keeps healthy listeners on current and future updates", () => {
+    const input = new TextInputController({ value: "" });
+    const set = new ControllerSet({ input });
+    let failedNotifications = 0;
+    const healthyEvents: string[] = [];
+    set.subscribe(() => {
+      failedNotifications += 1;
+      throw new Error("broken set listener");
+    });
+    set.subscribe((name, snapshot) => {
+      healthyEvents.push(`${name}:${String(snapshot.revision)}`);
+    });
+
+    expect(input.dispatch({ kind: "command", commandId: "input.insert", text: "a" })).toMatchObject(
+      {
+        ok: true,
+      },
+    );
+    expect(set.listenerFailure).toMatchObject({
+      code: "controller-listener-failed",
+      operation: "controller-set.notify",
+    });
+    expect(failedNotifications).toBe(1);
+    expect(healthyEvents).toEqual(["input:1"]);
+
+    expect(input.dispatch({ kind: "command", commandId: "input.insert", text: "b" })).toMatchObject(
+      {
+        ok: true,
+      },
+    );
+    expect(failedNotifications).toBe(1);
+    expect(healthyEvents).toEqual(["input:1", "input:2"]);
+    expect(set.listenerFailure).toMatchObject({
+      code: "controller-listener-failed",
+      operation: "controller-set.notify",
+    });
   });
 });
