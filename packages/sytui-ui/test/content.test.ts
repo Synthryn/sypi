@@ -1,0 +1,99 @@
+import { describe, expect, it } from "vitest";
+
+import { TranscriptController } from "@sytui/controllers";
+import { renderElement } from "@sytui/jsx";
+import { CodeBlock, Markdown, Transcript, type UIElement } from "../src/index.ts";
+
+function textOf(element: UIElement): string {
+  const own = element.props.text;
+  const value = typeof own === "string" ? own : "";
+  return value + element.children.map(textOf).join("");
+}
+
+function renderAt(element: UIElement, columns: number) {
+  const rendered = renderElement(element, {
+    sessionGeneration: 1n,
+    revision: 1n,
+    baseRevision: null,
+    viewport: { columns, rows: 12 },
+  });
+  if (!rendered.ok) throw new Error(rendered.error.code);
+  return rendered.value;
+}
+
+describe("SyTUI content surfaces", () => {
+  it("renders one-byte and burst Markdown chunks without duplicating content", () => {
+    const source = "# title\n\nA **bold** and *soft* [link](https://example.com).";
+    const oneByte = Markdown({ chunks: source.split("") });
+    const burst = Markdown({ chunks: [source.slice(0, 4), source.slice(4)] });
+
+    expect(textOf(oneByte)).toContain("title");
+    expect(textOf(oneByte)).toContain("bold");
+    expect(textOf(oneByte)).toContain("link");
+    expect(textOf(oneByte)).toBe(textOf(burst));
+    expect(oneByte.props).toMatchObject({ semantics: { role: "document", live: "off" } });
+    expect(oneByte.children[0]?.props).toMatchObject({ semantics: { role: "heading" } });
+    const link = oneByte.children
+      .flatMap((block) => block.children)
+      .find((child) => child.props.semantics?.role === "link");
+    expect(link?.props).toMatchObject({
+      semantics: { role: "link", value: "https://example.com" },
+    });
+  });
+
+  it("keeps fenced code bounded and semantically named", () => {
+    const code = CodeBlock({ code: "const café = '😀';", language: "ts" });
+    expect(code.props).toMatchObject({
+      semantics: { role: "region", name: "ts code", description: "ts" },
+    });
+    expect(textOf(code)).toContain("café");
+    expect(textOf(code)).toContain("😀");
+  });
+
+  it("materializes at most the requested transcript window from ten thousand rows", () => {
+    const controller = new TranscriptController({ maxEntries: 10_000 });
+    expect(
+      controller.append(
+        Array.from({ length: 10_000 }, (_, index) => ({
+          id: index,
+          content: `entry ${index}`,
+          kind: "plain" as const,
+          role: "tool" as const,
+        })),
+      ).ok,
+    ).toBe(true);
+    const surface = Transcript({ controller, maxMaterialized: 24 });
+
+    expect(surface.children).toHaveLength(24);
+    expect(surface.children.every((child) => child.props.semantics?.role === "listitem")).toBe(
+      true,
+    );
+    expect(surface.props).toMatchObject({
+      semantics: { role: "log", value: "10000 entries", description: "following tail" },
+    });
+  });
+
+  it.each([20, 40, 80, 120])("keeps transcript semantics visible at %i columns", (columns) => {
+    const surface = Transcript({
+      entries: [{ id: "unicode", content: "assistant: café 😀", kind: "plain" }],
+    });
+    const rendered = renderAt(surface, columns);
+    expect(rendered.cellFrame).toMatchObject({ columns, rows: 12 });
+    expect(rendered.scene.nodes.some((node) => node.semantics?.role === "log")).toBe(true);
+    expect(rendered.scene.nodes.some((node) => node.semantics?.role === "listitem")).toBe(true);
+  });
+
+  it("shows explicit empty, loading, and error states", () => {
+    expect(Transcript({ entries: [] }).children[0]?.props).toMatchObject({
+      semantics: { role: "status", value: "no messages" },
+    });
+    expect(Transcript({ status: "loading" }).children[0]?.props).toMatchObject({
+      semantics: { role: "status", live: "polite", value: "loading messages..." },
+    });
+    expect(
+      Transcript({ status: "error", message: "retry connection" }).children[0]?.props,
+    ).toMatchObject({
+      semantics: { role: "status", live: "assertive", value: "retry connection" },
+    });
+  });
+});

@@ -19,6 +19,22 @@ export {
   type VirtualizationSnapshot,
 } from "./virtualization.ts";
 export {
+  MAX_TRANSCRIPT_ENTRIES,
+  MAX_TRANSCRIPT_ENTRY_CONTENT_LENGTH,
+  MAX_TRANSCRIPT_ENTRY_ID_LENGTH,
+  MAX_TRANSCRIPT_ENTRY_LABEL_LENGTH,
+  MAX_TRANSCRIPT_MATERIALIZED,
+  TranscriptController,
+  type TranscriptControllerOptions,
+  type TranscriptEntry,
+  type TranscriptEntryKind,
+  type TranscriptEntryPatch,
+  type TranscriptKey,
+  type TranscriptRole,
+  type TranscriptSnapshot,
+  type TranscriptWindow,
+} from "./transcript.ts";
+export {
   createSelectionController,
   createTextInputController,
   createVirtualizationController,

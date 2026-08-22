@@ -203,6 +203,24 @@ export type {
 } from "./states.ts";
 export { KeyboardLegend } from "./legend.ts";
 export type { KeyboardLegendItem, KeyboardLegendProps } from "./legend.ts";
+export { CodeBlock, Markdown } from "./markdown.ts";
+export {
+  MAX_CODE_BLOCK_LINES,
+  MAX_MARKDOWN_BLOCKS,
+  MAX_MARKDOWN_INLINE_NODES,
+  MAX_MARKDOWN_LABEL_LENGTH,
+  MAX_MARKDOWN_SOURCE_LENGTH,
+} from "./markdown.ts";
+export type { CodeBlockProps, MarkdownProps } from "./markdown.ts";
+export { Transcript } from "./transcript.ts";
+export type {
+  TranscriptEntry,
+  TranscriptEntryKind,
+  TranscriptKey,
+  TranscriptProps,
+  TranscriptRole,
+  TranscriptStatus,
+} from "./transcript.ts";
 
 /** A neutral layout surface for composing application-owned primitives. */
 export interface BoxProps extends UICommonProps {
