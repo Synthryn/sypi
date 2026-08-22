@@ -1,7 +1,8 @@
 import { createActionRegistry } from "@sytui/jsx";
 import { describe, expect, it } from "vitest";
 
-import { Radio, Switch } from "../src/index.ts";
+import { Radio } from "../src/controls.ts";
+import { Switch } from "../src/index.ts";
 import { dispatchPair, projectUi } from "./helpers.ts";
 
 describe("@sytui/ui radio and switch", () => {
