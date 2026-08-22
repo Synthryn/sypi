@@ -89,7 +89,9 @@ surface.
    the input path before application handlers see it.
 2. `createApp`/`createSytuiApp` is caller-managed and installs no process
    signal handlers. Raw Ctrl-C still requests close through the input path
-   unless `interrupts: { enabled: false }` is set.
+   unless `advanced.interrupts: { enabled: false }` is set. The same nested
+   `advanced.interrupts` option selects caller-managed process signals for a
+   high-level `runApp`/`runSytuiApp` invocation.
 3. `close()` and `dispose()` share the close operation. Source subscriptions
    are detached and the optional source `dispose` hook is invoked at most once.
    Teardown restores owned modes in reverse order and reports failures rather
@@ -173,7 +175,9 @@ While SyTUI remains inside the SyPi repository:
   implementation modules or package-private source paths.
 - If SyPi already owns process signals or terminal modes, use `createApp` and
   pass one explicit handoff. Use `runApp` only when SyTUI owns the process
-  signal boundary. Never create nested terminal owners.
+  signal boundary; a high-level runner that must leave signals with its caller
+  uses `advanced.interrupts: { signalPolicy: "caller" }`. Never create nested
+  terminal owners.
 - The application source remains the owner of SyPi state, subscriptions, and
   resources; SyTUI only invokes the documented source lifecycle hooks.
 - The SyTUI package graph must remain independent of SyPi product modules,

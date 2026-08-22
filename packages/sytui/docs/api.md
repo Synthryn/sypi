@@ -77,6 +77,13 @@ A caller should use one lifecycle owner. Do not run a SyTUI app inside another
 component that also owns raw mode, process signals, terminal restoration, or
 stdin parsing.
 
+Host streams and lifecycle controls are private-incubation options under the
+`advanced` property. For example, `runApp({ source, advanced: { interrupts: {
+signalPolicy: "caller" } } })` leaves process-signal ownership with the
+embedding application. Use `createApp` when the caller owns the complete
+terminal lifecycle; set `advanced.interrupts.enabled` to `false` only when the
+caller also handles Ctrl-C input.
+
 ## Sources and state
 
 `staticSource(element)` adapts one element, or a function that receives an

@@ -71,6 +71,8 @@ await runApp({
 ```
 
 `runApp` owns the high-level run and installs the default interrupt handling.
+Interrupt options, when needed, are nested under `advanced.interrupts` so the
+ordinary application contract remains semantic.
 Use `createApp` when the caller owns the surrounding lifecycle:
 
 ```tsx

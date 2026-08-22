@@ -16,12 +16,12 @@ import { TextInputController } from "@sytui/controllers";
 import { Button, Input, Text } from "@sytui/ui";
 
 import {
-  createApp as createPublicApp,
+  createApp,
   createAppSource,
-  createSytuiApp as createPublicSytuiApp,
+  createSytuiApp,
   createSytuiRenderRoot,
-  runApp as runPublicApp,
-  runSytuiApp as runPublicSytuiApp,
+  runApp,
+  runSytuiApp,
   staticSource,
   type SytuiApp,
   type SytuiAdvancedAppOptions,
@@ -30,7 +30,6 @@ import {
   type SytuiProcessHooks,
   type SytuiProcessSignal,
   type SytuiRenderOptions,
-  type SytuiRunReceipt,
   type SytuiSignalPolicy,
   type SytuiWriteReceipt,
 } from "../src/index.ts";
@@ -79,60 +78,6 @@ const renderContext: TerminalAppRenderContext = {
 
 const ESC = "\u001b";
 const ANSI_CSI = new RegExp(`${ESC}\\[[0-?]*[ -/]*[@-~]`, "gu");
-
-type TestApp<State> = SytuiApp<State>;
-
-type FacadeTestOptions<State> = Omit<SytuiAppOptions<State>, "advanced"> &
-  Partial<SytuiAdvancedAppOptions> & {
-    readonly advanced?: SytuiAdvancedAppOptions;
-  };
-
-function toPublicOptions<State>(options: FacadeTestOptions<State>): SytuiAppOptions<State> {
-  const {
-    advanced,
-    environment,
-    input,
-    onRead,
-    output,
-    rawMode,
-    resourceProfile: configuredResourceProfile,
-    surfaceId,
-    interrupts,
-    ...semanticOptions
-  } = options;
-  return {
-    ...semanticOptions,
-    advanced: {
-      ...advanced,
-      ...(environment === undefined ? {} : { environment }),
-      ...(input === undefined ? {} : { input }),
-      ...(onRead === undefined ? {} : { onRead }),
-      ...(output === undefined ? {} : { output }),
-      ...(rawMode === undefined ? {} : { rawMode }),
-      ...(configuredResourceProfile === undefined
-        ? {}
-        : { resourceProfile: configuredResourceProfile }),
-      ...(surfaceId === undefined ? {} : { surfaceId }),
-      ...(interrupts === undefined ? {} : { interrupts }),
-    },
-  };
-}
-
-function createApp<State>(options: FacadeTestOptions<State>): TestApp<State> {
-  return createPublicApp(toPublicOptions(options));
-}
-
-function createSytuiApp<State>(options: FacadeTestOptions<State>): TestApp<State> {
-  return createPublicSytuiApp(toPublicOptions(options));
-}
-
-function runApp<State>(options: FacadeTestOptions<State>): Promise<SytuiRunReceipt> {
-  return runPublicApp(toPublicOptions(options));
-}
-
-function runSytuiApp<State>(options: FacadeTestOptions<State>): Promise<SytuiRunReceipt> {
-  return runPublicSytuiApp(toPublicOptions(options));
-}
 
 function assertNoInternalFacadeFields<Fields extends never>(fields: Fields | null): Fields | null {
   expect(fields).toBeNull();
@@ -410,21 +355,23 @@ function renderTwoInputs(
 function appOptions(
   input: TestInput,
   output: TestOutput,
-  options: Pick<SytuiAdvancedAppOptions, "interrupts"> = {},
-): FacadeTestOptions<Readonly<{ readonly label: string }>> {
+  options: Partial<SytuiAdvancedAppOptions> = {},
+): SytuiAppOptions<Readonly<{ readonly label: string }>> {
   return {
-    environment: {
-      inputIsTTY: true,
-      outputIsTTY: true,
-      platform: "linux",
-      rawModeAvailable: true,
-      term: "xterm-256color",
+    advanced: {
+      environment: {
+        inputIsTTY: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+      input,
+      output,
+      resourceProfile,
+      ...options,
     },
-    input,
-    output,
-    resourceProfile,
     source: createSource(),
-    ...options,
   };
 }
 
@@ -559,9 +506,13 @@ describe("sytui public facade", () => {
       output: new TestOutput(),
       resourceProfile,
     } satisfies SytuiAdvancedAppOptions;
+    const options = {
+      ...semanticOptions,
+      advanced: advancedOptions,
+    } satisfies SytuiAppOptions<null>;
 
-    expect(semanticOptions.source.getSnapshot()).toBe(null);
-    expect(advancedOptions.environment?.platform).toBe("linux");
+    expect(options.source.getSnapshot()).toBe(null);
+    expect(options.advanced?.environment?.platform).toBe("linux");
   });
 
   it("renders a root TSX element through the canonical JSX pipeline", () => {
@@ -787,7 +738,9 @@ describe("sytui public facade", () => {
     const input = new TestInput();
     const output = new TestOutput();
     const calls: UIActionContext[] = [];
-    const { resourceProfile: _resourceProfile, ...withoutProfile } = appOptions(input, output);
+    const configuredOptions = appOptions(input, output);
+    const { advanced, ...withoutProfile } = configuredOptions;
+    const { resourceProfile: _resourceProfile, ...advancedWithoutProfile } = required(advanced);
     const source: AppSource<null> = {
       getSnapshot: () => null,
       render: () => (
@@ -814,7 +767,12 @@ describe("sytui public facade", () => {
     };
     const app = createApp({
       ...withoutProfile,
-      actions: { "button.activate": (context) => calls.push(context) },
+      advanced: advancedWithoutProfile,
+      actions: {
+        "button.activate": (context) => {
+          calls.push(context);
+        },
+      },
       source,
     });
 
@@ -1727,14 +1685,17 @@ describe("sytui public facade", () => {
     const output = new TestOutput();
     const app = createApp({
       ...appOptions(input, output),
-      environment: {
-        conptyBuild: { build: 17_763, major: 10, minor: 0 },
-        inputIsTTY: true,
-        noColor: false,
-        outputIsTTY: true,
-        platform: "win32",
-        rawModeAvailable: true,
-        term: "xterm-256color",
+      advanced: {
+        ...appOptions(input, output).advanced,
+        environment: {
+          conptyBuild: { build: 17_763, major: 10, minor: 0 },
+          inputIsTTY: true,
+          noColor: false,
+          outputIsTTY: true,
+          platform: "win32",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
       },
     });
 
@@ -1771,13 +1732,16 @@ describe("sytui public facade", () => {
     const output = new TestOutput();
     const app = createApp({
       ...appOptions(input, output),
-      environment: {
-        inputIsTTY: true,
-        noColor: true,
-        outputIsTTY: true,
-        platform: "linux",
-        rawModeAvailable: true,
-        term: "xterm-256color",
+      advanced: {
+        ...appOptions(input, output).advanced,
+        environment: {
+          inputIsTTY: true,
+          noColor: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
       },
       source: createStyledSource(),
       styleEnvironment: { colorScheme: "light" },
@@ -1804,12 +1768,15 @@ describe("sytui public facade", () => {
     };
     const app = createApp({
       ...appOptions(input, output),
-      environment: {
-        inputIsTTY: true,
-        outputIsTTY: true,
-        platform: "linux",
-        rawModeAvailable: true,
-        term: "dumb",
+      advanced: {
+        ...appOptions(input, output).advanced,
+        environment: {
+          inputIsTTY: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "dumb",
+        },
       },
       source,
     });
@@ -1838,12 +1805,15 @@ describe("sytui public facade", () => {
     };
     const app = createApp({
       ...appOptions(input, output),
-      environment: {
-        inputIsTTY: false,
-        outputIsTTY: false,
-        platform: "linux",
-        rawModeAvailable: false,
-        term: "xterm-256color",
+      advanced: {
+        ...appOptions(input, output).advanced,
+        environment: {
+          inputIsTTY: false,
+          outputIsTTY: false,
+          platform: "linux",
+          rawModeAvailable: false,
+          term: "xterm-256color",
+        },
       },
       source,
     });
@@ -1860,30 +1830,40 @@ describe("sytui public facade", () => {
   });
 
   it("rejects public style overrides that contradict host evidence", () => {
+    const firstInput = new TestInput();
+    const firstOutput = new TestOutput();
     expect(() =>
       createApp({
-        ...appOptions(new TestInput(), new TestOutput()),
-        environment: {
-          inputIsTTY: true,
-          outputIsTTY: true,
-          platform: "linux",
-          rawModeAvailable: true,
-          term: "dumb",
+        ...appOptions(firstInput, firstOutput),
+        advanced: {
+          ...appOptions(firstInput, firstOutput).advanced,
+          environment: {
+            inputIsTTY: true,
+            outputIsTTY: true,
+            platform: "linux",
+            rawModeAvailable: true,
+            term: "dumb",
+          },
         },
         source: createSource(),
         styleEnvironment: { ascii: false },
       }),
     ).toThrowError(expect.objectContaining({ code: "SYTUI_APP_INVALID_STATE" }));
 
+    const secondInput = new TestInput();
+    const secondOutput = new TestOutput();
     expect(() =>
       createApp({
-        ...appOptions(new TestInput(), new TestOutput()),
-        environment: {
-          inputIsTTY: false,
-          outputIsTTY: false,
-          platform: "linux",
-          rawModeAvailable: false,
-          term: "xterm-256color",
+        ...appOptions(secondInput, secondOutput),
+        advanced: {
+          ...appOptions(secondInput, secondOutput).advanced,
+          environment: {
+            inputIsTTY: false,
+            outputIsTTY: false,
+            platform: "linux",
+            rawModeAvailable: false,
+            term: "xterm-256color",
+          },
         },
         source: createSource(),
         styleEnvironment: { mouse: true },
@@ -2102,13 +2082,16 @@ describe("sytui public facade", () => {
     const output = new TestOutput();
     const app = createApp({
       ...appOptions(input, output),
-      environment: {
-        dimensions: { columns: 132, rows: 44 },
-        inputIsTTY: true,
-        outputIsTTY: true,
-        platform: "linux",
-        rawModeAvailable: true,
-        term: "xterm-256color",
+      advanced: {
+        ...appOptions(input, output).advanced,
+        environment: {
+          dimensions: { columns: 132, rows: 44 },
+          inputIsTTY: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
       },
     });
 
@@ -2133,7 +2116,7 @@ describe("sytui public facade", () => {
     } as const;
     const app = createApp({
       ...appOptions(input, output),
-      environment,
+      advanced: { ...appOptions(input, output).advanced, environment },
       render: { defaultViewport: { columns: 0, rows: 0 } },
     });
 
@@ -2169,7 +2152,7 @@ describe("sytui public facade", () => {
     } as const;
     const app = createApp({
       ...appOptions(input, output),
-      environment,
+      advanced: { ...appOptions(input, output).advanced, environment },
     });
 
     expect(app.interaction.snapshot.viewport).toEqual({ columns: 73, rows: 23 });
@@ -2267,8 +2250,11 @@ describe("sytui public facade", () => {
     const callbackError = new Error("input observer failed");
     const running = runSytuiApp({
       ...appOptions(input, output),
-      onRead: () => {
-        throw callbackError;
+      advanced: {
+        ...appOptions(input, output).advanced,
+        onRead: () => {
+          throw callbackError;
+        },
       },
     });
 
@@ -2381,7 +2367,10 @@ describe("sytui public facade", () => {
 
     const failure = await runSytuiApp({
       ...appOptions(input, output),
-      interrupts: { process: processHooks },
+      advanced: {
+        ...appOptions(input, output).advanced,
+        interrupts: { process: processHooks },
+      },
       source,
     }).then(
       () => null,
