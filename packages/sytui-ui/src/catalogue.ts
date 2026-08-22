@@ -12,3 +12,20 @@ export type { CatalogueTone, StatusBarItem, StatusBarProps } from "./catalogue/s
 
 export { Tree } from "./catalogue/tree.ts";
 export type { TreeItem, TreeProps } from "./catalogue/tree.ts";
+
+export {
+  Inspector,
+  MAX_INSPECTOR_DEPTH,
+  MAX_INSPECTOR_DESCRIPTION_LENGTH,
+  MAX_INSPECTOR_ITEMS,
+  MAX_INSPECTOR_LABEL_LENGTH,
+  MAX_INSPECTOR_SECTIONS,
+  MAX_INSPECTOR_VALUE_LENGTH,
+} from "./catalogue/inspector.ts";
+export type {
+  InspectorItem,
+  InspectorProps,
+  InspectorSection,
+  InspectorSensitiveValuePolicy,
+  InspectorValue,
+} from "./catalogue/inspector.ts";

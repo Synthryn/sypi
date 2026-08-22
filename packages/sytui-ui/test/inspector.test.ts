@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest";
+
+import { renderElement } from "@sytui/jsx";
+import {
+  Inspector,
+  MAX_INSPECTOR_DEPTH,
+  MAX_INSPECTOR_ITEMS,
+  type InspectorSection,
+} from "../src/index.ts";
+import { childAt, projectUi, requireRender } from "./helpers.ts";
+
+describe("@sytui/ui Inspector", () => {
+  it("renders property values with conservative list semantics and an empty state", () => {
+    const inspector = Inspector({
+      items: [
+        { id: "runtime", label: "runtime", value: "node", description: "host runtime" },
+        { id: "empty", label: "empty" },
+      ],
+    });
+
+    expect(inspector.props).toMatchObject({
+      semantics: { role: "list", name: "inspector", value: "2 properties" },
+    });
+    expect(childAt(inspector, 0).props).toMatchObject({
+      semantics: { role: "listitem", name: "runtime", value: "node" },
+    });
+    expect(childAt(inspector, 1).props).toMatchObject({
+      semantics: { role: "listitem", name: "empty", value: "not set" },
+    });
+    expect(Inspector({}).children[0]?.props).toMatchObject({ text: "no properties" });
+  });
+
+  it("redacts sensitive values by default and only shows them with explicit policy", () => {
+    const secret = "do-not-leak";
+    const redacted = Inspector({
+      items: [{ id: "token", label: "token", value: secret, sensitive: true }],
+    });
+    const shown = Inspector({
+      sensitiveValuePolicy: "show",
+      items: [{ id: "token", label: "token", value: secret, sensitive: true }],
+    });
+
+    expect(JSON.stringify(redacted)).not.toContain(secret);
+    expect(projectUi(redacted).nodes.some((node) => node.semantics?.value === "[redacted]")).toBe(
+      true,
+    );
+    expect(projectUi(shown).nodes.some((node) => node.semantics?.value === secret)).toBe(true);
+  });
+
+  it("bounds nested sections and keeps essential items in the bounded projection", () => {
+    const sections: InspectorSection[] = [];
+    let nested: InspectorSection = { id: "deep", label: "deep", items: [] };
+    for (let index = 0; index < MAX_INSPECTOR_DEPTH + 4; index += 1) {
+      nested = {
+        id: `section-${String(index)}`,
+        label: `section ${String(index)}`,
+        sections: [nested],
+      };
+    }
+    sections.push(nested);
+    const inspector = Inspector({
+      maxItems: MAX_INSPECTOR_ITEMS,
+      sections,
+      items: [
+        { id: "secondary", label: "secondary", value: "later" },
+        { id: "required", label: "required", value: "visible", essential: true },
+      ],
+    });
+
+    expect(inspector.children.length).toBeGreaterThan(0);
+    expect(projectUi(inspector).nodes.some((node) => node.semantics?.value === "visible")).toBe(
+      true,
+    );
+    expect(inspector.children.length).toBeLessThan(32);
+  });
+
+  it("keeps every supported viewport bounded while preserving the value semantic", () => {
+    for (const columns of [20, 40, 80, 120]) {
+      const inspector = Inspector({
+        columns,
+        items: [{ id: "status", label: "status", value: "ready", essential: true }],
+      });
+      const rendered = requireRender(
+        renderElement(inspector, {
+          sessionGeneration: 1n,
+          revision: 1n,
+          baseRevision: null,
+          viewport: { columns, rows: 8 },
+        }),
+      );
+      expect(rendered.cellFrame.columns).toBe(columns);
+      expect(rendered.cellFrame.cells).toHaveLength(columns * 8);
+      expect(rendered.scene.nodes.some((node) => node.semantics?.value === "ready")).toBe(true);
+    }
+  });
+});

@@ -4,7 +4,20 @@ export { Tabs } from "./tabs.ts";
 export { List } from "./list.ts";
 export { Table } from "./table.ts";
 export { Popover, Editor } from "./overlays.ts";
-export { AppShell, Chart, CommandPalette, StatusBar, Tree } from "./catalogue.ts";
+export {
+  AppShell,
+  Chart,
+  CommandPalette,
+  Inspector,
+  MAX_INSPECTOR_DEPTH,
+  MAX_INSPECTOR_DESCRIPTION_LENGTH,
+  MAX_INSPECTOR_ITEMS,
+  MAX_INSPECTOR_LABEL_LENGTH,
+  MAX_INSPECTOR_SECTIONS,
+  MAX_INSPECTOR_VALUE_LENGTH,
+  StatusBar,
+  Tree,
+} from "./catalogue.ts";
 export { Form, FormField } from "./forms.ts";
 export type {
   AppShellProps,
@@ -13,6 +26,11 @@ export type {
   ChartProps,
   CommandPaletteItem,
   CommandPaletteProps,
+  InspectorItem,
+  InspectorProps,
+  InspectorSection,
+  InspectorSensitiveValuePolicy,
+  InspectorValue,
   StatusBarItem,
   StatusBarProps,
   TreeItem,

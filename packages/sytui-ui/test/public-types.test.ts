@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   Box,
+  Inspector,
   ResponsiveShell,
   Text,
   type BoxProps,
@@ -15,6 +16,8 @@ import {
   type UIProps,
   type UISemantics,
   type UIStyle,
+  type InspectorItem,
+  type InspectorProps,
 } from "../src/index.ts";
 describe("@sytui/ui public authoring types", () => {
   it("exposes the shared child, key, style, and interaction contracts", () => {
@@ -43,5 +46,21 @@ describe("@sytui/ui public authoring types", () => {
 
     expect([box, dialog, drawer]).toHaveLength(3);
     expect(rendered.kind).toBe("view");
+  });
+
+  it("exposes typed inspector items and safe display policy", () => {
+    const item: InspectorItem = {
+      id: "version",
+      label: "version",
+      value: "0.1.0",
+      essential: true,
+    };
+    const props: InspectorProps = {
+      columns: 20,
+      items: [item],
+      sensitiveValuePolicy: "redact",
+    };
+
+    expect(Inspector(props).kind).toBe("view");
   });
 });
