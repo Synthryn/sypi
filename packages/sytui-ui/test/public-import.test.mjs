@@ -28,6 +28,7 @@ const WIDGET_EXPORTS = Object.freeze([
   "ResponsiveShell",
   "Row",
   "ScrollArea",
+  "SegmentedControl",
   "Sidebar",
   "Stack",
   "StatusState",

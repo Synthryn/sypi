@@ -31,6 +31,7 @@ import {
 } from "./components.ts";
 import { createVirtualizedList, VirtualizedList } from "./virtualized-list.ts";
 import { ScrollArea } from "./scroll-area.ts";
+import { SegmentedControl } from "./segmented-control.ts";
 import {
   Overlay as NativeOverlay,
   View as NativeView,
@@ -143,6 +144,7 @@ export {
   Popover,
   Sidebar,
   ScrollArea,
+  SegmentedControl,
   Stack,
   StatusBar,
   Table,
@@ -188,6 +190,7 @@ export type {
   TreeItem,
   TreeProps,
 } from "./components.ts";
+export type { SegmentedControlItem, SegmentedControlProps } from "./segmented-control.ts";
 export type {
   VirtualizedListModel,
   VirtualizedListOptions,
