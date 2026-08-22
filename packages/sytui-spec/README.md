@@ -47,7 +47,7 @@ install the generated tarball without a registry or network dependency:
 ```sh
 npm --prefix packages/sytui-spec run build
 tmpdir=$(mktemp -d)
-tarball=$(npm_config_cache="$tmpdir/cache" npm --prefix packages/sytui-spec pack --json --pack-destination "$tmpdir" \
+tarball=$(cd packages/sytui-spec && npm_config_cache="$tmpdir/cache" npm pack --json --pack-destination "$tmpdir" \
   | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s)[0].filename))')
 npm_config_cache="$tmpdir/cache" npm install --offline --ignore-scripts --no-audit --no-fund \
   --prefix "$tmpdir/consumer" "$tmpdir/$tarball"
