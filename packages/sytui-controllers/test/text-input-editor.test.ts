@@ -216,6 +216,17 @@ describe("TextInputController editor movement and history", () => {
     expect(controller.snapshot.value).toBe("b");
   });
 
+  it("keeps line-end before a CRLF separator", () => {
+    const controller = new TextInputController({ value: "first\r\nsecond" });
+
+    command(controller, "input.document-home");
+    command(controller, "input.line-end");
+    expect(controller.snapshot.cursor).toBe("first".length);
+
+    command(controller, "input.line-home");
+    expect(controller.snapshot.cursor).toBe(0);
+  });
+
   it("exposes grapheme-safe programmatic selection and cursor movement", () => {
     const controller = new TextInputController({ value: "A😀B\nxy" });
 

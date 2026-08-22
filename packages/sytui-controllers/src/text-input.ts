@@ -438,7 +438,9 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     else if (kind === "home" || kind === "end") {
       const lines = lineRanges(value);
       const line = lines[lineIndexAt(lines, cursor)];
-      if (line !== undefined) target = kind === "home" ? line.start : line.end;
+      if (line !== undefined) {
+        target = kind === "home" ? line.start : floorBoundary(boundaries, line.end);
+      }
       this.#preferredColumn = undefined;
     } else if (kind === "document-home") {
       target = 0;
