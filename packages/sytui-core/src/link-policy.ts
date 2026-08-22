@@ -1,7 +1,7 @@
 /**
- * Terminal-safe hyperlink policy shared by frame admission and hosts.
- * Hosts repeat this check for untrusted CellFrame values before turning them
- * into OSC 8 bytes.
+ * Terminal-safe hyperlink policy shared by frame producers and hosts.
+ * CellFrame keeps link metadata terminal-neutral, but hosts must apply this
+ * policy before turning it into OSC 8 bytes.
  */
 
 const URI_SCHEME_PATTERN = /^([A-Za-z][A-Za-z0-9+.-]*):/u;
@@ -23,8 +23,7 @@ export type HyperlinkUriSafety =
 
 /**
  * Classifies a URI for terminal hyperlink emission without resolving or
- * fetching it. The admitted schemes are exactly `http:`, `https:`, and
- * `mailto:`; local paths and executable/custom schemes stay inert.
+ * fetching it. Only conservative web and email schemes are linkable.
  */
 export function classifyHyperlinkUri(uri: string): HyperlinkUriSafety {
   if (uri.length === 0) return Object.freeze({ ok: false, reason: "empty" });

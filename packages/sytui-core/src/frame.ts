@@ -12,7 +12,7 @@ import {
 } from "@sytui/spec";
 
 import type { UnicodeSpan } from "./unicode.ts";
-import { classifyHyperlinkUri } from "./link-policy.ts";
+import { MAX_HYPERLINK_URI_LENGTH } from "./link-policy.ts";
 
 const MAX_DIMENSION = 32_768;
 const MAX_FRAME_CELLS = 1_000_000;
@@ -338,10 +338,11 @@ function normalizeLinks(links: readonly CellFrameLinkInput[]): NormalizedLinkTab
   for (const [index, link] of links.entries()) {
     const sourceId = link.id ?? `link-${index}`;
     if (ids.has(sourceId)) invalid("unique link IDs", sourceId);
-    const safety = classifyHyperlinkUri(link.uri);
-    if (!safety.ok) {
-      if (safety.reason === "too-long") limit("link URI", link.uri.length);
-      invalid("a control-free http, https, or mailto link URI", `link URI (${safety.reason})`);
+    if (link.uri.length < 1) {
+      invalid("a non-empty link URI", link.uri);
+    }
+    if (link.uri.length > MAX_HYPERLINK_URI_LENGTH) {
+      limit("link URI", link.uri.length);
     }
     metadataBytes += TEXT_ENCODER.encode(link.uri).byteLength;
     if (metadataBytes > MAX_HYPERLINK_METADATA_BYTES) {
