@@ -19,7 +19,6 @@
     "sytui:check": "npm run sytui:build && npm run sytui:test && npm run sytui:lint && npm run sytui:format:check"
   },
   "peerDependencies": {
-    "@sytui/ui": "0.0.0",
     "sytui": "0.0.0"
   }
 }

@@ -7,7 +7,7 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "paths": {
-      "@sytui/ui": ["../../packages/sytui-ui/dist/index.d.ts"],
+      "sytui/ui": ["../../packages/sytui/dist/ui.d.ts"],
       "sytui": ["../../packages/sytui/dist/index.d.ts"]
     }
   },

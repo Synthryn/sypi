@@ -9,7 +9,7 @@ import {
   type SytuiAppOptions,
   type UIElement,
 } from "sytui";
-import { Button, createActionBinding, Stack, Text } from "@sytui/ui";
+import { Button, createActionBinding, Stack, Text } from "sytui/ui";
 
 const INITIAL_VIEWPORT = Object.freeze({ columns: 80, rows: 24 });
 const ROOT_STYLE = Object.freeze({
