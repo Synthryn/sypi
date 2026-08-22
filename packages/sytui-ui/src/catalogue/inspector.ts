@@ -96,7 +96,13 @@ export const Inspector = (props: InspectorProps): UIElement => {
     redactedLabel: boundText(redactedLabel, MAX_VALUE_LENGTH),
   };
   const renderedItems = renderItems(items, renderOptions, budget);
-  const renderedSections = renderSections(sections, renderOptions, budget, 0, new Set());
+  const renderedSections = renderSections(
+    sections,
+    renderOptions,
+    budget,
+    0,
+    new Set<InspectorSection>(),
+  );
   const content = [...renderedItems, ...renderedSections];
   if (content.length === 0) content.push(Text({ text: safeEmptyLabel, tone: "muted" }));
   if (children !== undefined) content.push(childrenToElement(children));
@@ -195,7 +201,7 @@ function renderSection(
   ];
   if (section.expanded !== false) {
     sectionChildren.push(...renderItems(section.items ?? [], options, budget));
-    const nextAncestors = new Set(ancestors);
+    const nextAncestors = new Set<InspectorSection>(ancestors);
     nextAncestors.add(section);
     sectionChildren.push(
       ...renderSections(section.sections ?? [], options, budget, depth + 1, nextAncestors),

@@ -329,7 +329,9 @@ function sameTreeShape(
   left: readonly TreeItem[],
   right: TreeSnapshot["items"],
   leftAncestors: ReadonlySet<TreeItem> = new Set<TreeItem>(),
-  rightAncestors: ReadonlySet<TreeSnapshot["items"][number]> = new Set(),
+  rightAncestors: ReadonlySet<TreeSnapshot["items"][number]> = new Set<
+    TreeSnapshot["items"][number]
+  >(),
   depth = 0,
 ): boolean {
   if (depth > MAX_TREE_DEPTH || left.length !== right.length) return false;
@@ -346,9 +348,9 @@ function sameTreeShape(
     const rightCount = rightChildren?.length ?? 0;
     if (leftCount !== rightCount) return false;
     if (leftCount > 0 && leftChildren !== undefined && rightChildren !== undefined) {
-      const nextLeftAncestors = new Set(leftAncestors);
+      const nextLeftAncestors = new Set<TreeItem>(leftAncestors);
       nextLeftAncestors.add(leftItem);
-      const nextRightAncestors = new Set(rightAncestors);
+      const nextRightAncestors = new Set<TreeSnapshot["items"][number]>(rightAncestors);
       nextRightAncestors.add(rightItem);
       if (
         !sameTreeShape(
