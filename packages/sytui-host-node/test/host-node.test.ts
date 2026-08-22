@@ -17,6 +17,9 @@ import {
   TerminalSessionError,
   encodeTerminalTransaction,
   type ActiveProbeSnapshot,
+  type InputParserEvent,
+  type InputParserFeedOptions,
+  type InputParserFeedResult,
   type ModeController,
   type NodeHostTeardownScheduler,
   type NodeHostReadReceipt,
@@ -31,6 +34,7 @@ import {
   type ProbeBrokerOptions,
   type ProbeBrokerSnapshot,
   type SessionCloseReport,
+  type SessionParser,
   type TerminalSessionOptions,
   type WriterSink,
 } from "../src/index.ts";
@@ -49,6 +53,7 @@ interface HarnessOptions {
   readonly maxEventsPerFeed?: number;
   readonly maxInputBytes?: number;
   readonly probeClose?: () => Promise<ProbeBrokerSnapshot>;
+  readonly parser?: SessionParser;
   readonly plainRoute?: boolean;
   readonly reads?: readonly NodeTerminalHandleReadResult[];
   readonly scheduler?: NodeHostTeardownScheduler;
@@ -110,6 +115,39 @@ class OrderedProbeBroker extends ProbeBroker {
     this.#teardownOrder.push("probes");
     if (this.#closeAction !== undefined) return this.#closeAction();
     return super.close();
+  }
+}
+
+class StalledFeedResult extends Array<InputParserEvent> implements InputParserFeedResult {
+  declare readonly events: readonly InputParserEvent[];
+  declare readonly acceptedBytes: number;
+  declare readonly acceptedByteOffset: number;
+  declare readonly remainder: Uint8Array;
+  declare readonly remainderContinuation: InputParserFeedResult["remainderContinuation"];
+
+  static get [Symbol.species](): ArrayConstructor {
+    return Array;
+  }
+
+  constructor(remainder: Uint8Array) {
+    super();
+    Object.defineProperties(this, {
+      events: { value: this, enumerable: false },
+      acceptedBytes: { value: 0, enumerable: false },
+      acceptedByteOffset: { value: 0, enumerable: false },
+      remainder: { value: remainder, enumerable: false },
+      remainderContinuation: { value: null, enumerable: false },
+    });
+  }
+}
+
+class StalledInputParser extends InputParser {
+  override feed(
+    input: Uint8Array | string,
+    _options?: InputParserFeedOptions,
+  ): InputParserFeedResult {
+    const remainder = input instanceof Uint8Array ? input : new TextEncoder().encode(input);
+    return new StalledFeedResult(remainder);
   }
 }
 
@@ -333,27 +371,30 @@ function createHarness(options: HarnessOptions = {}): HostHarness {
       if (options.writerCloseFailure === true) throw new Error("injected writer close failure");
     },
   };
+  const parser =
+    options.parser ??
+    new InputParser({
+      limits:
+        options.sequenceTimeoutMs === undefined &&
+        options.maxEventsPerFeed === undefined &&
+        options.maxInputBytes === undefined
+          ? undefined
+          : {
+              ...(options.sequenceTimeoutMs === undefined
+                ? {}
+                : { sequenceTimeoutMs: options.sequenceTimeoutMs }),
+              ...(options.maxEventsPerFeed === undefined
+                ? {}
+                : { maxEventsPerFeed: options.maxEventsPerFeed }),
+              ...(options.maxInputBytes === undefined
+                ? {}
+                : { maxInputBytes: options.maxInputBytes }),
+            },
+      routeGeneration: sessionRouteGeneration,
+    });
   const session = new OrderedTerminalSession(
     {
-      parser: new InputParser({
-        limits:
-          options.sequenceTimeoutMs === undefined &&
-          options.maxEventsPerFeed === undefined &&
-          options.maxInputBytes === undefined
-            ? undefined
-            : {
-                ...(options.sequenceTimeoutMs === undefined
-                  ? {}
-                  : { sequenceTimeoutMs: options.sequenceTimeoutMs }),
-                ...(options.maxEventsPerFeed === undefined
-                  ? {}
-                  : { maxEventsPerFeed: options.maxEventsPerFeed }),
-                ...(options.maxInputBytes === undefined
-                  ? {}
-                  : { maxInputBytes: options.maxInputBytes }),
-              },
-        routeGeneration: sessionRouteGeneration,
-      }),
+      parser,
       writer: new SerializedWriter(sink),
       modes: new ModeLeaseManager(modeController),
       initialModes: ["raw"],
@@ -818,6 +859,51 @@ describe("SyTUI native-free Node host", () => {
       events: [{ type: "eof", routeGeneration: "1" }],
     });
     expect(harness.calls.filter((call) => call === "handle:read")).toHaveLength(2);
+    await harness.host.close();
+  });
+
+  it("rejects a clock rollback without losing pending input or spinning", async () => {
+    let clockNow = 10;
+    const harness = createHarness({
+      clockNow: () => clockNow,
+      maxInputBytes: 1,
+      reads: [{ outcome: "input", input: "ab" }, { outcome: "eof" }],
+    });
+    await harness.host.open();
+
+    await expect(harness.host.read()).resolves.toMatchObject({
+      outcome: "events",
+      events: [{ type: "text", text: "a" }],
+    });
+    clockNow = 9;
+    await expect(harness.host.read()).resolves.toMatchObject({
+      outcome: "unavailable",
+      error: { code: "SYTUI_HOST_CLOCK_INVALID" },
+    });
+    expect(harness.calls.filter((call) => call === "handle:read")).toHaveLength(1);
+
+    clockNow = 11;
+    await expect(harness.host.read()).resolves.toMatchObject({
+      outcome: "events",
+      events: [{ type: "text", text: "b" }],
+    });
+    await expect(harness.host.read()).resolves.toMatchObject({ outcome: "eof" });
+    await harness.host.close();
+  });
+
+  it("stops when a parser returns an unchanged remainder without events", async () => {
+    const harness = createHarness({
+      parser: new StalledInputParser(),
+      reads: [{ outcome: "input", input: "a" }],
+    });
+    await harness.host.open();
+
+    await expect(harness.host.read()).resolves.toEqual({
+      outcome: "events",
+      events: [],
+      error: null,
+    });
+    expect(harness.calls.filter((call) => call === "handle:read")).toHaveLength(1);
     await harness.host.close();
   });
 

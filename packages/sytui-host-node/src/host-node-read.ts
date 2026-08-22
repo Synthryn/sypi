@@ -231,6 +231,9 @@ export class NodeHostReader {
       }
       this.recordFeedRemainder(feed);
       if (feed.length > 0) return eventsReceipt(feed.events);
+      if (feed.acceptedByteOffset === 0 && !isInputRemainderEmpty(inputRemainderOf(feed))) {
+        return eventsReceipt([]);
+      }
     }
   }
 

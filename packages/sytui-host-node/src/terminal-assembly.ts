@@ -219,7 +219,7 @@ export function assembleNodeTerminalApp<State, Root>(
   const host = createHost({
     adapter,
     capabilities,
-    clock: options.clock ?? { now: () => Date.now() },
+    clock: options.clock ?? { now: () => performance.now() },
     handle: stdio.handle,
     ...(options.onRead === undefined ? {} : { onRead: options.onRead }),
     probes,

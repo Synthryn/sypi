@@ -98,6 +98,7 @@ export class NodeTerminalHost {
   #handleCloseOperation: Promise<NodeTerminalHandleCloseResult> | null = null;
   #handleOpenAttempt: Promise<ObservedOperation<NodeTerminalHandleOpenResult>> | null = null;
   #handleOwnershipAttempted = false;
+  #lastClockValue: number | null = null;
   readonly #reader: NodeHostReader;
   readonly #openCancellation: Promise<void>;
   #openCancellationResolve: (() => void) | null = null;
@@ -671,7 +672,11 @@ export class NodeTerminalHost {
 
   private readClock(): number {
     const value = this.#clock.now();
-    if (!Number.isFinite(value) || value < 0) {
+    if (
+      !Number.isFinite(value) ||
+      value < 0 ||
+      (this.#lastClockValue !== null && value < this.#lastClockValue)
+    ) {
       throw new NodeTerminalHostError(
         "SYTUI_HOST_CLOCK_INVALID",
         "a finite non-negative injected monotonic clock value",
@@ -679,6 +684,7 @@ export class NodeTerminalHost {
         "inject a finite monotonic clock",
       );
     }
+    this.#lastClockValue = value;
     return value;
   }
 
