@@ -20,6 +20,7 @@ const packageDirectories = [
   "packages/sytui",
   "examples/sytui-agent-console",
 ];
+const PACKED_SMOKE_BUDGET_MS = 10_000;
 
 async function pack(directory, destination) {
   const result = await execFileAsync(
@@ -66,6 +67,7 @@ async function assertFixtureContract() {
 }
 
 async function main() {
+  const startedAt = performance.now();
   await assertFixtureContract();
   const temporaryDirectory = await mkdtemp(path.join(tmpdir(), "sytui-agent-console-pack-"));
   try {
@@ -111,6 +113,37 @@ async function main() {
         if (typeof value !== "function") throw new Error("packed public export is not callable");
       }
       const model = createAgentConsoleModel();
+      const renderer = testRender(model.source, {
+        actions: model.actions,
+        inputBindings: [{ nodeId: 16n, controller: model.controllers.editor, multiline: true }],
+        viewport: { columns: 80, rows: 24 },
+      });
+      if (renderer.scene.nodes.length === 0 || !renderer.screen.text.includes("agent console")) {
+        throw new Error("packed consumer did not render a semantic surface");
+      }
+      const keyboard = await renderer.user.keyboard("Enter");
+      if (!keyboard.ok || !model.source.getSnapshot().paletteOpen) {
+        throw new Error("packed consumer keyboard dispatch did not open the palette");
+      }
+      const close = await renderer.user.keyboard("Escape");
+      if (!close.ok || model.source.getSnapshot().paletteOpen) {
+        throw new Error("packed consumer keyboard dispatch did not close the palette");
+      }
+      const dialogRegion = renderer.output.interaction.hitRegions.find(
+        (region) => region.targetId === 6n,
+      );
+      if (dialogRegion === undefined) throw new Error("packed consumer dialog button was not rendered");
+      const pointer = await renderer.user.click(
+        dialogRegion.rect.column,
+        dialogRegion.rect.row,
+      );
+      if (!pointer.ok || !model.controllers.dialog.snapshot.open) {
+        throw new Error("packed consumer pointer dispatch did not open the dialog");
+      }
+      const invalidKeyboard = await renderer.user.keyboard("");
+      if (invalidKeyboard.ok || invalidKeyboard.error.code !== "component-test-invalid-input") {
+        throw new Error("packed consumer did not expose a typed keyboard input error");
+      }
       model.appendStreamChunk("packed\\n");
       model.flushStream();
       const transcript = model.controllers.transcript.snapshot;
@@ -120,7 +153,17 @@ async function main() {
       if (model.source.getSnapshot().streamEntries !== transcript.entries.length) {
         throw new Error("packed consumer did not append stream content");
       }
+      if (!renderer.dispose().ok) throw new Error("packed consumer renderer did not dispose");
       model.dispose();
+      const disposedAppend = model.controllers.transcript.append({
+        id: "after-dispose",
+        content: "discarded",
+        kind: "plain",
+        role: "assistant",
+      });
+      if (disposedAppend.ok || disposedAppend.error.code !== "controller-disposed") {
+        throw new Error("packed consumer did not expose a typed disposed-controller error");
+      }
     `;
     const probePath = path.join(temporaryDirectory, "probe.mjs");
     await writeFile(probePath, probe);
@@ -128,6 +171,13 @@ async function main() {
   } finally {
     await rm(temporaryDirectory, { recursive: true, force: true });
   }
+  const elapsedMs = Math.round(performance.now() - startedAt);
+  if (elapsedMs >= PACKED_SMOKE_BUDGET_MS) {
+    throw new Error(
+      `packed consumer smoke exceeded ${String(PACKED_SMOKE_BUDGET_MS)}ms: ${String(elapsedMs)}ms`,
+    );
+  }
+  process.stdout.write(`sytui: packed consumer smoke ${String(elapsedMs)}ms\n`);
 }
 
 await main();
