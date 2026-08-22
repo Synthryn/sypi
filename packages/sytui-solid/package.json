@@ -6,7 +6,9 @@
   "license": "MIT",
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "LICENSE",
+    "THIRD-PARTY-NOTICES"
   ],
   "type": "module",
   "sideEffects": false,

@@ -19,6 +19,16 @@ const TAR_COMMAND = process.platform === "win32" ? "tar.exe" : "tar";
 const PACKAGE_ROOT = resolve(import.meta.dirname, "..");
 const PACKAGES_ROOT = resolve(PACKAGE_ROOT, "..");
 const REPOSITORY_ROOT = resolve(PACKAGES_ROOT, "..");
+const LEGAL_ASSETS = Object.freeze([
+  Object.freeze({
+    path: "LICENSE",
+    canonicalPath: join(REPOSITORY_ROOT, "LICENSE"),
+  }),
+  Object.freeze({
+    path: "THIRD-PARTY-NOTICES",
+    canonicalPath: join(REPOSITORY_ROOT, "THIRD-PARTY-NOTICES"),
+  }),
+]);
 
 function readManifest(directory) {
   const path = join(directory, "package.json");
@@ -119,6 +129,27 @@ function packedMetadata(tarball, name, environment) {
   }
 }
 
+function assertLegalAssets(entry) {
+  const declaredFiles = entry.manifest.files;
+  if (!Array.isArray(declaredFiles)) {
+    throw new Error(`${entry.manifest.name} must declare a files allowlist`);
+  }
+  for (const asset of LEGAL_ASSETS) {
+    if (!declaredFiles.includes(asset.path)) {
+      throw new Error(`${entry.manifest.name} files allowlist omits ${asset.path}`);
+    }
+    const packagePath = join(entry.directory, asset.path);
+    if (!existsSync(packagePath)) {
+      throw new Error(`${entry.manifest.name} is missing ${asset.path}`);
+    }
+    const packageBytes = readFileSync(packagePath);
+    const canonicalBytes = readFileSync(asset.canonicalPath);
+    if (!packageBytes.equals(canonicalBytes)) {
+      throw new Error(`${entry.manifest.name} ${asset.path} differs from canonical attribution`);
+    }
+  }
+}
+
 function assertPackedArchive(name, sourceManifest, tarball, environment) {
   const archive = runCommand(TAR_COMMAND, ["-tf", tarball], {
     cwd: REPOSITORY_ROOT,
@@ -131,6 +162,7 @@ function assertPackedArchive(name, sourceManifest, tarball, environment) {
     "package/README.md",
     "package/dist/index.js",
     "package/dist/index.d.ts",
+    ...LEGAL_ASSETS.map((asset) => `package/${asset.path}`),
   ]) {
     if (!files.has(required)) throw new Error(`packed ${name} is missing ${required}`);
   }
@@ -142,19 +174,33 @@ function assertPackedArchive(name, sourceManifest, tarball, environment) {
     "name",
     "version",
     "private",
+    "license",
     "type",
     "main",
     "types",
     "exports",
     "dependencies",
+    "files",
   ]) {
     if (JSON.stringify(manifest[field]) !== JSON.stringify(sourceManifest[field])) {
       throw new Error(`packed ${name} changed its ${field} metadata`);
     }
   }
+  for (const asset of LEGAL_ASSETS) {
+    const packed = runCommand(TAR_COMMAND, ["-xOf", tarball, `package/${asset.path}`], {
+      cwd: REPOSITORY_ROOT,
+      env: environment,
+      label: `reading packed ${asset.path} for ${name}`,
+    });
+    const canonical = readFileSync(asset.canonicalPath, "utf8");
+    if (packed !== canonical) {
+      throw new Error(`packed ${name} ${asset.path} differs from canonical attribution`);
+    }
+  }
 }
 
 function packPackage(entry, destination, environment) {
+  assertLegalAssets(entry);
   let records;
   try {
     records = JSON.parse(
