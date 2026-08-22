@@ -92,6 +92,26 @@ class FakeOutput extends EventEmitter implements StdioOutputStream {
   }
 }
 
+class FakeSignalSource {
+  #listener: (() => void) | null = null;
+
+  on(_event: "SIGINT", listener: () => void): void {
+    this.#listener = listener;
+  }
+
+  removeListener(_event: "SIGINT", listener: () => void): void {
+    if (this.#listener === listener) this.#listener = null;
+  }
+
+  emit(): void {
+    this.#listener?.();
+  }
+
+  get listenerAttached(): boolean {
+    return this.#listener !== null;
+  }
+}
+
 function textBytes(value: string): Uint8Array {
   return new TextEncoder().encode(value);
 }
@@ -468,6 +488,8 @@ describe("SyTUI stdio terminal boundary", () => {
       outcome: "unavailable",
       reason: "stdio output failed",
     });
+    expect(input.rawCalls).toEqual([true, false]);
+    expect(output.writes).toHaveLength(2);
     await expect(handle.read()).resolves.toEqual({
       outcome: "unavailable",
       reason: "stdio output failed",
@@ -492,6 +514,35 @@ describe("SyTUI stdio terminal boundary", () => {
       reason: "stdio output closed",
     });
     expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+  });
+
+  it("restores raw mode after SIGINT and keeps a second close side-effect free", async () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const signals = new FakeSignalSource();
+    const handle = createStdioTerminalHandle({
+      input,
+      output,
+      modes: { mouse: true },
+      signalSource: signals,
+    });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    expect(signals.listenerAttached).toBe(true);
+    signals.emit();
+
+    await expect(handle.read()).resolves.toEqual({
+      outcome: "unavailable",
+      reason: "stdio interrupted",
+    });
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    expect(signals.listenerAttached).toBe(false);
+    expect(input.rawCalls).toEqual([true, false]);
+    expect(output.writes).toHaveLength(2);
+
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    expect(input.rawCalls).toEqual([true, false]);
+    expect(output.writes).toHaveLength(2);
   });
 
   it("writes only through the injected stdout and waits for backpressure", async () => {

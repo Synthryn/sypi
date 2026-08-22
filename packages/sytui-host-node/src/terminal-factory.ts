@@ -146,14 +146,31 @@ function resolveHostEnvironment(
   output: StdioOutputStream,
 ): TerminalAppHostEnvironment {
   const ambient = readAmbientEnvironment();
-  return Object.freeze({
-    inputIsTTY: environment?.inputIsTTY ?? input.isTTY === true,
-    noColor: environment?.noColor ?? ambient.noColor,
-    outputIsTTY: environment?.outputIsTTY ?? output.isTTY === true,
-    ...(environment?.term === undefined && ambient.term === undefined
-      ? {}
-      : { term: environment?.term ?? ambient.term }),
-  });
+  try {
+    return Object.freeze({
+      inputIsTTY: environment?.inputIsTTY ?? streamIsTTY(input),
+      noColor: environment?.noColor ?? ambient.noColor,
+      outputIsTTY: environment?.outputIsTTY ?? streamIsTTY(output),
+      ...(environment?.term === undefined && ambient.term === undefined
+        ? {}
+        : { term: environment?.term ?? ambient.term }),
+    });
+  } catch {
+    return Object.freeze({
+      inputIsTTY: false,
+      noColor: ambient.noColor,
+      outputIsTTY: false,
+      ...(ambient.term === undefined ? {} : { term: ambient.term }),
+    });
+  }
+}
+
+function streamIsTTY(stream: StdioInputStream | StdioOutputStream): boolean {
+  try {
+    return stream.isTTY === true;
+  } catch {
+    return false;
+  }
 }
 
 function readAmbientEnvironment(): Readonly<{ readonly noColor: boolean; readonly term?: string }> {

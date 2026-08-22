@@ -239,6 +239,20 @@ class NoRawInput extends EventEmitter implements StdioInputStream {
   }
 }
 
+class ThrowingTTYInput extends EventEmitter implements StdioInputStream {
+  get isTTY(): boolean {
+    throw new Error("tty probe failed");
+  }
+
+  pause(): this {
+    return this;
+  }
+
+  resume(): this {
+    return this;
+  }
+}
+
 class FactoryOutput extends EventEmitter implements StdioOutputStream {
   isTTY = true;
   columns: number | undefined = 80;
@@ -750,6 +764,25 @@ describe("terminal app factory", () => {
         cursor: false,
         mouse: false,
       },
+      profile: { kind: "plain" },
+    });
+    runtime.app.dispose();
+  });
+
+  it("falls back to a plain route when TTY probing throws", () => {
+    const runtime = createNodeTerminalApp({
+      ...factoryOptions(new ThrowingTTYInput(), new FactoryOutput()),
+      environment: {
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+    });
+
+    expect(runtime.selection).toMatchObject({
+      kind: "plain",
+      rawMode: false,
       profile: { kind: "plain" },
     });
     runtime.app.dispose();

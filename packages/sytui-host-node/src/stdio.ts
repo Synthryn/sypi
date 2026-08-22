@@ -21,6 +21,15 @@ const MAX_CLEANUP_REASON_LENGTH = 512;
 const MAX_QUEUED_READS = 256;
 const INPUT_QUEUE_OVERFLOW_REASON = "stdio input queue capacity exceeded";
 
+const PROCESS_SIGNAL_SOURCE: StdioSignalSource = Object.freeze({
+  on: (_event: "SIGINT", listener: () => void): void => {
+    process.on("SIGINT", listener);
+  },
+  removeListener: (_event: "SIGINT", listener: () => void): void => {
+    process.removeListener("SIGINT", listener);
+  },
+});
+
 type StdioTerminalMode = "alternateScreen" | "bracketedPaste" | "cursor" | "mouse";
 
 interface StdioTerminalModeSequences {
@@ -61,6 +70,11 @@ export interface StdioOutputStream {
   write(bytes: Uint8Array): boolean;
 }
 
+interface StdioSignalSource {
+  on(event: "SIGINT", listener: () => void): unknown;
+  removeListener(event: "SIGINT", listener: () => void): unknown;
+}
+
 export interface StdioTerminalOptions {
   readonly input?: StdioInputStream;
   /** Override stream TTY detection when the host has already validated it. */
@@ -75,6 +89,8 @@ export interface StdioTerminalOptions {
   /** Override stream TTY detection when the host has already validated it. */
   readonly outputIsTTY?: boolean;
   readonly rawMode?: boolean;
+  /** Override the process signal boundary in tests or an embedding host. */
+  readonly signalSource?: StdioSignalSource;
 }
 
 export interface StdioTerminal {
@@ -96,6 +112,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   readonly #modes: readonly StdioTerminalMode[];
   readonly #output: StdioOutputStream;
   readonly #rawMode: boolean;
+  readonly #signalSource: StdioSignalSource;
   readonly #sink: WriterSink;
   readonly #queuedReads: NodeTerminalHandleReadResult[] = [];
   readonly #pendingReads: PendingRead[] = [];
@@ -107,6 +124,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   #openedRaw = false;
   #openRawMode = false;
   #priorRaw = false;
+  #signalAttached = false;
   #state: StdioHandleState = "new";
 
   readonly #onData = (chunk: unknown): void => {
@@ -123,7 +141,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   };
 
   readonly #onError = (): void => {
-    this.#fail("stdio input failed");
+    this.#failAndClose("stdio input failed");
   };
 
   readonly #onClose = (): void => {
@@ -131,11 +149,15 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   };
 
   readonly #onOutputError = (): void => {
-    if (this.#state === "open") this.#fail("stdio output failed");
+    if (this.#state === "open") this.#failAndClose("stdio output failed");
   };
 
   readonly #onOutputClose = (): void => {
-    if (this.#state === "open") this.#fail("stdio output closed");
+    if (this.#state === "open") this.#failAndClose("stdio output closed");
+  };
+
+  readonly #onSignal = (): void => {
+    if (this.#state === "open") this.#failAndClose("stdio interrupted");
   };
 
   readonly #onResize = (...arguments_: unknown[]): void => {
@@ -148,11 +170,12 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   constructor(options: StdioTerminalOptions = {}) {
     this.#input = options.input ?? process.stdin;
     this.#output = options.output ?? process.stdout;
-    const inputIsTTY = providedBoolean(options.inputIsTTY, this.#input.isTTY === true);
-    const outputIsTTY = providedBoolean(options.outputIsTTY, this.#output.isTTY === true);
+    const inputIsTTY = providedBoolean(options.inputIsTTY, streamIsTTY(this.#input));
+    const outputIsTTY = providedBoolean(options.outputIsTTY, streamIsTTY(this.#output));
     const interactive = inputIsTTY && outputIsTTY;
     this.#modes = enabledModes(options.modes, interactive);
     this.#rawMode = interactive && providedBoolean(options.rawMode, true);
+    this.#signalSource = options.signalSource ?? PROCESS_SIGNAL_SOURCE;
     this.#sink = createStdioWriter(this.#output);
   }
 
@@ -164,11 +187,13 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
     if (this.#state !== "new") {
       return Object.freeze({ outcome: "refused", reason: "stdio terminal handle is not new" });
     }
-    this.#priorRaw = this.#input.isRaw === true;
+    this.#priorRaw = streamIsRaw(this.#input);
     this.#activeModes = plan.kind === "open-plain" ? [] : this.#modes;
     this.#openRawMode = plan.kind !== "open-plain" && this.#rawMode;
     try {
       this.#openedModes = this.#activeModes.length > 0;
+      this.#signalSource.on("SIGINT", this.#onSignal);
+      this.#signalAttached = true;
       this.#output.on("error", this.#onOutputError);
       this.#output.on("close", this.#onOutputClose);
       this.#writeModes(true);
@@ -186,6 +211,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
       return Object.freeze({ outcome: "opened" });
     } catch (cause: unknown) {
       const failures: CleanupFailure[] = [];
+      this.#detachSignal(failures);
       this.#detachStreams(failures);
       recordCleanupFailure(failures, "pause", () => this.#input.pause());
       recordCleanupFailure(failures, "mode", () => this.#restoreModes());
@@ -203,11 +229,11 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   }
 
   read(): Promise<NodeTerminalHandleReadResult> {
-    if (this.#state !== "open") {
-      return Promise.resolve({ outcome: "unavailable", reason: "stdio terminal handle is closed" });
-    }
     if (this.#queueFailure !== null) {
       return Promise.resolve({ outcome: "unavailable", reason: this.#queueFailure });
+    }
+    if (this.#state !== "open") {
+      return Promise.resolve({ outcome: "unavailable", reason: "stdio terminal handle is closed" });
     }
     const queued = this.#queuedReads.shift();
     if (queued !== undefined) return Promise.resolve(queued);
@@ -224,8 +250,13 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
       this.#closeResult = Object.freeze({ outcome: "closed" });
       return this.#closeResult;
     }
+    return this.#closeInternal();
+  }
+
+  #closeInternal(): NodeTerminalHandleCloseResult {
     this.#state = "closing";
     const failures: CleanupFailure[] = [];
+    this.#detachSignal(failures);
     this.#detachStreams(failures);
     recordCleanupFailure(failures, "pause", () => {
       this.#input.pause();
@@ -243,6 +274,12 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
     return result;
   }
 
+  #failAndClose(reason: string): void {
+    if (this.#state !== "open") return;
+    this.#fail(reason);
+    this.#closeInternal();
+  }
+
   #detachStreams(failures: CleanupFailure[]): void {
     for (const [stream, event, listener] of [
       [this.#input, "data", this.#onData],
@@ -258,6 +295,16 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
       } catch (cause: unknown) {
         failures.push({ cause, stage: "detach" });
       }
+    }
+  }
+
+  #detachSignal(failures: CleanupFailure[]): void {
+    if (!this.#signalAttached) return;
+    try {
+      this.#signalSource.removeListener("SIGINT", this.#onSignal);
+      this.#signalAttached = false;
+    } catch (cause: unknown) {
+      failures.push({ cause, stage: "detach" });
     }
   }
 
@@ -423,6 +470,22 @@ function positiveDimension(value: unknown): number | null {
 
 function providedBoolean(value: unknown, fallback: boolean): boolean {
   return value === undefined ? fallback : value === true;
+}
+
+function streamIsTTY(stream: StdioInputStream | StdioOutputStream): boolean {
+  try {
+    return stream.isTTY === true;
+  } catch {
+    return false;
+  }
+}
+
+function streamIsRaw(stream: StdioInputStream): boolean {
+  try {
+    return stream.isRaw === true;
+  } catch {
+    return false;
+  }
 }
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
