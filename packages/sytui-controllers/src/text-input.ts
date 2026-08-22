@@ -67,6 +67,11 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
         invalidInput("input.set-value", String(value.length), "text within maxLength"),
       );
     }
+    if (!isWellFormedUtf16(value)) {
+      return failure(
+        invalidInput("input.set-value", "malformed UTF-16 text", "well-formed UTF-16 text"),
+      );
+    }
     const boundaries = graphemeBoundaries(value);
     this.#independentAscii = isIndependentAscii(value);
     return this.commit(this.nextTextState(value, value.length, false, boundaries));
@@ -131,6 +136,11 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
 
   private insert(text: string): ControllerResult<TextInputSnapshot> {
     if (text.length === 0) return success(this.snapshot);
+    if (!isWellFormedUtf16(text)) {
+      return failure(
+        invalidInput("input.insert", "malformed UTF-16 text", "well-formed UTF-16 text"),
+      );
+    }
     const { selectionStart, selectionEnd, value } = this.snapshot;
     const retainedLength = selectionStart + value.length - selectionEnd;
     if (text.length > this.snapshot.maxLength - retainedLength) {
@@ -252,6 +262,21 @@ function isIndependentAscii(value: string): boolean {
   for (let index = 0; index < value.length; index += 1) {
     const codeUnit = value.charCodeAt(index);
     if (codeUnit < 0x20 || codeUnit > 0x7e) return false;
+  }
+  return true;
+}
+
+function isWellFormedUtf16(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const codeUnit = value.charCodeAt(index);
+    if (codeUnit >= 0xd800 && codeUnit <= 0xdbff) {
+      if (index + 1 >= value.length) return false;
+      const next = value.charCodeAt(index + 1);
+      if (next < 0xdc00 || next > 0xdfff) return false;
+      index += 1;
+    } else if (codeUnit >= 0xdc00 && codeUnit <= 0xdfff) {
+      return false;
+    }
   }
   return true;
 }
@@ -493,7 +518,7 @@ function textInsertionAllowed(modifiers: readonly string[]): boolean {
 }
 
 function isPrintableText(value: string): boolean {
-  if (value.length === 0) return false;
+  if (value.length === 0 || !isWellFormedUtf16(value)) return false;
   let hasNonAscii = false;
   for (const character of value) {
     const codePoint = character.codePointAt(0) ?? 0;

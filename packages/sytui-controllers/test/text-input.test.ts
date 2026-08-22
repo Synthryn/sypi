@@ -101,6 +101,29 @@ describe("TextInputController Unicode editing", () => {
     expect(capped.snapshot).toMatchObject({ value: "ok", cursor: 2 });
   });
 
+  it("rejects malformed UTF-16 mutations without changing the snapshot", () => {
+    const controller = new TextInputController({ value: "ok" });
+    const before = controller.snapshot;
+
+    expect(
+      controller.dispatch({ kind: "command", commandId: "input.insert", text: "\ud83d" }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: "controller-invalid-input", operation: "input.insert" },
+    });
+    expect(controller.setValue("bad\udc00")).toMatchObject({
+      ok: false,
+      error: { code: "controller-invalid-input", operation: "input.set-value" },
+    });
+    expect(controller.snapshot).toBe(before);
+
+    const keyboard = controller.dispatch({ kind: "keyboard", key: "\ud83d" });
+    expect(keyboard).toMatchObject({
+      ok: false,
+      error: { code: "controller-invalid-input", operation: "input.keyboard" },
+    });
+  });
+
   it("snaps insertion after a newly merged grapheme cluster", () => {
     const controller = new TextInputController({ value: "👨👩" });
 
