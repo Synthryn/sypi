@@ -29,6 +29,8 @@ import {
 } from "./shell-state.js";
 export type { ShellDataState, ShellTarget } from "./shell-state.js";
 
+const CLOSED_DIALOG_TARGET = "0";
+
 export interface ShellSnapshot {
   readonly target: ShellTarget;
   readonly viewport: Readonly<{ readonly columns: number; readonly rows: number }>;
@@ -139,10 +141,13 @@ export function createShellDemo(options: ShellDemoOptions = {}): ShellDemo {
   const snapshot = (): ShellSnapshot => Object.freeze({ ...state });
 
   const rerender = (): ShellRender => {
+    normalizeClosedDialogTarget(state);
     reconcileResponsiveState(state, state.viewport.columns);
     syncShellWidgetControllers(widgets, state);
+    const previous = current;
     current = requireRender(state, widgets, styleEnvironment);
     const previousFocus = state.focusedNodeId;
+    reconcileLogicalFocus(state, current, previous);
     hostController.update(current);
     if (state.focusedNodeId !== previousFocus) {
       syncShellWidgetControllers(widgets, state);
@@ -170,6 +175,7 @@ export function createShellDemo(options: ShellDemoOptions = {}): ShellDemo {
     viewport: Readonly<{ readonly columns: number; readonly rows: number }>,
     renderOptions: ShellRenderOptions = {},
   ) => {
+    normalizeClosedDialogTarget(state);
     reconcileResponsiveState(state, viewport.columns);
     syncShellWidgetControllers(widgets, state);
     const result = renderShell(
@@ -183,8 +189,11 @@ export function createShellDemo(options: ShellDemoOptions = {}): ShellDemo {
       styleEnvironment = freezeStyleEnvironment(result.value.styleEnvironment);
     }
     state.viewport = Object.freeze({ ...viewport });
+    const previous = current;
+    current = result.value;
     const previousFocus = state.focusedNodeId;
     if (renderOptions.publishInteraction !== false) {
+      reconcileLogicalFocus(state, result.value, previous);
       hostController.update(result.value);
       if (state.focusedNodeId !== previousFocus) {
         syncShellWidgetControllers(widgets, state);
@@ -271,6 +280,22 @@ function updateDataState(
 
 function reconcileResponsiveState(state: MutableShellState, columns: number): void {
   if (columns < 80 && state.tabIndex > 1) state.tabIndex = 1;
+}
+
+function reconcileLogicalFocus(
+  state: MutableShellState,
+  rendered: ShellRender,
+  previous: ShellRender,
+): void {
+  if (state.dialogOpen) return;
+  const previousTargetId = previous.targets[state.target];
+  if (state.focusedNodeId !== null && state.focusedNodeId !== previousTargetId) return;
+  const targetId = rendered.targets[state.target];
+  if (targetId !== CLOSED_DIALOG_TARGET) state.focusedNodeId = targetId;
+}
+
+function normalizeClosedDialogTarget(state: MutableShellState): void {
+  if (!state.dialogOpen && state.target === "dialog") state.target = "navbar";
 }
 
 function freezeStyleEnvironment(

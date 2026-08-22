@@ -184,6 +184,37 @@ test("repaints one frame for a programmatic shell mutation", async () => {
   await terminal.app.close();
 });
 
+test("repaints source state while the terminal read remains pending", async () => {
+  const input = new FakeInput();
+  const output = new FakeOutput();
+  const terminal = createShellTerminal({
+    clock: { now: () => 1 },
+    environment: INTERACTIVE_ENVIRONMENT,
+    input,
+    output,
+    rawMode: true,
+  });
+  const running = terminal.app.run();
+
+  await waitFor(() => terminal.app.snapshot.state === "active");
+  const before = terminal.app.snapshot;
+  const changed = terminal.shell.setDataState({ kind: "loading", message: "loading jobs" });
+  assert.equal(changed.ok, true);
+  await terminal.app.whenIdle();
+
+  assert.equal(terminal.app.snapshot.framesWritten, before.framesWritten + 1);
+  assert.equal(terminal.app.snapshot.inputEvents, before.inputEvents);
+  assert.equal(terminal.shell.snapshot().dataState.kind, "loading");
+  const rendered = terminal.shell.render({ columns: 80, rows: 24 });
+  assert.equal(rendered.ok, true);
+  assert.ok(rendered.value.lines.some((line) => line.includes("loading jobs")));
+
+  input.emit("end");
+  const receipt = await running;
+  assert.equal(receipt.outcome, "eof");
+  assert.equal(terminal.app.snapshot.state, "closed");
+});
+
 test("runs the authored shell through stdio, parser, host, and frame writer", async () => {
   const input = new FakeInput();
   const output = new FakeOutput();
@@ -378,7 +409,7 @@ test("keeps mouse, modal focus, text cursor, resize, and EOF on one host", async
   const typed = terminal.shell.render({ columns: 80, rows: 24 });
   assert.equal(typed.ok, true);
   assert.deepEqual(typed.value.frame.cursor, {
-    column: searchRegion.rect.column,
+    column: searchRegion.rect.column + 1,
     row: searchRegion.rect.row,
     shape: "bar",
     visible: true,

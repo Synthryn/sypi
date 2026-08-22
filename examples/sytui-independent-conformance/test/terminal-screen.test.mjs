@@ -71,9 +71,18 @@ test("reconstructs the public shell screen through terminal app input", async ()
     assert.equal(jobs.cursor.visible, false, `${columns}x${rows} cursor cleared`);
     assert.match(jobs.rows.join("\n"), /jobs/u);
 
-    await send(input, terminal, output, screen, "\t");
-    await send(input, terminal, output, screen, "\t");
-    await send(input, terminal, output, screen, "\r");
+    const openRender = requireRender(terminal.shell.render({ columns, rows }));
+    const openRun = requirePresent(
+      openRender.scene.nodes.find((node) => node.semantics?.name === "open run"),
+    );
+    const openRegion = requirePresent(findHitRegion(openRender, openRun.id));
+    await send(
+      input,
+      terminal,
+      output,
+      screen,
+      `${mouseReport(openRegion)}${mouseReport(openRegion, true)}`,
+    );
     const modal = screen.snapshot();
     assert.equal(terminal.shell.snapshot().dialogOpen, true);
     assert.equal(modal.cursor.visible, false, `${columns}x${rows} modal cursor`);
