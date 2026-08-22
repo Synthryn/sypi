@@ -20,6 +20,18 @@ function required<Value>(value: Value | undefined, message: string): Value {
   return value;
 }
 
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function semanticValue(state: UIElement): string {
+  const semantics = state.props.semantics;
+  if (!isRecord(semantics)) throw new Error("missing status semantics");
+  const value = semantics.value;
+  if (typeof value !== "string") throw new Error("missing status value");
+  return value;
+}
+
 function renderState(state: UIElement, columns: number) {
   return requireRender(
     renderElement(
@@ -59,12 +71,41 @@ describe("@sytui/ui lifecycle states", () => {
   });
 
   it("keeps loading and failure announcements distinct", () => {
+    expect(EmptyState({ message: "no jobs" }).props).toMatchObject({
+      semantics: { role: "status", value: "no jobs" },
+    });
     expect(LoadingState({ message: "loading" }).props).toMatchObject({
-      semantics: { role: "status", live: "polite", name: "loading state" },
+      semantics: {
+        role: "status",
+        live: "polite",
+        name: "loading state",
+        value: "loading",
+      },
     });
-    expect(FailureState({ message: "failed" }).props).toMatchObject({
-      semantics: { role: "status", live: "assertive", name: "failure state" },
+    expect(
+      FailureState({ message: "jobs unavailable", description: "retry the request" }).props,
+    ).toMatchObject({
+      semantics: {
+        role: "status",
+        live: "assertive",
+        name: "failure state",
+        value: "jobs unavailable",
+        description: "retry the request",
+      },
     });
+  });
+
+  it("bounds status values without dropping the recovery description", () => {
+    const state = FailureState({
+      message: `${"m".repeat(65_535)}😀`,
+      description: "retry the request",
+    });
+    expect(state.props).toMatchObject({
+      semantics: { description: "retry the request" },
+    });
+    const value = semanticValue(state);
+    expect(value).toHaveLength(65_535);
+    expect(value.endsWith("\ud83d")).toBe(false);
   });
 });
 

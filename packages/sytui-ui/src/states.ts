@@ -8,6 +8,9 @@ import {
   type UIStyle,
 } from "@sytui/jsx";
 
+const MAX_STATUS_DESCRIPTION_LENGTH = 16_384;
+const MAX_STATUS_VALUE_LENGTH = 65_536;
+
 /** Stable lifecycle states shared by data-bearing surfaces. */
 export type StatusStateKind = "empty" | "loading" | "failure";
 
@@ -42,7 +45,7 @@ export const StatusState = (props: StatusStateProps): UIElement => {
       children: content,
       label,
       style: mergeLayout(rest.style),
-      semantics: statusSemantics(rest.semantics, kind, label, description),
+      semantics: statusSemantics(rest.semantics, kind, label, message, description),
     }),
   );
 };
@@ -103,18 +106,30 @@ function statusSemantics(
   source: UISemantics | undefined,
   kind: StatusStateKind,
   label: string,
+  message: string,
   description: string | undefined,
 ): UISemantics {
+  const semanticDescription = description ?? source?.description;
   return {
     ...source,
     role: "status",
     name: source?.name ?? label,
-    ...(description === undefined && source?.description === undefined
+    value: boundedStatusText(source?.value ?? message, MAX_STATUS_VALUE_LENGTH),
+    ...(semanticDescription === undefined
       ? {}
-      : { description: description ?? source?.description }),
+      : {
+          description: boundedStatusText(semanticDescription, MAX_STATUS_DESCRIPTION_LENGTH),
+        }),
     live:
       source?.live ?? (kind === "failure" ? "assertive" : kind === "loading" ? "polite" : "off"),
   };
+}
+
+function boundedStatusText(value: string, maximumLength: number): string {
+  if (value.length <= maximumLength) return value;
+  const bounded = value.slice(0, maximumLength);
+  const finalCodeUnit = bounded.charCodeAt(bounded.length - 1);
+  return finalCodeUnit >= 0xd800 && finalCodeUnit <= 0xdbff ? bounded.slice(0, -1) : bounded;
 }
 
 function cleanProps(props: Readonly<Record<string, unknown>>): UIProps {
