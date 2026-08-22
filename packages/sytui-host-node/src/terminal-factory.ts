@@ -19,6 +19,7 @@ import {
   type TerminalAppFactoryOptions,
 } from "./terminal-assembly.ts";
 import type { StdioInputStream, StdioOutputStream } from "./stdio.ts";
+import type { PlatformRouteHint } from "./platform-adapter.ts";
 import { isFacadeOptions, validateFactoryOptions } from "./terminal-assembly-validation.ts";
 
 export type {
@@ -109,6 +110,7 @@ function resolveNodeEnvironment<State, Root>(
   const hostEnvironment = resolveHostEnvironment(options.environment, input, output);
   const inputSupportsRawMode = hasRawMode(input);
   const requestedRawMode = options.environment?.rawModeAvailable;
+  const route = readRouteHint(hostEnvironment);
   return Object.freeze({
     ...(options.environment?.conptyBuild === undefined
       ? {}
@@ -125,6 +127,7 @@ function resolveNodeEnvironment<State, Root>(
         ? inputSupportsRawMode
         : isBooleanTrue(requestedRawMode) && inputSupportsRawMode,
     ...(hostEnvironment.term === undefined ? {} : { term: hostEnvironment.term }),
+    ...(route === undefined ? {} : { route }),
   });
 }
 
@@ -164,6 +167,7 @@ function resolveHostEnvironment(
       inputIsTTY: configuredInputIsTTY ?? streamIsTTY(input),
       noColor: configuredNoColor ?? ambient.noColor,
       outputIsTTY: configuredOutputIsTTY ?? streamIsTTY(output),
+      ...(ambient.route === undefined ? {} : { route: ambient.route }),
       ...(configuredTerm === undefined && ambient.term === undefined
         ? {}
         : { term: configuredTerm ?? ambient.term }),
@@ -174,12 +178,17 @@ function resolveHostEnvironment(
 }
 
 function conservativeHostEnvironment(
-  ambient: Readonly<{ readonly noColor: boolean; readonly term?: string }>,
+  ambient: Readonly<{
+    readonly noColor: boolean;
+    readonly route?: PlatformRouteHint;
+    readonly term?: string;
+  }>,
 ): TerminalAppHostEnvironment {
   return Object.freeze({
     inputIsTTY: false,
     noColor: ambient.noColor,
     outputIsTTY: false,
+    ...(ambient.route === undefined ? {} : { route: ambient.route }),
     ...(ambient.term === undefined ? {} : { term: ambient.term }),
   });
 }
@@ -196,16 +205,62 @@ function isOptionalBoolean(value: unknown): value is boolean | undefined {
   return value === undefined || typeof value === "boolean";
 }
 
-function readAmbientEnvironment(): Readonly<{ readonly noColor: boolean; readonly term?: string }> {
+function readAmbientEnvironment(): Readonly<{
+  readonly noColor: boolean;
+  readonly route?: PlatformRouteHint;
+  readonly term?: string;
+}> {
   const noColorValue = readEnvironmentValue("NO_COLOR");
   const term = readEnvironmentValue("TERM");
+  const route = readAmbientRoute();
   return Object.freeze({
     noColor: typeof noColorValue === "string" && noColorValue.length > 0,
+    ...(route === undefined ? {} : { route }),
     ...(typeof term === "string" ? { term } : {}),
   });
 }
 
-function readEnvironmentValue(key: "NO_COLOR" | "TERM"): unknown {
+function readAmbientRoute(): PlatformRouteHint | undefined {
+  if (hasAmbientValue("TMUX")) return "tmux";
+  if (hasAmbientValue("ZELLIJ")) return "zellij";
+  if (hasAmbientValue("STY")) return "screen";
+  // SSH_TTY is present only for an allocated remote PTY. SSH_CONNECTION alone
+  // also appears in non-interactive sessions and must not upgrade a pipe.
+  if (hasAmbientValue("SSH_TTY")) return "ssh";
+  return undefined;
+}
+
+function hasAmbientValue(key: "SSH_TTY" | "STY" | "TMUX" | "ZELLIJ"): boolean {
+  const value = readEnvironmentValue(key);
+  return typeof value === "string" && value.length > 0;
+}
+
+function readRouteHint(value: unknown): PlatformRouteHint | undefined {
+  if (value === null || typeof value !== "object") return undefined;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(value, "route");
+    const route =
+      descriptor !== undefined && "value" in descriptor ? (descriptor.value as unknown) : undefined;
+    return isPlatformRouteHint(route) ? route : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function isPlatformRouteHint(value: unknown): value is PlatformRouteHint {
+  return (
+    value === "direct" ||
+    value === "pipe" ||
+    value === "ssh" ||
+    value === "tmux" ||
+    value === "zellij" ||
+    value === "screen"
+  );
+}
+
+function readEnvironmentValue(
+  key: "NO_COLOR" | "SSH_TTY" | "STY" | "TERM" | "TMUX" | "ZELLIJ",
+): unknown {
   try {
     const descriptor = Object.getOwnPropertyDescriptor(process.env, key);
     return descriptor !== undefined && "value" in descriptor ? descriptor.value : undefined;

@@ -13,7 +13,7 @@ import {
   type PlainRouteConfiguration,
   type PosixTtyRouteConfiguration,
 } from "../src/index.ts";
-import { selectPlatformProfile } from "../src/platform-adapter.ts";
+import { createPlatformRouteEvidence, selectPlatformProfile } from "../src/platform-adapter.ts";
 
 const HASH = "a".repeat(64);
 
@@ -249,11 +249,14 @@ describe("SyTUI platform adapters", () => {
       alternateScreen: true,
       bracketedPaste: false,
       cursor: true,
-      mouse: true,
+      mouse: false,
     });
     for (const [term, modes] of [
-      ["tmux-256color", { alternateScreen: true, bracketedPaste: true, cursor: true, mouse: true }],
-      ["screen", { alternateScreen: true, bracketedPaste: false, cursor: true, mouse: true }],
+      [
+        "tmux-256color",
+        { alternateScreen: true, bracketedPaste: false, cursor: true, mouse: false },
+      ],
+      ["screen", { alternateScreen: true, bracketedPaste: false, cursor: true, mouse: false }],
     ] as const) {
       expect(
         selectPlatformProfile({
@@ -281,6 +284,80 @@ describe("SyTUI platform adapters", () => {
     ).toEqual({ kind: "plain" });
   });
 
+  it("keeps active route peers on a conservative mode floor", () => {
+    const base = {
+      inputIsTTY: true,
+      noColor: false,
+      outputIsTTY: true,
+      platform: "linux",
+      rawModeAvailable: true,
+      term: "xterm-256color",
+    } as const;
+    const expectedModes = {
+      alternateScreen: true,
+      bracketedPaste: false,
+      cursor: true,
+      mouse: false,
+    } as const;
+
+    for (const routeHint of ["tmux", "zellij", "ssh"] as const) {
+      const selected = selectPlatformProfile({ ...base, route: routeHint });
+      expect(selected).toMatchObject({ kind: "posix-tty", route: routeHint, modes: expectedModes });
+      expect(createPlatformRouteEvidence(selected).topology[0]).toMatchObject({ kind: routeHint });
+    }
+    const screen = selectPlatformProfile({ ...base, route: "screen" });
+    expect(screen).toMatchObject({ kind: "posix-tty", route: "screen", modes: expectedModes });
+    expect(createPlatformRouteEvidence(screen).topology[0]).toMatchObject({ kind: "screen" });
+
+    const pipe = selectPlatformProfile({ ...base, route: "pipe" });
+    expect(pipe).toMatchObject({
+      kind: "plain",
+      route: "pipe",
+      rawMode: false,
+    });
+    expect(createPlatformRouteEvidence(pipe).topology[0]).toMatchObject({
+      kind: "terminal",
+      name: "pipe",
+    });
+  });
+
+  it("requires an explicit mode witness before enabling optional controls on a peer route", () => {
+    const selected = selectPlatformProfile({
+      inputIsTTY: true,
+      noColor: true,
+      outputIsTTY: true,
+      platform: "linux",
+      rawModeAvailable: true,
+      route: "zellij",
+      term: "xterm-256color",
+      capabilities: { bracketedPaste: true, mouse: true },
+    });
+
+    expect(selected).toMatchObject({
+      kind: "posix-tty",
+      route: "zellij",
+      profile: { kind: "terminfo", name: "xterm-256color", noColor: true },
+      modes: { alternateScreen: true, bracketedPaste: true, cursor: true, mouse: true },
+    });
+  });
+
+  it("refuses malformed route and mode evidence instead of widening controls", () => {
+    const base = {
+      inputIsTTY: true,
+      outputIsTTY: true,
+      platform: "linux",
+      rawModeAvailable: true,
+      term: "xterm-256color",
+    };
+    for (const input of [
+      { ...base, route: "remote" },
+      { ...base, capabilities: { mouse: "yes" } },
+      { ...base, capabilities: { mouse: true, extra: true } },
+    ]) {
+      expect(selectPlatformProfile(input)).toMatchObject({ kind: "plain", rawMode: false });
+    }
+  });
+
   it("requires POSIX support evidence and uses ConPTY only for a supported Windows build", () => {
     const base = {
       platform: "linux",
@@ -302,7 +379,7 @@ describe("SyTUI platform adapters", () => {
       adapter: CONPTY_ADAPTER,
       profile: { kind: "ansi" },
       rawMode: true,
-      modes: { alternateScreen: true, bracketedPaste: true, cursor: true, mouse: true },
+      modes: { alternateScreen: true, bracketedPaste: false, cursor: true, mouse: false },
     });
     expect(
       selectPlatformProfile({

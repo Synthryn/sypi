@@ -26,6 +26,20 @@ export type PlatformAdapterKind = "conpty" | "plain" | "posix-tty";
 export type PlatformAdapterVersion = typeof ADAPTER_VERSION;
 export type PlatformConfigurationRevision = typeof CONFIGURATION_REVISION;
 
+/**
+ * A caller-supplied route hint. Hints narrow optional terminal behaviour; they
+ * never turn a non-TTY into an interactive route or bypass capability checks.
+ */
+export type PlatformRouteHint = "direct" | "pipe" | "ssh" | "tmux" | "zellij" | "screen";
+
+/** Optional positive or negative evidence for a terminal mode. */
+export interface PlatformModeCapabilities {
+  readonly alternateScreen?: boolean;
+  readonly bracketedPaste?: boolean;
+  readonly cursor?: boolean;
+  readonly mouse?: boolean;
+}
+
 export interface PlatformProfileSelectionInput {
   /** Injected platform identifier; no ambient process state is read. */
   readonly platform: string;
@@ -36,6 +50,16 @@ export interface PlatformProfileSelectionInput {
   readonly noColor?: boolean;
   /** The caller owns reading TERM; no terminal name is assumed when absent. */
   readonly term?: string;
+  /**
+   * Optional route evidence. Multiplexers and SSH are active route peers, not
+   * transparent terminals; absent or conflicting hints are handled safely.
+   */
+  readonly route?: PlatformRouteHint;
+  /**
+   * Optional mode evidence. A route can only enable these modes when the
+   * caller has separately observed or explicitly configured them.
+   */
+  readonly capabilities?: PlatformModeCapabilities;
   /** Windows callers must supply the observed ConPTY build. */
   readonly conptyBuild?: ConptyBuildConfiguration;
 }
@@ -45,6 +69,8 @@ export interface PlatformProfileSelection {
   readonly adapter: PlatformAdapter | null;
   readonly profile: PlatformEncoderProfile;
   readonly rawMode: boolean;
+  /** Route hint retained for route evidence; direct routes omit this field. */
+  readonly route?: PlatformRouteHint;
   readonly modes: Readonly<{
     readonly alternateScreen: boolean;
     readonly bracketedPaste: boolean;

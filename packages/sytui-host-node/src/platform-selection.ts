@@ -3,9 +3,11 @@ import type { RouteEvidence } from "@sytui/spec";
 import type { EncoderProfile } from "./encoder.ts";
 import type {
   ConptyBuildConfiguration,
+  PlatformModeCapabilities,
   PlatformAdapter,
   PlatformEncoderProfile,
   PlatformProfileSelection,
+  PlatformRouteHint,
   PlatformRouteConfiguration,
 } from "./platform-adapter.ts";
 import {
@@ -30,11 +32,28 @@ const PLAIN_MODES = Object.freeze({
   mouse: false,
 });
 
-const INTERACTIVE_MODES = Object.freeze({
+const DIRECT_MODES = Object.freeze({
   alternateScreen: true,
   bracketedPaste: true,
   cursor: true,
   mouse: true,
+});
+
+// A multiplexer or SSH session is an active route peer. These modes are the
+// portable floor until a route-scoped probe or explicit caller evidence says
+// that a stronger mode is available.
+const MUX_MODES = Object.freeze({
+  alternateScreen: true,
+  bracketedPaste: false,
+  cursor: true,
+  mouse: false,
+});
+
+const SSH_MODES = Object.freeze({
+  alternateScreen: true,
+  bracketedPaste: false,
+  cursor: true,
+  mouse: false,
 });
 
 const ANSI_MODES = Object.freeze({
@@ -48,21 +67,21 @@ const LINUX_MODES = Object.freeze({
   alternateScreen: false,
   bracketedPaste: false,
   cursor: true,
-  mouse: true,
+  mouse: false,
 });
 
 const SCREEN_MODES = Object.freeze({
   alternateScreen: true,
   bracketedPaste: false,
   cursor: true,
-  mouse: true,
+  mouse: false,
 });
 
-const TMUX_MODES = Object.freeze({
+const WINDOWS_MODES = Object.freeze({
   alternateScreen: true,
-  bracketedPaste: true,
+  bracketedPaste: false,
   cursor: true,
-  mouse: true,
+  mouse: false,
 });
 
 const VT100_MODES = Object.freeze({
@@ -92,7 +111,9 @@ const POSIX_PLATFORMS = new Set<string>([
  * a POSIX route is selected. Windows likewise requires an observed ConPTY
  * build. Missing or unsafe evidence falls back to control-free output. A
  * `NO_COLOR` request only annotates the encoder profile; it does not discard a
- * usable interactive route.
+ * usable interactive route. Multiplexer and SSH hints deliberately select a
+ * smaller mode floor: `$TERM` and identity strings do not prove that an
+ * intermediate route forwards optional controls.
  */
 export function selectPlatformProfileFromAdapters(
   input: unknown,
@@ -101,45 +122,55 @@ export function selectPlatformProfileFromAdapters(
   const evidence = parseProfileSelectionInput(input);
   if (evidence === null) return plainSelection(adapters.plain);
 
+  const route = isPlatformRouteHint(evidence.route) ? evidence.route : undefined;
+
   if (
     evidence.inputIsTTY !== true ||
     evidence.outputIsTTY !== true ||
     evidence.rawModeAvailable !== true ||
-    (evidence.noColor !== undefined && typeof evidence.noColor !== "boolean")
+    (evidence.noColor !== undefined && typeof evidence.noColor !== "boolean") ||
+    (evidence.route !== undefined && !isPlatformRouteHint(evidence.route))
   ) {
-    return plainSelection(adapters.plain);
+    return plainSelection(adapters.plain, route);
   }
+  if (route === "pipe") return plainSelection(adapters.plain, route);
   if (typeof evidence.term === "string" && evidence.term.toLowerCase() === "dumb") {
-    return plainSelection(adapters.plain);
+    return plainSelection(adapters.plain, route);
   }
   if (evidence.platform === "win32") {
     if (isSupportedConptyBuild(evidence.conptyBuild)) {
-      return Object.freeze({
-        kind: "conpty",
-        adapter: adapters.conpty,
-        profile: encoderProfile({ kind: "ansi" }, evidence.noColor === true),
-        rawMode: true,
-        modes: INTERACTIVE_MODES,
-      });
+      return withRoute(
+        {
+          kind: "conpty",
+          adapter: adapters.conpty,
+          profile: encoderProfile({ kind: "ansi" }, evidence.noColor === true),
+          rawMode: true,
+          modes: applyModeCapabilities(WINDOWS_MODES, evidence.capabilities),
+        },
+        route,
+      );
     }
-    return plainSelection(adapters.plain);
+    return plainSelection(adapters.plain, route);
   }
   if (
     !isPlatformIdentifier(evidence.term) ||
     typeof evidence.platform !== "string" ||
     !POSIX_PLATFORMS.has(evidence.platform)
   ) {
-    return plainSelection(adapters.plain);
+    return plainSelection(adapters.plain, route);
   }
-  const profile = posixProfile(evidence.term);
-  if (profile === null) return plainSelection(adapters.plain);
-  return Object.freeze({
-    kind: "posix-tty",
-    adapter: adapters.posixTty,
-    profile: encoderProfile({ kind: "terminfo", name: evidence.term }, evidence.noColor === true),
-    rawMode: true,
-    modes: profile.modes,
-  });
+  const profile = posixProfile(evidence.term, route);
+  if (profile === null) return plainSelection(adapters.plain, route);
+  return withRoute(
+    {
+      kind: "posix-tty",
+      adapter: adapters.posixTty,
+      profile: encoderProfile({ kind: "terminfo", name: evidence.term }, evidence.noColor === true),
+      rawMode: true,
+      modes: applyModeCapabilities(profile.modes, evidence.capabilities),
+    },
+    profile.route,
+  );
 }
 
 export function createPlatformRouteEvidence(
@@ -147,14 +178,16 @@ export function createPlatformRouteEvidence(
   routeGeneration = "1",
 ): RouteEvidence {
   const conpty = selection.kind === "conpty";
+  const route = selection.route;
+  const hop = conpty ? { kind: "conpty" as const, name: "conpty" } : routeHop(route);
   return Object.freeze({
     routeId: "sytui-node-terminal",
     routeGeneration,
     observedAt: "0",
     topology: Object.freeze([
       Object.freeze({
-        kind: conpty ? ("conpty" as const) : ("terminal" as const),
-        name: conpty ? "conpty" : "stdio",
+        kind: hop.kind,
+        name: hop.name,
         version: "0.1",
         configurationHash: "0".repeat(64),
       }),
@@ -219,12 +252,14 @@ export function isPosixProfileSelectionConsistentFromAdapters(
   if (selection.profile.kind !== "terminfo") return false;
   const expected = selectPlatformProfileFromAdapters(
     {
+      ...(selection.route === undefined ? {} : { route: selection.route }),
       inputIsTTY: true,
       noColor: selection.profile.noColor === true,
       outputIsTTY: true,
       platform: "posix",
       rawModeAvailable: true,
       term: selection.profile.name,
+      capabilities: selection.modes,
     },
     adapters,
   );
@@ -242,6 +277,8 @@ interface ProfileSelectionEvidence {
   readonly rawModeAvailable: unknown;
   readonly noColor: unknown;
   readonly term: unknown;
+  readonly route: unknown;
+  readonly capabilities: PlatformModeCapabilities | undefined;
   readonly conptyBuild: unknown;
 }
 
@@ -255,7 +292,9 @@ function parseProfileSelectionInput(value: unknown): ProfileSelectionEvidence | 
     "outputIsTTY",
     "platform",
     "rawModeAvailable",
+    "route",
     "term",
+    "capabilities",
   ]);
   try {
     const keys = Reflect.ownKeys(value);
@@ -276,6 +315,8 @@ function parseProfileSelectionInput(value: unknown): ProfileSelectionEvidence | 
       }
       properties.set(key, descriptor.value);
     }
+    const capabilities = parseModeCapabilities(properties.get("capabilities"));
+    if (capabilities === null) return null;
     return {
       platform: properties.get("platform"),
       inputIsTTY: properties.get("inputIsTTY"),
@@ -283,6 +324,8 @@ function parseProfileSelectionInput(value: unknown): ProfileSelectionEvidence | 
       rawModeAvailable: properties.get("rawModeAvailable"),
       noColor: properties.get("noColor"),
       term: properties.get("term"),
+      route: properties.get("route"),
+      capabilities,
       conptyBuild: properties.get("conptyBuild"),
     };
   } catch {
@@ -290,13 +333,77 @@ function parseProfileSelectionInput(value: unknown): ProfileSelectionEvidence | 
   }
 }
 
-function plainSelection(adapter: PlatformAdapter): PlatformProfileSelection {
+function plainSelection(
+  adapter: PlatformAdapter,
+  route?: PlatformRouteHint,
+): PlatformProfileSelection {
   return Object.freeze({
     kind: "plain",
     adapter,
     profile: Object.freeze({ kind: "plain" }),
     rawMode: false,
+    ...(route === undefined || route === "direct" ? {} : { route }),
     modes: PLAIN_MODES,
+  });
+}
+
+function withRoute(
+  selection: Omit<PlatformProfileSelection, "route">,
+  route: PlatformRouteHint | undefined,
+): PlatformProfileSelection {
+  return Object.freeze(
+    route === undefined || route === "direct" ? selection : { ...selection, route },
+  );
+}
+
+function isPlatformRouteHint(value: unknown): value is PlatformRouteHint {
+  return (
+    value === "direct" ||
+    value === "pipe" ||
+    value === "ssh" ||
+    value === "tmux" ||
+    value === "zellij" ||
+    value === "screen"
+  );
+}
+
+function parseModeCapabilities(value: unknown): PlatformModeCapabilities | null | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) return null;
+  const allowed = new Set(["alternateScreen", "bracketedPaste", "cursor", "mouse"]);
+  try {
+    const keys = Reflect.ownKeys(value);
+    if (keys.some((key) => typeof key !== "string" || !allowed.has(key))) return null;
+    const parsed: Record<string, boolean> = {};
+    for (const key of keys) {
+      if (typeof key !== "string") return null;
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      if (
+        descriptor === undefined ||
+        !("value" in descriptor) ||
+        descriptor.enumerable !== true ||
+        typeof descriptor.value !== "boolean"
+      ) {
+        return null;
+      }
+      parsed[key] = descriptor.value;
+    }
+    return Object.freeze(parsed);
+  } catch {
+    return null;
+  }
+}
+
+function applyModeCapabilities(
+  modes: Readonly<PlatformProfileSelection["modes"]>,
+  capabilities: PlatformModeCapabilities | undefined,
+): PlatformProfileSelection["modes"] {
+  if (capabilities === undefined) return modes;
+  return Object.freeze({
+    alternateScreen: capabilities.alternateScreen ?? modes.alternateScreen,
+    bracketedPaste: capabilities.bracketedPaste ?? modes.bracketedPaste,
+    cursor: capabilities.cursor ?? modes.cursor,
+    mouse: capabilities.mouse ?? modes.mouse,
   });
 }
 
@@ -328,28 +435,71 @@ function sameTerminalModes(
 interface PosixTerminalProfile {
   readonly modes:
     | typeof ANSI_MODES
-    | typeof INTERACTIVE_MODES
+    | typeof DIRECT_MODES
     | typeof LINUX_MODES
+    | typeof MUX_MODES
     | typeof SCREEN_MODES
-    | typeof TMUX_MODES
+    | typeof SSH_MODES
     | typeof VT100_MODES;
+  readonly route?: PlatformRouteHint;
 }
 
-function posixProfile(term: string): PosixTerminalProfile | null {
+function posixProfile(
+  term: string,
+  route: PlatformRouteHint | undefined,
+): PosixTerminalProfile | null {
   const normalized = term.toLowerCase();
+  const inferredRoute = terminalRoute(normalized);
+  if (route !== undefined && route !== "direct" && inferredRoute !== undefined) {
+    if (route !== inferredRoute && !(route === "zellij" && inferredRoute === "tmux")) {
+      return null;
+    }
+  }
+  if (route === "ssh") return { modes: SSH_MODES, route };
+  if (route === "tmux" || route === "zellij") return { modes: MUX_MODES, route };
+  if (route === "screen") return { modes: SCREEN_MODES, route };
   if (
     terminalFamily(normalized, "xterm") ||
     terminalFamily(normalized, "kitty") ||
     terminalFamily(normalized, "iterm")
   ) {
-    return { modes: INTERACTIVE_MODES };
+    return { modes: DIRECT_MODES };
   }
-  if (terminalFamily(normalized, "tmux")) return { modes: TMUX_MODES };
-  if (terminalFamily(normalized, "screen")) return { modes: SCREEN_MODES };
+  if (inferredRoute === "tmux") return { modes: MUX_MODES, route: inferredRoute };
+  if (inferredRoute === "screen") return { modes: SCREEN_MODES, route: inferredRoute };
+  if (inferredRoute === "zellij") return { modes: MUX_MODES, route: inferredRoute };
   if (terminalFamily(normalized, "linux")) return { modes: LINUX_MODES };
   if (terminalFamily(normalized, "ansi")) return { modes: ANSI_MODES };
   if (terminalFamily(normalized, "vt100")) return { modes: VT100_MODES };
   return null;
+}
+
+function terminalRoute(term: string): PlatformRouteHint | undefined {
+  if (terminalFamily(term, "tmux")) return "tmux";
+  if (terminalFamily(term, "screen")) return "screen";
+  if (terminalFamily(term, "zellij")) return "zellij";
+  return undefined;
+}
+
+function routeHop(route: PlatformRouteHint | undefined): Readonly<{
+  readonly kind: "screen" | "ssh" | "terminal" | "tmux" | "zellij";
+  readonly name: string;
+}> {
+  switch (route) {
+    case "direct":
+    case undefined:
+      return { kind: "terminal", name: "stdio" };
+    case "screen":
+      return { kind: "screen", name: "screen" };
+    case "ssh":
+      return { kind: "ssh", name: "ssh" };
+    case "tmux":
+      return { kind: "tmux", name: "tmux" };
+    case "zellij":
+      return { kind: "zellij", name: "zellij" };
+    case "pipe":
+      return { kind: "terminal", name: "pipe" };
+  }
 }
 
 function terminalFamily(term: string, family: string): boolean {

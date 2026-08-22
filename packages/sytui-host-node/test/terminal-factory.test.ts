@@ -299,6 +299,17 @@ function withProcessEnvironment(
   }
 }
 
+async function withSshTty(callback: () => Promise<void>): Promise<void> {
+  const previousSshTty = process.env.SSH_TTY;
+  try {
+    process.env.SSH_TTY = "/dev/pts/9";
+    await callback();
+  } finally {
+    if (previousSshTty === undefined) delete process.env.SSH_TTY;
+    else process.env.SSH_TTY = previousSshTty;
+  }
+}
+
 function frame(): CellFrame {
   const input: CellFrameInput = {
     frameId: "1",
@@ -348,6 +359,32 @@ function transaction(runtime: NodeTerminalApp<string, string>): TerminalTransact
 }
 
 describe("terminal app factory", () => {
+  it("downgrades an ambient SSH PTY to the route-safe mode floor", async () => {
+    await withSshTty(async () => {
+      const runtime = createNodeTerminalApp({
+        ...factoryOptions(new FactoryInput(), new FactoryOutput()),
+        environment: {
+          inputIsTTY: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
+      });
+
+      expect(runtime.selection).toMatchObject({
+        kind: "posix-tty",
+        route: "ssh",
+        modes: { alternateScreen: true, bracketedPaste: false, cursor: true, mouse: false },
+      });
+      await expect(runtime.host.open()).resolves.toMatchObject({ state: "active" });
+      expect(runtime.host.snapshot.acceptedRoute).toMatchObject({
+        route: { topology: [{ kind: "ssh" }] },
+      });
+      await runtime.host.close();
+    });
+  });
+
   it("collects TERM for an interactive POSIX route", () => {
     withProcessEnvironment({ term: "xterm-256color" }, () => {
       const runtime = createNodeTerminalApp({
