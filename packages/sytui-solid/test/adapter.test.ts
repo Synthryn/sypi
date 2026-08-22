@@ -20,7 +20,7 @@ import {
   renderElement,
   type UIElement,
 } from "@sytui/jsx";
-import { tryMountVue } from "../../sytui-vue/src/index.ts";
+import { tryMountVue } from "@sytui/vue";
 import {
   deriveSceneArtifacts,
   normalizeProjectedScene,
