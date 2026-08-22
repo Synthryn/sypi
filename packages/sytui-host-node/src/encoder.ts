@@ -21,6 +21,7 @@ import {
   isSupportedEncoderColor,
   type EncoderColorDepth,
 } from "./encoder-colors.ts";
+import { changedRuns, hasAnsiOutput, sameCursor } from "./encoder-diff.ts";
 
 const ESC = 0x1b;
 const BEL = 0x07;
@@ -44,9 +45,9 @@ const TEXT_ENCODER = new TextEncoder();
 const CLOSE_LINK_BYTES = Uint8Array.from([ESC, OSC, ...TEXT_ENCODER.encode("8;;"), BEL]);
 const CLOSE_SYNC_OUTPUT_BYTES = Uint8Array.from([ESC, CSI, ...TEXT_ENCODER.encode("?2026l")]);
 
-type FrameSpan = CellFrame["spans"][number];
+export type FrameSpan = CellFrame["spans"][number];
 
-interface FrameIndex {
+export interface FrameIndex {
   readonly frameId: string;
   readonly columns: number;
   readonly noColor: boolean;
@@ -195,7 +196,8 @@ export function encodeTerminalTransaction(
       input.baselineFrame.rows !== input.targetFrame.rows;
     const syncOutput =
       profile.kind === "ansi" && hasCapability(input.capabilitySnapshot, SYNC_OUTPUT_FEATURE);
-    const writer = new TransactionByteWriter(input.resourceProfile, syncOutput);
+    const emitsAnsiOutput = profile.kind === "ansi" && hasAnsiOutput(frame, baseline, fullFrame);
+    const writer = new TransactionByteWriter(input.resourceProfile, syncOutput && emitsAnsiOutput);
     const operations: TerminalOperation[] = [];
     if (profile.kind === "plain") {
       encodePlain(frame, writer, operations);
@@ -312,6 +314,7 @@ function encodeAnsi(
   writer: TransactionByteWriter,
   operations: TerminalOperation[],
 ): void {
+  if (!hasAnsiOutput(frame, baseline, fullFrame)) return;
   const osc8 = profile.osc8 && hasCapability(capabilities, "osc-8");
   const syncOutput = hasCapability(capabilities, SYNC_OUTPUT_FEATURE);
   if (syncOutput) {
@@ -328,66 +331,17 @@ function encodeAnsi(
       appendOperation(operations, { kind: "erase", cells: frame.columns * frame.rows }, writer);
     }
     for (let row = 0; row < frame.rows; row += 1) {
-      if (
-        !fullFrame &&
-        baseline !== null &&
-        frame.rowSignatures[row] === baseline.rowSignatures[row]
-      ) {
+      if (fullFrame) {
+        encodeFullAnsiRow(frame, row, osc8, writer, operations);
         continue;
       }
-      appendOperation(operations, { kind: "cursor", column: 0, row }, writer);
-      appendBytes(writer, cursor(row, 0));
-      if (!fullFrame) {
-        appendOperation(operations, { kind: "erase", cells: frame.columns }, writer);
-        appendBytes(writer, csi("2K"));
+      if (baseline === null) continue;
+      for (const run of changedRuns(frame, baseline, row)) {
+        encodeAnsiRun(frame, row, run, osc8, writer, operations);
       }
-      const spans = frame.rowSpans[row] ?? [];
-      let activeLink: string | null = null;
-      for (const span of spans) {
-        if (span.startColumn !== 0) {
-          appendOperation(operations, { kind: "cursor", column: span.startColumn, row }, writer);
-          appendBytes(writer, cursor(row, span.startColumn));
-        }
-        const style = frame.styles.get(span.styleId);
-        if (style === undefined) {
-          throw new EncoderInputError(
-            "SYTUI_BOUNDARY_MALFORMED_VALUE",
-            "a style referenced by every frame span",
-            "missing frame style",
-            "compose a CellFrame with cross-referenced styles",
-          );
-        }
-        appendOperation(operations, { kind: "style", styleId: style.id }, writer);
-        appendBytes(
-          writer,
-          frame.styleBytes.get(style.id) ??
-            encodeStyleBytes(style, frame.noColor, frame.colorDepth),
-        );
-        if (osc8 && span.linkId === null && activeLink !== null) {
-          appendOperation(operations, { kind: "link", linkId: null }, writer);
-          appendBytes(writer, CLOSE_LINK_BYTES);
-          activeLink = null;
-        } else if (osc8 && span.linkId !== null && activeLink !== span.linkId) {
-          if (activeLink !== null) {
-            appendOperation(operations, { kind: "link", linkId: null }, writer);
-            appendBytes(writer, CLOSE_LINK_BYTES);
-          }
-          appendOperation(operations, { kind: "link", linkId: span.linkId }, writer);
-          appendBytes(writer, encodedLinkBytes(frame, span.linkId));
-          activeLink = span.linkId;
-        }
-        appendOperation(operations, { kind: "text", text: span.text }, writer, span.text);
-      }
-      if (activeLink !== null) {
-        appendOperation(operations, { kind: "link", linkId: null }, writer);
-        appendBytes(writer, CLOSE_LINK_BYTES);
-      }
-      appendOperation(operations, { kind: "style", styleId: "0" }, writer);
-      appendBytes(writer, csi("0m"));
-      appendOperation(operations, { kind: "erase", cells: frame.columns }, writer);
-      appendBytes(writer, csi("K"));
     }
-    if (frame.cursor !== null) {
+    const cursorChanged = !sameCursor(frame.cursor, baseline?.cursor ?? null);
+    if (frame.cursor !== null && (fullFrame || cursorChanged)) {
       appendOperation(
         operations,
         { kind: "cursor", column: frame.cursor.column, row: frame.cursor.row },
@@ -395,7 +349,7 @@ function encodeAnsi(
       );
       appendBytes(writer, cursor(frame.cursor.row, frame.cursor.column));
       appendBytes(writer, csi(frame.cursor.visible ? "?25h" : "?25l"));
-    } else if (fullFrame || baseline?.cursor !== null) {
+    } else if (fullFrame || (cursorChanged && baseline?.cursor !== null)) {
       const previousCursor = baseline?.cursor ?? { column: 0, row: 0 };
       appendOperation(
         operations,
@@ -408,6 +362,128 @@ function encodeAnsi(
   } finally {
     appendSynchronizedOutputClose(syncOutput, operations, writer);
   }
+}
+
+function encodeFullAnsiRow(
+  frame: FrameIndex,
+  row: number,
+  osc8: boolean,
+  writer: TransactionByteWriter,
+  operations: TerminalOperation[],
+): void {
+  appendOperation(operations, { kind: "cursor", column: 0, row }, writer);
+  appendBytes(writer, cursor(row, 0));
+  const spans = frame.rowSpans[row] ?? [];
+  let activeLink: string | null = null;
+  for (const span of spans) {
+    if (span.startColumn !== 0) {
+      appendOperation(operations, { kind: "cursor", column: span.startColumn, row }, writer);
+      appendBytes(writer, cursor(row, span.startColumn));
+    }
+    appendFrameSpan(frame, span, osc8, activeLink, writer, operations);
+    activeLink = osc8 ? span.linkId : null;
+  }
+  if (activeLink !== null) {
+    appendOperation(operations, { kind: "link", linkId: null }, writer);
+    appendBytes(writer, CLOSE_LINK_BYTES);
+  }
+  appendOperation(operations, { kind: "style", styleId: "0" }, writer);
+  appendBytes(writer, csi("0m"));
+  appendOperation(operations, { kind: "erase", cells: frame.columns }, writer);
+  appendBytes(writer, csi("K"));
+}
+
+function encodeAnsiRun(
+  frame: FrameIndex,
+  row: number,
+  run: Readonly<{ readonly start: number; readonly end: number }>,
+  osc8: boolean,
+  writer: TransactionByteWriter,
+  operations: TerminalOperation[],
+): void {
+  appendOperation(operations, { kind: "cursor", column: run.start, row }, writer);
+  appendBytes(writer, cursor(row, run.start));
+  let activeLink: string | null = null;
+  let column = run.start;
+  const spans = frame.rowSpans[row] ?? [];
+  for (const span of spans) {
+    const spanEnd = span.startColumn + span.width;
+    if (spanEnd <= run.start || span.startColumn >= run.end) continue;
+    if (span.startColumn > column) {
+      appendAnsiBlankRun(span.startColumn - column, activeLink, writer, operations);
+      activeLink = null;
+    }
+    if (span.startColumn !== column) {
+      appendOperation(operations, { kind: "cursor", column: span.startColumn, row }, writer);
+      appendBytes(writer, cursor(row, span.startColumn));
+    }
+    appendFrameSpan(frame, span, osc8, activeLink, writer, operations);
+    activeLink = osc8 ? span.linkId : null;
+    column = spanEnd;
+  }
+  if (column < run.end) {
+    appendAnsiBlankRun(run.end - column, activeLink, writer, operations);
+    activeLink = null;
+  }
+  if (activeLink !== null) {
+    appendOperation(operations, { kind: "link", linkId: null }, writer);
+    appendBytes(writer, CLOSE_LINK_BYTES);
+  }
+  appendOperation(operations, { kind: "style", styleId: "0" }, writer);
+  appendBytes(writer, csi("0m"));
+}
+
+function appendFrameSpan(
+  frame: FrameIndex,
+  span: FrameSpan,
+  osc8: boolean,
+  activeLink: string | null,
+  writer: TransactionByteWriter,
+  operations: TerminalOperation[],
+): void {
+  const style = frame.styles.get(span.styleId);
+  if (style === undefined) {
+    throw new EncoderInputError(
+      "SYTUI_BOUNDARY_MALFORMED_VALUE",
+      "a style referenced by every frame span",
+      "missing frame style",
+      "compose a CellFrame with cross-referenced styles",
+    );
+  }
+  appendOperation(operations, { kind: "style", styleId: style.id }, writer);
+  appendBytes(
+    writer,
+    frame.styleBytes.get(style.id) ?? encodeStyleBytes(style, frame.noColor, frame.colorDepth),
+  );
+  if (osc8 && span.linkId === null && activeLink !== null) {
+    appendOperation(operations, { kind: "link", linkId: null }, writer);
+    appendBytes(writer, CLOSE_LINK_BYTES);
+  } else if (osc8 && span.linkId !== null && activeLink !== span.linkId) {
+    if (activeLink !== null) {
+      appendOperation(operations, { kind: "link", linkId: null }, writer);
+      appendBytes(writer, CLOSE_LINK_BYTES);
+    }
+    appendOperation(operations, { kind: "link", linkId: span.linkId }, writer);
+    appendBytes(writer, encodedLinkBytes(frame, span.linkId));
+  }
+  appendOperation(operations, { kind: "text", text: span.text }, writer, span.text);
+}
+
+function appendAnsiBlankRun(
+  cells: number,
+  activeLink: string | null,
+  writer: TransactionByteWriter,
+  operations: TerminalOperation[],
+): void {
+  if (cells <= 0) return;
+  if (activeLink !== null) {
+    appendOperation(operations, { kind: "link", linkId: null }, writer);
+    appendBytes(writer, CLOSE_LINK_BYTES);
+  }
+  appendOperation(operations, { kind: "style", styleId: "0" }, writer);
+  appendBytes(writer, csi("0m"));
+  appendOperation(operations, { kind: "erase", cells }, writer);
+  appendOperation(operations, { kind: "text", text: " ".repeat(cells) }, writer, " ".repeat(cells));
 }
 
 function appendSynchronizedOutputClose(

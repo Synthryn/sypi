@@ -60,6 +60,34 @@ function frame(
   return result.value;
 }
 
+function segmentedFrame(
+  frameId: string,
+  text: string,
+  cursor: CellFrameInput["cursor"] = null,
+): CellFrame {
+  const spans = Array.from(text).map((character, column) => ({
+    id: `cell-${column}`,
+    row: 0,
+    startColumn: column,
+    width: 1,
+    text: character,
+    semanticOwner: "surface",
+    hitOwner: null,
+  }));
+  return requireFrame(
+    composeCellFrame({
+      frameId,
+      sceneRevision: "1",
+      columns: Math.max(text.length, 1),
+      rows: 1,
+      unicodeProfileHash: HASH_A,
+      themeProfileHash: HASH_A,
+      cursor,
+      spans,
+    }),
+  );
+}
+
 function defaultThemeFrame(): CellFrame {
   const baseStyle = {
     interaction: { disabled: false, focusable: false, pointerEvents: "auto" as const },
@@ -488,6 +516,132 @@ describe("SyTUI terminal encoder", () => {
     expect(transaction.baselineFrameId).toBe("1");
     expect(bytes(transaction)).not.toContain(0x4a);
     expect(transaction.operations).toContainEqual({ kind: "text", text: "ho" });
+  });
+
+  it("emits a true no-op when the target matches the accepted baseline", () => {
+    const baseline = frame("1", ["same"], {
+      cursor: { column: 2, row: 0, visible: true, shape: "bar" },
+    });
+    const transaction = requireTransaction(
+      encodeTerminalTransaction(
+        input(
+          frame("2", ["same"], {
+            cursor: { column: 2, row: 0, visible: true, shape: "bar" },
+          }),
+          { kind: "ansi" },
+          {
+            baselineFrame: baseline,
+            capabilitySnapshot: synchronizedCapabilities(),
+          },
+        ),
+      ),
+    );
+
+    expect(bytes(transaction)).toEqual([]);
+    expect(transaction.operations).toEqual([]);
+    expect(transaction.writeBoundaries).toEqual([]);
+    expect(transaction.baselineFrameId).toBe("1");
+    expect(validateContractValue("TerminalTransaction", transaction)).toMatchObject({ ok: true });
+  });
+
+  it("updates only changed cell runs while retaining unchanged terminal cells", () => {
+    const baseline = segmentedFrame("1", "abcdefghij");
+    const target = segmentedFrame("2", "abcXefghij");
+    const transaction = requireTransaction(
+      encodeTerminalTransaction(input(target, { kind: "ansi" }, { baselineFrame: baseline })),
+    );
+    const output = new TextDecoder().decode(Uint8Array.from(bytes(transaction)));
+    const screen = createVirtualScreen(10, 1);
+    screen.apply(
+      Uint8Array.from(
+        bytes(requireTransaction(encodeTerminalTransaction(input(baseline, { kind: "ansi" })))),
+      ),
+    );
+    screen.apply(Uint8Array.from(bytes(transaction)));
+
+    expect(output).toContain("\u001b[1;4H");
+    expect(output).not.toContain("\u001b[1;1H\u001b[2K");
+    expect(screen.snapshot().rows).toEqual(["abcXefghij"]);
+  });
+
+  it("expands changed runs across grapheme continuation cells and clears suffixes", () => {
+    const baseline = requireFrame(
+      composeCellFrame({
+        frameId: "1",
+        sceneRevision: "1",
+        columns: 5,
+        rows: 1,
+        unicodeProfileHash: HASH_A,
+        themeProfileHash: HASH_A,
+        spans: [
+          {
+            id: "wide",
+            row: 0,
+            startColumn: 0,
+            width: 2,
+            text: "界",
+            semanticOwner: "surface",
+            hitOwner: null,
+          },
+          {
+            id: "tail",
+            row: 0,
+            startColumn: 2,
+            width: 3,
+            text: "abc",
+            semanticOwner: "surface",
+            hitOwner: null,
+          },
+        ],
+      }),
+    );
+    const target = requireFrame(
+      composeCellFrame({
+        frameId: "2",
+        sceneRevision: "1",
+        columns: 5,
+        rows: 1,
+        unicodeProfileHash: HASH_A,
+        themeProfileHash: HASH_A,
+        spans: [
+          {
+            id: "wide",
+            row: 0,
+            startColumn: 0,
+            width: 2,
+            text: "界",
+            semanticOwner: "surface",
+            hitOwner: null,
+          },
+          {
+            id: "tail",
+            row: 0,
+            startColumn: 2,
+            width: 1,
+            text: "x",
+            semanticOwner: "surface",
+            hitOwner: null,
+          },
+        ],
+      }),
+    );
+    const transaction = requireTransaction(
+      encodeTerminalTransaction(input(target, { kind: "ansi" }, { baselineFrame: baseline })),
+    );
+    const output = new TextDecoder().decode(Uint8Array.from(bytes(transaction)));
+
+    expect(output).toContain("\u001b[1;3H");
+    expect(output).not.toContain("\u001b[1;2H");
+    expect(transaction.operations).toContainEqual({ kind: "erase", cells: 2 });
+
+    const screen = createVirtualScreen(5, 1);
+    screen.apply(
+      Uint8Array.from(
+        bytes(requireTransaction(encodeTerminalTransaction(input(baseline, { kind: "ansi" })))),
+      ),
+    );
+    screen.apply(Uint8Array.from(bytes(transaction)));
+    expect(screen.snapshot().rows).toEqual(["界 x  "]);
   });
 
   it("re-renders an incremental row when a reused style or link changes", () => {
