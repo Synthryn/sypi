@@ -109,13 +109,25 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
 
   private insert(text: string): ControllerResult<TextInputSnapshot> {
     if (text.length === 0) return success(this.snapshot);
-    const before = this.snapshot.value.slice(0, this.snapshot.selectionStart);
-    const after = this.snapshot.value.slice(this.snapshot.selectionEnd);
-    const value = `${before}${text}${after}`;
-    if (value.length > this.snapshot.maxLength) {
-      return failure(invalidInput("input.insert", String(value.length), "text within maxLength"));
+    const { selectionStart, selectionEnd, value } = this.snapshot;
+    const before = value.slice(0, selectionStart);
+    const after = value.slice(selectionEnd);
+    const nextValue = `${before}${text}${after}`;
+    if (nextValue.length > this.snapshot.maxLength) {
+      return failure(
+        invalidInput("input.insert", String(nextValue.length), "text within maxLength"),
+      );
     }
-    return this.commit(this.nextTextState(value, before.length + text.length, true));
+    const boundaries = this.boundariesForEdit(
+      this.snapshot.value,
+      nextValue,
+      selectionStart,
+      selectionEnd,
+      text,
+    );
+    return this.commit(
+      this.nextTextState(nextValue, before.length + text.length, true, boundaries),
+    );
   }
 
   private edit(
@@ -137,17 +149,26 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     if (kind === "end") return this.commit(this.nextTextState(value, value.length, true));
     if (selectionStart !== selectionEnd) {
       const nextValue = `${value.slice(0, selectionStart)}${value.slice(selectionEnd)}`;
-      return this.commit(this.nextTextState(nextValue, selectionStart, true));
+      const nextBoundaries = this.boundariesForEdit(
+        value,
+        nextValue,
+        selectionStart,
+        selectionEnd,
+        "",
+      );
+      return this.commit(this.nextTextState(nextValue, selectionStart, true, nextBoundaries));
     }
     if (kind === "delete-backward" && cursor > 0) {
       const start = previousBoundary(boundaries, cursor);
       const nextValue = `${value.slice(0, start)}${value.slice(cursor)}`;
-      return this.commit(this.nextTextState(nextValue, start, true));
+      const nextBoundaries = this.boundariesForEdit(value, nextValue, start, cursor, "");
+      return this.commit(this.nextTextState(nextValue, start, true, nextBoundaries));
     }
     if (kind === "delete-forward" && cursor < value.length) {
       const end = nextBoundary(boundaries, cursor);
       const nextValue = `${value.slice(0, cursor)}${value.slice(end)}`;
-      return this.commit(this.nextTextState(nextValue, cursor, true));
+      const nextBoundaries = this.boundariesForEdit(value, nextValue, cursor, end, "");
+      return this.commit(this.nextTextState(nextValue, cursor, true, nextBoundaries));
     }
     return success(this.snapshot);
   }
@@ -159,6 +180,8 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     boundaries = this.boundariesFor(value),
   ): TextInputSnapshot {
     const normalizedCursor = cursorBoundary(boundaries, cursor);
+    this.#boundariesValue = value;
+    this.#boundaries = boundaries;
     return Object.freeze({
       ...this.snapshot,
       revision: this.nextRevision(),
@@ -179,6 +202,54 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     this.#boundaries = boundaries;
     return boundaries;
   }
+
+  private boundariesForEdit(
+    previousValue: string,
+    nextValue: string,
+    start: number,
+    end: number,
+    inserted: string,
+  ): readonly number[] {
+    const previousBoundaries = this.boundariesFor(previousValue);
+    if (isIndependentAscii(previousValue) && isIndependentAscii(inserted)) {
+      return spliceIndependentBoundaries(previousBoundaries, start, end, inserted.length);
+    }
+    return graphemeBoundaries(nextValue);
+  }
+}
+
+function isIndependentAscii(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const codeUnit = value.charCodeAt(index);
+    if (codeUnit < 0x20 || codeUnit > 0x7e) return false;
+  }
+  return true;
+}
+
+function spliceIndependentBoundaries(
+  boundaries: readonly number[],
+  start: number,
+  end: number,
+  insertedLength: number,
+): readonly number[] {
+  const removedLength = end - start;
+  const nextLength = boundaries.length - removedLength + insertedLength;
+  const next: number[] = [];
+  next.length = nextLength;
+  let index = 0;
+  while (index <= start) {
+    next[index] = index;
+    index += 1;
+  }
+  while (index <= start + insertedLength) {
+    next[index] = index;
+    index += 1;
+  }
+  const delta = insertedLength - removedLength;
+  for (let oldIndex = end + 1; oldIndex < boundaries.length; oldIndex += 1) {
+    next[oldIndex + delta] = boundaries[oldIndex] + delta;
+  }
+  return Object.freeze(next);
 }
 
 function graphemeBoundaries(value: string): readonly number[] {
