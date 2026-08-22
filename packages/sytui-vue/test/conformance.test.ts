@@ -1,18 +1,15 @@
-import { DEFAULT_THEME, renderScene } from "@sytui/core";
 import { defineComponent, h } from "vue";
 import { describe, expect, it } from "vitest";
 import { tryMountVue } from "../src/index.ts";
-
-const viewport = { columns: 20, rows: 4 } as const;
-const theme = {
-  ...DEFAULT_THEME,
-  id: "vue-adapter-conformance",
-  glyphs: {
-    ...DEFAULT_THEME.glyphs,
-    horizontal: { unicode: "╸", ascii: "=" },
-  },
-};
-const inputSelection = { cursor: 2 } as const;
+import {
+  canonicalFailure,
+  canonicalInputSelection,
+  canonicalLifecycle,
+  canonicalSessionGeneration,
+  canonicalTheme,
+  canonicalVector,
+  canonicalViewport,
+} from "../../sytui-react/test/fixtures/canonical-adapter-vector.ts";
 
 function requireMount(result: ReturnType<typeof tryMountVue>) {
   if (!result.ok) throw new Error(result.error.code);
@@ -24,16 +21,16 @@ function requireValue<Value>(value: Value | null, label: string): Value {
   return value;
 }
 
-function requireRender(result: ReturnType<typeof renderScene>) {
-  if (!result.ok) throw new Error(result.error.code);
-  return result.value;
+function requireFailure(result: ReturnType<typeof tryMountVue>) {
+  if (result.ok) throw new Error("expected an adapter failure");
+  return result.error;
 }
 
 const ConformanceComponent = defineComponent({
   name: "ConformanceComponent",
   setup() {
     return () =>
-      h("view", { id: 1n }, [
+      h("view", { id: 1n, label: "" }, [
         h("text", {
           id: 2n,
           text: "────",
@@ -63,42 +60,42 @@ describe("SyTUI Vue adapter conformance vector", () => {
     const mounted = requireMount(
       tryMountVue(ConformanceComponent, {
         focusedNodeId: 3n,
-        inputSelection,
-        theme,
-        viewport,
+        inputSelection: canonicalInputSelection,
+        sessionGeneration: canonicalSessionGeneration,
+        theme: canonicalTheme,
+        viewport: canonicalViewport,
       }),
     );
     const transaction = requireValue(mounted.transaction, "Vue transaction missing");
 
-    const expected = requireRender(
-      renderScene(transaction.scene, {
-        focusedNodeId: 3n,
-        inputSelection,
-        theme,
-        viewport,
-      }),
-    );
-
-    expect(transaction.accessibility).toEqual(expected.accessibility);
-    expect(transaction.cellFrame).toEqual(expected.frame);
-    expect(transaction.interaction).toEqual({
-      bindings: expected.bindings,
-      commandTargets: expected.commandTargets,
-      focusOrder: expected.focusOrder,
-      focusScopes: expected.focusScopes,
-      hitRegions: expected.hitRegions,
-      parents: expected.parents,
-      targets: expected.targets,
-    });
-    expect(transaction.accessibility.focusedNodeId).toBe("3");
-    expect(transaction.cellFrame.cursor).toMatchObject({
-      column: 3,
-      row: 1,
-      shape: "bar",
-      visible: true,
-    });
-    expect(transaction.cellFrame.spans.map((span) => span.text).join("")).toContain("╸╸╸╸");
+    expect(transaction.scene).toEqual(canonicalVector.scene);
+    expect(transaction.accessibility).toEqual(canonicalVector.accessibility);
+    expect(transaction.cellFrame).toEqual(canonicalVector.cellFrame);
+    expect(transaction.interaction).toEqual(canonicalVector.interaction);
+    expect(mounted.snapshot).toMatchObject(canonicalLifecycle.active);
 
     expect(mounted.dispose()).toEqual({ ok: true, value: null });
+    expect(mounted.snapshot).toMatchObject(canonicalLifecycle.disposed);
+    expect(mounted.snapshot.status).toBe(canonicalLifecycle.disposed.status);
+    expect(mounted.snapshot.transaction).toBe(canonicalLifecycle.disposed.transaction);
+    expect(mounted.snapshot.error).toBe(canonicalLifecycle.disposed.error);
+    expect(mounted.drainLifecycleTrace().at(-1)?.phase).toBe("dispose");
+  });
+
+  it("publishes complete redacted failure fields for unsupported host input", () => {
+    const UnsupportedComponent = defineComponent({
+      setup: () => () => h("div", "unsupported"),
+    });
+    const result = tryMountVue(UnsupportedComponent, {
+      sessionGeneration: canonicalSessionGeneration,
+      viewport: canonicalViewport,
+    });
+    const error = requireFailure(result);
+    expect(error.redacted).toBe(canonicalFailure.redacted);
+    expect(error.operation.length).toBeGreaterThan(0);
+    expect(error.expected.length).toBeGreaterThan(0);
+    expect(error.received.length).toBeGreaterThan(0);
+    expect(error.remedy.length).toBeGreaterThan(0);
+    expect(error.cause).toMatchObject({ redacted: canonicalFailure.causeRedacted });
   });
 });
