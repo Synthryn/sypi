@@ -2,16 +2,43 @@ import { EventEmitter } from "node:events";
 
 import { describe, expect, it } from "vitest";
 import type { StdioInputStream, StdioOutputStream } from "@sytui/host-node";
-import type { CommandInvocation } from "@sytui/core";
 import { Stack, Text } from "@sytui/ui";
 import { createApp, type AppSource, type UIActionContext, type RenderContext } from "sytui";
 
-import { createPublicDashboardConsumer, createPublicDashboardTerminalApp } from "../src/index.ts";
+import {
+  createPublicDashboardConsumer,
+  createPublicDashboardTerminalApp,
+  runPublicDashboardApp,
+  type PublicCommandInvocation,
+} from "../src/index.ts";
 
-class TestInput extends EventEmitter implements StdioInputStream {
+type InputListener = (...arguments_: unknown[]) => void;
+
+class TestInput implements StdioInputStream {
   readonly isTTY = true;
   isRaw = false;
   readonly rawCalls: boolean[] = [];
+  readonly #listeners = new Map<string, Set<InputListener>>();
+
+  on(event: string, listener: InputListener): this {
+    const listeners = this.#listeners.get(event) ?? new Set<InputListener>();
+    listeners.add(listener);
+    this.#listeners.set(event, listeners);
+    return this;
+  }
+
+  removeListener(event: string, listener: InputListener): this {
+    this.#listeners.get(event)?.delete(listener);
+    return this;
+  }
+
+  hasDataListener(): boolean {
+    return (this.#listeners.get("data")?.size ?? 0) > 0;
+  }
+
+  emitData(data: Uint8Array): void {
+    for (const listener of this.#listeners.get("data") ?? []) listener(data);
+  }
 
   pause(): this {
     return this;
@@ -80,9 +107,17 @@ function requireDefined<Value>(value: Value | null | undefined): Value {
 function commandInvocation(
   commandId: string,
   targetId: bigint,
-  inputRoute: CommandInvocation["inputRoute"],
-): CommandInvocation {
-  return { commandId, actionId: null, arguments: {}, inputRoute, targetId };
+  inputRoute: PublicCommandInvocation["inputRoute"],
+): PublicCommandInvocation {
+  return { commandId, inputRoute, targetId };
+}
+
+async function waitForInput(input: TestInput): Promise<void> {
+  for (let attempt = 0; attempt < 32; attempt += 1) {
+    if (input.hasDataListener()) return;
+    await new Promise<void>((resolve) => queueMicrotask(resolve));
+  }
+  throw new Error("stdio input listener did not attach");
 }
 
 function targetRegion<Value extends { readonly targetId: bigint; readonly ownerId: bigint }>(
@@ -196,7 +231,7 @@ describe("independent SyTUI second consumer", () => {
       modifiers: [],
       routeGeneration: "1",
     });
-    const pointer = terminal.app.interaction.dispatch({
+    const pointer = await terminal.app.interaction.dispatchAsync({
       type: "mouse",
       action: "release",
       button: "primary",
@@ -560,6 +595,7 @@ describe("independent SyTUI second consumer", () => {
         routeGeneration: "1",
       });
       expect(resized.ok).toBe(true);
+      await terminal.app.invalidate();
       await terminal.app.whenIdle();
       assertViewport(columns);
     }
@@ -575,7 +611,7 @@ describe("independent SyTUI second consumer", () => {
       modifiers: [],
       routeGeneration: "1",
     });
-    const pointer = terminal.app.interaction.dispatch({
+    const pointer = await terminal.app.interaction.dispatchAsync({
       type: "mouse",
       action: "release",
       button: "primary",
@@ -623,7 +659,7 @@ describe("independent SyTUI second consumer", () => {
     expect(artifacts.focusScopes.some((scope) => scope.modal === true)).toBe(true);
     const confirm = requireDefined(targetRegion(artifacts.hitRegions, 910n));
     for (const action of ["press", "release"] as const) {
-      const result = terminal.app.interaction.dispatch({
+      const result = await terminal.app.interaction.dispatchAsync({
         type: "mouse",
         action,
         button: "primary",
@@ -644,7 +680,7 @@ describe("independent SyTUI second consumer", () => {
     const reopened = terminal.consumer.dispatch(commandInvocation("dialog.open", 902n, "keyboard"));
     expect(reopened.ok).toBe(true);
     await terminal.app.whenIdle();
-    const escaped = terminal.app.interaction.dispatch({
+    const escaped = await terminal.app.interaction.dispatchAsync({
       type: "key",
       key: "Escape",
       modifiers: [],
@@ -659,7 +695,7 @@ describe("independent SyTUI second consumer", () => {
 
     const editor = requireDefined(targetRegion(artifacts.hitRegions, 908n));
     for (const action of ["press", "release"] as const) {
-      const result = terminal.app.interaction.dispatch({
+      const result = await terminal.app.interaction.dispatchAsync({
         type: "mouse",
         action,
         button: "primary",
@@ -691,5 +727,135 @@ describe("independent SyTUI second consumer", () => {
 
     await terminal.close();
     expect(input.rawCalls).toEqual([true, false]);
+  });
+
+  it("repaints from an application-owned source mutation without input", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const terminal = createPublicDashboardTerminalApp({
+      environment: {
+        inputIsTTY: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+      input,
+      output,
+      resourceProfile,
+    });
+
+    await terminal.app.start();
+    const writesBeforeMutation = output.writes.length;
+    terminal.consumer.updateStatus("source refreshed");
+    await terminal.app.whenIdle();
+
+    expect(output.writes.length).toBeGreaterThan(writesBeforeMutation);
+    expect(latestVisibleOutput(output)).toContain("status: source refreshed");
+    expect(terminal.app.snapshot.inputEvents).toBe(0);
+    await terminal.close();
+  });
+
+  it("keeps a disabled public input inert", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const terminal = createPublicDashboardTerminalApp({
+      environment: {
+        inputIsTTY: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+      input,
+      output,
+      resourceProfile,
+    });
+
+    await terminal.app.start();
+    terminal.consumer.setSearchEnabled(false);
+    await terminal.app.whenIdle();
+    const artifacts = requireDefined(terminal.app.interaction.artifacts);
+    expect(terminal.consumer.snapshot().searchDisabled).toBe(true);
+    expect(artifacts.targets.find((target) => target.nodeId === 908n)?.disabled).toBe(true);
+    const text = await terminal.app.interaction.dispatchAsync({
+      type: "text",
+      text: "inert",
+      routeGeneration: "1",
+    });
+    expect(text).toMatchObject({ ok: true, value: { handled: false, route: "text" } });
+    expect(terminal.consumer.snapshot().search.value).toBe("");
+    await terminal.close();
+  });
+
+  it("edits Unicode graphemes and quits through the public runApp boundary", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const terminal = createPublicDashboardTerminalApp({
+      environment: {
+        inputIsTTY: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+      input,
+      output,
+      resourceProfile,
+    });
+
+    await terminal.app.start();
+    const editor = requireDefined(
+      targetRegion(requireDefined(terminal.app.interaction.artifacts).hitRegions, 908n),
+    );
+    for (const action of ["press", "release"] as const) {
+      expect(
+        await terminal.app.interaction.dispatchAsync({
+          type: "mouse",
+          action,
+          button: "primary",
+          column: editor.rect.column,
+          row: editor.rect.row,
+          delta: 0,
+          modifiers: [],
+          routeGeneration: "1",
+        }),
+      ).toMatchObject({ ok: true });
+    }
+    await terminal.app.interaction.dispatchAsync({
+      type: "text",
+      text: "a界🙂",
+      routeGeneration: "1",
+    });
+    expect(terminal.consumer.snapshot().search.value).toBe("a界🙂");
+    await terminal.app.interaction.dispatchAsync({
+      type: "key",
+      key: "Backspace",
+      modifiers: [],
+      routeGeneration: "1",
+    });
+    expect(terminal.consumer.snapshot().search.value).toBe("a界");
+    await terminal.close();
+
+    const runInput = new TestInput();
+    const runOutput = new TestOutput();
+    const running = runPublicDashboardApp({
+      environment: {
+        inputIsTTY: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+      input: runInput,
+      output: runOutput,
+      resourceProfile,
+    });
+    await waitForInput(runInput);
+    runInput.emitData(Uint8Array.of(3));
+    const receipt = await running;
+    expect(receipt.outcome).toBe("closed");
+    expect(runOutput.bytes.length).toBeGreaterThan(0);
+    expect(runInput.rawCalls).toEqual([true, false]);
   });
 });

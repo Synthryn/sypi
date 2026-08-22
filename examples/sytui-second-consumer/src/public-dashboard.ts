@@ -1,52 +1,40 @@
 import {
-  DialogController,
-  MenuController,
-  TableController,
-  TabsController,
-  TextInputController,
-  type ControllerError,
-  type ControllerResult,
-  type DialogSnapshot,
-  type SelectionSnapshot,
-  type TextInputSnapshot,
-} from "@sytui/controllers";
-import type {
-  InputKeyEvent,
-  InputParserEvent,
-  InputPasteEvent,
-  InputResizeEvent,
-  InputTextEvent,
-} from "@sytui/host-node";
-import {
-  CommandRegistry,
-  EventDispatcher,
-  FocusManager,
-  HitTester,
-  type CommandInvocation,
-} from "@sytui/core";
-import {
   Button,
+  DialogController,
   Dialog,
   Input,
   List,
   Navbar,
   Panel,
   ResponsiveShell,
+  SelectionController,
   Stack,
+  TableController,
   Table,
+  TabsController,
   Tabs,
   Text,
-  selectionIndexForAction,
+  TextInputController,
+  type ControllerResult,
+  type DialogSnapshot,
+  type SelectionSnapshot,
+  type TextInputSnapshot,
+  dispatchControllerAction,
 } from "@sytui/ui";
 import {
   createApp,
+  runApp,
   type AppSource,
   type RenderContext,
+  type SytuiActionHandlers,
+  type SytuiInputBinding,
   type SytuiApp,
   type SytuiAppOptions,
+  type UIActionContext,
   type UIElement,
 } from "sytui";
-import type { DashboardTarget } from "./index.ts";
+
+export type DashboardTarget = "nav" | "sidebar" | "tabs" | "dialog" | "search" | "data";
 
 const DEFAULT_PUBLIC_VIEWPORT = Object.freeze({ columns: 80, rows: 24 });
 
@@ -84,6 +72,8 @@ const PUBLIC_TABLE_ROWS = Object.freeze(
 
 export interface PublicDashboardSnapshot {
   readonly target: DashboardTarget;
+  readonly status: string;
+  readonly searchDisabled: boolean;
   readonly nav: SelectionSnapshot;
   readonly sidebar: SelectionSnapshot;
   readonly tabs: SelectionSnapshot;
@@ -93,8 +83,8 @@ export interface PublicDashboardSnapshot {
 }
 
 export interface PublicDashboardControllers {
-  readonly nav: MenuController;
-  readonly sidebar: MenuController;
+  readonly nav: SelectionController;
+  readonly sidebar: SelectionController;
   readonly tabs: TabsController;
   readonly table: TableController;
   readonly dialog: DialogController;
@@ -103,14 +93,23 @@ export interface PublicDashboardControllers {
 
 export interface PublicDashboardConsumer {
   readonly controllers: PublicDashboardControllers;
-  readonly interactionOptions: NonNullable<
-    SytuiAppOptions<PublicDashboardSnapshot>["interactionOptions"]
-  >;
+  readonly actions: SytuiActionHandlers;
+  readonly inputBinding: SytuiInputBinding;
   readonly snapshot: () => PublicDashboardSnapshot;
   readonly source: AppSource<PublicDashboardSnapshot>;
-  readonly dispatch: (invocation: CommandInvocation) => ControllerResult<unknown>;
+  readonly dispatch: (invocation: PublicCommandInvocation) => ControllerResult<unknown>;
+  readonly updateStatus: (status: string) => void;
+  readonly setSearchEnabled: (enabled: boolean) => void;
   readonly dispose: () => void;
 }
+
+export interface PublicCommandInvocation {
+  readonly commandId: string;
+  readonly targetId: bigint | null;
+  readonly inputRoute: "keyboard" | "pointer" | "programmatic";
+}
+
+type PublicInputEvent = Parameters<SytuiApp<PublicDashboardSnapshot>["interaction"]["dispatch"]>[0];
 
 /**
  * The deliberately small root surface consumed by the example.
@@ -141,6 +140,11 @@ export interface PublicDashboardTerminalApp {
   readonly close: () => ReturnType<PublicDashboardRoot["close"]>;
 }
 
+export type PublicDashboardOptions = Omit<
+  SytuiAppOptions<PublicDashboardSnapshot>,
+  "actions" | "inputBinding" | "inputBindings" | "interaction" | "interactionOptions" | "source"
+>;
+
 /**
  * Builds an application-owned source and command bridge from the public
  * facade and UI component packages. The host still owns routing and scene
@@ -153,8 +157,8 @@ export function createPublicDashboardConsumer(
   }> = DEFAULT_PUBLIC_VIEWPORT,
 ): PublicDashboardConsumer {
   const controllers: PublicDashboardControllers = Object.freeze({
-    nav: new MenuController({ items: controllerItems(PUBLIC_NAV_ITEMS) }),
-    sidebar: new MenuController({ items: controllerItems(PUBLIC_SIDEBAR_ITEMS) }),
+    nav: new SelectionController({ items: controllerItems(PUBLIC_NAV_ITEMS) }),
+    sidebar: new SelectionController({ items: controllerItems(PUBLIC_SIDEBAR_ITEMS) }),
     tabs: new TabsController({ items: controllerItems(PUBLIC_TAB_ITEMS) }),
     table: new TableController({
       items: controllerItems(
@@ -177,6 +181,8 @@ export function createPublicDashboardConsumer(
     controllers.search.subscribe(notify),
   ];
   let target: DashboardTarget = "tabs";
+  let status = "ready";
+  let searchDisabled = false;
   let viewport = safeViewport(initialViewport);
   let disposed = false;
 
@@ -187,6 +193,8 @@ export function createPublicDashboardConsumer(
   const snapshot = (): PublicDashboardSnapshot =>
     Object.freeze({
       target,
+      status,
+      searchDisabled,
       nav: controllers.nav.snapshot,
       sidebar: controllers.sidebar.snapshot,
       tabs: controllers.tabs.snapshot,
@@ -207,7 +215,7 @@ export function createPublicDashboardConsumer(
     dispose: () => dispose(),
   };
 
-  const dispatch = (invocation: CommandInvocation): ControllerResult<unknown> => {
+  const dispatch = (invocation: PublicCommandInvocation): ControllerResult<unknown> => {
     if (disposed) return failure(publicConsumerDisposedError());
     const result = dispatchPublicCommand(invocation, controllers, (nextTarget) => {
       target = nextTarget;
@@ -217,45 +225,57 @@ export function createPublicDashboardConsumer(
     return result;
   };
 
-  const interactionOptions = {
-    commands: new CommandRegistry(),
-    dispatcher: new EventDispatcher(),
-    focus: new FocusManager(),
-    hitTester: new HitTester(),
-    onKey: (event: InputKeyEvent): boolean => {
-      if (!isSearchTarget(target) || !isSearchKey(event)) return false;
-      const result = controllers.search.dispatch({
-        kind: "keyboard",
-        key: event.key,
-        modifiers: event.modifiers.map((modifier) => (modifier === "ctrl" ? "control" : modifier)),
-      });
-      return result.ok;
+  const actions: SytuiActionHandlers = Object.freeze({
+    "nav.select": (context) =>
+      handleAction(context, controllers, (nextTarget) => {
+        target = nextTarget;
+      }),
+    "sidebar.select": (context) =>
+      handleAction(context, controllers, (nextTarget) => {
+        target = nextTarget;
+      }),
+    "tabs.select": (context) =>
+      handleAction(context, controllers, (nextTarget) => {
+        target = nextTarget;
+      }),
+    "table.select": (context) =>
+      handleAction(context, controllers, (nextTarget) => {
+        target = nextTarget;
+      }),
+    "dialog.open": () => {
+      target = "dialog";
+      requireController(controllers.dialog.open("open-run-details"));
     },
-    onText: (event: InputTextEvent): boolean => {
-      if (!isSearchTarget(target)) return false;
-      return controllers.search.dispatch({
-        kind: "command",
-        commandId: "input.insert",
-        text: event.text,
-      }).ok;
+    "dialog.close": () => {
+      target = "dialog";
+      requireController(controllers.dialog.close());
     },
-    onPaste: (event: InputPasteEvent): boolean => {
-      if (!isSearchTarget(target)) return false;
-      return controllers.search.dispatch({
-        kind: "command",
-        commandId: "input.insert",
-        text: event.text,
-      }).ok;
+    "dialog.cancel": () => {
+      target = "dialog";
+      requireController(controllers.dialog.close());
     },
-    onResize: (event: InputResizeEvent): void => {
-      viewport = safeViewport(event);
-      notify();
+    "dialog.confirm": () => {
+      target = "dialog";
+      requireController(controllers.dialog.close());
     },
-    onCommand: (invocation: CommandInvocation): undefined => {
-      dispatch(invocation);
-      return undefined;
-    },
-  };
+  });
+
+  const inputBinding: SytuiInputBinding = Object.freeze({
+    nodeId: 908n,
+    controller: controllers.search,
+  });
+
+  function updateStatus(nextStatus: string): void {
+    if (disposed || status === nextStatus) return;
+    status = nextStatus;
+    notify();
+  }
+
+  function setSearchEnabled(enabled: boolean): void {
+    if (disposed || searchDisabled === !enabled) return;
+    searchDisabled = !enabled;
+    notify();
+  }
 
   function dispose(): void {
     if (disposed) return;
@@ -270,12 +290,22 @@ export function createPublicDashboardConsumer(
     controllers.search.dispose();
   }
 
-  return Object.freeze({ controllers, interactionOptions, snapshot, source, dispatch, dispose });
+  return Object.freeze({
+    controllers,
+    actions,
+    inputBinding,
+    snapshot,
+    source,
+    dispatch,
+    updateStatus,
+    setSearchEnabled,
+    dispose,
+  });
 }
 
 /** Create a public-facade terminal app around the independent dashboard source. */
 export function createPublicDashboardTerminalApp(
-  options: Omit<SytuiAppOptions<PublicDashboardSnapshot>, "interactionOptions" | "source">,
+  options: PublicDashboardOptions,
 ): PublicDashboardTerminalApp {
   const consumer = createPublicDashboardConsumer({
     columns: options.output?.columns ?? DEFAULT_PUBLIC_VIEWPORT.columns,
@@ -283,7 +313,8 @@ export function createPublicDashboardTerminalApp(
   });
   const app = createApp({
     ...options,
-    interactionOptions: consumer.interactionOptions,
+    actions: consumer.actions,
+    inputBinding: consumer.inputBinding,
     source: consumer.source,
   });
   const publicApp: PublicDashboardRoot = Object.freeze({
@@ -301,8 +332,8 @@ export function createPublicDashboardTerminalApp(
       get snapshot() {
         return app.interaction.snapshot;
       },
-      dispatch: (event: InputParserEvent) => app.interaction.dispatch(event),
-      dispatchAsync: (event: InputParserEvent) => app.interaction.dispatchAsync(event),
+      dispatch: (event: PublicInputEvent) => app.interaction.dispatch(event),
+      dispatchAsync: (event: PublicInputEvent) => app.interaction.dispatchAsync(event),
     }),
   });
   return Object.freeze({
@@ -316,6 +347,26 @@ export function createPublicDashboardTerminalApp(
       }
     },
   });
+}
+
+/** Run the same independent dashboard through the caller-friendly runApp API. */
+export async function runPublicDashboardApp(
+  options: PublicDashboardOptions,
+): Promise<Awaited<ReturnType<typeof runApp>>> {
+  const consumer = createPublicDashboardConsumer({
+    columns: options.output?.columns ?? DEFAULT_PUBLIC_VIEWPORT.columns,
+    rows: options.output?.rows ?? DEFAULT_PUBLIC_VIEWPORT.rows,
+  });
+  try {
+    return await runApp({
+      ...options,
+      actions: consumer.actions,
+      inputBinding: consumer.inputBinding,
+      source: consumer.source,
+    });
+  } finally {
+    consumer.dispose();
+  }
 }
 
 function renderPublicDashboard(
@@ -399,6 +450,7 @@ function renderPublicDashboard(
               label: "filter jobs",
               placeholder: "type to filter jobs",
               value: state.search.value,
+              disabled: state.searchDisabled,
               multiline: true,
               controller: controllers.search,
               style: {
@@ -429,6 +481,7 @@ function renderPublicDashboard(
                 ],
               }),
             }),
+            Text({ text: `status: ${state.status}`, tone: "success" }),
             Text({ text: `focus: ${state.target}`, tone: "muted" }),
           ],
         }),
@@ -466,23 +519,31 @@ function safeViewportDimension(value: number, fallback: number): number {
 }
 
 function dispatchPublicCommand(
-  invocation: CommandInvocation,
+  invocation: PublicCommandInvocation,
   controllers: PublicDashboardControllers,
   setTarget: (target: DashboardTarget) => void,
 ): ControllerResult<unknown> {
-  switch (publicCommandId(invocation.commandId)) {
+  return dispatchPublicAction(publicActionContext(invocation), controllers, setTarget);
+}
+
+function dispatchPublicAction(
+  context: UIActionContext,
+  controllers: PublicDashboardControllers,
+  setTarget: (target: DashboardTarget) => void,
+): ControllerResult<unknown> {
+  switch (publicCommandId(context.commandId)) {
     case "nav.select":
       setTarget("nav");
-      return selectByInvocation(controllers.nav, invocation);
+      return dispatchControllerAction(controllers.nav, context);
     case "sidebar.select":
       setTarget("sidebar");
-      return selectByInvocation(controllers.sidebar, invocation);
+      return dispatchControllerAction(controllers.sidebar, context);
     case "tabs.select":
       setTarget("tabs");
-      return selectByInvocation(controllers.tabs, invocation);
+      return dispatchControllerAction(controllers.tabs, context);
     case "table.select":
       setTarget("data");
-      return selectByInvocation(controllers.table, invocation);
+      return dispatchControllerAction(controllers.table, context);
     case "dialog.open":
       setTarget("dialog");
       return controllers.dialog.open("open-run-details");
@@ -493,7 +554,7 @@ function dispatchPublicCommand(
     case "dialog.confirm":
       setTarget("dialog");
       return closeDialog(controllers.dialog, {
-        commandId: invocation.commandId,
+        commandId: context.commandId,
         activated: true,
       });
     case "input.focus":
@@ -504,14 +565,23 @@ function dispatchPublicCommand(
     case "editor.cancel":
       setTarget("search");
       return success({
-        commandId: invocation.commandId,
+        commandId: context.commandId,
         changed: false,
         activated: true,
         snapshot: controllers.search.snapshot,
       });
     default:
-      return failure(publicCommandError(invocation.commandId));
+      return failure(publicCommandError(context.commandId));
   }
+}
+
+function handleAction(
+  context: UIActionContext,
+  controllers: PublicDashboardControllers,
+  setTarget: (target: DashboardTarget) => void,
+): void {
+  const result = dispatchPublicAction(context, controllers, setTarget);
+  if (!result.ok) throw new Error(result.error.remedy);
 }
 
 function closeDialog(
@@ -528,37 +598,38 @@ function closeDialog(
   });
 }
 
-function isSearchTarget(target: DashboardTarget): boolean {
-  return target === "search";
-}
-
-function isSearchKey(event: InputKeyEvent): boolean {
-  if (event.modifiers.length > 0) return false;
-  return (
-    event.key === "Backspace" ||
-    event.key === "Delete" ||
-    event.key === "ArrowLeft" ||
-    event.key === "ArrowRight" ||
-    event.key === "Home" ||
-    event.key === "End" ||
-    Array.from(event.key).length === 1
-  );
-}
-
 function publicCommandId(commandId: string): string {
   return commandId.split("@", 1)[0] ?? commandId;
 }
 
-function selectByInvocation(
-  controller: MenuController | TableController | TabsController,
-  invocation: CommandInvocation,
-): ControllerResult<unknown> {
-  const index =
-    invocation.targetId === null
-      ? undefined
-      : selectionIndexForAction(controller.snapshot, invocation.targetId);
-  if (index === undefined) return failure(publicTargetError(invocation.commandId));
-  return controller.dispatch({ kind: "command", commandId: "selection.select", index });
+function publicActionContext(invocation: PublicCommandInvocation): UIActionContext {
+  const nodeId = invocation.targetId?.toString(10) ?? "0";
+  if (invocation.inputRoute === "pointer") {
+    return {
+      actionId: nodeId,
+      commandId: invocation.commandId,
+      inputRoute: "pointer",
+      nodeId,
+      gesture: "activate",
+      button: "primary",
+    };
+  }
+  if (invocation.inputRoute === "keyboard") {
+    return {
+      actionId: nodeId,
+      commandId: invocation.commandId,
+      inputRoute: "keyboard",
+      nodeId,
+      key: "Enter",
+      modifiers: [],
+    };
+  }
+  return {
+    actionId: nodeId,
+    commandId: invocation.commandId,
+    inputRoute: "programmatic",
+    nodeId,
+  };
 }
 
 function controllerItems(
@@ -572,7 +643,9 @@ function selectedId(snapshot: SelectionSnapshot): bigint | undefined {
   return item === undefined ? undefined : BigInt(item.id);
 }
 
-function publicCommandError(commandId: string): ControllerError {
+type DashboardControllerError = Extract<ControllerResult<never>, { readonly ok: false }>["error"];
+
+function publicCommandError(commandId: string): DashboardControllerError {
   return {
     code: "controller-invalid-input",
     operation: "dashboard.command",
@@ -583,18 +656,7 @@ function publicCommandError(commandId: string): ControllerError {
   };
 }
 
-function publicTargetError(commandId: string): ControllerError {
-  return {
-    code: "controller-invalid-input",
-    operation: "dashboard.command.target",
-    expected: ["a current widget target ID"],
-    received: [commandId],
-    remedy: "dispatch against the current rendered widget tree",
-    redacted: true,
-  };
-}
-
-function publicConsumerDisposedError(): ControllerError {
+function publicConsumerDisposedError(): DashboardControllerError {
   return {
     code: "controller-disposed",
     operation: "dashboard.command",
@@ -609,6 +671,11 @@ function success<Value>(value: Value): ControllerResult<Value> {
   return Object.freeze({ ok: true as const, value });
 }
 
-function failure<Value>(error: ControllerError): ControllerResult<Value> {
+function failure<Value>(error: DashboardControllerError): ControllerResult<Value> {
   return Object.freeze({ ok: false as const, error });
+}
+
+function requireController<Value>(result: ControllerResult<Value>): Value {
+  if (!result.ok) throw new Error(result.error.remedy);
+  return result.value;
 }
