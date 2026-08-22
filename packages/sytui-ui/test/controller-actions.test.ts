@@ -73,6 +73,23 @@ describe("@sytui/ui controller action helpers", () => {
     });
   });
 
+  it("returns a typed failure for a forged controller name", () => {
+    const set: ControllerSet = new ControllerSet({
+      files: new ListController({ items: [{ id: "readme", label: "README" }] }),
+    });
+    const actions = { "files.open": "missing" };
+
+    const result = dispatchControllerSetAction(set, actions, actionContext("programmatic"));
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        code: "controller-invalid-input",
+        operation: "controller-action.controller",
+        received: ["missing"],
+      },
+    });
+  });
+
   it("reports successful dispatches through a registered action handler", async () => {
     const controller = new ListController({
       items: [

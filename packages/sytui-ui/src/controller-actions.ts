@@ -51,6 +51,15 @@ export function dispatchControllerSetAction<Controllers extends ControllerSetMap
       "map the public command ID to an existing controller",
     );
   }
+  const registeredController = set.controller(name);
+  if (registeredController === undefined) {
+    return failure(
+      "controller-action.controller",
+      name,
+      "a controller registered under the mapped name",
+      "register the mapped controller before dispatching the action",
+    );
+  }
   const controller = controllerSetProxy(set, name);
   return dispatchControllerAction(controller, context, options);
 }
