@@ -18,7 +18,7 @@ import { Text } from "./controls.ts";
 import { selectionLine } from "./selection.ts";
 import type { ListProps } from "./component-types.ts";
 
-/** A selectable, focusable list whose items remain safe at narrow widths. */
+/** A selectable list; caller bindings follow its single active item. */
 export const List = (props: ListProps): UIElement => {
   const {
     children,
@@ -42,7 +42,7 @@ export const List = (props: ListProps): UIElement => {
   const selectedLabel = selectedItemLabel(items, selection, selectedId);
   const enabledCount = items.reduce((count, item) => count + (item.disabled === true ? 0 : 1), 0);
   const surfaceDisabled = enabledCount === 0 || rest.style?.interaction?.disabled === true;
-  const rootBindings = surfaceDisabled ? disableBindings(bindings) : bindings;
+  const routedBindings = surfaceDisabled ? disableBindings(bindings) : bindings;
   const itemChildren = items.map((item, index) => {
     const disabled = surfaceDisabled || item.disabled === true;
     const selected =
@@ -73,6 +73,7 @@ export const List = (props: ListProps): UIElement => {
           item.label,
         ),
         bindings: [
+          ...(index === activeIndex && routedBindings !== undefined ? routedBindings : []),
           ...actionBindings(
             item.commandId ?? "list.select",
             `select ${item.label}`,
@@ -103,7 +104,6 @@ export const List = (props: ListProps): UIElement => {
         "list",
         label,
       ),
-      bindings: rootBindings,
     }),
   );
 };

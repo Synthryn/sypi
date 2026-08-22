@@ -21,7 +21,7 @@ import { selectionCell } from "./selection.ts";
 import { boundedColumns, responsiveMode } from "./catalogue/shell-policy.ts";
 import type { TableProps } from "./component-types.ts";
 
-/** A responsive table that switches to labeled records below forty columns. */
+/** A responsive table; caller bindings follow its single active row. */
 export const Table = (props: TableProps): UIElement => {
   const {
     children,
@@ -49,6 +49,7 @@ export const Table = (props: TableProps): UIElement => {
   const header = tableHeader(label, columns, compact);
   const enabledCount = rows.reduce((count, row) => count + (row.disabled === true ? 0 : 1), 0);
   const surfaceDisabled = enabledCount === 0 || rest.style?.interaction?.disabled === true;
+  const routedBindings = surfaceDisabled ? disableBindings(bindings) : bindings;
   const rowChildren = rows.map((row, index) => {
     const disabled = surfaceDisabled || row.disabled === true;
     const selected =
@@ -88,6 +89,7 @@ export const Table = (props: TableProps): UIElement => {
           `row ${String(row.id)}`,
         ),
         bindings: [
+          ...(index === activeIndex && routedBindings !== undefined ? routedBindings : []),
           ...actionBindings(
             row.commandId ?? rowCommandId,
             `select row ${String(row.id)}`,
@@ -103,7 +105,6 @@ export const Table = (props: TableProps): UIElement => {
     );
   });
   const selectedRowLabel = selectedTableRowLabel(rows, selection, selectedId);
-  const rootBindings = surfaceDisabled ? disableBindings(bindings) : bindings;
   return NativeView(
     cleanProps({
       ...rest,
@@ -122,7 +123,6 @@ export const Table = (props: TableProps): UIElement => {
         "grid",
         label,
       ),
-      bindings: rootBindings,
     }),
   );
 };

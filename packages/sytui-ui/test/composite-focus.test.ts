@@ -10,6 +10,7 @@ import {
   Tabs,
   TabsController,
   Tree,
+  createActionBinding,
   dispatchControllerAction,
   createActionRegistry,
 } from "../src/index.ts";
@@ -236,6 +237,98 @@ describe("@sytui/ui composite focus contracts", () => {
             { keys: ["ArrowRight"] },
           ],
         }),
+      ]),
+    );
+  });
+
+  it("routes caller bindings to the active item without adding a focus stop", async () => {
+    const binding = createActionBinding({
+      commandId: "surface.refresh",
+      title: "refresh surface",
+      keyboardRoutes: [{ keys: ["Control+R"] }],
+      pointerRoutes: [],
+    });
+    const rendered = render(
+      View({
+        children: [
+          List({
+            id: "files",
+            selectedId: "second",
+            bindings: [binding],
+            items: [
+              { id: "first", label: "First" },
+              { id: "second", label: "Second" },
+            ],
+          }),
+          Table({
+            id: "jobs",
+            selectedId: "running",
+            bindings: [binding],
+            columns: [{ id: "name", label: "name" }],
+            rows: [
+              { id: "queued", cells: ["queued"] },
+              { id: "running", cells: ["running"] },
+            ],
+          }),
+        ],
+      }),
+    );
+    const activeList = activeNode(rendered.scene, "listitem");
+    const activeTableRows = roleNodes(rendered.scene, "listitem").filter(
+      (node) => node.semantics?.name?.startsWith("row ") === true,
+    );
+    const activeTable = requireFirstNode(
+      activeTableRows.filter((node) => node.style.interaction.focusable),
+    );
+    const compositeRoles = new Set(["list", "grid"]);
+    const roots = rendered.scene.nodes.filter((node) =>
+      compositeRoles.has(String(node.semantics?.role)),
+    );
+
+    expect(rendered.interaction.focusOrder).toEqual([
+      BigInt(activeList.id),
+      BigInt(activeTable.id),
+    ]);
+    expect(roots.every((node) => node.bindings.length === 0)).toBe(true);
+    expect(activeList.bindings).toEqual(
+      expect.arrayContaining([expect.objectContaining({ commandId: "surface.refresh" })]),
+    );
+    expect(activeTable.bindings).toEqual(
+      expect.arrayContaining([expect.objectContaining({ commandId: "surface.refresh" })]),
+    );
+
+    const registry = createActionRegistry();
+    let dispatches = 0;
+    expect(
+      registry.register("surface.refresh", () => {
+        dispatches += 1;
+      }),
+    ).toMatchObject({ ok: true });
+    await expect(
+      registry.dispatch(rendered.scene, activeList.id, {
+        kind: "keyboard",
+        key: "r",
+        modifiers: ["control"],
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { commandId: "surface.refresh" } });
+    expect(dispatches).toBe(1);
+
+    const disabled = render(
+      List({
+        style: { interaction: { disabled: true } },
+        bindings: [binding],
+        items: [{ id: "only", label: "Only" }],
+      }),
+    );
+    const disabledItem = requireFirstNode(
+      roleNodes(disabled.scene, "listitem").filter((node) =>
+        node.bindings.some((candidate) => candidate.commandId === "surface.refresh"),
+      ),
+    );
+    expect(disabled.interaction.focusOrder).toEqual([]);
+    expect(disabledItem.bindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ commandId: "surface.refresh", disabled: true }),
       ]),
     );
   });
