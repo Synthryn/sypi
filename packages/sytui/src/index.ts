@@ -75,6 +75,8 @@ export const DEFAULT_RESOURCE_PROFILE: SytuiResourceProfile = Object.freeze({
 
 export type SytuiProcessSignal = "SIGINT" | "SIGTERM";
 
+const MAX_INTERRUPT_CLEANUP_FAILURES = 2;
+
 /** The narrow process boundary used by the owned high-level runner. */
 export interface SytuiProcessHooks {
   on(signal: SytuiProcessSignal, listener: () => void): unknown;
@@ -271,15 +273,42 @@ export async function runSytuiApp<State>(
 ): Promise<TerminalAppRunReceipt> {
   const app = createSytuiApp(options);
   let removeSignals: (() => void) | null = null;
+  let outcome:
+    | Readonly<{ readonly kind: "fulfilled"; readonly value: TerminalAppRunReceipt }>
+    | Readonly<{ readonly kind: "rejected"; readonly cause: unknown }>
+    | null = null;
   try {
     removeSignals = installInterruptHandlers(app, options.interrupts);
-    return await app.run();
+    outcome = Object.freeze({ kind: "fulfilled", value: await app.run() });
   } catch (cause: unknown) {
-    if (removeSignals === null) await app.dispose();
-    throw cause;
-  } finally {
-    removeSignals?.();
+    outcome = Object.freeze({ kind: "rejected", cause });
+    if (removeSignals === null) {
+      try {
+        await app.dispose();
+      } catch (disposeCause: unknown) {
+        attachInterruptCleanupFailure(cause, disposeCause);
+      }
+    }
   }
+  if (removeSignals !== null) {
+    try {
+      removeSignals();
+    } catch (cleanupCause: unknown) {
+      if (outcome?.kind === "rejected") {
+        attachInterruptCleanupFailure(outcome.cause, cleanupCause);
+      }
+    }
+  }
+  if (outcome === null) {
+    throw new TerminalAppError(
+      "SYTUI_APP_INVALID_STATE",
+      "a completed high-level application run",
+      "an empty run outcome",
+      "retry the application run",
+    );
+  }
+  if (outcome.kind === "rejected") throw outcome.cause;
+  return outcome.value;
 }
 
 /** Familiar alias for the default SyTUI application entry point. */
@@ -346,7 +375,11 @@ function installInterruptHandlers<State>(
       installed.push([signal, listener]);
     }
   } catch (cause: unknown) {
-    removeInterruptHandlers(processHooks, installed);
+    try {
+      removeInterruptHandlers(processHooks, installed);
+    } catch (cleanupCause: unknown) {
+      attachInterruptCleanupFailure(cause, cleanupCause);
+    }
     throw cause;
   }
   let removed = false;
@@ -377,7 +410,24 @@ function removeInterruptHandlers(
   processHooks: SytuiProcessHooks,
   listeners: readonly (readonly [SytuiProcessSignal, () => void])[],
 ): void {
-  for (const [signal, listener] of listeners) processHooks.removeListener(signal, listener);
+  const failures: unknown[] = [];
+  for (const [signal, listener] of listeners) {
+    try {
+      processHooks.removeListener(signal, listener);
+    } catch (cause: unknown) {
+      failures.push(cause);
+    }
+  }
+  if (failures.length > 0) {
+    throw new AggregateError(
+      failures.slice(0, MAX_INTERRUPT_CLEANUP_FAILURES),
+      "SyTUI interrupt handler cleanup failed",
+    );
+  }
+}
+
+function attachInterruptCleanupFailure(primary: unknown, cleanup: unknown): void {
+  if (primary instanceof Error && primary.cause === undefined) primary.cause = cleanup;
 }
 
 type SytuiCommandInvocation = Parameters<

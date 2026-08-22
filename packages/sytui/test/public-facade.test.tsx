@@ -123,6 +123,8 @@ class TestProcessHooks implements SytuiProcessHooks {
   readonly #listeners = new Map<SytuiProcessSignal, Set<() => void>>();
   readonly #failureSignal: SytuiProcessSignal | undefined;
   readonly #failure: Error;
+  readonly removeAttempts: SytuiProcessSignal[] = [];
+  readonly removeFailures = new Set<SytuiProcessSignal>();
 
   constructor(failureSignal?: SytuiProcessSignal, failure = new Error("process hook failed")) {
     this.#failureSignal = failureSignal;
@@ -138,7 +140,9 @@ class TestProcessHooks implements SytuiProcessHooks {
   }
 
   removeListener(signal: SytuiProcessSignal, listener: () => void): this {
+    this.removeAttempts.push(signal);
     this.#listeners.get(signal)?.delete(listener);
+    if (this.removeFailures.has(signal)) throw new Error(`signal cleanup failed: ${signal}`);
     return this;
   }
 
@@ -757,11 +761,30 @@ describe("sytui public facade", () => {
     expect(input.rawCalls).toEqual([true, false]);
   });
 
+  it("continues signal cleanup after a remover failure without masking the run result", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const processHooks = new TestProcessHooks();
+    processHooks.removeFailures.add("SIGINT");
+    const running = runSytuiApp(
+      appOptions(input, output, { interrupts: { process: processHooks } }),
+    );
+
+    await waitForInput(input);
+    input.emit("data", Uint8Array.from([0x03]));
+
+    await expect(running).resolves.toMatchObject({ outcome: "closed" });
+    expect(processHooks.removeAttempts).toEqual(["SIGINT", "SIGTERM"]);
+    expect(processHooks.listenerCount("SIGINT")).toBe(0);
+    expect(processHooks.listenerCount("SIGTERM")).toBe(0);
+  });
+
   it("disposes an app when process signal setup fails before it starts", async () => {
     const input = new TestInput();
     const output = new TestOutput();
     const registrationError = new Error("signal registration failed");
     const processHooks = new TestProcessHooks("SIGTERM", registrationError);
+    processHooks.removeFailures.add("SIGINT");
     let unsubscribeCalls = 0;
     let disposeCalls = 0;
     const source: AppSource<null> = {
@@ -785,6 +808,7 @@ describe("sytui public facade", () => {
 
     expect(processHooks.listenerCount("SIGINT")).toBe(0);
     expect(processHooks.listenerCount("SIGTERM")).toBe(0);
+    expect(processHooks.removeAttempts).toEqual(["SIGINT"]);
     expect(unsubscribeCalls).toBe(1);
     expect(disposeCalls).toBe(1);
     expect(input.rawCalls).toEqual([]);
