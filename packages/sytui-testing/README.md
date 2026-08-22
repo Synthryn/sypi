@@ -41,18 +41,17 @@ owning process.
 one-cell, 1k-row, virtualized 10k-row, long-editor, and stream-append
 workloads. It reports sample percentiles, stage timings, correctness hashes,
 and optional diagnostic-only p95/max budgets. Limits are reported as within or
-over budget; they are never enforced as a release gate. The 10k-row case is
-explicitly a producer-windowing diagnostic, not a claim of framework-managed
-virtualization: the current core accepts a virtual surface declaration but does
-not window scene nodes itself. The harness builds a deterministic 10,000-row
-source, walks fixed scroll offsets, materializes only the viewport plus
-four-row overscan on each side (at most 48 rows), and sends each resulting scene
-through the public `renderScene` scene/layout/interaction/Unicode/CellFrame
-pipeline. Its coverage record says `windowing: "producer-owned"` and
-`frameworkVirtualization: "not-provided"`; the correctness hash covers the
-source and every sampled window. Timing and memory remain diagnostic rather
-than release gates, and this workload must not be cited as evidence for a
-10,000-node framework virtualization implementation.
+over budget; they are never enforced as a release gate. The 10k-row case uses
+the public `VirtualList` and `renderVirtualList` APIs with a lazy keyed source.
+It walks fixed scroll offsets, resizes, replaces the source, and records
+monotonic revisions and invalidation reasons while materializing only the
+viewport plus four-row overscan on each side (at most 48 rows). Each frame goes
+through the public scene/layout/interaction/Unicode/CellFrame pipeline, and its
+frame hash is included in the correctness evidence. Its coverage record says
+`windowing: "framework-owned"`, `frameworkVirtualization: "core-virtual-list"`,
+and `lazySourceAccess: "materialized-range"`; source access counts prove that
+the 10,000 logical rows are not eagerly materialized. Timing and memory remain
+diagnostic rather than release gates.
 
 P3-08 adds bounded diagnostics without adding terminal ownership. `minimizeScenario`
 uses a deterministic failure predicate and a hard evaluation/pass budget to

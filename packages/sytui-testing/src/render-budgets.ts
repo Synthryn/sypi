@@ -1,6 +1,14 @@
 import { performance } from "node:perf_hooks";
 
-import { renderScene, type SceneRenderStage, type SceneRenderResult } from "@sytui/core";
+import {
+  renderScene,
+  renderVirtualList,
+  VirtualList,
+  type SceneRenderStage,
+  type SceneRenderResult,
+  type VirtualListDataSource,
+  type VirtualListWindow,
+} from "@sytui/core";
 import { createBenchmarkEnvironment, type BenchmarkEnvironmentOptions } from "./benchmarks.ts";
 import {
   serializeCanonicalJson,
@@ -40,26 +48,24 @@ export interface RenderBudgetExecution {
   readonly coverage?: RenderBudgetCoverage;
 }
 
-/**
- * Scope of the virtual-row diagnostic.
- *
- * The core currently accepts a virtual surface declaration but does not
- * perform framework-managed node virtualization. The diagnostic therefore
- * owns the row window and renders each bounded window through the public
- * scene, layout, interaction, Unicode, and CellFrame pipeline.
- */
+/** Scope of the public VirtualList diagnostic. */
 export interface RenderBudgetCoverage extends JsonObject {
-  readonly frameworkVirtualization: "not-provided";
+  readonly frameworkVirtualization: "core-virtual-list";
+  readonly invalidationReasons: readonly string[];
+  readonly lazySourceAccess: "materialized-range";
   readonly logicalRows: number;
   readonly maxMaterializedRows: number;
   readonly maxSceneNodes: number;
   readonly overscanRows: number;
-  readonly rendererPath: "public-renderScene";
+  readonly operations: readonly string[];
+  readonly rendererPath: "public-renderVirtualList";
+  readonly revisionSequence: readonly string[];
   readonly sampledOffsets: readonly number[];
-  readonly scenePath: "scene-layout-cellframe";
+  readonly scenePath: "virtual-list-scene-layout-cellframe";
+  readonly sourceCalls: JsonObject;
   readonly totalMaterializedRows: number;
   readonly viewportRows: number;
-  readonly windowing: "producer-owned";
+  readonly windowing: "framework-owned";
 }
 
 export type RenderBudgetRunner = (
@@ -152,6 +158,7 @@ const VIRTUALIZED_ROW_COUNT = 10_000;
 const VIRTUALIZED_VIEWPORT_ROWS = 40;
 const VIRTUALIZED_OVERSCAN_ROWS = 4;
 const VIRTUALIZED_SCROLL_OFFSETS = Object.freeze([0, 1, 2_500, 4_980, 7_500, 9_960]);
+const VIRTUALIZED_RESIZED_VIEWPORT = Object.freeze({ columns: 80, rows: 20 });
 
 export function runRenderBudgetDiagnostics(
   options: RenderBudgetRunOptions = {},
@@ -487,90 +494,175 @@ function runDefaultRenderBudgetWorkload(
 }
 
 function runVirtualizedRows10k(nowMicros: () => number): RenderBudgetExecution {
-  const rows = Array.from({ length: VIRTUALIZED_ROW_COUNT }, (_, index) => `row-${index}`);
-  const sourceHash = hashJson(rows);
+  const initialCalls = { getItem: 0, getKey: 0 };
+  const updatedCalls = { getItem: 0, getKey: 0 };
+  const initialSource = virtualRowsSource("row", initialCalls);
+  const updatedSource = virtualRowsSource("updated-row", updatedCalls);
+  const list = new VirtualList({
+    overscan: VIRTUALIZED_OVERSCAN_ROWS,
+    source: initialSource,
+    viewport: { columns: 120, rows: VIRTUALIZED_VIEWPORT_ROWS },
+  });
   const windows: JsonValue[] = [];
+  const operations: string[] = [];
+  const invalidationReasons: string[] = [];
+  const revisions: string[] = [];
   const phases: Record<SceneRenderStage, number> = { ...EMPTY_PHASE_MICROS };
   let maxMaterializedRows = 0;
   let totalMaterializedRows = 0;
 
-  for (const offset of VIRTUALIZED_SCROLL_OFFSETS) {
-    const window = virtualWindow(
-      VIRTUALIZED_ROW_COUNT,
-      VIRTUALIZED_VIEWPORT_ROWS,
-      VIRTUALIZED_OVERSCAN_ROWS,
-      offset,
-    );
-    const materializedRows = window.end - window.start;
-    const execution = renderOne(
-      "10k-rows-virtualized-window",
-      sceneForRows(
-        materializedRows,
-        (index) => {
-          const row = rows[window.start + index];
-          if (row === undefined) throw new Error("virtualized row source returned no row");
-          return row;
-        },
-        "text",
-      ),
-      { columns: 120, rows: VIRTUALIZED_VIEWPORT_ROWS },
-      nowMicros,
-      VIRTUALIZED_ROW_COUNT,
-      {
-        window: {
-          end: window.end,
-          offset: window.offset,
-          start: window.start,
-          visibleRows: rows.slice(window.start, window.end),
-        },
-      },
-    );
+  const recordFrame = (
+    operation: "materialize" | "scroll" | "resize" | "update",
+    frame: VirtualListFrame,
+  ): void => {
+    const { execution, window } = frame;
     addPhases(phases, execution.phaseMicros);
-    windows.push(execution.correctness);
-    maxMaterializedRows = Math.max(maxMaterializedRows, materializedRows);
-    totalMaterializedRows += materializedRows;
+    windows.push({ operation, window: execution.correctness });
+    operations.push(operation);
+    invalidationReasons.push(window.invalidationReason);
+    revisions.push(window.revision.toString());
+    maxMaterializedRows = Math.max(maxMaterializedRows, window.rows.length);
+    totalMaterializedRows += window.rows.length;
+  };
+
+  recordFrame("materialize", renderVirtualListFrame(list, "10k-rows-virtual-list", nowMicros));
+
+  for (const offset of VIRTUALIZED_SCROLL_OFFSETS) {
+    requireVirtualWindow(list.scrollTo(offset));
+    recordFrame("scroll", renderVirtualListFrame(list, "10k-rows-virtual-list", nowMicros));
   }
+
+  requireVirtualWindow(list.resize(VIRTUALIZED_RESIZED_VIEWPORT));
+  recordFrame("resize", renderVirtualListFrame(list, "10k-rows-virtual-list", nowMicros));
+
+  requireVirtualWindow(list.update(updatedSource));
+  recordFrame("update", renderVirtualListFrame(list, "10k-rows-virtual-list", nowMicros));
 
   return {
     correctness: {
+      initialSourceHash: hashJson({ count: VIRTUALIZED_ROW_COUNT, prefix: "row" }),
       logicalRows: VIRTUALIZED_ROW_COUNT,
       maxMaterializedRows,
+      operations,
       overscanRows: VIRTUALIZED_OVERSCAN_ROWS,
-      sourceHash,
+      revisions,
+      sourceCalls: {
+        initial: initialCalls,
+        updated: updatedCalls,
+      },
       totalMaterializedRows,
+      updatedSourceHash: hashJson({ count: VIRTUALIZED_ROW_COUNT, prefix: "updated-row" }),
       viewportRows: VIRTUALIZED_VIEWPORT_ROWS,
       windows,
     },
     coverage: Object.freeze({
-      frameworkVirtualization: "not-provided" as const,
+      frameworkVirtualization: "core-virtual-list" as const,
+      invalidationReasons: Object.freeze(invalidationReasons),
+      lazySourceAccess: "materialized-range" as const,
       logicalRows: VIRTUALIZED_ROW_COUNT,
       maxMaterializedRows,
       maxSceneNodes: maxMaterializedRows + 1,
+      operations: Object.freeze(operations),
       overscanRows: VIRTUALIZED_OVERSCAN_ROWS,
-      rendererPath: "public-renderScene" as const,
+      rendererPath: "public-renderVirtualList" as const,
+      revisionSequence: Object.freeze(revisions),
       sampledOffsets: VIRTUALIZED_SCROLL_OFFSETS,
-      scenePath: "scene-layout-cellframe" as const,
+      scenePath: "virtual-list-scene-layout-cellframe" as const,
+      sourceCalls: Object.freeze({
+        initial: Object.freeze({ ...initialCalls }),
+        updated: Object.freeze({ ...updatedCalls }),
+      }),
       totalMaterializedRows,
       viewportRows: VIRTUALIZED_VIEWPORT_ROWS,
-      windowing: "producer-owned" as const,
+      windowing: "framework-owned" as const,
     }),
     phaseMicros: Object.freeze(phases),
-    variant: "10k-rows-producer-windowed-scene",
+    variant: "10k-rows-core-virtual-list",
   };
 }
 
-function virtualWindow(
-  itemCount: number,
-  viewportRows: number,
-  overscanRows: number,
-  requestedOffset: number,
-): Readonly<{ readonly end: number; readonly offset: number; readonly start: number }> {
-  const offset = Math.min(Math.max(0, requestedOffset), Math.max(0, itemCount - viewportRows));
-  return Object.freeze({
-    end: Math.min(itemCount, offset + viewportRows + overscanRows),
-    offset,
-    start: Math.max(0, offset - overscanRows),
-  });
+interface VirtualListSourceCalls {
+  getItem: number;
+  getKey: number;
+}
+
+function virtualRowsSource(
+  prefix: string,
+  calls: VirtualListSourceCalls,
+): VirtualListDataSource<string> {
+  return {
+    count: VIRTUALIZED_ROW_COUNT,
+    getItem: (index) => {
+      calls.getItem += 1;
+      return `${prefix}-${index}`;
+    },
+    getKey: (index) => {
+      calls.getKey += 1;
+      return `key-${index}`;
+    },
+  };
+}
+
+interface VirtualListFrame {
+  readonly execution: RenderBudgetExecution;
+  readonly window: VirtualListWindow<string>;
+}
+
+function renderVirtualListFrame(
+  list: VirtualList<string>,
+  variant: string,
+  nowMicros: () => number,
+): VirtualListFrame {
+  const result = renderVirtualList(
+    list,
+    (window) =>
+      sceneForRows(
+        window.rows.length,
+        (index) => {
+          const row = window.rows[index];
+          if (row === undefined) throw new Error(`virtual list omitted materialized row ${index}`);
+          return row.item;
+        },
+        "text",
+        window.viewport,
+      ),
+    {
+      metrics: { now: () => nowMicros() / 1_000 },
+      viewport: list.viewport,
+    },
+  );
+  if (!result.ok) throw new Error(`virtual list render returned ${result.error.code}`);
+  const windowResult = list.materialize();
+  if (!windowResult.ok)
+    throw new Error(`virtual list materialize returned ${windowResult.error.code}`);
+  const window = windowResult.value;
+  return {
+    execution: {
+      correctness: {
+        cells: result.value.frame.cells.length,
+        frameHash: result.value.frame.frameHash,
+        invalidationEpoch: window.invalidationEpoch.toString(),
+        invalidationReason: window.invalidationReason,
+        layoutPlacements: result.value.layout.placements.length,
+        logicalRows: window.totalCount,
+        materializedRows: window.rows.length,
+        offset: window.offset,
+        revision: window.revision.toString(),
+        sceneNodes: window.rows.length + 1,
+        spans: result.value.frame.spans.length,
+      },
+      phaseMicros: sceneMetrics(result.value),
+      variant,
+    },
+    window,
+  };
+}
+
+function requireVirtualWindow(
+  result: ReturnType<VirtualList<string>["materialize"]>,
+): VirtualListWindow<string> {
+  if (!result.ok) throw new Error(`virtual list operation returned ${result.error.code}`);
+  return result.value;
 }
 
 function renderOne(
@@ -646,6 +738,7 @@ function sceneForRows(
   count: number,
   text: (index: number) => string,
   kind: "text" | "input" = "text",
+  viewport: { readonly columns: number; readonly rows: number } = { columns: 120, rows: 40 },
 ): SceneSnapshot {
   const children: string[] = [];
   const nodes: SceneNode[] = [
@@ -685,7 +778,13 @@ function sceneForRows(
     sessionGeneration: "1",
     spec: { contractId: "sytui.core", revision: SYTUI_CORE_REVISION },
     surfaces: [
-      { columns: 120, id: "1", kind: "fullscreen", ownership: "entire-viewport", rows: 40 },
+      {
+        columns: viewport.columns,
+        id: "1",
+        kind: "fullscreen",
+        ownership: "entire-viewport",
+        rows: viewport.rows,
+      },
     ],
   };
 }

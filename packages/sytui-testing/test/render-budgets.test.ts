@@ -137,24 +137,52 @@ describe("render budget diagnostics", () => {
     ).toBe(true);
     expect(report.measurements.map((measurement) => measurement.variant)).toEqual([
       "1k-rows",
-      "10k-rows-producer-windowed-scene",
+      "10k-rows-core-virtual-list",
       "long-editor-8k",
       "stream-append-8-chunks",
     ]);
 
     const virtual = report.measurements[1];
     expect(virtual?.coverage).toEqual({
-      frameworkVirtualization: "not-provided",
+      frameworkVirtualization: "core-virtual-list",
+      invalidationReasons: [
+        "initial",
+        "initial",
+        "scroll",
+        "scroll",
+        "scroll",
+        "scroll",
+        "scroll",
+        "resize",
+        "data",
+      ],
+      lazySourceAccess: "materialized-range",
       logicalRows: 10_000,
       maxMaterializedRows: 48,
       maxSceneNodes: 49,
       overscanRows: 4,
-      rendererPath: "public-renderScene",
+      operations: [
+        "materialize",
+        "scroll",
+        "scroll",
+        "scroll",
+        "scroll",
+        "scroll",
+        "scroll",
+        "resize",
+        "update",
+      ],
+      rendererPath: "public-renderVirtualList",
+      revisionSequence: ["1", "1", "2", "3", "4", "5", "6", "7", "8"],
       sampledOffsets: [0, 1, 2_500, 4_980, 7_500, 9_960],
-      scenePath: "scene-layout-cellframe",
-      totalMaterializedRows: 277,
+      scenePath: "virtual-list-scene-layout-cellframe",
+      sourceCalls: {
+        initial: { getItem: 261, getKey: 305 },
+        updated: { getItem: 28, getKey: 28 },
+      },
+      totalMaterializedRows: 377,
       viewportRows: 40,
-      windowing: "producer-owned",
+      windowing: "framework-owned",
     });
     expect(report.measurements.filter((measurement) => measurement.coverage !== null)).toHaveLength(
       1,
@@ -174,14 +202,30 @@ describe("render budget diagnostics", () => {
 
     expect(first.correctnessHash).toBe(second.correctnessHash);
     expect(measurement?.correctnessHash).toMatch(/^[a-f0-9]{64}$/u);
-    expect(measurement?.variant).toBe("10k-rows-producer-windowed-scene");
+    expect(measurement?.variant).toBe("10k-rows-core-virtual-list");
     expect(measurement?.coverage).toMatchObject({
-      frameworkVirtualization: "not-provided",
+      frameworkVirtualization: "core-virtual-list",
+      lazySourceAccess: "materialized-range",
       maxMaterializedRows: 48,
       maxSceneNodes: 49,
-      rendererPath: "public-renderScene",
-      scenePath: "scene-layout-cellframe",
-      windowing: "producer-owned",
+      operations: [
+        "materialize",
+        "scroll",
+        "scroll",
+        "scroll",
+        "scroll",
+        "scroll",
+        "scroll",
+        "resize",
+        "update",
+      ],
+      rendererPath: "public-renderVirtualList",
+      scenePath: "virtual-list-scene-layout-cellframe",
+      sourceCalls: {
+        initial: { getItem: 261, getKey: 305 },
+        updated: { getItem: 28, getKey: 28 },
+      },
+      windowing: "framework-owned",
     });
     expect(measurement?.p95Micros).toBeGreaterThanOrEqual(measurement?.p50Micros);
     expect(measurement?.p95Micros).toBeLessThan(500_000);
