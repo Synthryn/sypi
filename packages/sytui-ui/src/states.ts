@@ -3,6 +3,7 @@ import {
   View as NativeView,
   type UICommonProps,
   type UIElement,
+  type StyleClassName,
   type UISemantics,
   type UIStyle,
 } from "@sytui/jsx";
@@ -105,7 +106,7 @@ function statusClassName(kind: StatusStateKind): string {
   }
 }
 
-function messageClassName(kind: StatusStateKind): string {
+function messageClassName(kind: StatusStateKind): StyleClassName {
   switch (kind) {
     case "empty":
       return "fg-muted dim";

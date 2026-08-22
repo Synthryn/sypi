@@ -1,4 +1,5 @@
 import type { StyleRecipe, StyleTheme, ThemeGlyph } from "@sytui/core";
+import type { StyleClassName } from "@sytui/jsx";
 
 /** Stable names used by UI libraries for non-colour visual state. */
 export type UIThemeGlyphName = "border" | "selection";
@@ -330,13 +331,31 @@ export const UI_THEME_RECIPES: Readonly<Record<UIThemeRecipeName, StyleRecipe>> 
 /** Compose a catalogue default with caller-owned Tailwind-like utilities. */
 export function mergeUIClassName(
   defaults: string | undefined,
-  source: string | undefined,
-): string | undefined {
+  source: StyleClassName | undefined,
+): StyleClassName | undefined {
   const defaultValue = defaults?.trim() ?? "";
   const sourceValue = source?.trim() ?? "";
-  if (defaultValue.length === 0) return sourceValue.length === 0 ? undefined : sourceValue;
-  if (sourceValue.length === 0) return defaultValue;
-  return `${defaultValue} ${sourceValue}`;
+  if (defaultValue.length === 0) {
+    if (sourceValue.length === 0) return undefined;
+    if (!isStyleClassName(sourceValue)) return undefined;
+    return sourceValue;
+  }
+  if (sourceValue.length === 0) {
+    if (!isStyleClassName(defaultValue)) return undefined;
+    return defaultValue;
+  }
+  const merged = [defaultValue, sourceValue].join(" ");
+  if (!isStyleClassName(merged)) return undefined;
+  return merged;
+}
+
+function isStyleClassName(value: string): value is StyleClassName {
+  const [head] = value.split(/\s+/u);
+  if (head === undefined || head.length === 0) return false;
+  const token = head.includes(":") ? head.slice(head.lastIndexOf(":") + 1) : head;
+  return /^(?:row|col|grow|gap-\d+(?:\.\d+)?|p-\d+(?:\.\d+)?|w-\d+(?:\.\d+)?|h-\d+(?:\.\d+)?|min-w-\d+(?:\.\d+)?|min-h-\d+(?:\.\d+)?|overflow-(?:clip|scroll|visible)|(?:bold|dim|inverse|italic|underline|truncate|disabled)|(?:fg|bg|border)-[A-Za-z][A-Za-z0-9_-]*)$/u.test(
+    token,
+  );
 }
 
 /**

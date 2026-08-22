@@ -6,9 +6,57 @@ import type {
   StyleCompileInput,
   StyleEnvironment,
   StyleState,
+  StyleUtilityLeaf,
 } from "@sytui/core";
 
 export type UIKey = string | number | bigint;
+
+/** Semantic token names supplied by the default terminal theme. */
+export type UIStyleTokenName =
+  | "default"
+  | "canvas"
+  | "surface"
+  | "raised"
+  | "text"
+  | "muted"
+  | "heading"
+  | "accent"
+  | "focus"
+  | "selection"
+  | "border"
+  | "success"
+  | "warning"
+  | "danger";
+
+/** One facade-safe utility token, with custom theme token names opt-in. */
+type StyleUtilityVariantPrefix =
+  | "focus"
+  | "focus-within"
+  | "selected"
+  | "active"
+  | "disabled"
+  | "mono"
+  | "ansi16"
+  | "ansi256"
+  | "truecolor"
+  | "mouse"
+  | "reduced-motion"
+  | `@${string}`;
+
+export type StyleUtilityToken<TokenName extends string = UIStyleTokenName> =
+  | StyleUtilityLeaf<TokenName>
+  | `${StyleUtilityVariantPrefix}:${StyleUtilityLeaf<TokenName>}`;
+
+/**
+ * A bounded, space-separated Tailwind-like class list for JSX props.
+ *
+ * The default token set catches misspelled built-in color names while the
+ * generic form lets a component library opt in to its theme's token names.
+ * Runtime compilation remains authoritative for aliases and numeric bounds.
+ */
+export type StyleClassName<TokenName extends string = UIStyleTokenName> =
+  | StyleUtilityToken<TokenName>
+  | `${StyleUtilityToken<TokenName>} ${string}`;
 
 export type { StyleEnvironment } from "@sytui/core";
 export type { StyleTheme, ThemeGlyph } from "@sytui/core";
@@ -220,7 +268,7 @@ export interface UIElement {
 export interface UICommonProps {
   readonly children?: UIChild;
   /** Tailwind-like utility shorthand lowered by the canonical style compiler. */
-  readonly className?: string;
+  readonly className?: StyleClassName;
   readonly id?: UIKey;
   readonly style?: UIStyle;
   readonly semantics?: UISemantics;

@@ -5,6 +5,7 @@ import {
   type UIChild,
   type UIElement,
   type UIKey,
+  type StyleClassName,
 } from "@sytui/jsx";
 
 import { createActionBinding } from "./actions.ts";
@@ -116,7 +117,7 @@ export const Combobox = (props: ComboboxProps): UIElement => {
 export type { ComboboxProps };
 
 function renderInput(options: {
-  readonly className: string | undefined;
+  readonly className: StyleClassName | undefined;
   readonly id: UIKey | undefined;
   readonly label: string;
   readonly value: string;

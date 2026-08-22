@@ -51,6 +51,9 @@ import {
   type UIChild,
   type UIElement,
   type UIKey,
+  type StyleClassName,
+  type StyleUtilityToken,
+  type UIStyleTokenName,
   type UISemantics,
   type UIStyle,
 } from "@sytui/jsx";
@@ -617,7 +620,18 @@ export const ResponsiveShell = (props: ResponsiveShellProps): UIElement => {
 };
 
 /** Public authoring types needed by third-party component libraries. */
-export type { UIActionBinding, UIChild, UICommonProps, UIElement, UIKey, UISemantics, UIStyle };
+export type {
+  StyleClassName,
+  StyleUtilityToken,
+  UIActionBinding,
+  UIChild,
+  UICommonProps,
+  UIElement,
+  UIKey,
+  UISemantics,
+  UIStyle,
+  UIStyleTokenName,
+};
 
 function mergeDialogStyle(style: UIStyle | undefined): UIStyle {
   return {
