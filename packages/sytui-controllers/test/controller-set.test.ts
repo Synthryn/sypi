@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ControllerSet, TextInputController, TabsController } from "../src/index.ts";
+import { MAX_CONTROLLER_LISTENERS } from "../src/shared.ts";
 
 describe("ControllerSet", () => {
   it("fans out named snapshots and dispatches without manual subscriptions", () => {
@@ -90,5 +91,39 @@ describe("ControllerSet", () => {
       code: "controller-listener-failed",
       operation: "controller-set.notify",
     });
+  });
+
+  it("defers reentrant subscriptions and bounds subscriber count", () => {
+    const input = new TextInputController({ value: "" });
+    const set = new ControllerSet({ input });
+    const events: string[] = [];
+    let subscribeLate: (() => void) | undefined;
+    set.subscribe(() => {
+      events.push("first");
+      subscribeLate ??= set.subscribe(() => events.push("late"));
+    });
+
+    expect(input.dispatch({ kind: "command", commandId: "input.insert", text: "a" })).toMatchObject(
+      {
+        ok: true,
+      },
+    );
+    expect(events).toEqual(["first"]);
+    expect(input.dispatch({ kind: "command", commandId: "input.insert", text: "b" })).toMatchObject(
+      {
+        ok: true,
+      },
+    );
+    expect(events).toEqual(["first", "first", "late"]);
+
+    const unsubscribers = Array.from({ length: MAX_CONTROLLER_LISTENERS - 2 }, () =>
+      set.subscribe(() => undefined),
+    );
+    expect(() => set.subscribe(() => undefined)).toThrowError(
+      `at most ${MAX_CONTROLLER_LISTENERS} listeners are supported`,
+    );
+    for (const unsubscribe of unsubscribers) unsubscribe();
+    subscribeLate?.();
+    set.dispose();
   });
 });

@@ -291,7 +291,13 @@ function flattenControlledTree(
     const item = byId.get(entry.id);
     if (item === undefined) return flattenTree(items, undefined, maximum);
     visible.push({
-      item,
+      item: {
+        ...item,
+        label: entry.label,
+        expanded: entry.expanded,
+        selected: entry.selected,
+        disabled: entry.disabled,
+      },
       depth: entry.depth,
       selected: entry.selected,
       hasChildren: entry.hasChildren,

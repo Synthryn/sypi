@@ -142,6 +142,49 @@ describe("@sytui/ui tree", () => {
     });
   });
 
+  it("projects current controller state after setItems keeps the tree shape", () => {
+    const controller = new TreeController({
+      items: [
+        { id: "root", label: "controller root" },
+        { id: "other", label: "controller other", selected: true },
+      ],
+      selectedId: "other",
+    });
+    const items = [
+      {
+        id: "root",
+        label: "prop root",
+        description: "prop metadata",
+        commandId: "tree.custom",
+      },
+      { id: "other", label: "prop other" },
+    ];
+
+    expect(
+      controller.setItems([
+        { id: "root", label: "updated root", disabled: true },
+        { id: "other", label: "updated other" },
+      ]),
+    ).toMatchObject({ ok: true });
+
+    const tree = Tree({ controller, items });
+    const root = childAt(tree, 0);
+    const other = childAt(tree, 1);
+    expect(root.props).toMatchObject({
+      label: "updated root",
+      semantics: { name: "updated root", state: { disabled: true, selected: false } },
+      style: { interaction: { disabled: true, focusable: false } },
+      bindings: [expect.objectContaining({ commandId: "tree.custom" })],
+    });
+    expect(childAt(root, 1).props).toMatchObject({ text: "prop metadata" });
+    expect(childAt(root, 0).props).toMatchObject({ text: "  updated root" });
+    expect(other.props).toMatchObject({
+      label: "updated other",
+      semantics: { name: "updated other", state: { disabled: false, selected: true } },
+    });
+    expect(childAt(other, 0).props).toMatchObject({ text: "  updated other" });
+  });
+
   it("fails closed to bounded uncontrolled projection when input contains a cycle", () => {
     type MutableTreeItem = {
       id: string;

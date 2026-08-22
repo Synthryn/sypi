@@ -6,6 +6,8 @@ import {
   type ControllerInput,
   type ControllerResult,
   type ControllerSnapshot,
+  ControllerInputError,
+  MAX_CONTROLLER_LISTENERS,
   describeCause,
   errorRecord,
   failure,
@@ -29,7 +31,8 @@ export class ControllerSet<Controllers extends ControllerSetMap = ControllerSetM
     for (const [name, controller] of Object.entries(controllers)) {
       this.#unsubscribers.push(
         controller.subscribe((snapshot) => {
-          for (const listener of this.#listeners) {
+          const listeners = [...this.#listeners];
+          for (const listener of listeners) {
             try {
               listener(name, snapshot);
             } catch (cause: unknown) {
@@ -66,6 +69,9 @@ export class ControllerSet<Controllers extends ControllerSetMap = ControllerSetM
 
   subscribe(listener: ControllerSetListener): () => void {
     if (this.#disposed) return () => undefined;
+    if (this.#listeners.size >= MAX_CONTROLLER_LISTENERS) {
+      throw new ControllerInputError(`at most ${MAX_CONTROLLER_LISTENERS} listeners are supported`);
+    }
     this.#listeners.add(listener);
     let subscribed = true;
     return () => {
