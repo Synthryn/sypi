@@ -374,7 +374,13 @@ function isPlatformRouteHint(value: unknown): value is PlatformRouteHint {
 function parseModeCapabilities(value: unknown): PlatformModeCapabilities | null | undefined {
   if (value === undefined) return undefined;
   if (!isRecord(value)) return null;
-  const allowed = new Set(["alternateScreen", "bracketedPaste", "cursor", "mouse", "route"]);
+  const allowed = new Set<string>([
+    "alternateScreen",
+    "bracketedPaste",
+    "cursor",
+    "mouse",
+    "route",
+  ]);
   try {
     const prototype = Object.getPrototypeOf(value) as unknown;
     if (prototype !== Object.prototype && prototype !== null) return null;

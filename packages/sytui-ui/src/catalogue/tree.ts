@@ -87,7 +87,7 @@ function flattenTree(
       (selectedId === undefined ? item.selected === true : sameKey(item.id, selectedId));
     visible.push({ item, depth, selected, hasChildren, expanded });
     if (!expanded || item.children === undefined) return;
-    const nextAncestors = new Set(ancestors);
+    const nextAncestors = new Set<TreeItem>(ancestors);
     nextAncestors.add(item);
     for (const child of item.children) {
       visit(child, depth + 1, nextAncestors);

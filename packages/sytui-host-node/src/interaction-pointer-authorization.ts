@@ -99,7 +99,7 @@ function modalScopeBoundaries(
     return null;
   }
   if (parentScope?.modal === true && parentScope.nodeIds.length === 0) return null;
-  const parentNodes = new Set(parentScope?.nodeIds ?? []);
+  const parentNodes = new Set<bigint>(parentScope?.nodeIds ?? []);
   const boundaries = new Set<bigint>();
   for (const nodeId of scope.nodeIds) {
     const boundary = modalBoundary(nodeId, parentNodes, dispatcher, targets);

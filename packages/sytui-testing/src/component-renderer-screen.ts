@@ -101,7 +101,9 @@ export function queryByText(
 ): ComponentTestScreenMatch | null {
   const matcher = textMatcher(text);
   const matches: ComponentTestScreenMatch[] = [];
-  const nodes = new Map(renderer.accessibility.nodes.map((node) => [node.id, node] as const));
+  const nodes = new Map<string, AccessibilityNode>(
+    renderer.accessibility.nodes.map((node) => [node.id, node] as const),
+  );
   for (const projection of renderer.accessibility.textualProjection) {
     if (!matchesText(projection.text, matcher, options.exact ?? true)) continue;
     const node = nodes.get(projection.nodeId);
@@ -126,7 +128,7 @@ export function getByRole(
   options: ComponentTestRoleQueryOptions = {},
 ): ComponentTestScreenMatch {
   const matcher = options.name === undefined ? null : textMatcher(options.name);
-  const projections = new Map(
+  const projections = new Map<string, string>(
     renderer.accessibility.textualProjection.map((projection) => [
       projection.nodeId,
       projection.text,

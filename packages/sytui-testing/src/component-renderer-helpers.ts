@@ -78,7 +78,7 @@ function semanticParent(
   parents: ReadonlyMap<string, string>,
   scene: SceneSnapshot,
 ): string | null {
-  const semanticIds = new Set(
+  const semanticIds = new Set<string>(
     scene.nodes.filter((node) => node.semantics !== null).map((node) => node.id),
   );
   let parent = parents.get(nodeId);
