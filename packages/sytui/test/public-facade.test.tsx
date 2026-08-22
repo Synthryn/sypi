@@ -53,6 +53,13 @@ const renderContext: TerminalAppRenderContext = {
   reason: "initial",
 };
 
+const ESC = "\u001b";
+const ANSI_CSI = new RegExp(`${ESC}\\[[0-?]*[ -/]*[@-~]`, "gu");
+
+function stripAnsiCsi(value: string): string {
+  return value.replace(ANSI_CSI, "");
+}
+
 function pointerReceipt(
   action: InputMouseEvent["action"],
   targetId: bigint,
@@ -281,7 +288,7 @@ describe("sytui public facade", () => {
 
     await app.start();
     const outputText = new TextDecoder().decode(Uint8Array.from(output.bytes));
-    expect(outputText).toContain("==");
+    expect(stripAnsiCsi(outputText)).toContain("==");
     await app.close();
 
     const invalidTheme: StyleTheme = {
