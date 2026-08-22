@@ -49,3 +49,9 @@ later PLAN phases behind this admission boundary.
 `AccessibilityBridge` is an optional, versioned semantic projection. It validates
 fresh actions and resync messages without owning input, rendering, scheduling,
 PTY, SSH, or a native accessibility API.
+
+## Packed consumer check
+
+Run `npm run pack:check` to build this package and its local runtime closure,
+install their tarballs in a fresh offline consumer, and verify that imports
+resolve from the consumer rather than workspace links or repository `dist`.

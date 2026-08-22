@@ -26,6 +26,7 @@
     "lint": "oxlint --type-aware --deny-warnings src test scripts",
     "format": "oxfmt --config ../../.oxfmtrc.json --write src test scripts",
     "format:check": "oxfmt --config ../../.oxfmtrc.json --check src test scripts",
+    "pack:check": "node ../sytui/scripts/pack-check.mjs",
     "test": "vitest run --config vitest.config.ts && node --test test/packed-import.test.mjs",
     "ticket:p0-03": "npm run test && npm run artifacts:check"
   }

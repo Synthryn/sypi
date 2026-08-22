@@ -1,32 +1,314 @@
 #!/usr/bin/env node
 
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const NPM_COMMAND = process.platform === "win32" ? "npm.cmd" : "npm";
-const PACKAGE_DIRECTORY = resolve(import.meta.dirname, "..");
+const TAR_COMMAND = process.platform === "win32" ? "tar.exe" : "tar";
+const PACKAGE_ROOT = resolve(import.meta.dirname, "..");
+const PACKAGES_ROOT = resolve(PACKAGE_ROOT, "..");
+const REPOSITORY_ROOT = resolve(PACKAGES_ROOT, "..");
 
-export function runPackCheck() {
-  const temporaryDirectory = mkdtempSync(join(tmpdir(), "sytui-pack-check-"));
-
+function readManifest(directory) {
+  const path = join(directory, "package.json");
+  if (!existsSync(path)) {
+    throw new Error(`missing package manifest: ${relative(REPOSITORY_ROOT, path)}`);
+  }
+  let manifest;
   try {
-    const result = spawnSync(NPM_COMMAND, ["pack", "--dry-run", "--ignore-scripts"], {
-      cwd: PACKAGE_DIRECTORY,
-      env: { ...process.env, npm_config_cache: temporaryDirectory },
-      stdio: "inherit",
-      windowsHide: true,
+    manifest = JSON.parse(readFileSync(path, "utf8"));
+  } catch (error) {
+    throw new Error(`invalid package manifest: ${relative(REPOSITORY_ROOT, path)}`, {
+      cause: error,
     });
-    if (result.error !== undefined) {
-      throw new Error(`npm pack failed: ${result.error.message}`, { cause: result.error });
+  }
+  if (typeof manifest.name !== "string") {
+    throw new Error(`package manifest has no name: ${relative(REPOSITORY_ROOT, path)}`);
+  }
+  return Object.freeze({ directory, manifest });
+}
+
+function packageEntries() {
+  return new Map(
+    readdirSync(PACKAGES_ROOT, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && /^sytui(?:-|$)/u.test(entry.name))
+      .map((entry) => {
+        const packageEntry = readManifest(join(PACKAGES_ROOT, entry.name));
+        return [packageEntry.manifest.name, packageEntry];
+      }),
+  );
+}
+
+function packageClosure(target, entries) {
+  const order = [];
+  const visited = new Set();
+  const visiting = new Set();
+
+  function visit(name) {
+    if (visited.has(name)) return;
+    const entry = entries.get(name);
+    if (entry === undefined) {
+      throw new Error(`${target.manifest.name} has no local package: ${name}`);
     }
-    if (result.status !== 0) {
-      throw new Error(`npm pack failed with code ${String(result.status)}`);
+    if (visiting.has(name)) throw new Error(`cyclic local package dependency at ${name}`);
+    visiting.add(name);
+    for (const dependency of Object.keys(entry.manifest.dependencies ?? {})) {
+      if (entries.has(dependency)) visit(dependency);
     }
+    visiting.delete(name);
+    visited.add(name);
+    order.push(name);
+  }
+
+  visit(target.manifest.name);
+  return order;
+}
+
+function runCommand(command, args, options) {
+  const result = spawnSync(command, args, {
+    cwd: options.cwd,
+    encoding: "utf8",
+    env: options.env,
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: 120_000,
+    windowsHide: true,
+  });
+  if (result.error !== undefined) {
+    throw new Error(`${options.label} failed: ${result.error.message}`, { cause: result.error });
+  }
+  if (result.status !== 0) {
+    const output = [result.stdout, result.stderr]
+      .filter((value) => typeof value === "string" && value.length > 0)
+      .join("\n");
+    throw new Error(
+      `${options.label} failed with code ${String(result.status)}${output ? `\n${output}` : ""}`,
+    );
+  }
+  return result.stdout;
+}
+
+function buildPackage(entry, environment) {
+  runCommand(NPM_COMMAND, ["run", "build", "--silent"], {
+    cwd: entry.directory,
+    env: environment,
+    label: `building ${entry.manifest.name}`,
+  });
+}
+
+function packedMetadata(tarball, name, environment) {
+  const output = runCommand(TAR_COMMAND, ["-xOf", tarball, "package/package.json"], {
+    cwd: REPOSITORY_ROOT,
+    env: environment,
+    label: `reading packed metadata for ${name}`,
+  });
+  try {
+    return JSON.parse(output);
+  } catch (error) {
+    throw new Error(`packed ${name} metadata is not valid JSON`, { cause: error });
+  }
+}
+
+function assertPackedArchive(name, sourceManifest, tarball, environment) {
+  const archive = runCommand(TAR_COMMAND, ["-tf", tarball], {
+    cwd: REPOSITORY_ROOT,
+    env: environment,
+    label: `listing packed ${name}`,
+  });
+  const files = new Set(archive.split(/\r?\n/u).filter(Boolean));
+  for (const required of [
+    "package/package.json",
+    "package/README.md",
+    "package/dist/index.js",
+    "package/dist/index.d.ts",
+  ]) {
+    if (!files.has(required)) throw new Error(`packed ${name} is missing ${required}`);
+  }
+  if ([...files].some((file) => /(?:^|\/)src(?:\/|$)/u.test(file))) {
+    throw new Error(`packed ${name} includes source files`);
+  }
+  const manifest = packedMetadata(tarball, name, environment);
+  for (const field of [
+    "name",
+    "version",
+    "private",
+    "type",
+    "main",
+    "types",
+    "exports",
+    "dependencies",
+  ]) {
+    if (JSON.stringify(manifest[field]) !== JSON.stringify(sourceManifest[field])) {
+      throw new Error(`packed ${name} changed its ${field} metadata`);
+    }
+  }
+}
+
+function packPackage(entry, destination, environment) {
+  let records;
+  try {
+    records = JSON.parse(
+      runCommand(
+        NPM_COMMAND,
+        [
+          "pack",
+          "--ignore-scripts",
+          "--pack-destination",
+          destination,
+          "--json",
+          "--loglevel=error",
+        ],
+        { cwd: entry.directory, env: environment, label: `packing ${entry.manifest.name}` },
+      ),
+    );
+  } catch (error) {
+    throw new Error(`packing ${entry.manifest.name} returned invalid npm metadata`, {
+      cause: error,
+    });
+  }
+  const filename = records[0]?.filename;
+  if (typeof filename !== "string") {
+    throw new Error(`packing ${entry.manifest.name} returned no tarball`);
+  }
+  const tarball = join(destination, filename);
+  if (!existsSync(tarball)) {
+    throw new Error(`packing ${entry.manifest.name} did not create ${filename}`);
+  }
+  assertPackedArchive(entry.manifest.name, entry.manifest, tarball, environment);
+  return tarball;
+}
+
+function writeConsumer(directory, packageNames, tarballs) {
+  const dependencies = Object.fromEntries(
+    packageNames.map((name) => {
+      const tarball = tarballs.get(name);
+      if (tarball === undefined) throw new Error(`missing packed tarball for ${name}`);
+      return [name, `file:${tarball}`];
+    }),
+  );
+  writeFileSync(
+    join(directory, "package.json"),
+    `${JSON.stringify(
+      {
+        name: "sytui-clean-consumer",
+        version: "0.0.0",
+        private: true,
+        type: "module",
+        dependencies,
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  const names = JSON.stringify(packageNames);
+  writeFileSync(
+    join(directory, "verify.mjs"),
+    `import assert from "node:assert/strict";
+import { realpathSync } from "node:fs";
+import { dirname, join, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const packageNames = ${names};
+const consumerRoot = realpathSync(dirname(fileURLToPath(import.meta.url)));
+const nodeModulesRoot = realpathSync(join(consumerRoot, "node_modules"));
+const nodeModulesUrl = new URL("node_modules/", import.meta.url).href;
+for (const packageName of packageNames) {
+  const module = await import(packageName);
+  assert.ok(Object.keys(module).length > 0, \`empty public root: \${packageName}\`);
+  const resolved = await import.meta.resolve(packageName);
+  assert.ok(resolved.startsWith(nodeModulesUrl), \`workspace resolution for \${packageName}: \${resolved}\`);
+  const physicalPath = realpathSync(fileURLToPath(resolved));
+  assert.ok(
+    physicalPath.startsWith(nodeModulesRoot + sep),
+    \`workspace resolution for \${packageName}: \${physicalPath}\`,
+  );
+  for (const privatePath of ["src/index.js", "dist/index.js", "private"]) {
+    await assert.rejects(
+      import(packageName + "/" + privatePath),
+      (error) => error?.code === "ERR_PACKAGE_PATH_NOT_EXPORTED",
+    );
+  }
+}
+process.stdout.write(\`sytui-pack: \${packageNames.length} clean consumer roots verified\\n\`);
+`,
+  );
+}
+
+export function runPackCheck(packageDirectory = process.cwd()) {
+  const targetDirectory = resolve(packageDirectory);
+  const entries = packageEntries();
+  const target = [...entries.values()].find(
+    (entry) => resolve(entry.directory) === targetDirectory,
+  );
+  if (target === undefined) throw new Error(`not an R1 SyTUI package: ${targetDirectory}`);
+  const buildOrder = packageClosure(target, entries);
+  const temporaryDirectory = mkdtempSync(join(tmpdir(), "sytui-pack-check-"));
+  const cacheDirectory = join(temporaryDirectory, "npm-cache");
+  const packsDirectory = join(temporaryDirectory, "packs");
+  const consumerDirectory = join(temporaryDirectory, "consumer");
+  mkdirSync(cacheDirectory, { recursive: true });
+  mkdirSync(packsDirectory, { recursive: true });
+  mkdirSync(consumerDirectory, { recursive: true });
+  const environment = {
+    ...process.env,
+    npm_config_audit: "false",
+    npm_config_cache: cacheDirectory,
+    npm_config_fund: "false",
+    npm_config_loglevel: "error",
+    npm_config_offline: "true",
+    npm_config_progress: "false",
+    npm_config_update_notifier: "false",
+  };
+  const tarballs = new Map();
+  try {
+    for (const name of buildOrder) {
+      const entry = entries.get(name);
+      if (entry === undefined) throw new Error(`missing package metadata for ${name}`);
+      buildPackage(entry, environment);
+    }
+    for (const name of buildOrder) {
+      const entry = entries.get(name);
+      if (entry === undefined) throw new Error(`missing package metadata for ${name}`);
+      tarballs.set(name, packPackage(entry, packsDirectory, environment));
+    }
+    writeConsumer(consumerDirectory, buildOrder, tarballs);
+    runCommand(
+      NPM_COMMAND,
+      [
+        "install",
+        "--offline",
+        "--ignore-scripts",
+        "--omit=peer",
+        "--legacy-peer-deps",
+        "--no-audit",
+        "--no-fund",
+        "--no-package-lock",
+        "--loglevel=error",
+      ],
+      {
+        cwd: consumerDirectory,
+        env: environment,
+        label: `installing ${target.manifest.name} consumer`,
+      },
+    );
+    const output = runCommand(process.execPath, ["verify.mjs"], {
+      cwd: consumerDirectory,
+      env: environment,
+      label: `running ${target.manifest.name} consumer`,
+    });
+    process.stdout.write(output);
   } finally {
-    rmSync(temporaryDirectory, { force: true, recursive: true });
+    rmSync(temporaryDirectory, { recursive: true, force: true });
   }
 }
 

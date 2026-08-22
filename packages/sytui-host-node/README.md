@@ -36,3 +36,9 @@ responsibilities.
 cooperating native host. It carries versioned SyTUI snapshots and validated
 actions only; it does not include AccessKit, claim physical OS accessibility
 support, or become a requirement for PTY, SSH, rendering, input, or scheduling.
+
+## Packed consumer check
+
+Run `npm run pack:check` to build this package and its local runtime closure,
+install their tarballs in a fresh offline consumer, and verify that imports
+resolve from the consumer rather than workspace links or repository `dist`.

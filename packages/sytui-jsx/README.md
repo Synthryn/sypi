@@ -19,3 +19,9 @@ Interactive props use explicit semantic `bindings`: every action carries both
 keyboard routes and pointer routes. Callback functions are not serialized into
 terminal props; register them in a `UIActionRegistry` and dispatch a committed
 scene input so keyboard and pointer routes resolve to the same command handler.
+
+## Packed consumer check
+
+Run `npm run pack:check` to build this package and its local runtime closure,
+install their tarballs in a fresh offline consumer, and verify that imports
+resolve from the consumer rather than workspace links or repository `dist`.

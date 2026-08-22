@@ -57,3 +57,9 @@ const firstVariant = result.value.primitives[0]?.variant;
 selected structural form (for example, `drawer` at 20 columns). The function
 does not mutate its input and rejects malformed or unbounded values with a
 typed error result.
+
+## Packed consumer check
+
+Run `npm run pack:check` to build this package and its local runtime closure,
+install their tarballs in a fresh offline consumer, and verify that imports
+resolve from the consumer rather than workspace links or repository `dist`.

@@ -58,5 +58,7 @@ The package root is the public convenience surface: `createApp`, `runApp`,
 entrypoints, with their `Sytui*`, source, and render types. Low-level terminal
 assembly remains private to the facade. After building, run
 `node --test test/public-import.test.mjs` to verify the compiled root import.
-`npm run pack:check` verifies the files selected for a packed consumer; the
-package test command runs the compiled import check after the source suite.
+`npm run pack:check` builds the local runtime closure, installs its tarballs in
+a fresh offline consumer, and verifies that the public imports resolve from
+that consumer instead of workspace links or repository `dist`. The package
+test command runs the compiled import check after the source suite.

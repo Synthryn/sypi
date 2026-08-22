@@ -59,3 +59,7 @@ rm -rf "$tmpdir"
 The package test runs the same packed-consumer proof with an isolated npm
 cache. It verifies that the exported revision and schema document resolve from
 the tarball rather than the repository workspace.
+
+`npm run pack:check` runs the same proof for this package's clean consumer and
+also checks that its archive contains compiled `dist` files without source
+paths.

@@ -47,3 +47,9 @@ content and bounded tracks let the core renderer handle narrow viewports.
 After building the package, run `node --test test/public-import.test.mjs` to
 verify the compiled public entrypoint. The package test command runs this
 smoke check after the source suite.
+
+## Packed consumer check
+
+Run `npm run pack:check` to build this package and its local runtime closure,
+install their tarballs in a fresh offline consumer, and verify that imports
+resolve from the consumer rather than workspace links or repository `dist`.

@@ -13,3 +13,9 @@ failure placeholders, and a finite restart breaker.
 This package is a deterministic test host, not a production Wasm sandbox or a
 terminal backend. A future process runner must implement the same injected
 runner and deadline boundaries without broadening this private contract.
+
+## Packed consumer check
+
+Run `npm run pack:check` to build this package and its local runtime closure,
+install their tarballs in a fresh offline consumer, and verify that imports
+resolve from the consumer rather than workspace links or repository `dist`.

@@ -32,6 +32,7 @@
     "lint": "oxlint --type-aware --deny-warnings src test",
     "format": "oxfmt --config ../../.oxfmtrc.json --write src test",
     "format:check": "oxfmt --config ../../.oxfmtrc.json --check src test",
+    "pack:check": "node ../sytui/scripts/pack-check.mjs",
     "test": "vitest run --config vitest.config.ts"
   },
   "dependencies": {

@@ -57,3 +57,9 @@ asynchronous transport failures fail closed inside the inspector. Accepted
 queued requests receive explicit terminal failure responses on disconnect; no
 render, input, scheduler, or restoration callback is accepted by its public
 API.
+
+## Packed consumer check
+
+Run `npm run pack:check` to build this package and its local runtime closure,
+install their tarballs in a fresh offline consumer, and verify that imports
+resolve from the consumer rather than workspace links or repository `dist`.
