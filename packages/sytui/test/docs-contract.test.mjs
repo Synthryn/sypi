@@ -20,6 +20,8 @@ test("keeps public documentation aligned with the facade contracts", () => {
   assert.match(api, /@jsxImportSource sytui/u);
   assert.match(stability, /jsxImportSource: "sytui"/u);
   assert.doesNotMatch(stability, /jsxImportSource: "@sytui\/jsx"/u);
+  assert.match(stability, /`@sytui\/primitives`\s+\| Deferred\s+\|/u);
+  assert.match(stability, /current core contract is `sytui\.core:0\.4`/u);
 
   for (const name of ["Markdown", "CodeBlock", "Transcript", "VirtualizedList"]) {
     assert.equal(api.includes(`\x60${name}\x60`), true, `missing UI surface: ${name}`);

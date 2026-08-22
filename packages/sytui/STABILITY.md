@@ -27,7 +27,7 @@ called a stable public release. Every package currently reports version
 | `@sytui/core`           | Supported (incubation) | Scene admission, layout/render values, lifecycle, and recovery | Headless; it does not own a TTY or terminal bytes.                               |
 | `@sytui/controllers`    | Supported (incubation) | Framework-neutral state and interaction controllers            | Headless; keyboard and pointer routes converge on semantic commands.             |
 | `@sytui/jsx`            | Supported (incubation) | Internal JSX runtime used by the facade                        | Use `sytui` and `sytui/jsx-runtime`; direct imports are not a consumer contract. |
-| `@sytui/primitives`     | Supported (incubation) | Responsive terminal layout primitives                          | Produces bounded semantic values; it does not read input or emit ANSI.           |
+| `@sytui/primitives`     | Deferred               | Internal responsive-layout prototype                           | Conformance-only; not part of the application authoring path.                    |
 | `@sytui/ui`             | Supported (incubation) | Internal component catalogue used by the facade                | Use `sytui/ui`; direct imports are not a consumer contract.                      |
 | `@sytui/host-node`      | Supported (incubation) | Node input, terminal routing, writer, and teardown host        | Low-level host; ordinary applications should enter through `sytui`.              |
 | `@sytui/testing`        | Supported (incubation) | Deterministic component, frame, and user-event tests           | Development/test dependency; it does not replace a physical PTY test.            |

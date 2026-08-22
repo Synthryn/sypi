@@ -121,6 +121,9 @@ export type SytuiUIPropValue =
   | readonly SytuiUIPropValue[]
   | Readonly<{ readonly [key: string]: SytuiUIPropValue }>;
 
+/** Child values accepted by facade-owned components before JSX normalization. */
+export type UIChild = UIElement | boolean | null | number | string | bigint | readonly UIChild[];
+
 /** Immutable element shape accepted by the facade's TSX and source APIs. */
 export interface UIElement {
   readonly kind: SytuiUIElementKind;
@@ -128,6 +131,9 @@ export interface UIElement {
   readonly props: Readonly<{ readonly [key: string]: SytuiUIPropValue }>;
   readonly children: readonly UIElement[];
 }
+
+/** Typed component authoring function for custom facade-owned components. */
+export type UIComponent<Props extends object = object> = (props: Props) => UIElement;
 
 /** State source contract used by the high-level facade. */
 export interface AppSource<State> {

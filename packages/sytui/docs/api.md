@@ -145,6 +145,10 @@ over terminal escape sequences or hand-built cursor movement. The catalogue
 selects the renderer's terminal-safe representation and responds to the
 resolved viewport and style environment.
 
+For app-local components, `UIComponent<Props>` and `UIChild` are exported from
+the root facade. Define a closed props interface so TypeScript catches
+misspelled component options while JSX still normalizes child values.
+
 ```tsx
 /** @jsxImportSource sytui */
 

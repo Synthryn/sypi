@@ -26,6 +26,8 @@ import {
   type SytuiSignalPolicy,
   type SytuiWriteReceipt,
   type SytuiError,
+  type UIChild,
+  type UIComponent,
 } from "../src/index.ts";
 import {
   InputParser,
@@ -437,7 +439,25 @@ function requireInteractionArtifacts(
   return artifacts;
 }
 
+interface BadgeProps {
+  readonly label: string;
+  readonly children?: UIChild;
+}
+
+const Badge: UIComponent<BadgeProps> = ({ children, label }) => (
+  <view label={label}>{children}</view>
+);
+
 describe("sytui public facade", () => {
+  it("exposes closed custom component props through the facade", () => {
+    const badge = Badge({ children: "new", label: "status" });
+    // @ts-expect-error Custom component props remain closed to misspelled keys.
+    const typoProps: BadgeProps = { lable: "status" };
+
+    expect(badge.kind).toBe("view");
+    expect(typoProps).toEqual({ lable: "status" });
+  });
+
   it("creates static and stateful sources without lifecycle boilerplate", () => {
     const element = <text text="hello" />;
     const viewports: RenderContext[] = [];
