@@ -51,6 +51,55 @@ export type ThemeMode = "adaptive" | "dark" | "light";
 export type ColorDepth = "monochrome" | "ansi16" | "ansi256" | "truecolor";
 export type StyleGlyphProfile = "unicode" | "ascii";
 
+/**
+ * The closed, structural part of the Tailwind-like utility vocabulary.
+ *
+ * Token names and numeric values remain template literals because themes own
+ * their names and the runtime boundary enforces the terminal-cell bounds.
+ * Keeping the shape here gives editor completion without pretending that a
+ * type can validate a caller's custom theme or numeric range.
+ */
+export type StyleUtilityLeaf<TokenName extends string = string> =
+  | "row"
+  | "col"
+  | "grow"
+  | `gap-${number}`
+  | `p-${number}`
+  | `w-${number}`
+  | `h-${number}`
+  | `min-w-${number}`
+  | `min-h-${number}`
+  | "overflow-clip"
+  | "overflow-scroll"
+  | "overflow-visible"
+  | StyleAttribute
+  | "truncate"
+  | "disabled"
+  | `fg-${TokenName}`
+  | `bg-${TokenName}`
+  | `border-${TokenName}`;
+
+export type StyleUtilityVariantPrefix =
+  | "focus"
+  | "focus-within"
+  | "selected"
+  | "active"
+  | "disabled"
+  | "mono"
+  | "ansi16"
+  | "ansi256"
+  | "truecolor"
+  | "mouse"
+  | "reduced-motion"
+  | `@${string}`;
+
+/** A bounded type-level approximation of composable utility prefixes. */
+export type StyleUtility<TokenName extends string = string> =
+  | StyleUtilityLeaf<TokenName>
+  | `${StyleUtilityVariantPrefix}:${StyleUtilityLeaf<TokenName>}`
+  | `${StyleUtilityVariantPrefix}:${StyleUtilityVariantPrefix}:${StyleUtilityLeaf<TokenName>}`
+  | `${StyleUtilityVariantPrefix}:${StyleUtilityVariantPrefix}:${StyleUtilityVariantPrefix}:${StyleUtilityLeaf<TokenName>}`;
+
 export interface StyleLayoutPatch {
   readonly direction?: "column" | "row";
   readonly width?: LengthValue;
@@ -287,7 +336,13 @@ export class StyleCompiler {
   compile(input: StyleCompileInput): ContractResult<StyleCompilation> {
     try {
       validateCompileInput(input);
-      const key = JSON.stringify(input);
+      // Include the configured default theme in the key.  StyleTheme is a
+      // readonly authoring contract, but JavaScript callers can still mutate
+      // an object passed to the constructor; a stale cached compilation would
+      // otherwise make a custom theme appear nondeterministic.
+      const cacheInput =
+        input.theme === undefined ? { ...input, theme: this.#defaultTheme } : input;
+      const key = JSON.stringify(cacheInput);
       if (key === undefined) invalid("a serializable style input", "undefined");
       const cached = this.#cache.get(key);
       if (cached !== undefined) return contractSuccess(cached);

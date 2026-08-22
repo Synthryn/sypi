@@ -41,7 +41,8 @@ export const screen = (
 ```
 
 The built-in utilities cover layout (`row`, `col`, `grow`, `gap-N`, `p-N`,
-`w-N`, `min-w-N`), paint (`fg-TOKEN`, `bg-TOKEN`, `border-TOKEN`), emphasis
+`w-N`, `h-N`, `min-w-N`, `min-h-N`, `overflow-clip`, `overflow-scroll`,
+`overflow-visible`), paint (`fg-TOKEN`, `bg-TOKEN`, `border-TOKEN`), emphasis
 (`bold`, `dim`, `inverse`, `italic`, `underline`), and behavior (`truncate`,
 `disabled`). State, capability, and named-condition variants are available as
 prefixes such as `focus:`, `focus-within:`, `selected:`, `ansi256:`,

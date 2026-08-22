@@ -128,22 +128,42 @@ export function validateEnvironment(environment: StyleEnvironment): void {
 export function validateTheme(theme: StyleTheme): void {
   validateIdentifier(theme.id, "theme ID");
   validateColorDepth(theme.colorDepth);
+  if (Object.keys(theme.tokens).length > MAX_TOKEN_COUNT) {
+    limit("theme token count", Object.keys(theme.tokens).length);
+  }
   for (const [name, value] of Object.entries(theme.tokens)) {
     validateIdentifier(name, "theme token name");
     validateColorReference(value, "theme color value");
+  }
+  if (Object.keys(theme.tokenAliases ?? {}).length > MAX_TOKEN_COUNT) {
+    limit("theme token alias count", Object.keys(theme.tokenAliases ?? {}).length);
   }
   for (const [name, value] of Object.entries(theme.tokenAliases ?? {})) {
     validateIdentifier(name, "theme token alias");
     validateIdentifier(value, "theme token alias target");
   }
+  if (Object.keys(theme.utilityAliases ?? {}).length > MAX_UTILITY_COUNT) {
+    limit("utility alias count", Object.keys(theme.utilityAliases ?? {}).length);
+  }
   for (const [name, value] of Object.entries(theme.utilityAliases ?? {})) {
-    validateIdentifier(name, "utility alias name");
+    validateUtilityAliasName(name);
     if (value.length > MAX_UTILITY_COUNT * MAX_UTILITY_LENGTH) {
       limit("utility alias length", value.length);
     }
   }
+  if (Object.keys(theme.glyphs).length > MAX_TOKEN_COUNT) {
+    limit("theme glyph count", Object.keys(theme.glyphs).length);
+  }
   for (const [name, glyph] of Object.entries(theme.glyphs)) validateGlyph(glyph, name);
   for (const branch of Object.values(theme.branches ?? {})) {
+    const branchTokens = Object.keys(branch?.tokens ?? {});
+    const branchGlyphs = Object.keys(branch?.glyphs ?? {});
+    if (branchTokens.length > MAX_TOKEN_COUNT) {
+      limit("theme branch token count", branchTokens.length);
+    }
+    if (branchGlyphs.length > MAX_TOKEN_COUNT) {
+      limit("theme branch glyph count", branchGlyphs.length);
+    }
     for (const [name, glyph] of Object.entries(branch?.glyphs ?? {})) {
       validateGlyph(glyph, name);
     }
@@ -239,6 +259,13 @@ export function validateUtilityToken(token: string): void {
   ) {
     invalid("a bounded utility token", token);
   }
+}
+
+function validateUtilityAliasName(name: string): void {
+  if (name.includes(":")) {
+    invalid("a utility alias name without variants", name);
+  }
+  validateUtilityToken(name);
 }
 
 export function validateIdentifier(value: string, label: string): void {

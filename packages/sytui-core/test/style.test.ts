@@ -14,6 +14,7 @@ import {
   type AuthorStyle,
   type StyleCompilation,
   type StyleTheme,
+  type StyleUtility,
 } from "../src/index.ts";
 
 function requireCompilation(result: ReturnType<typeof compileStyle>): StyleCompilation {
@@ -32,6 +33,31 @@ function requireFrame(result: ReturnType<typeof composeCellFrame>): CellFrame {
 }
 
 describe("SyTUI StyleIR and utility compiler", () => {
+  it("exposes a typed utility vocabulary while retaining bounded runtime checks", () => {
+    const utilities: readonly StyleUtility<"accent" | "surface">[] = [
+      "col",
+      "gap-1",
+      "h-3",
+      "min-h-2",
+      "overflow-scroll",
+      "focus:selected:bg-accent",
+      "@compact:p-1",
+    ];
+
+    const compilation = requireCompilation(
+      compileStyle({ utilities, state: { focus: true, selected: true }, conditions: ["compact"] }),
+    );
+
+    expect(compilation.ir.layout).toMatchObject({
+      direction: "column",
+      height: { kind: "cells", value: 3 },
+      minHeight: 2,
+      overflow: "scroll",
+      padding: 1,
+    });
+    expect(compilation.ir.paint.background).toBe("dark-accent");
+  });
+
   it("lowers typed styles and utilities to identical IR", () => {
     const typed: AuthorStyle = {
       layout: {
@@ -119,6 +145,63 @@ describe("SyTUI StyleIR and utility compiler", () => {
     expect(compilation.style.layout.padding).toBe(2);
   });
 
+  it("resolves custom semantic aliases and direct terminal literals deterministically", () => {
+    const theme: StyleTheme = {
+      ...DEFAULT_THEME,
+      id: "custom-style-contract",
+      tokens: {
+        ...DEFAULT_THEME.tokens,
+        brand: "#12abef",
+        panel: "surface",
+      },
+      tokenAliases: { accent: "brand" },
+      utilityAliases: {
+        card: "col h-3 min-h-2 overflow-scroll fg-accent bg-panel",
+      },
+    };
+    const aliased = requireCompilation(
+      compileStyle({
+        theme,
+        utilities: "card focus:bg-accent selected:inverse disabled:dim @compact:p-2",
+        state: { focus: true, selected: true, disabled: true },
+        conditions: ["compact"],
+      }),
+    );
+    const literal = requireCompilation(
+      compileStyle({ theme, style: { paint: { foreground: "#ff0000" } } }),
+    );
+
+    expect(aliased.ir).toMatchObject({
+      layout: {
+        height: { kind: "cells", value: 3 },
+        minHeight: 2,
+        overflow: "scroll",
+        padding: 2,
+      },
+      paint: {
+        background: "truecolor:12abef",
+        foreground: "truecolor:12abef",
+        emphasis: ["inverse", "dim"],
+      },
+    });
+    expect(literal.ir.paint.foreground).toBe("truecolor:ff0000");
+  });
+
+  it("does not reuse a cached compilation after a configured theme changes", () => {
+    const tokens = { ...DEFAULT_THEME.tokens, brand: "red" };
+    const compiler = new StyleCompiler({
+      theme: { ...DEFAULT_THEME, id: "mutable-theme-cache", tokens },
+    });
+
+    const first = requireCompilation(compiler.compile({ utilities: "fg-brand" }));
+    tokens.brand = "blue";
+    const second = requireCompilation(compiler.compile({ utilities: "fg-brand" }));
+
+    expect(first.ir.paint.foreground).toBe("red");
+    expect(second.ir.paint.foreground).toBe("blue");
+    expect(second).not.toBe(first);
+  });
+
   it("expands utility aliases and resolves token aliases", () => {
     const theme: StyleTheme = {
       ...DARK_THEME,
@@ -145,6 +228,10 @@ describe("SyTUI StyleIR and utility compiler", () => {
       utilities: "truecolor:bg-surface",
       capabilities: { colorDepth: "ansi16" },
     });
+    const malformedAlias = compileStyle({
+      theme: { ...DEFAULT_THEME, utilityAliases: { "bad:name": "p-1" } },
+      utilities: "p-1",
+    });
 
     expect(unknown).toMatchObject({ ok: false, error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" } });
     expect(cycle).toMatchObject({ ok: false, error: { code: "SYTUI_BOUNDARY_CYCLE" } });
@@ -152,6 +239,10 @@ describe("SyTUI StyleIR and utility compiler", () => {
     expect(unavailable).toMatchObject({
       ok: false,
       error: { code: "SYTUI_REQUIRED_FEATURE_UNAVAILABLE" },
+    });
+    expect(malformedAlias).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" },
     });
   });
 

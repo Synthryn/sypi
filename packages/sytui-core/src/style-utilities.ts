@@ -19,6 +19,7 @@ import {
   StyleInputError,
   cloneLength,
   invalid,
+  isSupportedTerminalColor,
   limit,
   unavailable,
   validateAuthorStyle,
@@ -228,37 +229,7 @@ export function applyUtility(
   const parsed = splitUtility(token);
   if (!matchesUtilityVariants(parsed.prefixes, state, capabilities, conditions)) return;
   const utility = parsed.utility;
-  if (utility === "row" || utility === "col") {
-    target.layout.direction = utility === "row" ? "row" : "column";
-    return;
-  }
-  if (utility === "grow") {
-    target.grow = true;
-    return;
-  }
-  const gap = utilityValue(utility, "gap");
-  if (gap !== undefined) {
-    target.layout.gap = boundedUtilityNumber(gap, "gap");
-    return;
-  }
-  const padding = utilityValue(utility, "p");
-  if (padding !== undefined) {
-    target.layout.padding = boundedUtilityNumber(padding, "padding");
-    return;
-  }
-  const width = utilityValue(utility, "w");
-  if (width !== undefined) {
-    target.layout.width = Object.freeze({
-      kind: "cells",
-      value: boundedUtilityNumber(width, "width"),
-    });
-    return;
-  }
-  const minimumWidth = utilityValue(utility, "min-w");
-  if (minimumWidth !== undefined) {
-    target.layout.minWidth = boundedUtilityNumber(minimumWidth, "minimum width");
-    return;
-  }
+  if (applyLayoutUtility(target, utility)) return;
   if (
     utility === "bold" ||
     utility === "dim" ||
@@ -303,6 +274,62 @@ export function applyUtility(
     return;
   }
   invalid("a recognized SyTUI utility", utility);
+}
+
+function applyLayoutUtility(target: MutableStyle, utility: string): boolean {
+  if (utility === "row" || utility === "col") {
+    target.layout.direction = utility === "row" ? "row" : "column";
+    return true;
+  }
+  if (utility === "grow") {
+    target.grow = true;
+    return true;
+  }
+  const gap = utilityValue(utility, "gap");
+  if (gap !== undefined) {
+    target.layout.gap = boundedUtilityNumber(gap, "gap");
+    return true;
+  }
+  const padding = utilityValue(utility, "p");
+  if (padding !== undefined) {
+    target.layout.padding = boundedUtilityNumber(padding, "padding");
+    return true;
+  }
+  const width = utilityValue(utility, "w");
+  if (width !== undefined) {
+    target.layout.width = Object.freeze({
+      kind: "cells",
+      value: boundedUtilityNumber(width, "width"),
+    });
+    return true;
+  }
+  const height = utilityValue(utility, "h");
+  if (height !== undefined) {
+    target.layout.height = Object.freeze({
+      kind: "cells",
+      value: boundedUtilityNumber(height, "height"),
+    });
+    return true;
+  }
+  const minimumWidth = utilityValue(utility, "min-w");
+  if (minimumWidth !== undefined) {
+    target.layout.minWidth = boundedUtilityNumber(minimumWidth, "minimum width");
+    return true;
+  }
+  const minimumHeight = utilityValue(utility, "min-h");
+  if (minimumHeight !== undefined) {
+    target.layout.minHeight = boundedUtilityNumber(minimumHeight, "minimum height");
+    return true;
+  }
+  const overflow = utilityValue(utility, "overflow");
+  if (overflow !== undefined) {
+    if (overflow !== "clip" && overflow !== "scroll" && overflow !== "visible") {
+      invalid("clip, scroll, or visible overflow", overflow);
+    }
+    target.layout.overflow = overflow;
+    return true;
+  }
+  return false;
 }
 
 function matchesUtilityVariants(
@@ -483,6 +510,7 @@ export function resolveColorName(
 ): string {
   if (value === "default") return value;
   if (theme.tokens[value] === undefined && theme.tokenAliases[value] === undefined) {
+    if (isSupportedTerminalColor(value)) return value;
     if (allowLiteral) {
       validateIdentifier(value, "theme color value");
       return value;

@@ -209,7 +209,7 @@ The built-in vocabulary is:
 
 | Group | Utilities |
 | --- | --- |
-| Layout | `row`, `col`, `grow`, `gap-N`, `p-N`, `w-N`, `min-w-N` |
+| Layout | `row`, `col`, `grow`, `gap-N`, `p-N`, `w-N`, `h-N`, `min-w-N`, `min-h-N`, `overflow-clip`, `overflow-scroll`, `overflow-visible` |
 | Paint | `fg-TOKEN`, `bg-TOKEN`, `border-TOKEN` |
 | Emphasis | `bold`, `dim`, `inverse`, `italic`, `underline` |
 | Behavior | `truncate`, `disabled` |

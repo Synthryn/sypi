@@ -154,7 +154,8 @@ export function StatusPanel() {
 }
 ```
 
-Common utilities are `row`, `col`, `grow`, `gap-N`, `p-N`, `w-N`, `min-w-N`,
+Common utilities are `row`, `col`, `grow`, `gap-N`, `p-N`, `w-N`, `h-N`,
+`min-w-N`, `min-h-N`, `overflow-clip`, `overflow-scroll`, `overflow-visible`,
 `fg-TOKEN`, `bg-TOKEN`, `border-TOKEN`, `bold`, `dim`, `inverse`, `italic`,
 `underline`, `truncate`, and `disabled`. Variants include state prefixes such
 as `focus:`, `focus-within:`, `selected:`, and `active:`, capability prefixes
