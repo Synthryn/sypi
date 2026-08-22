@@ -194,7 +194,9 @@ describe("@sytui/ui primitive bindings", () => {
     const muted = Text({ text: "secondary", tone: "muted" });
 
     expect(stack.props).toMatchObject({ style: { layout: { direction: "column", gap: 3 } } });
-    expect(muted.props).toMatchObject({ style: { paint: { emphasis: ["dim"] } } });
+    expect(muted.props).toMatchObject({
+      style: { paint: { emphasis: ["dim"], foreground: "muted" } },
+    });
     expect(JSON.stringify(muted.props)).not.toContain("bright-black");
   });
 });

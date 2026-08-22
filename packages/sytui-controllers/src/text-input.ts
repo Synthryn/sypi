@@ -83,6 +83,20 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
         }),
       );
     }
+    if (command.value.kind === "blur") {
+      const blurred = this.commit(
+        Object.freeze({ ...this.snapshot, revision: this.nextRevision(), focused: false }),
+      );
+      if (!blurred.ok) return blurred;
+      return success(
+        Object.freeze({
+          commandId: "input.blur",
+          changed: true,
+          activated: false,
+          snapshot: blurred.value,
+        }),
+      );
+    }
     if (command.value.kind === "insert") {
       const inserted = this.insert(command.value.text);
       if (!inserted.ok) return inserted;
@@ -309,6 +323,7 @@ function upperBound(boundaries: readonly number[], value: number): number {
 
 type TextCommand =
   | Readonly<{ readonly kind: "focus" }>
+  | Readonly<{ readonly kind: "blur" }>
   | Readonly<{ readonly kind: "insert"; readonly text: string }>
   | Readonly<{
       readonly kind: "delete-backward" | "delete-forward" | "left" | "right" | "home" | "end";
@@ -317,6 +332,7 @@ type TextCommand =
 function textCommand(input: ControllerInput): ControllerResult<TextCommand> {
   if (input.kind === "command") {
     if (input.commandId === "input.focus") return success({ kind: "focus" });
+    if (input.commandId === "input.blur") return success({ kind: "blur" });
     if (input.commandId === "input.insert" && input.text !== undefined)
       return success({ kind: "insert", text: input.text });
     const commandIds: Readonly<Record<string, Exclude<TextCommand["kind"], "focus" | "insert">>> = {

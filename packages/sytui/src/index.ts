@@ -14,17 +14,24 @@ import {
   type TerminalAppSnapshot,
   type TerminalAppRunReceipt,
   type InputInteractionArtifactSnapshot,
-  type InputInteractionHostOptions,
 } from "@sytui/host-node";
 import {
   renderElement,
   type AppSource,
-  type UIActionContext,
-  type UIActionHandler,
   type UIElement,
   type SceneRenderOptions,
   type StyleEnvironment,
 } from "@sytui/jsx";
+import {
+  createActionInteractionOptions,
+  normalizeInputBindings,
+  synchronizeBoundInputFocus,
+  validateInputBindings,
+  type SytuiActionHandlers,
+  type SytuiInputBinding,
+} from "./input-binding.ts";
+
+export type { SytuiActionHandlers, SytuiInputBinding } from "./input-binding.ts";
 
 const DEFAULT_VIEWPORT = Object.freeze({ columns: 80, rows: 24 });
 
@@ -44,9 +51,6 @@ export interface SytuiRenderOptions {
   /** Style capabilities and terminal preferences applied to every rendered frame. */
   readonly styleEnvironment?: StyleEnvironment;
 }
-
-/** A command handler keyed by the semantic command ID authored in TSX. */
-export type SytuiActionHandlers = Readonly<Record<string, UIActionHandler>>;
 
 /** Resource budget used when an application does not need a custom profile. */
 export type SytuiResourceProfile = NonNullable<
@@ -97,6 +101,10 @@ export interface SytuiAppOptions<State> extends Omit<
   readonly source: AppSource<State>;
   /** Semantic command handlers shared by keyboard and pointer routes. */
   readonly actions?: SytuiActionHandlers;
+  /** Optional controller bridge for the focused public `<Input>`. */
+  readonly inputBinding?: SytuiInputBinding;
+  /** Multiple independently-owned public inputs keyed by numeric scene node ID. */
+  readonly inputBindings?: readonly SytuiInputBinding[];
   readonly interrupts?: SytuiInterruptOptions;
   readonly resourceProfile?: SytuiResourceProfile;
   readonly render?: SytuiRenderOptions;
@@ -185,6 +193,8 @@ function createSytuiRenderRootWithProvider(
 export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp<State> {
   const {
     actions,
+    inputBinding,
+    inputBindings: configuredInputBindings,
     interaction,
     interrupts,
     onRead,
@@ -195,12 +205,13 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
     theme,
     ...hostOptions
   } = options;
-  if (actions !== undefined && interaction !== undefined) {
+  const inputBindings = normalizeInputBindings(inputBinding, configuredInputBindings);
+  if ((actions !== undefined || inputBindings.length > 0) && interaction !== undefined) {
     throw new TerminalAppError(
       "SYTUI_APP_INVALID_STATE",
       "an interactionOptions-backed host when public actions are configured",
-      "a preassembled interaction host",
-      "remove interaction and configure the public actions map instead",
+      "a preassembled interaction host when public actions or input bindings are configured",
+      "remove interaction and configure the public actions/inputBinding map instead",
     );
   }
   let latestArtifacts: InputInteractionArtifactSnapshot | null = null;
@@ -221,22 +232,42 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
   );
   const renderRoot: SytuiRenderRoot = (root, context) => {
     const output = canonicalRenderRoot(root, context);
-    latestArtifacts = output.artifacts ?? latestArtifacts;
-    return output;
+    const artifacts = output.artifacts ?? null;
+    validateInputBindings(inputBindings, artifacts);
+    return Object.freeze({
+      ...output,
+      onCommit: (): void => {
+        latestArtifacts = output.artifacts ?? latestArtifacts;
+        if (artifacts !== null) {
+          if (inputBindings.length > 0) {
+            synchronizeBoundInputFocus(
+              inputBindings,
+              artifacts,
+              currentInteraction?.snapshot.focusedNodeId ?? null,
+            );
+          }
+        }
+        output.onCommit?.();
+      },
+    });
   };
+  let currentInteraction: ReturnType<typeof createFacadeInteractionHost> | undefined;
   const interactionOptions = createActionInteractionOptions(
     options.interactionOptions,
     actions,
+    inputBindings,
     () => latestArtifacts,
+    () => currentInteraction?.snapshot.focusedNodeId ?? null,
   );
   const publicInteraction =
-    actions === undefined
+    actions === undefined && inputBindings.length === 0
       ? interaction
       : createFacadeInteractionHost(
           { ...options.interactionOptions, ...interactionOptions },
           initialViewport(options, render),
           options.advanced?.routeConfiguration.route.routeGeneration,
         );
+  currentInteraction = publicInteraction;
   let app: SytuiApp<State> | null = null;
   const closeOnInterrupt = createInterruptCloser(() => app?.close());
   const read =
@@ -251,7 +282,9 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
   const assembled = createNodeTerminalApp({
     ...hostOptions,
     ...(read === undefined ? {} : { onRead: read }),
-    ...(actions === undefined && options.interactionOptions !== undefined
+    ...(actions === undefined &&
+    inputBindings.length === 0 &&
+    options.interactionOptions !== undefined
       ? { interactionOptions: options.interactionOptions }
       : {}),
     ...(publicInteraction === undefined ? {} : { interaction: publicInteraction }),
@@ -281,22 +314,27 @@ export async function runSytuiApp<State>(
     removeSignals = installInterruptHandlers(app, options.interrupts);
     outcome = Object.freeze({ kind: "fulfilled", value: await app.run() });
   } catch (cause: unknown) {
-    outcome = Object.freeze({ kind: "rejected", cause });
+    let failure: unknown = cause;
     if (removeSignals === null) {
       try {
         await app.dispose();
       } catch (disposeCause: unknown) {
-        attachInterruptCleanupFailure(cause, disposeCause);
+        failure = combineInterruptCleanupFailure(failure, disposeCause);
       }
     }
+    outcome = Object.freeze({ kind: "rejected", cause: failure });
   }
   if (removeSignals !== null) {
     try {
       removeSignals();
     } catch (cleanupCause: unknown) {
-      if (outcome?.kind === "rejected") {
-        attachInterruptCleanupFailure(outcome.cause, cleanupCause);
-      }
+      outcome =
+        outcome?.kind === "rejected"
+          ? Object.freeze({
+              kind: "rejected",
+              cause: combineInterruptCleanupFailure(outcome.cause, cleanupCause),
+            })
+          : Object.freeze({ kind: "rejected", cause: cleanupCause });
     }
   }
   if (outcome === null) {
@@ -375,12 +413,13 @@ function installInterruptHandlers<State>(
       installed.push([signal, listener]);
     }
   } catch (cause: unknown) {
+    let failure: unknown = cause;
     try {
       removeInterruptHandlers(processHooks, installed);
     } catch (cleanupCause: unknown) {
-      attachInterruptCleanupFailure(cause, cleanupCause);
+      failure = combineInterruptCleanupFailure(failure, cleanupCause);
     }
-    throw cause;
+    throw failure;
   }
   let removed = false;
   return (): void => {
@@ -426,33 +465,11 @@ function removeInterruptHandlers(
   }
 }
 
-function attachInterruptCleanupFailure(primary: unknown, cleanup: unknown): void {
-  if (primary instanceof Error && primary.cause === undefined) primary.cause = cleanup;
-}
-
-type SytuiCommandInvocation = Parameters<
-  NonNullable<InputInteractionHostOptions["onCommandAsync"]>
->[0];
-
-function createActionInteractionOptions(
-  existing: InputInteractionHostOptions | undefined,
-  actions: SytuiActionHandlers | undefined,
-  getArtifacts: () => InputInteractionArtifactSnapshot | null,
-): Partial<InputInteractionHostOptions> | undefined {
-  if (actions === undefined) return existing;
-  return {
-    ...existing,
-    onCommandAsync: async (invocation) => {
-      if (existing?.onCommandAsync !== undefined) {
-        await existing.onCommandAsync(invocation);
-      } else {
-        existing?.onCommand?.(invocation);
-      }
-      const context = actionContext(invocation, getArtifacts());
-      const handler = actions[context.commandId] ?? actions[invocation.commandId];
-      if (typeof handler === "function") await handler(context);
-    },
-  };
+function combineInterruptCleanupFailure(primary: unknown, cleanup: unknown): AggregateError {
+  return new AggregateError(
+    [primary, cleanup].slice(0, MAX_INTERRUPT_CLEANUP_FAILURES),
+    "SyTUI application and interrupt handler cleanup failed",
+  );
 }
 
 function splitRenderOptions(render: SytuiRenderOptions | undefined): Readonly<{
@@ -473,21 +490,6 @@ function mergeStyleEnvironments(
 ): StyleEnvironment | undefined {
   if (appStyleEnvironment === undefined && renderStyleEnvironment === undefined) return undefined;
   return Object.freeze({ ...appStyleEnvironment, ...renderStyleEnvironment });
-}
-
-function actionContext(
-  invocation: SytuiCommandInvocation,
-  artifacts: InputInteractionArtifactSnapshot | null,
-): UIActionContext {
-  const target = artifacts?.commandTargets?.find(
-    (candidate) => candidate.commandId === invocation.commandId,
-  );
-  return Object.freeze({
-    actionId: invocation.actionId ?? target?.actionId.toString(10) ?? "0",
-    commandId: target?.semanticCommandId ?? invocation.commandId,
-    inputRoute: invocation.inputRoute,
-    nodeId: invocation.targetId?.toString(10) ?? target?.nodeId.toString(10) ?? "0",
-  });
 }
 
 function initialViewport<State>(

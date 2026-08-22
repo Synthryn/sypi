@@ -3,7 +3,17 @@
 import { EventEmitter } from "node:events";
 
 import { describe, expect, it, vi } from "vitest";
-import { DEFAULT_THEME, type StyleTheme } from "@sytui/core";
+import {
+  CommandRegistry,
+  DEFAULT_THEME,
+  EventDispatcher,
+  FocusManager,
+  HitTester,
+  type HitRegion,
+  type StyleTheme,
+} from "@sytui/core";
+import { TextInputController } from "@sytui/controllers";
+import { Button, Input, Text } from "@sytui/ui";
 
 import {
   createApp,
@@ -16,12 +26,13 @@ import {
 } from "../src/index.ts";
 import type {
   InputInteractionReceipt,
+  InputInteractionArtifactSnapshot,
   InputMouseEvent,
   StdioInputStream,
   StdioOutputStream,
   TerminalAppRenderContext,
 } from "@sytui/host-node";
-import type { AppSource, RenderContext, UIActionContext } from "@sytui/jsx";
+import type { AppSource, RenderContext, UIActionContext, UIElement } from "@sytui/jsx";
 
 const resourceProfile = {
   profileId: "facade-test",
@@ -119,12 +130,33 @@ class TestOutput extends EventEmitter implements StdioOutputStream {
   }
 }
 
+class DeferredOutput extends TestOutput {
+  readonly writeStarted = Promise.withResolvers<void>();
+  #blocked = false;
+
+  block(): void {
+    this.#blocked = true;
+  }
+
+  release(): void {
+    this.#blocked = false;
+    this.emit("drain");
+  }
+
+  override write(bytes: Uint8Array): boolean {
+    if (!this.#blocked) return super.write(bytes);
+    this.writeStarted.resolve();
+    return false;
+  }
+}
+
 class TestProcessHooks implements SytuiProcessHooks {
   readonly #listeners = new Map<SytuiProcessSignal, Set<() => void>>();
   readonly #failureSignal: SytuiProcessSignal | undefined;
   readonly #failure: Error;
   readonly removeAttempts: SytuiProcessSignal[] = [];
   readonly removeFailures = new Set<SytuiProcessSignal>();
+  readonly throwBeforeDelete = new Set<SytuiProcessSignal>();
 
   constructor(failureSignal?: SytuiProcessSignal, failure = new Error("process hook failed")) {
     this.#failureSignal = failureSignal;
@@ -141,6 +173,7 @@ class TestProcessHooks implements SytuiProcessHooks {
 
   removeListener(signal: SytuiProcessSignal, listener: () => void): this {
     this.removeAttempts.push(signal);
+    if (this.throwBeforeDelete.has(signal)) throw new Error(`signal cleanup failed: ${signal}`);
     this.#listeners.get(signal)?.delete(listener);
     if (this.removeFailures.has(signal)) throw new Error(`signal cleanup failed: ${signal}`);
     return this;
@@ -187,6 +220,41 @@ function createGlyphSource(text: string): AppSource<null> {
   };
 }
 
+function renderConditionalInput(
+  state: Readonly<{ readonly open: boolean }>,
+  controller: TextInputController,
+): UIElement {
+  return <view>{state.open ? <Input id={501n} controller={controller} /> : null}</view>;
+}
+
+function renderModalInput(
+  state: Readonly<{ readonly open: boolean }>,
+  controller: TextInputController,
+): UIElement {
+  return (
+    <view>
+      <Button id={601n}>open</Button>
+      {state.open ? (
+        <overlay layer="modal" style={{ interaction: { focusable: false } }}>
+          <Input id={602n} controller={controller} />
+        </overlay>
+      ) : null}
+    </view>
+  );
+}
+
+function renderSwitchInput(
+  state: "first" | "second",
+  first: TextInputController,
+  second: TextInputController,
+): UIElement {
+  return state === "first" ? (
+    <Input id={701n} controller={first} />
+  ) : (
+    <Input id={702n} controller={second} />
+  );
+}
+
 function appOptions(
   input: TestInput,
   output: TestOutput,
@@ -229,6 +297,24 @@ function requireRenderContext(context: RenderContext | undefined): RenderContext
   return context;
 }
 
+function requireAggregateFailure(value: unknown): AggregateError {
+  if (!(value instanceof AggregateError)) throw new Error("expected aggregate cleanup failure");
+  return value;
+}
+
+function requireHitRegion(regions: readonly HitRegion[], ownerId: bigint): HitRegion {
+  const region = regions.find((candidate) => candidate.ownerId === ownerId);
+  if (region === undefined) throw new Error(`missing hit region ${ownerId.toString(10)}`);
+  return region;
+}
+
+function requireInteractionArtifacts(
+  artifacts: InputInteractionArtifactSnapshot | null,
+): InputInteractionArtifactSnapshot {
+  if (artifacts === null) throw new Error("interaction artifacts missing");
+  return artifacts;
+}
+
 describe("sytui public facade", () => {
   it("renders a root TSX element through the canonical JSX pipeline", () => {
     const renderRoot = createSytuiRenderRoot();
@@ -240,6 +326,24 @@ describe("sytui public facade", () => {
     expect(second.frame.sceneRevision).toBe("2");
     expect(firstArtifacts.sceneRevision).toBe(first.frame.sceneRevision);
     expect(firstArtifacts.sessionGeneration).toBe("1");
+  });
+
+  it("derives a focused input cursor through the public render root", () => {
+    const renderRoot = createSytuiRenderRoot();
+    const rendered = renderRoot(
+      <input id={2n} value="a界b" selectionStart={1} selectionEnd={2} />,
+      {
+        ...renderContext,
+        interaction: { ...renderContext.interaction, focusedNodeId: 2n },
+      },
+    );
+
+    expect(rendered.frame.cursor).toEqual({
+      column: 3,
+      row: 0,
+      shape: "bar",
+      visible: true,
+    });
   });
 
   it("forwards the typed style environment through the public render root", () => {
@@ -278,6 +382,29 @@ describe("sytui public facade", () => {
     const rendered = renderRoot(<text text="╸╸" glyph="horizontal" />, renderContext);
 
     expect(rendered.frame.spans.map((span) => span.text).join("")).toBe("==");
+  });
+
+  it("resolves UI semantic tones through a custom public theme", () => {
+    const theme: StyleTheme = {
+      ...DEFAULT_THEME,
+      id: "public-facade-tone-theme",
+      tokens: { ...DEFAULT_THEME.tokens, accent: "magenta" },
+      branches: {
+        ...DEFAULT_THEME.branches,
+        dark: {
+          ...DEFAULT_THEME.branches?.dark,
+          tokens: { ...DEFAULT_THEME.branches?.dark?.tokens, accent: "magenta" },
+        },
+      },
+    };
+    const rendered = createSytuiRenderRoot({ theme })(
+      Text({ text: "accent", tone: "accent" }),
+      renderContext,
+    );
+
+    expect(rendered.frame.styles).toContainEqual(
+      expect.objectContaining({ foreground: "magenta" }),
+    );
   });
 
   it("resolves custom selection glyphs in Unicode and ASCII profiles", () => {
@@ -467,6 +594,490 @@ describe("sytui public facade", () => {
       expect.objectContaining({ commandId: "button.activate", nodeId: "2" }),
       expect.objectContaining({ commandId: "button.activate", nodeId: "2" }),
     ]);
+    await app.close();
+  });
+
+  it("bridges public input controllers for focus, editing, paste, and focus boundaries", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const controller = new TextInputController({ maxLength: 2 });
+    const source: AppSource<TextInputController["snapshot"]> = {
+      getSnapshot: () => controller.snapshot,
+      render: (state) => (
+        <view>
+          <Input id={101n} controller={controller} value={state.value} />
+          <Button id={202n}>submit</Button>
+        </view>
+      ),
+      subscribe: (listener) => controller.subscribe(() => listener()),
+      dispose: () => undefined,
+    };
+    const app = createApp({
+      ...appOptions(input, output),
+      inputBinding: { nodeId: 101n, controller },
+      source,
+    });
+
+    await app.start();
+    const focus = await app.interaction.dispatchAsync({
+      key: "enter",
+      modifiers: [],
+      routeGeneration: "1",
+      type: "key",
+    });
+    expect(focus).toMatchObject({ ok: true, value: { handled: true } });
+    expect(controller.snapshot.focused).toBe(true);
+
+    const text = await app.interaction.dispatchAsync({
+      routeGeneration: "1",
+      text: "a",
+      type: "text",
+    });
+    const paste = await app.interaction.dispatchAsync({
+      routeGeneration: "1",
+      text: "b",
+      type: "paste",
+    });
+    expect(text).toMatchObject({ ok: true, value: { handled: true } });
+    expect(paste).toMatchObject({ ok: true, value: { handled: true } });
+    await app.whenIdle();
+    expect(controller.snapshot.value).toBe("ab");
+
+    for (const key of ["left", "right", "home", "end"]) {
+      await expect(
+        app.interaction.dispatchAsync({
+          key,
+          modifiers: [],
+          routeGeneration: "1",
+          type: "key",
+        }),
+      ).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    }
+    await expect(
+      app.interaction.dispatchAsync({
+        key: "backspace",
+        modifiers: [],
+        routeGeneration: "1",
+        type: "key",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    await expect(
+      app.interaction.dispatchAsync({
+        key: "delete",
+        modifiers: [],
+        routeGeneration: "1",
+        type: "key",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    expect(controller.snapshot.value).toBe("a");
+
+    const moved = await app.interaction.dispatchAsync({
+      key: "tab",
+      modifiers: [],
+      routeGeneration: "1",
+      type: "key",
+    });
+    expect(moved).toMatchObject({ ok: true, value: { handled: true } });
+    await app.whenIdle();
+    await app.invalidate();
+    expect(app.interaction.snapshot.focusedNodeId).toBe(202n);
+    expect(controller.snapshot.focused).toBe(false);
+    const blockedText = await app.interaction.dispatchAsync({
+      key: "backspace",
+      modifiers: [],
+      routeGeneration: "1",
+      type: "key",
+    });
+    const blockedPaste = await app.interaction.dispatchAsync({
+      routeGeneration: "1",
+      text: "z",
+      type: "paste",
+    });
+    expect(blockedText).toMatchObject({ ok: true, value: { handled: false } });
+    expect(blockedPaste).toMatchObject({ ok: true, value: { handled: false } });
+    expect(controller.snapshot.value).toBe("a");
+    await app.close();
+  });
+
+  it("routes multiple public controllers only to their focused numeric Input IDs", async () => {
+    const first = new TextInputController();
+    const second = new TextInputController();
+    const app = createApp({
+      ...appOptions(new TestInput(), new TestOutput()),
+      inputBindings: [
+        { nodeId: 301n, controller: first },
+        { nodeId: 302n, controller: second },
+      ],
+      source: {
+        getSnapshot: () => ({ first: first.snapshot, second: second.snapshot }),
+        render: () => (
+          <view>
+            <Input
+              id={301n}
+              controller={first}
+              style={{ layout: { height: { kind: "cells", value: 1 } } }}
+            />
+            <Input
+              id={302n}
+              controller={second}
+              style={{ layout: { height: { kind: "cells", value: 1 } } }}
+            />
+          </view>
+        ),
+        subscribe: (listener) => {
+          const unsubscribeFirst = first.subscribe(listener);
+          const unsubscribeSecond = second.subscribe(listener);
+          return () => {
+            unsubscribeFirst();
+            unsubscribeSecond();
+          };
+        },
+        dispose: () => undefined,
+      },
+    });
+
+    await app.start();
+    expect(first.snapshot.focused).toBe(true);
+    expect(second.snapshot.focused).toBe(false);
+    await expect(
+      app.interaction.dispatchAsync({ routeGeneration: "1", text: "a", type: "text" }),
+    ).resolves.toMatchObject({ ok: true, value: { handled: true } });
+
+    await expect(
+      app.interaction.dispatchAsync({
+        key: "tab",
+        modifiers: [],
+        routeGeneration: "1",
+        type: "key",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    await app.invalidate();
+    expect(first.snapshot.focused).toBe(false);
+    expect(second.snapshot.focused).toBe(true);
+    await expect(
+      app.interaction.dispatchAsync({ routeGeneration: "1", text: "b", type: "text" }),
+    ).resolves.toMatchObject({ ok: true, value: { handled: true } });
+
+    const firstRegion = requireHitRegion(
+      requireInteractionArtifacts(app.interaction.artifacts).hitRegions,
+      301n,
+    );
+    await expect(
+      app.interaction.dispatchAsync({
+        action: "press",
+        button: "primary",
+        column: firstRegion.rect.column,
+        delta: 0,
+        modifiers: [],
+        routeGeneration: "1",
+        row: firstRegion.rect.row,
+        type: "mouse",
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    await expect(
+      app.interaction.dispatchAsync({
+        action: "release",
+        button: "primary",
+        column: firstRegion.rect.column,
+        delta: 0,
+        modifiers: [],
+        routeGeneration: "1",
+        row: firstRegion.rect.row,
+        type: "mouse",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    await app.invalidate();
+    expect(first.snapshot.focused).toBe(true);
+    expect(second.snapshot.focused).toBe(false);
+    await expect(
+      app.interaction.dispatchAsync({ routeGeneration: "1", text: "c", type: "paste" }),
+    ).resolves.toMatchObject({ ok: true, value: { handled: true } });
+
+    expect(first.snapshot.value).toBe("ac");
+    expect(second.snapshot.value).toBe("b");
+    await app.close();
+  });
+
+  it("does not mark an input focused when another focusable leads the scope", async () => {
+    const controller = new TextInputController();
+    const app = createApp({
+      ...appOptions(new TestInput(), new TestOutput()),
+      inputBinding: { nodeId: 401n, controller },
+      source: {
+        getSnapshot: () => controller.snapshot,
+        render: () => (
+          <view>
+            <Button id={400n}>action</Button>
+            <Input id={401n} controller={controller} />
+          </view>
+        ),
+        subscribe: (listener) => controller.subscribe(() => listener()),
+        dispose: () => undefined,
+      },
+    });
+
+    await app.start();
+    expect(controller.snapshot.focused).toBe(false);
+    await expect(
+      app.interaction.dispatchAsync({
+        key: "tab",
+        modifiers: [],
+        routeGeneration: "1",
+        type: "key",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    await app.invalidate();
+    expect(controller.snapshot.focused).toBe(true);
+    await app.close();
+  });
+
+  it("reconciles a conditionally mounted input binding across close and open", async () => {
+    const controller = new TextInputController();
+    let open = false;
+    let refresh: (() => void) | undefined;
+    const app = createApp({
+      ...appOptions(new TestInput(), new TestOutput()),
+      inputBinding: { nodeId: 501n, controller },
+      source: {
+        getSnapshot: () => ({ open }),
+        render: (state) => renderConditionalInput(state, controller),
+        subscribe: (listener) => {
+          refresh = listener;
+          return () => {
+            refresh = undefined;
+          };
+        },
+        dispose: () => undefined,
+      },
+    });
+
+    await app.start();
+    expect(controller.snapshot.focused).toBe(false);
+    open = true;
+    refresh?.();
+    await app.invalidate();
+    expect(controller.snapshot.focused).toBe(true);
+    await expect(
+      app.interaction.dispatchAsync({ routeGeneration: "1", text: "x", type: "text" }),
+    ).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    expect(controller.snapshot.value).toBe("x");
+
+    open = false;
+    refresh?.();
+    await app.whenIdle();
+    await app.invalidate();
+    expect(app.interaction.artifacts?.accessibility.nodes.map((node) => node.id)).toEqual([]);
+    expect(app.interaction.snapshot.focusedNodeId).toBe(null);
+    expect(controller.snapshot.focused).toBe(false);
+    expect(controller.snapshot.value).toBe("x");
+    await app.close();
+  });
+
+  it("reconciles bound input focus after modal publication and restores its invoker", async () => {
+    const controller = new TextInputController();
+    let open = false;
+    let refresh: (() => void) | undefined;
+    const app = createApp({
+      ...appOptions(new TestInput(), new TestOutput()),
+      inputBinding: { nodeId: 602n, controller },
+      source: {
+        getSnapshot: () => ({ open }),
+        render: (state) => renderModalInput(state, controller),
+        subscribe: (listener) => {
+          refresh = listener;
+          return () => {
+            refresh = undefined;
+          };
+        },
+        dispose: () => undefined,
+      },
+    });
+
+    await app.start();
+    expect(app.interaction.snapshot.focusedNodeId).toBe(601n);
+    expect(controller.snapshot.focused).toBe(false);
+
+    open = true;
+    refresh?.();
+    await app.whenIdle();
+    await app.invalidate();
+    expect(app.interaction.snapshot.focusedNodeId).toBe(602n);
+    expect(controller.snapshot.focused).toBe(true);
+
+    open = false;
+    refresh?.();
+    await app.whenIdle();
+    await app.invalidate();
+    expect(app.interaction.snapshot.focusedNodeId).toBe(601n);
+    expect(controller.snapshot.focused).toBe(false);
+    await app.close();
+  });
+
+  it("keeps committed input metadata during a deferred repaint", async () => {
+    const first = new TextInputController();
+    const second = new TextInputController();
+    const output = new DeferredOutput();
+    let active: "first" | "second" = "first";
+    let refresh: (() => void) | undefined;
+    const app = createApp({
+      ...appOptions(new TestInput(), output),
+      inputBindings: [
+        { nodeId: 701n, controller: first },
+        { nodeId: 702n, controller: second },
+      ],
+      source: {
+        getSnapshot: () => active,
+        render: (state) => renderSwitchInput(state, first, second),
+        subscribe: (listener) => {
+          refresh = listener;
+          const unsubscribeFirst = first.subscribe(listener);
+          const unsubscribeSecond = second.subscribe(listener);
+          return () => {
+            refresh = undefined;
+            unsubscribeFirst();
+            unsubscribeSecond();
+          };
+        },
+        dispose: () => undefined,
+      },
+    });
+
+    await app.start();
+    expect(first.snapshot.focused).toBe(true);
+    active = "second";
+    output.block();
+    refresh?.();
+    const repaint = app.invalidate();
+    await output.writeStarted.promise;
+
+    await expect(
+      app.interaction.dispatchAsync({ routeGeneration: "1", text: "x", type: "text" }),
+    ).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    expect(first.snapshot.value).toBe("x");
+    expect(second.snapshot.value).toBe("");
+    expect(app.interaction.artifacts?.accessibility.nodes.map((node) => node.id)).toContain("701");
+
+    output.release();
+    await repaint;
+    await app.whenIdle();
+    expect(second.snapshot.focused).toBe(true);
+    expect(first.snapshot.focused).toBe(false);
+    await app.close();
+  });
+
+  it("wraps an existing async key handler without bypassing controller editing", async () => {
+    const controller = new TextInputController({ value: "ab" });
+    let consume = false;
+    const app = createApp({
+      ...appOptions(new TestInput(), new TestOutput()),
+      inputBinding: { nodeId: 101n, controller },
+      interactionOptions: {
+        commands: new CommandRegistry(),
+        dispatcher: new EventDispatcher(),
+        focus: new FocusManager(),
+        hitTester: new HitTester(),
+        onKeyAsync: () => consume,
+      },
+      source: {
+        getSnapshot: () => controller.snapshot,
+        render: () => <Input id={101n} controller={controller} />,
+        subscribe: (listener) => controller.subscribe(() => listener()),
+        dispose: () => undefined,
+      },
+    });
+
+    await app.start();
+    await expect(
+      app.interaction.dispatchAsync({
+        key: "enter",
+        modifiers: [],
+        routeGeneration: "1",
+        type: "key",
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    await expect(
+      app.interaction.dispatchAsync({
+        key: "left",
+        modifiers: [],
+        routeGeneration: "1",
+        type: "key",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    expect(controller.snapshot.cursor).toBe(1);
+
+    consume = true;
+    await expect(
+      app.interaction.dispatchAsync({
+        key: "right",
+        modifiers: [],
+        routeGeneration: "1",
+        type: "key",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    expect(controller.snapshot.cursor).toBe(1);
+    await app.close();
+  });
+
+  it("returns a typed interaction failure when a bound input exceeds its limit", async () => {
+    const controller = new TextInputController({ maxLength: 1 });
+    const app = createApp({
+      ...appOptions(new TestInput(), new TestOutput()),
+      inputBinding: { nodeId: 101n, controller },
+      source: {
+        getSnapshot: () => controller.snapshot,
+        render: () => <Input id={101n} controller={controller} />,
+        subscribe: (listener) => controller.subscribe(() => listener()),
+        dispose: () => undefined,
+      },
+    });
+
+    await app.start();
+    await expect(
+      app.interaction.dispatchAsync({
+        key: "enter",
+        modifiers: [],
+        routeGeneration: "1",
+        type: "key",
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    await expect(
+      app.interaction.dispatchAsync({
+        routeGeneration: "1",
+        text: "ab",
+        type: "paste",
+      }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "interaction-event-failed" } });
+    expect(controller.snapshot.value).toBe("");
+    await app.close();
+  });
+
+  it("normalizes parser editing keys through the public input binding", async () => {
+    const input = new TestInput();
+    const controller = new TextInputController({ value: "ab" });
+    const app = createApp({
+      ...appOptions(input, new TestOutput()),
+      inputBinding: { nodeId: 101n, controller },
+      source: {
+        getSnapshot: () => controller.snapshot,
+        render: () => <Input id={101n} controller={controller} />,
+        subscribe: (listener) => controller.subscribe(() => listener()),
+        dispose: () => undefined,
+      },
+    });
+
+    await app.start();
+    const running = app.app.run();
+    await waitForInput(input);
+    input.emit(
+      "data",
+      Uint8Array.from([
+        0x0d, 0x1b, 0x5b, 0x44, 0x08, 0x1b, 0x5b, 0x43, 0x1b, 0x5b, 0x48, 0x1b, 0x5b, 0x46, 0x1b,
+        0x5b, 0x33, 0x7e,
+      ]),
+    );
+    input.emit("data", Uint8Array.from([0x03]));
+    await expect(running).resolves.toMatchObject({ outcome: "closed" });
+    expect(controller.snapshot.value).toBe("b");
     await app.close();
   });
 
@@ -761,7 +1372,7 @@ describe("sytui public facade", () => {
     expect(input.rawCalls).toEqual([true, false]);
   });
 
-  it("continues signal cleanup after a remover failure without masking the run result", async () => {
+  it("surfaces signal cleanup failure after removing every installed listener", async () => {
     const input = new TestInput();
     const output = new TestOutput();
     const processHooks = new TestProcessHooks();
@@ -773,16 +1384,40 @@ describe("sytui public facade", () => {
     await waitForInput(input);
     input.emit("data", Uint8Array.from([0x03]));
 
-    await expect(running).resolves.toMatchObject({ outcome: "closed" });
+    await expect(running).rejects.toMatchObject({ name: "AggregateError" });
     expect(processHooks.removeAttempts).toEqual(["SIGINT", "SIGTERM"]);
     expect(processHooks.listenerCount("SIGINT")).toBe(0);
+    expect(processHooks.listenerCount("SIGTERM")).toBe(0);
+  });
+
+  it("reports throw-before-delete cleanup without claiming the listener was removed", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const processHooks = new TestProcessHooks();
+    processHooks.throwBeforeDelete.add("SIGINT");
+    const running = runSytuiApp(
+      appOptions(input, output, { interrupts: { process: processHooks } }),
+    );
+
+    await waitForInput(input);
+    input.emit("data", Uint8Array.from([0x03]));
+
+    const failure = await running.then(
+      () => null,
+      (cause: unknown) => cause,
+    );
+    expect(requireAggregateFailure(failure).errors).toContainEqual(
+      expect.objectContaining({ message: "signal cleanup failed: SIGINT" }),
+    );
+    expect(processHooks.removeAttempts).toEqual(["SIGINT", "SIGTERM"]);
+    expect(processHooks.listenerCount("SIGINT")).toBe(1);
     expect(processHooks.listenerCount("SIGTERM")).toBe(0);
   });
 
   it("disposes an app when process signal setup fails before it starts", async () => {
     const input = new TestInput();
     const output = new TestOutput();
-    const registrationError = new Error("signal registration failed");
+    const registrationError = Object.freeze(new Error("signal registration failed"));
     const processHooks = new TestProcessHooks("SIGTERM", registrationError);
     processHooks.removeFailures.add("SIGINT");
     let unsubscribeCalls = 0;
@@ -798,13 +1433,15 @@ describe("sytui public facade", () => {
       },
     };
 
-    await expect(
-      runSytuiApp({
-        ...appOptions(input, output),
-        interrupts: { process: processHooks },
-        source,
-      }),
-    ).rejects.toBe(registrationError);
+    const failure = await runSytuiApp({
+      ...appOptions(input, output),
+      interrupts: { process: processHooks },
+      source,
+    }).then(
+      () => null,
+      (cause: unknown) => cause,
+    );
+    expect(requireAggregateFailure(failure).errors).toContain(registrationError);
 
     expect(processHooks.listenerCount("SIGINT")).toBe(0);
     expect(processHooks.listenerCount("SIGTERM")).toBe(0);

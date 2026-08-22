@@ -114,6 +114,16 @@ describe("TextInputController Unicode editing", () => {
     expect(controller.snapshot.cursor).toBe(1);
   });
 
+  it("tracks explicit focus and blur commands without changing text", () => {
+    const controller = new TextInputController({ value: "stable" });
+
+    dispatch(controller, { kind: "command", commandId: "input.focus" });
+    expect(controller.snapshot.focused).toBe(true);
+    dispatch(controller, { kind: "command", commandId: "input.blur" });
+
+    expect(controller.snapshot).toMatchObject({ value: "stable", cursor: 6, focused: false });
+  });
+
   it("keeps bounded cursor movement fast at the maximum text length", () => {
     const value = "a".repeat(65_536);
     const controller = new TextInputController({ value });

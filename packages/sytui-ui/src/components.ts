@@ -12,9 +12,7 @@ import {
   type UIKey,
   type UIProps,
   type UILayoutStyle,
-  type UIPaintStyle,
   type UISemantics,
-  type UIStyle,
 } from "@sytui/jsx";
 import type {
   DialogController,
@@ -24,6 +22,21 @@ import type {
   TextInputController,
 } from "@sytui/controllers";
 import { createActionBinding } from "./actions.ts";
+import {
+  appendEmphasis,
+  cells,
+  closedOverlayStyle,
+  fraction,
+  mergeInteraction,
+  mergeLayout,
+  mergePaint,
+  withDisabled,
+  withExpanded,
+  withRole,
+  withSelection,
+  withTabState,
+  withValue,
+} from "./component-helpers.ts";
 import { matchingSelectionSnapshot } from "./controllers.ts";
 import { UI_THEME_GLYPHS, type UIThemeGlyphProps } from "./theme.ts";
 
@@ -159,6 +172,12 @@ export interface EditorProps extends UICommonProps {
   readonly cancelCommandId?: string;
   /** Optional headless input state; the controller never enters scene props. */
   readonly controller?: TextInputController;
+  /** UTF-16 caret offset used to project the focused terminal cursor. */
+  readonly cursor?: number;
+  /** Optional browser-style selection range in UTF-16 offsets. */
+  readonly selectionStart?: number;
+  readonly selectionEnd?: number;
+  readonly selection?: Readonly<{ readonly start?: number; readonly end?: number }>;
 }
 
 export const Stack = (props: StackProps): UIElement => {
@@ -270,16 +289,17 @@ export const Text = (props: TextProps): UIElement => {
   const style =
     tone === "muted"
       ? mergePaint(rest.style, {
+          foreground: "muted",
           emphasis: appendEmphasis(rest.style?.paint?.emphasis, "dim"),
         })
       : (() => {
           const foreground =
             tone === "accent"
-              ? "cyan"
+              ? "accent"
               : tone === "danger"
-                ? "red"
+                ? "danger"
                 : tone === "success"
-                  ? "green"
+                  ? "success"
                   : undefined;
           return foreground === undefined ? rest.style : mergePaint(rest.style, { foreground });
         })();
@@ -289,9 +309,15 @@ export const Text = (props: TextProps): UIElement => {
 export const Input = (props: InputProps): UIElement => {
   const { label = "input", disabled = false, controller, ...rest } = props;
   const value = controller?.snapshot.value ?? rest.value;
+  const cursor = controller?.snapshot.cursor ?? rest.cursor;
+  const selectionStart = controller?.snapshot.selectionStart ?? rest.selectionStart;
+  const selectionEnd = controller?.snapshot.selectionEnd ?? rest.selectionEnd;
   return NativeInput(
     cleanProps({
       ...rest,
+      cursor,
+      selectionStart,
+      selectionEnd,
       value,
       style: mergeInteraction(rest.style, { disabled, focusable: true }),
       semantics: withRole(
@@ -619,10 +645,16 @@ export const Editor = (props: EditorProps): UIElement => {
     ...rest
   } = props;
   const controllerValue = controller?.snapshot.value;
+  const controllerCursor = controller?.snapshot.cursor;
+  const controllerSelectionStart = controller?.snapshot.selectionStart;
+  const controllerSelectionEnd = controller?.snapshot.selectionEnd;
   return NativeInput(
     cleanProps({
       ...rest,
       children,
+      cursor: controllerCursor ?? rest.cursor,
+      selectionStart: controllerSelectionStart ?? rest.selectionStart,
+      selectionEnd: controllerSelectionEnd ?? rest.selectionEnd,
       value: controllerValue ?? value,
       placeholder,
       multiline: true,
@@ -643,63 +675,6 @@ export const Editor = (props: EditorProps): UIElement => {
     }),
   );
 };
-
-function cells(value: number): Readonly<{ readonly kind: "cells"; readonly value: number }> {
-  return Object.freeze({
-    kind: "cells",
-    value: Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0,
-  });
-}
-
-function fraction(
-  weight: number,
-): Readonly<{ readonly kind: "fraction"; readonly weight: number }> {
-  return Object.freeze({ kind: "fraction", weight: Math.max(1, Math.floor(weight)) });
-}
-
-function mergeLayout(style: UIStyle | undefined, patch: UILayoutStyle): UIStyle {
-  return {
-    ...style,
-    layout: { ...style?.layout, ...patch },
-  };
-}
-
-function mergeInteraction(
-  style: UIStyle | undefined,
-  patch: Readonly<{ readonly disabled: boolean; readonly focusable: boolean }>,
-): UIStyle {
-  return {
-    ...style,
-    interaction: { ...style?.interaction, ...patch },
-  };
-}
-
-function closedOverlayStyle(): UIStyle {
-  return {
-    layout: {
-      direction: "column",
-      width: cells(0),
-      height: cells(0),
-      gap: 0,
-      padding: 0,
-      overflow: "clip",
-    },
-    interaction: { disabled: true, focusable: false, pointerEvents: "none" },
-  };
-}
-
-function mergePaint(style: UIStyle | undefined, patch: UIPaintStyle): UIStyle {
-  return { ...style, paint: { ...style?.paint, ...patch } };
-}
-
-function appendEmphasis(
-  emphasis: UIPaintStyle["emphasis"],
-  value: NonNullable<UIPaintStyle["emphasis"]>[number],
-): NonNullable<UIPaintStyle["emphasis"]> {
-  return emphasis?.includes(value) === true
-    ? emphasis
-    : Object.freeze([...(emphasis ?? []), value]);
-}
 
 /** A renderer-owned marker keeps selection visible without changing the label text. */
 function selectionMarker(): UIElement {
@@ -722,53 +697,6 @@ function selectionCell(text: string, label: string, style: UILayoutStyle): UIEle
       style: mergeLayout(undefined, { ...style, direction: "row" }),
     }),
   );
-}
-
-function withRole(
-  semantics: UISemanticsPatch | undefined,
-  role: UISemantics["role"],
-  fallbackName: string,
-): UISemantics {
-  return { ...semantics, role, name: semantics?.name ?? fallbackName };
-}
-
-type UISemanticsPatch = Omit<UISemantics, "role">;
-
-function withDisabled(
-  semantics: UISemanticsPatch | undefined,
-  disabled: boolean,
-): UISemanticsPatch | undefined {
-  return { ...semantics, state: { ...semantics?.state, disabled } };
-}
-
-function withSelection(
-  semantics: UISemanticsPatch | undefined,
-  selected: boolean,
-  disabled: boolean,
-): UISemanticsPatch {
-  return { ...semantics, state: { ...semantics?.state, disabled, selected } };
-}
-
-function withExpanded(
-  semantics: UISemanticsPatch | undefined,
-  expanded: boolean,
-): UISemanticsPatch {
-  return { ...semantics, state: { ...semantics?.state, expanded } };
-}
-
-function withTabState(
-  semantics: UISemanticsPatch | undefined,
-  selected: boolean,
-  disabled: boolean,
-): UISemanticsPatch {
-  return { ...semantics, state: { ...semantics?.state, disabled, selected } };
-}
-
-function withValue(
-  semantics: UISemanticsPatch | undefined,
-  value: string | undefined,
-): UISemanticsPatch | undefined {
-  return value === undefined ? semantics : { ...semantics, value: semantics?.value ?? value };
 }
 
 function activeTabIndex(

@@ -1,0 +1,350 @@
+import {
+  TerminalAppError,
+  type InputInteractionArtifactSnapshot,
+  type InputInteractionHostOptions,
+  type InputKeyEvent,
+} from "@sytui/host-node";
+import type { ControllerInput, TextInputController } from "@sytui/controllers";
+import type { UIActionContext, UIActionHandler } from "@sytui/jsx";
+
+const MAX_SCENE_NODE_ID = 18_446_744_073_709_551_615n;
+
+/** A command handler keyed by the semantic command ID authored in TSX. */
+export type SytuiActionHandlers = Readonly<Record<string, UIActionHandler>>;
+
+/**
+ * Connects one public text controller to the focused `<Input>` surface.
+ *
+ * The controller remains application-owned. The facade forwards terminal
+ * events through its typed dispatch contract without serializing controller
+ * state into a scene.
+ */
+export interface SytuiInputBinding {
+  /** Numeric scene node ID shared with the bound `<Input id={...}>`. */
+  readonly nodeId: bigint;
+  readonly controller: TextInputController;
+}
+
+type SytuiCommandInvocation = Parameters<
+  NonNullable<InputInteractionHostOptions["onCommandAsync"]>
+>[0];
+
+export function createActionInteractionOptions(
+  existing: InputInteractionHostOptions | undefined,
+  actions: SytuiActionHandlers | undefined,
+  inputBindings: readonly SytuiInputBinding[],
+  getArtifacts: () => InputInteractionArtifactSnapshot | null,
+  getFocusedNodeId: () => bigint | null,
+): Partial<InputInteractionHostOptions> | undefined {
+  if (actions === undefined && inputBindings.length === 0) return existing;
+  const options: MutablePartial<InputInteractionHostOptions> = {
+    ...existing,
+  };
+  if (actions !== undefined || inputBindings.length > 0) {
+    options.onCommandAsync = async (invocation) => {
+      if (existing?.onCommandAsync !== undefined) {
+        await existing.onCommandAsync(invocation);
+      } else {
+        existing?.onCommand?.(invocation);
+      }
+      const artifacts = getArtifacts();
+      const context = actionContext(invocation, artifacts);
+      const handler =
+        actions === undefined
+          ? undefined
+          : (actions[context.commandId] ?? actions[invocation.commandId]);
+      if (typeof handler === "function") {
+        await handler(context);
+      } else if (
+        inputBindings.length > 0 &&
+        context.commandId === "input.focus" &&
+        inputBindingForNode(inputBindings, context.nodeId) !== undefined &&
+        isTextInputTarget(artifacts, context.nodeId)
+      ) {
+        const binding = inputBindingForNode(inputBindings, context.nodeId);
+        if (binding === undefined) return;
+        dispatchInputController(binding.controller, {
+          kind: "command",
+          commandId: "input.focus",
+        });
+      }
+    };
+  }
+  if (inputBindings.length > 0) {
+    addInputBindingInteractionOptions(
+      options,
+      existing,
+      inputBindings,
+      getArtifacts,
+      getFocusedNodeId,
+    );
+  }
+  return options;
+}
+
+function addInputBindingInteractionOptions(
+  options: MutablePartial<InputInteractionHostOptions>,
+  existing: InputInteractionHostOptions | undefined,
+  inputBindings: readonly SytuiInputBinding[],
+  getArtifacts: () => InputInteractionArtifactSnapshot | null,
+  getFocusedNodeId: () => bigint | null,
+): void {
+  options.onKey = (event) => {
+    const existingResult = existing?.onKey?.(event);
+    const binding = focusedInputBinding(inputBindings, getArtifacts(), getFocusedNodeId());
+    return (
+      existingResult === true ||
+      (binding !== undefined &&
+        dispatchInputController(binding.controller, keyboardControllerInput(event)))
+    );
+  };
+  options.onText = (event) => {
+    const existingResult = existing?.onText?.(event);
+    const binding = focusedInputBinding(inputBindings, getArtifacts(), getFocusedNodeId());
+    return (
+      existingResult === true ||
+      (binding !== undefined &&
+        dispatchInputController(binding.controller, {
+          kind: "command",
+          commandId: "input.insert",
+          text: event.text,
+        }))
+    );
+  };
+  options.onPaste = (event) => {
+    const existingResult = existing?.onPaste?.(event);
+    const binding = focusedInputBinding(inputBindings, getArtifacts(), getFocusedNodeId());
+    return (
+      existingResult === true ||
+      (binding !== undefined &&
+        dispatchInputController(binding.controller, {
+          kind: "command",
+          commandId: "input.insert",
+          text: event.text,
+        }))
+    );
+  };
+  if (existing?.onTextAsync !== undefined) {
+    options.onTextAsync = async (event) => {
+      const existingResult = await existing.onTextAsync?.(event);
+      const binding = focusedInputBinding(inputBindings, getArtifacts(), getFocusedNodeId());
+      return (
+        existingResult === true ||
+        (binding !== undefined &&
+          dispatchInputController(binding.controller, {
+            kind: "command",
+            commandId: "input.insert",
+            text: event.text,
+          }))
+      );
+    };
+  }
+  if (existing?.onPasteAsync !== undefined) {
+    options.onPasteAsync = async (event) => {
+      const existingResult = await existing.onPasteAsync?.(event);
+      const binding = focusedInputBinding(inputBindings, getArtifacts(), getFocusedNodeId());
+      return (
+        existingResult === true ||
+        (binding !== undefined &&
+          dispatchInputController(binding.controller, {
+            kind: "command",
+            commandId: "input.insert",
+            text: event.text,
+          }))
+      );
+    };
+  }
+  if (existing?.onKeyAsync !== undefined) {
+    options.onKeyAsync = async (event) => {
+      const existingResult = await existing.onKeyAsync?.(event);
+      const binding = focusedInputBinding(inputBindings, getArtifacts(), getFocusedNodeId());
+      return (
+        existingResult === true ||
+        (binding !== undefined &&
+          dispatchInputController(binding.controller, keyboardControllerInput(event)))
+      );
+    };
+  }
+}
+
+function keyboardControllerInput(event: InputKeyEvent): ControllerInput {
+  return {
+    kind: "keyboard",
+    key: controllerKey(event.key),
+    modifiers: event.modifiers.map((modifier) => (modifier === "ctrl" ? "control" : modifier)),
+  };
+}
+
+function controllerKey(key: string): string {
+  return CONTROLLER_KEY_ALIASES[key] ?? key;
+}
+
+const CONTROLLER_KEY_ALIASES: Readonly<Record<string, string>> = Object.freeze({
+  backspace: "Backspace",
+  delete: "Delete",
+  end: "End",
+  home: "Home",
+  left: "ArrowLeft",
+  right: "ArrowRight",
+});
+
+function dispatchInputController(controller: TextInputController, input: ControllerInput): boolean {
+  const result = controller.dispatch(input);
+  if (!result.ok) {
+    throw new TerminalAppError(
+      "SYTUI_APP_INPUT_FAILURE",
+      "a bounded text input controller dispatch",
+      `${result.error.code}: ${result.error.received.join(", ")}`,
+      result.error.remedy,
+    );
+  }
+  return true;
+}
+
+function isTextInputTarget(
+  artifacts: InputInteractionArtifactSnapshot | null,
+  nodeId: string,
+): boolean {
+  if (artifacts === null) return false;
+  return artifacts.accessibility.nodes.find((node) => node.id === nodeId)?.role === "textbox";
+}
+
+export function normalizeInputBindings(
+  inputBinding: SytuiInputBinding | undefined,
+  inputBindings: readonly SytuiInputBinding[] | undefined,
+): readonly SytuiInputBinding[] {
+  const combined = [
+    ...(inputBinding === undefined ? [] : [inputBinding]),
+    ...(inputBindings ?? []),
+  ];
+  const seen = new Set<string>();
+  for (const binding of combined) {
+    if (
+      typeof binding.nodeId !== "bigint" ||
+      binding.nodeId < 0n ||
+      binding.nodeId > MAX_SCENE_NODE_ID
+    ) {
+      throw new TerminalAppError(
+        "SYTUI_APP_INVALID_STATE",
+        "public input binding node IDs within the scene range",
+        String(binding.nodeId),
+        "use a non-negative bigint no greater than 18446744073709551615",
+      );
+    }
+    const nodeId = binding.nodeId.toString(10);
+    if (seen.has(nodeId)) {
+      throw new TerminalAppError(
+        "SYTUI_APP_INVALID_STATE",
+        "unique public input binding node IDs",
+        nodeId,
+        "assign each bound controller to one distinct numeric Input node ID",
+      );
+    }
+    seen.add(nodeId);
+  }
+  const controllers = new Set<TextInputController>();
+  for (const binding of combined) {
+    if (controllers.has(binding.controller)) {
+      throw new TerminalAppError(
+        "SYTUI_APP_INVALID_STATE",
+        "one public input binding per text controller",
+        binding.nodeId.toString(10),
+        "bind each text controller to exactly one Input node ID",
+      );
+    }
+    controllers.add(binding.controller);
+  }
+  return Object.freeze(combined);
+}
+
+export function validateInputBindings(
+  bindings: readonly SytuiInputBinding[],
+  artifacts: InputInteractionArtifactSnapshot | null,
+): void {
+  if (bindings.length === 0) return;
+  if (artifacts === null) {
+    throw new TerminalAppError(
+      "SYTUI_APP_INVALID_STATE",
+      "a complete public input artifact snapshot",
+      "missing interaction artifacts",
+      "render a complete Input scene before installing controller bindings",
+    );
+  }
+  for (const binding of bindings) {
+    const node = artifacts.accessibility.nodes.find(
+      (candidate) => candidate.id === binding.nodeId.toString(10),
+    );
+    if (node !== undefined && node.role !== "textbox") {
+      throw new TerminalAppError(
+        "SYTUI_APP_INVALID_STATE",
+        "a bound numeric scene node with textbox semantics",
+        binding.nodeId.toString(10),
+        "set the same numeric ID on a public Input element and render it as a textbox",
+      );
+    }
+  }
+}
+
+function inputBindingForNode(
+  bindings: readonly SytuiInputBinding[],
+  nodeId: string,
+): SytuiInputBinding | undefined {
+  return bindings.find((binding) => binding.nodeId.toString(10) === nodeId);
+}
+
+function focusedInputBinding(
+  bindings: readonly SytuiInputBinding[],
+  artifacts: InputInteractionArtifactSnapshot | null,
+  focusedNodeId: bigint | null,
+): SytuiInputBinding | undefined {
+  if (focusedNodeId === null) return undefined;
+  const binding = inputBindingForNode(bindings, focusedNodeId.toString(10));
+  if (binding === undefined || !isTextInputTarget(artifacts, focusedNodeId.toString(10))) {
+    return undefined;
+  }
+  return binding;
+}
+
+export function synchronizeBoundInputFocus(
+  bindings: readonly SytuiInputBinding[],
+  artifacts: InputInteractionArtifactSnapshot | null,
+  focusedNodeId: bigint | null,
+): void {
+  const focused = focusedInputBinding(bindings, artifacts, focusedNodeId);
+  for (const binding of bindings) {
+    const shouldFocus = focused === binding;
+    const isFocused = binding.controller.snapshot.focused;
+    if (shouldFocus === isFocused) continue;
+    const result = binding.controller.dispatch({
+      kind: "command",
+      commandId: shouldFocus ? "input.focus" : "input.blur",
+    });
+    if (!result.ok) {
+      throw new TerminalAppError(
+        "SYTUI_APP_INPUT_FAILURE",
+        shouldFocus
+          ? "an active text input controller focus"
+          : "an active text input controller blur",
+        `${result.error.code}: ${result.error.received.join(", ")}`,
+        result.error.remedy,
+      );
+    }
+  }
+}
+
+type MutablePartial<Value> = { -readonly [Key in keyof Value]?: Value[Key] };
+
+function actionContext(
+  invocation: SytuiCommandInvocation,
+  artifacts: InputInteractionArtifactSnapshot | null,
+): UIActionContext {
+  const target = artifacts?.commandTargets?.find(
+    (candidate) => candidate.commandId === invocation.commandId,
+  );
+  return Object.freeze({
+    actionId: invocation.actionId ?? target?.actionId.toString(10) ?? "0",
+    commandId: target?.semanticCommandId ?? invocation.commandId,
+    inputRoute: invocation.inputRoute,
+    nodeId: invocation.targetId?.toString(10) ?? target?.nodeId.toString(10) ?? "0",
+  });
+}
