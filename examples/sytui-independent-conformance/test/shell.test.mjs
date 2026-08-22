@@ -38,6 +38,25 @@ function findExactHitRegion(rendered, targetId) {
   );
 }
 
+function assertCursorInsertion(rendered, inputRegion, width, previousKind) {
+  const { frame } = rendered;
+  assert.deepEqual(frame.cursor, {
+    column: inputRegion.rect.column + width,
+    row: inputRegion.rect.row,
+    shape: "bar",
+    visible: true,
+  });
+  const cursorCell = frame.cells[frame.cursor.row * frame.columns + frame.cursor.column];
+  assert.equal(cursorCell?.kind, "head");
+  const cursorSpan = frame.spans.find((span) => span.id === cursorCell?.spanId);
+  assert.ok(cursorSpan);
+  assert.equal(cursorSpan.text.trim(), "");
+  if (previousKind !== undefined) {
+    const previousCell = frame.cells[frame.cursor.row * frame.columns + frame.cursor.column - 1];
+    assert.equal(previousCell?.kind, previousKind);
+  }
+}
+
 function findAccessibilityNode(rendered, targetId) {
   return rendered.accessibility.nodes.find((node) => node.id.toString() === targetId.toString());
 }
@@ -899,7 +918,7 @@ describe("independent SyTUI shell demo", () => {
       "r",
     );
     assert.deepEqual(typed.render.frame.cursor, {
-      column: search.rect.column,
+      column: search.rect.column + 1,
       row: search.rect.row,
       shape: "bar",
       visible: true,
@@ -907,16 +926,20 @@ describe("independent SyTUI shell demo", () => {
   });
 
   test("positions the input cursor by terminal cell width", () => {
+    const narrow = createShellDemo();
+    const narrowRender = requireSuccess(narrow.dispatchText("search", "r"));
+    const narrowSearch = findExactHitRegion(
+      narrowRender.render,
+      narrowRender.render.targets.search,
+    );
+    assert.ok(narrowSearch);
+    assertCursorInsertion(narrowRender.render, narrowSearch, 1, "head");
+
     const app = createShellDemo();
     const rendered = requireSuccess(app.dispatchText("search", "界"));
     const search = findExactHitRegion(rendered.render, rendered.render.targets.search);
     assert.ok(search);
-    assert.deepEqual(rendered.render.frame.cursor, {
-      column: search.rect.column + 1,
-      row: search.rect.row,
-      shape: "bar",
-      visible: true,
-    });
+    assertCursorInsertion(rendered.render, search, 2, "continuation");
 
     const combining = createShellDemo();
     const combiningRender = requireSuccess(combining.dispatchText("search", "e\u0301"));
@@ -925,12 +948,7 @@ describe("independent SyTUI shell demo", () => {
       combiningRender.render.targets.search,
     );
     assert.ok(combiningSearch);
-    assert.deepEqual(combiningRender.render.frame.cursor, {
-      column: combiningSearch.rect.column,
-      row: combiningSearch.rect.row,
-      shape: "bar",
-      visible: true,
-    });
+    assertCursorInsertion(combiningRender.render, combiningSearch, 1, "head");
 
     const grapheme = createShellDemo();
     const graphemeRender = requireSuccess(grapheme.dispatchText("search", "👩‍💻"));
@@ -939,12 +957,7 @@ describe("independent SyTUI shell demo", () => {
       graphemeRender.render.targets.search,
     );
     assert.ok(graphemeSearch);
-    assert.deepEqual(graphemeRender.render.frame.cursor, {
-      column: graphemeSearch.rect.column + 1,
-      row: graphemeSearch.rect.row,
-      shape: "bar",
-      visible: true,
-    });
+    assertCursorInsertion(graphemeRender.render, graphemeSearch, 2, "continuation");
   });
 
   test("rejects an invalid viewport instead of producing an empty frame", () => {

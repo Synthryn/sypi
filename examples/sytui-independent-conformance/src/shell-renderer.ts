@@ -450,9 +450,13 @@ function inputCursor(
   }
   const value = typeof node.props.value === "string" ? node.props.value : "";
   const measured = segmentUnicode({ text: value });
-  const cellWidth = measured.ok ? lastLineCellWidth(measured.value.clusters) : value.length;
+  const cellWidth = measured.ok
+    ? inputPrefixCellWidth(measured.value.clusters, value.length)
+    : value.length;
   const visible = placement.clippedRect;
-  const lastColumn = visible.x + visible.width - 1;
+  // The caret is an insertion point, so permit the trailing cell immediately
+  // after the input's rendered content before clamping to the viewport.
+  const lastColumn = Math.min(rendered.frame.columns - 1, visible.x + visible.width);
   const requestedColumn = Math.min(
     Math.max(visible.x, placement.rect.x + Math.max(0, cellWidth)),
     lastColumn,
@@ -465,13 +469,22 @@ function inputCursor(
   });
 }
 
-function lastLineCellWidth(
-  clusters: readonly Readonly<{ readonly kind: string; readonly width: number }>[],
+function inputPrefixCellWidth(
+  clusters: readonly Readonly<{
+    readonly kind: string;
+    readonly width: number;
+    readonly sourceEnd: number;
+  }>[],
+  sourceOffset: number,
 ): number {
   let width = 0;
   for (const cluster of clusters) {
-    if (cluster.kind === "hard-break") width = 0;
-    else width += cluster.width;
+    if (cluster.sourceEnd > sourceOffset) break;
+    if (cluster.kind === "hard-break") {
+      width = 0;
+      continue;
+    }
+    width += cluster.width;
   }
   return width;
 }
