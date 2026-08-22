@@ -84,7 +84,11 @@ async function main() {
       const model = createAgentConsoleModel();
       model.appendStreamChunk("packed\\n");
       model.flushStream();
-      if (model.source.getSnapshot().transcriptEntries.at(-1)?.content !== "packed") {
+      const transcript = model.controllers.transcript.snapshot;
+      if (transcript.entries.at(-1)?.content !== "packed") {
+        throw new Error("packed consumer did not append stream content");
+      }
+      if (model.source.getSnapshot().streamEntries !== transcript.entries.length) {
         throw new Error("packed consumer did not append stream content");
       }
       model.dispose();
