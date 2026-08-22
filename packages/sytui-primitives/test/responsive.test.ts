@@ -32,6 +32,19 @@ const primitives: readonly ResponsivePrimitiveInput[] = [
   { id: 9n, kind: "editor", label: "notes", content: ["hello"] },
 ];
 
+const EXPECTED_VARIANTS = {
+  20: {
+    sidebar: "drawer",
+    table: "records",
+    panel: "stacked-panel",
+    dialog: "sheet",
+    editor: "linear-editor",
+  },
+  40: { sidebar: "sidebar", table: "table", panel: "panel", dialog: "dialog", editor: "editor" },
+  80: { sidebar: "sidebar", table: "table", panel: "panel", dialog: "dialog", editor: "editor" },
+  120: { sidebar: "sidebar", table: "table", panel: "panel", dialog: "dialog", editor: "editor" },
+} as const;
+
 describe("SyTUI responsive primitives", () => {
   it("chooses structural alternatives at the narrow boundary", () => {
     expect(responsiveVariant("sidebar", 20)).toBe("drawer");
@@ -61,6 +74,44 @@ describe("SyTUI responsive primitives", () => {
     expect(surface.lines.join("\n")).not.toMatch(/[─▁▂▃▄▅▆▇█]/u);
     expect(surface.profile.motion).toBe("none");
   });
+
+  it.each([20, 40, 80, 120] as const)(
+    "keeps the complete primitive inventory bounded at %i columns",
+    (columns) => {
+      const surface = requireSurface(
+        renderResponsiveSurface({
+          sessionGeneration: 1n,
+          revision: 5n,
+          viewport: { columns, rows: 128 },
+          primitives,
+          focusedId: 4n,
+          profile: { ascii: true, noColor: true, highContrast: true, motion: "none" },
+        }),
+      );
+
+      expect(surface.viewport.columns).toBe(columns);
+      expect(surface.viewport.rows).toBe(128);
+      expect(surface.primitives).toHaveLength(primitives.length);
+      expect(surface.primitives.every((primitive) => primitive.lines.length > 0)).toBe(true);
+      expect(surface.primitives.every((primitive) => primitive.rect.x >= 0)).toBe(true);
+      expect(
+        surface.primitives.every((primitive) => primitive.rect.x + primitive.rect.width <= columns),
+      ).toBe(true);
+      expect(surface.lines.every((line) => line.length <= columns)).toBe(true);
+
+      const expected = EXPECTED_VARIANTS[columns];
+      const sidebar = surface.primitives.find((primitive) => primitive.kind === "sidebar");
+      const table = surface.primitives.find((primitive) => primitive.kind === "table");
+      const panel = surface.primitives.find((primitive) => primitive.kind === "panel");
+      const dialog = surface.primitives.find((primitive) => primitive.kind === "dialog");
+      const editor = surface.primitives.find((primitive) => primitive.kind === "editor");
+      expect(sidebar?.variant).toBe(expected.sidebar);
+      expect(table?.variant).toBe(expected.table);
+      expect(panel?.variant).toBe(expected.panel);
+      expect(dialog?.variant).toBe(expected.dialog);
+      expect(editor?.variant).toBe(expected.editor);
+    },
+  );
 
   it("uses full structural alternatives at a wide viewport and preserves one revision", () => {
     const surface = requireSurface(
