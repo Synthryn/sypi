@@ -1,0 +1,158 @@
+import type {
+  InputProps as NativeInputProps,
+  TextProps as NativeTextProps,
+  UIChild,
+  UICommonProps,
+  UIKey,
+  UISemantics,
+} from "@sytui/jsx";
+import type {
+  DialogController,
+  ListController,
+  TableController,
+  TabsController,
+  TextInputController,
+} from "@sytui/controllers";
+import type { UIThemeGlyphProps } from "./theme.ts";
+
+export interface StackProps extends UICommonProps {
+  readonly direction?: "column" | "row";
+  readonly gap?: number;
+}
+
+export interface SidebarProps extends UICommonProps {
+  readonly label?: string;
+  readonly width?: number;
+  /** Keep the rail compact until the caller's focus model expands it. */
+  readonly expanded?: boolean;
+  /** Width used while `expanded` is false. Defaults to three cells. */
+  readonly collapsedWidth?: number;
+}
+
+export interface NavbarProps extends UICommonProps {
+  readonly label?: string;
+}
+
+export interface PanelProps extends UICommonProps {
+  readonly label?: string;
+}
+
+export interface FocusableProps extends UICommonProps {
+  readonly label?: string;
+  readonly role?: UISemantics["role"];
+  readonly disabled?: boolean;
+}
+
+export interface ButtonProps extends FocusableProps {
+  readonly commandId?: string;
+}
+
+export type TextProps = NativeTextProps &
+  UIThemeGlyphProps & {
+    readonly tone?: "default" | "muted" | "accent" | "danger" | "success";
+  };
+
+export interface InputProps extends NativeInputProps {
+  readonly label?: string;
+  readonly disabled?: boolean;
+  /** Optional headless input state; the controller never enters scene props. */
+  readonly controller?: TextInputController;
+}
+
+export interface TabItem {
+  readonly id: UIKey;
+  readonly label: string;
+  /** Optional visual label; the semantic label remains the accessible name. */
+  readonly displayLabel?: string;
+  readonly panel?: UIChild;
+  readonly disabled?: boolean;
+  readonly selected?: boolean;
+  readonly commandId?: string;
+}
+
+export interface TabsProps extends UICommonProps {
+  readonly label?: string;
+  readonly items: readonly TabItem[];
+  readonly activeId?: UIKey;
+  readonly emptyLabel?: string;
+  /** Optional headless selection state used when item identity matches. */
+  readonly controller?: TabsController;
+}
+
+export interface ListItem {
+  readonly id: UIKey;
+  readonly label: string;
+  readonly description?: string;
+  readonly disabled?: boolean;
+  readonly selected?: boolean;
+  readonly commandId?: string;
+}
+
+export interface ListProps extends UICommonProps {
+  readonly label?: string;
+  readonly items: readonly ListItem[];
+  readonly selectedId?: UIKey;
+  readonly emptyLabel?: string;
+  /** Optional headless selection state used when item identity matches. */
+  readonly controller?: ListController;
+}
+
+export type TableCell = string | number | bigint;
+
+export interface TableColumn {
+  readonly id: string;
+  readonly label: string;
+}
+
+export interface TableRow {
+  readonly id: UIKey;
+  readonly cells: readonly TableCell[];
+  readonly disabled?: boolean;
+  readonly selected?: boolean;
+  readonly commandId?: string;
+}
+
+export interface TableProps extends UICommonProps {
+  readonly label?: string;
+  readonly columns: readonly TableColumn[];
+  readonly rows: readonly TableRow[];
+  readonly selectedId?: UIKey;
+  readonly rowCommandId?: string;
+  readonly emptyLabel?: string;
+  /** Optional headless selection state used when row identity matches. */
+  readonly controller?: TableController;
+}
+
+export type PopoverRole = "dialog" | "menu" | "region";
+
+export interface PopoverProps extends UICommonProps {
+  readonly label?: string;
+  readonly description?: string;
+  readonly open?: boolean;
+  readonly dismissible?: boolean;
+  readonly role?: PopoverRole;
+  /** Visual layer used by the overlay; popovers may opt into modal trapping. */
+  readonly layer?: "popover" | "modal";
+  readonly anchorId?: UIKey;
+  readonly closeCommandId?: string;
+  /** Optional dialog lifecycle state; closed controllers render no content. */
+  readonly controller?: DialogController;
+}
+
+export interface EditorProps extends UICommonProps {
+  readonly label?: string;
+  readonly value?: string;
+  readonly placeholder?: string;
+  readonly disabled?: boolean;
+  readonly height?: number;
+  readonly saveCommandId?: string;
+  readonly cancelCommandId?: string;
+  /** Optional headless input state; the controller never enters scene props. */
+  readonly controller?: TextInputController;
+  /** UTF-16 caret offset used to project the focused terminal cursor. */
+  readonly cursor?: number;
+  /** Optional browser-style selection range in UTF-16 offsets. */
+  readonly selectionStart?: number;
+  readonly selectionEnd?: number;
+  readonly selection?: Readonly<{ readonly start?: number; readonly end?: number }>;
+}

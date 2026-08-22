@@ -1,0 +1,122 @@
+import {
+  Input as NativeInput,
+  Overlay as NativeOverlay,
+  View as NativeView,
+  type UIElement,
+} from "@sytui/jsx";
+import {
+  cells,
+  closedOverlayStyle,
+  mergeInteraction,
+  mergeLayout,
+  withDisabled,
+  withRole,
+  withValue,
+} from "./component-helpers.ts";
+import { cleanProps, dismissBindings, editorBindings } from "./component-utils.ts";
+import type { EditorProps, PopoverProps } from "./component-types.ts";
+
+/** An opt-in popover overlay with a stable dialog/menu semantic surface. */
+export const Popover = (props: PopoverProps): UIElement => {
+  const {
+    children,
+    label = "popover",
+    description,
+    open = false,
+    dismissible = false,
+    role = "dialog",
+    layer = "popover",
+    anchorId,
+    closeCommandId = "popover.close",
+    controller,
+    bindings,
+    ...rest
+  } = props;
+  if (!(controller?.snapshot.open ?? open)) {
+    return NativeView(
+      cleanProps({
+        ...rest,
+        children: undefined,
+        semantics: undefined,
+        bindings: undefined,
+        style: closedOverlayStyle(),
+      }),
+    );
+  }
+  const sourceSemantics = {
+    ...rest.semantics,
+    ...(description === undefined ? {} : { description }),
+    ...(anchorId === undefined || rest.semantics?.relationships !== undefined
+      ? {}
+      : { relationships: [anchorId] }),
+  };
+  return NativeOverlay(
+    cleanProps({
+      ...rest,
+      children,
+      layer,
+      style: mergeInteraction(
+        mergeLayout(rest.style, {
+          direction: rest.style?.layout?.direction ?? "column",
+          overflow: rest.style?.layout?.overflow ?? "clip",
+        }),
+        {
+          disabled: false,
+          focusable: true,
+        },
+      ),
+      semantics: withRole(sourceSemantics, role, label),
+      bindings:
+        bindings ?? (dismissible ? dismissBindings(closeCommandId, `close ${label}`) : undefined),
+    }),
+  );
+};
+
+/** A multiline, focusable editor with conventional save/cancel bindings. */
+export const Editor = (props: EditorProps): UIElement => {
+  const {
+    children,
+    label = "editor",
+    value,
+    placeholder,
+    disabled = false,
+    height,
+    saveCommandId = "editor.save",
+    cancelCommandId = "editor.cancel",
+    controller,
+    bindings,
+    ...rest
+  } = props;
+  const controllerValue = controller?.snapshot.value;
+  const controllerCursor = controller?.snapshot.cursor;
+  const controllerSelectionStart = controller?.snapshot.selectionStart;
+  const controllerSelectionEnd = controller?.snapshot.selectionEnd;
+  return NativeInput(
+    cleanProps({
+      ...rest,
+      children,
+      cursor: controllerCursor ?? rest.cursor,
+      selectionStart: controllerSelectionStart ?? rest.selectionStart,
+      selectionEnd: controllerSelectionEnd ?? rest.selectionEnd,
+      value: controllerValue ?? value,
+      placeholder,
+      multiline: true,
+      style: mergeInteraction(
+        mergeLayout(rest.style, {
+          direction: "column",
+          overflow: "clip",
+          ...(height === undefined ? {} : { height: cells(height) }),
+        }),
+        { disabled, focusable: true },
+      ),
+      semantics: withRole(
+        withValue(withDisabled(rest.semantics, disabled), controllerValue ?? value),
+        "textbox",
+        label,
+      ),
+      bindings: bindings ?? editorBindings(saveCommandId, cancelCommandId, disabled),
+    }),
+  );
+};
+
+export type { EditorProps, PopoverProps };
