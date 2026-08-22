@@ -268,6 +268,30 @@ describe("sytui public facade", () => {
     expect(rendered.frame.spans.map((span) => span.text).join("")).toBe("==");
   });
 
+  it("resolves custom selection glyphs in Unicode and ASCII profiles", () => {
+    const theme: StyleTheme = {
+      ...DEFAULT_THEME,
+      glyphs: {
+        ...DEFAULT_THEME.glyphs,
+        selection: { ascii: "=", unicode: "◆" },
+      },
+      id: "public-facade-selection-glyphs",
+    };
+    const unicode = createSytuiRenderRoot({ theme, styleEnvironment: { ascii: false } })(
+      <text text="▸" glyph="selection" />,
+      renderContext,
+    );
+    const ascii = createSytuiRenderRoot({ theme, styleEnvironment: { ascii: true } })(
+      <text text="▸" glyph="selection" />,
+      renderContext,
+    );
+
+    expect(unicode.frame.spans.map((span) => span.text).join("")).toContain("◆");
+    expect(unicode.frame.spans.map((span) => span.text).join("")).not.toContain("▸");
+    expect(ascii.frame.spans.map((span) => span.text).join("")).toContain("=");
+    expect(ascii.frame.spans.map((span) => span.text).join("")).not.toContain("▸");
+  });
+
   it("carries custom glyphs through createApp and fails closed on invalid mappings", async () => {
     const theme: StyleTheme = {
       ...DEFAULT_THEME,

@@ -13,7 +13,7 @@ import {
   Text,
   UI_THEME_GLYPHS,
 } from "../src/index.ts";
-import { renderScene } from "@sytui/core";
+import { DEFAULT_THEME, renderScene, type StyleTheme } from "@sytui/core";
 import { renderElement } from "@sytui/jsx";
 import { childAt, projectUi, requireRender } from "./helpers.ts";
 
@@ -189,6 +189,48 @@ describe("@sytui/ui data widgets", () => {
     expect(ascii).toContain("second");
   });
 
+  it("resolves selected markers from a custom theme in both terminal profiles", () => {
+    const theme: StyleTheme = {
+      ...DEFAULT_THEME,
+      glyphs: {
+        ...DEFAULT_THEME.glyphs,
+        selection: { ascii: "=", unicode: "◆" },
+      },
+      id: "custom-ui-selection-theme",
+    };
+    const list = List({
+      selectedId: "selected",
+      items: [
+        { id: "unselected", label: "Unselected" },
+        { id: "selected", label: "Selected" },
+      ],
+    });
+    const table = Table({
+      selectedId: "selected-row",
+      columns: [{ id: "name", label: "Name" }],
+      rows: [
+        { id: "unselected-row", cells: ["first"] },
+        { id: "selected-row", cells: ["second"] },
+      ],
+    });
+    const tabs = Tabs({
+      activeId: "selected-tab",
+      items: [
+        { id: "unselected-tab", label: "Unselected" },
+        { id: "selected-tab", label: "Selected" },
+      ],
+    });
+
+    const widgets = [tabs, list, table];
+    const unicode = renderWidgets(widgets, false, theme);
+    const ascii = renderWidgets(widgets, true, theme);
+
+    expect(unicode).toContain("◆");
+    expect(unicode).not.toContain("▸");
+    expect(ascii).toContain("=");
+    expect(ascii).not.toContain("▸");
+  });
+
   it("renders table and editor surfaces at a narrow viewport without overflow failure", () => {
     const rendered = requireRender(
       renderElement(
@@ -217,10 +259,15 @@ describe("@sytui/ui data widgets", () => {
   });
 });
 
-function renderWidgets(widgets: readonly ReturnType<typeof List>[], ascii: boolean): string {
+function renderWidgets(
+  widgets: readonly ReturnType<typeof List>[],
+  ascii: boolean,
+  theme?: StyleTheme,
+): string {
   const scene = projectUi(Stack({ children: widgets }));
   const rendered = renderScene(scene, {
     styleEnvironment: { ascii, noColor: true },
+    ...(theme === undefined ? {} : { theme }),
     viewport: { columns: 80, rows: 24 },
   });
   if (!rendered.ok) throw new Error(rendered.error.code);

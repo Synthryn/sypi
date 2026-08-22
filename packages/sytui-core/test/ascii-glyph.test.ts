@@ -130,6 +130,25 @@ describe("ASCII theme glyph lowering", () => {
     expect(ascii.spans.map((span) => span.text).join("")).toBe("==");
   });
 
+  it("rewrites the default semantic source through a custom registry", () => {
+    const theme: StyleTheme = {
+      ...DEFAULT_THEME,
+      glyphs: {
+        ...DEFAULT_THEME.glyphs,
+        selection: { ascii: "=", unicode: "◆" },
+      },
+      id: "custom-selection-theme",
+    };
+    const unicode = requireFrame("▸", false, "selection", theme);
+    const ascii = requireFrame("▸", true, "selection", theme);
+
+    expect(unicode.spans.map((span) => span.text).join("")).toBe("◆");
+    expect(ascii.spans.map((span) => span.text).join("")).toBe("=");
+
+    const authored = requireFrame("▸", true, undefined, theme);
+    expect(authored.spans.map((span) => span.text).join("")).toBe("▸");
+  });
+
   it("rejects an unknown semantic glyph instead of rewriting authored text", () => {
     const result = renderScene(scene("────", "missing"), {
       styleEnvironment: { ascii: true },

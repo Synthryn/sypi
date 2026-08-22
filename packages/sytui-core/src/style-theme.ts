@@ -175,12 +175,14 @@ export function resolveGlyph(
 }
 
 /**
- * Lowers text explicitly marked with a theme glyph identity for an ASCII
- * terminal. Unmarked text is authored content and must not be inferred as a
- * theme glyph merely because its code points happen to match one. The caller
- * supplies the already validated registry selected for the current render;
- * an unknown identity is rejected rather than silently rendered as authored
- * text.
+ * Resolves text explicitly marked with a theme glyph identity against the
+ * active registry. Unmarked text is authored content and must not be inferred
+ * as a theme glyph merely because its code points happen to match one. UI
+ * components use the default Unicode spelling as their stable scene value, so
+ * that spelling is also rewritten when a theme supplies a custom glyph.
+ * The caller supplies the already validated registry selected for the current
+ * render; an unknown identity is rejected rather than silently rendered as
+ * authored text.
  */
 export function resolveThemeGlyphText(
   text: string,
@@ -193,8 +195,16 @@ export function resolveThemeGlyphText(
   const glyph = glyphs[glyphName];
   if (glyph === undefined) invalid("a declared theme glyph name", glyphName);
   validateGlyph(glyph, glyphName);
-  if (!ascii || text === "" || glyph.unicode === glyph.ascii) return text;
-  return text.split(glyph.unicode).join(glyph.ascii);
+  if (text === "") return text;
+
+  const resolved = ascii ? glyph.ascii : glyph.unicode;
+  const activeUnicode = glyph.unicode;
+  let output = text.split(activeUnicode).join(resolved);
+  const defaultGlyph = DEFAULT_THEME.glyphs[glyphName];
+  if (defaultGlyph !== undefined && defaultGlyph.unicode !== activeUnicode) {
+    output = output.split(defaultGlyph.unicode).join(resolved);
+  }
+  return output;
 }
 
 function freezeGlyphs(
