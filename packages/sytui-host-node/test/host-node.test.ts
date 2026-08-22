@@ -19,6 +19,7 @@ import {
   type ActiveProbeSnapshot,
   type ModeController,
   type NodeHostTeardownScheduler,
+  type NodeHostReadReceipt,
   type NodeTerminalHandle,
   type NodeTerminalHandleCloseResult,
   type NodeTerminalHandleOpenResult,
@@ -45,6 +46,8 @@ interface HarnessOptions {
   readonly handleOpen?: NodeTerminalHandle["open"];
   readonly handleOpenResult?: NodeTerminalHandleOpenResult;
   readonly handleRead?: NodeTerminalHandle["read"];
+  readonly maxEventsPerFeed?: number;
+  readonly maxInputBytes?: number;
   readonly probeClose?: () => Promise<ProbeBrokerSnapshot>;
   readonly plainRoute?: boolean;
   readonly reads?: readonly NodeTerminalHandleReadResult[];
@@ -334,9 +337,21 @@ function createHarness(options: HarnessOptions = {}): HostHarness {
     {
       parser: new InputParser({
         limits:
-          options.sequenceTimeoutMs === undefined
+          options.sequenceTimeoutMs === undefined &&
+          options.maxEventsPerFeed === undefined &&
+          options.maxInputBytes === undefined
             ? undefined
-            : { sequenceTimeoutMs: options.sequenceTimeoutMs },
+            : {
+                ...(options.sequenceTimeoutMs === undefined
+                  ? {}
+                  : { sequenceTimeoutMs: options.sequenceTimeoutMs }),
+                ...(options.maxEventsPerFeed === undefined
+                  ? {}
+                  : { maxEventsPerFeed: options.maxEventsPerFeed }),
+                ...(options.maxInputBytes === undefined
+                  ? {}
+                  : { maxInputBytes: options.maxInputBytes }),
+              },
         routeGeneration: sessionRouteGeneration,
       }),
       writer: new SerializedWriter(sink),
@@ -771,6 +786,58 @@ describe("SyTUI native-free Node host", () => {
     const eof = await second;
     expect(eof).toMatchObject({ outcome: "eof", events: [{ type: "eof" }] });
     await expect(harness.host.read()).resolves.toBe(eof);
+    expect(harness.calls.filter((call) => call === "handle:read")).toHaveLength(2);
+    await harness.host.close();
+  });
+
+  it("drains a byte-limited burst before requesting another handle read", async () => {
+    const burst = new TextEncoder().encode("a".repeat(65_537));
+    const harness = createHarness({
+      maxInputBytes: 65_536,
+      reads: [{ outcome: "input", input: burst }, { outcome: "eof" }],
+    });
+    await harness.host.open();
+
+    const first = await harness.host.read();
+    expect(first).toMatchObject({ outcome: "events", error: null });
+    expect(first.events).toEqual([
+      { type: "text", text: "a".repeat(65_536), routeGeneration: "1" },
+    ]);
+    expect(harness.calls.filter((call) => call === "handle:read")).toHaveLength(1);
+
+    const second = await harness.host.read();
+    expect(second).toEqual({
+      outcome: "events",
+      events: [{ type: "text", text: "a", routeGeneration: "1" }],
+      error: null,
+    });
+    expect(harness.calls.filter((call) => call === "handle:read")).toHaveLength(1);
+
+    await expect(harness.host.read()).resolves.toMatchObject({
+      outcome: "eof",
+      events: [{ type: "eof", routeGeneration: "1" }],
+    });
+    expect(harness.calls.filter((call) => call === "handle:read")).toHaveLength(2);
+    await harness.host.close();
+  });
+
+  it("drains event-limited parser bursts without dropping pending events", async () => {
+    const burst = `${ESC}[A`.repeat(8);
+    const harness = createHarness({
+      maxEventsPerFeed: 2,
+      reads: [{ outcome: "input", input: burst }, { outcome: "eof" }],
+    });
+    await harness.host.open();
+
+    const receipts: NodeHostReadReceipt[] = [];
+    for (let index = 0; index < 8; index += 1) receipts.push(await harness.host.read());
+
+    const events = receipts.flatMap((receipt) => receipt.events);
+    expect(events.filter((event) => event.type === "key")).toHaveLength(8);
+    expect(events.filter((event) => event.type === "error")).not.toHaveLength(0);
+    expect(harness.calls.filter((call) => call === "handle:read")).toHaveLength(1);
+
+    await expect(harness.host.read()).resolves.toMatchObject({ outcome: "eof" });
     expect(harness.calls.filter((call) => call === "handle:read")).toHaveLength(2);
     await harness.host.close();
   });

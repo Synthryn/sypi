@@ -8,6 +8,7 @@ import {
   type NodeTerminalHandleReadResult,
   type NodeTerminalHostState,
 } from "./host-node-contracts.ts";
+import type { InputParserEvent, InputParserFeedResult } from "./input-parser-types.ts";
 import {
   requireHandleReadResult,
   requireTeardownTimer,
@@ -51,6 +52,8 @@ export class NodeHostReader {
   #activeHandleRead: Promise<ObservedOperation<NodeTerminalHandleReadResult>> | null = null;
   #eofReceipt: NodeHostReadReceipt | null = null;
   #pendingHandleRead: Promise<ObservedOperation<NodeTerminalHandleReadResult>> | null = null;
+  #pendingInput: Uint8Array[] = [];
+  #parserDrainPending = false;
 
   constructor(options: NodeHostReaderOptions) {
     this.#handle = options.handle;
@@ -66,6 +69,11 @@ export class NodeHostReader {
     return this.#activeHandleRead;
   }
 
+  clearPendingInput(): void {
+    this.#pendingInput = [];
+    this.#parserDrainPending = false;
+  }
+
   async read(): Promise<NodeHostReadReceipt> {
     if (this.#eofReceipt !== null) return this.#eofReceipt;
     if (this.#state() !== "active") {
@@ -78,6 +86,18 @@ export class NodeHostReader {
         ),
       );
     }
+    if (this.#pendingInput.length > 0 || this.#parserDrainPending) {
+      try {
+        const queued = this.drainPendingInput(this.#readClock());
+        if (queued !== null) return queued;
+      } catch (cause: unknown) {
+        return unavailableReceipt(toHostError("read terminal input", cause));
+      }
+    }
+    return this.readFromHandle();
+  }
+
+  private async readFromHandle(): Promise<NodeHostReadReceipt> {
     const pending = this.#pendingHandleRead;
     this.#pendingHandleRead = null;
     const operation = pending ?? observeOperation(() => this.#handle.read());
@@ -109,11 +129,7 @@ export class NodeHostReader {
     if (observed.kind === "deadline") {
       this.#pendingHandleRead = operation;
       try {
-        return Object.freeze({
-          outcome: "events",
-          events: this.#session.advanceInput(deadlineAtMs ?? this.#readClock()),
-          error: null,
-        });
+        return eventsReceipt(this.#session.advanceInput(deadlineAtMs ?? this.#readClock()));
       } catch (cause: unknown) {
         return unavailableReceipt(toHostError("advance terminal input parser", cause));
       }
@@ -146,15 +162,11 @@ export class NodeHostReader {
       const result = requireHandleReadResult(observed.result.value);
       const timestamp = this.#readClock();
       if (result.outcome === "input") {
-        const events = this.#session.feedInput(result.input, { atMs: timestamp });
-        if (events.length === 0 && this.#session.pendingInputDeadlineAtMs !== null) {
-          return this.readPendingInput();
-        }
-        return Object.freeze({
-          outcome: "events",
-          events,
-          error: null,
-        });
+        this.enqueueInput(result.input);
+        const events = this.drainPendingInput(timestamp);
+        if (events !== null) return events;
+        if (this.#session.pendingInputDeadlineAtMs !== null) return this.readFromHandle();
+        return eventsReceipt([]);
       }
       if (result.outcome === "resize") {
         return Object.freeze({
@@ -185,108 +197,54 @@ export class NodeHostReader {
     }
   }
 
-  private async readPendingInput(): Promise<NodeHostReadReceipt> {
-    const pending = this.#pendingHandleRead;
-    this.#pendingHandleRead = null;
-    const operation = pending ?? observeOperation(() => this.#handle.read());
-    if (pending === null) {
-      this.#activeHandleRead = operation;
-      void operation.then(() => {
-        if (this.#activeHandleRead === operation) this.#activeHandleRead = null;
-        return undefined;
-      });
-    }
-    const deadlineAtMs = this.#session.pendingInputDeadlineAtMs;
-    let deadline: InputDeadline | null = null;
-    if (deadlineAtMs !== null) {
+  private enqueueInput(input: Uint8Array | string): void {
+    const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
+    if (bytes.byteLength > 0) this.#pendingInput.push(bytes);
+  }
+
+  private drainPendingInput(timestamp: number): NodeHostReadReceipt | null {
+    let consumedInput = false;
+    while (true) {
+      const chunk = this.takeInputChunk();
+      if (chunk === null) {
+        if (!consumedInput && !this.#parserDrainPending) return null;
+        this.#parserDrainPending = false;
+        const feed = this.#session.feedInput(new Uint8Array(), { atMs: timestamp });
+        this.recordFeedRemainder(feed);
+        if (feed.length > 0) return eventsReceipt(feed.events);
+        return null;
+      }
+      consumedInput = true;
+      let feed: InputParserFeedResult;
       try {
-        deadline = this.createInputDeadline(deadlineAtMs, this.#readClock());
+        feed = this.#session.feedInput(chunk, { atMs: timestamp });
       } catch (cause: unknown) {
-        return unavailableReceipt(toHostError("schedule parser deadline", cause));
+        this.#pendingInput.unshift(chunk);
+        throw cause;
       }
+      this.recordFeedRemainder(feed);
+      if (feed.length > 0) return eventsReceipt(feed.events);
     }
-    const races: Promise<ReadRace>[] = [
-      operation.then((result) => Object.freeze({ kind: "read" as const, result })),
-      this.#readCancellation.then(() => Object.freeze({ kind: "closed" as const })),
-    ];
-    if (deadline !== null) {
-      races.push(deadline.expired.then(() => Object.freeze({ kind: "deadline" as const })));
+  }
+
+  private takeInputChunk(): Uint8Array | null {
+    const first = this.#pendingInput[0];
+    if (first === undefined) return null;
+    const chunkLength = Math.min(first.byteLength, this.#session.inputChunkBytes);
+    const chunk = first.subarray(0, chunkLength);
+    if (chunkLength === first.byteLength) {
+      this.#pendingInput.shift();
+    } else {
+      this.#pendingInput[0] = first.subarray(chunkLength);
     }
-    const observed = await Promise.race(races);
-    deadline?.cancel();
-    if (observed.kind === "deadline") {
-      this.#pendingHandleRead = operation;
-      try {
-        return Object.freeze({
-          outcome: "events",
-          events: this.#session.advanceInput(deadlineAtMs ?? this.#readClock()),
-          error: null,
-        });
-      } catch (cause: unknown) {
-        return unavailableReceipt(toHostError("advance terminal input parser", cause));
-      }
-    }
-    if (observed.kind === "closed") {
-      this.trackLateRead(operation);
-      return unavailableReceipt(
-        new NodeTerminalHostError(
-          "SYTUI_HOST_INVALID_STATE",
-          "an active terminal host",
-          this.#state(),
-          "discard the late read result and create a fresh route after close",
-        ),
-      );
-    }
-    if (observed.result.kind === "rejected") {
-      return unavailableReceipt(toHostError("read terminal input", observed.result.cause));
-    }
-    if (this.#state() !== "active") {
-      return unavailableReceipt(
-        new NodeTerminalHostError(
-          "SYTUI_HOST_INVALID_STATE",
-          "an active terminal host",
-          this.#state(),
-          "discard the late read result and create a fresh route after close",
-        ),
-      );
-    }
-    try {
-      const result = requireHandleReadResult(observed.result.value);
-      const timestamp = this.#readClock();
-      if (result.outcome === "input") {
-        const events = this.#session.feedInput(result.input, { atMs: timestamp });
-        if (events.length === 0 && this.#session.pendingInputDeadlineAtMs !== null) {
-          return this.readPendingInput();
-        }
-        return Object.freeze({ outcome: "events" as const, events, error: null });
-      }
-      if (result.outcome === "resize") {
-        return Object.freeze({
-          outcome: "events" as const,
-          events: this.#session.resize(result.columns, result.rows, timestamp),
-          error: null,
-        });
-      }
-      if (result.outcome === "eof") {
-        const receipt = Object.freeze({
-          outcome: "eof" as const,
-          events: this.#session.eof(timestamp),
-          error: null,
-        });
-        this.#eofReceipt = receipt;
-        return receipt;
-      }
-      return unavailableReceipt(
-        new NodeTerminalHostError(
-          "SYTUI_HOST_HANDLE_FAILURE",
-          "an available injected terminal handle",
-          result.reason,
-          "repair or replace the injected terminal handle",
-        ),
-      );
-    } catch (cause: unknown) {
-      return unavailableReceipt(toHostError("read terminal input", cause));
-    }
+    return chunk;
+  }
+
+  private recordFeedRemainder(feed: InputParserFeedResult): void {
+    this.#parserDrainPending = feed.some(
+      (event) => event.type === "error" && event.code === "SYTUI_INPUT_LIMIT_EXCEEDED",
+    );
+    if (feed.remainder.byteLength > 0) this.#pendingInput.unshift(feed.remainder);
   }
 
   private createInputDeadline(deadlineAtMs: number, now: number): InputDeadline {
@@ -330,4 +288,8 @@ export class NodeHostReader {
       return undefined;
     });
   }
+}
+
+function eventsReceipt(events: readonly InputParserEvent[]): NodeHostReadReceipt {
+  return Object.freeze({ outcome: "events" as const, events, error: null });
 }

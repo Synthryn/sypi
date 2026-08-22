@@ -1,4 +1,10 @@
-import type { InputParserEvent, InputParserFeedOptions, InputParserSignal } from "./index.ts";
+import type {
+  InputParserEvent,
+  InputParserFeedOptions,
+  InputParserFeedResult,
+  InputParserLimits,
+  InputParserSignal,
+} from "./index.ts";
 import {
   ModeLeaseError,
   ModeLeaseManager,
@@ -55,9 +61,10 @@ export class TerminalSessionError extends Error {
 }
 
 export interface SessionParser {
+  readonly limits?: Readonly<Pick<InputParserLimits, "maxInputBytes">>;
   readonly pendingDeadlineAtMs?: number | null;
   advance?(atMs: number): readonly InputParserEvent[];
-  feed(input: Uint8Array | string, options?: InputParserFeedOptions): readonly InputParserEvent[];
+  feed(input: Uint8Array | string, options?: InputParserFeedOptions): InputParserFeedResult;
   eof(atMs?: number): readonly InputParserEvent[];
   resize(columns: number, rows: number, atMs?: number): readonly InputParserEvent[];
   signal(signal: InputParserSignal, atMs?: number): readonly InputParserEvent[];
@@ -166,6 +173,19 @@ export class TerminalSession {
     return this.#parser.pendingDeadlineAtMs ?? null;
   }
 
+  /**
+   * The parser's per-feed byte budget. Hosts use this to drain a large
+   * terminal read in bounded chunks without asking the parser to retain the
+   * entire read at once.
+   */
+  get inputChunkBytes(): number {
+    const configured = this.#parser.limits?.maxInputBytes;
+    if (configured === undefined || !Number.isSafeInteger(configured) || configured <= 0) {
+      return 65_536;
+    }
+    return configured;
+  }
+
   advanceInput(atMs: number): readonly InputParserEvent[] {
     this.assertInteractive();
     return this.#parser.advance?.(atMs) ?? [];
@@ -228,7 +248,7 @@ export class TerminalSession {
   feedInput(
     input: Uint8Array | string,
     options: InputParserFeedOptions = {},
-  ): readonly InputParserEvent[] {
+  ): InputParserFeedResult {
     this.assertInteractive();
     if (options.routeGeneration !== undefined) this.assertRoute(options.routeGeneration);
     return this.#parser.feed(input, { ...options, routeGeneration: this.#routeGeneration.value });

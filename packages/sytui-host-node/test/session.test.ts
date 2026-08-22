@@ -168,6 +168,24 @@ describe("SyTUI terminal session", () => {
     await expect(harness.session.close()).resolves.toBe(report);
   });
 
+  it("returns bounded parser remainder metadata through the session", async () => {
+    const session = new TerminalSession({
+      parser: new InputParser({ limits: { maxInputBytes: 2 } }),
+      writer: new SerializedWriter({
+        write(bytes, offset) {
+          return { status: "accepted" as const, acceptedBytes: bytes.byteLength - offset };
+        },
+      }),
+    });
+    await session.open();
+
+    const result = session.feedInput(new TextEncoder().encode("abc"), { atMs: 1 });
+    expect(result.acceptedByteOffset).toBe(2);
+    expect(result.remainder).toEqual(Uint8Array.of(99));
+    expect(result.events).toBe(result);
+    await session.close();
+  });
+
   it("continues mode restoration when one token release rejects", async () => {
     const modeCalls: string[] = [];
     const modes = new FailingTokenReleaseManager({

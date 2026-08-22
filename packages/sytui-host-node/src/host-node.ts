@@ -210,6 +210,7 @@ export class NodeTerminalHost {
     const cancelReads = this.#readCancellationResolve;
     this.#readCancellationResolve = null;
     if (cancelReads !== null) cancelReads();
+    this.#reader.clearPendingInput();
     const operation = Promise.resolve().then(() => this.finishClose());
     this.#closeOperation = operation;
     return operation;
