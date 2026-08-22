@@ -19,6 +19,7 @@ import { createAccessibilitySnapshot, type AccessibilityProjectionInput } from "
 
 const UINT64_MAX = 18_446_744_073_709_551_615n;
 const ACCESSIBILITY_CONTRACT_REVISION = "0.3" as const;
+const LEGACY_ACCESSIBILITY_CONTRACT_REVISION = "0.2" as const;
 
 export const ACCESSIBILITY_BRIDGE_REVISION = "0.1" as const;
 export const ACCESSIBILITY_BRIDGE_FEATURE = "accessibility-bridge" as const;
@@ -274,11 +275,11 @@ export function createAccessibilityBridge(
 
 export function parseAccessibilityBridgeAction(message: unknown): ContractResult<BridgeAction> {
   const parsed =
-    typeof message === "string"
-      ? parseJsonStrict(message)
-      : validateContractValue("BridgeAction", message);
+    typeof message === "string" ? parseJsonStrict(message) : normalizeJsonValue(message);
   if (!parsed.ok) return failureFromError(parsed.error);
-  const validated = validateContractValue("BridgeAction", parsed.value);
+  const compatible = upgradeAccessibilityContractRevision(parsed.value);
+  if (compatible === null) return malformedAction();
+  const validated = validateContractValue("BridgeAction", compatible);
   if (!validated.ok) return failureFromError(validated.error);
   const action = bridgeActionValue(validated.value);
   return action === null ? malformedAction() : contractSuccess(action);
@@ -358,7 +359,9 @@ export function decodeAccessibilityBridgeMessage(
     ) {
       return malformedMessage();
     }
-    const snapshot = validateContractValue("AccessibilitySnapshot", value.snapshot);
+    const compatible = upgradeAccessibilityContractRevision(value.snapshot);
+    if (compatible === null) return malformedMessage();
+    const snapshot = validateContractValue("AccessibilitySnapshot", compatible);
     if (!snapshot.ok) return failureFromError(snapshot.error);
     if (!isAccessibilitySnapshot(snapshot.value)) return malformedMessage();
     return contractSuccess(
@@ -475,6 +478,26 @@ function bridgeActionValue(value: JsonValue): BridgeAction | null {
     nodeId: value.nodeId,
     action: value.action,
     value: value.value,
+  });
+}
+
+function upgradeAccessibilityContractRevision(value: JsonValue): JsonValue | null {
+  if (!isJsonObject(value) || !isJsonObject(value.spec)) return null;
+  if (value.spec.contractId !== "accessibility") return null;
+  if (value.spec.revision === ACCESSIBILITY_CONTRACT_REVISION) return value;
+  if (value.spec.revision !== LEGACY_ACCESSIBILITY_CONTRACT_REVISION) return null;
+
+  // Bridge revision 0.1 remains wire-compatible with the additive accessibility
+  // 0.2 -> 0.3 change. Legacy senders cannot opt into the new checkbox role.
+  if (
+    Array.isArray(value.nodes) &&
+    value.nodes.some((node) => isJsonObject(node) && node.role === "checkbox")
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    ...value,
+    spec: Object.freeze({ contractId: "accessibility", revision: ACCESSIBILITY_CONTRACT_REVISION }),
   });
 }
 

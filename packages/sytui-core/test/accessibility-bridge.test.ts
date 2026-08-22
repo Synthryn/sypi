@@ -85,7 +85,9 @@ function actionEnvelope(
   };
 }
 
-function actionMessage(value: BridgeAction): Readonly<Record<string, unknown>> {
+function actionMessage(
+  value: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> {
   return {
     bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
     kind: "action",
@@ -272,6 +274,52 @@ describe("AccessibilityBridge", () => {
       error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" },
     });
     expect(malformedResyncGeneration).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" },
+    });
+  });
+
+  it("upgrades legacy accessibility messages without widening the bridge wire revision", () => {
+    const legacyAction = {
+      ...action(),
+      spec: { contractId: "accessibility", revision: "0.2" },
+    };
+    const decodedAction = decodeAccessibilityBridgeMessage(actionMessage(legacyAction));
+    expect(decodedAction).toMatchObject({
+      ok: true,
+      value: { action: { spec: { contractId: "accessibility", revision: "0.3" } } },
+    });
+
+    const bridge = new AccessibilityBridge(7n);
+    const published = requireValue(bridge.publish(projection()));
+    const legacySnapshot = {
+      ...published.snapshot,
+      spec: { contractId: "accessibility", revision: "0.2" },
+    };
+    const decodedSnapshot = decodeAccessibilityBridgeMessage({
+      bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
+      kind: "snapshot",
+      projectionEpoch: published.projectionEpoch,
+      projectionIdentity: published.projectionIdentity,
+      snapshot: legacySnapshot,
+    });
+    expect(decodedSnapshot).toMatchObject({
+      ok: true,
+      value: { snapshot: { spec: { contractId: "accessibility", revision: "0.3" } } },
+    });
+
+    const legacyCheckboxSnapshot = {
+      ...legacySnapshot,
+      nodes: legacySnapshot.nodes.map((node) => ({ ...node, role: "checkbox" })),
+    };
+    const rejectedCheckbox = decodeAccessibilityBridgeMessage({
+      bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
+      kind: "snapshot",
+      projectionEpoch: published.projectionEpoch,
+      projectionIdentity: published.projectionIdentity,
+      snapshot: legacyCheckboxSnapshot,
+    });
+    expect(rejectedCheckbox).toMatchObject({
       ok: false,
       error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" },
     });
