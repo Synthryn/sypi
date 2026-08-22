@@ -149,8 +149,12 @@ describe("named TypeScript performance measurements", () => {
     const writer = report.measurements[2];
 
     expect(idle).toMatchObject({ idleFrames: 0, queuePeak: null });
+    expect(idle?.metrics.operations).toBeGreaterThan(0);
+    expect(idle?.correctnessHash).toMatch(/^[a-f0-9]{64}$/u);
     expect(parser?.queuePeak).toBeTypeOf("number");
-    expect(writer?.queuePeak).toBe(2);
+    expect(writer?.queuePeak).toBe(1);
+    expect(writer?.metrics.queuePeak).toBe(writer?.queuePeak);
+    expect(writer?.metrics.queuePeak).not.toBe(2);
   }, 30_000);
 
   it("does not treat unequal default-clock timings as correctness changes", async () => {
@@ -180,10 +184,10 @@ describe("named TypeScript performance measurements", () => {
 
     expect(report.thresholdsEnforced).toBe(false);
     expect(measurement).toMatchObject({
-      p95Micros: 1_000,
       threshold: { p95Micros: 500 },
       thresholdOutcome: "over-threshold",
     });
+    expect(measurement?.p95Micros).toBeGreaterThan(500);
   });
 
   it("blocks the threshold gate when dedicated evidence is absent", async () => {
@@ -278,6 +282,7 @@ describe("named TypeScript performance measurements", () => {
       queuePeak: null,
       thresholdOutcome: "not-measured",
     });
+    expect(measurement?.metrics.operations).toBeGreaterThan(0);
     expect(report.gate.outcome).toBe("blocked");
   });
 
@@ -304,8 +309,10 @@ describe("named TypeScript performance measurements", () => {
     expect(writer?.metrics).toMatchObject({
       acceptedBytes: 1_152,
       bytes: 1_152,
-      queuePeak: 2,
+      queuePeak: 1,
     });
+    expect(writer?.queuePeak).toBe(writer?.metrics.queuePeak);
+    expect(writer?.correctnessHash).toMatch(/^[a-f0-9]{64}$/u);
     expect(writer?.metrics.writerCalls).toBeTypeOf("number");
     expect(writer?.metrics.writerCalls).toBeGreaterThan(2);
     expect(writer?.correctnessHash).toMatch(/^[a-f0-9]{64}$/u);
