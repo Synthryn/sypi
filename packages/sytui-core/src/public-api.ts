@@ -237,6 +237,17 @@ export {
   toCellFrameStyleInput,
   toDeclaredStyle,
 } from "./style.ts";
+export { createThemeProvider, defineTheme, glyph, token } from "./style-dx.ts";
+export type {
+  ThemeColorDepth,
+  ThemeGlyphName,
+  ThemeGlyphNameOf,
+  ThemeProvider,
+  ThemeProviderCompileInput,
+  ThemeProviderEnvironment,
+  ThemeToken,
+  ThemeTokenName,
+} from "./style-dx.ts";
 export type {
   AuthorStyle,
   CellFramePaintRole,

@@ -20,6 +20,20 @@ keyboard routes and pointer routes. Callback functions are not serialized into
 terminal props; register them in a `UIActionRegistry` and dispatch a committed
 scene input so keyboard and pointer routes resolve to the same command handler.
 
+Typed theme helpers are re-exported from `@sytui/core`, so a JSX author can use
+the same canonical compiler and semantic references:
+
+```ts
+import { createThemeProvider, defineTheme, Text, jsx } from "@sytui/jsx";
+import { DEFAULT_THEME } from "@sytui/core";
+
+const provider = createThemeProvider(defineTheme({ ...DEFAULT_THEME, id: "app-theme" }));
+const title = jsx(Text, {
+  glyph: provider.glyph("selection"),
+  style: { paint: { foreground: provider.token("accent") } },
+});
+```
+
 ## Packed consumer check
 
 Run `npm run pack:check` to build this package and its local runtime closure,

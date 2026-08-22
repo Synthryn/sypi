@@ -50,6 +50,25 @@ later PLAN phases behind this admission boundary.
 fresh actions and resync messages without owning input, rendering, scheduling,
 PTY, SSH, or a native accessibility API.
 
+## Typed themes
+
+Use `defineTheme` to preserve literal token and glyph names, then bind the
+canonical compiler with `createThemeProvider`:
+
+```ts
+import { DEFAULT_THEME, createThemeProvider, defineTheme } from "@sytui/core";
+
+const theme = defineTheme({ ...DEFAULT_THEME, id: "app-theme" });
+const provider = createThemeProvider(theme);
+const result = provider.compile({
+  utilities: `fg-${provider.token("accent")} bg-surface`,
+});
+```
+
+`token` and `glyph` are assignable string references for style and semantic JSX
+props. The helpers only provide authoring types and immutable theme values;
+resolution and validation remain in the core style compiler.
+
 ## Packed consumer check
 
 Run `npm run pack:check` to build this package and its local runtime closure,

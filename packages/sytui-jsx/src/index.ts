@@ -40,3 +40,13 @@ export type {
   UIActionRegistryOptions,
   UIActionResult,
 } from "./actions.ts";
+export { createThemeProvider, defineTheme, glyph, token } from "@sytui/core";
+export type {
+  ThemeGlyphName,
+  ThemeGlyphNameOf,
+  ThemeProvider,
+  ThemeProviderCompileInput,
+  ThemeProviderEnvironment,
+  ThemeToken,
+  ThemeTokenName,
+} from "@sytui/core";
