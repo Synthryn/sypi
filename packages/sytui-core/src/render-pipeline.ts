@@ -43,12 +43,27 @@ export interface SceneRenderOptions {
   readonly styleEnvironment?: StyleEnvironment;
   /** Theme registry used to resolve semantic glyph identities in the scene. */
   readonly theme?: StyleTheme;
+  /** Optional clock used to include render stage timings in the result. */
+  readonly metrics?: SceneRenderMetricsOptions;
+}
+
+export type SceneRenderStage = "admission" | "layout" | "unicode" | "composition" | "interaction";
+
+export interface SceneRenderMetricsOptions {
+  /** Diagnostic clock in milliseconds; defaults to Date.now when omitted. */
+  readonly now?: () => number;
+}
+
+export interface SceneRenderMetrics {
+  readonly totalMs: number;
+  readonly stages: Readonly<Record<SceneRenderStage, number>>;
 }
 
 export interface SceneRenderResult extends SceneRenderInteraction {
   readonly accessibility: AccessibilitySnapshot;
   readonly frame: CellFrame;
   readonly layout: LayoutResult;
+  readonly metrics?: SceneRenderMetrics;
   readonly styleEnvironment: ResolvedStyleEnvironment;
   readonly theme: ResolvedTheme;
 }
@@ -75,7 +90,11 @@ export function renderScene(
   scene: SceneSnapshot,
   options: SceneRenderOptions,
 ): ContractResult<SceneRenderResult> {
+  const metrics = createRenderMetrics(options.metrics);
+  const totalStarted = metrics.start();
+  const admissionStarted = metrics.start();
   const admitted = normalizeSceneCandidate(scene);
+  metrics.add("admission", metrics.elapsed(admissionStarted));
   if (!admitted.ok) return admitted;
 
   try {
@@ -94,6 +113,7 @@ export function renderScene(
     if (!themeResult.ok) return themeResult;
     const theme = themeResult.value;
     const profile = getUnicodeProfile(renderOptions.profile);
+    const layoutStarted = metrics.start();
     const nodes = new Map<string, SceneNode>(
       admittedScene.nodes.map((node) => [node.id, node] as const),
     );
@@ -108,6 +128,7 @@ export function renderScene(
       styleEnvironment,
       theme,
     );
+    metrics.add("layout", metrics.elapsed(layoutStarted));
     if (!layout.ok) return layout;
 
     // A visible overflow descendant can escape a zero-sized ancestor.  Do not
@@ -117,7 +138,9 @@ export function renderScene(
     // ancestors while preserving the nearest visible actionable owner.
     const hitOwners = buildVisibleHitOwners(nodes, parents, layout.value);
 
+    const compositionStarted = metrics.start();
     const styles = collectStyles(layout.value, nodes, styleEnvironment, theme);
+    const unicodeStarted = metrics.start();
     const spans = attachBackgroundHitOwners(
       composeSceneSpans(
         layout.value,
@@ -134,6 +157,8 @@ export function renderScene(
       ),
       hitOwners,
     );
+    const unicodeElapsed = metrics.elapsed(unicodeStarted);
+    metrics.add("unicode", unicodeElapsed);
     const cursor = resolveCursor(renderOptions, nodes, layout.value, profile.id, spans);
     const frame = composeCellFrame({
       columns: renderOptions.viewport.columns,
@@ -149,6 +174,9 @@ export function renderScene(
       unicodeProfileHash: profile.hash,
     });
     if (!frame.ok) return frame;
+    const compositionElapsed = metrics.elapsed(compositionStarted);
+    metrics.add("composition", Math.max(0, compositionElapsed - unicodeElapsed));
+    const interactionStarted = metrics.start();
     const interactions = buildSceneRenderInteraction(
       admittedScene,
       layout.value,
@@ -164,6 +192,8 @@ export function renderScene(
       frame.value.sceneRevision,
     );
     if (!accessibility.ok) return accessibility;
+    metrics.add("interaction", metrics.elapsed(interactionStarted));
+    const renderMetrics = metrics.finish(totalStarted);
     return contractSuccess(
       Object.freeze({
         accessibility: accessibility.value,
@@ -174,6 +204,7 @@ export function renderScene(
         focusScopes: interactions.focusScopes,
         hitRegions: interactions.hitRegions,
         layout: layout.value,
+        ...(renderMetrics === undefined ? {} : { metrics: renderMetrics }),
         parents: interactions.parents,
         styleEnvironment,
         theme,
@@ -187,6 +218,46 @@ export function renderScene(
 
 export const renderSceneFrame = renderScene;
 export const renderSceneSnapshot = renderScene;
+
+interface RenderMetricsRecorder {
+  readonly add: (stage: SceneRenderStage, elapsedMs: number) => void;
+  readonly elapsed: (startedAt: number) => number;
+  readonly finish: (startedAt: number) => SceneRenderMetrics | undefined;
+  readonly start: () => number;
+}
+
+function createRenderMetrics(
+  options: SceneRenderMetricsOptions | undefined,
+): RenderMetricsRecorder {
+  if (options === undefined) return NOOP_RENDER_METRICS;
+  const now = options.now ?? Date.now;
+  const stages: Record<SceneRenderStage, number> = {
+    admission: 0,
+    composition: 0,
+    interaction: 0,
+    layout: 0,
+    unicode: 0,
+  };
+  return {
+    add: (stage, elapsedMs): void => {
+      stages[stage] += Math.max(0, elapsedMs);
+    },
+    elapsed: (startedAt): number => Math.max(0, now() - startedAt),
+    finish: (startedAt): SceneRenderMetrics =>
+      Object.freeze({
+        stages: Object.freeze({ ...stages }),
+        totalMs: Math.max(0, now() - startedAt),
+      }),
+    start: (): number => now(),
+  };
+}
+
+const NOOP_RENDER_METRICS: RenderMetricsRecorder = Object.freeze({
+  add: (): void => {},
+  elapsed: (): number => 0,
+  finish: (): undefined => undefined,
+  start: (): number => 0,
+});
 
 function buildVisibleHitOwners(
   nodes: ReadonlyMap<string, SceneNode>,
