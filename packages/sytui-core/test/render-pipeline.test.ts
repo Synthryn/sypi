@@ -173,6 +173,40 @@ function withResponsiveText(): SceneSnapshot {
   };
 }
 
+function withInput(value: string, width: number | undefined = undefined): SceneSnapshot {
+  const root = scene.nodes[0];
+  if (root === undefined) throw new Error("input scene root is missing");
+  return {
+    ...scene,
+    nodes: [
+      {
+        ...root,
+        children: ["14"],
+        style: { ...root.style, layout: { ...baseLayout, direction: "column" } },
+      },
+      {
+        bindings: [],
+        children: [],
+        id: "14",
+        kind: "Input",
+        portalTarget: null,
+        props: { kind: "input", multiline: false, placeholder: "", value },
+        semantics: null,
+        style: {
+          interaction: { ...baseInteraction, focusable: true },
+          layout: {
+            ...baseLayout,
+            height: { kind: "auto" },
+            width: width === undefined ? { kind: "auto" } : { kind: "cells", value: width },
+          },
+          paint: basePaint,
+        },
+      },
+    ],
+    roots: [{ nodeId: "10", surfaceId: "1" }],
+  };
+}
+
 function withScrolledText(offsetColumn: number, offsetRow: number, value: string): SceneSnapshot {
   return {
     ...scene,
@@ -1081,6 +1115,68 @@ describe("SyTUI scene render pipeline", () => {
 
     expect(probe.cursor.column).toBe(0);
     expect(result.frame.cursor).toEqual({ column: 1, row: 0, shape: "bar", visible: true });
+  });
+
+  it.each([
+    ["界", undefined, { column: 2, row: 0 }],
+    ["e\u0301", undefined, { column: 1, row: 0 }],
+    ["a\nb", 2, { column: 2, row: 0 }],
+  ] as const)(
+    "derives an input cursor after grapheme and resize-aware layout for %j",
+    (value, offset, expected) => {
+      const result = requireResult(
+        renderScene(withInput(value), {
+          inputSelection: { cursor: offset },
+          focusedNodeId: "14",
+          viewport: { columns: 20, rows: 4 },
+        }),
+      );
+      expect(result.frame.cursor).toMatchObject(expected);
+    },
+  );
+
+  it("rejects an input selection outside the value instead of silently moving the caret", () => {
+    const result = renderScene(withInput("abc"), {
+      focusedNodeId: "14",
+      inputSelection: { cursor: 4 },
+      viewport: { columns: 20, rows: 4 },
+    });
+    expect(result.ok).toBe(false);
+  });
+
+  it("rejects a caret outside its input selection range", () => {
+    const result = renderScene(withInput("abc"), {
+      focusedNodeId: "14",
+      inputSelection: { cursor: 0, selectionStart: 1, selectionEnd: 2 },
+      viewport: { columns: 20, rows: 4 },
+    });
+    expect(result.ok).toBe(false);
+  });
+
+  it("keeps a single-line input tail and cursor inside after a viewport resize", () => {
+    const result = requireResult(
+      renderScene(withInput("abcdef"), {
+        focusedNodeId: "14",
+        inputSelection: { cursor: 6 },
+        viewport: { columns: 2, rows: 2 },
+      }),
+    );
+
+    expect(result.frame.cursor).toMatchObject({ column: 1, row: 0 });
+    expect(result.frame.spans.map((span) => span.text).join("")).toBe("f");
+  });
+
+  it("windows a clipped single-line input against its visible width", () => {
+    const result = requireResult(
+      renderScene(withInput("abcdef", 20), {
+        focusedNodeId: "14",
+        inputSelection: { cursor: 6 },
+        viewport: { columns: 4, rows: 2 },
+      }),
+    );
+
+    expect(result.frame.cursor).toMatchObject({ column: 3, row: 0 });
+    expect(result.frame.spans.map((span) => span.text).join("")).toBe("def");
   });
 
   it("keeps frame and accessibility revisions identical when overridden", () => {

@@ -1,5 +1,6 @@
 import {
   renderScene as renderCoreScene,
+  type InputCursorSelection,
   type SceneRenderInteraction,
   type SceneRenderResult,
   type StyleEnvironment,
@@ -14,7 +15,7 @@ import {
 } from "@sytui/spec";
 
 import type { UIElement } from "./index.ts";
-import { projectElement, type SceneProjectionOptions } from "./scene.ts";
+import { projectElementWithMetadata, type SceneProjectionOptions } from "./scene.ts";
 
 export interface SceneRenderOptions extends SceneProjectionOptions {
   readonly unicodeProfile?: UnicodeProfileId;
@@ -22,6 +23,8 @@ export interface SceneRenderOptions extends SceneProjectionOptions {
   /** Theme registry used to resolve semantic glyph roles and style tokens. */
   readonly theme?: StyleTheme;
   readonly focusedNodeId?: bigint | null;
+  /** Logical caret/selection offsets; the frame renders the active endpoint as a caret. */
+  readonly inputSelection?: InputCursorSelection | null;
   readonly styleEnvironment?: StyleEnvironment;
 }
 
@@ -42,16 +45,20 @@ export function renderElement(
   element: UIElement,
   options: SceneRenderOptions,
 ): ContractResult<RenderedElement> {
-  const projected = projectElement(element, options);
+  const projected = projectElementWithMetadata(element, options);
   if (!projected.ok) return projected;
-  const result = renderScene(projected.value, options);
+  const inputSelection =
+    options.inputSelection === undefined
+      ? projected.value.inputSelections.get(String(options.focusedNodeId ?? ""))
+      : options.inputSelection;
+  const result = renderScene(projected.value.scene, { ...options, inputSelection });
   if (!result.ok) return result;
   return contractSuccess(
     Object.freeze({
       cellFrame: result.value.frame,
       interaction: interactionProjection(result.value),
       result: result.value,
-      scene: projected.value,
+      scene: projected.value.scene,
     }),
   );
 }
@@ -65,6 +72,7 @@ export function renderScene(
     | "unicodeProfile"
     | "themeProfileHash"
     | "focusedNodeId"
+    | "inputSelection"
     | "styleEnvironment"
     | "theme"
   >,
@@ -74,6 +82,7 @@ export function renderScene(
     profile: options.unicodeProfile,
     themeProfileHash: options.themeProfileHash,
     focusedNodeId: options.focusedNodeId ?? null,
+    inputSelection: options.inputSelection,
     styleEnvironment: options.styleEnvironment,
     ...(options.theme === undefined ? {} : { theme: options.theme }),
   };

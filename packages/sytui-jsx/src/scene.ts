@@ -15,6 +15,7 @@ import {
   type SemanticInput,
   type SurfaceRoot,
 } from "@sytui/spec";
+import type { InputCursorSelection } from "@sytui/core";
 
 import type { UIElement, UIPropValue } from "./index.ts";
 
@@ -33,6 +34,11 @@ export interface SceneProjectionOptions {
   readonly viewport: Readonly<{ readonly columns: number; readonly rows: number }>;
 }
 
+export interface ProjectedElement {
+  readonly scene: SceneSnapshot;
+  readonly inputSelections: ReadonlyMap<string, InputCursorSelection>;
+}
+
 interface NodeDraft {
   readonly element: UIElement;
   readonly id: string;
@@ -47,6 +53,7 @@ interface ProjectionState {
   readonly portalGroups: Map<string, string[]>;
   readonly portalSurfaceIds: Map<string, string>;
   readonly usedSurfaceIds: Set<string>;
+  readonly inputSelections: Map<string, InputCursorSelection>;
 }
 
 const DEFAULT_STYLE: DeclaredStyle = Object.freeze({
@@ -96,6 +103,16 @@ export function projectElement(
   element: UIElement,
   options: SceneProjectionOptions,
 ): ContractResult<SceneSnapshot> {
+  const projected = projectElementWithMetadata(element, options);
+  if (!projected.ok) return projected;
+  return contractSuccess(projected.value.scene);
+}
+
+/** Projects once while retaining renderer-only input metadata keyed by node ID. */
+export function projectElementWithMetadata(
+  element: UIElement,
+  options: SceneProjectionOptions,
+): ContractResult<ProjectedElement> {
   try {
     validateOptions(options);
     const state: ProjectionState = {
@@ -106,6 +123,7 @@ export function projectElement(
       portalGroups: new Map<string, string[]>(),
       portalSurfaceIds: new Map<string, string>(),
       usedSurfaceIds: new Set<string>(["1"]),
+      inputSelections: new Map<string, InputCursorSelection>(),
     };
     const rootId = walkElement(element, "0", state);
     let mainRootId = rootId;
@@ -154,7 +172,12 @@ export function projectElement(
     });
     const validated = validateContractValue("SceneSnapshot", scene);
     if (!validated.ok) return validated;
-    return contractSuccess(scene);
+    return contractSuccess(
+      Object.freeze({
+        inputSelections: state.inputSelections,
+        scene,
+      }),
+    );
   } catch (cause: unknown) {
     return sceneFailure("a bounded terminal primitive tree", describeCause(cause));
   }
@@ -183,11 +206,12 @@ function validateDimension(value: number, label: string): void {
 
 function walkElement(element: UIElement, path: string, state: ProjectionState): string {
   const id = nodeId(element, path, state.usedNodeIds);
+  const props = primitiveProps(element, state.options.viewport.columns);
   const node: SceneNode = Object.freeze({
     id,
     kind: primitiveKind(element),
     children: Object.freeze([]),
-    props: primitiveProps(element, state.options.viewport.columns),
+    props,
     style: declaredStyle(element.props.style),
     semantics: semanticInput(element),
     bindings: actionBindings(element, id, state),
@@ -196,6 +220,10 @@ function walkElement(element: UIElement, path: string, state: ProjectionState): 
         ? portalSurfaceId(stringValue(element.props.target) ?? "main", state)
         : null,
   });
+  if (props.kind === "input") {
+    const selection = inputSelectionForElement(element, props.value);
+    if (selection !== null) state.inputSelections.set(id, selection);
+  }
   const draft: NodeDraft = { element, id, node };
   state.drafts.push(draft);
   const children: string[] = [];
@@ -322,6 +350,51 @@ function primitiveProps(element: UIElement, columns: number): PrimitiveProps {
     case "view":
       return Object.freeze({ kind: "view", label: responsiveString(props, "label", narrow) });
   }
+}
+
+function inputSelectionForElement(element: UIElement, value: string): InputCursorSelection | null {
+  const props = element.props;
+  const cursor = inputOffset(props.cursor, "cursor", value.length);
+  const selectionStart = inputOffset(props.selectionStart, "selectionStart", value.length);
+  const selectionEnd = inputOffset(props.selectionEnd, "selectionEnd", value.length);
+  const nested = recordValue(props.selection);
+  if (props.selection !== undefined && nested === null) {
+    throw new SceneInputError("input selection must be a bounded object");
+  }
+  const nestedStart = inputOffset(nested?.start, "selection.start", value.length);
+  const nestedEnd = inputOffset(nested?.end, "selection.end", value.length);
+  const start = selectionStart ?? nestedStart;
+  const end = selectionEnd ?? nestedEnd;
+  if (start !== undefined && end !== undefined && start > end) {
+    throw new SceneInputError("input selection start must not exceed selection end");
+  }
+  if (cursor === undefined && start === undefined && end === undefined) return null;
+  if (cursor !== undefined && start !== undefined && cursor < start) {
+    throw new SceneInputError("input cursor must be inside its selection range");
+  }
+  if (cursor !== undefined && end !== undefined && cursor > end) {
+    throw new SceneInputError("input cursor must be inside its selection range");
+  }
+  return Object.freeze({
+    ...(cursor === undefined ? {} : { cursor }),
+    ...(start === undefined ? {} : { selectionStart: start }),
+    ...(end === undefined ? {} : { selectionEnd: end }),
+  });
+}
+
+function inputOffset(
+  value: UIPropValue | undefined,
+  label: string,
+  valueLength: number,
+): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw new SceneInputError(`${label} must be a non-negative safe integer`);
+  }
+  if (value > valueLength) {
+    throw new SceneInputError(`${label} must not exceed the input value length`);
+  }
+  return value;
 }
 
 function textProps(

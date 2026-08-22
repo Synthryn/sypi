@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SYTUI_CORE_CONTRACT_ID, SYTUI_CORE_REVISION } from "@sytui/spec";
+import { SYTUI_CORE_CONTRACT_ID, SYTUI_CORE_REVISION, type SceneNode } from "@sytui/spec";
 
 import {
   CustomSurface,
@@ -70,6 +70,12 @@ function unsafeElement(): UIElement {
 function requireRenderContext(context: RenderContext | undefined): RenderContext {
   if (context === undefined) throw new Error("source render context missing");
   return context;
+}
+
+function requireInputNode(nodes: readonly SceneNode[]): SceneNode {
+  const input = nodes.find((node) => node.props.kind === "input");
+  if (input === undefined) throw new Error("input node missing");
+  return input;
 }
 
 describe("SyTUI native JSX runtime", () => {
@@ -244,6 +250,187 @@ describe("SyTUI native JSX runtime", () => {
     expect(rendered.cellFrame.cells.some((cell) => cell.kind === "head")).toBe(true);
     expect(rendered.result.frame).toBe(rendered.cellFrame);
     expect(rendered.result.layout.placements.length).toBeGreaterThan(0);
+  });
+
+  it("projects input value and selection offsets into the public CellFrame cursor", () => {
+    const element = jsx(Input, {
+      id: "editor",
+      selectionStart: 1,
+      selectionEnd: 2,
+      value: "a界b",
+    });
+    const projected = requireResult(
+      projectElement(element, {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        viewport: { columns: 20, rows: 3 },
+      }),
+    );
+    const input = requireInputNode(projected.nodes);
+    const rendered = requireResult(
+      renderElement(element, {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        focusedNodeId: BigInt(input.id),
+        viewport: { columns: 20, rows: 3 },
+      }),
+    );
+
+    expect(rendered.cellFrame.cursor).toEqual({
+      column: 3,
+      row: 0,
+      shape: "bar",
+      visible: true,
+    });
+  });
+
+  it("reserves a caret cell for empty and wide inputs before adjacent content", () => {
+    const empty = jsx(Input, { id: "empty", value: "" });
+    const emptyScene = requireResult(
+      projectElement(empty, {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        viewport: { columns: 20, rows: 3 },
+      }),
+    );
+    const emptyNode = requireInputNode(emptyScene.nodes);
+    const emptyRendered = requireResult(
+      renderElement(empty, {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        focusedNodeId: BigInt(emptyNode.id),
+        viewport: { columns: 20, rows: 3 },
+      }),
+    );
+    expect(emptyRendered.cellFrame.cursor).toMatchObject({ column: 0, row: 0, visible: true });
+
+    const adjacent = jsxs(View, {
+      style: { layout: { direction: "row" } },
+      children: [jsx(Input, { id: "wide", value: "界" }), jsx(Text, { text: "next" })],
+    });
+    const adjacentScene = requireResult(
+      projectElement(adjacent, {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        viewport: { columns: 20, rows: 3 },
+      }),
+    );
+    const wideNode = requireInputNode(adjacentScene.nodes);
+    const adjacentRendered = requireResult(
+      renderElement(adjacent, {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        focusedNodeId: BigInt(wideNode.id),
+        viewport: { columns: 20, rows: 3 },
+      }),
+    );
+    expect(adjacentRendered.cellFrame.cursor).toMatchObject({ column: 2, row: 0 });
+    expect(adjacentRendered.cellFrame.spans.some((span) => span.startColumn > 2)).toBe(true);
+
+    const fixed = jsx(Input, {
+      id: "fixed",
+      value: "abcdef",
+      cursor: 6,
+      style: { layout: { width: { kind: "cells", value: 4 } } },
+    });
+    const fixedScene = requireResult(
+      projectElement(fixed, {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        viewport: { columns: 20, rows: 3 },
+      }),
+    );
+    const fixedNode = requireInputNode(fixedScene.nodes);
+    const fixedRendered = requireResult(
+      renderElement(fixed, {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        focusedNodeId: BigInt(fixedNode.id),
+        viewport: { columns: 20, rows: 3 },
+      }),
+    );
+    expect(fixedRendered.cellFrame.cursor).toMatchObject({ column: 3, row: 0 });
+    expect(fixedRendered.cellFrame.spans.map((span) => span.text).join("")).toBe("def");
+
+    const pasted = jsx(Input, { id: "pasted", value: "a\nb", cursor: 3 });
+    const pastedScene = requireResult(
+      projectElement(pasted, {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        viewport: { columns: 20, rows: 3 },
+      }),
+    );
+    const pastedNode = requireInputNode(pastedScene.nodes);
+    const pastedRendered = requireResult(
+      renderElement(pasted, {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        focusedNodeId: BigInt(pastedNode.id),
+        viewport: { columns: 20, rows: 3 },
+      }),
+    );
+    expect(pastedRendered.cellFrame.cursor).toMatchObject({ column: 3, row: 0 });
+    expect(pastedRendered.cellFrame.spans.map((span) => span.text).join("")).toBe("a b");
+  });
+
+  it("rejects malformed input selection metadata at the JSX boundary", () => {
+    const result = projectElement(
+      jsx(Input, { selectionStart: 3, selectionEnd: 1, value: "abc" }),
+      {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        viewport: { columns: 20, rows: 3 },
+      },
+    );
+    expect(result.ok).toBe(false);
+  });
+
+  it("keeps a fixed-width wide-input caret inside the field without overlaying a sibling", () => {
+    const element = jsxs(View, {
+      style: { layout: { direction: "row" } },
+      children: [
+        jsx(Input, {
+          id: "wide-fixed",
+          value: "界",
+          cursor: 1,
+          style: { layout: { width: { kind: "cells", value: 2 } } },
+        }),
+        jsx(Text, { text: "next" }),
+      ],
+    });
+    const scene = requireResult(
+      projectElement(element, {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        viewport: { columns: 20, rows: 3 },
+      }),
+    );
+    const input = requireInputNode(scene.nodes);
+    const rendered = requireResult(
+      renderElement(element, {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        focusedNodeId: BigInt(input.id),
+        viewport: { columns: 20, rows: 3 },
+      }),
+    );
+
+    expect(rendered.cellFrame.cursor).toMatchObject({ column: 0, row: 0 });
+    expect(rendered.cellFrame.spans.map((span) => span.text).join("")).toBe("next");
+    expect(rendered.cellFrame.spans.every((span) => span.startColumn >= 2)).toBe(true);
   });
 
   it("carries a typed style environment into the core frame", () => {

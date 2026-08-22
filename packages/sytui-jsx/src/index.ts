@@ -28,6 +28,7 @@ export { projectElement } from "./scene.ts";
 export type { SceneProjectionOptions } from "./scene.ts";
 export { renderElement, renderScene } from "./render.ts";
 export type { RenderedElement, SceneRenderOptions } from "./render.ts";
+export type { InputCursorSelection } from "@sytui/core";
 export { createActionRegistry, UIActionRegistry } from "./actions.ts";
 export type {
   UIActionContext,

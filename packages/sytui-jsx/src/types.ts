@@ -179,6 +179,12 @@ export interface InputProps extends UICommonProps {
   readonly value?: string;
   readonly placeholder?: string;
   readonly multiline?: boolean;
+  /** UTF-16 caret offset used to project the focused terminal cursor. */
+  readonly cursor?: number;
+  /** Optional UTF-16 selection bounds; the frame renders the active endpoint as a caret. */
+  readonly selectionStart?: number;
+  readonly selectionEnd?: number;
+  readonly selection?: Readonly<{ readonly start?: number; readonly end?: number }>;
 }
 
 export interface ScrollAreaProps extends UICommonProps {

@@ -25,6 +25,13 @@ export function textForNode(node: SceneNode): string {
   }
 }
 
+/** Single-line inputs consume pasted line breaks as visible spaces. */
+export function inputDisplayText(node: SceneNode): string {
+  if (node.props.kind !== "input") return textForNode(node);
+  const value = node.props.value === "" ? node.props.placeholder : node.props.value;
+  return node.props.multiline ? value : value.replace(/[\r\n]/gu, " ");
+}
+
 export function renderFailure(cause: unknown): ContractResult<never> {
   return contractFailure({
     code: "SYTUI_SCHEMA_VALIDATION_FAILED",

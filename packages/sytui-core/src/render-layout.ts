@@ -27,7 +27,12 @@ import {
   type UnicodeProfileId,
   type UnicodeSpan,
 } from "./unicode.ts";
-import { SYNTHETIC_ROOT_ID, renderFailure, textForNode } from "./render-shared.ts";
+import {
+  SYNTHETIC_ROOT_ID,
+  inputDisplayText,
+  renderFailure,
+  textForNode,
+} from "./render-shared.ts";
 
 const MAX_RENDER_ROWS = 32_768;
 
@@ -99,14 +104,23 @@ export function solveSceneLayout(
       const node = nodes.get(placement.id);
       if (
         node === undefined ||
-        textForNode(node) === "" ||
+        (node.props.kind === "input" && !node.props.multiline
+          ? inputDisplayText(node)
+          : textForNode(node)) === "" ||
         node.style.layout.height.kind !== "auto"
       ) {
         continue;
       }
       const width = placement.rect.width;
       if (width < 1) continue;
-      const measured = wrappedTextRows(textForNode(node), width, profile);
+      const text =
+        node.props.kind === "input" && !node.props.multiline
+          ? inputDisplayText(node)
+          : textForNode(node);
+      const measured =
+        node.props.kind === "input" && !node.props.multiline
+          ? 1
+          : wrappedTextRows(text, width, profile);
       const current = intrinsicHeights.get(node.id) ?? 0;
       if (measured > current) {
         intrinsicHeights.set(node.id, measured);
@@ -289,12 +303,22 @@ function nodeToLayout(
   const node = nodes.get(nodeId);
   if (node === undefined) throw new Error(`scene node ${nodeId} is missing`);
   const props = node.props;
-  const text = textForNode(node);
+  const text =
+    node.props.kind === "input" && !node.props.multiline
+      ? inputDisplayText(node)
+      : textForNode(node);
   const metrics = textMetrics(text, profile);
   const boundedMetrics = metricsForLayout(metrics, viewport);
+  const inputMetrics =
+    props.kind === "input"
+      ? {
+          height: props.multiline ? Math.max(1, boundedMetrics.height) : 1,
+          width: Math.min(viewport.columns, Math.max(1, boundedMetrics.width + 1)),
+        }
+      : boundedMetrics;
   const intrinsicHeight = Math.min(
     viewport.rows,
-    intrinsicHeights.get(node.id) ?? boundedMetrics.height,
+    intrinsicHeights.get(node.id) ?? inputMetrics.height,
   );
   const layout = node.style.layout;
   const children = node.children
@@ -313,6 +337,7 @@ function nodeToLayout(
       ? undefined
       : {
           ...boundedMetrics,
+          ...(props.kind === "input" ? inputMetrics : {}),
           height: intrinsicHeight,
         };
   return {
@@ -372,6 +397,7 @@ export function renderWrappedText(
   profile: UnicodeProfileId,
   semanticOwner: string,
   hitOwner: string | null,
+  wrap = true,
 ): ContractResult<readonly UnicodeSpan[]> {
   try {
     const rendered = renderUnicode({
@@ -381,7 +407,7 @@ export function renderWrappedText(
       rows,
       semanticOwner,
       text,
-      wrap: true,
+      wrap,
     });
     if (!rendered.ok) return rendered;
     return contractSuccess(Object.freeze([...rendered.value.spans]));

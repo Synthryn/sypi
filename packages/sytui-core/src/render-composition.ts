@@ -1,17 +1,272 @@
 import { type CellStyleRecord, type SceneNode } from "@sytui/spec";
 
-import { type CellFrameSpanInput } from "./frame.ts";
+import { type CellFrameCursorInput, type CellFrameSpanInput } from "./frame.ts";
 import { type LayoutResult, type LayoutViewport } from "./layout.ts";
 import { visualLayerRank, type VisualLayer } from "./interaction.ts";
 import { layerForNode, renderWrappedText } from "./render-layout.ts";
-import { type UnicodeProfileId } from "./unicode.ts";
-import { textForNode } from "./render-shared.ts";
+import { segmentUnicode, type UnicodeProfileId, type UnicodeSpan } from "./unicode.ts";
+import { inputDisplayText, textForNode } from "./render-shared.ts";
 import {
   resolveThemeGlyphText,
   resolveThemePaint,
   type ResolvedStyleEnvironment,
 } from "./style-theme.ts";
 import type { ResolvedTheme } from "./style.ts";
+
+/** Logical input offsets used to place the terminal caret without changing the scene contract. */
+export interface InputCursorSelection {
+  /** UTF-16 insertion point; selection bounds only choose the active endpoint. */
+  readonly cursor?: number;
+  readonly selectionStart?: number;
+  readonly selectionEnd?: number;
+}
+
+/**
+ * Derive a CellFrame cursor from an input's logical value and layout placement.
+ * Source offsets are UTF-16 offsets, while the rendered spans carry terminal
+ * cell widths, so this is the single boundary between editing state and cell
+ * geometry.  The caller supplies the focused node's placement; hidden or
+ * unfocused inputs never receive a cursor.
+ */
+export function deriveInputCursor(
+  node: SceneNode,
+  placement: LayoutResult["placements"][number],
+  profile: UnicodeProfileId,
+  selection: InputCursorSelection | null | undefined,
+  viewport: LayoutViewport,
+  composedSpans?: readonly CellFrameSpanInput[],
+): CellFrameCursorInput | null {
+  if (node.props.kind !== "input") return null;
+  const visible = placement.clippedRect;
+  if (
+    visible === null ||
+    visible.width < 1 ||
+    visible.height < 1 ||
+    placement.rect.width < 1 ||
+    placement.rect.height < 1
+  ) {
+    return null;
+  }
+
+  const value = node.props.value;
+  const requestedOffset = inputCaretOffset(selection, value.length);
+  const spans =
+    composedSpans === undefined
+      ? (renderInputText(
+          node,
+          Math.min(placement.rect.width, visible.width),
+          Math.min(placement.rect.height, visible.height),
+          profile,
+          selection,
+          node.id,
+        )?.map((span) => ({ ...span, row: span.row, startColumn: span.startColumn })) ?? [])
+      : composedSpans
+          .filter(
+            (
+              span,
+            ): span is CellFrameSpanInput & {
+              readonly sourceStart: number;
+              readonly sourceEnd: number;
+            } =>
+              span.semanticOwner === node.id &&
+              span.sourceStart !== null &&
+              span.sourceEnd !== null,
+          )
+          .map((span) => ({
+            ...span,
+            row: span.row - placement.rect.y,
+            startColumn: span.startColumn - placement.rect.x,
+          }));
+  const offset = snapCaretOffset(requestedOffset, spans);
+  const preceding = spans.filter((span) => span.sourceEnd <= offset).at(-1);
+  const following = spans.find((span) => span.sourceStart >= offset);
+  let row = placement.rect.y;
+  let column = placement.rect.x;
+  if (following !== undefined && following.sourceStart === offset) {
+    row = placement.rect.y + following.row;
+    column = placement.rect.x + following.startColumn;
+  } else if (following !== undefined && preceding === undefined) {
+    row = placement.rect.y + following.row;
+    column = placement.rect.x + following.startColumn;
+  } else if (following !== undefined && preceding !== undefined && following.row > preceding.row) {
+    row = placement.rect.y + following.row;
+    column = placement.rect.x + following.startColumn;
+  } else if (preceding !== undefined) {
+    row = placement.rect.y + preceding.row;
+    column = placement.rect.x + preceding.startColumn + preceding.width;
+  } else if (following !== undefined) {
+    row = placement.rect.y + following.row;
+    column = placement.rect.x + following.startColumn;
+  }
+
+  const last = spans.at(-1);
+  const endsAtLineBoundary =
+    last !== undefined &&
+    last.sourceEnd === value.length &&
+    last.startColumn + last.width >= visible.width;
+  const trailingHardBreak = value.endsWith("\n") || value.endsWith("\r");
+  if (
+    offset === value.length &&
+    last !== undefined &&
+    (endsAtLineBoundary || trailingHardBreak) &&
+    row < placement.rect.y + placement.rect.height - 1
+  ) {
+    row += 1;
+    column = placement.rect.x;
+  }
+
+  return Object.freeze({
+    column: clamp(column, visible.x, Math.min(viewport.columns - 1, visible.x + visible.width - 1)),
+    row: clamp(row, visible.y, Math.min(viewport.rows - 1, visible.y + visible.height - 1)),
+    shape: "bar",
+    visible: true,
+  });
+}
+
+function renderInputText(
+  node: SceneNode,
+  columns: number,
+  rows: number,
+  profile: UnicodeProfileId,
+  selection: InputCursorSelection | null | undefined,
+  hitOwner: string | null,
+): readonly UnicodeSpan[] | null {
+  if (node.props.kind !== "input") return null;
+  const value = node.props.value;
+  const display = inputDisplayText(node);
+  const renderedRows = Math.max(1, node.props.multiline ? rows : 1);
+  if (node.props.multiline || value === "") {
+    const rendered = renderWrappedText(
+      display,
+      columns,
+      renderedRows,
+      profile,
+      node.id,
+      hitOwner,
+      node.props.multiline,
+    );
+    return rendered.ok ? rendered.value : null;
+  }
+  const segmented = segmentUnicode({ profile, text: display });
+  if (!segmented.ok) return null;
+  const offset = snapCaretOffset(
+    inputCaretOffset(selection, value.length),
+    segmented.value.clusters,
+  );
+  const window = inputWindow(display, columns, offset, segmented.value.clusters);
+  const rendered = renderWrappedText(
+    window.text,
+    columns,
+    renderedRows,
+    profile,
+    node.id,
+    hitOwner,
+    false,
+  );
+  if (!rendered.ok) return null;
+  return Object.freeze(
+    rendered.value.map((span) =>
+      Object.freeze({
+        ...span,
+        sourceEnd: span.sourceEnd + window.startOffset,
+        sourceStart: span.sourceStart + window.startOffset,
+      }),
+    ),
+  );
+}
+
+function inputWindow(
+  value: string,
+  columns: number,
+  offset: number,
+  clusters: readonly Readonly<{
+    readonly sourceStart: number;
+    readonly sourceEnd: number;
+    readonly width: number;
+  }>[],
+): Readonly<{ readonly startOffset: number; readonly text: string }> {
+  if (columns < 1 || clusters.length === 0) return Object.freeze({ startOffset: 0, text: value });
+  const caretIndex = clusters.findIndex((cluster) => cluster.sourceEnd > offset);
+  const prefixEnd = caretIndex < 0 ? clusters.length : caretIndex;
+  let contentEnd = prefixEnd;
+  const reservedWidth = Math.max(0, columns - 1);
+  if (offset === value.length) {
+    while (contentEnd > 0 && (clusters[contentEnd - 1]?.width ?? 0) > reservedWidth) {
+      contentEnd -= 1;
+    }
+  }
+  let prefixWidth = clusters
+    .slice(0, contentEnd)
+    .reduce((total, cluster) => total + cluster.width, 0);
+  let startIndex = 0;
+  while (startIndex < contentEnd && prefixWidth > reservedWidth) {
+    prefixWidth -= clusters[startIndex]?.width ?? 0;
+    startIndex += 1;
+  }
+  if (startIndex > contentEnd) startIndex = contentEnd;
+  let endIndex = startIndex;
+  let width = 0;
+  while (endIndex < (offset === value.length ? contentEnd : clusters.length)) {
+    const cluster = clusters[endIndex];
+    if (cluster === undefined) break;
+    if (width > 0 && width + cluster.width > columns) break;
+    width += cluster.width;
+    endIndex += 1;
+  }
+  const startOffset = clusters[startIndex]?.sourceStart ?? value.length;
+  const endOffset = clusters[endIndex - 1]?.sourceEnd ?? startOffset;
+  return Object.freeze({ startOffset, text: value.slice(startOffset, endOffset) });
+}
+
+function snapCaretOffset(
+  requested: number,
+  clusters: readonly Readonly<{ readonly sourceStart: number; readonly sourceEnd: number }>[],
+): number {
+  for (const cluster of clusters) {
+    if (requested === cluster.sourceStart || requested === cluster.sourceEnd) return requested;
+    if (requested > cluster.sourceStart && requested < cluster.sourceEnd) {
+      const fromStart = requested - cluster.sourceStart;
+      const fromEnd = cluster.sourceEnd - requested;
+      return fromStart < fromEnd ? cluster.sourceStart : cluster.sourceEnd;
+    }
+  }
+  return requested;
+}
+
+function inputCaretOffset(
+  selection: InputCursorSelection | null | undefined,
+  length: number,
+): number {
+  const cursor = validateOffset(selection?.cursor, "cursor", length);
+  const start = validateOffset(selection?.selectionStart, "selectionStart", length);
+  const end = validateOffset(selection?.selectionEnd, "selectionEnd", length);
+  if (start !== undefined && end !== undefined && start > end) {
+    throw new Error("input selection start must not exceed selection end");
+  }
+  if (cursor !== undefined && start !== undefined && cursor < start) {
+    throw new Error("input cursor must be inside its selection range");
+  }
+  if (cursor !== undefined && end !== undefined && cursor > end) {
+    throw new Error("input cursor must be inside its selection range");
+  }
+  return cursor ?? end ?? start ?? length;
+}
+
+function validateOffset(
+  value: number | undefined,
+  label: string,
+  length: number,
+): number | undefined {
+  if (value === undefined) return undefined;
+  if (!Number.isSafeInteger(value) || value < 0 || value > length) {
+    throw new Error(`input ${label} must be a bounded UTF-16 offset`);
+  }
+  return value;
+}
+
+function clamp(value: number, minimum: number, maximum: number): number {
+  return Math.min(maximum, Math.max(minimum, value));
+}
 
 function spanFits(
   width: number,
@@ -82,6 +337,8 @@ export function composeSceneSpans(
   hitOwners: ReadonlyMap<string, string | null>,
   environment: ResolvedStyleEnvironment,
   theme: ResolvedTheme,
+  focusedNodeId: string | bigint | null,
+  inputSelection: InputCursorSelection | null | undefined,
 ): readonly CellFrameSpanInput[] {
   const occupied = new Set<string>();
   const spans: CellFrameSpanInput[] = [];
@@ -116,16 +373,30 @@ export function composeSceneSpans(
     const style = styleIds.get(styleKey);
     if (style === undefined) throw new Error(`style record ${styleKey} is missing`);
     if (text !== "") {
-      const rendered = renderWrappedText(
-        text,
-        logicalRect.width,
-        logicalRect.height,
-        profile,
-        node.id,
-        hitOwners.get(node.id) ?? null,
-      );
-      if (!rendered.ok) throw new Error(`text rendering failed: ${rendered.error.code}`);
-      for (const span of rendered.value) {
+      const rendered =
+        node.props.kind === "input"
+          ? renderInputText(
+              node,
+              Math.min(logicalRect.width, clippedRect.width),
+              Math.min(logicalRect.height, clippedRect.height),
+              profile,
+              node.id === String(focusedNodeId) ? inputSelection : undefined,
+              hitOwners.get(node.id) ?? null,
+            )
+          : (() => {
+              const result = renderWrappedText(
+                text,
+                logicalRect.width,
+                logicalRect.height,
+                profile,
+                node.id,
+                hitOwners.get(node.id) ?? null,
+              );
+              if (!result.ok) throw new Error(`text rendering failed: ${result.error.code}`);
+              return result.value;
+            })();
+      if (rendered === null) throw new Error("input text rendering failed");
+      for (const span of rendered) {
         const row = logicalRect.y + span.row;
         const startColumn = logicalRect.x + span.startColumn;
         if (!spanWithinRect(row, startColumn, span.width, clippedRect)) continue;

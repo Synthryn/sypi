@@ -7,11 +7,16 @@ import {
   type SceneSnapshot,
 } from "@sytui/spec";
 
-import { composeCellFrame, type CellFrameCursorInput } from "./frame.ts";
+import { composeCellFrame, type CellFrameCursorInput, type CellFrameSpanInput } from "./frame.ts";
 import { type LayoutResult, type LayoutViewport } from "./layout.ts";
 import { getUnicodeProfile, type UnicodeProfileId } from "./unicode.ts";
 import { admittedSceneSnapshot, normalizeSceneCandidate } from "./scene-admission.ts";
-import { collectStyles, composeSceneSpans } from "./render-composition.ts";
+import {
+  collectStyles,
+  composeSceneSpans,
+  deriveInputCursor,
+  type InputCursorSelection,
+} from "./render-composition.ts";
 import { computeNodeLayers, solveSceneLayout } from "./render-layout.ts";
 import { buildAccessibility, buildHitOwners, mapNodeParents } from "./render-interaction.ts";
 import { buildSceneRenderInteraction, type SceneRenderInteraction } from "./render-artifacts.ts";
@@ -32,6 +37,8 @@ export interface SceneRenderOptions {
   readonly frameId?: string | bigint;
   readonly sceneRevision?: string | bigint;
   readonly cursor?: CellFrameCursorInput | null;
+  /** Optional logical caret/selection offsets; the frame renders the active endpoint as a caret. */
+  readonly inputSelection?: InputCursorSelection | null;
   readonly focusedNodeId?: string | bigint | null;
   readonly styleEnvironment?: StyleEnvironment;
   /** Theme registry used to resolve semantic glyph identities in the scene. */
@@ -47,7 +54,7 @@ export interface SceneRenderResult extends SceneRenderInteraction {
 }
 
 interface RenderOptionsSnapshot {
-  readonly cursor: CellFrameCursorInput | null;
+  readonly cursor: CellFrameCursorInput | null | undefined;
   readonly focusedNodeId: string | bigint | null;
   readonly frameId: string | bigint | undefined;
   readonly profile: UnicodeProfileId | undefined;
@@ -55,6 +62,7 @@ interface RenderOptionsSnapshot {
   readonly styleEnvironment: StyleEnvironment;
   readonly theme: StyleTheme | undefined;
   readonly themeProfileHash: string | undefined;
+  readonly inputSelection: InputCursorSelection | null | undefined;
   readonly viewport: LayoutViewport;
 }
 
@@ -119,12 +127,15 @@ export function renderScene(
         hitOwners,
         styleEnvironment,
         theme,
+        renderOptions.focusedNodeId,
+        renderOptions.inputSelection,
       ),
       hitOwners,
     );
+    const cursor = resolveCursor(renderOptions, nodes, layout.value, profile.id, spans);
     const frame = composeCellFrame({
       columns: renderOptions.viewport.columns,
-      cursor: renderOptions.cursor,
+      cursor,
       frameId: renderOptions.frameId ?? admittedScene.revision,
       links: [],
       rows: renderOptions.viewport.rows,
@@ -205,14 +216,16 @@ function snapshotRenderOptions(options: SceneRenderOptions): RenderOptionsSnapsh
   const cursor = options.cursor;
   return Object.freeze({
     cursor:
-      cursor === undefined || cursor === null
-        ? null
-        : Object.freeze({
-            column: cursor.column,
-            row: cursor.row,
-            shape: cursor.shape,
-            visible: cursor.visible,
-          }),
+      cursor === undefined
+        ? undefined
+        : cursor === null
+          ? null
+          : Object.freeze({
+              column: cursor.column,
+              row: cursor.row,
+              shape: cursor.shape,
+              visible: cursor.visible,
+            }),
     focusedNodeId: options.focusedNodeId ?? null,
     frameId: options.frameId,
     profile: options.profile,
@@ -230,6 +243,39 @@ function snapshotRenderOptions(options: SceneRenderOptions): RenderOptionsSnapsh
           }),
     theme: options.theme,
     themeProfileHash: options.themeProfileHash,
+    inputSelection:
+      options.inputSelection === undefined
+        ? undefined
+        : options.inputSelection === null
+          ? null
+          : Object.freeze({
+              cursor: options.inputSelection.cursor,
+              selectionEnd: options.inputSelection.selectionEnd,
+              selectionStart: options.inputSelection.selectionStart,
+            }),
     viewport: Object.freeze({ columns: viewport.columns, rows: viewport.rows }),
   });
+}
+
+function resolveCursor(
+  options: RenderOptionsSnapshot,
+  nodes: ReadonlyMap<string, SceneNode>,
+  layout: LayoutResult,
+  profile: UnicodeProfileId,
+  spans: readonly CellFrameSpanInput[],
+): CellFrameCursorInput | null {
+  if (options.cursor !== undefined) return options.cursor;
+  if (options.focusedNodeId === null) return null;
+  const node = nodes.get(String(options.focusedNodeId));
+  if (node?.props.kind !== "input") return null;
+  const placement = layout.placements.find((candidate) => candidate.id === node.id);
+  if (placement === undefined) return null;
+  return deriveInputCursor(
+    node,
+    placement,
+    profile,
+    options.inputSelection,
+    layout.viewport,
+    spans,
+  );
 }

@@ -210,6 +210,7 @@ export type {
   FrameContinuationResolution,
 } from "./frame.ts";
 export { renderScene, renderSceneFrame, renderSceneSnapshot } from "./render-pipeline.ts";
+export type { InputCursorSelection } from "./render-composition.ts";
 export type { SceneRenderOptions, SceneRenderResult } from "./render-pipeline.ts";
 export type {
   SceneRenderCommandTarget,
