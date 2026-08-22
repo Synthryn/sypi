@@ -75,8 +75,8 @@ export function isSytuiError(value: unknown): value is SytuiError {
   return (
     value.redacted === true &&
     isSafeCode(value.code) &&
-    isBoundedText(value.message) &&
-    isBoundedText(value.remedy)
+    isSafeDiagnostic(value.message) &&
+    isSafeDiagnostic(value.remedy)
   );
 }
 
@@ -114,6 +114,10 @@ function isSafeCode(value: unknown): value is string {
 
 function isBoundedText(value: unknown): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= MAX_ERROR_TEXT_LENGTH;
+}
+
+function isSafeDiagnostic(value: unknown): value is string {
+  return isBoundedText(value) && sanitizeDiagnostic(value, "") === value;
 }
 
 function sanitizeDiagnostic(value: string, fallback: string): string {

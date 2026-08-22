@@ -74,6 +74,12 @@ describe("sytui public errors", () => {
     expect(isSytuiError({ code: "SYTUI_APP_FAILURE", message: "raw", remedy: "retry" })).toBe(
       false,
     );
+    expect(
+      isSytuiError({
+        ...serialized,
+        message: "password=hunter2",
+      }),
+    ).toBe(false);
   });
 
   it("formats unknown failures with a bounded safe fallback", () => {

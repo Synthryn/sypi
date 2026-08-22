@@ -54,6 +54,14 @@ export interface AccessibilityProjectionInput {
   readonly revision: bigint;
   readonly focusedNodeId: bigint | null;
   readonly nodes: readonly AccessibilitySourceNode[];
+  /**
+   * The last admitted projection, when this render is an incremental update.
+   * It is deliberately an input rather than retained mutable state so callers
+   * can keep projection ownership with their render/session lifecycle.
+   */
+  readonly previousSnapshot?: AccessibilitySnapshot | null;
+  /** A recovery boundary always requires a complete semantic projection. */
+  readonly recovery?: boolean;
   readonly fullResync?: boolean;
 }
 
@@ -82,10 +90,20 @@ export function createAccessibilitySnapshot(
 ): ContractResult<AccessibilitySnapshot> {
   try {
     validateProjectionInput(input);
+    const previousSnapshot = input.previousSnapshot ?? null;
+    if (previousSnapshot !== null) {
+      const previousValidation = validateContractValue("AccessibilitySnapshot", previousSnapshot);
+      if (!previousValidation.ok) return previousValidation;
+    }
+    const sessionGeneration = uint64(input.sessionGeneration, "session generation");
+    const revision = uint64(input.revision, "revision");
+    const generationChanged =
+      previousSnapshot !== null && previousSnapshot.sessionGeneration !== sessionGeneration;
+    const fullResync = requiresFullResync(input, previousSnapshot, generationChanged);
     const ids = new Set<string>();
     const nodes: AccessibilityNode[] = [];
     const textualProjection: AccessibilityTextLine[] = [];
-    const liveUpdates: AccessibilitySnapshot["liveUpdates"][number][] = [];
+    const candidateLiveUpdates: AccessibilitySnapshot["liveUpdates"][number][] = [];
 
     for (const source of input.nodes) {
       const id = uint64(source.id, "node ID");
@@ -131,20 +149,26 @@ export function createAccessibilitySnapshot(
       nodes.push(node);
       textualProjection.push(Object.freeze({ nodeId: id, order: textualProjection.length, text }));
       if (source.live !== undefined && source.live !== "off" && text !== "") {
-        liveUpdates.push(Object.freeze({ nodeId: id, politeness: source.live, text }));
+        candidateLiveUpdates.push(Object.freeze({ nodeId: id, politeness: source.live, text }));
       }
     }
 
+    const liveUpdates = fullResync
+      ? candidateLiveUpdates
+      : candidateLiveUpdates.filter((update) =>
+          hasChangedLiveUpdate(previousSnapshot, update, textualProjection),
+        );
+
     const snapshot: AccessibilitySnapshot = Object.freeze({
       spec: Object.freeze({ contractId: "accessibility" as const, revision: "0.2" as const }),
-      sessionGeneration: uint64(input.sessionGeneration, "session generation"),
-      revision: uint64(input.revision, "revision"),
+      sessionGeneration,
+      revision,
       focusedNodeId:
         input.focusedNodeId === null ? null : uint64(input.focusedNodeId, "focused node ID"),
       nodes: Object.freeze(nodes),
       textualProjection: Object.freeze(textualProjection),
       liveUpdates: Object.freeze(liveUpdates),
-      fullResync: input.fullResync ?? true,
+      fullResync,
     });
     const validated = validateContractValue("AccessibilitySnapshot", snapshot);
     if (!validated.ok) return validated;
@@ -152,6 +176,42 @@ export function createAccessibilitySnapshot(
   } catch (cause: unknown) {
     return accessibilityFailure(cause);
   }
+}
+
+function requiresFullResync(
+  input: AccessibilityProjectionInput,
+  previousSnapshot: AccessibilitySnapshot | null,
+  generationChanged: boolean,
+): boolean {
+  return (
+    previousSnapshot === null ||
+    input.fullResync === true ||
+    input.recovery === true ||
+    generationChanged
+  );
+}
+
+function hasChangedLiveUpdate(
+  previousSnapshot: AccessibilitySnapshot | null,
+  update: AccessibilitySnapshot["liveUpdates"][number],
+  currentProjection: readonly AccessibilityTextLine[],
+): boolean {
+  if (previousSnapshot === null) return true;
+  const previousText = previousSnapshot.textualProjection.find(
+    (record) => record.nodeId === update.nodeId,
+  )?.text;
+  if (previousText !== update.text) return true;
+  const previousUpdate = previousSnapshot.liveUpdates.find(
+    (candidate) => candidate.nodeId === update.nodeId,
+  );
+  if (previousUpdate !== undefined) {
+    return previousUpdate.politeness !== update.politeness;
+  }
+  // A previous incremental frame may intentionally omit a live update. Its
+  // complete textual projection still proves that the announcement is not new.
+  return !currentProjection.some(
+    (record) => record.nodeId === update.nodeId && record.text === previousText,
+  );
 }
 
 export function openAccessibilityView(
