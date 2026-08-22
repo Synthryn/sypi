@@ -118,6 +118,14 @@ function expandRun(
       }
     }
   }
+  if (start === 0) {
+    for (const span of frame.rowSpans[row] ?? []) {
+      if (span.startColumn === end) {
+        end += span.width;
+        break;
+      }
+    }
+  }
   return { start, end };
 }
 

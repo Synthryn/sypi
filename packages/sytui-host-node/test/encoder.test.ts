@@ -63,6 +63,7 @@ function frame(
 function segmentedFrame(
   frameId: string,
   text: string,
+  columns = Math.max(text.length, 1),
   cursor: CellFrameInput["cursor"] = null,
 ): CellFrame {
   const spans = Array.from(text).map((character, column) => ({
@@ -78,7 +79,7 @@ function segmentedFrame(
     composeCellFrame({
       frameId,
       sceneRevision: "1",
-      columns: Math.max(text.length, 1),
+      columns,
       rows: 1,
       unicodeProfileHash: HASH_A,
       themeProfileHash: HASH_A,
@@ -323,6 +324,12 @@ function bytes(transaction: TerminalTransaction): number[] {
   return [...Buffer.from(transaction.encodedBase64, "base64")];
 }
 
+function isTextOperation(
+  operation: TerminalTransaction["operations"][number],
+): operation is Extract<TerminalTransaction["operations"][number], { readonly kind: "text" }> {
+  return operation.kind === "text";
+}
+
 function csi(payload: string): number[] {
   return [0x1b, 0x5b, ...new TextEncoder().encode(payload)];
 }
@@ -562,6 +569,28 @@ describe("SyTUI terminal encoder", () => {
     expect(output).toContain("\u001b[1;4H");
     expect(output).not.toContain("\u001b[1;1H\u001b[2K");
     expect(screen.snapshot().rows).toEqual(["abcXefghij"]);
+  });
+
+  it("emits the unchanged suffix after a changed row prefix", () => {
+    const baseline = segmentedFrame("1", "before", 6);
+    const target = segmentedFrame("2", "after", 6);
+    const transaction = requireTransaction(
+      encodeTerminalTransaction(input(target, { kind: "ansi" }, { baselineFrame: baseline })),
+    );
+    const screen = createVirtualScreen(6, 1);
+    screen.apply(
+      Uint8Array.from(
+        bytes(requireTransaction(encodeTerminalTransaction(input(baseline, { kind: "ansi" })))),
+      ),
+    );
+    screen.apply(Uint8Array.from(bytes(transaction)));
+
+    const emittedText = transaction.operations
+      .filter(isTextOperation)
+      .map((operation) => operation.text)
+      .join("");
+    expect(emittedText).toContain("after");
+    expect(screen.snapshot().rows).toEqual(["after "]);
   });
 
   it("expands changed runs across grapheme continuation cells and clears suffixes", () => {
