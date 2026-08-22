@@ -121,8 +121,16 @@ class TestOutput extends EventEmitter implements StdioOutputStream {
 
 class TestProcessHooks implements SytuiProcessHooks {
   readonly #listeners = new Map<SytuiProcessSignal, Set<() => void>>();
+  readonly #failureSignal: SytuiProcessSignal | undefined;
+  readonly #failure: Error;
+
+  constructor(failureSignal?: SytuiProcessSignal, failure = new Error("process hook failed")) {
+    this.#failureSignal = failureSignal;
+    this.#failure = failure;
+  }
 
   on(signal: SytuiProcessSignal, listener: () => void): this {
+    if (signal === this.#failureSignal) throw this.#failure;
     const listeners = this.#listeners.get(signal) ?? new Set<() => void>();
     listeners.add(listener);
     this.#listeners.set(signal, listeners);
@@ -747,6 +755,39 @@ describe("sytui public facade", () => {
     expect(processHooks.listenerCount("SIGINT")).toBe(0);
     expect(processHooks.listenerCount("SIGTERM")).toBe(0);
     expect(input.rawCalls).toEqual([true, false]);
+  });
+
+  it("disposes an app when process signal setup fails before it starts", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const registrationError = new Error("signal registration failed");
+    const processHooks = new TestProcessHooks("SIGTERM", registrationError);
+    let unsubscribeCalls = 0;
+    let disposeCalls = 0;
+    const source: AppSource<null> = {
+      getSnapshot: () => null,
+      render: () => <text>setup failure</text>,
+      subscribe: () => () => {
+        unsubscribeCalls += 1;
+      },
+      dispose: () => {
+        disposeCalls += 1;
+      },
+    };
+
+    await expect(
+      runSytuiApp({
+        ...appOptions(input, output),
+        interrupts: { process: processHooks },
+        source,
+      }),
+    ).rejects.toBe(registrationError);
+
+    expect(processHooks.listenerCount("SIGINT")).toBe(0);
+    expect(processHooks.listenerCount("SIGTERM")).toBe(0);
+    expect(unsubscribeCalls).toBe(1);
+    expect(disposeCalls).toBe(1);
+    expect(input.rawCalls).toEqual([]);
   });
 
   it("does not install process handlers when interrupt handling is opted out", async () => {

@@ -270,11 +270,15 @@ export async function runSytuiApp<State>(
   options: SytuiAppOptions<State>,
 ): Promise<TerminalAppRunReceipt> {
   const app = createSytuiApp(options);
-  const removeSignals = installInterruptHandlers(app, options.interrupts);
+  let removeSignals: (() => void) | null = null;
   try {
+    removeSignals = installInterruptHandlers(app, options.interrupts);
     return await app.run();
+  } catch (cause: unknown) {
+    if (removeSignals === null) await app.dispose();
+    throw cause;
   } finally {
-    removeSignals();
+    removeSignals?.();
   }
 }
 

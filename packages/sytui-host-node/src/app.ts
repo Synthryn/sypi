@@ -270,6 +270,7 @@ export class TerminalApp {
     this.#lifecycleGeneration += 1;
     this.#closeReason = reason;
     if (!preserveFailureState) this.#state = "closing";
+    this.rejectDeferredInputRender(this.invalidState("requestRender", this.#state));
     // Close the host immediately so pending reads can be cancelled, then wait
     // for the app queue to settle before reporting teardown complete. Without
     // this join, a source-triggered repaint can outlive the terminal handle
