@@ -286,7 +286,7 @@ function treeSemantics(
     role: "tree",
     name: source?.name ?? label,
     value: source?.value ?? `${String(visibleCount)} visible items`,
-    state: { ...source?.state, disabled },
+    ...(disabled ? { state: { ...source?.state, disabled: true } } : {}),
   };
 }
 
