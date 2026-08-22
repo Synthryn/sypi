@@ -360,6 +360,7 @@ function spliceLocalBoundaries(
 }
 
 function graphemeBoundaries(value: string): readonly number[] {
+  if (isIndependentAscii(value)) return asciiBoundaries(value.length);
   const segmentation = segmentUnicode({ text: value });
   if (!segmentation.ok) {
     throw new ControllerInputError("text could not be segmented into grapheme boundaries");
@@ -372,6 +373,12 @@ function graphemeBoundaries(value: string): readonly number[] {
     }
   }
   if (boundaries[boundaries.length - 1] !== value.length) boundaries.push(value.length);
+  return Object.freeze(boundaries);
+}
+
+function asciiBoundaries(length: number): readonly number[] {
+  const boundaries: number[] = [];
+  for (let index = 0; index <= length; index += 1) boundaries.push(index);
   return Object.freeze(boundaries);
 }
 

@@ -43,6 +43,15 @@ function insert(controller: TextInputController, text: string): void {
 }
 
 describe("TextInputController long-value editing budget", () => {
+  it("skips Unicode segmentation for an independent ASCII value", () => {
+    segmentation.calls = 0;
+    const value = "x".repeat(65_000);
+    const controller = new TextInputController({ value, maxLength: 65_536 });
+
+    expect(controller.snapshot.cursor).toBe(value.length);
+    expect(segmentation.calls).toBe(0);
+  });
+
   it("reuses cached boundaries for long-value cursor navigation", () => {
     const value = "😀".repeat(16_384);
     const controller = new TextInputController({ value });
@@ -86,7 +95,7 @@ describe("TextInputController long-value editing budget", () => {
 
     expect(controller.snapshot.value).toBe("😀".repeat(16_384));
     expect(controller.snapshot.cursor).toBe(0);
-    expect(segmentation.calls).toBe(edits * 2);
+    expect(segmentation.calls).toBe(edits + 1);
     expect(segmentation.maximumInputLength).toBeLessThanOrEqual(8);
   });
 
