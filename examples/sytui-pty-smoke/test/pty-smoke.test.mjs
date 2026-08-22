@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
@@ -14,11 +15,38 @@ const SCENARIOS = Object.freeze([
   Object.freeze({ name: "q", input: "q", mode: "q" }),
   Object.freeze({ name: "Ctrl-C", input: "\u0003", mode: "ctrl-c" }),
   Object.freeze({ name: "EOF", input: "\u0004", mode: "eof" }),
+  Object.freeze({
+    name: "split-byte arrow input",
+    inputChunks: ["\u001b", "[", "A"],
+    mode: "split",
+  }),
+  Object.freeze({
+    name: "split-byte probe reply",
+    inputChunks: ["\u001b", "]1;ok", "\u0007"],
+    mode: "probe",
+  }),
+  Object.freeze({ name: "Ctrl-Z teardown", input: "\u001a", mode: "suspend" }),
 ]);
 
 const nodePty = await loadNodePty();
 const primitive = nodePty === null ? detectPtyPrimitive() : "node-pty";
 const skipReason = primitive === null ? unsupportedReason() : undefined;
+
+test("declares local PTY capability observations without release claims", () => {
+  const matrix = JSON.parse(readFileSync(join(EXAMPLE_ROOT, "route-capabilities.json"), "utf8"));
+  assert.equal(matrix.schemaVersion, 1);
+  assert.equal(matrix.route.observed, true);
+  assert.equal(matrix.route.physicalRouteClaim, false);
+  assert.equal(matrix.route.releaseAdmission, "not-admitted");
+  assert.deepEqual(
+    matrix.capabilities.map((capability) => capability.state),
+    Array.from({ length: matrix.capabilities.length }, () => "observed"),
+  );
+  assert.deepEqual(
+    matrix.unobservedRoutes.map((route) => [route.state, route.physicalRouteClaim]),
+    Array.from({ length: matrix.unobservedRoutes.length }, () => ["unknown", false]),
+  );
+});
 
 for (const scenario of SCENARIOS) {
   test(
@@ -132,7 +160,7 @@ function runWithNodePty(module, scenario) {
         terminal.write("\r");
         setTimeout(() => {
           phase = "exit";
-          terminal.write(scenario.input);
+          writeScenarioInput(terminal, scenario);
         }, 25);
       }
     });
@@ -168,10 +196,10 @@ function runWithScript(scenario) {
     });
     let stdout = "";
     let stderr = "";
-    const timers = [
-      setTimeout(() => writeInput(child, "\r"), 450),
-      setTimeout(() => writeInput(child, scenario.input), 900),
-    ];
+    const timers = [setTimeout(() => writeInput(child, "\r"), 450)];
+    for (const [index, chunk] of scenarioChunks(scenario).entries()) {
+      timers.push(setTimeout(() => writeInput(child, chunk), 900 + index * 25));
+    }
     const settle = once((result) => {
       clearPtyTimers([timeout, ...timers]);
       completePtyPromise(resolve, { ...result, stderr, stdout });
@@ -221,13 +249,16 @@ function writeInput(child, input) {
 }
 
 function expectScript(scenario) {
+  const inputCommands = scenarioChunks(scenario).map(
+    (chunk, index) => `after ${900 + index * 25} {send -- "${expectInput(chunk)}"}`,
+  );
   return [
     "set timeout 7",
     "log_user 1",
     `spawn sh -c ${tclWord(ptyShellCommand(scenario.mode))}`,
     "after 300 {stty rows 8 columns 40}",
     'after 600 {send -- "\\r"}',
-    `after 900 {send -- "${expectInput(scenario.input)}"}`,
+    ...inputCommands,
     "expect eof",
     "set status [wait]",
     "exit [lindex $status 3]",
@@ -237,6 +268,9 @@ function expectScript(scenario) {
 function expectInput(input) {
   if (input === "\u0003") return "\\003";
   if (input === "\u0004") return "\\004";
+  if (input === "\u0007") return "\\007";
+  if (input === "\u001a") return "\\032";
+  if (input === "\u001b") return "\\033";
   return input;
 }
 
@@ -249,6 +283,14 @@ function ptyShellCommand(mode) {
 
 function stripTerminalBytes(value) {
   return value.replaceAll(ANSI_CSI, "").replaceAll("\r", "");
+}
+
+function scenarioChunks(scenario) {
+  return scenario.inputChunks ?? [scenario.input];
+}
+
+function writeScenarioInput(terminal, scenario) {
+  for (const chunk of scenarioChunks(scenario)) terminal.write(chunk);
 }
 
 function tclWord(value) {

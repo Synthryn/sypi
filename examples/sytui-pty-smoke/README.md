@@ -10,6 +10,10 @@ The smoke verifies all of the boundaries that an in-memory stream test cannot:
 - `Enter` reaches a public action binding;
 - a PTY resize reaches the source through the public interaction surface;
 - `q`, raw Ctrl-C, and canonical-mode EOF all finish the run; and
+- split-byte arrow input and a split-byte OSC probe reply survive PTY
+  boundaries; and
+- a Ctrl-Z close path exercises suspend-like teardown without stopping the
+  worker process; and
 - each exit path restores the alternate screen, cursor, mouse, and bracketed
   paste modes while the app's close operation remains idempotent.
 
@@ -32,6 +36,14 @@ On non-POSIX hosts, or POSIX hosts without a usable PTY primitive, the test
 reports a clear skip rather than pretending that pipes are a PTY. A skipped
 test is not evidence of terminal compatibility; CI should provide `node-pty`,
 `expect`, or `script` for the full smoke.
+
+`route-capabilities.json` records local observations as test evidence only. It
+deliberately sets `physicalRouteClaim` to `false` and `releaseAdmission` to
+`not-admitted`: the release route matrix still requires a separately trusted
+receipt. Windows/ConPTY, tmux, Zellij, GNU Screen, SSH, and proxied-stdio
+routes remain unknown until workers for those routes provide evidence. The
+redirected and `TERM=dumb` floors are covered by host tests and do not imply an
+interactive route.
 
 The package is private incubation material. It has no SyPi runtime dependency
 and is not a public compatibility promise.

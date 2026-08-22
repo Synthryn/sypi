@@ -164,6 +164,27 @@ describe("SyTUI stdio terminal boundary", () => {
     expect(output.listenerCount("resize")).toBe(0);
   });
 
+  it("preserves split input chunks in order across the PTY stream boundary", async () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const handle = createStdioTerminalHandle({ input, output, rawMode: false });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    const firstRead = handle.read();
+    input.emit("data", Uint8Array.of(0x1b));
+    await expect(firstRead).resolves.toEqual({ outcome: "input", input: Uint8Array.of(0x1b) });
+
+    const secondRead = handle.read();
+    input.emit("data", Uint8Array.of(0x5b));
+    await expect(secondRead).resolves.toEqual({ outcome: "input", input: Uint8Array.of(0x5b) });
+
+    const thirdRead = handle.read();
+    input.emit("data", Uint8Array.of(0x41));
+    await expect(thirdRead).resolves.toEqual({ outcome: "input", input: Uint8Array.of(0x41) });
+
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+  });
+
   it("reads resize dimensions from a proxied output without installing a global listener", async () => {
     const input = new FakeInput();
     const target = new FakeOutput();
@@ -316,6 +337,26 @@ describe("SyTUI stdio terminal boundary", () => {
     expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
     expect(output.writes).toEqual([]);
     expect(input.rawCalls).toEqual([]);
+  });
+
+  it("fails closed for a proxied redirected output", () => {
+    const input = new FakeInput();
+    const target = new FakeOutput();
+    target.isTTY = false;
+    const output = new Proxy(target, {
+      get: (value, property, receiver): unknown => Reflect.get(value, property, receiver),
+    });
+    const handle = createStdioTerminalHandle({
+      input,
+      output,
+      modes: { alternateScreen: true, bracketedPaste: true, cursor: true, mouse: true },
+      rawMode: true,
+    });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    expect(target.writes).toEqual([]);
+    expect(input.rawCalls).toEqual([]);
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
   });
 
   it("fails closed for redirected input even when output is a TTY", () => {
@@ -530,6 +571,27 @@ describe("SyTUI stdio terminal boundary", () => {
     });
     expect(pendingHandle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
     expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+  });
+
+  it("restores owned modes when a PTY closes like a suspend or detach", async () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const handle = createStdioTerminalHandle({
+      input,
+      output,
+      modes: { alternateScreen: true, bracketedPaste: true, cursor: true, mouse: true },
+    });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    const pendingRead = handle.read();
+    input.emit("close");
+    await expect(pendingRead).resolves.toEqual({ outcome: "eof" });
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    expect(input.rawCalls).toEqual([true, false]);
+    expect(output.writes).toEqual([
+      textBytes("\u001b[?1049h\u001b[?25l\u001b[?1002h\u001b[?1006h\u001b[?2004h"),
+      textBytes("\u001b[?2004l\u001b[?1006l\u001b[?1002l\u001b[?25h\u001b[?1049l"),
+    ]);
   });
 
   it("drops injected reads after cleanup has started", async () => {

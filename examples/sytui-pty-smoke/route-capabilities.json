@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "matrixRevision": "sytui.pty-smoke:0.2",
+  "route": {
+    "id": "local-posix-pty",
+    "topology": ["application", "posix-pty", "pty-peer"],
+    "observed": true,
+    "physicalRouteClaim": false,
+    "releaseAdmission": "not-admitted",
+    "evidence": "local PTY smoke test output"
+  },
+  "capabilities": [
+    {
+      "id": "split-byte-input",
+      "state": "observed",
+      "evidence": "split-byte arrow input scenario"
+    },
+    {
+      "id": "probe-reply",
+      "state": "observed",
+      "evidence": "split-byte OSC reply scenario"
+    },
+    {
+      "id": "resize",
+      "state": "observed",
+      "evidence": "PTY resize from 80x24 to 40x8"
+    },
+    {
+      "id": "q-teardown",
+      "state": "observed",
+      "evidence": "q scenario restores owned modes"
+    },
+    {
+      "id": "ctrl-c-teardown",
+      "state": "observed",
+      "evidence": "Ctrl-C scenario restores owned modes"
+    },
+    {
+      "id": "eof-teardown",
+      "state": "observed",
+      "evidence": "canonical EOF scenario restores owned modes"
+    },
+    {
+      "id": "suspend-like-teardown",
+      "state": "observed",
+      "evidence": "Ctrl-Z close scenario restores owned modes"
+    }
+  ],
+  "unobservedRoutes": [
+    {
+      "id": "windows-conpty",
+      "state": "unknown",
+      "physicalRouteClaim": false,
+      "nextCommand": "run the PTY smoke on a Windows ConPTY worker"
+    },
+    {
+      "id": "tmux",
+      "state": "unknown",
+      "physicalRouteClaim": false,
+      "nextCommand": "run the PTY smoke inside a tmux PTY worker"
+    },
+    {
+      "id": "zellij",
+      "state": "unknown",
+      "physicalRouteClaim": false,
+      "nextCommand": "run the PTY smoke inside a Zellij PTY worker"
+    },
+    {
+      "id": "screen",
+      "state": "unknown",
+      "physicalRouteClaim": false,
+      "nextCommand": "run the PTY smoke inside a GNU Screen PTY worker"
+    },
+    {
+      "id": "ssh",
+      "state": "unknown",
+      "physicalRouteClaim": false,
+      "nextCommand": "run the PTY smoke through an isolated SSH worker"
+    },
+    {
+      "id": "proxied-stdio",
+      "state": "unknown",
+      "physicalRouteClaim": false,
+      "nextCommand": "run redirected and proxied stdio on a dedicated host worker"
+    }
+  ]
+}

@@ -17,6 +17,29 @@ import { createPlatformRouteEvidence, selectPlatformProfile } from "../src/platf
 
 const HASH = "a".repeat(64);
 
+const ROUTE_CAPABILITY_DECLARATIONS = [
+  {
+    route: "direct",
+    term: "xterm-256color",
+    modes: { alternateScreen: true, bracketedPaste: true, cursor: true, mouse: true },
+  },
+  {
+    route: "tmux",
+    term: "xterm-256color",
+    modes: { alternateScreen: true, bracketedPaste: false, cursor: true, mouse: false },
+  },
+  {
+    route: "ssh",
+    term: "xterm-256color",
+    modes: { alternateScreen: true, bracketedPaste: false, cursor: true, mouse: false },
+  },
+  {
+    route: "pipe",
+    term: "xterm-256color",
+    modes: { alternateScreen: false, bracketedPaste: false, cursor: false, mouse: false },
+  },
+] as const;
+
 function route(kind: "conpty" | "terminal" = "terminal"): RouteEvidence {
   return {
     routeId: "route-1",
@@ -368,6 +391,49 @@ describe("SyTUI platform adapters", () => {
       kind: "terminal",
       name: "pipe",
     });
+  });
+
+  it("keeps the declared mode floor aligned with each route profile", () => {
+    for (const declaration of ROUTE_CAPABILITY_DECLARATIONS) {
+      const selected = selectPlatformProfile({
+        inputIsTTY: declaration.route !== "pipe",
+        noColor: false,
+        outputIsTTY: declaration.route !== "pipe",
+        platform: "linux",
+        rawModeAvailable: declaration.route !== "pipe",
+        route: declaration.route,
+        term: declaration.term,
+      });
+
+      expect(selected.modes).toEqual(declaration.modes);
+      expect(selected.rawMode).toBe(declaration.route !== "pipe");
+    }
+  });
+
+  it("preserves redirected and TERM=dumb fallbacks despite optimistic route hints", () => {
+    const base = {
+      inputIsTTY: true,
+      noColor: false,
+      outputIsTTY: true,
+      platform: "linux",
+      rawModeAvailable: true,
+      capabilities: { bracketedPaste: true, cursor: true, mouse: true },
+      term: "xterm-256color",
+    } as const;
+
+    for (const input of [
+      { ...base, inputIsTTY: false, route: "ssh" as const },
+      { ...base, outputIsTTY: false, route: "tmux" as const },
+      { ...base, route: "ssh" as const, term: "dumb" },
+      { ...base, route: "tmux" as const, term: "DuMb" },
+    ]) {
+      expect(selectPlatformProfile(input)).toMatchObject({
+        kind: "plain",
+        route: input.route,
+        rawMode: false,
+        modes: { alternateScreen: false, bracketedPaste: false, cursor: false, mouse: false },
+      });
+    }
   });
 
   it("requires an explicit mode witness before enabling optional controls on a peer route", () => {

@@ -32,7 +32,7 @@ interface SmokeSource extends AppSource<SmokeState> {
   recordResize(columns: number, rows: number): void;
 }
 
-type SmokeExitMode = "q" | "ctrl-c" | "eof";
+type SmokeExitMode = "q" | "ctrl-c" | "eof" | "probe" | "split" | "suspend";
 
 /**
  * A deliberately small application used only by the external PTY harness.
@@ -123,9 +123,18 @@ export async function runSmokeApp(mode: SmokeExitMode = readExitMode()): Promise
     actions,
     advanced: {
       onRead: (receipt: SytuiInputReadReceipt): void => {
-        if (!receipt.events.some(isQuitEvent)) return;
-        const closeOperation = app?.close();
-        if (closeOperation !== undefined) void closeOperation.catch(() => undefined);
+        const event = receipt.events.find(
+          (candidate) =>
+            isQuitEvent(candidate) ||
+            (mode === "probe" && isProbeReply(candidate)) ||
+            (mode === "split" && isSplitKey(candidate)) ||
+            (mode === "suspend" && isSuspendKey(candidate)),
+        );
+        if (event === undefined) return;
+        setTimeout(() => {
+          const closeOperation = app?.close();
+          if (closeOperation !== undefined) void closeOperation.catch(() => undefined);
+        }, 0);
       },
       ...(mode === "eof" ? { rawMode: false } : {}),
     },
@@ -167,7 +176,22 @@ function readExitMode(): SmokeExitMode {
   const argument = processLike.process?.argv?.[2];
   if (argument === "--ctrl-c") return "ctrl-c";
   if (argument === "--eof") return "eof";
+  if (argument === "--probe") return "probe";
+  if (argument === "--split") return "split";
+  if (argument === "--suspend") return "suspend";
   return "q";
+}
+
+function isProbeReply(event: SytuiInputEvent): boolean {
+  return event.type === "reply" && event.kind === "osc" && event.command === "1";
+}
+
+function isSplitKey(event: SytuiInputEvent): boolean {
+  return event.type === "key" && event.key === "up";
+}
+
+function isSuspendKey(event: SytuiInputEvent): boolean {
+  return event.type === "key" && event.key === "z" && event.modifiers.includes("ctrl");
 }
 
 await runSmokeApp();

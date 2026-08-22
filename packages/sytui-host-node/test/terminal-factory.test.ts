@@ -506,6 +506,34 @@ describe("terminal app factory", () => {
     });
   });
 
+  it("keeps a proxied redirected stream on the plain route", () => {
+    const input = new FactoryInput();
+    const target = new FactoryOutput();
+    target.isTTY = false;
+    const output = new Proxy(target, {
+      get: (value, property, receiver): unknown =>
+        Reflect.get(value, property, receiver) as unknown,
+    });
+    const runtime = createNodeTerminalApp({
+      ...factoryOptions(input, output),
+      environment: {
+        inputIsTTY: true,
+        noColor: false,
+        outputIsTTY: false,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+    });
+
+    expect(runtime.selection).toMatchObject({
+      kind: "plain",
+      rawMode: false,
+      modes: { alternateScreen: false, bracketedPaste: false, cursor: false, mouse: false },
+    });
+    runtime.app.dispose();
+  });
+
   it("keeps a supported ConPTY route aligned with its adapter", async () => {
     const runtime = createNodeTerminalApp({
       ...factoryOptions(new FactoryInput(), new FactoryOutput()),
