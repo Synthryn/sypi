@@ -38,6 +38,7 @@ describe("named TypeScript performance measurements", () => {
       expect(measurement.p95Micros).toBeGreaterThanOrEqual(measurement.p50Micros);
       expect(measurement.p99Micros).toBeGreaterThanOrEqual(measurement.p95Micros);
       expect(measurement.maxMicros).toBeGreaterThanOrEqual(measurement.p99Micros);
+      expect(measurement.thresholdOutcome).toBe("within-threshold");
       expect(measurement.cpuMicros).toBe(0);
       expect(measurement.rssBytes).toBe(0);
     }
@@ -53,6 +54,28 @@ describe("named TypeScript performance measurements", () => {
     expect(report.measurements).toHaveLength(1);
     expect(report.measurements[0]?.correctnessHash).toMatch(/^[a-f0-9]{64}$/u);
   }, 30_000);
+
+  it("surfaces an over-threshold sample without turning diagnostics green", async () => {
+    let now = 0;
+    const report = await runNamedPerformanceBenchmarks({
+      nowMicros: () => {
+        now += 1_000;
+        return now;
+      },
+      sampleResources: false,
+      samples: 1,
+      warmup: 0,
+      workloads: ["idle"],
+    });
+    const measurement = report.measurements[0];
+
+    expect(report.thresholdsEnforced).toBe(false);
+    expect(measurement).toMatchObject({
+      p95Micros: 1_000,
+      threshold: { p95Micros: 500 },
+      thresholdOutcome: "over-threshold",
+    });
+  });
 
   it("proves bounded parser remainder and partial writer progress", async () => {
     const options = {

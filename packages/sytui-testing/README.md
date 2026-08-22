@@ -53,6 +53,13 @@ and `lazySourceAccess: "materialized-range"`; source access counts prove that
 the 10,000 logical rows are not eagerly materialized. Timing and memory remain
 diagnostic rather than release gates.
 
+The named TypeScript workload matrix also records whether each sample is within
+its initial p95/queue-shape comparison threshold. An `over-threshold` result is
+visible diagnostic evidence, not a release failure: `thresholdsEnforced` stays
+false until a dedicated host supplies the physical timing evidence required by
+the roadmap. This prevents a slow local run from being reported as an
+unqualified green performance gate.
+
 P3-08 adds bounded diagnostics without adding terminal ownership. `minimizeScenario`
 uses a deterministic failure predicate and a hard evaluation/pass budget to
 remove events while preserving the predicate. `serializeReplayArtifact` and

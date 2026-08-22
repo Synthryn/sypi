@@ -29,6 +29,8 @@ export interface NamedPerformanceThreshold {
   readonly queuePeak?: number;
 }
 
+export type NamedPerformanceThresholdOutcome = "within-threshold" | "over-threshold";
+
 /**
  * Initial product targets from the TypeScript performance section. They are
  * reported for comparison only; local machines do not enforce these values.
@@ -89,6 +91,8 @@ export interface NamedPerformanceMeasurement {
   readonly metrics: NamedPerformanceMetrics;
   readonly correctnessHash: string;
   readonly threshold: NamedPerformanceThreshold;
+  /** Diagnostic comparison only; it never makes this report a release gate. */
+  readonly thresholdOutcome: NamedPerformanceThresholdOutcome;
 }
 
 export interface NamedPerformanceReport {
@@ -227,6 +231,11 @@ async function measureWorkload(
     rssBytes,
     samplesMicros: samplesValue,
     threshold: NAMED_PERFORMANCE_THRESHOLDS[workloadId],
+    thresholdOutcome: thresholdOutcome(
+      NAMED_PERFORMANCE_THRESHOLDS[workloadId],
+      percentile(samplesValue, 0.95),
+      queuePeak,
+    ),
     variant,
     workloadId,
   });
@@ -559,6 +568,20 @@ function percentile(values: readonly number[], ratio: number): number {
   if (ordered.length === 0) return 0;
   const index = Math.min(ordered.length - 1, Math.max(0, Math.ceil(ordered.length * ratio) - 1));
   return ordered[index] ?? 0;
+}
+
+function thresholdOutcome(
+  threshold: NamedPerformanceThreshold,
+  p95Micros: number,
+  queuePeak: number,
+): NamedPerformanceThresholdOutcome {
+  if (threshold.p95Micros !== undefined && p95Micros > threshold.p95Micros) {
+    return "over-threshold";
+  }
+  if (threshold.queuePeak !== undefined && queuePeak > threshold.queuePeak) {
+    return "over-threshold";
+  }
+  return "within-threshold";
 }
 
 function hashJson(value: JsonValue): string {

@@ -117,6 +117,7 @@ export type {
   NamedPerformanceOptions,
   NamedPerformanceReport,
   NamedPerformanceThreshold,
+  NamedPerformanceThresholdOutcome,
   NamedPerformanceWorkload,
 } from "./performance-budgets.ts";
 export {
