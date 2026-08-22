@@ -131,6 +131,7 @@ export interface UIStyle extends UIStylePatch {
 export type UISemanticRole =
   | "application"
   | "button"
+  | "checkbox"
   | "chart"
   | "dialog"
   | "document"

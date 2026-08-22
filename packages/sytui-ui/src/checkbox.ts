@@ -67,7 +67,7 @@ export const Checkbox = (props: CheckboxProps): UIElement => {
           ...(description === undefined ? {} : { description }),
           state: { ...rest.semantics?.state, checked, disabled: unavailable },
         },
-        "button",
+        "checkbox",
         label,
       ),
       bindings:

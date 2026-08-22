@@ -176,6 +176,17 @@ describe("SyTUI native JSX runtime", () => {
     });
   });
 
+  it("preserves checkbox semantics and state at the JSX boundary", () => {
+    const checkbox = jsx(Text, {
+      text: "[x] Use cache",
+      semantics: { role: "checkbox", state: { checked: true, disabled: true } },
+    });
+
+    expect(checkbox.props).toMatchObject({
+      semantics: { role: "checkbox", state: { checked: true, disabled: true } },
+    });
+  });
+
   it("projects named semantic props into a validated SceneSnapshot", () => {
     const result = projectElement(
       jsxs(View, {
