@@ -173,4 +173,46 @@ describe("TextInputController editor movement and history", () => {
       selectionEnd: "first".length,
     });
   });
+
+  it("does not publish a revision for no-op editing commands", () => {
+    const controller = new TextInputController({ value: "done" });
+    command(controller, "input.focus");
+    const initial = controller.snapshot;
+
+    expect(controller.dispatch({ kind: "keyboard", key: "ArrowRight" })).toMatchObject({
+      ok: true,
+      value: { changed: false },
+    });
+    expect(controller.snapshot).toBe(initial);
+
+    command(controller, "input.select-all");
+    const selected = controller.snapshot;
+    expect(controller.dispatch({ kind: "command", commandId: "input.select-all" })).toMatchObject({
+      ok: true,
+      value: { changed: false },
+    });
+    expect(controller.snapshot).toBe(selected);
+
+    command(controller, "input.clear-selection");
+    const cleared = controller.snapshot;
+    expect(
+      controller.dispatch({ kind: "command", commandId: "input.clear-selection" }),
+    ).toMatchObject({
+      ok: true,
+      value: { changed: false },
+    });
+    expect(controller.snapshot).toBe(cleared);
+  });
+
+  it("does not split a CRLF grapheme at a line deletion boundary", () => {
+    const controller = new TextInputController({ value: "a\r\nb" });
+    command(controller, "input.document-home");
+    command(controller, "input.delete-line-forward");
+
+    expect(controller.snapshot.value).toBe("\r\nb");
+    expect(controller.snapshot.cursor).toBe(0);
+
+    command(controller, "input.delete-forward");
+    expect(controller.snapshot.value).toBe("b");
+  });
 });

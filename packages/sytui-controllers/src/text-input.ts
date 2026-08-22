@@ -422,6 +422,11 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
         }
       }
     }
+    start = floorBoundary(boundaries, start);
+    end =
+      kind === "delete-line-forward"
+        ? floorBoundary(boundaries, end)
+        : ceilingBoundary(boundaries, end);
     if (start === end) return success(this.snapshot);
     this.pushUndo();
     const nextValue = `${value.slice(0, start)}${value.slice(end)}`;
@@ -641,11 +646,11 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
       current.selectionStart === next.selectionStart &&
       current.selectionEnd === next.selectionEnd &&
       current.focused === next.focused &&
-      current.caret === next.caret &&
-      current.viewport === next.viewport &&
+      sameCaret(current.caret, next.caret) &&
+      sameViewport(current.viewport, next.viewport) &&
       current.canUndo === next.canUndo &&
       current.canRedo === next.canRedo &&
-      current.composition === next.composition
+      sameComposition(current.composition, next.composition)
     ) {
       return success(current);
     }
@@ -682,6 +687,36 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
       inserted.length,
     );
   }
+}
+
+function floorBoundary(boundaries: readonly number[], cursor: number): number {
+  const ceiling = cursorBoundary(boundaries, cursor);
+  return ceiling === cursor ? cursor : previousBoundary(boundaries, ceiling);
+}
+
+function ceilingBoundary(boundaries: readonly number[], cursor: number): number {
+  return cursorBoundary(boundaries, cursor);
+}
+
+function sameCaret(left: TextInputCaret, right: TextInputCaret): boolean {
+  return left.line === right.line && left.column === right.column;
+}
+
+function sameViewport(left: TextInputViewport, right: TextInputViewport): boolean {
+  return (
+    left.topLine === right.topLine &&
+    left.leftColumn === right.leftColumn &&
+    left.width === right.width &&
+    left.height === right.height
+  );
+}
+
+function sameComposition(
+  left: TextInputComposition | null,
+  right: TextInputComposition | null,
+): boolean {
+  if (left === null || right === null) return left === right;
+  return left.start === right.start && left.end === right.end && left.text === right.text;
 }
 
 function validateViewportSize(size: TextInputViewportSize): void {
