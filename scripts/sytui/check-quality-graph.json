@@ -1,6 +1,6 @@
 {
   "runtime": {
-    "sytui": ["@sytui/controllers", "@sytui/host-node", "@sytui/jsx"],
+    "sytui": ["@sytui/controllers", "@sytui/host-node", "@sytui/jsx", "@sytui/ui"],
     "sytui-controllers": ["@sytui/core", "@sytui/spec"],
     "sytui-core": ["@sytui/spec"],
     "sytui-extension-host": ["@sytui/core", "@sytui/extension-sdk", "@sytui/spec"],
