@@ -170,7 +170,8 @@ function renderSections(
   const admissionCount = boundedArrayLength(sections, remaining);
   for (let index = 0; index < admissionCount; index += 1) {
     const section = sections[index];
-    if (budget.sections >= options.limits.sections || ancestors.has(section)) break;
+    if (budget.sections >= options.limits.sections) break;
+    if (ancestors.has(section)) continue;
     budget.sections += 1;
     rendered.push(renderSection(section, options, budget, depth, ancestors));
   }

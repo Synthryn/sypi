@@ -124,6 +124,25 @@ describe("@sytui/ui Inspector", () => {
     expect(inspector.children.length).toBeLessThan(32);
   });
 
+  it("skips cyclic sections without hiding later siblings", () => {
+    const cyclic = {
+      id: "cyclic",
+      label: "cyclic",
+      sections: [] as InspectorSection[],
+    };
+    cyclic.sections.push(cyclic, {
+      id: "sibling",
+      label: "sibling",
+      items: [{ id: "value", label: "value", value: "visible" }],
+    });
+
+    const inspector = Inspector({ sections: [cyclic] });
+    const scene = projectUi(inspector);
+
+    expect(scene.nodes.some((node) => node.semantics?.name === "sibling")).toBe(true);
+    expect(scene.nodes.some((node) => node.semantics?.value === "visible")).toBe(true);
+  });
+
   it("keeps every supported viewport bounded while preserving the value semantic", () => {
     for (const columns of [20, 40, 80, 120]) {
       const inspector = Inspector({
