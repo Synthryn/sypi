@@ -86,7 +86,7 @@ test("documents the current incubation-alpha contract", () => {
   });
   assert.deepEqual(metadata.contract, {
     id: "sytui.core",
-    revision: "0.3",
+    revision: "0.4",
     migrationKey: "contract-major-minor",
   });
   assert.deepEqual(Object.keys(metadata.channels), ["incubation-alpha"]);

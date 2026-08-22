@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import {
   ADAPTER_FIXTURE_CORPUS,
   createAdapterManifest,
@@ -18,6 +20,11 @@ import {
 
 export const THIRD_PARTY_PACKAGE_ID = "example/sytui-third-party-headless" as const;
 export const THIRD_PARTY_ADAPTER_ID = "third-party-headless" as const;
+export const THIRD_PARTY_ARTIFACT_PAYLOAD =
+  "example/sytui-third-party-headless\u00000.1.0\u0000sytui.core:0.4\u0000third-party-headless:0.1" as const;
+export const THIRD_PARTY_ARTIFACT_DIGEST = createHash("sha256")
+  .update(THIRD_PARTY_ARTIFACT_PAYLOAD, "utf8")
+  .digest("hex");
 
 export interface HeadlessState {
   readonly selected: boolean;
@@ -63,7 +70,7 @@ const FIXTURE_IDS = Object.freeze(ADAPTER_FIXTURE_CORPUS.map((fixture) => fixtur
 const MANIFEST = createAdapterManifest({
   adapterId: THIRD_PARTY_ADAPTER_ID,
   adapterRevision: "0.1",
-  artifactDigest: "a".repeat(64),
+  artifactDigest: THIRD_PARTY_ARTIFACT_DIGEST,
   artifactVersion: "0.1.0",
   fixtureIds: FIXTURE_IDS,
   keyboardPointerParity: true,

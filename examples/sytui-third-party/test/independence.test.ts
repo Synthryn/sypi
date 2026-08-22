@@ -7,6 +7,7 @@ import {
   createThirdPartyTerminalApp,
   createHeadlessLibrary,
   THIRD_PARTY_ADAPTER_ID,
+  THIRD_PARTY_ARTIFACT_DIGEST,
   THIRD_PARTY_PACKAGE_ID,
 } from "../src/index.ts";
 
@@ -153,7 +154,11 @@ describe("third-party headless example", () => {
   });
 
   it("keeps the packed manifest closed and the package free of SyPi metadata", () => {
-    expect(validateAdapterManifest(manifestFile)).toMatchObject({ ok: true });
+    expect(
+      validateAdapterManifest(manifestFile, {
+        expectedArtifactDigest: THIRD_PARTY_ARTIFACT_DIGEST,
+      }),
+    ).toMatchObject({ ok: true });
     expect(JSON.stringify(packageFile).toLowerCase()).not.toContain("sypi");
     expect(JSON.stringify(manifestFile).toLowerCase()).not.toContain("sypi");
   });

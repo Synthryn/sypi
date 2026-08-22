@@ -1,7 +1,7 @@
 {
   "adapterId": "third-party-headless",
   "adapterRevision": "0.1",
-  "artifactDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "artifactDigest": "47d1e22fa00b3fd5ab57d951a6a0bfaa2600ee34b1991dbf45bb169ea5a569ba",
   "artifactVersion": "0.1.0",
   "contractId": "sytui.core",
   "contractRevision": "0.4",
@@ -14,5 +14,5 @@
   "peerRange": null,
   "publicImports": ["@sytui/testing", "@sytui/ui", "sytui"],
   "supportLabel": "supported",
-  "manifestDigest": "df334acd2cc6950875fefb4032ae790011bbb91f1702db4b5d03bc1bb3c2d15a"
+  "manifestDigest": "be083389315b238aa52bcdbe065fae46341dbf9c403e75026bfccda6e7b92b7c"
 }
