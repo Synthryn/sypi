@@ -21,6 +21,12 @@ const localRuntimePackages = Object.freeze([
   "sytui-ui",
   "sytui",
 ]);
+const localToolPackages = Object.freeze([
+  "node_modules/typescript",
+  "node_modules/@types/node",
+  "node_modules/undici-types",
+  `node_modules/@typescript/typescript-${process.platform}-${process.arch}`,
+]);
 
 test("compiled starter subpath exports the deterministic generator", async () => {
   const starter = await import("sytui/starter");
@@ -92,6 +98,54 @@ test("generated app builds and imports in a clean temporary directory", async ()
   }
 });
 
+test("generated app follows the documented offline packed-package runbook", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sytui-starter-packed-"));
+  const packDirectory = join(root, "packs");
+  const cacheDirectory = join(root, "npm-cache");
+  await mkdir(packDirectory);
+  await mkdir(cacheDirectory);
+  try {
+    const destination = join(root, "packed-app");
+    const starter = await import("sytui/starter");
+    starter.generateSytuiStarter({ directory: destination, name: "packed-app" });
+    const readme = await readFile(join(destination, "README.md"), "utf8");
+    assert.match(readme, /npm install --offline --ignore-scripts/u);
+    assert.match(readme, /--package-lock=false --no-save "\$PACK_DIR"\/sytui-\*\.tgz/u);
+    assert.match(readme, /npm --prefix "\$SYPI_ROOT\/packages\/\$package" run build --silent/u);
+    assert.doesNotMatch(readme, /^npm install$/mu);
+
+    await buildLocalRuntimePackages();
+    const archives = await packLocalPackages(packDirectory, cacheDirectory);
+    await execFileAsync(
+      "npm",
+      [
+        "install",
+        "--offline",
+        "--ignore-scripts",
+        "--no-audit",
+        "--no-fund",
+        "--package-lock=false",
+        "--no-save",
+        ...archives,
+      ],
+      {
+        cwd: destination,
+        env: offlineEnvironment(cacheDirectory),
+        maxBuffer: 1_000_000,
+      },
+    );
+    await execFileAsync("npm", ["run", "check", "--silent"], {
+      cwd: destination,
+      env: offlineEnvironment(cacheDirectory),
+      maxBuffer: 1_000_000,
+    });
+    assert.equal(existsSync(join(destination, "dist", "app.js")), true);
+    assert.equal(existsSync(join(destination, "dist", "main.js")), true);
+  } finally {
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
 async function buildLocalRuntimePackages() {
   for (const packageDirectory of localRuntimePackages) {
     await execFileAsync(
@@ -111,6 +165,58 @@ async function ensureLocalRuntimePackages() {
       !existsSync(join(repositoryRoot, "packages", packageDirectory, "dist", "index.js")),
   );
   if (missing) await buildLocalRuntimePackages();
+}
+
+function offlineEnvironment(cacheDirectory) {
+  return {
+    ...process.env,
+    npm_config_audit: "false",
+    npm_config_cache: cacheDirectory,
+    npm_config_fund: "false",
+    npm_config_loglevel: "error",
+    npm_config_offline: "true",
+    npm_config_progress: "false",
+    npm_config_update_notifier: "false",
+  };
+}
+
+async function packLocalPackages(destination, cacheDirectory) {
+  const directories = [
+    ...localRuntimePackages.map((name) => join("packages", name)),
+    ...localToolPackages,
+  ];
+  const archives = [];
+  for (const directory of directories) {
+    const packageDirectory = resolve(repositoryRoot, directory);
+    if (!existsSync(join(packageDirectory, "package.json"))) {
+      throw new Error(`missing local package for starter smoke: ${directory}`);
+    }
+    const result = await execFileAsync(
+      "npm",
+      [
+        "pack",
+        "--ignore-scripts",
+        "--pack-destination",
+        destination,
+        "--cache",
+        cacheDirectory,
+        "--json",
+        "--loglevel=error",
+      ],
+      {
+        cwd: packageDirectory,
+        env: offlineEnvironment(cacheDirectory),
+        maxBuffer: 1_000_000,
+      },
+    );
+    const records = JSON.parse(result.stdout);
+    const filename = records[0]?.filename;
+    if (typeof filename !== "string") {
+      throw new Error(`npm pack did not return an archive for ${directory}`);
+    }
+    archives.push(join(destination, filename));
+  }
+  return archives;
 }
 
 async function linkLocalRuntimePackages(destination) {

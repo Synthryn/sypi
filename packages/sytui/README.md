@@ -82,8 +82,11 @@ sytui starter ./my-terminal-app
 
 The generated project contains a strict `tsconfig.json`, a responsive
 `AppShell` with navbar/sidebar/content/status regions, and a caller-owned
-`runApp` entrypoint. Embedders can use the same deterministic generator via
-`sytui/starter`:
+`runApp` entrypoint. It uses the public `sytui` facade and replaceable
+`@sytui/ui` components.
+The generated README contains the exact offline packed-package runbook for
+this private incubation channel; it does not suggest a registry install.
+Embedders can use the same deterministic generator via `sytui/starter`:
 
 ```ts
 import { generateSytuiStarter } from "sytui/starter";
@@ -92,7 +95,10 @@ generateSytuiStarter({ directory: "./my-terminal-app", name: "my-terminal-app" }
 ```
 
 Destination paths containing parent-directory segments are rejected. The
-starter is an incubation aid, not a release or install script.
+starter is an incubation aid, not a release or install script. Its generated
+install command uses `npm pack` archives from this checkout with
+`--offline --ignore-scripts`; it does not publish packages or run install
+hooks.
 
 SyTUI is not published to a registry yet. From this checkout, build and verify
 the public facade with:

@@ -250,13 +250,29 @@ This is a private SyTUI starter application. It uses the documented
 \`sytui\` facade and replaceable \`@sytui/ui\` components; it does not own a
 terminal renderer or a second lifecycle.
 
-## Run
+## Run from a SyPi checkout
+
+SyTUI is private incubation software and is not published to a registry. A
+plain \`npm install\` is not a supported path: it would ask the registry for
+private packages. Build and install the local package archives instead:
 
 \`\`\`sh
-npm install
-npm run build
-npm start
+SYPI_ROOT=/absolute/path/to/sypi
+PACK_DIR="$(mktemp -d)"
+for package in sytui-spec sytui-core sytui-controllers sytui-host-node sytui-jsx sytui-primitives sytui-ui sytui; do
+  npm --prefix "$SYPI_ROOT/packages/$package" run build --silent
+  npm --prefix "$SYPI_ROOT/packages/$package" pack \\
+    --ignore-scripts --pack-destination "$PACK_DIR" --silent
+done
+npm install --offline --ignore-scripts --no-audit --no-fund \\
+  --package-lock=false --no-save "$PACK_DIR"/sytui-*.tgz
+npm run check
 \`\`\`
+
+The checkout's normal development dependencies must already be available
+locally for the TypeScript compiler. The install command never contacts a
+registry, runs package install hooks, or publishes an archive. Run the built
+app with \`npm start\`, then remove \`$PACK_DIR\` when finished.
 
 The generated \`src/app.tsx\` is deliberately small. Keep application state
 and actions there, replace the catalogue components with your own library when
@@ -264,8 +280,8 @@ needed, and keep terminal ownership at the \`runApp\` boundary in
 \`src/main.tsx\`. \`AppShell\` supplies a browser-familiar navbar, sidebar,
 content panel, and status bar while adapting below narrow terminal widths.
 
-The current SyTUI package set is private incubation software. Check its
-support matrix before relying on a terminal route or publishing this app.
+Check the support matrix in the SyTUI checkout before relying on a terminal
+route or publishing this app.
 `;
 }
 

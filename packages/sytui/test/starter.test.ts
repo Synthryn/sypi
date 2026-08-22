@@ -62,6 +62,14 @@ describe("sytui starter", () => {
       expect(source).toContain("columns={columns}");
       expect(source).toContain("<List");
       expect(source).toContain("<StatusBar");
+      expect(source).toContain('from "@sytui/ui"');
+
+      const readme = readFileSync(join(first, "README.md"), "utf8");
+      expect(readme).toContain("npm install --offline --ignore-scripts");
+      expect(readme).toContain('"$PACK_DIR"/sytui-*.tgz');
+      expect(readme).toContain('npm --prefix "$SYPI_ROOT/packages/$package" run build --silent');
+      expect(readme).toContain("private incubation software");
+      expect(readme).not.toMatch(/^npm install$/mu);
     } finally {
       cleanup(root);
     }
