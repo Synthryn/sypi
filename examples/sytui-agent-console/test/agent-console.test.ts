@@ -38,8 +38,12 @@ describe("agent console consumer", () => {
   it("disposes the transcript with the model and rejects post-dispose appends", () => {
     const model = createAgentConsoleModel();
     let notifications = 0;
+    let sourceNotifications = 0;
     model.controllers.transcript.subscribe(() => {
       notifications += 1;
+    });
+    model.source.subscribe(() => {
+      sourceNotifications += 1;
     });
     const beforeDispose = model.controllers.transcript.snapshot;
 
@@ -54,6 +58,26 @@ describe("agent console consumer", () => {
     expect(append).toMatchObject({ ok: false, error: { code: "controller-disposed" } });
     expect(model.controllers.transcript.snapshot).toBe(beforeDispose);
     expect(notifications).toBe(0);
+    expect(sourceNotifications).toBe(0);
+
+    const dispatches = [
+      model.controllers.dialog.dispatch({ kind: "command", commandId: "dialog.close" }),
+      model.controllers.editor.dispatch({ kind: "command", commandId: "input.insert", text: "x" }),
+      model.controllers.palette.dispatch({ kind: "command", commandId: "selection.next" }),
+      model.controllers.paletteQuery.dispatch({
+        kind: "command",
+        commandId: "input.insert",
+        text: "x",
+      }),
+      model.controllers.activity.dispatch({
+        kind: "command",
+        commandId: "virtualization.scroll",
+        amount: 1,
+      }),
+    ];
+    for (const result of dispatches) {
+      expect(result).toMatchObject({ ok: false, error: { code: "controller-disposed" } });
+    }
 
     const oversizedAppend = model.controllers.transcript.append({
       id: "after-dispose-oversized",

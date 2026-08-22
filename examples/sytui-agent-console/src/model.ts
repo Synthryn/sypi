@@ -109,7 +109,7 @@ export function createAgentConsoleModel(): AgentConsoleModel {
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
-    disposeModel(source, controllerSet);
+    disposeModel(source, controllerSet, controllers);
   };
 
   return Object.freeze({
@@ -306,9 +306,21 @@ function createStreamHandlers(
 function disposeModel(
   source: SytuiControllerSource<AgentConsoleState>,
   controllerSet: ControllerSet,
+  controllers: AgentConsoleControllers,
 ): void {
   source.dispose();
   controllerSet.dispose();
+  const ownedControllers = [
+    controllers.dialog,
+    controllers.editor,
+    controllers.palette,
+    controllers.paletteQuery,
+    controllers.transcript,
+    controllers.activity,
+  ] as const;
+  for (const controller of ownedControllers) {
+    requireController(controller.dispose());
+  }
 }
 
 export function createAgentConsoleApp(options: AgentConsoleOptions = {}): AgentConsoleApp {
