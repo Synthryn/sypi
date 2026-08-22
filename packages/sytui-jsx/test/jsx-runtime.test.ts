@@ -138,13 +138,13 @@ describe("SyTUI native JSX runtime", () => {
   it("supplies the configured viewport to initial and refreshed source renders", () => {
     const viewports: Array<Readonly<{ readonly columns: number; readonly rows: number }>> = [];
     let state = "first";
-    let listener: (() => void) | null = null;
+    const subscription: { listener: (() => void) | null } = { listener: null };
     const source: AppSource<string> = {
       getSnapshot: () => state,
       subscribe: (next) => {
-        listener = next;
+        subscription.listener = next;
         return () => {
-          listener = null;
+          subscription.listener = null;
         };
       },
       render: (value, context) => {
@@ -156,7 +156,7 @@ describe("SyTUI native JSX runtime", () => {
     const app = mount(source, { viewport: { columns: 20, rows: 4 } });
 
     state = "second";
-    listener?.();
+    subscription.listener?.();
 
     expect(viewports).toEqual([
       { columns: 20, rows: 4 },
