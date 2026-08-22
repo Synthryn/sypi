@@ -6,6 +6,8 @@ const ui = await import("@sytui/ui");
 const WIDGET_EXPORTS = Object.freeze([
   "Box",
   "Button",
+  "Combobox",
+  "ContextMenu",
   "Column",
   "Dialog",
   "Drawer",
@@ -21,6 +23,7 @@ const WIDGET_EXPORTS = Object.freeze([
   "List",
   "LogViewer",
   "LoadingState",
+  "Menu",
   "Navbar",
   "Panel",
   "Popover",
@@ -41,12 +44,16 @@ const WIDGET_EXPORTS = Object.freeze([
 ]);
 
 const CONTROLLER_EXPORTS = Object.freeze([
+  "ComboboxController",
+  "ContextMenuController",
   "DialogController",
   "ListController",
+  "MenuController",
   "SelectionController",
   "TableController",
   "TabsController",
   "TextInputController",
+  "TranscriptController",
   "VirtualizationController",
 ]);
 
