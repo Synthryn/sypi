@@ -240,6 +240,29 @@ describe("VirtualizedList", () => {
     expect(scrolled.visibleStart).toBe(1_000);
   });
 
+  it("keeps keyboard and pointer dispatch operational beyond the controller bound", () => {
+    const model = createVirtualizedList(options(source(65_544, { key: 0, item: 0 })));
+
+    requireValue(model.dispatch({ kind: "keyboard", key: "ArrowDown" }));
+    const pointer = requireValue(
+      model.dispatch({ kind: "pointer", gesture: "scroll", delta: 65_535 }),
+    );
+
+    expect(model.controller).toBeUndefined();
+    expect(pointer.offset).toBe(65_536);
+    expect(pointer.visibleStart).toBe(65_536);
+
+    const rendered = renderSurface(model.render(), model.list.viewport);
+    const viewport = rendered.scene.nodes.find((node) => node.kind === "ScrollArea");
+    expect(viewport?.props).toMatchObject({ offsetRow: 65_536 });
+    expect(viewport?.semantics?.value).toBe("row 65536");
+    expectBoundedRender(rendered, 12);
+    expect(firstVisiblePlacement(rendered, pointer.visibleStart)?.rect).toMatchObject({
+      y: 0,
+      height: 1,
+    });
+  });
+
   it("shares virtualization scroll commands across keyboard and pointer routes", () => {
     const calls = { key: 0, item: 0 };
     const keyboardController = new VirtualizationController({
@@ -360,6 +383,56 @@ describe("VirtualizedList", () => {
     expect(rendered.result.frame.cells).toHaveLength(
       model.list.viewport.columns * model.list.viewport.rows,
     );
+  });
+
+  it("keeps the million-row boundary projected and bounded", () => {
+    const model = createVirtualizedList(options(source(1_000_000, { key: 0, item: 0 })));
+    const window = requireValue(model.scrollTo(999_992));
+    const rendered = renderSurface(model.render(), model.list.viewport);
+    const viewport = rendered.scene.nodes.find((node) => node.kind === "ScrollArea");
+
+    expect(model.controller).toBeUndefined();
+    expect(window.offset).toBe(999_992);
+    expect(viewport?.props).toMatchObject({ offsetRow: 999_992 });
+    expect(viewport?.semantics?.value).toBe("row 999992");
+    expectBoundedRender(rendered, 12);
+    expect(rendered.scene.nodes.length).toBeLessThan(128);
+    expect(firstVisiblePlacement(rendered, window.visibleStart)?.rect).toMatchObject({
+      y: 0,
+      height: 1,
+    });
+  });
+
+  it("keeps row-height cell offsets exact when crossing the bounded origin", () => {
+    const rowHeight = 2;
+    const model = createVirtualizedList({
+      ...options(source(1_000_000, { key: 0, item: 0 })),
+      rowHeight,
+    });
+
+    const atLimit = requireValue(model.scrollTo(500_000));
+    const atLimitSurface = renderSurface(model.render(), model.list.viewport);
+    const atLimitViewport = atLimitSurface.scene.nodes.find((node) => node.kind === "ScrollArea");
+    expect(atLimitViewport?.props).toMatchObject({ offsetRow: 1_000_000 });
+    expect(atLimitViewport?.semantics?.value).toBe("row 1000000");
+    expect(firstVisiblePlacement(atLimitSurface, atLimit.visibleStart)?.rect).toMatchObject({
+      y: 0,
+      height: rowHeight,
+    });
+
+    const aboveLimit = requireValue(model.scrollTo(500_001));
+    const aboveLimitSurface = renderSurface(model.render(), model.list.viewport);
+    const aboveLimitViewport = aboveLimitSurface.scene.nodes.find(
+      (node) => node.kind === "ScrollArea",
+    );
+    expect(aboveLimit.rows[0]?.offset).toBe(aboveLimit.start * rowHeight);
+    expect(aboveLimitViewport?.props).toMatchObject({ offsetRow: 4 });
+    expect(aboveLimitViewport?.semantics?.value).toBe("row 1000002");
+    expectBoundedRender(aboveLimitSurface, 12);
+    expect(firstVisiblePlacement(aboveLimitSurface, aboveLimit.visibleStart)?.rect).toMatchObject({
+      y: 0,
+      height: rowHeight,
+    });
   });
 
   it("renders useful empty and failure states instead of throwing on malformed sources", () => {

@@ -173,7 +173,7 @@ class VirtualizedListModelImpl<Item> implements VirtualizedListModel<Item> {
 
   dispatch(input: ControllerInput): VirtualListResult<VirtualListWindow<Item>> {
     if (this.controller === undefined) {
-      return controllerFailure("virtualization.dispatch", "controller-unavailable");
+      return this.dispatchWithoutController(input);
     }
     const controlled = this.controller.dispatch(input);
     if (!controlled.ok) return controllerFailure("virtualization.dispatch", controlled.error.code);
@@ -203,6 +203,30 @@ class VirtualizedListModelImpl<Item> implements VirtualizedListModel<Item> {
     const synchronized = this.synchronizeController();
     if (!synchronized.ok) return synchronized;
     return this.list.materialize();
+  }
+
+  private dispatchWithoutController(
+    input: ControllerInput,
+  ): VirtualListResult<VirtualListWindow<Item>> {
+    if (input.kind === "command" && input.commandId === "virtualization.resize") {
+      const logicalRows = input.amount;
+      if (logicalRows === undefined || !Number.isSafeInteger(logicalRows) || logicalRows < 1) {
+        return controllerFailure("virtualization.dispatch", "invalid-viewport-size");
+      }
+      const rows = logicalRows * this.list.rowHeight;
+      if (!Number.isSafeInteger(rows)) {
+        return controllerFailure("virtualization.dispatch", "viewport-size-out-of-range");
+      }
+      return this.resize({ columns: this.list.viewport.columns, rows });
+    }
+
+    const delta = dispatchScrollDelta(input);
+    if (delta === undefined || delta === 0) {
+      return controllerFailure("virtualization.dispatch", "unsupported-scroll-input");
+    }
+    const moved = this.list.scrollBy(delta);
+    if (!moved.ok) return moved;
+    return moved;
   }
 
   private synchronizeController(): VirtualListResult<VirtualListWindow<Item>> {
@@ -361,6 +385,22 @@ function defaultController(
 
 function logicalViewportRows<Item>(list: VirtualList<Item>): number {
   return Math.max(1, Math.ceil(list.viewport.rows / list.rowHeight));
+}
+
+function dispatchScrollDelta(input: ControllerInput): number | undefined {
+  if (input.kind === "keyboard") {
+    if (input.key === "ArrowDown") return 1;
+    if (input.key === "ArrowUp") return -1;
+    return undefined;
+  }
+  if (input.kind === "pointer") {
+    return input.gesture === "scroll" && Number.isSafeInteger(input.delta)
+      ? input.delta
+      : undefined;
+  }
+  return input.commandId === "virtualization.scroll" && Number.isSafeInteger(input.amount)
+    ? input.amount
+    : undefined;
 }
 
 function validateController<Item>(
