@@ -12,6 +12,27 @@ import {
 
 type Listener = (...arguments_: unknown[]) => void;
 
+interface ReadEvent {
+  readonly type: string;
+}
+
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null;
+}
+
+function isUnknownArray(value: unknown): value is readonly unknown[] {
+  return Array.isArray(value);
+}
+
+function isReadEvent(value: unknown): value is ReadEvent {
+  return isRecord(value) && typeof value.type === "string";
+}
+
+function readEventTypes(value: unknown): readonly string[] {
+  if (!isRecord(value) || !isUnknownArray(value.events)) return [];
+  return value.events.filter(isReadEvent).map((event) => event.type);
+}
+
 class PosixPtyInput {
   readonly isTTY = true;
   isRaw = false;
@@ -143,8 +164,8 @@ describe("third-party headless example", () => {
         term: "xterm-256color",
       },
       input,
-      onRead: (receipt) => {
-        readTypes.push(...receipt.events.map((event) => event.type));
+      onRead: (receipt: unknown): void => {
+        readTypes.push(...readEventTypes(receipt));
       },
       output,
     });
