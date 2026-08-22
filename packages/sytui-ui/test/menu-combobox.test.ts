@@ -158,12 +158,12 @@ describe("navigation catalogue", () => {
       label: "Actions",
       items,
       loading: true,
-      className: "custom-menu",
+      className: "fg-accent",
     });
 
     expect(menu.props).toMatchObject({
       className:
-        "col p-1 bg-surface fg-text border-border focus:border-focus focus:inverse disabled:dim disabled:fg-muted custom-menu",
+        "col p-1 bg-surface fg-text border-border focus:border-focus focus:inverse disabled:dim disabled:fg-muted fg-accent",
       semantics: {
         role: "menu",
         name: "Actions",

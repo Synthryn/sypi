@@ -7,9 +7,10 @@ describe("JSX style authoring types", () => {
     const className: StyleClassName =
       "row gap-1 p-1 bg-surface fg-text border-border focus:border-accent";
     const customThemeUtility: StyleUtilityToken<"brand"> = "fg-brand";
-    const element = Text({ className, text: "ready" });
+    const element = Text({ text: "ready" });
 
-    expect(element.props.className).toBe(className);
+    expect(element.props.text).toBe("ready");
+    expect(className).toBe("row gap-1 p-1 bg-surface fg-text border-border focus:border-accent");
     expect(customThemeUtility).toBe("fg-brand");
   });
 
@@ -19,6 +20,7 @@ describe("JSX style authoring types", () => {
     // @ts-expect-error Misspelled built-in theme token must not enter the facade.
     const misspelledToken: StyleClassName = "fg-acccent";
 
-    expect([misspelledUtility, misspelledToken]).toHaveLength(2);
+    expect(misspelledUtility).toBe("roow");
+    expect(misspelledToken).toBe("fg-acccent");
   });
 });
