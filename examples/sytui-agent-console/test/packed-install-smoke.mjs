@@ -37,7 +37,36 @@ async function pack(directory, destination) {
   return path.join(destination, filename);
 }
 
+async function assertFixtureContract() {
+  const packageFile = JSON.parse(
+    await readFile(path.join(exampleDirectory, "package.json"), "utf8"),
+  );
+  if (packageFile.dependencies?.sytui !== "0.0.0") {
+    throw new Error("agent-console runtime must depend on the public sytui package");
+  }
+  if (Object.hasOwn(packageFile.dependencies ?? {}, "@sytui/ui")) {
+    throw new Error("agent-console must not depend directly on the internal @sytui/ui package");
+  }
+  if (packageFile.devDependencies?.["@sytui/testing"] !== "0.0.0") {
+    throw new Error("agent-console testing helpers must remain development-only");
+  }
+
+  const manifest = JSON.parse(
+    await readFile(path.join(exampleDirectory, "sytui.manifest.json"), "utf8"),
+  );
+  if (
+    JSON.stringify(manifest.publicImports) !==
+    JSON.stringify(["@sytui/testing", "sytui", "sytui/ui"])
+  ) {
+    throw new Error("agent-console manifest must name only public SyTUI roots");
+  }
+  if (Object.hasOwn(manifest, "artifactDigest")) {
+    throw new Error("agent-console manifest must not claim an unverified artifact digest");
+  }
+}
+
 async function main() {
+  await assertFixtureContract();
   const temporaryDirectory = await mkdtemp(path.join(tmpdir(), "sytui-agent-console-pack-"));
   try {
     const archives = new Map();
@@ -75,7 +104,7 @@ async function main() {
     const probe = `
       import { createAgentConsoleModel } from "@example/sytui-agent-console";
       import { testRender } from "@sytui/testing";
-      import { Text } from "@sytui/ui";
+      import { Text } from "sytui/ui";
       import { createAppSource } from "sytui";
 
       for (const value of [createAgentConsoleModel, testRender, Text, createAppSource]) {

@@ -6,9 +6,8 @@
   "adapterId": "agent-console",
   "adapterRevision": "0.1",
   "artifactVersion": "0.1.0",
-  "artifactDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
   "supportLabel": "experimental",
-  "publicImports": ["@sytui/testing", "@sytui/ui", "sytui"],
+  "publicImports": ["@sytui/testing", "sytui", "sytui/ui"],
   "licenseExpression": "MIT",
   "notes": "Independent public consumer fixture; no production support claim."
 }

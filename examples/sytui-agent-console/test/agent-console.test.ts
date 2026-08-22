@@ -14,7 +14,7 @@ const VIEWPORTS = Object.freeze([
 
 describe("agent console consumer", () => {
   it("keeps the packed surface on public SyTUI roots", () => {
-    expect(manifestFile.publicImports).toEqual(["@sytui/testing", "@sytui/ui", "sytui"]);
+    expect(manifestFile.publicImports).toEqual(["@sytui/testing", "sytui", "sytui/ui"]);
     expect(JSON.stringify(packageFile).toLowerCase()).not.toContain("sypi");
     expect(JSON.stringify(manifestFile).toLowerCase()).not.toContain("sypi");
   });
