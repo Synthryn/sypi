@@ -79,6 +79,24 @@ export interface TabsProps extends UICommonProps {
   readonly controller?: TabsController;
 }
 
+export interface SegmentedControlItem {
+  readonly id: UIKey;
+  readonly label: string;
+  /** Optional compact visual label; the semantic label remains accessible. */
+  readonly displayLabel?: string;
+  readonly disabled?: boolean;
+  readonly selected?: boolean;
+  readonly commandId?: string;
+}
+
+export interface SegmentedControlProps extends UICommonProps {
+  readonly label?: string;
+  readonly items: readonly SegmentedControlItem[];
+  readonly activeId?: UIKey;
+  readonly emptyLabel?: string;
+  readonly orientation?: "horizontal" | "vertical";
+}
+
 export interface ListItem {
   readonly id: UIKey;
   readonly label: string;
