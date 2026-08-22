@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 const facade = await import("sytui");
+const runtime = await import("sytui/jsx-runtime");
+const devRuntime = await import("sytui/jsx-dev-runtime");
+const ui = await import("sytui/ui");
 
 test("compiled facade entrypoint exposes the application lifecycle", () => {
   for (const name of [
@@ -14,6 +17,16 @@ test("compiled facade entrypoint exposes the application lifecycle", () => {
     assert.equal(typeof facade[name], "function", `missing compiled sytui export: ${name}`);
   }
   assert.equal(typeof facade.DEFAULT_RESOURCE_PROFILE, "object");
+  assert.equal(typeof facade.createAppSource, "function");
+  assert.equal(typeof facade.staticSource, "function");
+});
+
+test("compiled facade subpaths expose the supported authoring surfaces", () => {
+  assert.equal(typeof runtime.jsx, "function");
+  assert.equal(typeof runtime.jsxs, "function");
+  assert.equal(typeof runtime.Fragment, "function");
+  assert.equal(typeof devRuntime.jsxDEV, "function");
+  assert.equal(typeof ui.Text, "function");
 });
 
 test("compiled facade entrypoint keeps implementation modules private", () => {

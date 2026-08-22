@@ -17,10 +17,12 @@ import { Button, Input, Text } from "@sytui/ui";
 
 import {
   createApp as createPublicApp,
+  createAppSource,
   createSytuiApp as createPublicSytuiApp,
   createSytuiRenderRoot,
   runApp,
   runSytuiApp,
+  staticSource,
   type SytuiApp,
   type SytuiAppOptions,
   type SytuiProcessHooks,
@@ -397,6 +399,41 @@ function requireInteractionArtifacts(
 }
 
 describe("sytui public facade", () => {
+  it("creates static and stateful sources without lifecycle boilerplate", () => {
+    const element = <text text="hello" />;
+    const viewports: RenderContext[] = [];
+    const staticAppSource = staticSource((context = { viewport: { columns: 1, rows: 1 } }) => {
+      viewports.push(context);
+      return element;
+    });
+
+    expect(staticAppSource.getSnapshot()).toBeNull();
+    expect(staticAppSource.render(null, { viewport: { columns: 40, rows: 8 } })).toBe(element);
+    expect(viewports).toEqual([{ viewport: { columns: 40, rows: 8 } }]);
+    expect(staticSource(element).render(null)).toBe(element);
+
+    const source = createAppSource({
+      initialState: { count: 0 },
+      render: (state) => <text text={String(state.count)} />,
+    });
+    let notifications = 0;
+    const unsubscribe = source.subscribe(() => {
+      notifications += 1;
+    });
+
+    source.setState({ count: 1 });
+    source.setState((state) => ({ count: state.count + 1 }));
+    expect(source.getSnapshot()).toEqual({ count: 2 });
+    expect(notifications).toBe(2);
+
+    unsubscribe();
+    source.setState({ count: 3 });
+    expect(notifications).toBe(2);
+    source.dispose();
+    source.setState({ count: 4 });
+    expect(source.getSnapshot()).toEqual({ count: 3 });
+  });
+
   it("keeps the assembled host boundaries out of the public app type", async () => {
     assertNoInternalFacadeFields<
       Extract<keyof SytuiApp<null>, keyof NodeTerminalApp<null, UIElement>>

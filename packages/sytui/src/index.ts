@@ -22,6 +22,7 @@ import {
 import {
   renderElement,
   type AppSource,
+  type RenderContext,
   type UIElement,
   type SceneRenderOptions,
   type StyleEnvironment,
@@ -34,6 +35,14 @@ import {
   type SytuiActionHandlers,
   type SytuiInputBinding,
 } from "./input-binding.ts";
+
+export {
+  SytuiAppError,
+  formatSytuiError,
+  isSytuiError,
+  type SytuiAppErrorOptions,
+  type SytuiError,
+} from "./errors.ts";
 
 export type { SytuiActionHandlers, SytuiInputBinding } from "./input-binding.ts";
 
@@ -205,6 +214,82 @@ export type SytuiRenderRoot = (
   root: UIElement,
   context: TerminalAppRenderContext,
 ) => TerminalAppRenderOutput;
+
+/** A render function accepted by the low-ceremony source factory. */
+export type SytuiSourceRender<State> = (state: State, context?: RenderContext) => UIElement;
+
+/** The minimal source definition for an application-owned state store. */
+export interface SytuiAppSourceOptions<State> {
+  readonly initialState: State;
+  readonly render: SytuiSourceRender<State>;
+}
+
+/** A source with a small, synchronous state update surface for app code. */
+export interface SytuiAppSource<State> extends AppSource<State> {
+  setState(next: State | ((current: State) => State)): void;
+}
+
+/** A static element or a viewport-aware element factory. */
+export type SytuiStaticSource = UIElement | ((context?: RenderContext) => UIElement);
+
+/**
+ * Create an app source without repeating subscription and disposal plumbing.
+ * State updates notify subscribers synchronously and are ignored after dispose.
+ */
+export function createAppSource<State>(
+  options: SytuiAppSourceOptions<State>,
+): SytuiAppSource<State> {
+  let state = options.initialState;
+  let disposed = false;
+  const listeners = new Set<() => void>();
+  const source: SytuiAppSource<State> = {
+    getSnapshot: (): State => state,
+    render: (snapshot: State, context?: RenderContext): UIElement =>
+      options.render(snapshot, context),
+    subscribe: (listener: () => void): (() => void) => {
+      if (disposed) return () => undefined;
+      listeners.add(listener);
+      let subscribed = true;
+      return (): void => {
+        if (!subscribed) return;
+        subscribed = false;
+        listeners.delete(listener);
+      };
+    },
+    setState: (next: State | ((current: State) => State)): void => {
+      if (disposed) return;
+      const nextState = isStateUpdater(next) ? next(state) : next;
+      if (Object.is(nextState, state)) return;
+      state = nextState;
+      const pendingListeners = new Set(listeners);
+      for (const listener of pendingListeners) listener();
+    },
+    dispose: (): void => {
+      if (disposed) return;
+      disposed = true;
+      listeners.clear();
+    },
+  };
+  return Object.freeze(source);
+}
+
+function isStateUpdater<State>(
+  value: State | ((current: State) => State),
+): value is (current: State) => State {
+  return typeof value === "function";
+}
+
+/**
+ * Wrap one element in a source for apps that do not need application state.
+ * A factory receives the live render context when the host has one.
+ */
+export function staticSource(element: SytuiStaticSource): SytuiAppSource<null> {
+  return createAppSource({
+    initialState: null,
+    render: (_state: null, context?: RenderContext): UIElement =>
+      typeof element === "function" ? element(context) : element,
+  });
+}
 
 /**
  * Create the canonical renderer bridge for one terminal app instance.

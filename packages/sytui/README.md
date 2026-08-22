@@ -4,25 +4,24 @@ The private SyTUI convenience entry point for TypeScript applications. It
 connects a JSX `AppSource` to the canonical `@sytui/host-node` lifecycle and
 renderer; it does not implement a second renderer or terminal backend.
 
-The facade package includes the standard `@sytui/ui` component library. Apps
+The facade package includes the standard `sytui/ui` component library. Apps
 can replace those components with another library while continuing to use the
 same public facade and JSX runtime.
 
 ```tsx
-/** @jsxImportSource @sytui/jsx */
+/** @jsxImportSource sytui */
 
-import { runApp, type AppSource } from "sytui";
-import { Text } from "@sytui/ui";
+import { runApp, staticSource } from "sytui";
+import { Text } from "sytui/ui";
 
-const source: AppSource<{ readonly message: string }> = {
-  getSnapshot: () => ({ message: "hello" }),
-  render: ({ message }) => <Text>{message}</Text>,
-  subscribe: () => () => undefined,
-  dispose: () => undefined,
-};
-
-await runApp({ source });
+await runApp({ source: staticSource(<Text>hello</Text>) });
 ```
+
+`createAppSource({ initialState, render })` adds a small synchronous state
+store for applications that need updates. Call `source.setState(next)` (or
+pass an updater function), and subscribed apps repaint through the same host
+owned by `runApp`. Both helpers return the public `AppSource` contract; no
+terminal or writer object is exposed.
 
 The package is incubator-only and private while SyTUI is developed inside
 SyPi. `runApp` owns process interrupt handlers and consumes raw Ctrl-C before it
@@ -34,17 +33,15 @@ terminal route, or integration boundary. The matrix is explicit about what is
 supported for controlled use versus what is not yet a release promise.
 
 ```tsx
-/** @jsxImportSource @sytui/jsx */
+/** @jsxImportSource sytui */
 
-import { createApp, type AppSource } from "sytui";
-import { Text } from "@sytui/ui";
+import { createApp, createAppSource } from "sytui";
+import { Text } from "sytui/ui";
 
-const source: AppSource<null> = {
-  getSnapshot: () => null,
-  render: () => <Text>hello</Text>,
-  subscribe: () => () => undefined,
-  dispose: () => undefined,
-};
+const source = createAppSource({
+  initialState: { message: "hello" },
+  render: (state) => <Text>{state.message}</Text>,
+});
 
 const app = createApp({ source });
 try {
