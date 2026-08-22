@@ -70,6 +70,34 @@ function withoutInputLimitErrors(events: readonly InputParserEvent[]): readonly 
 }
 
 describe("SyTUI bounded input parser", () => {
+  it("admits a bounded native IME commit without guessing keyboard bytes", () => {
+    const parser = new InputParser();
+
+    expect(parser.compositionEnd("再入力", 3, 1)).toEqual([
+      {
+        type: "text",
+        text: "再入力",
+        composition: "end",
+        compositionCursor: 3,
+        routeGeneration: "0",
+      },
+    ]);
+    expect(parser.compositionEnd("bad\ud800", 4, 2)).toMatchObject([
+      {
+        type: "error",
+        code: "SYTUI_INPUT_MALFORMED_CONTROL",
+        class: "invalid-input",
+      },
+    ]);
+    expect(parser.compositionEnd("ok", 3, 3)).toMatchObject([
+      {
+        type: "error",
+        code: "SYTUI_INPUT_MALFORMED_CONTROL",
+        class: "invalid-input",
+      },
+    ]);
+  });
+
   it("buffers split UTF-8 and emits text without leaking controls", () => {
     const parser = new InputParser();
 

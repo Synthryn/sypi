@@ -64,6 +64,7 @@ export interface SessionParser {
   readonly limits?: Readonly<Pick<InputParserLimits, "maxInputBytes">>;
   readonly pendingDeadlineAtMs?: number | null;
   advance?(atMs: number): readonly InputParserEvent[];
+  compositionEnd?(text: string, cursor?: number, atMs?: number): readonly InputParserEvent[];
   feed(input: Uint8Array | string, options?: InputParserFeedOptions): InputParserFeedResult;
   eof(atMs?: number): readonly InputParserEvent[];
   resize(columns: number, rows: number, atMs?: number): readonly InputParserEvent[];
@@ -257,6 +258,20 @@ export class TerminalSession {
   eof(atMs?: number): readonly InputParserEvent[] {
     this.assertInteractive();
     return this.#parser.eof(atMs);
+  }
+
+  compositionEnd(text: string, cursor?: number, atMs?: number): readonly InputParserEvent[] {
+    this.assertInteractive();
+    const parser = this.#parser;
+    if (parser.compositionEnd === undefined) {
+      throw new TerminalSessionError(
+        "SYTUI_SESSION_INVALID_STATE",
+        "a parser with native IME composition support",
+        "configured parser does not expose compositionEnd",
+        "configure InputParser or forward the composition payload through the parser adapter",
+      );
+    }
+    return parser.compositionEnd(text, cursor, atMs);
   }
 
   resize(columns: number, rows: number, atMs?: number): readonly InputParserEvent[] {

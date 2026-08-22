@@ -129,7 +129,7 @@ export function dispatchTextEvent(
   focusedNodeId: bigint | null,
   receipt: InteractionReceipt<InputInteractionReceipt>,
 ): InteractionResult<InputInteractionReceipt> {
-  if (!focusedTextInput && isSinglePrintable(event.text)) {
+  if (!focusedTextInput && event.composition !== "end" && isSinglePrintable(event.text)) {
     const keyboard = dispatchKey(printableKeyEvent(event));
     if (!keyboard.ok || keyboard.value.handled) return keyboard;
   }
@@ -146,7 +146,7 @@ export async function dispatchTextEventAsync(
   focusedNodeId: bigint | null,
   receipt: InteractionReceipt<InputInteractionReceipt>,
 ): Promise<InteractionResult<InputInteractionReceipt>> {
-  if (!focusedTextInput && isSinglePrintable(event.text)) {
+  if (!focusedTextInput && event.composition !== "end" && isSinglePrintable(event.text)) {
     const keyboard = await dispatchKey(printableKeyEvent(event));
     if (!keyboard.ok || keyboard.value.handled) return keyboard;
   }

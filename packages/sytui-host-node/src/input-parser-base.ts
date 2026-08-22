@@ -22,6 +22,7 @@ import {
   prependInputBytes,
   takeInputBytes,
   toInputRemainder,
+  utf8ByteLength,
   validateRouteGeneration,
   type InputRemainder,
 } from "./input-parser-utils.ts";
@@ -35,6 +36,21 @@ const INPUT_SIGNALS: readonly InputParserSignal[] = Object.freeze([
   "suspend",
   "window-change",
 ]);
+
+function isWellFormedUtf16(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const codeUnit = value.charCodeAt(index);
+    if (codeUnit >= 0xd800 && codeUnit <= 0xdbff) {
+      if (index + 1 >= value.length) return false;
+      const next = value.charCodeAt(index + 1);
+      if (next < 0xdc00 || next > 0xdfff) return false;
+      index += 1;
+    } else if (codeUnit >= 0xdc00 && codeUnit <= 0xdfff) {
+      return false;
+    }
+  }
+  return true;
+}
 
 type MutableEventList = InputParserEvent[];
 
@@ -240,6 +256,67 @@ export abstract class InputParserBase {
       type: "resize",
       columns,
       rows,
+      routeGeneration: this.routeGeneration,
+    });
+    return this.finishEvents();
+  }
+
+  /**
+   * Admit a bounded native IME commit without fabricating keyboard bytes.
+   * Hosts with composition support call this after their platform adapter
+   * receives the final committed text.
+   */
+  compositionEnd(
+    text: string,
+    cursor = text.length,
+    atMs = this.lastTimestamp,
+  ): readonly InputParserEvent[] {
+    this.beginEvents();
+    const timestamp = this.prepareTimestamp(atMs);
+    if (timestamp === undefined) return this.finishEvents();
+    if (!isWellFormedUtf16(text)) {
+      this.emitError(
+        "SYTUI_INPUT_MALFORMED_CONTROL",
+        "invalid-input",
+        "rejected",
+        "after-correction",
+        ["well-formed UTF-16 composition text"],
+        ["malformed composition text"],
+        "replace or remove the malformed composition text",
+      );
+      return this.finishEvents();
+    }
+    if (utf8ByteLength(text) > this.parserLimits.maxTextBytes) {
+      this.emitError(
+        "SYTUI_INPUT_LIMIT_EXCEEDED",
+        "resource-limit",
+        "rejected",
+        "after-correction",
+        [`at most ${this.parserLimits.maxTextBytes} composition bytes`],
+        ["composition text"],
+        "split the composition commit into bounded input chunks",
+      );
+      return this.finishEvents();
+    }
+    if (!Number.isSafeInteger(cursor) || cursor < 0 || cursor > text.length) {
+      this.emitError(
+        "SYTUI_INPUT_MALFORMED_CONTROL",
+        "invalid-input",
+        "rejected",
+        "after-correction",
+        ["an integer UTF-16 composition caret within the payload"],
+        [String(cursor)],
+        "provide a bounded composition caret offset",
+      );
+      return this.finishEvents();
+    }
+    this.flushText();
+    this.abortPending();
+    this.pushEvent({
+      type: "text",
+      text,
+      composition: "end",
+      compositionCursor: cursor,
       routeGeneration: this.routeGeneration,
     });
     return this.finishEvents();

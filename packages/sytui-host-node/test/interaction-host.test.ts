@@ -752,6 +752,31 @@ describe("SyTUI input interaction host", () => {
     });
   });
 
+  it("keeps native IME commits on the text route for non-text targets", () => {
+    const committed: string[] = [];
+    const { focus, host } = hostFixture({
+      onText: (value) => {
+        committed.push(value);
+        return true;
+      },
+    });
+    expect(focus.focus(2n)).toEqual({ ok: true, value: 2n });
+
+    expect(
+      host.dispatch({
+        type: "text",
+        text: "再入力",
+        composition: "end",
+        compositionCursor: 3,
+        routeGeneration: "0",
+      }),
+    ).toMatchObject({
+      ok: true,
+      value: { route: "text", handled: true, keyboard: null },
+    });
+    expect(committed).toEqual(["再入力"]);
+  });
+
   it("consumes Shift+Tab as previous focus movement and Escape as cancellation", () => {
     const { focus, host } = hostFixture();
     expect(focus.registerScope({ id: "extra", nodeIds: [3n], parentId: "main" }).ok).toBe(true);

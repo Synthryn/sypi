@@ -186,6 +186,23 @@ describe("SyTUI terminal session", () => {
     await session.close();
   });
 
+  it("forwards native IME commits through the configured parser", async () => {
+    const harness = createSession();
+    await harness.session.open();
+
+    expect(harness.session.compositionEnd("再入力", 3, 1)).toEqual([
+      {
+        type: "text",
+        text: "再入力",
+        composition: "end",
+        compositionCursor: 3,
+        routeGeneration: "0",
+      },
+    ]);
+
+    await harness.session.close();
+  });
+
   it("does not publish a rejected route transition", async () => {
     const harness = createSession();
     await harness.session.open();
