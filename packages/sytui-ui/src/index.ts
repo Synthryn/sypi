@@ -250,6 +250,14 @@ export type {
   MarkdownControllerSnapshot,
   MarkdownProps,
 } from "./markdown.ts";
+export { Composer } from "./composer.ts";
+export type {
+  ComposerProps,
+  ComposerStatus,
+  ComposerTool,
+  ComposerToolState,
+  ComposerToolStatus,
+} from "./composer.ts";
 export { Transcript } from "./transcript.ts";
 export type {
   TranscriptEntry,
