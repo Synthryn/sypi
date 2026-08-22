@@ -525,6 +525,8 @@ export class InputInteractionHost {
           return this.#receipt(event, "keyboard", true, moved.value, null, outcome.value);
         }
       }
+      const focusedNodeId = this.#focus.state.focusedNodeId;
+      const focusedTextInput = isFocusedTextInput(this.#artifactSnapshot, focusedNodeId);
       const handler = invokeInputSync("key", this.#onKey, event, this.#onKeyAsync !== undefined);
       if (!handler.ok) return handler;
       if (handler.value) {
@@ -532,19 +534,13 @@ export class InputInteractionHost {
       }
       const text = dispatchKeyText(
         event,
-        isFocusedTextInput(this.#artifactSnapshot, this.#focus.state.focusedNodeId),
+        focusedTextInput,
         this.#onText,
         this.#onTextAsync !== undefined,
       );
       if (text !== null) {
         if (!text.ok) return text;
-        return keyTextReceipt(
-          event,
-          outcome.value,
-          text.value,
-          this.#focus.state.focusedNodeId,
-          this.#receipt,
-        );
+        return keyTextReceipt(event, outcome.value, text.value, focusedNodeId, this.#receipt);
       }
       return this.#receipt(event, "keyboard", false, outcome.value.targetId, null, outcome.value);
     }

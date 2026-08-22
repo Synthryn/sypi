@@ -452,6 +452,109 @@ function accessibilityFixture() {
   return result.value;
 }
 
+function textInputHostFixture(
+  onKey: (
+    event: Extract<InputParserEvent, { type: "key" }>,
+  ) => InputInteractionHandlerResult | Promise<InputInteractionHandlerResult>,
+  onText: (event: Extract<InputParserEvent, { type: "text" }>) => InputInteractionHandlerResult,
+  asynchronous: boolean,
+) {
+  const commands = new CommandRegistry();
+  const dispatcher = new EventDispatcher();
+  const focus = new FocusManager();
+  const hitTester = new HitTester();
+  for (const target of [
+    { nodeId: 2n, focusable: true },
+    { nodeId: 3n, focusable: true },
+  ]) {
+    expect(
+      dispatcher.registerTarget({
+        nodeId: target.nodeId,
+        parentId: null,
+        layer: "content",
+        visible: true,
+        pointerEvents: "auto",
+        focusable: target.focusable,
+        disabled: false,
+      }),
+    ).toEqual({ ok: true, value: true });
+  }
+  expect(focus.registerScope({ id: "main", nodeIds: [2n, 3n] })).toEqual({
+    ok: true,
+    value: true,
+  });
+  const accessibility = createAccessibilitySnapshot({
+    focusedNodeId: 2n,
+    fullResync: true,
+    nodes: [
+      {
+        id: 2n,
+        parentId: null,
+        role: "textbox",
+        name: "prompt",
+        state: { checked: null, disabled: false, expanded: null, selected: false },
+      },
+      {
+        id: 3n,
+        parentId: null,
+        role: "button",
+        name: "other",
+        state: { checked: null, disabled: false, expanded: null, selected: false },
+      },
+    ],
+    revision: 1n,
+    sessionGeneration: 1n,
+  });
+  if (!accessibility.ok) throw new Error(accessibility.error.code);
+  const host = new InputInteractionHost({
+    commands,
+    dispatcher,
+    focus,
+    hitTester,
+    onKey: asynchronous ? undefined : onKey,
+    onKeyAsync: asynchronous ? (event) => Promise.resolve(onKey(event)) : undefined,
+    onText: asynchronous ? undefined : onText,
+    onTextAsync: asynchronous ? (event) => Promise.resolve(onText(event)) : undefined,
+  });
+  expect(
+    host.replaceArtifacts({
+      accessibility: accessibility.value,
+      bindings: [],
+      focusOrder: [2n, 3n],
+      focusScopes: [{ id: "main", nodeIds: [2n, 3n] }],
+      hitRegions: [],
+      parents: [
+        { childId: 2n, parentId: null },
+        { childId: 3n, parentId: null },
+      ],
+      sceneRevision: "1",
+      sessionGeneration: "1",
+      targets: [
+        {
+          nodeId: 2n,
+          parentId: null,
+          layer: "content",
+          visible: true,
+          pointerEvents: "auto",
+          focusable: true,
+          disabled: false,
+        },
+        {
+          nodeId: 3n,
+          parentId: null,
+          layer: "content",
+          visible: true,
+          pointerEvents: "auto",
+          focusable: true,
+          disabled: false,
+        },
+      ],
+    }),
+  ).toEqual({ ok: true, value: true });
+  expect(focus.focus(2n)).toEqual({ ok: true, value: 2n });
+  return { focus, host };
+}
+
 function preparedArtifact(
   result: ReturnType<InputInteractionHost["prepareArtifacts"]>,
 ): InputInteractionArtifactPreparation {
@@ -460,6 +563,60 @@ function preparedArtifact(
 }
 
 describe("SyTUI input interaction host", () => {
+  it("pins synchronous Kitty associated text to the original focus", () => {
+    const inserted: string[] = [];
+    const { focus, host } = textInputHostFixture(
+      () => {
+        expect(focus.focus(3n)).toEqual({ ok: true, value: 3n });
+        return false;
+      },
+      (event) => {
+        inserted.push(event.text);
+        return true;
+      },
+      false,
+    );
+    const event = firstEvent(parse(`${escape}[97;1:1;65:33u`));
+    const result = host.dispatch(event);
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        route: "text",
+        handled: true,
+        targetId: 2n,
+      },
+    });
+    expect(inserted).toEqual(["A!"]);
+    expect(focus.state.focusedNodeId).toBe(3n);
+  });
+
+  it("pins asynchronous Kitty associated text to the original focus", async () => {
+    const inserted: string[] = [];
+    const { focus, host } = textInputHostFixture(
+      () => {
+        expect(focus.focus(3n)).toEqual({ ok: true, value: 3n });
+        return false;
+      },
+      (event) => {
+        inserted.push(event.text);
+        return true;
+      },
+      true,
+    );
+    const event = firstEvent(parse(`${escape}[97;1:1;65:33u`));
+    const result = await host.dispatchAsync(event);
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        route: "text",
+        handled: true,
+        targetId: 2n,
+      },
+    });
+    expect(inserted).toEqual(["A!"]);
+    expect(focus.state.focusedNodeId).toBe(3n);
+  });
+
   it("routes keyboard activation to the focused target", () => {
     const { focus, host, seen } = hostFixture();
     expect(focus.focus(2n)).toEqual({ ok: true, value: 2n });
