@@ -15,7 +15,6 @@ const packageDirectories = [
   "packages/sytui-host-node",
   "packages/sytui-jsx",
   "packages/sytui-primitives",
-  "packages/sytui-testing",
   "packages/sytui-ui",
   "packages/sytui",
   "examples/sytui-second-consumer",
@@ -28,7 +27,6 @@ const packageNames = new Map([
   ["@sytui/host-node", "packages/sytui-host-node"],
   ["@sytui/jsx", "packages/sytui-jsx"],
   ["@sytui/primitives", "packages/sytui-primitives"],
-  ["@sytui/testing", "packages/sytui-testing"],
   ["@sytui/ui", "packages/sytui-ui"],
   ["sytui", "packages/sytui"],
   ["@example/sytui-second-consumer", "examples/sytui-second-consumer"],
@@ -90,7 +88,7 @@ async function main() {
     const probe = `
       import { createPublicDashboardConsumer } from "@example/sytui-second-consumer";
       import { createApp } from "sytui";
-      import { Button, Navbar, ResponsiveShell } from "@sytui/ui";
+      import { Button, Navbar, ResponsiveShell } from "sytui/ui";
 
       for (const value of [createApp, Button, Navbar, ResponsiveShell]) {
         if (typeof value !== "function") throw new Error("packed public export is not callable");

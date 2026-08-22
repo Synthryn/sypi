@@ -1,9 +1,8 @@
 import { EventEmitter } from "node:events";
 
 import { describe, expect, it } from "vitest";
-import type { StdioInputStream, StdioOutputStream } from "@sytui/host-node";
-import { Button, createActionBinding, Input, Stack, Text, TextInputController } from "@sytui/ui";
 import {
+  type SytuiAppOptions,
   createApp,
   type AppSource,
   type RenderContext,
@@ -11,6 +10,7 @@ import {
   type SytuiProcessSignal,
   type UIActionContext,
 } from "sytui";
+import { Button, createActionBinding, Input, Stack, Text, TextInputController } from "sytui/ui";
 
 import {
   createPublicDashboardConsumer,
@@ -19,9 +19,11 @@ import {
   type PublicCommandInvocation,
 } from "../src/index.ts";
 
+type SytuiInputStream = NonNullable<SytuiAppOptions<unknown>["input"]>;
+type SytuiOutputStream = NonNullable<SytuiAppOptions<unknown>["output"]>;
 type InputListener = (...arguments_: unknown[]) => void;
 
-class TestInput implements StdioInputStream {
+class TestInput implements SytuiInputStream {
   readonly isTTY = true;
   isRaw = false;
   readonly rawCalls: boolean[] = [];
@@ -62,7 +64,7 @@ class TestInput implements StdioInputStream {
   }
 }
 
-class TestOutput extends EventEmitter implements StdioOutputStream {
+class TestOutput extends EventEmitter implements SytuiOutputStream {
   readonly isTTY = true;
   columns = 100;
   rows = 40;

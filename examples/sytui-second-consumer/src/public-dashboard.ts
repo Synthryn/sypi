@@ -20,7 +20,7 @@ import {
   type SelectionSnapshot,
   type TextInputSnapshot,
   dispatchControllerAction,
-} from "@sytui/ui";
+} from "sytui/ui";
 import {
   createApp,
   runApp,

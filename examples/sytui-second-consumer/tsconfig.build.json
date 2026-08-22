@@ -7,12 +7,7 @@
     "rootDir": "./src",
     "paths": {
       "sytui": ["../../packages/sytui/dist/index.d.ts"],
-      "@sytui/controllers": ["../../packages/sytui-controllers/dist/index.d.ts"],
-      "@sytui/core": ["../../packages/sytui-core/dist/index.d.ts"],
-      "@sytui/host-node": ["../../packages/sytui-host-node/dist/index.d.ts"],
-      "@sytui/primitives": ["../../packages/sytui-primitives/dist/index.d.ts"],
-      "@sytui/testing": ["../../packages/sytui-testing/dist/index.d.ts"],
-      "@sytui/ui": ["../../packages/sytui-ui/dist/index.d.ts"]
+      "sytui/ui": ["../../packages/sytui/dist/ui.d.ts"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.json"]
