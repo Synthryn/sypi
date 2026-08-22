@@ -69,6 +69,19 @@ const result = provider.compile({
 props. The helpers only provide authoring types and immutable theme values;
 resolution and validation remain in the core style compiler.
 
+Themes are cloned and recursively frozen at both helper boundaries. A provider
+therefore owns an immutable snapshot even when its caller supplies a mutable
+theme object; nested recipes, variants, predicates, and style patches cannot
+change after construction.
+
+## Render diagnostics
+
+Pass `metrics: { now }` to `renderScene` for opt-in stage timings. The injected
+clock must return finite numbers; backward readings are clamped to the previous
+reading, and a throwing or non-finite clock returns a typed render failure
+instead of escaping the render boundary. Metrics are diagnostic only and never
+change frame output.
+
 ## Packed consumer check
 
 Run `npm run pack:check` to build this package and its local runtime closure,

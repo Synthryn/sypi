@@ -90,14 +90,14 @@ export function renderScene(
   scene: SceneSnapshot,
   options: SceneRenderOptions,
 ): ContractResult<SceneRenderResult> {
-  const metrics = createRenderMetrics(options.metrics);
-  const totalStarted = metrics.start();
-  const admissionStarted = metrics.start();
-  const admitted = normalizeSceneCandidate(scene);
-  metrics.add("admission", metrics.elapsed(admissionStarted));
-  if (!admitted.ok) return admitted;
-
   try {
+    const metrics = createRenderMetrics(options.metrics);
+    const totalStarted = metrics.start();
+    const admissionStarted = metrics.start();
+    const admitted = normalizeSceneCandidate(scene);
+    metrics.add("admission", metrics.elapsed(admissionStarted));
+    if (!admitted.ok) return admitted;
+
     // Admission creates a frozen JSON snapshot. Never traverse the caller's
     // object again: proxies or concurrent mutation must not change a frame
     // after validation has established its limits and references.
@@ -231,6 +231,16 @@ function createRenderMetrics(
 ): RenderMetricsRecorder {
   if (options === undefined) return NOOP_RENDER_METRICS;
   const now = options.now ?? Date.now;
+  let lastNow: number | undefined;
+  const readNow = (): number => {
+    const reading = now();
+    if (!Number.isFinite(reading)) {
+      throw new Error("render metrics clock returned a non-finite value");
+    }
+    if (lastNow !== undefined && reading < lastNow) return lastNow;
+    lastNow = reading;
+    return reading;
+  };
   const stages: Record<SceneRenderStage, number> = {
     admission: 0,
     composition: 0,
@@ -240,15 +250,25 @@ function createRenderMetrics(
   };
   return {
     add: (stage, elapsedMs): void => {
-      stages[stage] += Math.max(0, elapsedMs);
+      if (!Number.isFinite(elapsedMs) || elapsedMs < 0) {
+        throw new Error("render metrics produced an invalid stage duration");
+      }
+      stages[stage] = Math.min(Number.MAX_VALUE, stages[stage] + elapsedMs);
     },
-    elapsed: (startedAt): number => Math.max(0, now() - startedAt),
-    finish: (startedAt): SceneRenderMetrics =>
-      Object.freeze({
+    elapsed: (startedAt): number => {
+      const elapsed = readNow() - startedAt;
+      if (!Number.isFinite(elapsed)) return Number.MAX_VALUE;
+      return Math.max(0, elapsed);
+    },
+    finish: (startedAt): SceneRenderMetrics => {
+      const elapsed = readNow() - startedAt;
+      const totalMs = Number.isFinite(elapsed) ? Math.max(0, elapsed) : Number.MAX_VALUE;
+      return Object.freeze({
         stages: Object.freeze({ ...stages }),
-        totalMs: Math.max(0, now() - startedAt),
-      }),
-    start: (): number => now(),
+        totalMs,
+      });
+    },
+    start: (): number => readNow(),
   };
 }
 

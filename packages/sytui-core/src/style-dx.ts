@@ -54,29 +54,9 @@ export interface ThemeProvider<Theme extends StyleTheme = StyleTheme> {
  * value boundary.
  */
 export function defineTheme<const Theme extends StyleTheme>(theme: Theme): Theme {
-  const branches = theme.branches;
-  const frozenBranches =
-    branches === undefined
-      ? undefined
-      : Object.freeze({
-          ...(branches.dark === undefined ? {} : { dark: freezeThemeBranch(branches.dark) }),
-          ...(branches.light === undefined ? {} : { light: freezeThemeBranch(branches.light) }),
-        });
-  const recipes = theme.recipes === undefined ? undefined : Object.freeze({ ...theme.recipes });
-  const result = {
-    ...theme,
-    tokens: Object.freeze({ ...theme.tokens }),
-    ...(theme.tokenAliases === undefined
-      ? {}
-      : { tokenAliases: Object.freeze({ ...theme.tokenAliases }) }),
-    ...(theme.utilityAliases === undefined
-      ? {}
-      : { utilityAliases: Object.freeze({ ...theme.utilityAliases }) }),
-    glyphs: freezeGlyphMap(theme.glyphs),
-    ...(frozenBranches === undefined ? {} : { branches: frozenBranches }),
-    ...(recipes === undefined ? {} : { recipes }),
-  } as Theme;
-  return Object.freeze(result);
+  const cloned = cloneAndFreeze(theme);
+  validateThemeGlyphs(cloned);
+  return cloned;
 }
 
 /**
@@ -115,9 +95,16 @@ export function createThemeProvider<const Theme extends StyleTheme>(
   theme: Theme,
   options: Omit<StyleCompilerOptions, "theme"> = {},
 ): ThemeProvider<Theme> {
-  const compiler = createStyleCompiler({ ...options, theme });
+  // Providers own their theme boundary.  This protects both the compiler and
+  // provider helpers when a caller passes a mutable object instead of first
+  // using defineTheme.
+  const ownedTheme = defineTheme(theme);
+  const compiler = createStyleCompiler({ ...options, theme: ownedTheme });
   const providerToken = <Name extends ThemeTokenName<Theme>>(name: Name): ThemeToken<Name> => {
-    if (!Object.hasOwn(theme.tokens, name) && !Object.hasOwn(theme.tokenAliases ?? {}, name)) {
+    if (
+      !Object.hasOwn(ownedTheme.tokens, name) &&
+      !Object.hasOwn(ownedTheme.tokenAliases ?? {}, name)
+    ) {
       invalid("a declared theme token name", name);
     }
     return token(name);
@@ -125,41 +112,45 @@ export function createThemeProvider<const Theme extends StyleTheme>(
   const providerGlyph = <Name extends ThemeGlyphNameOf<Theme>>(
     name: Name,
   ): ThemeGlyphName<Name> => {
-    if (!Object.hasOwn(theme.glyphs, name)) invalid("a declared theme glyph name", name);
+    if (!Object.hasOwn(ownedTheme.glyphs, name)) invalid("a declared theme glyph name", name);
     return glyph(name);
   };
   const provider = {
-    theme,
+    theme: ownedTheme,
     compiler,
     token: providerToken,
     glyph: providerGlyph,
     compile: (input: ThemeProviderCompileInput = {}): ContractResult<StyleCompilation> =>
-      compiler.compile({ ...input, theme }),
+      compiler.compile({ ...input, theme: ownedTheme }),
     resolve: (environment: StyleEnvironment = {}): ContractResult<ResolvedTheme> =>
-      resolveTheme(theme, environment),
+      resolveTheme(ownedTheme, environment),
   } satisfies ThemeProvider<Theme>;
   return Object.freeze(provider);
 }
 
-function freezeGlyphMap(
-  glyphs: Readonly<Record<string, ThemeGlyph>>,
-): Readonly<Record<string, ThemeGlyph>> {
-  const frozen: Record<string, ThemeGlyph> = {};
-  for (const [name, value] of Object.entries(glyphs)) {
-    validateGlyph(value, name);
-    frozen[name] = Object.freeze({ unicode: value.unicode, ascii: value.ascii });
-  }
-  return Object.freeze(frozen);
+/** Clone the complete authoring value before exposing it to the renderer. */
+function cloneAndFreeze<const Value>(value: Value): Value {
+  const clone = structuredClone(value);
+  freezeValue(clone, new WeakSet<object>());
+  return clone;
 }
 
-function freezeThemeBranch(
-  branch: NonNullable<StyleTheme["branches"]>["dark"],
-): NonNullable<StyleTheme["branches"]>["dark"] {
-  if (branch === undefined) return undefined;
-  return Object.freeze({
-    ...(branch.tokens === undefined ? {} : { tokens: Object.freeze({ ...branch.tokens }) }),
-    ...(branch.glyphs === undefined ? {} : { glyphs: freezeGlyphMap(branch.glyphs) }),
-  });
+function freezeValue(value: unknown, seen: WeakSet<object>): void {
+  if (value === null || typeof value !== "object") return;
+  const source = value;
+  if (seen.has(source)) return;
+  seen.add(source);
+  for (const item of Object.values(value)) freezeValue(item, seen);
+  Object.freeze(value);
+}
+
+function validateThemeGlyphs(theme: StyleTheme): void {
+  for (const [name, value] of Object.entries(theme.glyphs)) validateGlyph(value, name);
+  for (const branch of Object.values(theme.branches ?? {})) {
+    for (const [name, value] of Object.entries(branch?.glyphs ?? {})) {
+      validateGlyph(value, name);
+    }
+  }
 }
 
 export type ThemeProviderEnvironment = StyleEnvironment | ResolvedStyleEnvironment;

@@ -123,6 +123,10 @@ function stepClock(): () => number {
   };
 }
 
+function shiftClock(readings: number[], fallback: number): number {
+  return readings.shift() ?? fallback;
+}
+
 describe("render performance seams", () => {
   it("keeps metrics opt-in and reports deterministic stage timings", () => {
     const scene = textScene("stable");
@@ -141,6 +145,37 @@ describe("render performance seams", () => {
       layout: 1,
       unicode: 1,
     });
+  });
+
+  it("clamps a backward diagnostic clock without producing invalid metrics", () => {
+    const readings = [100, 90, 80, 120, 110, 130, 125, 140, 135, 150, 145, 160];
+    const result = renderScene(textScene("backward"), {
+      metrics: { now: () => shiftClock(readings, 160) },
+      viewport: { columns: 20, rows: 4 },
+    });
+    const rendered = requireRender(result);
+    assertMeasured(rendered.metrics);
+    expect(Number.isFinite(rendered.metrics.totalMs)).toBe(true);
+    expect(Object.values(rendered.metrics.stages).every(Number.isFinite)).toBe(true);
+    expect(Object.values(rendered.metrics.stages).every((elapsed) => elapsed >= 0)).toBe(true);
+  });
+
+  it("contains clock failures inside the render contract result", () => {
+    const throwing = renderScene(textScene("throwing"), {
+      metrics: {
+        now: () => {
+          throw new Error("clock unavailable");
+        },
+      },
+      viewport: { columns: 20, rows: 4 },
+    });
+    expect(throwing.ok).toBe(false);
+
+    const nonFinite = renderScene(textScene("non-finite"), {
+      metrics: { now: () => Number.NaN },
+      viewport: { columns: 20, rows: 4 },
+    });
+    expect(nonFinite.ok).toBe(false);
   });
 
   it("keeps no-op, narrow, and long-text renders bounded and stable", () => {
