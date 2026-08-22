@@ -145,6 +145,13 @@ function visibleRegions<Value extends { readonly visible: boolean }>(
   return regions.filter((region) => region.visible);
 }
 
+function isSelectedTabNode(node: {
+  readonly role: string;
+  readonly state: { readonly selected: boolean };
+}): boolean {
+  return node.role === "tab" && node.state.selected;
+}
+
 function hasVisibleContentRegion(
   regions: readonly { readonly clipRect: { readonly width: number }; readonly targetId: bigint }[],
   targetId: bigint,
@@ -589,6 +596,11 @@ describe("independent SyTUI second consumer", () => {
     expect(terminalText).toContain("sytui");
     expect(terminalText).toContain("build");
 
+    expect(
+      terminal.consumer.dispatch(commandInvocation("tabs.select", 303n, "keyboard")),
+    ).toMatchObject({ ok: true });
+    await terminal.app.whenIdle();
+
     const assertViewport = (columns: number): void => {
       expect(terminal.app.interaction.snapshot.viewport).toEqual({ columns, rows: 24 });
       artifacts = requireDefined(terminal.app.interaction.artifacts);
@@ -596,6 +608,7 @@ describe("independent SyTUI second consumer", () => {
       visibleHitRegions = visibleRegions(artifacts.hitRegions);
       expect(visibleTargetIds.has(201n)).toBe(true);
       expect(visibleTargetIds.has(301n)).toBe(true);
+      expect(visibleTargetIds.has(303n)).toBe(true);
       expect(visibleTargetIds.has(401n)).toBe(true);
       expect(visibleTargetIds.has(908n)).toBe(true);
       const content = requireDefined(visibleHitRegions.find((region) => region.targetId === 905n));
@@ -609,6 +622,10 @@ describe("independent SyTUI second consumer", () => {
       );
       expect(content.rect.column).toBe(geometry.column);
       expect(content.rect.width).toBe(geometry.width);
+      const selectedTabs = artifacts.accessibility.nodes.filter(isSelectedTabNode);
+      expect(selectedTabs.map((node) => node.id)).toEqual(["303"]);
+      const outputTab = requireDefined(targetRegion(visibleHitRegions, 303n));
+      expect(outputTab.clipRect.width).toBeGreaterThanOrEqual(4);
       for (const region of visibleHitRegions) {
         expect(region.clipRect.column).toBeGreaterThanOrEqual(0);
         expect(region.clipRect.column + region.clipRect.width).toBeLessThanOrEqual(columns);
@@ -674,11 +691,15 @@ describe("independent SyTUI second consumer", () => {
     });
 
     await terminal.app.start();
+    let artifacts = requireDefined(terminal.app.interaction.artifacts);
+    expect(artifacts.focusScopes.some((scope) => scope.modal === true)).toBe(false);
+    expect(artifacts.accessibility.nodes.some((node) => node.role === "dialog")).toBe(false);
+
     const opened = terminal.consumer.dispatch(commandInvocation("dialog.open", 902n, "keyboard"));
     expect(opened.ok).toBe(true);
     await terminal.app.whenIdle();
 
-    let artifacts = requireDefined(terminal.app.interaction.artifacts);
+    artifacts = requireDefined(terminal.app.interaction.artifacts);
     expect(artifacts.focusScopes.some((scope) => scope.modal === true)).toBe(true);
     const confirm = requireDefined(targetRegion(artifacts.hitRegions, 910n));
     for (const action of ["press", "release"] as const) {
@@ -696,6 +717,9 @@ describe("independent SyTUI second consumer", () => {
     }
     expect(terminal.consumer.snapshot().dialog.open).toBe(false);
     await terminal.app.whenIdle();
+    artifacts = requireDefined(terminal.app.interaction.artifacts);
+    expect(artifacts.focusScopes.some((scope) => scope.modal === true)).toBe(false);
+    expect(artifacts.accessibility.nodes.some((node) => node.role === "dialog")).toBe(false);
 
     const reopened = terminal.consumer.dispatch(commandInvocation("dialog.open", 902n, "keyboard"));
     expect(reopened.ok).toBe(true);
@@ -709,8 +733,10 @@ describe("independent SyTUI second consumer", () => {
     expect(escaped).toMatchObject({ ok: true, value: { handled: true, route: "keyboard" } });
     expect(terminal.consumer.snapshot().dialog.open).toBe(false);
     await terminal.app.whenIdle();
-
     artifacts = requireDefined(terminal.app.interaction.artifacts);
+    expect(artifacts.focusScopes.some((scope) => scope.modal === true)).toBe(false);
+    expect(artifacts.accessibility.nodes.some((node) => node.role === "dialog")).toBe(false);
+
     const editor = requireDefined(targetRegion(artifacts.hitRegions, 908n));
     for (const action of ["press", "release"] as const) {
       const result = terminal.app.interaction.dispatch({

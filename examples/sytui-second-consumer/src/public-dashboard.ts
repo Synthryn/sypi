@@ -68,10 +68,11 @@ const PUBLIC_SIDEBAR_ITEMS = Object.freeze([
   { controllerId: "203", id: 203n, label: "docs" },
 ]);
 const PUBLIC_TAB_ITEMS = Object.freeze([
-  { controllerId: "301", id: 301n, label: "overview" },
-  { controllerId: "302", id: 302n, label: "activity" },
-  { controllerId: "303", id: 303n, label: "output" },
+  { controllerId: "301", id: 301n, label: "overview", narrowLabel: "ovw" },
+  { controllerId: "302", id: 302n, label: "activity", narrowLabel: "act" },
+  { controllerId: "303", id: 303n, label: "output", narrowLabel: "out" },
 ]);
+const TAB_COMPACT_BREAKPOINT = 56;
 const PUBLIC_TABLE_ROWS = Object.freeze(
   PUBLIC_DATA_ROWS.map((row, index) => ({
     controllerId: String(401 + index),
@@ -279,6 +280,7 @@ function renderPublicDashboard(
   controllers: PublicDashboardControllers,
   viewport: Readonly<{ readonly columns: number; readonly rows: number }>,
 ): UIElement {
+  const tabItems = publicTabItems(viewport.columns);
   return Stack({
     id: 900n,
     label: "sytui dashboard",
@@ -323,11 +325,11 @@ function renderPublicDashboard(
             Tabs({
               id: 906n,
               label: "views",
-              items: PUBLIC_TAB_ITEMS.map((item) => ({
+              items: tabItems.map((item) => ({
                 id: item.id,
                 label: item.label,
                 commandId: "tabs.select",
-                panel: Text({ text: `${item.label} view`, tone: "muted" }),
+                panel: Text({ text: `${item.fullLabel} view`, tone: "muted" }),
               })),
               activeId: selectedId(state.tabs),
               controller: controllers.tabs,
@@ -389,6 +391,23 @@ function renderPublicDashboard(
       }),
     ],
   });
+}
+
+interface PublicRenderedTab {
+  readonly id: bigint;
+  readonly label: string;
+  readonly fullLabel: string;
+}
+
+function publicTabItems(columns: number): readonly PublicRenderedTab[] {
+  const narrow = columns < TAB_COMPACT_BREAKPOINT;
+  return PUBLIC_TAB_ITEMS.map((item) =>
+    Object.freeze({
+      id: item.id,
+      label: narrow ? item.narrowLabel : item.label,
+      fullLabel: item.label,
+    }),
+  );
 }
 
 function safeViewport(
