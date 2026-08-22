@@ -5,6 +5,7 @@ import {
   TableController,
   TabsController,
   TextInputController,
+  TreeController,
   VirtualizationController,
   type Controller,
   type ControllerDispatch,
@@ -14,6 +15,7 @@ import {
   type DialogSnapshot,
   type SelectionSnapshot,
   type TextInputSnapshot,
+  type TreeSnapshot,
   type VirtualizationSnapshot,
 } from "@sytui/controllers";
 import type { UIActionContext, UIKey } from "@sytui/jsx";
@@ -28,6 +30,7 @@ export {
   TableController,
   TabsController,
   TextInputController,
+  TreeController,
   VirtualizationController,
 };
 export type {
@@ -39,6 +42,7 @@ export type {
   DialogSnapshot,
   SelectionSnapshot,
   TextInputSnapshot,
+  TreeSnapshot,
   VirtualizationSnapshot,
 };
 
@@ -98,19 +102,31 @@ function controllerInput(
     (isSelectionSnapshot(snapshot)
       ? selectionIndexForAction(snapshot, context.actionId)
       : undefined);
+  const treeIndex =
+    options.index ??
+    (isTreeSnapshot(snapshot) ? treeIndexForAction(snapshot, context.actionId) : undefined);
+  const actionIndex = selectionIndex ?? treeIndex;
   if (context.inputRoute === "pointer") {
     return {
       kind: "pointer",
       gesture: context.gesture ?? "activate",
-      ...(selectionIndex === undefined ? {} : { index: selectionIndex }),
+      ...(actionIndex === undefined ? {} : { index: actionIndex }),
       ...(options.delta === undefined ? {} : { delta: options.delta }),
     };
   }
   if (context.inputRoute === "keyboard") {
     const stroke = context.sequence?.at(-1);
     const key = context.key ?? stroke?.key ?? "";
-    if (isSelectionSnapshot(snapshot) && selectionIndex !== undefined && isActivationKey(key)) {
-      return { kind: "command", commandId: "selection.select", index: selectionIndex };
+    if (
+      (isSelectionSnapshot(snapshot) || isTreeSnapshot(snapshot)) &&
+      actionIndex !== undefined &&
+      isActivationKey(key)
+    ) {
+      return {
+        kind: "command",
+        commandId: isTreeSnapshot(snapshot) ? "tree.select" : "selection.select",
+        index: actionIndex,
+      };
     }
     return {
       kind: "keyboard",
@@ -120,12 +136,8 @@ function controllerInput(
   }
   return {
     kind: "command",
-    commandId: controllerCommandId(
-      options.commandId ?? context.commandId,
-      snapshot,
-      selectionIndex,
-    ),
-    ...(selectionIndex === undefined ? {} : { index: selectionIndex }),
+    commandId: controllerCommandId(options.commandId ?? context.commandId, snapshot, actionIndex),
+    ...(actionIndex === undefined ? {} : { index: actionIndex }),
     ...(options.delta === undefined ? {} : { amount: options.delta }),
     ...(options.text === undefined ? {} : { text: options.text }),
   };
@@ -134,7 +146,7 @@ function controllerInput(
 function controllerCommandId(
   commandId: string,
   snapshot: ControllerSnapshot,
-  selectionIndex: number | undefined,
+  actionIndex: number | undefined,
 ): string {
   switch (commandId) {
     case "tabs.select":
@@ -142,14 +154,26 @@ function controllerCommandId(
     case "table.select":
       return "selection.select";
     default:
-      return isSelectionSnapshot(snapshot) && selectionIndex !== undefined
-        ? "selection.select"
-        : commandId;
+      if (isSelectionSnapshot(snapshot) && actionIndex !== undefined) return "selection.select";
+      if (isTreeSnapshot(snapshot) && actionIndex !== undefined && !commandId.startsWith("tree.")) {
+        return "tree.select";
+      }
+      return commandId;
   }
 }
 
 function isSelectionSnapshot(snapshot: ControllerSnapshot): snapshot is SelectionSnapshot {
   return "kind" in snapshot && snapshot.kind === "selection";
+}
+
+function isTreeSnapshot(snapshot: ControllerSnapshot): snapshot is TreeSnapshot {
+  return "kind" in snapshot && snapshot.kind === "tree";
+}
+
+function treeIndexForAction(snapshot: TreeSnapshot, actionId: UIKey): number | undefined {
+  const candidate = String(actionId);
+  const index = snapshot.visibleItems.findIndex((item) => item.id === candidate);
+  return index < 0 ? undefined : index;
 }
 
 function isActivationKey(key: string): boolean {

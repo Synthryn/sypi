@@ -5,6 +5,7 @@ import {
   type UIKey,
   type UISemantics,
 } from "@sytui/jsx";
+import type { TreeController, TreeSnapshot } from "@sytui/controllers";
 import { createActionBinding } from "../actions.ts";
 import { mergeInteraction, mergeLayout } from "../component-helpers.ts";
 import { cleanProps, sameKey } from "../component-utils.ts";
@@ -33,6 +34,8 @@ export interface TreeProps extends UICommonProps {
   readonly selectCommandId?: string;
   readonly toggleCommandId?: string;
   readonly maxVisibleItems?: number;
+  /** Optional headless tree state used when the nested item identity matches. */
+  readonly controller?: TreeController;
 }
 
 /** A controlled, flattened tree projection with explicit expand/select routes. */
@@ -46,13 +49,31 @@ export const Tree = (props: TreeProps): UIElement => {
     selectCommandId = "tree.select",
     toggleCommandId = "tree.toggle",
     maxVisibleItems = MAX_TREE_ITEMS,
+    controller,
     ...rest
   } = props;
-  const visible = flattenTree(items, selectedId, boundedCount(maxVisibleItems));
+  const maximum = boundedCount(maxVisibleItems);
+  const controlled =
+    controller === undefined || !sameTreeShape(items, controller.snapshot.items)
+      ? undefined
+      : controller.snapshot;
+  const visible =
+    controlled === undefined
+      ? flattenTree(items, selectedId, maximum)
+      : flattenControlledTree(items, controlled, maximum);
+  const activeId = controlled?.activeId ?? defaultActiveId(visible);
   const rows =
     visible.length === 0
       ? [Text({ text: emptyLabel, tone: "muted" })]
-      : visible.map((entry) => treeItem(entry, selectCommandId, toggleCommandId));
+      : visible.map((entry) =>
+          treeItem(
+            entry,
+            selectCommandId,
+            toggleCommandId,
+            controller === undefined || activeId === String(entry.item.id),
+            controller !== undefined && activeId === String(entry.item.id),
+          ),
+        );
   return NativeView(
     cleanProps({
       ...rest,
@@ -105,6 +126,8 @@ function treeItem(
   entry: VisibleTreeItem,
   selectCommandId: string,
   defaultToggleCommandId: string,
+  focusable: boolean,
+  navigation: boolean,
 ): UIElement {
   const { item, depth, selected, hasChildren, expanded } = entry;
   const disabled = item.disabled === true;
@@ -126,11 +149,12 @@ function treeItem(
             commandId: item.toggleCommandId ?? defaultToggleCommandId,
             title: `${expanded ? "collapse" : "expand"} ${item.label}`,
             disabled,
-            keyboardRoutes: [{ keys: ["ArrowLeft"] }, { keys: ["ArrowRight"] }],
+            keyboardRoutes: navigation ? [] : [{ keys: ["ArrowLeft"] }, { keys: ["ArrowRight"] }],
             pointerRoutes: [{ gesture: "context", button: "secondary" }],
           }),
         ]
       : []),
+    ...(navigation ? treeNavigationBindings(item.id, disabled) : []),
   ];
   return NativeView(
     cleanProps({
@@ -144,7 +168,7 @@ function treeItem(
       ],
       style: mergeInteraction(mergeLayout(undefined, { direction: "column", overflow: "clip" }), {
         disabled,
-        focusable: true,
+        focusable,
       }),
       semantics: {
         role: "treeitem",
@@ -158,6 +182,62 @@ function treeItem(
   );
 }
 
+function treeNavigationBindings(
+  actionId: UIKey,
+  disabled: boolean,
+): readonly ReturnType<typeof createActionBinding>[] {
+  return [
+    createActionBinding({
+      actionId,
+      commandId: "tree.previous",
+      title: "previous tree item",
+      disabled,
+      keyboardRoutes: [{ keys: ["ArrowUp"] }, { keys: ["k"] }],
+      pointerRoutes: [],
+    }),
+    createActionBinding({
+      actionId,
+      commandId: "tree.next",
+      title: "next tree item",
+      disabled,
+      keyboardRoutes: [{ keys: ["ArrowDown"] }, { keys: ["j"] }],
+      pointerRoutes: [],
+    }),
+    createActionBinding({
+      actionId,
+      commandId: "tree.first",
+      title: "first tree item",
+      disabled,
+      keyboardRoutes: [{ keys: ["Home"] }],
+      pointerRoutes: [],
+    }),
+    createActionBinding({
+      actionId,
+      commandId: "tree.last",
+      title: "last tree item",
+      disabled,
+      keyboardRoutes: [{ keys: ["End"] }],
+      pointerRoutes: [],
+    }),
+    createActionBinding({
+      actionId,
+      commandId: "tree.parent",
+      title: "parent tree item",
+      disabled,
+      keyboardRoutes: [{ keys: ["ArrowLeft"] }],
+      pointerRoutes: [],
+    }),
+    createActionBinding({
+      actionId,
+      commandId: "tree.child",
+      title: "child tree item",
+      disabled,
+      keyboardRoutes: [{ keys: ["ArrowRight"] }],
+      pointerRoutes: [],
+    }),
+  ];
+}
+
 function treeSemantics(
   source: UISemantics | undefined,
   label: string,
@@ -169,6 +249,63 @@ function treeSemantics(
     name: source?.name ?? label,
     value: source?.value ?? `${String(visibleCount)} visible items`,
   };
+}
+
+function flattenControlledTree(
+  items: readonly TreeItem[],
+  snapshot: TreeSnapshot,
+  maximum: number,
+): readonly VisibleTreeItem[] {
+  const byId = new Map<string, TreeItem>();
+  collectTreeItems(items, byId);
+  const visible: VisibleTreeItem[] = [];
+  for (const entry of snapshot.visibleItems) {
+    if (visible.length >= maximum) break;
+    const item = byId.get(entry.id);
+    if (item === undefined) return flattenTree(items, undefined, maximum);
+    visible.push({
+      item,
+      depth: entry.depth,
+      selected: entry.selected,
+      hasChildren: entry.hasChildren,
+      expanded: entry.expanded,
+    });
+  }
+  return visible;
+}
+
+function collectTreeItems(items: readonly TreeItem[], byId: Map<string, TreeItem>): void {
+  for (const item of items) {
+    byId.set(String(item.id), item);
+    if (item.children !== undefined) collectTreeItems(item.children, byId);
+  }
+}
+
+function defaultActiveId(visible: readonly VisibleTreeItem[]): string | undefined {
+  return (
+    visible.find((entry) => entry.selected && entry.item.disabled !== true)?.item.id?.toString() ??
+    visible.find((entry) => entry.item.disabled !== true)?.item.id?.toString()
+  );
+}
+
+function sameTreeShape(left: readonly TreeItem[], right: TreeSnapshot["items"]): boolean {
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index += 1) {
+    const leftItem = left[index];
+    const rightItem = right[index];
+    if (leftItem === undefined || rightItem === undefined || !sameKey(leftItem.id, rightItem.id)) {
+      return false;
+    }
+    const leftChildren = leftItem.children;
+    const rightChildren = rightItem.children;
+    const leftCount = leftChildren?.length ?? 0;
+    const rightCount = rightChildren?.length ?? 0;
+    if (leftCount !== rightCount) return false;
+    if (leftCount > 0 && leftChildren !== undefined && rightChildren !== undefined) {
+      if (!sameTreeShape(leftChildren, rightChildren)) return false;
+    }
+  }
+  return true;
 }
 
 function boundedCount(value: number): number {

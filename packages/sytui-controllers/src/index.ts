@@ -19,6 +19,14 @@ export {
   type VirtualizationSnapshot,
 } from "./virtualization.ts";
 export {
+  MAX_TREE_DEPTH,
+  TreeController,
+  type TreeControllerItem,
+  type TreeControllerOptions,
+  type TreeSnapshot,
+  type TreeVisibleItem,
+} from "./tree.ts";
+export {
   MAX_TRANSCRIPT_ENTRIES,
   MAX_TRANSCRIPT_ENTRY_CONTENT_LENGTH,
   MAX_TRANSCRIPT_ENTRY_ID_LENGTH,
