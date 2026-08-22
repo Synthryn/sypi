@@ -1,0 +1,90 @@
+import {
+  ControllerSet,
+  type ControllerDispatch,
+  type ControllerError,
+  type ControllerResult,
+  type ControllerSetMap,
+  type ControllerSnapshot,
+} from "@sytui/controllers";
+import type { UIActionContext } from "@sytui/jsx";
+import { dispatchControllerAction, type ControllerActionOptions } from "./controllers.ts";
+
+export { ControllerSet };
+
+/** Stable public command IDs mapped to caller-owned controller names. */
+export type ControllerActionMap<Controllers extends ControllerSetMap> = Readonly<
+  Record<string, Extract<keyof Controllers, string>>
+>;
+
+export type ControllerSetActionMap<Controllers extends ControllerSetMap> =
+  ControllerActionMap<Controllers>;
+
+/** A result-returning handler suitable for UIActionRegistry.register. */
+export type ControllerSetActionHandler = (
+  context: UIActionContext,
+) => ControllerResult<ControllerDispatch<ControllerSnapshot>>;
+
+/**
+ * Dispatches one public action through the named controller selected by its
+ * command ID. The existing action-to-controller conversion is shared by
+ * keyboard, pointer, and programmatic routes.
+ */
+export function dispatchControllerSetAction<Controllers extends ControllerSetMap>(
+  set: ControllerSet<Controllers>,
+  actions: ControllerActionMap<Controllers>,
+  context: UIActionContext,
+  options?: ControllerActionOptions,
+): ControllerResult<ControllerDispatch<ControllerSnapshot>> {
+  if (!Object.prototype.hasOwnProperty.call(actions, context.commandId)) {
+    return failure(
+      "controller-action.route",
+      context.commandId,
+      "a command ID mapped to a named controller",
+      "map the public command ID before dispatching the action",
+    );
+  }
+  const name = actions[context.commandId];
+  if (name === undefined) {
+    return failure(
+      "controller-action.route",
+      context.commandId,
+      "a command ID mapped to a named controller",
+      "map the public command ID to an existing controller",
+    );
+  }
+  const controller = set.controller(name);
+  if (controller === undefined) {
+    return failure(
+      "controller-action.controller",
+      name,
+      "a controller registered under the mapped name",
+      "register the mapped controller before dispatching the action",
+    );
+  }
+  return dispatchControllerAction(controller, context, options);
+}
+
+/** Creates a registry-compatible handler without duplicating route plumbing. */
+export function createControllerSetActionHandler<Controllers extends ControllerSetMap>(
+  set: ControllerSet<Controllers>,
+  actions: ControllerActionMap<Controllers>,
+): ControllerSetActionHandler {
+  return (context) => dispatchControllerSetAction(set, actions, context);
+}
+
+function failure(
+  operation: string,
+  received: string,
+  expected: string,
+  remedy: string,
+): ControllerResult<never> {
+  const error: ControllerError = Object.freeze({
+    code: "controller-invalid-input",
+    operation,
+    expected: Object.freeze([expected]),
+    received: Object.freeze([received]),
+    remedy,
+    redacted: true,
+  });
+  return Object.freeze({ ok: false as const, error });
+}

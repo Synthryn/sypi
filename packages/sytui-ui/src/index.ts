@@ -99,6 +99,16 @@ export {
 } from "./controllers.ts";
 export type { ControllerActionOptions } from "./controllers.ts";
 export {
+  ControllerSet,
+  createControllerSetActionHandler,
+  dispatchControllerSetAction,
+} from "./controller-actions.ts";
+export type {
+  ControllerActionMap,
+  ControllerSetActionHandler,
+  ControllerSetActionMap,
+} from "./controller-actions.ts";
+export {
   DialogController,
   ListController,
   SelectionController,
