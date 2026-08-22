@@ -28,7 +28,7 @@ test("compiled Vue package keeps its packed entrypoint metadata explicit", () =>
     name: "@sytui/vue",
     version: "0.0.0",
     private: true,
-    files: ["dist", "README.md"],
+    files: ["dist", "README.md", "LICENSE", "THIRD-PARTY-NOTICES"],
     exports: {
       ".": { types: "./dist/index.d.ts", import: "./dist/index.js" },
       "./package.json": "./package.json",
