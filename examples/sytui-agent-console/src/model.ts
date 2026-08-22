@@ -1,14 +1,16 @@
 import {
   createApp,
   createAppSource,
+  createControllerSource,
   type SytuiActionHandlers,
   type SytuiApp,
   type SytuiAppOptions,
-  type SytuiAppSource,
+  type SytuiControllerSource,
   type UIActionContext,
   type UIElement,
 } from "sytui";
 import {
+  ControllerSet,
   DialogController,
   ListController,
   TextInputController,
@@ -35,9 +37,10 @@ export interface AgentConsoleControllers {
 }
 
 export interface AgentConsoleModel {
-  readonly source: SytuiAppSource<AgentConsoleState>;
+  readonly source: SytuiControllerSource<AgentConsoleState>;
   readonly actions: SytuiActionHandlers;
   readonly controllers: AgentConsoleControllers;
+  readonly controllerSet: ControllerSet;
   readonly appendStreamChunk: (chunk: string) => void;
   readonly flushStream: () => void;
   readonly dispose: () => void;
@@ -76,9 +79,17 @@ const INITIAL_TRANSCRIPT = Object.freeze([
 
 export function createAgentConsoleModel(): AgentConsoleModel {
   const controllers = createControllers();
+  const controllerSet = new ControllerSet({
+    dialog: controllers.dialog,
+    editor: controllers.editor,
+    palette: controllers.palette,
+    paletteQuery: controllers.paletteQuery,
+    transcript: controllers.transcript,
+    activity: controllers.activity,
+  });
   let disposed = false;
 
-  const source = createAppSource<AgentConsoleState>({
+  const stateSource = createAppSource<AgentConsoleState>({
     initialState: {
       status: "ready",
       streamEntries: INITIAL_TRANSCRIPT.length,
@@ -87,23 +98,25 @@ export function createAgentConsoleModel(): AgentConsoleModel {
     },
     render: (state, context): UIElement => renderAgentConsoleView(state, controllers, context),
   });
+  const source = createControllerSource({ controllers: controllerSet, source: stateSource });
 
   const update: StateUpdater = (updater) => {
     if (disposed) return;
-    source.updateState(updater);
+    stateSource.updateState(updater);
   };
   const actions = createActions(controllers, update);
   const stream = createStreamHandlers(controllers, update, () => disposed);
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
-    disposeModel(source, controllers);
+    disposeModel(source, controllerSet);
   };
 
   return Object.freeze({
     source,
     actions,
     controllers,
+    controllerSet,
     appendStreamChunk: stream.appendStreamChunk,
     flushStream: stream.flushStream,
     dispose,
@@ -291,16 +304,11 @@ function createStreamHandlers(
 }
 
 function disposeModel(
-  source: SytuiAppSource<AgentConsoleState>,
-  controllers: AgentConsoleControllers,
+  source: SytuiControllerSource<AgentConsoleState>,
+  controllerSet: ControllerSet,
 ): void {
   source.dispose();
-  controllers.dialog.dispose();
-  controllers.editor.dispose();
-  controllers.palette.dispose();
-  controllers.paletteQuery.dispose();
-  controllers.transcript.dispose();
-  controllers.activity.dispose();
+  controllerSet.dispose();
 }
 
 export function createAgentConsoleApp(options: AgentConsoleOptions = {}): AgentConsoleApp {

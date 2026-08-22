@@ -65,6 +65,36 @@ describe("agent console consumer", () => {
     expect(model.controllers.transcript.snapshot).toBe(beforeDispose);
   });
 
+  it("observes named controller mutations through the public controller set", async () => {
+    const model = createAgentConsoleModel();
+    const events: string[] = [];
+    let sourceNotifications = 0;
+    const removeObservation = model.controllerSet.subscribe((name) => {
+      events.push(name);
+    });
+    const removeSourceObservation = model.source.subscribe(() => {
+      sourceNotifications += 1;
+    });
+
+    const result = model.controllerSet.dispatch("activity", {
+      kind: "command",
+      commandId: "virtualization.scroll",
+      amount: 4,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(events).toEqual(["activity"]);
+    expect(model.controllerSet.snapshot("activity")).toBe(model.controllers.activity.snapshot);
+    expect(model.controllers.activity.snapshot.offset).toBe(4);
+    await Promise.resolve();
+    expect(sourceNotifications).toBe(1);
+
+    removeObservation();
+    removeSourceObservation();
+    model.dispose();
+    expect(model.controllerSet.disposed).toBe(true);
+  });
+
   it("keeps a 10k logical transcript bounded in the rendered tree", () => {
     const model = createAgentConsoleModel();
     const lines = Array.from({ length: 10_000 }, (_, index) => `event ${index}\n`).join("");
