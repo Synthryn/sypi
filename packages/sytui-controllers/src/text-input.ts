@@ -232,7 +232,13 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     if (isIndependentAscii(previousValue) && isIndependentAscii(inserted)) {
       return spliceIndependentBoundaries(previousBoundaries, start, end, inserted.length);
     }
-    return graphemeBoundaries(nextValue);
+    return incrementalGraphemeBoundaries(
+      previousBoundaries,
+      nextValue,
+      start,
+      end,
+      inserted.length,
+    );
   }
 }
 
@@ -266,6 +272,58 @@ function spliceIndependentBoundaries(
   const delta = insertedLength - removedLength;
   for (let oldIndex = end + 1; oldIndex < boundaries.length; oldIndex += 1) {
     next[oldIndex + delta] = boundaries[oldIndex] + delta;
+  }
+  return Object.freeze(next);
+}
+
+function incrementalGraphemeBoundaries(
+  previous: readonly number[],
+  nextValue: string,
+  start: number,
+  end: number,
+  insertedLength: number,
+): readonly number[] {
+  const clusterCount = previous.length - 1;
+  const startIndex = lowerBound(previous, start);
+  const endIndex = lowerBound(previous, end);
+  let leftIndex = Math.max(0, startIndex - 1);
+  let rightIndex = Math.min(clusterCount, endIndex + 1);
+  const delta = insertedLength - (end - start);
+
+  while (true) {
+    const left = previous[leftIndex] ?? 0;
+    const oldRight = previous[rightIndex] ?? previous[previous.length - 1] ?? 0;
+    const right = oldRight + delta;
+    const local = graphemeBoundaries(nextValue.slice(left, right));
+    const leftStable = leftIndex === 0 || local[1] === (previous[leftIndex + 1] ?? left) - left;
+    const lastLocalIndex = local.length - 2;
+    const rightStable =
+      rightIndex === clusterCount ||
+      local[lastLocalIndex] === right - (oldRight - (previous[rightIndex - 1] ?? oldRight));
+    if ((leftStable && rightStable) || (leftIndex === 0 && rightIndex === clusterCount)) {
+      return spliceLocalBoundaries(previous, local, leftIndex, rightIndex, delta);
+    }
+    if (!leftStable && leftIndex > 0) leftIndex -= 1;
+    if (!rightStable && rightIndex < clusterCount) rightIndex += 1;
+  }
+}
+
+function spliceLocalBoundaries(
+  previous: readonly number[],
+  local: readonly number[],
+  leftIndex: number,
+  rightIndex: number,
+  delta: number,
+): readonly number[] {
+  const left = previous[leftIndex] ?? 0;
+  const next: number[] = previous.slice(0, leftIndex + 1);
+  for (let index = 1; index < local.length; index += 1) {
+    const boundary = local[index];
+    if (boundary !== undefined) next.push(left + boundary);
+  }
+  for (let index = rightIndex + 1; index < previous.length; index += 1) {
+    const boundary = previous[index];
+    if (boundary !== undefined) next.push(boundary + delta);
   }
   return Object.freeze(next);
 }

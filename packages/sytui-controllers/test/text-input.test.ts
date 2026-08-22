@@ -197,4 +197,17 @@ describe("TextInputController Unicode editing", () => {
     expect(controller.snapshot.value.length).toBe(32_100);
     expect(performance.now() - started).toBeLessThan(250);
   });
+
+  it("incrementally updates cached boundaries for repeated wide-text edits", () => {
+    const controller = new TextInputController({
+      value: "😀".repeat(16_000),
+      maxLength: 33_000,
+    });
+    const started = performance.now();
+
+    for (let index = 0; index < 100; index += 1) insert(controller, "x");
+
+    expect(controller.snapshot.value.length).toBe(32_100);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
 });
