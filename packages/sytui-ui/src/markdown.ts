@@ -20,6 +20,8 @@ export interface MarkdownProps extends UICommonProps {
   readonly source?: string;
   /** Ordered chunks used by streaming callers; no chunk is parsed twice. */
   readonly chunks?: readonly string[];
+  /** App-local retained parser for append-only streaming revisions. */
+  readonly controller?: MarkdownController;
   readonly label?: string;
   readonly emptyLabel?: string;
   readonly streaming?: boolean;
@@ -82,14 +84,17 @@ export const Markdown = (props: MarkdownProps): UIElement => {
     children,
     source,
     chunks,
+    controller,
     label: sourceLabel,
     emptyLabel = "no content",
     streaming = false,
     ...rest
   } = props;
   const label = boundedLabel(sourceLabel ?? "markdown");
-  const text = boundedText(source ?? joinChunks(chunks));
-  const blocks = parseBlocks(text);
+  const snapshot =
+    controller === undefined ? undefined : updateController(controller, source, chunks);
+  const text = snapshot?.source ?? boundedText(source ?? joinChunks(chunks));
+  const blocks = snapshot?.blocks ?? parseBlocks(text);
   const content =
     blocks.length === 0
       ? [Text({ text: boundedText(emptyLabel), tone: "muted" })]
@@ -115,10 +120,230 @@ export const Markdown = (props: MarkdownProps): UIElement => {
   );
 };
 
-type MarkdownBlock =
+export type MarkdownBlock =
   | Readonly<{ readonly kind: "code"; readonly language?: string; readonly source: string }>
   | Readonly<{ readonly kind: "heading"; readonly level: number; readonly source: string }>
   | Readonly<{ readonly kind: "paragraph"; readonly source: string }>;
+
+export interface MarkdownControllerMetrics {
+  readonly parsedCharacters: number;
+  readonly parsedChunks: number;
+  readonly resets: number;
+}
+
+export interface MarkdownControllerSnapshot {
+  readonly blocks: readonly MarkdownBlock[];
+  readonly complete: boolean;
+  readonly metrics: MarkdownControllerMetrics;
+  readonly revision: number;
+  readonly source: string;
+}
+
+/**
+ * Retains Markdown parsing state for an append-only stream. Complete lines are
+ * parsed once; an unfinished line is kept as parser state until its newline
+ * arrives. Callers can reuse the controller for each render revision.
+ */
+export class MarkdownController {
+  private sourceValue = "";
+  private readonly blocksValue: MarkdownBlock[] = [];
+  private pendingValue = "";
+  private readonly codeLines: string[] = [];
+  private activeCodeLanguage: string | null = null;
+  private revisionValue = 0;
+  private parsedCharactersValue = 0;
+  private parsedChunksValue = 0;
+  private resetsValue = 0;
+  private snapshotValue: MarkdownControllerSnapshot | undefined;
+
+  get snapshot(): MarkdownControllerSnapshot {
+    if (this.snapshotValue !== undefined) return this.snapshotValue;
+    const pending = this.pendingBlocks();
+    const blocks = Object.freeze(
+      pending.length === 0 ? [...this.blocksValue] : [...this.blocksValue, ...pending],
+    );
+    const metrics = Object.freeze({
+      parsedCharacters: this.parsedCharactersValue,
+      parsedChunks: this.parsedChunksValue,
+      resets: this.resetsValue,
+    });
+    this.snapshotValue = Object.freeze({
+      blocks,
+      complete: this.pendingValue.length === 0 && this.activeCodeLanguage === null,
+      metrics,
+      revision: this.revisionValue,
+      source: boundedText(this.sourceValue),
+    });
+    return this.snapshotValue;
+  }
+
+  /** Add one chunk without reparsing any earlier chunk. */
+  append(chunk: string): MarkdownControllerSnapshot {
+    if (typeof chunk !== "string") throw new TypeError("markdown chunk must be a string");
+    this.appendInternal(chunk);
+    return this.snapshot;
+  }
+
+  /** Add a burst of chunks and publish one resulting snapshot. */
+  appendMany(chunks: readonly string[]): MarkdownControllerSnapshot {
+    for (const chunk of chunks) {
+      if (typeof chunk !== "string") throw new TypeError("markdown chunk must be a string");
+      this.appendInternal(chunk);
+    }
+    return this.snapshot;
+  }
+
+  /**
+   * Replace the current input, using the append-only fast path when the new
+   * source extends the current source. A changed prefix starts a fresh parse.
+   */
+  setSource(source: string): MarkdownControllerSnapshot {
+    if (typeof source !== "string") throw new TypeError("markdown source must be a string");
+    const bounded = source.slice(0, MAX_MARKDOWN_SOURCE_LENGTH);
+    if (bounded === this.sourceValue) return this.snapshot;
+    if (bounded.startsWith(this.sourceValue)) {
+      this.appendInternal(bounded.slice(this.sourceValue.length));
+      return this.snapshot;
+    }
+    this.resetInternal();
+    this.appendInternal(bounded);
+    return this.snapshot;
+  }
+
+  /**
+   * Consume an append-only chunk list. This permits a component to pass its
+   * growing `chunks` prop on every revision without reparsing the prefix.
+   */
+  setChunks(chunks: readonly string[]): MarkdownControllerSnapshot {
+    const source = joinChunks(chunks);
+    return this.setSource(source);
+  }
+
+  /** Discard retained parser state and begin the next input at an empty source. */
+  reset(): MarkdownControllerSnapshot {
+    this.resetInternal();
+    return this.snapshot;
+  }
+
+  private appendInternal(chunk: string): void {
+    const remaining = MAX_MARKDOWN_SOURCE_LENGTH - this.sourceValue.length;
+    if (remaining <= 0 || chunk.length === 0) return;
+    const accepted = chunk.slice(0, remaining);
+    if (accepted.length === 0) return;
+    this.sourceValue += accepted;
+    this.parsedCharactersValue += accepted.length;
+    this.parsedChunksValue += 1;
+    this.revisionValue += 1;
+    this.snapshotValue = undefined;
+    this.consumeChunk(accepted);
+  }
+
+  private consumeChunk(chunk: string): void {
+    let start = 0;
+    while (start < chunk.length) {
+      const newline = chunk.indexOf("\n", start);
+      if (newline < 0) {
+        this.pendingValue += chunk.slice(start);
+        return;
+      }
+      if (newline > start) this.pendingValue += chunk.slice(start, newline);
+      this.consumeLine(this.pendingValue);
+      this.pendingValue = "";
+      start = newline + 1;
+    }
+  }
+
+  private consumeLine(line: string): void {
+    if (this.activeCodeLanguage !== null) {
+      if (line.trimStart().startsWith("```")) {
+        this.blocksValue.push(this.codeBlock());
+        this.activeCodeLanguage = null;
+        this.codeLines.length = 0;
+      } else if (this.codeLines.length < MAX_CODE_BLOCK_LINES) {
+        this.codeLines.push(line);
+      }
+      return;
+    }
+    if (this.blocksValue.length >= MAX_MARKDOWN_BLOCKS) return;
+    const fence = fenceLanguage(line);
+    if (fence !== null) {
+      this.activeCodeLanguage = fence;
+      this.codeLines.length = 0;
+      return;
+    }
+    if (line.trim().length === 0) return;
+    const heading = headingSource(line);
+    this.blocksValue.push(
+      Object.freeze(
+        heading === null
+          ? { kind: "paragraph" as const, source: line }
+          : { kind: "heading" as const, level: heading.level, source: heading.source },
+      ),
+    );
+  }
+
+  private pendingBlocks(): readonly MarkdownBlock[] {
+    const pending = this.pendingValue;
+    if (this.activeCodeLanguage !== null) {
+      const lines = [...this.codeLines];
+      if (pending.length > 0 && !pending.trimStart().startsWith("```")) {
+        if (lines.length < MAX_CODE_BLOCK_LINES) lines.push(pending);
+      }
+      return [this.codeBlock(lines)];
+    }
+    if (pending.length === 0 || this.blocksValue.length >= MAX_MARKDOWN_BLOCKS) return [];
+    const fence = fenceLanguage(pending);
+    if (fence !== null) {
+      return [
+        Object.freeze({
+          kind: "code" as const,
+          ...(fence === "" ? {} : { language: fence }),
+          source: "",
+        }),
+      ];
+    }
+    if (pending.trim().length === 0) return [];
+    const heading = headingSource(pending);
+    return [
+      Object.freeze(
+        heading === null
+          ? { kind: "paragraph" as const, source: pending }
+          : { kind: "heading" as const, level: heading.level, source: heading.source },
+      ),
+    ];
+  }
+
+  private codeBlock(lines = this.codeLines): MarkdownBlock {
+    return Object.freeze({
+      kind: "code" as const,
+      ...(this.activeCodeLanguage === "" || this.activeCodeLanguage === null
+        ? {}
+        : { language: this.activeCodeLanguage }),
+      source: lines.join("\n"),
+    });
+  }
+
+  private resetInternal(): void {
+    this.sourceValue = "";
+    this.blocksValue.length = 0;
+    this.pendingValue = "";
+    this.codeLines.length = 0;
+    this.activeCodeLanguage = null;
+    this.revisionValue += 1;
+    this.resetsValue += 1;
+    this.snapshotValue = undefined;
+  }
+}
+
+function updateController(
+  controller: MarkdownController,
+  source: string | undefined,
+  chunks: readonly string[] | undefined,
+): MarkdownControllerSnapshot {
+  if (source !== undefined) return controller.setSource(source);
+  if (chunks !== undefined) return controller.setChunks(chunks);
+  return controller.snapshot;
+}
 
 type InlineToken =
   | Readonly<{ readonly kind: "text"; readonly text: string }>

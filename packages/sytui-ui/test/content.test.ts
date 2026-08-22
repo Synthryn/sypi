@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { TranscriptController } from "@sytui/controllers";
 import { renderElement } from "@sytui/jsx";
 import { CodeBlock, Markdown, Transcript, type UIElement } from "../src/index.ts";
+import { MarkdownController } from "../src/markdown.ts";
 
 function textOf(element: UIElement): string {
   const own = element.props.text;
@@ -39,6 +40,44 @@ describe("SyTUI content surfaces", () => {
     expect(link?.props).toMatchObject({
       semantics: { role: "link", value: "https://example.com" },
     });
+  });
+
+  it("retains parser work across one-byte streaming revisions", () => {
+    const source = "# title\n\nA **bold** and *soft* [link](https://example.com).";
+    const controller = new MarkdownController();
+    let parsedCharacters = 0;
+
+    for (const chunk of source) {
+      const snapshot = controller.append(chunk);
+      parsedCharacters += chunk.length;
+      expect(snapshot.metrics.parsedCharacters).toBe(parsedCharacters);
+      expect(snapshot.metrics.parsedCharacters).toBeLessThanOrEqual(source.length);
+    }
+
+    const surface = Markdown({ controller });
+    expect(textOf(surface)).toContain("title");
+    expect(textOf(surface)).toContain("bold");
+    expect(textOf(surface)).toContain("link");
+    expect(controller.snapshot.blocks).toHaveLength(2);
+    expect(controller.snapshot.metrics.parsedChunks).toBe(source.length);
+  });
+
+  it("fast-forwards append-only source revisions without reparsing the prefix", () => {
+    const controller = new MarkdownController();
+    controller.setSource("first line\n");
+    const parsedBeforeAppend = controller.snapshot.metrics.parsedCharacters;
+
+    controller.setSource("first line\nsecond line\n");
+
+    expect(controller.snapshot.metrics.parsedCharacters).toBe("first line\nsecond line\n".length);
+    expect(controller.snapshot.metrics.parsedCharacters - parsedBeforeAppend).toBe(
+      "second line\n".length,
+    );
+    expect(controller.snapshot.metrics.resets).toBe(0);
+    expect(controller.snapshot.blocks.map((block) => block.source)).toEqual([
+      "first line",
+      "second line",
+    ]);
   });
 
   it("keeps fenced code bounded and semantically named", () => {
