@@ -374,9 +374,12 @@ The generated \`src/app.tsx\` is deliberately small but interactive. It has a
 controlled task input, one typed add-task action, keyboard-navigable tabs, and
 a viewport-aware shell. Keep application state and actions there, replace the
 catalogue components with your own library when needed, and keep terminal
-ownership at the \`runApp\` boundary in \`src/main.tsx\`. Run \`npm test\` to
+ownership at the \`runApp\` boundary in \`src/main.tsx\`. The input is attached
+with the public \`createInputRef\` API, so \`runApp\` discovers its controller
+without a numeric scene ID or an \`inputBinding\` option. Run \`npm test\` to
 exercise the same source through the deterministic \`@sytui/testing\` renderer
-at normal and narrow viewports, including the empty-task error path.
+at normal and narrow viewports, including the empty-task error path. Its
+explicit test binding is only a testing-harness escape hatch.
 
 The sample also demonstrates Tailwind-like \`className\` utilities. For
 example, \`col gap-1 p-1 bg-surface border-border\` gives a component a
@@ -392,7 +395,12 @@ route or publishing this app.
 function starterAppSource(): string {
   return `/** @jsxImportSource sytui */
 
-import { createAppSource, type SytuiActionHandlers, type UIActionContext } from "sytui";
+import {
+  createAppSource,
+  createInputRef,
+  type SytuiActionHandlers,
+  type UIActionContext,
+} from "sytui";
 import {
   AppShell,
   Button,
@@ -408,8 +416,6 @@ import {
 } from "sytui/ui";
 import type { RenderContext, SytuiAppSource, UIElement } from "sytui";
 
-export const INPUT_NODE_ID = 7n;
-export const ADD_TASK_BUTTON_ID = 8n;
 export const HOME_TAB_ID = "home" as const;
 export const NOTES_TAB_ID = "notes" as const;
 const NAVIGATE_COMMAND = "starter.navigate" as const;
@@ -420,11 +426,11 @@ export type StarterTabId = typeof HOME_TAB_ID | typeof NOTES_TAB_ID;
 export interface StarterState {
   readonly activeTab: StarterTabId;
   readonly status: string;
-  readonly inputValue: string;
   readonly tasks: readonly string[];
 }
 
 export const inputController = new TextInputController({ maxLength: 120 });
+export const inputRef = createInputRef(inputController);
 export const tabsController = new TabsController({
   items: [
     { id: HOME_TAB_ID, label: "home" },
@@ -435,7 +441,6 @@ export const tabsController = new TabsController({
 
 const initialState: StarterState = Object.freeze({
   activeTab: HOME_TAB_ID,
-  inputValue: inputController.snapshot.value,
   tasks: [],
   status: "ready",
 });
@@ -446,24 +451,18 @@ export const source: SytuiAppSource<StarterState> = createAppSource({
     renderStarter(snapshot, context),
 });
 
-const removeInputSubscription = inputController.subscribe((snapshot) => {
-  source.updateState((current) => ({ ...current, inputValue: snapshot.value }));
-});
-const removeTabsSubscription = tabsController.subscribe((snapshot) => {
-  const active = snapshot.items[snapshot.activeIndex];
-  if (active === undefined) return;
-  source.updateState((current) => ({
-    ...current,
-    activeTab: active.id as StarterTabId,
-    status: \`viewing \${active.label}\`,
-  }));
-});
-
 export const actions: SytuiActionHandlers = {
   [NAVIGATE_COMMAND]: (context: UIActionContext): void => {
     if (context.commandId !== NAVIGATE_COMMAND) return;
     const result = dispatchControllerAction(tabsController, context);
     if (!result.ok) throw new Error(\`starter navigation failed: \${result.error.code}\`);
+    const active = tabsController.snapshot.items[tabsController.snapshot.activeIndex];
+    if (active === undefined) throw new Error("starter navigation selected no tab");
+    source.updateState((current) => ({
+      ...current,
+      activeTab: active.id as StarterTabId,
+      status: \`viewing \${active.label}\`,
+    }));
   },
   [ADD_TASK_COMMAND]: (context: UIActionContext): void => {
     if (context.commandId !== ADD_TASK_COMMAND) return;
@@ -484,8 +483,6 @@ let disposed = false;
 export function disposeStarter(): void {
   if (disposed) return;
   disposed = true;
-  removeInputSubscription();
-  removeTabsSubscription();
   inputController.dispose();
   tabsController.dispose();
 }
@@ -498,6 +495,7 @@ function starterRenderSource(): string {
   return `function renderStarter(snapshot: StarterState, context?: RenderContext): UIElement {
   const columns = context?.viewport.columns ?? 80;
   const narrow = columns < 48;
+  const inputValue = inputController.snapshot.value;
   const activePanel =
     snapshot.activeTab === NOTES_TAB_ID
       ? "Use the tabs above to switch between starter views."
@@ -552,16 +550,16 @@ function starterRenderSource(): string {
               text={narrow ? "task" : "type a task"}
               tone="accent"
             />
-            <Input
-              className="focus-within:border-accent"
-              id={INPUT_NODE_ID}
-              controller={inputController}
-              label="task name"
-              placeholder="task name"
-            />
+            {inputRef.attach(
+              <Input
+                className="focus-within:border-accent"
+                controller={inputController}
+                label="task name"
+                placeholder="task name"
+              />,
+            )}
             <Button
               className="border-border focus:border-accent"
-              id={ADD_TASK_BUTTON_ID}
               commandId={ADD_TASK_COMMAND}
               label="add task"
             >
@@ -571,9 +569,9 @@ function starterRenderSource(): string {
               className="fg-text"
               text={
                 snapshot.tasks.length === 0
-                  ? snapshot.inputValue === ""
+                  ? inputValue === ""
                     ? "no tasks yet"
-                    : \`draft: \${snapshot.inputValue}\`
+                    : \`draft: \${inputValue}\`
                   : \`tasks: \${snapshot.tasks.join(", ")}\`
               }
               tone="muted"
@@ -597,18 +595,11 @@ function starterRenderSource(): string {
 
 function starterMainSource(): string {
   return `import { runApp } from "sytui";
-import {
-  actions,
-  disposeStarter,
-  INPUT_NODE_ID,
-  inputController,
-  source,
-} from "./app.js";
+import { actions, disposeStarter, source } from "./app.js";
 
 try {
   await runApp({
     actions,
-    inputBinding: { controller: inputController, nodeId: INPUT_NODE_ID },
     source,
   });
 } finally {
@@ -622,20 +613,36 @@ function starterTestSource(): string {
 import test from "node:test";
 import { renderComponent } from "@sytui/testing";
 import {
-  ADD_TASK_BUTTON_ID,
   actions,
   disposeStarter,
-  INPUT_NODE_ID,
   inputController,
   source,
 } from "../dist/app.js";
 
+function centerOf(match, label) {
+  assert.ok(match.bounds, label + " should have layout bounds");
+  return {
+    column: match.bounds.column + Math.floor(match.bounds.width / 2),
+    row: match.bounds.row + Math.floor(match.bounds.height / 2),
+  };
+}
+
 test("starter supports tasks, controlled input, responsive layout, and errors", async () => {
+  const viewport = { columns: 56, rows: 14 };
+  const probe = renderComponent(source.render(source.getSnapshot()), { viewport });
+  const inputMatch = probe.screen.getByRole("textbox", { name: "task name" });
+  const homeTabMatch = probe.screen.getByRole("tab", { name: "home" });
+  assert.ok(inputMatch.nodeId, "the attached input should have a scene identity");
+  assert.ok(homeTabMatch.nodeId, "the home tab should have a scene identity");
+  const inputNodeId = BigInt(inputMatch.nodeId);
+  const homeTabNodeId = BigInt(homeTabMatch.nodeId);
+  probe.dispose();
+
   const renderer = renderComponent(source, {
     actions,
-    focusedNodeId: 1n,
-    inputBindings: [{ controller: inputController, nodeId: INPUT_NODE_ID }],
-    viewport: { columns: 56, rows: 14 },
+    focusedNodeId: homeTabNodeId,
+    inputBindings: [{ controller: inputController, nodeId: inputNodeId }],
+    viewport,
   });
   try {
     assert.match(renderer.screen.text, /sytui starter/u);
@@ -643,24 +650,20 @@ test("starter supports tasks, controlled input, responsive layout, and errors", 
     await renderer.user.idle();
     assert.match(renderer.screen.text, /viewing notes/u);
 
-    const inputRegion = renderer.output.interaction.hitRegions.find(
-      (region) => region.targetId === INPUT_NODE_ID,
-    );
-    assert.ok(inputRegion, "the controlled input should have a pointer region");
+    const inputRegion = renderer.screen.getByRole("textbox", { name: "task name" });
+    const inputPoint = centerOf(inputRegion, "the controlled input");
     assert.equal(
-      (await renderer.user.click(inputRegion.rect.column, inputRegion.rect.row)).ok,
+      (await renderer.user.click(inputPoint.column, inputPoint.row)).ok,
       true,
     );
     assert.equal((await renderer.user.text("Ada")).ok, true);
     await renderer.user.idle();
     assert.match(renderer.screen.text, /draft: Ada/u);
 
-    const addTaskRegion = renderer.output.interaction.hitRegions.find(
-      (region) => region.targetId === ADD_TASK_BUTTON_ID,
-    );
-    assert.ok(addTaskRegion, "the add-task button should have a pointer region");
+    const addTaskRegion = renderer.screen.getByRole("button", { name: "add task" });
+    const addTaskPoint = centerOf(addTaskRegion, "the add-task button");
     assert.equal(
-      (await renderer.user.click(addTaskRegion.rect.column, addTaskRegion.rect.row)).ok,
+      (await renderer.user.click(addTaskPoint.column, addTaskPoint.row)).ok,
       true,
     );
     await renderer.user.idle();
@@ -674,14 +677,9 @@ test("starter supports tasks, controlled input, responsive layout, and errors", 
     const emptyInput = inputController.setValue("");
     assert.equal(emptyInput.ok, true);
     await renderer.user.idle();
-    const emptyTaskRegion = renderer.output.interaction.hitRegions.find(
-      (region) => region.targetId === ADD_TASK_BUTTON_ID,
-    );
-    assert.ok(emptyTaskRegion, "the add-task button should remain available when empty");
-    const failed = await renderer.user.click(
-      emptyTaskRegion.rect.column,
-      emptyTaskRegion.rect.row,
-    );
+    const emptyTaskRegion = renderer.screen.getByRole("button", { name: "add task" });
+    const emptyTaskPoint = centerOf(emptyTaskRegion, "the empty add-task button");
+    const failed = await renderer.user.click(emptyTaskPoint.column, emptyTaskPoint.row);
     assert.equal(failed.ok, false);
     if (failed.ok) throw new Error("expected empty task submission to fail");
     assert.equal(failed.error.code, "component-test-interaction-failed");

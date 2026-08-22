@@ -125,6 +125,8 @@ describe("sytui starter", () => {
       expect(source).toContain("<Input");
       expect(source).toContain("<Button");
       expect(source).toContain("createAppSource");
+      expect(source).toContain("createInputRef");
+      expect(source).toContain("inputRef.attach");
       expect(source).toContain("starter.navigate");
       expect(source).toContain("starter.add-task");
       expect(source).toContain("starter task name is required");
@@ -135,10 +137,22 @@ describe("sytui starter", () => {
       expect(source).toContain('className="focus-within:border-accent"');
       expect(source).toContain('className="border-border focus:border-accent"');
       expect(source).toContain('from "sytui/ui"');
+      expect(source).not.toContain("inputBinding");
+      expect(source).not.toContain("INPUT_NODE_ID");
+      expect(source).not.toContain("ADD_TASK_BUTTON_ID");
+      expect(source).not.toMatch(/\b\d+n\b/u);
+      expect(source).not.toMatch(/\.subscribe\(/u);
       expect(source).not.toMatch(/@sytui\//u);
       for (const file of ["src/app.tsx", "src/main.tsx"] as const) {
         expect(fs.readFileSync(join(first, file), "utf8"), file).not.toMatch(/@sytui\//u);
       }
+      const main = fs.readFileSync(join(first, "src/main.tsx"), "utf8");
+      expect(main).not.toContain("inputBinding");
+      expect(main).not.toMatch(/\b\d+n\b/u);
+      expect(main).not.toMatch(/\.subscribe\(/u);
+      const generatedTest = fs.readFileSync(join(first, "test/app.test.mjs"), "utf8");
+      expect(generatedTest).not.toMatch(/\b\d+n\b/u);
+      expect(generatedTest).not.toMatch(/\.subscribe\(/u);
 
       const readme = fs.readFileSync(join(first, "README.md"), "utf8");
       expect(readme).toContain("npm install --offline --ignore-scripts");

@@ -149,7 +149,10 @@ The generated project contains a strict `tsconfig.json`, a responsive
 entrypoint. It uses the public `sytui` facade and replaceable `sytui/ui`
 components; generated application sources do not import `@sytui/*` packages.
 Its starter add-task action dispatches through a public `Button` binding and
-its controlled input is bridged through the public `inputBinding` option.
+its controlled input is attached through the public `createInputRef` API, so
+the generated `runApp` call needs no numeric scene ID or input binding.
+The root `inputBinding` and `inputBindings` options remain explicit advanced
+escape hatches for integration adapters that already own scene identities.
 The generated README contains the exact offline packed-package runbook for
 this private incubation channel; it does not suggest a registry install.
 Embedders can use the same deterministic generator via `sytui/starter`:
