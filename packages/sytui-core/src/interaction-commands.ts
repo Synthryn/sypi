@@ -334,6 +334,34 @@ export class CommandRegistry {
     return Object.freeze(definitions);
   }
 
+  /** Return deterministic keyboard entries suitable for a visible shortcut legend. */
+  legend(): readonly Readonly<{
+    readonly commandId: string;
+    readonly label: string;
+    readonly keys: readonly string[];
+    readonly disabled: boolean;
+  }>[] {
+    const entries: Readonly<{
+      readonly commandId: string;
+      readonly label: string;
+      readonly keys: readonly string[];
+      readonly disabled: boolean;
+    }>[] = [];
+    for (const stored of this.#commands.values()) {
+      if (stored.keyboard.length === 0) continue;
+      entries.push(
+        Object.freeze({
+          commandId: stored.definition.id,
+          label: stored.definition.title,
+          keys: stored.keyboard,
+          disabled: stored.definition.disabled === true,
+        }),
+      );
+    }
+    entries.sort((left, right) => left.commandId.localeCompare(right.commandId));
+    return Object.freeze(entries);
+  }
+
   diagnostics(): readonly CommandConflictDiagnostic[] {
     return Object.freeze(this.#conflicts.map((diagnostic) => Object.freeze({ ...diagnostic })));
   }

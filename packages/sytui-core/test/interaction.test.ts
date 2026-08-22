@@ -442,6 +442,129 @@ describe("SyTUI interaction kernel", () => {
     });
   });
 
+  it("advances bounded composite prefixes and retries a mismatched stroke", () => {
+    const composites = new CompositeKeyRouter();
+    expect(
+      composites.register({
+        id: "leader.palette",
+        commandId: "palette.open",
+        sequence: [stroke("k", ["control"]), stroke("p")],
+      }),
+    ).toMatchObject({ ok: true });
+
+    expect(composites.advance(stroke("k", ["control"]))).toEqual({
+      resolution: { status: "prefix", contractId: "leader.palette" },
+      sequence: [{ key: "k", modifiers: ["control"] }],
+    });
+    expect(composites.pending).toEqual([{ key: "k", modifiers: ["control"] }]);
+    expect(composites.advance(stroke("x"))).toEqual({
+      resolution: { status: "none" },
+      sequence: [{ key: "x", modifiers: [] }],
+    });
+    expect(composites.pending).toEqual([]);
+    expect(composites.advance(stroke("k", ["control"]))).toMatchObject({
+      resolution: { status: "prefix" },
+    });
+    expect(composites.advance(stroke("p"))).toEqual({
+      resolution: { status: "match", contractId: "leader.palette", commandId: "palette.open" },
+      sequence: [
+        { key: "k", modifiers: ["control"] },
+        { key: "p", modifiers: [] },
+      ],
+    });
+    expect(composites.pending).toEqual([]);
+  });
+
+  it("rejects prefix-overlapping composite contracts and exposes a stable keyboard legend", () => {
+    const composites = new CompositeKeyRouter();
+    expect(
+      composites.register({
+        id: "leader",
+        commandId: "palette.open",
+        sequence: [stroke("k", ["control"]), stroke("p")],
+      }).ok,
+    ).toBe(true);
+    expect(
+      composites.register({
+        id: "leader.short",
+        commandId: "palette.toggle",
+        sequence: [stroke("k", ["control"])],
+      }),
+    ).toMatchObject({ ok: false, error: { code: "interaction-command-conflict" } });
+
+    const registry = new CommandRegistry();
+    expect(
+      registry.register({
+        id: "z.last",
+        title: "last",
+        source: "application",
+        keyboardRoutes: [{ keys: [stroke("z")] }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      registry.register({
+        id: "a.first",
+        title: "first",
+        source: "application",
+        keyboardRoutes: [{ keys: [stroke("a")] }],
+      }).ok,
+    ).toBe(true);
+    expect(registry.legend()).toEqual([
+      { commandId: "a.first", label: "first", keys: ["a"], disabled: false },
+      { commandId: "z.last", label: "last", keys: ["z"], disabled: false },
+    ]);
+  });
+
+  it("integrates a pending composite sequence with keyboard dispatch", () => {
+    const registry = new CommandRegistry();
+    const dispatcher = new EventDispatcher();
+    expect(dispatcher.registerTarget(pointerTarget(2n, null)).ok).toBe(true);
+    expect(
+      registry.register({
+        id: "palette.open",
+        title: "open palette",
+        source: "application",
+        keyboardRoutes: [{ keys: [stroke("k", ["control"]), stroke("p")] }],
+      }).ok,
+    ).toBe(true);
+    const composites = new CompositeKeyRouter();
+    expect(
+      composites.register({
+        id: "leader.palette",
+        commandId: "palette.open",
+        sequence: [stroke("k", ["control"]), stroke("p")],
+      }).ok,
+    ).toBe(true);
+    const received: string[] = [];
+    expect(dispatcher.addListener(2n, "target", (event) => received.push(event.kind)).ok).toBe(
+      true,
+    );
+    const router = new KeyboardRouter(registry, dispatcher, composites);
+
+    expect(
+      router.dispatch({ kind: "keyboard", sequence: [stroke("k", ["control"])] }, context),
+    ).toEqual({
+      ok: true,
+      value: { targetId: 2n, command: null, event: null, handled: true },
+    });
+    expect(router.dispatch({ kind: "keyboard", sequence: [stroke("p")] }, context)).toMatchObject({
+      ok: true,
+      value: {
+        targetId: 2n,
+        handled: true,
+        command: {
+          commandId: "palette.open",
+          sequence: [
+            { key: "k", modifiers: ["control"] },
+            { key: "p", modifiers: [] },
+          ],
+        },
+      },
+    });
+    expect(received).toEqual(["keyboard"]);
+    expect(composites.pending).toEqual([]);
+  });
+
   it("propagates synthetic events through capture, target, and bubble phases", () => {
     const dispatcher = new EventDispatcher();
     expect(dispatcher.registerTarget(pointerTarget(1n, null)).ok).toBe(true);

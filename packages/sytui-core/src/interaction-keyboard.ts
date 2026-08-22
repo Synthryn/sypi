@@ -24,14 +24,26 @@ export interface KeyboardOutcome {
   readonly handled: boolean;
 }
 
+export interface CompositeKeyProgress {
+  readonly resolution: CompositeKeyResolution;
+  /** The normalized sequence considered for this step. */
+  readonly sequence: readonly KeyStroke[];
+}
+
 /** Routes a normalized key sequence through the shared command and event paths. */
 export class KeyboardRouter {
   readonly #commands: CommandRegistry;
   readonly #dispatcher: EventDispatcher;
+  readonly #composite: CompositeKeyRouter | null;
 
-  constructor(commands: CommandRegistry, dispatcher: EventDispatcher) {
+  constructor(
+    commands: CommandRegistry,
+    dispatcher: EventDispatcher,
+    composite?: CompositeKeyRouter,
+  ) {
     this.#commands = commands;
     this.#dispatcher = dispatcher;
+    this.#composite = composite ?? null;
   }
 
   dispatch(
@@ -58,8 +70,34 @@ export class KeyboardRouter {
       if (!result.ok) return result;
       normalized.push(result.value);
     }
+    let commandSequence = normalized;
+    if (this.#composite !== null && normalized.length === 1) {
+      const stroke = normalized[0];
+      if (stroke === undefined) {
+        return success(
+          Object.freeze({
+            targetId: context.focusedNodeId,
+            command: null,
+            event: null,
+            handled: false,
+          }),
+        );
+      }
+      const progress = this.#composite.advance(stroke);
+      if (progress.resolution.status === "prefix") {
+        return success(
+          Object.freeze({
+            targetId: context.focusedNodeId,
+            command: null,
+            event: null,
+            handled: true,
+          }),
+        );
+      }
+      if (progress.resolution.status === "match") commandSequence = [...progress.sequence];
+    }
     const command = this.#commands.dispatch(
-      { kind: "keyboard", sequence: normalized, targetId: context.focusedNodeId },
+      { kind: "keyboard", sequence: commandSequence, targetId: context.focusedNodeId },
       { ...context, inputRoute: "keyboard" },
     );
     if (!command.ok) {
@@ -83,7 +121,7 @@ export class KeyboardRouter {
     }
     const event = this.#dispatcher.dispatch(targetId, {
       kind: "keyboard",
-      sequence: normalized,
+      sequence: commandSequence,
     });
     if (!event.ok) return event;
     return success(
@@ -114,6 +152,7 @@ export class CompositeKeyRouter {
     Readonly<{ readonly contract: CompositeKeyContract; readonly signature: string }>
   >();
   readonly #maxContracts: number;
+  #pending: readonly KeyStroke[] = Object.freeze([]);
 
   constructor(options: Readonly<{ readonly maxContracts?: number }> = {}) {
     this.#maxContracts = Math.min(
@@ -123,7 +162,7 @@ export class CompositeKeyRouter {
   }
 
   register(contract: CompositeKeyContract): InteractionResult<boolean> {
-    if (!validIdentifier(contract.id) || contract.commandId.length === 0) {
+    if (!validIdentifier(contract.id) || !validIdentifier(contract.commandId)) {
       return failure(
         errorRecord(
           "interaction-command-invalid",
@@ -154,14 +193,18 @@ export class CompositeKeyRouter {
     const signature = keySignature(contract.sequence);
     if (!signature.ok) return signature;
     for (const existing of this.#contracts.values()) {
-      if (existing.signature === signature.value) {
+      const sameSequence = existing.signature === signature.value;
+      const hasPrefixConflict =
+        existing.signature.startsWith(`${signature.value}>`) ||
+        signature.value.startsWith(`${existing.signature}>`);
+      if (sameSequence || hasPrefixConflict) {
         return failure(
           errorRecord(
             "interaction-command-conflict",
             "interaction.composite.register",
-            ["unique composite key sequences"],
-            [signature.value],
-            "choose a distinct key sequence",
+            ["non-overlapping composite key sequences"],
+            [signature.value, existing.signature],
+            "choose a distinct sequence or remove the existing contract",
           ),
         );
       }
@@ -197,7 +240,42 @@ export class CompositeKeyRouter {
       : Object.freeze({ status: "prefix", contractId: prefix.contract.id });
   }
 
+  /**
+   * Consume one normalized key stroke while retaining only a bounded prefix.
+   * A mismatch clears the old prefix and retries the stroke as a new sequence.
+   */
+  advance(stroke: KeyStroke): CompositeKeyProgress {
+    const checked = normalizeKeyStroke(stroke);
+    if (!checked.ok) {
+      this.#pending = Object.freeze([]);
+      return Object.freeze({
+        resolution: Object.freeze({ status: "none" }),
+        sequence: Object.freeze([]),
+      });
+    }
+    const candidate = Object.freeze([...this.#pending, checked.value]);
+    const resolution = this.resolve(candidate);
+    if (resolution.status === "prefix") {
+      this.#pending = candidate;
+      return Object.freeze({ resolution, sequence: candidate });
+    }
+    if (resolution.status === "match") {
+      this.#pending = Object.freeze([]);
+      return Object.freeze({ resolution, sequence: candidate });
+    }
+    const single = Object.freeze([checked.value]);
+    const retry = this.resolve(single);
+    if (retry.status === "prefix") this.#pending = single;
+    else this.#pending = Object.freeze([]);
+    return Object.freeze({ resolution: retry, sequence: single });
+  }
+
+  get pending(): readonly KeyStroke[] {
+    return Object.freeze([...this.#pending]);
+  }
+
   clear(): void {
     this.#contracts.clear();
+    this.#pending = Object.freeze([]);
   }
 }
