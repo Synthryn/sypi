@@ -43,7 +43,7 @@ export function dispatchControllerSetAction<Controllers extends ControllerSetMap
       "map the public command ID before dispatching the action",
     );
   }
-  const registeredController = set.controller(name);
+  const registeredController = controllerForName(set, name);
   if (registeredController === undefined) {
     return failure(
       "controller-action.controller",
@@ -119,4 +119,14 @@ function ownMappedControllerName(actions: unknown, commandId: string): string | 
   const descriptor = Object.getOwnPropertyDescriptor(actions, commandId);
   if (descriptor === undefined || !("value" in descriptor)) return undefined;
   return typeof descriptor.value === "string" ? descriptor.value : undefined;
+}
+
+function controllerForName<Controllers extends ControllerSetMap>(
+  set: ControllerSet<Controllers>,
+  name: string,
+): Controller<ControllerSnapshot> | undefined {
+  // The map-shaped view exposes the runtime lookup overload without weakening
+  // the caller's concrete controller map or trusting a forged mapped name.
+  const mapSet: ControllerSet = set;
+  return mapSet.controller(name);
 }
