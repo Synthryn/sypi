@@ -220,14 +220,23 @@ function runDedicatedWorkload(
   context: DedicatedRunContext,
 ): DedicatedBenchmarkMeasurement {
   const { environment } = context;
-  if (environment.availability === "unavailable") {
-    if (workloadId === "W06") {
-      return runContentMeasurement(
-        environment,
-        context.clock,
-        environment.nextCommand ?? "dedicated host is unavailable",
-      );
+  if (workloadId === "W06") {
+    if (!context.timingGate) {
+      const limitation =
+        environment.availability === "unavailable"
+          ? (environment.nextCommand ?? "dedicated host is unavailable")
+          : "timing gate disabled because this environment is not dedicated";
+      return runContentMeasurement(environment, context.clock, limitation);
     }
+    return runCaseBackedWorkload(
+      workloadId,
+      environment,
+      context.samples,
+      context.warmup,
+      context.caseRunner,
+    );
+  }
+  if (environment.availability === "unavailable") {
     const limitation = environment.nextCommand ?? "dedicated host is unavailable";
     return isTierAWorkload(workloadId)
       ? unavailableMeasurement(workloadId, environment.environmentId, limitation)
@@ -251,13 +260,6 @@ function runDedicatedWorkload(
       context.adapterProbe,
       context.clock,
       false,
-    );
-  }
-  if (workloadId === "W06") {
-    return runContentMeasurement(
-      environment,
-      context.clock,
-      "timing gate disabled because this environment is not dedicated",
     );
   }
   return syntheticMeasurement(workloadId, environment);

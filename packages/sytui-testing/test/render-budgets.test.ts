@@ -187,10 +187,12 @@ describe("render budget diagnostics", () => {
       idleCalls: 0,
       inputChunks: 373,
       logicalEntries: 10_000,
+      markdownRevisionSamples: 2,
       materializedEntries: 64,
       maxMaterializedRows: 64,
       queuePeak: 0,
-      renderPasses: 7,
+      renderPasses: 8,
+      transcriptRevisions: 2,
     });
     expect(content?.correctnessHash).toHaveLength(64);
 
