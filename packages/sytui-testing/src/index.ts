@@ -20,7 +20,10 @@ export {
   createTraceViewer,
   DIAGNOSTIC_PHASES,
   formatReplayDiff,
+  createRenderDiagnostic,
+  RENDER_DIAGNOSTIC_SCHEMA,
   runDoctor,
+  serializeRenderDiagnostic,
   serializeReplayArtifact,
 } from "./diagnostics.ts";
 export { minimizeScenario } from "./minimizer.ts";
@@ -212,6 +215,20 @@ export type {
   TraceInspectorState,
   TraceViewerRow,
   TraceViewerSnapshot,
+} from "./diagnostics.ts";
+export type {
+  RenderDiagnostic,
+  RenderDiagnosticAccessibilitySummary,
+  RenderDiagnosticFocusSummary,
+  RenderDiagnosticHashes,
+  RenderDiagnosticInteractionSummary,
+  RenderDiagnosticLayoutSummary,
+  RenderDiagnosticMetrics,
+  RenderDiagnosticOptions,
+  RenderDiagnosticRevisions,
+  RenderDiagnosticSemanticSummary,
+  RenderDiagnosticStyleSummary,
+  RenderDiagnosticViewport,
 } from "./diagnostics.ts";
 export type {
   ScenarioFailurePredicate,

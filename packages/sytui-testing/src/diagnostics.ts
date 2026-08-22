@@ -31,3 +31,22 @@ export type {
 } from "./diagnostics-inspector.ts";
 export { serializeReplayArtifact } from "./diagnostics-artifact.ts";
 export { formatReplayDiff } from "./diagnostics-diff.ts";
+export {
+  createRenderDiagnostic,
+  RENDER_DIAGNOSTIC_SCHEMA,
+  serializeRenderDiagnostic,
+} from "./diagnostics-render.ts";
+export type {
+  RenderDiagnostic,
+  RenderDiagnosticAccessibilitySummary,
+  RenderDiagnosticFocusSummary,
+  RenderDiagnosticHashes,
+  RenderDiagnosticInteractionSummary,
+  RenderDiagnosticLayoutSummary,
+  RenderDiagnosticMetrics,
+  RenderDiagnosticOptions,
+  RenderDiagnosticRevisions,
+  RenderDiagnosticSemanticSummary,
+  RenderDiagnosticStyleSummary,
+  RenderDiagnosticViewport,
+} from "./diagnostics-render.ts";
