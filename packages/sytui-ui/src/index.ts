@@ -44,6 +44,26 @@ import {
   suffixedId,
 } from "./catalogue/shell-policy.ts";
 
+export {
+  MAX_VIRTUAL_LIST_ITEMS,
+  MAX_VIRTUAL_LIST_MATERIALIZED_ROWS,
+  MAX_VIRTUAL_LIST_OVERSCAN,
+  MAX_VIRTUAL_LIST_ROW_HEIGHT,
+  VirtualList,
+  VirtualListInputError,
+  renderVirtualList,
+} from "@sytui/core";
+export type {
+  VirtualListDataSource,
+  VirtualListInvalidationReason,
+  VirtualListOptions,
+  VirtualListResult,
+  VirtualListRow,
+  VirtualListSceneFactory,
+  VirtualListViewport,
+  VirtualListWindow,
+} from "@sytui/core";
+
 export { UI_THEME_GLYPHS, withUIThemeGlyphs } from "./theme.ts";
 export type { UIThemeGlyphName, UIThemeGlyphProps } from "./theme.ts";
 

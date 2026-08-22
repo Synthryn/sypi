@@ -10,6 +10,8 @@ const PUBLIC_FACTORIES = Object.freeze([
   "createSemanticHost",
   "createRetainedHost",
   "createStyleCompiler",
+  "VirtualList",
+  "renderVirtualList",
 ]);
 
 test("compiled core entrypoint exposes public host and renderer factories", () => {

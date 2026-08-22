@@ -31,6 +31,7 @@ export interface TextInputControllerOptions {
 export class TextInputController extends ControllerBase<TextInputSnapshot> {
   #boundaries: readonly number[] | undefined;
   #boundariesValue: string | undefined;
+  #independentAscii = false;
 
   constructor(options: TextInputControllerOptions = {}) {
     const maxLength = options.maxLength ?? MAX_TEXT_LENGTH;
@@ -41,6 +42,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     if (value.length > maxLength) throw new ControllerInputError("initial text exceeds maxLength");
     const cursor = value.length;
     const boundaries = graphemeBoundaries(value);
+    const independentAscii = isIndependentAscii(value);
     super(
       Object.freeze({
         kind: "text-input" as const,
@@ -56,6 +58,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     );
     this.#boundariesValue = value;
     this.#boundaries = boundaries;
+    this.#independentAscii = independentAscii;
   }
 
   setValue(value: string): ControllerResult<TextInputSnapshot> {
@@ -64,7 +67,9 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
         invalidInput("input.set-value", String(value.length), "text within maxLength"),
       );
     }
-    return this.commit(this.nextTextState(value, value.length, false));
+    const boundaries = graphemeBoundaries(value);
+    this.#independentAscii = isIndependentAscii(value);
+    return this.commit(this.nextTextState(value, value.length, false, boundaries));
   }
 
   dispatch(input: ControllerInput): ControllerResult<ControllerDispatch<TextInputSnapshot>> {
@@ -229,9 +234,10 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     inserted: string,
   ): readonly number[] {
     const previousBoundaries = this.boundariesFor(previousValue);
-    if (isIndependentAscii(previousValue) && isIndependentAscii(inserted)) {
+    if (this.#independentAscii && isIndependentAscii(inserted)) {
       return spliceIndependentBoundaries(previousBoundaries, start, end, inserted.length);
     }
+    this.#independentAscii = false;
     return incrementalGraphemeBoundaries(
       previousBoundaries,
       nextValue,
@@ -444,9 +450,15 @@ const KEY_ALIASES: Readonly<Record<string, string>> = Object.freeze({
   arrowleft: "ArrowLeft",
   arrowright: "ArrowRight",
   backspace: "Backspace",
+  del: "Delete",
   delete: "Delete",
   end: "End",
   home: "Home",
+  "kp-delete": "Delete",
+  "kp-end": "End",
+  "kp-home": "Home",
+  "kp-left": "ArrowLeft",
+  "kp-right": "ArrowRight",
   left: "ArrowLeft",
   right: "ArrowRight",
 });

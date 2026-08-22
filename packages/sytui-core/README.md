@@ -50,6 +50,32 @@ later PLAN phases behind this admission boundary.
 fresh actions and resync messages without owning input, rendering, scheduling,
 PTY, SSH, or a native accessibility API.
 
+## Bounded virtual lists
+
+`VirtualList` materializes only the visible fixed-height rows plus bounded
+overscan. It is headless and keyed, so application state stays in the source
+while the materialized window can be lowered through the canonical renderer:
+
+```ts
+import { VirtualList, renderVirtualList } from "@sytui/core";
+
+const list = new VirtualList({
+  source: {
+    count: 10_000,
+    getKey: (index) => `row-${index}`,
+    getItem: (index) => `item ${index}`,
+  },
+  viewport: { columns: 80, rows: 24 },
+});
+const result = renderVirtualList(list, (window) => createScene(window), {
+  viewport: { columns: 80, rows: 24 },
+});
+```
+
+The source, viewport, overscan, row height, keys, and materialized capacity are
+bounded before rows are exposed. Scroll, resize, source updates, and explicit
+invalidation return typed results and monotonic window revisions.
+
 ## Typed themes
 
 Use `defineTheme` to preserve literal token and glyph names, then bind the

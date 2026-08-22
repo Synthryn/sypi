@@ -54,6 +54,22 @@ describe("TextInputController long-value editing budget", () => {
     expect(segmentation.calls).toBe(0);
   });
 
+  it("keeps long ASCII edits off the Unicode segmentation path", () => {
+    const value = "x".repeat(65_000);
+    const controller = new TextInputController({ value, maxLength: 65_536 });
+    segmentation.calls = 0;
+    segmentation.maximumInputLength = 0;
+
+    dispatch(controller, "Home");
+    for (let index = 0; index < 128; index += 1) insert(controller, "y");
+    dispatch(controller, "Home");
+    for (let index = 0; index < 128; index += 1) dispatch(controller, "Delete");
+
+    expect(controller.snapshot.value).toBe(value);
+    expect(controller.snapshot.cursor).toBe(0);
+    expect(segmentation.calls).toBe(0);
+  });
+
   it("keeps stable grapheme edits to one local segmentation per operation", () => {
     const controller = new TextInputController({
       value: "😀".repeat(16_384),

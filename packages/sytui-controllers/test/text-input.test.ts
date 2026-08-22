@@ -113,6 +113,17 @@ describe("TextInputController Unicode editing", () => {
     expect(controller.snapshot.cursor).toBe(0);
   });
 
+  it("snaps deletion to the boundary of a grapheme merged by the edit", () => {
+    const controller = new TextInputController({ value: "👨‍👩‍X😀" });
+
+    key(controller, "Home");
+    key(controller, "ArrowRight");
+    dispatch(controller, { kind: "keyboard", key: "Delete" });
+
+    expect(controller.snapshot.value).toBe("👨‍👩‍😀");
+    expect(controller.snapshot.cursor).toBe(controller.snapshot.value.length);
+  });
+
   it("does not leave a lone surrogate behind during editing", () => {
     const controller = new TextInputController({ value: "A\ud83dB" });
 
@@ -143,6 +154,12 @@ describe("TextInputController Unicode editing", () => {
     expect(controller.snapshot.cursor).toBe(3);
     key(controller, "backspace");
     expect(controller.snapshot.value).toBe("ab");
+
+    const aliases = new TextInputController({ value: "ab" });
+    key(aliases, "home");
+    key(aliases, "kp-right");
+    key(aliases, "del");
+    expect(aliases.snapshot.value).toBe("a");
 
     modifiedKey(controller, "a", ["control"]);
     expect(controller.snapshot.cursor).toBe(0);
