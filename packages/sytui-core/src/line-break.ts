@@ -1,5 +1,5 @@
 import { buildLineBreakClusters } from "./line-break-grapheme.ts";
-import { classifyBoundary, isMandatoryCluster } from "./line-break-rules.ts";
+import { classifyBoundaries, isMandatoryCluster } from "./line-break-rules.ts";
 import {
   LINE_BREAK_PROFILE,
   type LineBreakAnalysis,
@@ -47,12 +47,17 @@ export function analyzeLineBreaks(input: string | LineBreakRequest): LineBreakAn
   validateText(request.text);
   const ambiguousWidth = request.ambiguousWidth ?? 1;
   const clusters = buildLineBreakClusters(request.text, ambiguousWidth);
+  return analyzeLineBreakClusters(clusters);
+}
+
+function analyzeLineBreakClusters(clusters: readonly LineBreakCluster[]): LineBreakAnalysis {
   const boundaries: LineBreakBoundary[] = [];
+  const boundaryKinds = classifyBoundaries(clusters);
   for (let index = 0; index < clusters.length - 1; index += 1) {
     const left = clusters[index];
     const right = clusters[index + 1];
     if (left === undefined || right === undefined) continue;
-    const kind = classifyBoundary(clusters, index);
+    const kind = boundaryKinds[index] ?? "prohibited";
     boundaries.push(
       Object.freeze({
         offset: left.sourceEnd,
@@ -92,6 +97,28 @@ export function wrapLineBreaks(request: LineWrapRequest): readonly WrappedLine[]
   validateText(request.text);
   validateColumns(request.columns);
   const analysis = analyzeLineBreaks(request);
+  return wrapAnalyzedLineBreaks(request, analysis);
+}
+
+/**
+ * Wraps an already segmented sequence. The Unicode renderer has already
+ * paid for grapheme segmentation and supplies the same source ranges here;
+ * rebuilding a second grapheme sequence would make every text render do the
+ * work twice.
+ */
+export function wrapLineBreaksFromClusters(
+  request: LineWrapRequest,
+  clusters: readonly LineBreakCluster[],
+): readonly WrappedLine[] {
+  validateText(request.text);
+  validateColumns(request.columns);
+  return wrapAnalyzedLineBreaks(request, analyzeLineBreakClusters(clusters));
+}
+
+function wrapAnalyzedLineBreaks(
+  request: LineWrapRequest,
+  analysis: LineBreakAnalysis,
+): readonly WrappedLine[] {
   const clusters = analysis.clusters;
   const clusterWidths = validateClusterWidths(clusters, request.clusterWidths);
   const initialColumn = request.initialColumn ?? 0;

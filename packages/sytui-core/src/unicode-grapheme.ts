@@ -13,17 +13,27 @@ export function splitGraphemeUnits<T extends GraphemeUnit>(
   if (units.length === 0) return Object.freeze([]);
   const clusters: T[][] = [];
   let start = 0;
+  let regionalIndicatorsBefore =
+    graphemeClass(units[0]?.codePoint ?? 0) === "Regional_Indicator" ? 1 : 0;
   for (let index = 1; index < units.length; index += 1) {
-    if (shouldBreakGrapheme(units, index)) {
+    if (shouldBreakGrapheme(units, index, regionalIndicatorsBefore)) {
       clusters.push(units.slice(start, index));
       start = index;
     }
+    regionalIndicatorsBefore =
+      graphemeClass(units[index]?.codePoint ?? 0) === "Regional_Indicator"
+        ? regionalIndicatorsBefore + 1
+        : 0;
   }
   clusters.push(units.slice(start));
   return Object.freeze(clusters.map((cluster) => Object.freeze(cluster)));
 }
 
-export function shouldBreakGrapheme(units: readonly GraphemeUnit[], index: number): boolean {
+export function shouldBreakGrapheme(
+  units: readonly GraphemeUnit[],
+  index: number,
+  regionalIndicatorsBefore?: number,
+): boolean {
   const previous = units[index - 1];
   const current = units[index];
   if (previous === undefined || current === undefined) return true;
@@ -40,7 +50,7 @@ export function shouldBreakGrapheme(units: readonly GraphemeUnit[], index: numbe
   if (right === "Extend" || right === "ZWJ" || right === "SpacingMark") return false;
   if (left === "Prepend") return false;
   if (right === "Regional_Indicator" && left === "Regional_Indicator") {
-    return regionalIndicatorCount(units, index) % 2 === 0;
+    return shouldBreakRegionalIndicators(units, index, regionalIndicatorsBefore);
   }
   if (incbClass(current.codePoint) === "Consonant" && indicConjunctContinues(units, index)) {
     return false;
@@ -51,6 +61,15 @@ export function shouldBreakGrapheme(units: readonly GraphemeUnit[], index: numbe
     if (cursor >= 0 && hasExtendedPictographic(units[cursor]?.codePoint ?? 0)) return false;
   }
   return true;
+}
+
+function shouldBreakRegionalIndicators(
+  units: readonly GraphemeUnit[],
+  index: number,
+  regionalIndicatorsBefore: number | undefined,
+): boolean {
+  const count = regionalIndicatorsBefore ?? regionalIndicatorCount(units, index);
+  return count % 2 === 0;
 }
 
 function regionalIndicatorCount(units: readonly GraphemeUnit[], index: number): number {

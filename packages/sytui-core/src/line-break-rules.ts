@@ -11,6 +11,41 @@ export function classifyBoundary(
   clusters: readonly LineBreakCluster[],
   leftIndex: number,
 ): LineBreakOpportunity {
+  return classifyBoundaryWithContext(clusters, leftIndex, buildRuleContext(clusters));
+}
+
+/**
+ * Classifies every boundary in one pass over the cluster sequence.
+ *
+ * Several UAX rules look through spaces or numeric punctuation. Computing
+ * those look-through values while classifying each boundary turns a long
+ * run of spaces or numeric separators into quadratic work. The renderer is a
+ * hot path, so keep the public single-boundary helper for callers while the
+ * analysis path reuses this bounded context.
+ */
+export function classifyBoundaries(
+  clusters: readonly LineBreakCluster[],
+): readonly LineBreakOpportunity[] {
+  const context = buildRuleContext(clusters);
+  const boundaries: LineBreakOpportunity[] = [];
+  for (let leftIndex = 0; leftIndex < clusters.length - 1; leftIndex += 1) {
+    boundaries.push(classifyBoundaryWithContext(clusters, leftIndex, context));
+  }
+  return Object.freeze(boundaries);
+}
+
+interface RuleContext {
+  readonly previousNonSpace: readonly (LineBreakClass | undefined)[];
+  readonly numericBefore: readonly boolean[];
+  readonly numericAfter: readonly boolean[];
+  readonly regionalIndicatorRun: readonly number[];
+}
+
+function classifyBoundaryWithContext(
+  clusters: readonly LineBreakCluster[],
+  leftIndex: number,
+  context: RuleContext,
+): LineBreakOpportunity {
   const left = clusters[leftIndex];
   const right = clusters[leftIndex + 1];
   if (left === undefined || right === undefined) return "prohibited";
@@ -38,7 +73,7 @@ export function classifyBoundary(
   // ZWJ is normalized to AL when it starts a sequence, but LB8a still
   // prohibits a boundary immediately after the code point itself.
   if (left.lineBreakClass === "ZWJ") return "prohibited";
-  if (previous === "ZW" || isAfterZeroWidthSpace(clusters, leftIndex)) return "allowed";
+  if (previous === "ZW" || context.previousNonSpace[leftIndex] === "ZW") return "allowed";
 
   // LB11 and LB12/LB12a. A space or an explicit break-after class can escape
   // glue, while word joiner always wins on both sides.
@@ -57,9 +92,9 @@ export function classifyBoundary(
       ? "allowed"
       : "prohibited";
   }
-  if (isAfterOpeningPunctuation(clusters, leftIndex)) return "prohibited";
-  if (isBeforeNonstarter(clusters, leftIndex, next)) return "prohibited";
-  if (isBetweenDoubleHyphen(clusters, leftIndex, previous, next)) return "prohibited";
+  if (context.previousNonSpace[leftIndex] === "OP") return "prohibited";
+  if (isBeforeNonstarter(context, leftIndex, next)) return "prohibited";
+  if (isBetweenDoubleHyphen(context, leftIndex, previous, next)) return "prohibited";
 
   // LB19/LB19a also constrain a quote immediately following a space. Keep
   // this check before LB18 so a quote cannot inherit the ordinary space break.
@@ -86,7 +121,7 @@ export function classifyBoundary(
 
   // LB23-LB25 keep ordinary alphanumerics and common numeric expressions
   // together. The look-through checks cover separators inside a number.
-  if (isNumericBoundary(clusters, leftIndex, previous, next)) return "prohibited";
+  if (isNumericBoundary(context, leftIndex, previous, next)) return "prohibited";
 
   // LB26-LB27: Korean syllable blocks behave as one ideograph for the
   // surrounding rules.
@@ -103,13 +138,55 @@ export function classifyBoundary(
   if (isLetterOrNumber(previous) && isNonEastAsianOpening(right, next)) return "prohibited";
   if (isNonEastAsianClosing(left, previous) && isLetterOrNumber(next)) return "prohibited";
   if (previous === "RI" && next === "RI") {
-    return regionalIndicatorCount(clusters, leftIndex) % 2 === 0 ? "allowed" : "prohibited";
+    return (context.regionalIndicatorRun[leftIndex] ?? 0) % 2 === 0 ? "allowed" : "prohibited";
   }
   if (isEmojiModifierBoundary(left, right, previous, next)) return "prohibited";
 
   // LB31 is the default. This is what lets CJK, emoji, and punctuation that
   // has no earlier prohibition remain usable in a terminal viewport.
   return "allowed";
+}
+
+function buildRuleContext(clusters: readonly LineBreakCluster[]): RuleContext {
+  const previousNonSpace: (LineBreakClass | undefined)[] = [];
+  const numericBefore: boolean[] = [];
+  const numericAfter: boolean[] = [];
+  const regionalIndicatorRun: number[] = [];
+
+  let nearestNonSpace: LineBreakClass | undefined;
+  let nearestNumericBefore: LineBreakClass | undefined;
+  let regionalCount = 0;
+  for (let index = 0; index < clusters.length; index += 1) {
+    const cluster = clusters[index];
+    const value = effectiveClass(cluster ?? emptyCluster());
+
+    const numericCandidate = isNumericSeparator(value) ? nearestNumericBefore : value;
+    numericBefore.push(numericCandidate === "NU");
+    if (!isNumericSeparator(value)) nearestNumericBefore = value;
+
+    if (cluster?.lineBreakClass === "RI") {
+      regionalCount += countRegionalIndicators(cluster);
+    } else {
+      regionalCount = 0;
+    }
+    regionalIndicatorRun.push(regionalCount);
+    if (value !== "SP") nearestNonSpace = value;
+    previousNonSpace.push(nearestNonSpace);
+  }
+
+  let nearestNumericAfter: LineBreakClass | undefined;
+  for (let index = clusters.length - 1; index >= 0; index -= 1) {
+    numericAfter[index] = nearestNumericAfter === "NU";
+    const value = effectiveClass(clusters[index] ?? emptyCluster());
+    if (!isNumericAfterSeparator(value)) nearestNumericAfter = value;
+  }
+
+  return Object.freeze({
+    previousNonSpace: Object.freeze(previousNonSpace),
+    numericBefore: Object.freeze(numericBefore),
+    numericAfter: Object.freeze(numericAfter),
+    regionalIndicatorRun: Object.freeze(regionalIndicatorRun),
+  });
 }
 
 function effectiveClass(cluster: LineBreakCluster, asPrevious = true): LineBreakClass {
@@ -125,48 +202,25 @@ function effectiveClass(cluster: LineBreakCluster, asPrevious = true): LineBreak
   return value;
 }
 
-function isAfterZeroWidthSpace(clusters: readonly LineBreakCluster[], leftIndex: number): boolean {
-  for (let index = leftIndex; index >= 0; index -= 1) {
-    const value = effectiveClass(clusters[index] ?? emptyCluster());
-    if (value === "SP") continue;
-    return value === "ZW";
-  }
-  return false;
-}
-
-function isAfterOpeningPunctuation(
-  clusters: readonly LineBreakCluster[],
-  leftIndex: number,
-): boolean {
-  for (let index = leftIndex; index >= 0; index -= 1) {
-    const cluster = clusters[index];
-    if (cluster === undefined) return false;
-    const value = effectiveClass(cluster);
-    if (value === "SP") continue;
-    return value === "OP";
-  }
-  return false;
-}
-
 function isBeforeNonstarter(
-  clusters: readonly LineBreakCluster[],
+  context: RuleContext,
   leftIndex: number,
   next: LineBreakClass,
 ): boolean {
   if (next !== "NS") return false;
-  const previous = previousNonSpaceClass(clusters, leftIndex);
+  const previous = context.previousNonSpace[leftIndex];
   return previous === "CL" || previous === "CP";
 }
 
 function isBetweenDoubleHyphen(
-  clusters: readonly LineBreakCluster[],
+  context: RuleContext,
   leftIndex: number,
   previous: LineBreakClass,
   next: LineBreakClass,
 ): boolean {
   if (next !== "B2") return false;
   if (previous === "B2") return true;
-  return previousNonSpaceClass(clusters, leftIndex) === "B2";
+  return context.previousNonSpace[leftIndex] === "B2";
 }
 
 function isWordInitialHyphen(
@@ -192,7 +246,7 @@ function isHebrewHyphenBoundary(
 }
 
 function isNumericBoundary(
-  clusters: readonly LineBreakCluster[],
+  context: RuleContext,
   leftIndex: number,
   previous: LineBreakClass,
   next: LineBreakClass,
@@ -206,67 +260,37 @@ function isNumericBoundary(
 
   if (next === "PO" || next === "PR") {
     if (previous === "NU" || previous === "IS" || previous === "SY") return true;
-    if (
-      (previous === "CL" || previous === "CP") &&
-      hasNumericExpressionBefore(clusters, leftIndex)
-    ) {
+    if ((previous === "CL" || previous === "CP") && (context.numericBefore[leftIndex] ?? false)) {
       return true;
     }
   }
 
   if (next === "NU") {
     if (previous === "HY" || previous === "IS") return true;
-    if (
-      (previous === "PR" || previous === "PO") &&
-      hasNumericExpressionAfter(clusters, leftIndex)
-    ) {
+    if ((previous === "PR" || previous === "PO") && (context.numericAfter[leftIndex] ?? false)) {
       return true;
     }
     if (
       (previous === "OP" || previous === "PR" || previous === "PO") &&
-      hasNumericExpressionAfter(clusters, leftIndex)
+      (context.numericAfter[leftIndex] ?? false)
     ) {
       return true;
     }
-    if (previous === "NU" && hasNumericExpressionBefore(clusters, leftIndex)) return true;
+    if (previous === "NU" && (context.numericBefore[leftIndex] ?? false)) return true;
   }
 
   if ((previous === "PR" || previous === "PO") && next === "OP") {
-    return hasNumericExpressionAfter(clusters, leftIndex);
+    return context.numericAfter[leftIndex] ?? false;
   }
   return false;
 }
 
-function hasNumericExpressionBefore(
-  clusters: readonly LineBreakCluster[],
-  leftIndex: number,
-): boolean {
-  let index = leftIndex;
-  while (index >= 0) {
-    const value = effectiveClass(clusters[index] ?? emptyCluster());
-    if (value === "SY" || value === "IS") {
-      index -= 1;
-      continue;
-    }
-    return value === "NU";
-  }
-  return false;
+function isNumericSeparator(value: LineBreakClass): boolean {
+  return value === "SY" || value === "IS";
 }
 
-function hasNumericExpressionAfter(
-  clusters: readonly LineBreakCluster[],
-  leftIndex: number,
-): boolean {
-  let index = leftIndex + 1;
-  while (index < clusters.length) {
-    const value = effectiveClass(clusters[index] ?? emptyCluster());
-    if (value === "OP" || value === "IS" || value === "SY") {
-      index += 1;
-      continue;
-    }
-    return value === "NU";
-  }
-  return false;
+function isNumericAfterSeparator(value: LineBreakClass): boolean {
+  return value === "OP" || value === "IS" || value === "SY";
 }
 
 function isHangulBoundary(previous: LineBreakClass, next: LineBreakClass): boolean {
@@ -359,20 +383,6 @@ function isEmojiModifierBoundary(
   );
 }
 
-function previousNonSpaceClass(
-  clusters: readonly LineBreakCluster[],
-  leftIndex: number,
-): LineBreakClass | undefined {
-  for (let index = leftIndex; index >= 0; index -= 1) {
-    const cluster = clusters[index];
-    if (cluster === undefined) continue;
-    const value = effectiveClass(cluster);
-    if (value === "SP") continue;
-    return value;
-  }
-  return undefined;
-}
-
 function firstCodePoint(cluster: LineBreakCluster | undefined): number {
   return cluster?.text.codePointAt(0) ?? 0xfffd;
 }
@@ -391,13 +401,10 @@ function emptyCluster(): LineBreakCluster {
   };
 }
 
-function regionalIndicatorCount(clusters: readonly LineBreakCluster[], leftIndex: number): number {
+function countRegionalIndicators(cluster: LineBreakCluster): number {
   let count = 0;
-  for (let index = leftIndex; index >= 0; index -= 1) {
-    if (clusters[index]?.lineBreakClass !== "RI") break;
-    count += Array.from(clusters[index]?.text ?? "").filter(
-      (value) => lineBreakClass(value.codePointAt(0) ?? 0) === "RI",
-    ).length;
+  for (const value of cluster.text) {
+    if (lineBreakClass(value.codePointAt(0) ?? 0) === "RI") count += 1;
   }
   return count;
 }

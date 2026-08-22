@@ -1,6 +1,8 @@
 import { sha256Text } from "@sytui/spec";
-import { buildLineBreakClusters } from "./line-break-grapheme.ts";
-import { wrapLineBreaks } from "./line-break.ts";
+import { lineBreakClass } from "./unicode-class.ts";
+import { lineBreakClusterWidth } from "./unicode-width.ts";
+import { wrapLineBreaksFromClusters } from "./line-break.ts";
+import type { LineBreakCluster } from "./line-break-types.ts";
 import {
   materializeCluster,
   materializeClusters,
@@ -143,21 +145,23 @@ function buildRenderLines(
   // Line-break classification and rendering segmentation must consume the
   // same grapheme sequence. Raw clusters retain decoded source offsets and
   // profile-specific widths; the canonical wrapper supplies only line ranges.
-  const canonicalText = rawClusters
-    .flatMap((cluster) => cluster.units.map((unit) => unit.text))
-    .join("");
-  const canonicalClusters = buildLineBreakClusters(canonicalText, profile.ambiguousWidth);
+  const canonical = buildRenderLineBreakInput(rawClusters, profile);
+  const canonicalText = canonical.text;
+  const canonicalClusters = canonical.clusters;
   if (canonicalClusters.length !== rawClusters.length) {
     throw new Error("Unicode grapheme and line-break cluster counts diverged");
   }
-  const wrapped = wrapLineBreaks({
-    text: canonicalText,
-    columns: request.columns,
-    ambiguousWidth: profile.ambiguousWidth,
-    clusterWidths: rawClusters.map((cluster) => cluster.width),
-    initialColumn,
-    tabSize: profile.tabSize,
-  });
+  const wrapped = wrapLineBreaksFromClusters(
+    {
+      text: canonicalText,
+      columns: request.columns,
+      ambiguousWidth: profile.ambiguousWidth,
+      clusterWidths: rawClusters.map((cluster) => cluster.width),
+      initialColumn,
+      tabSize: profile.tabSize,
+    },
+    canonicalClusters,
+  );
   let boundaryCursor = 0;
   return Object.freeze(
     wrapped.map((line, lineIndex) => {
@@ -172,6 +176,39 @@ function buildRenderLines(
       });
     }),
   );
+}
+
+interface RenderLineBreakInput {
+  readonly text: string;
+  readonly clusters: readonly LineBreakCluster[];
+}
+
+function buildRenderLineBreakInput(
+  rawClusters: readonly RawCluster[],
+  profile: UnicodeProfile,
+): RenderLineBreakInput {
+  const clusters: LineBreakCluster[] = [];
+  const textParts: string[] = [];
+  let sourceOffset = 0;
+  for (const raw of rawClusters) {
+    const first = raw.units[0];
+    const codePoints = raw.units.map((unit) => unit.codePoint);
+    const text =
+      raw.kind === "text" || raw.kind === "replacement"
+        ? raw.text
+        : raw.units.map((unit) => unit.text).join("");
+    textParts.push(text);
+    const cluster = Object.freeze({
+      text,
+      sourceStart: sourceOffset,
+      sourceEnd: sourceOffset + text.length,
+      width: lineBreakClusterWidth(codePoints, profile.ambiguousWidth),
+      lineBreakClass: lineBreakClass(first?.codePoint ?? 0xfffd),
+    });
+    clusters.push(cluster);
+    sourceOffset += text.length;
+  }
+  return Object.freeze({ clusters: Object.freeze(clusters), text: textParts.join("") });
 }
 
 function splitHardBreaks(

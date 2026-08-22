@@ -776,6 +776,28 @@ describe("SyTUI scene render pipeline", () => {
     },
   );
 
+  it.each([20, 40, 80, 120])(
+    "preserves tab stops and wide clusters at the %d-column boundary",
+    (columns) => {
+      const source = "\t界alpha beta gamma";
+      const result = requireResult(
+        renderScene(withTextValue(source), { viewport: { columns, rows: 4 } }),
+      );
+      const spans = sourceSpans(result);
+      const tab = spans.find((span) => span.sourceStart === 0);
+      const wide = spans.find((span) => span.text === "界");
+
+      expect(tab).toMatchObject({ text: "    ", width: 4 });
+      expect(wide).toMatchObject({ text: "界", width: 2 });
+      expect(
+        spans
+          .toSorted((left, right) => Number(left.sourceStart) - Number(right.sourceStart))
+          .map((span) => source.slice(Number(span.sourceStart), Number(span.sourceEnd)))
+          .join(""),
+      ).toBe(source);
+    },
+  );
+
   it("uses a legal word boundary for narrow scene text", () => {
     const source = "alpha beta";
     const result = requireResult(
