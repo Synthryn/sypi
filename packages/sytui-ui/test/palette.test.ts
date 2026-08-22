@@ -1,4 +1,4 @@
-import { ListController } from "@sytui/controllers";
+import { ListController, TextInputController } from "@sytui/controllers";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -71,6 +71,43 @@ describe("@sytui/ui command palette", () => {
     expect(results.props.bindings).toHaveProperty("0.keyboardRoutes.0.keys", ["ArrowUp"]);
     expect(results.props.bindings).toHaveProperty("1.commandId", "selection.next");
     expect(results.props.bindings).toHaveProperty("1.keyboardRoutes.0.keys", ["ArrowDown"]);
+  });
+
+  it("uses the query controller snapshot when no query prop is supplied", () => {
+    const queryController = new TextInputController({ value: "branch" });
+    const palette = CommandPalette({
+      id: "palette",
+      open: true,
+      items,
+      queryController,
+    });
+    const content = childAt(palette, 0);
+    const search = childAt(content, 0);
+    const results = childAt(content, 1);
+
+    expect(search.props).toMatchObject({ value: "branch" });
+    expect(childAt(results, 0).props).toMatchObject({
+      semantics: { role: "listitem", name: "Switch branch" },
+    });
+    expect(results.children).toHaveLength(1);
+  });
+
+  it("dispatches arrow navigation against filtered controller items", () => {
+    const controller = new ListController({
+      items: items.map(({ id, label }) => ({ id, label })),
+      selectedIndex: 1,
+    });
+    CommandPalette({ open: true, items, query: "branch", controller });
+
+    expect(controller.snapshot.items.map((item) => item.id)).toEqual(["branch"]);
+    expect(controller.dispatch({ kind: "keyboard", key: "ArrowDown" })).toMatchObject({
+      ok: true,
+      value: { snapshot: { activeIndex: 0, items: [{ id: "branch" }] } },
+    });
+    expect(controller.dispatch({ kind: "keyboard", key: "ArrowUp" })).toMatchObject({
+      ok: true,
+      value: { snapshot: { activeIndex: 0 } },
+    });
   });
 
   it.each([

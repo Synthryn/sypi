@@ -102,7 +102,8 @@ export const CommandPalette = (props: CommandPaletteProps): UIElement => {
     id,
     ...rest
   } = props;
-  const boundedQuery = query.slice(0, MAX_COMMAND_PALETTE_QUERY_LENGTH);
+  const effectiveQuery = queryController?.snapshot.value ?? query;
+  const boundedQuery = effectiveQuery.slice(0, MAX_COMMAND_PALETTE_QUERY_LENGTH);
   const visibleItems = filterCommandPaletteItems(items, boundedQuery, maxResults);
   const activeId = selectedId ?? controllerActiveId(controller, visibleItems);
   const listItems: ListProps["items"] = visibleItems.map((item) => ({
@@ -113,6 +114,9 @@ export const CommandPalette = (props: CommandPaletteProps): UIElement => {
     selected: item.selected,
     commandId: item.commandId ?? "command-palette.execute",
   }));
+  if (controller !== undefined && status === "ready") {
+    reconcileController(controller, listItems);
+  }
   const search = Input({
     id: suffixedId(id, "query"),
     label: queryLabel,
@@ -195,6 +199,50 @@ function controllerActiveId(
   const activeControllerItem = controller.snapshot.items[activeIndex];
   if (activeControllerItem === undefined) return undefined;
   return items.find((item) => sameKey(item.id, activeControllerItem.id))?.id;
+}
+
+function reconcileController(controller: ListController, items: ListProps["items"]): void {
+  const snapshot = controller.snapshot;
+  if (controllerItemsMatch(snapshot.items, items)) return;
+
+  const activeId = snapshot.activeIndex < 0 ? undefined : snapshot.items[snapshot.activeIndex]?.id;
+  const controllerItems = items.map((item) => ({
+    id: String(item.id),
+    label: item.label,
+    ...(item.disabled === undefined ? {} : { disabled: item.disabled }),
+  }));
+  const updated = controller.setItems(controllerItems);
+  if (!updated.ok) return;
+
+  const activeIndex = controllerItems.findIndex(
+    (item) => item.id === activeId && item.disabled !== true,
+  );
+  const nextIndex =
+    activeIndex >= 0 ? activeIndex : controllerItems.findIndex((item) => item.disabled !== true);
+  if (nextIndex >= 0 && updated.value.activeIndex !== nextIndex) {
+    controller.dispatch({ kind: "command", commandId: "selection.select", index: nextIndex });
+  }
+}
+
+function controllerItemsMatch(
+  current: readonly { readonly id: string; readonly label: string; readonly disabled?: boolean }[],
+  items: ListProps["items"],
+): boolean {
+  if (current.length !== items.length) return false;
+  for (let index = 0; index < items.length; index += 1) {
+    const currentItem = current[index];
+    const item = items[index];
+    if (
+      currentItem === undefined ||
+      item === undefined ||
+      currentItem.id !== String(item.id) ||
+      currentItem.label !== item.label ||
+      currentItem.disabled !== item.disabled
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function itemScore(item: CommandPaletteItem, tokens: readonly string[]): number | undefined {
