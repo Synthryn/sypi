@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  CONTENT_BENCHMARK_INPUT_BYTES,
+  CONTENT_BENCHMARK_LOGICAL_ENTRIES,
+  CONTENT_BENCHMARK_MATERIALIZED_ENTRIES,
+  CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS,
+  runPublicContentBenchmark,
+} from "../src/content-benchmark.ts";
+
+function stepClock(): () => number {
+  let now = 0;
+  return (): number => {
+    now += 1;
+    return now;
+  };
+}
+
+describe("public Markdown and Transcript benchmark", () => {
+  it("uses append-only Markdown and bounded Transcript revisions", () => {
+    const execution = runPublicContentBenchmark(stepClock());
+
+    expect(execution.correctness).toMatchObject({
+      idleCalls: 0,
+      markdown: {
+        burstEqualsSource: true,
+        oneByteEqualsBurst: true,
+        oneByteEqualsSource: true,
+      },
+      queuePeak: 0,
+      transcript: {
+        logicalEntries: CONTENT_BENCHMARK_LOGICAL_ENTRIES,
+        materializedEntries: CONTENT_BENCHMARK_MATERIALIZED_ENTRIES,
+        revisionCount: CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS,
+      },
+    });
+    expect(execution.metrics).toMatchObject({
+      idleCalls: 0,
+      materializedEntries: CONTENT_BENCHMARK_MATERIALIZED_ENTRIES,
+      maxMaterializedRows: CONTENT_BENCHMARK_MATERIALIZED_ENTRIES,
+      queuePeak: 0,
+      transcriptRevisions: CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS,
+    });
+    expect(execution.counters.bytes).toBeGreaterThan(CONTENT_BENCHMARK_INPUT_BYTES);
+    expect(execution.counters.queuePeak).toBe(0);
+  }, 30_000);
+
+  it("repeats deterministic content evidence with an injected clock", () => {
+    const first = runPublicContentBenchmark(stepClock());
+    const second = runPublicContentBenchmark(stepClock());
+
+    expect(first.variant).toBe(second.variant);
+    expect(first.correctness).toEqual(second.correctness);
+    expect(first.metrics).toEqual(second.metrics);
+    expect(first.counters).toEqual(second.counters);
+  }, 30_000);
+});

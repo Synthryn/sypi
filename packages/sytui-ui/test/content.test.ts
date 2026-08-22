@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { TranscriptController } from "@sytui/controllers";
 import { renderElement } from "@sytui/jsx";
 import { CodeBlock, Markdown, Transcript, type UIElement } from "../src/index.ts";
-import { MarkdownController } from "../src/markdown.ts";
+import { MAX_MARKDOWN_SOURCE_LENGTH, MarkdownController } from "../src/markdown.ts";
 import { MAX_TRANSCRIPT_SEMANTIC_PREVIEW_LENGTH } from "../src/transcript.ts";
 
 function textOf(element: UIElement): string {
@@ -71,6 +71,30 @@ describe("SyTUI content surfaces", () => {
     expect(controller.snapshot.blocks.map((block) => block.source)).toEqual(["second line"]);
     expect(controller.snapshot.metrics.parsedCharacters).toBe("first line\nsecond line\n".length);
     expect(controller.snapshot.metrics.resets).toBe(1);
+  });
+
+  it("renders source revisions without retaining stale blocks", () => {
+    const controller = new MarkdownController();
+    const first = Markdown({ controller, source: "# first\n\nold body" });
+    const second = Markdown({ controller, source: "# second\n\nnew body" });
+
+    expect(textOf(first)).toContain("first");
+    expect(textOf(first)).toContain("old body");
+    expect(textOf(second)).toContain("second");
+    expect(textOf(second)).toContain("new body");
+    expect(textOf(second)).not.toContain("old body");
+    expect(controller.snapshot.metrics.resets).toBe(1);
+  });
+
+  it("keeps append-only input bounded at the public source limit", () => {
+    const controller = new MarkdownController();
+    const snapshot = controller.append(
+      `# bounded\n\n${"x".repeat(MAX_MARKDOWN_SOURCE_LENGTH * 2)}`,
+    );
+
+    expect(snapshot.source.length).toBe(MAX_MARKDOWN_SOURCE_LENGTH);
+    expect(snapshot.metrics.parsedCharacters).toBe(MAX_MARKDOWN_SOURCE_LENGTH);
+    expect(snapshot.blocks.length).toBeLessThanOrEqual(4_096);
   });
 
   it("retains append-only chunk revisions when the array identity is stable", () => {
