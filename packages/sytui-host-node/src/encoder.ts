@@ -597,7 +597,7 @@ function createFrameIndex(frame: CellFrame, noColor: boolean, colorDepth: ColorD
   const styleBytesById = new Map<string, Uint8Array>(
     frame.styles.map((style) => [style.id, encodeStyleBytes(style, noColor, colorDepth)] as const),
   );
-  const referencedLinkIds = new Set(
+  const referencedLinkIds = new Set<string>(
     frame.spans.flatMap((span) => (span.linkId === null ? [] : [span.linkId])),
   );
   const linkBytesById = new Map<string, Uint8Array>();
@@ -606,7 +606,7 @@ function createFrameIndex(frame: CellFrame, noColor: boolean, colorDepth: ColorD
       linkBytesById.set(link.id, linkBytesForUri(link.uri));
     }
   }
-  const safeLinkIds = new Set(linkBytesById.keys());
+  const safeLinkIds = new Set<string>(linkBytesById.keys());
   const rowSignatures = rows.map((spans, row) =>
     rowSignature(rowTexts[row] ?? "", spans, styleSignatures, linkSignatures),
   );
