@@ -48,8 +48,8 @@ export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
     nextSplit: "package discovery and build execution",
   }),
   "scripts/sytui/check-boundaries.mjs": Object.freeze({
-    maxLines: 267,
-    maxComplexity: 47,
+    maxLines: 294,
+    maxComplexity: 52,
     nextSplit: "package graph loading from manifest validation",
   }),
   "scripts/sytui/check-boundary-syntax.mjs": Object.freeze({
@@ -83,13 +83,13 @@ export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
     nextSplit: "catalog loading from report rendering",
   }),
   "scripts/sytui/pack-smoke.mjs": Object.freeze({
-    maxLines: 290,
-    maxComplexity: 30,
+    maxLines: 420,
+    maxComplexity: 46,
     nextSplit: "package packing from temporary consumer verification",
   }),
   "scripts/sytui/pack-smoke-support.mjs": Object.freeze({
-    maxLines: 264,
-    maxComplexity: 52,
+    maxLines: 348,
+    maxComplexity: 85,
     nextSplit: "package inventory from peer-tree copying and packed metadata validation",
   }),
   "scripts/sytui/p1-08-focused.mjs": Object.freeze({

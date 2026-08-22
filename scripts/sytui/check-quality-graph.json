@@ -1,6 +1,6 @@
 {
   "runtime": {
-    "sytui": ["@sytui/controllers", "@sytui/host-node", "@sytui/jsx", "@sytui/ui"],
+    "sytui": ["@sytui/controllers", "@sytui/core", "@sytui/host-node", "@sytui/jsx", "@sytui/ui"],
     "sytui-controllers": ["@sytui/core", "@sytui/spec"],
     "sytui-core": ["@sytui/spec"],
     "sytui-extension-host": ["@sytui/core", "@sytui/extension-sdk", "@sytui/spec"],
@@ -8,10 +8,16 @@
     "sytui-host-node": ["@sytui/core", "@sytui/spec"],
     "sytui-jsx": ["@sytui/controllers", "@sytui/core", "@sytui/spec"],
     "sytui-primitives": ["@sytui/controllers", "@sytui/core", "@sytui/jsx", "@sytui/spec"],
-    "sytui-react": ["@sytui/jsx", "@sytui/spec"],
+    "sytui-react": ["@sytui/core", "@sytui/jsx", "@sytui/spec"],
     "sytui-spec": [],
     "sytui-solid": ["@sytui/core", "@sytui/jsx", "@sytui/spec"],
-    "sytui-testing": ["@sytui/core", "@sytui/spec"],
+    "sytui-testing": [
+      "@sytui/controllers",
+      "@sytui/core",
+      "@sytui/host-node",
+      "@sytui/jsx",
+      "@sytui/spec"
+    ],
     "sytui-ui": [
       "@sytui/controllers",
       "@sytui/core",
@@ -22,9 +28,9 @@
     "sytui-vue": ["@sytui/core", "@sytui/jsx", "@sytui/spec"]
   },
   "test": {
-    "sytui": ["@sytui/core", "@sytui/ui"],
-    "sytui-react": ["@sytui/core", "@sytui/vue"],
+    "sytui": [],
+    "sytui-react": ["@sytui/vue"],
     "sytui-solid": ["@sytui/vue"],
-    "sytui-testing": ["@sytui/controllers", "@sytui/jsx"]
+    "sytui-testing": []
   }
 }

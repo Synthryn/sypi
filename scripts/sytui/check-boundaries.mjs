@@ -6,9 +6,20 @@ import { inspectBoundarySyntax } from "./check-boundary-syntax.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 const packageRoot = join(root, "packages");
-export const PACKAGE_GRAPH = Object.freeze({
-  ...JSON.parse(readFileSync(join(import.meta.dirname, "check-boundaries-graph.json"), "utf8")),
-});
+const boundaryGraph = JSON.parse(
+  readFileSync(join(import.meta.dirname, "check-boundaries-graph.json"), "utf8"),
+);
+const qualityRuntimeGraph = JSON.parse(
+  readFileSync(join(import.meta.dirname, "check-quality-graph.json"), "utf8"),
+).runtime;
+export const PACKAGE_GRAPH = Object.freeze(
+  Object.fromEntries(
+    Object.entries(boundaryGraph).map(([packageName, dependencies]) => [
+      packageName,
+      Object.freeze([...new Set([...dependencies, ...(qualityRuntimeGraph[packageName] ?? [])])]),
+    ]),
+  ),
+);
 const allowedPackages = new Set(Object.keys(PACKAGE_GRAPH));
 const allowedDependencies = new Map(
   Object.entries(PACKAGE_GRAPH).map(([packageName, dependencies]) => [
@@ -67,7 +78,21 @@ const SIBLING_IMPORT =
 const SELF_IMPORT_SMOKE_TESTS = new Set([
   join("test", "public-import.test.mjs"),
   join("test", "packed-import.test.mjs"),
+  join("test", "starter-import.test.mjs"),
 ]);
+const STARTER_TEMPLATE_FILE = join("src", "starter.ts");
+const STARTER_TEMPLATE_IMPORT_LINES = new Set([
+  'import type { AppSource, RenderContext, UIElement } from "sytui";',
+  'return `import { runApp } from "sytui";',
+]);
+
+function isGeneratedStarterImport(directory, file, source, index, dependency) {
+  if (dependency !== "sytui" || relative(directory, file) !== STARTER_TEMPLATE_FILE) return false;
+  const lineStart = source.lastIndexOf("\n", index) + 1;
+  const lineEnd = source.indexOf("\n", index);
+  const line = source.slice(lineStart, lineEnd === -1 ? source.length : lineEnd).trim();
+  return STARTER_TEMPLATE_IMPORT_LINES.has(line);
+}
 
 export function checkImports(directory, manifest, target = findings) {
   const declared = new Set([
@@ -82,7 +107,10 @@ export function checkImports(directory, manifest, target = findings) {
       for (const match of source.matchAll(SIBLING_IMPORT)) {
         const dependency = match[1];
         if (dependency === manifest.name) {
-          if (!smokeTest)
+          if (
+            !smokeTest &&
+            !isGeneratedStarterImport(directory, file, source, match.index, dependency)
+          )
             add(
               file,
               source.slice(0, match.index).split("\n").length,

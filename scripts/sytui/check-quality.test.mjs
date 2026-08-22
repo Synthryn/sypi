@@ -255,12 +255,22 @@ void test("keeps the runtime graph separate from exact test-only sibling edges",
   assert.equal(Object.keys(PACKAGE_GRAPH).length, 14);
   assert.deepEqual(PACKAGE_GRAPH.sytui, [
     "@sytui/controllers",
+    "@sytui/core",
     "@sytui/host-node",
     "@sytui/jsx",
     "@sytui/ui",
   ]);
-  assert.deepEqual(PACKAGE_TEST_GRAPH.sytui, ["@sytui/core", "@sytui/ui"]);
-  assert.deepEqual(PACKAGE_TEST_GRAPH["sytui-testing"], ["@sytui/controllers", "@sytui/jsx"]);
+  assert.deepEqual(PACKAGE_GRAPH["sytui-react"], ["@sytui/core", "@sytui/jsx", "@sytui/spec"]);
+  assert.deepEqual(PACKAGE_GRAPH["sytui-testing"], [
+    "@sytui/controllers",
+    "@sytui/core",
+    "@sytui/host-node",
+    "@sytui/jsx",
+    "@sytui/spec",
+  ]);
+  assert.deepEqual(PACKAGE_TEST_GRAPH.sytui, []);
+  assert.deepEqual(PACKAGE_TEST_GRAPH["sytui-react"], ["@sytui/vue"]);
+  assert.deepEqual(PACKAGE_TEST_GRAPH["sytui-testing"], []);
 });
 
 void test("rejects a test-only sibling promoted into runtime dependencies", () => {

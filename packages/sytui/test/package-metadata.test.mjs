@@ -117,11 +117,19 @@ test("preserves release metadata in the packed manifest without publishing it", 
     const records = JSON.parse(
       execFileSync(
         NPM_COMMAND,
-        ["pack", "--ignore-scripts", "--pack-destination", workspace, "--json", "--loglevel=error"],
+        [
+          "pack",
+          "--ignore-scripts",
+          "--pack-destination",
+          workspace,
+          "--cache",
+          cache,
+          "--json",
+          "--loglevel=error",
+        ],
         {
           cwd: PACKAGE_ROOT,
           encoding: "utf8",
-          env: { ...process.env, npm_config_cache: cache },
         },
       ),
     );
