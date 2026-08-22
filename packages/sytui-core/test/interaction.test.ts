@@ -438,6 +438,42 @@ describe("SyTUI interaction kernel", () => {
     expect(focus.handleEscape()).toEqual({ ok: true, value: { handled: false, action: null } });
   });
 
+  it("does not route global background commands through an active modal", () => {
+    const registry = new CommandRegistry();
+    const dispatcher = new EventDispatcher();
+    const focus = new FocusManager();
+    expect(dispatcher.registerTarget(pointerTarget(10n, null)).ok).toBe(true);
+    expect(focus.registerScope({ id: "main", nodeIds: [1n] }).ok).toBe(true);
+    expect(
+      focus.registerScope({ id: "dialog", nodeIds: [10n], modal: true, parentId: "main" }).ok,
+    ).toBe(true);
+    expect(focus.focus(1n)).toEqual({ ok: true, value: 1n });
+    expect(focus.pushModal("dialog")).toEqual({ ok: true, value: 1n });
+    expect(focus.focus(10n)).toEqual({ ok: true, value: 10n });
+    expect(
+      registry.register({
+        id: "background.help",
+        title: "background help",
+        source: "application",
+        keyboardRoutes: [{ keys: [stroke("?")] }],
+      }).ok,
+    ).toBe(true);
+
+    const result = new KeyboardRouter(registry, dispatcher).dispatch(
+      { kind: "keyboard", sequence: [stroke("?")] },
+      {
+        focusedNodeId: focus.state.focusedNodeId,
+        modalScopeId: "dialog",
+        selectedNodeIds: focus.state.selectedNodeIds,
+        inputRoute: "keyboard",
+      },
+    );
+    expect(result).toEqual({
+      ok: true,
+      value: { targetId: 10n, command: null, event: null, handled: false },
+    });
+  });
+
   it("restores nested modal focus without escaping the remaining modal scope", () => {
     const focus = new FocusManager();
     expect(focus.registerScope({ id: "main", nodeIds: [1n] }).ok).toBe(true);
@@ -735,6 +771,62 @@ describe("SyTUI interaction kernel", () => {
     expect(router.cancel(4)).toMatchObject({
       ok: true,
       value: { targetId: 2n, cancelled: true, event: { event: { kind: "pointer" } } },
+    });
+  });
+
+  it("activates a nested owner when press and release land on different children", () => {
+    const hitTester = new HitTester();
+    expect(
+      hitTester.replace([
+        {
+          targetId: 2n,
+          ownerId: 1n,
+          rect: { column: 0, row: 0, width: 2, height: 1 },
+          layer: "content",
+          paintOrder: 0,
+          visible: true,
+          pointerEvents: "auto",
+        },
+        {
+          targetId: 3n,
+          ownerId: 1n,
+          rect: { column: 2, row: 0, width: 2, height: 1 },
+          layer: "content",
+          paintOrder: 1,
+          visible: true,
+          pointerEvents: "auto",
+        },
+      ]),
+    ).toEqual({ ok: true, value: true });
+    const dispatcher = new EventDispatcher();
+    expect(dispatcher.registerTarget(pointerTarget(1n, null)).ok).toBe(true);
+    expect(dispatcher.registerTarget(pointerTarget(2n, 1n)).ok).toBe(true);
+    expect(dispatcher.registerTarget(pointerTarget(3n, 1n)).ok).toBe(true);
+    const router = new PointerRouter(hitTester, dispatcher);
+    expect(
+      router.press({
+        kind: "pointer",
+        pointerId: 1,
+        phase: "press",
+        column: 0,
+        row: 0,
+        gesture: "activate",
+        button: "primary",
+      }),
+    ).toMatchObject({ ok: true, value: { targetId: 2n, ownerId: 1n } });
+    expect(
+      router.release({
+        kind: "pointer",
+        pointerId: 1,
+        phase: "release",
+        column: 2,
+        row: 0,
+        gesture: "activate",
+        button: "primary",
+      }),
+    ).toMatchObject({
+      ok: true,
+      value: { targetId: 3n, ownerId: 1n, activated: true, cancelled: false },
     });
   });
 

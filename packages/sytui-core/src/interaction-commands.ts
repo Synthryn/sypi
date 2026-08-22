@@ -305,6 +305,7 @@ export class CommandRegistry {
     const candidates: StoredCommand[] = [];
     for (const stored of this.#commands.values()) {
       if (stored.definition.disabled === true) continue;
+      if (!allowedInModal(stored.definition, context)) continue;
       if (!this.matchesInput(stored, input)) continue;
       if (stored.definition.targetId !== undefined && stored.definition.targetId !== input.targetId)
         continue;
@@ -448,4 +449,14 @@ export class CommandRegistry {
       }
     }
   }
+}
+
+function allowedInModal(definition: CommandDefinition, context: CommandContext): boolean {
+  if (context.modalScopeId === null) return true;
+  if (definition.source === "host-safety" || definition.source === "modal-scope") return true;
+  return (
+    definition.targetId !== undefined &&
+    definition.targetId !== null &&
+    definition.targetId === context.focusedNodeId
+  );
 }

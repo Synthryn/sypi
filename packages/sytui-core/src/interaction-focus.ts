@@ -109,6 +109,12 @@ export class FocusManager {
     });
   }
 
+  /** Whether a node may receive input while the top modal scope is active. */
+  allowsNode(nodeId: NodeId): boolean {
+    const activeModalId = this.#modalStack.at(-1);
+    return activeModalId === undefined || this.scopeForNode(nodeId)?.id === activeModalId;
+  }
+
   /**
    * Validate and atomically replace the focus scopes emitted by a scene.
    * Stable scope IDs retain modal, selection, and focus state when their node

@@ -293,11 +293,19 @@ interface PointerState {
 export class PointerRouter {
   readonly #hitTester: HitTester;
   readonly #dispatcher: EventDispatcher;
+  readonly #isTargetAllowed: (targetId: NodeId, ownerId: NodeId) => boolean;
   readonly #pointers = new Map<number, PointerState>();
 
-  constructor(hitTester: HitTester, dispatcher: EventDispatcher) {
+  constructor(
+    hitTester: HitTester,
+    dispatcher: EventDispatcher,
+    options: Readonly<{
+      readonly isTargetAllowed?: (targetId: NodeId, ownerId: NodeId) => boolean;
+    }> = {},
+  ) {
     this.#hitTester = hitTester;
     this.#dispatcher = dispatcher;
+    this.#isTargetAllowed = options.isTargetAllowed ?? (() => true);
   }
 
   press(
@@ -309,28 +317,29 @@ export class PointerRouter {
     }
     const hit = this.#hitTester.hitTest(input.column, input.row);
     if (!hit.ok) return hit;
+    const hitValue = this.allowedHit(hit.value);
     if (
-      hit.value === null ||
-      !pointerTargetEnabled(this.#dispatcher.getTarget(hit.value.targetId)) ||
-      !pointerTargetEnabled(this.#dispatcher.getTarget(hit.value.ownerId))
+      hitValue === null ||
+      !pointerTargetEnabled(this.#dispatcher.getTarget(hitValue.targetId)) ||
+      !pointerTargetEnabled(this.#dispatcher.getTarget(hitValue.ownerId))
     ) {
       return success(this.emptyPointerOutcome(false));
     }
     this.#pointers.set(input.pointerId, {
-      pressedTargetId: hit.value.targetId,
-      pressedOwnerId: hit.value.ownerId,
+      pressedTargetId: hitValue.targetId,
+      pressedOwnerId: hitValue.ownerId,
       button: input.button,
       capturedTargetId: null,
     });
-    const event = this.#dispatcher.dispatch(hit.value.targetId, input);
+    const event = this.#dispatcher.dispatch(hitValue.targetId, input);
     if (!event.ok) {
       this.#pointers.delete(input.pointerId);
       return event;
     }
     return success(
       Object.freeze({
-        targetId: hit.value.targetId,
-        ownerId: hit.value.ownerId,
+        targetId: hitValue.targetId,
+        ownerId: hitValue.ownerId,
         activated: false,
         cancelled: false,
         captured: false,
@@ -351,21 +360,29 @@ export class PointerRouter {
     this.#pointers.delete(input.pointerId);
     const hit = this.#hitTester.hitTest(input.column, input.row);
     if (!hit.ok) return hit;
-    const targetId = state.capturedTargetId ?? hit.value?.targetId ?? null;
+    const hitValue = this.allowedHit(hit.value);
+    if (
+      state.capturedTargetId !== null &&
+      !this.#isTargetAllowed(state.capturedTargetId, state.pressedOwnerId)
+    ) {
+      return success(this.emptyPointerOutcome(true));
+    }
+    const targetId = state.capturedTargetId ?? hitValue?.targetId ?? null;
     if (
       state.capturedTargetId === null &&
-      (hit.value === null ||
-        !pointerTargetEnabled(this.#dispatcher.getTarget(hit.value.targetId)) ||
-        !pointerTargetEnabled(this.#dispatcher.getTarget(hit.value.ownerId)))
+      (hitValue === null ||
+        !pointerTargetEnabled(this.#dispatcher.getTarget(hitValue.targetId)) ||
+        !pointerTargetEnabled(this.#dispatcher.getTarget(hitValue.ownerId)))
     ) {
       return success(this.emptyPointerOutcome(true));
     }
     const ownerId =
-      state.capturedTargetId === null ? (hit.value?.ownerId ?? null) : state.pressedOwnerId;
+      state.capturedTargetId === null ? (hitValue?.ownerId ?? null) : state.pressedOwnerId;
     const activated =
-      targetId === state.pressedTargetId &&
+      state.capturedTargetId === null &&
+      ownerId === state.pressedOwnerId &&
       input.button === state.button &&
-      hit.value?.targetId === state.pressedTargetId;
+      hitValue !== null;
     if (targetId === null)
       return success(Object.freeze({ ...this.emptyPointerOutcome(true), cancelled: !activated }));
     const event = this.#dispatcher.dispatch(targetId, input);
@@ -392,19 +409,27 @@ export class PointerRouter {
     const state = this.#pointers.get(input.pointerId);
     const hit = this.#hitTester.hitTest(input.column, input.row);
     if (!hit.ok) return hit;
-    const targetId = state?.capturedTargetId ?? hit.value?.targetId ?? null;
+    const hitValue = this.allowedHit(hit.value);
+    if (
+      state?.capturedTargetId !== null &&
+      state?.capturedTargetId !== undefined &&
+      !this.#isTargetAllowed(state.capturedTargetId, state.pressedOwnerId)
+    ) {
+      return success(this.emptyPointerOutcome(false));
+    }
+    const targetId = state?.capturedTargetId ?? hitValue?.targetId ?? null;
     if (
       (state === undefined || state.capturedTargetId === null) &&
-      (hit.value === null ||
-        !pointerTargetEnabled(this.#dispatcher.getTarget(hit.value.targetId)) ||
-        !pointerTargetEnabled(this.#dispatcher.getTarget(hit.value.ownerId)))
+      (hitValue === null ||
+        !pointerTargetEnabled(this.#dispatcher.getTarget(hitValue.targetId)) ||
+        !pointerTargetEnabled(this.#dispatcher.getTarget(hitValue.ownerId)))
     ) {
       return success(this.emptyPointerOutcome(false));
     }
     if (targetId === null) return success(this.emptyPointerOutcome(false));
     const ownerId =
       state?.capturedTargetId === null || state === undefined
-        ? (hit.value?.ownerId ?? null)
+        ? (hitValue?.ownerId ?? null)
         : state.pressedOwnerId;
     const event = this.#dispatcher.dispatch(targetId, input);
     if (!event.ok) return event;
@@ -422,7 +447,11 @@ export class PointerRouter {
 
   capture(pointerId: number, targetId: NodeId): InteractionResult<boolean> {
     const state = validPointerId(pointerId) ? this.#pointers.get(pointerId) : undefined;
-    if (state === undefined || this.#dispatcher.getTarget(targetId) === undefined) {
+    if (
+      state === undefined ||
+      this.#dispatcher.getTarget(targetId) === undefined ||
+      !this.#isTargetAllowed(targetId, state.pressedOwnerId)
+    ) {
       return failure(this.pointerError("capture", "missing pointer or target"));
     }
     state.capturedTargetId = targetId;
@@ -442,6 +471,11 @@ export class PointerRouter {
     const state = this.#pointers.get(pointerId);
     if (state === undefined) return success(this.emptyPointerOutcome(true));
     this.#pointers.delete(pointerId);
+    if (
+      !this.#isTargetAllowed(state.capturedTargetId ?? state.pressedTargetId, state.pressedOwnerId)
+    ) {
+      return success(this.emptyPointerOutcome(true));
+    }
     const event = this.#dispatcher.dispatch(state.capturedTargetId ?? state.pressedTargetId, {
       kind: "pointer",
       pointerId,
@@ -472,19 +506,20 @@ export class PointerRouter {
     }
     const hit = this.#hitTester.hitTest(input.column, input.row);
     if (!hit.ok) return hit;
+    const hitValue = this.allowedHit(hit.value);
     if (
-      hit.value === null ||
-      !pointerTargetEnabled(this.#dispatcher.getTarget(hit.value.targetId)) ||
-      !pointerTargetEnabled(this.#dispatcher.getTarget(hit.value.ownerId))
+      hitValue === null ||
+      !pointerTargetEnabled(this.#dispatcher.getTarget(hitValue.targetId)) ||
+      !pointerTargetEnabled(this.#dispatcher.getTarget(hitValue.ownerId))
     ) {
       return success(this.emptyPointerOutcome(false));
     }
-    const event = this.#dispatcher.dispatch(hit.value.targetId, input);
+    const event = this.#dispatcher.dispatch(hitValue.targetId, input);
     if (!event.ok) return event;
     return success(
       Object.freeze({
-        targetId: hit.value.targetId,
-        ownerId: hit.value.ownerId,
+        targetId: hitValue.targetId,
+        ownerId: hitValue.ownerId,
         activated: false,
         cancelled: false,
         captured: false,
@@ -502,6 +537,10 @@ export class PointerRouter {
       captured: false,
       event: null,
     });
+  }
+
+  private allowedHit(hit: HitTestResult | null): HitTestResult | null {
+    return hit !== null && this.#isTargetAllowed(hit.targetId, hit.ownerId) ? hit : null;
   }
 
   private pointerError(operation: string, value: string): InteractionError {

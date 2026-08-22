@@ -169,7 +169,9 @@ export class InputInteractionHost {
     this.#onResize = options.onResize;
     this.#onText = options.onText;
     this.#onTextAsync = options.onTextAsync;
-    this.#pointer = new PointerRouter(options.hitTester, options.dispatcher);
+    this.#pointer = new PointerRouter(options.hitTester, options.dispatcher, {
+      isTargetAllowed: (targetId, ownerId) => this.pointerTargetAllowed(targetId, ownerId),
+    });
     this.#artifactLimits = Object.freeze({
       maxBindings: options.commands.limits.maxBindings,
       maxCommands: options.commands.limits.maxCommands,
@@ -562,7 +564,7 @@ export class InputInteractionHost {
     if (event.action === "press") {
       const hit = this.#hitTester.hitTest(event.column, event.row);
       if (!hit.ok) return failure(hit.error);
-      if (hit.value !== null) {
+      if (hit.value !== null && this.pointerTargetAllowed(hit.value.targetId, hit.value.ownerId)) {
         const target = this.#dispatcher.getTarget(hit.value.ownerId);
         if (target?.focusable === true && target.visible && !target.disabled) {
           const focused = this.#focus.focus(hit.value.ownerId);
@@ -634,7 +636,7 @@ export class InputInteractionHost {
     if (event.action === "press") {
       const hit = this.#hitTester.hitTest(event.column, event.row);
       if (!hit.ok) return failure(hit.error);
-      if (hit.value !== null) {
+      if (hit.value !== null && this.pointerTargetAllowed(hit.value.targetId, hit.value.ownerId)) {
         const target = this.#dispatcher.getTarget(hit.value.ownerId);
         if (target?.focusable === true && target.visible && !target.disabled) {
           const focused = this.#focus.focus(hit.value.ownerId);
@@ -708,6 +710,14 @@ export class InputInteractionHost {
     );
     if (!command.ok && command.error.code === "interaction-command-missing") return success(null);
     return command;
+  }
+
+  private pointerTargetAllowed(targetId: bigint, ownerId: bigint): boolean {
+    if (this.#focus.state.modalScopeIds.length === 0) return true;
+    if (this.#focus.allowsNode(targetId) || this.#focus.allowsNode(ownerId)) return true;
+    const target = this.#dispatcher.getTarget(targetId);
+    const owner = this.#dispatcher.getTarget(ownerId);
+    return target?.layer === "modal" && owner?.layer === "modal";
   }
 
   private dispatchFocus(event: InputFocusEvent): InteractionResult<InputInteractionReceipt> {

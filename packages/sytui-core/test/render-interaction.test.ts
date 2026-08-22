@@ -32,6 +32,13 @@ function node(id: string): SceneNode {
   };
 }
 
+function backdropNode(id: string): SceneNode {
+  return {
+    ...node(id),
+    style: { ...style, interaction: { ...style.interaction, focusable: false } },
+  };
+}
+
 const layout: LayoutResult = {
   activeConditions: [],
   canonicalJson: "{}",
@@ -117,5 +124,51 @@ describe("render interaction focus scopes", () => {
       error: { code: "interaction-focus-invalid" },
     });
     expect(focus.popModal()).toEqual({ ok: true, value: 1n });
+  });
+
+  it("publishes a modal backdrop hit region to block the background", () => {
+    const nodes = new Map<string, SceneNode>([
+      ["1", node("1")],
+      ["2", backdropNode("2")],
+      ["3", node("3")],
+    ]);
+    const artifacts = buildInteractionArtifacts(
+      {
+        ...layout,
+        placements: [
+          ...layout.placements,
+          {
+            clippedRect: { height: 1, width: 8, x: 0, y: 0 },
+            contentRect: { height: 1, width: 8, x: 0, y: 0 },
+            id: "3",
+            isOverlay: false,
+            ownerId: "2",
+            rect: { height: 1, width: 8, x: 0, y: 0 },
+            sourceOrder: 2,
+            visible: true,
+            zIndex: 2,
+          },
+        ],
+      },
+      nodes,
+      new Map([
+        ["1", "content" as const],
+        ["2", "modal" as const],
+        ["3", "modal" as const],
+      ]),
+      new Map([
+        ["1", null],
+        ["2", null],
+        ["3", null],
+      ]),
+    );
+
+    expect(artifacts.focusScopes).toEqual([
+      { id: "root", nodeIds: [1n] },
+      { id: "modal", modal: true, nodeIds: [3n], parentId: "root" },
+    ]);
+    expect(artifacts.hitRegions).toContainEqual(
+      expect.objectContaining({ ownerId: 2n, pointerEvents: "auto", targetId: 2n }),
+    );
   });
 });

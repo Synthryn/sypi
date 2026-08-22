@@ -125,6 +125,17 @@ function modalMouseFixture(
   const hitTester = new HitTester();
   expect(
     dispatcher.registerTarget({
+      nodeId: 1n,
+      parentId: null,
+      layer: "content",
+      visible: true,
+      pointerEvents: "auto",
+      focusable: true,
+      disabled: false,
+    }),
+  ).toEqual({ ok: true, value: true });
+  expect(
+    dispatcher.registerTarget({
       nodeId: 10n,
       parentId: null,
       layer: "modal",
@@ -145,7 +156,12 @@ function modalMouseFixture(
       disabled: false,
     }),
   ).toEqual({ ok: true, value: true });
-  expect(focus.registerScope({ id: "dialog", nodeIds: [10n], modal: true })).toEqual({
+  expect(
+    focus.replaceScopes([
+      { id: "root", nodeIds: [1n] },
+      { id: "dialog", nodeIds: [10n], modal: true, parentId: "root" },
+    ]),
+  ).toEqual({
     ok: true,
     value: true,
   });
@@ -157,6 +173,14 @@ function modalMouseFixture(
       source: "focused-component",
       targetId: 10n,
       pointerRoutes: [{ gesture: "activate", button: "primary" }],
+    }),
+  ).toMatchObject({ ok: true });
+  expect(
+    commands.register({
+      id: "background.help",
+      title: "background help",
+      source: "application",
+      keyboardRoutes: [{ keys: [{ key: "?" }] }],
     }),
   ).toMatchObject({ ok: true });
   expect(
@@ -187,6 +211,15 @@ function modalMouseFixture(
         ownerId: 20n,
         rect: { column: 3, row: 0, width: 5, height: 2 },
         layer: "modal",
+        paintOrder: 0,
+        visible: true,
+        pointerEvents: "auto",
+      },
+      {
+        targetId: 1n,
+        ownerId: 1n,
+        rect: { column: 8, row: 0, width: 4, height: 2 },
+        layer: "content",
         paintOrder: 0,
         visible: true,
         pointerEvents: "auto",
@@ -541,6 +574,25 @@ describe("SyTUI input interaction host", () => {
       "activate:primary",
       "activate:primary",
     ]);
+    expect(focus.state.focusedNodeId).toBe(10n);
+  });
+
+  it("keeps background pointer and keyboard input inert while a modal is active", () => {
+    const { focus, host, invocations } = modalMouseFixture();
+    const background = host.dispatchBatch(mouseClick("primary", 9));
+    expect(background[0]).toMatchObject({
+      ok: true,
+      value: { route: "pointer", handled: false, targetId: null },
+    });
+    expect(background[1]).toMatchObject({
+      ok: true,
+      value: { route: "pointer", handled: false, targetId: null, command: null },
+    });
+    expect(host.dispatch(firstEvent(parse("?")))).toMatchObject({
+      ok: true,
+      value: { handled: false, command: null },
+    });
+    expect(invocations).toEqual([]);
     expect(focus.state.focusedNodeId).toBe(10n);
   });
 

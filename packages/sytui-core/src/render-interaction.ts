@@ -49,12 +49,19 @@ export function buildInteractionArtifacts(
   const rootFocus: bigint[] = [];
   const modalFocus: bigint[] = [];
   const hitRegions: HitRegion[] = [];
+  let hasModalLayer = false;
   for (const placement of layout.placements) {
     const node = nodes.get(placement.id);
     if (node === undefined || !placement.visible || placement.clippedRect === null) continue;
     const layer = layerForNode(node, layers);
+    if (layer === "modal") hasModalLayer = true;
     const targetId = parseDecimalId(node.id);
     const hitOwner = hitOwners.get(node.id) ?? null;
+    const blocksBackground =
+      layer === "modal" &&
+      placement.isOverlay &&
+      hitOwner === null &&
+      !node.style.interaction.disabled;
     const rect = interactionRect(placement.rect);
     const clippedRect = interactionRect(placement.clippedRect);
     if (node.style.interaction.focusable && !node.style.interaction.disabled) {
@@ -70,7 +77,11 @@ export function buildInteractionArtifacts(
         ownerId: hitOwner === null ? targetId : parseDecimalId(hitOwner),
         ownerSpan: clippedRect,
         paintOrder: visualLayerRank(layer) * 1_000_000 + placement.sourceOrder,
-        pointerEvents: hitOwner === null ? "none" : node.style.interaction.pointerEvents,
+        pointerEvents: blocksBackground
+          ? "auto"
+          : hitOwner === null
+            ? "none"
+            : node.style.interaction.pointerEvents,
         rect,
         targetId,
         visible: true,
@@ -88,7 +99,7 @@ export function buildInteractionArtifacts(
   const scopes: FocusScopeDefinition[] = [
     Object.freeze({ id: "root", nodeIds: Object.freeze(rootFocus) }),
   ];
-  if (modalFocus.length > 0) {
+  if (hasModalLayer) {
     scopes.push(
       Object.freeze({
         id: "modal",
