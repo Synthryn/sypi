@@ -520,6 +520,12 @@ function createFrameIndex(frame: CellFrame, noColor: boolean): FrameIndex {
   const links = new Map<string, CellLinkRecord>(
     frame.links.map((link) => [link.id, link] as const),
   );
+  const styleSignatures = new Map<string, string>(
+    frame.styles.map((style) => [style.id, JSON.stringify(styleSignature(style))] as const),
+  );
+  const linkSignatures = new Map<string, string>(
+    frame.links.map((link) => [link.id, link.uri] as const),
+  );
   const styleBytesById = new Map<string, Uint8Array>(
     frame.styles.map((style) => [style.id, styleBytes(style, noColor)] as const),
   );
@@ -527,7 +533,7 @@ function createFrameIndex(frame: CellFrame, noColor: boolean): FrameIndex {
     frame.links.map((link) => [link.id, linkBytesForUri(link.uri)] as const),
   );
   const rowSignatures = rows.map((spans, row) =>
-    rowSignature(rowTexts[row] ?? "", spans, styles, links),
+    rowSignature(rowTexts[row] ?? "", spans, styleSignatures, linkSignatures),
   );
   return {
     frameId: frame.frameId,
@@ -569,28 +575,27 @@ function rowText(columns: number, spans: readonly FrameSpan[]): string {
 function rowSignature(
   text: string,
   spans: readonly FrameSpan[],
-  styles: ReadonlyMap<string, CellStyleRecord>,
-  links: ReadonlyMap<string, CellLinkRecord>,
+  styleSignatures: ReadonlyMap<string, string>,
+  linkSignatures: ReadonlyMap<string, string>,
 ): string {
-  const signature = spans
-    .map((span) => {
-      const style = styles.get(span.styleId);
-      const link = span.linkId === null ? null : (links.get(span.linkId)?.uri ?? null);
-      // IDs are frame-local. Include their rendered values so a reused ID with
-      // changed style/link data cannot incorrectly suppress an incremental row.
-      return JSON.stringify([
-        span.startColumn,
-        span.width,
-        span.styleId,
-        style?.foreground ?? null,
-        style?.background ?? null,
-        style?.attributes ?? null,
-        span.linkId,
-        link,
-      ]);
-    })
-    .join(";");
-  return `${text}|${signature}`;
+  const signatureParts: unknown[] = [text];
+  for (const span of spans) {
+    // IDs are frame-local. Include rendered style/link values so a reused ID
+    // cannot incorrectly suppress an incremental row.
+    signatureParts.push([
+      span.startColumn,
+      span.width,
+      span.styleId,
+      styleSignatures.get(span.styleId) ?? null,
+      span.linkId,
+      span.linkId === null ? null : (linkSignatures.get(span.linkId) ?? null),
+    ]);
+  }
+  return JSON.stringify(signatureParts) ?? "";
+}
+
+function styleSignature(style: CellStyleRecord): readonly [string, string, readonly string[]] {
+  return [style.foreground, style.background, style.attributes];
 }
 
 function encodedLinkBytes(frame: FrameIndex, linkId: string): Uint8Array {
