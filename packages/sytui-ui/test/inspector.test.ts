@@ -143,6 +143,25 @@ describe("@sytui/ui Inspector", () => {
     expect(scene.nodes.some((node) => node.semantics?.value === "visible")).toBe(true);
   });
 
+  it("keeps a later sibling within the section budget after repeated cycles", () => {
+    const cyclic = {
+      id: "repeated-cycle",
+      label: "repeated-cycle",
+      sections: [] as InspectorSection[],
+    };
+    cyclic.sections.push(cyclic, cyclic, {
+      id: "budgeted-sibling",
+      label: "budgeted-sibling",
+      items: [{ id: "budgeted-value", label: "value", value: "visible" }],
+    });
+
+    const inspector = Inspector({ maxSections: 2, sections: [cyclic] });
+    const scene = projectUi(inspector);
+
+    expect(scene.nodes.some((node) => node.semantics?.name === "budgeted-sibling")).toBe(true);
+    expect(scene.nodes.some((node) => node.semantics?.value === "visible")).toBe(true);
+  });
+
   it("keeps every supported viewport bounded while preserving the value semantic", () => {
     for (const columns of [20, 40, 80, 120]) {
       const inspector = Inspector({

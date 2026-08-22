@@ -166,11 +166,12 @@ function renderSections(
 ): UIElement[] {
   if (depth >= options.limits.depth) return [];
   const rendered: UIElement[] = [];
-  const remaining = options.limits.sections - budget.sections;
-  const admissionCount = boundedArrayLength(sections, remaining);
+  // Scan a bounded prefix independently of the output budget so cycles do not
+  // hide a later sibling that still fits in the section limit.
+  const admissionCount = boundedArrayLength(sections, MAX_SECTIONS);
   for (let index = 0; index < admissionCount; index += 1) {
-    const section = sections[index];
     if (budget.sections >= options.limits.sections) break;
+    const section = sections[index];
     if (ancestors.has(section)) continue;
     budget.sections += 1;
     rendered.push(renderSection(section, options, budget, depth, ancestors));
