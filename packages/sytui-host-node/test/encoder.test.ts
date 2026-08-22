@@ -26,6 +26,7 @@ function frame(
   options: Readonly<{
     readonly cursor?: CellFrameInput["cursor"];
     readonly link?: boolean;
+    readonly linkUri?: string;
   }> = {},
 ): CellFrame {
   const columns = Math.max(...rows.map((row) => row.length), 1);
@@ -37,7 +38,10 @@ function frame(
     unicodeProfileHash: HASH_A,
     themeProfileHash: HASH_A,
     cursor: options.cursor ?? null,
-    links: options.link === true ? [{ id: "docs", uri: "https://example.test/docs" }] : [],
+    links:
+      options.link === true
+        ? [{ id: "docs", uri: options.linkUri ?? "https://example.test/docs" }]
+        : [],
     spans: rows.flatMap((text, row) =>
       text.length === 0
         ? []
@@ -1052,6 +1056,49 @@ describe("SyTUI terminal encoder", () => {
     expect(transaction.operations).not.toContainEqual({ kind: "link", linkId: "0" });
     expect(transaction.operations).toContainEqual({ kind: "text", text: "docs" });
   });
+
+  it.each([
+    "file:///tmp/sypi.txt",
+    "javascript:alert(1)",
+    "data:text/plain,unsafe",
+    "https://example.test/\u001b]8;;evil\u0007",
+  ])("keeps visible text and suppresses unsafe OSC 8 URI %s", (uri) => {
+    const transaction = requireTransaction(
+      encodeTerminalTransaction(
+        input(
+          frame("1", ["docs"], { link: true, linkUri: uri }),
+          { kind: "ansi", osc8: true },
+          { capabilitySnapshot: capabilities(true) },
+        ),
+      ),
+    );
+    const output = new TextDecoder().decode(Uint8Array.from(bytes(transaction)));
+
+    expect(output).toContain("docs");
+    expect(output).not.toContain("\u001b]8;;");
+    expect(transaction.operations).not.toContainEqual({ kind: "link", linkId: "0" });
+    expect(transaction.operations).not.toContainEqual({ kind: "link", linkId: null });
+  });
+
+  it.each(["http://example.test/docs", "https://example.test/docs", "mailto:docs@example.test"])(
+    "emits OSC 8 for the safe URI scheme %s",
+    (uri) => {
+      const transaction = requireTransaction(
+        encodeTerminalTransaction(
+          input(
+            frame("1", ["docs"], { link: true, linkUri: uri }),
+            { kind: "ansi", osc8: true },
+            { capabilitySnapshot: capabilities(true) },
+          ),
+        ),
+      );
+      const output = new TextDecoder().decode(Uint8Array.from(bytes(transaction)));
+
+      expect(output).toContain(`\u001b]8;;${uri}\u0007`);
+      expect(transaction.operations).toContainEqual({ kind: "link", linkId: "0" });
+      expect(transaction.operations).toContainEqual({ kind: "link", linkId: null });
+    },
+  );
 
   it("emits OSC 8 only when the route evidence enables it", () => {
     const transaction = requireTransaction(

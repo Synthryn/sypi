@@ -30,6 +30,8 @@ const OSC = 0x5d;
 const SYNC_OUTPUT_FEATURE = "sync-output";
 const MAX_ID_LENGTH = 20;
 const UINT64_MAX = 18_446_744_073_709_551_615n;
+const OSC8_SCHEME_PATTERN = /^([A-Za-z][A-Za-z0-9+.-]*):/u;
+const SAFE_OSC8_SCHEMES: ReadonlySet<string> = new Set(["http", "https", "mailto"]);
 const KNOWN_TERMINFO_PROFILES = [
   "ansi",
   "screen",
@@ -61,6 +63,7 @@ export interface FrameIndex {
   readonly styles: ReadonlyMap<string, CellStyleRecord>;
   readonly styleBytes: ReadonlyMap<string, Uint8Array>;
   readonly links: ReadonlyMap<string, CellLinkRecord>;
+  readonly safeLinkIds: ReadonlySet<string>;
   readonly linkBytes: ReadonlyMap<string, Uint8Array>;
 }
 
@@ -380,8 +383,9 @@ function encodeFullAnsiRow(
       appendOperation(operations, { kind: "cursor", column: span.startColumn, row }, writer);
       appendBytes(writer, cursor(row, span.startColumn));
     }
-    appendFrameSpan(frame, span, osc8, activeLink, writer, operations);
-    activeLink = osc8 ? span.linkId : null;
+    const linkId = osc8 ? safeLinkId(frame, span.linkId) : null;
+    appendFrameSpan(frame, span, linkId, activeLink, writer, operations);
+    activeLink = linkId;
   }
   if (activeLink !== null) {
     appendOperation(operations, { kind: "link", linkId: null }, writer);
@@ -417,8 +421,9 @@ function encodeAnsiRun(
       appendOperation(operations, { kind: "cursor", column: span.startColumn, row }, writer);
       appendBytes(writer, cursor(row, span.startColumn));
     }
-    appendFrameSpan(frame, span, osc8, activeLink, writer, operations);
-    activeLink = osc8 ? span.linkId : null;
+    const linkId = osc8 ? safeLinkId(frame, span.linkId) : null;
+    appendFrameSpan(frame, span, linkId, activeLink, writer, operations);
+    activeLink = linkId;
     column = spanEnd;
   }
   if (column < run.end) {
@@ -436,7 +441,7 @@ function encodeAnsiRun(
 function appendFrameSpan(
   frame: FrameIndex,
   span: FrameSpan,
-  osc8: boolean,
+  linkId: string | null,
   activeLink: string | null,
   writer: TransactionByteWriter,
   operations: TerminalOperation[],
@@ -455,16 +460,16 @@ function appendFrameSpan(
     writer,
     frame.styleBytes.get(style.id) ?? encodeStyleBytes(style, frame.noColor, frame.colorDepth),
   );
-  if (osc8 && span.linkId === null && activeLink !== null) {
+  if (linkId === null && activeLink !== null) {
     appendOperation(operations, { kind: "link", linkId: null }, writer);
     appendBytes(writer, CLOSE_LINK_BYTES);
-  } else if (osc8 && span.linkId !== null && activeLink !== span.linkId) {
+  } else if (linkId !== null && activeLink !== linkId) {
     if (activeLink !== null) {
       appendOperation(operations, { kind: "link", linkId: null }, writer);
       appendBytes(writer, CLOSE_LINK_BYTES);
     }
-    appendOperation(operations, { kind: "link", linkId: span.linkId }, writer);
-    appendBytes(writer, encodedLinkBytes(frame, span.linkId));
+    appendOperation(operations, { kind: "link", linkId }, writer);
+    appendBytes(writer, encodedLinkBytes(frame, linkId));
   }
   appendOperation(operations, { kind: "text", text: span.text }, writer, span.text);
 }
@@ -593,9 +598,11 @@ function createFrameIndex(frame: CellFrame, noColor: boolean, colorDepth: ColorD
   const styleBytesById = new Map<string, Uint8Array>(
     frame.styles.map((style) => [style.id, encodeStyleBytes(style, noColor, colorDepth)] as const),
   );
-  const linkBytesById = new Map<string, Uint8Array>(
-    frame.links.map((link) => [link.id, linkBytesForUri(link.uri)] as const),
-  );
+  const linkBytesById = new Map<string, Uint8Array>();
+  for (const link of frame.links) {
+    if (isSafeOsc8Uri(link.uri)) linkBytesById.set(link.id, linkBytesForUri(link.uri));
+  }
+  const safeLinkIds = new Set(linkBytesById.keys());
   const rowSignatures = rows.map((spans, row) =>
     rowSignature(rowTexts[row] ?? "", spans, styleSignatures, linkSignatures),
   );
@@ -613,6 +620,7 @@ function createFrameIndex(frame: CellFrame, noColor: boolean, colorDepth: ColorD
     styles,
     styleBytes: styleBytesById,
     links,
+    safeLinkIds,
     linkBytes: linkBytesById,
   };
 }
@@ -672,6 +680,16 @@ function encodedLinkBytes(frame: FrameIndex, linkId: string): Uint8Array {
     "missing frame link",
     "compose a CellFrame with cross-referenced links",
   );
+}
+
+function safeLinkId(frame: FrameIndex, linkId: string | null): string | null {
+  return linkId !== null && frame.safeLinkIds.has(linkId) ? linkId : null;
+}
+
+function isSafeOsc8Uri(uri: string): boolean {
+  if (hasUnpairedSurrogate(uri) || hasTerminalControl(uri)) return false;
+  const match = OSC8_SCHEME_PATTERN.exec(uri);
+  return match !== null && SAFE_OSC8_SCHEMES.has(match[1].toLowerCase());
 }
 
 function hasCapability(snapshot: CapabilitySnapshot, feature: string): boolean {
@@ -753,9 +771,6 @@ function validateIdentity(value: string, label: string): void {
 }
 
 function validateFrameText(frame: CellFrame): void {
-  const links = new Map<string, CellLinkRecord>(
-    frame.links.map((link) => [link.id, link] as const),
-  );
   for (const span of frame.spans) {
     if (hasUnpairedSurrogate(span.text) || hasTerminalControl(span.text)) {
       throw new EncoderInputError(
@@ -764,17 +779,6 @@ function validateFrameText(frame: CellFrame): void {
         "malformed or terminal-control text",
         "normalize text before composing the CellFrame",
       );
-    }
-    if (span.linkId !== null) {
-      const link = links.get(span.linkId);
-      if (link !== undefined && hasTerminalControl(link.uri)) {
-        throw new EncoderInputError(
-          "SYTUI_BOUNDARY_MALFORMED_VALUE",
-          "a printable link URI",
-          "terminal-control link URI",
-          "remove controls from the link URI",
-        );
-      }
     }
   }
 }

@@ -23,6 +23,13 @@ text. `encodeTerminalTransaction` is the pure frame-to-transaction boundary:
 plain output is control-free, ANSI is conservative, and named terminfo profiles
 fall back to a native-free ANSI profile.
 
+OSC 8 is an opt-in presentation feature, not a general URI transport. The
+encoder emits hyperlinks only for control-free `http:`, `https:`, and `mailto:`
+URIs. Other link metadata, including `file:`, `javascript:`, and `data:`
+schemes, remains visible as plain text and never becomes terminal hyperlink
+bytes. This host-side filter is the security boundary; `CellFrame` remains a
+terminal-neutral semantic value.
+
 `CapabilityLedger` resolves independent per-feature evidence for one route and
 capability epoch. User disable and end-to-end observations take precedence;
 conflicting peers, identity-only hints, silence, and stale evidence stay
