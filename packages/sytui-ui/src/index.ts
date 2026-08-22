@@ -42,6 +42,7 @@ import { Diff } from "./diff.ts";
 import { Combobox } from "./combobox.ts";
 import { ContextMenu } from "./context-menu.ts";
 import { Menu } from "./menu.ts";
+import { SplitPane } from "./split-pane.ts";
 import {
   Overlay as NativeOverlay,
   View as NativeView,
@@ -180,6 +181,7 @@ export {
   ScrollArea,
   SegmentedControl,
   Select,
+  SplitPane,
   Stack,
   StatusBar,
   Switch,
@@ -256,6 +258,12 @@ export type {
   VirtualizedListRenderItem,
 } from "./virtualized-list.ts";
 export type { ScrollAreaProps } from "./scroll-area.ts";
+export {
+  DEFAULT_SPLIT_PANE_BREAKPOINT,
+  DEFAULT_SPLIT_PANE_COLUMNS,
+  MAX_SPLIT_PANE_DIMENSION,
+} from "./split-pane.ts";
+export type { SplitPaneOrientation, SplitPaneProps } from "./split-pane.ts";
 export { EmptyState, FailureState, LoadingState, StatusState } from "./states.ts";
 export type {
   EmptyStateProps,
