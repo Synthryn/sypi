@@ -20,6 +20,14 @@ function key(controller: TextInputController, value: string): void {
   dispatch(controller, { kind: "keyboard", key: value });
 }
 
+function modifiedKey(
+  controller: TextInputController,
+  value: string,
+  modifiers: readonly ("alt" | "control" | "meta" | "shift")[],
+): void {
+  dispatch(controller, { kind: "keyboard", key: value, modifiers });
+}
+
 function insert(controller: TextInputController, text: string): void {
   dispatch(controller, { kind: "command", commandId: "input.insert", text });
 }
@@ -122,6 +130,48 @@ describe("TextInputController Unicode editing", () => {
     dispatch(controller, { kind: "command", commandId: "input.blur" });
 
     expect(controller.snapshot).toMatchObject({ value: "stable", cursor: 6, focused: false });
+  });
+
+  it("accepts parser key names and familiar control editing keys at the controller boundary", () => {
+    const controller = new TextInputController({ value: "abc" });
+
+    key(controller, "home");
+    expect(controller.snapshot.cursor).toBe(0);
+    key(controller, "right");
+    expect(controller.snapshot.cursor).toBe(1);
+    key(controller, "end");
+    expect(controller.snapshot.cursor).toBe(3);
+    key(controller, "backspace");
+    expect(controller.snapshot.value).toBe("ab");
+
+    modifiedKey(controller, "a", ["control"]);
+    expect(controller.snapshot.cursor).toBe(0);
+    modifiedKey(controller, "d", ["control"]);
+    expect(controller.snapshot.value).toBe("b");
+    modifiedKey(controller, "e", ["control"]);
+    expect(controller.snapshot.cursor).toBe(1);
+    modifiedKey(controller, "h", ["control"]);
+    expect(controller.snapshot.value).toBe("");
+  });
+
+  it("supports direct Unicode keyboard insertion without treating named keys as text", () => {
+    const controller = new TextInputController();
+
+    key(controller, "😀");
+    key(controller, "e\u0301");
+    expect(controller.snapshot.value).toBe("😀e\u0301");
+    expect(controller.snapshot.cursor).toBe("😀e\u0301".length);
+
+    const named = controller.dispatch({ kind: "keyboard", key: "pageup" });
+    expect(named).toMatchObject({
+      ok: false,
+      error: { code: "controller-invalid-input", operation: "input.keyboard" },
+    });
+    const control = controller.dispatch({ kind: "keyboard", key: "\u0001" });
+    expect(control).toMatchObject({
+      ok: false,
+      error: { code: "controller-invalid-input", operation: "input.keyboard" },
+    });
   });
 
   it("keeps bounded cursor movement fast at the maximum text length", () => {

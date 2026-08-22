@@ -40,6 +40,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     const value = options.value ?? "";
     if (value.length > maxLength) throw new ControllerInputError("initial text exceeds maxLength");
     const cursor = value.length;
+    const boundaries = graphemeBoundaries(value);
     super(
       Object.freeze({
         kind: "text-input" as const,
@@ -53,6 +54,8 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
         maxLength,
       }),
     );
+    this.#boundariesValue = value;
+    this.#boundaries = boundaries;
   }
 
   setValue(value: string): ControllerResult<TextInputSnapshot> {
@@ -124,14 +127,15 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
   private insert(text: string): ControllerResult<TextInputSnapshot> {
     if (text.length === 0) return success(this.snapshot);
     const { selectionStart, selectionEnd, value } = this.snapshot;
+    const retainedLength = selectionStart + value.length - selectionEnd;
+    if (text.length > this.snapshot.maxLength - retainedLength) {
+      return failure(
+        invalidInput("input.insert", String(retainedLength + text.length), "text within maxLength"),
+      );
+    }
     const before = value.slice(0, selectionStart);
     const after = value.slice(selectionEnd);
     const nextValue = `${before}${text}${after}`;
-    if (nextValue.length > this.snapshot.maxLength) {
-      return failure(
-        invalidInput("input.insert", String(nextValue.length), "text within maxLength"),
-      );
-    }
     const boundaries = this.boundariesForEdit(
       this.snapshot.value,
       nextValue,
@@ -333,8 +337,12 @@ function textCommand(input: ControllerInput): ControllerResult<TextCommand> {
   if (input.kind === "command") {
     if (input.commandId === "input.focus") return success({ kind: "focus" });
     if (input.commandId === "input.blur") return success({ kind: "blur" });
-    if (input.commandId === "input.insert" && input.text !== undefined)
+    if (input.commandId === "input.insert") {
+      if (typeof input.text !== "string") {
+        return failure(invalidInput("input.insert", "missing text", "text to insert"));
+      }
       return success({ kind: "insert", text: input.text });
+    }
     const commandIds: Readonly<Record<string, Exclude<TextCommand["kind"], "focus" | "insert">>> = {
       "input.delete-backward": "delete-backward",
       "input.delete-forward": "delete-forward",
@@ -351,13 +359,76 @@ function textCommand(input: ControllerInput): ControllerResult<TextCommand> {
     if (input.gesture === "activate") return success({ kind: "focus" });
     return failure(invalidInput("input.pointer", input.gesture, "activate"));
   }
-  if (input.key === "Backspace") return success({ kind: "delete-backward" });
-  if (input.key === "Delete") return success({ kind: "delete-forward" });
-  if (input.key === "ArrowLeft") return success({ kind: "left" });
-  if (input.key === "ArrowRight") return success({ kind: "right" });
-  if (input.key === "Home") return success({ kind: "home" });
-  if (input.key === "End") return success({ kind: "end" });
-  if ((input.modifiers ?? []).length === 0 && input.key.length === 1)
+  const key = canonicalKey(input.key);
+  const modifiers = input.modifiers ?? [];
+  const control = controlCommand(key, modifiers);
+  if (control !== undefined) return success({ kind: control });
+  const edit = EDIT_KEY_COMMANDS[key];
+  if (edit !== undefined && onlyShift(modifiers)) return success({ kind: edit });
+  if (textInsertionAllowed(modifiers) && isPrintableText(input.key)) {
     return success({ kind: "insert", text: input.key });
+  }
   return failure(invalidInput("input.keyboard", input.key, "a supported editing key"));
+}
+
+type TextEditKind = Exclude<TextCommand["kind"], "focus" | "blur" | "insert">;
+
+const EDIT_KEY_COMMANDS: Readonly<Record<string, TextEditKind>> = Object.freeze({
+  ArrowLeft: "left",
+  ArrowRight: "right",
+  Backspace: "delete-backward",
+  Delete: "delete-forward",
+  End: "end",
+  Home: "home",
+});
+
+const KEY_ALIASES: Readonly<Record<string, string>> = Object.freeze({
+  arrowleft: "ArrowLeft",
+  arrowright: "ArrowRight",
+  backspace: "Backspace",
+  delete: "Delete",
+  end: "End",
+  home: "Home",
+  left: "ArrowLeft",
+  right: "ArrowRight",
+});
+
+const CONTROL_EDIT_COMMANDS: Readonly<Record<string, TextEditKind>> = Object.freeze({
+  a: "home",
+  b: "left",
+  d: "delete-forward",
+  e: "end",
+  f: "right",
+  h: "delete-backward",
+});
+
+function canonicalKey(key: string): string {
+  return KEY_ALIASES[key] ?? KEY_ALIASES[key.toLowerCase()] ?? key;
+}
+
+function controlCommand(key: string, modifiers: readonly string[]): TextEditKind | undefined {
+  if (!modifiers.includes("control")) return undefined;
+  if (modifiers.some((modifier) => modifier !== "control" && modifier !== "shift")) {
+    return undefined;
+  }
+  return CONTROL_EDIT_COMMANDS[key.toLowerCase()];
+}
+
+function onlyShift(modifiers: readonly string[]): boolean {
+  return modifiers.length === 0 || (modifiers.length === 1 && modifiers[0] === "shift");
+}
+
+function textInsertionAllowed(modifiers: readonly string[]): boolean {
+  return onlyShift(modifiers);
+}
+
+function isPrintableText(value: string): boolean {
+  if (value.length === 0) return false;
+  let hasNonAscii = false;
+  for (const character of value) {
+    const codePoint = character.codePointAt(0) ?? 0;
+    if (codePoint < 0x20 || (codePoint >= 0x7f && codePoint <= 0x9f)) return false;
+    if (codePoint > 0x7f) hasNonAscii = true;
+  }
+  return value.length === 1 || hasNonAscii;
 }
