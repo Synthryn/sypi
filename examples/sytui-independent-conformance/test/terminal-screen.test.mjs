@@ -44,6 +44,14 @@ test("reconstructs the public shell screen through terminal app input", async ()
     assert.equal(initial.cursor.visible, false, `${columns}x${rows} initial cursor`);
     assert.match(initial.rows.join("\n"), /sytui/u);
     assert.match(initial.rows.join("\n"), initialPattern(columns));
+    assert.ok(
+      initial.rows.some((row) => row.includes("▸workspace")),
+      `${columns}x${rows} shows the selected sidebar item`,
+    );
+    assert.ok(
+      initial.rows.some((row) => row.includes("▸summary")),
+      `${columns}x${rows} shows the selected tab`,
+    );
     assert.ok(lastRow(initial.rows).includes(legend(columns)));
     assertScreenProjection(initial.rows, initialRender.frame, `${columns}x${rows} initial`);
 
@@ -95,6 +103,34 @@ test("reconstructs the public shell screen through terminal app input", async ()
   }
 });
 
+test("preserves authored Unicode on the interactive terminal screen", async () => {
+  const input = new FakeInput();
+  const output = new FakeOutput();
+  output.columns = 80;
+  output.rows = 24;
+  const screen = createVirtualScreen(output.columns, output.rows);
+  const terminal = createShellTerminal({
+    clock: { now: () => 1 },
+    environment: INTERACTIVE_ENVIRONMENT,
+    input,
+    output,
+    rawMode: true,
+  });
+  const running = terminal.app.run();
+  await waitFor(() => terminal.app.snapshot.state === "active");
+  screen.apply(Uint8Array.from(output.writes));
+  const text = screen.snapshot().rows.join("\n");
+  assert.match(text, /▸workspace/u);
+  assert.match(text, /▸summary/u);
+  assert.match(text, /workspace \/ summary · 3 jobs/u);
+
+  input.emit("end");
+  const receipt = await running;
+  assert.equal(receipt.outcome, "eof");
+  assert.equal(terminal.app.snapshot.state, "closed");
+  assert.deepEqual(input.rawModeCalls, [true, false]);
+});
+
 test("reconstructs redirected plain output without escape bytes", async () => {
   const input = new FakeInput();
   const output = new FakeOutput();
@@ -117,6 +153,39 @@ test("reconstructs redirected plain output without escape bytes", async () => {
   assert.match(snapshot.rows.join("\n"), /sytui/u);
   assert.match(snapshot.rows.join("\n"), /files/u);
   assert.ok(snapshot.rows.some((row) => row.includes("tab 1-3 / filter")));
+
+  input.emit("end");
+  const receipt = await running;
+  assert.equal(receipt.outcome, "eof");
+  assert.equal(terminal.app.snapshot.state, "closed");
+  assert.deepEqual(input.rawModeCalls, []);
+});
+
+test("keeps authored Unicode while lowering semantic selection markers for plain output", async () => {
+  const input = new FakeInput();
+  const output = new FakeOutput();
+  output.isTTY = undefined;
+  output.columns = 80;
+  output.rows = 24;
+  const screen = createVirtualScreen(output.columns, output.rows);
+  const terminal = createShellTerminal({
+    clock: { now: () => 1 },
+    input,
+    output,
+    rawMode: true,
+  });
+  const running = terminal.app.run();
+  await waitFor(() => terminal.app.snapshot.state === "active");
+  const bytes = Uint8Array.from(output.writes);
+  assert.equal(bytes.includes(0x1b), false);
+  screen.apply(bytes);
+  const snapshot = screen.snapshot();
+  const text = snapshot.rows.join("\n");
+  assert.match(text, />workspace/u);
+  assert.ok(countOccurrences(text, ">") >= 3, "plain output keeps selected markers visible");
+  const outputText = new TextDecoder().decode(bytes);
+  assert.match(outputText, /·/u, "plain output keeps authored Unicode");
+  assert.doesNotMatch(text, /▸/u);
 
   input.emit("end");
   const receipt = await running;
