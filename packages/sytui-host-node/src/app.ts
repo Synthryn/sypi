@@ -92,6 +92,7 @@ class DeferredInputRenderState implements DeferredInputRender {
 }
 
 const APP_ERROR_CAUSES = new WeakMap<TerminalAppError, unknown>();
+const REQUESTED_CLOSE_CANCELLATIONS = new WeakSet<TerminalAppError>();
 
 export type TerminalAppErrorCode =
   | "SYTUI_APP_ENCODE_FAILURE"
@@ -273,7 +274,7 @@ export class TerminalApp {
     this.#lifecycleGeneration += 1;
     this.#closeReason = reason;
     if (!preserveFailureState) this.#state = "closing";
-    this.rejectDeferredInputRender(this.invalidState("requestRender", this.#state));
+    this.rejectDeferredInputRender(this.lifecycleCancellation("requestRender"));
     // Close the host immediately so pending reads can be cancelled, then wait
     // for the app queue to settle before reporting teardown complete. Without
     // this join, a source-triggered repaint can outlive the terminal handle
@@ -364,7 +365,7 @@ export class TerminalApp {
 
   private async stepOnceInternal(): Promise<TerminalAppStepReceipt> {
     await this.start();
-    if (this.#state !== "active") throw this.invalidState("step", this.#state);
+    if (this.#state !== "active") throw this.lifecycleCancellation("step");
     const input = await this.#host.read();
     if (input.outcome !== "events") {
       return Object.freeze({
@@ -416,7 +417,7 @@ export class TerminalApp {
   }
 
   private async requestRenderOnce(): Promise<NodeHostWriteReceipt> {
-    if (this.#state !== "active") throw this.invalidState("requestRender", this.#state);
+    if (this.#state !== "active") throw this.lifecycleCancellation("requestRender");
     return this.renderFrame("refresh", []);
   }
 
@@ -690,6 +691,14 @@ export class TerminalApp {
     );
   }
 
+  private lifecycleCancellation(operation: string): TerminalAppError {
+    const error = this.invalidState(operation, this.#state);
+    if (this.#closeReason === "requested" && this.#state === "closing") {
+      REQUESTED_CLOSE_CANCELLATIONS.add(error);
+    }
+    return error;
+  }
+
   private assertLifecycle(generation: number, operation: string): void {
     if (
       generation === this.#lifecycleGeneration &&
@@ -697,7 +706,7 @@ export class TerminalApp {
     ) {
       return;
     }
-    throw this.invalidState(operation, this.#state);
+    throw this.lifecycleCancellation(operation);
   }
 
   private renderOperation(reason: TerminalAppRenderReason): "requestRender" | "start" {
@@ -744,7 +753,7 @@ function describeCause(cause: unknown): string {
 
 function isRequestedCloseCancellation(cause: unknown): boolean {
   if (!(cause instanceof TerminalAppError)) return false;
-  if (cause.code === "SYTUI_APP_INVALID_STATE" && cause.received === "closing") return true;
+  if (REQUESTED_CLOSE_CANCELLATIONS.has(cause)) return true;
   const nested = APP_ERROR_CAUSES.get(cause);
   return nested !== undefined && isRequestedCloseCancellation(nested);
 }

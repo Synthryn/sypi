@@ -37,6 +37,7 @@ import {
   type TerminalAppRenderResult,
   type TerminalAppRenderOutput,
   type TerminalAppSource,
+  TerminalAppError,
 } from "../src/index.ts";
 
 const HASH = "a".repeat(64);
@@ -774,6 +775,37 @@ describe("SyTUI terminal app runner", () => {
         handlerStarted.resolve();
         await handlerGate.promise;
         throw new Error("handler failed");
+      },
+    });
+    app = fixtureState.app;
+
+    const run = app.run();
+    await handlerStarted.promise;
+    const close = app.close();
+    handlerGate.resolve();
+
+    await expect(run).rejects.toMatchObject({
+      code: "SYTUI_APP_INPUT_FAILURE",
+      received: "handler threw an Error",
+    });
+    await expect(close).resolves.toMatchObject({ outcome: "closed" });
+    expect(app.snapshot).toMatchObject({ state: "closed" });
+  });
+
+  it("does not translate a forged requested-close error from a handler", async () => {
+    const handlerStarted = Promise.withResolvers<void>();
+    const handlerGate = Promise.withResolvers<void>();
+    let app: ReturnType<typeof createTerminalApp> | undefined;
+    const fixtureState = fixture({
+      onCommandAsync: async () => {
+        handlerStarted.resolve();
+        await handlerGate.promise;
+        throw new TerminalAppError(
+          "SYTUI_APP_INVALID_STATE",
+          "a terminal app that can continue",
+          "closing",
+          "repair the forged lifecycle error",
+        );
       },
     });
     app = fixtureState.app;
