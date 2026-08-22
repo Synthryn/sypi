@@ -14,6 +14,7 @@ import {
   TextInputController,
   TranscriptController,
   VirtualizationController,
+  dispatchControllerAction,
 } from "sytui/ui";
 import { renderAgentConsoleView } from "./view.tsx";
 
@@ -167,22 +168,76 @@ function createActions(
       update((state) => ({ ...state, paletteOpen: false, status: "ready" }));
     },
     "command-palette.execute": (context) => {
-      if (context.commandId === "command-palette.execute") {
-        update((state) => ({ ...state, status: "ready" }));
-      }
+      const selected = requireController(dispatchControllerAction(controllers.palette, context));
+      const commandId = selected.snapshot.items[selected.snapshot.activeIndex]?.id;
+      update((state) => ({
+        ...state,
+        paletteOpen: false,
+        status: commandId === "command.save" ? "saved" : "ready",
+      }));
     },
     "editor.save": () => update((state) => ({ ...state, status: "saved" })),
     "editor.cancel": () => update((state) => ({ ...state, status: "ready" })),
     "editor.focus": (context) => focusEditor(controllers.editor, context),
     "input.focus": (context) => focusEditor(controllers.editor, context),
-    "virtualization.scroll": () => undefined,
-    "selection.previous": () => undefined,
-    "selection.next": () => undefined,
-    "selection.first": () => undefined,
-    "selection.last": () => undefined,
-    "selection.scroll": () => undefined,
-    "table.select": () => update((state) => ({ ...state, selectedActivity: 0 })),
+    "virtualization.scroll": (context) => {
+      const result = dispatchControllerAction(controllers.activity, context, {
+        delta: scrollDelta(context),
+      });
+      const snapshot = requireController(result).snapshot;
+      updateActivityOffset(snapshot.offset, update);
+    },
+    "selection.previous": () => scrollActivity(controllers.activity, update, -1),
+    "selection.next": () => scrollActivity(controllers.activity, update, 1),
+    "selection.first": () => scrollActivityTo(controllers.activity, update, 0),
+    "selection.last": () =>
+      scrollActivityTo(controllers.activity, update, ACTIVITY_COUNT - ACTIVITY_VIEWPORT_ROWS),
+    "selection.scroll": (context) =>
+      scrollActivity(controllers.activity, update, scrollDelta(context)),
+    "table.select": (context) => {
+      const selected = tableSelectionOffset(context.actionId, controllers.activity.snapshot.offset);
+      scrollActivityTo(controllers.activity, update, selected);
+    },
   });
+}
+
+function scrollDelta(context: UIActionContext): number {
+  if (context.inputRoute === "pointer") return 3;
+  return context.key === "ArrowUp" ? -1 : 1;
+}
+
+function scrollActivity(
+  controller: VirtualizationController,
+  update: StateUpdater,
+  delta: number,
+): void {
+  const result = controller.dispatch({
+    kind: "command",
+    commandId: "virtualization.scroll",
+    amount: delta,
+  });
+  const snapshot = requireController(result).snapshot;
+  updateActivityOffset(snapshot.offset, update);
+}
+
+function scrollActivityTo(
+  controller: VirtualizationController,
+  update: StateUpdater,
+  offset: number,
+): void {
+  const snapshot = requireController(controller.scrollTo(offset));
+  updateActivityOffset(snapshot.offset, update);
+}
+
+function updateActivityOffset(offset: number, update: StateUpdater): void {
+  update((state) =>
+    state.selectedActivity === offset ? state : { ...state, selectedActivity: offset },
+  );
+}
+
+function tableSelectionOffset(actionId: string, currentOffset: number): number {
+  const parsed = Number(actionId);
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : currentOffset;
 }
 
 interface StreamHandlers {

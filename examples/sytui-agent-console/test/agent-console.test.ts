@@ -139,6 +139,93 @@ describe("agent console consumer", () => {
     expect(renderer.dispose().ok).toBe(true);
     model.dispose();
   });
+
+  it("moves the activity window for navigation actions", async () => {
+    const model = createAgentConsoleModel();
+    const renderer = testRender(model.source, rendererOptions(model, { columns: 80, rows: 32 }));
+
+    const table = requireValue(
+      renderer.output.interaction.hitRegions.find((region) => region.targetId === 15n),
+      "run jobs table was not hit-testable",
+    );
+    await renderer.user.click(table.rect.column, table.rect.row);
+    const initialFrame = captureFrameText(renderer.frame);
+
+    expect((await renderer.user.keyboard("ArrowDown")).ok).toBe(true);
+    await renderer.user.idle();
+    expect(model.controllers.activity.snapshot.offset).toBe(1);
+    expect(captureFrameText(renderer.frame)).not.toBe(initialFrame);
+
+    expect((await renderer.user.keyboard("ArrowUp")).ok).toBe(true);
+    expect(model.controllers.activity.snapshot.offset).toBe(0);
+    expect((await renderer.user.keyboard("End")).ok).toBe(true);
+    expect(model.controllers.activity.snapshot.offset).toBe(9_992);
+    expect((await renderer.user.keyboard("Home")).ok).toBe(true);
+    expect(model.controllers.activity.snapshot.offset).toBe(0);
+
+    await model.actions["virtualization.scroll"]({
+      actionId: "virtualization.scroll",
+      commandId: "virtualization.scroll",
+      inputRoute: "programmatic",
+      nodeId: "14",
+    });
+    expect(model.controllers.activity.snapshot.offset).toBe(1);
+    await model.actions["selection.scroll"]({
+      actionId: "selection.scroll",
+      button: null,
+      commandId: "selection.scroll",
+      gesture: "scroll",
+      inputRoute: "pointer",
+      nodeId: "15",
+    });
+    expect(model.controllers.activity.snapshot.offset).toBe(4);
+
+    expect(renderer.dispose().ok).toBe(true);
+    model.dispose();
+  });
+
+  it("updates state and the frame for table, palette, and editor commands", async () => {
+    const model = createAgentConsoleModel();
+    const renderer = testRender(model.source, rendererOptions(model, { columns: 80, rows: 32 }));
+
+    const row = requireValue(
+      renderer.output.interaction.hitRegions.find((region) => region.targetId === 102n),
+      "tests job row was not hit-testable",
+    );
+    const beforeRowSelect = captureFrameText(renderer.frame);
+    expect((await renderer.user.click(row.rect.column, row.rect.row)).ok).toBe(true);
+    await renderer.user.idle();
+    expect(model.source.getSnapshot().selectedActivity).toBe(102);
+    expect(captureFrameText(renderer.frame)).not.toBe(beforeRowSelect);
+
+    const editor = requireValue(
+      renderer.output.interaction.hitRegions.find((region) => region.targetId === 16n),
+      "run note editor was not hit-testable",
+    );
+    await renderer.user.click(editor.rect.column, editor.rect.row);
+    expect((await renderer.user.keyboard("Control+S")).ok).toBe(true);
+    await renderer.user.idle();
+    expect(model.source.getSnapshot().status).toBe("saved");
+    expect((await renderer.user.keyboard("Escape")).ok).toBe(true);
+    await renderer.user.idle();
+    expect(model.source.getSnapshot().status).toBe("ready");
+
+    const paletteButton = requireValue(
+      renderer.output.interaction.hitRegions.find((region) => region.targetId === 5n),
+      "command palette button was not hit-testable",
+    );
+    expect((await renderer.user.click(paletteButton.rect.column, paletteButton.rect.row)).ok).toBe(
+      true,
+    );
+    await renderer.user.idle();
+    expect(model.source.getSnapshot().paletteOpen).toBe(true);
+    expect((await renderer.user.click(1, 3)).ok).toBe(true);
+    await renderer.user.idle();
+    expect(model.source.getSnapshot()).toMatchObject({ paletteOpen: false, status: "saved" });
+
+    expect(renderer.dispose().ok).toBe(true);
+    model.dispose();
+  });
 });
 
 function requireValue<Value>(value: Value | undefined, message: string): Value {
