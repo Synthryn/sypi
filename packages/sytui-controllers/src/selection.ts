@@ -238,6 +238,19 @@ export class SelectionController extends ControllerBase<SelectionSnapshot> {
     }
     return success(enabled[Math.min(Math.max(candidate, 0), enabled.length - 1)] ?? -1);
   }
+
+  /**
+   * Publishes an unchanged selection snapshot for controllers that add
+   * lifecycle state while reusing the selection state machine.
+   */
+  protected commitSelectionSnapshot(): ControllerResult<SelectionSnapshot> {
+    return this.commit(
+      Object.freeze({
+        ...this.snapshot,
+        revision: this.nextRevision(),
+      }),
+    );
+  }
 }
 
 function enabledIndices(items: readonly ControllerItem[]): readonly number[] {

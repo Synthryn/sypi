@@ -185,7 +185,7 @@ describe("render budget diagnostics", () => {
     const content = report.measurements[3];
     expect(content?.metrics).toMatchObject({
       idleCalls: 0,
-      inputChunks: 373,
+      inputChunks: 377,
       logicalEntries: 10_000,
       markdownRevisionSamples: 2,
       materializedEntries: 64,

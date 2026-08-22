@@ -7,8 +7,11 @@ import type {
   UISemantics,
 } from "@sytui/jsx";
 import type {
+  ComboboxController,
+  ContextMenuController,
   DialogController,
   ListController,
+  MenuController,
   TableController,
   TabsController,
   TextInputController,
@@ -119,6 +122,52 @@ export interface ListProps extends UICommonProps {
   readonly navigation?: boolean;
   /** Optional headless selection state used when item identity matches. */
   readonly controller?: ListController;
+}
+
+/** A menu item uses stable identity so action dispatch can avoid index plumbing. */
+export type MenuItem = ListItem;
+
+export interface MenuProps extends UICommonProps {
+  readonly label?: string;
+  readonly items: readonly MenuItem[];
+  readonly selectedId?: UIKey;
+  readonly emptyLabel?: string;
+  /** Adds arrow/Home/End routes to the active menu item. */
+  readonly navigation?: boolean;
+  /** Optional headless menu selection state. */
+  readonly controller?: MenuController;
+  readonly selectCommandId?: string;
+  readonly closeCommandId?: string;
+}
+
+/** A query-driven single-choice menu surface. Items may be pre-filtered by the caller. */
+export interface ComboboxProps extends UICommonProps {
+  readonly label?: string;
+  readonly items: readonly MenuItem[];
+  readonly selectedId?: UIKey;
+  readonly query?: string;
+  readonly open?: boolean;
+  readonly placeholder?: string;
+  readonly emptyLabel?: string;
+  readonly disabled?: boolean;
+  readonly controller?: ComboboxController;
+  readonly openCommandId?: string;
+  readonly closeCommandId?: string;
+  readonly selectCommandId?: string;
+}
+
+/** A controlled context-triggered menu with a semantic menu popover. */
+export interface ContextMenuProps extends UICommonProps {
+  readonly label?: string;
+  readonly items: readonly MenuItem[];
+  readonly selectedId?: UIKey;
+  readonly open?: boolean;
+  readonly emptyLabel?: string;
+  readonly anchorId?: UIKey;
+  readonly controller?: ContextMenuController;
+  readonly openCommandId?: string;
+  readonly closeCommandId?: string;
+  readonly selectCommandId?: string;
 }
 
 export type TableCell = string | number | bigint;

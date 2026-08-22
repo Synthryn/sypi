@@ -9,9 +9,9 @@ import { renderElement } from "@sytui/jsx";
 import { performance } from "node:perf_hooks";
 
 import { sha256Text, serializeCanonicalJson, type JsonObject, type JsonValue } from "@sytui/spec";
+import { Markdown, MarkdownController } from "@sytui/ui";
 
 import { runRenderBudgetDiagnostics } from "./render-budgets.ts";
-import { Markdown, MarkdownController } from "./content-benchmark-surfaces.ts";
 
 export const NAMED_PERFORMANCE_WORKLOADS = Object.freeze([
   "idle",

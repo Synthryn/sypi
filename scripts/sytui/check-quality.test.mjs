@@ -267,6 +267,7 @@ void test("keeps the runtime graph separate from exact test-only sibling edges",
     "@sytui/host-node",
     "@sytui/jsx",
     "@sytui/spec",
+    "@sytui/ui",
   ]);
   assert.deepEqual(PACKAGE_TEST_GRAPH.sytui, []);
   assert.deepEqual(PACKAGE_TEST_GRAPH["sytui-react"], ["@sytui/vue"]);

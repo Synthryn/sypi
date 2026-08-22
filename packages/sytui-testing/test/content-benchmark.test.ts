@@ -42,6 +42,29 @@ describe("public Markdown and Transcript benchmark", () => {
       renderPasses: 10,
       transcriptRevisions: CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS,
     });
+    expect(execution.metrics.inputBytes).toBe(execution.counters.bytes);
+    expect(execution.metrics.acceptedInputBytes).toBeLessThan(execution.metrics.inputBytes);
+    expect(execution.metrics.markdownRevisions).toBeGreaterThan(0);
+    expect(execution.metrics.markdownParsedChunks).toBeGreaterThan(0);
+    expect(execution.metrics.markdownParsedCharacters).toBeGreaterThan(0);
+    expect(execution.correctness).toMatchObject({
+      input: {
+        acceptedHighRateBytes: 262_144,
+        highRateInputBytes: CONTENT_BENCHMARK_INPUT_BYTES,
+        sourceRevisionChunks: 4,
+      },
+      markdown: {
+        highRateParsedCharacters: 262_144,
+        oneByteEqualsBurst: true,
+        oneByteParsedChunks: 124,
+        sourceRevisions: 4,
+      },
+      transcript: {
+        logicalEntries: CONTENT_BENCHMARK_LOGICAL_ENTRIES,
+        materializedEntries: CONTENT_BENCHMARK_MATERIALIZED_ENTRIES,
+        revisionCount: CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS,
+      },
+    });
     expect(execution.counters.allocations).toBe(execution.counters.nodesVisited);
     expect(execution.counters.bytes).toBeGreaterThan(CONTENT_BENCHMARK_INPUT_BYTES);
     expect(execution.counters.queuePeak).toBe(0);

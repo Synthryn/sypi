@@ -10,7 +10,7 @@
   "sytui-react": ["@sytui/core", "@sytui/jsx", "@sytui/spec", "@sytui/vue"],
   "sytui-solid": ["@sytui/core", "@sytui/jsx", "@sytui/spec", "@sytui/vue"],
   "sytui-spec": [],
-  "sytui-testing": ["@sytui/controllers", "@sytui/core", "@sytui/jsx", "@sytui/spec"],
+  "sytui-testing": ["@sytui/controllers", "@sytui/core", "@sytui/jsx", "@sytui/spec", "@sytui/ui"],
   "sytui-ui": [
     "@sytui/controllers",
     "@sytui/core",

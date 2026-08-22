@@ -16,7 +16,8 @@
       "@sytui/core",
       "@sytui/host-node",
       "@sytui/jsx",
-      "@sytui/spec"
+      "@sytui/spec",
+      "@sytui/ui"
     ],
     "sytui-ui": [
       "@sytui/controllers",

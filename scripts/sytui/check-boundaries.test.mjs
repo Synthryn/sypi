@@ -29,6 +29,7 @@ void test("keeps the public facade in the closed boundary graph", () => {
     "@sytui/core",
     "@sytui/jsx",
     "@sytui/spec",
+    "@sytui/ui",
     "@sytui/host-node",
   ]);
   assert.equal(canonicalPackageName("sytui"), "sytui");

@@ -14,6 +14,16 @@ export {
   type SelectionSnapshot,
 } from "./selection.ts";
 export {
+  ComboboxController,
+  type ComboboxControllerOptions,
+  type ComboboxSnapshot,
+} from "./combobox.ts";
+export {
+  ContextMenuController,
+  type ContextMenuControllerOptions,
+  type ContextMenuSnapshot,
+} from "./menu.ts";
+export {
   TextInputController,
   type TextInputControllerOptions,
   type TextInputSnapshot,
