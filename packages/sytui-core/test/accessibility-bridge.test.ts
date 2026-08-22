@@ -180,7 +180,10 @@ describe("AccessibilityBridge", () => {
 
   it("rejects an action from a superseded equal-revision resync identity", () => {
     const bridge = new AccessibilityBridge(7n);
-    const initial = requireValue(bridge.publish(projection(4n, { fullResync: false })));
+    const baseline = requireValue(bridge.publish(projection(3n)));
+    const initial = requireValue(
+      bridge.publish(projection(4n, { fullResync: false, previousSnapshot: baseline.snapshot })),
+    );
     const superseding = requireValue(bridge.publish(renamedProjection(4n)));
 
     const oldAction = bridge.acceptAction({
@@ -212,7 +215,10 @@ describe("AccessibilityBridge", () => {
 
   it("resynchronizes the current revision and cancels safely", () => {
     const bridge = new AccessibilityBridge(7n);
-    const initial = requireValue(bridge.publish(projection(4n, { fullResync: false })));
+    const baseline = requireValue(bridge.publish(projection(3n)));
+    const initial = requireValue(
+      bridge.publish(projection(4n, { fullResync: false, previousSnapshot: baseline.snapshot })),
+    );
     const resync = requireValue(bridge.requestResync());
     const message = requireValue(
       bridge.receive({
