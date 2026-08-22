@@ -255,6 +255,28 @@ function renderSwitchInput(
   );
 }
 
+function renderTwoInputs(
+  first: TextInputController,
+  second: TextInputController,
+  firstId = 801n,
+  secondId = 802n,
+): UIElement {
+  return (
+    <view>
+      <Input
+        id={firstId}
+        controller={first}
+        style={{ layout: { height: { kind: "cells", value: 1 } } }}
+      />
+      <Input
+        id={secondId}
+        controller={second}
+        style={{ layout: { height: { kind: "cells", value: 1 } } }}
+      />
+    </view>
+  );
+}
+
 function appOptions(
   input: TestInput,
   output: TestOutput,
@@ -597,6 +619,78 @@ describe("sytui public facade", () => {
     await app.close();
   });
 
+  it("pins a deferred public action to its original command and handler", async () => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const calls: Array<Readonly<{ readonly handler: string; readonly nodeId: string }>> = [];
+    const firstHandler = (context: UIActionContext): void => {
+      calls.push({ handler: "first", nodeId: context.nodeId });
+    };
+    const secondHandler = (context: UIActionContext): void => {
+      calls.push({ handler: "second", nodeId: context.nodeId });
+    };
+    const actions = {
+      "first.activate": firstHandler,
+      "second.activate": secondHandler,
+    };
+    const app = createApp({
+      ...appOptions(new TestInput(), new TestOutput()),
+      actions,
+      interactionOptions: {
+        onCommandAsync: async () => {
+          entered.resolve();
+          await release.promise;
+        },
+      },
+      source: {
+        getSnapshot: () => null,
+        render: () => (
+          <view>
+            <Button
+              id={901n}
+              commandId="first.activate"
+              style={{ layout: { height: { kind: "cells", value: 1 } } }}
+            >
+              first
+            </Button>
+            <Button
+              id={902n}
+              commandId="second.activate"
+              style={{ layout: { height: { kind: "cells", value: 1 } } }}
+            >
+              second
+            </Button>
+          </view>
+        ),
+        subscribe: () => () => undefined,
+        dispose: () => undefined,
+      },
+    });
+
+    await app.start();
+    const pending = app.interaction.dispatchAsync({
+      key: "enter",
+      modifiers: [],
+      routeGeneration: "1",
+      type: "key",
+    });
+    await entered.promise;
+    await expect(
+      app.interaction.dispatchAsync({
+        key: "tab",
+        modifiers: [],
+        routeGeneration: "1",
+        type: "key",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    actions["first.activate"] = secondHandler;
+    release.resolve();
+
+    await expect(pending).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    expect(calls).toEqual([{ handler: "first", nodeId: "901" }]);
+    await app.close();
+  });
+
   it("bridges public input controllers for focus, editing, paste, and focus boundaries", async () => {
     const input = new TestInput();
     const output = new TestOutput();
@@ -795,6 +889,175 @@ describe("sytui public facade", () => {
 
     expect(first.snapshot.value).toBe("ac");
     expect(second.snapshot.value).toBe("b");
+    await app.close();
+  });
+
+  it("pins async key input to the binding focused before an existing handler awaits", async () => {
+    const first = new TextInputController({ value: "ab" });
+    const second = new TextInputController({ value: "cd" });
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const app = createApp({
+      ...appOptions(new TestInput(), new TestOutput()),
+      inputBindings: [
+        { nodeId: 801n, controller: first },
+        { nodeId: 802n, controller: second },
+      ],
+      interactionOptions: {
+        onKeyAsync: async () => {
+          entered.resolve();
+          await release.promise;
+          return false;
+        },
+      },
+      source: {
+        getSnapshot: () => null,
+        render: () => renderTwoInputs(first, second),
+        subscribe: (listener) => {
+          const unsubscribeFirst = first.subscribe(listener);
+          const unsubscribeSecond = second.subscribe(listener);
+          return () => {
+            unsubscribeFirst();
+            unsubscribeSecond();
+          };
+        },
+        dispose: () => undefined,
+      },
+    });
+
+    await app.start();
+    const pending = app.interaction.dispatchAsync({
+      key: "left",
+      modifiers: [],
+      routeGeneration: "1",
+      type: "key",
+    });
+    await entered.promise;
+    await expect(
+      app.interaction.dispatchAsync({
+        key: "tab",
+        modifiers: [],
+        routeGeneration: "1",
+        type: "key",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    release.resolve();
+
+    await expect(pending).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    expect(first.snapshot.cursor).toBe(1);
+    expect(second.snapshot.cursor).toBe(2);
+    await app.close();
+  });
+
+  it("pins async text input to the binding focused before an existing handler awaits", async () => {
+    const first = new TextInputController();
+    const second = new TextInputController();
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const app = createApp({
+      ...appOptions(new TestInput(), new TestOutput()),
+      inputBindings: [
+        { nodeId: 801n, controller: first },
+        { nodeId: 802n, controller: second },
+      ],
+      interactionOptions: {
+        onTextAsync: async () => {
+          entered.resolve();
+          await release.promise;
+          return false;
+        },
+      },
+      source: {
+        getSnapshot: () => null,
+        render: () => renderTwoInputs(first, second),
+        subscribe: (listener) => {
+          const unsubscribeFirst = first.subscribe(listener);
+          const unsubscribeSecond = second.subscribe(listener);
+          return () => {
+            unsubscribeFirst();
+            unsubscribeSecond();
+          };
+        },
+        dispose: () => undefined,
+      },
+    });
+
+    await app.start();
+    const pending = app.interaction.dispatchAsync({
+      routeGeneration: "1",
+      text: "a",
+      type: "text",
+    });
+    await entered.promise;
+    await expect(
+      app.interaction.dispatchAsync({
+        key: "tab",
+        modifiers: [],
+        routeGeneration: "1",
+        type: "key",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    release.resolve();
+
+    await expect(pending).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    expect(first.snapshot.value).toBe("a");
+    expect(second.snapshot.value).toBe("");
+    await app.close();
+  });
+
+  it("pins async paste input to the binding focused before an existing handler awaits", async () => {
+    const first = new TextInputController();
+    const second = new TextInputController();
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const app = createApp({
+      ...appOptions(new TestInput(), new TestOutput()),
+      inputBindings: [
+        { nodeId: 801n, controller: first },
+        { nodeId: 802n, controller: second },
+      ],
+      interactionOptions: {
+        onPasteAsync: async () => {
+          entered.resolve();
+          await release.promise;
+          return false;
+        },
+      },
+      source: {
+        getSnapshot: () => null,
+        render: () => renderTwoInputs(first, second),
+        subscribe: (listener) => {
+          const unsubscribeFirst = first.subscribe(listener);
+          const unsubscribeSecond = second.subscribe(listener);
+          return () => {
+            unsubscribeFirst();
+            unsubscribeSecond();
+          };
+        },
+        dispose: () => undefined,
+      },
+    });
+
+    await app.start();
+    const pending = app.interaction.dispatchAsync({
+      routeGeneration: "1",
+      text: "p",
+      type: "paste",
+    });
+    await entered.promise;
+    await expect(
+      app.interaction.dispatchAsync({
+        key: "tab",
+        modifiers: [],
+        routeGeneration: "1",
+        type: "key",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    release.resolve();
+
+    await expect(pending).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    expect(first.snapshot.value).toBe("p");
+    expect(second.snapshot.value).toBe("");
     await app.close();
   });
 

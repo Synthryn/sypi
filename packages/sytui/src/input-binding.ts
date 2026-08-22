@@ -42,26 +42,25 @@ export function createActionInteractionOptions(
   };
   if (actions !== undefined || inputBindings.length > 0) {
     options.onCommandAsync = async (invocation) => {
-      if (existing?.onCommandAsync !== undefined) {
-        await existing.onCommandAsync(invocation);
-      } else {
-        existing?.onCommand?.(invocation);
-      }
       const artifacts = getArtifacts();
       const context = actionContext(invocation, artifacts);
       const handler =
         actions === undefined
           ? undefined
           : (actions[context.commandId] ?? actions[invocation.commandId]);
+      const binding =
+        context.commandId === "input.focus"
+          ? inputBindingForNode(inputBindings, context.nodeId)
+          : undefined;
+      const canFocusBinding = binding !== undefined && isTextInputTarget(artifacts, context.nodeId);
+      if (existing?.onCommandAsync !== undefined) {
+        await existing.onCommandAsync(invocation);
+      } else {
+        existing?.onCommand?.(invocation);
+      }
       if (typeof handler === "function") {
         await handler(context);
-      } else if (
-        inputBindings.length > 0 &&
-        context.commandId === "input.focus" &&
-        inputBindingForNode(inputBindings, context.nodeId) !== undefined &&
-        isTextInputTarget(artifacts, context.nodeId)
-      ) {
-        const binding = inputBindingForNode(inputBindings, context.nodeId);
+      } else if (inputBindings.length > 0 && canFocusBinding) {
         if (binding === undefined) return;
         dispatchInputController(binding.controller, {
           kind: "command",
@@ -90,9 +89,9 @@ function addInputBindingInteractionOptions(
   getFocusedNodeId: () => bigint | null,
 ): void {
   options.onKey = (event) => {
-    const existingResult = existing?.onKey?.(event);
     const binding = focusedInputBinding(inputBindings, getArtifacts(), getFocusedNodeId());
     const controllerInput = keyboardControllerInput(event);
+    const existingResult = existing?.onKey?.(event);
     return (
       existingResult === true ||
       (binding !== undefined &&
@@ -101,8 +100,8 @@ function addInputBindingInteractionOptions(
     );
   };
   options.onText = (event) => {
-    const existingResult = existing?.onText?.(event);
     const binding = focusedInputBinding(inputBindings, getArtifacts(), getFocusedNodeId());
+    const existingResult = existing?.onText?.(event);
     return (
       existingResult === true ||
       (binding !== undefined &&
@@ -114,8 +113,8 @@ function addInputBindingInteractionOptions(
     );
   };
   options.onPaste = (event) => {
-    const existingResult = existing?.onPaste?.(event);
     const binding = focusedInputBinding(inputBindings, getArtifacts(), getFocusedNodeId());
+    const existingResult = existing?.onPaste?.(event);
     return (
       existingResult === true ||
       (binding !== undefined &&
@@ -128,8 +127,8 @@ function addInputBindingInteractionOptions(
   };
   if (existing?.onTextAsync !== undefined) {
     options.onTextAsync = async (event) => {
-      const existingResult = await existing.onTextAsync?.(event);
       const binding = focusedInputBinding(inputBindings, getArtifacts(), getFocusedNodeId());
+      const existingResult = await existing.onTextAsync?.(event);
       return (
         existingResult === true ||
         (binding !== undefined &&
@@ -143,8 +142,8 @@ function addInputBindingInteractionOptions(
   }
   if (existing?.onPasteAsync !== undefined) {
     options.onPasteAsync = async (event) => {
-      const existingResult = await existing.onPasteAsync?.(event);
       const binding = focusedInputBinding(inputBindings, getArtifacts(), getFocusedNodeId());
+      const existingResult = await existing.onPasteAsync?.(event);
       return (
         existingResult === true ||
         (binding !== undefined &&
@@ -158,9 +157,9 @@ function addInputBindingInteractionOptions(
   }
   if (existing?.onKeyAsync !== undefined) {
     options.onKeyAsync = async (event) => {
-      const existingResult = await existing.onKeyAsync?.(event);
       const binding = focusedInputBinding(inputBindings, getArtifacts(), getFocusedNodeId());
       const controllerInput = keyboardControllerInput(event);
+      const existingResult = await existing.onKeyAsync?.(event);
       return (
         existingResult === true ||
         (binding !== undefined &&
