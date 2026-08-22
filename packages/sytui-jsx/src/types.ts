@@ -209,6 +209,13 @@ export type UIPropValue =
 
 export type UIChild = UIElement | boolean | null | number | string | bigint | readonly UIChild[];
 
+/**
+ * Raw property bag accepted by the low-level JSX runtime.
+ *
+ * Component authoring contracts intentionally do not extend this type: the
+ * index signature is useful while normalizing JSX records, but would disable
+ * excess-property checks for every public component prop interface.
+ */
 export type UIProps = Readonly<{ readonly [key: string]: unknown }>;
 
 export interface UIElement {
@@ -221,7 +228,7 @@ export interface UIElement {
 export type UIComponent = (props: UIProps) => UIElement;
 export type UIElementType = UIElementKind | UIComponent;
 
-export interface UICommonProps extends UIProps {
+export interface UICommonProps {
   readonly children?: UIChild;
   /** Tailwind-like utility shorthand lowered by the canonical style compiler. */
   readonly className?: string;

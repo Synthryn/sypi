@@ -16,6 +16,8 @@ import type {
 import type { UIThemeGlyphProps } from "./theme.ts";
 
 export interface StackProps extends UICommonProps {
+  /** Accessible name for the stack boundary when it is exposed as a region. */
+  readonly label?: string;
   readonly direction?: "column" | "row";
   readonly gap?: number;
 }
@@ -49,6 +51,8 @@ export interface ButtonProps extends FocusableProps {
 
 export type TextProps = NativeTextProps &
   UIThemeGlyphProps & {
+    /** Accessible name for a text surface when it participates in a composite. */
+    readonly label?: string;
     readonly tone?: "default" | "muted" | "accent" | "danger" | "success";
   };
 
