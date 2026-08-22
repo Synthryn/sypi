@@ -102,7 +102,10 @@ describe("SyTUI bounded input parser", () => {
         routeGeneration: "0",
       },
     ]);
-    expect(parser.feed(`${escape}[1;2:3A`, { atMs: 3 })).toEqual([
+    expect(parser.feed(`${escape}[97;33u`, { atMs: 3 })).toEqual([
+      { type: "key", key: "a", modifiers: ["meta"], routeGeneration: "0" },
+    ]);
+    expect(parser.feed(`${escape}[1;2:3A`, { atMs: 4 })).toEqual([
       {
         type: "key",
         key: "up",
@@ -111,7 +114,7 @@ describe("SyTUI bounded input parser", () => {
         routeGeneration: "0",
       },
     ]);
-    expect(parser.feed(`${escape}[97;1:1;65:33u`, { atMs: 4 })).toEqual([
+    expect(parser.feed(`${escape}[97;1:1;65:33u`, { atMs: 5 })).toEqual([
       { type: "key", key: "a", modifiers: [], routeGeneration: "0" },
     ]);
   });
