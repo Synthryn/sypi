@@ -202,6 +202,7 @@ export function createAgentConsoleModel(): AgentConsoleModel {
     controllers.editor.dispose();
     controllers.palette.dispose();
     controllers.paletteQuery.dispose();
+    controllers.transcript.dispose();
     controllers.activity.dispose();
   }
 

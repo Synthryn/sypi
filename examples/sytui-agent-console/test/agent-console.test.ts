@@ -35,6 +35,36 @@ describe("agent console consumer", () => {
     burst.dispose();
   });
 
+  it("disposes the transcript with the model and rejects post-dispose appends", () => {
+    const model = createAgentConsoleModel();
+    let notifications = 0;
+    model.controllers.transcript.subscribe(() => {
+      notifications += 1;
+    });
+    const beforeDispose = model.controllers.transcript.snapshot;
+
+    model.dispose();
+
+    const append = model.controllers.transcript.append({
+      id: "after-dispose",
+      content: "discarded",
+      kind: "plain",
+      role: "assistant",
+    });
+    expect(append).toMatchObject({ ok: false, error: { code: "controller-disposed" } });
+    expect(model.controllers.transcript.snapshot).toBe(beforeDispose);
+    expect(notifications).toBe(0);
+
+    const oversizedAppend = model.controllers.transcript.append({
+      id: "after-dispose-oversized",
+      content: "x".repeat(16 * 1024 * 1024),
+      kind: "plain",
+      role: "assistant",
+    });
+    expect(oversizedAppend.ok).toBe(false);
+    expect(model.controllers.transcript.snapshot).toBe(beforeDispose);
+  });
+
   it("keeps a 10k logical transcript bounded in the rendered tree", () => {
     const model = createAgentConsoleModel();
     const lines = Array.from({ length: 10_000 }, (_, index) => `event ${index}\n`).join("");
