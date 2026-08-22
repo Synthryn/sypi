@@ -258,8 +258,7 @@ export function auditQuality(input) {
   const add = (rule, path, message, remedy) => {
     findings.push(Object.freeze({ rule, path, message, remedy }));
   };
-  const rootScripts = objectField(input.rootPackage, "scripts");
-  const rootCheck = stringField(rootScripts, "check");
+  const rootCheck = stringField(objectField(input.rootPackage, "scripts"), "check");
   if (rootCheck.includes("sytui:") || /packages\/sytui/u.test(rootCheck)) {
     add(
       "SYTUI-ROOT-GRAPH",
@@ -268,7 +267,7 @@ export function auditQuality(input) {
       "keep SyTUI behind sytui:* scripts",
     );
   }
-  checkRootSeparation(rootScripts, add);
+  checkRootSeparation(objectField(input.rootPackage, "scripts"), add);
   checkAttribution(input, add);
   checkLaneInventory(input, add);
   checkPackages(input.packageFiles, input.packageScriptFiles, add);
@@ -1082,8 +1081,8 @@ function outputDirectory(args) {
 if (import.meta.url === `file://${process.argv[1]}`) {
   const input = collectQualityInput();
   const audit = auditQuality(input);
-  const reportIndex = process.argv.indexOf("--report-dir");
-  if (reportIndex >= 0) writeQualityReports(input, audit, outputDirectory(process.argv.slice(2)));
+  if (process.argv.includes("--report-dir"))
+    writeQualityReports(input, audit, outputDirectory(process.argv.slice(2)));
   if (!audit.pass) {
     for (const finding of audit.findings)
       console.error(`${finding.path} ${finding.rule}: ${finding.message}; ${finding.remedy}`);
