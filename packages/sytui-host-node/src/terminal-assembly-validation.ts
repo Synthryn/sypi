@@ -40,6 +40,7 @@ const STANDALONE_ASSEMBLY_OPTION_KEYS = Object.freeze([
 const ADVANCED_MIXED_OPTION_KEYS = Object.freeze([
   ...STANDALONE_ASSEMBLY_OPTION_KEYS,
   "clock",
+  "dimensions",
   "environment",
   "input",
   "output",

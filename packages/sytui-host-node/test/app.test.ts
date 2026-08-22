@@ -1292,7 +1292,7 @@ describe("SyTUI terminal app runner", () => {
     expect(app.snapshot).toMatchObject({ state: "closed", inputEvents: 0 });
   });
 
-  it("coalesces concurrent refresh requests behind one serialized write", async () => {
+  it("coalesces concurrent refresh requests to one trailing rerun", async () => {
     const writeGate = Promise.withResolvers<void>();
     const writeStarted = Promise.withResolvers<void>();
     const fixtureState = fixture({
@@ -1307,9 +1307,49 @@ describe("SyTUI terminal app runner", () => {
     expect(second).toBe(first);
     writeGate.resolve();
     await expect(Promise.all([first, second])).resolves.toHaveLength(2);
-    expect(fixtureState.frames).toEqual(["initial:0:none", "refresh:0:1"]);
-    expect(fixtureState.app.snapshot).toMatchObject({ framesWritten: 2, frameId: "2" });
+    expect(fixtureState.frames).toEqual(["initial:0:none", "refresh:0:1", "refresh:0:2"]);
+    expect(fixtureState.app.snapshot).toMatchObject({ framesWritten: 3, frameId: "3" });
     await fixtureState.app.close();
+  });
+
+  it("reruns one refresh invalidated during a deferred write", async () => {
+    const writeGate = Promise.withResolvers<void>();
+    const writeStarted = Promise.withResolvers<void>();
+    let app: ReturnType<typeof createTerminalApp> | undefined;
+    let rerun: ReturnType<ReturnType<typeof createTerminalApp>["requestRender"]> | undefined;
+    const writeStartActions: Array<(() => void) | undefined> = [
+      undefined,
+      () => {
+        writeStarted.resolve();
+        rerun = app?.requestRender();
+      },
+    ];
+    const fixtureState = fixture({
+      onWriteStart: () => writeStartActions.shift()?.(),
+      writeDelay: (writeNumber) => delaySecondWrite(writeNumber, writeGate.promise),
+    });
+    let renderCount = 0;
+    app = createTerminalApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      render: () => {
+        renderCount += 1;
+        return frame(String(renderCount), `${renderCount}   `);
+      },
+    });
+
+    await app.start();
+    const refresh = app.requestRender();
+    await writeStarted.promise;
+    writeGate.resolve();
+
+    await expect(refresh).resolves.toMatchObject({ session: { outcome: "completed" } });
+    expect(rerun).toBe(refresh);
+    expect(renderCount).toBe(3);
+    expect(app.snapshot).toMatchObject({ framesWritten: 3, frameId: "3" });
+    await app.close();
   });
 
   it("serializes concurrent steps across delayed reads and writes", async () => {

@@ -19,7 +19,13 @@ import {
   type TerminalAppFactoryOptions,
 } from "./terminal-assembly.ts";
 import type { StdioInputStream, StdioOutputStream } from "./stdio.ts";
-import type { PlatformModeCapabilities, PlatformRouteHint } from "./platform-adapter.ts";
+import {
+  DEFAULT_TERMINAL_DIMENSIONS,
+  parseTerminalDimensions,
+  readStreamDimensions,
+  type PlatformModeCapabilities,
+  type PlatformRouteHint,
+} from "./platform-adapter.ts";
 import { isFacadeOptions, validateFactoryOptions } from "./terminal-assembly-validation.ts";
 
 export type {
@@ -111,13 +117,22 @@ function resolveNodeEnvironment<State, Root>(
   const inputSupportsRawMode = hasRawMode(input);
   const requestedRawMode = options.environment?.rawModeAvailable;
   const route = readRouteHint(hostEnvironment);
+  const inputIsTTY = hostEnvironment.inputIsTTY ?? false;
+  const outputIsTTY = hostEnvironment.outputIsTTY ?? false;
+  const dimensions =
+    parseTerminalDimensions(options.dimensions) ??
+    parseTerminalDimensions(options.environment?.dimensions) ??
+    (outputIsTTY ? readStreamDimensions(output) : null) ??
+    (inputIsTTY ? readStreamDimensions(input) : null) ??
+    DEFAULT_TERMINAL_DIMENSIONS;
   return Object.freeze({
     ...(options.environment?.conptyBuild === undefined
       ? {}
       : { conptyBuild: options.environment.conptyBuild }),
-    inputIsTTY: hostEnvironment.inputIsTTY ?? false,
+    dimensions,
+    inputIsTTY,
     noColor: hostEnvironment.noColor,
-    outputIsTTY: hostEnvironment.outputIsTTY ?? false,
+    outputIsTTY,
     platform: options.environment?.platform ?? process.platform,
     // An injected hint can only narrow the stream's real capability. Treating
     // an explicit `true` as proof without a setter would make the session claim

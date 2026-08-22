@@ -524,6 +524,32 @@ describe("terminal app factory", () => {
     runtime.app.dispose();
   });
 
+  it("prefers an explicit trusted viewport over proxied output dimensions", () => {
+    const target = new FactoryOutput();
+    target.columns = 132;
+    target.rows = 44;
+    const output = new Proxy(target, {
+      get: (value, property, receiver): unknown =>
+        Reflect.get(value, property, receiver) as unknown,
+    });
+    const runtime = createNodeTerminalApp({
+      ...factoryOptions(new FactoryInput(), output),
+      dimensions: { columns: 96, rows: 28 },
+      environment: {
+        inputIsTTY: true,
+        noColor: false,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+    });
+
+    expect(runtime.interaction.snapshot.viewport).toEqual({ columns: 96, rows: 28 });
+    expect(runtime.stdio?.handle).toMatchObject({ dimensions: { columns: 96, rows: 28 } });
+    runtime.app.dispose();
+  });
+
   it("opens, reads, writes, and closes with injected stdio streams", async () => {
     const input = new FactoryInput();
     const output = new FactoryOutput();

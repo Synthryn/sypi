@@ -18,14 +18,18 @@ import { ModeLeaseManager, type TerminalMode } from "./mode-lease.ts";
 import {
   PLAIN_ADAPTER,
   POSIX_TTY_ADAPTER,
+  DEFAULT_TERMINAL_DIMENSIONS,
   createPlatformRouteConfiguration,
   createPlatformRouteEvidence,
+  parseTerminalDimensions,
+  readStreamDimensions,
   type ConptyBuildConfiguration,
   type PlatformAdapter,
   type PlatformModeCapabilities,
   type PlatformProfileSelection,
   type PlatformRouteHint,
   type PlatformRouteConfiguration,
+  type TerminalDimensions,
   selectPlatformProfile,
 } from "./platform-adapter.ts";
 import { ProbeBroker } from "./probe.ts";
@@ -60,6 +64,8 @@ export interface NodeTerminalEnvironment {
   /** Optional mode witness scoped to the selected route. */
   readonly capabilities?: PlatformModeCapabilities;
   readonly conptyBuild?: ConptyBuildConfiguration;
+  /** Trusted initial viewport used by both interaction and stdio boundaries. */
+  readonly dimensions?: TerminalDimensions;
   readonly inputIsTTY?: boolean;
   readonly noColor?: boolean;
   readonly outputIsTTY?: boolean;
@@ -99,6 +105,8 @@ export interface NodeTerminalAppFactoryOptions<State, Root> extends Omit<
   /** @deprecated use `advanced` for low-level assembly overrides. */
   readonly capabilities?: CapabilityLedger;
   readonly clock?: NodeHostClock;
+  /** Trusted initial viewport for hosts without a reliable stream size. */
+  readonly dimensions?: TerminalDimensions;
   readonly environment?: NodeTerminalEnvironment;
   /** @deprecated use `advanced` for low-level assembly overrides. */
   readonly handle?: NodeTerminalHandle;
@@ -171,8 +179,15 @@ export function assembleNodeTerminalApp<State, Root>(
   rejectLegacyAssemblyOverrides(options);
   const selection = selectPlatformProfile(environment);
   const route = createPlatformRouteEvidence(selection);
+  const dimensions = terminalViewport(
+    options.dimensions ?? environment.dimensions,
+    options.input,
+    options.output,
+    environment,
+  );
   const rawMode = selection.rawMode && isEnabledOverride(options.rawMode);
   const stdio = createStdioTerminal({
+    dimensions,
     ...(options.input === undefined ? {} : { input: options.input }),
     inputIsTTY: environment.inputIsTTY,
     modes: selection.modes,
@@ -217,11 +232,7 @@ export function assembleNodeTerminalApp<State, Root>(
   });
   const interaction =
     options.interaction ??
-    createInteraction(
-      options.interactionOptions,
-      terminalViewport(options.output),
-      route.routeGeneration,
-    );
+    createInteraction(options.interactionOptions, dimensions, route.routeGeneration);
   const app = createTerminalApp({
     environment,
     host,
@@ -371,16 +382,17 @@ function createInteraction(
 }
 
 function terminalViewport(
+  explicit: TerminalDimensions | undefined,
+  input: StdioInputStream | undefined,
   output: StdioOutputStream | undefined,
-): Readonly<{ readonly columns: number; readonly rows: number }> {
-  return Object.freeze({
-    columns: positiveDimension(output?.columns) ?? 80,
-    rows: positiveDimension(output?.rows) ?? 24,
-  });
-}
-
-function positiveDimension(value: number | undefined): number | null {
-  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
+  environment: NodeTerminalEnvironment,
+): TerminalDimensions {
+  return (
+    parseTerminalDimensions(explicit) ??
+    (environment.outputIsTTY === true ? readStreamDimensions(output) : null) ??
+    (environment.inputIsTTY === true ? readStreamDimensions(input) : null) ??
+    DEFAULT_TERMINAL_DIMENSIONS
+  );
 }
 
 function defaultTeardownScheduler(): NodeHostTeardownScheduler {

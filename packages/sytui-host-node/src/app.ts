@@ -131,6 +131,7 @@ export class TerminalApp {
   #framesWritten = 0;
   #inputEvents = 0;
   #requestRenderOperation: Promise<NodeHostWriteReceipt> | null = null;
+  #requestRenderRerun = false;
   #renderTail: Promise<void> = Promise.resolve();
   #runOperation: Promise<TerminalAppRunReceipt> | null = null;
   #startOperation: Promise<TerminalAppSnapshot> | null = null;
@@ -225,15 +226,20 @@ export class TerminalApp {
       return Promise.reject(this.invalidState("requestRender", this.#state));
     }
     if (this.#inputDispatching) return this.deferInputRender();
-    if (this.#requestRenderOperation !== null) return this.#requestRenderOperation;
-    const operation = this.enqueueRender(() => this.requestRenderOnce());
+    if (this.#requestRenderOperation !== null) {
+      this.#requestRenderRerun = true;
+      return this.#requestRenderOperation;
+    }
+    const operation = this.requestRenderSeries();
     let tracked: Promise<NodeHostWriteReceipt>;
     tracked = operation.then(
       (output) => {
+        this.#requestRenderRerun = false;
         if (this.#requestRenderOperation === tracked) this.#requestRenderOperation = null;
         return output;
       },
       async (cause: unknown) => {
+        this.#requestRenderRerun = false;
         const wasActive = this.#state === "active";
         const requestedClose = this.#closeReason === "requested";
         if (!requestedClose) {
@@ -419,6 +425,15 @@ export class TerminalApp {
   private async requestRenderOnce(): Promise<NodeHostWriteReceipt> {
     if (this.#state !== "active") throw this.lifecycleCancellation("requestRender");
     return this.renderFrame("refresh", []);
+  }
+
+  private async requestRenderSeries(): Promise<NodeHostWriteReceipt> {
+    let output = await this.enqueueRender(() => this.requestRenderOnce());
+    while (this.#requestRenderRerun) {
+      this.#requestRenderRerun = false;
+      output = await this.enqueueRender(() => this.requestRenderOnce());
+    }
+    return output;
   }
 
   /** Serialize frame composition, interaction publication, and terminal writes without holding reads. */

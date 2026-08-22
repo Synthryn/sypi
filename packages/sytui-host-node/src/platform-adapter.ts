@@ -26,6 +26,17 @@ export type PlatformAdapterKind = "conpty" | "plain" | "posix-tty";
 export type PlatformAdapterVersion = typeof ADAPTER_VERSION;
 export type PlatformConfigurationRevision = typeof CONFIGURATION_REVISION;
 
+/** A validated positive terminal viewport supplied by the Node host boundary. */
+export interface TerminalDimensions {
+  readonly columns: number;
+  readonly rows: number;
+}
+
+export const DEFAULT_TERMINAL_DIMENSIONS: TerminalDimensions = Object.freeze({
+  columns: 80,
+  rows: 24,
+});
+
 /**
  * A caller-supplied route hint. Hints narrow optional terminal behaviour; they
  * never turn a non-TTY into an interactive route or bypass capability checks.
@@ -48,6 +59,8 @@ export interface PlatformProfileSelectionInput {
   readonly inputIsTTY: boolean;
   readonly outputIsTTY: boolean;
   readonly rawModeAvailable: boolean;
+  /** Optional trusted viewport evidence retained by the Node host boundary. */
+  readonly dimensions?: TerminalDimensions;
   /** The caller owns translating NO_COLOR presence into this boolean. */
   readonly noColor?: boolean;
   /** The caller owns reading TERM; no terminal name is assumed when absent. */
@@ -326,6 +339,42 @@ const PLATFORM_ADAPTERS = Object.freeze({
 
 export function selectPlatformProfile(input: unknown): PlatformProfileSelection {
   return selectPlatformProfileFromAdapters(input, PLATFORM_ADAPTERS);
+}
+
+/**
+ * Accept only a closed plain data record for caller-provided dimensions.
+ * Stream objects are read through `readStreamDimensions` below because Node's
+ * TTY streams can be proxied and do not have a plain-record prototype.
+ */
+export function parseTerminalDimensions(value: unknown): TerminalDimensions | null {
+  if (
+    !isRecord(value) ||
+    !hasExactOwnDataProperties(value, ["columns", "rows"]) ||
+    !isPositiveDimension(value.columns) ||
+    !isPositiveDimension(value.rows)
+  ) {
+    return null;
+  }
+  return Object.freeze({ columns: value.columns, rows: value.rows });
+}
+
+/** Read a positive viewport pair from an injected stream without trusting it. */
+export function readStreamDimensions(value: unknown): TerminalDimensions | null {
+  if (value === null || (typeof value !== "object" && typeof value !== "function")) {
+    return null;
+  }
+  try {
+    const columns = Reflect.get(value, "columns") as unknown;
+    const rows = Reflect.get(value, "rows") as unknown;
+    if (!isPositiveDimension(columns) || !isPositiveDimension(rows)) return null;
+    return Object.freeze({ columns, rows });
+  } catch {
+    return null;
+  }
+}
+
+function isPositiveDimension(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 
 export function isPosixProfileSelectionConsistent(selection: PlatformProfileSelection): boolean {

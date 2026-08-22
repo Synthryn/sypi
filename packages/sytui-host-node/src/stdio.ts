@@ -4,11 +4,16 @@ import type {
   NodeTerminalHandleOpenResult,
   NodeTerminalHandleReadResult,
 } from "./host-node.ts";
-import type { PlatformOpenPlan, PlatformTeardownPlan } from "./platform-adapter.ts";
+import {
+  DEFAULT_TERMINAL_DIMENSIONS,
+  parseTerminalDimensions,
+  readStreamDimensions,
+  type PlatformOpenPlan,
+  type PlatformTeardownPlan,
+  type TerminalDimensions,
+} from "./platform-adapter.ts";
 import type { WriterSink, WriterWriteResult } from "./writer.ts";
 
-const DEFAULT_RESIZE_COLUMNS = 80;
-const DEFAULT_RESIZE_ROWS = 24;
 const ALTERNATE_SCREEN_ENABLE = "\u001b[?1049h";
 const ALTERNATE_SCREEN_DISABLE = "\u001b[?1049l";
 const CURSOR_HIDE = "\u001b[?25l";
@@ -43,8 +48,10 @@ const MODE_SEQUENCES: Readonly<Record<StdioTerminalMode, StdioTerminalModeSequen
   });
 
 export interface StdioInputStream {
+  readonly columns?: number;
   readonly isRaw?: boolean;
   readonly isTTY?: boolean;
+  readonly rows?: number;
   on(event: string, listener: (...arguments_: unknown[]) => void): unknown;
   removeListener(event: string, listener: (...arguments_: unknown[]) => void): unknown;
   pause(): unknown;
@@ -67,6 +74,8 @@ interface StdioSignalSource {
 }
 
 export interface StdioTerminalOptions {
+  /** Trusted initial dimensions supplied by the owning host boundary. */
+  readonly dimensions?: TerminalDimensions;
   readonly input?: StdioInputStream;
   /** Override stream TTY detection when the host has already validated it. */
   readonly inputIsTTY?: boolean;
@@ -104,8 +113,10 @@ interface CleanupFailure {
 
 export class StdioTerminalHandle implements NodeTerminalHandle {
   readonly #input: StdioInputStream;
+  readonly #inputIsTTY: boolean;
   readonly #modes: readonly StdioTerminalMode[];
   readonly #output: StdioOutputStream;
+  readonly #outputIsTTY: boolean;
   readonly #rawMode: boolean;
   readonly #signalSource: StdioSignalSource | null;
   readonly #sink: WriterSink;
@@ -119,6 +130,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   #openedRaw = false;
   #openRawMode = false;
   #priorRaw = false;
+  #dimensions: TerminalDimensions;
   #signalAttached = false;
   #state: StdioHandleState = "new";
 
@@ -156,9 +168,17 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   };
 
   readonly #onResize = (...arguments_: unknown[]): void => {
-    const first = arguments_[0];
-    const dimensions = resizeDimensions(first, this.#output.columns, this.#output.rows);
+    if (!this.#outputIsTTY) return;
+    const dimensions = resizeDimensions(
+      arguments_,
+      this.#output,
+      this.#input,
+      this.#outputIsTTY,
+      this.#inputIsTTY,
+      this.#dimensions,
+    );
     if (dimensions === null) return;
+    this.#dimensions = dimensions;
     this.enqueue({ outcome: "resize", ...dimensions });
   };
 
@@ -167,15 +187,26 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
     this.#output = options.output ?? process.stdout;
     const inputIsTTY = providedBoolean(options.inputIsTTY, streamIsTTY(this.#input));
     const outputIsTTY = providedBoolean(options.outputIsTTY, streamIsTTY(this.#output));
+    this.#inputIsTTY = inputIsTTY;
+    this.#outputIsTTY = outputIsTTY;
     const interactive = inputIsTTY && outputIsTTY;
     this.#modes = enabledModes(options.modes, interactive);
     this.#rawMode = interactive && providedBoolean(options.rawMode, true);
     this.#signalSource = options.signalSource ?? null;
+    this.#dimensions =
+      parseTerminalDimensions(options.dimensions) ??
+      (outputIsTTY ? readStreamDimensions(this.#output) : null) ??
+      (inputIsTTY ? readStreamDimensions(this.#input) : null) ??
+      DEFAULT_TERMINAL_DIMENSIONS;
     this.#sink = createStdioWriter(this.#output);
   }
 
   get sink(): WriterSink {
     return this.#sink;
+  }
+
+  get dimensions(): TerminalDimensions {
+    return this.#dimensions;
   }
 
   open(plan: PlatformOpenPlan): NodeTerminalHandleOpenResult {
@@ -198,7 +229,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
       this.#input.on("end", this.#onEnd);
       this.#input.on("error", this.#onError);
       this.#input.on("close", this.#onClose);
-      this.#output.on("resize", this.#onResize);
+      if (this.#outputIsTTY) this.#output.on("resize", this.#onResize);
       if (this.#openRawMode && typeof this.#input.setRawMode === "function") {
         this.#openedRaw = true;
         this.#input.setRawMode(true);
@@ -454,18 +485,21 @@ function toInputBytes(value: unknown): Uint8Array | null {
 }
 
 function resizeDimensions(
-  value: unknown,
-  fallbackColumns: number | undefined,
-  fallbackRows: number | undefined,
-): Readonly<{ readonly columns: number; readonly rows: number }> | null {
-  const record = isRecord(value) ? value : null;
-  const columns = positiveDimension(record?.columns ?? fallbackColumns ?? DEFAULT_RESIZE_COLUMNS);
-  const rows = positiveDimension(record?.rows ?? fallbackRows ?? DEFAULT_RESIZE_ROWS);
-  return columns === null || rows === null ? null : Object.freeze({ columns, rows });
-}
-
-function positiveDimension(value: unknown): number | null {
-  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
+  arguments_: readonly unknown[],
+  output: StdioOutputStream,
+  input: StdioInputStream,
+  outputIsTTY: boolean,
+  inputIsTTY: boolean,
+  lastValid: TerminalDimensions,
+): TerminalDimensions | null {
+  if (arguments_.length > 0) {
+    return parseTerminalDimensions(arguments_[0]);
+  }
+  return (
+    (outputIsTTY ? readStreamDimensions(output) : null) ??
+    (inputIsTTY ? readStreamDimensions(input) : null) ??
+    lastValid
+  );
 }
 
 function providedBoolean(value: unknown, fallback: boolean): boolean {
@@ -486,10 +520,6 @@ function streamIsRaw(stream: StdioInputStream): boolean {
   } catch {
     return false;
   }
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null;
 }
 
 function recordCleanupFailure(

@@ -290,6 +290,7 @@ function parseProfileSelectionInput(value: unknown): ProfileSelectionEvidence | 
 
   const allowed = new Set<string>([
     "conptyBuild",
+    "dimensions",
     "inputIsTTY",
     "noColor",
     "outputIsTTY",

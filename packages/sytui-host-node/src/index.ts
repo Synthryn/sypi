@@ -192,9 +192,12 @@ export type {
 } from "./terminal-factory.ts";
 export {
   CONPTY_ADAPTER,
+  DEFAULT_TERMINAL_DIMENSIONS,
   PLAIN_ADAPTER,
   POSIX_TTY_ADAPTER,
   PlatformAdapterError,
+  parseTerminalDimensions,
+  readStreamDimensions,
   selectPlatformProfile,
 } from "./platform-adapter.ts";
 export type {
@@ -223,6 +226,7 @@ export type {
   PlainTeardownPlan,
   PlatformTeardownPlan,
   PlatformTerminalProfile,
+  TerminalDimensions,
   PosixTtyOpenPlan,
   PosixTtyProfile,
   PosixTtyRouteConfiguration,

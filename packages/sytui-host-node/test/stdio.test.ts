@@ -40,6 +40,7 @@ const PLAIN_CLOSE_PLAN = {
 } as const;
 
 class FakeInput extends EventEmitter implements StdioInputStream {
+  columns = 70;
   isTTY = true;
   failPause = false;
   failRawRestore = false;
@@ -50,6 +51,7 @@ class FakeInput extends EventEmitter implements StdioInputStream {
   pauseCalls = 0;
   resumeCalls = 0;
   rawCalls: boolean[] = [];
+  rows = 20;
 
   pause(): this {
     this.pauseCalls += 1;
@@ -148,6 +150,78 @@ describe("SyTUI stdio terminal boundary", () => {
     expect(input.pauseCalls).toBe(1);
     expect(input.listenerCount("data")).toBe(0);
     expect(output.listenerCount("resize")).toBe(0);
+  });
+
+  it("reads resize dimensions from a proxied output without installing a global listener", async () => {
+    const input = new FakeInput();
+    const target = new FakeOutput();
+    const output = new Proxy(target, {
+      get: (value, property, receiver): unknown =>
+        Reflect.get(value, property, receiver) as unknown,
+    });
+    const processResizeListeners = process.listenerCount("resize");
+    const handle = createStdioTerminalHandle({ input, output });
+
+    expect(handle.dimensions).toEqual({ columns: 100, rows: 40 });
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    expect(process.listenerCount("resize")).toBe(processResizeListeners);
+
+    const resizeRead = handle.read();
+    target.columns = 120;
+    target.rows = 30;
+    output.emit("resize");
+    await expect(resizeRead).resolves.toEqual({ outcome: "resize", columns: 120, rows: 30 });
+    expect(handle.dimensions).toEqual({ columns: 120, rows: 30 });
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    expect(process.listenerCount("resize")).toBe(processResizeListeners);
+  });
+
+  it("rejects malformed resize dimensions and keeps the last valid viewport", async () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const handle = createStdioTerminalHandle({ input, output });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    const staleStreamRead = handle.read();
+    output.columns = 0;
+    output.rows = 0;
+    input.columns = 0;
+    input.rows = 0;
+    output.emit("resize");
+    await expect(staleStreamRead).resolves.toEqual({ outcome: "resize", columns: 100, rows: 40 });
+
+    const resizeRead = handle.read();
+    output.emit("resize", { columns: 0, rows: 30 });
+    expect(handle.dimensions).toEqual({ columns: 100, rows: 40 });
+
+    output.emit("resize", { columns: 120, rows: 30 });
+    await expect(resizeRead).resolves.toEqual({ outcome: "resize", columns: 120, rows: 30 });
+    expect(handle.dimensions).toEqual({ columns: 120, rows: 30 });
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+  });
+
+  it("uses explicit dimensions before output and input stream dimensions", () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    output.columns = 0;
+    output.rows = 0;
+
+    const explicit = createStdioTerminalHandle({
+      dimensions: { columns: 132, rows: 44 },
+      input,
+      output,
+    });
+    expect(explicit.dimensions).toEqual({ columns: 132, rows: 44 });
+
+    input.columns = 70;
+    input.rows = 20;
+    const fromInput = createStdioTerminalHandle({
+      input,
+      inputIsTTY: true,
+      output,
+      outputIsTTY: false,
+    });
+    expect(fromInput.dimensions).toEqual({ columns: 70, rows: 20 });
   });
 
   it("honors validated TTY hints when streams do not expose TTY flags", () => {
