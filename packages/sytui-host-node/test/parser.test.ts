@@ -156,13 +156,14 @@ describe("SyTUI bounded input parser", () => {
   it("normalizes focus and SGR mouse reports with terminal coordinates", () => {
     const parser = new InputParser();
     const events = parser.feed(
-      `${escape}[I${escape}[O${escape}[<0;10;4M${escape}[<64;10;4M${escape}[<0;10;4m`,
+      `${escape}[I${escape}[O${escape}[<0;10;4M${escape}[<64;10;4M${escape}[<65;10;4M${escape}[<0;10;4m`,
       { atMs: 1 },
     );
 
     expect(events.map((event) => event.type)).toEqual([
       "focus",
       "focus",
+      "mouse",
       "mouse",
       "mouse",
       "mouse",
@@ -178,7 +179,8 @@ describe("SyTUI bounded input parser", () => {
       delta: 0,
     });
     expect(events[3]).toMatchObject({ type: "mouse", action: "wheel", delta: 1, button: "none" });
-    expect(events[4]).toMatchObject({ type: "mouse", action: "release", button: "primary" });
+    expect(events[4]).toMatchObject({ type: "mouse", action: "wheel", delta: -1, button: "none" });
+    expect(events[5]).toMatchObject({ type: "mouse", action: "release", button: "primary" });
   });
 
   it("keeps bracketed paste opaque and handles a split terminator", () => {
@@ -225,6 +227,51 @@ describe("SyTUI bounded input parser", () => {
     expect(errorCodes(parser.advance(12))).toEqual(["SYTUI_INPUT_SEQUENCE_TIMEOUT"]);
     expect(errorCodes(parser.feed(Uint8Array.from([0xff]), { atMs: 13 }))).toEqual([
       "SYTUI_INPUT_MALFORMED_UTF8",
+    ]);
+  });
+
+  it("quarantines delayed SGR and X10 mouse continuations after a CSI timeout", () => {
+    const sgr = new InputParser({ limits: { sequenceTimeoutMs: 10 } });
+    expect(sgr.feed(`${escape}[<`, { atMs: 1 })).toEqual([]);
+    expect(errorCodes(sgr.advance(12))).toEqual(["SYTUI_INPUT_SEQUENCE_TIMEOUT"]);
+    expect(sgr.feed("64;10;4M", { atMs: 13 })).toEqual([]);
+    expect(sgr.feed("ready", { atMs: 14 })).toEqual([
+      { type: "text", text: "ready", routeGeneration: "0" },
+    ]);
+
+    const x10 = new InputParser({ limits: { sequenceTimeoutMs: 10 } });
+    expect(x10.feed(`${escape}[`, { atMs: 1 })).toEqual([]);
+    expect(errorCodes(x10.advance(12))).toEqual(["SYTUI_INPUT_SEQUENCE_TIMEOUT"]);
+    expect(x10.feed(`M${String.fromCharCode(0x20, 0x20, 0x20)}`, { atMs: 13 })).toEqual([]);
+    expect(x10.feed("ready", { atMs: 14 })).toEqual([
+      { type: "text", text: "ready", routeGeneration: "0" },
+    ]);
+    expect(x10.snapshot.quarantinedBytes).toBe(4);
+  });
+
+  it("clears timed-out continuation recovery on invalid input, reset, and route changes", () => {
+    const parser = new InputParser({ limits: { sequenceTimeoutMs: 10 } });
+    expect(parser.feed(`${escape}[`, { atMs: 1 })).toEqual([]);
+    expect(errorCodes(parser.advance(12))).toEqual(["SYTUI_INPUT_SEQUENCE_TIMEOUT"]);
+    expect(errorCodes(parser.feed(Uint8Array.of(0xff), { atMs: 13 }))).toEqual([
+      "SYTUI_INPUT_MALFORMED_UTF8",
+    ]);
+    expect(parser.feed("M", { atMs: 14 })).toEqual([
+      { type: "text", text: "M", routeGeneration: "0" },
+    ]);
+
+    expect(parser.feed(`${escape}[`, { atMs: 15 })).toEqual([]);
+    expect(errorCodes(parser.advance(26))).toEqual(["SYTUI_INPUT_SEQUENCE_TIMEOUT"]);
+    parser.reset();
+    expect(parser.feed("reset", { atMs: 27 })).toEqual([
+      { type: "text", text: "reset", routeGeneration: "0" },
+    ]);
+
+    expect(parser.feed(`${escape}[`, { atMs: 28 })).toEqual([]);
+    expect(errorCodes(parser.advance(39))).toEqual(["SYTUI_INPUT_SEQUENCE_TIMEOUT"]);
+    expect(parser.beginRoute("next", { atMs: 40 })).toEqual([]);
+    expect(parser.feed("route", { atMs: 41, routeGeneration: "next" })).toEqual([
+      { type: "text", text: "route", routeGeneration: "next" },
     ]);
   });
 

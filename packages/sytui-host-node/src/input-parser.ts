@@ -61,6 +61,7 @@ type SequenceState = Exclude<InputParserState, "ground" | "paste" | "paste-disca
 
 export class InputParser extends InputParserBase {
   protected processByte(byte: number, timestamp: number): boolean {
+    if (this.consumeTimeoutRecoveryByte(byte)) return true;
     if (this.state === "paste") return this.processPasteByte(byte);
     if (this.state === "paste-discard") return this.processPasteDiscardByte(byte);
     if (this.state === "discard" || this.state === "discard-escape") {
@@ -512,7 +513,7 @@ export class InputParser extends InputParserBase {
     if (wheelCode !== 0) {
       action = "wheel";
       button = "none";
-      delta = wheelCode === 64 ? 1 : -1;
+      delta = (mouse.code & 1) === 0 ? 1 : -1;
     } else if (release) {
       action = "release";
       button = mouseButton(buttonCode);
@@ -709,6 +710,7 @@ export class InputParser extends InputParserBase {
     });
   }
   protected abortPending(): void {
+    this.clearTimeoutRecovery();
     this.state = "ground";
     this.sequenceKind = null;
     this.sequenceStartedAt = undefined;

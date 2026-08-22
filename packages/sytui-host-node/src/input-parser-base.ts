@@ -30,6 +30,12 @@ const INPUT_SIGNALS: readonly InputParserSignal[] = Object.freeze([
 
 type MutableEventList = InputParserEvent[];
 
+interface TimeoutRecovery {
+  remainingBytes: number;
+  x10Candidate: boolean;
+  x10RemainingBytes: number;
+}
+
 class FeedResultArray extends Array<InputParserEvent> implements InputParserFeedResult {
   declare readonly events: readonly InputParserEvent[];
   declare readonly acceptedBytes: number;
@@ -69,6 +75,7 @@ export abstract class InputParserBase {
   protected text = "";
   protected textBytes = 0;
   protected quarantinedBytes = 0;
+  protected timeoutRecovery: TimeoutRecovery | null = null;
   protected eventLimitReached = false;
   protected events: MutableEventList = [];
   protected pendingEvents: MutableEventList = [];
@@ -320,6 +327,11 @@ export abstract class InputParserBase {
       });
       return;
     }
+    const timedOutState = this.state;
+    const x10Candidate =
+      timedOutState === "csi" &&
+      this.csiParameters.length === 0 &&
+      this.csiIntermediates.length === 0;
     this.emitError(
       "SYTUI_INPUT_SEQUENCE_TIMEOUT",
       "resource-limit",
@@ -330,6 +342,57 @@ export abstract class InputParserBase {
       "discard the stale sequence and retry the input",
     );
     this.abortPending();
+    if (timedOutState === "csi") {
+      this.timeoutRecovery = {
+        remainingBytes: Math.min(this.parserLimits.maxSequenceBytes, this.parserLimits.maxCsiBytes),
+        x10Candidate,
+        x10RemainingBytes: 0,
+      };
+    }
+  }
+
+  /**
+   * Drop a bounded continuation after a timed-out CSI. A late X10 report has
+   * three payload bytes after its `M` final; consuming those bytes prevents
+   * stale mouse input from becoming application text.
+   */
+  protected consumeTimeoutRecoveryByte(byte: number): boolean {
+    const recovery = this.timeoutRecovery;
+    if (recovery === null) return false;
+    if (recovery.x10RemainingBytes > 0) {
+      if (byte < 0x20) {
+        this.timeoutRecovery = null;
+        return false;
+      }
+      recovery.x10RemainingBytes -= 1;
+      recovery.remainingBytes -= 1;
+      this.quarantinedBytes = boundedAdd(this.quarantinedBytes, 1);
+      if (recovery.x10RemainingBytes === 0 || recovery.remainingBytes === 0) {
+        this.timeoutRecovery = null;
+      }
+      return true;
+    }
+    if (byte < 0x20 || byte > 0x7e) {
+      this.timeoutRecovery = null;
+      return false;
+    }
+    recovery.remainingBytes -= 1;
+    this.quarantinedBytes = boundedAdd(this.quarantinedBytes, 1);
+    if (byte >= 0x40) {
+      if (recovery.x10Candidate && byte === 0x4d && recovery.remainingBytes > 0) {
+        recovery.x10RemainingBytes = Math.min(3, recovery.remainingBytes);
+        recovery.x10Candidate = false;
+      } else {
+        this.timeoutRecovery = null;
+      }
+    } else if (recovery.remainingBytes === 0) {
+      this.timeoutRecovery = null;
+    }
+    return true;
+  }
+
+  protected clearTimeoutRecovery(): void {
+    this.timeoutRecovery = null;
   }
 
   protected emitError(
