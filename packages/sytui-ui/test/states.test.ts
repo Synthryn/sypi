@@ -1,3 +1,4 @@
+import { DEFAULT_THEME, type StyleTheme } from "@sytui/core";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -32,7 +33,7 @@ function semanticValue(state: UIElement): string {
   return value;
 }
 
-function renderState(state: UIElement, columns: number) {
+function renderState(state: UIElement, columns: number, theme?: StyleTheme) {
   return requireRender(
     renderElement(
       Stack({
@@ -44,9 +45,18 @@ function renderState(state: UIElement, columns: number) {
         revision: 1n,
         baseRevision: null,
         viewport: { columns, rows: 4 },
+        ...(theme === undefined ? {} : { theme }),
       },
     ),
   );
+}
+
+function styleForText(rendered: ReturnType<typeof renderState>, text: string) {
+  const span = rendered.cellFrame.spans.find((candidate) => candidate.text === text.slice(0, 1));
+  if (span?.styleId === undefined) throw new Error(`missing style for ${text}`);
+  const style = rendered.cellFrame.styles.find((candidate) => candidate.id === span.styleId);
+  if (style === undefined) throw new Error(`missing frame style ${span.styleId}`);
+  return style;
 }
 
 describe("@sytui/ui lifecycle states", () => {
@@ -106,6 +116,46 @@ describe("@sytui/ui lifecycle states", () => {
     const value = semanticValue(state);
     expect(value).toHaveLength(65_535);
     expect(value.endsWith("\ud83d")).toBe(false);
+  });
+
+  it("resolves lifecycle message tones from the active theme", () => {
+    const theme: StyleTheme = {
+      ...DEFAULT_THEME,
+      id: "state-tone-test-theme",
+      tokens: {
+        ...DEFAULT_THEME.tokens,
+        danger: "magenta",
+      },
+      branches: {
+        ...DEFAULT_THEME.branches,
+        dark: {
+          ...DEFAULT_THEME.branches?.dark,
+          tokens: {
+            ...DEFAULT_THEME.branches?.dark?.tokens,
+            accent: "yellow",
+            muted: "blue",
+          },
+        },
+      },
+    };
+    const cases = [
+      { state: LoadingState({ message: "loading" }), message: "loading", color: "yellow" },
+      { state: FailureState({ message: "failed" }), message: "failed", color: "magenta" },
+      { state: EmptyState({ message: "empty" }), message: "empty", color: "blue" },
+    ] as const;
+
+    for (const { state, message, color } of cases) {
+      const defaultRendered = renderState(state, 40);
+      const themedRendered = renderState(state, 40, theme);
+
+      expect(styleForText(themedRendered, message).foreground).toBe(color);
+      expect(styleForText(themedRendered, message).foreground).not.toBe(
+        styleForText(defaultRendered, message).foreground,
+      );
+      expect(themedRendered.cellFrame.themeProfileHash).not.toBe(
+        defaultRendered.cellFrame.themeProfileHash,
+      );
+    }
   });
 });
 

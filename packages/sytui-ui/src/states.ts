@@ -85,9 +85,9 @@ function defaultMessage(kind: StatusStateKind): string {
 }
 
 function messageStyle(kind: StatusStateKind): UIStyle {
-  if (kind === "failure") return { paint: { emphasis: ["bold"], foreground: "red" } };
-  if (kind === "loading") return { paint: { emphasis: ["dim"], foreground: "cyan" } };
-  return { paint: { emphasis: ["dim"] } };
+  if (kind === "failure") return { paint: { emphasis: ["bold"], foreground: "danger" } };
+  if (kind === "loading") return { paint: { emphasis: ["dim"], foreground: "accent" } };
+  return { paint: { emphasis: ["dim"], foreground: "muted" } };
 }
 
 function mergeLayout(style: UIStyle | undefined): UIStyle {
