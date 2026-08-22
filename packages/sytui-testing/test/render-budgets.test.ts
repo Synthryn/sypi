@@ -177,7 +177,7 @@ describe("render budget diagnostics", () => {
       sampledOffsets: [0, 1, 2_500, 4_980, 7_500, 9_960],
       scenePath: "virtual-list-scene-layout-cellframe",
       sourceCalls: {
-        initial: { getItem: 261, getKey: 305 },
+        initial: { getItem: 261, getKey: 261 },
         updated: { getItem: 28, getKey: 28 },
       },
       totalMaterializedRows: 377,
@@ -222,7 +222,7 @@ describe("render budget diagnostics", () => {
       rendererPath: "public-renderVirtualList",
       scenePath: "virtual-list-scene-layout-cellframe",
       sourceCalls: {
-        initial: { getItem: 261, getKey: 305 },
+        initial: { getItem: 261, getKey: 261 },
         updated: { getItem: 28, getKey: 28 },
       },
       windowing: "framework-owned",

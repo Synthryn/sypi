@@ -288,7 +288,7 @@ function verifyGodFileTopology() {
 void test("testing benchmarks declare every adapter package they import", () => {
   const manifest = readRecord(`${ROOT}packages/sytui-testing/package.json`);
   assert.deepEqual(
-    TESTING_SIBLING_EDGES.map((dependency) => manifest.devDependencies?.[dependency]),
+    TESTING_SIBLING_EDGES.map((dependency) => manifest.dependencies?.[dependency]),
     ["0.0.0", "0.0.0"],
   );
 });
