@@ -14,7 +14,7 @@ closed scene schema, so the current contract is a new `0.3` minor revision.
 The transition is auditable as:
 
 - from: `sytui.core:0.2` manifest digest
-  `8be71296f668f84910e77a48bebee6f3f6dd9c5829da71f0b993c08c0476eb88`;
+  `6492c7d6abcf11ed3b6d61c8276e69dd7be0d35092e6d458a1f4190737268031`;
 - to: `sytui.core:0.3` manifest digest
   `54b3a5d705fa58c3fcaef44e1cfefa41b4f0c28506f6fd3041b3232d7c42bf91`;
 - reason: named semantic glyph identity extends the closed scene schema while
