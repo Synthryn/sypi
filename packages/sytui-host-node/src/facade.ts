@@ -287,7 +287,7 @@ function resolveStyleEnvironment<State, Root>(
   const ambientNoColor = hostEnvironment.noColor ?? readAmbientNoColor();
   const interactive = inputIsTTY && outputIsTTY && term !== "dumb";
   const defaults: StyleEnvironment = Object.freeze({
-    ascii: term === "dumb",
+    ascii: ambientNoColor || !outputIsTTY || term === "dumb",
     colorDepth:
       ambientNoColor || !outputIsTTY || term === "dumb" ? "monochrome" : termColorDepth(term),
     mouse: interactive,
@@ -364,7 +364,7 @@ function validateStyleOverride(
     throw incoherentStyleOverride("mouse=true requires interactive input and output TTYs");
   }
   if (override.ascii === false && defaults.ascii === true) {
-    throw incoherentStyleOverride("ascii=false cannot override TERM=dumb");
+    throw incoherentStyleOverride("ascii=false cannot override a conservative ASCII terminal");
   }
 }
 

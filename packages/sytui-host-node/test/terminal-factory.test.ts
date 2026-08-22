@@ -737,6 +737,81 @@ describe("terminal app factory", () => {
     await runtime.app.close();
   });
 
+  it.each([
+    {
+      label: "redirected output",
+      environment: {
+        inputIsTTY: true,
+        noColor: false,
+        outputIsTTY: false,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+    },
+    {
+      label: "a no-color terminal",
+      environment: {
+        inputIsTTY: true,
+        noColor: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+    },
+    {
+      label: "TERM=dumb",
+      environment: {
+        inputIsTTY: true,
+        noColor: false,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "dumb",
+      },
+    },
+  ])("defaults semantic glyphs to ASCII for $label", ({ environment }) => {
+    const runtime = createNodeTerminalApp({
+      ...factoryOptions(new FactoryInput(), new FactoryOutput()),
+      environment,
+    });
+
+    expect(runtime.app.styleEnvironment).toMatchObject({ ascii: true });
+    runtime.app.dispose();
+  });
+
+  it("keeps source-authored Unicode independent from the conservative ASCII policy", async () => {
+    const authored = "authored ▸";
+    let rendered: string | undefined;
+    const base = factoryOptions(new FactoryInput(), new FactoryOutput());
+    const runtime = createNodeTerminalApp({
+      ...base,
+      environment: {
+        inputIsTTY: true,
+        noColor: false,
+        outputIsTTY: false,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+      renderRoot: (root: string) => {
+        rendered = root;
+        return frame();
+      },
+      source: {
+        ...base.source,
+        render: () => authored,
+      },
+    });
+
+    await runtime.app.start();
+
+    expect(runtime.app.styleEnvironment).toMatchObject({ ascii: true, noColor: true });
+    expect(rendered).toBe(authored);
+    await runtime.app.close();
+  });
+
   it("rejects style overrides that claim capabilities absent from the Node route", () => {
     expect(() =>
       createNodeTerminalApp({
@@ -749,6 +824,50 @@ describe("terminal app factory", () => {
           term: "xterm-256color",
         },
         styleEnvironment: { mouse: true },
+      }),
+    ).toThrowError(expect.objectContaining({ code: "SYTUI_APP_INVALID_STATE" }));
+  });
+
+  it.each([
+    {
+      label: "redirected output",
+      environment: {
+        inputIsTTY: true,
+        noColor: false,
+        outputIsTTY: false,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+    },
+    {
+      label: "a no-color terminal",
+      environment: {
+        inputIsTTY: true,
+        noColor: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+    },
+    {
+      label: "TERM=dumb",
+      environment: {
+        inputIsTTY: true,
+        noColor: false,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "dumb",
+      },
+    },
+  ])("rejects ASCII opt-outs for $label", ({ environment }) => {
+    expect(() =>
+      createNodeTerminalApp({
+        ...factoryOptions(new FactoryInput(), new FactoryOutput()),
+        environment,
+        styleEnvironment: { ascii: false },
       }),
     ).toThrowError(expect.objectContaining({ code: "SYTUI_APP_INVALID_STATE" }));
   });
