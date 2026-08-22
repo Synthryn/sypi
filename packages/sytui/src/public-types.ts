@@ -416,6 +416,7 @@ export interface SytuiAccessibilityNode {
   readonly role:
     | "application"
     | "button"
+    | "checkbox"
     | "chart"
     | "dialog"
     | "document"
@@ -458,7 +459,7 @@ export interface SytuiAccessibilityNode {
   readonly redacted: boolean;
 }
 export interface SytuiAccessibilitySnapshot {
-  readonly spec: Readonly<{ readonly contractId: "accessibility"; readonly revision: "0.2" }>;
+  readonly spec: Readonly<{ readonly contractId: "accessibility"; readonly revision: "0.3" }>;
   readonly sessionGeneration: SytuiUint64String;
   readonly revision: SytuiUint64String;
   readonly focusedNodeId: SytuiUint64String | null;
