@@ -21,13 +21,13 @@ or transfer terminal ownership to the adapter.
 This adapter is **experimental and deferred from the stable v1 family**. The
 current evidence is a private conformance surface, not a publication promise:
 
-| Surface | Current status | Evidence |
-| --- | --- | --- |
-| Scene, semantic, CellFrame, and interaction artifacts | Experimental | `test/conformance.test.ts`, `test/adapter.test.ts` |
-| Signals, effects, cleanup, update failure, and redacted errors | Experimental | `test/adapter-boundaries.test.ts` |
-| Theme, input selection, focus, and viewport forwarding | Experimental | `test/conformance.test.ts` |
-| Terminal bytes, terminal modes, and physical input ownership | Deferred | Owned by `@sytui/host-node`, not this adapter |
-| Public package and stable compatibility promise | Deferred | Package remains private `0.0.0` |
+| Surface                                                        | Current status | Evidence                                           |
+| -------------------------------------------------------------- | -------------- | -------------------------------------------------- |
+| Scene, semantic, CellFrame, and interaction artifacts          | Experimental   | `test/conformance.test.ts`, `test/adapter.test.ts` |
+| Signals, effects, cleanup, update failure, and redacted errors | Experimental   | `test/adapter-boundaries.test.ts`                  |
+| Theme, input selection, focus, and viewport forwarding         | Experimental   | `test/conformance.test.ts`                         |
+| Terminal bytes, terminal modes, and physical input ownership   | Deferred       | Owned by `@sytui/host-node`, not this adapter      |
+| Public package and stable compatibility promise                | Deferred       | Package remains private `0.0.0`                    |
 
 The conformance vector compares every adapter-owned artifact with the
 canonical core renderer while exercising a custom glyph, a grapheme-aware
