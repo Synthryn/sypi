@@ -1,6 +1,11 @@
 import { TranscriptController, type TranscriptEntry } from "@sytui/controllers";
 import { renderElement, type RenderedElement, type UIElement } from "@sytui/jsx";
-import { MAX_MARKDOWN_SOURCE_LENGTH, Markdown, Transcript } from "@sytui/ui";
+import {
+  MAX_MARKDOWN_SOURCE_LENGTH,
+  Markdown,
+  MarkdownController,
+  Transcript,
+} from "@sytui/ui";
 import type { SceneRenderStage } from "@sytui/core";
 import type { JsonValue } from "@sytui/spec";
 
@@ -63,17 +68,25 @@ export function runPublicContentBenchmark(nowMicros: () => number): ContentBench
   const burstChunks = chunkText(MARKDOWN_SOURCE, BURST_SIZE);
   const highRateChunks = highRateChunksFor(CONTENT_BENCHMARK_INPUT_BYTES);
   const oneByte = renderMarkdown(
-    Markdown({ chunks: oneByteChunks, label: "one-byte stream", streaming: true }),
+    Markdown({
+      controller: markdownController(oneByteChunks),
+      label: "one-byte stream",
+      streaming: true,
+    }),
     nowMicros,
     phases,
   );
   const burst = renderMarkdown(
-    Markdown({ chunks: burstChunks, label: "burst stream", streaming: true }),
+    Markdown({
+      controller: markdownController(burstChunks),
+      label: "burst stream",
+      streaming: true,
+    }),
     nowMicros,
     phases,
   );
   const highRate = renderMarkdown(
-    Markdown({ chunks: highRateChunks, label: "high-rate stream" }),
+    Markdown({ controller: markdownController(highRateChunks), label: "high-rate stream" }),
     nowMicros,
     phases,
   );
@@ -170,6 +183,12 @@ export function runPublicContentBenchmark(nowMicros: () => number): ContentBench
     phaseMicros: Object.freeze(phases),
     variant: CONTENT_BENCHMARK_VARIANT,
   });
+}
+
+function markdownController(chunks: readonly string[]): MarkdownController {
+  const controller = new MarkdownController();
+  controller.appendMany(chunks);
+  return controller;
 }
 
 function renderMarkdown(

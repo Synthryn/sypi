@@ -211,7 +211,14 @@ export {
   MAX_MARKDOWN_LABEL_LENGTH,
   MAX_MARKDOWN_SOURCE_LENGTH,
 } from "./markdown.ts";
-export type { CodeBlockProps, MarkdownProps } from "./markdown.ts";
+export { MarkdownController } from "./markdown.ts";
+export type {
+  CodeBlockProps,
+  MarkdownBlock,
+  MarkdownControllerMetrics,
+  MarkdownControllerSnapshot,
+  MarkdownProps,
+} from "./markdown.ts";
 export { Transcript } from "./transcript.ts";
 export type {
   TranscriptEntry,
