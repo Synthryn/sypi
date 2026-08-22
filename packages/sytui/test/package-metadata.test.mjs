@@ -138,12 +138,15 @@ test("preserves release metadata in the packed manifest without publishing it", 
     const tarball = join(workspace, filename);
     const packedManifest = readJsonFromTar(tarball, "package/package.json");
     const sourceManifest = readJson(join(PACKAGE_ROOT, "package.json"));
+    const packedFiles = listTar(tarball);
 
     assert.equal(packedManifest.private, true);
     assert.equal(packedManifest.version, "0.0.0");
     assert.deepEqual(packedManifest.engines, sourceManifest.engines);
+    assert.equal(sourceManifest.files.includes("STABILITY.md"), true);
+    assert.equal(packedFiles.includes("package/STABILITY.md"), true);
     assert.equal(
-      listTar(tarball).includes("package/release-metadata.json"),
+      packedFiles.includes("package/release-metadata.json"),
       false,
       "repository-only release metadata must not be advertised as a package asset",
     );
