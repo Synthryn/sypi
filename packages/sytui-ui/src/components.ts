@@ -25,6 +25,7 @@ import type {
 } from "@sytui/controllers";
 import { createActionBinding } from "./actions.ts";
 import { matchingSelectionSnapshot } from "./controllers.ts";
+import type { UIThemeGlyphProps } from "./theme.ts";
 
 export interface StackProps extends UICommonProps {
   readonly direction?: "column" | "row";
@@ -54,9 +55,10 @@ export interface ButtonProps extends FocusableProps {
   readonly commandId?: string;
 }
 
-export interface TextProps extends NativeTextProps {
-  readonly tone?: "default" | "muted" | "accent" | "danger" | "success";
-}
+export type TextProps = NativeTextProps &
+  UIThemeGlyphProps & {
+    readonly tone?: "default" | "muted" | "accent" | "danger" | "success";
+  };
 
 export interface InputProps extends NativeInputProps {
   readonly label?: string;
@@ -337,7 +339,10 @@ export const Tabs = (props: TabsProps): UIElement => {
           item.id,
         ),
         label: item.label,
-        children: Text({ text: item.label }),
+        children: Text({
+          text: item.label,
+          ...(selected ? { glyph: "selection" } : {}),
+        }),
         style: mergeInteraction(mergeLayout(undefined, { width: fraction(1), overflow: "clip" }), {
           disabled,
           focusable: true,
@@ -411,7 +416,10 @@ export const List = (props: ListProps): UIElement => {
         id: item.id,
         label: item.label,
         children: [
-          Text({ text: item.label }),
+          Text({
+            text: item.label,
+            ...(selected ? { glyph: "selection" } : {}),
+          }),
           ...(item.description === undefined
             ? []
             : [Text({ text: item.description, tone: "muted" })]),
@@ -492,6 +500,7 @@ export const Table = (props: TableProps): UIElement => {
       Text({
         text: tableCell(row.cells[columnIndex]),
         label: column.label,
+        ...(selected && columnIndex === 0 ? { glyph: "selection" } : {}),
         style: mergeLayout(undefined, cellLayout(columns.length)),
       }),
     );

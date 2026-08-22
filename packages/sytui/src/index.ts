@@ -126,6 +126,13 @@ export type SytuiRenderRoot = (
  * scene traversal or terminal encoding logic.
  */
 export function createSytuiRenderRoot(options: SytuiRenderOptions = {}): SytuiRenderRoot {
+  return createSytuiRenderRootWithProvider(options, () => options.styleEnvironment);
+}
+
+function createSytuiRenderRootWithProvider(
+  options: SytuiRenderOptions,
+  styleEnvironment: () => Readonly<StyleEnvironment> | undefined,
+): SytuiRenderRoot {
   const defaultViewport = options.defaultViewport ?? DEFAULT_VIEWPORT;
   const sessionGeneration = options.sessionGeneration ?? 1n;
   let revision = 0n;
@@ -138,7 +145,7 @@ export function createSytuiRenderRoot(options: SytuiRenderOptions = {}): SytuiRe
       revision: nextRevision,
       sessionGeneration,
       themeProfileHash: options.themeProfileHash,
-      styleEnvironment: options.styleEnvironment,
+      styleEnvironment: styleEnvironment(),
       unicodeProfile: options.unicodeProfile,
       viewport,
     });
@@ -180,8 +187,15 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
     );
   }
   let latestArtifacts: InputInteractionArtifactSnapshot | null = null;
-  const canonicalRenderRoot = createSytuiRenderRoot(
-    mergeRenderOptions(render, styleEnvironment, options.environment?.noColor),
+  const renderParts = splitRenderOptions(render);
+  const requestedStyleEnvironment = mergeStyleEnvironments(
+    styleEnvironment,
+    renderParts.styleEnvironment,
+  );
+  let resolvedStyleEnvironment: Readonly<StyleEnvironment> | undefined;
+  const canonicalRenderRoot = createSytuiRenderRootWithProvider(
+    renderParts.options,
+    () => resolvedStyleEnvironment,
   );
   const renderRoot: SytuiRenderRoot = (root, context) => {
     const output = canonicalRenderRoot(root, context);
@@ -222,7 +236,11 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
     renderRoot,
     resourceProfile: resourceProfile ?? DEFAULT_RESOURCE_PROFILE,
     source,
+    ...(requestedStyleEnvironment === undefined
+      ? {}
+      : { styleEnvironment: requestedStyleEnvironment }),
   });
+  resolvedStyleEnvironment = assembled.app.styleEnvironment;
   app = exposeLifecycle(assembled);
   return app;
 }
@@ -363,31 +381,24 @@ function createActionInteractionOptions(
   };
 }
 
-function mergeRenderOptions(
-  render: SytuiRenderOptions | undefined,
-  appStyleEnvironment: StyleEnvironment | undefined,
-  nodeNoColor: boolean | undefined,
-): SytuiRenderOptions {
-  const renderStyleEnvironment = render?.styleEnvironment;
-  if (
-    appStyleEnvironment === undefined &&
-    renderStyleEnvironment === undefined &&
-    nodeNoColor === undefined
-  ) {
-    return render ?? {};
-  }
+function splitRenderOptions(render: SytuiRenderOptions | undefined): Readonly<{
+  readonly options: SytuiRenderOptions;
+  readonly styleEnvironment?: StyleEnvironment;
+}> {
+  if (render === undefined) return { options: {} };
+  const { styleEnvironment, ...options } = render;
+  return Object.freeze({
+    options,
+    ...(styleEnvironment === undefined ? {} : { styleEnvironment }),
+  });
+}
 
-  const styleEnvironment = {
-    ...appStyleEnvironment,
-    ...renderStyleEnvironment,
-  };
-  if (nodeNoColor === true || styleEnvironment.noColor !== undefined) {
-    styleEnvironment.noColor = nodeNoColor === true || styleEnvironment.noColor === true;
-  }
-  return {
-    ...render,
-    styleEnvironment: Object.freeze(styleEnvironment),
-  };
+function mergeStyleEnvironments(
+  appStyleEnvironment: StyleEnvironment | undefined,
+  renderStyleEnvironment: StyleEnvironment | undefined,
+): StyleEnvironment | undefined {
+  if (appStyleEnvironment === undefined && renderStyleEnvironment === undefined) return undefined;
+  return Object.freeze({ ...appStyleEnvironment, ...renderStyleEnvironment });
 }
 
 function actionContext(

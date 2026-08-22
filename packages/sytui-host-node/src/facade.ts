@@ -19,6 +19,7 @@ import {
 import { InputInteractionHost, type InputInteractionHostOptions } from "./interaction-host.ts";
 
 const DEFAULT_SOURCE_VIEWPORT = Object.freeze({ columns: 80, rows: 24 });
+const EMPTY_STYLE_ENVIRONMENT: Readonly<StyleEnvironment> = Object.freeze({});
 
 /** Host-neutral terminal capabilities exposed to source render functions. */
 export interface TerminalAppSourceRenderContext {
@@ -108,15 +109,21 @@ export function createFacadeInteractionHost(
 export class TerminalAppFacade<State, Root> {
   readonly #app: TerminalApp;
   readonly #source: TerminalAppSource<State, Root>;
+  readonly #styleEnvironment: Readonly<StyleEnvironment>;
   #unsubscribe: (() => void) | null;
   #disposed = false;
   #lastError: unknown = null;
   #pending = false;
   #scheduled: Promise<NodeHostWriteReceipt | null> | null = null;
 
-  constructor(app: TerminalApp, source: TerminalAppSource<State, Root>) {
+  constructor(
+    app: TerminalApp,
+    source: TerminalAppSource<State, Root>,
+    styleEnvironment: Readonly<StyleEnvironment> = EMPTY_STYLE_ENVIRONMENT,
+  ) {
     this.#app = app;
     this.#source = source;
+    this.#styleEnvironment = styleEnvironment;
     this.#unsubscribe = source.subscribe(() => this.sourceChanged());
   }
 
@@ -126,6 +133,11 @@ export class TerminalAppFacade<State, Root> {
 
   get source(): TerminalAppSource<State, Root> {
     return this.#source;
+  }
+
+  /** The single host-derived style environment used by source and root renders. */
+  get styleEnvironment(): Readonly<StyleEnvironment> {
+    return this.#styleEnvironment;
   }
 
   get snapshot(): TerminalAppSnapshot {
@@ -261,7 +273,7 @@ export function createApp<State, Root>(
       return renderRoot(source.render(source.getSnapshot(), sourceContext), context);
     },
   });
-  return new TerminalAppFacade(app, source);
+  return new TerminalAppFacade(app, source, styleEnvironment);
 }
 
 function resolveStyleEnvironment<State, Root>(

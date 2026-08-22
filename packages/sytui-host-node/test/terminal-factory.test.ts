@@ -733,6 +733,7 @@ describe("terminal app factory", () => {
       noColor: false,
       reducedMotion: true,
     });
+    expect(runtime.app.styleEnvironment).toBe(seen);
     await runtime.app.close();
   });
 

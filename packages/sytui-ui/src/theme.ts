@@ -4,6 +4,15 @@ import type { StyleTheme, ThemeGlyph } from "@sytui/core";
 export type UIThemeGlyphName = "border" | "selection";
 
 /**
+ * A component-level visual cue. Components carry this name through the
+ * element tree; the active theme and host decide which terminal glyph it
+ * represents.
+ */
+export interface UIThemeGlyphProps {
+  readonly glyph?: UIThemeGlyphName;
+}
+
+/**
  * The UI library's semantic glyph additions.  The core renderer owns profile
  * resolution; this package only declares the visual roles and their fallbacks.
  */

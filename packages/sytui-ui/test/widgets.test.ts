@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { Editor, List, Table, Tabs, Stack, Text } from "../src/index.ts";
+import {
+  Editor,
+  List,
+  Navbar,
+  Panel,
+  ScrollArea,
+  Sidebar,
+  Table,
+  Tabs,
+  Stack,
+  Text,
+  UI_THEME_GLYPHS,
+} from "../src/index.ts";
 import { renderElement } from "@sytui/jsx";
 import { childAt, requireRender } from "./helpers.ts";
 
@@ -81,6 +93,56 @@ describe("@sytui/ui data widgets", () => {
       style: { layout: { direction: "row", overflow: "clip" }, interaction: { focusable: true } },
       bindings: [{ commandId: "table.select" }],
     });
+  });
+
+  it("carries semantic glyph names instead of terminal characters", () => {
+    const tabs = Tabs({
+      activeId: "active",
+      items: [
+        { id: "inactive", label: "Inactive" },
+        { id: "active", label: "Active" },
+      ],
+    });
+    const list = List({
+      selectedId: "selected",
+      items: [
+        { id: "unselected", label: "Unselected" },
+        { id: "selected", label: "Selected" },
+      ],
+    });
+    const table = Table({
+      selectedId: "selected-row",
+      columns: [{ id: "name", label: "Name" }],
+      rows: [
+        { id: "unselected-row", cells: ["first"] },
+        { id: "selected-row", cells: ["second"] },
+      ],
+    });
+    const surfaces = [
+      Navbar({ children: Text({ text: "navigation" }) }),
+      Sidebar({ children: Text({ text: "sidebar" }) }),
+      Panel({ children: Text({ text: "panel" }) }),
+      ScrollArea({ children: Text({ text: "content" }) }),
+      tabs,
+      list,
+      table,
+    ];
+    const borderRun = Text({ text: UI_THEME_GLYPHS.border.unicode, glyph: "border" });
+
+    expect(borderRun.props).toMatchObject({
+      text: UI_THEME_GLYPHS.border.unicode,
+      glyph: "border",
+    });
+    expect(childAt(childAt(tabs, 0), 1).children[0]?.props.glyph).toBe("selection");
+    expect(childAt(list, 1).children[0]?.props.glyph).toBe("selection");
+    expect(childAt(table, 2).children[0]?.props.glyph).toBe("selection");
+    expect(childAt(childAt(tabs, 0), 0).children[0]?.props).not.toHaveProperty("glyph");
+    expect(childAt(list, 0).children[0]?.props).not.toHaveProperty("glyph");
+    expect(childAt(table, 1).children[0]?.props).not.toHaveProperty("glyph");
+
+    const serialized = JSON.stringify([...surfaces, borderRun]);
+    expect(serialized).toContain('"glyph":"border"');
+    expect(serialized).toContain('"glyph":"selection"');
   });
 
   it("renders table and editor surfaces at a narrow viewport without overflow failure", () => {

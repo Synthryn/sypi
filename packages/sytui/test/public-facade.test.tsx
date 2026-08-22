@@ -385,7 +385,7 @@ describe("sytui public facade", () => {
         term: "xterm-256color",
       },
       source: createStyledSource(),
-      styleEnvironment: { noColor: false },
+      styleEnvironment: { colorScheme: "light" },
     });
 
     await app.start();
@@ -394,6 +394,106 @@ describe("sytui public facade", () => {
     expect(outputText).toContain("\u001b[0;1m");
     expect(outputText).not.toContain("\u001b[0;1;36;40m");
     await app.close();
+  });
+
+  it("uses one host-derived TERM=dumb environment for source and public rendering", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const source: AppSource<null> = {
+      getSnapshot: () => null,
+      render: () => (
+        <text text="dumb" style={{ paint: { background: "black", foreground: "cyan" } }} />
+      ),
+      subscribe: () => () => undefined,
+      dispose: () => undefined,
+    };
+    const app = createApp({
+      ...appOptions(input, output),
+      environment: {
+        inputIsTTY: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "dumb",
+      },
+      source,
+    });
+
+    await app.start();
+    const outputText = new TextDecoder().decode(Uint8Array.from(output.bytes));
+
+    expect(app.app.styleEnvironment).toEqual({
+      ascii: true,
+      colorDepth: "monochrome",
+      mouse: false,
+      noColor: true,
+    });
+    expect(outputText).not.toContain("\u001b[0;36;40m");
+    await app.close();
+  });
+
+  it("uses a conservative no-color environment when the public path is non-TTY", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const source: AppSource<null> = {
+      getSnapshot: () => null,
+      render: () => <text text="plain" style={{ paint: { foreground: "cyan" } }} />,
+      subscribe: () => () => undefined,
+      dispose: () => undefined,
+    };
+    const app = createApp({
+      ...appOptions(input, output),
+      environment: {
+        inputIsTTY: false,
+        outputIsTTY: false,
+        platform: "linux",
+        rawModeAvailable: false,
+        term: "xterm-256color",
+      },
+      source,
+    });
+
+    await app.start();
+
+    expect(app.app.styleEnvironment).toEqual({
+      ascii: false,
+      colorDepth: "monochrome",
+      mouse: false,
+      noColor: true,
+    });
+    await app.close();
+  });
+
+  it("rejects public style overrides that contradict host evidence", () => {
+    expect(() =>
+      createApp({
+        ...appOptions(new TestInput(), new TestOutput()),
+        environment: {
+          inputIsTTY: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "dumb",
+        },
+        source: createSource(),
+        styleEnvironment: { ascii: false },
+      }),
+    ).toThrowError(expect.objectContaining({ code: "SYTUI_APP_INVALID_STATE" }));
+
+    expect(() =>
+      createApp({
+        ...appOptions(new TestInput(), new TestOutput()),
+        environment: {
+          inputIsTTY: false,
+          outputIsTTY: false,
+          platform: "linux",
+          rawModeAvailable: false,
+          term: "xterm-256color",
+        },
+        source: createSource(),
+        styleEnvironment: { mouse: true },
+      }),
+    ).toThrowError(expect.objectContaining({ code: "SYTUI_APP_INVALID_STATE" }));
   });
 
   it("repaints source updates through the canonical renderer", async () => {
