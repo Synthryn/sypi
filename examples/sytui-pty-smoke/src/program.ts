@@ -39,6 +39,8 @@ interface SmokeReadReceipt {
   readonly events: readonly SmokeReadEvent[];
 }
 
+type SmokeExitMode = "q" | "ctrl-c" | "eof";
+
 /**
  * A deliberately small application used only by the external PTY harness.
  * Every state transition goes through the public source and facade contracts.
@@ -116,7 +118,7 @@ function renderSmokeView(
   });
 }
 
-export async function runSmokeApp(): Promise<void> {
+export async function runSmokeApp(mode: SmokeExitMode = readExitMode()): Promise<void> {
   const source = createSmokeSource();
   let app: SytuiApp<SmokeState> | undefined;
 
@@ -126,7 +128,6 @@ export async function runSmokeApp(): Promise<void> {
   const appOptions = {
     source,
     actions,
-    interrupts: { enabled: false as const },
     onRead: (receipt: SmokeReadReceipt): void => {
       if (!receipt.events.some(isQuitEvent)) return;
       const closeOperation = app?.close();
@@ -144,16 +145,34 @@ export async function runSmokeApp(): Promise<void> {
     render: {
       defaultViewport: INITIAL_VIEWPORT,
     },
+    ...(mode === "eof" ? { rawMode: false } : {}),
   };
   app = createApp(appOptions);
   const receipt = await app.run();
-  if (receipt.outcome !== "closed") {
-    throw new Error(`PTY smoke ended with ${receipt.outcome}`);
+  const expectedOutcome = mode === "eof" ? "eof" : "closed";
+  if (receipt.outcome !== expectedOutcome) {
+    throw new Error(`PTY smoke expected ${expectedOutcome}, ended with ${receipt.outcome}`);
+  }
+  const runningApp = app;
+  if (runningApp === undefined) throw new Error("PTY smoke app was not created");
+  const [firstClose, secondClose] = await Promise.all([runningApp.close(), runningApp.close()]);
+  if (firstClose.outcome !== "closed" || secondClose.outcome !== "closed") {
+    throw new Error("PTY smoke close was not idempotent");
   }
 }
 
 function isQuitEvent(event: SmokeReadEvent): boolean {
   return event.type === "text" ? event.text === "q" : event.type === "key" && event.key === "q";
+}
+
+function readExitMode(): SmokeExitMode {
+  const processLike = globalThis as typeof globalThis & {
+    readonly process?: Readonly<{ readonly argv?: readonly unknown[] }>;
+  };
+  const argument = processLike.process?.argv?.[2];
+  if (argument === "--ctrl-c") return "ctrl-c";
+  if (argument === "--eof") return "eof";
+  return "q";
 }
 
 await runSmokeApp();

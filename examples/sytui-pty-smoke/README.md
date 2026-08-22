@@ -8,9 +8,10 @@ The smoke verifies all of the boundaries that an in-memory stream test cannot:
 
 - a terminal-hosted frame reaches the PTY output;
 - `Enter` reaches a public action binding;
-- a PTY resize reaches the source through the public interaction surface; and
-- `q` closes the app and restores the alternate screen, cursor, and bracketed
-  paste modes.
+- a PTY resize reaches the source through the public interaction surface;
+- `q`, raw Ctrl-C, and canonical-mode EOF all finish the run; and
+- each exit path restores the alternate screen, cursor, mouse, and bracketed
+  paste modes while the app's close operation remains idempotent.
 
 ## Run
 
