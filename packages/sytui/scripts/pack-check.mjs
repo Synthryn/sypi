@@ -289,7 +289,7 @@ function writeConsumer(directory, packageNames, tarballs, target) {
   const customThemeCheck =
     target.manifest.name === "sytui"
       ? `
-const facade = await import("sytui");
+const facade = await import(packageNames[0]);
 const theme = facade.defineTheme({
   id: "packed-facade-theme",
   mode: "dark",
