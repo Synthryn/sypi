@@ -34,6 +34,27 @@ const title = jsx(Text, {
 });
 ```
 
+Styles also accept bounded utility, recipe, variant, and condition fields.
+Every form is lowered by the same core compiler before scene admission, so a
+utility style and its typed equivalent produce the same `CellFrame`:
+
+```ts
+const utilityTitle = jsx(Text, {
+  style: {
+    conditions: ["compact"],
+    recipe: "heading",
+    utilities: "row gap-1 fg-heading bold",
+    variant: { paint: { emphasis: ["underline"] } },
+  },
+  text: "SyTUI",
+});
+```
+
+The style object is a closed contract. Unknown style keys, malformed values,
+and unknown utility tokens are rejected at the JSX boundary instead of being
+silently ignored. Pass `theme` and `styleEnvironment` to `renderElement` when
+the scene needs a non-default theme, ASCII glyphs, or `NO_COLOR` behavior.
+
 ## Packed consumer check
 
 Run `npm run pack:check` to build this package and its local runtime closure,

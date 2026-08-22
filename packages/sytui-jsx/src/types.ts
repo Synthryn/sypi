@@ -1,3 +1,12 @@
+import type { DeclaredStyle, LengthValue } from "@sytui/spec";
+import type {
+  AuthorStyle,
+  StyleAttribute,
+  StyleCompiler,
+  StyleCompileInput,
+  StyleEnvironment,
+} from "@sytui/core";
+
 export type UIKey = string | number | bigint;
 
 export type { StyleEnvironment } from "@sytui/core";
@@ -40,12 +49,16 @@ export interface UILayoutStyle {
   readonly gap?: number;
   readonly padding?: number;
   readonly overflow?: "clip" | "scroll" | "visible";
+  readonly minWidth?: number;
+  readonly minHeight?: number;
 }
 
 export interface UIPaintStyle {
   readonly foreground?: string;
   readonly background?: string;
   readonly emphasis?: readonly ("bold" | "dim" | "inverse" | "italic" | "underline")[];
+  readonly border?: string;
+  readonly truncate?: boolean;
 }
 
 export interface UIInteractionStyle {
@@ -54,10 +67,24 @@ export interface UIInteractionStyle {
   readonly pointerEvents?: "auto" | "none";
 }
 
-export interface UIStyle {
+/** A closed typed patch consumed by the canonical core style compiler. */
+export interface UIStylePatch {
   readonly layout?: UILayoutStyle;
   readonly paint?: UIPaintStyle;
   readonly interaction?: UIInteractionStyle;
+  readonly glyphProfile?: "unicode" | "ascii";
+}
+
+/**
+ * Per-node style authoring. Utility strings are deliberately bounded at the
+ * element boundary and are lowered with recipes, variants, and conditions by
+ * the core compiler; arbitrary style keys are not part of this contract.
+ */
+export interface UIStyle extends UIStylePatch {
+  readonly utilities?: string | readonly string[];
+  readonly recipe?: string;
+  readonly variant?: UIStylePatch;
+  readonly conditions?: readonly string[];
 }
 
 export type UISemanticRole =
@@ -296,4 +323,272 @@ export interface MountOptions {
   readonly sessionGeneration?: bigint;
   readonly maxRequests?: number;
   readonly viewport?: UIViewport;
+}
+
+const STYLE_KEYS = [
+  "conditions",
+  "glyphProfile",
+  "interaction",
+  "layout",
+  "paint",
+  "recipe",
+  "utilities",
+  "variant",
+] as const;
+const STYLE_PATCH_KEYS = ["glyphProfile", "interaction", "layout", "paint"] as const;
+const LAYOUT_KEYS = [
+  "direction",
+  "gap",
+  "height",
+  "minHeight",
+  "minWidth",
+  "overflow",
+  "padding",
+  "width",
+] as const;
+const PAINT_KEYS = ["background", "border", "emphasis", "foreground", "truncate"] as const;
+const INTERACTION_KEYS = ["disabled", "focusable", "pointerEvents"] as const;
+
+/** Lower a closed JSX style object through the core compiler. */
+export function compileUIStyle(
+  value: UIPropValue | undefined,
+  compiler: StyleCompiler,
+  environment?: StyleEnvironment,
+): DeclaredStyle | undefined {
+  const source = optionalRecord(value, "style");
+  if (source === undefined) return undefined;
+  assertKeys(source, STYLE_KEYS, "style");
+  const recipe = optionalString(source.recipe, "style recipe");
+  const variant = optionalRecord(source.variant, "style variant");
+  const utilities = utilityInput(source.utilities);
+  const conditions = stringArray(source.conditions, "style conditions");
+  const input: StyleCompileInput = {
+    ...(recipe === undefined ? {} : { recipe }),
+    ...(variant === undefined
+      ? {}
+      : { componentVariant: authorStylePatch(variant, "style variant") }),
+    ...(utilities === undefined ? {} : { utilities }),
+    ...(conditions === undefined ? {} : { conditions }),
+    style: authorStylePatch(source, "style", true),
+    ...(environment === undefined ? {} : { environment }),
+  };
+  const compiled = compiler.compile(input);
+  if (!compiled.ok) throw new Error("style compilation rejected");
+  return compiled.value.style;
+}
+
+function authorStylePatch(
+  source: Readonly<Record<string, UIPropValue>>,
+  label: string,
+  allowStyleMetadata = false,
+): AuthorStyle {
+  assertKeys(source, allowStyleMetadata ? STYLE_KEYS : STYLE_PATCH_KEYS, label);
+  const layout = optionalRecord(source.layout, `${label} layout`);
+  const paint = optionalRecord(source.paint, `${label} paint`);
+  const interaction = optionalRecord(source.interaction, `${label} interaction`);
+  const glyphProfile = optionalString(source.glyphProfile, `${label} glyph profile`);
+  if (glyphProfile !== undefined && glyphProfile !== "unicode" && glyphProfile !== "ascii") {
+    throw new Error(`${label} glyph profile is unsupported`);
+  }
+  return {
+    ...(layout === undefined ? {} : { layout: authorLayout(layout, label) }),
+    ...(paint === undefined ? {} : { paint: authorPaint(paint, label) }),
+    ...(interaction === undefined ? {} : { interaction: authorInteraction(interaction, label) }),
+    ...(glyphProfile === undefined ? {} : { glyphProfile }),
+  };
+}
+
+function authorLayout(
+  source: Readonly<Record<string, UIPropValue>>,
+  label: string,
+): NonNullable<AuthorStyle["layout"]> {
+  assertKeys(source, LAYOUT_KEYS, `${label} layout`);
+  const direction = optionalString(source.direction, `${label} direction`);
+  if (direction !== undefined && direction !== "column" && direction !== "row") {
+    throw new Error(`${label} direction is unsupported`);
+  }
+  const overflow = optionalString(source.overflow, `${label} overflow`);
+  if (
+    overflow !== undefined &&
+    overflow !== "clip" &&
+    overflow !== "scroll" &&
+    overflow !== "visible"
+  ) {
+    throw new Error(`${label} overflow is unsupported`);
+  }
+  return {
+    ...(direction === undefined ? {} : { direction }),
+    ...(source.width === undefined ? {} : { width: authorLength(source.width, `${label} width`) }),
+    ...(source.height === undefined
+      ? {}
+      : { height: authorLength(source.height, `${label} height`) }),
+    ...(source.gap === undefined ? {} : { gap: requiredNumber(source.gap, `${label} gap`) }),
+    ...(source.padding === undefined
+      ? {}
+      : { padding: requiredNumber(source.padding, `${label} padding`) }),
+    ...(overflow === undefined ? {} : { overflow }),
+    ...(source.minWidth === undefined
+      ? {}
+      : { minWidth: requiredNumber(source.minWidth, `${label} minWidth`) }),
+    ...(source.minHeight === undefined
+      ? {}
+      : { minHeight: requiredNumber(source.minHeight, `${label} minHeight`) }),
+  };
+}
+
+function authorPaint(
+  source: Readonly<Record<string, UIPropValue>>,
+  label: string,
+): NonNullable<AuthorStyle["paint"]> {
+  assertKeys(source, PAINT_KEYS, `${label} paint`);
+  return {
+    ...(source.foreground === undefined
+      ? {}
+      : { foreground: requiredString(source.foreground, `${label} foreground`) }),
+    ...(source.background === undefined
+      ? {}
+      : { background: requiredString(source.background, `${label} background`) }),
+    ...(source.emphasis === undefined
+      ? {}
+      : { emphasis: styleAttributes(source.emphasis, `${label} emphasis`) }),
+    ...(source.border === undefined
+      ? {}
+      : { border: requiredString(source.border, `${label} border`) }),
+    ...(source.truncate === undefined
+      ? {}
+      : { truncate: requiredBoolean(source.truncate, `${label} truncate`) }),
+  };
+}
+
+function authorInteraction(
+  source: Readonly<Record<string, UIPropValue>>,
+  label: string,
+): NonNullable<AuthorStyle["interaction"]> {
+  assertKeys(source, INTERACTION_KEYS, `${label} interaction`);
+  const pointerEvents = optionalString(source.pointerEvents, `${label} pointer events`);
+  if (pointerEvents !== undefined && pointerEvents !== "auto" && pointerEvents !== "none") {
+    throw new Error(`${label} pointer events are unsupported`);
+  }
+  return {
+    ...(source.disabled === undefined
+      ? {}
+      : { disabled: requiredBoolean(source.disabled, `${label} disabled`) }),
+    ...(source.focusable === undefined
+      ? {}
+      : { focusable: requiredBoolean(source.focusable, `${label} focusable`) }),
+    ...(pointerEvents === undefined ? {} : { pointerEvents }),
+  };
+}
+
+function authorLength(value: UIPropValue, label: string): LengthValue {
+  const source = recordValue(value);
+  if (source === null) throw new Error(`${label} must be a bounded length object`);
+  const kind = requiredString(source.kind, `${label} kind`);
+  switch (kind) {
+    case "auto":
+      assertKeys(source, ["kind"], label);
+      return { kind };
+    case "cells":
+      assertKeys(source, ["kind", "value"], label);
+      return { kind, value: requiredNumber(source.value, `${label} cells`) };
+    case "percent":
+      assertKeys(source, ["kind", "basisPoints"], label);
+      return { kind, basisPoints: requiredNumber(source.basisPoints, `${label} basis points`) };
+    case "fraction":
+      assertKeys(source, ["kind", "weight"], label);
+      return { kind, weight: requiredNumber(source.weight, `${label} weight`) };
+    default:
+      throw new Error(`${label} kind is unsupported`);
+  }
+}
+
+function utilityInput(value: UIPropValue | undefined): string | readonly string[] | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value === "string") return value;
+  const values = arrayValue(value);
+  if (values === null) throw new Error("style utilities must be text or text arrays");
+  return Object.freeze(values.map((item, index) => requiredString(item, `style utility ${index}`)));
+}
+
+function stringArray(value: UIPropValue | undefined, label: string): readonly string[] | undefined {
+  if (value === undefined) return undefined;
+  const values = arrayValue(value);
+  if (values === null) throw new Error(`${label} must be a text array`);
+  return Object.freeze(values.map((item, index) => requiredString(item, `${label} ${index}`)));
+}
+
+function styleAttributes(
+  value: UIPropValue | undefined,
+  label: string,
+): readonly StyleAttribute[] | undefined {
+  const values = stringArray(value, label);
+  if (values === undefined) return undefined;
+  const attributes: StyleAttribute[] = [];
+  for (const attribute of values) {
+    if (
+      attribute !== "bold" &&
+      attribute !== "dim" &&
+      attribute !== "inverse" &&
+      attribute !== "italic" &&
+      attribute !== "underline"
+    ) {
+      throw new Error(`${label} contains an unsupported attribute`);
+    }
+    attributes.push(attribute);
+  }
+  return Object.freeze(attributes);
+}
+
+function optionalRecord(
+  value: UIPropValue | undefined,
+  label: string,
+): Readonly<Record<string, UIPropValue>> | undefined {
+  if (value === undefined) return undefined;
+  const source = recordValue(value);
+  if (source === null) throw new Error(`${label} must be a bounded object`);
+  return source;
+}
+
+function assertKeys(
+  source: Readonly<Record<string, UIPropValue>>,
+  allowed: readonly string[],
+  label: string,
+): void {
+  for (const key of Object.keys(source)) {
+    if (!allowed.includes(key)) throw new Error(`${label} contains unknown key ${key}`);
+  }
+}
+
+function optionalString(value: UIPropValue | undefined, label: string): string | undefined {
+  if (value === undefined) return undefined;
+  return requiredString(value, label);
+}
+
+function requiredString(value: UIPropValue | undefined, label: string): string {
+  if (typeof value !== "string") throw new Error(`${label} must be text`);
+  return value;
+}
+
+function requiredBoolean(value: UIPropValue | undefined, label: string): boolean {
+  if (typeof value !== "boolean") throw new Error(`${label} must be boolean`);
+  return value;
+}
+
+function requiredNumber(value: UIPropValue | undefined, label: string): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value)) {
+    throw new Error(`${label} must be a safe integer`);
+  }
+  return value;
+}
+
+function recordValue(value: UIPropValue | undefined): Readonly<Record<string, UIPropValue>> | null {
+  return value !== undefined && isRecord(value) ? value : null;
+}
+
+function arrayValue(value: UIPropValue | undefined): readonly UIPropValue[] | null {
+  return Array.isArray(value) ? value : null;
+}
+
+function isRecord(value: UIPropValue): value is Readonly<Record<string, UIPropValue>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

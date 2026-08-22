@@ -15,9 +15,15 @@ import {
   type SemanticInput,
   type SurfaceRoot,
 } from "@sytui/spec";
-import type { InputCursorSelection } from "@sytui/core";
+import {
+  createStyleCompiler,
+  type InputCursorSelection,
+  type StyleCompiler,
+  type StyleEnvironment,
+  type StyleTheme,
+} from "@sytui/core";
 
-import type { UIElement, UIPropValue } from "./index.ts";
+import { compileUIStyle, type UIElement, type UIPropValue } from "./types.ts";
 
 const MAX_DIMENSION = 32_768;
 const MAX_NODES = 65_536;
@@ -32,6 +38,9 @@ export interface SceneProjectionOptions {
   readonly revision: bigint;
   readonly baseRevision: bigint | null;
   readonly viewport: Readonly<{ readonly columns: number; readonly rows: number }>;
+  /** Optional theme and environment used while lowering JSX style authoring. */
+  readonly theme?: StyleTheme;
+  readonly styleEnvironment?: StyleEnvironment;
 }
 
 export interface ProjectedElement {
@@ -47,6 +56,7 @@ interface NodeDraft {
 
 interface ProjectionState {
   readonly options: SceneProjectionOptions;
+  readonly styleCompiler: StyleCompiler;
   readonly drafts: NodeDraft[];
   readonly usedNodeIds: Set<string>;
   readonly usedActionIds: Set<string>;
@@ -117,6 +127,10 @@ export function projectElementWithMetadata(
     validateOptions(options);
     const state: ProjectionState = {
       options,
+      styleCompiler:
+        options.theme === undefined
+          ? createStyleCompiler()
+          : createStyleCompiler({ theme: options.theme }),
       drafts: [],
       usedNodeIds: new Set<string>(),
       usedActionIds: new Set<string>(),
@@ -212,7 +226,7 @@ function walkElement(element: UIElement, path: string, state: ProjectionState): 
     kind: primitiveKind(element),
     children: Object.freeze([]),
     props,
-    style: declaredStyle(element.props.style),
+    style: declaredStyle(element.props.style, state),
     semantics: semanticInput(element),
     bindings: actionBindings(element, id, state),
     portalTarget:
@@ -427,51 +441,10 @@ function capitalize(value: string): string {
   return `${value.slice(0, 1).toUpperCase()}${value.slice(1)}`;
 }
 
-function declaredStyle(value: UIPropValue | undefined): DeclaredStyle {
-  const source = recordValue(value);
-  if (source === null) return DEFAULT_STYLE;
-  const layout = recordValue(source.layout);
-  const paint = recordValue(source.paint);
-  const interaction = recordValue(source.interaction);
-  return Object.freeze({
-    layout: Object.freeze({
-      direction: layout?.direction === "row" ? "row" : "column",
-      width: lengthValue(layout?.width),
-      height: lengthValue(layout?.height),
-      gap: nonNegativeInteger(layout?.gap) ?? 0,
-      padding: nonNegativeInteger(layout?.padding) ?? 0,
-      overflow: overflowValue(layout?.overflow),
-    }),
-    paint: Object.freeze({
-      foreground: stringValue(paint?.foreground) ?? "default",
-      background: stringValue(paint?.background) ?? "default",
-      emphasis: emphasisValue(paint?.emphasis),
-    }),
-    interaction: Object.freeze({
-      disabled: booleanValue(interaction?.disabled) ?? false,
-      focusable: booleanValue(interaction?.focusable) ?? false,
-      pointerEvents: interaction?.pointerEvents === "none" ? "none" : "auto",
-    }),
-  });
-}
-
-function lengthValue(value: UIPropValue | undefined): DeclaredStyle["layout"]["width"] {
-  const source = recordValue(value);
-  if (source === null) return Object.freeze({ kind: "auto" });
-  const kind = stringValue(source.kind);
-  if (kind === "cells")
-    return Object.freeze({ kind: "cells", value: nonNegativeInteger(source.value) ?? 0 });
-  if (kind === "percent")
-    return Object.freeze({
-      kind: "percent",
-      basisPoints: nonNegativeInteger(source.basisPoints) ?? 0,
-    });
-  if (kind === "fraction")
-    return Object.freeze({
-      kind: "fraction",
-      weight: Math.max(1, nonNegativeInteger(source.weight) ?? 1),
-    });
-  return Object.freeze({ kind: "auto" });
+function declaredStyle(value: UIPropValue | undefined, state: ProjectionState): DeclaredStyle {
+  return (
+    compileUIStyle(value, state.styleCompiler, state.options.styleEnvironment) ?? DEFAULT_STYLE
+  );
 }
 
 function semanticInput(element: UIElement): SemanticInput | null {
@@ -682,32 +655,6 @@ function boundedString(value: UIPropValue, label: string): string {
 
 function layerValue(value: UIPropValue | undefined): "chrome" | "modal" | "popover" | "system" {
   return value === "chrome" || value === "modal" || value === "system" ? value : "popover";
-}
-
-function overflowValue(value: UIPropValue | undefined): "clip" | "scroll" | "visible" {
-  return value === "clip" || value === "scroll" ? value : "visible";
-}
-
-function emphasisValue(
-  value: UIPropValue | undefined,
-): readonly ("bold" | "dim" | "inverse" | "italic" | "underline")[] {
-  const values = arrayValue(value);
-  if (values === null) return Object.freeze([]);
-  const result: ("bold" | "dim" | "inverse" | "italic" | "underline")[] = [];
-  for (const item of values) {
-    const emphasis = stringValue(item);
-    if (
-      (emphasis === "bold" ||
-        emphasis === "dim" ||
-        emphasis === "inverse" ||
-        emphasis === "italic" ||
-        emphasis === "underline") &&
-      !result.includes(emphasis)
-    ) {
-      result.push(emphasis);
-    }
-  }
-  return Object.freeze(result);
 }
 
 function semanticRole(value: string | null): SemanticInput["role"] | null {
