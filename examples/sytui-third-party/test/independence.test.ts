@@ -126,6 +126,13 @@ function requireRegion<Value>(value: Value | undefined): Value {
   return value;
 }
 
+function requireViewport(
+  value: Readonly<{ readonly columns: number; readonly rows: number }> | null,
+): Readonly<{ readonly columns: number; readonly rows: number }> {
+  if (value === null) throw new Error("viewport was not published after resize");
+  return value;
+}
+
 describe("third-party headless example", () => {
   it("keeps keyboard and pointer actions on one command path", () => {
     const library = createHeadlessLibrary();
@@ -197,8 +204,7 @@ describe("third-party headless example", () => {
     output.rows = 10;
     output.emitResize();
     await waitFor(() => terminal.app.interaction.snapshot.viewport?.columns === 40);
-    const viewport = terminal.app.interaction.snapshot.viewport;
-    if (viewport === null) throw new Error("viewport was not published after resize");
+    const viewport = requireViewport(terminal.app.interaction.snapshot.viewport);
     expect(viewport.rows).toBe(10);
     expect(readTypes).toContain("resize");
 
