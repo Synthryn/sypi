@@ -1,15 +1,24 @@
 import type { ReactElement } from "react";
 import { defineComponent, h, type Component } from "vue";
-import type { NormalizedScene } from "@sytui/core";
-import { Input, Overlay, Portal, Text, View, jsx, jsxs, type UIElement } from "@sytui/jsx";
 import {
+  Input,
+  Overlay,
+  Portal,
+  Text,
+  View,
+  jsx,
+  jsxs,
+  renderElement,
+  type UIElement,
+} from "@sytui/jsx";
+import {
+  canonicalizeContractValue,
   contractSuccess,
   type AccessibilitySnapshot,
   type CellFrame,
   type ContractResult,
   type SceneSnapshot,
 } from "@sytui/spec";
-import { deriveSceneArtifacts, normalizeProjectedScene, projectElement } from "@sytui/vue";
 import {
   reactPrimitive,
   type ReactProjectionContext,
@@ -17,7 +26,7 @@ import {
 } from "../../src/index.ts";
 
 export interface EqualityProjection {
-  readonly normalized: NormalizedScene;
+  readonly normalized: Readonly<{ readonly canonicalJson: string }>;
   readonly scene: SceneSnapshot;
   readonly accessibility: AccessibilitySnapshot;
   readonly cellFrame: CellFrame;
@@ -155,26 +164,23 @@ function projectEquality(
   element: UIElement,
   context: ReactProjectionContext,
 ): ContractResult<EqualityProjection> {
-  const scene = projectElement(element, {
+  const rendered = renderElement(element, {
     sessionGeneration: context.sessionGeneration,
     revision: context.revision,
     baseRevision: context.baseRevision,
     viewport: context.viewport,
-  });
-  if (!scene.ok) return scene;
-  const normalized = normalizeProjectedScene(scene.value);
-  if (!normalized.ok) return normalized;
-  const artifacts = deriveSceneArtifacts(scene.value, {
     focusedNodeId: context.focusedNodeId,
-    viewport: context.viewport,
+    styleEnvironment: context.styleEnvironment,
   });
-  if (!artifacts.ok) return artifacts;
+  if (!rendered.ok) return rendered;
+  const normalized = canonicalizeContractValue("SceneSnapshot", rendered.value.scene);
+  if (!normalized.ok) return normalized;
   return contractSuccess(
     Object.freeze({
       normalized: normalized.value,
-      scene: scene.value,
-      accessibility: artifacts.value.accessibility,
-      cellFrame: artifacts.value.cellFrame,
+      scene: rendered.value.scene,
+      accessibility: rendered.value.result.accessibility,
+      cellFrame: rendered.value.cellFrame,
     }),
   );
 }

@@ -10,6 +10,7 @@ import {
 } from "react";
 import { describe, expect, it } from "vitest";
 import { CommandRegistry, FocusManager, type CommandContext } from "@sytui/core";
+import { createActionRegistry } from "@sytui/jsx";
 import { tryMountVue } from "@sytui/vue";
 import {
   reactPrimitive,
@@ -128,6 +129,47 @@ describe("SyTUI React experiment", () => {
 
     expect(mounted.dispose()).toEqual({ ok: true, value: null });
     vue.dispose();
+  });
+
+  it("routes React bindings through the canonical keyboard and pointer actions", async () => {
+    const mounted = requireResult(
+      tryMountReact(reactShell("actions", "sidebar"), { project: equalityProjector }),
+    );
+    const transaction = requireValue(mounted.transaction, "React transaction missing");
+    const node = requireValue(
+      transaction.projected.scene.nodes.find((candidate) => candidate.id === "2"),
+      "action node missing",
+    );
+    const binding = requireValue(node.bindings[0], "action binding missing");
+    const routes: string[] = [];
+    const registry = createActionRegistry();
+    expect(
+      registry.register(binding.commandId, ({ inputRoute }) => {
+        routes.push(inputRoute);
+      }),
+    ).toMatchObject({ ok: true });
+
+    await expect(
+      registry.dispatch(transaction.projected.scene, node.id, {
+        kind: "keyboard",
+        key: "Enter",
+      }),
+    ).resolves.toMatchObject({
+      ok: true,
+      value: { nodeId: "2", commandId: binding.commandId, inputRoute: "keyboard" },
+    });
+    await expect(
+      registry.dispatch(transaction.projected.scene, node.id, {
+        kind: "pointer",
+        gesture: "activate",
+        button: "primary",
+      }),
+    ).resolves.toMatchObject({
+      ok: true,
+      value: { nodeId: "2", commandId: binding.commandId, inputRoute: "pointer" },
+    });
+    expect(routes).toEqual(["keyboard", "pointer"]);
+    mounted.dispose();
   });
 
   it("keeps hooks, context, refs, updates, and cleanup inside the adapter", () => {
