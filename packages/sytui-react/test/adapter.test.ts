@@ -9,7 +9,7 @@ import {
   type SetStateAction,
 } from "react";
 import { describe, expect, it } from "vitest";
-import { CommandRegistry, FocusManager, type CommandContext } from "@sytui/core";
+import { CommandRegistry, FocusManager, renderScene, type CommandContext } from "@sytui/core";
 import { createActionRegistry } from "@sytui/jsx";
 import { tryMountVue } from "@sytui/vue";
 import {
@@ -50,6 +50,11 @@ function requireStructuralResult<Value>(
   result: Readonly<{ readonly ok: boolean; readonly value?: Value }>,
 ): Value {
   if (!result.ok || result.value === undefined) throw new Error("expected a successful result");
+  return result.value;
+}
+
+function requireRenderResult(result: ReturnType<typeof renderScene>) {
+  if (!result.ok) throw new Error(result.error.code);
   return result.value;
 }
 
@@ -129,6 +134,35 @@ describe("SyTUI React experiment", () => {
 
     expect(mounted.dispose()).toEqual({ ok: true, value: null });
     vue.dispose();
+  });
+
+  it("uses the canonical renderer when no custom projector is supplied", () => {
+    const mounted = requireResult(
+      tryMountReact(reactShell("canonical", "sidebar"), {
+        sessionGeneration: 3n,
+        viewport: { columns: 80, rows: 24 },
+        focusedNodeId: 2n,
+      }),
+    );
+    const transaction = requireValue(mounted.transaction, "React transaction missing");
+    const scene = requireValue(transaction.scene, "React canonical scene missing");
+    const canonical = renderScene(scene, {
+      viewport: { columns: 80, rows: 24 },
+      focusedNodeId: 2n,
+    });
+    const canonicalValue = requireRenderResult(canonical);
+    expect(transaction.accessibility).toEqual(canonicalValue.accessibility);
+    expect(transaction.cellFrame).toEqual(canonicalValue.frame);
+    expect(transaction.interaction).toEqual({
+      bindings: canonicalValue.bindings,
+      commandTargets: canonicalValue.commandTargets,
+      focusOrder: canonicalValue.focusOrder,
+      focusScopes: canonicalValue.focusScopes,
+      hitRegions: canonicalValue.hitRegions,
+      parents: canonicalValue.parents,
+      targets: canonicalValue.targets,
+    });
+    mounted.dispose();
   });
 
   it("routes React bindings through the canonical keyboard and pointer actions", async () => {

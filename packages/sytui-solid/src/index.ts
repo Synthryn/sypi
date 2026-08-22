@@ -7,7 +7,14 @@ import {
   type ContractResult,
   type SceneSnapshot,
 } from "@sytui/spec";
-import type { NormalizedScene } from "@sytui/core";
+import type {
+  InputCursorSelection,
+  NormalizedScene,
+  SceneRenderInteraction,
+  StyleEnvironment,
+  StyleTheme,
+  UnicodeProfileId,
+} from "@sytui/core";
 import { renderElement, type UIElement } from "@sytui/jsx";
 import { deriveSceneArtifacts } from "./artifacts.ts";
 import {
@@ -67,7 +74,12 @@ export interface SolidRenderContext {
 export type SolidComponent = (props: SolidProps, context: SolidRenderContext) => SolidHostNode;
 
 export interface SolidMountOptions {
+  readonly inputSelection?: InputCursorSelection | null;
   readonly sessionGeneration?: bigint;
+  readonly styleEnvironment?: StyleEnvironment;
+  readonly theme?: StyleTheme;
+  readonly themeProfileHash?: string;
+  readonly unicodeProfile?: UnicodeProfileId;
   readonly viewport?: SolidViewport;
   readonly focusedNodeId?: bigint | null;
   readonly rootProps?: SolidProps;
@@ -75,9 +87,17 @@ export interface SolidMountOptions {
   readonly projectScene?: SolidSceneProjector;
 }
 
+export interface SolidSceneProjectionOptions extends SceneProjectionOptions {
+  readonly inputSelection?: InputCursorSelection | null;
+  readonly styleEnvironment?: StyleEnvironment;
+  readonly theme?: StyleTheme;
+  readonly themeProfileHash?: string;
+  readonly unicodeProfile?: UnicodeProfileId;
+}
+
 export type SolidSceneProjector = (
   element: UIElement,
-  options: SceneProjectionOptions,
+  options: SolidSceneProjectionOptions,
 ) => ContractResult<SceneSnapshot>;
 
 export interface SolidSceneTransaction {
@@ -86,6 +106,7 @@ export interface SolidSceneTransaction {
   readonly scene: SceneSnapshot;
   readonly accessibility: AccessibilitySnapshot;
   readonly cellFrame: CellFrame;
+  readonly interaction: SceneRenderInteraction;
 }
 
 export type SolidLifecyclePhase = "commit" | "dispose" | "error" | "mount";
@@ -362,27 +383,40 @@ class SolidMount implements SolidMountedApp {
         baseRevision,
         viewport: this.#options.viewport,
         focusedNodeId: this.#options.focusedNodeId,
+        inputSelection: this.#options.inputSelection,
+        styleEnvironment: this.#options.styleEnvironment,
+        theme: this.#options.theme,
+        themeProfileHash: this.#options.themeProfileHash,
+        unicodeProfile: this.#options.unicodeProfile,
       };
       let scene: SceneSnapshot;
       let accessibility: AccessibilitySnapshot;
       let cellFrame: CellFrame;
+      let interaction: SceneRenderInteraction;
       if (this.#options.projectScene === undefined) {
         const rendered = renderElement(element, renderOptions);
         if (!rendered.ok) return this.projectFailure(rendered.error, revision);
         scene = rendered.value.scene;
         accessibility = rendered.value.result.accessibility;
         cellFrame = rendered.value.cellFrame;
+        interaction = rendered.value.interaction;
       } else {
         const projected = this.#options.projectScene(element, renderOptions);
         if (!projected.ok) return this.projectFailure(projected.error, revision);
         scene = projected.value;
         const artifacts = deriveSceneArtifacts(scene, {
           focusedNodeId: this.#options.focusedNodeId,
+          inputSelection: this.#options.inputSelection,
           viewport: this.#options.viewport,
+          styleEnvironment: this.#options.styleEnvironment,
+          theme: this.#options.theme,
+          themeProfileHash: this.#options.themeProfileHash,
+          unicodeProfile: this.#options.unicodeProfile,
         });
         if (!artifacts.ok) return this.projectFailure(artifacts.error, revision);
         accessibility = artifacts.value.accessibility;
         cellFrame = artifacts.value.cellFrame;
+        interaction = artifacts.value.interaction;
       }
       const normalized = normalizeProjectedScene(scene);
       if (!normalized.ok) return this.projectFailure(normalized.error, revision);
@@ -392,6 +426,7 @@ class SolidMount implements SolidMountedApp {
         scene,
         accessibility,
         cellFrame,
+        interaction,
       });
       this.#nextRevision += 1n;
       this.#snapshot = this.makeSnapshot(revision, transaction, null);

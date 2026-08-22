@@ -1,6 +1,24 @@
 import type { ReactNode } from "react";
-import type { ContractError, ContractResult } from "@sytui/spec";
-import type { StyleEnvironment, UIElement } from "@sytui/jsx";
+import type {
+  AccessibilitySnapshot,
+  CellFrame,
+  ContractError,
+  ContractResult,
+  SceneSnapshot,
+} from "@sytui/spec";
+import type {
+  InputCursorSelection,
+  SceneRenderInteraction,
+  StyleEnvironment,
+  StyleTheme,
+  UnicodeProfileId,
+} from "@sytui/core";
+import type { UIElement } from "@sytui/jsx";
+import {
+  canonicalProjector,
+  projectionArtifacts,
+  type ReactCanonicalProjection,
+} from "./canonical.ts";
 import { createReactHostRoot, type ReactHostRootController } from "./renderer.ts";
 
 const DEFAULT_MAX_LISTENERS = 1_024;
@@ -17,13 +35,21 @@ export interface ReactProjectionContext {
   readonly baseRevision: bigint | null;
   readonly viewport: ReactViewport;
   readonly styleEnvironment: StyleEnvironment;
+  readonly theme?: StyleTheme;
+  readonly themeProfileHash?: string;
+  readonly unicodeProfile?: UnicodeProfileId;
+  readonly inputSelection?: InputCursorSelection | null;
   readonly focusedNodeId: bigint | null;
 }
 
 /** Runtime context changes re-project the committed React tree without remounting it. */
 export interface ReactMountContextUpdate {
+  readonly inputSelection?: InputCursorSelection | null;
   readonly viewport?: ReactViewport;
   readonly styleEnvironment?: StyleEnvironment;
+  readonly theme?: StyleTheme;
+  readonly themeProfileHash?: string;
+  readonly unicodeProfile?: UnicodeProfileId;
   readonly focusedNodeId?: bigint | null;
 }
 
@@ -32,11 +58,15 @@ export type ReactSceneProjector<Projected> = (
   context: ReactProjectionContext,
 ) => ContractResult<Projected>;
 
-export interface ReactMountOptions<Projected> {
-  readonly project: ReactSceneProjector<Projected>;
+export interface ReactMountOptions<Projected = ReactCanonicalProjection> {
+  readonly project?: ReactSceneProjector<Projected>;
+  readonly inputSelection?: InputCursorSelection | null;
   readonly sessionGeneration?: bigint;
-  readonly viewport?: ReactViewport;
   readonly styleEnvironment?: StyleEnvironment;
+  readonly theme?: StyleTheme;
+  readonly themeProfileHash?: string;
+  readonly unicodeProfile?: UnicodeProfileId;
+  readonly viewport?: ReactViewport;
   readonly focusedNodeId?: bigint | null;
   readonly maxListeners?: number;
 }
@@ -45,6 +75,10 @@ export interface ReactSceneTransaction<Projected> {
   readonly element: UIElement;
   readonly projected: Projected;
   readonly revision: bigint;
+  readonly scene?: SceneSnapshot;
+  readonly accessibility?: AccessibilitySnapshot;
+  readonly cellFrame?: CellFrame;
+  readonly interaction?: SceneRenderInteraction;
 }
 
 export type ReactLifecyclePhase = "commit" | "dispose" | "error" | "mount";
@@ -104,29 +138,64 @@ export interface ReactMountedRoot<Projected> {
   drainLifecycleTrace(): readonly ReactLifecycleTrace[];
 }
 
+export function tryMountReact(
+  element: ReactNode,
+  options: ReactMountOptions,
+): ReactAdapterResult<ReactMountedRoot<ReactCanonicalProjection>>;
+export function tryMountReact<Projected>(
+  element: ReactNode,
+  options: ReactMountOptions<Projected> & { readonly project: ReactSceneProjector<Projected> },
+): ReactAdapterResult<ReactMountedRoot<Projected>>;
 export function tryMountReact<Projected>(
   element: ReactNode,
   options: ReactMountOptions<Projected>,
-): ReactAdapterResult<ReactMountedRoot<Projected>> {
+): ReactAdapterResult<ReactMountedRoot<Projected> | ReactMountedRoot<ReactCanonicalProjection>> {
+  return tryMountReactInternal(element, options);
+}
+
+function tryMountReactInternal<Projected>(
+  element: ReactNode,
+  options: ReactMountOptions<Projected>,
+): ReactAdapterResult<ReactMountedRoot<Projected> | ReactMountedRoot<ReactCanonicalProjection>> {
   try {
-    return success(new ReactMount(element, options));
+    const project = options.project;
+    if (project === undefined) {
+      const { project: _unused, ...canonicalOptions } = options;
+      void _unused;
+      const mounted = new ReactMount<ReactCanonicalProjection>(
+        element,
+        canonicalOptions,
+        canonicalProjector,
+      );
+      return success(mounted);
+    }
+    return success(new ReactMount<Projected>(element, options, project));
   } catch (cause: unknown) {
     if (cause instanceof ReactAdapterException) return failure(cause.error);
     return failure(renderError("react.mount", cause));
   }
 }
 
+export function mountReact(
+  element: ReactNode,
+  options: ReactMountOptions,
+): ReactMountedRoot<ReactCanonicalProjection>;
+export function mountReact<Projected>(
+  element: ReactNode,
+  options: ReactMountOptions<Projected> & { readonly project: ReactSceneProjector<Projected> },
+): ReactMountedRoot<Projected>;
 export function mountReact<Projected>(
   element: ReactNode,
   options: ReactMountOptions<Projected>,
-): ReactMountedRoot<Projected> {
-  const result = tryMountReact(element, options);
+): ReactMountedRoot<Projected> | ReactMountedRoot<ReactCanonicalProjection> {
+  const result = tryMountReactInternal(element, options);
   if (!result.ok) throw new ReactAdapterException(result.error);
   return result.value;
 }
 
 export { REACT_EXPERIMENT_COMPATIBILITY } from "./compatibility.ts";
 export { reactPrimitive, type ReactPrimitiveProps } from "./primitives.ts";
+export type { ReactCanonicalProjection } from "./canonical.ts";
 export type { ReactPrimitiveHandle, ReactPrimitiveType } from "./renderer.ts";
 
 class ReactMount<Projected> implements ReactMountedRoot<Projected> {
@@ -135,10 +204,15 @@ class ReactMount<Projected> implements ReactMountedRoot<Projected> {
   > &
     ReactMountOptions<Projected>;
   readonly #host: ReactHostRootController;
+  readonly #project: ReactSceneProjector<Projected>;
   readonly #listeners: Array<(snapshot: ReactMountSnapshot<Projected>) => void> = [];
   readonly #trace: ReactLifecycleTrace[] = [];
   #viewport: ReactViewport;
   #styleEnvironment: StyleEnvironment;
+  #theme: StyleTheme | undefined;
+  #themeProfileHash: string | undefined;
+  #unicodeProfile: UnicodeProfileId | undefined;
+  #inputSelection: InputCursorSelection | null | undefined;
   #focusedNodeId: bigint | null;
   #snapshot: ReactMountSnapshot<Projected> = Object.freeze({
     status: "active",
@@ -153,7 +227,11 @@ class ReactMount<Projected> implements ReactMountedRoot<Projected> {
   #pendingCommit = false;
   #publishScheduled = false;
 
-  constructor(element: ReactNode, options: ReactMountOptions<Projected>) {
+  constructor(
+    element: ReactNode,
+    options: ReactMountOptions<Projected>,
+    project: ReactSceneProjector<Projected>,
+  ) {
     this.#options = {
       ...options,
       sessionGeneration: options.sessionGeneration ?? 1n,
@@ -162,8 +240,13 @@ class ReactMount<Projected> implements ReactMountedRoot<Projected> {
     };
     this.#viewport = this.#options.viewport;
     this.#styleEnvironment = normalizeStyleEnvironment(this.#options.styleEnvironment ?? {});
+    this.#theme = this.#options.theme;
+    this.#themeProfileHash = this.#options.themeProfileHash;
+    this.#unicodeProfile = this.#options.unicodeProfile;
+    this.#inputSelection = this.#options.inputSelection;
     this.#focusedNodeId = this.#options.focusedNodeId;
     validateMountOptions(this.#options);
+    this.#project = project;
     this.#host = createReactHostRoot(
       () => this.markHostCommit(),
       (error) => this.captureRenderError(error),
@@ -243,22 +326,37 @@ class ReactMount<Projected> implements ReactMountedRoot<Projected> {
     }
     try {
       if (!isRecord(context)) throw new ReactAdapterException(invalidContextError(context));
-      const viewport = "viewport" in context ? context.viewport : this.#viewport;
+      const update = context as ReactMountContextUpdate;
+      const viewport = "viewport" in update ? update.viewport : this.#viewport;
       if (!isValidViewport(viewport)) {
         throw new ReactAdapterException(invalidContextError(viewport));
       }
       const styleEnvironment =
-        "styleEnvironment" in context ? context.styleEnvironment : this.#styleEnvironment;
+        "styleEnvironment" in update ? update.styleEnvironment : this.#styleEnvironment;
       if (!isValidStyleEnvironment(styleEnvironment)) {
         throw new ReactAdapterException(invalidContextError(styleEnvironment));
       }
       const focusedNodeId =
-        "focusedNodeId" in context ? (context.focusedNodeId ?? null) : this.#focusedNodeId;
+        "focusedNodeId" in update ? (update.focusedNodeId ?? null) : this.#focusedNodeId;
       if (focusedNodeId !== null && typeof focusedNodeId !== "bigint") {
         throw new ReactAdapterException(invalidContextError(focusedNodeId));
       }
+      const theme = "theme" in update ? update.theme : this.#theme;
+      const themeProfileHash =
+        "themeProfileHash" in update ? update.themeProfileHash : this.#themeProfileHash;
+      if (themeProfileHash !== undefined && typeof themeProfileHash !== "string") {
+        throw new ReactAdapterException(invalidContextError(themeProfileHash));
+      }
+      const unicodeProfile =
+        "unicodeProfile" in update ? update.unicodeProfile : this.#unicodeProfile;
+      const inputSelection =
+        "inputSelection" in update ? update.inputSelection : this.#inputSelection;
       this.#viewport = viewport;
       this.#styleEnvironment = normalizeStyleEnvironment(styleEnvironment);
+      this.#theme = theme;
+      this.#themeProfileHash = themeProfileHash;
+      this.#unicodeProfile = unicodeProfile;
+      this.#inputSelection = inputSelection;
       this.#focusedNodeId = focusedNodeId;
       this.#pendingCommit = true;
       this.publishPendingCommit();
@@ -352,20 +450,30 @@ class ReactMount<Projected> implements ReactMountedRoot<Projected> {
     const previousSnapshot = this.#snapshot;
     try {
       const element = this.#host.toElement();
-      const projected = this.#options.project(element, {
+      const projected = this.#project(element, {
         sessionGeneration: this.#options.sessionGeneration,
         revision,
         baseRevision:
           previousSnapshot.transaction === null ? null : previousSnapshot.transaction.revision,
         viewport: this.#viewport,
         styleEnvironment: this.#styleEnvironment,
+        theme: this.#theme,
+        themeProfileHash: this.#themeProfileHash,
+        unicodeProfile: this.#unicodeProfile,
+        inputSelection: this.#inputSelection,
         focusedNodeId: this.#focusedNodeId,
       });
       if (!projected.ok) {
         this.captureProjectionError(projected.error, revision, previousSnapshot);
         return;
       }
-      const transaction = Object.freeze({ element, projected: projected.value, revision });
+      const projection = projectionArtifacts(projected.value);
+      const transaction = Object.freeze({
+        element,
+        projected: projected.value,
+        revision,
+        ...projection,
+      });
       this.#nextRevision += 1n;
       this.#snapshot = this.makeSnapshot(revision, transaction, null);
       this.record("commit", revision, "completed", null);
@@ -505,14 +613,14 @@ class ReactMount<Projected> implements ReactMountedRoot<Projected> {
 }
 
 function validateMountOptions<Projected>(options: ReactMountOptions<Projected>): void {
-  if (typeof options.project !== "function") {
+  if (options.project !== undefined && typeof options.project !== "function") {
     throw new ReactAdapterException(
       adapterError(
         "react-adapter-invalid-input",
         "react.mount.options",
-        ["a semantic scene projector"],
+        ["a semantic scene projector function"],
         [typeof options.project],
-        "provide the SyTUI semantic projector used by the application",
+        "provide a semantic projector function or omit it to use the canonical renderer",
         null,
       ),
     );
@@ -548,6 +656,11 @@ function validateMountOptions<Projected>(options: ReactMountOptions<Projected>):
   ) {
     throw new ReactAdapterException(
       invalidContextError(options.styleEnvironment, "react.mount.options"),
+    );
+  }
+  if (options.themeProfileHash !== undefined && typeof options.themeProfileHash !== "string") {
+    throw new ReactAdapterException(
+      invalidContextError(options.themeProfileHash, "react.mount.options"),
     );
   }
   const maxListeners = options.maxListeners;

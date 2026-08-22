@@ -260,6 +260,15 @@ describe("SyTUI Solid adapter", () => {
 
     expect(artifacts.accessibility).toEqual(canonical.accessibility);
     expect(artifacts.cellFrame).toEqual(canonical.frame);
+    expect(artifacts.interaction).toEqual({
+      bindings: canonical.bindings,
+      commandTargets: canonical.commandTargets,
+      focusOrder: canonical.focusOrder,
+      focusScopes: canonical.focusScopes,
+      hitRegions: canonical.hitRegions,
+      parents: canonical.parents,
+      targets: canonical.targets,
+    });
     expect(artifacts.cellFrame.spans.map((span) => span.text).join("")).toBe("╸╸╸╸");
   });
 

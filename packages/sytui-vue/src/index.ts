@@ -6,7 +6,14 @@ import {
   type ContractResult,
   type SceneSnapshot,
 } from "@sytui/spec";
-import type { NormalizedScene } from "@sytui/core";
+import type {
+  InputCursorSelection,
+  NormalizedScene,
+  SceneRenderInteraction,
+  StyleEnvironment,
+  StyleTheme,
+  UnicodeProfileId,
+} from "@sytui/core";
 import type { UIElement } from "@sytui/jsx";
 import { deriveSceneArtifacts } from "./artifacts.ts";
 import { createVueHostRenderer, type VueHostElement } from "./renderer.ts";
@@ -21,7 +28,12 @@ export interface VueViewport {
 }
 
 export interface VueMountOptions {
+  readonly inputSelection?: InputCursorSelection | null;
   readonly sessionGeneration?: bigint;
+  readonly styleEnvironment?: StyleEnvironment;
+  readonly theme?: StyleTheme;
+  readonly themeProfileHash?: string;
+  readonly unicodeProfile?: UnicodeProfileId;
   readonly viewport?: VueViewport;
   readonly focusedNodeId?: bigint | null;
   readonly rootProps?: Readonly<Record<string, unknown>>;
@@ -29,9 +41,17 @@ export interface VueMountOptions {
   readonly projectScene?: VueSceneProjector;
 }
 
+export interface VueSceneProjectionOptions extends SceneProjectionOptions {
+  readonly inputSelection?: InputCursorSelection | null;
+  readonly styleEnvironment?: StyleEnvironment;
+  readonly theme?: StyleTheme;
+  readonly themeProfileHash?: string;
+  readonly unicodeProfile?: UnicodeProfileId;
+}
+
 export type VueSceneProjector = (
   element: UIElement,
-  options: SceneProjectionOptions,
+  options: VueSceneProjectionOptions,
 ) => ContractResult<SceneSnapshot>;
 
 export interface VueSceneTransaction {
@@ -40,6 +60,7 @@ export interface VueSceneTransaction {
   readonly scene: SceneSnapshot;
   readonly accessibility: AccessibilitySnapshot;
   readonly cellFrame: CellFrame;
+  readonly interaction: SceneRenderInteraction;
 }
 
 export type VueLifecyclePhase = "commit" | "dispose" | "error" | "mount";
@@ -306,13 +327,23 @@ class VueMount implements VueMountedApp {
         revision,
         baseRevision,
         viewport: this.#options.viewport,
+        inputSelection: this.#options.inputSelection,
+        styleEnvironment: this.#options.styleEnvironment,
+        theme: this.#options.theme,
+        themeProfileHash: this.#options.themeProfileHash,
+        unicodeProfile: this.#options.unicodeProfile,
       });
       if (!projection.ok) return this.projectFailure(projection.error, revision);
       const normalized = normalizeProjectedScene(projection.value);
       if (!normalized.ok) return this.projectFailure(normalized.error, revision);
       const artifacts = deriveSceneArtifacts(projection.value, {
         focusedNodeId: this.#options.focusedNodeId,
+        inputSelection: this.#options.inputSelection,
         viewport: this.#options.viewport,
+        styleEnvironment: this.#options.styleEnvironment,
+        theme: this.#options.theme,
+        themeProfileHash: this.#options.themeProfileHash,
+        unicodeProfile: this.#options.unicodeProfile,
       });
       if (!artifacts.ok) return this.projectFailure(artifacts.error, revision);
       const transaction = Object.freeze({
@@ -321,6 +352,7 @@ class VueMount implements VueMountedApp {
         scene: projection.value,
         accessibility: artifacts.value.accessibility,
         cellFrame: artifacts.value.cellFrame,
+        interaction: artifacts.value.interaction,
       });
       this.#nextRevision += 1n;
       this.#snapshot = this.makeSnapshot(revision, transaction, null);
