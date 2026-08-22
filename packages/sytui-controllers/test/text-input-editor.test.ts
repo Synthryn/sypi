@@ -215,4 +215,74 @@ describe("TextInputController editor movement and history", () => {
     command(controller, "input.delete-forward");
     expect(controller.snapshot.value).toBe("b");
   });
+
+  it("exposes grapheme-safe programmatic selection and cursor movement", () => {
+    const controller = new TextInputController({ value: "A😀B\nxy" });
+
+    expect(controller.setSelection(1, "A😀".length)).toMatchObject({
+      ok: true,
+      value: {
+        cursor: "A😀".length,
+        selectionStart: 1,
+        selectionEnd: "A😀".length,
+      },
+    });
+    command(controller, "input.left");
+    expect(controller.snapshot).toMatchObject({
+      cursor: 1,
+      selectionStart: 1,
+      selectionEnd: 1,
+    });
+    expect(controller.setSelection(2, 2)).toMatchObject({
+      ok: false,
+      error: { operation: "input.set-selection" },
+    });
+    expect(controller.setSelection(-1, 0)).toMatchObject({
+      ok: false,
+      error: { operation: "input.set-selection" },
+    });
+  });
+
+  it("provides explicit paste and composition hooks with one undo unit", () => {
+    const controller = new TextInputController({ value: "draft" });
+    expect(controller.setSelection(0, 0)).toMatchObject({ ok: true });
+
+    expect(controller.paste("A\nB")).toMatchObject({ ok: true, value: { value: "A\nBdraft" } });
+    command(controller, "input.undo");
+    expect(controller.snapshot.value).toBe("draft");
+    command(controller, "input.redo");
+    expect(controller.snapshot.value).toBe("A\nBdraft");
+
+    expect(controller.startComposition()).toMatchObject({ ok: true });
+    expect(controller.updateComposition("あ")).toMatchObject({
+      ok: true,
+      value: {
+        composition: { start: "A\nB".length, end: "A\nBあ".length, text: "あ" },
+      },
+    });
+    expect(controller.paste("x")).toMatchObject({
+      ok: false,
+      error: { operation: "input.paste" },
+    });
+    expect(controller.endComposition()).toMatchObject({ ok: true, value: { composition: null } });
+    command(controller, "input.undo");
+    expect(controller.snapshot.value).toBe("A\nBdraft");
+  });
+
+  it("keeps undo history bounded when edits exceed the history limit", () => {
+    const controller = new TextInputController({ maxLength: 2_048 });
+
+    for (let index = 0; index < 600; index += 1) {
+      expect(controller.setValue(String(index))).toMatchObject({ ok: true });
+    }
+
+    let undoCount = 0;
+    while (controller.snapshot.canUndo) {
+      command(controller, "input.undo");
+      undoCount += 1;
+    }
+    expect(undoCount).toBe(512);
+    expect(controller.snapshot.value).toBe("87");
+    expect(controller.snapshot.canRedo).toBe(true);
+  });
 });
