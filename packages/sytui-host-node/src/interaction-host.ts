@@ -45,6 +45,23 @@ import {
   type InputInteractionPublicationLease,
 } from "./interaction-lease.ts";
 import { isPointerTargetAllowed } from "./interaction-pointer-authorization.ts";
+import {
+  applyArtifactRegistries,
+  failClosed,
+  type InputInteractionRegistries,
+} from "./interaction-publication.ts";
+import {
+  isSinglePrintable,
+  normalizedPointerCommandGesture,
+  normalizedPointerGesture,
+  printableKeyEvent,
+} from "./interaction-event-normalization.ts";
+import {
+  createCommandContext,
+  createInteractionReceipt,
+  dispatchInteractionBatch,
+  dispatchInteractionBatchAsync,
+} from "./interaction-dispatch-support.ts";
 export type {
   InputInteractionArtifactLimits,
   InputInteractionArtifactPreparation,
@@ -154,6 +171,20 @@ export class InputInteractionHost {
   #terminalFocused = true;
   #viewport: InputInteractionViewport | null = null;
 
+  readonly #receipt = createInteractionReceipt(() => ({
+    terminalFocused: this.#terminalFocused,
+    viewport: this.#viewport,
+  }));
+
+  get #registries(): InputInteractionRegistries {
+    return {
+      commands: this.#commands,
+      dispatcher: this.#dispatcher,
+      focus: this.#focus,
+      hitTester: this.#hitTester,
+    };
+  }
+
   constructor(options: InputInteractionHostOptions) {
     this.#commands = options.commands;
     this.#dispatcher = options.dispatcher;
@@ -256,12 +287,12 @@ export class InputInteractionHost {
       );
     }
     const previous = this.#artifactSnapshot;
-    const applied = this.applyArtifactRegistries(preparation.artifacts);
+    const applied = applyArtifactRegistries(this.#registries, preparation.artifacts);
     if (!applied.ok) {
       const restored =
         previous === null
-          ? this.failClosed(rootScopeIdFor(preparation.artifacts.focusScopes))
-          : this.applyArtifactRegistries(previous);
+          ? failClosed(this.#registries, rootScopeIdFor(preparation.artifacts.focusScopes))
+          : applyArtifactRegistries(this.#registries, previous);
       if (!restored.ok) {
         this.#artifactSnapshot = null;
         this.#artifactGeneration += 1;
@@ -301,7 +332,7 @@ export class InputInteractionHost {
       case "error":
       case "reply":
       case "signal":
-        return this.receipt(event, "ignored", false, null, null, null);
+        return this.#receipt(event, "ignored", false, null, null, null);
     }
   }
 
@@ -326,22 +357,20 @@ export class InputInteractionHost {
       case "error":
       case "reply":
       case "signal":
-        return this.receipt(event, "ignored", false, null, null, null);
+        return this.#receipt(event, "ignored", false, null, null, null);
     }
   }
 
   dispatchBatch(
     events: readonly InputParserEvent[],
   ): readonly InteractionResult<InputInteractionReceipt>[] {
-    return Object.freeze(events.map((event) => this.dispatch(event)));
+    return dispatchInteractionBatch(events, (event) => this.dispatch(event));
   }
 
   async dispatchBatchAsync(
     events: readonly InputParserEvent[],
   ): Promise<readonly InteractionResult<InputInteractionReceipt>[]> {
-    const results: InteractionResult<InputInteractionReceipt>[] = [];
-    for (const event of events) results.push(await this.dispatchAsync(event));
-    return Object.freeze(results);
+    return dispatchInteractionBatchAsync(events, (event) => this.dispatchAsync(event));
   }
 
   capturePointer(targetId: bigint): InteractionResult<boolean> {
@@ -389,61 +418,6 @@ export class InputInteractionHost {
     return replaced;
   }
 
-  private applyArtifactRegistries(
-    artifacts: InputInteractionArtifactSnapshot,
-  ): InteractionResult<boolean> {
-    try {
-      const commands = this.#commands.replace(artifacts.bindings);
-      if (!commands.ok) return commands;
-      const targets = this.#dispatcher.replaceTargets(artifacts.targets);
-      if (!targets.ok) return targets;
-      const scopes = this.#focus.replaceScopes(artifacts.focusScopes);
-      if (!scopes.ok) return scopes;
-      for (const scope of artifacts.focusScopes) {
-        if (scope.modal !== true || this.#focus.state.modalScopeIds.includes(scope.id)) continue;
-        const pushed = this.#focus.pushModal(scope.id, scope.invokerId);
-        if (!pushed.ok) return pushed;
-      }
-      const hits = this.#hitTester.replace(artifacts.hitRegions);
-      if (!hits.ok) return hits;
-      return success(true);
-    } catch (cause: unknown) {
-      return failure(
-        artifactError(
-          "interaction-target-invalid",
-          "interaction.artifacts.replace",
-          ["registries that accept the complete artifact snapshot"],
-          [cause instanceof Error ? "registry threw an Error" : "registry threw an unknown value"],
-          "repair the interaction artifact boundary before publishing again",
-        ),
-      );
-    }
-  }
-
-  private failClosed(rootScopeId: string): InteractionResult<boolean> {
-    try {
-      const commands = this.#commands.replace([]);
-      if (!commands.ok) return commands;
-      const targets = this.#dispatcher.replaceTargets([]);
-      if (!targets.ok) return targets;
-      const scopes = this.#focus.replaceScopes([{ id: rootScopeId, nodeIds: [] }]);
-      if (!scopes.ok) return scopes;
-      const hits = this.#hitTester.replace([]);
-      if (!hits.ok) return hits;
-      return success(true);
-    } catch (cause: unknown) {
-      return failure(
-        artifactError(
-          "interaction-target-invalid",
-          "interaction.artifacts.fail-closed",
-          ["registries that can be cleared safely"],
-          [cause instanceof Error ? "registry threw an Error" : "registry threw an unknown value"],
-          "recreate the interaction host before accepting input",
-        ),
-      );
-    }
-  }
-
   private dispatchKey(event: InputKeyEvent): InteractionResult<InputInteractionReceipt> {
     const input: Extract<InteractionInput, { readonly kind: "keyboard" }> = {
       kind: "keyboard",
@@ -456,7 +430,7 @@ export class InputInteractionHost {
         },
       ],
     };
-    const outcome = this.#keyboard.dispatch(input, this.context("keyboard"));
+    const outcome = this.#keyboard.dispatch(input, createCommandContext(this.#focus, "keyboard"));
     if (!outcome.ok) return failure(outcome.error);
     if (outcome.value.command !== null) {
       const handler = invokeCommandSync(
@@ -470,19 +444,26 @@ export class InputInteractionHost {
         const escaped = this.#focus.handleEscape();
         if (!escaped.ok) return failure(escaped.error);
         if (escaped.value.handled) {
-          return this.receipt(event, "keyboard", true, outcome.value.targetId, null, outcome.value);
+          return this.#receipt(
+            event,
+            "keyboard",
+            true,
+            outcome.value.targetId,
+            null,
+            outcome.value,
+          );
         }
       }
       if (event.key === "tab" || event.key === "previous") {
         const moved = this.#focus.move(event.key === "tab" ? "next" : "previous");
         if (!moved.ok) return failure(moved.error);
         if (moved.value !== null) {
-          return this.receipt(event, "keyboard", true, moved.value, null, outcome.value);
+          return this.#receipt(event, "keyboard", true, moved.value, null, outcome.value);
         }
       }
       const handler = invokeInputSync("key", this.#onKey, event, this.#onKeyAsync !== undefined);
       if (!handler.ok) return handler;
-      return this.receipt(
+      return this.#receipt(
         event,
         "keyboard",
         handler.value,
@@ -491,7 +472,7 @@ export class InputInteractionHost {
         outcome.value,
       );
     }
-    return this.receipt(
+    return this.#receipt(
       event,
       "keyboard",
       outcome.value.handled,
@@ -515,7 +496,7 @@ export class InputInteractionHost {
         },
       ],
     };
-    const outcome = this.#keyboard.dispatch(input, this.context("keyboard"));
+    const outcome = this.#keyboard.dispatch(input, createCommandContext(this.#focus, "keyboard"));
     if (!outcome.ok) return failure(outcome.error);
     if (outcome.value.command !== null) {
       const handler = await invokeCommandAsync(
@@ -528,19 +509,26 @@ export class InputInteractionHost {
         const escaped = this.#focus.handleEscape();
         if (!escaped.ok) return failure(escaped.error);
         if (escaped.value.handled) {
-          return this.receipt(event, "keyboard", true, outcome.value.targetId, null, outcome.value);
+          return this.#receipt(
+            event,
+            "keyboard",
+            true,
+            outcome.value.targetId,
+            null,
+            outcome.value,
+          );
         }
       }
       if (event.key === "tab" || event.key === "previous") {
         const moved = this.#focus.move(event.key === "tab" ? "next" : "previous");
         if (!moved.ok) return failure(moved.error);
         if (moved.value !== null) {
-          return this.receipt(event, "keyboard", true, moved.value, null, outcome.value);
+          return this.#receipt(event, "keyboard", true, moved.value, null, outcome.value);
         }
       }
       const handler = await invokeInputAsync("key", this.#onKeyAsync ?? this.#onKey, event);
       if (!handler.ok) return handler;
-      return this.receipt(
+      return this.#receipt(
         event,
         "keyboard",
         handler.value,
@@ -549,7 +537,7 @@ export class InputInteractionHost {
         outcome.value,
       );
     }
-    return this.receipt(
+    return this.#receipt(
       event,
       "keyboard",
       outcome.value.handled,
@@ -619,7 +607,7 @@ export class InputInteractionHost {
       );
       if (!handler.ok) return handler;
     }
-    return this.receipt(
+    return this.#receipt(
       event,
       "pointer",
       outcome.value.activated ||
@@ -692,7 +680,7 @@ export class InputInteractionHost {
       );
       if (!handler.ok) return handler;
     }
-    return this.receipt(
+    return this.#receipt(
       event,
       "pointer",
       outcome.value.activated ||
@@ -713,7 +701,7 @@ export class InputInteractionHost {
     if (ownerId === null) return success(null);
     const command = this.#commands.dispatch(
       { kind: "pointer", gesture, button, targetId: ownerId },
-      this.context("pointer"),
+      createCommandContext(this.#focus, "pointer"),
     );
     if (!command.ok && command.error.code === "interaction-command-missing") return success(null);
     return command;
@@ -721,7 +709,7 @@ export class InputInteractionHost {
 
   private dispatchFocus(event: InputFocusEvent): InteractionResult<InputInteractionReceipt> {
     this.#terminalFocused = event.focused;
-    return this.receipt(event, "focus", true, this.#focus.state.focusedNodeId, null, null);
+    return this.#receipt(event, "focus", true, this.#focus.state.focusedNodeId, null, null);
   }
 
   private dispatchResize(event: InputResizeEvent): InteractionResult<InputInteractionReceipt> {
@@ -731,7 +719,7 @@ export class InputInteractionHost {
       return failure(handlerError("resize", cause));
     }
     this.#viewport = Object.freeze({ columns: event.columns, rows: event.rows });
-    return this.receipt(event, "resize", true, this.#focus.state.focusedNodeId, null, null);
+    return this.#receipt(event, "resize", true, this.#focus.state.focusedNodeId, null, null);
   }
 
   private dispatchText(event: InputTextEvent): InteractionResult<InputInteractionReceipt> {
@@ -741,7 +729,7 @@ export class InputInteractionHost {
     }
     const handled = invokeInputSync("text", this.#onText, event, this.#onTextAsync !== undefined);
     if (!handled.ok) return handled;
-    return this.receipt(event, "text", handled.value, this.#focus.state.focusedNodeId, null, null);
+    return this.#receipt(event, "text", handled.value, this.#focus.state.focusedNodeId, null, null);
   }
 
   private async dispatchTextAsync(
@@ -753,7 +741,7 @@ export class InputInteractionHost {
     }
     const handled = await invokeInputAsync("text", this.#onTextAsync ?? this.#onText, event);
     if (!handled.ok) return handled;
-    return this.receipt(event, "text", handled.value, this.#focus.state.focusedNodeId, null, null);
+    return this.#receipt(event, "text", handled.value, this.#focus.state.focusedNodeId, null, null);
   }
 
   private focusedTextInput(): boolean {
@@ -773,7 +761,14 @@ export class InputInteractionHost {
       this.#onPasteAsync !== undefined,
     );
     if (!handled.ok) return handled;
-    return this.receipt(event, "paste", handled.value, this.#focus.state.focusedNodeId, null, null);
+    return this.#receipt(
+      event,
+      "paste",
+      handled.value,
+      this.#focus.state.focusedNodeId,
+      null,
+      null,
+    );
   }
 
   private async dispatchPasteAsync(
@@ -781,71 +776,15 @@ export class InputInteractionHost {
   ): Promise<InteractionResult<InputInteractionReceipt>> {
     const handled = await invokeInputAsync("paste", this.#onPasteAsync ?? this.#onPaste, event);
     if (!handled.ok) return handled;
-    return this.receipt(event, "paste", handled.value, this.#focus.state.focusedNodeId, null, null);
-  }
-
-  private context(inputRoute: "keyboard" | "pointer"): CommandContext {
-    const state = this.#focus.state;
-    return {
-      focusedNodeId: state.focusedNodeId,
-      modalScopeId: state.modalScopeIds.at(-1) ?? null,
-      selectedNodeIds: state.selectedNodeIds,
-      inputRoute,
-    };
-  }
-
-  private receipt(
-    event: InputParserEvent,
-    route: InputInteractionRoute,
-    handled: boolean,
-    targetId: bigint | null,
-    command: CommandInvocation | null,
-    keyboard: KeyboardOutcome | null,
-    pointer: PointerOutcome | null = null,
-  ): InteractionResult<InputInteractionReceipt> {
-    return success(
-      Object.freeze({
-        command,
-        event,
-        handled,
-        keyboard,
-        pointer,
-        route,
-        targetId,
-        terminalFocused: this.#terminalFocused,
-        viewport: this.#viewport,
-      }),
+    return this.#receipt(
+      event,
+      "paste",
+      handled.value,
+      this.#focus.state.focusedNodeId,
+      null,
+      null,
     );
   }
-}
-
-function normalizedPointerGesture(event: InputMouseEvent): "activate" | "context" | "drag" {
-  if (event.action === "move") return "drag";
-  return event.button === "secondary" ? "context" : "activate";
-}
-
-function normalizedPointerCommandGesture(
-  event: InputMouseEvent,
-): "activate" | "context" | "scroll" {
-  if (event.action === "wheel") return "scroll";
-  return event.button === "secondary" ? "context" : "activate";
-}
-
-function isSinglePrintable(text: string): boolean {
-  const codePoints = Array.from(text);
-  const codePoint = codePoints[0]?.codePointAt(0);
-  return (
-    codePoints.length === 1 && codePoint !== undefined && codePoint >= 0x20 && codePoint !== 0x7f
-  );
-}
-
-function printableKeyEvent(event: InputTextEvent): InputKeyEvent {
-  return Object.freeze({
-    type: "key",
-    key: event.text,
-    modifiers: Object.freeze([]),
-    routeGeneration: event.routeGeneration,
-  });
 }
 
 function success<Value>(value: Value): InteractionResult<Value> {
