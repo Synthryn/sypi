@@ -200,7 +200,7 @@ const CONTROLLER_KEY_ALIASES: Readonly<Record<string, string>> = Object.freeze({
   right: "ArrowRight",
 });
 
-const CONTROLLER_EDIT_KEYS: ReadonlySet<string> = new Set([
+const CONTROLLER_EDIT_KEYS: ReadonlySet<string> = new Set<string>([
   "ArrowLeft",
   "ArrowRight",
   "Backspace",

@@ -16,7 +16,13 @@ const root = resolve(import.meta.dirname, "../..");
 
 void test("keeps the public facade in the closed boundary graph", () => {
   assert.equal(Object.keys(PACKAGE_GRAPH).length, 14);
-  assert.deepEqual(PACKAGE_GRAPH.sytui, ["@sytui/host-node", "@sytui/jsx"]);
+  assert.deepEqual(PACKAGE_GRAPH.sytui, [
+    "@sytui/controllers",
+    "@sytui/core",
+    "@sytui/host-node",
+    "@sytui/jsx",
+    "@sytui/ui",
+  ]);
   assert.equal(canonicalPackageName("sytui"), "sytui");
   assert.equal(canonicalPackageName("sytui-host-node"), "@sytui/host-node");
 });

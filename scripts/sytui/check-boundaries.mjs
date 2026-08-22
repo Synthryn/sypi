@@ -7,7 +7,7 @@ import { inspectBoundarySyntax } from "./check-boundary-syntax.mjs";
 const root = resolve(import.meta.dirname, "../..");
 const packageRoot = join(root, "packages");
 export const PACKAGE_GRAPH = Object.freeze({
-  sytui: ["@sytui/host-node", "@sytui/jsx"],
+  sytui: ["@sytui/controllers", "@sytui/core", "@sytui/host-node", "@sytui/jsx", "@sytui/ui"],
   "sytui-controllers": ["@sytui/core", "@sytui/spec"],
   "sytui-core": ["@sytui/spec"],
   "sytui-extension-host": ["@sytui/core", "@sytui/extension-sdk", "@sytui/spec"],
@@ -95,6 +95,7 @@ function checkImports(directory, manifest) {
       const source = readFileSync(file, "utf8");
       for (const match of source.matchAll(SIBLING_IMPORT)) {
         const dependency = match[1];
+        if (dependency === manifest.name) continue;
         if (!declared.has(dependency)) {
           add(
             file,
