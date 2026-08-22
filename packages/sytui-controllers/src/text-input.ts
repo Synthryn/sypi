@@ -239,10 +239,10 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     if (!active.ok) return active;
     return this.compositionUpdate(text, cursor);
   }
-  endComposition(): ControllerResult<TextInputSnapshot> {
+  endComposition(text?: string, cursor?: number): ControllerResult<TextInputSnapshot> {
     const active = this.active("input.composition-end");
     if (!active.ok) return active;
-    return this.composition("composition-end", undefined, undefined);
+    return this.composition("composition-end", text, cursor);
   }
   cancelComposition(): ControllerResult<TextInputSnapshot> {
     const active = this.active("input.composition-cancel");
@@ -573,6 +573,10 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
         invalidInput(`input.${kind}`, "no active composition", "an active composition"),
       );
     }
+    if (kind === "composition-end" && text !== undefined) {
+      const updated = this.compositionUpdate(text, compositionCursor, "input.composition-end");
+      if (!updated.ok) return updated;
+    }
     if (kind === "composition-cancel") {
       this.#composition = null;
       this.#anchor = active.baseAnchor;
@@ -613,8 +617,9 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
   private compositionUpdate(
     text: string,
     cursor = text.length,
+    operation = "input.composition-update",
   ): ControllerResult<TextInputSnapshot> {
-    const validCursor = validateCompositionCursor(text, cursor);
+    const validCursor = validateCompositionCursor(text, cursor, operation);
     if (!validCursor.ok) return validCursor;
     const active = this.#composition;
     if (active === null) {
@@ -626,11 +631,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     const retainedLength = active.start + value.length - active.end;
     if (text.length > this.snapshot.maxLength - retainedLength) {
       return failure(
-        invalidInput(
-          "input.composition-update",
-          String(retainedLength + text.length),
-          "text within maxLength",
-        ),
+        invalidInput(operation, String(retainedLength + text.length), "text within maxLength"),
       );
     }
     const nextValue = `${value.slice(0, active.start)}${text}${value.slice(active.end)}`;

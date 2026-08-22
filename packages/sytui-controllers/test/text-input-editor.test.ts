@@ -239,6 +239,34 @@ describe("TextInputController editor movement and history", () => {
     });
   });
 
+  it("accepts a final IME commit payload when no trailing update arrived", () => {
+    const controller = new TextInputController({ value: "draft" });
+    command(controller, "input.document-home");
+    command(controller, "input.composition-start");
+
+    expect(
+      controller.dispatch({
+        kind: "command",
+        commandId: "input.composition-end",
+        text: "再入力",
+        compositionCursor: 3,
+      }),
+    ).toMatchObject({
+      ok: true,
+      value: {
+        snapshot: {
+          value: "再入力draft",
+          cursor: 3,
+          composition: null,
+          canUndo: true,
+        },
+      },
+    });
+
+    command(controller, "input.undo");
+    expect(controller.snapshot).toMatchObject({ value: "draft", cursor: 0 });
+  });
+
   it("supports explicit line selection aliases", () => {
     const controller = new TextInputController({ value: "first\nsecond" });
     command(controller, "input.document-home");

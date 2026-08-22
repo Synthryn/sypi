@@ -43,7 +43,13 @@ export type TextCommand =
       readonly text: string;
       readonly compositionCursor?: number;
     }>
-  | Readonly<{ readonly kind: CompositionKind; readonly commandId: string }>
+  | Readonly<{
+      readonly kind: "composition-start" | "composition-end";
+      readonly commandId: string;
+      readonly text?: string;
+      readonly compositionCursor?: number;
+    }>
+  | Readonly<{ readonly kind: "composition-cancel"; readonly commandId: string }>
   | Readonly<{
       readonly kind: MovementKind | DeleteKind;
       readonly commandId: string;
@@ -253,11 +259,17 @@ function commandInput(
     kind === "redo" ||
     kind === "select-all" ||
     kind === "clear-selection" ||
-    kind === "composition-start" ||
-    kind === "composition-end" ||
     kind === "composition-cancel"
   ) {
     return success({ kind, commandId: canonicalCommandId(kind) });
+  }
+  if (kind === "composition-start" || kind === "composition-end") {
+    return success({
+      kind,
+      commandId: canonicalCommandId(kind),
+      ...(text === undefined ? {} : { text }),
+      ...(compositionCursor === undefined ? {} : { compositionCursor }),
+    });
   }
   if (kind === "paste" || kind === "composition-update") {
     return failure(invalidInput(commandId, "missing text", "bounded text"));
