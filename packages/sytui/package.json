@@ -10,6 +10,7 @@
   "files": [
     "dist",
     "README.md",
+    "docs",
     "STABILITY.md",
     "LICENSE",
     "THIRD-PARTY-NOTICES"
