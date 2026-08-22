@@ -1,4 +1,4 @@
-import { type JsonObject, type JsonValue } from "@sytui/spec";
+import { SYTUI_CORE_REVISION, type JsonObject, type JsonValue } from "@sytui/spec";
 
 import type { CommittedScene } from "./index.ts";
 import {
@@ -310,7 +310,7 @@ export function retainedFailure(
       retryability,
       terminalOutcome: outcome,
       contractId: "sytui.core",
-      contractRevision: "0.2",
+      contractRevision: SYTUI_CORE_REVISION,
       generation: state.sessionGeneration,
       redacted: true,
       expected: Object.freeze([expected]),

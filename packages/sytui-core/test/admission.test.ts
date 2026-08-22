@@ -1,5 +1,5 @@
 import canonicalValues from "../../../spec/sytui/canonical-values.json" with { type: "json" };
-import type { ContractError, ContractResult } from "@sytui/spec";
+import { SYTUI_CORE_REVISION, type ContractError, type ContractResult } from "@sytui/spec";
 import { describe, expect, it } from "vitest";
 
 import { createSemanticHost } from "../src/index.ts";
@@ -120,6 +120,25 @@ function requireSuccess<Value>(result: ContractResult<Value>): Value {
 }
 
 describe("SyTUI semantic admission", () => {
+  it("accepts the current core revision and rejects a stale scene revision", () => {
+    expect(baseScene.spec).toEqual({
+      contractId: "sytui.core",
+      revision: SYTUI_CORE_REVISION,
+    });
+    const accepted = requireSuccess(createSemanticHost(1n).replaceScene(baseScene));
+    expect(accepted.value).toMatchObject({
+      spec: { contractId: "sytui.core", revision: SYTUI_CORE_REVISION },
+    });
+
+    const stale = { ...baseScene, spec: { contractId: "sytui.core", revision: "0.2" } };
+    const error = requireError(createSemanticHost(1n).replaceScene(stale));
+    expect(error).toMatchObject({
+      code: "SYTUI_SCHEMA_VALIDATION_FAILED",
+      contractId: "sytui.core",
+      contractRevision: SYTUI_CORE_REVISION,
+    });
+  });
+
   it("commits one immutable revision and advances the invalidation epoch", () => {
     const host = createSemanticHost(1n);
     const committed = requireSuccess(host.replaceScene(baseScene));

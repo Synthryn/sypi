@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { CommandRegistry, renderScene, type CommandContext } from "../src/index.ts";
-import type { SceneSnapshot } from "@sytui/spec";
+import { SYTUI_CORE_REVISION, type SceneSnapshot } from "@sytui/spec";
 
 function requireRender(result: ReturnType<typeof renderScene>) {
   if (!result.ok) throw new Error(result.error.code);
@@ -76,7 +76,7 @@ const scene: SceneSnapshot = {
   revision: "3",
   roots: [{ nodeId: "1", surfaceId: "1" }],
   sessionGeneration: "7",
-  spec: { contractId: "sytui.core", revision: "0.2" },
+  spec: { contractId: "sytui.core", revision: SYTUI_CORE_REVISION },
   surfaces: [{ columns: 20, id: "1", kind: "fullscreen", ownership: "entire-viewport", rows: 4 }],
 };
 

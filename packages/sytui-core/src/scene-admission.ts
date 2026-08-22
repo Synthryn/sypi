@@ -3,6 +3,7 @@ import {
   contractErrorContext,
   contractFailure,
   contractSuccess,
+  SYTUI_CORE_REVISION,
   validateContractValue,
   type ContractResult,
   type JsonObject,
@@ -166,7 +167,10 @@ function invalidSceneShape(received: string): ContractResult<never> {
     expected: ["unique scene ID scopes after closed-schema validation"],
     received: [received],
     remedy: "send one complete scene with unique surface, node, and action IDs",
-    context: contractErrorContext({ contractId: "sytui.core", contractRevision: "0.2" }),
+    context: contractErrorContext({
+      contractId: "sytui.core",
+      contractRevision: SYTUI_CORE_REVISION,
+    }),
   });
 }
 
@@ -187,7 +191,7 @@ function isAdmittedSceneValue(value: JsonValue): value is JsonObject & SceneSnap
   const spec = asObject(value.spec);
   return (
     spec?.contractId === "sytui.core" &&
-    spec.revision === "0.2" &&
+    spec.revision === SYTUI_CORE_REVISION &&
     typeof value.sessionGeneration === "string" &&
     (value.baseRevision === null || typeof value.baseRevision === "string") &&
     typeof value.revision === "string" &&

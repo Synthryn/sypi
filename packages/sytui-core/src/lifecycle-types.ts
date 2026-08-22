@@ -1,4 +1,4 @@
-import type { ContractError, JsonValue } from "@sytui/spec";
+import type { ContractError, JsonValue, SYTUI_CORE_REVISION } from "@sytui/spec";
 
 export const DEFAULT_RETAINED_QUEUE_CAPACITY = 64;
 export const MAX_RETAINED_QUEUE_CAPACITY = 4096;
@@ -224,7 +224,7 @@ export interface RetainedHostError {
   readonly retryability: "after-correction" | "bounded" | "never";
   readonly terminalOutcome: "cancelled" | "desynchronized" | "failed" | "rejected";
   readonly contractId: "sytui.core";
-  readonly contractRevision: "0.2";
+  readonly contractRevision: typeof SYTUI_CORE_REVISION;
   readonly generation: string;
   readonly redacted: true;
   readonly expected: readonly string[];

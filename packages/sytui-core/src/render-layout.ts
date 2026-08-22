@@ -1,4 +1,5 @@
 import {
+  SYTUI_CORE_REVISION,
   contractErrorContext,
   contractFailure,
   contractSuccess,
@@ -123,7 +124,10 @@ export function solveSceneLayout(
     expected: ["a scene that converges to a bounded layout"],
     received: ["layout did not converge"],
     remedy: "reduce the scene text or viewport dimensions and retry",
-    context: contractErrorContext({ contractId: "sytui.core", contractRevision: "0.2" }),
+    context: contractErrorContext({
+      contractId: "sytui.core",
+      contractRevision: SYTUI_CORE_REVISION,
+    }),
   });
 }
 

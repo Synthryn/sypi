@@ -1,4 +1,5 @@
 import {
+  SYTUI_CORE_REVISION,
   contractErrorContext,
   contractFailure,
   type ContractError,
@@ -198,7 +199,7 @@ function admissionFailure(
     remedy,
     context: contractErrorContext({
       contractId: "sytui.core",
-      contractRevision: "0.2",
+      contractRevision: SYTUI_CORE_REVISION,
     }),
   });
 }

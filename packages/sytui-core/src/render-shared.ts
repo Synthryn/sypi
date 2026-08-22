@@ -1,4 +1,5 @@
 import {
+  SYTUI_CORE_REVISION,
   contractErrorContext,
   contractFailure,
   type ContractResult,
@@ -32,6 +33,9 @@ export function renderFailure(cause: unknown): ContractResult<never> {
     expected: ["a complete scene that can be laid out and composed into a CellFrame"],
     received: [cause instanceof Error ? `<${cause.name}>` : "<unknown>"],
     remedy: "repair the scene layout, text, and viewport values and retry",
-    context: contractErrorContext({ contractId: "sytui.core", contractRevision: "0.2" }),
+    context: contractErrorContext({
+      contractId: "sytui.core",
+      contractRevision: SYTUI_CORE_REVISION,
+    }),
   });
 }

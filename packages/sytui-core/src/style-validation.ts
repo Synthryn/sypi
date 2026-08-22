@@ -1,4 +1,5 @@
 import {
+  SYTUI_CORE_REVISION,
   contractErrorContext,
   contractFailure,
   type ContractResult,
@@ -278,7 +279,10 @@ export function styleFailure(cause: unknown): ContractResult<never> {
       expected: [cause.expected],
       received: [cause.received],
       remedy: cause.remedy,
-      context: contractErrorContext({ contractId: "sytui.core", contractRevision: "0.2" }),
+      context: contractErrorContext({
+        contractId: "sytui.core",
+        contractRevision: SYTUI_CORE_REVISION,
+      }),
     });
   }
   return contractFailure({
@@ -288,6 +292,9 @@ export function styleFailure(cause: unknown): ContractResult<never> {
     expected: ["a valid immutable style compilation"],
     received: [cause instanceof Error ? `<${cause.name}>` : "<unknown>"],
     remedy: "repair the complete style input and retry",
-    context: contractErrorContext({ contractId: "sytui.core", contractRevision: "0.2" }),
+    context: contractErrorContext({
+      contractId: "sytui.core",
+      contractRevision: SYTUI_CORE_REVISION,
+    }),
   });
 }

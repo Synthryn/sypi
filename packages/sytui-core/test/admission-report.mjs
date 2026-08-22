@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 
 import canonicalValues from "../../../spec/sytui/canonical-values.json" with { type: "json" };
+import { SYTUI_CORE_REVISION } from "@sytui/spec";
 
 import { createSemanticHost } from "../src/index.ts";
 
@@ -96,7 +97,7 @@ writeFileSync(
     {
       schemaVersion: 1,
       ticket: "P1-01",
-      contractRevision: "sytui.core:0.2",
+      contractRevision: `sytui.core:${SYTUI_CORE_REVISION}`,
       fixtureSha256: sha256(JSON.stringify(baseScene)),
       total: cases.length,
       accepted: accepted.length,

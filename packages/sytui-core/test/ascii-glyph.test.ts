@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { SceneSnapshot } from "@sytui/spec";
+import { SYTUI_CORE_REVISION, type SceneSnapshot } from "@sytui/spec";
 
 import { DEFAULT_THEME, renderScene, type StyleTheme } from "../src/index.ts";
 
@@ -56,7 +56,7 @@ function scene(text: string, glyph?: string): SceneSnapshot {
     revision: "1",
     roots: [{ nodeId: "10", surfaceId: "1" }],
     sessionGeneration: "1",
-    spec: { contractId: "sytui.core", revision: "0.2" },
+    spec: { contractId: "sytui.core", revision: SYTUI_CORE_REVISION },
     surfaces: [{ columns: 20, id: "1", kind: "fullscreen", ownership: "entire-viewport", rows: 2 }],
   };
 }

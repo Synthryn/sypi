@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { SYTUI_CORE_REVISION } from "@sytui/spec";
 import { fixed, flex, percent, solveLayout } from "../src/index.ts";
 
 const outputDirectory = readOutputDirectory(process.argv.slice(2));
@@ -125,7 +126,7 @@ writeFileSync(
   `${JSON.stringify(
     {
       algorithm: "exact-rational-cumulative-half-even-v0",
-      contractRevision: "sytui.core:0.2",
+      contractRevision: `sytui.core:${SYTUI_CORE_REVISION}`,
       passed: records.length,
       schemaVersion: 1,
       ticket: "P1-03",

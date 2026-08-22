@@ -1,4 +1,5 @@
 import {
+  SYTUI_CORE_REVISION,
   contractErrorContext,
   contractFailure,
   contractSuccess,
@@ -89,7 +90,7 @@ export function solveLayout(request: LayoutRequest): ContractResult<LayoutResult
         remedy: cause.remedy,
         context: contractErrorContext({
           contractId: "sytui.core",
-          contractRevision: "0.2",
+          contractRevision: SYTUI_CORE_REVISION,
         }),
       });
     }
@@ -102,7 +103,7 @@ export function solveLayout(request: LayoutRequest): ContractResult<LayoutResult
       remedy: "repair the layout request and retry",
       context: contractErrorContext({
         contractId: "sytui.core",
-        contractRevision: "0.2",
+        contractRevision: SYTUI_CORE_REVISION,
       }),
     });
   }

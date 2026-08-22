@@ -1,4 +1,4 @@
-import { type redactedCauseMetadata } from "@sytui/spec";
+import { SYTUI_CORE_REVISION, type redactedCauseMetadata } from "@sytui/spec";
 
 import {
   type MemoryHostError,
@@ -32,7 +32,7 @@ export function memoryFailure(
     retryability: "after-correction",
     terminalOutcome,
     contractId: "sytui.core",
-    contractRevision: "0.2",
+    contractRevision: SYTUI_CORE_REVISION,
     instanceId: null,
     generation: null,
     correlationId: null,

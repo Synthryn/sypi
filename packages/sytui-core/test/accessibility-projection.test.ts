@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { renderScene, type SceneRenderResult } from "../src/index.ts";
-import type { SceneSnapshot } from "@sytui/spec";
+import { SYTUI_CORE_REVISION, type SceneSnapshot } from "@sytui/spec";
 
 const layout = Object.freeze({
   direction: "column" as const,
@@ -79,7 +79,7 @@ function scene(
     revision,
     roots: [{ nodeId: "1", surfaceId: "1" }],
     sessionGeneration: "1",
-    spec: { contractId: "sytui.core", revision: "0.2" },
+    spec: { contractId: "sytui.core", revision: SYTUI_CORE_REVISION },
     surfaces: [{ columns: 20, id: "1", kind: "fullscreen", ownership: "entire-viewport", rows: 4 }],
   };
 }

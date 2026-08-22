@@ -8,7 +8,7 @@ import {
   type SceneRenderOptions,
   type SceneRenderResult,
 } from "../src/index.ts";
-import type { SceneSnapshot } from "@sytui/spec";
+import { SYTUI_CORE_REVISION, type SceneSnapshot } from "@sytui/spec";
 
 const baseLayout = {
   direction: "column" as const,
@@ -116,7 +116,7 @@ const scene: SceneSnapshot = {
   revision: "2",
   roots: [{ nodeId: "10", surfaceId: "1" }],
   sessionGeneration: "1",
-  spec: { contractId: "sytui.core", revision: "0.2" },
+  spec: { contractId: "sytui.core", revision: SYTUI_CORE_REVISION },
   surfaces: [{ columns: 120, id: "1", kind: "fullscreen", ownership: "entire-viewport", rows: 40 }],
 };
 
@@ -509,7 +509,7 @@ function withNestedButton(): SceneSnapshot {
     revision: "2",
     roots: [{ nodeId: "10", surfaceId: "1" }],
     sessionGeneration: "1",
-    spec: { contractId: "sytui.core", revision: "0.2" },
+    spec: { contractId: "sytui.core", revision: SYTUI_CORE_REVISION },
     surfaces: [{ columns: 20, id: "1", kind: "fullscreen", ownership: "entire-viewport", rows: 4 }],
   };
 }
@@ -594,7 +594,7 @@ function nestedColumnPanels(): SceneSnapshot {
     revision: "1",
     roots: [{ nodeId: "100", surfaceId: "1" }],
     sessionGeneration: "1",
-    spec: { contractId: "sytui.core", revision: "0.2" },
+    spec: { contractId: "sytui.core", revision: SYTUI_CORE_REVISION },
     surfaces: [{ columns: 40, id: "1", kind: "fullscreen", ownership: "entire-viewport", rows: 6 }],
   };
 }
@@ -1131,9 +1131,16 @@ describe("SyTUI scene render pipeline", () => {
     const invalidScene = structuredClone(scene);
     Object.defineProperty(invalidScene, "spec", {
       enumerable: true,
-      value: { contractId: "sytui.core", revision: "0.3" },
+      value: { contractId: "sytui.core", revision: "0.2" },
     });
     const result = renderScene(invalidScene, { viewport: { columns: 20, rows: 4 } });
-    expect(result).toMatchObject({ ok: false, error: { code: "SYTUI_SCHEMA_VALIDATION_FAILED" } });
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        code: "SYTUI_SCHEMA_VALIDATION_FAILED",
+        contractId: "sytui.core",
+        contractRevision: SYTUI_CORE_REVISION,
+      },
+    });
   });
 });

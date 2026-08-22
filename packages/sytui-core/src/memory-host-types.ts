@@ -1,4 +1,4 @@
-import { type ContractError, type redactedCauseMetadata } from "@sytui/spec";
+import type { ContractError, SYTUI_CORE_REVISION, redactedCauseMetadata } from "@sytui/spec";
 
 import type { MemoryTerminal } from "./memory-terminal.ts";
 import type { CommittedScene } from "./semantic-host.ts";
@@ -120,7 +120,7 @@ export interface MemoryHostError {
   readonly retryability: "after-correction" | "bounded" | "never";
   readonly terminalOutcome: "cancelled" | "desynchronized" | "failed" | "rejected";
   readonly contractId: "sytui.core" | null;
-  readonly contractRevision: "0.2" | null;
+  readonly contractRevision: typeof SYTUI_CORE_REVISION | null;
   readonly instanceId: string | null;
   readonly generation: string | null;
   readonly correlationId: string | null;
