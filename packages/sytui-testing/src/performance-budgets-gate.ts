@@ -19,7 +19,7 @@ export class NamedPerformanceFailure extends Error {
 type NamedPerformanceThresholdField = keyof NamedPerformanceThreshold;
 
 const NAMED_PERFORMANCE_THRESHOLD_FIELDS: readonly NamedPerformanceThresholdField[] = Object.freeze(
-  ["p95Micros", "rssBytes", "queuePeak", "idleFrames"],
+  ["p95Micros", "cpuP95Micros", "cpuMicros", "rssBytes", "queuePeak", "idleFrames"],
 );
 
 export function normalizeNamedPerformanceThresholds(
@@ -142,6 +142,15 @@ export function namedPerformanceGateBlockReason(
   if (!sampleResources) return "process resource sampling is required for a dedicated gate";
   if (samples < MIN_TIMING_SAMPLES) {
     return `dedicated gates require at least ${MIN_TIMING_SAMPLES} timing samples`;
+  }
+  if (options.enforceThresholds === true && options.requiredWorkloads !== undefined) {
+    if (options.workloads !== undefined) {
+      for (const workload of options.requiredWorkloads) {
+        if (!options.workloads.includes(workload)) {
+          return `dedicated gate is missing required workload ${workload}`;
+        }
+      }
+    }
   }
   return null;
 }

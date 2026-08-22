@@ -28,9 +28,12 @@ import { runRenderBudgetDiagnostics } from "./render-budgets.ts";
 export { NamedPerformanceFailure } from "./performance-budgets-gate.ts";
 
 export const NAMED_PERFORMANCE_WORKLOADS = Object.freeze([
-  "idle",
+  "no-op",
   "one-cell",
+  "markdown-stream",
   "editor",
+  "virtualized-10k",
+  "idle",
   "stream",
   "parser-flood",
   "partial-writer",
@@ -40,6 +43,8 @@ export type NamedPerformanceWorkload = (typeof NAMED_PERFORMANCE_WORKLOADS)[numb
 
 export interface NamedPerformanceThreshold {
   readonly p95Micros?: number;
+  readonly cpuP95Micros?: number;
+  readonly cpuMicros?: number;
   readonly rssBytes?: number;
   readonly queuePeak?: number;
   readonly idleFrames?: number;
@@ -65,13 +70,64 @@ export interface NamedPerformanceDedicatedEvidence {
 export const NAMED_PERFORMANCE_THRESHOLDS: Readonly<
   Record<NamedPerformanceWorkload, NamedPerformanceThreshold>
 > = Object.freeze({
-  editor: Object.freeze({ p95Micros: 8_000, rssBytes: 256 * 1024 * 1024 }),
-  idle: Object.freeze({ idleFrames: 0, p95Micros: 500, queuePeak: 0, rssBytes: 256 * 1024 * 1024 }),
-  "one-cell": Object.freeze({ p95Micros: 4_000, queuePeak: 0, rssBytes: 256 * 1024 * 1024 }),
+  "no-op": Object.freeze({
+    cpuP95Micros: 10_000,
+    idleFrames: 0,
+    p95Micros: 4_000,
+    queuePeak: 0,
+    rssBytes: 256 * 1024 * 1024,
+  }),
+  "one-cell": Object.freeze({
+    cpuP95Micros: 8_000,
+    p95Micros: 4_000,
+    queuePeak: 0,
+    rssBytes: 256 * 1024 * 1024,
+  }),
+  "markdown-stream": Object.freeze({
+    cpuP95Micros: 100_000,
+    p95Micros: 100_000,
+    queuePeak: 0,
+    rssBytes: 256 * 1024 * 1024,
+  }),
+  editor: Object.freeze({
+    cpuP95Micros: 33_000,
+    idleFrames: 0,
+    p95Micros: 8_000,
+    queuePeak: 0,
+    rssBytes: 256 * 1024 * 1024,
+  }),
+  "virtualized-10k": Object.freeze({
+    cpuP95Micros: 500_000,
+    p95Micros: 500_000,
+    queuePeak: 0,
+    rssBytes: 256 * 1024 * 1024,
+  }),
+  idle: Object.freeze({
+    cpuP95Micros: 10_000,
+    idleFrames: 0,
+    p95Micros: 500,
+    queuePeak: 0,
+    rssBytes: 256 * 1024 * 1024,
+  }),
+  stream: Object.freeze({
+    cpuP95Micros: 33_000,
+    p95Micros: 33_000,
+    queuePeak: 0,
+    rssBytes: 256 * 1024 * 1024,
+  }),
   "parser-flood": Object.freeze({ p95Micros: 33_000, rssBytes: 256 * 1024 * 1024 }),
   "partial-writer": Object.freeze({ p95Micros: 33_000, queuePeak: 2, rssBytes: 256 * 1024 * 1024 }),
-  stream: Object.freeze({ p95Micros: 33_000, rssBytes: 256 * 1024 * 1024 }),
 });
+
+export const DEDICATED_PERFORMANCE_WORKLOADS = Object.freeze([
+  "no-op",
+  "one-cell",
+  "markdown-stream",
+  "editor",
+  "virtualized-10k",
+] as const);
+
+export type DedicatedPerformanceWorkload = (typeof DEDICATED_PERFORMANCE_WORKLOADS)[number];
 
 export interface NamedPerformanceMetrics {
   readonly operations: number;
@@ -109,6 +165,8 @@ export interface NamedPerformanceOptions {
   readonly nowMicros?: () => number;
   /** Process CPU/RSS are sampled for diagnostics and dedicated gates. */
   readonly sampleResources?: boolean;
+  /** Required matrix for a release-style gate; diagnostics may select a subset. */
+  readonly requiredWorkloads?: readonly NamedPerformanceWorkload[];
 }
 
 export interface NamedPerformanceMeasurement {
@@ -119,6 +177,8 @@ export interface NamedPerformanceMeasurement {
   readonly p95Micros: number;
   readonly p99Micros: number;
   readonly maxMicros: number;
+  readonly cpuSamplesMicros: readonly number[];
+  readonly cpuP95Micros: number;
   readonly cpuMicros: number;
   readonly rssBytes: number;
   readonly queuePeak: number;
@@ -179,6 +239,7 @@ export async function runNamedPerformanceBenchmarks(
   options: NamedPerformanceOptions = {},
 ): Promise<NamedPerformanceReport> {
   const workloads = normalizeWorkloads(options.workloads);
+  validateRequiredWorkloads(workloads, options.requiredWorkloads);
   const evidence = resolveNamedPerformanceEvidence(options.dedicatedEvidence);
   const samples = boundedCount(
     options.samples ?? (evidence.environment === null ? 3 : MIN_TIMING_SAMPLES),
@@ -273,6 +334,7 @@ async function measureWorkload(
     await runWorkload(workloadId, runner, nowMicros);
   }
   const samplesMicros: number[] = [];
+  const cpuSamplesMicros: number[] = [];
   let cpuMicros = 0;
   let rssBytes = 0;
   let queuePeak = 0;
@@ -303,14 +365,22 @@ async function measureWorkload(
     }
     if (sampleResources) {
       const afterCpu = beforeCpu === undefined ? null : process.cpuUsage(beforeCpu);
-      if (afterCpu !== null) cpuMicros += afterCpu.user + afterCpu.system;
+      if (afterCpu !== null) {
+        const sampleCpu = afterCpu.user + afterCpu.system;
+        cpuMicros += sampleCpu;
+        cpuSamplesMicros.push(sampleCpu);
+      }
       rssBytes = Math.max(rssBytes, beforeRss, process.memoryUsage().rss);
     }
   }
   if (metrics === undefined) throw new NamedPerformanceFailure(`${workloadId} had no samples`);
   const samplesValue = Object.freeze(samplesMicros);
+  const cpuSamplesValue = Object.freeze(cpuSamplesMicros);
+  const cpuP95Micros = sampleResources ? percentile(cpuSamplesValue, 0.95) : 0;
   return Object.freeze({
     correctnessHash: correctnessHash ?? hashJson(null),
+    cpuSamplesMicros: cpuSamplesValue,
+    cpuP95Micros,
     cpuMicros,
     maxMicros: percentile(samplesValue, 1),
     metrics: Object.freeze(metrics),
@@ -323,6 +393,8 @@ async function measureWorkload(
     threshold,
     thresholdOutcome: thresholdOutcome(
       threshold,
+      cpuP95Micros,
+      cpuMicros,
       percentile(samplesValue, 0.95),
       queuePeak,
       metrics,
@@ -358,6 +430,12 @@ async function runNamedWorkload(
   nowMicros: PerformanceClock,
 ): Promise<NamedPerformanceExecution> {
   switch (workloadId) {
+    case "no-op":
+      return runRenderWorkload("no-op", nowMicros, "no-op-public-renderer");
+    case "markdown-stream":
+      return runStream();
+    case "virtualized-10k":
+      return runRenderWorkload("rows-10k", nowMicros, "10k-rows-public-virtual-list");
     case "idle":
       return runIdle();
     case "one-cell":
@@ -373,6 +451,38 @@ async function runNamedWorkload(
   }
 }
 
+function runRenderWorkload(
+  workloadId: "no-op" | "rows-10k" | "one-cell",
+  nowMicros: PerformanceClock,
+  variant: string,
+): NamedPerformanceExecution {
+  const report = runRenderBudgetDiagnostics({
+    nowMicros,
+    samples: 1,
+    warmup: 0,
+    workloads: [workloadId],
+  });
+  const measurement = report.measurements[0];
+  if (measurement === undefined) {
+    throw new NamedPerformanceFailure(`${workloadId} had no render result`);
+  }
+  return {
+    correctness: {
+      coverage: measurement.coverage,
+      renderHash: measurement.correctnessHash,
+    },
+    metrics: {
+      bytes: 0,
+      frameCells: measurement.metrics?.frameCells ?? 0,
+      idleFrames: 0,
+      operations: measurement.metrics?.renderPasses ?? 1,
+      queuePeak: measurement.metrics?.queuePeak ?? 0,
+      renderPasses: measurement.metrics?.renderPasses ?? 1,
+    },
+    variant,
+  };
+}
+
 function runIdle(): NamedPerformanceExecution {
   return {
     correctness: { idleFrames: 0, invalidation: false, operations: 1 },
@@ -382,31 +492,7 @@ function runIdle(): NamedPerformanceExecution {
 }
 
 function runOneCell(nowMicros: PerformanceClock): NamedPerformanceExecution {
-  const report = runRenderBudgetDiagnostics({
-    nowMicros,
-    samples: 1,
-    warmup: 0,
-    workloads: ["one-cell"],
-  });
-  const measurement = report.measurements[0];
-  if (measurement === undefined) throw new NamedPerformanceFailure("one-cell had no result");
-  return {
-    correctness: {
-      renderHash: measurement.correctnessHash,
-    },
-    metrics: {
-      bytes: 0,
-      operations: 1,
-      queuePeak: measurement.metrics?.queuePeak ?? 0,
-      ...(measurement.metrics?.frameCells === undefined
-        ? {}
-        : { frameCells: measurement.metrics.frameCells }),
-      ...(measurement.metrics?.renderPasses === undefined
-        ? {}
-        : { renderPasses: measurement.metrics.renderPasses }),
-    },
-    variant: "one-cell-public-renderer",
-  };
+  return runRenderWorkload("one-cell", nowMicros, "one-cell-public-renderer");
 }
 
 function runEditor(): NamedPerformanceExecution {
@@ -440,6 +526,7 @@ function runEditor(): NamedPerformanceExecution {
     metrics: {
       bytes: snapshot.value.length,
       editorCommands: commands.length,
+      idleFrames: 0,
       operations: commands.length + 1,
       queuePeak: 0,
     },
@@ -478,6 +565,7 @@ function runStream(): NamedPerformanceExecution {
     metrics: {
       bytes,
       frameCells,
+      idleFrames: 0,
       operations: STREAM_CHUNKS.length,
       queuePeak: 0,
       renderPasses: STREAM_CHUNKS.length,
@@ -549,6 +637,7 @@ function runParserFlood(): NamedPerformanceExecution {
       acceptedBytes,
       bytes: source.byteLength,
       errors: errorCount,
+      idleFrames: 0,
       events: eventCount,
       operations: parserChunks,
       parserChunks,
@@ -602,6 +691,7 @@ async function runPartialWriter(): Promise<NamedPerformanceExecution> {
     metrics: {
       acceptedBytes: bytes.byteLength + 128,
       bytes: bytes.byteLength + 128,
+      idleFrames: 0,
       operations: 2,
       queuePeak: 2,
       writerCalls: writes,
@@ -665,6 +755,8 @@ function percentile(values: readonly number[], ratio: number): number {
 
 function thresholdOutcome(
   threshold: NamedPerformanceThreshold,
+  cpuP95Micros: number,
+  cpuMicros: number,
   p95Micros: number,
   queuePeak: number,
   metrics: NamedPerformanceMetrics,
@@ -673,6 +765,14 @@ function thresholdOutcome(
 ): NamedPerformanceThresholdOutcome {
   if (threshold.p95Micros !== undefined && p95Micros > threshold.p95Micros) {
     return "over-threshold";
+  }
+  if (threshold.cpuP95Micros !== undefined) {
+    if (!sampleResources) return "not-measured";
+    if (cpuP95Micros > threshold.cpuP95Micros) return "over-threshold";
+  }
+  if (threshold.cpuMicros !== undefined) {
+    if (!sampleResources) return "not-measured";
+    if (cpuMicros > threshold.cpuMicros) return "over-threshold";
   }
   if (threshold.queuePeak !== undefined && queuePeak > threshold.queuePeak) {
     return "over-threshold";
@@ -686,6 +786,29 @@ function thresholdOutcome(
     if (rssBytes > threshold.rssBytes) return "over-threshold";
   }
   return "within-threshold";
+}
+
+function validateRequiredWorkloads(
+  selected: readonly NamedPerformanceWorkload[],
+  required: readonly NamedPerformanceWorkload[] | undefined,
+): void {
+  if (required === undefined) return;
+  if (required.length === 0 || required.length > NAMED_PERFORMANCE_WORKLOADS.length) {
+    throw new NamedPerformanceFailure("required workloads must contain at least one workload");
+  }
+  const seen = new Set<NamedPerformanceWorkload>();
+  for (const workload of required) {
+    if (!NAMED_PERFORMANCE_WORKLOADS.includes(workload)) {
+      throw new NamedPerformanceFailure(`unsupported required workload ${workload}`);
+    }
+    if (seen.has(workload)) {
+      throw new NamedPerformanceFailure(`duplicate required workload ${workload}`);
+    }
+    seen.add(workload);
+    if (!selected.includes(workload)) {
+      throw new NamedPerformanceFailure(`required workload ${workload} is not selected`);
+    }
+  }
 }
 
 function hashJson(value: JsonValue): string {

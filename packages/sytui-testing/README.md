@@ -76,6 +76,23 @@ The manifest must be hash-valid, available, dedicated, timing-gated, and free
 of unresolved limitations. Local runs should omit it and retain their fast
 diagnostic mode.
 
+The repository-owned dedicated lane runs the complete release matrix and
+writes an immutable-shaped receipt only after every enforced budget passes:
+
+```sh
+npm run sytui:build
+node scripts/sytui/p4-04-performance.mjs -- \
+  --manifest "$SYPI_CODING_AGENT_DIR/artifacts/P4-04/environment-manifest.json" \
+  --output "$SYPI_CODING_AGENT_DIR/artifacts/P4-04/performance-evidence"
+```
+
+The lane measures no-op, one-cell, Markdown streaming, editor, and 10k-row
+virtualization with at least 30 monotonic samples, process CPU/RSS counters,
+idle-frame counts, and queue peaks. Missing manifests, incomplete matrices,
+missing resource samples, or over-budget results fail before replacing an
+existing receipt. Local diagnostics remain a one-sample or three-sample path
+and never become a performance claim.
+
 P3-08 adds bounded diagnostics without adding terminal ownership. `minimizeScenario`
 uses a deterministic failure predicate and a hard evaluation/pass budget to
 remove events while preserving the predicate. `serializeReplayArtifact` and

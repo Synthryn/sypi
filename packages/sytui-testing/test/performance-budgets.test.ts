@@ -4,6 +4,7 @@ import { sha256Text } from "@sytui/spec";
 import {
   assertNamedPerformanceGate,
   createDedicatedEnvironmentManifest,
+  DEDICATED_PERFORMANCE_WORKLOADS,
   MIN_TIMING_SAMPLES,
   NAMED_PERFORMANCE_WORKLOADS,
   runNamedPerformanceBenchmarks,
@@ -64,6 +65,27 @@ function dedicatedEvidence() {
 }
 
 describe("named TypeScript performance measurements", () => {
+  it("covers the dedicated product matrix with bounded local diagnostics", async () => {
+    const report = await runNamedPerformanceBenchmarks({
+      nowMicros: stepClock(),
+      requiredWorkloads: DEDICATED_PERFORMANCE_WORKLOADS,
+      sampleResources: false,
+      samples: 1,
+      warmup: 0,
+      workloads: DEDICATED_PERFORMANCE_WORKLOADS,
+    });
+
+    expect(report.measurements.map((measurement) => measurement.workloadId)).toEqual([
+      ...DEDICATED_PERFORMANCE_WORKLOADS,
+    ]);
+    expect(report.measurements.map((measurement) => measurement.metrics.idleFrames)).toEqual([
+      0, 0, 0, 0, 0,
+    ]);
+    expect(report.measurements[4]?.metrics.frameCells).toBeTypeOf("number");
+    expect(report.measurements[4]?.metrics.renderPasses).toBeTypeOf("number");
+    expect(report.measurements[4]?.correctnessHash).toMatch(/^[a-f0-9]{64}$/u);
+  }, 30_000);
+
   it("runs the fast named matrix without enforcing local timing", async () => {
     const report = await runNamedPerformanceBenchmarks({
       nowMicros: stepClock(),
@@ -169,6 +191,35 @@ describe("named TypeScript performance measurements", () => {
     expect(measurement?.rssBytes).toBeGreaterThan(0);
     expect(measurement?.thresholdOutcome).toBe("over-threshold");
     expect(() => assertNamedPerformanceGate(report)).toThrow("named performance gate failed");
+  }, 30_000);
+
+  it("fails closed when a required dedicated workload is omitted", async () => {
+    await expect(
+      runNamedPerformanceBenchmarks({
+        dedicatedEvidence: dedicatedEvidence(),
+        enforceThresholds: true,
+        requiredWorkloads: DEDICATED_PERFORMANCE_WORKLOADS,
+        samples: MIN_TIMING_SAMPLES,
+        warmup: 0,
+        workloads: ["no-op"],
+      }),
+    ).rejects.toThrow("required workload one-cell is not selected");
+  }, 30_000);
+
+  it("records repeatable CPU samples and applies a CPU threshold", async () => {
+    const report = await runNamedPerformanceBenchmarks({
+      dedicatedEvidence: dedicatedEvidence(),
+      samples: MIN_TIMING_SAMPLES,
+      thresholds: { idle: { cpuP95Micros: 0 } },
+      warmup: 0,
+      workloads: ["idle"],
+    });
+    const measurement = report.measurements[0];
+
+    expect(measurement?.cpuSamplesMicros).toHaveLength(MIN_TIMING_SAMPLES);
+    expect(measurement?.cpuP95Micros).toBeGreaterThanOrEqual(0);
+    expect(measurement?.thresholdOutcome).toBe("over-threshold");
+    expect(report.gate.outcome).toBe("failed");
   }, 30_000);
 
   it("proves bounded parser remainder and partial writer progress", async () => {

@@ -106,6 +106,7 @@ export type {
 } from "./render-budgets.ts";
 export {
   assertNamedPerformanceGate,
+  DEDICATED_PERFORMANCE_WORKLOADS,
   NAMED_PERFORMANCE_THRESHOLDS,
   NAMED_PERFORMANCE_WORKLOADS,
   NamedPerformanceFailure,
