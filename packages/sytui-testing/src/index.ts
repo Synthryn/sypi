@@ -91,6 +91,7 @@ export {
   runRenderBudgetDiagnostics,
 } from "./render-budgets.ts";
 export type {
+  RenderBudgetCoverage,
   RenderBudgetExecution,
   RenderBudgetLimit,
   RenderBudgetMeasurement,

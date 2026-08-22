@@ -137,10 +137,28 @@ describe("render budget diagnostics", () => {
     ).toBe(true);
     expect(report.measurements.map((measurement) => measurement.variant)).toEqual([
       "1k-rows",
-      "10k-rows-virtualized-windowed",
+      "10k-rows-producer-windowed-scene",
       "long-editor-8k",
       "stream-append-8-chunks",
     ]);
+
+    const virtual = report.measurements[1];
+    expect(virtual?.coverage).toEqual({
+      frameworkVirtualization: "not-provided",
+      logicalRows: 10_000,
+      maxMaterializedRows: 48,
+      maxSceneNodes: 49,
+      overscanRows: 4,
+      rendererPath: "public-renderScene",
+      sampledOffsets: [0, 1, 2_500, 4_980, 7_500, 9_960],
+      scenePath: "scene-layout-cellframe",
+      totalMaterializedRows: 277,
+      viewportRows: 40,
+      windowing: "producer-owned",
+    });
+    expect(report.measurements.filter((measurement) => measurement.coverage !== null)).toHaveLength(
+      1,
+    );
   }, 30_000);
 
   it("keeps the 10k virtual window bounded and repeatable", () => {
@@ -156,7 +174,15 @@ describe("render budget diagnostics", () => {
 
     expect(first.correctnessHash).toBe(second.correctnessHash);
     expect(measurement?.correctnessHash).toMatch(/^[a-f0-9]{64}$/u);
-    expect(measurement?.variant).toBe("10k-rows-virtualized-windowed");
+    expect(measurement?.variant).toBe("10k-rows-producer-windowed-scene");
+    expect(measurement?.coverage).toMatchObject({
+      frameworkVirtualization: "not-provided",
+      maxMaterializedRows: 48,
+      maxSceneNodes: 49,
+      rendererPath: "public-renderScene",
+      scenePath: "scene-layout-cellframe",
+      windowing: "producer-owned",
+    });
     expect(measurement?.p95Micros).toBeGreaterThanOrEqual(measurement?.p50Micros);
     expect(measurement?.p95Micros).toBeLessThan(500_000);
     expect(first.budgetsEnforced).toBe(false);

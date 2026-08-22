@@ -41,11 +41,18 @@ owning process.
 one-cell, 1k-row, virtualized 10k-row, long-editor, and stream-append
 workloads. It reports sample percentiles, stage timings, correctness hashes,
 and optional diagnostic-only p95/max budgets. Limits are reported as within or
-over budget; they are never enforced as a release gate. The 10k-row case builds
-a deterministic 10,000-row source, walks fixed scroll offsets, and materializes
-only the viewport plus four-row overscan on each side (at most 48 rows). Its
-correctness hash covers the source and every sampled window, while timing and
-memory remain diagnostic rather than release gates.
+over budget; they are never enforced as a release gate. The 10k-row case is
+explicitly a producer-windowing diagnostic, not a claim of framework-managed
+virtualization: the current core accepts a virtual surface declaration but does
+not window scene nodes itself. The harness builds a deterministic 10,000-row
+source, walks fixed scroll offsets, materializes only the viewport plus
+four-row overscan on each side (at most 48 rows), and sends each resulting scene
+through the public `renderScene` scene/layout/interaction/Unicode/CellFrame
+pipeline. Its coverage record says `windowing: "producer-owned"` and
+`frameworkVirtualization: "not-provided"`; the correctness hash covers the
+source and every sampled window. Timing and memory remain diagnostic rather
+than release gates, and this workload must not be cited as evidence for a
+10,000-node framework virtualization implementation.
 
 P3-08 adds bounded diagnostics without adding terminal ownership. `minimizeScenario`
 uses a deterministic failure predicate and a hard evaluation/pass budget to

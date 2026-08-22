@@ -36,6 +36,30 @@ export interface RenderBudgetExecution {
   readonly variant: string;
   readonly correctness: JsonValue;
   readonly phaseMicros: Readonly<Record<SceneRenderStage, number>>;
+  /** Coverage describes what a diagnostic rendered; it is not a release claim. */
+  readonly coverage?: RenderBudgetCoverage;
+}
+
+/**
+ * Scope of the virtual-row diagnostic.
+ *
+ * The core currently accepts a virtual surface declaration but does not
+ * perform framework-managed node virtualization. The diagnostic therefore
+ * owns the row window and renders each bounded window through the public
+ * scene, layout, interaction, Unicode, and CellFrame pipeline.
+ */
+export interface RenderBudgetCoverage extends JsonObject {
+  readonly frameworkVirtualization: "not-provided";
+  readonly logicalRows: number;
+  readonly maxMaterializedRows: number;
+  readonly maxSceneNodes: number;
+  readonly overscanRows: number;
+  readonly rendererPath: "public-renderScene";
+  readonly sampledOffsets: readonly number[];
+  readonly scenePath: "scene-layout-cellframe";
+  readonly totalMaterializedRows: number;
+  readonly viewportRows: number;
+  readonly windowing: "producer-owned";
 }
 
 export type RenderBudgetRunner = (
@@ -58,6 +82,7 @@ export interface RenderBudgetRunOptions {
 export interface RenderBudgetMeasurement {
   readonly workloadId: RenderBudgetWorkload;
   readonly variant: string;
+  readonly coverage: RenderBudgetCoverage | null;
   readonly samplesMicros: readonly number[];
   readonly p50Micros: number;
   readonly p95Micros: number;
@@ -147,6 +172,7 @@ export function runRenderBudgetDiagnostics(
     serializeCanonicalJson(
       measurements.map((measurement) => ({
         correctnessHash: measurement.correctnessHash,
+        coverage: measurement.coverage,
         variant: measurement.variant,
         workloadId: measurement.workloadId,
       })),
@@ -177,6 +203,8 @@ function measureWorkload(
   const samplesMicros: number[] = [];
   const phases: Record<SceneRenderStage, number> = { ...EMPTY_PHASE_MICROS };
   let correctnessHash: string | undefined;
+  let coverage: RenderBudgetCoverage | null = null;
+  let coverageHash: string | undefined;
   let variant = "default";
   for (let index = 0; index < samples; index += 1) {
     const started = nowMicros();
@@ -208,6 +236,17 @@ function measureWorkload(
         `${workloadId} produced different correctness hashes across samples`,
       );
     }
+    const currentCoverage = execution.coverage ?? null;
+    const currentCoverageHash = hashJson(currentCoverage);
+    if (coverageHash === undefined) {
+      coverageHash = currentCoverageHash;
+      coverage = currentCoverage;
+    } else if (coverageHash !== currentCoverageHash) {
+      throw new RenderBudgetFailure(
+        "SYTUI_RENDER_BUDGET_CORRECTNESS_MISMATCH",
+        `${workloadId} changed coverage across samples`,
+      );
+    }
   }
   const p50Micros = percentile(samplesMicros, 0.5);
   const p95Micros = percentile(samplesMicros, 0.95);
@@ -215,6 +254,7 @@ function measureWorkload(
   return Object.freeze({
     budget: budget === undefined ? null : budget,
     budgetOutcome: budgetOutcome(budget, p95Micros, maxMicros),
+    coverage,
     correctnessHash: correctnessHash ?? hashJson(null),
     maxMicros,
     p50Micros,
@@ -472,7 +512,6 @@ function runVirtualizedRows10k(nowMicros: () => number): RenderBudgetExecution {
           return row;
         },
         "text",
-        "virtual",
       ),
       { columns: 120, rows: VIRTUALIZED_VIEWPORT_ROWS },
       nowMicros,
@@ -502,8 +541,21 @@ function runVirtualizedRows10k(nowMicros: () => number): RenderBudgetExecution {
       viewportRows: VIRTUALIZED_VIEWPORT_ROWS,
       windows,
     },
+    coverage: Object.freeze({
+      frameworkVirtualization: "not-provided" as const,
+      logicalRows: VIRTUALIZED_ROW_COUNT,
+      maxMaterializedRows,
+      maxSceneNodes: maxMaterializedRows + 1,
+      overscanRows: VIRTUALIZED_OVERSCAN_ROWS,
+      rendererPath: "public-renderScene" as const,
+      sampledOffsets: VIRTUALIZED_SCROLL_OFFSETS,
+      scenePath: "scene-layout-cellframe" as const,
+      totalMaterializedRows,
+      viewportRows: VIRTUALIZED_VIEWPORT_ROWS,
+      windowing: "producer-owned" as const,
+    }),
     phaseMicros: Object.freeze(phases),
-    variant: "10k-rows-virtualized-windowed",
+    variant: "10k-rows-producer-windowed-scene",
   };
 }
 
@@ -542,14 +594,18 @@ function renderOne(
         ? {
             cells: result.value.frame.cells.length,
             frameHash: result.value.frame.frameHash,
+            layoutPlacements: result.value.layout.placements.length,
             logicalRows,
+            sceneNodes: scene.nodes.length,
             spans: result.value.frame.spans.length,
           }
         : {
             cells: result.value.frame.cells.length,
             frameHash: result.value.frame.frameHash,
+            layoutPlacements: result.value.layout.placements.length,
             logicalRows,
             metadata,
+            sceneNodes: scene.nodes.length,
             spans: result.value.frame.spans.length,
           },
     phaseMicros: sceneMetrics(result.value),
@@ -590,7 +646,6 @@ function sceneForRows(
   count: number,
   text: (index: number) => string,
   kind: "text" | "input" = "text",
-  surfaceKind: "fullscreen" | "virtual" = "fullscreen",
 ): SceneSnapshot {
   const children: string[] = [];
   const nodes: SceneNode[] = [
@@ -630,7 +685,7 @@ function sceneForRows(
     sessionGeneration: "1",
     spec: { contractId: "sytui.core", revision: SYTUI_CORE_REVISION },
     surfaces: [
-      { columns: 120, id: "1", kind: surfaceKind, ownership: "entire-viewport", rows: 40 },
+      { columns: 120, id: "1", kind: "fullscreen", ownership: "entire-viewport", rows: 40 },
     ],
   };
 }
