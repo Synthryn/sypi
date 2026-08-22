@@ -247,6 +247,7 @@ export const Focusable = (props: FocusableProps): UIElement => {
       label,
       style: mergeInteraction(rest.style, { disabled, focusable: true }),
       semantics: withRole(withDisabled(rest.semantics, disabled), role, label),
+      bindings: disabled ? disableBindings(rest.bindings) : rest.bindings,
     }),
   );
 };
@@ -269,19 +270,22 @@ export const Button = (props: ButtonProps): UIElement => {
       style: mergeInteraction(rest.style, { disabled, focusable: true }),
       semantics: withRole(withDisabled(rest.semantics, disabled), role, label),
       bindings:
-        bindings ??
-        Object.freeze([
-          {
-            commandId,
-            title: label,
-            disabled,
-            keyboardRoutes: Object.freeze([
-              { keys: Object.freeze(["Enter"]) },
-              { keys: Object.freeze([" "]) },
-            ]),
-            pointerRoutes: Object.freeze([{ gesture: "activate", button: "primary" }]),
-          },
-        ]),
+        bindings === undefined
+          ? Object.freeze([
+              {
+                commandId,
+                title: label,
+                disabled,
+                keyboardRoutes: Object.freeze([
+                  { keys: Object.freeze(["Enter"]) },
+                  { keys: Object.freeze([" "]) },
+                ]),
+                pointerRoutes: Object.freeze([{ gesture: "activate", button: "primary" }]),
+              },
+            ])
+          : disabled
+            ? disableBindings(bindings)
+            : bindings,
     }),
   );
 };
@@ -328,16 +332,19 @@ export const Input = (props: InputProps): UIElement => {
         label,
       ),
       bindings:
-        rest.bindings ??
-        Object.freeze([
-          {
-            commandId: "input.focus",
-            title: "focus input",
-            disabled,
-            keyboardRoutes: Object.freeze([{ keys: Object.freeze(["Enter"]) }]),
-            pointerRoutes: Object.freeze([{ gesture: "activate", button: "primary" }]),
-          },
-        ]),
+        rest.bindings === undefined
+          ? Object.freeze([
+              {
+                commandId: "input.focus",
+                title: "focus input",
+                disabled,
+                keyboardRoutes: Object.freeze([{ keys: Object.freeze(["Enter"]) }]),
+                pointerRoutes: Object.freeze([{ gesture: "activate", button: "primary" }]),
+              },
+            ])
+          : disabled
+            ? disableBindings(rest.bindings)
+            : rest.bindings,
     }),
   );
 };
@@ -672,7 +679,12 @@ export const Editor = (props: EditorProps): UIElement => {
         "textbox",
         label,
       ),
-      bindings: bindings ?? editorBindings(saveCommandId, cancelCommandId, disabled),
+      bindings:
+        bindings === undefined
+          ? editorBindings(saveCommandId, cancelCommandId, disabled)
+          : disabled
+            ? disableBindings(bindings)
+            : bindings,
     }),
   );
 };
@@ -783,6 +795,14 @@ function dismissBindings(commandId: string, title: string): readonly UIActionBin
       ]),
     }),
   ]);
+}
+
+function disableBindings(
+  bindings: readonly UIActionBinding[] | undefined,
+): readonly UIActionBinding[] | undefined {
+  return bindings === undefined
+    ? undefined
+    : Object.freeze(bindings.map((binding) => Object.freeze({ ...binding, disabled: true })));
 }
 
 function cleanProps(props: Readonly<Record<string, unknown>>): UIProps {

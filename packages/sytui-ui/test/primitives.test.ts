@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   Button,
+  Editor,
   Input,
   List,
   Tabs,
@@ -9,6 +10,7 @@ import {
   Dialog,
   Box,
   Column,
+  Focusable,
   Row,
   Stack,
   Text,
@@ -165,6 +167,28 @@ describe("@sytui/ui primitive bindings", () => {
         ],
       },
     });
+  });
+
+  it("keeps caller bindings inert when an interactive surface is disabled", () => {
+    const bindings = [
+      {
+        commandId: "document.save",
+        keyboardRoutes: [{ keys: ["Control+S"] }],
+        pointerRoutes: [{ gesture: "activate" as const, button: "primary" as const }],
+      },
+    ];
+
+    for (const element of [
+      Button({ disabled: true, bindings }),
+      Input({ disabled: true, bindings }),
+      Editor({ disabled: true, bindings }),
+      Focusable({ disabled: true, bindings }),
+    ]) {
+      expect(element.props).toMatchObject({
+        style: { interaction: { disabled: true } },
+        bindings: [{ commandId: "document.save", disabled: true }],
+      });
+    }
   });
 
   it("provides neutral box and fixed-direction composition helpers", () => {
