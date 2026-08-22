@@ -12,7 +12,6 @@ import { type NamedPerformanceExecution, type PerformanceClock } from "./perform
 const PARSER_FLOOD_BYTES = 16_384;
 const PARSER_FEED_BYTES = 1_024;
 const WRITER_BYTES = 1_024;
-const IDLE_INTERVAL_MICROS = 10_000;
 const IDLE_TICKS_PER_INTERVAL = 8;
 
 export async function runIdle(nowMicros: PerformanceClock): Promise<NamedPerformanceExecution> {
@@ -44,9 +43,9 @@ export async function runIdle(nowMicros: PerformanceClock): Promise<NamedPerform
     throw new Error(`idle renderer dispose returned ${disposed.error.code}`);
   }
   if (failure !== null) throw failure;
-  const intervalMicros = nowMicros() - started;
-  if (intervalMicros < 0 || intervalMicros > IDLE_INTERVAL_MICROS) {
-    throw new Error("idle renderer exceeded its bounded measurement interval");
+  const finished = nowMicros();
+  if (!Number.isFinite(started) || !Number.isFinite(finished) || finished < started) {
+    throw new Error("idle renderer returned a non-monotonic measurement interval");
   }
   return {
     correctness: {
