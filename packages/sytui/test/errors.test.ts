@@ -39,12 +39,31 @@ describe("sytui public errors", () => {
       "SYTUI_APP_INVALID_STATE",
       "the app is already closed",
       "create a new app before starting it",
+      "private lifecycle detail",
     );
 
-    expect(error.code).toBe("SYTUI_APP_INVALID_STATE");
+    expect(error).toMatchObject({
+      cause: "private lifecycle detail",
+      code: "SYTUI_APP_INVALID_STATE",
+    });
     expect(formatSytuiError(error)).toBe(
       "SYTUI_APP_INVALID_STATE: the app is already closed — create a new app before starting it",
     );
+  });
+
+  it("keeps positional causes bounded and equal across JSON serialization", () => {
+    const error = new SytuiAppError(
+      "SYTUI_APP_FAILURE",
+      "the source failed to render",
+      "repair the source render callback",
+      new Error("x".repeat(1_000)),
+    );
+    const json = error.toJSON();
+
+    expect(error.cause).toBe("<text:length=1000>");
+    expect(json.cause).toBe(error.cause);
+    expect(JSON.parse(JSON.stringify(error))).toEqual(json);
+    expect(JSON.stringify(error)).not.toContain("x".repeat(257));
   });
 
   it("redacts secrets, terminal controls, and oversized diagnostics", () => {

@@ -45,7 +45,7 @@ export class SytuiAppError extends Error implements SytuiError {
   ) {
     const input =
       typeof optionsOrCode === "string"
-        ? { code: optionsOrCode, message: message ?? "", remedy }
+        ? { code: optionsOrCode, message: message ?? "", remedy, cause: _cause }
         : optionsOrCode;
     const safeCode = sanitizeCode(input.code);
     const safeMessage = sanitizeDiagnostic(input.message, "unexpected application failure");
