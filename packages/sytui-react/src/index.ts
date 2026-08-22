@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { ContractError, ContractResult } from "@sytui/spec";
-import type { UIElement } from "@sytui/jsx";
+import type { StyleEnvironment, UIElement } from "@sytui/jsx";
 import { createReactHostRoot, type ReactHostRootController } from "./renderer.ts";
 
 const DEFAULT_MAX_LISTENERS = 1_024;
@@ -16,12 +16,14 @@ export interface ReactProjectionContext {
   readonly revision: bigint;
   readonly baseRevision: bigint | null;
   readonly viewport: ReactViewport;
+  readonly styleEnvironment: StyleEnvironment;
   readonly focusedNodeId: bigint | null;
 }
 
 /** Runtime context changes re-project the committed React tree without remounting it. */
 export interface ReactMountContextUpdate {
   readonly viewport?: ReactViewport;
+  readonly styleEnvironment?: StyleEnvironment;
   readonly focusedNodeId?: bigint | null;
 }
 
@@ -34,6 +36,7 @@ export interface ReactMountOptions<Projected> {
   readonly project: ReactSceneProjector<Projected>;
   readonly sessionGeneration?: bigint;
   readonly viewport?: ReactViewport;
+  readonly styleEnvironment?: StyleEnvironment;
   readonly focusedNodeId?: bigint | null;
   readonly maxListeners?: number;
 }
@@ -135,6 +138,7 @@ class ReactMount<Projected> implements ReactMountedRoot<Projected> {
   readonly #listeners: Array<(snapshot: ReactMountSnapshot<Projected>) => void> = [];
   readonly #trace: ReactLifecycleTrace[] = [];
   #viewport: ReactViewport;
+  #styleEnvironment: StyleEnvironment;
   #focusedNodeId: bigint | null;
   #snapshot: ReactMountSnapshot<Projected> = Object.freeze({
     status: "active",
@@ -157,6 +161,7 @@ class ReactMount<Projected> implements ReactMountedRoot<Projected> {
       focusedNodeId: options.focusedNodeId ?? null,
     };
     this.#viewport = this.#options.viewport;
+    this.#styleEnvironment = normalizeStyleEnvironment(this.#options.styleEnvironment ?? {});
     this.#focusedNodeId = this.#options.focusedNodeId;
     validateMountOptions(this.#options);
     this.#host = createReactHostRoot(
@@ -242,12 +247,18 @@ class ReactMount<Projected> implements ReactMountedRoot<Projected> {
       if (!isValidViewport(viewport)) {
         throw new ReactAdapterException(invalidContextError(viewport));
       }
+      const styleEnvironment =
+        "styleEnvironment" in context ? context.styleEnvironment : this.#styleEnvironment;
+      if (!isValidStyleEnvironment(styleEnvironment)) {
+        throw new ReactAdapterException(invalidContextError(styleEnvironment));
+      }
       const focusedNodeId =
         "focusedNodeId" in context ? (context.focusedNodeId ?? null) : this.#focusedNodeId;
       if (focusedNodeId !== null && typeof focusedNodeId !== "bigint") {
         throw new ReactAdapterException(invalidContextError(focusedNodeId));
       }
       this.#viewport = viewport;
+      this.#styleEnvironment = normalizeStyleEnvironment(styleEnvironment);
       this.#focusedNodeId = focusedNodeId;
       this.#pendingCommit = true;
       this.publishPendingCommit();
@@ -347,6 +358,7 @@ class ReactMount<Projected> implements ReactMountedRoot<Projected> {
         baseRevision:
           previousSnapshot.transaction === null ? null : previousSnapshot.transaction.revision,
         viewport: this.#viewport,
+        styleEnvironment: this.#styleEnvironment,
         focusedNodeId: this.#focusedNodeId,
       });
       if (!projected.ok) {
@@ -530,6 +542,14 @@ function validateMountOptions<Projected>(options: ReactMountOptions<Projected>):
       ),
     );
   }
+  if (
+    options.styleEnvironment !== undefined &&
+    !isValidStyleEnvironment(options.styleEnvironment)
+  ) {
+    throw new ReactAdapterException(
+      invalidContextError(options.styleEnvironment, "react.mount.options"),
+    );
+  }
   const maxListeners = options.maxListeners;
   if (
     maxListeners !== undefined &&
@@ -569,13 +589,52 @@ function isValidViewport(value: unknown): value is ReactViewport {
   );
 }
 
-function invalidContextError(received: unknown): ReactAdapterError {
+function isValidStyleEnvironment(value: unknown): value is StyleEnvironment {
+  if (!isRecord(value)) return false;
+  const colorScheme = value.colorScheme;
+  const colorDepth = value.colorDepth;
+  return (
+    (colorScheme === undefined || colorScheme === "dark" || colorScheme === "light") &&
+    (colorDepth === undefined ||
+      colorDepth === "monochrome" ||
+      colorDepth === "ansi16" ||
+      colorDepth === "ansi256" ||
+      colorDepth === "truecolor") &&
+    (value.mouse === undefined || typeof value.mouse === "boolean") &&
+    (value.reducedMotion === undefined || typeof value.reducedMotion === "boolean") &&
+    (value.noColor === undefined || typeof value.noColor === "boolean") &&
+    (value.ascii === undefined || typeof value.ascii === "boolean")
+  );
+}
+
+function normalizeStyleEnvironment(value: StyleEnvironment): StyleEnvironment {
+  const normalized: {
+    colorScheme?: StyleEnvironment["colorScheme"];
+    colorDepth?: StyleEnvironment["colorDepth"];
+    mouse?: StyleEnvironment["mouse"];
+    reducedMotion?: StyleEnvironment["reducedMotion"];
+    noColor?: StyleEnvironment["noColor"];
+    ascii?: StyleEnvironment["ascii"];
+  } = {};
+  if (value.colorScheme !== undefined) normalized.colorScheme = value.colorScheme;
+  if (value.colorDepth !== undefined) normalized.colorDepth = value.colorDepth;
+  if (value.mouse !== undefined) normalized.mouse = value.mouse;
+  if (value.reducedMotion !== undefined) normalized.reducedMotion = value.reducedMotion;
+  if (value.noColor !== undefined) normalized.noColor = value.noColor;
+  if (value.ascii !== undefined) normalized.ascii = value.ascii;
+  return Object.freeze(normalized);
+}
+
+function invalidContextError(
+  received: unknown,
+  operation = "react.update-context",
+): ReactAdapterError {
   return adapterError(
     "react-adapter-invalid-input",
-    "react.update-context",
-    ["a bounded viewport and an optional bigint focus node ID"],
+    operation,
+    ["a bounded viewport, style environment, and an optional bigint focus node ID"],
     [describeContext(received)],
-    "provide viewport dimensions between 0 and 32768 and a bigint focus node ID or null",
+    "provide viewport dimensions between 0 and 32768, a supported style environment, and a bigint focus node ID or null",
     null,
   );
 }

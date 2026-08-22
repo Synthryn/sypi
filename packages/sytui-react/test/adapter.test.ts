@@ -16,6 +16,7 @@ import {
   tryMountReact,
   type ReactAdapterResult,
   type ReactPrimitiveHandle,
+  type ReactProjectionContext,
 } from "../src/index.ts";
 import {
   equalityProjector,
@@ -272,6 +273,41 @@ describe("SyTUI React experiment", () => {
       value: { revision: initialRevision + 2n },
     });
     expect(mounted.snapshot.transaction?.projected.accessibility.focusedNodeId).toBeNull();
+    mounted.dispose();
+  });
+
+  it("carries the typed style environment through mount and context updates", () => {
+    const contexts: ReactProjectionContext[] = [];
+    const mounted = requireResult(
+      tryMountReact(reactShell("styled", "sidebar"), {
+        project: (element, context) => {
+          contexts.push(context);
+          return equalityProjector(element, context);
+        },
+        styleEnvironment: {
+          colorScheme: "light",
+          colorDepth: "ansi256",
+          mouse: true,
+          reducedMotion: true,
+          ascii: true,
+        },
+      }),
+    );
+
+    expect(contexts[0]?.styleEnvironment).toEqual({
+      colorScheme: "light",
+      colorDepth: "ansi256",
+      mouse: true,
+      reducedMotion: true,
+      ascii: true,
+    });
+    expect(
+      mounted.updateContext({ styleEnvironment: { colorScheme: "dark", noColor: true } }),
+    ).toMatchObject({ ok: true, value: { revision: 2n } });
+    expect(contexts.at(-1)?.styleEnvironment).toEqual({
+      colorScheme: "dark",
+      noColor: true,
+    });
     mounted.dispose();
   });
 

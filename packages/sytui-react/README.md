@@ -9,6 +9,11 @@ DOM, write terminal bytes, own terminal modes, or expose reconciler internals to
 the SyTUI kernel. Applications supply a semantic projector so React lifecycle
 work and semantic scene admission remain separate.
 
+Mount options and live context updates carry the typed `StyleEnvironment` to the
+projector alongside viewport and focus state. The projector remains responsible
+for applying that environment to its semantic projection; this adapter does not
+own terminal capability detection or styling policy.
+
 Do not publish this package as stable until arbitrary-host, no-DOM-shim,
 cross-adapter equality, lifecycle, and compatibility gates remain green across
 the release matrix.
