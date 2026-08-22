@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
+
+const declaration = readFileSync(join(import.meta.dirname, "..", "dist", "index.d.ts"), "utf8");
 
 const facade = await import("sytui");
 const runtime = await import("sytui/jsx-runtime");
@@ -52,4 +56,9 @@ test("compiled facade entrypoint keeps implementation modules private", () => {
   ]) {
     assert.equal(name in facade, false, `private implementation leaked from sytui: ${name}`);
   }
+});
+
+test("compiled facade declarations keep implementation packages private", () => {
+  assert.doesNotMatch(declaration, /from ["']@sytui\/(?:core|host-node|jsx|spec)["']/u);
+  assert.doesNotMatch(declaration, /export type \{[^}]+\} from ["']@sytui\//u);
 });

@@ -1,18 +1,4 @@
-import {
-  CommandRegistry,
-  EventDispatcher,
-  FocusManager,
-  HitTester,
-  type CommandInvocation,
-  type CommandDefinition,
-  type FocusScopeDefinition,
-  type HitRegion,
-  type InteractionTarget,
-  type InteractionResult,
-  type KeyboardOutcome,
-  type PointerOutcome,
-  type SceneRenderCommandTarget,
-} from "@sytui/core";
+import { CommandRegistry, EventDispatcher, FocusManager, HitTester } from "@sytui/core";
 import {
   createInputInteractionArtifactSnapshot,
   createFacadeInteractionHost,
@@ -21,11 +7,7 @@ import {
   parseTerminalDimensions,
   readStreamDimensions,
   TerminalAppError,
-  type InputParserEvent,
-  type InputKeyEvent,
-  type InputPasteEvent,
-  type InputResizeEvent,
-  type InputTextEvent,
+  type InputParserEvent as InternalInputParserEvent,
   type InputInteractionHost,
   type InputInteractionHostOptions,
   type NodeHostCloseReport,
@@ -39,15 +21,8 @@ import {
   type StdioOutputStream,
   type TerminalDimensions,
 } from "@sytui/host-node";
-import {
-  renderElement,
-  type AppSource,
-  type RenderContext,
-  type UIElement,
-  type SceneRenderOptions,
-  type StyleEnvironment,
-} from "@sytui/jsx";
-import type { AccessibilitySnapshot, CellFrame } from "@sytui/spec";
+import { renderElement, type SceneRenderOptions as InternalSceneRenderOptions } from "@sytui/jsx";
+import type * as PublicTypes from "./public-types.ts";
 import {
   createActionInteractionOptions,
   normalizeInputBindings,
@@ -56,6 +31,8 @@ import {
   type SytuiActionHandlers,
   type SytuiInputBinding,
 } from "./input-binding.ts";
+
+export type * from "./public-types.ts";
 
 export {
   SytuiAppError,
@@ -69,12 +46,6 @@ export type { SytuiActionHandlers, SytuiInputBinding } from "./input-binding.ts"
 
 const DEFAULT_VIEWPORT = DEFAULT_TERMINAL_DIMENSIONS;
 declare const SYTUI_APP_STATE: unique symbol;
-
-/** A bounded pair of Unicode and ASCII terminal representations for one glyph. */
-export type SytuiThemeGlyph = NonNullable<SceneRenderOptions["theme"]>["glyphs"][string];
-
-/** Declarative theme data accepted by the public facade. */
-export type SytuiTheme = NonNullable<SceneRenderOptions["theme"]>;
 
 /** Positive terminal dimensions accepted by the high-level facade. */
 export interface SytuiTerminalDimensions {
@@ -108,9 +79,9 @@ export interface SytuiOutputStream {
 export interface SytuiRenderOptions {
   readonly defaultViewport?: SytuiTerminalDimensions;
   /** Declarative theme and semantic glyph registry used by the canonical renderer. */
-  readonly theme?: SytuiTheme;
+  readonly theme?: PublicTypes.SytuiTheme;
   /** Style capabilities and terminal preferences applied to every rendered frame. */
-  readonly styleEnvironment?: StyleEnvironment;
+  readonly styleEnvironment?: PublicTypes.StyleEnvironment;
 }
 
 /** Resource budget used when an application does not need a custom profile. */
@@ -176,9 +147,6 @@ export interface SytuiInterruptOptions {
   readonly process?: SytuiProcessHooks;
 }
 
-/** Input event accepted by the public programmatic interaction surface. */
-export type SytuiInputEvent = InputParserEvent;
-
 /** Immutable interaction snapshot exposed by a high-level application. */
 export interface SytuiInteractionSnapshot {
   readonly focusedNodeId: bigint | null;
@@ -197,11 +165,11 @@ export type SytuiInteractionRoute =
 
 /** Result of one semantic interaction route. */
 export interface SytuiInteractionReceipt {
-  readonly command: CommandInvocation | null;
-  readonly event: SytuiInputEvent;
+  readonly command: PublicTypes.SytuiCommandInvocation | null;
+  readonly event: PublicTypes.SytuiInputEvent;
   readonly handled: boolean;
-  readonly keyboard: KeyboardOutcome | null;
-  readonly pointer: PointerOutcome | null;
+  readonly keyboard: PublicTypes.SytuiKeyboardOutcome | null;
+  readonly pointer: PublicTypes.SytuiPointerOutcome | null;
   readonly route: SytuiInteractionRoute;
   readonly targetId: bigint | null;
   readonly terminalFocused: boolean;
@@ -210,44 +178,50 @@ export interface SytuiInteractionReceipt {
 
 /** Complete interaction metadata committed with a rendered frame. */
 export interface SytuiInteractionArtifacts {
-  readonly accessibility: AccessibilitySnapshot;
-  readonly bindings: readonly CommandDefinition[];
-  readonly commandTargets?: readonly SceneRenderCommandTarget[];
+  readonly accessibility: PublicTypes.SytuiAccessibilitySnapshot;
+  readonly bindings: readonly PublicTypes.SytuiCommandDefinition[];
+  readonly commandTargets?: readonly PublicTypes.SytuiSceneRenderCommandTarget[];
   readonly focusOrder: readonly bigint[];
-  readonly focusScopes: readonly FocusScopeDefinition[];
-  readonly hitRegions: readonly HitRegion[];
-  readonly parents: readonly Readonly<{
-    readonly childId: bigint;
-    readonly parentId: bigint | null;
-  }>[];
+  readonly focusScopes: readonly PublicTypes.SytuiFocusScopeDefinition[];
+  readonly hitRegions: readonly PublicTypes.SytuiHitRegion[];
+  readonly parents: readonly PublicTypes.SytuiSceneRenderParent[];
   readonly sceneRevision: string;
   readonly sessionGeneration: string;
-  readonly targets: readonly InteractionTarget[];
+  readonly targets: readonly PublicTypes.SytuiInteractionTarget[];
 }
 
 /** Callback-only interaction customization; registry construction stays internal. */
 export interface SytuiInteractionOptions {
-  readonly onCommand?: (invocation: CommandInvocation) => undefined;
-  readonly onCommandAsync?: (invocation: CommandInvocation) => undefined | Promise<void>;
-  readonly onKey?: (event: InputKeyEvent) => boolean | void;
-  readonly onKeyAsync?: (event: InputKeyEvent) => boolean | void | Promise<boolean | void>;
-  readonly onPaste?: (event: InputPasteEvent) => boolean | void;
-  readonly onPasteAsync?: (event: InputPasteEvent) => boolean | void | Promise<boolean | void>;
-  readonly onResize?: (event: InputResizeEvent) => void;
-  readonly onText?: (event: InputTextEvent) => boolean | void;
-  readonly onTextAsync?: (event: InputTextEvent) => boolean | void | Promise<boolean | void>;
+  readonly onCommand?: (invocation: PublicTypes.SytuiCommandInvocation) => undefined;
+  readonly onCommandAsync?: (
+    invocation: PublicTypes.SytuiCommandInvocation,
+  ) => undefined | Promise<void>;
+  readonly onKey?: (event: PublicTypes.SytuiInputKeyEvent) => boolean | void;
+  readonly onKeyAsync?: (
+    event: PublicTypes.SytuiInputKeyEvent,
+  ) => boolean | void | Promise<boolean | void>;
+  readonly onPaste?: (event: PublicTypes.SytuiInputPasteEvent) => boolean | void;
+  readonly onPasteAsync?: (
+    event: PublicTypes.SytuiInputPasteEvent,
+  ) => boolean | void | Promise<boolean | void>;
+  readonly onResize?: (event: PublicTypes.SytuiInputResizeEvent) => void;
+  readonly onText?: (event: PublicTypes.SytuiInputTextEvent) => boolean | void;
+  readonly onTextAsync?: (
+    event: PublicTypes.SytuiInputTextEvent,
+  ) => boolean | void | Promise<boolean | void>;
 }
 
-export type SytuiInteractionDispatchResult = InteractionResult<SytuiInteractionReceipt>;
+export type SytuiInteractionDispatchResult =
+  PublicTypes.SytuiInteractionResult<SytuiInteractionReceipt>;
 
 /** Programmatic input surface shared by terminal hosts and deterministic tests. */
 export interface SytuiInteraction {
   readonly artifacts: SytuiInteractionArtifacts | null;
   readonly snapshot: SytuiInteractionSnapshot;
-  dispatch(event: SytuiInputEvent): SytuiInteractionDispatchResult;
-  dispatchAsync(event: SytuiInputEvent): Promise<SytuiInteractionDispatchResult>;
+  dispatch(event: PublicTypes.SytuiInputEvent): SytuiInteractionDispatchResult;
+  dispatchAsync(event: PublicTypes.SytuiInputEvent): Promise<SytuiInteractionDispatchResult>;
   dispatchBatchAsync(
-    events: readonly SytuiInputEvent[],
+    events: readonly PublicTypes.SytuiInputEvent[],
   ): Promise<readonly SytuiInteractionDispatchResult[]>;
 }
 
@@ -290,7 +264,7 @@ export interface SytuiAppSnapshot {
 /** Read result delivered to the optional high-level input observer. */
 export interface SytuiInputReadReceipt {
   readonly error: unknown;
-  readonly events: readonly SytuiInputEvent[];
+  readonly events: readonly PublicTypes.SytuiInputEvent[];
   readonly outcome: "eof" | "events" | "unavailable";
 }
 
@@ -347,21 +321,21 @@ export type SytuiRenderReason = "initial" | "input" | "refresh";
 export interface SytuiRenderContext {
   readonly events: readonly SytuiInteractionReceipt[];
   readonly interaction: SytuiInteractionSnapshot;
-  readonly previousFrame: CellFrame | null;
+  readonly previousFrame: PublicTypes.SytuiCellFrame | null;
   readonly reason: SytuiRenderReason;
 }
 
 /** Frame output accepted from a high-level render root. */
 export interface SytuiRenderOutput {
   readonly artifacts?: SytuiInteractionArtifacts;
-  readonly frame: CellFrame;
+  readonly frame: PublicTypes.SytuiCellFrame;
   readonly reuseArtifacts?: true;
   readonly onCommit?: () => void;
 }
 
 /** Explicit high-level options for the standard SyTUI application facade. */
 export interface SytuiAppOptions<State> {
-  readonly source: AppSource<State>;
+  readonly source: PublicTypes.AppSource<State>;
   readonly environment?: SytuiTerminalEnvironment;
   readonly input?: SytuiInputStream;
   readonly output?: SytuiOutputStream;
@@ -381,9 +355,9 @@ export interface SytuiAppOptions<State> {
   readonly resourceProfile?: SytuiResourceProfile;
   readonly render?: SytuiRenderOptions;
   /** Declarative theme and semantic glyph registry used by the canonical renderer. */
-  readonly theme?: SytuiTheme;
+  readonly theme?: PublicTypes.SytuiTheme;
   /** Style capabilities and terminal preferences applied to every rendered frame. */
-  readonly styleEnvironment?: StyleEnvironment;
+  readonly styleEnvironment?: PublicTypes.StyleEnvironment;
 }
 
 /** The lifecycle surface returned by the high-level facade. */
@@ -392,7 +366,7 @@ export interface SytuiApp<State> {
   readonly [SYTUI_APP_STATE]?: State;
   readonly snapshot: SytuiAppSnapshot;
   readonly interaction: SytuiInteraction;
-  readonly styleEnvironment: Readonly<StyleEnvironment>;
+  readonly styleEnvironment: Readonly<PublicTypes.StyleEnvironment>;
   /** Last source or facade lifecycle failure observed without an awaiter. */
   readonly lastError: unknown;
   start(): Promise<SytuiAppSnapshot>;
@@ -405,10 +379,16 @@ export interface SytuiApp<State> {
   dispose(): Promise<SytuiCloseReport>;
 }
 
-export type SytuiRenderRoot = (root: UIElement, context: SytuiRenderContext) => SytuiRenderOutput;
+export type SytuiRenderRoot = (
+  root: PublicTypes.UIElement,
+  context: SytuiRenderContext,
+) => SytuiRenderOutput;
 
 /** A render function accepted by the low-ceremony source factory. */
-export type SytuiSourceRender<State> = (state: State, context?: RenderContext) => UIElement;
+export type SytuiSourceRender<State> = (
+  state: State,
+  context?: PublicTypes.RenderContext,
+) => PublicTypes.UIElement;
 
 /** The minimal source definition for an application-owned state store. */
 export interface SytuiAppSourceOptions<State> {
@@ -417,12 +397,14 @@ export interface SytuiAppSourceOptions<State> {
 }
 
 /** A source with a small, synchronous state update surface for app code. */
-export interface SytuiAppSource<State> extends AppSource<State> {
+export interface SytuiAppSource<State> extends PublicTypes.AppSource<State> {
   setState(next: State | ((current: State) => State)): void;
 }
 
 /** A static element or a viewport-aware element factory. */
-export type SytuiStaticSource = UIElement | ((context?: RenderContext) => UIElement);
+export type SytuiStaticSource =
+  | PublicTypes.UIElement
+  | ((context?: PublicTypes.RenderContext) => PublicTypes.UIElement);
 
 /**
  * Create an app source without repeating subscription and disposal plumbing.
@@ -436,7 +418,7 @@ export function createAppSource<State>(
   const listeners = new Set<() => void>();
   const source: SytuiAppSource<State> = {
     getSnapshot: (): State => state,
-    render: (snapshot: State, context?: RenderContext): UIElement =>
+    render: (snapshot: State, context?: PublicTypes.RenderContext): PublicTypes.UIElement =>
       options.render(snapshot, context),
     subscribe: (listener: () => void): (() => void) => {
       if (disposed) return () => undefined;
@@ -478,7 +460,7 @@ function isStateUpdater<State>(
 export function staticSource(element: SytuiStaticSource): SytuiAppSource<null> {
   return createAppSource({
     initialState: null,
-    render: (_state: null, context?: RenderContext): UIElement =>
+    render: (_state: null, context?: PublicTypes.RenderContext): PublicTypes.UIElement =>
       typeof element === "function" ? element(context) : element,
   });
 }
@@ -498,12 +480,12 @@ type SytuiRenderOptionsInternal = SytuiRenderOptions &
   Readonly<{
     readonly sessionGeneration?: bigint;
     readonly themeProfileHash?: string;
-    readonly unicodeProfile?: SceneRenderOptions["unicodeProfile"];
+    readonly unicodeProfile?: InternalSceneRenderOptions["unicodeProfile"];
   }>;
 
 function createSytuiRenderRootWithProvider(
   options: SytuiRenderOptionsInternal,
-  styleEnvironment: () => Readonly<StyleEnvironment> | undefined,
+  styleEnvironment: () => Readonly<PublicTypes.StyleEnvironment> | undefined,
 ): SytuiRenderRoot {
   const defaultViewport = options.defaultViewport ?? DEFAULT_VIEWPORT;
   const sessionGeneration = options.sessionGeneration ?? 1n;
@@ -513,7 +495,7 @@ function createSytuiRenderRootWithProvider(
     const viewport = context.interaction.viewport ?? defaultViewport;
     // Keep theme data on the canonical JSX options; the facade owns no
     // duplicate glyph or scene-rendering pipeline.
-    const renderOptions: SceneRenderOptions = {
+    const renderOptions: InternalSceneRenderOptions = {
       baseRevision: revision === 0n ? null : revision,
       focusedNodeId: context.interaction.focusedNodeId,
       revision: nextRevision,
@@ -528,7 +510,7 @@ function createSytuiRenderRootWithProvider(
     if (!rendered.ok) {
       throw new TerminalAppError(
         "SYTUI_APP_RENDER_FAILURE",
-        "a UIElement tree that renders to a valid CellFrame",
+        "a PublicTypes.UIElement tree that renders to a valid CellFrame",
         rendered.error.code,
         rendered.error.remedy,
       );
@@ -572,7 +554,7 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
     requestedTheme === undefined
       ? renderParts.options
       : Object.freeze({ ...renderParts.options, theme: requestedTheme });
-  let resolvedStyleEnvironment: Readonly<StyleEnvironment> | undefined;
+  let resolvedStyleEnvironment: Readonly<PublicTypes.StyleEnvironment> | undefined;
   const canonicalRenderRoot = createSytuiRenderRootWithProvider(
     canonicalRenderOptions,
     () => resolvedStyleEnvironment,
@@ -705,16 +687,6 @@ export function runApp<State>(options: SytuiAppOptions<State>): Promise<SytuiRun
   return runSytuiApp(options);
 }
 
-export type {
-  AppSource,
-  AppRenderContext,
-  RenderContext,
-  StyleEnvironment,
-  UIElement,
-  UIViewport,
-} from "@sytui/jsx";
-export type { UIActionContext, UIActionHandler } from "@sytui/jsx";
-
 function createInterruptCloser(close: () => Promise<unknown> | undefined): () => void {
   let closeOperation: Promise<unknown> | null = null;
   return (): void => {
@@ -726,7 +698,7 @@ function createInterruptCloser(close: () => Promise<unknown> | undefined): () =>
   };
 }
 
-function hasInterrupt(events: readonly InputParserEvent[]): boolean {
+function hasInterrupt(events: readonly InternalInputParserEvent[]): boolean {
   return events.some(
     (event) =>
       (event.type === "key" &&
@@ -781,11 +753,12 @@ function createSytuiInteractionSurface(host: InputInteractionHost): SytuiInterac
     get snapshot(): InputInteractionHost["snapshot"] {
       return host.snapshot;
     },
-    dispatch: (event: InputParserEvent): SytuiInteractionDispatchResult => host.dispatch(event),
-    dispatchAsync: (event: InputParserEvent): Promise<SytuiInteractionDispatchResult> =>
+    dispatch: (event: InternalInputParserEvent): SytuiInteractionDispatchResult =>
+      host.dispatch(event),
+    dispatchAsync: (event: InternalInputParserEvent): Promise<SytuiInteractionDispatchResult> =>
       host.dispatchAsync(event),
     dispatchBatchAsync: (
-      events: readonly InputParserEvent[],
+      events: readonly InternalInputParserEvent[],
     ): Promise<readonly SytuiInteractionDispatchResult[]> => host.dispatchBatchAsync(events),
   });
 }
@@ -797,7 +770,7 @@ function exposeLifecycle<State>(
     };
     readonly snapshot: TerminalAppSnapshot;
     readonly lastError: unknown;
-    readonly styleEnvironment: Readonly<StyleEnvironment>;
+    readonly styleEnvironment: Readonly<PublicTypes.StyleEnvironment>;
     start(): Promise<TerminalAppSnapshot>;
     run(): Promise<TerminalAppRunReceipt>;
     close(): Promise<NodeHostCloseReport>;
@@ -883,7 +856,7 @@ function materializeInteractionOptions(
 
 function splitRenderOptions(render: SytuiRenderOptions | undefined): Readonly<{
   readonly options: SytuiRenderOptions;
-  readonly styleEnvironment?: StyleEnvironment;
+  readonly styleEnvironment?: PublicTypes.StyleEnvironment;
 }> {
   if (render === undefined) return { options: {} };
   const { styleEnvironment, ...options } = render;
@@ -894,9 +867,9 @@ function splitRenderOptions(render: SytuiRenderOptions | undefined): Readonly<{
 }
 
 function mergeStyleEnvironments(
-  appStyleEnvironment: StyleEnvironment | undefined,
-  renderStyleEnvironment: StyleEnvironment | undefined,
-): StyleEnvironment | undefined {
+  appStyleEnvironment: PublicTypes.StyleEnvironment | undefined,
+  renderStyleEnvironment: PublicTypes.StyleEnvironment | undefined,
+): PublicTypes.StyleEnvironment | undefined {
   if (appStyleEnvironment === undefined && renderStyleEnvironment === undefined) return undefined;
   return Object.freeze({ ...appStyleEnvironment, ...renderStyleEnvironment });
 }
