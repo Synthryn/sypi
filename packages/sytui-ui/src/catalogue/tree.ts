@@ -13,6 +13,7 @@ import { Text } from "../controls.ts";
 
 const MAX_TREE_ITEMS = 2_048;
 const MAX_TREE_DEPTH = 64;
+const DEFAULT_VISIBLE_ITEMS = 16;
 
 export interface TreeItem {
   readonly id: UIKey;
@@ -50,7 +51,7 @@ export const Tree = (props: TreeProps): UIElement => {
     emptyLabel = "no items",
     selectCommandId = "tree.select",
     toggleCommandId = "tree.toggle",
-    maxVisibleItems = MAX_TREE_ITEMS,
+    maxVisibleItems,
     controller,
     ...rest
   } = props;
@@ -62,7 +63,7 @@ export const Tree = (props: TreeProps): UIElement => {
       : controller.snapshot;
   const visible =
     controlled === undefined
-      ? flattenTree(items, selectedId, maximum)
+      ? windowUncontrolledTree(items, selectedId, maximum)
       : flattenControlledTree(items, controlled, maximum);
   const activeId = controlled?.activeId ?? defaultActiveId(visible);
   const rows =
@@ -128,6 +129,26 @@ function flattenTree(
     if (visible.length >= maximum) break;
   }
   return visible;
+}
+
+function windowUncontrolledTree(
+  items: readonly TreeItem[],
+  selectedId: UIKey | undefined,
+  maximum: number,
+): readonly VisibleTreeItem[] {
+  const flattened = flattenTree(items, selectedId, MAX_TREE_ITEMS);
+  if (flattened.length <= maximum) return flattened;
+  const activeId = defaultActiveId(flattened);
+  const activeIndex =
+    activeId === undefined ? 0 : flattened.findIndex((entry) => String(entry.item.id) === activeId);
+  const start = Math.max(
+    0,
+    Math.min(
+      activeIndex < 0 ? 0 : activeIndex - Math.floor((maximum - 1) / 2),
+      flattened.length - maximum,
+    ),
+  );
+  return flattened.slice(start, start + maximum);
 }
 
 function treeItem(
@@ -316,7 +337,7 @@ function flattenControlledTree(
     const entry = snapshot.visibleItems[index];
     if (entry === undefined) continue;
     const item = byId.get(entry.id);
-    if (item === undefined) return flattenTree(items, undefined, maximum);
+    if (item === undefined) return windowUncontrolledTree(items, undefined, maximum);
     visible.push({
       item: {
         ...item,
@@ -405,6 +426,9 @@ function sameTreeShape(
   return true;
 }
 
-function boundedCount(value: number): number {
-  return Number.isSafeInteger(value) ? Math.min(MAX_TREE_ITEMS, Math.max(1, value)) : 1;
+function boundedCount(value: number | undefined): number {
+  if (value === undefined) return DEFAULT_VISIBLE_ITEMS;
+  return Number.isSafeInteger(value)
+    ? Math.min(MAX_TREE_ITEMS, Math.max(1, value))
+    : DEFAULT_VISIBLE_ITEMS;
 }

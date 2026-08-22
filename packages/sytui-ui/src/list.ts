@@ -18,6 +18,9 @@ import { Text } from "./controls.ts";
 import { selectionLine } from "./selection.ts";
 import type { ListProps } from "./component-types.ts";
 
+const MAX_LIST_ITEMS = 2_048;
+const DEFAULT_VISIBLE_ITEMS = 16;
+
 /** A selectable list; caller bindings follow its single active item. */
 export const List = (props: ListProps): UIElement => {
   const {
@@ -27,6 +30,7 @@ export const List = (props: ListProps): UIElement => {
     emptyLabel = "no items",
     label = "list",
     navigation = true,
+    maxVisibleItems,
     controller,
     bindings,
     ...rest
@@ -43,7 +47,9 @@ export const List = (props: ListProps): UIElement => {
   const enabledCount = items.reduce((count, item) => count + (item.disabled === true ? 0 : 1), 0);
   const surfaceDisabled = enabledCount === 0 || rest.style?.interaction?.disabled === true;
   const routedBindings = surfaceDisabled ? disableBindings(bindings) : bindings;
-  const itemChildren = items.map((item, index) => {
+  const range = visibleRange(items.length, activeIndex, boundedCount(maxVisibleItems));
+  const itemChildren = items.slice(range.start, range.end).map((item, offset) => {
+    const index = range.start + offset;
     const disabled = surfaceDisabled || item.disabled === true;
     const selected =
       !disabled &&
@@ -127,4 +133,22 @@ function selectedItemLabel(
     return item?.disabled === true ? undefined : item?.label;
   }
   return undefined;
+}
+
+function boundedCount(value: number | undefined): number {
+  if (value === undefined) return DEFAULT_VISIBLE_ITEMS;
+  return Number.isSafeInteger(value)
+    ? Math.min(MAX_LIST_ITEMS, Math.max(1, value))
+    : DEFAULT_VISIBLE_ITEMS;
+}
+
+function visibleRange(
+  total: number,
+  activeIndex: number,
+  maximum: number,
+): Readonly<{ readonly start: number; readonly end: number }> {
+  if (total <= maximum) return { start: 0, end: total };
+  const focusIndex = activeIndex < 0 ? 0 : Math.min(activeIndex, total - 1);
+  const start = Math.max(0, Math.min(focusIndex - Math.floor((maximum - 1) / 2), total - maximum));
+  return { start, end: start + maximum };
 }

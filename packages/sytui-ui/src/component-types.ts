@@ -118,6 +118,8 @@ export interface ListProps extends UICommonProps {
   readonly items: readonly ListItem[];
   readonly selectedId?: UIKey;
   readonly emptyLabel?: string;
+  /** Maximum number of rows materialized around the active item. */
+  readonly maxVisibleItems?: number;
   /** Adds arrow/Home/End routes to each enabled item. */
   readonly navigation?: boolean;
   /** Optional headless selection state used when item identity matches. */
@@ -196,6 +198,8 @@ export interface TableProps extends UICommonProps {
   /** Terminal width used to choose the structural table variant. */
   readonly viewportColumns?: number;
   readonly selectedId?: UIKey;
+  /** Maximum number of body rows materialized around the active row. */
+  readonly maxVisibleItems?: number;
   readonly rowCommandId?: string;
   readonly emptyLabel?: string;
   /** Adds arrow/Home/End routes to each enabled row. */

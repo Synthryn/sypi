@@ -21,6 +21,9 @@ import { selectionCell } from "./selection.ts";
 import { boundedColumns, responsiveMode } from "./catalogue/shell-policy.ts";
 import type { TableProps } from "./component-types.ts";
 
+const MAX_TABLE_ROWS = 2_048;
+const DEFAULT_VISIBLE_ROWS = 16;
+
 /** A responsive table; caller bindings follow its single active row. */
 export const Table = (props: TableProps): UIElement => {
   const {
@@ -29,6 +32,7 @@ export const Table = (props: TableProps): UIElement => {
     rows,
     viewportColumns,
     selectedId,
+    maxVisibleItems,
     rowCommandId = "table.select",
     emptyLabel = "no rows",
     label = "table",
@@ -50,7 +54,9 @@ export const Table = (props: TableProps): UIElement => {
   const enabledCount = rows.reduce((count, row) => count + (row.disabled === true ? 0 : 1), 0);
   const surfaceDisabled = enabledCount === 0 || rest.style?.interaction?.disabled === true;
   const routedBindings = surfaceDisabled ? disableBindings(bindings) : bindings;
-  const rowChildren = rows.map((row, index) => {
+  const range = visibleRange(rows.length, activeIndex, boundedCount(maxVisibleItems));
+  const rowChildren = rows.slice(range.start, range.end).map((row, offset) => {
+    const index = range.start + offset;
     const disabled = surfaceDisabled || row.disabled === true;
     const selected =
       !disabled &&
@@ -176,4 +182,22 @@ function selectedTableRowLabel(
     return row?.disabled === true ? undefined : row === undefined ? undefined : String(row.id);
   }
   return undefined;
+}
+
+function boundedCount(value: number | undefined): number {
+  if (value === undefined) return DEFAULT_VISIBLE_ROWS;
+  return Number.isSafeInteger(value)
+    ? Math.min(MAX_TABLE_ROWS, Math.max(1, value))
+    : DEFAULT_VISIBLE_ROWS;
+}
+
+function visibleRange(
+  total: number,
+  activeIndex: number,
+  maximum: number,
+): Readonly<{ readonly start: number; readonly end: number }> {
+  if (total <= maximum) return { start: 0, end: total };
+  const focusIndex = activeIndex < 0 ? 0 : Math.min(activeIndex, total - 1);
+  const start = Math.max(0, Math.min(focusIndex - Math.floor((maximum - 1) / 2), total - maximum));
+  return { start, end: start + maximum };
 }
