@@ -290,6 +290,7 @@ describe("VirtualizedList", () => {
     const viewport = scene.nodes.find((node) => node.kind === "ScrollArea");
 
     expect(viewport?.props).toMatchObject({ kind: "scroll-area", offsetRow: 6 });
+    expect(viewport?.semantics?.value).toBe("row 6");
   });
 
   it("keeps high cell offsets exact without unbounded spacer nodes", () => {
@@ -299,9 +300,10 @@ describe("VirtualizedList", () => {
       rowHeight,
     });
     const checkpoints = [
-      { itemOffset: 16_384, cellOffset: 32_768 },
-      { itemOffset: 32_768, cellOffset: 65_536 },
-      { itemOffset: 500_000, cellOffset: 1_000_000 },
+      { itemOffset: 16_384, cellOffset: 32_768, sceneOffset: 32_768 },
+      { itemOffset: 32_768, cellOffset: 65_536, sceneOffset: 65_536 },
+      { itemOffset: 500_000, cellOffset: 1_000_000, sceneOffset: 1_000_000 },
+      { itemOffset: 600_000, cellOffset: 1_200_000, sceneOffset: 4 },
     ];
 
     for (const checkpoint of checkpoints) {
@@ -313,8 +315,9 @@ describe("VirtualizedList", () => {
       const viewport = rendered.scene.nodes.find((node) => node.kind === "ScrollArea");
       expect(viewport?.props).toMatchObject({
         kind: "scroll-area",
-        offsetRow: checkpoint.cellOffset,
+        offsetRow: checkpoint.sceneOffset,
       });
+      expect(viewport?.semantics?.value).toBe(`row ${checkpoint.cellOffset}`);
 
       const fixedHeights = fixedLayoutHeights(rendered.scene);
       expect(fixedHeights.length).toBeGreaterThan(0);
@@ -328,6 +331,35 @@ describe("VirtualizedList", () => {
         model.list.viewport.columns * model.list.viewport.rows,
       );
     }
+  });
+
+  it("keeps high logical offsets bounded for the maximum fixed row height", () => {
+    const rowHeight = 1_024;
+    const model = createVirtualizedList({
+      ...options(source(1_000_000, { key: 0, item: 0 })),
+      rowHeight,
+    });
+    const itemOffset = 600_000;
+    const cellOffset = itemOffset * rowHeight;
+    const window = requireValue(model.scrollTo(itemOffset));
+    expect(window.offset).toBe(itemOffset);
+    expect(window.rows[0]?.offset).toBe(window.start * rowHeight);
+
+    const rendered = renderSurface(model.render(), model.list.viewport);
+    const viewport = rendered.scene.nodes.find((node) => node.kind === "ScrollArea");
+    expect(viewport?.props).toMatchObject({ kind: "scroll-area", offsetRow: 2_048 });
+    expect(viewport?.semantics?.value).toBe(`row ${cellOffset}`);
+
+    const fixedHeights = fixedLayoutHeights(rendered.scene);
+    expect(Math.max(...fixedHeights)).toBeLessThanOrEqual(32_768);
+    expect(rendered.scene.nodes.length).toBeLessThan(128);
+    expect(firstVisiblePlacement(rendered, window.visibleStart)?.rect).toMatchObject({
+      y: 0,
+      height: rowHeight,
+    });
+    expect(rendered.result.frame.cells).toHaveLength(
+      model.list.viewport.columns * model.list.viewport.rows,
+    );
   });
 
   it("renders useful empty and failure states instead of throwing on malformed sources", () => {

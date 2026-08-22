@@ -11,7 +11,8 @@ import {
 import type { VirtualizationController } from "@sytui/controllers";
 import { createActionBinding } from "./actions.ts";
 
-const MAX_SCROLL_OFFSET = 1_000_000;
+/** Scene scroll coordinates use the contract's bounded cell dimension. */
+export const MAX_SCROLL_OFFSET = 1_000_000;
 
 export interface ScrollAreaProps extends UICommonProps {
   readonly label?: string;
@@ -45,7 +46,10 @@ export const ScrollArea = (props: ScrollAreaProps): UIElement => {
       label,
       style: mergeInteraction(mergeLayout(rest.style, { direction: "column", overflow: "scroll" })),
       semantics: withRole(
-        { ...rest.semantics, value: `row ${String(nonNegativeOffset(row))}` },
+        {
+          ...rest.semantics,
+          value: rest.semantics?.value ?? `row ${String(nonNegativeOffset(row))}`,
+        },
         "region",
         label,
       ),

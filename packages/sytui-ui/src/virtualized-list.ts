@@ -18,7 +18,6 @@ import {
   SYTUI_CORE_REVISION,
 } from "@sytui/spec";
 import {
-  ScrollArea,
   type UIActionBinding,
   type UIChild,
   type UICommonProps,
@@ -26,6 +25,7 @@ import {
   View as NativeView,
 } from "@sytui/jsx";
 import { createActionBinding } from "./actions.ts";
+import { MAX_SCROLL_OFFSET, ScrollArea } from "./scroll-area.ts";
 import {
   cells,
   disableBindings,
@@ -223,7 +223,26 @@ function renderWindow<Item>(
   window: VirtualListWindow<Item>,
 ): UIElement {
   const label = options.label ?? "virtualized list";
-  const rows = window.rows.map((row) =>
+  const rowHeight = window.rows[0]?.height ?? 1;
+  const logicalOffsetRow = window.offset * rowHeight;
+  const usesGlobalOrigin = logicalOffsetRow <= MAX_SCROLL_OFFSET;
+  // Keep large cell offsets local to the materialized window. The controller
+  // owns the logical offset; only the bounded overscan prefix/suffix need
+  // layout space once the contract's cell coordinate bound is exceeded.
+  const beforeRows = Math.min(
+    window.visibleStart - window.start,
+    Math.floor(MAX_SCROLL_OFFSET / rowHeight),
+  );
+  const afterRows = Math.min(
+    window.end - window.visibleEnd,
+    Math.floor(MAX_SCROLL_OFFSET / rowHeight),
+  );
+  const renderStart = window.visibleStart - beforeRows;
+  const renderEnd = window.visibleEnd + afterRows;
+  const sourceRows = usesGlobalOrigin
+    ? window.rows
+    : window.rows.filter((row) => row.index >= renderStart && row.index < renderEnd);
+  const rows = sourceRows.map((row) =>
     NativeView(
       cleanProps({
         id: row.key,
@@ -242,16 +261,17 @@ function renderWindow<Item>(
       }),
     ),
   );
-  const rowHeight = window.rows[0]?.height ?? 1;
-  const before = window.start === 0 ? [] : spacerChunks(window.start * rowHeight);
-  const after =
-    window.end === window.totalCount
-      ? []
-      : spacerChunks((window.totalCount - window.end) * rowHeight);
+  const before = usesGlobalOrigin ? spacerChunks(window.start * rowHeight) : [];
+  const after = usesGlobalOrigin ? [] : spacerChunks(afterRows * rowHeight);
   const scrollBindings = listBindings(options, label);
   const viewport = ScrollArea({
     label: `${label} viewport`,
-    offsetRow: window.offset * rowHeight,
+    offsetRow: usesGlobalOrigin ? logicalOffsetRow : beforeRows * rowHeight,
+    semantics: withRole(
+      { value: `row ${String(logicalOffsetRow)}` },
+      "region",
+      `${label} viewport`,
+    ),
     style: {
       interaction: {
         disabled: options.style?.interaction?.disabled === true,
