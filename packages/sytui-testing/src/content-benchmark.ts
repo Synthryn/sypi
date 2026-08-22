@@ -1,8 +1,14 @@
 import { TranscriptController, type TranscriptEntry } from "@sytui/controllers";
 import { renderElement, type RenderedElement, type UIElement } from "@sytui/jsx";
-import { MAX_MARKDOWN_SOURCE_LENGTH, Markdown, MarkdownController, Transcript } from "@sytui/ui";
 import type { SceneRenderStage } from "@sytui/core";
 import type { JsonValue } from "@sytui/spec";
+
+import {
+  MAX_MARKDOWN_SOURCE_LENGTH,
+  Markdown,
+  MarkdownController,
+  Transcript,
+} from "./content-benchmark-surfaces.ts";
 
 export const CONTENT_BENCHMARK_VARIANT = "one-byte-and-high-rate-streaming-markdown";
 export const CONTENT_BENCHMARK_LOGICAL_ENTRIES = 10_000;

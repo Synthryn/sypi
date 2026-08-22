@@ -6,12 +6,12 @@ import {
   type WriterSink,
 } from "@sytui/host-node";
 import { renderElement } from "@sytui/jsx";
-import { Markdown, MarkdownController } from "@sytui/ui";
 import { performance } from "node:perf_hooks";
 
 import { sha256Text, serializeCanonicalJson, type JsonObject, type JsonValue } from "@sytui/spec";
 
 import { runRenderBudgetDiagnostics } from "./render-budgets.ts";
+import { Markdown, MarkdownController } from "./content-benchmark-surfaces.ts";
 
 export const NAMED_PERFORMANCE_WORKLOADS = Object.freeze([
   "idle",

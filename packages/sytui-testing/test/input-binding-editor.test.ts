@@ -1,9 +1,28 @@
 import { describe, expect, it } from "vitest";
 import { TextInputController } from "@sytui/controllers";
 import type { InputInteractionReceipt } from "@sytui/host-node";
-import { Input } from "@sytui/ui";
+import { Input as NativeInput, type UIElement } from "@sytui/jsx";
 
 import { renderComponent, type ComponentTestResult } from "../src/index.ts";
+
+function Input(props: {
+  readonly controller: TextInputController;
+  readonly id: bigint;
+  readonly multiline?: boolean;
+}): UIElement {
+  const { controller, id, multiline = false } = props;
+  const snapshot = controller.snapshot;
+  return NativeInput({
+    cursor: snapshot.cursor,
+    id,
+    multiline,
+    selectionEnd: snapshot.selectionEnd,
+    selectionStart: snapshot.selectionStart,
+    semantics: { role: "textbox", name: "input", value: snapshot.value },
+    style: { interaction: { focusable: true } },
+    value: snapshot.value,
+  });
+}
 
 function handled(result: ComponentTestResult<InputInteractionReceipt>): boolean {
   if (!result.ok) throw new Error(result.error.code);
