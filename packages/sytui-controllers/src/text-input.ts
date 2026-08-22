@@ -38,6 +38,9 @@ import {
   DEFAULT_TEXT_INPUT_VIEWPORT,
   MAX_TEXT_INPUT_VIEWPORT_DIMENSION,
   revealTextInputCaret,
+  isValidTextInputViewportSize,
+  sameTextInputCaret,
+  sameTextInputViewport,
   textInputCaret,
   textInputViewport,
   type TextInputCaret,
@@ -45,7 +48,9 @@ import {
   type TextInputViewportSize,
 } from "./text-input-viewport.ts";
 import {
+  ceilingGraphemeBoundary,
   cursorBoundary,
+  floorGraphemeBoundary,
   graphemeBoundaries,
   incrementalGraphemeBoundaries,
   isIndependentAscii,
@@ -76,6 +81,12 @@ export interface TextInputControllerOptions {
   readonly maxLength?: number;
   readonly viewport?: TextInputViewportSize;
 }
+
+/**
+ * Writes a selected range to an external clipboard before a cut commits.
+ * Returning false keeps the selection intact and prevents data loss.
+ */
+export type TextInputClipboardWriter = (text: string) => boolean | undefined;
 
 interface TextHistory {
   readonly value: string;
@@ -229,6 +240,27 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     }
     return success(this.snapshot.selectedText);
   }
+  cut(writer: TextInputClipboardWriter): ControllerResult<TextInputSnapshot> {
+    const active = this.active("input.cut");
+    if (!active.ok) return active;
+    if (this.#composition !== null) {
+      return failure(
+        invalidInput("input.cut", "active composition", "end or cancel composition first"),
+      );
+    }
+    let accepted: boolean;
+    try {
+      accepted = writer(this.snapshot.selectedText) === true;
+    } catch {
+      return failure(
+        invalidInput("input.cut", "clipboard writer threw", "a non-throwing clipboard writer"),
+      );
+    }
+    if (!accepted || this.snapshot.selectionStart === this.snapshot.selectionEnd) {
+      return success(this.snapshot);
+    }
+    return this.deleteSelection();
+  }
   startComposition(text?: string, cursor?: number): ControllerResult<TextInputSnapshot> {
     const active = this.active("input.composition-start");
     if (!active.ok) return active;
@@ -253,7 +285,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     const active = this.active("input.resize-viewport");
     if (!active.ok) return active;
     const size = { width, height } satisfies TextInputViewportSize;
-    if (!isValidViewportSize(size)) {
+    if (!isValidTextInputViewportSize(size)) {
       return failure(
         invalidInput(
           "input.resize-viewport",
@@ -453,7 +485,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
       const lines = lineRanges(value);
       const line = lines[lineIndexAt(lines, cursor)];
       if (line !== undefined) {
-        target = kind === "home" ? line.start : floorBoundary(boundaries, line.end);
+        target = kind === "home" ? line.start : floorGraphemeBoundary(boundaries, line.end);
       }
       this.#preferredColumn = undefined;
     } else if (kind === "document-home") {
@@ -499,12 +531,23 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
         }
       }
     }
-    start = floorBoundary(boundaries, start);
+    start = floorGraphemeBoundary(boundaries, start);
     end =
       kind === "delete-line-forward"
-        ? floorBoundary(boundaries, end)
-        : ceilingBoundary(boundaries, end);
+        ? floorGraphemeBoundary(boundaries, end)
+        : ceilingGraphemeBoundary(boundaries, end);
     if (start === end) return success(this.snapshot);
+    return this.deleteRange(start, end);
+  }
+
+  private deleteSelection(): ControllerResult<TextInputSnapshot> {
+    const { selectionStart, selectionEnd } = this.snapshot;
+    if (selectionStart === selectionEnd) return success(this.snapshot);
+    return this.deleteRange(selectionStart, selectionEnd);
+  }
+
+  private deleteRange(start: number, end: number): ControllerResult<TextInputSnapshot> {
+    const { value } = this.snapshot;
     this.pushUndo();
     const nextValue = `${value.slice(0, start)}${value.slice(end)}`;
     const nextBoundaries = this.boundariesForEdit(value, nextValue, start, end, "");
@@ -744,8 +787,8 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
       current.selectionStart === next.selectionStart &&
       current.selectionEnd === next.selectionEnd &&
       current.focused === next.focused &&
-      sameCaret(current.caret, next.caret) &&
-      sameViewport(current.viewport, next.viewport) &&
+      sameTextInputCaret(current.caret, next.caret) &&
+      sameTextInputViewport(current.viewport, next.viewport) &&
       current.canUndo === next.canUndo &&
       current.canRedo === next.canRedo &&
       sameComposition(current.composition, next.composition)
@@ -787,43 +830,10 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
   }
 }
 
-function floorBoundary(boundaries: readonly number[], cursor: number): number {
-  const ceiling = cursorBoundary(boundaries, cursor);
-  return ceiling === cursor ? cursor : previousBoundary(boundaries, ceiling);
-}
-
-function ceilingBoundary(boundaries: readonly number[], cursor: number): number {
-  return cursorBoundary(boundaries, cursor);
-}
-
-function sameCaret(left: TextInputCaret, right: TextInputCaret): boolean {
-  return left.line === right.line && left.column === right.column;
-}
-
-function sameViewport(left: TextInputViewport, right: TextInputViewport): boolean {
-  return (
-    left.topLine === right.topLine &&
-    left.leftColumn === right.leftColumn &&
-    left.width === right.width &&
-    left.height === right.height
-  );
-}
-
 function validateViewportSize(size: TextInputViewportSize): void {
-  if (!isValidViewportSize(size)) {
+  if (!isValidTextInputViewportSize(size)) {
     throw new ControllerInputError(
       `viewport width and height must be between 1 and ${MAX_TEXT_INPUT_VIEWPORT_DIMENSION}`,
     );
   }
-}
-
-function isValidViewportSize(size: TextInputViewportSize): boolean {
-  return (
-    isFiniteInteger(size.width) &&
-    isFiniteInteger(size.height) &&
-    size.width >= 1 &&
-    size.height >= 1 &&
-    size.width <= MAX_TEXT_INPUT_VIEWPORT_DIMENSION &&
-    size.height <= MAX_TEXT_INPUT_VIEWPORT_DIMENSION
-  );
 }

@@ -188,6 +188,50 @@ describe("public input keyboard bridge", () => {
     expect(controller.snapshot.value).toBe("xe\u0301");
   });
 
+  it("requires an accepted clipboard write before routing copy or cut", () => {
+    const controller = new TextInputController({ value: "A😀B" });
+    expect(controller.setSelection(1, "A😀".length)).toMatchObject({ ok: true });
+    const copied: string[] = [];
+    let acceptCut = false;
+    const artifacts = artifactsFor(
+      <input
+        id={13n}
+        semantics={{ name: "clipboard input", role: "textbox" }}
+        style={{ interaction: { focusable: true } }}
+        value={controller.snapshot.value}
+      />,
+    );
+    const onKey = bridge(
+      {
+        nodeId: 13n,
+        controller,
+        clipboard: {
+          copy: (text) => {
+            copied.push(text);
+            return true;
+          },
+          cut: (text) => {
+            copied.push(`cut:${text}`);
+            return acceptCut;
+          },
+        },
+      },
+      artifacts,
+    );
+
+    expect(onKey(key("c", ["ctrl"]))).toBe(true);
+    expect(copied).toEqual(["😀"]);
+    expect(controller.snapshot).toMatchObject({ value: "A😀B", selectedText: "😀" });
+
+    expect(onKey(key("x", ["ctrl"]))).toBe(false);
+    expect(controller.snapshot).toMatchObject({ value: "A😀B", selectedText: "😀" });
+
+    acceptCut = true;
+    expect(onKey(key("x", ["ctrl"]))).toBe(true);
+    expect(copied).toEqual(["😀", "cut:😀", "cut:😀"]);
+    expect(controller.snapshot).toMatchObject({ value: "AB", selectedText: "" });
+  });
+
   it("maps Enter to a newline only for an explicitly multiline binding", () => {
     const singleLine = new TextInputController();
     const singleLineArtifacts = artifactsFor(

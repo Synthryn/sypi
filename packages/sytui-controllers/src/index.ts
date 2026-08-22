@@ -25,6 +25,7 @@ export {
 } from "./menu.ts";
 export {
   TextInputController,
+  type TextInputClipboardWriter,
   type TextInputControllerOptions,
   type TextInputSnapshot,
 } from "./text-input.ts";

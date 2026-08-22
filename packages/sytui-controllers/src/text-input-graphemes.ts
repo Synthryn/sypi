@@ -124,6 +124,15 @@ export function cursorBoundary(boundaries: readonly number[], cursor: number): n
     : (boundaries[index] ?? boundaries[boundaries.length - 1] ?? cursor);
 }
 
+export function floorGraphemeBoundary(boundaries: readonly number[], cursor: number): number {
+  const ceiling = cursorBoundary(boundaries, cursor);
+  return ceiling === cursor ? cursor : previousBoundary(boundaries, ceiling);
+}
+
+export function ceilingGraphemeBoundary(boundaries: readonly number[], cursor: number): number {
+  return cursorBoundary(boundaries, cursor);
+}
+
 function lowerBound(boundaries: readonly number[], value: number): number {
   let start = 0;
   let end = boundaries.length;

@@ -52,10 +52,31 @@ type SytuiControllerDispatchResult =
   | Readonly<{ readonly ok: true; readonly value: unknown }>
   | Readonly<{ readonly ok: false; readonly error: SytuiControllerError }>;
 
+type SytuiControllerCopyResult =
+  | Readonly<{ readonly ok: true; readonly value: string }>
+  | Readonly<{ readonly ok: false; readonly error: SytuiControllerError }>;
+
+/** Result of a synchronous application-owned clipboard write. */
+export type SytuiInputClipboardWriter = (text: string) => boolean | undefined;
+
+/**
+ * Optional clipboard integration for a bound text input.
+ *
+ * A writer must return true only after the text has been accepted. Cut passes
+ * that result into the controller, so a rejected or missing write never
+ * deletes the selected text.
+ */
+export interface SytuiInputClipboard {
+  readonly copy?: SytuiInputClipboardWriter;
+  readonly cut?: SytuiInputClipboardWriter;
+}
+
 /** Structural controller contract that keeps the concrete controller package private. */
 export interface SytuiTextInputController {
   readonly snapshot: Readonly<{ readonly focused: boolean }>;
   dispatch(input: SytuiControllerInput): SytuiControllerDispatchResult;
+  readonly copy?: () => SytuiControllerCopyResult;
+  readonly cut?: (writer: SytuiInputClipboardWriter) => SytuiControllerDispatchResult;
 }
 
 type SytuiInputBindingsSource = readonly SytuiInputBinding[] | (() => readonly SytuiInputBinding[]);
@@ -105,6 +126,8 @@ export interface SytuiInputBinding {
   readonly controller: SytuiTextInputController;
   /** Set when the bound `<Input>` or `<Editor>` accepts newline insertion. */
   readonly multiline?: boolean;
+  /** Optional synchronous clipboard bridge; cut stays disabled when absent. */
+  readonly clipboard?: SytuiInputClipboard;
 }
 
 export function createActionInteractionOptions(
@@ -188,6 +211,9 @@ function addInputBindingInteractionOptions(
       binding === undefined
         ? undefined
         : keyboardControllerInput(event, binding.multiline === true);
+    const clipboardResult =
+      binding === undefined ? undefined : dispatchClipboardKey(binding, event);
+    if (clipboardResult !== undefined) return clipboardResult;
     return binding !== undefined && controllerInput !== undefined
       ? dispatchInputController(binding.controller, controllerInput)
       : false;
@@ -257,6 +283,9 @@ function addInputBindingInteractionOptions(
         binding === undefined
           ? undefined
           : keyboardControllerInput(event, binding.multiline === true);
+      const clipboardResult =
+        binding === undefined ? undefined : dispatchClipboardKey(binding, event);
+      if (clipboardResult !== undefined) return clipboardResult;
       return binding !== undefined && controllerInput !== undefined
         ? dispatchInputController(binding.controller, controllerInput)
         : false;
@@ -298,6 +327,78 @@ function textControllerInput(event: SytuiInputTextEvent): SytuiControllerInput {
       ? {}
       : { compositionCursor: event.compositionCursor }),
   };
+}
+
+function dispatchClipboardKey(
+  binding: SytuiInputBinding,
+  event: SytuiInputKeyEvent,
+): boolean | undefined {
+  const operation = clipboardOperation(event);
+  if (operation === undefined) return undefined;
+  const clipboard = binding.clipboard;
+  if (clipboard === undefined) return undefined;
+
+  if (operation === "copy") {
+    const writer = clipboard.copy;
+    const copy = binding.controller.copy;
+    if (writer === undefined || copy === undefined) return undefined;
+    const result = copy.call(binding.controller);
+    if (!result.ok) {
+      const received = `${result.error.code}: ${result.error.received.join(", ")}`;
+      throw inputFailure("a copy-capable text input controller", received, result.error.remedy);
+    }
+    if (!isBoundedClipboardText(result.value)) {
+      throw inputFailure(
+        "clipboard text within the text input limit",
+        "unbounded or malformed text",
+        "return well-formed UTF-16 text no longer than 65536 code units",
+      );
+    }
+    return writer(result.value) === true;
+  }
+
+  const writer = clipboard.cut;
+  const cut = binding.controller.cut;
+  if (writer === undefined || cut === undefined) return undefined;
+  let accepted = false;
+  const result = cut.call(binding.controller, (text) => {
+    if (!isBoundedClipboardText(text)) return false;
+    accepted = writer(text) === true;
+    return accepted;
+  });
+  if (!result.ok) {
+    const received = `${result.error.code}: ${result.error.received.join(", ")}`;
+    throw inputFailure("a cut-capable text input controller", received, result.error.remedy);
+  }
+  return accepted;
+}
+
+function clipboardOperation(event: SytuiInputKeyEvent): "copy" | "cut" | undefined {
+  if (event.eventType === "release" || (event.text !== undefined && event.text.length > 0)) {
+    return undefined;
+  }
+  const modifiers = event.modifiers.map((modifier) =>
+    modifier === "ctrl" ? ("control" as const) : modifier,
+  );
+  if (
+    modifiers.includes("shift") ||
+    modifiers.includes("alt") ||
+    (!modifiers.includes("control") && !modifiers.includes("meta"))
+  ) {
+    return undefined;
+  }
+  const key = controllerKey(
+    modifiers.includes("control") || modifiers.includes("meta")
+      ? (event.baseLayoutKey ?? event.shiftedKey ?? event.key)
+      : (event.shiftedKey ?? event.key),
+  ).toLowerCase();
+  if (key === "c") return "copy";
+  if (key === "x") return "cut";
+  return undefined;
+}
+
+function isBoundedClipboardText(value: string): boolean {
+  return value.length <= 65_536 && isWellFormedUtf16(value);
 }
 
 function supportedControllerKey(

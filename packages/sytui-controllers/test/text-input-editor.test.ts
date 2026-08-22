@@ -136,6 +136,29 @@ describe("TextInputController editor movement and history", () => {
     expect(controller.setSelection(1, "A😀".length)).toMatchObject({ ok: true });
     expect(controller.snapshot.selectedText).toBe("😀");
     expect(controller.copy()).toEqual({ ok: true, value: "😀" });
+
+    const rejected = controller.cut(() => false);
+    expect(rejected).toMatchObject({ ok: true, value: { value: "A😀B" } });
+    expect(controller.snapshot).toMatchObject({ value: "A😀B", selectedText: "😀" });
+    expect(
+      controller.cut(() => {
+        throw new Error("clipboard unavailable");
+      }),
+    ).toMatchObject({
+      ok: false,
+      error: { operation: "input.cut" },
+    });
+
+    let written = "";
+    const accepted = controller.cut((text) => {
+      written = text;
+      return true;
+    });
+    expect(written).toBe("😀");
+    expect(accepted).toMatchObject({ ok: true, value: { value: "AB" } });
+    command(controller, "input.undo");
+    expect(controller.snapshot).toMatchObject({ value: "A😀B", selectedText: "😀" });
+
     expect(
       controller.dispatch({ kind: "keyboard", key: "x", modifiers: ["control"] }),
     ).toMatchObject({ ok: false, error: { operation: "input.keyboard" } });

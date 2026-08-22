@@ -55,7 +55,9 @@ export {
 export type {
   SytuiActionHandlers,
   SytuiActionPolicy,
+  SytuiInputClipboard,
   SytuiInputBinding,
+  SytuiInputClipboardWriter,
   SytuiTextInputController,
 } from "./input-binding.ts";
 export {

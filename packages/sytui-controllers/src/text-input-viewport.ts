@@ -4,6 +4,7 @@ import {
   lineRanges,
   type TextLineRange,
 } from "./text-input-navigation.ts";
+import { isFiniteInteger } from "./shared.ts";
 
 /** Safe upper bound for editor viewport dimensions. */
 export const MAX_TEXT_INPUT_VIEWPORT_DIMENSION = 65_536;
@@ -97,4 +98,28 @@ export function textInputCaret(
     line: lineIndex,
     column: lineColumn(boundaries, line, cursor),
   });
+}
+
+export function sameTextInputCaret(left: TextInputCaret, right: TextInputCaret): boolean {
+  return left.line === right.line && left.column === right.column;
+}
+
+export function sameTextInputViewport(left: TextInputViewport, right: TextInputViewport): boolean {
+  return (
+    left.topLine === right.topLine &&
+    left.leftColumn === right.leftColumn &&
+    left.width === right.width &&
+    left.height === right.height
+  );
+}
+
+export function isValidTextInputViewportSize(size: TextInputViewportSize): boolean {
+  return (
+    isFiniteInteger(size.width) &&
+    isFiniteInteger(size.height) &&
+    size.width >= 1 &&
+    size.height >= 1 &&
+    size.width <= MAX_TEXT_INPUT_VIEWPORT_DIMENSION &&
+    size.height <= MAX_TEXT_INPUT_VIEWPORT_DIMENSION
+  );
 }
