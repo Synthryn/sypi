@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   createAccessibilitySnapshot,
   type AccessibilityProjectionInput,
+  type AccessibilitySourceNode,
 } from "../src/accessibility.ts";
 import type { ContractResult } from "@sytui/spec";
 
@@ -11,6 +12,11 @@ const state = Object.freeze({ checked: null, disabled: false, expanded: null, se
 function requireValue<Value>(result: ContractResult<Value>): Value {
   if (!result.ok) throw new Error(result.error.code);
   return result.value;
+}
+
+function requireCrossReferenceFailure<Value>(result: ContractResult<Value>): void {
+  if (result.ok) throw new Error("expected a cross-reference failure");
+  expect(result.error.code).toBe("SYTUI_CROSS_REFERENCE_INVALID");
 }
 
 function projection(
@@ -41,6 +47,18 @@ function projection(
     revision: 1n,
     sessionGeneration: 1n,
     ...overrides,
+  };
+}
+
+function withChild(
+  source: AccessibilityProjectionInput,
+  update: (node: AccessibilitySourceNode) => AccessibilitySourceNode,
+): AccessibilityProjectionInput {
+  const child = source.nodes[1];
+  if (child === undefined) throw new Error("missing accessibility child fixture");
+  return {
+    ...source,
+    nodes: [source.nodes[0], update(child)],
   };
 }
 
@@ -116,5 +134,33 @@ describe("incremental accessibility projection", () => {
     ]);
     expect(recovery.fullResync).toBe(true);
     expect(recovery.liveUpdates).toEqual([{ nodeId: "2", politeness: "polite", text: "ready" }]);
+  });
+
+  it("rejects dangling focus, parent, and relationship references", () => {
+    const source = projection();
+    const danglingFocus = createAccessibilitySnapshot(projection({ focusedNodeId: 99n }));
+    requireCrossReferenceFailure(danglingFocus);
+    expect(danglingFocus).toMatchObject({ ok: false });
+    requireCrossReferenceFailure(
+      createAccessibilitySnapshot(withChild(source, (node) => ({ ...node, parentId: 99n }))),
+    );
+    requireCrossReferenceFailure(
+      createAccessibilitySnapshot(withChild(source, (node) => ({ ...node, relationships: [99n] }))),
+    );
+  });
+
+  it("rejects dangling references in incremental frames without changing the prior snapshot", () => {
+    const initial = requireValue(createAccessibilitySnapshot(projection()));
+    const candidate = withChild(
+      projection({
+        previousSnapshot: initial,
+        fullResync: false,
+        revision: 2n,
+      }),
+      (node) => ({ ...node, relationships: [99n] }),
+    );
+
+    requireCrossReferenceFailure(createAccessibilitySnapshot(candidate));
+    expect(initial.nodes[1]?.relationships).toEqual([]);
   });
 });

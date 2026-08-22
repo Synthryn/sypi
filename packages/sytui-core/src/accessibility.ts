@@ -115,7 +115,7 @@ export function createAccessibilitySnapshot(
       const id = uint64(source.id, "node ID");
       const parentId = source.parentId === null ? null : uint64(source.parentId, "parent node ID");
       if (parentId !== null && !ids.has(parentId)) {
-        invalid("parent IDs that name a projected node", parentId);
+        reference("parent IDs that name a projected node", parentId);
       }
       const sensitive = source.sensitive === true;
       const name = accessibilityName(source.name);
@@ -132,9 +132,7 @@ export function createAccessibilitySnapshot(
           description === null ? null : boundedText(description, "accessibility description"),
         value: value === null ? null : boundedText(value, "accessibility value"),
         state: freezeState(source.state),
-        relationships: Object.freeze(
-          (source.relationships ?? []).map((entry) => uint64(entry, "relationship ID")),
-        ),
+        relationships: normalizeRelationships(source.relationships ?? [], ids),
         actions: Object.freeze(actions),
         textRange:
           source.textRange === undefined || source.textRange === null
@@ -159,12 +157,12 @@ export function createAccessibilitySnapshot(
           hasChangedLiveUpdate(previousSnapshot, update, textualProjection),
         );
 
+    const focusedNodeId = normalizeFocusedNodeId(input.focusedNodeId, ids);
     const snapshot: AccessibilitySnapshot = Object.freeze({
       spec: Object.freeze({ contractId: "accessibility" as const, revision: "0.2" as const }),
       sessionGeneration,
       revision,
-      focusedNodeId:
-        input.focusedNodeId === null ? null : uint64(input.focusedNodeId, "focused node ID"),
+      focusedNodeId,
       nodes: Object.freeze(nodes),
       textualProjection: Object.freeze(textualProjection),
       liveUpdates: Object.freeze(liveUpdates),
@@ -299,6 +297,33 @@ function uniqueActions(actions: readonly AccessibilityAction[]): readonly Access
   return unique;
 }
 
+function normalizeRelationships(
+  relationships: readonly bigint[],
+  ids: ReadonlySet<string>,
+): readonly string[] {
+  return Object.freeze(
+    relationships.map((entry) => {
+      const relationshipId = uint64(entry, "relationship ID");
+      if (!ids.has(relationshipId)) {
+        reference("relationship IDs that name a projected node", relationshipId);
+      }
+      return relationshipId;
+    }),
+  );
+}
+
+function normalizeFocusedNodeId(
+  focusedNodeId: bigint | null,
+  ids: ReadonlySet<string>,
+): string | null {
+  if (focusedNodeId === null) return null;
+  const normalized = uint64(focusedNodeId, "focused node ID");
+  if (!ids.has(normalized)) {
+    reference("a focused node ID that names a projected node", normalized);
+  }
+  return normalized;
+}
+
 function accessibilityText(
   name: string,
   value: string | null,
@@ -350,21 +375,33 @@ function invalid(expected: string, received: string): never {
 }
 
 class AccessibilityInputError extends Error {
+  readonly code: "SYTUI_CROSS_REFERENCE_INVALID" | "SYTUI_SCHEMA_VALIDATION_FAILED";
   readonly expected: string;
   readonly received: string;
 
-  constructor(expected: string, received: string) {
+  constructor(
+    expected: string,
+    received: string,
+    code:
+      | "SYTUI_CROSS_REFERENCE_INVALID"
+      | "SYTUI_SCHEMA_VALIDATION_FAILED" = "SYTUI_SCHEMA_VALIDATION_FAILED",
+  ) {
     super(`invalid accessibility projection: ${received}`);
     this.name = "AccessibilityInputError";
+    this.code = code;
     this.expected = expected;
     this.received = received;
   }
 }
 
+function reference(expected: string, received: string): never {
+  throw new AccessibilityInputError(expected, received, "SYTUI_CROSS_REFERENCE_INVALID");
+}
+
 function accessibilityFailure(cause: unknown): ContractResult<never> {
   const isInput = cause instanceof AccessibilityInputError;
   return contractFailure({
-    code: "SYTUI_SCHEMA_VALIDATION_FAILED",
+    code: isInput ? cause.code : "SYTUI_SCHEMA_VALIDATION_FAILED",
     class: "invalid-input",
     operation: "schema.validate",
     expected: [isInput ? cause.expected : "a valid accessibility projection"],
