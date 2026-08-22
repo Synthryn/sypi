@@ -22,6 +22,8 @@ npm --prefix "$SYPI_ROOT" run sytui:build
 
 Generate a starter in a new directory. The command is available from the
 freshly built facade package and never overwrites a non-empty directory.
+Generation writes beside the destination first and publishes it only after
+all files succeed; a failed run leaves an existing destination unchanged.
 
 ```sh
 export APP_ROOT="$(mktemp -d)/hello-sytui"

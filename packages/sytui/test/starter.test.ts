@@ -150,6 +150,12 @@ describe("sytui starter", () => {
       expect(main).not.toContain("inputBinding");
       expect(main).not.toMatch(/\b\d+n\b/u);
       expect(main).not.toMatch(/\.subscribe\(/u);
+      for (const applicationSource of [source, main] as const) {
+        expect(applicationSource).not.toMatch(/\b(?:nodeId|focusedNodeId|inputBindings?)\b/u);
+        expect(applicationSource).not.toMatch(/\bBigInt\(/u);
+      }
+      expect(importedPackages(source)).toEqual(["sytui", "sytui/ui", "sytui"]);
+      expect(importedPackages(main)).toEqual(["sytui", "./app.js"]);
       const generatedTest = fs.readFileSync(join(first, "test/app.test.mjs"), "utf8");
       expect(generatedTest).not.toMatch(/\b\d+n\b/u);
       expect(generatedTest).not.toMatch(/\.subscribe\(/u);
@@ -198,6 +204,13 @@ describe("sytui starter", () => {
         expect.objectContaining({ code: "starter-directory-not-empty" }),
       );
       expect(fs.readFileSync(occupiedFile, "utf8")).toBe("keep\n");
+
+      const fileDestination = join(root, "destination-file");
+      fs.writeFileSync(fileDestination, "keep-file\n");
+      expect(() => generateSytuiStarter({ directory: fileDestination })).toThrowError(
+        expect.objectContaining({ code: "starter-invalid-directory" }),
+      );
+      expect(fs.readFileSync(fileDestination, "utf8")).toBe("keep-file\n");
     } finally {
       cleanup(root);
     }
@@ -225,6 +238,29 @@ describe("sytui starter", () => {
         "preserve\n",
       );
       expect(fs.readdirSync(destination)).toEqual(["created-after-check.txt"]);
+    } finally {
+      clearRenameHook();
+      cleanup(root);
+    }
+  });
+
+  it("fails closed when a file replaces the destination before publication", () => {
+    const root = temporaryRoot();
+    const destination = join(root, "raced-file");
+    fs.mkdirSync(destination);
+    setRenameHook((target) => {
+      invokeForTarget(target, destination, () => {
+        clearRenameHook();
+        fs.rmdirSync(destination);
+        fs.writeFileSync(destination, "preserve\n");
+      });
+    });
+
+    try {
+      expect(() =>
+        generateSytuiStarter({ directory: destination, name: "raced-file" }),
+      ).toThrowError(expect.objectContaining({ code: "starter-invalid-directory" }));
+      expect(fs.readFileSync(destination, "utf8")).toBe("preserve\n");
     } finally {
       clearRenameHook();
       cleanup(root);
@@ -281,4 +317,10 @@ function readRecord(path: string): Record<string, unknown> {
     throw new Error(`expected a JSON object in ${path}`);
   }
   return Object.fromEntries(Object.entries(value));
+}
+
+function importedPackages(source: string): readonly string[] {
+  return [...source.matchAll(/(?:from|import)\s+["']([^"']+)["']/gu)].map(
+    (match) => match[1] ?? "",
+  );
 }

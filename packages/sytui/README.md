@@ -152,6 +152,9 @@ components; generated application sources do not import `@sytui/*` packages.
 Its starter add-task action dispatches through a public `Button` binding and
 its controlled input is attached through the public `createInputRef` API, so
 the generated `runApp` call needs no numeric scene ID or input binding.
+The generated application sources contain no scene-ID literals or manual
+subscriptions; the companion test discovers the rendered input identity only
+to configure the isolated `@sytui/testing` harness.
 The root `inputBinding` and `inputBindings` options remain explicit advanced
 escape hatches for integration adapters that already own scene identities.
 The generated README contains the exact offline packed-package runbook for
