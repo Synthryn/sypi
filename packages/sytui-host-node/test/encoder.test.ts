@@ -32,7 +32,6 @@ function frame(
   options: Readonly<{
     readonly cursor?: CellFrameInput["cursor"];
     readonly link?: boolean;
-    readonly linkUri?: string;
   }> = {},
 ): CellFrame {
   const columns = Math.max(...rows.map((row) => row.length), 1);
@@ -44,10 +43,7 @@ function frame(
     unicodeProfileHash: HASH_A,
     themeProfileHash: HASH_A,
     cursor: options.cursor ?? null,
-    links:
-      options.link === true
-        ? [{ id: "docs", uri: options.linkUri ?? "https://example.test/docs" }]
-        : [],
+    links: options.link === true ? [{ id: "docs", uri: "https://example.test/docs" }] : [],
     spans: rows.flatMap((text, row) =>
       text.length === 0
         ? []
@@ -68,6 +64,16 @@ function frame(
   const result = composeCellFrame(frameInput);
   if (!result.ok) throw new Error(`unexpected frame failure: ${result.error.code}`);
   return result.value;
+}
+
+function frameWithUnsafeLink(frameId: string, rows: readonly string[], uri: string): CellFrame {
+  const target = frame(frameId, rows, { link: true });
+  const link = target.links[0];
+  if (link === undefined) throw new Error("expected a link record");
+  return Object.freeze({
+    ...target,
+    links: Object.freeze([{ ...link, uri }]),
+  });
 }
 
 function segmentedFrame(
@@ -1072,7 +1078,7 @@ describe("SyTUI terminal encoder", () => {
     const transaction = requireTransaction(
       encodeTerminalTransaction(
         input(
-          frame("1", ["docs"], { link: true, linkUri: uri }),
+          frameWithUnsafeLink("1", ["docs"], uri),
           { kind: "ansi", osc8: true },
           { capabilitySnapshot: capabilities(true) },
         ),
@@ -1092,7 +1098,7 @@ describe("SyTUI terminal encoder", () => {
       const transaction = requireTransaction(
         encodeTerminalTransaction(
           input(
-            frame("1", ["docs"], { link: true, linkUri: uri }),
+            frameWithUnsafeLink("1", ["docs"], uri),
             { kind: "ansi", osc8: true },
             { capabilitySnapshot: capabilities(true) },
           ),
