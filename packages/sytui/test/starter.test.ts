@@ -123,13 +123,18 @@ describe("sytui starter", () => {
       expect(source).toContain("<StatusBar");
       expect(source).toContain("<Tabs");
       expect(source).toContain("<Input");
+      expect(source).toContain("<Button");
       expect(source).toContain("createAppSource");
       expect(source).toContain("starter.navigate");
+      expect(source).toContain("starter.add-task");
+      expect(source).toContain("starter task name is required");
       expect(source).toContain("disposeStarter");
       expect(source).toContain("columns < 48");
       expect(source).toContain('from "sytui/ui"');
       expect(source).not.toMatch(/@sytui\//u);
-      expect(fs.readFileSync(join(first, "src/main.tsx"), "utf8")).not.toMatch(/@sytui\//u);
+      for (const file of ["src/app.tsx", "src/main.tsx"] as const) {
+        expect(fs.readFileSync(join(first, file), "utf8"), file).not.toMatch(/@sytui\//u);
+      }
 
       const readme = fs.readFileSync(join(first, "README.md"), "utf8");
       expect(readme).toContain("npm install --offline --ignore-scripts");

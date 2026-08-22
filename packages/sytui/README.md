@@ -90,8 +90,8 @@ The generated project contains a strict `tsconfig.json`, a responsive
 `AppShell` with navbar/content/status regions, and a caller-owned `runApp`
 entrypoint. It uses the public `sytui` facade and replaceable `sytui/ui`
 components; generated application sources do not import `@sytui/*` packages.
-Its starter action dispatches through a public `TabsController`, and its
-controlled input is bridged through the public `inputBinding` option.
+Its starter add-task action dispatches through a public `Button` binding and
+its controlled input is bridged through the public `inputBinding` option.
 The generated README contains the exact offline packed-package runbook for
 this private incubation channel; it does not suggest a registry install.
 Embedders can use the same deterministic generator via `sytui/starter`:

@@ -29,11 +29,11 @@ node "$SYPI_ROOT/packages/sytui/dist/cli.js" starter "$APP_ROOT"
 ```
 
 The generated app contains `src/app.tsx`, `src/main.tsx`, a strict
-`tsconfig.json`, and a caller-owned `runApp` entrypoint. Its tabs action routes
-through a public controller and its text input uses the public `inputBinding`
-option; application sources do not import `@sytui/*` packages. Because SyTUI
-is private, install the local package archives in an offline consumer rather
-than running a normal registry install:
+`tsconfig.json`, and a caller-owned `runApp` entrypoint. Its add-task action
+uses a public button binding and its text input uses the public
+`inputBinding` option; application sources do not import `@sytui/*` packages.
+Because SyTUI is private, install the local package archives in an offline
+consumer rather than running a normal registry install:
 
 ```sh
 export PACK_DIR="$(mktemp -d)"

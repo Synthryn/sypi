@@ -371,12 +371,12 @@ registry, runs package install hooks, or publishes an archive. Run the app with
 finished.
 
 The generated \`src/app.tsx\` is deliberately small but interactive. It has a
-controlled text input, keyboard-navigable tabs, one typed action, and a
-viewport-aware shell. Keep application state and actions there, replace the
+controlled task input, one typed add-task action, keyboard-navigable tabs, and
+a viewport-aware shell. Keep application state and actions there, replace the
 catalogue components with your own library when needed, and keep terminal
 ownership at the \`runApp\` boundary in \`src/main.tsx\`. Run \`npm test\` to
 exercise the same source through the deterministic \`@sytui/testing\` renderer
-at normal and narrow viewports.
+at normal and narrow viewports, including the empty-task error path.
 
 Check the support matrix in the SyTUI checkout before relying on a terminal
 route or publishing this app.
@@ -389,6 +389,7 @@ function starterAppSource(): string {
 import { createAppSource, type SytuiActionHandlers, type UIActionContext } from "sytui";
 import {
   AppShell,
+  Button,
   dispatchControllerAction,
   Input,
   Panel,
@@ -402,9 +403,11 @@ import {
 import type { RenderContext, SytuiAppSource, UIElement } from "sytui";
 
 export const INPUT_NODE_ID = 7n;
+export const ADD_TASK_BUTTON_ID = 8n;
 export const HOME_TAB_ID = "home" as const;
 export const NOTES_TAB_ID = "notes" as const;
 const NAVIGATE_COMMAND = "starter.navigate" as const;
+const ADD_TASK_COMMAND = "starter.add-task" as const;
 
 export type StarterTabId = typeof HOME_TAB_ID | typeof NOTES_TAB_ID;
 
@@ -412,6 +415,7 @@ export interface StarterState {
   readonly activeTab: StarterTabId;
   readonly status: string;
   readonly inputValue: string;
+  readonly tasks: readonly string[];
 }
 
 export const inputController = new TextInputController({ maxLength: 120 });
@@ -426,6 +430,7 @@ export const tabsController = new TabsController({
 const initialState: StarterState = Object.freeze({
   activeTab: HOME_TAB_ID,
   inputValue: inputController.snapshot.value,
+  tasks: [],
   status: "ready",
 });
 
@@ -453,6 +458,18 @@ export const actions: SytuiActionHandlers = {
     if (context.commandId !== NAVIGATE_COMMAND) return;
     const result = dispatchControllerAction(tabsController, context);
     if (!result.ok) throw new Error(\`starter navigation failed: \${result.error.code}\`);
+  },
+  [ADD_TASK_COMMAND]: (context: UIActionContext): void => {
+    if (context.commandId !== ADD_TASK_COMMAND) return;
+    const task = inputController.snapshot.value.trim();
+    if (task === "") throw new Error("starter task name is required");
+    const cleared = inputController.setValue("");
+    if (!cleared.ok) throw new Error(\`starter input reset failed: \${cleared.error.code}\`);
+    source.updateState((current) => ({
+      ...current,
+      status: \`added \${task}\`,
+      tasks: Object.freeze([...current.tasks, task].slice(-20)),
+    }));
   },
 };
 
@@ -515,15 +532,24 @@ function starterRenderSource(): string {
         />
         <Panel label="message">
           <Stack direction="column" gap={1}>
-            <Text text={narrow ? "name" : "type a name"} tone="accent" />
+            <Text text={narrow ? "task" : "type a task"} tone="accent" />
             <Input
               id={INPUT_NODE_ID}
               controller={inputController}
-              label="name"
-              placeholder="your name"
+              label="task name"
+              placeholder="task name"
             />
+            <Button id={ADD_TASK_BUTTON_ID} commandId={ADD_TASK_COMMAND} label="add task">
+              add task
+            </Button>
             <Text
-              text={snapshot.inputValue === "" ? "ready for input" : \`hello, \${snapshot.inputValue}\`}
+              text={
+                snapshot.tasks.length === 0
+                  ? snapshot.inputValue === ""
+                    ? "no tasks yet"
+                    : \`draft: \${snapshot.inputValue}\`
+                  : \`tasks: \${snapshot.tasks.join(", ")}\`
+              }
               tone="muted"
             />
           </Stack>
@@ -570,6 +596,7 @@ function starterTestSource(): string {
 import test from "node:test";
 import { renderComponent } from "@sytui/testing";
 import {
+  ADD_TASK_BUTTON_ID,
   actions,
   disposeStarter,
   INPUT_NODE_ID,
@@ -577,7 +604,7 @@ import {
   source,
 } from "../dist/app.js";
 
-test("starter supports actions, controlled input, and narrow viewports", async () => {
+test("starter supports tasks, controlled input, responsive layout, and errors", async () => {
   const renderer = renderComponent(source, {
     actions,
     focusedNodeId: 1n,
@@ -600,11 +627,38 @@ test("starter supports actions, controlled input, and narrow viewports", async (
     );
     assert.equal((await renderer.user.text("Ada")).ok, true);
     await renderer.user.idle();
-    assert.match(renderer.screen.text, /hello, Ada/u);
+    assert.match(renderer.screen.text, /draft: Ada/u);
+
+    const addTaskRegion = renderer.output.interaction.hitRegions.find(
+      (region) => region.targetId === ADD_TASK_BUTTON_ID,
+    );
+    assert.ok(addTaskRegion, "the add-task button should have a pointer region");
+    assert.equal(
+      (await renderer.user.click(addTaskRegion.rect.column, addTaskRegion.rect.row)).ok,
+      true,
+    );
+    await renderer.user.idle();
+    assert.match(renderer.screen.text, /added Ada/u);
+    assert.match(renderer.screen.text, /tasks: Ada/u);
 
     assert.equal((await renderer.user.resize({ columns: 24, rows: 8 })).ok, true);
     assert.equal(renderer.frame.columns, 24);
     assert.equal(renderer.frame.rows, 8);
+
+    const emptyInput = inputController.setValue("");
+    assert.equal(emptyInput.ok, true);
+    await renderer.user.idle();
+    const emptyTaskRegion = renderer.output.interaction.hitRegions.find(
+      (region) => region.targetId === ADD_TASK_BUTTON_ID,
+    );
+    assert.ok(emptyTaskRegion, "the add-task button should remain available when empty");
+    const failed = await renderer.user.click(
+      emptyTaskRegion.rect.column,
+      emptyTaskRegion.rect.row,
+    );
+    assert.equal(failed.ok, false);
+    if (failed.ok) throw new Error("expected empty task submission to fail");
+    assert.equal(failed.error.code, "component-test-interaction-failed");
   } finally {
     renderer.dispose();
     disposeStarter();
