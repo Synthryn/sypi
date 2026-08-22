@@ -10,6 +10,7 @@ import {
   Dialog,
   Box,
   Column,
+  Focusable,
   Row,
   Stack,
   Text,
@@ -207,6 +208,36 @@ describe("@sytui/ui primitive bindings", () => {
         }),
       ).resolves.toMatchObject({ ok: false, error: { code: "action-not-found" } });
     }
+  });
+
+  it("keeps custom focusable bindings inert when disabled", async () => {
+    const binding = {
+      commandId: "panel.open",
+      keyboardRoutes: [{ keys: ["Enter"] }],
+      pointerRoutes: [{ gesture: "activate" as const, button: "primary" as const }],
+    };
+    const element = Focusable({ id: "panel", label: "Panel", disabled: true, bindings: [binding] });
+
+    expect(element.props).toMatchObject({
+      style: { interaction: { disabled: true, focusable: true } },
+      semantics: { state: { disabled: true } },
+      bindings: [{ commandId: "panel.open", disabled: true }],
+    });
+
+    const registry = createActionRegistry();
+    expect(registry.register("panel.open", () => undefined)).toMatchObject({ ok: true });
+    const scene = projectUi(element);
+    const node = nodeForCommand(scene, "panel.open");
+    await expect(
+      registry.dispatch(scene, node.id, { kind: "keyboard", key: "Enter" }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "action-not-found" } });
+    await expect(
+      registry.dispatch(scene, node.id, {
+        kind: "pointer",
+        gesture: "activate",
+        button: "primary",
+      }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "action-not-found" } });
   });
 
   it("provides neutral box and fixed-direction composition helpers", () => {

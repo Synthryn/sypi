@@ -1,6 +1,7 @@
 import { View as NativeView, type UIElement } from "@sytui/jsx";
 import {
   cells,
+  disableBindings,
   mergeInteraction,
   mergeLayout,
   withDisabled,
@@ -82,6 +83,7 @@ export const Focusable = (props: FocusableProps): UIElement => {
       label,
       style: mergeInteraction(rest.style, { disabled, focusable: true }),
       semantics: withRole(withDisabled(rest.semantics, disabled), role, label),
+      bindings: disabled ? disableBindings(rest.bindings) : rest.bindings,
     }),
   );
 };
