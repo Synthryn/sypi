@@ -22,6 +22,14 @@ export interface InputCursorSelection {
   readonly selectionEnd?: number;
 }
 
+interface InputRenderedSpan {
+  readonly row: number;
+  readonly startColumn: number;
+  readonly width: number;
+  readonly sourceStart: number;
+  readonly sourceEnd: number;
+}
+
 /**
  * Derive a CellFrame cursor from an input's logical value and layout placement.
  * Source offsets are UTF-16 offsets, while the rendered spans carry terminal
@@ -51,7 +59,7 @@ export function deriveInputCursor(
 
   const value = node.props.value;
   const requestedOffset = inputCaretOffset(selection, value.length);
-  const spans =
+  const spans: readonly InputRenderedSpan[] =
     composedSpans === undefined
       ? (renderInputText(
           node,
@@ -60,7 +68,7 @@ export function deriveInputCursor(
           profile,
           selection,
           node.id,
-        )?.map((span) => ({ ...span, row: span.row, startColumn: span.startColumn })) ?? [])
+        ) ?? [])
       : composedSpans
           .filter(
             (
@@ -74,11 +82,72 @@ export function deriveInputCursor(
               span.sourceEnd !== null,
           )
           .map((span) => ({
-            ...span,
             row: span.row - placement.rect.y,
             startColumn: span.startColumn - placement.rect.x,
+            width: span.width,
+            sourceEnd: span.sourceEnd,
+            sourceStart: span.sourceStart,
           }));
   const offset = snapCaretOffset(requestedOffset, spans);
+  const geometry = locateInputCursor(spans, offset, placement);
+  const preceding = geometry.preceding;
+  const following = geometry.following;
+  let row = geometry.row;
+  let column = geometry.column;
+
+  const last = spans.at(-1);
+  const endsAtLineBoundary =
+    last !== undefined &&
+    last.sourceEnd === value.length &&
+    last.startColumn + last.width >= visible.width;
+  const precedingEnd = preceding?.sourceEnd ?? 0;
+  const hardBreaksBeforeCaret = inputHardBreaksBeforeCaret(
+    node.props.multiline,
+    value,
+    precedingEnd,
+    offset,
+  );
+  const trailingHardBreaks = offset === value.length ? hardBreaksBeforeCaret : 0;
+  const extraRows = node.props.multiline
+    ? Math.max(endsAtLineBoundary ? 1 : 0, trailingHardBreaks)
+    : endsAtLineBoundary || value.endsWith("\n") || value.endsWith("\r")
+      ? 1
+      : 0;
+  const adjusted = adjustInputCursorForBreaks({
+    column,
+    extraRows,
+    following,
+    hardBreaksBeforeCaret,
+    multiline: node.props.multiline,
+    offset,
+    row,
+    valueLength: value.length,
+    placement,
+    preceding,
+  });
+  row = adjusted.row;
+  column = adjusted.column;
+
+  return Object.freeze({
+    column: clamp(column, visible.x, Math.min(viewport.columns - 1, visible.x + visible.width - 1)),
+    row: clamp(row, visible.y, Math.min(viewport.rows - 1, visible.y + visible.height - 1)),
+    shape: "bar",
+    visible: true,
+  });
+}
+
+interface InputCursorGeometry {
+  readonly row: number;
+  readonly column: number;
+  readonly preceding: InputRenderedSpan | undefined;
+  readonly following: InputRenderedSpan | undefined;
+}
+
+function locateInputCursor(
+  spans: readonly InputRenderedSpan[],
+  offset: number,
+  placement: LayoutResult["placements"][number],
+): InputCursorGeometry {
   const preceding = spans.filter((span) => span.sourceEnd <= offset).at(-1);
   const following = spans.find((span) => span.sourceStart >= offset);
   let row = placement.rect.y;
@@ -99,29 +168,51 @@ export function deriveInputCursor(
     row = placement.rect.y + following.row;
     column = placement.rect.x + following.startColumn;
   }
+  return Object.freeze({ column, following, preceding, row });
+}
 
-  const last = spans.at(-1);
-  const endsAtLineBoundary =
-    last !== undefined &&
-    last.sourceEnd === value.length &&
-    last.startColumn + last.width >= visible.width;
-  const trailingHardBreak = value.endsWith("\n") || value.endsWith("\r");
-  if (
-    offset === value.length &&
-    last !== undefined &&
-    (endsAtLineBoundary || trailingHardBreak) &&
-    row < placement.rect.y + placement.rect.height - 1
-  ) {
-    row += 1;
-    column = placement.rect.x;
+interface InputCursorBreakAdjustment {
+  readonly column: number;
+  readonly extraRows: number;
+  readonly following: InputRenderedSpan | undefined;
+  readonly hardBreaksBeforeCaret: number;
+  readonly multiline: boolean;
+  readonly offset: number;
+  readonly row: number;
+  readonly valueLength: number;
+  readonly placement: LayoutResult["placements"][number];
+  readonly preceding: InputRenderedSpan | undefined;
+}
+
+function adjustInputCursorForBreaks(
+  input: InputCursorBreakAdjustment,
+): Readonly<{ readonly row: number; readonly column: number }> {
+  let row = input.row;
+  let column = input.column;
+  if (input.multiline && input.following === undefined && input.hardBreaksBeforeCaret > 0) {
+    row += input.hardBreaksBeforeCaret;
+    column = input.placement.rect.x;
   }
+  if (
+    input.offset === input.valueLength &&
+    input.preceding !== undefined &&
+    input.extraRows > 0 &&
+    (!input.multiline || input.hardBreaksBeforeCaret === 0) &&
+    row < input.placement.rect.y + input.placement.rect.height - 1
+  ) {
+    row += input.extraRows;
+    column = input.placement.rect.x;
+  }
+  return Object.freeze({ column, row });
+}
 
-  return Object.freeze({
-    column: clamp(column, visible.x, Math.min(viewport.columns - 1, visible.x + visible.width - 1)),
-    row: clamp(row, visible.y, Math.min(viewport.rows - 1, visible.y + visible.height - 1)),
-    shape: "bar",
-    visible: true,
-  });
+function inputHardBreaksBeforeCaret(
+  multiline: boolean,
+  value: string,
+  start: number,
+  offset: number,
+): number {
+  return multiline ? countInputHardBreaks(value.slice(start, offset)) : 0;
 }
 
 function renderInputText(
@@ -136,16 +227,20 @@ function renderInputText(
   const value = node.props.value;
   const display = inputDisplayText(node);
   const renderedRows = Math.max(1, node.props.multiline ? rows : 1);
-  if (node.props.multiline || value === "") {
-    const rendered = renderWrappedText(
+  if (node.props.multiline) {
+    return renderMultilineInput(
       display,
+      value,
       columns,
       renderedRows,
       profile,
+      selection,
       node.id,
       hitOwner,
-      node.props.multiline,
     );
+  }
+  if (value === "") {
+    const rendered = renderWrappedText(display, columns, renderedRows, profile, node.id, hitOwner);
     return rendered.ok ? rendered.value : null;
   }
   const segmented = segmentUnicode({ profile, text: display });
@@ -174,6 +269,178 @@ function renderInputText(
       }),
     ),
   );
+}
+
+interface InputLineRange {
+  readonly start: number;
+  readonly end: number;
+}
+
+/**
+ * Render only the editor window that contains the active caret.  Input
+ * controllers keep a logical line viewport, while the core scene carries no
+ * controller object; deriving the same reveal rule from the committed value
+ * and caret keeps the frame and caret in lockstep after edits.
+ */
+function renderMultilineInput(
+  display: string,
+  value: string,
+  columns: number,
+  rows: number,
+  profile: UnicodeProfileId,
+  selection: InputCursorSelection | null | undefined,
+  semanticOwner: string,
+  hitOwner: string | null,
+): readonly UnicodeSpan[] | null {
+  const lines = inputLineRanges(display);
+  const requestedOffset = inputCaretOffset(selection, value.length);
+  const offset = Math.min(requestedOffset, display.length);
+  const lineIndex = inputLineIndexAt(lines, offset);
+  const maxTopLine = Math.max(0, lines.length - rows);
+  const topLine = Math.min(maxTopLine, lineIndex >= rows ? lineIndex - rows + 1 : 0);
+  const start = lines[topLine]?.start ?? 0;
+  const initial = renderMultilineWindow(
+    display,
+    start,
+    columns,
+    rows,
+    profile,
+    semanticOwner,
+    hitOwner,
+  );
+  if (initial === null || hasCaretSpan(initial, offset)) return initial;
+
+  // A single logical line can wrap past the fixed editor height.  Reveal its
+  // tail rather than leaving the active caret below the clipped frame.
+  const currentLine = lines[lineIndex];
+  if (currentLine === undefined || currentLine.start === currentLine.end) return initial;
+  return renderMultilineCaretTail(
+    display,
+    currentLine,
+    offset,
+    columns,
+    rows,
+    profile,
+    semanticOwner,
+    hitOwner,
+  );
+}
+
+function renderMultilineWindow(
+  display: string,
+  startOffset: number,
+  columns: number,
+  rows: number,
+  profile: UnicodeProfileId,
+  semanticOwner: string,
+  hitOwner: string | null,
+): readonly UnicodeSpan[] | null {
+  const rendered = renderWrappedText(
+    display.slice(startOffset),
+    columns,
+    rows,
+    profile,
+    semanticOwner,
+    hitOwner,
+    true,
+  );
+  if (!rendered.ok) return null;
+  return Object.freeze(
+    rendered.value.map((span) =>
+      Object.freeze({
+        ...span,
+        sourceEnd: span.sourceEnd + startOffset,
+        sourceStart: span.sourceStart + startOffset,
+      }),
+    ),
+  );
+}
+
+function renderMultilineCaretTail(
+  display: string,
+  line: InputLineRange,
+  offset: number,
+  columns: number,
+  rows: number,
+  profile: UnicodeProfileId,
+  semanticOwner: string,
+  hitOwner: string | null,
+): readonly UnicodeSpan[] | null {
+  const lineText = display.slice(line.start, line.end);
+  const segmented = segmentUnicode({ profile, text: lineText });
+  if (!segmented.ok || segmented.value.clusters.length === 0) return null;
+  const relativeOffset = Math.max(0, Math.min(lineText.length, offset - line.start));
+  const candidates = segmented.value.clusters
+    .filter((cluster) => cluster.sourceStart <= relativeOffset)
+    .map((cluster) => line.start + cluster.sourceStart);
+  if (candidates.length === 0) return null;
+
+  let lower = 0;
+  let upper = candidates.length - 1;
+  let best: readonly UnicodeSpan[] | null = null;
+  while (lower <= upper) {
+    const middle = lower + Math.floor((upper - lower) / 2);
+    const candidate = candidates[middle];
+    if (candidate === undefined) break;
+    const rendered = renderMultilineWindow(
+      display,
+      candidate,
+      columns,
+      rows,
+      profile,
+      semanticOwner,
+      hitOwner,
+    );
+    if (rendered !== null && hasCaretSpan(rendered, offset)) {
+      best = rendered;
+      upper = middle - 1;
+    } else {
+      lower = middle + 1;
+    }
+  }
+  return best;
+}
+
+function hasCaretSpan(spans: readonly UnicodeSpan[], offset: number): boolean {
+  return spans.some((span) => span.sourceStart <= offset && span.sourceEnd >= offset);
+}
+
+function inputLineRanges(value: string): readonly InputLineRange[] {
+  const lines: InputLineRange[] = [];
+  let start = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    if (value[index] !== "\n") continue;
+    lines.push(Object.freeze({ end: index, start }));
+    start = index + 1;
+  }
+  lines.push(Object.freeze({ end: value.length, start }));
+  return Object.freeze(lines);
+}
+
+function inputLineIndexAt(lines: readonly InputLineRange[], offset: number): number {
+  let lower = 0;
+  let upper = lines.length;
+  while (lower < upper) {
+    const middle = lower + Math.floor((upper - lower) / 2);
+    const line = lines[middle];
+    if (line === undefined || line.start > offset) upper = middle;
+    else lower = middle + 1;
+  }
+  return Math.max(0, lower - 1);
+}
+
+function countInputHardBreaks(value: string): number {
+  let count = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const character = value[index];
+    if (character === "\r") {
+      count += 1;
+      if (value[index + 1] === "\n") index += 1;
+    } else if (character === "\n") {
+      count += 1;
+    }
+  }
+  return count;
 }
 
 function inputWindow(

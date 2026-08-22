@@ -241,6 +241,28 @@ function withMultilineInput(value: string): SceneSnapshot {
   };
 }
 
+function withFixedMultilineInput(value: string, width: number, height: number): SceneSnapshot {
+  const base = withMultilineInput(value);
+  return {
+    ...base,
+    nodes: base.nodes.map((node) =>
+      node.id === "14"
+        ? {
+            ...node,
+            style: {
+              ...node.style,
+              layout: {
+                ...node.style.layout,
+                height: { kind: "cells" as const, value: height },
+                width: { kind: "cells" as const, value: width },
+              },
+            },
+          }
+        : node,
+    ),
+  };
+}
+
 function withScrolledText(offsetColumn: number, offsetRow: number, value: string): SceneSnapshot {
   return {
     ...scene,
@@ -389,6 +411,14 @@ function appendSpanText(
   const current = rows.get(span.row);
   if (current === undefined) rows.set(span.row, span.text);
   else rows.set(span.row, `${current}${span.text}`);
+}
+
+function compareFrameSpans(
+  left: SceneRenderResult["frame"]["spans"][number],
+  right: SceneRenderResult["frame"]["spans"][number],
+): number {
+  const rowDelta = left.row - right.row;
+  return rowDelta === 0 ? left.startColumn - right.startColumn : rowDelta;
 }
 
 function withFocus(): SceneSnapshot {
@@ -1343,6 +1373,58 @@ describe("SyTUI scene render pipeline", () => {
       expect(result.frame.cursor?.row).toBeLessThan(8);
     },
   );
+
+  it.each([
+    ["top", 0, ["top", "middle"], 0],
+    ["middle", "top\n".length + "middle\n".length, ["middle", "bottom"], 1],
+    ["end", "top\nmiddle\nbottom".length, ["middle", "bottom"], 1],
+  ] as const)(
+    "reveals the %s editor window and keeps its caret visible",
+    (_label, cursor, expectedRows, expectedCursorRow) => {
+      const value = "top\nmiddle\nbottom";
+      const result = requireResult(
+        renderScene(withFixedMultilineInput(value, 20, 2), {
+          focusedNodeId: "14",
+          inputSelection: { cursor },
+          viewport: { columns: 20, rows: 2 },
+        }),
+      );
+      const rows = new Map<number, string>();
+      for (const span of sourceSpans(result)) appendSpanText(rows, span);
+      expect([...rows.values()]).toEqual(expectedRows);
+      expect(result.frame.cursor).toMatchObject({ row: expectedCursorRow, visible: true });
+    },
+  );
+
+  it("reveals the tail of a wrapped editor line instead of clipping the caret", () => {
+    const value = "alpha beta gamma";
+    const result = requireResult(
+      renderScene(withFixedMultilineInput(value, 5, 2), {
+        focusedNodeId: "14",
+        inputSelection: { cursor: value.length },
+        viewport: { columns: 5, rows: 2 },
+      }),
+    );
+    const renderedText = sourceSpans(result)
+      .toSorted(compareFrameSpans)
+      .map((span) => span.text)
+      .join("");
+    expect(renderedText).toContain("gamma");
+    expect(result.frame.cursor).toMatchObject({ row: 1, column: 4, visible: true });
+  });
+
+  it("keeps the caret on the final blank line after repeated hard breaks", () => {
+    const value = "first\n\n";
+    const result = requireResult(
+      renderScene(withFixedMultilineInput(value, 10, 2), {
+        focusedNodeId: "14",
+        inputSelection: { cursor: value.length },
+        viewport: { columns: 10, rows: 2 },
+      }),
+    );
+    expect(sourceSpans(result)).toHaveLength(0);
+    expect(result.frame.cursor).toMatchObject({ row: 1, column: 0, visible: true });
+  });
 
   it("windows a clipped single-line input against its visible width", () => {
     const result = requireResult(

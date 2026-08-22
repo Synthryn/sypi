@@ -191,4 +191,16 @@ describe("@sytui/ui overlays and editing", () => {
       },
     });
   });
+
+  it("uses the controller viewport height when an editor height is omitted", () => {
+    const controller = new TextInputController({
+      value: "first\nsecond\nthird",
+      viewport: { height: 2, width: 20 },
+    });
+    const editor = Editor({ controller, label: "message" });
+
+    expect(editor.props).toMatchObject({
+      style: { layout: { height: { kind: "cells", value: 2 } } },
+    });
+  });
 });

@@ -92,6 +92,7 @@ export const Editor = (props: EditorProps): UIElement => {
   const controllerCursor = controller?.snapshot.cursor;
   const controllerSelectionStart = controller?.snapshot.selectionStart;
   const controllerSelectionEnd = controller?.snapshot.selectionEnd;
+  const editorHeight = height ?? controller?.snapshot.viewport.height;
   const controllerSelection =
     controller === undefined
       ? undefined
@@ -114,7 +115,7 @@ export const Editor = (props: EditorProps): UIElement => {
         mergeLayout(rest.style, {
           direction: "column",
           overflow: "clip",
-          ...(height === undefined ? {} : { height: cells(height) }),
+          ...(editorHeight === undefined ? {} : { height: cells(editorHeight) }),
         }),
         { disabled, focusable: true },
       ),
