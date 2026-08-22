@@ -11,6 +11,20 @@ legend, action, and controller APIs, plus the `UIChild` and `UIKey` authoring
 types. Host and JSX implementation modules are not re-exported from this
 package.
 
+The public primitives return immutable authoring values and need no framework
+or terminal handle:
+
+```ts
+import { Column, Text } from "@sytui/ui";
+
+const view = Column({ children: [Text({ text: "hello" })] });
+if (view.kind !== "view") throw new Error("unexpected UI root");
+```
+
+Pass the value to `@sytui/jsx` or `sytui` to project and render it. The package
+root is the stable component boundary; importing implementation subpaths is
+not part of the consumer contract.
+
 `Button` and `Input` set focusable semantics and ship equal keyboard/pointer
 bindings by default. Pass `bindings` to replace those routes with application
 commands; the public scene projector keeps the resulting IDs and semantics

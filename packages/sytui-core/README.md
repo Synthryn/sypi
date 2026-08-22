@@ -18,16 +18,23 @@ complete committed scene during recovery. `FaultingWriter` can short-write at
 exact offsets, return deterministic backpressure, fail, or cancel, while the
 memory terminal records only accepted bytes. No state is called `presented`.
 
-The headless path is deterministic and terminal-free:
+The headless path is deterministic and terminal-free. A consumer can create
+and open the reference host without a TTY:
 
 ```ts
+import { createMemoryHost } from "@sytui/core";
+
 const host = createMemoryHost(1n, {
-  faults: [{ kind: "short-write", offset: 0, acceptedBytes: 1 }],
+  viewport: { columns: 80, rows: 24 },
 });
-host.open();
-host.replaceScene(scene);
-host.render();
+const opened = host.open();
+if (!opened.ok) throw new Error(opened.error.code);
 ```
+
+Pass a validated `SceneSnapshot` from an authoring or renderer package to
+`replaceScene`, then call `render` (and `drain` when a writer reports
+backpressure). `FaultingWriter` is available for deterministic recovery tests;
+it is not required by a normal consumer.
 
 All lifecycle, writer, resize, cancellation, desynchronization, recovery, and
 cleanup outcomes are returned as typed results. The memory terminal is a
