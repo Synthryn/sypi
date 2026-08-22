@@ -62,6 +62,7 @@ const ACTIVITY_VIEWPORT_ROWS = 8;
 const TRANSCRIPT_MAX_ENTRIES = 10_000;
 const MAX_PENDING_STREAM_BYTES = 1_000_000;
 const MAX_PENDING_STREAM_CHUNKS = 4_096;
+const STREAM_OVERFLOW_MARKER = `stream: line truncated after ${MAX_PENDING_STREAM_BYTES} bytes`;
 
 const INITIAL_TRANSCRIPT = Object.freeze([
   Object.freeze({
@@ -303,15 +304,20 @@ function createStreamHandlers(
     droppingLine = false;
   }
 
-  function appendLines(lines: readonly string[]): void {
+  function appendLines(lines: readonly string[], role: "assistant" | "error" = "assistant"): void {
     if (lines.length === 0) return;
     const entries = lines.map((content) => {
       const id = `stream-${nextStreamId++}`;
       return {
         id,
         content,
-        kind: content.trimStart().startsWith("```") ? ("code" as const) : ("markdown" as const),
-        role: "assistant" as const,
+        kind:
+          role === "error"
+            ? ("plain" as const)
+            : content.trimStart().startsWith("```")
+              ? ("code" as const)
+              : ("markdown" as const),
+        role,
       };
     });
     const appended = controllers.transcript.append(entries);
@@ -329,6 +335,7 @@ function createStreamHandlers(
     if (pendingBytes + bytes > MAX_PENDING_STREAM_BYTES) {
       clearPending();
       droppingLine = true;
+      appendLines([STREAM_OVERFLOW_MARKER], "error");
       return;
     }
     pendingChunks.push(value);
@@ -439,4 +446,4 @@ function requireController<Value>(
   return result.value;
 }
 
-export { ACTIVITY_COUNT, MAX_PENDING_STREAM_BYTES, TRANSCRIPT_MAX_ENTRIES };
+export { ACTIVITY_COUNT, MAX_PENDING_STREAM_BYTES, STREAM_OVERFLOW_MARKER, TRANSCRIPT_MAX_ENTRIES };

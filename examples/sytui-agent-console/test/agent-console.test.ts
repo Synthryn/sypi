@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { captureFrameText, testRender } from "@sytui/testing";
 import { createAgentConsoleModel } from "../src/index.ts";
-import { MAX_PENDING_STREAM_BYTES } from "../src/model.ts";
+import { MAX_PENDING_STREAM_BYTES, STREAM_OVERFLOW_MARKER } from "../src/model.ts";
 import manifestFile from "../sytui.manifest.json" with { type: "json" };
 import packageFile from "../package.json" with { type: "json" };
 
@@ -36,21 +36,45 @@ describe("agent console consumer", () => {
     burst.dispose();
   });
 
-  it("drops an oversized newline-free line and recovers on the next boundary", () => {
-    const model = createAgentConsoleModel();
-    const before = model.controllers.transcript.snapshot;
+  it("marks oversized newline-free lines for one-byte and burst delivery", () => {
+    const oversized = "x".repeat(MAX_PENDING_STREAM_BYTES * 2);
+    const oneByte = createAgentConsoleModel();
+    for (const character of oversized) oneByte.appendStreamChunk(character);
+    oneByte.flushStream();
 
-    model.appendStreamChunk("x".repeat(MAX_PENDING_STREAM_BYTES * 3));
-    expect(model.controllers.transcript.snapshot).toBe(before);
-    expect(() => model.flushStream()).not.toThrow();
-    expect(model.controllers.transcript.snapshot).toBe(before);
+    const burst = createAgentConsoleModel();
+    burst.appendStreamChunk(oversized);
+    burst.flushStream();
 
-    model.appendStreamChunk("recovered\n");
-    expect(model.controllers.transcript.snapshot.entries.at(-1)?.content).toBe("recovered");
-    expect(model.controllers.transcript.snapshot.bytes).toBeLessThanOrEqual(
-      model.controllers.transcript.snapshot.maxBytes,
+    expect(oneByte.controllers.transcript.snapshot.entries).toEqual(
+      burst.controllers.transcript.snapshot.entries,
     );
-    model.dispose();
+    const marker = oneByte.controllers.transcript.snapshot.entries.at(-1);
+    expect(marker).toMatchObject({
+      content: STREAM_OVERFLOW_MARKER,
+      kind: "plain",
+      role: "error",
+    });
+    expect(oneByte.controllers.transcript.snapshot.entries).toHaveLength(3);
+    expect(oneByte.controllers.transcript.snapshot.bytes).toBeLessThanOrEqual(
+      oneByte.controllers.transcript.snapshot.maxBytes,
+    );
+    expect(burst.controllers.transcript.snapshot.bytes).toBeLessThanOrEqual(
+      burst.controllers.transcript.snapshot.maxBytes,
+    );
+    const renderer = testRender(
+      oneByte.source,
+      rendererOptions(oneByte, { columns: 120, rows: 32 }),
+    );
+    expect(renderer.screen.text).toContain(STREAM_OVERFLOW_MARKER);
+    expect(renderer.dispose().ok).toBe(true);
+
+    oneByte.appendStreamChunk("recovered\n");
+    burst.appendStreamChunk("recovered\n");
+    expect(oneByte.controllers.transcript.snapshot.entries.at(-1)?.content).toBe("recovered");
+    expect(burst.controllers.transcript.snapshot.entries.at(-1)?.content).toBe("recovered");
+    oneByte.dispose();
+    burst.dispose();
   });
 
   it("disposes the transcript with the model and rejects post-dispose appends", () => {
