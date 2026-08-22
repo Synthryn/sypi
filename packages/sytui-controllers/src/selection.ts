@@ -64,10 +64,7 @@ export class SelectionController extends ControllerBase<SelectionSnapshot> {
     if (!active.ok) return active;
     try {
       const normalized = validateItems(items);
-      const activeIndex =
-        normalized.length === 0
-          ? -1
-          : Math.min(Math.max(this.snapshot.activeIndex, 0), normalized.length - 1);
+      const activeIndex = nearestEnabledIndex(normalized, this.snapshot.activeIndex);
       return this.commit(
         Object.freeze({
           ...this.snapshot,
@@ -214,25 +211,49 @@ export class SelectionController extends ControllerBase<SelectionSnapshot> {
   private nextIndex(
     command: Exclude<SelectionCommand, { readonly kind: "activate" }>,
   ): ControllerResult<number> {
-    if (this.snapshot.items.length === 0) {
-      return failure(invalidInput("selection.move", "empty", "a non-empty item list"));
+    const enabled = enabledIndices(this.snapshot.items);
+    if (enabled.length === 0) {
+      return failure(invalidInput("selection.move", "empty", "a non-empty enabled item list"));
     }
     if (command.kind === "select") {
-      if (command.index < 0 || command.index >= this.snapshot.items.length) {
+      if (
+        command.index < 0 ||
+        command.index >= this.snapshot.items.length ||
+        this.snapshot.items[command.index]?.disabled === true
+      ) {
         return failure(
-          invalidInput("selection.select", String(command.index), "an existing item index"),
+          invalidInput("selection.select", String(command.index), "an existing enabled item index"),
         );
       }
       return success(command.index);
     }
-    if (command.kind === "first") return success(0);
-    if (command.kind === "last") return success(this.snapshot.items.length - 1);
-    const candidate = this.snapshot.activeIndex + command.delta;
+    if (command.kind === "first") return success(enabled[0] ?? -1);
+    if (command.kind === "last") return success(enabled.at(-1) ?? -1);
+    const current = enabled.indexOf(this.snapshot.activeIndex);
+    const currentPosition = current < 0 ? (command.delta > 0 ? -1 : enabled.length) : current;
+    const candidate = currentPosition + command.delta;
     if (this.snapshot.loop) {
-      return success((candidate + this.snapshot.items.length) % this.snapshot.items.length);
+      const wrapped = (candidate + enabled.length) % enabled.length;
+      return success(enabled[wrapped] ?? -1);
     }
-    return success(Math.min(Math.max(candidate, 0), this.snapshot.items.length - 1));
+    return success(enabled[Math.min(Math.max(candidate, 0), enabled.length - 1)] ?? -1);
   }
+}
+
+function enabledIndices(items: readonly ControllerItem[]): readonly number[] {
+  const indices: number[] = [];
+  for (let index = 0; index < items.length; index += 1) {
+    if (items[index]?.disabled !== true) indices.push(index);
+  }
+  return indices;
+}
+
+function nearestEnabledIndex(items: readonly ControllerItem[], requested: number): number {
+  if (items.length === 0) return -1;
+  if (requested >= 0 && requested < items.length && items[requested]?.disabled !== true) {
+    return requested;
+  }
+  return items.findIndex((item) => item.disabled !== true);
 }
 
 function toggleIndex(indices: readonly number[], index: number): readonly number[] {

@@ -159,11 +159,15 @@ export function initialIndex(
   selectedIndex: number | undefined,
 ): number {
   if (items.length === 0) return -1;
-  if (selectedIndex === undefined) return 0;
-  if (!isFiniteInteger(selectedIndex) || selectedIndex < 0 || selectedIndex >= items.length) {
+  if (
+    selectedIndex !== undefined &&
+    (!isFiniteInteger(selectedIndex) || selectedIndex < 0 || selectedIndex >= items.length)
+  ) {
     throw new ControllerInputError("selectedIndex must identify an existing item");
   }
-  return selectedIndex;
+  const requested = selectedIndex ?? 0;
+  if (items[requested]?.disabled !== true) return requested;
+  return items.findIndex((item) => item.disabled !== true);
 }
 
 export function selectedIndexList(index: number): readonly number[] {

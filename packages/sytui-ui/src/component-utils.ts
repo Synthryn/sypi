@@ -65,6 +65,61 @@ export function actionBindings(
   ]);
 }
 
+export function selectionNavigationBindings(
+  label: string,
+  disabled: boolean,
+  actionId?: UIKey,
+): readonly UIActionBinding[] {
+  return Object.freeze([
+    createActionBinding({
+      ...(actionId === undefined ? {} : { actionId }),
+      commandId: "selection.previous",
+      title: `previous ${label}`,
+      disabled,
+      keyboardRoutes: Object.freeze([
+        Object.freeze({ keys: Object.freeze(["ArrowUp"]) }),
+        Object.freeze({ keys: Object.freeze(["k"]) }),
+      ]),
+      pointerRoutes: Object.freeze([]),
+    }),
+    createActionBinding({
+      ...(actionId === undefined ? {} : { actionId }),
+      commandId: "selection.next",
+      title: `next ${label}`,
+      disabled,
+      keyboardRoutes: Object.freeze([
+        Object.freeze({ keys: Object.freeze(["ArrowDown"]) }),
+        Object.freeze({ keys: Object.freeze(["j"]) }),
+      ]),
+      pointerRoutes: Object.freeze([]),
+    }),
+    createActionBinding({
+      ...(actionId === undefined ? {} : { actionId }),
+      commandId: "selection.first",
+      title: `first ${label}`,
+      disabled,
+      keyboardRoutes: Object.freeze([Object.freeze({ keys: Object.freeze(["Home"]) })]),
+      pointerRoutes: Object.freeze([]),
+    }),
+    createActionBinding({
+      ...(actionId === undefined ? {} : { actionId }),
+      commandId: "selection.last",
+      title: `last ${label}`,
+      disabled,
+      keyboardRoutes: Object.freeze([Object.freeze({ keys: Object.freeze(["End"]) })]),
+      pointerRoutes: Object.freeze([]),
+    }),
+    createActionBinding({
+      ...(actionId === undefined ? {} : { actionId }),
+      commandId: "selection.scroll",
+      title: `scroll ${label}`,
+      disabled,
+      keyboardRoutes: Object.freeze([]),
+      pointerRoutes: Object.freeze([Object.freeze({ gesture: "scroll" as const, button: null })]),
+    }),
+  ]);
+}
+
 export function editorBindings(
   saveCommandId: string,
   cancelCommandId: string,

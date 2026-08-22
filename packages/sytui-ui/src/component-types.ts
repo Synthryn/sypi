@@ -93,6 +93,8 @@ export interface ListProps extends UICommonProps {
   readonly items: readonly ListItem[];
   readonly selectedId?: UIKey;
   readonly emptyLabel?: string;
+  /** Adds arrow/Home/End routes to each enabled item. */
+  readonly navigation?: boolean;
   /** Optional headless selection state used when item identity matches. */
   readonly controller?: ListController;
 }
@@ -119,6 +121,8 @@ export interface TableProps extends UICommonProps {
   readonly selectedId?: UIKey;
   readonly rowCommandId?: string;
   readonly emptyLabel?: string;
+  /** Adds arrow/Home/End routes to each enabled row. */
+  readonly navigation?: boolean;
   /** Optional headless selection state used when row identity matches. */
   readonly controller?: TableController;
 }

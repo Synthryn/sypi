@@ -1,7 +1,18 @@
 import { View as NativeView, type UIElement } from "@sytui/jsx";
 import { matchingSelectionSnapshot } from "./controllers.ts";
-import { mergeInteraction, mergeLayout, withRole, withSelection } from "./component-helpers.ts";
-import { actionBindings, cleanProps, sameKey } from "./component-utils.ts";
+import {
+  disableBindings,
+  mergeInteraction,
+  mergeLayout,
+  withRole,
+  withSelection,
+} from "./component-helpers.ts";
+import {
+  actionBindings,
+  cleanProps,
+  sameKey,
+  selectionNavigationBindings,
+} from "./component-utils.ts";
 import { Text } from "./controls.ts";
 import { selectionLine } from "./selection.ts";
 import type { ListProps } from "./component-types.ts";
@@ -14,7 +25,9 @@ export const List = (props: ListProps): UIElement => {
     selectedId,
     emptyLabel = "no items",
     label = "list",
+    navigation = true,
     controller,
+    bindings,
     ...rest
   } = props;
   const selection =
@@ -24,6 +37,17 @@ export const List = (props: ListProps): UIElement => {
           controller.snapshot,
           items.map((item) => item.id),
         );
+  const selectedLabel = selectedItemLabel(items, selection, selectedId);
+  const enabledCount = items.reduce((count, item) => count + (item.disabled === true ? 0 : 1), 0);
+  const surfaceDisabled = enabledCount === 0 || rest.style?.interaction?.disabled === true;
+  const navigationBindings =
+    bindings === undefined
+      ? navigation && enabledCount > 0
+        ? selectionNavigationBindings(label, surfaceDisabled)
+        : undefined
+      : surfaceDisabled
+        ? disableBindings(bindings)
+        : bindings;
   const itemChildren = items.map((item, index) => {
     const disabled = item.disabled === true;
     const selected =
@@ -70,10 +94,37 @@ export const List = (props: ListProps): UIElement => {
       ...rest,
       label,
       children: [...visibleChildren, ...(children === undefined ? [] : [children])],
-      style: mergeLayout(rest.style, { direction: "column", overflow: "clip" }),
-      semantics: withRole(rest.semantics, "list", label),
+      style: mergeInteraction(mergeLayout(rest.style, { direction: "column", overflow: "clip" }), {
+        disabled: surfaceDisabled,
+        focusable: rest.style?.interaction?.focusable ?? (navigation && enabledCount > 0),
+      }),
+      semantics: withRole(
+        { ...rest.semantics, value: rest.semantics?.value ?? selectedLabel ?? emptyLabel },
+        "list",
+        label,
+      ),
+      bindings: navigationBindings,
     }),
   );
 };
 
 export type { ListProps };
+
+function selectedItemLabel(
+  items: ListProps["items"],
+  selection: ReturnType<typeof matchingSelectionSnapshot>,
+  selectedId: ListProps["selectedId"],
+): string | undefined {
+  const index =
+    selection?.activeIndex ??
+    (selectedId === undefined ? items.findIndex((item) => item.selected === true) : -1);
+  if (index >= 0) {
+    const item = items[index];
+    if (item !== undefined && item.disabled !== true) return item.label;
+  }
+  if (selectedId !== undefined) {
+    const item = items.find((candidate) => sameKey(candidate.id, selectedId));
+    return item?.disabled === true ? undefined : item?.label;
+  }
+  return undefined;
+}

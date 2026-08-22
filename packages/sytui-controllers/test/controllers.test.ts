@@ -47,6 +47,46 @@ describe("SyTUI headless controllers", () => {
     });
   });
 
+  it("skips disabled items for every selection route", () => {
+    const controller = new SelectionController({
+      items: [
+        { id: "one", label: "one" },
+        { id: "disabled", label: "disabled", disabled: true },
+        { id: "three", label: "three" },
+      ],
+      selectedIndex: 1,
+      loop: true,
+    });
+
+    expect(controller.snapshot).toMatchObject({ activeIndex: 0, selectedIndices: [0] });
+    expect(
+      requireSuccess(controller.dispatch({ kind: "keyboard", key: "ArrowDown" })),
+    ).toMatchObject({
+      snapshot: { activeIndex: 2 },
+    });
+    expect(
+      requireSuccess(controller.dispatch({ kind: "keyboard", key: "ArrowDown" })),
+    ).toMatchObject({
+      snapshot: { activeIndex: 0 },
+    });
+    expect(controller.dispatch({ kind: "pointer", gesture: "activate", index: 1 })).toMatchObject({
+      ok: false,
+      error: { code: "controller-invalid-input" },
+    });
+
+    const empty = new SelectionController({
+      items: [
+        { id: "disabled-one", label: "one", disabled: true },
+        { id: "disabled-two", label: "two", disabled: true },
+      ],
+    });
+    expect(empty.snapshot).toMatchObject({ activeIndex: -1, selectedIndices: [] });
+    expect(empty.dispatch({ kind: "keyboard", key: "ArrowDown" })).toMatchObject({
+      ok: false,
+      error: { code: "controller-invalid-input" },
+    });
+  });
+
   it("traps dialog dismissal and preserves text editing state", () => {
     const dialog = new DialogController({ focusableIds: ["confirm", "cancel"] });
     expect(requireSuccess(dialog.open("open-button")).open).toBe(true);

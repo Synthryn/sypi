@@ -1,7 +1,20 @@
 import { View as NativeView, type UIElement } from "@sytui/jsx";
 import { matchingSelectionSnapshot } from "./controllers.ts";
-import { mergeInteraction, mergeLayout, withRole, withSelection } from "./component-helpers.ts";
-import { actionBindings, cellLayout, cleanProps, sameKey, tableCell } from "./component-utils.ts";
+import {
+  disableBindings,
+  mergeInteraction,
+  mergeLayout,
+  withRole,
+  withSelection,
+} from "./component-helpers.ts";
+import {
+  actionBindings,
+  cellLayout,
+  cleanProps,
+  sameKey,
+  selectionNavigationBindings,
+  tableCell,
+} from "./component-utils.ts";
 import { Text } from "./controls.ts";
 import { selectionCell } from "./selection.ts";
 import type { TableProps } from "./component-types.ts";
@@ -16,7 +29,9 @@ export const Table = (props: TableProps): UIElement => {
     rowCommandId = "table.select",
     emptyLabel = "no rows",
     label = "table",
+    navigation = true,
     controller,
+    bindings,
     ...rest
   } = props;
   const selection =
@@ -73,6 +88,17 @@ export const Table = (props: TableProps): UIElement => {
       }),
     );
   });
+  const selectedRowLabel = selectedTableRowLabel(rows, selection, selectedId);
+  const enabledCount = rows.reduce((count, row) => count + (row.disabled === true ? 0 : 1), 0);
+  const surfaceDisabled = enabledCount === 0 || rest.style?.interaction?.disabled === true;
+  const navigationBindings =
+    bindings === undefined
+      ? navigation && enabledCount > 0
+        ? selectionNavigationBindings(label, surfaceDisabled)
+        : undefined
+      : surfaceDisabled
+        ? disableBindings(bindings)
+        : bindings;
   return NativeView(
     cleanProps({
       ...rest,
@@ -82,10 +108,37 @@ export const Table = (props: TableProps): UIElement => {
         ...(rowChildren.length === 0 ? [Text({ text: emptyLabel, tone: "muted" })] : rowChildren),
         ...(children === undefined ? [] : [children]),
       ],
-      style: mergeLayout(rest.style, { direction: "column", overflow: "clip" }),
-      semantics: withRole(rest.semantics, "grid", label),
+      style: mergeInteraction(mergeLayout(rest.style, { direction: "column", overflow: "clip" }), {
+        disabled: surfaceDisabled,
+        focusable: rest.style?.interaction?.focusable ?? (navigation && enabledCount > 0),
+      }),
+      semantics: withRole(
+        { ...rest.semantics, value: rest.semantics?.value ?? selectedRowLabel ?? emptyLabel },
+        "grid",
+        label,
+      ),
+      bindings: navigationBindings,
     }),
   );
 };
 
 export type { TableProps };
+
+function selectedTableRowLabel(
+  rows: TableProps["rows"],
+  selection: ReturnType<typeof matchingSelectionSnapshot>,
+  selectedId: TableProps["selectedId"],
+): string | undefined {
+  const index =
+    selection?.activeIndex ??
+    (selectedId === undefined ? rows.findIndex((row) => row.selected === true) : -1);
+  if (index >= 0) {
+    const row = rows[index];
+    if (row !== undefined && row.disabled !== true) return String(row.id);
+  }
+  if (selectedId !== undefined) {
+    const row = rows.find((candidate) => sameKey(candidate.id, selectedId));
+    return row?.disabled === true ? undefined : row === undefined ? undefined : String(row.id);
+  }
+  return undefined;
+}

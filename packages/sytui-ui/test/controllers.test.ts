@@ -10,6 +10,7 @@ import {
   Popover,
   Tabs,
   TabsController,
+  TableController,
   TextInputController,
   ScrollArea,
   VirtualizationController,
@@ -160,6 +161,99 @@ describe("@sytui/ui headless controllers", () => {
       }),
     ).resolves.toMatchObject({ ok: true, value: { inputRoute: "pointer" } });
     expect(controller.snapshot.activeIndex).toBe(1);
+  });
+
+  it("projects list and table navigation with disabled and empty states", async () => {
+    const disabledList = List({
+      label: "files",
+      items: [
+        { id: "one", label: "One" },
+        { id: "disabled", label: "Disabled", disabled: true },
+        { id: "three", label: "Three" },
+      ],
+    });
+    expect(childAt(disabledList, 1).props).toMatchObject({
+      semantics: { state: { disabled: true, selected: false } },
+      bindings: [{ commandId: "list.select", disabled: true }],
+    });
+
+    const listController = new ListController({
+      items: [
+        { id: "one", label: "One" },
+        { id: "three", label: "Three" },
+      ],
+    });
+    const list = List({
+      label: "files",
+      controller: listController,
+      items: [
+        { id: "one", label: "One" },
+        { id: "three", label: "Three" },
+      ],
+    });
+    expect(list.props).toMatchObject({ semantics: { role: "list", value: "One" } });
+
+    const scene = projectUi(list);
+    const registry = createActionRegistry();
+    expect(
+      registry.register("selection.next", (context) => {
+        expect(dispatchControllerAction(listController, context)).toMatchObject({
+          ok: true,
+          value: { snapshot: { activeIndex: 1 } },
+        });
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      registry.register("selection.scroll", (context) => {
+        expect(dispatchControllerAction(listController, context, { delta: -1 })).toMatchObject({
+          ok: true,
+          value: { snapshot: { activeIndex: 0 } },
+        });
+      }),
+    ).toMatchObject({ ok: true });
+
+    const nextNode = nodeForCommand(scene, "selection.next");
+    await expect(
+      registry.dispatch(scene, nextNode.id, { kind: "keyboard", key: "ArrowDown" }),
+    ).resolves.toMatchObject({ ok: true, value: { commandId: "selection.next" } });
+    const scrollNode = nodeForCommand(scene, "selection.scroll");
+    await expect(
+      registry.dispatch(scene, scrollNode.id, {
+        kind: "pointer",
+        gesture: "scroll",
+        button: null,
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { commandId: "selection.scroll" } });
+
+    const table = Table({
+      label: "jobs",
+      controller: new TableController({
+        items: [
+          { id: "job-one", label: "job one" },
+          { id: "job-two", label: "job two" },
+        ],
+      }),
+      columns: [{ id: "name", label: "Name" }],
+      rows: [
+        { id: "job-one", cells: ["build"] },
+        { id: "job-two", cells: ["test"] },
+      ],
+    });
+    expect(table.props).toMatchObject({ semantics: { role: "grid", value: "job-one" } });
+    expect(table.props.bindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ commandId: "selection.previous" }),
+        expect.objectContaining({ commandId: "selection.next" }),
+        expect.objectContaining({ commandId: "selection.first" }),
+        expect.objectContaining({ commandId: "selection.last" }),
+      ]),
+    );
+    expect(List({ items: [], emptyLabel: "nothing" }).props).toMatchObject({
+      semantics: { role: "list", value: "nothing" },
+    });
+    expect(
+      Table({ columns: [{ id: "name", label: "Name" }], rows: [], emptyLabel: "nothing" }).props,
+    ).toMatchObject({ semantics: { role: "grid", value: "nothing" } });
   });
 
   it("derives a selection index from an item action ID for both input routes", async () => {
