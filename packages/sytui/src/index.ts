@@ -106,7 +106,11 @@ export const DEFAULT_RESOURCE_PROFILE: SytuiResourceProfile = Object.freeze({
   restartsPerMinute: 10,
 });
 
+/** Signals for which the facade can request an orderly terminal close. */
 export type SytuiProcessSignal = "SIGINT" | "SIGTERM";
+
+/** Process-signal ownership for a high-level run. */
+export type SytuiSignalPolicy = "owned" | "caller";
 
 const MAX_INTERRUPT_CLEANUP_FAILURES = 2;
 
@@ -119,6 +123,8 @@ export interface SytuiProcessHooks {
 export interface SytuiInterruptOptions {
   /** Disable both raw Ctrl-C handling and process signal ownership. */
   readonly enabled?: boolean;
+  /** Leave process signal ownership with the caller for this high-level run. */
+  readonly signalPolicy?: SytuiSignalPolicy;
   /** Inject process hooks for tests or an embedding runtime. */
   readonly process?: SytuiProcessHooks;
 }
@@ -544,7 +550,9 @@ function installInterruptHandlers<State>(
   app: SytuiApp<State>,
   options: SytuiInterruptOptions | undefined,
 ): () => void {
-  if (options?.enabled === false) return () => undefined;
+  if (options?.enabled === false || options?.signalPolicy === "caller") {
+    return () => undefined;
+  }
   const processHooks = options?.process ?? defaultProcessHooks();
   const closeOnInterrupt = createInterruptCloser(() => app.close());
   const listeners: readonly [SytuiProcessSignal, () => void][] = [
@@ -569,8 +577,8 @@ function installInterruptHandlers<State>(
   let removed = false;
   return (): void => {
     if (removed) return;
-    removed = true;
     removeInterruptHandlers(processHooks, installed);
+    removed = true;
   };
 }
 

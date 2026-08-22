@@ -27,6 +27,7 @@ import {
   type SytuiAppOptions,
   type SytuiProcessHooks,
   type SytuiProcessSignal,
+  type SytuiSignalPolicy,
 } from "../src/index.ts";
 import type {
   InputInteractionReceipt,
@@ -439,6 +440,9 @@ describe("sytui public facade", () => {
       Extract<keyof SytuiApp<null>, keyof NodeTerminalApp<null, UIElement>>
     >(null);
     assertNoInternalFacadeFields<PublicFacadeAssemblyLeak>(null);
+    assertNoInternalFacadeFields<Extract<"SIGHUP" | "SIGTSTP", SytuiProcessSignal>>(null);
+    const callerPolicy: SytuiSignalPolicy = "caller";
+    expect(callerPolicy).toBe("caller");
     const app = createApp({ source: createSource() });
     expect(app).not.toHaveProperty("app");
     expect(app).not.toHaveProperty("host");
@@ -1977,6 +1981,26 @@ describe("sytui public facade", () => {
     await expect(running).resolves.toMatchObject({ outcome: "closed" });
     expect(processHooks.listenerCount("SIGINT")).toBe(0);
     expect(processHooks.listenerCount("SIGTERM")).toBe(0);
+    expect(input.rawCalls).toEqual([true, false]);
+  });
+
+  it("supports an explicit caller-managed process signal policy", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const processHooks = new TestProcessHooks();
+    const running = runSytuiApp(
+      appOptions(input, output, {
+        interrupts: { process: processHooks, signalPolicy: "caller" },
+      }),
+    );
+
+    await waitForInput(input);
+    expect(processHooks.listenerCount("SIGINT")).toBe(0);
+    expect(processHooks.listenerCount("SIGTERM")).toBe(0);
+    processHooks.emit("SIGTERM");
+    input.emit("data", Uint8Array.from([0x03]));
+
+    await expect(running).resolves.toMatchObject({ outcome: "closed" });
     expect(input.rawCalls).toEqual([true, false]);
   });
 
