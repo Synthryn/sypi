@@ -113,6 +113,12 @@ const CORPUS: readonly InputCorpusCase[] = [
     splitAt: [1, 2, 5, 10, 13],
   },
   {
+    name: "malformed kitty csi-u resumes following text",
+    input: bytes(`${ESC}[97;2:4uafter`),
+    expected: [control("u"), text("after")],
+    splitAt: [1, 2, 5, 8, 11],
+  },
+  {
     name: "modifyOtherKeys decodes a modified printable key",
     input: bytes(`before${ESC}[27;5;99~after`),
     expected: [

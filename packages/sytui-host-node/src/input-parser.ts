@@ -1,5 +1,7 @@
 import {
   type InputControlEvent,
+  type InputParserErrorCode,
+  type InputParserErrorEvent,
   type InputMouseButton,
   type InputMouseAction,
   type InputModifier,
@@ -60,6 +62,22 @@ const APC = 0x5f;
 type SequenceState = Exclude<InputParserState, "ground" | "paste" | "paste-discard">;
 
 export class InputParser extends InputParserBase {
+  protected override emitError(
+    code: InputParserErrorCode,
+    errorClass: InputParserErrorEvent["class"],
+    terminalOutcome: InputParserErrorEvent["terminalOutcome"],
+    retryability: InputParserErrorEvent["retryability"],
+    expected: readonly string[],
+    received: readonly string[],
+    remedy: string,
+  ): void {
+    // Error events also consume the feed budget; stop malformed-input floods from queuing unbounded pending errors.
+    if (this.events.length >= this.parserLimits.maxEventsPerFeed) {
+      this.eventLimitReached = true;
+    }
+    super.emitError(code, errorClass, terminalOutcome, retryability, expected, received, remedy);
+  }
+
   protected processByte(byte: number, timestamp: number): boolean {
     if (this.consumeTimeoutRecoveryByte(byte)) return true;
     if (this.state === "paste") return this.processPasteByte(byte);

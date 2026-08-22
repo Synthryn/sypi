@@ -17,6 +17,34 @@ function feedOneByteAtATime(input: Uint8Array): readonly InputParserEvent[] {
   return events;
 }
 
+interface BoundedReplayResult {
+  readonly events: readonly InputParserEvent[];
+  readonly acceptedBytes: number;
+  readonly remainder: Uint8Array;
+}
+
+function replayBoundedRemainder(input: Uint8Array): BoundedReplayResult {
+  const parser = new InputParser({ limits: { maxInputBytes: 4 } });
+  const events: InputParserEvent[] = [];
+  let remainder = input;
+  let acceptedBytes = 0;
+  let atMs = 0;
+  for (let attempt = 0; attempt <= input.byteLength && remainder.byteLength > 0; attempt += 1) {
+    atMs += 1;
+    const feed = parser.feed(remainder, { atMs });
+    events.push(...feed);
+    acceptedBytes += feed.acceptedByteOffset;
+    remainder = feed.remainder;
+  }
+  return { events, acceptedBytes, remainder };
+}
+
+function withoutInputLimitErrors(events: readonly InputParserEvent[]): readonly InputParserEvent[] {
+  return events.filter(
+    (event) => event.type !== "error" || event.code !== "SYTUI_INPUT_LIMIT_EXCEEDED",
+  );
+}
+
 describe("SyTUI bounded input parser", () => {
   it("buffers split UTF-8 and emits text without leaking controls", () => {
     const parser = new InputParser();
@@ -228,6 +256,20 @@ describe("SyTUI bounded input parser", () => {
     ]);
   });
 
+  it("reports an unterminated bracketed paste and resumes cleanly", () => {
+    const parser = new InputParser();
+
+    expect(parser.feed(`${escape}[200~unfinished`, { atMs: 1 })).toEqual([]);
+    expect(parser.eof(2)).toMatchObject([
+      { type: "error", code: "SYTUI_INPUT_TRUNCATED" },
+      { type: "eof", routeGeneration: "0" },
+    ]);
+    expect(parser.snapshot).toMatchObject({ state: "ground", pasteBytes: 0 });
+    expect(parser.feed("next", { atMs: 3 })).toEqual([
+      { type: "text", text: "next", routeGeneration: "0" },
+    ]);
+  });
+
   it("consumes OSC, DCS, and APC strings as replies instead of text", () => {
     const parser = new InputParser();
     const stringTerminator = `${escape}${String.fromCharCode(0x5c)}`;
@@ -260,6 +302,16 @@ describe("SyTUI bounded input parser", () => {
     expect(errorCodes(parser.advance(12))).toEqual(["SYTUI_INPUT_SEQUENCE_TIMEOUT"]);
     expect(errorCodes(parser.feed(Uint8Array.from([0xff]), { atMs: 13 }))).toEqual([
       "SYTUI_INPUT_MALFORMED_UTF8",
+    ]);
+  });
+
+  it("recovers malformed UTF-8 without dropping the following byte", () => {
+    const parser = new InputParser();
+
+    expect(parser.feed(Uint8Array.of(0xc3), { atMs: 1 })).toEqual([]);
+    expect(parser.feed(Uint8Array.of(0x41, 0x62), { atMs: 2 })).toMatchObject([
+      { type: "error", code: "SYTUI_INPUT_MALFORMED_UTF8" },
+      { type: "text", text: "Ab", routeGeneration: "0" },
     ]);
   });
 
@@ -434,6 +486,41 @@ describe("SyTUI bounded input parser", () => {
 
     expect(parser.feed(first.remainder, { atMs: 2 })).toEqual([
       { type: "text", text: "界!", routeGeneration: "0" },
+    ]);
+  });
+
+  it("replays byte remainders across split paste and Kitty sequences", () => {
+    const input = new TextEncoder().encode(`${escape}[200~界${escape}[201~${escape}[97:65:99;6:2u`);
+    const result = replayBoundedRemainder(input);
+
+    expect(result.acceptedBytes).toBe(input.byteLength);
+    expect(result.remainder).toEqual(new Uint8Array());
+    expect(withoutInputLimitErrors(result.events)).toEqual([
+      { type: "paste", text: "界", routeGeneration: "0" },
+      {
+        type: "key",
+        key: "a",
+        modifiers: ["shift", "ctrl"],
+        eventType: "repeat",
+        shiftedKey: "A",
+        baseLayoutKey: "c",
+        routeGeneration: "0",
+      },
+    ]);
+  });
+
+  it("bounds malformed error batches and returns their unprocessed remainder", () => {
+    const parser = new InputParser({ limits: { maxEventsPerFeed: 2 } });
+    const input = Uint8Array.from([0xff, 0xff, 0xff, 0xff]);
+
+    const first = parser.feed(input, { atMs: 1 });
+    expect(first).toHaveLength(2);
+    expect(errorCodes(first)).toEqual(["SYTUI_INPUT_MALFORMED_UTF8", "SYTUI_INPUT_MALFORMED_UTF8"]);
+    expect(first.acceptedByteOffset).toBe(3);
+    expect(first.remainder).toEqual(input.slice(3));
+
+    expect(parser.feed(new Uint8Array(), { atMs: 2 })).toMatchObject([
+      { type: "error", code: "SYTUI_INPUT_MALFORMED_UTF8" },
     ]);
   });
 
