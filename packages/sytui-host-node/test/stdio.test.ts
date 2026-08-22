@@ -94,12 +94,14 @@ class FakeOutput extends EventEmitter implements StdioOutputStream {
 
 class FakeSignalSource {
   readonly #listeners = new Set<() => void>();
+  failRemove = false;
 
   on(_event: "SIGINT", listener: () => void): void {
     this.#listeners.add(listener);
   }
 
   removeListener(_event: "SIGINT", listener: () => void): void {
+    if (this.failRemove) throw new Error("signal detach failed");
     this.#listeners.delete(listener);
   }
 
@@ -564,6 +566,57 @@ describe("SyTUI stdio terminal boundary", () => {
     expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
     expect(input.rawCalls).toEqual([true, false]);
     expect(output.writes).toHaveLength(2);
+  });
+
+  it("does not install a process SIGINT listener without explicit ownership", () => {
+    const listenerCount = process.listenerCount("SIGINT");
+    const handle = createStdioTerminalHandle({
+      input: new FakeInput(),
+      output: new FakeOutput(),
+      rawMode: false,
+    });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    expect(process.listenerCount("SIGINT")).toBe(listenerCount);
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    expect(process.listenerCount("SIGINT")).toBe(listenerCount);
+  });
+
+  it("removes an opt-in signal listener after a later open failure", () => {
+    const signals = new FakeSignalSource();
+    const output = new FakeOutput();
+    output.failWrites = true;
+    const handle = createStdioTerminalHandle({
+      input: new FakeInput(),
+      output,
+      modes: { mouse: true },
+      rawMode: false,
+      signalSource: signals,
+    });
+
+    expect(handle.open(OPEN_PLAN)).toMatchObject({ outcome: "refused" });
+    expect(signals.listenerCount()).toBe(0);
+    output.failWrites = false;
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+  });
+
+  it("retries an opt-in signal detach after a transient cleanup failure", () => {
+    const signals = new FakeSignalSource();
+    const handle = createStdioTerminalHandle({
+      input: new FakeInput(),
+      output: new FakeOutput(),
+      rawMode: false,
+      signalSource: signals,
+    });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    signals.failRemove = true;
+    expect(handle.close(CLOSE_PLAN)).toMatchObject({ outcome: "uncertain" });
+    expect(signals.listenerCount()).toBe(1);
+
+    signals.failRemove = false;
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    expect(signals.listenerCount()).toBe(0);
   });
 
   it("cleans up every opt-in signal listener from concurrent handles", () => {
