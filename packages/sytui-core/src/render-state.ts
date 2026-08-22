@@ -70,8 +70,8 @@ export function createStyleStateSnapshot(input: StyleStateSnapshotInput): StyleS
     "selected node ID",
   );
   const activeNodeIds = committedNodeIds(input.activeNodeIds ?? [], targets, "active node ID");
-  const selected = new Set(selectedNodeIds.map((id) => id.toString(10)));
-  const active = new Set(activeNodeIds.map((id) => id.toString(10)));
+  const selected = new Set<string>(selectedNodeIds.map((id) => id.toString(10)));
+  const active = new Set<string>(activeNodeIds.map((id) => id.toString(10)));
   const focusWithin = new Set<string>();
   if (focusedNodeId !== null) {
     let current: string | null = focusedNodeKey;

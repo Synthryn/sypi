@@ -5,7 +5,7 @@
  */
 
 const URI_SCHEME_PATTERN = /^([A-Za-z][A-Za-z0-9+.-]*):/u;
-const SAFE_URI_SCHEMES: ReadonlySet<string> = new Set(["http", "https", "mailto"]);
+const SAFE_URI_SCHEMES: ReadonlySet<string> = new Set<string>(["http", "https", "mailto"]);
 
 /** CellLink URIs use the same bounded length as the CellFrame contract. */
 export const MAX_HYPERLINK_URI_LENGTH = 16_384;
