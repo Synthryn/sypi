@@ -128,9 +128,11 @@ describe("SyTUI bounded input parser", () => {
       `${escape}[97;2:3:4u`,
       `${escape}[97;17u`,
       `${escape}[97;2;1u`,
+      `${escape}[<0:1;4;2M`,
+      `${escape}[200:1~`,
     ]) {
       expect(parser.feed(sequence, { atMs: 1 })).toMatchObject([
-        { type: "control", kind: "csi", command: "u", recognized: false },
+        { type: "control", kind: "csi", recognized: false },
       ]);
     }
   });

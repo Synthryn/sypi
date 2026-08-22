@@ -39,6 +39,16 @@ function acceptsLegacyModifierShape(
   );
 }
 
+function acceptsSimpleCsiShape(subparameters: readonly (readonly (number | null)[])[]): boolean {
+  return subparameters.every((field) => field.length === 1);
+}
+
+function acceptsSingleCsiParameter(
+  subparameters: readonly (readonly (number | null)[])[],
+): boolean {
+  return subparameters.length === 1 && acceptsSimpleCsiShape(subparameters);
+}
+
 const ESC = 0x1b;
 const BEL = 0x07;
 const ST = 0x5c;
@@ -401,16 +411,21 @@ export class InputParser extends InputParserBase {
         routeGeneration: this.routeGeneration,
       });
     }
-    const mouseResult = this.finishCsiMouse(final, parsed.privateMarker, parameters);
+    const mouseResult = this.finishCsiMouse(
+      final,
+      parsed.privateMarker,
+      parameters,
+      parsed.subparameters,
+    );
     if (mouseResult !== null) return mouseResult;
     if (final === "~") {
       const value = parameters[0];
-      if (value === 200) {
-        this.startPaste();
-        return true;
-      }
-      if (value === 201) {
-        return this.emitControl("csi", "201~", false);
+      if (acceptsSingleCsiParameter(parsed.subparameters)) {
+        if (value === 200) {
+          this.startPaste();
+          return true;
+        }
+        if (value === 201) return this.emitControl("csi", "201~", false);
       }
       const modifiedKey = modifyOtherKeys(parameters, parsed.subparameters);
       if (modifiedKey !== null) {
@@ -441,7 +456,10 @@ export class InputParser extends InputParserBase {
       }
       return this.emitKey(key, modifiers, modifierDetails.eventType);
     }
-    if (final === "c" || final === "n" || final === "R") {
+    if (
+      (final === "c" || final === "n" || final === "R") &&
+      acceptsSimpleCsiShape(parsed.subparameters)
+    ) {
       return this.pushEvent({
         type: "reply",
         kind: "csi",
@@ -457,8 +475,10 @@ export class InputParser extends InputParserBase {
     final: string,
     privateMarker: string | null,
     parameters: readonly (number | null)[],
+    subparameters: readonly (readonly (number | null)[])[],
   ): boolean | null {
     if (final !== "M" && final !== "m") return null;
+    if (subparameters.some((field) => field.length !== 1)) return null;
     const mouse = privateMarker === "<" ? parseMouse(parameters) : null;
     return mouse === null ? null : this.emitMouse(mouse, final === "m");
   }
