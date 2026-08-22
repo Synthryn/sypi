@@ -1,13 +1,4 @@
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import * as fs from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 export type SytuiStarterErrorCode =
@@ -67,13 +58,13 @@ const GENERATED_FILES = Object.freeze([
 export function generateSytuiStarter(options: SytuiStarterOptions): SytuiStarterResult {
   const directory = validateDirectory(options.directory);
   const packageName = validateProjectName(options.name ?? basename(directory));
-  const destinationExisted = ensureEmptyDirectory(directory);
+  ensureEmptyDirectory(directory);
   const files = starterFiles(packageName);
   const stagingDirectory = createStagingDirectory(directory);
 
   try {
     for (const file of files) writeStarterFile(stagingDirectory, file);
-    commitStagedFiles(directory, stagingDirectory, destinationExisted);
+    commitStagedFiles(directory, stagingDirectory);
   } catch (cause: unknown) {
     cleanupStagingDirectory(stagingDirectory);
     if (cause instanceof SytuiStarterError) throw cause;
@@ -144,70 +135,110 @@ function rejectTraversal(value: string, subject: string): void {
   );
 }
 
-function ensureEmptyDirectory(directory: string): boolean {
-  if (!existsSync(directory)) {
-    mkdirSync(dirname(directory), { recursive: true });
-    return false;
+function ensureEmptyDirectory(directory: string): void {
+  if (!fs.existsSync(directory)) {
+    fs.mkdirSync(dirname(directory), { recursive: true });
+    return;
   }
-  if (!statSync(directory).isDirectory()) {
+  if (!fs.statSync(directory).isDirectory()) {
     throw new SytuiStarterError(
       "starter-invalid-directory",
       `starter destination is not a directory: ${directory}`,
       "choose a new directory path",
     );
   }
-  if (readdirSync(directory).length > 0) {
+  if (fs.readdirSync(directory).length > 0) {
     throw new SytuiStarterError(
       "starter-directory-not-empty",
       `starter destination is not empty: ${directory}`,
       "choose an empty directory; the starter never overwrites existing files",
     );
   }
-  return true;
 }
 
 function createStagingDirectory(directory: string): string {
-  return mkdtempSync(join(dirname(directory), `.${basename(directory)}.sytui-starter-`));
+  return fs.mkdtempSync(join(dirname(directory), `.${basename(directory)}.sytui-starter-`));
 }
 
-function commitStagedFiles(
-  directory: string,
-  stagingDirectory: string,
-  destinationExisted: boolean,
-): void {
-  if (!destinationExisted) {
-    renameSync(stagingDirectory, directory);
-    return;
-  }
-  const moved: string[] = [];
+function commitStagedFiles(directory: string, stagingDirectory: string): void {
   try {
-    for (const entry of readdirSync(stagingDirectory)) {
-      renameSync(join(stagingDirectory, entry), join(directory, entry));
-      moved.push(entry);
-    }
-    rmSync(stagingDirectory, { force: true, recursive: true });
+    // Replacing the empty destination in one operation prevents a writer that
+    // races the preflight check from being overwritten by individual renames.
+    fs.renameSync(stagingDirectory, directory);
   } catch (cause: unknown) {
-    let rollbackCause: unknown;
+    if (directoryHasEntries(directory)) throw destinationNotEmptyError(directory, cause);
+    if (!isEmptyDirectoryReplacementFailure(cause) || !fs.existsSync(directory)) throw cause;
+    removeEmptyDestination(directory);
     try {
-      for (const entry of moved.toReversed()) {
-        renameSync(join(directory, entry), join(stagingDirectory, entry));
+      fs.renameSync(stagingDirectory, directory);
+    } catch (publishCause: unknown) {
+      if (directoryHasEntries(directory)) {
+        throw destinationNotEmptyError(directory, publishCause);
       }
-    } catch (error: unknown) {
-      rollbackCause = error;
+      const restoreCause = restoreEmptyDestination(directory);
+      if (restoreCause !== undefined) {
+        throw new Error("starter destination restore failed", {
+          cause: publishCause,
+        });
+      }
+      throw publishCause;
     }
-    if (rollbackCause !== undefined) {
-      throw new Error("starter commit rollback failed", {
-        cause,
-      });
-    }
-    throw cause;
+  }
+}
+
+function destinationNotEmptyError(directory: string, cause: unknown): SytuiStarterError {
+  return new SytuiStarterError(
+    "starter-directory-not-empty",
+    `starter destination is not empty: ${directory}`,
+    "choose an empty directory; the starter never overwrites existing files",
+    cause,
+  );
+}
+
+function isEmptyDirectoryReplacementFailure(cause: unknown): boolean {
+  const code = nodeErrorCode(cause);
+  return code === "EEXIST" || code === "ENOTEMPTY" || code === "EPERM";
+}
+
+function nodeErrorCode(cause: unknown): string | undefined {
+  if (typeof cause !== "object" || cause === null || !("code" in cause)) return undefined;
+  const code: unknown = cause.code;
+  return typeof code === "string" ? code : undefined;
+}
+
+function removeEmptyDestination(directory: string): void {
+  try {
+    fs.rmdirSync(directory);
+  } catch (removeCause: unknown) {
+    if (directoryHasEntries(directory)) throw destinationNotEmptyError(directory, removeCause);
+    throw new Error("starter destination removal failed", {
+      cause: removeCause,
+    });
+  }
+}
+
+function restoreEmptyDestination(directory: string): unknown {
+  if (fs.existsSync(directory)) return undefined;
+  try {
+    fs.mkdirSync(directory);
+    return undefined;
+  } catch (cause: unknown) {
+    return cause;
+  }
+}
+
+function directoryHasEntries(directory: string): boolean {
+  try {
+    return fs.readdirSync(directory).length > 0;
+  } catch {
+    return false;
   }
 }
 
 function cleanupStagingDirectory(stagingDirectory: string): void {
-  if (!existsSync(stagingDirectory)) return;
+  if (!fs.existsSync(stagingDirectory)) return;
   try {
-    rmSync(stagingDirectory, { force: true, recursive: true });
+    fs.rmSync(stagingDirectory, { force: true, recursive: true });
   } catch (cleanupCause: unknown) {
     throw new Error("starter staging cleanup failed", {
       cause: cleanupCause,
@@ -229,8 +260,8 @@ function writeStarterFile(directory: string, file: StarterFile): void {
       "use the built-in starter file set without changing output paths",
     );
   }
-  mkdirSync(dirname(output), { recursive: true });
-  writeFileSync(output, file.contents, { encoding: "utf8", flag: "wx" });
+  fs.mkdirSync(dirname(output), { recursive: true });
+  fs.writeFileSync(output, file.contents, { encoding: "utf8", flag: "wx" });
 }
 
 function starterFiles(packageName: string): readonly StarterFile[] {

@@ -1,20 +1,56 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import * as fs from "node:fs";
+import type { PathLike } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { generateSytuiStarter, type SytuiStarterOptions } from "../src/starter.ts";
 
+const { clearRenameHook, invokeRenameHook, setRenameHook } = vi.hoisted(() => {
+  let renameHook: ((target: unknown) => void) | undefined;
+  return {
+    clearRenameHook: () => {
+      renameHook = undefined;
+    },
+    invokeRenameHook: (target: unknown) => {
+      renameHook?.(target);
+    },
+    setRenameHook: (hook: (target: unknown) => void) => {
+      renameHook = hook;
+    },
+  };
+});
+
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof fs>();
+  return {
+    ...actual,
+    renameSync: (source: PathLike, target: PathLike) => {
+      invokeRenameHook(target);
+      return actual.renameSync(source, target);
+    },
+  };
+});
+
 function temporaryRoot(): string {
-  return mkdtempSync(join(tmpdir(), "sytui-starter-test-"));
+  return fs.mkdtempSync(join(tmpdir(), "sytui-starter-test-"));
 }
 
 function cleanup(path: string): void {
-  rmSync(path, { force: true, recursive: true });
+  fs.rmSync(path, { force: true, recursive: true });
 }
 
 function readGeneratedFiles(directory: string, files: readonly string[]): readonly string[] {
-  return files.map((file) => readFileSync(join(directory, file), "utf8"));
+  return files.map((file) => fs.readFileSync(join(directory, file), "utf8"));
+}
+
+function invokeForTarget(target: unknown, expectedTarget: string, callback: () => void): void {
+  if (typeof target !== "string" || target !== expectedTarget) return;
+  callback();
+}
+
+function replacementFailure(): Error & { code: string } {
+  return Object.assign(new Error("destination replacement unsupported"), { code: "EEXIST" });
 }
 
 describe("sytui starter", () => {
@@ -58,7 +94,7 @@ describe("sytui starter", () => {
         jsx: "react-jsx",
         jsxImportSource: "sytui",
       });
-      const source = readFileSync(join(first, "src/app.tsx"), "utf8");
+      const source = fs.readFileSync(join(first, "src/app.tsx"), "utf8");
       expect(source).toContain("<AppShell");
       expect(source).toContain("columns={columns}");
       expect(source).toContain("<StatusBar");
@@ -70,9 +106,9 @@ describe("sytui starter", () => {
       expect(source).toContain("columns < 48");
       expect(source).toContain('from "sytui/ui"');
       expect(source).not.toMatch(/@sytui\//u);
-      expect(readFileSync(join(first, "src/main.tsx"), "utf8")).not.toMatch(/@sytui\//u);
+      expect(fs.readFileSync(join(first, "src/main.tsx"), "utf8")).not.toMatch(/@sytui\//u);
 
-      const readme = readFileSync(join(first, "README.md"), "utf8");
+      const readme = fs.readFileSync(join(first, "README.md"), "utf8");
       expect(readme).toContain("npm install --offline --ignore-scripts");
       expect(readme).toContain('"$PACK_DIR"/sytui-*.tgz');
       expect(readme).toContain('npm --prefix "$SYPI_ROOT/packages/$package" run build --silent');
@@ -103,19 +139,68 @@ describe("sytui starter", () => {
       const occupiedFile = join(occupied, "keep.txt");
       const result = generateSytuiStarter({ directory: occupied, name: "occupied" });
       expect(result.files).toHaveLength(7);
-      writeFileSync(occupiedFile, "keep\n");
+      fs.writeFileSync(occupiedFile, "keep\n");
       expect(() => generateSytuiStarter({ directory: occupied, name: "occupied" })).toThrowError(
         expect.objectContaining({ code: "starter-directory-not-empty" }),
       );
-      expect(readFileSync(occupiedFile, "utf8")).toBe("keep\n");
+      expect(fs.readFileSync(occupiedFile, "utf8")).toBe("keep\n");
     } finally {
+      cleanup(root);
+    }
+  });
+
+  it("does not overwrite an entry created after the empty-directory check", () => {
+    const root = temporaryRoot();
+    const destination = join(root, "raced");
+    fs.mkdirSync(destination);
+    let finalRenameObserved = false;
+    setRenameHook((target) => {
+      invokeForTarget(target, destination, () => {
+        finalRenameObserved = true;
+        clearRenameHook();
+        fs.writeFileSync(join(destination, "created-after-check.txt"), "preserve\n");
+      });
+    });
+
+    try {
+      expect(() => generateSytuiStarter({ directory: destination, name: "raced" })).toThrowError(
+        expect.objectContaining({ code: "starter-directory-not-empty" }),
+      );
+      expect(finalRenameObserved).toBe(true);
+      expect(fs.readFileSync(join(destination, "created-after-check.txt"), "utf8")).toBe(
+        "preserve\n",
+      );
+      expect(fs.readdirSync(destination)).toEqual(["created-after-check.txt"]);
+    } finally {
+      clearRenameHook();
+      cleanup(root);
+    }
+  });
+
+  it("publishes through an empty-directory replacement fallback", () => {
+    const root = temporaryRoot();
+    const destination = join(root, "fallback");
+    fs.mkdirSync(destination);
+    setRenameHook((target) => {
+      invokeForTarget(target, destination, () => {
+        clearRenameHook();
+        throw replacementFailure();
+      });
+    });
+
+    try {
+      const result = generateSytuiStarter({ directory: destination, name: "fallback" });
+      expect(result.files).toHaveLength(7);
+      expect(fs.existsSync(join(destination, "package.json"))).toBe(true);
+    } finally {
+      clearRenameHook();
       cleanup(root);
     }
   });
 });
 
 function readRecord(path: string): Record<string, unknown> {
-  const value: unknown = JSON.parse(readFileSync(path, "utf8"));
+  const value: unknown = JSON.parse(fs.readFileSync(path, "utf8"));
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new Error(`expected a JSON object in ${path}`);
   }
