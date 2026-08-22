@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { SYTUI_CORE_CONTRACT_ID, SYTUI_CORE_REVISION } from "@sytui/spec";
 import { loadReleaseLabCases } from "../../scripts/sytui/release-lab-executor.mjs";
 import { executeSecurityCase } from "./tier-c-evaluator.mjs";
 import { runFuzzCorpus } from "../../scripts/sytui/security-fuzz-case.mjs";
@@ -150,7 +151,7 @@ const ATTESTATION_FIELDS = [
 const PROBE_FIELDS = ["routeObserved", "ptyObserved", "conptyObserved", "multiplexerObserved"];
 const SIGNATURE_PATTERN = /^[A-Za-z0-9_-]{64,}$/u;
 const TRUSTED_ISSUER = "sytui-controlled-ci";
-const CORE_SPEC_REVISION = "sytui.core:0.2";
+const CORE_SPEC_REVISION = `${SYTUI_CORE_CONTRACT_ID}:${SYTUI_CORE_REVISION}`;
 const SCHEDULE_TRUSTED_ISSUER = "sytui-controlled-scheduler";
 const SCHEDULE_ENVELOPE_FIELDS = [
   "schemaVersion",

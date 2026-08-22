@@ -13,6 +13,7 @@ import {
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
+import { SYTUI_CORE_CONTRACT_ID, SYTUI_CORE_REVISION } from "@sytui/spec";
 import { auditQuality, collectQualityInput } from "./check-quality.mjs";
 import { auditSecurity, collectSecurityInput } from "./check-security.mjs";
 const ROOT = resolve(import.meta.dirname, "../..");
@@ -183,7 +184,7 @@ const ROUTE_ADMISSION_MARKER_FIELDS = [
   "signature",
 ];
 const VALIDATED_ROUTE_EVIDENCE = new WeakSet();
-const CORE_SPEC_REVISION = "sytui.core:0.2";
+const CORE_SPEC_REVISION = `${SYTUI_CORE_CONTRACT_ID}:${SYTUI_CORE_REVISION}`;
 const SOURCE_PATHS = Object.freeze({
   terminal: Object.freeze([
     "packages/sytui-host-node/src/capability.ts",

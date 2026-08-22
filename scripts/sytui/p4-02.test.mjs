@@ -246,7 +246,7 @@ function trustedEvidenceFor(target, job, overrides = {}) {
     observedAt: evidence.observedAt,
     source: "dedicated worker route receipt",
     commit: expectedCommit,
-    specRevision: "sytui.core:0.2",
+    specRevision: "sytui.core:0.4",
     fixtureDigest: "0".repeat(64),
     probe: {
       routeObserved: true,
@@ -350,7 +350,7 @@ void test("rejects a self-rooted route registry even with a caller-controlled di
   }
 });
 
-void test("admits a fixed root-signed route registry and records its anchor", async () => {
+void test("rejects a root-signed route registry for an obsolete core revision", async () => {
   const lab = loadTierBcdLab();
   const root = mkdtempSync(join(tmpdir(), "sytui-p4-02-root-signed-trust-"));
   const previousDigest = process.env.SYTUI_ROUTE_ATTESTATION_TRUST_SHA256;
@@ -387,21 +387,9 @@ void test("admits a fixed root-signed route registry and records its anchor", as
     const report = JSON.parse(artifacts["tier-bcd-report.json"]);
     const row = report.release.targets.find((candidate) => candidate.id === "darwin-arm64-pty");
     assert.ok(row);
-    assert.equal(row.routeEvidence, "available");
-    assert.equal(row.attestationStatus, "verified");
-    assert.equal(row.receipt.attestationStatus, undefined);
-    assert.equal(row.receipt.workerId, "darwin-arm64-hermetic-worker-01");
-    assert.match(row.receipt.attestation.signature, /^[A-Za-z0-9_-]{64,}$/u);
-    assert.equal(row.receipt.attestation.probe.routeObserved, true);
-    assert.equal(row.evidence.attestationTrustDigest, controlled.attestationTrustDigest);
-    assert.equal(
-      row.evidence.attestationTrustAnchorDigest,
-      controlled.attestationTrustAnchorDigest,
-    );
-    assert.equal(
-      report.attestationPolicy.trustAnchorDigest,
-      controlled.attestationTrustAnchorDigest,
-    );
+    assert.equal(row.routeEvidence, "conditional");
+    assert.equal(row.attestationStatus, "unavailable");
+    assert.equal(row.receipt, null);
     const releaseRun = report.schedules.find((candidate) => candidate.kind === "release-lab");
     assert.ok(releaseRun);
     const boundCase = releaseRun.releaseLab.cases.find(
@@ -616,8 +604,8 @@ void test("invokes the release executor and binds its case evidence to the sched
   assert.match(run.runner.executorCommand, /release-lab-executor\.mjs/u);
   assert.equal(run.releaseLab.command, run.runner.executorCommand);
   assert.equal(run.releaseLab.fixtureDigest, run.releaseLab.report.fixtureDigest);
-  assert.equal(run.releaseLab.cases.length, 13);
-  assert.equal(run.releaseLab.evidenceCases.length, 13);
+  assert.equal(run.releaseLab.cases.length, 16);
+  assert.equal(run.releaseLab.evidenceCases.length, 16);
   assert.ok(
     run.releaseLab.cases.every(
       (execution) =>
@@ -756,7 +744,7 @@ function signedSchedulerFixture(schedule, validated, rows, overrides = {}) {
     startedAt: "2026-08-20T02:00:00Z",
     finishedAt: "2026-08-20T02:01:00Z",
     commit: expectedCommit,
-    specRevision: "sytui.core:0.2",
+    specRevision: "sytui.core:0.4",
     fixtureDigest: base.fixtureDigest,
     evaluatorDigest: scheduleEvaluatorDigest(base),
     runDigest: scheduleRunDigest(base),
