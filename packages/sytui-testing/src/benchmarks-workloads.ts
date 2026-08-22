@@ -14,6 +14,7 @@ import {
   serializeCanonicalJson,
   sha256Text,
   SYTUI_CORE_REVISION,
+  SUPPORTED_SYTUI_CORE_REVISIONS,
   type CellFrame,
   type JsonValue,
   type SceneNode,
@@ -59,6 +60,17 @@ const PHASES: readonly BenchmarkPhase[] = Object.freeze([
 ]);
 const MIXED_TEXT = "ASCII cafe\u0301 界🙂 family: 👨‍👩‍👧‍👦 नमस्ते\tend\nnext";
 const ZERO_HASH = "0".repeat(64);
+
+function currentSceneRevision(): SceneSnapshot["spec"]["revision"] {
+  if (!isSceneRevision(SYTUI_CORE_REVISION)) {
+    throw new BenchmarkFailure("SYTUI_BENCHMARK_WORKLOAD_FAILED", "core revision unavailable");
+  }
+  return SYTUI_CORE_REVISION;
+}
+
+function isSceneRevision(value: string): value is SceneSnapshot["spec"]["revision"] {
+  return SUPPORTED_SYTUI_CORE_REVISIONS.some((revision) => revision === value);
+}
 
 export function executeWorkload(
   workloadId: TierAWorkload,
@@ -291,7 +303,7 @@ function sceneFor(
     sessionGeneration: "1",
     spec: {
       contractId: "sytui.core" as const,
-      revision: SYTUI_CORE_REVISION,
+      revision: currentSceneRevision(),
     },
     surfaces: Object.freeze([
       {
