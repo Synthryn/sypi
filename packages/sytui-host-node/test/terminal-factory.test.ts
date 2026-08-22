@@ -343,6 +343,48 @@ describe("terminal app factory", () => {
     });
   });
 
+  it("collects TTY facts from the default stdio streams", () => {
+    withProcessEnvironment({ term: "xterm-256color" }, () => {
+      const runtime = createNodeTerminalApp({
+        ...factoryOptions(new FactoryInput(), new FactoryOutput()),
+        environment: {
+          platform: "linux",
+          rawModeAvailable: true,
+        },
+      });
+
+      expect(runtime.selection.kind).toBe("posix-tty");
+      expect(runtime.selection.modes).toEqual({
+        alternateScreen: true,
+        bracketedPaste: true,
+        cursor: true,
+        mouse: true,
+      });
+      runtime.app.dispose();
+    });
+
+    withProcessEnvironment({ term: "xterm-256color" }, () => {
+      const output = new FactoryOutput();
+      output.isTTY = false;
+      const runtime = createNodeTerminalApp({
+        ...factoryOptions(new FactoryInput(), output),
+        environment: {
+          platform: "linux",
+          rawModeAvailable: true,
+        },
+      });
+
+      expect(runtime.selection.kind).toBe("plain");
+      expect(runtime.selection.modes).toEqual({
+        alternateScreen: false,
+        bracketedPaste: false,
+        cursor: false,
+        mouse: false,
+      });
+      runtime.app.dispose();
+    });
+  });
+
   it("keeps a supported ConPTY route aligned with its adapter", async () => {
     const runtime = createNodeTerminalApp({
       ...factoryOptions(new FactoryInput(), new FactoryOutput()),
