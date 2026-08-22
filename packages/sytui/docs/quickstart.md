@@ -1,0 +1,135 @@
+# SyTUI quickstart
+
+SyTUI is a private incubation package for building terminal interfaces with
+TypeScript and JSX. It is not published to a registry and is not a production
+support promise yet. Use the local packed workflow below instead of asking npm
+to resolve `sytui@0.0.0` from the public registry.
+
+SyTUI requires Node `>=22 <25`. The current product path is TypeScript and the
+Node host. Rust, Go, WebAssembly, and native accelerators are not required
+product gates for this project.
+
+## Build from a checkout
+
+Set `SYPI_ROOT` to the root of this checkout. The build uses the repository's
+existing development dependencies; it does not download or publish SyTUI
+packages.
+
+```sh
+export SYPI_ROOT=/absolute/path/to/sypi
+npm --prefix "$SYPI_ROOT" run sytui:build
+```
+
+Generate a starter in a new directory. The command is available from the
+freshly built facade package and never overwrites a non-empty directory.
+
+```sh
+export APP_ROOT="$(mktemp -d)/hello-sytui"
+node "$SYPI_ROOT/packages/sytui/dist/cli.js" starter "$APP_ROOT"
+```
+
+The generated app contains `src/app.tsx`, `src/main.tsx`, a strict
+`tsconfig.json`, and a caller-owned `runApp` entrypoint. Because SyTUI is
+private, install the local package archives in an offline consumer rather than
+running a normal registry install:
+
+```sh
+export PACK_DIR="$(mktemp -d)"
+for package in \
+  sytui-spec sytui-core sytui-controllers sytui-host-node sytui-jsx \
+  sytui-primitives sytui-ui sytui; do
+  npm --prefix "$SYPI_ROOT/packages/$package" pack \
+    --ignore-scripts --pack-destination "$PACK_DIR" --silent
+done
+npm --prefix "$APP_ROOT" install --offline --ignore-scripts \
+  --no-audit --no-fund --package-lock=false --no-save \
+  "$PACK_DIR"/sytui-*.tgz
+npm --prefix "$APP_ROOT" run check
+npm --prefix "$APP_ROOT" start
+```
+
+The install command only uses the archives just created. The generated app's
+TypeScript development dependencies must already be available in the checkout
+or in the local npm cache; no network access is needed or attempted. Remove
+`$PACK_DIR` and the temporary app when finished.
+
+## Smallest app
+
+The public facade and UI catalogue are enough for a minimal application. The
+JSX runtime is selected by `jsxImportSource`; application code does not import
+internal `@sytui/*` packages.
+
+```tsx
+/** @jsxImportSource sytui */
+
+import { runApp, staticSource } from "sytui";
+import { Text } from "sytui/ui";
+
+await runApp({
+  source: staticSource(<Text text="hello from SyTUI" />),
+});
+```
+
+`runApp` owns the high-level run and installs the default interrupt handling.
+Use `createApp` when the caller owns the surrounding lifecycle:
+
+```tsx
+/** @jsxImportSource sytui */
+
+import { createApp, staticSource } from "sytui";
+import { Text } from "sytui/ui";
+
+const app = createApp({
+  source: staticSource(<Text text="caller-owned lifecycle" />),
+});
+
+try {
+  await app.run();
+} finally {
+  await app.close();
+}
+```
+
+For a stateful view, `createAppSource` supplies a small synchronous state
+store. State and rendering stay in application code:
+
+```tsx
+/** @jsxImportSource sytui */
+
+import { createApp, createAppSource } from "sytui";
+import { Button, Stack, Text } from "sytui/ui";
+
+interface State {
+  readonly count: number;
+}
+
+const source = createAppSource<State>({
+  initialState: { count: 0 },
+  render: (state) => (
+    <Stack direction="column">
+      <Text text={`count: ${state.count}`} />
+      <Button commandId="increment">increment</Button>
+    </Stack>
+  ),
+});
+
+const app = createApp({ source });
+try {
+  await app.run();
+} finally {
+  await app.close();
+}
+```
+
+The example renders a button but does not bind an action. Add an `actions`
+map or an explicit UI binding when the application has an input flow. Do not
+add a second terminal renderer or terminal lifecycle around the app.
+
+## Next steps
+
+- Read [the public API guide](./api.md) for lifecycle, source, and component
+  usage.
+- Read the package [support matrix](../STABILITY.md) before relying on a
+  terminal route or sharing the package outside the checkout.
+- Keep the generated starter private; it is an extraction aid, not an install
+  script or release artifact.
