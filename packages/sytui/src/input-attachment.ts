@@ -36,6 +36,11 @@ interface AttachmentRecord {
   readonly multiline: boolean | undefined;
 }
 
+interface DiscoveredAttachment {
+  readonly record: AttachmentRecord;
+  readonly element: UIElement;
+}
+
 const attachmentByElement = new WeakMap<UIElement, AttachmentRecord>();
 const recordByAttachment = new WeakMap<SytuiInputAttachment, AttachmentRecord>();
 let nextAttachmentNodeId = ATTACHMENT_NODE_ID_START;
@@ -118,15 +123,7 @@ function visit(
   visited.add(element);
   const record = attachmentByElement.get(element);
   if (record !== undefined) {
-    bindings.push({
-      nodeId: record.nodeId,
-      controller: record.controller,
-      ...(record.multiline === undefined
-        ? element.props.multiline === true
-          ? { multiline: true }
-          : {}
-        : { multiline: record.multiline }),
-    });
+    bindings.push(bindingForRecord(record, element));
   }
   for (const child of element.children) visit(child, bindings, visited, depth + 1);
 }
@@ -146,7 +143,7 @@ export function createInputAttachmentManager(
   explicitBindings: readonly SytuiInputBinding[],
 ): SytuiInputAttachmentManager {
   let currentBindings = explicitBindings;
-  let currentAttachments = new Map<SytuiInputAttachment, AttachmentRecord>();
+  let currentAttachments = new Map<SytuiInputAttachment, DiscoveredAttachment>();
   const controllerUnsubscribers = new Map<SytuiInputAttachment, () => void>();
   const listeners = new Set<() => void>();
   let disposed = false;
@@ -160,7 +157,9 @@ export function createInputAttachmentManager(
         undefined,
         Object.freeze([
           ...explicitBindings,
-          ...[...nextRecords.values()].map((record) => bindingForRecord(record)),
+          ...[...nextRecords.values()].map(({ record, element }) =>
+            bindingForRecord(record, element),
+          ),
         ]),
       );
       for (const [attachment, unsubscribe] of controllerUnsubscribers) {
@@ -168,7 +167,7 @@ export function createInputAttachmentManager(
         unsubscribe();
         controllerUnsubscribers.delete(attachment);
       }
-      for (const [attachment, record] of nextRecords) {
+      for (const [attachment, { record }] of nextRecords) {
         if (currentAttachments.has(attachment)) continue;
         const unsubscribe = record.controller.subscribe(() => notify());
         controllerUnsubscribers.set(attachment, unsubscribe);
@@ -205,8 +204,8 @@ export function createInputAttachmentManager(
   return Object.freeze(manager);
 }
 
-function recordsForRoot(root: UIElement): Map<SytuiInputAttachment, AttachmentRecord> {
-  const records = new Map<SytuiInputAttachment, AttachmentRecord>();
+function recordsForRoot(root: UIElement): Map<SytuiInputAttachment, DiscoveredAttachment> {
+  const records = new Map<SytuiInputAttachment, DiscoveredAttachment>();
   const visited = new Set<UIElement>();
   collectRecords(root, records, visited, 0);
   return records;
@@ -214,22 +213,23 @@ function recordsForRoot(root: UIElement): Map<SytuiInputAttachment, AttachmentRe
 
 function collectRecords(
   element: UIElement,
-  records: Map<SytuiInputAttachment, AttachmentRecord>,
+  records: Map<SytuiInputAttachment, DiscoveredAttachment>,
   visited: Set<UIElement>,
   depth: number,
 ): void {
   if (depth > 256 || visited.has(element)) return;
   visited.add(element);
   const record = attachmentByElement.get(element);
-  if (record !== undefined) records.set(record.attachment, record);
+  if (record !== undefined) records.set(record.attachment, { record, element });
   for (const child of element.children) collectRecords(child, records, visited, depth + 1);
 }
 
-function bindingForRecord(record: AttachmentRecord): SytuiInputBinding {
+function bindingForRecord(record: AttachmentRecord, element: UIElement): SytuiInputBinding {
+  const multiline = record.multiline ?? (element.props.multiline === true ? true : undefined);
   return {
     nodeId: record.nodeId,
     controller: record.controller,
-    ...(record.multiline === undefined ? {} : { multiline: record.multiline }),
+    ...(multiline === undefined ? {} : { multiline }),
   };
 }
 

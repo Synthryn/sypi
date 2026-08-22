@@ -291,7 +291,6 @@ function runOneCell(nowMicros: PerformanceClock): NamedPerformanceExecution {
   return {
     correctness: {
       renderHash: measurement.correctnessHash,
-      p50Micros: measurement.p50Micros,
     },
     metrics: {
       bytes: 0,

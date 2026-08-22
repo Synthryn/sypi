@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 
 import { describe, expect, it } from "vitest";
 import { TextInputController } from "@sytui/controllers";
-import { Input } from "@sytui/ui";
+import { Editor, Input } from "@sytui/ui";
 
 import {
   createApp,
@@ -130,5 +130,42 @@ describe("facade input attachments", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(renders).toBe(rendersBeforeClose);
+  });
+
+  it("infers multiline input handling from an attached Editor", async () => {
+    const controller = new TextInputController();
+    const ref = createInputAttachment(controller);
+    const source: AppSource<null> = {
+      getSnapshot: (): null => null,
+      render: (): ReturnType<typeof Editor> => ref.attach(<Editor controller={controller} />),
+      subscribe: (): (() => void) => (): void => undefined,
+      dispose: (): void => undefined,
+    };
+    const app = createApp({
+      source,
+      advanced: {
+        environment: {
+          inputIsTTY: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
+        input: new TestInput(),
+        output: new TestOutput(),
+      },
+    });
+
+    await app.start();
+    await expect(
+      app.interaction.dispatchAsync({
+        key: "enter",
+        modifiers: [],
+        routeGeneration: "1",
+        type: "key",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    expect(controller.snapshot.value).toBe("\n");
+    await app.close();
   });
 });

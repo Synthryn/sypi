@@ -43,6 +43,17 @@ describe("named TypeScript performance measurements", () => {
     }
   }, 30_000);
 
+  it("does not treat unequal default-clock timings as correctness changes", async () => {
+    const report = await runNamedPerformanceBenchmarks({
+      samples: 2,
+      warmup: 0,
+      workloads: ["one-cell"],
+    });
+
+    expect(report.measurements).toHaveLength(1);
+    expect(report.measurements[0]?.correctnessHash).toMatch(/^[a-f0-9]{64}$/u);
+  }, 30_000);
+
   it("proves bounded parser remainder and partial writer progress", async () => {
     const options = {
       nowMicros: stepClock(),
