@@ -199,8 +199,6 @@ function packageManifest(packageName: string): string {
         check: "npm run build",
       },
       dependencies: {
-        "@sytui/jsx": "0.0.0",
-        "@sytui/ui": "0.0.0",
         sytui: "0.0.0",
       },
       devDependencies: {
@@ -222,7 +220,7 @@ function projectTypeScriptConfig(): string {
         module: "NodeNext",
         moduleResolution: "NodeNext",
         jsx: "react-jsx",
-        jsxImportSource: "@sytui/jsx",
+        jsxImportSource: "sytui",
         strict: true,
         noUncheckedIndexedAccess: true,
         exactOptionalPropertyTypes: true,
@@ -247,7 +245,7 @@ function projectReadme(packageName: string): string {
   return `# ${packageName}
 
 This is a private SyTUI starter application. It uses the documented
-\`sytui\` facade and replaceable \`@sytui/ui\` components; it does not own a
+\`sytui\` facade and replaceable \`sytui/ui\` components; it does not own a
 terminal renderer or a second lifecycle.
 
 ## Run from a SyPi checkout
@@ -286,9 +284,9 @@ route or publishing this app.
 }
 
 function starterAppSource(): string {
-  return `/** @jsxImportSource @sytui/jsx */
+  return `/** @jsxImportSource sytui */
 
-import { AppShell, List, Panel, Stack, StatusBar, Text } from "@sytui/ui";
+import { AppShell, List, Panel, Stack, StatusBar, Text } from "sytui/ui";
 import type { AppSource, RenderContext, UIElement } from "sytui";
 
 export interface StarterState {

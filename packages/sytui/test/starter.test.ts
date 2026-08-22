@@ -41,11 +41,7 @@ describe("sytui starter", () => {
       );
 
       const manifest = readRecord(join(first, "package.json"));
-      expect(manifest.dependencies).toEqual({
-        "@sytui/jsx": "0.0.0",
-        "@sytui/ui": "0.0.0",
-        sytui: "0.0.0",
-      });
+      expect(manifest.dependencies).toEqual({ sytui: "0.0.0" });
       expect(manifest.scripts).toEqual({
         build: "tsc -p tsconfig.json",
         start: "node dist/main.js",
@@ -55,20 +51,24 @@ describe("sytui starter", () => {
       expect(tsconfig.compilerOptions).toMatchObject({
         strict: true,
         jsx: "react-jsx",
-        jsxImportSource: "@sytui/jsx",
+        jsxImportSource: "sytui",
       });
       const source = readFileSync(join(first, "src/app.tsx"), "utf8");
       expect(source).toContain("<AppShell");
       expect(source).toContain("columns={columns}");
       expect(source).toContain("<List");
       expect(source).toContain("<StatusBar");
-      expect(source).toContain('from "@sytui/ui"');
+      expect(source).toContain('from "sytui/ui"');
+      expect(source).not.toMatch(/@sytui\//u);
+      expect(readFileSync(join(first, "src/main.tsx"), "utf8")).not.toMatch(/@sytui\//u);
 
       const readme = readFileSync(join(first, "README.md"), "utf8");
       expect(readme).toContain("npm install --offline --ignore-scripts");
       expect(readme).toContain('"$PACK_DIR"/sytui-*.tgz');
       expect(readme).toContain('npm --prefix "$SYPI_ROOT/packages/$package" run build --silent');
       expect(readme).toContain("private incubation software");
+      expect(readme).toContain("`sytui/ui`");
+      expect(readme).not.toMatch(/@sytui\//u);
       expect(readme).not.toMatch(/^npm install$/mu);
     } finally {
       cleanup(root);

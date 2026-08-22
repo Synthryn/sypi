@@ -73,7 +73,7 @@ test command runs the compiled import check after the source suite.
 
 While the package set is private, the facade includes an extraction-ready
 starter generator. It writes a small TSX application that uses only the
-documented `sytui` and `@sytui/ui` surfaces; it never installs dependencies or
+documented `sytui` and `sytui/ui` surfaces; it never installs dependencies or
 overwrites a non-empty directory:
 
 ```sh
@@ -83,7 +83,7 @@ sytui starter ./my-terminal-app
 The generated project contains a strict `tsconfig.json`, a responsive
 `AppShell` with navbar/sidebar/content/status regions, and a caller-owned
 `runApp` entrypoint. It uses the public `sytui` facade and replaceable
-`@sytui/ui` components.
+`sytui/ui` components.
 The generated README contains the exact offline packed-package runbook for
 this private incubation channel; it does not suggest a registry install.
 Embedders can use the same deterministic generator via `sytui/starter`:
