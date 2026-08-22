@@ -145,13 +145,18 @@ test("preserves release metadata in the packed manifest without publishing it", 
     assert.deepEqual(packedManifest.engines, sourceManifest.engines);
     assert.equal(sourceManifest.files.includes("STABILITY.md"), true);
     assert.equal(packedFiles.includes("package/STABILITY.md"), true);
-    for (const documentation of ["docs/api.md", "docs/product-roadmap.md", "docs/quickstart.md"]) {
+    for (const documentation of ["docs/api.md", "docs/quickstart.md"]) {
       assert.equal(
         packedFiles.includes(`package/${documentation}`),
         true,
         `packed package must include ${documentation}`,
       );
     }
+    assert.equal(
+      packedFiles.includes("package/docs/product-roadmap.md"),
+      false,
+      "internal product roadmap must not ship in the package",
+    );
     assert.equal(
       packedFiles.includes("package/release-metadata.json"),
       false,

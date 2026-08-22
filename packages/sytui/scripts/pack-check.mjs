@@ -36,12 +36,7 @@ const LEGAL_ASSETS = Object.freeze([
     canonicalPath: join(REPOSITORY_ROOT, "THIRD-PARTY-NOTICES"),
   }),
 ]);
-const DOCUMENTATION_ASSETS = Object.freeze([
-  "docs/api.md",
-  "docs/product-roadmap.md",
-  "docs/quickstart.md",
-  "STABILITY.md",
-]);
+const DOCUMENTATION_ASSETS = Object.freeze(["docs/api.md", "docs/quickstart.md", "STABILITY.md"]);
 
 function readManifest(directory) {
   const path = join(directory, "package.json");
@@ -179,7 +174,7 @@ function assertPackedArchive(name, sourceManifest, tarball, environment) {
   ]) {
     if (!files.has(required)) throw new Error(`packed ${name} is missing ${required}`);
   }
-  if (sourceManifest.files.includes("docs")) {
+  if (DOCUMENTATION_ASSETS.some((documentation) => sourceManifest.files.includes(documentation))) {
     for (const documentation of DOCUMENTATION_ASSETS) {
       if (!files.has(`package/${documentation}`)) {
         throw new Error(`packed ${name} is missing documentation ${documentation}`);
