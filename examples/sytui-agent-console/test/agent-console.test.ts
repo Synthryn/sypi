@@ -199,8 +199,8 @@ describe("agent console consumer", () => {
     const renderer = testRender(model.source, rendererOptions(model, { columns: 80, rows: 32 }));
 
     const table = requireValue(
-      renderer.output.interaction.hitRegions.find((region) => region.targetId === 15n),
-      "run jobs table was not hit-testable",
+      renderer.output.interaction.hitRegions.find((region) => region.targetId === 101n),
+      "active run jobs row was not hit-testable",
     );
     await renderer.user.click(table.rect.column, table.rect.row);
     const initialFrame = captureFrameText(renderer.frame);
