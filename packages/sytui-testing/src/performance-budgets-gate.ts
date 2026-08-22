@@ -6,6 +6,7 @@ import { serializeCanonicalJson, sha256Text } from "@sytui/spec";
 import { validateDedicatedEnvironmentManifest } from "./dedicated-benchmarks-manifest.ts";
 import { MIN_TIMING_SAMPLES, type DedicatedEnvironment } from "./dedicated-benchmarks-types.ts";
 import {
+  NAMED_PERFORMANCE_REQUIRED_METRICS_BY_WORKLOAD,
   NAMED_PERFORMANCE_REQUIRED_METRICS,
   type NamedPerformanceDedicatedEvidence,
   type NamedPerformanceGateOutcome,
@@ -29,6 +30,24 @@ export const NAMED_PERFORMANCE_EVIDENCE_ADMISSION = Object.freeze({
   enabled: false,
   reason:
     "dedicated performance evidence admission is disabled until an independently authenticated control-plane trust root is provisioned",
+});
+
+export const NAMED_PERFORMANCE_REQUIRED_METRICS_BY_WORKLOAD: Readonly<
+  Record<NamedPerformanceWorkload, readonly NamedPerformanceMetricName[]>
+> = Object.freeze({
+  "no-op": Object.freeze([]),
+  "one-cell": Object.freeze([]),
+  "rows-1k": Object.freeze([]),
+  "rows-10k": Object.freeze([]),
+  "long-editor": Object.freeze([]),
+  "stream-append": Object.freeze([]),
+  "markdown-stream": Object.freeze([]),
+  editor: Object.freeze([]),
+  "virtualized-10k": Object.freeze([]),
+  idle: Object.freeze(["idleFrames"] as const),
+  stream: Object.freeze([]),
+  "parser-flood": Object.freeze(["queuePeak"] as const),
+  "partial-writer": Object.freeze(["queuePeak"] as const),
 });
 
 const NAMED_PERFORMANCE_ARTIFACT_INPUTS = Object.freeze([
@@ -85,7 +104,85 @@ export function normalizeNamedPerformanceRequiredMetrics(
   if (workloads === undefined) {
     throw new NamedPerformanceFailure("required metrics need required workloads");
   }
-  if (required.length === 0 || required.length > NAMED_PERFORMANCE_REQUIRED_METRICS.length) {
+  return normalizeMetricList(required, false);
+}
+
+export function resolveNamedPerformanceRequiredMetrics(
+  options: NamedPerformanceOptions,
+): Readonly<Partial<Record<NamedPerformanceWorkload, readonly NamedPerformanceMetricName[]>>> {
+  const requiredWorkloads = options.requiredWorkloads;
+  if (options.requiredMetrics !== undefined && options.requiredMetricsByWorkload !== undefined) {
+    throw new NamedPerformanceFailure(
+      "required metrics cannot be combined with per-workload required metrics",
+    );
+  }
+  if (options.requiredMetrics !== undefined) {
+    const requiredMetrics = normalizeNamedPerformanceRequiredMetrics(
+      options.requiredMetrics,
+      requiredWorkloads,
+    );
+    return Object.freeze(
+      Object.fromEntries(
+        (requiredWorkloads ?? []).map((workload) => [workload, requiredMetrics]),
+      ) as Partial<Record<NamedPerformanceWorkload, readonly NamedPerformanceMetricName[]>>,
+    );
+  }
+  if (requiredWorkloads === undefined) {
+    if (options.requiredMetricsByWorkload !== undefined) {
+      throw new NamedPerformanceFailure("required metrics need required workloads");
+    }
+    return Object.freeze({});
+  }
+  const source =
+    options.requiredMetricsByWorkload ?? NAMED_PERFORMANCE_REQUIRED_METRICS_BY_WORKLOAD;
+  const normalized = normalizeNamedPerformanceRequiredMetricsByWorkload(source, requiredWorkloads);
+  return Object.freeze(
+    Object.fromEntries(
+      requiredWorkloads.map((workload) => [workload, normalized[workload] ?? Object.freeze([])]),
+    ) as Partial<Record<NamedPerformanceWorkload, readonly NamedPerformanceMetricName[]>>,
+  );
+}
+
+export function normalizeNamedPerformanceRequiredMetricsByWorkload(
+  required: Partial<
+    Readonly<Record<NamedPerformanceWorkload, readonly NamedPerformanceMetricName[]>>
+  >,
+  workloads: readonly NamedPerformanceWorkload[],
+): Readonly<Partial<Record<NamedPerformanceWorkload, readonly NamedPerformanceMetricName[]>>> {
+  for (const workload of Object.keys(required)) {
+    if (
+      !Object.prototype.hasOwnProperty.call(
+        NAMED_PERFORMANCE_REQUIRED_METRICS_BY_WORKLOAD,
+        workload,
+      )
+    ) {
+      throw new NamedPerformanceFailure(`unsupported required metric workload ${workload}`);
+    }
+  }
+  const normalized: Partial<
+    Record<NamedPerformanceWorkload, readonly NamedPerformanceMetricName[]>
+  > = {};
+  for (const workload of workloads) {
+    if (!Object.prototype.hasOwnProperty.call(required, workload)) {
+      throw new NamedPerformanceFailure(`required metrics missing for workload ${workload}`);
+    }
+    const metrics = required[workload];
+    if (metrics === undefined) {
+      throw new NamedPerformanceFailure(`required metrics missing for workload ${workload}`);
+    }
+    normalized[workload] = normalizeMetricList(metrics, true);
+  }
+  return Object.freeze(normalized);
+}
+
+function normalizeMetricList(
+  required: readonly NamedPerformanceMetricName[],
+  allowEmpty: boolean,
+): readonly NamedPerformanceMetricName[] {
+  if (
+    (!allowEmpty && required.length === 0) ||
+    required.length > NAMED_PERFORMANCE_REQUIRED_METRICS.length
+  ) {
     throw new NamedPerformanceFailure(
       `required metrics must contain one through ${NAMED_PERFORMANCE_REQUIRED_METRICS.length} entries`,
     );

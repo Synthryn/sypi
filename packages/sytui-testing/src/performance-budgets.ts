@@ -16,7 +16,7 @@ import {
   namedPerformanceGateBlockReason,
   namedPerformanceGateReady,
   hasMeasuredNamedPerformanceMetric,
-  normalizeNamedPerformanceRequiredMetrics,
+  resolveNamedPerformanceRequiredMetrics,
   normalizeNamedPerformanceThresholds,
   resolveNamedPerformanceEvidence,
   summarizeNamedPerformanceGate,
@@ -98,9 +98,13 @@ export const NAMED_PERFORMANCE_THRESHOLDS: Readonly<
   "markdown-stream": NAMED_RENDER_THRESHOLD,
   editor: makeThreshold(8_000, 33_000),
   "virtualized-10k": NAMED_VIRTUALIZED_THRESHOLD,
-  idle: makeThreshold(500, 10_000),
+  idle: Object.freeze({ ...makeThreshold(500, 10_000), idleFrames: 0 }),
   stream: makeThreshold(33_000),
-  "parser-flood": Object.freeze({ p95Micros: 33_000, rssBytes: 256 * 1024 * 1024 }),
+  "parser-flood": Object.freeze({
+    p95Micros: 33_000,
+    queuePeak: 2,
+    rssBytes: 256 * 1024 * 1024,
+  }),
   "partial-writer": Object.freeze({ p95Micros: 33_000, queuePeak: 2, rssBytes: 256 * 1024 * 1024 }),
 });
 
@@ -160,6 +164,10 @@ export interface NamedPerformanceOptions {
   readonly requiredWorkloads?: readonly NamedPerformanceWorkload[];
   /** Metrics that every required workload must measure; missing values fail closed. */
   readonly requiredMetrics?: readonly NamedPerformanceMetricName[];
+  /** Per-workload metric requirements for a release-style gate. */
+  readonly requiredMetricsByWorkload?: Partial<
+    Readonly<Record<NamedPerformanceWorkload, readonly NamedPerformanceMetricName[]>>
+  >;
 }
 
 export interface NamedPerformanceMeasurement {
@@ -235,11 +243,7 @@ export async function runNamedPerformanceBenchmarks(
 ): Promise<NamedPerformanceReport> {
   const workloads = normalizeWorkloads(options.workloads);
   validateRequiredWorkloads(workloads, options.requiredWorkloads);
-  const requiredMetrics = normalizeNamedPerformanceRequiredMetrics(
-    options.requiredMetrics ??
-      (options.requiredWorkloads === undefined ? undefined : NAMED_PERFORMANCE_REQUIRED_METRICS),
-    options.requiredWorkloads,
-  );
+  const requiredMetricsByWorkload = resolveNamedPerformanceRequiredMetrics(options);
   const evidence = resolveNamedPerformanceEvidence(options.dedicatedEvidence);
   const samples = boundedCount(
     options.samples ?? (evidence.environment === null ? 3 : MIN_TIMING_SAMPLES),
@@ -266,7 +270,7 @@ export async function runNamedPerformanceBenchmarks(
         runner,
         clock,
         resourceSampling,
-        options.requiredWorkloads?.includes(workloadId) === true ? requiredMetrics : [],
+        requiredMetricsByWorkload[workloadId] ?? [],
         thresholds[workloadId] ?? NAMED_PERFORMANCE_THRESHOLDS[workloadId],
       ),
     );
@@ -501,8 +505,8 @@ function runRenderWorkload(
 
 function runIdle(): NamedPerformanceExecution {
   return {
-    correctness: { invalidation: false, operations: 1 },
-    metrics: { bytes: 0, operations: 1 },
+    correctness: { idleFrames: 0, invalidation: false, operations: 1 },
+    metrics: { bytes: 0, idleFrames: 0, operations: 1 },
     variant: "idle-no-invalidation",
   };
 }

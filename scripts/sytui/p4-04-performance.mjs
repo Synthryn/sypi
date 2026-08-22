@@ -225,7 +225,6 @@ export async function runDedicatedPerformanceEvidence({
     dedicatedEvidence: { binding, environmentId: environment.environmentId, manifest },
     enforceThresholds: true,
     requiredWorkloads: DEDICATED_PERFORMANCE_WORKLOADS,
-    requiredMetrics: ["queuePeak", "idleFrames"],
     samples: MIN_TIMING_SAMPLES,
     warmup: 0,
     workloads: DEDICATED_PERFORMANCE_WORKLOADS,

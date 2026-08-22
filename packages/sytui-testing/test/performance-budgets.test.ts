@@ -84,9 +84,19 @@ describe("named TypeScript performance measurements", () => {
     expect(report.measurements.map((measurement) => measurement.workloadId)).toEqual([
       ...DEDICATED_PERFORMANCE_WORKLOADS,
     ]);
-    expect(report.measurements.map((measurement) => measurement.idleFrames)).toEqual(
-      DEDICATED_PERFORMANCE_WORKLOADS.map(() => null),
-    );
+    expect(report.measurements.map((measurement) => measurement.idleFrames)).toEqual([
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      0,
+    ]);
     expect(report.measurements[4]?.metrics.frameCells).toBeTypeOf("number");
     expect(report.measurements[4]?.metrics.renderPasses).toBeTypeOf("number");
     expect(report.measurements[4]?.correctnessHash).toMatch(/^[a-f0-9]{64}$/u);
@@ -123,6 +133,24 @@ describe("named TypeScript performance measurements", () => {
       expect(measurement.cpuMicros).toBe(0);
       expect(measurement.rssBytes).toBe(0);
     }
+  }, 30_000);
+
+  it("requires queue and idle evidence only from workloads that measure it", async () => {
+    const report = await runNamedPerformanceBenchmarks({
+      nowMicros: stepClock(),
+      requiredWorkloads: ["idle", "parser-flood", "partial-writer"],
+      sampleResources: false,
+      samples: 1,
+      warmup: 0,
+      workloads: ["idle", "parser-flood", "partial-writer"],
+    });
+    const idle = report.measurements[0];
+    const parser = report.measurements[1];
+    const writer = report.measurements[2];
+
+    expect(idle).toMatchObject({ idleFrames: 0, queuePeak: null });
+    expect(parser?.queuePeak).toBeTypeOf("number");
+    expect(writer?.queuePeak).toBe(2);
   }, 30_000);
 
   it("does not treat unequal default-clock timings as correctness changes", async () => {
@@ -246,7 +274,7 @@ describe("named TypeScript performance measurements", () => {
     const measurement = report.measurements[0];
 
     expect(measurement).toMatchObject({
-      idleFrames: null,
+      idleFrames: 0,
       queuePeak: null,
       thresholdOutcome: "not-measured",
     });
