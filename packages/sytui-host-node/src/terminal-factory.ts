@@ -19,7 +19,7 @@ import {
   type TerminalAppFactoryOptions,
 } from "./terminal-assembly.ts";
 import type { StdioInputStream, StdioOutputStream } from "./stdio.ts";
-import type { PlatformRouteHint } from "./platform-adapter.ts";
+import type { PlatformModeCapabilities, PlatformRouteHint } from "./platform-adapter.ts";
 import { isFacadeOptions, validateFactoryOptions } from "./terminal-assembly-validation.ts";
 
 export type {
@@ -126,6 +126,9 @@ function resolveNodeEnvironment<State, Root>(
       requestedRawMode === undefined
         ? inputSupportsRawMode
         : isBooleanTrue(requestedRawMode) && inputSupportsRawMode,
+    ...(hostEnvironment.capabilities === undefined
+      ? {}
+      : { capabilities: hostEnvironment.capabilities }),
     ...(hostEnvironment.term === undefined ? {} : { term: hostEnvironment.term }),
     ...(route === undefined ? {} : { route }),
   });
@@ -144,20 +147,32 @@ function isBooleanTrue(value: unknown): value is true {
 }
 
 function resolveHostEnvironment(
-  environment: TerminalAppHostEnvironment | undefined,
+  environment:
+    | (TerminalAppHostEnvironment &
+        Readonly<{
+          readonly capabilities?: PlatformModeCapabilities;
+          readonly route?: PlatformRouteHint;
+        }>)
+    | undefined,
   input: StdioInputStream,
   output: StdioOutputStream,
-): TerminalAppHostEnvironment {
+): TerminalAppHostEnvironment &
+  Readonly<{
+    readonly capabilities?: PlatformModeCapabilities;
+    readonly route?: PlatformRouteHint;
+  }> {
   const ambient = readAmbientEnvironment();
   try {
     const configuredInputIsTTY = environment?.inputIsTTY;
     const configuredNoColor = environment?.noColor;
     const configuredOutputIsTTY = environment?.outputIsTTY;
+    const configuredRoute = environment?.route;
     const configuredTerm = environment?.term;
     if (
       !isOptionalBoolean(configuredInputIsTTY) ||
       !isOptionalBoolean(configuredNoColor) ||
       !isOptionalBoolean(configuredOutputIsTTY) ||
+      (configuredRoute !== undefined && !isPlatformRouteHint(configuredRoute)) ||
       (configuredTerm !== undefined &&
         (typeof configuredTerm !== "string" || configuredTerm.length === 0))
     ) {
@@ -167,7 +182,12 @@ function resolveHostEnvironment(
       inputIsTTY: configuredInputIsTTY ?? streamIsTTY(input),
       noColor: configuredNoColor ?? ambient.noColor,
       outputIsTTY: configuredOutputIsTTY ?? streamIsTTY(output),
-      ...(ambient.route === undefined ? {} : { route: ambient.route }),
+      ...((configuredRoute ?? ambient.route) === undefined
+        ? {}
+        : { route: configuredRoute ?? ambient.route }),
+      ...(environment?.capabilities === undefined
+        ? {}
+        : { capabilities: environment.capabilities }),
       ...(configuredTerm === undefined && ambient.term === undefined
         ? {}
         : { term: configuredTerm ?? ambient.term }),

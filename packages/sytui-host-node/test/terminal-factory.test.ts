@@ -385,6 +385,41 @@ describe("terminal app factory", () => {
     });
   });
 
+  it("carries route-scoped mode evidence through the high-level factory", async () => {
+    const input = new FactoryInput();
+    const output = new FactoryOutput();
+    const runtime = createNodeTerminalApp({
+      ...factoryOptions(input, output),
+      environment: {
+        capabilities: { mouse: true, route: "tmux" },
+        inputIsTTY: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        route: "tmux",
+        term: "screen-256color",
+      },
+    });
+
+    expect(runtime.selection).toMatchObject({
+      kind: "posix-tty",
+      route: "tmux",
+      modes: { alternateScreen: true, bracketedPaste: false, cursor: true, mouse: true },
+    });
+    await expect(runtime.host.open()).resolves.toMatchObject({ state: "active" });
+    expect(new TextDecoder().decode(Uint8Array.from(output.bytes))).toContain(
+      "\u001b[?1002h\u001b[?1006h",
+    );
+
+    const pendingRead = runtime.host.read();
+    input.emit("data", "\u001b[<0;1;1M");
+    await expect(pendingRead).resolves.toMatchObject({
+      outcome: "events",
+      events: [{ type: "mouse" }],
+    });
+    await expect(runtime.host.close()).resolves.toMatchObject({ outcome: "closed" });
+  });
+
   it("collects TERM for an interactive POSIX route", () => {
     withProcessEnvironment({ term: "xterm-256color" }, () => {
       const runtime = createNodeTerminalApp({
@@ -596,6 +631,50 @@ describe("terminal app factory", () => {
       session: { outcome: "completed" },
     });
     await expect(runtime.host.close()).resolves.toMatchObject({ outcome: "closed" });
+  });
+
+  it("accepts a conservative ConPTY advanced selection", () => {
+    const injected = advancedInputs();
+    const conptyRoute: RouteEvidence = {
+      ...route(),
+      topology: [
+        {
+          kind: "conpty",
+          name: "declared-pseudoconsole",
+          version: "0.1",
+          configurationHash: HASH,
+        },
+      ],
+    };
+    const assembly: NodeTerminalAppAdvancedAssembly = {
+      ...injected.assembly,
+      adapter: CONPTY_ADAPTER,
+      profile: { kind: "ansi" },
+      routeConfiguration: {
+        kind: "conpty",
+        adapterVersion: "0.1",
+        configurationRevision: "0.1",
+        route: conptyRoute,
+        profile: { kind: "conpty-ansi-vt", revision: "0.1" },
+        build: { major: 10, minor: 0, build: 17_763 },
+        teardown: { kind: "close-pseudoconsole-handle", revision: "0.1" },
+      },
+      selection: {
+        kind: "conpty",
+        adapter: CONPTY_ADAPTER,
+        profile: { kind: "ansi" },
+        rawMode: true,
+        modes: { alternateScreen: false, bracketedPaste: false, cursor: true, mouse: false },
+      },
+    };
+
+    const runtime = createNodeTerminalApp(advancedOptions(assembly));
+    expect(runtime.selection).toMatchObject({
+      kind: "conpty",
+      profile: { kind: "ansi" },
+      modes: { alternateScreen: false, bracketedPaste: false, cursor: true, mouse: false },
+    });
+    runtime.app.dispose();
   });
 
   it("rejects an advanced writer that is not owned by its session", () => {

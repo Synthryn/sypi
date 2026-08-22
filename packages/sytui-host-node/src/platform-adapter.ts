@@ -34,6 +34,8 @@ export type PlatformRouteHint = "direct" | "pipe" | "ssh" | "tmux" | "zellij" | 
 
 /** Optional positive or negative evidence for a terminal mode. */
 export interface PlatformModeCapabilities {
+  /** The route that produced this mode witness; peer routes must match. */
+  readonly route?: PlatformRouteHint;
   readonly alternateScreen?: boolean;
   readonly bracketedPaste?: boolean;
   readonly cursor?: boolean;
@@ -57,7 +59,8 @@ export interface PlatformProfileSelectionInput {
   readonly route?: PlatformRouteHint;
   /**
    * Optional mode evidence. A route can only enable these modes when the
-   * caller has separately observed or explicitly configured them.
+   * caller has separately observed or explicitly configured them. Peer-route
+   * witnesses must include the same route identity.
    */
   readonly capabilities?: PlatformModeCapabilities;
   /** Windows callers must supply the observed ConPTY build. */

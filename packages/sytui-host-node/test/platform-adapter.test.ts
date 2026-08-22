@@ -330,7 +330,7 @@ describe("SyTUI platform adapters", () => {
       rawModeAvailable: true,
       route: "zellij",
       term: "xterm-256color",
-      capabilities: { bracketedPaste: true, mouse: true },
+      capabilities: { bracketedPaste: true, mouse: true, route: "zellij" },
     });
 
     expect(selected).toMatchObject({
@@ -339,6 +339,53 @@ describe("SyTUI platform adapters", () => {
       profile: { kind: "terminfo", name: "xterm-256color", noColor: true },
       modes: { alternateScreen: true, bracketedPaste: true, cursor: true, mouse: true },
     });
+  });
+
+  it("accepts common multiplexer TERM identities without claiming a direct route", () => {
+    const cases = [
+      ["tmux", "screen-256color"],
+      ["tmux", "xterm-256color"],
+      ["screen", "xterm-256color"],
+      ["zellij", "screen-256color"],
+    ] as const;
+
+    for (const [routeHint, term] of cases) {
+      const selected = selectPlatformProfile({
+        inputIsTTY: true,
+        noColor: false,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        route: routeHint,
+        term,
+      });
+
+      expect(selected).toMatchObject({
+        kind: "posix-tty",
+        route: routeHint,
+        profile: { kind: "terminfo", name: term },
+        rawMode: true,
+        modes: { alternateScreen: true, bracketedPaste: false, cursor: true, mouse: false },
+      });
+      expect(createPlatformRouteEvidence(selected).topology[0]).toMatchObject({
+        kind: routeHint,
+      });
+    }
+  });
+
+  it("does not apply peer mode evidence from another route", () => {
+    const selected = selectPlatformProfile({
+      inputIsTTY: true,
+      outputIsTTY: true,
+      platform: "linux",
+      rawModeAvailable: true,
+      route: "tmux",
+      term: "xterm-256color",
+      capabilities: { mouse: true, route: "screen" },
+    });
+
+    expect(selected.modes.mouse).toBe(false);
+    expect(selected.modes.bracketedPaste).toBe(false);
   });
 
   it("refuses malformed route and mode evidence instead of widening controls", () => {

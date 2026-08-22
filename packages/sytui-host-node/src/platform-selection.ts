@@ -145,7 +145,7 @@ export function selectPlatformProfileFromAdapters(
           adapter: adapters.conpty,
           profile: encoderProfile({ kind: "ansi" }, evidence.noColor === true),
           rawMode: true,
-          modes: applyModeCapabilities(WINDOWS_MODES, evidence.capabilities),
+          modes: applyModeCapabilities(WINDOWS_MODES, evidence.capabilities, route),
         },
         route,
       );
@@ -167,7 +167,7 @@ export function selectPlatformProfileFromAdapters(
       adapter: adapters.posixTty,
       profile: encoderProfile({ kind: "terminfo", name: evidence.term }, evidence.noColor === true),
       rawMode: true,
-      modes: applyModeCapabilities(profile.modes, evidence.capabilities),
+      modes: applyModeCapabilities(profile.modes, evidence.capabilities, profile.route),
     },
     profile.route,
   );
@@ -259,7 +259,10 @@ export function isPosixProfileSelectionConsistentFromAdapters(
       platform: "posix",
       rawModeAvailable: true,
       term: selection.profile.name,
-      capabilities: selection.modes,
+      capabilities: {
+        ...selection.modes,
+        ...(selection.route === undefined ? {} : { route: selection.route }),
+      },
     },
     adapters,
   );
@@ -370,25 +373,27 @@ function isPlatformRouteHint(value: unknown): value is PlatformRouteHint {
 function parseModeCapabilities(value: unknown): PlatformModeCapabilities | null | undefined {
   if (value === undefined) return undefined;
   if (!isRecord(value)) return null;
-  const allowed = new Set(["alternateScreen", "bracketedPaste", "cursor", "mouse"]);
+  const allowed = new Set(["alternateScreen", "bracketedPaste", "cursor", "mouse", "route"]);
   try {
     const prototype = Object.getPrototypeOf(value) as unknown;
     if (prototype !== Object.prototype && prototype !== null) return null;
     const keys = Reflect.ownKeys(value);
     if (keys.some((key) => typeof key !== "string" || !allowed.has(key))) return null;
-    const parsed: Record<string, boolean> = {};
+    const parsed: Record<string, boolean | PlatformRouteHint> = {};
     for (const key of keys) {
       if (typeof key !== "string") return null;
       const descriptor = Object.getOwnPropertyDescriptor(value, key);
-      if (
-        descriptor === undefined ||
-        !("value" in descriptor) ||
-        descriptor.enumerable !== true ||
-        typeof descriptor.value !== "boolean"
-      ) {
+      const descriptorValue: unknown = descriptor?.value;
+      if (descriptor === undefined || !("value" in descriptor) || descriptor.enumerable !== true) {
         return null;
       }
-      parsed[key] = descriptor.value;
+      if (key === "route") {
+        if (!isPlatformRouteHint(descriptorValue)) return null;
+        parsed[key] = descriptorValue;
+      } else {
+        if (typeof descriptorValue !== "boolean") return null;
+        parsed[key] = descriptorValue;
+      }
     }
     return Object.freeze(parsed);
   } catch {
@@ -399,14 +404,27 @@ function parseModeCapabilities(value: unknown): PlatformModeCapabilities | null 
 function applyModeCapabilities(
   modes: Readonly<PlatformProfileSelection["modes"]>,
   capabilities: PlatformModeCapabilities | undefined,
+  route: PlatformRouteHint | undefined,
 ): PlatformProfileSelection["modes"] {
-  if (capabilities === undefined) return modes;
+  if (capabilities === undefined || !capabilityRouteMatches(capabilities.route, route)) {
+    return modes;
+  }
   return Object.freeze({
     alternateScreen: capabilities.alternateScreen ?? modes.alternateScreen,
     bracketedPaste: capabilities.bracketedPaste ?? modes.bracketedPaste,
     cursor: capabilities.cursor ?? modes.cursor,
     mouse: capabilities.mouse ?? modes.mouse,
   });
+}
+
+function capabilityRouteMatches(
+  capabilityRoute: PlatformRouteHint | undefined,
+  route: PlatformRouteHint | undefined,
+): boolean {
+  if (route === undefined || route === "direct") {
+    return capabilityRoute === undefined || capabilityRoute === "direct";
+  }
+  return capabilityRoute === route;
 }
 
 function encoderProfile(profile: EncoderProfile, noColor: boolean): PlatformEncoderProfile {
@@ -452,11 +470,6 @@ function posixProfile(
 ): PosixTerminalProfile | null {
   const normalized = term.toLowerCase();
   const inferredRoute = terminalRoute(normalized);
-  if (route !== undefined && route !== "direct" && inferredRoute !== undefined) {
-    if (route !== inferredRoute && !(route === "zellij" && inferredRoute === "tmux")) {
-      return null;
-    }
-  }
   if (route === "ssh") return { modes: SSH_MODES, route };
   if (route === "tmux" || route === "zellij") return { modes: MUX_MODES, route };
   if (route === "screen") return { modes: SCREEN_MODES, route };

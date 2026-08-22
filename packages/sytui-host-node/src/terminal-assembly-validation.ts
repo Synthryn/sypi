@@ -207,6 +207,12 @@ function validateAdvancedSelection(advanced: NodeTerminalAppAdvancedAssembly): v
       "mismatched advanced route and selection",
     );
   }
+  if (!routeEvidenceMatchesSelection(advanced.routeConfiguration.route, advanced.selection)) {
+    throw factoryError(
+      "route evidence scoped to the advanced platform selection",
+      "advanced route evidence does not match its selected route",
+    );
+  }
   const routeProfile = advanced.routeConfiguration.profile;
   const selectedProfile = advanced.selection.profile;
   if (advanced.selection.kind === "plain") {
@@ -227,8 +233,7 @@ function validateAdvancedSelection(advanced: NodeTerminalAppAdvancedAssembly): v
     if (
       routeProfile.kind !== "conpty-ansi-vt" ||
       selectedProfile.kind !== "ansi" ||
-      !advanced.selection.rawMode ||
-      Object.values(modes).some((enabled) => !enabled)
+      !advanced.selection.rawMode
     ) {
       throw factoryError(
         "a ConPTY route with an ANSI platform profile",
@@ -254,6 +259,23 @@ function validateAdvancedSelection(advanced: NodeTerminalAppAdvancedAssembly): v
       "advanced POSIX selection overclaims terminal capabilities",
     );
   }
+}
+
+function routeEvidenceMatchesSelection(
+  route: NodeTerminalAppAdvancedAssembly["routeConfiguration"]["route"],
+  selection: NodeTerminalAppAdvancedAssembly["selection"],
+): boolean {
+  const topology = route.topology;
+  if (topology.length === 0) return false;
+  if (selection.kind === "conpty") return topology.some((hop) => hop.kind === "conpty");
+  const routeKind = selection.route;
+  if (routeKind === undefined || routeKind === "direct") {
+    return topology.some((hop) => hop.kind === "terminal");
+  }
+  if (routeKind === "pipe") {
+    return topology.some((hop) => hop.kind === "terminal" && hop.name === "pipe");
+  }
+  return topology.some((hop) => hop.kind === routeKind);
 }
 
 export function validateProfileForSelection(

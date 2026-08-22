@@ -22,7 +22,9 @@ import {
   createPlatformRouteEvidence,
   type ConptyBuildConfiguration,
   type PlatformAdapter,
+  type PlatformModeCapabilities,
   type PlatformProfileSelection,
+  type PlatformRouteHint,
   type PlatformRouteConfiguration,
   selectPlatformProfile,
 } from "./platform-adapter.ts";
@@ -53,6 +55,10 @@ export interface TerminalAppFactoryOptions<State, Root> extends TerminalAppFacad
 
 /** Environment facts used to choose the safest standard Node terminal route. */
 export interface NodeTerminalEnvironment {
+  /** Optional route identity observed by the caller or host environment. */
+  readonly route?: PlatformRouteHint;
+  /** Optional mode witness scoped to the selected route. */
+  readonly capabilities?: PlatformModeCapabilities;
   readonly conptyBuild?: ConptyBuildConfiguration;
   readonly inputIsTTY?: boolean;
   readonly noColor?: boolean;
