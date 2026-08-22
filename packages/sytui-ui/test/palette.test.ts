@@ -63,14 +63,15 @@ describe("@sytui/ui command palette", () => {
     });
     const content = childAt(palette, 0);
     const results = childAt(content, 1);
+    const activeResult = childAt(results, 0);
 
-    expect(childAt(results, 0).props).toMatchObject({
+    expect(activeResult.props).toMatchObject({
       semantics: { role: "listitem", name: "Switch branch", state: { selected: true } },
     });
-    expect(results.props.bindings).toHaveProperty("0.commandId", "selection.previous");
-    expect(results.props.bindings).toHaveProperty("0.keyboardRoutes.0.keys", ["ArrowUp"]);
-    expect(results.props.bindings).toHaveProperty("1.commandId", "selection.next");
-    expect(results.props.bindings).toHaveProperty("1.keyboardRoutes.0.keys", ["ArrowDown"]);
+    expect(activeResult.props.bindings).toHaveProperty("1.commandId", "selection.previous");
+    expect(activeResult.props.bindings).toHaveProperty("1.keyboardRoutes.0.keys", ["ArrowUp"]);
+    expect(activeResult.props.bindings).toHaveProperty("2.commandId", "selection.next");
+    expect(activeResult.props.bindings).toHaveProperty("2.keyboardRoutes.0.keys", ["ArrowDown"]);
   });
 
   it("uses the query controller snapshot when no query prop is supplied", () => {
