@@ -52,7 +52,21 @@ export const DEFAULT_THEME: StyleTheme = Object.freeze({
       tokens: Object.freeze({ text: "dark-text", muted: "dark-muted", accent: "dark-accent" }),
     }),
     light: Object.freeze({
-      tokens: Object.freeze({ text: "light-text", muted: "light-muted", accent: "light-accent" }),
+      tokens: Object.freeze({
+        canvas: "light-canvas",
+        surface: "light-surface",
+        raised: "light-raised",
+        text: "light-text",
+        muted: "light-muted",
+        heading: "light-heading",
+        accent: "light-accent",
+        focus: "light-focus",
+        selection: "light-selection",
+        border: "light-border",
+        success: "light-success",
+        warning: "light-warning",
+        danger: "light-danger",
+      }),
     }),
   }),
 });
@@ -85,12 +99,22 @@ const DEFAULT_THEME_TERMINAL_COLORS: Readonly<Record<string, string>> = Object.f
   success: "green",
   warning: "yellow",
   danger: "red",
+  "light-canvas": "white",
+  "light-surface": "white",
+  "light-raised": "cyan",
   "dark-text": "white",
   "dark-muted": "cyan",
   "dark-accent": "cyan",
   "light-text": "black",
   "light-muted": "blue",
+  "light-heading": "black",
   "light-accent": "blue",
+  "light-focus": "blue",
+  "light-selection": "cyan",
+  "light-border": "blue",
+  "light-success": "green",
+  "light-warning": "yellow",
+  "light-danger": "red",
 });
 const DEFAULT_THEME_PROFILE_ENVIRONMENT = Object.freeze({
   ascii: false,
@@ -114,23 +138,22 @@ export interface ResolvedStyleEnvironment {
 
 export function resolveStyleEnvironment(
   environment: StyleEnvironment = {},
+  fallbackColorDepth: ColorDepth = DEFAULT_THEME.colorDepth,
 ): ContractResult<ResolvedStyleEnvironment> {
   try {
     validateEnvironment(environment);
+    validateEnvironment({ colorDepth: fallbackColorDepth });
     const colorDepth =
-      environment.noColor === true
-        ? "monochrome"
-        : (environment.colorDepth ?? DEFAULT_THEME.colorDepth);
-    return contractSuccess(
-      Object.freeze({
-        colorScheme: environment.colorScheme ?? "dark",
-        colorDepth,
-        mouse: environment.mouse ?? false,
-        reducedMotion: environment.reducedMotion ?? false,
-        noColor: environment.noColor === true || colorDepth === "monochrome",
-        ascii: environment.ascii === true,
-      }),
-    );
+      environment.noColor === true ? "monochrome" : (environment.colorDepth ?? fallbackColorDepth);
+    const resolved = Object.freeze({
+      colorScheme: environment.colorScheme ?? "dark",
+      colorDepth,
+      mouse: environment.mouse ?? false,
+      reducedMotion: environment.reducedMotion ?? false,
+      noColor: environment.noColor === true || colorDepth === "monochrome",
+      ascii: environment.ascii === true,
+    });
+    return contractSuccess(resolved);
   } catch (cause: unknown) {
     return styleFailure(cause);
   }

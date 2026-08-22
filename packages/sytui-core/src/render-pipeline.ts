@@ -76,7 +76,10 @@ export function renderScene(
     // after validation has established its limits and references.
     const admittedScene = admittedSceneSnapshot(admitted.value);
     const renderOptions = snapshotRenderOptions(options);
-    const styleEnvironmentResult = resolveStyleEnvironment(renderOptions.styleEnvironment);
+    const styleEnvironmentResult = resolveStyleEnvironment(
+      renderOptions.styleEnvironment,
+      renderOptions.theme?.colorDepth,
+    );
     if (!styleEnvironmentResult.ok) return styleEnvironmentResult;
     const styleEnvironment = styleEnvironmentResult.value;
     const themeResult = resolveTheme(renderOptions.theme, styleEnvironment);

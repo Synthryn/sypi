@@ -152,6 +152,62 @@ describe("active theme paint resolution", () => {
     }
   });
 
+  it("keeps light semantic paints readable in a direct scene frame", () => {
+    const lightScene = sceneWithPaint(scene, {
+      ...scene.nodes[1].style.paint,
+      background: "surface",
+      foreground: "text",
+    });
+    const rendered = requireRender(
+      renderScene(lightScene, {
+        styleEnvironment: { colorScheme: "light" },
+        theme: LIGHT_THEME,
+        viewport: { columns: 20, rows: 4 },
+      }),
+    );
+
+    expect(rendered.theme.mode).toBe("light");
+    expect(resolveThemeColor("text", rendered.theme)).toBe("black");
+    expect(resolveThemeColor("surface", rendered.theme)).toBe("white");
+    expect(resolveThemeColor("raised", rendered.theme)).toBe("cyan");
+    expect(rendered.frame.styles).toContainEqual({
+      attributes: [],
+      background: "white",
+      foreground: "black",
+      id: "1",
+    });
+  });
+
+  it("inherits a custom theme color depth only when the environment omits it", () => {
+    const ansi16Theme: StyleTheme = {
+      ...LIGHT_THEME,
+      colorDepth: "ansi16",
+      id: "light-ansi16-test-theme",
+    };
+    const lightScene = sceneWithPaint(scene, {
+      ...scene.nodes[1].style.paint,
+      background: "surface",
+      foreground: "text",
+    });
+    const inherited = requireRender(
+      renderScene(lightScene, {
+        styleEnvironment: { colorScheme: "light" },
+        theme: ansi16Theme,
+        viewport: { columns: 20, rows: 4 },
+      }),
+    );
+    const explicit = requireRender(
+      renderScene(lightScene, {
+        styleEnvironment: { colorDepth: "truecolor", colorScheme: "light" },
+        theme: ansi16Theme,
+        viewport: { columns: 20, rows: 4 },
+      }),
+    );
+
+    expect(inherited.theme.colorDepth).toBe("ansi16");
+    expect(explicit.theme.colorDepth).toBe("truecolor");
+  });
+
   it("rejects custom token values that are not terminal colors", () => {
     const custom = requireTheme(
       resolveTheme({
