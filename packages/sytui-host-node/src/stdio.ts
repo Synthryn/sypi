@@ -427,7 +427,10 @@ export function createStdioWriter(output: StdioOutputStream = process.stdout): W
         drain.cancel();
         throw cause;
       }
-      if (accepted) return { status: "accepted", acceptedBytes: remaining };
+      if (accepted) {
+        drain.cancel();
+        return { status: "accepted", acceptedBytes: remaining };
+      }
       return drain.promise.then(() => ({ status: "accepted", acceptedBytes: remaining }));
     },
   });

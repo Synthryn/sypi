@@ -742,6 +742,22 @@ describe("SyTUI stdio terminal boundary", () => {
     expect(output.writes).toEqual([Uint8Array.from([2, 3]), bytes]);
   });
 
+  it("removes backpressure listeners after repeated accepted writes", () => {
+    const output = new FakeOutput();
+    const writer = createStdioWriter(output);
+
+    for (let index = 0; index < 32; index += 1) {
+      expect(writer.write(Uint8Array.of(index), 0)).toEqual({
+        status: "accepted",
+        acceptedBytes: 1,
+      });
+    }
+
+    expect(output.listenerCount("drain")).toBe(0);
+    expect(output.listenerCount("error")).toBe(0);
+    expect(output.listenerCount("close")).toBe(0);
+  });
+
   it("settles when stdout emits drain synchronously during a blocked write", async () => {
     const output = new FakeOutput();
     output.blockWrites = true;
