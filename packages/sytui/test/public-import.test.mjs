@@ -31,11 +31,15 @@ test("compiled facade entrypoint exposes the application lifecycle", () => {
     "createAppSource",
     "createSytuiApp",
     "createSytuiRenderRoot",
+    "createThemeProvider",
+    "defineTheme",
     "formatSytuiError",
+    "glyph",
     "isSytuiError",
     "runApp",
     "runSytuiApp",
     "staticSource",
+    "token",
   ]);
   for (const name of [
     "createApp",
@@ -49,6 +53,36 @@ test("compiled facade entrypoint exposes the application lifecycle", () => {
   assert.equal(typeof facade.DEFAULT_RESOURCE_PROFILE, "object");
   assert.equal(typeof facade.createAppSource, "function");
   assert.equal(typeof facade.staticSource, "function");
+});
+
+test("compiled facade entrypoint accepts a custom theme without internal imports", () => {
+  const theme = facade.defineTheme({
+    id: "packed-facade-theme",
+    mode: "dark",
+    colorDepth: "ansi16",
+    tokens: { accent: "cyan" },
+    glyphs: { marker: facade.glyph("◆", "+") },
+  });
+  const provider = facade.createThemeProvider(theme);
+
+  assert.equal(Object.isFrozen(theme), true);
+  assert.equal(provider.token("accent"), "accent");
+  assert.equal(provider.glyph("marker"), "marker");
+  assert.deepEqual(provider.resolve({ ascii: true }), {
+    ok: true,
+    value: {
+      id: "packed-facade-theme",
+      mode: "dark",
+      colorDepth: "ansi16",
+      noColor: false,
+      ascii: true,
+      tokens: { accent: "cyan" },
+      tokenAliases: {},
+      utilityAliases: {},
+      glyphs: { marker: { unicode: "◆", ascii: "+" } },
+      recipes: {},
+    },
+  });
 });
 
 test("compiled facade subpaths expose the supported authoring surfaces", () => {

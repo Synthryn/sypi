@@ -46,6 +46,25 @@ export {
 } from "./errors.ts";
 
 export type { SytuiActionHandlers, SytuiActionPolicy, SytuiInputBinding } from "./input-binding.ts";
+export { createThemeProvider, defineTheme, glyph, token } from "./theme.ts";
+export type {
+  ThemeColorDepth,
+  ThemeCompilation,
+  ThemeCompiledStyle,
+  ThemeContractError,
+  ThemeGlyphName,
+  ThemeGlyphNameOf,
+  ThemeProvider,
+  ThemeProviderCompileInput,
+  ThemeProviderEnvironment,
+  ThemeProviderOptions,
+  ThemeResolved,
+  ThemeResult,
+  ThemeStyleCapabilities,
+  ThemeStyleState,
+  ThemeToken,
+  ThemeTokenName,
+} from "./theme.ts";
 
 const DEFAULT_VIEWPORT = DEFAULT_TERMINAL_DIMENSIONS;
 declare const SYTUI_APP_STATE: unique symbol;

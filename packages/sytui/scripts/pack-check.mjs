@@ -291,6 +291,31 @@ function writeConsumer(directory, packageNames, tarballs, target) {
   );
   const names = JSON.stringify([target.manifest.name]);
   const publicImports = JSON.stringify(publicImportEntries(target.manifest.name, target.manifest));
+  const customThemeCheck =
+    target.manifest.name === "sytui"
+      ? `
+const facade = await import("sytui");
+const theme = facade.defineTheme({
+  id: "packed-facade-theme",
+  mode: "dark",
+  colorDepth: "ansi16",
+  tokens: { accent: "cyan" },
+  glyphs: { marker: facade.glyph("◆", "+") },
+});
+const provider = facade.createThemeProvider(theme);
+assert.equal(Object.isFrozen(theme), true);
+assert.equal(provider.token("accent"), "accent");
+assert.equal(provider.glyph("marker"), "marker");
+const compiled = provider.compile({
+  style: { paint: { foreground: provider.token("accent") } },
+});
+assert.equal(compiled.ok, true);
+assert.equal(compiled.value.style.paint.foreground, "cyan");
+const resolvedTheme = provider.resolve({ ascii: true });
+assert.equal(resolvedTheme.ok, true);
+assert.equal(resolvedTheme.value.glyphs.marker.ascii, "+");
+`
+      : "";
   writeFileSync(
     join(directory, "verify.mjs"),
     `import assert from "node:assert/strict";
@@ -328,6 +353,7 @@ for (const { kind, specifier } of publicImports) {
   }
   assert.ok(resolved.includes("/node_modules/"), \`workspace resolution for \${specifier}: \${resolved}\`);
 }
+${customThemeCheck}
 process.stdout.write(\`sytui-pack: \${packageNames.length} clean consumer roots verified\\n\`);
 `,
   );
