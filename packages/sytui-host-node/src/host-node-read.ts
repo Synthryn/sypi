@@ -15,6 +15,13 @@ import {
   toHostError,
   unavailableReceipt,
 } from "./host-node-validation.ts";
+import {
+  inputRemainderOf,
+  isInputRemainderEmpty,
+  takeInputBytes,
+  toInputRemainder,
+  type InputRemainder,
+} from "./input-parser-utils.ts";
 import type { TerminalSession } from "./session.ts";
 import { observeOperation, teardownIssue, type ObservedOperation } from "./host-node-teardown.ts";
 
@@ -52,7 +59,7 @@ export class NodeHostReader {
   #activeHandleRead: Promise<ObservedOperation<NodeTerminalHandleReadResult>> | null = null;
   #eofReceipt: NodeHostReadReceipt | null = null;
   #pendingHandleRead: Promise<ObservedOperation<NodeTerminalHandleReadResult>> | null = null;
-  #pendingInput: Uint8Array[] = [];
+  #pendingInput: InputRemainder[] = [];
   #parserDrainPending = false;
 
   constructor(options: NodeHostReaderOptions) {
@@ -198,8 +205,8 @@ export class NodeHostReader {
   }
 
   private enqueueInput(input: Uint8Array | string): void {
-    const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
-    if (bytes.byteLength > 0) this.#pendingInput.push(bytes);
+    const remainder = toInputRemainder(input);
+    if (!isInputRemainderEmpty(remainder)) this.#pendingInput.push(remainder);
   }
 
   private drainPendingInput(timestamp: number): NodeHostReadReceipt | null {
@@ -230,21 +237,22 @@ export class NodeHostReader {
   private takeInputChunk(): Uint8Array | null {
     const first = this.#pendingInput[0];
     if (first === undefined) return null;
-    const chunkLength = Math.min(first.byteLength, this.#session.inputChunkBytes);
-    const chunk = first.subarray(0, chunkLength);
-    if (chunkLength === first.byteLength) {
+    const taken = takeInputBytes(first, this.#session.inputChunkBytes);
+    const chunk = taken.bytes;
+    if (isInputRemainderEmpty(taken.remainder)) {
       this.#pendingInput.shift();
     } else {
-      this.#pendingInput[0] = first.subarray(chunkLength);
+      this.#pendingInput[0] = taken.remainder;
     }
-    return chunk;
+    return chunk.byteLength > 0 ? chunk : null;
   }
 
   private recordFeedRemainder(feed: InputParserFeedResult): void {
     this.#parserDrainPending = feed.some(
       (event) => event.type === "error" && event.code === "SYTUI_INPUT_LIMIT_EXCEEDED",
     );
-    if (feed.remainder.byteLength > 0) this.#pendingInput.unshift(feed.remainder);
+    const remainder = inputRemainderOf(feed);
+    if (!isInputRemainderEmpty(remainder)) this.#pendingInput.unshift(remainder);
   }
 
   private createInputDeadline(deadlineAtMs: number, now: number): InputDeadline {

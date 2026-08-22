@@ -489,6 +489,19 @@ describe("SyTUI bounded input parser", () => {
     ]);
   });
 
+  it("bounds a large string feed without eagerly encoding its tail", () => {
+    const parser = new InputParser({ limits: { maxInputBytes: 3 } });
+    const input = `${"🙂a".repeat(20_000)}!`;
+
+    const first = parser.feed(input, { atMs: 1 });
+    expect(first.acceptedByteOffset).toBe(3);
+    expect(errorCodes(first)).toEqual(["SYTUI_INPUT_LIMIT_EXCEEDED"]);
+    expect(first.remainder).toEqual(new TextEncoder().encode(input).slice(3));
+
+    const second = parser.feed(first.remainder, { atMs: 2 });
+    expect(second[0]).toEqual({ type: "text", text: "🙂a", routeGeneration: "0" });
+  });
+
   it("replays byte remainders across split paste and Kitty sequences", () => {
     const input = new TextEncoder().encode(`${escape}[200~界${escape}[201~${escape}[97:65:99;6:2u`);
     const result = replayBoundedRemainder(input);

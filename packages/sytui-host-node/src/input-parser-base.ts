@@ -14,9 +14,16 @@ import {
 import {
   boundedAdd,
   isDimension,
+  isInputRemainderEmpty,
+  INPUT_REMAINDER,
+  materializeInputRemainder,
   normalizeLimits,
-  toInputBytes,
+  inputRemainderByteLength,
+  prependInputBytes,
+  takeInputBytes,
+  toInputRemainder,
   validateRouteGeneration,
+  type InputRemainder,
 } from "./input-parser-utils.ts";
 
 const INPUT_SIGNALS: readonly InputParserSignal[] = Object.freeze([
@@ -46,13 +53,27 @@ class FeedResultArray extends Array<InputParserEvent> implements InputParserFeed
     return Array;
   }
 
-  constructor(events: readonly InputParserEvent[], acceptedBytes: number, remainder: Uint8Array) {
+  constructor(
+    events: readonly InputParserEvent[],
+    acceptedBytes: number,
+    remainder: InputRemainder,
+  ) {
     super(...events);
     Object.defineProperties(this, {
       events: { value: this, enumerable: false },
       acceptedBytes: { value: acceptedBytes, enumerable: false },
       acceptedByteOffset: { value: acceptedBytes, enumerable: false },
-      remainder: { value: remainder.slice(), enumerable: false },
+      remainder: {
+        get: (() => {
+          let materialized: Uint8Array | undefined;
+          return (): Uint8Array => {
+            materialized ??= materializeInputRemainder(remainder);
+            return materialized;
+          };
+        })(),
+        enumerable: false,
+      },
+      [INPUT_REMAINDER]: { value: remainder, enumerable: false },
     });
   }
 }
@@ -109,12 +130,12 @@ export abstract class InputParserBase {
 
   feed(input: Uint8Array | string, options: InputParserFeedOptions = {}): InputParserFeedResult {
     this.beginEvents();
-    const bytes = toInputBytes(input, Number.MAX_SAFE_INTEGER) ?? new Uint8Array();
+    const source = toInputRemainder(input);
     const timestamp = this.prepareTimestamp(options.atMs);
-    if (timestamp === undefined) return this.finishEvents(0, bytes);
+    if (timestamp === undefined) return this.finishEvents(0, source);
     const routeGeneration = options.routeGeneration ?? this.routeGeneration;
     if (routeGeneration !== this.routeGeneration) {
-      this.quarantinedBytes = boundedAdd(this.quarantinedBytes, bytes.byteLength);
+      this.quarantinedBytes = boundedAdd(this.quarantinedBytes, inputRemainderByteLength(source));
       this.emitError(
         "SYTUI_INPUT_ROUTE_TAIL_QUARANTINED",
         "stale-generation",
@@ -129,12 +150,14 @@ export abstract class InputParserBase {
 
     this.checkTimeout(timestamp);
     if (this.pendingEvents.length > 0 || this.events.length >= this.parserLimits.maxEventsPerFeed) {
-      return this.finishEvents(0, bytes);
+      return this.finishEvents(0, source);
     }
 
-    const admittedLength = Math.min(bytes.byteLength, this.parserLimits.maxInputBytes);
+    const admitted = takeInputBytes(source, this.parserLimits.maxInputBytes);
+    const bytes = admitted.bytes;
+    const inputLimitReached = !isInputRemainderEmpty(admitted.remainder);
     let acceptedBytes = 0;
-    for (; acceptedBytes < admittedLength; acceptedBytes += 1) {
+    for (; acceptedBytes < bytes.byteLength; acceptedBytes += 1) {
       const keepGoing = this.processByte(bytes[acceptedBytes] ?? 0, timestamp);
       if (!keepGoing || this.eventLimitReached) {
         acceptedBytes += 1;
@@ -142,7 +165,11 @@ export abstract class InputParserBase {
       }
     }
     this.flushText();
-    if (admittedLength < bytes.byteLength && !this.eventLimitReached) {
+    let remainder = admitted.remainder;
+    if (acceptedBytes < bytes.byteLength) {
+      remainder = prependInputBytes(bytes.subarray(acceptedBytes), remainder);
+    }
+    if (inputLimitReached && !this.eventLimitReached) {
       this.emitError(
         "SYTUI_INPUT_LIMIT_EXCEEDED",
         "resource-limit",
@@ -153,7 +180,7 @@ export abstract class InputParserBase {
         "feed the returned remainder after this bounded chunk",
       );
     }
-    return this.finishEvents(acceptedBytes, bytes.slice(acceptedBytes));
+    return this.finishEvents(acceptedBytes, remainder);
   }
 
   advance(atMs: number): readonly InputParserEvent[] {
@@ -288,7 +315,7 @@ export abstract class InputParserBase {
 
   protected finishEvents(
     acceptedBytes = 0,
-    remainder: Uint8Array = new Uint8Array(),
+    remainder: InputRemainder = new Uint8Array(),
   ): InputParserFeedResult {
     const events = this.events;
     this.events = [];
