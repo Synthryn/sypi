@@ -2,6 +2,8 @@ import {
   createApp,
   type AppSource,
   type RenderContext,
+  type SytuiInputEvent,
+  type SytuiInputReadReceipt,
   type SytuiActionHandlers,
   type SytuiApp,
   type UIElement,
@@ -27,16 +29,6 @@ interface SmokeState {
 interface SmokeSource extends AppSource<SmokeState> {
   recordKeyboard(key: string): void;
   recordResize(columns: number, rows: number): void;
-}
-
-interface SmokeReadEvent {
-  readonly key?: string;
-  readonly text?: string;
-  readonly type: string;
-}
-
-interface SmokeReadReceipt {
-  readonly events: readonly SmokeReadEvent[];
 }
 
 type SmokeExitMode = "q" | "ctrl-c" | "eof";
@@ -128,10 +120,13 @@ export async function runSmokeApp(mode: SmokeExitMode = readExitMode()): Promise
   const appOptions = {
     source,
     actions,
-    onRead: (receipt: SmokeReadReceipt): void => {
-      if (!receipt.events.some(isQuitEvent)) return;
-      const closeOperation = app?.close();
-      if (closeOperation !== undefined) void closeOperation.catch(() => undefined);
+    advanced: {
+      onRead: (receipt: SytuiInputReadReceipt): void => {
+        if (!receipt.events.some(isQuitEvent)) return;
+        const closeOperation = app?.close();
+        if (closeOperation !== undefined) void closeOperation.catch(() => undefined);
+      },
+      ...(mode === "eof" ? { rawMode: false } : {}),
     },
     interactionOptions: {
       onKey: (event: { readonly key: string }): boolean => {
@@ -145,7 +140,6 @@ export async function runSmokeApp(mode: SmokeExitMode = readExitMode()): Promise
     render: {
       defaultViewport: INITIAL_VIEWPORT,
     },
-    ...(mode === "eof" ? { rawMode: false } : {}),
   };
   app = createApp(appOptions);
   const receipt = await app.run();
@@ -161,7 +155,7 @@ export async function runSmokeApp(mode: SmokeExitMode = readExitMode()): Promise
   }
 }
 
-function isQuitEvent(event: SmokeReadEvent): boolean {
+function isQuitEvent(event: SytuiInputEvent): boolean {
   return event.type === "text" ? event.text === "q" : event.type === "key" && event.key === "q";
 }
 
