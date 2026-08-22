@@ -30,5 +30,9 @@
     "@sytui/controllers": "0.0.0",
     "@sytui/host-node": "0.0.0",
     "@sytui/jsx": "0.0.0"
+  },
+  "devDependencies": {
+    "@sytui/core": "0.0.0",
+    "@sytui/ui": "0.0.0"
   }
 }
