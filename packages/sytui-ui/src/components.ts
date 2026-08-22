@@ -26,6 +26,7 @@ import {
   appendEmphasis,
   cells,
   closedOverlayStyle,
+  disableBindings,
   fraction,
   mergeInteraction,
   mergeLayout,
@@ -247,7 +248,6 @@ export const Focusable = (props: FocusableProps): UIElement => {
       label,
       style: mergeInteraction(rest.style, { disabled, focusable: true }),
       semantics: withRole(withDisabled(rest.semantics, disabled), role, label),
-      bindings: disabled ? disableBindings(rest.bindings) : rest.bindings,
     }),
   );
 };
@@ -679,12 +679,7 @@ export const Editor = (props: EditorProps): UIElement => {
         "textbox",
         label,
       ),
-      bindings:
-        bindings === undefined
-          ? editorBindings(saveCommandId, cancelCommandId, disabled)
-          : disabled
-            ? disableBindings(bindings)
-            : bindings,
+      bindings: bindings ?? editorBindings(saveCommandId, cancelCommandId, disabled),
     }),
   );
 };
@@ -771,7 +766,6 @@ function actionBindings(
     }),
   ]);
 }
-
 function editorBindings(
   saveCommandId: string,
   cancelCommandId: string,
@@ -783,7 +777,6 @@ function editorBindings(
     ...actionBindings(cancelCommandId, "cancel editor", disabled, ["Escape"]),
   ]);
 }
-
 function dismissBindings(commandId: string, title: string): readonly UIActionBinding[] {
   return Object.freeze([
     createActionBinding({
@@ -795,14 +788,6 @@ function dismissBindings(commandId: string, title: string): readonly UIActionBin
       ]),
     }),
   ]);
-}
-
-function disableBindings(
-  bindings: readonly UIActionBinding[] | undefined,
-): readonly UIActionBinding[] | undefined {
-  return bindings === undefined
-    ? undefined
-    : Object.freeze(bindings.map((binding) => Object.freeze({ ...binding, disabled: true })));
 }
 
 function cleanProps(props: Readonly<Record<string, unknown>>): UIProps {

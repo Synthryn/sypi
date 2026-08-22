@@ -8,7 +8,7 @@ import {
   type SceneSnapshot,
 } from "@sytui/spec";
 import type { NormalizedScene } from "@sytui/core";
-import type { UIElement } from "@sytui/jsx";
+import { renderElement, type UIElement } from "@sytui/jsx";
 import { deriveSceneArtifacts } from "./artifacts.ts";
 import {
   createSolidHostRenderer,
@@ -17,7 +17,7 @@ import {
   type SolidHostRenderer,
   type SolidHostText,
 } from "./renderer.ts";
-import { normalizeProjectedScene, projectElement, type SceneProjectionOptions } from "./scene.ts";
+import { normalizeProjectedScene, type SceneProjectionOptions } from "./scene.ts";
 
 const DEFAULT_MAX_LISTENERS = 1_024;
 const MAX_TRACE_RECORDS = 4_096;
@@ -356,26 +356,42 @@ class SolidMount implements SolidMountedApp {
         : BigInt(previousSnapshot.transaction.scene.revision);
     try {
       const element = this.#host.toElement(this.#root);
-      const projection = (this.#options.projectScene ?? projectElement)(element, {
+      const renderOptions = {
         sessionGeneration: this.#options.sessionGeneration,
         revision,
         baseRevision,
         viewport: this.#options.viewport,
-      });
-      if (!projection.ok) return this.projectFailure(projection.error, revision);
-      const normalized = normalizeProjectedScene(projection.value);
-      if (!normalized.ok) return this.projectFailure(normalized.error, revision);
-      const artifacts = deriveSceneArtifacts(projection.value, {
         focusedNodeId: this.#options.focusedNodeId,
-        viewport: this.#options.viewport,
-      });
-      if (!artifacts.ok) return this.projectFailure(artifacts.error, revision);
+      };
+      let scene: SceneSnapshot;
+      let accessibility: AccessibilitySnapshot;
+      let cellFrame: CellFrame;
+      if (this.#options.projectScene === undefined) {
+        const rendered = renderElement(element, renderOptions);
+        if (!rendered.ok) return this.projectFailure(rendered.error, revision);
+        scene = rendered.value.scene;
+        accessibility = rendered.value.result.accessibility;
+        cellFrame = rendered.value.cellFrame;
+      } else {
+        const projected = this.#options.projectScene(element, renderOptions);
+        if (!projected.ok) return this.projectFailure(projected.error, revision);
+        scene = projected.value;
+        const artifacts = deriveSceneArtifacts(scene, {
+          focusedNodeId: this.#options.focusedNodeId,
+          viewport: this.#options.viewport,
+        });
+        if (!artifacts.ok) return this.projectFailure(artifacts.error, revision);
+        accessibility = artifacts.value.accessibility;
+        cellFrame = artifacts.value.cellFrame;
+      }
+      const normalized = normalizeProjectedScene(scene);
+      if (!normalized.ok) return this.projectFailure(normalized.error, revision);
       const transaction = Object.freeze({
         element,
         normalized: normalized.value,
-        scene: projection.value,
-        accessibility: artifacts.value.accessibility,
-        cellFrame: artifacts.value.cellFrame,
+        scene,
+        accessibility,
+        cellFrame,
       });
       this.#nextRevision += 1n;
       this.#snapshot = this.makeSnapshot(revision, transaction, null);

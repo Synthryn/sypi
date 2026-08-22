@@ -1,4 +1,10 @@
-import type { UIPaintStyle, UISemantics, UILayoutStyle, UIStyle } from "@sytui/jsx";
+import type {
+  UIActionBinding,
+  UIPaintStyle,
+  UISemantics,
+  UILayoutStyle,
+  UIStyle,
+} from "@sytui/jsx";
 
 export function cells(value: number): Readonly<{ readonly kind: "cells"; readonly value: number }> {
   return Object.freeze({
@@ -42,6 +48,14 @@ export function closedOverlayStyle(): UIStyle {
     },
     interaction: { disabled: true, focusable: false, pointerEvents: "none" },
   };
+}
+
+export function disableBindings(
+  bindings: readonly UIActionBinding[] | undefined,
+): readonly UIActionBinding[] | undefined {
+  return bindings === undefined
+    ? undefined
+    : Object.freeze(bindings.map((binding) => Object.freeze({ ...binding, disabled: true })));
 }
 
 export function mergePaint(style: UIStyle | undefined, patch: UIPaintStyle): UIStyle {

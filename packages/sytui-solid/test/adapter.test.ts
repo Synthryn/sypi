@@ -9,7 +9,17 @@ import {
   type CommandContext,
   type StyleTheme,
 } from "@sytui/core";
-import { Input, Overlay, Portal, Text, View, jsx, jsxs, type UIElement } from "@sytui/jsx";
+import {
+  Input,
+  Overlay,
+  Portal,
+  Text,
+  View,
+  jsx,
+  jsxs,
+  renderElement,
+  type UIElement,
+} from "@sytui/jsx";
 import { tryMountVue } from "../../sytui-vue/src/index.ts";
 import {
   deriveSceneArtifacts,
@@ -273,6 +283,15 @@ describe("SyTUI Solid adapter", () => {
     );
     const transaction = requireValue(mounted.transaction, "Solid transaction missing");
     const vueTransaction = requireValue(vueMounted.transaction, "Vue transaction missing");
+    const canonical = requireResult(
+      renderElement(transaction.element, {
+        sessionGeneration: 7n,
+        revision: 1n,
+        baseRevision: null,
+        viewport: { columns: 80, rows: 24 },
+        focusedNodeId: 2n,
+      }),
+    );
     const nativeArtifacts = requireResult(
       deriveSceneArtifacts(nativeScene, {
         focusedNodeId: 2n,
@@ -288,6 +307,9 @@ describe("SyTUI Solid adapter", () => {
     expect(transaction.element.children.map((child) => child.key)).toEqual([null, null, null]);
     expect(transaction.accessibility).toEqual(nativeArtifacts.accessibility);
     expect(transaction.cellFrame).toEqual(nativeArtifacts.cellFrame);
+    expect(transaction.scene).toEqual(canonical.scene);
+    expect(transaction.accessibility).toEqual(canonical.result.accessibility);
+    expect(transaction.cellFrame).toEqual(canonical.cellFrame);
     expect(vueTransaction.accessibility).toEqual(nativeArtifacts.accessibility);
     expect(vueTransaction.cellFrame).toEqual(nativeArtifacts.cellFrame);
 

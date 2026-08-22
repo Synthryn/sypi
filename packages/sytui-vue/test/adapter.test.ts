@@ -18,7 +18,17 @@ import {
   type CommandContext,
   type StyleTheme,
 } from "@sytui/core";
-import { Input, Overlay, Portal, Text, View, jsx, jsxs, type UIElement } from "@sytui/jsx";
+import {
+  Input,
+  Overlay,
+  Portal,
+  Text,
+  View,
+  jsx,
+  jsxs,
+  projectElement as projectCanonicalElement,
+  type UIElement,
+} from "@sytui/jsx";
 import {
   deriveSceneArtifacts,
   normalizeProjectedScene,
@@ -133,6 +143,12 @@ function requireProjected(element: UIElement, options: SceneProjectionOptions) {
   return result.value;
 }
 
+function requireCanonicalProjection(element: UIElement, options: SceneProjectionOptions) {
+  const result = projectCanonicalElement(element, options);
+  if (!result.ok) throw new Error(JSON.stringify(result.error));
+  return result.value;
+}
+
 function withHorizontalGlyph(scene: ReturnType<typeof requireProjected>) {
   return {
     ...scene,
@@ -173,6 +189,82 @@ function commandContext(
 }
 
 describe("SyTUI Vue adapter", () => {
+  it("shares canonical projection and render artifacts with a Vue scene", () => {
+    const viewport = { columns: 20, rows: 4 };
+    const canonicalElement = jsx(View, {
+      id: 31n,
+      responsive: { wideLabel: "sidebar", narrowLabel: "drawer" },
+      children: jsx(Text, {
+        id: 32n,
+        text: "wide",
+        responsive: { wideText: "wide", narrowText: "compact" },
+        glyph: "horizontal",
+        semantics: {
+          role: "status",
+          name: "content",
+          state: { disabled: false, selected: false },
+        },
+        bindings: [{ commandId: "content.activate", title: "activate content" }],
+      }),
+    });
+    const canonicalScene = requireCanonicalProjection(canonicalElement, {
+      ...sceneOptions,
+      viewport,
+    });
+    const mounted = requireResult(
+      tryMountVue(
+        defineComponent(
+          () => () =>
+            h(
+              "view",
+              {
+                id: 31n,
+                responsive: { wideLabel: "sidebar", narrowLabel: "drawer" },
+              },
+              [
+                h("text", {
+                  id: 32n,
+                  text: "wide",
+                  responsive: { wideText: "wide", narrowText: "compact" },
+                  glyph: "horizontal",
+                  semantics: {
+                    role: "status",
+                    name: "content",
+                    state: { disabled: false, selected: false },
+                  },
+                  bindings: [{ commandId: "content.activate", title: "activate content" }],
+                }),
+              ],
+            ),
+        ),
+        {
+          sessionGeneration: 7n,
+          viewport,
+          focusedNodeId: 32n,
+        },
+      ),
+    );
+    const transaction = requireValue(mounted.transaction, "Vue transaction missing");
+    const canonical = requireCanonicalRender(
+      renderScene(canonicalScene, { focusedNodeId: 32n, viewport }),
+    );
+
+    expect(transaction.scene).toEqual(canonicalScene);
+    expect(transaction.accessibility).toEqual(canonical.accessibility);
+    expect(transaction.cellFrame).toEqual(canonical.frame);
+    expect(transaction.scene.nodes.find((node) => node.id === "31")?.props).toMatchObject({
+      kind: "view",
+      label: "drawer",
+    });
+    expect(transaction.scene.nodes.find((node) => node.id === "32")?.props).toMatchObject({
+      kind: "text",
+      text: "compact",
+      glyph: "horizontal",
+    });
+    expect(transaction.scene.nodes.find((node) => node.id === "32")?.bindings).toHaveLength(1);
+    mounted.dispose();
+  });
+
   it("matches canonical renderScene artifacts, including a custom theme", () => {
     const viewport = { columns: 20, rows: 2 };
     const projected = requireProjected(jsx("text", { id: 11n, text: "────" }), {
