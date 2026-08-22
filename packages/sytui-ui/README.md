@@ -60,6 +60,26 @@ tabs render explicit muted labels, while disabled items keep their bindings
 present but non-dispatchable. Component defaults remain terminal-safe: clipped
 content and bounded tracks let the core renderer handle narrow viewports.
 
+## Theme recipes
+
+`withUIThemeGlyphs(theme)` installs the public catalogue recipes and glyph
+fallbacks without replacing application-owned recipes. Use `style.recipe` for
+the same visual contract from a custom component, or use the corresponding
+Tailwind-like `className` composition:
+
+```ts
+import { withUIThemeGlyphs } from "@sytui/ui";
+import { View } from "@sytui/jsx";
+
+const themed = withUIThemeGlyphs(theme);
+const panel = View({ style: { recipe: "ui-panel" }, children: "content" });
+```
+
+The bounded names cover surfaces, panels, dialogs, menus, tables, status,
+loading/error/disabled states, and button/input/radio/checkbox/switch controls.
+Focus, selection, and disabled variants retain an emphasis cue when the host
+has no colour; ASCII glyph fallbacks come from the same theme helper.
+
 After building the package, run `node --test test/public-import.test.mjs` to
 verify the compiled public entrypoint. The package test command runs this
 smoke check after the source suite.

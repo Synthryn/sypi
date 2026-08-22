@@ -1,7 +1,13 @@
 import { compileStyle, DEFAULT_THEME } from "@sytui/core";
 import { describe, expect, it } from "vitest";
 
-import { UI_THEME_GLYPHS, withUIThemeGlyphs } from "../src/index.ts";
+import {
+  UI_THEME_CLASS_NAMES,
+  UI_THEME_GLYPHS,
+  UI_THEME_RECIPE_NAMES,
+  UI_THEME_RECIPES,
+  withUIThemeGlyphs,
+} from "../src/index.ts";
 
 function requireCompilation(result: ReturnType<typeof compileStyle>) {
   if (!result.ok) throw new Error(result.error.code);
@@ -75,5 +81,40 @@ describe("@sytui/ui semantic theme glyphs", () => {
       emphasis: ["dim"],
     });
     expect(focused.ir.glyphProfile).toBe("ascii");
+  });
+
+  it("ships a complete surface and control recipe catalogue", () => {
+    const theme = withUIThemeGlyphs(DEFAULT_THEME);
+
+    expect(UI_THEME_RECIPE_NAMES).toHaveLength(17);
+    expect(Object.keys(UI_THEME_RECIPES)).toEqual([...UI_THEME_RECIPE_NAMES]);
+    for (const recipe of UI_THEME_RECIPE_NAMES) {
+      expect(UI_THEME_CLASS_NAMES[recipe]).toBeTruthy();
+      expect(requireCompilation(compileStyle({ theme, recipe })).ir).toBeDefined();
+    }
+  });
+
+  it("preserves state cues for selected, disabled, and monochrome surfaces", () => {
+    const theme = withUIThemeGlyphs(DEFAULT_THEME);
+    const selected = requireCompilation(
+      compileStyle({ theme, recipe: "ui-menu", state: { selected: true } }),
+    );
+    expect(selected.ir.paint).toMatchObject({ background: "selection", emphasis: ["inverse"] });
+
+    const disabled = requireCompilation(
+      compileStyle({
+        theme,
+        recipe: "ui-dialog",
+        state: { disabled: true },
+        environment: { ascii: true, noColor: true },
+      }),
+    );
+    expect(disabled.ir.paint).toMatchObject({
+      foreground: "default",
+      background: "default",
+      border: "default",
+      emphasis: ["dim"],
+    });
+    expect(disabled.ir.glyphProfile).toBe("ascii");
   });
 });

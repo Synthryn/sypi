@@ -85,8 +85,14 @@ export type {
   VirtualListWindow,
 } from "@sytui/core";
 
-export { UI_THEME_GLYPHS, withUIThemeGlyphs } from "./theme.ts";
-export type { UIThemeGlyphName, UIThemeGlyphProps } from "./theme.ts";
+export {
+  UI_THEME_CLASS_NAMES,
+  UI_THEME_GLYPHS,
+  UI_THEME_RECIPE_NAMES,
+  UI_THEME_RECIPES,
+  withUIThemeGlyphs,
+} from "./theme.ts";
+export type { UIThemeGlyphName, UIThemeGlyphProps, UIThemeRecipeName } from "./theme.ts";
 
 export { createActionBinding, createActionRegistry, UIActionRegistry } from "./actions.ts";
 export type {
