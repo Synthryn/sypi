@@ -10,6 +10,7 @@ export {
 } from "./selection.ts";
 export {
   TextInputController,
+  type TextInputCursorState,
   type TextInputControllerOptions,
   type TextInputSnapshot,
 } from "./text-input.ts";

@@ -11,6 +11,20 @@ import {
   type ControllerSnapshot,
   MAX_TEXT_LENGTH,
 } from "./shared.ts";
+import { segmentUnicode } from "@sytui/core";
+
+/**
+ * Renderer-facing caret coordinates. `offset` remains a UTF-16 offset for
+ * compatibility with the existing snapshot API; `graphemeIndex` is the
+ * stable user-perceived character position used by editing commands.
+ */
+export interface TextInputCursorState {
+  readonly offset: number;
+  readonly graphemeIndex: number;
+  readonly graphemeCount: number;
+  readonly atStart: boolean;
+  readonly atEnd: boolean;
+}
 
 export interface TextInputSnapshot extends ControllerSnapshot {
   readonly kind: "text-input";
@@ -20,6 +34,7 @@ export interface TextInputSnapshot extends ControllerSnapshot {
   readonly selectionEnd: number;
   readonly focused: boolean;
   readonly maxLength: number;
+  readonly cursorState: TextInputCursorState;
 }
 
 export interface TextInputControllerOptions {
@@ -35,17 +50,20 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     }
     const value = options.value ?? "";
     if (value.length > maxLength) throw new ControllerInputError("initial text exceeds maxLength");
+    const boundaries = graphemeBoundaries(value);
+    const cursor = value.length;
     super(
       Object.freeze({
         kind: "text-input" as const,
         revision: 0n,
         status: "active" as const,
         value,
-        cursor: value.length,
-        selectionStart: value.length,
-        selectionEnd: value.length,
+        cursor,
+        selectionStart: cursor,
+        selectionEnd: cursor,
         focused: false,
         maxLength,
+        cursorState: makeCursorState(boundaries, cursor),
       }),
     );
   }
@@ -117,30 +135,44 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     kind: "delete-backward" | "delete-forward" | "left" | "right" | "home" | "end",
   ): ControllerResult<TextInputSnapshot> {
     const { cursor, selectionStart, selectionEnd, value } = this.snapshot;
-    if (kind === "left")
-      return this.commit(this.nextTextState(value, Math.max(0, cursor - 1), true));
-    if (kind === "right")
-      return this.commit(this.nextTextState(value, Math.min(value.length, cursor + 1), true));
+    if (kind === "left") {
+      const boundaries = graphemeBoundaries(value);
+      return this.commit(
+        this.nextTextState(value, previousBoundary(boundaries, cursor), true, boundaries),
+      );
+    }
+    if (kind === "right") {
+      const boundaries = graphemeBoundaries(value);
+      return this.commit(
+        this.nextTextState(value, nextBoundary(boundaries, cursor), true, boundaries),
+      );
+    }
     if (kind === "home") return this.commit(this.nextTextState(value, 0, true));
     if (kind === "end") return this.commit(this.nextTextState(value, value.length, true));
     if (selectionStart !== selectionEnd) {
       const nextValue = `${value.slice(0, selectionStart)}${value.slice(selectionEnd)}`;
       return this.commit(this.nextTextState(nextValue, selectionStart, true));
     }
+    const boundaries = graphemeBoundaries(value);
     if (kind === "delete-backward" && cursor > 0) {
-      return this.commit(
-        this.nextTextState(`${value.slice(0, cursor - 1)}${value.slice(cursor)}`, cursor - 1, true),
-      );
+      const start = previousBoundary(boundaries, cursor);
+      const nextValue = `${value.slice(0, start)}${value.slice(cursor)}`;
+      return this.commit(this.nextTextState(nextValue, start, true));
     }
     if (kind === "delete-forward" && cursor < value.length) {
-      return this.commit(
-        this.nextTextState(`${value.slice(0, cursor)}${value.slice(cursor + 1)}`, cursor, true),
-      );
+      const end = nextBoundary(boundaries, cursor);
+      const nextValue = `${value.slice(0, cursor)}${value.slice(end)}`;
+      return this.commit(this.nextTextState(nextValue, cursor, true));
     }
     return success(this.snapshot);
   }
 
-  private nextTextState(value: string, cursor: number, focused: boolean): TextInputSnapshot {
+  private nextTextState(
+    value: string,
+    cursor: number,
+    focused: boolean,
+    boundaries = graphemeBoundaries(value),
+  ): TextInputSnapshot {
     return Object.freeze({
       ...this.snapshot,
       revision: this.nextRevision(),
@@ -149,8 +181,50 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
       selectionStart: cursor,
       selectionEnd: cursor,
       focused,
+      cursorState: makeCursorState(boundaries, cursor),
     });
   }
+}
+
+function graphemeBoundaries(value: string): readonly number[] {
+  const segmentation = segmentUnicode({ text: value });
+  if (!segmentation.ok) {
+    throw new ControllerInputError("text could not be segmented into grapheme boundaries");
+  }
+  const boundaries = [0];
+  for (const cluster of segmentation.value.clusters) {
+    const previous = boundaries[boundaries.length - 1];
+    if (previous !== undefined && cluster.sourceEnd > previous) {
+      boundaries.push(cluster.sourceEnd);
+    }
+  }
+  if (boundaries[boundaries.length - 1] !== value.length) boundaries.push(value.length);
+  return Object.freeze(boundaries);
+}
+
+function previousBoundary(boundaries: readonly number[], cursor: number): number {
+  for (let index = boundaries.length - 1; index >= 0; index -= 1) {
+    const boundary = boundaries[index];
+    if (boundary !== undefined && boundary < cursor) return boundary;
+  }
+  return 0;
+}
+
+function nextBoundary(boundaries: readonly number[], cursor: number): number {
+  for (const boundary of boundaries) if (boundary > cursor) return boundary;
+  return boundaries[boundaries.length - 1] ?? cursor;
+}
+
+function makeCursorState(boundaries: readonly number[], cursor: number): TextInputCursorState {
+  const graphemeIndex = Math.max(0, boundaries.indexOf(cursor));
+  const graphemeCount = Math.max(0, boundaries.length - 1);
+  return Object.freeze({
+    offset: cursor,
+    graphemeIndex,
+    graphemeCount,
+    atStart: cursor === 0,
+    atEnd: cursor === boundaries[boundaries.length - 1],
+  });
 }
 
 type TextCommand =
