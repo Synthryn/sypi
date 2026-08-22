@@ -477,9 +477,16 @@ function posixProfile(
 ): PosixTerminalProfile | null {
   const normalized = term.toLowerCase();
   const inferredRoute = terminalRoute(normalized);
-  if (route === "ssh") return { modes: SSH_MODES, route };
-  if (route === "tmux" || route === "zellij") return { modes: MUX_MODES, route };
-  if (route === "screen") return { modes: SCREEN_MODES, route };
+  const recognizedTerminalFamily = isRecognizedTerminalFamily(normalized, inferredRoute);
+  if (route === "ssh") {
+    return recognizedTerminalFamily ? { modes: SSH_MODES, route } : null;
+  }
+  if (route === "tmux" || route === "zellij") {
+    return recognizedTerminalFamily ? { modes: MUX_MODES, route } : null;
+  }
+  if (route === "screen") {
+    return recognizedTerminalFamily ? { modes: SCREEN_MODES, route } : null;
+  }
   if (
     terminalFamily(normalized, "xterm") ||
     terminalFamily(normalized, "kitty") ||
@@ -494,6 +501,21 @@ function posixProfile(
   if (terminalFamily(normalized, "ansi")) return { modes: ANSI_MODES };
   if (terminalFamily(normalized, "vt100")) return { modes: VT100_MODES };
   return null;
+}
+
+function isRecognizedTerminalFamily(
+  term: string,
+  inferredRoute: PlatformRouteHint | undefined,
+): boolean {
+  return (
+    inferredRoute !== undefined ||
+    terminalFamily(term, "xterm") ||
+    terminalFamily(term, "kitty") ||
+    terminalFamily(term, "iterm") ||
+    terminalFamily(term, "linux") ||
+    terminalFamily(term, "ansi") ||
+    terminalFamily(term, "vt100")
+  );
 }
 
 function terminalRoute(term: string): PlatformRouteHint | undefined {

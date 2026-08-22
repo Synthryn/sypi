@@ -373,6 +373,26 @@ describe("SyTUI platform adapters", () => {
     }
   });
 
+  it("fails closed when an SSH or multiplexer route has an unknown TERM family", () => {
+    const base = {
+      inputIsTTY: true,
+      noColor: false,
+      outputIsTTY: true,
+      platform: "linux",
+      rawModeAvailable: true,
+      term: "unknown-terminal",
+    } as const;
+
+    for (const routeHint of ["ssh", "tmux", "zellij", "screen"] as const) {
+      expect(selectPlatformProfile({ ...base, route: routeHint })).toMatchObject({
+        kind: "plain",
+        route: routeHint,
+        rawMode: false,
+        modes: { alternateScreen: false, bracketedPaste: false, cursor: false, mouse: false },
+      });
+    }
+  });
+
   it("does not apply peer mode evidence from another route", () => {
     const selected = selectPlatformProfile({
       inputIsTTY: true,
