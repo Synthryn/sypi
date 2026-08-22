@@ -1,0 +1,585 @@
+import { TextInputController } from "@sytui/controllers";
+import {
+  InputParser,
+  SerializedWriter,
+  type InputParserFeedResult,
+  type WriterSink,
+} from "@sytui/host-node";
+import { renderElement } from "@sytui/jsx";
+import { Markdown, MarkdownController } from "@sytui/ui";
+import { performance } from "node:perf_hooks";
+
+import { sha256Text, serializeCanonicalJson, type JsonObject, type JsonValue } from "@sytui/spec";
+
+import { runRenderBudgetDiagnostics } from "./render-budgets.ts";
+
+export const NAMED_PERFORMANCE_WORKLOADS = Object.freeze([
+  "idle",
+  "one-cell",
+  "editor",
+  "stream",
+  "parser-flood",
+  "partial-writer",
+] as const);
+
+export type NamedPerformanceWorkload = (typeof NAMED_PERFORMANCE_WORKLOADS)[number];
+
+export interface NamedPerformanceThreshold {
+  readonly p95Micros?: number;
+  readonly queuePeak?: number;
+}
+
+/**
+ * Initial product targets from the TypeScript performance section. They are
+ * reported for comparison only; local machines do not enforce these values.
+ */
+export const NAMED_PERFORMANCE_THRESHOLDS: Readonly<
+  Record<NamedPerformanceWorkload, NamedPerformanceThreshold>
+> = Object.freeze({
+  editor: Object.freeze({ p95Micros: 8_000 }),
+  idle: Object.freeze({ p95Micros: 500, queuePeak: 0 }),
+  "one-cell": Object.freeze({ p95Micros: 4_000, queuePeak: 0 }),
+  "parser-flood": Object.freeze({ p95Micros: 33_000 }),
+  "partial-writer": Object.freeze({ p95Micros: 33_000, queuePeak: 2 }),
+  stream: Object.freeze({ p95Micros: 33_000 }),
+});
+
+export interface NamedPerformanceMetrics {
+  readonly operations: number;
+  readonly queuePeak: number;
+  readonly bytes: number;
+  readonly acceptedBytes?: number;
+  readonly editorCommands?: number;
+  readonly events?: number;
+  readonly errors?: number;
+  readonly frameCells?: number;
+  readonly parserChunks?: number;
+  readonly remainderBytes?: number;
+  readonly renderPasses?: number;
+  readonly writerCalls?: number;
+}
+
+export interface NamedPerformanceExecution {
+  readonly variant: string;
+  readonly correctness: JsonValue;
+  readonly metrics: NamedPerformanceMetrics;
+}
+
+export interface NamedPerformanceOptions {
+  readonly workloads?: readonly NamedPerformanceWorkload[];
+  readonly samples?: number;
+  readonly warmup?: number;
+  /** Monotonic microseconds; defaults to performance.now for diagnostics. */
+  readonly nowMicros?: () => number;
+  /** Process CPU/RSS are diagnostic samples, never release gates. */
+  readonly sampleResources?: boolean;
+}
+
+export interface NamedPerformanceMeasurement {
+  readonly workloadId: NamedPerformanceWorkload;
+  readonly variant: string;
+  readonly samplesMicros: readonly number[];
+  readonly p50Micros: number;
+  readonly p95Micros: number;
+  readonly p99Micros: number;
+  readonly maxMicros: number;
+  readonly cpuMicros: number;
+  readonly rssBytes: number;
+  readonly queuePeak: number;
+  readonly metrics: NamedPerformanceMetrics;
+  readonly correctnessHash: string;
+  readonly threshold: NamedPerformanceThreshold;
+}
+
+export interface NamedPerformanceReport {
+  readonly revision: "0.1";
+  readonly dedicatedHost: false;
+  readonly thresholdsEnforced: false;
+  readonly timing: Readonly<{
+    readonly status: "diagnostic";
+    readonly source: "performance.now" | "injected-monotonic-clock";
+    readonly resources: "process" | "disabled";
+  }>;
+  readonly correctnessHash: string;
+  readonly measurements: readonly NamedPerformanceMeasurement[];
+}
+
+export class NamedPerformanceFailure extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "NamedPerformanceFailure";
+  }
+}
+
+const STREAM_CHUNKS = Object.freeze([
+  "# answer\n\n",
+  "A **bounded** ",
+  "stream with Unicode: cafe\u0301, 界, and 👨‍👩‍👧‍👦.\n",
+  "\nThe final line arrives in a later revision.",
+]);
+const PARSER_FLOOD_BYTES = 16_384;
+const PARSER_FEED_BYTES = 1_024;
+const WRITER_BYTES = 1_024;
+
+type PerformanceClock = () => number;
+type PerformanceRunner = (
+  workloadId: NamedPerformanceWorkload,
+  nowMicros: PerformanceClock,
+) => NamedPerformanceExecution | Promise<NamedPerformanceExecution>;
+
+export async function runNamedPerformanceBenchmarks(
+  options: NamedPerformanceOptions = {},
+): Promise<NamedPerformanceReport> {
+  const workloads = normalizeWorkloads(options.workloads);
+  const samples = boundedCount(options.samples ?? 3, "samples", 1, 30);
+  const warmup = boundedCount(options.warmup ?? 1, "warmup", 0, 5);
+  const resourceSampling = options.sampleResources ?? true;
+  const source = options.nowMicros === undefined ? "performance.now" : "injected-monotonic-clock";
+  const clock = monotonicClock(options.nowMicros ?? defaultNowMicros);
+  const runner = runNamedWorkload;
+  const measurements: NamedPerformanceMeasurement[] = [];
+  for (const workloadId of workloads) {
+    measurements.push(
+      await measureWorkload(workloadId, samples, warmup, runner, clock, resourceSampling),
+    );
+  }
+  const correctnessHash = sha256Text(
+    serializeCanonicalJson(
+      measurements.map((measurement) => ({
+        correctnessHash: measurement.correctnessHash,
+        metrics: metricsJson(measurement.metrics),
+        variant: measurement.variant,
+        workloadId: measurement.workloadId,
+      })),
+    ),
+  );
+  return Object.freeze({
+    correctnessHash,
+    dedicatedHost: false as const,
+    measurements: Object.freeze(measurements),
+    revision: "0.1" as const,
+    thresholdsEnforced: false as const,
+    timing: Object.freeze({
+      resources: resourceSampling ? ("process" as const) : ("disabled" as const),
+      source,
+      status: "diagnostic" as const,
+    }),
+  });
+}
+
+async function measureWorkload(
+  workloadId: NamedPerformanceWorkload,
+  samples: number,
+  warmup: number,
+  runner: PerformanceRunner,
+  nowMicros: PerformanceClock,
+  sampleResources: boolean,
+): Promise<NamedPerformanceMeasurement> {
+  for (let index = 0; index < warmup; index += 1) {
+    await runWorkload(workloadId, runner, nowMicros);
+  }
+  const samplesMicros: number[] = [];
+  let cpuMicros = 0;
+  let rssBytes = 0;
+  let queuePeak = 0;
+  let correctnessHash: string | undefined;
+  let metrics: NamedPerformanceMetrics | undefined;
+  let variant = "default";
+  for (let index = 0; index < samples; index += 1) {
+    const beforeCpu = sampleResources ? process.cpuUsage() : undefined;
+    const beforeRss = sampleResources ? process.memoryUsage().rss : 0;
+    const started = nowMicros();
+    const execution = await runWorkload(workloadId, runner, nowMicros);
+    const elapsed = nowMicros() - started;
+    if (!Number.isFinite(elapsed) || elapsed < 0) {
+      throw new NamedPerformanceFailure(`${workloadId} returned an invalid sample duration`);
+    }
+    samplesMicros.push(Math.round(elapsed));
+    variant = execution.variant;
+    queuePeak = Math.max(queuePeak, execution.metrics.queuePeak);
+    const currentHash = hashJson(execution.correctness);
+    if (correctnessHash === undefined) correctnessHash = currentHash;
+    else if (correctnessHash !== currentHash) {
+      throw new NamedPerformanceFailure(`${workloadId} changed correctness across samples`);
+    }
+    const currentMetricsHash = hashJson(metricsJson(execution.metrics));
+    if (metrics === undefined) metrics = execution.metrics;
+    else if (currentMetricsHash !== hashJson(metricsJson(metrics))) {
+      throw new NamedPerformanceFailure(`${workloadId} changed metrics across samples`);
+    }
+    if (sampleResources) {
+      const afterCpu = beforeCpu === undefined ? null : process.cpuUsage(beforeCpu);
+      if (afterCpu !== null) cpuMicros += afterCpu.user + afterCpu.system;
+      rssBytes = Math.max(rssBytes, beforeRss, process.memoryUsage().rss);
+    }
+  }
+  if (metrics === undefined) throw new NamedPerformanceFailure(`${workloadId} had no samples`);
+  const samplesValue = Object.freeze(samplesMicros);
+  return Object.freeze({
+    correctnessHash: correctnessHash ?? hashJson(null),
+    cpuMicros,
+    maxMicros: percentile(samplesValue, 1),
+    metrics: Object.freeze(metrics),
+    p50Micros: percentile(samplesValue, 0.5),
+    p95Micros: percentile(samplesValue, 0.95),
+    p99Micros: percentile(samplesValue, 0.99),
+    queuePeak,
+    rssBytes,
+    samplesMicros: samplesValue,
+    threshold: NAMED_PERFORMANCE_THRESHOLDS[workloadId],
+    variant,
+    workloadId,
+  });
+}
+
+async function runWorkload(
+  workloadId: NamedPerformanceWorkload,
+  runner: PerformanceRunner,
+  nowMicros: PerformanceClock,
+): Promise<NamedPerformanceExecution> {
+  try {
+    const execution = await runner(workloadId, nowMicros);
+    if (execution.variant.length === 0) throw new Error("runner returned an empty variant");
+    if (execution.metrics.queuePeak < 0 || !Number.isSafeInteger(execution.metrics.queuePeak)) {
+      throw new Error("runner returned an invalid queue peak");
+    }
+    return execution;
+  } catch (cause: unknown) {
+    if (cause instanceof NamedPerformanceFailure) throw cause;
+    const detail = cause instanceof Error ? cause.message : "unknown workload failure";
+    throw new NamedPerformanceFailure(`${workloadId} failed: ${detail}`);
+  }
+}
+
+async function runNamedWorkload(
+  workloadId: NamedPerformanceWorkload,
+  nowMicros: PerformanceClock,
+): Promise<NamedPerformanceExecution> {
+  switch (workloadId) {
+    case "idle":
+      return runIdle();
+    case "one-cell":
+      return runOneCell(nowMicros);
+    case "editor":
+      return runEditor();
+    case "stream":
+      return runStream();
+    case "parser-flood":
+      return runParserFlood();
+    case "partial-writer":
+      return runPartialWriter();
+  }
+}
+
+function runIdle(): NamedPerformanceExecution {
+  return {
+    correctness: { invalidation: false, operations: 1 },
+    metrics: { bytes: 0, operations: 1, queuePeak: 0 },
+    variant: "idle-no-invalidation",
+  };
+}
+
+function runOneCell(nowMicros: PerformanceClock): NamedPerformanceExecution {
+  const report = runRenderBudgetDiagnostics({
+    nowMicros,
+    samples: 1,
+    warmup: 0,
+    workloads: ["one-cell"],
+  });
+  const measurement = report.measurements[0];
+  if (measurement === undefined) throw new NamedPerformanceFailure("one-cell had no result");
+  return {
+    correctness: {
+      renderHash: measurement.correctnessHash,
+      p50Micros: measurement.p50Micros,
+    },
+    metrics: {
+      bytes: 0,
+      operations: 1,
+      queuePeak: measurement.metrics?.queuePeak ?? 0,
+      ...(measurement.metrics?.frameCells === undefined
+        ? {}
+        : { frameCells: measurement.metrics.frameCells }),
+      ...(measurement.metrics?.renderPasses === undefined
+        ? {}
+        : { renderPasses: measurement.metrics.renderPasses }),
+    },
+    variant: "one-cell-public-renderer",
+  };
+}
+
+function runEditor(): NamedPerformanceExecution {
+  const controller = new TextInputController({
+    value: "line with cafe\u0301, 界, and 👨‍👩‍👧‍👦\nnext line",
+  });
+  const commands = [
+    { kind: "command" as const, commandId: "input.focus" },
+    { kind: "keyboard" as const, key: "Home" },
+    { kind: "keyboard" as const, key: "ArrowRight" },
+    { kind: "command" as const, commandId: "input.insert", text: "x" },
+    { kind: "keyboard" as const, key: "End" },
+    { kind: "command" as const, commandId: "input.undo" },
+    { kind: "command" as const, commandId: "input.redo" },
+  ];
+  for (const command of commands) {
+    const result = controller.dispatch(command);
+    if (!result.ok) throw new NamedPerformanceFailure(`editor returned ${result.error.code}`);
+  }
+  const snapshot = controller.snapshot;
+  const disposed = controller.dispose();
+  if (!disposed.ok)
+    throw new NamedPerformanceFailure(`editor dispose returned ${disposed.error.code}`);
+  return {
+    correctness: {
+      cursor: snapshot.cursor,
+      revision: snapshot.revision.toString(),
+      selection: [snapshot.selectionStart, snapshot.selectionEnd],
+      valueHash: hashJson(snapshot.value),
+    },
+    metrics: {
+      bytes: snapshot.value.length,
+      editorCommands: commands.length,
+      operations: commands.length + 1,
+      queuePeak: 0,
+    },
+    variant: "text-input-grapheme-history",
+  };
+}
+
+function runStream(): NamedPerformanceExecution {
+  const controller = new MarkdownController();
+  let frameHash = "";
+  let frameCells = 0;
+  let bytes = 0;
+  for (const chunk of STREAM_CHUNKS) {
+    bytes += chunk.length;
+    controller.append(chunk);
+    const rendered = renderElement(
+      Markdown({ controller, label: "named stream", streaming: true }),
+      {
+        baseRevision: null,
+        revision: BigInt(controller.snapshot.revision),
+        sessionGeneration: 1n,
+        viewport: { columns: 80, rows: 24 },
+      },
+    );
+    if (!rendered.ok) throw new NamedPerformanceFailure(`stream returned ${rendered.error.code}`);
+    frameHash = rendered.value.cellFrame.frameHash;
+    frameCells += rendered.value.cellFrame.cells.length;
+  }
+  return {
+    correctness: {
+      frameHash,
+      parsedChunks: controller.snapshot.metrics.parsedChunks,
+      revisions: controller.snapshot.revision,
+      sourceHash: hashJson(controller.snapshot.source),
+    },
+    metrics: {
+      bytes,
+      frameCells,
+      operations: STREAM_CHUNKS.length,
+      queuePeak: 0,
+      renderPasses: STREAM_CHUNKS.length,
+    },
+    variant: "markdown-controller-stream-revisions",
+  };
+}
+
+function runParserFlood(): NamedPerformanceExecution {
+  const parser = new InputParser({
+    limits: {
+      maxCsiBytes: 64,
+      maxEventsPerFeed: 64,
+      maxInputBytes: PARSER_FEED_BYTES,
+      maxSequenceBytes: 128,
+    },
+  });
+  const source = Uint8Array.from({ length: PARSER_FLOOD_BYTES }, (_, index) =>
+    index % 7 === 0 ? 0xff : index % 11 === 0 ? 0x1b : 0x61,
+  );
+  const pending: PendingParserChunk[] = [{ bytes: source, continuation: null }];
+  let acceptedBytes = 0;
+  let eventCount = 0;
+  let errorCount = 0;
+  let parserChunks = 0;
+  let queuePeak = pending.length;
+  let timestamp = 0;
+  while (pending.length > 0) {
+    const pendingChunk = pending.shift();
+    if (pendingChunk === undefined) continue;
+    if (pendingChunk.bytes.byteLength === 0) {
+      if (pendingChunk.continuation !== null) {
+        const next = pendingChunk.continuation.next();
+        pending.unshift({ bytes: next.bytes, continuation: next.continuation });
+      }
+      continue;
+    }
+    timestamp += 1;
+    const result = parser.feed(pendingChunk.bytes, { atMs: timestamp });
+    parserChunks += 1;
+    acceptedBytes += result.acceptedByteOffset;
+    eventCount += result.length;
+    errorCount += result.filter((event) => event.type === "error").length;
+    if (pendingChunk.continuation !== null) {
+      const next = pendingChunk.continuation.next();
+      pending.unshift({ bytes: next.bytes, continuation: next.continuation });
+    }
+    if (result.remainder.byteLength > 0 || result.remainderContinuation !== null) {
+      pending.unshift({
+        bytes: result.remainder,
+        continuation: result.remainderContinuation,
+      });
+    }
+    queuePeak = Math.max(queuePeak, pending.length);
+    if (parserChunks > PARSER_FLOOD_BYTES) {
+      throw new NamedPerformanceFailure("parser flood did not drain its bounded remainder");
+    }
+  }
+  const snapshot = parser.snapshot;
+  return {
+    correctness: {
+      acceptedBytes,
+      eventCount,
+      errorCount,
+      parserState: snapshot.state,
+      quarantinedBytes: snapshot.quarantinedBytes,
+    },
+    metrics: {
+      acceptedBytes,
+      bytes: source.byteLength,
+      errors: errorCount,
+      events: eventCount,
+      operations: parserChunks,
+      parserChunks,
+      queuePeak,
+      remainderBytes: 0,
+    },
+    variant: "bounded-input-parser-flood-replay",
+  };
+}
+
+interface PendingParserChunk {
+  readonly bytes: Uint8Array;
+  readonly continuation: InputParserFeedResult["remainderContinuation"];
+}
+
+async function runPartialWriter(): Promise<NamedPerformanceExecution> {
+  const calls: number[] = [];
+  let writes = 0;
+  const sink: WriterSink = {
+    write(bytes, offset) {
+      calls.push(offset);
+      writes += 1;
+      const remaining = bytes.byteLength - offset;
+      return {
+        acceptedBytes: Math.min(writes === 1 ? 17 : remaining, remaining),
+        status: "accepted",
+      };
+    },
+  };
+  const writer = new SerializedWriter(sink, {
+    maxTransactionBytes: 2_048,
+    maxQueuedBytes: 4_096,
+    maxQueuedTransactions: 4,
+  });
+  const bytes = Uint8Array.from({ length: WRITER_BYTES }, (_, index) => index % 251);
+  const first = writer.submit({ transactionId: "partial-1", bytes });
+  const second = writer.submit({ transactionId: "partial-2", bytes: bytes.slice(0, 128) });
+  const receipts = await Promise.all([first, second]);
+  const snapshot = await writer.flush();
+  await writer.close();
+  if (receipts.some((receipt) => receipt.outcome !== "completed")) {
+    throw new NamedPerformanceFailure("partial writer did not complete both transactions");
+  }
+  return {
+    correctness: {
+      acceptedOffsets: receipts.map((receipt) => receipt.acceptedByteOffset),
+      calls,
+      finalState: snapshot.state,
+      outcomes: receipts.map((receipt) => receipt.outcome),
+    },
+    metrics: {
+      acceptedBytes: bytes.byteLength + 128,
+      bytes: bytes.byteLength + 128,
+      operations: 2,
+      queuePeak: 2,
+      writerCalls: writes,
+    },
+    variant: "serialized-writer-short-write-queue",
+  };
+}
+
+function normalizeWorkloads(
+  workloads: readonly NamedPerformanceWorkload[] | undefined,
+): readonly NamedPerformanceWorkload[] {
+  const selected = workloads ?? NAMED_PERFORMANCE_WORKLOADS;
+  if (selected.length === 0 || selected.length > NAMED_PERFORMANCE_WORKLOADS.length) {
+    throw new NamedPerformanceFailure(
+      `workloads must contain one through ${NAMED_PERFORMANCE_WORKLOADS.length} entries`,
+    );
+  }
+  const seen = new Set<NamedPerformanceWorkload>();
+  for (const workload of selected) {
+    if (!NAMED_PERFORMANCE_WORKLOADS.includes(workload)) {
+      throw new NamedPerformanceFailure(`unsupported named workload ${workload}`);
+    }
+    if (seen.has(workload))
+      throw new NamedPerformanceFailure(`duplicate named workload ${workload}`);
+    seen.add(workload);
+  }
+  return Object.freeze([...selected]);
+}
+
+function boundedCount(value: number, label: string, minimum: number, maximum: number): number {
+  if (!Number.isSafeInteger(value) || value < minimum || value > maximum) {
+    throw new NamedPerformanceFailure(
+      `${label} must be an integer from ${minimum} through ${maximum}`,
+    );
+  }
+  return value;
+}
+
+function monotonicClock(read: PerformanceClock): PerformanceClock {
+  let previous: number | undefined;
+  return (): number => {
+    const value = read();
+    if (!Number.isFinite(value) || value < 0 || (previous !== undefined && value < previous)) {
+      throw new NamedPerformanceFailure("clock must return finite monotonic microseconds");
+    }
+    previous = value;
+    return value;
+  };
+}
+
+function defaultNowMicros(): number {
+  return performance.now() * 1_000;
+}
+
+function percentile(values: readonly number[], ratio: number): number {
+  const ordered = values.toSorted((left, right) => left - right);
+  if (ordered.length === 0) return 0;
+  const index = Math.min(ordered.length - 1, Math.max(0, Math.ceil(ordered.length * ratio) - 1));
+  return ordered[index] ?? 0;
+}
+
+function hashJson(value: JsonValue): string {
+  return sha256Text(serializeCanonicalJson(value));
+}
+
+function metricsJson(metrics: NamedPerformanceMetrics): JsonObject {
+  const value: Record<string, JsonValue> = {
+    bytes: metrics.bytes,
+    operations: metrics.operations,
+    queuePeak: metrics.queuePeak,
+  };
+  if (metrics.acceptedBytes !== undefined) value.acceptedBytes = metrics.acceptedBytes;
+  if (metrics.editorCommands !== undefined) value.editorCommands = metrics.editorCommands;
+  if (metrics.events !== undefined) value.events = metrics.events;
+  if (metrics.errors !== undefined) value.errors = metrics.errors;
+  if (metrics.frameCells !== undefined) value.frameCells = metrics.frameCells;
+  if (metrics.parserChunks !== undefined) value.parserChunks = metrics.parserChunks;
+  if (metrics.remainderBytes !== undefined) value.remainderBytes = metrics.remainderBytes;
+  if (metrics.renderPasses !== undefined) value.renderPasses = metrics.renderPasses;
+  if (metrics.writerCalls !== undefined) value.writerCalls = metrics.writerCalls;
+  return Object.freeze(value);
+}

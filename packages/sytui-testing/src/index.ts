@@ -105,6 +105,21 @@ export type {
   RenderBudgetWorkload,
 } from "./render-budgets.ts";
 export {
+  NAMED_PERFORMANCE_THRESHOLDS,
+  NAMED_PERFORMANCE_WORKLOADS,
+  NamedPerformanceFailure,
+  runNamedPerformanceBenchmarks,
+} from "./performance-budgets.ts";
+export type {
+  NamedPerformanceExecution,
+  NamedPerformanceMeasurement,
+  NamedPerformanceMetrics,
+  NamedPerformanceOptions,
+  NamedPerformanceReport,
+  NamedPerformanceThreshold,
+  NamedPerformanceWorkload,
+} from "./performance-budgets.ts";
+export {
   createDedicatedEnvironment,
   createDedicatedEnvironmentManifest,
   createDeterministicClock,
