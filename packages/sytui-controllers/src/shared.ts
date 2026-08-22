@@ -214,21 +214,19 @@ export abstract class ControllerBase<
   protected commit(next: State): ControllerResult<State> {
     if (this.#disposed) return failure(activeError("controller.commit"));
     this.#snapshot = next;
-    let notificationError: ControllerError | null = null;
-    for (const listener of this.#listeners) {
+    const listeners = this.#listeners.slice();
+    for (const listener of listeners) {
       try {
         listener(next);
-      } catch (cause: unknown) {
-        notificationError ??= errorRecord(
-          "controller-listener-failed",
-          "controller.notify",
-          ["a non-throwing subscriber"],
-          [describeCause(cause)],
-          "repair or remove the subscriber before dispatching again",
-        );
+      } catch {
+        // A listener cannot roll back the already-published snapshot. Remove
+        // it so the committed mutation remains a successful operation and the
+        // same failure cannot repeat on the next dispatch.
+        const index = this.#listeners.indexOf(listener);
+        if (index >= 0) this.#listeners.splice(index, 1);
       }
     }
-    return notificationError === null ? success(next) : failure(notificationError);
+    return success(next);
   }
 
   protected active(operation: string): ControllerResult<true> {

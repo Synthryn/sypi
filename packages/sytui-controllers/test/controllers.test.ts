@@ -4,6 +4,7 @@ import {
   DialogController,
   SelectionController,
   TabsController,
+  TranscriptController,
   TextInputController,
   VirtualizationController,
   type ControllerResult,
@@ -154,5 +155,46 @@ describe("SyTUI headless controllers", () => {
     requireSuccess(virtualization.scrollTo(99));
     expect(updates).toEqual([1n, 2n]);
     expect(virtualization.snapshot.offset).toBe(90);
+  });
+
+  it("keeps committed mutations successful when a subscriber throws", () => {
+    const selection = new SelectionController({
+      items: [
+        { id: "one", label: "one" },
+        { id: "two", label: "two" },
+      ],
+    });
+    let failedSelectionNotifications = 0;
+    let selectionNotifications = 0;
+    selection.subscribe(() => {
+      failedSelectionNotifications += 1;
+      throw new Error("broken selection subscriber");
+    });
+    selection.subscribe(() => {
+      selectionNotifications += 1;
+    });
+
+    expect(selection.dispatch({ kind: "keyboard", key: "ArrowDown" })).toMatchObject({
+      ok: true,
+      value: { snapshot: { revision: 1n, activeIndex: 1 } },
+    });
+    expect(selection.dispatch({ kind: "keyboard", key: "ArrowUp" })).toMatchObject({
+      ok: true,
+      value: { snapshot: { revision: 2n, activeIndex: 0 } },
+    });
+    expect(failedSelectionNotifications).toBe(1);
+    expect(selectionNotifications).toBe(2);
+
+    const transcript = new TranscriptController();
+    transcript.subscribe(() => {
+      throw new Error("broken transcript subscriber");
+    });
+    expect(
+      transcript.append({ id: "one", content: "one", kind: "plain", role: "assistant" }),
+    ).toMatchObject({
+      ok: true,
+      value: { revision: 1n, entries: [{ id: "one" }] },
+    });
+    expect(transcript.snapshot.revision).toBe(1n);
   });
 });
