@@ -25,7 +25,7 @@ import type {
 } from "@sytui/controllers";
 import { createActionBinding } from "./actions.ts";
 import { matchingSelectionSnapshot } from "./controllers.ts";
-import type { UIThemeGlyphProps } from "./theme.ts";
+import { UI_THEME_GLYPHS, type UIThemeGlyphProps } from "./theme.ts";
 
 export interface StackProps extends UICommonProps {
   readonly direction?: "column" | "row";
@@ -339,14 +339,13 @@ export const Tabs = (props: TabsProps): UIElement => {
           item.id,
         ),
         label: item.label,
-        children: Text({
-          text: item.label,
-          ...(selected ? { glyph: "selection" } : {}),
-        }),
-        style: mergeInteraction(mergeLayout(undefined, { width: fraction(1), overflow: "clip" }), {
-          disabled,
-          focusable: true,
-        }),
+        children: selected
+          ? [selectionMarker(), Text({ text: item.label })]
+          : Text({ text: item.label }),
+        style: mergeInteraction(
+          mergeLayout(undefined, { direction: "row", width: fraction(1), overflow: "clip" }),
+          { disabled, focusable: true },
+        ),
         semantics: withRole(
           withTabState({ name: item.label }, selected, disabled),
           "tab",
@@ -416,15 +415,12 @@ export const List = (props: ListProps): UIElement => {
         id: item.id,
         label: item.label,
         children: [
-          Text({
-            text: item.label,
-            ...(selected ? { glyph: "selection" } : {}),
-          }),
+          selected ? selectionLine(item.label) : Text({ text: item.label }),
           ...(item.description === undefined
             ? []
             : [Text({ text: item.description, tone: "muted" })]),
         ],
-        style: mergeInteraction(mergeLayout(undefined, { overflow: "clip" }), {
+        style: mergeInteraction(mergeLayout(undefined, { direction: "column", overflow: "clip" }), {
           disabled,
           focusable: true,
         }),
@@ -496,14 +492,13 @@ export const Table = (props: TableProps): UIElement => {
       !disabled &&
       (selection?.selectedIndices.includes(index) ??
         (selectedId === undefined ? row.selected === true : sameKey(row.id, selectedId)));
-    const rowCells = columns.map((column, columnIndex) =>
-      Text({
-        text: tableCell(row.cells[columnIndex]),
-        label: column.label,
-        ...(selected && columnIndex === 0 ? { glyph: "selection" } : {}),
-        style: mergeLayout(undefined, cellLayout(columns.length)),
-      }),
-    );
+    const rowCells = columns.map((column, columnIndex) => {
+      const text = tableCell(row.cells[columnIndex]);
+      const style = cellLayout(columns.length);
+      return selected && columnIndex === 0
+        ? selectionCell(text, column.label, style)
+        : Text({ text, label: column.label, style: mergeLayout(undefined, style) });
+    });
     return NativeView(
       cleanProps({
         id: row.id,
@@ -695,6 +690,29 @@ function appendEmphasis(
   return emphasis?.includes(value) === true
     ? emphasis
     : Object.freeze([...(emphasis ?? []), value]);
+}
+
+/** A renderer-owned marker keeps selection visible without changing the label text. */
+function selectionMarker(): UIElement {
+  return Text({ text: UI_THEME_GLYPHS.selection.unicode, glyph: "selection" });
+}
+
+function selectionLine(label: string): UIElement {
+  return NativeView(
+    cleanProps({
+      children: [selectionMarker(), Text({ text: label })],
+      style: mergeLayout(undefined, { direction: "row", overflow: "clip" }),
+    }),
+  );
+}
+
+function selectionCell(text: string, label: string, style: UILayoutStyle): UIElement {
+  return NativeView(
+    cleanProps({
+      children: [selectionMarker(), Text({ text, label })],
+      style: mergeLayout(undefined, { ...style, direction: "row" }),
+    }),
+  );
 }
 
 function withRole(

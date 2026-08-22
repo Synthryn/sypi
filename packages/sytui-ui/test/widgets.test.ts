@@ -13,8 +13,9 @@ import {
   Text,
   UI_THEME_GLYPHS,
 } from "../src/index.ts";
+import { renderScene } from "@sytui/core";
 import { renderElement } from "@sytui/jsx";
-import { childAt, requireRender } from "./helpers.ts";
+import { childAt, projectUi, requireRender } from "./helpers.ts";
 
 describe("@sytui/ui data widgets", () => {
   it("composes typed tabs with focus, hit, and narrow-safe tracks", () => {
@@ -39,7 +40,11 @@ describe("@sytui/ui data widgets", () => {
     expect(activeTab.props).toMatchObject({
       semantics: { role: "tab", state: { selected: true, disabled: false } },
       style: {
-        layout: { width: { kind: "fraction", weight: 1 }, overflow: "clip" },
+        layout: {
+          direction: "row",
+          width: { kind: "fraction", weight: 1 },
+          overflow: "clip",
+        },
         interaction: { focusable: true, disabled: false },
       },
       bindings: [
@@ -81,7 +86,10 @@ describe("@sytui/ui data widgets", () => {
 
     expect(selectedItem.props).toMatchObject({
       semantics: { role: "listitem", state: { selected: true, disabled: false } },
-      style: { layout: { overflow: "clip" }, interaction: { focusable: true } },
+      style: {
+        layout: { direction: "column", overflow: "clip" },
+        interaction: { focusable: true },
+      },
       bindings: [{ commandId: "list.select", pointerRoutes: [{ gesture: "activate" }] }],
     });
     expect(table.props).toMatchObject({ semantics: { role: "grid" } });
@@ -134,8 +142,8 @@ describe("@sytui/ui data widgets", () => {
       glyph: "border",
     });
     expect(childAt(childAt(tabs, 0), 1).children[0]?.props.glyph).toBe("selection");
-    expect(childAt(list, 1).children[0]?.props.glyph).toBe("selection");
-    expect(childAt(table, 2).children[0]?.props.glyph).toBe("selection");
+    expect(childAt(list, 1).children[0]?.children[0]?.props.glyph).toBe("selection");
+    expect(childAt(table, 2).children[0]?.children[0]?.props.glyph).toBe("selection");
     expect(childAt(childAt(tabs, 0), 0).children[0]?.props).not.toHaveProperty("glyph");
     expect(childAt(list, 0).children[0]?.props).not.toHaveProperty("glyph");
     expect(childAt(table, 1).children[0]?.props).not.toHaveProperty("glyph");
@@ -143,6 +151,42 @@ describe("@sytui/ui data widgets", () => {
     const serialized = JSON.stringify([...surfaces, borderRun]);
     expect(serialized).toContain('"glyph":"border"');
     expect(serialized).toContain('"glyph":"selection"');
+  });
+
+  it("renders selected markers while preserving labels in both terminal profiles", () => {
+    const list = List({
+      selectedId: "selected",
+      items: [
+        { id: "unselected", label: "Unselected" },
+        { id: "selected", label: "Selected" },
+      ],
+    });
+    const table = Table({
+      selectedId: "selected-row",
+      columns: [{ id: "name", label: "Name" }],
+      rows: [
+        { id: "unselected-row", cells: ["first"] },
+        { id: "selected-row", cells: ["second"] },
+      ],
+    });
+    const tabs = Tabs({
+      activeId: "selected-tab",
+      items: [
+        { id: "unselected-tab", label: "Unselected" },
+        { id: "selected-tab", label: "Selected" },
+      ],
+    });
+
+    const unicode = renderWidgets([tabs, list, table], false);
+    const ascii = renderWidgets([tabs, list, table], true);
+
+    expect(unicode).toContain("▸");
+    expect(ascii).toContain(">");
+    expect(ascii).not.toContain("▸");
+    expect(unicode).toContain("Unselected");
+    expect(ascii).toContain("Unselected");
+    expect(unicode).toContain("second");
+    expect(ascii).toContain("second");
   });
 
   it("renders table and editor surfaces at a narrow viewport without overflow failure", () => {
@@ -172,3 +216,13 @@ describe("@sytui/ui data widgets", () => {
     expect(rendered.cellFrame.cells).toHaveLength(160);
   });
 });
+
+function renderWidgets(widgets: readonly ReturnType<typeof List>[], ascii: boolean): string {
+  const scene = projectUi(Stack({ children: widgets }));
+  const rendered = renderScene(scene, {
+    styleEnvironment: { ascii, noColor: true },
+    viewport: { columns: 80, rows: 24 },
+  });
+  if (!rendered.ok) throw new Error(rendered.error.code);
+  return rendered.value.frame.spans.map((span) => span.text).join("");
+}
