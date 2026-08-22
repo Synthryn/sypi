@@ -1,6 +1,5 @@
 import {
   createFacadeInteractionHost,
-  createInputInteractionArtifactSnapshot,
   type InputInteractionHandlerResult,
   type InputInteractionHost,
   type InputInteractionReceipt,
@@ -16,11 +15,10 @@ import { FocusManager, type CommandInvocation } from "@sytui/core";
 import type {
   AccessibilitySnapshot,
   CellFrame,
-  SemanticEvent,
   SemanticSnapshot,
   SceneSnapshot,
 } from "@sytui/spec";
-import { type AppSource, type UIComponent, type UIElement, renderElement } from "@sytui/jsx";
+import { type AppSource, type UIComponent, type UIElement } from "@sytui/jsx";
 import type { TextInputController } from "@sytui/controllers";
 import type {
   ComponentTestError,
@@ -50,18 +48,17 @@ import {
   isAppSource,
   isNodeId,
   isViewport,
-  modifierToCoreModifier,
-  mouseGesture,
   outputFor,
   parseKeyInput,
   pointerInput,
-  semanticFor,
   success,
 } from "./component-renderer-helpers.ts";
+import { prepareComponentRender } from "./component-renderer-commit.ts";
+import { ComponentTestSemanticTrace } from "./component-renderer-semantic.ts";
+import { createUserEvent, userEvent } from "./component-renderer-user-event.ts";
 
 const DEFAULT_VIEWPORT = Object.freeze({ columns: 80, rows: 24 });
 const DEFAULT_ROUTE_GENERATION = "1";
-const MAX_SEMANTIC_TRACE = 4_096;
 
 export class ComponentTestRenderer<State = unknown> {
   readonly #options: ComponentTestRendererOptions;
@@ -81,8 +78,7 @@ export class ComponentTestRenderer<State = unknown> {
   #pendingResizeCallbacks: Promise<ComponentTestError | null>[] = [];
   #disposed = false;
   #constructing = true;
-  #semanticTrace: SemanticEvent[] = [];
-  #semanticSequence = 0n;
+  readonly #semanticTrace = new ComponentTestSemanticTrace();
 
   constructor(input: ComponentTestInput<State>, options: ComponentTestRendererOptions = {}) {
     this.#options = Object.freeze({ ...options });
@@ -590,7 +586,8 @@ export class ComponentTestRenderer<State = unknown> {
     if (!active.ok) return active;
     try {
       const element = this.currentElement();
-      const rendered = renderElement(element, {
+      const prepared = prepareComponentRender({
+        element,
         baseRevision: this.#output === null ? null : this.#revision,
         focusedNodeId:
           this.#revision === 0n && this.#options.focusedNodeId !== undefined
@@ -605,10 +602,9 @@ export class ComponentTestRenderer<State = unknown> {
         unicodeProfile: this.#options.unicodeProfile,
         viewport: this.#viewport,
       });
-      if (!rendered.ok)
-        return this.captureError(operation, "component-test-render-failed", rendered.error);
-      const artifacts = createInputInteractionArtifactSnapshot(rendered.value.result);
-      const published = this.#interaction.replaceArtifacts(artifacts);
+      if (!prepared.ok)
+        return this.captureError(operation, "component-test-render-failed", prepared.error);
+      const published = this.#interaction.replaceArtifacts(prepared.value.artifacts);
       if (!published.ok) {
         return this.captureInteractionError(operation, published.error.code, published.error);
       }
@@ -621,8 +617,8 @@ export class ComponentTestRenderer<State = unknown> {
       this.#revision += 1n;
       this.#dirty = false;
       this.#output = outputFor(
-        rendered.value,
-        this.#semanticTrace,
+        prepared.value.rendered,
+        this.#semanticTrace.snapshot(),
         this.#interaction.snapshot.focusedNodeId,
       );
       this.#syncInputFocus();
@@ -641,61 +637,13 @@ export class ComponentTestRenderer<State = unknown> {
   }
 
   #recordReceipt(receipt: InputInteractionReceipt): void {
-    const event = receipt.event;
-    if (event.type === "key") {
-      this.#appendSemantic({
-        kind: "keyboard",
-        key: event.key,
-        modifiers: event.modifiers.map((modifier) => modifierToCoreModifier(modifier)),
-        sequence: this.nextSemanticSequence(),
-        targetId: (receipt.targetId ?? 0n).toString(10),
-      });
-    } else if (event.type === "mouse") {
-      this.#appendSemantic({
-        column: event.column,
-        gesture: mouseGesture(event),
-        kind: "pointer",
-        row: event.row,
-        sequence: this.nextSemanticSequence(),
-        targetId: (receipt.targetId ?? 0n).toString(10),
-      });
-    }
-    if (receipt.command !== null) {
-      this.#appendSemantic({
-        actionId: (receipt.command.actionId ?? 0n).toString(10),
-        commandId: receipt.command.commandId,
-        inputRoute: receipt.command.inputRoute,
-        kind: "action",
-        outcome: "completed",
-        sequence: this.nextSemanticSequence(),
-        targetId: (receipt.command.targetId ?? receipt.targetId ?? 0n).toString(10),
-      });
-    }
+    this.#semanticTrace.recordReceipt(receipt);
     if (this.#output !== null) {
-      this.#output = Object.freeze({
-        ...this.#output,
-        semantic: semanticFor(
-          this.#output.scene,
-          this.#semanticTrace,
-          this.#interaction.snapshot.focusedNodeId,
-        ),
-        semanticSnapshot: semanticFor(
-          this.#output.scene,
-          this.#semanticTrace,
-          this.#interaction.snapshot.focusedNodeId,
-        ),
-      });
+      this.#output = this.#semanticTrace.applyToOutput(
+        this.#output,
+        this.#interaction.snapshot.focusedNodeId,
+      );
     }
-  }
-
-  #appendSemantic(event: SemanticEvent): void {
-    if (this.#semanticTrace.length >= MAX_SEMANTIC_TRACE) this.#semanticTrace.shift();
-    this.#semanticTrace.push(Object.freeze(event));
-  }
-
-  private nextSemanticSequence(): string {
-    this.#semanticSequence += 1n;
-    return this.#semanticSequence.toString(10);
   }
 
   private requireActive(operation: string): ComponentTestResult<null> {
@@ -821,19 +769,4 @@ export const createTestRenderer = renderComponent;
 export const renderTestComponent = renderComponent;
 export const testRender = renderComponent;
 export const render = renderComponent;
-
-export function createUserEvent(renderer: ComponentTestRenderer): ComponentTestUserEvent {
-  const events: ComponentTestUserEvent = {
-    click: (column: number, row: number, options) => renderer.dispatchClick(column, row, options),
-    flush: () => renderer.flush(),
-    idle: () => renderer.idle(),
-    keyboard: (input) => renderer.dispatchKey(input),
-    paste: (text) => renderer.dispatchPaste(text),
-    pointer: (input) => renderer.dispatchPointer(input),
-    resize: (input, rows) => renderer.dispatchResize(input, rows),
-    text: (text) => renderer.dispatchText(text),
-  };
-  return Object.freeze(events);
-}
-
-export const userEvent = createUserEvent;
+export { createUserEvent, userEvent };
