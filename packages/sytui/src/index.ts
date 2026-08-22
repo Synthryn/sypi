@@ -124,6 +124,8 @@ export interface SytuiAppOptions<State> extends Omit<
  */
 export type SytuiApp<State> = NodeTerminalApp<State, UIElement> & {
   readonly snapshot: TerminalAppSnapshot;
+  /** Last source or facade lifecycle failure observed without an awaiter. */
+  readonly lastError: unknown;
   start(): Promise<TerminalAppSnapshot>;
   run(): Promise<TerminalAppRunReceipt>;
   close(): Promise<NodeHostCloseReport>;
@@ -436,13 +438,32 @@ function exposeLifecycle<State>(assembled: NodeTerminalApp<State, UIElement>): S
     get snapshot(): TerminalAppSnapshot {
       return facade.snapshot;
     },
+    get lastError(): unknown {
+      return facade.lastError;
+    },
     start: (): Promise<TerminalAppSnapshot> => facade.start(),
-    run: (): Promise<TerminalAppRunReceipt> => facade.run(),
+    run: async (): Promise<TerminalAppRunReceipt> => {
+      const receipt = await facade.run();
+      assertFacadeHealthy(facade);
+      return receipt;
+    },
     close: (): Promise<NodeHostCloseReport> => facade.close(),
     invalidate: (): Promise<NodeHostWriteReceipt | null> => facade.invalidate(),
     whenIdle: (): Promise<void> => facade.whenIdle(),
     dispose: (): Promise<NodeHostCloseReport> => facade.close(),
   });
+}
+
+function assertFacadeHealthy(facade: { readonly lastError: unknown }): void {
+  const failure = facade.lastError;
+  if (failure === null) return;
+  if (failure instanceof Error) throw failure;
+  throw new TerminalAppError(
+    "SYTUI_APP_INVALID_STATE",
+    "a facade without an unobserved lifecycle failure",
+    "a non-Error source or facade lifecycle failure",
+    "repair the source lifecycle callback and create a fresh terminal app",
+  );
 }
 
 function removeInterruptHandlers(

@@ -19,6 +19,7 @@ import {
   createApp,
   createSytuiApp,
   createSytuiRenderRoot,
+  runApp,
   runSytuiApp,
   type SytuiAppOptions,
   type SytuiProcessHooks,
@@ -220,6 +221,11 @@ function createGlyphSource(text: string): AppSource<null> {
   };
 }
 
+function renderFailureSource(failed: boolean): UIElement {
+  if (failed) throw new Error("source refresh failed");
+  return <text>before</text>;
+}
+
 function renderConditionalInput(
   state: Readonly<{ readonly open: boolean }>,
   controller: TextInputController,
@@ -304,6 +310,17 @@ async function waitForInput(input: TestInput): Promise<void> {
     await new Promise<void>((resolve) => setImmediate(resolve));
   }
   throw new Error("stdio input listener did not attach");
+}
+
+async function waitForFrames(
+  app: { readonly snapshot: Readonly<{ readonly framesWritten: number }> },
+  expected: number,
+): Promise<void> {
+  for (let attempt = 0; attempt < 32; attempt += 1) {
+    if (app.snapshot.framesWritten >= expected) return;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+  throw new Error(`expected at least ${expected} frames`);
 }
 
 function requireArtifacts<T extends { readonly artifacts?: unknown }>(
@@ -1554,6 +1571,91 @@ describe("sytui public facade", () => {
     await app.close();
   });
 
+  it("repaints source updates while the public run waits for terminal input", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const listeners = new Set<() => void>();
+    let label = "before";
+    const source: AppSource<Readonly<{ readonly label: string }>> = {
+      getSnapshot: () => ({ label }),
+      render: (state) => <text>{state.label}</text>,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      dispose: () => undefined,
+    };
+    const app = createApp({ ...appOptions(input, output), source });
+    const running = app.run();
+
+    await waitForInput(input);
+    await waitForFrames(app, 1);
+    label = "after";
+    for (const listener of listeners) listener();
+    await waitForFrames(app, 2);
+
+    expect(stripAnsiCsi(new TextDecoder().decode(Uint8Array.from(output.bytes)))).toContain(
+      "after",
+    );
+    input.emit("data", Uint8Array.from([0x03]));
+    await expect(running).resolves.toMatchObject({ outcome: "closed" });
+    expect(input.isRaw).toBe(false);
+    expect(input.listenerCount("data")).toBe(0);
+  });
+
+  it("rejects a source refresh failure instead of reporting a quit", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const listeners = new Set<() => void>();
+    let failed = false;
+    const source: AppSource<null> = {
+      getSnapshot: () => null,
+      render: () => renderFailureSource(failed),
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      dispose: () => undefined,
+    };
+    const app = createApp({ ...appOptions(input, output), source });
+    const running = app.run();
+
+    await waitForInput(input);
+    await waitForFrames(app, 1);
+    failed = true;
+    for (const listener of listeners) listener();
+
+    await expect(running).rejects.toMatchObject({ code: "SYTUI_APP_RENDER_FAILURE" });
+    expect(input.isRaw).toBe(false);
+    expect(input.listenerCount("data")).toBe(0);
+  });
+
+  it("reports source disposal failure after restoring terminal ownership", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const disposalError = new Error("source disposal failed");
+    const app = createApp({
+      ...appOptions(input, output),
+      source: {
+        getSnapshot: () => null,
+        render: () => <text>dispose</text>,
+        subscribe: () => () => undefined,
+        dispose: () => {
+          throw disposalError;
+        },
+      },
+    });
+    const running = app.run();
+
+    await waitForInput(input);
+    input.emit("data", Uint8Array.from([0x03]));
+
+    await expect(running).rejects.toBe(disposalError);
+    expect(input.isRaw).toBe(false);
+    expect(input.listenerCount("data")).toBe(0);
+    expect(output.listenerCount("resize")).toBe(0);
+  });
+
   it("passes the live terminal viewport to source renders", async () => {
     const input = new TestInput();
     const output = new TestOutput();
@@ -1621,7 +1723,7 @@ describe("sytui public facade", () => {
   it("closes normally when raw Ctrl-C arrives on the input stream", async () => {
     const input = new TestInput();
     const output = new TestOutput();
-    const running = runSytuiApp(appOptions(input, output));
+    const running = runApp(appOptions(input, output));
 
     await waitForInput(input);
     input.emit("data", Uint8Array.from([0x03]));
