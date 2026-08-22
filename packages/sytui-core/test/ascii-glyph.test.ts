@@ -85,6 +85,22 @@ describe("ASCII theme glyph lowering", () => {
     ]);
   });
 
+  it("resolves UI glyph aliases through the default render theme", () => {
+    const border = requireFrame("────", true, "border");
+    const selection = requireFrame("▸", true, "selection");
+
+    expect(border.spans.map((span) => span.text).join("")).toBe("----");
+    expect(selection.spans.map((span) => span.text).join("")).toBe(">");
+  });
+
+  it("keeps UI glyph aliases unchanged in the Unicode profile", () => {
+    const border = requireFrame("────", false, "border");
+    const selection = requireFrame("▸", false, "selection");
+
+    expect(border.spans.map((span) => span.text).join("")).toBe("────");
+    expect(selection.spans.map((span) => span.text).join("")).toBe("▸");
+  });
+
   it("does not infer authored Unicode as a semantic glyph", () => {
     const frame = requireFrame("────", true);
 

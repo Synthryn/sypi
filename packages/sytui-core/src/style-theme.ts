@@ -40,6 +40,8 @@ export const DEFAULT_THEME: StyleTheme = Object.freeze({
     vertical: Object.freeze({ unicode: "│", ascii: "|" }),
     corner: Object.freeze({ unicode: "└", ascii: "+" }),
     bullet: Object.freeze({ unicode: "•", ascii: "*" }),
+    border: Object.freeze({ unicode: "─", ascii: "-" }),
+    selection: Object.freeze({ unicode: "▸", ascii: ">" }),
   }),
   branches: Object.freeze({
     dark: Object.freeze({
