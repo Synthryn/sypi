@@ -481,4 +481,23 @@ describe("SyTUI terminal session", () => {
     ).rejects.toThrow("SYTUI_SESSION_ROUTE_MISMATCH");
     expect(harness.writeOffsets).toEqual([]);
   });
+
+  it("rejects malformed direct output with a typed session failure", async () => {
+    const harness = createSession();
+    await harness.session.open();
+
+    const malformed = {
+      bytes: Uint8Array.of(1),
+      completeFrame: true,
+      targetFrameId: "frame",
+      transactionId: "transaction",
+    };
+    Reflect.set(malformed, "bytes", "not bytes");
+    await expect(harness.session.send(malformed)).rejects.toMatchObject({
+      code: "SYTUI_SESSION_WRITE_FAILURE",
+      received: "malformed output payload",
+    });
+    expect(harness.writeOffsets).toEqual([]);
+    await harness.session.close();
+  });
 });

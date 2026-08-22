@@ -419,38 +419,55 @@ export function createStdioWriter(output: StdioOutputStream = process.stdout): W
       }
       const remaining = bytes.byteLength - offset;
       if (remaining === 0) return { status: "accepted", acceptedBytes: 0 };
-      const accepted = output.write(bytes.subarray(offset));
+      const drain = waitForDrain(output);
+      let accepted: boolean;
+      try {
+        accepted = output.write(bytes.subarray(offset));
+      } catch (cause: unknown) {
+        drain.cancel();
+        throw cause;
+      }
       if (accepted) return { status: "accepted", acceptedBytes: remaining };
-      return waitForDrain(output).then(() => ({ status: "accepted", acceptedBytes: remaining }));
+      return drain.promise.then(() => ({ status: "accepted", acceptedBytes: remaining }));
     },
   });
 }
 
-function waitForDrain(output: StdioOutputStream): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    let settled = false;
-    const finish = (cause?: unknown): void => {
-      if (settled) return;
-      settled = true;
-      output.removeListener("drain", onDrain);
-      output.removeListener("error", onError);
-      output.removeListener("close", onClose);
-      if (cause === undefined) resolve();
-      else reject(cause);
-    };
-    const onDrain = (): void => {
-      finish();
-    };
-    const onError = (cause: unknown): void => {
-      finish(cause instanceof Error ? cause : new Error("stdio output failed"));
-    };
-    const onClose = (): void => {
-      finish(new Error("stdio output closed before drain"));
-    };
-    output.on("drain", onDrain);
-    output.on("error", onError);
-    output.on("close", onClose);
+interface DrainWait {
+  readonly cancel: () => void;
+  readonly promise: Promise<void>;
+}
+
+function waitForDrain(output: StdioOutputStream): DrainWait {
+  let settled = false;
+  let resolvePromise: (() => void) | undefined;
+  let rejectPromise: ((cause: unknown) => void) | undefined;
+  const onDrain = (): void => {
+    finish();
+  };
+  const onError = (cause: unknown): void => {
+    finish(cause instanceof Error ? cause : new Error("stdio output failed"));
+  };
+  const onClose = (): void => {
+    finish(new Error("stdio output closed before drain"));
+  };
+  const finish = (cause?: unknown): void => {
+    if (settled) return;
+    settled = true;
+    output.removeListener("drain", onDrain);
+    output.removeListener("error", onError);
+    output.removeListener("close", onClose);
+    if (cause === undefined) resolvePromise?.();
+    else rejectPromise?.(cause);
+  };
+  const promise = new Promise<void>((resolve, reject) => {
+    resolvePromise = resolve;
+    rejectPromise = reject;
   });
+  output.on("drain", onDrain);
+  output.on("error", onError);
+  output.on("close", onClose);
+  return Object.freeze({ cancel: finish, promise });
 }
 
 function enabledModes(

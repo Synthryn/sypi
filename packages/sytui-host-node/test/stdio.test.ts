@@ -90,8 +90,11 @@ class FakeOutput extends EventEmitter implements StdioOutputStream {
   write(bytes: Uint8Array): boolean {
     if (this.failWrites) throw new Error("mode disable failed");
     this.writes.push(Uint8Array.from(bytes));
+    if (this.blockWrites && this.emitDrainDuringWrite) this.emit("drain");
     return !this.blockWrites;
   }
+
+  emitDrainDuringWrite = false;
 }
 
 class FakeSignalSource {
@@ -737,5 +740,17 @@ describe("SyTUI stdio terminal boundary", () => {
     output.emit("drain");
     await expect(blocked).resolves.toEqual({ status: "accepted", acceptedBytes: 3 });
     expect(output.writes).toEqual([Uint8Array.from([2, 3]), bytes]);
+  });
+
+  it("settles when stdout emits drain synchronously during a blocked write", async () => {
+    const output = new FakeOutput();
+    output.blockWrites = true;
+    output.emitDrainDuringWrite = true;
+
+    await expect(createStdioWriter(output).write(Uint8Array.of(1, 2, 3), 0)).resolves.toEqual({
+      status: "accepted",
+      acceptedBytes: 3,
+    });
+    expect(output.listenerCount("drain")).toBe(0);
   });
 });

@@ -607,8 +607,16 @@ function validateRouteGeneration(value: string): string {
   return value;
 }
 
-function validateOutput(output: SessionOutput): void {
-  if (output.transactionId.length === 0 || output.targetFrameId.length === 0) {
+function validateOutput(output: unknown): asserts output is SessionOutput {
+  if (!isRecord(output)) {
+    throw malformedOutputError();
+  }
+  if (
+    typeof output.transactionId !== "string" ||
+    typeof output.targetFrameId !== "string" ||
+    output.transactionId.length === 0 ||
+    output.targetFrameId.length === 0
+  ) {
     throw new TerminalSessionError(
       "SYTUI_SESSION_WRITE_FAILURE",
       "bounded transaction and target frame IDs",
@@ -616,6 +624,27 @@ function validateOutput(output: SessionOutput): void {
       "provide non-empty output identities",
     );
   }
+  if (
+    !(output.bytes instanceof Uint8Array) ||
+    typeof output.completeFrame !== "boolean" ||
+    (output.routeGeneration !== undefined && typeof output.routeGeneration !== "string") ||
+    (output.recoveryBytes !== undefined && !(output.recoveryBytes instanceof Uint8Array))
+  ) {
+    throw malformedOutputError();
+  }
+}
+
+function malformedOutputError(): TerminalSessionError {
+  return new TerminalSessionError(
+    "SYTUI_SESSION_WRITE_FAILURE",
+    "a typed terminal output payload",
+    "malformed output payload",
+    "provide output bytes and frame metadata with the declared types",
+  );
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
 }
 
 function hasEvent(events: readonly InputParserEvent[], type: InputParserEvent["type"]): boolean {
