@@ -20,6 +20,11 @@ import { InputInteractionHost, type InputInteractionHostOptions } from "./intera
 
 const DEFAULT_SOURCE_VIEWPORT = Object.freeze({ columns: 80, rows: 24 });
 const EMPTY_STYLE_ENVIRONMENT: Readonly<StyleEnvironment> = Object.freeze({});
+const CLEANUP_SUCCESS = Object.freeze({ kind: "success" as const });
+
+type CleanupOutcome =
+  | Readonly<{ readonly kind: "success" }>
+  | Readonly<{ readonly kind: "failure"; readonly cause: unknown }>;
 
 /** Host-neutral terminal capabilities exposed to source render functions. */
 export interface TerminalAppSourceRenderContext {
@@ -104,7 +109,8 @@ export function createFacadeInteractionHost(
 
 /**
  * Owns the bridge between an application source and a TerminalApp. The source
- * remains owned by the caller; disposing the facade only removes its listener.
+ * remains owned by the caller; facade cleanup removes its listener and invokes
+ * the optional source disposer exactly once.
  */
 export class TerminalAppFacade<State, Root> {
   readonly #app: TerminalApp;
@@ -112,6 +118,8 @@ export class TerminalAppFacade<State, Root> {
   readonly #styleEnvironment: Readonly<StyleEnvironment>;
   #unsubscribe: (() => void) | null;
   #disposed = false;
+  #cleanupOutcome: CleanupOutcome | null = null;
+  #closeOperation: Promise<NodeHostCloseReport> | null = null;
   #lastError: unknown = null;
   #pending = false;
   #scheduled: Promise<NodeHostWriteReceipt | null> | null = null;
@@ -151,27 +159,24 @@ export class TerminalAppFacade<State, Root> {
 
   start(): Promise<TerminalAppSnapshot> {
     this.assertOpen();
-    return this.#app
-      .start()
-      .then(async (snapshot) => {
-        if (!this.#pending || this.#app.snapshot.state !== "active") return snapshot;
-        await this.scheduleRender();
-        return this.#app.snapshot;
-      })
-      .catch((cause: unknown) => {
-        this.dispose();
-        throw cause;
-      });
+    const operation = this.#app.start().then(async (snapshot) => {
+      if (!this.#pending || this.#app.snapshot.state !== "active") return snapshot;
+      await this.scheduleRender();
+      return this.#app.snapshot;
+    });
+    return this.failWithCleanup(operation);
   }
 
   run(): Promise<TerminalAppRunReceipt> {
     this.assertOpen();
-    return this.#app.run().finally(() => this.dispose());
+    return this.completeLifecycle(this.#app.run());
   }
 
   close(): Promise<NodeHostCloseReport> {
-    this.dispose();
-    return this.#app.close();
+    if (this.#closeOperation !== null) return this.#closeOperation;
+    const operation = this.completeLifecycle(this.#app.close());
+    this.#closeOperation = operation;
+    return operation;
   }
 
   /** Mark source state dirty and render once the app is active. */
@@ -182,8 +187,8 @@ export class TerminalAppFacade<State, Root> {
     if (state === "new" || state === "opening") {
       return Promise.resolve(null);
     }
-    if (state !== "active") return this.#app.requestRender();
-    return this.scheduleRender();
+    if (state !== "active") return this.failWithCleanup(this.#app.requestRender());
+    return this.failWithCleanup(this.scheduleRender());
   }
 
   /** Wait for a source-triggered render already queued by the facade. */
@@ -192,20 +197,7 @@ export class TerminalAppFacade<State, Root> {
   }
 
   dispose(): void {
-    if (this.#disposed) return;
-    this.#disposed = true;
-    const unsubscribe = this.#unsubscribe;
-    this.#unsubscribe = null;
-    try {
-      unsubscribe?.();
-    } catch (cause: unknown) {
-      this.#lastError ??= cause;
-    }
-    try {
-      this.#source.dispose?.();
-    } catch (cause: unknown) {
-      this.#lastError ??= cause;
-    }
+    this.cleanupSource();
   }
 
   private sourceChanged(): void {
@@ -232,8 +224,6 @@ export class TerminalAppFacade<State, Root> {
       },
       (cause: unknown) => {
         this.#scheduled = null;
-        this.#lastError = cause;
-        this.dispose();
         throw cause;
       },
     );
@@ -242,9 +232,61 @@ export class TerminalAppFacade<State, Root> {
   }
 
   private scheduleAutomatically(): void {
-    void this.scheduleRender().catch((cause: unknown) => {
+    void this.failWithCleanup(this.scheduleRender()).catch((cause: unknown) => {
       this.#lastError = cause;
     });
+  }
+
+  private failWithCleanup<Value>(operation: Promise<Value>): Promise<Value> {
+    return operation.catch((cause: unknown) => {
+      throw this.combineWithCleanup(cause);
+    });
+  }
+
+  private completeLifecycle<Value>(operation: Promise<Value>): Promise<Value> {
+    return operation.then(
+      (value) => {
+        const cleanup = this.cleanupSource();
+        if (cleanup.kind === "failure") throw cleanup.cause;
+        return value;
+      },
+      (cause: unknown) => {
+        throw this.combineWithCleanup(cause);
+      },
+    );
+  }
+
+  private combineWithCleanup(cause: unknown): unknown {
+    const cleanup = this.cleanupSource();
+    if (cleanup.kind === "success") return cause;
+    const combined = new AggregateError(
+      [cause, cleanup.cause],
+      "SyTUI terminal app and source cleanup failed",
+    );
+    return combined;
+  }
+
+  private cleanupSource(): CleanupOutcome {
+    if (this.#disposed) return this.#cleanupOutcome ?? CLEANUP_SUCCESS;
+    this.#disposed = true;
+    const failures: unknown[] = [];
+    const unsubscribe = this.#unsubscribe;
+    this.#unsubscribe = null;
+    try {
+      unsubscribe?.();
+    } catch (cause: unknown) {
+      failures.push(cause);
+    }
+    try {
+      this.#source.dispose?.();
+    } catch (cause: unknown) {
+      failures.push(cause);
+    }
+    this.#cleanupOutcome = sourceCleanupFailure(failures);
+    if (this.#cleanupOutcome.kind === "failure") {
+      this.#lastError ??= this.#cleanupOutcome.cause;
+    }
+    return this.#cleanupOutcome;
   }
 
   private assertOpen(): void {
@@ -353,4 +395,15 @@ export async function runApp<State, Root>(
   options: TerminalAppFacadeOptions<State, Root>,
 ): Promise<TerminalAppRunReceipt> {
   return createApp(options).run();
+}
+
+function sourceCleanupFailure(failures: readonly unknown[]): CleanupOutcome {
+  if (failures.length === 0) return CLEANUP_SUCCESS;
+  if (failures.length === 1) {
+    return Object.freeze({ cause: failures[0], kind: "failure" as const });
+  }
+  return Object.freeze({
+    cause: new AggregateError(failures, "SyTUI source cleanup failed"),
+    kind: "failure" as const,
+  });
 }

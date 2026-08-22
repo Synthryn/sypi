@@ -1656,6 +1656,52 @@ describe("sytui public facade", () => {
     expect(output.listenerCount("resize")).toBe(0);
   });
 
+  it("surfaces source cleanup from an awaited public close", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const disposalError = new Error("source close cleanup failed");
+    const app = createApp({
+      ...appOptions(input, output),
+      source: {
+        getSnapshot: () => null,
+        render: () => <text>close</text>,
+        subscribe: () => () => undefined,
+        dispose: () => {
+          throw disposalError;
+        },
+      },
+    });
+
+    await app.start();
+    await expect(app.close()).rejects.toBe(disposalError);
+    expect(input.isRaw).toBe(false);
+    expect(input.listenerCount("data")).toBe(0);
+    expect(output.listenerCount("resize")).toBe(0);
+  });
+
+  it("surfaces source cleanup from an awaited public dispose", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const disposalError = new Error("source dispose cleanup failed");
+    const app = createApp({
+      ...appOptions(input, output),
+      source: {
+        getSnapshot: () => null,
+        render: () => <text>dispose</text>,
+        subscribe: () => () => undefined,
+        dispose: () => {
+          throw disposalError;
+        },
+      },
+    });
+
+    await app.start();
+    await expect(app.dispose()).rejects.toBe(disposalError);
+    expect(input.isRaw).toBe(false);
+    expect(input.listenerCount("data")).toBe(0);
+    expect(output.listenerCount("resize")).toBe(0);
+  });
+
   it("passes the live terminal viewport to source renders", async () => {
     const input = new TestInput();
     const output = new TestOutput();

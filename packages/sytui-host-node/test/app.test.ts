@@ -138,6 +138,17 @@ function frame(frameId: string, text: string): CellFrame {
   return result.value;
 }
 
+function expectCombinedFailure(
+  failure: unknown,
+  primary: Readonly<Record<string, unknown>>,
+  cleanup: unknown,
+): void {
+  expect(failure).toBeInstanceOf(AggregateError);
+  if (!(failure instanceof AggregateError)) throw new Error("expected combined lifecycle failure");
+  expect(failure.errors[0]).toMatchObject(primary);
+  expect(failure.errors).toContain(cleanup);
+}
+
 function interactionArtifacts(column: number, revision: bigint): InputInteractionArtifactSnapshot {
   const accessibility = createAccessibilitySnapshot({
     sessionGeneration: 1n,
@@ -885,6 +896,80 @@ describe("SyTUI terminal app runner", () => {
     expect(fixtureState.closeCalls).toHaveLength(1);
   });
 
+  it("surfaces subscription cleanup after awaited host restoration", async () => {
+    const fixtureState = fixture();
+    const order: string[] = [];
+    const unsubscribeFailure = new Error("source unsubscribe failed");
+    const originalClose = fixtureState.host.close.bind(fixtureState.host);
+    const source: TerminalAppSource<string, string> = {
+      getSnapshot: () => "ready",
+      render: (state) => state,
+      subscribe: () => () => {
+        order.push("unsubscribe");
+        throw unsubscribeFailure;
+      },
+      dispose: () => {
+        order.push("dispose");
+      },
+    };
+    vi.spyOn(fixtureState.host, "close").mockImplementation(async () => {
+      order.push("host-close");
+      const report = await originalClose();
+      order.push("host-restored");
+      return report;
+    });
+    const app = createApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      source,
+      renderRoot: (root) => frame("1", root.padEnd(4)),
+    });
+
+    await app.start();
+    const failure = await app.close().then(
+      () => new Error("expected close failure"),
+      (cause: unknown) => cause,
+    );
+
+    expect(failure).toBe(unsubscribeFailure);
+    expect(order).toEqual(["host-close", "host-restored", "unsubscribe", "dispose"]);
+    expect(fixtureState.host.snapshot.state).toBe("closed");
+  });
+
+  it("combines host close and source cleanup failures", async () => {
+    const fixtureState = fixture();
+    const hostFailure = new Error("host close failed");
+    const cleanupFailure = new Error("source disposal failed");
+    const source: TerminalAppSource<string, string> = {
+      getSnapshot: () => "ready",
+      render: (state) => state,
+      subscribe: () => () => undefined,
+      dispose: () => {
+        throw cleanupFailure;
+      },
+    };
+    vi.spyOn(fixtureState.host, "close").mockRejectedValue(hostFailure);
+    const app = createApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      source,
+      renderRoot: (root) => frame("1", root.padEnd(4)),
+    });
+
+    await app.start();
+    const failure = await app.close().then(
+      () => new Error("expected close failure"),
+      (cause: unknown) => cause,
+    );
+
+    expect(failure).toBeInstanceOf(AggregateError);
+    expectCombinedFailure(failure, { message: "host close failed" }, cleanupFailure);
+  });
+
   it("preserves a render failure when source disposal also fails", async () => {
     const fixtureState = fixture();
     const cleanupFailure = new Error("source disposal failed");
@@ -907,10 +992,15 @@ describe("SyTUI terminal app runner", () => {
       },
     });
 
-    await expect(app.start()).rejects.toMatchObject({
-      code: "SYTUI_APP_RENDER_FAILURE",
-      received: "initial render failed",
-    });
+    const failure = await app.start().then(
+      () => new Error("expected start failure"),
+      (cause: unknown) => cause,
+    );
+    expectCombinedFailure(
+      failure,
+      { code: "SYTUI_APP_RENDER_FAILURE", received: "initial render failed" },
+      cleanupFailure,
+    );
     expect(app.lastError).toBe(cleanupFailure);
     expect(fixtureState.closeCalls).toHaveLength(1);
   });
@@ -1760,10 +1850,15 @@ describe("SyTUI terminal app runner", () => {
       },
     });
 
-    await expect(app.start()).rejects.toMatchObject({
-      code: "SYTUI_APP_RENDER_FAILURE",
-      received: "initial render failed",
-    });
+    const failure = await app.start().then(
+      () => new Error("expected start failure"),
+      (cause: unknown) => cause,
+    );
+    expectCombinedFailure(
+      failure,
+      { code: "SYTUI_APP_RENDER_FAILURE", received: "initial render failed" },
+      cleanupFailure,
+    );
     expect(app.lastError).toBe(cleanupFailure);
     expect(listeners).toHaveLength(0);
     expect(fixtureState.closeCalls).toHaveLength(1);
