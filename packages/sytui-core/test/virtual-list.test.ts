@@ -116,6 +116,39 @@ describe("SyTUI framework-owned virtual list", () => {
     expect(scrolled.revision).toBe(first.revision + 1n);
   });
 
+  it("reuses cached source results while scrolling through adjacent windows", () => {
+    const calls = { getItem: 0, getKey: 0 };
+    const list = new VirtualList<string>({
+      source: {
+        count: 100,
+        getKey: (index) => {
+          calls.getKey += 1;
+          return `row-${index}`;
+        },
+        getItem: (index) => {
+          calls.getItem += 1;
+          return `item-${index}`;
+        },
+      },
+      viewport: { columns: 40, rows: 4 },
+      overscan: 1,
+    });
+
+    requireValue(list.materialize());
+    expect(calls).toEqual({ getItem: 5, getKey: 5 });
+
+    const firstScroll = requireValue(list.scrollTo(1));
+    expect(firstScroll.rows.map((row) => row.index)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(calls).toEqual({ getItem: 6, getKey: 6 });
+
+    const secondScroll = requireValue(list.scrollTo(2));
+    expect(secondScroll.rows.map((row) => row.index)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(calls).toEqual({ getItem: 7, getKey: 7 });
+
+    requireValue(list.invalidate());
+    expect(calls).toEqual({ getItem: 13, getKey: 13 });
+  });
+
   it("invalidates rows and clamps the anchor when data or viewport changes", () => {
     const list = new VirtualList<string>({
       source: source(100),

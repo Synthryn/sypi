@@ -27,8 +27,8 @@ export interface VirtualListViewport {
 }
 
 /**
- * A lazy, keyed source. The virtualizer calls these functions only for the
- * materialized range; callers must keep keys unique for the whole source.
+ * A lazy, keyed source. The virtualizer calls these functions only for uncached
+ * rows in the materialized range; callers must keep keys unique for the whole source.
  */
 export interface VirtualListDataSource<Item> {
   readonly count: number;
@@ -107,7 +107,7 @@ export class VirtualList<Item> {
   #revision = 1n;
   #invalidationEpoch = 0n;
   #invalidationReason: VirtualListInvalidationReason = "initial";
-  #cache = new Map<string, VirtualListRow<Item>>();
+  #cache = new Map<number, VirtualListRow<Item>>();
   #window: VirtualListWindow<Item> | undefined;
 
   constructor(options: VirtualListOptions<Item>) {
@@ -230,7 +230,7 @@ export class VirtualList<Item> {
       "virtual list invalidation epoch",
     );
     this.#invalidationReason = reason;
-    if (reason !== "scroll") this.#cache = new Map<string, VirtualListRow<Item>>();
+    if (reason !== "scroll") this.#cache = new Map<number, VirtualListRow<Item>>();
     this.#window = undefined;
   }
 
@@ -241,30 +241,29 @@ export class VirtualList<Item> {
     const start = Math.max(0, visibleStart - this.#overscan);
     const end = Math.min(this.#count, visibleEnd + this.#overscan);
     const rows: VirtualListRow<Item>[] = [];
-    const nextCache = new Map<string, VirtualListRow<Item>>();
+    const nextCache = new Map<number, VirtualListRow<Item>>();
     const seenKeys = new Set<string>();
 
     for (let index = start; index < end; index += 1) {
-      const key = this.#source.getKey(index);
+      const previous = this.#cache.get(index);
+      const key = previous?.key ?? this.#source.getKey(index);
       validateKey(key, index);
       if (seenKeys.has(key)) {
         throw new VirtualListInputError(`duplicate key in materialized range at index ${index}`);
       }
       seenKeys.add(key);
 
-      const previous = this.#cache.get(key);
       const row =
-        previous?.index === index
-          ? previous
-          : Object.freeze({
-              index,
-              key,
-              item: this.#source.getItem(index),
-              offset: checkedProduct(index, this.#rowHeight, "row offset"),
-              height: this.#rowHeight,
-            });
+        previous ??
+        Object.freeze({
+          index,
+          key,
+          item: this.#source.getItem(index),
+          offset: checkedProduct(index, this.#rowHeight, "row offset"),
+          height: this.#rowHeight,
+        });
       rows.push(row);
-      nextCache.set(key, row);
+      nextCache.set(index, row);
     }
 
     const totalRows = checkedProduct(this.#count, this.#rowHeight, "total row extent");
