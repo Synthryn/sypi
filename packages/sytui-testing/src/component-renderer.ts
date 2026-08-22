@@ -77,6 +77,7 @@ export class ComponentTestRenderer<State = unknown> {
   #viewport: ComponentTestViewport;
   #dirty = false;
   #scheduled: Promise<void> | null = null;
+  #dispatchTail: Promise<void> = Promise.resolve();
   #pendingResizeCallbacks: Promise<ComponentTestError | null>[] = [];
   #disposed = false;
   #constructing = true;
@@ -205,11 +206,17 @@ export class ComponentTestRenderer<State = unknown> {
   }
 
   async flush(): Promise<ComponentTestResult<ComponentTestOutput>> {
+    return this.#flushNow();
+  }
+
+  async #flushNow(): Promise<ComponentTestResult<ComponentTestOutput>> {
     const active = this.requireActive("render.flush");
     if (!active.ok) return active;
     const resizeError = await this.#waitForResizeCallbacks();
     if (resizeError !== null) return failure(resizeError);
     await this.#waitForScheduled();
+    const settled = this.requireActive("render.flush");
+    if (!settled.ok) return settled;
     if (this.#dirty) {
       const rendered = this.#commitRender("render.flush");
       if (!rendered.ok) return rendered;
@@ -220,11 +227,17 @@ export class ComponentTestRenderer<State = unknown> {
   }
 
   async idle(): Promise<ComponentTestResult<null>> {
+    return this.#idleNow();
+  }
+
+  async #idleNow(): Promise<ComponentTestResult<null>> {
     const active = this.requireActive("render.idle");
     if (!active.ok) return active;
     const resizeError = await this.#waitForResizeCallbacks();
     if (resizeError !== null) return failure(resizeError);
     await this.#waitForScheduled();
+    const settled = this.requireActive("render.idle");
+    if (!settled.ok) return settled;
     if (this.#dirty) {
       const rendered = this.#commitRender("render.idle");
       if (!rendered.ok) return rendered;
@@ -260,6 +273,27 @@ export class ComponentTestRenderer<State = unknown> {
   }
 
   async dispatch(event: InputParserEvent): Promise<ComponentTestResult<InputInteractionReceipt>> {
+    const queued = this.#dispatchTail.then(() => this.#dispatchNow(event));
+    this.#dispatchTail = queued.then(
+      () => undefined,
+      () => undefined,
+    );
+    return queued;
+  }
+
+  async #dispatchNow(
+    event: InputParserEvent,
+  ): Promise<ComponentTestResult<InputInteractionReceipt>> {
+    try {
+      return await this.#dispatchNowUnsafe(event);
+    } catch (cause: unknown) {
+      return this.captureInteractionError("user.dispatch", causeCode(cause), cause);
+    }
+  }
+
+  async #dispatchNowUnsafe(
+    event: InputParserEvent,
+  ): Promise<ComponentTestResult<InputInteractionReceipt>> {
     const active = this.requireActive("user.dispatch");
     if (!active.ok) return active;
     const result = await this.#interaction.dispatchAsync(event);
@@ -270,7 +304,7 @@ export class ComponentTestRenderer<State = unknown> {
     if (resizeError !== null) return failure(resizeError);
     this.#recordReceipt(result.value);
     this.#syncInputFocus();
-    const flushed = await this.flush();
+    const flushed = await this.#flushNow();
     if (!flushed.ok) return flushed;
     return success(result.value);
   }
@@ -524,7 +558,7 @@ export class ComponentTestRenderer<State = unknown> {
   }
 
   #markDirty(): void {
-    if (this.#disposed) return;
+    if (this.#disposed || this.#status !== "active") return;
     this.#dirty = true;
     if (this.#scheduled !== null) return;
     this.#scheduled = Promise.resolve().then(() => {
@@ -666,6 +700,7 @@ export class ComponentTestRenderer<State = unknown> {
 
   private requireActive(operation: string): ComponentTestResult<null> {
     if (!this.#disposed && this.#status === "active") return success(null);
+    if (this.#status === "failed" && this.#error !== null) return failure(this.#error);
     return failure(
       inputError(
         operation,
@@ -712,7 +747,9 @@ export class ComponentTestRenderer<State = unknown> {
   }
 
   #captureFailure(error: ComponentTestError): void {
+    if (this.#disposed) return;
     this.#error = error;
+    this.#dirty = false;
     if (this.#status !== "disposed") this.#status = "failed";
   }
 
@@ -729,6 +766,9 @@ export class ComponentTestRenderer<State = unknown> {
   }
 
   #disposeConstructionResources(): void {
+    this.#disposed = true;
+    this.#status = "disposed";
+    this.#dirty = false;
     const causes = this.#disposeSubscriptions();
     try {
       this.#source?.dispose();

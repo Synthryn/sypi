@@ -86,8 +86,26 @@ resolve from the consumer rather than workspace links or repository `dist`.
 through the canonical SyTUI scene and frame pipeline. Its output includes
 semantic, accessibility, frame, and interaction projections; `renderer.user`
 provides deterministic keyboard, text, paste, pointer, resize, flush, and idle
-events. `renderer.screen` exposes the current visible `text`, `captureText`,
+events. Each input method returns a promise and waits for its callback and
+scheduled render to settle; concurrent input calls run in submission order.
+`resize` accepts either `{ columns, rows }` or `(columns, rows)`, and a resize
+callback is awaited before the new frame is returned. `flush` returns the latest
+output after pending work; `idle` settles the same work without returning an
+output. `renderer.screen` exposes the current visible `text`, `captureText`,
 `queryByText`, and accessibility-backed `getByRole` helpers. `waitFor` and
 `waitForText` retry only within a bounded microtask budget, so tests never sleep
 or depend on a wall clock. Call `dispose` when the test ends; repeated disposal
-is safe.
+is safe, including while an input callback is pending.
+
+```ts
+const renderer = testRender(MyComponent, { viewport: { columns: 80, rows: 24 } });
+await renderer.user.keyboard("Enter");
+await renderer.user.text("draft");
+await renderer.user.paste("clipboard");
+await renderer.user.pointer({ action: "press", column: 2, row: 1 });
+await renderer.user.resize(100, 30);
+await renderer.user.flush();
+await renderer.user.idle();
+renderer.dispose();
+renderer.dispose(); // safe and idempotent
+```
