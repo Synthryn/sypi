@@ -15,3 +15,22 @@ Node must resolve Solid's reactive client condition, for example with
 condition with a typed remedy instead of accepting a mount whose updates cannot
 commit. This condition selects Solid's reactive runtime; it does not add a DOM
 or transfer terminal ownership to the adapter.
+
+## Support boundary
+
+This adapter is **experimental and deferred from the stable v1 family**. The
+current evidence is a private conformance surface, not a publication promise:
+
+| Surface | Current status | Evidence |
+| --- | --- | --- |
+| Scene, semantic, CellFrame, and interaction artifacts | Experimental | `test/conformance.test.ts`, `test/adapter.test.ts` |
+| Signals, effects, cleanup, update failure, and redacted errors | Experimental | `test/adapter-boundaries.test.ts` |
+| Theme, input selection, focus, and viewport forwarding | Experimental | `test/conformance.test.ts` |
+| Terminal bytes, terminal modes, and physical input ownership | Deferred | Owned by `@sytui/host-node`, not this adapter |
+| Public package and stable compatibility promise | Deferred | Package remains private `0.0.0` |
+
+The conformance vector compares every adapter-owned artifact with the
+canonical core renderer while exercising a custom glyph, a grapheme-aware
+input cursor, semantic focus, and a keyboard/pointer binding. Promotion
+requires that vector, clean packed consumers, the declared terminal matrix,
+and performance and dogfood gates remain green together.
