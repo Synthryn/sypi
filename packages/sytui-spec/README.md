@@ -11,7 +11,7 @@ Unknown critical features refuse with a stable code and remedy; unavailable
 optional features remain explicit. Stale capability observations become typed
 unknown evidence tied to their route generation.
 
-The `sytui.core:0.2` boundary has seven closed JSON Schema 2020-12 documents
+The `sytui.core:0.3` boundary has seven closed JSON Schema 2020-12 documents
 and explicit entrypoints for scene, semantic, cell, terminal, capability,
 accessibility, extension, scenario, trace, and benchmark records. Every object
 schema denies additional properties. Abstract 64-bit values use bounded
@@ -24,7 +24,38 @@ Both validate the complete candidate before producing RFC 8785 bytes or a
 SHA-256 hash. Rejected candidates are never mutated.
 
 The structural schema catalog and canonical vectors are immutable artifacts
-under `spec/sytui`. Revision `0.2` binds the first concrete schema documents;
-the exact `0.1` manifest and both trusted-ledger entries remain available for
+under `spec/sytui`. Revision `0.3` binds the current core manifest; the exact
+`0.1` and `0.2` manifests and all trusted-ledger entries remain available for
 audit and refusal checks. This package does not infer a contract revision from
 a package version, adapter, profile, or observed terminal capability.
+
+## Public entrypoint
+
+Consumers import the framework-neutral contract from `@sytui/spec`:
+
+```ts
+import { getContractSchemaDocument, SYTUI_CORE_REVISION } from "@sytui/spec";
+
+const sceneSchema = getContractSchemaDocument("SceneSnapshot");
+console.log(SYTUI_CORE_REVISION, sceneSchema.$schema);
+```
+
+The package is currently private while extraction is prepared, but its packed
+surface is already self-contained. Build it, create a temporary consumer, and
+install the generated tarball without a registry or network dependency:
+
+```sh
+npm --prefix packages/sytui-spec run build
+tmpdir=$(mktemp -d)
+tarball=$(npm_config_cache="$tmpdir/cache" npm --prefix packages/sytui-spec pack --json --pack-destination "$tmpdir" \
+  | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s)[0].filename))')
+npm_config_cache="$tmpdir/cache" npm install --offline --ignore-scripts --no-audit --no-fund \
+  --prefix "$tmpdir/consumer" "$tmpdir/$tarball"
+(cd "$tmpdir/consumer" && node --input-type=module -e \
+  'import { SYTUI_CORE_REVISION } from "@sytui/spec"; console.log(SYTUI_CORE_REVISION)')
+rm -rf "$tmpdir"
+```
+
+The package test runs the same packed-consumer proof with an isolated npm
+cache. It verifies that the exported revision and schema document resolve from
+the tarball rather than the repository workspace.
