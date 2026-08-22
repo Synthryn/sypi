@@ -155,14 +155,14 @@ export interface TerminalAppCreator {
 export function assembleNodeTerminalApp<State, Root>(
   options: NodeTerminalAppFactoryOptions<State, Root>,
   createTerminalApp: TerminalAppCreator,
+  environment: NodeTerminalEnvironment,
 ): NodeTerminalApp<State, Root> {
   const advanced = options.advanced;
   if (advanced !== undefined) {
-    return assembleAdvancedTerminalApp(options, advanced, createTerminalApp);
+    return assembleAdvancedTerminalApp(options, advanced, createTerminalApp, environment);
   }
 
   rejectLegacyAssemblyOverrides(options);
-  const environment = environmentInput(options);
   const selection = selectPlatformProfile(environment);
   const route = createPlatformRouteEvidence(selection);
   const rawMode = selection.rawMode && isEnabledOverride(options.rawMode);
@@ -213,11 +213,11 @@ export function assembleNodeTerminalApp<State, Root>(
     options.interaction ??
     createInteraction(
       options.interactionOptions,
-      terminalViewport(options.output ?? process.stdout),
+      terminalViewport(options.output),
       route.routeGeneration,
     );
   const app = createTerminalApp({
-    environment: options.environment,
+    environment,
     host,
     interaction,
     profile: resolveProfile(options.profile, selection),
@@ -245,6 +245,7 @@ function assembleAdvancedTerminalApp<State, Root>(
   options: NodeTerminalAppFactoryOptions<State, Root>,
   advanced: NodeTerminalAppAdvancedAssembly,
   createTerminalApp: TerminalAppCreator,
+  environment: NodeTerminalEnvironment,
 ): NodeTerminalApp<State, Root> {
   if (!isRecord(advanced)) {
     throw factoryError("a complete advanced terminal assembly", "an invalid assembly value");
@@ -263,7 +264,7 @@ function assembleAdvancedTerminalApp<State, Root>(
     teardown: advanced.teardown,
   });
   const app = createTerminalApp({
-    environment: undefined,
+    environment,
     host,
     interaction,
     profile: advanced.profile,
@@ -285,61 +286,6 @@ function assembleAdvancedTerminalApp<State, Root>(
     stdio: advanced.stdio,
     writer: advanced.writer,
   });
-}
-
-function environmentInput<State, Root>(
-  options: NodeTerminalAppFactoryOptions<State, Root>,
-): Readonly<{
-  readonly conptyBuild?: ConptyBuildConfiguration;
-  readonly inputIsTTY: boolean;
-  readonly noColor?: boolean;
-  readonly outputIsTTY: boolean;
-  readonly platform: string;
-  readonly rawModeAvailable: boolean;
-  readonly term?: string;
-}> {
-  const input = options.input ?? process.stdin;
-  const output = options.output ?? process.stdout;
-  const environment = options.environment ?? {};
-  const ambient = readAmbientEnvironment();
-  const outputIsTTY = environment.outputIsTTY ?? output.isTTY === true;
-  return {
-    ...(environment.conptyBuild === undefined ? {} : { conptyBuild: environment.conptyBuild }),
-    inputIsTTY: environment.inputIsTTY ?? input.isTTY === true,
-    noColor: environment.noColor ?? ambient.noColor,
-    outputIsTTY,
-    platform: environment.platform ?? process.platform,
-    rawModeAvailable: environment.rawModeAvailable ?? typeof input.setRawMode === "function",
-    ...(environment.term === undefined && ambient.term === undefined
-      ? {}
-      : { term: environment.term ?? ambient.term }),
-  };
-}
-
-function readAmbientEnvironment(): Readonly<{ readonly noColor: boolean; readonly term?: string }> {
-  const environment = process.env;
-  const noColorValue = readOwnEnvironmentValue(environment, "NO_COLOR");
-  // NO_COLOR is opt-in only when its value is non-empty. An empty export is
-  // commonly produced by shell configuration and must not unexpectedly turn
-  // an interactive color profile into monochrome output.
-  const noColor = typeof noColorValue === "string" && noColorValue.length > 0;
-  const term = readOwnEnvironmentValue(environment, "TERM");
-  return Object.freeze({
-    noColor,
-    ...(typeof term === "string" ? { term } : {}),
-  });
-}
-
-function readOwnEnvironmentValue(
-  environment: NodeJS.ProcessEnv,
-  key: "NO_COLOR" | "TERM",
-): unknown {
-  try {
-    const descriptor = Object.getOwnPropertyDescriptor(environment, key);
-    return descriptor !== undefined && "value" in descriptor ? descriptor.value : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 function isEnabledOverride(value: unknown): boolean {
@@ -419,11 +365,11 @@ function createInteraction(
 }
 
 function terminalViewport(
-  output: StdioOutputStream,
+  output: StdioOutputStream | undefined,
 ): Readonly<{ readonly columns: number; readonly rows: number }> {
   return Object.freeze({
-    columns: positiveDimension(output.columns) ?? 80,
-    rows: positiveDimension(output.rows) ?? 24,
+    columns: positiveDimension(output?.columns) ?? 80,
+    rows: positiveDimension(output?.rows) ?? 24,
   });
 }
 

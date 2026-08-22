@@ -280,11 +280,10 @@ function resolveStyleEnvironment<State, Root>(
   options: TerminalAppFacadeOptions<State, Root>,
 ): Readonly<StyleEnvironment> {
   const hostEnvironment = options.environment ?? {};
-  const inputIsTTY = hostEnvironment.inputIsTTY ?? readTTY(Reflect.get(options, "input"), "stdin");
-  const outputIsTTY =
-    hostEnvironment.outputIsTTY ?? readTTY(Reflect.get(options, "output"), "stdout");
-  const term = hostEnvironment.term ?? readAmbientTerm();
-  const ambientNoColor = hostEnvironment.noColor ?? readAmbientNoColor();
+  const inputIsTTY = hostEnvironment.inputIsTTY ?? false;
+  const outputIsTTY = hostEnvironment.outputIsTTY ?? false;
+  const term = hostEnvironment.term;
+  const ambientNoColor = hostEnvironment.noColor ?? false;
   const interactive = inputIsTTY && outputIsTTY && term !== "dumb";
   const defaults: StyleEnvironment = Object.freeze({
     ascii: ambientNoColor || !outputIsTTY || term === "dumb",
@@ -301,33 +300,6 @@ function resolveStyleEnvironment<State, Root>(
     merged.colorDepth = "monochrome";
   }
   return Object.freeze(merged);
-}
-
-function readTTY(value: unknown, stream: "stdin" | "stdout"): boolean {
-  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
-    const descriptor = Object.getOwnPropertyDescriptor(value, "isTTY");
-    if (typeof descriptor?.value === "boolean") return descriptor.value;
-  }
-  const ambient = stream === "stdin" ? process.stdin : process.stdout;
-  return ambient.isTTY ?? false;
-}
-
-function readAmbientTerm(): string | undefined {
-  const descriptor = readEnvironmentDescriptor("TERM");
-  return typeof descriptor === "string" ? descriptor : undefined;
-}
-
-function readAmbientNoColor(): boolean {
-  return readEnvironmentDescriptor("NO_COLOR") !== undefined;
-}
-
-function readEnvironmentDescriptor(key: "NO_COLOR" | "TERM"): unknown {
-  try {
-    const descriptor = Object.getOwnPropertyDescriptor(process.env, key);
-    return descriptor !== undefined && "value" in descriptor ? descriptor.value : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 function termColorDepth(term: string | undefined): "ansi16" | "ansi256" | "truecolor" {

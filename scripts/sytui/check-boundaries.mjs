@@ -33,8 +33,8 @@ export function discoverPackageDirectories(directory = packageRoot) {
     .toSorted();
 }
 
-function add(file, line, rule, message, remedy) {
-  findings.push({ file: relative(root, file), line, rule, message, remedy });
+function add(file, line, rule, message, remedy, target = findings) {
+  target.push({ file: relative(root, file), line, rule, message, remedy });
 }
 function readJson(file) {
   try {
@@ -63,9 +63,9 @@ function walk(directory) {
   return files;
 }
 const SIBLING_IMPORT =
-  /\b(?:export|from|import|require)\s*(?:\(\s*)?["'](@sytui\/[a-z0-9-]+)(?:\/[^"']*)?["']/gu;
+  /\b(?:export|from|import|require)\s*(?:\(\s*)?["']((?:@sytui\/[a-z0-9-]+|sytui))(?:\/[^"']*)?["']/gu;
 
-function checkImports(directory, manifest) {
+export function checkImports(directory, manifest, target = findings) {
   const declared = new Set([
     ...Object.keys(manifest.dependencies ?? {}),
     ...Object.keys(manifest.devDependencies ?? {}),
@@ -74,9 +74,21 @@ function checkImports(directory, manifest) {
   for (const sourceRoot of ["src", "test", "scripts"]) {
     for (const file of walk(join(directory, sourceRoot))) {
       const source = readFileSync(file, "utf8");
+      const smokeTest = relative(directory, file) === join("test", "public-import.test.mjs");
       for (const match of source.matchAll(SIBLING_IMPORT)) {
         const dependency = match[1];
-        if (dependency === manifest.name) continue;
+        if (dependency === manifest.name) {
+          if (!smokeTest)
+            add(
+              file,
+              source.slice(0, match.index).split("\n").length,
+              "SYTUI-SELF-IMPORT",
+              "same-package imports are reserved for compiled public-import smoke tests",
+              "move the import to test/public-import.test.mjs",
+              target,
+            );
+          continue;
+        }
         if (!declared.has(dependency)) {
           add(
             file,
@@ -84,6 +96,7 @@ function checkImports(directory, manifest) {
             "SYTUI-IMPORT",
             `imports ${dependency} without a declared package dependency`,
             "declare the exact 0.0.0 sibling edge in dependencies, devDependencies, or peerDependencies",
+            target,
           );
         }
       }

@@ -2,12 +2,13 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
 import {
   canonicalPackageName,
+  checkImports,
   discoverPackageDirectories,
   PACKAGE_GRAPH,
 } from "./check-boundaries.mjs";
@@ -52,4 +53,29 @@ void test("reports every closed package boundary", () => {
 void test("does not invent a scoped name for the public facade", () => {
   assert.notEqual(canonicalPackageName("sytui"), "@sytui/sytui");
   assert.equal(canonicalPackageName("sytui-jsx"), "@sytui/jsx");
+});
+
+void test("only permits self imports in compiled public-import smoke tests", () => {
+  const directory = mkdtempSync(join(root, "sytui-self-import-test-"));
+  const manifest = { name: "@sytui/fixture" };
+  try {
+    mkdirSync(join(directory, "src"));
+    writeFileSync(join(directory, "src/index.ts"), 'import { value } from "@sytui/fixture";\n');
+    const sourceFindings = [];
+    checkImports(directory, manifest, sourceFindings);
+    assert.equal(sourceFindings.length, 1);
+    assert.equal(sourceFindings[0].rule, "SYTUI-SELF-IMPORT");
+
+    rmSync(join(directory, "src"), { recursive: true });
+    mkdirSync(join(directory, "test"));
+    writeFileSync(
+      join(directory, "test/public-import.test.mjs"),
+      'await import("@sytui/fixture");\n',
+    );
+    const smokeFindings = [];
+    checkImports(directory, manifest, smokeFindings);
+    assert.deepEqual(smokeFindings, []);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

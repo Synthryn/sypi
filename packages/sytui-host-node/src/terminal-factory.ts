@@ -5,13 +5,20 @@ import {
   type TerminalAppOptions,
   type TerminalAppRunReceipt,
 } from "./app.ts";
-import { createApp, runApp, type TerminalAppFacade } from "./facade.ts";
+import {
+  createApp,
+  type TerminalAppFacade,
+  type TerminalAppFacadeOptions,
+  type TerminalAppHostEnvironment,
+} from "./facade.ts";
 import {
   assembleNodeTerminalApp,
   type NodeTerminalApp,
   type NodeTerminalAppFactoryOptions,
+  type NodeTerminalEnvironment,
   type TerminalAppFactoryOptions,
 } from "./terminal-assembly.ts";
+import type { StdioInputStream, StdioOutputStream } from "./stdio.ts";
 import { isFacadeOptions, validateFactoryOptions } from "./terminal-assembly-validation.ts";
 
 export type {
@@ -35,7 +42,7 @@ export function createTerminalApp(
   options: TerminalAppOptions | TerminalAppFactoryOptions<unknown, unknown>,
 ): TerminalApp | TerminalAppFacade<unknown, unknown> {
   if (isFacadeOptions(options)) {
-    return createApp(validateFactoryOptions(options));
+    return createFacadeApp(options, resolveFacadeEnvironment(options));
   }
   return createCoreTerminalApp(options);
 }
@@ -49,7 +56,7 @@ export function runTerminalApp(
   options: TerminalAppOptions | TerminalAppFactoryOptions<unknown, unknown>,
 ): Promise<TerminalAppRunReceipt> {
   if (isFacadeOptions(options)) {
-    return runApp(validateFactoryOptions(options));
+    return createFacadeApp(options, resolveFacadeEnvironment(options)).run();
   }
   return runCoreTerminalApp(options);
 }
@@ -58,7 +65,15 @@ export function runTerminalApp(
 export function createNodeTerminalApp<State, Root>(
   options: NodeTerminalAppFactoryOptions<State, Root>,
 ): NodeTerminalApp<State, Root> {
-  return assembleNodeTerminalApp(options, createTerminalApp);
+  const input = options.input ?? process.stdin;
+  const output = options.output ?? process.stdout;
+  const environment = resolveNodeEnvironment(options, input, output);
+  const assemblyOptions = options.advanced === undefined ? { ...options, input, output } : options;
+  return assembleNodeTerminalApp(
+    assemblyOptions,
+    (appOptions) => createFacadeApp(appOptions, environment),
+    environment,
+  );
 }
 
 /** Mount and run a standard Node terminal app until EOF or unavailability. */
@@ -66,4 +81,76 @@ export async function runNodeTerminalApp<State, Root>(
   options: NodeTerminalAppFactoryOptions<State, Root>,
 ): Promise<TerminalAppRunReceipt> {
   return createNodeTerminalApp(options).app.run();
+}
+
+function createFacadeApp<State, Root>(
+  options: TerminalAppFactoryOptions<State, Root>,
+  environment: TerminalAppHostEnvironment,
+): TerminalAppFacade<State, Root> {
+  return createApp(
+    validateFactoryOptions({
+      ...options,
+      environment,
+    }),
+  );
+}
+
+function resolveFacadeEnvironment<State, Root>(
+  options: TerminalAppFacadeOptions<State, Root>,
+): TerminalAppHostEnvironment {
+  return resolveHostEnvironment(options.environment, process.stdin, process.stdout);
+}
+
+function resolveNodeEnvironment<State, Root>(
+  options: NodeTerminalAppFactoryOptions<State, Root>,
+  input: StdioInputStream,
+  output: StdioOutputStream,
+): NodeTerminalEnvironment {
+  const hostEnvironment = resolveHostEnvironment(options.environment, input, output);
+  return Object.freeze({
+    ...(options.environment?.conptyBuild === undefined
+      ? {}
+      : { conptyBuild: options.environment.conptyBuild }),
+    inputIsTTY: hostEnvironment.inputIsTTY ?? false,
+    noColor: hostEnvironment.noColor,
+    outputIsTTY: hostEnvironment.outputIsTTY ?? false,
+    platform: options.environment?.platform ?? process.platform,
+    rawModeAvailable:
+      options.environment?.rawModeAvailable ?? typeof input.setRawMode === "function",
+    ...(hostEnvironment.term === undefined ? {} : { term: hostEnvironment.term }),
+  });
+}
+
+function resolveHostEnvironment(
+  environment: TerminalAppHostEnvironment | undefined,
+  input: StdioInputStream,
+  output: StdioOutputStream,
+): TerminalAppHostEnvironment {
+  const ambient = readAmbientEnvironment();
+  return Object.freeze({
+    inputIsTTY: environment?.inputIsTTY ?? input.isTTY === true,
+    noColor: environment?.noColor ?? ambient.noColor,
+    outputIsTTY: environment?.outputIsTTY ?? output.isTTY === true,
+    ...(environment?.term === undefined && ambient.term === undefined
+      ? {}
+      : { term: environment?.term ?? ambient.term }),
+  });
+}
+
+function readAmbientEnvironment(): Readonly<{ readonly noColor: boolean; readonly term?: string }> {
+  const noColorValue = readEnvironmentValue("NO_COLOR");
+  const term = readEnvironmentValue("TERM");
+  return Object.freeze({
+    noColor: typeof noColorValue === "string" && noColorValue.length > 0,
+    ...(typeof term === "string" ? { term } : {}),
+  });
+}
+
+function readEnvironmentValue(key: "NO_COLOR" | "TERM"): unknown {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(process.env, key);
+    return descriptor !== undefined && "value" in descriptor ? descriptor.value : undefined;
+  } catch {
+    return undefined;
+  }
 }
