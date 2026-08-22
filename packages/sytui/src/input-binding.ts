@@ -1,16 +1,90 @@
-import {
-  TerminalAppError,
-  type InputInteractionArtifactSnapshot,
-  type InputInteractionHostOptions,
-  type InputKeyEvent,
-} from "@sytui/host-node";
-import type { ControllerInput, TextInputController } from "@sytui/controllers";
-import type { UIActionContext, UIActionHandler } from "@sytui/jsx";
+import { TerminalAppError } from "@sytui/host-node";
+import type {
+  SytuiCommandInvocation,
+  SytuiInputKeyEvent,
+  SytuiInputPasteEvent,
+  SytuiInputResizeEvent,
+  SytuiInputTextEvent,
+  UIActionContext,
+  UIActionHandler,
+} from "./public-types.ts";
 
 const MAX_SCENE_NODE_ID = 18_446_744_073_709_551_615n;
 
 /** A command handler keyed by the semantic command ID authored in TSX. */
 export type SytuiActionHandlers = Readonly<Record<string, UIActionHandler>>;
+
+/** The bounded controller input subset used by the facade's text bridge. */
+type SytuiControllerInput =
+  | Readonly<{
+      readonly kind: "keyboard";
+      readonly key: string;
+      readonly modifiers?: readonly ControllerInputModifier[];
+    }>
+  | Readonly<{
+      readonly kind: "command";
+      readonly commandId: string;
+      readonly index?: number;
+      readonly amount?: number;
+      readonly text?: string;
+    }>
+  | Readonly<{
+      readonly kind: "pointer";
+      readonly gesture: "activate" | "context" | "drag" | "scroll";
+      readonly index?: number;
+      readonly delta?: number;
+    }>;
+
+interface SytuiControllerError {
+  readonly code: string;
+  readonly operation: string;
+  readonly expected: readonly string[];
+  readonly received: readonly string[];
+  readonly remedy: string;
+  readonly redacted?: true;
+}
+
+type SytuiControllerDispatchResult =
+  | Readonly<{ readonly ok: true; readonly value: unknown }>
+  | Readonly<{ readonly ok: false; readonly error: SytuiControllerError }>;
+
+/** Structural controller contract that keeps the concrete controller package private. */
+interface SytuiTextInputController {
+  readonly snapshot: Readonly<{ readonly focused: boolean }>;
+  dispatch(input: SytuiControllerInput): SytuiControllerDispatchResult;
+}
+
+interface SytuiInputAccessibilityNode {
+  readonly id: string;
+  readonly role: string;
+}
+
+interface SytuiInputCommandTarget {
+  readonly commandId: string;
+  readonly semanticCommandId: string;
+  readonly actionId: bigint;
+  readonly nodeId: bigint;
+}
+
+interface SytuiInputInteractionArtifactSnapshot {
+  readonly accessibility: Readonly<{
+    readonly nodes: readonly SytuiInputAccessibilityNode[];
+  }>;
+  readonly commandTargets?: readonly SytuiInputCommandTarget[];
+}
+
+/** Callback contracts accepted by the internal host adapter. */
+interface SytuiInputInteractionOptions {
+  readonly onCommand?: (invocation: SytuiCommandInvocation) => undefined;
+  readonly onCommandAsync?: (invocation: SytuiCommandInvocation) => undefined | Promise<void>;
+  readonly onKey?: (event: SytuiInputKeyEvent) => boolean | void;
+  readonly onKeyAsync?: (event: SytuiInputKeyEvent) => boolean | void | Promise<boolean | void>;
+  readonly onPaste?: (event: SytuiInputPasteEvent) => boolean | void;
+  readonly onPasteAsync?: (event: SytuiInputPasteEvent) => boolean | void | Promise<boolean | void>;
+  readonly onResize?: (event: SytuiInputResizeEvent) => void;
+  readonly onText?: (event: SytuiInputTextEvent) => boolean | void;
+  readonly onTextAsync?: (event: SytuiInputTextEvent) => boolean | void | Promise<boolean | void>;
+}
 
 /**
  * Connects one public text controller to the focused `<Input>` surface.
@@ -22,24 +96,20 @@ export type SytuiActionHandlers = Readonly<Record<string, UIActionHandler>>;
 export interface SytuiInputBinding {
   /** Numeric scene node ID shared with the bound `<Input id={...}>`. */
   readonly nodeId: bigint;
-  readonly controller: TextInputController;
+  readonly controller: SytuiTextInputController;
   /** Set when the bound `<Input>` or `<Editor>` accepts newline insertion. */
   readonly multiline?: boolean;
 }
 
-type SytuiCommandInvocation = Parameters<
-  NonNullable<InputInteractionHostOptions["onCommandAsync"]>
->[0];
-
 export function createActionInteractionOptions(
-  existing: InputInteractionHostOptions | undefined,
+  existing: SytuiInputInteractionOptions | undefined,
   actions: SytuiActionHandlers | undefined,
   inputBindings: readonly SytuiInputBinding[],
-  getArtifacts: () => InputInteractionArtifactSnapshot | null,
+  getArtifacts: () => SytuiInputInteractionArtifactSnapshot | null,
   getFocusedNodeId: () => bigint | null,
-): Partial<InputInteractionHostOptions> | undefined {
+): Partial<SytuiInputInteractionOptions> | undefined {
   if (actions === undefined && inputBindings.length === 0) return existing;
-  const options: MutablePartial<InputInteractionHostOptions> = {
+  const options: MutablePartial<SytuiInputInteractionOptions> = {
     ...existing,
   };
   if (actions !== undefined || inputBindings.length > 0) {
@@ -84,13 +154,13 @@ export function createActionInteractionOptions(
 }
 
 function addInputBindingInteractionOptions(
-  options: MutablePartial<InputInteractionHostOptions>,
-  existing: InputInteractionHostOptions | undefined,
+  options: MutablePartial<SytuiInputInteractionOptions>,
+  existing: SytuiInputInteractionOptions | undefined,
   inputBindings: readonly SytuiInputBinding[],
-  getArtifacts: () => InputInteractionArtifactSnapshot | null,
+  getArtifacts: () => SytuiInputInteractionArtifactSnapshot | null,
   getFocusedNodeId: () => bigint | null,
 ): void {
-  const keyBindings = new WeakMap<InputKeyEvent, SytuiInputBinding>();
+  const keyBindings = new WeakMap<SytuiInputKeyEvent, SytuiInputBinding>();
   options.onKey = (event) => {
     const binding = focusedInputBinding(inputBindings, getArtifacts(), getFocusedNodeId());
     if (binding !== undefined) keyBindings.set(event, binding);
@@ -185,9 +255,9 @@ function addInputBindingInteractionOptions(
 }
 
 function keyboardControllerInput(
-  event: InputKeyEvent,
+  event: SytuiInputKeyEvent,
   multiline: boolean,
-): ControllerInput | undefined {
+): SytuiControllerInput | undefined {
   if (event.eventType === "release") return undefined;
   const modifiers = event.modifiers.map((modifier) =>
     modifier === "ctrl" ? ("control" as const) : modifier,
@@ -263,7 +333,10 @@ const CONTROL_EDIT_KEYS: ReadonlySet<string> = new Set<string>(["a", "b", "d", "
 
 type ControllerInputModifier = "alt" | "control" | "meta" | "shift";
 
-function dispatchInputController(controller: TextInputController, input: ControllerInput): boolean {
+function dispatchInputController(
+  controller: SytuiTextInputController,
+  input: SytuiControllerInput,
+): boolean {
   const result = controller.dispatch(input);
   if (!result.ok) {
     if (
@@ -286,7 +359,7 @@ function dispatchInputController(controller: TextInputController, input: Control
 }
 
 function isTextInputTarget(
-  artifacts: InputInteractionArtifactSnapshot | null,
+  artifacts: SytuiInputInteractionArtifactSnapshot | null,
   nodeId: string,
 ): boolean {
   if (artifacts === null) return false;
@@ -326,7 +399,7 @@ export function normalizeInputBindings(
     }
     seen.add(nodeId);
   }
-  const controllers = new Set<TextInputController>();
+  const controllers = new Set<SytuiTextInputController>();
   for (const binding of combined) {
     if (controllers.has(binding.controller)) {
       throw new TerminalAppError(
@@ -343,7 +416,7 @@ export function normalizeInputBindings(
 
 export function validateInputBindings(
   bindings: readonly SytuiInputBinding[],
-  artifacts: InputInteractionArtifactSnapshot | null,
+  artifacts: SytuiInputInteractionArtifactSnapshot | null,
 ): void {
   if (bindings.length === 0) return;
   if (artifacts === null) {
@@ -378,7 +451,7 @@ function inputBindingForNode(
 
 function focusedInputBinding(
   bindings: readonly SytuiInputBinding[],
-  artifacts: InputInteractionArtifactSnapshot | null,
+  artifacts: SytuiInputInteractionArtifactSnapshot | null,
   focusedNodeId: bigint | null,
 ): SytuiInputBinding | undefined {
   if (focusedNodeId === null) return undefined;
@@ -391,7 +464,7 @@ function focusedInputBinding(
 
 export function synchronizeBoundInputFocus(
   bindings: readonly SytuiInputBinding[],
-  artifacts: InputInteractionArtifactSnapshot | null,
+  artifacts: SytuiInputInteractionArtifactSnapshot | null,
   focusedNodeId: bigint | null,
 ): void {
   const focused = focusedInputBinding(bindings, artifacts, focusedNodeId);
@@ -420,7 +493,7 @@ type MutablePartial<Value> = { -readonly [Key in keyof Value]?: Value[Key] };
 
 function actionContext(
   invocation: SytuiCommandInvocation,
-  artifacts: InputInteractionArtifactSnapshot | null,
+  artifacts: SytuiInputInteractionArtifactSnapshot | null,
 ): UIActionContext {
   const target = artifacts?.commandTargets?.find(
     (candidate) => candidate.commandId === invocation.commandId,

@@ -4,6 +4,10 @@ import { join } from "node:path";
 import test from "node:test";
 
 const declaration = readFileSync(join(import.meta.dirname, "..", "dist", "index.d.ts"), "utf8");
+const inputBindingDeclaration = readFileSync(
+  join(import.meta.dirname, "..", "dist", "input-binding.d.ts"),
+  "utf8",
+);
 
 const facade = await import("sytui");
 const runtime = await import("sytui/jsx-runtime");
@@ -61,4 +65,6 @@ test("compiled facade entrypoint keeps implementation modules private", () => {
 test("compiled facade declarations keep implementation packages private", () => {
   assert.doesNotMatch(declaration, /from ["']@sytui\/(?:core|host-node|jsx|spec)["']/u);
   assert.doesNotMatch(declaration, /export type \{[^}]+\} from ["']@sytui\//u);
+  assert.doesNotMatch(inputBindingDeclaration, /from ["']@sytui\/(?:core|host-node|jsx|spec)["']/u);
+  assert.doesNotMatch(inputBindingDeclaration, /export type \{[^}]+\} from ["']@sytui\//u);
 });
