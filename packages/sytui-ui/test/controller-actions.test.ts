@@ -105,6 +105,28 @@ describe("@sytui/ui controller action helpers", () => {
     expect(controller.snapshot.activeIndex).toBe(1);
   });
 
+  it("rejects a valid mapped command after the set is disposed", () => {
+    const controller = new ListController({
+      items: [
+        { id: "readme", label: "README" },
+        { id: "plan", label: "PLAN" },
+      ],
+    });
+    const set = new ControllerSet({ files: controller });
+    const actions = { "files.open": "files" } as const;
+
+    expect(set.dispose()).toMatchObject({ ok: true });
+    const result = dispatchControllerSetAction(set, actions, actionContext("programmatic"), {
+      commandId: "selection.next",
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "controller-disposed", operation: "controller-set.dispatch" },
+    });
+    expect(controller.snapshot.activeIndex).toBe(0);
+  });
+
   it("reports disposed controller failures through the action registry", async () => {
     const controller = new ListController({
       items: [{ id: "readme", label: "README" }],

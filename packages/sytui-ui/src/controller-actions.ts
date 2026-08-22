@@ -1,5 +1,6 @@
 import {
   ControllerSet,
+  type Controller,
   type ControllerDispatch,
   type ControllerError,
   type ControllerResult,
@@ -50,15 +51,7 @@ export function dispatchControllerSetAction<Controllers extends ControllerSetMap
       "map the public command ID to an existing controller",
     );
   }
-  const controller = set.controller(name);
-  if (controller === undefined) {
-    return failure(
-      "controller-action.controller",
-      name,
-      "a controller registered under the mapped name",
-      "register the mapped controller before dispatching the action",
-    );
-  }
+  const controller = controllerSetProxy(set, name);
   return dispatchControllerAction(controller, context, options);
 }
 
@@ -81,6 +74,23 @@ class ControllerSetActionError extends Error {
     this.name = "ControllerSetActionError";
     this.controllerError = error;
   }
+}
+
+function controllerSetProxy<Controllers extends ControllerSetMap>(
+  set: ControllerSet<Controllers>,
+  name: Extract<keyof Controllers, string>,
+): Controller<ControllerSnapshot> {
+  return {
+    get snapshot() {
+      return set.snapshot(name);
+    },
+    get listenerFailure() {
+      return set.listenerFailure;
+    },
+    subscribe: () => () => undefined,
+    dispatch: (input) => set.dispatch(name, input),
+    dispose: () => Object.freeze({ ok: true as const, value: null }),
+  };
 }
 
 function failure(
