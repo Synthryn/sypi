@@ -160,5 +160,6 @@ function associatedTextEvent(event: InputKeyEvent): InputTextEvent {
     type: "text",
     text: event.text ?? "",
     routeGeneration: event.routeGeneration,
+    sourceKeyEvent: event,
   });
 }

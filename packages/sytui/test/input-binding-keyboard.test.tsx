@@ -54,6 +54,22 @@ function requireActionCommandHandler(
   return handler;
 }
 
+function requireAsyncKeyHandler(
+  options: ReturnType<typeof createActionInteractionOptions>,
+): NonNullable<ReturnType<typeof createActionInteractionOptions>>["onKeyAsync"] {
+  const handler = options?.onKeyAsync;
+  if (handler === undefined) throw new Error("async input key bridge unavailable");
+  return handler;
+}
+
+function requireAsyncTextHandler(
+  options: ReturnType<typeof createActionInteractionOptions>,
+): NonNullable<ReturnType<typeof createActionInteractionOptions>>["onTextAsync"] {
+  const handler = options?.onTextAsync;
+  if (handler === undefined) throw new Error("async input text bridge unavailable");
+  return handler;
+}
+
 describe("public input keyboard bridge", () => {
   it("preserves supported modifier chords and named editing keys", () => {
     const controller = new TextInputController({ value: "abcd" });
@@ -155,6 +171,77 @@ describe("public input keyboard bridge", () => {
 
     expect(onKey({ ...key("&"), text: "e\u0301" })).toBe(false);
     expect(controller.snapshot.value).toBe("");
+  });
+
+  it("preserves Kitty shifted characters and treats empty text as a key event", () => {
+    const controller = new TextInputController();
+    const artifacts = artifactsFor(
+      <input
+        id={6n}
+        semantics={{ name: "layout input", role: "textbox" }}
+        style={{ interaction: { focusable: true } }}
+      />,
+    );
+    const onKey = bridge({ nodeId: 6n, controller }, artifacts);
+
+    expect(onKey({ ...key("&"), baseLayoutKey: "1" })).toBe(true);
+    expect(onKey({ ...key("a", ["shift"]), shiftedKey: "A", baseLayoutKey: "a" })).toBe(true);
+    expect(onKey({ ...key("left"), text: "" })).toBe(true);
+    expect(controller.snapshot.value).toBe("&A");
+  });
+
+  it("pins associated Kitty text to the key-event focus across an async focus change", async () => {
+    const first = new TextInputController();
+    const second = new TextInputController();
+    const artifacts = artifactsFor(
+      <fragment>
+        <input
+          id={7n}
+          semantics={{ name: "first input", role: "textbox" }}
+          style={{ interaction: { focusable: true } }}
+        />
+        <input
+          id={8n}
+          semantics={{ name: "second input", role: "textbox" }}
+          style={{ interaction: { focusable: true } }}
+        />
+      </fragment>,
+    );
+    let focusedNodeId = 7n;
+    const entered = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const options = createActionInteractionOptions(
+      {
+        onKeyAsync: () => {
+          entered.resolve();
+          focusedNodeId = 8n;
+          return resume.promise.then(() => false);
+        },
+        onTextAsync: () => Promise.resolve(false),
+      },
+      undefined,
+      [
+        { nodeId: 7n, controller: first },
+        { nodeId: 8n, controller: second },
+      ],
+      () => artifacts,
+      () => focusedNodeId,
+    );
+    const event = { ...key("x"), text: "x" };
+    const pending = requireAsyncKeyHandler(options)(event);
+    await entered.promise;
+    resume.resolve();
+    expect(await pending).toBe(false);
+    expect(
+      await requireAsyncTextHandler(options)({
+        type: "text",
+        text: "x",
+        routeGeneration: "1",
+        sourceKeyEvent: event,
+      }),
+    ).toBe(true);
+    expect(first.snapshot.value).toBe("x");
+    expect(second.snapshot.value).toBe("");
   });
 
   it("projects complete keyboard and pointer route details to action handlers", async () => {

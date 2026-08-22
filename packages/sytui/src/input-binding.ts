@@ -90,19 +90,24 @@ function addInputBindingInteractionOptions(
   getArtifacts: () => InputInteractionArtifactSnapshot | null,
   getFocusedNodeId: () => bigint | null,
 ): void {
+  const keyBindings = new WeakMap<InputKeyEvent, SytuiInputBinding>();
   options.onKey = (event) => {
     const binding = focusedInputBinding(inputBindings, getArtifacts(), getFocusedNodeId());
-    const controllerInput = keyboardControllerInput(event, binding?.multiline === true);
+    if (binding !== undefined) keyBindings.set(event, binding);
     const existingResult = existing?.onKey?.(event);
-    return (
-      existingResult === true ||
-      (binding !== undefined &&
-        controllerInput !== undefined &&
-        dispatchInputController(binding.controller, controllerInput))
-    );
+    if (existingResult === true) return true;
+    const controllerInput =
+      binding === undefined
+        ? undefined
+        : keyboardControllerInput(event, binding.multiline === true);
+    return binding !== undefined && controllerInput !== undefined
+      ? dispatchInputController(binding.controller, controllerInput)
+      : false;
   };
   options.onText = (event) => {
-    const binding = focusedInputBinding(inputBindings, getArtifacts(), getFocusedNodeId());
+    const binding =
+      (event.sourceKeyEvent === undefined ? undefined : keyBindings.get(event.sourceKeyEvent)) ??
+      focusedInputBinding(inputBindings, getArtifacts(), getFocusedNodeId());
     const existingResult = existing?.onText?.(event);
     return (
       existingResult === true ||
@@ -129,7 +134,9 @@ function addInputBindingInteractionOptions(
   };
   if (existing?.onTextAsync !== undefined) {
     options.onTextAsync = async (event) => {
-      const binding = focusedInputBinding(inputBindings, getArtifacts(), getFocusedNodeId());
+      const binding =
+        (event.sourceKeyEvent === undefined ? undefined : keyBindings.get(event.sourceKeyEvent)) ??
+        focusedInputBinding(inputBindings, getArtifacts(), getFocusedNodeId());
       const existingResult = await existing.onTextAsync?.(event);
       return (
         existingResult === true ||
@@ -157,17 +164,22 @@ function addInputBindingInteractionOptions(
       );
     };
   }
-  if (existing?.onKeyAsync !== undefined) {
+  if (existing?.onKeyAsync !== undefined || existing?.onTextAsync !== undefined) {
     options.onKeyAsync = async (event) => {
       const binding = focusedInputBinding(inputBindings, getArtifacts(), getFocusedNodeId());
-      const controllerInput = keyboardControllerInput(event, binding?.multiline === true);
-      const existingResult = await existing.onKeyAsync?.(event);
-      return (
-        existingResult === true ||
-        (binding !== undefined &&
-          controllerInput !== undefined &&
-          dispatchInputController(binding.controller, controllerInput))
-      );
+      if (binding !== undefined) keyBindings.set(event, binding);
+      const existingResult =
+        existing.onKeyAsync === undefined
+          ? existing.onKey?.(event)
+          : await existing.onKeyAsync(event);
+      if (existingResult === true) return true;
+      const controllerInput =
+        binding === undefined
+          ? undefined
+          : keyboardControllerInput(event, binding.multiline === true);
+      return binding !== undefined && controllerInput !== undefined
+        ? dispatchInputController(binding.controller, controllerInput)
+        : false;
     };
   }
 }
@@ -176,13 +188,15 @@ function keyboardControllerInput(
   event: InputKeyEvent,
   multiline: boolean,
 ): ControllerInput | undefined {
-  // Kitty associated text is routed by the host's text path.  Do not derive a
-  // second character from the key identity here, or composed text would be
-  // inserted twice.
-  if (event.text !== undefined) return undefined;
-  const key = controllerKey(event.baseLayoutKey ?? event.key);
+  if (event.eventType === "release") return undefined;
   const modifiers = event.modifiers.map((modifier) =>
     modifier === "ctrl" ? ("control" as const) : modifier,
+  );
+  if (event.text !== undefined && event.text.length > 0) return undefined;
+  const key = controllerKey(
+    modifiers.includes("control")
+      ? (event.baseLayoutKey ?? event.shiftedKey ?? event.key)
+      : (event.shiftedKey ?? event.key),
   );
   if (key === "Enter" && multiline && onlyShift(modifiers)) {
     return { kind: "command", commandId: "input.insert", text: "\n" };
