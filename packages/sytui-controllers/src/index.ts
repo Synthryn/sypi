@@ -1,5 +1,10 @@
 export { DialogController, type DialogControllerOptions, type DialogSnapshot } from "./dialog.ts";
 export {
+  ControllerSet,
+  type ControllerSetListener,
+  type ControllerSetMap,
+} from "./controller-set.ts";
+export {
   ListController,
   MenuController,
   SelectionController,
