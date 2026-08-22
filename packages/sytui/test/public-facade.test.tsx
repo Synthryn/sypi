@@ -2110,6 +2110,18 @@ describe("sytui public facade", () => {
     expect(input.rawCalls).toEqual([true, false]);
   });
 
+  it("closes when Kitty Ctrl-C reports an alternate-layout key", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const running = runApp(appOptions(input, output));
+
+    await waitForInput(input);
+    input.emit("data", new TextEncoder().encode(`${ESC}[1103:1071:99;5u`));
+
+    await expect(running).resolves.toMatchObject({ outcome: "closed", inputEvents: 1 });
+    expect(input.rawCalls).toEqual([true, false]);
+  });
+
   it("consumes raw Ctrl-C before interaction handlers receive it", async () => {
     const input = new TestInput();
     const output = new TestOutput();
