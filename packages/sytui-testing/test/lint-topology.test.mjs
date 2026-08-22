@@ -14,6 +14,25 @@ const STRICT_SOURCE_RULES = Object.freeze({
   "max-lines-per-function": ["error", { max: 120, skipBlankLines: true, skipComments: true }],
   complexity: ["error", { max: 30 }],
 });
+const AUTHORED_TEST_FILES = [
+  "**/test/**/*.ts",
+  "**/test/**/*.tsx",
+  "**/test/**/*.mjs",
+  "**/test/**/*.mts",
+  "**/test/**/*.js",
+  "**/test/**/*.jsx",
+];
+const AUTHORED_TEST_RULES = Object.freeze({
+  max: 2300,
+  skipBlankLines: true,
+  skipComments: true,
+});
+const AUTHORED_SCRIPT_FILES = ["**/scripts/**/*.mjs", "**/scripts/**/*.ts"];
+const AUTHORED_SCRIPT_RULES = Object.freeze({
+  max: 1200,
+  skipBlankLines: true,
+  skipComments: true,
+});
 const LEGACY_SOURCE_BASELINE = Object.freeze({
   "src/selection.ts": { complexity: 33 },
   "src/interaction-commands.ts": { maxLinesPerFunction: 130 },
@@ -114,7 +133,7 @@ void test("the independent conformance lint lane loads the strict nested config"
   assert.deepEqual(sourceOverride?.rules?.complexity, ["deny", [{ max: 30 }]]);
 });
 
-void test("authored package sources reject god files while exempting only generated Unicode data", () => {
+void test("authored SyTUI files reject god files while exempting only generated data", () => {
   assert.doesNotThrow(verifyGodFileTopology);
 });
 
@@ -152,6 +171,23 @@ void test("syntax boundary finds explicit any forms without matching prose", () 
 
 function verifyGodFileTopology() {
   const shared = readRecord(`${ROOT}packages/sytui-oxlint.json`);
+  const authoredTestOverride = shared.overrides?.find(
+    (override) => Array.isArray(override.files) && override.files.includes("**/test/**/*.ts"),
+  );
+  assert.deepEqual(authoredTestOverride?.files, AUTHORED_TEST_FILES);
+  assert.deepEqual(authoredTestOverride?.rules?.["max-lines"], ["error", AUTHORED_TEST_RULES]);
+
+  const authoredScriptOverride = shared.overrides?.find(
+    (override) => Array.isArray(override.files) && override.files.includes("**/scripts/**/*.mjs"),
+  );
+  assert.deepEqual(authoredScriptOverride?.files, AUTHORED_SCRIPT_FILES);
+  assert.deepEqual(authoredScriptOverride?.rules?.["max-lines"], ["error", AUTHORED_SCRIPT_RULES]);
+  assert.deepEqual(authoredScriptOverride?.rules?.["max-lines-per-function"], [
+    "error",
+    { max: 220, skipBlankLines: true, skipComments: true },
+  ]);
+  assert.deepEqual(authoredScriptOverride?.rules?.complexity, ["error", { max: 110 }]);
+
   const sourceOverride = shared.overrides?.find(
     (override) => Array.isArray(override.files) && override.files.includes("**/src/**/*.ts"),
   );
@@ -284,6 +320,42 @@ function verifyGodFileTopology() {
     rmSync(temporaryDirectory, { recursive: true, force: true });
   }
 
+  const packageTestRoot = `${ROOT}packages/sytui-testing`;
+  const packageTestTemporaryDirectory = mkdtempSync(
+    join(packageTestRoot, "test", "lint-topology-"),
+  );
+  const packageTestSyntheticPath = join(packageTestTemporaryDirectory, "too-large.ts");
+  try {
+    writeFileSync(
+      packageTestSyntheticPath,
+      Array.from({ length: 2301 }, (_, index) => `export const line${index} = ${index};`).join(
+        "\n",
+      ) + "\n",
+    );
+    const packageTestFailure = lintFailure(packageTestSyntheticPath, packageTestRoot);
+    assert.match(packageTestFailure, /max-lines/u);
+  } finally {
+    rmSync(packageTestTemporaryDirectory, { recursive: true, force: true });
+  }
+
+  const packageScriptRoot = `${ROOT}packages/sytui-testing`;
+  const packageScriptTemporaryDirectory = mkdtempSync(
+    join(packageScriptRoot, "scripts", "lint-topology-"),
+  );
+  const packageScriptSyntheticPath = join(packageScriptTemporaryDirectory, "too-large.mjs");
+  try {
+    writeFileSync(
+      packageScriptSyntheticPath,
+      Array.from({ length: 1201 }, (_, index) => `export const line${index} = ${index};`).join(
+        "\n",
+      ) + "\n",
+    );
+    const packageScriptFailure = lintFailure(packageScriptSyntheticPath, packageScriptRoot);
+    assert.match(packageScriptFailure, /max-lines/u);
+  } finally {
+    rmSync(packageScriptTemporaryDirectory, { recursive: true, force: true });
+  }
+
   const exampleRoot = `${ROOT}examples/sytui-second-consumer`;
   const exampleTemporaryDirectory = mkdtempSync(join(exampleRoot, "src", "lint-topology-"));
   const exampleSyntheticPath = join(exampleTemporaryDirectory, "too-large.ts");
@@ -303,6 +375,26 @@ function verifyGodFileTopology() {
     assert.match(exampleFailure, /max-lines/u);
   } finally {
     rmSync(exampleTemporaryDirectory, { recursive: true, force: true });
+  }
+
+  const exampleTestTemporaryDirectory = mkdtempSync(join(exampleRoot, "test", "lint-topology-"));
+  const exampleTestSyntheticPath = join(exampleTestTemporaryDirectory, "too-large.mjs");
+  try {
+    writeFileSync(
+      exampleTestSyntheticPath,
+      Array.from({ length: 2301 }, (_, index) => `export const line${index} = ${index};`).join(
+        "\n",
+      ) + "\n",
+    );
+    const exampleTestFailure = lintFailure(exampleTestSyntheticPath, exampleRoot, [
+      "--config",
+      "../../packages/sytui-oxlint.json",
+      "--tsconfig",
+      "../../tsconfig.sytui.json",
+    ]);
+    assert.match(exampleTestFailure, /max-lines/u);
+  } finally {
+    rmSync(exampleTestTemporaryDirectory, { recursive: true, force: true });
   }
 }
 

@@ -73,6 +73,48 @@
     },
     {
       "files": [
+        "**/test/**/*.ts",
+        "**/test/**/*.tsx",
+        "**/test/**/*.mjs",
+        "**/test/**/*.mts",
+        "**/test/**/*.js",
+        "**/test/**/*.jsx"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 2300,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": ["**/scripts/**/*.mjs", "**/scripts/**/*.ts"],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 1200,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ],
+        "max-lines-per-function": [
+          "error",
+          {
+            "max": 220,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ],
+        "complexity": ["error", { "max": 110 }]
+      }
+    },
+    {
+      "files": [
         "**/src/terminal-factory.ts",
         "**/src/terminal-assembly.ts",
         "**/src/terminal-assembly-validation.ts"
