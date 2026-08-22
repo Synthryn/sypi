@@ -230,6 +230,29 @@ export type {
   TranscriptRole,
   TranscriptStatus,
 } from "./transcript.ts";
+export {
+  DEFAULT_LOG_VIEWER_MATERIALIZED,
+  LogViewer,
+  MAX_LOG_VIEWER_ENTRIES,
+  MAX_LOG_VIEWER_LABEL_LENGTH,
+  MAX_LOG_VIEWER_LINE_LENGTH,
+  MAX_LOG_VIEWER_MATERIALIZED,
+  MAX_LOG_VIEWER_SEMANTIC_PREVIEW_LENGTH,
+} from "./log-viewer.ts";
+export type {
+  LogViewerEntry,
+  LogViewerLevel,
+  LogViewerProps,
+  LogViewerStatus,
+} from "./log-viewer.ts";
+export {
+  DEFAULT_PROGRESS_WIDTH,
+  MAX_PROGRESS_DESCRIPTION_LENGTH,
+  MAX_PROGRESS_LABEL_LENGTH,
+  MAX_PROGRESS_WIDTH,
+  Progress,
+} from "./progress.ts";
+export type { ProgressProps } from "./progress.ts";
 
 /** A neutral layout surface for composing application-owned primitives. */
 export interface BoxProps extends UICommonProps {

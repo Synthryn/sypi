@@ -1,0 +1,118 @@
+import { describe, expect, it } from "vitest";
+
+import { renderElement, type RenderedElement, type UIElement } from "@sytui/jsx";
+import {
+  LogViewer,
+  MAX_LOG_VIEWER_MATERIALIZED,
+  Progress,
+  type LogViewerEntry,
+} from "../src/index.ts";
+
+const VIEWPORTS = [20, 40, 80, 120] as const;
+const ROWS = 12;
+
+function renderAt(element: UIElement, columns: number): RenderedElement {
+  const rendered = renderElement(element, {
+    sessionGeneration: 1n,
+    revision: 1n,
+    baseRevision: null,
+    viewport: { columns, rows: ROWS },
+  });
+  if (!rendered.ok) throw new Error(rendered.error.code);
+  return rendered.value;
+}
+
+function textOf(element: UIElement): string {
+  const value = element.props.text;
+  return (typeof value === "string" ? value : "") + element.children.map(textOf).join("");
+}
+
+function expectBounded(rendered: RenderedElement, columns: number): void {
+  expect(rendered.cellFrame).toMatchObject({ columns, rows: ROWS });
+  expect(rendered.cellFrame.cells).toHaveLength(columns * ROWS);
+  for (const placement of rendered.result.layout.placements) {
+    const clipped = placement.clippedRect ?? { x: 0, y: 0, width: 0, height: 0 };
+    expect(placement.visible).toBe(placement.clippedRect !== null);
+    expect(clipped.x).toBeGreaterThanOrEqual(0);
+    expect(clipped.y).toBeGreaterThanOrEqual(0);
+    expect(clipped.x + clipped.width).toBeLessThanOrEqual(columns);
+    expect(clipped.y + clipped.height).toBeLessThanOrEqual(ROWS);
+  }
+}
+
+describe("SyTUI progress and log content surfaces", () => {
+  it("clamps progress values and exposes a bounded progressbar semantic", () => {
+    const surface = Progress({ value: 150, max: 100, label: "compile" });
+
+    expect(surface.props).toMatchObject({
+      label: "compile",
+      semantics: { role: "progressbar", name: "compile", value: "100%" },
+    });
+    expect(textOf(surface)).toContain("#");
+    expect(textOf(surface)).toContain("100%");
+  });
+
+  it.each(VIEWPORTS)("keeps progress bounded at %i columns", (columns) => {
+    const rendered = renderAt(Progress({ value: 42, label: "build", columns }), columns);
+    expectBounded(rendered, columns);
+    expect(rendered.scene.nodes.some((node) => node.semantics?.role === "progressbar")).toBe(true);
+  });
+
+  it("materializes a bounded tail of log lines and preserves list semantics", () => {
+    const entries: LogViewerEntry[] = Array.from(
+      { length: MAX_LOG_VIEWER_MATERIALIZED + 20 },
+      (_, index) => ({
+        id: index,
+        message: `line ${String(index)}`,
+        level: levelFor(index),
+        timestamp: "12:00",
+      }),
+    );
+    const surface = LogViewer({ entries, maxMaterialized: 7, columns: 80 });
+
+    expect(surface.children).toHaveLength(7);
+    expect(surface.children.every((child) => child.props.semantics?.role === "listitem")).toBe(
+      true,
+    );
+    expect(surface.props).toMatchObject({
+      semantics: { role: "log", value: `${String(entries.length)} entries`, live: "polite" },
+    });
+    expect(textOf(surface)).toContain(`line ${String(entries.length - 7)}`);
+  });
+
+  it.each(VIEWPORTS)("keeps log metadata and semantics bounded at %i columns", (columns) => {
+    const rendered = renderAt(
+      LogViewer({
+        entries: [{ id: "entry", message: "assistant: café 😀", level: "warn", timestamp: "now" }],
+        columns,
+      }),
+      columns,
+    );
+    expectBounded(rendered, columns);
+    expect(rendered.scene.nodes.some((node) => node.semantics?.role === "log")).toBe(true);
+    expect(rendered.scene.nodes.some((node) => node.semantics?.role === "listitem")).toBe(true);
+  });
+
+  it("renders explicit lifecycle states instead of a blank log", () => {
+    expect(LogViewer({ entries: [] }).children[0]?.props.semantics).toMatchObject({
+      role: "status",
+      value: "no log entries",
+    });
+    expect(LogViewer({ status: "loading" }).children[0]?.props.semantics).toMatchObject({
+      role: "status",
+      live: "polite",
+      value: "loading log...",
+    });
+    expect(
+      LogViewer({ status: "error", errorLabel: "retry log" }).children[0]?.props.semantics,
+    ).toMatchObject({
+      role: "status",
+      live: "assertive",
+      value: "retry log",
+    });
+  });
+});
+
+function levelFor(index: number): LogViewerEntry["level"] {
+  return index % 2 === 0 ? "info" : "debug";
+}
