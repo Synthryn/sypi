@@ -63,7 +63,75 @@ describe("current render diagnostics", () => {
     expect(malformed).toMatchObject({ ok: false, error: { code: "SYTUI_DIAGNOSTIC_INVALID" } });
     expect(renderer.dispose().ok).toBe(true);
   });
+
+  it("caps sparse collections and theme maps before summarizing them", () => {
+    const renderer = renderComponent(() => View({ children: "secret" }));
+    const sparse: never[] = [];
+    sparse.length = 2_000_000;
+    const output = renderer.output;
+    const adversarial = {
+      ...output,
+      accessibility: {
+        ...output.accessibility,
+        liveUpdates: sparse,
+        nodes: sparse,
+        textualProjection: sparse,
+      },
+      interaction: {
+        ...output.interaction,
+        focusOrder: sparse,
+        focusScopes: sparse,
+      },
+      rendered: {
+        ...output.rendered,
+        layout: {
+          ...output.rendered.layout,
+          activeConditions: sparse,
+          diagnostics: sparse,
+          placements: sparse,
+        },
+        theme: {
+          ...output.rendered.theme,
+          glyphs: createOversizedMap(() => ({ ascii: "", unicode: "" })),
+          recipes: createOversizedMap(() => ({})),
+          tokens: createOversizedMap(() => "unused"),
+        },
+      },
+      scene: {
+        ...output.scene,
+        nodes: sparse,
+        roots: sparse,
+        surfaces: sparse,
+      },
+      semantic: {
+        ...output.semantic,
+        nodes: sparse,
+        selectedNodeIds: sparse,
+        trace: sparse,
+      },
+    };
+
+    const artifact = createRenderDiagnostic(adversarial);
+    expect(artifact.semantic.nodeCount).toBe(1_024);
+    expect(artifact.accessibility.nodeCount).toBe(1_024);
+    expect(artifact.layout.placementCount).toBe(1_024);
+    expect(artifact.focus.focusOrderCount).toBe(1_024);
+    expect(artifact.focus.focusScopeCount).toBe(1_024);
+    expect(artifact.style.glyphCount).toBe(1_024);
+    expect(artifact.style.recipeCount).toBe(1_024);
+    expect(artifact.style.tokenCount).toBe(1_024);
+    expect(JSON.stringify(artifact)).not.toContain("secret");
+    expect(renderer.dispose().ok).toBe(true);
+  });
 });
+
+function createOversizedMap<Value>(createValue: () => Value): Record<string, Value> {
+  const output: Record<string, Value> = {};
+  for (let index = 0; index < 1_025; index += 1) {
+    output[`key-${index}`] = createValue();
+  }
+  return output;
+}
 
 function requireSuccess<Value>(result: ScenarioRunnerResult<Value>): Value {
   if (!result.ok) throw new Error(`unexpected failure: ${result.error.code}`);

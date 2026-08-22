@@ -334,19 +334,19 @@ function styleSummary(output: ComponentTestOutput): RenderDiagnosticStyleSummary
     ascii: environment.ascii,
     colorDepth: safeLabel(theme.colorDepth),
     colorScheme: safeLabel(environment.colorScheme ?? theme.mode),
-    glyphCount: boundedLength(Object.keys(theme.glyphs)),
+    glyphCount: boundedObjectEntryCount(theme.glyphs),
     noColor: theme.noColor,
-    recipeCount: boundedLength(Object.keys(theme.recipes)),
+    recipeCount: boundedObjectEntryCount(theme.recipes),
     styleCount: boundedLength(output.frame.styles),
-    tokenCount: boundedLength(Object.keys(theme.tokens)),
+    tokenCount: boundedObjectEntryCount(theme.tokens),
   });
 }
 
 function focusSummary(output: ComponentTestOutput): RenderDiagnosticFocusSummary {
-  const modalScopeCount = output.interaction.focusScopes.reduce(
-    (count, scope) => count + (scope.modal === true ? 1 : 0),
-    0,
-  );
+  let modalScopeCount = 0;
+  forEachBounded(output.interaction.focusScopes, (scope) => {
+    if (scope.modal === true) modalScopeCount += 1;
+  });
   return Object.freeze({
     focused: output.semantic.focusedNodeId !== null,
     focusOrderCount: boundedLength(output.interaction.focusOrder),
@@ -432,6 +432,17 @@ function forEachBounded<Value>(values: readonly Value[], callback: (value: Value
 
 function boundedLength(values: readonly unknown[]): number {
   return Math.min(values.length, MAX_SUMMARY_ENTRIES);
+}
+
+function boundedObjectEntryCount(value: unknown): number {
+  if (!isJsonObject(value)) return 0;
+  let count = 0;
+  for (const key in value) {
+    if (!Object.hasOwn(value, key)) continue;
+    count += 1;
+    if (count === MAX_SUMMARY_ENTRIES) return count;
+  }
+  return count;
 }
 
 function boundedCoordinate(value: number): number {
