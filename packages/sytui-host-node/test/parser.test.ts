@@ -481,6 +481,23 @@ describe("SyTUI bounded input parser", () => {
     expect(parser.snapshot.quarantinedBytes).toBeGreaterThan(0);
   });
 
+  it("bounds stale-route accounting for a large string feed", () => {
+    const maxInputBytes = 7;
+    const parser = new InputParser({
+      limits: { maxInputBytes },
+      routeGeneration: "current",
+    });
+    const stale = parser.feed("🙂".repeat(100_000), {
+      atMs: 1,
+      routeGeneration: "stale",
+    });
+
+    expect(errorCodes(stale)).toEqual(["SYTUI_INPUT_ROUTE_TAIL_QUARANTINED"]);
+    expect(stale.acceptedByteOffset).toBe(0);
+    expect(stale.remainder).toEqual(new Uint8Array());
+    expect(parser.snapshot.quarantinedBytes).toBe(maxInputBytes);
+  });
+
   it("returns the unprocessed tail when an event feed reaches its limit", () => {
     const parser = new InputParser({ limits: { maxEventsPerFeed: 2 } });
     const input = `${escape}[A${escape}[B${escape}[C`;

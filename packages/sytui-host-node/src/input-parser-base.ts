@@ -131,7 +131,10 @@ export abstract class InputParserBase {
     if (timestamp === undefined) return this.finishEvents(0, source);
     const routeGeneration = options.routeGeneration ?? this.routeGeneration;
     if (routeGeneration !== this.routeGeneration) {
-      this.quarantinedBytes = boundedAdd(this.quarantinedBytes, inputRemainderByteLength(source));
+      this.quarantinedBytes = boundedAdd(
+        this.quarantinedBytes,
+        inputRemainderByteLength(source, this.parserLimits.maxInputBytes),
+      );
       this.emitError(
         "SYTUI_INPUT_ROUTE_TAIL_QUARANTINED",
         "stale-generation",

@@ -46,12 +46,11 @@ export function isInputRemainderEmpty(input: InputRemainder): boolean {
   return input.parts.every(isInputRemainderEmpty);
 }
 
-export function inputRemainderByteLength(input: InputRemainder): number {
-  if (input instanceof Uint8Array) return input.byteLength;
-  if (input.kind === "string") {
-    return boundedAdd(input.pendingBytes.byteLength, stringByteLength(input.source, input.offset));
-  }
-  return input.parts.reduce((total, part) => boundedAdd(total, inputRemainderByteLength(part)), 0);
+export function inputRemainderByteLength(
+  input: InputRemainder,
+  maxBytes = Number.MAX_SAFE_INTEGER,
+): number {
+  return boundedRemainderByteLength(input, maxBytes);
 }
 
 export function takeInputBytes(
@@ -188,8 +187,10 @@ function boundedRemainderByteLength(input: InputRemainder, maxBytes: number): nu
 
   let total = 0;
   for (const part of input.parts) {
-    total += boundedRemainderByteLength(part, maxBytes - total);
-    if (total === maxBytes) return maxBytes;
+    const remaining = maxBytes - total;
+    if (remaining <= 0) return maxBytes;
+    total = boundedAdd(total, boundedRemainderByteLength(part, remaining));
+    if (total >= maxBytes) return maxBytes;
   }
   return total;
 }
@@ -289,17 +290,6 @@ function encodeScalar(codePoint: number, output: Uint8Array): number {
   output[2] = 0x80 | ((codePoint >> 6) & 0x3f);
   output[3] = 0x80 | (codePoint & 0x3f);
   return 4;
-}
-
-function stringByteLength(source: string, start: number): number {
-  let offset = start;
-  let bytes = 0;
-  while (offset < source.length) {
-    const scalar = stringScalarAt(source, offset);
-    bytes = boundedAdd(bytes, scalarByteLength(scalar.codePoint));
-    offset = scalar.nextOffset;
-  }
-  return bytes;
 }
 
 function boundedStringByteLength(source: string, start: number, maxBytes: number): number {
