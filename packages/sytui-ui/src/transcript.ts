@@ -23,6 +23,8 @@ import { CodeBlock, Markdown } from "./markdown.ts";
 
 export const DEFAULT_TRANSCRIPT_MATERIALIZED = 128;
 export const MAX_TRANSCRIPT_LABEL_LENGTH = 4_096;
+export const MAX_TRANSCRIPT_SEMANTIC_PREVIEW_LENGTH = 4_096;
+const MAX_TRANSCRIPT_SURFACE_BYTES = 16 * 1024 * 1024;
 
 export type TranscriptStatus = "error" | "loading" | "ready";
 
@@ -64,7 +66,7 @@ export const Transcript = (props: TranscriptProps): UIElement => {
   } = props;
   const limit = boundedMaterialized(maxMaterialized);
   const snapshot = controller?.snapshot;
-  const entries = boundedEntries(snapshot?.entries ?? suppliedEntries ?? []);
+  const entries = boundedEntries(snapshot?.entries ?? suppliedEntries ?? [], snapshot?.bytes);
   const followTail = requestedFollowTail ?? snapshot?.followTail ?? true;
   const window = materialize(entries, limit, offset, followTail);
   const status = resolveStatus(requestedStatus, entries.length);
@@ -96,7 +98,7 @@ export const Transcript = (props: TranscriptProps): UIElement => {
 };
 
 function transcriptEntry(entry: TranscriptEntry): UIElement {
-  const label = boundedMessage(entry.label ?? entry.role ?? "message");
+  const label = boundedPreview(entry.label ?? entry.role ?? "message");
   const body = entryContent(entry);
   const header =
     entry.role === undefined || entry.label !== undefined
@@ -111,7 +113,7 @@ function transcriptEntry(entry: TranscriptEntry): UIElement {
       semantics: {
         role: "listitem",
         name: label,
-        value: boundedMessage(entry.content),
+        value: boundedPreview(entry.content),
       },
     }),
   );
@@ -128,9 +130,25 @@ function entryContent(entry: TranscriptEntry): UIElement {
   });
 }
 
-function boundedEntries(entries: readonly TranscriptEntry[]): readonly TranscriptEntry[] {
-  if (entries.length <= MAX_TRANSCRIPT_ENTRIES) return entries;
-  return entries.slice(-MAX_TRANSCRIPT_ENTRIES);
+function boundedEntries(
+  entries: readonly TranscriptEntry[],
+  knownBytes: number | undefined,
+): readonly TranscriptEntry[] {
+  const start = Math.max(0, entries.length - MAX_TRANSCRIPT_ENTRIES);
+  const candidates = start === 0 ? entries : entries.slice(start);
+  if (knownBytes !== undefined && knownBytes <= MAX_TRANSCRIPT_SURFACE_BYTES) return candidates;
+  let bytes = 0;
+  const retained: TranscriptEntry[] = [];
+  for (let index = candidates.length - 1; index >= 0; index--) {
+    const entry = candidates[index];
+    if (entry === undefined) continue;
+    const size = surfaceEntryByteLength(entry);
+    if (retained.length > 0 && bytes + size > MAX_TRANSCRIPT_SURFACE_BYTES) break;
+    retained.push(entry);
+    bytes += size;
+  }
+  retained.reverse();
+  return retained.length === candidates.length ? candidates : Object.freeze(retained);
 }
 
 function materialize(
@@ -188,6 +206,45 @@ function boundedMessage(value: string): string {
   const result = value.slice(0, MAX_TRANSCRIPT_ENTRY_CONTENT_LENGTH);
   const final = result.charCodeAt(result.length - 1);
   return final >= 0xd800 && final <= 0xdbff ? result.slice(0, -1) : result;
+}
+
+function boundedPreview(value: string): string {
+  const bounded = boundedMessage(value);
+  if (bounded.length <= MAX_TRANSCRIPT_SEMANTIC_PREVIEW_LENGTH) return bounded;
+  const result = bounded.slice(0, MAX_TRANSCRIPT_SEMANTIC_PREVIEW_LENGTH);
+  const final = result.charCodeAt(result.length - 1);
+  return final >= 0xd800 && final <= 0xdbff ? result.slice(0, -1) : result;
+}
+
+function surfaceEntryByteLength(entry: TranscriptEntry): number {
+  let bytes = boundedUtf8ByteLength(entry.content);
+  bytes += boundedUtf8ByteLength(String(entry.id));
+  if (entry.kind !== undefined) bytes += boundedUtf8ByteLength(entry.kind);
+  if (entry.label !== undefined) bytes += boundedUtf8ByteLength(entry.label);
+  if (entry.language !== undefined) bytes += boundedUtf8ByteLength(entry.language);
+  if (entry.role !== undefined) bytes += boundedUtf8ByteLength(entry.role);
+  return bytes;
+}
+
+function boundedUtf8ByteLength(value: string): number {
+  const bounded = boundedMessage(value);
+  let bytes = 0;
+  for (let index = 0; index < bounded.length; index++) {
+    const code = bounded.charCodeAt(index);
+    const increment =
+      code <= 0x7f
+        ? 1
+        : code <= 0x7ff
+          ? 2
+          : code >= 0xd800 && code <= 0xdbff && index + 1 < bounded.length
+            ? bounded.charCodeAt(index + 1) >= 0xdc00 && bounded.charCodeAt(index + 1) <= 0xdfff
+              ? 4
+              : 3
+            : 3;
+    bytes += increment;
+    if (increment === 4) index += 1;
+  }
+  return bytes;
 }
 
 export type { TranscriptEntry, TranscriptEntryKind, TranscriptKey, TranscriptRole };

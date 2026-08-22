@@ -58,6 +58,32 @@ describe("TranscriptController", () => {
     expect(window.hasLater).toBe(false);
   });
 
+  it("enforces an aggregate byte budget while retaining the newest rows", () => {
+    const controller = new TranscriptController({ maxEntries: 10_000, maxBytes: 256 });
+    const entries = Array.from({ length: 100 }, (_, index) => entry(index, "x".repeat(24)));
+
+    expect(controller.append(entries).ok).toBe(true);
+    expect(controller.snapshot.bytes).toBeLessThanOrEqual(256);
+    expect(controller.snapshot.maxBytes).toBe(256);
+    expect(controller.snapshot.entries.at(-1)?.id).toBe(99);
+    expect(controller.snapshot.trimmed).toBeGreaterThan(0);
+  });
+
+  it("keeps repeated tail updates bounded across ten thousand rows", () => {
+    const controller = new TranscriptController({ maxEntries: 10_000, maxBytes: 1_000_000 });
+    expect(controller.append(Array.from({ length: 10_000 }, (_, index) => entry(index))).ok).toBe(
+      true,
+    );
+
+    for (let revision = 0; revision < 128; revision++) {
+      expect(controller.update(9_999, { content: `tail revision ${revision}` }).ok).toBe(true);
+    }
+
+    expect(controller.snapshot.entries).toHaveLength(10_000);
+    expect(controller.snapshot.entries.at(-1)?.content).toBe("tail revision 127");
+    expect(controller.snapshot.bytes).toBeLessThanOrEqual(controller.snapshot.maxBytes);
+  });
+
   it("does not expose rows after disposal", () => {
     const controller = new TranscriptController();
     expect(controller.dispose()).toMatchObject({ ok: true });

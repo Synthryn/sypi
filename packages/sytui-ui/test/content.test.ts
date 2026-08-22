@@ -4,6 +4,7 @@ import { TranscriptController } from "@sytui/controllers";
 import { renderElement } from "@sytui/jsx";
 import { CodeBlock, Markdown, Transcript, type UIElement } from "../src/index.ts";
 import { MarkdownController } from "../src/markdown.ts";
+import { MAX_TRANSCRIPT_SEMANTIC_PREVIEW_LENGTH } from "../src/transcript.ts";
 
 function textOf(element: UIElement): string {
   const own = element.props.text;
@@ -110,6 +111,25 @@ describe("SyTUI content surfaces", () => {
     expect(surface.props).toMatchObject({
       semantics: { role: "log", value: "10000 entries", description: "following tail" },
     });
+  });
+
+  it("keeps direct transcript payloads and semantic previews bounded", () => {
+    const content = "😀".repeat(100_000);
+    const surface = Transcript({
+      entries: Array.from({ length: 200 }, (_, index) => ({
+        id: index,
+        content,
+        kind: "plain" as const,
+        role: "assistant" as const,
+      })),
+      maxMaterialized: 8,
+    });
+
+    expect(surface.children).toHaveLength(8);
+    expect(typeof surface.children[0]?.props.semantics?.value).toBe("string");
+    expect(String(surface.children[0]?.props.semantics?.value).length).toBeLessThanOrEqual(
+      MAX_TRANSCRIPT_SEMANTIC_PREVIEW_LENGTH,
+    );
   });
 
   it.each([20, 40, 80, 120])("keeps transcript semantics visible at %i columns", (columns) => {

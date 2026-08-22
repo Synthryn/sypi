@@ -25,6 +25,8 @@ export const MAX_TRANSCRIPT_ENTRY_ID_LENGTH = 256;
 export const MAX_TRANSCRIPT_ENTRY_LABEL_LENGTH = 4_096;
 export const MAX_TRANSCRIPT_ENTRY_CONTENT_LENGTH = 1_000_000;
 export const MAX_TRANSCRIPT_MATERIALIZED = 1_024;
+/** Maximum aggregate UTF-8 payload retained by one transcript controller. */
+export const MAX_TRANSCRIPT_BYTES = 16 * 1024 * 1024;
 
 /** One immutable logical row in a transcript. */
 export interface TranscriptEntry {
@@ -43,6 +45,8 @@ export interface TranscriptControllerOptions {
   readonly entries?: readonly TranscriptEntry[];
   /** Maximum logical rows retained; oldest rows are evicted first. */
   readonly maxEntries?: number;
+  /** Maximum aggregate UTF-8 payload retained; oldest rows are evicted first. */
+  readonly maxBytes?: number;
   readonly followTail?: boolean;
 }
 
@@ -51,6 +55,9 @@ export interface TranscriptSnapshot extends ControllerSnapshot {
   readonly entries: readonly TranscriptEntry[];
   readonly followTail: boolean;
   readonly maxEntries: number;
+  readonly maxBytes: number;
+  /** Aggregate UTF-8 payload of the retained rows. */
+  readonly bytes: number;
   /** Number of rows evicted since construction. */
   readonly trimmed: number;
 }
@@ -74,20 +81,30 @@ type TranscriptCommand =
  * result; rendering code only reads the immutable snapshot or a bounded window.
  */
 export class TranscriptController extends ControllerBase<TranscriptSnapshot> {
+  #entryIndex: Map<string, number>;
+  #entrySizes: Map<string, number>;
+  #bytes: number;
+
   constructor(options: TranscriptControllerOptions = {}) {
     const maxEntries = boundedMaximum(options.maxEntries ?? MAX_TRANSCRIPT_ENTRIES);
-    const entries = normalizeEntries(options.entries ?? [], maxEntries);
+    const maxBytes = boundedBytes(options.maxBytes ?? MAX_TRANSCRIPT_BYTES);
+    const normalized = normalizeEntries(options.entries ?? [], maxEntries, maxBytes);
     super(
       Object.freeze({
         kind: "transcript" as const,
         revision: 0n,
         status: "active" as const,
-        entries,
+        entries: normalized.entries,
         followTail: options.followTail ?? true,
         maxEntries,
-        trimmed: Math.max(0, (options.entries?.length ?? 0) - entries.length),
+        maxBytes,
+        bytes: normalized.bytes,
+        trimmed: normalized.trimmed,
       }),
     );
+    this.#entryIndex = createEntryIndex(normalized.entries);
+    this.#entrySizes = createEntrySizes(normalized.entries);
+    this.#bytes = normalized.bytes;
   }
 
   /** Add one or more new keyed rows, evicting the oldest rows at the limit. */
@@ -103,21 +120,57 @@ export class TranscriptController extends ControllerBase<TranscriptSnapshot> {
       : [entryOrEntries];
     if (candidates.length === 0) return success(this.snapshot);
     try {
-      const next = [...this.snapshot.entries];
-      const keys = new Set(next.map((entry) => keyOf(entry.id)));
+      const normalizedCandidates: TranscriptEntry[] = [];
+      const candidateSizes: number[] = [];
+      const keys = new Set<string>();
       for (const entry of candidates) {
         const normalized = normalizeEntry(entry);
         const key = keyOf(normalized.id);
-        if (keys.has(key)) throw new Error("duplicate transcript entry key");
+        if (this.#entryIndex.has(key) || keys.has(key)) {
+          throw new Error("duplicate transcript entry key");
+        }
+        const size = entryByteLength(normalized);
+        if (size > this.snapshot.maxBytes) {
+          throw new Error("entry exceeds the aggregate transcript byte limit");
+        }
         keys.add(key);
-        next.push(normalized);
+        normalizedCandidates.push(normalized);
+        candidateSizes.push(size);
       }
-      const overflow = Math.max(0, next.length - this.snapshot.maxEntries);
-      const retained = overflow === 0 ? next : next.slice(overflow);
+      const next = this.snapshot.entries.concat(normalizedCandidates);
+      const nextBytes = this.#bytes + candidateSizes.reduce((total, size) => total + size, 0);
+      const retained = retainWithinBounds(
+        next,
+        nextBytes,
+        this.snapshot.maxEntries,
+        this.snapshot.maxBytes,
+      );
+      const trimmed = this.snapshot.trimmed + retained.trimmed;
+      if (retained.trimmed === 0) {
+        let index = this.snapshot.entries.length;
+        for (
+          let candidateIndex = 0;
+          candidateIndex < normalizedCandidates.length;
+          candidateIndex++
+        ) {
+          const candidate = normalizedCandidates[candidateIndex];
+          const size = candidateSizes[candidateIndex];
+          if (candidate === undefined || size === undefined) continue;
+          this.#entryIndex.set(keyOf(candidate.id), index);
+          this.#entrySizes.set(keyOf(candidate.id), size);
+          index += 1;
+        }
+        this.#bytes = retained.bytes;
+        return this.commitSnapshot(next, this.snapshot.followTail, trimmed, retained.bytes, false);
+      }
+      this.#bytes = retained.bytes;
+      this.replaceEntryIndexes(retained.entries);
       return this.commitSnapshot(
-        retained,
+        retained.entries,
         this.snapshot.followTail,
-        this.snapshot.trimmed + overflow,
+        trimmed,
+        retained.bytes,
+        false,
       );
     } catch (cause: unknown) {
       return failure(
@@ -146,7 +199,7 @@ export class TranscriptController extends ControllerBase<TranscriptSnapshot> {
     try {
       const id = typeof entryOrId === "object" ? entryOrId.id : entryOrId;
       const key = keyOf(id);
-      const index = this.snapshot.entries.findIndex((entry) => keyOf(entry.id) === key);
+      const index = this.#entryIndex.get(key) ?? -1;
       if (index < 0) {
         return failure(
           invalidInput("transcript.update", key, "the key of an existing transcript entry"),
@@ -161,9 +214,49 @@ export class TranscriptController extends ControllerBase<TranscriptSnapshot> {
         return failure(invalidInput("transcript.update", "missing patch", "bounded entry fields"));
       }
       const updated = normalizeEntry({ ...current, ...patch, id: current.id });
-      const entries = [...this.snapshot.entries];
+      const updatedSize = entryByteLength(updated);
+      if (updatedSize > this.snapshot.maxBytes) {
+        return failure(
+          invalidInput(
+            "transcript.update",
+            key,
+            "content within the aggregate transcript byte limit",
+          ),
+        );
+      }
+      const currentSize = this.#entrySizes.get(key);
+      if (currentSize === undefined) {
+        return failure(invalidInput("transcript.update", key, "an indexed transcript entry"));
+      }
+      const entries = this.snapshot.entries.slice();
       entries[index] = updated;
-      return this.commitSnapshot(entries, this.snapshot.followTail, this.snapshot.trimmed);
+      const retained = retainWithinBounds(
+        entries,
+        this.#bytes - currentSize + updatedSize,
+        this.snapshot.maxEntries,
+        this.snapshot.maxBytes,
+      );
+      const trimmed = this.snapshot.trimmed + retained.trimmed;
+      if (retained.trimmed === 0) {
+        this.#entrySizes.set(key, updatedSize);
+        this.#bytes = retained.bytes;
+        return this.commitSnapshot(
+          entries,
+          this.snapshot.followTail,
+          trimmed,
+          retained.bytes,
+          false,
+        );
+      }
+      this.#bytes = retained.bytes;
+      this.replaceEntryIndexes(retained.entries);
+      return this.commitSnapshot(
+        retained.entries,
+        this.snapshot.followTail,
+        trimmed,
+        retained.bytes,
+        false,
+      );
     } catch (cause: unknown) {
       return failure(
         invalidInput(
@@ -190,10 +283,19 @@ export class TranscriptController extends ControllerBase<TranscriptSnapshot> {
     }
     const remove = Math.max(0, this.snapshot.entries.length - keep);
     if (remove === 0) return success(this.snapshot);
+    let removedBytes = 0;
+    for (let index = 0; index < remove; index++) {
+      const removed = this.snapshot.entries[index];
+      if (removed !== undefined) removedBytes += this.#entrySizes.get(keyOf(removed.id)) ?? 0;
+    }
+    this.#bytes -= removedBytes;
+    this.replaceEntryIndexes(this.snapshot.entries.slice(remove));
     return this.commitSnapshot(
       this.snapshot.entries.slice(remove),
       this.snapshot.followTail,
       this.snapshot.trimmed + remove,
+      this.#bytes,
+      false,
     );
   }
 
@@ -205,7 +307,13 @@ export class TranscriptController extends ControllerBase<TranscriptSnapshot> {
       return failure(invalidInput("transcript.follow-tail", String(followTail), "a boolean"));
     }
     if (followTail === this.snapshot.followTail) return success(this.snapshot);
-    return this.commitSnapshot(this.snapshot.entries, followTail, this.snapshot.trimmed);
+    return this.commitSnapshot(
+      this.snapshot.entries,
+      followTail,
+      this.snapshot.trimmed,
+      this.#bytes,
+      false,
+    );
   }
 
   /** Alias that reads naturally at call sites handling a scrolling surface. */
@@ -257,16 +365,25 @@ export class TranscriptController extends ControllerBase<TranscriptSnapshot> {
     entries: readonly TranscriptEntry[],
     followTail: boolean,
     trimmed: number,
+    bytes: number,
+    indexesPrepared: boolean,
   ): ControllerResult<TranscriptSnapshot> {
+    if (indexesPrepared) this.replaceEntryIndexes(entries);
     return this.commit(
       Object.freeze({
         ...this.snapshot,
         revision: this.nextRevision(),
-        entries: Object.freeze([...entries]),
+        entries: entries === this.snapshot.entries ? entries : Object.freeze([...entries]),
         followTail,
+        bytes,
         trimmed,
       }),
     );
+  }
+
+  private replaceEntryIndexes(entries: readonly TranscriptEntry[]): void {
+    this.#entryIndex = createEntryIndex(entries);
+    this.#entrySizes = createEntrySizes(entries);
   }
 
   private commandFor(input: ControllerInput): ControllerResult<TranscriptCommand> {
@@ -310,17 +427,107 @@ export class TranscriptController extends ControllerBase<TranscriptSnapshot> {
 function normalizeEntries(
   entries: readonly TranscriptEntry[],
   maxEntries: number,
-): readonly TranscriptEntry[] {
+  maxBytes: number,
+): NormalizedEntries {
   const normalized: TranscriptEntry[] = [];
   const keys = new Set<string>();
+  let bytes = 0;
   for (const entry of entries) {
     const value = normalizeEntry(entry);
     const key = keyOf(value.id);
     if (keys.has(key)) throw new Error("duplicate transcript entry key");
+    const size = entryByteLength(value);
+    if (size > maxBytes) throw new Error("entry exceeds the aggregate transcript byte limit");
     keys.add(key);
     normalized.push(value);
+    bytes += size;
   }
-  return Object.freeze(normalized.slice(-maxEntries));
+  const retained = retainWithinBounds(normalized, bytes, maxEntries, maxBytes);
+  return {
+    entries: Object.freeze([...retained.entries]),
+    bytes: retained.bytes,
+    trimmed: retained.trimmed,
+  };
+}
+
+interface NormalizedEntries {
+  readonly entries: readonly TranscriptEntry[];
+  readonly bytes: number;
+  readonly trimmed: number;
+}
+
+interface RetainedEntries {
+  readonly entries: readonly TranscriptEntry[];
+  readonly bytes: number;
+  readonly trimmed: number;
+}
+
+function retainWithinBounds(
+  entries: readonly TranscriptEntry[],
+  bytes: number,
+  maxEntries: number,
+  maxBytes: number,
+): RetainedEntries {
+  let start = 0;
+  let retainedBytes = bytes;
+  while (
+    start < entries.length &&
+    (entries.length - start > maxEntries || retainedBytes > maxBytes)
+  ) {
+    const removed = entries[start];
+    if (removed !== undefined) retainedBytes -= entryByteLength(removed);
+    start += 1;
+  }
+  return {
+    entries: start === 0 ? entries : entries.slice(start),
+    bytes: retainedBytes,
+    trimmed: start,
+  };
+}
+
+function createEntryIndex(entries: readonly TranscriptEntry[]): Map<string, number> {
+  const index = new Map<string, number>();
+  entries.forEach((entry, position) => index.set(keyOf(entry.id), position));
+  return index;
+}
+
+function createEntrySizes(entries: readonly TranscriptEntry[]): Map<string, number> {
+  const sizes = new Map<string, number>();
+  entries.forEach((entry) => sizes.set(keyOf(entry.id), entryByteLength(entry)));
+  return sizes;
+}
+
+function entryByteLength(entry: TranscriptEntry): number {
+  let bytes = utf8ByteLength(entry.content);
+  bytes += utf8ByteLength(String(entry.id));
+  if (entry.kind !== undefined) bytes += utf8ByteLength(entry.kind);
+  if (entry.label !== undefined) bytes += utf8ByteLength(entry.label);
+  if (entry.language !== undefined) bytes += utf8ByteLength(entry.language);
+  if (entry.role !== undefined) bytes += utf8ByteLength(entry.role);
+  return bytes;
+}
+
+function utf8ByteLength(value: string): number {
+  let bytes = 0;
+  for (let index = 0; index < value.length; index++) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x7f) {
+      bytes += 1;
+    } else if (code <= 0x7ff) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff && index + 1 < value.length) {
+      const next = value.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        index += 1;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
 }
 
 function normalizeEntry(entry: TranscriptEntry): TranscriptEntry {
@@ -382,6 +589,13 @@ function keyOf(value: TranscriptKey): string {
 function boundedMaximum(value: number): number {
   if (!isFiniteInteger(value) || value < 1 || value > MAX_TRANSCRIPT_ENTRIES) {
     throw new Error(`maxEntries must be between 1 and ${MAX_TRANSCRIPT_ENTRIES}`);
+  }
+  return value;
+}
+
+function boundedBytes(value: number): number {
+  if (!Number.isSafeInteger(value) || value < 1 || value > MAX_TRANSCRIPT_BYTES) {
+    throw new Error(`maxBytes must be between 1 and ${MAX_TRANSCRIPT_BYTES}`);
   }
   return value;
 }
