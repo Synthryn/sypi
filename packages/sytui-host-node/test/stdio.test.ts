@@ -97,6 +97,15 @@ class FakeOutput extends EventEmitter implements StdioOutputStream {
   emitDrainDuringWrite = false;
 }
 
+class SynchronousErrorOutput extends EventEmitter implements StdioOutputStream {
+  readonly failure = new Error("synchronous stdout failure");
+
+  write(_bytes: Uint8Array): boolean {
+    this.emit("error", this.failure);
+    return true;
+  }
+}
+
 class FakeSignalSource {
   readonly #listeners = new Set<() => void>();
   failRemove = false;
@@ -768,5 +777,16 @@ describe("SyTUI stdio terminal boundary", () => {
       acceptedBytes: 3,
     });
     expect(output.listenerCount("drain")).toBe(0);
+  });
+
+  it("propagates an error emitted synchronously by an accepted EventEmitter write", () => {
+    const output = new SynchronousErrorOutput();
+
+    expect(() => createStdioWriter(output).write(Uint8Array.of(1, 2, 3), 0)).toThrow(
+      output.failure,
+    );
+    expect(output.listenerCount("drain")).toBe(0);
+    expect(output.listenerCount("error")).toBe(0);
+    expect(output.listenerCount("close")).toBe(0);
   });
 });

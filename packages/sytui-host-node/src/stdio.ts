@@ -428,23 +428,29 @@ export function createStdioWriter(output: StdioOutputStream = process.stdout): W
         throw cause;
       }
       if (accepted) {
+        const failure = drain.failure;
         drain.cancel();
+        if (failure !== undefined) throw failure;
         return { status: "accepted", acceptedBytes: remaining };
       }
-      return drain.promise.then(() => ({ status: "accepted", acceptedBytes: remaining }));
+      return drain.promise.then(() => {
+        if (drain.failure !== undefined) throw drain.failure;
+        return { status: "accepted", acceptedBytes: remaining };
+      });
     },
   });
 }
 
 interface DrainWait {
   readonly cancel: () => void;
+  readonly failure: Error | undefined;
   readonly promise: Promise<void>;
 }
 
 function waitForDrain(output: StdioOutputStream): DrainWait {
   let settled = false;
+  let failure: Error | undefined;
   let resolvePromise: (() => void) | undefined;
-  let rejectPromise: ((cause: unknown) => void) | undefined;
   const onDrain = (): void => {
     finish();
   };
@@ -454,23 +460,28 @@ function waitForDrain(output: StdioOutputStream): DrainWait {
   const onClose = (): void => {
     finish(new Error("stdio output closed before drain"));
   };
-  const finish = (cause?: unknown): void => {
+  const finish = (cause?: Error): void => {
     if (settled) return;
     settled = true;
+    failure = cause;
     output.removeListener("drain", onDrain);
     output.removeListener("error", onError);
     output.removeListener("close", onClose);
-    if (cause === undefined) resolvePromise?.();
-    else rejectPromise?.(cause);
+    resolvePromise?.();
   };
-  const promise = new Promise<void>((resolve, reject) => {
+  const promise = new Promise<void>((resolve) => {
     resolvePromise = resolve;
-    rejectPromise = reject;
   });
   output.on("drain", onDrain);
   output.on("error", onError);
   output.on("close", onClose);
-  return Object.freeze({ cancel: finish, promise });
+  return Object.freeze({
+    cancel: finish,
+    get failure(): Error | undefined {
+      return failure;
+    },
+    promise,
+  });
 }
 
 function enabledModes(
