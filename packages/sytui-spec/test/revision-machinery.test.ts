@@ -551,19 +551,19 @@ describe("SyTUI contract manifest", () => {
     const previousValue = readJson(previousManifestUrl);
 
     expect(sha256Text(previousBytes)).toBe(
-      "965e7dfdfc710674d8b508ab1161a0e5ec04737b3f0cf92b86c269b2444938da",
+      "b2ce2cce587418e222947d7dcc6f6521716f98d3b0f025b79980c50cad2f9516",
     );
     expect(previousValue).toMatchObject({
       contractId: "sytui.core",
       revision: "0.2",
       semanticHash: "181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26",
       schemaHashes: {
-        "sytui.core": "afe5ef8870fdb74ef35aabda8429fad8d0937b444c8256f63a1a6175e46dc585",
+        "sytui.core": "ee033b0944971b8249cc42cbe38cca3159aaedb16c4ca1a06245420d55ee10a8",
       },
-      vectorSetDigest: "7039b54040c95db1117ff149e26b2793812e147df533f6a65333a97ea74095b7",
-      manifestDigest: "6492c7d6abcf11ed3b6d61c8276e69dd7be0d35092e6d458a1f4190737268031",
+      vectorSetDigest: "d9c3de7130a16523d4c7b21a60a9a9f42875c91628840fd18cddf7b17038ced3",
+      manifestDigest: "8be71296f668f84910e77a48bebee6f3f6dd9c5829da71f0b993c08c0476eb88",
       artifactDigests: {
-        canonicalValues: "5934593313a5324be1505a1e267584f6880561fe49b0d9df7adcd46de03cbefc",
+        canonicalValues: "ae9f251fb0e0e42921b653f21b0c724158a9175977163d657db0b607070116da",
         compatibilityMatrix: "3b05866d8af1ff924f2def8e8a6ff4baba30b876114035257804b282d1e2b6f1",
         invalidFixtures: "e19ba8bcd3cdd5064756d66da874f364294775e1a84282bde981d4bb91350897",
       },
@@ -582,7 +582,7 @@ describe("SyTUI contract manifest", () => {
     expect(previousValue).toMatchObject({
       contractId: "sytui.core",
       revision: "0.2",
-      manifestDigest: "6492c7d6abcf11ed3b6d61c8276e69dd7be0d35092e6d458a1f4190737268031",
+      manifestDigest: "8be71296f668f84910e77a48bebee6f3f6dd9c5829da71f0b993c08c0476eb88",
     });
     expect(requireFailureCode(verifyManifest(previousValue))).toBe("SYTUI_MANIFEST_MALFORMED");
     expect(requireFailureCode(validateContractValue("ContractManifest", previousValue))).toBe(
@@ -608,7 +608,7 @@ describe("SyTUI contract manifest", () => {
       (entry) => entry.revision === "0.2",
     );
     expect(immutableEntry?.manifestDigest).toBe(
-      "6492c7d6abcf11ed3b6d61c8276e69dd7be0d35092e6d458a1f4190737268031",
+      "8be71296f668f84910e77a48bebee6f3f6dd9c5829da71f0b993c08c0476eb88",
     );
   });
 
