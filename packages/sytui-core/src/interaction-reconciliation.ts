@@ -163,6 +163,17 @@ function normalizeFocusScope(
       ),
     );
   }
+  if (scope.inert !== undefined && typeof scope.inert !== "boolean") {
+    return failure(
+      errorRecord(
+        "interaction-focus-invalid",
+        "interaction.focus.scope.replace",
+        ["an optional boolean inert marker"],
+        [String(scope.inert)],
+        "mark only inactive scopes as inert",
+      ),
+    );
+  }
   if (scope.invokerId !== undefined && scope.invokerId !== null && scope.invokerId < 0n) {
     return failure(
       errorRecord(
@@ -193,6 +204,7 @@ function normalizeFocusScope(
     Object.freeze({
       ...scope,
       nodeIds: Object.freeze([...scope.nodeIds]),
+      ...(scope.inert === undefined ? {} : { inert: scope.inert }),
       ...(scope.parentId === undefined ? {} : { parentId: scope.parentId }),
       ...(scope.invokerId === undefined ? {} : { invokerId: scope.invokerId }),
       ...(scope.directional === undefined
@@ -293,5 +305,46 @@ export function validateFocusScopeReplacement(
       current = checked.get(current)?.parentId;
     }
   }
+  const invokerError = validateScopeInvokers(checked);
+  if (invokerError !== undefined) return failure(invokerError);
   return success(checked);
+}
+
+function validateScopeInvokers(
+  scopes: ReadonlyMap<string, FocusScopeDefinition>,
+): InteractionError | undefined {
+  const scopeForNode = new Map<string, string>();
+  for (const scope of scopes.values()) {
+    for (const nodeId of scope.nodeIds) {
+      const key = decimalId(nodeId);
+      if (!scopeForNode.has(key)) scopeForNode.set(key, scope.id);
+    }
+  }
+  for (const scope of scopes.values()) {
+    if (scope.invokerId === undefined || scope.invokerId === null) continue;
+    const invokerKey = decimalId(scope.invokerId);
+    if (scopeForNode.get(invokerKey) === undefined) {
+      return errorRecord(
+        "interaction-focus-invalid",
+        "interaction.focus.scope.replace",
+        ["an invoker node admitted by a focus scope"],
+        [scope.id, invokerKey],
+        "include the invoker in the parent scope before opening the modal",
+      );
+    }
+    if (
+      scope.parentId !== undefined &&
+      scope.parentId !== null &&
+      !scopes.get(scope.parentId)?.nodeIds.some((nodeId) => decimalId(nodeId) === invokerKey)
+    ) {
+      return errorRecord(
+        "interaction-focus-invalid",
+        "interaction.focus.scope.replace",
+        ["an invoker node in the declared parent scope"],
+        [scope.id, scope.parentId, invokerKey],
+        "restore focus through a node owned by the modal parent scope",
+      );
+    }
+  }
+  return undefined;
 }

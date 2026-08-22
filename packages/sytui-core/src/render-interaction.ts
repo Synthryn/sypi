@@ -22,6 +22,7 @@ import { type LayoutResult } from "./layout.ts";
 import { textForNode } from "./render-shared.ts";
 
 const DECIMAL_ID_PATTERN = /^(0|[1-9][0-9]{0,19})$/u;
+const LEGACY_MODAL_OVERLAY_ID = "__modal";
 
 export function mapNodeParents(scene: SceneSnapshot): ReadonlyMap<string, string> {
   const parents = new Map<string, string>();
@@ -39,6 +40,12 @@ export interface InteractionArtifacts {
   readonly hitRegions: readonly HitRegion[];
 }
 
+interface ModalScopeAccumulator {
+  readonly overlayId: string;
+  readonly nodeIds: bigint[];
+  readonly sourceOrder: number;
+}
+
 export function buildInteractionArtifacts(
   layout: LayoutResult,
   nodes: ReadonlyMap<string, SceneNode>,
@@ -47,15 +54,13 @@ export function buildInteractionArtifacts(
 ): InteractionArtifacts {
   const focusOrder: bigint[] = [];
   const rootFocus: bigint[] = [];
-  const modalFocus: bigint[] = [];
   const hitRegions: HitRegion[] = [];
-  let hasModalLayer = false;
   const parents = mapNodeParentsFromNodes(nodes);
+  const modalScopes = new Map<string, ModalScopeAccumulator>();
   for (const placement of layout.placements) {
     const node = nodes.get(placement.id);
     if (node === undefined || !placement.visible || placement.clippedRect === null) continue;
     const layer = layerForNode(node, layers);
-    if (layer === "modal") hasModalLayer = true;
     const targetId = parseDecimalId(node.id);
     const hitOwner = hitOwners.get(node.id) ?? null;
     if (hitOwner !== null && !isDeclaredHitOwner(node.id, hitOwner, parents)) {
@@ -68,11 +73,17 @@ export function buildInteractionArtifacts(
       !node.style.interaction.disabled;
     const rect = interactionRect(placement.rect);
     const clippedRect = interactionRect(placement.clippedRect);
-    if (node.style.interaction.focusable && !node.style.interaction.disabled) {
-      focusOrder.push(targetId);
-      if (layer === "modal") modalFocus.push(targetId);
-      else rootFocus.push(targetId);
-    }
+    recordFocusNode(
+      node,
+      targetId,
+      layer,
+      placement.sourceOrder,
+      nodes,
+      parents,
+      focusOrder,
+      rootFocus,
+      modalScopes,
+    );
     // Scroll offsets are applied while laying out descendants. Translating a
     // scroll-area's own region again would make its visible hit box drift.
     hitRegions.push(
@@ -94,24 +105,157 @@ export function buildInteractionArtifacts(
       }),
     );
   }
+  const orderedModalScopes = [...modalScopes.values()].toSorted(
+    (left, right) => left.sourceOrder - right.sourceOrder,
+  );
   const scopes: FocusScopeDefinition[] = [
-    Object.freeze({ id: "root", nodeIds: Object.freeze(rootFocus) }),
+    Object.freeze({
+      id: "root",
+      nodeIds: Object.freeze(rootFocus),
+      ...(orderedModalScopes.length < 2 ? {} : { inert: true }),
+    }),
   ];
-  if (hasModalLayer) {
+  const scopeIds = new Map<string, string>();
+  for (const modal of orderedModalScopes) {
+    scopeIds.set(modal.overlayId, modalScopeId(modal.overlayId, orderedModalScopes.length));
+  }
+  for (const [index, modal] of orderedModalScopes.entries()) {
+    const parentOverlayId = nearestModalOverlayParent(modal.overlayId, parents, modalScopes);
+    const parentId = parentOverlayId === undefined ? "root" : (scopeIds.get(parentOverlayId) ?? "");
+    if (parentId === "") {
+      throw new Error(`modal overlay ${modal.overlayId} has no registered parent scope`);
+    }
+    const parent =
+      parentOverlayId === undefined ? rootFocus : (modalScopes.get(parentOverlayId)?.nodeIds ?? []);
+    const invokerId = parent[0] ?? null;
     scopes.push(
       Object.freeze({
-        id: "modal",
+        id:
+          scopeIds.get(modal.overlayId) ?? modalScopeId(modal.overlayId, orderedModalScopes.length),
         modal: true,
-        nodeIds: Object.freeze(modalFocus),
-        parentId: "root",
+        nodeIds: Object.freeze(modal.nodeIds),
+        parentId,
+        ...(orderedModalScopes.length < 2
+          ? {}
+          : { inert: index !== orderedModalScopes.length - 1 }),
+        ...(orderedModalScopes.length < 2 || invokerId === null ? {} : { invokerId }),
       }),
     );
   }
+  validateModalScopeReferences(scopes);
   return Object.freeze({
     focusOrder: Object.freeze(focusOrder),
     focusScopes: Object.freeze(scopes),
     hitRegions: Object.freeze(hitRegions),
   });
+}
+
+function recordFocusNode(
+  node: SceneNode,
+  targetId: bigint,
+  layer: VisualLayer,
+  sourceOrder: number,
+  nodes: ReadonlyMap<string, SceneNode>,
+  parents: ReadonlyMap<string, string>,
+  focusOrder: bigint[],
+  rootFocus: bigint[],
+  modalScopes: Map<string, ModalScopeAccumulator>,
+): void {
+  const focusable = node.style.interaction.focusable && !node.style.interaction.disabled;
+  if (focusable) focusOrder.push(targetId);
+  if (layer !== "modal") {
+    if (focusable) rootFocus.push(targetId);
+    return;
+  }
+  const overlayId = modalOverlayIdFor(node.id, nodes, parents);
+  const scope = modalScopeFor(modalScopes, overlayId, sourceOrder);
+  if (focusable) scope.nodeIds.push(targetId);
+}
+
+function modalScopeFor(
+  scopes: Map<string, ModalScopeAccumulator>,
+  overlayId: string,
+  sourceOrder: number,
+): ModalScopeAccumulator {
+  const current = scopes.get(overlayId);
+  if (current !== undefined) return current;
+  const created: ModalScopeAccumulator = { nodeIds: [], overlayId, sourceOrder };
+  scopes.set(overlayId, created);
+  return created;
+}
+
+function modalScopeId(overlayId: string, count: number): string {
+  if (overlayId === LEGACY_MODAL_OVERLAY_ID || count === 1) return "modal";
+  return `modal:${overlayId}`;
+}
+
+function modalOverlayIdFor(
+  nodeId: string,
+  nodes: ReadonlyMap<string, SceneNode>,
+  parents: ReadonlyMap<string, string>,
+): string {
+  return nearestModalOverlayId(nodeId, nodes, parents) ?? LEGACY_MODAL_OVERLAY_ID;
+}
+
+function nearestModalOverlayId(
+  nodeId: string,
+  nodes: ReadonlyMap<string, SceneNode>,
+  parents: ReadonlyMap<string, string>,
+): string | undefined {
+  const seen = new Set<string>();
+  let current: string | undefined = nodeId;
+  while (current !== undefined) {
+    if (seen.has(current)) throw new Error(`scene parent cycle at ${current}`);
+    seen.add(current);
+    const node = nodes.get(current);
+    if (node?.props.kind === "overlay" && node.props.layer === "modal") return current;
+    current = parents.get(current);
+  }
+  return undefined;
+}
+
+function nearestModalOverlayParent(
+  overlayId: string,
+  parents: ReadonlyMap<string, string>,
+  modalScopes: ReadonlyMap<string, ModalScopeAccumulator>,
+): string | undefined {
+  const seen = new Set<string>();
+  let current = parents.get(overlayId);
+  while (current !== undefined) {
+    if (seen.has(current)) throw new Error(`scene parent cycle at ${current}`);
+    seen.add(current);
+    if (modalScopes.has(current)) return current;
+    current = parents.get(current);
+  }
+  return undefined;
+}
+
+function validateModalScopeReferences(scopes: readonly FocusScopeDefinition[]): void {
+  const byId = new Map<string, FocusScopeDefinition>(scopes.map((scope) => [scope.id, scope]));
+  const nodeOwners = new Map<string, string>();
+  for (const scope of scopes) {
+    for (const nodeId of scope.nodeIds) {
+      const key = nodeId.toString(10);
+      if (!nodeOwners.has(key)) nodeOwners.set(key, scope.id);
+    }
+  }
+  for (const scope of scopes) {
+    if (scope.parentId !== undefined && scope.parentId !== null && !byId.has(scope.parentId)) {
+      throw new Error(`focus scope ${scope.id} references missing parent ${scope.parentId}`);
+    }
+    if (scope.invokerId === undefined || scope.invokerId === null) continue;
+    const invokerKey = scope.invokerId.toString(10);
+    if (!nodeOwners.has(invokerKey)) {
+      throw new Error(`focus scope ${scope.id} references missing invoker ${invokerKey}`);
+    }
+    if (
+      scope.parentId !== undefined &&
+      scope.parentId !== null &&
+      !byId.get(scope.parentId)?.nodeIds.some((nodeId) => nodeId.toString(10) === invokerKey)
+    ) {
+      throw new Error(`focus scope ${scope.id} invoker ${invokerKey} is outside its parent`);
+    }
+  }
 }
 
 function mapNodeParentsFromNodes(

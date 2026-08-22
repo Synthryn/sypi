@@ -19,6 +19,8 @@ export interface FocusScopeDefinition {
   readonly id: string;
   readonly nodeIds: readonly NodeId[];
   readonly modal?: boolean;
+  /** Whether this scope is inert while another modal scope is active. */
+  readonly inert?: boolean;
   readonly parentId?: string | null;
   readonly invokerId?: NodeId | null;
   readonly directional?: Readonly<Record<string, NodeId>>;

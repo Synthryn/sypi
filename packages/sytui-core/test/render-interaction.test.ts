@@ -39,6 +39,15 @@ function backdropNode(id: string): SceneNode {
   };
 }
 
+function modalNode(id: string, children: readonly string[]): SceneNode {
+  return {
+    ...backdropNode(id),
+    children,
+    kind: "Overlay",
+    props: { kind: "overlay", layer: "modal" },
+  };
+}
+
 const layout: LayoutResult = {
   activeConditions: [],
   canonicalJson: "{}",
@@ -124,6 +133,99 @@ describe("render interaction focus scopes", () => {
       error: { code: "interaction-focus-invalid" },
     });
     expect(focus.popModal()).toEqual({ ok: true, value: 1n });
+  });
+
+  it("derives stable nested modal scopes with parent, invoker, and inert state", () => {
+    const placements = [
+      layout.placements[0],
+      ...["2", "4", "6", "7", "3", "5"].map((id, sourceOrder) => ({
+        clippedRect: { height: 1, width: 8, x: 0, y: 0 },
+        contentRect: { height: 1, width: 8, x: 0, y: 0 },
+        id,
+        isOverlay: true,
+        ownerId: null,
+        rect: { height: 1, width: 8, x: 0, y: 0 },
+        sourceOrder: sourceOrder + 1,
+        visible: true,
+        zIndex: sourceOrder + 1,
+      })),
+    ];
+    const nodes = new Map<string, SceneNode>([
+      ["1", { ...node("1"), children: ["2", "3"] }],
+      ["2", modalNode("2", ["4", "6"])],
+      ["4", node("4")],
+      ["6", modalNode("6", ["7"])],
+      ["7", node("7")],
+      ["3", modalNode("3", ["5"])],
+      ["5", node("5")],
+    ]);
+    const artifacts = buildInteractionArtifacts(
+      { ...layout, placements },
+      nodes,
+      new Map([
+        ["1", "content" as const],
+        ["2", "modal" as const],
+        ["4", "modal" as const],
+        ["6", "modal" as const],
+        ["7", "modal" as const],
+        ["3", "modal" as const],
+        ["5", "modal" as const],
+      ]),
+      new Map([...nodes.keys()].map((id) => [id, null] as const)),
+    );
+
+    expect(artifacts.focusOrder).toEqual([1n, 4n, 7n, 5n]);
+    expect(artifacts.focusScopes).toEqual([
+      { id: "root", nodeIds: [1n], inert: true },
+      {
+        id: "modal:2",
+        inert: true,
+        invokerId: 1n,
+        modal: true,
+        nodeIds: [4n],
+        parentId: "root",
+      },
+      {
+        id: "modal:6",
+        inert: true,
+        invokerId: 4n,
+        modal: true,
+        nodeIds: [7n],
+        parentId: "modal:2",
+      },
+      {
+        id: "modal:3",
+        inert: false,
+        invokerId: 1n,
+        modal: true,
+        nodeIds: [5n],
+        parentId: "root",
+      },
+    ]);
+
+    const focus = new FocusManager();
+    expect(focus.replaceScopes(artifacts.focusScopes)).toEqual({ ok: true, value: true });
+    expect(focus.focus(1n)).toEqual({ ok: true, value: 1n });
+    expect(focus.pushModal("modal:2")).toEqual({ ok: true, value: 1n });
+    expect(focus.pushModal("modal:6")).toEqual({ ok: true, value: 4n });
+    expect(focus.pushModal("modal:3")).toEqual({ ok: true, value: 1n });
+    expect(focus.state.modalScopeIds).toEqual(["modal:2", "modal:6", "modal:3"]);
+    expect(focus.allowsNode(5n)).toBe(true);
+    expect(focus.allowsNode(7n)).toBe(false);
+    expect(focus.allowsNode(1n)).toBe(false);
+  });
+
+  it("rejects a modal invoker that is not admitted by its parent scope", () => {
+    const focus = new FocusManager();
+    expect(
+      focus.replaceScopes([
+        { id: "root", nodeIds: [1n] },
+        { id: "dialog", invokerId: 99n, modal: true, nodeIds: [2n], parentId: "root" },
+      ]),
+    ).toMatchObject({
+      error: { code: "interaction-focus-invalid" },
+      ok: false,
+    });
   });
 
   it("publishes a modal backdrop hit region to block the background", () => {
