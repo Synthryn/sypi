@@ -179,6 +179,7 @@ const ROUTE_ADMISSION_MARKER_FIELDS = [
   "admissionDigest",
   "signature",
 ];
+const VALIDATED_ROUTE_EVIDENCE = new WeakSet();
 const CORE_SPEC_REVISION = "sytui.core:0.2";
 const SOURCE_PATHS = Object.freeze({
   terminal: Object.freeze([
@@ -1155,11 +1156,11 @@ function finalizeCase(item, evidence, observed, reason, command = null, oracle =
 function executePhysicalRoute(item, fixtureDigest, policy, routeEvidence = []) {
   const evidence = baseEvidence(item, fixtureDigest, policy, routeEvidence);
   const admitted =
-    item.coverage === "terminal-route" &&
+    item.kind === "physical-route" &&
     routeEvidence.some(
       (candidate) =>
         isRecord(candidate) &&
-        candidate.verification?.status === "verified" &&
+        VALIDATED_ROUTE_EVIDENCE.has(candidate) &&
         candidate.status === "available" &&
         candidate.platform === item.platform &&
         candidate.architecture === item.architecture &&
@@ -1377,7 +1378,7 @@ function validateRouteEvidence(value, options, fixtureDigest, testDate) {
     if (!signatureValid) {
       throw new Error(`release lab route evidence ${index} attestation signature is invalid`);
     }
-    return {
+    const validatedEvidence = {
       targetId,
       platform,
       architecture,
@@ -1396,6 +1397,8 @@ function validateRouteEvidence(value, options, fixtureDigest, testDate) {
         admissionRunId: admission.runId,
       },
     };
+    VALIDATED_ROUTE_EVIDENCE.add(validatedEvidence);
+    return validatedEvidence;
   });
   consumeRouteAdmissionMarker(marker, ledger, admission, validated);
   return validated;

@@ -121,6 +121,26 @@ void test("does not trust caller-shaped route evidence in a direct case executio
   assert.equal(result.observed.observation, "skipped");
 });
 
+void test("does not trust a forged verified marker in a direct case execution", () => {
+  const lab = loadReleaseLabCases();
+  const item = validateReleaseLabCases(lab.cases).cases.find(
+    (candidate) => candidate.id === "terminal-darwin-arm64-pty",
+  );
+  assert.ok(item);
+  const result = executeReleaseLabCase(item, lab.fixtureDigest, lab.cases.executionPolicy, [
+    {
+      architecture: item.architecture,
+      platform: item.platform,
+      route: item.route,
+      status: "available",
+      verification: { status: "verified" },
+    },
+  ]);
+  assert.equal(result.status, "conditional");
+  assert.equal(result.observed.physicalClaim, false);
+  assert.equal(result.observed.observation, "skipped");
+});
+
 void test("rejects an oracle that would make a physical route claim", () => {
   const lab = loadReleaseLabCases();
   const mutated = structuredClone(lab.cases);
