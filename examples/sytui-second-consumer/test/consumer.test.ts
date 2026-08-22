@@ -19,8 +19,9 @@ import {
   type PublicCommandInvocation,
 } from "../src/index.ts";
 
-type SytuiInputStream = NonNullable<SytuiAppOptions<unknown>["input"]>;
-type SytuiOutputStream = NonNullable<SytuiAppOptions<unknown>["output"]>;
+type SytuiAdvancedAppOptions = NonNullable<SytuiAppOptions<unknown>["advanced"]>;
+type SytuiInputStream = NonNullable<SytuiAdvancedAppOptions["input"]>;
+type SytuiOutputStream = NonNullable<SytuiAdvancedAppOptions["output"]>;
 type InputListener = (...arguments_: unknown[]) => void;
 
 class TestInput implements SytuiInputStream {
@@ -215,16 +216,18 @@ describe("independent SyTUI second consumer", () => {
     const input = new TestInput();
     const output = new TestOutput();
     const terminal = createPublicDashboardTerminalApp({
-      environment: {
-        inputIsTTY: true,
-        outputIsTTY: true,
-        platform: "linux",
-        rawModeAvailable: true,
-        term: "xterm-256color",
+      advanced: {
+        environment: {
+          inputIsTTY: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
+        input,
+        output,
+        resourceProfile,
       },
-      input,
-      output,
-      resourceProfile,
     });
 
     expect(terminal.app).not.toHaveProperty("app");
@@ -306,18 +309,19 @@ describe("independent SyTUI second consumer", () => {
       dispose: () => consumer.source.dispose?.(),
     };
     const app = createApp({
-      environment: {
-        inputIsTTY: true,
-        noColor: false,
-        outputIsTTY: true,
-        platform: "linux",
-        rawModeAvailable: true,
-        term: "xterm-256color",
+      advanced: {
+        environment: {
+          inputIsTTY: true,
+          noColor: false,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
+        input,
+        output,
+        resourceProfile,
       },
-      input,
-      output,
-      profile: { kind: "terminfo", name: "xterm-256color", noColor: false },
-      resourceProfile,
       styleEnvironment: {
         ascii: false,
         colorDepth: "truecolor",
@@ -414,18 +418,19 @@ describe("independent SyTUI second consumer", () => {
     const unicodeInput = new TestInput();
     const unicodeOutput = new TestOutput();
     const unicodeTerminal = createPublicDashboardTerminalApp({
-      environment: {
-        inputIsTTY: true,
-        noColor: false,
-        outputIsTTY: true,
-        platform: "linux",
-        rawModeAvailable: true,
-        term: "xterm-256color",
+      advanced: {
+        environment: {
+          inputIsTTY: true,
+          noColor: false,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
+        input: unicodeInput,
+        output: unicodeOutput,
+        resourceProfile,
       },
-      input: unicodeInput,
-      output: unicodeOutput,
-      profile: { kind: "terminfo", name: "xterm-256color", noColor: false },
-      resourceProfile,
       styleEnvironment: {
         ascii: false,
         colorDepth: "truecolor",
@@ -452,18 +457,19 @@ describe("independent SyTUI second consumer", () => {
     const asciiInput = new TestInput();
     const asciiOutput = new TestOutput();
     const asciiTerminal = createPublicDashboardTerminalApp({
-      environment: {
-        inputIsTTY: true,
-        noColor: true,
-        outputIsTTY: true,
-        platform: "linux",
-        rawModeAvailable: true,
-        term: "xterm-256color",
+      advanced: {
+        environment: {
+          inputIsTTY: true,
+          noColor: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
+        input: asciiInput,
+        output: asciiOutput,
+        resourceProfile,
       },
-      input: asciiInput,
-      output: asciiOutput,
-      profile: { kind: "ansi", noColor: true },
-      resourceProfile,
       styleEnvironment: {
         ascii: true,
         colorDepth: "monochrome",
@@ -497,18 +503,19 @@ describe("independent SyTUI second consumer", () => {
       render: () => Text({ glyph: "border", text: "─", tone: "accent" }),
     };
     const app = createApp({
-      environment: {
-        inputIsTTY: true,
-        noColor: true,
-        outputIsTTY: true,
-        platform: "linux",
-        rawModeAvailable: true,
-        term: "xterm-256color",
+      advanced: {
+        environment: {
+          inputIsTTY: true,
+          noColor: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
+        input,
+        output,
+        resourceProfile,
       },
-      input,
-      output,
-      profile: { kind: "ansi", noColor: true },
-      resourceProfile,
       styleEnvironment: {
         ascii: true,
         colorDepth: "monochrome",
@@ -536,16 +543,18 @@ describe("independent SyTUI second consumer", () => {
     const output = new TestOutput();
     output.setViewport(20, 24);
     const terminal = createPublicDashboardTerminalApp({
-      environment: {
-        inputIsTTY: true,
-        outputIsTTY: true,
-        platform: "linux",
-        rawModeAvailable: true,
-        term: "xterm-256color",
+      advanced: {
+        environment: {
+          inputIsTTY: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
+        input,
+        output,
+        resourceProfile,
       },
-      input,
-      output,
-      resourceProfile,
     });
 
     const started = await terminal.app.start();
@@ -659,20 +668,48 @@ describe("independent SyTUI second consumer", () => {
     expect(input.rawCalls).toEqual([true, false]);
   });
 
+  it("selects an explicit public viewport before nested output dimensions", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    output.setViewport(120, 40);
+    const terminal = createPublicDashboardTerminalApp({
+      advanced: {
+        environment: {
+          inputIsTTY: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
+        input,
+        output,
+        resourceProfile,
+      },
+      render: { defaultViewport: { columns: 48, rows: 12 } },
+    });
+
+    expect(terminal.app.interaction.snapshot.viewport).toEqual({ columns: 48, rows: 12 });
+    await terminal.app.start();
+    expect(latestVisibleOutput(output)).toContain("ovw");
+    await terminal.close();
+  });
+
   it("keeps modal and text actions on the public facade path", async () => {
     const input = new TestInput();
     const output = new TestOutput();
     const terminal = createPublicDashboardTerminalApp({
-      environment: {
-        inputIsTTY: true,
-        outputIsTTY: true,
-        platform: "linux",
-        rawModeAvailable: true,
-        term: "xterm-256color",
+      advanced: {
+        environment: {
+          inputIsTTY: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
+        input,
+        output,
+        resourceProfile,
       },
-      input,
-      output,
-      resourceProfile,
     });
 
     await terminal.app.start();
@@ -762,16 +799,18 @@ describe("independent SyTUI second consumer", () => {
     const input = new TestInput();
     const output = new TestOutput();
     const terminal = createPublicDashboardTerminalApp({
-      environment: {
-        inputIsTTY: true,
-        outputIsTTY: true,
-        platform: "linux",
-        rawModeAvailable: true,
-        term: "xterm-256color",
+      advanced: {
+        environment: {
+          inputIsTTY: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
+        input,
+        output,
+        resourceProfile,
       },
-      input,
-      output,
-      resourceProfile,
     });
 
     await terminal.app.start();
@@ -790,16 +829,18 @@ describe("independent SyTUI second consumer", () => {
     const input = new TestInput();
     const output = new TestOutput();
     const terminal = createPublicDashboardTerminalApp({
-      environment: {
-        inputIsTTY: true,
-        outputIsTTY: true,
-        platform: "linux",
-        rawModeAvailable: true,
-        term: "xterm-256color",
+      advanced: {
+        environment: {
+          inputIsTTY: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
+        input,
+        output,
+        resourceProfile,
       },
-      input,
-      output,
-      resourceProfile,
     });
 
     await terminal.app.start();
@@ -822,16 +863,18 @@ describe("independent SyTUI second consumer", () => {
     const input = new TestInput();
     const output = new TestOutput();
     const terminal = createPublicDashboardTerminalApp({
-      environment: {
-        inputIsTTY: true,
-        outputIsTTY: true,
-        platform: "linux",
-        rawModeAvailable: true,
-        term: "xterm-256color",
+      advanced: {
+        environment: {
+          inputIsTTY: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
+        input,
+        output,
+        resourceProfile,
       },
-      input,
-      output,
-      resourceProfile,
     });
 
     await terminal.app.start();
@@ -870,16 +913,18 @@ describe("independent SyTUI second consumer", () => {
     const runInput = new TestInput();
     const runOutput = new TestOutput();
     const running = runPublicDashboardApp({
-      environment: {
-        inputIsTTY: true,
-        outputIsTTY: true,
-        platform: "linux",
-        rawModeAvailable: true,
-        term: "xterm-256color",
+      advanced: {
+        environment: {
+          inputIsTTY: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
+        input: runInput,
+        output: runOutput,
+        resourceProfile,
       },
-      input: runInput,
-      output: runOutput,
-      resourceProfile,
     });
     await waitForInput(runInput);
     runInput.emitData(Uint8Array.of(3));
@@ -914,16 +959,18 @@ describe("independent SyTUI second consumer", () => {
       },
     };
     const app = createApp({
-      environment: {
-        inputIsTTY: true,
-        outputIsTTY: true,
-        platform: "linux",
-        rawModeAvailable: true,
-        term: "xterm-256color",
+      advanced: {
+        environment: {
+          inputIsTTY: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
+        input,
+        output,
+        resourceProfile,
       },
-      input,
-      output,
-      resourceProfile,
       inputBinding: { nodeId: 701n, controller, multiline: true },
       source,
     });
@@ -978,16 +1025,18 @@ describe("independent SyTUI second consumer", () => {
       dispose: () => undefined,
     };
     const app = createApp({
-      environment: {
-        inputIsTTY: true,
-        outputIsTTY: true,
-        platform: "linux",
-        rawModeAvailable: true,
-        term: "xterm-256color",
+      advanced: {
+        environment: {
+          inputIsTTY: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
+        input,
+        output,
+        resourceProfile,
       },
-      input,
-      output,
-      resourceProfile,
       actions: {
         "context.probe": (context) => {
           contexts.push(context);
@@ -1047,17 +1096,19 @@ describe("independent SyTUI second consumer", () => {
     const processHooks = new TestProcessHooks();
     processHooks.removeFailures.add("SIGINT");
     const running = runPublicDashboardApp({
-      environment: {
-        inputIsTTY: true,
-        outputIsTTY: true,
-        platform: "linux",
-        rawModeAvailable: true,
-        term: "xterm-256color",
+      advanced: {
+        environment: {
+          inputIsTTY: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
+        input,
+        output,
+        resourceProfile,
+        interrupts: { process: processHooks },
       },
-      input,
-      output,
-      resourceProfile,
-      interrupts: { process: processHooks },
     });
 
     await waitForInput(input);

@@ -307,10 +307,7 @@ export function createPublicDashboardConsumer(
 export function createPublicDashboardTerminalApp(
   options: PublicDashboardOptions,
 ): PublicDashboardTerminalApp {
-  const consumer = createPublicDashboardConsumer({
-    columns: options.output?.columns ?? DEFAULT_PUBLIC_VIEWPORT.columns,
-    rows: options.output?.rows ?? DEFAULT_PUBLIC_VIEWPORT.rows,
-  });
+  const consumer = createPublicDashboardConsumer(publicDashboardViewport(options));
   const app = createApp({
     ...options,
     actions: consumer.actions,
@@ -353,10 +350,7 @@ export function createPublicDashboardTerminalApp(
 export async function runPublicDashboardApp(
   options: PublicDashboardOptions,
 ): Promise<Awaited<ReturnType<typeof runApp>>> {
-  const consumer = createPublicDashboardConsumer({
-    columns: options.output?.columns ?? DEFAULT_PUBLIC_VIEWPORT.columns,
-    rows: options.output?.rows ?? DEFAULT_PUBLIC_VIEWPORT.rows,
-  });
+  const consumer = createPublicDashboardConsumer(publicDashboardViewport(options));
   try {
     return await runApp({
       ...options,
@@ -511,6 +505,22 @@ function safeViewport(
   return Object.freeze({
     columns: safeViewportDimension(viewport.columns, DEFAULT_PUBLIC_VIEWPORT.columns),
     rows: safeViewportDimension(viewport.rows, DEFAULT_PUBLIC_VIEWPORT.rows),
+  });
+}
+
+function publicDashboardViewport(
+  options: PublicDashboardOptions,
+): Readonly<{ readonly columns: number; readonly rows: number }> {
+  const explicitViewport = options.render?.defaultViewport;
+  if (explicitViewport !== undefined) return safeViewport(explicitViewport);
+
+  const environmentViewport = options.advanced?.environment?.dimensions;
+  if (environmentViewport !== undefined) return safeViewport(environmentViewport);
+
+  const output = options.advanced?.output;
+  return safeViewport({
+    columns: output?.columns ?? DEFAULT_PUBLIC_VIEWPORT.columns,
+    rows: output?.rows ?? DEFAULT_PUBLIC_VIEWPORT.rows,
   });
 }
 
