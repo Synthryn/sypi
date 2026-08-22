@@ -59,14 +59,19 @@ void test("only permits self imports in compiled public-import smoke tests", () 
   const directory = mkdtempSync(join(root, "sytui-self-import-test-"));
   const manifest = { name: "@sytui/fixture" };
   try {
-    mkdirSync(join(directory, "src"));
-    writeFileSync(join(directory, "src/index.ts"), 'import { value } from "@sytui/fixture";\n');
+    for (const sourceRoot of ["src", "scripts", "test"]) mkdirSync(join(directory, sourceRoot));
+    for (const file of ["src/index.ts", "scripts/build.mjs", "test/other.test.mjs"])
+      writeFileSync(join(directory, file), 'import { value } from "@sytui/fixture";\n');
     const sourceFindings = [];
     checkImports(directory, manifest, sourceFindings);
-    assert.equal(sourceFindings.length, 1);
-    assert.equal(sourceFindings[0].rule, "SYTUI-SELF-IMPORT");
+    assert.equal(sourceFindings.length, 3);
+    assert.deepEqual(
+      sourceFindings.map((finding) => finding.rule),
+      ["SYTUI-SELF-IMPORT", "SYTUI-SELF-IMPORT", "SYTUI-SELF-IMPORT"],
+    );
 
-    rmSync(join(directory, "src"), { recursive: true });
+    for (const sourceRoot of ["src", "scripts", "test"])
+      rmSync(join(directory, sourceRoot), { recursive: true });
     mkdirSync(join(directory, "test"));
     writeFileSync(
       join(directory, "test/public-import.test.mjs"),
