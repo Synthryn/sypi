@@ -5,6 +5,8 @@ import {
   CommandPalette,
   Editor,
   Focusable,
+  Form,
+  FormField,
   Input,
   List,
   Navbar,
@@ -20,6 +22,7 @@ import {
   Tree,
   type StackProps,
 } from "./components.ts";
+import { createVirtualizedList, VirtualizedList } from "./virtualized-list.ts";
 import { ScrollArea } from "./scroll-area.ts";
 import {
   Overlay as NativeOverlay,
@@ -113,6 +116,10 @@ export {
   CommandPalette,
   Editor,
   Focusable,
+  Form,
+  FormField,
+  createVirtualizedList,
+  VirtualizedList,
   Input,
   List,
   Navbar,
@@ -137,6 +144,8 @@ export type {
   ButtonProps,
   EditorProps,
   FocusableProps,
+  FormFieldProps,
+  FormProps,
   InputProps,
   ListItem,
   ListProps,
@@ -158,6 +167,12 @@ export type {
   TreeItem,
   TreeProps,
 } from "./components.ts";
+export type {
+  VirtualizedListModel,
+  VirtualizedListOptions,
+  VirtualizedListRenderContext,
+  VirtualizedListRenderItem,
+} from "./virtualized-list.ts";
 export type { ScrollAreaProps } from "./scroll-area.ts";
 export { EmptyState, FailureState, LoadingState, StatusState } from "./states.ts";
 export type {
