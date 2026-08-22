@@ -1,18 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { DARK_THEME, type StyleTheme } from "@sytui/core";
+import { createStyleCompiler, DARK_THEME, type StyleTheme } from "@sytui/core";
 
 import {
   Text,
+  compileUIStyle,
   createElement,
   jsx,
   projectElement,
   renderElement,
+  UIStyleInputError,
   type RenderedElement,
 } from "../src/index.ts";
 
 function requireRendered(result: ReturnType<typeof renderElement>): RenderedElement {
   if (!result.ok) throw new Error(result.error.code);
   return result.value;
+}
+
+function requireStyleError(value: unknown): UIStyleInputError {
+  if (!(value instanceof UIStyleInputError)) throw new Error("style error type mismatch");
+  return value;
 }
 
 const baseOptions = {
@@ -120,12 +127,50 @@ describe("JSX style authoring integration", () => {
 
   it("rejects unknown utilities and unknown style keys at the JSX boundary", () => {
     const unknownUtility = jsx(Text, { text: "bad", style: { utilities: "not-a-utility" } });
-    expect(projectElement(unknownUtility, baseOptions).ok).toBe(false);
+    expect(projectElement(unknownUtility, baseOptions)).toMatchObject({
+      ok: false,
+      error: { received: [expect.stringContaining("not-a-utility")] },
+    });
 
     const unknownStyleKey = createElement("text", {
       style: { unexpected: true },
       text: "bad",
     });
-    expect(projectElement(unknownStyleKey, baseOptions).ok).toBe(false);
+    expect(projectElement(unknownStyleKey, baseOptions)).toMatchObject({
+      ok: false,
+      error: { received: [expect.stringContaining("unexpected")] },
+    });
+
+    const invalidStyleValue = createElement("text", {
+      style: { paint: { foreground: 42 } },
+      text: "bad",
+    });
+    expect(projectElement(invalidStyleValue, baseOptions)).toMatchObject({
+      ok: false,
+      error: { received: [expect.stringContaining("42")] },
+    });
+  });
+
+  it("throws typed style diagnostics with the rejected path and remedy", () => {
+    let thrown: unknown;
+    try {
+      compileUIStyle({ utilities: "not-a-utility" }, createStyleCompiler());
+    } catch (cause: unknown) {
+      thrown = cause;
+    }
+
+    const styleError = requireStyleError(thrown);
+    expect(styleError).toBeInstanceOf(UIStyleInputError);
+    expect(styleError).toMatchObject({
+      code: "style-unknown-utility",
+      path: "style.utilities",
+      received: "not-a-utility",
+      coreCode: "SYTUI_BOUNDARY_MALFORMED_VALUE",
+    });
+    expect(styleError.message).toContain("choose");
+
+    expect(() => compileUIStyle({ unexpected: true }, createStyleCompiler())).toThrowError(
+      UIStyleInputError,
+    );
   });
 });

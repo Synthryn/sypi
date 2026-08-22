@@ -1,4 +1,4 @@
-import type { DeclaredStyle, LengthValue } from "@sytui/spec";
+import type { ContractError, DeclaredStyle, LengthValue } from "@sytui/spec";
 import type {
   AuthorStyle,
   StyleAttribute,
@@ -73,6 +73,46 @@ export interface UIStylePatch {
   readonly paint?: UIPaintStyle;
   readonly interaction?: UIInteractionStyle;
   readonly glyphProfile?: "unicode" | "ascii";
+}
+
+export type UIStyleErrorCode =
+  | "style-compilation-failed"
+  | "style-invalid-value"
+  | "style-unknown-key"
+  | "style-unknown-utility";
+
+/**
+ * Identifies a rejected style authoring value without widening the style
+ * contract.  The fields are safe to show in a development error boundary and
+ * retain the core compiler code when the failure came from a utility.
+ */
+export class UIStyleInputError extends Error {
+  readonly code: UIStyleErrorCode;
+  readonly path: string;
+  readonly expected: string;
+  readonly received: string;
+  readonly remedy: string;
+  readonly coreCode: ContractError["code"] | null;
+
+  constructor(input: {
+    readonly code: UIStyleErrorCode;
+    readonly path: string;
+    readonly expected: string;
+    readonly received: string;
+    readonly remedy: string;
+    readonly coreCode?: ContractError["code"];
+  }) {
+    super(
+      `style ${input.path} received ${input.received}; expected ${input.expected}; ${input.remedy}`,
+    );
+    this.name = "UIStyleInputError";
+    this.code = input.code;
+    this.path = input.path;
+    this.expected = input.expected;
+    this.received = input.received;
+    this.remedy = input.remedy;
+    this.coreCode = input.coreCode ?? null;
+  }
 }
 
 /**
@@ -373,7 +413,24 @@ export function compileUIStyle(
     ...(environment === undefined ? {} : { environment }),
   };
   const compiled = compiler.compile(input);
-  if (!compiled.ok) throw new Error("style compilation rejected");
+  if (!compiled.ok) {
+    const { error } = compiled;
+    const code =
+      error.expected.length === 1 && error.expected[0] === "a recognized SyTUI utility"
+        ? "style-unknown-utility"
+        : "style-compilation-failed";
+    throw new UIStyleInputError({
+      code,
+      path: "style.utilities",
+      expected: error.expected.join(" or "),
+      received: error.received.join(", "),
+      remedy:
+        code === "style-unknown-utility"
+          ? "choose a built-in utility or declare a matching theme utility alias and retry"
+          : error.remedy,
+      coreCode: error.code,
+    });
+  }
   return compiled.value.style;
 }
 
@@ -388,7 +445,7 @@ function authorStylePatch(
   const interaction = optionalRecord(source.interaction, `${label} interaction`);
   const glyphProfile = optionalString(source.glyphProfile, `${label} glyph profile`);
   if (glyphProfile !== undefined && glyphProfile !== "unicode" && glyphProfile !== "ascii") {
-    throw new Error(`${label} glyph profile is unsupported`);
+    throw styleValueError(`${label}.glyphProfile`, glyphProfile, "unicode or ascii");
   }
   return {
     ...(layout === undefined ? {} : { layout: authorLayout(layout, label) }),
@@ -405,7 +462,7 @@ function authorLayout(
   assertKeys(source, LAYOUT_KEYS, `${label} layout`);
   const direction = optionalString(source.direction, `${label} direction`);
   if (direction !== undefined && direction !== "column" && direction !== "row") {
-    throw new Error(`${label} direction is unsupported`);
+    throw styleValueError(`${label}.direction`, direction, "column or row");
   }
   const overflow = optionalString(source.overflow, `${label} overflow`);
   if (
@@ -414,7 +471,7 @@ function authorLayout(
     overflow !== "scroll" &&
     overflow !== "visible"
   ) {
-    throw new Error(`${label} overflow is unsupported`);
+    throw styleValueError(`${label}.overflow`, overflow, "clip, scroll, or visible");
   }
   return {
     ...(direction === undefined ? {} : { direction }),
@@ -467,7 +524,7 @@ function authorInteraction(
   assertKeys(source, INTERACTION_KEYS, `${label} interaction`);
   const pointerEvents = optionalString(source.pointerEvents, `${label} pointer events`);
   if (pointerEvents !== undefined && pointerEvents !== "auto" && pointerEvents !== "none") {
-    throw new Error(`${label} pointer events are unsupported`);
+    throw styleValueError(`${label}.pointerEvents`, pointerEvents, "auto or none");
   }
   return {
     ...(source.disabled === undefined
@@ -482,7 +539,9 @@ function authorInteraction(
 
 function authorLength(value: UIPropValue, label: string): LengthValue {
   const source = recordValue(value);
-  if (source === null) throw new Error(`${label} must be a bounded length object`);
+  if (source === null) {
+    throw styleValueError(label, value, "a bounded length object");
+  }
   const kind = requiredString(source.kind, `${label} kind`);
   switch (kind) {
     case "auto":
@@ -498,7 +557,7 @@ function authorLength(value: UIPropValue, label: string): LengthValue {
       assertKeys(source, ["kind", "weight"], label);
       return { kind, weight: requiredNumber(source.weight, `${label} weight`) };
     default:
-      throw new Error(`${label} kind is unsupported`);
+      throw styleValueError(`${label}.kind`, kind, "auto, cells, percent, or fraction");
   }
 }
 
@@ -506,14 +565,16 @@ function utilityInput(value: UIPropValue | undefined): string | readonly string[
   if (value === undefined) return undefined;
   if (typeof value === "string") return value;
   const values = arrayValue(value);
-  if (values === null) throw new Error("style utilities must be text or text arrays");
+  if (values === null) {
+    throw styleValueError("style.utilities", value, "text or a text array");
+  }
   return Object.freeze(values.map((item, index) => requiredString(item, `style utility ${index}`)));
 }
 
 function stringArray(value: UIPropValue | undefined, label: string): readonly string[] | undefined {
   if (value === undefined) return undefined;
   const values = arrayValue(value);
-  if (values === null) throw new Error(`${label} must be a text array`);
+  if (values === null) throw styleValueError(label, value, "a text array");
   return Object.freeze(values.map((item, index) => requiredString(item, `${label} ${index}`)));
 }
 
@@ -532,7 +593,7 @@ function styleAttributes(
       attribute !== "italic" &&
       attribute !== "underline"
     ) {
-      throw new Error(`${label} contains an unsupported attribute`);
+      throw styleValueError(label, attribute, "bold, dim, inverse, italic, or underline");
     }
     attributes.push(attribute);
   }
@@ -545,7 +606,7 @@ function optionalRecord(
 ): Readonly<Record<string, UIPropValue>> | undefined {
   if (value === undefined) return undefined;
   const source = recordValue(value);
-  if (source === null) throw new Error(`${label} must be a bounded object`);
+  if (source === null) throw styleValueError(label, value, "a bounded object");
   return source;
 }
 
@@ -555,7 +616,15 @@ function assertKeys(
   label: string,
 ): void {
   for (const key of Object.keys(source)) {
-    if (!allowed.includes(key)) throw new Error(`${label} contains unknown key ${key}`);
+    if (!allowed.includes(key)) {
+      throw new UIStyleInputError({
+        code: "style-unknown-key",
+        path: `${label}.${key}`,
+        expected: `one of ${allowed.join(", ")}`,
+        received: key,
+        remedy: `remove the unknown ${label} property or use a supported style key`,
+      });
+    }
   }
 }
 
@@ -565,20 +634,58 @@ function optionalString(value: UIPropValue | undefined, label: string): string |
 }
 
 function requiredString(value: UIPropValue | undefined, label: string): string {
-  if (typeof value !== "string") throw new Error(`${label} must be text`);
+  if (typeof value !== "string") throw styleValueError(label, value, "text");
   return value;
 }
 
 function requiredBoolean(value: UIPropValue | undefined, label: string): boolean {
-  if (typeof value !== "boolean") throw new Error(`${label} must be boolean`);
+  if (typeof value !== "boolean") throw styleValueError(label, value, "boolean");
   return value;
 }
 
 function requiredNumber(value: UIPropValue | undefined, label: string): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value)) {
-    throw new Error(`${label} must be a safe integer`);
+    throw styleValueError(label, value, "a safe integer");
   }
   return value;
+}
+
+function styleValueError(
+  path: string,
+  value: UIPropValue | undefined,
+  expected: string,
+): UIStyleInputError {
+  return new UIStyleInputError({
+    code: "style-invalid-value",
+    path,
+    expected,
+    received: diagnosticValue(value),
+    remedy: `replace ${path} with ${expected}`,
+  });
+}
+
+function diagnosticValue(value: UIPropValue | undefined): string {
+  if (value === undefined) return "missing";
+  if (typeof value === "string") {
+    const normalized = replaceTerminalControls(value);
+    return /^[A-Za-z0-9@._:+/-]{1,128}$/u.test(normalized)
+      ? normalized
+      : `<string:${normalized.length}>`;
+  }
+  if (typeof value === "number" || typeof value === "bigint" || typeof value === "boolean") {
+    return String(value);
+  }
+  return Array.isArray(value) ? `<array:${value.length}>` : "<object>";
+}
+
+function replaceTerminalControls(value: string): string {
+  let output = "";
+  for (let index = 0; index < value.length; index += 1) {
+    const codeUnit = value.charCodeAt(index);
+    output +=
+      codeUnit <= 0x1f || (codeUnit >= 0x7f && codeUnit <= 0x9f) ? "�" : value.charAt(index);
+  }
+  return output;
 }
 
 function recordValue(value: UIPropValue | undefined): Readonly<Record<string, UIPropValue>> | null {

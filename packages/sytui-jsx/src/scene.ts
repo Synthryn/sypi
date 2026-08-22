@@ -23,7 +23,7 @@ import {
   type StyleTheme,
 } from "@sytui/core";
 
-import { compileUIStyle, type UIElement, type UIPropValue } from "./types.ts";
+import { compileUIStyle, UIStyleInputError, type UIElement, type UIPropValue } from "./types.ts";
 
 const MAX_DIMENSION = 32_768;
 const MAX_NODES = 65_536;
@@ -685,6 +685,8 @@ function sceneFailure(expected: string, received: string): ContractResult<never>
 }
 
 function describeCause(cause: unknown): string {
+  if (cause instanceof UIStyleInputError) return cause.message;
+  if (cause instanceof SceneInputError) return cause.message;
   return cause instanceof Error ? `<${cause.name}>` : `<${typeof cause}>`;
 }
 
