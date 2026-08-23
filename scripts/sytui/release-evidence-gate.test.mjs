@@ -44,6 +44,8 @@ function routeCase(overrides = {}) {
 function routeReport(cases = [routeCase()], overrides = {}) {
   return {
     schemaVersion: 1,
+    fixtureDigest: DIGEST,
+    testDate: "2026-08-20",
     specRevision: SPEC_REVISION,
     status: "conditional",
     failClosed: true,
@@ -94,6 +96,21 @@ function hashJson(value) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
+function canonicalHash(value) {
+  return createHash("sha256").update(canonicalize(value)).digest("hex");
+}
+
+function canonicalize(value) {
+  if (Array.isArray(value)) return `[${value.map(canonicalize).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    return `{${Object.keys(value)
+      .toSorted()
+      .map((key) => `${JSON.stringify(key)}:${canonicalize(value[key])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
 test("blocks absent physical and dedicated evidence without making claims", () => {
   const diagnostic = buildReleaseEvidenceDiagnostic();
   assert.equal(diagnostic.status, "blocked");
@@ -135,7 +152,18 @@ test("accepts only a receipt-backed physical route claim", () => {
       blockers: [],
     }),
   );
-  assert.equal(claimed.physicalRouteClaims, 1);
+  assert.equal(claimed.physicalRouteClaims, 0);
+  const diagnostic = buildReleaseEvidenceDiagnostic({
+    routeReport: routeReport([claimedCase], {
+      status: "passed",
+      claims: { physicalRouteClaims: 1 },
+      blockers: [],
+    }),
+    performanceEvidence: performanceEvidence(),
+  });
+  assert.equal(diagnostic.status, "blocked");
+  assert.equal(diagnostic.claims.physicalRouteClaims, 0);
+  assert.equal(diagnostic.claims.dedicatedPerformance, false);
 });
 
 test("rejects a report that counts a forged or stale physical claim", () => {
@@ -158,8 +186,8 @@ test("requires every named workload and a bound evidence hash", () => {
     routeReport: routeReport(),
   });
   assert.equal(diagnostic.status, "blocked");
-  assert.equal(diagnostic.performance.status, "passed");
-  assert.equal(diagnostic.claims.dedicatedPerformance, true);
+  assert.equal(diagnostic.performance.status, "blocked");
+  assert.equal(diagnostic.claims.dedicatedPerformance, false);
 
   const missing = performanceEvidence({
     requiredWorkloads: RELEASE_EVIDENCE_WORKLOADS.slice(1),
@@ -167,6 +195,85 @@ test("requires every named workload and a bound evidence hash", () => {
   assert.throws(
     () => buildReleaseEvidenceDiagnostic({ performanceEvidence: missing }),
     /does not cover the required workloads/u,
+  );
+});
+
+test("rejects forged admission envelopes and exact-matrix mismatches", () => {
+  const claimedCase = routeCase({
+    status: "passed",
+    blocker: null,
+    nextCommand: "none",
+    observed: {
+      routeObserved: true,
+      ptyObserved: true,
+      physicalClaim: true,
+      coverageObserved: true,
+      capabilityDisabled: false,
+      receipt: {
+        status: "observed",
+        state: "observed",
+        physicalRouteClaim: true,
+        specRevision: SPEC_REVISION,
+      },
+    },
+  });
+  const report = routeReport([claimedCase], {
+    status: "passed",
+    claims: { physicalRouteClaims: 1 },
+    blockers: [],
+  });
+  const routeAdmission = {
+    schemaVersion: 1,
+    ticket: "P4-02",
+    kind: "physical-route",
+    algorithm: "ed25519",
+    issuer: "sytui-controlled-release-admission",
+    keyId: "sytui-control-plane-root-01",
+    commit: "a".repeat(64),
+    fixtureDigest: DIGEST,
+    specRevision: SPEC_REVISION,
+    testDate: "2026-08-20",
+    reportDigest: canonicalHash(report),
+    cases: [
+      {
+        id: "terminal-wrong-target",
+        platform: "linux",
+        architecture: "x64",
+        route: "posix-pty",
+        evidenceDigest: DIGEST,
+      },
+    ],
+    signature: "a".repeat(64),
+  };
+  assert.throws(
+    () => buildReleaseEvidenceDiagnostic({ routeReport: report, routeAdmission }),
+    /exact physical cases/u,
+  );
+
+  const evidence = performanceEvidence();
+  const performanceAdmission = {
+    schemaVersion: 1,
+    ticket: "P4-04",
+    kind: "dedicated-performance",
+    algorithm: "ed25519",
+    issuer: "sytui-controlled-release-admission",
+    keyId: "sytui-control-plane-root-01",
+    commit: "a".repeat(64),
+    environmentId: evidence.environment.environmentId,
+    manifestHash: evidence.manifestHash,
+    artifactHash: evidence.artifactHash,
+    evidenceDigest: canonicalHash(evidence),
+    reportDigest: canonicalHash(evidence.report),
+    workloads: [...RELEASE_EVIDENCE_WORKLOADS],
+    signature: "a".repeat(64),
+  };
+  assert.throws(
+    () =>
+      buildReleaseEvidenceDiagnostic({
+        performanceEvidence: evidence,
+        performanceAdmission,
+      }),
+    /signature is invalid/u,
   );
 });
 

@@ -4,6 +4,11 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
+import {
+  validatePerformanceAdmission,
+  validateRouteAdmission,
+} from "./release-evidence-admission.mjs";
+
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 const SPEC_REVISION_PATTERN =
   /^(?:@[A-Za-z0-9][A-Za-z0-9._-]{0,62}\/)?[A-Za-z0-9][A-Za-z0-9._:-]{0,127}:(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u;
@@ -104,7 +109,7 @@ function validateRouteCase(caseValue, index, specRevision) {
   return id;
 }
 
-export function validateRouteEvidenceReport(value) {
+export function validateRouteEvidenceReport(value, admission = null) {
   const report = requireRecord(value, "route evidence report");
   if (report.schemaVersion !== 1 || report.failClosed !== true) {
     throw new Error("route evidence report is not a fail-closed schema 1 report");
@@ -141,6 +146,21 @@ export function validateRouteEvidenceReport(value) {
   if (report.status === "passed" && report.blockers?.length !== 0) {
     throw new Error("route evidence report passed with blockers");
   }
+  if (physicalRouteClaims > 0) {
+    if (admission === null) {
+      return Object.freeze({
+        status: "blocked",
+        physicalRouteClaims: 0,
+        caseCount: report.cases.length,
+        reason: "physical route claim has no authenticated release admission",
+      });
+    }
+    validateRouteAdmission(
+      admission,
+      report,
+      report.cases.filter((item) => routeClaimed(item, specRevision)),
+    );
+  }
   return Object.freeze({
     status: report.status,
     physicalRouteClaims,
@@ -148,7 +168,7 @@ export function validateRouteEvidenceReport(value) {
   });
 }
 
-function validatePerformanceReport(value) {
+function validatePerformanceReport(value, admission = null) {
   const receipt = requireRecord(value, "dedicated performance evidence");
   if (receipt.schemaVersion !== 1 || receipt.ticket !== "P4-04") {
     throw new Error("dedicated performance evidence schema or ticket is unsupported");
@@ -222,6 +242,20 @@ function validatePerformanceReport(value) {
   if (receipt.evidenceHash !== hashJson(unsignedReceipt)) {
     throw new Error("dedicated performance evidence hash is invalid");
   }
+  if (admission === null) {
+    return Object.freeze({
+      status: "blocked",
+      environmentId: environment.environmentId,
+      reason: "dedicated performance claim has no authenticated release admission",
+    });
+  }
+  validatePerformanceAdmission(
+    admission,
+    receipt,
+    environment,
+    report,
+    REQUIRED_PERFORMANCE_WORKLOADS,
+  );
   return Object.freeze({ status: "passed", environmentId: environment.environmentId });
 }
 
@@ -236,6 +270,8 @@ function blockedEvidence(kind, nextCommand) {
 export function buildReleaseEvidenceDiagnostic({
   routeReport = null,
   performanceEvidence = null,
+  routeAdmission = null,
+  performanceAdmission = null,
   requirePhysical = false,
   requireDedicated = false,
 } = {}) {
@@ -245,11 +281,11 @@ export function buildReleaseEvidenceDiagnostic({
           "physical route",
           "run the authenticated route worker and provide its receipt",
         )
-      : validateRouteEvidenceReport(routeReport);
+      : validateRouteEvidenceReport(routeReport, routeAdmission);
   const performance =
     performanceEvidence === null
       ? blockedEvidence("dedicated performance", "provision the trusted dedicated host and signer")
-      : validatePerformanceReport(performanceEvidence);
+      : validatePerformanceReport(performanceEvidence, performanceAdmission);
   const blockers = [];
   if (route.status !== "passed" || route.physicalRouteClaims === 0) {
     blockers.push("physical route evidence remains conditional");
@@ -281,6 +317,8 @@ export function buildReleaseEvidenceDiagnostic({
 function parseArguments(args) {
   let routeReportPath = null;
   let performanceEvidencePath = null;
+  let routeAdmissionPath = null;
+  let performanceAdmissionPath = null;
   let outputPath = null;
   let requirePhysical = false;
   let requireDedicated = false;
@@ -289,8 +327,12 @@ function parseArguments(args) {
     const value = args[index + 1];
     if (argument === "--") continue;
     if (argument === "--route-report") routeReportPath = resolve(requireString(value, argument));
+    else if (argument === "--route-admission")
+      routeAdmissionPath = resolve(requireString(value, argument));
     else if (argument === "--performance-evidence")
       performanceEvidencePath = resolve(requireString(value, argument));
+    else if (argument === "--performance-admission")
+      performanceAdmissionPath = resolve(requireString(value, argument));
     else if (argument === "--output") outputPath = resolve(requireString(value, argument));
     else if (argument === "--require-physical") requirePhysical = true;
     else if (argument === "--require-dedicated") requireDedicated = true;
@@ -298,9 +340,11 @@ function parseArguments(args) {
     if (argument !== "--require-physical" && argument !== "--require-dedicated") index += 1;
   }
   return {
+    performanceAdmissionPath,
     performanceEvidencePath,
     requireDedicated,
     requirePhysical,
+    routeAdmissionPath,
     routeReportPath,
     outputPath,
   };
@@ -315,12 +359,20 @@ export async function main(args = process.argv.slice(2)) {
         parsed.performanceEvidencePath === null
           ? null
           : readJson(parsed.performanceEvidencePath, "dedicated performance evidence"),
+      performanceAdmission:
+        parsed.performanceAdmissionPath === null
+          ? null
+          : readJson(parsed.performanceAdmissionPath, "dedicated performance admission"),
       requireDedicated: parsed.requireDedicated,
       requirePhysical: parsed.requirePhysical,
       routeReport:
         parsed.routeReportPath === null
           ? null
           : readJson(parsed.routeReportPath, "route evidence report"),
+      routeAdmission:
+        parsed.routeAdmissionPath === null
+          ? null
+          : readJson(parsed.routeAdmissionPath, "route admission"),
     });
   } catch (error) {
     diagnostic = {
