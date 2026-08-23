@@ -6,6 +6,7 @@ import {
 } from "./text-input-navigation.ts";
 import { segmentUnicode } from "@sytui/core";
 import { isFiniteInteger } from "./shared.ts";
+import { isIndependentAscii } from "./text-input-graphemes.ts";
 
 /** Safe upper bound for editor viewport dimensions. */
 export const MAX_TEXT_INPUT_VIEWPORT_DIMENSION = 65_536;
@@ -39,6 +40,11 @@ export interface TextInputCaret {
   readonly column: number;
 }
 
+export interface TextInputVisualMetrics {
+  readonly boundaries: readonly number[];
+  readonly widths: readonly number[];
+}
+
 export function textInputViewport(
   size: TextInputViewportSize = DEFAULT_TEXT_INPUT_VIEWPORT,
 ): TextInputViewport {
@@ -56,6 +62,7 @@ export function revealTextInputCaret(
   caret: TextInputCaret,
   lineCount: number,
   value?: string,
+  metrics?: TextInputVisualMetrics,
 ): TextInputViewport {
   const maxTopLine = Math.max(0, lineCount - viewport.height);
   const topLine = Math.min(
@@ -69,7 +76,7 @@ export function revealTextInputCaret(
   const leftColumn =
     value === undefined
       ? revealGraphemeColumn(viewport, caret)
-      : revealVisualColumn(viewport, caret, value);
+      : revealVisualColumn(viewport, caret, value, metrics);
   return Object.freeze({ ...viewport, topLine, leftColumn });
 }
 
@@ -91,30 +98,58 @@ function revealVisualColumn(
   viewport: TextInputViewport,
   caret: TextInputCaret,
   value: string,
+  metrics: TextInputVisualMetrics | undefined,
 ): number {
+  if (isIndependentAscii(value)) return revealGraphemeColumn(viewport, caret);
   const lines = lineRanges(value);
   const line = lines[caret.line];
   if (line === undefined) return revealGraphemeColumn(viewport, caret);
-  const segmented = segmentUnicode({ text: value.slice(line.start, line.end) });
-  if (!segmented.ok) return revealGraphemeColumn(viewport, caret);
-  const clusters = segmented.value.clusters;
-  const caretIndex = Math.min(caret.column, clusters.length);
-  const currentIndex = Math.min(viewport.leftColumn, clusters.length);
+  const widths = visualLineWidths(value, line, metrics);
+  if (widths === undefined) return revealGraphemeColumn(viewport, caret);
+  const caretIndex = Math.min(caret.column, widths.length);
+  const currentIndex = Math.min(viewport.leftColumn, widths.length);
   let caretCell = 0;
   let currentCell = 0;
   for (let index = 0; index < caretIndex; index += 1) {
-    caretCell += clusters[index]?.width ?? 0;
+    caretCell += widths[index] ?? 0;
   }
   for (let index = 0; index < currentIndex; index += 1) {
-    currentCell += clusters[index]?.width ?? 0;
+    currentCell += widths[index] ?? 0;
   }
   if (caretCell < currentCell) return caret.column;
   let startIndex = currentIndex;
   while (caretCell - currentCell >= viewport.width && startIndex < caretIndex) {
-    currentCell += clusters[startIndex]?.width ?? 0;
+    currentCell += widths[startIndex] ?? 0;
     startIndex += 1;
   }
   return startIndex;
+}
+
+function visualLineWidths(
+  value: string,
+  line: TextLineRange,
+  metrics: TextInputVisualMetrics | undefined,
+): readonly number[] | undefined {
+  if (metrics === undefined || metrics.boundaries.length !== metrics.widths.length + 1) {
+    const segmented = segmentUnicode({ text: value.slice(line.start, line.end) });
+    return segmented.ok ? segmented.value.clusters.map((cluster) => cluster.width) : undefined;
+  }
+  const start = lowerBound(metrics.boundaries, line.start);
+  const end = lowerBound(metrics.boundaries, line.end);
+  if (start > end || end > metrics.widths.length) return undefined;
+  return metrics.widths.slice(start, end);
+}
+
+function lowerBound(values: readonly number[], target: number): number {
+  let start = 0;
+  let end = values.length;
+  while (start < end) {
+    const middle = start + Math.floor((end - start) / 2);
+    const value = values[middle];
+    if (value === undefined || value >= target) end = middle;
+    else start = middle + 1;
+  }
+  return start;
 }
 
 /** Clamp an explicitly requested scroll position without moving the caret. */

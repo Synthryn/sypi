@@ -55,16 +55,13 @@ import {
   type ActiveTextInputComposition,
   type TextHistory,
 } from "./text-input-history.ts";
+import { TextInputMetricsCache } from "./text-input-metrics.ts";
 import {
   ceilingGraphemeBoundary,
   cursorBoundary,
   floorGraphemeBoundary,
-  graphemeBoundaries,
-  incrementalGraphemeBoundaries,
-  isIndependentAscii,
   nextBoundary,
   previousBoundary,
-  spliceIndependentBoundaries,
 } from "./text-input-graphemes.ts";
 
 export interface TextInputSnapshot extends ControllerSnapshot {
@@ -97,9 +94,7 @@ export type TextInputClipboardWriter = (text: string) => boolean | undefined;
 export { MAX_TEXT_INPUT_HISTORY, MAX_TEXT_INPUT_HISTORY_BYTES } from "./text-input-history.ts";
 
 export class TextInputController extends ControllerBase<TextInputSnapshot> {
-  #boundaries: readonly number[] | undefined;
-  #boundariesValue: string | undefined;
-  #independentAscii = false;
+  #metrics: TextInputMetricsCache;
   #navigation: TextInputNavigationCache;
   #anchor = 0;
   #preferredColumn: number | undefined;
@@ -122,16 +117,17 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     const value = options.value ?? "";
     if (value.length > maxLength) throw new ControllerInputError("initial text exceeds maxLength");
     const cursor = value.length;
-    const boundaries = graphemeBoundaries(value);
-    const independentAscii = isIndependentAscii(value);
+    const metricsCache = new TextInputMetricsCache();
+    const metrics = metricsCache.get(value);
     const navigation = new TextInputNavigationCache();
     const lines = navigation.lines(value);
-    const caret = textInputCaret(value, boundaries, cursor, lines);
+    const caret = textInputCaret(value, metrics.boundaries, cursor, lines);
     const viewport = revealTextInputCaret(
       textInputViewport(viewportSize),
       caret,
       lines.length,
       value,
+      metrics,
     );
     super(
       Object.freeze({
@@ -156,9 +152,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     this.#navigation = navigation;
     this.#viewport = viewport;
     this.#history = history;
-    this.#boundariesValue = value;
-    this.#boundaries = boundaries;
-    this.#independentAscii = independentAscii;
+    this.#metrics = metricsCache;
     this.#anchor = cursor;
   }
 
@@ -182,10 +176,6 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     }
     if (value === this.snapshot.value) return success(this.snapshot);
     this.#history.pushUndo(this.historyState());
-    const boundaries = graphemeBoundaries(value);
-    this.#boundariesValue = value;
-    this.#boundaries = boundaries;
-    this.#independentAscii = isIndependentAscii(value);
     this.#anchor = value.length;
     this.#preferredColumn = undefined;
     return this.commitState(
@@ -298,6 +288,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
       this.snapshot.caret,
       this.#navigation.lines(this.snapshot.value).length,
       this.snapshot.value,
+      this.#metrics.get(this.snapshot.value),
     );
     return this.commitState(
       Object.freeze({
@@ -440,7 +431,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     const before = value.slice(0, selectionStart);
     const after = value.slice(selectionEnd);
     const nextValue = `${before}${text}${after}`;
-    const boundaries = this.boundariesForEdit(
+    const metrics = this.#metrics.edit(
       this.snapshot.value,
       nextValue,
       selectionStart,
@@ -450,7 +441,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     const cursor = before.length + text.length;
     this.#anchor = cursor;
     this.#preferredColumn = undefined;
-    return this.commitState(this.textState(nextValue, cursor, cursor, true, boundaries));
+    return this.commitState(this.textState(nextValue, cursor, cursor, true, metrics.boundaries));
   }
 
   private move(kind: MovementKind, extend: boolean): ControllerResult<TextInputSnapshot> {
@@ -543,10 +534,10 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     const { value } = this.snapshot;
     this.#history.pushUndo(this.historyState());
     const nextValue = `${value.slice(0, start)}${value.slice(end)}`;
-    const nextBoundaries = this.boundariesForEdit(value, nextValue, start, end, "");
+    const nextMetrics = this.#metrics.edit(value, nextValue, start, end, "");
     this.#anchor = start;
     this.#preferredColumn = undefined;
-    return this.commitState(this.textState(nextValue, start, start, true, nextBoundaries));
+    return this.commitState(this.textState(nextValue, start, start, true, nextMetrics.boundaries));
   }
 
   private selection(kind: "select-all" | "clear-selection"): ControllerResult<TextInputSnapshot> {
@@ -680,8 +671,8 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     const nextValue = `${value.slice(0, active.start)}${text}${value.slice(active.end)}`;
     const nextEnd = active.start + text.length;
     const requestedCursor = active.start + cursor;
-    const boundaries = this.boundariesForEdit(value, nextValue, active.start, active.end, text);
-    const nextCursor = cursorBoundary(boundaries, requestedCursor);
+    const metrics = this.#metrics.edit(value, nextValue, active.start, active.end, text);
+    const nextCursor = cursorBoundary(metrics.boundaries, requestedCursor);
     this.#composition = Object.freeze({ ...active, end: nextEnd, text, cursor: nextCursor });
     this.#anchor = nextCursor;
     this.#preferredColumn = undefined;
@@ -691,7 +682,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
         nextCursor,
         nextCursor,
         true,
-        boundaries,
+        metrics.boundaries,
         snapshotComposition(this.#composition),
       ),
     );
@@ -751,13 +742,12 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     const selectionEnd = Math.max(normalizedAnchor, normalizedCursor);
     const lines = this.#navigation.lines(value);
     const caret = textInputCaret(value, boundaries, normalizedCursor, lines);
+    const metrics = this.#metrics.get(value);
     if (revealCaret) {
-      this.#viewport = revealTextInputCaret(this.#viewport, caret, lines.length, value);
+      this.#viewport = revealTextInputCaret(this.#viewport, caret, lines.length, value, metrics);
     }
     this.#anchor = normalizedAnchor;
-    this.#boundariesValue = value;
-    this.#boundaries = boundaries;
-    this.#independentAscii = isIndependentAscii(value);
+    this.#metrics.set(value, { boundaries, widths: metrics.widths });
     return Object.freeze({
       ...this.snapshot,
       revision: this.nextRevision(),
@@ -796,33 +786,6 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
   }
 
   private boundariesFor(value: string): readonly number[] {
-    if (this.#boundaries !== undefined && this.#boundariesValue === value) {
-      return this.#boundaries;
-    }
-    const boundaries = graphemeBoundaries(value);
-    this.#boundariesValue = value;
-    this.#boundaries = boundaries;
-    this.#independentAscii = isIndependentAscii(value);
-    return boundaries;
-  }
-
-  private boundariesForEdit(
-    previousValue: string,
-    nextValue: string,
-    start: number,
-    end: number,
-    inserted: string,
-  ): readonly number[] {
-    const previousBoundaries = this.boundariesFor(previousValue);
-    if (this.#independentAscii && isIndependentAscii(inserted)) {
-      return spliceIndependentBoundaries(previousBoundaries, start, end, inserted.length);
-    }
-    return incrementalGraphemeBoundaries(
-      previousBoundaries,
-      nextValue,
-      start,
-      end,
-      inserted.length,
-    );
+    return this.#metrics.get(value).boundaries;
   }
 }
