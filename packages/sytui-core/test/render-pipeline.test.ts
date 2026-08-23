@@ -1586,6 +1586,28 @@ describe("SyTUI scene render pipeline", () => {
     expect(result.frame.cursor).toMatchObject({ column: 2, row: 0, visible: true });
   });
 
+  it("clips each explicitly positioned editor line without wrapping its horizontal window", () => {
+    const value = "alpha beta\nsecond line";
+    const result = requireResult(
+      renderScene(withFixedMultilineInput(value, 5, 2), {
+        focusedNodeId: "14",
+        inputSelection: {
+          cursor: 0,
+          viewport: { leftColumn: 2, topLine: 0 },
+        },
+        viewport: { columns: 5, rows: 2 },
+      }),
+    );
+
+    expect(
+      sourceSpans(result)
+        .toSorted(compareFrameSpans)
+        .map((span) => span.text)
+        .join(""),
+    ).toBe("pha bcond ");
+    expect(result.frame.cursor).toBeNull();
+  });
+
   it("clamps an explicit viewport beyond the document tail", () => {
     const value = "top\nmiddle\nbottom";
     const result = requireResult(
@@ -1702,6 +1724,37 @@ describe("SyTUI scene render pipeline", () => {
       foreground: "default",
     });
     expect(result.frame.cursor).toMatchObject({ column: 1, row: 0, visible: true });
+  });
+
+  it("paints a reverse multiline selection in the explicit editor viewport", () => {
+    const value = "one\nsecond\nthird";
+    const selectionStart = "one\n".length;
+    const selectionEnd = selectionStart + "second".length;
+    const result = requireResult(
+      renderScene(withFixedMultilineInput(value, 8, 3), {
+        focusedNodeId: "14",
+        inputSelection: {
+          cursor: selectionStart,
+          selectionEnd,
+          selectionStart,
+          viewport: { leftColumn: 0, topLine: 0 },
+        },
+        styleEnvironment: { noColor: true },
+        viewport: { columns: 8, rows: 3 },
+      }),
+    );
+
+    const source = sourceSpans(result).toSorted(compareFrameSpans);
+    const selected = source.slice(3, 9);
+    expect(source.map((span) => span.text).join("")).toBe("onesecondthird");
+    expect(selected.map((span) => span.text).join("")).toBe("second");
+    expect(new Set(selected.map((span) => span.styleId))).toHaveLength(1);
+    expect(result.frame.styles.find((style) => style.id === selected[0]?.styleId)).toMatchObject({
+      attributes: ["inverse"],
+      background: "default",
+      foreground: "default",
+    });
+    expect(result.frame.cursor).toMatchObject({ column: 0, row: 1, visible: true });
   });
 
   it("keeps monochrome selection distinct when every emphasis marker is authored", () => {

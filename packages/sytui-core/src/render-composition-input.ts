@@ -115,18 +115,22 @@ export function deriveInputCursor(
     visible,
   });
   if (coordinates === null) return null;
+  if (
+    coordinates.column < visible.x ||
+    coordinates.column >= visible.x + visible.width ||
+    coordinates.column < 0 ||
+    coordinates.column >= viewport.columns ||
+    coordinates.row < visible.y ||
+    coordinates.row >= visible.y + visible.height ||
+    coordinates.row < 0 ||
+    coordinates.row >= viewport.rows
+  ) {
+    return null;
+  }
 
   return Object.freeze({
-    column: clamp(
-      coordinates.column,
-      visible.x,
-      Math.min(viewport.columns - 1, visible.x + visible.width - 1),
-    ),
-    row: clamp(
-      coordinates.row,
-      visible.y,
-      Math.min(viewport.rows - 1, visible.y + visible.height - 1),
-    ),
+    column: coordinates.column,
+    row: coordinates.row,
     shape: "bar",
     visible: true,
   });
@@ -559,10 +563,6 @@ function validateViewportOffset(value: number, label: string): number {
     throw new Error(`input ${label} must be a bounded non-negative integer`);
   }
   return value;
-}
-
-function clamp(value: number, minimum: number, maximum: number): number {
-  return Math.min(maximum, Math.max(minimum, value));
 }
 
 function inputWindowColumns(

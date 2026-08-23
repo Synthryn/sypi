@@ -341,6 +341,44 @@ describe("@sytui/ui overlays and editing", () => {
     expect(offscreen.result.frame.cursor).toBeNull();
   });
 
+  it("renders a reverse controller selection through the public editor", () => {
+    const value = "one\nsecond\nthird";
+    const selectionStart = "one\nsecond".length;
+    const selectionEnd = "one\n".length;
+    const controller = new TextInputController({
+      value,
+      viewport: { height: 3, width: 8 },
+    });
+    expect(controller.setSelection(selectionStart, selectionEnd)).toMatchObject({ ok: true });
+    const editor = Editor({ controller, label: "message" });
+    expect(editor.props).toMatchObject({
+      cursor: selectionEnd,
+      selectionStart: selectionEnd,
+      selectionEnd: selectionStart,
+      viewport: { leftColumn: 0, topLine: 0 },
+    });
+
+    const renderOptions = {
+      baseRevision: null,
+      revision: 1n,
+      sessionGeneration: 1n,
+      viewport: { columns: 8, rows: 3 },
+    } as const;
+    const input = requireInputNode(requireProjectedScene(projectElement(editor, renderOptions)));
+    const rendered = requireRender(
+      renderElement(editor, { ...renderOptions, focusedNodeId: BigInt(input.id) }),
+    );
+    const source = rendered.result.frame.spans;
+    const selected = source.slice(3, 9);
+    expect(source.map((span) => span.text).join("")).toBe("onesecondthird");
+    expect(selected.map((span) => span.text).join("")).toBe("second");
+    expect(new Set(selected.map((span) => span.styleId))).toHaveLength(1);
+    expect(
+      rendered.result.frame.styles.find((style) => style.id === selected[0]?.styleId),
+    ).toMatchObject({ background: "blue" });
+    expect(rendered.result.frame.cursor).toMatchObject({ column: 0, row: 1, visible: true });
+  });
+
   it.each([
     ["\r\n", 2],
     ["\r", 1],
