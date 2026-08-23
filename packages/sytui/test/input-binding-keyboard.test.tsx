@@ -307,6 +307,31 @@ describe("public input keyboard bridge", () => {
     expect(controller.snapshot).toMatchObject({ value: "AB", selectedText: "" });
   });
 
+  it("does not overwrite the clipboard for a copy with no selection", () => {
+    const controller = new TextInputController({ value: "unchanged" });
+    const copied: string[] = [];
+    const artifacts = artifactsFor(
+      <input
+        id={16n}
+        semantics={{ name: "empty selection input", role: "textbox" }}
+        style={{ interaction: { focusable: true } }}
+        value={controller.snapshot.value}
+      />,
+    );
+    const onKey = bridge(
+      {
+        nodeId: 16n,
+        controller,
+        clipboard: { copy: (text) => (copied.push(text), true) },
+      },
+      artifacts,
+    );
+
+    expect(onKey(key("c", ["ctrl"]))).toBe(true);
+    expect(copied).toEqual([]);
+    expect(controller.snapshot.value).toBe("unchanged");
+  });
+
   it("maps Enter to a newline only for an explicitly multiline binding", () => {
     const singleLine = new TextInputController();
     const singleLineArtifacts = artifactsFor(
@@ -420,6 +445,38 @@ describe("public input keyboard bridge", () => {
       }),
     ).toBe(true);
     expect(controller.snapshot).toMatchObject({ value: "base日本", composition: null });
+  });
+
+  it("absorbs bounded IME commits that exceed the controller text limit", () => {
+    const controller = new TextInputController({ maxLength: 2 });
+    const artifacts = artifactsFor(
+      <input
+        id={17n}
+        semantics={{ name: "bounded composition input", role: "textbox" }}
+        style={{ interaction: { focusable: true } }}
+      />,
+    );
+    const onText = requireInputHandlers(
+      createActionInteractionOptions(
+        undefined,
+        undefined,
+        undefined,
+        [{ nodeId: 17n, controller }],
+        () => artifacts,
+        () => 17n,
+      ),
+    ).onText;
+
+    expect(
+      onText({
+        composition: "end",
+        compositionCursor: 8,
+        routeGeneration: "1",
+        text: "too long",
+        type: "text",
+      }),
+    ).toBe(true);
+    expect(controller.snapshot).toMatchObject({ value: "", composition: null });
   });
 
   it("routes a native final IME commit without a separate composition start", () => {

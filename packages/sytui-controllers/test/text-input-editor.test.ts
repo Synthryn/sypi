@@ -222,6 +222,29 @@ describe("TextInputController editor movement and history", () => {
     });
   });
 
+  it("does not invoke a cut writer when there is no selection", () => {
+    const controller = new TextInputController({ value: "unchanged" });
+    let writes = 0;
+
+    expect(
+      controller.cut(() => {
+        writes += 1;
+        return true;
+      }),
+    ).toMatchObject({ ok: true, value: { value: "unchanged", selectedText: "" } });
+    expect(writes).toBe(0);
+  });
+
+  it("keeps native final composition errors on the end command", () => {
+    const controller = new TextInputController({ maxLength: 2 });
+
+    expect(controller.endComposition("too long")).toMatchObject({
+      ok: false,
+      error: { operation: "input.composition-end", expected: ["text within maxLength"] },
+    });
+    expect(controller.snapshot).toMatchObject({ value: "", composition: null });
+  });
+
   it("keeps composition previews reversible without leaking private base state", () => {
     const controller = new TextInputController({ value: "hello" });
     command(controller, "input.document-home");

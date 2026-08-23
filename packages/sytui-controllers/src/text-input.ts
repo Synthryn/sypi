@@ -253,6 +253,9 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
         invalidInput("input.cut", "active composition", "end or cancel composition first"),
       );
     }
+    if (this.snapshot.selectionStart === this.snapshot.selectionEnd) {
+      return success(this.snapshot);
+    }
     let accepted: boolean;
     try {
       accepted = writer(this.snapshot.selectedText) === true;
@@ -261,7 +264,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
         invalidInput("input.cut", "clipboard writer threw", "a non-throwing clipboard writer"),
       );
     }
-    if (!accepted || this.snapshot.selectionStart === this.snapshot.selectionEnd) {
+    if (!accepted) {
       return success(this.snapshot);
     }
     return this.deleteRange(this.snapshot.selectionStart, this.snapshot.selectionEnd);
@@ -559,6 +562,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     kind: "composition-start" | "composition-update" | "composition-end" | "composition-cancel",
     text: string | undefined,
     compositionCursor: number | undefined,
+    operation = `input.${kind}`,
   ): ControllerResult<TextInputSnapshot> {
     if (kind === "composition-start") {
       if (this.#composition !== null) {
@@ -588,7 +592,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
       if (initialText.length === 0) {
         return this.commitState(this.textState(value, cursor, this.#anchor, true, undefined));
       }
-      const updated = this.compositionUpdate(initialText, initialCursor);
+      const updated = this.compositionUpdate(initialText, initialCursor, operation);
       if (!updated.ok) this.#composition = null;
       return updated;
     }
@@ -606,9 +610,9 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
         const cursor = compositionCursor ?? text.length;
         const valid = validateCompositionCursor(text, cursor, "input.composition-end");
         if (!valid.ok) return valid;
-        const started = this.startComposition(text, valid.value);
+        const started = this.composition("composition-start", text, valid.value, operation);
         if (!started.ok) return started;
-        return this.endComposition();
+        return this.composition("composition-end", undefined, undefined, operation);
       }
       return failure(
         invalidInput(`input.${kind}`, "no active composition", "an active composition"),

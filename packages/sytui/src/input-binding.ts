@@ -354,6 +354,7 @@ function dispatchClipboardKey(
         "return well-formed UTF-16 text no longer than 65536 code units",
       );
     }
+    if (result.value.length === 0) return true;
     return writer(result.value) === true;
   }
 
@@ -535,10 +536,9 @@ function dispatchInputController(
   if (!result.ok) {
     if (
       input.kind === "command" &&
-      (input.commandId === "input.insert" || input.commandId === "input.paste") &&
       result.error.code === "controller-invalid-input" &&
       result.error.operation === input.commandId &&
-      result.error.expected.includes("text within maxLength")
+      isIgnorableTextLimitFailure(input.commandId, result.error.expected)
     ) {
       return true;
     }
@@ -546,6 +546,22 @@ function dispatchInputController(
     throw inputFailure("a bounded text input controller dispatch", received, result.error.remedy);
   }
   return true;
+}
+
+function isIgnorableTextLimitFailure(commandId: string, expected: readonly string[]): boolean {
+  if (
+    commandId !== "input.insert" &&
+    commandId !== "input.paste" &&
+    commandId !== "input.composition-start" &&
+    commandId !== "input.composition-update" &&
+    commandId !== "input.composition-end"
+  ) {
+    return false;
+  }
+  return expected.some(
+    (value) =>
+      value === "text within maxLength" || value.startsWith("well-formed text no longer than "),
+  );
 }
 
 function isTextInputTarget(
