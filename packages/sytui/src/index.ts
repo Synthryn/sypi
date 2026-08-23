@@ -241,10 +241,11 @@ export interface SytuiInteractionArtifacts {
 
 /** Callback-only interaction customization; registry construction stays internal. */
 export interface SytuiInteractionOptions {
-  readonly onCommand?: (invocation: PublicTypes.SytuiCommandInvocation) => undefined;
+  /** Command observer; any returned value is ignored by the terminal host. */
+  readonly onCommand?: (invocation: PublicTypes.SytuiCommandInvocation) => void;
   readonly onCommandAsync?: (
     invocation: PublicTypes.SytuiCommandInvocation,
-  ) => undefined | Promise<void>;
+  ) => void | Promise<void>;
   readonly onKey?: (event: PublicTypes.SytuiInputKeyEvent) => boolean | void;
   readonly onKeyAsync?: (
     event: PublicTypes.SytuiInputKeyEvent,
@@ -832,12 +833,28 @@ function materializeInteractionOptions(
   options: SytuiInteractionOptions | undefined,
 ): InputInteractionHostOptions | undefined {
   if (options === undefined) return undefined;
+  const { onCommand, onCommandAsync, ...handlers } = options;
   return {
     commands: new CommandRegistry(),
     dispatcher: new EventDispatcher(),
     focus: new FocusManager(),
     hitTester: new HitTester(),
-    ...options,
+    ...handlers,
+    ...(onCommand === undefined
+      ? {}
+      : {
+          onCommand: (invocation: PublicTypes.SytuiCommandInvocation): undefined => {
+            onCommand(invocation);
+            return undefined;
+          },
+        }),
+    ...(onCommandAsync === undefined
+      ? {}
+      : {
+          onCommandAsync: async (invocation: PublicTypes.SytuiCommandInvocation): Promise<void> => {
+            await onCommandAsync(invocation);
+          },
+        }),
   };
 }
 

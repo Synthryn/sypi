@@ -20,6 +20,8 @@ import {
   type SytuiAdvancedAppOptions,
   type SytuiAppOptions,
   type SytuiCloseReport,
+  type SytuiCommandInvocation,
+  type SytuiInteractionOptions,
   type SytuiProcessHooks,
   type SytuiProcessSignal,
   type SytuiRenderOptions,
@@ -449,6 +451,22 @@ const Badge: UIComponent<BadgeProps> = ({ children, label }) => (
 );
 
 describe("sytui public facade", () => {
+  it("accepts ordinary void command observers without exposing host callback contracts", () => {
+    const calls: SytuiCommandInvocation[] = [];
+    const onCommand = (invocation: SytuiCommandInvocation): void => {
+      calls.push(invocation);
+    };
+    const onCommandAsync = (invocation: SytuiCommandInvocation): Promise<void> => {
+      calls.push(invocation);
+      return Promise.resolve();
+    };
+    const options = { onCommand, onCommandAsync } satisfies SytuiInteractionOptions;
+
+    expect(options.onCommand).toBe(onCommand);
+    expect(options.onCommandAsync).toBe(onCommandAsync);
+    expect(calls).toEqual([]);
+  });
+
   it("exposes closed custom component props through the facade", () => {
     const badge = Badge({ children: "new", label: "status" });
     // @ts-expect-error Custom component props remain closed to misspelled keys.
@@ -768,6 +786,10 @@ describe("sytui public facade", () => {
     const input = new TestInput();
     const output = new TestOutput();
     const calls: UIActionContext[] = [];
+    const observedCommands: SytuiCommandInvocation[] = [];
+    const onCommand = (invocation: SytuiCommandInvocation): void => {
+      observedCommands.push(invocation);
+    };
     const configuredOptions = appOptions(input, output);
     const { advanced, ...withoutProfile } = configuredOptions;
     const { resourceProfile: _resourceProfile, ...advancedWithoutProfile } = required(advanced);
@@ -803,6 +825,7 @@ describe("sytui public facade", () => {
           calls.push(context);
         },
       },
+      interactionOptions: { onCommand },
       source,
     });
 
@@ -829,6 +852,11 @@ describe("sytui public facade", () => {
     expect(calls).toEqual([
       expect.objectContaining({ commandId: "button.activate", nodeId: "2" }),
       expect.objectContaining({ commandId: "button.activate", nodeId: "2" }),
+    ]);
+    expect(observedCommands).toHaveLength(2);
+    expect(observedCommands.map((invocation) => invocation.commandId)).toEqual([
+      "button.activate",
+      "button.activate",
     ]);
     await app.close();
   });

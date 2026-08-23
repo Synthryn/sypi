@@ -77,6 +77,33 @@ A caller should use one lifecycle owner. Do not run a SyTUI app inside another
 component that also owns raw mode, process signals, terminal restoration, or
 stdin parsing.
 
+### Interaction observers
+
+`interactionOptions` adds callback-only observers without exposing the command
+registry, focus manager, hit tester, or terminal host. `onCommand` and
+`onCommandAsync` receive semantic command invocations; their return values are
+ignored. A normal `void` callback is therefore sufficient, and an async
+observer may return `Promise<void>`. Keyboard, text, paste, and resize
+observers remain available when an embedding needs to observe or handle those
+routes directly.
+
+```ts
+import { createApp, type SytuiCommandInvocation } from "sytui";
+
+const onCommand = (invocation: SytuiCommandInvocation): void => {
+  if (invocation.commandId === "task.add") {
+    // update application state here
+  }
+};
+
+const app = createApp({ source, interactionOptions: { onCommand } });
+```
+
+Use `actions` for the preferred semantic command-handler map when application
+logic should receive the richer `UIActionContext`. Use observers only for
+cross-cutting logging, integration notifications, or an embedding that owns
+the command behavior itself.
+
 Host streams and lifecycle controls are private-incubation options under the
 `advanced` property. For example, `runApp({ source, advanced: { interrupts: {
 signalPolicy: "caller" } } })` leaves process-signal ownership with the
