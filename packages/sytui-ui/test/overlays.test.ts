@@ -363,6 +363,34 @@ describe("@sytui/ui overlays and editing", () => {
     expect(offscreen.result.frame.cursor).toBeNull();
   });
 
+  it("renders an IME preview through the public editor viewport", () => {
+    const controller = new TextInputController({
+      value: "top\n",
+      viewport: { height: 1, width: 4 },
+    });
+    expect(controller.startComposition()).toMatchObject({ ok: true });
+    expect(controller.updateComposition("界")).toMatchObject({ ok: true });
+    expect(controller.snapshot).toMatchObject({
+      value: "top\n界",
+      composition: { text: "界" },
+      viewport: { leftColumn: 0, topLine: 1 },
+    });
+
+    const editor = Editor({ controller, label: "message" });
+    const renderOptions = {
+      baseRevision: null,
+      revision: 1n,
+      sessionGeneration: 1n,
+      viewport: { columns: 4, rows: 1 },
+    } as const;
+    const input = requireInputNode(requireProjectedScene(projectElement(editor, renderOptions)));
+    const rendered = requireRender(
+      renderElement(editor, { ...renderOptions, focusedNodeId: BigInt(input.id) }),
+    );
+    expect(rendered.result.frame.spans.map((span) => span.text).join("")).toBe("界");
+    expect(rendered.result.frame.cursor).toMatchObject({ column: 2, row: 0, visible: true });
+  });
+
   it("renders a reverse controller selection through the public editor", () => {
     const value = "one\nsecond\nthird";
     const selectionStart = "one\nsecond".length;
