@@ -1597,6 +1597,42 @@ describe("SyTUI scene render pipeline", () => {
     });
   });
 
+  it("keeps a grapheme selection visible when terminal colors are unavailable", () => {
+    const value = "prefix\nx界e\u0301z";
+    const selectionStart = "prefix\nx".length;
+    const selectionEnd = selectionStart + "界e\u0301".length;
+    const result = requireResult(
+      renderScene(withFixedMultilineInput(value, 4, 1), {
+        focusedNodeId: "14",
+        inputSelection: {
+          cursor: selectionStart,
+          selectionEnd,
+          selectionStart,
+          viewport: { leftColumn: 0, topLine: 1 },
+        },
+        styleEnvironment: { noColor: true },
+        viewport: { columns: 4, rows: 1 },
+      }),
+    );
+
+    const source = sourceSpans(result).toSorted(compareFrameSpans);
+    expect(source.map((span) => [span.text, span.sourceStart, span.sourceEnd])).toEqual([
+      ["x", 7, 8],
+      ["界", 8, 9],
+      ["e\u0301", 9, 11],
+    ]);
+    const selected = source.slice(1);
+    expect(selected.map((span) => span.text)).toEqual(["界", "e\u0301"]);
+    expect(new Set(selected.map((span) => span.styleId))).toHaveLength(1);
+    const selectedStyleId = selected[0]?.styleId;
+    expect(result.frame.styles.find((style) => style.id === selectedStyleId)).toMatchObject({
+      attributes: ["inverse"],
+      background: "default",
+      foreground: "default",
+    });
+    expect(result.frame.cursor).toMatchObject({ column: 1, row: 0, visible: true });
+  });
+
   it("reveals a blank line after a wrapped predecessor", () => {
     const value = "abcdefgh\n\nthird";
     const result = requireResult(

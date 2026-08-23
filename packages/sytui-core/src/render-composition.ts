@@ -25,6 +25,17 @@ function paintStyleKey(paint: PaintStyle): string {
   return JSON.stringify([paint.foreground, paint.background, paint.emphasis]);
 }
 
+const SELECTION_EMPHASIS = ["inverse", "underline", "bold", "dim", "italic"] as const;
+
+function selectionPaint(paint: PaintStyle): PaintStyle {
+  const marker = SELECTION_EMPHASIS.find((attribute) => !paint.emphasis.includes(attribute));
+  return Object.freeze({
+    ...paint,
+    ...(marker === undefined ? {} : { emphasis: Object.freeze([...paint.emphasis, marker]) }),
+    background: "selection",
+  });
+}
+
 function spanFits(
   width: number,
   row: number,
@@ -96,14 +107,9 @@ export function collectStyles(
     const key = paintStyleKey(paint);
     addStyle(key, paint);
     if (node.props.kind !== "input") continue;
-    const selectionPaint = resolveThemePaint(
-      { ...paint, background: "selection" },
-      environment,
-      theme,
-      colors,
-    );
-    selectionPaints.set(node.id, selectionPaint);
-    addStyle(`selection:${key}`, selectionPaint);
+    const selectedPaint = resolveThemePaint(selectionPaint(paint), environment, theme, colors);
+    selectionPaints.set(node.id, selectedPaint);
+    addStyle(`selection:${key}`, selectedPaint);
   }
   styleCollectionCaches.set(ids, { colors, paints, selectionPaints });
   return Object.freeze({ ids, records: Object.freeze(records) });
