@@ -1,5 +1,8 @@
 import {
   contractSuccess,
+  normalizeJsonValue,
+  serializeCanonicalJson,
+  sha256Text,
   type AccessibilitySnapshot,
   type CellFrame,
   type ContractResult,
@@ -10,7 +13,11 @@ import {
 import { composeCellFrame, type CellFrameCursorInput, type CellFrameSpanInput } from "./frame.ts";
 import { type LayoutResult, type LayoutViewport } from "./layout.ts";
 import { getUnicodeProfile, type UnicodeProfileId } from "./unicode.ts";
-import { admittedSceneSnapshot, normalizeSceneCandidate } from "./scene-admission.ts";
+import {
+  admittedSceneSnapshot,
+  normalizeSceneCandidate,
+  type NormalizedScene,
+} from "./scene-admission.ts";
 import {
   collectStyles,
   composeSceneSpans,
@@ -68,6 +75,35 @@ export interface SceneRenderMetrics {
   readonly stages: Readonly<Record<SceneRenderStage, number>>;
 }
 
+/** A bounded diagnostic view of an app-local scene render cache. */
+export interface SceneRenderCacheStats {
+  readonly bypasses: number;
+  readonly evictions: number;
+  readonly hits: number;
+  readonly misses: number;
+}
+
+export interface SceneRenderCacheOptions {
+  /** Maximum number of immutable render results retained by the cache. */
+  readonly maxEntries?: number;
+}
+
+/**
+ * Reuse complete render results only after the scene has crossed the normal
+ * admission boundary.  The cache is deliberately app-local: callers own the
+ * lifetime and can clear it when external state changes outside SceneSnapshot.
+ */
+export interface SceneRenderCache {
+  readonly maxEntries: number;
+  readonly size: number;
+  readonly stats: SceneRenderCacheStats;
+  clear(): void;
+  render(scene: SceneSnapshot, options: SceneRenderOptions): ContractResult<SceneRenderResult>;
+}
+
+const DEFAULT_RENDER_CACHE_ENTRIES = 64;
+const MAX_RENDER_CACHE_ENTRIES = 1_024;
+
 export interface SceneRenderResult extends SceneRenderInteraction {
   readonly accessibility: AccessibilitySnapshot;
   readonly frame: CellFrame;
@@ -113,6 +149,170 @@ export function renderScene(
     // after validation has established its limits and references.
     const admittedScene = admittedSceneSnapshot(admitted.value);
     const renderOptions = snapshotRenderOptions(options, admittedScene);
+    return renderAdmittedScene(admitted.value, renderOptions, metrics, totalStarted);
+  } catch (cause: unknown) {
+    return renderFailure(cause);
+  }
+}
+
+/**
+ * Create a bounded, opt-in render cache for hosts that repeatedly render the
+ * same immutable scene state. Admission and the cache key are recomputed for
+ * every call, so mutating or replacing a caller-owned scene cannot return a
+ * stale frame. Metrics and custom-surface registrations bypass reuse because
+ * both are intentionally per-call or app-local mutable inputs.
+ */
+export function createSceneRenderCache(options: SceneRenderCacheOptions = {}): SceneRenderCache {
+  const maxEntries = validateRenderCacheEntries(options.maxEntries);
+  const entries = new Map<string, SceneRenderResult>();
+  let bypasses = 0;
+  let evictions = 0;
+  let hits = 0;
+  let misses = 0;
+
+  const cache: SceneRenderCache = {
+    clear: (): void => {
+      entries.clear();
+    },
+    get maxEntries(): number {
+      return maxEntries;
+    },
+    get size(): number {
+      return entries.size;
+    },
+    get stats(): SceneRenderCacheStats {
+      return Object.freeze({ bypasses, evictions, hits, misses });
+    },
+    render: (scene, renderOptions): ContractResult<SceneRenderResult> => {
+      if (renderOptions.metrics !== undefined || renderOptions.customSurfaces !== undefined) {
+        bypasses += 1;
+        return renderScene(scene, renderOptions);
+      }
+
+      try {
+        const admitted = normalizeSceneCandidate(scene);
+        if (!admitted.ok) {
+          misses += 1;
+          return admitted;
+        }
+        const admittedScene = admittedSceneSnapshot(admitted.value);
+        const snapshot = snapshotRenderOptions(renderOptions, admittedScene);
+        const key = renderCacheKey(admitted.value.semanticHash, snapshot);
+        if (key === null) {
+          bypasses += 1;
+          return renderAdmittedScene(admitted.value, snapshot, NOOP_RENDER_METRICS, 0);
+        }
+        const cached = entries.get(key);
+        if (cached !== undefined) {
+          entries.delete(key);
+          entries.set(key, cached);
+          hits += 1;
+          return contractSuccess(cached);
+        }
+
+        misses += 1;
+        const rendered = renderAdmittedScene(admitted.value, snapshot, NOOP_RENDER_METRICS, 0);
+        if (!rendered.ok) return rendered;
+        if (entries.size >= maxEntries) {
+          const oldest = entries.keys().next().value;
+          if (oldest !== undefined) {
+            entries.delete(oldest);
+            evictions += 1;
+          }
+        }
+        entries.set(key, rendered.value);
+        return rendered;
+      } catch (cause: unknown) {
+        return renderFailure(cause);
+      }
+    },
+  };
+  return Object.freeze(cache);
+}
+
+function validateRenderCacheEntries(value: number | undefined): number {
+  const maxEntries = value ?? DEFAULT_RENDER_CACHE_ENTRIES;
+  if (
+    !Number.isSafeInteger(maxEntries) ||
+    maxEntries < 1 ||
+    maxEntries > MAX_RENDER_CACHE_ENTRIES
+  ) {
+    throw new RangeError(
+      `render cache maxEntries must be an integer from 1 to ${MAX_RENDER_CACHE_ENTRIES}`,
+    );
+  }
+  return maxEntries;
+}
+
+function renderCacheKey(sceneHash: string, options: RenderOptionsSnapshot): string | null {
+  const candidate = {
+    cursor:
+      options.cursor === undefined
+        ? { kind: "auto" }
+        : options.cursor === null
+          ? { kind: "none" }
+          : { kind: "explicit", value: options.cursor },
+    focusedNodeId: cacheIdentifier(options.focusedNodeId),
+    frameId: cacheIdentifier(options.frameId),
+    inputSelection:
+      options.inputSelection === undefined
+        ? { kind: "auto" }
+        : options.inputSelection === null
+          ? { kind: "none" }
+          : { kind: "explicit", value: cacheInputSelection(options.inputSelection) },
+    profile: options.profile ?? null,
+    sceneHash,
+    sceneRevision: cacheIdentifier(options.sceneRevision),
+    styleEnvironment: {
+      ascii: options.styleEnvironment.ascii ?? null,
+      colorDepth: options.styleEnvironment.colorDepth ?? null,
+      colorScheme: options.styleEnvironment.colorScheme ?? null,
+      mouse: options.styleEnvironment.mouse ?? null,
+      noColor: options.styleEnvironment.noColor ?? null,
+      reducedMotion: options.styleEnvironment.reducedMotion ?? null,
+    },
+    theme: options.theme ?? null,
+    themeProfileHash: options.themeProfileHash ?? null,
+    viewport: options.viewport,
+  };
+  const normalized = normalizeJsonValue(candidate);
+  if (!normalized.ok) return null;
+  return sha256Text(serializeCanonicalJson(normalized.value));
+}
+
+function cacheIdentifier(value: string | bigint | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  return `${typeof value}:${value.toString()}`;
+}
+
+function cacheInputSelection(selection: InputCursorSelection): Readonly<{
+  readonly cursor: number | null;
+  readonly selectionEnd: number | null;
+  readonly selectionStart: number | null;
+  readonly viewport: Readonly<{ readonly leftColumn: number; readonly topLine: number }> | null;
+}> {
+  return {
+    cursor: selection.cursor ?? null,
+    selectionEnd: selection.selectionEnd ?? null,
+    selectionStart: selection.selectionStart ?? null,
+    viewport:
+      selection.viewport === undefined
+        ? null
+        : {
+            leftColumn: selection.viewport.leftColumn,
+            topLine: selection.viewport.topLine,
+          },
+  };
+}
+
+function renderAdmittedScene(
+  normalized: NormalizedScene,
+  renderOptions: RenderOptionsSnapshot,
+  metrics: RenderMetricsRecorder,
+  totalStarted: number,
+): ContractResult<SceneRenderResult> {
+  try {
+    const admittedScene = admittedSceneSnapshot(normalized);
     const styleEnvironmentResult = resolveStyleEnvironment(
       renderOptions.styleEnvironment,
       renderOptions.theme?.colorDepth,
