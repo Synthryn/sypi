@@ -530,6 +530,7 @@ function renderMarkdownStream(
 ): MarkdownStreamExecution {
   const controller = new MarkdownController();
   // Keep array identity stable so the public chunk surface consumes only new input.
+  const acceptedChunks: string[] = [];
   const retainedChunks: string[] = [];
   const sampledRevisions = sampleRevisionIndexes(chunks.length);
   let acceptedBytes = 0;
@@ -538,7 +539,6 @@ function renderMarkdownStream(
   let surfaceRevisions = 0;
   let renderedRevisions = 0;
   let passes = 0;
-  let acceptedChunkCount = 0;
   for (let index = 0; index < chunks.length; index += 1) {
     const chunk = chunks[index];
     if (chunk === undefined) continue;
@@ -552,7 +552,7 @@ function renderMarkdownStream(
     }
     const acceptedCharacters = snapshot.metrics.parsedCharacters - previousParsedCharacters;
     acceptedBytes += utf8ByteLength(chunk.slice(0, acceptedCharacters));
-    if (acceptedCharacters > 0) acceptedChunkCount = index + 1;
+    if (acceptedCharacters > 0) acceptedChunks.push(chunk.slice(0, acceptedCharacters));
     surfaceRevisions += 1;
     if (sampledRevisions.has(index)) {
       value = renderMarkdown(element, nowMicros, phases);
@@ -570,9 +570,7 @@ function renderMarkdownStream(
   // A truncated stream only retains its accepted prefix. Replaying discarded
   // suffix chunks would measure input rejection again rather than a bounded
   // equivalent surface revision.
-  const recreatedChunks = stableSnapshot.truncated
-    ? retainedChunks.slice(0, acceptedChunkCount)
-    : [...retainedChunks];
+  const recreatedChunks = stableSnapshot.truncated ? acceptedChunks : [...retainedChunks];
   for (let repeat = 0; repeat < 4; repeat += 1) {
     Markdown({ controller, chunks: [...recreatedChunks], label, streaming });
     if (controller.snapshot !== stableSnapshot) {
