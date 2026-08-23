@@ -118,7 +118,7 @@ export class KeyboardRouter {
           }),
         );
       }
-      const progress = this.#composite.advance(stroke, new Set(eligibleCommandIds));
+      const progress = this.#composite.advance(stroke, new Set<string>(eligibleCommandIds));
       if (progress.resolution.status === "prefix") {
         return success(
           Object.freeze({
