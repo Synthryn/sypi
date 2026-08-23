@@ -465,12 +465,39 @@ function resolveGrant(
       policy.userCapabilities.includes(capability),
   );
   const declared = manifest.capabilityRequests.map((request) => request.capability);
-  const grantedRequests = manifest.capabilityRequests.filter((request) =>
-    intersection.includes(request.capability),
+  const grantedRequests = manifest.capabilityRequests.filter(
+    (request) => intersection.includes(request.capability) && capabilityScopeAllowed(request),
   );
   const granted = sortedUnique(grantedRequests.map((request) => request.capability));
+  const incompatibleImport = manifest.imports.find((importId) => {
+    const rule = policy.importAllowlist.find((candidate) => candidate.importId === importId);
+    return (
+      rule !== undefined &&
+      !manifest.capabilityRequests.some(
+        (request) => request.capability === rule.capability && capabilityScopeAllowed(request),
+      )
+    );
+  });
+  if (incompatibleImport !== undefined) {
+    return componentFailure(
+      "SYTUI_COMPONENT_CAPABILITY_DENIED",
+      "security-refusal",
+      "component.admit",
+      ["the imported capability at its supported scope"],
+      [incompatibleImport],
+      "request the import at the supported instance scope or remove it",
+      { instanceId: manifest.instanceId },
+      "never",
+    );
+  }
   const missingRequired = manifest.capabilityRequests.find(
-    (request) => request.required && !granted.includes(request.capability),
+    (request) =>
+      request.required &&
+      !grantedRequests.some(
+        (grantedRequest) =>
+          grantedRequest.capability === request.capability &&
+          grantedRequest.scope === request.scope,
+      ),
   );
   if (missingRequired !== undefined) {
     return componentFailure(
@@ -552,6 +579,13 @@ function isComponentCapability(value: string): boolean {
     value === "diagnostics.structured" ||
     value === "task.timer" ||
     /^application\.[a-z][a-z0-9.-]{0,63}\.(?:command|snapshot)$/u.test(value)
+  );
+}
+
+function capabilityScopeAllowed(request: ComponentCapabilityRequest): boolean {
+  return (
+    (request.capability !== "diagnostics.structured" && request.capability !== "task.timer") ||
+    request.scope === "instance"
   );
 }
 

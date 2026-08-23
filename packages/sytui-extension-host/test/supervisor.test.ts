@@ -460,6 +460,46 @@ describe("SyTUI supervised Component test host", () => {
     });
   });
 
+  it("does not let a valid scope satisfy a required capability at another scope", () => {
+    const result = createComponentSupervisor(
+      manifest({
+        imports: [],
+        capabilityRequests: [
+          { capability: "task.timer", required: true, scope: "global" },
+          { capability: "task.timer", required: false, scope: "instance" },
+        ],
+      }),
+      policy(),
+      new HostileComponentRunner(),
+      new DeterministicExecutionGate(),
+    );
+
+    expect(requireFailure(result)).toMatchObject({
+      code: "SYTUI_COMPONENT_CAPABILITY_DENIED",
+      class: "unavailable-capability",
+      expected: ["task.timer"],
+    });
+  });
+
+  it("refuses built-in imports requested outside their instance scope", () => {
+    const runner = new HostileComponentRunner();
+    const result = createComponentSupervisor(
+      manifest({
+        capabilityRequests: [{ capability: "task.timer", required: true, scope: "global" }],
+        imports: ["sytui:task/timer"],
+      }),
+      policy(),
+      runner,
+      new DeterministicExecutionGate(),
+    );
+
+    expect(requireFailure(result)).toMatchObject({
+      code: "SYTUI_COMPONENT_CAPABILITY_DENIED",
+      class: "security-refusal",
+    });
+    expect(runner.starts).toHaveLength(0);
+  });
+
   it("rechecks actual runner imports against the admitted manifest", async () => {
     const runner = new HostileComponentRunner();
     const host = createHost(runner);
