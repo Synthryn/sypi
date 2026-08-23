@@ -14,6 +14,51 @@ deterministic test suite. The public facade owns terminal lifecycle; application
 code owns state and resources. No private host classes, numeric scene IDs, or
 manual subscription plumbing should be required for ordinary use.
 
+## Migration scorecard
+
+SyTUI is intended to be a better foundation for keyboard-first, data-dense
+terminal applications, not merely another drawing API. Each pillar below has a
+user-facing reason to migrate and a concrete proof target. A pillar is not
+complete because a component exists; it is complete when the workflow is
+usable, bounded, accessible, and testable through the public roots.
+
+| Pillar                      | Why an existing TUI should switch                                                                                                                     | Proof target                                                                                                                                                                            |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Five-minute start           | A new contributor can create, run, test, and package an app without learning host internals.                                                          | Generated starter builds from a clean directory, has one working action and input, and uses only `sytui`, `sytui/ui`, and test-only `@sytui/testing`.                                   |
+| One public boundary         | Application code is insulated from terminal/parser changes and can be extracted later without rewriting scenes.                                       | Root-only imports, closed facade declarations, packed install, no numeric scene IDs, and no manual input subscriptions in the starter.                                                  |
+| Keyboard-first command UX   | Commands, sequences, legends, pointer routes, and focus scopes stay consistent instead of drifting across widgets.                                    | One action registry drives keyboard, mouse, palette, and generated legend traces; sequences have bounded timeout, Escape cancel, and conflict diagnostics.                              |
+| Production editor           | Developers can edit prompts, patches, logs, and code with the same guarantees as navigation.                                                          | Grapheme-safe movement, word/line/document motion, selection paint, undo/redo, clipboard policy, IME composition, viewport reveal, and bounded long-text tests.                         |
+| Streaming content           | Agent output remains responsive while text, code, diffs, progress, and tool events arrive one byte or burst at a time.                                | Incremental Markdown/Transcript revisions, keyed updates, follow-tail, visible overflow receipts, 10k logical rows, and no quadratic prefix rebuild.                                    |
+| Application catalogue       | Teams can assemble a complete dashboard or command tool instead of hand-building focus, modal, and disabled-state plumbing.                           | Layout, shell, forms, menus, tabs, trees, tables, palettes, overlays, status, charts, inspector, log, and virtualized surfaces share controllers, recipes, semantics, and parity tests. |
+| Responsive by structure     | Narrow terminals preserve tasks and meaning instead of merely clipping a wide desktop layout.                                                         | 20/40/80/120-column traces verify readable labels, active focus, pointer targets, modal dismissal, and structural variants for every supported surface.                                 |
+| Terminal safety             | A failed app should not leave raw mode, alternate screen, mouse, paste, or signal handlers behind.                                                    | Reverse-order teardown, aggregate cleanup errors, stale-route quarantine, monotonic clock recovery, safe OSC 8 schemes, POSIX PTY smoke, and route-specific receipts.                   |
+| Semantic accessibility      | A terminal app can expose stable names, roles, values, actions, and live regions to assistive tooling and tests.                                      | Immutable semantic snapshots, role/state validation, focus transitions, stale-action rejection, redacted values, and one external accessibility-host experiment before stable release.  |
+| Themeable without fragility | A design system can use semantic tokens, recipes, variants, aliases, ASCII, no-color, and capability fallback without terminal-specific conditionals. | Typed class utilities, token aliases, composed variants, inactive-capability short-circuiting, recipe parity, and frame tests across color depths.                                      |
+| Deterministic testing       | Contributors can reproduce a visual/interaction failure without a real terminal, clock, locale, or network.                                           | `render`, semantic queries, `userEvent`, frame snapshots, packed public imports, fuzz/replay corpus, mutation-bound diagnostics, and one-worker focused suites.                         |
+| Lightweight deployment      | Teams avoid a native toolchain and reduce supply-chain/runtime variance while retaining an escape hatch for hosts.                                    | TypeScript/Node 22/24 baseline, no install script or credential requirement, bounded allocations, exact package pins, and clean tarball consumers.                                      |
+| Controlled extensibility    | Component libraries can add typed surfaces without process-global registries or private renderer mutation.                                            | Versioned extension range, capability manifest, bounded messages/output, app-local slots, fault isolation, and deterministic disposal.                                                  |
+
+### Migration order for an existing application
+
+1. Wrap the current state and render function in `createAppSource` and keep
+   application resources outside the framework.
+2. Replace hand-written command switches with the public action registry; keep
+   command IDs stable while the view is migrated.
+3. Replace bespoke text fields with `TextInputController`, `Editor`, or
+   `Composer`, then add the injected clipboard and IME seams.
+4. Replace custom list/table/tree focus code with the corresponding controller
+   and one composite focus target; retain domain data in the application.
+5. Replace ad-hoc colors and box drawing with semantic utility classes,
+   recipes, theme aliases, and the ASCII/no-color profile.
+6. Add the deterministic public test renderer before enabling a physical PTY;
+   replay the same keyboard/pointer scenario against both.
+7. Package the app from clean tarballs and record route/performance evidence
+   before making a production support claim.
+
+This order is deliberately incremental: a team can migrate one workflow at a
+time, retain its existing domain model, and stop at a tested controlled
+consumer without taking a dependency on unreleased host internals.
+
 ## Current assessment
 
 - **Incubation vertical slice:** complete. The local fast gate, packed
