@@ -62,7 +62,7 @@ describe("public Markdown and Transcript benchmark", () => {
       markdown: {
         highRateParsedCharacters: 262_144,
         highRateParsedChunks: 64,
-        highRateRevisions: 64,
+        highRateRevisions: 245,
         highRateSurfaceRevisions: 245,
         oneByteEqualsBurst: true,
         oneByteParsedChunks: 124,

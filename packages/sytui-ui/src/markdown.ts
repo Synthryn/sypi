@@ -103,6 +103,12 @@ export const CodeBlock = (props: CodeBlockProps): UIElement => {
     );
   }
   const semanticValue = boundedSemanticValue(source);
+  const description =
+    language === undefined
+      ? sourceTruncated || linesTruncated
+        ? CODE_TRUNCATION_MARKER
+        : undefined
+      : boundedSemanticValue(language);
   return NativeView(
     cleanProps({
       ...rest,
@@ -117,12 +123,7 @@ export const CodeBlock = (props: CodeBlockProps): UIElement => {
         ...rest.semantics,
         role: "region",
         name: rest.semantics?.name ?? label,
-        description:
-          language === undefined
-            ? sourceTruncated || linesTruncated
-              ? CODE_TRUNCATION_MARKER
-              : undefined
-            : boundedSemanticValue(language),
+        ...(description === undefined ? {} : { description }),
         value: rest.semantics?.value ?? semanticValue,
       },
     }),

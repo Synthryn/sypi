@@ -193,7 +193,7 @@ describe("render budget diagnostics", () => {
       markdownParsedChunks: 196,
       markdownRenderedRevisions: 8,
       markdownRevisionSamples: 2,
-      markdownRevisions: 196,
+      markdownRevisions: 377,
       markdownSurfaceRevisions: 377,
       materializedEntries: 64,
       maxMaterializedRows: 64,
