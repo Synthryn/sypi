@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
@@ -12,17 +12,20 @@ import {
   assertPackedExportTargets,
   assertPackedEntryMetadata,
   assertRuntimeDependencyGraph,
-  copyPeerPackageTree,
+  addPackedExternalPackage,
+  assertInstalledRuntimeGraph,
+  launchLocalRegistry,
   packageBuildOrder,
   packageEntries,
   packageRuntimeClosure,
   publicExportSubpaths,
   readPackedMetadata,
   readPackedArchiveEntries,
+  startLocalRegistry,
+  tarballDigests,
 } from "./pack-smoke-support.mjs";
 
 const NPM_COMMAND = process.platform === "win32" ? "npm.cmd" : "npm";
-const TAR_COMMAND = process.platform === "win32" ? "tar.exe" : "tar";
 const TYPESCRIPT_CLI = resolve(import.meta.dirname, "../../node_modules/typescript/bin/tsc");
 export const PACK_SMOKE_COMMAND_TIMEOUT_MS = 120_000;
 
@@ -35,10 +38,13 @@ export {
   assertPackedEntryMetadata,
   assertPackedExportTargets,
   assertRuntimeDependencyGraph,
+  assertInstalledRuntimeGraph,
+  assertTarballDigests,
   packageBuildOrder,
   packageRuntimeClosure,
   publicExportSubpaths,
   publicExportTargets,
+  tarballDigests,
 } from "./pack-smoke-support.mjs";
 
 function createTemporaryDirectory() {
@@ -108,6 +114,11 @@ function packDirectory(directory, name, destination, environment) {
   if (typeof filename !== "string") throw new Error(`packing ${name} returned no tarball`);
   const tarball = join(destination, filename);
   if (!existsSync(tarball)) throw new Error(`packing ${name} did not create ${filename}`);
+  const digest = tarballDigests(tarball);
+  const record = records[0];
+  if (record?.shasum !== digest.sha1 || record?.integrity !== digest.integrity) {
+    throw new Error(`packing ${name} returned digests that do not match its tarball bytes`);
+  }
   return tarball;
 }
 
@@ -224,6 +235,9 @@ function writeConsumer(directory, packageNames, tarballs, options) {
         private: true,
         type: "module",
         dependencies,
+        ...(options.devDependencies === undefined
+          ? {}
+          : { devDependencies: options.devDependencies }),
         ...(Object.keys(peerDependencies).length === 0 ? {} : { peerDependencies }),
       },
       null,
@@ -243,18 +257,16 @@ function writeConsumer(directory, packageNames, tarballs, options) {
   writeFileSync(join(directory, "tsconfig.json"), typeConsumerConfig());
 }
 
-function installConsumer(directory, environment, name) {
+function installConsumer(directory, environment, name, registryUrl) {
   runCommand(
     NPM_COMMAND,
     [
       "install",
-      "--offline",
       "--ignore-scripts",
-      "--omit=peer",
-      "--legacy-peer-deps",
       "--no-audit",
       "--no-fund",
       "--no-package-lock",
+      `--registry=${registryUrl}`,
       "--loglevel=error",
     ],
     { cwd: directory, env: environment, label: `installing ${name}` },
@@ -269,64 +281,6 @@ function runConsumer(directory, environment, name, conditions = ["node", "import
     label: `running ${name}`,
   }).trim();
   process.stdout.write(`${probeOutput}\n`);
-}
-
-function extractPackedPackage(
-  name,
-  parentNodeModules,
-  tarballs,
-  packedManifests,
-  environment,
-  active,
-) {
-  const packageDirectory = join(parentNodeModules, ...name.split("/"));
-  if (existsSync(join(packageDirectory, "package.json"))) return;
-  if (active.has(name)) throw new Error(`packed package dependency cycle at ${name}`);
-  const tarball = tarballs.get(name);
-  if (tarball === undefined) throw new Error(`missing packed tarball for ${name}`);
-  const manifest = packedManifests.get(name);
-  if (manifest === undefined) throw new Error(`missing packed metadata for ${name}`);
-  active.add(name);
-  mkdirSync(packageDirectory, { recursive: true });
-  runCommand(TAR_COMMAND, ["-xf", tarball, "-C", packageDirectory, "--strip-components=1"], {
-    cwd: packageDirectory,
-    env: environment,
-    label: `extracting ${name}`,
-  });
-  for (const dependency of Object.keys(manifest.dependencies ?? {})) {
-    if (!tarballs.has(dependency)) {
-      throw new Error(`${name} packed dependency is not in the local pack set: ${dependency}`);
-    }
-    extractPackedPackage(
-      dependency,
-      join(packageDirectory, "node_modules"),
-      tarballs,
-      packedManifests,
-      environment,
-      active,
-    );
-  }
-  active.delete(name);
-}
-
-function installIsolatedPackageTree(
-  name,
-  consumerDirectory,
-  tarballs,
-  packedManifests,
-  environment,
-) {
-  const nodeModulesDirectory = join(consumerDirectory, "node_modules");
-  rmSync(nodeModulesDirectory, { recursive: true, force: true });
-  mkdirSync(nodeModulesDirectory, { recursive: true });
-  extractPackedPackage(
-    name,
-    nodeModulesDirectory,
-    tarballs,
-    packedManifests,
-    environment,
-    new Set(),
-  );
 }
 
 function runTypeConsumer(directory, environment, name) {
@@ -354,6 +308,8 @@ export function runPackSmoke() {
   const environment = commandEnvironment(cacheDirectory, userConfigPath);
   const tarballs = new Map();
   const packedManifests = new Map();
+  let registry;
+  let registryServer;
 
   try {
     for (const name of buildOrder) {
@@ -379,6 +335,22 @@ export function runPackSmoke() {
       );
       packedManifests.set(name, packedMetadata);
     }
+    registry = startLocalRegistry(temporaryDirectory, tarballs, entries);
+    for (const [name, directory] of registry.externalPacks) {
+      const tarball = packDirectory(directory, name, packsDirectory, environment);
+      addPackedExternalPackage(
+        registry,
+        name,
+        tarball,
+        JSON.parse(readFileSync(join(directory, "package.json"), "utf8")),
+      );
+    }
+    registryServer = launchLocalRegistry(registry);
+    const installEnvironment = {
+      ...environment,
+      npm_config_offline: "false",
+      npm_config_registry: registryServer.url,
+    };
     for (const name of PUBLIC_PACKAGE_NAMES) {
       const entry = entries.get(name);
       if (entry === undefined) throw new Error(`missing package metadata for ${name}`);
@@ -388,21 +360,31 @@ export function runPackSmoke() {
       );
       mkdirSync(consumerDirectory, { recursive: true });
       const localClosure = packageRuntimeClosure(name, entries);
-      writeConsumer(consumerDirectory, localClosure, tarballs, {
+      writeConsumer(consumerDirectory, [name], tarballs, {
         name,
-        peerDependencies: entry.manifest.peerDependencies ?? {},
+        ...(name === "@sytui/react" ? { devDependencies: { "@types/react": "19.2.18" } } : {}),
         probeNames: [name],
         requiredImports: [name],
         publicImports: publicImportEntries([name], entries),
       });
-      installConsumer(consumerDirectory, environment, `${name} consumer`);
-      installIsolatedPackageTree(name, consumerDirectory, tarballs, packedManifests, environment);
-      copyPeerPackageTree([name], entries, consumerDirectory);
-      runConsumer(consumerDirectory, environment, `${name} consumer`, ADAPTER_CONDITIONS[name]);
-      runTypeConsumer(consumerDirectory, environment, `${name} consumer`);
+      installConsumer(
+        consumerDirectory,
+        installEnvironment,
+        `${name} consumer`,
+        registryServer.url,
+      );
+      assertInstalledRuntimeGraph(consumerDirectory, name, localClosure, packedManifests);
+      runConsumer(
+        consumerDirectory,
+        installEnvironment,
+        `${name} consumer`,
+        ADAPTER_CONDITIONS[name],
+      );
+      runTypeConsumer(consumerDirectory, installEnvironment, `${name} consumer`);
     }
     return Object.freeze({ packageNames: PUBLIC_PACKAGE_NAMES, buildOrder });
   } finally {
+    registryServer?.stop();
     rmSync(temporaryDirectory, { recursive: true, force: true });
   }
 }

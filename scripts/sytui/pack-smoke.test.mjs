@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
 import { test } from "node:test";
 
 import {
@@ -14,10 +15,12 @@ import {
   assertPackedEntryMetadata,
   assertPackedExportTargets,
   assertRuntimeDependencyGraph,
+  assertTarballDigests,
   packageBuildOrder,
   packageRuntimeClosure,
   publicExportSubpaths,
   publicExportTargets,
+  tarballDigests,
 } from "./pack-smoke.mjs";
 import { packageEntries } from "./pack-smoke-support.mjs";
 
@@ -129,4 +132,32 @@ void test("rejects an exported subpath whose packed target is absent", () => {
       ),
     /missing \.\/dist\/index\.d\.ts/u,
   );
+});
+
+void test("binds every packed consumer to immutable tarball bytes", () => {
+  const directory = mkdtempSync(join(tmpdir(), "sytui-pack-digest-"));
+  const tarball = join(directory, "fixture.tgz");
+  try {
+    writeFileSync(tarball, Buffer.from("packed fixture bytes\n"));
+    const expected = tarballDigests(tarball);
+    assert.deepEqual(assertTarballDigests("fixture", tarball, expected), expected);
+    writeFileSync(tarball, Buffer.from("changed fixture bytes\n"));
+    assert.throws(
+      () => assertTarballDigests("fixture", tarball, expected),
+      /packed fixture tarball (?:sha256|sha1|sha512|integrity) digest changed/u,
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+void test("does not mask peer resolution in packed consumer installers", () => {
+  for (const path of [
+    join(REPOSITORY_ROOT, "scripts/sytui/pack-smoke.mjs"),
+    join(REPOSITORY_ROOT, "packages/sytui/scripts/pack-check.mjs"),
+  ]) {
+    const source = readFileSync(path, "utf8");
+    assert.doesNotMatch(source, /--omit=peer|--legacy-peer-deps/u, path);
+    assert.match(source, /--registry=/u, path);
+  }
 });

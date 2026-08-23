@@ -2,7 +2,6 @@
 
 import { spawnSync } from "node:child_process";
 import {
-  cpSync,
   existsSync,
   mkdtempSync,
   mkdirSync,
@@ -15,8 +14,13 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+  addPackedExternalPackage,
+  assertInstalledRuntimeGraph,
   assertPackedExportTargets,
+  launchLocalRegistry,
   publicExportSubpaths,
+  startLocalRegistry,
+  tarballDigests,
 } from "../../../scripts/sytui/pack-smoke-support.mjs";
 
 const NPM_COMMAND = process.platform === "win32" ? "npm.cmd" : "npm";
@@ -25,7 +29,6 @@ const PACKAGE_ROOT = resolve(import.meta.dirname, "..");
 const PACKAGES_ROOT = resolve(PACKAGE_ROOT, "..");
 const REPOSITORY_ROOT = resolve(PACKAGES_ROOT, "..");
 const TYPESCRIPT_CLI = resolve(REPOSITORY_ROOT, "node_modules/typescript/bin/tsc");
-const MAX_PEER_PACKAGES = 32;
 const LEGAL_ASSETS = Object.freeze([
   Object.freeze({
     path: "LICENSE",
@@ -217,8 +220,8 @@ function assertPackedArchive(name, sourceManifest, tarball, environment) {
   }
 }
 
-function packPackage(entry, destination, environment) {
-  assertLegalAssets(entry);
+function packPackage(entry, destination, environment, validateLegalAssets = true) {
+  if (validateLegalAssets) assertLegalAssets(entry);
   let records;
   try {
     records = JSON.parse(
@@ -248,7 +251,16 @@ function packPackage(entry, destination, environment) {
   if (!existsSync(tarball)) {
     throw new Error(`packing ${entry.manifest.name} did not create ${filename}`);
   }
-  assertPackedArchive(entry.manifest.name, entry.manifest, tarball, environment);
+  const digest = tarballDigests(tarball);
+  const record = records[0];
+  if (record?.shasum !== digest.sha1 || record?.integrity !== digest.integrity) {
+    throw new Error(
+      `packing ${entry.manifest.name} returned digests that do not match its tarball bytes`,
+    );
+  }
+  if (validateLegalAssets) {
+    assertPackedArchive(entry.manifest.name, entry.manifest, tarball, environment);
+  }
   return tarball;
 }
 
@@ -259,9 +271,10 @@ function publicImportEntries(name, manifest) {
   }));
 }
 
-function writeConsumer(directory, packageNames, tarballs, target) {
+function writeConsumer(directory, tarballs, target) {
+  const directNames = [target.manifest.name];
   const dependencies = Object.fromEntries(
-    packageNames.map((name) => {
+    directNames.map((name) => {
       const tarball = tarballs.get(name);
       if (tarball === undefined) throw new Error(`missing packed tarball for ${name}`);
       return [name, `file:${tarball}`];
@@ -276,9 +289,9 @@ function writeConsumer(directory, packageNames, tarballs, target) {
         private: true,
         type: "module",
         dependencies,
-        ...(Object.keys(target.manifest.peerDependencies ?? {}).length === 0
-          ? {}
-          : { peerDependencies: target.manifest.peerDependencies }),
+        ...(target.manifest.name === "@sytui/react"
+          ? { devDependencies: { "@types/react": "19.2.18" } }
+          : {}),
       },
       null,
       2,
@@ -389,114 +402,6 @@ process.stdout.write(\`sytui-pack: \${packageNames.length} clean consumer roots 
   );
 }
 
-function resolveInstalledPackageDirectory(fromDirectory, name) {
-  const segments = name.split("/");
-  let current = fromDirectory;
-  while (true) {
-    const directory = join(current, "node_modules", ...segments);
-    if (existsSync(join(directory, "package.json"))) return directory;
-    const parent = resolve(current, "..");
-    if (parent === current) break;
-    current = parent;
-  }
-  throw new Error(`missing installed peer package ${name}`);
-}
-
-function copyPeerPackageTree(entry, consumerDirectory) {
-  const copied = new Set();
-  let packageCount = 0;
-
-  function copyPackage(sourceDirectory, targetDirectory, targetRoot) {
-    const key = `${sourceDirectory}:${targetDirectory}`;
-    if (copied.has(key)) return;
-    copied.add(key);
-    packageCount += 1;
-    if (packageCount > MAX_PEER_PACKAGES) {
-      throw new Error(`adapter peer closure has more than ${String(MAX_PEER_PACKAGES)} packages`);
-    }
-    mkdirSync(targetDirectory, { recursive: true });
-    cpSync(sourceDirectory, targetDirectory, { recursive: true, dereference: true });
-    const manifest = JSON.parse(readFileSync(join(sourceDirectory, "package.json"), "utf8"));
-    for (const dependency of Object.keys(manifest.dependencies ?? {})) {
-      const sourceDependency = resolveInstalledPackageDirectory(sourceDirectory, dependency);
-      const nestedDependency = join(sourceDirectory, "node_modules", ...dependency.split("/"));
-      const targetDependency =
-        resolve(nestedDependency) === resolve(sourceDependency)
-          ? join(targetDirectory, "node_modules", ...dependency.split("/"))
-          : join(targetRoot, "node_modules", ...dependency.split("/"));
-      copyPackage(sourceDependency, targetDependency, targetRoot);
-    }
-  }
-
-  const peerNames = new Set(Object.keys(entry.manifest.peerDependencies ?? {}));
-  if (entry.manifest.name === "@sytui/react") peerNames.add("@types/react");
-  for (const peer of peerNames) {
-    copyPackage(
-      resolveInstalledPackageDirectory(REPOSITORY_ROOT, peer),
-      join(consumerDirectory, "node_modules", ...peer.split("/")),
-      consumerDirectory,
-    );
-  }
-}
-
-function extractPackedPackage(
-  name,
-  parentNodeModules,
-  tarballs,
-  packedManifests,
-  environment,
-  active,
-) {
-  const packageDirectory = join(parentNodeModules, ...name.split("/"));
-  if (existsSync(join(packageDirectory, "package.json"))) return;
-  if (active.has(name)) throw new Error(`packed package dependency cycle at ${name}`);
-  const tarball = tarballs.get(name);
-  if (tarball === undefined) throw new Error(`missing packed tarball for ${name}`);
-  const manifest = packedManifests.get(name);
-  if (manifest === undefined) throw new Error(`missing packed metadata for ${name}`);
-  active.add(name);
-  mkdirSync(packageDirectory, { recursive: true });
-  runCommand(TAR_COMMAND, ["-xf", tarball, "-C", packageDirectory, "--strip-components=1"], {
-    cwd: packageDirectory,
-    env: environment,
-    label: `extracting ${name}`,
-  });
-  for (const dependency of Object.keys(manifest.dependencies ?? {})) {
-    if (!tarballs.has(dependency)) {
-      throw new Error(`${name} packed dependency is not in the local pack set: ${dependency}`);
-    }
-    extractPackedPackage(
-      dependency,
-      join(packageDirectory, "node_modules"),
-      tarballs,
-      packedManifests,
-      environment,
-      active,
-    );
-  }
-  active.delete(name);
-}
-
-function installIsolatedPackageTree(
-  name,
-  consumerDirectory,
-  tarballs,
-  packedManifests,
-  environment,
-) {
-  const nodeModulesDirectory = join(consumerDirectory, "node_modules");
-  rmSync(nodeModulesDirectory, { recursive: true, force: true });
-  mkdirSync(nodeModulesDirectory, { recursive: true });
-  extractPackedPackage(
-    name,
-    nodeModulesDirectory,
-    tarballs,
-    packedManifests,
-    environment,
-    new Set(),
-  );
-}
-
 function runTypeConsumer(directory, environment, name) {
   if (!existsSync(TYPESCRIPT_CLI)) throw new Error(`missing TypeScript compiler for ${name}`);
   runCommand(
@@ -539,6 +444,7 @@ export function runPackCheck(packageDirectory) {
   };
   const tarballs = new Map();
   const packedManifests = new Map();
+  let registryServer;
   try {
     for (const name of buildOrder) {
       const entry = entries.get(name);
@@ -552,42 +458,51 @@ export function runPackCheck(packageDirectory) {
       tarballs.set(name, tarball);
       packedManifests.set(name, packedMetadata(tarball, name, environment));
     }
-    writeConsumer(consumerDirectory, buildOrder, tarballs, target);
+    const registry = startLocalRegistry(temporaryDirectory, tarballs, entries);
+    for (const [name, directory] of registry.externalPacks) {
+      const externalEntry = readManifest(directory);
+      const tarball = packPackage(externalEntry, packsDirectory, environment, false);
+      addPackedExternalPackage(registry, name, tarball, externalEntry.manifest);
+    }
+    registryServer = launchLocalRegistry(registry);
+    const installEnvironment = {
+      ...environment,
+      npm_config_offline: "false",
+      npm_config_registry: registryServer.url,
+    };
+    writeConsumer(consumerDirectory, tarballs, target);
     runCommand(
       NPM_COMMAND,
       [
         "install",
-        "--offline",
         "--ignore-scripts",
-        "--omit=peer",
-        "--legacy-peer-deps",
         "--no-audit",
         "--no-fund",
         "--no-package-lock",
+        `--registry=${registryServer.url}`,
         "--loglevel=error",
       ],
       {
         cwd: consumerDirectory,
-        env: environment,
+        env: installEnvironment,
         label: `installing ${target.manifest.name} consumer`,
       },
     );
-    installIsolatedPackageTree(
-      target.manifest.name,
+    assertInstalledRuntimeGraph(
       consumerDirectory,
-      tarballs,
+      target.manifest.name,
+      buildOrder,
       packedManifests,
-      environment,
     );
-    copyPeerPackageTree(target, consumerDirectory);
     const output = runCommand(process.execPath, ["verify.mjs"], {
       cwd: consumerDirectory,
-      env: environment,
+      env: installEnvironment,
       label: `running ${target.manifest.name} consumer`,
     });
     process.stdout.write(output);
-    runTypeConsumer(consumerDirectory, environment, target.manifest.name);
+    runTypeConsumer(consumerDirectory, installEnvironment, target.manifest.name);
   } finally {
+    registryServer?.stop();
     rmSync(temporaryDirectory, { recursive: true, force: true });
   }
 }
