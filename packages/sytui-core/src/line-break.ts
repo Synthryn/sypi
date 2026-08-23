@@ -115,9 +115,20 @@ export function wrapLineBreaksFromClusters(
   return wrapAnalyzedLineBreaks(request, analyzeLineBreakClusters(clusters));
 }
 
+/** Wraps an admitted cluster sequence without materializing per-line text. */
+export function wrapLineBreakRangesFromClusters(
+  request: LineWrapRequest,
+  clusters: readonly LineBreakCluster[],
+): readonly WrappedLine[] {
+  validateText(request.text);
+  validateColumns(request.columns);
+  return wrapAnalyzedLineBreaks(request, analyzeLineBreakClusters(clusters), false);
+}
+
 function wrapAnalyzedLineBreaks(
   request: LineWrapRequest,
   analysis: LineBreakAnalysis,
+  includeText = true,
 ): readonly WrappedLine[] {
   const clusters = analysis.clusters;
   const clusterWidths = validateClusterWidths(clusters, request.clusterWidths);
@@ -154,6 +165,7 @@ function wrapAnalyzedLineBreaks(
         width,
         true,
         lineInitialColumn + width > request.columns,
+        includeText,
       );
       cursor += 1;
       lineStart = cursor;
@@ -179,6 +191,7 @@ function wrapAnalyzedLineBreaks(
           widthAtLastAllowed,
           false,
           lineInitialColumn + widthAtLastAllowed > request.columns,
+          includeText,
         );
         cursor = lastAllowed + 1;
       } else if (lineStart < cursor) {
@@ -190,9 +203,10 @@ function wrapAnalyzedLineBreaks(
           width,
           false,
           lineInitialColumn + width > request.columns,
+          includeText,
         );
       } else {
-        appendLine(lines, clusters, lineStart, cursor, 0, false, false);
+        appendLine(lines, clusters, lineStart, cursor, 0, false, false, includeText);
       }
       lineStart = cursor;
       width = 0;
@@ -208,7 +222,7 @@ function wrapAnalyzedLineBreaks(
       lastAllowed = cursor;
       widthAtLastAllowed = width;
     } else if (kind === "mandatory") {
-      appendLine(lines, clusters, lineStart, cursor + 1, width, true, false);
+      appendLine(lines, clusters, lineStart, cursor + 1, width, true, false, includeText);
       cursor += 1;
       lineStart = cursor;
       width = 0;
@@ -229,9 +243,10 @@ function wrapAnalyzedLineBreaks(
       width,
       false,
       lineInitialColumn + width > request.columns,
+      includeText,
     );
   } else if (clusters.length > 0 && isMandatoryCluster(clusters[clusters.length - 1])) {
-    appendLine(lines, clusters, clusters.length, clusters.length, 0, false, false);
+    appendLine(lines, clusters, clusters.length, clusters.length, 0, false, false, includeText);
   }
   return Object.freeze(lines);
 }
@@ -244,17 +259,23 @@ function appendLine(
   width: number,
   hardBreak: boolean,
   overflow: boolean,
+  includeText: boolean,
 ): void {
   const first = clusters[start];
   const last = end > start ? clusters[end - 1] : undefined;
   const sourceStart = first?.sourceStart ?? last?.sourceEnd ?? clusters[start - 1]?.sourceEnd ?? 0;
   const sourceEnd = last?.sourceEnd ?? sourceStart;
+  const text = includeText
+    ? end - start === 1
+      ? (first?.text ?? "")
+      : clusters
+          .slice(start, end)
+          .map((cluster) => cluster.text)
+          .join("")
+    : "";
   lines.push(
     Object.freeze({
-      text: clusters
-        .slice(start, end)
-        .map((cluster) => cluster.text)
-        .join(""),
+      text,
       sourceStart,
       sourceEnd,
       width,

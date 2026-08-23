@@ -1,7 +1,7 @@
 import { sha256Text } from "@sytui/spec";
 import { lineBreakClass } from "./unicode-class.ts";
 import { lineBreakClusterWidth } from "./unicode-width.ts";
-import { wrapLineBreaksFromClusters } from "./line-break.ts";
+import { wrapLineBreakRangesFromClusters } from "./line-break.ts";
 import type { LineBreakCluster } from "./line-break-types.ts";
 import {
   materializeCluster,
@@ -151,7 +151,7 @@ function buildRenderLines(
   if (canonicalClusters.length !== rawClusters.length) {
     throw new Error("Unicode grapheme and line-break cluster counts diverged");
   }
-  const wrapped = wrapLineBreaksFromClusters(
+  const wrapped = wrapLineBreakRangesFromClusters(
     {
       text: canonicalText,
       columns: request.columns,
