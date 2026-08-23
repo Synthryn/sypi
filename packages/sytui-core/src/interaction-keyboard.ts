@@ -77,7 +77,9 @@ export class KeyboardRouter {
   ): InteractionResult<KeyboardOutcome> {
     const composite = this.synchronizeCompositeRoutes();
     if (!composite.ok) return composite;
-    const eligibleCommandIds = this.#commands.eligibleKeyboardCommandIds(context);
+    const eligibility = this.#commands.resolveEligibleKeyboardCommandIds(context);
+    if (!eligibility.ok) return eligibility;
+    const eligibleCommandIds = eligibility.value;
     if (this.#composite !== null) {
       const scopeKey = `${context.modalScopeId ?? ""}:${context.focusedNodeId?.toString() ?? ""}`;
       if (this.#compositeScopeKey !== null && this.#compositeScopeKey !== scopeKey) {
@@ -134,6 +136,7 @@ export class KeyboardRouter {
     const command = this.#commands.dispatch(
       { kind: "keyboard", sequence: commandSequence, targetId: context.focusedNodeId },
       { ...context, inputRoute: "keyboard" },
+      { eligibleCommandIds: new Set<string>(eligibleCommandIds) },
     );
     if (!command.ok) {
       if (command.error.code === "interaction-command-missing") {

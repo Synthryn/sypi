@@ -170,6 +170,8 @@ export type {
   LayoutViewport,
 } from "./layout.ts";
 export { analyzeLineBreaks, LINE_BREAK_PROFILE, wrapLineBreaks } from "./line-break.ts";
+export { inputLineBreakLength, inputLineRanges } from "./input-line-break.ts";
+export type { InputLineRange } from "./input-line-break.ts";
 export type {
   LineBreakAnalysis,
   LineBreakBoundary,

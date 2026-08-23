@@ -136,8 +136,7 @@ handle typed failures, and compile with typo-catching component props.
 
 **State:** implemented and exercised by generated-starter build/import tests;
 the generated example is intentionally small. Improve the default template
-with an input attachment and a visible error/loading state before public
-beta.
+with a visible error/loading state before public beta.
 
 **Exit:** a fresh directory can build, test, and run a useful app without
 reading implementation tests.

@@ -977,6 +977,43 @@ describe("SyTUI scene render pipeline", () => {
     },
   );
 
+  it("keeps renderer lines and caret aligned for every editor hard-break form", () => {
+    const value = "one\r\ntwo\rthree\u0085four\u2028five\u2029six\u000bseven\u000cend";
+    const lines = [
+      ["one", 2],
+      ["two", 1],
+      ["three", 1],
+      ["four", 1],
+      ["five", 1],
+      ["six", 1],
+      ["seven", 1],
+      ["end", 0],
+    ] as const;
+    let offset = 0;
+    let lineStart = 0;
+    for (const [index, [line, separatorLength]] of lines.entries()) {
+      const result = requireResult(
+        renderScene(withFixedMultilineInput(value, 12, 1), {
+          focusedNodeId: "14",
+          inputSelection: {
+            cursor: lineStart,
+            viewport: { leftColumn: 0, topLine: index },
+          },
+          viewport: { columns: 12, rows: 1 },
+        }),
+      );
+      expect(
+        sourceSpans(result)
+          .map((span) => span.text)
+          .join(""),
+      ).toBe(line);
+      expect(result.frame.cursor).toMatchObject({ row: 0, visible: true });
+      offset += line.length;
+      offset += separatorLength;
+      lineStart = offset;
+    }
+  });
+
   it.each([20, 40, 80, 120])(
     "preserves tab stops and wide clusters at the %d-column boundary",
     (columns) => {

@@ -3,9 +3,9 @@ import { type SceneNode } from "@sytui/spec";
 import { type CellFrameCursorInput, type CellFrameSpanInput } from "./frame.ts";
 import { type LayoutResult, type LayoutViewport } from "./layout.ts";
 import { renderWrappedText } from "./render-layout.ts";
+import { inputLineBreakLength, inputLineRanges } from "./input-line-break.ts";
 import {
   inputLineIndexAt,
-  inputLineRanges,
   renderExplicitMultilineWindow,
   type InputLineRange,
 } from "./render-composition-input-viewport.ts";
@@ -668,13 +668,10 @@ function hasCaretSpan(
 function countInputHardBreaks(value: string): number {
   let count = 0;
   for (let index = 0; index < value.length; index += 1) {
-    const character = value[index];
-    if (character === "\r") {
-      count += 1;
-      if (value[index + 1] === "\n") index += 1;
-    } else if (character === "\n") {
-      count += 1;
-    }
+    const breakLength = inputLineBreakLength(value, index);
+    if (breakLength === 0) continue;
+    count += 1;
+    index += breakLength - 1;
   }
   return count;
 }

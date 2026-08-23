@@ -337,8 +337,8 @@ function keyboardNavigation(
   if (key === "ArrowLeft" || key === "ArrowRight") {
     const kind = documentModifier
       ? key === "ArrowLeft"
-        ? "document-home"
-        : "document-end"
+        ? "home"
+        : "end"
       : movementModifier
         ? key === "ArrowLeft"
           ? "word-left"
@@ -349,7 +349,13 @@ function keyboardNavigation(
     return { kind, commandId: canonicalCommandId(kind), extend: shift };
   }
   if (key === "ArrowUp" || key === "ArrowDown") {
-    const kind = key === "ArrowUp" ? "up" : "down";
+    const kind = documentModifier
+      ? key === "ArrowUp"
+        ? "document-home"
+        : "document-end"
+      : key === "ArrowUp"
+        ? "up"
+        : "down";
     return { kind, commandId: canonicalCommandId(kind), extend: shift };
   }
   if (key === "Home" || key === "End") {

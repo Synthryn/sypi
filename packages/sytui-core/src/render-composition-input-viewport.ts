@@ -1,10 +1,8 @@
 import { renderWrappedText } from "./render-layout.ts";
+import { type InputLineRange } from "./input-line-break.ts";
 import { segmentUnicode, type UnicodeProfileId, type UnicodeSpan } from "./unicode.ts";
 
-export interface InputLineRange {
-  readonly start: number;
-  readonly end: number;
-}
+export type { InputLineRange } from "./input-line-break.ts";
 
 export function renderExplicitMultilineWindow(
   display: string,
@@ -57,18 +55,6 @@ export function inputLineOffsetAtColumn(
   if (!segmented.ok) return line.start;
   const cluster = segmented.value.clusters[leftColumn];
   return line.start + (cluster?.sourceStart ?? lineText.length);
-}
-
-export function inputLineRanges(value: string): readonly InputLineRange[] {
-  const lines: InputLineRange[] = [];
-  let start = 0;
-  for (let index = 0; index < value.length; index += 1) {
-    if (value[index] !== "\n") continue;
-    lines.push(Object.freeze({ end: index, start }));
-    start = index + 1;
-  }
-  lines.push(Object.freeze({ end: value.length, start }));
-  return Object.freeze(lines);
 }
 
 export function inputLineIndexAt(lines: readonly InputLineRange[], offset: number): number {

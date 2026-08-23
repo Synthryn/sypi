@@ -54,18 +54,20 @@ describe("TextInputController editor movement and history", () => {
     expect(controller.snapshot.cursor).toBe(20);
   });
 
-  it("supports document movement with platform modifier arrows", () => {
+  it("supports line and document movement with platform modifier arrows", () => {
     const controller = new TextInputController({ value: "first\nsecond" });
 
     command(controller, "input.document-end");
     key(controller, "ArrowLeft", ["meta"]);
+    expect(controller.snapshot.cursor).toBe("first\n".length);
+    key(controller, "ArrowUp", ["meta"]);
     expect(controller.snapshot.cursor).toBe(0);
-    key(controller, "ArrowRight", ["meta"]);
+    key(controller, "ArrowDown", ["meta"]);
     expect(controller.snapshot.cursor).toBe(controller.snapshot.value.length);
     key(controller, "ArrowLeft", ["meta", "shift"]);
     expect(controller.snapshot).toMatchObject({
-      cursor: 0,
-      selectionStart: 0,
+      cursor: "first\n".length,
+      selectionStart: "first\n".length,
       selectionEnd: controller.snapshot.value.length,
     });
   });

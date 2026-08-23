@@ -709,6 +709,41 @@ describe("SyTUI interaction kernel", () => {
     ).toMatchObject({ ok: true, value: { command: { commandId: "modal.palette" } } });
   });
 
+  it("keeps a valid longer prefix when an exact predicate is false", () => {
+    const registry = new CommandRegistry();
+    const dispatcher = new EventDispatcher();
+    expect(dispatcher.registerTarget(pointerTarget(2n, null)).ok).toBe(true);
+    expect(
+      registry.register({
+        id: "context.exact",
+        title: "context exact",
+        source: "application",
+        contextPredicate: () => false,
+        keyboardRoutes: [{ keys: [stroke("k", ["control"])] }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      registry.register({
+        id: "context.prefix",
+        title: "context prefix",
+        source: "application",
+        contextPredicate: () => true,
+        keyboardRoutes: [{ keys: [stroke("k", ["control"]), stroke("p")] }],
+      }).ok,
+    ).toBe(true);
+    const composites = new CompositeKeyRouter({ allowOverlapping: true, now: () => 0 });
+    const router = new KeyboardRouter(registry, dispatcher, composites);
+
+    expect(
+      router.dispatch({ kind: "keyboard", sequence: [stroke("k", ["control"])] }, context),
+    ).toMatchObject({ ok: true, value: { handled: true, command: null } });
+    expect(composites.pending).toEqual([{ key: "k", modifiers: ["control"] }]);
+    expect(router.dispatch({ kind: "keyboard", sequence: [stroke("p")] }, context)).toMatchObject({
+      ok: true,
+      value: { handled: true, command: { commandId: "context.prefix" } },
+    });
+  });
+
   it("propagates synthetic events through capture, target, and bubble phases", () => {
     const dispatcher = new EventDispatcher();
     expect(dispatcher.registerTarget(pointerTarget(1n, null)).ok).toBe(true);

@@ -402,15 +402,60 @@ export class CommandRegistry {
     return Object.freeze(ids);
   }
 
-  dispatch(input: CommandInput, context: CommandContext): InteractionResult<CommandInvocation> {
+  /** Resolve keyboard predicates once so composite prefix routing and dispatch share one receipt. */
+  resolveEligibleKeyboardCommandIds(context: CommandContext): InteractionResult<readonly string[]> {
+    const ids: string[] = [];
+    for (const stored of this.#commands.values()) {
+      const definition = stored.definition;
+      if (
+        definition.disabled === true ||
+        stored.keyboard.length === 0 ||
+        !allowedInModal(definition, context) ||
+        (definition.targetId !== undefined && definition.targetId !== context.focusedNodeId)
+      ) {
+        continue;
+      }
+      if (definition.contextPredicate !== undefined) {
+        try {
+          if (!definition.contextPredicate(context)) continue;
+        } catch (cause: unknown) {
+          return failure(
+            errorRecord(
+              "interaction-command-invalid",
+              "interaction.command.context",
+              ["a non-throwing context predicate"],
+              [describeUnknown(cause)],
+              "repair the command context predicate before dispatch",
+            ),
+          );
+        }
+      }
+      ids.push(definition.id);
+    }
+    ids.sort((left, right) => left.localeCompare(right));
+    return success(Object.freeze(ids));
+  }
+
+  dispatch(
+    input: CommandInput,
+    context: CommandContext,
+    options: Readonly<{ readonly eligibleCommandIds?: ReadonlySet<string> }> = {},
+  ): InteractionResult<CommandInvocation> {
     const candidates: StoredCommand[] = [];
     for (const stored of this.#commands.values()) {
-      if (stored.definition.disabled === true) continue;
+      if (
+        stored.definition.disabled === true ||
+        !commandIncluded(stored, options.eligibleCommandIds)
+      )
+        continue;
       if (!allowedInModal(stored.definition, context)) continue;
       if (!this.matchesInput(stored, input)) continue;
       if (stored.definition.targetId !== undefined && stored.definition.targetId !== input.targetId)
         continue;
-      if (stored.definition.contextPredicate !== undefined) {
+      if (
+        options.eligibleCommandIds === undefined &&
+        stored.definition.contextPredicate !== undefined
+      ) {
         try {
           if (!stored.definition.contextPredicate(context)) continue;
         } catch (cause: unknown) {
@@ -566,6 +611,13 @@ export class CommandRegistry {
       }
     }
   }
+}
+
+function commandIncluded(
+  stored: StoredCommand,
+  eligibleCommandIds: ReadonlySet<string> | undefined,
+): boolean {
+  return eligibleCommandIds === undefined || eligibleCommandIds.has(stored.definition.id);
 }
 
 function allowedInModal(definition: CommandDefinition, context: CommandContext): boolean {
