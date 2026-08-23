@@ -1,7 +1,7 @@
 {
   "manifestRevision": "0.1",
   "contractId": "sytui.core",
-  "contractRevision": "0.5",
+  "contractRevision": "0.6",
   "packageId": "example/sytui-agent-console",
   "adapterId": "agent-console",
   "adapterRevision": "0.1",
