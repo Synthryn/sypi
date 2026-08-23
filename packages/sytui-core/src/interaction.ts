@@ -56,6 +56,8 @@ export type {
   CompositeKeyContract,
   CompositeKeyClock,
   CompositeKeyDiagnostics,
+  CompositeKeyContractInspection,
+  CompositeKeyInspection,
   CompositeKeyResolution,
   CompositeKeyRouterOptions,
   KeyboardOutcome,

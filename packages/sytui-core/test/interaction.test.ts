@@ -565,6 +565,47 @@ describe("SyTUI interaction kernel", () => {
     ]);
   });
 
+  it("exposes one immutable composite inspection snapshot for leader UIs", () => {
+    let now = 10;
+    const composites = new CompositeKeyRouter({ allowOverlapping: true, now: () => now });
+    expect(
+      composites.replace([
+        {
+          id: "z.palette",
+          commandId: "palette.open",
+          sequence: [stroke("k", ["control"]), stroke("p")],
+        },
+        {
+          id: "a.help",
+          commandId: "help.open",
+          sequence: [stroke("?")],
+        },
+      ]),
+    ).toMatchObject({ ok: true });
+
+    expect(composites.advance(stroke("k", ["control"]))).toMatchObject({
+      resolution: { status: "prefix" },
+    });
+    const inspection = composites.inspect();
+    expect(inspection).toMatchObject({
+      contractCount: 2,
+      pending: [{ key: "k", modifiers: ["control"] }],
+      pendingDisplay: "Ctrl+K",
+      pendingSince: 10,
+      pendingDeadline: 1_010,
+      contracts: [
+        { id: "a.help", signature: "?", display: "?" },
+        { id: "z.palette", signature: "control+k>p", display: "Ctrl+K P" },
+      ],
+      conflicts: [],
+    });
+    expect(Object.isFrozen(inspection)).toBe(true);
+    expect(Object.isFrozen(inspection.contracts)).toBe(true);
+    expect(Object.isFrozen(inspection.contracts[1]?.sequence)).toBe(true);
+    now = 1_010;
+    expect(composites.inspect().pending).toEqual([]);
+  });
+
   it("resolves an eligible exact route before a longer prefix", () => {
     const composites = new CompositeKeyRouter({ allowOverlapping: true, now: () => 0 });
     expect(

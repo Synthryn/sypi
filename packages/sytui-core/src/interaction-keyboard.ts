@@ -1,4 +1,5 @@
 import { keySignature, normalizeKeyStroke, type CommandRegistry } from "./interaction-commands.ts";
+import { displayKeySequence } from "./interaction-keymap.ts";
 import {
   errorRecord,
   DEFAULT_COMPOSITE_TIMEOUT_MS,
@@ -52,6 +53,17 @@ export interface CompositeKeyDiagnostics {
   readonly timeoutMs: number;
   readonly allowOverlapping: boolean;
   readonly conflicts: readonly CompositeKeyConflictDiagnostic[];
+}
+
+/** Stable, bounded inspection data for leader and multi-stroke routes. */
+export interface CompositeKeyInspection extends CompositeKeyDiagnostics {
+  readonly contracts: readonly CompositeKeyContractInspection[];
+  readonly pendingDisplay: string | null;
+}
+
+export interface CompositeKeyContractInspection extends CompositeKeyContract {
+  readonly signature: string;
+  readonly display: string;
 }
 
 export interface CompositeKeyConflictDiagnostic {
@@ -450,6 +462,35 @@ export class CompositeKeyRouter {
       timeoutMs: this.#timeoutMs,
       allowOverlapping: this.#allowOverlapping,
       conflicts: this.conflicts(),
+    });
+  }
+
+  /**
+   * Return one immutable snapshot for keymap UIs and diagnostics consumers.
+   *
+   * Contracts are copied in stable ID order and retain normalized strokes, so
+   * callers never observe mutable router state or caller-owned key arrays.
+   */
+  inspect(): CompositeKeyInspection {
+    const diagnostics = this.diagnostics();
+    const contracts = this.contracts().map((contract) => {
+      const signature = keySignature(contract.sequence);
+      if (!signature.ok) return null;
+      return Object.freeze({
+        ...contract,
+        signature: signature.value,
+        display: displayKeySequence(contract.sequence),
+      });
+    });
+    return Object.freeze({
+      ...diagnostics,
+      contracts: Object.freeze(
+        contracts.filter(
+          (contract): contract is CompositeKeyContractInspection => contract !== null,
+        ),
+      ),
+      pendingDisplay:
+        diagnostics.pending.length === 0 ? null : displayKeySequence(diagnostics.pending),
     });
   }
 

@@ -19,7 +19,8 @@ export const MAX_KEYBOARD_LEGEND_KEY_LENGTH = 512;
 export const MAX_KEYBOARD_LEGEND_DESCRIPTION_LENGTH = 4_096;
 
 /** The inspectable keymap shape accepted by {@link KeyboardLegend}. */
-export type KeyboardLegendInspection = Pick<CommandKeymapInspection, "legend" | "truncated">;
+export type KeyboardLegendInspection = Pick<CommandKeymapInspection, "legend" | "truncated"> &
+  Partial<Pick<CommandKeymapInspection, "layers">>;
 
 /** A small, public legend item that does not require exposing command identity. */
 export interface KeyboardLegendItem {
@@ -29,6 +30,8 @@ export interface KeyboardLegendItem {
   readonly active?: boolean;
   readonly disabled?: boolean;
   readonly description?: string;
+  /** Optional layer label used when `showLayers` is enabled. */
+  readonly layer?: string;
 }
 
 export interface KeyboardLegendProps extends UICommonProps {
@@ -47,6 +50,8 @@ export interface KeyboardLegendProps extends UICommonProps {
   readonly focused?: boolean;
   readonly emptyLabel?: string;
   readonly truncatedLabel?: string;
+  /** Render inspectable command layers as accessible headings. */
+  readonly showLayers?: boolean;
 }
 
 /** Displays bounded keyboard help while preserving keymap state for assistive output. */
@@ -62,6 +67,7 @@ export const KeyboardLegend = (props: KeyboardLegendProps): UIElement => {
     focused,
     emptyLabel = "no shortcuts",
     truncatedLabel = "some shortcuts omitted",
+    showLayers = false,
     ...rest
   } = props;
   const label = boundedText(sourceLabel, MAX_KEYBOARD_LEGEND_LABEL_LENGTH, "keyboard shortcuts");
@@ -79,7 +85,7 @@ export const KeyboardLegend = (props: KeyboardLegendProps): UIElement => {
             text: boundedText(emptyLabel, MAX_KEYBOARD_LEGEND_LABEL_LENGTH, "no shortcuts"),
           }),
         ]
-      : visibleItems.map((item) => legendItem(item, isExpanded, safeColumns));
+      : renderLegendEntries(visibleItems, source.layerOrder, isExpanded, safeColumns, showLayers);
   if (truncated) {
     entries.push(
       NativeText({
@@ -113,6 +119,7 @@ export const KeyboardLegend = (props: KeyboardLegendProps): UIElement => {
 interface NormalizedLegendSource {
   readonly items: readonly KeyboardLegendItem[];
   readonly truncated: boolean;
+  readonly layerOrder: readonly string[];
 }
 
 function itemsFromInspection(inspection: KeyboardLegendInspection): NormalizedLegendSource {
@@ -130,11 +137,13 @@ function itemsFromInspection(inspection: KeyboardLegendInspection): NormalizedLe
       keys,
       active: entry.active,
       disabled: entry.disabled,
+      layer: boundedText(entry.layer, MAX_KEYBOARD_LEGEND_LABEL_LENGTH, "default"),
     });
   }
   return {
     items,
     truncated: inspection.truncated || legend.length > MAX_KEYBOARD_LEGEND_ITEMS,
+    layerOrder: inspection.layers?.map((layer) => layer.id) ?? [],
   };
 }
 
@@ -159,9 +168,58 @@ function normalizeItems(items: readonly KeyboardLegendItem[]): NormalizedLegendS
               "shortcut",
             ),
           }),
+      ...(item.layer === undefined
+        ? {}
+        : { layer: boundedText(item.layer, MAX_KEYBOARD_LEGEND_LABEL_LENGTH, "default") }),
     });
   }
-  return { items: normalized, truncated: items.length > MAX_KEYBOARD_LEGEND_ITEMS };
+  return { items: normalized, truncated: items.length > MAX_KEYBOARD_LEGEND_ITEMS, layerOrder: [] };
+}
+
+function renderLegendEntries(
+  items: readonly KeyboardLegendItem[],
+  layerOrder: readonly string[],
+  expanded: boolean,
+  columns: number,
+  showLayers: boolean,
+): UIElement[] {
+  if (!showLayers) return items.map((item) => legendItem(item, expanded, columns));
+  const grouped = new Map<string, KeyboardLegendItem[]>();
+  for (const item of items) {
+    const layer = item.layer ?? "default";
+    const group = grouped.get(layer);
+    if (group === undefined) grouped.set(layer, [item]);
+    else group.push(item);
+  }
+  const order: string[] = [];
+  for (const layer of layerOrder) {
+    if (grouped.has(layer)) order.push(layer);
+  }
+  for (const layer of grouped.keys()) {
+    if (!order.includes(layer)) order.push(layer);
+  }
+  const entries: UIElement[] = [];
+  for (const layer of order) {
+    const group = grouped.get(layer);
+    if (group === undefined) continue;
+    entries.push(layerHeading(layer, group.length, columns));
+    entries.push(...group.map((item) => legendItem(item, expanded, columns)));
+  }
+  return entries;
+}
+
+function layerHeading(layer: string, count: number, columns: number): UIElement {
+  const label = boundedText(layer, MAX_KEYBOARD_LEGEND_LABEL_LENGTH, "default");
+  const text = wrapText(`${label} (${String(count)})`, columns);
+  return NativeText({
+    text,
+    style: { paint: { emphasis: ["bold"] } },
+    semantics: {
+      role: "heading",
+      name: label,
+      value: `${String(count)} shortcuts`,
+    },
+  });
 }
 
 function legendItem(item: KeyboardLegendItem, expanded: boolean, columns: number): UIElement {

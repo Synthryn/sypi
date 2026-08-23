@@ -294,4 +294,73 @@ describe("@sytui/ui keyboard legend", () => {
       },
     });
   });
+
+  it("groups generated inspection entries by active keymap layer", () => {
+    const legend = KeyboardLegend({
+      showLayers: true,
+      inspection: {
+        truncated: false,
+        layers: [
+          {
+            id: "editor",
+            source: "focused-component",
+            precedence: 400,
+            active: true,
+            commandIds: ["editor.open"],
+            bindings: [],
+          },
+          {
+            id: "application",
+            source: "application",
+            precedence: 200,
+            active: true,
+            commandIds: ["app.help"],
+            bindings: [],
+          },
+        ],
+        legend: [
+          {
+            commandId: "app.help",
+            label: "show help",
+            source: "application",
+            layer: "application",
+            targetId: null,
+            disabled: false,
+            active: true,
+            routes: [{ signature: "?", display: "?", sequence: [], multiStroke: false }],
+          },
+          {
+            commandId: "editor.open",
+            label: "open file",
+            source: "focused-component",
+            layer: "editor",
+            targetId: null,
+            disabled: false,
+            active: true,
+            routes: [
+              {
+                signature: "control+k>o",
+                display: "Ctrl+K O",
+                sequence: [],
+                multiStroke: true,
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    expect(legend.children[0]?.props.semantics).toMatchObject({ role: "heading" });
+    expect(legend.children[1]?.props.semantics).toMatchObject({ role: "listitem" });
+    expect(legend.children[2]?.props.semantics).toMatchObject({ role: "heading" });
+    expect(legend.children[3]?.props.semantics).toMatchObject({ role: "listitem" });
+    expect(legend.children[0]?.props).toMatchObject({
+      text: "editor (1)",
+      semantics: { role: "heading", name: "editor", value: "1 shortcuts" },
+    });
+    expect(legend.children[2]?.props).toMatchObject({
+      text: "application (1)",
+      semantics: { role: "heading", name: "application" },
+    });
+  });
 });

@@ -305,7 +305,11 @@ export type {
   StatusStateProps,
 } from "./states.ts";
 export { KeyboardLegend } from "./legend.ts";
-export type { KeyboardLegendItem, KeyboardLegendProps } from "./legend.ts";
+export type {
+  KeyboardLegendInspection,
+  KeyboardLegendItem,
+  KeyboardLegendProps,
+} from "./legend.ts";
 export { CodeBlock, Markdown } from "./markdown.ts";
 export {
   CODE_TRUNCATION_MARKER,
