@@ -1,4 +1,8 @@
-import { TranscriptController, type TranscriptEntry } from "@sytui/controllers";
+import {
+  TranscriptController,
+  type TranscriptEntry,
+  type TranscriptWindow,
+} from "@sytui/controllers";
 import { renderElement, type RenderedElement, type UIElement } from "@sytui/jsx";
 import type { SceneRenderStage } from "@sytui/core";
 import type { JsonValue } from "@sytui/spec";
@@ -239,6 +243,35 @@ interface TranscriptBenchmarkExecution {
   readonly value: RenderedElement;
 }
 
+class BenchmarkTranscriptController extends TranscriptController {
+  private lastMaterializedWindowValue: TranscriptWindow | undefined;
+  private materializationCallsValue = 0;
+  private maxMaterializedEntriesValue = 0;
+
+  get lastMaterializedWindow(): TranscriptWindow | undefined {
+    return this.lastMaterializedWindowValue;
+  }
+
+  get materializationCalls(): number {
+    return this.materializationCallsValue;
+  }
+
+  get maxMaterializedEntries(): number {
+    return this.maxMaterializedEntriesValue;
+  }
+
+  override materialize(limit: number, offset = 0): TranscriptWindow {
+    const window = super.materialize(limit, offset);
+    this.lastMaterializedWindowValue = window;
+    this.materializationCallsValue += 1;
+    this.maxMaterializedEntriesValue = Math.max(
+      this.maxMaterializedEntriesValue,
+      window.entries.length,
+    );
+    return window;
+  }
+}
+
 interface ContentFrameMetrics {
   readonly changedCells: number;
   readonly frameCells: number;
@@ -373,25 +406,33 @@ function runTranscriptBenchmark(
   nowMicros: () => number,
   phases: Record<SceneRenderStage, number>,
 ): TranscriptBenchmarkExecution {
-  const controller = new TranscriptController({ maxEntries: CONTENT_BENCHMARK_LOGICAL_ENTRIES });
+  const controller = new BenchmarkTranscriptController({
+    maxEntries: CONTENT_BENCHMARK_LOGICAL_ENTRIES,
+  });
   const entries = transcriptEntries();
   const transcriptRevisionSize = Math.ceil(entries.length / CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS);
   let value: RenderedElement | undefined;
   let passes = 0;
-  let materializationCalls = 0;
   let renderedRevisions = 0;
   let changedRevisions = 0;
   let previousFrameHash: string | undefined;
-  let materializedEntries = 0;
 
   const renderRevision = (): void => {
+    const previousMaterializationCalls = controller.materializationCalls;
     const element = Transcript({
       controller,
       label: "stream transcript",
       maxMaterialized: CONTENT_BENCHMARK_MATERIALIZED_ENTRIES,
     });
-    const window = controller.materialize(CONTENT_BENCHMARK_MATERIALIZED_ENTRIES);
-    materializationCalls += 1;
+    const window = controller.lastMaterializedWindow;
+    if (
+      window === undefined ||
+      controller.materializationCalls !== previousMaterializationCalls + 1
+    ) {
+      throw new ContentBenchmarkFailure(
+        "Transcript surface did not materialize through its public controller path",
+      );
+    }
     if (window.entries.length > CONTENT_BENCHMARK_MATERIALIZED_ENTRIES) {
       throw new ContentBenchmarkFailure("transcript controller materialized an oversized window");
     }
@@ -403,7 +444,6 @@ function runTranscriptBenchmark(
     value = renderMarkdown(element, nowMicros, phases);
     passes += 1;
     renderedRevisions += 1;
-    materializedEntries = transcriptElementEntryCount(element);
     const frameHash = value.cellFrame.frameHash;
     if (previousFrameHash !== undefined && previousFrameHash !== frameHash) {
       changedRevisions += 1;
@@ -450,11 +490,11 @@ function runTranscriptBenchmark(
   return Object.freeze({
     bytes: snapshot.bytes,
     changedRevisions,
-    controllerMaterializedEntries: materializedEntries,
+    controllerMaterializedEntries: controller.maxMaterializedEntries,
     entries,
     logicalEntries: snapshot.entries.length,
-    materializationCalls,
-    materializedEntries,
+    materializationCalls: controller.materializationCalls,
+    materializedEntries: controller.lastMaterializedWindow?.entries.length ?? 0,
     passes,
     renderedRevisions,
     revisions: Number(snapshot.revision),
@@ -498,6 +538,7 @@ function renderMarkdownStream(
   let surfaceRevisions = 0;
   let renderedRevisions = 0;
   let passes = 0;
+  let acceptedChunkCount = 0;
   for (let index = 0; index < chunks.length; index += 1) {
     const chunk = chunks[index];
     if (chunk === undefined) continue;
@@ -511,6 +552,7 @@ function renderMarkdownStream(
     }
     const acceptedCharacters = snapshot.metrics.parsedCharacters - previousParsedCharacters;
     acceptedBytes += utf8ByteLength(chunk.slice(0, acceptedCharacters));
+    if (acceptedCharacters > 0) acceptedChunkCount = index + 1;
     surfaceRevisions += 1;
     if (sampledRevisions.has(index)) {
       value = renderMarkdown(element, nowMicros, phases);
@@ -525,7 +567,12 @@ function renderMarkdownStream(
       throw new ContentBenchmarkFailure(`${label} repeated chunk revision changed its snapshot`);
     }
   }
-  const recreatedChunks = [...retainedChunks];
+  // A truncated stream only retains its accepted prefix. Replaying discarded
+  // suffix chunks would measure input rejection again rather than a bounded
+  // equivalent surface revision.
+  const recreatedChunks = stableSnapshot.truncated
+    ? retainedChunks.slice(0, acceptedChunkCount)
+    : [...retainedChunks];
   for (let repeat = 0; repeat < 4; repeat += 1) {
     Markdown({ controller, chunks: [...recreatedChunks], label, streaming });
     if (controller.snapshot !== stableSnapshot) {
