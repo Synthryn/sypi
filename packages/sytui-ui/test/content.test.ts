@@ -311,6 +311,18 @@ describe("SyTUI content surfaces", () => {
     }
   });
 
+  it("rebuilds direct large chunk props after an unsampled mutation", () => {
+    const first = Array.from({ length: 9_000 }, () => "x");
+    Markdown({ chunks: first });
+
+    const changed = [...first, "z"];
+    changed[4_000] = "y";
+    const surface = Markdown({ chunks: changed });
+
+    expect(textOf(surface)).toContain("y");
+    expect(textOf(surface)).toContain("z");
+  });
+
   it("rechecks an unchanged-size large chunk revision before replacing it", () => {
     const controller = new MarkdownController();
     const first = Array.from({ length: 9_000 }, () => "x");
