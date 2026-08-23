@@ -22,6 +22,9 @@ import {
   type ControllerResult,
   type ControllerSnapshot,
   type DialogSnapshot,
+  MAX_TREE_DEPTH,
+  type TreeControllerItem,
+  type TreeControllerOptions,
   type SelectionSnapshot,
   type TextInputSnapshot,
   type TranscriptSnapshot,
@@ -47,6 +50,7 @@ export {
   TreeController,
   VirtualizationController,
 };
+export { MAX_TREE_DEPTH };
 export type {
   Controller,
   ControllerDispatch,
@@ -62,6 +66,8 @@ export type {
   SelectionSnapshot,
   TextInputSnapshot,
   TranscriptSnapshot,
+  TreeControllerItem,
+  TreeControllerOptions,
   TreeSnapshot,
   VirtualizationSnapshot,
 };

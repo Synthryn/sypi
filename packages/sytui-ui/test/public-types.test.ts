@@ -29,6 +29,8 @@ import {
   type InspectorItem,
   type InspectorProps,
   type SwitchProps,
+  type TreeControllerItem,
+  type TreeControllerOptions,
 } from "../src/index.ts";
 import { createElement, Text as NativeText } from "@sytui/jsx";
 describe("@sytui/ui public authoring types", () => {
@@ -153,5 +155,16 @@ describe("@sytui/ui public authoring types", () => {
     StrictButton(typo);
 
     expect(element.kind).toBe("view");
+  });
+
+  it("exposes typed tree controller authoring options", () => {
+    const item: TreeControllerItem = {
+      id: "src",
+      label: "src",
+      children: [{ id: "index", label: "index.ts" }],
+    };
+    const options: TreeControllerOptions = { items: [item], activeId: "src" };
+
+    expect(options.items[0]?.id).toBe("src");
   });
 });

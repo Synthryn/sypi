@@ -148,7 +148,9 @@ export {
   TabsController,
   TranscriptController,
   TextInputController,
+  TreeController,
   VirtualizationController,
+  MAX_TREE_DEPTH,
 } from "./controllers.ts";
 export type {
   Controller,
@@ -165,6 +167,8 @@ export type {
   SelectionSnapshot,
   TextInputSnapshot,
   TranscriptSnapshot,
+  TreeControllerItem,
+  TreeControllerOptions,
   VirtualizationSnapshot,
 } from "./controllers.ts";
 

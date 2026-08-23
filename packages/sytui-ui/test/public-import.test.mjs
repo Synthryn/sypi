@@ -57,6 +57,7 @@ const CONTROLLER_EXPORTS = Object.freeze([
   "TabsController",
   "TextInputController",
   "TranscriptController",
+  "TreeController",
   "VirtualizationController",
 ]);
 
@@ -70,6 +71,7 @@ test("compiled ui entrypoint exposes operational widgets and controllers", () =>
   assert.equal(typeof ui.responsiveMode, "function");
   assert.equal(typeof ui.cx, "function");
   assert.equal(ui.MAX_CLASS_NAME_TOKENS, 256);
+  assert.equal(ui.MAX_TREE_DEPTH, 64);
 });
 
 test("compiled ui entrypoint does not expose implementation helpers", () => {
