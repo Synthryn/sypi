@@ -50,7 +50,7 @@
     "format:check": "oxfmt --config ../../.oxfmtrc.json --check src test scripts",
     "metadata:check": "node --test test/package-metadata.test.mjs",
     "pack:check": "npm run metadata:check && node scripts/pack-check.mjs",
-    "test": "npm run build && vitest run --config vitest.config.ts && node --test test/public-import.test.mjs test/starter-import.test.mjs"
+    "test": "npm run build && vitest run --config vitest.config.ts && node --test test/docs-contract.test.mjs test/public-import.test.mjs test/starter-import.test.mjs"
   },
   "dependencies": {
     "@sytui/controllers": "0.0.0",
