@@ -263,6 +263,22 @@ function withFixedMultilineInput(value: string, width: number, height: number): 
   };
 }
 
+function withInputPaint(
+  base: SceneSnapshot,
+  paint: SceneSnapshot["nodes"][number]["style"]["paint"],
+): SceneSnapshot {
+  const inputIndex = base.nodes.findIndex((node) => node.id === "14");
+  const input = base.nodes[inputIndex];
+  if (input === undefined) throw new Error("multiline input fixture is missing");
+  return {
+    ...base,
+    nodes: base.nodes.toSpliced(inputIndex, 1, {
+      ...input,
+      style: { ...input.style, paint },
+    }),
+  };
+}
+
 function withScrolledText(offsetColumn: number, offsetRow: number, value: string): SceneSnapshot {
   return {
     ...scene,
@@ -1631,6 +1647,31 @@ describe("SyTUI scene render pipeline", () => {
       foreground: "default",
     });
     expect(result.frame.cursor).toMatchObject({ column: 1, row: 0, visible: true });
+  });
+
+  it("keeps monochrome selection distinct when every emphasis marker is authored", () => {
+    const base = withFixedMultilineInput("ab", 4, 1);
+    const styled = withInputPaint(base, {
+      ...basePaint,
+      emphasis: ["bold", "dim", "inverse", "italic", "underline"],
+    });
+    const result = requireResult(
+      renderScene(styled, {
+        focusedNodeId: "14",
+        inputSelection: { cursor: 2, selectionEnd: 2, selectionStart: 1 },
+        styleEnvironment: { noColor: true },
+        viewport: { columns: 4, rows: 1 },
+      }),
+    );
+
+    const source = sourceSpans(result).toSorted(compareFrameSpans);
+    const normalStyle = result.frame.styles.find((style) => style.id === source[0]?.styleId);
+    const selectedStyle = result.frame.styles.find((style) => style.id === source[1]?.styleId);
+    expect(normalStyle).toBeDefined();
+    expect(selectedStyle).toBeDefined();
+    expect(selectedStyle).not.toEqual(normalStyle);
+    expect(selectedStyle).toMatchObject({ background: "default", foreground: "default" });
+    expect(selectedStyle?.attributes).not.toEqual(normalStyle?.attributes);
   });
 
   it("marks an explicitly visible selected blank editor line", () => {

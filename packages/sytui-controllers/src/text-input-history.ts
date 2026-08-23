@@ -39,10 +39,11 @@ export function textHistoryState(
 export class TextInputHistory {
   readonly maxHistory: number;
   readonly maxHistoryBytes: number;
-  #undo: TextHistory[] = [];
-  #redo: TextHistory[] = [];
+  #undo: HistoryEntry[] = [];
+  #redo: HistoryEntry[] = [];
   #undoBytes = 0;
   #redoBytes = 0;
+  #nextSequence = 0n;
 
   constructor(maxHistory = MAX_TEXT_INPUT_HISTORY, maxHistoryBytes = MAX_TEXT_INPUT_HISTORY_BYTES) {
     if (!isFiniteInteger(maxHistory) || maxHistory < 1 || maxHistory > MAX_TEXT_INPUT_HISTORY) {
@@ -98,48 +99,77 @@ export class TextInputHistory {
   }
 
   pushUndo(state: TextHistory, clearRedo = true): void {
-    this.#undo.push(state);
-    this.#undoBytes += historyByteLength(state);
-    this.trim(this.#undo, "undo");
+    const entry = this.entry(state);
+    this.#undo.push(entry);
+    this.#undoBytes += entry.bytes;
     if (clearRedo) {
       this.#redo = [];
       this.#redoBytes = 0;
     }
+    this.trim();
   }
 
   takeUndo(current: TextHistory): TextHistoryMove | undefined {
     const backup = this.backup();
-    const state = this.#undo.pop();
-    if (state === undefined) return undefined;
-    this.#undoBytes -= historyByteLength(state);
+    const entry = this.#undo.pop();
+    if (entry === undefined) return undefined;
+    this.#undoBytes -= entry.bytes;
     this.pushRedo(current);
-    return this.move(state, backup);
+    return this.move(entry.state, backup);
   }
 
   takeRedo(current: TextHistory): TextHistoryMove | undefined {
     const backup = this.backup();
-    const state = this.#redo.pop();
-    if (state === undefined) return undefined;
-    this.#redoBytes -= historyByteLength(state);
+    const entry = this.#redo.pop();
+    if (entry === undefined) return undefined;
+    this.#redoBytes -= entry.bytes;
     this.pushUndo(current, false);
-    return this.move(state, backup);
+    return this.move(entry.state, backup);
   }
 
   private pushRedo(state: TextHistory): void {
-    this.#redo.push(state);
-    this.#redoBytes += historyByteLength(state);
-    this.trim(this.#redo, "redo");
+    const entry = this.entry(state);
+    this.#redo.push(entry);
+    this.#redoBytes += entry.bytes;
+    this.trim();
   }
 
-  private trim(stack: TextHistory[], direction: "undo" | "redo"): void {
-    let bytes = direction === "undo" ? this.#undoBytes : this.#redoBytes;
-    while (stack.length > this.maxHistory || bytes > this.maxHistoryBytes) {
-      const removed = stack.shift();
-      if (removed === undefined) break;
-      bytes -= historyByteLength(removed);
+  private trim(): void {
+    while (this.#undo.length > this.maxHistory) this.dropOldest(this.#undo, "undo");
+    while (this.#redo.length > this.maxHistory) this.dropOldest(this.#redo, "redo");
+    while (this.bytes > this.maxHistoryBytes) {
+      if (this.#undo.length === 0 && this.#redo.length === 0) break;
+      if (this.#redo.length === 0) {
+        this.dropOldest(this.#undo, "undo");
+        continue;
+      }
+      if (this.#undo.length === 0) {
+        this.dropOldest(this.#redo, "redo");
+        continue;
+      }
+      const undo = this.#undo[0];
+      const redo = this.#redo[0];
+      if (undo === undefined || redo === undefined) break;
+      if (undo.sequence < redo.sequence) this.dropOldest(this.#undo, "undo");
+      else this.dropOldest(this.#redo, "redo");
     }
-    if (direction === "undo") this.#undoBytes = bytes;
-    else this.#redoBytes = bytes;
+  }
+
+  private dropOldest(stack: HistoryEntry[], direction: "undo" | "redo"): void {
+    const removed = stack.shift();
+    if (removed === undefined) return;
+    if (direction === "undo") this.#undoBytes -= removed.bytes;
+    else this.#redoBytes -= removed.bytes;
+  }
+
+  private entry(state: TextHistory): HistoryEntry {
+    const entry = {
+      bytes: historyByteLength(state),
+      sequence: this.#nextSequence,
+      state,
+    } satisfies HistoryEntry;
+    this.#nextSequence += 1n;
+    return entry;
   }
 
   private backup(): HistoryBackup {
@@ -148,6 +178,7 @@ export class TextInputHistory {
       redo: this.#redo.slice(),
       undoBytes: this.#undoBytes,
       redoBytes: this.#redoBytes,
+      nextSequence: this.#nextSequence,
     };
   }
 
@@ -159,16 +190,24 @@ export class TextInputHistory {
         this.#redo = backup.redo;
         this.#undoBytes = backup.undoBytes;
         this.#redoBytes = backup.redoBytes;
+        this.#nextSequence = backup.nextSequence;
       },
     };
   }
 }
 
 interface HistoryBackup {
-  readonly undo: TextHistory[];
-  readonly redo: TextHistory[];
+  readonly undo: HistoryEntry[];
+  readonly redo: HistoryEntry[];
   readonly undoBytes: number;
   readonly redoBytes: number;
+  readonly nextSequence: bigint;
+}
+
+interface HistoryEntry {
+  readonly bytes: number;
+  readonly sequence: bigint;
+  readonly state: TextHistory;
 }
 
 function historyByteLength(state: TextHistory): number {

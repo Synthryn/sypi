@@ -30,9 +30,15 @@ const SELECTION_EMPHASIS = ["inverse", "underline", "bold", "dim", "italic"] as 
 
 function selectionPaint(paint: PaintStyle): PaintStyle {
   const marker = SELECTION_EMPHASIS.find((attribute) => !paint.emphasis.includes(attribute));
+  const emphasis =
+    marker === undefined
+      ? // StyleAttribute is a closed set; toggle inverse when every marker is authored so
+        // monochrome selection cannot collapse into the unselected paint.
+        paint.emphasis.filter((attribute) => attribute !== "inverse")
+      : [...paint.emphasis, marker];
   return Object.freeze({
     ...paint,
-    ...(marker === undefined ? {} : { emphasis: Object.freeze([...paint.emphasis, marker]) }),
+    emphasis: Object.freeze(emphasis),
     background: "selection",
   });
 }

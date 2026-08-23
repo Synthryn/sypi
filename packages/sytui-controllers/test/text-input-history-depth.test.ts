@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { TextInputController } from "../src/index.ts";
+import { TextInputHistory, textHistoryState } from "../src/text-input-history.ts";
+import { textInputViewport } from "../src/text-input-viewport.ts";
 
 function command(controller: TextInputController, commandId: string, text?: string): void {
   const result = controller.dispatch({
@@ -9,6 +11,16 @@ function command(controller: TextInputController, commandId: string, text?: stri
     ...(text === undefined ? {} : { text }),
   });
   if (!result.ok) throw new Error(result.error.code);
+}
+
+function historyState(value: string) {
+  return textHistoryState(
+    value,
+    value.length,
+    value.length,
+    false,
+    textInputViewport({ width: 1, height: 1 }),
+  );
 }
 
 describe("TextInputController history focus state", () => {
@@ -121,6 +133,18 @@ describe("TextInputController history focus state", () => {
       value: { changed: false, snapshot: { value: "next" } },
     });
     expect(byteBounded.snapshot.canUndo).toBe(false);
+  });
+
+  it("enforces the byte budget across undo and redo stacks", () => {
+    const history = new TextInputHistory(4, 3);
+    history.pushUndo(historyState("a"));
+    history.pushUndo(historyState("bb"));
+
+    const move = history.takeUndo(historyState("ccc"));
+    expect(move?.state.value).toBe("bb");
+    expect(history.bytes).toBe(3);
+    expect(history.canUndo).toBe(false);
+    expect(history.canRedo).toBe(true);
   });
 
   it("rejects unbounded history settings and refuses commands after dispose", () => {
