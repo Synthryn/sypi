@@ -524,6 +524,38 @@ describe("SyTUI interaction kernel", () => {
     });
   });
 
+  it("does not extend a pending leader when the injected clock rolls back", () => {
+    let now = 100;
+    const composites = new CompositeKeyRouter({ timeoutMs: 25, now: () => now });
+    expect(
+      composites.register({
+        id: "leader.deep",
+        commandId: "palette.open",
+        sequence: [stroke("k", ["control"]), stroke("p"), stroke("d")],
+      }),
+    ).toMatchObject({ ok: true });
+
+    expect(composites.advance(stroke("k", ["control"]))).toMatchObject({
+      resolution: { status: "prefix" },
+    });
+    now = 0;
+    expect(composites.advance(stroke("p"))).toMatchObject({
+      resolution: { status: "prefix" },
+    });
+    expect(composites.diagnostics()).toMatchObject({
+      pending: [
+        { key: "k", modifiers: ["control"] },
+        { key: "p", modifiers: [] },
+      ],
+      pendingSince: 100,
+      pendingDeadline: 125,
+    });
+    now = 124;
+    expect(composites.pending).toHaveLength(2);
+    now = 125;
+    expect(composites.pending).toEqual([]);
+  });
+
   it("clears a pending sequence on Escape without swallowing the key", () => {
     const composites = new CompositeKeyRouter({ now: () => 0 });
     expect(
@@ -622,6 +654,42 @@ describe("SyTUI interaction kernel", () => {
     expect(Object.isFrozen(inspection.contracts[1]?.sequence)).toBe(true);
     now = 1_010;
     expect(composites.inspect().pending).toEqual([]);
+  });
+
+  it("exposes the same deterministic leader inspection through the keyboard router", () => {
+    const registry = new CommandRegistry();
+    const dispatcher = new EventDispatcher();
+    expect(
+      registry.register({
+        id: "palette.open",
+        title: "open palette",
+        source: "application",
+        keyboardRoutes: [{ keys: [stroke("k", ["control"]), stroke("p")] }],
+      }),
+    ).toMatchObject({ ok: true });
+    const composites = new CompositeKeyRouter({ now: () => 10 });
+    const router = new KeyboardRouter(registry, dispatcher, composites);
+
+    expect(
+      router.dispatch(
+        { kind: "keyboard", sequence: [stroke("k", ["control"])] },
+        { ...context, focusedNodeId: null },
+      ),
+    ).toMatchObject({ ok: true, value: { handled: true, command: null } });
+
+    expect(router.compositeInspection).toMatchObject({
+      contractCount: 1,
+      pending: [{ key: "k", modifiers: ["control"] }],
+      contracts: [
+        {
+          id: "palette.open:sequence:0",
+          signature: "control+k>p",
+          display: "Ctrl+K P",
+        },
+      ],
+      pendingDisplay: "Ctrl+K",
+    });
+    expect(Object.isFrozen(router.compositeInspection)).toBe(true);
   });
 
   it("resolves an eligible exact route before a longer prefix", () => {
@@ -1174,6 +1242,41 @@ describe("SyTUI interaction kernel", () => {
       value: { handled: true, command: { commandId: "context.prefix" } },
     });
     expect(predicateCalls).toBe(3);
+  });
+
+  it("keeps a valid longer prefix when the false exact predicate is registered later", () => {
+    const registry = new CommandRegistry();
+    const dispatcher = new EventDispatcher();
+    expect(dispatcher.registerTarget(pointerTarget(2n, null)).ok).toBe(true);
+    expect(
+      registry.register({
+        id: "context.prefix",
+        title: "context prefix",
+        source: "application",
+        contextPredicate: () => true,
+        keyboardRoutes: [{ keys: [stroke("k", ["control"]), stroke("p")] }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      registry.register({
+        id: "context.exact",
+        title: "context exact",
+        source: "application",
+        contextPredicate: () => false,
+        keyboardRoutes: [{ keys: [stroke("k", ["control"])] }],
+      }).ok,
+    ).toBe(true);
+    const composites = new CompositeKeyRouter({ allowOverlapping: true, now: () => 0 });
+    const router = new KeyboardRouter(registry, dispatcher, composites);
+
+    expect(
+      router.dispatch({ kind: "keyboard", sequence: [stroke("k", ["control"])] }, context),
+    ).toMatchObject({ ok: true, value: { handled: true, command: null } });
+    expect(composites.pending).toEqual([{ key: "k", modifiers: ["control"] }]);
+    expect(router.dispatch({ kind: "keyboard", sequence: [stroke("p")] }, context)).toMatchObject({
+      ok: true,
+      value: { handled: true, command: { commandId: "context.prefix" } },
+    });
   });
 
   it("does not let an unrelated throwing predicate poison keyboard input", () => {

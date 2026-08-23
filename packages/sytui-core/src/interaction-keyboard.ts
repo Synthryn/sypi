@@ -237,6 +237,11 @@ export class KeyboardRouter {
     return this.#composite?.diagnostics() ?? null;
   }
 
+  /** Return the immutable leader-key contract snapshot for help and diagnostics UIs. */
+  get compositeInspection(): CompositeKeyInspection | null {
+    return this.#composite?.inspect() ?? null;
+  }
+
   private prefixRoutingEnabled(sequenceLength: number): boolean {
     if (this.#composite === null) return false;
     return sequenceLength === 1;
@@ -271,6 +276,8 @@ export class CompositeKeyRouter {
   readonly #allowOverlapping: boolean;
   #pending: readonly KeyStroke[] = Object.freeze([]);
   #pendingSince: number | null = null;
+  #pendingDeadline: number | null = null;
+  #lastNow = 0;
 
   constructor(options: CompositeKeyRouterOptions = {}) {
     this.#maxContracts = Math.min(
@@ -390,14 +397,14 @@ export class CompositeKeyRouter {
     for (const entry of this.#contracts.values()) {
       if (!eligible(entry)) continue;
       if (entry.signature === signature.value) {
-        if (exact === undefined || entry.contract.id.localeCompare(exact.contract.id) < 0) {
+        if (exact === undefined || compareStableText(entry.contract.id, exact.contract.id) < 0) {
           exact = entry;
         }
         continue;
       }
       if (
         entry.signature.startsWith(prefixSignature) &&
-        (prefix === undefined || entry.contract.id.localeCompare(prefix.contract.id) < 0)
+        (prefix === undefined || compareStableText(entry.contract.id, prefix.contract.id) < 0)
       ) {
         prefix = entry;
       }
@@ -439,8 +446,7 @@ export class CompositeKeyRouter {
     const candidate = Object.freeze([...this.#pending, checked.value]);
     const resolution = this.resolve(candidate, eligibleCommandIds);
     if (resolution.status === "prefix") {
-      this.#pending = candidate;
-      this.#pendingSince = now;
+      this.setPending(candidate, now);
       return Object.freeze({ resolution, sequence: candidate });
     }
     if (resolution.status === "match") {
@@ -450,8 +456,7 @@ export class CompositeKeyRouter {
     const single = Object.freeze([checked.value]);
     const retry = this.resolve(single, eligibleCommandIds);
     if (retry.status === "prefix") {
-      this.#pending = single;
-      this.#pendingSince = now;
+      this.setPending(single, now);
     } else this.clearPending();
     return Object.freeze({ resolution: retry, sequence: single });
   }
@@ -467,7 +472,7 @@ export class CompositeKeyRouter {
       contractCount: this.#contracts.size,
       pending: Object.freeze([...this.#pending]),
       pendingSince: this.#pendingSince,
-      pendingDeadline: this.#pendingSince === null ? null : this.#pendingSince + this.#timeoutMs,
+      pendingDeadline: this.#pendingDeadline,
       timeoutMs: this.#timeoutMs,
       allowOverlapping: this.#allowOverlapping,
       conflicts: this.conflicts(),
@@ -506,7 +511,7 @@ export class CompositeKeyRouter {
   /** Return the current contracts for keymap inspection and legend generation. */
   contracts(): readonly CompositeKeyContract[] {
     const contracts = [...this.#contracts.values()]
-      .toSorted((left, right) => left.contract.id.localeCompare(right.contract.id))
+      .toSorted((left, right) => compareStableText(left.contract.id, right.contract.id))
       .map((entry) =>
         Object.freeze({
           ...entry.contract,
@@ -523,7 +528,7 @@ export class CompositeKeyRouter {
    */
   conflicts(): readonly CompositeKeyConflictDiagnostic[] {
     const entries = [...this.#contracts.values()].toSorted((left, right) =>
-      left.contract.id.localeCompare(right.contract.id),
+      compareStableText(left.contract.id, right.contract.id),
     );
     const conflicts: CompositeKeyConflictDiagnostic[] = [];
     for (let leftIndex = 0; leftIndex < entries.length; leftIndex += 1) {
@@ -565,11 +570,11 @@ export class CompositeKeyRouter {
     }
     conflicts.sort(
       (left, right) =>
-        left.signature.localeCompare(right.signature) ||
+        compareStableText(left.signature, right.signature) ||
         conflictKindRank(left.kind) - conflictKindRank(right.kind) ||
-        left.conflictingSignature.localeCompare(right.conflictingSignature) ||
-        left.contractId.localeCompare(right.contractId) ||
-        left.conflictingContractId.localeCompare(right.conflictingContractId),
+        compareStableText(left.conflictingSignature, right.conflictingSignature) ||
+        compareStableText(left.contractId, right.contractId) ||
+        compareStableText(left.conflictingContractId, right.conflictingContractId),
     );
     return Object.freeze(conflicts);
   }
@@ -577,6 +582,7 @@ export class CompositeKeyRouter {
   clearPending(): void {
     this.#pending = Object.freeze([]);
     this.#pendingSince = null;
+    this.#pendingDeadline = null;
   }
 
   clear(): void {
@@ -586,13 +592,23 @@ export class CompositeKeyRouter {
 
   private readNow(): number {
     const value = this.#now();
-    return Number.isFinite(value) ? value : 0;
+    if (!Number.isFinite(value)) return this.#lastNow;
+    const normalized = Math.max(0, value);
+    if (normalized > this.#lastNow) this.#lastNow = normalized;
+    return this.#lastNow;
   }
 
   private expirePending(now: number): void {
-    if (this.#pendingSince !== null && now >= this.#pendingSince + this.#timeoutMs) {
+    if (this.#pendingDeadline !== null && now >= this.#pendingDeadline) {
       this.clearPending();
     }
+  }
+
+  private setPending(sequence: readonly KeyStroke[], now: number): void {
+    this.#pending = sequence;
+    this.#pendingSince = now;
+    const deadline = now + this.#timeoutMs;
+    this.#pendingDeadline = Number.isFinite(deadline) ? deadline : Number.MAX_VALUE;
   }
 }
 
@@ -611,4 +627,8 @@ function cloneKeyStroke(stroke: KeyStroke): KeyStroke {
 
 function conflictKindRank(kind: CompositeKeyConflictDiagnostic["kind"]): number {
   return kind === "exact" ? 0 : 1;
+}
+
+function compareStableText(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
 }

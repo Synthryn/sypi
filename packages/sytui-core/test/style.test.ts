@@ -237,6 +237,60 @@ describe("SyTUI StyleIR and utility compiler", () => {
     expect(compilation.ir.paint.border).toBe("border");
   });
 
+  it("normalizes multi-token utility groups before composed alias matching", () => {
+    const theme: StyleTheme = {
+      ...DARK_THEME,
+      id: "composed-utility-group-test",
+      tokenAliases: { primary: "accent" },
+      utilityAliases: { card: "p-2 bg-primary" },
+    };
+    const inactive = compileStyle({
+      theme,
+      utilities: ["focus:ansi256:card ansi16:bg-surface", "border-border"],
+      state: { focus: false },
+      capabilities: { colorDepth: "ansi16" },
+    });
+    const active = compileStyle({
+      theme,
+      utilities: ["focus:ansi256:card", "ansi16:bg-surface"],
+      state: { focus: true },
+      capabilities: { colorDepth: "ansi16" },
+    });
+
+    const compilation = requireCompilation(inactive);
+    expect(compilation.utilities).toEqual([
+      "focus:ansi256:p-2",
+      "focus:ansi256:bg-primary",
+      "ansi16:bg-surface",
+      "border-border",
+    ]);
+    expect(compilation.ir.layout.padding).toBe(0);
+    expect(compilation.ir.paint.background).toBe("surface");
+    expect(compilation.ir.paint.border).toBe("border");
+    expect(active).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_REQUIRED_FEATURE_UNAVAILABLE" },
+    });
+  });
+
+  it("rejects unresolved token aliases even when their composed utility is inactive", () => {
+    const result = compileStyle({
+      theme: {
+        ...DARK_THEME,
+        id: "invalid-composed-token-alias-test",
+        tokenAliases: { primary: "missing" },
+        utilityAliases: { card: "bg-primary" },
+      },
+      utilities: "focus:card",
+      state: { focus: false },
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" },
+    });
+  });
+
   it("rejects unknown utilities, cycles, limits, and unsupported capabilities", () => {
     const unknown = compileStyle({ utilities: "not-a-utility" });
     const cycle = compileStyle({

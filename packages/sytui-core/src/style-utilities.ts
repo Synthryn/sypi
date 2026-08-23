@@ -183,9 +183,11 @@ export function expandUtilities(
   const expanded: string[] = [];
   for (const value of values) {
     if (typeof value !== "string") invalid("a string utility token", String(value));
-    if (value === "") continue;
-    expandUtility(value, theme.utilityAliases, [], expanded);
-    if (expanded.length > MAX_UTILITY_COUNT) limit("utility count", expanded.length);
+    for (const token of value.split(/\s+/u)) {
+      if (token === "") continue;
+      expandUtility(token, theme.utilityAliases, [], expanded);
+      if (expanded.length > MAX_UTILITY_COUNT) limit("utility count", expanded.length);
+    }
   }
   return Object.freeze(expanded);
 }
@@ -341,9 +343,33 @@ function validateUtility(utility: string, theme: ResolvedTheme): void {
 }
 
 function validateThemeColorToken(theme: ResolvedTheme, token: string): void {
-  if (!Object.hasOwn(theme.tokens, token) && !Object.hasOwn(theme.tokenAliases, token)) {
-    invalid("a declared theme color token", token);
+  let current = token;
+  const visited = new Set<string>();
+  for (let depth = 0; depth < MAX_ALIAS_DEPTH; depth += 1) {
+    if (visited.has(current)) {
+      throw new StyleInputError(
+        "SYTUI_BOUNDARY_CYCLE",
+        "an acyclic theme token alias graph",
+        current,
+        "remove the token alias cycle and retry",
+      );
+    }
+    visited.add(current);
+    if (Object.hasOwn(theme.tokenAliases, current)) {
+      const alias = theme.tokenAliases[current];
+      if (alias === undefined) invalid("a declared theme color token", current);
+      current = alias;
+      continue;
+    }
+    if (Object.hasOwn(theme.tokens, current) || isSupportedTerminalColor(current)) return;
+    invalid("a declared theme color token", current);
   }
+  throw new StyleInputError(
+    "SYTUI_BOUNDARY_CYCLE",
+    "a bounded theme token alias graph",
+    token,
+    "shorten the token alias chain and retry",
+  );
 }
 
 function applyLayoutUtility(target: MutableStyle, utility: string): boolean {
