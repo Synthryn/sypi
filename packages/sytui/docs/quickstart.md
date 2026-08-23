@@ -61,6 +61,83 @@ TypeScript development dependencies must already be available in the checkout
 or in the local npm cache; no network access is needed or attempted. Remove
 `$PACK_DIR` and the temporary app when finished.
 
+## Five minutes to a useful screen
+
+The smallest useful app keeps state and commands in ordinary TypeScript while
+the facade owns rendering, focus, and terminal cleanup. This example has a
+responsive shell, a real action, semantic status, and a data surface without
+numeric scene IDs or manual subscriptions:
+
+```tsx
+/** @jsxImportSource sytui */
+
+import { createApp, createAppSource, type UIActionContext } from "sytui";
+import { AppShell, Button, DataGrid, Panel, Stack, StatusBar, Text } from "sytui/ui";
+
+interface State {
+  readonly runs: number;
+  readonly status: string;
+}
+
+const source = createAppSource<State>({
+  initialState: { runs: 0, status: "ready" },
+  render: (state, context) => {
+    const columns = context?.viewport.columns ?? 80;
+    return (
+      <AppShell
+        className="col gap-1 bg-surface"
+        columns={columns}
+        label="build dashboard"
+        navbar={<Text className="fg-accent bold" text="sytui dashboard" />}
+        statusBar={
+          <StatusBar
+            items={[{ id: "status", label: "status", value: state.status, tone: "success" }]}
+          />
+        }
+      >
+        <Stack className="col gap-1" direction="column">
+          <Panel className="col gap-1 p-1 border-border" label="overview">
+            <Text text={`runs: ${state.runs}`} />
+            <Button commandId="build.run" label="run build">
+              run build
+            </Button>
+          </Panel>
+          <DataGrid
+            label="recent jobs"
+            viewportColumns={columns}
+            navigation={false}
+            columns={[
+              { id: "job", label: "job" },
+              { id: "state", label: "state" },
+            ]}
+            rows={[{ id: "build", cells: ["build", state.status] }]}
+          />
+        </Stack>
+      </AppShell>
+    );
+  },
+});
+
+const actions = {
+  "build.run": (_context: UIActionContext): void => {
+    source.updateState((state) => ({ runs: state.runs + 1, status: "completed" }));
+  },
+};
+
+const app = createApp({ source, actions });
+try {
+  await app.run();
+} finally {
+  await app.close();
+}
+```
+
+Use `runApp({ source, actions })` when the application does not need to own
+the lifecycle. The generated starter is the next step up: it adds controlled
+text input, tabs, resize coverage, an actionable empty-state error, and a
+deterministic `@sytui/testing` test while keeping application imports on the
+same two public entry points.
+
 ## Smallest app
 
 The public facade and UI catalogue are enough for a minimal application. The

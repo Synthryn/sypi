@@ -88,6 +88,11 @@ SyPi. `runApp` owns process interrupt handlers and consumes raw Ctrl-C before it
 can reach application handlers. `createApp` is the equivalent caller-managed
 lifecycle and does not install process handlers:
 
+For a five-minute stateful dashboard using the same public contract, see
+[`docs/quickstart.md`](./docs/quickstart.md). The example uses a semantic
+action and a responsive `DataGrid`; the generated starter adds controlled
+input, tabs, resize coverage, and a packed deterministic test.
+
 See [the support and handoff matrix](./STABILITY.md) before choosing a package,
 terminal route, or integration boundary. The matrix is explicit about what is
 supported for controlled use versus what is not yet a release promise.

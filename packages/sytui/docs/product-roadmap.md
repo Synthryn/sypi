@@ -80,6 +80,32 @@ consumer without taking a dependency on unreleased host internals.
 - **SyPi handoff:** use a separate SyTUI-shaped consumer fixture first. Do not
   import SyPi modules or change SyPi product code during incubation.
 
+### August implementation-wave ledger
+
+This ledger is intentionally more granular than the pillar scorecard. “Green”
+means the behavior is covered by the local public-path tests; it does not mean
+that an external terminal route or public release is authorized.
+
+| Wave       | Scope                                                                                    | State                         | User-facing result                                                                                                             |
+| ---------- | ---------------------------------------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| DX-2a      | Starter, five-minute guide, offline packed consumer                                      | **Green**                     | A new app can start from `sytui` and `sytui/ui`, run one action, and test without private scene wiring.                        |
+| UX-1a      | Semantic utility classes, token aliases, recipes, variants, ASCII/no-color fallback      | **Green / incubation**        | Tailwind-like authoring is available without a CSS runtime; the vocabulary remains intentionally bounded.                      |
+| CMD-1      | Composite keymap inspection, sequence legend, conflict/deadline diagnostics              | **Green**                     | A command surface can expose the same keyboard contract to users and tests.                                                    |
+| EDIT-1     | Hard-break offsets, grapheme-safe selection, viewport reveal, undo/redo, paste/IME seams | **Green baseline**            | Long and mixed-newline editor content remains addressable; host clipboard/IME evidence is still route-dependent.               |
+| CONTENT-1a | Incremental Markdown, keyed rich content, bounded Transcript/LogViewer windows           | **Green baseline**            | One-byte and burst updates use bounded retained state and visible truncation/follow-tail semantics.                            |
+| DATA-1     | Table/DataGrid/List/Tree structural variants and virtual windows                         | **Green for exercised paths** | Data-dense screens retain labels at 20/40/80/120 columns; deeper focus traces continue in incubation.                          |
+| PERF-1     | Committed-frame workload, scene-byte and partial-write measurements, fail-closed budgets | **Green instrumentation**     | Local diagnostics no longer synthesize idle/CPU/RSS success; trusted admission remains external.                               |
+| SAFE-1     | Route receipt matrix, stale-route quarantine, redaction, strict bounds                   | **Green simulated / POSIX**   | Unsupported or unobserved routes fail closed instead of being marketed as supported.                                           |
+| EXT-1a     | App-local bounded custom surfaces and rich runs                                          | **Incubation**                | Extension authoring has a typed, resource-bounded direction; renderer bridge and API-range review must finish before freeze.   |
+| SHOW-1     | Standalone public-facade showcase workbench                                              | **Green headless**            | A separate workbench exercises the public catalogue, rich content, controls, themes, responsive widths, overlays, and metrics. |
+
+The remaining release-critical work is not hidden inside a feature ticket:
+physical Windows/ConPTY, multiplexer, SSH/proxy, and suspend/resume receipts;
+trusted Node 22/24 p95/RSS/queue evidence; external accessibility-host
+experiments; lockstep versioned artifacts; an unrelated consumer; dogfood and
+release candidates; and the stability window. Until those receipts exist, the
+honest channel is controlled incubation alpha, not production support.
+
 ## Evidence ledger
 
 The following is the current distinction between what can be reproduced in a
