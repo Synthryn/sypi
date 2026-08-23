@@ -239,7 +239,9 @@ function composePayload(input: NormalizedFrameInput): Omit<CellFrame, "frameHash
   const ownerIds = new Map<string, string>([["0", "0"]]);
   let nextOwnerId = 1;
 
-  for (const span of input.spans) {
+  for (let index = 0; index < input.spans.length; index += 1) {
+    const span = input.spans[index];
+    if (span === undefined) continue;
     const spanId = String(spans.length);
     spanIds.set(span.inputId, spanId);
     const semanticOwner = internOwner(span.semanticOwner, ownerIds, () => {
@@ -272,7 +274,9 @@ function composePayload(input: NormalizedFrameInput): Omit<CellFrame, "frameHash
     );
   }
 
-  for (const [index, span] of input.spans.entries()) {
+  for (let index = 0; index < input.spans.length; index += 1) {
+    const span = input.spans[index];
+    if (span === undefined) continue;
     const spanId = spanIds.get(span.inputId);
     if (spanId === undefined) throw new Error("normalized span ID is missing");
     for (let offset = 0; offset < span.width; offset += 1) {
@@ -304,13 +308,21 @@ function composePayload(input: NormalizedFrameInput): Omit<CellFrame, "frameHash
 }
 
 function normalizeStyles(styles: readonly CellFrameStyleInput[]): NormalizedStyleTable {
-  if (styles.length > MAX_TABLE_ENTRIES) limit("style records", styles.length);
+  const count = styles.length;
+  if (!Number.isSafeInteger(count) || count < 0) {
+    malformed("a bounded style table", "<invalid>", "repair the frame styles and retry");
+  }
+  if (count > MAX_TABLE_ENTRIES) limit("style records", count);
   const records: CellStyleRecord[] = [DEFAULT_STYLE];
   const ids = new Map<string, string>([
     ["0", "0"],
     ["default", "0"],
   ]);
-  for (const [index, style] of styles.entries()) {
+  for (let index = 0; index < count; index += 1) {
+    const style = styles[index];
+    if (style === undefined) {
+      malformed("a complete style record", "<missing>", "repair the frame styles and retry");
+    }
     const sourceId = style.id ?? `style-${index}`;
     if (ids.has(sourceId)) invalid("unique style IDs", sourceId);
     validateColorReference(style.foreground, "style foreground");
@@ -331,11 +343,19 @@ function normalizeStyles(styles: readonly CellFrameStyleInput[]): NormalizedStyl
 }
 
 function normalizeLinks(links: readonly CellFrameLinkInput[]): NormalizedLinkTable {
-  if (links.length > MAX_TABLE_ENTRIES) limit("link records", links.length);
+  const count = links.length;
+  if (!Number.isSafeInteger(count) || count < 0) {
+    malformed("a bounded link table", "<invalid>", "repair the frame links and retry");
+  }
+  if (count > MAX_TABLE_ENTRIES) limit("link records", count);
   const records: CellLinkRecord[] = [];
   const ids = new Map<string, string>();
   let metadataBytes = 0;
-  for (const [index, link] of links.entries()) {
+  for (let index = 0; index < count; index += 1) {
+    const link = links[index];
+    if (link === undefined) {
+      malformed("a complete link record", "<missing>", "repair the frame links and retry");
+    }
     const sourceId = link.id ?? `link-${index}`;
     if (ids.has(sourceId)) invalid("unique link IDs", sourceId);
     if (link.uri.length < 1) {
@@ -362,11 +382,19 @@ function normalizeSpans(
   styles: NormalizedStyleTable,
   links: NormalizedLinkTable,
 ): readonly NormalizedSpan[] {
-  if (spans.length > MAX_FRAME_CELLS) limit("frame spans", spans.length);
+  const count = spans.length;
+  if (!Number.isSafeInteger(count) || count < 0) {
+    malformed("a bounded span table", "<invalid>", "repair the frame spans and retry");
+  }
+  if (count > MAX_FRAME_CELLS) limit("frame spans", count);
   const ids = new Set<string>();
   const normalized: NormalizedSpan[] = [];
   let textBytes = 0;
-  for (const [index, span] of spans.entries()) {
+  for (let index = 0; index < count; index += 1) {
+    const span = spans[index];
+    if (span === undefined) {
+      malformed("a complete span record", "<missing>", "repair the frame spans and retry");
+    }
     if (ids.has(span.id)) invalid("unique span IDs", span.id);
     ids.add(span.id);
     if (span.text.length < 1 || span.text.length > MAX_TEXT) {
@@ -437,8 +465,21 @@ function normalizeCursor(
 }
 
 function normalizeAttributes(attributes: readonly FrameAttribute[]): readonly FrameAttribute[] {
+  const count = attributes.length;
+  if (!Number.isSafeInteger(count) || count < 0) {
+    malformed(
+      "a bounded style attribute list",
+      "<invalid>",
+      "repair the frame attributes and retry",
+    );
+  }
+  if (count > STYLE_ATTRIBUTES.length) limit("style attributes", count);
   const unique = new Set<FrameAttribute>();
-  for (const attribute of attributes) {
+  for (let index = 0; index < count; index += 1) {
+    const attribute = attributes[index];
+    if (attribute === undefined) {
+      malformed("a complete style attribute", "<missing>", "repair the frame attributes and retry");
+    }
     if (!STYLE_ATTRIBUTES.includes(attribute)) invalid("known style attributes", attribute);
     if (unique.has(attribute)) invalid("unique style attributes", attribute);
     unique.add(attribute);
@@ -537,23 +578,33 @@ function unsafe(label: string, received: number): never {
 }
 
 function frameFailure(cause: unknown): ContractResult<never> {
-  if (cause instanceof FrameInputError) {
-    return contractFailure({
-      code: cause.code,
-      class: cause.code === "SYTUI_BOUNDARY_LIMIT_EXCEEDED" ? "resource-limit" : "invalid-input",
-      operation: "schema.validate",
-      expected: [cause.expected],
-      received: [cause.received],
-      remedy: cause.remedy,
-      context: contractErrorContext({ contractId: "CellFrame", contractRevision: "0.2" }),
-    });
+  try {
+    if (cause instanceof FrameInputError) {
+      return contractFailure({
+        code: cause.code,
+        class: cause.code === "SYTUI_BOUNDARY_LIMIT_EXCEEDED" ? "resource-limit" : "invalid-input",
+        operation: "schema.validate",
+        expected: [cause.expected],
+        received: [cause.received],
+        remedy: cause.remedy,
+        context: contractErrorContext({ contractId: "CellFrame", contractRevision: "0.2" }),
+      });
+    }
+  } catch {
+    // A thrown proxy must not escape while the boundary classifies its failure.
+  }
+  let received = "<unknown>";
+  try {
+    if (cause instanceof Error) received = `<${cause.name}>`;
+  } catch {
+    received = "<unknown>";
   }
   return contractFailure({
     code: "SYTUI_SCHEMA_VALIDATION_FAILED",
     class: "invalid-input",
     operation: "schema.validate",
     expected: ["a valid immutable CellFrame"],
-    received: [cause instanceof Error ? `<${cause.name}>` : "<unknown>"],
+    received: [received],
     remedy: "repair the complete frame and retry",
     context: contractErrorContext({ contractId: "CellFrame", contractRevision: "0.2" }),
   });

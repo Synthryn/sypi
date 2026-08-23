@@ -304,4 +304,23 @@ describe("SyTUI immutable CellFrame composition", () => {
       error: { code: "SYTUI_BOUNDARY_LIMIT_EXCEEDED" },
     });
   });
+
+  it("uses bounded indexed table reads instead of caller-controlled iterators", () => {
+    const links = [{ id: "docs", uri: "https://example.test/docs" }];
+    const spans = [baseSpan];
+    Object.defineProperty(links, "entries", {
+      configurable: true,
+      value: () => {
+        throw new Error("unexpected link iterator");
+      },
+    });
+    Object.defineProperty(spans, "entries", {
+      configurable: true,
+      value: () => {
+        throw new Error("unexpected span iterator");
+      },
+    });
+
+    expect(composeCellFrame({ ...baseInput, links, spans })).toMatchObject({ ok: true });
+  });
 });

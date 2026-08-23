@@ -36,9 +36,13 @@ export function adaptPublicFailure(value: unknown): SytuiAppError | AggregateErr
 
 /** Keep the public facade's asynchronous methods free of host error classes. */
 export function adaptPublicPromise<Value>(operation: Promise<Value>): Promise<Value> {
-  return operation.catch((cause: unknown) => {
-    throw adaptThrownFailure(cause);
-  });
+  try {
+    return operation.catch((cause: unknown) => {
+      throw adaptThrownFailure(cause);
+    });
+  } catch (cause: unknown) {
+    return Promise.reject(adaptThrownFailure(cause));
+  }
 }
 
 function adaptPublicCall<Value>(operation: () => Promise<Value>): Promise<Value> {
@@ -47,6 +51,19 @@ function adaptPublicCall<Value>(operation: () => Promise<Value>): Promise<Value>
   } catch (cause: unknown) {
     return Promise.reject(adaptThrownFailure(cause));
   }
+}
+
+function adaptPublicResult<Value, Result>(
+  operation: () => Promise<Value>,
+  adapt: (value: Value) => Result,
+): Promise<Result> {
+  return adaptPublicCall(operation).then((value) => {
+    try {
+      return adapt(value);
+    } catch (cause: unknown) {
+      throw adaptThrownFailure(cause);
+    }
+  });
 }
 
 function adaptThrownFailure(cause: unknown): SytuiAppError | AggregateError {
@@ -58,10 +75,18 @@ function adaptThrownFailure(cause: unknown): SytuiAppError | AggregateError {
 export function adaptPublicApp<State>(app: SytuiApp<State>): SytuiApp<State> {
   const interaction = {
     get artifacts(): SytuiApp<State>["interaction"]["artifacts"] {
-      return app.interaction.artifacts;
+      try {
+        return app.interaction.artifacts;
+      } catch (cause: unknown) {
+        throw adaptThrownFailure(cause);
+      }
     },
     get snapshot(): SytuiApp<State>["interaction"]["snapshot"] {
-      return app.interaction.snapshot;
+      try {
+        return app.interaction.snapshot;
+      } catch (cause: unknown) {
+        throw adaptThrownFailure(cause);
+      }
     },
     dispatch: (event: Parameters<SytuiApp<State>["interaction"]["dispatch"]>[0]) => {
       try {
@@ -82,10 +107,20 @@ export function adaptPublicApp<State>(app: SytuiApp<State>): SytuiApp<State> {
 
   return Object.freeze({
     get snapshot(): SytuiApp<State>["snapshot"] {
-      return app.snapshot;
+      try {
+        return app.snapshot;
+      } catch (cause: unknown) {
+        throw adaptThrownFailure(cause);
+      }
     },
     interaction,
-    styleEnvironment: app.styleEnvironment,
+    get styleEnvironment(): SytuiApp<State>["styleEnvironment"] {
+      try {
+        return app.styleEnvironment;
+      } catch (cause: unknown) {
+        throw adaptThrownFailure(cause);
+      }
+    },
     get lastError(): unknown {
       try {
         return adaptPublicFailure(app.lastError);
@@ -95,18 +130,19 @@ export function adaptPublicApp<State>(app: SytuiApp<State>): SytuiApp<State> {
     },
     start: (): ReturnType<SytuiApp<State>["start"]> => adaptPublicCall(() => app.start()),
     step: (): ReturnType<SytuiApp<State>["step"]> =>
-      adaptPublicCall(() => app.step()).then(adaptStepReceipt),
+      adaptPublicResult(() => app.step(), adaptStepReceipt),
     run: (): ReturnType<SytuiApp<State>["run"]> =>
-      adaptPublicCall(() => app.run()).then(adaptRunReceipt),
+      adaptPublicResult(() => app.run(), adaptRunReceipt),
     close: (): ReturnType<SytuiApp<State>["close"]> =>
-      adaptPublicCall(() => app.close()).then(adaptCloseReport),
+      adaptPublicResult(() => app.close(), adaptCloseReport),
     invalidate: (): ReturnType<SytuiApp<State>["invalidate"]> =>
-      adaptPublicCall(() => app.invalidate()).then((receipt) =>
-        receipt === null ? null : adaptWriteReceipt(receipt),
+      adaptPublicResult(
+        () => app.invalidate(),
+        (receipt) => (receipt === null ? null : adaptWriteReceipt(receipt)),
       ),
     whenIdle: (): ReturnType<SytuiApp<State>["whenIdle"]> => adaptPublicCall(() => app.whenIdle()),
     dispose: (): ReturnType<SytuiApp<State>["dispose"]> =>
-      adaptPublicCall(() => app.dispose()).then(adaptCloseReport),
+      adaptPublicResult(() => app.dispose(), adaptCloseReport),
   });
 }
 

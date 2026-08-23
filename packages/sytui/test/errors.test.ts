@@ -289,6 +289,29 @@ describe("sytui public errors", () => {
     });
   });
 
+  it("fails closed when error constructor options expose throwing getters", () => {
+    const hostileOptions = {
+      get code(): string {
+        throw new Error("private code");
+      },
+      get message(): string {
+        return "password=hunter2";
+      },
+      get remedy(): string {
+        return "retry";
+      },
+    };
+
+    const error = new SytuiAppError(hostileOptions);
+
+    expect(error).toMatchObject({
+      code: "SYTUI_APP_FAILURE",
+      message: "unexpected application failure",
+      remedy: "review the application error and try again",
+      redacted: true,
+    });
+  });
+
   it("canonicalizes public errors instead of returning caller-owned instances", () => {
     const source = new SytuiAppError({
       code: "SYTUI_APP_FAILURE",

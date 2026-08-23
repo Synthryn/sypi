@@ -19,10 +19,14 @@ export function isHyperlinkMetadataWithinBudget(
   links: readonly Readonly<{ readonly uri: string }>[],
 ): boolean {
   try {
-    if (!isArray(links) || links.length > MAX_HYPERLINK_ENTRIES) return false;
+    if (!isArray(links)) return false;
+    const count = links.length;
+    if (!Number.isSafeInteger(count) || count < 0 || count > MAX_HYPERLINK_ENTRIES) {
+      return false;
+    }
     let metadataBytes = 0;
-    for (const link of links) {
-      const uri = readUri(link);
+    for (let index = 0; index < count; index += 1) {
+      const uri = readUri(links[index]);
       if (uri === null || uri.length > MAX_HYPERLINK_URI_LENGTH) return false;
       const byteLength = TEXT_ENCODER.encode(uri).byteLength;
       if (byteLength > MAX_HYPERLINK_METADATA_BYTES - metadataBytes) return false;

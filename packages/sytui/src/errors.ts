@@ -43,18 +43,33 @@ export class SytuiAppError extends Error implements SytuiError {
     remedy?: string,
     _cause?: unknown,
   ) {
-    const input =
-      typeof optionsOrCode === "string"
-        ? { code: optionsOrCode, message: message ?? "", remedy, cause: _cause }
-        : optionsOrCode;
-    const safeCode = sanitizeCode(input.code);
-    const safeMessage = sanitizeDiagnostic(input.message, "unexpected application failure");
-    const safeRemedy = sanitizeDiagnostic(
-      input.remedy ?? DEFAULT_ERROR_REMEDY,
-      DEFAULT_ERROR_REMEDY,
-    );
+    let code: unknown;
+    let rawMessage: unknown;
+    let rawRemedy: unknown;
+    let rawCause: unknown;
+    if (typeof optionsOrCode === "string") {
+      code = optionsOrCode;
+      rawMessage = message ?? "";
+      rawRemedy = remedy;
+      rawCause = _cause;
+    } else {
+      try {
+        code = optionsOrCode.code;
+        rawMessage = optionsOrCode.message;
+        rawRemedy = optionsOrCode.remedy;
+        rawCause = optionsOrCode.cause;
+      } catch {
+        code = undefined;
+        rawMessage = undefined;
+        rawRemedy = undefined;
+        rawCause = undefined;
+      }
+    }
+    const safeCode = sanitizeCode(code);
+    const safeMessage = sanitizeDiagnostic(rawMessage, "unexpected application failure");
+    const safeRemedy = sanitizeDiagnostic(rawRemedy ?? DEFAULT_ERROR_REMEDY, DEFAULT_ERROR_REMEDY);
     const safeCause =
-      input.cause === undefined ? undefined : sanitizeCause(input.cause, "unknown failure cause");
+      rawCause === undefined ? undefined : sanitizeCause(rawCause, "unknown failure cause");
     super(safeMessage);
     this.name = "SytuiAppError";
     this.code = safeCode;

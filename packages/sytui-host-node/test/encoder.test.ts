@@ -12,6 +12,7 @@ import {
   resolveEncoderProfile,
   type TerminalEncoderInput,
 } from "../src/index.ts";
+import { indexFrameLinks } from "../src/encoder-links.ts";
 import {
   SYTUI_CORE_REVISION,
   validateContractValue,
@@ -275,6 +276,12 @@ function requireTransaction(
 function requireFrame(result: ReturnType<typeof composeCellFrame>): CellFrame {
   if (!result.ok) throw new Error(`unexpected frame failure: ${result.error.code}`);
   return result.value;
+}
+
+function requireLinkBytes(indexed: ReturnType<typeof indexFrameLinks>, id: string): Uint8Array {
+  const linkBytesValue = indexed.linkBytes.get(id);
+  if (linkBytesValue === undefined) throw new Error(`expected link bytes for ${id}`);
+  return linkBytesValue;
 }
 
 function outOfOrderFrame(frameId: string): CellFrame {
@@ -1177,6 +1184,29 @@ describe("SyTUI terminal encoder", () => {
 
     expect(output).toContain("https://example.test/used");
     expect(output).not.toContain(unusedUri);
+  });
+
+  it("snapshots a link URI before policy validation and OSC 8 materialization", () => {
+    const target = frame("1", ["docs"], { link: true });
+    let reads = 0;
+    const uris = Object.freeze(["https://example.test/docs", "javascript:alert(1)"]);
+    const link = {
+      id: "0",
+      get uri(): string {
+        const uri = uris[Math.min(reads, 1)];
+        reads += 1;
+        return uri;
+      },
+    };
+    const hostileFrame: CellFrame = Object.freeze({
+      ...target,
+      links: Object.freeze([link]),
+    });
+
+    const indexed = indexFrameLinks(hostileFrame);
+    const linkBytes = requireLinkBytes(indexed, "0");
+    expect(new TextDecoder().decode(linkBytes)).toBe("\u001b]8;;https://example.test/docs\u0007");
+    expect(reads).toBe(1);
   });
 
   it("rejects an oversized unreferenced hyperlink table at the host boundary", () => {

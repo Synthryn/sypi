@@ -161,6 +161,31 @@ describe("public error boundary", () => {
     expect(isSytuiError(terminal)).toBe(true);
     expect(JSON.stringify(terminal)).not.toContain("password");
   });
+
+  it("canonicalizes malformed receipts and facade getters", async () => {
+    const hostileRun: SytuiRunReceipt = {
+      ...runReceipt,
+      get close(): SytuiCloseReport {
+        throw new Error("private receipt");
+      },
+    };
+    const app = adaptPublicApp({
+      ...createApp(),
+      run: () => Promise.resolve(hostileRun),
+      get snapshot(): SytuiApp<null>["snapshot"] {
+        throw new Error("private snapshot");
+      },
+    });
+
+    await expect(app.run()).rejects.toMatchObject({
+      code: "SYTUI_APP_FAILURE",
+      message: "private receipt",
+      redacted: true,
+    });
+    expect(() => app.snapshot).toThrowError(
+      expect.objectContaining({ code: "SYTUI_APP_FAILURE", redacted: true }),
+    );
+  });
 });
 
 function requireAggregateFailure(value: unknown): AggregateError {
