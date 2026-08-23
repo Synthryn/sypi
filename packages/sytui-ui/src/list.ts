@@ -107,7 +107,13 @@ export const List: CatalogueComponent<ListProps> = (props: ListProps): UIElement
   });
   const visibleChildren =
     itemChildren.length === 0 ? [Text({ text: emptyLabel, tone: "muted" })] : itemChildren;
-  const scrollOffset = listActiveScrollOffset(items, range.start, range.end, activeIndex);
+  const scrollOffset = listActiveScrollOffset(
+    items,
+    range.start,
+    range.end,
+    activeIndex,
+    maxVisibleItems !== undefined,
+  );
   return NativeScrollArea(
     cleanProps({
       ...rest,
@@ -140,8 +146,16 @@ function listActiveScrollOffset(
   start: number,
   end: number,
   activeIndex: number,
+  revealWhenAllMaterialized: boolean,
 ): number {
-  if (activeIndex < 0 || (start === 0 && end === items.length) || activeIndex < start) return 0;
+  if (
+    activeIndex < 0 ||
+    activeIndex < start ||
+    activeIndex >= end ||
+    (!revealWhenAllMaterialized && start === 0 && end === items.length)
+  ) {
+    return 0;
+  }
   const offset = items
     .slice(start, activeIndex)
     .reduce((total, item) => total + (item.description === undefined ? 1 : 2), 0);

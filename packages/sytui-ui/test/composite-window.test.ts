@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { FocusManager } from "@sytui/core";
 import { TreeController } from "@sytui/controllers";
 import { renderElement, type RenderedElement, type UIElement } from "@sytui/jsx";
 import {
@@ -8,6 +9,7 @@ import {
   List,
   ListController,
   Table,
+  TableController,
   Tree,
   type TreeItem,
 } from "../src/index.ts";
@@ -15,6 +17,12 @@ import {
 const VIEWPORTS = [20, 40, 80, 120] as const;
 const ITEM_COUNT = 40;
 const WINDOW_SIZE = 4;
+const TWO_COLUMN_TABLE_ACTIVE_OFFSETS: Readonly<Record<(typeof VIEWPORTS)[number], number>> = {
+  20: 6,
+  40: 3,
+  80: 3,
+  120: 3,
+};
 
 function renderAt(element: UIElement, columns: number, rows = 8): RenderedElement {
   const result = renderElement(element, {
@@ -78,6 +86,19 @@ function assertPointerSelection(
   );
 }
 
+function assertHostFocusTrace(
+  rendered: RenderedElement,
+  role: "listitem" | "row" | "treeitem",
+): void {
+  const active = requiredActiveNode(rendered, role);
+  const nodeId = BigInt(active.id);
+  const focus = new FocusManager();
+  expect(focus.replaceScopes(rendered.interaction.focusScopes)).toMatchObject({ ok: true });
+  expect(focus.state.focusedNodeId).toBe(nodeId);
+  expect(focus.focus(nodeId)).toMatchObject({ ok: true, value: nodeId });
+  expect(focus.state.focusedNodeId).toBe(nodeId);
+}
+
 function isTableRow(node: RenderedElement["scene"]["nodes"][number]): boolean {
   return node.semantics?.role === "row" && (node.semantics.name?.startsWith("row ") ?? false);
 }
@@ -132,6 +153,29 @@ describe("@sytui/ui bounded composite windows", () => {
     assertPointerSelection(rendered, "listitem");
   });
 
+  it.each(VIEWPORTS)(
+    "reveals an active list item when every logical row is materialized at %i columns",
+    (columns) => {
+      const items = Array.from({ length: 4 }, (_, index) => ({
+        id: `item-${String(index)}`,
+        label: `Item ${String(index)}`,
+        description: "details",
+      }));
+      const controller = new ListController({
+        items: items.map(({ id, label }) => ({ id, label })),
+        selectedIndex: items.length - 1,
+      });
+      const rendered = renderAt(List({ items, controller, maxVisibleItems: 8 }), columns, 2);
+      const rows = rendered.scene.nodes.filter((node) => node.semantics?.role === "listitem");
+      expect(rows).toHaveLength(items.length);
+      expect(rendered.scene.nodes.find((node) => node.kind === "ScrollArea")?.props).toMatchObject({
+        offsetRow: 6,
+      });
+      assertActivePlacement(rendered, "listitem");
+      assertHostFocusTrace(rendered, "listitem");
+    },
+  );
+
   it.each(VIEWPORTS)("keeps an active table row materialized at %i columns", (columns) => {
     const rows = Array.from({ length: ITEM_COUNT }, (_, index) => ({
       id: `row-${String(index)}`,
@@ -158,6 +202,44 @@ describe("@sytui/ui bounded composite windows", () => {
     assertActivePlacement(rendered, "row");
     assertPointerSelection(rendered, "row");
   });
+
+  it.each(VIEWPORTS)(
+    "reveals an active table row when every logical row is materialized at %i columns",
+    (columns) => {
+      const rows = Array.from({ length: 3 }, (_, index) => ({
+        id: `row-${String(index)}`,
+        cells: [`Job ${String(index)}`, "ready"],
+      }));
+      const controller = new TableController({
+        items: rows.map(({ id }) => ({ id, label: id })),
+        selectedIndex: rows.length - 1,
+      });
+      const rendered = renderAt(
+        Table({
+          columns: [
+            { id: "job", label: "job" },
+            { id: "state", label: "state" },
+          ],
+          rows,
+          controller,
+          maxVisibleItems: 8,
+          viewportColumns: columns,
+        }),
+        columns,
+        2,
+      );
+      const tableRows = rendered.scene.nodes.filter((node) =>
+        node.semantics?.name?.startsWith("row "),
+      );
+      expect(tableRows).toHaveLength(rows.length);
+      expect(tableRows.map((row) => row.semantics?.role)).toEqual(rows.map(() => "row"));
+      expect(rendered.scene.nodes.find((node) => node.kind === "ScrollArea")?.props).toMatchObject({
+        offsetRow: TWO_COLUMN_TABLE_ACTIVE_OFFSETS[columns],
+      });
+      assertActivePlacement(rendered, "row");
+      assertHostFocusTrace(rendered, "row");
+    },
+  );
 
   it.each(VIEWPORTS)("reveals a stacked active table record at %i columns", (columns) => {
     const table = Table({

@@ -100,6 +100,7 @@ export const Table: CatalogueComponent<TableProps> = (props: TableProps): UIElem
     activeIndex,
     compact,
     tableColumnsSource.length,
+    maxVisibleItems !== undefined,
   );
   return NativeScrollArea(
     cleanProps({
@@ -379,8 +380,17 @@ function tableActiveScrollOffset(
   activeIndex: number,
   compact: boolean,
   columnCount: number,
+  revealWhenAllMaterialized: boolean,
 ): number {
-  if (activeIndex < 0 || totalRows <= end - start) return 0;
+  if (
+    activeIndex < 0 ||
+    activeIndex < start ||
+    activeIndex >= end ||
+    activeIndex >= totalRows ||
+    (!revealWhenAllMaterialized && totalRows <= end - start)
+  ) {
+    return 0;
+  }
   const rowHeight = compact ? Math.max(1, columnCount) : 1;
   const offset = (compact ? Math.max(1, columnCount) : 1) + (activeIndex - start) * rowHeight;
   return Number.isSafeInteger(offset) ? Math.max(0, Math.min(1_000_000, offset)) : 1_000_000;
