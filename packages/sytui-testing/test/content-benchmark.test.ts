@@ -31,9 +31,10 @@ describe("public Markdown and Transcript benchmark", () => {
       transcript: {
         controllerMaterializedEntries: CONTENT_BENCHMARK_MATERIALIZED_ENTRIES,
         logicalEntries: CONTENT_BENCHMARK_LOGICAL_ENTRIES,
-        materializationCalls: CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS + 1,
+        materializationCalls: CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS * 2,
         materializedEntries: CONTENT_BENCHMARK_MATERIALIZED_ENTRIES,
-        revisionCount: CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS,
+        revisionCount: CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS * 2,
+        renderedRevisions: CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS * 2,
       },
     });
     expect(execution.metrics).toMatchObject({
@@ -43,16 +44,20 @@ describe("public Markdown and Transcript benchmark", () => {
       materializedEntries: CONTENT_BENCHMARK_MATERIALIZED_ENTRIES,
       maxMaterializedRows: CONTENT_BENCHMARK_MATERIALIZED_ENTRIES,
       queuePeak: 0,
-      renderPasses: 10,
+      renderPasses: 8 + CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS * 2,
       transcriptControllerMaterializedEntries: CONTENT_BENCHMARK_MATERIALIZED_ENTRIES,
-      transcriptMaterializationCalls: CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS + 1,
-      transcriptRevisions: CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS,
+      transcriptMaterializationCalls: CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS * 2,
+      transcriptRenderedRevisions: CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS * 2,
+      transcriptRevisions: CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS * 2,
     });
     expect(execution.metrics.inputBytes).toBe(execution.counters.bytes);
     expect(execution.metrics.acceptedInputBytes).toBeLessThan(execution.metrics.inputBytes);
     expect(execution.metrics.markdownRevisions).toBeGreaterThan(0);
     expect(execution.metrics.markdownParsedChunks).toBeGreaterThan(0);
     expect(execution.metrics.markdownParsedCharacters).toBeGreaterThan(0);
+    expect(execution.metrics.transcriptChangedRevisions).toBeGreaterThanOrEqual(
+      CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS,
+    );
     expect(execution.correctness).toMatchObject({
       input: {
         acceptedHighRateBytes: 262_144,
@@ -74,9 +79,9 @@ describe("public Markdown and Transcript benchmark", () => {
       transcript: {
         controllerMaterializedEntries: CONTENT_BENCHMARK_MATERIALIZED_ENTRIES,
         logicalEntries: CONTENT_BENCHMARK_LOGICAL_ENTRIES,
-        materializationCalls: CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS + 1,
+        materializationCalls: CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS * 2,
         materializedEntries: CONTENT_BENCHMARK_MATERIALIZED_ENTRIES,
-        revisionCount: CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS,
+        revisionCount: CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS * 2,
       },
     });
     expect(execution.counters.allocations).toBe(execution.counters.nodesVisited);

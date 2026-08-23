@@ -216,6 +216,19 @@ describe("SyTUI content surfaces", () => {
     expect(second.children[2]?.key).toBe("markdown-block:2:paragraph");
   });
 
+  it("reuses completed Markdown block elements across append-only revisions", () => {
+    const controller = new MarkdownController();
+    const first = Markdown({ controller, source: "# title\n\nbody\n" });
+    const stableChildren = [...first.children];
+
+    const second = Markdown({ controller, source: "# title\n\nbody\nnext" });
+
+    for (const [index, child] of stableChildren.entries()) {
+      expect(second.children[index]).toBe(child);
+    }
+    expect(second.children[2]?.key).toBe("markdown-block:2:paragraph");
+  });
+
   it("keeps repeated stable chunk revisions idempotent after the retained prefix grows", () => {
     const controller = new MarkdownController();
     const chunks: string[] = ["start\n"];

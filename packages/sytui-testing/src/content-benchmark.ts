@@ -61,6 +61,10 @@ export interface ContentBenchmarkMetrics {
   readonly transcriptMaterializationCalls: number;
   /** Largest window returned by the public TranscriptController. */
   readonly transcriptControllerMaterializedEntries: number;
+  /** Transcript frames rendered after both append and keyed update revisions. */
+  readonly transcriptRenderedRevisions: number;
+  /** Rendered transcript revisions whose public frame changed from the prior revision. */
+  readonly transcriptChangedRevisions: number;
   readonly transcriptRevisions: number;
 }
 
@@ -109,7 +113,9 @@ export function runPublicContentBenchmark(nowMicros: () => number): ContentBench
     queuePeak: 0,
     renderPasses: markdownSummary.renderPasses + transcript.passes,
     transcriptControllerMaterializedEntries: transcript.controllerMaterializedEntries,
+    transcriptChangedRevisions: transcript.changedRevisions,
     transcriptMaterializationCalls: transcript.materializationCalls,
+    transcriptRenderedRevisions: transcript.renderedRevisions,
     transcriptRevisions: transcript.revisions,
   });
   const correctness = contentCorrectness(markdown, transcript, metrics);
@@ -221,12 +227,14 @@ function runMarkdownBenchmark(
 
 interface TranscriptBenchmarkExecution {
   readonly bytes: number;
+  readonly changedRevisions: number;
   readonly controllerMaterializedEntries: number;
   readonly entries: readonly TranscriptEntry[];
   readonly logicalEntries: number;
   readonly materializationCalls: number;
   readonly materializedEntries: number;
   readonly passes: number;
+  readonly renderedRevisions: number;
   readonly revisions: number;
   readonly value: RenderedElement;
 }
@@ -352,8 +360,10 @@ function contentCorrectness(
       logicalEntries: transcript.logicalEntries,
       materializedEntries: transcript.materializedEntries,
       controllerMaterializedEntries: transcript.controllerMaterializedEntries,
+      changedRevisions: transcript.changedRevisions,
       materializationCalls: transcript.materializationCalls,
       revisionCount: transcript.revisions,
+      renderedRevisions: transcript.renderedRevisions,
       tailId: String(transcript.entries.at(-1)?.id ?? ""),
     },
   };
@@ -369,14 +379,12 @@ function runTranscriptBenchmark(
   let value: RenderedElement | undefined;
   let passes = 0;
   let materializationCalls = 0;
-  for (let offset = 0; offset < entries.length; offset += transcriptRevisionSize) {
-    const batch = entries.slice(offset, offset + transcriptRevisionSize);
-    const appendStarted = nowMicros();
-    const appended = controller.append(batch);
-    phases.admission += elapsedMicros(nowMicros, appendStarted);
-    if (!appended.ok) {
-      throw new ContentBenchmarkFailure(`transcript append returned ${appended.error.code}`);
-    }
+  let renderedRevisions = 0;
+  let changedRevisions = 0;
+  let previousFrameHash: string | undefined;
+  let materializedEntries = 0;
+
+  const renderRevision = (): void => {
     const element = Transcript({
       controller,
       label: "stream transcript",
@@ -394,36 +402,70 @@ function runTranscriptBenchmark(
     }
     value = renderMarkdown(element, nowMicros, phases);
     passes += 1;
+    renderedRevisions += 1;
+    materializedEntries = transcriptElementEntryCount(element);
+    const frameHash = value.cellFrame.frameHash;
+    if (previousFrameHash !== undefined && previousFrameHash !== frameHash) {
+      changedRevisions += 1;
+    }
+    previousFrameHash = frameHash;
+  };
+
+  for (
+    let offset = 0, revision = 0;
+    offset < entries.length;
+    offset += transcriptRevisionSize, revision += 1
+  ) {
+    const batch = entries.slice(offset, offset + transcriptRevisionSize);
+    const appendStarted = nowMicros();
+    const appended = controller.append(batch);
+    phases.admission += elapsedMicros(nowMicros, appendStarted);
+    if (!appended.ok) {
+      throw new ContentBenchmarkFailure(`transcript append returned ${appended.error.code}`);
+    }
+    renderRevision();
+
+    const firstVisible = controller.snapshot.entries.at(-CONTENT_BENCHMARK_MATERIALIZED_ENTRIES);
+    if (firstVisible === undefined) {
+      throw new ContentBenchmarkFailure("transcript append had no visible window");
+    }
+    const updated = controller.update(firstVisible.id, {
+      content: transcriptRevisionContent(firstVisible, revision),
+    });
+    if (!updated.ok) {
+      throw new ContentBenchmarkFailure(`transcript update returned ${updated.error.code}`);
+    }
+    renderRevision();
   }
   if (value === undefined) throw new ContentBenchmarkFailure("transcript had no revisions");
   const snapshot = controller.snapshot;
   if (snapshot.entries.length !== entries.length) {
     throw new ContentBenchmarkFailure("transcript append path did not retain every logical entry");
   }
-  const finalElement = Transcript({
-    controller,
-    label: "stream transcript",
-    maxMaterialized: CONTENT_BENCHMARK_MATERIALIZED_ENTRIES,
-  });
-  const finalWindow = controller.materialize(CONTENT_BENCHMARK_MATERIALIZED_ENTRIES);
-  materializationCalls += 1;
-  const materializedEntries = transcriptElementEntryCount(finalElement);
-  if (materializedEntries !== finalWindow.entries.length) {
+  if (changedRevisions < CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS) {
     throw new ContentBenchmarkFailure(
-      "final Transcript surface materialization disagreed with its public controller window",
+      "Transcript keyed updates did not change their rendered public frame",
     );
   }
   return Object.freeze({
     bytes: snapshot.bytes,
-    controllerMaterializedEntries: finalWindow.entries.length,
+    changedRevisions,
+    controllerMaterializedEntries: materializedEntries,
     entries,
     logicalEntries: snapshot.entries.length,
     materializationCalls,
     materializedEntries,
     passes,
+    renderedRevisions,
     revisions: Number(snapshot.revision),
     value,
   });
+}
+
+function transcriptRevisionContent(entry: TranscriptEntry, revision: number): string {
+  const marker = ` revision ${String(revision).padStart(2, "0")}`;
+  if (entry.content.length <= marker.length) return marker.slice(0, entry.content.length);
+  return `${entry.content.slice(0, entry.content.length - marker.length)}${marker}`;
 }
 
 interface MarkdownStreamExecution {

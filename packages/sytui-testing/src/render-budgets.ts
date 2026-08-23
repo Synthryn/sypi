@@ -78,6 +78,8 @@ export interface RenderBudgetMetrics {
   readonly markdownParsedCharacters?: number;
   readonly transcriptMaterializationCalls?: number;
   readonly transcriptControllerMaterializedEntries?: number;
+  readonly transcriptRenderedRevisions?: number;
+  readonly transcriptChangedRevisions?: number;
   readonly transcriptRevisions?: number;
 }
 

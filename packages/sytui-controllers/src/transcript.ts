@@ -143,11 +143,20 @@ export class TranscriptController extends ControllerBase<TranscriptSnapshot> {
       }
       const next = this.snapshot.entries.concat(normalizedCandidates);
       const nextBytes = this.#bytes + candidateSizes.reduce((total, size) => total + size, 0);
+      const candidateSizeByKey = new Map<string, number>();
+      normalizedCandidates.forEach((candidate, index) => {
+        const size = candidateSizes[index];
+        if (size !== undefined) candidateSizeByKey.set(keyOf(candidate.id), size);
+      });
       const retained = retainWithinBounds(
         next,
         nextBytes,
         this.snapshot.maxEntries,
         this.snapshot.maxBytes,
+        (candidate) =>
+          candidateSizeByKey.get(keyOf(candidate.id)) ??
+          this.#entrySizes.get(keyOf(candidate.id)) ??
+          entryByteLength(candidate),
       );
       const trimmed = this.snapshot.trimmed + retained.trimmed;
       if (retained.trimmed === 0) {
@@ -240,6 +249,10 @@ export class TranscriptController extends ControllerBase<TranscriptSnapshot> {
         this.snapshot.maxEntries,
         this.snapshot.maxBytes,
         key,
+        (candidate) =>
+          keyOf(candidate.id) === key
+            ? updatedSize
+            : (this.#entrySizes.get(keyOf(candidate.id)) ?? entryByteLength(candidate)),
       );
       const trimmed = this.snapshot.trimmed + retained.trimmed;
       if (retained.trimmed === 0) {
@@ -379,7 +392,7 @@ export class TranscriptController extends ControllerBase<TranscriptSnapshot> {
       Object.freeze({
         ...this.snapshot,
         revision: this.nextRevision(),
-        entries: entries === this.snapshot.entries ? entries : Object.freeze([...entries]),
+        entries: entries === this.snapshot.entries ? entries : Object.freeze(entries),
         followTail,
         bytes,
         trimmed,
@@ -473,6 +486,7 @@ function retainWithinBounds(
   bytes: number,
   maxEntries: number,
   maxBytes: number,
+  sizeOf: (entry: TranscriptEntry) => number = entryByteLength,
 ): RetainedEntries {
   let start = 0;
   let retainedBytes = bytes;
@@ -481,7 +495,7 @@ function retainWithinBounds(
     (entries.length - start > maxEntries || retainedBytes > maxBytes)
   ) {
     const removed = entries[start];
-    if (removed !== undefined) retainedBytes -= entryByteLength(removed);
+    if (removed !== undefined) retainedBytes -= sizeOf(removed);
     start += 1;
   }
   return {
@@ -501,6 +515,7 @@ function retainWithinBoundsPreservingKey(
   maxEntries: number,
   maxBytes: number,
   preservedKey: string,
+  sizeOf: (entry: TranscriptEntry) => number = entryByteLength,
 ): RetainedEntries {
   const retained = entries.slice();
   let retainedBytes = bytes;
@@ -510,7 +525,7 @@ function retainWithinBoundsPreservingKey(
     if (candidateIndex < 0) break;
     const candidate = retained[candidateIndex];
     if (candidate === undefined) break;
-    retainedBytes -= entryByteLength(candidate);
+    retainedBytes -= sizeOf(candidate);
     retained.splice(candidateIndex, 1);
     removed += 1;
   }

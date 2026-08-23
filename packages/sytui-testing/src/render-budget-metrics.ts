@@ -27,6 +27,8 @@ export function addRenderMetrics(
     markdownParsedCharacters?: number;
     transcriptMaterializationCalls?: number;
     transcriptControllerMaterializedEntries?: number;
+    transcriptRenderedRevisions?: number;
+    transcriptChangedRevisions?: number;
     transcriptRevisions?: number;
   } = {
     frameCells: Math.min(Number.MAX_SAFE_INTEGER, target.frameCells + source.frameCells),
@@ -88,6 +90,14 @@ export function addRenderMetrics(
     target.transcriptControllerMaterializedEntries,
     source.transcriptControllerMaterializedEntries,
   );
+  merged.transcriptRenderedRevisions = sumOptional(
+    target.transcriptRenderedRevisions,
+    source.transcriptRenderedRevisions,
+  );
+  merged.transcriptChangedRevisions = sumOptional(
+    target.transcriptChangedRevisions,
+    source.transcriptChangedRevisions,
+  );
   merged.transcriptRevisions = sumOptional(target.transcriptRevisions, source.transcriptRevisions);
   return Object.freeze(merged);
 }
@@ -131,6 +141,12 @@ export function metricsJson(metrics: RenderBudgetMetrics | null): JsonValue {
   }
   if (metrics.transcriptControllerMaterializedEntries !== undefined) {
     value.transcriptControllerMaterializedEntries = metrics.transcriptControllerMaterializedEntries;
+  }
+  if (metrics.transcriptRenderedRevisions !== undefined) {
+    value.transcriptRenderedRevisions = metrics.transcriptRenderedRevisions;
+  }
+  if (metrics.transcriptChangedRevisions !== undefined) {
+    value.transcriptChangedRevisions = metrics.transcriptChangedRevisions;
   }
   if (metrics.transcriptRevisions !== undefined) {
     value.transcriptRevisions = metrics.transcriptRevisions;

@@ -39,6 +39,14 @@ export type {
   MarkdownControllerSnapshot,
 } from "./markdown-stream.ts";
 
+/**
+ * Completed stream blocks are immutable, so their element trees can be
+ * retained across append-only revisions. The weak key keeps this cache
+ * bounded by the controller's retained block graph and avoids keeping direct
+ * source revisions alive after their element is released.
+ */
+const renderedMarkdownBlocks = new WeakMap<object, UIElement>();
+
 export interface MarkdownProps extends UICommonProps {
   /** Complete text for a replacement revision, or a growing prefix for a stream. */
   readonly source?: string;
@@ -161,7 +169,7 @@ export const Markdown = (props: MarkdownProps): UIElement => {
   const content =
     blocks.length === 0
       ? [Text({ text: boundedText(emptyLabel), tone: "muted" })]
-      : blocks.map(renderBlock);
+      : blocks.map((block, index) => renderCachedBlock(block, index));
   return NativeView(
     cleanProps({
       ...rest,
@@ -188,6 +196,14 @@ export const Markdown = (props: MarkdownProps): UIElement => {
     }),
   );
 };
+
+function renderCachedBlock(block: MarkdownBlock, index: number): UIElement {
+  const cached = renderedMarkdownBlocks.get(block);
+  if (cached !== undefined) return cached;
+  const rendered = renderBlock(block, index);
+  renderedMarkdownBlocks.set(block, rendered);
+  return rendered;
+}
 
 function updateController(
   controller: MarkdownController,
