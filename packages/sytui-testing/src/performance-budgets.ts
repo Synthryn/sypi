@@ -7,6 +7,7 @@ import { Markdown, MarkdownController } from "@sytui/ui";
 
 import {
   NamedPerformanceFailure,
+  MAX_NAMED_PERFORMANCE_METRIC,
   namedPerformanceGateBlockReason,
   hasMeasuredNamedPerformanceMetric,
   resolveNamedPerformanceRequiredMetrics,
@@ -196,7 +197,11 @@ export function peakQueueFromWriterSnapshots(
       throw new NamedPerformanceFailure("named performance writer snapshot must be a plain object");
     }
     const queuedTransactions = snapshot.queuedTransactions;
-    if (!Number.isSafeInteger(queuedTransactions) || queuedTransactions < 0) {
+    if (
+      !Number.isSafeInteger(queuedTransactions) ||
+      queuedTransactions < 0 ||
+      queuedTransactions > MAX_NAMED_PERFORMANCE_METRIC
+    ) {
       throw new NamedPerformanceFailure(
         "named performance writer snapshot has an invalid queue depth",
       );

@@ -31,7 +31,9 @@ import {
 } from "../src/performance-budgets.ts";
 import {
   hashNamedPerformanceInputs,
+  MAX_NAMED_PERFORMANCE_METRIC,
   namedPerformanceArtifactHash,
+  resolveNamedPerformanceRequiredMetrics,
 } from "../src/performance-budgets-gate.ts";
 import { runIdle } from "../src/performance-budgets-workloads.ts";
 
@@ -126,6 +128,18 @@ function injectedSnapshotRunner(
       };
     }
     throw new Error(`unexpected injected workload ${workloadId}`);
+  };
+}
+
+function invalidIdleMetricRunner(): NamedPerformanceExecution {
+  return {
+    correctness: { workloadId: "idle" },
+    metrics: {
+      bytes: 0,
+      idleFrames: MAX_NAMED_PERFORMANCE_METRIC + 1,
+      operations: 1,
+    },
+    variant: "invalid-counter",
   };
 }
 
@@ -444,6 +458,32 @@ describe("named TypeScript performance measurements", () => {
       "scheduler snapshots need one through",
     );
     expect(() => peakQueueFromWriterSnapshots([])).toThrow("writer snapshots need one through");
+  });
+
+  it("keeps release-required queue and idle metrics when overrides try to clear them", () => {
+    const required = resolveNamedPerformanceRequiredMetrics({
+      enforceThresholds: true,
+      requiredMetricsByWorkload: { idle: [], "partial-writer": [] },
+      requiredWorkloads: ["idle", "partial-writer"],
+    });
+
+    expect(required).toEqual({
+      idle: ["idleFrames"],
+      "partial-writer": ["queuePeak"],
+    });
+  });
+
+  it("rejects unbounded required counters instead of accepting fabricated peaks", async () => {
+    await expect(
+      runNamedPerformanceBenchmarks({
+        requiredWorkloads: ["idle"],
+        runner: invalidIdleMetricRunner,
+        sampleResources: false,
+        samples: 1,
+        warmup: 0,
+        workloads: ["idle"],
+      }),
+    ).rejects.toThrow("runner returned an invalid idleFrames");
   });
 
   it("does not treat unequal default-clock timings as correctness changes", async () => {

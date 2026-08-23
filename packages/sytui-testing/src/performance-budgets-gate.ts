@@ -20,6 +20,9 @@ import {
 
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 
+/** Required counters are observations, not an unbounded replay channel. */
+export const MAX_NAMED_PERFORMANCE_METRIC = 65_536;
+
 /**
  * Dedicated performance admission remains closed until a configuration-
  * independent control-plane trust root is provisioned. A manifest can
@@ -100,9 +103,13 @@ export function hasMeasuredNamedPerformanceMetric(
   metrics: NamedPerformanceMetrics,
   metric: NamedPerformanceMetricName,
 ): boolean {
-  return metric === "queuePeak"
-    ? metrics.queuePeak !== undefined
-    : metrics.idleFrames !== undefined;
+  const value = metric === "queuePeak" ? metrics.queuePeak : metrics.idleFrames;
+  return (
+    value !== undefined &&
+    Number.isSafeInteger(value) &&
+    value >= 0 &&
+    value <= MAX_NAMED_PERFORMANCE_METRIC
+  );
 }
 
 export function validateNamedPerformanceMetrics(metrics: NamedPerformanceMetrics): void {
@@ -117,6 +124,13 @@ export function validateNamedPerformanceMetrics(metrics: NamedPerformanceMetrics
   }
   for (const [name, value] of Object.entries(metrics)) {
     if (value !== undefined && (!Number.isSafeInteger(value) || value < 0)) {
+      throw new Error(`runner returned an invalid ${name}`);
+    }
+    if (
+      value !== undefined &&
+      (name === "queuePeak" || name === "idleFrames") &&
+      value > MAX_NAMED_PERFORMANCE_METRIC
+    ) {
       throw new Error(`runner returned an invalid ${name}`);
     }
   }
@@ -149,7 +163,10 @@ export function resolveNamedPerformanceRequiredMetrics(
     );
     return Object.freeze(
       Object.fromEntries(
-        (requiredWorkloads ?? []).map((workload) => [workload, requiredMetrics]),
+        (requiredWorkloads ?? []).map((workload) => [
+          workload,
+          requiredReleaseMetrics(options, workload, requiredMetrics),
+        ]),
       ) as Partial<Record<NamedPerformanceWorkload, readonly NamedPerformanceMetricName[]>>,
     );
   }
@@ -164,9 +181,25 @@ export function resolveNamedPerformanceRequiredMetrics(
   const normalized = normalizeNamedPerformanceRequiredMetricsByWorkload(source, requiredWorkloads);
   return Object.freeze(
     Object.fromEntries(
-      requiredWorkloads.map((workload) => [workload, normalized[workload] ?? Object.freeze([])]),
+      requiredWorkloads.map((workload) => [
+        workload,
+        requiredReleaseMetrics(options, workload, normalized[workload] ?? Object.freeze([])),
+      ]),
     ) as Partial<Record<NamedPerformanceWorkload, readonly NamedPerformanceMetricName[]>>,
   );
+}
+
+function requiredReleaseMetrics(
+  options: NamedPerformanceOptions,
+  workload: NamedPerformanceWorkload,
+  configured: readonly NamedPerformanceMetricName[],
+): readonly NamedPerformanceMetricName[] {
+  if (options.enforceThresholds !== true) return configured;
+  const required = NAMED_PERFORMANCE_REQUIRED_METRICS_BY_WORKLOAD[workload] ?? [];
+  const merged = [...required, ...configured].filter(
+    (metric, index, metrics) => metrics.indexOf(metric) === index,
+  );
+  return normalizeMetricList(merged, true);
 }
 
 export function normalizeNamedPerformanceRequiredMetricsByWorkload(
