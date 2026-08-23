@@ -438,13 +438,30 @@ function matchesUtilityVariants(
   // State and condition predicates determine whether capability requirements
   // are applicable. Do not report an unavailable feature for an inactive
   // fallback utility.
+  if (!matchesUtilityPredicates(prefixes, state, capabilities, conditions)) return false;
+
+  return requireUtilityCapabilities(prefixes, capabilities);
+}
+
+function matchesUtilityPredicates(
+  prefixes: readonly string[],
+  state: StyleState,
+  capabilities: StyleCapabilities,
+  conditions: ReadonlySet<string>,
+): boolean {
   for (const prefix of prefixes) {
     const stateKey = stateVariantKey(prefix);
     if (stateKey !== undefined && !state[stateKey]) return false;
     if (prefix === "reduced-motion" && !capabilities.reducedMotion) return false;
     if (prefix.startsWith("@") && !conditions.has(prefix.slice(1))) return false;
   }
+  return true;
+}
 
+function requireUtilityCapabilities(
+  prefixes: readonly string[],
+  capabilities: StyleCapabilities,
+): boolean {
   let unavailableCapability: string | undefined;
   for (const prefix of prefixes) {
     if (

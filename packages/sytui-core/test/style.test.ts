@@ -379,6 +379,25 @@ describe("SyTUI StyleIR and utility compiler", () => {
     });
   });
 
+  it("short-circuits every capability requirement after an inactive state predicate", () => {
+    const inactive = compileStyle({
+      utilities: "focus:mouse:ansi256:bg-surface",
+      state: { focus: false },
+      capabilities: { colorDepth: "ansi16", mouse: false },
+    });
+    const active = compileStyle({
+      utilities: "focus:mouse:ansi256:bg-surface",
+      state: { focus: true },
+      capabilities: { colorDepth: "ansi16", mouse: false },
+    });
+
+    expect(inactive).toMatchObject({ ok: true });
+    expect(active).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_REQUIRED_FEATURE_UNAVAILABLE" },
+    });
+  });
+
   it("keeps an explicit monochrome environment ahead of conflicting capabilities", () => {
     const compilation = requireCompilation(
       compileStyle({
