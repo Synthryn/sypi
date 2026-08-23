@@ -1398,6 +1398,40 @@ describe("SyTUI scene render pipeline", () => {
     },
   );
 
+  it.each([
+    ["\r\n", 2],
+    ["\r", 1],
+    ["\u0085", 1],
+    ["\u2028", 1],
+    ["\u2029", 1],
+    ["\u000b", 1],
+    ["\u000c", 1],
+  ] as const)("keeps single-line %j source offsets aligned", (lineBreak, length) => {
+    const value = `a${lineBreak}b`;
+    const result = requireResult(
+      renderScene(withInput(value), {
+        focusedNodeId: "14",
+        inputSelection: {
+          cursor: 1 + length,
+          selectionEnd: 1 + length,
+          selectionStart: 1,
+        },
+        viewport: { columns: 20, rows: 2 },
+      }),
+    );
+    const source = sourceSpans(result);
+    expect(source.map((span) => span.text).join("")).toBe("a b");
+    expect(source.find((span) => span.text === " ")).toMatchObject({
+      sourceEnd: 1 + length,
+      sourceStart: 1,
+    });
+    const selected = source.find((span) => span.text === " ");
+    expect(result.frame.styles.find((style) => style.id === selected?.styleId)).toMatchObject({
+      background: "blue",
+    });
+    expect(result.frame.cursor).toMatchObject({ column: 2, row: 0, visible: true });
+  });
+
   it("rejects an input selection outside the value instead of silently moving the caret", () => {
     const result = renderScene(withInput("abc"), {
       focusedNodeId: "14",

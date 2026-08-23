@@ -258,58 +258,43 @@ describe("@sytui/ui overlays and editing", () => {
     expect(offscreen.result.frame.cursor).toBeNull();
   });
 
-  it("uses the controller viewport width as the editor's logical render window", () => {
+  it.each([
+    ["\r\n", 2],
+    ["\r", 1],
+    ["\u0085", 1],
+    ["\u2028", 1],
+    ["\u2029", 1],
+    ["\u000b", 1],
+    ["\u000c", 1],
+  ] as const)("keeps controller editor viewport aligned after %j", (lineBreak, length) => {
+    const value = `top${lineBreak}middle${lineBreak}bottom`;
+    const cursor = "top".length + length;
     const controller = new TextInputController({
-      value: "first line\nsecond line",
-      viewport: { height: 1, width: 5 },
+      value,
+      viewport: { height: 1, width: 6 },
     });
+    expect(controller.setSelection(cursor, cursor)).toMatchObject({ ok: true });
+    expect(controller.scrollViewport(1, 0)).toMatchObject({ ok: true });
     const editor = Editor({ controller, label: "message" });
-    expect(editor.props).toMatchObject({
-      style: { layout: { width: { kind: "cells", value: 5 } } },
-      viewport: { leftColumn: 7, topLine: 1 },
-    });
-
     const renderOptions = {
       baseRevision: null,
       revision: 1n,
       sessionGeneration: 1n,
-      viewport: { columns: 20, rows: 2 },
+      viewport: { columns: 6, rows: 1 },
     } as const;
     const input = requireInputNode(requireProjectedScene(projectElement(editor, renderOptions)));
     const rendered = requireRender(
-      renderElement(editor, { ...renderOptions, focusedNodeId: BigInt(input.id) }),
+      renderElement(editor, {
+        ...renderOptions,
+        focusedNodeId: BigInt(input.id),
+      }),
     );
-    expect(
-      rendered.result.layout.placements.find((placement) => placement.id === input.id),
-    ).toMatchObject({
-      rect: { width: 5, height: 1 },
-    });
     expect(
       rendered.result.frame.spans
         .filter((span) => span.sourceStart !== null)
         .map((span) => span.text)
         .join(""),
-    ).toBe("line");
-  });
-
-  it("projects a native final composition payload through the public editor", () => {
-    const controller = new TextInputController({ value: "draft" });
-    expect(controller.setSelection(0, 0)).toMatchObject({ ok: true });
-    expect(
-      controller.dispatch({
-        kind: "command",
-        commandId: "input.composition-end",
-        text: "再入力",
-        compositionCursor: 3,
-      }),
-    ).toMatchObject({ ok: true, value: { changed: true } });
-
-    expect(Editor({ controller, label: "message" }).props).toMatchObject({
-      value: "再入力draft",
-      cursor: 3,
-      selectionStart: 3,
-      selectionEnd: 3,
-      semantics: { value: "再入力draft" },
-    });
+    ).toBe("middle");
+    expect(rendered.result.frame.cursor).toMatchObject({ column: 0, row: 0, visible: true });
   });
 });

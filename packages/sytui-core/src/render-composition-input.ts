@@ -4,6 +4,7 @@ import { type CellFrameCursorInput, type CellFrameSpanInput } from "./frame.ts";
 import { type LayoutResult, type LayoutViewport } from "./layout.ts";
 import { renderWrappedText } from "./render-layout.ts";
 import { inputLineBreakLength, inputLineRanges } from "./input-line-break.ts";
+import { createInputDisplayOffsetMap } from "./render-composition-input-offsets.ts";
 import {
   inputLineIndexAt,
   renderExplicitMultilineWindow,
@@ -444,8 +445,9 @@ export function renderInputText(
   }
   const segmented = segmentUnicode({ profile, text: display });
   if (!segmented.ok) return null;
+  const offsets = createInputDisplayOffsetMap(value, display);
   const offset = snapCaretOffset(
-    inputCaretOffset(selection, value.length),
+    offsets.displayOffsetAtSourceOffset(inputCaretOffset(selection, value.length)),
     segmented.value.clusters,
   );
   const window = inputWindow(display, columns, offset, segmented.value.clusters);
@@ -463,8 +465,8 @@ export function renderInputText(
     rendered.value.map((span) =>
       Object.freeze({
         ...span,
-        sourceEnd: span.sourceEnd + window.startOffset,
-        sourceStart: span.sourceStart + window.startOffset,
+        sourceEnd: offsets.sourceOffsetAtDisplayOffset(span.sourceEnd + window.startOffset),
+        sourceStart: offsets.sourceOffsetAtDisplayOffset(span.sourceStart + window.startOffset),
       }),
     ),
   );
