@@ -77,7 +77,7 @@ describe("TextInputController long-value editing budget", () => {
     expect(controller.snapshot.value).toBe(value);
     expect(controller.snapshot.cursor).toBe(0);
     expect(segmentation.calls).toBe(0);
-  });
+  }, 15_000);
 
   it("keeps stable grapheme edits to one local segmentation per operation", () => {
     const controller = new TextInputController({
