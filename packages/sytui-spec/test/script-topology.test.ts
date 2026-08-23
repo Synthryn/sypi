@@ -462,7 +462,7 @@ describe("SyTUI script topology", () => {
       "npm --prefix packages/sytui-spec run artifacts:check",
     );
     expect(rootScripts["sytui:example:check"]).toBe(
-      'npm_config_cache="${TMPDIR:-/tmp}/sytui-npm-cache" npm --prefix examples/sytui-third-party run sytui:check && npm_config_cache="${TMPDIR:-/tmp}/sytui-second-consumer-npm-cache" npm --prefix examples/sytui-second-consumer run sytui:check && npm_config_cache="${TMPDIR:-/tmp}/sytui-independent-conformance-npm-cache" npm --prefix examples/sytui-independent-conformance run sytui:check',
+      'npm_config_cache="${TMPDIR:-/tmp}/sytui-npm-cache" npm --prefix examples/sytui-third-party run sytui:check && npm_config_cache="${TMPDIR:-/tmp}/sytui-second-consumer-npm-cache" npm --prefix examples/sytui-second-consumer run sytui:check && npm_config_cache="${TMPDIR:-/tmp}/sytui-independent-conformance-npm-cache" npm --prefix examples/sytui-independent-conformance run sytui:check && npm_config_cache="${TMPDIR:-/tmp}/sytui-showcase-npm-cache" npm --prefix examples/sytui-showcase run sytui:check',
     );
     expect(rootScripts["sytui:test"]).toBe("node scripts/sytui/ticket-runner.mjs test");
     expect(rootScripts["typecheck:sytui"]).toBe("npm run sytui:typecheck");
