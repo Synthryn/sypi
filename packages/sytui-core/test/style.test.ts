@@ -246,6 +246,35 @@ describe("SyTUI StyleIR and utility compiler", () => {
     });
   });
 
+  it("validates conditional utility bodies before an unmatched variant can skip them", () => {
+    const unknownLaterToken = compileStyle({
+      utilities: "row focus:not-a-utility",
+      state: { focus: false },
+    });
+    const unknownThemeToken = compileStyle({
+      utilities: "selected:bg-not-declared",
+      state: { selected: false },
+    });
+    const unknownAliasExpansion = compileStyle({
+      theme: { ...DARK_THEME, utilityAliases: { card: "bg-not-declared" } },
+      utilities: "focus:card",
+      state: { focus: false },
+    });
+
+    expect(unknownLaterToken).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" },
+    });
+    expect(unknownThemeToken).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" },
+    });
+    expect(unknownAliasExpansion).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" },
+    });
+  });
+
   it("keeps the compiler cache bounded and reusable", () => {
     const compiler = new StyleCompiler({ maxCacheEntries: 2 });
     const first = compiler.compile({ utilities: "p-1" });

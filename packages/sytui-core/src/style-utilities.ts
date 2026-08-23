@@ -227,6 +227,7 @@ export function applyUtility(
   theme: ResolvedTheme,
 ): void {
   const parsed = splitUtility(token);
+  validateUtility(parsed.utility, theme);
   if (!matchesUtilityVariants(parsed.prefixes, state, capabilities, conditions)) return;
   const utility = parsed.utility;
   if (applyLayoutUtility(target, utility)) return;
@@ -251,29 +252,95 @@ export function applyUtility(
   }
   const foreground = utilityValue(utility, "fg");
   if (foreground !== undefined) {
-    if (theme.tokens[foreground] === undefined && theme.tokenAliases[foreground] === undefined) {
-      invalid("a declared theme color token", foreground);
-    }
     target.paint.foreground = foreground;
     return;
   }
   const background = utilityValue(utility, "bg");
   if (background !== undefined) {
-    if (theme.tokens[background] === undefined && theme.tokenAliases[background] === undefined) {
-      invalid("a declared theme color token", background);
-    }
     target.paint.background = background;
     return;
   }
   const border = utilityValue(utility, "border");
   if (border !== undefined) {
-    if (theme.tokens[border] === undefined && theme.tokenAliases[border] === undefined) {
-      invalid("a declared theme color token", border);
-    }
     target.paint.border = border;
     return;
   }
   invalid("a recognized SyTUI utility", utility);
+}
+
+/** Validate the utility body before state predicates can skip its application. */
+function validateUtility(utility: string, theme: ResolvedTheme): void {
+  if (utility === "row" || utility === "col" || utility === "grow") return;
+  const gap = utilityValue(utility, "gap");
+  if (gap !== undefined) {
+    boundedUtilityNumber(gap, "gap");
+    return;
+  }
+  const padding = utilityValue(utility, "p");
+  if (padding !== undefined) {
+    boundedUtilityNumber(padding, "padding");
+    return;
+  }
+  const width = utilityValue(utility, "w");
+  if (width !== undefined) {
+    boundedUtilityNumber(width, "width");
+    return;
+  }
+  const height = utilityValue(utility, "h");
+  if (height !== undefined) {
+    boundedUtilityNumber(height, "height");
+    return;
+  }
+  const minimumWidth = utilityValue(utility, "min-w");
+  if (minimumWidth !== undefined) {
+    boundedUtilityNumber(minimumWidth, "minimum width");
+    return;
+  }
+  const minimumHeight = utilityValue(utility, "min-h");
+  if (minimumHeight !== undefined) {
+    boundedUtilityNumber(minimumHeight, "minimum height");
+    return;
+  }
+  const overflow = utilityValue(utility, "overflow");
+  if (overflow !== undefined) {
+    if (overflow !== "clip" && overflow !== "scroll" && overflow !== "visible") {
+      invalid("clip, scroll, or visible overflow", overflow);
+    }
+    return;
+  }
+  if (
+    utility === "bold" ||
+    utility === "dim" ||
+    utility === "inverse" ||
+    utility === "italic" ||
+    utility === "underline" ||
+    utility === "truncate" ||
+    utility === "disabled"
+  ) {
+    return;
+  }
+  const foreground = utilityValue(utility, "fg");
+  if (foreground !== undefined) {
+    validateThemeColorToken(theme, foreground);
+    return;
+  }
+  const background = utilityValue(utility, "bg");
+  if (background !== undefined) {
+    validateThemeColorToken(theme, background);
+    return;
+  }
+  const border = utilityValue(utility, "border");
+  if (border !== undefined) {
+    validateThemeColorToken(theme, border);
+    return;
+  }
+  invalid("a recognized SyTUI utility", utility);
+}
+
+function validateThemeColorToken(theme: ResolvedTheme, token: string): void {
+  if (theme.tokens[token] === undefined && theme.tokenAliases[token] === undefined) {
+    invalid("a declared theme color token", token);
+  }
 }
 
 function applyLayoutUtility(target: MutableStyle, utility: string): boolean {
@@ -338,10 +405,11 @@ function matchesUtilityVariants(
   capabilities: StyleCapabilities,
   conditions: ReadonlySet<string>,
 ): boolean {
+  let matches = true;
   for (const prefix of prefixes) {
     const stateKey = stateVariantKey(prefix);
     if (stateKey !== undefined) {
-      if (!state[stateKey]) return false;
+      if (!state[stateKey]) matches = false;
       continue;
     }
     if (
@@ -360,16 +428,16 @@ function matchesUtilityVariants(
       continue;
     }
     if (prefix === "reduced-motion") {
-      if (!capabilities.reducedMotion) return false;
+      if (!capabilities.reducedMotion) matches = false;
       continue;
     }
     if (prefix.startsWith("@")) {
-      if (!conditions.has(prefix.slice(1))) return false;
+      if (!conditions.has(prefix.slice(1))) matches = false;
       continue;
     }
     invalid("a recognized utility variant", prefix);
   }
-  return true;
+  return matches;
 }
 
 function stateVariantKey(prefix: string): keyof StyleState | undefined {

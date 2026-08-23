@@ -1,6 +1,21 @@
 import { describe, expect, it } from "vitest";
+import { defineTheme } from "@sytui/core";
 
-import { Text, type StyleClassName, type StyleUtilityToken } from "../src/index.ts";
+import {
+  Text,
+  type StyleClassName,
+  type StyleClassNameForTheme,
+  type StyleUtilityToken,
+} from "../src/index.ts";
+
+const literalTheme = defineTheme({
+  id: "literal-theme",
+  mode: "dark",
+  colorDepth: "truecolor",
+  tokens: { surface: "surface", brand: "brand" },
+  utilityAliases: { card: "bg-brand" },
+  glyphs: {},
+});
 
 describe("JSX style authoring types", () => {
   it("accepts bounded utility lists used by the starter", () => {
@@ -22,5 +37,15 @@ describe("JSX style authoring types", () => {
 
     expect(misspelledUtility).toBe("roow");
     expect(misspelledToken).toBe("fg-acccent");
+  });
+
+  it("can opt a component library into literal theme utility aliases", () => {
+    const className: StyleClassNameForTheme<typeof literalTheme> = "focus:card bg-brand";
+
+    // @ts-expect-error An alias outside the literal theme must not enter the opted-in contract.
+    const misspelledAlias: StyleClassNameForTheme<typeof literalTheme> = "crad";
+
+    expect(className).toBe("focus:card bg-brand");
+    expect(misspelledAlias).toBe("crad");
   });
 });

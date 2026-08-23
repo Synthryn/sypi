@@ -5,6 +5,7 @@ import {
   Text,
   compileUIStyle,
   createElement,
+  cx,
   jsx,
   projectElement,
   renderElement,
@@ -218,6 +219,37 @@ describe("JSX style authoring integration", () => {
       code: "style-unknown-utility",
       path: "className",
       received: "not-a-utility",
+    });
+  });
+
+  it("validates later conditional tokens and prefixed theme aliases before scene admission", () => {
+    const unknownConditional = jsx(Text, {
+      id: "conditional-unknown",
+      text: "bad",
+      className: "row focus:not-a-utility",
+    });
+    expect(projectElement(unknownConditional, baseOptions)).toMatchObject({
+      ok: false,
+      error: { received: [expect.stringContaining("not-a-utility")] },
+    });
+
+    const theme: StyleTheme = {
+      ...DARK_THEME,
+      id: "jsx-prefixed-alias-theme",
+      tokens: { ...DARK_THEME.tokens, brand: "cyan" },
+      utilityAliases: { card: "bg-brand border-brand" },
+    };
+    const compiled = compileUIStyle(
+      { conditions: ["compact"] },
+      createStyleCompiler({ theme }),
+      { colorDepth: "ansi256", mouse: true },
+      { focus: true, focusWithin: false, selected: false, active: false, disabled: false },
+      cx("focus:ansi256:mouse:@compact:card", "bold"),
+    );
+
+    expect(compiled).toMatchObject({
+      layout: { direction: "column" },
+      paint: { background: "cyan", emphasis: ["bold"] },
     });
   });
 });

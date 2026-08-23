@@ -7,6 +7,7 @@ import type {
   StyleEnvironment,
   StyleState,
   StyleUtilityLeaf,
+  StyleTheme,
 } from "@sytui/core";
 
 export type UIKey = string | number | bigint;
@@ -54,6 +55,14 @@ export type StyleUtilityToken<TokenName extends string = UIStyleTokenName> =
   | StyleUtilityLeaf<TokenName>
   | `${StyleUtilityVariantPrefix}:${StyleUtilityLeaf<TokenName>}`;
 
+type StyleUtilityAliasToken<AliasName extends string> =
+  | AliasName
+  | `${StyleUtilityVariantPrefix}:${AliasName}`;
+
+type StyleClassToken<TokenName extends string, AliasName extends string> =
+  | StyleUtilityToken<TokenName>
+  | StyleUtilityAliasToken<AliasName>;
+
 /**
  * A bounded, space-separated Tailwind-like class list for JSX props.
  *
@@ -61,10 +70,24 @@ export type StyleUtilityToken<TokenName extends string = UIStyleTokenName> =
  * generic form lets a component library opt in to its theme's token names.
  * Runtime compilation remains authoritative for aliases and numeric bounds.
  */
-export type StyleClassName<TokenName extends string = UIStyleTokenName> =
-  | StyleUtilityToken<TokenName>
-  | `${StyleUtilityToken<TokenName>} ${string}`
+export type StyleClassName<
+  TokenName extends string = UIStyleTokenName,
+  AliasName extends string = never,
+> =
+  | StyleClassToken<TokenName, AliasName>
+  | `${StyleClassToken<TokenName, AliasName>} ${string}`
   | ComposedClassName;
+
+/**
+ * Class list type derived from a literal theme definition.  Alias names are
+ * optional so the default component props keep misspelling checks without
+ * widening every class list to `string`; the canonical compiler still
+ * validates every token at render time.
+ */
+export type StyleClassNameForTheme<Theme extends StyleTheme> = StyleClassName<
+  keyof Theme["tokens"] & string,
+  keyof NonNullable<Theme["utilityAliases"]> & string
+>;
 
 export type { StyleEnvironment } from "@sytui/core";
 export type { StyleTheme, ThemeGlyph } from "@sytui/core";

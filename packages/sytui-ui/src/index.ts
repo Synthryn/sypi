@@ -59,6 +59,7 @@ import {
   type UIElement,
   type UIKey,
   type StyleClassName,
+  type StyleClassNameForTheme,
   type StyleUtilityToken,
   type UIStyleTokenName,
   type UISemantics,
@@ -636,6 +637,7 @@ export const ResponsiveShell = (props: ResponsiveShellProps): UIElement => {
 /** Public authoring types needed by third-party component libraries. */
 export type {
   StyleClassName,
+  StyleClassNameForTheme,
   StyleUtilityToken,
   UIActionBinding,
   UIChild,
