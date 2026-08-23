@@ -144,6 +144,11 @@ export interface CustomSurfaceSnapshot {
   readonly malformedTextClusters: number;
 }
 
+/** Scene-node IDs are the only lookup key; registration remains app-local. */
+export type CustomSurfaceSnapshotMap =
+  | ReadonlyMap<string, CustomSurfaceSnapshot>
+  | Readonly<Record<string, CustomSurfaceSnapshot>>;
+
 export interface CustomSurface<Slot> {
   readonly protocol: string;
   readonly fallbackText: string;
@@ -185,7 +190,9 @@ export function createCustomSurface<Slot>(
       fallbackText,
       protocol,
       render(slot, renderOptions): ContractResult<CustomSurfaceSnapshot> {
-        if (disposed) return fallbackSnapshot(protocol, options.alt, renderOptions, "disposed");
+        if (disposed) {
+          return fallbackSnapshot(protocol, options.alt, renderOptions, limits, "disposed");
+        }
         try {
           const normalizedOptions = normalizeRenderOptions(renderOptions, limits);
           const context = Object.freeze({
@@ -209,7 +216,7 @@ export function createCustomSurface<Slot>(
       fallback(renderOptions): ContractResult<CustomSurfaceSnapshot> {
         try {
           const normalizedOptions = normalizeRenderOptions(renderOptions, limits);
-          return fallbackSnapshot(protocol, options.alt, normalizedOptions, "explicit");
+          return fallbackSnapshot(protocol, options.alt, normalizedOptions, limits, "explicit");
         } catch (cause: unknown) {
           return customSurfaceFailure(cause);
         }
@@ -240,6 +247,12 @@ export const createCustomSurfaceExtension = createCustomSurface;
 function validateOptions<Slot>(options: CustomSurfaceOptions<Slot>): void {
   if (options === null || typeof options !== "object") {
     invalid("a custom surface options object", "non-object");
+  }
+  if (typeof options.protocol !== "string") {
+    invalid("a string custom surface protocol", typeof options.protocol);
+  }
+  if (typeof options.alt !== "string") {
+    invalid("a string custom surface alt text", typeof options.alt);
   }
   validateIdentifier(options.protocol, "custom surface protocol");
   if (options.alt.length < 1 || options.alt.length > MAX_ALT_LENGTH) {
@@ -759,18 +772,13 @@ function fallbackSnapshot(
         readonly profile: UnicodeProfileId;
         readonly rows: number;
       }>,
+  limits: Required<CustomSurfaceLimits>,
   reason: "disposed" | "explicit",
 ): ContractResult<CustomSurfaceSnapshot> {
   try {
     const normalized: NormalizedRenderOptions = isNormalizedRenderOptions(options)
       ? options
-      : normalizeRenderOptions(options, {
-          maxCells: MAX_DEFAULT_CELLS,
-          maxOutputSpans: MAX_DEFAULT_OUTPUT_SPANS,
-          maxRuns: MAX_DEFAULT_RUNS,
-          maxTextBytes: MAX_DEFAULT_TEXT_BYTES,
-          maxTextUnits: MAX_DEFAULT_TEXT_UNITS,
-        });
+      : normalizeRenderOptions(options, limits);
     return contractSuccess(
       Object.freeze({
         accessibleText: customSurfaceFallbackText(protocol, alt),

@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   createCustomSurface,
+  renderScene,
   type CustomSurface,
   type CustomSurfaceSnapshot,
+  type SceneRenderResult,
 } from "../src/index.ts";
+import { SYTUI_CORE_REVISION, type SceneSnapshot } from "@sytui/spec";
 
 function requireSurface<Slot>(
   result: ReturnType<typeof createCustomSurface<Slot>>,
@@ -19,6 +22,43 @@ function requireSnapshot(
   if (!result.ok) throw new Error(result.error.code);
   return result.value;
 }
+
+function requireRender(result: ReturnType<typeof renderScene>): SceneRenderResult {
+  if (!result.ok) throw new Error(result.error.code);
+  return result.value;
+}
+
+const customScene: SceneSnapshot = {
+  baseRevision: null,
+  nodes: [
+    {
+      bindings: [],
+      children: [],
+      id: "7",
+      kind: "CustomSurface",
+      portalTarget: null,
+      props: { alt: "fallback", kind: "custom-surface", protocol: "demo.surface" },
+      semantics: null,
+      style: {
+        interaction: { disabled: false, focusable: false, pointerEvents: "auto" },
+        layout: {
+          direction: "column",
+          gap: 0,
+          height: { kind: "cells", value: 1 },
+          overflow: "clip",
+          padding: 0,
+          width: { kind: "cells", value: 6 },
+        },
+        paint: { background: "default", emphasis: [], foreground: "default" },
+      },
+    },
+  ],
+  revision: "1",
+  roots: [{ nodeId: "7", surfaceId: "1" }],
+  sessionGeneration: "1",
+  spec: { contractId: "sytui.core", revision: SYTUI_CORE_REVISION },
+  surfaces: [{ columns: 6, id: "1", kind: "fullscreen", ownership: "entire-viewport", rows: 1 }],
+};
 
 describe("SyTUI app-local custom surfaces", () => {
   it("renders typed rich runs through a clipped immutable snapshot", () => {
@@ -163,5 +203,56 @@ describe("SyTUI app-local custom surfaces", () => {
       runs: [],
       status: "fallback",
     });
+
+    const bounded = requireSurface(
+      createCustomSurface({
+        alt: "bounded fallback",
+        limits: { maxCells: 1 },
+        protocol: "demo.bounded",
+        render: () => ({ runs: [] }),
+      }),
+    );
+    bounded.dispose();
+    expect(bounded.render("slot", { columns: 2, rows: 1 })).toMatchObject({
+      error: { code: "SYTUI_BOUNDARY_LIMIT_EXCEEDED" },
+      ok: false,
+    });
+  });
+
+  it("projects a keyed snapshot into the immutable scene frame", () => {
+    const surface = requireSurface(
+      createCustomSurface({
+        alt: "fallback",
+        protocol: "demo.surface",
+        render: () => ({
+          runs: [
+            {
+              column: 1,
+              row: 0,
+              semanticOwner: "demo.label",
+              style: { foreground: "cyan" },
+              text: "X界",
+            },
+          ],
+        }),
+      }),
+    );
+    const snapshot = requireSnapshot(surface.render("slot", { columns: 6, rows: 1 }));
+    const rendered = requireRender(
+      renderScene(customScene, {
+        customSurfaces: { "7": snapshot },
+        viewport: { columns: 6, rows: 1 },
+      }),
+    );
+
+    expect(rendered.frame.spans).toEqual([
+      expect.objectContaining({
+        row: 0,
+        semanticOwner: "1",
+        startColumn: 1,
+        text: "X界",
+        width: 3,
+      }),
+    ]);
   });
 });

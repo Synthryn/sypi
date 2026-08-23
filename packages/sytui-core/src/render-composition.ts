@@ -3,6 +3,7 @@ import { type LayoutResult, type LayoutViewport } from "./layout.ts";
 import { visualLayerRank, type VisualLayer } from "./interaction.ts";
 import { layerForNode, renderWrappedText } from "./render-layout.ts";
 import { displayTextForNode } from "./render-shared.ts";
+import type { CustomSurfaceResolvedStyle, CustomSurfaceSnapshot } from "./custom-surface.ts";
 import { inputLineRanges } from "./input-line-break.ts";
 import {
   createStyleColorLoweringCache,
@@ -83,6 +84,7 @@ export function collectStyles(
   nodes: ReadonlyMap<string, SceneNode>,
   environment: ResolvedStyleEnvironment,
   theme: ResolvedTheme,
+  customSurfaces?: ReadonlyMap<string, CustomSurfaceSnapshot>,
 ): Readonly<{
   readonly records: readonly CellStyleRecord[];
   readonly ids: ReadonlyMap<string, string>;
@@ -118,6 +120,14 @@ export function collectStyles(
     selectionPaints.set(node.id, selectedPaint);
     addStyle(`selection:${key}`, selectedPaint);
   }
+  for (const [nodeId, surface] of customSurfaces ?? []) {
+    if (surface.status !== "rendered") continue;
+    for (const entry of [...surface.cells, ...surface.runs]) {
+      const paint = resolveCustomSurfacePaint(entry.style, environment, theme, colors);
+      addStyle(paintStyleKey(paint), paint);
+      paints.set(`${nodeId}:${paintStyleKey(paint)}`, paint);
+    }
+  }
   styleCollectionCaches.set(ids, { colors, paints, selectionPaints });
   return Object.freeze({ ids, records: Object.freeze(records) });
 }
@@ -134,6 +144,7 @@ export function composeSceneSpans(
   theme: ResolvedTheme,
   focusedNodeId: string | bigint | null,
   inputSelection: InputCursorSelection | null | undefined,
+  customSurfaces?: ReadonlyMap<string, CustomSurfaceSnapshot>,
 ): readonly CellFrameSpanInput[] {
   const occupied = new Set<string>();
   const spans: CellFrameSpanInput[] = [];
@@ -170,54 +181,40 @@ export function composeSceneSpans(
         : null;
     const selectionStyle =
       selectionRange === null ? style : (styleIds.get(`selection:${styleKey}`) ?? style);
-    if (text !== "") {
-      const rendered =
-        node.props.kind === "input"
-          ? renderInputText(
-              node,
-              inputWindowColumns(logicalRect, clippedRect),
-              inputWindowRows(logicalRect, clippedRect),
-              profile,
-              node.id === String(focusedNodeId) ? inputSelection : undefined,
-              hitOwners.get(node.id) ?? null,
-            )
-          : (() => {
-              const result = renderWrappedText(
-                text,
-                logicalRect.width,
-                logicalRect.height,
-                profile,
-                node.id,
-                hitOwners.get(node.id) ?? null,
-              );
-              if (!result.ok) throw new Error(`text rendering failed: ${result.error.code}`);
-              return result.value;
-            })();
-      if (rendered === null) throw new Error("input text rendering failed");
-      for (const span of rendered) {
-        const row = logicalRect.y + span.row;
-        const startColumn = logicalRect.x + span.startColumn;
-        if (!spanWithinRect(row, startColumn, span.width, clippedRect)) continue;
-        if (!spanFits(span.width, row, startColumn, viewport, occupied)) continue;
-        const selected =
-          selectionRange !== null &&
-          span.sourceStart < selectionRange.end &&
-          span.sourceEnd > selectionRange.start;
-        spans.push({
-          hitOwner: span.hitOwner,
-          id: `${node.id}:${spans.length}`,
-          linkId: null,
-          row,
-          semanticOwner: span.semanticOwner,
-          sourceEnd: span.sourceEnd,
-          sourceStart: span.sourceStart,
-          startColumn,
-          styleId: selected ? selectionStyle : style,
-          text: span.text,
-          width: span.width,
-        });
-        markOccupied(span.width, row, startColumn, occupied);
-      }
+    const customSurface =
+      node.props.kind === "custom-surface" ? customSurfaces?.get(node.id) : undefined;
+    if (customSurface?.status === "rendered") {
+      composeCustomSurfaceSpans(
+        customSurface,
+        node,
+        logicalRect,
+        clippedRect,
+        viewport,
+        styleIds,
+        styleCache?.colors,
+        environment,
+        theme,
+        hitOwners,
+        occupied,
+        spans,
+      );
+    } else if (text !== "") {
+      composeTextSpans(
+        node,
+        text,
+        logicalRect,
+        clippedRect,
+        viewport,
+        profile,
+        focusedNodeId,
+        inputSelection,
+        hitOwners,
+        selectionRange,
+        style,
+        selectionStyle,
+        occupied,
+        spans,
+      );
     }
     spans.push(
       ...composeSelectedEmptyInputSpans(
@@ -238,6 +235,135 @@ export function composeSceneSpans(
     }
   }
   return Object.freeze(spans);
+}
+
+function composeTextSpans(
+  node: SceneNode,
+  text: string,
+  logicalRect: LayoutResult["placements"][number]["rect"],
+  clippedRect: NonNullable<LayoutResult["placements"][number]["clippedRect"]>,
+  viewport: LayoutViewport,
+  profile: UnicodeProfileId,
+  focusedNodeId: string | bigint | null,
+  inputSelection: InputCursorSelection | null | undefined,
+  hitOwners: ReadonlyMap<string, string | null>,
+  selectionRange: Readonly<{ readonly end: number; readonly start: number }> | null,
+  style: string,
+  selectionStyle: string,
+  occupied: Set<string>,
+  spans: CellFrameSpanInput[],
+): void {
+  const rendered =
+    node.props.kind === "input"
+      ? renderInputText(
+          node,
+          inputWindowColumns(logicalRect, clippedRect),
+          inputWindowRows(logicalRect, clippedRect),
+          profile,
+          node.id === String(focusedNodeId) ? inputSelection : undefined,
+          hitOwners.get(node.id) ?? null,
+        )
+      : (() => {
+          const result = renderWrappedText(
+            text,
+            logicalRect.width,
+            logicalRect.height,
+            profile,
+            node.id,
+            hitOwners.get(node.id) ?? null,
+          );
+          if (!result.ok) throw new Error(`text rendering failed: ${result.error.code}`);
+          return result.value;
+        })();
+  if (rendered === null) throw new Error("input text rendering failed");
+  for (const span of rendered) {
+    const row = logicalRect.y + span.row;
+    const startColumn = logicalRect.x + span.startColumn;
+    if (!spanWithinRect(row, startColumn, span.width, clippedRect)) continue;
+    if (!spanFits(span.width, row, startColumn, viewport, occupied)) continue;
+    const selected =
+      selectionRange !== null &&
+      span.sourceStart < selectionRange.end &&
+      span.sourceEnd > selectionRange.start;
+    spans.push({
+      hitOwner: span.hitOwner,
+      id: `${node.id}:${spans.length}`,
+      linkId: null,
+      row,
+      semanticOwner: span.semanticOwner,
+      sourceEnd: span.sourceEnd,
+      sourceStart: span.sourceStart,
+      startColumn,
+      styleId: selected ? selectionStyle : style,
+      text: span.text,
+      width: span.width,
+    });
+    markOccupied(span.width, row, startColumn, occupied);
+  }
+}
+
+function resolveCustomSurfacePaint(
+  style: CustomSurfaceResolvedStyle,
+  environment: ResolvedStyleEnvironment,
+  theme: ResolvedTheme,
+  colors: StyleColorLoweringCache,
+): PaintStyle {
+  return resolveThemePaint(
+    {
+      background: style.background,
+      emphasis: style.attributes,
+      foreground: style.foreground,
+    },
+    environment,
+    theme,
+    colors,
+  );
+}
+
+function composeCustomSurfaceSpans(
+  surface: CustomSurfaceSnapshot,
+  node: SceneNode,
+  logicalRect: LayoutResult["placements"][number]["rect"],
+  clippedRect: NonNullable<LayoutResult["placements"][number]["clippedRect"]>,
+  viewport: LayoutViewport,
+  styleIds: ReadonlyMap<string, string>,
+  colors: StyleColorLoweringCache | undefined,
+  environment: ResolvedStyleEnvironment,
+  theme: ResolvedTheme,
+  hitOwners: ReadonlyMap<string, string | null>,
+  occupied: Set<string>,
+  spans: CellFrameSpanInput[],
+): void {
+  for (const entry of [...surface.cells, ...surface.runs]) {
+    const row = logicalRect.y + entry.row;
+    const startColumn = logicalRect.x + entry.column;
+    if (!spanWithinRect(row, startColumn, entry.width, clippedRect)) continue;
+    if (!spanFits(entry.width, row, startColumn, viewport, occupied)) continue;
+    const paint = resolveCustomSurfacePaint(
+      entry.style,
+      environment,
+      theme,
+      colors ?? createStyleColorLoweringCache(),
+    );
+    const styleKey = paintStyleKey(paint);
+    const styleId = styleIds.get(styleKey);
+    if (styleId === undefined)
+      throw new Error(`custom surface style record ${styleKey} is missing`);
+    spans.push({
+      hitOwner: entry.hitOwner ?? hitOwners.get(node.id) ?? null,
+      id: `${node.id}:custom:${spans.length}`,
+      linkId: null,
+      row,
+      semanticOwner: entry.semanticOwner,
+      sourceEnd: null,
+      sourceStart: null,
+      startColumn,
+      styleId,
+      text: entry.text,
+      width: entry.width,
+    });
+    markOccupied(entry.width, row, startColumn, occupied);
+  }
 }
 
 function composeSelectedEmptyInputSpans(

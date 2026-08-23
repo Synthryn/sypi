@@ -18,10 +18,12 @@ import {
   type InputCursorSelection,
 } from "./render-composition.ts";
 import { computeNodeLayers, solveSceneLayout } from "./render-layout.ts";
+import type { VisualLayer } from "./interaction.ts";
 import { buildAccessibility, buildHitOwners, mapNodeParents } from "./render-interaction.ts";
 import { buildSceneRenderInteraction, type SceneRenderInteraction } from "./render-artifacts.ts";
 import { attachBackgroundHitOwners } from "./render-pipeline-spans.ts";
 import { renderFailure } from "./render-shared.ts";
+import type { CustomSurfaceSnapshot, CustomSurfaceSnapshotMap } from "./custom-surface.ts";
 import {
   resolveStyleEnvironment,
   resolveTheme,
@@ -45,6 +47,8 @@ export interface SceneRenderOptions {
   readonly theme?: StyleTheme;
   /** Optional clock used to include render stage timings in the result. */
   readonly metrics?: SceneRenderMetricsOptions;
+  /** App-local custom snapshots keyed by their validated scene node IDs. */
+  readonly customSurfaces?: CustomSurfaceSnapshotMap;
 }
 
 export type SceneRenderStage = "admission" | "layout" | "unicode" | "composition" | "interaction";
@@ -78,6 +82,7 @@ interface RenderOptionsSnapshot {
   readonly theme: StyleTheme | undefined;
   readonly themeProfileHash: string | undefined;
   readonly inputSelection: InputCursorSelection | null | undefined;
+  readonly customSurfaces: ReadonlyMap<string, CustomSurfaceSnapshot> | undefined;
   readonly viewport: LayoutViewport;
 }
 
@@ -102,7 +107,7 @@ export function renderScene(
     // object again: proxies or concurrent mutation must not change a frame
     // after validation has established its limits and references.
     const admittedScene = admittedSceneSnapshot(admitted.value);
-    const renderOptions = snapshotRenderOptions(options);
+    const renderOptions = snapshotRenderOptions(options, admittedScene);
     const styleEnvironmentResult = resolveStyleEnvironment(
       renderOptions.styleEnvironment,
       renderOptions.theme?.colorDepth,
@@ -139,26 +144,22 @@ export function renderScene(
     const hitOwners = buildVisibleHitOwners(nodes, parents, layout.value);
 
     const compositionStarted = metrics.start();
-    const styles = collectStyles(layout.value, nodes, styleEnvironment, theme);
-    const unicodeStarted = metrics.start();
-    const spans = attachBackgroundHitOwners(
-      composeSceneSpans(
-        layout.value,
-        nodes,
-        profile.id,
-        renderOptions.viewport,
-        styles.ids,
-        layers,
-        hitOwners,
-        styleEnvironment,
-        theme,
-        renderOptions.focusedNodeId,
-        renderOptions.inputSelection,
-      ),
+    const composed = composeRenderFrame(
+      layout.value,
+      nodes,
+      profile.id,
+      renderOptions.viewport,
+      layers,
       hitOwners,
+      styleEnvironment,
+      theme,
+      renderOptions.focusedNodeId,
+      renderOptions.inputSelection,
+      renderOptions.customSurfaces,
+      metrics,
     );
-    const unicodeElapsed = metrics.elapsed(unicodeStarted);
-    metrics.add("unicode", unicodeElapsed);
+    const spans = composed.spans;
+    metrics.add("unicode", composed.unicodeElapsed);
     const cursor = resolveCursor(renderOptions, nodes, layout.value, profile.id, spans);
     const frame = composeCellFrame({
       columns: renderOptions.viewport.columns,
@@ -168,14 +169,14 @@ export function renderScene(
       rows: renderOptions.viewport.rows,
       sceneRevision: renderOptions.sceneRevision ?? admittedScene.revision,
       spans,
-      styles: styles.records,
+      styles: composed.styles.records,
       themeProfileHash:
         renderOptions.themeProfileHash ?? resolvedThemeProfileHash(theme, styleEnvironment),
       unicodeProfileHash: profile.hash,
     });
     if (!frame.ok) return frame;
     const compositionElapsed = metrics.elapsed(compositionStarted);
-    metrics.add("composition", Math.max(0, compositionElapsed - unicodeElapsed));
+    metrics.add("composition", Math.max(0, compositionElapsed - composed.unicodeElapsed));
     const interactionStarted = metrics.start();
     const interactions = buildSceneRenderInteraction(
       admittedScene,
@@ -218,6 +219,50 @@ export function renderScene(
 
 export const renderSceneFrame = renderScene;
 export const renderSceneSnapshot = renderScene;
+
+function composeRenderFrame(
+  layout: LayoutResult,
+  nodes: ReadonlyMap<string, SceneNode>,
+  profile: UnicodeProfileId,
+  viewport: LayoutViewport,
+  layers: ReadonlyMap<string, VisualLayer>,
+  hitOwners: ReadonlyMap<string, string | null>,
+  environment: ResolvedStyleEnvironment,
+  theme: ResolvedTheme,
+  focusedNodeId: string | bigint | null,
+  inputSelection: InputCursorSelection | null | undefined,
+  customSurfaces: ReadonlyMap<string, CustomSurfaceSnapshot> | undefined,
+  metrics: RenderMetricsRecorder,
+): Readonly<{
+  readonly spans: readonly CellFrameSpanInput[];
+  readonly styles: ReturnType<typeof collectStyles>;
+  readonly unicodeElapsed: number;
+}> {
+  const styles = collectStyles(layout, nodes, environment, theme, customSurfaces);
+  const unicodeStarted = metrics.start();
+  const spans = attachBackgroundHitOwners(
+    composeSceneSpans(
+      layout,
+      nodes,
+      profile,
+      viewport,
+      styles.ids,
+      layers,
+      hitOwners,
+      environment,
+      theme,
+      focusedNodeId,
+      inputSelection,
+      customSurfaces,
+    ),
+    hitOwners,
+  );
+  return Object.freeze({
+    spans,
+    styles,
+    unicodeElapsed: metrics.elapsed(unicodeStarted),
+  });
+}
 
 interface RenderMetricsRecorder {
   readonly add: (stage: SceneRenderStage, elapsedMs: number) => void;
@@ -308,7 +353,10 @@ function buildVisibleHitOwners(
   return buildHitOwners(visibleNodes, visibleParents);
 }
 
-function snapshotRenderOptions(options: SceneRenderOptions): RenderOptionsSnapshot {
+function snapshotRenderOptions(
+  options: SceneRenderOptions,
+  scene: SceneSnapshot,
+): RenderOptionsSnapshot {
   const viewport = options.viewport;
   const cursor = options.cursor;
   return Object.freeze({
@@ -357,8 +405,55 @@ function snapshotRenderOptions(options: SceneRenderOptions): RenderOptionsSnapsh
                       topLine: options.inputSelection.viewport.topLine,
                     }),
             }),
+    customSurfaces: snapshotCustomSurfaces(options.customSurfaces, scene),
     viewport: Object.freeze({ columns: viewport.columns, rows: viewport.rows }),
   });
+}
+
+function snapshotCustomSurfaces(
+  input: CustomSurfaceSnapshotMap | undefined,
+  scene: SceneSnapshot,
+): ReadonlyMap<string, CustomSurfaceSnapshot> | undefined {
+  if (input === undefined) return undefined;
+  const nodes = new Map(scene.nodes.map((node) => [node.id, node] as const));
+  const entries = isSnapshotMap(input)
+    ? [...input.entries()]
+    : Object.keys(snapshotRecord(input)).map(
+        (nodeId) => [nodeId, snapshotRecord(input)[nodeId]] as const,
+      );
+  const snapshots = new Map<string, CustomSurfaceSnapshot>();
+  for (const [nodeId, snapshot] of entries) {
+    const node = nodes.get(nodeId);
+    if (node === undefined || node.props.kind !== "custom-surface") {
+      throw new Error(`custom surface snapshot key ${nodeId} is not a custom-surface scene node`);
+    }
+    if (snapshot === null || typeof snapshot !== "object") {
+      throw new Error(`custom surface snapshot ${nodeId} is malformed`);
+    }
+    snapshots.set(nodeId, snapshot);
+  }
+  return snapshots;
+}
+
+function snapshotRecord(
+  input: CustomSurfaceSnapshotMap,
+): Readonly<Record<string, CustomSurfaceSnapshot>> {
+  if (!isSnapshotRecord(input)) {
+    throw new Error("custom surface snapshots must be a map or record");
+  }
+  return input;
+}
+
+function isSnapshotMap(
+  input: CustomSurfaceSnapshotMap,
+): input is ReadonlyMap<string, CustomSurfaceSnapshot> {
+  return input instanceof Map;
+}
+
+function isSnapshotRecord(
+  input: CustomSurfaceSnapshotMap,
+): input is Readonly<Record<string, CustomSurfaceSnapshot>> {
+  return !(input instanceof Map);
 }
 
 function resolveCursor(

@@ -257,6 +257,7 @@ export type {
   CustomSurfaceRenderOptions,
   CustomSurfaceResolvedStyle,
   CustomSurfaceRun,
+  CustomSurfaceSnapshotMap,
   CustomSurfaceSnapshot,
   CustomSurfaceStyle,
 } from "./custom-surface.ts";
