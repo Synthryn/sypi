@@ -6,9 +6,10 @@ import {
   filterCommandPaletteItems,
   MAX_COMMAND_PALETTE_ITEMS,
   MAX_COMMAND_PALETTE_QUERY_LENGTH,
+  MAX_COMMAND_PALETTE_QUERY_TOKENS,
   MAX_COMMAND_PALETTE_RESULTS,
 } from "../src/catalogue/palette.ts";
-import { childAt } from "./helpers.ts";
+import { childAt, semanticRole } from "./helpers.ts";
 
 const items = [
   { id: "build", label: "Build project", keywords: ["compile", "check"] },
@@ -135,6 +136,62 @@ describe("@sytui/ui command palette", () => {
       ok: true,
       value: { snapshot: { activeIndex: 0 } },
     });
+  });
+
+  it("reconciles a hidden active item before projecting filtered selection", () => {
+    const controller = new ListController({
+      items: items.map(({ id, label }) => ({ id, label })),
+      selectedIndex: 0,
+    });
+    const queryController = new TextInputController({ value: "branch" });
+    const palette = CommandPalette({
+      open: true,
+      items,
+      controller,
+      queryController,
+    });
+    const results = childAt(childAt(palette, 0), 1);
+    const activeResult = childAt(results, 0);
+
+    expect(queryController.snapshot.value).toBe("branch");
+    expect(controller.snapshot.items.map((item) => item.id)).toEqual(["branch"]);
+    expect(controller.snapshot.activeIndex).toBe(0);
+    expect(activeResult.props).toMatchObject({
+      semantics: { role: "listitem", name: "Switch branch", state: { selected: true } },
+    });
+  });
+
+  it("keeps pointer scrolling on the bounded result viewport", () => {
+    const many = Array.from({ length: 40 }, (_, index) => ({
+      id: `command-${index}`,
+      label: `Command ${index}`,
+    }));
+    const palette = CommandPalette({ open: true, items: many });
+    const results = childAt(childAt(palette, 0), 1);
+
+    expect(results.props.bindings).toEqual([
+      expect.objectContaining({
+        commandId: "selection.scroll",
+        keyboardRoutes: [],
+        pointerRoutes: [{ gesture: "scroll", button: null }],
+      }),
+    ]);
+    expect(results.children.filter((child) => semanticRole(child) === "listitem")).not.toHaveLength(
+      0,
+    );
+  });
+
+  it("caps fuzzy query token work while preserving deterministic ranking", () => {
+    const firstTokens = Array.from(
+      { length: MAX_COMMAND_PALETTE_QUERY_TOKENS },
+      (_, index) => `token-${index}`,
+    );
+    const result = filterCommandPaletteItems(
+      [{ id: "match", label: firstTokens.join(" ") }],
+      [...firstTokens, "ignored-token"].join(" "),
+    );
+
+    expect(result.map((item) => item.id)).toEqual(["match"]);
   });
 
   it.each([

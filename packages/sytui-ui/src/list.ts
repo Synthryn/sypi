@@ -16,6 +16,7 @@ import {
   sameKey,
   selectionNavigationBindings,
 } from "./component-utils.ts";
+import { createActionBinding } from "./actions.ts";
 import { Text } from "./controls.ts";
 import { boundedCompositeCount, compositeWindowRange } from "./composite-window.ts";
 import { selectionLine } from "./selection.ts";
@@ -31,6 +32,7 @@ export const List: CatalogueComponent<ListProps> = (props: ListProps): UIElement
     label = "list",
     navigation = true,
     maxVisibleItems,
+    scrollCommandId,
     controller,
     bindings,
     ...rest
@@ -47,6 +49,7 @@ export const List: CatalogueComponent<ListProps> = (props: ListProps): UIElement
   const enabledCount = items.reduce((count, item) => count + (item.disabled === true ? 0 : 1), 0);
   const surfaceDisabled = enabledCount === 0 || rest.style?.interaction?.disabled === true;
   const routedBindings = surfaceDisabled ? disableBindings(bindings) : bindings;
+  const viewportBindings = listViewportBindings(scrollCommandId, label, surfaceDisabled);
   const range = compositeWindowRange(
     items.length,
     activeIndex,
@@ -120,6 +123,7 @@ export const List: CatalogueComponent<ListProps> = (props: ListProps): UIElement
       label,
       offsetRow: scrollOffset,
       children: [...visibleChildren, ...(children === undefined ? [] : [children])],
+      bindings: viewportBindings,
       style: mergeInteraction(
         mergeLayout(rest.style, { direction: "column", overflow: "scroll" }),
         {
@@ -140,6 +144,23 @@ export const List: CatalogueComponent<ListProps> = (props: ListProps): UIElement
 };
 
 export type { ListProps };
+
+function scrollBinding(commandId: string, label: string) {
+  return createActionBinding({
+    commandId,
+    title: `scroll ${label}`,
+    keyboardRoutes: [],
+    pointerRoutes: [{ gesture: "scroll", button: null }],
+  });
+}
+
+function listViewportBindings(commandId: string | undefined, label: string, disabled: boolean) {
+  if (commandId === undefined) {
+    return undefined;
+  }
+  const binding = scrollBinding(commandId, label);
+  return disabled ? disableBindings([binding]) : Object.freeze([binding]);
+}
 
 function listActiveScrollOffset(
   items: ListProps["items"],

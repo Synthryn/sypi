@@ -14,6 +14,7 @@ import { suffixedId } from "./shell-policy.ts";
 export const MAX_COMMAND_PALETTE_ITEMS = 4_096;
 export const MAX_COMMAND_PALETTE_RESULTS = 256;
 export const MAX_COMMAND_PALETTE_QUERY_LENGTH = 512;
+export const MAX_COMMAND_PALETTE_QUERY_TOKENS = 32;
 const MAX_COMMAND_PALETTE_TEXT_LENGTH = 4_096;
 const MAX_COMMAND_PALETTE_KEYWORDS = 64;
 
@@ -108,9 +109,8 @@ export const CommandPalette: CatalogueComponent<CommandPaletteProps> = (
   } = props;
   const queryControllerValue = queryController?.snapshot.value;
   const effectiveQuery = queryControllerValue ?? query;
-  const boundedQuery = effectiveQuery.slice(0, MAX_COMMAND_PALETTE_QUERY_LENGTH);
+  const boundedQuery = normalizeQuery(effectiveQuery);
   const visibleItems = filterCommandPaletteItems(items, boundedQuery, maxResults);
-  const activeId = selectedId ?? controllerActiveId(controller, visibleItems);
   const listItems: ListProps["items"] = visibleItems.map((item) => ({
     id: item.id,
     label: item.label,
@@ -122,6 +122,7 @@ export const CommandPalette: CatalogueComponent<CommandPaletteProps> = (
   if (controller !== undefined && status === "ready") {
     reconcileController(controller, listItems);
   }
+  const activeId = selectedId ?? controllerActiveId(controller, visibleItems);
   const queryId = suffixedId(id, "query");
   const resultId =
     status === "ready" && visibleItems.length > 0 ? suffixedId(id, "results") : undefined;
@@ -131,8 +132,7 @@ export const CommandPalette: CatalogueComponent<CommandPaletteProps> = (
     value: boundedQuery,
     placeholder,
     controller:
-      queryControllerValue === undefined ||
-      queryControllerValue.length <= MAX_COMMAND_PALETTE_QUERY_LENGTH
+      queryControllerValue === undefined || queryControllerValue === boundedQuery
         ? queryController
         : undefined,
     style: { layout: { width: { kind: "percent", basisPoints: 10_000 } } },
@@ -208,6 +208,7 @@ function paletteResult(options: {
         items: options.listItems,
         selectedId: options.selectedId,
         controller: options.listController,
+        scrollCommandId: "selection.scroll",
         emptyLabel: options.emptyLabel,
         style: { layout: { width: { kind: "percent", basisPoints: 10_000 } } },
         semantics: withRole(
@@ -323,7 +324,12 @@ function fuzzyTokenScore(token: string, source: string): number | undefined {
 function tokenize(query: string): readonly string[] {
   return normalizeSearchText(query)
     .split(/[\s/]+/u)
-    .filter((token) => token.length > 0);
+    .filter((token) => token.length > 0)
+    .slice(0, MAX_COMMAND_PALETTE_QUERY_TOKENS);
+}
+
+function normalizeQuery(value: string): string {
+  return value.replace(/[\r\n]+/gu, " ").slice(0, MAX_COMMAND_PALETTE_QUERY_LENGTH);
 }
 
 function normalizeSearchText(value: string): string {
