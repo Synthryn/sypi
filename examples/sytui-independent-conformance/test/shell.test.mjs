@@ -845,9 +845,7 @@ describe("independent SyTUI shell demo", () => {
     const initial = requireSuccess(app.render({ columns: 80, rows: 24 }));
     const openNode = findOpenRunNode(initial);
     assert.ok(openNode);
-    const nestedTextId = openNode.children[0];
-    assert.ok(nestedTextId);
-    const openRegion = findExactHitRegion(initial, nestedTextId);
+    const openRegion = findExactHitRegion(initial, openNode.id);
     assert.ok(openRegion);
     assert.equal(openRegion.ownerId, BigInt(openNode.id));
     requireSuccess(

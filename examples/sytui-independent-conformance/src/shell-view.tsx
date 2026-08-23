@@ -4,6 +4,7 @@ import { type UIActionBinding, type UIElement } from "@sytui/jsx";
 import {
   Button,
   Dialog,
+  Focusable,
   Input,
   List,
   Navbar,
@@ -206,6 +207,7 @@ function sidebarView(
       <List
         id="sidebar-list"
         label="sections"
+        navigation={false}
         controller={widgets?.sidebar}
         selectedId={sidebarItemId(state.sidebarIndex)}
         items={[
@@ -341,14 +343,10 @@ function jobsView(
     commandId: `shell.jobs.select.${index}`,
   }));
   return (
-    <Table
+    <Focusable
       id="jobs"
       label="jobs"
-      columns={columns}
-      rows={rows}
-      selectedId={`job-${state.jobOffset}`}
-      controller={widgets?.jobs}
-      rowCommandId="shell.jobs.activate"
+      role="grid"
       semantics={{
         role: "grid",
         name: "jobs",
@@ -360,11 +358,22 @@ function jobsView(
         layout: { ...DEFAULT_LAYOUT, width: fraction(1), height: cells(4) },
         interaction: { focusable: true, disabled: false, pointerEvents: "auto" },
       }}
-      emptyLabel={dataStateMessage(dataState, state.searchValue)}
       bindings={jobBindings()}
     >
-      {dataStateNotice(dataState, focused)}
-    </Table>
+      <Table
+        id="jobs-table"
+        label="jobs table"
+        columns={columns}
+        rows={rows}
+        navigation={false}
+        selectedId={`job-${state.jobOffset}`}
+        controller={widgets?.jobs}
+        rowCommandId="shell.jobs.activate"
+        emptyLabel={dataStateMessage(dataState, state.searchValue)}
+      >
+        {dataStateNotice(dataState, focused)}
+      </Table>
+    </Focusable>
   );
 }
 

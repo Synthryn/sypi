@@ -42,10 +42,6 @@ const RESOURCE_PROFILE = {
   restartsPerMinute: 3,
 };
 
-function incrementCounter(source, invocation) {
-  if (invocation.commandId === "counter.increment") source.increment();
-}
-
 class FakeInput extends EventEmitter {
   isTTY = true;
   isRaw = false;
@@ -92,74 +88,81 @@ function mouseReport(region, release = false) {
   return `\u001b[<0;${region.rect.column + 1};${region.rect.row + 1}${suffix}`;
 }
 
-test("mounts an independent TSX consumer and keeps keyboard and mouse parity", async () => {
+test("mounts an independent TSX consumer and keeps keyboard and mouse parity", async (t) => {
   const source = createCounterSource();
   const input = new FakeInput();
   const output = new FakeOutput();
   const runtime = createApp({
-    environment: {
-      inputIsTTY: true,
-      outputIsTTY: true,
-      platform: "linux",
-      rawModeAvailable: true,
-      term: "xterm-256color",
+    advanced: {
+      environment: {
+        inputIsTTY: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+      input,
+      output,
+      resourceProfile: RESOURCE_PROFILE,
     },
-    input,
     interactionOptions: {
       commands: new CommandRegistry(),
       dispatcher: new EventDispatcher(),
       focus: new FocusManager(),
       hitTester: new HitTester(),
-      onCommand: (invocation) => incrementCounter(source, invocation),
     },
-    output,
-    resourceProfile: RESOURCE_PROFILE,
+    actions: {
+      "counter.increment": () => source.increment(),
+    },
     source,
     render: { defaultViewport: { columns: 24, rows: 8 } },
   });
+  t.after(async () => {
+    await runtime.close();
+  });
 
-  await runtime.app.start();
+  await runtime.start();
   assert.equal(source.getSnapshot().count, 0);
-  assert.equal(runtime.app.snapshot.framesWritten, 1);
+  assert.equal(runtime.snapshot.framesWritten, 1);
   assert.ok(output.writes.length > 0);
 
-  const keyboardStep = runtime.app.app.step();
+  const keyboardStep = runtime.step();
   input.emit("data", Uint8Array.from([0x0d]));
   const keyboard = await keyboardStep;
   assert.equal(keyboard.outcome, "events");
-  await runtime.app.whenIdle();
+  await runtime.whenIdle();
   assert.equal(source.getSnapshot().count, 1);
 
   const region = runtime.interaction.artifacts?.hitRegions.find(isPointerRegion);
   assert.ok(region);
-  const mouseStep = runtime.app.app.step();
+  const mouseStep = runtime.step();
   input.emit(
     "data",
     new TextEncoder().encode(`${mouseReport(region)}${mouseReport(region, true)}`),
   );
   const mouse = await mouseStep;
   assert.equal(mouse.outcome, "events");
-  await runtime.app.whenIdle();
+  await runtime.whenIdle();
   assert.equal(source.getSnapshot().count, 2);
 
   output.columns = 20;
   output.rows = 7;
-  const framesBeforeResize = runtime.app.snapshot.framesWritten;
-  const resizeStep = runtime.app.app.step();
+  const framesBeforeResize = runtime.snapshot.framesWritten;
+  const resizeStep = runtime.step();
   output.emit("resize");
   const resize = await resizeStep;
   assert.equal(resize.outcome, "events");
-  await runtime.app.whenIdle();
+  await runtime.whenIdle();
   assert.deepEqual(runtime.interaction.snapshot.viewport, { columns: 20, rows: 7 });
-  assert.equal(runtime.app.snapshot.framesWritten, framesBeforeResize + 1);
+  assert.equal(runtime.snapshot.framesWritten, framesBeforeResize + 1);
 
-  const framesBeforeRepaint = runtime.app.snapshot.framesWritten;
+  const framesBeforeRepaint = runtime.snapshot.framesWritten;
   source.increment();
-  await runtime.app.whenIdle();
-  assert.equal(runtime.app.snapshot.framesWritten, framesBeforeRepaint + 1);
+  await runtime.whenIdle();
+  assert.equal(runtime.snapshot.framesWritten, framesBeforeRepaint + 1);
 
-  await runtime.app.close();
-  assert.equal(runtime.app.snapshot.state, "closed");
+  await runtime.close();
+  assert.equal(runtime.snapshot.state, "closed");
   assert.deepEqual(input.rawModeCalls, [true, false]);
   assert.equal(input.listenerCount("data"), 0);
   assert.equal(output.listenerCount("resize"), 0);

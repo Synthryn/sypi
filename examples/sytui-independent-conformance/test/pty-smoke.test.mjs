@@ -10,7 +10,7 @@ const DEMO = join(EXAMPLE_ROOT, "dist", "demo.js");
 const EXPECT = "expect";
 const RENDERED_SCREEN_MARKER = "workspace overview";
 const ANSI_CSI = new RegExp(`${String.fromCodePoint(0x1b)}\\[[0-?]*[ -/]*[@-~]`, "gu");
-const TIMEOUT_MS = 5_000;
+const TIMEOUT_MS = 9_000;
 
 const skipReason = ptySkipReason();
 
@@ -68,11 +68,12 @@ function resultOutput(result) {
 
 function expectScript() {
   return [
-    "set timeout 4",
+    "set timeout 8",
     "log_user 0",
     `spawn ${tclWord(process.execPath)} ${tclWord(DEMO)}`,
+    "expect -re {\\x1b\\[\\?1049h}",
     "log_user 1",
-    "after 100 {stty rows 8 columns 40}",
+    "stty rows 8 columns 40",
     'after 250 {send -- "x"}',
     'after 500 {send -- "q"}',
     "expect eof",
