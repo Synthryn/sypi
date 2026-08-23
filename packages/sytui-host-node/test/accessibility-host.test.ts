@@ -75,11 +75,20 @@ describe("optional native accessibility host seam", () => {
       sessionGeneration: 7n,
       transport: {
         bridgeRevision: "0.2",
+        accessibilityContractRevision: "0.4",
         send: () => undefined,
       },
     });
 
-    expect(result).toMatchObject({ outcome: "unavailable", reason: "bridge-revision-unsupported" });
+    expect(result).toMatchObject({
+      outcome: "unavailable",
+      reason: "bridge-revision-unsupported",
+      error: {
+        code: "SYTUI_ACCESSIBILITY_HOST_CONTRACT_UNSUPPORTED",
+        remedy:
+          "advertise bridge 0.1 and accessibility contract 0.4, or remove unsupported semantic roles",
+      },
+    });
   });
 
   it("publishes projections and forwards only fresh accepted actions", async () => {
@@ -88,7 +97,7 @@ describe("optional native accessibility host seam", () => {
     let closed = false;
     const transport: AccessibilityNativeHostTransport = {
       bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
-      accessibilityContractRevision: "0.3",
+      accessibilityContractRevision: "0.4",
       send: (value) => {
         sent.push(value);
       },
@@ -119,7 +128,7 @@ describe("optional native accessibility host seam", () => {
     expect(closed).toBe(true);
   });
 
-  it("downgrades legacy snapshots and refuses checkbox nodes without widening bridge 0.1", async () => {
+  it("downgrades 0.2 snapshots and refuses roles outside its vocabulary", async () => {
     const sent: unknown[] = [];
     const legacyHost = requireAvailable(
       createOptionalAccessibilityHost({
@@ -157,6 +166,49 @@ describe("optional native accessibility host seam", () => {
     expect(checkboxResult).toMatchObject({
       ok: false,
       error: { code: "SYTUI_ACCESSIBILITY_HOST_CONTRACT_UNSUPPORTED" },
+    });
+    expect(sent).toHaveLength(1);
+    await legacyHost.close();
+  });
+
+  it("downgrades 0.3 snapshots and refuses roles added in 0.4", async () => {
+    const sent: unknown[] = [];
+    const legacyHost = requireAvailable(
+      createOptionalAccessibilityHost({
+        sessionGeneration: 7n,
+        transport: {
+          bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
+          accessibilityContractRevision: "0.3",
+          send: (value) => {
+            sent.push(value);
+          },
+        },
+      }),
+    );
+
+    expect(await legacyHost.publish(input)).toMatchObject({ ok: true });
+    expect(sent[0]).toMatchObject({ snapshot: { spec: { revision: "0.3" } } });
+
+    const radioResult = await legacyHost.publish({
+      ...input,
+      revision: 2n,
+      nodes: [
+        {
+          id: 1n,
+          parentId: null,
+          role: "radio",
+          name: "automatic",
+          state,
+        },
+      ],
+    });
+    expect(radioResult).toMatchObject({
+      ok: false,
+      error: {
+        code: "SYTUI_ACCESSIBILITY_HOST_CONTRACT_UNSUPPORTED",
+        remedy:
+          "advertise bridge 0.1 and accessibility contract 0.4, or remove unsupported semantic roles",
+      },
     });
     expect(sent).toHaveLength(1);
     await legacyHost.close();

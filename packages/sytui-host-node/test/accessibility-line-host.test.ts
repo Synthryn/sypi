@@ -47,7 +47,7 @@ const input: AccessibilityProjectionInput = {
   ],
 };
 
-function peerHello(contracts: readonly string[] = ["0.3"]): string {
+function peerHello(contracts: readonly string[] = ["0.4"]): string {
   return JSON.stringify({
     protocol: ACCESSIBILITY_LINE_PROTOCOL,
     protocolRevision: ACCESSIBILITY_LINE_PROTOCOL_REVISION,
@@ -103,7 +103,7 @@ describe("line accessibility host adapter", () => {
     await host.transport.announce();
     expect(await host.receiveLine(peerHello())).toMatchObject({
       ok: true,
-      value: { kind: "hello-accepted", accessibilityContractRevision: "0.3" },
+      value: { kind: "hello-accepted", accessibilityContractRevision: "0.4" },
     });
     expect(await host.host.publish(input)).toMatchObject({ ok: true });
 
@@ -112,6 +112,7 @@ describe("line accessibility host adapter", () => {
       kind: "snapshot",
       protocol: ACCESSIBILITY_LINE_PROTOCOL,
       snapshot: {
+        spec: { revision: "0.4" },
         focusedNodeId: "2",
         nodes: [
           { id: "1", value: "draft value" },
@@ -167,6 +168,71 @@ describe("line accessibility host adapter", () => {
     });
     expect(transport.negotiation).toBe("rejected");
     await transport.close?.();
+  });
+
+  it("refuses an incompatible bridge peer even when it accepts the current snapshot contract", async () => {
+    const transport = createLineAccessibilityTransport({ writeLine: () => undefined });
+    const result = transport.receiveLine(
+      JSON.stringify({
+        protocol: ACCESSIBILITY_LINE_PROTOCOL,
+        protocolRevision: ACCESSIBILITY_LINE_PROTOCOL_REVISION,
+        kind: "hello",
+        bridgeRevisions: ["0.2"],
+        accessibilityContractRevisions: ["0.4"],
+      }),
+    );
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        code: "SYTUI_ACCESSIBILITY_HOST_CONTRACT_UNSUPPORTED",
+        remedy:
+          "advertise bridge 0.1 and accessibility contract 0.4, or remove unsupported semantic roles",
+      },
+    });
+    expect(transport.negotiation).toBe("rejected");
+    await transport.close?.();
+  });
+
+  it("labels compatible legacy output and refuses a newer role before writing", async () => {
+    const lines: string[] = [];
+    const host = requireHost(
+      createOptionalLineAccessibilityHost({
+        sessionGeneration: 11n,
+        line: {
+          accessibilityContractRevision: "0.3",
+          writeLine: (line) => {
+            lines.push(line);
+          },
+        },
+      }),
+    );
+
+    await host.transport.announce();
+    expect(await host.receiveLine(peerHello(["0.3"]))).toMatchObject({ ok: true });
+    expect(await host.host.publish(input)).toMatchObject({ ok: true });
+    expect(parseLine(lines, 1)).toMatchObject({ snapshot: { spec: { revision: "0.3" } } });
+
+    const radio = await host.host.publish({
+      ...input,
+      revision: 4n,
+      focusedNodeId: null,
+      nodes: [
+        {
+          id: 1n,
+          parentId: null,
+          role: "radio",
+          name: "automatic",
+          state,
+        },
+      ],
+    });
+    expect(radio).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_ACCESSIBILITY_HOST_CONTRACT_UNSUPPORTED" },
+    });
+    expect(lines).toHaveLength(2);
+    await host.close();
   });
 
   it("retains partial UTF-8 lines only until a bounded terminator arrives", async () => {

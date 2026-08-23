@@ -20,20 +20,56 @@ import {
   type ContractResult,
 } from "@sytui/spec";
 
-export type AccessibilityNativeHostContractRevision = "0.2" | "0.3";
+export type AccessibilityNativeHostContractRevision = "0.2" | "0.3" | "0.4";
 
-type AccessibilityNativeHostLegacyRole = Exclude<
-  AccessibilitySnapshot["nodes"][number]["role"],
-  "checkbox"
->;
+const ACCESSIBILITY_REVISION_02_ROLES = [
+  "application",
+  "button",
+  "chart",
+  "dialog",
+  "document",
+  "grid",
+  "heading",
+  "link",
+  "list",
+  "listitem",
+  "log",
+  "menu",
+  "menuitem",
+  "progressbar",
+  "region",
+  "status",
+  "tab",
+  "tablist",
+  "tabpanel",
+  "textbox",
+  "tree",
+  "treeitem",
+] as const satisfies readonly AccessibilitySnapshot["nodes"][number]["role"][];
 
-type AccessibilityNativeHostLegacyNode = Omit<AccessibilitySnapshot["nodes"][number], "role"> &
-  Readonly<{ readonly role: AccessibilityNativeHostLegacyRole }>;
+type AccessibilityNativeHostRevision02Role = (typeof ACCESSIBILITY_REVISION_02_ROLES)[number];
+type AccessibilityNativeHostRevision03Role = AccessibilityNativeHostRevision02Role | "checkbox";
 
-type AccessibilityNativeHostLegacySnapshot = Omit<AccessibilitySnapshot, "nodes" | "spec"> &
+const ACCESSIBILITY_REVISION_02_ROLE_SET: ReadonlySet<string> = new Set(
+  ACCESSIBILITY_REVISION_02_ROLES,
+);
+
+type AccessibilityNativeHostRevision02Node = Omit<AccessibilitySnapshot["nodes"][number], "role"> &
+  Readonly<{ readonly role: AccessibilityNativeHostRevision02Role }>;
+
+type AccessibilityNativeHostRevision03Node = Omit<AccessibilitySnapshot["nodes"][number], "role"> &
+  Readonly<{ readonly role: AccessibilityNativeHostRevision03Role }>;
+
+type AccessibilityNativeHostRevision02Snapshot = Omit<AccessibilitySnapshot, "nodes" | "spec"> &
   Readonly<{
-    readonly nodes: readonly AccessibilityNativeHostLegacyNode[];
+    readonly nodes: readonly AccessibilityNativeHostRevision02Node[];
     readonly spec: Readonly<{ readonly contractId: "accessibility"; readonly revision: "0.2" }>;
+  }>;
+
+type AccessibilityNativeHostRevision03Snapshot = Omit<AccessibilitySnapshot, "nodes" | "spec"> &
+  Readonly<{
+    readonly nodes: readonly AccessibilityNativeHostRevision03Node[];
+    readonly spec: Readonly<{ readonly contractId: "accessibility"; readonly revision: "0.3" }>;
   }>;
 
 export type AccessibilityNativeHostSnapshotMessage = Omit<
@@ -41,12 +77,15 @@ export type AccessibilityNativeHostSnapshotMessage = Omit<
   "snapshot"
 > &
   Readonly<{
-    readonly snapshot: AccessibilitySnapshot | AccessibilityNativeHostLegacySnapshot;
+    readonly snapshot:
+      | AccessibilityNativeHostRevision02Snapshot
+      | AccessibilityNativeHostRevision03Snapshot
+      | AccessibilitySnapshot;
   }>;
 
 export interface AccessibilityNativeHostTransport {
   readonly bridgeRevision: string;
-  /** Omit this field only for the bridge's legacy 0.2 accessibility contract. */
+  /** Omit this field only when deliberately selecting legacy accessibility 0.2. */
   readonly accessibilityContractRevision?: AccessibilityNativeHostContractRevision;
   send(message: AccessibilityNativeHostSnapshotMessage): void | Promise<void>;
   close?(): void | Promise<void>;
@@ -80,9 +119,9 @@ const ACCESSIBILITY_HOST_ERROR_SUMMARIES = Object.freeze({
     remedy: "create a fresh optional accessibility host",
   }),
   SYTUI_ACCESSIBILITY_HOST_CONTRACT_UNSUPPORTED: Object.freeze({
-    expected: "an accessibility projection representable by the transport contract",
-    received: "optional accessibility host transport cannot represent the projection",
-    remedy: "advertise accessibility contract 0.3 or remove unsupported semantic roles",
+    expected: "the current bridge revision and a representable accessibility projection",
+    received: "optional accessibility host revision or projection vocabulary is incompatible",
+    remedy: `advertise bridge ${ACCESSIBILITY_BRIDGE_REVISION} and accessibility contract 0.4, or remove unsupported semantic roles`,
   }),
   SYTUI_ACCESSIBILITY_HOST_LINE_LIMIT: Object.freeze({
     expected: "a bounded UTF-8 accessibility protocol line",
@@ -177,7 +216,7 @@ export class AccessibilityNativeHost {
       );
     }
     if (normalized.value.transport.bridgeRevision !== ACCESSIBILITY_BRIDGE_REVISION) {
-      throw new AccessibilityNativeHostError("SYTUI_ACCESSIBILITY_HOST_UNAVAILABLE");
+      throw new AccessibilityNativeHostError("SYTUI_ACCESSIBILITY_HOST_CONTRACT_UNSUPPORTED");
     }
     this.#closedSignal = new Promise<void>((resolve) => {
       this.#resolveClosed = resolve;
@@ -415,9 +454,11 @@ function makeSnapshotMessage(
   contractRevision: AccessibilityNativeHostContractRevision,
 ): ContractResult<AccessibilityNativeHostSnapshotMessage> {
   const snapshot =
-    contractRevision === "0.3"
+    contractRevision === "0.4"
       ? contractSuccess<AccessibilitySnapshot>(projection.snapshot)
-      : downgradeAccessibilitySnapshot(projection.snapshot);
+      : contractRevision === "0.3"
+        ? downgradeAccessibilitySnapshot03(projection.snapshot)
+        : downgradeAccessibilitySnapshot02(projection.snapshot);
   if (!snapshot.ok) return snapshot;
   return contractSuccess(
     Object.freeze({
@@ -430,28 +471,13 @@ function makeSnapshotMessage(
   );
 }
 
-function downgradeAccessibilitySnapshot(
+function downgradeAccessibilitySnapshot02(
   snapshot: AccessibilitySnapshot,
-): ContractResult<AccessibilityNativeHostLegacySnapshot> {
-  const nodes: AccessibilityNativeHostLegacyNode[] = [];
+): ContractResult<AccessibilityNativeHostRevision02Snapshot> {
+  const nodes: AccessibilityNativeHostRevision02Node[] = [];
   for (const node of snapshot.nodes) {
     const role = node.role;
-    if (role === "checkbox") {
-      return contractFailure({
-        code: "SYTUI_CONTRACT_REVISION_UNSUPPORTED",
-        class: "contract-mismatch",
-        operation: "compatibility.negotiate",
-        expected: ["an accessibility snapshot without checkbox nodes for contract 0.2"],
-        received: ["a checkbox node cannot be represented by accessibility contract 0.2"],
-        remedy: "advertise accessibility contract 0.3 or remove checkbox nodes",
-        retryability: "after-correction",
-        terminalOutcome: "unavailable",
-        context: contractErrorContext({
-          contractId: "accessibility",
-          contractRevision: "0.2",
-        }),
-      });
-    }
+    if (!isAccessibilityRevision02Role(role)) return unsupportedRole("0.2", role);
     nodes.push(Object.freeze({ ...node, role }));
   }
   return contractSuccess(
@@ -461,6 +487,53 @@ function downgradeAccessibilitySnapshot(
       nodes: Object.freeze(nodes),
     }),
   );
+}
+
+function downgradeAccessibilitySnapshot03(
+  snapshot: AccessibilitySnapshot,
+): ContractResult<AccessibilityNativeHostRevision03Snapshot> {
+  const nodes: AccessibilityNativeHostRevision03Node[] = [];
+  for (const node of snapshot.nodes) {
+    const role = node.role;
+    if (!isAccessibilityRevision03Role(role)) return unsupportedRole("0.3", role);
+    nodes.push(Object.freeze({ ...node, role }));
+  }
+  return contractSuccess(
+    Object.freeze({
+      ...snapshot,
+      spec: Object.freeze({ contractId: "accessibility" as const, revision: "0.3" as const }),
+      nodes: Object.freeze(nodes),
+    }),
+  );
+}
+
+function unsupportedRole<Value>(
+  contractRevision: "0.2" | "0.3",
+  role: AccessibilitySnapshot["nodes"][number]["role"],
+): ContractResult<Value> {
+  return contractFailure({
+    code: "SYTUI_CONTRACT_REVISION_UNSUPPORTED",
+    class: "contract-mismatch",
+    operation: "compatibility.negotiate",
+    expected: [`an accessibility snapshot representable by contract ${contractRevision}`],
+    received: [`role ${role} is unavailable in accessibility contract ${contractRevision}`],
+    remedy: "advertise accessibility contract 0.4 or remove unsupported semantic roles",
+    retryability: "after-correction",
+    terminalOutcome: "unavailable",
+    context: contractErrorContext({ contractId: "accessibility", contractRevision }),
+  });
+}
+
+function isAccessibilityRevision02Role(
+  role: AccessibilitySnapshot["nodes"][number]["role"],
+): role is AccessibilityNativeHostRevision02Role {
+  return ACCESSIBILITY_REVISION_02_ROLE_SET.has(role);
+}
+
+function isAccessibilityRevision03Role(
+  role: AccessibilitySnapshot["nodes"][number]["role"],
+): role is AccessibilityNativeHostRevision03Role {
+  return role === "checkbox" || isAccessibilityRevision02Role(role);
 }
 
 export function createOptionalAccessibilityHost(
@@ -489,7 +562,7 @@ export function createOptionalAccessibilityHost(
     return Object.freeze({
       outcome: "unavailable" as const,
       reason: "bridge-revision-unsupported" as const,
-      error: new AccessibilityNativeHostError("SYTUI_ACCESSIBILITY_HOST_UNAVAILABLE"),
+      error: new AccessibilityNativeHostError("SYTUI_ACCESSIBILITY_HOST_CONTRACT_UNSUPPORTED"),
     });
   }
   try {
@@ -706,7 +779,7 @@ function normalizeTransport(
 function isAccessibilityContractRevision(
   value: unknown,
 ): value is AccessibilityNativeHostContractRevision {
-  return value === "0.2" || value === "0.3";
+  return value === "0.2" || value === "0.3" || value === "0.4";
 }
 
 function invokeTransportMethod(

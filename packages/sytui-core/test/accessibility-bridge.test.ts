@@ -253,7 +253,10 @@ describe("AccessibilityBridge", () => {
         nodeId: "not-an-id",
       }),
     );
-    const unknown = decodeAccessibilityBridgeMessage({ bridgeRevision: "0.1", kind: "unknown" });
+    const unknown = decodeAccessibilityBridgeMessage({
+      bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
+      kind: "unknown",
+    });
     const malformedResyncGeneration = decodeAccessibilityBridgeMessage({
       bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
       kind: "resync",
@@ -279,7 +282,7 @@ describe("AccessibilityBridge", () => {
     });
   });
 
-  it("upgrades legacy accessibility messages without widening the bridge wire revision", () => {
+  it("upgrades role-compatible legacy accessibility messages on the current bridge", () => {
     const legacyAction = {
       ...action(),
       spec: { contractId: "accessibility", revision: "0.2" },
@@ -353,6 +356,24 @@ describe("AccessibilityBridge", () => {
       snapshot: mislabeledRoleSnapshot,
     });
     expect(rejectedMislabeledRole).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" },
+    });
+  });
+
+  it("rejects an incompatible bridge revision even when its embedded snapshot is current", () => {
+    const bridge = new AccessibilityBridge(7n);
+    const published = requireValue(bridge.publish(projection()));
+
+    const decoded = decodeAccessibilityBridgeMessage({
+      bridgeRevision: "0.2",
+      kind: "snapshot",
+      projectionEpoch: published.projectionEpoch,
+      projectionIdentity: published.projectionIdentity,
+      snapshot: published.snapshot,
+    });
+
+    expect(decoded).toMatchObject({
       ok: false,
       error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" },
     });

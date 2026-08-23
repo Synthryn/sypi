@@ -53,7 +53,7 @@ export interface AccessibilityLineTransportOptions {
   /** Optional writer teardown hook. It is called at most once. */
   readonly close?: () => void | Promise<void>;
   readonly bridgeRevision?: string;
-  /** Omit this field only when deliberately selecting legacy accessibility 0.2. */
+  /** Defaults to the current accessibility contract; the peer must accept it exactly. */
   readonly accessibilityContractRevision?: AccessibilityNativeHostContractRevision;
   readonly limits?: Partial<AccessibilityLineTransportLimits>;
 }
@@ -103,6 +103,7 @@ export interface AccessibilityBridgeResyncMessageForLine {
 }
 
 export interface AccessibilityLineTransport extends AccessibilityNativeHostTransport {
+  readonly accessibilityContractRevision: AccessibilityNativeHostContractRevision;
   readonly protocol: typeof ACCESSIBILITY_LINE_PROTOCOL;
   readonly protocolRevision: AccessibilityLineProtocolRevision;
   readonly limits: AccessibilityLineTransportLimits;
@@ -395,7 +396,7 @@ export function createOptionalLineAccessibilityHost(
     transport,
     receiveLine: async (line: string | Uint8Array) => {
       const decoded = transport.receiveLine(line);
-      return dispatchLineInput(decoded, host, transport.accessibilityContractRevision ?? "0.2");
+      return dispatchLineInput(decoded, host, transport.accessibilityContractRevision);
     },
     feed: async (chunk: string | Uint8Array) => {
       const decoded = await transport.feed(chunk);
@@ -405,9 +406,7 @@ export function createOptionalLineAccessibilityHost(
         | AccessibilityLineHelloReceipt
       >[] = [];
       for (const input of decoded) {
-        results.push(
-          await dispatchLineInput(input, host, transport.accessibilityContractRevision ?? "0.2"),
-        );
+        results.push(await dispatchLineInput(input, host, transport.accessibilityContractRevision));
       }
       return Object.freeze(results);
     },
@@ -447,7 +446,7 @@ function normalizeLineTransportOptions(options: AccessibilityLineTransportOption
   if (typeof bridgeRevision !== "string" || bridgeRevision.length === 0) {
     throw new Error("line accessibility transport bridge revision is invalid");
   }
-  const accessibilityContractRevision = options.accessibilityContractRevision ?? "0.3";
+  const accessibilityContractRevision = options.accessibilityContractRevision ?? "0.4";
   if (!isAccessibilityContractRevision(accessibilityContractRevision)) {
     throw new Error("line accessibility transport contract revision is invalid");
   }
@@ -775,5 +774,5 @@ function hostFailure<Value>(
 function isAccessibilityContractRevision(
   value: unknown,
 ): value is AccessibilityNativeHostContractRevision {
-  return value === "0.2" || value === "0.3";
+  return value === "0.2" || value === "0.3" || value === "0.4";
 }
