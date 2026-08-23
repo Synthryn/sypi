@@ -7,6 +7,7 @@ import { TextInputController } from "@sytui/controllers";
 import { Editor, Input } from "@sytui/ui";
 
 import {
+  attachInput,
   createApp,
   createInputAttachment,
   createInputRef,
@@ -64,7 +65,8 @@ describe("facade input attachments", () => {
                 style={{ layout: { height: { kind: "cells", value: 1 } } }}
               />,
             )}
-            {secondRef.attach(
+            {attachInput(
+              secondRef,
               <Input
                 controller={second}
                 style={{ layout: { height: { kind: "cells", value: 1 } } }}

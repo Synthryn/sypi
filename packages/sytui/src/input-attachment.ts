@@ -72,13 +72,60 @@ export function createInputAttachment(
 /** Familiar ref spelling for callers that prefer React-style terminology. */
 export const createInputRef = createInputAttachment;
 
-/** Attach a facade-owned input reference without manually editing scene IDs. */
-export function attachInput(element: UIElement, attachment: SytuiInputAttachment): UIElement {
-  const record = recordByAttachment.get(attachment);
+/**
+ * Attach a facade-owned input reference without manually editing scene IDs.
+ *
+ * The element-first form is the canonical spelling. The ref-first overload is
+ * accepted as well because it reads naturally at call sites that keep the ref
+ * next to the controlled component. Both forms share the same guarded path.
+ */
+export function attachInput(element: UIElement, attachment: SytuiInputAttachment): UIElement;
+export function attachInput(attachment: SytuiInputAttachment, element: UIElement): UIElement;
+export function attachInput(
+  first: UIElement | SytuiInputAttachment,
+  second: UIElement | SytuiInputAttachment,
+): UIElement {
+  const firstRecord = inputAttachmentRecord(first);
+  const secondRecord = inputAttachmentRecord(second);
+  if (firstRecord !== undefined && secondRecord !== undefined) {
+    throw new TypeError("attachInput expects one input element and one input attachment");
+  }
+  const record = firstRecord ?? secondRecord;
   if (record === undefined) {
     throw new TypeError("input attachment must be created by createInputAttachment");
   }
+  const element = firstRecord === undefined ? first : second;
+  if (!isInputElement(element)) {
+    throw new TypeError("input attachments can only be attached to Input or Editor elements");
+  }
   return attachElement(element, record);
+}
+
+function inputAttachmentRecord(
+  value: UIElement | SytuiInputAttachment,
+): AttachmentRecord | undefined {
+  return isInputAttachment(value) ? recordByAttachment.get(value) : undefined;
+}
+
+function isInputAttachment(value: UIElement | SytuiInputAttachment): value is SytuiInputAttachment {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "controller" in value &&
+    "attach" in value &&
+    typeof value.attach === "function"
+  );
+}
+
+function isInputElement(value: UIElement | SytuiInputAttachment): value is UIElement {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "kind" in value &&
+    value.kind === "input" &&
+    "props" in value &&
+    "children" in value
+  );
 }
 
 function attachElement(element: UIElement, record: AttachmentRecord): UIElement {
@@ -109,7 +156,8 @@ function allocateAttachmentNodeId(): bigint {
 export function collectInputAttachments(root: UIElement): readonly SytuiInputBinding[] {
   const bindings: SytuiInputBinding[] = [];
   const visited = new Set<UIElement>();
-  visit(root, bindings, visited, 0);
+  const attachments = new Set<SytuiInputAttachment>();
+  visit(root, bindings, visited, attachments, 0);
   return Object.freeze(bindings);
 }
 
@@ -117,15 +165,22 @@ function visit(
   element: UIElement,
   bindings: SytuiInputBinding[],
   visited: Set<UIElement>,
+  attachments: Set<SytuiInputAttachment>,
   depth: number,
 ): void {
   if (depth > 256 || visited.has(element)) return;
   visited.add(element);
   const record = attachmentByElement.get(element);
   if (record !== undefined) {
+    if (attachments.has(record.attachment)) {
+      throw duplicateAttachmentError();
+    }
+    attachments.add(record.attachment);
     bindings.push(bindingForRecord(record, element));
   }
-  for (const child of element.children) visit(child, bindings, visited, depth + 1);
+  for (const child of element.children) {
+    visit(child, bindings, visited, attachments, depth + 1);
+  }
 }
 
 /**
@@ -162,14 +217,23 @@ export function createInputAttachmentManager(
           ),
         ]),
       );
+      const addedSubscriptions = new Map<SytuiInputAttachment, () => void>();
+      try {
+        for (const [attachment, { record }] of nextRecords) {
+          if (currentAttachments.has(attachment)) continue;
+          const unsubscribe = record.controller.subscribe(() => notify());
+          addedSubscriptions.set(attachment, unsubscribe);
+        }
+      } catch (cause: unknown) {
+        for (const unsubscribe of addedSubscriptions.values()) unsubscribe();
+        throw cause;
+      }
       for (const [attachment, unsubscribe] of controllerUnsubscribers) {
         if (nextRecords.has(attachment)) continue;
         unsubscribe();
         controllerUnsubscribers.delete(attachment);
       }
-      for (const [attachment, { record }] of nextRecords) {
-        if (currentAttachments.has(attachment)) continue;
-        const unsubscribe = record.controller.subscribe(() => notify());
+      for (const [attachment, unsubscribe] of addedSubscriptions) {
         controllerUnsubscribers.set(attachment, unsubscribe);
       }
       currentAttachments = nextRecords;
@@ -220,8 +284,17 @@ function collectRecords(
   if (depth > 256 || visited.has(element)) return;
   visited.add(element);
   const record = attachmentByElement.get(element);
-  if (record !== undefined) records.set(record.attachment, { record, element });
+  if (record !== undefined) {
+    if (records.has(record.attachment)) {
+      throw duplicateAttachmentError();
+    }
+    records.set(record.attachment, { record, element });
+  }
   for (const child of element.children) collectRecords(child, records, visited, depth + 1);
+}
+
+function duplicateAttachmentError(): TypeError {
+  return new TypeError("an input attachment can only be used once in one rendered tree");
 }
 
 function bindingForRecord(record: AttachmentRecord, element: UIElement): SytuiInputBinding {

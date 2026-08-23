@@ -59,6 +59,24 @@ test("compiled facade entrypoint exposes the application lifecycle", () => {
   assert.equal(typeof facade.staticSource, "function");
 });
 
+test("compiled facade attaches a controlled input without a scene ID", () => {
+  const controller = {
+    snapshot: { focused: false },
+    dispatch() {
+      return { ok: true, value: null };
+    },
+    subscribe() {
+      return () => undefined;
+    },
+  };
+  const ref = facade.createInputRef(controller);
+  const element = ui.Input({ label: "query" });
+  const attached = facade.attachInput(ref, element);
+
+  assert.equal(attached.kind, "input");
+  assert.equal(typeof attached.props.id, "bigint");
+});
+
 test("compiled facade entrypoint accepts a custom theme without internal imports", () => {
   const theme = facade.defineTheme({
     id: "packed-facade-theme",
