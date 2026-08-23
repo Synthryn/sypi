@@ -44,9 +44,15 @@ interface TextNode {
 interface ChunkCursor {
   readonly index: number;
   readonly offset: number;
-  /** A bounded validation prefix; large chunk lists use the boundary scan. */
+  /** A bounded validation prefix; large chunk lists use sampled guards. */
   readonly prefix: readonly string[] | null;
+  readonly samples: readonly ChunkSample[];
   readonly revision: number;
+}
+
+interface ChunkSample {
+  readonly index: number;
+  readonly value: string;
 }
 
 const MAX_TEXT_NODE_DEPTH = 128;
@@ -135,6 +141,7 @@ export class MarkdownController {
   private truncatedCharactersValue = 0;
   private truncatedValue = false;
   private snapshotValue: MarkdownControllerSnapshot | undefined;
+  private lastChunkCursor: ChunkCursor | undefined;
   /**
    * Cursor state is keyed weakly so a caller's retained chunk list cannot keep
    * an unbounded stream alive after the parser has accepted its prefix.
@@ -262,17 +269,42 @@ export class MarkdownController {
   setChunks(chunks: readonly string[]): MarkdownControllerSnapshot {
     this.sourceInputValue = undefined;
     const previous = this.chunkCursors.get(chunks);
+    const candidate =
+      previous?.revision === this.revisionValue
+        ? previous
+        : this.lastChunkCursor?.revision === this.revisionValue
+          ? this.lastChunkCursor
+          : undefined;
     let consumedChunks: number;
     let consumedChunkOffset: number;
-    if (previous !== undefined && previous.revision === this.revisionValue) {
-      const boundary = previous.prefix === null ? this.findChunkBoundary(chunks) : undefined;
-      if ((boundary === undefined && !chunkCursorMatches(chunks, previous)) || boundary === null) {
+    if (
+      candidate !== undefined &&
+      chunks.length === candidate.index &&
+      (previous === undefined || candidate.prefix === null)
+    ) {
+      const boundary = this.findChunkBoundary(chunks);
+      if (boundary === null) {
         this.replaceInput();
         consumedChunks = 0;
         consumedChunkOffset = 0;
       } else {
-        consumedChunks = boundary?.index ?? previous.index;
-        consumedChunkOffset = boundary?.offset ?? previous.offset;
+        consumedChunks = boundary.index;
+        consumedChunkOffset = boundary.offset;
+      }
+    } else if (candidate !== undefined) {
+      if (!chunkCursorMatches(chunks, candidate)) {
+        const boundary = this.findChunkBoundary(chunks);
+        if (boundary === null) {
+          this.replaceInput();
+          consumedChunks = 0;
+          consumedChunkOffset = 0;
+        } else {
+          consumedChunks = boundary.index;
+          consumedChunkOffset = boundary.offset;
+        }
+      } else {
+        consumedChunks = candidate.index;
+        consumedChunkOffset = candidate.offset;
       }
     } else {
       const boundary = this.findChunkBoundary(chunks);
@@ -285,12 +317,7 @@ export class MarkdownController {
         // revision can only repeat discarded suffix bytes. Keep the
         // truncation receipt stable instead of publishing a new snapshot for
         // every recreated chunk array.
-        this.chunkCursors.set(chunks, {
-          index: chunks.length,
-          offset: 0,
-          prefix: chunkCursorPrefix(chunks, chunks.length),
-          revision: this.revisionValue,
-        });
+        this.rememberChunkCursor(chunks, chunks.length, 0);
         return this.snapshot;
       } else {
         consumedChunks = boundary.index;
@@ -304,12 +331,7 @@ export class MarkdownController {
       consumedChunkOffset = 0;
       this.appendInternal(offset === 0 ? chunk : chunk.slice(offset));
     }
-    this.chunkCursors.set(chunks, {
-      index: consumedChunks,
-      offset: consumedChunkOffset,
-      prefix: chunkCursorPrefix(chunks, consumedChunks),
-      revision: this.revisionValue,
-    });
+    this.rememberChunkCursor(chunks, consumedChunks, consumedChunkOffset);
     return this.snapshot;
   }
 
@@ -524,6 +546,19 @@ export class MarkdownController {
 
   private clearChunkInput(): void {
     this.chunkCursors = new WeakMap<readonly string[], ChunkCursor>();
+    this.lastChunkCursor = undefined;
+  }
+
+  private rememberChunkCursor(chunks: readonly string[], index: number, offset: number): void {
+    const cursor: ChunkCursor = {
+      index,
+      offset,
+      prefix: chunkCursorPrefix(chunks, index),
+      samples: chunkCursorSamples(chunks, index),
+      revision: this.revisionValue,
+    };
+    this.chunkCursors.set(chunks, cursor);
+    this.lastChunkCursor = cursor;
   }
 
   private rememberSourceInput(source: string): void {
@@ -532,10 +567,15 @@ export class MarkdownController {
 }
 
 function chunkCursorMatches(chunks: readonly string[], cursor: ChunkCursor): boolean {
-  if (cursor.prefix === null) return false;
-  if (chunks.length < cursor.prefix.length) return false;
-  for (let index = 0; index < cursor.prefix.length; index += 1) {
-    if (chunks[index] !== cursor.prefix[index]) return false;
+  if (chunks.length < cursor.index) return false;
+  if (cursor.prefix !== null) {
+    for (let index = 0; index < cursor.prefix.length; index += 1) {
+      if (chunks[index] !== cursor.prefix[index]) return false;
+    }
+    return true;
+  }
+  for (const sample of cursor.samples) {
+    if (chunks[sample.index] !== sample.value) return false;
   }
   return true;
 }
@@ -543,6 +583,27 @@ function chunkCursorMatches(chunks: readonly string[], cursor: ChunkCursor): boo
 function chunkCursorPrefix(chunks: readonly string[], length: number): readonly string[] | null {
   if (length > MAX_CHUNK_CURSOR_PREFIX) return null;
   return Object.freeze(chunks.slice(0, length));
+}
+
+function chunkCursorSamples(chunks: readonly string[], length: number): readonly ChunkSample[] {
+  if (length <= MAX_CHUNK_CURSOR_PREFIX) return Object.freeze([]);
+  const indexes = new Set<number>([
+    0,
+    1,
+    2,
+    Math.floor(length / 4),
+    Math.floor(length / 2),
+    Math.floor((length * 3) / 4),
+    length - 3,
+    length - 2,
+    length - 1,
+  ]);
+  const samples: ChunkSample[] = [];
+  for (const index of indexes) {
+    const value = chunks[index];
+    if (value !== undefined) samples.push(Object.freeze({ index, value }));
+  }
+  return Object.freeze(samples);
 }
 
 function pendingBlocksFor(

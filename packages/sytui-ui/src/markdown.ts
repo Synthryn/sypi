@@ -49,6 +49,20 @@ export { CodeBlock } from "./code-block.ts";
  */
 const renderedMarkdownBlocks = new WeakMap<object, UIElement>();
 const renderedMarkdownCodeBlocks = new WeakMap<object, WeakMap<CodeHighlighter, UIElement>>();
+const joinedMarkdownChunks = new WeakMap<readonly string[], JoinedChunkCache>();
+
+interface JoinedChunkCache extends BoundedSource {
+  readonly length: number;
+  readonly prefix: readonly string[] | null;
+  readonly samples: readonly JoinedChunkSample[];
+}
+
+interface JoinedChunkSample {
+  readonly index: number;
+  readonly value: string;
+}
+
+const MAX_JOINED_CHUNK_PREFIX = 8_192;
 
 export interface MarkdownProps extends UICommonProps {
   /** Complete text for a replacement revision, or a growing prefix for a stream. */
@@ -418,6 +432,15 @@ function joinChunks(chunks: readonly string[] | undefined): BoundedSource {
   if (chunks === undefined || chunks.length === 0) {
     return { truncated: false, truncatedCharacters: 0, value: "" };
   }
+  const cached = joinedMarkdownChunks.get(chunks);
+  if (cached !== undefined && canReuseJoinedChunks(chunks, cached)) {
+    if (chunks.length === cached.length) return cached;
+    return appendJoinedChunks(chunks, cached);
+  }
+  return joinChunksFromStart(chunks);
+}
+
+function joinChunksFromStart(chunks: readonly string[]): BoundedSource {
   const retained: string[] = [];
   let length = 0;
   let truncatedCharacters = 0;
@@ -432,11 +455,87 @@ function joinChunks(chunks: readonly string[] | undefined): BoundedSource {
     length += accepted.length;
     truncatedCharacters += chunk.length - accepted.length;
   }
-  return {
+  const result = {
     truncated: truncatedCharacters > 0,
     truncatedCharacters,
     value: retained.join(""),
   };
+  joinedMarkdownChunks.set(chunks, {
+    ...result,
+    length: chunks.length,
+    prefix: joinedChunkPrefix(chunks),
+    samples: joinedChunkSamples(chunks),
+  });
+  return result;
+}
+
+function canReuseJoinedChunks(chunks: readonly string[], cached: JoinedChunkCache): boolean {
+  if (chunks.length < cached.length) return false;
+  if (cached.prefix !== null) {
+    for (let index = 0; index < cached.prefix.length; index += 1) {
+      if (chunks[index] !== cached.prefix[index]) return false;
+    }
+    return true;
+  }
+  for (const sample of cached.samples) {
+    if (chunks[sample.index] !== sample.value) return false;
+  }
+  return true;
+}
+
+function appendJoinedChunks(chunks: readonly string[], cached: JoinedChunkCache): BoundedSource {
+  let value = cached.value;
+  let length = value.length;
+  let truncatedCharacters = cached.truncatedCharacters;
+  for (let index = cached.length; index < chunks.length; index += 1) {
+    const chunk = chunks[index];
+    if (typeof chunk !== "string") throw new TypeError("markdown chunk must be a string");
+    if (length >= MAX_MARKDOWN_SOURCE_LENGTH) {
+      truncatedCharacters += chunk.length;
+      continue;
+    }
+    const accepted = chunk.slice(0, MAX_MARKDOWN_SOURCE_LENGTH - length);
+    value += accepted;
+    length += accepted.length;
+    truncatedCharacters += chunk.length - accepted.length;
+  }
+  const result = {
+    truncated: truncatedCharacters > 0,
+    truncatedCharacters,
+    value,
+  };
+  joinedMarkdownChunks.set(chunks, {
+    ...result,
+    length: chunks.length,
+    prefix: cached.prefix,
+    samples: joinedChunkSamples(chunks),
+  });
+  return result;
+}
+
+function joinedChunkPrefix(chunks: readonly string[]): readonly string[] | null {
+  if (chunks.length > MAX_JOINED_CHUNK_PREFIX) return null;
+  return Object.freeze(chunks.slice());
+}
+
+function joinedChunkSamples(chunks: readonly string[]): readonly JoinedChunkSample[] {
+  if (chunks.length <= MAX_JOINED_CHUNK_PREFIX) return Object.freeze([]);
+  const indexes = new Set<number>();
+  indexes.add(0);
+  indexes.add(1);
+  indexes.add(2);
+  indexes.add(Math.floor(chunks.length / 4));
+  indexes.add(Math.floor(chunks.length / 2));
+  indexes.add(Math.floor((chunks.length * 3) / 4));
+  indexes.add(chunks.length - 3);
+  indexes.add(chunks.length - 2);
+  indexes.add(chunks.length - 1);
+  const samples: JoinedChunkSample[] = [];
+  for (const index of indexes) {
+    const value = chunks[index];
+    if (value !== undefined) samples.push(Object.freeze({ index, value }));
+  }
+  return Object.freeze(samples);
 }
 
 function semanticValueForSnapshot(snapshot: MarkdownControllerSnapshot): string {

@@ -27,6 +27,26 @@ function textOf(element: UIElement): string {
   return value + element.children.map(textOf).join("");
 }
 
+function countedChunkList(length: number): {
+  readonly chunks: string[];
+  readonly reads: () => number;
+} {
+  let count = 0;
+  const chunks = Array.from({ length }, () => "x");
+  for (let index = 0; index < length; index += 1) {
+    Object.defineProperty(chunks, index, {
+      configurable: true,
+      enumerable: true,
+      get: () => {
+        count += 1;
+        return "x";
+      },
+      set: () => undefined,
+    });
+  }
+  return { chunks, reads: () => count };
+}
+
 function renderAt(element: UIElement, columns: number) {
   const rendered = renderElement(element, {
     sessionGeneration: 1n,
@@ -252,6 +272,56 @@ describe("SyTUI content surfaces", () => {
     expect(controller.snapshot).toBe(beforeRepeat);
     expect(controller.snapshot.metrics.resets).toBe(0);
     expect(controller.snapshot.source).toContain("line 255");
+  });
+
+  it("keeps recreated large chunk revisions incremental through Markdown props", () => {
+    const controller = new MarkdownController();
+    let chunks = Array.from({ length: 9_000 }, () => "x");
+
+    Markdown({ controller, chunks });
+    expect(controller.snapshot.metrics).toMatchObject({
+      parsedCharacters: 9_000,
+      parsedChunks: 9_000,
+      resets: 0,
+    });
+
+    for (let revision = 0; revision < 64; revision += 1) {
+      chunks = [...chunks, "x"];
+      Markdown({ controller, chunks });
+      expect(controller.snapshot.metrics).toMatchObject({
+        parsedCharacters: chunks.length,
+        parsedChunks: chunks.length,
+        resets: 0,
+      });
+    }
+  });
+
+  it("incrementally joins stable large direct chunk props", () => {
+    const counted = countedChunkList(9_000);
+    const { chunks } = counted;
+
+    Markdown({ chunks });
+    const initialReads = counted.reads();
+    expect(initialReads).toBeGreaterThanOrEqual(9_000);
+    for (let revision = 0; revision < 64; revision += 1) {
+      chunks.push("x");
+      const before = counted.reads();
+      Markdown({ chunks });
+      expect(counted.reads() - before).toBeLessThan(64);
+    }
+  });
+
+  it("rechecks an unchanged-size large chunk revision before replacing it", () => {
+    const controller = new MarkdownController();
+    const first = Array.from({ length: 9_000 }, () => "x");
+    controller.setChunks(first);
+
+    const changed = [...first];
+    changed[4_500] = "y";
+    controller.setChunks(changed);
+
+    expect(controller.snapshot.metrics.resets).toBe(1);
+    expect(controller.snapshot.source).toBe(`${"x".repeat(4_500)}y${"x".repeat(4_499)}`);
   });
 
   it("revalidates a previously seen chunk list after another input advances", () => {
