@@ -68,6 +68,8 @@ test("compiled ui entrypoint exposes operational widgets and controllers", () =>
   assert.equal(typeof ui.createActionRegistry, "function");
   assert.equal(typeof ui.createVirtualizedList, "function");
   assert.equal(typeof ui.responsiveMode, "function");
+  assert.equal(typeof ui.cx, "function");
+  assert.equal(ui.MAX_CLASS_NAME_TOKENS, 256);
 });
 
 test("compiled ui entrypoint does not expose implementation helpers", () => {

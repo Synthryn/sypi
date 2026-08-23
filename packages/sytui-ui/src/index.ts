@@ -48,6 +48,10 @@ import { SplitPane } from "./split-pane.ts";
 import {
   Overlay as NativeOverlay,
   View as NativeView,
+  cx,
+  MAX_CLASS_NAME_LENGTH,
+  MAX_CLASS_NAME_TOKENS,
+  type ClassNameValue,
   type UIActionBinding,
   type UICommonProps,
   type UIChild,
@@ -97,6 +101,8 @@ export {
   UI_THEME_RECIPES,
   withUIThemeGlyphs,
 } from "./theme.ts";
+export { cx, MAX_CLASS_NAME_LENGTH, MAX_CLASS_NAME_TOKENS };
+export type { ClassNameValue };
 export type { UIThemeGlyphName, UIThemeGlyphProps, UIThemeRecipeName } from "./theme.ts";
 
 export { createActionBinding, createActionRegistry, UIActionRegistry } from "./actions.ts";

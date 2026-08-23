@@ -39,6 +39,19 @@ const title = jsx(Text, {
 SyTUI accepts a bounded utility vocabulary inspired by Tailwind, without a
 Tailwind or CSS runtime. `className` is the short form for utility tokens;
 `style.utilities` remains available when a style object is more convenient.
+Use `cx` when a component needs conditional or nested utility groups; it only
+joins bounded text and leaves validation and theme alias expansion to the
+canonical compiler:
+
+```ts
+import { cx, Text } from "@sytui/jsx";
+
+const status = Text({
+  text: "connected",
+  className: cx("row gap-1", online && "fg-success", ["p-1", "bg-surface"]),
+});
+```
+
 When both are present, `className` utilities are applied first and
 `style.utilities` utilities second. Both forms are lowered by the same core
 compiler before scene admission, so a utility style and its typed equivalent
