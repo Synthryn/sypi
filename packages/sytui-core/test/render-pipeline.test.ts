@@ -1019,6 +1019,44 @@ describe("SyTUI scene render pipeline", () => {
     }
   });
 
+  it("keeps a caret before a hard break on the preceding rendered line", () => {
+    const value = "one\r\ntwo";
+    const result = requireResult(
+      renderScene(withFixedMultilineInput(value, 12, 2), {
+        focusedNodeId: "14",
+        inputSelection: {
+          cursor: "one".length,
+          viewport: { leftColumn: 0, topLine: 0 },
+        },
+        viewport: { columns: 12, rows: 2 },
+      }),
+    );
+
+    expect(
+      sourceSpans(result)
+        .map((span) => span.text)
+        .join(""),
+    ).toBe("onetwo");
+    expect(result.frame.cursor).toMatchObject({ column: 3, row: 0, visible: true });
+  });
+
+  it("renders every terminal hard break as one space in single-line inputs", () => {
+    const value = "one\r\ntwo\rthree\u000bfour\u000cfive\u0085six\u2028seven\u2029eight";
+    const result = requireResult(
+      renderScene(withInput(value), {
+        focusedNodeId: "14",
+        inputSelection: { cursor: value.length },
+        viewport: { columns: 80, rows: 2 },
+      }),
+    );
+
+    expect(
+      sourceSpans(result)
+        .map((span) => span.text)
+        .join(""),
+    ).toBe("one two three four five six seven eight");
+  });
+
   it.each([20, 40, 80, 120])(
     "preserves tab stops and wide clusters at the %d-column boundary",
     (columns) => {

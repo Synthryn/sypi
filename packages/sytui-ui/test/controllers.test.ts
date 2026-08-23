@@ -73,6 +73,7 @@ describe("@sytui/ui headless controllers", () => {
     const inputController = new TextInputController({ value: "from controller" });
     expect(Input({ controller: inputController, label: "Name" }).props).toMatchObject({
       value: "from controller",
+      viewport: inputController.snapshot.viewport,
       semantics: { role: "textbox", name: "Name", value: "from controller" },
     });
     expect(Editor({ controller: inputController, label: "Message" }).props).toMatchObject({

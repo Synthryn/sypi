@@ -329,7 +329,12 @@ function locateInputCursor(
   } else if (following !== undefined && preceding === undefined) {
     row = placement.rect.y + following.row;
     column = placement.rect.x + following.startColumn;
-  } else if (following !== undefined && preceding !== undefined && following.row > preceding.row) {
+  } else if (
+    following !== undefined &&
+    preceding !== undefined &&
+    following.row > preceding.row &&
+    preceding.sourceEnd < offset
+  ) {
     row = placement.rect.y + following.row;
     column = placement.rect.x + following.startColumn;
   } else if (preceding !== undefined) {

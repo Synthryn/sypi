@@ -103,6 +103,7 @@ export const Input = (props: InputProps): UIElement => {
       cursor,
       selectionStart,
       selectionEnd,
+      viewport: controller?.snapshot.viewport,
       value,
       multiline,
       style: mergeInteraction(rest.style, { disabled, focusable: true }),

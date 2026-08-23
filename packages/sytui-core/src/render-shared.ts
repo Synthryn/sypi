@@ -8,6 +8,7 @@ import {
 
 import { resolveThemeGlyphText, type ResolvedStyleEnvironment } from "./style-theme.ts";
 import type { ResolvedTheme } from "./style.ts";
+import { inputLineBreakLength } from "./input-line-break.ts";
 
 export const SYNTHETIC_ROOT_ID = "sytui-surface-root";
 
@@ -46,7 +47,17 @@ export function displayTextForNode(
 export function inputDisplayText(node: SceneNode): string {
   if (node.props.kind !== "input") return textForNode(node);
   const value = node.props.value === "" ? node.props.placeholder : node.props.value;
-  return node.props.multiline ? value : value.replace(/[\r\n]/gu, " ");
+  if (node.props.multiline) return value;
+  let result = "";
+  let segmentStart = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const breakLength = inputLineBreakLength(value, index);
+    if (breakLength === 0) continue;
+    result += `${value.slice(segmentStart, index)} `;
+    index += breakLength - 1;
+    segmentStart = index + 1;
+  }
+  return segmentStart === 0 ? value : result + value.slice(segmentStart);
 }
 
 export function renderFailure(cause: unknown): ContractResult<never> {
