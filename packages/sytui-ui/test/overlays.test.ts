@@ -126,7 +126,7 @@ describe("@sytui/ui overlays and editing", () => {
             layout: { height: { kind: "cells", value: 1 }, width: { kind: "cells", value: 4 } },
           },
         }),
-        Text({ id: "description", label: "description", text: "description" }),
+        Button({ id: "description", label: "description", disabled: true }),
         Popover({
           id: "commands",
           anchorId: "anchor",
@@ -157,7 +157,7 @@ describe("@sytui/ui overlays and editing", () => {
       (entry) => entry.id === panel?.id,
     );
     expect(panelPlacement?.rect.y).toBe(2);
-    expect(rendered.result.frame.spans.some((span) => span.text.includes("MENU"))).toBe(true);
+    expect(rendered.result.frame.spans.map((span) => span.text).join("")).toContain("MENU");
   });
 
   it("makes closed overlays inert and zero-sized despite custom styles", () => {

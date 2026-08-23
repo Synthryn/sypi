@@ -84,7 +84,9 @@ function anchoredPopoverChildren(
   label: string,
 ): UIChild | undefined {
   if (anchorId === undefined) return children;
-  if (containsOverlay(children)) return addAnchorToOverlayChildren(children, anchorId);
+  if (children !== undefined && containsOverlay(children)) {
+    return addAnchorToOverlayChildren(children, anchorId);
+  }
   return NativeOverlay(
     cleanProps({
       layer: "popover",
@@ -104,7 +106,15 @@ function addAnchorToOverlayChildren(children: UIChild, anchorId: UIKey): UIChild
       (children as readonly UIChild[]).map((child) => addAnchorToOverlayChildren(child, anchorId)),
     );
   }
-  if (!isUIElement(children) || children.kind !== "overlay") return children;
+  if (
+    children === null ||
+    typeof children !== "object" ||
+    Array.isArray(children) ||
+    !isUIElement(children) ||
+    children.kind !== "overlay"
+  ) {
+    return children;
+  }
   const sourceSemantics = recordProp(children.props.semantics);
   const sourceRelationships = arrayProp(sourceSemantics?.relationships);
   const relationships = sourceRelationships.some(
@@ -132,16 +142,22 @@ function containsOverlay(children: UIChild | undefined): boolean {
   return isUIElement(children) && children.kind === "overlay";
 }
 
-function isUIElement(value: object): value is UIElement {
-  return !Array.isArray(value) && "kind" in value;
+function isUIElement(value: UIChild): value is UIElement {
+  return value !== null && typeof value === "object" && !Array.isArray(value) && "kind" in value;
 }
 
 function recordProp(
   value: UIPropValue | undefined,
 ): Readonly<Record<string, UIPropValue>> | undefined {
-  return value !== undefined && typeof value === "object" && value !== null && !Array.isArray(value)
-    ? value
-    : undefined;
+  return isRecordProp(value) ? value : undefined;
+}
+
+function isRecordProp(
+  value: UIPropValue | undefined,
+): value is Readonly<Record<string, UIPropValue>> {
+  return (
+    value !== undefined && typeof value === "object" && value !== null && !Array.isArray(value)
+  );
 }
 
 function arrayProp(value: UIPropValue | undefined): readonly UIPropValue[] {
