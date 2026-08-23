@@ -79,6 +79,22 @@ function requireInputNode(nodes: readonly SceneNode[]): SceneNode {
 }
 
 describe("SyTUI native JSX runtime", () => {
+  it("scopes repeated keyed descendants by their parent path", () => {
+    const keyed = jsx(
+      View,
+      { children: jsx(View, { children: Text({ text: "row" }) }) },
+      "repeated",
+    );
+    const element = View({ children: [keyed, keyed] });
+    const result = renderElement(element, {
+      baseRevision: null,
+      revision: 1n,
+      sessionGeneration: 1n,
+      viewport: { columns: 40, rows: 8 },
+    });
+    expect(result.ok).toBe(true);
+  });
+
   it("creates immutable keyed semantic elements for the reference shell", () => {
     const shell = jsxs(
       View,

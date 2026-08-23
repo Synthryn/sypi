@@ -682,7 +682,7 @@ function pointerRoutesValue(value: UIPropValue | undefined): readonly {
 function nodeId(element: UIElement, path: string, used: Set<string>): string {
   const supplied = element.props.id;
   return supplied === undefined
-    ? nodeIdFromSeed(`node:${element.key ?? path}`, used)
+    ? nodeIdFromSeed(`node:${path}:${element.key ?? ""}`, used)
     : identifierValue(supplied, "node ID", used);
 }
 
