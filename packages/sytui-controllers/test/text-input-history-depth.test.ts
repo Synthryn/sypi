@@ -44,4 +44,101 @@ describe("TextInputController history focus state", () => {
     command(controller, "input.redo");
     expect(controller.snapshot).toMatchObject({ value: "draft再入力", focused: true });
   });
+
+  it("restores grapheme selection and the manually scrolled viewport", () => {
+    const controller = new TextInputController({
+      value: "zero\none\ntwo\nthree",
+      viewport: { width: 3, height: 2 },
+    });
+
+    expect(controller.setSelection(0, 4)).toMatchObject({ ok: true });
+    expect(controller.scrollViewport(2, 1)).toMatchObject({ ok: true });
+    expect(controller.paste("😀")).toMatchObject({ ok: true });
+    expect(controller.snapshot).toMatchObject({ value: "😀\none\ntwo\nthree" });
+
+    expect(controller.dispatch({ kind: "command", commandId: "input.undo" })).toMatchObject({
+      ok: true,
+    });
+    expect(controller.snapshot).toMatchObject({
+      value: "zero\none\ntwo\nthree",
+      cursor: 4,
+      selectionStart: 0,
+      selectionEnd: 4,
+      viewport: { topLine: 2, leftColumn: 1, width: 3, height: 2 },
+    });
+
+    expect(controller.dispatch({ kind: "command", commandId: "input.redo" })).toMatchObject({
+      ok: true,
+    });
+    expect(controller.snapshot).toMatchObject({
+      value: "😀\none\ntwo\nthree",
+      cursor: 2,
+      selectionStart: 2,
+      selectionEnd: 2,
+      viewport: { topLine: 0, leftColumn: 1, width: 3, height: 2 },
+    });
+  });
+
+  it("invalidates redo after a new paste or IME edit", () => {
+    const controller = new TextInputController({ value: "draft" });
+
+    expect(controller.setValue("first")).toMatchObject({ ok: true });
+    expect(controller.dispatch({ kind: "command", commandId: "input.undo" })).toMatchObject({
+      ok: true,
+      value: { snapshot: { value: "draft" } },
+    });
+    expect(controller.paste("paste")).toMatchObject({ ok: true });
+    expect(controller.snapshot).toMatchObject({ value: "draftpaste", canRedo: false });
+
+    expect(controller.dispatch({ kind: "command", commandId: "input.undo" })).toMatchObject({
+      ok: true,
+    });
+    expect(controller.startComposition()).toMatchObject({ ok: true });
+    expect(controller.updateComposition("再入力")).toMatchObject({ ok: true });
+    expect(controller.endComposition()).toMatchObject({ ok: true });
+    expect(controller.snapshot.canRedo).toBe(false);
+  });
+
+  it("enforces independent history count and UTF-8 byte bounds", () => {
+    const countBounded = new TextInputController({ maxHistory: 2 });
+    for (const value of ["one", "two", "three", "four"]) {
+      expect(countBounded.setValue(value)).toMatchObject({ ok: true });
+    }
+    let count = 0;
+    while (countBounded.snapshot.canUndo) {
+      expect(countBounded.dispatch({ kind: "command", commandId: "input.undo" })).toMatchObject({
+        ok: true,
+      });
+      count += 1;
+    }
+    expect(count).toBe(2);
+
+    const byteBounded = new TextInputController({ maxHistoryBytes: 3 });
+    expect(byteBounded.setValue("😀")).toMatchObject({ ok: true });
+    expect(byteBounded.setValue("next")).toMatchObject({ ok: true });
+    expect(byteBounded.dispatch({ kind: "command", commandId: "input.undo" })).toMatchObject({
+      ok: true,
+      value: { changed: false, snapshot: { value: "next" } },
+    });
+    expect(byteBounded.snapshot.canUndo).toBe(false);
+  });
+
+  it("rejects unbounded history settings and refuses commands after dispose", () => {
+    expect(() => new TextInputController({ maxHistory: 0 })).toThrow(/maxHistory/);
+    expect(() => new TextInputController({ maxHistory: 513 })).toThrow(/maxHistory/);
+    expect(() => new TextInputController({ maxHistoryBytes: 0 })).toThrow(/maxHistoryBytes/);
+
+    const controller = new TextInputController({ value: "draft" });
+    expect(controller.setValue("changed")).toMatchObject({ ok: true });
+    expect(controller.dispose()).toMatchObject({ ok: true });
+    expect(controller.dispatch({ kind: "command", commandId: "input.undo" })).toMatchObject({
+      ok: false,
+      error: { code: "controller-disposed" },
+    });
+    expect(controller.dispatch({ kind: "command", commandId: "input.redo" })).toMatchObject({
+      ok: false,
+      error: { code: "controller-disposed" },
+    });
+    expect(controller.snapshot).toMatchObject({ value: "changed", canUndo: true });
+  });
 });
