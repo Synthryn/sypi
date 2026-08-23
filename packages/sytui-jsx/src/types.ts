@@ -44,11 +44,10 @@ type StyleUtilityVariantPrefix =
   | "reduced-motion"
   | `@${string}`;
 
-declare const COMPOSED_CLASS_NAME: unique symbol;
-
 /** A compiler-checked class list returned by the public `cx` helper. */
 export type ComposedClassName = string & {
-  readonly [COMPOSED_CLASS_NAME]: true;
+  /** Stable structural brand shared by source and packed declaration graphs. */
+  readonly __sytuiComposedClassName: true;
 };
 
 /** Keep the public class contract finite; longer/dynamic chains use {@link cx}. */

@@ -2,6 +2,7 @@
 
 import { DEFAULT_THEME, type StyleTheme } from "@sytui/core";
 import type { TerminalAppRenderContext } from "@sytui/host-node";
+import { cx } from "@sytui/jsx";
 import { describe, expect, it } from "vitest";
 
 import { createSytuiRenderRoot } from "../src/index.ts";
@@ -64,43 +65,51 @@ const element = (
 );
 
 const utilityElement = (
-  <view id={10n} className="bg-surface focus-within:bg-focus" semantics={{ role: "region" }}>
+  <view
+    id={10n}
+    className={cx("bg-surface", "focus-within:bg-focus")}
+    semantics={{ role: "region" }}
+  >
     <text
       id={11n}
       text="focused"
-      className="fg-text focus:fg-danger"
+      className={cx("fg-text", "focus:fg-danger")}
       style={{ interaction: { focusable: true } }}
     />
     <text
       id={12n}
       text="selected"
-      className="fg-text selected:fg-success active:fg-warning"
+      className={cx("fg-text", "selected:fg-success", "active:fg-warning")}
       semantics={{ role: "button", state: { selected: true } }}
     />
     <text
       id={13n}
       text="disabled"
-      className="fg-text disabled:fg-muted"
+      className={cx("fg-text", "disabled:fg-muted")}
       semantics={{ role: "button", state: { disabled: true } }}
     />
   </view>
 );
 
 const utilityElementWithoutSelection = (
-  <view id={10n} className="bg-surface focus-within:bg-focus" semantics={{ role: "region" }}>
+  <view
+    id={10n}
+    className={cx("bg-surface", "focus-within:bg-focus")}
+    semantics={{ role: "region" }}
+  >
     <text
       id={11n}
       text="focused"
-      className="fg-text focus:fg-danger"
+      className={cx("fg-text", "focus:fg-danger")}
       style={{ interaction: { focusable: true } }}
     />
     <text
       id={12n}
       text="selected"
-      className="fg-text selected:fg-success active:fg-warning"
+      className={cx("fg-text", "selected:fg-success", "active:fg-warning")}
       semantics={{ role: "button" }}
     />
-    <text id={13n} text="disabled" className="fg-text disabled:fg-muted" />
+    <text id={13n} text="disabled" className={cx("fg-text", "disabled:fg-muted")} />
   </view>
 );
 
