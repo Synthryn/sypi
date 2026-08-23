@@ -147,18 +147,43 @@ export function observeNamedPerformanceMetricSample(
   previous: NamedPerformanceMetricObservation,
   metrics: NamedPerformanceMetrics,
 ): NamedPerformanceMetricObservation {
+  const idleFrames = observeMetric(
+    previous.idleFrames,
+    previous.idleFramesObserved,
+    metrics.idleFrames,
+  );
+  const queuePeak = observeMetric(
+    previous.queuePeak,
+    previous.queuePeakObserved,
+    metrics.queuePeak,
+  );
   return Object.freeze({
-    idleFrames:
-      metrics.idleFrames === undefined
-        ? previous.idleFrames
-        : Math.max(previous.idleFrames ?? 0, metrics.idleFrames),
-    idleFramesObserved: previous.idleFramesObserved && metrics.idleFrames !== undefined,
-    queuePeak:
-      metrics.queuePeak === undefined
-        ? previous.queuePeak
-        : Math.max(previous.queuePeak ?? 0, metrics.queuePeak),
-    queuePeakObserved: previous.queuePeakObserved && metrics.queuePeak !== undefined,
+    idleFrames: idleFrames.value,
+    idleFramesObserved: idleFrames.observed,
+    queuePeak: queuePeak.value,
+    queuePeakObserved: queuePeak.observed,
   });
+}
+
+function observeMetric(
+  previous: number | undefined,
+  previousObserved: boolean,
+  current: number | undefined,
+): Readonly<{ readonly observed: boolean; readonly value: number | undefined }> {
+  if (
+    (previous !== undefined && !isBoundedNamedPerformanceMetric(previous)) ||
+    (current !== undefined && !isBoundedNamedPerformanceMetric(current))
+  ) {
+    throw new NamedPerformanceFailure("named performance metric observation is invalid");
+  }
+  if (!previousObserved || current === undefined) {
+    return Object.freeze({ observed: false, value: undefined });
+  }
+  return Object.freeze({ observed: true, value: Math.max(previous ?? 0, current) });
+}
+
+function isBoundedNamedPerformanceMetric(value: number): boolean {
+  return Number.isSafeInteger(value) && value >= 0 && value <= MAX_NAMED_PERFORMANCE_METRIC;
 }
 
 export function metricsJson(metrics: NamedPerformanceMetrics): JsonObject {

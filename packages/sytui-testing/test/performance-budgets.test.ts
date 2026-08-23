@@ -33,6 +33,7 @@ import {
   hashNamedPerformanceInputs,
   MAX_NAMED_PERFORMANCE_METRIC,
   namedPerformanceArtifactHash,
+  observeNamedPerformanceMetricSample,
   resolveNamedPerformanceRequiredMetrics,
 } from "../src/performance-budgets-gate.ts";
 import { runIdle } from "../src/performance-budgets-workloads.ts";
@@ -540,9 +541,57 @@ describe("named TypeScript performance measurements", () => {
 
   it("rejects empty injected observations instead of manufacturing required metrics", () => {
     expect(() => countIdleFramesFromSchedulerSnapshots([])).toThrow(
-      "scheduler snapshots need one through",
+      "scheduler snapshots need 2 through",
     );
-    expect(() => peakQueueFromWriterSnapshots([])).toThrow("writer snapshots need one through");
+    expect(() => peakQueueFromWriterSnapshots([])).toThrow("writer snapshots need 1 through");
+  });
+
+  it("requires a scheduler baseline before reporting an idle-frame count", () => {
+    expect(() =>
+      countIdleFramesFromSchedulerSnapshots([{ lastCompletedBuildId: "build-1" }]),
+    ).toThrow("scheduler snapshots need 2 through");
+    expect(() =>
+      countIdleFramesFromSchedulerSnapshots([
+        { lastCompletedBuildId: "" },
+        { lastCompletedBuildId: "build-1" },
+      ]),
+    ).toThrow("scheduler snapshot has an invalid build id");
+  });
+
+  it("clears a metric after an injected sample omits its observation", () => {
+    const observed = observeNamedPerformanceMetricSample(
+      {
+        idleFrames: undefined,
+        idleFramesObserved: true,
+        queuePeak: undefined,
+        queuePeakObserved: true,
+      },
+      { bytes: 0, idleFrames: 3, operations: 1, queuePeak: 2 },
+    );
+    const missing = observeNamedPerformanceMetricSample(observed, {
+      bytes: 0,
+      operations: 1,
+    });
+
+    expect(observed).toEqual({
+      idleFrames: 3,
+      idleFramesObserved: true,
+      queuePeak: 2,
+      queuePeakObserved: true,
+    });
+    expect(missing).toEqual({
+      idleFrames: undefined,
+      idleFramesObserved: false,
+      queuePeak: undefined,
+      queuePeakObserved: false,
+    });
+    expect(() =>
+      observeNamedPerformanceMetricSample(observed, {
+        bytes: 0,
+        idleFrames: MAX_NAMED_PERFORMANCE_METRIC + 1,
+        operations: 1,
+      }),
+    ).toThrow("metric observation is invalid");
   });
 
   it("keeps release-required queue and idle metrics when overrides try to clear them", () => {
@@ -764,6 +813,28 @@ describe("named TypeScript performance measurements", () => {
       heapTotal: 0,
       heapUsed: 0,
       rss: Number.NaN,
+    });
+    try {
+      await expect(
+        runNamedPerformanceBenchmarks({
+          sampleResources: true,
+          samples: 1,
+          warmup: 0,
+          workloads: ["idle"],
+        }),
+      ).rejects.toThrow("idle returned an invalid RSS sample");
+    } finally {
+      memoryUsage.mockRestore();
+    }
+  });
+
+  it("rejects a zero RSS sample instead of treating it as observed memory", async () => {
+    const memoryUsage = vi.spyOn(process, "memoryUsage").mockReturnValue({
+      arrayBuffers: 0,
+      external: 0,
+      heapTotal: 0,
+      heapUsed: 0,
+      rss: 0,
     });
     try {
       await expect(

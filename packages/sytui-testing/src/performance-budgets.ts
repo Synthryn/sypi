@@ -168,7 +168,9 @@ export const MAX_NAMED_PERFORMANCE_SNAPSHOTS = 65_536;
 export function countIdleFramesFromSchedulerSnapshots(
   snapshots: readonly NamedPerformanceSchedulerSnapshot[],
 ): number {
-  validateSnapshotCollection(snapshots, "scheduler");
+  // A scheduler probe needs a completed baseline and at least one subsequent
+  // observation. A lone build id can only report a fabricated zero.
+  validateSnapshotCollection(snapshots, "scheduler", 2);
   let previous: string | null | undefined;
   let idleFrames = 0;
   for (const snapshot of snapshots) {
@@ -178,7 +180,7 @@ export function countIdleFramesFromSchedulerSnapshots(
       );
     }
     const buildId = snapshot.lastCompletedBuildId;
-    if (buildId !== null && typeof buildId !== "string") {
+    if (buildId !== null && (typeof buildId !== "string" || buildId.length === 0)) {
       throw new NamedPerformanceFailure(
         "named performance scheduler snapshot has an invalid build id",
       );
@@ -195,7 +197,7 @@ export function countIdleFramesFromSchedulerSnapshots(
 export function peakQueueFromWriterSnapshots(
   snapshots: readonly NamedPerformanceWriterSnapshot[],
 ): number {
-  validateSnapshotCollection(snapshots, "writer");
+  validateSnapshotCollection(snapshots, "writer", 1);
   let queuePeak = 0;
   for (const snapshot of snapshots) {
     if (snapshot === null || typeof snapshot !== "object" || Array.isArray(snapshot)) {
@@ -219,14 +221,15 @@ export function peakQueueFromWriterSnapshots(
 function validateSnapshotCollection(
   snapshots: readonly unknown[],
   source: "scheduler" | "writer",
+  minimum: number,
 ): void {
   if (
     !Array.isArray(snapshots) ||
-    snapshots.length === 0 ||
+    snapshots.length < minimum ||
     snapshots.length > MAX_NAMED_PERFORMANCE_SNAPSHOTS
   ) {
     throw new NamedPerformanceFailure(
-      `named performance ${source} snapshots need one through ${MAX_NAMED_PERFORMANCE_SNAPSHOTS} observations`,
+      `named performance ${source} snapshots need ${minimum} through ${MAX_NAMED_PERFORMANCE_SNAPSHOTS} observations`,
     );
   }
 }
@@ -553,7 +556,7 @@ async function measureWorkload(
 
 function sampleProcessRss(workloadId: NamedPerformanceWorkload): number {
   const rssBytes = process.memoryUsage().rss;
-  if (!Number.isSafeInteger(rssBytes) || rssBytes < 0) {
+  if (!Number.isSafeInteger(rssBytes) || rssBytes <= 0) {
     throw new NamedPerformanceFailure(`${workloadId} returned an invalid RSS sample`);
   }
   return rssBytes;
