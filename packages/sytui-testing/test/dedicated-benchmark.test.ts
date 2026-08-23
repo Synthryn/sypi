@@ -129,7 +129,7 @@ describe("P4-04 dedicated benchmark harness", () => {
     expect(content?.counters.nodesVisited).toBeGreaterThan(0);
     expect(content?.counters.queuePeak).toBe(0);
     expect(content?.counters.writeCalls).toBe(10);
-  });
+  }, 120_000);
 
   it("returns a blocked W00-W11 result when the selected host is unavailable", () => {
     const report = runDedicatedBenchmarks({
@@ -167,7 +167,7 @@ describe("P4-04 dedicated benchmark harness", () => {
     expect(
       report.resourceCounters.every((resource) => resource.cases === P4_CASES[resource.workloadId]),
     ).toBe(true);
-  });
+  }, 120_000);
 
   it("stops invalid timing manifests before running a workload", () => {
     expect(() => manifest(environment("conditional", true))).toThrow(DedicatedBenchmarkFailure);

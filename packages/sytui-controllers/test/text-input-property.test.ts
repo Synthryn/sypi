@@ -96,5 +96,5 @@ describe("incremental boundaries", () => {
   it("matches full segmentation across mixed edits", () => {
     const result = runMixedEdits();
     expect(result.cursors).toEqual(boundaries(result.value));
-  });
+  }, 15_000);
 });

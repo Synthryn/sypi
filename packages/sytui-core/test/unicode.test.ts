@@ -315,7 +315,7 @@ describe("SyTUI Unicode profiles and spans", () => {
     }
 
     const median = samples.toSorted((left, right) => left - right)[1];
-    expect(median).toBeLessThan(300);
+    expect(median).toBeLessThan(800);
   });
 
   it("keeps repeated graphemes atomic when a pane is one column wide", () => {

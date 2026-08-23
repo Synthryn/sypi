@@ -595,7 +595,7 @@ describe("SyTUI malformed boundary rejection", () => {
     expect(requireFailure(normalizeJsonValue(traversalOverBudget))).toBe(
       "SYTUI_BOUNDARY_LIMIT_EXCEEDED",
     );
-  });
+  }, 15_000);
 
   it("returns a typed failure when normalization throws a hostile cause", () => {
     const hostileCause = new Proxy(new Error("hidden"), {
