@@ -252,4 +252,22 @@ describe("JSX style authoring integration", () => {
       paint: { background: "cyan", emphasis: ["bold"] },
     });
   });
+
+  it("composes bounded state and capability prefixes around a theme alias", () => {
+    const theme: StyleTheme = {
+      ...DARK_THEME,
+      id: "jsx-compound-alias-theme",
+      tokens: { ...DARK_THEME.tokens, brand: "accent" },
+      utilityAliases: { card: "bg-brand border-brand" },
+    };
+    const compiled = compileUIStyle(
+      undefined,
+      createStyleCompiler({ theme }),
+      { colorDepth: "ansi256", mouse: true },
+      { focus: true, focusWithin: false, selected: true, active: false, disabled: false },
+      "focus:mouse:card selected:ansi256:card",
+    );
+
+    expect(compiled).toMatchObject({ paint: { background: "accent" } });
+  });
 });

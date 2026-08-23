@@ -51,9 +51,24 @@ export type ComposedClassName = string & {
   readonly [COMPOSED_CLASS_NAME]: true;
 };
 
+/** Keep the public class contract finite; longer/dynamic chains use {@link cx}. */
+type StyleStateVariantPrefix = "focus" | "focus-within" | "selected" | "active" | "disabled";
+type StyleCapabilityVariantPrefix =
+  | "mono"
+  | "ansi16"
+  | "ansi256"
+  | "truecolor"
+  | "mouse"
+  | "reduced-motion";
+type StyleUtilityVariantPair =
+  | `${StyleStateVariantPrefix}:${StyleStateVariantPrefix}`
+  | `${StyleStateVariantPrefix}:${StyleCapabilityVariantPrefix}`
+  | `${StyleCapabilityVariantPrefix}:${StyleStateVariantPrefix}`;
+
 export type StyleUtilityToken<TokenName extends string = UIStyleTokenName> =
   | StyleUtilityLeaf<TokenName>
-  | `${StyleUtilityVariantPrefix}:${StyleUtilityLeaf<TokenName>}`;
+  | `${StyleUtilityVariantPrefix}:${StyleUtilityLeaf<TokenName>}`
+  | `${StyleUtilityVariantPair}:${StyleUtilityLeaf<TokenName>}`;
 
 type StyleUtilityAliasToken<AliasName extends string> =
   | AliasName
@@ -68,7 +83,8 @@ type StyleClassToken<TokenName extends string, AliasName extends string> =
  *
  * The default token set catches misspelled built-in color names while the
  * generic form lets a component library opt in to its theme's token names.
- * Runtime compilation remains authoritative for aliases and numeric bounds.
+ * Runtime compilation remains authoritative for aliases, numeric bounds, and
+ * class lists assembled dynamically with {@link cx}.
  */
 export type StyleClassName<
   TokenName extends string = UIStyleTokenName,

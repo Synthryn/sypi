@@ -21,11 +21,13 @@ describe("JSX style authoring types", () => {
   it("accepts bounded utility lists used by the starter", () => {
     const className: StyleClassName =
       "row gap-1 p-1 bg-surface fg-text border-border focus:border-accent";
+    const compoundClassName: StyleClassName = "focus:selected:bg-accent";
     const customThemeUtility: StyleUtilityToken<"brand"> = "fg-brand";
     const element = Text({ text: "ready" });
 
     expect(element.props.text).toBe("ready");
     expect(className).toBe("row gap-1 p-1 bg-surface fg-text border-border focus:border-accent");
+    expect(compoundClassName).toBe("focus:selected:bg-accent");
     expect(customThemeUtility).toBe("fg-brand");
   });
 
