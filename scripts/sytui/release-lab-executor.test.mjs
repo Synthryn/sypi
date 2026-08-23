@@ -58,9 +58,22 @@ void test("executes a deterministic fail-closed release matrix with per-case evi
           item.observed.routeObserved === false &&
           item.observed.ptyObserved === false &&
           item.observed.physicalClaim === false &&
-          item.observed.observation === "skipped",
+          item.observed.observation === "skipped" &&
+          item.observed.receipt.status === "skipped" &&
+          item.observed.receipt.physicalRouteClaim === false,
       ),
   );
+  for (const id of [
+    "terminal-linux-x64-ssh",
+    "terminal-linux-x64-proxy",
+    "terminal-linux-x64-suspend",
+  ]) {
+    const routeCase = report.cases.find((item) => item.id === id);
+    assert.ok(routeCase);
+    assert.equal(routeCase.status, "conditional");
+    assert.equal(routeCase.observed.receipt.status, "skipped");
+    assert.equal(routeCase.observed.physicalClaim, false);
+  }
 
   const bridgeFree = report.cases.find((item) => item.id === "accessibility-pty-bridge-free");
   assert.ok(bridgeFree);
@@ -140,6 +153,14 @@ void test("does not trust a forged verified marker in a direct case execution", 
   assert.equal(result.status, "conditional");
   assert.equal(result.observed.physicalClaim, false);
   assert.equal(result.observed.observation, "skipped");
+});
+
+void test("derives the release fixture digest instead of trusting a caller pin", async () => {
+  const lab = loadReleaseLabCases();
+  const forged = { ...lab, fixtureDigest: "f".repeat(64) };
+  const artifacts = await buildReleaseLabArtifacts(forged);
+  const report = JSON.parse(artifacts["release-lab-report.json"]);
+  assert.equal(report.fixtureDigest, lab.fixtureDigest);
 });
 
 void test("rejects an oracle that would make a physical route claim", () => {

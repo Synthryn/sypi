@@ -35,16 +35,46 @@ const skipReason = primitive === null ? unsupportedReason() : undefined;
 void test("declares local PTY capability observations without release claims", () => {
   const matrix = JSON.parse(readFileSync(join(EXAMPLE_ROOT, "route-capabilities.json"), "utf8"));
   assert.equal(matrix.schemaVersion, 1);
+  assert.equal(matrix.specRevision, "sytui.core:0.5");
   assert.equal(matrix.route.observed, true);
   assert.equal(matrix.route.physicalRouteClaim, false);
   assert.equal(matrix.route.releaseAdmission, "not-admitted");
+  assert.deepEqual(matrix.route.receipt, {
+    status: "observed",
+    physicalRouteClaim: false,
+    source: "local PTY smoke test output",
+  });
   assert.deepEqual(
     matrix.capabilities.map((capability) => capability.state),
     Array.from({ length: matrix.capabilities.length }, () => "observed"),
   );
   assert.deepEqual(
+    matrix.capabilities.map((capability) => [
+      capability.receipt.status,
+      capability.receipt.physicalRouteClaim,
+      capability.receipt.source,
+    ]),
+    Array.from({ length: matrix.capabilities.length }, () => [
+      "observed",
+      false,
+      "local PTY smoke test output",
+    ]),
+  );
+  assert.deepEqual(
     matrix.unobservedRoutes.map((route) => [route.state, route.physicalRouteClaim]),
     Array.from({ length: matrix.unobservedRoutes.length }, () => ["unknown", false]),
+  );
+  assert.deepEqual(
+    matrix.unobservedRoutes.map((route) => [
+      route.receipt.status,
+      route.receipt.physicalRouteClaim,
+      route.receipt.reason,
+    ]),
+    Array.from({ length: matrix.unobservedRoutes.length }, () => [
+      "skipped",
+      false,
+      "no worker evidence was supplied",
+    ]),
   );
 });
 

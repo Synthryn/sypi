@@ -16,7 +16,11 @@ import { pathToFileURL } from "node:url";
 import { SYTUI_CORE_CONTRACT_ID, SYTUI_CORE_REVISION } from "@sytui/spec";
 import { auditQuality, collectQualityInput } from "./check-quality.mjs";
 import { auditSecurity, collectSecurityInput } from "./check-security.mjs";
-import { buildReleaseLabReport, releaseMarkdown } from "./release-lab-report.mjs";
+import {
+  buildReleaseLabReport,
+  releaseMarkdown,
+  routeObservationReceipt,
+} from "./release-lab-report.mjs";
 const ROOT = resolve(import.meta.dirname, "../..");
 export const RELEASE_LAB_CASES_PATH = join(
   ROOT,
@@ -1162,6 +1166,11 @@ function executePhysicalRoute(item, fixtureDigest, policy, routeEvidence = []) {
         candidate.architecture === item.architecture &&
         candidate.route === item.route,
     );
+  const reason = admitted
+    ? "authenticated Tier B route evidence was bound to this release cell"
+    : evidence.missingSources.length === 0
+      ? "physical route evidence is unavailable in a credentialless local execution"
+      : `route boundary source is missing: ${evidence.missingSources.join(", ")}`;
   const observed = {
     status: admitted
       ? "passed"
@@ -1175,12 +1184,8 @@ function executePhysicalRoute(item, fixtureDigest, policy, routeEvidence = []) {
     coverageObserved: admitted,
     capabilityDisabled: !admitted,
     observation: admitted ? "verified" : "skipped",
+    receipt: routeObservationReceipt(admitted, reason),
   };
-  const reason = admitted
-    ? "authenticated Tier B route evidence was bound to this release cell"
-    : evidence.missingSources.length === 0
-      ? "physical route evidence is unavailable in a credentialless local execution"
-      : `route boundary source is missing: ${evidence.missingSources.join(", ")}`;
   const oracle = admitted
     ? {
         ...item.oracle,
@@ -1192,7 +1197,7 @@ function executePhysicalRoute(item, fixtureDigest, policy, routeEvidence = []) {
     : item.oracle;
   return finalizeCase(item, evidence, observed, reason, null, oracle);
 }
-function validateRouteEvidence(value, options, fixtureDigest, testDate, requirementsByTarget) {
+function validateRouteEvidence(value, fixtureDigest, testDate, requirementsByTarget) {
   if (!Array.isArray(value)) throw new Error("release lab route evidence must be an array");
   if (value.length === 0) return [];
   const expectedCommit = currentCommit();
@@ -1204,7 +1209,7 @@ function validateRouteEvidence(value, options, fixtureDigest, testDate, requirem
   const controlled = loadControlledRouteInput(expectedCommit, fixtureDigest);
   if (controlled === null) return [];
   const { admission, marker, ledger, trust } = controlled;
-  const expectedSpecRevision = options.expectedSpecRevision ?? CORE_SPEC_REVISION;
+  const expectedSpecRevision = CORE_SPEC_REVISION;
   const validated = value.map((candidate, index) => {
     const evidence = requireRecord(candidate, `release lab route evidence ${index}`);
     requireExactKeys(
@@ -1719,7 +1724,7 @@ export function executeReleaseLabCase(item, fixtureDigest, policy, routeEvidence
 }
 export async function buildReleaseLabArtifacts(lab, options = {}) {
   const validated = validateReleaseLabCases(lab.cases ?? lab);
-  const fixtureDigest = lab.fixtureDigest ?? digestJson(lab.cases ?? lab);
+  const fixtureDigest = digestJson(lab.cases ?? lab);
   if (!SHA256_PATTERN.test(fixtureDigest)) throw new Error("release lab fixture digest is invalid");
   const requirementsByTarget = new Map(
     validated.cases
@@ -1728,7 +1733,6 @@ export async function buildReleaseLabArtifacts(lab, options = {}) {
   );
   const routeEvidence = validateRouteEvidence(
     options.routeEvidence ?? [],
-    options,
     fixtureDigest,
     validated.testDate,
     requirementsByTarget,
@@ -1845,7 +1849,7 @@ async function main() {
       output: options.output,
       checkOnly: options.check,
       files: Object.keys(artifacts),
-      fixtureDigest: lab.fixtureDigest,
+      fixtureDigest: sha256Text(canonicalize(lab.cases)),
       status: report.status,
       physicalRouteClaims: report.claims.physicalRouteClaims,
     })}\n`,

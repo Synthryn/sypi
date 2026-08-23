@@ -27,6 +27,12 @@ export function releaseMarkdown(report) {
   return lines.join("\n");
 }
 
+export function routeObservationReceipt(admitted, reason) {
+  return admitted
+    ? { status: "observed", physicalRouteClaim: true }
+    : { status: "skipped", physicalRouteClaim: false, reason };
+}
+
 export function buildReleaseLabReport(validated, fixtureDigest, executions, requiredCoverage) {
   const failures = executions
     .filter((execution) => !execution.match)
