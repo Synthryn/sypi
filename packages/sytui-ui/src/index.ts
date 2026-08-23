@@ -266,7 +266,13 @@ export type { RichTextProps, RichTextRun } from "./rich-text.ts";
 export { filterCommandPaletteItems } from "./catalogue/palette.ts";
 export type { SegmentedControlItem, SegmentedControlProps } from "./segmented-control.ts";
 export type { SelectItem, SelectOption, SelectProps } from "./select.ts";
-export type { ComboboxProps, ContextMenuProps, MenuItem, MenuProps } from "./component-types.ts";
+export type {
+  CatalogueComponent,
+  ComboboxProps,
+  ContextMenuProps,
+  MenuItem,
+  MenuProps,
+} from "./component-types.ts";
 export {
   DEFAULT_DATA_GRID_MATERIALIZED_ROWS,
   MAX_DATA_GRID_COLUMNS,

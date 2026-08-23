@@ -3,6 +3,7 @@ import type {
   TextProps as NativeTextProps,
   UIChild,
   UICommonProps,
+  UIComponent,
   UIKey,
   UISemantics,
 } from "@sytui/jsx";
@@ -17,6 +18,9 @@ import type {
   TextInputController,
 } from "@sytui/controllers";
 import type { UIThemeGlyphProps } from "./theme.ts";
+
+/** Exact callable contract shared by the public catalogue components. */
+export type CatalogueComponent<Props extends object> = UIComponent<Props>;
 
 export interface StackProps extends UICommonProps {
   /** Accessible name for the stack boundary when it is exposed as a region. */

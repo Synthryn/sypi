@@ -3,9 +3,13 @@ import { defineTheme } from "@sytui/core";
 
 import {
   Text,
+  cx,
+  jsx,
   type StyleClassName,
   type StyleClassNameForTheme,
   type StyleUtilityToken,
+  type TextProps,
+  type UIComponent,
 } from "../src/index.ts";
 
 const literalTheme = defineTheme({
@@ -53,5 +57,26 @@ describe("JSX style authoring types", () => {
     expect(className).toBe("focus:mouse:card fg-primary");
     expect(misspelledAlias).toBe("crad");
     expect(tokenAliasUtility).toBe("primary");
+  });
+
+  it("keeps custom component calls exact even when props come from a variable", () => {
+    const exactText: UIComponent<TextProps> = Text;
+    const valid = { text: "ready" };
+    const element = exactText(valid);
+    const factoryElement = jsx(Text, valid);
+    const composedElement = exactText({
+      className: cx("row gap-1", "fg-accent", [false, "p-1"]),
+      text: "styled",
+    });
+    const typo = { text: "ready", texxt: "typo" };
+
+    // @ts-expect-error Exact component contracts reject unknown variable keys.
+    exactText(typo);
+    // @ts-expect-error JSX factories preserve the component's exact prop shape.
+    jsx(Text, typo);
+
+    expect(element.props.text).toBe("ready");
+    expect(factoryElement.props.text).toBe("ready");
+    expect(composedElement.props.className).toBe("row gap-1 fg-accent p-1");
   });
 });

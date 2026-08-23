@@ -9,6 +9,7 @@ import {
   Switch,
   Text,
   type ButtonProps,
+  type CatalogueComponent,
   type BoxProps,
   type ChartProps,
   type CommandPaletteProps,
@@ -122,5 +123,17 @@ describe("@sytui/ui public authoring types", () => {
       typoChart,
       typoPalette,
     ]).toHaveLength(9);
+  });
+
+  it("offers an exact catalogue component contract for wrapper libraries", () => {
+    const StrictButton: CatalogueComponent<ButtonProps> = Button;
+    const valid = { label: "Open", commandId: "open" };
+    const typo = { label: "Open", commmandId: "open" };
+    const element = StrictButton(valid);
+
+    // @ts-expect-error Exact catalogue contracts reject unknown variable keys.
+    StrictButton(typo);
+
+    expect(element.kind).toBe("view");
   });
 });

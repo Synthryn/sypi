@@ -395,8 +395,35 @@ export interface CustomSurfaceProps extends UICommonProps {
   readonly alt?: string;
 }
 
-/** A typed component authoring function. Define a props object for custom components. */
-export type UIComponent<Props extends object = object> = (props: Props) => UIElement;
+/**
+ * Add an exactness check to a component's inferred props.
+ *
+ * TypeScript's excess-property checking only applies to object literals. A
+ * typo on a caller-owned variable can otherwise slip through a component
+ * whose props are all optional. The generic input retains inference for
+ * valid extensions while assigning every unknown key to `never`; components
+ * backed by an open record (the low-level normalizer) remain open.
+ */
+export type UIComponentProps<Shape extends object, Input extends Shape = Shape> = Input &
+  ([keyof Shape] extends [never]
+    ? Readonly<Record<string, unknown>>
+    : [string] extends [keyof Input]
+      ? Readonly<Record<string, unknown>>
+      : { readonly [Key in Exclude<keyof Input, keyof Shape>]: never });
+
+/** A typed, exact component authoring function. Define a props object first. */
+export type UIComponent<Props extends object = Readonly<Record<string, unknown>>> = <
+  Input extends Props,
+>(
+  props: UIComponentProps<Props, Input>,
+) => UIElement;
+/** Recover a component's declared shape for JSX factory calls. */
+export type UIComponentShape<Component extends (...args: never[]) => UIElement> =
+  Component extends (props: infer Props) => UIElement
+    ? Props extends object
+      ? Props
+      : never
+    : never;
 export type UIElementType = UIElementKind | UIComponent<never>;
 
 export namespace JSX {

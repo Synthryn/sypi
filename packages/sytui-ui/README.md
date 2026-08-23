@@ -41,6 +41,21 @@ importing implementation subpaths is not part of the consumer contract. See
 the [support and handoff matrix](../sytui/STABILITY.md) for component and
 adapter status, route limitations, and SyPi integration rules.
 
+Wrapper libraries can preserve the same variable-level typo checks with the
+exported `CatalogueComponent<Props>` contract:
+
+```ts
+import { Button, type ButtonProps, type CatalogueComponent } from "@sytui/ui";
+
+const ActionButton: CatalogueComponent<ButtonProps> = Button;
+const props = { label: "Open", commandId: "open" };
+const button = ActionButton(props);
+```
+
+Unknown keys are rejected before they reach the runtime normalizer. Use
+`createElement` from `@sytui/jsx` only when intentionally carrying a bounded,
+namespaced extension record.
+
 `Button` and `Input` set focusable semantics and ship equal keyboard/pointer
 bindings by default. Pass `bindings` to replace those routes with application
 commands; the public scene projector keeps the resulting IDs and semantics

@@ -2,6 +2,8 @@ import { UIInputError, MAX_CHILDREN, MAX_PROP_DEPTH, MAX_PROPS } from "./shared.
 import type {
   UIChild,
   UIComponent,
+  UIComponentProps,
+  UIComponentShape,
   UIElement,
   UIElementKind,
   UIElementType,
@@ -160,9 +162,12 @@ function withKey(element: UIElement, key: UIKey | null | undefined): UIElement {
     : Object.freeze({ ...element, key: normalizedKey });
 }
 
-export function jsx<Props extends object>(
-  type: UIComponent<Props>,
-  props?: Props,
+export function jsx<
+  Component extends (...args: never[]) => UIElement,
+  Input extends UIComponentShape<Component> = UIComponentShape<Component>,
+>(
+  type: Component,
+  props?: UIComponentProps<UIComponentShape<Component>, Input>,
   key?: UIKey | null,
 ): UIElement;
 export function jsx(type: UIElementKind, props?: RawProps, key?: UIKey | null): UIElement;
@@ -182,9 +187,12 @@ function isComponent(type: UIElementType): type is (props: RawProps) => UIElemen
   return typeof type === "function";
 }
 
-export function jsxs<Props extends object>(
-  type: UIComponent<Props>,
-  props?: Props,
+export function jsxs<
+  Component extends (...args: never[]) => UIElement,
+  Input extends UIComponentShape<Component> = UIComponentShape<Component>,
+>(
+  type: Component,
+  props?: UIComponentProps<UIComponentShape<Component>, Input>,
   key?: UIKey | null,
 ): UIElement;
 export function jsxs(type: UIElementKind, props?: RawProps, key?: UIKey | null): UIElement;
@@ -192,9 +200,12 @@ export function jsxs(type: UIElementType, props: RawProps = {}, key?: UIKey | nu
   return renderJSX(type, props, key);
 }
 
-export function jsxDEV<Props extends object>(
-  type: UIComponent<Props>,
-  props?: Props,
+export function jsxDEV<
+  Component extends (...args: never[]) => UIElement,
+  Input extends UIComponentShape<Component> = UIComponentShape<Component>,
+>(
+  type: Component,
+  props?: UIComponentProps<UIComponentShape<Component>, Input>,
   key?: UIKey | null,
   _isStaticChildren?: boolean,
   _source?: unknown,

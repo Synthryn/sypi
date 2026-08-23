@@ -113,6 +113,13 @@ becoming CSS or being ignored. Capability-dependent utilities only apply when
 the renderer supports them; unmatched recipe variants are skipped. `className`
 only accepts utility text; it does not create an arbitrary CSS cascade.
 
+Component calls keep their declared prop shape when values come from a
+variable as well as an object literal. Custom components can opt into the
+same check with `UIComponent<Props>`; unknown keys become a type error instead
+of silently disappearing during normalization. Low-level `createElement`
+remains intentionally open for bounded extension records, so integrations can
+preserve namespaced metadata without widening catalogue component props.
+
 Pass `theme` and `styleEnvironment` to `renderElement` when the scene needs a
 non-default theme, ASCII glyphs, or `NO_COLOR` behavior.
 
