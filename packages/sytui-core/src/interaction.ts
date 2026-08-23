@@ -11,6 +11,11 @@ export {
   MAX_INTERACTION_TARGETS,
 } from "./interaction-shared.ts";
 export { CommandRegistry, normalizeKeyStroke } from "./interaction-commands.ts";
+export {
+  compileKeymap,
+  formatKeySequence,
+  parseKeySequence,
+} from "./interaction-keymap-authoring.ts";
 export { CompositeKeyRouter, KeyboardRouter } from "./interaction-keyboard.ts";
 export { EventDispatcher, SyntheticInteractionEvent } from "./interaction-events.ts";
 export { FocusManager } from "./interaction-focus.ts";
@@ -51,6 +56,11 @@ export type {
   KeymapInspection,
   KeymapLayer,
 } from "./interaction-keymap.ts";
+export type {
+  CompiledKeymap,
+  KeymapCommandSpec,
+  KeymapCompileOptions,
+} from "./interaction-keymap-authoring.ts";
 export type {
   CompositeKeyConflictDiagnostic,
   CompositeKeyContract,

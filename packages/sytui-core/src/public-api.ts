@@ -41,15 +41,18 @@ export type {
   AccessibilityBridgeState,
 } from "./accessibility-bridge.ts";
 export {
+  compileKeymap,
   CommandRegistry,
   CompositeKeyRouter,
   EventDispatcher,
+  formatKeySequence,
   FocusManager,
   HitTester,
   KeyboardRouter,
   PointerRouter,
   SyntheticInteractionEvent,
   normalizeKeyStroke,
+  parseKeySequence,
   quantizeInteractionRect,
   visualLayerRank,
   MAX_COMPOSITE_KEY_LENGTH,
@@ -64,6 +67,7 @@ export {
   MAX_INTERACTION_TARGETS,
 } from "./interaction.ts";
 export type {
+  CompiledKeymap,
   CommandArgumentField,
   CommandArgumentSchema,
   CommandArgumentValue,
@@ -106,6 +110,8 @@ export type {
   InteractionResult,
   KeymapInspection,
   KeymapLayer,
+  KeymapCommandSpec,
+  KeymapCompileOptions,
   InteractionTarget,
   KeyboardOutcome,
   KeyBinding,
