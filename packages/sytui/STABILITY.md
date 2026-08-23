@@ -124,15 +124,19 @@ state directory for core rendering.
 - The packed-consumer check must pass from clean tarballs with no registry,
   network, credentials, lifecycle scripts, or workspace links.
 
-### Keymap inspection migration (`sytui.core:0.5`)
+### Keymap inspection package API migration
 
-The `0.5` inspection shape no longer exposes command definitions through a
-layer's `commands` field. Use `commandIds` for stable identity and
-`bindings` for route details. `CommandKeymapInspection.truncated` is required;
-when it is `true`, treat the snapshot as bounded and do not assume it contains
-every command, binding, or diagnostic. Consumers should branch on the
-contract revision before decoding this shape rather than probing for the
-removed field.
+The package's `0.x` inspection API no longer exposes command definitions
+through a layer's `commands` field. Update consumers to use `commandIds` for
+stable identity and `bindings` for route details. `CommandKeymapInspection.truncated`
+is required; when it is `true`, treat the snapshot as bounded and do not assume
+it contains every command, binding, or diagnostic.
+
+This is a package API migration within the incubation `0.x` surface, not a
+change to the `sytui.core:0.5` wire/spec revision. Consumers must not branch on
+that unchanged contract revision to select this shape. The package release note
+and version transition will record the migration when a versioned package line
+is authorized; until then, update the private package consumer directly.
 
 ## Current release contract
 
