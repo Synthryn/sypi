@@ -561,6 +561,7 @@ function createSytuiRenderRootWithProvider(
   const defaultViewport = options.defaultViewport ?? DEFAULT_VIEWPORT;
   const sessionGeneration = options.sessionGeneration ?? 1n;
   let revision = 0n;
+  let committedRevision = 0n;
   let committedArtifacts: InputInteractionArtifactSnapshot | null = null;
   return (root, context) => {
     try {
@@ -596,6 +597,8 @@ function createSytuiRenderRootWithProvider(
         artifacts,
         frame: rendered.value.cellFrame,
         onCommit: (): void => {
+          if (nextRevision < committedRevision) return;
+          committedRevision = nextRevision;
           committedArtifacts = artifacts;
         },
       });

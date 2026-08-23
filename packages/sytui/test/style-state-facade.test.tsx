@@ -148,6 +148,20 @@ describe("public style-state projection", () => {
     );
   });
 
+  it("does not let an older commit replace newer interaction artifacts", () => {
+    const renderRoot = createSytuiRenderRoot();
+    const initial = renderRoot(utilityElement, baseContext);
+    const replacement = renderRoot(utilityElementWithoutSelection, baseContext);
+
+    replacement.onCommit?.();
+    initial.onCommit?.();
+
+    const committed = renderRoot(utilityElementWithoutSelection, baseContext);
+    expect(committed.frame.styles).not.toContainEqual(
+      expect.objectContaining({ foreground: "green" }),
+    );
+  });
+
   it("derives an active variant from a committed pointer press", () => {
     const renderRoot = createSytuiRenderRoot({ theme });
     const initial = renderRoot(element, baseContext);
