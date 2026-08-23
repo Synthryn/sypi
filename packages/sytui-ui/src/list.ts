@@ -1,10 +1,11 @@
-import { View as NativeView, type UIElement } from "@sytui/jsx";
+import { ScrollArea as NativeScrollArea, View as NativeView, type UIElement } from "@sytui/jsx";
 import { matchingSelectionSnapshot } from "./controllers.ts";
 import {
   disableBindings,
   mergeInteraction,
   mergeLayout,
   withRole,
+  withRelationships,
   withSelection,
 } from "./component-helpers.ts";
 import {
@@ -98,10 +99,12 @@ export const List = (props: ListProps): UIElement => {
   });
   const visibleChildren =
     itemChildren.length === 0 ? [Text({ text: emptyLabel, tone: "muted" })] : itemChildren;
-  return NativeView(
+  const scrollOffset = listActiveScrollOffset(items, range.start, range.end, activeIndex);
+  return NativeScrollArea(
     cleanProps({
       ...rest,
       label,
+      offsetRow: scrollOffset,
       children: [...visibleChildren, ...(children === undefined ? [] : [children])],
       style: mergeInteraction(
         mergeLayout(rest.style, { direction: "column", overflow: "scroll" }),
@@ -111,7 +114,10 @@ export const List = (props: ListProps): UIElement => {
         },
       ),
       semantics: withRole(
-        { ...rest.semantics, value: rest.semantics?.value ?? selectedLabel ?? emptyLabel },
+        withRelationships(
+          { ...rest.semantics, value: rest.semantics?.value ?? selectedLabel ?? emptyLabel },
+          items.slice(range.start, range.end).map((item) => item.id),
+        ),
         "list",
         label,
       ),
@@ -120,6 +126,19 @@ export const List = (props: ListProps): UIElement => {
 };
 
 export type { ListProps };
+
+function listActiveScrollOffset(
+  items: ListProps["items"],
+  start: number,
+  end: number,
+  activeIndex: number,
+): number {
+  if (activeIndex < 0 || (start === 0 && end === items.length) || activeIndex < start) return 0;
+  const offset = items
+    .slice(start, activeIndex)
+    .reduce((total, item) => total + (item.description === undefined ? 1 : 2), 0);
+  return Number.isSafeInteger(offset) ? Math.max(0, Math.min(1_000_000, offset)) : 1_000_000;
+}
 
 function selectedItemLabel(
   items: ListProps["items"],

@@ -1,4 +1,9 @@
-import { View as NativeView, type UIElement, type UIKey } from "@sytui/jsx";
+import {
+  ScrollArea as NativeScrollArea,
+  View as NativeView,
+  type UIElement,
+  type UIKey,
+} from "@sytui/jsx";
 import { matchingSelectionSnapshot } from "./controllers.ts";
 import {
   disableBindings,
@@ -18,12 +23,18 @@ import {
   tableCell,
 } from "./component-utils.ts";
 import { Text } from "./controls.ts";
-import { boundedTableCount, compositeWindowRange } from "./composite-window.ts";
+import {
+  boundedTableCount,
+  compositeWindowRange,
+  type CompositeWindowRange,
+} from "./composite-window.ts";
 import { selectionCell, selectionMarker } from "./selection.ts";
 import { boundedColumns, responsiveMode, suffixedId } from "./catalogue/shell-policy.ts";
 import type { TableProps } from "./component-types.ts";
 
 const MIN_WIDE_COLUMN_WIDTH = 10;
+/** Keep a hostile column declaration below the shared scene node budget. */
+export const MAX_TABLE_COLUMNS = 256;
 
 /** A responsive table; caller bindings follow its single active row. */
 export const Table = (props: TableProps): UIElement => {
@@ -42,8 +53,9 @@ export const Table = (props: TableProps): UIElement => {
     bindings,
     ...rest
   } = props;
-  const compact = tableNeedsStacking(boundedColumns(viewportColumns), columns.length);
-  const tableColumns = boundedColumns(viewportColumns);
+  const tableColumnsSource = columns.slice(0, MAX_TABLE_COLUMNS);
+  const compact = tableNeedsStacking(boundedColumns(viewportColumns), tableColumnsSource.length);
+  const viewportWidth = boundedColumns(viewportColumns);
   const selection =
     controller === undefined
       ? undefined
@@ -53,17 +65,107 @@ export const Table = (props: TableProps): UIElement => {
         );
   const activeIndex = activeTabIndex(rows, selectedId, selection?.activeIndex);
   const headerId = suffixedId(rest.id, "header");
-  const header = tableHeader(label, columns, compact, headerId);
+  const header = tableHeader(label, tableColumnsSource, compact, headerId);
   const enabledCount = rows.reduce((count, row) => count + (row.disabled === true ? 0 : 1), 0);
   const surfaceDisabled = enabledCount === 0 || rest.style?.interaction?.disabled === true;
   const routedBindings = surfaceDisabled ? disableBindings(bindings) : bindings;
   const range = compositeWindowRange(
     rows.length,
     activeIndex,
-    boundedTableCount(maxVisibleItems, columns.length),
+    boundedTableCount(maxVisibleItems, tableColumnsSource.length),
   );
   const visibleRows = rows.slice(range.start, range.end);
-  const rowChildren = rows.slice(range.start, range.end).map((row, offset) => {
+  const rowChildren = tableRows({
+    activeIndex,
+    columns: tableColumnsSource,
+    compact,
+    enabledCount,
+    label,
+    navigation,
+    range,
+    rowCommandId,
+    rows,
+    routedBindings,
+    selectedId,
+    selection,
+    surfaceDisabled,
+    viewportWidth,
+  });
+  const selectedRowLabel = selectedTableRowLabel(rows, selection, selectedId);
+  const scrollOffset = tableActiveScrollOffset(
+    rows.length,
+    range.start,
+    range.end,
+    activeIndex,
+    compact,
+    tableColumnsSource.length,
+  );
+  return NativeScrollArea(
+    cleanProps({
+      ...rest,
+      label,
+      offsetRow: scrollOffset,
+      children: [
+        header,
+        ...(rowChildren.length === 0 ? [Text({ text: emptyLabel, tone: "muted" })] : rowChildren),
+        ...(children === undefined ? [] : [children]),
+      ],
+      style: mergeInteraction(
+        mergeLayout(rest.style, { direction: "column", overflow: "scroll" }),
+        {
+          disabled: surfaceDisabled,
+          focusable: false,
+        },
+      ),
+      semantics: withRole(
+        withRelationships(
+          { ...rest.semantics, value: rest.semantics?.value ?? selectedRowLabel ?? emptyLabel },
+          [...(headerId === undefined ? [] : [headerId]), ...visibleRows.map((row) => row.id)],
+        ),
+        "grid",
+        label,
+      ),
+    }),
+  );
+};
+
+export type { TableProps };
+
+interface TableRowsOptions {
+  readonly activeIndex: number;
+  readonly columns: TableProps["columns"];
+  readonly compact: boolean;
+  readonly enabledCount: number;
+  readonly label: string;
+  readonly navigation: boolean;
+  readonly range: CompositeWindowRange;
+  readonly rowCommandId: string;
+  readonly rows: TableProps["rows"];
+  readonly routedBindings: TableProps["bindings"];
+  readonly selectedId: TableProps["selectedId"];
+  readonly selection: ReturnType<typeof matchingSelectionSnapshot>;
+  readonly surfaceDisabled: boolean;
+  readonly viewportWidth: number;
+}
+
+function tableRows(options: TableRowsOptions): readonly UIElement[] {
+  const {
+    activeIndex,
+    columns,
+    compact,
+    enabledCount,
+    label,
+    navigation,
+    range,
+    rowCommandId,
+    rows,
+    routedBindings,
+    selectedId,
+    selection,
+    surfaceDisabled,
+    viewportWidth,
+  } = options;
+  return rows.slice(range.start, range.end).map((row, offset) => {
     const index = range.start + offset;
     const disabled = surfaceDisabled || row.disabled === true;
     const selected =
@@ -78,7 +180,7 @@ export const Table = (props: TableProps): UIElement => {
         columnIndex,
         columns.length,
         compact,
-        tableColumns,
+        viewportWidth,
         selected,
         rowCellIds,
       ),
@@ -116,33 +218,7 @@ export const Table = (props: TableProps): UIElement => {
       }),
     );
   });
-  const selectedRowLabel = selectedTableRowLabel(rows, selection, selectedId);
-  return NativeView(
-    cleanProps({
-      ...rest,
-      label,
-      children: [
-        header,
-        ...(rowChildren.length === 0 ? [Text({ text: emptyLabel, tone: "muted" })] : rowChildren),
-        ...(children === undefined ? [] : [children]),
-      ],
-      style: mergeInteraction(mergeLayout(rest.style, { direction: "column", overflow: "clip" }), {
-        disabled: surfaceDisabled,
-        focusable: false,
-      }),
-      semantics: withRole(
-        withRelationships(
-          { ...rest.semantics, value: rest.semantics?.value ?? selectedRowLabel ?? emptyLabel },
-          [...(headerId === undefined ? [] : [headerId]), ...visibleRows.map((row) => row.id)],
-        ),
-        "grid",
-        label,
-      ),
-    }),
-  );
-};
-
-export type { TableProps };
+}
 
 function tableHeader(
   label: string,
@@ -281,6 +357,20 @@ function responsiveSelectionCell(
 function tableNeedsStacking(viewportColumns: number, columnCount: number): boolean {
   if (responsiveMode(viewportColumns) === "narrow") return true;
   return columnCount > Math.max(1, Math.floor(viewportColumns / MIN_WIDE_COLUMN_WIDTH));
+}
+
+function tableActiveScrollOffset(
+  totalRows: number,
+  start: number,
+  end: number,
+  activeIndex: number,
+  compact: boolean,
+  columnCount: number,
+): number {
+  if (activeIndex < 0 || totalRows <= end - start) return 0;
+  const rowHeight = compact ? Math.max(1, columnCount) : 1;
+  const offset = (compact ? Math.max(1, columnCount) : 1) + (activeIndex - start) * rowHeight;
+  return Number.isSafeInteger(offset) ? Math.max(0, Math.min(1_000_000, offset)) : 1_000_000;
 }
 
 function selectedTableRowLabel(

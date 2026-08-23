@@ -33,6 +33,7 @@ import {
   mergeInteraction,
   mergeLayout,
   withRole,
+  withRelationships,
 } from "./component-helpers.ts";
 import { cleanProps } from "./component-utils.ts";
 import { EmptyState, FailureState } from "./states.ts";
@@ -337,6 +338,9 @@ function renderWindow<Item>(
     children: [...before, ...rows, ...after],
   });
   const visibleValue = `${window.visibleStart + 1}-${window.visibleEnd} of ${window.totalCount}`;
+  const visibleRowIds = sourceRows
+    .filter((row) => row.index >= window.visibleStart && row.index < window.visibleEnd)
+    .map((row) => row.key);
   return NativeView(
     cleanProps({
       ...commonSurfaceProps(options),
@@ -347,7 +351,10 @@ function renderWindow<Item>(
         { disabled: options.style?.interaction?.disabled === true, focusable: false },
       ),
       semantics: withRole(
-        { ...options.semantics, value: options.semantics?.value ?? visibleValue },
+        withRelationships(
+          { ...options.semantics, value: options.semantics?.value ?? visibleValue },
+          visibleRowIds,
+        ),
         "list",
         label,
       ),

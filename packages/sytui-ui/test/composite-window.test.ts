@@ -142,6 +142,31 @@ describe("@sytui/ui bounded composite windows", () => {
     assertPointerSelection(rendered, "row");
   });
 
+  it.each(VIEWPORTS)("reveals a stacked active table record at %i columns", (columns) => {
+    const table = Table({
+      label: "releases",
+      viewportColumns: columns,
+      columns: ["name", "state", "owner", "age", "action"].map((id) => ({
+        id,
+        label: id,
+      })),
+      rows: Array.from({ length: ITEM_COUNT }, (_, index) => ({
+        id: `release-${String(index)}`,
+        cells: ["sytui", "ready", "platform", "2m", "promote"],
+      })),
+      selectedId: "release-39",
+      maxVisibleItems: WINDOW_SIZE,
+    });
+    const rendered = renderAt(table, columns);
+    const active = requiredActiveNode(rendered, "row");
+    expect(active.semantics?.name).toBe("row release-39");
+    expect(active.children).toHaveLength(5);
+    assertActivePlacement(rendered, "row");
+
+    const grid = rendered.scene.nodes.find((node) => node.semantics?.role === "grid");
+    expect(grid?.semantics?.relationships).toHaveLength(WINDOW_SIZE);
+  });
+
   it.each(VIEWPORTS)("keeps an active tree item materialized at %i columns", (columns) => {
     const items = Array.from({ length: ITEM_COUNT }, (_, index) => ({
       id: `node-${String(index)}`,
@@ -202,6 +227,38 @@ describe("@sytui/ui bounded composite windows", () => {
       assertActivePlacement(next, "listitem");
     },
   );
+
+  it.each(VIEWPORTS)("keeps a high-offset list active at %i columns", (columns) => {
+    const items = Array.from({ length: 65_537 }, (_, index) => ({
+      id: `item-${String(index)}`,
+      label: `Item ${String(index)}`,
+    }));
+    const rendered = renderAt(
+      List({ items, selectedId: "item-65536", maxVisibleItems: WINDOW_SIZE }),
+      columns,
+    );
+    const active = requiredActiveNode(rendered, "listitem");
+    expect(active.semantics?.name).toBe("Item 65536");
+    assertActivePlacement(rendered, "listitem");
+    const list = rendered.scene.nodes.find((node) => node.semantics?.role === "list");
+    expect(list?.semantics?.relationships).toHaveLength(WINDOW_SIZE);
+  });
+
+  it.each(VIEWPORTS)("keeps a high-offset flat tree active at %i columns", (columns) => {
+    const items = Array.from({ length: 65_537 }, (_, index) => ({
+      id: `node-${String(index)}`,
+      label: `Node ${String(index)}`,
+    }));
+    const rendered = renderAt(
+      Tree({ items, selectedId: "node-65536", maxVisibleItems: WINDOW_SIZE }),
+      columns,
+    );
+    const active = requiredActiveNode(rendered, "treeitem");
+    expect(active.semantics?.name).toBe("Node 65536");
+    assertActivePlacement(rendered, "treeitem");
+    const tree = rendered.scene.nodes.find((node) => node.semantics?.role === "tree");
+    expect(tree?.semantics?.relationships).toHaveLength(WINDOW_SIZE);
+  });
 
   it.each(VIEWPORTS)(
     "keeps offscreen tree context and arrow routes on the exact item at %i columns",

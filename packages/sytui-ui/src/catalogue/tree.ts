@@ -1,4 +1,5 @@
 import {
+  ScrollArea as NativeScrollArea,
   View as NativeView,
   type UICommonProps,
   type UIElement,
@@ -7,9 +8,14 @@ import {
 } from "@sytui/jsx";
 import type { TreeController, TreeSnapshot } from "@sytui/controllers";
 import { createActionBinding } from "../actions.ts";
-import { disableBindings, mergeInteraction, mergeLayout } from "../component-helpers.ts";
+import {
+  disableBindings,
+  mergeInteraction,
+  mergeLayout,
+  withRelationships,
+} from "../component-helpers.ts";
 import { cleanProps, sameKey } from "../component-utils.ts";
-import { boundedCompositeCount } from "../composite-window.ts";
+import { boundedCompositeCount, compositeWindowRange } from "../composite-window.ts";
 import { Text } from "../controls.ts";
 
 const MAX_TREE_SCAN = 65_536;
@@ -86,16 +92,19 @@ export const Tree = (props: TreeProps): UIElement => {
             activeId === String(entry.item.id) ? routedBindings : undefined,
           ),
         );
-  return NativeView(
+  const activeVisibleIndex = visible.findIndex((entry) => activeId === String(entry.item.id));
+  const scrollOffset = treeActiveScrollOffset(visible, activeVisibleIndex, maximum);
+  return NativeScrollArea(
     cleanProps({
       ...rest,
       children: children === undefined ? rows : [...rows, children],
       label,
+      offsetRow: scrollOffset,
       style: mergeInteraction(
         mergeLayout(rest.style, { direction: "column", overflow: "scroll" }),
         { disabled: surfaceDisabled, focusable: false },
       ),
-      semantics: treeSemantics(rest.semantics, label, visible.length, surfaceDisabled),
+      semantics: treeSemantics(rest.semantics, label, visible, surfaceDisabled),
     }),
   );
 };
@@ -121,6 +130,8 @@ function flattenTreeWindow(
   selectedId: UIKey | undefined,
   maximum: number,
 ): readonly VisibleTreeItem[] {
+  const flatWindow = flattenFlatTreeWindow(items, selectedId, maximum);
+  if (flatWindow !== undefined) return flatWindow;
   const firstWindow: VisibleTreeItem[] = [];
   const recentBefore: VisibleTreeItem[] = [];
   const window: VisibleTreeItem[] = [];
@@ -179,6 +190,61 @@ function flattenTreeWindow(
   }
   if (selectedFound) return window;
   return firstWindow;
+}
+
+/**
+ * Flat trees are common for file and process lists. Resolve their active
+ * window by index instead of walking every preceding item, while retaining
+ * the guarded recursive path for expanded/cyclic input.
+ */
+function flattenFlatTreeWindow(
+  items: readonly TreeItem[],
+  selectedId: UIKey | undefined,
+  maximum: number,
+): readonly VisibleTreeItem[] | undefined {
+  for (const item of items) {
+    if (item.children !== undefined && item.children.length > 0) return undefined;
+  }
+  const selectedIndex = flatActiveIndex(items, selectedId);
+  const range = compositeWindowRange(items.length, selectedIndex, maximum);
+  const visible = items.slice(range.start, range.end);
+  const ids = new Set<string>();
+  for (const item of visible) {
+    const id = String(item.id);
+    if (ids.has(id)) return undefined;
+    ids.add(id);
+  }
+  return visible.map((item) => ({
+    item,
+    depth: 0,
+    selected:
+      item.disabled !== true &&
+      (selectedId === undefined ? item.selected === true : sameKey(item.id, selectedId)),
+    hasChildren: false,
+    expanded: false,
+  }));
+}
+
+function flatActiveIndex(items: readonly TreeItem[], selectedId: UIKey | undefined): number {
+  const selected = items.findIndex(
+    (item) =>
+      item.disabled !== true &&
+      (selectedId === undefined ? item.selected === true : sameKey(item.id, selectedId)),
+  );
+  if (selected >= 0) return selected;
+  return items.findIndex((item) => item.disabled !== true);
+}
+
+function treeActiveScrollOffset(
+  visible: readonly VisibleTreeItem[],
+  activeIndex: number,
+  maximum: number,
+): number {
+  if (activeIndex <= 0 || visible.length < maximum) return 0;
+  const offset = visible
+    .slice(0, activeIndex)
+    .reduce((total, entry) => total + (entry.item.description === undefined ? 1 : 2), 0);
+  return Number.isSafeInteger(offset) ? Math.max(0, Math.min(1_000_000, offset)) : 1_000_000;
 }
 
 function treeItem(
@@ -331,11 +397,15 @@ function treeLinearNavigationBindings(
 function treeSemantics(
   source: UISemantics | undefined,
   label: string,
-  visibleCount: number,
+  visible: readonly VisibleTreeItem[],
   disabled: boolean,
 ): UISemantics {
+  const visibleCount = visible.length;
   return {
-    ...source,
+    ...withRelationships(
+      source,
+      visible.map((entry) => entry.item.id),
+    ),
     role: "tree",
     name: source?.name ?? label,
     value: source?.value ?? `${String(visibleCount)} visible items`,

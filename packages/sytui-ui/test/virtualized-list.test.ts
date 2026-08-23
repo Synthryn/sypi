@@ -167,6 +167,8 @@ describe("VirtualizedList", () => {
     expect(renderShape(initial).listItems).toBe(10);
     expect(calls).toEqual({ key: 10, item: 10 });
     expect(renderedRows.value).toBe(10);
+    const list = initial.scene.nodes.find((node) => node.semantics?.role === "list");
+    expect(list?.semantics?.relationships).toHaveLength(8);
 
     const initialRepeat = renderSurface(model.render(), model.list.viewport);
     expect(renderShape(initialRepeat)).toEqual(renderShape(initial));

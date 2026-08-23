@@ -181,4 +181,25 @@ describe("@sytui/ui responsive table", () => {
     expect(headerNode?.semantics?.relationships).toHaveLength(5);
     expect(scene.nodes.filter((node) => node.semantics?.role === "columnheader")).toHaveLength(5);
   });
+
+  it("bounds hostile column declarations before scene admission", () => {
+    const columns = Array.from({ length: 1_000 }, (_, index) => ({
+      id: `field-${String(index)}`,
+      label: `field ${String(index)}`,
+    }));
+    const table = Table({
+      columns,
+      rows: [{ id: "row", cells: columns.map((column) => column.id), selected: true }],
+      viewportColumns: 4_096,
+      maxVisibleItems: 1,
+    });
+
+    expect(table.children[0]?.children).toHaveLength(256);
+    expect(table.children[1]?.children).toHaveLength(256);
+    const rendered = renderAt(table, 120, 8);
+    expect(rendered.scene.nodes.length).toBeLessThan(600);
+    expect(
+      rendered.scene.nodes.filter((node) => node.semantics?.role === "columnheader"),
+    ).toHaveLength(256);
+  });
 });
