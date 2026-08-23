@@ -14,7 +14,6 @@ const packageDirectories = [
   "packages/sytui-controllers",
   "packages/sytui-host-node",
   "packages/sytui-jsx",
-  "packages/sytui-primitives",
   "packages/sytui-testing",
   "packages/sytui-ui",
   "packages/sytui",
@@ -28,7 +27,10 @@ async function pack(directory, destination) {
     ["pack", "--ignore-scripts", "--pack-destination", destination, "--json"],
     {
       cwd: path.join(repositoryDirectory, directory),
-      env: { ...process.env, npm_config_cache: path.join(destination, "npm-cache") },
+      env: {
+        ...process.env,
+        npm_config_cache: path.join(destination, "npm-cache", directory.replaceAll("/", "-")),
+      },
       maxBuffer: 1_000_000,
     },
   );
@@ -71,13 +73,15 @@ async function main() {
   await assertFixtureContract();
   const temporaryDirectory = await mkdtemp(path.join(tmpdir(), "sytui-agent-console-pack-"));
   try {
-    const archives = new Map();
-    for (const directory of packageDirectories) {
-      const packageFile = JSON.parse(
-        await readFile(path.join(repositoryDirectory, directory, "package.json"), "utf8"),
-      );
-      archives.set(packageFile.name, await pack(directory, temporaryDirectory));
-    }
+    const archiveEntries = await Promise.all(
+      packageDirectories.map(async (directory) => {
+        const packageFile = JSON.parse(
+          await readFile(path.join(repositoryDirectory, directory, "package.json"), "utf8"),
+        );
+        return [packageFile.name, await pack(directory, temporaryDirectory)];
+      }),
+    );
+    const archives = new Map(archiveEntries);
 
     const dependencies = Object.fromEntries(
       [...archives].map(([name, archive]) => [name, `file:${archive}`]),
