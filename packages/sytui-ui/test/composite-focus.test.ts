@@ -27,13 +27,13 @@ function render(element: UIElement): RenderedElement {
   return result.value;
 }
 
-function roleNodes(scene: SceneSnapshot, role: "listitem" | "tab" | "treeitem") {
+function roleNodes(scene: SceneSnapshot, role: "listitem" | "row" | "tab" | "treeitem") {
   return scene.nodes.filter((node) => node.semantics?.role === role);
 }
 
 function activeNode(
   scene: SceneSnapshot,
-  role: "listitem" | "tab" | "treeitem",
+  role: "listitem" | "row" | "tab" | "treeitem",
 ): SceneSnapshot["nodes"][number] {
   const node = roleNodes(scene, role).find((candidate) => candidate.style.interaction.focusable);
   if (node === undefined) throw new Error(`missing active ${role}`);
@@ -42,7 +42,7 @@ function activeNode(
 
 function requireRoleNode(
   scene: SceneSnapshot,
-  role: "list" | "listitem" | "tab" | "treeitem",
+  role: "list" | "listitem" | "row" | "tab" | "treeitem",
 ): SceneSnapshot["nodes"][number] {
   const node = scene.nodes.find((candidate) => candidate.semantics?.role === role);
   if (node === undefined) throw new Error(`missing semantic ${role}`);
@@ -69,7 +69,7 @@ describe("@sytui/ui composite focus contracts", () => {
   it("publishes one roving tab stop and keeps focus state aligned with selection", () => {
     const cases: readonly Readonly<{
       readonly element: UIElement;
-      readonly role: "listitem" | "tab" | "treeitem";
+      readonly role: "listitem" | "row" | "tab" | "treeitem";
     }>[] = [
       {
         role: "tab",
@@ -94,7 +94,7 @@ describe("@sytui/ui composite focus contracts", () => {
         }),
       },
       {
-        role: "listitem",
+        role: "row",
         element: Table({
           selectedId: "logs",
           columns: [{ id: "name", label: "Name" }],
@@ -274,7 +274,7 @@ describe("@sytui/ui composite focus contracts", () => {
       }),
     );
     const activeList = activeNode(rendered.scene, "listitem");
-    const activeTableRows = roleNodes(rendered.scene, "listitem").filter(
+    const activeTableRows = roleNodes(rendered.scene, "row").filter(
       (node) => node.semantics?.name?.startsWith("row ") === true,
     );
     const activeTable = requireFirstNode(

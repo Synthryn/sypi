@@ -126,7 +126,7 @@ describe("line accessibility host adapter", () => {
     const projectionEpoch = requiredString(snapshot, "projectionEpoch");
     const projectionIdentity = requiredString(snapshot, "projectionIdentity");
     const action = {
-      spec: { contractId: "accessibility", revision: "0.3" },
+      spec: { contractId: "accessibility", revision: "0.4" },
       sessionGeneration: "11",
       revision: "3",
       nodeId: "1",

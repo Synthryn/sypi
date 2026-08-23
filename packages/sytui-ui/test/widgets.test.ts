@@ -187,7 +187,7 @@ describe("@sytui/ui data widgets", () => {
       style: { layout: { width: { kind: "fraction", weight: 1 }, overflow: "clip" } },
     });
     expect(selectedRow.props).toMatchObject({
-      semantics: { role: "listitem", state: { selected: true } },
+      semantics: { role: "row", state: { selected: true } },
       style: { layout: { direction: "row", overflow: "clip" }, interaction: { focusable: true } },
     });
     expect(selectedRow.props.bindings).toEqual(
