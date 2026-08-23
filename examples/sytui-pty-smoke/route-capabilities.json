@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "matrixRevision": "sytui.pty-smoke:0.3",
-  "specRevision": "sytui.core:0.5",
+  "specRevision": "sytui.core:0.6",
   "route": {
     "id": "local-posix-pty",
     "routeClass": "posix-pty",
@@ -14,7 +14,7 @@
       "status": "observed",
       "state": "observed",
       "physicalRouteClaim": false,
-      "specRevision": "sytui.core:0.5",
+      "specRevision": "sytui.core:0.6",
       "source": "local PTY smoke test output"
     }
   },
@@ -27,7 +27,7 @@
         "status": "observed",
         "state": "observed",
         "physicalRouteClaim": false,
-        "specRevision": "sytui.core:0.5",
+        "specRevision": "sytui.core:0.6",
         "source": "local PTY smoke test output"
       }
     },
@@ -39,7 +39,7 @@
         "status": "observed",
         "state": "observed",
         "physicalRouteClaim": false,
-        "specRevision": "sytui.core:0.5",
+        "specRevision": "sytui.core:0.6",
         "source": "local PTY smoke test output"
       }
     },
@@ -51,7 +51,7 @@
         "status": "observed",
         "state": "observed",
         "physicalRouteClaim": false,
-        "specRevision": "sytui.core:0.5",
+        "specRevision": "sytui.core:0.6",
         "source": "local PTY smoke test output"
       }
     },
@@ -63,7 +63,7 @@
         "status": "observed",
         "state": "observed",
         "physicalRouteClaim": false,
-        "specRevision": "sytui.core:0.5",
+        "specRevision": "sytui.core:0.6",
         "source": "local PTY smoke test output"
       }
     },
@@ -75,7 +75,7 @@
         "status": "observed",
         "state": "observed",
         "physicalRouteClaim": false,
-        "specRevision": "sytui.core:0.5",
+        "specRevision": "sytui.core:0.6",
         "source": "local PTY smoke test output"
       }
     },
@@ -87,7 +87,7 @@
         "status": "observed",
         "state": "observed",
         "physicalRouteClaim": false,
-        "specRevision": "sytui.core:0.5",
+        "specRevision": "sytui.core:0.6",
         "source": "local PTY smoke test output"
       }
     },
@@ -99,7 +99,7 @@
         "status": "observed",
         "state": "observed",
         "physicalRouteClaim": false,
-        "specRevision": "sytui.core:0.5",
+        "specRevision": "sytui.core:0.6",
         "source": "local PTY smoke test output"
       }
     }
@@ -116,7 +116,7 @@
         "status": "skipped",
         "state": "unknown",
         "physicalRouteClaim": false,
-        "specRevision": "sytui.core:0.5",
+        "specRevision": "sytui.core:0.6",
         "reason": "no worker evidence was supplied"
       }
     },
@@ -131,7 +131,7 @@
         "status": "skipped",
         "state": "unknown",
         "physicalRouteClaim": false,
-        "specRevision": "sytui.core:0.5",
+        "specRevision": "sytui.core:0.6",
         "reason": "no worker evidence was supplied"
       }
     },
@@ -146,7 +146,7 @@
         "status": "skipped",
         "state": "unknown",
         "physicalRouteClaim": false,
-        "specRevision": "sytui.core:0.5",
+        "specRevision": "sytui.core:0.6",
         "reason": "no worker evidence was supplied"
       }
     },
@@ -161,7 +161,7 @@
         "status": "skipped",
         "state": "unknown",
         "physicalRouteClaim": false,
-        "specRevision": "sytui.core:0.5",
+        "specRevision": "sytui.core:0.6",
         "reason": "no worker evidence was supplied"
       }
     },
@@ -176,7 +176,7 @@
         "status": "skipped",
         "state": "unknown",
         "physicalRouteClaim": false,
-        "specRevision": "sytui.core:0.5",
+        "specRevision": "sytui.core:0.6",
         "reason": "no worker evidence was supplied"
       }
     },
@@ -191,7 +191,7 @@
         "status": "skipped",
         "state": "unknown",
         "physicalRouteClaim": false,
-        "specRevision": "sytui.core:0.5",
+        "specRevision": "sytui.core:0.6",
         "reason": "no worker evidence was supplied"
       }
     },
@@ -206,7 +206,7 @@
         "status": "skipped",
         "state": "unknown",
         "physicalRouteClaim": false,
-        "specRevision": "sytui.core:0.5",
+        "specRevision": "sytui.core:0.6",
         "reason": "no worker evidence was supplied"
       }
     }
