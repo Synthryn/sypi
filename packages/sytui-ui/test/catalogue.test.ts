@@ -2,7 +2,25 @@ import { describe, expect, it } from "vitest";
 
 import { AppShell, Chart, CommandPalette, StatusBar, Tree, Text } from "../src/index.ts";
 import { childAt, projectUi, requireRender } from "./helpers.ts";
-import { renderElement } from "@sytui/jsx";
+import { renderElement, type UIElement, type UIPropValue } from "@sytui/jsx";
+
+function semanticRelationships(element: UIElement): readonly UIPropValue[] {
+  const semantics = element.props.semantics;
+  if (semantics === undefined || !isPropRecord(semantics)) {
+    throw new Error("missing semantic metadata");
+  }
+  const relationships = semantics.relationships;
+  if (!isPropArray(relationships)) throw new Error("missing semantic relationships");
+  return relationships;
+}
+
+function isPropRecord(value: UIPropValue): value is Readonly<Record<string, UIPropValue>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isPropArray(value: UIPropValue): value is readonly UIPropValue[] {
+  return Array.isArray(value);
+}
 
 describe("@sytui/ui component catalogue", () => {
   it("keeps app landmarks and changes navigation structure below the narrow breakpoint", () => {
@@ -92,7 +110,7 @@ describe("@sytui/ui component catalogue", () => {
     expect(childAt(content, 1).props).toMatchObject({
       semantics: { role: "list", name: "command palette results" },
     });
-    expect(childAt(content, 1).props.semantics.relationships).toEqual(
+    expect(semanticRelationships(childAt(content, 1))).toEqual(
       expect.arrayContaining(["palette:query", "build"]),
     );
     const result = childAt(childAt(content, 1), 0);
