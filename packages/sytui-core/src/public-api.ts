@@ -237,6 +237,29 @@ export {
 export type { HyperlinkUriRejection, HyperlinkUriSafety } from "./link-policy.ts";
 export { renderScene, renderSceneFrame, renderSceneSnapshot } from "./render-pipeline.ts";
 export type { InputCursorSelection } from "./render-composition.ts";
+export {
+  createCustomSurface,
+  createCustomSurfaceExtension,
+  CUSTOM_SURFACE_DEFAULT_LIMITS,
+} from "./custom-surface.ts";
+export type {
+  CustomSurface,
+  CustomSurfaceCell,
+  CustomSurfaceContent,
+  CustomSurfaceDisposalReceipt,
+  CustomSurfaceLimits,
+  CustomSurfaceOptions,
+  CustomSurfacePoint,
+  CustomSurfaceRect,
+  CustomSurfaceRenderContext,
+  CustomSurfaceRenderedCell,
+  CustomSurfaceRenderedRun,
+  CustomSurfaceRenderOptions,
+  CustomSurfaceResolvedStyle,
+  CustomSurfaceRun,
+  CustomSurfaceSnapshot,
+  CustomSurfaceStyle,
+} from "./custom-surface.ts";
 export type {
   SceneRenderMetrics,
   SceneRenderMetricsOptions,

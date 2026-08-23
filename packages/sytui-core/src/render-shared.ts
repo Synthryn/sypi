@@ -12,10 +12,20 @@ import { inputLineBreakLength } from "./input-line-break.ts";
 
 export const SYNTHETIC_ROOT_ID = "sytui-surface-root";
 
+/**
+ * Preserve the semantic text for a custom surface when its visual extension
+ * is unavailable.  Scene admission already requires a non-empty `alt`, but
+ * keeping the defensive fallback here makes app-local surfaces safe to
+ * project before they cross that boundary.
+ */
+export function customSurfaceFallbackText(protocol: string, alt: string): string {
+  return alt.length > 0 ? alt : `${protocol} unavailable`;
+}
+
 export function textForNode(node: SceneNode): string {
   switch (node.props.kind) {
     case "custom-surface":
-      return node.props.alt;
+      return customSurfaceFallbackText(node.props.protocol, node.props.alt);
     case "input":
       return node.props.value === "" ? node.props.placeholder : node.props.value;
     case "text":
