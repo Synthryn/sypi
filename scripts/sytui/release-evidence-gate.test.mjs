@@ -56,6 +56,27 @@ function routeReport(cases = [routeCase()], overrides = {}) {
   };
 }
 
+function passedPhysicalRouteCase() {
+  return routeCase({
+    status: "passed",
+    blocker: null,
+    nextCommand: "none",
+    observed: {
+      routeObserved: true,
+      ptyObserved: true,
+      physicalClaim: true,
+      coverageObserved: true,
+      capabilityDisabled: false,
+      receipt: {
+        status: "observed",
+        state: "observed",
+        physicalRouteClaim: true,
+        specRevision: SPEC_REVISION,
+      },
+    },
+  });
+}
+
 function performanceEvidence(overrides = {}) {
   const environment = {
     environmentId: "linux-x64-dedicated",
@@ -127,24 +148,7 @@ test("accepts only a receipt-backed physical route claim", () => {
   const validated = validateRouteEvidenceReport(report);
   assert.equal(validated.physicalRouteClaims, 0);
 
-  const claimedCase = routeCase({
-    status: "passed",
-    blocker: null,
-    nextCommand: "none",
-    observed: {
-      routeObserved: true,
-      ptyObserved: true,
-      physicalClaim: true,
-      coverageObserved: true,
-      capabilityDisabled: false,
-      receipt: {
-        status: "observed",
-        state: "observed",
-        physicalRouteClaim: true,
-        specRevision: SPEC_REVISION,
-      },
-    },
-  });
+  const claimedCase = passedPhysicalRouteCase();
   const claimed = validateRouteEvidenceReport(
     routeReport([claimedCase], {
       status: "passed",
@@ -198,25 +202,41 @@ test("requires every named workload and a bound evidence hash", () => {
   );
 });
 
-test("rejects forged admission envelopes and exact-matrix mismatches", () => {
-  const claimedCase = routeCase({
+test("required evidence refuses self-hashed receipts without an admission", () => {
+  const routeReportValue = routeReport([passedPhysicalRouteCase()], {
     status: "passed",
-    blocker: null,
-    nextCommand: "none",
-    observed: {
-      routeObserved: true,
-      ptyObserved: true,
-      physicalClaim: true,
-      coverageObserved: true,
-      capabilityDisabled: false,
-      receipt: {
-        status: "observed",
-        state: "observed",
-        physicalRouteClaim: true,
-        specRevision: SPEC_REVISION,
-      },
-    },
+    claims: { physicalRouteClaims: 1 },
+    blockers: [],
   });
+  const evidence = performanceEvidence();
+
+  const physical = buildReleaseEvidenceDiagnostic({
+    routeReport: routeReportValue,
+    performanceEvidence: evidence,
+    requirePhysical: true,
+  });
+  assert.equal(physical.status, "blocked");
+  assert.deepEqual(physical.claims, {
+    physicalRouteClaims: 0,
+    dedicatedPerformance: false,
+  });
+  assert.match(physical.route.reason, /authenticated release admission is configured/u);
+
+  const dedicated = buildReleaseEvidenceDiagnostic({
+    routeReport: routeReportValue,
+    performanceEvidence: evidence,
+    requireDedicated: true,
+  });
+  assert.equal(dedicated.status, "blocked");
+  assert.deepEqual(dedicated.claims, {
+    physicalRouteClaims: 0,
+    dedicatedPerformance: false,
+  });
+  assert.match(dedicated.performance.reason, /authenticated release admission is configured/u);
+});
+
+test("rejects forged admission envelopes and exact-matrix mismatches", () => {
+  const claimedCase = passedPhysicalRouteCase();
   const report = routeReport([claimedCase], {
     status: "passed",
     claims: { physicalRouteClaims: 1 },

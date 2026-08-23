@@ -267,6 +267,14 @@ function blockedEvidence(kind, nextCommand) {
   });
 }
 
+function blockedWithoutAdmission(kind, nextCommand) {
+  return Object.freeze({
+    status: "blocked",
+    reason: `${kind} evidence is unavailable; no authenticated release admission is configured`,
+    nextCommand,
+  });
+}
+
 export function buildReleaseEvidenceDiagnostic({
   routeReport = null,
   performanceEvidence = null,
@@ -281,11 +289,21 @@ export function buildReleaseEvidenceDiagnostic({
           "physical route",
           "run the authenticated route worker and provide its receipt",
         )
-      : validateRouteEvidenceReport(routeReport, routeAdmission);
+      : requirePhysical && routeAdmission === null
+        ? blockedWithoutAdmission(
+            "physical route",
+            "provide the authenticated route worker receipt and release admission",
+          )
+        : validateRouteEvidenceReport(routeReport, routeAdmission);
   const performance =
     performanceEvidence === null
       ? blockedEvidence("dedicated performance", "provision the trusted dedicated host and signer")
-      : validatePerformanceReport(performanceEvidence, performanceAdmission);
+      : requireDedicated && performanceAdmission === null
+        ? blockedWithoutAdmission(
+            "dedicated performance",
+            "provide the trusted dedicated host receipt and release admission",
+          )
+        : validatePerformanceReport(performanceEvidence, performanceAdmission);
   const blockers = [];
   if (route.status !== "passed" || route.physicalRouteClaims === 0) {
     blockers.push("physical route evidence remains conditional");
