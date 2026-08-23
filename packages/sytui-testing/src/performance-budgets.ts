@@ -269,7 +269,7 @@ export interface NamedPerformanceMeasurement {
   readonly cpuP95Micros: number | null;
   /** Null when process resource sampling was disabled for the run. */
   readonly cpuMicros: number | null;
-  /** Null when process resource sampling was disabled for the run. */
+  /** Peak absolute process RSS observed at sample boundaries; null when disabled. */
   readonly rssBytes: number | null;
   readonly queuePeak: number | null;
   readonly idleFrames: number | null;
@@ -328,8 +328,11 @@ export async function runNamedPerformanceBenchmarks(
   options: NamedPerformanceOptions = {},
 ): Promise<NamedPerformanceReport> {
   const workloads = normalizeWorkloads(options.workloads);
-  validateRequiredWorkloads(workloads, options.requiredWorkloads);
-  const requiredMetricsByWorkload = resolveNamedPerformanceRequiredMetrics(options);
+  const requiredWorkloads = resolveNamedPerformanceRequiredWorkloads(options);
+  validateRequiredWorkloads(workloads, requiredWorkloads);
+  const effectiveOptions =
+    requiredWorkloads === options.requiredWorkloads ? options : { ...options, requiredWorkloads };
+  const requiredMetricsByWorkload = resolveNamedPerformanceRequiredMetrics(effectiveOptions);
   const evidence = resolveNamedPerformanceEvidence(options.dedicatedEvidence);
   const samples = boundedCount(
     options.samples ?? (evidence.environment === null ? 3 : MIN_TIMING_SAMPLES),
@@ -376,7 +379,12 @@ export async function runNamedPerformanceBenchmarks(
   );
   const gateBlockReason =
     options.runner === undefined
-      ? namedPerformanceGateBlockReason(evidence.environment, options, samples, resourceSampling)
+      ? namedPerformanceGateBlockReason(
+          evidence.environment,
+          effectiveOptions,
+          samples,
+          resourceSampling,
+        )
       : "injected workload runners cannot produce dedicated timing evidence";
   const gateReady = options.runner === undefined && gateBlockReason === null;
   const gate = summarizeNamedPerformanceGate(
@@ -412,6 +420,16 @@ export async function runNamedPerformanceBenchmarks(
   return report;
 }
 
+function resolveNamedPerformanceRequiredWorkloads(
+  options: NamedPerformanceOptions,
+): readonly NamedPerformanceWorkload[] | undefined {
+  if (options.requiredWorkloads !== undefined) return options.requiredWorkloads;
+  if (options.enforceThresholds !== true || options.dedicatedEvidence === undefined) {
+    return undefined;
+  }
+  return NAMED_PERFORMANCE_REQUIRED_WORKLOADS;
+}
+
 async function measureWorkload(
   workloadId: NamedPerformanceWorkload,
   samples: number,
@@ -428,14 +446,14 @@ async function measureWorkload(
   const samplesMicros: number[] = [];
   const cpuSamplesMicros: number[] = [];
   let cpuMicros: number | null = sampleResources ? 0 : null;
-  let rssBytes: number | null = sampleResources ? 0 : null;
+  let rssBytes: number | null = null;
   let queuePeak: number | undefined;
   let correctnessHash: string | undefined;
   let metrics: NamedPerformanceMetrics | undefined;
   let variant = "default";
   for (let index = 0; index < samples; index += 1) {
     const beforeCpu = sampleResources ? process.cpuUsage() : undefined;
-    const beforeRss = sampleResources ? process.memoryUsage().rss : 0;
+    const beforeRss = sampleResources ? sampleProcessRss(workloadId) : null;
     const started = nowMicros();
     const execution = await runWorkload(workloadId, runner, nowMicros);
     const elapsed = nowMicros() - started;
@@ -461,10 +479,18 @@ async function measureWorkload(
       const afterCpu = beforeCpu === undefined ? null : process.cpuUsage(beforeCpu);
       if (afterCpu !== null) {
         const sampleCpu = afterCpu.user + afterCpu.system;
-        cpuMicros = (cpuMicros ?? 0) + sampleCpu;
+        if (!Number.isSafeInteger(sampleCpu) || sampleCpu < 0) {
+          throw new NamedPerformanceFailure(`${workloadId} returned an invalid CPU sample`);
+        }
+        const totalCpu = (cpuMicros ?? 0) + sampleCpu;
+        if (!Number.isSafeInteger(totalCpu)) {
+          throw new NamedPerformanceFailure(`${workloadId} returned an invalid CPU total`);
+        }
+        cpuMicros = totalCpu;
         cpuSamplesMicros.push(sampleCpu);
       }
-      rssBytes = Math.max(rssBytes ?? 0, beforeRss, process.memoryUsage().rss);
+      const afterRss = sampleProcessRss(workloadId);
+      rssBytes = Math.max(rssBytes ?? 0, beforeRss ?? 0, afterRss);
     }
   }
   if (metrics === undefined) throw new NamedPerformanceFailure(`${workloadId} had no samples`);
@@ -500,6 +526,14 @@ async function measureWorkload(
     variant,
     workloadId,
   });
+}
+
+function sampleProcessRss(workloadId: NamedPerformanceWorkload): number {
+  const rssBytes = process.memoryUsage().rss;
+  if (!Number.isSafeInteger(rssBytes) || rssBytes < 0) {
+    throw new NamedPerformanceFailure(`${workloadId} returned an invalid RSS sample`);
+  }
+  return rssBytes;
 }
 
 async function runWorkload(

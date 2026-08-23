@@ -6,6 +6,7 @@ import { serializeCanonicalJson, sha256Text } from "@sytui/spec";
 import { validateDedicatedEnvironmentManifest } from "./dedicated-benchmarks-manifest.ts";
 import { MIN_TIMING_SAMPLES, type DedicatedEnvironment } from "./dedicated-benchmarks-types.ts";
 import {
+  NAMED_PERFORMANCE_REQUIRED_WORKLOADS,
   NAMED_PERFORMANCE_REQUIRED_METRICS,
   type NamedPerformanceDedicatedEvidence,
   type NamedPerformanceGateOutcome,
@@ -486,9 +487,15 @@ export function namedPerformanceGateBlockReason(
   if (samples < MIN_TIMING_SAMPLES) {
     return `dedicated gates require at least ${MIN_TIMING_SAMPLES} timing samples`;
   }
-  if (options.enforceThresholds === true && options.requiredWorkloads !== undefined) {
+  if (options.enforceThresholds === true && environment !== null) {
+    const requiredWorkloads = options.requiredWorkloads ?? NAMED_PERFORMANCE_REQUIRED_WORKLOADS;
+    for (const workload of NAMED_PERFORMANCE_REQUIRED_WORKLOADS) {
+      if (!requiredWorkloads.includes(workload)) {
+        return `dedicated gate is missing required workload ${workload}`;
+      }
+    }
     if (options.workloads !== undefined) {
-      for (const workload of options.requiredWorkloads) {
+      for (const workload of requiredWorkloads) {
         if (!options.workloads.includes(workload)) {
           return `dedicated gate is missing required workload ${workload}`;
         }

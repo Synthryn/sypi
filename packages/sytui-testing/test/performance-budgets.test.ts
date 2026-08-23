@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { sha256Text } from "@sytui/spec";
 import {
@@ -499,6 +499,18 @@ describe("named TypeScript performance measurements", () => {
     expect(() => assertNamedPerformanceGate(report)).toThrow("named performance gate blocked");
   });
 
+  it("requires the canonical release workload matrix for enforced evidence", async () => {
+    await expect(
+      runNamedPerformanceBenchmarks({
+        dedicatedEvidence: dedicatedEvidence(),
+        enforceThresholds: true,
+        samples: 1,
+        warmup: 0,
+        workloads: ["idle"],
+      }),
+    ).rejects.toThrow("required workload editor is not selected");
+  });
+
   it("does not admit self-authored dedicated-host trust", async () => {
     const report = await runNamedPerformanceBenchmarks({
       dedicatedEvidence: dedicatedEvidence(),
@@ -618,5 +630,27 @@ describe("named TypeScript performance measurements", () => {
     expect(report.timing.resources).toBe("process");
     expect(measurement?.cpuMicros).toBeGreaterThanOrEqual(0);
     expect(measurement?.rssBytes).toBeGreaterThan(0);
+  });
+
+  it("rejects an invalid process RSS sample instead of reporting a zero budget", async () => {
+    const memoryUsage = vi.spyOn(process, "memoryUsage").mockReturnValue({
+      arrayBuffers: 0,
+      external: 0,
+      heapTotal: 0,
+      heapUsed: 0,
+      rss: Number.NaN,
+    });
+    try {
+      await expect(
+        runNamedPerformanceBenchmarks({
+          sampleResources: true,
+          samples: 1,
+          warmup: 0,
+          workloads: ["idle"],
+        }),
+      ).rejects.toThrow("idle returned an invalid RSS sample");
+    } finally {
+      memoryUsage.mockRestore();
+    }
   });
 });

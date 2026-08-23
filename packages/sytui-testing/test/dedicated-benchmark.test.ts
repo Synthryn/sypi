@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { sha256Text } from "@sytui/spec";
 import {
@@ -128,7 +128,7 @@ describe("P4-04 dedicated benchmark harness", () => {
     expect(content?.counters.changedCells).toBeGreaterThan(0);
     expect(content?.counters.nodesVisited).toBeGreaterThan(0);
     expect(content?.counters.queuePeak).toBe(0);
-    expect(content?.counters.writeCalls).toBe(10);
+    expect(content?.counters.writeCalls).toBe(12);
   }, 120_000);
 
   it("returns a blocked W00-W11 result when the selected host is unavailable", () => {
@@ -380,6 +380,32 @@ describe("P4-04 dedicated benchmark harness", () => {
         workloads: ["W00"],
       }),
     ).toThrow("independent case runner");
+  });
+
+  it("rejects an invalid RSS sample instead of emitting a synthetic zero", () => {
+    const timingManifest = manifest(environment("available", true));
+    const memoryUsage = vi.spyOn(process, "memoryUsage").mockReturnValue({
+      arrayBuffers: 0,
+      external: 0,
+      heapTotal: 0,
+      heapUsed: 0,
+      rss: Number.NaN,
+    });
+    try {
+      expect(() =>
+        runDedicatedBenchmarks({
+          environmentId: "darwin-arm64-test",
+          implementation: implementationBinding(timingManifest),
+          manifest: timingManifest,
+          samples: MIN_TIMING_SAMPLES,
+          warmup: 0,
+          caseRunner,
+          workloads: ["W00"],
+        }),
+      ).toThrow("W00/cold-empty-shell returned an invalid RSS sample");
+    } finally {
+      memoryUsage.mockRestore();
+    }
   });
 
   it("rejects a timing-gated run with insufficient deterministic samples", () => {

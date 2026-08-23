@@ -361,7 +361,7 @@ function runDedicatedCase(
   let rssBytes = 0;
   for (let index = 0; index < samples; index += 1) {
     const beforeCpu = process.cpuUsage();
-    const beforeRss = process.memoryUsage().rss;
+    const beforeRss = sampleProcessRss(workloadId, benchmarkCase.caseId);
     const started = monotonicMicros();
     const execution = runCaseExecution(workloadId, benchmarkCase, caseRunner);
     const elapsed = Math.round(monotonicMicros() - started);
@@ -372,9 +372,24 @@ function runDedicatedCase(
       );
     }
     const afterCpu = process.cpuUsage(beforeCpu);
+    const sampleCpu = afterCpu.user + afterCpu.system;
+    if (!Number.isSafeInteger(sampleCpu) || sampleCpu < 0) {
+      throw new DedicatedBenchmarkFailure(
+        "SYTUI_P4_04_INVALID_RUN",
+        `${workloadId}/${benchmarkCase.caseId} returned an invalid CPU sample`,
+      );
+    }
+    const afterRss = sampleProcessRss(workloadId, benchmarkCase.caseId);
     samplesMicros.push(elapsed);
-    cpuMicros += afterCpu.user + afterCpu.system;
-    rssBytes = Math.max(rssBytes, beforeRss, process.memoryUsage().rss);
+    const totalCpu = cpuMicros + sampleCpu;
+    if (!Number.isSafeInteger(totalCpu)) {
+      throw new DedicatedBenchmarkFailure(
+        "SYTUI_P4_04_INVALID_RUN",
+        `${workloadId}/${benchmarkCase.caseId} returned an invalid CPU total`,
+      );
+    }
+    cpuMicros = totalCpu;
+    rssBytes = Math.max(rssBytes, beforeRss, afterRss);
     addPhaseTotals(phaseTotals, execution.phases);
     addCounterTotals(counterTotals, execution.counters);
     const currentHash = hashJson(execution.correctness);
@@ -418,6 +433,17 @@ function runDedicatedCase(
     coalescedWork: 0,
     timing,
   });
+}
+
+function sampleProcessRss(workloadId: P4Workload, caseId: string): number {
+  const rssBytes = process.memoryUsage().rss;
+  if (!Number.isSafeInteger(rssBytes) || rssBytes < 0) {
+    throw new DedicatedBenchmarkFailure(
+      "SYTUI_P4_04_INVALID_RUN",
+      `${workloadId}/${caseId} returned an invalid RSS sample`,
+    );
+  }
+  return rssBytes;
 }
 
 function runCaseExecution(
