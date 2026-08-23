@@ -238,9 +238,10 @@ function isCaretVisibleInExplicitViewport(
   const viewport = selection?.viewport;
   if (viewport === undefined) return true;
   const lines = inputLineRanges(display);
+  const topLine = Math.min(Math.max(0, viewport.topLine), Math.max(0, lines.length - rows));
   const line = inputLineIndexAt(lines, Math.min(offset, display.length));
-  if (line < viewport.topLine || line >= viewport.topLine + rows) return false;
-  const physicalRow = placement.rect.y + line - viewport.topLine;
+  if (line < topLine || line >= topLine + rows) return false;
+  const physicalRow = placement.rect.y + line - topLine;
   if (physicalRow < visible.y || physicalRow >= visible.y + visible.height) return false;
   const range = lines[line];
   if (range === undefined) return false;
@@ -517,7 +518,7 @@ function resolveMultilineInputWindow(
   const topLine =
     explicitViewport === undefined
       ? Math.min(maxTopLine, lineIndex >= rows ? lineIndex - rows + 1 : 0)
-      : Math.min(Math.max(0, explicitViewport.topLine), Math.max(0, lines.length - 1));
+      : Math.min(Math.max(0, explicitViewport.topLine), maxTopLine);
   const line = lines[topLine];
   const start = line?.start ?? 0;
   if (explicitViewport !== undefined) {

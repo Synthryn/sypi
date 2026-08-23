@@ -1477,6 +1477,26 @@ describe("SyTUI scene render pipeline", () => {
     expect(result.frame.cursor).toMatchObject({ column: 2, row: 0, visible: true });
   });
 
+  it("clamps an explicit viewport beyond the document tail", () => {
+    const value = "top\nmiddle\nbottom";
+    const result = requireResult(
+      renderScene(withFixedMultilineInput(value, 20, 2), {
+        focusedNodeId: "14",
+        inputSelection: {
+          cursor: value.length,
+          viewport: { leftColumn: 0, topLine: 99 },
+        },
+        viewport: { columns: 20, rows: 2 },
+      }),
+    );
+    expect(
+      sourceSpans(result)
+        .map((span) => span.text)
+        .join(""),
+    ).toBe("middlebottom");
+    expect(result.frame.cursor).toMatchObject({ row: 1, visible: true });
+  });
+
   it("hides a caret outside an explicit horizontal viewport", () => {
     const value = "abcdef";
     const result = requireResult(
