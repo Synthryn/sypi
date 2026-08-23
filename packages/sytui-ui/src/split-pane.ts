@@ -9,6 +9,7 @@ import {
   mergeInteraction,
   mergeLayout,
   withDisabled,
+  withRelationships,
   withRole,
 } from "./component-helpers.ts";
 import { cleanProps } from "./component-utils.ts";
@@ -52,6 +53,10 @@ export interface SplitPaneProps extends UICommonProps {
   readonly splitRatio?: number;
   readonly initialSplit?: number;
   readonly minPaneSize?: number;
+  /** Maximum width/height of either pane while the divider is resized. */
+  readonly maxPaneSize?: number;
+  /** Collapse one pane while keeping its divider and restore action reachable. */
+  readonly collapsed?: "primary" | "secondary";
   readonly gap?: number;
   readonly compact?: boolean;
   readonly compactBreakpoint?: number;
@@ -64,6 +69,9 @@ export interface SplitPaneProps extends UICommonProps {
   readonly resizeDecreaseCommandId?: string;
   readonly resizeIncreaseCommandId?: string;
   readonly resizeResetCommandId?: string;
+  readonly collapsePrimaryCommandId?: string;
+  readonly collapseSecondaryCommandId?: string;
+  readonly restoreCommandId?: string;
   readonly focusPreviousCommandId?: string;
   readonly focusNextCommandId?: string;
   readonly dividerBindings?: UICommonProps["bindings"];
@@ -87,6 +95,8 @@ export const SplitPane: CatalogueComponent<SplitPaneProps> = (props: SplitPanePr
     splitRatio,
     initialSplit,
     minPaneSize = 1,
+    maxPaneSize,
+    collapsed,
     gap = 0,
     compact,
     compactBreakpoint = DEFAULT_SPLIT_PANE_BREAKPOINT,
@@ -99,6 +109,9 @@ export const SplitPane: CatalogueComponent<SplitPaneProps> = (props: SplitPanePr
     resizeDecreaseCommandId = "split-pane.resize-decrease",
     resizeIncreaseCommandId = "split-pane.resize-increase",
     resizeResetCommandId = "split-pane.resize-reset",
+    collapsePrimaryCommandId = "split-pane.collapse-primary",
+    collapseSecondaryCommandId = "split-pane.collapse-secondary",
+    restoreCommandId = "split-pane.restore",
     focusPreviousCommandId = "split-pane.focus-previous",
     focusNextCommandId = "split-pane.focus-next",
     dividerBindings,
@@ -114,9 +127,10 @@ export const SplitPane: CatalogueComponent<SplitPaneProps> = (props: SplitPanePr
   const unavailable = disabledSurface(disabled, rest.style?.interaction?.disabled);
   const ratio = normalizedRatio(firstDefined(splitRatio, split, initialSplit));
   const minimum = boundedCell(minPaneSize, 1);
+  const maximum = maxPaneSize === undefined ? undefined : boundedCell(maxPaneSize, minimum);
   const spacing = boundedCell(gap, 0);
   const resizeAmount = boundedCell(resizeStep, 1);
-  const widths = paneDimensions(dimension, ratio, minimum, spacing, isCompact);
+  const widths = paneDimensions(dimension, ratio, minimum, maximum, spacing, isCompact, collapsed);
   const panePair = resolvePanes({ panes, primary, secondary, first, second, children });
   const primaryPane = pane(
     panePair[0],
@@ -126,6 +140,7 @@ export const SplitPane: CatalogueComponent<SplitPaneProps> = (props: SplitPanePr
     isCompact,
     widths.primary,
     unavailable,
+    collapsed === "primary",
   );
   const secondaryPane = pane(
     panePair[1],
@@ -135,6 +150,7 @@ export const SplitPane: CatalogueComponent<SplitPaneProps> = (props: SplitPanePr
     isCompact,
     widths.secondary,
     unavailable,
+    collapsed === "secondary",
   );
   const divider = dividerSurface({
     label: dividerLabel,
@@ -148,9 +164,13 @@ export const SplitPane: CatalogueComponent<SplitPaneProps> = (props: SplitPanePr
     resizeDecreaseCommandId,
     resizeIncreaseCommandId,
     resizeResetCommandId,
+    collapsePrimaryCommandId,
+    collapseSecondaryCommandId,
+    restoreCommandId,
     focusPreviousCommandId,
     focusNextCommandId,
     resizeAmount,
+    collapsed,
   });
 
   return NativeView(
@@ -164,7 +184,7 @@ export const SplitPane: CatalogueComponent<SplitPaneProps> = (props: SplitPanePr
       children: [primaryPane, divider, secondaryPane],
       style: rootStyle(rest.style, orientation, isCompact, spacing, unavailable),
       semantics: withRole(
-        rootSemantics(rest.semantics, rest.id, label, isCompact, widths, unavailable),
+        rootSemantics(rest.semantics, rest.id, label, isCompact, widths, unavailable, collapsed),
         "region",
         label,
       ),
@@ -229,40 +249,68 @@ function rootSemantics(
   compact: boolean,
   widths: PaneDimensions,
   disabled: boolean,
+  collapsed: SplitPaneProps["collapsed"],
 ): UICommonProps["semantics"] {
   const baseId = String(id ?? "split-pane");
+  const relationships = withRelationships(source, [
+    `${baseId}:primary`,
+    `${baseId}:divider`,
+    `${baseId}:secondary`,
+  ]).relationships;
   return {
     ...source,
-    value: source?.value ?? (compact ? "stacked" : `${widths.primary}:${widths.secondary}`),
-    description: source?.description ?? layoutDescription(compact),
+    value:
+      source?.value ??
+      (compact
+        ? "stacked"
+        : collapsed === undefined
+          ? `${widths.primary}:${widths.secondary}`
+          : `${collapsed} collapsed`),
+    description: source?.description ?? layoutDescription(compact, collapsed),
     state: { ...source?.state, disabled },
-    relationships: source?.relationships ?? [`${baseId}:primary`, `${baseId}:secondary`],
+    relationships,
     name: source?.name ?? label,
     role: "region",
   };
 }
 
-function layoutDescription(compact: boolean): string {
-  return compact
-    ? "panes stacked for compact terminal width"
-    : "panes separated by a resizable divider";
+function layoutDescription(compact: boolean, collapsed: SplitPaneProps["collapsed"]): string {
+  if (compact) return "panes stacked for compact terminal width";
+  if (collapsed === undefined) return "panes separated by a resizable divider";
+  return `${collapsed} pane collapsed; use the divider to restore it`;
 }
 
 function paneDimensions(
   dimension: number,
   ratio: number,
   minimum: number,
+  maximum: number | undefined,
   spacing: number,
   compact: boolean,
+  collapsed: SplitPaneProps["collapsed"],
 ): PaneDimensions {
   if (compact) return { primary: 0, secondary: 0, divider: 1 };
   const available = Math.max(2, dimension - 1 - spacing * 2);
   const boundedMinimum = Math.min(minimum, Math.floor(available / 2));
+  if (collapsed === "primary") return { primary: 0, secondary: available, divider: 1 };
+  if (collapsed === "secondary") return { primary: available, secondary: 0, divider: 1 };
+  const boundedMaximum = Math.max(
+    boundedMinimum,
+    Math.min(available - boundedMinimum, maximum ?? available - boundedMinimum),
+  );
   const primary = Math.min(
     available - boundedMinimum,
-    Math.max(boundedMinimum, Math.round(available * ratio)),
+    Math.min(boundedMaximum, Math.max(boundedMinimum, Math.round(available * ratio))),
   );
-  return { primary, secondary: available - primary, divider: 1 };
+  const secondary = available - primary;
+  const boundedSecondary = Math.min(
+    available - boundedMinimum,
+    Math.max(boundedMinimum, maximum ?? available - boundedMinimum),
+  );
+  if (secondary > boundedSecondary) {
+    return { primary: available - boundedSecondary, secondary: boundedSecondary, divider: 1 };
+  }
+  return { primary, secondary, divider: 1 };
 }
 
 function resolvePanes(options: {
@@ -291,26 +339,34 @@ function pane(
   compact: boolean,
   width: number,
   disabled: boolean,
+  collapsed: boolean,
 ): UIElement {
   const fallback = content === undefined || content === null || content === false || content === "";
+  const unavailable = disabled || collapsed;
   return NativeView(
     cleanProps({
       id,
       label,
-      children: fallback ? [Text({ text: `${label} empty`, tone: "muted" })] : content,
+      children: collapsed
+        ? undefined
+        : fallback
+          ? [Text({ text: `${label} empty`, tone: "muted" })]
+          : content,
       style: mergeInteraction(
         mergeLayout(undefined, {
           direction: "column",
           overflow: "clip",
-          ...(compact
-            ? { width: fraction(1), height: fraction(1) }
-            : orientation === "horizontal"
-              ? { width: cells(width), height: fraction(1) }
-              : { width: fraction(1), height: cells(width) }),
+          ...(collapsed
+            ? { width: cells(0), height: cells(0) }
+            : compact
+              ? { width: fraction(1), height: fraction(1) }
+              : orientation === "horizontal"
+                ? { width: cells(width), height: fraction(1) }
+                : { width: fraction(1), height: cells(width) }),
         }),
-        { disabled, focusable: false },
+        { disabled: unavailable, focusable: false },
       ),
-      semantics: withRole(withDisabled(undefined, disabled), "region", label),
+      semantics: withRole(withDisabled(undefined, unavailable), "region", label),
     }),
   );
 }
@@ -327,9 +383,13 @@ function dividerSurface(options: {
   readonly resizeDecreaseCommandId: string;
   readonly resizeIncreaseCommandId: string;
   readonly resizeResetCommandId: string;
+  readonly collapsePrimaryCommandId: string;
+  readonly collapseSecondaryCommandId: string;
+  readonly restoreCommandId: string;
   readonly focusPreviousCommandId: string;
   readonly focusNextCommandId: string;
   readonly resizeAmount: number;
+  readonly collapsed: SplitPaneProps["collapsed"];
 }): UIElement {
   const unavailable = options.disabled || options.compact;
   const generated = dividerActions(options, unavailable);
@@ -366,8 +426,14 @@ function dividerSurface(options: {
           name: options.label,
           description: options.compact
             ? "resize unavailable while panes are stacked"
-            : "use arrow keys or pointer drag to resize panes",
-          value: options.compact ? "stacked" : "resizable",
+            : options.collapsed === undefined
+              ? "use arrow keys or pointer drag to resize panes"
+              : `restore ${options.collapsed} pane or resize panes`,
+          value: options.compact
+            ? "stacked"
+            : options.collapsed === undefined
+              ? "resizable"
+              : `${options.collapsed} collapsed`,
           state: { disabled: unavailable },
         },
         "separator",
@@ -387,9 +453,13 @@ function dividerActions(
     readonly resizeDecreaseCommandId: string;
     readonly resizeIncreaseCommandId: string;
     readonly resizeResetCommandId: string;
+    readonly collapsePrimaryCommandId: string;
+    readonly collapseSecondaryCommandId: string;
+    readonly restoreCommandId: string;
     readonly focusPreviousCommandId: string;
     readonly focusNextCommandId: string;
     readonly resizeAmount: number;
+    readonly collapsed: SplitPaneProps["collapsed"];
   },
   disabled: boolean,
 ): readonly ReturnType<typeof createActionBinding>[] {
@@ -437,6 +507,27 @@ function dividerActions(
       title: `focus next pane`,
       disabled,
       keyboardRoutes: Object.freeze([{ keys: Object.freeze(["Tab"]) }]),
+      pointerRoutes: Object.freeze([]),
+    }),
+    createActionBinding({
+      commandId: options.collapsePrimaryCommandId,
+      title: "collapse primary pane",
+      disabled: disabled || options.collapsed === "primary",
+      keyboardRoutes: Object.freeze([{ keys: Object.freeze(["Control+ArrowLeft"]) }]),
+      pointerRoutes: Object.freeze([]),
+    }),
+    createActionBinding({
+      commandId: options.collapseSecondaryCommandId,
+      title: "collapse secondary pane",
+      disabled: disabled || options.collapsed === "secondary",
+      keyboardRoutes: Object.freeze([{ keys: Object.freeze(["Control+ArrowRight"]) }]),
+      pointerRoutes: Object.freeze([]),
+    }),
+    createActionBinding({
+      commandId: options.restoreCommandId,
+      title: "restore collapsed pane",
+      disabled: disabled || options.collapsed === undefined,
+      keyboardRoutes: Object.freeze([{ keys: Object.freeze(["Control+0"]) }]),
       pointerRoutes: Object.freeze([]),
     }),
   ]);

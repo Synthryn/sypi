@@ -35,7 +35,7 @@ describe("@sytui/ui split pane", () => {
         role: "region",
         name: "workspace panes",
         value: "46:31",
-        relationships: ["workspace:primary", "workspace:secondary"],
+        relationships: ["workspace:primary", "workspace:divider", "workspace:secondary"],
       },
       style: { layout: { direction: "row", gap: 1 } },
     });
@@ -68,6 +68,9 @@ describe("@sytui/ui split pane", () => {
         },
         { commandId: "split-pane.focus-previous" },
         { commandId: "split-pane.focus-next" },
+        { commandId: "split-pane.collapse-primary" },
+        { commandId: "split-pane.collapse-secondary" },
+        { commandId: "split-pane.restore" },
       ],
     });
     expect(propArrayItem(divider, "bindings", 0)).toMatchObject({
@@ -152,6 +155,90 @@ describe("@sytui/ui split pane", () => {
     expect(propArrayItem(divider, "bindings", 1)).toMatchObject({
       commandId: "split-pane.resize-increase",
       keyboardRoutes: [{ keys: ["ArrowDown"] }],
+    });
+  });
+
+  it("enforces a maximum on both panes while preserving the minimum", () => {
+    const split = SplitPane({
+      panes: paneChildren(),
+      columns: 80,
+      split: 0.9,
+      minPaneSize: 8,
+      maxPaneSize: 20,
+    });
+
+    expect(childAt(split, 0).props).toMatchObject({
+      style: { layout: { width: { kind: "cells", value: 59 } } },
+    });
+    expect(childAt(split, 2).props).toMatchObject({
+      style: { layout: { width: { kind: "cells", value: 20 } } },
+    });
+    expect(split.props.semantics).toMatchObject({ value: "59:20" });
+  });
+
+  it("collapses one pane without leaving hidden focus targets", () => {
+    const split = SplitPane({
+      id: "workspace",
+      panes: paneChildren(),
+      columns: 80,
+      collapsed: "primary",
+    });
+    const primary = childAt(split, 0);
+    const divider = childAt(split, 1);
+    const secondary = childAt(split, 2);
+
+    expect(split.props).toMatchObject({
+      semantics: {
+        value: "primary collapsed",
+        description: "primary pane collapsed; use the divider to restore it",
+      },
+    });
+    expect(primary).toMatchObject({
+      children: [],
+      props: {
+        style: {
+          layout: {
+            width: { kind: "cells", value: 0 },
+            height: { kind: "cells", value: 0 },
+          },
+          interaction: { disabled: true, focusable: false },
+        },
+        semantics: { state: { disabled: true } },
+      },
+    });
+    expect(secondary.props).toMatchObject({
+      style: { layout: { width: { kind: "cells", value: 79 } } },
+    });
+    expect(divider.props).toMatchObject({
+      semantics: {
+        value: "primary collapsed",
+        description: "restore primary pane or resize panes",
+      },
+    });
+    expect(propArrayItem(divider, "bindings", 6)).toMatchObject({
+      commandId: "split-pane.collapse-primary",
+      disabled: true,
+    });
+    expect(propArrayItem(divider, "bindings", 7)).toMatchObject({
+      commandId: "split-pane.collapse-secondary",
+      disabled: false,
+    });
+    expect(propArrayItem(divider, "bindings", 8)).toMatchObject({
+      commandId: "split-pane.restore",
+      disabled: false,
+      keyboardRoutes: [{ keys: ["Control+0"] }],
+    });
+  });
+
+  it("preserves caller relationships while adding pane and divider targets", () => {
+    const split = SplitPane({
+      id: "workspace",
+      panes: paneChildren(),
+      semantics: { role: "region", relationships: ["help"] },
+    });
+
+    expect(split.props.semantics).toMatchObject({
+      relationships: ["help", "workspace:primary", "workspace:divider", "workspace:secondary"],
     });
   });
 
