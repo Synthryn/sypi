@@ -1056,6 +1056,56 @@ describe("SyTUI scene render pipeline", () => {
     expect(result.frame.cursor).toMatchObject({ column: 3, row: 0, visible: true });
   });
 
+  it.each([
+    ["\r\n", 2],
+    ["\r", 1],
+    ["\u0085", 1],
+    ["\u2028", 1],
+    ["\u2029", 1],
+    ["\u000b", 1],
+    ["\u000c", 1],
+  ] as const)("keeps implicit carets aligned after %j", (lineBreak, length) => {
+    const value = `one${lineBreak}two`;
+    const result = requireResult(
+      renderScene(withFixedMultilineInput(value, 12, 2), {
+        focusedNodeId: "14",
+        inputSelection: { cursor: "one".length + length },
+        viewport: { columns: 12, rows: 2 },
+      }),
+    );
+    expect(
+      sourceSpans(result)
+        .map((span) => span.text)
+        .join(""),
+    ).toBe("onetwo");
+    expect(result.frame.cursor).toMatchObject({ column: 0, row: 1, visible: true });
+  });
+
+  it.each([
+    ["\r\n", 2],
+    ["\r", 1],
+    ["\u0085", 1],
+    ["\u2028", 1],
+    ["\u2029", 1],
+    ["\u000b", 1],
+    ["\u000c", 1],
+  ] as const)("keeps implicit carets visible on the blank line after %j", (lineBreak, length) => {
+    const value = `one${lineBreak}`;
+    const result = requireResult(
+      renderScene(withFixedMultilineInput(value, 12, 2), {
+        focusedNodeId: "14",
+        inputSelection: { cursor: "one".length + length },
+        viewport: { columns: 12, rows: 2 },
+      }),
+    );
+    expect(
+      sourceSpans(result)
+        .map((span) => span.text)
+        .join(""),
+    ).toBe("one");
+    expect(result.frame.cursor).toMatchObject({ column: 0, row: 1, visible: true });
+  });
+
   it("renders every terminal hard break as one space in single-line inputs", () => {
     const value = "one\r\ntwo\rthree\u000bfour\u000cfive\u0085six\u2028seven\u2029eight";
     const result = requireResult(
