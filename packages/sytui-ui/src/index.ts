@@ -45,6 +45,7 @@ import { Combobox } from "./combobox.ts";
 import { ContextMenu } from "./context-menu.ts";
 import { Menu } from "./menu.ts";
 import { SplitPane } from "./split-pane.ts";
+import { DataGrid } from "./data-grid.ts";
 import {
   Overlay as NativeOverlay,
   View as NativeView,
@@ -176,6 +177,7 @@ export {
   Combobox,
   ConfirmDialog,
   ContextMenu,
+  DataGrid,
   Diff,
   Editor,
   Focusable,
@@ -265,6 +267,12 @@ export { filterCommandPaletteItems } from "./catalogue/palette.ts";
 export type { SegmentedControlItem, SegmentedControlProps } from "./segmented-control.ts";
 export type { SelectItem, SelectOption, SelectProps } from "./select.ts";
 export type { ComboboxProps, ContextMenuProps, MenuItem, MenuProps } from "./component-types.ts";
+export {
+  DEFAULT_DATA_GRID_MATERIALIZED_ROWS,
+  MAX_DATA_GRID_COLUMNS,
+  MAX_DATA_GRID_MATERIALIZED_ROWS,
+} from "./data-grid.ts";
+export type { DataGridCell, DataGridColumn, DataGridProps, DataGridRow } from "./data-grid.ts";
 export {
   DEFAULT_DIFF_MAX_LINES,
   MAX_DIFF_LABEL_LENGTH,
