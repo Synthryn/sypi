@@ -14,6 +14,22 @@ test("compiled Vue adapter entrypoint exposes the supported public operations", 
   ]) {
     assert.equal(typeof vue[name], "function", `missing compiled @sytui/vue export: ${name}`);
   }
+  assert.deepEqual(Object.keys(vue).toSorted(), [
+    "deriveSceneArtifacts",
+    "mountVue",
+    "normalizeProjectedScene",
+    "projectElement",
+    "tryMountVue",
+  ]);
+});
+
+test("compiled Vue package rejects private implementation subpaths", async () => {
+  await assert.rejects(import("@sytui/vue/dist/index.js"), {
+    code: "ERR_PACKAGE_PATH_NOT_EXPORTED",
+  });
+  await assert.rejects(import("@sytui/vue/renderer"), {
+    code: "ERR_PACKAGE_PATH_NOT_EXPORTED",
+  });
 });
 
 test("compiled Vue adapter entrypoint keeps host internals private", () => {

@@ -15,6 +15,23 @@ test("compiled Solid adapter entrypoint exposes the supported public operations"
   ]) {
     assert.equal(typeof solid[name], "function", `missing compiled @sytui/solid export: ${name}`);
   }
+  assert.deepEqual(Object.keys(solid).toSorted(), [
+    "createSolidHostRenderer",
+    "deriveSceneArtifacts",
+    "mountSolid",
+    "normalizeProjectedScene",
+    "projectElement",
+    "tryMountSolid",
+  ]);
+});
+
+test("compiled Solid package rejects private implementation subpaths", async () => {
+  await assert.rejects(import("@sytui/solid/dist/index.js"), {
+    code: "ERR_PACKAGE_PATH_NOT_EXPORTED",
+  });
+  await assert.rejects(import("@sytui/solid/renderer"), {
+    code: "ERR_PACKAGE_PATH_NOT_EXPORTED",
+  });
 });
 
 test("compiled Solid adapter entrypoint keeps host internals private", () => {

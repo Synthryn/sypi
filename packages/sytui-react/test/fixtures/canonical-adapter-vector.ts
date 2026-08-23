@@ -19,6 +19,26 @@ export const canonicalTheme: StyleTheme = Object.freeze({
   }),
 });
 
+export const canonicalStatefulTheme: StyleTheme = Object.freeze({
+  ...DEFAULT_THEME,
+  id: "adapter-conformance-stateful",
+  recipes: Object.freeze({
+    stateful: Object.freeze({
+      base: Object.freeze({ paint: Object.freeze({ background: "surface" }) }),
+      variants: Object.freeze([
+        Object.freeze({
+          when: Object.freeze({ state: Object.freeze({ focus: true }) }),
+          style: Object.freeze({ paint: Object.freeze({ background: "focus" }) }),
+        }),
+        Object.freeze({
+          when: Object.freeze({ state: Object.freeze({ selected: true }) }),
+          style: Object.freeze({ paint: Object.freeze({ background: "selection" }) }),
+        }),
+      ]),
+    }),
+  }),
+});
+
 export interface CanonicalAdapterVector {
   readonly scene: SceneSnapshot;
   readonly accessibility: AccessibilitySnapshot;

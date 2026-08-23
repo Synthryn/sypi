@@ -15,6 +15,21 @@ test("compiled React adapter entrypoint exposes the supported public operations"
     reconciler: "0.33.0",
     rendererApi: "react-reconciler/public-host-config",
   });
+  assert.deepEqual(Object.keys(react).toSorted(), [
+    "REACT_EXPERIMENT_COMPATIBILITY",
+    "mountReact",
+    "reactPrimitive",
+    "tryMountReact",
+  ]);
+});
+
+test("compiled React package rejects private implementation subpaths", async () => {
+  await assert.rejects(import("@sytui/react/dist/index.js"), {
+    code: "ERR_PACKAGE_PATH_NOT_EXPORTED",
+  });
+  await assert.rejects(import("@sytui/react/renderer"), {
+    code: "ERR_PACKAGE_PATH_NOT_EXPORTED",
+  });
 });
 
 test("compiled React adapter entrypoint keeps host internals private", () => {
