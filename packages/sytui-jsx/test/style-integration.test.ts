@@ -270,4 +270,71 @@ describe("JSX style authoring integration", () => {
 
     expect(compiled).toMatchObject({ paint: { background: "accent" } });
   });
+
+  it("keeps capability fallbacks quiet when an inactive state branch cannot run", () => {
+    const theme: StyleTheme = {
+      ...DARK_THEME,
+      id: "jsx-capability-fallback-theme",
+      tokens: { ...DARK_THEME.tokens, brand: "truecolor:ff0000" },
+    };
+    const element = jsx(Text, {
+      id: 9n,
+      text: "fallback",
+      className: cx("focus:ansi256:bg-brand", "bg-surface"),
+    });
+
+    const rendered = requireRendered(
+      renderElement(element, {
+        ...baseOptions,
+        theme,
+        styleEnvironment: { colorDepth: "ansi16" },
+      }),
+    );
+
+    expect(rendered.cellFrame.styles).toContainEqual(
+      expect.objectContaining({ background: "black" }),
+    );
+  });
+
+  it("applies an explicit false recipe state and switches it on focus", () => {
+    const theme: StyleTheme = {
+      ...DARK_THEME,
+      id: "jsx-false-state-recipe-theme",
+      branches: {
+        dark: { tokens: { text: "white", muted: "yellow", accent: "red" } },
+      },
+      recipes: {
+        "focus-state": {
+          base: { paint: { foreground: "text" } },
+          variants: [
+            {
+              name: "unfocused",
+              when: { state: { focus: false } },
+              style: { paint: { foreground: "muted" } },
+            },
+            {
+              name: "focused",
+              when: { state: { focus: true } },
+              style: { paint: { foreground: "accent" } },
+            },
+          ],
+        },
+      },
+    };
+    const element = jsx(Text, {
+      id: 7n,
+      text: "state",
+      style: { recipe: "focus-state", interaction: { focusable: true } },
+    });
+
+    const unfocused = requireRendered(renderElement(element, { ...baseOptions, theme }));
+    const focused = requireRendered(
+      renderElement(element, { ...baseOptions, theme, focusedNodeId: 7n }),
+    );
+
+    expect(unfocused.cellFrame.styles).toContainEqual(
+      expect.objectContaining({ foreground: "yellow" }),
+    );
+    expect(focused.cellFrame.styles).toContainEqual(expect.objectContaining({ foreground: "red" }));
+  });
 });

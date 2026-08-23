@@ -1,5 +1,6 @@
-import { createStyleStateSnapshot } from "@sytui/core";
+import { createStyleStateSnapshot, DARK_THEME, type StyleTheme } from "@sytui/core";
 import {
+  cx,
   renderElement,
   type RenderedElement,
   type SceneRenderOptions,
@@ -103,6 +104,47 @@ describe("@sytui/ui semantic visual recipes", () => {
 
     expect(rendered.cellFrame.styles).toContainEqual(
       expect.objectContaining({ background: "red" }),
+    );
+  });
+
+  it("keeps custom recipe surfaces and composed aliases on the public path", () => {
+    const theme: StyleTheme = {
+      ...DARK_THEME,
+      id: "ui-custom-recipe-theme",
+      utilityAliases: { card: "p-1 fg-brand" },
+      tokens: { ...DARK_THEME.tokens, brand: "red" },
+      recipes: {
+        "app-button": {
+          base: { paint: { background: "surface" } },
+          variants: [
+            {
+              name: "focus",
+              when: { state: { focus: true } },
+              style: { paint: { background: "warning" } },
+            },
+          ],
+        },
+      },
+    };
+    const element = Button({
+      id: 11n,
+      label: "Apply",
+      className: cx("card", "focus:ansi256:underline"),
+      style: { recipe: "app-button" },
+    });
+
+    const baseline = render(element, { theme, styleEnvironment: { colorDepth: "ansi16" } });
+    const focused = render(element, {
+      theme,
+      focusedNodeId: 11n,
+      styleEnvironment: { colorDepth: "ansi256" },
+    });
+
+    expect(baseline.cellFrame.styles).toContainEqual(
+      expect.objectContaining({ background: "black", foreground: "red" }),
+    );
+    expect(focused.cellFrame.styles).toContainEqual(
+      expect.objectContaining({ background: "yellow", attributes: ["underline"] }),
     );
   });
 });
