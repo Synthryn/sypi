@@ -47,7 +47,7 @@ declare const COMPOSED_CLASS_NAME: unique symbol;
 
 /** A compiler-checked class list returned by the public `cx` helper. */
 export type ComposedClassName = string & {
-  readonly [COMPOSED_CLASS_NAME]?: true;
+  readonly [COMPOSED_CLASS_NAME]: true;
 };
 
 export type StyleUtilityToken<TokenName extends string = UIStyleTokenName> =
