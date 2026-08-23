@@ -153,7 +153,8 @@ function renderOutputPanel(
         items: [
           { id: 18n, label: "state", value: state.status, tone: "success" },
           { id: 19n, label: "entries", value: state.streamEntries, tone: "muted" },
-          { id: 20n, label: "rows", value: ACTIVITY_COUNT, tone: "muted" },
+          { id: 20n, label: "trimmed", value: state.streamTrimmed, tone: "muted" },
+          { id: 21n, label: "rows", value: ACTIVITY_COUNT, tone: "muted" },
         ],
       }),
     ],

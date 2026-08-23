@@ -3,7 +3,11 @@ import { EventEmitter } from "node:events";
 import { describe, expect, it } from "vitest";
 import { captureFrameText, testRender } from "@sytui/testing";
 import { createAgentConsoleApp, createAgentConsoleModel } from "../src/index.ts";
-import { MAX_PENDING_STREAM_BYTES, STREAM_OVERFLOW_MARKER } from "../src/model.ts";
+import {
+  MAX_PENDING_STREAM_BYTES,
+  STREAM_OVERFLOW_MARKER,
+  TRANSCRIPT_MAX_ENTRIES,
+} from "../src/model.ts";
 import manifestFile from "../sytui.manifest.json" with { type: "json" };
 import packageFile from "../package.json" with { type: "json" };
 
@@ -266,6 +270,22 @@ describe("agent console consumer", () => {
     model.dispose();
   });
 
+  it("reports transcript eviction instead of silently losing the stream tail", () => {
+    const model = createAgentConsoleModel();
+    const lines = Array.from(
+      { length: TRANSCRIPT_MAX_ENTRIES + 32 },
+      (_, index) => `event ${index}\n`,
+    ).join("");
+    model.appendStreamChunk(lines);
+
+    expect(model.source.getSnapshot().streamEntries).toBe(TRANSCRIPT_MAX_ENTRIES);
+    expect(model.source.getSnapshot().streamTrimmed).toBeGreaterThan(0);
+    const renderer = testRender(model.source, rendererOptions(model));
+    expect(renderer.screen.text).toContain("older entries omitted");
+    expect(renderer.dispose().ok).toBe(true);
+    model.dispose();
+  });
+
   it("keeps a stable public surface across 20, 40, 80, and 120 columns", async () => {
     const model = createAgentConsoleModel();
     const renderer = testRender(model.source, rendererOptions(model, VIEWPORTS[0]));
@@ -448,6 +468,45 @@ describe("agent console consumer", () => {
       ok: true,
       value: { value: "hello", composition: null },
     });
+    model.dispose();
+  });
+
+  it("keeps selected IME and clipboard edits isolated from an overflowing stream", () => {
+    const model = createAgentConsoleModel();
+    const editor = model.controllers.editor;
+
+    expect(editor.setValue("hello")).toMatchObject({ ok: true });
+    expect(editor.setSelection(0, 5)).toMatchObject({ ok: true });
+    expect(editor.startComposition("再入力", 3)).toMatchObject({
+      ok: true,
+      value: { value: "再入力", composition: { text: "再入力", cursor: 3 } },
+    });
+    expect(editor.updateComposition("再入力", 2)).toMatchObject({
+      ok: true,
+      value: { value: "再入力", composition: { text: "再入力", cursor: 2 } },
+    });
+    expect(editor.endComposition()).toMatchObject({
+      ok: true,
+      value: { value: "再入力", composition: null },
+    });
+
+    expect(editor.setValue("A😀B")).toMatchObject({ ok: true });
+    expect(editor.setSelection(1, "A😀".length)).toMatchObject({ ok: true });
+    expect(editor.copy()).toMatchObject({ ok: true, value: "😀" });
+    expect(
+      editor.cut((text) => {
+        expect(text).toBe("😀");
+        return true;
+      }),
+    ).toMatchObject({ ok: true, value: { value: "AB" } });
+
+    model.appendStreamChunk(`${"x".repeat(MAX_PENDING_STREAM_BYTES + 1)}\nrecovered\n`);
+    model.flushStream();
+    expect(model.controllers.transcript.snapshot.entries.slice(-2)).toMatchObject([
+      { content: STREAM_OVERFLOW_MARKER, role: "error" },
+      { content: "recovered", role: "assistant" },
+    ]);
+    expect(model.source.getSnapshot().streamTrimmed).toBe(0);
     model.dispose();
   });
 

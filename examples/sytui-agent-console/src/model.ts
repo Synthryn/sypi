@@ -28,6 +28,8 @@ import { renderAgentConsoleView } from "./view.tsx";
 export interface AgentConsoleState {
   readonly status: "ready" | "streaming" | "saved";
   readonly streamEntries: number;
+  /** Number of older stream rows evicted by the bounded transcript store. */
+  readonly streamTrimmed: number;
   readonly selectedActivity: number;
   readonly paletteOpen: boolean;
 }
@@ -105,6 +107,7 @@ export function createAgentConsoleModel(): AgentConsoleModel {
     initialState: {
       status: "ready",
       streamEntries: INITIAL_TRANSCRIPT.length,
+      streamTrimmed: 0,
       selectedActivity: 0,
       paletteOpen: false,
     },
@@ -334,12 +337,12 @@ function createStreamHandlers(
         role,
       };
     });
-    const appended = controllers.transcript.append(entries);
-    requireController(appended);
+    const appended = requireController(controllers.transcript.append(entries));
     update((state) => ({
       ...state,
       status: "streaming",
-      streamEntries: controllers.transcript.snapshot.entries.length,
+      streamEntries: appended.entries.length,
+      streamTrimmed: appended.trimmed,
     }));
   }
 

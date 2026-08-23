@@ -42,6 +42,20 @@ function adversarialDiffRow(index: number): DiffLineInput {
   return { id: index, kind: "added", content: "b".repeat(128) };
 }
 
+function wideAdversarialDiffRow(index: number): DiffLineInput {
+  if (index % 2 === 0) {
+    return { id: index, kind: "removed", content: "a".repeat(2_048) };
+  }
+  return { id: index, kind: "added", content: "b".repeat(2_048) };
+}
+
+function operationBudgetDiffRow(index: number, before: string, after: string): DiffLineInput {
+  if (index % 2 === 0) {
+    return { id: index, kind: "removed", content: before };
+  }
+  return { id: index, kind: "added", content: after };
+}
+
 function expectBounded(rendered: RenderedElement, columns: number): void {
   expect(rendered.cellFrame).toMatchObject({ columns, rows: ROWS });
   expect(rendered.cellFrame.cells).toHaveLength(columns * ROWS);
@@ -223,6 +237,31 @@ describe("SyTUI Diff surface", () => {
     const rows = Array.from({ length: 1_024 }, (_, index) => adversarialDiffRow(index));
     expect(() => Diff({ lines: rows, maxLines: rows.length })).not.toThrow();
     expect(Diff({ lines: rows, maxLines: rows.length }).children).toHaveLength(rows.length);
+  });
+
+  it("keeps alternating wide rows line-level without allocating unbounded intraline work", () => {
+    const rows = Array.from({ length: 512 }, (_, index) => wideAdversarialDiffRow(index));
+    const surface = Diff({ lines: rows, maxLines: rows.length });
+
+    expect(surface.children).toHaveLength(rows.length);
+    expect(surface.children[0]?.children).toHaveLength(1);
+    expect(surface.children[1]?.children).toHaveLength(1);
+  });
+
+  it("stops materializing intraline operations after the component budget", () => {
+    const before = Array.from({ length: 128 }, (_, index) =>
+      String.fromCodePoint(0xe000 + index),
+    ).join("");
+    const after = Array.from({ length: 128 }, (_, index) =>
+      String.fromCodePoint(0xf000 + index),
+    ).join("");
+    const rows = Array.from({ length: 260 }, (_, index) =>
+      operationBudgetDiffRow(index, before, after),
+    );
+    const surface = Diff({ lines: rows, maxLines: rows.length });
+
+    expect(surface.children[0]?.children.length).toBeGreaterThan(1);
+    expect(surface.children[258]?.children).toHaveLength(1);
   });
 
   it("falls back instead of throwing when generated spans exceed the per-line cap", () => {
