@@ -27,7 +27,9 @@ export const FAST_GATE_STAGE_DEADLINES = Object.freeze([
   Object.freeze({ name: "sytui:errors", timeoutMs: 60_000 }),
   Object.freeze({ name: "sytui:quality", timeoutMs: 120_000 }),
   Object.freeze({ name: "sytui:quality:test", timeoutMs: 120_000 }),
-  Object.freeze({ name: "sytui:package:test", timeoutMs: 300_000 }),
+  // Testing includes the bounded-but-large content and dirty-equivalence
+  // corpora; keep their package lane below the total gate deadline.
+  Object.freeze({ name: "sytui:package:test", timeoutMs: 420_000 }),
   Object.freeze({ name: "sytui:example:agent-console:build", timeoutMs: 25_000 }),
   Object.freeze({ name: "sytui:example:agent-console:test", timeoutMs: 25_000 }),
   Object.freeze({ name: "sytui:example:agent-console:pack-install", timeoutMs: 25_000 }),
