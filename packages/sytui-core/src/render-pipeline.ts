@@ -415,7 +415,7 @@ function snapshotCustomSurfaces(
   scene: SceneSnapshot,
 ): ReadonlyMap<string, CustomSurfaceSnapshot> | undefined {
   if (input === undefined) return undefined;
-  const nodes = new Map(scene.nodes.map((node) => [node.id, node] as const));
+  const nodes = new Map<string, SceneNode>(scene.nodes.map((node) => [node.id, node] as const));
   const entries = isSnapshotMap(input)
     ? [...input.entries()]
     : Object.keys(snapshotRecord(input)).map(

@@ -391,7 +391,7 @@ function clipboardOperation(event: SytuiInputKeyEvent): "copy" | "cut" | undefin
     modifiers.includes("shift") ||
     modifiers.includes("alt") ||
     hasControl === hasMeta ||
-    new Set(modifiers).size !== modifiers.length
+    new Set<ControllerInputModifier>(modifiers).size !== modifiers.length
   ) {
     return undefined;
   }
