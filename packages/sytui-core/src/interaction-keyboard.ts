@@ -353,9 +353,28 @@ export class CompositeKeyRouter {
     if (!signature.ok) return Object.freeze({ status: "none" });
     const eligible = (entry: Readonly<{ readonly contract: CompositeKeyContract }>): boolean =>
       eligibleCommandIds === undefined || eligibleCommandIds.has(entry.contract.commandId);
-    const exact = [...this.#contracts.values()]
-      .filter((entry) => entry.signature === signature.value && eligible(entry))
-      .toSorted((left, right) => left.contract.id.localeCompare(right.contract.id))[0];
+    const prefixSignature = `${signature.value}>`;
+    let exact:
+      | Readonly<{ readonly contract: CompositeKeyContract; readonly signature: string }>
+      | undefined;
+    let prefix:
+      | Readonly<{ readonly contract: CompositeKeyContract; readonly signature: string }>
+      | undefined;
+    for (const entry of this.#contracts.values()) {
+      if (!eligible(entry)) continue;
+      if (entry.signature === signature.value) {
+        if (exact === undefined || entry.contract.id.localeCompare(exact.contract.id) < 0) {
+          exact = entry;
+        }
+        continue;
+      }
+      if (
+        entry.signature.startsWith(prefixSignature) &&
+        (prefix === undefined || entry.contract.id.localeCompare(prefix.contract.id) < 0)
+      ) {
+        prefix = entry;
+      }
+    }
     if (exact !== undefined) {
       return Object.freeze({
         status: "match",
@@ -363,9 +382,6 @@ export class CompositeKeyRouter {
         commandId: exact.contract.commandId,
       });
     }
-    const prefix = [...this.#contracts.values()]
-      .filter((entry) => entry.signature.startsWith(`${signature.value}>`) && eligible(entry))
-      .toSorted((left, right) => left.contract.id.localeCompare(right.contract.id))[0];
     return prefix === undefined
       ? Object.freeze({ status: "none" })
       : Object.freeze({ status: "prefix", contractId: prefix.contract.id });

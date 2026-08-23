@@ -594,6 +594,49 @@ describe("SyTUI interaction kernel", () => {
     });
   });
 
+  it("keeps overlapping route resolution deterministic regardless of registration order", () => {
+    const composites = new CompositeKeyRouter({ allowOverlapping: true });
+    expect(
+      composites.register({
+        id: "z.exact",
+        commandId: "z.command",
+        sequence: [stroke("k", ["control"])],
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      composites.register({
+        id: "a.exact",
+        commandId: "a.command",
+        sequence: [stroke("k", ["control"])],
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      composites.register({
+        id: "z.prefix",
+        commandId: "z.long",
+        sequence: [stroke("k", ["control"]), stroke("p")],
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      composites.register({
+        id: "a.prefix",
+        commandId: "a.long",
+        sequence: [stroke("k", ["control"]), stroke("p")],
+      }),
+    ).toMatchObject({ ok: true });
+
+    expect(composites.resolve([stroke("k", ["control"])])).toEqual({
+      status: "match",
+      contractId: "a.exact",
+      commandId: "a.command",
+    });
+    expect(composites.resolve([stroke("k", ["control"]), stroke("p")])).toEqual({
+      status: "match",
+      contractId: "a.prefix",
+      commandId: "a.long",
+    });
+  });
+
   it("exposes layered keymaps and generated multi-stroke legend metadata", () => {
     const registry = new CommandRegistry();
     expect(
