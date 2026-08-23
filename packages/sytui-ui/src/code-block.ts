@@ -257,6 +257,7 @@ function invokeHighlighter(
   try {
     supplied = highlighter(line, context);
   } catch (cause: unknown) {
+    if (cause instanceof CodeHighlighterLimitError) throw cause;
     throw new Error(`code highlighter failed on line ${String(context.lineIndex + 1)}`, {
       cause,
     });

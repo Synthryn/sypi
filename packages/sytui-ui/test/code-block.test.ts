@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 import {
   CODE_TRUNCATION_MARKER,
   CodeBlock,
+  defaultCodeHighlighter,
+  MAX_CODE_BLOCK_SOURCE_LENGTH,
   MAX_CODE_BLOCK_LINES,
   type CodeHighlighter,
 } from "../src/code-block.ts";
@@ -124,7 +126,12 @@ describe("SyTUI CodeBlock surface", () => {
       { length: MAX_CODE_BLOCK_LINES },
       (_, index) => `const value${String(index)} = 1;`,
     ).join("\n");
-    const surface = CodeBlock({ code: source, maxLines: MAX_CODE_BLOCK_LINES });
+    expect(source.length).toBeLessThanOrEqual(MAX_CODE_BLOCK_SOURCE_LENGTH);
+    const surface = CodeBlock({
+      code: source,
+      maxLines: MAX_CODE_BLOCK_LINES,
+      highlighter: defaultCodeHighlighter,
+    });
 
     expect(surface.children.length).toBeLessThan(MAX_CODE_BLOCK_LINES + 1);
     expect(textOf(surface)).toContain(CODE_TRUNCATION_MARKER);
