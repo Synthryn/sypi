@@ -160,8 +160,12 @@ describe("sytui starter", () => {
       expect(generatedTest).not.toMatch(/\b\d+n\b/u);
       expect(generatedTest).not.toMatch(/\.subscribe\(/u);
       expect(generatedTest).not.toMatch(/\b(?:nodeId|focusedNodeId|inputBindings?)\b/u);
-      expect(generatedTest).toContain("inputController.setValue");
-      expect(generatedTest).toContain("source.updateState");
+      expect(generatedTest).toContain('getByRole("textbox", { name: "task name" })');
+      expect(generatedTest).toContain("renderer.user.clickTarget(input)");
+      expect(generatedTest).toContain('renderer.user.fill("Ada")');
+      expect(generatedTest).toContain("renderer.user.clickTarget(addTaskRegion)");
+      expect(generatedTest).not.toContain("inputController.setValue");
+      expect(generatedTest).not.toContain("source.updateState");
 
       const readme = fs.readFileSync(join(first, "README.md"), "utf8");
       expect(readme).toContain("npm install --offline --ignore-scripts");
@@ -172,6 +176,8 @@ describe("sytui starter", () => {
       expect(readme).toContain("`@sytui/testing`");
       expect(readme).toContain("Tailwind-like `className` utilities");
       expect(readme).toContain("`col gap-1 p-1 bg-surface border-border`");
+      expect(readme).toMatch(/accessible\s+role/u);
+      expect(readme).toContain("user-event API");
       expect(readme).toContain("npm test");
       expect(readme).not.toMatch(/@sytui\/(?!testing\b)/u);
       expect(readme).not.toMatch(/^npm install$/mu);

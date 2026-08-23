@@ -370,7 +370,8 @@ manual controller subscriptions; the running app discovers the attached input
 automatically. The generated test uses the local deterministic
 `@sytui/testing` package and exercises the action, controlled input state,
 resize, and empty-task error routes without reproducing the facade attachment
-registry.
+registry, using accessibility queries and semantic user events rather than
+scene coordinates.
 The root `inputBinding` and `inputBindings` options remain available as
 explicit advanced escape hatches for integration adapters that already own
 scene identities; ordinary application code should use `createInputRef`.

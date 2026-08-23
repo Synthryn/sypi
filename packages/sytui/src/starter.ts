@@ -437,8 +437,10 @@ with the public \`createInputRef\` API, so \`runApp\` discovers its controller
 without a numeric scene ID, manual subscription, or an \`inputBinding\` option.
 Run \`npm test\` to exercise the same source through the deterministic
 \`@sytui/testing\` renderer at normal and narrow viewports, including the
-empty-task error path. The generated test updates the public controller and
-source directly; it does not reproduce the facade's attachment registry.
+empty-task error path. The generated test finds the input by its accessible
+role, then uses the public user-event API to focus it, fill it, and click the
+action; it does not reproduce the facade's attachment registry or require
+scene coordinates.
 
 The sample also demonstrates Tailwind-like \`className\` utilities. For
 example, \`col gap-1 p-1 bg-surface border-border\` gives a component a
@@ -677,17 +679,8 @@ const { renderComponent } = await import("${testingPackage}");
 import {
   actions,
   disposeStarter,
-  inputController,
   source,
 } from "../dist/app.js";
-
-function centerOf(match, label) {
-  assert.ok(match.bounds, label + " should have layout bounds");
-  return {
-    column: match.bounds.column + Math.floor(match.bounds.width / 2),
-    row: match.bounds.row + Math.floor(match.bounds.height / 2),
-  };
-}
 
 test("starter supports tasks, controlled input, responsive layout, and errors", async () => {
   const viewport = { columns: 56, rows: 14 };
@@ -701,18 +694,14 @@ test("starter supports tasks, controlled input, responsive layout, and errors", 
     await renderer.user.idle();
     assert.match(renderer.screen.text, /viewing notes/u);
 
-    const entered = inputController.setValue("Ada");
-    assert.equal(entered.ok, true);
-    source.updateState((current) => ({ ...current }));
+    const input = renderer.screen.getByRole("textbox", { name: "task name" });
+    assert.equal((await renderer.user.clickTarget(input)).ok, true);
+    assert.equal((await renderer.user.fill("Ada")).ok, true);
     await renderer.user.idle();
     assert.match(renderer.screen.text, /draft: Ada/u);
 
     const addTaskRegion = renderer.screen.getByRole("button", { name: "add task" });
-    const addTaskPoint = centerOf(addTaskRegion, "the add-task button");
-    assert.equal(
-      (await renderer.user.click(addTaskPoint.column, addTaskPoint.row)).ok,
-      true,
-    );
+    assert.equal((await renderer.user.clickTarget(addTaskRegion)).ok, true);
     await renderer.user.idle();
     assert.match(renderer.screen.text, /added Ada/u);
     assert.match(renderer.screen.text, /tasks: Ada/u);
@@ -721,13 +710,10 @@ test("starter supports tasks, controlled input, responsive layout, and errors", 
     assert.equal(renderer.frame.columns, 24);
     assert.equal(renderer.frame.rows, 8);
 
-    const emptyInput = inputController.setValue("");
-    assert.equal(emptyInput.ok, true);
-    source.updateState((current) => ({ ...current }));
+    assert.equal((await renderer.user.fill("")).ok, true);
     await renderer.user.idle();
     const emptyTaskRegion = renderer.screen.getByRole("button", { name: "add task" });
-    const emptyTaskPoint = centerOf(emptyTaskRegion, "the empty add-task button");
-    const failed = await renderer.user.click(emptyTaskPoint.column, emptyTaskPoint.row);
+    const failed = await renderer.user.clickTarget(emptyTaskRegion);
     assert.equal(failed.ok, false);
     if (failed.ok) throw new Error("expected empty task submission to fail");
     assert.equal(failed.error.code, "component-test-interaction-failed");

@@ -36,8 +36,9 @@ uses a public button binding and its text input uses the public
 `createInputRef` API; application sources do not import `@sytui/*` packages or
 author numeric scene IDs or manual controller subscriptions. The generated
 `runApp` call discovers the attached input automatically. The generated test
-drives the public controller and source directly, so it does not duplicate
-facade attachment bookkeeping.
+queries the input by its accessible role, focuses it, fills it, and activates
+the action through semantic user events, so it does not duplicate facade
+attachment bookkeeping or hard-code scene coordinates.
 Because SyTUI is private, install the local package archives in an offline
 consumer rather than running a normal registry install:
 
