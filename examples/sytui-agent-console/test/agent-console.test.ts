@@ -83,7 +83,7 @@ describe("agent console consumer", () => {
   });
 
   it("marks oversized newline-free lines for one-byte and burst delivery", () => {
-    const oversized = "x".repeat(MAX_PENDING_STREAM_BYTES * 2);
+    const oversized = "x".repeat(MAX_PENDING_STREAM_BYTES * 4);
     const oneByte = createAgentConsoleModel();
     for (const character of oversized) oneByte.appendStreamChunk(character);
     oneByte.flushStream();
@@ -119,6 +119,46 @@ describe("agent console consumer", () => {
     burst.appendStreamChunk("recovered\n");
     expect(oneByte.controllers.transcript.snapshot.entries.at(-1)?.content).toBe("recovered");
     expect(burst.controllers.transcript.snapshot.entries.at(-1)?.content).toBe("recovered");
+    oneByte.dispose();
+    burst.dispose();
+  });
+
+  it("consumes an oversized line once and preserves the following line", () => {
+    const chunk = `${"x".repeat(MAX_PENDING_STREAM_BYTES * 2)}\nrecovered\n`;
+    const oneByte = createAgentConsoleModel();
+    for (const character of chunk) oneByte.appendStreamChunk(character);
+
+    const burst = createAgentConsoleModel();
+    burst.appendStreamChunk(chunk);
+
+    expect(oneByte.controllers.transcript.snapshot.entries).toEqual(
+      burst.controllers.transcript.snapshot.entries,
+    );
+    expect(oneByte.controllers.transcript.snapshot.entries.at(-2)).toMatchObject({
+      content: STREAM_OVERFLOW_MARKER,
+      kind: "plain",
+      role: "error",
+    });
+    expect(oneByte.controllers.transcript.snapshot.entries.at(-1)).toMatchObject({
+      content: "recovered",
+      role: "assistant",
+    });
+    oneByte.dispose();
+    burst.dispose();
+  });
+
+  it("counts a surrogate pair split across chunks once", () => {
+    const oneByte = createAgentConsoleModel();
+    oneByte.appendStreamChunk("prefix\ud83d");
+    oneByte.appendStreamChunk("\ude00tail\n");
+
+    const burst = createAgentConsoleModel();
+    burst.appendStreamChunk("prefix😀tail\n");
+
+    expect(oneByte.controllers.transcript.snapshot.entries).toEqual(
+      burst.controllers.transcript.snapshot.entries,
+    );
+    expect(oneByte.controllers.transcript.snapshot.entries.at(-1)?.content).toBe("prefix😀tail");
     oneByte.dispose();
     burst.dispose();
   });

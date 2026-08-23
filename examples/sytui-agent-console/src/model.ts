@@ -281,6 +281,7 @@ function createStreamHandlers(
 ): StreamHandlers {
   let pendingChunks: string[] = [];
   let pendingBytes = 0;
+  let pendingTrailingHighSurrogate = false;
   let droppingLine = false;
   let nextStreamId = INITIAL_TRANSCRIPT.length;
 
@@ -290,10 +291,10 @@ function createStreamHandlers(
     while (start < chunk.length) {
       const newline = chunk.indexOf("\n", start);
       if (newline < 0) {
-        bufferPartial(chunk.slice(start));
+        bufferPartial(chunk, start, chunk.length);
         return;
       }
-      bufferPartial(chunk.slice(start, newline));
+      bufferPartial(chunk, start, newline);
       appendPendingLine();
       start = newline + 1;
     }
@@ -342,17 +343,21 @@ function createStreamHandlers(
     }));
   }
 
-  function bufferPartial(value: string): void {
-    if (droppingLine || value.length === 0) return;
-    const bytes = utf8ByteLength(value);
-    if (pendingBytes + bytes > MAX_PENDING_STREAM_BYTES) {
+  function bufferPartial(source: string, start: number, end: number): void {
+    if (droppingLine || start >= end) return;
+    const bytes = utf8ByteLength(source, start, end);
+    const pairCorrection =
+      pendingTrailingHighSurrogate && isLowSurrogate(source.charCodeAt(start)) ? 2 : 0;
+    const appendedBytes = bytes - pairCorrection;
+    if (pendingBytes + appendedBytes > MAX_PENDING_STREAM_BYTES) {
       clearPending();
       droppingLine = true;
       appendLines([STREAM_OVERFLOW_MARKER], "error");
       return;
     }
-    pendingChunks.push(value);
-    pendingBytes += bytes;
+    pendingChunks.push(source.slice(start, end));
+    pendingBytes += appendedBytes;
+    pendingTrailingHighSurrogate = isHighSurrogate(source.charCodeAt(end - 1));
     if (pendingChunks.length >= MAX_PENDING_STREAM_CHUNKS) {
       pendingChunks = [pendingChunks.join("")];
     }
@@ -372,6 +377,7 @@ function createStreamHandlers(
   function clearPending(): void {
     pendingChunks = [];
     pendingBytes = 0;
+    pendingTrailingHighSurrogate = false;
   }
 
   return Object.freeze({ appendStreamChunk, flushStream, dispose });
@@ -389,27 +395,34 @@ function isDiffLine(content: string): boolean {
   );
 }
 
-function utf8ByteLength(value: string): number {
+function utf8ByteLength(value: string, start = 0, end = value.length): number {
   let bytes = 0;
-  for (let index = 0; index < value.length; index++) {
+  for (let index = start; index < end; index++) {
     const code = value.charCodeAt(index);
     if (code <= 0x7f) {
       bytes += 1;
     } else if (code <= 0x7ff) {
       bytes += 2;
-    } else if (code >= 0xd800 && code <= 0xdbff && index + 1 < value.length) {
-      const next = value.charCodeAt(index + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        bytes += 4;
-        index += 1;
-      } else {
-        bytes += 3;
-      }
+    } else if (
+      isHighSurrogate(code) &&
+      index + 1 < end &&
+      isLowSurrogate(value.charCodeAt(index + 1))
+    ) {
+      bytes += 4;
+      index += 1;
     } else {
       bytes += 3;
     }
   }
   return bytes;
+}
+
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
+function isLowSurrogate(code: number): boolean {
+  return code >= 0xdc00 && code <= 0xdfff;
 }
 
 function disposeModel(
