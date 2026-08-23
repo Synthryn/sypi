@@ -35,6 +35,7 @@ export class KeyboardRouter {
   readonly #commands: CommandRegistry;
   readonly #dispatcher: EventDispatcher;
   readonly #composite: CompositeKeyRouter | null;
+  #compositeRevision = -1;
 
   constructor(
     commands: CommandRegistry,
@@ -50,6 +51,8 @@ export class KeyboardRouter {
     input: Extract<InteractionInput, { readonly kind: "keyboard" }>,
     context: CommandContext,
   ): InteractionResult<KeyboardOutcome> {
+    const composite = this.synchronizeCompositeRoutes();
+    if (!composite.ok) return composite;
     const focusedNodeId = context.focusedNodeId;
     if (focusedNodeId !== null) {
       const focused = this.#dispatcher.getTarget(focusedNodeId);
@@ -133,6 +136,30 @@ export class KeyboardRouter {
       }),
     );
   }
+
+  private synchronizeCompositeRoutes(): InteractionResult<boolean> {
+    if (this.#composite === null) return success(true);
+    const revision = this.#commands.revision;
+    if (revision === this.#compositeRevision) return success(true);
+    const contracts: CompositeKeyContract[] = [];
+    for (const definition of this.#commands.list()) {
+      let routeIndex = 0;
+      for (const route of definition.keyboardRoutes ?? []) {
+        const sequence = route.sequence ?? route.keys ?? [];
+        if (sequence.length <= 1) continue;
+        contracts.push({
+          id: `${definition.id}:sequence:${routeIndex}`,
+          commandId: definition.id,
+          sequence,
+        });
+        routeIndex += 1;
+      }
+    }
+    const replaced = this.#composite.replace(contracts);
+    if (!replaced.ok) return replaced;
+    this.#compositeRevision = revision;
+    return success(true);
+  }
 }
 
 export interface CompositeKeyContract {
@@ -147,7 +174,7 @@ export type CompositeKeyResolution =
   | Readonly<{ readonly status: "match"; readonly contractId: string; readonly commandId: string }>;
 
 export class CompositeKeyRouter {
-  readonly #contracts = new Map<
+  #contracts = new Map<
     string,
     Readonly<{ readonly contract: CompositeKeyContract; readonly signature: string }>
   >();
@@ -216,6 +243,24 @@ export class CompositeKeyRouter {
         signature: signature.value,
       }),
     );
+    return success(true);
+  }
+
+  /**
+   * Atomically replace the bounded contract set used by a live host.
+   *
+   * A rendered scene can change its command routes between frames. Building a
+   * candidate router first keeps the previous keymap usable when a new scene
+   * contains an invalid or conflicting sequence.
+   */
+  replace(contracts: readonly CompositeKeyContract[]): InteractionResult<boolean> {
+    const candidate = new CompositeKeyRouter({ maxContracts: this.#maxContracts });
+    for (const contract of contracts) {
+      const registered = candidate.register(contract);
+      if (!registered.ok) return registered;
+    }
+    this.#contracts = candidate.#contracts;
+    this.#pending = Object.freeze([]);
     return success(true);
   }
 

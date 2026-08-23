@@ -116,7 +116,7 @@ function hostFixture(
         ? undefined
         : (event) => overrides.onTextAsync?.(event.text),
   });
-  return { dispatcher, focus, host, seen };
+  return { commands, dispatcher, focus, host, seen };
 }
 
 function modalMouseFixture(
@@ -401,6 +401,18 @@ function firstEvent(events: readonly InputParserEvent[]): InputParserEvent {
   return event;
 }
 
+function compositeKeyEvent(value: string): InputParserEvent {
+  return {
+    type: "key",
+    key: value,
+    shiftedKey: value,
+    baseLayoutKey: value,
+    modifiers: [],
+    eventType: "press",
+    routeGeneration: "0",
+  };
+}
+
 function mouseClick(button: "primary" | "secondary", column: number): readonly InputParserEvent[] {
   const code = button === "primary" ? 0 : 2;
   return parse(`${escape}[<${code};${column};1M${escape}[<${code};${column};1m`);
@@ -630,6 +642,32 @@ describe("SyTUI input interaction host", () => {
       },
     });
     expect(seen).toEqual(["keyboard"]);
+  });
+
+  it("routes rendered multi-stroke keyboard bindings through a bounded prefix", () => {
+    const { commands, focus, host } = hostFixture();
+    expect(
+      commands.register({
+        id: "palette.open",
+        title: "open command palette",
+        source: "application",
+        targetId: 2n,
+        keyboardRoutes: [{ keys: [{ key: "g" }, { key: "g" }] }],
+      }),
+    ).toMatchObject({ ok: true });
+    expect(focus.focus(2n)).toEqual({ ok: true, value: 2n });
+
+    expect(host.dispatch(compositeKeyEvent("g"))).toMatchObject({
+      ok: true,
+      value: { handled: true, command: null },
+    });
+    expect(host.dispatch(compositeKeyEvent("g"))).toMatchObject({
+      ok: true,
+      value: {
+        handled: true,
+        command: { commandId: "palette.open", inputRoute: "keyboard" },
+      },
+    });
   });
 
   it("invokes one typed app handler for keyboard and pointer activations", () => {

@@ -121,6 +121,7 @@ export class CommandRegistry {
   readonly #conflicts: CommandConflictDiagnostic[] = [];
   readonly #maxCommands: number;
   readonly #maxBindings: number;
+  #revision = 0;
 
   constructor(
     options: Readonly<{ readonly maxCommands?: number; readonly maxBindings?: number }> = {},
@@ -144,6 +145,11 @@ export class CommandRegistry {
 
   get size(): number {
     return this.#commands.size;
+  }
+
+  /** Monotonic route revision used by hosts that cache derived dispatch state. */
+  get revision(): number {
+    return this.#revision;
   }
 
   register(definition: CommandDefinition): InteractionResult<CommandRegistration> {
@@ -273,7 +279,7 @@ export class CommandRegistry {
       }
     }
     this.#conflicts.push(...pendingConflicts);
-    this.#commands.set(definition.id, stored);
+    this.commit(definition.id, stored);
     return success(Object.freeze({ commandId: definition.id, bindingCount }));
   }
 
@@ -290,7 +296,13 @@ export class CommandRegistry {
       );
     }
     this.#rebuildConflicts();
+    this.#revision += 1;
     return success(true);
+  }
+
+  private commit(commandId: string, command: StoredCommand): void {
+    this.#commands.set(commandId, command);
+    this.#revision += 1;
   }
 
   /**
@@ -311,6 +323,7 @@ export class CommandRegistry {
     for (const [key, command] of candidate.#commands) this.#commands.set(key, command);
     this.#conflicts.length = 0;
     this.#conflicts.push(...candidate.#conflicts);
+    this.#revision += 1;
     return success(true);
   }
 
