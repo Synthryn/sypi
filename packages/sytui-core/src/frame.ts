@@ -12,7 +12,11 @@ import {
 } from "@sytui/spec";
 
 import type { UnicodeSpan } from "./unicode.ts";
-import { MAX_HYPERLINK_METADATA_BYTES, MAX_HYPERLINK_URI_LENGTH } from "./link-policy.ts";
+import {
+  MAX_HYPERLINK_ENTRIES,
+  MAX_HYPERLINK_METADATA_BYTES,
+  MAX_HYPERLINK_URI_LENGTH,
+} from "./link-policy.ts";
 
 const MAX_DIMENSION = 32_768;
 const MAX_FRAME_CELLS = 1_000_000;
@@ -347,7 +351,7 @@ function normalizeLinks(links: readonly CellFrameLinkInput[]): NormalizedLinkTab
   if (!Number.isSafeInteger(count) || count < 0) {
     malformed("a bounded link table", "<invalid>", "repair the frame links and retry");
   }
-  if (count > MAX_TABLE_ENTRIES) limit("link records", count);
+  if (count > MAX_HYPERLINK_ENTRIES) limit("link records", count);
   const records: CellLinkRecord[] = [];
   const ids = new Map<string, string>();
   let metadataBytes = 0;

@@ -1180,10 +1180,12 @@ describe("SyTUI terminal encoder", () => {
         input(target, { kind: "ansi", osc8: true }, { capabilitySnapshot: capabilities(true) }),
       ),
     );
+    const indexed = indexFrameLinks(target);
     const output = new TextDecoder().decode(Uint8Array.from(bytes(transaction)));
 
     expect(output).toContain("https://example.test/used");
     expect(output).not.toContain(unusedUri);
+    expect(indexed.linkBytes.has("unused")).toBe(false);
   });
 
   it("snapshots a link URI before policy validation and OSC 8 materialization", () => {

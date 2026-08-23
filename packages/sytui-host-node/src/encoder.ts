@@ -594,15 +594,27 @@ function createFrameIndex(frame: CellFrame, noColor: boolean, colorDepth: ColorD
   const styles = new Map<string, CellStyleRecord>(
     frame.styles.map((style) => [style.id, style] as const),
   );
-  const links = new Map<string, CellLinkRecord>(
-    frame.links.map((link) => [link.id, link] as const),
-  );
+  const referencedLinkIds = new Set<string>();
+  for (let index = 0; index < frame.spans.length; index += 1) {
+    const span = frame.spans[index];
+    if (span === undefined) continue;
+    if (span.linkId !== null) referencedLinkIds.add(span.linkId);
+  }
+  const links = new Map<string, CellLinkRecord>();
+  for (let index = 0; index < frame.links.length; index += 1) {
+    const link = frame.links[index];
+    if (link === undefined) continue;
+    if (referencedLinkIds.has(link.id)) links.set(link.id, link);
+  }
   const styleSignatures = new Map<string, string>(
     frame.styles.map((style) => [style.id, JSON.stringify(styleSignature(style))] as const),
   );
-  const linkSignatures = new Map<string, string>(
-    frame.links.map((link) => [link.id, link.uri] as const),
-  );
+  const linkSignatures = new Map<string, string>();
+  for (let index = 0; index < frame.links.length; index += 1) {
+    const link = frame.links[index];
+    if (link === undefined) continue;
+    if (referencedLinkIds.has(link.id)) linkSignatures.set(link.id, link.uri);
+  }
   const styleBytesById = new Map<string, Uint8Array>(
     frame.styles.map((style) => [style.id, encodeStyleBytes(style, noColor, colorDepth)] as const),
   );
@@ -708,10 +720,12 @@ function validateInput(input: TerminalEncoderInput): void {
     );
   }
   throwFrameIssue(validateFrameCollections(input.targetFrame, "target frame"));
+  throwFrameLinkIssue(input.targetFrame, "target frame");
   throwFrameIssue(validateFrameText(input.targetFrame));
   validateFrameColors(input.targetFrame);
   if (input.baselineFrame !== undefined && input.baselineFrame !== null) {
     throwFrameIssue(validateFrameCollections(input.baselineFrame, "baseline frame"));
+    throwFrameLinkIssue(input.baselineFrame, "baseline frame");
     throwFrameIssue(validateFrameText(input.baselineFrame));
     validateFrameColors(input.baselineFrame);
   }
@@ -773,6 +787,16 @@ function validateIdentity(value: string, label: string): void {
 function throwFrameIssue(issue: FrameValidationIssue | null): void {
   if (issue === null) return;
   throw new EncoderInputError(issue.code, issue.expected, issue.received, issue.remedy);
+}
+
+function throwFrameLinkIssue(frame: CellFrame, label: string): void {
+  if (hasBoundedFrameLinks(frame)) return;
+  throw new EncoderInputError(
+    "SYTUI_BOUNDARY_LIMIT_EXCEEDED",
+    "bounded hyperlink metadata",
+    `${label} aggregate hyperlink metadata`,
+    "reduce the link table before encoding the frame",
+  );
 }
 
 function validateFrameColors(frame: CellFrame): void {

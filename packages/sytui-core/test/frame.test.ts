@@ -4,6 +4,7 @@ import {
   composeCellFrame,
   classifyHyperlinkUri,
   frameFromUnicode,
+  MAX_HYPERLINK_ENTRIES,
   isSafeHyperlinkUri,
   MAX_HYPERLINK_URI_LENGTH,
   renderUnicode,
@@ -281,6 +282,17 @@ describe("SyTUI immutable CellFrame composition", () => {
   it("rejects hyperlink tables whose aggregate UTF-8 metadata exceeds the frame budget", () => {
     const uri = `https://${"a".repeat(MAX_HYPERLINK_URI_LENGTH - 8)}`;
     const links = Array.from({ length: 65 }, (_, index) => ({ id: `link-${index}`, uri }));
+
+    expect(composeCellFrame({ ...baseInput, links, spans: [] })).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_BOUNDARY_LIMIT_EXCEEDED" },
+    });
+  });
+
+  it("rejects an oversized link record count before reading the table", () => {
+    const links = Array.from<NonNullable<CellFrameInput["links"]>[number]>({
+      length: MAX_HYPERLINK_ENTRIES + 1,
+    });
 
     expect(composeCellFrame({ ...baseInput, links, spans: [] })).toMatchObject({
       ok: false,
