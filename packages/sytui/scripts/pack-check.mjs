@@ -305,7 +305,7 @@ function writeConsumer(directory, tarballs, target) {
     target.manifest.name === "sytui"
       ? `
 const facade = await import(packageNames[0]);
-const { jsx, jsxs } = await import("sytui/jsx-runtime");
+const { jsx, jsxs } = await import([packageNames[0], "jsx-runtime"].join("/"));
 const theme = facade.defineTheme({
   id: "packed-facade-theme",
   mode: "dark",
