@@ -218,7 +218,9 @@ export type {
 } from "./frame.ts";
 export {
   classifyHyperlinkUri,
+  isHyperlinkMetadataWithinBudget,
   isSafeHyperlinkUri,
+  MAX_HYPERLINK_METADATA_BYTES,
   MAX_HYPERLINK_URI_LENGTH,
 } from "./link-policy.ts";
 export type { HyperlinkUriRejection, HyperlinkUriSafety } from "./link-policy.ts";

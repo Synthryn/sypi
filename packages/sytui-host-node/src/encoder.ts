@@ -16,13 +16,13 @@ import {
   type TerminalTransaction,
 } from "@sytui/spec";
 
-import { isSafeHyperlinkUri } from "@sytui/core";
 import {
   encodeStyleBytes,
   isSupportedEncoderColor,
   type EncoderColorDepth,
 } from "./encoder-colors.ts";
 import { changedRuns, hasAnsiOutput, sameCursor } from "./encoder-diff.ts";
+import { hasBoundedFrameLinks, indexFrameLinks } from "./encoder-links.ts";
 
 const ESC = 0x1b;
 const BEL = 0x07;
@@ -541,11 +541,15 @@ function cursor(row: number, column: number): Uint8Array {
   return csi(`${row + 1};${column + 1}H`);
 }
 
-function linkBytesForUri(uri: string): Uint8Array {
-  return Uint8Array.from([ESC, OSC, ...TEXT_ENCODER.encode(`8;;${uri}`), BEL]);
-}
-
 function createFrameIndex(frame: CellFrame, noColor: boolean, colorDepth: ColorDepth): FrameIndex {
+  if (!hasBoundedFrameLinks(frame)) {
+    throw new EncoderInputError(
+      "SYTUI_BOUNDARY_LIMIT_EXCEEDED",
+      "bounded hyperlink metadata",
+      "aggregate hyperlink metadata",
+      "reduce the link table before encoding the frame",
+    );
+  }
   const rows: FrameSpan[][] = Array.from({ length: frame.rows }, () => []);
   let previousSpan: FrameSpan | undefined;
   let canonicalOrder = true;
@@ -597,16 +601,7 @@ function createFrameIndex(frame: CellFrame, noColor: boolean, colorDepth: ColorD
   const styleBytesById = new Map<string, Uint8Array>(
     frame.styles.map((style) => [style.id, encodeStyleBytes(style, noColor, colorDepth)] as const),
   );
-  const referencedLinkIds = new Set<string>(
-    frame.spans.flatMap((span) => (span.linkId === null ? [] : [span.linkId])),
-  );
-  const linkBytesById = new Map<string, Uint8Array>();
-  for (const link of frame.links) {
-    if (referencedLinkIds.has(link.id) && isSafeHyperlinkUri(link.uri)) {
-      linkBytesById.set(link.id, linkBytesForUri(link.uri));
-    }
-  }
-  const safeLinkIds = new Set<string>(linkBytesById.keys());
+  const frameLinks = indexFrameLinks(frame);
   const rowSignatures = rows.map((spans, row) =>
     rowSignature(rowTexts[row] ?? "", spans, styleSignatures, linkSignatures),
   );
@@ -624,8 +619,8 @@ function createFrameIndex(frame: CellFrame, noColor: boolean, colorDepth: ColorD
     styles,
     styleBytes: styleBytesById,
     links,
-    safeLinkIds,
-    linkBytes: linkBytesById,
+    safeLinkIds: frameLinks.safeLinkIds,
+    linkBytes: frameLinks.linkBytes,
   };
 }
 

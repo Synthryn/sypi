@@ -12,13 +12,12 @@ import {
 } from "@sytui/spec";
 
 import type { UnicodeSpan } from "./unicode.ts";
-import { MAX_HYPERLINK_URI_LENGTH } from "./link-policy.ts";
+import { MAX_HYPERLINK_METADATA_BYTES, MAX_HYPERLINK_URI_LENGTH } from "./link-policy.ts";
 
 const MAX_DIMENSION = 32_768;
 const MAX_FRAME_CELLS = 1_000_000;
 const MAX_TEXT = 1_000_000;
 const MAX_TABLE_ENTRIES = 65_536;
-const MAX_HYPERLINK_METADATA_BYTES = 1_048_576;
 const MAX_ID_LENGTH = 128;
 const UINT64_MAX = 18_446_744_073_709_551_615n;
 const HASH_PATTERN = /^[a-f0-9]{64}$/u;

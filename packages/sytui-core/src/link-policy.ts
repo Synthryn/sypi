@@ -6,9 +6,24 @@
 
 const URI_SCHEME_PATTERN = /^([A-Za-z][A-Za-z0-9+.-]*):/u;
 const SAFE_URI_SCHEMES: ReadonlySet<string> = new Set<string>(["http", "https", "mailto"]);
+const TEXT_ENCODER = new TextEncoder();
 
 /** CellLink URIs use the same bounded length as the CellFrame contract. */
 export const MAX_HYPERLINK_URI_LENGTH = 16_384;
+/** A frame's link table has a bounded UTF-8 metadata footprint. */
+export const MAX_HYPERLINK_METADATA_BYTES = 1_048_576;
+
+export function isHyperlinkMetadataWithinBudget(
+  links: readonly Readonly<{ readonly uri: string }>[],
+): boolean {
+  let metadataBytes = 0;
+  for (const link of links) {
+    if (link.uri.length > MAX_HYPERLINK_URI_LENGTH) return false;
+    metadataBytes += TEXT_ENCODER.encode(link.uri).byteLength;
+    if (metadataBytes > MAX_HYPERLINK_METADATA_BYTES) return false;
+  }
+  return true;
+}
 
 export type HyperlinkUriRejection =
   | "empty"

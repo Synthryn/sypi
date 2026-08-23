@@ -76,6 +76,15 @@ function frameWithUnsafeLink(frameId: string, rows: readonly string[], uri: stri
   });
 }
 
+function frameWithOversizedLinkTable(): CellFrame {
+  const target = frame("1", [""]);
+  const uri = `https://${"a".repeat(MAX_HYPERLINK_URI_LENGTH - 8)}`;
+  return Object.freeze({
+    ...target,
+    links: Object.freeze(Array.from({ length: 65 }, (_, index) => ({ id: String(index), uri }))),
+  });
+}
+
 function segmentedFrame(
   frameId: string,
   text: string,
@@ -1168,6 +1177,17 @@ describe("SyTUI terminal encoder", () => {
 
     expect(output).toContain("https://example.test/used");
     expect(output).not.toContain(unusedUri);
+  });
+
+  it("rejects an oversized unreferenced hyperlink table at the host boundary", () => {
+    const result = encodeTerminalTransaction(
+      input(frameWithOversizedLinkTable(), { kind: "ansi" }),
+    );
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_BOUNDARY_LIMIT_EXCEEDED" },
+    });
   });
 
   it("closes an OSC 8 link before an unlinked span", () => {
