@@ -8,6 +8,7 @@ import {
   UI_THEME_RECIPES,
   withUIThemeGlyphs,
 } from "../src/index.ts";
+import { mergeUIClassName } from "../src/theme.ts";
 
 function requireCompilation(result: ReturnType<typeof compileStyle>) {
   if (!result.ok) throw new Error(result.error.code);
@@ -116,5 +117,19 @@ describe("@sytui/ui semantic theme glyphs", () => {
       emphasis: ["dim"],
     });
     expect(disabled.ir.glyphProfile).toBe("ascii");
+  });
+
+  it("keeps caller aliases when composing catalogue utilities", () => {
+    const theme = {
+      ...DEFAULT_THEME,
+      id: "ui-alias-theme",
+      utilityAliases: { card: "bg-danger p-1" },
+    };
+    const merged = mergeUIClassName(UI_THEME_CLASS_NAMES["ui-button"], "card");
+    const compilation = requireCompilation(compileStyle({ theme, utilities: merged }));
+
+    expect(merged).toContain("card");
+    expect(compilation.style.paint.background).toBe("danger");
+    expect(compilation.ir.layout.padding).toBe(1);
   });
 });
