@@ -110,6 +110,9 @@ describe("SyTUI Solid adapter conformance vector", () => {
     expect(transaction.scene).toEqual(canonicalVector.scene);
     expect(transaction.accessibility).toEqual(canonicalVector.accessibility);
     expect(transaction.cellFrame).toEqual(canonicalVector.cellFrame);
+    expect(transaction.cellFrame?.styles).toContainEqual(
+      expect.objectContaining({ background: "blue", attributes: ["inverse"] }),
+    );
     expect(transaction.interaction).toEqual(canonicalVector.interaction);
     expect(mounted.snapshot).toMatchObject(canonicalLifecycle.active);
 

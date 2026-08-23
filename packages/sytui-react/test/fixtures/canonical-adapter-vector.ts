@@ -346,7 +346,7 @@ export const canonicalVector = {
         id: "2",
         foreground: "default",
         background: "blue",
-        attributes: [],
+        attributes: ["inverse"],
       },
     ],
     links: [],
@@ -838,7 +838,7 @@ export const canonicalVector = {
         linkId: null,
       },
     ],
-    frameHash: "5eae4dcf60be55eb6702bf418faf1aa37a9758f3fd150ec6fee42828ef71c1e9",
+    frameHash: "ed467b1c865f3c583c3b8e76b34a431097ad45f0c8bc7d133ccdfbe4dcdd6830",
   },
   interaction: {
     bindings: [
