@@ -16,6 +16,8 @@ import {
 import { P4_04_ORCHESTRATION_BUDGETS } from "./check-quality-p4-04-budgets.mjs";
 import { verifyManifest } from "../../packages/sytui-spec/src/manifest.ts";
 const ROOT = resolve(import.meta.dirname, "../..");
+const splitBudget = (maxLines, maxComplexity) =>
+  Object.freeze({ maxLines, maxComplexity, nextSplit: "split" });
 const PACKAGE_GRAPHS = JSON.parse(
   readFileSync(join(import.meta.dirname, "check-quality-graph.json"), "utf8"),
 );
@@ -24,6 +26,8 @@ export const PACKAGE_TEST_GRAPH = Object.freeze(PACKAGE_GRAPHS.test);
 // Existing orchestration files are grandfathered at their checked-in size. A
 // future split may lower a limit, but adding behavior must not raise one.
 export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
+  "scripts/sytui/release-lab-accessibility-probe.mjs": splitBudget(46, 7),
+  "scripts/sytui/release-lab-route-support.mjs": splitBudget(33, 1),
   "scripts/sytui/build-packages.mjs": Object.freeze({
     maxLines: 66,
     maxComplexity: 19,
@@ -159,16 +163,6 @@ export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
     maxLines: 1992,
     maxComplexity: 371,
     nextSplit: "case validation from route admission and execution",
-  }),
-  "scripts/sytui/release-lab-accessibility-probe.mjs": Object.freeze({
-    maxLines: 46,
-    maxComplexity: 7,
-    nextSplit: "snapshot construction from accessibility serialization",
-  }),
-  "scripts/sytui/release-lab-route-support.mjs": Object.freeze({
-    maxLines: 33,
-    maxComplexity: 1,
-    nextSplit: "route receipt construction from route error formatting",
   }),
   "scripts/sytui/release-lab-report.mjs": Object.freeze({
     maxLines: 140,
