@@ -414,6 +414,16 @@ describe("SyTUI StyleIR and utility compiler", () => {
     });
   });
 
+  it("applies a composed capability variant when its state predicate matches", () => {
+    const result = compileStyle({
+      utilities: "focus:ansi256:bg-surface",
+      state: { focus: true },
+      capabilities: { colorDepth: "ansi256" },
+    });
+
+    expect(requireCompilation(result).ir.paint.background).toBe("surface");
+  });
+
   it("evaluates state predicates before unavailable capability fallbacks", () => {
     const inactive = compileStyle({
       utilities: "ansi256:focus:bg-surface",

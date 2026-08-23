@@ -477,7 +477,12 @@ function matchesUtilityPredicates(
 ): boolean {
   for (const prefix of prefixes) {
     const stateKey = stateVariantKey(prefix);
-    if (stateKey !== undefined && !state[stateKey]) return false;
+    if (stateKey !== undefined) {
+      // A false state predicate disables this whole utility, including any
+      // capability requirement that follows it in the composed prefix.
+      if (!state[stateKey]) return false;
+      continue;
+    }
     if (prefix === "reduced-motion" && !capabilities.reducedMotion) return false;
     if (prefix.startsWith("@") && !conditions.has(prefix.slice(1))) return false;
   }
