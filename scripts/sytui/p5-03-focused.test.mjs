@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { test } from "node:test";
 
 import { computeManifestDigest } from "../../packages/sytui-spec/src/manifest.ts";
@@ -15,12 +15,28 @@ import {
 const FIXTURE = JSON.parse(
   readFileSync(new URL("./fixtures/p5-03/second-consumer-report.json", import.meta.url), "utf8"),
 );
-const MANIFEST = JSON.parse(
-  readFileSync(new URL("../../spec/sytui/manifest.json", import.meta.url), "utf8"),
+const MANIFEST = verifyTrustedManifest(
+  JSON.parse(readFileSync(new URL("../../spec/sytui/manifest.json", import.meta.url), "utf8")),
 );
 
+function bindCurrentManifest(report) {
+  const bound = structuredClone(report);
+  const identity = {
+    contractId: MANIFEST.contractId,
+    contractRevision: MANIFEST.revision,
+    manifestDigest: MANIFEST.manifestDigest,
+    semanticHash: MANIFEST.semanticHash,
+  };
+  for (const candidate of bound.candidates ?? []) {
+    if (candidate !== null && typeof candidate === "object" && !Array.isArray(candidate)) {
+      Object.assign(candidate, identity);
+    }
+  }
+  return bound;
+}
+
 function readyReport() {
-  const report = structuredClone(FIXTURE);
+  const report = bindCurrentManifest(FIXTURE);
   report.consumer.status = "passed";
   for (const candidate of report.candidates) {
     candidate.tiers.D[0].status = "passed";
@@ -38,7 +54,7 @@ function readyReport() {
 }
 
 test("blocks the preparation fixture without claiming a release", () => {
-  const receipt = evaluateReleaseCandidates(FIXTURE);
+  const receipt = evaluateReleaseCandidates(bindCurrentManifest(FIXTURE));
 
   assert.equal(receipt.ticket, "P5-03");
   assert.equal(receipt.status, "blocked");
@@ -257,10 +273,8 @@ test("evaluates every defect class without hashing or mutating input", () => {
 test("CLI emits a fail-closed receipt and exit code for blocked preparation", () => {
   const output = mkdtempSync(join(tmpdir(), "sytui-p5-03-focused-"));
   try {
-    const reportPath = resolve(
-      dirname(new URL(import.meta.url).pathname),
-      "fixtures/p5-03/second-consumer-report.json",
-    );
+    const reportPath = join(output, "second-consumer-report.json");
+    writeFileSync(reportPath, JSON.stringify(bindCurrentManifest(FIXTURE)));
     const outputPath = join(output, "release-candidate.json");
     const result = spawnSync(
       process.execPath,
