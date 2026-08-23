@@ -1,4 +1,6 @@
 import {
+  MAX_INTERACTION_BINDINGS,
+  MAX_INTERACTION_COMMANDS,
   sourceRank,
   type CommandConflictDiagnostic,
   type CommandContext,
@@ -44,7 +46,6 @@ export interface CommandKeymapLayer {
   readonly precedence: number;
   readonly active: boolean;
   readonly commandIds: readonly string[];
-  readonly commands: readonly CommandDefinition[];
   readonly bindings: readonly CommandKeymapBinding[];
 }
 
@@ -53,6 +54,8 @@ export interface CommandKeymapInspection {
   readonly layers: readonly CommandKeymapLayer[];
   readonly legend: readonly CommandLegendMetadata[];
   readonly diagnostics: readonly CommandConflictDiagnostic[];
+  /** True when an untrusted inspection input exceeded the bounded output budget. */
+  readonly truncated: boolean;
 }
 
 export type KeymapLayer = CommandKeymapLayer;
@@ -80,54 +83,43 @@ export function createLegendMetadata(
   commands: readonly StoredCommand[],
   context?: CommandContext,
 ): readonly CommandLegendMetadata[] {
-  const entries: CommandLegendMetadata[] = [];
-  for (const stored of commands) {
-    if (stored.keyboard.length === 0) continue;
-    const routes: CommandLegendRoute[] = [];
-    for (let index = 0; index < stored.keyboard.length; index += 1) {
-      const signature = stored.keyboard[index];
-      const sequence = stored.keyboardSequences?.[index];
-      if (signature === undefined || sequence === undefined) continue;
-      routes.push(
-        Object.freeze({
-          signature,
-          display: displayKeySequence(sequence),
-          sequence,
-          multiStroke: sequence.length > 1,
-        }),
-      );
-    }
-    routes.sort((left, right) => left.signature.localeCompare(right.signature));
-    entries.push(
-      Object.freeze({
-        commandId: stored.definition.id,
-        label: stored.definition.title,
-        source: stored.definition.source,
-        layer: commandLayer(stored.definition),
-        targetId: stored.definition.targetId,
-        disabled: stored.definition.disabled === true,
-        routes: Object.freeze(routes),
-        ...(context === undefined ? {} : { active: commandIsActive(stored.definition, context) }),
-      }),
-    );
-  }
-  entries.sort((left, right) => left.commandId.localeCompare(right.commandId));
-  return Object.freeze(entries);
+  return buildKeymapSnapshot(commands, context).legend;
 }
 
 export function createKeymapLayers(
   commands: readonly StoredCommand[],
   context?: CommandContext,
 ): readonly CommandKeymapLayer[] {
-  const grouped = new Map<
-    string,
-    {
-      source: CommandDefinition["source"];
-      commands: CommandDefinition[];
-      bindings: CommandKeymapBinding[];
+  return buildKeymapSnapshot(commands, context).layers;
+}
+
+interface KeymapSnapshot {
+  readonly layers: readonly CommandKeymapLayer[];
+  readonly legend: readonly CommandLegendMetadata[];
+  readonly truncated: boolean;
+}
+
+interface KeymapLayerAccumulator {
+  source: CommandDefinition["source"];
+  readonly commands: CommandDefinition[];
+  readonly bindings: CommandKeymapBinding[];
+}
+
+function buildKeymapSnapshot(
+  commands: readonly StoredCommand[],
+  context?: CommandContext,
+): KeymapSnapshot {
+  const grouped = new Map<string, KeymapLayerAccumulator>();
+  const legend: CommandLegendMetadata[] = [];
+  let bindingCount = 0;
+  let truncated = false;
+  for (let commandIndex = 0; commandIndex < commands.length; commandIndex += 1) {
+    if (commandIndex >= MAX_INTERACTION_COMMANDS) {
+      truncated = true;
+      break;
     }
-  >();
-  for (const stored of commands) {
+    const stored = commands[commandIndex];
+    if (stored === undefined) continue;
     const layer = commandLayer(stored.definition);
     const group = grouped.get(layer);
     const target = group ?? {
@@ -139,22 +131,53 @@ export function createKeymapLayers(
       target.source = stored.definition.source;
     }
     target.commands.push(stored.definition);
+    const routes: CommandLegendRoute[] = [];
     for (let index = 0; index < stored.keyboard.length; index += 1) {
       const signature = stored.keyboard[index];
       const sequence = stored.keyboardSequences?.[index];
       if (signature === undefined || sequence === undefined) continue;
+      if (bindingCount >= MAX_INTERACTION_BINDINGS) {
+        truncated = true;
+        break;
+      }
+      const copiedSequence = cloneKeySequence(sequence);
+      routes.push(
+        Object.freeze({
+          signature,
+          display: displayKeySequence(copiedSequence),
+          sequence: copiedSequence,
+          multiStroke: copiedSequence.length > 1,
+        }),
+      );
       target.bindings.push(
         Object.freeze({
           commandId: stored.definition.id,
           source: stored.definition.source,
           layer,
           signature,
-          sequence,
+          sequence: copiedSequence,
           disabled: stored.definition.disabled === true,
         }),
       );
+      bindingCount += 1;
     }
     grouped.set(layer, target);
+    if (routes.length > 0) {
+      routes.sort((left, right) => left.signature.localeCompare(right.signature));
+      legend.push(
+        Object.freeze({
+          commandId: stored.definition.id,
+          label: stored.definition.title,
+          source: stored.definition.source,
+          layer,
+          targetId: stored.definition.targetId,
+          disabled: stored.definition.disabled === true,
+          routes: Object.freeze(routes),
+          ...(context === undefined ? {} : { active: commandIsActive(stored.definition, context) }),
+        }),
+      );
+    }
+    if (truncated) break;
   }
   const layers: CommandKeymapLayer[] = [];
   for (const [id, group] of grouped) {
@@ -173,7 +196,6 @@ export function createKeymapLayers(
         precedence: sourceRank(group.source),
         active,
         commandIds: Object.freeze(group.commands.map((definition) => definition.id)),
-        commands: Object.freeze([...group.commands]),
         bindings: Object.freeze([...group.bindings]),
       }),
     );
@@ -181,7 +203,12 @@ export function createKeymapLayers(
   layers.sort(
     (left, right) => right.precedence - left.precedence || left.id.localeCompare(right.id),
   );
-  return Object.freeze(layers);
+  legend.sort((left, right) => left.commandId.localeCompare(right.commandId));
+  return Object.freeze({
+    layers: Object.freeze(layers),
+    legend: Object.freeze(legend),
+    truncated,
+  });
 }
 
 export function inspectKeymap(
@@ -190,12 +217,28 @@ export function inspectKeymap(
   diagnostics: readonly CommandConflictDiagnostic[],
   context?: CommandContext,
 ): CommandKeymapInspection {
+  const snapshot = buildKeymapSnapshot(commands, context);
+  const boundedDiagnostics = diagnostics
+    .slice(0, MAX_INTERACTION_BINDINGS)
+    .map((diagnostic) => Object.freeze({ ...diagnostic }));
   return Object.freeze({
     revision,
-    layers: createKeymapLayers(commands, context),
-    legend: createLegendMetadata(commands, context),
-    diagnostics,
+    layers: snapshot.layers,
+    legend: snapshot.legend,
+    diagnostics: Object.freeze(boundedDiagnostics),
+    truncated: snapshot.truncated || diagnostics.length > boundedDiagnostics.length,
   });
+}
+
+function cloneKeySequence(sequence: readonly KeyStroke[]): readonly KeyStroke[] {
+  return Object.freeze(
+    sequence.map((stroke) =>
+      Object.freeze({
+        key: stroke.key,
+        modifiers: Object.freeze([...(stroke.modifiers ?? [])]),
+      }),
+    ),
+  );
 }
 
 function commandLayer(definition: CommandDefinition): string {

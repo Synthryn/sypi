@@ -7,11 +7,14 @@ import {
   FocusManager,
   HitTester,
   KeyboardRouter,
+  MAX_INTERACTION_COMMANDS,
   PointerRouter,
   type CommandContext,
   type CommandInvocation,
   type InteractionInput,
 } from "../src/index.ts";
+import { inspectKeymap } from "../src/interaction-keymap.ts";
+import type { StoredCommand } from "../src/interaction-shared.ts";
 
 const context: CommandContext = {
   focusedNodeId: 2n,
@@ -687,6 +690,13 @@ describe("SyTUI interaction kernel", () => {
       { id: "editor", active: false },
       { id: "application", active: true },
     ]);
+    const inspection = registry.inspect({ ...context, focusScopeId: "editor" });
+    expect(inspection.truncated).toBe(false);
+    expect(inspection.layers[0]).not.toHaveProperty("commands");
+    expect(Object.isFrozen(inspection)).toBe(true);
+    expect(Object.isFrozen(inspection.legend)).toBe(true);
+    expect(Object.isFrozen(inspection.legend[1]?.routes)).toBe(true);
+    expect(Object.isFrozen(inspection.legend[1]?.routes[0]?.sequence)).toBe(true);
   });
 
   it("diagnoses leader prefix overlaps while preserving exact-match precedence", () => {
@@ -742,6 +752,82 @@ describe("SyTUI interaction kernel", () => {
     expect(composites.advance(stroke("k", ["control"]))).toMatchObject({
       resolution: { status: "match", contractId: "leader.toggle" },
     });
+  });
+
+  it("reports exact and prefix composite conflicts in deterministic order", () => {
+    const composites = new CompositeKeyRouter({ allowOverlapping: true });
+    expect(
+      composites.replace([
+        {
+          id: "z.exact",
+          commandId: "z.command",
+          sequence: [stroke("k")],
+        },
+        {
+          id: "a.exact",
+          commandId: "a.command",
+          sequence: [stroke("k")],
+        },
+        {
+          id: "leader",
+          commandId: "leader.command",
+          sequence: [stroke("k"), stroke("p")],
+        },
+      ]),
+    ).toMatchObject({ ok: true });
+
+    expect(composites.diagnostics().conflicts).toEqual([
+      {
+        kind: "exact",
+        signature: "k",
+        conflictingSignature: "k",
+        contractId: "a.exact",
+        conflictingContractId: "z.exact",
+        commandId: "a.command",
+        conflictingCommandId: "z.command",
+      },
+      {
+        kind: "prefix",
+        signature: "k",
+        conflictingSignature: "k>p",
+        contractId: "a.exact",
+        conflictingContractId: "leader",
+        commandId: "a.command",
+        conflictingCommandId: "leader.command",
+      },
+      {
+        kind: "prefix",
+        signature: "k",
+        conflictingSignature: "k>p",
+        contractId: "z.exact",
+        conflictingContractId: "leader",
+        commandId: "z.command",
+        conflictingCommandId: "leader.command",
+      },
+    ]);
+  });
+
+  it("bounds untrusted keymap inspection output and marks truncation", () => {
+    const commands: StoredCommand[] = [];
+    for (let index = 0; index < MAX_INTERACTION_COMMANDS + 1; index += 1) {
+      commands.push({
+        definition: {
+          id: `command.${index}`,
+          title: `command ${index}`,
+          source: "application",
+        },
+        keyboard: ["a"],
+        keyboardSequences: [[stroke("a")]],
+        pointer: [],
+      });
+    }
+
+    const inspection = inspectKeymap(1, commands, []);
+    expect(inspection.truncated).toBe(true);
+    expect(inspection.legend.length).toBeLessThanOrEqual(MAX_INTERACTION_COMMANDS);
+    expect(inspection.layers).toHaveLength(1);
+    expect(inspection.layers[0]?.commandIds.length).toBeLessThanOrEqual(MAX_INTERACTION_COMMANDS);
+    expect(inspection.layers[0]?.bindings.length).toBeLessThanOrEqual(MAX_INTERACTION_COMMANDS);
   });
 
   it("clears a pending leader when its focused semantic scope changes", () => {

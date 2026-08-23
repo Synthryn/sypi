@@ -295,6 +295,12 @@ export class CompositeKeyRouter {
     }
     const signature = keySignature(contract.sequence);
     if (!signature.ok) return signature;
+    const sequence: KeyStroke[] = [];
+    for (const stroke of contract.sequence) {
+      const normalized = normalizeKeyStroke(stroke);
+      if (!normalized.ok) return normalized;
+      sequence.push(cloneKeyStroke(normalized.value));
+    }
     for (const existing of this.#contracts.values()) {
       const sameSequence = existing.signature === signature.value;
       const hasPrefixConflict =
@@ -315,7 +321,7 @@ export class CompositeKeyRouter {
     this.#contracts.set(
       contract.id,
       Object.freeze({
-        contract: Object.freeze({ ...contract, sequence: Object.freeze([...contract.sequence]) }),
+        contract: Object.freeze({ ...contract, sequence: Object.freeze(sequence) }),
         signature: signature.value,
       }),
     );
@@ -451,7 +457,12 @@ export class CompositeKeyRouter {
   contracts(): readonly CompositeKeyContract[] {
     const contracts = [...this.#contracts.values()]
       .toSorted((left, right) => left.contract.id.localeCompare(right.contract.id))
-      .map((entry) => entry.contract);
+      .map((entry) =>
+        Object.freeze({
+          ...entry.contract,
+          sequence: Object.freeze(entry.contract.sequence.map(cloneKeyStroke)),
+        }),
+      );
     return Object.freeze(contracts);
   }
 
@@ -502,6 +513,14 @@ export class CompositeKeyRouter {
         );
       }
     }
+    conflicts.sort(
+      (left, right) =>
+        left.signature.localeCompare(right.signature) ||
+        conflictKindRank(left.kind) - conflictKindRank(right.kind) ||
+        left.conflictingSignature.localeCompare(right.conflictingSignature) ||
+        left.contractId.localeCompare(right.contractId) ||
+        left.conflictingContractId.localeCompare(right.conflictingContractId),
+    );
     return Object.freeze(conflicts);
   }
 
@@ -531,4 +550,15 @@ function compositeShorterPrefix(left: string, right: string): string | null {
   if (right.startsWith(`${left}>`)) return left;
   if (left.startsWith(`${right}>`)) return right;
   return null;
+}
+
+function cloneKeyStroke(stroke: KeyStroke): KeyStroke {
+  return Object.freeze({
+    key: stroke.key,
+    modifiers: Object.freeze([...(stroke.modifiers ?? [])]),
+  });
+}
+
+function conflictKindRank(kind: CompositeKeyConflictDiagnostic["kind"]): number {
+  return kind === "exact" ? 0 : 1;
 }
