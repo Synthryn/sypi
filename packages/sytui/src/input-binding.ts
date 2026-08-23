@@ -361,8 +361,10 @@ function dispatchClipboardKey(
   const writer = clipboard.cut;
   const cut = binding.controller.cut;
   if (writer === undefined || cut === undefined) return undefined;
+  let writerCalled = false;
   let accepted = false;
   const result = cut.call(binding.controller, (text) => {
+    writerCalled = true;
     if (!isBoundedClipboardText(text)) return false;
     accepted = writer(text) === true;
     return accepted;
@@ -371,7 +373,9 @@ function dispatchClipboardKey(
     const received = `${result.error.code}: ${result.error.received.join(", ")}`;
     throw inputFailure("a cut-capable text input controller", received, result.error.remedy);
   }
-  return accepted;
+  // A recognized cut with no selection is still consumed, while a rejected
+  // clipboard write remains unhandled so callers can retry or report it.
+  return writerCalled ? accepted : true;
 }
 
 function clipboardOperation(event: SytuiInputKeyEvent): "copy" | "cut" | undefined {
@@ -381,15 +385,18 @@ function clipboardOperation(event: SytuiInputKeyEvent): "copy" | "cut" | undefin
   const modifiers = event.modifiers.map((modifier) =>
     modifier === "ctrl" ? ("control" as const) : modifier,
   );
+  const hasControl = modifiers.includes("control");
+  const hasMeta = modifiers.includes("meta");
   if (
     modifiers.includes("shift") ||
     modifiers.includes("alt") ||
-    (!modifiers.includes("control") && !modifiers.includes("meta"))
+    hasControl === hasMeta ||
+    new Set(modifiers).size !== modifiers.length
   ) {
     return undefined;
   }
   const key = controllerKey(
-    modifiers.includes("control") || modifiers.includes("meta")
+    hasControl || hasMeta
       ? (event.baseLayoutKey ?? event.shiftedKey ?? event.key)
       : (event.shiftedKey ?? event.key),
   ).toLowerCase();

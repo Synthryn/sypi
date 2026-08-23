@@ -245,6 +245,16 @@ describe("TextInputController editor movement and history", () => {
     expect(controller.snapshot).toMatchObject({ value: "", composition: null });
   });
 
+  it("reports native final composition cursor errors on the end command", () => {
+    const controller = new TextInputController();
+
+    expect(controller.endComposition("A😀", 2)).toMatchObject({
+      ok: false,
+      error: { operation: "input.composition-end" },
+    });
+    expect(controller.snapshot).toMatchObject({ value: "", composition: null });
+  });
+
   it("keeps composition previews reversible without leaking private base state", () => {
     const controller = new TextInputController({ value: "hello" });
     command(controller, "input.document-home");

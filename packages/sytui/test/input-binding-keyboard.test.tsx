@@ -332,6 +332,56 @@ describe("public input keyboard bridge", () => {
     expect(controller.snapshot.value).toBe("unchanged");
   });
 
+  it("consumes a cut with no selection without invoking the clipboard writer", () => {
+    const controller = new TextInputController({ value: "unchanged" });
+    let writes = 0;
+    const artifacts = artifactsFor(
+      <input
+        id={18n}
+        semantics={{ name: "empty cut input", role: "textbox" }}
+        style={{ interaction: { focusable: true } }}
+        value={controller.snapshot.value}
+      />,
+    );
+    const onKey = bridge(
+      {
+        nodeId: 18n,
+        controller,
+        clipboard: { cut: () => ((writes += 1), true) },
+      },
+      artifacts,
+    );
+
+    expect(onKey(key("x", ["ctrl"]))).toBe(true);
+    expect(writes).toBe(0);
+    expect(controller.snapshot.value).toBe("unchanged");
+  });
+
+  it("does not treat conflicting or repeated modifier chords as clipboard commands", () => {
+    const controller = new TextInputController({ value: "A" });
+    const copied: string[] = [];
+    const artifacts = artifactsFor(
+      <input
+        id={19n}
+        semantics={{ name: "modifier input", role: "textbox" }}
+        style={{ interaction: { focusable: true } }}
+        value={controller.snapshot.value}
+      />,
+    );
+    const onKey = bridge(
+      {
+        nodeId: 19n,
+        controller,
+        clipboard: { copy: (text) => (copied.push(text), true) },
+      },
+      artifacts,
+    );
+
+    expect(onKey(key("c", ["ctrl", "meta"]))).toBe(false);
+    expect(onKey(key("c", ["ctrl", "ctrl"]))).toBe(false);
+    expect(copied).toEqual([]);
+  });
+
   it("maps Enter to a newline only for an explicitly multiline binding", () => {
     const singleLine = new TextInputController();
     const singleLineArtifacts = artifactsFor(

@@ -560,19 +560,13 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
   ): ControllerResult<TextInputSnapshot> {
     if (kind === "composition-start") {
       if (this.#composition !== null) {
-        return failure(
-          invalidInput("input.composition-start", "active composition", "no active composition"),
-        );
+        return failure(invalidInput(operation, "active composition", "no active composition"));
       }
       const { selectionStart, selectionEnd, value, cursor } = this.snapshot;
       const initialText = text ?? "";
       const initialCursor =
         compositionCursor === undefined ? initialText.length : compositionCursor;
-      const validInitialCursor = validateCompositionCursor(
-        initialText,
-        initialCursor,
-        "input.composition-start",
-      );
+      const validInitialCursor = validateCompositionCursor(initialText, initialCursor, operation);
       if (!validInitialCursor.ok) return validInitialCursor;
       this.#composition = {
         baseValue: value,
@@ -595,9 +589,9 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
 
     if (kind === "composition-update") {
       if (text === undefined) {
-        return failure(invalidInput("input.composition-update", "missing text", "bounded text"));
+        return failure(invalidInput(operation, "missing text", "bounded text"));
       }
-      return this.compositionUpdate(text, compositionCursor);
+      return this.compositionUpdate(text, compositionCursor, operation);
     }
 
     const active = this.#composition;
@@ -610,9 +604,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
         if (!started.ok) return started;
         return this.composition("composition-end", undefined, undefined, operation);
       }
-      return failure(
-        invalidInput(`input.${kind}`, "no active composition", "an active composition"),
-      );
+      return failure(invalidInput(operation, "no active composition", "an active composition"));
     }
     if (kind === "composition-end" && text !== undefined) {
       const updated = this.compositionUpdate(text, compositionCursor, "input.composition-end");
@@ -670,9 +662,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     if (!validCursor.ok) return validCursor;
     const active = this.#composition;
     if (active === null) {
-      return failure(
-        invalidInput("input.composition-update", "no active composition", "an active composition"),
-      );
+      return failure(invalidInput(operation, "no active composition", "an active composition"));
     }
     const value = this.snapshot.value;
     const retainedLength = active.start + value.length - active.end;

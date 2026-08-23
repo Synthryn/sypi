@@ -91,6 +91,23 @@ describe("TextInputController history focus state", () => {
     });
   });
 
+  it("restores the manually scrolled viewport when an IME preedit is cancelled", () => {
+    const controller = new TextInputController({
+      value: "zero\none\ntwo\nthree",
+      viewport: { width: 3, height: 2 },
+    });
+
+    command(controller, "input.document-home");
+    expect(controller.scrollViewport(2, 1)).toMatchObject({ ok: true });
+    const beforeComposition = controller.snapshot.viewport;
+    expect(controller.startComposition()).toMatchObject({ ok: true });
+    expect(controller.snapshot.viewport.topLine).toBe(0);
+
+    expect(controller.updateComposition("あ")).toMatchObject({ ok: true });
+    expect(controller.cancelComposition()).toMatchObject({ ok: true });
+    expect(controller.snapshot.viewport).toEqual(beforeComposition);
+  });
+
   it("invalidates redo after a new paste or IME edit", () => {
     const controller = new TextInputController({ value: "draft" });
 
