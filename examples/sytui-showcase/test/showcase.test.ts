@@ -7,6 +7,7 @@ import type {
   SytuiInputStream,
   SytuiInteractionArtifacts,
   SytuiOutputStream,
+  UIActionContext,
 } from "sytui";
 import manifestFile from "../sytui.manifest.json" with { type: "json" };
 import packageFile from "../package.json" with { type: "json" };
@@ -43,6 +44,7 @@ describe("SyTUI showcase consumer", () => {
       expect(renderer.screen.getByRole("log", { name: "runtime log" })).toBeDefined();
       expect(renderer.screen.getByRole("progressbar", { name: "release progress" })).toBeDefined();
       expect(renderer.screen.getByRole("document", { name: "styled status line" })).toBeDefined();
+      expect(renderer.screen.getByRole("status", { name: "generic status preview" })).toBeDefined();
       expect(captureFrameText(renderer.frame)).toContain("surfaces");
     } finally {
       expect(renderer.dispose().ok).toBe(true);
@@ -67,6 +69,33 @@ describe("SyTUI showcase consumer", () => {
       expect(model.source.getSnapshot().drawerOpen).toBe(false);
       const keyboard = await renderer.user.keyboard("Enter");
       expect(keyboard.ok).toBe(true);
+    } finally {
+      expect(renderer.dispose().ok).toBe(true);
+      model.dispose();
+    }
+  });
+
+  it("makes standalone overlay samples reachable and dismissible", async () => {
+    const model = createShowcaseModel();
+    const renderer = testRender(model.source, {
+      viewport: { columns: 120, rows: 80 },
+      actions: model.actions,
+      theme: SHOWCASE_THEME,
+    });
+    try {
+      await invokeShowcaseAction(model, "showcase.sample-dialog.open");
+      await renderer.user.idle();
+      expect(
+        renderer.screen.getByRole("dialog", { name: "standalone dialog sample" }),
+      ).toBeDefined();
+      await invokeShowcaseAction(model, "showcase.sample-dialog.close");
+      await renderer.user.idle();
+
+      await invokeShowcaseAction(model, "showcase.sample-drawer.open");
+      await renderer.user.idle();
+      expect(renderer.screen.getByRole("menu", { name: "standalone drawer sample" })).toBeDefined();
+      await invokeShowcaseAction(model, "showcase.sample-drawer.close");
+      await renderer.user.idle();
     } finally {
       expect(renderer.dispose().ok).toBe(true);
       model.dispose();
@@ -119,6 +148,21 @@ describe("SyTUI showcase consumer", () => {
     }
   });
 });
+
+async function invokeShowcaseAction(
+  model: ReturnType<typeof createShowcaseModel>,
+  commandId: string,
+): Promise<void> {
+  const action = model.actions[commandId];
+  if (action === undefined) throw new Error(`missing showcase action ${commandId}`);
+  const context: UIActionContext = {
+    actionId: commandId,
+    commandId,
+    inputRoute: "programmatic",
+    nodeId: "showcase-test",
+  };
+  await action(context);
+}
 
 class TestInput extends EventEmitter implements SytuiInputStream {
   readonly columns = 80;

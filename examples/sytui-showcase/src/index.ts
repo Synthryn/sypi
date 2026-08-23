@@ -165,6 +165,8 @@ export interface ShowcaseState {
   readonly columns: number;
   readonly paletteOpen: boolean;
   readonly dialogOpen: boolean;
+  readonly sampleDialogOpen: boolean;
+  readonly sampleDrawerOpen: boolean;
   readonly drawerOpen: boolean;
   readonly toastOpen: boolean;
   readonly selectOpen: boolean;
@@ -226,6 +228,8 @@ export function createShowcaseModel(): ShowcaseModel {
       columns: VIEWPORT.columns,
       paletteOpen: false,
       dialogOpen: false,
+      sampleDialogOpen: false,
+      sampleDrawerOpen: false,
       drawerOpen: false,
       toastOpen: false,
       selectOpen: false,
@@ -322,6 +326,12 @@ function createActions(
       update((state) => ({ ...state, dialogOpen: true }));
     },
     "showcase.dialog.close": () => closeDialog(controllers.dialog, update),
+    "showcase.sample-dialog.open": () => update((state) => ({ ...state, sampleDialogOpen: true })),
+    "showcase.sample-dialog.close": () =>
+      update((state) => ({ ...state, sampleDialogOpen: false })),
+    "showcase.sample-drawer.open": () => update((state) => ({ ...state, sampleDrawerOpen: true })),
+    "showcase.sample-drawer.close": () =>
+      update((state) => ({ ...state, sampleDrawerOpen: false })),
     "showcase.confirm": () => {
       closeDialog(controllers.dialog, update);
       update((state) => ({ ...state, status: "saved" }));
@@ -485,6 +495,18 @@ function renderNavbar(state: ShowcaseState): UIElement {
         label: "open confirmation dialog",
         commandId: "showcase.dialog.open",
         children: Text({ text: "dialog" }),
+      }),
+      Button({
+        id: "showcase.sample-dialog-button",
+        label: "open dialog sample",
+        commandId: "showcase.sample-dialog.open",
+        children: Text({ text: "sample" }),
+      }),
+      Button({
+        id: "showcase.sample-drawer-button",
+        label: "open drawer sample",
+        commandId: "showcase.sample-drawer.open",
+        children: Text({ text: "drawer" }),
       }),
       Button({
         id: "showcase.toast-button",

@@ -28,6 +28,7 @@ import {
   Row,
   SegmentedControl,
   Select,
+  StatusState,
   Switch,
   Text,
   Toast,
@@ -195,43 +196,7 @@ export function renderOverlaySamples(
         tone: "success",
         dismissible: false,
       }),
-      Row({
-        label: "menus",
-        gap: 1,
-        children: [
-          Menu({
-            label: "quick menu",
-            items: [
-              { id: "open", label: "open", commandId: "showcase.menu.select" },
-              { id: "rename", label: "rename", commandId: "showcase.menu.select" },
-            ],
-            controller: controllers.menu,
-          }),
-          ContextMenu({
-            id: "showcase.context",
-            label: "context actions",
-            open: state.contextOpen,
-            controller: controllers.contextMenu,
-            openCommandId: "showcase.context.open",
-            closeCommandId: "showcase.context.close",
-            selectCommandId: "showcase.context.select",
-            items: [
-              { id: "copy", label: "copy", commandId: "showcase.context.select" },
-              { id: "inspect", label: "inspect", commandId: "showcase.context.select" },
-            ],
-            children: Button({
-              label: "open context menu",
-              commandId: "showcase.context.open",
-              children: Text({ text: "context" }),
-            }),
-          }),
-          Button({
-            label: "open popover",
-            commandId: "showcase.popover.open",
-            children: Text({ text: "popover" }),
-          }),
-        ],
-      }),
+      renderOverlayMenuRow(state, controllers),
       CommandPalette({
         id: "showcase.palette",
         label: "showcase command palette",
@@ -246,54 +211,124 @@ export function renderOverlaySamples(
           { id: "palette.progress", label: "advance progress", commandId: "palette.execute" },
         ],
       }),
-      EmptyState({ label: "empty preview", message: "no queued work" }),
-      LoadingState({ label: "loading preview", message: "loading optional data" }),
-      FailureState({ label: "failure preview", message: "retry is available" }),
-      Dialog({
-        id: "showcase.closed-dialog",
-        label: "closed dialog example",
-        open: false,
-        children: Text({ text: "this dialog is opened by the confirmation action" }),
+      ...renderOverlayFeedback(state, controllers),
+    ],
+  });
+}
+
+function renderOverlayMenuRow(state: ShowcaseState, controllers: ShowcaseControllers): UIElement {
+  return Row({
+    label: "menus",
+    gap: 1,
+    children: [
+      Menu({
+        label: "quick menu",
+        items: [
+          { id: "open", label: "open", commandId: "showcase.menu.select" },
+          { id: "rename", label: "rename", commandId: "showcase.menu.select" },
+        ],
+        controller: controllers.menu,
       }),
-      Drawer({
-        id: "showcase.drawer-example",
-        label: "drawer example",
-        open: false,
-        children: Text({ text: "drawer content" }),
+      ContextMenu({
+        id: "showcase.context",
+        label: "context actions",
+        open: state.contextOpen,
+        controller: controllers.contextMenu,
+        openCommandId: "showcase.context.open",
+        closeCommandId: "showcase.context.close",
+        selectCommandId: "showcase.context.select",
+        items: [
+          { id: "copy", label: "copy", commandId: "showcase.context.select" },
+          { id: "inspect", label: "inspect", commandId: "showcase.context.select" },
+        ],
+        children: Button({
+          label: "open context menu",
+          commandId: "showcase.context.open",
+          children: Text({ text: "context" }),
+        }),
       }),
-      Popover({
-        id: "showcase.popover",
-        label: "help popover",
-        description: "short contextual help",
-        open: state.popoverOpen,
-        dismissible: true,
-        closeCommandId: "showcase.popover.close",
-        children: Text({ text: "popover content" }),
-      }),
-      ConfirmDialog({
-        id: "showcase.confirm-dialog",
-        label: "release confirmation",
-        title: "publish showcase?",
-        message: "this is a local demonstration",
-        open: state.dialogOpen,
-        controller: controllers.dialog,
-        confirmLabel: "publish",
-        cancelLabel: "cancel",
-        confirmCommandId: "showcase.confirm",
-        cancelCommandId: "showcase.cancel",
-        closeCommandId: "showcase.cancel",
-        confirmId: "showcase.confirm",
-        cancelId: "showcase.cancel",
-      }),
-      Toast({
-        id: "showcase.toast",
-        label: "showcase toast",
-        title: "saved",
-        message: "the local action completed",
-        tone: "success",
-        open: state.toastOpen,
-        closeCommandId: "showcase.toast.close",
+      Button({
+        label: "open popover",
+        commandId: "showcase.popover.open",
+        children: Text({ text: "popover" }),
       }),
     ],
   });
+}
+
+function renderOverlayFeedback(
+  state: ShowcaseState,
+  controllers: ShowcaseControllers,
+): UIElement[] {
+  return [
+    EmptyState({ label: "empty preview", message: "no queued work" }),
+    LoadingState({ label: "loading preview", message: "loading optional data" }),
+    FailureState({ label: "failure preview", message: "retry is available" }),
+    StatusState({
+      label: "generic status preview",
+      kind: "loading",
+      message: "status state contract",
+      description: "the generic lifecycle surface is available for custom states",
+    }),
+    Dialog({
+      id: "showcase.sample-dialog",
+      label: "standalone dialog sample",
+      open: state.sampleDialogOpen,
+      children: [
+        Text({ text: "this dialog is independently reachable" }),
+        Button({
+          label: "close dialog sample",
+          commandId: "showcase.sample-dialog.close",
+          children: Text({ text: "close" }),
+        }),
+      ],
+    }),
+    Drawer({
+      id: "showcase.sample-drawer",
+      label: "standalone drawer sample",
+      open: state.sampleDrawerOpen,
+      closeCommandId: "showcase.sample-drawer.close",
+      children: [
+        Text({ text: "this drawer is independently reachable" }),
+        Button({
+          label: "close drawer sample",
+          commandId: "showcase.sample-drawer.close",
+          children: Text({ text: "close" }),
+        }),
+      ],
+    }),
+    Popover({
+      id: "showcase.popover",
+      label: "help popover",
+      description: "short contextual help",
+      open: state.popoverOpen,
+      dismissible: true,
+      closeCommandId: "showcase.popover.close",
+      children: Text({ text: "popover content" }),
+    }),
+    ConfirmDialog({
+      id: "showcase.confirm-dialog",
+      label: "release confirmation",
+      title: "publish showcase?",
+      message: "this is a local demonstration",
+      open: state.dialogOpen,
+      controller: controllers.dialog,
+      confirmLabel: "publish",
+      cancelLabel: "cancel",
+      confirmCommandId: "showcase.confirm",
+      cancelCommandId: "showcase.cancel",
+      closeCommandId: "showcase.cancel",
+      confirmId: "showcase.confirm",
+      cancelId: "showcase.cancel",
+    }),
+    Toast({
+      id: "showcase.toast",
+      label: "showcase toast",
+      title: "saved",
+      message: "the local action completed",
+      tone: "success",
+      open: state.toastOpen,
+      closeCommandId: "showcase.toast.close",
+    }),
+  ];
 }
