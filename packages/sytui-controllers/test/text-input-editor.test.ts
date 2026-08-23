@@ -34,6 +34,42 @@ describe("TextInputController editor movement and history", () => {
     expect(controller.snapshot.cursor).toBe("a😀b\nx\n12345".length);
   });
 
+  it("treats terminal hard-break forms as logical lines", () => {
+    const value = "one\r\ntwo\rthree\u2028four\u0085five";
+    const controller = new TextInputController({ value });
+
+    command(controller, "input.document-home");
+    key(controller, "ArrowDown");
+    expect(controller.snapshot.cursor).toBe(5);
+    key(controller, "ArrowDown");
+    expect(controller.snapshot.cursor).toBe(9);
+    key(controller, "ArrowDown");
+    expect(controller.snapshot.cursor).toBe(15);
+    key(controller, "ArrowDown");
+    expect(controller.snapshot.cursor).toBe(20);
+
+    command(controller, "input.line-end");
+    expect(controller.snapshot.cursor).toBe(24);
+    command(controller, "input.line-home");
+    expect(controller.snapshot.cursor).toBe(20);
+  });
+
+  it("supports document movement with platform modifier arrows", () => {
+    const controller = new TextInputController({ value: "first\nsecond" });
+
+    command(controller, "input.document-end");
+    key(controller, "ArrowLeft", ["meta"]);
+    expect(controller.snapshot.cursor).toBe(0);
+    key(controller, "ArrowRight", ["meta"]);
+    expect(controller.snapshot.cursor).toBe(controller.snapshot.value.length);
+    key(controller, "ArrowLeft", ["meta", "shift"]);
+    expect(controller.snapshot).toMatchObject({
+      cursor: 0,
+      selectionStart: 0,
+      selectionEnd: controller.snapshot.value.length,
+    });
+  });
+
   it("moves and deletes by words without splitting Unicode text", () => {
     const controller = new TextInputController({ value: "one, two 😀three" });
 
@@ -49,6 +85,21 @@ describe("TextInputController editor movement and history", () => {
     command(controller, "input.delete-word-backward");
     expect(controller.snapshot.value).toBe("one, two 😀");
     expect(controller.snapshot.cursor).toBe("one, two 😀".length);
+  });
+
+  it("preserves word boundaries when cached segments contain combining punctuation", () => {
+    const value = "e\u0301_😀";
+    const controller = new TextInputController({ value });
+
+    command(controller, "input.document-home");
+    key(controller, "ArrowRight");
+    key(controller, "ArrowRight", ["alt"]);
+    expect(controller.snapshot.cursor).toBe(value.length);
+
+    command(controller, "input.document-end");
+    key(controller, "ArrowLeft");
+    key(controller, "ArrowLeft", ["alt"]);
+    expect(controller.snapshot.cursor).toBe(0);
   });
 
   it("extends grapheme selections and replaces them with one undo unit", () => {

@@ -300,7 +300,7 @@ function keyboardCommand(key: string, modifiers: readonly string[]): TextCommand
   const alt = modifiers.includes("alt");
   return (
     keyboardShortcut(key, shift, control, meta) ??
-    keyboardNavigation(key, shift, control || alt) ??
+    keyboardNavigation(key, shift, control || alt, meta) ??
     keyboardDeletion(key, control || alt) ??
     keyboardControlEdit(key, shift, control, meta, alt) ??
     keyboardInsertion(key, control, meta, alt)
@@ -332,15 +332,20 @@ function keyboardNavigation(
   key: string,
   shift: boolean,
   movementModifier: boolean,
+  documentModifier: boolean,
 ): TextCommand | undefined {
   if (key === "ArrowLeft" || key === "ArrowRight") {
-    const kind = movementModifier
+    const kind = documentModifier
       ? key === "ArrowLeft"
-        ? "word-left"
-        : "word-right"
-      : key === "ArrowLeft"
-        ? "left"
-        : "right";
+        ? "document-home"
+        : "document-end"
+      : movementModifier
+        ? key === "ArrowLeft"
+          ? "word-left"
+          : "word-right"
+        : key === "ArrowLeft"
+          ? "left"
+          : "right";
     return { kind, commandId: canonicalCommandId(kind), extend: shift };
   }
   if (key === "ArrowUp" || key === "ArrowDown") {

@@ -11,12 +11,13 @@ import {
   type ControllerSnapshot,
   MAX_TEXT_LENGTH,
 } from "./shared.ts";
+import { textInputDispatchResult } from "./text-input-dispatch.ts";
 import {
   findWordBackward,
   findWordForward,
   lineIndexAt,
-  lineRanges,
   moveVertically,
+  TextInputNavigationCache,
 } from "./text-input-navigation.ts";
 import {
   isDelete,
@@ -106,6 +107,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
   #boundaries: readonly number[] | undefined;
   #boundariesValue: string | undefined;
   #independentAscii = false;
+  #navigation: TextInputNavigationCache;
   #anchor = 0;
   #preferredColumn: number | undefined;
   #undoStack: TextHistory[] = [];
@@ -129,12 +131,10 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     const cursor = value.length;
     const boundaries = graphemeBoundaries(value);
     const independentAscii = isIndependentAscii(value);
-    const caret = textInputCaret(value, boundaries, cursor);
-    const viewport = revealTextInputCaret(
-      textInputViewport(viewportSize),
-      caret,
-      lineRanges(value).length,
-    );
+    const navigation = new TextInputNavigationCache();
+    const lines = navigation.lines(value);
+    const caret = textInputCaret(value, boundaries, cursor, lines);
+    const viewport = revealTextInputCaret(textInputViewport(viewportSize), caret, lines.length);
     super(
       Object.freeze({
         kind: "text-input" as const,
@@ -155,6 +155,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
         capabilities: TEXT_INPUT_CAPABILITIES,
       }),
     );
+    this.#navigation = navigation;
     this.#viewport = viewport;
     this.#boundariesValue = value;
     this.#boundaries = boundaries;
@@ -293,7 +294,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     this.#viewport = revealTextInputCaret(
       Object.freeze({ ...this.#viewport, width, height }),
       this.snapshot.caret,
-      lineRanges(this.snapshot.value).length,
+      this.#navigation.lines(this.snapshot.value).length,
     );
     return this.commitState(
       Object.freeze({
@@ -328,7 +329,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     }
     this.#viewport = clampTextInputViewport(
       this.#viewport,
-      lineRanges(this.snapshot.value).length,
+      this.#navigation.lines(this.snapshot.value).length,
       topLine,
       leftColumn,
     );
@@ -354,7 +355,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
         Object.freeze({ ...before, revision: this.nextRevision(), focused }),
       );
       if (!next.ok) return next;
-      return this.dispatchResult(command.value.commandId, before, next.value);
+      return textInputDispatchResult(command.value.commandId, before, next.value);
     }
     if (
       command.value.kind === "composition-start" ||
@@ -368,7 +369,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
         "compositionCursor" in command.value ? command.value.compositionCursor : undefined,
       );
       if (!next.ok) return next;
-      return this.dispatchResult(command.value.commandId, before, next.value);
+      return textInputDispatchResult(command.value.commandId, before, next.value);
     }
     if (this.#composition !== null) {
       return failure(
@@ -385,44 +386,29 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
           ? this.paste(command.value.text)
           : this.insert(command.value.text, "input.insert");
       if (!inserted.ok) return inserted;
-      return this.dispatchResult(command.value.commandId, before, inserted.value);
+      return textInputDispatchResult(command.value.commandId, before, inserted.value);
     }
     if (command.value.kind === "undo" || command.value.kind === "redo") {
       const next = command.value.kind === "undo" ? this.undo() : this.redo();
       if (!next.ok) return next;
-      return this.dispatchResult(command.value.commandId, before, next.value);
+      return textInputDispatchResult(command.value.commandId, before, next.value);
     }
     if (command.value.kind === "select-all" || command.value.kind === "clear-selection") {
       const next = this.selection(command.value.kind);
       if (!next.ok) return next;
-      return this.dispatchResult(command.value.commandId, before, next.value);
+      return textInputDispatchResult(command.value.commandId, before, next.value);
     }
     if ("extend" in command.value && isMovement(command.value.kind)) {
       const next = this.move(command.value.kind, command.value.extend);
       if (!next.ok) return next;
-      return this.dispatchResult(command.value.commandId, before, next.value);
+      return textInputDispatchResult(command.value.commandId, before, next.value);
     }
     if (!isDelete(command.value.kind)) {
       return failure(invalidInput("input.command", command.value.kind, "an editing command"));
     }
     const next = this.delete(command.value.kind);
     if (!next.ok) return next;
-    return this.dispatchResult(command.value.commandId, before, next.value);
-  }
-
-  private dispatchResult(
-    commandId: string,
-    before: TextInputSnapshot,
-    snapshot: TextInputSnapshot,
-  ): ControllerResult<ControllerDispatch<TextInputSnapshot>> {
-    return success(
-      Object.freeze({
-        commandId,
-        changed: snapshot !== before,
-        activated: false,
-        snapshot,
-      }),
-    );
+    return textInputDispatchResult(command.value.commandId, before, next.value);
   }
 
   private compositionCommand(
@@ -485,10 +471,12 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     let target = cursor;
     if (kind === "left") target = previousBoundary(boundaries, cursor);
     else if (kind === "right") target = nextBoundary(boundaries, cursor);
-    else if (kind === "word-left") target = findWordBackward(value, cursor);
-    else if (kind === "word-right") target = findWordForward(value, cursor);
+    else if (kind === "word-left")
+      target = findWordBackward(value, cursor, this.#navigation.words(value));
+    else if (kind === "word-right")
+      target = findWordForward(value, cursor, this.#navigation.words(value));
     else if (kind === "home" || kind === "end") {
-      const lines = lineRanges(value);
+      const lines = this.#navigation.lines(value);
       const line = lines[lineIndexAt(lines, cursor)];
       if (line !== undefined) {
         target = kind === "home" ? line.start : floorGraphemeBoundary(boundaries, line.end);
@@ -501,7 +489,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
       target = value.length;
       this.#preferredColumn = undefined;
     } else {
-      const lines = lineRanges(value);
+      const lines = this.#navigation.lines(value);
       const vertical = moveVertically(
         lines,
         boundaries,
@@ -526,10 +514,12 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     if (start === end) {
       if (kind === "delete-backward") start = previousBoundary(boundaries, cursor);
       else if (kind === "delete-forward") end = nextBoundary(boundaries, cursor);
-      else if (kind === "delete-word-backward") start = findWordBackward(value, cursor);
-      else if (kind === "delete-word-forward") end = findWordForward(value, cursor);
-      else {
-        const lines = lineRanges(value);
+      else if (kind === "delete-word-backward") {
+        start = findWordBackward(value, cursor, this.#navigation.words(value));
+      } else if (kind === "delete-word-forward") {
+        end = findWordForward(value, cursor, this.#navigation.words(value));
+      } else {
+        const lines = this.#navigation.lines(value);
         const line = lines[lineIndexAt(lines, cursor)];
         if (line !== undefined) {
           if (kind === "delete-line-backward") start = line.start;
@@ -753,8 +743,9 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     const normalizedAnchor = cursorBoundary(boundaries, anchor);
     const selectionStart = Math.min(normalizedAnchor, normalizedCursor);
     const selectionEnd = Math.max(normalizedAnchor, normalizedCursor);
-    const caret = textInputCaret(value, boundaries, normalizedCursor);
-    this.#viewport = revealTextInputCaret(this.#viewport, caret, lineRanges(value).length);
+    const lines = this.#navigation.lines(value);
+    const caret = textInputCaret(value, boundaries, normalizedCursor, lines);
+    this.#viewport = revealTextInputCaret(this.#viewport, caret, lines.length);
     this.#anchor = normalizedAnchor;
     this.#boundariesValue = value;
     this.#boundaries = boundaries;

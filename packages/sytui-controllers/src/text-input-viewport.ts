@@ -90,8 +90,8 @@ export function textInputCaret(
   value: string,
   boundaries: readonly number[],
   cursor: number,
+  lines = lineRanges(value),
 ): TextInputCaret {
-  const lines = lineRanges(value);
   const lineIndex = lineIndexAt(lines, cursor);
   const line = lines[lineIndex] ?? ({ start: 0, end: value.length } satisfies TextLineRange);
   return Object.freeze({
