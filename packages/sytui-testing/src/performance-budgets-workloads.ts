@@ -72,6 +72,9 @@ export function runIdle(nowMicros: PerformanceClock): NamedPerformanceExecution 
   if (!build.ok) throw new Error(`idle scheduler build returned ${build.error.code}`);
   const completed = scheduler.completeFrameBuild(build.value.build.buildId);
   if (!completed.ok) throw new Error(`idle scheduler completion returned ${completed.error.code}`);
+  if (completed.value.scheduler.lastCompletedBuildId === null) {
+    throw new Error("idle scheduler baseline frame did not complete");
+  }
   const idleEpoch = scheduler.state.invalidationEpoch;
   const idleBuildId = scheduler.state.scheduler.lastCompletedBuildId;
   const started = nowMicros();
@@ -102,6 +105,7 @@ export function runIdle(nowMicros: PerformanceClock): NamedPerformanceExecution 
   return {
     correctness: {
       buildId: idleBuildId,
+      baselineFrame: true,
       idleFrames,
       invalidation: idleEpoch !== finalEpoch,
       invalidationEpoch: finalEpoch,
@@ -193,13 +197,28 @@ interface PendingParserChunk {
 export async function runPartialWriter(): Promise<NamedPerformanceExecution> {
   const calls: number[] = [];
   let writes = 0;
+  let firstWriteStarted: (() => void) | undefined;
+  let releaseFirstWrite: (() => void) | undefined;
+  const firstWriteEntered = new Promise<void>((resolve) => {
+    firstWriteStarted = resolve;
+  });
+  const firstWriteRelease = new Promise<void>((resolve) => {
+    releaseFirstWrite = resolve;
+  });
   const sink: WriterSink = {
     write(bytes, offset) {
       calls.push(offset);
       writes += 1;
       const remaining = bytes.byteLength - offset;
+      if (writes === 1) {
+        firstWriteStarted?.();
+        return firstWriteRelease.then(() => ({
+          acceptedBytes: Math.min(PARTIAL_WRITE_BYTES, remaining),
+          status: "accepted" as const,
+        }));
+      }
       return {
-        acceptedBytes: Math.min(writes === 1 ? PARTIAL_WRITE_BYTES : remaining, remaining),
+        acceptedBytes: remaining,
         status: "accepted",
       };
     },
@@ -222,9 +241,13 @@ export async function runPartialWriter(): Promise<NamedPerformanceExecution> {
     queuePeak = Math.max(queuePeak, snapshot.queuedTransactions);
   };
   sampleQueue();
-  const submissions = transactions.map((transaction) => writer.submit(transaction));
+  const first = writer.submit(transactions[0]);
+  await firstWriteEntered;
   sampleQueue();
-  const receipts = await Promise.all(submissions);
+  const second = writer.submit(transactions[1]);
+  sampleQueue();
+  releaseFirstWrite?.();
+  const receipts = await Promise.all([first, second]);
   sampleQueue();
   const snapshot = await writer.flush();
   sampleQueue();

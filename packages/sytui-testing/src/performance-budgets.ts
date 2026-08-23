@@ -265,8 +265,11 @@ export interface NamedPerformanceMeasurement {
   readonly p99Micros: number;
   readonly maxMicros: number;
   readonly cpuSamplesMicros: readonly number[];
+  /** Null when process resource sampling was disabled for the run. */
   readonly cpuP95Micros: number | null;
+  /** Null when process resource sampling was disabled for the run. */
   readonly cpuMicros: number | null;
+  /** Null when process resource sampling was disabled for the run. */
   readonly rssBytes: number | null;
   readonly queuePeak: number | null;
   readonly idleFrames: number | null;
