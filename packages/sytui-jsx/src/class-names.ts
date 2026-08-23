@@ -18,7 +18,8 @@ export type ClassNameValue = string | false | null | undefined | readonly ClassN
  * engine. Falsy branches and nested arrays are ignored, whitespace is
  * normalized, and the same bounded compiler boundary is used at render time.
  */
-export function cx(...values: readonly ClassNameValue[]): ComposedClassName | undefined {
+export function cx(...values: readonly ClassNameValue[]): ComposedClassName | undefined;
+export function cx(...values: readonly ClassNameValue[]): unknown {
   const tokens: string[] = [];
   for (const value of values) appendClassNameValue(value, tokens, 0);
   if (tokens.length === 0) return undefined;
@@ -32,10 +33,7 @@ export function cx(...values: readonly ClassNameValue[]): ComposedClassName | un
       remedy: "split the surface into smaller styled elements and retry",
     });
   }
-  // The helper has admitted a bounded immutable string; the brand keeps
-  // runtime theme aliases usable without widening direct className literals.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- intentional cx authoring boundary
-  return result as ComposedClassName;
+  return result;
 }
 
 function appendClassNameValue(value: unknown, tokens: string[], depth: number): void {
