@@ -169,6 +169,7 @@ export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
     maxComplexity: 30,
     nextSplit: "split release matrix rendering from report assembly",
   }),
+  "scripts/sytui/release-evidence-gate.mjs": splitBudget(355, 98),
   "scripts/sytui/security-fuzz-case.mjs": Object.freeze({
     maxLines: 1028,
     maxComplexity: 247,

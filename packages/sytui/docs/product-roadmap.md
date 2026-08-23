@@ -227,8 +227,10 @@ structural narrow-layout traces as new components land.
    zero idle frames and bounded queues.
 
 **State:** deterministic host safety and POSIX smoke behavior are implemented;
-physical route receipts and trusted performance authority are deliberately
-not claimed by this repository-only gate.
+the repository-only `sytui:release:evidence` diagnostic now verifies that
+physical route receipts and trusted performance authority are either bound to
+their evidence or reported as blocked. It deliberately makes no physical or
+dedicated performance claim without those external receipts.
 
 **Exit:** route behavior is conservative and documented, failures restore the
 terminal, and performance claims come from reproducible named runs.

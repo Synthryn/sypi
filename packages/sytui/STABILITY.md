@@ -168,6 +168,11 @@ The release checks must verify that the package set remains private, all
 internal pins are exact, the Node engine range remains `>=22 <25`, and both
 Node 22 and Node 24 evidence cells are declared before considering promotion.
 
+Run `npm run sytui:release:evidence` for the repository-only release
+diagnostic. It writes a fail-closed receipt and exits non-zero while physical
+route or dedicated timing evidence is absent; a blocked diagnostic is
+expected for this private checkout and must not be reclassified as support.
+
 ## Build, install, and run
 
 There is no registry install yet. From the current checkout:
