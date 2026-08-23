@@ -35,6 +35,28 @@ function focusableButton(): UIElement {
   });
 }
 
+function boundedButton(): UIElement {
+  return View({
+    bindings: [
+      {
+        actionId: 2n,
+        commandId: "button.activate",
+        pointerRoutes: [{ button: "primary", gesture: "activate" }],
+        title: "Activate",
+      },
+    ],
+    id: 2n,
+    semantics: { name: "Activate", role: "button" },
+    style: {
+      interaction: { pointerEvents: "auto" },
+      layout: {
+        height: { kind: "cells", value: 1 },
+        width: { kind: "cells", value: 10 },
+      },
+    },
+  });
+}
+
 function sourceElement(renderIndex: number, renderFailure: Error): UIElement {
   switch (renderIndex) {
     case 0:
@@ -256,6 +278,37 @@ describe("component test renderer", () => {
     });
     expect(renderer.screen.queryByText("missing")).toBeNull();
 
+    expect(renderer.dispose().ok).toBe(true);
+  });
+
+  it("clicks an accessibility match at its bounded center", async () => {
+    const commands: string[] = [];
+    const renderer = testRender(boundedButton(), {
+      onCommand: (command) => {
+        commands.push(command.commandId);
+      },
+      viewport: { columns: 20, rows: 4 },
+    });
+    const target = renderer.screen.getByRole("button", { name: "Activate" });
+    expect(target.node?.bounds).toMatchObject({ column: 0, row: 0, width: 10, height: 1 });
+
+    await expect(renderer.user.clickTarget(target)).resolves.toMatchObject({ ok: true });
+    expect(commands).toEqual(["button.activate"]);
+    expect(renderer.dispose().ok).toBe(true);
+  });
+
+  it("rejects semantic clicks without bounded accessibility geometry", async () => {
+    const renderer = testRender(button());
+    const target = renderer.screen.getByRole("button", { name: "Activate" });
+
+    await expect(renderer.user.clickTarget(target)).resolves.toMatchObject({
+      error: {
+        operation: "user.clickTarget",
+        remedy: "query a visible semantic node before clicking it",
+        received: ["1"],
+      },
+      ok: false,
+    });
     expect(renderer.dispose().ok).toBe(true);
   });
 

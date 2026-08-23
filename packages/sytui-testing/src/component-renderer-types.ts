@@ -133,6 +133,14 @@ export interface ComponentTestUserEvent {
       readonly modifiers?: readonly InputModifier[];
     }>,
   ): Promise<ComponentTestResult<InputInteractionReceipt>>;
+  /** Click the center of an accessibility-backed match with visible bounds. */
+  clickTarget(
+    target: ComponentTestScreenMatch,
+    options?: Readonly<{
+      readonly button?: Exclude<InputMouseButton, "none">;
+      readonly modifiers?: readonly InputModifier[];
+    }>,
+  ): Promise<ComponentTestResult<InputInteractionReceipt>>;
   resize(
     input: ComponentTestViewport | number,
     rows?: number,
