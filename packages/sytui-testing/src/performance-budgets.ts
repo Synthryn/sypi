@@ -20,6 +20,7 @@ import {
   type DedicatedEnvironmentManifest,
 } from "./dedicated-benchmarks-types.ts";
 import { runIdle, runParserFlood, runPartialWriter } from "./performance-budgets-workloads.ts";
+import { runPublicContentBenchmark } from "./content-benchmark.ts";
 import { runRenderBudgetDiagnostics } from "./render-budgets.ts";
 
 export { NamedPerformanceFailure } from "./performance-budgets-gate.ts";
@@ -524,7 +525,7 @@ async function runNamedWorkload(
     case "long-editor":
       return runRenderWorkload("long-editor", nowMicros, "long-editor-public-renderer");
     case "stream-append":
-      return runStream();
+      return runPublicContentStream(nowMicros);
     case "markdown-stream":
     case "stream":
       return runStream();
@@ -610,6 +611,21 @@ function runEditor(): NamedPerformanceExecution {
       operations: commands.length + 1,
     },
     variant: "text-input-grapheme-history",
+  };
+}
+
+function runPublicContentStream(nowMicros: PerformanceClock): NamedPerformanceExecution {
+  const execution = runPublicContentBenchmark(nowMicros);
+  return {
+    correctness: execution.correctness,
+    metrics: {
+      acceptedBytes: execution.metrics.acceptedInputBytes,
+      bytes: execution.metrics.inputBytes,
+      frameCells: execution.metrics.frameCells,
+      operations: execution.metrics.renderPasses,
+      renderPasses: execution.metrics.renderPasses,
+    },
+    variant: execution.variant,
   };
 }
 

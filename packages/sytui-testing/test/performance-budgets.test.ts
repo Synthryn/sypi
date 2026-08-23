@@ -260,6 +260,10 @@ describe("named TypeScript performance measurements", () => {
     expect(nonIdle.map((measurement) => measurement.idleFrames)).toEqual(nonIdle.map(() => null));
     expect(report.measurements[4]?.metrics.frameCells).toBeTypeOf("number");
     expect(report.measurements[4]?.metrics.renderPasses).toBeTypeOf("number");
+    expect(report.measurements[5]).toMatchObject({
+      metrics: { acceptedBytes: 1_254_186, bytes: 1_992_042 },
+      variant: "one-byte-and-high-rate-streaming-markdown",
+    });
     expect(report.measurements[7]?.metrics.editorCommands).toBe(7);
     expect(report.measurements[8]?.metrics.frameCells).toBeTypeOf("number");
     expect(report.measurements[4]?.correctnessHash).toMatch(/^[a-f0-9]{64}$/u);
