@@ -9,6 +9,7 @@ export { List } from "./list.ts";
 export { Table } from "./table.ts";
 export { Popover, Editor } from "./overlays.ts";
 export { Alert, ConfirmDialog, Toast } from "./feedback.ts";
+export { ToastStack } from "./toast-stack.ts";
 export type {
   AlertProps,
   ConfirmDialogAction,
@@ -17,6 +18,7 @@ export type {
   FeedbackTone,
   ToastProps,
 } from "./feedback.ts";
+export type { ToastStackProps } from "./toast-stack.ts";
 export {
   AppShell,
   Chart,

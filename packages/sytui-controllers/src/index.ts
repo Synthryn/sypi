@@ -60,6 +60,19 @@ export {
   type TranscriptWindow,
 } from "./transcript.ts";
 export {
+  DEFAULT_TOAST_QUEUE_ITEMS,
+  MAX_TOAST_QUEUE_DESCRIPTION_LENGTH,
+  MAX_TOAST_QUEUE_ID_LENGTH,
+  MAX_TOAST_QUEUE_ITEMS,
+  MAX_TOAST_QUEUE_MESSAGE_LENGTH,
+  MAX_TOAST_QUEUE_TITLE_LENGTH,
+  ToastQueueController,
+  type ToastQueueControllerOptions,
+  type ToastQueueItem,
+  type ToastQueueSnapshot,
+  type ToastQueueTone,
+} from "./toast-queue.ts";
+export {
   createSelectionController,
   createTextInputController,
   createVirtualizationController,

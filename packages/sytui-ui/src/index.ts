@@ -34,6 +34,7 @@ import {
   Tabs,
   Text,
   Toast,
+  ToastStack,
   Tree,
   type StackProps,
 } from "./components.ts";
@@ -132,6 +133,7 @@ export {
   dispatchControllerAction,
   matchingSelectionSnapshot,
   selectionIndexForAction,
+  toastQueueIndexForAction,
 } from "./controllers.ts";
 export type { ControllerActionOptions } from "./controllers.ts";
 export {
@@ -226,6 +228,7 @@ export {
   Tabs,
   Text,
   Toast,
+  ToastStack,
   Tree,
 };
 export type {
@@ -272,9 +275,12 @@ export type {
   TreeItem,
   TreeProps,
   ToastProps,
+  ToastStackProps,
   SwitchProps,
   FeedbackTone,
 } from "./components.ts";
+export { MAX_TOAST_STACK_ITEMS } from "./toast-stack.ts";
+export type { ToastQueueItem, ToastQueueTone } from "@sytui/controllers";
 export type { CheckboxProps } from "./checkbox.ts";
 export type { RadioProps } from "./controls.ts";
 export type { RadioGroupItem, RadioGroupProps } from "./radio-group.ts";

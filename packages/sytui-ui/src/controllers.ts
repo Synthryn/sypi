@@ -14,6 +14,7 @@ import {
   TabsController,
   TranscriptController,
   TextInputController,
+  ToastQueueController,
   TreeController,
   VirtualizationController,
   type Controller,
@@ -27,6 +28,10 @@ import {
   type TreeControllerOptions,
   type SelectionSnapshot,
   type TextInputSnapshot,
+  type ToastQueueControllerOptions,
+  type ToastQueueItem,
+  type ToastQueueSnapshot,
+  type ToastQueueTone,
   type TranscriptSnapshot,
   type TreeSnapshot,
   type VirtualizationSnapshot,
@@ -47,6 +52,7 @@ export {
   TabsController,
   TranscriptController,
   TextInputController,
+  ToastQueueController,
   TreeController,
   VirtualizationController,
 };
@@ -65,6 +71,10 @@ export type {
   SelectionControllerOptions,
   SelectionSnapshot,
   TextInputSnapshot,
+  ToastQueueControllerOptions,
+  ToastQueueItem,
+  ToastQueueSnapshot,
+  ToastQueueTone,
   TranscriptSnapshot,
   TreeControllerItem,
   TreeControllerOptions,
@@ -106,6 +116,18 @@ export function selectionIndexForAction(
   return index < 0 ? undefined : index;
 }
 
+/** Finds the queue index represented by a notification action identity. */
+export function toastQueueIndexForAction(
+  snapshot: ToastQueueSnapshot,
+  actionId: UIKey,
+): number | undefined {
+  const candidate = String(actionId);
+  const index = snapshot.items.findIndex(
+    (item) => item.id === candidate || canonicalIdentifier(item.id) === candidate,
+  );
+  return index < 0 ? undefined : index;
+}
+
 /** Returns a selection snapshot only when its item identity matches the view. */
 export function matchingSelectionSnapshot(
   snapshot: SelectionSnapshot,
@@ -123,6 +145,8 @@ function controllerInput(
   context: UIActionContext,
   options: ControllerActionOptions,
 ): ControllerInput {
+  const queueInput = toastQueueInput(snapshot, context, options);
+  if (queueInput !== undefined) return queueInput;
   const selectionIndex =
     options.index ??
     (isSelectionSnapshot(snapshot)
@@ -171,6 +195,38 @@ function controllerInput(
   };
 }
 
+function toastQueueInput(
+  snapshot: ControllerSnapshot,
+  context: UIActionContext,
+  options: ControllerActionOptions,
+): ControllerInput | undefined {
+  if (!isToastQueueSnapshot(snapshot)) return undefined;
+  const actionIndex = options.index ?? toastQueueIndexForAction(snapshot, context.actionId);
+  if (context.inputRoute === "pointer") {
+    return {
+      kind: "pointer",
+      gesture: context.gesture ?? "activate",
+      ...(actionIndex === undefined ? {} : { index: actionIndex }),
+      ...(options.delta === undefined ? {} : { delta: options.delta }),
+    };
+  }
+  if (context.inputRoute === "keyboard") {
+    const stroke = context.sequence?.at(-1);
+    const key = context.key ?? stroke?.key ?? "";
+    if (actionIndex !== undefined && (key === "Enter" || key === " " || key === "Escape")) {
+      return { kind: "command", commandId: "toast-queue.dismiss", index: actionIndex };
+    }
+    return { kind: "keyboard", key, modifiers: context.modifiers ?? stroke?.modifiers };
+  }
+  return {
+    kind: "command",
+    commandId: options.commandId ?? context.commandId,
+    ...(actionIndex === undefined ? {} : { index: actionIndex }),
+    ...(options.delta === undefined ? {} : { amount: options.delta }),
+    ...(options.text === undefined ? {} : { text: options.text }),
+  };
+}
+
 function controllerCommandId(
   commandId: string,
   snapshot: ControllerSnapshot,
@@ -196,6 +252,10 @@ function isSelectionSnapshot(snapshot: ControllerSnapshot): snapshot is Selectio
 
 function isTreeSnapshot(snapshot: ControllerSnapshot): snapshot is TreeSnapshot {
   return "kind" in snapshot && snapshot.kind === "tree";
+}
+
+function isToastQueueSnapshot(snapshot: ControllerSnapshot): snapshot is ToastQueueSnapshot {
+  return "kind" in snapshot && snapshot.kind === "toast-queue";
 }
 
 function treeIndexForAction(
