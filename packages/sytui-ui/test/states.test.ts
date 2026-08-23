@@ -25,6 +25,11 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+function requireText(value: unknown): string {
+  if (typeof value !== "string") throw new Error("missing rendered text");
+  return value;
+}
+
 function semanticValue(state: UIElement): string {
   const semantics = state.props.semantics;
   if (!isRecord(semantics)) throw new Error("missing status semantics");
@@ -196,6 +201,97 @@ describe("@sytui/ui keyboard legend", () => {
       KeyboardLegend({ items: [], emptyLabel: "no key bindings" }).children[0]?.props,
     ).toMatchObject({
       text: "no key bindings",
+    });
+  });
+
+  it("projects inspectKeymap routes without exposing command identity", () => {
+    const inspected = {
+      truncated: false,
+      legend: [
+        {
+          commandId: "editor.comment",
+          label: "comment line",
+          source: "application",
+          layer: "application",
+          targetId: null,
+          disabled: false,
+          active: true,
+          routes: [
+            {
+              signature: "Control+k Control+c",
+              display: "Ctrl+K Ctrl+C",
+              sequence: [],
+              multiStroke: true,
+            },
+          ],
+        },
+        {
+          commandId: "editor.close",
+          label: "close editor",
+          source: "application",
+          layer: "application",
+          targetId: null,
+          disabled: true,
+          active: false,
+          routes: [
+            {
+              signature: "Escape",
+              display: "Escape",
+              sequence: [],
+              multiStroke: false,
+            },
+          ],
+        },
+      ],
+    } as const;
+
+    const legend = KeyboardLegend({ inspection: inspected, columns: 20 });
+    expect(legend.props).toMatchObject({
+      semantics: { role: "list", value: "2 shortcuts" },
+    });
+    expect(legend.children[0]?.props).toMatchObject({
+      semantics: {
+        role: "listitem",
+        name: "comment line",
+        value: "Ctrl+K Ctrl+C",
+        state: { selected: true, disabled: false },
+      },
+    });
+    expect(legend.children[0]?.props).not.toHaveProperty("commandId");
+    expect(legend.children[0]?.children[0]?.props).toMatchObject({
+      text: "Ctrl+K Ctrl+C\ncomment line",
+    });
+    expect(legend.children[1]?.props).toMatchObject({
+      semantics: {
+        role: "listitem",
+        state: { selected: false, disabled: true },
+      },
+      style: { interaction: { disabled: true }, paint: { foreground: "muted" } },
+    });
+  });
+
+  it("wraps and clips untrusted entries at a narrow terminal width", () => {
+    const legend = KeyboardLegend({
+      columns: 20,
+      items: [
+        {
+          keys: ["Control+Shift+P"],
+          label: "open the command palette now",
+          description: "available from the focused shell",
+        },
+      ],
+    });
+    const text = requireText(legend.children[0]?.children[0]?.props.text);
+    expect(text.includes("\n")).toBe(true);
+    expect(text.split("\n").every((line) => Array.from(line).length <= 20)).toBe(true);
+    expect(legend.props).toMatchObject({
+      style: { layout: { overflow: "clip" } },
+    });
+    expect(legend.children[0]?.props).toMatchObject({
+      semantics: {
+        role: "listitem",
+        description: "available from the focused shell",
+      },
     });
   });
 });
