@@ -553,6 +553,35 @@ describe("VirtualizedList", () => {
     });
   });
 
+  it.each([
+    { itemOffset: 32_000, rowHeight: 2, sceneOffset: 64_000 },
+    { itemOffset: 65_000, rowHeight: 2, sceneOffset: 130_000 },
+    { itemOffset: 500_000, rowHeight: 2, sceneOffset: 1_000_000 },
+    { itemOffset: 500_000, rowHeight: 3, sceneOffset: 6 },
+    { itemOffset: 500_000, rowHeight: 1_024, sceneOffset: 2_048 },
+  ])(
+    "keeps a million-item source bounded and active at item offset $itemOffset with row height $rowHeight",
+    ({ itemOffset, rowHeight, sceneOffset }) => {
+      const model = createVirtualizedList({
+        ...options(source(1_000_000, { key: 0, item: 0 })),
+        rowHeight,
+      });
+      const window = requireValue(model.scrollTo(itemOffset));
+      const rendered = renderSurface(model.render(), model.list.viewport);
+      const viewport = requireScrollViewport(rendered.scene);
+
+      expect(window.offset).toBe(itemOffset);
+      expect(viewport.props).toMatchObject({ offsetRow: sceneOffset });
+      expect(viewport.semantics?.value).toBe(`row ${itemOffset * rowHeight}`);
+      expectBoundedRender(rendered, 12);
+      expect(rendered.scene.nodes.length).toBeLessThan(128);
+      expect(firstVisiblePlacement(rendered, window.visibleStart)?.rect).toMatchObject({
+        y: 0,
+        height: rowHeight,
+      });
+    },
+  );
+
   it("renders useful empty and failure states instead of throwing on malformed sources", () => {
     const empty = VirtualizedList({
       ...options({ count: 0, getKey: () => "unused", getItem: () => "unused" }),
@@ -583,11 +612,15 @@ describe("VirtualizedList", () => {
     expect(invalidCount.props).toMatchObject({ semantics: { role: "status" } });
   });
 
-  it("fails closed before materializing an oversized viewport", () => {
+  it.each([
+    { rows: 513, rowHeight: 1 },
+    { rows: 1_026, rowHeight: 2 },
+  ])("fails closed before materializing an oversized viewport", ({ rows, rowHeight }) => {
     const calls = { key: 0, item: 0 };
     const surface = VirtualizedList({
       ...options(source(10_000, calls)),
-      viewport: { columns: 80, rows: 513 },
+      viewport: { columns: 80, rows },
+      rowHeight,
     });
 
     expect(surface.props).toMatchObject({

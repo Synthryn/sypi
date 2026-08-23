@@ -268,33 +268,10 @@ function renderWindow<Item>(
 ): UIElement {
   const label = options.label ?? "virtualized list";
   const rowHeight = window.rows[0]?.height ?? 1;
-  const logicalOffsetRow = window.offset * rowHeight;
-  const usesGlobalOrigin = logicalOffsetRow <= MAX_SCROLL_OFFSET;
-  const visibleRows = window.visibleEnd - window.visibleStart;
-  if (visibleRows > MAX_RENDERED_ROWS) {
-    throw new Error("virtualized viewport exceeds the bounded materialization limit");
-  }
-  const renderLimit = MAX_RENDERED_ROWS;
-  const contextLimit = Math.max(0, renderLimit - visibleRows);
-  const availableBefore = window.visibleStart - window.start;
-  const availableAfter = window.end - window.visibleEnd;
-  // Keep large cell offsets local to the materialized window. The controller
-  // owns the logical offset; only a bounded overscan prefix/suffix need layout
-  // space once the contract's cell coordinate bound is exceeded. The same
-  // cap keeps a caller-selected maximum overscan below scene node admission.
-  const beforeRows = Math.min(
-    availableBefore,
-    Math.floor(contextLimit / 2),
-    Math.floor(MAX_SCROLL_OFFSET / rowHeight),
+  const geometry = resolveWindowGeometry(window, rowHeight);
+  const sourceRows = window.rows.filter(
+    (row) => row.index >= geometry.renderStart && row.index < geometry.renderEnd,
   );
-  const afterRows = Math.min(
-    availableAfter,
-    contextLimit - beforeRows,
-    Math.floor(MAX_SCROLL_OFFSET / rowHeight),
-  );
-  const renderStart = window.visibleStart - beforeRows;
-  const renderEnd = window.visibleEnd + afterRows;
-  const sourceRows = window.rows.filter((row) => row.index >= renderStart && row.index < renderEnd);
   const rows = sourceRows.map((row) =>
     NativeView(
       cleanProps({
@@ -317,14 +294,14 @@ function renderWindow<Item>(
       }),
     ),
   );
-  const before = usesGlobalOrigin ? spacerChunks(renderStart * rowHeight) : [];
-  const after = usesGlobalOrigin ? [] : spacerChunks(afterRows * rowHeight);
+  const before = geometry.usesGlobalOrigin ? spacerChunks(geometry.beforeHeight) : [];
+  const after = geometry.usesGlobalOrigin ? [] : spacerChunks(geometry.afterHeight);
   const scrollBindings = listBindings(options, label);
   const viewport = ScrollArea({
     label: `${label} viewport`,
-    offsetRow: usesGlobalOrigin ? logicalOffsetRow : beforeRows * rowHeight,
+    offsetRow: geometry.sceneOffsetRow,
     semantics: withRole(
-      { value: `row ${String(logicalOffsetRow)}` },
+      { value: `row ${String(geometry.logicalOffsetRow)}` },
       "region",
       `${label} viewport`,
     ),
@@ -360,6 +337,65 @@ function renderWindow<Item>(
       ),
     }),
   );
+}
+
+interface VirtualWindowGeometry {
+  readonly logicalOffsetRow: number;
+  readonly sceneOffsetRow: number;
+  readonly usesGlobalOrigin: boolean;
+  readonly beforeHeight: number;
+  readonly afterHeight: number;
+  readonly renderStart: number;
+  readonly renderEnd: number;
+}
+
+function resolveWindowGeometry(
+  window: VirtualListWindow<unknown>,
+  rowHeight: number,
+): VirtualWindowGeometry {
+  const logicalOffsetRow = checkedCellExtent(window.offset, rowHeight, "virtualized list offset");
+  const visibleRows = window.visibleEnd - window.visibleStart;
+  if (visibleRows > MAX_RENDERED_ROWS) {
+    throw new Error("virtualized viewport exceeds the bounded materialization limit");
+  }
+
+  const contextLimit = Math.max(0, MAX_RENDERED_ROWS - visibleRows);
+  const maxSpacerRows = Math.floor(MAX_SCROLL_OFFSET / rowHeight);
+  const beforeRows = Math.min(
+    window.visibleStart - window.start,
+    Math.floor(contextLimit / 2),
+    maxSpacerRows,
+  );
+  const afterRows = Math.min(
+    window.end - window.visibleEnd,
+    contextLimit - beforeRows,
+    maxSpacerRows,
+  );
+  const renderStart = window.visibleStart - beforeRows;
+  const renderEnd = window.visibleEnd + afterRows;
+  const beforeHeight = checkedCellExtent(renderStart, rowHeight, "virtualized list prefix");
+  const afterHeight = checkedCellExtent(afterRows, rowHeight, "virtualized list suffix");
+  const usesGlobalOrigin = logicalOffsetRow <= MAX_SCROLL_OFFSET;
+
+  return {
+    logicalOffsetRow,
+    sceneOffsetRow: usesGlobalOrigin
+      ? logicalOffsetRow
+      : checkedCellExtent(beforeRows, rowHeight, "virtualized list virtual origin"),
+    usesGlobalOrigin,
+    beforeHeight,
+    afterHeight,
+    renderStart,
+    renderEnd,
+  };
+}
+
+function checkedCellExtent(rowCount: number, rowHeight: number, label: string): number {
+  const extent = rowCount * rowHeight;
+  if (!Number.isSafeInteger(extent) || extent < 0) {
+    throw new Error(`${label} exceeds the supported cell range`);
+  }
+  return extent;
 }
 
 function spacerChunks(height: number): readonly UIElement[] {
