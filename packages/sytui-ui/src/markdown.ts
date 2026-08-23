@@ -93,8 +93,8 @@ export const Markdown = (props: MarkdownProps): UIElement => {
   const label = boundedLabel(sourceLabel ?? "markdown");
   const snapshot =
     controller === undefined ? undefined : updateController(controller, source, chunks);
-  const text = snapshot?.source ?? boundedText(source ?? joinChunks(chunks));
-  const blocks = snapshot?.blocks ?? parseBlocks(text);
+  const text = snapshot === undefined ? boundedText(source ?? joinChunks(chunks)) : undefined;
+  const blocks = snapshot?.blocks ?? parseBlocks(text ?? "");
   const content =
     blocks.length === 0
       ? [Text({ text: boundedText(emptyLabel), tone: "muted" })]
@@ -113,7 +113,11 @@ export const Markdown = (props: MarkdownProps): UIElement => {
         ...rest.semantics,
         role: "document",
         name: rest.semantics?.name ?? label,
-        value: rest.semantics?.value ?? boundedSemanticValue(text),
+        value:
+          rest.semantics?.value ??
+          (snapshot === undefined
+            ? boundedSemanticValue(text ?? "")
+            : semanticValueForSnapshot(snapshot)),
         live: rest.semantics?.live ?? (streaming ? "polite" : "off"),
       },
     }),
@@ -155,7 +159,11 @@ function appendTextNode(previous: TextNode | null, chunk: string): TextNode | nu
 }
 
 function materializeTextNode(node: TextNode | null): string {
-  if (node === null) return "";
+  return textNodeParts(node).join("");
+}
+
+function textNodeParts(node: TextNode | null): string[] {
+  if (node === null) return [];
   const parts: string[] = [];
   let current: TextNode | null = node;
   while (current !== null) {
@@ -163,7 +171,7 @@ function materializeTextNode(node: TextNode | null): string {
     current = current.previous;
   }
   parts.reverse();
-  return parts.join("");
+  return parts;
 }
 
 /**
@@ -394,22 +402,39 @@ export class MarkdownController {
     chunks: readonly string[],
   ): { readonly index: number; readonly offset: number } | null {
     if (this.sourceLengthValue === 0) return { index: 0, offset: 0 };
-    const source = this.sourceText();
+    const sourceParts = textNodeParts(this.sourceNode);
+    let sourcePartIndex = 0;
+    let sourcePartOffset = 0;
     let sourceOffset = 0;
     for (let index = 0; index < chunks.length; index += 1) {
       const chunk = chunks[index];
       if (typeof chunk !== "string") throw new TypeError("markdown chunk must be a string");
-      if (chunk.length === 0) continue;
-      const remaining = this.sourceLengthValue - sourceOffset;
-      if (chunk.length <= remaining && source.startsWith(chunk, sourceOffset)) {
-        sourceOffset += chunk.length;
-        if (sourceOffset === this.sourceLengthValue) return { index: index + 1, offset: 0 };
-        continue;
+      let chunkOffset = 0;
+      while (chunkOffset < chunk.length && sourceOffset < this.sourceLengthValue) {
+        const sourcePart = sourceParts[sourcePartIndex];
+        if (sourcePart === undefined) return null;
+        const available = Math.min(
+          chunk.length - chunkOffset,
+          sourcePart.length - sourcePartOffset,
+        );
+        if (
+          sourcePart.slice(sourcePartOffset, sourcePartOffset + available) !==
+          chunk.slice(chunkOffset, chunkOffset + available)
+        ) {
+          return null;
+        }
+        sourceOffset += available;
+        chunkOffset += available;
+        sourcePartOffset += available;
+        if (sourcePartOffset === sourcePart.length) {
+          sourcePartIndex += 1;
+          sourcePartOffset = 0;
+        }
       }
-      if (chunk.length > remaining && source.startsWith(chunk.slice(0, remaining), sourceOffset)) {
-        return { index, offset: remaining };
+      if (sourceOffset === this.sourceLengthValue) {
+        if (chunkOffset < chunk.length) return { index, offset: chunkOffset };
+        return { index: index + 1, offset: 0 };
       }
-      return null;
     }
     return sourceOffset === this.sourceLengthValue ? { index: chunks.length, offset: 0 } : null;
   }
@@ -784,12 +809,27 @@ function fenceLanguage(line: string): string | null {
 
 function joinChunks(chunks: readonly string[] | undefined): string {
   if (chunks === undefined || chunks.length === 0) return "";
-  let output = "";
+  const retained: string[] = [];
+  let length = 0;
   for (const chunk of chunks) {
-    if (typeof chunk !== "string" || output.length >= MAX_MARKDOWN_SOURCE_LENGTH) break;
-    output += chunk.slice(0, MAX_MARKDOWN_SOURCE_LENGTH - output.length);
+    if (typeof chunk !== "string" || length >= MAX_MARKDOWN_SOURCE_LENGTH) break;
+    const accepted = chunk.slice(0, MAX_MARKDOWN_SOURCE_LENGTH - length);
+    if (accepted.length > 0) retained.push(accepted);
+    length += accepted.length;
   }
-  return output;
+  return retained.join("");
+}
+
+function semanticValueForSnapshot(snapshot: MarkdownControllerSnapshot): string {
+  if (snapshot.metrics.parsedCharacters <= MAX_MARKDOWN_LABEL_LENGTH) {
+    return boundedSemanticValue(snapshot.source);
+  }
+  // Long retained streams use a bounded block summary instead of flattening the source chain.
+  const first = snapshot.blocks[0];
+  if (first === undefined) return "";
+  if (!snapshot.complete && snapshot.blocks.length === 1) return "";
+  if (first.kind === "code") return boundedSemanticValue(first.language ?? "code");
+  return boundedSemanticValue(first.source);
 }
 
 function boundedText(value: string, maximum = MAX_MARKDOWN_SOURCE_LENGTH): string {

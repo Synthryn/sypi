@@ -170,6 +170,7 @@ function runMarkdownBenchmark(
   const sourceChunks = chunkText(MARKDOWN_SOURCE, BURST_SIZE);
   const sourceRevision = renderMarkdownSourceRevisions(
     sourceChunks,
+    MARKDOWN_SOURCE,
     "source revision",
     nowMicros,
     phases,
@@ -446,6 +447,8 @@ function renderMarkdownStream(
   phases: Record<SceneRenderStage, number>,
 ): MarkdownStreamExecution {
   const controller = new MarkdownController();
+  // Keep array identity stable so the public chunk surface consumes only new input.
+  const retainedChunks: string[] = [];
   const sampledRevisions = sampleRevisionIndexes(chunks.length);
   let acceptedBytes = 0;
   let inputBytes = 0;
@@ -458,13 +461,14 @@ function renderMarkdownStream(
     if (chunk === undefined) continue;
     inputBytes += utf8ByteLength(chunk);
     const previousParsedCharacters = controller.snapshot.metrics.parsedCharacters;
-    const snapshot = controller.append(chunk);
+    retainedChunks.push(chunk);
+    const element = Markdown({ controller, chunks: retainedChunks, label, streaming });
+    const snapshot = controller.snapshot;
     if (snapshot.metrics.resets !== 0) {
       throw new ContentBenchmarkFailure(`${label} append path unexpectedly reset`);
     }
     const acceptedCharacters = snapshot.metrics.parsedCharacters - previousParsedCharacters;
     acceptedBytes += utf8ByteLength(chunk.slice(0, acceptedCharacters));
-    const element = Markdown({ controller, label, streaming });
     surfaceRevisions += 1;
     if (sampledRevisions.has(index)) {
       value = renderMarkdown(element, nowMicros, phases);
@@ -490,6 +494,7 @@ function renderMarkdownStream(
 
 function renderMarkdownSourceRevisions(
   chunks: readonly string[],
+  completeSource: string,
   label: string,
   nowMicros: () => number,
   phases: Record<SceneRenderStage, number>,
@@ -498,7 +503,7 @@ function renderMarkdownSourceRevisions(
   const sampledRevisions = sampleRevisionIndexes(chunks.length);
   let acceptedBytes = 0;
   let inputBytes = 0;
-  let source = "";
+  let sourceLength = 0;
   let value: RenderedElement | undefined;
   let surfaceRevisions = 0;
   let renderedRevisions = 0;
@@ -508,7 +513,8 @@ function renderMarkdownSourceRevisions(
     if (chunk === undefined) continue;
     inputBytes += utf8ByteLength(chunk);
     const previousParsedCharacters = controller.snapshot.metrics.parsedCharacters;
-    source += chunk;
+    sourceLength += chunk.length;
+    const source = completeSource.slice(0, sourceLength);
     const element = Markdown({ controller, source, label, streaming: true });
     const snapshot = controller.snapshot;
     if (snapshot.metrics.resets !== 0) {
@@ -605,13 +611,33 @@ function chunkText(source: string, size: number): readonly string[] {
 }
 
 function highRateChunksFor(totalBytes: number): readonly string[] {
-  let source = "";
+  const chunks: string[] = [];
+  const pending: string[] = [];
+  let pendingLength = 0;
+  let remaining = totalBytes;
   let index = 0;
-  while (source.length < totalBytes) {
-    source += highRateMarkdownBlock(index);
+  while (remaining > 0) {
+    const block = highRateMarkdownBlock(index);
     index += 1;
+    let offset = 0;
+    while (offset < block.length && remaining > 0) {
+      const available = Math.min(
+        block.length - offset,
+        remaining,
+        HIGH_RATE_BURST_SIZE - pendingLength,
+      );
+      pending.push(block.slice(offset, offset + available));
+      pendingLength += available;
+      offset += available;
+      remaining -= available;
+      if (pendingLength === HIGH_RATE_BURST_SIZE || remaining === 0) {
+        chunks.push(pending.join(""));
+        pending.length = 0;
+        pendingLength = 0;
+      }
+    }
   }
-  return chunkText(source.slice(0, totalBytes), HIGH_RATE_BURST_SIZE);
+  return Object.freeze(chunks);
 }
 
 function highRateMarkdownBlock(index: number): string {
