@@ -159,6 +159,18 @@ describe("TextInputController editor movement and history", () => {
     expect(controller.snapshot.viewport).toMatchObject({ width: 8, height: 4 });
   });
 
+  it("reveals a wide grapheme caret within the terminal-cell viewport", () => {
+    const controller = new TextInputController({
+      value: "界界界界",
+      viewport: { width: 4, height: 1 },
+    });
+
+    expect(controller.snapshot).toMatchObject({
+      caret: { line: 0, column: 4 },
+      viewport: { leftColumn: 3, topLine: 0, width: 4, height: 1 },
+    });
+  });
+
   it("routes paste as one history unit and exposes undo/redo capabilities", () => {
     const controller = new TextInputController({ value: "draft" });
     command(controller, "input.document-home");

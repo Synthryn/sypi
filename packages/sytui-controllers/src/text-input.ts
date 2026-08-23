@@ -127,7 +127,12 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     const navigation = new TextInputNavigationCache();
     const lines = navigation.lines(value);
     const caret = textInputCaret(value, boundaries, cursor, lines);
-    const viewport = revealTextInputCaret(textInputViewport(viewportSize), caret, lines.length);
+    const viewport = revealTextInputCaret(
+      textInputViewport(viewportSize),
+      caret,
+      lines.length,
+      value,
+    );
     super(
       Object.freeze({
         kind: "text-input" as const,
@@ -292,6 +297,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
       Object.freeze({ ...this.#viewport, width, height }),
       this.snapshot.caret,
       this.#navigation.lines(this.snapshot.value).length,
+      this.snapshot.value,
     );
     return this.commitState(
       Object.freeze({
@@ -745,7 +751,9 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     const selectionEnd = Math.max(normalizedAnchor, normalizedCursor);
     const lines = this.#navigation.lines(value);
     const caret = textInputCaret(value, boundaries, normalizedCursor, lines);
-    if (revealCaret) this.#viewport = revealTextInputCaret(this.#viewport, caret, lines.length);
+    if (revealCaret) {
+      this.#viewport = revealTextInputCaret(this.#viewport, caret, lines.length, value);
+    }
     this.#anchor = normalizedAnchor;
     this.#boundariesValue = value;
     this.#boundaries = boundaries;

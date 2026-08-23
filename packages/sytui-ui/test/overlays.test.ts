@@ -286,6 +286,28 @@ describe("@sytui/ui overlays and editing", () => {
     });
   });
 
+  it("keeps a wide controller-backed caret inside the editor cell viewport", () => {
+    const controller = new TextInputController({
+      value: "界界界界",
+      viewport: { height: 1, width: 4 },
+    });
+    const editor = Editor({ controller, label: "message" });
+    const renderOptions = {
+      baseRevision: null,
+      revision: 1n,
+      sessionGeneration: 1n,
+      viewport: { columns: 4, rows: 1 },
+    } as const;
+    const input = requireInputNode(requireProjectedScene(projectElement(editor, renderOptions)));
+    const rendered = requireRender(
+      renderElement(editor, { ...renderOptions, focusedNodeId: BigInt(input.id) }),
+    );
+
+    expect(controller.snapshot.viewport.leftColumn).toBe(3);
+    expect(rendered.result.frame.spans.map((span) => span.text).join("")).toBe("界");
+    expect(rendered.result.frame.cursor).toMatchObject({ column: 2, row: 0, visible: true });
+  });
+
   it("preserves an explicit editor width while applying editor defaults", () => {
     const editor = Editor({
       label: "message",

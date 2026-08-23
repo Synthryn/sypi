@@ -4,6 +4,7 @@ import {
   lineRanges,
   type TextLineRange,
 } from "./text-input-navigation.ts";
+import { segmentUnicode } from "@sytui/core";
 import { isFiniteInteger } from "./shared.ts";
 
 /** Safe upper bound for editor viewport dimensions. */
@@ -20,7 +21,9 @@ export interface TextInputViewport {
   readonly topLine: number;
   /** First grapheme column visible on each logical line. */
   readonly leftColumn: number;
+  /** Editor width measured in terminal cells. */
   readonly width: number;
+  /** Editor height measured in terminal rows. */
   readonly height: number;
 }
 
@@ -52,6 +55,7 @@ export function revealTextInputCaret(
   viewport: TextInputViewport,
   caret: TextInputCaret,
   lineCount: number,
+  value?: string,
 ): TextInputViewport {
   const maxTopLine = Math.max(0, lineCount - viewport.height);
   const topLine = Math.min(
@@ -63,12 +67,54 @@ export function revealTextInputCaret(
         : viewport.topLine,
   );
   const leftColumn =
-    caret.column < viewport.leftColumn
-      ? caret.column
-      : caret.column >= viewport.leftColumn + viewport.width
-        ? caret.column - viewport.width + 1
-        : viewport.leftColumn;
+    value === undefined
+      ? revealGraphemeColumn(viewport, caret)
+      : revealVisualColumn(viewport, caret, value);
   return Object.freeze({ ...viewport, topLine, leftColumn });
+}
+
+function revealGraphemeColumn(viewport: TextInputViewport, caret: TextInputCaret): number {
+  return caret.column < viewport.leftColumn
+    ? caret.column
+    : caret.column >= viewport.leftColumn + viewport.width
+      ? caret.column - viewport.width + 1
+      : viewport.leftColumn;
+}
+
+/**
+ * Keep the logical grapheme offset aligned with the terminal-cell viewport.
+ * A controller snapshot cannot expose a cell column because the public caret
+ * contract is grapheme based; measuring the active line here prevents wide
+ * clusters from placing the caret past the editor's right edge.
+ */
+function revealVisualColumn(
+  viewport: TextInputViewport,
+  caret: TextInputCaret,
+  value: string,
+): number {
+  const lines = lineRanges(value);
+  const line = lines[caret.line];
+  if (line === undefined) return revealGraphemeColumn(viewport, caret);
+  const segmented = segmentUnicode({ text: value.slice(line.start, line.end) });
+  if (!segmented.ok) return revealGraphemeColumn(viewport, caret);
+  const clusters = segmented.value.clusters;
+  const caretIndex = Math.min(caret.column, clusters.length);
+  const currentIndex = Math.min(viewport.leftColumn, clusters.length);
+  let caretCell = 0;
+  let currentCell = 0;
+  for (let index = 0; index < caretIndex; index += 1) {
+    caretCell += clusters[index]?.width ?? 0;
+  }
+  for (let index = 0; index < currentIndex; index += 1) {
+    currentCell += clusters[index]?.width ?? 0;
+  }
+  if (caretCell < currentCell) return caret.column;
+  let startIndex = currentIndex;
+  while (caretCell - currentCell >= viewport.width && startIndex < caretIndex) {
+    currentCell += clusters[startIndex]?.width ?? 0;
+    startIndex += 1;
+  }
+  return startIndex;
 }
 
 /** Clamp an explicitly requested scroll position without moving the caret. */
