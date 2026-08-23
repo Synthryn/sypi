@@ -21,7 +21,7 @@ export const MAX_DIFF_LABEL_LENGTH = 4_096;
 export const MAX_DIFF_SEMANTIC_PREVIEW_LENGTH = 4_096;
 export const MAX_DIFF_INTRA_LINE_GRAPHEMES = 2_048;
 export const MAX_DIFF_SPANS_PER_LINE = 512;
-/** Aggregate dynamic-programming cells spent on one Diff surface. */
+/** Aggregate grapheme segmentation and dynamic-programming work per Diff surface. */
 export const MAX_DIFF_INTRA_LINE_WORK = 4_000_000;
 /** Aggregate grapheme operations materialized on one Diff surface. */
 const MAX_DIFF_INTRA_LINE_OPERATIONS = 32_768;
@@ -630,8 +630,12 @@ function intralinePair(
   after: string,
   budget: IntralineBudget,
 ): IntralinePairResult | null {
-  const estimatedWork = (before.length + 1) * (after.length + 1);
+  // Reserve the scan as well as the matrix. Without this reservation, many
+  // long one-sided rows could each be segmented even though no matrix was
+  // admitted, making the component budget meaningless in practice.
+  const estimatedWork = intralineWorkEstimate(before.length, after.length);
   if (estimatedWork > budget.workRemaining) return null;
+  budget.workRemaining -= estimatedWork;
   const oldClusters = graphemeParts(before);
   const newClusters = graphemeParts(after);
   if (
@@ -643,8 +647,7 @@ function intralinePair(
     return null;
   }
   const work = (oldClusters.length + 1) * (newClusters.length + 1);
-  if (work > budget.workRemaining) return null;
-  budget.workRemaining -= work;
+  if (work > estimatedWork) return null;
   const operations = alignGraphemes(oldClusters, newClusters, budget);
   if (operations === null) return null;
   return {
@@ -661,6 +664,10 @@ function intralinePair(
       ),
     },
   };
+}
+
+function intralineWorkEstimate(beforeLength: number, afterLength: number): number {
+  return (beforeLength + 1) * (afterLength + 1) + beforeLength + afterLength;
 }
 
 function graphemeParts(value: string): readonly string[] | null {

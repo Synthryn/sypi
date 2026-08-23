@@ -6,7 +6,9 @@ import {
   CodeBlock,
   defaultCodeHighlighter,
   MAX_CODE_BLOCK_SOURCE_LENGTH,
+  MAX_CODE_BLOCK_TOKENS,
   MAX_CODE_BLOCK_LINES,
+  MAX_CODE_TOKEN_LENGTH,
   type CodeHighlighter,
 } from "../src/code-block.ts";
 
@@ -45,6 +47,13 @@ function expectBoundedPlacement(
   expect(clipped.y).toBeGreaterThanOrEqual(0);
   expect(clipped.y + clipped.height).toBeLessThanOrEqual(8);
 }
+
+const overflowHighlighter: CodeHighlighter = (line) =>
+  Array.from({ length: MAX_CODE_BLOCK_TOKENS + 1 }, () => ({
+    kind: "plain" as const,
+    text: line,
+  }));
+const echoHighlighter: CodeHighlighter = (line) => [{ kind: "plain", text: line }];
 
 describe("SyTUI CodeBlock surface", () => {
   it("uses bounded built-in lexical tokens without ANSI interpretation", () => {
@@ -136,6 +145,29 @@ describe("SyTUI CodeBlock surface", () => {
     expect(surface.children.length).toBeLessThan(MAX_CODE_BLOCK_LINES + 1);
     expect(textOf(surface)).toContain(CODE_TRUNCATION_MARKER);
     expect(surface.props.semantics).toMatchObject({ role: "region" });
+  });
+
+  it("truncates instead of throwing when a provider exhausts its token budget", () => {
+    const surface = CodeBlock({ code: "const value = 1", highlighter: overflowHighlighter });
+
+    expect(textOf(surface)).toContain(CODE_TRUNCATION_MARKER);
+  });
+
+  it("splits oversized provider tokens without splitting source text", () => {
+    const code = "x".repeat(MAX_CODE_TOKEN_LENGTH + 1);
+    const surface = CodeBlock({ code, highlighter: echoHighlighter });
+
+    expect(textOf(surface)).toContain(code);
+    expect(surface.children[0]?.children.length).toBeGreaterThan(1);
+    expect(textOf(surface)).not.toContain(CODE_TRUNCATION_MARKER);
+  });
+
+  it("keeps a long default-lexer token bounded instead of throwing", () => {
+    const code = `const ${"x".repeat(MAX_CODE_TOKEN_LENGTH + 1)}`;
+    const surface = CodeBlock({ code });
+
+    expect(textOf(surface)).toContain(code);
+    expect(textOf(surface)).not.toContain(CODE_TRUNCATION_MARKER);
   });
 
   it("can preserve the no-colour text path", () => {

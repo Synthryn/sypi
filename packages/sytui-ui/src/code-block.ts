@@ -290,18 +290,26 @@ function admitTokens(
     }
     const suppliedToken = supplied[index];
     if (suppliedToken === undefined) throw new RangeError("code highlighter token disappeared");
-    validateTokenText(text, context.maxTokenLength);
+    validateTokenText(text);
     reconstructed += text;
     if (reconstructed.length > line.length) {
       throw new RangeError("code highlighter emitted text outside the source line");
     }
-    admitted.push(
-      Object.freeze(
-        suppliedToken.className === undefined
-          ? { kind, text }
-          : { kind, text, className: suppliedToken.className },
-      ),
-    );
+    const parts = tokenParts(text, context.maxTokenLength);
+    for (const part of parts) {
+      if (admitted.length >= context.maxTokens) {
+        throw new CodeHighlighterLimitError(
+          `code highlighter exceeded ${String(context.maxTokens)} tokens`,
+        );
+      }
+      admitted.push(
+        Object.freeze(
+          suppliedToken.className === undefined
+            ? { kind, text: part }
+            : { kind, text: part, className: suppliedToken.className },
+        ),
+      );
+    }
   }
   if (reconstructed !== line) {
     throw new RangeError("code highlighter must cover each source line exactly once");
@@ -388,18 +396,20 @@ function effectiveTokenClassName(token: CodeToken): StyleClassName {
 }
 
 function appendToken(tokens: CodeToken[], token: CodeToken, maximum: number): void {
-  validateTokenText(token.text, MAX_CODE_TOKEN_LENGTH);
-  const previous = tokens[tokens.length - 1];
-  if (previous?.kind === token.kind && previous.className === token.className) {
-    const merged = previous.text + token.text;
-    if (merged.length <= MAX_CODE_TOKEN_LENGTH) {
-      tokens[tokens.length - 1] = Object.freeze({ ...previous, text: merged });
-      return;
+  validateTokenText(token.text);
+  for (const part of tokenParts(token.text, MAX_CODE_TOKEN_LENGTH)) {
+    const previous = tokens[tokens.length - 1];
+    if (previous?.kind === token.kind && previous.className === token.className) {
+      const merged = previous.text + part;
+      if (merged.length <= MAX_CODE_TOKEN_LENGTH) {
+        tokens[tokens.length - 1] = Object.freeze({ ...previous, text: merged });
+        continue;
+      }
     }
+    if (tokens.length >= maximum)
+      throw new CodeHighlighterLimitError(`code highlighter exceeded ${String(maximum)} tokens`);
+    tokens.push(Object.freeze({ ...token, text: part }));
   }
-  if (tokens.length >= maximum)
-    throw new CodeHighlighterLimitError(`code highlighter exceeded ${String(maximum)} tokens`);
-  tokens.push(Object.freeze(token));
 }
 
 function graphemeClusters(line: string): readonly GraphemeCluster[] {
@@ -410,9 +420,7 @@ function graphemeClusters(line: string): readonly GraphemeCluster[] {
     .map((cluster) => ({ start: cluster.sourceStart, end: cluster.sourceEnd, text: cluster.text }));
 }
 
-function validateTokenText(text: string, maximum: number): void {
-  if (text.length > maximum)
-    throw new RangeError(`code token exceeds ${String(maximum)} characters`);
+function validateTokenText(text: string): void {
   for (const character of text) {
     const codePoint = character.codePointAt(0) ?? 0;
     if (
@@ -425,6 +433,27 @@ function validateTokenText(text: string, maximum: number): void {
       throw new RangeError("code tokens cannot contain ANSI escapes or line breaks");
     }
   }
+}
+
+function tokenParts(text: string, maximum: number): readonly string[] {
+  if (text.length <= maximum) return [text];
+  const clusters = graphemeClusters(text);
+  const parts: string[] = [];
+  let current = "";
+  for (const cluster of clusters) {
+    if (cluster.text.length > maximum) {
+      throw new CodeHighlighterLimitError(
+        `code token grapheme exceeds ${String(maximum)} characters`,
+      );
+    }
+    if (current.length > 0 && current.length + cluster.text.length > maximum) {
+      parts.push(current);
+      current = "";
+    }
+    current += cluster.text;
+  }
+  if (current.length > 0 || text.length === 0) parts.push(current);
+  return parts;
 }
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {

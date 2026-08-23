@@ -24,6 +24,7 @@ import {
   Popover,
   type PopoverProps,
   Radio,
+  RadioGroup,
   RichText,
   Sidebar,
   Stack,
@@ -211,6 +212,7 @@ export {
   Panel,
   Popover,
   Radio,
+  RadioGroup,
   RichText,
   Sidebar,
   ScrollArea,
@@ -275,6 +277,7 @@ export type {
 } from "./components.ts";
 export type { CheckboxProps } from "./checkbox.ts";
 export type { RadioProps } from "./controls.ts";
+export type { RadioGroupItem, RadioGroupProps } from "./radio-group.ts";
 export {
   MAX_RICH_TEXT_LENGTH,
   MAX_RICH_TEXT_RUNS,

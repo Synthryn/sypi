@@ -4,6 +4,7 @@ import { renderElement, type RenderedElement, type UIElement } from "@sytui/jsx"
 import {
   Diff,
   MAX_DIFF_INTRA_LINE_GRAPHEMES,
+  MAX_DIFF_LINE_LENGTH,
   MAX_DIFF_MATERIALIZED,
   MAX_DIFF_SPANS_PER_LINE,
   type DiffLineInput,
@@ -262,6 +263,18 @@ describe("SyTUI Diff surface", () => {
 
     expect(surface.children[0]?.children.length).toBeGreaterThan(1);
     expect(surface.children[258]?.children).toHaveLength(1);
+  });
+
+  it("budgets grapheme scans across long line pairs", () => {
+    const before = `a${"\u0301".repeat(MAX_DIFF_LINE_LENGTH - 1)}`;
+    const after = "b";
+    const rows = Array.from({ length: 192 }, (_, index) =>
+      operationBudgetDiffRow(index, before, after),
+    );
+    const surface = Diff({ lines: rows, maxLines: rows.length });
+
+    expect(surface.children[0]?.children.length).toBeGreaterThan(1);
+    expect(surface.children[180]?.children).toHaveLength(1);
   });
 
   it("falls back instead of throwing when generated spans exceed the per-line cap", () => {
