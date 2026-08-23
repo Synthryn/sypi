@@ -43,6 +43,15 @@ describe("@sytui/ui feedback catalogue", () => {
     });
   });
 
+  it("keeps the alert role assertive even when a caller supplies a softer live setting", () => {
+    const alert = Alert({
+      message: "configuration changed",
+      semantics: { role: "alert", live: "polite" },
+    });
+
+    expect(alert.props.semantics).toMatchObject({ role: "alert", live: "assertive" });
+  });
+
   it("keeps loading feedback visible while making dismissal inert", () => {
     const toast = Toast({
       open: true,

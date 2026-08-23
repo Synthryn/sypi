@@ -130,7 +130,7 @@ export const Menu = (props: MenuProps): UIElement => {
             },
             surfaceDisabled,
           ),
-          active === undefined ? [] : [active.id],
+          loading ? [] : items.map((item) => item.id),
         ),
         role,
         label,

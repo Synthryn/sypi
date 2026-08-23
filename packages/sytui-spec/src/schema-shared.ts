@@ -15,6 +15,7 @@ import {
   reference,
   string,
 } from "./schema-builders.ts";
+import { SEMANTIC_ROLE_VALUES } from "./semantic-roles.ts";
 import type { JsonSchemaMap } from "./schema-types.ts";
 
 export const COMMON_DEFINITIONS: JsonSchemaMap = {
@@ -35,43 +36,7 @@ export const SEMANTIC_STATE = object({
   selected: { type: "boolean" },
 });
 
-export const SEMANTIC_ROLE = enumeration(
-  "application",
-  "alert",
-  "button",
-  "checkbox",
-  "chart",
-  "cell",
-  "columnheader",
-  "combobox",
-  "dialog",
-  "document",
-  "form",
-  "grid",
-  "heading",
-  "link",
-  "listbox",
-  "list",
-  "listitem",
-  "log",
-  "menu",
-  "menuitem",
-  "option",
-  "progressbar",
-  "radio",
-  "region",
-  "row",
-  "separator",
-  "status",
-  "switch",
-  "tab",
-  "tablist",
-  "tabpanel",
-  "textbox",
-  "toolbar",
-  "tree",
-  "treeitem",
-);
+export const SEMANTIC_ROLE = enumeration(...SEMANTIC_ROLE_VALUES);
 
 export const SEMANTIC_INPUT = object({
   role: SEMANTIC_ROLE,

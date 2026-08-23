@@ -344,21 +344,37 @@ describe("AccessibilityBridge", () => {
       value: { snapshot: { spec: { contractId: "accessibility", revision: "0.4" } } },
     });
 
-    const mislabeledRoleSnapshot = {
-      ...legacyCheckboxSnapshotV03,
-      nodes: legacyCheckboxSnapshotV03.nodes.map((node) => ({ ...node, role: "radio" })),
-    };
-    const rejectedMislabeledRole = decodeAccessibilityBridgeMessage({
-      bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
-      kind: "snapshot",
-      projectionEpoch: published.projectionEpoch,
-      projectionIdentity: published.projectionIdentity,
-      snapshot: mislabeledRoleSnapshot,
-    });
-    expect(rejectedMislabeledRole).toMatchObject({
-      ok: false,
-      error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" },
-    });
+    const expandedRoles = [
+      "alert",
+      "cell",
+      "columnheader",
+      "combobox",
+      "form",
+      "listbox",
+      "option",
+      "radio",
+      "row",
+      "separator",
+      "switch",
+      "toolbar",
+    ] as const;
+    for (const role of expandedRoles) {
+      const legacyRoleSnapshot = {
+        ...legacyCheckboxSnapshotV03,
+        nodes: legacyCheckboxSnapshotV03.nodes.map((node) => ({ ...node, role })),
+      };
+      const rejectedRole = decodeAccessibilityBridgeMessage({
+        bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
+        kind: "snapshot",
+        projectionEpoch: published.projectionEpoch,
+        projectionIdentity: published.projectionIdentity,
+        snapshot: legacyRoleSnapshot,
+      });
+      expect(rejectedRole).toMatchObject({
+        ok: false,
+        error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" },
+      });
+    }
   });
 
   it("rejects an incompatible bridge revision even when its embedded snapshot is current", () => {

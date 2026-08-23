@@ -2,6 +2,7 @@ import {
   contractErrorContext,
   contractFailure,
   contractSuccess,
+  isSemanticRole,
   normalizeJsonValue,
   parseJsonStrict,
   serializeCanonicalJson,
@@ -13,6 +14,7 @@ import {
   type ContractResult,
   type JsonObject,
   type JsonValue,
+  type SemanticRole,
 } from "@sytui/spec";
 
 import { createAccessibilitySnapshot, type AccessibilityProjectionInput } from "./accessibility.ts";
@@ -24,9 +26,9 @@ const LEGACY_ACCESSIBILITY_CONTRACT_REVISIONS = ["0.2", "0.3"] as const;
 type LegacyAccessibilityContractRevision = (typeof LEGACY_ACCESSIBILITY_CONTRACT_REVISIONS)[number];
 
 const ACCESSIBILITY_ROLES_BY_LEGACY_REVISION: Readonly<
-  Record<LegacyAccessibilityContractRevision, ReadonlySet<string>>
+  Record<LegacyAccessibilityContractRevision, ReadonlySet<SemanticRole>>
 > = Object.freeze({
-  "0.2": new Set<string>([
+  "0.2": new Set<SemanticRole>([
     "application",
     "button",
     "chart",
@@ -50,7 +52,7 @@ const ACCESSIBILITY_ROLES_BY_LEGACY_REVISION: Readonly<
     "tree",
     "treeitem",
   ]),
-  "0.3": new Set<string>([
+  "0.3": new Set<SemanticRole>([
     "application",
     "button",
     "checkbox",
@@ -562,7 +564,7 @@ function hasLegacyAccessibilityRoles(
   if (!Array.isArray(nodes)) return true;
   const roles = ACCESSIBILITY_ROLES_BY_LEGACY_REVISION[revision];
   return nodes.every(
-    (node) => isJsonObject(node) && typeof node.role === "string" && roles.has(node.role),
+    (node) => isJsonObject(node) && isSemanticRole(node.role) && roles.has(node.role),
   );
 }
 

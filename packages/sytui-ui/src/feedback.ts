@@ -499,7 +499,10 @@ function feedbackSemantics(
       ? {}
       : { description: description ?? source?.description }),
     state: { ...source?.state, disabled },
-    live: source?.live ?? (tone === "danger" ? "assertive" : "polite"),
+    live:
+      role === "alert"
+        ? "assertive"
+        : (source?.live ?? (tone === "danger" ? "assertive" : "polite")),
   };
 }
 

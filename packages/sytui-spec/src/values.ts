@@ -1,3 +1,5 @@
+import type { SemanticRole } from "./semantic-roles.ts";
+
 export type Uint64String = string;
 export type Sha256Digest = string;
 
@@ -77,42 +79,7 @@ export interface SemanticState {
 }
 
 export interface SemanticInput {
-  readonly role:
-    | "application"
-    | "alert"
-    | "button"
-    | "checkbox"
-    | "chart"
-    | "cell"
-    | "columnheader"
-    | "combobox"
-    | "dialog"
-    | "document"
-    | "form"
-    | "grid"
-    | "heading"
-    | "link"
-    | "listbox"
-    | "list"
-    | "listitem"
-    | "log"
-    | "menu"
-    | "menuitem"
-    | "option"
-    | "progressbar"
-    | "radio"
-    | "region"
-    | "row"
-    | "separator"
-    | "status"
-    | "switch"
-    | "tab"
-    | "tablist"
-    | "tabpanel"
-    | "textbox"
-    | "toolbar"
-    | "tree"
-    | "treeitem";
+  readonly role: SemanticRole;
   readonly name: string;
   readonly description: string | null;
   readonly value: string | null;

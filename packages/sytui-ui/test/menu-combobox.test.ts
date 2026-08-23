@@ -37,6 +37,7 @@ describe("navigation catalogue", () => {
     expect(menu.props).toMatchObject({
       semantics: { role: "menu", name: "Actions", value: "Rename" },
     });
+    expect(menu.props.semantics?.relationships).toEqual(items.map((item) => item.id));
     expect(active.props).toMatchObject({
       semantics: { role: "menuitem", name: "Rename", state: { selected: true } },
       style: { interaction: { focusable: true, disabled: false } },

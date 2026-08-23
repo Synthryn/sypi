@@ -10,6 +10,7 @@ import {
   redactedCauseMetadata,
   SCHEMA_DOCUMENTS,
   SCHEMA_ENTRYPOINTS,
+  SEMANTIC_ROLE_VALUES,
   sha256Text,
   verifyManifest,
   type ContractError,
@@ -436,12 +437,18 @@ describe("SyTUI closed JSON Schema contract", () => {
     expect(vectors.schemaCatalogDigest).toBe(schemaReport.catalogDigest);
   });
 
-  it.each(["checkbox", "radio", "switch"] as const)(
-    "accepts the %s semantic role in a scene contract",
+  it.each(SEMANTIC_ROLE_VALUES)(
+    "accepts the %s semantic role in scene and accessibility contracts",
     (role) => {
       const fixture = requireValidVector("SceneSnapshot");
       const canonicalJson = fixture.canonicalJson.replace('"role":"checkbox"', `"role":"${role}"`);
       expect(canonicalizeContractJson("SceneSnapshot", canonicalJson).ok).toBe(true);
+      const accessibilityFixture = requireValidVector("AccessibilitySnapshot");
+      const accessibilityJson = accessibilityFixture.canonicalJson.replace(
+        /"role":"[^"]+"/u,
+        `"role":"${role}"`,
+      );
+      expect(canonicalizeContractJson("AccessibilitySnapshot", accessibilityJson).ok).toBe(true);
     },
   );
 
