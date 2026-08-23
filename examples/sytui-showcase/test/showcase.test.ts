@@ -1,6 +1,13 @@
+import { EventEmitter } from "node:events";
 import { describe, expect, it } from "vitest";
 import { captureFrameText, testRender } from "@sytui/testing";
-import { createShowcaseModel, SHOWCASE_THEME } from "../src/index.ts";
+import { createShowcaseApp, createShowcaseModel, SHOWCASE_THEME } from "../src/index.ts";
+import type {
+  SytuiHitRegion,
+  SytuiInputStream,
+  SytuiInteractionArtifacts,
+  SytuiOutputStream,
+} from "sytui";
 import manifestFile from "../sytui.manifest.json" with { type: "json" };
 import packageFile from "../package.json" with { type: "json" };
 
@@ -65,7 +72,95 @@ describe("SyTUI showcase consumer", () => {
       model.dispose();
     }
   });
+
+  it("discovers an attached public input without numeric IDs or manual bindings", async () => {
+    const showcase = createShowcaseApp({
+      advanced: {
+        environment: {
+          inputIsTTY: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
+        input: new TestInput(),
+        output: new TestOutput(),
+      },
+    });
+    try {
+      await showcase.app.start();
+      const inputRegion = displayNameRegion(showcase.app.interaction.artifacts);
+      for (const action of ["press", "release"] as const) {
+        await expect(
+          showcase.app.interaction.dispatchAsync({
+            action,
+            button: "primary",
+            column: inputRegion.rect.column,
+            delta: 0,
+            modifiers: [],
+            row: inputRegion.rect.row,
+            routeGeneration: "1",
+            type: "mouse",
+          }),
+        ).resolves.toMatchObject({ ok: true });
+      }
+      expect(showcase.model.controllers.displayName.snapshot.focused).toBe(true);
+      await expect(
+        showcase.app.interaction.dispatchAsync({
+          routeGeneration: "1",
+          text: " team",
+          type: "text",
+        }),
+      ).resolves.toMatchObject({ ok: true, value: { handled: true } });
+      await showcase.app.whenIdle();
+      expect(showcase.model.controllers.displayName.snapshot.value).toContain("team");
+    } finally {
+      await showcase.close();
+    }
+  });
 });
+
+class TestInput extends EventEmitter implements SytuiInputStream {
+  readonly columns = 80;
+  readonly isTTY = true;
+  readonly rows = 64;
+  isRaw = false;
+
+  pause(): this {
+    return this;
+  }
+
+  resume(): this {
+    return this;
+  }
+
+  setRawMode(enabled: boolean): this {
+    this.isRaw = enabled;
+    return this;
+  }
+}
+
+function displayNameRegion(artifacts: SytuiInteractionArtifacts | null): SytuiHitRegion {
+  if (artifacts === null) throw new Error("showcase did not publish interaction artifacts");
+  const inputNode = artifacts.accessibility.nodes.find(
+    (node) => node.role === "textbox" && node.name === "display name",
+  );
+  if (inputNode?.id === undefined) throw new Error("attached input was not projected");
+  const inputId = BigInt(inputNode.id);
+  const inputRegion = artifacts.hitRegions.find((region) => region.targetId === inputId);
+  if (inputRegion === undefined) throw new Error("attached input was not hit-testable");
+  return inputRegion;
+}
+
+class TestOutput extends EventEmitter implements SytuiOutputStream {
+  readonly columns = 80;
+  readonly isTTY = true;
+  readonly rows = 64;
+
+  write(_bytes: Uint8Array): boolean {
+    return true;
+  }
+}
 
 function regionForRole(
   renderer: ReturnType<typeof testRender>,

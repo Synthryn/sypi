@@ -1,5 +1,5 @@
 import { type ShowcaseControllers, type ShowcaseState } from "./index.ts";
-import type { UIElement } from "sytui";
+import type { SytuiInputAttachment, UIElement } from "sytui";
 import {
   Alert,
   Button,
@@ -35,6 +35,7 @@ import {
 export function renderControlPanels(
   state: ShowcaseState,
   controllers: ShowcaseControllers,
+  displayNameRef: SytuiInputAttachment,
   columns: number,
 ): UIElement {
   return Row({
@@ -42,7 +43,7 @@ export function renderControlPanels(
     gap: 1,
     className: "row gap-1",
     children: [
-      renderFormControls(state, controllers, columns),
+      renderFormControls(state, controllers, displayNameRef, columns),
       renderEditorControls(state, controllers, columns),
     ],
   });
@@ -51,6 +52,7 @@ export function renderControlPanels(
 function renderFormControls(
   state: ShowcaseState,
   controllers: ShowcaseControllers,
+  displayNameRef: SytuiInputAttachment,
   columns: number,
 ): UIElement {
   return Panel({
@@ -64,7 +66,13 @@ function renderFormControls(
         children: FormField({
           label: "display name",
           description: "visible in the status bar",
-          children: Input({ label: "display name", value: "showcase", placeholder: "name" }),
+          children: displayNameRef.attach(
+            Input({
+              controller: controllers.displayName,
+              label: "display name",
+              placeholder: "name",
+            }),
+          ),
         }),
       }),
       Box({

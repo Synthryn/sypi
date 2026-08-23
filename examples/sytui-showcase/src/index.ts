@@ -2,6 +2,7 @@ import {
   createApp,
   createAppSource,
   createControllerSource,
+  createInputRef,
   defineTheme,
   type runApp,
   type RenderContext,
@@ -9,6 +10,7 @@ import {
   type SytuiApp,
   type SytuiAppOptions,
   type SytuiControllerSource,
+  type SytuiInputAttachment,
   type UIActionContext,
   type UIElement,
 } from "sytui";
@@ -183,6 +185,7 @@ export interface ShowcaseControllers {
   readonly jobs: TableController;
   readonly palette: ListController;
   readonly paletteQuery: TextInputController;
+  readonly displayName: TextInputController;
   readonly composer: TextInputController;
   readonly transcript: TranscriptController;
   readonly activity: VirtualizationController;
@@ -199,6 +202,7 @@ type ShowcaseControllerMap = ShowcaseControllers &
 export interface ShowcaseModel {
   readonly source: SytuiControllerSource<ShowcaseState>;
   readonly controllers: ShowcaseControllers;
+  readonly displayNameRef: SytuiInputAttachment;
   readonly actions: SytuiActionHandlers;
   readonly dispose: () => void;
 }
@@ -216,6 +220,7 @@ export interface ShowcaseApp {
 
 export function createShowcaseModel(): ShowcaseModel {
   const controllers = createControllers();
+  const displayNameRef = createInputRef(controllers.displayName);
   const stateSource = createAppSource<ShowcaseState>({
     initialState: {
       columns: VIEWPORT.columns,
@@ -234,7 +239,7 @@ export function createShowcaseModel(): ShowcaseModel {
       progress: 68,
       status: "ready",
     },
-    render: (state, context) => renderShowcase(state, controllers, context),
+    render: (state, context) => renderShowcase(state, controllers, displayNameRef, context),
   });
   const source = createControllerSource({ controllers, source: stateSource });
   const update = (updater: (state: ShowcaseState) => ShowcaseState): void =>
@@ -247,7 +252,7 @@ export function createShowcaseModel(): ShowcaseModel {
     source.dispose();
     for (const controller of Object.values(controllers)) controller.dispose();
   };
-  return Object.freeze({ source, controllers, actions, dispose });
+  return Object.freeze({ source, controllers, displayNameRef, actions, dispose });
 }
 
 function createControllers(): ShowcaseControllerMap {
@@ -261,6 +266,7 @@ function createControllers(): ShowcaseControllerMap {
     }),
     palette: new ListController({ items: PALETTE_ITEMS.map(controllerItem), selectedIndex: 0 }),
     paletteQuery: new TextInputController({ maxLength: 128 }),
+    displayName: new TextInputController({ value: "showcase", maxLength: 128 }),
     composer: new TextInputController({ value: "Try a command", maxLength: 512 }),
     transcript: new TranscriptController({ entries: TRANSCRIPT_ENTRIES, maxEntries: 256 }),
     activity: new VirtualizationController({ itemCount: 10_000, viewportSize: 5, overscan: 2 }),
@@ -430,6 +436,7 @@ export async function runShowcase(
 function renderShowcase(
   state: ShowcaseState,
   controllers: ShowcaseControllers,
+  displayNameRef: SytuiInputAttachment,
   context?: RenderContext,
 ): UIElement {
   const columns = context?.viewport.columns ?? state.columns;
@@ -446,7 +453,7 @@ function renderShowcase(
     sidebarToggleCommandId: "showcase.drawer.open",
     sidebarCloseCommandId: "showcase.drawer.close",
     statusBar: renderStatusBar(state),
-    children: renderMain(state, controllers, columns),
+    children: renderMain(state, controllers, displayNameRef, columns),
     className: cx("col bg-canvas fg-text", state.columns < 40 && "overflow-clip"),
   });
 }
@@ -545,6 +552,7 @@ function renderStatusBar(state: ShowcaseState): UIElement {
 function renderMain(
   state: ShowcaseState,
   controllers: ShowcaseControllers,
+  displayNameRef: SytuiInputAttachment,
   columns: number,
 ): UIElement {
   const activeTab = selectedControllerId(controllers.tabs) ?? "overview";
@@ -567,7 +575,7 @@ function renderMain(
       renderResponsiveRecipe(columns),
       renderDataPanels(state, controllers, columns),
       renderContentPanels(controllers),
-      renderControlPanels(state, controllers, columns),
+      renderControlPanels(state, controllers, displayNameRef, columns),
       renderOverlaySamples(state, controllers),
       KeyboardLegend({
         label: "showcase shortcuts",
