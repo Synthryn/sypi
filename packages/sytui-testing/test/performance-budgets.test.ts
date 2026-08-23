@@ -131,6 +131,22 @@ function injectedSnapshotRunner(
   };
 }
 
+function sequenceRunner(
+  workloadId: "idle" | "partial-writer",
+  executions: readonly NamedPerformanceExecution[],
+): NamedPerformanceRunner {
+  let index = 0;
+  return (requestedWorkload): NamedPerformanceExecution => {
+    if (requestedWorkload !== workloadId) {
+      throw new Error(`unexpected sequence workload ${requestedWorkload}`);
+    }
+    const execution = executions[index];
+    index += 1;
+    if (execution === undefined) throw new Error("sequence runner was sampled too many times");
+    return execution;
+  };
+}
+
 function invalidIdleMetricRunner(): NamedPerformanceExecution {
   return {
     correctness: { workloadId: "idle" },
@@ -451,6 +467,75 @@ describe("named TypeScript performance measurements", () => {
       queuePeak: 3,
     });
     expect(mutated.gate.outcome).toBe("blocked");
+  });
+
+  it("keeps the observed scheduler peak when idle work varies between samples", async () => {
+    const report = await runNamedPerformanceBenchmarks({
+      requiredMetrics: ["idleFrames"],
+      requiredWorkloads: ["idle"],
+      runner: sequenceRunner("idle", [
+        {
+          correctness: { stable: true },
+          metrics: { bytes: 0, idleFrames: 0, operations: 1 },
+          variant: "injected-idle-samples",
+        },
+        {
+          correctness: { stable: true },
+          metrics: { bytes: 0, idleFrames: 3, operations: 1 },
+          variant: "injected-idle-samples",
+        },
+        {
+          correctness: { stable: true },
+          metrics: { bytes: 0, idleFrames: 1, operations: 1 },
+          variant: "injected-idle-samples",
+        },
+      ]),
+      sampleResources: false,
+      samples: 3,
+      warmup: 0,
+      workloads: ["idle"],
+    });
+    const measurement = report.measurements[0];
+
+    expect(measurement).toMatchObject({
+      idleFrames: 3,
+      metrics: { idleFrames: 3 },
+    });
+  });
+
+  it("does not manufacture a required metric when one sample omits its observation", async () => {
+    const report = await runNamedPerformanceBenchmarks({
+      requiredMetrics: ["queuePeak"],
+      requiredWorkloads: ["partial-writer"],
+      runner: sequenceRunner("partial-writer", [
+        {
+          correctness: { stable: true },
+          metrics: { bytes: 0, operations: 1, queuePeak: 1 },
+          variant: "injected-writer-samples",
+        },
+        {
+          correctness: { stable: true },
+          metrics: { bytes: 0, operations: 1 },
+          variant: "injected-writer-samples",
+        },
+        {
+          correctness: { stable: true },
+          metrics: { bytes: 0, operations: 1, queuePeak: 2 },
+          variant: "injected-writer-samples",
+        },
+      ]),
+      sampleResources: false,
+      samples: 3,
+      warmup: 0,
+      workloads: ["partial-writer"],
+    });
+    const measurement = report.measurements[0];
+
+    expect(measurement).toMatchObject({
+      queuePeak: null,
+      thresholdOutcome: "not-measured",
+    });
+    expect(measurement?.metrics.queuePeak).toBeUndefined();
   });
 
   it("rejects empty injected observations instead of manufacturing required metrics", () => {

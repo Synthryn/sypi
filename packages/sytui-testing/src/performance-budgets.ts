@@ -2,7 +2,7 @@ import { TextInputController } from "@sytui/controllers";
 import { renderElement } from "@sytui/jsx";
 import { performance } from "node:perf_hooks";
 
-import { sha256Text, serializeCanonicalJson, type JsonObject, type JsonValue } from "@sytui/spec";
+import { sha256Text, serializeCanonicalJson, type JsonValue } from "@sytui/spec";
 import { Markdown, MarkdownController } from "@sytui/ui";
 
 import {
@@ -10,11 +10,16 @@ import {
   MAX_NAMED_PERFORMANCE_METRIC,
   namedPerformanceGateBlockReason,
   hasMeasuredNamedPerformanceMetric,
+  metricsJson,
+  observeNamedPerformanceMetricSample,
+  observedMetricsForSamples,
   resolveNamedPerformanceRequiredMetrics,
   normalizeNamedPerformanceThresholds,
   resolveNamedPerformanceEvidence,
   summarizeNamedPerformanceGate,
+  type NamedPerformanceMetricObservation,
   validateNamedPerformanceMetrics,
+  stableMetricsJson,
 } from "./performance-budgets-gate.ts";
 import {
   MIN_TIMING_SAMPLES,
@@ -452,9 +457,15 @@ async function measureWorkload(
   const cpuSamplesMicros: number[] = [];
   let cpuMicros: number | null = sampleResources ? 0 : null;
   let rssBytes: number | null = null;
-  let queuePeak: number | undefined;
+  let metricObservation: NamedPerformanceMetricObservation = {
+    idleFrames: undefined,
+    idleFramesObserved: true,
+    queuePeak: undefined,
+    queuePeakObserved: true,
+  };
   let correctnessHash: string | undefined;
   let metrics: NamedPerformanceMetrics | undefined;
+  let stableMetricsHash: string | undefined;
   let variant = "default";
   for (let index = 0; index < samples; index += 1) {
     const beforeCpu = sampleResources ? process.cpuUsage() : undefined;
@@ -467,17 +478,17 @@ async function measureWorkload(
     }
     samplesMicros.push(Math.round(elapsed));
     variant = execution.variant;
-    if (execution.metrics.queuePeak !== undefined) {
-      queuePeak = Math.max(queuePeak ?? 0, execution.metrics.queuePeak);
-    }
+    metricObservation = observeNamedPerformanceMetricSample(metricObservation, execution.metrics);
     const currentHash = hashJson(execution.correctness);
     if (correctnessHash === undefined) correctnessHash = currentHash;
     else if (correctnessHash !== currentHash) {
       throw new NamedPerformanceFailure(`${workloadId} changed correctness across samples`);
     }
-    const currentMetricsHash = hashJson(metricsJson(execution.metrics));
-    if (metrics === undefined) metrics = execution.metrics;
-    else if (currentMetricsHash !== hashJson(metricsJson(metrics))) {
+    const currentStableMetricsHash = hashJson(stableMetricsJson(execution.metrics));
+    if (metrics === undefined) {
+      metrics = execution.metrics;
+      stableMetricsHash = currentStableMetricsHash;
+    } else if (currentStableMetricsHash !== stableMetricsHash) {
       throw new NamedPerformanceFailure(`${workloadId} changed metrics across samples`);
     }
     if (sampleResources) {
@@ -499,6 +510,13 @@ async function measureWorkload(
     }
   }
   if (metrics === undefined) throw new NamedPerformanceFailure(`${workloadId} had no samples`);
+  const observedMetrics = observedMetricsForSamples(metrics, metricObservation);
+  const observedQueuePeak = metricObservation.queuePeakObserved
+    ? metricObservation.queuePeak
+    : undefined;
+  const observedIdleFrames = metricObservation.idleFramesObserved
+    ? metricObservation.idleFrames
+    : undefined;
   const samplesValue = Object.freeze(samplesMicros);
   const cpuSamplesValue = Object.freeze(cpuSamplesMicros);
   const cpuP95Micros = sampleResources ? percentile(cpuSamplesValue, 0.95) : null;
@@ -508,12 +526,12 @@ async function measureWorkload(
     cpuP95Micros,
     cpuMicros,
     maxMicros: percentile(samplesValue, 1),
-    metrics: Object.freeze(metrics),
+    metrics: observedMetrics,
     p50Micros: percentile(samplesValue, 0.5),
     p95Micros: percentile(samplesValue, 0.95),
     p99Micros: percentile(samplesValue, 0.99),
-    idleFrames: metrics.idleFrames ?? null,
-    queuePeak: queuePeak ?? null,
+    idleFrames: observedIdleFrames ?? null,
+    queuePeak: observedQueuePeak ?? null,
     rssBytes,
     samplesMicros: samplesValue,
     threshold,
@@ -522,8 +540,8 @@ async function measureWorkload(
       cpuP95Micros,
       cpuMicros,
       percentile(samplesValue, 0.95),
-      queuePeak,
-      metrics,
+      observedQueuePeak,
+      observedMetrics,
       requiredMetrics,
       sampleResources,
       rssBytes,
@@ -839,23 +857,4 @@ function validateRequiredWorkloads(
 
 function hashJson(value: JsonValue): string {
   return sha256Text(serializeCanonicalJson(value));
-}
-
-function metricsJson(metrics: NamedPerformanceMetrics): JsonObject {
-  const value: Record<string, JsonValue> = {
-    bytes: metrics.bytes,
-    operations: metrics.operations,
-  };
-  if (metrics.queuePeak !== undefined) value.queuePeak = metrics.queuePeak;
-  if (metrics.acceptedBytes !== undefined) value.acceptedBytes = metrics.acceptedBytes;
-  if (metrics.editorCommands !== undefined) value.editorCommands = metrics.editorCommands;
-  if (metrics.events !== undefined) value.events = metrics.events;
-  if (metrics.errors !== undefined) value.errors = metrics.errors;
-  if (metrics.frameCells !== undefined) value.frameCells = metrics.frameCells;
-  if (metrics.idleFrames !== undefined) value.idleFrames = metrics.idleFrames;
-  if (metrics.parserChunks !== undefined) value.parserChunks = metrics.parserChunks;
-  if (metrics.remainderBytes !== undefined) value.remainderBytes = metrics.remainderBytes;
-  if (metrics.renderPasses !== undefined) value.renderPasses = metrics.renderPasses;
-  if (metrics.writerCalls !== undefined) value.writerCalls = metrics.writerCalls;
-  return Object.freeze(value);
 }

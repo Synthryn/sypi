@@ -2,7 +2,7 @@ import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { serializeCanonicalJson, sha256Text } from "@sytui/spec";
+import { serializeCanonicalJson, sha256Text, type JsonObject, type JsonValue } from "@sytui/spec";
 import { validateDedicatedEnvironmentManifest } from "./dedicated-benchmarks-manifest.ts";
 import { MIN_TIMING_SAMPLES, type DedicatedEnvironment } from "./dedicated-benchmarks-types.ts";
 import {
@@ -134,6 +134,69 @@ export function validateNamedPerformanceMetrics(metrics: NamedPerformanceMetrics
       throw new Error(`runner returned an invalid ${name}`);
     }
   }
+}
+
+export interface NamedPerformanceMetricObservation {
+  readonly idleFrames: number | undefined;
+  readonly idleFramesObserved: boolean;
+  readonly queuePeak: number | undefined;
+  readonly queuePeakObserved: boolean;
+}
+
+export function observeNamedPerformanceMetricSample(
+  previous: NamedPerformanceMetricObservation,
+  metrics: NamedPerformanceMetrics,
+): NamedPerformanceMetricObservation {
+  return Object.freeze({
+    idleFrames:
+      metrics.idleFrames === undefined
+        ? previous.idleFrames
+        : Math.max(previous.idleFrames ?? 0, metrics.idleFrames),
+    idleFramesObserved: previous.idleFramesObserved && metrics.idleFrames !== undefined,
+    queuePeak:
+      metrics.queuePeak === undefined
+        ? previous.queuePeak
+        : Math.max(previous.queuePeak ?? 0, metrics.queuePeak),
+    queuePeakObserved: previous.queuePeakObserved && metrics.queuePeak !== undefined,
+  });
+}
+
+export function metricsJson(metrics: NamedPerformanceMetrics): JsonObject {
+  const value: Record<string, JsonValue> = {
+    bytes: metrics.bytes,
+    operations: metrics.operations,
+  };
+  if (metrics.queuePeak !== undefined) value.queuePeak = metrics.queuePeak;
+  if (metrics.acceptedBytes !== undefined) value.acceptedBytes = metrics.acceptedBytes;
+  if (metrics.editorCommands !== undefined) value.editorCommands = metrics.editorCommands;
+  if (metrics.events !== undefined) value.events = metrics.events;
+  if (metrics.errors !== undefined) value.errors = metrics.errors;
+  if (metrics.frameCells !== undefined) value.frameCells = metrics.frameCells;
+  if (metrics.idleFrames !== undefined) value.idleFrames = metrics.idleFrames;
+  if (metrics.parserChunks !== undefined) value.parserChunks = metrics.parserChunks;
+  if (metrics.remainderBytes !== undefined) value.remainderBytes = metrics.remainderBytes;
+  if (metrics.renderPasses !== undefined) value.renderPasses = metrics.renderPasses;
+  if (metrics.writerCalls !== undefined) value.writerCalls = metrics.writerCalls;
+  return Object.freeze(value);
+}
+
+export function stableMetricsJson(metrics: NamedPerformanceMetrics): JsonObject {
+  return metricsJson({ ...metrics, idleFrames: undefined, queuePeak: undefined });
+}
+
+export function observedMetricsForSamples(
+  metrics: NamedPerformanceMetrics,
+  observation: NamedPerformanceMetricObservation,
+): NamedPerformanceMetrics {
+  return Object.freeze({
+    ...metrics,
+    ...(observation.queuePeakObserved && observation.queuePeak !== undefined
+      ? { queuePeak: observation.queuePeak }
+      : { queuePeak: undefined }),
+    ...(observation.idleFramesObserved && observation.idleFrames !== undefined
+      ? { idleFrames: observation.idleFrames }
+      : { idleFrames: undefined }),
+  });
 }
 
 export function normalizeNamedPerformanceRequiredMetrics(
