@@ -89,6 +89,14 @@ describe("SyTUI StyleIR and utility compiler", () => {
     expect(utilityCompilation.style).toEqual(typedCompilation.style);
   });
 
+  it("accepts the Tailwind-compatible text colour alias", () => {
+    const foreground = requireCompilation(compileStyle({ utilities: "text-text" }));
+    const legacy = requireCompilation(compileStyle({ utilities: "fg-text" }));
+
+    expect(foreground.ir.paint.foreground).toBe(legacy.ir.paint.foreground);
+    expect(foreground.style).toEqual(legacy.style);
+  });
+
   it("lowers typed theme colors to each declared capability", () => {
     const theme: StyleTheme = {
       ...DEFAULT_THEME,

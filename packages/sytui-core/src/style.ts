@@ -76,6 +76,8 @@ export type StyleUtilityLeaf<TokenName extends string = string> =
   | "truncate"
   | "disabled"
   | `fg-${TokenName}`
+  /** Tailwind-compatible semantic text colour alias. */
+  | `text-${TokenName}`
   | `bg-${TokenName}`
   | `border-${TokenName}`;
 

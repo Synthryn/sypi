@@ -253,7 +253,7 @@ export function applyUtility(
     target.interaction.disabled = true;
     return;
   }
-  const foreground = utilityValue(utility, "fg");
+  const foreground = utilityValue(utility, "fg") ?? utilityValue(utility, "text");
   if (foreground !== undefined) {
     target.paint.foreground = foreground;
     return;
@@ -322,7 +322,7 @@ function validateUtility(utility: string, theme: ResolvedTheme): void {
   ) {
     return;
   }
-  const foreground = utilityValue(utility, "fg");
+  const foreground = utilityValue(utility, "fg") ?? utilityValue(utility, "text");
   if (foreground !== undefined) {
     validateThemeColorToken(theme, foreground);
     return;
