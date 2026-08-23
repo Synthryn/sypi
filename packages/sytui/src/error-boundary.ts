@@ -186,7 +186,13 @@ function adaptAggregateError(
       }),
     );
   }
-  const sanitized = new AggregateError(Object.freeze(adaptedMembers), PUBLIC_AGGREGATE_MESSAGE);
+  const sanitized = new AggregateError(adaptedMembers, PUBLIC_AGGREGATE_MESSAGE);
+  Object.defineProperty(sanitized, "errors", {
+    configurable: false,
+    enumerable: false,
+    value: Object.freeze(adaptedMembers),
+    writable: false,
+  });
   return Object.freeze(sanitized);
 }
 

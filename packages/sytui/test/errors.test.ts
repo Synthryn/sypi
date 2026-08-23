@@ -122,6 +122,21 @@ describe("sytui public errors", () => {
     }
   });
 
+  it("redacts presigned and callback URLs without user-info credentials", () => {
+    const diagnostics = [
+      "download failed: https://storage.example/object?X-Amz-Signature=private-signature&X-Amz-Date=20260823",
+      "authorization failed: https://login.example/callback#access_token=callback-secret",
+    ] as const;
+
+    for (const diagnostic of diagnostics) {
+      const error = new SytuiAppError("SYTUI_APP_FAILURE", diagnostic);
+
+      expect(error.message).toBe("<redacted>");
+      expect(formatSytuiError(error)).not.toContain(diagnostic);
+      expect(JSON.stringify(error)).not.toContain(diagnostic);
+    }
+  });
+
   it("redacts underscore and hyphen-delimited credential names in messages and causes", () => {
     const diagnostics = [
       "request failed: OPENAI_API_KEY=sk-proj-test-value",
@@ -200,6 +215,31 @@ describe("sytui public errors", () => {
     expect(formatSytuiError({ reason: "not an error" })).toBe(
       "SYTUI_UNKNOWN_ERROR: unexpected application failure — review the application error and try again",
     );
+  });
+
+  it("rejects inherited markers and credential-shaped public codes", () => {
+    const inherited: Record<string, unknown> = {};
+    Object.setPrototypeOf(inherited, {
+      code: "SYTUI_APP_FAILURE",
+      message: "safe message",
+      remedy: "retry",
+      redacted: true,
+    });
+    expect(isSytuiError(inherited)).toBe(false);
+
+    const secretCode = "sk-live-forged-secret";
+    const forged = {
+      code: secretCode,
+      message: "safe message",
+      remedy: "retry",
+      redacted: true as const,
+    };
+    expect(isSytuiError(forged)).toBe(false);
+
+    const error = new SytuiAppError({ ...forged });
+    expect(error.code).toBe("SYTUI_APP_FAILURE");
+    expect(JSON.stringify(error)).not.toContain(secretCode);
+    expect(formatSytuiError(error)).not.toContain(secretCode);
   });
 
   it("adapts unknown failures without retaining the source error", () => {

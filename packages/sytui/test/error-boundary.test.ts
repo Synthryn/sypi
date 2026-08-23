@@ -162,6 +162,20 @@ describe("public error boundary", () => {
     expect(JSON.stringify(terminal)).not.toContain("password");
   });
 
+  it("freezes adapted aggregate members so callers cannot reintroduce host errors", () => {
+    const adapted = adaptPublicFailure(
+      new AggregateError([new Error("private host failure")], "private aggregate details"),
+    );
+    const aggregate = requireAggregateFailure(adapted);
+
+    expect(Object.isFrozen(aggregate)).toBe(true);
+    expect(Object.isFrozen(aggregate.errors)).toBe(true);
+    expect(aggregate.errors[0]).toMatchObject({
+      code: "SYTUI_APP_FAILURE",
+      redacted: true,
+    });
+  });
+
   it("canonicalizes malformed receipts and facade getters", async () => {
     const hostileRun: SytuiRunReceipt = {
       ...runReceipt,
