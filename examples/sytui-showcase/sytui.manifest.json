@@ -1,0 +1,13 @@
+{
+  "manifestRevision": "0.1",
+  "contractId": "sytui.core",
+  "contractRevision": "0.5",
+  "packageId": "example/sytui-showcase",
+  "adapterId": "showcase",
+  "adapterRevision": "0.1",
+  "artifactVersion": "0.1.0",
+  "supportLabel": "experimental",
+  "publicImports": ["@sytui/testing", "sytui", "sytui/ui"],
+  "licenseExpression": "MIT",
+  "notes": "Independent public catalogue fixture; no production support claim."
+}

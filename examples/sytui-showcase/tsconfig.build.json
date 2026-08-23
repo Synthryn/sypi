@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "paths": {
+      "sytui": ["../../packages/sytui/dist/index.d.ts"],
+      "sytui/ui": ["../../packages/sytui/dist/ui.d.ts"]
+    }
+  },
+  "include": ["src/**/*.ts"]
+}
