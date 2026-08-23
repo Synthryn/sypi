@@ -314,7 +314,12 @@ function withScrolledText(offsetColumn: number, offsetRow: number, value: string
   };
 }
 
-function withScrolledInput(offsetColumn: number, value: string): SceneSnapshot {
+function withScrolledInput(
+  offsetColumn: number,
+  value: string,
+  offsetRow = 0,
+  multiline = false,
+): SceneSnapshot {
   const root = scene.nodes[0];
   if (root === undefined) throw new Error("input scene root is missing");
   return {
@@ -331,7 +336,7 @@ function withScrolledInput(offsetColumn: number, value: string): SceneSnapshot {
         id: "12",
         kind: "ScrollArea",
         portalTarget: null,
-        props: { kind: "scroll-area", offsetColumn, offsetRow: 0 },
+        props: { kind: "scroll-area", offsetColumn, offsetRow },
         semantics: null,
         style: {
           interaction: baseInteraction,
@@ -351,13 +356,13 @@ function withScrolledInput(offsetColumn: number, value: string): SceneSnapshot {
         id: "14",
         kind: "Input",
         portalTarget: null,
-        props: { kind: "input", multiline: false, placeholder: "", value },
+        props: { kind: "input", multiline, placeholder: "", value },
         semantics: null,
         style: {
           interaction: { ...baseInteraction, focusable: true },
           layout: {
             ...baseLayout,
-            height: { kind: "auto" },
+            height: multiline ? { kind: "cells" as const, value: 3 } : { kind: "auto" as const },
             width: { kind: "cells", value: 6 },
           },
           paint: basePaint,
@@ -1597,6 +1602,44 @@ describe("SyTUI scene render pipeline", () => {
       ["f", 2],
     ]);
     expect(result.frame.cursor).toMatchObject({ column: 3, row: 0 });
+  });
+
+  it("preserves multiline input rows when a scroll area clips its top edge", () => {
+    const value = "a\nb\nc";
+    const result = requireResult(
+      renderScene(withScrolledInput(0, value, 1, true), {
+        focusedNodeId: "14",
+        inputSelection: { cursor: value.length, viewport: { leftColumn: 0, topLine: 0 } },
+        viewport: { columns: 4, rows: 2 },
+      }),
+    );
+
+    expect(requirePlacement(result, "14")).toMatchObject({
+      clippedRect: { height: 2, width: 4, x: 0, y: 0 },
+      rect: { height: 3, width: 6, x: 0, y: -1 },
+    });
+    expect(sourceSpans(result).map((span) => [span.text, span.row])).toEqual([
+      ["b", 0],
+      ["c", 1],
+    ]);
+    expect(result.frame.cursor).toMatchObject({ column: 1, row: 1, visible: true });
+  });
+
+  it("does not clamp an offscreen multiline caret onto a scrolled row", () => {
+    const value = "a\nb\nc";
+    const result = requireResult(
+      renderScene(withScrolledInput(0, value, 1, true), {
+        focusedNodeId: "14",
+        inputSelection: { cursor: 0, viewport: { leftColumn: 0, topLine: 0 } },
+        viewport: { columns: 4, rows: 2 },
+      }),
+    );
+
+    expect(sourceSpans(result).map((span) => [span.text, span.row])).toEqual([
+      ["b", 0],
+      ["c", 1],
+    ]);
+    expect(result.frame.cursor).toBeNull();
   });
 
   it.each([20, 40, 80, 120])(

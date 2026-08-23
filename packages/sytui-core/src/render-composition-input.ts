@@ -68,7 +68,7 @@ export function deriveInputCursor(
   const value = node.props.value;
   const requestedOffset = inputCaretOffset(selection, value.length);
   const renderColumns = inputWindowColumns(placement.rect, visible);
-  const renderRows = Math.min(placement.rect.height, visible.height);
+  const renderRows = inputWindowRows(placement.rect, visible);
   const multilineWindow = node.props.multiline
     ? resolveMultilineInputWindow(
         inputDisplayText(node),
@@ -162,6 +162,7 @@ function resolveInputCursorCoordinates(input: {
       input.spans,
       column,
       input.visible,
+      input.placement,
     )
   ) {
     return null;
@@ -232,12 +233,15 @@ function isCaretVisibleInExplicitViewport(
   spans: readonly InputRenderedSpan[],
   column: number,
   visible: NonNullable<LayoutResult["placements"][number]["clippedRect"]>,
+  placement: LayoutResult["placements"][number],
 ): boolean {
   const viewport = selection?.viewport;
   if (viewport === undefined) return true;
   const lines = inputLineRanges(display);
   const line = inputLineIndexAt(lines, Math.min(offset, display.length));
   if (line < viewport.topLine || line >= viewport.topLine + rows) return false;
+  const physicalRow = placement.rect.y + line - viewport.topLine;
+  if (physicalRow < visible.y || physicalRow >= visible.y + visible.height) return false;
   const range = lines[line];
   if (range === undefined) return false;
   if (range.start === range.end) {
@@ -809,4 +813,13 @@ function inputWindowColumns(
   // Preserve the input's logical window when an ancestor clips its left edge;
   // sizing it to the clip would shift the window and discard visible cells.
   return clippedRect.x > logicalRect.x ? logicalRect.width : clippedRect.width;
+}
+
+function inputWindowRows(
+  logicalRect: Readonly<{ readonly y: number; readonly height: number }>,
+  clippedRect: Readonly<{ readonly y: number; readonly height: number }>,
+): number {
+  // Preserve the input's logical window when an ancestor clips its top edge;
+  // sizing it to the clip would shift rows and hide the visible tail.
+  return clippedRect.y > logicalRect.y ? logicalRect.height : clippedRect.height;
 }

@@ -163,7 +163,7 @@ export function composeSceneSpans(
           ? renderInputText(
               node,
               inputWindowColumns(logicalRect, clippedRect),
-              Math.min(logicalRect.height, clippedRect.height),
+              inputWindowRows(logicalRect, clippedRect),
               profile,
               node.id === String(focusedNodeId) ? inputSelection : undefined,
               hitOwners.get(node.id) ?? null,
@@ -220,6 +220,15 @@ function inputWindowColumns(
   // Preserve the input's logical window when an ancestor clips its left edge;
   // sizing it to the clip would shift the window and discard visible cells.
   return clippedRect.x > logicalRect.x ? logicalRect.width : clippedRect.width;
+}
+
+function inputWindowRows(
+  logicalRect: Readonly<{ readonly y: number; readonly height: number }>,
+  clippedRect: Readonly<{ readonly y: number; readonly height: number }>,
+): number {
+  // Preserve the input's logical window when an ancestor clips its top edge;
+  // sizing it to the clip would shift rows and discard visible cells.
+  return clippedRect.y > logicalRect.y ? logicalRect.height : clippedRect.height;
 }
 
 function spanWithinRect(
