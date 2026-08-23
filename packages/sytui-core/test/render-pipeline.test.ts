@@ -1667,6 +1667,35 @@ describe("SyTUI scene render pipeline", () => {
     expect(blankLine.frame.cursor).toBeNull();
   });
 
+  it("hides explicit carets outside clipped wide-grapheme coverage", () => {
+    const value = "a界b";
+    const beforeWindow = requireResult(
+      renderScene(withFixedMultilineInput(value, 3, 1), {
+        focusedNodeId: "14",
+        inputSelection: {
+          cursor: 0,
+          viewport: { leftColumn: 1, topLine: 0 },
+        },
+        viewport: { columns: 3, rows: 1 },
+      }),
+    );
+    expect(beforeWindow.frame.spans.map((span) => span.text).join("")).toBe("界b");
+    expect(beforeWindow.frame.cursor).toBeNull();
+
+    const afterWindow = requireResult(
+      renderScene(withFixedMultilineInput(value, 3, 1), {
+        focusedNodeId: "14",
+        inputSelection: {
+          cursor: value.length,
+          viewport: { leftColumn: 0, topLine: 0 },
+        },
+        viewport: { columns: 3, rows: 1 },
+      }),
+    );
+    expect(afterWindow.frame.spans.map((span) => span.text).join("")).toBe("a界");
+    expect(afterWindow.frame.cursor).toBeNull();
+  });
+
   it("paints a focused editor selection with the theme selection style", () => {
     const value = "a界b";
     const result = requireResult(
