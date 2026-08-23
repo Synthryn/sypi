@@ -2,6 +2,7 @@ import {
   Button,
   AppShell,
   Alert,
+  Breadcrumb,
   Chart,
   CommandPalette,
   ConfirmDialog,
@@ -87,6 +88,11 @@ export {
   VirtualListInputError,
   renderVirtualList,
 } from "@sytui/core";
+export {
+  MAX_BREADCRUMB_ITEMS,
+  MAX_BREADCRUMB_LABEL_LENGTH,
+  MAX_BREADCRUMB_SEPARATOR_LENGTH,
+} from "./breadcrumb.ts";
 export type {
   VirtualListDataSource,
   VirtualListInvalidationReason,
@@ -175,6 +181,7 @@ export type {
 export {
   AppShell,
   Alert,
+  Breadcrumb,
   Button,
   Checkbox,
   Chart,
@@ -221,6 +228,8 @@ export {
 };
 export type {
   AppShellProps,
+  BreadcrumbItem,
+  BreadcrumbProps,
   CatalogueTone,
   ChartPoint,
   ChartProps,

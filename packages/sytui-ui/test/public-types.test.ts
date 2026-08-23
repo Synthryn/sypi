@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   Box,
+  Breadcrumb,
   Button,
   Chart,
   CommandPalette,
@@ -13,6 +14,8 @@ import {
   type ButtonProps,
   type CatalogueComponent,
   type BoxProps,
+  type BreadcrumbItem,
+  type BreadcrumbProps,
   type ChartProps,
   type CommandPaletteProps,
   type DialogProps,
@@ -60,6 +63,13 @@ describe("@sytui/ui public authoring types", () => {
 
     expect([box, dialog, drawer]).toHaveLength(3);
     expect(rendered.kind).toBe("view");
+  });
+
+  it("exposes a typed breadcrumb path surface", () => {
+    const item: BreadcrumbItem = { id: "src", label: "src" };
+    const props: BreadcrumbProps = { items: [item], currentId: "src" };
+
+    expect(Breadcrumb(props).props.semantics).toMatchObject({ role: "list" });
   });
 
   it("exposes typed inspector items and safe display policy", () => {

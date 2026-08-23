@@ -5,6 +5,7 @@ const ui = await import("@sytui/ui");
 
 const WIDGET_EXPORTS = Object.freeze([
   "Box",
+  "Breadcrumb",
   "Button",
   "Combobox",
   "ContextMenu",
