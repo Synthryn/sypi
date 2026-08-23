@@ -17,8 +17,8 @@ function requireMount(result: ReturnType<typeof tryMountReact>) {
   return result.value;
 }
 
-function requireValue<Value>(value: Value | null, label: string): Value {
-  if (value === null) throw new Error(label);
+function requireValue<Value>(value: Value | null | undefined, label: string): Value {
+  if (value === null || value === undefined) throw new Error(label);
   return value;
 }
 
