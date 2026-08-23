@@ -255,4 +255,70 @@ describe("SyTUI app-local custom surfaces", () => {
       }),
     ]);
   });
+
+  it("re-admits unbranded snapshots and binds their node identity", () => {
+    const surface = requireSurface(
+      createCustomSurface({
+        alt: "fallback",
+        protocol: "demo.surface",
+        render: () => ({ runs: [{ column: 1, row: 0, text: "X" }] }),
+      }),
+    );
+    const snapshot = structuredClone(
+      requireSnapshot(surface.render("slot", { columns: 6, rows: 1 })),
+    );
+
+    expect(
+      renderScene(customScene, {
+        customSurfaces: { "7": snapshot },
+        viewport: { columns: 6, rows: 1 },
+      }),
+    ).toMatchObject({
+      ok: true,
+    });
+    expect(
+      renderScene(customScene, {
+        customSurfaces: { "7": { ...snapshot, protocol: "other.surface" } },
+        viewport: { columns: 6, rows: 1 },
+      }),
+    ).toMatchObject({
+      error: { code: "SYTUI_SCHEMA_VALIDATION_FAILED" },
+      ok: false,
+    });
+    expect(
+      renderScene(customScene, {
+        customSurfaces: { "7": { ...snapshot, columns: 5 } },
+        viewport: { columns: 6, rows: 1 },
+      }),
+    ).toMatchObject({
+      error: { code: "SYTUI_SCHEMA_VALIDATION_FAILED" },
+      ok: false,
+    });
+  });
+
+  it("rejects accessor-backed snapshots before traversing hostile content", () => {
+    const surface = requireSurface(
+      createCustomSurface({
+        alt: "fallback",
+        protocol: "demo.surface",
+        render: () => ({ runs: [{ column: 0, row: 0, text: "safe" }] }),
+      }),
+    );
+    const snapshot = requireSnapshot(surface.render("slot", { columns: 6, rows: 1 }));
+    const hostile = { ...snapshot };
+    Object.defineProperty(hostile, "runs", {
+      enumerable: true,
+      get: () => snapshot.runs,
+    });
+
+    expect(
+      renderScene(customScene, {
+        customSurfaces: { "7": hostile },
+        viewport: { columns: 6, rows: 1 },
+      }),
+    ).toMatchObject({
+      error: { code: "SYTUI_SCHEMA_VALIDATION_FAILED" },
+      ok: false,
+    });
+  });
 });

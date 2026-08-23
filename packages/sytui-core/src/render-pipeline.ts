@@ -23,7 +23,12 @@ import { buildAccessibility, buildHitOwners, mapNodeParents } from "./render-int
 import { buildSceneRenderInteraction, type SceneRenderInteraction } from "./render-artifacts.ts";
 import { attachBackgroundHitOwners } from "./render-pipeline-spans.ts";
 import { renderFailure } from "./render-shared.ts";
-import type { CustomSurfaceSnapshot, CustomSurfaceSnapshotMap } from "./custom-surface.ts";
+import {
+  admitCustomSurfaceSnapshot,
+  bindCustomSurfaceSnapshotDimensions,
+  type CustomSurfaceSnapshot,
+  type CustomSurfaceSnapshotMap,
+} from "./custom-surface.ts";
 import {
   resolveStyleEnvironment,
   resolveTheme,
@@ -135,6 +140,10 @@ export function renderScene(
     );
     metrics.add("layout", metrics.elapsed(layoutStarted));
     if (!layout.ok) return layout;
+    const boundCustomSurfaces = bindCustomSurfaceDimensions(
+      renderOptions.customSurfaces,
+      layout.value,
+    );
 
     // A visible overflow descendant can escape a zero-sized ancestor.  Do not
     // retain that ancestor as the hit owner: interaction targets only include
@@ -155,7 +164,7 @@ export function renderScene(
       theme,
       renderOptions.focusedNodeId,
       renderOptions.inputSelection,
-      renderOptions.customSurfaces,
+      boundCustomSurfaces,
       metrics,
     );
     const spans = composed.spans;
@@ -427,12 +436,40 @@ function snapshotCustomSurfaces(
     if (node === undefined || node.props.kind !== "custom-surface") {
       throw new Error(`custom surface snapshot key ${nodeId} is not a custom-surface scene node`);
     }
-    if (snapshot === null || typeof snapshot !== "object") {
-      throw new Error(`custom surface snapshot ${nodeId} is malformed`);
-    }
-    snapshots.set(nodeId, snapshot);
+    snapshots.set(
+      nodeId,
+      admitCustomSurfaceSnapshot(snapshot, {
+        alt: node.props.alt,
+        protocol: node.props.protocol,
+      }),
+    );
   }
   return snapshots;
+}
+
+function bindCustomSurfaceDimensions(
+  input: ReadonlyMap<string, CustomSurfaceSnapshot> | undefined,
+  layout: LayoutResult,
+): ReadonlyMap<string, CustomSurfaceSnapshot> | undefined {
+  if (input === undefined) return undefined;
+  const placements = new Map(
+    layout.placements.map((placement) => [placement.id, placement] as const),
+  );
+  const bound = new Map<string, CustomSurfaceSnapshot>();
+  for (const [nodeId, snapshot] of input) {
+    const placement = placements.get(nodeId);
+    bound.set(
+      nodeId,
+      placement === undefined
+        ? snapshot
+        : bindCustomSurfaceSnapshotDimensions(
+            snapshot,
+            placement.rect.width,
+            placement.rect.height,
+          ),
+    );
+  }
+  return bound;
 }
 
 function snapshotRecord(

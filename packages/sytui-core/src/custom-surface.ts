@@ -7,6 +7,7 @@ import {
   limit,
   unsafe,
 } from "./custom-surface-errors.ts";
+import { brandCustomSurfaceSnapshot, CUSTOM_SURFACE_PROFILE } from "./custom-surface-admission.ts";
 import { customSurfaceFallbackText } from "./render-shared.ts";
 import { validateColorReference } from "./style-validation.ts";
 import type { StyleAttribute } from "./style.ts";
@@ -144,10 +145,20 @@ export interface CustomSurfaceSnapshot {
   readonly malformedTextClusters: number;
 }
 
+export interface CustomSurfaceSnapshotBinding {
+  readonly alt: string;
+  readonly protocol: string;
+}
+
 /** Scene-node IDs are the only lookup key; registration remains app-local. */
 export type CustomSurfaceSnapshotMap =
   | ReadonlyMap<string, CustomSurfaceSnapshot>
   | Readonly<Record<string, CustomSurfaceSnapshot>>;
+
+export {
+  admitCustomSurfaceSnapshot,
+  bindCustomSurfaceSnapshotDimensions,
+} from "./custom-surface-admission.ts";
 
 export interface CustomSurface<Slot> {
   readonly protocol: string;
@@ -317,7 +328,7 @@ function normalizeRenderOptions(
     clip: intersected,
     columns: options.columns,
     origin,
-    profile: options.profile ?? "sytui-unicode-17-narrow-v1",
+    profile: options.profile ?? CUSTOM_SURFACE_PROFILE,
     rows: options.rows,
   });
 }
@@ -376,7 +387,7 @@ function normalizeSnapshot(
     normalizedRuns,
     customSurfaceFallbackText(protocol, alt),
   );
-  return Object.freeze({
+  const snapshot = Object.freeze({
     accessibleText: textProjection,
     alt,
     cells: Object.freeze(normalizedCells),
@@ -392,6 +403,7 @@ function normalizeSnapshot(
     runs: Object.freeze(normalizedRuns),
     status: "rendered",
   });
+  return brandCustomSurfaceSnapshot(snapshot);
 }
 
 function isCustomSurfaceCellArray(value: unknown): value is readonly CustomSurfaceCell[] {
@@ -779,24 +791,23 @@ function fallbackSnapshot(
     const normalized: NormalizedRenderOptions = isNormalizedRenderOptions(options)
       ? options
       : normalizeRenderOptions(options, limits);
-    return contractSuccess(
-      Object.freeze({
-        accessibleText: customSurfaceFallbackText(protocol, alt),
-        alt,
-        cells: Object.freeze([]),
-        clipped: false,
-        clip: normalized.clip,
-        columns: normalized.columns,
-        fallbackReason: reason,
-        kind: "custom-surface",
-        malformedTextClusters: 0,
-        origin: normalized.origin,
-        protocol,
-        rows: normalized.rows,
-        runs: Object.freeze([]),
-        status: "fallback",
-      }),
-    );
+    const snapshot = Object.freeze({
+      accessibleText: customSurfaceFallbackText(protocol, alt),
+      alt,
+      cells: Object.freeze([]),
+      clipped: false,
+      clip: normalized.clip,
+      columns: normalized.columns,
+      fallbackReason: reason,
+      kind: "custom-surface",
+      malformedTextClusters: 0,
+      origin: normalized.origin,
+      protocol,
+      rows: normalized.rows,
+      runs: Object.freeze([]),
+      status: "fallback",
+    });
+    return contractSuccess(brandCustomSurfaceSnapshot(snapshot));
   } catch (cause: unknown) {
     return customSurfaceFailure(cause);
   }
