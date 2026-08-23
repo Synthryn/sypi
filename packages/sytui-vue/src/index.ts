@@ -518,6 +518,18 @@ class VueMount implements VueMountedApp {
 }
 
 function validateMountOptions(options: VueMountOptions): void {
+  if (options.projectScene !== undefined && typeof options.projectScene !== "function") {
+    throw new VueAdapterException(
+      adapterError(
+        "vue-adapter-invalid-input",
+        "vue.mount.options",
+        ["a scene projector function"],
+        [typeof options.projectScene],
+        "provide a scene projector function or omit it to use the canonical renderer",
+        null,
+      ),
+    );
+  }
   if (options.sessionGeneration === undefined || options.sessionGeneration < 0n) {
     throw new VueAdapterException(
       adapterError(

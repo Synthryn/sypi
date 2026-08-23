@@ -19,6 +19,7 @@ import {
   projectionArtifacts,
   type ReactCanonicalProjection,
 } from "./canonical.ts";
+import { composeMountFailure } from "./mount-failure.ts";
 import { createReactHostRoot, type ReactHostRootController } from "./renderer.ts";
 
 const DEFAULT_MAX_LISTENERS = 1_024;
@@ -266,7 +267,7 @@ class ReactMount<Projected> implements ReactMountedRoot<Projected> {
         this.#pendingCommit = false;
         this.record("mount", this.#snapshot.revision, "failed", error.code);
         const cleanupError = this.cleanup("react.mount.cleanup");
-        throw new ReactAdapterException(cleanupError ?? error);
+        throw new ReactAdapterException(composeMountFailure(error, cleanupError));
       }
     } catch (cause: unknown) {
       if (cause instanceof ReactAdapterException) throw cause;
@@ -281,7 +282,7 @@ class ReactMount<Projected> implements ReactMountedRoot<Projected> {
       this.#pendingCommit = false;
       this.record("mount", this.#snapshot.revision, "failed", error.code);
       const cleanupError = this.cleanup("react.mount.cleanup");
-      throw new ReactAdapterException(cleanupError ?? error);
+      throw new ReactAdapterException(composeMountFailure(error, cleanupError));
     }
     this.#phase = "active";
     this.record("mount", this.#snapshot.revision, "completed", null);

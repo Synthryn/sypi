@@ -23,7 +23,27 @@ function throwIfInvalid(invalid: () => boolean): void {
   if (invalid()) throw new Error("sensitive-render-detail");
 }
 
+function invalidComponent(): never {
+  throw new Error("component should not mount");
+}
+
 describe("SyTUI Solid adapter boundaries", () => {
+  it("rejects a non-callable scene projector at the mount boundary", () => {
+    const result: unknown = Reflect.apply(tryMountSolid, null, [
+      invalidComponent,
+      { projectScene: 1 },
+    ]);
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        code: "solid-adapter-invalid-input",
+        operation: "solid.mount.options",
+        redacted: true,
+      },
+    });
+  });
+
   it("rejects host tree cycles without detaching the existing tree", () => {
     const host = createSolidHostRenderer(() => undefined);
     const root = host.createRoot();

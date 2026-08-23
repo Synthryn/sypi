@@ -272,15 +272,16 @@ class SolidMount implements SolidMountedApp {
     const renderError = this.#error;
     if (renderError !== null) {
       const cleanupError = this.cleanup("solid.mount.cleanup");
-      this.record("mount", 0n, "failed", (cleanupError ?? renderError).code);
-      throw new SolidAdapterException(cleanupError ?? renderError);
+      const mountFailure = composeMountFailure(renderError, cleanupError);
+      this.record("mount", 0n, "failed", mountFailure.code);
+      throw new SolidAdapterException(mountFailure);
     }
     this.#phase = "active";
     this.record("mount", 0n, "completed", null);
     const committed = this.commit();
     if (!committed.ok) {
       const cleanupError = this.cleanup("solid.mount.cleanup");
-      throw new SolidAdapterException(cleanupError ?? committed.error);
+      throw new SolidAdapterException(composeMountFailure(committed.error, cleanupError));
     }
   }
 
@@ -659,6 +660,18 @@ function validateReactiveRuntime(renderer: Renderer<SolidHostNode>): void {
 }
 
 function validateMountOptions(options: SolidMountOptions): void {
+  if (options.projectScene !== undefined && typeof options.projectScene !== "function") {
+    throw new SolidAdapterException(
+      adapterError(
+        "solid-adapter-invalid-input",
+        "solid.mount.options",
+        ["a scene projector function"],
+        [typeof options.projectScene],
+        "provide a scene projector function or omit it to use the canonical renderer",
+        null,
+      ),
+    );
+  }
   if (options.sessionGeneration === undefined || options.sessionGeneration < 0n) {
     throw new SolidAdapterException(
       adapterError(
@@ -762,6 +775,18 @@ function causeMetadata(cause: unknown): SolidAdapterError["cause"] {
 
 function describeCause(cause: unknown): string {
   return cause instanceof Error ? `<${cause.name}>` : `<${typeof cause}>`;
+}
+
+function composeMountFailure(
+  primary: SolidAdapterError,
+  cleanup: SolidAdapterError | null,
+): SolidAdapterError {
+  if (cleanup === null) return primary;
+  return Object.freeze({
+    ...primary,
+    received: Object.freeze([...primary.received, `cleanup:${cleanup.code}`]),
+    remedy: `${primary.remedy}; cleanup also failed: ${cleanup.remedy}`,
+  });
 }
 
 function renderFailure(operation: string): SolidAdapterError {

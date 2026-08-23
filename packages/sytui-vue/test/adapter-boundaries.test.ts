@@ -7,6 +7,11 @@ type TestResult<Value> =
   | Readonly<{ readonly ok: true; readonly value: Value }>
   | Readonly<{ readonly ok: false }>;
 
+interface RetainedHostState {
+  readonly callbacks: ReadonlyMap<string, unknown>;
+  readonly children: readonly unknown[];
+}
+
 function requireResult<Value>(result: TestResult<Value>): Value {
   if (!result.ok) throw new Error("expected a successful result");
   return result.value;
@@ -35,7 +40,34 @@ function renderFailureComponent(invalid: Ref<boolean>) {
   });
 }
 
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isRetainedHostState(value: unknown): value is RetainedHostState {
+  return isRecord(value) && value.callbacks instanceof Map && Array.isArray(value.children);
+}
+
+function requireRetainedHostState(value: unknown): RetainedHostState {
+  if (!isRetainedHostState(value)) throw new Error("retained host state missing");
+  return value;
+}
+
 describe("SyTUI Vue adapter boundaries", () => {
+  it("rejects a non-callable scene projector at the mount boundary", () => {
+    const component = defineComponent(() => () => h("text", { id: 1n, text: "stable" }));
+    const result: unknown = Reflect.apply(tryMountVue, null, [component, { projectScene: 1 }]);
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        code: "vue-adapter-invalid-input",
+        operation: "vue.mount.options",
+        redacted: true,
+      },
+    });
+  });
+
   it("redacts sensitive text from accessibility output", () => {
     const projected = requireResult(
       projectElement(
@@ -136,6 +168,36 @@ describe("SyTUI Vue adapter boundaries", () => {
       error: { code: "vue-adapter-project-failed", redacted: true },
     });
     expect(cleanupCount).toBe(1);
+  });
+
+  it("clears retained host state when the initial projection fails", () => {
+    let retained: RetainedHostState | null = null;
+    const component = defineComponent(() => {
+      const hostRef = ref<unknown>(null);
+      onMounted(() => {
+        retained = requireRetainedHostState(hostRef.value);
+      });
+      return () =>
+        h("text", {
+          id: 1n,
+          ref: hostRef,
+          text: "stable",
+          onActivate: () => undefined,
+        });
+    });
+    const result = tryMountVue(component, {
+      projectScene: () => {
+        throw new Error("projection failed");
+      },
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "vue-adapter-project-failed", redacted: true },
+    });
+    const state = requireRetainedHostState(retained);
+    expect(state.callbacks).toEqual(new Map());
+    expect(state.children).toEqual([]);
   });
 
   it("cleans an initial mount that fails in a lifecycle hook", () => {

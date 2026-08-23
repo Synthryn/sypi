@@ -74,6 +74,7 @@ export function createVueHostRenderer(onMutation: () => void): VueHostRenderer {
     },
     remove(node) {
       detach(node);
+      clearNode(node);
       onMutation();
     },
     createElement(type, _namespace, _isCustomizedBuiltIn, vnodeProps) {
@@ -147,8 +148,16 @@ function detach(node: VueHostNode): void {
 }
 
 function clearRoot(root: VueHostElement): void {
-  for (const child of root.children) child.parent = null;
-  root.children.length = 0;
+  clearNode(root);
+}
+
+function clearNode(node: VueHostNode): void {
+  node.parent = null;
+  if (node.kind !== "element") return;
+  for (const child of node.children) clearNode(child);
+  node.children.length = 0;
+  node.props.clear();
+  node.callbacks.clear();
 }
 
 function rootToElement(root: VueHostElement): UIElement {
