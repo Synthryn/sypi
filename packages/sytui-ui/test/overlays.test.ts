@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { Dialog, Editor, Popover, Stack, Text } from "../src/index.ts";
+import { Button, Dialog, Editor, Popover, Stack, Text } from "../src/index.ts";
 import { projectElement, renderElement } from "@sytui/jsx";
 import { TextInputController } from "@sytui/controllers";
 import type { SceneNode, SceneSnapshot } from "@sytui/spec";
@@ -114,6 +114,50 @@ describe("@sytui/ui overlays and editing", () => {
         ],
       },
     });
+  });
+
+  it("uses Popover.anchorId for placement without overwriting generic relationships", () => {
+    const root = Stack({
+      children: [
+        Button({
+          id: "anchor",
+          label: "anchor",
+          style: {
+            layout: { height: { kind: "cells", value: 1 }, width: { kind: "cells", value: 4 } },
+          },
+        }),
+        Text({ id: "description", label: "description", text: "description" }),
+        Popover({
+          id: "commands",
+          anchorId: "anchor",
+          label: "commands",
+          open: true,
+          semantics: { relationships: ["description"] },
+          children: Text({ text: "MENU" }),
+        }),
+      ],
+    });
+    const options = {
+      baseRevision: null,
+      revision: 1n,
+      sessionGeneration: 1n,
+      viewport: { columns: 20, rows: 8 },
+    } as const;
+    const scene = requireProjectedScene(projectElement(root, options));
+    const anchor = scene.nodes.find((node) => node.semantics?.name === "anchor");
+    const descriptionNode = scene.nodes.find((node) => node.semantics?.name === "description");
+    const popover = scene.nodes.find((node) => node.semantics?.name === "commands");
+    const panel = scene.nodes.find((node) => node.semantics?.name === "commands surface");
+    expect(anchor).toBeDefined();
+    expect(popover?.semantics?.relationships).toEqual([descriptionNode?.id]);
+    expect(panel?.semantics?.relationships).toEqual([anchor?.id]);
+
+    const rendered = requireRender(renderElement(root, options));
+    const panelPlacement = rendered.result.layout.placements.find(
+      (entry) => entry.id === panel?.id,
+    );
+    expect(panelPlacement?.rect.y).toBe(2);
+    expect(rendered.result.frame.spans.some((span) => span.text.includes("MENU"))).toBe(true);
   });
 
   it("makes closed overlays inert and zero-sized despite custom styles", () => {

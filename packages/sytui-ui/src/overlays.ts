@@ -2,7 +2,10 @@ import {
   Input as NativeInput,
   Overlay as NativeOverlay,
   View as NativeView,
+  type UIChild,
   type UIElement,
+  type UIKey,
+  type UIPropValue,
   type UILength,
 } from "@sytui/jsx";
 import {
@@ -56,7 +59,7 @@ export const Popover = (props: PopoverProps): UIElement => {
   return NativeOverlay(
     cleanProps({
       ...rest,
-      children,
+      children: anchoredPopoverChildren(children, anchorId, label),
       layer,
       style: mergeInteraction(
         mergeLayout(rest.style, {
@@ -74,6 +77,82 @@ export const Popover = (props: PopoverProps): UIElement => {
     }),
   );
 };
+
+function anchoredPopoverChildren(
+  children: UIChild | undefined,
+  anchorId: PopoverProps["anchorId"],
+  label: string,
+): UIChild | undefined {
+  if (anchorId === undefined) return children;
+  if (containsOverlay(children)) return addAnchorToOverlayChildren(children, anchorId);
+  return NativeOverlay(
+    cleanProps({
+      layer: "popover",
+      children,
+      style: mergeInteraction(mergeLayout(undefined, { direction: "column", overflow: "clip" }), {
+        disabled: false,
+        focusable: true,
+      }),
+      semantics: withRole({ relationships: [anchorId] }, "region", `${label} surface`),
+    }),
+  );
+}
+
+function addAnchorToOverlayChildren(children: UIChild, anchorId: UIKey): UIChild {
+  if (Array.isArray(children)) {
+    return Object.freeze(
+      (children as readonly UIChild[]).map((child) => addAnchorToOverlayChildren(child, anchorId)),
+    );
+  }
+  if (!isUIElement(children) || children.kind !== "overlay") return children;
+  const sourceSemantics = recordProp(children.props.semantics);
+  const sourceRelationships = arrayProp(sourceSemantics?.relationships);
+  const relationships = sourceRelationships.some(
+    (relationship) => primitiveKey(relationship) === String(anchorId),
+  )
+    ? sourceRelationships
+    : Object.freeze([anchorId, ...sourceRelationships]);
+  return Object.freeze({
+    ...children,
+    props: Object.freeze({
+      ...children.props,
+      semantics: Object.freeze({
+        ...sourceSemantics,
+        relationships,
+      }),
+    }),
+  });
+}
+
+function containsOverlay(children: UIChild | undefined): boolean {
+  if (children === undefined || children === null || typeof children !== "object") return false;
+  if (Array.isArray(children)) {
+    return (children as readonly UIChild[]).some((child) => containsOverlay(child));
+  }
+  return isUIElement(children) && children.kind === "overlay";
+}
+
+function isUIElement(value: object): value is UIElement {
+  return !Array.isArray(value) && "kind" in value;
+}
+
+function recordProp(
+  value: UIPropValue | undefined,
+): Readonly<Record<string, UIPropValue>> | undefined {
+  return value !== undefined && typeof value === "object" && value !== null && !Array.isArray(value)
+    ? value
+    : undefined;
+}
+
+function arrayProp(value: UIPropValue | undefined): readonly UIPropValue[] {
+  return Array.isArray(value) ? (value as readonly UIPropValue[]) : [];
+}
+
+function primitiveKey(value: UIPropValue): string | undefined {
+  return typeof value === "string" || typeof value === "number" || typeof value === "bigint"
+    ? String(value)
+    : undefined;
+}
 
 /** A multiline, focusable editor with conventional save/cancel bindings. */
 export const Editor = (props: EditorProps): UIElement => {

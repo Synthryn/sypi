@@ -62,8 +62,16 @@ function sceneForRightEdge(
   };
   return scene({
     columns,
-    children: ["101", "20"],
-    nodes: [rootNode(["101", "20"]), row, left, anchor, popoverNode(["10"]), textNode()],
+    children: ["101", "19"],
+    nodes: [
+      rootNode(["101", "19"]),
+      row,
+      left,
+      anchor,
+      popoverContainerNode(["20"]),
+      popoverNode(["10"]),
+      textNode(),
+    ],
   });
 }
 
@@ -87,8 +95,15 @@ function sceneForBottomEdge(rows: number): SceneSnapshot {
   };
   return scene({
     columns: 20,
-    children: ["103", "10", "20"],
-    nodes: [rootNode(["103", "10", "20"]), spacer, anchorNode(), popoverNode(["10"]), textNode()],
+    children: ["103", "10", "19"],
+    nodes: [
+      rootNode(["103", "10", "19"]),
+      spacer,
+      anchorNode(),
+      popoverContainerNode(["20"]),
+      popoverNode(["10"]),
+      textNode(),
+    ],
     rows,
   });
 }
@@ -187,6 +202,27 @@ function popoverNode(relationships: readonly string[]): SceneSnapshot["nodes"][n
         width: { kind: "cells", value: 8 },
       },
       paint: { ...basePaint, background: "blue" },
+    },
+  };
+}
+
+function popoverContainerNode(children: readonly string[]): SceneSnapshot["nodes"][number] {
+  return {
+    bindings: [],
+    children,
+    id: "19",
+    kind: "Overlay",
+    portalTarget: null,
+    props: { kind: "overlay", layer: "popover" },
+    semantics: null,
+    style: {
+      interaction: baseInteraction,
+      layout: {
+        ...baseLayout,
+        height: { kind: "percent", basisPoints: 10_000 },
+        width: { kind: "percent", basisPoints: 10_000 },
+      },
+      paint: basePaint,
     },
   };
 }

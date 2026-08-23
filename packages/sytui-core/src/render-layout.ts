@@ -49,6 +49,7 @@ export function solveSceneLayout(
 ): ContractResult<LayoutResult> {
   const intrinsicHeights = new Map<string, number>();
   const surfaceByNode = mapNodeSurfaces(scene, nodes);
+  const parentByNode = mapNodeParents(scene);
   const floatingBySurface = new Map<string, string[]>();
   for (const node of scene.nodes) {
     if (!isFloatingNode(node)) continue;
@@ -68,6 +69,7 @@ export function solveSceneLayout(
       layers,
       intrinsicHeights,
       floatingBySurface,
+      parentByNode,
       environment,
       theme,
     );
@@ -128,6 +130,7 @@ function solveSceneSurfaces(
   layers: ReadonlyMap<string, VisualLayer>,
   intrinsicHeights: ReadonlyMap<string, number>,
   floatingBySurface: ReadonlyMap<string, readonly string[]>,
+  parentByNode: ReadonlyMap<string, string>,
   environment: ResolvedStyleEnvironment,
   theme: ResolvedTheme,
 ): ContractResult<readonly LayoutResult[]> {
@@ -142,6 +145,7 @@ function solveSceneSurfaces(
       layers,
       intrinsicHeights,
       floatingBySurface.get(surface.id) ?? [],
+      parentByNode,
       environment,
       theme,
     );
@@ -160,6 +164,7 @@ function solveSurfaceLayouts(
   layers: ReadonlyMap<string, VisualLayer>,
   intrinsicHeights: ReadonlyMap<string, number>,
   floatingIds: readonly string[],
+  parentByNode: ReadonlyMap<string, string>,
   environment: ResolvedStyleEnvironment,
   theme: ResolvedTheme,
 ): ContractResult<readonly LayoutResult[]> {
@@ -199,6 +204,7 @@ function solveSurfaceLayouts(
       theme,
       layers,
       availablePlacements,
+      parentByNode,
     );
     if (!floating.ok) return floating;
     layouts.push(floating.value);
@@ -220,6 +226,7 @@ function solveFloatingLayout(
   theme: ResolvedTheme,
   layers: ReadonlyMap<string, VisualLayer>,
   availablePlacements: ReadonlyMap<string, LayoutResult["placements"][number]>,
+  parentByNode: ReadonlyMap<string, string>,
 ): ContractResult<LayoutResult> {
   const floatingNode = nodes.get(floatingId);
   if (floatingNode === undefined) throw new Error(`floating node ${floatingId} has no node`);
@@ -244,6 +251,8 @@ function solveFloatingLayout(
       floatingId,
       floatingNode,
       availablePlacements,
+      parentByNode,
+      nodes,
     ),
   );
 }
@@ -301,6 +310,17 @@ function mapNodeSurfaces(
   return surfaceByNode;
 }
 
+function mapNodeParents(scene: SceneSnapshot): ReadonlyMap<string, string> {
+  const parents = new Map<string, string>();
+  for (const node of scene.nodes) {
+    for (const childId of node.children) {
+      if (parents.has(childId)) throw new Error(`scene node ${childId} has multiple parents`);
+      parents.set(childId, node.id);
+    }
+  }
+  return parents;
+}
+
 function isFloatingNode(node: SceneNode | undefined): boolean {
   return node?.props.kind === "overlay" || node?.props.kind === "portal";
 }
@@ -312,14 +332,15 @@ function anchorFloatingLayout(
   floatingId: string,
   floatingNode: SceneNode,
   availablePlacements: ReadonlyMap<string, LayoutResult["placements"][number]>,
+  parentByNode: ReadonlyMap<string, string>,
+  nodes: ReadonlyMap<string, SceneNode>,
 ): LayoutResult {
   const syntheticRootId = `${SYNTHETIC_ROOT_ID}:floating:${floatingId}`;
   const rootPlacement = layout.placements.find((placement) => placement.id === floatingId);
   if (rootPlacement === undefined) throw new Error(`floating node ${floatingId} has no placement`);
-  const relationship = floatingNode.semantics?.relationships[0];
-  const anchorPlacement =
-    relationship === undefined ? undefined : availablePlacements.get(relationship);
-  if (relationship !== undefined && !isUsableAnchor(anchorPlacement)) {
+  const anchorId = admittedAnchorId(floatingId, floatingNode, parentByNode, nodes);
+  const anchorPlacement = anchorId === undefined ? undefined : availablePlacements.get(anchorId);
+  if (anchorId !== undefined && !isUsableAnchor(anchorPlacement)) {
     return hideFloatingLayout(layout, viewport, zIndex, syntheticRootId);
   }
   const anchor =
@@ -358,6 +379,26 @@ function anchorFloatingLayout(
     semanticHash: sha256Text(canonicalJson),
     viewport: Object.freeze({ ...viewport }),
   });
+}
+
+/**
+ * Overlay semantics describe the accessibility graph, not visual placement.
+ * Placement relations are admitted only for a popover surface owned by an
+ * overlay. Root-level overlay semantics remain semantic-only, including the
+ * invoker relation on modal dialogs.
+ */
+function admittedAnchorId(
+  floatingId: string,
+  floatingNode: SceneNode,
+  parentByNode: ReadonlyMap<string, string>,
+  nodes: ReadonlyMap<string, SceneNode>,
+): string | undefined {
+  if (floatingNode.props.kind !== "overlay" || floatingNode.props.layer !== "popover") {
+    return undefined;
+  }
+  const parentId = parentByNode.get(floatingId);
+  const parent = parentId === undefined ? undefined : nodes.get(parentId);
+  return parent?.props.kind === "overlay" ? floatingNode.semantics?.relationships[0] : undefined;
 }
 
 interface AnchorCandidate {
