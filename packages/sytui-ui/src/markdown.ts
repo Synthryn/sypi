@@ -7,11 +7,11 @@ import {
   type UIElement,
   type UIStyle,
 } from "@sytui/jsx";
-import { cells, fraction, mergeLayout } from "./component-helpers.ts";
+import { fraction, mergeLayout } from "./component-helpers.ts";
 import { cleanProps } from "./component-utils.ts";
+import { CodeBlock as CanonicalCodeBlock } from "./code-block.ts";
 import { Text } from "./controls.ts";
 import {
-  CODE_TRUNCATION_MARKER,
   MAX_CODE_BLOCK_LINES,
   MAX_MARKDOWN_BLOCKS,
   MAX_MARKDOWN_INLINE_NODES,
@@ -39,6 +39,7 @@ export type {
   MarkdownControllerMetrics,
   MarkdownControllerSnapshot,
 } from "./markdown-stream.ts";
+export { CodeBlock } from "./code-block.ts";
 
 /**
  * Completed stream blocks are immutable, so their element trees can be
@@ -59,86 +60,6 @@ export interface MarkdownProps extends UICommonProps {
   readonly emptyLabel?: string;
   readonly streaming?: boolean;
 }
-
-export interface CodeBlockProps extends UICommonProps {
-  readonly code: string;
-  readonly language?: string;
-  readonly label?: string;
-  readonly maxLines?: number;
-  /** The caller already discarded source that cannot be retained. */
-  readonly truncated?: boolean;
-}
-
-/** A bounded fenced-code surface with readable semantics at every width. */
-export const CodeBlock: CatalogueComponent<CodeBlockProps> = (props: CodeBlockProps): UIElement => {
-  const {
-    children,
-    code,
-    language,
-    label: sourceLabel,
-    maxLines,
-    truncated = false,
-    ...rest
-  } = props;
-  const label = boundedLabel(
-    sourceLabel ?? (language === undefined ? "code block" : `${language} code`),
-  );
-  const source = boundedText(code);
-  const sourceTruncated = truncated || source.length < code.length;
-  const lines = source.split("\n");
-  const limit = boundedLineLimit(maxLines);
-  const linesTruncated = lines.length > limit;
-  const visible = lines.slice(
-    0,
-    linesTruncated || sourceTruncated ? Math.max(0, limit - 1) : limit,
-  );
-  if (visible.length === 0 && !sourceTruncated && !linesTruncated) visible.push("");
-  const lineChildren = visible.map((line) =>
-    NativeText({
-      text: line,
-      style: codeLineStyle(),
-    }),
-  );
-  if (sourceTruncated || linesTruncated) {
-    lineChildren.push(
-      NativeText({
-        text: CODE_TRUNCATION_MARKER,
-        semantics: {
-          role: "status",
-          name: "code truncation",
-          value: CODE_TRUNCATION_MARKER,
-          live: "polite",
-        },
-      }),
-    );
-  }
-  const semanticValue = boundedSemanticValue(source);
-  const description =
-    language === undefined
-      ? sourceTruncated || linesTruncated
-        ? CODE_TRUNCATION_MARKER
-        : undefined
-      : boundedSemanticValue(language);
-  return NativeView(
-    cleanProps({
-      ...rest,
-      children: children === undefined ? lineChildren : [...lineChildren, children],
-      label,
-      style: mergeLayout(rest.style, {
-        direction: "column",
-        width: fraction(1),
-        overflow: rest.style?.layout?.overflow ?? "scroll",
-      }),
-      semantics: {
-        ...rest.semantics,
-        role: "region",
-        name: rest.semantics?.name ?? label,
-        ...(description === undefined ? {} : { description }),
-        value: rest.semantics?.value ?? semanticValue,
-      },
-    }),
-  );
-};
 
 /**
  * Render the deliberately small Markdown subset needed by terminal content.
@@ -271,7 +192,7 @@ function renderBlock(block: MarkdownBlock, index: number): UIElement {
   const key = `markdown-block:${String(index)}:${block.kind}`;
   if (block.kind === "code") {
     return jsx(
-      CodeBlock,
+      CanonicalCodeBlock,
       { code: block.source, language: block.language, truncated: block.truncated },
       key,
     );
@@ -516,11 +437,6 @@ function boundedSemanticValue(value: string): string {
   return boundedText(value, 65_536);
 }
 
-function boundedLineLimit(value: number | undefined): number {
-  if (value === undefined || !Number.isFinite(value)) return MAX_CODE_BLOCK_LINES;
-  return Math.max(1, Math.min(MAX_CODE_BLOCK_LINES, Math.floor(value)));
-}
-
 function plainInlineText(tokens: readonly InlineToken[]): string {
   return boundedSemanticValue(tokens.map((token) => token.text).join(""));
 }
@@ -532,13 +448,6 @@ function safeHref(value: string): boolean {
     if (codePoint <= 0x1f || codePoint === 0x7f) return false;
   }
   return /^(?:https?:|mailto:)/iu.test(value);
-}
-
-function codeLineStyle(): UIStyle {
-  return {
-    layout: { width: fraction(1), height: cells(1), overflow: "scroll" },
-    paint: { emphasis: ["dim"] },
-  };
 }
 
 function emphasisStyle(strong: boolean): UIStyle {

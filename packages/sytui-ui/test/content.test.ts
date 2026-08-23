@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { TranscriptController } from "@sytui/controllers";
 import { renderElement } from "@sytui/jsx";
+import { CODE_TRUNCATION_MARKER, MAX_CODE_BLOCK_LINES } from "../src/code-block.ts";
 import {
   CodeBlock,
   Markdown,
@@ -317,6 +318,23 @@ describe("SyTUI content surfaces", () => {
     });
     expect(textOf(code)).toContain("café");
     expect(textOf(code)).toContain("😀");
+  });
+
+  it("routes fenced code through the canonical bounded CodeBlock", () => {
+    const source = Array.from(
+      { length: MAX_CODE_BLOCK_LINES },
+      (_, index) => `const value${String(index)} = 1;`,
+    ).join("\n");
+    const direct = CodeBlock({ code: source, language: "ts" });
+    const fenced = Markdown({ source: `\`\`\`ts\n${source}\n\`\`\`` });
+
+    expect(textOf(fenced)).toContain(CODE_TRUNCATION_MARKER);
+    expect(textOf(fenced)).toContain(textOf(direct).slice(0, 128));
+    expect(fenced.children[0]?.props.semantics).toMatchObject({
+      role: "region",
+      name: "ts code",
+      description: "ts",
+    });
   });
 
   it("materializes at most the requested transcript window from ten thousand rows", () => {
