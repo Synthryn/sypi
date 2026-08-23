@@ -2,10 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import { renderElement, type RenderedElement, type UIElement } from "@sytui/jsx";
 import {
+  AppShell,
+  Button,
+  ConfirmDialog,
   Dialog,
   Editor,
   Input,
   List,
+  Navbar,
   Panel,
   ScrollArea,
   Stack,
@@ -109,4 +113,127 @@ describe("@sytui/ui responsive component matrix", () => {
     expect(rendered.scene.nodes.some((node) => node.semantics?.name === "confirm")).toBe(true);
     expect(rendered.scene.nodes.some((node) => node.semantics?.name === "activity")).toBe(true);
   });
+
+  it("uses reachable narrow variants for command bars, editors, sheets, and confirmations", () => {
+    const narrowNavbar = Navbar({
+      columns: 20,
+      children: [
+        Button({ label: "files", commandId: "nav.files", children: Text({ text: "files" }) }),
+        Button({ label: "quit", commandId: "nav.quit", children: Text({ text: "quit" }) }),
+      ],
+    });
+    const wideNavbar = Navbar({
+      columns: 40,
+      children: [Button({ label: "files", children: Text({ text: "files" }) })],
+    });
+    expect(narrowNavbar.props).toMatchObject({
+      style: {
+        layout: {
+          direction: "column",
+          width: { kind: "percent", basisPoints: 10_000 },
+        },
+      },
+    });
+    expect(narrowNavbar.props.style).not.toHaveProperty("layout.height");
+    expect(wideNavbar.props).toMatchObject({
+      style: { layout: { direction: "row", height: { kind: "cells", value: 1 } } },
+    });
+
+    const editor = Editor({ columns: 20, label: "notes", value: "draft", height: 3 });
+    expect(editor.props).toMatchObject({
+      style: {
+        layout: {
+          width: { kind: "percent", basisPoints: 10_000 },
+          height: { kind: "cells", value: 3 },
+        },
+      },
+    });
+
+    const dialog = Dialog({
+      columns: 20,
+      open: true,
+      label: "delete file",
+      children: Text({ text: "continue?" }),
+    });
+    expect(dialog.props).toMatchObject({
+      style: { layout: { width: { kind: "percent", basisPoints: 10_000 } } },
+    });
+
+    const confirmation = ConfirmDialog({
+      columns: 20,
+      open: true,
+      label: "delete file",
+      message: "remove the selected file?",
+      confirmLabel: "delete",
+      cancelLabel: "keep file",
+    });
+    const actionRow = descendant(confirmation, (candidate) =>
+      candidate.children.some((child) => child.props.semantics?.name === "delete"),
+    );
+    expect(actionRow?.props).toMatchObject({
+      style: { layout: { direction: "column", width: { kind: "percent", basisPoints: 10_000 } } },
+    });
+
+    for (const [label, surface, expected] of [
+      ["navbar", narrowNavbar, "files"],
+      ["editor", editor, "draft"],
+      ["dialog", dialog, "continue?"],
+      ["confirmation", confirmation, "delete"],
+    ] as const) {
+      const rendered = renderAt(surface, 20);
+      boundedSurface(rendered, 20);
+      const text = rendered.cellFrame.spans.map((span) => span.text).join("");
+      expect(text, label).toContain(expected);
+    }
+
+    const renderedNavbar = renderAt(narrowNavbar, 20);
+    for (const action of ["files", "quit"]) expectVisibleAction(renderedNavbar, action);
+    const renderedConfirmation = renderAt(confirmation, 20);
+    for (const action of ["delete", "keep file"]) {
+      expectVisibleAction(renderedConfirmation, action);
+    }
+
+    const shell = AppShell({
+      columns: 20,
+      navbar: [
+        Button({ label: "files", commandId: "nav.files", children: Text({ text: "files" }) }),
+        Button({ label: "quit", commandId: "nav.quit", children: Text({ text: "quit" }) }),
+      ],
+      sidebar: Text({ text: "sidebar" }),
+      children: Text({ text: "content" }),
+    });
+    const renderedShell = renderAt(shell, 20);
+    const navNode = renderedShell.scene.nodes.find((node) => node.semantics?.name === "navigation");
+    expect(navNode).toBeDefined();
+    expect(navNode?.style.layout).toMatchObject({
+      direction: "column",
+      width: { kind: "percent", basisPoints: 10_000 },
+    });
+    expect(
+      renderedShell.result.layout.placements.find((placement) => placement.id === navNode?.id)
+        ?.visible,
+    ).toBe(true);
+  });
 });
+
+function descendant(
+  element: UIElement,
+  predicate: (candidate: UIElement) => boolean,
+): UIElement | undefined {
+  if (predicate(element)) return element;
+  for (const child of element.children) {
+    const match = descendant(child, predicate);
+    if (match !== undefined) return match;
+  }
+  return undefined;
+}
+
+function expectVisibleAction(rendered: RenderedElement, name: string): void {
+  const node = rendered.scene.nodes.find((candidate) => candidate.semantics?.name === name);
+  expect(node, `missing action ${name}`).toBeDefined();
+  if (node === undefined) return;
+  expect(node.style.interaction.focusable, `action ${name} is not focusable`).toBe(true);
+  const placement = rendered.result.layout.placements.find((candidate) => candidate.id === node.id);
+  expect(placement, `missing action placement ${name}`).toBeDefined();
+  expect(placement?.visible, `action ${name} is clipped`).toBe(true);
+}

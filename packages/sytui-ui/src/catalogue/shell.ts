@@ -95,6 +95,7 @@ export const AppShell = (props: AppShellProps): UIElement => {
       ? undefined
       : Navbar({
           id: suffixedId(id, "navbar"),
+          columns: safeColumns,
           label: navbarLabel,
           children: navbar,
           style: { layout: { overflow: "scroll" } },

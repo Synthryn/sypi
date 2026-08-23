@@ -377,6 +377,8 @@ export interface DialogProps extends UICommonProps {
   readonly dismissible?: boolean;
   /** Whether the dialog is visible when no controller supplies lifecycle state. */
   readonly open?: boolean;
+  /** Terminal width used to make a narrow dialog a full-width sheet. */
+  readonly columns?: number;
   /** Optional headless dialog lifecycle state. */
   readonly controller?: DialogController;
 }
@@ -410,6 +412,7 @@ export const Dialog = (props: DialogProps): UIElement => {
     layer = "modal",
     dismissible = false,
     open = true,
+    columns,
     controller,
     bindings,
     ...rest
@@ -425,12 +428,13 @@ export const Dialog = (props: DialogProps): UIElement => {
       }),
     );
   }
+  const narrow = responsiveMode(boundedColumns(columns)) === "narrow";
   return NativeOverlay(
     cleanProps({
       ...rest,
       children,
       layer,
-      style: mergeDialogStyle(rest.style),
+      style: mergeDialogStyle(rest.style, narrow),
       semantics: dialogSemantics(rest.semantics, label, description),
       bindings: bindings ?? (dismissible ? dialogBindings() : undefined),
     }),
@@ -649,10 +653,14 @@ export type {
   UIStyleTokenName,
 };
 
-function mergeDialogStyle(style: UIStyle | undefined): UIStyle {
+function mergeDialogStyle(style: UIStyle | undefined, narrow: boolean): UIStyle {
   return {
     ...style,
-    layout: { ...style?.layout, direction: "column" },
+    layout: {
+      ...style?.layout,
+      direction: "column",
+      ...(narrow ? { width: { kind: "percent", basisPoints: 10_000 } } : {}),
+    },
     interaction: { ...style?.interaction, focusable: true },
   };
 }

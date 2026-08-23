@@ -16,6 +16,7 @@ import {
 } from "./component-helpers.ts";
 import { cleanProps, dismissBindings, editorBindings } from "./component-utils.ts";
 import type { EditorProps, PopoverProps } from "./component-types.ts";
+import { boundedColumns, responsiveMode } from "./catalogue/shell-policy.ts";
 
 /** An opt-in popover overlay with a stable dialog/menu semantic surface. */
 export const Popover = (props: PopoverProps): UIElement => {
@@ -82,6 +83,7 @@ export const Editor = (props: EditorProps): UIElement => {
     placeholder,
     disabled = false,
     height,
+    columns,
     saveCommandId = "editor.save",
     cancelCommandId = "editor.cancel",
     controller,
@@ -93,6 +95,7 @@ export const Editor = (props: EditorProps): UIElement => {
   const controllerSelectionStart = controller?.snapshot.selectionStart;
   const controllerSelectionEnd = controller?.snapshot.selectionEnd;
   const editorHeight = height ?? controller?.snapshot.viewport.height;
+  const narrow = responsiveMode(boundedColumns(columns)) === "narrow";
   const controllerSelection =
     controller === undefined
       ? undefined
@@ -116,6 +119,7 @@ export const Editor = (props: EditorProps): UIElement => {
         mergeLayout(rest.style, {
           direction: "column",
           overflow: "clip",
+          ...(narrow ? { width: { kind: "percent", basisPoints: 10_000 } } : {}),
           ...(editorHeight === undefined ? {} : { height: cells(editorHeight) }),
         }),
         { disabled, focusable: true },

@@ -17,6 +17,7 @@ import type {
   SidebarProps,
   StackProps,
 } from "./component-types.ts";
+import { boundedColumns, responsiveMode } from "./catalogue/shell-policy.ts";
 
 export const Stack = (props: StackProps): UIElement => {
   const { children, direction = "column", gap, ...rest } = props;
@@ -49,13 +50,22 @@ export const Sidebar = (props: SidebarProps): UIElement => {
 };
 
 export const Navbar = (props: NavbarProps): UIElement => {
-  const { children, label = "navigation", ...rest } = props;
+  const { children, columns, label = "navigation", ...rest } = props;
+  const narrow = responsiveMode(boundedColumns(columns)) === "narrow";
   return NativeView(
     cleanProps({
       ...rest,
       children,
       label,
-      style: mergeLayout(rest.style, { direction: "row", height: cells(1) }),
+      style: mergeLayout(rest.style, {
+        direction: narrow ? "column" : "row",
+        ...(narrow
+          ? {
+              width: { kind: "percent", basisPoints: 10_000 },
+              overflow: rest.style?.layout?.overflow ?? "clip",
+            }
+          : { height: cells(1) }),
+      }),
       semantics: withRole(rest.semantics, "application", label),
     }),
   );

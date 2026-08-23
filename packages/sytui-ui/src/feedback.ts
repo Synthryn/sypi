@@ -18,6 +18,7 @@ import {
 } from "./component-helpers.ts";
 import { cleanProps, dismissBindings } from "./component-utils.ts";
 import { mergeUIClassName } from "./theme.ts";
+import { boundedColumns, responsiveMode } from "./catalogue/shell-policy.ts";
 
 /** Semantic tones shared by transient and persistent feedback surfaces. */
 export type FeedbackTone = "info" | "success" | "warning" | "danger";
@@ -54,6 +55,8 @@ export interface ConfirmDialogProps extends UICommonProps {
   readonly tone?: FeedbackTone;
   readonly severity?: ConfirmDialogSeverity;
   readonly open?: boolean;
+  /** Terminal width used to stack confirmation actions on compact surfaces. */
+  readonly columns?: number;
   readonly controller?: DialogController;
   /** The node that receives focus after this modal closes. */
   readonly invokerId?: UIKey;
@@ -228,6 +231,7 @@ export const ConfirmDialog = (props: ConfirmDialogProps): UIElement => {
     tone: sourceTone,
     severity = "reversible",
     open = false,
+    columns,
     controller,
     invokerId,
     layer = "modal",
@@ -255,6 +259,7 @@ export const ConfirmDialog = (props: ConfirmDialogProps): UIElement => {
   const title = boundedText(sourceTitle, MAX_FEEDBACK_LABEL, label);
   const message = boundedText(sourceMessage, MAX_FEEDBACK_TEXT, "are you sure?");
   const dialogDescription = boundedOptional(description, MAX_FEEDBACK_TEXT);
+  const narrow = responsiveMode(boundedColumns(columns)) === "narrow";
   const tone = sourceTone ?? toneForSeverity(severity);
   const unavailable = disabled || loading || sourceStyle?.interaction?.disabled === true;
   const confirmUnavailable = unavailable || confirmDisabled;
@@ -307,7 +312,7 @@ export const ConfirmDialog = (props: ConfirmDialogProps): UIElement => {
           children: Text({ text: cancelText }),
         }),
       ],
-      style: { layout: { direction: "row", gap: 1, overflow: "clip" } },
+      style: confirmationActionStyle(narrow),
     }),
   );
 
@@ -324,7 +329,7 @@ export const ConfirmDialog = (props: ConfirmDialogProps): UIElement => {
     controller,
     rootBindings,
     dialogSemantics: semantics,
-    dialogStyle: dialogStyle(sourceStyle, unavailable),
+    dialogStyle: dialogStyle(sourceStyle, unavailable, narrow),
   });
 };
 
@@ -433,14 +438,26 @@ function feedbackStyle(style: UIStyle | undefined, disabled: boolean, focusable:
   );
 }
 
-function dialogStyle(style: UIStyle | undefined, disabled: boolean): UIStyle {
+function dialogStyle(style: UIStyle | undefined, disabled: boolean, narrow: boolean): UIStyle {
   return mergeInteraction(
     mergeLayout(style, {
       direction: style?.layout?.direction ?? "column",
       overflow: style?.layout?.overflow ?? "clip",
+      ...(narrow ? { width: { kind: "percent", basisPoints: 10_000 } } : {}),
     }),
     { disabled, focusable: !disabled },
   );
+}
+
+function confirmationActionStyle(narrow: boolean): UIStyle {
+  return {
+    layout: {
+      direction: narrow ? "column" : "row",
+      gap: 1,
+      overflow: "clip",
+      ...(narrow ? { width: { kind: "percent", basisPoints: 10_000 } } : {}),
+    },
+  };
 }
 
 function feedbackSemantics(

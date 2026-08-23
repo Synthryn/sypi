@@ -36,6 +36,8 @@ export interface SidebarProps extends UICommonProps {
 
 export interface NavbarProps extends UICommonProps {
   readonly label?: string;
+  /** Terminal width used to switch the horizontal bar to a vertical command strip. */
+  readonly columns?: number;
 }
 
 export interface PanelProps extends UICommonProps {
@@ -232,6 +234,8 @@ export interface EditorProps extends UICommonProps {
   readonly placeholder?: string;
   readonly disabled?: boolean;
   readonly height?: number;
+  /** Terminal width used to keep the editor's narrow layout linear and reachable. */
+  readonly columns?: number;
   readonly saveCommandId?: string;
   readonly cancelCommandId?: string;
   /** Optional headless input state; the controller never enters scene props. */
