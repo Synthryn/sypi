@@ -352,6 +352,25 @@ describe("SyTUI StyleIR and utility compiler", () => {
     });
   });
 
+  it("evaluates state predicates before unavailable capability fallbacks", () => {
+    const inactive = compileStyle({
+      utilities: "ansi256:focus:bg-surface",
+      state: { focus: false },
+      capabilities: { colorDepth: "ansi16" },
+    });
+    const active = compileStyle({
+      utilities: "ansi256:focus:bg-surface",
+      state: { focus: true },
+      capabilities: { colorDepth: "ansi16" },
+    });
+
+    expect(inactive).toMatchObject({ ok: true });
+    expect(active).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_REQUIRED_FEATURE_UNAVAILABLE" },
+    });
+  });
+
   it("keeps an explicit monochrome environment ahead of conflicting capabilities", () => {
     const compilation = requireCompilation(
       compileStyle({

@@ -408,14 +408,45 @@ function matchesUtilityVariants(
   capabilities: StyleCapabilities,
   conditions: ReadonlySet<string>,
 ): boolean {
-  let matches = true;
-  let unavailableCapability: string | undefined;
+  // Validate every prefix before evaluating predicates so a misspelled variant
+  // cannot disappear behind an inactive state or condition.
   for (const prefix of prefixes) {
     const stateKey = stateVariantKey(prefix);
     if (stateKey !== undefined) {
-      if (!state[stateKey]) matches = false;
       continue;
     }
+    if (
+      prefix === "mono" ||
+      prefix === "ansi16" ||
+      prefix === "ansi256" ||
+      prefix === "truecolor"
+    ) {
+      continue;
+    }
+    if (prefix === "mouse") {
+      continue;
+    }
+    if (prefix === "reduced-motion") {
+      continue;
+    }
+    if (prefix.startsWith("@")) {
+      continue;
+    }
+    invalid("a recognized utility variant", prefix);
+  }
+
+  // State and condition predicates determine whether capability requirements
+  // are applicable. Do not report an unavailable feature for an inactive
+  // fallback utility.
+  for (const prefix of prefixes) {
+    const stateKey = stateVariantKey(prefix);
+    if (stateKey !== undefined && !state[stateKey]) return false;
+    if (prefix === "reduced-motion" && !capabilities.reducedMotion) return false;
+    if (prefix.startsWith("@") && !conditions.has(prefix.slice(1))) return false;
+  }
+
+  let unavailableCapability: string | undefined;
+  for (const prefix of prefixes) {
     if (
       prefix === "mono" ||
       prefix === "ansi16" ||
@@ -427,24 +458,10 @@ function matchesUtilityVariants(
       }
       continue;
     }
-    if (prefix === "mouse") {
-      if (!capabilities.mouse) unavailableCapability ??= "mouse capability";
-      continue;
+    if (prefix === "mouse" && !capabilities.mouse) {
+      unavailableCapability ??= "mouse capability";
     }
-    if (prefix === "reduced-motion") {
-      if (!capabilities.reducedMotion) matches = false;
-      continue;
-    }
-    if (prefix.startsWith("@")) {
-      if (!conditions.has(prefix.slice(1))) matches = false;
-      continue;
-    }
-    invalid("a recognized utility variant", prefix);
   }
-  // A capability requirement is only actionable after every state and
-  // condition predicate matched. An inactive composed utility is a valid
-  // fallback, even when its stronger capability is unavailable on this host.
-  if (!matches) return false;
   if (unavailableCapability !== undefined) unavailable(unavailableCapability);
   return true;
 }
