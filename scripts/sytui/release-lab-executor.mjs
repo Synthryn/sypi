@@ -16,6 +16,7 @@ import { pathToFileURL } from "node:url";
 import { SYTUI_CORE_CONTRACT_ID, SYTUI_CORE_REVISION } from "@sytui/spec";
 import { auditQuality, collectQualityInput } from "./check-quality.mjs";
 import { auditSecurity, collectSecurityInput } from "./check-security.mjs";
+import { buildReleaseLabReport, releaseMarkdown } from "./release-lab-report.mjs";
 const ROOT = resolve(import.meta.dirname, "../..");
 export const RELEASE_LAB_CASES_PATH = join(
   ROOT,
@@ -1195,9 +1196,8 @@ function validateRouteEvidence(value, options, fixtureDigest, testDate, requirem
   if (!Array.isArray(value)) throw new Error("release lab route evidence must be an array");
   if (value.length === 0) return [];
   const expectedCommit = currentCommit();
-  if (expectedCommit === null) {
+  if (expectedCommit === null)
     throw new Error("route evidence requires the checked-out Git commit");
-  }
   if (!SHA256_PATTERN.test(fixtureDigest)) {
     throw new Error("route evidence requires a valid local fixture digest");
   }
@@ -1290,11 +1290,10 @@ function validateRouteEvidence(value, options, fixtureDigest, testDate, requirem
       throw new Error(`release lab route evidence ${index} attestation fixture digest is stale`);
     }
     const scenarioRequirements = requirementsByTarget.get(targetId);
-    if (scenarioRequirements === undefined) {
+    if (scenarioRequirements === undefined)
       throw new Error(
         `release lab route evidence ${index} target is absent from the release matrix`,
       );
-    }
     validateRouteScenarios(
       attestation,
       scenarioRequirements,
@@ -1387,33 +1386,54 @@ function validateRouteEvidence(value, options, fixtureDigest, testDate, requirem
         { cause: error },
       );
     }
-    if (!signatureValid) {
-      throw new Error(`release lab route evidence ${index} attestation signature is invalid`);
-    }
-    const validatedEvidence = {
+    if (!signatureValid)
+      throw new Error(routeEvidenceError(index, "attestation signature is invalid"));
+    const validatedEvidence = createValidatedRouteEvidence(
       targetId,
       platform,
       architecture,
       route,
-      status: "available",
       receipt,
-      verification: {
-        status: "verified",
-        trustDigest: trust.digest,
-        trustAnchorDigest: trust.anchorDigest,
-        trustRootKeyId: trust.rootKeyId,
-        trustRootDigest: trust.rootDigest,
-        trustPath: trust.path,
-        admissionDigest: admission.digest,
-        admissionPath: admission.path,
-        admissionRunId: admission.runId,
-      },
-    };
+      trust,
+      admission,
+    );
     VALIDATED_ROUTE_EVIDENCE.add(validatedEvidence);
     return validatedEvidence;
   });
   consumeRouteAdmissionMarker(marker, ledger, admission, validated);
   return validated;
+}
+function routeEvidenceError(index, message) {
+  return `release lab route evidence ${index} ${message}`;
+}
+function createValidatedRouteEvidence(
+  targetId,
+  platform,
+  architecture,
+  route,
+  receipt,
+  trust,
+  admission,
+) {
+  return {
+    targetId,
+    platform,
+    architecture,
+    route,
+    status: "available",
+    receipt,
+    verification: {
+      status: "verified",
+      trustDigest: trust.digest,
+      trustAnchorDigest: trust.anchorDigest,
+      trustRootKeyId: trust.rootKeyId,
+      trustRootDigest: trust.rootDigest,
+      trustPath: trust.path,
+      admissionDigest: admission.digest,
+      admissionPath: admission.path,
+      admissionRunId: admission.runId,
+    },
+  };
 }
 function minimalEnvironment() {
   return {
@@ -1697,103 +1717,6 @@ export function executeReleaseLabCase(item, fixtureDigest, policy, routeEvidence
   if (item.kind === "manifest-audit") return executeInstallAudit(item, fixtureDigest, policy);
   return executeInstallNegative(item, fixtureDigest, policy);
 }
-function releaseMarkdown(report) {
-  const lines = [
-    "# P4-02 release lab matrix",
-    "",
-    `Test date: ${report.testDate}`,
-    `Fixture digest: ${report.fixtureDigest}`,
-    "",
-    "This credentialless, networkless matrix does not turn a host label or installed executable into a physical route claim. Physical rows remain conditional until trusted worker evidence is attached.",
-    "",
-    "## Cases",
-    "",
-    "| id | matrix | coverage | boundary | route | status | oracle match | evidence |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- |",
-    ...report.cases.map(
-      (item) =>
-        `| ${item.id} | ${item.matrix} | ${item.coverage} | ${item.boundary} | ${item.route ?? "none"} | ${item.status} | ${item.match ? "yes" : "no"} | ${item.evidenceDigest} |`,
-    ),
-    "",
-    "## Claims",
-    "",
-    `- physical route claims: ${report.claims.physicalRouteClaims}`,
-    `- native accessibility claims: ${report.claims.nativeAccessibilityClaims}`,
-    `- conditional or unavailable cases: ${report.claims.conditionalCases}`,
-    `- blockers: ${report.blockers.length}`,
-    "",
-  ];
-  return lines.join("\n");
-}
-function buildReport(validated, fixtureDigest, executions) {
-  const failures = executions
-    .filter((execution) => !execution.match)
-    .map((execution) => ({
-      id: execution.id,
-      reason: "case observation did not match the fixture oracle",
-      expected: execution.oracle,
-      observed: execution.observed,
-      nextCommand: execution.nextCommand,
-      evidenceDigest: execution.evidenceDigest,
-    }));
-  const blockers = executions
-    .filter(
-      (execution) =>
-        execution.status === "conditional" ||
-        execution.status === "unavailable" ||
-        !execution.match,
-    )
-    .map((execution) => execution.blocker);
-  const physicalRouteClaims = executions.filter(
-    (execution) => execution.matrix === "terminal" && execution.observed.physicalClaim === true,
-  ).length;
-  const nativeAccessibilityClaims = executions.filter(
-    (execution) => execution.matrix === "accessibility" && execution.observed.nativeClaim === true,
-  ).length;
-  const conditionalCases = executions.filter(
-    (execution) => execution.status === "conditional" || execution.status === "unavailable",
-  ).length;
-  const coverage = Object.fromEntries(
-    [...REQUIRED_COVERAGE]
-      .toSorted((left, right) => left.localeCompare(right))
-      .map((name) => {
-        const cases = executions.filter((execution) => execution.coverage === name);
-        const enabled =
-          cases.length > 0 && cases.every((execution) => execution.status === "passed");
-        return [
-          name,
-          {
-            status: enabled ? "enabled" : "disabled",
-            caseIds: cases.map((execution) => execution.id),
-            reason: enabled
-              ? "all required cases passed"
-              : "one or more required cases is conditional or unavailable",
-          },
-        ];
-      }),
-  );
-  const status = failures.length > 0 ? "failed" : conditionalCases > 0 ? "conditional" : "passed";
-  return {
-    schemaVersion: 1,
-    ticket: validated.ticket,
-    contractRevision: validated.contractRevision,
-    testDate: validated.testDate,
-    fixtureDigest,
-    executionPolicy: validated.executionPolicy,
-    cases: executions,
-    coverage,
-    claims: {
-      physicalRouteClaims,
-      nativeAccessibilityClaims,
-      conditionalCases,
-    },
-    failures,
-    blockers,
-    status,
-    failClosed: true,
-    nextCommand: blockers[0]?.nextCommand ?? "none",
-  };
-}
 export async function buildReleaseLabArtifacts(lab, options = {}) {
   const validated = validateReleaseLabCases(lab.cases ?? lab);
   const fixtureDigest = lab.fixtureDigest ?? digestJson(lab.cases ?? lab);
@@ -1813,7 +1736,7 @@ export async function buildReleaseLabArtifacts(lab, options = {}) {
   const executions = validated.cases.map((item) =>
     executeReleaseLabCase(item, fixtureDigest, validated.executionPolicy, routeEvidence),
   );
-  const report = buildReport(validated, fixtureDigest, executions);
+  const report = buildReleaseLabReport(validated, fixtureDigest, executions, REQUIRED_COVERAGE);
   const evidence = {
     schemaVersion: 1,
     ticket: validated.ticket,

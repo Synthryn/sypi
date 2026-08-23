@@ -3,6 +3,16 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
+import {
+  AMBIENT_IO_BOUNDARY_FILES,
+  CODE_EXTENSIONS,
+  GENERATED_DATA_HEADER,
+  GENERATED_DATA_PATH,
+  NESTED_LINT_CONFIG,
+  POLICY_FILES,
+  QUALITY_LANES,
+  ROOT_EXCLUSIONS,
+} from "./check-quality-policy.mjs";
 import { P4_04_ORCHESTRATION_BUDGETS } from "./check-quality-p4-04-budgets.mjs";
 const ROOT = resolve(import.meta.dirname, "../..");
 const PACKAGE_GRAPHS = JSON.parse(
@@ -10,35 +20,6 @@ const PACKAGE_GRAPHS = JSON.parse(
 );
 export const PACKAGE_GRAPH = Object.freeze(PACKAGE_GRAPHS.runtime);
 export const PACKAGE_TEST_GRAPH = Object.freeze(PACKAGE_GRAPHS.test);
-const ROOT_EXCLUSIONS = [
-  "packages/sytui",
-  "packages/sytui-*",
-  "scripts/sytui/**",
-  "test/sytui-*",
-  "benchmarks/sytui/**",
-  "examples/sytui-third-party/**",
-  "examples/sytui-second-consumer/**",
-  "examples/sytui-independent-conformance/**",
-  "spec/sytui/**",
-  "tsconfig.sytui.json",
-  ".github/workflows/sytui-*.yml",
-];
-const NESTED_LINT_CONFIG = "packages/sytui-oxlint.json";
-const POLICY_FILES = [
-  "scripts/sytui/check-boundaries.mjs",
-  "scripts/sytui/check-errors.mjs",
-  "scripts/sytui/error-policy-vectors.json",
-];
-const QUALITY_LANES = Object.freeze([
-  ["scripts", "scripts/sytui"],
-  ["benchmarks", "benchmarks/sytui"],
-  ["examples-third-party", "examples/sytui-third-party"],
-  ["examples-second-consumer", "examples/sytui-second-consumer"],
-  ["examples-independent-conformance", "examples/sytui-independent-conformance"],
-  ["spec", "spec/sytui"],
-  ["workflow", ".github/workflows"],
-]);
-const CODE_EXTENSIONS = /\.(?:js|mjs|ts|tsx)$/u;
 // Existing orchestration files are grandfathered at their checked-in size. A
 // future split may lower a limit, but adding behavior must not raise one.
 export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
@@ -71,6 +52,11 @@ export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
     maxLines: 17,
     maxComplexity: 1,
     nextSplit: "release budget tables from the quality inventory",
+  }),
+  "scripts/sytui/check-quality-policy.mjs": Object.freeze({
+    maxLines: 70,
+    maxComplexity: 2,
+    nextSplit: "split policy constants from source inventory",
   }),
   "scripts/sytui/check-security.mjs": Object.freeze({
     maxLines: 622,
@@ -168,6 +154,11 @@ export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
     maxComplexity: 371,
     nextSplit: "case validation from route admission and execution",
   }),
+  "scripts/sytui/release-lab-report.mjs": Object.freeze({
+    maxLines: 140,
+    maxComplexity: 30,
+    nextSplit: "split release matrix rendering from report assembly",
+  }),
   "scripts/sytui/security-fuzz-case.mjs": Object.freeze({
     maxLines: 1028,
     maxComplexity: 247,
@@ -184,14 +175,6 @@ export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
     nextSplit: "filesystem admission from schema validation and ticket commands",
   }),
 });
-const GENERATED_DATA_PATH = /^scripts\/sytui\/[A-Za-z0-9._-]+\.generated-data\.mjs$/u;
-const GENERATED_DATA_HEADER = /^\/\/\s*@generated\s+data\b/u;
-const AMBIENT_IO_BOUNDARY_FILES = new Set([
-  "packages/sytui-host-node/src/terminal-factory.ts",
-  "packages/sytui-host-node/test/terminal-factory.test.ts",
-  "packages/sytui/scripts/pack-check.mjs",
-  "packages/sytui-spec/test/packed-import.test.mjs",
-]);
 export function collectQualityInput(root = ROOT) {
   const rootPackage = readJson(join(root, "package.json"));
   const packagesRoot = join(root, "packages");
