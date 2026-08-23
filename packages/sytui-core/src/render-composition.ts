@@ -3,6 +3,7 @@ import { type LayoutResult, type LayoutViewport } from "./layout.ts";
 import { visualLayerRank, type VisualLayer } from "./interaction.ts";
 import { layerForNode, renderWrappedText } from "./render-layout.ts";
 import { displayTextForNode } from "./render-shared.ts";
+import { inputLineRanges } from "./input-line-break.ts";
 import {
   createStyleColorLoweringCache,
   resolveThemePaint,
@@ -212,11 +213,62 @@ export function composeSceneSpans(
         markOccupied(span.width, row, startColumn, occupied);
       }
     }
+    spans.push(
+      ...composeSelectedEmptyInputSpans(
+        node,
+        placement,
+        logicalRect,
+        clippedRect,
+        viewport,
+        inputSelection,
+        selectionRange,
+        selectionStyle,
+        occupied,
+        inputWindowRows(logicalRect, clippedRect),
+      ),
+    );
     if (paint.background !== "default") {
       spans.push(...composeBackgroundSpansForPlacement(placement, node, viewport, style, occupied));
     }
   }
   return Object.freeze(spans);
+}
+
+function composeSelectedEmptyInputSpans(
+  node: SceneNode,
+  placement: LayoutResult["placements"][number],
+  logicalRect: Readonly<{ readonly x: number; readonly y: number; readonly height: number }>,
+  clippedRect: Readonly<{
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  }>,
+  viewport: LayoutViewport,
+  selection: InputCursorSelection | null | undefined,
+  selectionRange: Readonly<{ readonly end: number; readonly start: number }> | null,
+  selectionStyle: string,
+  occupied: Set<string>,
+  rows: number,
+): readonly CellFrameSpanInput[] {
+  const selectedEmptyRows = selectedEmptyInputRows(
+    node,
+    logicalRect,
+    clippedRect,
+    selection,
+    selectionRange,
+    rows,
+  );
+  return selectedEmptyRows.size === 0
+    ? Object.freeze([])
+    : composeBackgroundSpansForPlacement(
+        placement,
+        node,
+        viewport,
+        selectionStyle,
+        occupied,
+        selectedEmptyRows,
+      );
 }
 
 function inputWindowColumns(
@@ -256,12 +308,56 @@ function spanWithinRect(
   );
 }
 
+function selectedEmptyInputRows(
+  node: SceneNode,
+  logicalRect: Readonly<{ readonly x: number; readonly y: number; readonly height: number }>,
+  clippedRect: Readonly<{
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  }>,
+  selection: InputCursorSelection | null | undefined,
+  selectionRange: Readonly<{ readonly end: number; readonly start: number }> | null,
+  rows: number,
+): ReadonlySet<number> {
+  if (
+    node.props.kind !== "input" ||
+    !node.props.multiline ||
+    selection?.viewport === undefined ||
+    selectionRange === null
+  ) {
+    return new Set<number>();
+  }
+  const lines = inputLineRanges(node.props.value);
+  const maxTopLine = Math.max(0, lines.length - rows);
+  const topLine = Math.min(Math.max(0, selection.viewport.topLine), maxTopLine);
+  const selectedRows = new Set<number>();
+  for (let lineIndex = topLine; lineIndex < topLine + rows; lineIndex += 1) {
+    const line = lines[lineIndex];
+    if (line === undefined || line.start !== line.end) continue;
+    const previous = lines[lineIndex - 1];
+    const includesLineBoundary =
+      selectionRange.start <= line.start && selectionRange.end > line.start;
+    const includesPreviousBreak =
+      previous !== undefined &&
+      selectionRange.start < line.start &&
+      selectionRange.end > previous.end;
+    if (!includesLineBoundary && !includesPreviousBreak) continue;
+    const row = logicalRect.y + lineIndex - topLine;
+    if (row < clippedRect.y || row >= clippedRect.y + clippedRect.height) continue;
+    selectedRows.add(row);
+  }
+  return selectedRows;
+}
+
 function composeBackgroundSpansForPlacement(
   placement: LayoutResult["placements"][number],
   node: SceneNode,
   viewport: LayoutViewport,
   style: string,
   occupied: Set<string>,
+  selectedRows?: ReadonlySet<number>,
 ): readonly CellFrameSpanInput[] {
   const spans: CellFrameSpanInput[] = [];
   const rect = placement.clippedRect;
@@ -270,6 +366,7 @@ function composeBackgroundSpansForPlacement(
     let runStart: number | null = null;
     for (let column = rect.x; column <= rect.x + rect.width; column += 1) {
       const available =
+        (selectedRows === undefined || selectedRows.has(row)) &&
         column < rect.x + rect.width &&
         column >= 0 &&
         row >= 0 &&

@@ -3,6 +3,7 @@ import {
   Overlay as NativeOverlay,
   View as NativeView,
   type UIElement,
+  type UILength,
 } from "@sytui/jsx";
 import {
   cells,
@@ -90,18 +91,21 @@ export const Editor = (props: EditorProps): UIElement => {
     bindings,
     ...rest
   } = props;
-  const controllerValue = controller?.snapshot.value;
-  const controllerCursor = controller?.snapshot.cursor;
-  const controllerSelectionStart = controller?.snapshot.selectionStart;
-  const controllerSelectionEnd = controller?.snapshot.selectionEnd;
-  const editorHeight = height ?? controller?.snapshot.viewport.height;
-  const narrow = responsiveMode(boundedColumns(columns)) === "narrow";
+  const snapshot = controller?.snapshot;
+  const controllerValue = snapshot?.value;
+  const controllerCursor = snapshot?.cursor;
+  const controllerSelectionStart = snapshot?.selectionStart;
+  const controllerSelectionEnd = snapshot?.selectionEnd;
+  const controllerViewport = snapshot?.viewport;
+  const editorHeight = height ?? controllerViewport?.height;
+  const narrow = responsiveMode(boundedColumns(columns ?? controllerViewport?.width)) === "narrow";
+  const editorWidth = resolveEditorWidth(rest.style?.layout?.width, controllerViewport, narrow);
   const controllerSelection =
-    controller === undefined
+    snapshot === undefined
       ? undefined
       : Object.freeze({
-          start: controller.snapshot.selectionStart,
-          end: controller.snapshot.selectionEnd,
+          start: snapshot.selectionStart,
+          end: snapshot.selectionEnd,
         });
   return NativeInput(
     cleanProps({
@@ -111,7 +115,7 @@ export const Editor = (props: EditorProps): UIElement => {
       selectionStart: controllerSelectionStart ?? rest.selectionStart,
       selectionEnd: controllerSelectionEnd ?? rest.selectionEnd,
       selection: controllerSelection ?? rest.selection,
-      viewport: controller?.snapshot.viewport,
+      viewport: controllerViewport,
       value: controllerValue ?? value,
       placeholder,
       multiline: true,
@@ -119,7 +123,7 @@ export const Editor = (props: EditorProps): UIElement => {
         mergeLayout(rest.style, {
           direction: "column",
           overflow: "clip",
-          ...(narrow ? { width: { kind: "percent", basisPoints: 10_000 } } : {}),
+          ...(editorWidth === undefined ? {} : { width: editorWidth }),
           ...(editorHeight === undefined ? {} : { height: cells(editorHeight) }),
         }),
         { disabled, focusable: true },
@@ -140,6 +144,18 @@ export const Editor = (props: EditorProps): UIElement => {
 };
 
 export type { EditorProps, PopoverProps };
+
+type EditorViewport = NonNullable<EditorProps["controller"]>["snapshot"]["viewport"];
+
+function resolveEditorWidth(
+  explicitWidth: UILength | undefined,
+  controllerViewport: EditorViewport | undefined,
+  narrow: boolean,
+): UILength | undefined {
+  if (explicitWidth !== undefined) return undefined;
+  if (controllerViewport !== undefined) return cells(controllerViewport.width);
+  return narrow ? { kind: "percent", basisPoints: 10_000 } : undefined;
+}
 
 function multilineEditorBindings(
   saveCommandId: string,
