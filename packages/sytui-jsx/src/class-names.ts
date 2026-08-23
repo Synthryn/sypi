@@ -1,4 +1,4 @@
-import { UIStyleInputError } from "./types.ts";
+import { UIStyleInputError, type ComposedClassName } from "./types.ts";
 
 /** Maximum number of utility tokens one composition may admit. */
 export const MAX_CLASS_NAME_TOKENS = 256;
@@ -18,7 +18,7 @@ export type ClassNameValue = string | false | null | undefined | readonly ClassN
  * engine. Falsy branches and nested arrays are ignored, whitespace is
  * normalized, and the same bounded compiler boundary is used at render time.
  */
-export function cx(...values: readonly ClassNameValue[]): string | undefined {
+export function cx(...values: readonly ClassNameValue[]): ComposedClassName | undefined {
   const tokens: string[] = [];
   for (const value of values) appendClassNameValue(value, tokens, 0);
   if (tokens.length === 0) return undefined;

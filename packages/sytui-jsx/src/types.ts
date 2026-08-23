@@ -43,6 +43,13 @@ type StyleUtilityVariantPrefix =
   | "reduced-motion"
   | `@${string}`;
 
+declare const COMPOSED_CLASS_NAME: unique symbol;
+
+/** A compiler-checked class list returned by the public `cx` helper. */
+export type ComposedClassName = string & {
+  readonly [COMPOSED_CLASS_NAME]?: true;
+};
+
 export type StyleUtilityToken<TokenName extends string = UIStyleTokenName> =
   | StyleUtilityLeaf<TokenName>
   | `${StyleUtilityVariantPrefix}:${StyleUtilityLeaf<TokenName>}`;
@@ -56,7 +63,8 @@ export type StyleUtilityToken<TokenName extends string = UIStyleTokenName> =
  */
 export type StyleClassName<TokenName extends string = UIStyleTokenName> =
   | StyleUtilityToken<TokenName>
-  | `${StyleUtilityToken<TokenName>} ${string}`;
+  | `${StyleUtilityToken<TokenName>} ${string}`
+  | ComposedClassName;
 
 export type { StyleEnvironment } from "@sytui/core";
 export type { StyleTheme, ThemeGlyph } from "@sytui/core";

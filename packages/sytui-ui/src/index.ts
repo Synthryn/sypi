@@ -52,6 +52,7 @@ import {
   MAX_CLASS_NAME_LENGTH,
   MAX_CLASS_NAME_TOKENS,
   type ClassNameValue,
+  type ComposedClassName,
   type UIActionBinding,
   type UICommonProps,
   type UIChild,
@@ -102,7 +103,7 @@ export {
   withUIThemeGlyphs,
 } from "./theme.ts";
 export { cx, MAX_CLASS_NAME_LENGTH, MAX_CLASS_NAME_TOKENS };
-export type { ClassNameValue };
+export type { ClassNameValue, ComposedClassName };
 export type { UIThemeGlyphName, UIThemeGlyphProps, UIThemeRecipeName } from "./theme.ts";
 
 export { createActionBinding, createActionRegistry, UIActionRegistry } from "./actions.ts";
