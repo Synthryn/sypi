@@ -1,3 +1,4 @@
+import type { CatalogueComponent } from "./component-types.ts";
 import {
   createElement,
   View as NativeView,
@@ -77,7 +78,7 @@ export interface ComposerProps extends UICommonProps {
  * Actions are exposed as portable bindings; applications own submission and
  * cancellation state through their action registry.
  */
-export const Composer = (props: ComposerProps): UIElement => {
+export const Composer: CatalogueComponent<ComposerProps> = (props: ComposerProps): UIElement => {
   const {
     children,
     label: sourceLabel = "composer",

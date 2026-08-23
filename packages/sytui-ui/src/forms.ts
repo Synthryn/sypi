@@ -1,3 +1,4 @@
+import type { CatalogueComponent } from "./component-types.ts";
 import {
   Text as NativeText,
   View as NativeView,
@@ -35,7 +36,7 @@ export interface FormFieldProps extends UICommonProps {
 }
 
 /** A controlled, semantic form surface with a portable submit action. */
-export const Form = (props: FormProps): UIElement => {
+export const Form: CatalogueComponent<FormProps> = (props: FormProps): UIElement => {
   const {
     children,
     label: sourceLabel,
@@ -98,7 +99,7 @@ export const Form = (props: FormProps): UIElement => {
 };
 
 /** Groups a field with its visible label, help text, and caller-owned error. */
-export const FormField = (props: FormFieldProps): UIElement => {
+export const FormField: CatalogueComponent<FormFieldProps> = (props: FormFieldProps): UIElement => {
   const {
     children,
     label: sourceLabel,

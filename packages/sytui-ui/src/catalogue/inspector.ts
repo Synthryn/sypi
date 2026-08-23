@@ -1,3 +1,4 @@
+import type { CatalogueComponent } from "../component-types.ts";
 import {
   View as NativeView,
   type UICommonProps,
@@ -63,7 +64,7 @@ export interface InspectorProps extends UICommonProps {
 }
 
 /** A read-only property inspector with safe values and structural narrow mode. */
-export const Inspector = (props: InspectorProps): UIElement => {
+export const Inspector: CatalogueComponent<InspectorProps> = (props: InspectorProps): UIElement => {
   const {
     children,
     items = [],

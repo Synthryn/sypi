@@ -1,3 +1,4 @@
+import type { CatalogueComponent } from "./component-types.ts";
 import {
   Overlay as NativeOverlay,
   View as NativeView,
@@ -84,7 +85,7 @@ const MAX_FEEDBACK_TEXT = 65_536;
 const MAX_FEEDBACK_LABEL = 4_096;
 
 /** A bounded, live status surface with optional keyboard and pointer dismissal. */
-export const Alert = (props: AlertProps): UIElement => {
+export const Alert: CatalogueComponent<AlertProps> = (props: AlertProps): UIElement => {
   const {
     children,
     className: sourceClassName,
@@ -156,7 +157,7 @@ export const Alert = (props: AlertProps): UIElement => {
 };
 
 /** A transient status overlay with the same bounded semantics as Alert. */
-export const Toast = (props: ToastProps): UIElement => {
+export const Toast: CatalogueComponent<ToastProps> = (props: ToastProps): UIElement => {
   const {
     children,
     className: sourceClassName,
@@ -240,7 +241,9 @@ export const Toast = (props: ToastProps): UIElement => {
 };
 
 /** A modal confirmation with explicit action state and invoker restoration metadata. */
-export const ConfirmDialog = (props: ConfirmDialogProps): UIElement => {
+export const ConfirmDialog: CatalogueComponent<ConfirmDialogProps> = (
+  props: ConfirmDialogProps,
+): UIElement => {
   const {
     children,
     label: sourceLabel,

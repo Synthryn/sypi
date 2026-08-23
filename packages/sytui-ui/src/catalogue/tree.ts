@@ -1,3 +1,4 @@
+import type { CatalogueComponent } from "../component-types.ts";
 import {
   ScrollArea as NativeScrollArea,
   View as NativeView,
@@ -49,7 +50,7 @@ export interface TreeProps extends UICommonProps {
 }
 
 /** A controlled, flattened tree projection with explicit expand/select routes. */
-export const Tree = (props: TreeProps): UIElement => {
+export const Tree: CatalogueComponent<TreeProps> = (props: TreeProps): UIElement => {
   const {
     children,
     items,

@@ -1,4 +1,5 @@
 import type { UIChild, UICommonProps, UIElement, UIKey } from "@sytui/jsx";
+import type { CatalogueComponent } from "../component-types.ts";
 import { Button, Text } from "../controls.ts";
 import { Navbar, Panel, Sidebar, Stack } from "../layout.ts";
 import { Popover } from "../overlays.ts";
@@ -34,7 +35,7 @@ export interface AppShellProps extends UICommonProps {
  * state. Narrow drawer visibility is controlled by the caller and its command
  * registry, so the component remains usable with any state model.
  */
-export const AppShell = (props: AppShellProps): UIElement => {
+export const AppShell: CatalogueComponent<AppShellProps> = (props: AppShellProps): UIElement => {
   const {
     children,
     columns,

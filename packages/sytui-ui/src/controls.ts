@@ -16,7 +16,7 @@ import {
   withValue,
 } from "./component-helpers.ts";
 import { actionBindings, cleanProps } from "./component-utils.ts";
-import type { ButtonProps, InputProps, TextProps } from "./component-types.ts";
+import type { CatalogueComponent, ButtonProps, InputProps, TextProps } from "./component-types.ts";
 import { mergeUIClassName, UI_THEME_CLASS_NAMES } from "./theme.ts";
 
 const DEFAULT_CONTROL_COLUMNS = 80;
@@ -24,7 +24,7 @@ const MAX_CONTROL_COLUMNS = 32_768;
 const MAX_CONTROL_LABEL_LENGTH = 4_096;
 const MAX_CONTROL_ERROR_LENGTH = 4_096;
 
-export const Button = (props: ButtonProps): UIElement => {
+export const Button: CatalogueComponent<ButtonProps> = (props: ButtonProps): UIElement => {
   const {
     children,
     className: sourceClassName,
@@ -57,7 +57,7 @@ export const Button = (props: ButtonProps): UIElement => {
   );
 };
 
-export const Text = (props: TextProps): UIElement => {
+export const Text: CatalogueComponent<TextProps> = (props: TextProps): UIElement => {
   const { tone = "default", ...rest } = props;
   const style =
     tone === "muted"
@@ -79,7 +79,7 @@ export const Text = (props: TextProps): UIElement => {
   return NativeText(cleanProps({ ...rest, style }));
 };
 
-export const Input = (props: InputProps): UIElement => {
+export const Input: CatalogueComponent<InputProps> = (props: InputProps): UIElement => {
   const {
     className: sourceClassName,
     label = "input",
@@ -141,7 +141,7 @@ export interface RadioProps extends UICommonProps {
 }
 
 /** A controlled single-choice control with paired keyboard and pointer routes. */
-export const Radio = (props: RadioProps): UIElement => {
+export const Radio: CatalogueComponent<RadioProps> = (props: RadioProps): UIElement => {
   const {
     children,
     className: sourceClassName,
@@ -223,7 +223,7 @@ export interface SwitchProps extends UICommonProps {
 }
 
 /** A controlled on/off switch with a text fallback that survives no-colour hosts. */
-export const Switch = (props: SwitchProps): UIElement => {
+export const Switch: CatalogueComponent<SwitchProps> = (props: SwitchProps): UIElement => {
   const {
     children,
     className: sourceClassName,

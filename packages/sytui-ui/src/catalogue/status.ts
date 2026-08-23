@@ -1,3 +1,4 @@
+import type { CatalogueComponent } from "../component-types.ts";
 import {
   View as NativeView,
   type UICommonProps,
@@ -31,7 +32,7 @@ export interface StatusBarProps extends UICommonProps {
 }
 
 /** A one-line live status surface with optional keyboard/mouse actions. */
-export const StatusBar = (props: StatusBarProps): UIElement => {
+export const StatusBar: CatalogueComponent<StatusBarProps> = (props: StatusBarProps): UIElement => {
   const {
     children,
     items = [],

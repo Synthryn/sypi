@@ -1,3 +1,4 @@
+import type { CatalogueComponent } from "../component-types.ts";
 import {
   View as NativeView,
   type UICommonProps,
@@ -29,7 +30,7 @@ export interface ChartProps extends UICommonProps {
 }
 
 /** A text-first bar chart that switches to a linear value summary when narrow. */
-export const Chart = (props: ChartProps): UIElement => {
+export const Chart: CatalogueComponent<ChartProps> = (props: ChartProps): UIElement => {
   const {
     children,
     points,

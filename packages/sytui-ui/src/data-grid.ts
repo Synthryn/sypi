@@ -1,3 +1,4 @@
+import type { CatalogueComponent } from "./component-types.ts";
 import { View as NativeView, type UICommonProps, type UIElement, type UIKey } from "@sytui/jsx";
 import type { TableController } from "@sytui/controllers";
 import { matchingSelectionSnapshot } from "./controllers.ts";
@@ -71,7 +72,7 @@ export interface DataGridProps extends UICommonProps {
  * A bounded grid for keyboard-first data-dense surfaces. Rows are the only
  * focus stops; the same row action has keyboard and primary-pointer routes.
  */
-export const DataGrid = (props: DataGridProps): UIElement => {
+export const DataGrid: CatalogueComponent<DataGridProps> = (props: DataGridProps): UIElement => {
   const {
     children,
     columns: sourceColumns,

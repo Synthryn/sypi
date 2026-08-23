@@ -1,3 +1,4 @@
+import type { CatalogueComponent } from "./component-types.ts";
 import { View as NativeView, type UICommonProps, type UIElement } from "@sytui/jsx";
 import {
   disableBindings,
@@ -28,7 +29,7 @@ export interface CheckboxProps extends UICommonProps {
 }
 
 /** A controlled, text-first checkbox with paired keyboard and pointer activation. */
-export const Checkbox = (props: CheckboxProps): UIElement => {
+export const Checkbox: CatalogueComponent<CheckboxProps> = (props: CheckboxProps): UIElement => {
   const {
     children,
     label: sourceLabel = "checkbox",
