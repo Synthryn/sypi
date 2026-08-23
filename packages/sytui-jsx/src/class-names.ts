@@ -32,7 +32,10 @@ export function cx(...values: readonly ClassNameValue[]): ComposedClassName | un
       remedy: "split the surface into smaller styled elements and retry",
     });
   }
-  return result;
+  // The helper has admitted a bounded immutable string; the brand keeps
+  // runtime theme aliases usable without widening direct className literals.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- intentional cx authoring boundary
+  return result as ComposedClassName;
 }
 
 function appendClassNameValue(value: unknown, tokens: string[], depth: number): void {
