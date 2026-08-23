@@ -85,24 +85,25 @@ export class KeyboardRouter {
       this.#compositeScopeKey = scopeKey;
     }
     const focusedNodeId = context.focusedNodeId;
-    if (focusedNodeId !== null) {
-      const focused = this.#dispatcher.getTarget(focusedNodeId);
-      if (focused === undefined || !focused.visible || !focused.focusable || focused.disabled) {
-        return success(
-          Object.freeze({
-            targetId: focusedNodeId,
-            command: null,
-            event: null,
-            handled: false,
-          }),
-        );
-      }
+    if (!this.focusedTargetAvailable(focusedNodeId)) {
+      this.#composite?.clearPending();
+      return success(
+        Object.freeze({
+          targetId: focusedNodeId,
+          command: null,
+          event: null,
+          handled: false,
+        }),
+      );
     }
     const normalized: KeyStroke[] = [];
     for (const stroke of input.sequence) {
       const result = normalizeKeyStroke(stroke);
       if (!result.ok) return result;
       normalized.push(result.value);
+    }
+    if (this.#composite !== null && normalized.length !== 1) {
+      this.#composite.clearPending();
     }
     const pending = this.#composite?.pending ?? [];
     const eligibilitySequences =
@@ -207,6 +208,12 @@ export class KeyboardRouter {
 
   get compositeDiagnostics(): CompositeKeyDiagnostics | null {
     return this.#composite?.diagnostics() ?? null;
+  }
+
+  private focusedTargetAvailable(nodeId: NodeId | null): boolean {
+    if (nodeId === null) return true;
+    const target = this.#dispatcher.getTarget(nodeId);
+    return target !== undefined && target.visible && target.focusable && !target.disabled;
   }
 }
 

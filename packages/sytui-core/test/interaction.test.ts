@@ -784,6 +784,64 @@ describe("SyTUI interaction kernel", () => {
     });
   });
 
+  it("clears a pending sequence when its focused target becomes unavailable", () => {
+    const registry = new CommandRegistry();
+    const dispatcher = new EventDispatcher();
+    expect(dispatcher.registerTarget(pointerTarget(2n, null)).ok).toBe(true);
+    expect(
+      registry.register({
+        id: "palette.open",
+        title: "open palette",
+        source: "focused-component",
+        targetId: 2n,
+        keyboardRoutes: [{ keys: [stroke("k", ["control"]), stroke("p")] }],
+      }).ok,
+    ).toBe(true);
+    const composites = new CompositeKeyRouter({ allowOverlapping: true, now: () => 0 });
+    const router = new KeyboardRouter(registry, dispatcher, composites);
+    expect(
+      router.dispatch({ kind: "keyboard", sequence: [stroke("k", ["control"])] }, context),
+    ).toMatchObject({ ok: true, value: { handled: true, command: null } });
+    expect(composites.pending).toHaveLength(1);
+
+    expect(dispatcher.replaceTargets([pointerTarget(2n, null, true)])).toMatchObject({
+      ok: true,
+    });
+    expect(router.dispatch({ kind: "keyboard", sequence: [stroke("p")] }, context)).toEqual({
+      ok: true,
+      value: { targetId: 2n, command: null, event: null, handled: false },
+    });
+    expect(composites.pending).toEqual([]);
+  });
+
+  it("does not append an atomic multi-stroke input to a pending prefix", () => {
+    const registry = new CommandRegistry();
+    const dispatcher = new EventDispatcher();
+    expect(
+      registry.register({
+        id: "palette.open",
+        title: "open palette",
+        source: "application",
+        keyboardRoutes: [{ keys: [stroke("k", ["control"]), stroke("p")] }],
+      }).ok,
+    ).toBe(true);
+    const composites = new CompositeKeyRouter({ allowOverlapping: true, now: () => 0 });
+    const router = new KeyboardRouter(registry, dispatcher, composites);
+    expect(
+      router.dispatch(
+        { kind: "keyboard", sequence: [stroke("k", ["control"])] },
+        { ...context, focusedNodeId: null },
+      ),
+    ).toMatchObject({ ok: true, value: { handled: true, command: null } });
+    expect(
+      router.dispatch(
+        { kind: "keyboard", sequence: [stroke("p"), stroke("p")] },
+        { ...context, focusedNodeId: null },
+      ),
+    ).toMatchObject({ ok: true, value: { handled: false, command: null } });
+    expect(composites.pending).toEqual([]);
+  });
+
   it("propagates synthetic events through capture, target, and bubble phases", () => {
     const dispatcher = new EventDispatcher();
     expect(dispatcher.registerTarget(pointerTarget(1n, null)).ok).toBe(true);
