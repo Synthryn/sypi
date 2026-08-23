@@ -9,11 +9,11 @@ export function releaseMarkdown(report) {
     "",
     "## Cases",
     "",
-    "| id | matrix | coverage | boundary | route | status | oracle match | evidence |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    "| id | matrix | coverage | boundary | route | observation | status | oracle match | evidence |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ...report.cases.map(
       (item) =>
-        `| ${item.id} | ${item.matrix} | ${item.coverage} | ${item.boundary} | ${item.route ?? "none"} | ${item.status} | ${item.match ? "yes" : "no"} | ${item.evidenceDigest} |`,
+        `| ${item.id} | ${item.matrix} | ${item.coverage} | ${item.boundary} | ${item.route === null ? "none" : `${item.route} (${item.routeClass})`} | ${item.observed.observation ?? "none"} | ${item.status} | ${item.match ? "yes" : "no"} | ${item.evidenceDigest} |`,
     ),
     "",
     "## Claims",
@@ -26,13 +26,31 @@ export function releaseMarkdown(report) {
   ];
   return lines.join("\n");
 }
+const SPEC_REVISION_PATTERN =
+  /^(?:@[A-Za-z0-9][A-Za-z0-9._-]{0,62}\/)?[A-Za-z0-9][A-Za-z0-9._:-]{0,127}:(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u;
 
-export function routeObservationReceipt(admitted, reason) {
-  if (admitted === true) return { status: "observed", physicalRouteClaim: true };
-  if (typeof reason !== "string" || reason.length === 0) {
+export function routeObservationReceipt(admitted, reason, specRevision) {
+  if (typeof specRevision !== "string" || !SPEC_REVISION_PATTERN.test(specRevision)) {
+    throw new Error("route observations require an exact spec revision");
+  }
+  if (admitted === true) {
+    return {
+      status: "observed",
+      state: "observed",
+      physicalRouteClaim: true,
+      specRevision,
+    };
+  }
+  if (typeof reason !== "string" || reason.trim().length === 0) {
     throw new Error("skipped route observations require a reason");
   }
-  return { status: "skipped", physicalRouteClaim: false, reason };
+  return {
+    status: "skipped",
+    state: "unknown",
+    physicalRouteClaim: false,
+    specRevision,
+    reason: reason.trim(),
+  };
 }
 
 export function buildReleaseLabReport(validated, fixtureDigest, executions, requiredCoverage) {
@@ -54,11 +72,26 @@ export function buildReleaseLabReport(validated, fixtureDigest, executions, requ
         !execution.match,
     )
     .map((execution) => execution.blocker);
-  const physicalRouteClaims = executions.filter(
-    (execution) => execution.matrix === "terminal" && execution.observed.physicalClaim === true,
-  ).length;
+  const physicalRouteClaims = executions.filter((execution) => {
+    const receipt = execution.observed.receipt;
+    return (
+      execution.matrix === "terminal" &&
+      execution.status === "passed" &&
+      execution.match &&
+      receipt?.specRevision === validated.specRevision &&
+      execution.observed.physicalClaim === true &&
+      receipt?.status === "observed" &&
+      receipt.state === "observed" &&
+      receipt.physicalRouteClaim === true
+    );
+  }).length;
   const nativeAccessibilityClaims = executions.filter(
-    (execution) => execution.matrix === "accessibility" && execution.observed.nativeClaim === true,
+    (execution) =>
+      execution.matrix === "accessibility" &&
+      execution.status === "passed" &&
+      execution.match === true &&
+      execution.observed.status === "passed" &&
+      execution.observed.nativeClaim === true,
   ).length;
   const conditionalCases = executions.filter(
     (execution) => execution.status === "conditional" || execution.status === "unavailable",
@@ -87,6 +120,7 @@ export function buildReleaseLabReport(validated, fixtureDigest, executions, requ
     schemaVersion: 1,
     ticket: validated.ticket,
     contractRevision: validated.contractRevision,
+    specRevision: validated.specRevision,
     testDate: validated.testDate,
     fixtureDigest,
     executionPolicy: validated.executionPolicy,

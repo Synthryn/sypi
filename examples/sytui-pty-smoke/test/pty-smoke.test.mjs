@@ -37,13 +37,17 @@ const skipReason = primitive === null ? unsupportedReason() : undefined;
 void test("declares local PTY capability observations without release claims", () => {
   const matrix = JSON.parse(readFileSync(join(EXAMPLE_ROOT, "route-capabilities.json"), "utf8"));
   assert.equal(matrix.schemaVersion, 1);
+  assert.equal(matrix.matrixRevision, "sytui.pty-smoke:0.3");
   assert.equal(matrix.specRevision, CORE_SPEC_REVISION);
+  assert.equal(matrix.route.routeClass, "posix-pty");
   assert.equal(matrix.route.observed, true);
   assert.equal(matrix.route.physicalRouteClaim, false);
   assert.equal(matrix.route.releaseAdmission, "not-admitted");
   assert.deepEqual(matrix.route.receipt, {
     status: "observed",
+    state: "observed",
     physicalRouteClaim: false,
+    specRevision: CORE_SPEC_REVISION,
     source: "local PTY smoke test output",
   });
   assert.deepEqual(
@@ -65,12 +69,16 @@ void test("declares local PTY capability observations without release claims", (
   assert.deepEqual(
     matrix.capabilities.map((capability) => [
       capability.receipt.status,
+      capability.receipt.state,
       capability.receipt.physicalRouteClaim,
+      capability.receipt.specRevision,
       capability.receipt.source,
     ]),
     Array.from({ length: matrix.capabilities.length }, () => [
       "observed",
+      "observed",
       false,
+      CORE_SPEC_REVISION,
       "local PTY smoke test output",
     ]),
   );
@@ -79,18 +87,30 @@ void test("declares local PTY capability observations without release claims", (
     Array.from({ length: matrix.unobservedRoutes.length }, () => ["unknown", false]),
   );
   assert.deepEqual(
-    matrix.unobservedRoutes.map((route) => route.id),
-    ["windows-conpty", "tmux", "zellij", "screen", "ssh", "proxied-stdio"],
+    matrix.unobservedRoutes.map((route) => [route.id, route.route, route.routeClass]),
+    [
+      ["windows-conpty", "conpty", "conpty"],
+      ["tmux", "tmux", "multiplexer"],
+      ["zellij", "zellij", "multiplexer"],
+      ["screen", "screen", "multiplexer"],
+      ["ssh", "ssh", "ssh"],
+      ["proxied-stdio", "proxy", "proxy"],
+      ["suspend-resume", "suspend", "suspend"],
+    ],
   );
   assert.deepEqual(
     matrix.unobservedRoutes.map((route) => [
       route.receipt.status,
+      route.receipt.state,
       route.receipt.physicalRouteClaim,
+      route.receipt.specRevision,
       route.receipt.reason,
     ]),
     Array.from({ length: matrix.unobservedRoutes.length }, () => [
       "skipped",
+      "unknown",
       false,
+      CORE_SPEC_REVISION,
       "no worker evidence was supplied",
     ]),
   );

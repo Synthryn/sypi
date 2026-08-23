@@ -1,9 +1,10 @@
 {
   "schemaVersion": 1,
-  "matrixRevision": "sytui.pty-smoke:0.2",
+  "matrixRevision": "sytui.pty-smoke:0.3",
   "specRevision": "sytui.core:0.5",
   "route": {
     "id": "local-posix-pty",
+    "routeClass": "posix-pty",
     "topology": ["application", "posix-pty", "pty-peer"],
     "observed": true,
     "physicalRouteClaim": false,
@@ -11,7 +12,9 @@
     "evidence": "local PTY smoke test output",
     "receipt": {
       "status": "observed",
+      "state": "observed",
       "physicalRouteClaim": false,
+      "specRevision": "sytui.core:0.5",
       "source": "local PTY smoke test output"
     }
   },
@@ -22,7 +25,9 @@
       "evidence": "split-byte arrow input scenario",
       "receipt": {
         "status": "observed",
+        "state": "observed",
         "physicalRouteClaim": false,
+        "specRevision": "sytui.core:0.5",
         "source": "local PTY smoke test output"
       }
     },
@@ -32,7 +37,9 @@
       "evidence": "split-byte OSC reply scenario",
       "receipt": {
         "status": "observed",
+        "state": "observed",
         "physicalRouteClaim": false,
+        "specRevision": "sytui.core:0.5",
         "source": "local PTY smoke test output"
       }
     },
@@ -42,7 +49,9 @@
       "evidence": "PTY resize from 80x24 to 40x8",
       "receipt": {
         "status": "observed",
+        "state": "observed",
         "physicalRouteClaim": false,
+        "specRevision": "sytui.core:0.5",
         "source": "local PTY smoke test output"
       }
     },
@@ -52,7 +61,9 @@
       "evidence": "q scenario restores owned modes",
       "receipt": {
         "status": "observed",
+        "state": "observed",
         "physicalRouteClaim": false,
+        "specRevision": "sytui.core:0.5",
         "source": "local PTY smoke test output"
       }
     },
@@ -62,7 +73,9 @@
       "evidence": "Ctrl-C scenario restores owned modes",
       "receipt": {
         "status": "observed",
+        "state": "observed",
         "physicalRouteClaim": false,
+        "specRevision": "sytui.core:0.5",
         "source": "local PTY smoke test output"
       }
     },
@@ -72,7 +85,9 @@
       "evidence": "canonical EOF scenario restores owned modes",
       "receipt": {
         "status": "observed",
+        "state": "observed",
         "physicalRouteClaim": false,
+        "specRevision": "sytui.core:0.5",
         "source": "local PTY smoke test output"
       }
     },
@@ -82,7 +97,9 @@
       "evidence": "Ctrl-Z close scenario restores owned modes",
       "receipt": {
         "status": "observed",
+        "state": "observed",
         "physicalRouteClaim": false,
+        "specRevision": "sytui.core:0.5",
         "source": "local PTY smoke test output"
       }
     }
@@ -90,67 +107,106 @@
   "unobservedRoutes": [
     {
       "id": "windows-conpty",
+      "route": "conpty",
+      "routeClass": "conpty",
       "state": "unknown",
       "physicalRouteClaim": false,
       "nextCommand": "run the PTY smoke on a Windows ConPTY worker",
       "receipt": {
         "status": "skipped",
+        "state": "unknown",
         "physicalRouteClaim": false,
+        "specRevision": "sytui.core:0.5",
         "reason": "no worker evidence was supplied"
       }
     },
     {
       "id": "tmux",
+      "route": "tmux",
+      "routeClass": "multiplexer",
       "state": "unknown",
       "physicalRouteClaim": false,
       "nextCommand": "run the PTY smoke inside a tmux PTY worker",
       "receipt": {
         "status": "skipped",
+        "state": "unknown",
         "physicalRouteClaim": false,
+        "specRevision": "sytui.core:0.5",
         "reason": "no worker evidence was supplied"
       }
     },
     {
       "id": "zellij",
+      "route": "zellij",
+      "routeClass": "multiplexer",
       "state": "unknown",
       "physicalRouteClaim": false,
       "nextCommand": "run the PTY smoke inside a Zellij PTY worker",
       "receipt": {
         "status": "skipped",
+        "state": "unknown",
         "physicalRouteClaim": false,
+        "specRevision": "sytui.core:0.5",
         "reason": "no worker evidence was supplied"
       }
     },
     {
       "id": "screen",
+      "route": "screen",
+      "routeClass": "multiplexer",
       "state": "unknown",
       "physicalRouteClaim": false,
       "nextCommand": "run the PTY smoke inside a GNU Screen PTY worker",
       "receipt": {
         "status": "skipped",
+        "state": "unknown",
         "physicalRouteClaim": false,
+        "specRevision": "sytui.core:0.5",
         "reason": "no worker evidence was supplied"
       }
     },
     {
       "id": "ssh",
+      "route": "ssh",
+      "routeClass": "ssh",
       "state": "unknown",
       "physicalRouteClaim": false,
       "nextCommand": "run the PTY smoke through an isolated SSH worker",
       "receipt": {
         "status": "skipped",
+        "state": "unknown",
         "physicalRouteClaim": false,
+        "specRevision": "sytui.core:0.5",
         "reason": "no worker evidence was supplied"
       }
     },
     {
       "id": "proxied-stdio",
+      "route": "proxy",
+      "routeClass": "proxy",
       "state": "unknown",
       "physicalRouteClaim": false,
       "nextCommand": "run redirected and proxied stdio on a dedicated host worker",
       "receipt": {
         "status": "skipped",
+        "state": "unknown",
         "physicalRouteClaim": false,
+        "specRevision": "sytui.core:0.5",
+        "reason": "no worker evidence was supplied"
+      }
+    },
+    {
+      "id": "suspend-resume",
+      "route": "suspend",
+      "routeClass": "suspend",
+      "state": "unknown",
+      "physicalRouteClaim": false,
+      "nextCommand": "run suspend and resume teardown on a dedicated PTY worker",
+      "receipt": {
+        "status": "skipped",
+        "state": "unknown",
+        "physicalRouteClaim": false,
+        "specRevision": "sytui.core:0.5",
         "reason": "no worker evidence was supplied"
       }
     }

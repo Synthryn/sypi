@@ -17,6 +17,7 @@
       "platform": "darwin",
       "architecture": "arm64",
       "route": "posix-pty",
+      "routeClass": "posix-pty",
       "oracle": {
         "status": "conditional",
         "routeObserved": false,
@@ -43,6 +44,7 @@
       "platform": "linux",
       "architecture": "x64",
       "route": "posix-pty",
+      "routeClass": "posix-pty",
       "oracle": {
         "status": "conditional",
         "routeObserved": false,
@@ -69,6 +71,7 @@
       "platform": "win32",
       "architecture": "x64",
       "route": "conpty",
+      "routeClass": "conpty",
       "oracle": {
         "status": "conditional",
         "routeObserved": false,
@@ -95,6 +98,7 @@
       "platform": "darwin",
       "architecture": "arm64",
       "route": "tmux",
+      "routeClass": "multiplexer",
       "oracle": {
         "status": "conditional",
         "routeObserved": false,
@@ -121,6 +125,7 @@
       "platform": "linux",
       "architecture": "x64",
       "route": "zellij",
+      "routeClass": "multiplexer",
       "oracle": {
         "status": "conditional",
         "routeObserved": false,
@@ -147,6 +152,7 @@
       "platform": "linux",
       "architecture": "x64",
       "route": "screen",
+      "routeClass": "multiplexer",
       "oracle": {
         "status": "conditional",
         "routeObserved": false,
@@ -266,6 +272,7 @@
       "platform": "linux",
       "architecture": "x64",
       "route": "ssh",
+      "routeClass": "ssh",
       "scenarioRequirements": [
         "resize",
         "splitInput",
@@ -292,6 +299,7 @@
       "platform": "linux",
       "architecture": "x64",
       "route": "proxy",
+      "routeClass": "proxy",
       "scenarioRequirements": [
         "resize",
         "splitInput",
@@ -318,6 +326,7 @@
       "platform": "linux",
       "architecture": "x64",
       "route": "suspend",
+      "routeClass": "suspend",
       "scenarioRequirements": [
         "resize",
         "splitInput",

@@ -25,17 +25,32 @@ import { routeObservationReceipt } from "./release-lab-report.mjs";
 void test("requires an explicit reason for skipped route receipts", () => {
   assert.throws(
     () => routeObservationReceipt(false),
+    /route observations require an exact spec revision/u,
+  );
+  assert.deepEqual(
+    routeObservationReceipt(false, " worker evidence was not supplied ", "sytui.core:0.5"),
+    {
+      status: "skipped",
+      state: "unknown",
+      physicalRouteClaim: false,
+      specRevision: "sytui.core:0.5",
+      reason: "worker evidence was not supplied",
+    },
+  );
+  assert.deepEqual(routeObservationReceipt(true, "ignored", "sytui.core:0.5"), {
+    status: "observed",
+    state: "observed",
+    physicalRouteClaim: true,
+    specRevision: "sytui.core:0.5",
+  });
+  assert.throws(
+    () => routeObservationReceipt(false, "   ", "sytui.core:0.5"),
     /skipped route observations require a reason/u,
   );
-  assert.deepEqual(routeObservationReceipt(false, "worker evidence was not supplied"), {
-    status: "skipped",
-    physicalRouteClaim: false,
-    reason: "worker evidence was not supplied",
-  });
-  assert.deepEqual(routeObservationReceipt(true, "ignored"), {
-    status: "observed",
-    physicalRouteClaim: true,
-  });
+  assert.throws(
+    () => routeObservationReceipt(false, "worker evidence was not supplied", "sytui.core:latest"),
+    /exact spec revision/u,
+  );
 });
 
 void test("validates terminal, accessibility, and install release matrices", () => {
@@ -43,6 +58,8 @@ void test("validates terminal, accessibility, and install release matrices", () 
   const validated = validateReleaseLabCases(lab.cases);
 
   assert.equal(validated.ticket, "P4-02");
+  assert.equal(validated.contractRevision, "sytui.release-lab:0.2");
+  assert.equal(validated.specRevision, "sytui.core:0.5");
   assert.equal(validated.cases.length, 16);
   assert.equal(validated.cases.filter((item) => item.matrix === "terminal").length, 9);
   assert.equal(validated.cases.filter((item) => item.matrix === "accessibility").length, 3);
@@ -54,6 +71,16 @@ void test("validates terminal, accessibility, and install release matrices", () 
   });
 });
 
+void test("rejects a release matrix from an unsupported contract revision", () => {
+  const lab = loadReleaseLabCases();
+  const mutated = structuredClone(lab.cases);
+  mutated.contractRevision = "sytui.release-lab:0.3";
+  assert.throws(
+    () => validateReleaseLabCases(mutated),
+    /contractRevision must be sytui\.release-lab:0\.2/u,
+  );
+});
+
 void test("executes a deterministic fail-closed release matrix with per-case evidence", async () => {
   const lab = loadReleaseLabCases();
   const first = await buildReleaseLabArtifacts(lab);
@@ -62,6 +89,8 @@ void test("executes a deterministic fail-closed release matrix with per-case evi
 
   const report = JSON.parse(first["release-lab-report.json"]);
   assert.equal(report.status, "conditional");
+  assert.equal(report.contractRevision, "sytui.release-lab:0.2");
+  assert.equal(report.specRevision, "sytui.core:0.5");
   assert.equal(report.claims.physicalRouteClaims, 0);
   assert.equal(report.claims.nativeAccessibilityClaims, 0);
   assert.ok(report.cases.every((item) => item.evidenceDigest.length === 64));
@@ -75,8 +104,9 @@ void test("executes a deterministic fail-closed release matrix with per-case evi
           item.observed.routeObserved === false &&
           item.observed.ptyObserved === false &&
           item.observed.physicalClaim === false &&
-          item.observed.observation === "skipped" &&
+          item.observed.observation === "unknown" &&
           item.observed.receipt.status === "skipped" &&
+          item.observed.receipt.state === "unknown" &&
           item.observed.receipt.physicalRouteClaim === false,
       ),
   );
@@ -88,7 +118,16 @@ void test("executes a deterministic fail-closed release matrix with per-case evi
     const routeCase = report.cases.find((item) => item.id === id);
     assert.ok(routeCase);
     assert.equal(routeCase.status, "conditional");
+    assert.equal(
+      routeCase.routeClass,
+      {
+        ssh: "ssh",
+        proxy: "proxy",
+        suspend: "suspend",
+      }[routeCase.route],
+    );
     assert.equal(routeCase.observed.receipt.status, "skipped");
+    assert.equal(routeCase.observed.receipt.state, "unknown");
     assert.equal(routeCase.observed.physicalClaim, false);
   }
 
@@ -149,7 +188,8 @@ void test("does not trust caller-shaped route evidence in a direct case executio
   ]);
   assert.equal(result.status, "conditional");
   assert.equal(result.observed.physicalClaim, false);
-  assert.equal(result.observed.observation, "skipped");
+  assert.equal(result.observed.observation, "unknown");
+  assert.equal(result.observed.receipt.state, "unknown");
 });
 
 void test("does not trust a forged verified marker in a direct case execution", () => {
@@ -169,7 +209,45 @@ void test("does not trust a forged verified marker in a direct case execution", 
   ]);
   assert.equal(result.status, "conditional");
   assert.equal(result.observed.physicalClaim, false);
-  assert.equal(result.observed.observation, "skipped");
+  assert.equal(result.observed.observation, "unknown");
+  assert.equal(result.observed.receipt.state, "unknown");
+});
+
+void test("rejects partial control-plane configuration before route admission", async () => {
+  const lab = loadReleaseLabCases();
+  const names = [
+    "SYTUI_ROUTE_ADMISSION_PATH",
+    "SYTUI_ROUTE_ADMISSION_MARKER_PATH",
+    "SYTUI_ROUTE_ADMISSION_CONSUMER_COMMAND",
+    "SYTUI_ROUTE_ATTESTATION_TRUST_PATH",
+    "SYTUI_ROUTE_ATTESTATION_TRUST_SHA256",
+  ];
+  const previous = new Map(names.map((name) => [name, process.env[name]]));
+  try {
+    for (const name of names) Reflect.deleteProperty(process.env, name);
+    process.env.SYTUI_ROUTE_ADMISSION_PATH = "/private/tmp/admission.json";
+    await assert.rejects(
+      () =>
+        buildReleaseLabArtifacts(lab, {
+          routeEvidence: [
+            {
+              targetId: "terminal-darwin-arm64-pty",
+              platform: "darwin",
+              architecture: "arm64",
+              route: "posix-pty",
+              status: "available",
+              receipt: {},
+            },
+          ],
+        }),
+      /control-plane admission configuration is incomplete/u,
+    );
+  } finally {
+    for (const [name, value] of previous) {
+      if (value === undefined) Reflect.deleteProperty(process.env, name);
+      else process.env[name] = value;
+    }
+  }
 });
 
 void test("derives the release fixture digest instead of trusting a caller pin", async () => {

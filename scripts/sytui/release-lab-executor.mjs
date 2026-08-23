@@ -44,6 +44,7 @@ const ARCHITECTURES = new Set([
 const MATRICES = new Set(["terminal", "accessibility", "install"]);
 const STATUSES = new Set(["passed", "failed", "conditional", "unavailable"]);
 const MAX_CASES = 64;
+const RELEASE_LAB_CONTRACT_REVISION = "sytui.release-lab:0.2";
 const CASE_KINDS = new Map([
   ["terminal", new Set(["physical-route"])],
   ["accessibility", new Set(["bridge-free-pty", "native-bridge"])],
@@ -110,6 +111,16 @@ const ROUTE_SCENARIO_NAMES = Object.freeze(
   "resize splitInput splitProbe teardown restoration partialWriter suspend".split(" "),
 );
 const ROUTE_SCENARIO_NAME_SET = new Set(ROUTE_SCENARIO_NAMES);
+const ROUTE_CLASSES = new Map([
+  ["posix-pty", "posix-pty"],
+  ["conpty", "conpty"],
+  ["tmux", "multiplexer"],
+  ["zellij", "multiplexer"],
+  ["screen", "multiplexer"],
+  ["ssh", "ssh"],
+  ["proxy", "proxy"],
+  ["suspend", "suspend"],
+]);
 const ROUTE_TRUSTED_ISSUER = "sytui-controlled-ci";
 const ROUTE_SIGNATURE_PATTERN = /^[A-Za-z0-9_-]{64,}$/u;
 const COMMIT_PATTERN = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
@@ -766,6 +777,15 @@ export function verifyRouteAdmission(path, expectedCommit, fixtureDigest, trustD
     ROUTE_ADMISSION_TARGET_FIELDS.forEach((field) =>
       requireString(target[field], `route control-plane admission.targets[${index}].${field}`),
     );
+    if (!PLATFORM_PATTERN.test(target.platform)) {
+      throw new Error(`route control-plane admission.targets[${index}].platform is invalid`);
+    }
+    if (!ARCHITECTURES.has(target.architecture)) {
+      throw new Error(`route control-plane admission.targets[${index}].architecture is invalid`);
+    }
+    if (!ROUTE_CLASSES.has(target.route)) {
+      throw new Error(`route control-plane admission.targets[${index}].route is unsupported`);
+    }
     if (targetIds.has(target.targetId)) {
       throw new Error(
         `route control-plane admission.targets has duplicate targetId ${target.targetId}`,
@@ -808,15 +828,26 @@ export function verifyRouteAdmission(path, expectedCommit, fixtureDigest, trustD
   };
 }
 function loadControlledRouteInput(expectedCommit, fixtureDigest) {
-  const admissionPath = process.env[ROUTE_ADMISSION_ENV];
-  if (typeof admissionPath !== "string") return null;
-  const markerPath = process.env[ROUTE_ADMISSION_MARKER_ENV];
-  if (typeof markerPath !== "string") return null;
-  const consumerCommand = process.env[ROUTE_ADMISSION_CONSUMER_COMMAND_ENV];
-  if (typeof consumerCommand !== "string" || consumerCommand.trim().length === 0) return null;
-  const trustPath = process.env[ROUTE_TRUST_ENV];
-  const trustDigest = process.env[ROUTE_TRUST_DIGEST_ENV];
-  if (typeof trustPath !== "string" || typeof trustDigest !== "string") return null;
+  const environment = {
+    admissionPath: process.env[ROUTE_ADMISSION_ENV],
+    markerPath: process.env[ROUTE_ADMISSION_MARKER_ENV],
+    consumerCommand: process.env[ROUTE_ADMISSION_CONSUMER_COMMAND_ENV],
+    trustPath: process.env[ROUTE_TRUST_ENV],
+    trustDigest: process.env[ROUTE_TRUST_DIGEST_ENV],
+  };
+  const missing = Object.entries(environment)
+    .filter(([, value]) => typeof value !== "string")
+    .map(([name]) => name);
+  if (missing.length === Object.keys(environment).length) return null;
+  if (missing.length > 0) {
+    throw new Error(
+      `route control-plane admission configuration is incomplete: ${missing.join(", ")}`,
+    );
+  }
+  const { admissionPath, markerPath, consumerCommand, trustPath, trustDigest } = environment;
+  if (consumerCommand.trim().length === 0) {
+    throw new Error("route control-plane consumer service is not provisioned");
+  }
   const nonceDirectory = routeAdmissionNonceDirectory();
   if (!existsSync(nonceDirectory)) return null;
   const ledger = secureExternalControlPlaneDirectory(nonceDirectory);
@@ -976,6 +1007,7 @@ function validateCase(item, index) {
         "platform",
         "architecture",
         "route",
+        "routeClass",
         "scenarioRequirements",
         "oracle",
         "nextCommand",
@@ -989,7 +1021,11 @@ function validateCase(item, index) {
     if (!ARCHITECTURES.has(architecture)) {
       throw new Error(`release case ${id} has invalid architecture ${architecture}`);
     }
-    requireString(value.route, `release case ${id}.route`);
+    const route = requireString(value.route, `release case ${id}.route`);
+    const routeClass = requireString(value.routeClass, `release case ${id}.routeClass`);
+    if (ROUTE_CLASSES.get(route) !== routeClass) {
+      throw new Error(`release case ${id} routeClass does not match route ${route}`);
+    }
     const scenarioRequirements = requireScenarioRequirements(
       value.scenarioRequirements,
       `release case ${id}.scenarioRequirements`,
@@ -1019,7 +1055,9 @@ export function validateReleaseLabCases(input) {
   );
   if (cases.schemaVersion !== 1) throw new Error("release lab cases schemaVersion must be 1");
   if (cases.ticket !== "P4-02") throw new Error("release lab cases ticket must be P4-02");
-  requireString(cases.contractRevision, "release lab cases contractRevision");
+  if (cases.contractRevision !== RELEASE_LAB_CONTRACT_REVISION) {
+    throw new Error(`release lab cases contractRevision must be ${RELEASE_LAB_CONTRACT_REVISION}`);
+  }
   requireDate(cases.testDate, "release lab cases testDate");
   const policy = requireRecord(cases.executionPolicy, "release lab executionPolicy");
   requireExactKeys(policy, ["network", "credentials", "installHooks"], "executionPolicy");
@@ -1051,6 +1089,7 @@ export function validateReleaseLabCases(input) {
     schemaVersion: 1,
     ticket: cases.ticket,
     contractRevision: cases.contractRevision,
+    specRevision: CORE_SPEC_REVISION,
     testDate: cases.testDate,
     executionPolicy: Object.freeze({ ...policy }),
     cases: Object.freeze(validated),
@@ -1142,6 +1181,7 @@ function finalizeCase(item, evidence, observed, reason, command = null, oracle =
     platform: item.platform ?? null,
     architecture: item.architecture ?? null,
     route: item.route ?? null,
+    routeClass: item.routeClass ?? null,
     status: observed.status,
     oracle,
     observed,
@@ -1183,8 +1223,8 @@ function executePhysicalRoute(item, fixtureDigest, policy, routeEvidence = []) {
     coverage: item.coverage,
     coverageObserved: admitted,
     capabilityDisabled: !admitted,
-    observation: admitted ? "verified" : "skipped",
-    receipt: routeObservationReceipt(admitted, reason),
+    observation: admitted ? "verified" : "unknown",
+    receipt: routeObservationReceipt(admitted, reason, CORE_SPEC_REVISION),
   };
   const oracle = admitted
     ? {
@@ -1197,7 +1237,7 @@ function executePhysicalRoute(item, fixtureDigest, policy, routeEvidence = []) {
     : item.oracle;
   return finalizeCase(item, evidence, observed, reason, null, oracle);
 }
-function validateRouteEvidence(value, fixtureDigest, testDate, requirementsByTarget) {
+function validateRouteEvidence(value, fixtureDigest, testDate, targetsById) {
   if (!Array.isArray(value)) throw new Error("release lab route evidence must be an array");
   if (value.length === 0) return [];
   const expectedCommit = currentCommit();
@@ -1210,6 +1250,7 @@ function validateRouteEvidence(value, fixtureDigest, testDate, requirementsByTar
   if (controlled === null) return [];
   const { admission, marker, ledger, trust } = controlled;
   const expectedSpecRevision = CORE_SPEC_REVISION;
+  const targetIds = new Set();
   const validated = value.map((candidate, index) => {
     const evidence = requireRecord(candidate, `release lab route evidence ${index}`);
     requireExactKeys(
@@ -1221,6 +1262,10 @@ function validateRouteEvidence(value, fixtureDigest, testDate, requirementsByTar
       evidence.targetId,
       `release lab route evidence ${index}.targetId`,
     );
+    if (targetIds.has(targetId)) {
+      throw new Error(`release lab route evidence has duplicate targetId ${targetId}`);
+    }
+    targetIds.add(targetId);
     const platform = requireString(
       evidence.platform,
       `release lab route evidence ${index}.platform`,
@@ -1230,6 +1275,21 @@ function validateRouteEvidence(value, fixtureDigest, testDate, requirementsByTar
       `release lab route evidence ${index}.architecture`,
     );
     const route = requireString(evidence.route, `release lab route evidence ${index}.route`);
+    const target = targetsById.get(targetId);
+    if (target === undefined) {
+      throw new Error(
+        `release lab route evidence ${index} target is absent from the release matrix`,
+      );
+    }
+    for (const [field, expected] of [
+      ["platform", target.platform],
+      ["architecture", target.architecture],
+      ["route", target.route],
+    ]) {
+      if (evidence[field] !== expected) {
+        throw new Error(`release lab route evidence ${index} ${field} binding is invalid`);
+      }
+    }
     if (evidence.status !== "available") {
       throw new Error(`release lab route evidence ${index} is not an admitted target`);
     }
@@ -1251,6 +1311,7 @@ function validateRouteEvidence(value, fixtureDigest, testDate, requirementsByTar
     requireString(receipt.jobId, `release lab route evidence ${index}.receipt.jobId`);
     requireString(receipt.workerId, `release lab route evidence ${index}.receipt.workerId`);
     requireString(receipt.receiptId, `release lab route evidence ${index}.receipt.receiptId`);
+    requireString(receipt.source, `release lab route evidence ${index}.receipt.source`);
     requireDate(receipt.observedAt, `release lab route evidence ${index}.receipt.observedAt`);
     if (receipt.observedAt !== testDate) {
       throw new Error(`release lab route evidence ${index} receipt observation is stale`);
@@ -1270,6 +1331,7 @@ function validateRouteEvidence(value, fixtureDigest, testDate, requirementsByTar
     if (attestation.issuer !== ROUTE_TRUSTED_ISSUER) {
       throw new Error(`release lab route evidence ${index} attestation issuer is untrusted`);
     }
+    requireString(attestation.source, `release lab route evidence ${index}.attestation.source`);
     for (const [field, expected] of [
       ["workerId", receipt.workerId],
       ["targetId", receipt.targetId],
@@ -1294,11 +1356,7 @@ function validateRouteEvidence(value, fixtureDigest, testDate, requirementsByTar
     if (attestation.fixtureDigest !== fixtureDigest) {
       throw new Error(`release lab route evidence ${index} attestation fixture digest is stale`);
     }
-    const scenarioRequirements = requirementsByTarget.get(targetId);
-    if (scenarioRequirements === undefined)
-      throw new Error(
-        `release lab route evidence ${index} target is absent from the release matrix`,
-      );
+    const scenarioRequirements = target.scenarioRequirements;
     validateRouteScenarios(
       attestation,
       scenarioRequirements,
@@ -1726,16 +1784,14 @@ export async function buildReleaseLabArtifacts(lab, options = {}) {
   const validated = validateReleaseLabCases(lab.cases ?? lab);
   const fixtureDigest = digestJson(lab.cases ?? lab);
   if (!SHA256_PATTERN.test(fixtureDigest)) throw new Error("release lab fixture digest is invalid");
-  const requirementsByTarget = new Map(
-    validated.cases
-      .filter((item) => item.matrix === "terminal")
-      .map((item) => [item.id, item.scenarioRequirements]),
+  const targetsById = new Map(
+    validated.cases.filter((item) => item.matrix === "terminal").map((item) => [item.id, item]),
   );
   const routeEvidence = validateRouteEvidence(
     options.routeEvidence ?? [],
     fixtureDigest,
     validated.testDate,
-    requirementsByTarget,
+    targetsById,
   );
   const executions = validated.cases.map((item) =>
     executeReleaseLabCase(item, fixtureDigest, validated.executionPolicy, routeEvidence),
@@ -1744,6 +1800,8 @@ export async function buildReleaseLabArtifacts(lab, options = {}) {
   const evidence = {
     schemaVersion: 1,
     ticket: validated.ticket,
+    contractRevision: validated.contractRevision,
+    specRevision: validated.specRevision,
     testDate: validated.testDate,
     fixtureDigest,
     cases: executions.map((execution) => ({

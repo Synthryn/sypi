@@ -38,12 +38,13 @@ test is not evidence of terminal compatibility; CI should provide `node-pty`,
 `expect`, or `script` for the full smoke.
 
 `route-capabilities.json` records local observations as test evidence only. Its
-receipts are explicit: local capabilities are `observed`, while routes without
-a worker are `skipped`; both keep `physicalRouteClaim` at `false`. The release
-route matrix still requires a separately trusted receipt. Windows/ConPTY, tmux,
-Zellij, GNU Screen, SSH, and proxied-stdio routes remain unknown until workers
-for those routes provide evidence. The redirected and `TERM=dumb` floors are
-covered by host tests and do not imply an interactive route.
+receipts are spec-bound and explicit: local capabilities are `observed`, while
+routes without a worker are `skipped` with state `unknown`; both keep
+`physicalRouteClaim` at `false`. The release route matrix still requires a
+separately trusted receipt. Windows/ConPTY, tmux, Zellij, GNU Screen, SSH,
+proxied-stdio, and suspend/resume routes remain unknown until workers for those
+routes provide evidence. The redirected and `TERM=dumb` floors are covered by
+host tests and do not imply an interactive route.
 
 The package is private incubation material. It has no SyPi runtime dependency
 and is not a public compatibility promise.
