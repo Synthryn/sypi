@@ -5,8 +5,11 @@ import {
   defineTheme,
   glyph,
   token,
+  type ThemeRecipeName,
   type ThemeResult,
   type ThemeProvider,
+  type ThemeTokenName,
+  type ThemeUtilityAliasName,
 } from "../src/index.ts";
 
 const theme = defineTheme({
@@ -17,8 +20,22 @@ const theme = defineTheme({
     accent: "cyan",
     canvas: "black",
   },
+  tokenAliases: { brand: "accent" },
+  utilityAliases: { card: "col gap-1 p-1 bg-canvas border-brand" },
   glyphs: {
     marker: glyph("◆", "+"),
+  },
+  recipes: {
+    card: {
+      base: { layout: { direction: "column", padding: 1 }, paint: { foreground: "brand" } },
+      variants: [
+        {
+          name: "focus",
+          when: { state: { focus: true } },
+          style: { paint: { emphasis: ["bold"] } },
+        },
+      ],
+    },
   },
 });
 
@@ -40,6 +57,24 @@ describe("public theme authoring", () => {
     expect(token("accent")).toBe("accent");
   });
 
+  it("preserves typed aliases, utility aliases, and recipes at the public boundary", () => {
+    const provider: ThemeProvider<typeof theme> = createThemeProvider(theme);
+    const tokenName: ThemeTokenName<typeof theme> = "brand";
+    const utilityAlias: ThemeUtilityAliasName<typeof theme> = "card";
+    const recipeName: ThemeRecipeName<typeof theme> = "card";
+    expect(provider.token(tokenName)).toBe("brand");
+    expect(utilityAlias).toBe("card");
+    const compiled = provider.compile({
+      recipe: recipeName,
+      utilities: utilityAlias,
+      state: { focus: true },
+    });
+
+    expect(compiled).toMatchObject({ ok: true });
+    expect(resultValue(compiled).style.paint.foreground).toBe("cyan");
+    expect(resultValue(compiled).style.paint.emphasis).toEqual(["bold"]);
+  });
+
   it("delegates compilation and resolution to the canonical compiler", () => {
     const provider: ThemeProvider<typeof theme> = createThemeProvider(theme);
     const compiled = provider.compile({
@@ -53,6 +88,9 @@ describe("public theme authoring", () => {
     const resolvedTheme = resultValue(resolved);
     expect(resolvedTheme.id).toBe("facade-theme-test");
     expect(resolvedTheme.ascii).toBe(true);
+    expect(resolvedTheme.tokens.accent).toBe("cyan");
+    expect(resolvedTheme.tokenAliases.brand).toBe("accent");
+    expect(resolvedTheme.recipes.card).toBeDefined();
     expect(resolvedTheme.glyphs.marker).toEqual({ unicode: "◆", ascii: "+" });
   });
 });

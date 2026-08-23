@@ -84,6 +84,7 @@ export type {
   ThemeGlyphName,
   ThemeGlyphNameOf,
   ThemeProvider,
+  ThemeRecipeName,
   ThemeProviderCompileInput,
   ThemeProviderEnvironment,
   ThemeProviderOptions,
@@ -93,6 +94,7 @@ export type {
   ThemeStyleState,
   ThemeToken,
   ThemeTokenName,
+  ThemeUtilityAliasName,
 } from "./theme.ts";
 
 const DEFAULT_VIEWPORT = DEFAULT_TERMINAL_DIMENSIONS;

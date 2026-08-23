@@ -28,8 +28,20 @@ export type ThemeGlyphName<Name extends string = string> = Name & {
   readonly [THEME_GLYPH_NAME]?: Name;
 };
 
-/** Token names available from a literal theme definition. */
-export type ThemeTokenName<Theme extends SytuiTheme> = keyof Theme["tokens"] & string;
+/** Token names and semantic aliases available from a literal theme definition. */
+export type ThemeTokenName<Theme extends SytuiTheme> =
+  | (keyof Theme["tokens"] & string)
+  | (keyof NonNullable<Theme["tokenAliases"]> & string);
+
+/** Utility aliases available from a literal theme definition. */
+export type ThemeUtilityAliasName<Theme extends SytuiTheme> = keyof NonNullable<
+  Theme["utilityAliases"]
+> &
+  string;
+
+/** Recipe names available from a literal theme definition. */
+export type ThemeRecipeName<Theme extends SytuiTheme> = keyof NonNullable<Theme["recipes"]> &
+  string;
 
 /** Glyph names available from a literal theme definition. */
 export type ThemeGlyphNameOf<Theme extends SytuiTheme> = keyof Theme["glyphs"] & string;

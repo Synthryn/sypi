@@ -82,14 +82,35 @@ test("compiled facade entrypoint accepts a custom theme without internal imports
     id: "packed-facade-theme",
     mode: "dark",
     colorDepth: "ansi16",
-    tokens: { accent: "cyan" },
+    tokens: { accent: "cyan", surface: "black" },
+    tokenAliases: { brand: "accent" },
+    utilityAliases: { card: "col p-1 bg-surface border-brand" },
+    recipes: {
+      "app-card": {
+        base: { layout: { direction: "column", padding: 1 }, paint: { foreground: "brand" } },
+        variants: [
+          {
+            name: "focus",
+            when: { state: { focus: true } },
+            style: { paint: { emphasis: ["bold"] } },
+          },
+        ],
+      },
+    },
     glyphs: { marker: facade.glyph("◆", "+") },
   });
   const provider = facade.createThemeProvider(theme);
 
   assert.equal(Object.isFrozen(theme), true);
   assert.equal(provider.token("accent"), "accent");
+  assert.equal(provider.token("brand"), "brand");
   assert.equal(provider.glyph("marker"), "marker");
+  assert.equal(
+    provider.compile({ recipe: "app-card", utilities: "card", state: { focus: true } }).ok,
+    true,
+  );
+  const panel = ui.Panel({ style: { recipe: "app-card" }, children: "content" });
+  assert.equal(panel.props.style.recipe, "app-card");
   assert.deepEqual(provider.resolve({ ascii: true }), {
     ok: true,
     value: {
@@ -98,11 +119,22 @@ test("compiled facade entrypoint accepts a custom theme without internal imports
       colorDepth: "ansi16",
       noColor: false,
       ascii: true,
-      tokens: { accent: "cyan" },
-      tokenAliases: {},
-      utilityAliases: {},
+      tokens: { accent: "cyan", surface: "black" },
+      tokenAliases: { brand: "accent" },
+      utilityAliases: { card: "col p-1 bg-surface border-brand" },
       glyphs: { marker: { unicode: "◆", ascii: "+" } },
-      recipes: {},
+      recipes: {
+        "app-card": {
+          base: { layout: { direction: "column", padding: 1 }, paint: { foreground: "brand" } },
+          variants: [
+            {
+              name: "focus",
+              when: { state: { focus: true } },
+              style: { paint: { emphasis: ["bold"] } },
+            },
+          ],
+        },
+      },
     },
   });
 });
