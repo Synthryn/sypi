@@ -43,6 +43,10 @@ export interface TextInputCaret {
 export interface TextInputVisualMetrics {
   readonly boundaries: readonly number[];
   readonly widths: readonly number[];
+  /** Optional prefix terminal-cell offsets for O(log n) caret reveal. */
+  readonly cellOffsets?: readonly number[];
+  /** Optional cached source classification to avoid rescanning long values. */
+  readonly independentAscii?: boolean;
 }
 
 export function textInputViewport(
@@ -63,6 +67,7 @@ export function revealTextInputCaret(
   lineCount: number,
   value?: string,
   metrics?: TextInputVisualMetrics,
+  lines?: readonly TextLineRange[],
 ): TextInputViewport {
   const maxTopLine = Math.max(0, lineCount - viewport.height);
   const topLine = Math.min(
@@ -76,7 +81,7 @@ export function revealTextInputCaret(
   const leftColumn =
     value === undefined
       ? revealGraphemeColumn(viewport, caret)
-      : revealVisualColumn(viewport, caret, value, metrics);
+      : revealVisualColumn(viewport, caret, value, metrics, lines);
   return Object.freeze({ ...viewport, topLine, leftColumn });
 }
 
@@ -99,45 +104,74 @@ function revealVisualColumn(
   caret: TextInputCaret,
   value: string,
   metrics: TextInputVisualMetrics | undefined,
+  cachedLines: readonly TextLineRange[] | undefined,
 ): number {
-  if (isIndependentAscii(value)) return revealGraphemeColumn(viewport, caret);
-  const lines = lineRanges(value);
+  if (metrics?.independentAscii === true || (metrics === undefined && isIndependentAscii(value))) {
+    return revealGraphemeColumn(viewport, caret);
+  }
+  const lines = cachedLines ?? lineRanges(value);
   const line = lines[caret.line];
   if (line === undefined) return revealGraphemeColumn(viewport, caret);
-  const widths = visualLineWidths(value, line, metrics);
-  if (widths === undefined) return revealGraphemeColumn(viewport, caret);
-  const caretIndex = Math.min(caret.column, widths.length);
-  const currentIndex = Math.min(viewport.leftColumn, widths.length);
-  let caretCell = 0;
-  let currentCell = 0;
-  for (let index = 0; index < caretIndex; index += 1) {
-    caretCell += widths[index] ?? 0;
-  }
-  for (let index = 0; index < currentIndex; index += 1) {
-    currentCell += widths[index] ?? 0;
-  }
+  const visual = visualLineMetrics(value, line, metrics);
+  if (visual === undefined) return revealGraphemeColumn(viewport, caret);
+  const count = visual.endIndex - visual.startIndex;
+  const caretIndex = Math.min(caret.column, count);
+  const currentIndex = Math.min(viewport.leftColumn, count);
+  const baseCell = visual.cellOffsets[visual.startIndex] ?? visual.baseCell;
+  const caretCell = (visual.cellOffsets[visual.startIndex + caretIndex] ?? baseCell) - baseCell;
+  const currentCell = (visual.cellOffsets[visual.startIndex + currentIndex] ?? baseCell) - baseCell;
   if (caretCell < currentCell) return caret.column;
-  let startIndex = currentIndex;
-  while (caretCell - currentCell >= viewport.width && startIndex < caretIndex) {
-    currentCell += widths[startIndex] ?? 0;
-    startIndex += 1;
-  }
-  return startIndex;
+  if (caretCell - currentCell < viewport.width) return currentIndex;
+  const targetCell = baseCell + caretCell - viewport.width + 1;
+  const startIndex = lowerBoundRange(
+    visual.cellOffsets,
+    targetCell,
+    visual.startIndex,
+    visual.endIndex + 1,
+  );
+  return Math.min(count, Math.max(currentIndex, startIndex - visual.startIndex));
 }
 
-function visualLineWidths(
+interface VisualLineMetrics {
+  readonly startIndex: number;
+  readonly endIndex: number;
+  readonly cellOffsets: readonly number[];
+  readonly baseCell: number;
+}
+
+function visualLineMetrics(
   value: string,
   line: TextLineRange,
   metrics: TextInputVisualMetrics | undefined,
-): readonly number[] | undefined {
+): VisualLineMetrics | undefined {
   if (metrics === undefined || metrics.boundaries.length !== metrics.widths.length + 1) {
     const segmented = segmentUnicode({ text: value.slice(line.start, line.end) });
-    return segmented.ok ? segmented.value.clusters.map((cluster) => cluster.width) : undefined;
+    if (!segmented.ok) return undefined;
+    const offsets = Array.from<number>({ length: segmented.value.clusters.length + 1 });
+    offsets[0] = 0;
+    for (let index = 0; index < segmented.value.clusters.length; index += 1) {
+      offsets[index + 1] = (offsets[index] ?? 0) + (segmented.value.clusters[index]?.width ?? 0);
+    }
+    return {
+      startIndex: 0,
+      endIndex: segmented.value.clusters.length,
+      cellOffsets: offsets,
+      baseCell: 0,
+    };
   }
   const start = lowerBound(metrics.boundaries, line.start);
   const end = lowerBound(metrics.boundaries, line.end);
   if (start > end || end > metrics.widths.length) return undefined;
-  return metrics.widths.slice(start, end);
+  const cachedOffsets = metrics.cellOffsets;
+  if (cachedOffsets !== undefined && cachedOffsets.length === metrics.boundaries.length) {
+    return { startIndex: start, endIndex: end, cellOffsets: cachedOffsets, baseCell: 0 };
+  }
+  const offsets = Array.from<number>({ length: end - start + 1 });
+  offsets[0] = 0;
+  for (let index = start; index < end; index += 1) {
+    offsets[index - start + 1] = (offsets[index - start] ?? 0) + (metrics.widths[index] ?? 0);
+  }
+  return { startIndex: 0, endIndex: end - start, cellOffsets: offsets, baseCell: 0 };
 }
 
 function lowerBound(values: readonly number[], target: number): number {
@@ -150,6 +184,23 @@ function lowerBound(values: readonly number[], target: number): number {
     else start = middle + 1;
   }
   return start;
+}
+
+function lowerBoundRange(
+  values: readonly number[],
+  target: number,
+  start: number,
+  end: number,
+): number {
+  let first = start;
+  let last = end;
+  while (first < last) {
+    const middle = first + Math.floor((last - first) / 2);
+    const value = values[middle];
+    if (value === undefined || value >= target) last = middle;
+    else first = middle + 1;
+  }
+  return first;
 }
 
 /** Clamp an explicitly requested scroll position without moving the caret. */
