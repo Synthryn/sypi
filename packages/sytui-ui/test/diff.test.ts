@@ -240,6 +240,23 @@ describe("SyTUI Diff surface", () => {
     expect(Diff({ lines: rows, maxLines: rows.length }).children).toHaveLength(rows.length);
   });
 
+  it("uses a bounded line fallback before high-cost LCS alignment", () => {
+    const before = Array.from(
+      { length: 400 },
+      (_, index) => `before ${String(index)} ${"x".repeat(1_024)}`,
+    );
+    const after = Array.from(
+      { length: 400 },
+      (_, index) => `after ${String(index)} ${"y".repeat(1_024)}`,
+    );
+
+    const surface = Diff({ before, after, maxLines: 12, intraline: false });
+
+    expect(surface.children).toHaveLength(12);
+    expect(textOf(surface)).toContain("diff truncated");
+    expect(() => renderAt(surface, 20)).not.toThrow();
+  });
+
   it("keeps alternating wide rows line-level without allocating unbounded intraline work", () => {
     const rows = Array.from({ length: 512 }, (_, index) => wideAdversarialDiffRow(index));
     const surface = Diff({ lines: rows, maxLines: rows.length });

@@ -195,6 +195,43 @@ describe("@sytui/ui split pane", () => {
     expect(split.props.semantics).toMatchObject({ value: "20:20" });
   });
 
+  it("relaxes an infeasible minimum so the maximum remains authoritative", () => {
+    const split = SplitPane({
+      panes: paneChildren(),
+      columns: 80,
+      splitRatio: 0.9,
+      minPaneSize: 12,
+      maxPaneSize: 4,
+    });
+
+    expect(childAt(split, 0).props).toMatchObject({
+      style: { layout: { width: { kind: "cells", value: 4 } } },
+    });
+    expect(childAt(split, 2).props).toMatchObject({
+      style: { layout: { width: { kind: "cells", value: 4 } } },
+    });
+    expect(split.props.semantics).toMatchObject({ value: "4:4" });
+  });
+
+  it("caps the visible pane when the other pane is collapsed", () => {
+    const split = SplitPane({
+      panes: paneChildren(),
+      orientation: "vertical",
+      rows: 80,
+      gap: 1,
+      maxPaneSize: 20,
+      collapsed: "primary",
+    });
+
+    expect(childAt(split, 0).props).toMatchObject({
+      style: { layout: { height: { kind: "cells", value: 0 } } },
+    });
+    expect(childAt(split, 2).props).toMatchObject({
+      style: { layout: { height: { kind: "cells", value: 20 } } },
+    });
+    expect(split.props.semantics).toMatchObject({ value: "primary collapsed" });
+  });
+
   it("collapses one pane without leaving hidden focus targets", () => {
     const split = SplitPane({
       id: "workspace",

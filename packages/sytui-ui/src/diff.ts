@@ -343,6 +343,8 @@ function compareSources(
   const oldLines = sourceLines(before);
   const newLines = sourceLines(after);
   const matrix = lcsMatrix(oldLines, newLines);
+  const alignmentSimplified = matrix === null;
+  const alignment = matrix ?? [];
   const result: NormalizedDiffLine[] = [];
   let oldIndex = 0;
   let newIndex = 0;
@@ -363,8 +365,8 @@ function compareSources(
     }
     const canAdd = newIndex < newLines.length;
     const canRemove = oldIndex < oldLines.length;
-    const removeScore = canRemove ? (matrix[oldIndex + 1]?.[newIndex] ?? 0) : -1;
-    const addScore = canAdd ? (matrix[oldIndex]?.[newIndex + 1] ?? 0) : -1;
+    const removeScore = canRemove ? (alignment[oldIndex + 1]?.[newIndex] ?? 0) : -1;
+    const addScore = canAdd ? (alignment[oldIndex]?.[newIndex + 1] ?? 0) : -1;
     if (canRemove && (!canAdd || removeScore >= addScore)) {
       result.push({
         id: result.length,
@@ -384,20 +386,27 @@ function compareSources(
     }
     if (result.length >= MAX_DIFF_LINES - 1) break;
   }
-  if (oldLines.length > MAX_DIFF_COMPARISON_LINES || newLines.length > MAX_DIFF_COMPARISON_LINES) {
+  if (
+    alignmentSimplified ||
+    oldLines.length > MAX_DIFF_COMPARISON_LINES ||
+    newLines.length > MAX_DIFF_COMPARISON_LINES
+  ) {
     result.push(truncationRow(result.length));
   }
   return withIntralineSpans(result, intraline);
 }
 
 const MAX_DIFF_COMPARISON_LINES = 512;
+const MAX_DIFF_LCS_CELLS = 1_024;
 
 function lcsMatrix(
   oldLines: readonly string[],
   newLines: readonly string[],
-): readonly (readonly number[])[] {
+): readonly (readonly number[])[] | null {
   const rows = Math.min(oldLines.length, MAX_DIFF_COMPARISON_LINES);
   const columns = Math.min(newLines.length, MAX_DIFF_COMPARISON_LINES);
+  const cells = rows * columns;
+  if (cells > MAX_DIFF_LCS_CELLS) return null;
   const matrix: number[][] = Array.from({ length: rows + 1 }, () =>
     Array<number>(columns + 1).fill(0),
   );

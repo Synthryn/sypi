@@ -129,19 +129,7 @@ export class KeyboardRouter {
       this.#composite.clearPending();
     }
     const pending = this.#composite?.pending ?? [];
-    const eligibilitySequences =
-      this.#composite !== null && normalized.length === 1 && pending.length > 0
-        ? [normalized, [...pending, normalized[0]]]
-        : [normalized];
-    const eligibility = this.#commands.resolveEligibleKeyboardCommandIds(
-      context,
-      eligibilitySequences,
-      // Prefix eligibility only applies while a single stroke is being
-      // routed through the composite state machine. An atomic multi-stroke
-      // input must match its complete route; considering longer prefixes here
-      // can evaluate an unrelated command predicate and poison dispatch.
-      this.prefixRoutingEnabled(normalized.length),
-    );
+    const eligibility = this.resolveEligibility(context, normalized, pending);
     if (!eligibility.ok) return eligibility;
     const eligibleCommandIds = eligibility.value;
     let commandSequence = normalized;
@@ -206,6 +194,40 @@ export class KeyboardRouter {
         event: event.value,
         handled: true,
       }),
+    );
+  }
+
+  private resolveEligibility(
+    context: CommandContext,
+    normalized: readonly KeyStroke[],
+    pending: readonly KeyStroke[],
+  ): InteractionResult<readonly string[]> {
+    const hasPendingStroke = this.#composite !== null && normalized.length === 1;
+    if (hasPendingStroke && pending.length > 0) {
+      const stroke = normalized[0];
+      if (stroke === undefined) return success(Object.freeze([]));
+
+      // Prefer the pending sequence as a whole. A standalone retry route is
+      // only relevant after the pending route has no eligible command; this
+      // prevents a predicate for an unrelated retry key from poisoning a
+      // valid multi-stroke command.
+      const pendingResult = this.#commands.resolveEligibleKeyboardCommandIds(
+        context,
+        [[...pending, stroke]],
+        true,
+      );
+      if (!pendingResult.ok || pendingResult.value.length > 0) return pendingResult;
+      return this.#commands.resolveEligibleKeyboardCommandIds(context, [normalized], true);
+    }
+
+    // Prefix eligibility only applies while a single stroke is being routed
+    // through the composite state machine. An atomic multi-stroke input must
+    // match its complete route; considering longer prefixes here can evaluate
+    // an unrelated command predicate and poison dispatch.
+    return this.#commands.resolveEligibleKeyboardCommandIds(
+      context,
+      [normalized],
+      this.prefixRoutingEnabled(normalized.length),
     );
   }
 

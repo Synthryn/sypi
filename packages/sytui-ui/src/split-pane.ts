@@ -56,7 +56,9 @@ export interface SplitPaneProps extends UICommonProps {
   /**
    * Maximum width/height of either pane while the divider is resized. When
    * the available axis is wider than two maxima, panes stay leading-aligned
-   * and the unused trailing space is intentional.
+   * and the unused trailing space is intentional. If this is smaller than
+   * `minPaneSize`, the maximum wins and the minimum is relaxed so both panes
+   * remain within the advertised maximum.
    */
   readonly maxPaneSize?: number;
   /** Collapse one pane while keeping its divider and restore action reachable. */
@@ -296,10 +298,9 @@ function paneDimensions(
   if (compact) return { primary: 0, secondary: 0, divider: 1 };
   const available = Math.max(2, dimension - 1 - spacing * 2);
   const boundedMinimum = Math.min(minimum, Math.floor(available / 2));
-  const paneMaximum = Math.max(
-    boundedMinimum,
-    Math.min(available - boundedMinimum, maximum ?? available - boundedMinimum),
-  );
+  const paneMinimum = maximum === undefined ? boundedMinimum : Math.min(boundedMinimum, maximum);
+  const paneMaximum =
+    maximum === undefined ? available - paneMinimum : Math.min(available - paneMinimum, maximum);
   if (collapsed === "primary") {
     return { primary: 0, secondary: maximum === undefined ? available : paneMaximum, divider: 1 };
   }
@@ -311,8 +312,8 @@ function paneDimensions(
   // against the usable pair width keeps both panes within their bounds while
   // preserving the requested split whenever the available axis permits it.
   const pairAvailable = Math.min(available, paneMaximum * 2);
-  const primaryMinimum = Math.max(boundedMinimum, pairAvailable - paneMaximum);
-  const primaryMaximum = Math.min(paneMaximum, pairAvailable - boundedMinimum);
+  const primaryMinimum = Math.max(paneMinimum, pairAvailable - paneMaximum);
+  const primaryMaximum = Math.min(paneMaximum, pairAvailable - paneMinimum);
   const primary = Math.min(
     primaryMaximum,
     Math.max(primaryMinimum, Math.round(pairAvailable * ratio)),

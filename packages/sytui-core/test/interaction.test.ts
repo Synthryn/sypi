@@ -1279,6 +1279,49 @@ describe("SyTUI interaction kernel", () => {
     });
   });
 
+  it("does not evaluate standalone retry predicates while a pending route resolves", () => {
+    const registry = new CommandRegistry();
+    const dispatcher = new EventDispatcher();
+    let unrelatedCalls = 0;
+    expect(
+      registry.register({
+        id: "palette.open",
+        title: "open palette",
+        source: "application",
+        contextPredicate: () => true,
+        keyboardRoutes: [{ keys: [stroke("k", ["control"]), stroke("p")] }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      registry.register({
+        id: "standalone.p",
+        title: "standalone p",
+        source: "application",
+        contextPredicate: () => {
+          unrelatedCalls += 1;
+          throw new Error("standalone retry must not run");
+        },
+        keyboardRoutes: [{ keys: [stroke("p")] }],
+      }).ok,
+    ).toBe(true);
+    const composites = new CompositeKeyRouter({ allowOverlapping: true, now: () => 0 });
+    const router = new KeyboardRouter(registry, dispatcher, composites);
+    const keyboardContext = { ...context, focusedNodeId: null };
+
+    expect(
+      router.dispatch({ kind: "keyboard", sequence: [stroke("k", ["control"])] }, keyboardContext),
+    ).toMatchObject({ ok: true, value: { handled: true, command: null } });
+    expect(composites.pending).toEqual([{ key: "k", modifiers: ["control"] }]);
+
+    expect(
+      router.dispatch({ kind: "keyboard", sequence: [stroke("p")] }, keyboardContext),
+    ).toMatchObject({
+      ok: true,
+      value: { handled: true, command: { commandId: "palette.open" } },
+    });
+    expect(unrelatedCalls).toBe(0);
+  });
+
   it("does not let an unrelated throwing predicate poison keyboard input", () => {
     const registry = new CommandRegistry();
     expect(
