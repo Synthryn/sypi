@@ -51,11 +51,11 @@ export function lineRanges(value: string): readonly TextLineRange[] {
   for (let index = 0; index < value.length; index += 1) {
     const breakLength = inputLineBreakLength(value, index);
     if (breakLength === 0) continue;
-    lines.push({ start, end: index });
+    lines.push(Object.freeze({ start, end: index }));
     index += breakLength - 1;
     start = index + 1;
   }
-  lines.push({ start, end: value.length });
+  lines.push(Object.freeze({ start, end: value.length }));
   return Object.freeze(lines);
 }
 

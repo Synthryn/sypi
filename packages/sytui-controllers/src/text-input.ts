@@ -93,6 +93,7 @@ interface TextHistory {
   readonly value: string;
   readonly cursor: number;
   readonly anchor: number;
+  readonly focused: boolean;
 }
 
 export const MAX_TEXT_INPUT_HISTORY = 512;
@@ -101,6 +102,7 @@ interface ActiveComposition extends TextInputComposition {
   readonly baseValue: string;
   readonly baseCursor: number;
   readonly baseAnchor: number;
+  readonly baseFocused: boolean;
 }
 
 export class TextInputController extends ControllerBase<TextInputSnapshot> {
@@ -584,6 +586,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
         baseValue: value,
         baseCursor: cursor,
         baseAnchor: this.#anchor,
+        baseFocused: this.snapshot.focused,
         start: selectionStart,
         end: selectionEnd,
         text: "",
@@ -632,7 +635,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
           active.baseValue,
           active.baseCursor,
           active.baseAnchor,
-          this.snapshot.focused,
+          active.baseFocused,
           boundaries,
           null,
         ),
@@ -644,6 +647,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
         value: active.baseValue,
         cursor: active.baseCursor,
         anchor: active.baseAnchor,
+        focused: active.baseFocused,
       });
     }
     this.#composition = null;
@@ -703,22 +707,23 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     const previous = this.#undoStack.pop();
     if (previous === undefined) return success(this.snapshot);
     this.#redoStack.push(this.historyState());
-    this.#anchor = previous.anchor;
-    this.#preferredColumn = undefined;
-    const boundaries = this.boundariesFor(previous.value);
-    return this.commitState(
-      this.textState(previous.value, previous.cursor, previous.anchor, true, boundaries),
-    );
+    return this.restoreHistory(previous);
   }
 
   private redo(): ControllerResult<TextInputSnapshot> {
     const next = this.#redoStack.pop();
     if (next === undefined) return success(this.snapshot);
     this.#undoStack.push(this.historyState());
-    this.#anchor = next.anchor;
+    return this.restoreHistory(next);
+  }
+
+  private restoreHistory(state: TextHistory): ControllerResult<TextInputSnapshot> {
+    this.#anchor = state.anchor;
     this.#preferredColumn = undefined;
-    const boundaries = this.boundariesFor(next.value);
-    return this.commitState(this.textState(next.value, next.cursor, next.anchor, true, boundaries));
+    const boundaries = this.boundariesFor(state.value);
+    return this.commitState(
+      this.textState(state.value, state.cursor, state.anchor, state.focused, boundaries),
+    );
   }
 
   private pushUndo(state = this.historyState()): void {
@@ -732,6 +737,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
       value: this.snapshot.value,
       cursor: this.snapshot.cursor,
       anchor: this.#anchor,
+      focused: this.snapshot.focused,
     };
   }
 
