@@ -290,6 +290,10 @@ export class ComponentTestRenderer<State = unknown> {
     return this.interaction().dispatchText(text);
   }
 
+  async dispatchFill(text: string): Promise<ComponentTestResult<InputInteractionReceipt>> {
+    return this.interaction().dispatchFill(text);
+  }
+
   async dispatchPointer(
     input: ComponentTestPointerInput,
   ): Promise<ComponentTestResult<InputInteractionReceipt>> {
@@ -528,3 +532,4 @@ export const renderTestComponent = renderComponent;
 export const testRender = renderComponent;
 export const render = renderComponent;
 export { createUserEvent, userEvent };
+export { getByRole, getByText, queryByRole, queryByText } from "./component-renderer-screen.ts";

@@ -122,6 +122,10 @@ export interface ComponentTestUserEvent {
       | string
       | Readonly<{ readonly key: string; readonly modifiers?: readonly InputModifier[] }>,
   ): Promise<ComponentTestResult<InputInteractionReceipt>>;
+  /** Send a bounded text input event through the focused application route. */
+  type(text: string): Promise<ComponentTestResult<InputInteractionReceipt>>;
+  /** Replace the focused bound text input value through its user-edit route. */
+  fill(text: string): Promise<ComponentTestResult<InputInteractionReceipt>>;
   paste(text: string): Promise<ComponentTestResult<InputInteractionReceipt>>;
   text(text: string): Promise<ComponentTestResult<InputInteractionReceipt>>;
   pointer(input: ComponentTestPointerInput): Promise<ComponentTestResult<InputInteractionReceipt>>;
@@ -181,9 +185,17 @@ export interface ComponentTestScreen {
   /** Current visible text projection, without trailing blank rows or columns. */
   readonly text: string;
   captureText(): string;
+  getByText(
+    text: ComponentTestTextMatcher,
+    options?: ComponentTestTextQueryOptions,
+  ): ComponentTestScreenMatch;
   queryByText(
     text: ComponentTestTextMatcher,
     options?: ComponentTestTextQueryOptions,
+  ): ComponentTestScreenMatch | null;
+  queryByRole(
+    role: AccessibilityNode["role"],
+    options?: ComponentTestRoleQueryOptions,
   ): ComponentTestScreenMatch | null;
   getByRole(
     role: AccessibilityNode["role"],

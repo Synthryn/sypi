@@ -33,7 +33,12 @@ import {
   success,
   ComponentTestRendererException,
 } from "./component-renderer-errors.ts";
-import { inputControllerKey, parseKeyInput, pointerInput } from "./component-renderer-input.ts";
+import {
+  checkedTextInput,
+  inputControllerKey,
+  parseKeyInput,
+  pointerInput,
+} from "./component-renderer-input.ts";
 import { checkedViewport, isNodeId, isViewport } from "./component-renderer-options.ts";
 
 export interface ComponentTestInteractionCallbacks {
@@ -127,21 +132,94 @@ export class ComponentTestInteraction {
   }
 
   async dispatchPaste(text: string): Promise<ComponentTestResult<InputInteractionReceipt>> {
-    if (typeof text !== "string") {
-      return failure(
-        inputError("user.paste", ["text"], [typeof text], "paste a bounded string value"),
-      );
-    }
-    return this.dispatch({ type: "paste", text, routeGeneration: this.#callbacks.routeGeneration });
+    const checked = checkedTextInput(text, "user.paste");
+    if (!checked.ok) return checked;
+    return this.dispatch({
+      type: "paste",
+      text: checked.value,
+      routeGeneration: this.#callbacks.routeGeneration,
+    });
   }
 
   async dispatchText(text: string): Promise<ComponentTestResult<InputInteractionReceipt>> {
-    if (typeof text !== "string") {
+    const checked = checkedTextInput(text, "user.text");
+    if (!checked.ok) return checked;
+    return this.dispatch({
+      type: "text",
+      text: checked.value,
+      routeGeneration: this.#callbacks.routeGeneration,
+    });
+  }
+
+  async dispatchFill(text: string): Promise<ComponentTestResult<InputInteractionReceipt>> {
+    const active = this.#callbacks.requireActive("user.fill");
+    if (!active.ok) return active;
+    const checked = checkedTextInput(text, "user.fill");
+    if (!checked.ok) return checked;
+    const binding = this.#focusedInputBinding();
+    if (binding === undefined) {
       return failure(
-        inputError("user.text", ["text"], [typeof text], "send a bounded string value"),
+        inputError(
+          "user.fill",
+          ["a focused text input binding"],
+          ["none"],
+          "focus a bound text input before filling it",
+        ),
       );
     }
-    return this.dispatch({ type: "text", text, routeGeneration: this.#callbacks.routeGeneration });
+    const snapshot = binding.controller.snapshot;
+    if (checked.value.length > snapshot.maxLength) {
+      return failure(
+        inputError(
+          "user.fill",
+          [`text no longer than ${snapshot.maxLength} characters`],
+          [`${checked.value.length} characters`],
+          "send text within the focused input maximum",
+        ),
+      );
+    }
+    const selected = await this.dispatchKey({ key: "a", modifiers: ["meta"] });
+    if (!selected.ok) return selected;
+    const selectedSnapshot = binding.controller.snapshot;
+    if (
+      !selected.value.handled ||
+      selectedSnapshot.selectionStart !== 0 ||
+      selectedSnapshot.selectionEnd !== snapshot.value.length
+    ) {
+      return failure(
+        inputError(
+          "user.fill",
+          ["a focused text input accepting select-all"],
+          ["select-all was not applied"],
+          "focus a bound text input that supports select-all",
+        ),
+      );
+    }
+    const cleared = await this.dispatchKey("Backspace");
+    if (!cleared.ok) return cleared;
+    if (!cleared.value.handled || binding.controller.snapshot.value.length !== 0) {
+      return failure(
+        inputError(
+          "user.fill",
+          ["a focused text input accepting deletion"],
+          ["the current value was not cleared"],
+          "focus a bound text input that supports deletion",
+        ),
+      );
+    }
+    const inserted = await this.dispatchText(checked.value);
+    if (!inserted.ok) return inserted;
+    if (binding.controller.snapshot.value !== checked.value) {
+      return failure(
+        inputError(
+          "user.fill",
+          ["the requested text in the focused input"],
+          [`${binding.controller.snapshot.value.length} characters`],
+          "use a focused text input that accepts text events",
+        ),
+      );
+    }
+    return inserted;
   }
 
   async dispatchPointer(

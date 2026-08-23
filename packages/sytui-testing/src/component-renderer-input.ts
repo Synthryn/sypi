@@ -4,6 +4,35 @@ import type { TextInputController } from "@sytui/controllers";
 import type { ComponentTestPointerInput, ComponentTestResult } from "./component-renderer-types.ts";
 import { failure, inputError, success } from "./component-renderer-errors.ts";
 
+export const MAX_COMPONENT_TEST_TEXT_LENGTH = 65_536;
+
+export function checkedTextInput(value: unknown, operation: string): ComponentTestResult<string> {
+  if (typeof value !== "string") {
+    return failure(inputError(operation, ["text"], [typeof value], "send a bounded string value"));
+  }
+  if (value.length > MAX_COMPONENT_TEST_TEXT_LENGTH) {
+    return failure(
+      inputError(
+        operation,
+        [`text no longer than ${MAX_COMPONENT_TEST_TEXT_LENGTH} characters`],
+        [`${value.length} characters`],
+        "send a shorter text value",
+      ),
+    );
+  }
+  if (!isWellFormedUtf16(value)) {
+    return failure(
+      inputError(
+        operation,
+        ["well-formed UTF-16 text"],
+        ["malformed UTF-16"],
+        "send text without unpaired surrogate code units",
+      ),
+    );
+  }
+  return success(value);
+}
+
 export function pointerInput(
   input: ComponentTestPointerInput,
 ): ComponentTestResult<InputMouseEvent> {

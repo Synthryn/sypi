@@ -30,6 +30,38 @@ function handled(result: ComponentTestResult<InputInteractionReceipt>): boolean 
 }
 
 describe("component test editor keyboard bridge", () => {
+  it("types through the text route and fills through bounded edit commands", async () => {
+    const controller = new TextInputController({ value: "draft" });
+    const renderer = renderComponent(() => Input({ id: 4n, controller }), {
+      focusedNodeId: 4n,
+      inputBindings: [{ controller, nodeId: 4n }],
+    });
+
+    expect((await renderer.user.type("!")).ok).toBe(true);
+    expect(controller.snapshot.value).toBe("draft!");
+    expect(await renderer.user.fill("replacement")).toMatchObject({ ok: true });
+    expect(controller.snapshot.value).toBe("replacement");
+    expect(renderer.dispose().ok).toBe(true);
+  });
+
+  it("rejects fill without a focused text input and does not expose the value", async () => {
+    const renderer = renderComponent(() =>
+      Input({ id: 5n, controller: new TextInputController() }),
+    );
+    const result = await renderer.user.fill("private draft");
+
+    expect(result).toMatchObject({
+      error: {
+        operation: "user.fill",
+        received: ["none"],
+        redacted: true,
+      },
+      ok: false,
+    });
+    expect(JSON.stringify(result)).not.toContain("private draft");
+    expect(renderer.dispose().ok).toBe(true);
+  });
+
   it("matches controller word, vertical, selection, and history shortcuts", async () => {
     const controller = new TextInputController({ value: "one, two\nthree" });
     const renderer = renderComponent(() => Input({ id: 1n, controller, multiline: true }), {

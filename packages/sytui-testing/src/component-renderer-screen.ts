@@ -17,8 +17,12 @@ export function createScreen(renderer: ComponentTestRenderer): ComponentTestScre
       return captureFrameText(renderer.frame);
     },
     captureText: () => captureFrameText(renderer.frame),
+    getByText: (text: ComponentTestTextMatcher, options?: ComponentTestTextQueryOptions) =>
+      getByText(renderer, text, options),
     queryByText: (text: ComponentTestTextMatcher, options?: ComponentTestTextQueryOptions) =>
       queryByText(renderer, text, options),
+    queryByRole: (role: AccessibilityNode["role"], options?: ComponentTestRoleQueryOptions) =>
+      queryByRole(renderer, role, options),
     getByRole: (role: AccessibilityNode["role"], options?: ComponentTestRoleQueryOptions) =>
       getByRole(renderer, role, options),
     waitFor<Value>(
@@ -31,6 +35,16 @@ export function createScreen(renderer: ComponentTestRenderer): ComponentTestScre
       waitForText(renderer, text, options),
   };
   return Object.freeze(screen);
+}
+
+export function getByText(
+  renderer: ComponentTestRenderer,
+  text: ComponentTestTextMatcher,
+  options: ComponentTestTextQueryOptions = {},
+): ComponentTestScreenMatch {
+  const match = queryByText(renderer, text, options);
+  if (match !== null) return match;
+  throw new Error(`screen: text ${matcherDescription(text)} not found`);
 }
 
 async function waitFor<Value>(
@@ -127,6 +141,18 @@ export function getByRole(
   role: AccessibilityNode["role"],
   options: ComponentTestRoleQueryOptions = {},
 ): ComponentTestScreenMatch {
+  const match = queryByRole(renderer, role, options);
+  if (match !== null) return match;
+  throw new Error(
+    `screen: no ${role}${roleNameDescription(options.name)} accessibility node found`,
+  );
+}
+
+export function queryByRole(
+  renderer: ComponentTestRenderer,
+  role: AccessibilityNode["role"],
+  options: ComponentTestRoleQueryOptions = {},
+): ComponentTestScreenMatch | null {
   const matcher = options.name === undefined ? null : textMatcher(options.name);
   const projections = new Map<string, string>(
     renderer.accessibility.textualProjection.map((projection) => [
@@ -137,17 +163,19 @@ export function getByRole(
   const matches = renderer.accessibility.nodes.filter(
     (node) => node.role === role && (matcher === null || matchesText(node.name, matcher, true)),
   );
-  if (matches.length === 0) {
-    const name = options.name === undefined ? "" : ` named ${matcherDescription(options.name)}`;
-    throw new Error(`screen: no ${role}${name} accessibility node found`);
-  }
+  if (matches.length === 0) return null;
   if (matches.length > 1) {
-    const name = options.name === undefined ? "" : ` named ${matcherDescription(options.name)}`;
-    throw new Error(`screen: ${matches.length} ${role}${name} accessibility nodes found`);
+    throw new Error(
+      `screen: ${matches.length} ${role}${roleNameDescription(options.name)} accessibility nodes found`,
+    );
   }
   const node = matches[0];
-  if (node === undefined) throw new Error("screen: role query lost its accessibility node");
+  if (node === undefined) return null;
   return screenMatch(node, projections.get(node.id) ?? node.name);
+}
+
+function roleNameDescription(name: ComponentTestTextMatcher | undefined): string {
+  return name === undefined ? "" : ` named ${matcherDescription(name)}`;
 }
 
 export function matcherDescription(value: ComponentTestTextMatcher): string {

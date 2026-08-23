@@ -272,11 +272,21 @@ describe("component test renderer", () => {
       role: "button",
       text: "Activate",
     });
+    expect(renderer.screen.getByText("Activate")).toMatchObject({ nodeId: "1", role: "button" });
     expect(renderer.screen.getByRole("button", { name: "Activate" })).toMatchObject({
       nodeId: "1",
       role: "button",
     });
+    expect(renderer.screen.queryByRole("button", { name: "Activate" })).toMatchObject({
+      nodeId: "1",
+      role: "button",
+    });
+    expect(renderer.screen.queryByRole("button", { name: "missing" })).toBeNull();
     expect(renderer.screen.queryByText("missing")).toBeNull();
+    expect(() => renderer.screen.getByText("missing")).toThrow('screen: text "missing" not found');
+    expect(() => renderer.screen.getByRole("button", { name: "missing" })).toThrow(
+      'screen: no button named "missing" accessibility node found',
+    );
 
     expect(renderer.dispose().ok).toBe(true);
   });

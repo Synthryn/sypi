@@ -12,12 +12,14 @@ export function createUserEvent(renderer: ComponentTestRenderer): ComponentTestU
   const events: ComponentTestUserEvent = {
     click: (column: number, row: number, options) => renderer.dispatchClick(column, row, options),
     clickTarget: (target, options) => clickTarget(renderer, target, options),
+    fill: (text) => renderer.dispatchFill(text),
     flush: () => renderer.flush(),
     idle: () => renderer.idle(),
     keyboard: (input) => renderer.dispatchKey(input),
     paste: (text) => renderer.dispatchPaste(text),
     pointer: (input) => renderer.dispatchPointer(input),
     resize: (input, rows) => renderer.dispatchResize(input, rows),
+    type: (text) => renderer.dispatchText(text),
     text: (text) => renderer.dispatchText(text),
   };
   return Object.freeze(events);
