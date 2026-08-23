@@ -38,8 +38,27 @@ const NAMED_PERFORMANCE_SOURCE_ROOTS = [
   "packages/sytui-testing/src",
 ] as const;
 const NAMED_PERFORMANCE_ARTIFACT_INPUTS = [
+  "package.json",
   "package-lock.json",
+  "tsconfig.base.json",
+  "tsconfig.sytui.json",
+  "scripts/sytui/build-packages.mjs",
   "packages/sytui-testing/package.json",
+  "packages/sytui-testing/tsconfig.build.json",
+  "packages/sytui/package.json",
+  "packages/sytui/tsconfig.build.json",
+  "packages/sytui-spec/package.json",
+  "packages/sytui-spec/tsconfig.build.json",
+  "packages/sytui-core/package.json",
+  "packages/sytui-core/tsconfig.build.json",
+  "packages/sytui-controllers/package.json",
+  "packages/sytui-controllers/tsconfig.build.json",
+  "packages/sytui-host-node/package.json",
+  "packages/sytui-host-node/tsconfig.build.json",
+  "packages/sytui-jsx/package.json",
+  "packages/sytui-jsx/tsconfig.build.json",
+  "packages/sytui-ui/package.json",
+  "packages/sytui-ui/tsconfig.build.json",
   "scripts/sytui/p4-04-performance.mjs",
 ] as const;
 
@@ -146,6 +165,9 @@ describe("named TypeScript performance measurements", () => {
       "packages/sytui-ui/src/components.ts",
       "packages/sytui/src/index.ts",
       "packages/sytui-testing/src/performance-budgets.ts",
+      "tsconfig.base.json",
+      "packages/sytui-core/tsconfig.build.json",
+      "packages/sytui-ui/package.json",
     ] as const;
 
     try {

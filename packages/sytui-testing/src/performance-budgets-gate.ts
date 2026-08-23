@@ -49,9 +49,29 @@ export const NAMED_PERFORMANCE_REQUIRED_METRICS_BY_WORKLOAD: Readonly<
   "partial-writer": Object.freeze(["queuePeak"] as const),
 });
 
+/** Bind evidence to emitted build inputs as well as measured source bytes. */
 const NAMED_PERFORMANCE_ARTIFACT_INPUTS = Object.freeze([
+  "package.json",
   "package-lock.json",
+  "tsconfig.base.json",
+  "tsconfig.sytui.json",
+  "scripts/sytui/build-packages.mjs",
   "packages/sytui-testing/package.json",
+  "packages/sytui-testing/tsconfig.build.json",
+  "packages/sytui/package.json",
+  "packages/sytui/tsconfig.build.json",
+  "packages/sytui-spec/package.json",
+  "packages/sytui-spec/tsconfig.build.json",
+  "packages/sytui-core/package.json",
+  "packages/sytui-core/tsconfig.build.json",
+  "packages/sytui-controllers/package.json",
+  "packages/sytui-controllers/tsconfig.build.json",
+  "packages/sytui-host-node/package.json",
+  "packages/sytui-host-node/tsconfig.build.json",
+  "packages/sytui-jsx/package.json",
+  "packages/sytui-jsx/tsconfig.build.json",
+  "packages/sytui-ui/package.json",
+  "packages/sytui-ui/tsconfig.build.json",
   "scripts/sytui/p4-04-performance.mjs",
 ] as const);
 
