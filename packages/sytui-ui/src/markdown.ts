@@ -54,7 +54,6 @@ const joinedMarkdownChunks = new WeakMap<readonly string[], JoinedChunkCache>();
 interface JoinedChunkCache extends BoundedSource {
   readonly length: number;
   readonly source: readonly string[];
-  readonly chunks: readonly string[];
 }
 
 export interface MarkdownProps extends UICommonProps {
@@ -457,7 +456,6 @@ function joinChunksFromStart(chunks: readonly string[]): BoundedSource {
     ...result,
     length: chunks.length,
     source: chunks,
-    chunks: Object.freeze(chunks.slice()),
   });
   return result;
 }
@@ -465,12 +463,31 @@ function joinChunksFromStart(chunks: readonly string[]): BoundedSource {
 function canReuseJoinedChunks(chunks: readonly string[], cached: JoinedChunkCache): boolean {
   if (chunks.length < cached.length) return false;
   // A caller that preserves the array identity opts into the documented
-  // append-only stream contract. Recreated arrays are fully checked below.
-  if (chunks === cached.source && chunks.length > cached.length) return true;
-  for (let index = 0; index < cached.length; index += 1) {
-    if (chunks[index] !== cached.chunks[index]) return false;
+  // append-only stream contract. The retained source is bounded, but the
+  // caller-owned chunk list can contain an unbounded discarded tail; do not
+  // retain a second copy of that list just to validate a later revision.
+  if (chunks !== cached.source) return false;
+  if (chunks.length > cached.length) return true;
+  return joinedChunksMatch(chunks, cached);
+}
+
+function joinedChunksMatch(chunks: readonly string[], cached: JoinedChunkCache): boolean {
+  let sourceOffset = 0;
+  let totalLength = 0;
+  for (const chunk of chunks) {
+    if (typeof chunk !== "string") throw new TypeError("markdown chunk must be a string");
+    totalLength += chunk.length;
+    if (sourceOffset >= cached.value.length) continue;
+    const available = Math.min(chunk.length, cached.value.length - sourceOffset);
+    if (chunk.slice(0, available) !== cached.value.slice(sourceOffset, sourceOffset + available)) {
+      return false;
+    }
+    sourceOffset += available;
   }
-  return true;
+  return (
+    sourceOffset === cached.value.length &&
+    totalLength === cached.value.length + cached.truncatedCharacters
+  );
 }
 
 function appendJoinedChunks(chunks: readonly string[], cached: JoinedChunkCache): BoundedSource {
@@ -494,12 +511,10 @@ function appendJoinedChunks(chunks: readonly string[], cached: JoinedChunkCache)
     truncatedCharacters,
     value,
   };
-  const retainedChunks = chunks === cached.source ? cached.chunks : Object.freeze(chunks.slice());
   joinedMarkdownChunks.set(chunks, {
     ...result,
     length: chunks.length,
     source: chunks,
-    chunks: retainedChunks,
   });
   return result;
 }

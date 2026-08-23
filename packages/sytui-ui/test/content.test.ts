@@ -302,7 +302,7 @@ describe("SyTUI content surfaces", () => {
 
     Markdown({ chunks });
     const initialReads = counted.reads();
-    expect(initialReads).toBeGreaterThanOrEqual(9_000);
+    expect(initialReads).toBe(9_000);
     for (let revision = 0; revision < 64; revision += 1) {
       chunks.push("x");
       const before = counted.reads();
@@ -348,6 +348,19 @@ describe("SyTUI content surfaces", () => {
     expect(controller.snapshot.metrics.resets).toBe(1);
     expect(controller.snapshot.source).toBe(`${"x".repeat(4_500)}y${"x".repeat(4_499)}z`);
     expect(textOf(surface)).toContain("y");
+  });
+
+  it("replaces a recreated chunk list after a mutation beyond legacy samples", () => {
+    const controller = new MarkdownController();
+    const first = Array.from({ length: 16_384 }, () => "x");
+    controller.setChunks(first);
+
+    const changed = [...first, "z"];
+    changed[8_193] = "y";
+    controller.setChunks(changed);
+
+    expect(controller.snapshot.metrics.resets).toBe(1);
+    expect(controller.snapshot.source).toBe(`${"x".repeat(8_193)}y${"x".repeat(8_190)}z`);
   });
 
   it("revalidates a previously seen chunk list after another input advances", () => {
