@@ -10,6 +10,7 @@ export type StyleStateInteraction = Pick<SceneRenderInteraction, "parents" | "ta
 /** Inputs that describe the committed interaction state for one frame. */
 export interface StyleStateSnapshotInput {
   readonly interaction: StyleStateInteraction;
+  readonly disabledNodeIds?: readonly (bigint | string)[];
   readonly focusedNodeId?: bigint | string | null;
   readonly selectedNodeIds?: readonly (bigint | string)[];
   readonly activeNodeIds?: readonly (bigint | string)[];
@@ -70,8 +71,14 @@ export function createStyleStateSnapshot(input: StyleStateSnapshotInput): StyleS
     "selected node ID",
   );
   const activeNodeIds = committedNodeIds(input.activeNodeIds ?? [], targets, "active node ID");
+  const disabledNodeIds = committedNodeIds(
+    input.disabledNodeIds ?? [],
+    targets,
+    "disabled node ID",
+  );
   const selected = new Set<string>(selectedNodeIds.map((id) => id.toString(10)));
   const active = new Set<string>(activeNodeIds.map((id) => id.toString(10)));
+  const disabledNodeKeys = new Set<string>(disabledNodeIds.map((id) => id.toString(10)));
   const focusWithin = new Set<string>();
   if (focusedNodeId !== null) {
     let current: string | null = focusedNodeKey;
@@ -88,7 +95,7 @@ export function createStyleStateSnapshot(input: StyleStateSnapshotInput): StyleS
     [...targets].map(([id, disabled]) => {
       const state: StyleState = Object.freeze({
         active: active.has(id),
-        disabled,
+        disabled: disabled || disabledNodeKeys.has(id),
         focus: id === focusedNodeKey,
         focusWithin: focusWithin.has(id),
         selected: selected.has(id),

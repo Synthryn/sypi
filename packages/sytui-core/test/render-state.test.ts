@@ -43,6 +43,7 @@ describe("style state snapshots", () => {
   it("projects committed focus, focus-within, selection, active, and disabled state", () => {
     const snapshot = createStyleStateSnapshot({
       activeNodeIds: [2n],
+      disabledNodeIds: [2n],
       focusedNodeId: 2n,
       interaction,
       selectedNodeIds: [3n],
@@ -53,7 +54,7 @@ describe("style state snapshots", () => {
     expect(snapshot.activeNodeIds).toEqual([2n]);
     expect(snapshot.states).toEqual({
       "1": { active: false, disabled: false, focus: false, focusWithin: true, selected: false },
-      "2": { active: true, disabled: false, focus: true, focusWithin: true, selected: false },
+      "2": { active: true, disabled: true, focus: true, focusWithin: true, selected: false },
       "3": { active: false, disabled: true, focus: false, focusWithin: false, selected: true },
     });
     expect(styleStateForNode(snapshot, "2")).toEqual(snapshot.states["2"]);
@@ -62,6 +63,9 @@ describe("style state snapshots", () => {
   it("rejects state that names a node outside the committed target set", () => {
     expect(() => createStyleStateSnapshot({ focusedNodeId: 99n, interaction })).toThrow(
       "focused node ID 99 is not in committed interaction targets",
+    );
+    expect(() => createStyleStateSnapshot({ disabledNodeIds: [99n], interaction })).toThrow(
+      "disabled node ID 99 is not in committed interaction targets",
     );
   });
 });

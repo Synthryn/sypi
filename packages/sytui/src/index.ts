@@ -623,28 +623,43 @@ function committedStyleState(
   const focusedNodeId = context.interaction.focusedNodeId;
   const committedFocus =
     focusedNodeId !== null && targetIds.has(focusedNodeId.toString(10)) ? focusedNodeId : null;
-  const selectedNodeIds = selectedStyleNodeIds(artifacts, targetIds);
+  const semanticState = committedSemanticState(artifacts, targetIds);
   const activeNodeIds = activeStyleNodeIds(context.events, targetIds);
   return createStyleStateSnapshot({
     activeNodeIds,
+    disabledNodeIds: semanticState.disabledNodeIds,
     focusedNodeId: committedFocus,
     interaction: artifacts,
-    selectedNodeIds,
+    selectedNodeIds: semanticState.selectedNodeIds,
   });
 }
 
-function selectedStyleNodeIds(
+function committedSemanticState(
   artifacts: InputInteractionArtifactSnapshot,
   targetIds: ReadonlySet<string>,
-): readonly bigint[] {
+): {
+  readonly disabledNodeIds: readonly bigint[];
+  readonly selectedNodeIds: readonly bigint[];
+} {
+  const disabled: bigint[] = [];
   const selected: bigint[] = [];
-  const seen = new Set<string>();
+  const disabledSeen = new Set<string>();
+  const selectedSeen = new Set<string>();
   for (const node of artifacts.accessibility.nodes) {
-    if (!node.state.selected || !targetIds.has(node.id) || seen.has(node.id)) continue;
-    seen.add(node.id);
-    selected.push(BigInt(node.id));
+    if (!targetIds.has(node.id)) continue;
+    if (node.state.disabled && !disabledSeen.has(node.id)) {
+      disabledSeen.add(node.id);
+      disabled.push(BigInt(node.id));
+    }
+    if (node.state.selected && !selectedSeen.has(node.id)) {
+      selectedSeen.add(node.id);
+      selected.push(BigInt(node.id));
+    }
   }
-  return Object.freeze(selected);
+  return Object.freeze({
+    disabledNodeIds: Object.freeze(disabled),
+    selectedNodeIds: Object.freeze(selected),
+  });
 }
 
 function activeStyleNodeIds(

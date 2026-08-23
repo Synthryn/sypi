@@ -77,6 +77,12 @@ const utilityElement = (
       className="fg-text selected:fg-success active:fg-warning"
       semantics={{ role: "button", state: { selected: true } }}
     />
+    <text
+      id={13n}
+      text="disabled"
+      className="fg-text disabled:fg-muted"
+      semantics={{ role: "button", state: { disabled: true } }}
+    />
   </view>
 );
 
@@ -94,6 +100,7 @@ const utilityElementWithoutSelection = (
       className="fg-text selected:fg-success active:fg-warning"
       semantics={{ role: "button" }}
     />
+    <text id={13n} text="disabled" className="fg-text disabled:fg-muted" />
   </view>
 );
 
@@ -111,6 +118,58 @@ describe("public style-state projection", () => {
     expect(focused.frame.styles).toContainEqual(expect.objectContaining({ foreground: "red" }));
     expect(focused.frame.styles).toContainEqual(expect.objectContaining({ foreground: "green" }));
     expect(focused.frame.styles).toContainEqual(expect.objectContaining({ background: "yellow" }));
+    expect(focused.frame.styles).toContainEqual(expect.objectContaining({ foreground: "cyan" }));
+  });
+
+  it("projects active class variants from the current pointer receipt", () => {
+    const renderRoot = createSytuiRenderRoot();
+    const initial = renderRoot(utilityElement, baseContext);
+    initial.onCommit?.();
+
+    const active = renderRoot(utilityElementWithoutSelection, {
+      ...baseContext,
+      events: [
+        {
+          command: null,
+          event: {
+            action: "press",
+            button: "primary",
+            column: 1,
+            delta: 0,
+            modifiers: [],
+            row: 0,
+            routeGeneration: "1",
+            type: "mouse",
+          },
+          handled: true,
+          keyboard: null,
+          pointer: null,
+          route: "pointer",
+          targetId: 12n,
+          terminalFocused: true,
+          viewport: { columns: 32, rows: 4 },
+        },
+      ],
+    });
+
+    expect(active.frame.styles).toContainEqual(expect.objectContaining({ foreground: "yellow" }));
+  });
+
+  it("retains state variants when no-color lowering is enabled", () => {
+    const renderRoot = createSytuiRenderRoot({ styleEnvironment: { noColor: true } });
+    const initial = renderRoot(utilityElement, baseContext);
+    initial.onCommit?.();
+
+    const rendered = renderRoot(utilityElementWithoutSelection, {
+      ...baseContext,
+      interaction: { ...baseContext.interaction, focusedNodeId: 11n },
+    });
+
+    expect(rendered.frame.styles).toContainEqual(
+      expect.objectContaining({ background: "default", foreground: "default" }),
+    );
+    expect(rendered.frame.styles.every((style) => style.background === "default")).toBe(true);
+    expect(rendered.frame.styles.every((style) => style.foreground === "default")).toBe(true);
   });
 
   it("applies focus, focus-within, selected, and disabled variants in one render", () => {

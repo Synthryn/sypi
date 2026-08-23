@@ -305,6 +305,7 @@ function writeConsumer(directory, tarballs, target) {
     target.manifest.name === "sytui"
       ? `
 const facade = await import(packageNames[0]);
+const { jsx, jsxs } = await import("sytui/jsx-runtime");
 const theme = facade.defineTheme({
   id: "packed-facade-theme",
   mode: "dark",
@@ -324,6 +325,87 @@ assert.equal(compiled.value.style.paint.foreground, "cyan");
 const resolvedTheme = provider.resolve({ ascii: true });
 assert.equal(resolvedTheme.ok, true);
 assert.equal(resolvedTheme.value.glyphs.marker.ascii, "+");
+const stateRoot = facade.createSytuiRenderRoot();
+const stateContext = {
+  events: [],
+  interaction: { focusedNodeId: null, terminalFocused: true, viewport: { columns: 32, rows: 4 } },
+  previousFrame: null,
+  reason: "initial",
+};
+const initialStateElement = jsxs("view", {
+  id: 10n,
+  className: "bg-surface focus-within:bg-focus",
+  children: [
+    jsx("text", {
+      id: 11n,
+      className: "fg-text focus:fg-danger",
+      text: "focused",
+      style: { interaction: { focusable: true } },
+    }),
+    jsx("text", {
+      id: 12n,
+      className: "fg-text selected:fg-success active:fg-warning",
+      semantics: { role: "button", state: { selected: true } },
+      text: "selected",
+    }),
+    jsx("text", {
+      id: 13n,
+      className: "fg-text disabled:fg-muted",
+      semantics: { role: "button", state: { disabled: true } },
+      text: "disabled",
+    }),
+  ],
+});
+const initialStateFrame = stateRoot(initialStateElement, stateContext);
+initialStateFrame.onCommit?.();
+const nextStateElement = jsxs("view", {
+  id: 10n,
+  className: "bg-surface focus-within:bg-focus",
+  children: [
+    jsx("text", {
+      id: 11n,
+      className: "fg-text focus:fg-danger",
+      text: "focused",
+      style: { interaction: { focusable: true } },
+    }),
+    jsx("text", {
+      id: 12n,
+      className: "fg-text selected:fg-success active:fg-warning",
+      text: "selected",
+    }),
+    jsx("text", { id: 13n, className: "fg-text disabled:fg-muted", text: "disabled" }),
+  ],
+});
+const nextStateFrame = stateRoot(nextStateElement, {
+  ...stateContext,
+  interaction: { ...stateContext.interaction, focusedNodeId: 11n },
+  events: [
+    {
+      command: null,
+      event: {
+        action: "press",
+        button: "primary",
+        column: 1,
+        delta: 0,
+        modifiers: [],
+        row: 0,
+        routeGeneration: "1",
+        type: "mouse",
+      },
+      handled: true,
+      keyboard: null,
+      pointer: null,
+      route: "pointer",
+      targetId: 12n,
+      terminalFocused: true,
+      viewport: { columns: 32, rows: 4 },
+    },
+  ],
+});
+assert.ok(nextStateFrame.frame.styles.some((style) => style.foreground === "red"));
+assert.ok(nextStateFrame.frame.styles.some((style) => style.background === "yellow"));
+assert.ok(nextStateFrame.frame.styles.some((style) => style.foreground === "yellow"));
+assert.ok(nextStateFrame.frame.styles.some((style) => style.foreground === "cyan"));
 `
       : "";
   writeFileSync(
