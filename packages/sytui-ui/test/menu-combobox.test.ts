@@ -35,12 +35,13 @@ describe("navigation catalogue", () => {
     const active = childAt(menu, 1);
 
     expect(menu.props).toMatchObject({
-      semantics: { role: "menu", name: "Actions", value: "Rename" },
+      semantics: {
+        role: "menu",
+        name: "Actions",
+        value: "Rename",
+        relationships: items.map((item) => item.id),
+      },
     });
-    const menuSemantics = menu.props.semantics as
-      | { readonly relationships?: readonly string[] }
-      | undefined;
-    expect(menuSemantics?.relationships).toEqual(items.map((item) => item.id));
     expect(active.props).toMatchObject({
       semantics: { role: "menuitem", name: "Rename", state: { selected: true } },
       style: { interaction: { focusable: true, disabled: false } },
