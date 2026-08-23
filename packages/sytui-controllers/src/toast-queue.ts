@@ -90,7 +90,7 @@ export class ToastQueueController extends ControllerBase<ToastQueueSnapshot> {
     if (candidates.length === 0) return success(this.snapshot);
     try {
       const normalized = normalizeItems(candidates);
-      const ids = new Set(this.snapshot.items.map((item) => item.id));
+      const ids = new Set<string>(this.snapshot.items.map((item) => item.id));
       for (const item of normalized) {
         if (ids.has(item.id)) throw new Error("duplicate toast ID");
         ids.add(item.id);
