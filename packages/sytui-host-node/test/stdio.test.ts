@@ -106,6 +106,23 @@ class SynchronousErrorOutput extends EventEmitter implements StdioOutputStream {
   }
 }
 
+class OpeningErrorOutput extends EventEmitter implements StdioOutputStream {
+  columns = 100;
+  isTTY = true;
+  rows = 40;
+  writes: Uint8Array[] = [];
+  #failed = false;
+
+  write(bytes: Uint8Array): boolean {
+    this.writes.push(Uint8Array.from(bytes));
+    if (!this.#failed) {
+      this.#failed = true;
+      this.emit("error", new Error("open output failed"));
+    }
+    return true;
+  }
+}
+
 class FakeSignalSource {
   readonly #listeners = new Set<() => void>();
   failRemove = false;
@@ -397,6 +414,23 @@ describe("SyTUI stdio terminal boundary", () => {
     expect(output.writes).toEqual([]);
     expect(input.rawCalls).toEqual([]);
     expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+  });
+
+  it("refuses a route when output fails while enabling terminal modes", () => {
+    const input = new FakeInput();
+    const output = new OpeningErrorOutput();
+    const handle = createStdioTerminalHandle({ input, output, modes: { mouse: true } });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({
+      outcome: "refused",
+      reason: "stdio terminal cleanup failed: open: stdio output failed",
+    });
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    expect(input.rawCalls).toEqual([]);
+    expect(output.writes).toEqual([
+      textBytes("\u001b[?1002h\u001b[?1006h"),
+      textBytes("\u001b[?1006l\u001b[?1002l"),
+    ]);
   });
 
   it("keeps a plain route control-free even when streams are TTYs", () => {

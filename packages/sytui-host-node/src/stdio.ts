@@ -148,7 +148,11 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   };
 
   readonly #onError = (): void => {
-    this.#failAndClose("stdio input failed");
+    if (this.#state === "open") {
+      this.#failAndClose("stdio input failed");
+      return;
+    }
+    if (this.#state === "new") this.#queueFailure ??= "stdio input failed";
   };
 
   readonly #onClose = (): void => {
@@ -156,11 +160,19 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   };
 
   readonly #onOutputError = (): void => {
-    if (this.#state === "open") this.#failAndClose("stdio output failed");
+    if (this.#state === "open") {
+      this.#failAndClose("stdio output failed");
+      return;
+    }
+    if (this.#state === "new") this.#queueFailure ??= "stdio output failed";
   };
 
   readonly #onOutputClose = (): void => {
-    if (this.#state === "open") this.#failAndClose("stdio output closed");
+    if (this.#state === "open") {
+      this.#failAndClose("stdio output closed");
+      return;
+    }
+    if (this.#state === "new") this.#queueFailure ??= "stdio output closed";
   };
 
   readonly #onSignal = (): void => {
@@ -225,6 +237,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
       this.#output.on("error", this.#onOutputError);
       this.#output.on("close", this.#onOutputClose);
       this.#writeModes(true);
+      if (this.#queueFailure !== null) throw new Error(this.#queueFailure);
       this.#input.on("data", this.#onData);
       this.#input.on("end", this.#onEnd);
       this.#input.on("error", this.#onError);
@@ -235,13 +248,16 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
         this.#input.setRawMode(true);
       }
       this.#input.resume();
+      if (this.#queueFailure !== null) throw new Error(this.#queueFailure);
       this.#state = "open";
       return Object.freeze({ outcome: "opened" });
     } catch (cause: unknown) {
       const failures: CleanupFailure[] = [];
       this.#detachSignal(failures);
       this.#detachStreams(failures);
-      recordCleanupFailure(failures, "pause", () => this.#input.pause());
+      recordCleanupFailure(failures, "pause", () => {
+        this.#input.pause();
+      });
       recordCleanupFailure(failures, "mode", () => this.#restoreModes());
       recordCleanupFailure(failures, "raw", () => this.#restoreInput());
       failures.push({ cause, stage: "open" });
