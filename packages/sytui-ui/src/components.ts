@@ -1,5 +1,6 @@
 export { Stack, Sidebar, Navbar, Panel, Focusable } from "./layout.ts";
 export { Button, Input, Radio, Switch, Text } from "./controls.ts";
+export { RichText } from "./rich-text.ts";
 export { Tabs } from "./tabs.ts";
 export { List } from "./list.ts";
 export { Table } from "./table.ts";
@@ -69,3 +70,4 @@ export type {
   TextProps,
 } from "./component-types.ts";
 export type { RadioProps, SwitchProps } from "./controls.ts";
+export type { RichTextProps, RichTextRun } from "./rich-text.ts";

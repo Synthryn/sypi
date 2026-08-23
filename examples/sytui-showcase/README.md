@@ -12,7 +12,7 @@ The showcase covers:
   rows, columns, stacks, focusable surfaces, and utility-class styling
 - tabs, lists, menus, command palette, context menu, tree, table, and a
   virtualized 10,000-row activity stream
-- markdown, code, diff, transcript, log viewer, chart, inspector, progress,
+- markdown, rich text runs, code, diff, transcript, log viewer, chart, inspector, progress,
   and empty/loading/failure states
 - input, editor, composer, checkbox, radio, switch, select, combobox, form,
   segmented control, alerts, toast, popover, dialog, confirmation dialog,
