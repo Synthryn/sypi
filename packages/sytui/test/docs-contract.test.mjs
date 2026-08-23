@@ -29,9 +29,47 @@ test("keeps public documentation aligned with the facade contracts", () => {
     true,
   );
 
-  for (const name of ["Markdown", "CodeBlock", "Transcript", "VirtualizedList"]) {
+  const documentedSurfaces = [
+    "AppShell",
+    "ResponsiveShell",
+    "SplitPane",
+    "Text",
+    "RichText",
+    "Markdown",
+    "CodeBlock",
+    "Diff",
+    "Transcript",
+    "LogViewer",
+    "Input",
+    "Editor",
+    "Composer",
+    "Button",
+    "Checkbox",
+    "Radio",
+    "Switch",
+    "Select",
+    "Combobox",
+    "SegmentedControl",
+    "List",
+    "Table",
+    "Tabs",
+    "Tree",
+    "Menu",
+    "ContextMenu",
+    "CommandPalette",
+    "Dialog",
+    "Drawer",
+    "Popover",
+    "ConfirmDialog",
+    "Toast",
+    "Alert",
+    "Progress",
+    "VirtualizedList",
+  ];
+  for (const name of documentedSurfaces) {
     assert.equal(api.includes(`\x60${name}\x60`), true, `missing UI surface: ${name}`);
   }
+  assert.match(api, /className=\{cx\("card"\)\}/u);
   for (const name of ["defineTheme", "createThemeProvider", "token", "glyph"]) {
     assert.equal(readme.includes(`\x60${name}\x60`), true, `missing theme helper: ${name}`);
   }
