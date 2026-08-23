@@ -95,16 +95,24 @@ export type StyleClassName<
   | `${StyleClassToken<TokenName, AliasName>} ${string}`
   | ComposedClassName;
 
+type ThemeTokenNames<Theme extends StyleTheme> =
+  | (keyof Theme["tokens"] & string)
+  | (keyof NonNullable<Theme["tokenAliases"]> & string);
+type ThemeUtilityAliasNames<Theme extends StyleTheme> = keyof NonNullable<Theme["utilityAliases"]> &
+  string;
+
 /**
- * Class list type derived from a literal theme definition.  Alias names are
- * optional so the default component props keep misspelling checks without
- * widening every class list to `string`; the canonical compiler still
- * validates every token at render time.
+ * Class list type derived from a literal theme definition. Alias names are
+ * optional so default component props keep misspelling checks without
+ * widening every class list to `string`. A theme represented by broad record
+ * keys intentionally falls back to the open compiler boundary; there is no
+ * literal vocabulary for TypeScript to complete in that case.
  */
-export type StyleClassNameForTheme<Theme extends StyleTheme> = StyleClassName<
-  (keyof Theme["tokens"] & string) | (keyof NonNullable<Theme["tokenAliases"]> & string),
-  keyof NonNullable<Theme["utilityAliases"]> & string
->;
+export type StyleClassNameForTheme<Theme extends StyleTheme> = string extends
+  | ThemeTokenNames<Theme>
+  | ThemeUtilityAliasNames<Theme>
+  ? StyleClassName<string, string>
+  : StyleClassName<ThemeTokenNames<Theme>, ThemeUtilityAliasNames<Theme>>;
 
 export type { StyleEnvironment } from "@sytui/core";
 export type { StyleTheme, ThemeGlyph } from "@sytui/core";
@@ -334,6 +342,11 @@ export interface UICommonProps {
   readonly semantics?: UISemantics;
   readonly bindings?: readonly UIActionBinding[];
 }
+
+/** Common props specialized for a literal theme's tokens and utility aliases. */
+export type UICommonPropsForTheme<Theme extends StyleTheme> = Omit<UICommonProps, "className"> & {
+  readonly className?: StyleClassNameForTheme<Theme>;
+};
 
 /** Optional narrow and wide labels/text values selected by the active viewport. */
 export interface UIResponsiveProps {

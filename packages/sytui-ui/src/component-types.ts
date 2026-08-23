@@ -19,9 +19,13 @@ import type {
 } from "@sytui/controllers";
 import type { UIThemeGlyphProps } from "./theme.ts";
 
+type ExactCatalogueProps<Shape extends object, Input extends Shape> = Input & {
+  readonly [Key in Exclude<keyof Input, keyof Shape>]: never;
+};
+
 /** Exact callable contract shared by the public catalogue components. */
 export type CatalogueComponent<Props extends object> = <Input extends Props>(
-  props: Input & { readonly [Key in Exclude<keyof Input, keyof Props>]: never },
+  props: ExactCatalogueProps<Props, Input>,
 ) => UIElement;
 
 export interface StackProps extends UICommonProps {

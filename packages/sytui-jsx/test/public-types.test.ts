@@ -10,6 +10,7 @@ import {
   type StyleUtilityToken,
   type TextProps,
   type UIComponent,
+  type UICommonPropsForTheme,
 } from "../src/index.ts";
 
 const literalTheme = defineTheme({
@@ -48,6 +49,9 @@ describe("JSX style authoring types", () => {
 
   it("can opt a component library into literal theme utility aliases", () => {
     const className: StyleClassNameForTheme<typeof literalTheme> = "focus:mouse:card fg-primary";
+    const common: UICommonPropsForTheme<typeof literalTheme> = {
+      className: "card fg-primary",
+    };
 
     // @ts-expect-error An alias outside the literal theme must not enter the opted-in contract.
     const misspelledAlias: StyleClassNameForTheme<typeof literalTheme> = "crad";
@@ -55,6 +59,7 @@ describe("JSX style authoring types", () => {
     const tokenAliasUtility: StyleClassNameForTheme<typeof literalTheme> = "primary";
 
     expect(className).toBe("focus:mouse:card fg-primary");
+    expect(common.className).toBe("card fg-primary");
     expect(misspelledAlias).toBe("crad");
     expect(tokenAliasUtility).toBe("primary");
   });
