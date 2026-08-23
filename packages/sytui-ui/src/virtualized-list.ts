@@ -254,7 +254,10 @@ function renderWindow<Item>(
   const logicalOffsetRow = window.offset * rowHeight;
   const usesGlobalOrigin = logicalOffsetRow <= MAX_SCROLL_OFFSET;
   const visibleRows = window.visibleEnd - window.visibleStart;
-  const renderLimit = Math.max(MAX_RENDERED_ROWS, visibleRows);
+  if (visibleRows > MAX_RENDERED_ROWS) {
+    throw new Error("virtualized viewport exceeds the bounded materialization limit");
+  }
+  const renderLimit = MAX_RENDERED_ROWS;
   const contextLimit = Math.max(0, renderLimit - visibleRows);
   const availableBefore = window.visibleStart - window.start;
   const availableAfter = window.end - window.visibleEnd;
