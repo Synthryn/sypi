@@ -331,5 +331,62 @@ describe("@sytui/ui composite focus contracts", () => {
         expect.objectContaining({ commandId: "surface.refresh", disabled: true }),
       ]),
     );
+
+    const tabs = render(
+      Tabs({
+        id: "views",
+        activeId: "second",
+        bindings: [binding],
+        items: [
+          { id: "first", label: "First" },
+          { id: "second", label: "Second" },
+        ],
+      }),
+    );
+    const activeTab = requireFirstNode(
+      roleNodes(tabs.scene, "tab").filter((node) => node.style.interaction.focusable),
+    );
+    expect(activeTab.bindings).toEqual(
+      expect.arrayContaining([expect.objectContaining({ commandId: "surface.refresh" })]),
+    );
+    expect(
+      tabs.scene.nodes.find((node) => node.semantics?.role === "tablist")?.bindings,
+    ).toHaveLength(0);
+
+    const tree = render(
+      Tree({
+        id: "files-tree",
+        selectedId: "second",
+        bindings: [binding],
+        items: [
+          { id: "first", label: "First" },
+          { id: "second", label: "Second" },
+        ],
+      }),
+    );
+    const activeTreeItem = requireFirstNode(
+      roleNodes(tree.scene, "treeitem").filter((node) => node.style.interaction.focusable),
+    );
+    expect(activeTreeItem.bindings).toEqual(
+      expect.arrayContaining([expect.objectContaining({ commandId: "surface.refresh" })]),
+    );
+    expect(tree.scene.nodes.find((node) => node.semantics?.role === "tree")?.bindings).toHaveLength(
+      0,
+    );
+
+    const disabledTabs = render(
+      Tabs({
+        style: { interaction: { disabled: true } },
+        bindings: [binding],
+        items: [{ id: "only", label: "Only" }],
+      }),
+    );
+    expect(disabledTabs.interaction.focusOrder).toEqual([]);
+    expect(
+      disabledTabs.scene.nodes.find((node) => node.semantics?.role === "tablist"),
+    ).toMatchObject({
+      semantics: { state: { disabled: true } },
+      style: { interaction: { disabled: true, focusable: false } },
+    });
   });
 });

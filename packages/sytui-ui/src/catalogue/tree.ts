@@ -7,7 +7,7 @@ import {
 } from "@sytui/jsx";
 import type { TreeController, TreeSnapshot } from "@sytui/controllers";
 import { createActionBinding } from "../actions.ts";
-import { mergeInteraction, mergeLayout } from "../component-helpers.ts";
+import { disableBindings, mergeInteraction, mergeLayout } from "../component-helpers.ts";
 import { cleanProps, sameKey } from "../component-utils.ts";
 import { Text } from "../controls.ts";
 
@@ -53,10 +53,10 @@ export const Tree = (props: TreeProps): UIElement => {
     toggleCommandId = "tree.toggle",
     maxVisibleItems,
     controller,
+    bindings,
     ...rest
   } = props;
   const maximum = boundedCount(maxVisibleItems);
-  const surfaceDisabled = rest.style?.interaction?.disabled === true;
   const controlled =
     controller === undefined || !sameTreeShape(items, controller.snapshot.items)
       ? undefined
@@ -66,6 +66,10 @@ export const Tree = (props: TreeProps): UIElement => {
       ? windowUncontrolledTree(items, selectedId, maximum)
       : flattenControlledTree(items, controlled, maximum);
   const activeId = controlled?.activeId ?? defaultActiveId(visible);
+  const surfaceDisabled =
+    rest.style?.interaction?.disabled === true ||
+    visible.every((entry) => entry.item.disabled === true);
+  const routedBindings = surfaceDisabled ? disableBindings(bindings) : bindings;
   const rows =
     visible.length === 0
       ? [Text({ text: emptyLabel, tone: "muted" })]
@@ -78,6 +82,7 @@ export const Tree = (props: TreeProps): UIElement => {
             controlled !== undefined && activeId === String(entry.item.id),
             activeId === String(entry.item.id),
             surfaceDisabled,
+            activeId === String(entry.item.id) ? routedBindings : undefined,
           ),
         );
   return NativeView(
@@ -159,12 +164,14 @@ function treeItem(
   structuralNavigation: boolean,
   linearNavigation: boolean,
   surfaceDisabled: boolean,
+  additionalBindings: readonly ReturnType<typeof createActionBinding>[] | undefined,
 ): UIElement {
   const { item, depth, selected, hasChildren, expanded } = entry;
   const disabled = surfaceDisabled || item.disabled === true;
   const marker = hasChildren ? (expanded ? "v" : ">") : " ";
   const prefix = `${"  ".repeat(Math.min(depth, MAX_TREE_DEPTH))}${marker} `;
   const bindings = [
+    ...(additionalBindings ?? []),
     createActionBinding({
       actionId: item.id,
       commandId: item.commandId ?? selectCommandId,

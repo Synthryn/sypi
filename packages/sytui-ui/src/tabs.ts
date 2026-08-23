@@ -1,6 +1,7 @@
 import { View as NativeView, type UIElement } from "@sytui/jsx";
 import { matchingSelectionSnapshot } from "./controllers.ts";
 import {
+  disableBindings,
   fraction,
   mergeInteraction,
   mergeLayout,
@@ -21,6 +22,7 @@ export const Tabs = (props: TabsProps): UIElement => {
     emptyLabel = "no tabs",
     label = "tabs",
     controller,
+    bindings,
     ...rest
   } = props;
   const selection =
@@ -32,20 +34,26 @@ export const Tabs = (props: TabsProps): UIElement => {
         );
   const activeIndex = activeTabIndex(items, activeId, selection?.activeIndex);
   const active = activeIndex < 0 ? undefined : items[activeIndex];
+  const enabledCount = items.reduce((count, item) => count + (item.disabled === true ? 0 : 1), 0);
+  const surfaceDisabled = enabledCount === 0 || rest.style?.interaction?.disabled === true;
+  const routedBindings = surfaceDisabled ? disableBindings(bindings) : bindings;
   const tabChildren = items.map((item, index) => {
-    const disabled = item.disabled === true;
+    const disabled = surfaceDisabled || item.disabled === true;
     const selected = !disabled && activeIndex === index;
     const tabLabel = Text({ text: item.displayLabel ?? item.label });
     return NativeView(
       cleanProps({
         id: item.id,
-        bindings: actionBindings(
-          item.commandId ?? "tabs.select",
-          `select ${item.label}`,
-          disabled,
-          ["Enter", " ", "ArrowLeft", "ArrowRight"],
-          item.id,
-        ),
+        bindings: [
+          ...(selected && routedBindings !== undefined ? routedBindings : []),
+          ...actionBindings(
+            item.commandId ?? "tabs.select",
+            `select ${item.label}`,
+            disabled,
+            ["Enter", " ", "ArrowLeft", "ArrowRight"],
+            item.id,
+          ),
+        ],
         label: item.label,
         children: selected ? [selectionMarker(), tabLabel] : tabLabel,
         style: mergeInteraction(
@@ -64,8 +72,18 @@ export const Tabs = (props: TabsProps): UIElement => {
     cleanProps({
       label: `${label} list`,
       children: tabChildren,
-      style: mergeLayout(undefined, { direction: "row", gap: 1, overflow: "scroll" }),
-      semantics: withRole({ value: active?.label ?? emptyLabel }, "tablist", `${label} list`),
+      style: mergeInteraction(
+        mergeLayout(undefined, { direction: "row", gap: 1, overflow: "scroll" }),
+        { disabled: surfaceDisabled, focusable: false },
+      ),
+      semantics: withRole(
+        {
+          value: active?.label ?? emptyLabel,
+          ...(surfaceDisabled ? { state: { disabled: true } } : {}),
+        },
+        "tablist",
+        `${label} list`,
+      ),
     }),
   );
   const panel = NativeView(
@@ -86,8 +104,18 @@ export const Tabs = (props: TabsProps): UIElement => {
       ...rest,
       children: [tabList, panel],
       label,
-      style: mergeLayout(rest.style, { direction: "column", overflow: "clip" }),
-      semantics: withRole(rest.semantics, "region", label),
+      style: mergeInteraction(mergeLayout(rest.style, { direction: "column", overflow: "clip" }), {
+        disabled: surfaceDisabled,
+        focusable: false,
+      }),
+      semantics: withRole(
+        {
+          ...rest.semantics,
+          ...(surfaceDisabled ? { state: { ...rest.semantics?.state, disabled: true } } : {}),
+        },
+        "region",
+        label,
+      ),
     }),
   );
 };
