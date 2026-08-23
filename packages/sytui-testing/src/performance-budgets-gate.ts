@@ -328,27 +328,28 @@ function validateCurrentBinding(
   }
 }
 
-export function namedPerformanceArtifactHash(): string | null {
-  const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-  if (
-    NAMED_PERFORMANCE_SOURCE_ROOTS.some(
-      (relativePath) => !existsSync(join(repositoryRoot, relativePath)),
-    )
-  ) {
-    return null;
-  }
-  const relativePaths = [
-    ...NAMED_PERFORMANCE_ARTIFACT_INPUTS,
-    ...NAMED_PERFORMANCE_SOURCE_ROOTS.flatMap((relativePath) =>
-      sourceFiles(repositoryRoot, relativePath),
-    ),
-  ];
-  const paths = relativePaths.map((relativePath) => ({
-    relativePath,
-    absolutePath: join(repositoryRoot, relativePath),
-  }));
-  if (paths.some(({ absolutePath }) => !existsSync(absolutePath))) return null;
+export function namedPerformanceArtifactHash(
+  repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../.."),
+): string | null {
   try {
+    if (
+      NAMED_PERFORMANCE_SOURCE_ROOTS.some(
+        (relativePath) => !existsSync(join(repositoryRoot, relativePath)),
+      )
+    ) {
+      return null;
+    }
+    const relativePaths = [
+      ...NAMED_PERFORMANCE_ARTIFACT_INPUTS,
+      ...NAMED_PERFORMANCE_SOURCE_ROOTS.flatMap((relativePath) =>
+        sourceFiles(repositoryRoot, relativePath),
+      ),
+    ];
+    const paths = relativePaths.map((relativePath) => ({
+      relativePath,
+      absolutePath: join(repositoryRoot, relativePath),
+    }));
+    if (paths.some(({ absolutePath }) => !existsSync(absolutePath))) return null;
     return hashNamedPerformanceInputs(
       Object.fromEntries(
         paths.map(({ absolutePath, relativePath }) => [
@@ -386,7 +387,7 @@ function collectSourceFiles(
       collectSourceFiles(absolutePath, relativePath, output);
       continue;
     }
-    if (entry.isFile() && /\.(?:cts|json|mts|ts|tsx)$/u.test(entry.name)) {
+    if (entry.isFile() && /\.(?:cjs|cts|js|json|mjs|mts|ts|tsx)$/u.test(entry.name)) {
       output.push(relativePath);
     }
   }

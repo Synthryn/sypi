@@ -1,3 +1,15 @@
+import {
+  copyFileSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { sha256Text } from "@sytui/spec";
@@ -13,6 +25,40 @@ import {
   hashNamedPerformanceInputs,
   namedPerformanceArtifactHash,
 } from "../src/performance-budgets-gate.ts";
+
+const REPOSITORY_ROOT = resolve(import.meta.dirname, "../../..");
+const NAMED_PERFORMANCE_SOURCE_ROOTS = [
+  "packages/sytui-core/src",
+  "packages/sytui-controllers/src",
+  "packages/sytui-host-node/src",
+  "packages/sytui-jsx/src",
+  "packages/sytui-spec/src",
+  "packages/sytui-ui/src",
+  "packages/sytui/src",
+  "packages/sytui-testing/src",
+] as const;
+const NAMED_PERFORMANCE_ARTIFACT_INPUTS = [
+  "package-lock.json",
+  "packages/sytui-testing/package.json",
+  "scripts/sytui/p4-04-performance.mjs",
+] as const;
+
+function copyNamedPerformanceFixture(destination: string): void {
+  for (const relativePath of NAMED_PERFORMANCE_ARTIFACT_INPUTS) {
+    const target = join(destination, relativePath);
+    mkdirp(dirname(target));
+    copyFileSync(join(REPOSITORY_ROOT, relativePath), target);
+  }
+  for (const relativePath of NAMED_PERFORMANCE_SOURCE_ROOTS) {
+    cpSync(join(REPOSITORY_ROOT, relativePath), join(destination, relativePath), {
+      recursive: true,
+    });
+  }
+}
+
+function mkdirp(path: string): void {
+  mkdirSync(path, { recursive: true });
+}
 
 function stepClock(): () => number {
   let now = 0;
@@ -87,6 +133,36 @@ describe("named TypeScript performance measurements", () => {
     });
 
     expect(changed).not.toBe(baseline);
+  });
+
+  it("binds and detects mutations across the measured implementation closure", () => {
+    const fixture = mkdtempSync(join(tmpdir(), "sytui-performance-artifact-"));
+    const mutationTargets = [
+      "packages/sytui-core/src/render-pipeline.ts",
+      "packages/sytui-controllers/src/selection.ts",
+      "packages/sytui-host-node/src/encoder.ts",
+      "packages/sytui-jsx/src/render.ts",
+      "packages/sytui-spec/src/canonical.ts",
+      "packages/sytui-ui/src/components.ts",
+      "packages/sytui/src/index.ts",
+      "packages/sytui-testing/src/performance-budgets.ts",
+    ] as const;
+
+    try {
+      copyNamedPerformanceFixture(fixture);
+      const baseline = namedPerformanceArtifactHash(fixture);
+      expect(baseline).toMatch(/^[a-f0-9]{64}$/u);
+
+      for (const relativePath of mutationTargets) {
+        const path = join(fixture, relativePath);
+        const original = readFileSync(path, "utf8");
+        writeFileSync(path, `${original}\n// mutation-sensitive artifact test\n`);
+        expect(namedPerformanceArtifactHash(fixture), relativePath).not.toBe(baseline);
+        writeFileSync(path, original);
+      }
+    } finally {
+      rmSync(fixture, { force: true, recursive: true });
+    }
   });
 
   it("covers the dedicated product matrix with bounded local diagnostics", async () => {
