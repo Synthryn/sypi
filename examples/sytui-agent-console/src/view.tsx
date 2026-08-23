@@ -87,6 +87,7 @@ function renderOutputPanel(
   return Panel({
     id: 10n,
     label: "agent output",
+    style: { layout: { width: { kind: "percent", basisPoints: 10_000 }, overflow: "clip" } },
     children: [
       Markdown({
         id: 11n,
@@ -100,12 +101,42 @@ function renderOutputPanel(
         code: 'await run({\n  target: "release",\n});',
         maxLines: 5,
       }),
-      Transcript({
-        id: 13n,
-        controller: controllers.transcript,
-        label: "agent transcript",
-        maxMaterialized: 24,
-        followTail: true,
+      Stack({
+        direction: "row",
+        style: { layout: { width: { kind: "percent", basisPoints: 10_000 } } },
+        children: [
+          Stack({
+            direction: "column",
+            style: { layout: { width: { kind: "percent", basisPoints: 5_000 } } },
+            children: [
+              Table({
+                id: 15n,
+                label: "run jobs",
+                columns: TABLE_COLUMNS,
+                rows: TABLE_ROWS,
+                viewportColumns: Math.max(1, Math.floor(viewport.columns / 2)),
+                navigation: true,
+              }),
+              controllers.editorRef.attach(
+                Editor({
+                  label: "run note",
+                  placeholder: "write a note",
+                  controller: controllers.editor,
+                  height: 3,
+                  saveCommandId: "editor.save",
+                  cancelCommandId: "editor.cancel",
+                }),
+              ),
+            ],
+          }),
+          Transcript({
+            id: 13n,
+            controller: controllers.transcript,
+            label: "agent transcript",
+            maxMaterialized: 24,
+            followTail: true,
+          }),
+        ],
       }),
       VirtualizedList({
         id: 14n,
@@ -116,24 +147,6 @@ function renderOutputPanel(
         overscan: 2,
         renderItem: (item) => Text({ text: item }),
       }),
-      Table({
-        id: 15n,
-        label: "run jobs",
-        columns: TABLE_COLUMNS,
-        rows: TABLE_ROWS,
-        viewportColumns: viewport.columns,
-        navigation: true,
-      }),
-      controllers.editorRef.attach(
-        Editor({
-          label: "run note",
-          placeholder: "write a note",
-          controller: controllers.editor,
-          height: 3,
-          saveCommandId: "editor.save",
-          cancelCommandId: "editor.cancel",
-        }),
-      ),
       StatusBar({
         id: 17n,
         label: "run status",
