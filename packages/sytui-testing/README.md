@@ -93,6 +93,11 @@ missing resource samples, or over-budget results fail before replacing an
 existing receipt. Local diagnostics remain a one-sample or three-sample path
 and never become a performance claim.
 
+The package `test` command runs the complete large benchmark and equivalence
+corpora. The standalone SyTUI fast gate uses `test:fast` for ordinary package
+feedback and leaves those opt-in corpora to the explicit package test command;
+run both before release admission.
+
 P3-08 adds bounded diagnostics without adding terminal ownership. `minimizeScenario`
 uses a deterministic failure predicate and a hard evaluation/pass budget to
 remove events while preserving the predicate. `serializeReplayArtifact` and

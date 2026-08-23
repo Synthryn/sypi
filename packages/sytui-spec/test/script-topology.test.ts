@@ -193,7 +193,6 @@ const SYTUI_PACKAGE_DIRECTORIES = [
   "sytui-vue",
 ] as const;
 const SYTUI_TEST_PACKAGE_DIRECTORIES = SYTUI_PACKAGE_DIRECTORIES;
-
 type ToolResult = Readonly<{ status: number; output: string }>;
 
 function runTool(command: string, args: readonly string[]): ToolResult {

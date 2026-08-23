@@ -28,6 +28,7 @@
     "format:check": "oxfmt --config ../../.oxfmtrc.json --check src test scripts",
     "pack:check": "node ../sytui/scripts/pack-check.mjs",
     "test": "vitest run --config vitest.config.ts && node --test test/lint-topology.test.mjs",
+    "test:fast": "vitest run --config vitest.config.ts --exclude test/benchmark.test.ts --exclude test/content-benchmark.test.ts --exclude test/dedicated-benchmark.test.ts --exclude test/dirty-equivalence.test.ts --exclude test/render-budgets.test.ts && node --test test/lint-topology.test.mjs",
     "ticket:p0-05": "npm run build && npm run test",
     "ticket:p3-08": "npm run build && npm run test",
     "ticket:p3-09": "npm run build && npm run test && npm --prefix ../../examples/sytui-third-party run sytui:build && npm --prefix ../../examples/sytui-third-party run sytui:test",
