@@ -45,9 +45,17 @@ function adversarialDiffRow(index: number): DiffLineInput {
 
 function wideAdversarialDiffRow(index: number): DiffLineInput {
   if (index % 2 === 0) {
-    return { id: index, kind: "removed", content: "a".repeat(2_048) };
+    return {
+      id: index,
+      kind: "removed",
+      content: "a".repeat(MAX_DIFF_INTRA_LINE_GRAPHEMES),
+    };
   }
-  return { id: index, kind: "added", content: "b".repeat(2_048) };
+  return {
+    id: index,
+    kind: "added",
+    content: "b".repeat(MAX_DIFF_INTRA_LINE_GRAPHEMES),
+  };
 }
 
 function operationBudgetDiffRow(index: number, before: string, after: string): DiffLineInput {
@@ -257,7 +265,7 @@ describe("SyTUI Diff surface", () => {
     expect(() => renderAt(surface, 20)).not.toThrow();
   });
 
-  it("keeps alternating wide rows line-level without allocating unbounded intraline work", () => {
+  it("keeps 512 alternating 2048-grapheme rows line-level", () => {
     const rows = Array.from({ length: 512 }, (_, index) => wideAdversarialDiffRow(index));
     const surface = Diff({ lines: rows, maxLines: rows.length });
 

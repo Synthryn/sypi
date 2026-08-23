@@ -25,6 +25,8 @@ export const MAX_DIFF_SPANS_PER_LINE = 512;
 export const MAX_DIFF_INTRA_LINE_WORK = 4_000_000;
 /** Aggregate grapheme operations materialized on one Diff surface. */
 const MAX_DIFF_INTRA_LINE_OPERATIONS = 32_768;
+/** Maximum dynamic-programming cells admitted for one intraline pair. */
+const MAX_DIFF_INTRA_LINE_MATRIX_CELLS = 1_048_576;
 
 export type DiffLineKind = "added" | "removed" | "context" | "hunk" | "meta";
 
@@ -656,7 +658,14 @@ function intralinePair(
     return null;
   }
   const work = (oldClusters.length + 1) * (newClusters.length + 1);
-  if (work > estimatedWork) return null;
+  const operationEstimate = oldClusters.length + newClusters.length;
+  if (
+    work > estimatedWork ||
+    work > MAX_DIFF_INTRA_LINE_MATRIX_CELLS ||
+    operationEstimate > budget.operationsRemaining
+  ) {
+    return null;
+  }
   const operations = alignGraphemes(oldClusters, newClusters, budget);
   if (operations === null) return null;
   return {
@@ -696,7 +705,13 @@ function alignGraphemes(
   budget: IntralineBudget,
 ): readonly IntralineOperation[] | null {
   const columns = newClusters.length + 1;
-  const matrix = new Uint16Array((oldClusters.length + 1) * columns);
+  let matrix: Uint16Array;
+  try {
+    matrix = new Uint16Array((oldClusters.length + 1) * columns);
+  } catch (error: unknown) {
+    if (error instanceof RangeError) return null;
+    throw error;
+  }
   for (let oldIndex = oldClusters.length - 1; oldIndex >= 0; oldIndex -= 1) {
     for (let newIndex = newClusters.length - 1; newIndex >= 0; newIndex -= 1) {
       const index = oldIndex * columns + newIndex;
