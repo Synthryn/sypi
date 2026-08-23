@@ -78,6 +78,12 @@ function requireInputNode(nodes: readonly SceneNode[]): SceneNode {
   return input;
 }
 
+function isTextNode(node: SceneNode): node is SceneNode & {
+  readonly props: Extract<SceneNode["props"], { readonly kind: "text" }>;
+} {
+  return node.props.kind === "text";
+}
+
 function keyedView(label: string): UIElement {
   return jsx(View, { children: jsx(View, { children: Text({ text: label }) }, "repeated") }, label);
 }
@@ -111,8 +117,12 @@ describe("SyTUI native JSX runtime", () => {
     const second = requireResult(
       renderElement(View({ children: [keyedText("b", "B"), keyedText("a", "A")] }), options),
     );
-    const firstIds = new Map(first.scene.nodes.map((node) => [node.props.text, node.id]));
-    const secondIds = new Map(second.scene.nodes.map((node) => [node.props.text, node.id]));
+    const firstIds = new Map(
+      first.scene.nodes.filter(isTextNode).map((node) => [node.props.text, node.id]),
+    );
+    const secondIds = new Map(
+      second.scene.nodes.filter(isTextNode).map((node) => [node.props.text, node.id]),
+    );
     expect(secondIds.get("A")).toBe(firstIds.get("A"));
     expect(secondIds.get("B")).toBe(firstIds.get("B"));
   });
