@@ -7,6 +7,7 @@ const PUBLIC_FACTORIES = Object.freeze([
   "createAccessibilityBridge",
   "createMemoryHost",
   "createMemoryTerminal",
+  "createSceneRenderCache",
   "createSemanticHost",
   "createRetainedHost",
   "createStyleCompiler",
@@ -25,4 +26,14 @@ test("compiled core entrypoint opens a host without a terminal handle", () => {
   const opened = host.open();
   assert.equal(opened.ok, true);
   assert.deepEqual(host.state.viewport, { columns: 20, rows: 4 });
+});
+
+test("compiled core entrypoint exposes the bounded render cache lifecycle", () => {
+  const cache = core.createSceneRenderCache({ maxEntries: 1 });
+  assert.equal(cache.maxEntries, 1);
+  assert.equal(cache.size, 0);
+  assert.equal(typeof cache.render, "function");
+  assert.deepEqual(cache.stats, { bypasses: 0, evictions: 0, hits: 0, misses: 0 });
+  cache.clear();
+  assert.equal(cache.size, 0);
 });
