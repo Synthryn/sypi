@@ -332,7 +332,7 @@ function lexicalMatch(source: string): LexicalMatch | null {
   return punctuation === null ? null : { kind: "punctuation", text: punctuation[0] };
 }
 
-const CODE_KEYWORDS = new Set([
+const CODE_KEYWORDS = new Set<string>([
   "as",
   "async",
   "await",
