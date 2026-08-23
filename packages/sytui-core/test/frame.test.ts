@@ -260,6 +260,16 @@ describe("SyTUI immutable CellFrame composition", () => {
     },
   );
 
+  it.each([
+    "http:example.test/docs",
+    "https://user:password@example.test/docs",
+    "mailto://docs@example.test",
+    "https://example.test/\u202ecredential.txt",
+  ])("rejects structurally unsafe hyperlink metadata: %s", (uri) => {
+    expect(classifyHyperlinkUri(uri)).toMatchObject({ ok: false });
+    expect(isSafeHyperlinkUri(uri)).toBe(false);
+  });
+
   it("bounds hyperlink metadata before composing the CellFrame", () => {
     const uri = `https://${"a".repeat(MAX_HYPERLINK_URI_LENGTH)}`;
     expect(composeCellFrame({ ...baseInput, links: [{ id: "docs", uri }] })).toMatchObject({
@@ -273,6 +283,23 @@ describe("SyTUI immutable CellFrame composition", () => {
     const links = Array.from({ length: 65 }, (_, index) => ({ id: `link-${index}`, uri }));
 
     expect(composeCellFrame({ ...baseInput, links, spans: [] })).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_BOUNDARY_LIMIT_EXCEEDED" },
+    });
+  });
+
+  it("rejects aggregate span text before hashing a large frame", () => {
+    const text = "x".repeat(1_000_000);
+    const spans = Array.from({ length: 5 }, (_, index) => ({
+      ...baseSpan,
+      id: `span-${index}`,
+      startColumn: 0,
+      width: 1,
+      text,
+      linkId: null,
+    }));
+
+    expect(composeCellFrame({ ...baseInput, links: [], spans })).toMatchObject({
       ok: false,
       error: { code: "SYTUI_BOUNDARY_LIMIT_EXCEEDED" },
     });

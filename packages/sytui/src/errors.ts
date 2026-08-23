@@ -84,37 +84,61 @@ export class SytuiAppError extends Error implements SytuiError {
 
 /** Identify a public SyTUI error, including its serialized form. */
 export function isSytuiError(value: unknown): value is SytuiError {
-  if (value instanceof SytuiAppError) return true;
-  if (!isRecord(value)) return false;
-  return (
-    value.redacted === true &&
-    isSafeCode(value.code) &&
-    isSafeDiagnostic(value.message) &&
-    isSafeDiagnostic(value.remedy) &&
-    (value.cause === undefined || isSafeDiagnostic(value.cause))
-  );
+  return readSytuiError(value) !== null;
 }
 
 /** Format a public or unknown failure without leaking raw diagnostics. */
 export function formatSytuiError(value: unknown): string {
-  if (isSytuiError(value)) {
-    return formatParts(value.code, value.message, value.remedy);
+  const publicError = readSytuiError(value);
+  if (publicError !== null) {
+    return formatParts(publicError.code, publicError.message, publicError.remedy);
   }
-  if (value instanceof Error) {
-    return formatParts(
-      UNKNOWN_ERROR_CODE,
-      sanitizeDiagnostic(value.message, "unexpected application failure"),
-      DEFAULT_ERROR_REMEDY,
-    );
+  try {
+    if (value instanceof Error) {
+      return formatParts(UNKNOWN_ERROR_CODE, readErrorMessage(value), DEFAULT_ERROR_REMEDY);
+    }
+  } catch {
+    return formatParts(UNKNOWN_ERROR_CODE, "unexpected application failure", DEFAULT_ERROR_REMEDY);
   }
   return formatParts(UNKNOWN_ERROR_CODE, "unexpected application failure", DEFAULT_ERROR_REMEDY);
+}
+
+/** Read and validate the complete public shape as one snapshot. */
+function readSytuiError(value: unknown): SytuiError | null {
+  if (!isRecord(value)) return null;
+  try {
+    const code = value.code;
+    const message = value.message;
+    const remedy = value.remedy;
+    const cause = value.cause;
+    if (
+      value.redacted !== true ||
+      !isSafeCode(code) ||
+      !isSafeDiagnostic(message) ||
+      !isSafeDiagnostic(remedy) ||
+      (cause !== undefined && !isSafeDiagnostic(cause))
+    ) {
+      return null;
+    }
+    return Object.freeze({
+      code,
+      message,
+      remedy,
+      ...(cause === undefined ? {} : { cause }),
+      redacted: true as const,
+    });
+  } catch {
+    // Host objects can expose throwing getters. Treat an unreadable shape as
+    // unknown rather than allowing a raw diagnostic through a formatter.
+    return null;
+  }
 }
 
 function formatParts(code: string, message: string, remedy: string): string {
   return `${code}: ${message} — ${remedy}`;
 }
 
-function sanitizeCode(value: string): string {
+function sanitizeCode(value: unknown): string {
   return isSafeCode(value) ? value : "SYTUI_APP_FAILURE";
 }
 
@@ -135,21 +159,32 @@ function isSafeDiagnostic(value: unknown): value is string {
   return isBoundedText(value) && sanitizeDiagnostic(value, "") === value;
 }
 
-function sanitizeDiagnostic(value: string, fallback: string): string {
+function sanitizeDiagnostic(value: unknown, fallback: string): string {
+  if (typeof value !== "string") return fallback;
+  if (value.length > MAX_ERROR_TEXT_LENGTH) return `<text:length=${value.length}>`;
   const sanitized = replaceTerminalControls(value).replace(/\s+/gu, " ").trim();
   if (sanitized.length === 0) return fallback;
   if (SECRET_PATTERNS.some((pattern) => pattern.test(sanitized))) return "<redacted>";
-  if (sanitized.length > MAX_ERROR_TEXT_LENGTH) return `<text:length=${value.length}>`;
   return sanitized;
 }
 
 function sanitizeCause(value: unknown, fallback: string): string {
   if (typeof value === "string") return sanitizeDiagnostic(value, fallback);
-  if (value instanceof Error) return sanitizeDiagnostic(value.message, fallback);
-  if (isRecord(value) && typeof value.message === "string") {
-    return sanitizeDiagnostic(value.message, fallback);
+  try {
+    if (value instanceof Error) return sanitizeDiagnostic(value.message, fallback);
+    if (isRecord(value)) return sanitizeDiagnostic(value.message, fallback);
+  } catch {
+    return fallback;
   }
   return fallback;
+}
+
+function readErrorMessage(value: Error): string {
+  try {
+    return sanitizeDiagnostic(value.message, "unexpected application failure");
+  } catch {
+    return "unexpected application failure";
+  }
 }
 
 function replaceTerminalControls(value: string): string {

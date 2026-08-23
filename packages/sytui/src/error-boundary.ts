@@ -25,14 +25,33 @@ export function adaptPublicFailure(value: null): null;
 export function adaptPublicFailure(value: unknown): SytuiAppError | AggregateError;
 export function adaptPublicFailure(value: unknown): SytuiAppError | AggregateError | null {
   if (value === null) return null;
-  return adaptFailure(value, new WeakSet<object>(), 0);
+  try {
+    return adaptFailure(value, new WeakSet<object>(), 0);
+  } catch {
+    // A hostile error object can throw while exposing a getter or proxy trap.
+    // Redaction must fail closed even when inspection itself fails.
+    return unknownPublicFailure();
+  }
 }
 
 /** Keep the public facade's asynchronous methods free of host error classes. */
 export function adaptPublicPromise<Value>(operation: Promise<Value>): Promise<Value> {
   return operation.catch((cause: unknown) => {
-    throw adaptPublicFailure(cause);
+    throw adaptThrownFailure(cause);
   });
+}
+
+function adaptPublicCall<Value>(operation: () => Promise<Value>): Promise<Value> {
+  try {
+    return adaptPublicPromise(operation());
+  } catch (cause: unknown) {
+    return Promise.reject(adaptThrownFailure(cause));
+  }
+}
+
+function adaptThrownFailure(cause: unknown): SytuiAppError | AggregateError {
+  const adapted = adaptPublicFailure(cause);
+  return adapted ?? unknownPublicFailure();
 }
 
 /** Wrap one assembled app without exposing the host implementation classes. */
@@ -48,17 +67,17 @@ export function adaptPublicApp<State>(app: SytuiApp<State>): SytuiApp<State> {
       try {
         return app.interaction.dispatch(event);
       } catch (cause: unknown) {
-        throw adaptPublicFailure(cause);
+        throw adaptThrownFailure(cause);
       }
     },
     dispatchAsync: (
       event: Parameters<SytuiApp<State>["interaction"]["dispatchAsync"]>[0],
     ): Promise<Awaited<ReturnType<SytuiApp<State>["interaction"]["dispatchAsync"]>>> =>
-      adaptPublicPromise(app.interaction.dispatchAsync(event)),
+      adaptPublicCall(() => app.interaction.dispatchAsync(event)),
     dispatchBatchAsync: (
       events: Parameters<SytuiApp<State>["interaction"]["dispatchBatchAsync"]>[0],
     ): Promise<Awaited<ReturnType<SytuiApp<State>["interaction"]["dispatchBatchAsync"]>>> =>
-      adaptPublicPromise(app.interaction.dispatchBatchAsync(events)),
+      adaptPublicCall(() => app.interaction.dispatchBatchAsync(events)),
   } satisfies SytuiApp<State>["interaction"];
 
   return Object.freeze({
@@ -68,22 +87,26 @@ export function adaptPublicApp<State>(app: SytuiApp<State>): SytuiApp<State> {
     interaction,
     styleEnvironment: app.styleEnvironment,
     get lastError(): unknown {
-      return adaptPublicFailure(app.lastError);
+      try {
+        return adaptPublicFailure(app.lastError);
+      } catch (cause: unknown) {
+        return adaptThrownFailure(cause);
+      }
     },
-    start: (): ReturnType<SytuiApp<State>["start"]> => adaptPublicPromise(app.start()),
+    start: (): ReturnType<SytuiApp<State>["start"]> => adaptPublicCall(() => app.start()),
     step: (): ReturnType<SytuiApp<State>["step"]> =>
-      adaptPublicPromise(app.step()).then(adaptStepReceipt),
+      adaptPublicCall(() => app.step()).then(adaptStepReceipt),
     run: (): ReturnType<SytuiApp<State>["run"]> =>
-      adaptPublicPromise(app.run()).then(adaptRunReceipt),
+      adaptPublicCall(() => app.run()).then(adaptRunReceipt),
     close: (): ReturnType<SytuiApp<State>["close"]> =>
-      adaptPublicPromise(app.close()).then(adaptCloseReport),
+      adaptPublicCall(() => app.close()).then(adaptCloseReport),
     invalidate: (): ReturnType<SytuiApp<State>["invalidate"]> =>
-      adaptPublicPromise(app.invalidate()).then((receipt) =>
+      adaptPublicCall(() => app.invalidate()).then((receipt) =>
         receipt === null ? null : adaptWriteReceipt(receipt),
       ),
-    whenIdle: (): ReturnType<SytuiApp<State>["whenIdle"]> => adaptPublicPromise(app.whenIdle()),
+    whenIdle: (): ReturnType<SytuiApp<State>["whenIdle"]> => adaptPublicCall(() => app.whenIdle()),
     dispose: (): ReturnType<SytuiApp<State>["dispose"]> =>
-      adaptPublicPromise(app.dispose()).then(adaptCloseReport),
+      adaptPublicCall(() => app.dispose()).then(adaptCloseReport),
   });
 }
 
@@ -92,7 +115,6 @@ function adaptFailure(
   aggregates: WeakSet<object>,
   depth: number,
 ): SytuiAppError | AggregateError {
-  if (value instanceof SytuiAppError) return value;
   const serialized = adaptSerializedPublicError(value);
   if (serialized !== null) return serialized;
   if (value instanceof AggregateError) return adaptAggregateError(value, aggregates, depth);
@@ -115,15 +137,15 @@ function adaptAggregateError(
   }
   aggregates.add(error);
   const members = readAggregateMembers(error);
-  const boundedMembers = members.slice(0, MAX_PUBLIC_AGGREGATE_ERRORS);
-  const adaptedMembers = boundedMembers.map((member) =>
-    adaptFailure(member, aggregates, depth + 1),
-  );
-  if (members.length > MAX_PUBLIC_AGGREGATE_ERRORS) {
+  const adaptedMembers: (SytuiAppError | AggregateError)[] = [];
+  for (const member of members.values) {
+    adaptedMembers.push(adaptFailure(member, aggregates, depth + 1));
+  }
+  if (members.total > MAX_PUBLIC_AGGREGATE_ERRORS) {
     adaptedMembers.push(
       new SytuiAppError({
         code: PUBLIC_FAILURE_CODE,
-        message: `additional aggregate failures omitted: ${members.length - MAX_PUBLIC_AGGREGATE_ERRORS}`,
+        message: `additional aggregate failures omitted: ${members.total - MAX_PUBLIC_AGGREGATE_ERRORS}`,
         remedy: PUBLIC_FAILURE_REMEDY,
       }),
     );
@@ -143,14 +165,17 @@ function adaptInternalTerminalError(error: InternalTerminalError): SytuiAppError
 }
 
 function adaptSerializedPublicError(value: unknown): SytuiAppError | null {
-  if (value instanceof SytuiAppError) return value;
   try {
     if (!isSytuiError(value) || !isRecord(value)) return null;
+    const code = value.code;
+    const message = value.message;
+    const remedy = value.remedy;
+    const cause = value.cause;
     return new SytuiAppError({
-      code: value.code,
-      message: value.message,
-      remedy: value.remedy,
-      ...(value.cause === undefined ? {} : { cause: value.cause }),
+      code,
+      message,
+      remedy,
+      ...(cause === undefined ? {} : { cause }),
     });
   } catch {
     return null;
@@ -179,6 +204,14 @@ function adaptUnknownFailure(value: unknown): SytuiAppError {
   });
 }
 
+function unknownPublicFailure(): SytuiAppError {
+  return new SytuiAppError({
+    code: PUBLIC_FAILURE_CODE,
+    message: "unexpected application failure",
+    remedy: PUBLIC_FAILURE_REMEDY,
+  });
+}
+
 function readFailureMessage(value: unknown): string {
   if (value instanceof Error) {
     try {
@@ -187,15 +220,29 @@ function readFailureMessage(value: unknown): string {
       return "unexpected application failure";
     }
   }
-  if (!isRecord(value)) return "unexpected application failure";
-  return readString(value, "message") ?? "unexpected application failure";
+  return "unexpected application failure";
 }
 
-function readAggregateMembers(value: AggregateError): readonly unknown[] {
+function readAggregateMembers(
+  value: AggregateError,
+): Readonly<{ readonly values: readonly unknown[]; readonly total: number }> {
   try {
-    return Array.isArray(value.errors) ? value.errors : [];
+    const errors = value.errors;
+    if (!Array.isArray(errors)) return { values: [], total: 0 };
+    const length = errors.length;
+    if (!Number.isSafeInteger(length) || length < 0) return { values: [], total: 0 };
+    const values: unknown[] = [];
+    const count = Math.min(length, MAX_PUBLIC_AGGREGATE_ERRORS);
+    for (let index = 0; index < count; index += 1) {
+      try {
+        values.push(errors[index]);
+      } catch {
+        values.push(undefined);
+      }
+    }
+    return Object.freeze({ values: Object.freeze(values), total: length });
   } catch {
-    return [];
+    return { values: [], total: 0 };
   }
 }
 

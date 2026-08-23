@@ -1256,6 +1256,19 @@ describe("SyTUI terminal encoder", () => {
     expect(result).toMatchObject({ ok: false, error: { code: "SYTUI_BOUNDARY_LIMIT_EXCEEDED" } });
   });
 
+  it("rejects oversized frame text before encoder materialization", () => {
+    const target = frame("1", ["ok"]);
+    const oversized = Object.freeze({
+      ...target,
+      spans: Object.freeze([{ ...target.spans[0], text: "x".repeat(1_000_001) }]),
+    });
+
+    expect(encodeTerminalTransaction(input(oversized, { kind: "plain" }))).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_BOUNDARY_LIMIT_EXCEEDED" },
+    });
+  });
+
   it("encodes the default theme frame after core color lowering", () => {
     const transaction = encodeTerminalTransaction(input(defaultThemeFrame(), { kind: "ansi" }));
 

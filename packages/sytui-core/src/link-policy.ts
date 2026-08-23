@@ -12,15 +12,24 @@ const TEXT_ENCODER = new TextEncoder();
 export const MAX_HYPERLINK_URI_LENGTH = 16_384;
 /** A frame's link table has a bounded UTF-8 metadata footprint. */
 export const MAX_HYPERLINK_METADATA_BYTES = 1_048_576;
+/** Keep host-side link indexes bounded even when a contract omits item limits. */
+export const MAX_HYPERLINK_ENTRIES = 65_536;
 
 export function isHyperlinkMetadataWithinBudget(
   links: readonly Readonly<{ readonly uri: string }>[],
 ): boolean {
-  let metadataBytes = 0;
-  for (const link of links) {
-    if (link.uri.length > MAX_HYPERLINK_URI_LENGTH) return false;
-    metadataBytes += TEXT_ENCODER.encode(link.uri).byteLength;
-    if (metadataBytes > MAX_HYPERLINK_METADATA_BYTES) return false;
+  try {
+    if (!isArray(links) || links.length > MAX_HYPERLINK_ENTRIES) return false;
+    let metadataBytes = 0;
+    for (const link of links) {
+      const uri = readUri(link);
+      if (uri === null || uri.length > MAX_HYPERLINK_URI_LENGTH) return false;
+      const byteLength = TEXT_ENCODER.encode(uri).byteLength;
+      if (byteLength > MAX_HYPERLINK_METADATA_BYTES - metadataBytes) return false;
+      metadataBytes += byteLength;
+    }
+  } catch {
+    return false;
   }
   return true;
 }
@@ -41,6 +50,9 @@ export type HyperlinkUriSafety =
  * fetching it. Only conservative web and email schemes are linkable.
  */
 export function classifyHyperlinkUri(uri: string): HyperlinkUriSafety {
+  if (typeof uri !== "string") {
+    return Object.freeze({ ok: false, reason: "unsupported-scheme" });
+  }
   if (uri.length === 0) return Object.freeze({ ok: false, reason: "empty" });
   if (uri.length > MAX_HYPERLINK_URI_LENGTH) {
     return Object.freeze({ ok: false, reason: "too-long" });
@@ -53,6 +65,9 @@ export function classifyHyperlinkUri(uri: string): HyperlinkUriSafety {
   }
   const scheme = URI_SCHEME_PATTERN.exec(uri)?.[1];
   if (scheme === undefined || !SAFE_URI_SCHEMES.has(scheme.toLowerCase())) {
+    return Object.freeze({ ok: false, reason: "unsupported-scheme" });
+  }
+  if (!hasSafeUriShape(uri, scheme.toLowerCase())) {
     return Object.freeze({ ok: false, reason: "unsupported-scheme" });
   }
   return Object.freeze({ ok: true });
@@ -80,7 +95,43 @@ function hasUnpairedSurrogate(value: string): boolean {
 function hasTerminalControl(value: string): boolean {
   for (let index = 0; index < value.length; index += 1) {
     const code = value.charCodeAt(index);
-    if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) return true;
+    if (
+      code < 0x20 ||
+      (code >= 0x7f && code <= 0x9f) ||
+      code === 0x2028 ||
+      code === 0x2029 ||
+      (code >= 0x202a && code <= 0x202e) ||
+      (code >= 0x2066 && code <= 0x2069) ||
+      code === 0x200e ||
+      code === 0x200f
+    ) {
+      return true;
+    }
   }
   return false;
+}
+
+function hasSafeUriShape(uri: string, scheme: string): boolean {
+  if (/\s/u.test(uri)) return false;
+  const payload = uri.slice(scheme.length + 1);
+  if (scheme === "http" || scheme === "https") {
+    if (!payload.startsWith("//")) return false;
+    const authority = payload.slice(2).split(/[/?#]/u, 1)[0] ?? "";
+    return authority.length > 0 && !authority.includes("@");
+  }
+  return payload.length > 0 && !payload.startsWith("//");
+}
+
+function isArray(value: unknown): value is readonly unknown[] {
+  return Array.isArray(value);
+}
+
+function readUri(value: unknown): string | null {
+  if (!isRecord(value)) return null;
+  const uri = value.uri;
+  return typeof uri === "string" ? uri : null;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
 }

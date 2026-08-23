@@ -228,6 +228,7 @@ export {
   classifyHyperlinkUri,
   isHyperlinkMetadataWithinBudget,
   isSafeHyperlinkUri,
+  MAX_HYPERLINK_ENTRIES,
   MAX_HYPERLINK_METADATA_BYTES,
   MAX_HYPERLINK_URI_LENGTH,
 } from "./link-policy.ts";

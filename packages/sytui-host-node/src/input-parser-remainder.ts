@@ -4,6 +4,8 @@ import type {
   InputParserRemainderContinuation,
 } from "./input-parser-types.ts";
 
+const MAX_REMAINDER_BYTES = 4_194_304;
+
 export interface InputStringRemainder {
   readonly kind: "string";
   readonly source: string;
@@ -48,8 +50,9 @@ export function isInputRemainderEmpty(input: InputRemainder): boolean {
 
 export function inputRemainderByteLength(
   input: InputRemainder,
-  maxBytes = Number.MAX_SAFE_INTEGER,
+  maxBytes = MAX_REMAINDER_BYTES,
 ): number {
+  validateMaxBytes(maxBytes);
   return boundedRemainderByteLength(input, maxBytes);
 }
 
@@ -57,9 +60,7 @@ export function takeInputBytes(
   input: InputRemainder,
   maxBytes: number,
 ): Readonly<{ readonly bytes: Uint8Array; readonly remainder: InputRemainder }> {
-  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
-    throw new RangeError("maxBytes must be a non-negative safe integer");
-  }
+  validateMaxBytes(maxBytes);
   if (maxBytes === 0 || isInputRemainderEmpty(input)) {
     return Object.freeze({ bytes: new Uint8Array(), remainder: input });
   }
@@ -114,6 +115,7 @@ export function createInputRemainderContinuation(
   input: InputRemainder,
   maxBytes: number,
 ): InputParserRemainderContinuation | null {
+  validateMaxBytes(maxBytes);
   if (isInputRemainderEmpty(input)) return null;
   let cached: InputParserRemainderChunk | undefined;
   return Object.freeze({
@@ -307,6 +309,12 @@ function boundedStringByteLength(source: string, start: number, maxBytes: number
 
 function scalarByteLength(codePoint: number): number {
   return codePoint <= 0x7f ? 1 : codePoint <= 0x7ff ? 2 : codePoint <= 0xffff ? 3 : 4;
+}
+
+function validateMaxBytes(maxBytes: number): void {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0 || maxBytes > MAX_REMAINDER_BYTES) {
+    throw new RangeError(`maxBytes must be between 0 and ${MAX_REMAINDER_BYTES}`);
+  }
 }
 
 function boundedAdd(current: number, increment: number): number {

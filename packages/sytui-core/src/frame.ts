@@ -17,6 +17,7 @@ import { MAX_HYPERLINK_METADATA_BYTES, MAX_HYPERLINK_URI_LENGTH } from "./link-p
 const MAX_DIMENSION = 32_768;
 const MAX_FRAME_CELLS = 1_000_000;
 const MAX_TEXT = 1_000_000;
+const MAX_FRAME_TEXT_BYTES = 4_194_304;
 const MAX_TABLE_ENTRIES = 65_536;
 const MAX_ID_LENGTH = 128;
 const UINT64_MAX = 18_446_744_073_709_551_615n;
@@ -364,12 +365,18 @@ function normalizeSpans(
   if (spans.length > MAX_FRAME_CELLS) limit("frame spans", spans.length);
   const ids = new Set<string>();
   const normalized: NormalizedSpan[] = [];
+  let textBytes = 0;
   for (const [index, span] of spans.entries()) {
     if (ids.has(span.id)) invalid("unique span IDs", span.id);
     ids.add(span.id);
     if (span.text.length < 1 || span.text.length > MAX_TEXT) {
       invalid("non-empty span text within the text limit", span.text);
     }
+    const spanTextBytes = TEXT_ENCODER.encode(span.text).byteLength;
+    if (spanTextBytes > MAX_FRAME_TEXT_BYTES - textBytes) {
+      limit("aggregate frame text", textBytes + spanTextBytes);
+    }
+    textBytes += spanTextBytes;
     validateDimension(span.row, `span ${index} row`);
     validateDimension(span.startColumn, `span ${index} start column`);
     validateDimension(span.width, `span ${index} width`);

@@ -62,6 +62,8 @@ const CSI = 0x5b;
 const MAX_ROUTE_GENERATION_LENGTH = 64;
 const MAX_COORDINATE = 1_000_000;
 const MAX_CODEPOINT = 0x10ffff;
+const MAX_BUFFER_BYTES = 4_194_304;
+const MAX_EVENTS_PER_FEED = 65_536;
 const UNSUPPORTED_MODIFIER_BITS = 16 | 64 | 128;
 export const PASTE_START = [ESC, CSI, 0x32, 0x30, 0x30, 0x7e] as const;
 export const PASTE_END = [ESC, CSI, 0x32, 0x30, 0x31, 0x7e] as const;
@@ -99,9 +101,26 @@ export function normalizeLimits(
   if (limits.maxUtf8Bytes !== 4) {
     throw new InputParserConfigurationError("maxUtf8Bytes must remain 4 for Unicode scalar values");
   }
-  if (limits.maxInputBytes > 4_194_304 || limits.maxPasteBytes > 4_194_304) {
+  if (limits.maxInputBytes > MAX_BUFFER_BYTES || limits.maxPasteBytes > MAX_BUFFER_BYTES) {
     throw new InputParserConfigurationError(
       "input and paste limits exceed the hard safety ceiling",
+    );
+  }
+  if (limits.maxEventsPerFeed > MAX_EVENTS_PER_FEED) {
+    throw new InputParserConfigurationError(
+      `maxEventsPerFeed exceeds the hard safety ceiling of ${MAX_EVENTS_PER_FEED}`,
+    );
+  }
+  if (
+    limits.maxSequenceBytes > MAX_BUFFER_BYTES ||
+    limits.maxCsiBytes > MAX_BUFFER_BYTES ||
+    limits.maxOscBytes > MAX_BUFFER_BYTES ||
+    limits.maxDcsBytes > MAX_BUFFER_BYTES ||
+    limits.maxApcBytes > MAX_BUFFER_BYTES ||
+    limits.maxTextBytes > MAX_BUFFER_BYTES
+  ) {
+    throw new InputParserConfigurationError(
+      `sequence and text limits exceed the hard safety ceiling of ${MAX_BUFFER_BYTES} bytes`,
     );
   }
   return Object.freeze(limits);

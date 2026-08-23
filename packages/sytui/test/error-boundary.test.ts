@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adaptPublicApp, adaptPublicFailure } from "../src/error-boundary.ts";
+import { adaptPublicApp, adaptPublicFailure, adaptPublicPromise } from "../src/error-boundary.ts";
 import type {
   SytuiApp,
   SytuiCloseReport,
@@ -104,5 +104,40 @@ describe("public error boundary", () => {
     expect(isSytuiError(step.input.error)).toBe(true);
     expect(isSytuiError(step.output?.probeError)).toBe(true);
     expect(isSytuiError((await app.invalidate())?.probeError)).toBe(true);
+  });
+
+  it("adapts synchronous throws from asynchronous facade methods", async () => {
+    const source = new Error("private synchronous failure");
+    const app = adaptPublicApp({
+      ...createApp(),
+      start: () => {
+        throw source;
+      },
+      interaction: {
+        ...createApp().interaction,
+        dispatchAsync: () => {
+          throw source;
+        },
+      },
+    });
+
+    await expect(app.start()).rejects.toMatchObject({
+      code: "SYTUI_APP_FAILURE",
+      message: "private synchronous failure",
+    });
+    await expect(
+      app.interaction.dispatchAsync({ type: "key", key: "a", modifiers: [], routeGeneration: "0" }),
+    ).rejects.toMatchObject({
+      code: "SYTUI_APP_FAILURE",
+      message: "private synchronous failure",
+    });
+  });
+
+  it("canonicalizes null promise rejections instead of throwing a null value", async () => {
+    await expect(adaptPublicPromise(Promise.reject(null))).rejects.toMatchObject({
+      code: "SYTUI_APP_FAILURE",
+      message: "unexpected application failure",
+      redacted: true,
+    });
   });
 });

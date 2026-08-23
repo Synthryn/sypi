@@ -23,6 +23,11 @@ import {
 } from "./encoder-colors.ts";
 import { changedRuns, hasAnsiOutput, sameCursor } from "./encoder-diff.ts";
 import { hasBoundedFrameLinks, indexFrameLinks } from "./encoder-links.ts";
+import {
+  validateFrameCollections,
+  validateFrameText,
+  type FrameValidationIssue,
+} from "./encoder-frame-validation.ts";
 
 const ESC = 0x1b;
 const BEL = 0x07;
@@ -702,10 +707,12 @@ function validateInput(input: TerminalEncoderInput): void {
       "use the canonical bounded frame identity",
     );
   }
-  validateFrameText(input.targetFrame);
+  throwFrameIssue(validateFrameCollections(input.targetFrame, "target frame"));
+  throwFrameIssue(validateFrameText(input.targetFrame));
   validateFrameColors(input.targetFrame);
   if (input.baselineFrame !== undefined && input.baselineFrame !== null) {
-    validateFrameText(input.baselineFrame);
+    throwFrameIssue(validateFrameCollections(input.baselineFrame, "baseline frame"));
+    throwFrameIssue(validateFrameText(input.baselineFrame));
     validateFrameColors(input.baselineFrame);
   }
   const frame = validateContractValue("CellFrame", input.targetFrame);
@@ -763,17 +770,9 @@ function validateIdentity(value: string, label: string): void {
   }
 }
 
-function validateFrameText(frame: CellFrame): void {
-  for (const span of frame.spans) {
-    if (hasUnpairedSurrogate(span.text) || hasTerminalControl(span.text)) {
-      throw new EncoderInputError(
-        "SYTUI_BOUNDARY_INVALID_UNICODE",
-        "well-formed printable Unicode frame text",
-        "malformed or terminal-control text",
-        "normalize text before composing the CellFrame",
-      );
-    }
-  }
+function throwFrameIssue(issue: FrameValidationIssue | null): void {
+  if (issue === null) return;
+  throw new EncoderInputError(issue.code, issue.expected, issue.received, issue.remedy);
 }
 
 function validateFrameColors(frame: CellFrame): void {
@@ -791,28 +790,6 @@ function validateFrameColor(value: string, label: string): void {
     `${label}=${value}`,
     "lower semantic colors to a supported terminal literal before encoding the CellFrame",
   );
-}
-
-function hasUnpairedSurrogate(value: string): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    if (code >= 0xd800 && code <= 0xdbff) {
-      const next = value.charCodeAt(index + 1);
-      if (next < 0xdc00 || next > 0xdfff) return true;
-      index += 1;
-    } else if (code >= 0xdc00 && code <= 0xdfff) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function hasTerminalControl(value: string): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) return true;
-  }
-  return false;
 }
 
 function encoderFailure(cause: unknown, input: TerminalEncoderInput): ContractResult<never> {

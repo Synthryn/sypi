@@ -647,6 +647,15 @@ describe("SyTUI bounded input parser", () => {
     expect(() => new InputParser({ limits: { maxEventsPerFeed: 1 } })).toThrow(
       InputParserConfigurationError,
     );
+    expect(() => new InputParser({ limits: { maxEventsPerFeed: 65_537 } })).toThrow(
+      InputParserConfigurationError,
+    );
+    expect(() => new InputParser({ limits: { maxSequenceBytes: 4_194_305 } })).toThrow(
+      InputParserConfigurationError,
+    );
+    expect(() => new InputParser({ limits: { maxTextBytes: 4_194_305 } })).toThrow(
+      InputParserConfigurationError,
+    );
     const parser = new InputParser();
     expect(errorCodes(parser.resize(0, 24, 1))).toEqual(["SYTUI_INPUT_MALFORMED_CONTROL"]);
   });

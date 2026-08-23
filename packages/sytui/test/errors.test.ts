@@ -187,4 +187,65 @@ describe("sytui public errors", () => {
     expect(first.message).toBe("private details");
     expect(first.message).not.toContain("\u001b");
   });
+
+  it("fails closed when a serialized error exposes throwing getters", () => {
+    const hostile = {};
+    Object.defineProperties(hostile, {
+      redacted: {
+        get: () => {
+          throw new Error("private marker");
+        },
+      },
+      code: { get: () => "SYTUI_APP_FAILURE" },
+      message: { get: () => "private message" },
+      remedy: { get: () => "retry" },
+    });
+
+    expect(isSytuiError(hostile)).toBe(false);
+    expect(formatSytuiError(hostile)).toBe(
+      "SYTUI_UNKNOWN_ERROR: unexpected application failure — review the application error and try again",
+    );
+    const adapted = adaptPublicFailure(hostile);
+    expect(adapted).toMatchObject({
+      code: "SYTUI_APP_FAILURE",
+      message: "unexpected application failure",
+      redacted: true,
+    });
+  });
+
+  it("canonicalizes public errors instead of returning caller-owned instances", () => {
+    const source = new SytuiAppError({
+      code: "SYTUI_APP_FAILURE",
+      message: "safe message",
+      remedy: "retry",
+      cause: "safe cause",
+    });
+
+    const adapted = adaptPublicFailure(source);
+    expect(adapted).toBeInstanceOf(SytuiAppError);
+    expect(adapted).not.toBe(source);
+    expect(adapted).toEqual(source);
+  });
+
+  it("bounds aggregate member access without invoking array materialization", () => {
+    const members = Array.from<unknown>({ length: 10_000 });
+    let reads = 0;
+    Object.defineProperty(members, "0", {
+      configurable: true,
+      get: () => {
+        reads += 1;
+        return new Error("private member");
+      },
+    });
+    const source = new AggregateError([], "private details");
+    Object.defineProperty(source, "errors", { configurable: true, get: () => members });
+    const adapted = adaptPublicFailure(source);
+    const aggregate = requireAggregateError(adapted);
+
+    expect(aggregate.errors).toHaveLength(17);
+    expect(reads).toBe(1);
+    expect(aggregate.errors.at(-1)).toMatchObject({
+      message: "additional aggregate failures omitted: 9984",
+    });
+  });
 });
