@@ -19,9 +19,11 @@ import {
 } from "./component-utils.ts";
 import { Text } from "./controls.ts";
 import { boundedTableCount, compositeWindowRange } from "./composite-window.ts";
-import { selectionCell } from "./selection.ts";
+import { selectionCell, selectionMarker } from "./selection.ts";
 import { boundedColumns, responsiveMode, suffixedId } from "./catalogue/shell-policy.ts";
 import type { TableProps } from "./component-types.ts";
+
+const MIN_WIDE_COLUMN_WIDTH = 10;
 
 /** A responsive table; caller bindings follow its single active row. */
 export const Table = (props: TableProps): UIElement => {
@@ -40,7 +42,8 @@ export const Table = (props: TableProps): UIElement => {
     bindings,
     ...rest
   } = props;
-  const compact = responsiveMode(boundedColumns(viewportColumns)) === "narrow";
+  const compact = tableNeedsStacking(boundedColumns(viewportColumns), columns.length);
+  const tableColumns = boundedColumns(viewportColumns);
   const selection =
     controller === undefined
       ? undefined
@@ -69,7 +72,16 @@ export const Table = (props: TableProps): UIElement => {
         (selectedId === undefined ? row.selected === true : sameKey(row.id, selectedId)));
     const rowCellIds = columns.map((_, columnIndex) => cellId(row.id, columnIndex));
     const rowCells = columns.map((column, columnIndex) =>
-      tableRowCell(row, column, columnIndex, columns.length, compact, selected, rowCellIds),
+      tableRowCell(
+        row,
+        column,
+        columnIndex,
+        columns.length,
+        compact,
+        tableColumns,
+        selected,
+        rowCellIds,
+      ),
     );
     return NativeView(
       cleanProps({
@@ -168,34 +180,35 @@ function tableHeader(
       }),
     );
   }
-  const compactHeaderCellId = headerCellIds[0];
+  const compactHeaderCells = columns.map((column, columnIndex) =>
+    Text({
+      ...(headerCellIds[columnIndex] === undefined ? {} : { id: headerCellIds[columnIndex] }),
+      text: column.label,
+      style: mergeLayout(undefined, cellLayout(1)),
+      semantics: withRole(
+        withRelationships(undefined, headerId === undefined ? [] : [headerId]),
+        "columnheader",
+        column.label,
+      ),
+    }),
+  );
   return NativeView(
     cleanProps({
       ...(headerId === undefined ? {} : { id: headerId }),
       label: `${label} records`,
-      children: [
-        Text({
-          ...(compactHeaderCellId === undefined ? {} : { id: compactHeaderCellId }),
-          text: `${label} records`,
-          tone: "accent",
-          semantics: withRole(
-            withRelationships(undefined, headerId === undefined ? [] : [headerId]),
-            "columnheader",
-            `${label} records`,
-          ),
-        }),
-        Text({
-          text:
-            columns.length === 0 ? "no fields" : columns.map((column) => column.label).join(", "),
-          tone: "muted",
-        }),
-      ],
+      children:
+        compactHeaderCells.length === 0
+          ? [
+              Text({
+                text: "no fields",
+                tone: "muted",
+                style: mergeLayout(undefined, cellLayout(1)),
+              }),
+            ]
+          : compactHeaderCells,
       style: mergeLayout(undefined, { direction: "column", overflow: "clip" }),
       semantics: withRole(
-        withRelationships(
-          undefined,
-          compactHeaderCellId === undefined ? [] : [compactHeaderCellId],
-        ),
+        withRelationships(undefined, headerRelationships),
         "row",
         `${label} records`,
       ),
@@ -213,6 +226,7 @@ function tableRowCell(
   columnIndex: number,
   columnCount: number,
   compact: boolean,
+  compactWidth: number,
   selected: boolean,
   ids: readonly string[],
 ): UIElement {
@@ -223,7 +237,9 @@ function tableRowCell(
   const id = ids[columnIndex];
   if (id === undefined) throw new Error("table cell identity is missing");
   if (selected && columnIndex === 0) {
-    return selectionCell(text, column.label, style, id, [row.id]);
+    return compact
+      ? responsiveSelectionCell(text, column.label, style, compactWidth, id, [row.id])
+      : selectionCell(text, column.label, style, id, [row.id]);
   }
   return Text({
     id,
@@ -232,6 +248,39 @@ function tableRowCell(
     style: mergeLayout(undefined, style),
     semantics: withRole(withRelationships(undefined, [row.id]), "cell", column.label),
   });
+}
+
+function responsiveSelectionCell(
+  text: string,
+  label: string,
+  style: ReturnType<typeof cellLayout>,
+  compactWidth: number,
+  id: UIKey,
+  relationships: readonly UIKey[],
+): UIElement {
+  return NativeView(
+    cleanProps({
+      id,
+      children: [
+        selectionMarker(),
+        Text({
+          text,
+          label,
+          style: mergeLayout(undefined, {
+            ...style,
+            width: { kind: "cells", value: Math.max(1, compactWidth - 1) },
+          }),
+        }),
+      ],
+      style: mergeLayout(undefined, { ...style, direction: "row" }),
+      semantics: withRole(withRelationships(undefined, relationships), "cell", label),
+    }),
+  );
+}
+
+function tableNeedsStacking(viewportColumns: number, columnCount: number): boolean {
+  if (responsiveMode(viewportColumns) === "narrow") return true;
+  return columnCount > Math.max(1, Math.floor(viewportColumns / MIN_WIDE_COLUMN_WIDTH));
 }
 
 function selectedTableRowLabel(

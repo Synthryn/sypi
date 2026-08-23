@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { renderElement, type UIElement } from "@sytui/jsx";
 import { Table } from "../src/index.ts";
+import { projectUi } from "./helpers.ts";
 
 const VIEWPORTS = [20, 40, 80, 120] as const;
 
@@ -20,12 +21,12 @@ function tableAt(columns: number): UIElement {
   });
 }
 
-function renderAt(element: UIElement, columns: number) {
+function renderAt(element: UIElement, columns: number, rows = 12) {
   const rendered = renderElement(element, {
     sessionGeneration: 1n,
     revision: 1n,
     baseRevision: null,
-    viewport: { columns, rows: 12 },
+    viewport: { columns, rows },
   });
   if (!rendered.ok) throw new Error(rendered.error.code);
   return rendered.value;
@@ -83,7 +84,16 @@ describe("@sytui/ui responsive table", () => {
       label: "jobs records",
       style: { layout: { direction: "column" } },
     });
-    expect(header.children[1]?.props).toMatchObject({ text: "name, state" });
+    expect(header.children).toHaveLength(2);
+    expect(header.children[0]?.props).toMatchObject({
+      text: "name",
+      semantics: { role: "columnheader", name: "name" },
+      style: { layout: { width: { kind: "fraction", weight: 1 } } },
+    });
+    expect(header.children[1]?.props).toMatchObject({
+      text: "state",
+      semantics: { role: "columnheader", name: "state" },
+    });
     expect(firstRow.props).toMatchObject({
       style: { layout: { direction: "column", overflow: "clip" } },
     });
@@ -112,5 +122,63 @@ describe("@sytui/ui responsive table", () => {
     });
     expect(firstRow.children[0]?.props).toMatchObject({ text: "build" });
     expect(firstRow.children[1]?.props).toMatchObject({ text: "ready" });
+  });
+
+  it.each(VIEWPORTS)("keeps five-column records and actions reachable at %i columns", (columns) => {
+    const table = Table({
+      id: "release-table",
+      label: "releases",
+      viewportColumns: columns,
+      columns: [
+        { id: "name", label: "name" },
+        { id: "status", label: "status" },
+        { id: "owner", label: "owner" },
+        { id: "age", label: "age" },
+        { id: "action", label: "action" },
+      ],
+      rows: [
+        {
+          id: "release-1",
+          cells: ["sytui", "ready", "platform", "2m", "promote"],
+          selected: true,
+        },
+      ],
+    });
+    const header = childAt(table, 0);
+    const row = childAt(table, 1);
+    const frameText = renderAt(table, columns, 20)
+      .cellFrame.spans.map((span) => span.text)
+      .join("");
+
+    for (const value of [
+      "name",
+      "status",
+      "owner",
+      "age",
+      "action",
+      "sytui",
+      "ready",
+      "platform",
+      "2m",
+      "promote",
+    ]) {
+      expect(frameText, `missing ${value} at ${String(columns)} columns`).toContain(value);
+    }
+    expect(header.children).toHaveLength(5);
+    expect(row.children).toHaveLength(5);
+    expect(row.props.bindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          commandId: "table.select",
+          pointerRoutes: [{ gesture: "activate", button: "primary" }],
+        }),
+      ]),
+    );
+
+    const scene = projectUi(table);
+    const headerNode = scene.nodes.find((node) => node.semantics?.role === "row");
+    expect(headerNode).toBeDefined();
+    expect(headerNode?.semantics?.relationships).toHaveLength(5);
+    expect(scene.nodes.filter((node) => node.semantics?.role === "columnheader")).toHaveLength(5);
   });
 });
