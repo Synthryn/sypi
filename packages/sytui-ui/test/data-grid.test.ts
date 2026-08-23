@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { DataGrid, type DataGridProps } from "../src/index.ts";
-import type { UIElement } from "@sytui/jsx";
+import { renderElement, type UIElement } from "@sytui/jsx";
+import { requireRender } from "./helpers.ts";
 
 function grid(overrides: Partial<DataGridProps> = {}): UIElement {
   return DataGrid({
@@ -110,6 +111,69 @@ describe("@sytui/ui DataGrid", () => {
     expect(childAt(element, 2).props).toMatchObject({
       style: { interaction: { focusable: true } },
     });
+  });
+
+  it("filters rows by a bounded query while retaining row selection semantics", () => {
+    const element = grid({
+      filterQuery: "\nRUN",
+      filterColumnIds: ["state"],
+      activeId: "test",
+    });
+    const row = childAt(element, 1);
+
+    expect(element.props).toMatchObject({
+      semantics: {
+        role: "grid",
+        value: "1 matching row for RUN",
+        relationships: ["jobs-grid:header", "test"],
+      },
+    });
+    expect(element.children).toHaveLength(2);
+    expect(row.props).toMatchObject({
+      id: "test",
+      style: { interaction: { focusable: true, disabled: false } },
+    });
+    expect(row.props.bindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          commandId: "data-grid.select",
+          actionId: "test",
+          pointerRoutes: [{ gesture: "activate", button: "primary" }],
+        }),
+      ]),
+    );
+  });
+
+  it("keeps filter column selection deterministic and exposes a useful empty result", () => {
+    const empty = grid({ filterQuery: "ready", filterColumnIds: ["name"] });
+    const match = grid({ filterQuery: "ready", filterColumnIds: ["state"] });
+
+    expect(empty.props).toMatchObject({
+      semantics: { value: "0 matching rows for ready", relationships: ["jobs-grid:header"] },
+    });
+    expect(empty.children).toHaveLength(2);
+    expect(childAt(empty, 1).props).toMatchObject({ text: "no rows" });
+    expect(match.props).toMatchObject({
+      semantics: {
+        value: "1 matching row for ready",
+        relationships: ["jobs-grid:header", "build"],
+      },
+    });
+    expect(childAt(match, 1).props).toMatchObject({ id: "build" });
+  });
+
+  it.each([20, 40, 80, 120])("keeps filtered records bounded at %i columns", (columns) => {
+    const element = grid({ filterQuery: "running", viewportColumns: columns });
+    const rendered = requireRender(
+      renderElement(element, {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        viewport: { columns, rows: 8 },
+      }),
+    );
+
+    expect(rendered.cellFrame.cells).toHaveLength(columns * 8);
   });
 
   it("renders an explicit empty state and disables caller bindings with no enabled rows", () => {

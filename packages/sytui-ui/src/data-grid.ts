@@ -28,6 +28,7 @@ import { selectionCell } from "./selection.ts";
 export const MAX_DATA_GRID_COLUMNS = 256;
 export const MAX_DATA_GRID_MATERIALIZED_ROWS = 512;
 export const DEFAULT_DATA_GRID_MATERIALIZED_ROWS = 16;
+const MAX_DATA_GRID_FILTER_LENGTH = 4_096;
 
 export type DataGridCell = string | number | bigint | undefined;
 
@@ -52,6 +53,10 @@ export interface DataGridProps extends UICommonProps {
   readonly rows: readonly DataGridRow[];
   /** Terminal width used to switch the grid to labeled records. */
   readonly viewportColumns?: number;
+  /** Case-insensitive bounded text filter applied to row labels and cells. */
+  readonly filterQuery?: string;
+  /** Optional column IDs searched by `filterQuery`; omitted means every column. */
+  readonly filterColumnIds?: readonly string[];
   readonly selectedId?: UIKey;
   /** Focused row identity; selection and focus can be controlled separately. */
   readonly activeId?: UIKey;
@@ -78,6 +83,8 @@ export const DataGrid: CatalogueComponent<DataGridProps> = (props: DataGridProps
     columns: sourceColumns,
     rows,
     viewportColumns,
+    filterQuery: sourceFilterQuery,
+    filterColumnIds,
     selectedId,
     activeId,
     activeRowId,
@@ -93,22 +100,27 @@ export const DataGrid: CatalogueComponent<DataGridProps> = (props: DataGridProps
     ...rest
   } = props;
   const columns = sourceColumns.slice(0, MAX_DATA_GRID_COLUMNS);
+  const filterQuery = boundedFilterQuery(sourceFilterQuery);
+  const visibleSourceRows = filterDataGridRows(rows, columns, filterQuery, filterColumnIds);
   const compact = responsiveMode(boundedColumns(viewportColumns)) === "narrow";
   const selection =
     controller === undefined
       ? undefined
       : matchingSelectionSnapshot(
           controller.snapshot,
-          rows.map((row) => row.id),
+          visibleSourceRows.map((row) => row.id),
         );
   const activeIndex = dataGridActiveIndex(
-    rows,
+    visibleSourceRows,
     activeId,
     activeRowId,
     selectedId,
     selection?.activeIndex,
   );
-  const enabledCount = rows.reduce((count, row) => count + (row.disabled === true ? 0 : 1), 0);
+  const enabledCount = visibleSourceRows.reduce(
+    (count, row) => count + (row.disabled === true ? 0 : 1),
+    0,
+  );
   const surfaceDisabled = enabledCount === 0 || rest.style?.interaction?.disabled === true;
   const routedBindings = surfaceDisabled ? disableBindings(bindings) : bindings;
   const requestedRows = maxMaterializedRows ?? maxVisibleRows ?? maxVisibleItems;
@@ -116,8 +128,8 @@ export const DataGrid: CatalogueComponent<DataGridProps> = (props: DataGridProps
     MAX_DATA_GRID_MATERIALIZED_ROWS,
     boundedTableCount(requestedRows, columns.length),
   );
-  const range = compositeWindowRange(rows.length, activeIndex, materializedRows);
-  const visibleRows = rows.slice(range.start, range.end);
+  const range = compositeWindowRange(visibleSourceRows.length, activeIndex, materializedRows);
+  const visibleRows = visibleSourceRows.slice(range.start, range.end);
   const headerId = suffixedId(rest.id, "header");
   const header = dataGridHeader(label, columns, compact, headerId);
   const rowChildren = dataGridRows({
@@ -128,17 +140,25 @@ export const DataGrid: CatalogueComponent<DataGridProps> = (props: DataGridProps
     navigation,
     range,
     rowCommandId,
-    rows,
+    rows: visibleSourceRows,
     selectedId,
     selection,
     activeIndex,
     routedBindings,
     surfaceDisabled,
   });
-  const selectedLabel = selectedDataGridRowLabel(rows, selection, selectedId);
+  const selectedLabel = selectedDataGridRowLabel(visibleSourceRows, selection, selectedId);
   const activeLabel =
-    activeIndex < 0 ? undefined : (rows[activeIndex]?.label ?? String(rows[activeIndex]?.id ?? ""));
-  const gridValue = selectedLabel ?? (activeLabel === "" ? undefined : activeLabel) ?? emptyLabel;
+    activeIndex < 0
+      ? undefined
+      : (visibleSourceRows[activeIndex]?.label ?? String(visibleSourceRows[activeIndex]?.id ?? ""));
+  const gridValue = dataGridValue(
+    selectedLabel,
+    activeLabel,
+    emptyLabel,
+    filterQuery,
+    visibleSourceRows.length,
+  );
   return NativeView(
     cleanProps({
       ...rest,
@@ -238,7 +258,7 @@ function dataGridRows(options: DataGridRowsOptions): readonly UIElement[] {
             row.id,
           ),
           ...(navigation && enabledCount > 0 && index === activeIndex
-            ? selectionNavigationBindings(label, disabled, row.id)
+            ? selectionNavigationBindings(label, disabled)
             : []),
         ],
       }),
@@ -386,4 +406,46 @@ function selectedDataGridRowLabel(
     if (row !== undefined && row.disabled !== true) return row.label ?? String(row.id);
   }
   return undefined;
+}
+
+function boundedFilterQuery(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  const normalized = value.replace(/[\r\n]+/gu, " ").trim();
+  if (normalized.length === 0) return undefined;
+  return Array.from(normalized).slice(0, MAX_DATA_GRID_FILTER_LENGTH).join("");
+}
+
+function filterDataGridRows(
+  rows: readonly DataGridRow[],
+  columns: readonly DataGridColumn[],
+  query: string | undefined,
+  columnIds: readonly string[] | undefined,
+): readonly DataGridRow[] {
+  if (query === undefined) return rows;
+  const normalizedQuery = query.toLocaleLowerCase("en-US");
+  const requestedColumns = new Set((columnIds ?? []).slice(0, MAX_DATA_GRID_COLUMNS));
+  const indices = columns
+    .map((column, index) => ({ column, index }))
+    .filter(({ column }) => requestedColumns.size === 0 || requestedColumns.has(column.id))
+    .map(({ index }) => index);
+  return rows.filter((row) => {
+    const rowLabel = row.label ?? String(row.id);
+    if (rowLabel.toLocaleLowerCase("en-US").includes(normalizedQuery)) return true;
+    return indices.some((index) =>
+      tableCell(row.cells[index]).toLocaleLowerCase("en-US").includes(normalizedQuery),
+    );
+  });
+}
+
+function dataGridValue(
+  selectedLabel: string | undefined,
+  activeLabel: string | undefined,
+  emptyLabel: string,
+  filterQuery: string | undefined,
+  visibleRowCount: number,
+): string {
+  if (filterQuery !== undefined) {
+    return `${String(visibleRowCount)} matching ${visibleRowCount === 1 ? "row" : "rows"} for ${filterQuery}`;
+  }
+  return selectedLabel ?? (activeLabel === "" ? undefined : activeLabel) ?? emptyLabel;
 }
