@@ -294,17 +294,10 @@ function tabsView(
   const activeIndex = Math.min(state.tabIndex, labels.length - 1);
   const activeLabel = labels[activeIndex] ?? "summary";
   return (
-    <Tabs
+    <Focusable
       id="views"
       label="views"
-      controller={showOutput ? widgets?.tabs : undefined}
-      activeId={activeLabel}
-      items={labels.map((label, index) => ({
-        id: label,
-        label,
-        commandId: `shell.tabs.select.${index}`,
-        panel: Text({ text: `${label} view`, tone: "muted" }),
-      }))}
+      role="tablist"
       semantics={{
         role: "tablist",
         name: "views",
@@ -318,7 +311,20 @@ function tabsView(
         interaction: { focusable: true, disabled: false, pointerEvents: "auto" },
       }}
       bindings={tabBindings()}
-    />
+    >
+      <Tabs
+        id="views-tabs"
+        label="view options"
+        controller={showOutput ? widgets?.tabs : undefined}
+        activeId={activeLabel}
+        items={labels.map((label, index) => ({
+          id: label,
+          label,
+          commandId: `shell.tabs.select.${index}`,
+          panel: Text({ text: `${label} view`, tone: "muted" }),
+        }))}
+      />
+    </Focusable>
   );
 }
 
