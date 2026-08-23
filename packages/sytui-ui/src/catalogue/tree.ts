@@ -96,7 +96,12 @@ export const Tree: CatalogueComponent<TreeProps> = (props: TreeProps): UIElement
           ),
         );
   const activeVisibleIndex = visible.findIndex((entry) => activeId === String(entry.item.id));
-  const scrollOffset = treeActiveScrollOffset(visible, activeVisibleIndex, maximum);
+  const scrollOffset = treeActiveScrollOffset(
+    visible,
+    activeVisibleIndex,
+    maximum,
+    maxVisibleItems !== undefined,
+  );
   return NativeScrollArea(
     cleanProps({
       ...rest,
@@ -257,8 +262,11 @@ function treeActiveScrollOffset(
   visible: readonly VisibleTreeItem[],
   activeIndex: number,
   maximum: number,
+  revealWhenAllMaterialized: boolean,
 ): number {
-  if (activeIndex <= 0 || visible.length < maximum) return 0;
+  if (activeIndex <= 0 || (!revealWhenAllMaterialized && visible.length < maximum)) {
+    return 0;
+  }
   const offset = visible
     .slice(0, activeIndex)
     .reduce((total, entry) => total + (entry.item.description === undefined ? 1 : 2), 0);

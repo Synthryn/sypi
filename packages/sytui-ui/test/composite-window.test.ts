@@ -402,6 +402,26 @@ describe("@sytui/ui bounded composite windows", () => {
     },
   );
 
+  it.each(VIEWPORTS)(
+    "reveals an active tree item when every logical row is materialized at %i columns",
+    (columns) => {
+      const items = Array.from({ length: 4 }, (_, index) => ({
+        id: `tree-item-${String(index)}`,
+        label: `Tree item ${String(index)}`,
+      }));
+      const rendered = renderAt(
+        Tree({ items, selectedId: "tree-item-3", maxVisibleItems: 8 }),
+        columns,
+        2,
+      );
+      expect(rendered.scene.nodes.find((node) => node.kind === "ScrollArea")?.props).toMatchObject({
+        offsetRow: 3,
+      });
+      assertActivePlacement(rendered, "treeitem");
+      assertHostFocusTrace(rendered, "treeitem");
+    },
+  );
+
   it.each(VIEWPORTS)("keeps a high-offset flat tree active at %i columns", (columns) => {
     const items = Array.from({ length: 65_537 }, (_, index) => ({
       id: `node-${String(index)}`,
