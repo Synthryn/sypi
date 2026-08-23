@@ -122,6 +122,44 @@ describe("sytui public errors", () => {
     }
   });
 
+  it("redacts underscore and hyphen-delimited credential names in messages and causes", () => {
+    const diagnostics = [
+      "request failed: OPENAI_API_KEY=sk-proj-test-value",
+      "request failed: AWS_SECRET_ACCESS_KEY=aws-test-value",
+      "request failed: MY_ACCESS_TOKEN=my-test-value",
+      "request failed: x-api-key: test-value",
+    ] as const;
+
+    for (const diagnostic of diagnostics) {
+      const error = new SytuiAppError({
+        code: "SYTUI_APP_FAILURE",
+        message: diagnostic,
+        remedy: "retry with a safe configuration",
+        cause: diagnostic,
+      });
+
+      expect(error.message).toBe("<redacted>");
+      expect(error.cause).toBe("<redacted>");
+      expect(formatSytuiError(error)).not.toContain(diagnostic);
+      expect(JSON.stringify(error)).not.toContain(diagnostic);
+    }
+  });
+
+  it("does not redact ordinary words that merely mention credential terms", () => {
+    const diagnostics = [
+      "the api_key field is optional",
+      "secret access token metadata is displayed",
+      "preapi_key=value is not a credential identifier",
+    ] as const;
+
+    for (const diagnostic of diagnostics) {
+      const error = new SytuiAppError("SYTUI_APP_FAILURE", diagnostic);
+
+      expect(error.message).toBe(diagnostic);
+      expect(error.cause).toBeUndefined();
+    }
+  });
+
   it("removes control bytes and terminal hyperlinks before exposing diagnostics", () => {
     const error = new SytuiAppError(
       "SYTUI_APP_FAILURE",
