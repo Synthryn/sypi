@@ -821,9 +821,12 @@ function boundedLine(value: string): string {
   let sanitized = "";
   for (const character of value) {
     const codePoint = character.codePointAt(0) ?? 0;
-    sanitized += codePoint <= 0x1f || codePoint === 0x7f ? " " : character;
+    const replacement = codePoint <= 0x1f || codePoint === 0x7f ? " " : character;
+    if (sanitized.length + replacement.length > MAX_DIFF_LINE_LENGTH) break;
+    sanitized += replacement;
+    if (sanitized.length === MAX_DIFF_LINE_LENGTH) break;
   }
-  return boundedText(sanitized, MAX_DIFF_LINE_LENGTH);
+  return sanitized;
 }
 
 function boundedText(value: string, maximum: number, fallback?: string): string {

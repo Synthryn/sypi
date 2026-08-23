@@ -290,11 +290,12 @@ function admitTokens(
     }
     const suppliedToken = supplied[index];
     if (suppliedToken === undefined) throw new RangeError("code highlighter token disappeared");
-    validateTokenText(text);
-    reconstructed += text;
-    if (reconstructed.length > line.length) {
+    const remaining = line.length - reconstructed.length;
+    validateTokenText(text.length > remaining ? text.slice(0, Math.max(0, remaining)) : text);
+    if (text.length > remaining) {
       throw new RangeError("code highlighter emitted text outside the source line");
     }
+    reconstructed += text;
     const parts = tokenParts(text, context.maxTokenLength);
     for (const part of parts) {
       if (admitted.length >= context.maxTokens) {
@@ -488,12 +489,12 @@ function boundedText(value: string, maximum: number): string {
   let sanitized = "";
   for (const character of value) {
     const codePoint = character.codePointAt(0) ?? 0;
-    sanitized += isUnsafeCodePoint(codePoint) ? " " : character;
+    const replacement = isUnsafeCodePoint(codePoint) ? " " : character;
+    if (sanitized.length + replacement.length > maximum) break;
+    sanitized += replacement;
+    if (sanitized.length === maximum) break;
   }
-  if (sanitized.length <= maximum) return sanitized;
-  const result = sanitized.slice(0, maximum);
-  const final = result.charCodeAt(result.length - 1);
-  return final >= 0xd800 && final <= 0xdbff ? result.slice(0, -1) : result;
+  return sanitized;
 }
 
 function isUnsafeCodePoint(codePoint: number): boolean {

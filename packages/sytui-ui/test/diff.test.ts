@@ -291,4 +291,16 @@ describe("SyTUI Diff surface", () => {
     expect(surface.children[0]?.children.length).toBeLessThanOrEqual(1);
     expect(MAX_DIFF_INTRA_LINE_GRAPHEMES).toBeGreaterThan(width);
   });
+
+  it("bounds structured line sanitization before materializing the row", () => {
+    const source = `${"x".repeat(MAX_DIFF_LINE_LENGTH * 2)}\u001bhidden`;
+    const surface = Diff({
+      lines: [{ kind: "context", content: source }],
+      columns: 20,
+      intraline: false,
+    });
+
+    expect(textOf(required(surface.children[0]))).toHaveLength(MAX_DIFF_LINE_LENGTH + 1);
+    expect(textOf(required(surface.children[0]))).not.toContain("hidden");
+  });
 });

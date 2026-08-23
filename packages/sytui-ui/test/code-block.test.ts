@@ -54,6 +54,9 @@ const overflowHighlighter: CodeHighlighter = (line) =>
     text: line,
   }));
 const echoHighlighter: CodeHighlighter = (line) => [{ kind: "plain", text: line }];
+const oversizedHighlighter: CodeHighlighter = () => [
+  { kind: "plain", text: "x".repeat(MAX_CODE_BLOCK_SOURCE_LENGTH * 2) },
+];
 
 describe("SyTUI CodeBlock surface", () => {
   it("uses bounded built-in lexical tokens without ANSI interpretation", () => {
@@ -111,6 +114,12 @@ describe("SyTUI CodeBlock surface", () => {
         highlighter: invalidHighlighter([{ kind: "plain", text: "a\nbc" }]),
       }),
     ).toThrow(/ANSI escapes or line breaks/u);
+  });
+
+  it("rejects oversized provider output before retaining text outside the source", () => {
+    expect(() => CodeBlock({ code: "x", highlighter: oversizedHighlighter })).toThrow(
+      /outside the source line/u,
+    );
   });
 
   it("keeps source rows, syntax children, and accessibility frames bounded at 20 columns", () => {
