@@ -452,7 +452,7 @@ function bindCustomSurfaceDimensions(
   layout: LayoutResult,
 ): ReadonlyMap<string, CustomSurfaceSnapshot> | undefined {
   if (input === undefined) return undefined;
-  const placements = new Map(
+  const placements = new Map<string, LayoutResult["placements"][number]>(
     layout.placements.map((placement) => [placement.id, placement] as const),
   );
   const bound = new Map<string, CustomSurfaceSnapshot>();
