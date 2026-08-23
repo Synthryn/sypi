@@ -23,8 +23,14 @@ The showcase covers:
 Run the application from the repository checkout:
 
 ```sh
-npm run sytui:build
-npm run sytui:run
+npm run sytui:showcase
+```
+
+To run the example package directly, use its local scripts:
+
+```sh
+npm --prefix examples/sytui-showcase run sytui:build
+npm --prefix examples/sytui-showcase run sytui:run
 ```
 
 Use `Escape` to close an open overlay, `Enter` on focused controls, and
