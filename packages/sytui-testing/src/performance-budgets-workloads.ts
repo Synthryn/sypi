@@ -4,9 +4,8 @@ import {
   type InputParserFeedResult,
   type WriterSink,
 } from "@sytui/host-node";
-import { Text } from "@sytui/jsx";
+import { createRetainedHost } from "@sytui/core";
 
-import { ComponentTestRenderer } from "./component-renderer.ts";
 import { type NamedPerformanceExecution, type PerformanceClock } from "./performance-budgets.ts";
 
 const PARSER_FLOOD_BYTES = 16_384;
@@ -14,38 +13,31 @@ const PARSER_FEED_BYTES = 1_024;
 const WRITER_BYTES = 1_024;
 const IDLE_TICKS_PER_INTERVAL = 8;
 
-export async function runIdle(nowMicros: PerformanceClock): Promise<NamedPerformanceExecution> {
-  const renderer = new ComponentTestRenderer(Text({ text: "idle probe" }), {
-    viewport: { columns: 20, rows: 4 },
-  });
+export function runIdle(nowMicros: PerformanceClock): NamedPerformanceExecution {
+  const scheduler = createRetainedHost(1n, { viewport: { columns: 20, rows: 4 } });
+  const opened = scheduler.open();
+  if (!opened.ok) throw new Error(`idle scheduler open returned ${opened.error.code}`);
   const started = nowMicros();
   let idleTicks = 0;
   let idleFrames = 0;
-  let failure: Error | null = null;
-  while (failure === null && idleTicks < IDLE_TICKS_PER_INTERVAL) {
-    const beforeRevision = renderer.snapshot.revision;
-    const settled = await renderer.idle();
-    if (!settled.ok) {
-      failure = new Error(`idle renderer returned ${settled.error.code}`);
-      break;
+  while (idleTicks < IDLE_TICKS_PER_INTERVAL) {
+    const before = scheduler.state.scheduler;
+    const settled = scheduler.reduceNext();
+    if (!settled.ok) throw new Error(`idle scheduler reduce returned ${settled.error.code}`);
+    const after = settled.value.state.scheduler;
+    if (
+      before.lastCompletedBuildId !== after.lastCompletedBuildId &&
+      after.lastCompletedBuildId !== null
+    ) {
+      idleFrames += 1;
     }
-    const afterRevision = renderer.snapshot.revision;
-    const renderedFrames = afterRevision - beforeRevision;
-    if (renderedFrames < 0n || renderedFrames > BigInt(Number.MAX_SAFE_INTEGER)) {
-      failure = new Error("idle renderer returned an invalid frame count");
-      break;
-    }
-    idleFrames += Number(renderedFrames);
     idleTicks += 1;
   }
-  const disposed = renderer.dispose();
-  if (!disposed.ok) {
-    throw new Error(`idle renderer dispose returned ${disposed.error.code}`);
-  }
-  if (failure !== null) throw failure;
+  const disposed = scheduler.dispose();
+  if (!disposed.ok) throw new Error(`idle scheduler dispose returned ${disposed.error.code}`);
   const finished = nowMicros();
   if (!Number.isFinite(started) || !Number.isFinite(finished) || finished < started) {
-    throw new Error("idle renderer returned a non-monotonic measurement interval");
+    throw new Error("idle scheduler returned a non-monotonic measurement interval");
   }
   return {
     correctness: {
@@ -53,7 +45,7 @@ export async function runIdle(nowMicros: PerformanceClock): Promise<NamedPerform
       invalidation: false,
     },
     metrics: { bytes: 0, idleFrames, operations: idleTicks },
-    variant: "component-renderer-idle-window",
+    variant: "retained-scheduler-idle-window",
   };
 }
 

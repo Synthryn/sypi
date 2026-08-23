@@ -60,6 +60,8 @@ const NAMED_PERFORMANCE_ARTIFACT_INPUTS = [
   "packages/sytui-ui/package.json",
   "packages/sytui-ui/tsconfig.build.json",
   "scripts/sytui/p4-04-performance.mjs",
+  "scripts/sytui/p4-04-performance-paths.mjs",
+  "scripts/sytui/p4-04-performance-receipt.mjs",
 ] as const;
 
 function copyNamedPerformanceFixture(destination: string): void {
@@ -165,7 +167,14 @@ describe("named TypeScript performance measurements", () => {
       "packages/sytui-ui/src/components.ts",
       "packages/sytui/src/index.ts",
       "packages/sytui-testing/src/performance-budgets.ts",
+      "package.json",
+      "package-lock.json",
       "tsconfig.base.json",
+      "tsconfig.sytui.json",
+      "scripts/sytui/build-packages.mjs",
+      "scripts/sytui/p4-04-performance.mjs",
+      "scripts/sytui/p4-04-performance-paths.mjs",
+      "scripts/sytui/p4-04-performance-receipt.mjs",
       "packages/sytui-core/tsconfig.build.json",
       "packages/sytui-ui/package.json",
     ] as const;
@@ -182,6 +191,10 @@ describe("named TypeScript performance measurements", () => {
         expect(namedPerformanceArtifactHash(fixture), relativePath).not.toBe(baseline);
         writeFileSync(path, original);
       }
+
+      const missingClosureInput = join(fixture, "scripts/sytui/p4-04-performance-receipt.mjs");
+      rmSync(missingClosureInput);
+      expect(namedPerformanceArtifactHash(fixture)).toBeNull();
     } finally {
       rmSync(fixture, { force: true, recursive: true });
     }
@@ -200,21 +213,16 @@ describe("named TypeScript performance measurements", () => {
     expect(report.measurements.map((measurement) => measurement.workloadId)).toEqual([
       ...DEDICATED_PERFORMANCE_WORKLOADS,
     ]);
-    expect(report.measurements.map((measurement) => measurement.idleFrames)).toEqual([
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      0,
-    ]);
+    expect(DEDICATED_PERFORMANCE_WORKLOADS).toEqual(NAMED_PERFORMANCE_WORKLOADS);
+    expect(
+      report.measurements.find((measurement) => measurement.workloadId === "idle"),
+    ).toMatchObject({ idleFrames: 0 });
+    const nonIdle = report.measurements.filter((measurement) => measurement.workloadId !== "idle");
+    expect(nonIdle.map((measurement) => measurement.idleFrames)).toEqual(nonIdle.map(() => null));
     expect(report.measurements[4]?.metrics.frameCells).toBeTypeOf("number");
     expect(report.measurements[4]?.metrics.renderPasses).toBeTypeOf("number");
+    expect(report.measurements[7]?.metrics.editorCommands).toBe(7);
+    expect(report.measurements[8]?.metrics.frameCells).toBeTypeOf("number");
     expect(report.measurements[4]?.correctnessHash).toMatch(/^[a-f0-9]{64}$/u);
   }, 30_000);
 
@@ -251,6 +259,24 @@ describe("named TypeScript performance measurements", () => {
     }
   }, 30_000);
 
+  it("keeps a passing diagnostic threshold non-authoritative", async () => {
+    const report = await runNamedPerformanceBenchmarks({
+      nowMicros: stepClock(),
+      requiredWorkloads: ["parser-flood"],
+      sampleResources: true,
+      samples: 1,
+      warmup: 0,
+      workloads: ["parser-flood"],
+    });
+
+    expect(report.measurements[0]?.thresholdOutcome).toBe("within-threshold");
+    expect(report).toMatchObject({
+      gate: { outcome: "blocked" },
+      thresholdsEnforced: false,
+      timing: { status: "diagnostic" },
+    });
+  });
+
   it("requires queue and idle evidence only from workloads that measure it", async () => {
     const report = await runNamedPerformanceBenchmarks({
       nowMicros: stepClock(),
@@ -264,7 +290,11 @@ describe("named TypeScript performance measurements", () => {
     const parser = report.measurements[1];
     const writer = report.measurements[2];
 
-    expect(idle).toMatchObject({ idleFrames: 0, queuePeak: null });
+    expect(idle).toMatchObject({
+      idleFrames: 0,
+      queuePeak: null,
+      variant: "retained-scheduler-idle-window",
+    });
     expect(idle?.metrics.operations).toBeGreaterThan(0);
     expect(idle?.correctnessHash).toMatch(/^[a-f0-9]{64}$/u);
     expect(parser?.queuePeak).toBeTypeOf("number");

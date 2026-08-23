@@ -73,6 +73,8 @@ const NAMED_PERFORMANCE_ARTIFACT_INPUTS = Object.freeze([
   "packages/sytui-ui/package.json",
   "packages/sytui-ui/tsconfig.build.json",
   "scripts/sytui/p4-04-performance.mjs",
+  "scripts/sytui/p4-04-performance-paths.mjs",
+  "scripts/sytui/p4-04-performance-receipt.mjs",
 ] as const);
 
 const NAMED_PERFORMANCE_SOURCE_ROOTS = Object.freeze([

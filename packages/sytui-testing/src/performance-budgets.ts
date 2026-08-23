@@ -104,17 +104,7 @@ export const NAMED_PERFORMANCE_THRESHOLDS: Readonly<
 });
 
 export const DEDICATED_PERFORMANCE_WORKLOADS = Object.freeze([
-  "no-op",
-  "one-cell",
-  "rows-1k",
-  "rows-10k",
-  "long-editor",
-  "stream-append",
-  "markdown-stream",
-  "stream",
-  "parser-flood",
-  "partial-writer",
-  "idle",
+  ...NAMED_PERFORMANCE_WORKLOADS,
 ] as const);
 
 export type DedicatedPerformanceWorkload = (typeof DEDICATED_PERFORMANCE_WORKLOADS)[number];
