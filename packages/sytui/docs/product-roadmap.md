@@ -150,6 +150,79 @@ or fail closed; (6) disposal is idempotent and reports cleanup failures; and
 boundary. This prevents a visually impressive component from being counted as
 complete while its focus, error, package, or terminal contract remains hollow.
 
+## Industry-scale expansion backlog
+
+The ledger above describes the current public contract. This backlog is split
+into small, independently reviewable packages so that “full framework” does
+not become one untestable feature ticket. Every package must either land with
+a focused public-path test or remain explicitly marked planned/blocked; a demo
+alone never promotes a row.
+
+### Authoring and editor depth
+
+| ID        | Package            | Exit evidence                                                                                                                                                              |
+| --------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AUTHOR-01 | Prompt editor      | Controlled multiline input with grapheme-safe motion, hard-break normalization, selection paint, history, clipboard, IME, and caret-following viewport at all four widths. |
+| AUTHOR-02 | Completion model   | Bounded prefix/fuzzy completion source, highlighted match spans, keyboard and pointer selection, cancellation, stale-result rejection, and an empty/error state.           |
+| AUTHOR-03 | Command palette    | Layer-aware command catalog, fuzzy keyword ranking, disabled/unavailable reasons, sequence hints, preview text, and action failure receipts.                               |
+| AUTHOR-04 | Keymap layers      | App, modal, component, and user-remap layers with exact/prefix conflict inspection, leader sequences, timeout, Escape cancellation, and generated legends.                 |
+| AUTHOR-05 | Clipboard adapters | Application clipboard capability, terminal OSC 52 capability, host-native optional adapter, size/privacy policy, and copy/cut/paste parity without silent loss.            |
+| AUTHOR-06 | Undo/redo journal  | Bounded edit journal with coalescing, selection restoration, rejected-write preservation, disposal behavior, and deterministic replay fixtures.                            |
+| AUTHOR-07 | Search and replace | Literal/regex modes with bounded match counts, incremental navigation, replacement preview, undo grouping, and Unicode-safe offsets.                                       |
+| AUTHOR-08 | Editor diagnostics | Cursor/selection/viewport debug snapshot, redacted source preview, stale-revision detection, and a minimizable scenario export for failing edits.                          |
+
+### Data, navigation, and content
+
+| ID         | Package              | Exit evidence                                                                                                                                           |
+| ---------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| DATA-05    | Responsive records   | Table/DataGrid record mode preserves every required label/value/action at 20 columns and exposes row/cell/header semantics.                             |
+| DATA-06    | Tree navigation      | Visible-parent traversal, disabled-item skipping, Home/End, expand/collapse, pointer target identity, cycle bounds, and deep-indent clipping.           |
+| DATA-07    | Virtual data sources | 1k/10k/1m source conformance with bounded materialization, high-offset origin math, active-row reveal, stable keys, and source-access counters.         |
+| DATA-08    | Sort/filter model    | Typed column descriptors, stable multi-sort, bounded filter predicates, empty/error/loading states, and deterministic snapshots.                        |
+| DATA-09    | Split panes          | Keyboard resizing, minimum/maximum constraints, collapse/restore, narrow structural fallback, pointer divider hit testing, and persisted layout opt-in. |
+| CONTENT-07 | Markdown stream      | Append-only parser checkpoints, fenced-code provider parity, link policy, visible truncation, incremental metrics, and 1-byte/burst replay.             |
+| CONTENT-08 | Code surface         | Language-neutral token provider, aggregate budget fallback, line numbers, horizontal viewport, copy selection, and semantic source summary.             |
+| CONTENT-09 | Diff surface         | Intraline budget, side-by-side/unified modes, foldable unchanged regions, selection/copy, binary/large-file fallback, and operation receipts.           |
+| CONTENT-10 | Transcript surface   | Keyed append/update/trim, follow-tail lock, tool-state rows, visible overflow markers, pagination/replay, and idempotent disposal.                      |
+| CONTENT-11 | Log viewer           | Level/filter/search controls, virtualized rows, wrap policy, follow-tail, pause/resume, redacted metadata, and export-safe selection.                   |
+| CONTENT-12 | Rich text links      | Safe scheme admission, app-owned activation callback, terminal-output fallback, link hit testing, and no native file/command execution.                 |
+
+### Catalogue, themes, and accessibility
+
+| ID         | Package                | Exit evidence                                                                                                                                          |
+| ---------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| CATALOG-01 | Form controls          | Select, Combobox, Checkbox, Radio, Switch, FormField, validation, disabled/loading states, and correct option/control semantics.                       |
+| CATALOG-02 | Navigation controls    | Menu, ContextMenu, Tabs, Breadcrumb, Tree, and CommandPalette share one focus/action model and keyboard/pointer trace.                                 |
+| CATALOG-03 | Feedback controls      | Alert, Toast, Status, Progress, Empty, Loading, Failure, and ConfirmDialog have recipes, live-region policy, and safe dismissal.                       |
+| CATALOG-04 | Layout controls        | Box/Row/Column/Stack/Panel/Sidebar/AppShell/SplitPane have bounded layout, narrow structural alternatives, and no hidden focus targets.                |
+| CATALOG-05 | Recipe system          | Built-ins and custom components consume the same typed recipes, token aliases, utility aliases, density/tone variants, and ASCII/no-color fallbacks.   |
+| CATALOG-06 | Extension slots        | App-local typed slots validate cell/style/semantic output, enforce resource limits, isolate failures, and dispose deterministically.                   |
+| A11Y-04    | Semantic parity        | Every public control has role/name/value/state/action projections, stable relationships, redacted values, and keyboard/pointer parity fixtures.        |
+| A11Y-05    | Accessibility bridge   | Revision negotiation is loss-aware, outbound snapshots downgrade only when valid, and one real UIA/AX/AT-SPI experiment is receipt-bound.              |
+| A11Y-06    | Screen-reader workflow | Focus, announcement, value change, selection, dialog open/close, and live-region behavior are verified on a named host; unsupported hosts fail closed. |
+
+### Host, operations, and ecosystem
+
+| ID      | Package                | Exit evidence                                                                                                                                                      |
+| ------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| HOST-05 | Capability negotiation | Startup probes are correlated, bounded, route-scoped, and never leak replies into app input or rendered text.                                                      |
+| HOST-06 | Lifecycle matrix       | Success, error, EOF, Ctrl-C, SIGTERM, SIGHUP, suspend/resume, repeated close, and short-write teardown restore every owned mode.                                   |
+| HOST-07 | Physical routes        | POSIX PTY, Windows/ConPTY, tmux, zellij, screen, SSH PTY/no-PTY, proxied stdio, and shaped-delay receipts bind exact environment and bytes.                        |
+| HOST-08 | Unicode profiles       | Pinned Unicode data/profile, narrow/CJK ambiguous widths, combining/ZWJ/Indic/Thai/CJK fixtures, and route-specific fallback evidence.                             |
+| PERF-04 | Real workload runner   | Markdown/transcript/editor/virtual-list/parser/partial-writer/idle workloads execute the public path with measured queue, CPU, RSS, p95, and source-access data.   |
+| PERF-05 | Trusted admission      | Dedicated Node 22/24 receipts are externally admitted, commit/tarball/threshold bound, replay resistant, and fail closed when missing.                             |
+| PERF-06 | Regression policy      | Named thresholds, zero-idle policy, bounded queues, and artifact closure are enforced in release CI without self-authenticated evidence.                           |
+| DX-08   | Starter templates      | Minimal, dashboard, data-browser, agent-console, and extension templates all use only supported public roots and include tests.                                    |
+| DX-09   | API documentation      | Generated declarations, examples, migration notes, support matrix, troubleshooting, and package import paths are compiled from the same release graph.             |
+| DX-10   | Packed install         | Empty consumer installs only the requested public root from a local registry fixture under Node 22 and Node 24, then renders and dispatches a scenario.            |
+| EXT-02  | Extension SDK          | Versioned API range, capability manifest, bounded host messages, supervised faults, quotas, and deterministic cleanup are proven with a hostile extension fixture. |
+| REL-04  | Public beta            | Versioned lockstep artifacts, license/provenance, adapter decision, migration guide, rollback plan, and authorized release receipt.                                |
+| REL-05  | Dogfood window         | Unrelated consumer, two maintainers, repeated upgrades, rollback/recovery, and at least two release candidates over the stated observation window.                 |
+
+This expansion backlog is deliberately ambitious. It gives SyPi a route to a
+complete, beautiful, and safer framework without claiming that the current
+incubation artifacts already satisfy physical-host or public-release gates.
+
 ## Current assessment
 
 - **Incubation vertical slice:** complete. The local fast gate, packed
