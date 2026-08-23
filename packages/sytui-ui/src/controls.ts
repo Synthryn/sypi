@@ -19,6 +19,11 @@ import { actionBindings, cleanProps } from "./component-utils.ts";
 import type { ButtonProps, InputProps, TextProps } from "./component-types.ts";
 import { mergeUIClassName, UI_THEME_CLASS_NAMES } from "./theme.ts";
 
+const DEFAULT_CONTROL_COLUMNS = 80;
+const MAX_CONTROL_COLUMNS = 32_768;
+const MAX_CONTROL_LABEL_LENGTH = 4_096;
+const MAX_CONTROL_ERROR_LENGTH = 4_096;
+
 export const Button = (props: ButtonProps): UIElement => {
   const {
     children,
@@ -124,6 +129,12 @@ export interface RadioProps extends UICommonProps {
   readonly checked?: boolean;
   readonly selected?: boolean;
   readonly disabled?: boolean;
+  /** Loading radios retain their state but cannot be activated. */
+  readonly loading?: boolean;
+  /** Bounded validation text included in the control's accessible description. */
+  readonly error?: string;
+  /** Terminal columns used to keep the text-first representation bounded. */
+  readonly columns?: number;
   readonly commandId?: string;
   readonly value?: string;
 }
@@ -137,34 +148,46 @@ export const Radio = (props: RadioProps): UIElement => {
     checked,
     selected,
     disabled = false,
+    loading = false,
+    error: sourceError,
+    columns,
     commandId = "radio.select",
     value,
     ...rest
   } = props;
+  const safeLabel = boundedText(label, MAX_CONTROL_LABEL_LENGTH, "radio");
+  const error = normalizeMessage(sourceError, MAX_CONTROL_ERROR_LENGTH);
   const isSelected = selected ?? checked ?? false;
-  const unavailable = disabled || rest.style?.interaction?.disabled === true;
+  const unavailable = disabled || loading || rest.style?.interaction?.disabled === true;
   const visualClassName = mergeUIClassName(
     rest.style?.recipe === undefined ? UI_THEME_CLASS_NAMES["ui-button"] : undefined,
     unavailable ? "dim fg-muted" : undefined,
   );
-  const marker = isSelected ? "(*)" : "( )";
+  const marker = loading ? "(~)" : isSelected ? "(*)" : "( )";
+  const suffix = loading ? " loading" : error === undefined ? "" : ` error: ${error}`;
+  const text = fitColumns(`${marker} ${safeLabel}${suffix}`, boundedColumns(columns));
+  const description = descriptionFor(rest.semantics?.description, loading, error);
   return NativeView(
     cleanProps({
       ...rest,
       className: mergeUIClassName(visualClassName, sourceClassName),
-      label,
-      children: [
-        Text({ text: `${marker} ${label}` }),
-        ...(children === undefined ? [] : [children]),
-      ],
-      style: mergeInteraction(mergeLayout(rest.style, { direction: "row", overflow: "clip" }), {
-        disabled: unavailable,
-        focusable: true,
-      }),
+      label: safeLabel,
+      children: [Text({ text }), ...(children === undefined ? [] : [children])],
+      style: mergeInteraction(
+        mergeLayout(rest.style, {
+          direction: "row",
+          width: { kind: "fraction", weight: 1 },
+          overflow: rest.style?.layout?.overflow ?? "clip",
+        }),
+        { disabled: unavailable, focusable: true },
+      ),
       semantics: withRole(
         {
           ...rest.semantics,
-          ...(value === undefined ? {} : { value }),
+          ...(value === undefined
+            ? {}
+            : { value: boundedText(value, MAX_CONTROL_LABEL_LENGTH, "") }),
+          ...(description === undefined ? {} : { description }),
           state: {
             ...rest.semantics?.state,
             checked: isSelected,
@@ -173,11 +196,11 @@ export const Radio = (props: RadioProps): UIElement => {
           },
         },
         "radio",
-        label,
+        safeLabel,
       ),
       bindings:
         rest.bindings === undefined
-          ? actionBindings(commandId, `select ${label}`, unavailable, ["Enter", " "])
+          ? actionBindings(commandId, `select ${safeLabel}`, unavailable, ["Enter", " "])
           : unavailable
             ? disableBindings(rest.bindings)
             : rest.bindings,
@@ -191,6 +214,10 @@ export interface SwitchProps extends UICommonProps {
   readonly disabled?: boolean;
   /** Loading switches retain their state but cannot be activated. */
   readonly loading?: boolean;
+  /** Bounded validation text included in the control's accessible description. */
+  readonly error?: string;
+  /** Terminal columns used to keep the text-first representation bounded. */
+  readonly columns?: number;
   readonly commandId?: string;
 }
 
@@ -203,49 +230,93 @@ export const Switch = (props: SwitchProps): UIElement => {
     checked = false,
     disabled = false,
     loading = false,
+    error: sourceError,
+    columns,
     commandId = "switch.toggle",
     ...rest
   } = props;
+  const safeLabel = boundedText(label, MAX_CONTROL_LABEL_LENGTH, "switch");
+  const error = normalizeMessage(sourceError, MAX_CONTROL_ERROR_LENGTH);
   const unavailable = disabled || loading || rest.style?.interaction?.disabled === true;
   const visualClassName = mergeUIClassName(
     rest.style?.recipe === undefined ? UI_THEME_CLASS_NAMES["ui-button"] : undefined,
     unavailable ? "dim fg-muted" : undefined,
   );
   const state = loading ? "loading" : checked ? "on" : "off";
-  const descriptionParts = [rest.semantics?.description, loading ? "loading" : undefined].filter(
-    (part): part is string => part !== undefined && part.length > 0,
-  );
+  const description = descriptionFor(rest.semantics?.description, loading, error);
+  const suffix = loading ? "" : error === undefined ? "" : ` error: ${error}`;
+  const text = fitColumns(`[${state}] ${safeLabel}${suffix}`, boundedColumns(columns));
   return NativeView(
     cleanProps({
       ...rest,
       className: mergeUIClassName(visualClassName, sourceClassName),
-      label,
-      children: [
-        Text({ text: `[${state}] ${label}` }),
-        ...(children === undefined ? [] : [children]),
-      ],
-      style: mergeInteraction(mergeLayout(rest.style, { direction: "row", overflow: "clip" }), {
-        disabled: unavailable,
-        focusable: true,
-      }),
+      label: safeLabel,
+      children: [Text({ text }), ...(children === undefined ? [] : [children])],
+      style: mergeInteraction(
+        mergeLayout(rest.style, {
+          direction: "row",
+          width: { kind: "fraction", weight: 1 },
+          overflow: rest.style?.layout?.overflow ?? "clip",
+        }),
+        { disabled: unavailable, focusable: true },
+      ),
       semantics: withRole(
         {
           ...rest.semantics,
-          ...(descriptionParts.length === 0 ? {} : { description: descriptionParts.join("; ") }),
+          ...(description === undefined ? {} : { description }),
           state: { ...rest.semantics?.state, checked, disabled: unavailable },
           value: rest.semantics?.value ?? state,
         },
         "switch",
-        label,
+        safeLabel,
       ),
       bindings:
         rest.bindings === undefined
-          ? actionBindings(commandId, `toggle ${label}`, unavailable, ["Enter", " "])
+          ? actionBindings(commandId, `toggle ${safeLabel}`, unavailable, ["Enter", " "])
           : unavailable
             ? disableBindings(rest.bindings)
             : rest.bindings,
     }),
   );
 };
+
+function boundedColumns(value: number | undefined): number {
+  if (value === undefined) return DEFAULT_CONTROL_COLUMNS;
+  if (!Number.isSafeInteger(value)) return 1;
+  return Math.max(1, Math.min(MAX_CONTROL_COLUMNS, value));
+}
+
+function boundedText(value: string, maximum: number, fallback: string): string {
+  const normalized = value.replace(/[\r\n]+/gu, " ").trim();
+  if (normalized.length === 0) return fallback;
+  if (normalized.length <= maximum) return normalized;
+  return Array.from(normalized).slice(0, maximum).join("");
+}
+
+function normalizeMessage(value: string | undefined, maximum: number): string | undefined {
+  if (value === undefined) return undefined;
+  const normalized = boundedText(value, maximum, "");
+  return normalized.length === 0 ? undefined : normalized;
+}
+
+function fitColumns(value: string, columns: number): string {
+  const characters = Array.from(value);
+  if (characters.length <= columns) return value;
+  if (columns <= 3) return characters.slice(0, columns).join("");
+  return `${characters.slice(0, columns - 3).join("")}...`;
+}
+
+function descriptionFor(
+  source: string | undefined,
+  loading: boolean,
+  error: string | undefined,
+): string | undefined {
+  const parts = [
+    source === undefined ? undefined : boundedText(source, MAX_CONTROL_ERROR_LENGTH, ""),
+    loading ? "loading" : undefined,
+    error === undefined ? undefined : `error: ${error}`,
+  ].filter((part): part is string => part !== undefined && part.length > 0);
+  return parts.length === 0 ? undefined : parts.join("; ");
+}
 
 export type { ButtonProps, InputProps, TextProps };
