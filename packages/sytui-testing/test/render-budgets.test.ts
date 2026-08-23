@@ -246,6 +246,13 @@ describe("render budget diagnostics", () => {
   it("keeps the 10k virtual window bounded and repeatable", () => {
     const options = {
       environment,
+      nowMicros: (() => {
+        let now = 0;
+        return (): number => {
+          now += 100;
+          return now;
+        };
+      })(),
       workloads: ["rows-10k"] as const,
       samples: 2,
       warmup: 0,

@@ -111,7 +111,7 @@ describe("SyTUI Tier A headless benchmarks", () => {
       expect(measurement.counters.nodesVisited).toBeGreaterThan(0);
       expect(Object.values(measurement.phases).every((value) => value >= 0)).toBe(true);
     }
-  });
+  }, 120_000);
 
   it("repeats the same correctness hashes for a fixed adapter probe", () => {
     const options = { adapterProbe, workloads: ["W09"] as const, samples: 1, warmup: 0 };

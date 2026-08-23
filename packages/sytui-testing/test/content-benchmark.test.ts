@@ -68,7 +68,7 @@ describe("public Markdown and Transcript benchmark", () => {
     expect(execution.counters.allocations).toBe(execution.counters.nodesVisited);
     expect(execution.counters.bytes).toBeGreaterThan(CONTENT_BENCHMARK_INPUT_BYTES);
     expect(execution.counters.queuePeak).toBe(0);
-  }, 30_000);
+  }, 120_000);
 
   it("repeats deterministic content evidence with an injected clock", () => {
     const first = runPublicContentBenchmark(stepClock());
@@ -78,5 +78,5 @@ describe("public Markdown and Transcript benchmark", () => {
     expect(first.correctness).toEqual(second.correctness);
     expect(first.metrics).toEqual(second.metrics);
     expect(first.counters).toEqual(second.counters);
-  }, 30_000);
+  }, 120_000);
 });

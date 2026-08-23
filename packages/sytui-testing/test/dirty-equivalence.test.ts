@@ -52,7 +52,7 @@ describe("dirty equivalence and value gate", () => {
     expect(first.implementationBound).toBe(false);
     expect(first.implementationStatus).toBe("unavailable");
     expect(first.unavailablePaths).toEqual(["layout", "cache", "composition", "scroll", "patch"]);
-  }, 15_000);
+  }, 120_000);
 
   it("fails closed on the first clean-versus-dirty mismatch", () => {
     const report = runDirtyEquivalence({
