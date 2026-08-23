@@ -5,6 +5,9 @@ import test from "node:test";
 
 const PACKAGE_ROOT = join(import.meta.dirname, "..");
 const readDoc = (path) => readFileSync(join(PACKAGE_ROOT, path), "utf8");
+const specManifest = JSON.parse(
+  readFileSync(join(PACKAGE_ROOT, "../../spec/sytui/manifest.json"), "utf8"),
+);
 
 test("keeps public documentation aligned with the facade contracts", () => {
   const readme = readDoc("README.md");
@@ -21,7 +24,10 @@ test("keeps public documentation aligned with the facade contracts", () => {
   assert.match(stability, /jsxImportSource: "sytui"/u);
   assert.doesNotMatch(stability, /jsxImportSource: "@sytui\/jsx"/u);
   assert.match(stability, /`@sytui\/primitives`\s+\| Deferred\s+\|/u);
-  assert.match(stability, /current core contract is `sytui\.core:0\.4`/u);
+  assert.equal(
+    stability.includes(`current core contract is \`sytui.core:${specManifest.revision}\``),
+    true,
+  );
 
   for (const name of ["Markdown", "CodeBlock", "Transcript", "VirtualizedList"]) {
     assert.equal(api.includes(`\x60${name}\x60`), true, `missing UI surface: ${name}`);
