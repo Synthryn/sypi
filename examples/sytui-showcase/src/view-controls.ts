@@ -26,6 +26,7 @@ import {
   Popover,
   Radio,
   Row,
+  ResponsiveShell,
   SegmentedControl,
   Select,
   StatusState,
@@ -47,6 +48,43 @@ export function renderControlPanels(
       renderFormControls(state, controllers, displayNameRef, columns),
       renderEditorControls(state, controllers, columns),
     ],
+  });
+}
+
+export function renderThemePanel(): UIElement {
+  return Panel({
+    label: "theme modes",
+    className: "row gap-1 p-1 bg-surface border-border",
+    children: [
+      Text({ text: "themes", className: "fg-heading bold" }),
+      Text({ text: "dark · light · no-color", className: "fg-accent" }),
+      Text({ text: "NO_COLOR keeps focus and selection cues", className: "fg-muted" }),
+    ],
+  });
+}
+
+export function renderResponsiveRecipe(columns: number): UIElement {
+  return Panel({
+    label: "responsive recipe",
+    className: "col gap-1 p-1 bg-surface border-border",
+    children: ResponsiveShell({
+      id: "responsive-recipe",
+      label: "responsive recipe shell",
+      columns,
+      narrowMode: "stack",
+      sidebarLabel: "responsive rail",
+      sidebarWidth: 14,
+      sidebar: Text({
+        text: "rail",
+        responsive: { narrowText: "r", wideText: "responsive rail" },
+        className: "fg-accent",
+      }),
+      children: Text({
+        text: "content",
+        responsive: { narrowText: "c", wideText: "responsive content" },
+        className: "fg-muted",
+      }),
+    }),
   });
 }
 
@@ -151,11 +189,70 @@ function renderEditorControls(
       Editor({
         id: "showcase.editor",
         label: "standalone editor",
-        controller: controllers.composer,
-        height: 3,
-        saveCommandId: "composer.submit",
-        cancelCommandId: "composer.cancel",
+        controller: controllers.editor,
+        columns,
+        height: 4,
+        saveCommandId: "showcase.editor.save",
+        cancelCommandId: "showcase.editor.cancel",
         className: "col gap-1 focus-within:border-focus",
+      }),
+      Row({
+        label: "editor affordances",
+        gap: 1,
+        children: [
+          Button({
+            label: "select editor text",
+            commandId: "showcase.editor.select",
+            children: Text({ text: "select" }),
+          }),
+          Button({
+            label: "copy editor selection",
+            commandId: "showcase.editor.copy",
+            children: Text({ text: "copy" }),
+          }),
+          Button({
+            label: "cut editor selection",
+            commandId: "showcase.editor.cut",
+            children: Text({ text: "cut" }),
+          }),
+          Button({
+            label: "paste into editor",
+            commandId: "showcase.editor.paste",
+            children: Text({ text: "paste" }),
+          }),
+        ],
+      }),
+      Row({
+        label: "editor ime affordances",
+        gap: 1,
+        children: [
+          Button({
+            label: "start ime composition",
+            commandId: "showcase.editor.ime.start",
+            children: Text({ text: "ime start" }),
+          }),
+          Button({
+            label: "update ime composition",
+            commandId: "showcase.editor.ime.update",
+            children: Text({ text: "ime update" }),
+          }),
+          Button({
+            label: "commit ime composition",
+            commandId: "showcase.editor.ime.end",
+            children: Text({ text: "ime end" }),
+          }),
+          Button({
+            label: "cancel ime composition",
+            commandId: "showcase.editor.cancel",
+            children: Text({ text: "ime cancel" }),
+          }),
+        ],
+      }),
+      Text({
+        text: `selection ${controllers.editor.snapshot.selectedText.length} chars · clipboard ${
+          state.clipboard.length
+        } chars · ${state.editorStatus} · paste/IME commands`,
+        className: "fg-muted",
       }),
       Composer({
         id: "showcase.composer",

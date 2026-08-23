@@ -23,12 +23,13 @@
     "sytui:build": "tsc -p tsconfig.build.json",
     "sytui:run": "tsx src/main.ts",
     "sytui:smoke": "node test/runtime-smoke.mjs",
+    "sytui:pty": "node --test --test-concurrency=1 --test-timeout=15000 test/pty-smoke.test.mjs",
     "sytui:test": "vitest run --config vitest.config.ts",
     "sytui:lint": "oxlint --config ../../packages/sytui-oxlint.json --type-aware --tsconfig ../../tsconfig.sytui.json --deny-warnings --report-unused-disable-directives src test",
     "sytui:format": "oxfmt --config ../../.oxfmtrc.json --write src test",
     "sytui:format:check": "oxfmt --config ../../.oxfmtrc.json --check src test",
     "sytui:pack": "npm_config_cache=\"${TMPDIR:-/tmp}/sytui-showcase-npm-cache\" npm pack --ignore-scripts --dry-run",
-    "sytui:check": "npm run sytui:build && npm run sytui:test && npm run sytui:lint && npm run sytui:format:check && npm run sytui:pack"
+    "sytui:check": "npm run sytui:build && npm run sytui:test && npm run sytui:pty && npm run sytui:lint && npm run sytui:format:check && npm run sytui:pack"
   },
   "dependencies": {
     "sytui": "0.0.0"

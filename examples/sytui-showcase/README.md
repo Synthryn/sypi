@@ -14,9 +14,10 @@ The showcase covers:
   virtualized 10,000-row activity stream
 - markdown, rich text runs, code, diff, transcript, log viewer, chart, inspector, progress,
   and empty/loading/failure states
+- editor selection, clipboard cut/copy/paste, and explicit IME composition commands
 - input, editor, composer, checkbox, radio, switch, select, combobox, form,
   segmented control, alerts, toast, popover, dialog, confirmation dialog,
-  status bar, keyboard legend, and responsive text
+  status bar, keyboard legend, responsive text, and dark/light/no-color themes
 - keyboard and pointer actions with shared command IDs, focus-aware rendering,
   and deterministic 20/40/80/120-column checks
 
@@ -43,3 +44,7 @@ Run the complete local checks:
 ```sh
 npm run sytui:check
 ```
+
+The check also runs the deterministic PTY smoke when `node-pty` can allocate a
+local PTY; unsupported hosts report a skipped observation instead of claiming
+terminal coverage.

@@ -3,7 +3,6 @@ import {
   createAppSource,
   createControllerSource,
   createInputRef,
-  defineTheme,
   type runApp,
   type RenderContext,
   type SytuiActionHandlers,
@@ -30,7 +29,6 @@ import {
   Panel,
   Progress,
   RichText,
-  ResponsiveShell,
   Row,
   ScrollArea,
   Sidebar,
@@ -43,7 +41,6 @@ import {
   Transcript,
   Tree,
   VirtualizedList,
-  withUIThemeGlyphs,
   type ChartPoint,
   type InspectorSection,
   type LogViewerEntry,
@@ -64,7 +61,21 @@ import {
   type Controller,
   type ControllerSnapshot,
 } from "sytui/ui";
-import { renderControlPanels, renderOverlaySamples } from "./view-controls.ts";
+import {
+  renderControlPanels,
+  renderOverlaySamples,
+  renderResponsiveRecipe,
+  renderThemePanel,
+} from "./view-controls.ts";
+import { createEditorController } from "./editor.ts";
+import { SHOWCASE_THEME } from "./themes.ts";
+
+export {
+  SHOWCASE_LIGHT_THEME,
+  SHOWCASE_NO_COLOR_THEME,
+  SHOWCASE_THEME,
+  SHOWCASE_THEMES,
+} from "./themes.ts";
 
 const VIEWPORT = Object.freeze({ columns: 80, rows: 32 });
 const PROJECT_ITEMS = Object.freeze([
@@ -134,33 +145,6 @@ const TREE_ITEMS = Object.freeze([
   Object.freeze({ id: "tasks", label: "tasks", description: "release checklist" }),
 ]);
 
-/** A dark semantic theme demonstrates tokens and named utility aliases. */
-export const SHOWCASE_THEME = withUIThemeGlyphs(
-  defineTheme({
-    id: "sytui-showcase",
-    mode: "dark",
-    colorDepth: "ansi256",
-    tokens: {
-      canvas: "black",
-      surface: "black",
-      raised: "bright-black",
-      text: "white",
-      muted: "bright-black",
-      heading: "bright-white",
-      brand: "cyan",
-      focus: "bright-cyan",
-      selection: "blue",
-      border: "bright-black",
-      success: "green",
-      warning: "yellow",
-      danger: "red",
-    },
-    tokenAliases: { accent: "brand" },
-    utilityAliases: { card: "col gap-1 p-1 bg-surface border-border" },
-    glyphs: {},
-  }),
-);
-
 export interface ShowcaseState {
   readonly columns: number;
   readonly paletteOpen: boolean;
@@ -179,6 +163,8 @@ export interface ShowcaseState {
   readonly checked: boolean;
   readonly progress: number;
   readonly status: "ready" | "saved" | "sent";
+  readonly clipboard: string;
+  readonly editorStatus: "selected" | "copied" | "cut" | "pasted" | "composing";
 }
 
 export interface ShowcaseControllers {
@@ -188,6 +174,7 @@ export interface ShowcaseControllers {
   readonly palette: ListController;
   readonly paletteQuery: TextInputController;
   readonly displayName: TextInputController;
+  readonly editor: TextInputController;
   readonly composer: TextInputController;
   readonly transcript: TranscriptController;
   readonly activity: VirtualizationController;
@@ -242,13 +229,15 @@ export function createShowcaseModel(): ShowcaseModel {
       checked: true,
       progress: 68,
       status: "ready",
+      clipboard: "",
+      editorStatus: "selected",
     },
     render: (state, context) => renderShowcase(state, controllers, displayNameRef, context),
   });
   const source = createControllerSource({ controllers, source: stateSource });
   const update = (updater: (state: ShowcaseState) => ShowcaseState): void =>
     stateSource.updateState(updater);
-  const actions = createActions(controllers, update);
+  const actions = createActions(controllers, update, () => stateSource.getSnapshot());
   let disposed = false;
   const dispose = (): void => {
     if (disposed) return;
@@ -271,6 +260,7 @@ function createControllers(): ShowcaseControllerMap {
     palette: new ListController({ items: PALETTE_ITEMS.map(controllerItem), selectedIndex: 0 }),
     paletteQuery: new TextInputController({ maxLength: 128 }),
     displayName: new TextInputController({ value: "showcase", maxLength: 128 }),
+    editor: createEditorController(),
     composer: new TextInputController({ value: "Try a command", maxLength: 512 }),
     transcript: new TranscriptController({ entries: TRANSCRIPT_ENTRIES, maxEntries: 256 }),
     activity: new VirtualizationController({ itemCount: 10_000, viewportSize: 5, overscan: 2 }),
@@ -292,6 +282,7 @@ function controllerItem(item: string | { readonly id: string; readonly label: st
 function createActions(
   controllers: ShowcaseControllers,
   update: (updater: (state: ShowcaseState) => ShowcaseState) => void,
+  read: () => ShowcaseState,
 ): SytuiActionHandlers {
   const select = (
     controller: ListController | TableController | TabsController,
@@ -380,6 +371,7 @@ function createActions(
     "showcase.radio.select": () => update((state) => ({ ...state, radioOn: true })),
     "showcase.checkbox.toggle": () => update((state) => ({ ...state, checked: !state.checked })),
     "showcase.form.submit": () => update((state) => ({ ...state, status: "saved" })),
+    ...createEditorActions(controllers, update, read),
     "composer.submit": () => update((state) => ({ ...state, status: "sent" })),
     "composer.cancel": () => update((state) => ({ ...state, status: "ready" })),
     "showcase.progress": () =>
@@ -390,6 +382,65 @@ function createActions(
           delta: context.inputRoute === "pointer" ? 3 : 1,
         }),
       );
+    },
+  });
+}
+
+function createEditorActions(
+  controllers: ShowcaseControllers,
+  update: (updater: (state: ShowcaseState) => ShowcaseState) => void,
+  read: () => ShowcaseState,
+): SytuiActionHandlers {
+  return Object.freeze({
+    "showcase.editor.select": () => {
+      dispatchOrThrow(controllers.editor.setSelection(0, "Select this".length));
+      update((state) => ({ ...state, editorStatus: "selected" }));
+    },
+    "showcase.editor.copy": () => {
+      const clipboard = dispatchOrThrow(controllers.editor.copy());
+      update((state) => ({ ...state, clipboard, editorStatus: "copied" }));
+    },
+    "showcase.editor.cut": () => {
+      let clipboard = "";
+      dispatchOrThrow(
+        controllers.editor.cut((selectedText) => {
+          clipboard = selectedText;
+          return true;
+        }),
+      );
+      update((state) => ({ ...state, clipboard, editorStatus: "cut" }));
+    },
+    "showcase.editor.paste": () => {
+      const clipboard = read().clipboard;
+      dispatchOrThrow(controllers.editor.paste(clipboard.length > 0 ? clipboard : "pasted text"));
+      update((state) => ({ ...state, editorStatus: "pasted" }));
+    },
+    "showcase.editor.ime.start": () => {
+      if (controllers.editor.snapshot.composition === null) {
+        dispatchOrThrow(controllers.editor.startComposition("かな"));
+      }
+      update((state) => ({ ...state, editorStatus: "composing" }));
+    },
+    "showcase.editor.ime.update": () => {
+      if (controllers.editor.snapshot.composition === null) {
+        dispatchOrThrow(controllers.editor.startComposition("かな文字"));
+      } else {
+        dispatchOrThrow(controllers.editor.updateComposition("かな文字"));
+      }
+      update((state) => ({ ...state, editorStatus: "composing" }));
+    },
+    "showcase.editor.ime.end": () => {
+      if (controllers.editor.snapshot.composition !== null) {
+        dispatchOrThrow(controllers.editor.endComposition());
+      }
+      update((state) => ({ ...state, editorStatus: "pasted" }));
+    },
+    "showcase.editor.save": () => update((state) => ({ ...state, status: "saved" })),
+    "showcase.editor.cancel": () => {
+      if (controllers.editor.snapshot.composition !== null) {
+        dispatchOrThrow(controllers.editor.cancelComposition());
+      }
+      update((state) => ({ ...state, editorStatus: "selected" }));
     },
   });
 }
@@ -454,7 +505,7 @@ function renderShowcase(
     id: "showcase",
     label: "sytui showcase",
     columns,
-    navbar: renderNavbar(state),
+    navbar: renderNavbar(columns),
     sidebar: renderSidebar(state, controllers),
     sidebarLabel: "catalogue navigation",
     sidebarWidth: 23,
@@ -462,19 +513,19 @@ function renderShowcase(
     sidebarOpen: state.drawerOpen,
     sidebarToggleCommandId: "showcase.drawer.open",
     sidebarCloseCommandId: "showcase.drawer.close",
-    statusBar: renderStatusBar(state),
+    statusBar: renderStatusBar(state, columns),
     children: renderMain(state, controllers, displayNameRef, columns),
-    className: cx("col bg-canvas fg-text", state.columns < 40 && "overflow-clip"),
+    className: cx("col bg-canvas fg-text", columns < 40 && "overflow-clip"),
   });
 }
 
-function renderNavbar(state: ShowcaseState): UIElement {
+function renderNavbar(columns: number): UIElement {
   return Navbar({
     label: "showcase navigation",
     className: "row gap-1 p-1 bg-raised",
     children: [
       Text({ text: "SyTUI showcase", className: "fg-accent bold" }),
-      Text({ text: `${state.columns} columns`, className: "fg-muted" }),
+      Text({ text: `${columns} columns`, className: "fg-muted" }),
       Button({
         id: "showcase.palette-button",
         label: "open command palette",
@@ -554,17 +605,17 @@ function renderSidebar(state: ShowcaseState, controllers: ShowcaseControllers): 
   });
 }
 
-function renderStatusBar(state: ShowcaseState): UIElement {
+function renderStatusBar(state: ShowcaseState, columns: number): UIElement {
   return StatusBar({
     label: "showcase status",
-    compact: state.columns < 40,
+    compact: columns < 40,
     items: [
       { id: "status.state", label: "state", value: state.status, tone: "success" },
       { id: "status.progress", label: "progress", value: `${state.progress}%`, tone: "accent" },
       {
         id: "status.mode",
         label: "mode",
-        value: state.columns < 40 ? "compact" : "wide",
+        value: columns < 40 ? "compact" : "wide",
         tone: "muted",
       },
     ],
@@ -595,6 +646,7 @@ function renderMain(
         className: "row gap-1 p-1 bg-surface selected:bg-selection",
       }),
       renderResponsiveRecipe(columns),
+      renderThemePanel(),
       renderDataPanels(state, controllers, columns),
       renderContentPanels(controllers),
       renderControlPanels(state, controllers, displayNameRef, columns),
@@ -610,31 +662,6 @@ function renderMain(
         className: "col gap-1 p-1 bg-surface",
       }),
     ],
-  });
-}
-
-function renderResponsiveRecipe(columns: number): UIElement {
-  return Panel({
-    label: "responsive recipe",
-    className: "col gap-1 p-1 bg-surface border-border",
-    children: ResponsiveShell({
-      id: "responsive-recipe",
-      label: "responsive recipe shell",
-      columns,
-      narrowMode: "stack",
-      sidebarLabel: "responsive rail",
-      sidebarWidth: 14,
-      sidebar: Text({
-        text: "rail",
-        responsive: { narrowText: "r", wideText: "responsive rail" },
-        className: "fg-accent",
-      }),
-      children: Text({
-        text: "content",
-        responsive: { narrowText: "c", wideText: "responsive content" },
-        className: "fg-muted",
-      }),
-    }),
   });
 }
 

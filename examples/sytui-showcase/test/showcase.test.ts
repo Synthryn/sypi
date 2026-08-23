@@ -1,7 +1,13 @@
 import { EventEmitter } from "node:events";
 import { describe, expect, it } from "vitest";
 import { captureFrameText, testRender } from "@sytui/testing";
-import { createShowcaseApp, createShowcaseModel, SHOWCASE_THEME } from "../src/index.ts";
+import {
+  createShowcaseApp,
+  createShowcaseModel,
+  SHOWCASE_LIGHT_THEME,
+  SHOWCASE_NO_COLOR_THEME,
+  SHOWCASE_THEME,
+} from "../src/index.ts";
 import type {
   SytuiHitRegion,
   SytuiInputStream,
@@ -72,6 +78,74 @@ describe("SyTUI showcase consumer", () => {
     } finally {
       expect(renderer.dispose().ok).toBe(true);
       model.dispose();
+    }
+  });
+
+  it("demonstrates editor selection, clipboard, and IME command affordances", async () => {
+    const model = createShowcaseModel();
+    const renderer = testRender(model.source, {
+      viewport: { columns: 120, rows: 80 },
+      actions: model.actions,
+      theme: SHOWCASE_THEME,
+    });
+    try {
+      expect(renderer.screen.getByRole("textbox", { name: "standalone editor" })).toBeDefined();
+      const selectButton = regionForRole(renderer, "button", "select editor text");
+      expect((await renderer.user.click(selectButton.column, selectButton.row)).ok).toBe(true);
+      await renderer.user.idle();
+      expect(model.controllers.editor.snapshot.selectedText).toBe("Select this");
+      expect(model.controllers.editor.snapshot.capabilities).toEqual({
+        multiline: true,
+        selection: true,
+        undoRedo: true,
+        paste: "command",
+        composition: "command",
+      });
+      await invokeShowcaseAction(model, "showcase.editor.select");
+      await invokeShowcaseAction(model, "showcase.editor.copy");
+      expect(model.source.getSnapshot().clipboard).toBe("Select this");
+      await invokeShowcaseAction(model, "showcase.editor.cut");
+      expect(model.controllers.editor.snapshot.value).not.toContain("Select this");
+      await invokeShowcaseAction(model, "showcase.editor.paste");
+      expect(model.controllers.editor.snapshot.value).toContain("Select this");
+      await invokeShowcaseAction(model, "showcase.editor.ime.start");
+      await invokeShowcaseAction(model, "showcase.editor.ime.update");
+      expect(model.controllers.editor.snapshot.composition?.text).toBe("かな文字");
+      await invokeShowcaseAction(model, "showcase.editor.ime.end");
+      expect(model.controllers.editor.snapshot.composition).toBeNull();
+      expect(model.controllers.editor.snapshot.value).toContain("かな文字");
+    } finally {
+      expect(renderer.dispose().ok).toBe(true);
+      model.dispose();
+    }
+  });
+
+  it("renders dark, light, and no-color themes through the same public app", () => {
+    const themeCases = [
+      { theme: SHOWCASE_THEME, environment: undefined, noColor: false },
+      { theme: SHOWCASE_LIGHT_THEME, environment: undefined, noColor: false },
+      {
+        theme: SHOWCASE_NO_COLOR_THEME,
+        environment: { colorDepth: "monochrome" as const, noColor: true, ascii: true },
+        noColor: true,
+      },
+    ];
+    for (const themeCase of themeCases) {
+      const model = createShowcaseModel();
+      const renderer = testRender(model.source, {
+        viewport: { columns: 80, rows: 32 },
+        actions: model.actions,
+        styleEnvironment: themeCase.environment,
+        theme: themeCase.theme,
+      });
+      try {
+        expect(renderer.output.rendered.theme.colorDepth).toBe(themeCase.theme.colorDepth);
+        expect(renderer.output.rendered.styleEnvironment.noColor).toBe(themeCase.noColor);
+        expect(captureFrameText(renderer.frame)).toContain("no-color");
+      } finally {
+        expect(renderer.dispose().ok).toBe(true);
+        model.dispose();
+      }
     }
   });
 
