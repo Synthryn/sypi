@@ -12,6 +12,7 @@ import { cleanProps, sameKey } from "../component-utils.ts";
 import { Text } from "../controls.ts";
 
 const MAX_TREE_ITEMS = 2_048;
+const MAX_TREE_SCAN = 65_536;
 const MAX_TREE_DEPTH = 64;
 const DEFAULT_VISIBLE_ITEMS = 16;
 
@@ -107,57 +108,77 @@ interface VisibleTreeItem {
   readonly expanded: boolean;
 }
 
-function flattenTree(
-  items: readonly TreeItem[],
-  selectedId: UIKey | undefined,
-  maximum: number,
-): readonly VisibleTreeItem[] {
-  const visible: VisibleTreeItem[] = [];
-  const visitedIds = new Set<string>();
-  const visit = (item: TreeItem, depth: number, ancestors: ReadonlySet<TreeItem>): void => {
-    if (visible.length >= maximum || depth > MAX_TREE_DEPTH || ancestors.has(item)) return;
-    const id = String(item.id);
-    if (visitedIds.has(id)) return;
-    visitedIds.add(id);
-    const hasChildren = item.children !== undefined && item.children.length > 0;
-    const expanded = hasChildren && item.expanded === true;
-    const selected =
-      item.disabled !== true &&
-      (selectedId === undefined ? item.selected === true : sameKey(item.id, selectedId));
-    visible.push({ item, depth, selected, hasChildren, expanded });
-    if (!expanded || item.children === undefined) return;
-    const nextAncestors = new Set<TreeItem>(ancestors);
-    nextAncestors.add(item);
-    for (const child of item.children) {
-      visit(child, depth + 1, nextAncestors);
-      if (visible.length >= maximum) return;
-    }
-  };
-  for (const item of items) {
-    visit(item, 0, new Set<TreeItem>());
-    if (visible.length >= maximum) break;
-  }
-  return visible;
-}
-
 function windowUncontrolledTree(
   items: readonly TreeItem[],
   selectedId: UIKey | undefined,
   maximum: number,
 ): readonly VisibleTreeItem[] {
-  const flattened = flattenTree(items, selectedId, MAX_TREE_ITEMS);
-  if (flattened.length <= maximum) return flattened;
-  const activeId = defaultActiveId(flattened);
-  const activeIndex =
-    activeId === undefined ? 0 : flattened.findIndex((entry) => String(entry.item.id) === activeId);
-  const start = Math.max(
-    0,
-    Math.min(
-      activeIndex < 0 ? 0 : activeIndex - Math.floor((maximum - 1) / 2),
-      flattened.length - maximum,
-    ),
-  );
-  return flattened.slice(start, start + maximum);
+  return flattenTreeWindow(items, selectedId, maximum);
+}
+
+function flattenTreeWindow(
+  items: readonly TreeItem[],
+  selectedId: UIKey | undefined,
+  maximum: number,
+): readonly VisibleTreeItem[] {
+  const firstWindow: VisibleTreeItem[] = [];
+  const recentBefore: VisibleTreeItem[] = [];
+  const window: VisibleTreeItem[] = [];
+  const visitedIds = new Set<string>();
+  const beforeCount = Math.floor((maximum - 1) / 2);
+  let selectedFound = false;
+  let scanned = 0;
+
+  const visit = (item: TreeItem, depth: number, ancestors: ReadonlySet<TreeItem>): boolean => {
+    if (
+      scanned >= MAX_TREE_SCAN ||
+      depth > MAX_TREE_DEPTH ||
+      visitedIds.has(String(item.id)) ||
+      ancestors.has(item)
+    ) {
+      return false;
+    }
+    scanned += 1;
+    visitedIds.add(String(item.id));
+    const hasChildren = item.children !== undefined && item.children.length > 0;
+    const expanded = hasChildren && item.expanded === true;
+    const selected =
+      item.disabled !== true &&
+      (selectedId === undefined ? item.selected === true : sameKey(item.id, selectedId));
+    const entry = { item, depth, selected, hasChildren, expanded };
+
+    if (firstWindow.length < maximum) firstWindow.push(entry);
+    if (!selectedFound && selected) {
+      selectedFound = true;
+      window.push(...recentBefore.slice(-beforeCount), entry);
+    } else if (selectedFound && window.length < maximum) {
+      window.push(entry);
+    } else if (!selectedFound) {
+      recentBefore.push(entry);
+      if (recentBefore.length >= maximum) recentBefore.shift();
+    }
+
+    if (selectedFound && window.length >= maximum) return true;
+    if (!expanded || item.children === undefined) return false;
+    const nextAncestors = new Set<TreeItem>(ancestors);
+    nextAncestors.add(item);
+    for (const child of item.children) {
+      if (visit(child, depth + 1, nextAncestors)) return true;
+    }
+    return false;
+  };
+
+  for (const item of items) {
+    if (visit(item, 0, new Set<TreeItem>())) break;
+  }
+
+  if (selectedFound && window.length < maximum) {
+    const missing = maximum - window.length;
+    const earlier = recentBefore.slice(0, Math.max(0, recentBefore.length - beforeCount));
+    window.unshift(...earlier.slice(-missing));
+  }
+  if (selectedFound) return window;
+  return firstWindow;
 }
 
 function treeItem(

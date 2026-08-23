@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { createActionRegistry, dispatchControllerAction, Tree } from "../src/index.ts";
-import { childAt, projectUi } from "./helpers.ts";
+import { renderElement } from "@sytui/jsx";
+import { childAt, projectUi, requireRender } from "./helpers.ts";
 import { TreeController } from "@sytui/controllers";
 
 function requireTreeNode(
@@ -20,6 +21,14 @@ function requireTreeBinding(
   const binding = node.bindings.find((candidate) => candidate.commandId === commandId);
   if (binding === undefined) throw new Error(`missing ${commandId} binding`);
   return binding;
+}
+
+function requireActiveTreeItem(
+  nodes: readonly ReturnType<typeof projectUi>["nodes"][number][],
+): ReturnType<typeof projectUi>["nodes"][number] {
+  const active = nodes.find((node) => node.style.interaction.focusable);
+  if (active === undefined) throw new Error("missing active deep tree item");
+  return active;
 }
 
 describe("@sytui/ui tree", () => {
@@ -149,6 +158,53 @@ describe("@sytui/ui tree", () => {
         expect.objectContaining({ commandId: "tree.last", keyboardRoutes: [{ keys: ["End"] }] }),
       ]),
     );
+  });
+
+  it("auto-scrolls a deep uncontrolled selection into a bounded semantic window", async () => {
+    const items = Array.from({ length: 4_100 }, (_, index) => ({
+      id: `node-${String(index)}`,
+      label: `Node ${String(index)}`,
+    }));
+    const result = renderElement(Tree({ selectedId: "node-4095", items, maxVisibleItems: 4 }), {
+      sessionGeneration: 1n,
+      revision: 1n,
+      baseRevision: null,
+      viewport: { columns: 80, rows: 8 },
+    });
+    const rendered = requireRender(result);
+
+    const rows = rendered.scene.nodes.filter((node) => node.semantics?.role === "treeitem");
+    expect(rows.map((node) => node.semantics?.name)).toEqual([
+      "Node 4094",
+      "Node 4095",
+      "Node 4096",
+      "Node 4097",
+    ]);
+    const active = requireActiveTreeItem(rows);
+    expect(active).toMatchObject({
+      semantics: {
+        role: "treeitem",
+        name: "Node 4095",
+        value: "depth 0",
+        state: { selected: true, disabled: false },
+      },
+    });
+    const placement = rendered.result.layout.placements.find(
+      (candidate) => candidate.id === active.id,
+    );
+    expect(placement?.visible).toBe(true);
+    expect(rendered.interaction.focusOrder).toEqual([BigInt(active.id)]);
+
+    const registry = createActionRegistry();
+    expect(registry.register("tree.next", () => undefined)).toMatchObject({ ok: true });
+    const dispatched = await registry.dispatch(rendered.scene, active.id, {
+      kind: "keyboard",
+      key: "ArrowDown",
+    });
+    expect(dispatched).toMatchObject({
+      ok: true,
+      value: { commandId: "tree.next", inputRoute: "keyboard" },
+    });
   });
 
   it("routes a context toggle to its clicked branch through the public registry", async () => {
