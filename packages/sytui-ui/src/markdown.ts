@@ -1,3 +1,4 @@
+import type { CatalogueComponent } from "./component-types.ts";
 import {
   jsx,
   Text as NativeText,
@@ -69,7 +70,7 @@ export interface CodeBlockProps extends UICommonProps {
 }
 
 /** A bounded fenced-code surface with readable semantics at every width. */
-export const CodeBlock = (props: CodeBlockProps): UIElement => {
+export const CodeBlock: CatalogueComponent<CodeBlockProps> = (props: CodeBlockProps): UIElement => {
   const {
     children,
     code,
@@ -144,7 +145,7 @@ export const CodeBlock = (props: CodeBlockProps): UIElement => {
  * Parsing is line-oriented and bounded; the component never delegates to an
  * unbounded HTML or browser Markdown parser.
  */
-export const Markdown = (props: MarkdownProps): UIElement => {
+export const Markdown: CatalogueComponent<MarkdownProps> = (props: MarkdownProps): UIElement => {
   const {
     children,
     source,

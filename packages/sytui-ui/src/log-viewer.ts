@@ -1,3 +1,4 @@
+import type { CatalogueComponent } from "./component-types.ts";
 import {
   jsx,
   View as NativeView,
@@ -53,7 +54,7 @@ export interface LogViewerProps extends UICommonProps {
 }
 
 /** A bounded semantic log that keeps metadata readable at wide widths. */
-export const LogViewer = (props: LogViewerProps): UIElement => {
+export const LogViewer: CatalogueComponent<LogViewerProps> = (props: LogViewerProps): UIElement => {
   const {
     children,
     entries,

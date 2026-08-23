@@ -1,3 +1,4 @@
+import type { CatalogueComponent } from "./component-types.ts";
 import type { CommandKeymapInspection } from "@sytui/core";
 import {
   Text as NativeText,
@@ -55,7 +56,9 @@ export interface KeyboardLegendProps extends UICommonProps {
 }
 
 /** Displays bounded keyboard help while preserving keymap state for assistive output. */
-export const KeyboardLegend = (props: KeyboardLegendProps): UIElement => {
+export const KeyboardLegend: CatalogueComponent<KeyboardLegendProps> = (
+  props: KeyboardLegendProps,
+): UIElement => {
   const {
     children,
     items,

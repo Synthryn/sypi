@@ -1,3 +1,4 @@
+import type { CatalogueComponent } from "./component-types.ts";
 import {
   View as NativeView,
   type UICommonProps,
@@ -29,7 +30,7 @@ export interface ProgressProps extends UICommonProps {
 }
 
 /** A bounded text-first progress surface with a progressbar semantic role. */
-export const Progress = (props: ProgressProps): UIElement => {
+export const Progress: CatalogueComponent<ProgressProps> = (props: ProgressProps): UIElement => {
   const {
     children,
     className: sourceClassName,

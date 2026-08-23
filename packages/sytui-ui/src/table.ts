@@ -30,14 +30,14 @@ import {
 } from "./composite-window.ts";
 import { selectionCell, selectionMarker } from "./selection.ts";
 import { boundedColumns, responsiveMode, suffixedId } from "./catalogue/shell-policy.ts";
-import type { TableProps } from "./component-types.ts";
+import type { CatalogueComponent, TableProps } from "./component-types.ts";
 
 const MIN_WIDE_COLUMN_WIDTH = 10;
 /** Keep a hostile column declaration below the shared scene node budget. */
 export const MAX_TABLE_COLUMNS = 256;
 
 /** A responsive table; caller bindings follow its single active row. */
-export const Table = (props: TableProps): UIElement => {
+export const Table: CatalogueComponent<TableProps> = (props: TableProps): UIElement => {
   const {
     children,
     columns,

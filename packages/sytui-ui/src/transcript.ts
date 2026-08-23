@@ -1,3 +1,4 @@
+import type { CatalogueComponent } from "./component-types.ts";
 import {
   jsx,
   View as NativeView,
@@ -52,7 +53,9 @@ export interface TranscriptProps extends UICommonProps {
  * A semantic log surface that materializes only a bounded window of keyed
  * entries. Applications own scrolling state through TranscriptController.
  */
-export const Transcript = (props: TranscriptProps): UIElement => {
+export const Transcript: CatalogueComponent<TranscriptProps> = (
+  props: TranscriptProps,
+): UIElement => {
   const {
     children,
     entries: suppliedEntries,

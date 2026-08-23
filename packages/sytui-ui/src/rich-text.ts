@@ -9,7 +9,7 @@ import {
 import { mergeLayout, withRole } from "./component-helpers.ts";
 import { cleanProps } from "./component-utils.ts";
 import { Text } from "./controls.ts";
-import type { TextProps } from "./component-types.ts";
+import type { CatalogueComponent, TextProps } from "./component-types.ts";
 
 /** Maximum number of inline runs admitted by one RichText surface. */
 export const MAX_RICH_TEXT_RUNS = 512;
@@ -36,7 +36,7 @@ export interface RichTextProps extends UICommonProps {
  * Each run is a normal Text node, so themes, utility classes, Unicode width,
  * clipping, and semantic frame output stay on the canonical JSX path.
  */
-export function RichText(props: RichTextProps): UIElement {
+export const RichText: CatalogueComponent<RichTextProps> = (props: RichTextProps): UIElement => {
   const { children, label = "rich text", runs, ...rest } = props;
   const admittedRuns = admitRuns(runs);
   const safeLabel = boundedText(label, MAX_RICH_TEXT_LABEL_LENGTH, "rich text");
@@ -67,7 +67,7 @@ export function RichText(props: RichTextProps): UIElement {
       },
     }),
   );
-}
+};
 
 function admitRuns(runs: readonly RichTextRun[]): readonly RichTextRun[] {
   if (runs.length > MAX_RICH_TEXT_RUNS) {

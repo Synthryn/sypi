@@ -1,3 +1,4 @@
+import type { CatalogueComponent } from "./component-types.ts";
 import { segmentUnicode } from "@sytui/core";
 import {
   View as NativeView,
@@ -108,7 +109,7 @@ type DiffWidthMode = "minimal" | "compact" | "standard" | "wide";
  * patches, or before/after text while keeping all parsing and materialization
  * work inside explicit limits.
  */
-export const Diff = (props: DiffProps): UIElement => {
+export const Diff: CatalogueComponent<DiffProps> = (props: DiffProps): UIElement => {
   const {
     children,
     lines,

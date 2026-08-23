@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   Box,
   Button,
+  Chart,
   CommandPalette,
   Inspector,
   ResponsiveShell,
   Radio,
+  Select,
   Switch,
   Text,
   type ButtonProps,
@@ -98,6 +100,10 @@ describe("@sytui/ui public authoring types", () => {
     const nativeClassName = NativeText({ className: "fg-accent" });
     const chart: ChartProps = { points: [], maxValue: 10 };
     const palette: CommandPaletteProps = { items: [], query: "" };
+    const directButtonTypo = { label: "Open", commmandId: "open" };
+    const directSelectTypo = { items: [], selecctedId: "first" };
+    const directChartTypo = { points: [], maxVlaue: 10 };
+    const directPaletteTypo = { items: [], selecctedId: "first" };
 
     // @ts-expect-error Public common props must reject typo keys.
     const typoCommon: UICommonProps = { classNmae: "fg-accent" };
@@ -109,6 +115,14 @@ describe("@sytui/ui public authoring types", () => {
     const typoChart: ChartProps = { points: [], maxVlaue: 10 };
     // @ts-expect-error Catalogue component calls must reject typo keys.
     const typoPalette = CommandPalette({ items: [], selecctedId: "first" });
+    // @ts-expect-error Direct catalogue values must reject unknown variable keys.
+    const directButton = Button(directButtonTypo);
+    // @ts-expect-error Direct catalogue values must reject unknown variable keys.
+    const directSelect = Select(directSelectTypo);
+    // @ts-expect-error Direct catalogue values must reject unknown variable keys.
+    const directChart = Chart(directChartTypo);
+    // @ts-expect-error Direct catalogue values must reject unknown variable keys.
+    const directPalette = CommandPalette(directPaletteTypo);
 
     expect(raw.props.rendererExtension).toBe("kept for normalization");
     expect(extension.badge).toBe("new");
@@ -122,7 +136,11 @@ describe("@sytui/ui public authoring types", () => {
       typoButton,
       typoChart,
       typoPalette,
-    ]).toHaveLength(9);
+      directButton,
+      directSelect,
+      directChart,
+      directPalette,
+    ]).toHaveLength(13);
   });
 
   it("offers an exact catalogue component contract for wrapper libraries", () => {
