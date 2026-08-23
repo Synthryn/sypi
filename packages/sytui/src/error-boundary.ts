@@ -117,7 +117,7 @@ function adaptFailure(
 ): SytuiAppError | AggregateError {
   const serialized = adaptSerializedPublicError(value);
   if (serialized !== null) return serialized;
-  if (value instanceof AggregateError) return adaptAggregateError(value, aggregates, depth);
+  if (isAggregateError(value)) return adaptAggregateError(value, aggregates, depth);
   const terminal = readInternalTerminalError(value);
   if (terminal !== null) return adaptInternalTerminalError(terminal);
   return adaptUnknownFailure(value);
@@ -139,7 +139,7 @@ function adaptAggregateError(
   const members = readAggregateMembers(error);
   const adaptedMembers: (SytuiAppError | AggregateError)[] = [];
   for (const member of members.values) {
-    adaptedMembers.push(adaptFailure(member, aggregates, depth + 1));
+    adaptedMembers.push(adaptAggregateMember(member, aggregates, depth + 1));
   }
   if (members.total > MAX_PUBLIC_AGGREGATE_ERRORS) {
     adaptedMembers.push(
@@ -152,6 +152,20 @@ function adaptAggregateError(
   }
   const sanitized = new AggregateError(Object.freeze(adaptedMembers), PUBLIC_AGGREGATE_MESSAGE);
   return Object.freeze(sanitized);
+}
+
+function adaptAggregateMember(
+  value: unknown,
+  aggregates: WeakSet<object>,
+  depth: number,
+): SytuiAppError | AggregateError {
+  try {
+    return adaptFailure(value, aggregates, depth);
+  } catch {
+    // One hostile member must not discard the bounded, already-adapted
+    // aggregate or expose the member's own diagnostic surface.
+    return unknownPublicFailure();
+  }
 }
 
 function adaptInternalTerminalError(error: InternalTerminalError): SytuiAppError {
@@ -183,7 +197,7 @@ function adaptSerializedPublicError(value: unknown): SytuiAppError | null {
 }
 
 function readInternalTerminalError(value: unknown): InternalTerminalError | null {
-  if (!(value instanceof Error) || !isRecord(value)) return null;
+  if (!isError(value) || !isRecord(value)) return null;
   const name = readString(value, "name");
   if (name !== "TerminalAppError") return null;
   const code = readString(value, "code");
@@ -213,7 +227,7 @@ function unknownPublicFailure(): SytuiAppError {
 }
 
 function readFailureMessage(value: unknown): string {
-  if (value instanceof Error) {
+  if (isError(value)) {
     try {
       return typeof value.message === "string" ? value.message : "unexpected application failure";
     } catch {
@@ -221,6 +235,22 @@ function readFailureMessage(value: unknown): string {
     }
   }
   return "unexpected application failure";
+}
+
+function isError(value: unknown): value is Error {
+  try {
+    return value instanceof Error;
+  } catch {
+    return false;
+  }
+}
+
+function isAggregateError(value: unknown): value is AggregateError {
+  try {
+    return value instanceof AggregateError;
+  } catch {
+    return false;
+  }
 }
 
 function readAggregateMembers(

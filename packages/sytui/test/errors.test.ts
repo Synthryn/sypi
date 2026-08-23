@@ -97,8 +97,13 @@ describe("sytui public errors", () => {
   it("redacts connection credentials, basic auth, JWTs, and named tokens", () => {
     const diagnostics = [
       "database connection failed: postgres://app_user:super-secret@db.example:5432/app",
+      "database connection failed: postgresql://:short@db.example:5432/app",
       "request failed: Authorization: Basic YXBwOnN1cGVyLXNlY3JldA==",
+      "request failed: Authorization: Bearer x",
       "request failed: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjMifQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+      "request failed: eyJ.a.b",
+      "request failed: X-API-Key: x",
+      "request failed: AIza12345678901234567890",
       "request failed: client_secret=super-secret",
     ] as const;
 
@@ -115,6 +120,19 @@ describe("sytui public errors", () => {
       expect(formatSytuiError(error)).not.toContain(diagnostic);
       expect(JSON.stringify(error)).not.toContain(diagnostic);
     }
+  });
+
+  it("removes control bytes and terminal hyperlinks before exposing diagnostics", () => {
+    const error = new SytuiAppError(
+      "SYTUI_APP_FAILURE",
+      "render failed\u0000\u001b]8;;https://private.example/secret\u0007next\u009b31m",
+    );
+
+    expect(error.message).toBe("render failed�next�31m");
+    expect(error.message).not.toContain("\u0000");
+    expect(error.message).not.toContain("\u001b");
+    expect(error.message).not.toContain("private.example");
+    expect(formatSytuiError(error)).not.toContain("private.example");
   });
 
   it("guards only the marked public shape", () => {
@@ -169,6 +187,26 @@ describe("sytui public errors", () => {
     expect(publicError.code).toBe("SYTUI_APP_FAILURE");
     expect(publicError.message).toBe("unexpected application failure");
     expect(publicError.redacted).toBe(true);
+  });
+
+  it("fails closed for forged redacted objects containing credentials", () => {
+    const secret = "Authorization: Bearer forged-secret";
+    const forged = Object.freeze({
+      redacted: true,
+      code: "SYTUI_APP_FAILURE",
+      message: secret,
+      remedy: "retry",
+      cause: secret,
+    });
+
+    expect(isSytuiError(forged)).toBe(false);
+    const adapted = adaptPublicFailure(forged);
+    expect(adapted).toMatchObject({
+      code: "SYTUI_APP_FAILURE",
+      message: "unexpected application failure",
+      redacted: true,
+    });
+    expect(JSON.stringify(adapted)).not.toContain(secret);
   });
 
   it("redacts aggregate members and bounds their public shape", () => {

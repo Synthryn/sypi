@@ -140,4 +140,30 @@ describe("public error boundary", () => {
       redacted: true,
     });
   });
+
+  it("bounds nested aggregate failures and redacts every terminal cause", () => {
+    let failure: unknown = new Error("postgresql://user:password@db.example/app");
+    for (let index = 0; index < 20; index += 1) {
+      failure = new AggregateError([failure], "private aggregate details", {
+        cause: "Authorization: Bearer nested-secret",
+      });
+    }
+
+    const adapted = adaptPublicFailure(failure);
+    let current = requireAggregateFailure(adapted);
+    for (let depth = 0; depth < 7; depth += 1) {
+      expect(current.message).toBe("SyTUI operation failed");
+      current = requireAggregateFailure(current.errors[0]);
+    }
+
+    expect(current.message).toBe("SyTUI operation failed");
+    const terminal: unknown = current.errors[0];
+    expect(isSytuiError(terminal)).toBe(true);
+    expect(JSON.stringify(terminal)).not.toContain("password");
+  });
 });
+
+function requireAggregateFailure(value: unknown): AggregateError {
+  if (!(value instanceof AggregateError)) throw new Error("expected an aggregate failure");
+  return value;
+}
