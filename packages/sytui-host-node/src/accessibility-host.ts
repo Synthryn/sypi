@@ -50,7 +50,7 @@ const ACCESSIBILITY_REVISION_02_ROLES = [
 type AccessibilityNativeHostRevision02Role = (typeof ACCESSIBILITY_REVISION_02_ROLES)[number];
 type AccessibilityNativeHostRevision03Role = AccessibilityNativeHostRevision02Role | "checkbox";
 
-const ACCESSIBILITY_REVISION_02_ROLE_SET: ReadonlySet<string> = new Set(
+const ACCESSIBILITY_REVISION_02_ROLE_SET: ReadonlySet<string> = new Set<string>(
   ACCESSIBILITY_REVISION_02_ROLES,
 );
 
