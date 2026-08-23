@@ -319,13 +319,20 @@ function keyboardControllerInput(
 }
 
 function textControllerInput(event: SytuiInputTextEvent): SytuiControllerInput {
+  if (event.composition === "end") {
+    return {
+      kind: "command",
+      commandId: "input.composition-end",
+      text: event.text,
+      ...(event.compositionCursor === undefined
+        ? {}
+        : { compositionCursor: event.compositionCursor }),
+    };
+  }
   return {
     kind: "command",
-    commandId: event.composition === "end" ? "input.composition-end" : "input.insert",
+    commandId: "input.insert",
     text: event.text,
-    ...(event.compositionCursor === undefined
-      ? {}
-      : { compositionCursor: event.compositionCursor }),
   };
 }
 

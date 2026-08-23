@@ -65,6 +65,14 @@ function required<Value>(value: Value | undefined): Value {
   return value;
 }
 
+async function waitForInput(input: TestInput): Promise<void> {
+  for (let attempt = 0; attempt < 32; attempt += 1) {
+    if (input.listenerCount("data") === 1) return;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+  throw new Error("stdio input listener did not attach");
+}
+
 function recordingController(
   controller: TextInputController,
   commandIds: string[],
@@ -84,10 +92,11 @@ function recordingController(
 }
 
 describe("public input facade editor routes", () => {
-  it("routes a native IME commit from the host without a pre-seeded composition", async () => {
+  it("routes a native IME commit through the live host facade without a pre-seeded composition", async () => {
     const controller = new TextInputController({ value: "base" });
+    const input = new TestInput();
     const app = createApp({
-      ...appOptions(new TestInput(), new TestOutput()),
+      ...appOptions(input, new TestOutput()),
       inputBinding: { nodeId: 911n, controller },
       source: {
         getSnapshot: () => controller.snapshot,
@@ -101,6 +110,8 @@ describe("public input facade editor routes", () => {
 
     await app.start();
     expect(controller.snapshot.focused).toBe(true);
+    const running = app.run();
+    await waitForInput(input);
     const parser = new InputParser({ routeGeneration: "1" });
     const event = required(parser.compositionEnd("日本", 2, 1)[0]);
     expect(event).toMatchObject({
@@ -116,6 +127,7 @@ describe("public input facade editor routes", () => {
     await app.whenIdle();
     expect(controller.snapshot).toMatchObject({ value: "base日本", composition: null });
     await app.close();
+    await expect(running).resolves.toMatchObject({ outcome: "closed" });
   });
 
   it("replaces a host-routed selection, undoes it, and pastes through input.paste", async () => {
