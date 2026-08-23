@@ -89,6 +89,95 @@ export interface SytuiTheme {
   readonly recipes?: Readonly<Record<string, SytuiStyleRecipe>>;
 }
 
+/** Built-in semantic token names used by the Tailwind-like utility vocabulary. */
+export type SytuiStyleTokenName =
+  | "default"
+  | "canvas"
+  | "surface"
+  | "raised"
+  | "text"
+  | "muted"
+  | "heading"
+  | "accent"
+  | "focus"
+  | "selection"
+  | "border"
+  | "success"
+  | "warning"
+  | "danger";
+
+type SytuiStyleVariantPrefix =
+  | "focus"
+  | "focus-within"
+  | "selected"
+  | "active"
+  | "disabled"
+  | "mono"
+  | "ansi16"
+  | "ansi256"
+  | "truecolor"
+  | "mouse"
+  | "reduced-motion"
+  | `@${string}`;
+
+/** One statically discoverable utility accepted by facade-owned components. */
+export type SytuiStyleUtilityToken<TokenName extends string = SytuiStyleTokenName> =
+  | "row"
+  | "col"
+  | "grow"
+  | `gap-${number}`
+  | `p-${number}`
+  | `w-${number}`
+  | `h-${number}`
+  | `min-w-${number}`
+  | `min-h-${number}`
+  | "overflow-clip"
+  | "overflow-scroll"
+  | "overflow-visible"
+  | SytuiStyleAttribute
+  | "truncate"
+  | "disabled"
+  | `fg-${TokenName}`
+  | `text-${TokenName}`
+  | `bg-${TokenName}`
+  | `border-${TokenName}`;
+
+type SytuiStyleUtilityAlias<AliasName extends string> =
+  | AliasName
+  | `${SytuiStyleVariantPrefix}:${AliasName}`
+  | `${SytuiStyleVariantPrefix}:${SytuiStyleVariantPrefix}:${AliasName}`;
+
+/**
+ * Bounded Tailwind-like class text for facade-owned component contracts.
+ * Runtime-defined theme aliases remain available through {@link cx}.
+ */
+export type SytuiStyleClassName<
+  TokenName extends string = SytuiStyleTokenName,
+  AliasName extends string = never,
+> =
+  | SytuiStyleUtilityToken<TokenName>
+  | SytuiStyleUtilityAlias<AliasName>
+  | `${SytuiStyleVariantPrefix}:${SytuiStyleUtilityToken<TokenName>}`
+  | `${SytuiStyleVariantPrefix}:${SytuiStyleVariantPrefix}:${SytuiStyleUtilityToken<TokenName>}`
+  | `${SytuiStyleUtilityToken<TokenName>} ${string}`
+  | `${SytuiStyleUtilityAlias<AliasName>} ${string}`
+  | `${SytuiStyleVariantPrefix}:${SytuiStyleUtilityToken<TokenName>} ${string}`
+  | `${SytuiStyleVariantPrefix}:${SytuiStyleVariantPrefix}:${SytuiStyleUtilityToken<TokenName>} ${string}`
+  | SytuiComposedClassName;
+
+/** Structural brand shared by source and packed declaration graphs. */
+export type SytuiComposedClassName = string & {
+  readonly __sytuiComposedClassName: true;
+};
+
+/** Conditional class values accepted by the facade's {@link cx} helper. */
+export type SytuiClassNameValue =
+  | string
+  | false
+  | null
+  | undefined
+  | readonly SytuiClassNameValue[];
+
 /** Host-neutral terminal viewport supplied to source renders. */
 export interface UIViewport {
   readonly columns: number;

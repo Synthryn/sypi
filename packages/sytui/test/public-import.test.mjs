@@ -4,6 +4,10 @@ import { join } from "node:path";
 import test from "node:test";
 
 const declaration = readFileSync(join(import.meta.dirname, "..", "dist", "index.d.ts"), "utf8");
+const publicTypesDeclaration = readFileSync(
+  join(import.meta.dirname, "..", "dist", "public-types.d.ts"),
+  "utf8",
+);
 const uiDeclaration = readFileSync(join(import.meta.dirname, "..", "dist", "ui.d.ts"), "utf8");
 const jsxRuntimeDeclaration = readFileSync(
   join(import.meta.dirname, "..", "dist", "jsx-runtime.d.ts"),
@@ -36,6 +40,7 @@ test("compiled facade entrypoint exposes the application lifecycle", () => {
     "createSytuiApp",
     "createSytuiRenderRoot",
     "createThemeProvider",
+    "cx",
     "defineTheme",
     "formatSytuiError",
     "glyph",
@@ -57,6 +62,7 @@ test("compiled facade entrypoint exposes the application lifecycle", () => {
   assert.equal(typeof facade.DEFAULT_RESOURCE_PROFILE, "object");
   assert.equal(typeof facade.createAppSource, "function");
   assert.equal(typeof facade.staticSource, "function");
+  assert.equal(facade.cx("col", false, ["gap-1", null, "bg-surface"]), "col gap-1 bg-surface");
 });
 
 test("compiled facade attaches a controlled input without a scene ID", () => {
@@ -137,6 +143,13 @@ test("compiled facade entrypoint accepts a custom theme without internal imports
       },
     },
   });
+});
+
+test("packed facade declarations keep styling types on the public graph", () => {
+  assert.match(publicTypesDeclaration, /SytuiStyleClassName/u);
+  assert.match(publicTypesDeclaration, /SytuiClassNameValue/u);
+  assert.doesNotMatch(publicTypesDeclaration, /from ["']@sytui\/(?:core|jsx|ui|spec)["']/u);
+  assert.doesNotMatch(declaration, /from ["']@sytui\/(?:core|jsx|ui|spec)["']/u);
 });
 
 test("compiled facade subpaths expose the supported authoring surfaces", () => {

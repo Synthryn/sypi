@@ -19,7 +19,11 @@ import {
   type StdioOutputStream,
   type TerminalDimensions,
 } from "@sytui/host-node";
-import { renderElement, type SceneRenderOptions as InternalSceneRenderOptions } from "@sytui/jsx";
+import {
+  cx as composeClassName,
+  renderElement,
+  type SceneRenderOptions as InternalSceneRenderOptions,
+} from "@sytui/jsx";
 import type * as PublicTypes from "./public-types.ts";
 import {
   createActionInteractionOptions,
@@ -43,6 +47,13 @@ import { adaptPublicApp, adaptPublicFailure } from "./error-boundary.ts";
 import { SytuiAppError } from "./errors.ts";
 
 export type * from "./public-types.ts";
+
+/** Compose bounded Tailwind-like class values without exposing the JSX package. */
+export function cx(
+  ...values: readonly PublicTypes.SytuiClassNameValue[]
+): PublicTypes.SytuiComposedClassName | undefined {
+  return composeClassName(...values);
+}
 
 export {
   SytuiAppError,

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   createThemeProvider,
+  cx,
   defineTheme,
   glyph,
   token,
@@ -45,6 +46,10 @@ function resultValue<Value>(result: ThemeResult<Value>): Value {
 }
 
 describe("public theme authoring", () => {
+  it("composes Tailwind-like class values through the facade", () => {
+    expect(cx("col", false, ["gap-1", null, "bg-surface"])).toBe("col gap-1 bg-surface");
+  });
+
   it("freezes a literal theme and preserves typed references", () => {
     const provider = createThemeProvider(theme);
 
