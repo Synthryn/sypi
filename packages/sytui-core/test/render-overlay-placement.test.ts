@@ -28,7 +28,7 @@ function sceneForRightEdge(
   columns: number,
   anchor: SceneSnapshot["nodes"][number] = anchorNode(),
 ): SceneSnapshot {
-  const row = {
+  const row: SceneSnapshot["nodes"][number] = {
     bindings: [],
     children: ["102", "10"],
     id: "101",
@@ -42,7 +42,7 @@ function sceneForRightEdge(
       paint: basePaint,
     },
   };
-  const left = {
+  const left: SceneSnapshot["nodes"][number] = {
     bindings: [],
     children: [],
     id: "102",
@@ -68,7 +68,7 @@ function sceneForRightEdge(
 }
 
 function sceneForBottomEdge(rows: number): SceneSnapshot {
-  const spacer = {
+  const spacer: SceneSnapshot["nodes"][number] = {
     bindings: [],
     children: [],
     id: "103",
