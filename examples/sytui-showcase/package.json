@@ -22,6 +22,7 @@
   "scripts": {
     "sytui:build": "tsc -p tsconfig.build.json",
     "sytui:run": "tsx src/main.ts",
+    "sytui:smoke": "node test/runtime-smoke.mjs",
     "sytui:test": "vitest run --config vitest.config.ts",
     "sytui:lint": "oxlint --config ../../packages/sytui-oxlint.json --type-aware --tsconfig ../../tsconfig.sytui.json --deny-warnings --report-unused-disable-directives src test",
     "sytui:format": "oxfmt --config ../../.oxfmtrc.json --write src test",
