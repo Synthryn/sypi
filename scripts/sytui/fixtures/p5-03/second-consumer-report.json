@@ -11,9 +11,9 @@
     {
       "id": "release-candidate-1",
       "contractId": "sytui.core",
-      "contractRevision": "0.3",
-      "manifestDigest": "54b3a5d705fa58c3fcaef44e1cfefa41b4f0c28506f6fd3041b3232d7c42bf91",
-      "semanticHash": "181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26",
+      "contractRevision": "0.5",
+      "manifestDigest": "0ca647f42afe31414b122876c37c8d1cc849905957baa7eb980d2d4211c74acb",
+      "semanticHash": "c3c42d8f6b9a0733a73d225c5ec51627f1c53e5db5a06cb1811dc7264faa3050",
       "contractUnchangedDays": 30,
       "tiers": {
         "A": { "status": "passed" },
@@ -26,9 +26,9 @@
     {
       "id": "release-candidate-2",
       "contractId": "sytui.core",
-      "contractRevision": "0.3",
-      "manifestDigest": "54b3a5d705fa58c3fcaef44e1cfefa41b4f0c28506f6fd3041b3232d7c42bf91",
-      "semanticHash": "181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26",
+      "contractRevision": "0.5",
+      "manifestDigest": "0ca647f42afe31414b122876c37c8d1cc849905957baa7eb980d2d4211c74acb",
+      "semanticHash": "c3c42d8f6b9a0733a73d225c5ec51627f1c53e5db5a06cb1811dc7264faa3050",
       "contractUnchangedDays": 30,
       "tiers": {
         "A": { "status": "passed" },
