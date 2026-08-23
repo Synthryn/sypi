@@ -9,12 +9,12 @@ import type { TreeController, TreeSnapshot } from "@sytui/controllers";
 import { createActionBinding } from "../actions.ts";
 import { disableBindings, mergeInteraction, mergeLayout } from "../component-helpers.ts";
 import { cleanProps, sameKey } from "../component-utils.ts";
+import { boundedCompositeCount } from "../composite-window.ts";
 import { Text } from "../controls.ts";
 
-const MAX_TREE_ITEMS = 2_048;
 const MAX_TREE_SCAN = 65_536;
 const MAX_TREE_DEPTH = 64;
-const DEFAULT_VISIBLE_ITEMS = 16;
+const MAX_TREE_INDENT_COLUMNS = 16;
 
 export interface TreeItem {
   readonly id: UIKey;
@@ -194,7 +194,7 @@ function treeItem(
   const { item, depth, selected, hasChildren, expanded } = entry;
   const disabled = surfaceDisabled || item.disabled === true;
   const marker = hasChildren ? (expanded ? "v" : ">") : " ";
-  const prefix = `${"  ".repeat(Math.min(depth, MAX_TREE_DEPTH))}${marker} `;
+  const prefix = `${"  ".repeat(Math.min(depth, Math.floor(MAX_TREE_INDENT_COLUMNS / 2)))}${marker} `;
   const bindings = [
     ...(additionalBindings ?? []),
     createActionBinding({
@@ -363,7 +363,7 @@ function flattenControlledTree(
     if (entry !== undefined) requestedIds.add(entry.id);
   }
   const byId = new Map<string, TreeItem>();
-  collectTreeItems(items, byId, requestedIds);
+  collectTreeItems(items, byId, requestedIds, new Set<TreeItem>(), 0, { remaining: MAX_TREE_SCAN });
   const visible: VisibleTreeItem[] = [];
   for (let index = start; index < end; index += 1) {
     const entry = snapshot.visibleItems[index];
@@ -393,16 +393,18 @@ function collectTreeItems(
   requestedIds: ReadonlySet<string>,
   ancestors: ReadonlySet<TreeItem> = new Set<TreeItem>(),
   depth = 0,
+  budget: TreeScanBudget = { remaining: MAX_TREE_SCAN },
 ): void {
-  if (depth > MAX_TREE_DEPTH || byId.size >= requestedIds.size) return;
+  if (depth > MAX_TREE_DEPTH || byId.size >= requestedIds.size || budget.remaining <= 0) return;
   for (const item of items) {
-    if (ancestors.has(item)) continue;
+    if (ancestors.has(item) || budget.remaining <= 0) continue;
+    budget.remaining -= 1;
     const id = String(item.id);
     if (requestedIds.has(id)) byId.set(id, item);
     if (item.children !== undefined) {
       const nextAncestors = new Set<TreeItem>(ancestors);
       nextAncestors.add(item);
-      collectTreeItems(item.children, byId, requestedIds, nextAncestors, depth + 1);
+      collectTreeItems(item.children, byId, requestedIds, nextAncestors, depth + 1, budget);
       if (byId.size >= requestedIds.size) return;
     }
   }
@@ -423,9 +425,12 @@ function sameTreeShape(
     TreeSnapshot["items"][number]
   >(),
   depth = 0,
+  budget: TreeScanBudget = { remaining: MAX_TREE_SCAN },
 ): boolean {
-  if (depth > MAX_TREE_DEPTH || left.length !== right.length) return false;
+  if (depth > MAX_TREE_DEPTH || left.length !== right.length || budget.remaining <= 0) return false;
   for (let index = 0; index < left.length; index += 1) {
+    if (budget.remaining <= 0) return false;
+    budget.remaining -= 1;
     const leftItem = left[index];
     const rightItem = right[index];
     if (leftItem === undefined || rightItem === undefined || !sameKey(leftItem.id, rightItem.id)) {
@@ -449,6 +454,7 @@ function sameTreeShape(
           nextLeftAncestors,
           nextRightAncestors,
           depth + 1,
+          budget,
         )
       ) {
         return false;
@@ -459,8 +465,9 @@ function sameTreeShape(
 }
 
 function boundedCount(value: number | undefined): number {
-  if (value === undefined) return DEFAULT_VISIBLE_ITEMS;
-  return Number.isSafeInteger(value)
-    ? Math.min(MAX_TREE_ITEMS, Math.max(1, value))
-    : DEFAULT_VISIBLE_ITEMS;
+  return boundedCompositeCount(value);
+}
+
+interface TreeScanBudget {
+  remaining: number;
 }

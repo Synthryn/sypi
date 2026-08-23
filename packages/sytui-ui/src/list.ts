@@ -103,10 +103,13 @@ export const List = (props: ListProps): UIElement => {
       ...rest,
       label,
       children: [...visibleChildren, ...(children === undefined ? [] : [children])],
-      style: mergeInteraction(mergeLayout(rest.style, { direction: "column", overflow: "clip" }), {
-        disabled: surfaceDisabled,
-        focusable: false,
-      }),
+      style: mergeInteraction(
+        mergeLayout(rest.style, { direction: "column", overflow: "scroll" }),
+        {
+          disabled: surfaceDisabled,
+          focusable: false,
+        },
+      ),
       semantics: withRole(
         { ...rest.semantics, value: rest.semantics?.value ?? selectedLabel ?? emptyLabel },
         "list",
