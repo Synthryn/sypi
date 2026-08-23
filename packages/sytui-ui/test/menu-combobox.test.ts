@@ -208,6 +208,57 @@ describe("navigation catalogue", () => {
       style: { interaction: { disabled: true, pointerEvents: "auto" } },
       bindings: [{ commandId: "context-menu.close", disabled: true }],
     });
+    expect(contextMenu.props).toMatchObject({
+      style: { interaction: { disabled: true, focusable: false } },
+    });
+  });
+
+  it("keeps a loading combobox open but inert while exposing its failure message", () => {
+    const controller = new ComboboxController({
+      items: controllerItems(),
+      open: true,
+      selectedIndex: 1,
+    });
+    const combobox = Combobox({
+      id: "command",
+      label: "Command",
+      items,
+      controller,
+      loading: true,
+      error: "unable to load commands",
+    });
+    const input = childAt(combobox, 0);
+    const popover = childAt(combobox, 1);
+    const menu = childAt(childAt(popover, 0), 0);
+    const backdrop = childAt(popover, 1);
+    const failure = childAt(combobox, 2);
+
+    expect(combobox.props).toMatchObject({
+      semantics: { state: { disabled: true, expanded: true } },
+    });
+    expect(input.props).toMatchObject({
+      style: { interaction: { disabled: true, focusable: true } },
+      semantics: { description: "error: unable to load commands" },
+      bindings: [
+        { commandId: "combobox.close", disabled: true },
+        { commandId: "combobox.clear", disabled: true },
+      ],
+    });
+    expect(menu.props).toMatchObject({
+      semantics: { value: "loading...", state: { disabled: true } },
+    });
+    expect(backdrop.props).toMatchObject({
+      style: { interaction: { disabled: true, pointerEvents: "auto" } },
+      bindings: [{ commandId: "combobox.close", disabled: true }],
+    });
+    expect(failure.props).toMatchObject({
+      semantics: {
+        role: "status",
+        name: "Command error",
+        value: "unable to load commands",
+        live: "assertive",
+      },
+    });
   });
 
   it.each([20, 40, 80, 120])("keeps a loading menu frame bounded at %i columns", (columns) => {
@@ -222,5 +273,24 @@ describe("navigation catalogue", () => {
 
     expect(rendered.cellFrame.columns).toBe(columns);
     expect(rendered.cellFrame.cells).toHaveLength(columns * 8);
+  });
+
+  it.each([20, 40, 80, 120])("keeps menu composites bounded at %i columns", (columns) => {
+    const elements = [
+      Combobox({ label: "Command", items, open: true }),
+      ContextMenu({ label: "File actions", items, open: true, children: "README.md" }),
+    ];
+    for (const element of elements) {
+      const rendered = requireRender(
+        renderElement(element, {
+          sessionGeneration: 1n,
+          revision: 1n,
+          baseRevision: null,
+          viewport: { columns, rows: 8 },
+        }),
+      );
+      expect(rendered.cellFrame.columns).toBe(columns);
+      expect(rendered.cellFrame.cells).toHaveLength(columns * 8);
+    }
   });
 });

@@ -6,6 +6,7 @@ import {
   type UIElement,
   type UIKey,
   type StyleClassName,
+  type UISemantics,
 } from "@sytui/jsx";
 
 import { createActionBinding } from "./actions.ts";
@@ -20,6 +21,7 @@ import { actionBindings, cleanProps } from "./component-utils.ts";
 import { Input } from "./controls.ts";
 import { Menu } from "./menu.ts";
 import { Popover } from "./overlays.ts";
+import { FailureState } from "./states.ts";
 import { suffixedId } from "./catalogue/shell-policy.ts";
 import type { ComboboxProps, MenuItem } from "./component-types.ts";
 
@@ -35,6 +37,8 @@ export const Combobox = (props: ComboboxProps): UIElement => {
     open = false,
     placeholder = "type to filter",
     emptyLabel = "no matches",
+    loading = false,
+    error,
     label = "combobox",
     disabled = false,
     controller,
@@ -48,8 +52,10 @@ export const Combobox = (props: ComboboxProps): UIElement => {
     style,
   } = props;
   const query = boundedText(controller?.snapshot.query ?? sourceQuery);
-  const unavailable = isDisabled(disabled, style);
-  const expanded = (controller?.snapshot.open ?? open) && !unavailable;
+  const normalizedError = normalizeError(error);
+  const styledDisabled = isDisabled(disabled, style);
+  const unavailable = styledDisabled || loading;
+  const expanded = (controller?.snapshot.open ?? open) && !styledDisabled;
   const selectedIdFromController = selectedItemId(controller);
   const effectiveSelectedId = selectedId ?? selectedIdFromController;
   const selected = items.find((item) => sameKey(item.id, effectiveSelectedId));
@@ -73,6 +79,7 @@ export const Combobox = (props: ComboboxProps): UIElement => {
     bindings: inputBindings,
     semantics,
     style,
+    error: normalizedError,
   });
   const menu = Menu({
     id: suffixedId(id, "menu"),
@@ -82,6 +89,7 @@ export const Combobox = (props: ComboboxProps): UIElement => {
     controller: visibleController,
     emptyLabel,
     role: "listbox",
+    loading,
     selectCommandId,
     closeCommandId,
     style: { layout: { direction: "column", overflow: "scroll" } },
@@ -92,14 +100,20 @@ export const Combobox = (props: ComboboxProps): UIElement => {
     menu,
     expanded,
     closeCommandId,
+    loading,
   });
-  const rootChildren: UIChild[] = [input, popover];
-  if (children !== undefined) rootChildren.push(children);
   return NativeView(
     cleanProps({
       className,
       id,
-      children: rootChildren,
+      children: comboboxChildren({
+        input,
+        popover,
+        error: normalizedError,
+        id,
+        label,
+        children,
+      }),
       label,
       style: mergeLayout(style, { direction: "column", overflow: "clip" }),
       semantics: withRole(
@@ -128,6 +142,7 @@ function renderInput(options: {
   readonly bindings: readonly UIActionBinding[];
   readonly semantics: ComboboxProps["semantics"];
   readonly style: ComboboxProps["style"];
+  readonly error: string | undefined;
 }): UIElement {
   return Input({
     className: options.className,
@@ -137,23 +152,73 @@ function renderInput(options: {
     placeholder: options.placeholder,
     disabled: options.disabled,
     bindings: options.bindings,
-    semantics: withRole(
-      withValue(
-        {
-          ...options.semantics,
-          state: {
-            ...options.semantics?.state,
-            disabled: options.disabled,
-            expanded: options.expanded,
-          },
-        },
-        options.value,
-      ),
-      "textbox",
-      options.label,
-    ),
+    semantics: inputSemantics(options),
     style: mergeLayout(options.style, { width: fraction(1), overflow: "clip" }),
   });
+}
+
+function comboboxChildren(options: {
+  readonly input: UIElement;
+  readonly popover: UIElement;
+  readonly error: string | undefined;
+  readonly id: UIKey | undefined;
+  readonly label: string;
+  readonly children: UIChild | undefined;
+}): readonly UIChild[] {
+  const children: UIChild[] = [options.input, options.popover];
+  if (options.error !== undefined) {
+    children.push(
+      FailureState({
+        id: suffixedId(options.id, "error"),
+        label: `${options.label} error`,
+        message: options.error,
+      }),
+    );
+  }
+  if (options.children !== undefined) children.push(options.children);
+  return children;
+}
+
+function inputSemantics(options: {
+  readonly label: string;
+  readonly value: string;
+  readonly disabled: boolean;
+  readonly expanded: boolean;
+  readonly semantics: ComboboxProps["semantics"];
+  readonly error: string | undefined;
+}): UISemantics {
+  const description = inputDescription(options.semantics, options.error);
+  return withRole(
+    withValue(
+      {
+        ...options.semantics,
+        ...(description === undefined ? {} : { description }),
+        state: {
+          ...options.semantics?.state,
+          disabled: options.disabled,
+          expanded: options.expanded,
+        },
+      },
+      options.value,
+    ),
+    "textbox",
+    options.label,
+  );
+}
+
+function inputDescription(
+  semantics: ComboboxProps["semantics"],
+  error: string | undefined,
+): string | undefined {
+  if (error === undefined) return semantics?.description;
+  if (semantics?.description === undefined) return `error: ${error}`;
+  return `${semantics.description}; error: ${error}`;
+}
+
+function normalizeError(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  const normalized = boundedText(value).trim();
+  return normalized.length === 0 ? undefined : normalized;
 }
 
 function isDisabled(disabled: boolean, style: ComboboxProps["style"]): boolean {
@@ -166,6 +231,7 @@ function renderPopover(options: {
   readonly menu: UIElement;
   readonly expanded: boolean;
   readonly closeCommandId: string;
+  readonly loading: boolean;
 }): UIElement {
   const panel = NativeView(
     cleanProps({
@@ -182,14 +248,14 @@ function renderPopover(options: {
     id: suffixedId(options.id, "close"),
     label: options.label,
     commandId: options.closeCommandId,
-    disabled: !options.expanded,
+    disabled: !options.expanded || options.loading,
   });
   return Popover({
     id: suffixedId(options.id, "popover"),
     label: `${options.label} options`,
     description: `choose a value for ${options.label}`,
     open: options.expanded,
-    dismissible: true,
+    dismissible: !options.loading,
     closeCommandId: options.closeCommandId,
     anchorId: suffixedId(options.id, "input"),
     role: "listbox",

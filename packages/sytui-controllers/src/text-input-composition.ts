@@ -82,3 +82,15 @@ export function sameComposition(
     left.cursor === right.cursor
   );
 }
+
+export function snapshotComposition(
+  composition: TextInputComposition | null,
+): TextInputComposition | null {
+  if (composition === null) return null;
+  return Object.freeze({
+    start: composition.start,
+    end: composition.end,
+    text: composition.text,
+    cursor: composition.cursor,
+  });
+}

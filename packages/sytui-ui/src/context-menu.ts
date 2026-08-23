@@ -126,7 +126,10 @@ export const ContextMenu = (props: ContextMenuProps): UIElement => {
       id,
       label,
       children: rootChildren,
-      style: mergeLayout(style, { direction: "column", overflow: "clip" }),
+      style: mergeInteraction(mergeLayout(style, { direction: "column", overflow: "clip" }), {
+        disabled,
+        focusable: false,
+      }),
       semantics: withRole(
         { ...semantics, state: { ...semantics?.state, disabled, expanded } },
         "region",

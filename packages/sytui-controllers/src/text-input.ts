@@ -29,6 +29,7 @@ import {
 } from "./text-input-commands.ts";
 import {
   sameComposition,
+  snapshotComposition,
   TEXT_INPUT_CAPABILITIES,
   validateCompositionCursor,
   type TextInputCapabilities,
@@ -698,7 +699,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
         nextCursor,
         true,
         boundaries,
-        this.compositionSnapshot(),
+        snapshotComposition(this.#composition),
       ),
     );
   }
@@ -747,7 +748,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     anchor: number,
     focused: boolean,
     boundaries = this.boundariesFor(value),
-    composition: TextInputComposition | null = this.compositionSnapshot(),
+    composition: TextInputComposition | null = snapshotComposition(this.#composition),
   ): TextInputSnapshot {
     const normalizedCursor = cursorBoundary(boundaries, cursor);
     const normalizedAnchor = cursorBoundary(boundaries, anchor);
@@ -775,16 +776,6 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
       canRedo: this.#redoStack.length > 0,
       composition,
       capabilities: TEXT_INPUT_CAPABILITIES,
-    });
-  }
-
-  private compositionSnapshot(): TextInputComposition | null {
-    if (this.#composition === null) return null;
-    return Object.freeze({
-      start: this.#composition.start,
-      end: this.#composition.end,
-      text: this.#composition.text,
-      cursor: this.#composition.cursor,
     });
   }
 

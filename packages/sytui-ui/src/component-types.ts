@@ -157,6 +157,10 @@ export interface ComboboxProps extends UICommonProps {
   readonly open?: boolean;
   readonly placeholder?: string;
   readonly emptyLabel?: string;
+  /** Keeps the option surface mounted while its matches are resolving. */
+  readonly loading?: boolean;
+  /** Validation or loading failure text shown below the control. */
+  readonly error?: string;
   readonly disabled?: boolean;
   readonly controller?: ComboboxController;
   readonly openCommandId?: string;
