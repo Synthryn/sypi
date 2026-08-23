@@ -415,6 +415,43 @@ describe("TextInputController editor movement and history", () => {
     expect(controller.snapshot).toMatchObject({ value: "draft", cursor: 0 });
   });
 
+  it("replaces a selection and keeps native final composition undoable", () => {
+    const controller = new TextInputController({ value: "A😀B" });
+    expect(controller.setSelection(1, "A😀".length)).toMatchObject({ ok: true });
+
+    expect(
+      controller.dispatch({
+        kind: "command",
+        commandId: "input.composition-end",
+        text: "日",
+        compositionCursor: 1,
+      }),
+    ).toMatchObject({
+      ok: true,
+      value: {
+        snapshot: {
+          value: "A日B",
+          cursor: 2,
+          selectionStart: 2,
+          selectionEnd: 2,
+          composition: null,
+          canUndo: true,
+        },
+      },
+    });
+
+    command(controller, "input.undo");
+    expect(controller.snapshot).toMatchObject({
+      value: "A😀B",
+      cursor: "A😀".length,
+      selectionStart: 1,
+      selectionEnd: "A😀".length,
+      selectedText: "😀",
+      canUndo: false,
+      canRedo: true,
+    });
+  });
+
   it("accepts an explicit final IME commit without a separate composition start", () => {
     const controller = new TextInputController({ value: "draft" });
     expect(controller.setSelection(0, 0)).toMatchObject({ ok: true });
