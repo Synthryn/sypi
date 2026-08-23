@@ -36,6 +36,7 @@
     "packages/storage/*/test/**/*"
   ],
   "exclude": [
+    "packages/sytui/**",
     "**/dist/**",
     "packages/sytui-*/**",
     // Scaffold material, not repo code: the create-extension skill's template

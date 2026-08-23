@@ -78,7 +78,7 @@ class FakeTerminal {
   }
 }
 
-test("keeps the public app path interactive and restores the terminal", async () => {
+void test("keeps the public app path interactive and restores the terminal", async () => {
   const terminal = new FakeTerminal();
   let app;
   const readEvents = [];
@@ -172,7 +172,7 @@ for (const scenario of [
   { name: "Ctrl-C", input: "\u0003", outcome: "closed" },
   { name: "EOF", input: null, outcome: "eof" },
 ]) {
-  test(`closes and restores after ${scenario.name}`, async () => {
+  void test(`closes and restores after ${scenario.name}`, async () => {
     const terminal = new FakeTerminal();
     let app;
     const readEvents = [];

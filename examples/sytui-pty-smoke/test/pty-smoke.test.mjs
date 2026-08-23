@@ -32,7 +32,7 @@ const nodePty = await loadNodePty();
 const primitive = nodePty === null ? detectPtyPrimitive() : "node-pty";
 const skipReason = primitive === null ? unsupportedReason() : undefined;
 
-test("declares local PTY capability observations without release claims", () => {
+void test("declares local PTY capability observations without release claims", () => {
   const matrix = JSON.parse(readFileSync(join(EXAMPLE_ROOT, "route-capabilities.json"), "utf8"));
   assert.equal(matrix.schemaVersion, 1);
   assert.equal(matrix.route.observed, true);
@@ -49,7 +49,7 @@ test("declares local PTY capability observations without release claims", () => 
 });
 
 for (const scenario of SCENARIOS) {
-  test(
+  void test(
     `public SyTUI facade survives ${scenario.name}, resize, first frame, and restoration`,
     { skip: skipReason, timeout: TIMEOUT_MS + 2_000 },
     async () => {
