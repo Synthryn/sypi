@@ -242,6 +242,7 @@ For a reusable card style, define a theme alias rather than repeating
 terminal-specific colors in every component:
 
 ```tsx
+import { cx } from "sytui/ui";
 import { defineTheme } from "sytui";
 import { Panel, Text } from "sytui/ui";
 
@@ -257,7 +258,7 @@ const theme = defineTheme({
 });
 
 const card = (
-  <Panel className="card" label="status">
+  <Panel className={cx("card")} label="status">
     <Text className="fg-brand bold" text="ready" />
   </Panel>
 );
