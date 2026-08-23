@@ -14,6 +14,7 @@ import {
   PACKAGE_TEST_GRAPH,
   SYTUI_ORCHESTRATION_BUDGETS,
 } from "./check-quality.mjs";
+import { computeManifestDigest } from "../../packages/sytui-spec/src/manifest.ts";
 
 const input = collectQualityInput();
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
@@ -68,6 +69,29 @@ void test("accepts the current attribution, package, and strict-gate inventory",
   assert.ok(audit.laneFileCount > 0);
   assert.equal(audit.orchestrationCount, Object.keys(SYTUI_ORCHESTRATION_BUDGETS).length);
   assert.equal(input.rootPackage.scripts["sytui:check"], "npm run sytui:check:fast");
+});
+
+void test("rejects stale and self-consistent untrusted contract metadata", () => {
+  const stale = structuredClone(input.specManifest);
+  stale.manifestDigest = "f".repeat(64);
+  let audit = auditQuality({ ...input, specManifest: stale });
+  assert.ok(
+    audit.findings.some(
+      (finding) =>
+        finding.rule === "SYTUI-SPEC-MANIFEST" && finding.message.includes("SYTUI_HASH_MISMATCH"),
+    ),
+  );
+
+  const forged = structuredClone(input.specManifest);
+  forged.artifactDigests.compatibilityMatrix = "e".repeat(64);
+  forged.manifestDigest = computeManifestDigest(forged);
+  audit = auditQuality({ ...input, specManifest: forged });
+  assert.ok(
+    audit.findings.some(
+      (finding) =>
+        finding.rule === "SYTUI-SPEC-MANIFEST" && finding.message.includes("SYTUI_HASH_MISMATCH"),
+    ),
+  );
 });
 
 void test("bounds every reachable script test lane", () => {

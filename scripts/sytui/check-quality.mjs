@@ -14,6 +14,7 @@ import {
   ROOT_EXCLUSIONS,
 } from "./check-quality-policy.mjs";
 import { P4_04_ORCHESTRATION_BUDGETS } from "./check-quality-p4-04-budgets.mjs";
+import { verifyManifest } from "../../packages/sytui-spec/src/manifest.ts";
 const ROOT = resolve(import.meta.dirname, "../..");
 const PACKAGE_GRAPHS = JSON.parse(
   readFileSync(join(import.meta.dirname, "check-quality-graph.json"), "utf8"),
@@ -930,17 +931,13 @@ function checkPolicyFiles(policyFiles, add) {
 }
 
 function checkSpecManifest(manifest, add) {
-  if (
-    !isRecord(manifest) ||
-    manifest.contractId !== "sytui.core" ||
-    typeof manifest.revision !== "string" ||
-    manifest.hashAlgorithm !== "sha256"
-  ) {
+  const verification = verifyManifest(manifest);
+  if (!verification.ok) {
     add(
       "SYTUI-SPEC-MANIFEST",
       "spec/sytui/manifest.json",
-      "SyTUI contract manifest is missing or incomplete",
-      "run the contract artifact gate",
+      `SyTUI contract manifest is not trusted (${verification.error.code})`,
+      "restore the accepted manifest or publish a new trusted major.minor revision",
     );
   }
 }
