@@ -129,6 +129,19 @@ describe("SyTUI content surfaces", () => {
     expect(snapshot.blocks.length).toBeLessThanOrEqual(4_096);
   });
 
+  it("materializes a one-byte source without retaining cumulative prefixes", () => {
+    const controller = new MarkdownController();
+    const source = `${"x".repeat(MAX_MARKDOWN_SOURCE_LENGTH - 1)}\n`;
+
+    for (const chunk of source) controller.append(chunk);
+
+    expect(controller.snapshot.source).toBe(source);
+    expect(controller.snapshot.metrics).toMatchObject({
+      parsedCharacters: MAX_MARKDOWN_SOURCE_LENGTH,
+      parsedChunks: MAX_MARKDOWN_SOURCE_LENGTH,
+    });
+  }, 30_000);
+
   it("retains append-only chunk revisions when the array identity is stable", () => {
     const controller = new MarkdownController();
     const chunks: string[] = ["first"];

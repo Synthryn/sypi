@@ -68,6 +68,17 @@ export interface RenderBudgetMetrics {
   readonly logicalEntries?: number;
   readonly materializedEntries?: number;
   readonly inputChunks?: number;
+  readonly inputBytes?: number;
+  readonly acceptedInputBytes?: number;
+  readonly markdownRevisionSamples?: number;
+  readonly markdownSurfaceRevisions?: number;
+  readonly markdownRenderedRevisions?: number;
+  readonly markdownRevisions?: number;
+  readonly markdownParsedChunks?: number;
+  readonly markdownParsedCharacters?: number;
+  readonly transcriptMaterializationCalls?: number;
+  readonly transcriptControllerMaterializedEntries?: number;
+  readonly transcriptRevisions?: number;
 }
 
 /** Scope of the public VirtualList diagnostic. */

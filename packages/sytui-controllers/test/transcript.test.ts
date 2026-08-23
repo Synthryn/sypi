@@ -58,6 +58,18 @@ describe("TranscriptController", () => {
     expect(window.hasLater).toBe(false);
   });
 
+  it("keeps non-finite retained-scroll offsets bounded", () => {
+    const controller = new TranscriptController({
+      entries: Array.from({ length: 10 }, (_, index) => entry(index)),
+      followTail: false,
+    });
+
+    const window = controller.materialize(4, Number.NaN);
+
+    expect(window).toMatchObject({ start: 0, end: 4, total: 10 });
+    expect(window.entries).toHaveLength(4);
+  });
+
   it("enforces an aggregate byte budget while retaining the newest rows", () => {
     const controller = new TranscriptController({ maxEntries: 10_000, maxBytes: 256 });
     const entries = Array.from({ length: 100 }, (_, index) => entry(index, "x".repeat(24)));

@@ -17,6 +17,17 @@ export function addRenderMetrics(
     logicalEntries?: number;
     materializedEntries?: number;
     inputChunks?: number;
+    inputBytes?: number;
+    acceptedInputBytes?: number;
+    markdownRevisionSamples?: number;
+    markdownSurfaceRevisions?: number;
+    markdownRenderedRevisions?: number;
+    markdownRevisions?: number;
+    markdownParsedChunks?: number;
+    markdownParsedCharacters?: number;
+    transcriptMaterializationCalls?: number;
+    transcriptControllerMaterializedEntries?: number;
+    transcriptRevisions?: number;
   } = {
     frameCells: Math.min(Number.MAX_SAFE_INTEGER, target.frameCells + source.frameCells),
     maxMaterializedRows: Math.max(target.maxMaterializedRows, source.maxMaterializedRows),
@@ -46,6 +57,38 @@ export function addRenderMetrics(
       (target.inputChunks ?? 0) + (source.inputChunks ?? 0),
     );
   }
+  merged.inputBytes = sumOptional(target.inputBytes, source.inputBytes);
+  merged.acceptedInputBytes = sumOptional(target.acceptedInputBytes, source.acceptedInputBytes);
+  merged.markdownRevisionSamples = sumOptional(
+    target.markdownRevisionSamples,
+    source.markdownRevisionSamples,
+  );
+  merged.markdownSurfaceRevisions = sumOptional(
+    target.markdownSurfaceRevisions,
+    source.markdownSurfaceRevisions,
+  );
+  merged.markdownRenderedRevisions = sumOptional(
+    target.markdownRenderedRevisions,
+    source.markdownRenderedRevisions,
+  );
+  merged.markdownRevisions = sumOptional(target.markdownRevisions, source.markdownRevisions);
+  merged.markdownParsedChunks = sumOptional(
+    target.markdownParsedChunks,
+    source.markdownParsedChunks,
+  );
+  merged.markdownParsedCharacters = sumOptional(
+    target.markdownParsedCharacters,
+    source.markdownParsedCharacters,
+  );
+  merged.transcriptMaterializationCalls = sumOptional(
+    target.transcriptMaterializationCalls,
+    source.transcriptMaterializationCalls,
+  );
+  merged.transcriptControllerMaterializedEntries = maxOptional(
+    target.transcriptControllerMaterializedEntries,
+    source.transcriptControllerMaterializedEntries,
+  );
+  merged.transcriptRevisions = sumOptional(target.transcriptRevisions, source.transcriptRevisions);
   return Object.freeze(merged);
 }
 
@@ -63,5 +106,44 @@ export function metricsJson(metrics: RenderBudgetMetrics | null): JsonValue {
     value.materializedEntries = metrics.materializedEntries;
   }
   if (metrics.inputChunks !== undefined) value.inputChunks = metrics.inputChunks;
+  if (metrics.inputBytes !== undefined) value.inputBytes = metrics.inputBytes;
+  if (metrics.acceptedInputBytes !== undefined) {
+    value.acceptedInputBytes = metrics.acceptedInputBytes;
+  }
+  if (metrics.markdownRevisionSamples !== undefined) {
+    value.markdownRevisionSamples = metrics.markdownRevisionSamples;
+  }
+  if (metrics.markdownSurfaceRevisions !== undefined) {
+    value.markdownSurfaceRevisions = metrics.markdownSurfaceRevisions;
+  }
+  if (metrics.markdownRenderedRevisions !== undefined) {
+    value.markdownRenderedRevisions = metrics.markdownRenderedRevisions;
+  }
+  if (metrics.markdownRevisions !== undefined) value.markdownRevisions = metrics.markdownRevisions;
+  if (metrics.markdownParsedChunks !== undefined) {
+    value.markdownParsedChunks = metrics.markdownParsedChunks;
+  }
+  if (metrics.markdownParsedCharacters !== undefined) {
+    value.markdownParsedCharacters = metrics.markdownParsedCharacters;
+  }
+  if (metrics.transcriptMaterializationCalls !== undefined) {
+    value.transcriptMaterializationCalls = metrics.transcriptMaterializationCalls;
+  }
+  if (metrics.transcriptControllerMaterializedEntries !== undefined) {
+    value.transcriptControllerMaterializedEntries = metrics.transcriptControllerMaterializedEntries;
+  }
+  if (metrics.transcriptRevisions !== undefined) {
+    value.transcriptRevisions = metrics.transcriptRevisions;
+  }
   return Object.freeze(value);
+}
+
+function sumOptional(left: number | undefined, right: number | undefined): number | undefined {
+  if (left === undefined && right === undefined) return undefined;
+  return Math.min(Number.MAX_SAFE_INTEGER, (left ?? 0) + (right ?? 0));
+}
+
+function maxOptional(left: number | undefined, right: number | undefined): number | undefined {
+  if (left === undefined && right === undefined) return undefined;
+  return Math.max(left ?? 0, right ?? 0);
 }

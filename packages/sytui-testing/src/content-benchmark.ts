@@ -48,11 +48,19 @@ export interface ContentBenchmarkMetrics {
   readonly logicalEntries: number;
   readonly materializedEntries: number;
   readonly markdownRevisionSamples: number;
+  /** Public Markdown elements created for every attempted stream revision. */
+  readonly markdownSurfaceRevisions: number;
+  /** Public Markdown frames rendered at deterministic sample points. */
+  readonly markdownRenderedRevisions: number;
   /** Revisions observed across the bounded Markdown streams. */
   readonly markdownRevisions: number;
   readonly markdownParsedChunks: number;
   readonly markdownParsedCharacters: number;
   readonly inputChunks: number;
+  /** Public TranscriptController windows materialized during append revisions. */
+  readonly transcriptMaterializationCalls: number;
+  /** Largest window returned by the public TranscriptController. */
+  readonly transcriptControllerMaterializedEntries: number;
   readonly transcriptRevisions: number;
 }
 
@@ -92,12 +100,16 @@ export function runPublicContentBenchmark(nowMicros: () => number): ContentBench
     logicalEntries: transcript.logicalEntries,
     markdownParsedCharacters: markdownSummary.parsedCharacters,
     markdownParsedChunks: markdownSummary.parsedChunks,
+    markdownRenderedRevisions: markdownSummary.renderedRevisions,
     markdownRevisionSamples: markdownSummary.revisionSamples,
     markdownRevisions: markdownSummary.revisions,
+    markdownSurfaceRevisions: markdownSummary.surfaceRevisions,
     materializedEntries: transcript.materializedEntries,
     maxMaterializedRows: transcript.materializedEntries,
     queuePeak: 0,
     renderPasses: markdownSummary.renderPasses + transcript.passes,
+    transcriptControllerMaterializedEntries: transcript.controllerMaterializedEntries,
+    transcriptMaterializationCalls: transcript.materializationCalls,
     transcriptRevisions: transcript.revisions,
   });
   const correctness = contentCorrectness(markdown, transcript, metrics);
@@ -133,7 +145,9 @@ interface MarkdownBenchmarkExecution {
   readonly sourceInputBytes: number;
   readonly sourceParsedCharacters: number;
   readonly sourceParsedChunks: number;
+  readonly sourceRenderedRevisions: number;
   readonly sourceRevisions: number;
+  readonly sourceSurfaceRevisions: number;
   readonly sourcePasses: number;
 }
 
@@ -167,6 +181,23 @@ function runMarkdownBenchmark(
   ) {
     throw new ContentBenchmarkFailure("append-only Markdown source was not retained exactly");
   }
+  if (
+    oneByte.revisions !== oneByteChunks.length ||
+    burst.revisions !== burstChunks.length ||
+    sourceRevision.revisions !== sourceChunks.length
+  ) {
+    throw new ContentBenchmarkFailure(
+      "Markdown controller revisions did not match accepted chunks",
+    );
+  }
+  if (
+    oneByte.surfaceRevisions !== oneByteChunks.length ||
+    burst.surfaceRevisions !== burstChunks.length ||
+    highRate.surfaceRevisions !== highRateChunks.length ||
+    sourceRevision.surfaceRevisions !== sourceChunks.length
+  ) {
+    throw new ContentBenchmarkFailure("Markdown component was not created for every stream update");
+  }
   return Object.freeze({
     burst,
     burstChunks,
@@ -179,7 +210,9 @@ function runMarkdownBenchmark(
     sourceInputBytes: sourceRevision.inputBytes,
     sourceParsedCharacters: sourceRevision.parsedCharacters,
     sourceParsedChunks: sourceRevision.parsedChunks,
+    sourceRenderedRevisions: sourceRevision.renderedRevisions,
     sourceRevisions: sourceRevision.revisions,
+    sourceSurfaceRevisions: sourceRevision.surfaceRevisions,
     source: sourceRevision.value,
     sourcePasses: sourceRevision.passes,
   });
@@ -187,8 +220,10 @@ function runMarkdownBenchmark(
 
 interface TranscriptBenchmarkExecution {
   readonly bytes: number;
+  readonly controllerMaterializedEntries: number;
   readonly entries: readonly TranscriptEntry[];
   readonly logicalEntries: number;
+  readonly materializationCalls: number;
   readonly materializedEntries: number;
   readonly passes: number;
   readonly revisions: number;
@@ -225,9 +260,11 @@ interface MarkdownSummary {
   readonly inputChunks: number;
   readonly parsedCharacters: number;
   readonly parsedChunks: number;
+  readonly renderedRevisions: number;
   readonly renderPasses: number;
   readonly revisions: number;
   readonly revisionSamples: number;
+  readonly surfaceRevisions: number;
 }
 
 function summarizeMarkdown(markdown: MarkdownBenchmarkExecution): MarkdownSummary {
@@ -249,11 +286,17 @@ function summarizeMarkdown(markdown: MarkdownBenchmarkExecution): MarkdownSummar
     parsedChunks:
       streams.reduce((total, stream) => total + stream.parsedChunks, 0) +
       markdown.sourceParsedChunks,
+    renderedRevisions:
+      streams.reduce((total, stream) => total + stream.renderedRevisions, 0) +
+      markdown.sourceRenderedRevisions,
     renderPasses:
       streams.reduce((total, stream) => total + stream.passes, 0) + markdown.sourcePasses,
     revisions:
       streams.reduce((total, stream) => total + stream.revisions, 0) + markdown.sourceRevisions,
     revisionSamples: markdown.oneByte.passes,
+    surfaceRevisions:
+      streams.reduce((total, stream) => total + stream.surfaceRevisions, 0) +
+      markdown.sourceSurfaceRevisions,
   });
 }
 
@@ -282,6 +325,9 @@ function contentCorrectness(
       highRateParsedCharacters: markdown.highRate.parsedCharacters,
       highRateParsedChunks: markdown.highRate.parsedChunks,
       highRateRevisions: markdown.highRate.revisions,
+      highRateSurfaceRevisions: markdown.highRate.surfaceRevisions,
+      markdownRenderedRevisions: metrics.markdownRenderedRevisions,
+      markdownSurfaceRevisions: metrics.markdownSurfaceRevisions,
       oneByteEqualsBurst:
         markdown.oneByte.value.cellFrame.frameHash === markdown.burst.value.cellFrame.frameHash,
       oneByteEqualsSource:
@@ -290,11 +336,13 @@ function contentCorrectness(
       oneByteParsedCharacters: markdown.oneByte.parsedCharacters,
       oneByteParsedChunks: markdown.oneByte.parsedChunks,
       oneByteRevisions: markdown.oneByte.revisions,
+      oneByteSurfaceRevisions: markdown.oneByte.surfaceRevisions,
       revisionSamples: markdown.oneByte.passes,
       sourceFrameHash: markdown.source.cellFrame.frameHash,
       sourceParsedCharacters: markdown.sourceParsedCharacters,
       sourceParsedChunks: markdown.sourceParsedChunks,
       sourceRevisions: markdown.sourceRevisions,
+      sourceSurfaceRevisions: markdown.sourceSurfaceRevisions,
     },
     queuePeak: metrics.queuePeak,
     transcript: {
@@ -302,6 +350,8 @@ function contentCorrectness(
       frameHash: transcript.value.cellFrame.frameHash,
       logicalEntries: transcript.logicalEntries,
       materializedEntries: transcript.materializedEntries,
+      controllerMaterializedEntries: transcript.controllerMaterializedEntries,
+      materializationCalls: transcript.materializationCalls,
       revisionCount: transcript.revisions,
       tailId: String(transcript.entries.at(-1)?.id ?? ""),
     },
@@ -317,6 +367,7 @@ function runTranscriptBenchmark(
   const transcriptRevisionSize = Math.ceil(entries.length / CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS);
   let value: RenderedElement | undefined;
   let passes = 0;
+  let materializationCalls = 0;
   for (let offset = 0; offset < entries.length; offset += transcriptRevisionSize) {
     const batch = entries.slice(offset, offset + transcriptRevisionSize);
     const appendStarted = nowMicros();
@@ -325,15 +376,22 @@ function runTranscriptBenchmark(
     if (!appended.ok) {
       throw new ContentBenchmarkFailure(`transcript append returned ${appended.error.code}`);
     }
-    value = renderMarkdown(
-      Transcript({
-        controller,
-        label: "stream transcript",
-        maxMaterialized: CONTENT_BENCHMARK_MATERIALIZED_ENTRIES,
-      }),
-      nowMicros,
-      phases,
-    );
+    const element = Transcript({
+      controller,
+      label: "stream transcript",
+      maxMaterialized: CONTENT_BENCHMARK_MATERIALIZED_ENTRIES,
+    });
+    const window = controller.materialize(CONTENT_BENCHMARK_MATERIALIZED_ENTRIES);
+    materializationCalls += 1;
+    if (window.entries.length > CONTENT_BENCHMARK_MATERIALIZED_ENTRIES) {
+      throw new ContentBenchmarkFailure("transcript controller materialized an oversized window");
+    }
+    if (transcriptElementEntryCount(element) !== window.entries.length) {
+      throw new ContentBenchmarkFailure(
+        "Transcript surface materialization disagreed with its public controller window",
+      );
+    }
+    value = renderMarkdown(element, nowMicros, phases);
     passes += 1;
   }
   if (value === undefined) throw new ContentBenchmarkFailure("transcript had no revisions");
@@ -341,17 +399,25 @@ function runTranscriptBenchmark(
   if (snapshot.entries.length !== entries.length) {
     throw new ContentBenchmarkFailure("transcript append path did not retain every logical entry");
   }
-  const materializedEntries = transcriptElementEntryCount(
-    Transcript({
-      controller,
-      label: "stream transcript",
-      maxMaterialized: CONTENT_BENCHMARK_MATERIALIZED_ENTRIES,
-    }),
-  );
+  const finalElement = Transcript({
+    controller,
+    label: "stream transcript",
+    maxMaterialized: CONTENT_BENCHMARK_MATERIALIZED_ENTRIES,
+  });
+  const finalWindow = controller.materialize(CONTENT_BENCHMARK_MATERIALIZED_ENTRIES);
+  materializationCalls += 1;
+  const materializedEntries = transcriptElementEntryCount(finalElement);
+  if (materializedEntries !== finalWindow.entries.length) {
+    throw new ContentBenchmarkFailure(
+      "final Transcript surface materialization disagreed with its public controller window",
+    );
+  }
   return Object.freeze({
     bytes: snapshot.bytes,
+    controllerMaterializedEntries: finalWindow.entries.length,
     entries,
     logicalEntries: snapshot.entries.length,
+    materializationCalls,
     materializedEntries,
     passes,
     revisions: Number(snapshot.revision),
@@ -364,8 +430,10 @@ interface MarkdownStreamExecution {
   readonly inputBytes: number;
   readonly parsedCharacters: number;
   readonly parsedChunks: number;
+  readonly renderedRevisions: number;
   readonly passes: number;
   readonly revisions: number;
+  readonly surfaceRevisions: number;
   readonly source: string;
   readonly value: RenderedElement;
 }
@@ -382,6 +450,8 @@ function renderMarkdownStream(
   let acceptedBytes = 0;
   let inputBytes = 0;
   let value: RenderedElement | undefined;
+  let surfaceRevisions = 0;
+  let renderedRevisions = 0;
   let passes = 0;
   for (let index = 0; index < chunks.length; index += 1) {
     const chunk = chunks[index];
@@ -394,9 +464,11 @@ function renderMarkdownStream(
     }
     const acceptedCharacters = snapshot.metrics.parsedCharacters - previousParsedCharacters;
     acceptedBytes += utf8ByteLength(chunk.slice(0, acceptedCharacters));
+    const element = Markdown({ controller, label, streaming });
+    surfaceRevisions += 1;
     if (sampledRevisions.has(index)) {
-      const element = Markdown({ controller, label, streaming });
       value = renderMarkdown(element, nowMicros, phases);
+      renderedRevisions += 1;
       passes += 1;
     }
   }
@@ -407,8 +479,10 @@ function renderMarkdownStream(
     inputBytes,
     parsedCharacters: snapshot.metrics.parsedCharacters,
     parsedChunks: snapshot.metrics.parsedChunks,
+    renderedRevisions,
     passes,
     revisions: snapshot.revision,
+    surfaceRevisions,
     source: snapshot.source,
     value,
   });
@@ -426,6 +500,8 @@ function renderMarkdownSourceRevisions(
   let inputBytes = 0;
   let source = "";
   let value: RenderedElement | undefined;
+  let surfaceRevisions = 0;
+  let renderedRevisions = 0;
   let passes = 0;
   for (let index = 0; index < chunks.length; index += 1) {
     const chunk = chunks[index];
@@ -438,10 +514,12 @@ function renderMarkdownSourceRevisions(
     if (snapshot.metrics.resets !== 0) {
       throw new ContentBenchmarkFailure(`${label} source path unexpectedly reset`);
     }
+    surfaceRevisions += 1;
     const acceptedCharacters = snapshot.metrics.parsedCharacters - previousParsedCharacters;
     acceptedBytes += utf8ByteLength(chunk.slice(0, acceptedCharacters));
     if (sampledRevisions.has(index)) {
       value = renderMarkdown(element, nowMicros, phases);
+      renderedRevisions += 1;
       passes += 1;
     }
   }
@@ -452,8 +530,10 @@ function renderMarkdownSourceRevisions(
     inputBytes,
     parsedCharacters: snapshot.metrics.parsedCharacters,
     parsedChunks: snapshot.metrics.parsedChunks,
+    renderedRevisions,
     passes,
     revisions: snapshot.revision,
+    surfaceRevisions,
     source: snapshot.source,
     value,
   });

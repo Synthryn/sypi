@@ -29,17 +29,23 @@ describe("public Markdown and Transcript benchmark", () => {
       },
       queuePeak: 0,
       transcript: {
+        controllerMaterializedEntries: CONTENT_BENCHMARK_MATERIALIZED_ENTRIES,
         logicalEntries: CONTENT_BENCHMARK_LOGICAL_ENTRIES,
+        materializationCalls: CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS + 1,
         materializedEntries: CONTENT_BENCHMARK_MATERIALIZED_ENTRIES,
         revisionCount: CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS,
       },
     });
     expect(execution.metrics).toMatchObject({
       idleCalls: 0,
+      markdownRenderedRevisions: 8,
+      markdownSurfaceRevisions: 377,
       materializedEntries: CONTENT_BENCHMARK_MATERIALIZED_ENTRIES,
       maxMaterializedRows: CONTENT_BENCHMARK_MATERIALIZED_ENTRIES,
       queuePeak: 0,
       renderPasses: 10,
+      transcriptControllerMaterializedEntries: CONTENT_BENCHMARK_MATERIALIZED_ENTRIES,
+      transcriptMaterializationCalls: CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS + 1,
       transcriptRevisions: CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS,
     });
     expect(execution.metrics.inputBytes).toBe(execution.counters.bytes);
@@ -55,12 +61,20 @@ describe("public Markdown and Transcript benchmark", () => {
       },
       markdown: {
         highRateParsedCharacters: 262_144,
+        highRateParsedChunks: 64,
+        highRateRevisions: 64,
+        highRateSurfaceRevisions: 245,
         oneByteEqualsBurst: true,
         oneByteParsedChunks: 124,
+        oneByteRevisions: 124,
+        oneByteSurfaceRevisions: 124,
         sourceRevisions: 4,
+        sourceSurfaceRevisions: 4,
       },
       transcript: {
+        controllerMaterializedEntries: CONTENT_BENCHMARK_MATERIALIZED_ENTRIES,
         logicalEntries: CONTENT_BENCHMARK_LOGICAL_ENTRIES,
+        materializationCalls: CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS + 1,
         materializedEntries: CONTENT_BENCHMARK_MATERIALIZED_ENTRIES,
         revisionCount: CONTENT_BENCHMARK_TRANSCRIPT_REVISIONS,
       },

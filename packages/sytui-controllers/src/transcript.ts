@@ -325,9 +325,10 @@ export class TranscriptController extends ControllerBase<TranscriptSnapshot> {
   materialize(limit: number, offset = 0): TranscriptWindow {
     const bounded = boundedMaterialized(limit);
     const total = this.snapshot.entries.length;
+    const requestedOffset = Number.isFinite(offset) ? Math.trunc(offset) : 0;
     const start = this.snapshot.followTail
       ? Math.max(0, total - bounded)
-      : Math.min(Math.max(0, Math.trunc(offset)), Math.max(0, total - bounded));
+      : Math.min(Math.max(0, requestedOffset), Math.max(0, total - bounded));
     const end = Math.min(total, start + bounded);
     return Object.freeze({
       entries: Object.freeze(this.snapshot.entries.slice(start, end)),

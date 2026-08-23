@@ -143,7 +143,6 @@ interface TextNode {
   readonly chunk: string;
   readonly previous: TextNode | null;
   readonly length: number;
-  materialized?: string;
 }
 
 function appendTextNode(previous: TextNode | null, chunk: string): TextNode | null {
@@ -155,25 +154,16 @@ function appendTextNode(previous: TextNode | null, chunk: string): TextNode | nu
   };
 }
 
-function materializeTextNode(node: TextNode | null, cache = true): string {
+function materializeTextNode(node: TextNode | null): string {
   if (node === null) return "";
-  if (cache && node.materialized !== undefined) return node.materialized;
-
-  const pending: TextNode[] = [];
+  const parts: string[] = [];
   let current: TextNode | null = node;
-  while (current !== null && current.materialized === undefined) {
-    pending.push(current);
+  while (current !== null) {
+    parts.push(current.chunk);
     current = current.previous;
   }
-
-  let value = current?.materialized ?? "";
-  for (let index = pending.length - 1; index >= 0; index -= 1) {
-    const part = pending[index];
-    if (part === undefined) continue;
-    value += part.chunk;
-    if (cache) part.materialized = value;
-  }
-  return value;
+  parts.reverse();
+  return parts.join("");
 }
 
 /**
@@ -183,6 +173,7 @@ function materializeTextNode(node: TextNode | null, cache = true): string {
  */
 export class MarkdownController {
   private sourceNode: TextNode | null = null;
+  private sourceTextValue: string | undefined;
   private sourceLengthValue = 0;
   private blocksValue: MarkdownBlock[] = [];
   private pendingNode: TextNode | null = null;
@@ -217,6 +208,7 @@ export class MarkdownController {
       resets: this.resetsValue,
     });
     const sourceNode = this.sourceNode;
+    let source: string | undefined;
     let blocks: readonly MarkdownBlock[] | undefined;
     this.snapshotValue = Object.freeze({
       get blocks(): readonly MarkdownBlock[] {
@@ -238,7 +230,8 @@ export class MarkdownController {
       metrics,
       revision: this.revisionValue,
       get source(): string {
-        return materializeTextNode(sourceNode);
+        if (source === undefined) source = materializeTextNode(sourceNode);
+        return source;
       },
     });
     return this.snapshotValue;
@@ -324,6 +317,7 @@ export class MarkdownController {
     const accepted = chunk.slice(0, remaining);
     if (accepted.length === 0) return;
     this.sourceNode = appendTextNode(this.sourceNode, accepted);
+    this.sourceTextValue = undefined;
     this.sourceLengthValue += accepted.length;
     this.parsedCharactersValue += accepted.length;
     this.parsedChunksValue += 1;
@@ -379,11 +373,12 @@ export class MarkdownController {
   private codeBlock(): MarkdownBlock {
     const activeCodeLanguage = this.activeCodeLanguage;
     const codeSourceNode = this.codeSourceNode;
-    return codeBlockFor(activeCodeLanguage, () => materializeTextNode(codeSourceNode, false));
+    return codeBlockFor(activeCodeLanguage, () => materializeTextNode(codeSourceNode));
   }
 
   private resetInternal(): void {
     this.sourceNode = null;
+    this.sourceTextValue = undefined;
     this.sourceLengthValue = 0;
     this.blocksValue = [];
     this.clearPending();
@@ -435,11 +430,14 @@ export class MarkdownController {
   }
 
   private sourceText(): string {
-    return materializeTextNode(this.sourceNode);
+    if (this.sourceTextValue === undefined) {
+      this.sourceTextValue = materializeTextNode(this.sourceNode);
+    }
+    return this.sourceTextValue;
   }
 
   private pendingText(): string {
-    return materializeTextNode(this.pendingNode, false);
+    return materializeTextNode(this.pendingNode);
   }
 
   private appendPending(value: string): void {
@@ -493,8 +491,8 @@ function pendingBlocksFor(
     const pendingFence = pendingPreview.trimStart().startsWith("```");
     return [
       codeBlockFor(activeCodeLanguage, () => {
-        let source = materializeTextNode(codeSourceNode, false);
-        const pending = materializeTextNode(pendingNode, false);
+        let source = materializeTextNode(codeSourceNode);
+        const pending = materializeTextNode(pendingNode);
         if (pending.length > 0 && !pendingFence && codeLineCount < MAX_CODE_BLOCK_LINES) {
           source = appendCodeLineText(source, pending);
         }
@@ -543,7 +541,7 @@ function lazyParagraphBlock(pendingNode: TextNode | null): MarkdownBlock {
   return Object.freeze({
     kind: "paragraph" as const,
     get source(): string {
-      if (source === undefined) source = materializeTextNode(pendingNode, false);
+      if (source === undefined) source = materializeTextNode(pendingNode);
       return source;
     },
   });
@@ -556,7 +554,7 @@ function lazyHeadingBlock(pendingNode: TextNode | null, level: number): Markdown
     level,
     get source(): string {
       if (source === undefined) {
-        source = materializeTextNode(pendingNode, false).slice(level).trim();
+        source = materializeTextNode(pendingNode).slice(level).trim();
       }
       return source;
     },
