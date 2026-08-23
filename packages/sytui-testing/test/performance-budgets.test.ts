@@ -22,6 +22,14 @@ import {
   runNamedPerformanceBenchmarks,
 } from "../src/index.ts";
 import {
+  countIdleFramesFromSchedulerSnapshots,
+  peakQueueFromWriterSnapshots,
+  type NamedPerformanceExecution,
+  type NamedPerformanceRunner,
+  type NamedPerformanceSchedulerSnapshot,
+  type NamedPerformanceWriterSnapshot,
+} from "../src/performance-budgets.ts";
+import {
   hashNamedPerformanceInputs,
   namedPerformanceArtifactHash,
 } from "../src/performance-budgets-gate.ts";
@@ -86,6 +94,37 @@ function stepClock(): () => number {
   return (): number => {
     now += 1;
     return now;
+  };
+}
+
+function injectedSnapshotRunner(
+  schedulerSnapshots: readonly NamedPerformanceSchedulerSnapshot[],
+  writerSnapshots: readonly NamedPerformanceWriterSnapshot[],
+): NamedPerformanceRunner {
+  return (workloadId): NamedPerformanceExecution => {
+    if (workloadId === "idle") {
+      const idleFrames = countIdleFramesFromSchedulerSnapshots(schedulerSnapshots);
+      return {
+        correctness: {
+          idleFrames,
+          schedulerBuilds: schedulerSnapshots.map((snapshot) => snapshot.lastCompletedBuildId),
+        },
+        metrics: { bytes: 0, idleFrames, operations: schedulerSnapshots.length },
+        variant: "injected-scheduler-snapshots",
+      };
+    }
+    if (workloadId === "partial-writer") {
+      const queuePeak = peakQueueFromWriterSnapshots(writerSnapshots);
+      return {
+        correctness: {
+          queuePeak,
+          writerQueues: writerSnapshots.map((snapshot) => snapshot.queuedTransactions),
+        },
+        metrics: { bytes: 0, operations: writerSnapshots.length, queuePeak },
+        variant: "injected-writer-snapshots",
+      };
+    }
+    throw new Error(`unexpected injected workload ${workloadId}`);
   };
 }
 
@@ -302,6 +341,69 @@ describe("named TypeScript performance measurements", () => {
     expect(writer?.metrics.queuePeak).toBe(writer?.queuePeak);
     expect(writer?.metrics.queuePeak).not.toBe(2);
   }, 30_000);
+
+  it("counts stray idle work from scheduler build snapshots", async () => {
+    const schedulerSnapshots = [
+      { lastCompletedBuildId: null },
+      { lastCompletedBuildId: "build-1" },
+      { lastCompletedBuildId: "build-1" },
+      { lastCompletedBuildId: "build-2" },
+    ] as const;
+    const report = await runNamedPerformanceBenchmarks({
+      nowMicros: stepClock(),
+      runner: injectedSnapshotRunner(schedulerSnapshots, []),
+      sampleResources: false,
+      samples: 1,
+      warmup: 0,
+      workloads: ["idle"],
+      thresholds: { idle: { idleFrames: 0 } },
+    });
+    const measurement = report.measurements[0];
+
+    expect(measurement).toMatchObject({
+      idleFrames: 2,
+      metrics: { idleFrames: 2 },
+    });
+    expect(report.gate).toMatchObject({
+      outcome: "blocked",
+      reason: "injected workload runners cannot produce dedicated timing evidence",
+    });
+  });
+
+  it("tracks writer queue growth instead of a fixed queue peak", async () => {
+    const baseline = await runNamedPerformanceBenchmarks({
+      nowMicros: stepClock(),
+      runner: injectedSnapshotRunner([], [{ queuedTransactions: 0 }, { queuedTransactions: 1 }]),
+      sampleResources: false,
+      samples: 1,
+      warmup: 0,
+      workloads: ["partial-writer"],
+    });
+    const mutated = await runNamedPerformanceBenchmarks({
+      nowMicros: stepClock(),
+      runner: injectedSnapshotRunner(
+        [],
+        [
+          { queuedTransactions: 0 },
+          { queuedTransactions: 1 },
+          { queuedTransactions: 3 },
+          { queuedTransactions: 0 },
+        ],
+      ),
+      sampleResources: false,
+      samples: 1,
+      warmup: 0,
+      thresholds: { "partial-writer": { queuePeak: 2 } },
+      workloads: ["partial-writer"],
+    });
+
+    expect(baseline.measurements[0]?.metrics.queuePeak).toBe(1);
+    expect(mutated.measurements[0]).toMatchObject({
+      metrics: { queuePeak: 3 },
+      queuePeak: 3,
+    });
+    expect(mutated.gate.outcome).toBe("blocked");
+  });
 
   it("does not treat unequal default-clock timings as correctness changes", async () => {
     const report = await runNamedPerformanceBenchmarks({

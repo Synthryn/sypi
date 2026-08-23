@@ -8,7 +8,6 @@ import { Markdown, MarkdownController } from "@sytui/ui";
 import {
   NamedPerformanceFailure,
   namedPerformanceGateBlockReason,
-  namedPerformanceGateReady,
   hasMeasuredNamedPerformanceMetric,
   resolveNamedPerformanceRequiredMetrics,
   normalizeNamedPerformanceThresholds,
@@ -142,6 +141,73 @@ export interface NamedPerformanceMetrics {
   readonly writerCalls?: number;
 }
 
+/** The scheduler state needed to count completed frames during an idle window. */
+export interface NamedPerformanceSchedulerSnapshot {
+  readonly lastCompletedBuildId: string | null;
+}
+
+/** The writer state needed to measure queued transaction pressure. */
+export interface NamedPerformanceWriterSnapshot {
+  readonly queuedTransactions: number;
+}
+
+/** Keep injected observations bounded so diagnostics cannot become an unbounded replay. */
+export const MAX_NAMED_PERFORMANCE_SNAPSHOTS = 65_536;
+
+/**
+ * Count scheduler completions from adjacent snapshots. A stable build id is
+ * idle; a changed non-null id is one observed completed frame.
+ */
+export function countIdleFramesFromSchedulerSnapshots(
+  snapshots: readonly NamedPerformanceSchedulerSnapshot[],
+): number {
+  validateSnapshotCollection(snapshots, "scheduler");
+  let previous: string | null | undefined;
+  let idleFrames = 0;
+  for (const snapshot of snapshots) {
+    const buildId = snapshot?.lastCompletedBuildId;
+    if (buildId !== null && typeof buildId !== "string") {
+      throw new NamedPerformanceFailure(
+        "named performance scheduler snapshot has an invalid build id",
+      );
+    }
+    if (previous !== undefined && buildId !== null && buildId !== previous) {
+      idleFrames += 1;
+    }
+    previous = buildId;
+  }
+  return idleFrames;
+}
+
+/** Return the largest queued transaction count observed by a writer probe. */
+export function peakQueueFromWriterSnapshots(
+  snapshots: readonly NamedPerformanceWriterSnapshot[],
+): number {
+  validateSnapshotCollection(snapshots, "writer");
+  let queuePeak = 0;
+  for (const snapshot of snapshots) {
+    const queuedTransactions = snapshot?.queuedTransactions;
+    if (!Number.isSafeInteger(queuedTransactions) || queuedTransactions < 0) {
+      throw new NamedPerformanceFailure(
+        "named performance writer snapshot has an invalid queue depth",
+      );
+    }
+    queuePeak = Math.max(queuePeak, queuedTransactions);
+  }
+  return queuePeak;
+}
+
+function validateSnapshotCollection(
+  snapshots: readonly unknown[],
+  source: "scheduler" | "writer",
+): void {
+  if (!Array.isArray(snapshots) || snapshots.length > MAX_NAMED_PERFORMANCE_SNAPSHOTS) {
+    throw new NamedPerformanceFailure(
+      `named performance ${source} snapshots exceed the bounded observation limit`,
+    );
+  }
+}
+
 export interface NamedPerformanceExecution {
   readonly variant: string;
   readonly correctness: JsonValue;
@@ -170,6 +236,11 @@ export interface NamedPerformanceOptions {
   readonly requiredMetricsByWorkload?: Partial<
     Readonly<Record<NamedPerformanceWorkload, readonly NamedPerformanceMetricName[]>>
   >;
+  /**
+   * Diagnostic-only runner override for hermetic hosts that inject scheduler
+   * or writer snapshots. Injected runners never produce release evidence.
+   */
+  readonly runner?: NamedPerformanceRunner;
 }
 
 export interface NamedPerformanceMeasurement {
@@ -217,6 +288,11 @@ export interface NamedPerformanceReport {
   readonly measurements: readonly NamedPerformanceMeasurement[];
 }
 
+export type NamedPerformanceRunner = (
+  workloadId: NamedPerformanceWorkload,
+  nowMicros: PerformanceClock,
+) => NamedPerformanceExecution | Promise<NamedPerformanceExecution>;
+
 export function assertNamedPerformanceGate(report: NamedPerformanceReport): void {
   if (report.gate.outcome === "passed") return;
   throw new NamedPerformanceFailure(
@@ -231,10 +307,6 @@ const STREAM_CHUNKS = Object.freeze([
   "\nThe final line arrives in a later revision.",
 ]);
 export type PerformanceClock = () => number;
-type PerformanceRunner = (
-  workloadId: NamedPerformanceWorkload,
-  nowMicros: PerformanceClock,
-) => NamedPerformanceExecution | Promise<NamedPerformanceExecution>;
 
 export async function runNamedPerformanceBenchmarks(
   options: NamedPerformanceOptions = {},
@@ -257,7 +329,7 @@ export async function runNamedPerformanceBenchmarks(
   );
   const source = options.nowMicros === undefined ? "performance.now" : "injected-monotonic-clock";
   const clock = monotonicClock(options.nowMicros ?? defaultNowMicros);
-  const runner = runNamedWorkload;
+  const runner = options.runner ?? runNamedWorkload;
   const measurements: NamedPerformanceMeasurement[] = [];
   for (const workloadId of workloads) {
     measurements.push(
@@ -286,17 +358,16 @@ export async function runNamedPerformanceBenchmarks(
   const thresholdFailures = measurements.filter(
     (measurement) => measurement.thresholdOutcome !== "within-threshold",
   );
-  const gateReady = namedPerformanceGateReady(
-    evidence.environment,
-    options,
-    samples,
-    resourceSampling,
-  );
+  const gateBlockReason =
+    options.runner === undefined
+      ? namedPerformanceGateBlockReason(evidence.environment, options, samples, resourceSampling)
+      : "injected workload runners cannot produce dedicated timing evidence";
+  const gateReady = options.runner === undefined && gateBlockReason === null;
   const gate = summarizeNamedPerformanceGate(
     evidence,
     gateReady,
     thresholdFailures,
-    namedPerformanceGateBlockReason(evidence.environment, options, samples, resourceSampling),
+    gateBlockReason,
   );
   const report = Object.freeze({
     correctnessHash,
@@ -329,7 +400,7 @@ async function measureWorkload(
   workloadId: NamedPerformanceWorkload,
   samples: number,
   warmup: number,
-  runner: PerformanceRunner,
+  runner: NamedPerformanceRunner,
   nowMicros: PerformanceClock,
   sampleResources: boolean,
   requiredMetrics: readonly NamedPerformanceMetricName[],
@@ -417,7 +488,7 @@ async function measureWorkload(
 
 async function runWorkload(
   workloadId: NamedPerformanceWorkload,
-  runner: PerformanceRunner,
+  runner: NamedPerformanceRunner,
   nowMicros: PerformanceClock,
 ): Promise<NamedPerformanceExecution> {
   try {
