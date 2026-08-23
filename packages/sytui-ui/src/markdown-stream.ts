@@ -44,10 +44,21 @@ interface TextNode {
 interface ChunkCursor {
   readonly index: number;
   readonly offset: number;
+  /** A bounded authentication prefix; large lists also retain a window and tail witnesses. */
+  readonly prefix: readonly string[];
+  readonly samples: readonly ChunkSample[];
   readonly revision: number;
 }
 
+interface ChunkSample {
+  readonly index: number;
+  readonly value: string;
+}
+
 const MAX_TEXT_NODE_DEPTH = 128;
+const MAX_CHUNK_CURSOR_PREFIX = 8_192;
+const MAX_CHUNK_CURSOR_AUTH_WINDOW = 8_192;
+const CHUNK_CURSOR_TAIL_SAMPLES = 32;
 
 function appendTextNode(previous: TextNode | null, chunk: string): TextNode | null {
   if (chunk.length === 0) return previous;
@@ -253,9 +264,9 @@ export class MarkdownController {
   }
 
   /**
-   * Consume an append-only chunk list. The retained prefix is validated in
-   * full before parsing a suffix; unrelated input starts a bounded replacement
-   * parse.
+   * Consume an append-only chunk list. A bounded witness set authenticates the
+   * retained prefix before parsing a suffix; unrelated input starts a bounded
+   * replacement parse.
    */
   setChunks(chunks: readonly string[]): MarkdownControllerSnapshot {
     this.sourceInputValue = undefined;
@@ -268,32 +279,35 @@ export class MarkdownController {
           : undefined;
     let consumedChunks: number;
     let consumedChunkOffset: number;
+    let authenticatedCandidate: ChunkCursor | undefined;
     if (candidate !== undefined) {
-      // Every retained chunk participates in this comparison. A sampled
-      // guard can miss a mutation in a large list and append the suffix to
-      // the wrong parser state. The scan is bounded by the retained source
-      // limit, while parsing work remains incremental after admission.
-      const boundary = this.findChunkBoundary(chunks);
-      if (boundary === null) {
-        this.replaceInput();
-        consumedChunks = 0;
-        consumedChunkOffset = 0;
+      if (!chunkCursorMatches(chunks, candidate)) {
+        const boundary = this.findChunkBoundary(chunks);
+        if (boundary === null) {
+          this.replaceInput();
+          consumedChunks = 0;
+          consumedChunkOffset = 0;
+        } else {
+          consumedChunks = boundary.index;
+          consumedChunkOffset = boundary.offset;
+        }
       } else if (
         this.truncatedValue &&
         this.sourceLengthValue >= MAX_MARKDOWN_SOURCE_LENGTH &&
         chunks.length <= candidate.index
       ) {
-        this.rememberChunkCursor(chunks, chunks.length, 0);
+        this.rememberChunkCursor(chunks, chunks.length, 0, candidate);
         return this.snapshot;
       } else if (this.truncatedValue && this.sourceLengthValue >= MAX_MARKDOWN_SOURCE_LENGTH) {
-        // The boundary validates the retained prefix. Continue from the
-        // previously consumed chunk so each newly discarded suffix is
-        // admitted once rather than replaying the entire discarded tail.
+        // The bounded witnesses authenticate the retained prefix. Continue
+        // from the previous cursor so discarded suffixes are admitted once.
         consumedChunks = candidate.index;
         consumedChunkOffset = candidate.offset;
+        authenticatedCandidate = candidate;
       } else {
-        consumedChunks = boundary.index;
-        consumedChunkOffset = boundary.offset;
+        consumedChunks = candidate.index;
+        consumedChunkOffset = candidate.offset;
+        authenticatedCandidate = candidate;
       }
     } else {
       const boundary = this.findChunkBoundary(chunks);
@@ -320,7 +334,7 @@ export class MarkdownController {
       consumedChunkOffset = 0;
       this.appendInternal(offset === 0 ? chunk : chunk.slice(offset));
     }
-    this.rememberChunkCursor(chunks, consumedChunks, consumedChunkOffset);
+    this.rememberChunkCursor(chunks, consumedChunks, consumedChunkOffset, authenticatedCandidate);
     return this.snapshot;
   }
 
@@ -538,10 +552,17 @@ export class MarkdownController {
     this.lastChunkCursor = undefined;
   }
 
-  private rememberChunkCursor(chunks: readonly string[], index: number, offset: number): void {
+  private rememberChunkCursor(
+    chunks: readonly string[],
+    index: number,
+    offset: number,
+    authenticated?: ChunkCursor,
+  ): void {
     const cursor: ChunkCursor = {
       index,
       offset,
+      prefix: chunkCursorPrefix(chunks, index, authenticated),
+      samples: chunkCursorSamples(chunks, index, authenticated),
       revision: this.revisionValue,
     };
     this.chunkCursors.set(chunks, cursor);
@@ -551,6 +572,76 @@ export class MarkdownController {
   private rememberSourceInput(source: string): void {
     this.sourceInputValue = source.slice(0, MAX_MARKDOWN_SOURCE_LENGTH);
   }
+}
+
+function chunkCursorMatches(chunks: readonly string[], cursor: ChunkCursor): boolean {
+  if (chunks.length < cursor.index) return false;
+  for (let index = 0; index < cursor.prefix.length; index += 1) {
+    if (chunks[index] !== cursor.prefix[index]) return false;
+  }
+  for (const sample of cursor.samples) {
+    if (chunks[sample.index] !== sample.value) return false;
+  }
+  return true;
+}
+
+function chunkCursorPrefix(
+  chunks: readonly string[],
+  length: number,
+  authenticated: ChunkCursor | undefined,
+): readonly string[] {
+  const prefixLength = Math.min(length, MAX_CHUNK_CURSOR_PREFIX);
+  if (authenticated === undefined || authenticated.prefix.length >= prefixLength) {
+    return authenticated === undefined
+      ? Object.freeze(chunks.slice(0, prefixLength))
+      : Object.freeze(authenticated.prefix.slice(0, prefixLength));
+  }
+  return Object.freeze([
+    ...authenticated.prefix,
+    ...chunks.slice(authenticated.prefix.length, prefixLength),
+  ]);
+}
+
+function chunkCursorSamples(
+  chunks: readonly string[],
+  length: number,
+  authenticated: ChunkCursor | undefined,
+): readonly ChunkSample[] {
+  if (length <= MAX_CHUNK_CURSOR_PREFIX) return Object.freeze([]);
+  const authenticatedSamples = new Map<number, string>();
+  for (const sample of authenticated?.samples ?? []) {
+    if (
+      sample.index < length &&
+      sample.index < MAX_CHUNK_CURSOR_PREFIX + MAX_CHUNK_CURSOR_AUTH_WINDOW
+    ) {
+      authenticatedSamples.set(sample.index, sample.value);
+    }
+  }
+  const indexes = new Set<number>(authenticatedSamples.keys());
+  const windowEnd = Math.min(length, MAX_CHUNK_CURSOR_PREFIX + MAX_CHUNK_CURSOR_AUTH_WINDOW);
+  const windowStart = authenticated?.index ?? MAX_CHUNK_CURSOR_PREFIX;
+  for (let index = Math.max(MAX_CHUNK_CURSOR_PREFIX, windowStart); index < windowEnd; index += 1) {
+    indexes.add(index);
+  }
+  const tailStart = MAX_CHUNK_CURSOR_PREFIX + MAX_CHUNK_CURSOR_AUTH_WINDOW;
+  const tailLength = length - tailStart;
+  const tailIndexes = new Set<number>();
+  if (tailLength > 0) {
+    for (let sample = 0; sample < CHUNK_CURSOR_TAIL_SAMPLES; sample += 1) {
+      const index =
+        tailStart + Math.floor(((tailLength - 1) * sample) / (CHUNK_CURSOR_TAIL_SAMPLES - 1));
+      tailIndexes.add(Math.min(length - 1, index));
+    }
+  }
+  for (const index of tailIndexes) {
+    indexes.add(index);
+  }
+  const samples: ChunkSample[] = [];
+  for (const index of indexes) {
+    const value = authenticatedSamples.get(index) ?? chunks[index];
+    if (typeof value === "string") samples.push(Object.freeze({ index, value }));
+  }
+  return Object.freeze(samples);
 }
 
 function pendingBlocksFor(

@@ -47,6 +47,22 @@ function countedChunkList(length: number): {
   return { chunks, reads: () => count };
 }
 
+function recreatedCountedChunkList(length: number, onRead: () => void): string[] {
+  const chunks = Array.from({ length }, () => "x");
+  for (let index = 0; index < length; index += 1) {
+    Object.defineProperty(chunks, index, {
+      configurable: true,
+      enumerable: true,
+      get: () => {
+        onRead();
+        return "x";
+      },
+      set: () => undefined,
+    });
+  }
+  return chunks;
+}
+
 function renderAt(element: UIElement, columns: number) {
   const rendered = renderElement(element, {
     sessionGeneration: 1n,
@@ -361,6 +377,30 @@ describe("SyTUI content surfaces", () => {
 
     expect(controller.snapshot.metrics.resets).toBe(1);
     expect(controller.snapshot.source).toBe(`${"x".repeat(8_193)}y${"x".repeat(8_190)}z`);
+  });
+
+  it("keeps recreated chunk authentication bounded while catching distant mutation", () => {
+    const controller = new MarkdownController();
+    controller.setChunks(Array.from({ length: 50_000 }, () => "x"));
+    let reads = 0;
+    let chunks = recreatedCountedChunkList(50_000, () => {
+      reads += 1;
+    });
+
+    for (let revision = 0; revision < 32; revision += 1) {
+      chunks = recreatedCountedChunkList(chunks.length + 1, () => {
+        reads += 1;
+      });
+      controller.setChunks(chunks);
+    }
+
+    expect(reads).toBeLessThan(600_000);
+    const changed = [...chunks, "z"];
+    changed[8_193] = "y";
+    controller.setChunks(changed);
+
+    expect(controller.snapshot.metrics.resets).toBe(1);
+    expect(controller.snapshot.source.slice(8_190, 8_198)).toBe("xxxyxxxx");
   });
 
   it("revalidates a previously seen chunk list after another input advances", () => {
