@@ -166,7 +166,7 @@ and responsive contracts:
 - Navigation and commands: `Breadcrumb`, `List`, `Table`, `Tabs`, `Tree`, `Menu`,
   `ContextMenu`, `CommandPalette`, and `Focusable`.
 - Overlays and feedback: `Dialog`, `Drawer`, `Popover`, `ConfirmDialog`,
-  `Toast`, `Alert`, `Progress`, `StatusBar`, `EmptyState`, `LoadingState`,
+  `Toast`, `ToastStack`, `Alert`, `Progress`, `StatusBar`, `EmptyState`, `LoadingState`,
   `FailureState`, and `StatusState`.
 - Bounded data surfaces: `VirtualizedList` and `createVirtualizedList` for
   keyed sources whose logical size can be much larger than the rendered
@@ -222,6 +222,9 @@ export function View(): UIElement {
 `MarkdownController` for append-only streams. `CodeBlock` renders bounded
 fenced code with an optional language label. `Transcript` accepts entries or a
 retained `TranscriptController` and materializes only a bounded window.
+`ToastStack` accepts a bounded `ToastQueueController` snapshot when an app needs
+deduplicated, keyboard- and pointer-dismissable notifications; queue overflow
+is reported as state instead of retaining unbounded application memory.
 `VirtualizedList` renders a bounded viewport from a keyed data source; use
 `createVirtualizedList` when the list needs retained scroll or resize state.
 

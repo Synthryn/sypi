@@ -76,6 +76,11 @@ bounded utility list. Aliases are acyclic terminal-style macros, not arbitrary
 CSS or selector rules. See the [public API guide](./docs/api.md) for the full
 vocabulary and theme contract.
 
+Feedback surfaces include `Toast` for one-off content and `ToastStack` for a
+bounded `ToastQueueController` with stable IDs, replacement, eviction, and
+keyboard/pointer dismissal. The queue never starts hidden wall-clock timers;
+applications decide when a notification expires or is dismissed.
+
 `createAppSource({ initialState, render })` adds a small synchronous state
 store for applications that need updates. Call `source.setState(next)` to
 replace the snapshot or `source.updateState(updater)` to derive one from the
