@@ -28,9 +28,11 @@ export function releaseMarkdown(report) {
 }
 
 export function routeObservationReceipt(admitted, reason) {
-  return admitted
-    ? { status: "observed", physicalRouteClaim: true }
-    : { status: "skipped", physicalRouteClaim: false, reason };
+  if (admitted === true) return { status: "observed", physicalRouteClaim: true };
+  if (typeof reason !== "string" || reason.length === 0) {
+    throw new Error("skipped route observations require a reason");
+  }
+  return { status: "skipped", physicalRouteClaim: false, reason };
 }
 
 export function buildReleaseLabReport(validated, fixtureDigest, executions, requiredCoverage) {

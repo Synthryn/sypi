@@ -5,11 +5,13 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { test } from "node:test";
+import { SYTUI_CORE_CONTRACT_ID, SYTUI_CORE_REVISION } from "@sytui/spec";
 
 const EXAMPLE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const DEMO = join(EXAMPLE_ROOT, "dist", "program.js");
 const ANSI_CSI = new RegExp(`${String.fromCodePoint(0x1b)}\\[[0-?]*[ -/]*[@-~]`, "gu");
 const TIMEOUT_MS = 8_000;
+const CORE_SPEC_REVISION = `${SYTUI_CORE_CONTRACT_ID}:${SYTUI_CORE_REVISION}`;
 const POSIX_PLATFORMS = new Set(["aix", "darwin", "freebsd", "linux", "openbsd", "sunos"]);
 const SCENARIOS = Object.freeze([
   Object.freeze({ name: "q", input: "q", mode: "q" }),
@@ -35,7 +37,7 @@ const skipReason = primitive === null ? unsupportedReason() : undefined;
 void test("declares local PTY capability observations without release claims", () => {
   const matrix = JSON.parse(readFileSync(join(EXAMPLE_ROOT, "route-capabilities.json"), "utf8"));
   assert.equal(matrix.schemaVersion, 1);
-  assert.equal(matrix.specRevision, "sytui.core:0.5");
+  assert.equal(matrix.specRevision, CORE_SPEC_REVISION);
   assert.equal(matrix.route.observed, true);
   assert.equal(matrix.route.physicalRouteClaim, false);
   assert.equal(matrix.route.releaseAdmission, "not-admitted");
@@ -47,6 +49,18 @@ void test("declares local PTY capability observations without release claims", (
   assert.deepEqual(
     matrix.capabilities.map((capability) => capability.state),
     Array.from({ length: matrix.capabilities.length }, () => "observed"),
+  );
+  assert.deepEqual(
+    matrix.capabilities.map((capability) => capability.id),
+    [
+      "split-byte-input",
+      "probe-reply",
+      "resize",
+      "q-teardown",
+      "ctrl-c-teardown",
+      "eof-teardown",
+      "suspend-like-teardown",
+    ],
   );
   assert.deepEqual(
     matrix.capabilities.map((capability) => [
@@ -63,6 +77,10 @@ void test("declares local PTY capability observations without release claims", (
   assert.deepEqual(
     matrix.unobservedRoutes.map((route) => [route.state, route.physicalRouteClaim]),
     Array.from({ length: matrix.unobservedRoutes.length }, () => ["unknown", false]),
+  );
+  assert.deepEqual(
+    matrix.unobservedRoutes.map((route) => route.id),
+    ["windows-conpty", "tmux", "zellij", "screen", "ssh", "proxied-stdio"],
   );
   assert.deepEqual(
     matrix.unobservedRoutes.map((route) => [

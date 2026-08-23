@@ -20,6 +20,23 @@ import {
   verifyRouteAdmissionMarker,
   writeReleaseLabArtifacts,
 } from "./release-lab-executor.mjs";
+import { routeObservationReceipt } from "./release-lab-report.mjs";
+
+void test("requires an explicit reason for skipped route receipts", () => {
+  assert.throws(
+    () => routeObservationReceipt(false),
+    /skipped route observations require a reason/u,
+  );
+  assert.deepEqual(routeObservationReceipt(false, "worker evidence was not supplied"), {
+    status: "skipped",
+    physicalRouteClaim: false,
+    reason: "worker evidence was not supplied",
+  });
+  assert.deepEqual(routeObservationReceipt(true, "ignored"), {
+    status: "observed",
+    physicalRouteClaim: true,
+  });
+});
 
 void test("validates terminal, accessibility, and install release matrices", () => {
   const lab = loadReleaseLabCases();
