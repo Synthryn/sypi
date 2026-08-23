@@ -275,6 +275,31 @@ describe("SyTUI StyleIR and utility compiler", () => {
     });
   });
 
+  it("does not reject unavailable capabilities for inactive composed variants", () => {
+    const inactiveState = compileStyle({
+      utilities: "focus:ansi256:bg-surface",
+      state: { focus: false },
+      capabilities: { colorDepth: "ansi16" },
+    });
+    const activeState = compileStyle({
+      utilities: "focus:ansi256:bg-surface",
+      state: { focus: true },
+      capabilities: { colorDepth: "ansi16" },
+    });
+    const inactiveCondition = compileStyle({
+      utilities: "@compact:mouse:bg-surface",
+      conditions: [],
+      capabilities: { colorDepth: "ansi16", mouse: false },
+    });
+
+    expect(inactiveState).toMatchObject({ ok: true });
+    expect(activeState).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_REQUIRED_FEATURE_UNAVAILABLE" },
+    });
+    expect(inactiveCondition).toMatchObject({ ok: true });
+  });
+
   it("keeps the compiler cache bounded and reusable", () => {
     const compiler = new StyleCompiler({ maxCacheEntries: 2 });
     const first = compiler.compile({ utilities: "p-1" });

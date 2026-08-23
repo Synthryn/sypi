@@ -406,6 +406,7 @@ function matchesUtilityVariants(
   conditions: ReadonlySet<string>,
 ): boolean {
   let matches = true;
+  let unavailableCapability: string | undefined;
   for (const prefix of prefixes) {
     const stateKey = stateVariantKey(prefix);
     if (stateKey !== undefined) {
@@ -419,12 +420,12 @@ function matchesUtilityVariants(
       prefix === "truecolor"
     ) {
       if (capabilities.colorDepth !== (prefix === "mono" ? "monochrome" : prefix)) {
-        unavailable(`the ${prefix} color capability`);
+        unavailableCapability ??= `the ${prefix} color capability`;
       }
       continue;
     }
     if (prefix === "mouse") {
-      if (!capabilities.mouse) unavailable("mouse capability");
+      if (!capabilities.mouse) unavailableCapability ??= "mouse capability";
       continue;
     }
     if (prefix === "reduced-motion") {
@@ -437,6 +438,7 @@ function matchesUtilityVariants(
     }
     invalid("a recognized utility variant", prefix);
   }
+  if (matches && unavailableCapability !== undefined) unavailable(unavailableCapability);
   return matches;
 }
 

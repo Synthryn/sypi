@@ -86,7 +86,8 @@ export type StyleClassName<
  */
 export type StyleClassNameForTheme<Theme extends StyleTheme> = StyleClassName<
   keyof Theme["tokens"] & string,
-  keyof NonNullable<Theme["utilityAliases"]> & string
+  | (keyof NonNullable<Theme["utilityAliases"]> & string)
+  | (keyof NonNullable<Theme["tokenAliases"]> & string)
 >;
 
 export type { StyleEnvironment } from "@sytui/core";
