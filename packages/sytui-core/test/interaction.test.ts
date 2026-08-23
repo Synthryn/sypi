@@ -3,10 +3,12 @@ import { describe, expect, it } from "vitest";
 import {
   CommandRegistry,
   CompositeKeyRouter,
+  DEFAULT_COMPOSITE_TIMEOUT_MS,
   EventDispatcher,
   FocusManager,
   HitTester,
   KeyboardRouter,
+  MAX_COMPOSITE_TIMEOUT_MS,
   MAX_INTERACTION_COMMANDS,
   PointerRouter,
   normalizeKeyStroke,
@@ -695,6 +697,55 @@ describe("SyTUI interaction kernel", () => {
       contractId: "a.prefix",
       commandId: "a.long",
     });
+  });
+
+  it("does not mistake a textual key prefix for a composite sequence prefix", () => {
+    const composites = new CompositeKeyRouter({ allowOverlapping: true });
+    expect(
+      composites.register({
+        id: "leader.word",
+        commandId: "leader.word",
+        sequence: [stroke("kebab")],
+      }),
+    ).toMatchObject({ ok: true });
+
+    expect(composites.resolve([stroke("k")])).toEqual({ status: "none" });
+    expect(composites.advance(stroke("k"))).toEqual({
+      resolution: { status: "none" },
+      sequence: [{ key: "k", modifiers: [] }],
+    });
+    expect(composites.pending).toEqual([]);
+    expect(composites.resolve([stroke("kebab")])).toEqual({
+      status: "match",
+      contractId: "leader.word",
+      commandId: "leader.word",
+    });
+  });
+
+  it("keeps the timeout bounded and preserves modified Escape routes", () => {
+    let now = 100;
+    const composites = new CompositeKeyRouter({
+      timeoutMs: Number.MAX_SAFE_INTEGER,
+      now: () => now,
+    });
+    expect(composites.diagnostics().timeoutMs).toBe(MAX_COMPOSITE_TIMEOUT_MS);
+    expect(
+      composites.register({
+        id: "leader.modified-escape",
+        commandId: "leader.modified-escape",
+        sequence: [stroke("Escape", ["control"]), stroke("p")],
+      }),
+    ).toMatchObject({ ok: true });
+
+    expect(composites.advance(stroke("Escape", ["control"]))).toMatchObject({
+      resolution: { status: "prefix" },
+    });
+    expect(composites.pending).toEqual([{ key: "escape", modifiers: ["control"] }]);
+    now = 100 + MAX_COMPOSITE_TIMEOUT_MS;
+    expect(composites.pending).toEqual([]);
+
+    const invalidTimeout = new CompositeKeyRouter({ timeoutMs: Number.NaN, now: () => 0 });
+    expect(invalidTimeout.diagnostics().timeoutMs).toBe(DEFAULT_COMPOSITE_TIMEOUT_MS);
   });
 
   it("exposes layered keymaps and generated multi-stroke legend metadata", () => {
