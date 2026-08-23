@@ -106,6 +106,10 @@ export const AppShell: CatalogueComponent<AppShellProps> = (props: AppShellProps
     statusBar === undefined
       ? undefined
       : StatusBar({ id: suffixedId(id, "status"), label: statusBarLabel, children: statusBar });
+  const navigationRelationship =
+    navigation === undefined || (narrow && sidebarNarrowMode === "drawer" && !sidebarOpen)
+      ? []
+      : [suffixedId(id, "sidebar")];
   const rootChildren = [chrome, body, footer].filter(isElement);
   return Stack({
     ...rest,
@@ -119,7 +123,7 @@ export const AppShell: CatalogueComponent<AppShellProps> = (props: AppShellProps
         undefined,
         [
           ...(navbar === undefined ? [] : [suffixedId(id, "navbar")]),
-          ...(navigation === undefined ? [] : [suffixedId(id, "sidebar")]),
+          ...navigationRelationship,
           suffixedId(id, "content"),
           ...(statusBar === undefined ? [] : [suffixedId(id, "status")]),
         ].filter(isDefined),

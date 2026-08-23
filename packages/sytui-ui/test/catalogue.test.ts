@@ -59,6 +59,22 @@ describe("@sytui/ui component catalogue", () => {
     expect(childAt(childAt(narrow, 0), 2).props).toMatchObject({
       semantics: { role: "menu", name: "sidebar" },
     });
+
+    const closedNarrow = AppShell({
+      id: "app",
+      columns: 20,
+      sidebar: Text({ text: "files" }),
+      children: Text({ text: "content" }),
+    });
+    expect(semanticRelationships(closedNarrow)).toEqual(["app:content"]);
+    expect(
+      renderElement(closedNarrow, {
+        baseRevision: null,
+        revision: 1n,
+        sessionGeneration: 1n,
+        viewport: { columns: 20, rows: 8 },
+      }).ok,
+    ).toBe(true);
   });
 
   it("gives actionable status items paired routes while keeping passive status semantic", () => {
