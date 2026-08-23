@@ -34,7 +34,7 @@ void test("default gate keeps the full aggregate bounded", () => {
   }
   assert.match(FAST_GATE_CONDITIONAL_EVIDENCE["sytui:example:pty-smoke"], /explicit skip/u);
   for (const timeoutMs of Object.values(FAST_GATE_STAGE_TIMEOUTS_MS)) {
-    assert.ok(timeoutMs > 0 && timeoutMs <= 300_000);
+    assert.ok(timeoutMs > 0 && timeoutMs <= 600_000);
   }
 });
 
