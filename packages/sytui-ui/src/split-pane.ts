@@ -53,7 +53,11 @@ export interface SplitPaneProps extends UICommonProps {
   readonly splitRatio?: number;
   readonly initialSplit?: number;
   readonly minPaneSize?: number;
-  /** Maximum width/height of either pane while the divider is resized. */
+  /**
+   * Maximum width/height of either pane while the divider is resized. When
+   * the available axis is wider than two maxima, panes stay leading-aligned
+   * and the unused trailing space is intentional.
+   */
   readonly maxPaneSize?: number;
   /** Collapse one pane while keeping its divider and restore action reachable. */
   readonly collapsed?: "primary" | "secondary";
@@ -292,25 +296,28 @@ function paneDimensions(
   if (compact) return { primary: 0, secondary: 0, divider: 1 };
   const available = Math.max(2, dimension - 1 - spacing * 2);
   const boundedMinimum = Math.min(minimum, Math.floor(available / 2));
-  if (collapsed === "primary") return { primary: 0, secondary: available, divider: 1 };
-  if (collapsed === "secondary") return { primary: available, secondary: 0, divider: 1 };
-  const boundedMaximum = Math.max(
+  const paneMaximum = Math.max(
     boundedMinimum,
     Math.min(available - boundedMinimum, maximum ?? available - boundedMinimum),
   );
-  const primary = Math.min(
-    available - boundedMinimum,
-    Math.min(boundedMaximum, Math.max(boundedMinimum, Math.round(available * ratio))),
-  );
-  const secondary = available - primary;
-  const boundedSecondary = Math.min(
-    available - boundedMinimum,
-    Math.max(boundedMinimum, maximum ?? available - boundedMinimum),
-  );
-  if (secondary > boundedSecondary) {
-    return { primary: available - boundedSecondary, secondary: boundedSecondary, divider: 1 };
+  if (collapsed === "primary") {
+    return { primary: 0, secondary: maximum === undefined ? available : paneMaximum, divider: 1 };
   }
-  return { primary, secondary, divider: 1 };
+  if (collapsed === "secondary") {
+    return { primary: maximum === undefined ? available : paneMaximum, secondary: 0, divider: 1 };
+  }
+
+  // A capped pair may leave deliberate trailing slack. Solving the ratio
+  // against the usable pair width keeps both panes within their bounds while
+  // preserving the requested split whenever the available axis permits it.
+  const pairAvailable = Math.min(available, paneMaximum * 2);
+  const primaryMinimum = Math.max(boundedMinimum, pairAvailable - paneMaximum);
+  const primaryMaximum = Math.min(paneMaximum, pairAvailable - boundedMinimum);
+  const primary = Math.min(
+    primaryMaximum,
+    Math.max(primaryMinimum, Math.round(pairAvailable * ratio)),
+  );
+  return { primary, secondary: pairAvailable - primary, divider: 1 };
 }
 
 function resolvePanes(options: {

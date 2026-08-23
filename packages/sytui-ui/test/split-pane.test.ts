@@ -168,12 +168,31 @@ describe("@sytui/ui split pane", () => {
     });
 
     expect(childAt(split, 0).props).toMatchObject({
-      style: { layout: { width: { kind: "cells", value: 59 } } },
+      style: { layout: { width: { kind: "cells", value: 20 } } },
     });
     expect(childAt(split, 2).props).toMatchObject({
       style: { layout: { width: { kind: "cells", value: 20 } } },
     });
-    expect(split.props.semantics).toMatchObject({ value: "59:20" });
+    expect(split.props.semantics).toMatchObject({ value: "20:20" });
+  });
+
+  it("enforces a maximum on both panes for vertical layouts", () => {
+    const split = SplitPane({
+      panes: paneChildren(),
+      orientation: "vertical",
+      rows: 80,
+      splitRatio: 0.1,
+      minPaneSize: 8,
+      maxPaneSize: 20,
+    });
+
+    expect(childAt(split, 0).props).toMatchObject({
+      style: { layout: { height: { kind: "cells", value: 20 } } },
+    });
+    expect(childAt(split, 2).props).toMatchObject({
+      style: { layout: { height: { kind: "cells", value: 20 } } },
+    });
+    expect(split.props.semantics).toMatchObject({ value: "20:20" });
   });
 
   it("collapses one pane without leaving hidden focus targets", () => {
