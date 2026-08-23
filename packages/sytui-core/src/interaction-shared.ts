@@ -9,6 +9,10 @@ export const MAX_FOCUS_SCOPES = 256;
 export const MAX_ESCAPE_ENTRIES = 256;
 export const MAX_COMPOSITE_KEYS = 512;
 export const MAX_COMPOSITE_KEY_LENGTH = 8;
+/** Upper bound for a pending multi-key sequence timeout in milliseconds. */
+export const MAX_COMPOSITE_TIMEOUT_MS = 60_000;
+/** Default time before an incomplete multi-key sequence is discarded. */
+export const DEFAULT_COMPOSITE_TIMEOUT_MS = 1_000;
 
 export type InteractionErrorCode =
   | "interaction-command-conflict"

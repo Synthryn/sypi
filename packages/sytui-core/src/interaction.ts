@@ -1,6 +1,8 @@
 export {
   MAX_COMPOSITE_KEY_LENGTH,
   MAX_COMPOSITE_KEYS,
+  MAX_COMPOSITE_TIMEOUT_MS,
+  DEFAULT_COMPOSITE_TIMEOUT_MS,
   MAX_ESCAPE_ENTRIES,
   MAX_FOCUS_SCOPES,
   MAX_INTERACTION_BINDINGS,
@@ -42,7 +44,10 @@ export type {
 } from "./interaction-shared.ts";
 export type {
   CompositeKeyContract,
+  CompositeKeyClock,
+  CompositeKeyDiagnostics,
   CompositeKeyResolution,
+  CompositeKeyRouterOptions,
   KeyboardOutcome,
 } from "./interaction-keyboard.ts";
 export type {

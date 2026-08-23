@@ -211,7 +211,7 @@ export class InputInteractionHost {
     this.#keyboard = new KeyboardRouter(
       options.commands,
       options.dispatcher,
-      new CompositeKeyRouter(),
+      new CompositeKeyRouter({ allowOverlapping: true }),
     );
     this.#onCommand = options.onCommand;
     this.#onCommandAsync = options.onCommandAsync;

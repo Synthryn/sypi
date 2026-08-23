@@ -475,6 +475,53 @@ describe("SyTUI interaction kernel", () => {
     expect(composites.pending).toEqual([]);
   });
 
+  it("expires an incomplete sequence using an injected monotonic clock", () => {
+    let now = 10;
+    const composites = new CompositeKeyRouter({ timeoutMs: 25, now: () => now });
+    expect(
+      composites.register({
+        id: "leader.palette",
+        commandId: "palette.open",
+        sequence: [stroke("k", ["control"]), stroke("p")],
+      }),
+    ).toMatchObject({ ok: true });
+
+    expect(composites.advance(stroke("k", ["control"]))).toMatchObject({
+      resolution: { status: "prefix" },
+    });
+    expect(composites.diagnostics()).toMatchObject({
+      pending: [{ key: "k", modifiers: ["control"] }],
+      pendingSince: 10,
+      pendingDeadline: 35,
+      timeoutMs: 25,
+    });
+    now = 35;
+    expect(composites.pending).toEqual([]);
+    expect(composites.advance(stroke("p"))).toEqual({
+      resolution: { status: "none" },
+      sequence: [{ key: "p", modifiers: [] }],
+    });
+  });
+
+  it("clears a pending sequence on Escape without swallowing the key", () => {
+    const composites = new CompositeKeyRouter({ now: () => 0 });
+    expect(
+      composites.register({
+        id: "leader.palette",
+        commandId: "palette.open",
+        sequence: [stroke("k", ["control"]), stroke("p")],
+      }),
+    ).toMatchObject({ ok: true });
+    expect(composites.advance(stroke("k", ["control"]))).toMatchObject({
+      resolution: { status: "prefix" },
+    });
+    expect(composites.advance(stroke("Escape"))).toEqual({
+      resolution: { status: "none" },
+      sequence: [{ key: "escape", modifiers: [] }],
+    });
+    expect(composites.pending).toEqual([]);
+  });
+
   it("rejects prefix-overlapping composite contracts and exposes a stable keyboard legend", () => {
     const composites = new CompositeKeyRouter();
     expect(
@@ -513,6 +560,38 @@ describe("SyTUI interaction kernel", () => {
       { commandId: "a.first", label: "first", keys: ["a"], disabled: false },
       { commandId: "z.last", label: "last", keys: ["z"], disabled: false },
     ]);
+  });
+
+  it("resolves an eligible exact route before a longer prefix", () => {
+    const composites = new CompositeKeyRouter({ allowOverlapping: true, now: () => 0 });
+    expect(
+      composites.register({
+        id: "leader.exact",
+        commandId: "leader.toggle",
+        sequence: [stroke("k", ["control"])],
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      composites.register({
+        id: "leader.prefix",
+        commandId: "leader.palette",
+        sequence: [stroke("k", ["control"]), stroke("p")],
+      }),
+    ).toMatchObject({ ok: true });
+
+    expect(composites.advance(stroke("k", ["control"]))).toEqual({
+      resolution: {
+        status: "match",
+        contractId: "leader.exact",
+        commandId: "leader.toggle",
+      },
+      sequence: [{ key: "k", modifiers: ["control"] }],
+    });
+    expect(composites.pending).toEqual([]);
+    expect(composites.resolve([stroke("k", ["control"])], new Set(["leader.palette"]))).toEqual({
+      status: "prefix",
+      contractId: "leader.prefix",
+    });
   });
 
   it("integrates a pending composite sequence with keyboard dispatch", () => {
@@ -563,6 +642,71 @@ describe("SyTUI interaction kernel", () => {
     });
     expect(received).toEqual(["keyboard"]);
     expect(composites.pending).toEqual([]);
+  });
+
+  it("keeps exact routes and focus-scope precedence deterministic with overlaps", () => {
+    const registry = new CommandRegistry();
+    const dispatcher = new EventDispatcher();
+    expect(dispatcher.registerTarget(pointerTarget(2n, null)).ok).toBe(true);
+    expect(dispatcher.registerTarget(pointerTarget(10n, null)).ok).toBe(true);
+    expect(
+      registry.register({
+        id: "app.palette",
+        title: "open palette",
+        source: "application",
+        keyboardRoutes: [{ keys: [stroke("k", ["control"]), stroke("p")] }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      registry.register({
+        id: "focused.palette",
+        title: "open focused palette",
+        source: "focused-component",
+        targetId: 2n,
+        keyboardRoutes: [{ keys: [stroke("k", ["control"]), stroke("p")] }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      registry.register({
+        id: "modal.palette",
+        title: "open modal palette",
+        source: "modal-scope",
+        targetId: 10n,
+        keyboardRoutes: [{ keys: [stroke("k", ["control"]), stroke("p")] }],
+      }).ok,
+    ).toBe(true);
+
+    const composites = new CompositeKeyRouter({ allowOverlapping: true, now: () => 0 });
+    const router = new KeyboardRouter(registry, dispatcher, composites);
+    expect(
+      router.dispatch(
+        { kind: "keyboard", sequence: [stroke("k", ["control"])] },
+        { ...context, focusedNodeId: 2n },
+      ),
+    ).toMatchObject({ ok: true, value: { handled: true, command: null } });
+    expect(router.compositeDiagnostics).toMatchObject({
+      pending: [{ key: "k", modifiers: ["control"] }],
+      contractCount: 3,
+    });
+    expect(
+      router.dispatch(
+        { kind: "keyboard", sequence: [stroke("p")] },
+        { ...context, focusedNodeId: 2n },
+      ),
+    ).toMatchObject({ ok: true, value: { command: { commandId: "focused.palette" } } });
+
+    expect(
+      router.dispatch(
+        { kind: "keyboard", sequence: [stroke("k", ["control"])] },
+        { ...context, focusedNodeId: 10n, modalScopeId: "dialog" },
+      ),
+    ).toMatchObject({ ok: true, value: { handled: true, command: null } });
+    expect(
+      router.dispatch(
+        { kind: "keyboard", sequence: [stroke("p")] },
+        { ...context, focusedNodeId: 10n, modalScopeId: "dialog" },
+      ),
+    ).toMatchObject({ ok: true, value: { command: { commandId: "modal.palette" } } });
   });
 
   it("propagates synthetic events through capture, target, and bubble phases", () => {

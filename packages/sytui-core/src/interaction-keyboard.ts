@@ -1,8 +1,10 @@
 import { keySignature, normalizeKeyStroke, type CommandRegistry } from "./interaction-commands.ts";
 import {
   errorRecord,
+  DEFAULT_COMPOSITE_TIMEOUT_MS,
   failure,
   MAX_COMPOSITE_KEYS,
+  MAX_COMPOSITE_TIMEOUT_MS,
   success,
   validIdentifier,
   type CommandContext,
@@ -30,12 +32,34 @@ export interface CompositeKeyProgress {
   readonly sequence: readonly KeyStroke[];
 }
 
+export type CompositeKeyClock = () => number;
+
+export interface CompositeKeyRouterOptions {
+  readonly maxContracts?: number;
+  /** Milliseconds before an incomplete sequence is discarded. */
+  readonly timeoutMs?: number;
+  /** Inject a monotonic clock for deterministic hosts and tests. */
+  readonly now?: CompositeKeyClock;
+  /** Permit routes that overlap by exact sequence or prefix. */
+  readonly allowOverlapping?: boolean;
+}
+
+export interface CompositeKeyDiagnostics {
+  readonly contractCount: number;
+  readonly pending: readonly KeyStroke[];
+  readonly pendingSince: number | null;
+  readonly pendingDeadline: number | null;
+  readonly timeoutMs: number;
+  readonly allowOverlapping: boolean;
+}
+
 /** Routes a normalized key sequence through the shared command and event paths. */
 export class KeyboardRouter {
   readonly #commands: CommandRegistry;
   readonly #dispatcher: EventDispatcher;
   readonly #composite: CompositeKeyRouter | null;
   #compositeRevision = -1;
+  #compositeScopeKey: string | null = null;
 
   constructor(
     commands: CommandRegistry,
@@ -53,6 +77,14 @@ export class KeyboardRouter {
   ): InteractionResult<KeyboardOutcome> {
     const composite = this.synchronizeCompositeRoutes();
     if (!composite.ok) return composite;
+    const eligibleCommandIds = this.#commands.eligibleKeyboardCommandIds(context);
+    if (this.#composite !== null) {
+      const scopeKey = `${context.modalScopeId ?? ""}:${context.focusedNodeId?.toString() ?? ""}`;
+      if (this.#compositeScopeKey !== null && this.#compositeScopeKey !== scopeKey) {
+        this.#composite.clearPending();
+      }
+      this.#compositeScopeKey = scopeKey;
+    }
     const focusedNodeId = context.focusedNodeId;
     if (focusedNodeId !== null) {
       const focused = this.#dispatcher.getTarget(focusedNodeId);
@@ -86,7 +118,7 @@ export class KeyboardRouter {
           }),
         );
       }
-      const progress = this.#composite.advance(stroke);
+      const progress = this.#composite.advance(stroke, new Set(eligibleCommandIds));
       if (progress.resolution.status === "prefix") {
         return success(
           Object.freeze({
@@ -146,7 +178,7 @@ export class KeyboardRouter {
       let routeIndex = 0;
       for (const route of definition.keyboardRoutes ?? []) {
         const sequence = route.sequence ?? route.keys ?? [];
-        if (sequence.length <= 1) continue;
+        if (sequence.length === 0) continue;
         contracts.push({
           id: `${definition.id}:sequence:${routeIndex}`,
           commandId: definition.id,
@@ -159,6 +191,10 @@ export class KeyboardRouter {
     if (!replaced.ok) return replaced;
     this.#compositeRevision = revision;
     return success(true);
+  }
+
+  get compositeDiagnostics(): CompositeKeyDiagnostics | null {
+    return this.#composite?.diagnostics() ?? null;
   }
 }
 
@@ -179,13 +215,23 @@ export class CompositeKeyRouter {
     Readonly<{ readonly contract: CompositeKeyContract; readonly signature: string }>
   >();
   readonly #maxContracts: number;
+  readonly #timeoutMs: number;
+  readonly #now: CompositeKeyClock;
+  readonly #allowOverlapping: boolean;
   #pending: readonly KeyStroke[] = Object.freeze([]);
+  #pendingSince: number | null = null;
 
-  constructor(options: Readonly<{ readonly maxContracts?: number }> = {}) {
+  constructor(options: CompositeKeyRouterOptions = {}) {
     this.#maxContracts = Math.min(
       MAX_COMPOSITE_KEYS,
       Math.max(1, Math.floor(options.maxContracts ?? MAX_COMPOSITE_KEYS)),
     );
+    const timeoutMs = options.timeoutMs ?? DEFAULT_COMPOSITE_TIMEOUT_MS;
+    this.#timeoutMs = Number.isFinite(timeoutMs)
+      ? Math.min(MAX_COMPOSITE_TIMEOUT_MS, Math.max(0, timeoutMs))
+      : DEFAULT_COMPOSITE_TIMEOUT_MS;
+    this.#now = options.now ?? (() => performance.now());
+    this.#allowOverlapping = options.allowOverlapping === true;
   }
 
   register(contract: CompositeKeyContract): InteractionResult<boolean> {
@@ -224,7 +270,7 @@ export class CompositeKeyRouter {
       const hasPrefixConflict =
         existing.signature.startsWith(`${signature.value}>`) ||
         signature.value.startsWith(`${existing.signature}>`);
-      if (sameSequence || hasPrefixConflict) {
+      if (!this.#allowOverlapping && (sameSequence || hasPrefixConflict)) {
         return failure(
           errorRecord(
             "interaction-command-conflict",
@@ -254,21 +300,31 @@ export class CompositeKeyRouter {
    * contains an invalid or conflicting sequence.
    */
   replace(contracts: readonly CompositeKeyContract[]): InteractionResult<boolean> {
-    const candidate = new CompositeKeyRouter({ maxContracts: this.#maxContracts });
+    const candidate = new CompositeKeyRouter({
+      maxContracts: this.#maxContracts,
+      timeoutMs: this.#timeoutMs,
+      now: this.#now,
+      allowOverlapping: this.#allowOverlapping,
+    });
     for (const contract of contracts) {
       const registered = candidate.register(contract);
       if (!registered.ok) return registered;
     }
     this.#contracts = candidate.#contracts;
-    this.#pending = Object.freeze([]);
+    this.clearPending();
     return success(true);
   }
 
-  resolve(sequence: readonly KeyStroke[]): CompositeKeyResolution {
+  resolve(
+    sequence: readonly KeyStroke[],
+    eligibleCommandIds?: ReadonlySet<string>,
+  ): CompositeKeyResolution {
     const signature = keySignature(sequence);
     if (!signature.ok) return Object.freeze({ status: "none" });
+    const eligible = (entry: Readonly<{ readonly contract: CompositeKeyContract }>): boolean =>
+      eligibleCommandIds === undefined || eligibleCommandIds.has(entry.contract.commandId);
     const exact = [...this.#contracts.values()].find(
-      (entry) => entry.signature === signature.value,
+      (entry) => entry.signature === signature.value && eligible(entry),
     );
     if (exact !== undefined) {
       return Object.freeze({
@@ -277,8 +333,8 @@ export class CompositeKeyRouter {
         commandId: exact.contract.commandId,
       });
     }
-    const prefix = [...this.#contracts.values()].find((entry) =>
-      entry.signature.startsWith(`${signature.value}>`),
+    const prefix = [...this.#contracts.values()].find(
+      (entry) => entry.signature.startsWith(`${signature.value}>`) && eligible(entry),
     );
     return prefix === undefined
       ? Object.freeze({ status: "none" })
@@ -289,38 +345,79 @@ export class CompositeKeyRouter {
    * Consume one normalized key stroke while retaining only a bounded prefix.
    * A mismatch clears the old prefix and retries the stroke as a new sequence.
    */
-  advance(stroke: KeyStroke): CompositeKeyProgress {
+  advance(stroke: KeyStroke, eligibleCommandIds?: ReadonlySet<string>): CompositeKeyProgress {
     const checked = normalizeKeyStroke(stroke);
     if (!checked.ok) {
-      this.#pending = Object.freeze([]);
+      this.clearPending();
       return Object.freeze({
         resolution: Object.freeze({ status: "none" }),
         sequence: Object.freeze([]),
       });
     }
+    const now = this.readNow();
+    this.expirePending(now);
+    if (checked.value.key === "escape" && (checked.value.modifiers?.length ?? 0) === 0) {
+      this.clearPending();
+      return Object.freeze({
+        resolution: Object.freeze({ status: "none" }),
+        sequence: Object.freeze([checked.value]),
+      });
+    }
     const candidate = Object.freeze([...this.#pending, checked.value]);
-    const resolution = this.resolve(candidate);
+    const resolution = this.resolve(candidate, eligibleCommandIds);
     if (resolution.status === "prefix") {
       this.#pending = candidate;
+      this.#pendingSince = now;
       return Object.freeze({ resolution, sequence: candidate });
     }
     if (resolution.status === "match") {
-      this.#pending = Object.freeze([]);
+      this.clearPending();
       return Object.freeze({ resolution, sequence: candidate });
     }
     const single = Object.freeze([checked.value]);
-    const retry = this.resolve(single);
-    if (retry.status === "prefix") this.#pending = single;
-    else this.#pending = Object.freeze([]);
+    const retry = this.resolve(single, eligibleCommandIds);
+    if (retry.status === "prefix") {
+      this.#pending = single;
+      this.#pendingSince = now;
+    } else this.clearPending();
     return Object.freeze({ resolution: retry, sequence: single });
   }
 
   get pending(): readonly KeyStroke[] {
+    this.expirePending(this.readNow());
     return Object.freeze([...this.#pending]);
+  }
+
+  diagnostics(): CompositeKeyDiagnostics {
+    this.expirePending(this.readNow());
+    return Object.freeze({
+      contractCount: this.#contracts.size,
+      pending: Object.freeze([...this.#pending]),
+      pendingSince: this.#pendingSince,
+      pendingDeadline: this.#pendingSince === null ? null : this.#pendingSince + this.#timeoutMs,
+      timeoutMs: this.#timeoutMs,
+      allowOverlapping: this.#allowOverlapping,
+    });
+  }
+
+  clearPending(): void {
+    this.#pending = Object.freeze([]);
+    this.#pendingSince = null;
   }
 
   clear(): void {
     this.#contracts.clear();
-    this.#pending = Object.freeze([]);
+    this.clearPending();
+  }
+
+  private readNow(): number {
+    const value = this.#now();
+    return Number.isFinite(value) ? value : 0;
+  }
+
+  private expirePending(now: number): void {
+    if (this.#pendingSince !== null && now >= this.#pendingSince + this.#timeoutMs) {
+      this.clearPending();
+    }
   }
 }

@@ -379,6 +379,29 @@ export class CommandRegistry {
     return Object.freeze(this.#conflicts.map((diagnostic) => Object.freeze({ ...diagnostic })));
   }
 
+  /**
+   * Return commands that can participate in a keyboard route for this focus
+   * context. Dynamic predicates remain part of dispatch so they are evaluated
+   * exactly once when a complete sequence resolves.
+   */
+  eligibleKeyboardCommandIds(context: CommandContext): readonly string[] {
+    const ids: string[] = [];
+    for (const stored of this.#commands.values()) {
+      const definition = stored.definition;
+      if (
+        definition.disabled === true ||
+        stored.keyboard.length === 0 ||
+        !allowedInModal(definition, context) ||
+        (definition.targetId !== undefined && definition.targetId !== context.focusedNodeId)
+      ) {
+        continue;
+      }
+      ids.push(definition.id);
+    }
+    ids.sort((left, right) => left.localeCompare(right));
+    return Object.freeze(ids);
+  }
+
   dispatch(input: CommandInput, context: CommandContext): InteractionResult<CommandInvocation> {
     const candidates: StoredCommand[] = [];
     for (const stored of this.#commands.values()) {
