@@ -1,4 +1,5 @@
 import {
+  describeUnknown,
   MAX_INTERACTION_BINDINGS,
   MAX_INTERACTION_COMMANDS,
   sourceRank,
@@ -111,6 +112,7 @@ function buildKeymapSnapshot(
 ): KeymapSnapshot {
   const grouped = new Map<string, KeymapLayerAccumulator>();
   const legend: CommandLegendMetadata[] = [];
+  const activeByCommand = context === undefined ? undefined : new Map<string, boolean>();
   let bindingCount = 0;
   let truncated = false;
   for (let commandIndex = 0; commandIndex < commands.length; commandIndex += 1) {
@@ -120,6 +122,8 @@ function buildKeymapSnapshot(
     }
     const stored = commands[commandIndex];
     if (stored === undefined) continue;
+    const active = context === undefined ? undefined : commandIsActive(stored.definition, context);
+    activeByCommand?.set(stored.definition.id, active === true);
     const layer = commandLayer(stored.definition);
     const group = grouped.get(layer);
     const target = group ?? {
@@ -173,7 +177,7 @@ function buildKeymapSnapshot(
           targetId: stored.definition.targetId,
           disabled: stored.definition.disabled === true,
           routes: Object.freeze(routes),
-          ...(context === undefined ? {} : { active: commandIsActive(stored.definition, context) }),
+          ...(context === undefined ? {} : { active: active === true }),
         }),
       );
     }
@@ -188,7 +192,7 @@ function buildKeymapSnapshot(
     });
     const active =
       context === undefined ||
-      group.commands.some((definition) => commandIsActive(definition, context));
+      group.commands.some((definition) => activeByCommand?.get(definition.id) === true);
     layers.push(
       Object.freeze({
         id,
@@ -249,6 +253,17 @@ function commandIsActive(definition: CommandDefinition, context: CommandContext)
   if (definition.disabled === true || !allowedInCommandContext(definition, context)) return false;
   if (definition.targetId !== undefined && definition.targetId !== context.focusedNodeId) {
     return false;
+  }
+  // Keymap metadata is consumed by shortcut legends and focus help. Keep it
+  // aligned with dispatch without allowing a faulty application predicate to
+  // make an unavailable command appear actionable.
+  if (definition.contextPredicate !== undefined) {
+    try {
+      if (!definition.contextPredicate(context)) return false;
+    } catch (cause: unknown) {
+      describeUnknown(cause);
+      return false;
+    }
   }
   return true;
 }

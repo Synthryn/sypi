@@ -5,6 +5,7 @@ import { EmptyState, FailureState, LoadingState } from "../states.ts";
 import { Stack } from "../layout.ts";
 import { List, type ListProps } from "../list.ts";
 import { Popover } from "../overlays.ts";
+import { withRelationships, withRole } from "../component-helpers.ts";
 import { sameKey } from "../component-utils.ts";
 import { suffixedId } from "./shell-policy.ts";
 
@@ -118,8 +119,11 @@ export const CommandPalette = (props: CommandPaletteProps): UIElement => {
   if (controller !== undefined && status === "ready") {
     reconcileController(controller, listItems);
   }
+  const queryId = suffixedId(id, "query");
+  const resultId =
+    status === "ready" && visibleItems.length > 0 ? suffixedId(id, "results") : undefined;
   const search = Input({
-    id: suffixedId(id, "query"),
+    id: queryId,
     label: queryLabel,
     value: boundedQuery,
     placeholder,
@@ -129,6 +133,11 @@ export const CommandPalette = (props: CommandPaletteProps): UIElement => {
         ? queryController
         : undefined,
     style: { layout: { width: { kind: "percent", basisPoints: 10_000 } } },
+    semantics: withRole(
+      withRelationships(undefined, [resultId].filter(isDefined)),
+      "textbox",
+      queryLabel,
+    ),
   });
   const result = paletteResult({
     status,
@@ -136,7 +145,8 @@ export const CommandPalette = (props: CommandPaletteProps): UIElement => {
     listItems,
     listController: controller,
     selectedId: activeId,
-    resultId: suffixedId(id, "results"),
+    resultId,
+    queryId,
     label,
     emptyLabel,
     loadingLabel,
@@ -157,6 +167,11 @@ export const CommandPalette = (props: CommandPaletteProps): UIElement => {
     closeCommandId,
     role: "dialog",
     layer: "modal",
+    semantics: withRole(
+      withRelationships(rest.semantics, [queryId, resultId].filter(isDefined)),
+      "dialog",
+      label,
+    ),
     children: content,
   });
 };
@@ -168,6 +183,7 @@ function paletteResult(options: {
   readonly listController: ListController | undefined;
   readonly selectedId: UIKey | undefined;
   readonly resultId: UIKey | undefined;
+  readonly queryId: UIKey | undefined;
   readonly label: string;
   readonly emptyLabel: string;
   readonly loadingLabel: string;
@@ -191,6 +207,11 @@ function paletteResult(options: {
         controller: options.listController,
         emptyLabel: options.emptyLabel,
         style: { layout: { width: { kind: "percent", basisPoints: 10_000 } } },
+        semantics: withRole(
+          withRelationships(undefined, [options.queryId].filter(isDefined)),
+          "list",
+          `${options.label} results`,
+        ),
       });
   }
 }
@@ -313,4 +334,8 @@ function isBoundary(value: string): boolean {
 function boundedLimit(value: number, fallback: number, maximum: number): number {
   if (!Number.isFinite(value) || !Number.isInteger(value)) return fallback;
   return Math.min(maximum, Math.max(1, value));
+}
+
+function isDefined<Value>(value: Value | undefined): value is Value {
+  return value !== undefined;
 }

@@ -22,7 +22,13 @@ describe("@sytui/ui component catalogue", () => {
       children: Text({ text: "content" }),
     });
 
-    expect(wide.props).toMatchObject({ semantics: { role: "application", name: "application" } });
+    expect(wide.props).toMatchObject({
+      semantics: {
+        role: "application",
+        name: "application",
+        relationships: ["app:navbar", "app:sidebar", "app:content", "app:status"],
+      },
+    });
     expect(wide.children).toHaveLength(3);
     expect(childAt(childAt(wide, 1), 0).props).toMatchObject({
       semantics: { role: "list", name: "sidebar" },
@@ -76,11 +82,19 @@ describe("@sytui/ui component catalogue", () => {
     expect(open.props).toMatchObject({ semantics: { role: "dialog", name: "command palette" } });
     const content = childAt(open, 0);
     expect(childAt(content, 0).props).toMatchObject({
-      semantics: { role: "textbox", name: "command search", value: "bu" },
+      semantics: {
+        role: "textbox",
+        name: "command search",
+        value: "bu",
+        relationships: ["palette:results"],
+      },
     });
     expect(childAt(content, 1).props).toMatchObject({
       semantics: { role: "list", name: "command palette results" },
     });
+    expect(childAt(content, 1).props.semantics.relationships).toEqual(
+      expect.arrayContaining(["palette:query", "build"]),
+    );
     const result = childAt(childAt(content, 1), 0);
     expect(result.props).toMatchObject({ semantics: { role: "listitem", name: "Build" } });
     expect(result.props.bindings).toEqual(
@@ -90,6 +104,7 @@ describe("@sytui/ui component catalogue", () => {
 
   it("flattens expanded tree branches with separate select and toggle routes", () => {
     const tree = Tree({
+      id: "tree",
       selectedId: "child",
       items: [
         {
@@ -120,7 +135,12 @@ describe("@sytui/ui component catalogue", () => {
       ],
     });
     expect(childAt(tree, 1).props).toMatchObject({
-      semantics: { role: "treeitem", name: "Child", state: { selected: true, expanded: null } },
+      semantics: {
+        role: "treeitem",
+        name: "Child",
+        relationships: ["tree"],
+        state: { selected: true, expanded: null },
+      },
     });
   });
 
@@ -135,7 +155,11 @@ describe("@sytui/ui component catalogue", () => {
     });
 
     expect(chart.props).toMatchObject({
-      semantics: { role: "chart", value: "one: 3%, two: 7%" },
+      semantics: {
+        role: "chart",
+        value: "one: 3%, two: 7%",
+        relationships: ["one", "two"],
+      },
     });
     expect(chart.children[0]?.children[0]?.props).toMatchObject({ text: "one: 3%" });
     const rendered = requireRender(

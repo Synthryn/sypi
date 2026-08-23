@@ -47,14 +47,30 @@ export function normalizeKeyStroke(input: KeyStroke): InteractionResult<KeyStrok
       ),
     );
   }
-  const modifiers = input.modifiers ?? [];
+  const sourceModifiers = input.modifiers ?? [];
+  const modifiers: KeyModifier[] = [];
+  for (const modifier of sourceModifiers) {
+    const normalized = normalizeModifierAlias(modifier);
+    if (normalized === undefined) {
+      return failure(
+        errorRecord(
+          "interaction-command-invalid",
+          "interaction.key",
+          ["known key modifiers (alt, control, meta, or shift)"],
+          [typeof modifier === "string" ? modifier : "<non-string>"],
+          "use a supported modifier or its command/option alias",
+        ),
+      );
+    }
+    modifiers.push(normalized);
+  }
   if (modifiers.length > 4 || new Set<KeyModifier>(modifiers).size !== modifiers.length) {
     return failure(
       errorRecord(
         "interaction-command-invalid",
         "interaction.key",
         ["at most four unique key modifiers"],
-        [JSON.stringify(modifiers)],
+        [JSON.stringify(sourceModifiers)],
         "remove duplicate or unsupported modifiers",
       ),
     );
@@ -63,6 +79,27 @@ export function normalizeKeyStroke(input: KeyStroke): InteractionResult<KeyStrok
   const normalizedName = key.toLowerCase();
   const canonical = KEY_ALIASES[normalizedName] ?? normalizedName;
   return success(Object.freeze({ key: canonical, modifiers: normalizeModifiers(modifiers) }));
+}
+
+function normalizeModifierAlias(modifier: unknown): KeyModifier | undefined {
+  const name = typeof modifier === "string" ? modifier.toLowerCase() : "";
+  switch (name) {
+    case "alt":
+    case "option":
+      return "alt";
+    case "control":
+    case "ctrl":
+      return "control";
+    case "meta":
+    case "cmd":
+    case "command":
+    case "super":
+      return "meta";
+    case "shift":
+      return "shift";
+    default:
+      return undefined;
+  }
 }
 
 export function keySignature(keys: readonly KeyStroke[]): InteractionResult<string> {

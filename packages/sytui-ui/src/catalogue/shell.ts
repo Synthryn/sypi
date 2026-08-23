@@ -2,6 +2,7 @@ import type { UIChild, UICommonProps, UIElement, UIKey } from "@sytui/jsx";
 import { Button, Text } from "../controls.ts";
 import { Navbar, Panel, Sidebar, Stack } from "../layout.ts";
 import { Popover } from "../overlays.ts";
+import { withRelationships } from "../component-helpers.ts";
 import { StatusBar } from "./status.ts";
 import {
   boundedColumns,
@@ -111,7 +112,18 @@ export const AppShell = (props: AppShellProps): UIElement => {
     label,
     direction: "column",
     children: rootChildren,
-    semantics: shellSemantics(sourceSemantics, label),
+    semantics: {
+      ...shellSemantics(sourceSemantics, label),
+      ...withRelationships(
+        undefined,
+        [
+          ...(navbar === undefined ? [] : [suffixedId(id, "navbar")]),
+          ...(navigation === undefined ? [] : [suffixedId(id, "sidebar")]),
+          suffixedId(id, "content"),
+          ...(statusBar === undefined ? [] : [suffixedId(id, "status")]),
+        ].filter(isDefined),
+      ),
+    },
   });
 };
 
@@ -152,5 +164,9 @@ function narrowDrawerBody(options: {
 }
 
 function isElement(value: UIElement | undefined): value is UIElement {
+  return value !== undefined;
+}
+
+function isDefined<Value>(value: Value | undefined): value is Value {
   return value !== undefined;
 }

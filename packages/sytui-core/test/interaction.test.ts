@@ -9,6 +9,7 @@ import {
   KeyboardRouter,
   MAX_INTERACTION_COMMANDS,
   PointerRouter,
+  normalizeKeyStroke,
   type CommandContext,
   type CommandInvocation,
   type InteractionInput,
@@ -81,6 +82,21 @@ describe("SyTUI interaction kernel", () => {
     expect(
       registry.dispatch({ kind: "keyboard", sequence: [stroke("tab")] }, context),
     ).toMatchObject({ ok: true, value: { commandId: "navigation.tab" } });
+  });
+
+  it("canonicalizes macOS command and option modifier aliases", () => {
+    const commandStroke = { key: "k", modifiers: ["meta" as const] };
+    const optionStroke = { key: "p", modifiers: ["alt" as const] };
+    Object.defineProperty(commandStroke.modifiers, 0, { value: "command" });
+    Object.defineProperty(optionStroke.modifiers, 0, { value: "option" });
+    expect(normalizeKeyStroke(commandStroke)).toMatchObject({
+      ok: true,
+      value: { key: "k", modifiers: ["meta"] },
+    });
+    expect(normalizeKeyStroke(optionStroke)).toMatchObject({
+      ok: true,
+      value: { key: "p", modifiers: ["alt"] },
+    });
   });
 
   it("carries an immutable normalized keyboard match through the invocation", () => {
@@ -738,6 +754,50 @@ describe("SyTUI interaction kernel", () => {
     expect(Object.isFrozen(inspection.legend)).toBe(true);
     expect(Object.isFrozen(inspection.legend[1]?.routes)).toBe(true);
     expect(Object.isFrozen(inspection.legend[1]?.routes[0]?.sequence)).toBe(true);
+  });
+
+  it("marks predicate-gated keymap entries inactive and contains predicate failures", () => {
+    let predicateCalls = 0;
+    const registry = new CommandRegistry();
+    expect(
+      registry.register({
+        id: "editor.only",
+        title: "editor action",
+        source: "focused-component",
+        focusScopeId: "editor",
+        contextPredicate: () => {
+          predicateCalls += 1;
+          return false;
+        },
+        keyboardRoutes: [{ keys: [stroke("e")] }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      registry.register({
+        id: "other.throwing",
+        title: "other action",
+        source: "application",
+        contextPredicate: () => {
+          throw new Error("unrelated");
+        },
+        keyboardRoutes: [{ keys: [stroke("o")] }],
+      }).ok,
+    ).toBe(true);
+
+    const inspection = registry.inspect({ ...context, focusScopeId: "editor" });
+    expect(inspection.legend).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ commandId: "editor.only", active: false }),
+        expect.objectContaining({ commandId: "other.throwing", active: false }),
+      ]),
+    );
+    expect(inspection.layers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "focused-component", active: false }),
+        expect.objectContaining({ id: "application", active: false }),
+      ]),
+    );
+    expect(predicateCalls).toBe(1);
   });
 
   it("diagnoses leader prefix overlaps while preserving exact-match precedence", () => {

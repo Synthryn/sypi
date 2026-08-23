@@ -5,7 +5,7 @@ import {
   type UIKey,
   type UISemantics,
 } from "@sytui/jsx";
-import { mergeLayout } from "../component-helpers.ts";
+import { mergeLayout, withRelationships, withRole } from "../component-helpers.ts";
 import { cleanProps } from "../component-utils.ts";
 import { Text } from "../controls.ts";
 import { boundedColumns, NARROW_COLUMNS } from "./shell-policy.ts";
@@ -52,7 +52,14 @@ export const Chart = (props: ChartProps): UIElement => {
     normalized.length === 0
       ? [Text({ text: emptyLabel, tone: "muted" })]
       : normalized.map((point) =>
-          chartPoint(point, { compact, barWidth, scale, valueSuffix, showValues }),
+          chartPoint(point, {
+            compact,
+            barWidth,
+            scale,
+            valueSuffix,
+            showValues,
+            ownerId: rest.id,
+          }),
         );
   const summary =
     normalized.length === 0
@@ -66,7 +73,12 @@ export const Chart = (props: ChartProps): UIElement => {
       children: children === undefined ? rows : [...rows, children],
       label,
       style: mergeLayout(rest.style, { direction: "column", overflow: "clip" }),
-      semantics: chartSemantics(rest.semantics, label, summary),
+      semantics: chartSemantics(
+        rest.semantics,
+        label,
+        summary,
+        normalized.map((point) => point.id),
+      ),
     }),
   );
 };
@@ -77,6 +89,7 @@ interface ChartPointRenderOptions {
   readonly scale: number;
   readonly valueSuffix: string;
   readonly showValues: boolean;
+  readonly ownerId: UIKey | undefined;
 }
 
 function chartPoint(point: ChartPoint, options: ChartPointRenderOptions): UIElement {
@@ -90,12 +103,18 @@ function chartPoint(point: ChartPoint, options: ChartPointRenderOptions): UIElem
       label: point.label,
       children: Text({ text: line }),
       style: { layout: { direction: "row", overflow: "clip" } },
-      semantics: {
-        role: "listitem",
-        name: point.label,
-        value,
-        ...(point.description === undefined ? {} : { description: point.description }),
-      },
+      semantics: withRole(
+        withRelationships(
+          {
+            name: point.label,
+            value,
+            ...(point.description === undefined ? {} : { description: point.description }),
+          },
+          options.ownerId === undefined ? [] : [options.ownerId],
+        ),
+        "listitem",
+        point.label,
+      ),
     }),
   );
 }
@@ -130,13 +149,28 @@ function chartSemantics(
   source: UISemantics | undefined,
   label: string,
   summary: string,
+  pointIds: readonly UIKey[],
 ): UISemantics {
   return {
     ...source,
     role: "chart",
     name: source?.name ?? label,
     value: source?.value ?? summary,
+    relationships: appendRelationships(source?.relationships, pointIds),
   };
+}
+
+function appendRelationships(
+  source: readonly UIKey[] | undefined,
+  targets: readonly UIKey[],
+): readonly UIKey[] {
+  const relationships = [...(source ?? [])];
+  for (const target of targets) {
+    if (!relationships.some((candidate) => String(candidate) === String(target))) {
+      relationships.push(target);
+    }
+  }
+  return relationships;
 }
 
 function boundedCount(value: number): number {

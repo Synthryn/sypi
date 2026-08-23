@@ -83,6 +83,7 @@ export const Tree = (props: TreeProps): UIElement => {
       : visible.map((entry) =>
           treeItem(
             entry,
+            rest.id,
             selectCommandId,
             toggleCommandId,
             activeId === String(entry.item.id),
@@ -249,6 +250,7 @@ function treeActiveScrollOffset(
 
 function treeItem(
   entry: VisibleTreeItem,
+  treeId: UIKey | undefined,
   selectCommandId: string,
   defaultToggleCommandId: string,
   focusable: boolean,
@@ -304,6 +306,7 @@ function treeItem(
         focusable: focusable && !disabled,
       }),
       semantics: {
+        ...withRelationships(undefined, treeId === undefined ? [] : [treeId]),
         role: "treeitem",
         name: item.label,
         ...(item.description === undefined ? {} : { description: item.description }),
