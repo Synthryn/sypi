@@ -31,6 +31,7 @@ describe("SyTUI showcase consumer", () => {
       expect(renderer.screen.getByRole("grid", { name: "job table" })).toBeDefined();
       expect(renderer.screen.getByRole("log", { name: "runtime log" })).toBeDefined();
       expect(renderer.screen.getByRole("progressbar", { name: "release progress" })).toBeDefined();
+      expect(renderer.screen.getByRole("document", { name: "styled status line" })).toBeDefined();
       expect(captureFrameText(renderer.frame)).toContain("surfaces");
     } finally {
       expect(renderer.dispose().ok).toBe(true);

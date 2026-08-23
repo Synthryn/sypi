@@ -29,6 +29,7 @@ const WIDGET_EXPORTS = Object.freeze([
   "Popover",
   "Progress",
   "Radio",
+  "RichText",
   "ResponsiveShell",
   "Row",
   "ScrollArea",

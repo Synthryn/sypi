@@ -23,6 +23,7 @@ import {
   Popover,
   type PopoverProps,
   Radio,
+  RichText,
   Sidebar,
   Stack,
   StatusBar,
@@ -188,6 +189,7 @@ export {
   Panel,
   Popover,
   Radio,
+  RichText,
   Sidebar,
   ScrollArea,
   SegmentedControl,
@@ -249,6 +251,8 @@ export type {
 } from "./components.ts";
 export type { CheckboxProps } from "./checkbox.ts";
 export type { RadioProps } from "./controls.ts";
+export { MAX_RICH_TEXT_LENGTH, MAX_RICH_TEXT_RUNS } from "./rich-text.ts";
+export type { RichTextProps, RichTextRun } from "./rich-text.ts";
 export { filterCommandPaletteItems } from "./catalogue/palette.ts";
 export type { SegmentedControlItem, SegmentedControlProps } from "./segmented-control.ts";
 export type { SelectItem, SelectOption, SelectProps } from "./select.ts";

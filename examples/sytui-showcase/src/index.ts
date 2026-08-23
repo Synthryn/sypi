@@ -26,6 +26,7 @@ import {
   Navbar,
   Panel,
   Progress,
+  RichText,
   ResponsiveShell,
   Row,
   ScrollArea,
@@ -700,6 +701,14 @@ function renderContentPanels(controllers: ShowcaseControllers): UIElement {
             label: "markdown preview",
             source: "# Markdown\n\n**bold** and _emphasis_ stay terminal-native.",
             streaming: true,
+          }),
+          RichText({
+            label: "styled status line",
+            runs: [
+              { text: "frame ", className: "fg-muted" },
+              { text: "committed", className: "fg-success bold" },
+              { text: " · 42ms", tone: "accent" },
+            ],
           }),
           CodeBlock({
             label: "typescript example",
