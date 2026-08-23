@@ -443,7 +443,23 @@ void test("testing benchmarks declare every adapter package they import", () => 
 
 void test("dedicated benchmark modules use focused source complexity caps", () => {
   const config = readRecord(`${ROOT}packages/sytui-testing/.oxlintrc.json`);
-  assert.equal(config.overrides?.length, 2, "testing source override count");
+  assert.equal(config.overrides?.length, 4, "testing source override count");
+  const componentRendererOverride = config.overrides?.find((candidate) =>
+    candidate.files?.includes("src/component-renderer*.ts"),
+  );
+  assert.deepEqual(componentRendererOverride?.files, ["src/component-renderer*.ts"]);
+  assert.deepEqual(componentRendererOverride.rules?.["max-lines"], [
+    "error",
+    { max: 600, skipBlankLines: true, skipComments: true },
+  ]);
+  const componentTestOverride = config.overrides?.find((candidate) =>
+    candidate.files?.includes("test/component-renderer.test.ts"),
+  );
+  assert.deepEqual(componentTestOverride?.files, ["test/component-renderer.test.ts"]);
+  assert.deepEqual(componentTestOverride.rules?.["max-lines"], [
+    "error",
+    { max: 500, skipBlankLines: true, skipComments: true },
+  ]);
   const override = config.overrides?.find((candidate) =>
     candidate.files?.includes("src/dedicated-benchmarks-*.ts"),
   );

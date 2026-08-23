@@ -3,6 +3,32 @@
   "extends": ["../sytui-oxlint.json"],
   "overrides": [
     {
+      "files": ["src/component-renderer*.ts"],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 600,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": ["test/component-renderer.test.ts"],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 500,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
       "files": ["src/diagnostics*.ts"],
       "rules": {
         "max-lines": [

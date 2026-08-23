@@ -2,7 +2,8 @@ import type { InputInteractionReceipt } from "@sytui/host-node";
 import type { SemanticEvent } from "@sytui/spec";
 
 import type { ComponentTestOutput } from "./component-renderer-types.ts";
-import { modifierToCoreModifier, mouseGesture, semanticFor } from "./component-renderer-helpers.ts";
+import { modifierToCoreModifier, mouseGesture } from "./component-renderer-actions.ts";
+import { semanticFor } from "./component-renderer-helpers.ts";
 
 const MAX_SEMANTIC_TRACE = 4_096;
 

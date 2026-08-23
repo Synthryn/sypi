@@ -1,30 +1,21 @@
 import {
-  createFacadeInteractionHost,
-  type InputInteractionHandlerResult,
-  type InputInteractionHost,
   type InputInteractionReceipt,
-  type InputKeyEvent,
-  type InputMouseButton,
   type InputModifier,
+  type InputMouseButton,
   type InputParserEvent,
-  type InputPasteEvent,
-  type InputResizeEvent,
-  type InputTextEvent,
 } from "@sytui/host-node";
-import { FocusManager, type CommandInvocation } from "@sytui/core";
 import type {
   AccessibilitySnapshot,
   CellFrame,
   SemanticSnapshot,
   SceneSnapshot,
 } from "@sytui/spec";
-import { type AppSource, type UIComponent, type UIElement } from "@sytui/jsx";
-import type { TextInputController } from "@sytui/controllers";
+import type { AppSource, UIComponent, UIElement } from "@sytui/jsx";
+
 import type {
   ComponentTestError,
   ComponentTestErrorCode,
   ComponentTestInput,
-  ComponentTestInputBinding,
   ComponentTestOutput,
   ComponentTestPointerInput,
   ComponentTestRendererOptions,
@@ -36,36 +27,28 @@ import type {
 } from "./component-renderer-types.ts";
 import { createScreen } from "./component-renderer-screen.ts";
 import {
-  actionContext,
-  actionInput,
   causeCode,
-  checkedViewport,
-  elementFromInput,
+  ComponentTestRendererException,
   errorRecord,
   failure,
-  inputControllerKey,
   inputError,
-  isAppSource,
-  isNodeId,
-  isViewport,
-  outputFor,
-  parseKeyInput,
-  pointerInput,
   success,
-} from "./component-renderer-helpers.ts";
+} from "./component-renderer-errors.ts";
+import { elementFromInput, isAppSource, outputFor } from "./component-renderer-helpers.ts";
+import { ComponentTestInteraction } from "./component-renderer-interaction.ts";
 import { prepareComponentRender } from "./component-renderer-commit.ts";
+import {
+  checkedViewport,
+  DEFAULT_COMPONENT_TEST_ROUTE_GENERATION,
+  DEFAULT_COMPONENT_TEST_VIEWPORT,
+} from "./component-renderer-options.ts";
 import { ComponentTestSemanticTrace } from "./component-renderer-semantic.ts";
 import { createUserEvent, userEvent } from "./component-renderer-user-event.ts";
-
-const DEFAULT_VIEWPORT = Object.freeze({ columns: 80, rows: 24 });
-const DEFAULT_ROUTE_GENERATION = "1";
 
 export class ComponentTestRenderer<State = unknown> {
   readonly #options: ComponentTestRendererOptions;
   readonly #source: AppSource<State> | null;
-  readonly #focus: FocusManager;
-  readonly #interaction: InputInteractionHost;
-  readonly #inputUnsubscribers: (() => void)[] = [];
+  #interaction: ComponentTestInteraction | null = null;
   #element: UIElement | null;
   #output: ComponentTestOutput | null = null;
   #error: ComponentTestError | null = null;
@@ -74,8 +57,7 @@ export class ComponentTestRenderer<State = unknown> {
   #viewport: ComponentTestViewport;
   #dirty = false;
   #scheduled: Promise<void> | null = null;
-  #dispatchTail: Promise<void> = Promise.resolve();
-  #pendingResizeCallbacks: Promise<ComponentTestError | null>[] = [];
+  #sourceUnsubscribers: (() => void)[] = [];
   #disposed = false;
   #constructing = true;
   readonly #semanticTrace = new ComponentTestSemanticTrace();
@@ -85,11 +67,25 @@ export class ComponentTestRenderer<State = unknown> {
     const source = isAppSource<State>(input) ? input : null;
     this.#source = source;
     try {
-      this.#viewport = checkedViewport(options.viewport ?? DEFAULT_VIEWPORT);
+      this.#viewport = checkedViewport(options.viewport ?? DEFAULT_COMPONENT_TEST_VIEWPORT);
       if (
         options.focusedNodeId !== undefined &&
         options.focusedNodeId !== null &&
-        !isNodeId(options.focusedNodeId)
+        typeof options.focusedNodeId !== "bigint"
+      ) {
+        throw new ComponentTestRendererException(
+          inputError(
+            "render.focus",
+            ["a non-negative uint64 node ID or null"],
+            [String(options.focusedNodeId)],
+            "focus an admitted semantic node or leave the option unset",
+          ),
+        );
+      }
+      if (
+        options.focusedNodeId !== undefined &&
+        options.focusedNodeId !== null &&
+        (options.focusedNodeId < 0n || options.focusedNodeId > 18_446_744_073_709_551_615n)
       ) {
         throw new ComponentTestRendererException(
           inputError(
@@ -101,24 +97,29 @@ export class ComponentTestRenderer<State = unknown> {
         );
       }
       this.#element = source === null ? elementFromInput(input, options.props) : null;
-      this.#focus = new FocusManager();
-      this.#interaction = createFacadeInteractionHost(
-        {
-          focus: this.#focus,
-          onCommandAsync: async (invocation) => this.#dispatchCommand(invocation),
-          onKeyAsync: (event) => this.#dispatchKey(event),
-          onPasteAsync: (event) => this.#dispatchPaste(event),
-          onResize: (event) => this.#handleResize(event),
-          onTextAsync: (event) => this.#dispatchText(event),
+      const interaction = new ComponentTestInteraction({
+        captureInteractionError: (operation, received, cause) =>
+          this.captureInteractionError(operation, received, cause),
+        captureResizeFailure: (error) => this.#captureFailure(error),
+        flush: () => this.#flushNow(),
+        getOutput: () => this.#output,
+        getScene: () => this.scene,
+        isConstructing: () => this.#constructing,
+        markDirty: () => this.#markDirty(),
+        markDirtyIfDynamic: () => this.#markDirtyIfDynamic(),
+        onReceipt: (receipt) => this.#recordReceipt(receipt),
+        options: this.#options,
+        requireActive: (operation) => this.requireActive(operation),
+        routeGeneration: options.routeGeneration ?? DEFAULT_COMPONENT_TEST_ROUTE_GENERATION,
+        setViewport: (viewport) => {
+          this.#viewport = viewport;
         },
-        this.#viewport,
-        options.routeGeneration ?? DEFAULT_ROUTE_GENERATION,
-      );
+        viewport: this.#viewport,
+      });
+      this.#interaction = interaction;
       if (source !== null) {
-        const unsubscribe = source.subscribe(() => this.#markDirty());
-        this.#inputUnsubscribers.push(unsubscribe);
+        this.#sourceUnsubscribers.push(source.subscribe(() => this.#markDirty()));
       }
-      for (const binding of options.inputBindings ?? []) this.subscribeInput(binding);
       const rendered = this.#commitRender("render.create");
       if (!rendered.ok) throw new ComponentTestRendererException(rendered.error);
       this.#constructing = false;
@@ -208,7 +209,7 @@ export class ComponentTestRenderer<State = unknown> {
   async #flushNow(): Promise<ComponentTestResult<ComponentTestOutput>> {
     const active = this.requireActive("render.flush");
     if (!active.ok) return active;
-    const resizeError = await this.#waitForResizeCallbacks();
+    const resizeError = await this.interaction().waitForResizeCallbacks();
     if (resizeError !== null) return failure(resizeError);
     await this.#waitForScheduled();
     const settled = this.requireActive("render.flush");
@@ -229,7 +230,7 @@ export class ComponentTestRenderer<State = unknown> {
   async #idleNow(): Promise<ComponentTestResult<null>> {
     const active = this.requireActive("render.idle");
     if (!active.ok) return active;
-    const resizeError = await this.#waitForResizeCallbacks();
+    const resizeError = await this.interaction().waitForResizeCallbacks();
     if (resizeError !== null) return failure(resizeError);
     await this.#waitForScheduled();
     const settled = this.requireActive("render.idle");
@@ -247,6 +248,7 @@ export class ComponentTestRenderer<State = unknown> {
     this.#status = "disposed";
     this.#dirty = false;
     const causes = this.#disposeSubscriptions();
+    causes.push(...(this.#interaction?.disposeSubscriptions() ?? []));
     try {
       this.#source?.dispose();
     } catch (error: unknown) {
@@ -269,40 +271,7 @@ export class ComponentTestRenderer<State = unknown> {
   }
 
   async dispatch(event: InputParserEvent): Promise<ComponentTestResult<InputInteractionReceipt>> {
-    const queued = this.#dispatchTail.then(() => this.#dispatchNow(event));
-    this.#dispatchTail = queued.then(
-      () => undefined,
-      () => undefined,
-    );
-    return queued;
-  }
-
-  async #dispatchNow(
-    event: InputParserEvent,
-  ): Promise<ComponentTestResult<InputInteractionReceipt>> {
-    try {
-      return await this.#dispatchNowUnsafe(event);
-    } catch (cause: unknown) {
-      return this.captureInteractionError("user.dispatch", causeCode(cause), cause);
-    }
-  }
-
-  async #dispatchNowUnsafe(
-    event: InputParserEvent,
-  ): Promise<ComponentTestResult<InputInteractionReceipt>> {
-    const active = this.requireActive("user.dispatch");
-    if (!active.ok) return active;
-    const result = await this.#interaction.dispatchAsync(event);
-    if (!result.ok) {
-      return this.captureInteractionError("user.dispatch", result.error.code, result.error);
-    }
-    const resizeError = await this.#waitForResizeCallbacks();
-    if (resizeError !== null) return failure(resizeError);
-    this.#recordReceipt(result.value);
-    this.#syncInputFocus();
-    const flushed = await this.#flushNow();
-    if (!flushed.ok) return flushed;
-    return success(result.value);
+    return this.interaction().dispatch(event);
   }
 
   async dispatchKey(
@@ -310,44 +279,21 @@ export class ComponentTestRenderer<State = unknown> {
       | string
       | Readonly<{ readonly key: string; readonly modifiers?: readonly InputModifier[] }>,
   ): Promise<ComponentTestResult<InputInteractionReceipt>> {
-    const parsed = parseKeyInput(input);
-    if (!parsed.ok) return parsed;
-    return this.dispatch({
-      type: "key",
-      key: parsed.value.key,
-      modifiers: parsed.value.modifiers,
-      routeGeneration: this.routeGeneration,
-    });
+    return this.interaction().dispatchKey(input);
   }
 
   async dispatchPaste(text: string): Promise<ComponentTestResult<InputInteractionReceipt>> {
-    if (typeof text !== "string") {
-      return failure(
-        inputError("user.paste", ["text"], [typeof text], "paste a bounded string value"),
-      );
-    }
-    return this.dispatch({ type: "paste", text, routeGeneration: this.routeGeneration });
+    return this.interaction().dispatchPaste(text);
   }
 
   async dispatchText(text: string): Promise<ComponentTestResult<InputInteractionReceipt>> {
-    if (typeof text !== "string") {
-      return failure(
-        inputError("user.text", ["text"], [typeof text], "send a bounded string value"),
-      );
-    }
-    return this.dispatch({ type: "text", text, routeGeneration: this.routeGeneration });
+    return this.interaction().dispatchText(text);
   }
 
   async dispatchPointer(
     input: ComponentTestPointerInput,
   ): Promise<ComponentTestResult<InputInteractionReceipt>> {
-    const checked = pointerInput(input);
-    if (!checked.ok) return checked;
-    return this.dispatch({
-      ...checked.value,
-      routeGeneration: this.routeGeneration,
-      type: "mouse",
-    });
+    return this.interaction().dispatchPointer(input);
   }
 
   async dispatchClick(
@@ -358,199 +304,18 @@ export class ComponentTestRenderer<State = unknown> {
       readonly modifiers?: readonly InputModifier[];
     }> = {},
   ): Promise<ComponentTestResult<InputInteractionReceipt>> {
-    const button = options.button ?? "primary";
-    const press = await this.dispatchPointer({
-      button,
-      column,
-      modifiers: options.modifiers,
-      row,
-      action: "press",
-    });
-    if (!press.ok) return press;
-    return this.dispatchPointer({
-      button,
-      column,
-      modifiers: options.modifiers,
-      row,
-      action: "release",
-    });
+    return this.interaction().dispatchClick(column, row, options);
   }
 
   async dispatchResize(
     input: ComponentTestViewport | number,
     rows?: number,
   ): Promise<ComponentTestResult<InputInteractionReceipt>> {
-    const viewport = typeof input === "number" ? { columns: input, rows } : input;
-    if (!isViewport(viewport)) {
-      return failure(
-        inputError(
-          "user.resize",
-          ["positive integer columns and rows"],
-          [JSON.stringify(viewport)],
-          "resize with a bounded cell viewport",
-        ),
-      );
-    }
-    return this.dispatch({
-      type: "resize",
-      columns: viewport.columns,
-      rows: viewport.rows,
-      routeGeneration: this.routeGeneration,
-    });
+    return this.interaction().dispatchResize(input, rows);
   }
 
   get routeGeneration(): string {
-    return this.#options.routeGeneration ?? DEFAULT_ROUTE_GENERATION;
-  }
-
-  async #dispatchCommand(invocation: CommandInvocation): Promise<void> {
-    const commandId = invocation.commandId;
-    const targetId = invocation.targetId;
-    const target =
-      commandId === null
-        ? undefined
-        : this.#output?.interaction.commandTargets.find(
-            (candidate) => candidate.commandId === commandId,
-          );
-    const semanticCommandId = target?.semanticCommandId ?? commandId;
-    if (
-      semanticCommandId !== null &&
-      this.#options.actionRegistry !== undefined &&
-      targetId !== null
-    ) {
-      const input = actionInput(invocation);
-      const dispatched = await this.#options.actionRegistry.dispatch(
-        this.scene,
-        targetId.toString(10),
-        input,
-      );
-      if (!dispatched.ok) throw new Error(dispatched.error.code);
-    }
-    if (semanticCommandId !== null) {
-      const handler = this.#options.actions?.[semanticCommandId];
-      if (handler !== undefined)
-        await handler(actionContext(invocation, target, semanticCommandId));
-    }
-    if (this.#options.onCommand !== undefined) await this.#options.onCommand(invocation);
-    this.#markDirtyIfDynamic();
-  }
-
-  async #dispatchKey(event: InputKeyEvent): Promise<InputInteractionHandlerResult> {
-    const customHandled = await this.#options.onKey?.(event);
-    if (customHandled === true) return true;
-    const binding = this.focusedInputBinding();
-    if (binding === undefined) return false;
-    const input = inputControllerKey(event, binding.multiline === true);
-    if (input === null) return false;
-    return this.dispatchController(binding.controller, input);
-  }
-
-  async #dispatchText(event: InputTextEvent): Promise<InputInteractionHandlerResult> {
-    const customHandled = await this.#options.onText?.(event);
-    if (customHandled === true) return true;
-    const binding = this.focusedInputBinding();
-    if (binding === undefined) return false;
-    return this.dispatchController(binding.controller, {
-      kind: "command",
-      commandId: "input.insert",
-      text: event.text,
-    });
-  }
-
-  async #dispatchPaste(event: InputPasteEvent): Promise<InputInteractionHandlerResult> {
-    const customHandled = await this.#options.onPaste?.(event);
-    if (customHandled === true) return true;
-    const binding = this.focusedInputBinding();
-    if (binding === undefined) return false;
-    return this.dispatchController(binding.controller, {
-      kind: "command",
-      commandId: "input.insert",
-      text: event.text,
-    });
-  }
-
-  #handleResize(event: InputResizeEvent): void {
-    this.#viewport = checkedViewport({ columns: event.columns, rows: event.rows });
-    const callback = this.#options.onResize?.(event);
-    if (callback === undefined) {
-      if (!this.#constructing) this.#markDirty();
-      return;
-    }
-    const scheduleRender = !this.#constructing;
-    this.#pendingResizeCallbacks.push(
-      Promise.resolve(callback).then(
-        () => {
-          if (scheduleRender) this.#markDirty();
-          return null;
-        },
-        (cause: unknown) => {
-          const error = errorRecord(
-            "component-test-interaction-failed",
-            "user.resize",
-            ["a resize callback that completes"],
-            [causeCode(cause)],
-            "repair the resize callback before retrying",
-            cause,
-          );
-          this.#captureFailure(error);
-          return error;
-        },
-      ),
-    );
-  }
-
-  private dispatchController(
-    controller: TextInputController,
-    input: Parameters<TextInputController["dispatch"]>[0],
-  ): boolean {
-    const result = controller.dispatch(input);
-    if (!result.ok) {
-      if (
-        input.kind === "command" &&
-        input.commandId === "input.insert" &&
-        result.error.operation === "input.insert"
-      ) {
-        return true;
-      }
-      throw new Error(result.error.code);
-    }
-    this.#markDirtyIfDynamic();
-    return true;
-  }
-
-  private subscribeInput(binding: ComponentTestInputBinding): void {
-    if (!isNodeId(binding.nodeId))
-      throw new ComponentTestRendererException(
-        inputError(
-          "render.input-binding",
-          ["a non-negative uint64 node ID"],
-          [String(binding.nodeId)],
-          "bind an existing input node",
-        ),
-      );
-    const unsubscribe = binding.controller.subscribe(() => this.#markDirty());
-    this.#inputUnsubscribers.push(unsubscribe);
-  }
-
-  private focusedInputBinding(): ComponentTestInputBinding | undefined {
-    const focused = this.#interaction.snapshot.focusedNodeId;
-    if (focused === null) return undefined;
-    return (this.#options.inputBindings ?? []).find((binding) => binding.nodeId === focused);
-  }
-
-  #syncInputFocus(): void {
-    const focused = this.focusedInputBinding();
-    for (const binding of this.#options.inputBindings ?? []) {
-      const shouldFocus = binding === focused;
-      const isFocused = binding.controller.snapshot.focused;
-      if (shouldFocus === isFocused) continue;
-      const result = binding.controller.dispatch({
-        kind: "command",
-        commandId: shouldFocus ? "input.focus" : "input.blur",
-      });
-      if (!result.ok) throw new Error(result.error.code);
-      this.#markDirtyIfDynamic();
-    }
+    return this.#options.routeGeneration ?? DEFAULT_COMPONENT_TEST_ROUTE_GENERATION;
   }
 
   #markDirty(): void {
@@ -574,13 +339,6 @@ export class ComponentTestRenderer<State = unknown> {
     while (this.#scheduled !== null) await this.#scheduled;
   }
 
-  async #waitForResizeCallbacks(): Promise<ComponentTestError | null> {
-    const pending = this.#pendingResizeCallbacks.splice(0);
-    if (pending.length === 0) return null;
-    const results = await Promise.all(pending);
-    return results.find((result) => result !== null) ?? null;
-  }
-
   #commitRender(operation: string): ComponentTestResult<ComponentTestOutput> {
     const active = this.requireActive(operation);
     if (!active.ok) return active;
@@ -592,7 +350,7 @@ export class ComponentTestRenderer<State = unknown> {
         focusedNodeId:
           this.#revision === 0n && this.#options.focusedNodeId !== undefined
             ? this.#options.focusedNodeId
-            : this.#interaction.snapshot.focusedNodeId,
+            : this.interaction().host.snapshot.focusedNodeId,
         inputSelection: this.#options.inputSelection,
         revision: this.#revision + 1n,
         sessionGeneration: this.#options.sessionGeneration ?? 1n,
@@ -604,12 +362,12 @@ export class ComponentTestRenderer<State = unknown> {
       });
       if (!prepared.ok)
         return this.captureError(operation, "component-test-render-failed", prepared.error);
-      const published = this.#interaction.replaceArtifacts(prepared.value.artifacts);
+      const published = this.interaction().host.replaceArtifacts(prepared.value.artifacts);
       if (!published.ok) {
         return this.captureInteractionError(operation, published.error.code, published.error);
       }
       if (this.#revision === 0n && this.#options.focusedNodeId !== undefined) {
-        const focused = this.#focus.focus(this.#options.focusedNodeId);
+        const focused = this.interaction().focus.focus(this.#options.focusedNodeId);
         if (!focused.ok) {
           return this.captureInteractionError(operation, focused.error.code, focused.error);
         }
@@ -619,9 +377,9 @@ export class ComponentTestRenderer<State = unknown> {
       this.#output = outputFor(
         prepared.value.rendered,
         this.#semanticTrace.snapshot(),
-        this.#interaction.snapshot.focusedNodeId,
+        this.interaction().host.snapshot.focusedNodeId,
       );
-      this.#syncInputFocus();
+      this.interaction().syncInputFocus();
       return success(this.#output);
     } catch (cause: unknown) {
       return this.captureError(operation, "component-test-render-failed", cause);
@@ -641,7 +399,7 @@ export class ComponentTestRenderer<State = unknown> {
     if (this.#output !== null) {
       this.#output = this.#semanticTrace.applyToOutput(
         this.#output,
-        this.#interaction.snapshot.focusedNodeId,
+        this.interaction().host.snapshot.focusedNodeId,
       );
     }
   }
@@ -703,7 +461,7 @@ export class ComponentTestRenderer<State = unknown> {
 
   #disposeSubscriptions(): unknown[] {
     const causes: unknown[] = [];
-    for (const unsubscribe of this.#inputUnsubscribers.splice(0)) {
+    for (const unsubscribe of this.#sourceUnsubscribers.splice(0)) {
       try {
         unsubscribe();
       } catch (cause: unknown) {
@@ -718,19 +476,21 @@ export class ComponentTestRenderer<State = unknown> {
     this.#status = "disposed";
     this.#dirty = false;
     const causes = this.#disposeSubscriptions();
+    causes.push(...(this.#interaction?.disposeSubscriptions() ?? []));
     try {
       this.#source?.dispose();
     } catch (cause: unknown) {
       causes.push(cause);
     }
     if (causes.length > 0) {
+      const cause = causes.length === 1 ? causes[0] : new AggregateError(causes);
       this.#error = errorRecord(
         "component-test-interaction-failed",
         "render.create.cleanup",
         ["non-throwing renderer cleanup callbacks"],
-        [causeCode(causes.length === 1 ? causes[0] : new AggregateError(causes))],
+        [causeCode(cause)],
         "repair cleanup callbacks before creating the renderer again",
-        causes.length === 1 ? causes[0] : new AggregateError(causes),
+        cause,
       );
     }
   }
@@ -745,17 +505,15 @@ export class ComponentTestRenderer<State = unknown> {
       null,
     );
   }
-}
 
-export class ComponentTestRendererException extends Error {
-  readonly error: ComponentTestError;
-
-  constructor(error: ComponentTestError) {
-    super(error.received.join(", "));
-    this.name = "ComponentTestRendererException";
-    this.error = error;
+  private interaction(): ComponentTestInteraction {
+    const interaction = this.#interaction;
+    if (interaction === null) throw new Error("component test interaction is not initialized");
+    return interaction;
   }
 }
+
+export { ComponentTestRendererException } from "./component-renderer-errors.ts";
 
 export function renderComponent<State = unknown>(
   input: ComponentTestInput<State>,
