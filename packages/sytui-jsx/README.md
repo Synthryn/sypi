@@ -24,7 +24,7 @@ Typed theme helpers are re-exported from `@sytui/core`, so a JSX author can use
 the same canonical compiler and semantic references:
 
 ```ts
-import { createThemeProvider, defineTheme, Text, jsx } from "@sytui/jsx";
+import { createThemeProvider, cx, defineTheme, Text, jsx } from "@sytui/jsx";
 import { DEFAULT_THEME } from "@sytui/core";
 
 const provider = createThemeProvider(defineTheme({ ...DEFAULT_THEME, id: "app-theme" }));
@@ -99,7 +99,7 @@ const theme = defineTheme({
 });
 const provider = createThemeProvider(theme);
 const card = jsx(Text, {
-  className: "card",
+  className: cx("card"),
   style: {
     recipe: "button",
     paint: { foreground: provider.token("brand") },
