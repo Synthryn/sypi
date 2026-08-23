@@ -98,6 +98,23 @@ describe("SyTUI content surfaces", () => {
     expect(controller.snapshot.metrics.resets).toBe(0);
   });
 
+  it("keeps repeated growing source revisions incremental and bounded", () => {
+    const controller = new MarkdownController();
+    let source = "";
+    for (let revision = 0; revision < 512; revision += 1) {
+      source += `line ${String(revision)}\n`;
+      const snapshot = controller.setSource(source);
+      expect(snapshot.metrics.parsedCharacters).toBe(source.length);
+      expect(snapshot.metrics.resets).toBe(0);
+      expect(snapshot.source.length).toBe(source.length);
+    }
+
+    const repeated = controller.setSource(source);
+    expect(repeated).toBe(controller.snapshot);
+    expect(repeated.metrics.parsedChunks).toBe(512);
+    expect(repeated.blocks).toHaveLength(512);
+  });
+
   it("keeps streamed fenced code lazy and snapshot-stable", () => {
     const controller = new MarkdownController();
     const first = controller.append("```ts\n");
@@ -173,6 +190,30 @@ describe("SyTUI content surfaces", () => {
     expect(controller.snapshot.metrics.parsedCharacters).toBe("first line\n".length);
     expect(controller.snapshot.metrics.resets).toBe(0);
     expect(textOf(surface)).toContain("first line");
+  });
+
+  it("rechecks a mutated prefix when a chunk array is reused", () => {
+    const controller = new MarkdownController();
+    const chunks = ["first\n", "tail"];
+
+    const first = controller.setChunks(chunks);
+    chunks[0] = "second\n";
+    const second = controller.setChunks(chunks);
+
+    expect(first).not.toBe(second);
+    expect(second.blocks.map((block) => block.source)).toEqual(["second", "tail"]);
+    expect(second.metrics.resets).toBe(1);
+  });
+
+  it("assigns stable keys to streamed Markdown blocks", () => {
+    const controller = new MarkdownController();
+    const first = Markdown({ controller, source: "# title\n\nbody" });
+    const firstKeys = first.children.map((child) => child.key);
+    const second = Markdown({ controller, source: "# title\n\nbody\nnext" });
+
+    expect(firstKeys).toEqual(["markdown-block:0:heading", "markdown-block:1:paragraph"]);
+    expect(second.children.slice(0, 2).map((child) => child.key)).toEqual(firstKeys);
+    expect(second.children[2]?.key).toBe("markdown-block:2:paragraph");
   });
 
   it("keeps repeated stable chunk revisions idempotent after the retained prefix grows", () => {
@@ -355,6 +396,28 @@ describe("SyTUI content surfaces", () => {
     expect(textOf(surface)).toContain("heading");
     expect(textOf(surface)).toContain("const ok = true;");
     expect(textOf(surface)).toContain("+new");
+  });
+
+  it("keeps transcript row keys stable while keyed content updates", () => {
+    const controller = new TranscriptController({
+      entries: [
+        { id: "one", content: "one", kind: "plain" },
+        { id: "two", content: "two", kind: "plain" },
+      ],
+    });
+    const first = Transcript({ controller, maxMaterialized: 2 });
+    const updated = controller.update("two", { content: "two revised" });
+    expect(updated.ok).toBe(true);
+    const second = Transcript({ controller, maxMaterialized: 2 });
+
+    expect(first.children.map((child) => child.key)).toEqual([
+      "transcript-entry:string:one",
+      "transcript-entry:string:two",
+    ]);
+    expect(second.children.map((child) => child.key)).toEqual(
+      first.children.map((child) => child.key),
+    );
+    expect(textOf(second)).toContain("two revised");
   });
 
   it.each([20, 40, 80, 120])("keeps transcript semantics visible at %i columns", (columns) => {

@@ -1,4 +1,5 @@
 import {
+  jsx,
   Text as NativeText,
   View as NativeView,
   type UICommonProps,
@@ -249,26 +250,36 @@ function parseBlocks(source: string, sourceTruncated = false): readonly Markdown
   return withTruncationNotice(blocks, truncated);
 }
 
-function renderBlock(block: MarkdownBlock): UIElement {
+function renderBlock(block: MarkdownBlock, index: number): UIElement {
+  const key = `markdown-block:${String(index)}:${block.kind}`;
   if (block.kind === "code") {
-    return CodeBlock({ code: block.source, language: block.language, truncated: block.truncated });
+    return jsx(
+      CodeBlock,
+      { code: block.source, language: block.language, truncated: block.truncated },
+      key,
+    );
   }
   if (block.kind === "notice") {
-    return Text({
-      text: block.source,
-      tone: "muted",
-      semantics: {
-        role: "status",
-        name: "markdown truncation",
-        value: block.source,
-        live: "polite",
+    return jsx(
+      Text,
+      {
+        text: block.source,
+        tone: "muted",
+        semantics: {
+          role: "status",
+          name: "markdown truncation",
+          value: block.source,
+          live: "polite",
+        },
       },
-    });
+      key,
+    );
   }
   const tokens = parseInline(block.source);
   if (block.kind === "heading") {
-    return NativeView(
-      cleanProps({
+    return jsx(
+      NativeView,
+      {
         children: renderInline(tokens),
         style: mergeLayout(undefined, {
           direction: "row",
@@ -280,18 +291,21 @@ function renderBlock(block: MarkdownBlock): UIElement {
           name: plainInlineText(tokens),
           value: `level ${String(block.level)}`,
         },
-      }),
+      },
+      key,
     );
   }
-  return NativeView(
-    cleanProps({
+  return jsx(
+    NativeView,
+    {
       children: renderInline(tokens),
       style: mergeLayout(undefined, {
         direction: "row",
         width: fraction(1),
         overflow: "clip",
       }),
-    }),
+    },
+    key,
   );
 }
 

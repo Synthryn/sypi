@@ -80,6 +80,21 @@ describe("SyTUI progress and log content surfaces", () => {
     expect(textOf(surface)).toContain(`line ${String(entries.length - 7)}`);
   });
 
+  it("keeps log row keys stable across repeated content revisions", () => {
+    const first = LogViewer({
+      entries: [{ id: "tail", message: "waiting", level: "info" }],
+      maxMaterialized: 4,
+    });
+    const second = LogViewer({
+      entries: [{ id: "tail", message: "ready", level: "info" }],
+      maxMaterialized: 4,
+    });
+
+    expect(first.children[0]?.key).toBe("log-entry:string:tail:0");
+    expect(second.children[0]?.key).toBe(first.children[0]?.key);
+    expect(textOf(second)).toContain("ready");
+  });
+
   it("shows a receipt when the logical log exceeds its retained bound", () => {
     const entries = Array.from({ length: 8_193 }, (_, index) => ({
       id: index,

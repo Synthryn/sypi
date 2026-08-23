@@ -1,4 +1,5 @@
 import {
+  jsx,
   View as NativeView,
   type UICommonProps,
   type UIElement,
@@ -75,7 +76,11 @@ export const Transcript = (props: TranscriptProps): UIElement => {
   const overflowed = hasOverflow(bounded.overflowed, snapshot?.trimmed);
   const followTail = requestedFollowTail ?? snapshot?.followTail ?? true;
   const receipt = overflowReceipt(overflowed, bounded.omitted, snapshot?.trimmed);
-  const window = materialize(entries, materializedLimit(limit, receipt), offset, followTail);
+  const windowLimit = materializedLimit(limit, receipt);
+  const window =
+    controller !== undefined && requestedFollowTail === undefined && windowLimit > 0
+      ? controller.materialize(windowLimit, offset)
+      : materialize(entries, windowLimit, offset, followTail);
   const status = resolveStatus(requestedStatus, entries.length);
   const stateChild = transcriptState(
     status,
@@ -110,8 +115,9 @@ function transcriptEntry(entry: TranscriptEntry): UIElement {
     entry.role === undefined || entry.label !== undefined
       ? undefined
       : Text({ text: entry.role, tone: "muted" });
-  return NativeView(
-    cleanProps({
+  return jsx(
+    NativeView,
+    {
       id: entry.id,
       children: header === undefined ? body : [header, body],
       label,
@@ -121,8 +127,13 @@ function transcriptEntry(entry: TranscriptEntry): UIElement {
         name: label,
         value: boundedPreview(entry.content),
       },
-    }),
+    },
+    transcriptEntryKey(entry.id),
   );
+}
+
+function transcriptEntryKey(id: TranscriptKey): string {
+  return `transcript-entry:${typeof id}:${String(id)}`;
 }
 
 function entryContent(entry: TranscriptEntry): UIElement {

@@ -1,4 +1,5 @@
 import {
+  jsx,
   View as NativeView,
   type UICommonProps,
   type UIElement,
@@ -142,8 +143,9 @@ function logRow(line: PhysicalLogLine, mode: "wide" | "narrow"): UIElement {
     text,
     tone: levelTone(line.level),
   };
-  return NativeView(
-    cleanProps({
+  return jsx(
+    NativeView,
+    {
       id: line.id,
       children: Text(textProps),
       label,
@@ -157,8 +159,14 @@ function logRow(line: PhysicalLogLine, mode: "wide" | "narrow"): UIElement {
         name: label,
         value: boundedText(line.text, MAX_LOG_VIEWER_SEMANTIC_PREVIEW_LENGTH, "log entry"),
       },
-    }),
+    },
+    boundedKey(line.id),
   );
+}
+
+function boundedKey(value: UIKey): string {
+  const source = `${typeof value}:${String(value)}`;
+  return source.length <= 128 ? `log-entry:${source}` : `log-entry:${source.slice(0, 128)}`;
 }
 
 function truncationReceipt(omitted: number): UIElement {
@@ -227,11 +235,12 @@ function flattenRecords(records: readonly LogViewerEntry[]): FlattenedRecords {
     if (record === undefined) continue;
     const text = recordText(record);
     const lines = splitLines(text);
+    const recordId = boundedText(String(record.id ?? index), 96, String(index));
     for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
       const line = lines[lineIndex];
       if (line === undefined) continue;
       flattened.push({
-        id: `${String(record.id ?? index)}:${String(lineIndex)}`,
+        id: `${recordId}:${String(lineIndex)}`,
         text: line,
         ...(record.timestamp === undefined
           ? {}
