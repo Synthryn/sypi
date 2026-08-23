@@ -486,17 +486,10 @@ export class CommandRegistry {
       ) {
         continue;
       }
-      if (
-        signatures.length > 0 &&
-        !stored.keyboard.some((route) =>
-          signatures.some(
-            (signature) =>
-              route === signature || (allowPrefixes && route.startsWith(`${signature}>`)),
-          ),
-        )
-      ) {
-        continue;
-      }
+      // Route matching must happen before the dynamic predicate. Besides
+      // avoiding needless work, this keeps a faulty command on another key
+      // from poisoning the route currently being resolved.
+      if (!keyboardRouteMatches(stored.keyboard, signatures, allowPrefixes)) continue;
       if (definition.contextPredicate !== undefined) {
         try {
           if (!definition.contextPredicate(context)) continue;
@@ -764,6 +757,22 @@ function commandIncluded(
   eligibleCommandIds: ReadonlySet<string> | undefined,
 ): boolean {
   return eligibleCommandIds === undefined || eligibleCommandIds.has(stored.definition.id);
+}
+
+function keyboardRouteMatches(
+  routes: readonly string[],
+  signatures: readonly string[],
+  allowPrefixes: boolean,
+): boolean {
+  if (signatures.length === 0) return true;
+  for (const route of routes) {
+    for (const signature of signatures) {
+      if (route === signature || (allowPrefixes && route.startsWith(`${signature}>`))) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 function invalidCommandDefinition(

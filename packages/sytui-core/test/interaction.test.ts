@@ -1156,6 +1156,52 @@ describe("SyTUI interaction kernel", () => {
     });
   });
 
+  it("evaluates eligibility predicates only for matching exact or prefix routes", () => {
+    const registry = new CommandRegistry();
+    let unrelatedCalls = 0;
+    let matchingCalls = 0;
+    expect(
+      registry.register({
+        id: "unrelated.throwing",
+        title: "unrelated throwing route",
+        source: "application",
+        contextPredicate: () => {
+          unrelatedCalls += 1;
+          throw new Error("not this route");
+        },
+        keyboardRoutes: [{ keys: [stroke("x")] }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      registry.register({
+        id: "matching.prefix",
+        title: "matching prefix route",
+        source: "application",
+        contextPredicate: () => {
+          matchingCalls += 1;
+          return true;
+        },
+        keyboardRoutes: [{ keys: [stroke("k"), stroke("p")] }],
+      }).ok,
+    ).toBe(true);
+
+    expect(
+      registry.resolveEligibleKeyboardCommandIds(context, [[stroke("a")]], true),
+    ).toMatchObject({ ok: true, value: [] });
+    expect(unrelatedCalls).toBe(0);
+    expect(matchingCalls).toBe(0);
+    expect(
+      registry.resolveEligibleKeyboardCommandIds(context, [[stroke("k")]], true),
+    ).toMatchObject({ ok: true, value: ["matching.prefix"] });
+    expect(unrelatedCalls).toBe(0);
+    expect(matchingCalls).toBe(1);
+    expect(
+      registry.resolveEligibleKeyboardCommandIds(context, [[stroke("k"), stroke("p")]]),
+    ).toMatchObject({ ok: true, value: ["matching.prefix"] });
+    expect(unrelatedCalls).toBe(0);
+    expect(matchingCalls).toBe(2);
+  });
+
   it("does not evaluate longer prefixes for an atomic multi-stroke input", () => {
     const registry = new CommandRegistry();
     expect(
