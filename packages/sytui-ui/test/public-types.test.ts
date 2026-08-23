@@ -3,6 +3,7 @@ import {
   Box,
   Breadcrumb,
   Button,
+  Popover,
   Chart,
   CommandPalette,
   Inspector,
@@ -116,6 +117,7 @@ describe("@sytui/ui public authoring types", () => {
     const directSelectTypo = { items: [], selecctedId: "first" };
     const directChartTypo = { points: [], maxVlaue: 10 };
     const directPaletteTypo = { items: [], selecctedId: "first" };
+    const directPopoverTypo = { open: true, opne: false };
 
     // @ts-expect-error Public common props must reject typo keys.
     const typoCommon: UICommonProps = { classNmae: "fg-accent" };
@@ -135,6 +137,8 @@ describe("@sytui/ui public authoring types", () => {
     const directChart = Chart(directChartTypo);
     // @ts-expect-error Direct catalogue values must reject unknown variable keys.
     const directPalette = CommandPalette(directPaletteTypo);
+    // @ts-expect-error Direct catalogue values must reject unknown variable keys.
+    const directPopover = Popover(directPopoverTypo);
 
     expect(raw.props.rendererExtension).toBe("kept for normalization");
     expect(extension.badge).toBe("new");
@@ -152,7 +156,8 @@ describe("@sytui/ui public authoring types", () => {
       directSelect,
       directChart,
       directPalette,
-    ]).toHaveLength(13);
+      directPopover,
+    ]).toHaveLength(14);
   });
 
   it("offers an exact catalogue component contract for wrapper libraries", () => {

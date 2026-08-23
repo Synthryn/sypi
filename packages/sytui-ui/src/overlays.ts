@@ -19,11 +19,11 @@ import {
   withValue,
 } from "./component-helpers.ts";
 import { cleanProps, dismissBindings, editorBindings } from "./component-utils.ts";
-import type { EditorProps, PopoverProps } from "./component-types.ts";
+import type { CatalogueComponent, EditorProps, PopoverProps } from "./component-types.ts";
 import { boundedColumns, responsiveMode } from "./catalogue/shell-policy.ts";
 
 /** An opt-in popover overlay with a stable dialog/menu semantic surface. */
-export const Popover = (props: PopoverProps): UIElement => {
+export const Popover: CatalogueComponent<PopoverProps> = (props: PopoverProps): UIElement => {
   const {
     children,
     label = "popover",
