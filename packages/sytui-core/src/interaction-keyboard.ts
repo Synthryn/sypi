@@ -3,14 +3,17 @@ import { displayKeySequence } from "./interaction-keymap.ts";
 import {
   errorRecord,
   DEFAULT_COMPOSITE_TIMEOUT_MS,
+  describeUnknown,
   failure,
   MAX_COMPOSITE_KEYS,
   MAX_COMPOSITE_TIMEOUT_MS,
   success,
   validIdentifier,
   type CommandContext,
+  type CommandDefinition,
   type CommandInvocation,
   type InteractionResult,
+  type KeyBinding,
   type KeyStroke,
   type NodeId,
 } from "./interaction-shared.ts";
@@ -74,6 +77,30 @@ export interface CompositeKeyConflictDiagnostic {
   readonly conflictingContractId: string;
   readonly commandId: string;
   readonly conflictingCommandId: string;
+}
+
+function bindingSequence(binding: KeyBinding): readonly KeyStroke[] {
+  return binding.sequence ?? binding.keys ?? [];
+}
+
+function keyboardCommandAllowed(definition: CommandDefinition, context: CommandContext): boolean {
+  if (definition.disabled === true || (definition.keyboardRoutes?.length ?? 0) === 0) {
+    return false;
+  }
+  if (definition.focusScopeId !== undefined) {
+    const activeScope = context.focusScopeId ?? context.modalScopeId;
+    if (activeScope !== definition.focusScopeId) return false;
+  }
+  if (context.modalScopeId !== null) {
+    if (definition.source !== "host-safety" && definition.source !== "modal-scope") {
+      const targetMatches =
+        definition.targetId !== undefined &&
+        definition.targetId !== null &&
+        definition.targetId === context.focusedNodeId;
+      if (!targetMatches) return false;
+    }
+  }
+  return definition.targetId === undefined || definition.targetId === context.focusedNodeId;
 }
 
 /** Routes a normalized key sequence through the shared command and event paths. */
@@ -211,24 +238,96 @@ export class KeyboardRouter {
       // only relevant after the pending route has no eligible command; this
       // prevents a predicate for an unrelated retry key from poisoning a
       // valid multi-stroke command.
-      const pendingResult = this.#commands.resolveEligibleKeyboardCommandIds(
-        context,
-        [[...pending, stroke]],
-        true,
-      );
+      const pendingResult = this.resolveKeyboardEligibility(context, [[...pending, stroke]], true);
       if (!pendingResult.ok || pendingResult.value.length > 0) return pendingResult;
-      return this.#commands.resolveEligibleKeyboardCommandIds(context, [normalized], true);
+      return this.resolveKeyboardEligibility(context, [normalized], true);
     }
 
     // Prefix eligibility only applies while a single stroke is being routed
     // through the composite state machine. An atomic multi-stroke input must
     // match its complete route; considering longer prefixes here can evaluate
     // an unrelated command predicate and poison dispatch.
-    return this.#commands.resolveEligibleKeyboardCommandIds(
+    return this.resolveKeyboardEligibility(
       context,
       [normalized],
       this.prefixRoutingEnabled(normalized.length),
     );
+  }
+
+  /**
+   * Resolve only routes that can consume the current sequence before running
+   * untrusted context predicates. Exact routes win over longer prefixes, so
+   * an unavailable prefix cannot poison an otherwise actionable key.
+   */
+  private resolveKeyboardEligibility(
+    context: CommandContext,
+    sequences: readonly (readonly KeyStroke[])[],
+    allowPrefixes: boolean,
+  ): InteractionResult<readonly string[]> {
+    const signatures: string[] = [];
+    for (const sequence of sequences) {
+      const signature = keySignature(sequence);
+      if (!signature.ok) return signature;
+      signatures.push(signature.value);
+    }
+
+    const exact = new Map<string, CommandDefinition>();
+    const prefixes = new Map<string, CommandDefinition>();
+    for (const definition of this.#commands.list()) {
+      if (!keyboardCommandAllowed(definition, context)) continue;
+      for (const binding of definition.keyboardRoutes ?? []) {
+        const route = bindingSequence(binding);
+        const signature = keySignature(route);
+        if (!signature.ok) return signature;
+        for (const requested of signatures) {
+          if (signature.value === requested) {
+            exact.set(definition.id, definition);
+            break;
+          }
+          if (allowPrefixes && signature.value.startsWith(`${requested}>`)) {
+            prefixes.set(definition.id, definition);
+          }
+        }
+      }
+    }
+
+    const exactIds = new Set(exact.keys());
+    const exactResult = this.evaluatePredicates(exact.values(), context);
+    if (!exactResult.ok) return exactResult;
+    if (exactResult.value.length > 0 || !allowPrefixes) return exactResult;
+
+    const prefixDefinitions = [...prefixes.values()].filter(
+      (definition) => !exactIds.has(definition.id),
+    );
+    return this.evaluatePredicates(prefixDefinitions, context);
+  }
+
+  private evaluatePredicates(
+    definitions: Iterable<CommandDefinition>,
+    context: CommandContext,
+  ): InteractionResult<readonly string[]> {
+    const ids: string[] = [];
+    for (const definition of definitions) {
+      if (definition.contextPredicate === undefined) {
+        ids.push(definition.id);
+        continue;
+      }
+      try {
+        if (definition.contextPredicate(context)) ids.push(definition.id);
+      } catch (cause: unknown) {
+        return failure(
+          errorRecord(
+            "interaction-command-invalid",
+            "interaction.command.context",
+            ["a non-throwing context predicate"],
+            [describeUnknown(cause)],
+            "repair the command context predicate before dispatch",
+          ),
+        );
+      }
+    }
+    ids.sort((left, right) => left.localeCompare(right));
+    return success(Object.freeze(ids));
   }
 
   private synchronizeCompositeRoutes(): InteractionResult<boolean> {

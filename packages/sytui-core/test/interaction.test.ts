@@ -1353,6 +1353,48 @@ describe("SyTUI interaction kernel", () => {
     });
   });
 
+  it("prefers an exact route without evaluating a throwing longer prefix", () => {
+    const registry = new CommandRegistry();
+    const dispatcher = new EventDispatcher();
+    let prefixCalls = 0;
+    expect(
+      registry.register({
+        id: "ordinary.action",
+        title: "ordinary action",
+        source: "application",
+        keyboardRoutes: [{ keys: [stroke("a")] }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      registry.register({
+        id: "unrelated.prefix",
+        title: "unrelated prefix",
+        source: "application",
+        contextPredicate: () => {
+          prefixCalls += 1;
+          throw new Error("the exact route must win");
+        },
+        keyboardRoutes: [{ keys: [stroke("a"), stroke("x")] }],
+      }).ok,
+    ).toBe(true);
+    const router = new KeyboardRouter(
+      registry,
+      dispatcher,
+      new CompositeKeyRouter({ allowOverlapping: true, now: () => 0 }),
+    );
+
+    expect(
+      router.dispatch(
+        { kind: "keyboard", sequence: [stroke("a")] },
+        { ...context, focusedNodeId: null },
+      ),
+    ).toMatchObject({
+      ok: true,
+      value: { command: { commandId: "ordinary.action" }, handled: true },
+    });
+    expect(prefixCalls).toBe(0);
+  });
+
   it("evaluates eligibility predicates only for matching exact or prefix routes", () => {
     const registry = new CommandRegistry();
     let unrelatedCalls = 0;
