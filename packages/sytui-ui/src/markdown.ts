@@ -9,7 +9,7 @@ import {
 } from "@sytui/jsx";
 import { fraction, mergeLayout } from "./component-helpers.ts";
 import { cleanProps } from "./component-utils.ts";
-import { CodeBlock as CanonicalCodeBlock } from "./code-block.ts";
+import { CodeBlock as CanonicalCodeBlock, type CodeHighlighter } from "./code-block.ts";
 import { Text } from "./controls.ts";
 import {
   MAX_CODE_BLOCK_LINES,
@@ -48,6 +48,7 @@ export { CodeBlock } from "./code-block.ts";
  * source revisions alive after their element is released.
  */
 const renderedMarkdownBlocks = new WeakMap<object, UIElement>();
+const renderedMarkdownCodeBlocks = new WeakMap<object, WeakMap<CodeHighlighter, UIElement>>();
 
 export interface MarkdownProps extends UICommonProps {
   /** Complete text for a replacement revision, or a growing prefix for a stream. */
@@ -59,6 +60,8 @@ export interface MarkdownProps extends UICommonProps {
   readonly label?: string;
   readonly emptyLabel?: string;
   readonly streaming?: boolean;
+  /** Optional bounded provider forwarded to every fenced CodeBlock surface. */
+  readonly highlighter?: CodeHighlighter;
 }
 
 /**
@@ -75,6 +78,7 @@ export const Markdown: CatalogueComponent<MarkdownProps> = (props: MarkdownProps
     label: sourceLabel,
     emptyLabel = "no content",
     streaming = false,
+    highlighter,
     ...rest
   } = props;
   const label = boundedLabel(sourceLabel ?? "markdown");
@@ -91,7 +95,7 @@ export const Markdown: CatalogueComponent<MarkdownProps> = (props: MarkdownProps
   const content =
     blocks.length === 0
       ? [Text({ text: boundedText(emptyLabel), tone: "muted" })]
-      : blocks.map((block, index) => renderCachedBlock(block, index));
+      : blocks.map((block, index) => renderCachedBlock(block, index, highlighter));
   return NativeView(
     cleanProps({
       ...rest,
@@ -119,10 +123,28 @@ export const Markdown: CatalogueComponent<MarkdownProps> = (props: MarkdownProps
   );
 };
 
-function renderCachedBlock(block: MarkdownBlock, index: number): UIElement {
+function renderCachedBlock(
+  block: MarkdownBlock,
+  index: number,
+  highlighter: CodeHighlighter | undefined,
+): UIElement {
+  if (block.kind === "code" && highlighter !== undefined) {
+    const cachedByHighlighter = renderedMarkdownCodeBlocks.get(block);
+    const cached = cachedByHighlighter?.get(highlighter);
+    if (cached !== undefined) return cached;
+    const rendered = renderBlock(block, index, highlighter);
+    if (cachedByHighlighter === undefined) {
+      const entries = new WeakMap<CodeHighlighter, UIElement>();
+      entries.set(highlighter, rendered);
+      renderedMarkdownCodeBlocks.set(block, entries);
+    } else {
+      cachedByHighlighter.set(highlighter, rendered);
+    }
+    return rendered;
+  }
   const cached = renderedMarkdownBlocks.get(block);
   if (cached !== undefined) return cached;
-  const rendered = renderBlock(block, index);
+  const rendered = renderBlock(block, index, highlighter);
   renderedMarkdownBlocks.set(block, rendered);
   return rendered;
 }
@@ -188,12 +210,21 @@ function parseBlocks(source: string, sourceTruncated = false): readonly Markdown
   return withTruncationNotice(blocks, truncated);
 }
 
-function renderBlock(block: MarkdownBlock, index: number): UIElement {
+function renderBlock(
+  block: MarkdownBlock,
+  index: number,
+  highlighter: CodeHighlighter | undefined,
+): UIElement {
   const key = `markdown-block:${String(index)}:${block.kind}`;
   if (block.kind === "code") {
     return jsx(
       CanonicalCodeBlock,
-      { code: block.source, language: block.language, truncated: block.truncated },
+      {
+        code: block.source,
+        language: block.language,
+        truncated: block.truncated,
+        ...(highlighter === undefined ? {} : { highlighter }),
+      },
       key,
     );
   }

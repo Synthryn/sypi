@@ -26,7 +26,8 @@
     "sytui:format": "oxfmt --config ../../.oxfmtrc.json --write src test",
     "sytui:format:check": "oxfmt --config ../../.oxfmtrc.json --check src test",
     "sytui:pack": "npm_config_cache=\"${TMPDIR:-/tmp}/sytui-agent-console-npm-cache\" npm pack --ignore-scripts --dry-run",
-    "sytui:pack:install": "node test/packed-install-smoke.mjs",
+    "sytui:consumer:gate": "node test/packed-install-smoke.mjs",
+    "sytui:pack:install": "npm run sytui:consumer:gate",
     "sytui:check": "npm run sytui:build && npm run sytui:test && npm run sytui:lint && npm run sytui:format:check && npm run sytui:pack && npm run sytui:pack:install"
   },
   "dependencies": {

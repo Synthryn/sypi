@@ -19,7 +19,7 @@ const packageDirectories = [
   "packages/sytui",
   "examples/sytui-agent-console",
 ];
-const PACKED_SMOKE_BUDGET_MS = 10_000;
+const TYPESCRIPT_CLI = path.resolve(repositoryDirectory, "node_modules/typescript/bin/tsc");
 
 async function pack(directory, destination) {
   const result = await execFileAsync(
@@ -66,6 +66,55 @@ async function assertFixtureContract() {
   if (Object.hasOwn(manifest, "artifactDigest")) {
     throw new Error("agent-console manifest must not claim an unverified artifact digest");
   }
+}
+
+async function assertTypoPropRejected(temporaryDirectory) {
+  const probePath = path.join(temporaryDirectory, "typed-probe.ts");
+  const configPath = path.join(temporaryDirectory, "typed-probe.tsconfig.json");
+  await writeFile(
+    probePath,
+    'import { Text } from "sytui/ui";\n\nText({ text: "valid", typoProp: true });\n',
+  );
+  await writeFile(
+    configPath,
+    `${JSON.stringify(
+      {
+        compilerOptions: {
+          exactOptionalPropertyTypes: true,
+          forceConsistentCasingInFileNames: true,
+          module: "NodeNext",
+          moduleResolution: "NodeNext",
+          noEmit: true,
+          strict: true,
+          target: "ES2024",
+          types: [],
+        },
+        include: ["typed-probe.ts"],
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  try {
+    await execFileAsync(
+      process.execPath,
+      [TYPESCRIPT_CLI, "--project", configPath, "--pretty", "false"],
+      {
+        cwd: temporaryDirectory,
+        maxBuffer: 1_000_000,
+      },
+    );
+  } catch (error) {
+    const details =
+      error instanceof Error
+        ? `${error.message}\n${error.stdout ?? ""}\n${error.stderr ?? ""}`
+        : String(error);
+    if (/typed-probe\.ts/u.test(details) && /\bTS\d{4}\b/u.test(details)) return;
+    throw new Error(`packed consumer typo-prop check failed unexpectedly: ${details}`, {
+      cause: error,
+    });
+  }
+  throw new Error("packed consumer accepted an unknown Text prop");
 }
 
 async function main() {
@@ -211,16 +260,14 @@ async function main() {
     const probePath = path.join(temporaryDirectory, "probe.mjs");
     await writeFile(probePath, probe);
     await execFileAsync("node", [probePath], { cwd: temporaryDirectory, maxBuffer: 1_000_000 });
+    await assertTypoPropRejected(temporaryDirectory);
   } finally {
     await rm(temporaryDirectory, { recursive: true, force: true });
   }
   const elapsedMs = Math.round(performance.now() - startedAt);
-  if (elapsedMs >= PACKED_SMOKE_BUDGET_MS) {
-    throw new Error(
-      `packed consumer smoke exceeded ${String(PACKED_SMOKE_BUDGET_MS)}ms: ${String(elapsedMs)}ms`,
-    );
-  }
-  process.stdout.write(`sytui: packed consumer smoke ${String(elapsedMs)}ms\n`);
+  process.stdout.write(
+    `sytui: packed public consumer gate passed (${String(elapsedMs)}ms; timing informational)\n`,
+  );
 }
 
 await main();

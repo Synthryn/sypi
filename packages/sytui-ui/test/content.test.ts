@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import { TranscriptController } from "@sytui/controllers";
 import { renderElement } from "@sytui/jsx";
-import { CODE_TRUNCATION_MARKER, MAX_CODE_BLOCK_LINES } from "../src/code-block.ts";
+import {
+  CODE_TRUNCATION_MARKER,
+  MAX_CODE_BLOCK_LINES,
+  MAX_CODE_BLOCK_TOKENS,
+  type CodeHighlighter,
+  type CodeToken,
+} from "../src/code-block.ts";
 import {
   CodeBlock,
   Markdown,
@@ -335,6 +341,47 @@ describe("SyTUI content surfaces", () => {
       name: "ts code",
       description: "ts",
     });
+  });
+
+  it("shares provider sanitization and token truncation for direct and fenced code", () => {
+    const source = "const value = \u001b[31m;";
+    const calls: Array<{ readonly language?: string; readonly line: string }> = [];
+    const highlighter: CodeHighlighter = (line, context) => {
+      calls.push({ line, language: context.language });
+      return [{ kind: "keyword", text: line }];
+    };
+
+    const direct = CodeBlock({ code: source, language: "ts", highlighter });
+    const fenced = Markdown({ source: `\`\`\`ts\n${source}\n\`\`\``, highlighter });
+
+    expect(calls).toEqual([
+      { line: "const value =  [31m;", language: "ts" },
+      { line: "const value =  [31m;", language: "ts" },
+    ]);
+    expect(textOf(fenced)).toBe(textOf(direct));
+    expect(textOf(fenced)).toContain("const value =  [31m;");
+    expect(textOf(fenced)).not.toContain("\u001b");
+    expect(fenced.children[0]?.children[0]?.children[0]?.props.className).toBe(
+      direct.children[0]?.children[0]?.props.className,
+    );
+
+    const overflowTokens: readonly CodeToken[] = Array.from(
+      { length: MAX_CODE_BLOCK_TOKENS + 1 },
+      () => ({ kind: "plain" as const, text: "" }),
+    );
+    const truncatingHighlighter: CodeHighlighter = () => overflowTokens;
+    const directTruncated = CodeBlock({
+      code: source,
+      language: "ts",
+      highlighter: truncatingHighlighter,
+    });
+    const fencedTruncated = Markdown({
+      source: `\`\`\`ts\n${source}\n\`\`\``,
+      highlighter: truncatingHighlighter,
+    });
+
+    expect(textOf(fencedTruncated)).toBe(textOf(directTruncated));
+    expect(textOf(fencedTruncated)).toContain(CODE_TRUNCATION_MARKER);
   });
 
   it("materializes at most the requested transcript window from ten thousand rows", () => {
