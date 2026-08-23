@@ -450,6 +450,14 @@ function renderNavbar(state: ShowcaseState): UIElement {
         id: "showcase.palette-button",
         label: "open command palette",
         commandId: "showcase.palette.open",
+        bindings: [
+          {
+            commandId: "showcase.palette.open",
+            title: "open command palette",
+            keyboardRoutes: [{ keys: ["Control+K", "P"] }],
+            pointerRoutes: [{ gesture: "activate", button: "primary" }],
+          },
+        ],
         className: "bg-surface focus:bg-focus",
         children: Text({ text: "palette" }),
       }),
@@ -553,6 +561,7 @@ function renderMain(
         label: "showcase shortcuts",
         items: [
           { label: "change tab", keys: ["left", "right"] },
+          { label: "command palette", keys: ["Control+K", "P"] },
           { label: "activate", keys: ["enter"] },
           { label: "close overlay", keys: ["escape"] },
         ],

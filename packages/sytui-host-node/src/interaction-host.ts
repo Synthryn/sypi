@@ -1,4 +1,5 @@
 import {
+  CompositeKeyRouter,
   KeyboardRouter,
   PointerRouter,
   type CommandRegistry,
@@ -207,7 +208,11 @@ export class InputInteractionHost {
     this.#dispatcher = options.dispatcher;
     this.#focus = options.focus;
     this.#hitTester = options.hitTester;
-    this.#keyboard = new KeyboardRouter(options.commands, options.dispatcher);
+    this.#keyboard = new KeyboardRouter(
+      options.commands,
+      options.dispatcher,
+      new CompositeKeyRouter(),
+    );
     this.#onCommand = options.onCommand;
     this.#onCommandAsync = options.onCommandAsync;
     this.#onKey = options.onKey;
@@ -542,7 +547,14 @@ export class InputInteractionHost {
         if (!text.ok) return text;
         return keyTextReceipt(event, outcome.value, text.value, focusedNodeId, this.#receipt);
       }
-      return this.#receipt(event, "keyboard", false, outcome.value.targetId, null, outcome.value);
+      return this.#receipt(
+        event,
+        "keyboard",
+        outcome.value.handled,
+        outcome.value.targetId,
+        null,
+        outcome.value,
+      );
     }
     return this.#receipt(
       event,
@@ -604,7 +616,14 @@ export class InputInteractionHost {
         if (!text.ok) return text;
         return keyTextReceipt(event, outcome.value, text.value, focusedNodeId, this.#receipt);
       }
-      return this.#receipt(event, "keyboard", false, outcome.value.targetId, null, outcome.value);
+      return this.#receipt(
+        event,
+        "keyboard",
+        outcome.value.handled,
+        outcome.value.targetId,
+        null,
+        outcome.value,
+      );
     }
     return this.#receipt(
       event,
