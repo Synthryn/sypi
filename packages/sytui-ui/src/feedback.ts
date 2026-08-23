@@ -29,6 +29,8 @@ export interface AlertProps extends UICommonProps {
   readonly message?: string;
   readonly description?: string;
   readonly tone?: FeedbackTone;
+  /** Terminal width used to give compact feedback a full-width action row. */
+  readonly columns?: number;
   readonly dismissible?: boolean;
   readonly dismissLabel?: string;
   readonly closeCommandId?: string;
@@ -91,6 +93,7 @@ export const Alert = (props: AlertProps): UIElement => {
     message: sourceMessage,
     description,
     tone = "info",
+    columns,
     dismissible = false,
     dismissLabel,
     closeCommandId = "alert.dismiss",
@@ -103,6 +106,7 @@ export const Alert = (props: AlertProps): UIElement => {
   const message = boundedText(sourceMessage, MAX_FEEDBACK_TEXT, defaultMessage(tone));
   const alertTitle = boundedOptional(title, MAX_FEEDBACK_LABEL);
   const alertDescription = boundedOptional(description, MAX_FEEDBACK_TEXT);
+  const narrow = responsiveMode(boundedColumns(columns)) === "narrow";
   const unavailable = disabled || loading || rest.style?.interaction?.disabled === true;
   const actions = feedbackBindings(
     bindings,
@@ -117,6 +121,7 @@ export const Alert = (props: AlertProps): UIElement => {
       children: feedbackChildren({
         children,
         ownerId: rest.id,
+        narrow,
         title: alertTitle,
         message,
         description: alertDescription,
@@ -135,7 +140,7 @@ export const Alert = (props: AlertProps): UIElement => {
         sourceClassName,
       ),
       label,
-      style: feedbackStyle(rest.style, unavailable, actions !== undefined),
+      style: feedbackStyle(rest.style, unavailable, actions !== undefined, narrow),
       semantics: feedbackSemantics(
         rest.semantics,
         label,
@@ -160,6 +165,7 @@ export const Toast = (props: ToastProps): UIElement => {
     message: sourceMessage,
     description,
     tone = "info",
+    columns,
     open = true,
     layer = "system",
     dismissible = true,
@@ -174,6 +180,7 @@ export const Toast = (props: ToastProps): UIElement => {
   const message = boundedText(sourceMessage, MAX_FEEDBACK_TEXT, defaultMessage(tone));
   const toastTitle = boundedOptional(title, MAX_FEEDBACK_LABEL);
   const toastDescription = boundedOptional(description, MAX_FEEDBACK_TEXT);
+  const narrow = responsiveMode(boundedColumns(columns)) === "narrow";
   const unavailable = disabled || loading || rest.style?.interaction?.disabled === true;
   const actions = feedbackBindings(
     bindings,
@@ -197,6 +204,7 @@ export const Toast = (props: ToastProps): UIElement => {
       children: feedbackChildren({
         children,
         ownerId: rest.id,
+        narrow,
         title: toastTitle,
         message,
         description: toastDescription,
@@ -216,7 +224,7 @@ export const Toast = (props: ToastProps): UIElement => {
       ),
       layer,
       label,
-      style: feedbackStyle(rest.style, unavailable, actions !== undefined),
+      style: feedbackStyle(rest.style, unavailable, actions !== undefined, narrow),
       semantics: feedbackSemantics(
         rest.semantics,
         label,
@@ -342,6 +350,7 @@ export const ConfirmDialog = (props: ConfirmDialogProps): UIElement => {
     rootBindings,
     dialogSemantics: semantics,
     dialogStyle: dialogStyle(sourceStyle, unavailable, narrow),
+    surfaceClassName: confirmationClassName(tone, loading, unavailable),
   });
 };
 
@@ -353,6 +362,8 @@ interface DialogOverlayOptions extends UICommonProps {
   readonly rootBindings: AlertProps["bindings"];
   readonly dialogSemantics: UISemantics;
   readonly dialogStyle: UIStyle;
+  /** Utility defaults are omitted when the caller selects a custom recipe. */
+  readonly surfaceClassName?: string;
 }
 
 function dialogOverlay(options: DialogOverlayOptions): UIElement {
@@ -361,6 +372,7 @@ function dialogOverlay(options: DialogOverlayOptions): UIElement {
     controller,
     dialogSemantics: semantics,
     dialogStyle: style,
+    surfaceClassName,
     layer,
     label,
     open,
@@ -384,7 +396,9 @@ function dialogOverlay(options: DialogOverlayOptions): UIElement {
       ...rest,
       children,
       className: mergeUIClassName(
-        style.recipe === undefined ? UI_THEME_CLASS_NAMES["ui-dialog"] : undefined,
+        style.recipe === undefined
+          ? (surfaceClassName ?? UI_THEME_CLASS_NAMES["ui-dialog"])
+          : undefined,
         rest.className,
       ),
       label,
@@ -399,6 +413,7 @@ function dialogOverlay(options: DialogOverlayOptions): UIElement {
 interface FeedbackChildrenOptions {
   readonly children: UIChild | undefined;
   readonly ownerId: UIKey | undefined;
+  readonly narrow: boolean;
   readonly title: string | undefined;
   readonly message: string;
   readonly description: string | undefined;
@@ -428,6 +443,16 @@ function feedbackChildren(options: FeedbackChildrenOptions): UIChild[] {
         label,
         commandId: options.closeCommandId,
         disabled: options.unavailable,
+        ...(options.narrow
+          ? {
+              style: {
+                layout: {
+                  width: { kind: "percent" as const, basisPoints: 10_000 },
+                  overflow: "clip" as const,
+                },
+              },
+            }
+          : {}),
         ...(options.ownerId === undefined
           ? {}
           : { semantics: { role: "button", relationships: [options.ownerId] } }),
@@ -449,14 +474,35 @@ function feedbackBindings(
   return disabled ? disableBindings(bindings) : bindings;
 }
 
-function feedbackStyle(style: UIStyle | undefined, disabled: boolean, focusable: boolean): UIStyle {
+function feedbackStyle(
+  style: UIStyle | undefined,
+  disabled: boolean,
+  focusable: boolean,
+  narrow: boolean,
+): UIStyle {
   return mergeInteraction(
     mergeLayout(style, {
       direction: style?.layout?.direction ?? "column",
       overflow: style?.layout?.overflow ?? "clip",
+      ...(narrow && style?.layout?.width === undefined
+        ? { width: { kind: "percent", basisPoints: 10_000 } }
+        : {}),
     }),
     { disabled, focusable: focusable && !disabled },
   );
+}
+
+function confirmationClassName(tone: FeedbackTone, loading: boolean, disabled: boolean): string {
+  const border =
+    tone === "danger" ? "border-danger" : tone === "success" ? "border-success" : "border-accent";
+  return [
+    UI_THEME_CLASS_NAMES["ui-dialog"],
+    border,
+    loading ? "dim" : undefined,
+    !loading && disabled ? UI_THEME_CLASS_NAMES["ui-disabled"] : undefined,
+  ]
+    .filter((value): value is string => value !== undefined)
+    .join(" ");
 }
 
 function dialogStyle(style: UIStyle | undefined, disabled: boolean, narrow: boolean): UIStyle {

@@ -52,6 +52,29 @@ describe("@sytui/ui feedback catalogue", () => {
     expect(alert.props.semantics).toMatchObject({ role: "alert", live: "assertive" });
   });
 
+  it("makes compact dismiss actions full width without changing their input parity", () => {
+    const alert = Alert({
+      id: "notice",
+      columns: 20,
+      message: "short message",
+      dismissible: true,
+    });
+    const dismiss = required(alert.children.at(-1), "missing dismiss action");
+
+    expect(alert.props.style).toMatchObject({
+      layout: { width: { kind: "percent", basisPoints: 10_000 } },
+    });
+    expect(dismiss.props.style).toMatchObject({
+      layout: { width: { kind: "percent", basisPoints: 10_000 }, overflow: "clip" },
+    });
+    expect(dismiss.props.bindings).toMatchObject([
+      {
+        keyboardRoutes: [{ keys: ["Enter"] }, { keys: [" "] }],
+        pointerRoutes: [{ gesture: "activate", button: "primary" }],
+      },
+    ]);
+  });
+
   it("keeps loading feedback visible while making dismissal inert", () => {
     const toast = Toast({
       open: true,
@@ -140,6 +163,19 @@ describe("@sytui/ui feedback catalogue", () => {
         semantics: { state: { selected: false, disabled: false } },
       },
     });
+  });
+
+  it("uses a severity border utility while allowing a caller recipe to own the surface", () => {
+    expect(
+      ConfirmDialog({ open: true, severity: "destructive", message: "remove it" }).props.className,
+    ).toContain("border-danger");
+
+    const custom = ConfirmDialog({
+      open: true,
+      className: "underline",
+      style: { recipe: "ui-dialog" },
+    });
+    expect(custom.props.className).toBe("underline");
   });
 
   it("disables confirm, cancel, and Escape while a confirmation is loading", () => {
