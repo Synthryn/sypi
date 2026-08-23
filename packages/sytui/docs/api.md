@@ -338,10 +338,12 @@ The generated `src/app.tsx` uses only the public `sytui` and `sytui/ui`
 entrypoints. It includes one typed add-task action dispatched through a public
 `Button` binding, a controlled `Input` attached with `createInputRef`, and a
 responsive `AppShell`; the generated `src/main.tsx` only passes the source and
-actions to `runApp`. The generated test uses the local deterministic
-`@sytui/testing` package and exercises the action, text input, resize, and
-empty-task error routes. Its explicit test binding is a harness escape hatch;
-the running app discovers the attached input automatically.
+actions to `runApp`. The generated app does not author numeric scene IDs or
+manual controller subscriptions; the running app discovers the attached input
+automatically. The generated test uses the local deterministic
+`@sytui/testing` package and exercises the action, controlled input state,
+resize, and empty-task error routes without reproducing the facade attachment
+registry.
 The root `inputBinding` and `inputBindings` options remain available as
 explicit advanced escape hatches for integration adapters that already own
 scene identities; ordinary application code should use `createInputRef`.

@@ -34,8 +34,10 @@ The generated app contains `src/app.tsx`, `src/main.tsx`, a strict
 `tsconfig.json`, and a caller-owned `runApp` entrypoint. Its add-task action
 uses a public button binding and its text input uses the public
 `createInputRef` API; application sources do not import `@sytui/*` packages or
-author numeric scene IDs. The generated `runApp` call discovers the attached
-input automatically.
+author numeric scene IDs or manual controller subscriptions. The generated
+`runApp` call discovers the attached input automatically. The generated test
+drives the public controller and source directly, so it does not duplicate
+facade attachment bookkeeping.
 Because SyTUI is private, install the local package archives in an offline
 consumer rather than running a normal registry install:
 

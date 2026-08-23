@@ -159,6 +159,9 @@ describe("sytui starter", () => {
       const generatedTest = fs.readFileSync(join(first, "test/app.test.mjs"), "utf8");
       expect(generatedTest).not.toMatch(/\b\d+n\b/u);
       expect(generatedTest).not.toMatch(/\.subscribe\(/u);
+      expect(generatedTest).not.toMatch(/\b(?:nodeId|focusedNodeId|inputBindings?)\b/u);
+      expect(generatedTest).toContain("inputController.setValue");
+      expect(generatedTest).toContain("source.updateState");
 
       const readme = fs.readFileSync(join(first, "README.md"), "utf8");
       expect(readme).toContain("npm install --offline --ignore-scripts");

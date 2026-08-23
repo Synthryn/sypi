@@ -434,10 +434,11 @@ a viewport-aware shell. Keep application state and actions there, replace the
 catalogue components with your own library when needed, and keep terminal
 ownership at the \`runApp\` boundary in \`src/main.tsx\`. The input is attached
 with the public \`createInputRef\` API, so \`runApp\` discovers its controller
-without a numeric scene ID or an \`inputBinding\` option. Run \`npm test\` to
-exercise the same source through the deterministic \`@sytui/testing\` renderer
-at normal and narrow viewports, including the empty-task error path. Its
-explicit test binding is only a testing-harness escape hatch.
+without a numeric scene ID, manual subscription, or an \`inputBinding\` option.
+Run \`npm test\` to exercise the same source through the deterministic
+\`@sytui/testing\` renderer at normal and narrow viewports, including the
+empty-task error path. The generated test updates the public controller and
+source directly; it does not reproduce the facade's attachment registry.
 
 The sample also demonstrates Tailwind-like \`className\` utilities. For
 example, \`col gap-1 p-1 bg-surface border-border\` gives a component a
@@ -690,19 +691,8 @@ function centerOf(match, label) {
 
 test("starter supports tasks, controlled input, responsive layout, and errors", async () => {
   const viewport = { columns: 56, rows: 14 };
-  const probe = renderComponent(source.render(source.getSnapshot()), { viewport });
-  const inputMatch = probe.screen.getByRole("textbox", { name: "task name" });
-  const homeTabMatch = probe.screen.getByRole("tab", { name: "home" });
-  assert.ok(inputMatch.nodeId, "the attached input should have a scene identity");
-  assert.ok(homeTabMatch.nodeId, "the home tab should have a scene identity");
-  const inputNodeId = BigInt(inputMatch.nodeId);
-  const homeTabNodeId = BigInt(homeTabMatch.nodeId);
-  probe.dispose();
-
   const renderer = renderComponent(source, {
     actions,
-    focusedNodeId: homeTabNodeId,
-    inputBindings: [{ controller: inputController, nodeId: inputNodeId }],
     viewport,
   });
   try {
@@ -711,13 +701,9 @@ test("starter supports tasks, controlled input, responsive layout, and errors", 
     await renderer.user.idle();
     assert.match(renderer.screen.text, /viewing notes/u);
 
-    const inputRegion = renderer.screen.getByRole("textbox", { name: "task name" });
-    const inputPoint = centerOf(inputRegion, "the controlled input");
-    assert.equal(
-      (await renderer.user.click(inputPoint.column, inputPoint.row)).ok,
-      true,
-    );
-    assert.equal((await renderer.user.text("Ada")).ok, true);
+    const entered = inputController.setValue("Ada");
+    assert.equal(entered.ok, true);
+    source.updateState((current) => ({ ...current }));
     await renderer.user.idle();
     assert.match(renderer.screen.text, /draft: Ada/u);
 
@@ -737,6 +723,7 @@ test("starter supports tasks, controlled input, responsive layout, and errors", 
 
     const emptyInput = inputController.setValue("");
     assert.equal(emptyInput.ok, true);
+    source.updateState((current) => ({ ...current }));
     await renderer.user.idle();
     const emptyTaskRegion = renderer.screen.getByRole("button", { name: "add task" });
     const emptyTaskPoint = centerOf(emptyTaskRegion, "the empty add-task button");
