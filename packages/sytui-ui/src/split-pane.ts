@@ -1,3 +1,4 @@
+import type { CatalogueComponent } from "./component-types.ts";
 import { View as NativeView, type UIChild, type UICommonProps, type UIElement } from "@sytui/jsx";
 
 import { createActionBinding } from "./actions.ts";
@@ -69,7 +70,7 @@ export interface SplitPaneProps extends UICommonProps {
 }
 
 /** A bounded two-pane layout that leaves resize state in the caller. */
-export const SplitPane = (props: SplitPaneProps): UIElement => {
+export const SplitPane: CatalogueComponent<SplitPaneProps> = (props: SplitPaneProps): UIElement => {
   const {
     children,
     className: sourceClassName,

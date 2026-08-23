@@ -1,3 +1,4 @@
+import type { CatalogueComponent } from "./component-types.ts";
 import {
   Text as NativeText,
   View as NativeView,
@@ -28,7 +29,9 @@ export type LoadingStateProps = Omit<StatusStateProps, "kind">;
 export type FailureStateProps = Omit<StatusStateProps, "kind">;
 
 /** A visible, semantic lifecycle message that remains useful without colour. */
-export const StatusState = (props: StatusStateProps): UIElement => {
+export const StatusState: CatalogueComponent<StatusStateProps> = (
+  props: StatusStateProps,
+): UIElement => {
   const {
     children,
     className: sourceClassName,
@@ -62,16 +65,19 @@ export const StatusState = (props: StatusStateProps): UIElement => {
 };
 
 /** Renders a stable empty state instead of leaving a data surface blank. */
-export const EmptyState = (props: EmptyStateProps): UIElement =>
-  StatusState({ ...props, kind: "empty" });
+export const EmptyState: CatalogueComponent<EmptyStateProps> = (
+  props: EmptyStateProps,
+): UIElement => StatusState({ ...props, kind: "empty" });
 
 /** Renders a stable in-progress state without requiring animation. */
-export const LoadingState = (props: LoadingStateProps): UIElement =>
-  StatusState({ ...props, kind: "loading" });
+export const LoadingState: CatalogueComponent<LoadingStateProps> = (
+  props: LoadingStateProps,
+): UIElement => StatusState({ ...props, kind: "loading" });
 
 /** Renders an actionable failure state while retaining caller-owned recovery text. */
-export const FailureState = (props: FailureStateProps): UIElement =>
-  StatusState({ ...props, kind: "failure" });
+export const FailureState: CatalogueComponent<FailureStateProps> = (
+  props: FailureStateProps,
+): UIElement => StatusState({ ...props, kind: "failure" });
 
 function defaultLabel(kind: StatusStateKind): string {
   switch (kind) {

@@ -10,6 +10,7 @@ import {
 } from "./component-helpers.ts";
 import { cleanProps } from "./component-utils.ts";
 import type {
+  CatalogueComponent,
   ButtonProps,
   FocusableProps,
   NavbarProps,
@@ -19,7 +20,7 @@ import type {
 } from "./component-types.ts";
 import { boundedColumns, responsiveMode } from "./catalogue/shell-policy.ts";
 
-export const Stack = (props: StackProps): UIElement => {
+export const Stack: CatalogueComponent<StackProps> = (props: StackProps): UIElement => {
   const { children, direction = "column", gap, ...rest } = props;
   return NativeView(
     cleanProps({
@@ -30,7 +31,7 @@ export const Stack = (props: StackProps): UIElement => {
   );
 };
 
-export const Sidebar = (props: SidebarProps): UIElement => {
+export const Sidebar: CatalogueComponent<SidebarProps> = (props: SidebarProps): UIElement => {
   const { children, label = "sidebar", width = 24, expanded, collapsedWidth = 3, ...rest } = props;
   const isExpanded = expanded ?? true;
   const effectiveWidth = isExpanded ? width : Math.min(width, collapsedWidth);
@@ -49,7 +50,7 @@ export const Sidebar = (props: SidebarProps): UIElement => {
   );
 };
 
-export const Navbar = (props: NavbarProps): UIElement => {
+export const Navbar: CatalogueComponent<NavbarProps> = (props: NavbarProps): UIElement => {
   const { children, columns, label = "navigation", ...rest } = props;
   const narrow = responsiveMode(boundedColumns(columns)) === "narrow";
   return NativeView(
@@ -71,7 +72,7 @@ export const Navbar = (props: NavbarProps): UIElement => {
   );
 };
 
-export const Panel = (props: PanelProps): UIElement => {
+export const Panel: CatalogueComponent<PanelProps> = (props: PanelProps): UIElement => {
   const { children, label = "panel", ...rest } = props;
   return NativeView(
     cleanProps({
@@ -84,7 +85,7 @@ export const Panel = (props: PanelProps): UIElement => {
   );
 };
 
-export const Focusable = (props: FocusableProps): UIElement => {
+export const Focusable: CatalogueComponent<FocusableProps> = (props: FocusableProps): UIElement => {
   const { children, label = "focusable", role = "region", disabled = false, ...rest } = props;
   return NativeView(
     cleanProps({

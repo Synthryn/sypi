@@ -24,12 +24,12 @@ import { Menu } from "./menu.ts";
 import { Popover } from "./overlays.ts";
 import { FailureState } from "./states.ts";
 import { suffixedId } from "./catalogue/shell-policy.ts";
-import type { ComboboxProps, MenuItem } from "./component-types.ts";
+import type { CatalogueComponent, ComboboxProps, MenuItem } from "./component-types.ts";
 
 const MAX_COMBOBOX_TEXT_LENGTH = 4_096;
 
 /** A controlled query input paired with a keyboard- and pointer-safe menu. */
-export const Combobox = (props: ComboboxProps): UIElement => {
+export const Combobox: CatalogueComponent<ComboboxProps> = (props: ComboboxProps): UIElement => {
   const {
     children,
     items,

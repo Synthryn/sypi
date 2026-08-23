@@ -20,12 +20,12 @@ import {
 } from "./component-utils.ts";
 import { Text } from "./controls.ts";
 import { selectionLine } from "./selection.ts";
-import type { MenuItem, MenuProps } from "./component-types.ts";
+import type { CatalogueComponent, MenuItem, MenuProps } from "./component-types.ts";
 import { matchingSelectionSnapshot } from "./controllers.ts";
 import { mergeUIClassName, UI_THEME_CLASS_NAMES } from "./theme.ts";
 
 /** A keyboard- and pointer-navigable menu surface. */
-export const Menu = (props: MenuProps): UIElement => {
+export const Menu: CatalogueComponent<MenuProps> = (props: MenuProps): UIElement => {
   const {
     children,
     items,

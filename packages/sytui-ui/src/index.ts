@@ -46,6 +46,7 @@ import { ContextMenu } from "./context-menu.ts";
 import { Menu } from "./menu.ts";
 import { SplitPane } from "./split-pane.ts";
 import { DataGrid } from "./data-grid.ts";
+import type { CatalogueComponent } from "./component-types.ts";
 import {
   Overlay as NativeOverlay,
   View as NativeView,
@@ -438,24 +439,25 @@ export interface DialogProps extends UICommonProps {
  * Use `Box` when a component needs a stable layout boundary but no visual
  * policy of its own.
  */
-export const Box = (props: BoxProps): UIElement => {
+export const Box: CatalogueComponent<BoxProps> = (props: BoxProps): UIElement => {
   const { children, label, ...rest } = props;
   return NativeView(cleanProps({ ...rest, children, label }));
 };
 
 /** Creates a column stack without requiring a direction prop at each callsite. */
-export const Column = (props: ColumnProps): UIElement =>
+export const Column: CatalogueComponent<ColumnProps> = (props: ColumnProps): UIElement =>
   Stack({ ...props, direction: "column" });
 
 /** Creates a row stack without requiring a direction prop at each callsite. */
-export const Row = (props: RowProps): UIElement => Stack({ ...props, direction: "row" });
+export const Row: CatalogueComponent<RowProps> = (props: RowProps): UIElement =>
+  Stack({ ...props, direction: "row" });
 
 /**
  * Creates a modal-capable overlay with a stable dialog role. Dismissal is
  * opt-in so applications can choose whether Escape and secondary-click are
  * commands for their own dialog lifecycle.
  */
-export const Dialog = (props: DialogProps): UIElement => {
+export const Dialog: CatalogueComponent<DialogProps> = (props: DialogProps): UIElement => {
   const {
     children,
     label = "dialog",
@@ -502,7 +504,7 @@ export interface DrawerProps extends PopoverProps {
   readonly backdropCommandId?: string;
 }
 
-export const Drawer = (props: DrawerProps): UIElement => {
+export const Drawer: CatalogueComponent<DrawerProps> = (props: DrawerProps): UIElement => {
   const {
     panelWidth: sourcePanelWidth,
     backdropLabel: sourceBackdropLabel,
@@ -601,7 +603,9 @@ export { responsiveMode } from "./catalogue/shell-policy.ts";
  * state shape. At narrow widths the caller controls whether the sidebar stays
  * stacked or is exposed through a keyboard/mouse-accessible drawer.
  */
-export const ResponsiveShell = (props: ResponsiveShellProps): UIElement => {
+export const ResponsiveShell: CatalogueComponent<ResponsiveShellProps> = (
+  props: ResponsiveShellProps,
+): UIElement => {
   const {
     children,
     columns,

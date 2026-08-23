@@ -10,10 +10,16 @@ import { actionBindings, activeTabIndex, cleanProps } from "./component-utils.ts
 import { createActionBinding } from "./actions.ts";
 import { Text } from "./controls.ts";
 import { selectionMarker } from "./selection.ts";
-import type { SegmentedControlItem, SegmentedControlProps } from "./component-types.ts";
+import type {
+  CatalogueComponent,
+  SegmentedControlItem,
+  SegmentedControlProps,
+} from "./component-types.ts";
 
 /** A bounded, controlled tab-like control for choosing one segment. */
-export const SegmentedControl = (props: SegmentedControlProps): UIElement => {
+export const SegmentedControl: CatalogueComponent<SegmentedControlProps> = (
+  props: SegmentedControlProps,
+): UIElement => {
   const {
     children,
     items,

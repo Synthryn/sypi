@@ -1,3 +1,4 @@
+import type { CatalogueComponent } from "./component-types.ts";
 import {
   ScrollArea as NativeScrollArea,
   type UIActionBinding,
@@ -25,7 +26,9 @@ export interface ScrollAreaProps extends UICommonProps {
 }
 
 /** A focusable, wheel-aware scroll surface backed by an optional controller. */
-export const ScrollArea = (props: ScrollAreaProps): UIElement => {
+export const ScrollArea: CatalogueComponent<ScrollAreaProps> = (
+  props: ScrollAreaProps,
+): UIElement => {
   const {
     children,
     label = "scroll area",

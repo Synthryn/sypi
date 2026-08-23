@@ -18,10 +18,10 @@ import {
 import { Text } from "./controls.ts";
 import { boundedCompositeCount, compositeWindowRange } from "./composite-window.ts";
 import { selectionLine } from "./selection.ts";
-import type { ListProps } from "./component-types.ts";
+import type { CatalogueComponent, ListProps } from "./component-types.ts";
 
 /** A selectable list; caller bindings follow its single active item. */
-export const List = (props: ListProps): UIElement => {
+export const List: CatalogueComponent<ListProps> = (props: ListProps): UIElement => {
   const {
     children,
     items,

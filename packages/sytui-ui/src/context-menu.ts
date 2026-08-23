@@ -19,10 +19,12 @@ import { cleanProps } from "./component-utils.ts";
 import { Menu } from "./menu.ts";
 import { Popover } from "./overlays.ts";
 import { suffixedId } from "./catalogue/shell-policy.ts";
-import type { ContextMenuProps } from "./component-types.ts";
+import type { CatalogueComponent, ContextMenuProps } from "./component-types.ts";
 
 /** A controlled context-triggered menu with secondary-click parity. */
-export const ContextMenu = (props: ContextMenuProps): UIElement => {
+export const ContextMenu: CatalogueComponent<ContextMenuProps> = (
+  props: ContextMenuProps,
+): UIElement => {
   const {
     children,
     items,

@@ -1,4 +1,5 @@
 import type { UICommonProps, UIElement, UIKey } from "@sytui/jsx";
+import type { CatalogueComponent } from "../component-types.ts";
 import type { ListController, TextInputController } from "@sytui/controllers";
 import { Input } from "../controls.ts";
 import { EmptyState, FailureState, LoadingState } from "../states.ts";
@@ -80,7 +81,9 @@ export function filterCommandPaletteItems(
 }
 
 /** A controlled palette with built-in bounded search and explicit async states. */
-export const CommandPalette = (props: CommandPaletteProps): UIElement => {
+export const CommandPalette: CatalogueComponent<CommandPaletteProps> = (
+  props: CommandPaletteProps,
+): UIElement => {
   const {
     children,
     items,

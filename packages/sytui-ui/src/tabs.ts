@@ -11,10 +11,10 @@ import {
 import { actionBindings, activeTabIndex, cleanProps } from "./component-utils.ts";
 import { Text } from "./controls.ts";
 import { selectionMarker } from "./selection.ts";
-import type { TabItem, TabsProps } from "./component-types.ts";
+import type { CatalogueComponent, TabItem, TabsProps } from "./component-types.ts";
 
 /** A browser-style tab strip with an active, focusable panel. */
-export const Tabs = (props: TabsProps): UIElement => {
+export const Tabs: CatalogueComponent<TabsProps> = (props: TabsProps): UIElement => {
   const {
     children,
     items,

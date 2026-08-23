@@ -26,7 +26,7 @@ import { Popover } from "./overlays.ts";
 import { FailureState } from "./states.ts";
 import { suffixedId } from "./catalogue/shell-policy.ts";
 import { matchingSelectionSnapshot } from "./controllers.ts";
-import type { ListItem } from "./component-types.ts";
+import type { CatalogueComponent, ListItem } from "./component-types.ts";
 
 const MAX_SELECT_TEXT_LENGTH = 4_096;
 const DEFAULT_LABEL = "select";
@@ -77,7 +77,7 @@ interface SelectModel {
  * list emit portable commands, while ListController supplies the active item
  * snapshot when its item identity matches the current props.
  */
-export const Select = (props: SelectProps): UIElement => {
+export const Select: CatalogueComponent<SelectProps> = (props: SelectProps): UIElement => {
   const {
     children,
     items,
