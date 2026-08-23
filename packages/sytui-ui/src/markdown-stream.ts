@@ -278,6 +278,19 @@ export class MarkdownController {
         this.replaceInput();
         consumedChunks = 0;
         consumedChunkOffset = 0;
+      } else if (
+        this.truncatedValue &&
+        this.sourceLengthValue >= MAX_MARKDOWN_SOURCE_LENGTH &&
+        chunks.length <= candidate.index
+      ) {
+        this.rememberChunkCursor(chunks, chunks.length, 0);
+        return this.snapshot;
+      } else if (this.truncatedValue && this.sourceLengthValue >= MAX_MARKDOWN_SOURCE_LENGTH) {
+        // The boundary validates the retained prefix. Continue from the
+        // previously consumed chunk so each newly discarded suffix is
+        // admitted once rather than replaying the entire discarded tail.
+        consumedChunks = candidate.index;
+        consumedChunkOffset = candidate.offset;
       } else {
         consumedChunks = boundary.index;
         consumedChunkOffset = boundary.offset;
