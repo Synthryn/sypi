@@ -21,6 +21,8 @@ import {
   releaseMarkdown,
   routeObservationReceipt,
 } from "./release-lab-report.mjs";
+import { accessibilityProbeMain } from "./release-lab-accessibility-probe.mjs";
+import { createValidatedRouteEvidence, routeEvidenceError } from "./release-lab-route-support.mjs";
 const ROOT = resolve(import.meta.dirname, "../..");
 export const RELEASE_LAB_CASES_PATH = join(
   ROOT,
@@ -1435,22 +1437,7 @@ function validateRouteEvidence(value, fixtureDigest, testDate, targetsById) {
     if (trusted === undefined || trusted.workerId !== receipt.workerId) {
       throw new Error(`release lab route evidence ${index} attestation key is not trusted`);
     }
-    let signatureValid = false;
-    try {
-      signatureValid = verify(
-        null,
-        Buffer.from(routeAttestationPayload(attestation)),
-        createPublicKey(trusted.publicKey),
-        Buffer.from(signature, "base64url"),
-      );
-    } catch (error) {
-      throw new Error(
-        `release lab route evidence ${index} attestation could not be verified: ${error instanceof Error ? error.message : String(error)}`,
-        { cause: error },
-      );
-    }
-    if (!signatureValid)
-      throw new Error(routeEvidenceError(index, "attestation signature is invalid"));
+    verifyRouteAttestationSignature(attestation, trusted, signature, index);
     const validatedEvidence = createValidatedRouteEvidence(
       targetId,
       platform,
@@ -1466,37 +1453,23 @@ function validateRouteEvidence(value, fixtureDigest, testDate, targetsById) {
   consumeRouteAdmissionMarker(marker, ledger, admission, validated);
   return validated;
 }
-function routeEvidenceError(index, message) {
-  return `release lab route evidence ${index} ${message}`;
-}
-function createValidatedRouteEvidence(
-  targetId,
-  platform,
-  architecture,
-  route,
-  receipt,
-  trust,
-  admission,
-) {
-  return {
-    targetId,
-    platform,
-    architecture,
-    route,
-    status: "available",
-    receipt,
-    verification: {
-      status: "verified",
-      trustDigest: trust.digest,
-      trustAnchorDigest: trust.anchorDigest,
-      trustRootKeyId: trust.rootKeyId,
-      trustRootDigest: trust.rootDigest,
-      trustPath: trust.path,
-      admissionDigest: admission.digest,
-      admissionPath: admission.path,
-      admissionRunId: admission.runId,
-    },
-  };
+function verifyRouteAttestationSignature(attestation, trusted, signature, index) {
+  let signatureValid = false;
+  try {
+    signatureValid = verify(
+      null,
+      Buffer.from(routeAttestationPayload(attestation)),
+      createPublicKey(trusted.publicKey),
+      Buffer.from(signature, "base64url"),
+    );
+  } catch (error) {
+    throw new Error(
+      `release lab route evidence ${index} attestation could not be verified: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
+  if (!signatureValid)
+    throw new Error(routeEvidenceError(index, "attestation signature is invalid"));
 }
 function minimalEnvironment() {
   return {
@@ -1914,52 +1887,6 @@ async function main() {
   );
   if (report.status === "failed") process.exitCode = 1;
   else if (report.status !== "passed") process.exitCode = 2;
-}
-async function accessibilityProbeMain() {
-  const { accessibility, createAccessibilitySnapshot } =
-    await import("../../packages/sytui-core/src/index.ts");
-  const state = { checked: null, disabled: false, expanded: null, selected: false };
-  const snapshot = createAccessibilitySnapshot({
-    sessionGeneration: 7n,
-    revision: 1n,
-    focusedNodeId: 2n,
-    nodes: [
-      {
-        id: 1n,
-        parentId: null,
-        role: "region",
-        name: "workspace",
-        state,
-        text: "workspace",
-      },
-      {
-        id: 2n,
-        parentId: 1n,
-        role: "button",
-        name: "save",
-        value: "ready",
-        state: { ...state, selected: true },
-        actions: ["focus", "activate"],
-      },
-    ],
-  });
-  if (!snapshot.ok) {
-    process.stdout.write(`${JSON.stringify({ ok: false, code: snapshot.error.code })}\n`);
-    return;
-  }
-  const view = accessibility.openView(snapshot.value);
-  if (!view.ok) {
-    process.stdout.write(`${JSON.stringify({ ok: false, code: view.error.code })}\n`);
-    return;
-  }
-  process.stdout.write(
-    `${JSON.stringify({
-      ok: true,
-      focusedNodeId: view.value.focusedNodeId,
-      lines: view.value.lines,
-      semanticHash: view.value.semanticHash,
-    })}\n`,
-  );
 }
 if (
   process.argv[1] !== undefined &&

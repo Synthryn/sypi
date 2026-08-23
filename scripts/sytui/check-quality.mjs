@@ -160,6 +160,16 @@ export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
     maxComplexity: 371,
     nextSplit: "case validation from route admission and execution",
   }),
+  "scripts/sytui/release-lab-accessibility-probe.mjs": Object.freeze({
+    maxLines: 46,
+    maxComplexity: 7,
+    nextSplit: "snapshot construction from accessibility serialization",
+  }),
+  "scripts/sytui/release-lab-route-support.mjs": Object.freeze({
+    maxLines: 33,
+    maxComplexity: 1,
+    nextSplit: "route receipt construction from route error formatting",
+  }),
   "scripts/sytui/release-lab-report.mjs": Object.freeze({
     maxLines: 140,
     maxComplexity: 30,
