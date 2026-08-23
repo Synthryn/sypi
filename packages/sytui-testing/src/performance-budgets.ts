@@ -13,11 +13,14 @@ import {
   metricsJson,
   observeNamedPerformanceMetricSample,
   observedMetricsForSamples,
+  readNamedPerformanceResourceSample,
   resolveNamedPerformanceRequiredMetrics,
   normalizeNamedPerformanceThresholds,
   resolveNamedPerformanceEvidence,
+  sampleNamedPerformanceResources,
   summarizeNamedPerformanceGate,
   type NamedPerformanceMetricObservation,
+  type NamedPerformanceResourceSampler,
   validateNamedPerformanceMetrics,
   stableMetricsJson,
 } from "./performance-budgets-gate.ts";
@@ -173,7 +176,7 @@ export function countIdleFramesFromSchedulerSnapshots(
   validateSnapshotCollection(snapshots, "scheduler", 2);
   let previous: string | null | undefined;
   let idleFrames = 0;
-  for (const snapshot of snapshots) {
+  for (const [index, snapshot] of snapshots.entries()) {
     if (snapshot === null || typeof snapshot !== "object" || Array.isArray(snapshot)) {
       throw new NamedPerformanceFailure(
         "named performance scheduler snapshot must be a plain object",
@@ -185,6 +188,11 @@ export function countIdleFramesFromSchedulerSnapshots(
         "named performance scheduler snapshot has an invalid build id",
       );
     }
+    if (index === 0 && buildId === null) {
+      throw new NamedPerformanceFailure(
+        "named performance scheduler snapshot must include a completed baseline",
+      );
+    }
     if (previous !== undefined && buildId !== null && buildId !== previous) {
       idleFrames += 1;
     }
@@ -193,11 +201,11 @@ export function countIdleFramesFromSchedulerSnapshots(
   return idleFrames;
 }
 
-/** Return the largest queued transaction count observed by a writer probe. */
+/** Return the largest queued count after a writer baseline and follow-up. */
 export function peakQueueFromWriterSnapshots(
   snapshots: readonly NamedPerformanceWriterSnapshot[],
 ): number {
-  validateSnapshotCollection(snapshots, "writer", 1);
+  validateSnapshotCollection(snapshots, "writer", 2);
   let queuePeak = 0;
   for (const snapshot of snapshots) {
     if (snapshot === null || typeof snapshot !== "object" || Array.isArray(snapshot)) {
@@ -254,6 +262,11 @@ export interface NamedPerformanceOptions {
   readonly nowMicros?: () => number;
   /** Process CPU/RSS are sampled for diagnostics and dedicated gates. */
   readonly sampleResources?: boolean;
+  /**
+   * Diagnostic-only resource observations for hermetic callers. Dedicated
+   * timing gates always require the owning process sampler.
+   */
+  readonly resourceSampler?: NamedPerformanceResourceSampler;
   /** Required matrix for a release-style gate; diagnostics may select a subset. */
   readonly requiredWorkloads?: readonly NamedPerformanceWorkload[];
   /** Metrics that every required workload must measure; missing values fail closed. */
@@ -311,7 +324,7 @@ export interface NamedPerformanceReport {
   readonly timing: Readonly<{
     readonly status: "blocked" | "diagnostic" | "enforced";
     readonly source: "dedicated-monotonic-clock" | "performance.now" | "injected-monotonic-clock";
-    readonly resources: "process" | "disabled";
+    readonly resources: "process" | "injected" | "disabled";
   }>;
   readonly correctnessHash: string;
   readonly measurements: readonly NamedPerformanceMeasurement[];
@@ -355,6 +368,9 @@ export async function runNamedPerformanceBenchmarks(
   );
   const warmup = boundedCount(options.warmup ?? 1, "warmup", 0, 5);
   const resourceSampling = options.sampleResources ?? true;
+  if (options.resourceSampler !== undefined && !resourceSampling) {
+    throw new NamedPerformanceFailure("resource sampler requires resource sampling");
+  }
   const thresholds = normalizeNamedPerformanceThresholds(
     options.thresholds,
     NAMED_PERFORMANCE_THRESHOLDS,
@@ -372,6 +388,7 @@ export async function runNamedPerformanceBenchmarks(
         runner,
         clock,
         resourceSampling,
+        options.resourceSampler,
         requiredMetricsByWorkload[workloadId] ?? [],
         thresholds[workloadId] ?? NAMED_PERFORMANCE_THRESHOLDS[workloadId],
       ),
@@ -420,7 +437,11 @@ export async function runNamedPerformanceBenchmarks(
     revision: "0.1" as const,
     thresholdsEnforced: gateReady,
     timing: Object.freeze({
-      resources: resourceSampling ? ("process" as const) : ("disabled" as const),
+      resources: resourceSampling
+        ? options.resourceSampler === undefined
+          ? ("process" as const)
+          : ("injected" as const)
+        : ("disabled" as const),
       source: gateReady ? "dedicated-monotonic-clock" : source,
       status: gateReady
         ? ("enforced" as const)
@@ -450,6 +471,7 @@ async function measureWorkload(
   runner: NamedPerformanceRunner,
   nowMicros: PerformanceClock,
   sampleResources: boolean,
+  resourceSampler: NamedPerformanceResourceSampler | undefined,
   requiredMetrics: readonly NamedPerformanceMetricName[],
   threshold: NamedPerformanceThreshold,
 ): Promise<NamedPerformanceMeasurement> {
@@ -470,9 +492,11 @@ async function measureWorkload(
   let metrics: NamedPerformanceMetrics | undefined;
   let stableMetricsHash: string | undefined;
   let variant = "default";
+  const readResources = resourceSampler ?? sampleNamedPerformanceResources;
   for (let index = 0; index < samples; index += 1) {
-    const beforeCpu = sampleResources ? process.cpuUsage() : undefined;
-    const beforeRss = sampleResources ? sampleProcessRss(workloadId) : null;
+    const beforeResources = sampleResources
+      ? readNamedPerformanceResourceSample(workloadId, readResources)
+      : null;
     const started = nowMicros();
     const execution = await runWorkload(workloadId, runner, nowMicros);
     const elapsed = nowMicros() - started;
@@ -495,21 +519,21 @@ async function measureWorkload(
       throw new NamedPerformanceFailure(`${workloadId} changed metrics across samples`);
     }
     if (sampleResources) {
-      const afterCpu = beforeCpu === undefined ? null : process.cpuUsage(beforeCpu);
-      if (afterCpu !== null) {
-        const sampleCpu = afterCpu.user + afterCpu.system;
-        if (!Number.isSafeInteger(sampleCpu) || sampleCpu < 0) {
-          throw new NamedPerformanceFailure(`${workloadId} returned an invalid CPU sample`);
-        }
-        const totalCpu = (cpuMicros ?? 0) + sampleCpu;
-        if (!Number.isSafeInteger(totalCpu)) {
-          throw new NamedPerformanceFailure(`${workloadId} returned an invalid CPU total`);
-        }
-        cpuMicros = totalCpu;
-        cpuSamplesMicros.push(sampleCpu);
+      const afterResources = readNamedPerformanceResourceSample(workloadId, readResources);
+      if (beforeResources === null) {
+        throw new NamedPerformanceFailure(`${workloadId} has no resource baseline`);
       }
-      const afterRss = sampleProcessRss(workloadId);
-      rssBytes = Math.max(rssBytes ?? 0, beforeRss ?? 0, afterRss);
+      const sampleCpu = afterResources.cpuMicros - beforeResources.cpuMicros;
+      if (!Number.isSafeInteger(sampleCpu) || sampleCpu < 0) {
+        throw new NamedPerformanceFailure(`${workloadId} returned an invalid CPU sample`);
+      }
+      const totalCpu = (cpuMicros ?? 0) + sampleCpu;
+      if (!Number.isSafeInteger(totalCpu)) {
+        throw new NamedPerformanceFailure(`${workloadId} returned an invalid CPU total`);
+      }
+      cpuMicros = totalCpu;
+      cpuSamplesMicros.push(sampleCpu);
+      rssBytes = Math.max(rssBytes ?? 0, beforeResources.rssBytes, afterResources.rssBytes);
     }
   }
   if (metrics === undefined) throw new NamedPerformanceFailure(`${workloadId} had no samples`);
@@ -552,14 +576,6 @@ async function measureWorkload(
     variant,
     workloadId,
   });
-}
-
-function sampleProcessRss(workloadId: NamedPerformanceWorkload): number {
-  const rssBytes = process.memoryUsage().rss;
-  if (!Number.isSafeInteger(rssBytes) || rssBytes <= 0) {
-    throw new NamedPerformanceFailure(`${workloadId} returned an invalid RSS sample`);
-  }
-  return rssBytes;
 }
 
 async function runWorkload(

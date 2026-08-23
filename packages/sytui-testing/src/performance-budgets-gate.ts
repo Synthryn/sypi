@@ -99,6 +99,55 @@ export class NamedPerformanceFailure extends Error {
   }
 }
 
+export interface NamedPerformanceResourceSnapshot {
+  readonly cpuMicros: number;
+  readonly rssBytes: number;
+}
+
+export type NamedPerformanceResourceSampler = (
+  workloadId: NamedPerformanceWorkload,
+) => NamedPerformanceResourceSnapshot;
+
+export function sampleNamedPerformanceResources(
+  workloadId: NamedPerformanceWorkload,
+): NamedPerformanceResourceSnapshot {
+  const usage = process.cpuUsage();
+  const cpuMicros = usage.user + usage.system;
+  const rssBytes = process.memoryUsage().rss;
+  if (!Number.isSafeInteger(cpuMicros) || cpuMicros < 0) {
+    throw new NamedPerformanceFailure(`${workloadId} returned an invalid CPU sample`);
+  }
+  if (!Number.isSafeInteger(rssBytes) || rssBytes <= 0) {
+    throw new NamedPerformanceFailure(`${workloadId} returned an invalid RSS sample`);
+  }
+  return { cpuMicros, rssBytes };
+}
+
+export function readNamedPerformanceResourceSample(
+  workloadId: NamedPerformanceWorkload,
+  sampler: NamedPerformanceResourceSampler,
+): NamedPerformanceResourceSnapshot {
+  try {
+    const sample = sampler(workloadId);
+    if (sample === null || typeof sample !== "object" || Array.isArray(sample)) {
+      throw new NamedPerformanceFailure(`${workloadId} returned an invalid resource sample`);
+    }
+    if (
+      !Number.isSafeInteger(sample.cpuMicros) ||
+      sample.cpuMicros < 0 ||
+      !Number.isSafeInteger(sample.rssBytes) ||
+      sample.rssBytes <= 0
+    ) {
+      throw new NamedPerformanceFailure(`${workloadId} returned an invalid resource sample`);
+    }
+    return sample;
+  } catch (cause: unknown) {
+    if (cause instanceof NamedPerformanceFailure) throw cause;
+    const detail = cause instanceof Error ? cause.message : "unknown resource sample failure";
+    throw new NamedPerformanceFailure(`${workloadId} resource sampling failed: ${detail}`);
+  }
+}
+
 export function hasMeasuredNamedPerformanceMetric(
   metrics: NamedPerformanceMetrics,
   metric: NamedPerformanceMetricName,
@@ -604,6 +653,9 @@ export function namedPerformanceGateBlockReason(
   }
   if (options.nowMicros !== undefined)
     return "injected clocks cannot produce dedicated timing evidence";
+  if (options.resourceSampler !== undefined) {
+    return "injected resource samples cannot produce dedicated timing evidence";
+  }
   if (!sampleResources) return "process resource sampling is required for a dedicated gate";
   if (samples < MIN_TIMING_SAMPLES) {
     return `dedicated gates require at least ${MIN_TIMING_SAMPLES} timing samples`;

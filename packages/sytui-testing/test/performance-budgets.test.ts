@@ -34,6 +34,7 @@ import {
   MAX_NAMED_PERFORMANCE_METRIC,
   namedPerformanceArtifactHash,
   observeNamedPerformanceMetricSample,
+  type NamedPerformanceResourceSnapshot,
   resolveNamedPerformanceRequiredMetrics,
 } from "../src/performance-budgets-gate.ts";
 import { runIdle } from "../src/performance-budgets-workloads.ts";
@@ -145,6 +146,18 @@ function sequenceRunner(
     index += 1;
     if (execution === undefined) throw new Error("sequence runner was sampled too many times");
     return execution;
+  };
+}
+
+function sequenceResourceSampler(
+  snapshots: readonly NamedPerformanceResourceSnapshot[],
+): (workloadId: string) => NamedPerformanceResourceSnapshot {
+  let index = 0;
+  return (): NamedPerformanceResourceSnapshot => {
+    const snapshot = snapshots[index];
+    index += 1;
+    if (snapshot === undefined) throw new Error("resource sampler was sampled too many times");
+    return snapshot;
   };
 }
 
@@ -409,7 +422,7 @@ describe("named TypeScript performance measurements", () => {
 
   it("counts stray idle work from scheduler build snapshots", async () => {
     const schedulerSnapshots = [
-      { lastCompletedBuildId: null },
+      { lastCompletedBuildId: "build-0" },
       { lastCompletedBuildId: "build-1" },
       { lastCompletedBuildId: "build-1" },
       { lastCompletedBuildId: "build-2" },
@@ -543,7 +556,7 @@ describe("named TypeScript performance measurements", () => {
     expect(() => countIdleFramesFromSchedulerSnapshots([])).toThrow(
       "scheduler snapshots need 2 through",
     );
-    expect(() => peakQueueFromWriterSnapshots([])).toThrow("writer snapshots need 1 through");
+    expect(() => peakQueueFromWriterSnapshots([])).toThrow("writer snapshots need 2 through");
   });
 
   it("requires a scheduler baseline before reporting an idle-frame count", () => {
@@ -556,6 +569,15 @@ describe("named TypeScript performance measurements", () => {
         { lastCompletedBuildId: "build-1" },
       ]),
     ).toThrow("scheduler snapshot has an invalid build id");
+    expect(() =>
+      countIdleFramesFromSchedulerSnapshots([
+        { lastCompletedBuildId: null },
+        { lastCompletedBuildId: "build-1" },
+      ]),
+    ).toThrow("scheduler snapshot must include a completed baseline");
+    expect(() => peakQueueFromWriterSnapshots([{ queuedTransactions: 0 }])).toThrow(
+      "writer snapshots need 2 through",
+    );
   });
 
   it("clears a metric after an injected sample omits its observation", () => {
@@ -804,6 +826,66 @@ describe("named TypeScript performance measurements", () => {
     expect(report.timing.resources).toBe("process");
     expect(measurement?.cpuMicros).toBeGreaterThanOrEqual(0);
     expect(measurement?.rssBytes).toBeGreaterThan(0);
+  });
+
+  it("uses injected resource observations without claiming process evidence", async () => {
+    const report = await runNamedPerformanceBenchmarks({
+      nowMicros: stepClock(),
+      resourceSampler: sequenceResourceSampler([
+        { cpuMicros: 100, rssBytes: 1_000 },
+        { cpuMicros: 105, rssBytes: 1_100 },
+        { cpuMicros: 105, rssBytes: 1_100 },
+        { cpuMicros: 112, rssBytes: 1_300 },
+      ]),
+      samples: 2,
+      warmup: 0,
+      workloads: ["idle"],
+    });
+    const measurement = report.measurements[0];
+
+    expect(report.timing).toMatchObject({
+      resources: "injected",
+      source: "injected-monotonic-clock",
+      status: "diagnostic",
+    });
+    expect(measurement).toMatchObject({
+      cpuMicros: 12,
+      cpuP95Micros: 7,
+      cpuSamplesMicros: [5, 7],
+      rssBytes: 1_300,
+    });
+    expect(report.gate.outcome).toBe("blocked");
+  });
+
+  it("rejects invalid or incomplete injected resource observations", async () => {
+    await expect(
+      runNamedPerformanceBenchmarks({
+        resourceSampler: () => ({ cpuMicros: 1, rssBytes: 0 }),
+        samples: 1,
+        warmup: 0,
+        workloads: ["idle"],
+      }),
+    ).rejects.toThrow("idle returned an invalid resource sample");
+    await expect(
+      runNamedPerformanceBenchmarks({
+        resourceSampler: sequenceResourceSampler([
+          { cpuMicros: 10, rssBytes: 1_000 },
+          { cpuMicros: 9, rssBytes: 1_000 },
+        ]),
+        samples: 1,
+        warmup: 0,
+        workloads: ["idle"],
+      }),
+    ).rejects.toThrow("idle returned an invalid CPU sample");
+    await expect(
+      runNamedPerformanceBenchmarks({
+        resourceSampler: () => ({ cpuMicros: 1, rssBytes: 1 }),
+        sampleResources: false,
+        samples: 1,
+        warmup: 0,
+        workloads: ["idle"],
+      }),
+    ).rejects.toThrow("resource sampler requires resource sampling");
   });
 
   it("rejects an invalid process RSS sample instead of reporting a zero budget", async () => {
