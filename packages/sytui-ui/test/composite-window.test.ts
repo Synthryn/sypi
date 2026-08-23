@@ -7,12 +7,12 @@ const VIEWPORTS = [20, 40, 80, 120] as const;
 const ITEM_COUNT = 40;
 const WINDOW_SIZE = 4;
 
-function renderAt(element: UIElement, columns: number): RenderedElement {
+function renderAt(element: UIElement, columns: number, rows = 8): RenderedElement {
   const result = renderElement(element, {
     sessionGeneration: 1n,
     revision: 1n,
     baseRevision: null,
-    viewport: { columns, rows: 8 },
+    viewport: { columns, rows },
   });
   if (!result.ok) throw new Error(result.error.code);
   return result.value;
@@ -25,6 +25,15 @@ function activeNode(
   return rendered.scene.nodes.find(
     (node) => node.semantics?.role === role && node.style.interaction.focusable,
   );
+}
+
+function requiredActiveNode(
+  rendered: RenderedElement,
+  role: "listitem" | "row" | "treeitem",
+): RenderedElement["scene"]["nodes"][number] {
+  const active = activeNode(rendered, role);
+  if (active === undefined) throw new Error(`missing active ${role}`);
+  return active;
 }
 
 function assertActivePlacement(
@@ -42,6 +51,7 @@ function assertActivePlacement(
   );
   expect(placement?.visible).toBe(true);
   expect(placement?.clippedRect).not.toBeNull();
+  expect(rendered.interaction.focusOrder).toEqual([BigInt(active.id)]);
 }
 
 function assertPointerSelection(
@@ -98,6 +108,11 @@ describe("@sytui/ui bounded composite windows", () => {
     const tableRows = rendered.scene.nodes.filter(isTableRow);
     expect(tableRows).toHaveLength(WINDOW_SIZE);
     expect(tableRows.some((node) => node.semantics?.name === "row row-39")).toBe(true);
+    for (const row of tableRows) {
+      expect(row.children).toHaveLength(1);
+      const cellId = row.children[0];
+      expect(rendered.scene.nodes.find((node) => node.id === cellId)?.semantics?.role).toBe("cell");
+    }
     assertActivePlacement(rendered, "row");
     assertPointerSelection(rendered, "row");
   });
@@ -116,5 +131,71 @@ describe("@sytui/ui bounded composite windows", () => {
     expect(treeItems.some((node) => node.semantics?.name === "Node 39")).toBe(true);
     assertActivePlacement(rendered, "treeitem");
     assertPointerSelection(rendered, "treeitem");
+  });
+
+  it("caps large list and table windows before scene admission", () => {
+    const items = Array.from({ length: 2_048 }, (_, index) => ({
+      id: `item-${String(index)}`,
+      label: `Item ${String(index)}`,
+    }));
+    const list = renderAt(
+      List({ items, selectedId: "item-2047", maxVisibleItems: 2_048 }),
+      80,
+      512,
+    );
+    const listItems = list.scene.nodes.filter((node) => node.semantics?.role === "listitem");
+    expect(listItems).toHaveLength(512);
+    const activeListItem = requiredActiveNode(list, "listitem");
+    expect(activeListItem.semantics?.name).toBe("Item 2047");
+    expect(list.interaction.focusOrder).toEqual([BigInt(activeListItem.id)]);
+
+    const rows = Array.from({ length: 2_048 }, (_, index) => ({
+      id: `row-${String(index)}`,
+      cells: [`Job ${String(index)}`],
+    }));
+    const table = renderAt(
+      Table({
+        columns: [{ id: "job", label: "job" }],
+        rows,
+        selectedId: "row-2047",
+        maxVisibleItems: 2_048,
+        viewportColumns: 80,
+      }),
+      80,
+      513,
+    );
+    const tableRows = table.scene.nodes.filter(isTableRow);
+    expect(tableRows).toHaveLength(512);
+    const activeTableRow = requiredActiveNode(table, "row");
+    expect(activeTableRow.semantics?.name).toBe("row row-2047");
+    expect(table.interaction.focusOrder).toEqual([BigInt(activeTableRow.id)]);
+  });
+
+  it("keeps wide table rows bounded when each row has many cells", () => {
+    const columns = Array.from({ length: 8 }, (_, index) => ({
+      id: `field-${String(index)}`,
+      label: `field ${String(index)}`,
+    }));
+    const rows = Array.from({ length: 512 }, (_, index) => ({
+      id: `row-${String(index)}`,
+      cells: columns.map((column) => `${column.id}-${String(index)}`),
+    }));
+    const rendered = renderAt(
+      Table({
+        columns,
+        rows,
+        selectedId: "row-511",
+        maxVisibleItems: rows.length,
+        viewportColumns: 80,
+      }),
+      80,
+      372,
+    );
+    const tableRows = rendered.scene.nodes.filter(isTableRow);
+    expect(tableRows.length).toBeLessThanOrEqual(371);
+    const activeTableRow = requiredActiveNode(rendered, "row");
+    expect(activeTableRow.semantics?.name).toBe("row row-511");
+    expect(rendered.interaction.focusOrder).toEqual([BigInt(activeTableRow.id)]);
+    expect(rendered.scene.nodes.length).toBeLessThanOrEqual(4_096);
   });
 });

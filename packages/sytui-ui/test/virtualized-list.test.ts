@@ -556,14 +556,16 @@ describe("VirtualizedList", () => {
   });
 
   it("fails closed before materializing an oversized viewport", () => {
+    const calls = { key: 0, item: 0 };
     const surface = VirtualizedList({
-      ...options(source(10_000, { key: 0, item: 0 })),
+      ...options(source(10_000, calls)),
       viewport: { columns: 80, rows: 513 },
     });
 
     expect(surface.props).toMatchObject({
       semantics: { role: "status", value: "unable to render virtualized list" },
     });
+    expect(calls).toEqual({ key: 0, item: 0 });
   });
 
   it("does not materialize source records when a row renderer fails", () => {

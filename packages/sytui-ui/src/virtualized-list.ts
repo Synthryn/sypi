@@ -111,6 +111,7 @@ class VirtualizedListModelImpl<Item> implements VirtualizedListModel<Item> {
   readonly #options: VirtualizedListOptions<Item>;
 
   constructor(options: VirtualizedListOptions<Item>) {
+    validateRenderCapacity(options.source.count, options.viewport.rows, options.rowHeight);
     this.#options = options;
     this.list = new VirtualList({
       source: options.source,
@@ -404,6 +405,20 @@ function defaultController(
 
 function logicalViewportRows<Item>(list: VirtualList<Item>): number {
   return Math.max(1, Math.ceil(list.viewport.rows / list.rowHeight));
+}
+
+function validateRenderCapacity(
+  sourceCount: number,
+  viewportRows: number,
+  rowHeight: number | undefined,
+): void {
+  if (!Number.isSafeInteger(sourceCount) || sourceCount < 1) return;
+  const height = rowHeight ?? 1;
+  if (!Number.isSafeInteger(viewportRows) || !Number.isSafeInteger(height) || height < 1) return;
+  const visibleRows = Math.min(sourceCount, Math.max(1, Math.ceil(viewportRows / height)));
+  if (visibleRows > MAX_RENDERED_ROWS) {
+    throw new Error("virtualized viewport exceeds the bounded materialization limit");
+  }
 }
 
 function dispatchScrollDelta(input: ControllerInput): number | undefined {
