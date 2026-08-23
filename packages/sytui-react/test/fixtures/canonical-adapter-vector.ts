@@ -322,6 +322,12 @@ export const canonicalVector = {
         background: "default",
         attributes: [],
       },
+      {
+        id: "2",
+        foreground: "default",
+        background: "blue",
+        attributes: [],
+      },
     ],
     links: [],
     spans: [
@@ -812,7 +818,7 @@ export const canonicalVector = {
         linkId: null,
       },
     ],
-    frameHash: "c957e8f55579e6ba66efdf8386197442c8cbd07891f26ecf0c9cada0afe124d3",
+    frameHash: "5eae4dcf60be55eb6702bf418faf1aa37a9758f3fd150ec6fee42828ef71c1e9",
   },
   interaction: {
     bindings: [
