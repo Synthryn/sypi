@@ -14,14 +14,16 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+  assertPackedExportTargets,
+  publicExportSubpaths,
+} from "../../../scripts/sytui/pack-smoke-support.mjs";
+import {
   addPackedExternalPackage,
   assertInstalledRuntimeGraph,
-  assertPackedExportTargets,
   launchLocalRegistry,
-  publicExportSubpaths,
   startLocalRegistry,
   tarballDigests,
-} from "../../../scripts/sytui/pack-smoke-support.mjs";
+} from "../../../scripts/sytui/pack-registry.mjs";
 
 const NPM_COMMAND = process.platform === "win32" ? "npm.cmd" : "npm";
 const TAR_COMMAND = process.platform === "win32" ? "tar.exe" : "tar";

@@ -83,6 +83,11 @@ export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
     maxComplexity: 46,
     nextSplit: "package packing from temporary consumer verification",
   }),
+  "scripts/sytui/pack-registry.mjs": Object.freeze({
+    maxLines: 276,
+    maxComplexity: 42,
+    nextSplit: "registry transport from package graph verification",
+  }),
   "scripts/sytui/pack-smoke-support.mjs": Object.freeze({
     maxLines: 348,
     maxComplexity: 85,

@@ -12,18 +12,20 @@ import {
   assertPackedExportTargets,
   assertPackedEntryMetadata,
   assertRuntimeDependencyGraph,
-  addPackedExternalPackage,
-  assertInstalledRuntimeGraph,
-  launchLocalRegistry,
   packageBuildOrder,
   packageEntries,
   packageRuntimeClosure,
   publicExportSubpaths,
   readPackedMetadata,
   readPackedArchiveEntries,
+} from "./pack-smoke-support.mjs";
+import {
+  addPackedExternalPackage,
+  assertInstalledRuntimeGraph,
+  launchLocalRegistry,
   startLocalRegistry,
   tarballDigests,
-} from "./pack-smoke-support.mjs";
+} from "./pack-registry.mjs";
 
 const NPM_COMMAND = process.platform === "win32" ? "npm.cmd" : "npm";
 const TYPESCRIPT_CLI = resolve(import.meta.dirname, "../../node_modules/typescript/bin/tsc");
@@ -38,14 +40,16 @@ export {
   assertPackedEntryMetadata,
   assertPackedExportTargets,
   assertRuntimeDependencyGraph,
-  assertInstalledRuntimeGraph,
-  assertTarballDigests,
   packageBuildOrder,
   packageRuntimeClosure,
   publicExportSubpaths,
   publicExportTargets,
-  tarballDigests,
 } from "./pack-smoke-support.mjs";
+export {
+  assertInstalledRuntimeGraph,
+  assertTarballDigests,
+  tarballDigests,
+} from "./pack-registry.mjs";
 
 function createTemporaryDirectory() {
   const candidates =
