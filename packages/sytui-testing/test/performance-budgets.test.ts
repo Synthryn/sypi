@@ -33,6 +33,7 @@ import {
   hashNamedPerformanceInputs,
   namedPerformanceArtifactHash,
 } from "../src/performance-budgets-gate.ts";
+import { runIdle } from "../src/performance-budgets-workloads.ts";
 
 const REPOSITORY_ROOT = resolve(import.meta.dirname, "../../..");
 const NAMED_PERFORMANCE_SOURCE_ROOTS = [
@@ -297,8 +298,9 @@ describe("named TypeScript performance measurements", () => {
       expect(measurement.p99Micros).toBeGreaterThanOrEqual(measurement.p95Micros);
       expect(measurement.maxMicros).toBeGreaterThanOrEqual(measurement.p99Micros);
       expect(measurement.thresholdOutcome).toBe("not-measured");
-      expect(measurement.cpuMicros).toBe(0);
-      expect(measurement.rssBytes).toBe(0);
+      expect(measurement.cpuP95Micros).toBeNull();
+      expect(measurement.cpuMicros).toBeNull();
+      expect(measurement.rssBytes).toBeNull();
     }
   }, 30_000);
 
@@ -338,6 +340,7 @@ describe("named TypeScript performance measurements", () => {
       queuePeak: null,
       variant: "retained-scheduler-idle-window",
     });
+    expect(idle?.metrics.bytes).toBeGreaterThan(0);
     expect(idle?.metrics.operations).toBeGreaterThan(0);
     expect(idle?.correctnessHash).toMatch(/^[a-f0-9]{64}$/u);
     expect(parser?.queuePeak).toBeTypeOf("number");
@@ -345,6 +348,23 @@ describe("named TypeScript performance measurements", () => {
     expect(writer?.metrics.queuePeak).toBe(writer?.queuePeak);
     expect(writer?.metrics.queuePeak).not.toBe(2);
   }, 30_000);
+
+  it("derives idle correctness from a committed frame and unchanged epoch", () => {
+    const execution = runIdle(stepClock());
+
+    expect(execution.correctness).toMatchObject({
+      buildId: "1",
+      finalBuildId: "1",
+      idleFrames: 0,
+      invalidation: false,
+      invalidationEpoch: "1",
+    });
+    expect(execution.metrics).toMatchObject({
+      idleFrames: 0,
+      operations: 8,
+    });
+    expect(execution.metrics.bytes).toBeGreaterThan(0);
+  });
 
   it("counts stray idle work from scheduler build snapshots", async () => {
     const schedulerSnapshots = [
@@ -407,6 +427,13 @@ describe("named TypeScript performance measurements", () => {
       queuePeak: 3,
     });
     expect(mutated.gate.outcome).toBe("blocked");
+  });
+
+  it("rejects empty injected observations instead of manufacturing required metrics", () => {
+    expect(() => countIdleFramesFromSchedulerSnapshots([])).toThrow(
+      "scheduler snapshots need one through",
+    );
+    expect(() => peakQueueFromWriterSnapshots([])).toThrow("writer snapshots need one through");
   });
 
   it("does not treat unequal default-clock timings as correctness changes", async () => {

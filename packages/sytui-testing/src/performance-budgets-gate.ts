@@ -108,6 +108,9 @@ export function validateNamedPerformanceMetrics(metrics: NamedPerformanceMetrics
   if (!Number.isSafeInteger(metrics.operations) || metrics.operations < 0) {
     throw new Error("runner returned an invalid operations");
   }
+  if (metrics.operations === 0) {
+    throw new Error("runner returned no operations");
+  }
   if (!Number.isSafeInteger(metrics.bytes) || metrics.bytes < 0) {
     throw new Error("runner returned an invalid bytes");
   }

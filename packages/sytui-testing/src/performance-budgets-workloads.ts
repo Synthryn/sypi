@@ -5,6 +5,7 @@ import {
   type WriterSink,
 } from "@sytui/host-node";
 import { createRetainedHost } from "@sytui/core";
+import { SYTUI_CORE_REVISION, type SceneSnapshot } from "@sytui/spec";
 
 import { type NamedPerformanceExecution, type PerformanceClock } from "./performance-budgets.ts";
 
@@ -12,11 +13,67 @@ const PARSER_FLOOD_BYTES = 16_384;
 const PARSER_FEED_BYTES = 1_024;
 const WRITER_BYTES = 1_024;
 const IDLE_TICKS_PER_INTERVAL = 8;
+const PARTIAL_WRITE_BYTES = 17;
+const SECOND_WRITER_TRANSACTION_BYTES = 128;
+
+const IDLE_SCENE: SceneSnapshot = Object.freeze({
+  baseRevision: null,
+  nodes: Object.freeze([
+    Object.freeze({
+      bindings: Object.freeze([]),
+      children: Object.freeze([]),
+      id: "1",
+      kind: "Text",
+      portalTarget: null,
+      props: Object.freeze({ kind: "text", selectable: false, text: "idle probe" }),
+      semantics: null,
+      style: Object.freeze({
+        interaction: Object.freeze({ disabled: false, focusable: false, pointerEvents: "auto" }),
+        layout: Object.freeze({
+          direction: "column",
+          gap: 0,
+          height: Object.freeze({ kind: "auto" }),
+          overflow: "visible",
+          padding: 0,
+          width: Object.freeze({ kind: "auto" }),
+        }),
+        paint: Object.freeze({
+          background: "default",
+          emphasis: Object.freeze([]),
+          foreground: "default",
+        }),
+      }),
+    }),
+  ]),
+  revision: "1",
+  roots: Object.freeze([{ nodeId: "1", surfaceId: "1" }]),
+  sessionGeneration: "1",
+  spec: Object.freeze({ contractId: "sytui.core", revision: SYTUI_CORE_REVISION }),
+  surfaces: Object.freeze([
+    Object.freeze({
+      columns: 20,
+      id: "1",
+      kind: "fullscreen",
+      ownership: "entire-viewport",
+      rows: 4,
+    }),
+  ]),
+});
 
 export function runIdle(nowMicros: PerformanceClock): NamedPerformanceExecution {
   const scheduler = createRetainedHost(1n, { viewport: { columns: 20, rows: 4 } });
   const opened = scheduler.open();
   if (!opened.ok) throw new Error(`idle scheduler open returned ${opened.error.code}`);
+  const admission = scheduler.admitScene(IDLE_SCENE);
+  if (!admission.ok) throw new Error(`idle scheduler admission returned ${admission.error.code}`);
+  const committed = scheduler.reduceNext();
+  if (!committed.ok) throw new Error(`idle scheduler commit returned ${committed.error.code}`);
+  const build = scheduler.beginFrameBuild();
+  if (!build.ok) throw new Error(`idle scheduler build returned ${build.error.code}`);
+  const completed = scheduler.completeFrameBuild(build.value.build.buildId);
+  if (!completed.ok) throw new Error(`idle scheduler completion returned ${completed.error.code}`);
+  const idleEpoch = scheduler.state.invalidationEpoch;
+  const idleBuildId = scheduler.state.scheduler.lastCompletedBuildId;
   const started = nowMicros();
   let idleTicks = 0;
   let idleFrames = 0;
@@ -39,12 +96,18 @@ export function runIdle(nowMicros: PerformanceClock): NamedPerformanceExecution 
   if (!Number.isFinite(started) || !Number.isFinite(finished) || finished < started) {
     throw new Error("idle scheduler returned a non-monotonic measurement interval");
   }
+  const sceneBytes = new TextEncoder().encode(admission.value.scene.canonicalJson).byteLength;
+  const finalEpoch = scheduler.state.invalidationEpoch;
+  const finalBuildId = scheduler.state.scheduler.lastCompletedBuildId;
   return {
     correctness: {
+      buildId: idleBuildId,
       idleFrames,
-      invalidation: false,
+      invalidation: idleEpoch !== finalEpoch,
+      invalidationEpoch: finalEpoch,
+      finalBuildId,
     },
-    metrics: { bytes: 0, idleFrames, operations: idleTicks },
+    metrics: { bytes: sceneBytes, idleFrames, operations: idleTicks },
     variant: "retained-scheduler-idle-window",
   };
 }
@@ -136,7 +199,7 @@ export async function runPartialWriter(): Promise<NamedPerformanceExecution> {
       writes += 1;
       const remaining = bytes.byteLength - offset;
       return {
-        acceptedBytes: Math.min(writes === 1 ? 17 : remaining, remaining),
+        acceptedBytes: Math.min(writes === 1 ? PARTIAL_WRITE_BYTES : remaining, remaining),
         status: "accepted",
       };
     },
@@ -147,6 +210,10 @@ export async function runPartialWriter(): Promise<NamedPerformanceExecution> {
     maxQueuedTransactions: 4,
   });
   const bytes = Uint8Array.from({ length: WRITER_BYTES }, (_, index) => index % 251);
+  const transactions = [
+    { bytes, transactionId: "partial-1" },
+    { bytes: bytes.slice(0, SECOND_WRITER_TRANSACTION_BYTES), transactionId: "partial-2" },
+  ] as const;
   const queueSnapshots: number[] = [];
   let queuePeak = 0;
   const sampleQueue = (): void => {
@@ -155,11 +222,9 @@ export async function runPartialWriter(): Promise<NamedPerformanceExecution> {
     queuePeak = Math.max(queuePeak, snapshot.queuedTransactions);
   };
   sampleQueue();
-  const first = writer.submit({ transactionId: "partial-1", bytes });
+  const submissions = transactions.map((transaction) => writer.submit(transaction));
   sampleQueue();
-  const second = writer.submit({ transactionId: "partial-2", bytes: bytes.slice(0, 128) });
-  sampleQueue();
-  const receipts = await Promise.all([first, second]);
+  const receipts = await Promise.all(submissions);
   sampleQueue();
   const snapshot = await writer.flush();
   sampleQueue();
@@ -167,6 +232,14 @@ export async function runPartialWriter(): Promise<NamedPerformanceExecution> {
   sampleQueue();
   if (receipts.some((receipt) => receipt.outcome !== "completed")) {
     throw new Error("partial writer did not complete both transactions");
+  }
+  const expectedBytes = transactions.reduce(
+    (total, transaction) => total + transaction.bytes.length,
+    0,
+  );
+  const acceptedBytes = receipts.reduce((total, receipt) => total + receipt.acceptedByteOffset, 0);
+  if (acceptedBytes !== expectedBytes) {
+    throw new Error("partial writer completed with an incomplete byte receipt");
   }
   return {
     correctness: {
@@ -177,9 +250,9 @@ export async function runPartialWriter(): Promise<NamedPerformanceExecution> {
       queueSnapshots,
     },
     metrics: {
-      acceptedBytes: bytes.byteLength + 128,
-      bytes: bytes.byteLength + 128,
-      operations: 2,
+      acceptedBytes,
+      bytes: expectedBytes,
+      operations: transactions.length,
       queuePeak,
       writerCalls: writes,
     },

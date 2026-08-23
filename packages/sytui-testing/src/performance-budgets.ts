@@ -166,7 +166,12 @@ export function countIdleFramesFromSchedulerSnapshots(
   let previous: string | null | undefined;
   let idleFrames = 0;
   for (const snapshot of snapshots) {
-    const buildId = snapshot?.lastCompletedBuildId;
+    if (snapshot === null || typeof snapshot !== "object" || Array.isArray(snapshot)) {
+      throw new NamedPerformanceFailure(
+        "named performance scheduler snapshot must be a plain object",
+      );
+    }
+    const buildId = snapshot.lastCompletedBuildId;
     if (buildId !== null && typeof buildId !== "string") {
       throw new NamedPerformanceFailure(
         "named performance scheduler snapshot has an invalid build id",
@@ -187,7 +192,10 @@ export function peakQueueFromWriterSnapshots(
   validateSnapshotCollection(snapshots, "writer");
   let queuePeak = 0;
   for (const snapshot of snapshots) {
-    const queuedTransactions = snapshot?.queuedTransactions;
+    if (snapshot === null || typeof snapshot !== "object" || Array.isArray(snapshot)) {
+      throw new NamedPerformanceFailure("named performance writer snapshot must be a plain object");
+    }
+    const queuedTransactions = snapshot.queuedTransactions;
     if (!Number.isSafeInteger(queuedTransactions) || queuedTransactions < 0) {
       throw new NamedPerformanceFailure(
         "named performance writer snapshot has an invalid queue depth",
@@ -202,9 +210,13 @@ function validateSnapshotCollection(
   snapshots: readonly unknown[],
   source: "scheduler" | "writer",
 ): void {
-  if (!Array.isArray(snapshots) || snapshots.length > MAX_NAMED_PERFORMANCE_SNAPSHOTS) {
+  if (
+    !Array.isArray(snapshots) ||
+    snapshots.length === 0 ||
+    snapshots.length > MAX_NAMED_PERFORMANCE_SNAPSHOTS
+  ) {
     throw new NamedPerformanceFailure(
-      `named performance ${source} snapshots exceed the bounded observation limit`,
+      `named performance ${source} snapshots need one through ${MAX_NAMED_PERFORMANCE_SNAPSHOTS} observations`,
     );
   }
 }
@@ -253,9 +265,9 @@ export interface NamedPerformanceMeasurement {
   readonly p99Micros: number;
   readonly maxMicros: number;
   readonly cpuSamplesMicros: readonly number[];
-  readonly cpuP95Micros: number;
-  readonly cpuMicros: number;
-  readonly rssBytes: number;
+  readonly cpuP95Micros: number | null;
+  readonly cpuMicros: number | null;
+  readonly rssBytes: number | null;
   readonly queuePeak: number | null;
   readonly idleFrames: number | null;
   readonly metrics: NamedPerformanceMetrics;
@@ -412,8 +424,8 @@ async function measureWorkload(
   }
   const samplesMicros: number[] = [];
   const cpuSamplesMicros: number[] = [];
-  let cpuMicros = 0;
-  let rssBytes = 0;
+  let cpuMicros: number | null = sampleResources ? 0 : null;
+  let rssBytes: number | null = sampleResources ? 0 : null;
   let queuePeak: number | undefined;
   let correctnessHash: string | undefined;
   let metrics: NamedPerformanceMetrics | undefined;
@@ -446,16 +458,16 @@ async function measureWorkload(
       const afterCpu = beforeCpu === undefined ? null : process.cpuUsage(beforeCpu);
       if (afterCpu !== null) {
         const sampleCpu = afterCpu.user + afterCpu.system;
-        cpuMicros += sampleCpu;
+        cpuMicros = (cpuMicros ?? 0) + sampleCpu;
         cpuSamplesMicros.push(sampleCpu);
       }
-      rssBytes = Math.max(rssBytes, beforeRss, process.memoryUsage().rss);
+      rssBytes = Math.max(rssBytes ?? 0, beforeRss, process.memoryUsage().rss);
     }
   }
   if (metrics === undefined) throw new NamedPerformanceFailure(`${workloadId} had no samples`);
   const samplesValue = Object.freeze(samplesMicros);
   const cpuSamplesValue = Object.freeze(cpuSamplesMicros);
-  const cpuP95Micros = sampleResources ? percentile(cpuSamplesValue, 0.95) : 0;
+  const cpuP95Micros = sampleResources ? percentile(cpuSamplesValue, 0.95) : null;
   return Object.freeze({
     correctnessHash: correctnessHash ?? hashJson(null),
     cpuSamplesMicros: cpuSamplesValue,
@@ -722,14 +734,14 @@ function percentile(values: readonly number[], ratio: number): number {
 
 function thresholdOutcome(
   threshold: NamedPerformanceThreshold,
-  cpuP95Micros: number,
-  cpuMicros: number,
+  cpuP95Micros: number | null,
+  cpuMicros: number | null,
   p95Micros: number,
   queuePeak: number | undefined,
   metrics: NamedPerformanceMetrics,
   requiredMetrics: readonly NamedPerformanceMetricName[],
   sampleResources: boolean,
-  rssBytes: number,
+  rssBytes: number | null,
 ): NamedPerformanceThresholdOutcome {
   if (requiredMetrics.some((metric) => !hasMeasuredNamedPerformanceMetric(metrics, metric))) {
     return "not-measured";
@@ -738,15 +750,15 @@ function thresholdOutcome(
     return "over-threshold";
   }
   if (threshold.cpuP95Micros !== undefined) {
-    if (!sampleResources) return "not-measured";
+    if (!sampleResources || cpuP95Micros === null) return "not-measured";
     if (cpuP95Micros > threshold.cpuP95Micros) return "over-threshold";
   }
   if (threshold.cpuMicros !== undefined) {
-    if (!sampleResources) return "not-measured";
+    if (!sampleResources || cpuMicros === null) return "not-measured";
     if (cpuMicros > threshold.cpuMicros) return "over-threshold";
   }
   if (threshold.rssBytes !== undefined) {
-    if (!sampleResources) return "not-measured";
+    if (!sampleResources || rssBytes === null) return "not-measured";
     if (rssBytes > threshold.rssBytes) return "over-threshold";
   }
   if (threshold.queuePeak !== undefined) {
