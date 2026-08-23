@@ -136,7 +136,11 @@ export class KeyboardRouter {
     const eligibility = this.#commands.resolveEligibleKeyboardCommandIds(
       context,
       eligibilitySequences,
-      this.#composite !== null,
+      // Prefix eligibility only applies while a single stroke is being
+      // routed through the composite state machine. An atomic multi-stroke
+      // input must match its complete route; considering longer prefixes here
+      // can evaluate an unrelated command predicate and poison dispatch.
+      this.prefixRoutingEnabled(normalized.length),
     );
     if (!eligibility.ok) return eligibility;
     const eligibleCommandIds = eligibility.value;
@@ -231,6 +235,11 @@ export class KeyboardRouter {
 
   get compositeDiagnostics(): CompositeKeyDiagnostics | null {
     return this.#composite?.diagnostics() ?? null;
+  }
+
+  private prefixRoutingEnabled(sequenceLength: number): boolean {
+    if (this.#composite === null) return false;
+    return sequenceLength === 1;
   }
 
   private focusedTargetAvailable(nodeId: NodeId | null): boolean {

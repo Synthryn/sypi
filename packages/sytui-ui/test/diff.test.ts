@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import { renderElement, type RenderedElement, type UIElement } from "@sytui/jsx";
-import { Diff, MAX_DIFF_MATERIALIZED, type DiffLineInput, type DiffSpan } from "../src/index.ts";
+import {
+  Diff,
+  MAX_DIFF_INTRA_LINE_GRAPHEMES,
+  MAX_DIFF_MATERIALIZED,
+  MAX_DIFF_SPANS_PER_LINE,
+  type DiffLineInput,
+  type DiffSpan,
+} from "../src/index.ts";
 import { semanticRole } from "./helpers.ts";
 
 const VIEWPORTS = [20, 40, 80, 120] as const;
@@ -26,6 +33,13 @@ function textOf(element: UIElement): string {
 function required(element: UIElement | undefined): UIElement {
   if (element === undefined) throw new Error("missing test element");
   return element;
+}
+
+function adversarialDiffRow(index: number): DiffLineInput {
+  if (index % 2 === 0) {
+    return { id: index, kind: "removed", content: "a".repeat(128) };
+  }
+  return { id: index, kind: "added", content: "b".repeat(128) };
 }
 
 function expectBounded(rendered: RenderedElement, columns: number): void {
@@ -203,5 +217,26 @@ describe("SyTUI Diff surface", () => {
     const rendered = renderAt(Diff({ before: "old 😀", after: "new 🧑‍💻", columns }), columns);
     expectBounded(rendered, columns);
     expect(rendered.cellFrame.columns).toBe(columns);
+  });
+
+  it("falls back to line-level rows when the intraline work budget is exhausted", () => {
+    const rows = Array.from({ length: 1_024 }, (_, index) => adversarialDiffRow(index));
+    expect(() => Diff({ lines: rows, maxLines: rows.length })).not.toThrow();
+    expect(Diff({ lines: rows, maxLines: rows.length }).children).toHaveLength(rows.length);
+  });
+
+  it("falls back instead of throwing when generated spans exceed the per-line cap", () => {
+    const width = MAX_DIFF_SPANS_PER_LINE + 128;
+    const before = Array.from({ length: width }, (_, index) =>
+      String.fromCodePoint(0x1000 + index),
+    ).join("");
+    const after = Array.from({ length: width }, (_, index) =>
+      String.fromCodePoint(0x2000 + index),
+    ).join("");
+
+    const surface = Diff({ before, after });
+    expect(surface.children).toHaveLength(2);
+    expect(surface.children[0]?.children.length).toBeLessThanOrEqual(1);
+    expect(MAX_DIFF_INTRA_LINE_GRAPHEMES).toBeGreaterThan(width);
   });
 });

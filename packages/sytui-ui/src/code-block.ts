@@ -55,6 +55,8 @@ export type CodeHighlighter = (
   context: CodeHighlighterContext,
 ) => readonly CodeToken[];
 
+class CodeHighlighterLimitError extends RangeError {}
+
 export interface CodeBlockProps extends UICommonProps {
   readonly code: string;
   readonly language?: string;
@@ -101,26 +103,9 @@ export const CodeBlock = (props: CodeBlockProps): UIElement => {
   );
   if (visible.length === 0 && !sourceTruncated && !linesTruncated) visible.push("");
 
-  let remainingTokens = MAX_CODE_BLOCK_TOKENS;
-  const lineChildren = visible.map((line, lineIndex) => {
-    const tokens =
-      highlighter === undefined
-        ? defaultCodeHighlighter(line, {
-            ...(normalizedLanguage.length === 0 ? {} : { language: normalizedLanguage }),
-            lineIndex,
-            maxTokens: remainingTokens,
-            maxTokenLength: MAX_CODE_TOKEN_LENGTH,
-          })
-        : invokeHighlighter(highlighter, line, {
-            ...(normalizedLanguage.length === 0 ? {} : { language: normalizedLanguage }),
-            lineIndex,
-            maxTokens: remainingTokens,
-            maxTokenLength: MAX_CODE_TOKEN_LENGTH,
-          });
-    remainingTokens -= tokens.length;
-    return codeLine(tokens, lineIndex, noColor);
-  });
-  if (sourceTruncated || linesTruncated) {
+  const projection = materializeCodeLines(visible, normalizedLanguage, highlighter, noColor);
+  const lineChildren = [...projection.children];
+  if (sourceTruncated || linesTruncated || projection.truncated) {
     lineChildren.push(
       NativeText({
         text: CODE_TRUNCATION_MARKER,
@@ -200,6 +185,54 @@ interface LexicalMatch {
   readonly text: string;
 }
 
+interface CodeLineProjection {
+  readonly children: readonly UIElement[];
+  readonly truncated: boolean;
+}
+
+function materializeCodeLines(
+  lines: readonly string[],
+  language: string,
+  highlighter: CodeHighlighter | undefined,
+  noColor: boolean,
+): CodeLineProjection {
+  const lineChildren: UIElement[] = [];
+  let remainingTokens = MAX_CODE_BLOCK_TOKENS;
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+    const line = lines[lineIndex];
+    if (line === undefined || remainingTokens === 0) {
+      return { children: Object.freeze(lineChildren), truncated: true };
+    }
+    try {
+      const tokens = highlightCodeLine(line, language, highlighter, lineIndex, remainingTokens);
+      remainingTokens -= tokens.length;
+      lineChildren.push(codeLine(tokens, lineIndex, noColor));
+    } catch (cause: unknown) {
+      if (!(cause instanceof CodeHighlighterLimitError)) throw cause;
+      return { children: Object.freeze(lineChildren), truncated: true };
+    }
+  }
+  return { children: Object.freeze(lineChildren), truncated: false };
+}
+
+function highlightCodeLine(
+  line: string,
+  language: string,
+  highlighter: CodeHighlighter | undefined,
+  lineIndex: number,
+  maxTokens: number,
+): readonly CodeToken[] {
+  const context = {
+    ...(language.length === 0 ? {} : { language }),
+    lineIndex,
+    maxTokens,
+    maxTokenLength: MAX_CODE_TOKEN_LENGTH,
+  };
+  return highlighter === undefined
+    ? defaultCodeHighlighter(line, context)
+    : invokeHighlighter(highlighter, line, context);
+}
+
 function codeLine(tokens: readonly CodeToken[], lineIndex: number, noColor: boolean): UIElement {
   return NativeView(
     cleanProps({
@@ -237,7 +270,9 @@ function admitTokens(
 ): readonly CodeToken[] {
   if (!isReadonlyArray(supplied)) throw new RangeError("code highlighter must return an array");
   if (supplied.length > context.maxTokens) {
-    throw new RangeError(`code highlighter exceeded ${String(context.maxTokens)} tokens`);
+    throw new CodeHighlighterLimitError(
+      `code highlighter exceeded ${String(context.maxTokens)} tokens`,
+    );
   }
   const admitted: CodeToken[] = [];
   let reconstructed = "";
@@ -361,7 +396,7 @@ function appendToken(tokens: CodeToken[], token: CodeToken, maximum: number): vo
     }
   }
   if (tokens.length >= maximum)
-    throw new RangeError(`code highlighter exceeded ${String(maximum)} tokens`);
+    throw new CodeHighlighterLimitError(`code highlighter exceeded ${String(maximum)} tokens`);
   tokens.push(Object.freeze(token));
 }
 

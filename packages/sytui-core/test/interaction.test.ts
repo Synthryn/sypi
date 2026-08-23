@@ -1156,6 +1156,42 @@ describe("SyTUI interaction kernel", () => {
     });
   });
 
+  it("does not evaluate longer prefixes for an atomic multi-stroke input", () => {
+    const registry = new CommandRegistry();
+    expect(
+      registry.register({
+        id: "ordinary.sequence",
+        title: "ordinary sequence",
+        source: "application",
+        keyboardRoutes: [{ keys: [stroke("k"), stroke("p")] }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      registry.register({
+        id: "unrelated.longer",
+        title: "unrelated longer sequence",
+        source: "application",
+        contextPredicate: () => {
+          throw new Error("not this atomic route");
+        },
+        keyboardRoutes: [{ keys: [stroke("k"), stroke("p"), stroke("q")] }],
+      }).ok,
+    ).toBe(true);
+
+    const result = new KeyboardRouter(
+      registry,
+      new EventDispatcher(),
+      new CompositeKeyRouter({ allowOverlapping: true, now: () => 0 }),
+    ).dispatch(
+      { kind: "keyboard", sequence: [stroke("k"), stroke("p")] },
+      { ...context, focusedNodeId: null },
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      value: { command: { commandId: "ordinary.sequence" }, handled: true },
+    });
+  });
+
   it("clears a pending sequence when its focused target becomes unavailable", () => {
     const registry = new CommandRegistry();
     const dispatcher = new EventDispatcher();

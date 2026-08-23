@@ -20,6 +20,8 @@ export const MAX_DIFF_LABEL_LENGTH = 4_096;
 export const MAX_DIFF_SEMANTIC_PREVIEW_LENGTH = 4_096;
 export const MAX_DIFF_INTRA_LINE_GRAPHEMES = 2_048;
 export const MAX_DIFF_SPANS_PER_LINE = 512;
+/** Aggregate dynamic-programming cells spent on one Diff surface. */
+export const MAX_DIFF_INTRA_LINE_WORK = 4_000_000;
 
 export type DiffLineKind = "added" | "removed" | "context" | "hunk" | "meta";
 
@@ -575,6 +577,7 @@ function withIntralineSpans(
 ): readonly NormalizedDiffLine[] {
   if (!enabled || rows.length < 2) return Object.freeze(rows);
   const result = [...rows];
+  let workRemaining = MAX_DIFF_INTRA_LINE_WORK;
   for (let index = 0; index + 1 < result.length; index += 1) {
     const removed = result[index];
     const added = result[index + 1];
@@ -588,10 +591,11 @@ function withIntralineSpans(
     ) {
       continue;
     }
-    const pair = intralinePair(removed.content, added.content);
+    const pair = intralinePair(removed.content, added.content, workRemaining);
     if (pair === null) continue;
-    result[index] = { ...removed, spans: pair.removed };
-    result[index + 1] = { ...added, spans: pair.added };
+    workRemaining -= pair.work;
+    result[index] = { ...removed, spans: pair.value.removed };
+    result[index + 1] = { ...added, spans: pair.value.added };
   }
   return Object.freeze(result);
 }
@@ -601,12 +605,21 @@ interface IntralinePair {
   readonly added: readonly DiffSpan[];
 }
 
+interface IntralinePairResult {
+  readonly value: IntralinePair;
+  readonly work: number;
+}
+
 interface IntralineOperation {
   readonly kind: DiffSpanKind;
   readonly text: string;
 }
 
-function intralinePair(before: string, after: string): IntralinePair | null {
+function intralinePair(
+  before: string,
+  after: string,
+  workBudget: number,
+): IntralinePairResult | null {
   const oldClusters = graphemeParts(before);
   const newClusters = graphemeParts(after);
   if (
@@ -617,18 +630,24 @@ function intralinePair(before: string, after: string): IntralinePair | null {
   ) {
     return null;
   }
+  const work = (oldClusters.length + 1) * (newClusters.length + 1);
+  if (work > workBudget) return null;
   const operations = alignGraphemes(oldClusters, newClusters);
+  if (operations === null) return null;
   return {
-    removed: Object.freeze(
-      operations
-        .filter((operation) => operation.kind !== "added")
-        .map((operation) => ({ kind: operation.kind, text: operation.text })),
-    ),
-    added: Object.freeze(
-      operations
-        .filter((operation) => operation.kind !== "removed")
-        .map((operation) => ({ kind: operation.kind, text: operation.text })),
-    ),
+    value: {
+      removed: Object.freeze(
+        operations
+          .filter((operation) => operation.kind !== "added")
+          .map((operation) => ({ kind: operation.kind, text: operation.text })),
+      ),
+      added: Object.freeze(
+        operations
+          .filter((operation) => operation.kind !== "removed")
+          .map((operation) => ({ kind: operation.kind, text: operation.text })),
+      ),
+    },
+    work,
   };
 }
 
@@ -646,7 +665,7 @@ function graphemeParts(value: string): readonly string[] | null {
 function alignGraphemes(
   oldClusters: readonly string[],
   newClusters: readonly string[],
-): readonly IntralineOperation[] {
+): readonly IntralineOperation[] | null {
   const columns = newClusters.length + 1;
   const matrix = new Uint16Array((oldClusters.length + 1) * columns);
   for (let oldIndex = oldClusters.length - 1; oldIndex >= 0; oldIndex -= 1) {
@@ -667,7 +686,7 @@ function alignGraphemes(
     const oldValue = oldClusters[oldIndex];
     const newValue = newClusters[newIndex];
     if (oldValue !== undefined && newValue !== undefined && oldValue === newValue) {
-      appendOperation(operations, { kind: "equal", text: oldValue });
+      if (!appendOperation(operations, { kind: "equal", text: oldValue })) return null;
       oldIndex += 1;
       newIndex += 1;
       continue;
@@ -677,29 +696,28 @@ function alignGraphemes(
     const removeScore = canRemove ? (matrix[(oldIndex + 1) * columns + newIndex] ?? 0) : -1;
     const addScore = canAdd ? (matrix[oldIndex * columns + newIndex + 1] ?? 0) : -1;
     if (canRemove && (!canAdd || removeScore >= addScore)) {
-      appendOperation(operations, { kind: "removed", text: oldValue });
+      if (!appendOperation(operations, { kind: "removed", text: oldValue })) return null;
       oldIndex += 1;
     } else if (canAdd) {
-      appendOperation(operations, { kind: "added", text: newValue });
+      if (!appendOperation(operations, { kind: "added", text: newValue })) return null;
       newIndex += 1;
     }
   }
   return Object.freeze(operations);
 }
 
-function appendOperation(operations: IntralineOperation[], operation: IntralineOperation): void {
+function appendOperation(operations: IntralineOperation[], operation: IntralineOperation): boolean {
   const previous = operations[operations.length - 1];
   if (previous?.kind === operation.kind) {
     operations[operations.length - 1] = {
       kind: previous.kind,
       text: previous.text + operation.text,
     };
-    return;
+    return true;
   }
-  if (operations.length >= MAX_DIFF_SPANS_PER_LINE) {
-    throw new RangeError(`diff intraline spans exceed ${String(MAX_DIFF_SPANS_PER_LINE)}`);
-  }
+  if (operations.length >= MAX_DIFF_SPANS_PER_LINE) return false;
   operations.push(operation);
+  return true;
 }
 
 function normalizeSpans(spans: readonly DiffSpan[]): readonly DiffSpan[] {

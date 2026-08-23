@@ -119,6 +119,18 @@ describe("SyTUI CodeBlock surface", () => {
     }
   });
 
+  it("truncates on aggregate token budget instead of throwing for large valid sources", () => {
+    const source = Array.from(
+      { length: MAX_CODE_BLOCK_LINES },
+      (_, index) => `const value${String(index)} = 1;`,
+    ).join("\n");
+    const surface = CodeBlock({ code: source, maxLines: MAX_CODE_BLOCK_LINES });
+
+    expect(surface.children.length).toBeLessThan(MAX_CODE_BLOCK_LINES + 1);
+    expect(textOf(surface)).toContain(CODE_TRUNCATION_MARKER);
+    expect(surface.props.semantics).toMatchObject({ role: "region" });
+  });
+
   it("can preserve the no-colour text path", () => {
     const surface = CodeBlock({ code: "const value = 1", noColor: true });
     expect(

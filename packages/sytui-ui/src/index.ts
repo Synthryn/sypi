@@ -290,6 +290,7 @@ export {
   MAX_DIFF_LINES,
   MAX_DIFF_MATERIALIZED,
   MAX_DIFF_INTRA_LINE_GRAPHEMES,
+  MAX_DIFF_INTRA_LINE_WORK,
   MAX_DIFF_SPANS_PER_LINE,
   MAX_DIFF_SEMANTIC_PREVIEW_LENGTH,
   MAX_DIFF_SOURCE_LENGTH,
@@ -443,7 +444,8 @@ export const Box = (props: BoxProps): UIElement => {
 };
 
 /** Creates a column stack without requiring a direction prop at each callsite. */
-export const Column = (props: ColumnProps): UIElement => Stack({ ...props, direction: "column" });
+export const Column = (props: ColumnProps): UIElement =>
+  Stack({ ...props, direction: "column" });
 
 /** Creates a row stack without requiring a direction prop at each callsite. */
 export const Row = (props: RowProps): UIElement => Stack({ ...props, direction: "row" });
