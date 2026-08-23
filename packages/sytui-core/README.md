@@ -114,3 +114,30 @@ diagnostic only and never change frame output.
 Run `npm run pack:check` to build this package and its local runtime closure,
 install their tarballs in a fresh offline consumer, and verify that imports
 resolve from the consumer rather than workspace links or repository `dist`.
+
+## Bounded keymap authoring
+
+`parseKeySequence` accepts the small human format used by command palettes and
+legends (`ctrl+p`, `g g`, and `<leader> f`) and returns the same normalized
+strokes used by the interaction router. `compileKeymap` validates every route,
+conflict, command count, and binding count atomically before exposing a command
+set:
+
+```ts
+import { compileKeymap } from "@sytui/core";
+
+const compiled = compileKeymap([
+  {
+    id: "palette.open",
+    title: "open command palette",
+    source: "application",
+    keys: ["ctrl+p", "<leader> p"],
+  },
+]);
+if (!compiled.ok) throw new Error(compiled.error.code);
+const legend = compiled.value.inspection.legend;
+```
+
+The compiler is deliberately not a programmable parser plug-in surface: route
+syntax, precedence, conflict diagnostics, and resource limits remain owned by
+the interaction kernel so keyboard, pointer, and adapter behavior cannot drift.
