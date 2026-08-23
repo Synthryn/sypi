@@ -22,6 +22,7 @@ import {
   Panel,
   Popover,
   type PopoverProps,
+  Radio,
   Sidebar,
   Stack,
   StatusBar,
@@ -186,6 +187,7 @@ export {
   Navbar,
   Panel,
   Popover,
+  Radio,
   Sidebar,
   ScrollArea,
   SegmentedControl,
@@ -246,6 +248,7 @@ export type {
   FeedbackTone,
 } from "./components.ts";
 export type { CheckboxProps } from "./checkbox.ts";
+export type { RadioProps } from "./controls.ts";
 export { filterCommandPaletteItems } from "./catalogue/palette.ts";
 export type { SegmentedControlItem, SegmentedControlProps } from "./segmented-control.ts";
 export type { SelectItem, SelectOption, SelectProps } from "./select.ts";

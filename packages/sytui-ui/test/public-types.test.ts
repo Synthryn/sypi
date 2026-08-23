@@ -5,6 +5,7 @@ import {
   CommandPalette,
   Inspector,
   ResponsiveShell,
+  Radio,
   Switch,
   Text,
   type ButtonProps,
@@ -14,6 +15,7 @@ import {
   type DialogProps,
   type DrawerProps,
   type ResponsiveShellProps,
+  type RadioProps,
   type UIActionBinding,
   type UIChild,
   type UICommonProps,
@@ -76,6 +78,13 @@ describe("@sytui/ui public authoring types", () => {
     const switchElement = Switch(switchControl);
 
     expect(switchElement.props.semantics).toMatchObject({ role: "switch" });
+  });
+
+  it("exposes the contract-safe radio control", () => {
+    const radioControl: RadioProps = { label: "Fast", selected: true };
+    const radioElement = Radio(radioControl);
+
+    expect(radioElement.props.semantics).toMatchObject({ role: "radio" });
   });
 
   it("rejects misspelled public props without closing raw runtime records", () => {
