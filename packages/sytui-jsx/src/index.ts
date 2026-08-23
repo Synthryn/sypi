@@ -30,6 +30,8 @@ export { renderElement, renderScene } from "./render.ts";
 export type { RenderedElement, SceneRenderOptions } from "./render.ts";
 export type { InputCursorSelection } from "@sytui/core";
 export { createActionRegistry, UIActionRegistry } from "./actions.ts";
+export { cx, MAX_CLASS_NAME_LENGTH, MAX_CLASS_NAME_TOKENS } from "./class-names.ts";
+export type { ClassNameValue } from "./class-names.ts";
 export type {
   UIActionContext,
   UIActionDispatch,

@@ -16,6 +16,7 @@ import {
   AppShell,
   Button,
   Chart,
+  cx,
   CodeBlock,
   Diff,
   Inspector,
@@ -436,7 +437,7 @@ function renderShowcase(
     sidebarCloseCommandId: "showcase.drawer.close",
     statusBar: renderStatusBar(state),
     children: renderMain(state, controllers, columns),
-    className: "col bg-canvas fg-text",
+    className: cx("col bg-canvas fg-text", state.columns < 40 && "overflow-clip"),
   });
 }
 

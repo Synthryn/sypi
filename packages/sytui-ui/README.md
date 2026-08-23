@@ -46,6 +46,18 @@ bindings by default. Pass `bindings` to replace those routes with application
 commands; the public scene projector keeps the resulting IDs and semantics
 portable across terminal hosts.
 
+For conditional utility composition, use the exported `cx` helper. It accepts
+falsy branches and nested arrays, while the canonical compiler still validates
+the final utility list and expands theme aliases:
+
+```ts
+const panelClassName = cx("col gap-1 p-1 bg-surface", state.selected && "selected:bg-selection", [
+  state.compact && "overflow-clip",
+  "border-border",
+]);
+const panel = Panel({ className: panelClassName, children: "content" });
+```
+
 Selection components accept the headless `TabsController`, `ListController`,
 or `TableController` through `controller`. `Input` and `Editor` accept a
 `TextInputController`; `Dialog` and `Popover` accept a `DialogController`.
