@@ -17,13 +17,14 @@
     "sytui:demo": "npm run sytui:build && node dist/demo.js",
     "sytui:run": "node dist/cli.js",
     "sytui:artifacts": "npm run sytui:build && npm run sytui:run",
-    "sytui:test:pty": "npm run sytui:build && node --test test/pty-smoke.test.mjs",
-    "sytui:test": "npm run sytui:build && npm run sytui:test:built",
-    "sytui:test:built": "node --test --test-concurrency=1 test/*.test.mjs",
+    "sytui:test:pty": "npm run sytui:build && npm run sytui:test:pty:built",
+    "sytui:test:pty:built": "node --test test/pty-smoke.test.mjs",
+    "sytui:test": "npm run sytui:build && npm run sytui:test:built && npm run sytui:test:pty:built",
+    "sytui:test:built": "node --test --test-concurrency=1 test/oracle.test.mjs test/second-consumer.test.mjs test/shell.test.mjs test/terminal-screen.test.mjs test/terminal.test.mjs",
     "sytui:lint": "oxlint --config .oxlintrc.json --type-aware --tsconfig tsconfig.oxlint.json --deny-warnings --report-unused-disable-directives src test",
     "sytui:format": "oxfmt --config ../../.oxfmtrc.json --write src test",
     "sytui:format:check": "oxfmt --config ../../.oxfmtrc.json --check src test",
-    "sytui:check": "npm run sytui:artifacts && npm run sytui:test:built && npm run sytui:lint && npm run sytui:format:check"
+    "sytui:check": "npm run sytui:artifacts && npm run sytui:test:built && npm run sytui:test:pty:built && npm run sytui:lint && npm run sytui:format:check"
   },
   "peerDependencies": {
     "@sytui/core": "0.0.0",
