@@ -1,4 +1,11 @@
-import { View as NativeView, type UICommonProps, type UIElement, type UIKey } from "@sytui/jsx";
+import { segmentUnicode } from "@sytui/core";
+import {
+  View as NativeView,
+  type StyleClassName,
+  type UICommonProps,
+  type UIElement,
+  type UIKey,
+} from "@sytui/jsx";
 import { fraction, mergeLayout } from "./component-helpers.ts";
 import { cleanProps } from "./component-utils.ts";
 import { Text, type TextProps } from "./controls.ts";
@@ -11,8 +18,18 @@ export const MAX_DIFF_LINE_LENGTH = 16_384;
 export const MAX_DIFF_SOURCE_LENGTH = 4 * 1024 * 1024;
 export const MAX_DIFF_LABEL_LENGTH = 4_096;
 export const MAX_DIFF_SEMANTIC_PREVIEW_LENGTH = 4_096;
+export const MAX_DIFF_INTRA_LINE_GRAPHEMES = 2_048;
+export const MAX_DIFF_SPANS_PER_LINE = 512;
 
 export type DiffLineKind = "added" | "removed" | "context" | "hunk" | "meta";
+
+export type DiffSpanKind = "added" | "removed" | "equal";
+
+/** A grapheme-safe changed or unchanged segment within one diff row. */
+export interface DiffSpan {
+  readonly kind: DiffSpanKind;
+  readonly text: string;
+}
 
 /** A line in an already-normalized unified diff. */
 export interface DiffLine {
@@ -27,6 +44,8 @@ export interface DiffLine {
   readonly newLine?: number;
   readonly oldLineNumber?: number;
   readonly newLineNumber?: number;
+  /** Optional renderer-neutral intraline segments covering `content`. */
+  readonly spans?: readonly DiffSpan[];
 }
 
 export type DiffLineInput = DiffLine | string;
@@ -60,6 +79,8 @@ export interface DiffProps extends UICommonProps {
   readonly showLineNumbers?: boolean;
   /** Omits paint hints while retaining the textual +/- markers. */
   readonly noColor?: boolean;
+  /** Compute bounded grapheme-safe spans for adjacent removed/added rows. */
+  readonly intraline?: boolean;
   readonly emptyLabel?: string;
 }
 
@@ -69,6 +90,7 @@ interface NormalizedDiffLine {
   readonly content: string;
   readonly oldLine?: number;
   readonly newLine?: number;
+  readonly spans?: readonly DiffSpan[];
 }
 
 interface DiffCounts {
@@ -105,6 +127,7 @@ export const Diff = (props: DiffProps): UIElement => {
     maxMaterialized,
     showLineNumbers = true,
     noColor = false,
+    intraline = true,
     emptyLabel = "no changes",
     ...rest
   } = props;
@@ -115,7 +138,7 @@ export const Diff = (props: DiffProps): UIElement => {
     before: before ?? old ?? oldText ?? oldLines,
     after: after ?? updated ?? newText ?? newLines,
   });
-  const logicalRows = normalizeRows(input);
+  const logicalRows = normalizeRows(input, intraline);
   const limit = boundedMaterialized(maxLines ?? maxMaterialized);
   const visibleRows = materializeRows(logicalRows, limit);
   const mode = widthMode(boundedColumns(columns));
@@ -169,11 +192,12 @@ function resolveInput(input: DiffInput): DiffInput {
   return {};
 }
 
-function normalizeRows(input: DiffInput): readonly NormalizedDiffLine[] {
-  if (input.rows !== undefined) return normalizeStructuredRows(input.rows);
-  if (input.source !== undefined) return normalizePatch(input.source);
+function normalizeRows(input: DiffInput, intraline: boolean): readonly NormalizedDiffLine[] {
+  if (input.rows !== undefined)
+    return withIntralineSpans(normalizeStructuredRows(input.rows), intraline);
+  if (input.source !== undefined) return normalizePatch(input.source, intraline);
   if (input.before !== undefined || input.after !== undefined) {
-    return compareSources(input.before ?? "", input.after ?? "");
+    return compareSources(input.before ?? "", input.after ?? "", intraline);
   }
   return [];
 }
@@ -213,7 +237,13 @@ function normalizeStructuredRow(
     };
   }
   const kind = normalizeKind(source.kind ?? source.type);
-  const content = boundedLine(source.content ?? source.text ?? "");
+  const sourceContent = source.content ?? source.text;
+  const providedSpans = source.spans === undefined ? undefined : normalizeSpans(source.spans);
+  const content = boundedLine(
+    sourceContent ?? (providedSpans === undefined ? "" : spansText(providedSpans)),
+  );
+  const spans =
+    providedSpans === undefined ? undefined : requireSpansContent(providedSpans, content);
   const explicitOld = safeLineNumber(source.oldLine ?? source.oldLineNumber);
   const explicitNew = safeLineNumber(source.newLine ?? source.newLineNumber);
   return {
@@ -230,10 +260,11 @@ function normalizeStructuredRow(
       : explicitNew === undefined
         ? {}
         : { newLine: explicitNew }),
+    ...(spans === undefined ? {} : { spans }),
   };
 }
 
-function normalizePatch(source: string): readonly NormalizedDiffLine[] {
+function normalizePatch(source: string, intraline: boolean): readonly NormalizedDiffLine[] {
   const bounded = boundedText(source, MAX_DIFF_SOURCE_LENGTH);
   const lines = splitSourceLines(bounded);
   const normalized: NormalizedDiffLine[] = [];
@@ -296,10 +327,14 @@ function normalizePatch(source: string): readonly NormalizedDiffLine[] {
   }
   if (lines.length > MAX_DIFF_LINES - 1 || bounded.length < source.length) truncated = true;
   if (truncated) normalized.push(truncationRow(normalized.length));
-  return Object.freeze(normalized);
+  return withIntralineSpans(normalized, intraline);
 }
 
-function compareSources(before: DiffSource, after: DiffSource): readonly NormalizedDiffLine[] {
+function compareSources(
+  before: DiffSource,
+  after: DiffSource,
+  intraline: boolean,
+): readonly NormalizedDiffLine[] {
   const oldLines = sourceLines(before);
   const newLines = sourceLines(after);
   const matrix = lcsMatrix(oldLines, newLines);
@@ -347,7 +382,7 @@ function compareSources(before: DiffSource, after: DiffSource): readonly Normali
   if (oldLines.length > MAX_DIFF_COMPARISON_LINES || newLines.length > MAX_DIFF_COMPARISON_LINES) {
     result.push(truncationRow(result.length));
   }
-  return Object.freeze(result);
+  return withIntralineSpans(result, intraline);
 }
 
 const MAX_DIFF_COMPARISON_LINES = 512;
@@ -411,16 +446,30 @@ function diffRow(
   showLineNumbers: boolean,
   noColor: boolean,
 ): UIElement {
-  const text = formatRow(row, mode, showLineNumbers);
-  const textProps: TextProps = {
-    text,
-    tone: noColor ? "default" : rowTone(row.kind),
-  };
+  const children =
+    row.spans === undefined
+      ? Text({
+          text: formatRow(row, mode, showLineNumbers),
+          tone: noColor ? "default" : rowTone(row.kind),
+        })
+      : [
+          Text({
+            text: formatRowPrefix(row, mode, showLineNumbers),
+            tone: noColor ? "default" : rowTone(row.kind),
+          }),
+          ...row.spans.map((span) =>
+            Text(
+              noColor
+                ? { text: span.text }
+                : { text: span.text, className: spanClassName(span.kind) },
+            ),
+          ),
+        ];
   const label = `${row.kind} line`;
   return NativeView(
     cleanProps({
       id: row.id,
-      children: Text(textProps),
+      children,
       label,
       style: mergeLayout(undefined, { direction: "row", width: fraction(1), overflow: "clip" }),
       semantics: {
@@ -433,16 +482,24 @@ function diffRow(
 }
 
 function formatRow(row: NormalizedDiffLine, mode: DiffWidthMode, showLineNumbers: boolean): string {
+  return `${formatRowPrefix(row, mode, showLineNumbers)}${row.content}`;
+}
+
+function formatRowPrefix(
+  row: NormalizedDiffLine,
+  mode: DiffWidthMode,
+  showLineNumbers: boolean,
+): string {
   const marker = rowMarker(row.kind);
-  if (!showLineNumbers || mode === "minimal") return `${marker}${row.content}`;
+  if (!showLineNumbers || mode === "minimal") return marker;
   if (mode === "compact") {
     const line = row.kind === "removed" ? row.oldLine : (row.newLine ?? row.oldLine);
-    return `${formatLineNumber(line, 3)} ${marker}${row.content}`;
+    return `${formatLineNumber(line, 3)} ${marker}`;
   }
   if (mode === "standard") {
-    return `${formatLineNumber(row.oldLine, 4)} ${formatLineNumber(row.newLine, 4)} ${marker}${row.content}`;
+    return `${formatLineNumber(row.oldLine, 4)} ${formatLineNumber(row.newLine, 4)} ${marker}`;
   }
-  return `${formatLineNumber(row.oldLine, 5)} ${formatLineNumber(row.newLine, 5)} ${marker} ${row.content}`;
+  return `${formatLineNumber(row.oldLine, 5)} ${formatLineNumber(row.newLine, 5)} ${marker} `;
 }
 
 function formatLineNumber(value: number | undefined, width: number): string {
@@ -500,6 +557,201 @@ function countRows(rows: readonly NormalizedDiffLine[]): DiffCounts {
 
 function diffSummary(counts: DiffCounts, total: number): string {
   return `${String(counts.added)} additions, ${String(counts.removed)} deletions, ${String(total)} lines`;
+}
+
+const DIFF_SPAN_CLASS_NAMES: Readonly<Record<DiffSpanKind, StyleClassName>> = Object.freeze({
+  equal: "fg-text",
+  added: "bg-success fg-text",
+  removed: "bg-danger fg-text",
+});
+
+function spanClassName(kind: DiffSpanKind): StyleClassName {
+  return DIFF_SPAN_CLASS_NAMES[kind];
+}
+
+function withIntralineSpans(
+  rows: readonly NormalizedDiffLine[],
+  enabled: boolean,
+): readonly NormalizedDiffLine[] {
+  if (!enabled || rows.length < 2) return Object.freeze(rows);
+  const result = [...rows];
+  for (let index = 0; index + 1 < result.length; index += 1) {
+    const removed = result[index];
+    const added = result[index + 1];
+    if (
+      removed === undefined ||
+      added === undefined ||
+      removed.kind !== "removed" ||
+      added.kind !== "added" ||
+      removed.spans !== undefined ||
+      added.spans !== undefined
+    ) {
+      continue;
+    }
+    const pair = intralinePair(removed.content, added.content);
+    if (pair === null) continue;
+    result[index] = { ...removed, spans: pair.removed };
+    result[index + 1] = { ...added, spans: pair.added };
+  }
+  return Object.freeze(result);
+}
+
+interface IntralinePair {
+  readonly removed: readonly DiffSpan[];
+  readonly added: readonly DiffSpan[];
+}
+
+interface IntralineOperation {
+  readonly kind: DiffSpanKind;
+  readonly text: string;
+}
+
+function intralinePair(before: string, after: string): IntralinePair | null {
+  const oldClusters = graphemeParts(before);
+  const newClusters = graphemeParts(after);
+  if (
+    oldClusters === null ||
+    newClusters === null ||
+    oldClusters.length > MAX_DIFF_INTRA_LINE_GRAPHEMES ||
+    newClusters.length > MAX_DIFF_INTRA_LINE_GRAPHEMES
+  ) {
+    return null;
+  }
+  const operations = alignGraphemes(oldClusters, newClusters);
+  return {
+    removed: Object.freeze(
+      operations
+        .filter((operation) => operation.kind !== "added")
+        .map((operation) => ({ kind: operation.kind, text: operation.text })),
+    ),
+    added: Object.freeze(
+      operations
+        .filter((operation) => operation.kind !== "removed")
+        .map((operation) => ({ kind: operation.kind, text: operation.text })),
+    ),
+  };
+}
+
+function graphemeParts(value: string): readonly string[] | null {
+  const result = segmentUnicode({ text: value });
+  if (!result.ok) return null;
+  const clusters = result.value.clusters;
+  if (clusters.some((cluster) => cluster.kind === "hard-break" || cluster.text.length === 0)) {
+    return null;
+  }
+  const parts = clusters.map((cluster) => cluster.text);
+  return parts.join("") === value ? parts : null;
+}
+
+function alignGraphemes(
+  oldClusters: readonly string[],
+  newClusters: readonly string[],
+): readonly IntralineOperation[] {
+  const columns = newClusters.length + 1;
+  const matrix = new Uint16Array((oldClusters.length + 1) * columns);
+  for (let oldIndex = oldClusters.length - 1; oldIndex >= 0; oldIndex -= 1) {
+    for (let newIndex = newClusters.length - 1; newIndex >= 0; newIndex -= 1) {
+      const index = oldIndex * columns + newIndex;
+      const nextOld = (oldIndex + 1) * columns + newIndex;
+      const nextNew = oldIndex * columns + newIndex + 1;
+      matrix[index] =
+        oldClusters[oldIndex] === newClusters[newIndex]
+          ? (matrix[nextOld + 1] ?? 0) + 1
+          : Math.max(matrix[nextOld] ?? 0, matrix[nextNew] ?? 0);
+    }
+  }
+  const operations: IntralineOperation[] = [];
+  let oldIndex = 0;
+  let newIndex = 0;
+  while (oldIndex < oldClusters.length || newIndex < newClusters.length) {
+    const oldValue = oldClusters[oldIndex];
+    const newValue = newClusters[newIndex];
+    if (oldValue !== undefined && newValue !== undefined && oldValue === newValue) {
+      appendOperation(operations, { kind: "equal", text: oldValue });
+      oldIndex += 1;
+      newIndex += 1;
+      continue;
+    }
+    const canRemove = oldValue !== undefined;
+    const canAdd = newValue !== undefined;
+    const removeScore = canRemove ? (matrix[(oldIndex + 1) * columns + newIndex] ?? 0) : -1;
+    const addScore = canAdd ? (matrix[oldIndex * columns + newIndex + 1] ?? 0) : -1;
+    if (canRemove && (!canAdd || removeScore >= addScore)) {
+      appendOperation(operations, { kind: "removed", text: oldValue });
+      oldIndex += 1;
+    } else if (canAdd) {
+      appendOperation(operations, { kind: "added", text: newValue });
+      newIndex += 1;
+    }
+  }
+  return Object.freeze(operations);
+}
+
+function appendOperation(operations: IntralineOperation[], operation: IntralineOperation): void {
+  const previous = operations[operations.length - 1];
+  if (previous?.kind === operation.kind) {
+    operations[operations.length - 1] = {
+      kind: previous.kind,
+      text: previous.text + operation.text,
+    };
+    return;
+  }
+  if (operations.length >= MAX_DIFF_SPANS_PER_LINE) {
+    throw new RangeError(`diff intraline spans exceed ${String(MAX_DIFF_SPANS_PER_LINE)}`);
+  }
+  operations.push(operation);
+}
+
+function normalizeSpans(spans: readonly DiffSpan[]): readonly DiffSpan[] {
+  if (!Array.isArray(spans)) throw new RangeError("diff spans must be an array");
+  if (spans.length > MAX_DIFF_SPANS_PER_LINE) {
+    throw new RangeError(`diff accepts at most ${String(MAX_DIFF_SPANS_PER_LINE)} spans per line`);
+  }
+  const normalized: DiffSpan[] = [];
+  for (let index = 0; index < spans.length; index += 1) {
+    const candidate: unknown = spans[index];
+    if (candidate === null || typeof candidate !== "object" || Array.isArray(candidate)) {
+      throw new RangeError(`diff span ${String(index)} must be an object`);
+    }
+    const value = candidate as { readonly kind?: unknown; readonly text?: unknown };
+    const kind = spanKind(value.kind);
+    if (typeof value.text !== "string")
+      throw new RangeError(`diff span ${String(index)} must contain text`);
+    const text = boundedLine(value.text);
+    if (text.length === 0) continue;
+    appendSpan(normalized, { kind, text });
+  }
+  return Object.freeze(normalized);
+}
+
+function requireSpansContent(spans: readonly DiffSpan[], content: string): readonly DiffSpan[] {
+  if (spansText(spans) !== content)
+    throw new RangeError("diff spans must cover the line content exactly");
+  return spans;
+}
+
+function appendSpan(spans: DiffSpan[], span: DiffSpan): void {
+  const previous = spans[spans.length - 1];
+  if (previous?.kind === span.kind) {
+    spans[spans.length - 1] = { kind: span.kind, text: previous.text + span.text };
+    return;
+  }
+  spans.push(span);
+}
+
+function spansText(spans: readonly DiffSpan[]): string {
+  return spans.map((span) => span.text).join("");
+}
+
+function spanKind(value: unknown): DiffSpanKind {
+  switch (value) {
+    case "added":
+    case "removed":
+    case "equal":
+      return value;
+    default:
+      throw new RangeError("diff span kind must be added, removed, or equal");
+  }
 }
 
 function parseHunkHeader(

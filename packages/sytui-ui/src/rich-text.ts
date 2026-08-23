@@ -15,6 +15,9 @@ import type { TextProps } from "./component-types.ts";
 export const MAX_RICH_TEXT_RUNS = 512;
 /** Maximum UTF-16 code units retained by one RichText surface. */
 export const MAX_RICH_TEXT_LENGTH = 1_000_000;
+/** Maximum UTF-16 code units copied into the accessibility value. */
+export const MAX_RICH_TEXT_SEMANTIC_VALUE = 4_096;
+const MAX_RICH_TEXT_LABEL_LENGTH = 4_096;
 
 export interface RichTextRun {
   readonly text: string;
@@ -36,6 +39,12 @@ export interface RichTextProps extends UICommonProps {
 export function RichText(props: RichTextProps): UIElement {
   const { children, label = "rich text", runs, ...rest } = props;
   const admittedRuns = admitRuns(runs);
+  const safeLabel = boundedText(label, MAX_RICH_TEXT_LABEL_LENGTH, "rich text");
+  const semanticValue = boundedText(
+    admittedRuns.map((run) => run.text).join(""),
+    MAX_RICH_TEXT_SEMANTIC_VALUE,
+    "",
+  );
   return NativeView(
     cleanProps({
       ...rest,
@@ -50,9 +59,12 @@ export function RichText(props: RichTextProps): UIElement {
         ),
         ...(children === undefined ? [] : [children]),
       ],
-      label,
+      label: safeLabel,
       style: mergeLayout(rest.style, { direction: "row", overflow: "clip" }),
-      semantics: withRole(rest.semantics, "document", label),
+      semantics: {
+        ...withRole(rest.semantics, "document", safeLabel),
+        value: rest.semantics?.value ?? semanticValue,
+      },
     }),
   );
 }
@@ -69,4 +81,12 @@ function admitRuns(runs: readonly RichTextRun[]): readonly RichTextRun[] {
     }
   }
   return runs;
+}
+
+function boundedText(value: string, maximum: number, fallback: string): string {
+  const source = value.trim().length === 0 ? fallback : value;
+  if (source.length <= maximum) return source;
+  const result = source.slice(0, maximum);
+  const final = result.charCodeAt(result.length - 1);
+  return final >= 0xd800 && final <= 0xdbff ? result.slice(0, -1) : result;
 }

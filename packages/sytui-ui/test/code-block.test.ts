@@ -1,0 +1,128 @@
+import { renderElement, type RenderedElement, type UIElement } from "@sytui/jsx";
+import { describe, expect, it } from "vitest";
+
+import {
+  CODE_TRUNCATION_MARKER,
+  CodeBlock,
+  MAX_CODE_BLOCK_LINES,
+  type CodeHighlighter,
+} from "../src/code-block.ts";
+
+const VIEWPORTS = [20, 40, 80, 120] as const;
+
+function invalidHighlighter(
+  tokens: readonly { readonly kind: "plain"; readonly text: string }[],
+): CodeHighlighter {
+  return () => tokens;
+}
+
+function textOf(element: UIElement): string {
+  const own = element.props.text;
+  return (typeof own === "string" ? own : "") + element.children.map(textOf).join("");
+}
+
+function renderAt(element: UIElement, columns: number): RenderedElement {
+  const result = renderElement(element, {
+    sessionGeneration: 1n,
+    revision: 1n,
+    baseRevision: null,
+    viewport: { columns, rows: 8 },
+  });
+  if (!result.ok) throw new Error(result.error.code);
+  return result.value;
+}
+
+function expectBoundedPlacement(
+  placement: RenderedElement["result"]["layout"]["placements"][number],
+  columns: number,
+): void {
+  const clipped = placement.clippedRect;
+  if (clipped === null) return;
+  expect(clipped.x).toBeGreaterThanOrEqual(0);
+  expect(clipped.x + clipped.width).toBeLessThanOrEqual(columns);
+  expect(clipped.y).toBeGreaterThanOrEqual(0);
+  expect(clipped.y + clipped.height).toBeLessThanOrEqual(8);
+}
+
+describe("SyTUI CodeBlock surface", () => {
+  it("uses bounded built-in lexical tokens without ANSI interpretation", () => {
+    const surface = CodeBlock({
+      language: "ts",
+      code: "const answer = 42; // ready\nconst emoji = '👩‍💻';\n\u001b[31mnot-red",
+    });
+
+    expect(textOf(surface)).toContain("const answer = 42; // ready");
+    expect(textOf(surface)).toContain(" [31mnot-red");
+    expect(surface.props.semantics).toMatchObject({
+      role: "region",
+      name: "ts code",
+      description: "ts",
+    });
+    const firstLine = surface.children[0];
+    expect(firstLine?.children.some((child) => child.props.className === "fg-accent bold")).toBe(
+      true,
+    );
+    expect(
+      surface.children[1]?.children.some((child) => child.props.className === "fg-success"),
+    ).toBe(true);
+  });
+
+  it("admits a line provider with exact coverage and bounded context", () => {
+    const calls: Array<{
+      readonly line: string;
+      readonly lineIndex: number;
+      readonly language?: string;
+    }> = [];
+    const highlighter: CodeHighlighter = (line, context) => {
+      calls.push({ line, lineIndex: context.lineIndex, language: context.language });
+      return [
+        { kind: "keyword", text: line.slice(0, 3) },
+        { kind: "plain", text: line.slice(3) },
+      ];
+    };
+    const surface = CodeBlock({ code: "let value", language: "ts", highlighter });
+
+    expect(calls).toEqual([{ line: "let value", lineIndex: 0, language: "ts" }]);
+    expect(textOf(surface)).toContain("let value");
+    expect(surface.children[0]?.children[0]?.props.className).toBe("fg-accent bold");
+  });
+
+  it("rejects providers that emit multiline, partial, or unbounded tokens", () => {
+    expect(() =>
+      CodeBlock({
+        code: "abc",
+        highlighter: invalidHighlighter([{ kind: "plain", text: "ab" }]),
+      }),
+    ).toThrow(/cover each source line exactly once/u);
+    expect(() =>
+      CodeBlock({
+        code: "abc",
+        highlighter: invalidHighlighter([{ kind: "plain", text: "a\nbc" }]),
+      }),
+    ).toThrow(/ANSI escapes or line breaks/u);
+  });
+
+  it("keeps source rows, syntax children, and accessibility frames bounded at 20 columns", () => {
+    const source = Array.from(
+      { length: MAX_CODE_BLOCK_LINES + 4 },
+      (_, index) => `const row${String(index)} = 1;`,
+    ).join("\n");
+    for (const columns of VIEWPORTS) {
+      const surface = CodeBlock({ code: source, maxLines: 6 });
+      const rendered = renderAt(surface, columns);
+      expect(rendered.cellFrame).toMatchObject({ columns, rows: 8 });
+      expect(rendered.cellFrame.cells).toHaveLength(columns * 8);
+      expect(textOf(surface)).toContain(CODE_TRUNCATION_MARKER);
+      for (const placement of rendered.result.layout.placements) {
+        expectBoundedPlacement(placement, columns);
+      }
+    }
+  });
+
+  it("can preserve the no-colour text path", () => {
+    const surface = CodeBlock({ code: "const value = 1", noColor: true });
+    expect(
+      surface.children[0]?.children.every((child) => child.props.className === undefined),
+    ).toBe(true);
+  });
+});

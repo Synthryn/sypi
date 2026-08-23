@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { renderElement, type RenderedElement, type UIElement } from "@sytui/jsx";
-import { Diff, MAX_DIFF_MATERIALIZED, type DiffLineInput } from "../src/index.ts";
+import { Diff, MAX_DIFF_MATERIALIZED, type DiffLineInput, type DiffSpan } from "../src/index.ts";
 import { semanticRole } from "./helpers.ts";
 
 const VIEWPORTS = [20, 40, 80, 120] as const;
@@ -21,6 +21,11 @@ function renderAt(element: UIElement, columns: number): RenderedElement {
 function textOf(element: UIElement): string {
   const value = element.props.text;
   return (typeof value === "string" ? value : "") + element.children.map(textOf).join("");
+}
+
+function required(element: UIElement | undefined): UIElement {
+  if (element === undefined) throw new Error("missing test element");
+  return element;
 }
 
 function expectBounded(rendered: RenderedElement, columns: number): void {
@@ -153,5 +158,50 @@ describe("SyTUI Diff surface", () => {
       text: "working tree clean",
       semantics: { role: "status", value: "working tree clean" },
     });
+  });
+
+  it("marks changed grapheme clusters without splitting emoji or combining text", () => {
+    const surface = Diff({
+      before: "name: 👩‍💻 café",
+      after: "name: 🧑‍💻 café",
+      columns: 80,
+    });
+    const removed = required(surface.children[0]);
+    const added = required(surface.children[1]);
+
+    expect(textOf(removed)).toContain("name: 👩‍💻 café");
+    expect(textOf(added)).toContain("name: 🧑‍💻 café");
+    expect(removed.children.some((child) => child.props.className === "bg-danger fg-text")).toBe(
+      true,
+    );
+    expect(added.children.some((child) => child.props.className === "bg-success fg-text")).toBe(
+      true,
+    );
+    expect(removed.children.map((child) => child.props.text)).toContain("👩‍💻");
+  });
+
+  it("accepts explicit bounded spans only when they cover the row exactly", () => {
+    const spans: readonly DiffSpan[] = [
+      { kind: "equal", text: "before " },
+      { kind: "removed", text: "old" },
+    ];
+    const surface = Diff({
+      lines: [{ kind: "removed", content: "before old", spans }],
+      intraline: false,
+    });
+    expect(textOf(required(surface.children[0]))).toContain("before old");
+    expect(() =>
+      Diff({
+        lines: [
+          { kind: "removed", content: "before old", spans: [{ kind: "removed", text: "old" }] },
+        ],
+      }),
+    ).toThrow(/cover the line content exactly/u);
+  });
+
+  it.each(VIEWPORTS)("keeps intraline rows bounded at %i columns", (columns) => {
+    const rendered = renderAt(Diff({ before: "old 😀", after: "new 🧑‍💻", columns }), columns);
+    expectBounded(rendered, columns);
+    expect(rendered.cellFrame.columns).toBe(columns);
   });
 });
