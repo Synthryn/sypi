@@ -209,7 +209,10 @@ class VueMount implements VueMountedApp {
     this.#phase = "active";
     this.record("mount", 0n, "completed", null);
     const committed = this.commit();
-    if (!committed.ok) throw new VueAdapterException(committed.error);
+    if (!committed.ok) {
+      const cleanupError = this.cleanup("vue.mount.cleanup");
+      throw new VueAdapterException(cleanupError ?? committed.error);
+    }
   }
 
   get snapshot(): VueMountSnapshot {
@@ -263,33 +266,16 @@ class VueMount implements VueMountedApp {
     if (this.#phase === "disposed") return success(null);
     this.#phase = "disposed";
     this.#scheduled = false;
-    try {
-      this.#app.unmount();
-      this.#renderer.clear(this.#root);
-      this.#listeners.length = 0;
-      const error = this.#error;
-      this.#snapshot = this.makeSnapshot(this.#snapshot.revision, null, error);
-      this.record(
-        "dispose",
-        this.#snapshot.revision,
-        error === null ? "completed" : "failed",
-        error?.code ?? null,
-      );
-      return error === null ? success(null) : failure(error);
-    } catch (cause: unknown) {
-      const error = adapterError(
-        "vue-adapter-render-failed",
-        "vue.dispose",
-        ["a Vue app that unmounts with bounded cleanup"],
-        [describeCause(cause)],
-        "repair the component cleanup before mounting it again",
-        cause,
-      );
-      this.#error = error;
-      this.#snapshot = this.makeSnapshot(this.#snapshot.revision, null, error);
-      this.record("dispose", this.#snapshot.revision, "failed", error.code);
-      return failure(error);
-    }
+    const error = this.cleanup("vue.dispose") ?? this.#error;
+    this.#error = error;
+    this.#snapshot = this.makeSnapshot(this.#snapshot.revision, null, error);
+    this.record(
+      "dispose",
+      this.#snapshot.revision,
+      error === null ? "completed" : "failed",
+      error?.code ?? null,
+    );
+    return error === null ? success(null) : failure(error);
   }
 
   drainLifecycleTrace(): readonly VueLifecycleTrace[] {
@@ -309,6 +295,26 @@ class VueMount implements VueMountedApp {
       const result = this.commit();
       if (!result.ok) this.#error = result.error;
     });
+  }
+
+  private cleanup(operation: string): VueAdapterError | null {
+    let cleanupError: VueAdapterError | null = null;
+    try {
+      this.#app.unmount();
+    } catch (cause: unknown) {
+      cleanupError = adapterError(
+        "vue-adapter-render-failed",
+        operation,
+        ["a Vue app that unmounts with bounded cleanup"],
+        [describeCause(cause)],
+        "repair the component cleanup before mounting it again",
+        cause,
+      );
+    } finally {
+      this.#renderer.clear(this.#root);
+      this.#listeners.length = 0;
+    }
+    return cleanupError;
   }
 
   private commit(): VueAdapterResult<VueSceneTransaction> {

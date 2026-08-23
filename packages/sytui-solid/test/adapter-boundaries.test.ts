@@ -157,6 +157,31 @@ describe("SyTUI Solid adapter boundaries", () => {
     expect(retained[0]?.callbacks.size).toBe(0);
   });
 
+  it("cleans the reactive root when the initial projection fails", () => {
+    let cleanupCount = 0;
+    const result = tryMountSolid(
+      (_, context) => {
+        const node = context.createElement("text");
+        context.setProp(node, "id", 1n);
+        onCleanup(() => {
+          cleanupCount += 1;
+        });
+        return node;
+      },
+      {
+        projectScene: () => {
+          throw new Error("projection failed");
+        },
+      },
+    );
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "solid-adapter-project-failed", redacted: true },
+    });
+    expect(cleanupCount).toBe(1);
+  });
+
   it("captures reactive effect failures and preserves the last complete transaction", async () => {
     const [invalid, setInvalid] = createSignal(false);
     let cleanupCount = 0;

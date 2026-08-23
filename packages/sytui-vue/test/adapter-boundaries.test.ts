@@ -117,6 +117,27 @@ describe("SyTUI Vue adapter boundaries", () => {
     expect(cleaned).toBe(true);
   });
 
+  it("cleans the Vue app when the initial projection fails", () => {
+    let cleanupCount = 0;
+    const component = defineComponent(() => {
+      onUnmounted(() => {
+        cleanupCount += 1;
+      });
+      return () => h("text", { id: 1n, text: "stable" });
+    });
+    const result = tryMountVue(component, {
+      projectScene: () => {
+        throw new Error("projection failed");
+      },
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "vue-adapter-project-failed", redacted: true },
+    });
+    expect(cleanupCount).toBe(1);
+  });
+
   it("publishes Vue render errors without discarding the last transaction", async () => {
     const invalid = ref(false);
     const component = renderFailureComponent(invalid);

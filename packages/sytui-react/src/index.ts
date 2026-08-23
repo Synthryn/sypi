@@ -251,18 +251,37 @@ class ReactMount<Projected> implements ReactMountedRoot<Projected> {
       () => this.markHostCommit(),
       (error) => this.captureRenderError(error),
     );
-    this.#host.render(element);
-    this.publishPendingCommit();
-    if (this.#error !== null || this.#snapshot.transaction === null) {
-      const error = this.#error ?? renderError("react.mount", null);
+    try {
+      this.#host.render(element);
+      this.publishPendingCommit();
+      if (this.#error !== null || this.#snapshot.transaction === null) {
+        const error = this.#error ?? renderError("react.mount", null);
+        this.#phase = "failed";
+        this.#snapshot = this.makeSnapshot(
+          this.#snapshot.revision,
+          this.#snapshot.transaction,
+          error,
+        );
+        this.#error = error;
+        this.#pendingCommit = false;
+        this.record("mount", this.#snapshot.revision, "failed", error.code);
+        const cleanupError = this.cleanup("react.mount.cleanup");
+        throw new ReactAdapterException(cleanupError ?? error);
+      }
+    } catch (cause: unknown) {
+      if (cause instanceof ReactAdapterException) throw cause;
+      const error = renderError("react.mount", cause);
+      this.#error = error;
       this.#phase = "failed";
       this.#snapshot = this.makeSnapshot(
         this.#snapshot.revision,
         this.#snapshot.transaction,
         error,
       );
+      this.#pendingCommit = false;
       this.record("mount", this.#snapshot.revision, "failed", error.code);
-      throw new ReactAdapterException(error);
+      const cleanupError = this.cleanup("react.mount.cleanup");
+      throw new ReactAdapterException(cleanupError ?? error);
     }
     this.#phase = "active";
     this.record("mount", this.#snapshot.revision, "completed", null);
@@ -401,27 +420,18 @@ class ReactMount<Projected> implements ReactMountedRoot<Projected> {
     if (this.#phase === "disposed") return success(null);
     const priorError = this.#error;
     this.#phase = "disposing";
-    try {
-      this.#host.unmount();
-      this.#host.clear();
-      this.#listeners.length = 0;
-      this.#phase = "disposed";
-      this.#snapshot = this.makeSnapshot(this.#snapshot.revision, null, priorError);
-      this.record(
-        "dispose",
-        this.#snapshot.revision,
-        priorError === null ? "completed" : "failed",
-        priorError?.code ?? null,
-      );
-      return priorError === null ? success(null) : failure(priorError);
-    } catch (cause: unknown) {
-      const error = renderError("react.dispose", cause);
-      this.#error = error;
-      this.#phase = "disposed";
-      this.#snapshot = this.makeSnapshot(this.#snapshot.revision, null, error);
-      this.record("dispose", this.#snapshot.revision, "failed", error.code);
-      return failure(error);
-    }
+    const cleanupError = this.cleanup("react.dispose");
+    const error = cleanupError ?? priorError;
+    this.#error = error;
+    this.#phase = "disposed";
+    this.#snapshot = this.makeSnapshot(this.#snapshot.revision, null, error);
+    this.record(
+      "dispose",
+      this.#snapshot.revision,
+      error === null ? "completed" : "failed",
+      error?.code ?? null,
+    );
+    return error === null ? success(null) : failure(error);
   }
 
   drainLifecycleTrace(): readonly ReactLifecycleTrace[] {
@@ -439,6 +449,19 @@ class ReactMount<Projected> implements ReactMountedRoot<Projected> {
       this.#publishScheduled = false;
       this.publishPendingCommit();
     });
+  }
+
+  private cleanup(operation: string): ReactAdapterError | null {
+    let cleanupError: ReactAdapterError | null = null;
+    try {
+      this.#host.unmount();
+    } catch (cause: unknown) {
+      cleanupError = renderError(operation, cause);
+    } finally {
+      this.#host.clear();
+      this.#listeners.length = 0;
+    }
+    return cleanupError;
   }
 
   private publishPendingCommit(): void {

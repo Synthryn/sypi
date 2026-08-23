@@ -1,4 +1,4 @@
-import { createElement } from "react";
+import { createElement, useEffect } from "react";
 import { readFile, readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -77,6 +77,13 @@ function RenderFailureComponent({ invalid }: Readonly<{ readonly invalid: boolea
   return reactShell("stable", "sidebar");
 }
 
+function InitialProjectionFailureComponent({
+  onCleanup,
+}: Readonly<{ readonly onCleanup: () => void }>) {
+  useEffect(() => onCleanup, [onCleanup]);
+  return reactPrimitive("text", { id: 1n, text: "stable" });
+}
+
 describe("SyTUI React experiment boundaries", () => {
   it("pins one compatible React and reconciler pair and remains private experimental", async () => {
     const packageRoot = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -129,6 +136,28 @@ describe("SyTUI React experiment boundaries", () => {
       ok: false,
       error: { code: "react-adapter-render-failed", redacted: true },
     });
+  });
+
+  it("cleans the host when the initial projection fails", () => {
+    let cleanupCount = 0;
+    const result = tryMountReact(
+      createElement(InitialProjectionFailureComponent, {
+        onCleanup: () => {
+          cleanupCount += 1;
+        },
+      }),
+      {
+        project: () => {
+          throw new Error("projection failed");
+        },
+      },
+    );
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "react-adapter-project-failed", redacted: true },
+    });
+    expect(cleanupCount).toBe(1);
   });
 
   it("retains the last transaction when an update cannot project", () => {
