@@ -17,7 +17,6 @@ const localRuntimePackages = Object.freeze([
   "sytui-controllers",
   "sytui-host-node",
   "sytui-jsx",
-  "sytui-primitives",
   "sytui-ui",
   "sytui-testing",
   "sytui",

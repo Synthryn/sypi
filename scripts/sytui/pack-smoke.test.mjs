@@ -68,9 +68,12 @@ void test("keeps each package install closed to its local runtime dependencies",
   }
 });
 
-void test("keeps the UI runtime independent of the prototype primitives package", () => {
-  const closure = packageRuntimeClosure("@sytui/ui", packageEntries());
-  assert.equal(closure.includes("@sytui/primitives"), false);
+void test("keeps root consumers independent of the prototype primitives package", () => {
+  const entries = packageEntries();
+  for (const name of ["sytui", "@sytui/ui"]) {
+    const closure = packageRuntimeClosure(name, entries);
+    assert.equal(closure.includes("@sytui/primitives"), false, name);
+  }
 });
 
 void test("keeps attribution assets declared and byte-identical in every package", () => {

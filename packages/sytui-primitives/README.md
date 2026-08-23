@@ -17,12 +17,14 @@ this package, so the prototype can be removed or absorbed without changing the
 
 - `renderResponsiveSurface(input)` renders a complete responsive surface and
   returns a typed `ContractResult<ResponsiveSurfaceResult>`.
-- `responsiveVariant(kind, columns)` selects the structural variant for a
-  primitive at a viewport width. Widths below 40 columns use the narrow
-  variant where one exists.
 - `ResponsiveSurfaceInput`, `ResponsiveSurfaceResult`,
   `ResponsivePrimitiveInput`, and the related `Responsive*` types describe
   the input and immutable result values.
+
+Structural variant selection is renderer-private. The public `sytui/ui`
+catalogue owns its own responsive component behavior; it does not import this
+prototype or expose the prototype's primitive-kind policy. Keep this package
+limited to conformance and renderer experiments rather than application code.
 
 The renderer supports `sidebar`, `navbar`, `panel`, `dialog`, `table`,
 `chart`, `tabs`, `list`, and `editor` primitives. Every result carries one

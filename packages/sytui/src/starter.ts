@@ -412,7 +412,7 @@ private packages. Build and install the local package archives instead:
 \`\`\`sh
 SYPI_ROOT=/absolute/path/to/sypi
 PACK_DIR="$(mktemp -d)"
-for package in sytui-spec sytui-core sytui-controllers sytui-host-node sytui-jsx sytui-primitives sytui-ui sytui-testing sytui; do
+for package in sytui-spec sytui-core sytui-controllers sytui-host-node sytui-jsx sytui-ui sytui-testing sytui; do
   npm --prefix "$SYPI_ROOT/packages/$package" run build --silent
   npm --prefix "$SYPI_ROOT/packages/$package" pack \\
     --ignore-scripts --pack-destination "$PACK_DIR" --silent

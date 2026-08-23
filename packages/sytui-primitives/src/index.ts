@@ -184,7 +184,7 @@ export function renderResponsiveSurface(
   }
 }
 
-export function responsiveVariant(
+function responsiveVariant(
   kind: ResponsivePrimitiveKind,
   columns: number,
 ): ResponsivePrimitiveVariant {

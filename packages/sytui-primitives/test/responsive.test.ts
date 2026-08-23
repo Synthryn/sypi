@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  renderResponsiveSurface,
-  responsiveVariant,
-  type ResponsivePrimitiveInput,
-} from "../src/index.ts";
+import { renderResponsiveSurface, type ResponsivePrimitiveInput } from "../src/index.ts";
 
 function requireSurface(result: ReturnType<typeof renderResponsiveSurface>) {
   if (!result.ok) throw new Error(result.error.code);
@@ -46,15 +42,6 @@ const EXPECTED_VARIANTS = {
 } as const;
 
 describe("SyTUI responsive primitives", () => {
-  it("chooses structural alternatives at the narrow boundary", () => {
-    expect(responsiveVariant("sidebar", 20)).toBe("drawer");
-    expect(responsiveVariant("navbar", 20)).toBe("command-strip");
-    expect(responsiveVariant("table", 20)).toBe("records");
-    expect(responsiveVariant("chart", 20)).toBe("summary");
-    expect(responsiveVariant("dialog", 20)).toBe("sheet");
-    expect(responsiveVariant("editor", 20)).toBe("linear-editor");
-  });
-
   it("keeps every primitive useful at 20 columns with keyboard escape/help affordances", () => {
     const surface = requireSurface(
       renderResponsiveSurface({
