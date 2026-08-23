@@ -647,9 +647,9 @@ function renderMain(
       }),
       renderResponsiveRecipe(columns),
       renderThemePanel(),
+      renderControlPanels(state, controllers, displayNameRef, columns),
       renderDataPanels(state, controllers, columns),
       renderContentPanels(controllers),
-      renderControlPanels(state, controllers, displayNameRef, columns),
       renderOverlaySamples(state, controllers),
       KeyboardLegend({
         label: "showcase shortcuts",
