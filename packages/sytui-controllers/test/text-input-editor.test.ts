@@ -403,6 +403,24 @@ describe("TextInputController editor movement and history", () => {
     expect(controller.snapshot).toMatchObject({ value: "draft", cursor: 0 });
   });
 
+  it("accepts an explicit final IME commit without a separate composition start", () => {
+    const controller = new TextInputController({ value: "draft" });
+    expect(controller.setSelection(0, 0)).toMatchObject({ ok: true });
+
+    expect(controller.endComposition("再入力", 3)).toMatchObject({
+      ok: true,
+      value: {
+        value: "再入力draft",
+        cursor: 3,
+        composition: null,
+        canUndo: true,
+      },
+    });
+
+    command(controller, "input.undo");
+    expect(controller.snapshot).toMatchObject({ value: "draft", cursor: 0 });
+  });
+
   it("supports explicit line selection aliases", () => {
     const controller = new TextInputController({ value: "first\nsecond" });
     command(controller, "input.document-home");

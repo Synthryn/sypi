@@ -1543,6 +1543,27 @@ describe("SyTUI scene render pipeline", () => {
     expect(result.frame.cursor).toMatchObject({ row: 1, column: 4, visible: true });
   });
 
+  it("does not clamp a caret at the terminal right edge into the last cell", () => {
+    const value = "abcd";
+    const result = requireResult(
+      renderScene(withFixedMultilineInput(value, 4, 1), {
+        focusedNodeId: "14",
+        inputSelection: {
+          cursor: value.length,
+          viewport: { leftColumn: 0, topLine: 0 },
+        },
+        viewport: { columns: 4, rows: 1 },
+      }),
+    );
+
+    expect(
+      sourceSpans(result)
+        .map((span) => span.text)
+        .join(""),
+    ).toBe(value);
+    expect(result.frame.cursor).toBeNull();
+  });
+
   it("honors an explicit controller viewport for multiline input", () => {
     const value = "top\nmiddle\nbottom";
     const cursor = "top\nmidd".length;
@@ -1828,6 +1849,19 @@ describe("SyTUI scene render pipeline", () => {
     expect(result.frame.cursor).toMatchObject({ column: 3, row: 0 });
   });
 
+  it("does not clamp a single-line caret from a clipped input prefix", () => {
+    const result = requireResult(
+      renderScene(withScrolledInput(2, "abcdef"), {
+        focusedNodeId: "14",
+        inputSelection: { cursor: 0 },
+        viewport: { columns: 4, rows: 2 },
+      }),
+    );
+
+    expect(sourceSpans(result).map((span) => span.text)).toEqual(["c", "d", "e", "f"]);
+    expect(result.frame.cursor).toBeNull();
+  });
+
   it("preserves multiline input rows when a scroll area clips its top edge", () => {
     const value = "a\nb\nc";
     const result = requireResult(
@@ -1855,6 +1889,23 @@ describe("SyTUI scene render pipeline", () => {
       renderScene(withScrolledInput(0, value, 1, true), {
         focusedNodeId: "14",
         inputSelection: { cursor: 0, viewport: { leftColumn: 0, topLine: 0 } },
+        viewport: { columns: 4, rows: 2 },
+      }),
+    );
+
+    expect(sourceSpans(result).map((span) => [span.text, span.row])).toEqual([
+      ["b", 0],
+      ["c", 1],
+    ]);
+    expect(result.frame.cursor).toBeNull();
+  });
+
+  it("does not clamp an implicitly positioned caret onto a clipped editor row", () => {
+    const value = "a\nb\nc";
+    const result = requireResult(
+      renderScene(withScrolledInput(0, value, 1, true), {
+        focusedNodeId: "14",
+        inputSelection: { cursor: 0 },
         viewport: { columns: 4, rows: 2 },
       }),
     );

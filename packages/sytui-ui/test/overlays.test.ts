@@ -248,6 +248,30 @@ describe("@sytui/ui overlays and editing", () => {
     });
   });
 
+  it("paints controller selection through the rendered editor path", () => {
+    const controller = new TextInputController({ value: "draft" });
+    expect(controller.dispatch({ kind: "command", commandId: "input.select-all" })).toMatchObject({
+      ok: true,
+    });
+    const editor = Editor({ controller, label: "message" });
+    const options = {
+      baseRevision: null,
+      revision: 1n,
+      sessionGeneration: 1n,
+      viewport: { columns: 20, rows: 3 },
+    } as const;
+    const input = requireInputNode(requireProjectedScene(projectElement(editor, options)));
+    const rendered = requireRender(
+      renderElement(editor, { ...options, focusedNodeId: BigInt(input.id) }),
+    );
+    const source = rendered.result.frame.spans.filter((span) => span.sourceStart !== null);
+    expect(source.map((span) => span.text).join("")).toBe("draft");
+    expect(new Set(source.map((span) => span.styleId))).toHaveLength(1);
+    expect(
+      rendered.result.frame.styles.find((style) => style.id === source[0]?.styleId),
+    ).toMatchObject({ background: "blue" });
+  });
+
   it("uses the controller viewport height when an editor height is omitted", () => {
     const controller = new TextInputController({
       value: "first\nsecond\nthird",
