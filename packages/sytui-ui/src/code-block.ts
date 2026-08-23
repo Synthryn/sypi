@@ -56,7 +56,16 @@ export type CodeHighlighter = (
   context: CodeHighlighterContext,
 ) => readonly CodeToken[];
 
-class CodeHighlighterLimitError extends RangeError {}
+const CODE_HIGHLIGHTER_LIMIT_CODE = "sytui-code-highlighter-limit";
+
+class CodeHighlighterLimitError extends RangeError {
+  readonly code = CODE_HIGHLIGHTER_LIMIT_CODE;
+
+  constructor(message: string) {
+    super(message);
+    this.name = "CodeHighlighterLimitError";
+  }
+}
 
 export interface CodeBlockProps extends UICommonProps {
   readonly code: string;
@@ -209,7 +218,7 @@ function materializeCodeLines(
       remainingTokens -= tokens.length;
       lineChildren.push(codeLine(tokens, lineIndex, noColor));
     } catch (cause: unknown) {
-      if (!(cause instanceof CodeHighlighterLimitError)) throw cause;
+      if (!isCodeHighlighterLimitError(cause)) throw cause;
       return { children: Object.freeze(lineChildren), truncated: true };
     }
   }
@@ -257,7 +266,7 @@ function invokeHighlighter(
   try {
     supplied = highlighter(line, context);
   } catch (cause: unknown) {
-    if (cause instanceof CodeHighlighterLimitError) throw cause;
+    if (isCodeHighlighterLimitError(cause)) throw cause;
     throw new Error(`code highlighter failed on line ${String(context.lineIndex + 1)}`, {
       cause,
     });
@@ -463,6 +472,13 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
 
 function isReadonlyArray(value: unknown): value is readonly unknown[] {
   return Array.isArray(value);
+}
+
+function isCodeHighlighterLimitError(value: unknown): boolean {
+  return (
+    value instanceof CodeHighlighterLimitError ||
+    (isRecord(value) && value.code === CODE_HIGHLIGHTER_LIMIT_CODE)
+  );
 }
 
 function tokenKind(value: unknown): CodeTokenKind {

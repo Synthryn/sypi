@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import {
   CODE_TRUNCATION_MARKER,
   CodeBlock,
-  defaultCodeHighlighter,
   MAX_CODE_BLOCK_SOURCE_LENGTH,
   MAX_CODE_BLOCK_TOKENS,
   MAX_CODE_BLOCK_LINES,
@@ -139,7 +138,7 @@ describe("SyTUI CodeBlock surface", () => {
     }
   });
 
-  it("truncates on aggregate token budget instead of throwing for large valid sources", () => {
+  it("truncates built-in highlighting on aggregate token budget", () => {
     const source = Array.from(
       { length: MAX_CODE_BLOCK_LINES },
       (_, index) => `const value${String(index)} = 1;`,
@@ -148,7 +147,6 @@ describe("SyTUI CodeBlock surface", () => {
     const surface = CodeBlock({
       code: source,
       maxLines: MAX_CODE_BLOCK_LINES,
-      highlighter: defaultCodeHighlighter,
     });
 
     expect(surface.children.length).toBeLessThan(MAX_CODE_BLOCK_LINES + 1);
