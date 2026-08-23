@@ -199,19 +199,41 @@ class VueMount implements VueMountedApp {
       void instance;
       this.captureError("vue.error", error, info);
     };
-    this.#app.mount(this.#root);
-    if (this.#error !== null) {
+    try {
+      this.#app.mount(this.#root);
+      if (this.#error !== null) {
+        const error = this.#error;
+        this.#phase = "failed";
+        this.#snapshot = this.makeSnapshot(0n, null, error);
+        this.record("mount", 0n, "failed", error.code);
+        const cleanupError = this.cleanup("vue.mount.cleanup");
+        throw new VueAdapterException(composeMountFailure(error, cleanupError));
+      }
+      this.#phase = "active";
+      this.record("mount", 0n, "completed", null);
+      const committed = this.commit();
+      if (!committed.ok) {
+        const cleanupError = this.cleanup("vue.mount.cleanup");
+        throw new VueAdapterException(composeMountFailure(committed.error, cleanupError));
+      }
+    } catch (cause: unknown) {
+      if (cause instanceof VueAdapterException) throw cause;
+      const error =
+        this.#error ??
+        adapterError(
+          "vue-adapter-render-failed",
+          "vue.mount",
+          ["a Vue component that mounts without throwing"],
+          [describeCause(cause)],
+          "repair the component or use a supported terminal primitive tree",
+          cause,
+        );
+      this.#error = error;
       this.#phase = "failed";
-      this.#snapshot = this.makeSnapshot(0n, null, this.#error);
-      this.record("mount", 0n, "failed", this.#error.code);
-      throw new VueAdapterException(this.#error);
-    }
-    this.#phase = "active";
-    this.record("mount", 0n, "completed", null);
-    const committed = this.commit();
-    if (!committed.ok) {
+      this.#snapshot = this.makeSnapshot(0n, null, error);
+      this.record("mount", 0n, "failed", error.code);
       const cleanupError = this.cleanup("vue.mount.cleanup");
-      throw new VueAdapterException(cleanupError ?? committed.error);
+      throw new VueAdapterException(composeMountFailure(error, cleanupError));
     }
   }
 
@@ -612,6 +634,18 @@ function renderFailure(operation: string): VueAdapterError {
     "mount a supported Vue component and flush its complete scene",
     null,
   );
+}
+
+function composeMountFailure(
+  primary: VueAdapterError,
+  cleanup: VueAdapterError | null,
+): VueAdapterError {
+  if (cleanup === null) return primary;
+  return Object.freeze({
+    ...primary,
+    received: Object.freeze([...primary.received, `cleanup:${cleanup.code}`]),
+    remedy: `${primary.remedy}; cleanup also failed: ${cleanup.remedy}`,
+  });
 }
 
 class VueAdapterException extends Error {

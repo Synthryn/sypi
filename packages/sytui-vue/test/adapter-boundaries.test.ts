@@ -1,5 +1,5 @@
-import { defineComponent, h, onUnmounted, ref, type Ref } from "vue";
-import { describe, expect, it } from "vitest";
+import { defineComponent, h, onMounted, onUnmounted, ref, type Ref } from "vue";
+import { describe, expect, it, vi } from "vitest";
 import { Input, Text, View, jsx } from "@sytui/jsx";
 import { deriveSceneArtifacts, projectElement, tryMountVue } from "../src/index.ts";
 
@@ -136,6 +136,39 @@ describe("SyTUI Vue adapter boundaries", () => {
       error: { code: "vue-adapter-project-failed", redacted: true },
     });
     expect(cleanupCount).toBe(1);
+  });
+
+  it("cleans an initial mount that fails in a lifecycle hook", () => {
+    vi.useFakeTimers();
+    let cleanupCount = 0;
+    let timerFired = false;
+    const component = defineComponent(() => {
+      const timer = setTimeout(() => {
+        timerFired = true;
+      }, 1);
+      onUnmounted(() => {
+        cleanupCount += 1;
+        clearTimeout(timer);
+      });
+      onMounted(() => {
+        throw new Error("mounted hook failed");
+      });
+      return () => h("text", { id: 1n, text: "stable" });
+    });
+
+    try {
+      const result = tryMountVue(component);
+
+      expect(result).toMatchObject({
+        ok: false,
+        error: { code: "vue-adapter-render-failed", operation: "vue.error", redacted: true },
+      });
+      vi.runAllTimers();
+      expect(cleanupCount).toBe(1);
+      expect(timerFired).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("publishes Vue render errors without discarding the last transaction", async () => {
