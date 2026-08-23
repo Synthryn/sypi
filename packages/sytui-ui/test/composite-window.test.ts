@@ -99,6 +99,23 @@ function firstText(
 }
 
 describe("@sytui/ui bounded composite windows", () => {
+  async function assertActiveAction(
+    rendered: RenderedElement,
+    role: "listitem" | "row" | "treeitem",
+    commandId: string,
+  ): Promise<void> {
+    const active = requiredActiveNode(rendered, role);
+    const registry = createActionRegistry();
+    expect(registry.register(commandId, () => undefined)).toMatchObject({ ok: true });
+    await expect(
+      registry.dispatch(rendered.scene, active.id, {
+        kind: "pointer",
+        gesture: "activate",
+        button: "primary",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { commandId } });
+  }
+
   it.each(VIEWPORTS)("keeps an active list item materialized at %i columns", (columns) => {
     const items = Array.from({ length: ITEM_COUNT }, (_, index) => ({
       id: `item-${String(index)}`,
@@ -243,6 +260,65 @@ describe("@sytui/ui bounded composite windows", () => {
     const list = rendered.scene.nodes.find((node) => node.semantics?.role === "list");
     expect(list?.semantics?.relationships).toHaveLength(WINDOW_SIZE);
   });
+
+  it.each(VIEWPORTS)(
+    "keeps wrapped offscreen composite actions placed at %i columns",
+    async (columns) => {
+      expect(columns).toBeGreaterThan(0);
+      const longText = "x".repeat(1_000);
+      const list = renderAt(
+        List({
+          items: Array.from({ length: ITEM_COUNT }, (_, index) => ({
+            id: `wrapped-item-${String(index)}`,
+            label: `Wrapped item ${String(index)}`,
+            description: longText,
+          })),
+          selectedId: "wrapped-item-39",
+          maxVisibleItems: WINDOW_SIZE,
+        }),
+        columns,
+        2,
+      );
+      assertActivePlacement(list, "listitem");
+      await assertActiveAction(list, "listitem", "list.select");
+
+      const table = renderAt(
+        Table({
+          columns: ["name", "state", "owner", "age", "action"].map((id) => ({
+            id,
+            label: id,
+          })),
+          rows: Array.from({ length: ITEM_COUNT }, (_, index) => ({
+            id: `wrapped-row-${String(index)}`,
+            cells: [longText, longText, longText, longText, longText],
+          })),
+          selectedId: "wrapped-row-39",
+          maxVisibleItems: WINDOW_SIZE,
+          viewportColumns: columns,
+        }),
+        columns,
+        2,
+      );
+      assertActivePlacement(table, "row");
+      await assertActiveAction(table, "row", "table.select");
+
+      const tree = renderAt(
+        Tree({
+          items: Array.from({ length: ITEM_COUNT }, (_, index) => ({
+            id: `wrapped-node-${String(index)}`,
+            label: `Wrapped node ${String(index)}`,
+            description: longText,
+          })),
+          selectedId: "wrapped-node-39",
+          maxVisibleItems: WINDOW_SIZE,
+        }),
+        columns,
+        2,
+      );
+      assertActivePlacement(tree, "treeitem");
+      await assertActiveAction(tree, "treeitem", "tree.select");
+    },
+  );
 
   it.each(VIEWPORTS)("keeps a high-offset flat tree active at %i columns", (columns) => {
     const items = Array.from({ length: 65_537 }, (_, index) => ({

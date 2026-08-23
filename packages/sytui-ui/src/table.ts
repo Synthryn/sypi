@@ -6,6 +6,7 @@ import {
 } from "@sytui/jsx";
 import { matchingSelectionSnapshot } from "./controllers.ts";
 import {
+  cells,
   disableBindings,
   mergeInteraction,
   mergeLayout,
@@ -191,7 +192,11 @@ function tableRows(options: TableRowsOptions): readonly UIElement[] {
         label: `row ${String(row.id)}`,
         children: rowCells,
         style: mergeInteraction(
-          mergeLayout(undefined, { direction: compact ? "column" : "row", overflow: "clip" }),
+          mergeLayout(undefined, {
+            direction: compact ? "column" : "row",
+            height: cells(compact ? Math.max(1, columns.length) : 1),
+            overflow: "clip",
+          }),
           {
             disabled,
             focusable: !disabled && index === activeIndex,
@@ -247,7 +252,11 @@ function tableHeader(
             ),
           }),
         ),
-        style: mergeLayout(undefined, { direction: "row", overflow: "clip" }),
+        style: mergeLayout(undefined, {
+          direction: "row",
+          height: cells(1),
+          overflow: "clip",
+        }),
         semantics: withRole(
           withRelationships(undefined, headerRelationships),
           "row",
@@ -282,7 +291,11 @@ function tableHeader(
               }),
             ]
           : compactHeaderCells,
-      style: mergeLayout(undefined, { direction: "column", overflow: "clip" }),
+      style: mergeLayout(undefined, {
+        direction: "column",
+        height: cells(Math.max(1, columns.length)),
+        overflow: "clip",
+      }),
       semantics: withRole(
         withRelationships(undefined, headerRelationships),
         "row",
@@ -321,7 +334,7 @@ function tableRowCell(
     id,
     text,
     label: column.label,
-    style: mergeLayout(undefined, style),
+    style: mergeLayout(undefined, { ...style, height: cells(1) }),
     semantics: withRole(withRelationships(undefined, [row.id]), "cell", column.label),
   });
 }
@@ -348,7 +361,7 @@ function responsiveSelectionCell(
           }),
         }),
       ],
-      style: mergeLayout(undefined, { ...style, direction: "row" }),
+      style: mergeLayout(undefined, { ...style, direction: "row", height: cells(1) }),
       semantics: withRole(withRelationships(undefined, relationships), "cell", label),
     }),
   );

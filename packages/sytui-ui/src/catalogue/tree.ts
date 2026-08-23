@@ -10,6 +10,7 @@ import {
 import type { TreeController, TreeSnapshot } from "@sytui/controllers";
 import { createActionBinding } from "../actions.ts";
 import {
+  cells,
   disableBindings,
   mergeInteraction,
   mergeLayout,
@@ -302,10 +303,17 @@ function treeItem(
           ? []
           : [Text({ text: item.description, tone: "muted" })]),
       ],
-      style: mergeInteraction(mergeLayout(undefined, { direction: "column", overflow: "clip" }), {
-        disabled,
-        focusable: focusable && !disabled,
-      }),
+      style: mergeInteraction(
+        mergeLayout(undefined, {
+          direction: "column",
+          height: cells(entry.item.description === undefined ? 1 : 2),
+          overflow: "clip",
+        }),
+        {
+          disabled,
+          focusable: focusable && !disabled,
+        },
+      ),
       semantics: {
         ...withRelationships(undefined, treeId === undefined ? [] : [treeId]),
         role: "treeitem",

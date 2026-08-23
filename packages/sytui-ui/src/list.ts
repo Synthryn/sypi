@@ -1,6 +1,7 @@
 import { ScrollArea as NativeScrollArea, View as NativeView, type UIElement } from "@sytui/jsx";
 import { matchingSelectionSnapshot } from "./controllers.ts";
 import {
+  cells,
   disableBindings,
   mergeInteraction,
   mergeLayout,
@@ -68,10 +69,17 @@ export const List: CatalogueComponent<ListProps> = (props: ListProps): UIElement
             ? []
             : [Text({ text: item.description, tone: "muted" })]),
         ],
-        style: mergeInteraction(mergeLayout(undefined, { direction: "column", overflow: "clip" }), {
-          disabled,
-          focusable: !disabled && index === activeIndex,
-        }),
+        style: mergeInteraction(
+          mergeLayout(undefined, {
+            direction: "column",
+            height: cells(item.description === undefined ? 1 : 2),
+            overflow: "clip",
+          }),
+          {
+            disabled,
+            focusable: !disabled && index === activeIndex,
+          },
+        ),
         semantics: withRole(
           withSelection(
             item.description === undefined ? undefined : { description: item.description },
