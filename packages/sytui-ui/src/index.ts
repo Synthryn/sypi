@@ -261,7 +261,11 @@ export type {
 } from "./components.ts";
 export type { CheckboxProps } from "./checkbox.ts";
 export type { RadioProps } from "./controls.ts";
-export { MAX_RICH_TEXT_LENGTH, MAX_RICH_TEXT_RUNS } from "./rich-text.ts";
+export {
+  MAX_RICH_TEXT_LENGTH,
+  MAX_RICH_TEXT_RUNS,
+  MAX_RICH_TEXT_SEMANTIC_VALUE,
+} from "./rich-text.ts";
 export type { RichTextProps, RichTextRun } from "./rich-text.ts";
 export { filterCommandPaletteItems } from "./catalogue/palette.ts";
 export type { SegmentedControlItem, SegmentedControlProps } from "./segmented-control.ts";
@@ -285,10 +289,20 @@ export {
   MAX_DIFF_LINE_LENGTH,
   MAX_DIFF_LINES,
   MAX_DIFF_MATERIALIZED,
+  MAX_DIFF_INTRA_LINE_GRAPHEMES,
+  MAX_DIFF_SPANS_PER_LINE,
   MAX_DIFF_SEMANTIC_PREVIEW_LENGTH,
   MAX_DIFF_SOURCE_LENGTH,
 } from "./diff.ts";
-export type { DiffLine, DiffLineInput, DiffLineKind, DiffProps, DiffSource } from "./diff.ts";
+export type {
+  DiffLine,
+  DiffLineInput,
+  DiffLineKind,
+  DiffProps,
+  DiffSource,
+  DiffSpan,
+  DiffSpanKind,
+} from "./diff.ts";
 export type {
   VirtualizedListModel,
   VirtualizedListOptions,
@@ -316,10 +330,17 @@ export type {
   KeyboardLegendItem,
   KeyboardLegendProps,
 } from "./legend.ts";
-export { CodeBlock, Markdown } from "./markdown.ts";
 export {
+  CodeBlock,
   CODE_TRUNCATION_MARKER,
+  defaultCodeHighlighter,
   MAX_CODE_BLOCK_LINES,
+  MAX_CODE_BLOCK_SOURCE_LENGTH,
+  MAX_CODE_BLOCK_TOKENS,
+  MAX_CODE_TOKEN_LENGTH,
+} from "./code-block.ts";
+export { Markdown } from "./markdown.ts";
+export {
   MAX_MARKDOWN_BLOCKS,
   MAX_MARKDOWN_INLINE_NODES,
   MAX_MARKDOWN_LABEL_LENGTH,
@@ -327,8 +348,14 @@ export {
   MARKDOWN_TRUNCATION_MARKER,
 } from "./markdown.ts";
 export { MarkdownController } from "./markdown.ts";
+export type { CodeBlockProps } from "./code-block.ts";
 export type {
-  CodeBlockProps,
+  CodeHighlighter,
+  CodeHighlighterContext,
+  CodeToken,
+  CodeTokenKind,
+} from "./code-block.ts";
+export type {
   MarkdownBlock,
   MarkdownControllerMetrics,
   MarkdownControllerSnapshot,
