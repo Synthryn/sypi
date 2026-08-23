@@ -26,7 +26,7 @@ type LegacyAccessibilityContractRevision = (typeof LEGACY_ACCESSIBILITY_CONTRACT
 const ACCESSIBILITY_ROLES_BY_LEGACY_REVISION: Readonly<
   Record<LegacyAccessibilityContractRevision, ReadonlySet<string>>
 > = Object.freeze({
-  "0.2": new Set([
+  "0.2": new Set<string>([
     "application",
     "button",
     "chart",
@@ -50,7 +50,7 @@ const ACCESSIBILITY_ROLES_BY_LEGACY_REVISION: Readonly<
     "tree",
     "treeitem",
   ]),
-  "0.3": new Set([
+  "0.3": new Set<string>([
     "application",
     "button",
     "checkbox",
