@@ -1,5 +1,6 @@
 import type { ListController } from "@sytui/controllers";
 import {
+  Overlay as NativeOverlay,
   View as NativeView,
   type UIActionBinding,
   type UIChild,
@@ -217,15 +218,22 @@ function renderOptions(
     navigation: true,
     style: { layout: { overflow: "scroll" } },
   });
-  const panel = NativeView(
+  const anchorId = suffixedId(model.id, "trigger");
+  const panel = NativeOverlay(
     cleanProps({
       id: suffixedId(model.id, "panel"),
+      layer: "popover",
       label: `${model.label} option panel`,
       children: options,
       style: mergeInteraction(mergeLayout(undefined, { direction: "column", overflow: "clip" }), {
         disabled: model.triggerDisabled,
         focusable: false,
       }),
+      semantics: withRole(
+        anchorId === undefined ? {} : { relationships: [anchorId] },
+        "region",
+        `${model.label} option panel`,
+      ),
     }),
   );
   const backdrop = outsideCloseSurface({
@@ -241,7 +249,7 @@ function renderOptions(
     open: model.expanded,
     dismissible: true,
     closeCommandId: model.closeCommandId,
-    anchorId: suffixedId(model.id, "trigger"),
+    anchorId,
     role: "menu",
     layer: "popover",
     style: {

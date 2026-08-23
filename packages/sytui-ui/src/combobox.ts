@@ -1,5 +1,6 @@
 import type { ComboboxController } from "@sytui/controllers";
 import {
+  Overlay as NativeOverlay,
   View as NativeView,
   type UIActionBinding,
   type UIChild,
@@ -233,15 +234,22 @@ function renderPopover(options: {
   readonly closeCommandId: string;
   readonly loading: boolean;
 }): UIElement {
-  const panel = NativeView(
+  const anchorId = suffixedId(options.id, "input");
+  const panel = NativeOverlay(
     cleanProps({
       id: suffixedId(options.id, "panel"),
+      layer: "popover",
       label: `${options.label} option panel`,
       children: options.menu,
       style: mergeInteraction(mergeLayout(undefined, { direction: "column", overflow: "clip" }), {
         disabled: !options.expanded,
         focusable: false,
       }),
+      semantics: {
+        name: `${options.label} option panel`,
+        relationships: anchorId === undefined ? [] : [anchorId],
+        role: "region",
+      },
     }),
   );
   const backdrop = closeSurface({
@@ -257,7 +265,7 @@ function renderPopover(options: {
     open: options.expanded,
     dismissible: !options.loading,
     closeCommandId: options.closeCommandId,
-    anchorId: suffixedId(options.id, "input"),
+    anchorId,
     role: "listbox",
     layer: "popover",
     style: {

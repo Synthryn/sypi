@@ -1,4 +1,5 @@
 import {
+  Overlay as NativeOverlay,
   View as NativeView,
   type UIActionBinding,
   type UIChild,
@@ -80,17 +81,14 @@ export const ContextMenu = (props: ContextMenuProps): UIElement => {
     emptyLabel,
     closeCommandId,
   });
-  const panel = NativeView(
-    cleanProps({
-      id: suffixedId(id, "panel"),
-      label: `${label} panel`,
-      children: menu,
-      style: mergeInteraction(mergeLayout(undefined, { direction: "column", overflow: "clip" }), {
-        disabled: !expanded,
-        focusable: false,
-      }),
-    }),
-  );
+  const panelAnchorId = anchorId ?? suffixedId(id, "trigger");
+  const panel = contextMenuPanel({
+    anchorId: panelAnchorId,
+    disabled: !expanded,
+    id: suffixedId(id, "panel"),
+    label,
+    menu,
+  });
   const backdrop = closeSurface({
     id: suffixedId(id, "close"),
     label,
@@ -104,7 +102,7 @@ export const ContextMenu = (props: ContextMenuProps): UIElement => {
     open: expanded,
     dismissible: !loading,
     closeCommandId,
-    anchorId: anchorId ?? suffixedId(id, "trigger"),
+    anchorId: panelAnchorId,
     role: "menu",
     layer: "popover",
     style: {
@@ -140,6 +138,33 @@ export const ContextMenu = (props: ContextMenuProps): UIElement => {
 };
 
 export type { ContextMenuProps };
+
+function contextMenuPanel(options: {
+  readonly anchorId: UIKey | undefined;
+  readonly disabled: boolean;
+  readonly id: UIKey | undefined;
+  readonly label: string;
+  readonly menu: UIElement;
+}): UIElement {
+  const panelLabel = `${options.label} panel`;
+  return NativeOverlay(
+    cleanProps({
+      id: options.id,
+      layer: "popover",
+      label: panelLabel,
+      children: options.menu,
+      style: mergeInteraction(mergeLayout(undefined, { direction: "column", overflow: "clip" }), {
+        disabled: options.disabled,
+        focusable: false,
+      }),
+      semantics: withRole(
+        options.anchorId === undefined ? {} : { relationships: [options.anchorId] },
+        "region",
+        panelLabel,
+      ),
+    }),
+  );
+}
 
 function contextTriggerBindings(
   commandId: string,
