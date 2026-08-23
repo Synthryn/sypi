@@ -243,8 +243,13 @@ function validateDimension(value: number, label: string): void {
   }
 }
 
-function walkElement(element: UIElement, path: string, state: ProjectionState): string {
-  const id = nodeId(element, path, state.usedNodeIds);
+function walkElement(
+  element: UIElement,
+  path: string,
+  state: ProjectionState,
+  parentScope = "root",
+): string {
+  const id = nodeId(element, path, parentScope, state.usedNodeIds);
   const props = primitiveProps(element, state.options.viewport.columns);
   const semantics = semanticInput(element);
   const focused = state.focusedNodeId === id;
@@ -274,7 +279,12 @@ function walkElement(element: UIElement, path: string, state: ProjectionState): 
   for (let index = 0; index < element.children.length; index += 1) {
     const child = element.children[index];
     if (child === undefined) continue;
-    const childId = walkElement(child, `${path}.${index}`, state);
+    const childId = walkElement(
+      child,
+      `${path}.${index}`,
+      state,
+      nodeScope(element, id, path, parentScope),
+    );
     const childDraft = state.drafts.find((candidate) => candidate.id === childId);
     if (childDraft?.element.kind === "portal") {
       registerPortal(childDraft.element, childId, state);
@@ -679,11 +689,20 @@ function pointerRoutesValue(value: UIPropValue | undefined): readonly {
   );
 }
 
-function nodeId(element: UIElement, path: string, used: Set<string>): string {
+function nodeId(element: UIElement, path: string, parentScope: string, used: Set<string>): string {
   const supplied = element.props.id;
   return supplied === undefined
-    ? nodeIdFromSeed(`node:${path}:${element.key ?? ""}`, used)
+    ? nodeIdFromSeed(
+        element.key === null ? `node:path:${path}` : `node:key:${parentScope}:${element.key}`,
+        used,
+      )
     : identifierValue(supplied, "node ID", used);
+}
+
+function nodeScope(element: UIElement, id: string, path: string, parentScope: string): string {
+  if (element.props.id !== undefined) return `id:${id}`;
+  if (element.key !== null) return `key:${parentScope}:${element.key}`;
+  return `path:${parentScope}:${path}`;
 }
 
 function identifierValue(value: UIPropValue, label: string, used?: Set<string>): string {

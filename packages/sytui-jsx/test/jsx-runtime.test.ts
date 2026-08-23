@@ -78,14 +78,17 @@ function requireInputNode(nodes: readonly SceneNode[]): SceneNode {
   return input;
 }
 
+function keyedView(label: string): UIElement {
+  return jsx(View, { children: jsx(View, { children: Text({ text: label }) }, "repeated") }, label);
+}
+
+function keyedText(key: string, label: string): UIElement {
+  return jsx(Text, { text: label }, key);
+}
+
 describe("SyTUI native JSX runtime", () => {
   it("scopes repeated keyed descendants by their parent path", () => {
-    const keyed = jsx(
-      View,
-      { children: jsx(View, { children: Text({ text: "row" }) }) },
-      "repeated",
-    );
-    const element = View({ children: [keyed, keyed] });
+    const element = View({ children: [keyedView("one"), keyedView("two")] });
     const result = renderElement(element, {
       baseRevision: null,
       revision: 1n,
@@ -93,6 +96,25 @@ describe("SyTUI native JSX runtime", () => {
       viewport: { columns: 40, rows: 8 },
     });
     expect(result.ok).toBe(true);
+  });
+
+  it("retains keyed node identity when siblings reorder", () => {
+    const options = {
+      baseRevision: null,
+      revision: 1n,
+      sessionGeneration: 1n,
+      viewport: { columns: 40, rows: 8 },
+    } as const;
+    const first = requireResult(
+      renderElement(View({ children: [keyedText("a", "A"), keyedText("b", "B")] }), options),
+    );
+    const second = requireResult(
+      renderElement(View({ children: [keyedText("b", "B"), keyedText("a", "A")] }), options),
+    );
+    const firstIds = new Map(first.scene.nodes.map((node) => [node.props.text, node.id]));
+    const secondIds = new Map(second.scene.nodes.map((node) => [node.props.text, node.id]));
+    expect(secondIds.get("A")).toBe(firstIds.get("A"));
+    expect(secondIds.get("B")).toBe(firstIds.get("B"));
   });
 
   it("creates immutable keyed semantic elements for the reference shell", () => {
