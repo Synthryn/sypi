@@ -125,19 +125,31 @@ normal lifecycle.
 
 ## UI catalogue
 
-The `sytui/ui` entrypoint provides layout, content, input, navigation, and
-state components, including:
+The `sytui/ui` entrypoint is the standard catalogue. Components are grouped
+by the job they perform, but they share the same JSX, focus, action, semantic,
+and responsive contracts:
 
-- Layout: `AppShell`, `ResponsiveShell`, `Stack`, `Row`, `Column`, `Panel`,
-  `Sidebar`, `Navbar`, `Box`, and `ScrollArea`.
-- Content and feedback: `Text`, `Markdown`, `CodeBlock`, `Transcript`,
-  `StatusBar`, `EmptyState`, `LoadingState`, `FailureState`, `StatusState`,
-  and `KeyboardLegend`.
-- Input and navigation: `Button`, `Input`, `List`, `Table`, `Tabs`, `Tree`,
-  `CommandPalette`, `Dialog`, `Drawer`, `Popover`, `Focusable`, `Form`, and
-  `FormField`.
-- Data and rich surfaces: `Editor`, `Chart`, `Inspector`, and
-  `VirtualizedList`.
+- Layout and shell: `AppShell`, `ResponsiveShell`, `Sidebar`, `Navbar`,
+  `Panel`, `Box`, `Stack`, `Row`, `Column`, `SplitPane`, and `ScrollArea`.
+- Text and rich content: `Text`, `RichText`, `Markdown`, `CodeBlock`, `Diff`,
+  `Transcript`, `LogViewer`, `Inspector`, `Chart`, and `KeyboardLegend`.
+- Forms and editing: `Input`, `Editor`, `Composer`, `Form`, `FormField`,
+  `Button`, `Checkbox`, `Radio`, `Switch`, `Select`, `Combobox`, and
+  `SegmentedControl`.
+- Navigation and commands: `List`, `Table`, `Tabs`, `Tree`, `Menu`,
+  `ContextMenu`, `CommandPalette`, and `Focusable`.
+- Overlays and feedback: `Dialog`, `Drawer`, `Popover`, `ConfirmDialog`,
+  `Toast`, `Alert`, `Progress`, `StatusBar`, `EmptyState`, `LoadingState`,
+  `FailureState`, and `StatusState`.
+- Bounded data surfaces: `VirtualizedList` and `createVirtualizedList` for
+  keyed sources whose logical size can be much larger than the rendered
+  viewport.
+
+Every exported catalogue component has a corresponding props type. Controllers
+are optional for static surfaces and provide retained selection, editing,
+transcript, palette, dialog, or virtualization state when an app needs it.
+The public `sytui` root exports the controller and action helpers; application
+code should not import the implementation packages that power the catalogue.
 
 Components accept normal JSX children plus their documented props. Prefer
 semantic props such as `label`, `tone`, `selected`, `disabled`, and `items`
@@ -225,6 +237,31 @@ token or token alias. Supported variant prefixes are `focus:`,
 `mouse:` and `reduced-motion:` for host capability; and `@name:` for a named
 style condition. Prefixes can be composed, for example
 `focus-within:ansi256:border-brand`.
+
+For a reusable card style, define a theme alias rather than repeating
+terminal-specific colors in every component:
+
+```tsx
+import { defineTheme } from "sytui";
+import { Panel, Text } from "sytui/ui";
+
+const theme = defineTheme({
+  id: "console",
+  mode: "dark",
+  colorDepth: "ansi256",
+  tokens: { surface: "black", text: "white", brand: "cyan" },
+  utilityAliases: {
+    card: "col gap-1 p-2 bg-surface border-brand",
+  },
+  glyphs: {},
+});
+
+const card = (
+  <Panel className="card" label="status">
+    <Text className="fg-brand bold" text="ready" />
+  </Panel>
+);
+```
 
 Named conditions are declared on the style object. This keeps responsive or
 application-specific decisions explicit while retaining the same utility
