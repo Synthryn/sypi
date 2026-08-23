@@ -211,6 +211,21 @@ describe("active theme paint resolution", () => {
     });
   });
 
+  it("resolves custom token references through the active theme branch", () => {
+    const custom = {
+      ...DEFAULT_THEME,
+      id: "branch-alias-test-theme",
+      tokens: { ...DEFAULT_THEME.tokens, brand: "accent" },
+      branches: {
+        dark: { tokens: { accent: "red" } },
+        light: { tokens: { accent: "blue" } },
+      },
+    } satisfies StyleTheme;
+    const light = requireTheme(resolveTheme(custom, { colorScheme: "light" }));
+
+    expect(resolveThemeColor("brand", light)).toBe("blue");
+  });
+
   it("inherits a custom theme color depth only when the environment omits it", () => {
     const ansi16Theme: StyleTheme = {
       ...LIGHT_THEME,

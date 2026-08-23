@@ -1,0 +1,581 @@
+export const MAX_MARKDOWN_SOURCE_LENGTH = 262_144;
+export const MAX_MARKDOWN_BLOCKS = 4_096;
+export const MAX_MARKDOWN_INLINE_NODES = 256;
+export const MAX_CODE_BLOCK_LINES = 4_096;
+export const MAX_MARKDOWN_LABEL_LENGTH = 4_096;
+export const MARKDOWN_TRUNCATION_MARKER = "markdown: content truncated";
+export const CODE_TRUNCATION_MARKER = "code: content truncated";
+
+export type MarkdownBlock =
+  | Readonly<{
+      readonly kind: "code";
+      readonly language?: string;
+      readonly source: string;
+      readonly truncated?: boolean;
+    }>
+  | Readonly<{ readonly kind: "heading"; readonly level: number; readonly source: string }>
+  | Readonly<{ readonly kind: "paragraph"; readonly source: string }>
+  | Readonly<{ readonly kind: "notice"; readonly source: string }>;
+
+export interface MarkdownControllerMetrics {
+  readonly parsedCharacters: number;
+  readonly parsedChunks: number;
+  readonly resets: number;
+  /** Source characters accepted by the stream but omitted from the surface. */
+  readonly truncatedCharacters: number;
+}
+
+export interface MarkdownControllerSnapshot {
+  readonly blocks: readonly MarkdownBlock[];
+  readonly complete: boolean;
+  readonly metrics: MarkdownControllerMetrics;
+  readonly revision: number;
+  readonly source: string;
+  readonly truncated: boolean;
+}
+
+interface TextNode {
+  readonly chunk: string;
+  readonly previous: TextNode | null;
+  readonly length: number;
+}
+
+function appendTextNode(previous: TextNode | null, chunk: string): TextNode | null {
+  if (chunk.length === 0) return previous;
+  return {
+    chunk,
+    previous,
+    length: (previous?.length ?? 0) + chunk.length,
+  };
+}
+
+function materializeTextNode(node: TextNode | null): string {
+  return textNodeParts(node).join("");
+}
+
+function textNodeParts(node: TextNode | null): string[] {
+  if (node === null) return [];
+  const parts: string[] = [];
+  let current: TextNode | null = node;
+  while (current !== null) {
+    parts.push(current.chunk);
+    current = current.previous;
+  }
+  parts.reverse();
+  return parts;
+}
+
+/**
+ * Retains Markdown parsing state for an append-only stream. Complete lines are
+ * parsed once; an unfinished line is kept as parser state until its newline
+ * arrives. Callers can reuse the controller for each render revision.
+ */
+export class MarkdownController {
+  private sourceNode: TextNode | null = null;
+  private sourceTextValue: string | undefined;
+  private sourceLengthValue = 0;
+  private blocksValue: MarkdownBlock[] = [];
+  private pendingNode: TextNode | null = null;
+  private pendingLengthValue = 0;
+  private pendingPreviewValue = "";
+  private pendingHasVisibleValue = false;
+  private codeSourceNode: TextNode | null = null;
+  private codeLineCountValue = 0;
+  private activeCodeLanguage: string | null = null;
+  private codeTruncatedValue = false;
+  private revisionValue = 0;
+  private parsedCharactersValue = 0;
+  private parsedChunksValue = 0;
+  private resetsValue = 0;
+  private truncatedCharactersValue = 0;
+  private truncatedValue = false;
+  private snapshotValue: MarkdownControllerSnapshot | undefined;
+  private sourceInputValue: string | undefined;
+  private chunksInputValue: readonly string[] | undefined;
+  private consumedChunksValue = 0;
+  private consumedChunkOffsetValue = 0;
+
+  get snapshot(): MarkdownControllerSnapshot {
+    if (this.snapshotValue !== undefined) return this.snapshotValue;
+    const blocksValue = this.blocksValue;
+    const blockCount = blocksValue.length;
+    const pendingNode = this.pendingNode;
+    const pendingPreview = this.pendingPreviewValue;
+    const pendingHasVisible = this.pendingHasVisibleValue;
+    const activeCodeLanguage = this.activeCodeLanguage;
+    const codeTruncated = this.codeTruncatedValue;
+    const codeSourceNode = this.codeSourceNode;
+    const codeLineCount = this.codeLineCountValue;
+    const truncated = this.truncatedValue;
+    const complete =
+      this.pendingLengthValue === 0 && this.activeCodeLanguage === null && !truncated;
+    const metrics = Object.freeze({
+      parsedCharacters: this.parsedCharactersValue,
+      parsedChunks: this.parsedChunksValue,
+      resets: this.resetsValue,
+      truncatedCharacters: this.truncatedCharactersValue,
+    });
+    const sourceNode = this.sourceNode;
+    let source: string | undefined;
+    let blocks: readonly MarkdownBlock[] | undefined;
+    this.snapshotValue = Object.freeze({
+      get blocks(): readonly MarkdownBlock[] {
+        if (blocks !== undefined) return blocks;
+        const pending = pendingBlocksFor(
+          blockCount,
+          pendingNode,
+          pendingPreview,
+          pendingHasVisible,
+          activeCodeLanguage,
+          codeSourceNode,
+          codeLineCount,
+          codeTruncated,
+        );
+        const stable = blocksValue.slice(0, blockCount);
+        const combined = pending.length === 0 ? stable : [...stable, ...pending];
+        blocks = withTruncationNotice(combined, truncated);
+        return blocks;
+      },
+      complete,
+      metrics,
+      revision: this.revisionValue,
+      truncated,
+      get source(): string {
+        if (source === undefined) source = materializeTextNode(sourceNode);
+        return source;
+      },
+    });
+    return this.snapshotValue;
+  }
+
+  /** Add one chunk without reparsing any earlier chunk. */
+  append(chunk: string): MarkdownControllerSnapshot {
+    if (typeof chunk !== "string") throw new TypeError("markdown chunk must be a string");
+    this.clearChunkInput();
+    this.sourceInputValue = undefined;
+    this.appendInternal(chunk);
+    return this.snapshot;
+  }
+
+  /** Add a burst of chunks and publish one resulting snapshot. */
+  appendMany(chunks: readonly string[]): MarkdownControllerSnapshot {
+    this.clearChunkInput();
+    this.sourceInputValue = undefined;
+    for (const chunk of chunks) {
+      if (typeof chunk !== "string") throw new TypeError("markdown chunk must be a string");
+      this.appendInternal(chunk);
+    }
+    return this.snapshot;
+  }
+
+  /** Replace unrelated input, or append the suffix of a growing source revision. */
+  setSource(source: string): MarkdownControllerSnapshot {
+    if (typeof source !== "string") throw new TypeError("markdown source must be a string");
+    if (source === this.sourceInputValue) return this.snapshot;
+    this.clearChunkInput();
+    const current = this.sourceText();
+    this.sourceInputValue = source;
+    if (source === current) return this.snapshot;
+    if (source.startsWith(current)) {
+      this.appendInternal(source.slice(current.length));
+      return this.snapshot;
+    }
+    this.replaceInput();
+    this.sourceInputValue = source;
+    this.appendInternal(source);
+    return this.snapshot;
+  }
+
+  /**
+   * Consume an append-only chunk list. Reusing the array identity is the fast
+   * path. A new array is accepted when its content retains the current source
+   * prefix; unrelated input starts a bounded replacement parse.
+   */
+  setChunks(chunks: readonly string[]): MarkdownControllerSnapshot {
+    this.sourceInputValue = undefined;
+    if (chunks !== this.chunksInputValue && sameChunks(chunks, this.chunksInputValue)) {
+      return this.snapshot;
+    }
+    if (chunks !== this.chunksInputValue) {
+      const boundary = this.findChunkBoundary(chunks);
+      if (boundary === null) {
+        this.replaceInput();
+        this.chunksInputValue = chunks;
+        this.consumedChunksValue = 0;
+        this.consumedChunkOffsetValue = 0;
+      } else {
+        this.chunksInputValue = chunks;
+        this.consumedChunksValue = boundary.index;
+        this.consumedChunkOffsetValue = boundary.offset;
+      }
+    } else if (chunks.length < this.consumedChunksValue) {
+      this.replaceInput();
+      this.chunksInputValue = chunks;
+      this.consumedChunksValue = 0;
+      this.consumedChunkOffsetValue = 0;
+    }
+    for (; this.consumedChunksValue < chunks.length; this.consumedChunksValue += 1) {
+      const chunk = chunks[this.consumedChunksValue];
+      if (typeof chunk !== "string") throw new TypeError("markdown chunk must be a string");
+      const offset = this.consumedChunkOffsetValue;
+      this.consumedChunkOffsetValue = 0;
+      this.appendInternal(offset === 0 ? chunk : chunk.slice(offset));
+    }
+    return this.snapshot;
+  }
+
+  /** Discard retained parser state and begin the next input at an empty source. */
+  reset(): MarkdownControllerSnapshot {
+    this.resetInternal();
+    return this.snapshot;
+  }
+
+  private appendInternal(chunk: string): void {
+    if (chunk.length === 0) return;
+    const remaining = MAX_MARKDOWN_SOURCE_LENGTH - this.sourceLengthValue;
+    const accepted = remaining <= 0 ? "" : chunk.slice(0, remaining);
+    const dropped = chunk.length - accepted.length;
+    if (accepted.length > 0) {
+      this.sourceNode = appendTextNode(this.sourceNode, accepted);
+      this.sourceTextValue = undefined;
+      this.sourceLengthValue += accepted.length;
+      this.parsedCharactersValue += accepted.length;
+      this.parsedChunksValue += 1;
+      this.consumeChunk(accepted);
+    }
+    if (dropped > 0) {
+      this.truncatedValue = true;
+      this.truncatedCharactersValue += dropped;
+    }
+    if (accepted.length === 0 && dropped === 0) return;
+    this.revisionValue += 1;
+    this.snapshotValue = undefined;
+  }
+
+  private consumeChunk(chunk: string): void {
+    let start = 0;
+    while (start < chunk.length) {
+      const newline = chunk.indexOf("\n", start);
+      if (newline < 0) {
+        this.appendPending(chunk.slice(start));
+        return;
+      }
+      if (newline > start) this.appendPending(chunk.slice(start, newline));
+      this.consumeLine(this.pendingText());
+      this.clearPending();
+      start = newline + 1;
+    }
+  }
+
+  private consumeLine(line: string): void {
+    if (this.activeCodeLanguage !== null) {
+      if (line.trimStart().startsWith("```")) {
+        this.blocksValue.push(this.codeBlock());
+        this.activeCodeLanguage = null;
+        this.clearCodeSource();
+        this.codeTruncatedValue = false;
+      } else if (this.codeLineCountValue < MAX_CODE_BLOCK_LINES) {
+        this.appendCodeLine(line);
+      } else {
+        this.codeTruncatedValue = true;
+        this.truncatedValue = true;
+        this.truncatedCharactersValue += line.length;
+      }
+      return;
+    }
+    if (this.blocksValue.length >= MAX_MARKDOWN_BLOCKS) {
+      this.truncatedValue = true;
+      this.truncatedCharactersValue += line.length;
+      return;
+    }
+    const fence = fenceLanguage(line);
+    if (fence !== null) {
+      this.activeCodeLanguage = fence;
+      this.clearCodeSource();
+      return;
+    }
+    if (line.trim().length === 0) return;
+    const heading = headingSource(line);
+    this.blocksValue.push(
+      Object.freeze(
+        heading === null
+          ? { kind: "paragraph" as const, source: line }
+          : { kind: "heading" as const, level: heading.level, source: heading.source },
+      ),
+    );
+  }
+
+  private codeBlock(): MarkdownBlock {
+    const activeCodeLanguage = this.activeCodeLanguage;
+    const codeSourceNode = this.codeSourceNode;
+    return codeBlockFor(
+      activeCodeLanguage,
+      () => materializeTextNode(codeSourceNode),
+      this.codeTruncatedValue,
+    );
+  }
+
+  private resetInternal(): void {
+    this.sourceNode = null;
+    this.sourceTextValue = undefined;
+    this.sourceLengthValue = 0;
+    this.blocksValue = [];
+    this.clearPending();
+    this.clearCodeSource();
+    this.codeTruncatedValue = false;
+    this.activeCodeLanguage = null;
+    this.truncatedCharactersValue = 0;
+    this.truncatedValue = false;
+    this.revisionValue += 1;
+    this.resetsValue += 1;
+    this.snapshotValue = undefined;
+    this.sourceInputValue = undefined;
+    this.clearChunkInput();
+  }
+
+  private findChunkBoundary(
+    chunks: readonly string[],
+  ): { readonly index: number; readonly offset: number } | null {
+    if (this.sourceLengthValue === 0) return { index: 0, offset: 0 };
+    const sourceParts = textNodeParts(this.sourceNode);
+    let sourcePartIndex = 0;
+    let sourcePartOffset = 0;
+    let sourceOffset = 0;
+    for (let index = 0; index < chunks.length; index += 1) {
+      const chunk = chunks[index];
+      if (typeof chunk !== "string") throw new TypeError("markdown chunk must be a string");
+      let chunkOffset = 0;
+      while (chunkOffset < chunk.length && sourceOffset < this.sourceLengthValue) {
+        const sourcePart = sourceParts[sourcePartIndex];
+        if (sourcePart === undefined) return null;
+        const available = Math.min(
+          chunk.length - chunkOffset,
+          sourcePart.length - sourcePartOffset,
+        );
+        if (
+          sourcePart.slice(sourcePartOffset, sourcePartOffset + available) !==
+          chunk.slice(chunkOffset, chunkOffset + available)
+        ) {
+          return null;
+        }
+        sourceOffset += available;
+        chunkOffset += available;
+        sourcePartOffset += available;
+        if (sourcePartOffset === sourcePart.length) {
+          sourcePartIndex += 1;
+          sourcePartOffset = 0;
+        }
+      }
+      if (sourceOffset === this.sourceLengthValue) {
+        if (chunkOffset < chunk.length) return { index, offset: chunkOffset };
+        return { index: index + 1, offset: 0 };
+      }
+    }
+    return sourceOffset === this.sourceLengthValue ? { index: chunks.length, offset: 0 } : null;
+  }
+
+  private replaceInput(): void {
+    if (
+      this.sourceLengthValue > 0 ||
+      this.blocksValue.length > 0 ||
+      this.pendingLengthValue > 0 ||
+      this.codeLineCountValue > 0 ||
+      this.activeCodeLanguage !== null ||
+      this.truncatedValue
+    ) {
+      this.resetInternal();
+      return;
+    }
+    this.snapshotValue = undefined;
+    this.sourceInputValue = undefined;
+    this.clearChunkInput();
+  }
+
+  private sourceText(): string {
+    if (this.sourceTextValue === undefined) {
+      this.sourceTextValue = materializeTextNode(this.sourceNode);
+    }
+    return this.sourceTextValue;
+  }
+
+  private pendingText(): string {
+    return materializeTextNode(this.pendingNode);
+  }
+
+  private appendPending(value: string): void {
+    if (value.length === 0) return;
+    this.pendingNode = appendTextNode(this.pendingNode, value);
+    this.pendingLengthValue += value.length;
+    this.pendingHasVisibleValue ||= value.trim().length > 0;
+    const previewLimit = MAX_MARKDOWN_LABEL_LENGTH + 16;
+    if (this.pendingPreviewValue.length < previewLimit) {
+      this.pendingPreviewValue += value.slice(0, previewLimit - this.pendingPreviewValue.length);
+    }
+  }
+
+  private clearPending(): void {
+    this.pendingNode = null;
+    this.pendingLengthValue = 0;
+    this.pendingPreviewValue = "";
+    this.pendingHasVisibleValue = false;
+  }
+
+  private appendCodeLine(line: string): void {
+    this.codeSourceNode = appendTextNode(
+      this.codeSourceNode,
+      this.codeLineCountValue === 0 ? line : `\n${line}`,
+    );
+    this.codeLineCountValue += 1;
+  }
+
+  private clearCodeSource(): void {
+    this.codeSourceNode = null;
+    this.codeLineCountValue = 0;
+  }
+
+  private clearChunkInput(): void {
+    this.chunksInputValue = undefined;
+    this.consumedChunksValue = 0;
+    this.consumedChunkOffsetValue = 0;
+  }
+}
+
+function sameChunks(chunks: readonly string[], previous: readonly string[] | undefined): boolean {
+  if (previous === undefined || chunks.length !== previous.length) return false;
+  return chunks.every((chunk, index) => chunk === previous[index]);
+}
+
+function pendingBlocksFor(
+  blockCount: number,
+  pendingNode: TextNode | null,
+  pendingPreview: string,
+  pendingHasVisible: boolean,
+  activeCodeLanguage: string | null,
+  codeSourceNode: TextNode | null,
+  codeLineCount: number,
+  codeTruncated: boolean,
+): readonly MarkdownBlock[] {
+  if (activeCodeLanguage !== null) {
+    const pendingFence = pendingPreview.trimStart().startsWith("```");
+    return [
+      codeBlockFor(
+        activeCodeLanguage,
+        () => {
+          let source = materializeTextNode(codeSourceNode);
+          const pending = materializeTextNode(pendingNode);
+          if (pending.length > 0 && !pendingFence && codeLineCount < MAX_CODE_BLOCK_LINES) {
+            source = appendCodeLineText(source, pending);
+          }
+          return source;
+        },
+        codeTruncated,
+      ),
+    ];
+  }
+  if (!pendingHasVisible || blockCount >= MAX_MARKDOWN_BLOCKS) return [];
+  const fence = fenceLanguage(pendingPreview);
+  if (fence !== null) {
+    return [
+      Object.freeze({
+        kind: "code" as const,
+        ...(fence === "" ? {} : { language: fence }),
+        source: "",
+      }),
+    ];
+  }
+  const headingLevel = headingLevelFromPreview(pendingPreview);
+  if (headingLevel === null) {
+    return [lazyParagraphBlock(pendingNode)];
+  }
+  return [lazyHeadingBlock(pendingNode, headingLevel)];
+}
+
+function codeBlockFor(
+  activeCodeLanguage: string | null,
+  source: string | (() => string),
+  truncated = false,
+): MarkdownBlock {
+  let materialized: string | undefined;
+  return Object.freeze({
+    kind: "code" as const,
+    ...(activeCodeLanguage === "" || activeCodeLanguage === null
+      ? {}
+      : { language: activeCodeLanguage }),
+    ...(truncated ? { truncated: true } : {}),
+    get source(): string {
+      if (typeof source === "string") return source;
+      if (materialized === undefined) materialized = source();
+      return materialized;
+    },
+  });
+}
+
+export function withTruncationNotice(
+  blocks: readonly MarkdownBlock[],
+  truncated: boolean,
+): readonly MarkdownBlock[] {
+  if (!truncated) return Object.freeze([...blocks]);
+  const last = blocks.at(-1);
+  if (last?.kind === "code" && last.truncated === true) return Object.freeze([...blocks]);
+  const notice: MarkdownBlock = Object.freeze({
+    kind: "notice",
+    source: MARKDOWN_TRUNCATION_MARKER,
+  });
+  return Object.freeze([...blocks.slice(0, Math.max(0, MAX_MARKDOWN_BLOCKS - 1)), notice]);
+}
+
+function lazyParagraphBlock(pendingNode: TextNode | null): MarkdownBlock {
+  let source: string | undefined;
+  return Object.freeze({
+    kind: "paragraph" as const,
+    get source(): string {
+      if (source === undefined) source = materializeTextNode(pendingNode);
+      return source;
+    },
+  });
+}
+
+function lazyHeadingBlock(pendingNode: TextNode | null, level: number): MarkdownBlock {
+  let source: string | undefined;
+  return Object.freeze({
+    kind: "heading" as const,
+    level,
+    get source(): string {
+      if (source === undefined) {
+        source = materializeTextNode(pendingNode).slice(level).trim();
+      }
+      return source;
+    },
+  });
+}
+
+function headingLevelFromPreview(preview: string): number | null {
+  let level = 0;
+  while (level < preview.length && level < 6 && preview[level] === "#") level += 1;
+  return level > 0 && preview[level] === " " ? level : null;
+}
+
+function appendCodeLineText(source: string, line: string): string {
+  return source.length === 0 ? line : `${source}\n${line}`;
+}
+
+function headingSource(line: string): { readonly level: number; readonly source: string } | null {
+  let level = 0;
+  while (level < line.length && level < 6 && line[level] === "#") level += 1;
+  if (level === 0 || line[level] !== " ") return null;
+  const source = line.slice(level).trim();
+  return source.length === 0 ? null : { level, source };
+}
+
+function fenceLanguage(line: string): string | null {
+  const trimmed = line.trimStart();
+  if (!trimmed.startsWith("```")) return null;
+  return boundedText(trimmed.slice(3).trim(), MAX_MARKDOWN_LABEL_LENGTH);
+}
+
+function boundedText(value: string, maximum: number): string {
+  if (value.length <= maximum) return value;
+  const result = value.slice(0, maximum);
+  const final = result.charCodeAt(result.length - 1);
+  return final >= 0xd800 && final <= 0xdbff ? result.slice(0, -1) : result;
+}

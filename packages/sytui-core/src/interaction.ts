@@ -43,6 +43,16 @@ export type {
   PointerGesture,
 } from "./interaction-shared.ts";
 export type {
+  CommandKeymapBinding,
+  CommandKeymapLayer,
+  CommandKeymapInspection,
+  CommandLegendMetadata,
+  CommandLegendRoute,
+  KeymapInspection,
+  KeymapLayer,
+} from "./interaction-keymap.ts";
+export type {
+  CompositeKeyConflictDiagnostic,
   CompositeKeyContract,
   CompositeKeyClock,
   CompositeKeyDiagnostics,

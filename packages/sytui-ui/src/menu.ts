@@ -7,6 +7,7 @@ import {
   mergeLayout,
   withDisabled,
   withRole,
+  withRelationships,
   withSelection,
 } from "./component-helpers.ts";
 import {
@@ -71,7 +72,10 @@ export const Menu = (props: MenuProps): UIElement => {
         }),
         semantics: withRole(
           withSelection(
-            item.description === undefined ? undefined : { description: item.description },
+            withRelationships(
+              item.description === undefined ? undefined : { description: item.description },
+              rest.id === undefined ? [] : [rest.id],
+            ),
             selected,
             disabled,
           ),
@@ -114,16 +118,19 @@ export const Menu = (props: MenuProps): UIElement => {
         focusable: false,
       }),
       semantics: withRole(
-        withDisabled(
-          {
-            ...rest.semantics,
-            value:
-              rest.semantics?.value ?? (loading ? "loading..." : (active?.label ?? emptyLabel)),
-            ...(loading && rest.semantics?.description === undefined
-              ? { description: "menu items are loading" }
-              : {}),
-          },
-          surfaceDisabled,
+        withRelationships(
+          withDisabled(
+            {
+              ...rest.semantics,
+              value:
+                rest.semantics?.value ?? (loading ? "loading..." : (active?.label ?? emptyLabel)),
+              ...(loading && rest.semantics?.description === undefined
+                ? { description: "menu items are loading" }
+                : {}),
+            },
+            surfaceDisabled,
+          ),
+          active === undefined ? [] : [active.id],
         ),
         role,
         label,

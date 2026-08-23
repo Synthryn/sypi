@@ -12,6 +12,7 @@ import {
 } from "./component-helpers.ts";
 import { cleanProps } from "./component-utils.ts";
 import { Text } from "./controls.ts";
+import { mergeUIClassName, UI_THEME_CLASS_NAMES } from "./theme.ts";
 
 /** Maximum terminal dimension accepted by a split pane's cell calculations. */
 export const MAX_SPLIT_PANE_DIMENSION = 32_768;
@@ -71,6 +72,7 @@ export interface SplitPaneProps extends UICommonProps {
 export const SplitPane = (props: SplitPaneProps): UIElement => {
   const {
     children,
+    className: sourceClassName,
     panes,
     primary,
     secondary,
@@ -153,6 +155,10 @@ export const SplitPane = (props: SplitPaneProps): UIElement => {
   return NativeView(
     cleanProps({
       ...rest,
+      className: mergeUIClassName(
+        rest.style?.recipe === undefined ? UI_THEME_CLASS_NAMES["ui-surface"] : undefined,
+        sourceClassName,
+      ),
       label,
       children: [primaryPane, divider, secondaryPane],
       style: rootStyle(rest.style, orientation, isCompact, spacing, unavailable),
@@ -415,7 +421,7 @@ function dividerActions(
       commandId: options.resizeCommandId,
       title: `drag ${options.label}`,
       disabled,
-      keyboardRoutes: Object.freeze([]),
+      keyboardRoutes: Object.freeze([{ keys: Object.freeze(["Enter"]) }]),
       pointerRoutes: Object.freeze([{ gesture: "drag", button: "primary" }]),
     }),
     createActionBinding({

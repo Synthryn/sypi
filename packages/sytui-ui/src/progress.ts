@@ -7,6 +7,7 @@ import {
 import { fraction, mergeLayout } from "./component-helpers.ts";
 import { cleanProps } from "./component-utils.ts";
 import { Text } from "./controls.ts";
+import { mergeUIClassName, UI_THEME_CLASS_NAMES } from "./theme.ts";
 import { boundedColumns, responsiveMode } from "./catalogue/shell-policy.ts";
 
 export const DEFAULT_PROGRESS_WIDTH = 32;
@@ -31,6 +32,7 @@ export interface ProgressProps extends UICommonProps {
 export const Progress = (props: ProgressProps): UIElement => {
   const {
     children,
+    className: sourceClassName,
     value,
     max = 100,
     label: sourceLabel = "progress",
@@ -53,6 +55,10 @@ export const Progress = (props: ProgressProps): UIElement => {
     cleanProps({
       ...rest,
       children: children === undefined ? Text({ text: track }) : [Text({ text: track }), children],
+      className: mergeUIClassName(
+        rest.style?.recipe === undefined ? UI_THEME_CLASS_NAMES["ui-status"] : undefined,
+        sourceClassName,
+      ),
       label,
       style: mergeLayout(rest.style, {
         direction: "column",

@@ -183,27 +183,27 @@ export class TreeController extends ControllerBase<TreeSnapshot> {
       }
       const parentIndex =
         target.parentId === null ? -1 : visibleIndex(current.visibleItems, target.parentId);
-      return parentIndex < 0 ? this.noop() : this.moveTo(parentIndex);
+      return parentIndex < 0 ? this.noop(activeId) : this.moveTo(parentIndex);
     }
     if (command.kind === "child") {
-      if (!target.hasChildren) return this.noop();
+      if (!target.hasChildren) return this.noop(activeId);
       if (!target.expanded) return this.setExpanded(target.id, true, activeId);
       const childIndex = firstChildIndex(current.visibleItems, activeIndex, target.id);
-      return childIndex < 0 ? this.noop() : this.moveTo(childIndex);
+      return childIndex < 0 ? this.noop(activeId) : this.moveTo(childIndex);
     }
     if (command.kind === "toggle") {
       return target.hasChildren
         ? this.setExpanded(target.id, !target.expanded, activeId)
-        : this.noop();
+        : this.noop(activeId);
     }
     if (command.kind === "expand") {
       return target.hasChildren && !target.expanded
         ? this.setExpanded(target.id, true, activeId)
-        : this.noop();
+        : this.noop(activeId);
     }
     return target.hasChildren && target.expanded
       ? this.setExpanded(target.id, false, activeId)
-      : this.noop();
+      : this.noop(activeId);
   }
 
   private moveTo(index: number): ControllerResult<TreeMutation> {
@@ -225,7 +225,7 @@ export class TreeController extends ControllerBase<TreeSnapshot> {
     activeId: string,
   ): ControllerResult<TreeMutation> {
     const updated = updateExpanded(this.snapshot.items, id, expanded);
-    if (!updated.changed) return this.noop();
+    if (!updated.changed) return this.noop(activeId);
     return success({
       items: updated.items,
       activeId,
@@ -235,12 +235,12 @@ export class TreeController extends ControllerBase<TreeSnapshot> {
     });
   }
 
-  private noop(): ControllerResult<TreeMutation> {
+  private noop(activeId: string | null = this.snapshot.activeId): ControllerResult<TreeMutation> {
     return success({
       items: this.snapshot.items,
-      activeId: this.snapshot.activeId,
+      activeId,
       selectedId: this.snapshot.selectedId,
-      changed: false,
+      changed: this.snapshot.activeId !== activeId,
       activated: false,
     });
   }

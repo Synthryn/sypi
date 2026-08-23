@@ -93,12 +93,18 @@ export type StyleUtilityVariantPrefix =
   | "reduced-motion"
   | `@${string}`;
 
-/** A bounded type-level approximation of composable utility prefixes. */
+/**
+ * A bounded type-level approximation of composable utility prefixes.
+ *
+ * Runtime parsing accepts longer chains, but keeping authoring types to two
+ * prefixes avoids multiplying custom theme token unions into an unusable
+ * template-literal type. Dynamic chains remain valid through the string
+ * compile boundary.
+ */
 export type StyleUtility<TokenName extends string = string> =
   | StyleUtilityLeaf<TokenName>
   | `${StyleUtilityVariantPrefix}:${StyleUtilityLeaf<TokenName>}`
-  | `${StyleUtilityVariantPrefix}:${StyleUtilityVariantPrefix}:${StyleUtilityLeaf<TokenName>}`
-  | `${StyleUtilityVariantPrefix}:${StyleUtilityVariantPrefix}:${StyleUtilityVariantPrefix}:${StyleUtilityLeaf<TokenName>}`;
+  | `${StyleUtilityVariantPrefix}:${StyleUtilityVariantPrefix}:${StyleUtilityLeaf<TokenName>}`;
 
 export interface StyleLayoutPatch {
   readonly direction?: "column" | "row";
@@ -381,10 +387,9 @@ function compileUncached(input: StyleCompileInput): ContractResult<StyleCompilat
     disabled: input.state?.disabled ?? false,
   };
   const capabilities: StyleCapabilities = {
-    colorDepth:
-      environment.noColor === true
-        ? "monochrome"
-        : (input.capabilities?.colorDepth ?? environment.colorDepth ?? theme.colorDepth),
+    colorDepth: theme.noColor
+      ? "monochrome"
+      : (input.capabilities?.colorDepth ?? environment.colorDepth ?? theme.colorDepth),
     mouse: input.capabilities?.mouse ?? environment.mouse ?? false,
     reducedMotion: input.capabilities?.reducedMotion ?? environment.reducedMotion ?? false,
   };

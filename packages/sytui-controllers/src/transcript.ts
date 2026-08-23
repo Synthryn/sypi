@@ -18,7 +18,7 @@ export type TranscriptKey = string | number | bigint;
 export type TranscriptRole = "assistant" | "error" | "system" | "tool" | "user";
 
 /** How an entry's content is interpreted by the public transcript component. */
-export type TranscriptEntryKind = "code" | "markdown" | "plain";
+export type TranscriptEntryKind = "code" | "diff" | "markdown" | "plain";
 
 export const MAX_TRANSCRIPT_ENTRIES = 65_536;
 export const MAX_TRANSCRIPT_ENTRY_ID_LENGTH = 256;
@@ -230,11 +230,12 @@ export class TranscriptController extends ControllerBase<TranscriptSnapshot> {
       }
       const entries = this.snapshot.entries.slice();
       entries[index] = updated;
-      const retained = retainWithinBounds(
+      const retained = retainWithinBoundsPreservingKey(
         entries,
         this.#bytes - currentSize + updatedSize,
         this.snapshot.maxEntries,
         this.snapshot.maxBytes,
+        key,
       );
       const trimmed = this.snapshot.trimmed + retained.trimmed;
       if (retained.trimmed === 0) {
@@ -486,6 +487,36 @@ function retainWithinBounds(
   };
 }
 
+/**
+ * Keep an updated key addressable even when its replacement would otherwise
+ * make it the first row evicted by the aggregate budget.
+ */
+function retainWithinBoundsPreservingKey(
+  entries: readonly TranscriptEntry[],
+  bytes: number,
+  maxEntries: number,
+  maxBytes: number,
+  preservedKey: string,
+): RetainedEntries {
+  const retained = entries.slice();
+  let retainedBytes = bytes;
+  let removed = 0;
+  while (retained.length > maxEntries || retainedBytes > maxBytes) {
+    const candidateIndex = retained.findIndex((entry) => keyOf(entry.id) !== preservedKey);
+    if (candidateIndex < 0) break;
+    const candidate = retained[candidateIndex];
+    if (candidate === undefined) break;
+    retainedBytes -= entryByteLength(candidate);
+    retained.splice(candidateIndex, 1);
+    removed += 1;
+  }
+  return {
+    entries: retained,
+    bytes: retainedBytes,
+    trimmed: removed,
+  };
+}
+
 function createEntryIndex(entries: readonly TranscriptEntry[]): Map<string, number> {
   const index = new Map<string, number>();
   entries.forEach((entry, position) => index.set(keyOf(entry.id), position));
@@ -609,7 +640,7 @@ function boundedMaterialized(value: number): number {
 }
 
 function isEntryKind(value: TranscriptEntryKind): value is TranscriptEntryKind {
-  return value === "code" || value === "markdown" || value === "plain";
+  return value === "code" || value === "diff" || value === "markdown" || value === "plain";
 }
 
 function isRole(value: TranscriptRole): value is TranscriptRole {

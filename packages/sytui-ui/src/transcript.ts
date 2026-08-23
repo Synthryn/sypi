@@ -20,11 +20,14 @@ import { cleanProps } from "./component-utils.ts";
 import { Text } from "./controls.ts";
 import { FailureState, LoadingState, EmptyState } from "./states.ts";
 import { CodeBlock, Markdown } from "./markdown.ts";
+import { Diff } from "./diff.ts";
 
 export const DEFAULT_TRANSCRIPT_MATERIALIZED = 128;
 export const MAX_TRANSCRIPT_LABEL_LENGTH = 4_096;
 export const MAX_TRANSCRIPT_SEMANTIC_PREVIEW_LENGTH = 4_096;
 const MAX_TRANSCRIPT_SURFACE_BYTES = 16 * 1024 * 1024;
+export const TRANSCRIPT_TRUNCATION_MARKER = "transcript: older entries omitted";
+const TRANSCRIPT_ENTRY_TRUNCATION_MARKER = "transcript: entry content truncated";
 
 export type TranscriptStatus = "error" | "loading" | "ready";
 
@@ -71,18 +74,18 @@ export const Transcript = (props: TranscriptProps): UIElement => {
   const entries = bounded.entries;
   const overflowed = hasOverflow(bounded.overflowed, snapshot?.trimmed);
   const followTail = requestedFollowTail ?? snapshot?.followTail ?? true;
-  const window = materialize(entries, limit, offset, followTail);
+  const receipt = overflowReceipt(overflowed, bounded.omitted, snapshot?.trimmed);
+  const window = materialize(entries, materializedLimit(limit, receipt), offset, followTail);
   const status = resolveStatus(requestedStatus, entries.length);
-  const stateChild =
-    status === "loading"
-      ? LoadingState({ message: boundedMessage(message ?? loadingLabel) })
-      : status === "error"
-        ? FailureState({ message: boundedMessage(message ?? errorLabel) })
-        : status === "ready" && entries.length === 0
-          ? EmptyState({ message: boundedMessage(message ?? emptyLabel) })
-          : undefined;
-  const entryChildren = window.entries.map((entry) => transcriptEntry(entry));
-  const content = stateChild === undefined ? entryChildren : [stateChild];
+  const stateChild = transcriptState(
+    status,
+    entries.length,
+    message,
+    emptyLabel,
+    loadingLabel,
+    errorLabel,
+  );
+  const content = transcriptContent(stateChild, receipt, window.entries);
   const logicalCount = sourceEntries.length;
   const value = `${String(logicalCount)} ${logicalCount === 1 ? "entry" : "entries"}`;
   return NativeView(
@@ -123,18 +126,43 @@ function transcriptEntry(entry: TranscriptEntry): UIElement {
 }
 
 function entryContent(entry: TranscriptEntry): UIElement {
+  const content = boundedEntryContent(entry.content);
   if (entry.kind === "code") {
-    return CodeBlock({ code: boundedMessage(entry.content), language: entry.language });
+    return CodeBlock({
+      code: content.value,
+      language: entry.language,
+      truncated: content.truncated,
+    });
   }
-  if (entry.kind === "plain") return Text({ text: boundedMessage(entry.content) });
+  if (entry.kind === "diff")
+    return Diff({ source: content.value, label: `${entry.role ?? "message"} diff` });
+  if (entry.kind === "plain") {
+    return Text({
+      text: content.value,
+      ...(content.truncated
+        ? {
+            semantics: {
+              role: "status" as const,
+              name: "transcript entry truncation",
+              value: TRANSCRIPT_ENTRY_TRUNCATION_MARKER,
+              live: "polite" as const,
+            },
+          }
+        : {}),
+    });
+  }
   return Markdown({
-    source: boundedMessage(entry.content),
+    source: content.value,
     label: `${entry.role ?? "message"} content`,
+    ...(content.truncated
+      ? { semantics: { role: "document" as const, live: "polite" as const } }
+      : {}),
   });
 }
 
 interface BoundedEntries {
   readonly entries: readonly TranscriptEntry[];
+  readonly omitted: number;
   readonly overflowed: boolean;
 }
 
@@ -146,7 +174,11 @@ function boundedEntries(
   const candidates = start === 0 ? entries : entries.slice(start);
   const countOverflowed = candidates.length < entries.length;
   if (knownBytes !== undefined && knownBytes <= MAX_TRANSCRIPT_SURFACE_BYTES) {
-    return { entries: candidates, overflowed: countOverflowed };
+    return {
+      entries: candidates,
+      omitted: entries.length - candidates.length,
+      overflowed: countOverflowed,
+    };
   }
   let bytes = 0;
   const retained: TranscriptEntry[] = [];
@@ -161,6 +193,7 @@ function boundedEntries(
   retained.reverse();
   return {
     entries: retained.length === candidates.length ? candidates : Object.freeze(retained),
+    omitted: entries.length - retained.length,
     overflowed: countOverflowed || retained.length < candidates.length,
   };
 }
@@ -168,6 +201,59 @@ function boundedEntries(
 function hasOverflow(surfaceOverflow: boolean, trimmed: number | undefined): boolean {
   if (surfaceOverflow) return true;
   return trimmed !== undefined && trimmed > 0;
+}
+
+function overflowReceipt(
+  overflowed: boolean,
+  omitted: number,
+  trimmed: number | undefined,
+): UIElement | undefined {
+  return overflowed ? truncationReceipt(omitted, trimmed) : undefined;
+}
+
+function materializedLimit(limit: number, receipt: UIElement | undefined): number {
+  return receipt === undefined ? limit : Math.max(0, limit - 1);
+}
+
+function transcriptState(
+  status: TranscriptStatus,
+  entryCount: number,
+  message: string | undefined,
+  emptyLabel: string,
+  loadingLabel: string,
+  errorLabel: string,
+): UIElement | undefined {
+  if (status === "loading")
+    return LoadingState({ message: boundedMessage(message ?? loadingLabel) });
+  if (status === "error") return FailureState({ message: boundedMessage(message ?? errorLabel) });
+  if (entryCount === 0) return EmptyState({ message: boundedMessage(message ?? emptyLabel) });
+  return undefined;
+}
+
+function transcriptContent(
+  state: UIElement | undefined,
+  receipt: UIElement | undefined,
+  entries: readonly TranscriptEntry[],
+): readonly UIElement[] {
+  if (state !== undefined) return [state];
+  const entryChildren = entries.map((entry) => transcriptEntry(entry));
+  return receipt === undefined ? entryChildren : [receipt, ...entryChildren];
+}
+
+function truncationReceipt(omitted: number, trimmed: number | undefined): UIElement {
+  const count = Math.max(omitted, trimmed ?? 0);
+  const text =
+    count > 0 ? `${TRANSCRIPT_TRUNCATION_MARKER} (${String(count)})` : TRANSCRIPT_TRUNCATION_MARKER;
+  return Text({
+    text,
+    tone: "muted",
+    semantics: {
+      role: "status",
+      name: "transcript truncation",
+      value: text,
+      live: "polite",
+    },
+  });
 }
 
 function materialize(
@@ -227,6 +313,16 @@ function boundedMessage(value: string): string {
   const result = value.slice(0, MAX_TRANSCRIPT_ENTRY_CONTENT_LENGTH);
   const final = result.charCodeAt(result.length - 1);
   return final >= 0xd800 && final <= 0xdbff ? result.slice(0, -1) : result;
+}
+
+function boundedEntryContent(value: string): {
+  readonly truncated: boolean;
+  readonly value: string;
+} {
+  const bounded = boundedMessage(value);
+  return bounded.length === value.length
+    ? { truncated: false, value: bounded }
+    : { truncated: true, value: `${bounded}\n${TRANSCRIPT_ENTRY_TRUNCATION_MARKER}` };
 }
 
 function boundedPreview(value: string): string {

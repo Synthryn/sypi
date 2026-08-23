@@ -104,6 +104,42 @@ describe("TreeController", () => {
     ).toMatchObject({ ok: false, error: { code: "controller-invalid-input" } });
   });
 
+  it("recovers focus when a targeted structural command is already a no-op", () => {
+    const controller = new TreeController({
+      items: [
+        { id: "first", label: "First" },
+        { id: "second", label: "Second" },
+      ],
+    });
+
+    const targeted = requireSuccess(
+      controller.dispatch({
+        kind: "command",
+        commandId: "tree.child",
+        index: 1,
+      }),
+    );
+    expect(targeted).toMatchObject({ changed: true, snapshot: { activeId: "second" } });
+
+    const repeated = requireSuccess(
+      controller.dispatch({
+        kind: "command",
+        commandId: "tree.child",
+        index: 1,
+      }),
+    );
+    expect(repeated).toMatchObject({ changed: false, snapshot: { activeId: "second" } });
+
+    const recovered = requireSuccess(
+      controller.dispatch({
+        kind: "command",
+        commandId: "tree.child",
+        index: 0,
+      }),
+    );
+    expect(recovered).toMatchObject({ changed: true, snapshot: { activeId: "first" } });
+  });
+
   it("keeps left and right structural routes distinct at every tree level", () => {
     const controller = new TreeController({
       items: [

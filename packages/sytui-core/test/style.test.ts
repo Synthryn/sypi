@@ -322,6 +322,18 @@ describe("SyTUI StyleIR and utility compiler", () => {
     });
   });
 
+  it("keeps an explicit monochrome environment ahead of conflicting capabilities", () => {
+    const compilation = requireCompilation(
+      compileStyle({
+        utilities: "mono:bg-surface",
+        capabilities: { colorDepth: "truecolor" },
+        environment: { colorDepth: "monochrome" },
+      }),
+    );
+
+    expect(compilation.ir.paint.background).toBe("default");
+  });
+
   it("keeps the compiler cache bounded and reusable", () => {
     const compiler = new StyleCompiler({ maxCacheEntries: 2 });
     const first = compiler.compile({ utilities: "p-1" });

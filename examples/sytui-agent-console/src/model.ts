@@ -325,9 +325,11 @@ function createStreamHandlers(
         kind:
           role === "error"
             ? ("plain" as const)
-            : content.trimStart().startsWith("```")
-              ? ("code" as const)
-              : ("markdown" as const),
+            : isDiffLine(content)
+              ? ("diff" as const)
+              : content.trimStart().startsWith("```")
+                ? ("code" as const)
+                : ("markdown" as const),
         role,
       };
     });
@@ -373,6 +375,18 @@ function createStreamHandlers(
   }
 
   return Object.freeze({ appendStreamChunk, flushStream, dispose });
+}
+
+function isDiffLine(content: string): boolean {
+  const line = content.trimStart();
+  return (
+    line.startsWith("diff --git ") ||
+    line.startsWith("@@ ") ||
+    line.startsWith("+++ ") ||
+    line.startsWith("--- ") ||
+    (line.startsWith("+") && !line.startsWith("+++")) ||
+    (line.startsWith("-") && !line.startsWith("---"))
+  );
 }
 
 function utf8ByteLength(value: string): number {

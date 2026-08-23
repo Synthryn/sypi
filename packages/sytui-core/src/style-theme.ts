@@ -382,20 +382,26 @@ export function resolveThemeColor(
     }
     visited.add(current);
 
-    const alias = theme.tokenAliases[current];
+    const alias = Object.hasOwn(theme.tokenAliases, current)
+      ? theme.tokenAliases[current]
+      : undefined;
     if (alias !== undefined) {
       validateIdentifier(alias, "theme token alias target");
       current = alias;
       continue;
     }
 
-    const token = theme.tokens[current];
+    const token = Object.hasOwn(theme.tokens, current) ? theme.tokens[current] : undefined;
     if (token !== undefined) {
       validateColorReference(token, "theme color value");
       const tokenLiteral = terminalColorLiteral(token);
       if (tokenLiteral !== null) return lowerTerminalColor(tokenLiteral, colorDepth, cache);
-      const semanticColor = DEFAULT_THEME_TERMINAL_COLORS[token];
-      if (semanticColor !== undefined) return lowerTerminalColor(semanticColor, colorDepth, cache);
+      if (token === current) {
+        const semanticColor = DEFAULT_THEME_TERMINAL_COLORS[current];
+        if (semanticColor !== undefined) {
+          return lowerTerminalColor(semanticColor, colorDepth, cache);
+        }
+      }
       current = token;
       continue;
     }
@@ -511,7 +517,7 @@ export function resolveGlyph(
   ascii = theme.ascii,
 ): ContractResult<string> {
   try {
-    const glyph = theme.glyphs[name];
+    const glyph = Object.hasOwn(theme.glyphs, name) ? theme.glyphs[name] : undefined;
     if (glyph === undefined) invalid("a declared glyph name", name);
     validateGlyph(glyph, name);
     return contractSuccess(ascii ? glyph.ascii : glyph.unicode);

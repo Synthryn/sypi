@@ -70,6 +70,18 @@ describe("agent console consumer", () => {
     burst.dispose();
   });
 
+  it("classifies streamed patch rows as diff transcript state", () => {
+    const model = createAgentConsoleModel();
+    model.appendStreamChunk("@@ -1 +1 @@\n-old\n+new\n");
+
+    expect(model.controllers.transcript.snapshot.entries.slice(-3)).toMatchObject([
+      { content: "@@ -1 +1 @@", kind: "diff" },
+      { content: "-old", kind: "diff" },
+      { content: "+new", kind: "diff" },
+    ]);
+    model.dispose();
+  });
+
   it("marks oversized newline-free lines for one-byte and burst delivery", () => {
     const oversized = "x".repeat(MAX_PENDING_STREAM_BYTES * 2);
     const oneByte = createAgentConsoleModel();

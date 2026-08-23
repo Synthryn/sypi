@@ -300,11 +300,13 @@ export { KeyboardLegend } from "./legend.ts";
 export type { KeyboardLegendItem, KeyboardLegendProps } from "./legend.ts";
 export { CodeBlock, Markdown } from "./markdown.ts";
 export {
+  CODE_TRUNCATION_MARKER,
   MAX_CODE_BLOCK_LINES,
   MAX_MARKDOWN_BLOCKS,
   MAX_MARKDOWN_INLINE_NODES,
   MAX_MARKDOWN_LABEL_LENGTH,
   MAX_MARKDOWN_SOURCE_LENGTH,
+  MARKDOWN_TRUNCATION_MARKER,
 } from "./markdown.ts";
 export { MarkdownController } from "./markdown.ts";
 export type {
@@ -322,7 +324,7 @@ export type {
   ComposerToolState,
   ComposerToolStatus,
 } from "./composer.ts";
-export { Transcript } from "./transcript.ts";
+export { Transcript, TRANSCRIPT_TRUNCATION_MARKER } from "./transcript.ts";
 export type {
   TranscriptEntry,
   TranscriptEntryKind,
@@ -333,6 +335,8 @@ export type {
 } from "./transcript.ts";
 export {
   DEFAULT_LOG_VIEWER_MATERIALIZED,
+  LOG_VIEWER_CONTENT_TRUNCATION_MARKER,
+  LOG_VIEWER_TRUNCATION_MARKER,
   LogViewer,
   MAX_LOG_VIEWER_ENTRIES,
   MAX_LOG_VIEWER_LABEL_LENGTH,

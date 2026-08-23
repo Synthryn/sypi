@@ -26,6 +26,14 @@ import {
   MAX_INTERACTION_BINDINGS,
   MAX_INTERACTION_COMMANDS,
 } from "./interaction-shared.ts";
+import {
+  createKeymapLayers,
+  createLegendMetadata,
+  inspectKeymap,
+  type CommandKeymapInspection,
+  type CommandKeymapLayer,
+  type CommandLegendMetadata,
+} from "./interaction-keymap.ts";
 
 export function normalizeKeyStroke(input: KeyStroke): InteractionResult<KeyStroke> {
   if (input.key.length === 0 || input.key.length > 64) {
@@ -153,22 +161,8 @@ export class CommandRegistry {
   }
 
   register(definition: CommandDefinition): InteractionResult<CommandRegistration> {
-    if (
-      !validIdentifier(definition.id) ||
-      definition.title.length === 0 ||
-      definition.title.length > 256 ||
-      (definition.contextDomain !== undefined && !validIdentifier(definition.contextDomain))
-    ) {
-      return failure(
-        errorRecord(
-          "interaction-command-invalid",
-          "interaction.command.register",
-          ["a valid command identifier, title, and context domain"],
-          [definition.id, definition.contextDomain ?? "none"],
-          "use bounded identifiers and a non-empty title",
-        ),
-      );
-    }
+    const invalid = invalidCommandDefinition(definition);
+    if (invalid !== null) return failure(invalid);
     if (this.#commands.has(definition.id)) {
       return failure(
         errorRecord(
@@ -192,10 +186,18 @@ export class CommandRegistry {
       );
     }
     const keyboard: string[] = [];
+    const keyboardSequences: KeyStroke[][] = [];
     for (const binding of definition.keyboardRoutes ?? []) {
-      const signature = keySignature(bindingKeys(binding));
+      const sequence: KeyStroke[] = [];
+      for (const stroke of bindingKeys(binding)) {
+        const normalized = normalizeKeyStroke(stroke);
+        if (!normalized.ok) return normalized;
+        sequence.push(normalized.value);
+      }
+      const signature = keySignature(sequence);
       if (!signature.ok) return signature;
       keyboard.push(signature.value);
+      keyboardSequences.push(sequence);
     }
     const pointer = (definition.pointerRoutes ?? []).map(pointerSignature);
     const bindingCount = keyboard.length + pointer.length;
@@ -229,6 +231,9 @@ export class CommandRegistry {
             }),
       }),
       keyboard: Object.freeze(keyboard),
+      keyboardSequences: Object.freeze(
+        keyboardSequences.map((sequence) => Object.freeze(sequence)),
+      ),
       pointer: Object.freeze(pointer),
     });
     const pendingConflicts: CommandConflictDiagnostic[] = [];
@@ -255,6 +260,9 @@ export class CommandRegistry {
           );
         }
       }
+      pendingConflicts.push(
+        ...this.keyboardPrefixConflicts(existing.definition, definition, keyboard),
+      );
       const samePointer = pointer.filter((signature) => existing.pointer.includes(signature));
       for (const signature of samePointer) {
         if (
@@ -375,6 +383,22 @@ export class CommandRegistry {
     return Object.freeze(entries);
   }
 
+  legendMetadata(context?: CommandContext): readonly CommandLegendMetadata[] {
+    return createLegendMetadata([...this.#commands.values()], context);
+  }
+
+  layers(context?: CommandContext): readonly CommandKeymapLayer[] {
+    return createKeymapLayers([...this.#commands.values()], context);
+  }
+
+  inspect(context?: CommandContext): CommandKeymapInspection {
+    return inspectKeymap(this.#revision, [...this.#commands.values()], this.diagnostics(), context);
+  }
+
+  keymap(context?: CommandContext): CommandKeymapInspection {
+    return this.inspect(context);
+  }
+
   diagnostics(): readonly CommandConflictDiagnostic[] {
     return Object.freeze(this.#conflicts.map((diagnostic) => Object.freeze({ ...diagnostic })));
   }
@@ -391,7 +415,7 @@ export class CommandRegistry {
       if (
         definition.disabled === true ||
         stored.keyboard.length === 0 ||
-        !allowedInModal(definition, context) ||
+        !allowedInCommandContext(definition, context) ||
         (definition.targetId !== undefined && definition.targetId !== context.focusedNodeId)
       ) {
         continue;
@@ -420,7 +444,7 @@ export class CommandRegistry {
       if (
         definition.disabled === true ||
         stored.keyboard.length === 0 ||
-        !allowedInModal(definition, context) ||
+        !allowedInCommandContext(definition, context) ||
         (definition.targetId !== undefined && definition.targetId !== context.focusedNodeId)
       ) {
         continue;
@@ -469,7 +493,7 @@ export class CommandRegistry {
         !commandIncluded(stored, options.eligibleCommandIds)
       )
         continue;
-      if (!allowedInModal(stored.definition, context)) continue;
+      if (!allowedInCommandContext(stored.definition, context)) continue;
       if (!this.matchesInput(stored, input)) continue;
       if (stored.definition.targetId !== undefined && stored.definition.targetId !== input.targetId)
         continue;
@@ -600,6 +624,53 @@ export class CommandRegistry {
     });
   }
 
+  private prefixConflict(
+    signature: string,
+    conflictingSignature: string,
+    existing: CommandDefinition,
+    incoming: CommandDefinition,
+  ): CommandConflictDiagnostic {
+    const incomingWins =
+      sourceRank(incoming.source) > sourceRank(existing.source) ||
+      (sourceRank(incoming.source) === sourceRank(existing.source) &&
+        incoming.id.localeCompare(existing.id) < 0);
+    return Object.freeze({
+      input: "keyboard",
+      signature,
+      conflictingSignature,
+      kind: "prefix" as const,
+      winner: incomingWins ? incoming.id : existing.id,
+      loser: incomingWins ? existing.id : incoming.id,
+      winnerSource: incomingWins ? incoming.source : existing.source,
+      loserSource: incomingWins ? existing.source : incoming.source,
+    });
+  }
+
+  private keyboardPrefixConflicts(
+    existing: CommandDefinition,
+    incoming: CommandDefinition,
+    incomingKeyboard: readonly string[],
+  ): readonly CommandConflictDiagnostic[] {
+    if (!commandsOverlap(existing, incoming)) return [];
+    const conflicts: CommandConflictDiagnostic[] = [];
+    for (const existingSignature of this.#commands.get(existing.id)?.keyboard ?? []) {
+      for (const incomingSignature of incomingKeyboard) {
+        if (existingSignature === incomingSignature) continue;
+        const shorter = shorterPrefix(existingSignature, incomingSignature);
+        if (shorter === null) continue;
+        conflicts.push(
+          this.prefixConflict(
+            shorter,
+            shorter === existingSignature ? incomingSignature : existingSignature,
+            existing,
+            incoming,
+          ),
+        );
+      }
+    }
+    return conflicts;
+  }
+
   #rebuildConflicts(): void {
     this.#conflicts.length = 0;
     const values = [...this.#commands.values()];
@@ -617,6 +688,23 @@ export class CommandRegistry {
             this.#conflicts.push(
               this.conflict("keyboard", signature, left.definition, right.definition),
             );
+          }
+        }
+        if (commandsOverlap(left.definition, right.definition)) {
+          for (const leftSignature of left.keyboard) {
+            for (const rightSignature of right.keyboard) {
+              if (leftSignature === rightSignature) continue;
+              const shorter = shorterPrefix(leftSignature, rightSignature);
+              if (shorter === null) continue;
+              this.#conflicts.push(
+                this.prefixConflict(
+                  shorter,
+                  shorter === leftSignature ? rightSignature : leftSignature,
+                  left.definition,
+                  right.definition,
+                ),
+              );
+            }
           }
         }
         for (const signature of left.pointer) {
@@ -641,6 +729,40 @@ function commandIncluded(
   return eligibleCommandIds === undefined || eligibleCommandIds.has(stored.definition.id);
 }
 
+function invalidCommandDefinition(
+  definition: CommandDefinition,
+): ReturnType<typeof errorRecord> | null {
+  if (
+    validIdentifier(definition.id) &&
+    definition.title.length > 0 &&
+    definition.title.length <= 256 &&
+    (definition.contextDomain === undefined || validIdentifier(definition.contextDomain)) &&
+    (definition.layer === undefined || validIdentifier(definition.layer)) &&
+    (definition.focusScopeId === undefined ||
+      definition.focusScopeId === null ||
+      validIdentifier(definition.focusScopeId))
+  ) {
+    return null;
+  }
+  return errorRecord(
+    "interaction-command-invalid",
+    "interaction.command.register",
+    ["valid command, layer, and focus-scope identifiers with a non-empty title"],
+    [definition.id, definition.layer ?? "default", definition.focusScopeId ?? "none"],
+    "use bounded identifiers and a non-empty title",
+  );
+}
+
+function allowedInCommandContext(definition: CommandDefinition, context: CommandContext): boolean {
+  return allowedInModal(definition, context) && allowedInFocusScope(definition, context);
+}
+
+function allowedInFocusScope(definition: CommandDefinition, context: CommandContext): boolean {
+  if (definition.focusScopeId === undefined) return true;
+  const activeScope = context.focusScopeId ?? context.modalScopeId;
+  return activeScope === definition.focusScopeId;
+}
+
 function allowedInModal(definition: CommandDefinition, context: CommandContext): boolean {
   if (context.modalScopeId === null) return true;
   if (definition.source === "host-safety" || definition.source === "modal-scope") return true;
@@ -656,4 +778,10 @@ function allowedInModal(definition: CommandDefinition, context: CommandContext):
     definition.targetId !== null &&
     definition.targetId === context.focusedNodeId
   );
+}
+
+function shorterPrefix(left: string, right: string): string | null {
+  if (right.startsWith(`${left}>`)) return left;
+  if (left.startsWith(`${right}>`)) return right;
+  return null;
 }

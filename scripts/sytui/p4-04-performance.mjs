@@ -23,8 +23,13 @@ export const PERFORMANCE_EVIDENCE_ADMISSION = Object.freeze({
 });
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 
-const { DEDICATED_PERFORMANCE_WORKLOADS, MIN_TIMING_SAMPLES, runNamedPerformanceBenchmarks } =
-  await import(pathToFileURL(join(ROOT, "packages/sytui-testing/dist/index.js")));
+const {
+  DEDICATED_PERFORMANCE_WORKLOADS,
+  MIN_TIMING_SAMPLES,
+  NAMED_PERFORMANCE_REQUIRED_WORKLOADS,
+  runNamedPerformanceBenchmarks,
+  validateDedicatedEnvironmentManifest,
+} = await import(pathToFileURL(join(ROOT, "packages/sytui-testing/dist/index.js")));
 
 function parseArguments(argv) {
   let manifest = DEFAULT_MANIFEST;
@@ -142,7 +147,7 @@ export function createEvidenceReceipt(report, environment) {
     },
     manifestHash: report.evidence.manifestHash,
     artifactHash: report.evidence.artifactHash,
-    requiredWorkloads: [...DEDICATED_PERFORMANCE_WORKLOADS],
+    requiredWorkloads: [...NAMED_PERFORMANCE_REQUIRED_WORKLOADS],
     report,
     schemaVersion: PERFORMANCE_EVIDENCE_SCHEMA,
     ticket: "P4-04",
@@ -156,6 +161,12 @@ export async function runDedicatedPerformanceEvidence({
   output = DEFAULT_OUTPUT,
 } = {}) {
   const manifest = readManifest(manifestPath);
+  try {
+    validateDedicatedEnvironmentManifest(manifest);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "unknown manifest validation failure";
+    throw new Error(`dedicated environment manifest is invalid: ${detail}`, { cause: error });
+  }
   const environment = selectEnvironment(manifest, environmentId);
   if (!PERFORMANCE_EVIDENCE_ADMISSION.enabled) {
     throw new Error(PERFORMANCE_EVIDENCE_ADMISSION.reason);
@@ -164,7 +175,7 @@ export async function runDedicatedPerformanceEvidence({
   const report = await runNamedPerformanceBenchmarks({
     dedicatedEvidence: { binding, environmentId: environment.environmentId, manifest },
     enforceThresholds: true,
-    requiredWorkloads: DEDICATED_PERFORMANCE_WORKLOADS,
+    requiredWorkloads: NAMED_PERFORMANCE_REQUIRED_WORKLOADS,
     samples: MIN_TIMING_SAMPLES,
     warmup: 0,
     workloads: DEDICATED_PERFORMANCE_WORKLOADS,

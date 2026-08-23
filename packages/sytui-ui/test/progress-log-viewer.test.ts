@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { renderElement, type RenderedElement, type UIElement } from "@sytui/jsx";
 import {
   LogViewer,
+  LOG_VIEWER_TRUNCATION_MARKER,
   MAX_LOG_VIEWER_MATERIALIZED,
   Progress,
   type LogViewerEntry,
@@ -77,6 +78,23 @@ describe("SyTUI progress and log content surfaces", () => {
       semantics: { role: "log", value: `${String(entries.length)} entries`, live: "polite" },
     });
     expect(textOf(surface)).toContain(`line ${String(entries.length - 7)}`);
+  });
+
+  it("shows a receipt when the logical log exceeds its retained bound", () => {
+    const entries = Array.from({ length: 8_193 }, (_, index) => ({
+      id: index,
+      message: `line ${String(index)}`,
+    }));
+    const surface = LogViewer({ entries, maxMaterialized: 3 });
+
+    expect(textOf(surface)).toContain(LOG_VIEWER_TRUNCATION_MARKER);
+    expect(surface.children).toHaveLength(3);
+    expect(surface.props).toMatchObject({
+      semantics: {
+        role: "log",
+        description: "following tail; older entries omitted",
+      },
+    });
   });
 
   it.each(VIEWPORTS)("keeps log metadata and semantics bounded at %i columns", (columns) => {

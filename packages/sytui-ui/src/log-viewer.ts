@@ -17,6 +17,8 @@ export const MAX_LOG_VIEWER_MATERIALIZED = 2_048;
 export const MAX_LOG_VIEWER_LINE_LENGTH = 16_384;
 export const MAX_LOG_VIEWER_LABEL_LENGTH = 4_096;
 export const MAX_LOG_VIEWER_SEMANTIC_PREVIEW_LENGTH = 4_096;
+export const LOG_VIEWER_TRUNCATION_MARKER = "log: older entries omitted";
+export const LOG_VIEWER_CONTENT_TRUNCATION_MARKER = "log: entry content truncated";
 
 export type LogViewerLevel = "debug" | "info" | "warn" | "error";
 
@@ -68,9 +70,16 @@ export const LogViewer = (props: LogViewerProps): UIElement => {
   } = props;
   const label = boundedText(sourceLabel, MAX_LOG_VIEWER_LABEL_LENGTH, "log");
   const limit = boundedCount(maxMaterialized);
-  const records = boundedRecords(entries, lines);
-  const physicalLines = flattenRecords(records);
-  const window = materialize(physicalLines, limit, offset, followTail);
+  const bounded = boundedRecords(entries, lines);
+  const flattened = flattenRecords(bounded.records);
+  const physicalLines = flattened.lines;
+  const overflowed = bounded.omitted > 0 || flattened.omitted;
+  const window = materialize(
+    physicalLines,
+    overflowed ? Math.max(0, limit - 1) : limit,
+    offset,
+    followTail,
+  );
   const status = resolveStatus(requestedStatus, physicalLines.length);
   const empty = boundedText(emptyLabel, MAX_LOG_VIEWER_LINE_LENGTH, "no log entries");
   const loading = boundedText(loadingLabel, MAX_LOG_VIEWER_LINE_LENGTH, "loading log...");
@@ -85,8 +94,14 @@ export const LogViewer = (props: LogViewerProps): UIElement => {
           : undefined;
   const mode = responsiveMode(boundedColumns(columns));
   const rowChildren = window.map((line) => logRow(line, mode));
-  const content = stateChild === undefined ? rowChildren : [stateChild];
-  const logicalCount = records.length;
+  const receipt = overflowed ? truncationReceipt(bounded.omitted) : undefined;
+  const content =
+    stateChild === undefined
+      ? receipt === undefined
+        ? rowChildren
+        : [receipt, ...rowChildren]
+      : [stateChild];
+  const logicalCount = bounded.logicalCount;
   return NativeView(
     cleanProps({
       ...rest,
@@ -97,7 +112,7 @@ export const LogViewer = (props: LogViewerProps): UIElement => {
         width: fraction(1),
         overflow: rest.style?.layout?.overflow ?? "clip",
       }),
-      semantics: logSemantics(rest.semantics, label, logicalCount, status, followTail),
+      semantics: logSemantics(rest.semantics, label, logicalCount, status, followTail, overflowed),
     }),
   );
 };
@@ -107,6 +122,17 @@ interface PhysicalLogLine {
   readonly text: string;
   readonly timestamp?: string;
   readonly level?: LogViewerLevel;
+}
+
+interface BoundedRecords {
+  readonly logicalCount: number;
+  readonly omitted: number;
+  readonly records: readonly LogViewerEntry[];
+}
+
+interface FlattenedRecords {
+  readonly lines: readonly PhysicalLogLine[];
+  readonly omitted: boolean;
 }
 
 function logRow(line: PhysicalLogLine, mode: "wide" | "narrow"): UIElement {
@@ -135,6 +161,23 @@ function logRow(line: PhysicalLogLine, mode: "wide" | "narrow"): UIElement {
   );
 }
 
+function truncationReceipt(omitted: number): UIElement {
+  const text =
+    omitted > 0
+      ? `${LOG_VIEWER_TRUNCATION_MARKER} (${String(omitted)})`
+      : LOG_VIEWER_TRUNCATION_MARKER;
+  return Text({
+    text,
+    tone: "muted",
+    semantics: {
+      role: "status",
+      name: "log truncation",
+      value: text,
+      live: "polite",
+    },
+  });
+}
+
 function formatWideLine(line: PhysicalLogLine): string {
   const timestamp = line.timestamp === undefined ? "" : `[${line.timestamp}] `;
   const level = line.level === undefined ? "" : `${line.level.toUpperCase()} `;
@@ -158,18 +201,27 @@ function levelTone(level: LogViewerLevel | undefined): TextProps["tone"] {
 function boundedRecords(
   entries: readonly LogViewerEntry[] | undefined,
   lines: readonly string[] | undefined,
-): readonly LogViewerEntry[] {
+): BoundedRecords {
   if (entries !== undefined) {
     const start = Math.max(0, entries.length - MAX_LOG_VIEWER_ENTRIES);
-    return entries.slice(start);
+    return {
+      logicalCount: entries.length,
+      omitted: entries.length - (entries.length - start),
+      records: entries.slice(start),
+    };
   }
   const source = lines ?? [];
   const start = Math.max(0, source.length - MAX_LOG_VIEWER_ENTRIES);
-  return source.slice(start).map((line, index) => ({ id: start + index, text: line }));
+  return {
+    logicalCount: source.length,
+    omitted: source.length - (source.length - start),
+    records: source.slice(start).map((line, index) => ({ id: start + index, text: line })),
+  };
 }
 
-function flattenRecords(records: readonly LogViewerEntry[]): readonly PhysicalLogLine[] {
+function flattenRecords(records: readonly LogViewerEntry[]): FlattenedRecords {
   const flattened: PhysicalLogLine[] = [];
+  let omitted = false;
   for (let index = 0; index < records.length; index += 1) {
     const record = records[index];
     if (record === undefined) continue;
@@ -186,15 +238,21 @@ function flattenRecords(records: readonly LogViewerEntry[]): readonly PhysicalLo
           : { timestamp: boundedText(record.timestamp, 128, "") }),
         ...(record.level === undefined ? {} : { level: record.level }),
       });
-      if (flattened.length >= MAX_LOG_VIEWER_ENTRIES) return flattened;
+      if (flattened.length >= MAX_LOG_VIEWER_ENTRIES) {
+        omitted = index < records.length - 1 || lineIndex < lines.length - 1;
+        return { lines: flattened, omitted };
+      }
     }
   }
-  return flattened;
+  return { lines: flattened, omitted };
 }
 
 function recordText(record: LogViewerEntry): string {
-  const value = record.message ?? record.text ?? record.content ?? "";
-  return boundedText(value, MAX_LOG_VIEWER_LINE_LENGTH, "");
+  const source = record.message ?? record.text ?? record.content ?? "";
+  const value = boundedText(source, MAX_LOG_VIEWER_LINE_LENGTH, "");
+  return value.length === source.length
+    ? value
+    : `${value}\n${LOG_VIEWER_CONTENT_TRUNCATION_MARKER}`;
 }
 
 function splitLines(value: string): readonly string[] {
@@ -228,6 +286,7 @@ function logSemantics(
   count: number,
   status: LogViewerStatus,
   followTail: boolean,
+  overflowed: boolean,
 ): UISemantics {
   const value = `${String(count)} ${count === 1 ? "entry" : "entries"}`;
   return {
@@ -237,7 +296,12 @@ function logSemantics(
     value: boundedText(source?.value, MAX_LOG_VIEWER_SEMANTIC_PREVIEW_LENGTH, value),
     live: source?.live ?? (status === "error" ? "assertive" : "polite"),
     description:
-      source?.description ?? (followTail ? "following tail" : "scroll position retained"),
+      source?.description ??
+      (overflowed
+        ? `${followTail ? "following tail" : "scroll position retained"}; older entries omitted`
+        : followTail
+          ? "following tail"
+          : "scroll position retained"),
   };
 }
 

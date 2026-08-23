@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { lstatSync, readFileSync, readdirSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { serializeCanonicalJson, sha256Text } from "@sytui/spec";
@@ -354,29 +354,31 @@ export function namedPerformanceArtifactHash(
   repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../.."),
 ): string | null {
   try {
+    const root = resolve(repositoryRoot);
+    if (!isDirectory(root)) return null;
     if (
       NAMED_PERFORMANCE_SOURCE_ROOTS.some(
-        (relativePath) => !existsSync(join(repositoryRoot, relativePath)),
+        (relativePath) => !isDirectory(repositoryPath(root, relativePath)),
       )
     ) {
       return null;
     }
     const relativePaths = [
       ...NAMED_PERFORMANCE_ARTIFACT_INPUTS,
-      ...NAMED_PERFORMANCE_SOURCE_ROOTS.flatMap((relativePath) =>
-        sourceFiles(repositoryRoot, relativePath),
-      ),
+      ...NAMED_PERFORMANCE_SOURCE_ROOTS.flatMap((relativePath) => sourceFiles(root, relativePath)),
     ];
     const paths = relativePaths.map((relativePath) => ({
+      absolutePath: repositoryPath(root, relativePath),
       relativePath,
-      absolutePath: join(repositoryRoot, relativePath),
     }));
-    if (paths.some(({ absolutePath }) => !existsSync(absolutePath))) return null;
+    if (paths.some(({ absolutePath }) => absolutePath === null || !isRegularFile(absolutePath))) {
+      return null;
+    }
     return hashNamedPerformanceInputs(
       Object.fromEntries(
         paths.map(({ absolutePath, relativePath }) => [
           relativePath,
-          sha256Text(readFileSync(absolutePath, "utf8")),
+          sha256Text(readFileSync(requirePath(absolutePath), "utf8")),
         ]),
       ),
     );
@@ -391,7 +393,7 @@ export function hashNamedPerformanceInputs(inputs: Readonly<Record<string, strin
 }
 
 function sourceFiles(repositoryRoot: string, relativeRoot: string): readonly string[] {
-  const absoluteRoot = join(repositoryRoot, relativeRoot);
+  const absoluteRoot = requirePath(repositoryPath(repositoryRoot, relativeRoot));
   const output: string[] = [];
   collectSourceFiles(absoluteRoot, relativeRoot, output);
   return output.toSorted();
@@ -405,14 +407,38 @@ function collectSourceFiles(
   for (const entry of readdirSync(absoluteDirectory, { withFileTypes: true })) {
     const relativePath = `${relativeDirectory}/${entry.name}`;
     const absolutePath = join(absoluteDirectory, entry.name);
-    if (entry.isDirectory()) {
+    const stats = lstatSync(absolutePath);
+    if (stats.isSymbolicLink()) {
+      throw new Error(`artifact closure contains a symbolic link: ${relativePath}`);
+    }
+    if (stats.isDirectory()) {
       collectSourceFiles(absolutePath, relativePath, output);
       continue;
     }
-    if (entry.isFile() && /\.(?:cjs|cts|js|json|mjs|mts|ts|tsx)$/u.test(entry.name)) {
+    if (stats.isFile() && /\.(?:cjs|cts|js|json|mjs|mts|ts|tsx)$/u.test(entry.name)) {
       output.push(relativePath);
     }
   }
+}
+
+function repositoryPath(root: string, relativePath: string): string | null {
+  const absolutePath = resolve(root, relativePath);
+  const relation = relative(root, absolutePath);
+  if (relation === "" || relation.startsWith("..") || isAbsolute(relation)) return null;
+  return absolutePath;
+}
+
+function isDirectory(path: string | null): path is string {
+  return path !== null && lstatSync(path).isDirectory();
+}
+
+function isRegularFile(path: string | null): path is string {
+  return path !== null && lstatSync(path).isFile();
+}
+
+function requirePath(path: string | null): string {
+  if (path === null) throw new Error("artifact path escapes repository root");
+  return path;
 }
 
 export function namedPerformanceGateReady(

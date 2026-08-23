@@ -13,6 +13,7 @@ const literalTheme = defineTheme({
   mode: "dark",
   colorDepth: "truecolor",
   tokens: { surface: "surface", brand: "brand" },
+  tokenAliases: { primary: "brand" },
   utilityAliases: { card: "bg-brand" },
   glyphs: {},
 });
@@ -42,12 +43,15 @@ describe("JSX style authoring types", () => {
   });
 
   it("can opt a component library into literal theme utility aliases", () => {
-    const className: StyleClassNameForTheme<typeof literalTheme> = "focus:card bg-brand";
+    const className: StyleClassNameForTheme<typeof literalTheme> = "focus:mouse:card fg-primary";
 
     // @ts-expect-error An alias outside the literal theme must not enter the opted-in contract.
     const misspelledAlias: StyleClassNameForTheme<typeof literalTheme> = "crad";
+    // @ts-expect-error A token alias is only valid as a color utility, not as an alias utility.
+    const tokenAliasUtility: StyleClassNameForTheme<typeof literalTheme> = "primary";
 
-    expect(className).toBe("focus:card bg-brand");
+    expect(className).toBe("focus:mouse:card fg-primary");
     expect(misspelledAlias).toBe("crad");
+    expect(tokenAliasUtility).toBe("primary");
   });
 });

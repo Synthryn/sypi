@@ -594,6 +594,148 @@ describe("SyTUI interaction kernel", () => {
     });
   });
 
+  it("exposes layered keymaps and generated multi-stroke legend metadata", () => {
+    const registry = new CommandRegistry();
+    expect(
+      registry.register({
+        id: "editor.palette",
+        title: "open editor palette",
+        source: "focused-component",
+        layer: "editor",
+        focusScopeId: "editor",
+        targetId: 2n,
+        keyboardRoutes: [{ keys: [stroke("k", ["control"]), stroke("p")] }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      registry.register({
+        id: "app.help",
+        title: "show help",
+        source: "application",
+        keyboardRoutes: [{ keys: [stroke("?")] }],
+      }).ok,
+    ).toBe(true);
+
+    expect(registry.layers().map((layer) => layer.id)).toEqual(["editor", "application"]);
+    expect(registry.legendMetadata({ ...context, focusScopeId: "editor" })).toMatchObject([
+      {
+        commandId: "app.help",
+        active: true,
+        routes: [{ signature: "?", display: "?", multiStroke: false }],
+      },
+      {
+        commandId: "editor.palette",
+        active: true,
+        layer: "editor",
+        routes: [
+          {
+            signature: "control+k>p",
+            display: "Ctrl+K P",
+            multiStroke: true,
+            sequence: [
+              { key: "k", modifiers: ["control"] },
+              { key: "p", modifiers: [] },
+            ],
+          },
+        ],
+      },
+    ]);
+    expect(registry.inspect({ ...context, focusScopeId: "other" }).layers).toMatchObject([
+      { id: "editor", active: false },
+      { id: "application", active: true },
+    ]);
+  });
+
+  it("diagnoses leader prefix overlaps while preserving exact-match precedence", () => {
+    const registry = new CommandRegistry();
+    expect(
+      registry.register({
+        id: "leader.toggle",
+        title: "toggle palette",
+        source: "application",
+        keyboardRoutes: [{ keys: [stroke("k", ["control"])] }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      registry.register({
+        id: "leader.open",
+        title: "open palette",
+        source: "application",
+        keyboardRoutes: [{ keys: [stroke("k", ["control"]), stroke("p")] }],
+      }).ok,
+    ).toBe(true);
+    expect(registry.diagnostics()).toMatchObject([
+      {
+        kind: "prefix",
+        signature: "control+k",
+        conflictingSignature: "control+k>p",
+      },
+    ]);
+
+    const composites = new CompositeKeyRouter({ allowOverlapping: true, now: () => 0 });
+    expect(
+      composites.replace([
+        {
+          id: "leader.toggle",
+          commandId: "leader.toggle",
+          sequence: [stroke("k", ["control"])],
+        },
+        {
+          id: "leader.open",
+          commandId: "leader.open",
+          sequence: [stroke("k", ["control"]), stroke("p")],
+        },
+      ]),
+    ).toMatchObject({ ok: true });
+    expect(composites.diagnostics().conflicts).toMatchObject([
+      {
+        kind: "prefix",
+        signature: "control+k",
+        conflictingSignature: "control+k>p",
+        contractId: "leader.toggle",
+        conflictingContractId: "leader.open",
+      },
+    ]);
+    expect(composites.advance(stroke("k", ["control"]))).toMatchObject({
+      resolution: { status: "match", contractId: "leader.toggle" },
+    });
+  });
+
+  it("clears a pending leader when its focused semantic scope changes", () => {
+    const registry = new CommandRegistry();
+    const dispatcher = new EventDispatcher();
+    expect(dispatcher.registerTarget(pointerTarget(2n, null)).ok).toBe(true);
+    expect(
+      registry.register({
+        id: "editor.palette",
+        title: "open editor palette",
+        source: "focused-component",
+        focusScopeId: "editor",
+        targetId: 2n,
+        keyboardRoutes: [{ keys: [stroke("k", ["control"]), stroke("p")] }],
+      }).ok,
+    ).toBe(true);
+    const composites = new CompositeKeyRouter({ allowOverlapping: true, now: () => 0 });
+    const router = new KeyboardRouter(registry, dispatcher, composites);
+    expect(
+      router.dispatch(
+        { kind: "keyboard", sequence: [stroke("k", ["control"])] },
+        { ...context, focusScopeId: "editor" },
+      ),
+    ).toMatchObject({ ok: true, value: { handled: true, command: null } });
+    expect(composites.pending).toHaveLength(1);
+    expect(
+      router.dispatch(
+        { kind: "keyboard", sequence: [stroke("p")] },
+        { ...context, focusScopeId: "other" },
+      ),
+    ).toEqual({
+      ok: true,
+      value: { targetId: 2n, command: null, event: null, handled: false },
+    });
+    expect(composites.pending).toEqual([]);
+  });
+
   it("integrates a pending composite sequence with keyboard dispatch", () => {
     const registry = new CommandRegistry();
     const dispatcher = new EventDispatcher();

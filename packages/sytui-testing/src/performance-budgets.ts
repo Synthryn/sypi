@@ -43,6 +43,23 @@ export const NAMED_PERFORMANCE_WORKLOADS = Object.freeze([
 
 export type NamedPerformanceWorkload = (typeof NAMED_PERFORMANCE_WORKLOADS)[number];
 
+/**
+ * The smallest release matrix that exercises each measurement path. The
+ * diagnostic matrix remains broader, but a timing gate cannot silently omit
+ * editor, parser, writer, idle, or both virtualized row scales.
+ */
+export const NAMED_PERFORMANCE_REQUIRED_WORKLOADS = Object.freeze([
+  "editor",
+  "parser-flood",
+  "partial-writer",
+  "idle",
+  "rows-1k",
+  "rows-10k",
+] as const);
+
+export type NamedPerformanceRequiredWorkload =
+  (typeof NAMED_PERFORMANCE_REQUIRED_WORKLOADS)[number];
+
 export interface NamedPerformanceThreshold {
   readonly p95Micros?: number;
   readonly cpuP95Micros?: number;

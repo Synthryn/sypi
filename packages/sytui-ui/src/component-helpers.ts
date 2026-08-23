@@ -1,5 +1,6 @@
 import type {
   UIActionBinding,
+  UIKey,
   UIPaintStyle,
   UISemantics,
   UILayoutStyle,
@@ -80,6 +81,21 @@ export function withRole(
 }
 
 export type UISemanticsPatch = Omit<UISemantics, "role">;
+
+/** Preserve caller relationships while adding component-owned semantic targets. */
+export function withRelationships(
+  semantics: UISemanticsPatch | undefined,
+  targets: readonly UIKey[],
+): UISemanticsPatch {
+  if (targets.length === 0) return semantics ?? {};
+  const relationships = [...(semantics?.relationships ?? [])];
+  for (const target of targets) {
+    if (!relationships.some((candidate) => String(candidate) === String(target))) {
+      relationships.push(target);
+    }
+  }
+  return { ...semantics, relationships };
+}
 
 export function withDisabled(
   semantics: UISemanticsPatch | undefined,

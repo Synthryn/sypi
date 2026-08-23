@@ -72,6 +72,8 @@ export type CommandSource =
 export interface CommandContext {
   readonly focusedNodeId: NodeId | null;
   readonly modalScopeId: string | null;
+  /** Optional semantic scope owning the current focused interaction layer. */
+  readonly focusScopeId?: string | null;
   readonly selectedNodeIds: readonly NodeId[];
   readonly inputRoute: "keyboard" | "pointer" | "programmatic";
   readonly values?: Readonly<Record<string, boolean | number | string>>;
@@ -95,6 +97,10 @@ export interface CommandDefinition {
   readonly actionId?: ActionId;
   readonly title: string;
   readonly source: CommandSource;
+  /** Optional inspectable layer name; defaults to the command source. */
+  readonly layer?: string;
+  /** Restrict the command to a semantic focus scope when one is supplied. */
+  readonly focusScopeId?: string | null;
   readonly targetId?: NodeId | null;
   readonly contextDomain?: string;
   readonly contextPredicate?: (context: CommandContext) => boolean;
@@ -116,6 +122,9 @@ export interface CommandConflictDiagnostic {
   readonly loser: string;
   readonly winnerSource: CommandSource;
   readonly loserSource: CommandSource;
+  /** Present for keyboard routes whose signatures differ only by a prefix. */
+  readonly kind?: "exact" | "prefix";
+  readonly conflictingSignature?: string;
 }
 
 export interface CommandInvocation {
@@ -158,6 +167,7 @@ export type CommandInput =
 export interface StoredCommand {
   readonly definition: CommandDefinition;
   readonly keyboard: readonly string[];
+  readonly keyboardSequences?: readonly (readonly KeyStroke[])[];
   readonly pointer: readonly string[];
 }
 

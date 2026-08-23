@@ -107,6 +107,7 @@ export type {
 export {
   assertNamedPerformanceGate,
   DEDICATED_PERFORMANCE_WORKLOADS,
+  NAMED_PERFORMANCE_REQUIRED_WORKLOADS,
   NAMED_PERFORMANCE_THRESHOLDS,
   NAMED_PERFORMANCE_WORKLOADS,
   NamedPerformanceFailure,
@@ -121,6 +122,7 @@ export type {
   NamedPerformanceMetrics,
   NamedPerformanceOptions,
   NamedPerformanceReport,
+  NamedPerformanceRequiredWorkload,
   NamedPerformanceThreshold,
   NamedPerformanceThresholdOutcome,
   NamedPerformanceWorkload,

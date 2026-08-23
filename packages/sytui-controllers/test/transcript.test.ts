@@ -81,6 +81,22 @@ describe("TranscriptController", () => {
     expect(controller.snapshot.trimmed).toBeGreaterThan(0);
   });
 
+  it("keeps a keyed update addressable when its replacement evicts older rows", () => {
+    const controller = new TranscriptController({ maxEntries: 3, maxBytes: 80 });
+    expect(
+      controller.append([entry("one", "one"), entry("two", "two"), entry("three", "three")]).ok,
+    ).toBe(true);
+
+    const result = controller.update("one", {
+      content: "updated content that consumes the budget",
+    });
+
+    expect(result).toMatchObject({ ok: true, value: { entries: [{ id: "one" }] } });
+    expect(controller.snapshot.entries[0]?.content).toBe(
+      "updated content that consumes the budget",
+    );
+  });
+
   it("keeps repeated tail updates bounded across ten thousand rows", () => {
     const controller = new TranscriptController({ maxEntries: 10_000, maxBytes: 1_000_000 });
     expect(controller.append(Array.from({ length: 10_000 }, (_, index) => entry(index))).ok).toBe(

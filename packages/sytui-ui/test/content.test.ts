@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import { TranscriptController } from "@sytui/controllers";
 import { renderElement } from "@sytui/jsx";
-import { CodeBlock, Markdown, Transcript, type UIElement } from "../src/index.ts";
+import {
+  CodeBlock,
+  Markdown,
+  MARKDOWN_TRUNCATION_MARKER,
+  Transcript,
+  TRANSCRIPT_TRUNCATION_MARKER,
+  type UIElement,
+} from "../src/index.ts";
 import { MAX_MARKDOWN_SOURCE_LENGTH, MarkdownController } from "../src/markdown.ts";
 import { MAX_TRANSCRIPT_SEMANTIC_PREVIEW_LENGTH } from "../src/transcript.ts";
 import { childAt, semanticRole, semanticValue } from "./helpers.ts";
@@ -127,6 +134,18 @@ describe("SyTUI content surfaces", () => {
     expect(snapshot.source.length).toBe(MAX_MARKDOWN_SOURCE_LENGTH);
     expect(snapshot.metrics.parsedCharacters).toBe(MAX_MARKDOWN_SOURCE_LENGTH);
     expect(snapshot.blocks.length).toBeLessThanOrEqual(4_096);
+  });
+
+  it("shows a truncation receipt for direct and retained Markdown streams", () => {
+    const source = "line\n".repeat(Math.ceil(MAX_MARKDOWN_SOURCE_LENGTH / 5) + 4);
+    const direct = Markdown({ source });
+    const controller = new MarkdownController();
+    const retained = Markdown({ controller, chunks: [source] });
+
+    expect(textOf(direct)).toContain(MARKDOWN_TRUNCATION_MARKER);
+    expect(textOf(retained)).toContain(MARKDOWN_TRUNCATION_MARKER);
+    expect(controller.snapshot.truncated).toBe(true);
+    expect(controller.snapshot.metrics.truncatedCharacters).toBeGreaterThan(0);
   });
 
   it("materializes a one-byte source without retaining cumulative prefixes", () => {
@@ -271,6 +290,26 @@ describe("SyTUI content surfaces", () => {
         description: "following tail; older entries omitted",
       },
     });
+    expect(textOf(controlled)).toContain(TRANSCRIPT_TRUNCATION_MARKER);
+    expect(controlled.children.length).toBeLessThanOrEqual(128);
+  });
+
+  it("renders keyed diff entries beside Markdown and code states", () => {
+    const surface = Transcript({
+      entries: [
+        { id: "md", content: "# heading", kind: "markdown" },
+        { id: "code", content: "const ok = true;", kind: "code", language: "ts" },
+        {
+          id: "diff",
+          content: "@@ -1 +1 @@\n-old\n+new",
+          kind: "diff",
+        },
+      ],
+    });
+
+    expect(textOf(surface)).toContain("heading");
+    expect(textOf(surface)).toContain("const ok = true;");
+    expect(textOf(surface)).toContain("+new");
   });
 
   it.each([20, 40, 80, 120])("keeps transcript semantics visible at %i columns", (columns) => {

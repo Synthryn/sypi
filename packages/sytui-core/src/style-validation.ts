@@ -13,6 +13,7 @@ import type {
   StyleEnvironment,
   StyleTheme,
   StyleAttribute,
+  StyleState,
   ThemeGlyph,
 } from "./style.ts";
 
@@ -76,9 +77,28 @@ export function validateCompileInput(input: StyleCompileInput): void {
   if (Array.isArray(utilities) && utilities.length > MAX_UTILITY_COUNT) {
     limit("utility count", utilities.length);
   }
-  if ((input.conditions ?? []).length > MAX_TOKEN_COUNT)
-    limit("style condition count", (input.conditions ?? []).length);
-  for (const condition of input.conditions ?? []) validateIdentifier(condition, "style condition");
+  const conditions = input.conditions;
+  if (conditions !== undefined && !isStringArray(conditions)) {
+    invalid("a style condition array", "non-array");
+  }
+  if (conditions !== undefined && conditions.length > MAX_TOKEN_COUNT) {
+    limit("style condition count", conditions.length);
+  }
+  for (const condition of conditions ?? []) validateIdentifier(condition, "style condition");
+  if (input.state !== undefined) validateState(input.state);
+}
+
+function isStringArray(value: unknown): value is readonly string[] {
+  return Array.isArray(value) && value.every((entry: unknown) => typeof entry === "string");
+}
+
+export function validateState(state: Partial<StyleState>): void {
+  for (const key of ["focus", "focusWithin", "selected", "active", "disabled"] as const) {
+    const value = state[key];
+    if (value !== undefined && typeof value !== "boolean") {
+      invalid(`a boolean ${key} state value`, "invalid");
+    }
+  }
 }
 
 export function validateAuthorStyle(style: AuthorStyle, label: string): void {
@@ -147,6 +167,9 @@ export function validateTheme(theme: StyleTheme): void {
   }
   for (const [name, value] of Object.entries(theme.utilityAliases ?? {})) {
     validateUtilityAliasName(name);
+    if (typeof value !== "string") {
+      invalid("a utility alias expansion string", `${name}=${String(value)}`);
+    }
     if (value.length > MAX_UTILITY_COUNT * MAX_UTILITY_LENGTH) {
       limit("utility alias length", value.length);
     }
@@ -252,6 +275,7 @@ export function cloneLength(value: LengthValue): LengthValue {
 }
 
 export function validateUtilityToken(token: string): void {
+  if (typeof token !== "string") invalid("a bounded utility token", String(token));
   if (
     token.length === 0 ||
     token.length > MAX_UTILITY_LENGTH ||
@@ -274,6 +298,7 @@ export function validateIdentifier(value: string, label: string): void {
 
 /** Validate a literal terminal colour or a semantic token reference. */
 export function validateColorReference(value: string, label: string): void {
+  if (typeof value !== "string") invalid("a string theme color value", `${label}=${String(value)}`);
   if (isSupportedTerminalColor(value)) return;
   if (looksLikeColorLiteral(value)) {
     invalid(

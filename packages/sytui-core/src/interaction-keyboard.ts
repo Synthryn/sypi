@@ -51,6 +51,17 @@ export interface CompositeKeyDiagnostics {
   readonly pendingDeadline: number | null;
   readonly timeoutMs: number;
   readonly allowOverlapping: boolean;
+  readonly conflicts: readonly CompositeKeyConflictDiagnostic[];
+}
+
+export interface CompositeKeyConflictDiagnostic {
+  readonly kind: "exact" | "prefix";
+  readonly signature: string;
+  readonly conflictingSignature: string;
+  readonly contractId: string;
+  readonly conflictingContractId: string;
+  readonly commandId: string;
+  readonly conflictingCommandId: string;
 }
 
 /** Routes a normalized key sequence through the shared command and event paths. */
@@ -78,7 +89,7 @@ export class KeyboardRouter {
     const composite = this.synchronizeCompositeRoutes();
     if (!composite.ok) return composite;
     if (this.#composite !== null) {
-      const scopeKey = `${context.modalScopeId ?? ""}:${context.focusedNodeId?.toString() ?? ""}`;
+      const scopeKey = `${context.modalScopeId ?? ""}:${context.focusScopeId ?? ""}:${context.focusedNodeId?.toString() ?? ""}`;
       if (this.#compositeScopeKey !== null && this.#compositeScopeKey !== scopeKey) {
         this.#composite.clearPending();
       }
@@ -342,9 +353,9 @@ export class CompositeKeyRouter {
     if (!signature.ok) return Object.freeze({ status: "none" });
     const eligible = (entry: Readonly<{ readonly contract: CompositeKeyContract }>): boolean =>
       eligibleCommandIds === undefined || eligibleCommandIds.has(entry.contract.commandId);
-    const exact = [...this.#contracts.values()].find(
-      (entry) => entry.signature === signature.value && eligible(entry),
-    );
+    const exact = [...this.#contracts.values()]
+      .filter((entry) => entry.signature === signature.value && eligible(entry))
+      .toSorted((left, right) => left.contract.id.localeCompare(right.contract.id))[0];
     if (exact !== undefined) {
       return Object.freeze({
         status: "match",
@@ -352,9 +363,9 @@ export class CompositeKeyRouter {
         commandId: exact.contract.commandId,
       });
     }
-    const prefix = [...this.#contracts.values()].find(
-      (entry) => entry.signature.startsWith(`${signature.value}>`) && eligible(entry),
-    );
+    const prefix = [...this.#contracts.values()]
+      .filter((entry) => entry.signature.startsWith(`${signature.value}>`) && eligible(entry))
+      .toSorted((left, right) => left.contract.id.localeCompare(right.contract.id))[0];
     return prefix === undefined
       ? Object.freeze({ status: "none" })
       : Object.freeze({ status: "prefix", contractId: prefix.contract.id });
@@ -416,7 +427,66 @@ export class CompositeKeyRouter {
       pendingDeadline: this.#pendingSince === null ? null : this.#pendingSince + this.#timeoutMs,
       timeoutMs: this.#timeoutMs,
       allowOverlapping: this.#allowOverlapping,
+      conflicts: this.conflicts(),
     });
+  }
+
+  /** Return the current contracts for keymap inspection and legend generation. */
+  contracts(): readonly CompositeKeyContract[] {
+    const contracts = [...this.#contracts.values()]
+      .toSorted((left, right) => left.contract.id.localeCompare(right.contract.id))
+      .map((entry) => entry.contract);
+    return Object.freeze(contracts);
+  }
+
+  /**
+   * Report exact and leader-prefix overlaps even when the router is configured
+   * to permit them. Hosts can surface these diagnostics without changing the
+   * deterministic exact-match-first dispatch policy.
+   */
+  conflicts(): readonly CompositeKeyConflictDiagnostic[] {
+    const entries = [...this.#contracts.values()].toSorted((left, right) =>
+      left.contract.id.localeCompare(right.contract.id),
+    );
+    const conflicts: CompositeKeyConflictDiagnostic[] = [];
+    for (let leftIndex = 0; leftIndex < entries.length; leftIndex += 1) {
+      const left = entries[leftIndex];
+      if (left === undefined) continue;
+      for (let rightIndex = leftIndex + 1; rightIndex < entries.length; rightIndex += 1) {
+        const right = entries[rightIndex];
+        if (right === undefined) continue;
+        if (left.signature === right.signature) {
+          conflicts.push(
+            Object.freeze({
+              kind: "exact",
+              signature: left.signature,
+              conflictingSignature: right.signature,
+              contractId: left.contract.id,
+              conflictingContractId: right.contract.id,
+              commandId: left.contract.commandId,
+              conflictingCommandId: right.contract.commandId,
+            }),
+          );
+          continue;
+        }
+        const shorter = compositeShorterPrefix(left.signature, right.signature);
+        if (shorter === null) continue;
+        const shortEntry = shorter === left.signature ? left : right;
+        const longEntry = shorter === left.signature ? right : left;
+        conflicts.push(
+          Object.freeze({
+            kind: "prefix",
+            signature: shortEntry.signature,
+            conflictingSignature: longEntry.signature,
+            contractId: shortEntry.contract.id,
+            conflictingContractId: longEntry.contract.id,
+            commandId: shortEntry.contract.commandId,
+            conflictingCommandId: longEntry.contract.commandId,
+          }),
+        );
+      }
+    }
+    return Object.freeze(conflicts);
   }
 
   clearPending(): void {
@@ -439,4 +509,10 @@ export class CompositeKeyRouter {
       this.clearPending();
     }
   }
+}
+
+function compositeShorterPrefix(left: string, right: string): string | null {
+  if (right.startsWith(`${left}>`)) return left;
+  if (left.startsWith(`${right}>`)) return right;
+  return null;
 }

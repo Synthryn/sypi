@@ -113,8 +113,12 @@ function flattenTree(
   maximum: number,
 ): readonly VisibleTreeItem[] {
   const visible: VisibleTreeItem[] = [];
+  const visitedIds = new Set<string>();
   const visit = (item: TreeItem, depth: number, ancestors: ReadonlySet<TreeItem>): void => {
     if (visible.length >= maximum || depth > MAX_TREE_DEPTH || ancestors.has(item)) return;
+    const id = String(item.id);
+    if (visitedIds.has(id)) return;
+    visitedIds.add(id);
     const hasChildren = item.children !== undefined && item.children.length > 0;
     const expanded = hasChildren && item.expanded === true;
     const selected =

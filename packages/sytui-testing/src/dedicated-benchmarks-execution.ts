@@ -1,12 +1,11 @@
 import { performance } from "node:perf_hooks";
 
-import { sha256Text, type JsonValue } from "@sytui/spec";
+import { sha256Text } from "@sytui/spec";
 
 import {
   BenchmarkFailure,
   runTierABenchmarks,
   type BenchmarkAdapterProbe,
-  type BenchmarkCounters,
   type TierAWorkload,
 } from "./benchmarks.ts";
 import {
@@ -53,7 +52,6 @@ import {
   type DedicatedCaseResult,
   type DedicatedCaseRunner,
   type DedicatedEnvironment,
-  type DedicatedPhase,
   type P4Workload,
 } from "./dedicated-benchmarks-types.ts";
 import { runContentMeasurement } from "./content-benchmark-measurement.ts";
@@ -69,71 +67,6 @@ const DEDICATED_COUNTER_KEYS = Object.freeze([
   "writeCalls",
 ] as const);
 
-interface SyntheticWorkload {
-  readonly variant: string;
-  readonly correctness: JsonValue;
-  readonly phases: Readonly<Record<DedicatedPhase, number>>;
-  readonly counters: BenchmarkCounters;
-  readonly samplesMicros: readonly number[];
-}
-
-const SYNTHETIC_WORKLOADS: Readonly<Record<"W05" | "W10" | "W11", SyntheticWorkload>> =
-  Object.freeze({
-    W05: syntheticWorkload(
-      "resize-storm-20-to-240-columns-200-events-per-second",
-      {
-        columns: [20, 40, 80, 120, 160, 200, 240],
-        events: 200,
-        converged: true,
-      },
-      { layout: 200, composition: 200, interaction: 200 },
-      {
-        allocations: 200,
-        bytes: 2_400,
-        cellsScanned: 48_000,
-        changedCells: 20_000,
-        nodesVisited: 200,
-        queuePeak: 2,
-        writeCalls: 200,
-      },
-      [1_200, 1_300, 1_400],
-    ),
-    W10: syntheticWorkload(
-      "short-write-failure-offsets-resize-reconnect",
-      {
-        offsets: [0, 1, 2, 3, 4],
-        resizeDuringWrite: true,
-        reconnect: "baseline-invalidated",
-        restoration: "full-rebuild-required",
-      },
-      { composition: 250, interaction: 150, admission: 100 },
-      {
-        allocations: 64,
-        bytes: 1_024,
-        cellsScanned: 2_048,
-        changedCells: 128,
-        nodesVisited: 32,
-        queuePeak: 2,
-        writeCalls: 10,
-      },
-      [1_600, 1_700, 1_800],
-    ),
-    W11: syntheticWorkload(
-      "idle-and-endurance-no-animation-bounded-logs",
-      { animation: false, durationEvents: 10_000, invalidationFreeFrames: 0, logEntries: 128 },
-      { admission: 100, interaction: 100 },
-      {
-        allocations: 128,
-        bytes: 3_072,
-        cellsScanned: 4_096,
-        changedCells: 0,
-        nodesVisited: 1,
-        queuePeak: 1,
-        writeCalls: 1,
-      },
-      [500, 500, 500],
-    ),
-  });
 export function runDedicatedBenchmarks(
   options: DedicatedBenchmarkOptions,
 ): DedicatedBenchmarkReport {
@@ -238,9 +171,7 @@ function runDedicatedWorkload(
   }
   if (environment.availability === "unavailable") {
     const limitation = environment.nextCommand ?? "dedicated host is unavailable";
-    return isTierAWorkload(workloadId)
-      ? unavailableMeasurement(workloadId, environment.environmentId, limitation)
-      : unavailableSyntheticMeasurement(workloadId, environment.environmentId, limitation);
+    return unavailableMeasurement(workloadId, environment.environmentId, limitation);
   }
   if (context.timingGate) {
     return runCaseBackedWorkload(
@@ -262,7 +193,11 @@ function runDedicatedWorkload(
       false,
     );
   }
-  return syntheticMeasurement(workloadId, environment);
+  return unavailableMeasurement(
+    workloadId,
+    environment.environmentId,
+    "host-owned route has no local correctness-only runner",
+  );
 }
 
 function validateExpectedCorrectness(
@@ -429,7 +364,13 @@ function runDedicatedCase(
     const beforeRss = process.memoryUsage().rss;
     const started = monotonicMicros();
     const execution = runCaseExecution(workloadId, benchmarkCase, caseRunner);
-    const elapsed = Math.max(0, Math.round(monotonicMicros() - started));
+    const elapsed = Math.round(monotonicMicros() - started);
+    if (!Number.isSafeInteger(elapsed) || elapsed < 0) {
+      throw new DedicatedBenchmarkFailure(
+        "SYTUI_P4_04_INVALID_RUN",
+        `${workloadId}/${benchmarkCase.caseId} returned a non-monotonic sample duration`,
+      );
+    }
     const afterCpu = process.cpuUsage(beforeCpu);
     samplesMicros.push(elapsed);
     cpuMicros += afterCpu.user + afterCpu.system;
@@ -533,7 +474,7 @@ function hasExactKeys(value: Readonly<Record<string, unknown>>, keys: readonly s
 }
 
 function monotonicMicros(): number {
-  return Math.max(0, Math.round(performance.now() * 1_000));
+  return Math.round(performance.now() * 1_000);
 }
 function nonNegativeCounter(value: number): boolean {
   return Number.isSafeInteger(value) && value >= 0;
@@ -547,55 +488,13 @@ function isTierAWorkload(workloadId: P4Workload): workloadId is TierAWorkload {
   return TIER_A_WORKLOADS.has(workloadId);
 }
 
-function syntheticMeasurement(
-  workloadId: Exclude<P4Workload, TierAWorkload | "W06">,
-  environment: DedicatedEnvironment,
-): DedicatedBenchmarkMeasurement {
-  const workload = SYNTHETIC_WORKLOADS[workloadId];
-  const result: DedicatedBenchmarkResult = {
-    allocations: 0,
-    artifactHash: sha256Text(`${DEDICATED_BENCHMARK_REVISION}:${workloadId}:${workload.variant}`),
-    benchmarkRevision: DEDICATED_BENCHMARK_REVISION,
-    bytes: 0,
-    changedCells: 0,
-    correctnessHash: hashJson(workload.correctness),
-    cpuMicros: 0,
-    environmentId: environment.environmentId,
-    maxMicros: 0,
-    p50Micros: 0,
-    p95Micros: 0,
-    p99Micros: 0,
-    queuePeak: 0,
-    rssBytes: 0,
-    samples: 0,
-    status: "unavailable",
-    variant: workload.variant,
-    workloadId,
-    writeCalls: 0,
-  };
-  return withCaseEvidence({
-    workloadId,
-    variant: workload.variant,
-    result: Object.freeze(result),
-    phases: emptyPhases(),
-    counters: emptyCounters(),
-    samplesMicros: Object.freeze([]),
-    timing: Object.freeze({
-      status: "disabled" as const,
-      claimed: false,
-      source: "disabled" as const,
-    }),
-    limitation: "host-owned route is unavailable; deterministic scenario is correctness-only",
-  });
-}
-
-function unavailableSyntheticMeasurement(
-  workloadId: Exclude<P4Workload, TierAWorkload | "W06">,
+function unavailableMeasurement(
+  workloadId: P4Workload,
   environmentId: string,
   limitation: string,
 ): DedicatedBenchmarkMeasurement {
-  const workload = SYNTHETIC_WORKLOADS[workloadId];
-  const correctnessHash = hashJson({ workloadId, status: "unavailable" });
+  const variant = P4_VARIANTS[workloadId];
+  const correctnessHash = hashJson({ status: "unavailable", workloadId });
   const result: DedicatedBenchmarkResult = {
     allocations: 0,
     artifactHash: sha256Text(`${DEDICATED_BENCHMARK_REVISION}:${workloadId}:unavailable`),
@@ -613,50 +512,6 @@ function unavailableSyntheticMeasurement(
     rssBytes: 0,
     samples: 0,
     status: "unavailable",
-    variant: workload.variant,
-    workloadId,
-    writeCalls: 0,
-  };
-  return withCaseEvidence({
-    workloadId,
-    variant: workload.variant,
-    result: Object.freeze(result),
-    phases: emptyPhases(),
-    counters: emptyCounters(),
-    samplesMicros: Object.freeze([]),
-    timing: Object.freeze({
-      status: "disabled" as const,
-      claimed: false,
-      source: "disabled" as const,
-    }),
-    limitation,
-  });
-}
-
-function unavailableMeasurement(
-  workloadId: TierAWorkload,
-  environmentId: string,
-  limitation: string,
-): DedicatedBenchmarkMeasurement {
-  const variant = P4_VARIANTS[workloadId];
-  const correctnessHash = hashJson({ workloadId, status: "unavailable" });
-  const result: DedicatedBenchmarkResult = {
-    allocations: 0,
-    artifactHash: sha256Text(`${DEDICATED_BENCHMARK_REVISION}:${workloadId}:${variant}`),
-    benchmarkRevision: DEDICATED_BENCHMARK_REVISION,
-    bytes: 0,
-    changedCells: 0,
-    correctnessHash,
-    cpuMicros: 0,
-    environmentId,
-    maxMicros: 0,
-    p50Micros: 0,
-    p95Micros: 0,
-    p99Micros: 0,
-    queuePeak: 0,
-    rssBytes: 0,
-    samples: 0,
-    status: "unavailable",
     variant,
     workloadId,
     writeCalls: 0,
@@ -674,21 +529,5 @@ function unavailableMeasurement(
       source: "disabled" as const,
     }),
     limitation,
-  });
-}
-
-function syntheticWorkload(
-  variant: string,
-  correctness: JsonValue,
-  phaseValues: Readonly<Partial<Record<DedicatedPhase, number>>>,
-  counters: BenchmarkCounters,
-  samplesMicros: readonly number[],
-): SyntheticWorkload {
-  return Object.freeze({
-    variant,
-    correctness,
-    phases: Object.freeze({ ...emptyPhases(), ...phaseValues }),
-    counters: Object.freeze(counters),
-    samplesMicros: Object.freeze([...samplesMicros]),
   });
 }

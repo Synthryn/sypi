@@ -17,8 +17,8 @@ import {
   mergeLayout,
 } from "./component-helpers.ts";
 import { cleanProps, dismissBindings } from "./component-utils.ts";
-import { mergeUIClassName } from "./theme.ts";
-import { boundedColumns, responsiveMode } from "./catalogue/shell-policy.ts";
+import { mergeUIClassName, UI_THEME_CLASS_NAMES } from "./theme.ts";
+import { boundedColumns, responsiveMode, suffixedId } from "./catalogue/shell-policy.ts";
 
 /** Semantic tones shared by transient and persistent feedback surfaces. */
 export type FeedbackTone = "info" | "success" | "warning" | "danger";
@@ -116,6 +116,7 @@ export const Alert = (props: AlertProps): UIElement => {
       ...rest,
       children: feedbackChildren({
         children,
+        ownerId: rest.id,
         title: alertTitle,
         message,
         description: alertDescription,
@@ -127,7 +128,12 @@ export const Alert = (props: AlertProps): UIElement => {
         unavailable,
         label,
       }),
-      className: mergeUIClassName(feedbackClassName(tone), sourceClassName),
+      className: mergeUIClassName(
+        rest.style?.recipe === undefined
+          ? feedbackClassName(tone, loading, unavailable)
+          : undefined,
+        sourceClassName,
+      ),
       label,
       style: feedbackStyle(rest.style, unavailable, actions !== undefined),
       semantics: feedbackSemantics(
@@ -190,6 +196,7 @@ export const Toast = (props: ToastProps): UIElement => {
       ...rest,
       children: feedbackChildren({
         children,
+        ownerId: rest.id,
         title: toastTitle,
         message,
         description: toastDescription,
@@ -201,7 +208,12 @@ export const Toast = (props: ToastProps): UIElement => {
         unavailable,
         label,
       }),
-      className: mergeUIClassName(feedbackClassName(tone), sourceClassName),
+      className: mergeUIClassName(
+        rest.style?.recipe === undefined
+          ? feedbackClassName(tone, loading, unavailable)
+          : undefined,
+        sourceClassName,
+      ),
       layer,
       label,
       style: feedbackStyle(rest.style, unavailable, actions !== undefined),
@@ -371,6 +383,10 @@ function dialogOverlay(options: DialogOverlayOptions): UIElement {
     cleanProps({
       ...rest,
       children,
+      className: mergeUIClassName(
+        style.recipe === undefined ? UI_THEME_CLASS_NAMES["ui-dialog"] : undefined,
+        rest.className,
+      ),
       label,
       layer,
       style,
@@ -382,6 +398,7 @@ function dialogOverlay(options: DialogOverlayOptions): UIElement {
 
 interface FeedbackChildrenOptions {
   readonly children: UIChild | undefined;
+  readonly ownerId: UIKey | undefined;
   readonly title: string | undefined;
   readonly message: string;
   readonly description: string | undefined;
@@ -407,9 +424,13 @@ function feedbackChildren(options: FeedbackChildrenOptions): UIChild[] {
     const label = boundedText(options.dismissLabel, MAX_FEEDBACK_LABEL, `dismiss ${options.label}`);
     content.push(
       Button({
+        ...(options.ownerId === undefined ? {} : { id: suffixedId(options.ownerId, "dismiss") }),
         label,
         commandId: options.closeCommandId,
         disabled: options.unavailable,
+        ...(options.ownerId === undefined
+          ? {}
+          : { semantics: { role: "button", relationships: [options.ownerId] } }),
         children: Text({ text: label }),
       }),
     );
@@ -505,17 +526,21 @@ function dialogSemantics(
   };
 }
 
-function feedbackClassName(tone: FeedbackTone): string {
-  switch (tone) {
-    case "success":
-      return "col gap-1 p-1 border-success";
-    case "warning":
-      return "col gap-1 p-1 border-accent";
-    case "danger":
-      return "col gap-1 p-1 border-danger";
-    case "info":
-      return "col gap-1 p-1 border-border";
-  }
+function feedbackClassName(tone: FeedbackTone, loading: boolean, disabled: boolean): string {
+  const surface = loading
+    ? UI_THEME_CLASS_NAMES["ui-loading"]
+    : tone === "danger"
+      ? UI_THEME_CLASS_NAMES["ui-error"]
+      : UI_THEME_CLASS_NAMES["ui-status"];
+  const toneBorder =
+    tone === "success" ? "border-success" : tone === "warning" ? "border-accent" : undefined;
+  return [
+    surface,
+    toneBorder,
+    !loading && disabled ? UI_THEME_CLASS_NAMES["ui-disabled"] : undefined,
+  ]
+    .filter((value): value is string => value !== undefined)
+    .join(" ");
 }
 
 function toneTextTone(tone: FeedbackTone): "accent" | "danger" | "success" {

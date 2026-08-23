@@ -1,5 +1,5 @@
-import { View as NativeView, type UIElement, type UILayoutStyle } from "@sytui/jsx";
-import { mergeLayout, withRole } from "./component-helpers.ts";
+import { View as NativeView, type UIElement, type UIKey, type UILayoutStyle } from "@sytui/jsx";
+import { mergeLayout, withRelationships, withRole } from "./component-helpers.ts";
 import { Text } from "./controls.ts";
 import { UI_THEME_GLYPHS } from "./theme.ts";
 import { cleanProps } from "./component-utils.ts";
@@ -18,12 +18,19 @@ export function selectionLine(label: string): UIElement {
   );
 }
 
-export function selectionCell(text: string, label: string, style: UILayoutStyle): UIElement {
+export function selectionCell(
+  text: string,
+  label: string,
+  style: UILayoutStyle,
+  id: UIKey,
+  relationships: readonly UIKey[],
+): UIElement {
   return NativeView(
     cleanProps({
+      id,
       children: [selectionMarker(), Text({ text, label })],
       style: mergeLayout(undefined, { ...style, direction: "row" }),
-      semantics: withRole({}, "cell", label),
+      semantics: withRole(withRelationships(undefined, relationships), "cell", label),
     }),
   );
 }

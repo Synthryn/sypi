@@ -383,4 +383,21 @@ describe("@sytui/ui tree", () => {
       semantics: { role: "treeitem", state: { expanded: true } },
     });
   });
+
+  it("keeps duplicate identities from creating multiple focus targets", () => {
+    const tree = Tree({
+      selectedId: "duplicate",
+      items: [
+        { id: "duplicate", label: "First" },
+        { id: "duplicate", label: "Second" },
+      ],
+    });
+
+    expect(tree.children).toHaveLength(1);
+    expect(childAt(tree, 0).props).toMatchObject({
+      id: "duplicate",
+      label: "First",
+      style: { interaction: { focusable: true } },
+    });
+  });
 });

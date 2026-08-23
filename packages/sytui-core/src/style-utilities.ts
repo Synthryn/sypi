@@ -165,7 +165,9 @@ export function resolveRecipe(
 ): StyleRecipe | undefined {
   if (input.themeRecipe !== undefined) return input.themeRecipe;
   if (typeof input.recipe === "string") {
-    const recipe = theme.recipes[input.recipe];
+    const recipe = Object.hasOwn(theme.recipes, input.recipe)
+      ? theme.recipes[input.recipe]
+      : undefined;
     if (recipe === undefined) invalid("a declared theme recipe", input.recipe);
     return recipe;
   }
@@ -180,6 +182,7 @@ export function expandUtilities(
   const values = typeof utilities === "string" ? utilities.split(/\s+/u) : [...utilities];
   const expanded: string[] = [];
   for (const value of values) {
+    if (typeof value !== "string") invalid("a string utility token", String(value));
     if (value === "") continue;
     expandUtility(value, theme.utilityAliases, [], expanded);
     if (expanded.length > MAX_UTILITY_COUNT) limit("utility count", expanded.length);
@@ -195,7 +198,7 @@ function expandUtility(
 ): void {
   validateUtilityToken(token);
   const parsed = splitUtility(token);
-  const alias = aliases[parsed.utility];
+  const alias = Object.hasOwn(aliases, parsed.utility) ? aliases[parsed.utility] : undefined;
   if (alias === undefined) {
     output.push(token);
     if (output.length > MAX_UTILITY_COUNT) limit("utility alias expansion", output.length);
@@ -338,7 +341,7 @@ function validateUtility(utility: string, theme: ResolvedTheme): void {
 }
 
 function validateThemeColorToken(theme: ResolvedTheme, token: string): void {
-  if (theme.tokens[token] === undefined && theme.tokenAliases[token] === undefined) {
+  if (!Object.hasOwn(theme.tokens, token) && !Object.hasOwn(theme.tokenAliases, token)) {
     invalid("a declared theme color token", token);
   }
 }
@@ -466,7 +469,9 @@ function splitUtility(token: string): {
   const parts = token.split(":");
   const utility = parts.pop();
   if (utility === undefined || utility === "") invalid("a utility name after variants", token);
-  if (parts.some((part) => part === "")) invalid("non-empty utility variants", token);
+  if (parts.some((part) => part === "" || (part.startsWith("@") && part.length === 1))) {
+    invalid("non-empty utility variants", token);
+  }
   return Object.freeze({ prefixes: Object.freeze(parts), utility });
 }
 
@@ -579,7 +584,7 @@ export function resolveColorName(
   allowLiteral = false,
 ): string {
   if (value === "default") return value;
-  if (theme.tokens[value] === undefined && theme.tokenAliases[value] === undefined) {
+  if (!Object.hasOwn(theme.tokens, value) && !Object.hasOwn(theme.tokenAliases, value)) {
     if (isSupportedTerminalColor(value)) return value;
     if (allowLiteral) {
       validateIdentifier(value, "theme color value");
@@ -600,9 +605,9 @@ export function resolveColorName(
       );
     }
     visited.add(current);
-    const alias = aliases[current];
+    const alias = Object.hasOwn(aliases, current) ? aliases[current] : undefined;
     if (alias === undefined) {
-      const resolved = theme.tokens[current];
+      const resolved = Object.hasOwn(theme.tokens, current) ? theme.tokens[current] : undefined;
       if (resolved === undefined) {
         if (allowLiteral) {
           validateIdentifier(current, "theme color value");

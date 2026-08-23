@@ -72,7 +72,8 @@ export type StyleUtilityToken<TokenName extends string = UIStyleTokenName> =
 
 type StyleUtilityAliasToken<AliasName extends string> =
   | AliasName
-  | `${StyleUtilityVariantPrefix}:${AliasName}`;
+  | `${StyleUtilityVariantPrefix}:${AliasName}`
+  | `${StyleUtilityVariantPair}:${AliasName}`;
 
 type StyleClassToken<TokenName extends string, AliasName extends string> =
   | StyleUtilityToken<TokenName>
@@ -101,9 +102,8 @@ export type StyleClassName<
  * validates every token at render time.
  */
 export type StyleClassNameForTheme<Theme extends StyleTheme> = StyleClassName<
-  keyof Theme["tokens"] & string,
-  | (keyof NonNullable<Theme["utilityAliases"]> & string)
-  | (keyof NonNullable<Theme["tokenAliases"]> & string)
+  (keyof Theme["tokens"] & string) | (keyof NonNullable<Theme["tokenAliases"]> & string),
+  keyof NonNullable<Theme["utilityAliases"]> & string
 >;
 
 export type { StyleEnvironment } from "@sytui/core";
