@@ -712,13 +712,17 @@ describe("SyTUI interaction kernel", () => {
   it("keeps a valid longer prefix when an exact predicate is false", () => {
     const registry = new CommandRegistry();
     const dispatcher = new EventDispatcher();
+    let predicateCalls = 0;
     expect(dispatcher.registerTarget(pointerTarget(2n, null)).ok).toBe(true);
     expect(
       registry.register({
         id: "context.exact",
         title: "context exact",
         source: "application",
-        contextPredicate: () => false,
+        contextPredicate: () => {
+          predicateCalls += 1;
+          return false;
+        },
         keyboardRoutes: [{ keys: [stroke("k", ["control"])] }],
       }).ok,
     ).toBe(true);
@@ -727,7 +731,10 @@ describe("SyTUI interaction kernel", () => {
         id: "context.prefix",
         title: "context prefix",
         source: "application",
-        contextPredicate: () => true,
+        contextPredicate: () => {
+          predicateCalls += 1;
+          return true;
+        },
         keyboardRoutes: [{ keys: [stroke("k", ["control"]), stroke("p")] }],
       }).ok,
     ).toBe(true);
@@ -737,10 +744,43 @@ describe("SyTUI interaction kernel", () => {
     expect(
       router.dispatch({ kind: "keyboard", sequence: [stroke("k", ["control"])] }, context),
     ).toMatchObject({ ok: true, value: { handled: true, command: null } });
+    expect(predicateCalls).toBe(2);
     expect(composites.pending).toEqual([{ key: "k", modifiers: ["control"] }]);
     expect(router.dispatch({ kind: "keyboard", sequence: [stroke("p")] }, context)).toMatchObject({
       ok: true,
       value: { handled: true, command: { commandId: "context.prefix" } },
+    });
+    expect(predicateCalls).toBe(3);
+  });
+
+  it("does not let an unrelated throwing predicate poison keyboard input", () => {
+    const registry = new CommandRegistry();
+    expect(
+      registry.register({
+        id: "unrelated.throwing",
+        title: "unrelated throwing route",
+        source: "application",
+        contextPredicate: () => {
+          throw new Error("not this key");
+        },
+        keyboardRoutes: [{ keys: [stroke("x")] }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      registry.register({
+        id: "ordinary.action",
+        title: "ordinary action",
+        source: "application",
+        keyboardRoutes: [{ keys: [stroke("a")] }],
+      }).ok,
+    ).toBe(true);
+    const result = new KeyboardRouter(registry, new EventDispatcher()).dispatch(
+      { kind: "keyboard", sequence: [stroke("a")] },
+      { ...context, focusedNodeId: null },
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      value: { command: { commandId: "ordinary.action" }, handled: true },
     });
   });
 

@@ -77,9 +77,6 @@ export class KeyboardRouter {
   ): InteractionResult<KeyboardOutcome> {
     const composite = this.synchronizeCompositeRoutes();
     if (!composite.ok) return composite;
-    const eligibility = this.#commands.resolveEligibleKeyboardCommandIds(context);
-    if (!eligibility.ok) return eligibility;
-    const eligibleCommandIds = eligibility.value;
     if (this.#composite !== null) {
       const scopeKey = `${context.modalScopeId ?? ""}:${context.focusedNodeId?.toString() ?? ""}`;
       if (this.#compositeScopeKey !== null && this.#compositeScopeKey !== scopeKey) {
@@ -107,6 +104,18 @@ export class KeyboardRouter {
       if (!result.ok) return result;
       normalized.push(result.value);
     }
+    const pending = this.#composite?.pending ?? [];
+    const eligibilitySequences =
+      this.#composite !== null && normalized.length === 1 && pending.length > 0
+        ? [normalized, [...pending, normalized[0]]]
+        : [normalized];
+    const eligibility = this.#commands.resolveEligibleKeyboardCommandIds(
+      context,
+      eligibilitySequences,
+      this.#composite !== null,
+    );
+    if (!eligibility.ok) return eligibility;
+    const eligibleCommandIds = eligibility.value;
     let commandSequence = normalized;
     if (this.#composite !== null && normalized.length === 1) {
       const stroke = normalized[0];

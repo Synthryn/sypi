@@ -403,7 +403,17 @@ export class CommandRegistry {
   }
 
   /** Resolve keyboard predicates once so composite prefix routing and dispatch share one receipt. */
-  resolveEligibleKeyboardCommandIds(context: CommandContext): InteractionResult<readonly string[]> {
+  resolveEligibleKeyboardCommandIds(
+    context: CommandContext,
+    sequences: readonly (readonly KeyStroke[])[] = [],
+    allowPrefixes = false,
+  ): InteractionResult<readonly string[]> {
+    const signatures: string[] = [];
+    for (const sequence of sequences) {
+      const signature = keySignature(sequence);
+      if (!signature.ok) return signature;
+      signatures.push(signature.value);
+    }
     const ids: string[] = [];
     for (const stored of this.#commands.values()) {
       const definition = stored.definition;
@@ -412,6 +422,17 @@ export class CommandRegistry {
         stored.keyboard.length === 0 ||
         !allowedInModal(definition, context) ||
         (definition.targetId !== undefined && definition.targetId !== context.focusedNodeId)
+      ) {
+        continue;
+      }
+      if (
+        signatures.length > 0 &&
+        !stored.keyboard.some((route) =>
+          signatures.some(
+            (signature) =>
+              route === signature || (allowPrefixes && route.startsWith(`${signature}>`)),
+          ),
+        )
       ) {
         continue;
       }
