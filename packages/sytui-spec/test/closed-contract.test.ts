@@ -436,6 +436,15 @@ describe("SyTUI closed JSON Schema contract", () => {
     expect(vectors.schemaCatalogDigest).toBe(schemaReport.catalogDigest);
   });
 
+  it.each(["checkbox", "radio", "switch"] as const)(
+    "accepts the %s semantic role in a scene contract",
+    (role) => {
+      const fixture = requireValidVector("SceneSnapshot");
+      const canonicalJson = fixture.canonicalJson.replace('"role":"checkbox"', `"role":"${role}"`);
+      expect(canonicalizeContractJson("SceneSnapshot", canonicalJson).ok).toBe(true);
+    },
+  );
+
   it("matches every concrete schema hash to the current trusted manifest", () => {
     const manifest = requireUnknownObject(readJson(manifestUrl), "current manifest is malformed");
     const schemaHashes = requireUnknownObject(

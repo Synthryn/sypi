@@ -29,14 +29,11 @@ describe("@sytui/ui checkbox", () => {
 
     const registry = createActionRegistry();
     expect(registry.register("checkbox.toggle", () => undefined)).toMatchObject({ ok: true });
-    await dispatchPair(
-      registry,
-      projectUi(checkbox),
-      "checkbox.toggle",
-      "Enter",
-      "activate",
-      "primary",
-    );
+    const scene = projectUi(checkbox);
+    expect(scene.nodes.find((node) => node.semantics?.name === "Use cache")).toMatchObject({
+      semantics: { role: "checkbox", state: { checked: true, disabled: false } },
+    });
+    await dispatchPair(registry, scene, "checkbox.toggle", "Enter", "activate", "primary");
   });
 
   it("makes disabled and loading states inert while retaining error semantics", async () => {
@@ -71,6 +68,9 @@ describe("@sytui/ui checkbox", () => {
     const registry = createActionRegistry();
     expect(registry.register("settings.toggle", () => undefined)).toMatchObject({ ok: true });
     const scene = projectUi(checkbox);
+    expect(scene.nodes.find((node) => node.semantics?.name === "Settings")).toMatchObject({
+      semantics: { role: "checkbox", state: { checked: false, disabled: true } },
+    });
     const result = await registry.dispatch(scene, nodeForCommand(scene, "settings.toggle").id, {
       kind: "keyboard",
       key: "Control+T",

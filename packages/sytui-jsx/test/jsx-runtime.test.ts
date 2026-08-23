@@ -176,17 +176,25 @@ describe("SyTUI native JSX runtime", () => {
     });
   });
 
-  it("admits the 0.4 checkbox semantic role and preserves checked state", () => {
+  it("admits checkbox, radio, and switch semantic roles with state", () => {
     const checkbox = jsx(Text, {
       text: "[x] Use cache",
       semantics: { role: "checkbox", state: { checked: true, disabled: true } },
+    });
+    const radio = jsx(Text, {
+      text: "(*) Fast",
+      semantics: { role: "radio", state: { checked: true, selected: true } },
+    });
+    const switchControl = jsx(Text, {
+      text: "[on] Notifications",
+      semantics: { role: "switch", state: { checked: true } },
     });
 
     expect(checkbox.props).toMatchObject({
       semantics: { role: "checkbox", state: { checked: true, disabled: true } },
     });
     const scene = requireResult(
-      projectElement(checkbox, {
+      projectElement(jsxs(View, { children: [checkbox, radio, switchControl] }), {
         sessionGeneration: 1n,
         revision: 1n,
         baseRevision: null,
@@ -194,10 +202,11 @@ describe("SyTUI native JSX runtime", () => {
       }),
     );
     expect(scene.spec.revision).toBe(SYTUI_CORE_REVISION);
-    expect(scene.nodes[0]?.semantics).toMatchObject({
-      role: "checkbox",
-      state: { checked: true, disabled: true },
-    });
+    expect(scene.nodes.slice(1).map((node) => node.semantics)).toMatchObject([
+      { role: "checkbox", state: { checked: true, disabled: true } },
+      { role: "radio", state: { checked: true, selected: true } },
+      { role: "switch", state: { checked: true } },
+    ]);
   });
 
   it("projects named semantic props into a validated SceneSnapshot", () => {

@@ -30,7 +30,11 @@ describe("@sytui/ui radio and switch", () => {
 
     const registry = createActionRegistry();
     expect(registry.register("radio.select", () => undefined)).toMatchObject({ ok: true });
-    await dispatchPair(registry, projectUi(radio), "radio.select", "Enter", "activate", "primary");
+    const scene = projectUi(radio);
+    expect(scene.nodes.find((node) => node.semantics?.name === "Fast")).toMatchObject({
+      semantics: { role: "radio", state: { checked: true, disabled: false, selected: true } },
+    });
+    await dispatchPair(registry, scene, "radio.select", "Enter", "activate", "primary");
   });
 
   it("keeps a loading switch readable while making custom bindings inert", () => {
@@ -63,6 +67,10 @@ describe("@sytui/ui radio and switch", () => {
     });
     expect(switchControl.children[0]?.props).toMatchObject({
       text: "[loading] Notifications",
+    });
+    const scene = projectUi(switchControl);
+    expect(scene.nodes.find((node) => node.semantics?.name === "Notifications")).toMatchObject({
+      semantics: { role: "switch", state: { checked: true, disabled: true } },
     });
   });
 });
