@@ -5,6 +5,7 @@ import {
   CommandPalette,
   filterCommandPaletteItems,
   MAX_COMMAND_PALETTE_ITEMS,
+  MAX_COMMAND_PALETTE_QUERY_LENGTH,
   MAX_COMMAND_PALETTE_RESULTS,
 } from "../src/catalogue/palette.ts";
 import { childAt } from "./helpers.ts";
@@ -91,6 +92,31 @@ describe("@sytui/ui command palette", () => {
       semantics: { role: "listitem", name: "Switch branch" },
     });
     expect(results.children).toHaveLength(1);
+  });
+
+  it("keeps a long query controller value bounded in display and filtering", () => {
+    const queryController = new TextInputController({
+      value: `${"x".repeat(MAX_COMMAND_PALETTE_QUERY_LENGTH)}branch`,
+    });
+    const palette = CommandPalette({
+      open: true,
+      items,
+      queryController,
+    });
+    const content = childAt(palette, 0);
+    const search = childAt(content, 0);
+    const results = childAt(content, 1);
+
+    expect(search.props).toMatchObject({
+      value: "x".repeat(MAX_COMMAND_PALETTE_QUERY_LENGTH),
+      semantics: {
+        role: "textbox",
+        value: "x".repeat(MAX_COMMAND_PALETTE_QUERY_LENGTH),
+      },
+    });
+    expect(results.props).toMatchObject({
+      semantics: { role: "status", value: "no matching commands" },
+    });
   });
 
   it("dispatches arrow navigation against filtered controller items", () => {

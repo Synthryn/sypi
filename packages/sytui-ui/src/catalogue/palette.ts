@@ -102,7 +102,8 @@ export const CommandPalette = (props: CommandPaletteProps): UIElement => {
     id,
     ...rest
   } = props;
-  const effectiveQuery = queryController?.snapshot.value ?? query;
+  const queryControllerValue = queryController?.snapshot.value;
+  const effectiveQuery = queryControllerValue ?? query;
   const boundedQuery = effectiveQuery.slice(0, MAX_COMMAND_PALETTE_QUERY_LENGTH);
   const visibleItems = filterCommandPaletteItems(items, boundedQuery, maxResults);
   const activeId = selectedId ?? controllerActiveId(controller, visibleItems);
@@ -122,7 +123,11 @@ export const CommandPalette = (props: CommandPaletteProps): UIElement => {
     label: queryLabel,
     value: boundedQuery,
     placeholder,
-    controller: queryController,
+    controller:
+      queryControllerValue === undefined ||
+      queryControllerValue.length <= MAX_COMMAND_PALETTE_QUERY_LENGTH
+        ? queryController
+        : undefined,
     style: { layout: { width: { kind: "percent", basisPoints: 10_000 } } },
   });
   const result = paletteResult({
