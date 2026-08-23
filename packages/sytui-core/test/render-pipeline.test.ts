@@ -1736,6 +1736,33 @@ describe("SyTUI scene render pipeline", () => {
     );
   });
 
+  it("marks a selected blank editor line in the implicit caret viewport", () => {
+    const value = "first\n\nthird";
+    const result = requireResult(
+      renderScene(withFixedMultilineInput(value, 8, 3), {
+        focusedNodeId: "14",
+        inputSelection: {
+          cursor: "first\n\n".length,
+          selectionEnd: "first\n\n".length,
+          selectionStart: 0,
+        },
+        viewport: { columns: 8, rows: 3 },
+      }),
+    );
+
+    const selectedStyles = result.frame.styles.filter((style) => style.background === "blue");
+    expect(selectedStyles).toHaveLength(1);
+    expect(result.frame.spans).toContainEqual(
+      expect.objectContaining({
+        row: 1,
+        startColumn: 0,
+        styleId: selectedStyles[0]?.id,
+        text: "        ",
+        width: 8,
+      }),
+    );
+  });
+
   it("reveals a blank line after a wrapped predecessor", () => {
     const value = "abcdefgh\n\nthird";
     const result = requireResult(

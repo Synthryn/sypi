@@ -152,7 +152,7 @@ function resolveEditorWidth(
   controllerViewport: EditorViewport | undefined,
   narrow: boolean,
 ): UILength | undefined {
-  if (explicitWidth !== undefined) return undefined;
+  if (explicitWidth !== undefined) return explicitWidth;
   if (controllerViewport !== undefined) return cells(controllerViewport.width);
   return narrow ? { kind: "percent", basisPoints: 10_000 } : undefined;
 }

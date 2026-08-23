@@ -216,6 +216,19 @@ describe("@sytui/ui overlays and editing", () => {
     });
   });
 
+  it("preserves an explicit editor width while applying editor defaults", () => {
+    const editor = Editor({
+      label: "message",
+      value: "draft",
+      columns: 20,
+      style: { layout: { width: { kind: "cells", value: 32 } } },
+    });
+
+    expect(editor.props).toMatchObject({
+      style: { layout: { width: { kind: "cells", value: 32 } } },
+    });
+  });
+
   it("projects the controller viewport into the public editor render", () => {
     const controller = new TextInputController({
       value: "top\nmiddle\nbottom",

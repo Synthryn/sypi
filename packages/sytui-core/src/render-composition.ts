@@ -5,6 +5,7 @@ import { layerForNode, renderWrappedText } from "./render-layout.ts";
 import { displayTextForNode } from "./render-shared.ts";
 import type { CustomSurfaceResolvedStyle, CustomSurfaceSnapshot } from "./custom-surface.ts";
 import { inputLineRanges } from "./input-line-break.ts";
+import { inputLineIndexAt } from "./render-composition-input-viewport.ts";
 import {
   createStyleColorLoweringCache,
   resolveThemePaint,
@@ -453,17 +454,21 @@ function selectedEmptyInputRows(
   selectionRange: Readonly<{ readonly end: number; readonly start: number }> | null,
   rows: number,
 ): ReadonlySet<number> {
-  if (
-    node.props.kind !== "input" ||
-    !node.props.multiline ||
-    selection?.viewport === undefined ||
-    selectionRange === null
-  ) {
+  if (node.props.kind !== "input" || !node.props.multiline || selectionRange === null) {
     return new Set<number>();
   }
   const lines = inputLineRanges(node.props.value);
   const maxTopLine = Math.max(0, lines.length - rows);
-  const topLine = Math.min(Math.max(0, selection.viewport.topLine), maxTopLine);
+  const requestedCaret =
+    selection?.cursor ??
+    selection?.selectionEnd ??
+    selection?.selectionStart ??
+    node.props.value.length;
+  const caretLine = inputLineIndexAt(lines, Math.min(requestedCaret, node.props.value.length));
+  const topLine =
+    selection?.viewport === undefined
+      ? Math.min(maxTopLine, caretLine >= rows ? caretLine - rows + 1 : 0)
+      : Math.min(Math.max(0, selection.viewport.topLine), maxTopLine);
   const selectedRows = new Set<number>();
   for (let lineIndex = topLine; lineIndex < topLine + rows; lineIndex += 1) {
     const line = lines[lineIndex];
