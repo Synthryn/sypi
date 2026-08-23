@@ -555,6 +555,17 @@ describe("VirtualizedList", () => {
     expect(invalidCount.props).toMatchObject({ semantics: { role: "status" } });
   });
 
+  it("fails closed before materializing an oversized viewport", () => {
+    const surface = VirtualizedList({
+      ...options(source(10_000, { key: 0, item: 0 })),
+      viewport: { columns: 80, rows: 513 },
+    });
+
+    expect(surface.props).toMatchObject({
+      semantics: { role: "status", value: "unable to render virtualized list" },
+    });
+  });
+
   it("does not materialize source records when a row renderer fails", () => {
     const calls = { key: 0, item: 0 };
     const model = createVirtualizedList({
