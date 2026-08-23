@@ -11,6 +11,9 @@ const PUBLIC_FACTORIES = Object.freeze([
   "createSemanticHost",
   "createRetainedHost",
   "createStyleCompiler",
+  "compileKeymap",
+  "formatKeySequence",
+  "parseKeySequence",
   "VirtualList",
   "renderVirtualList",
 ]);
@@ -19,6 +22,22 @@ test("compiled core entrypoint exposes public host and renderer factories", () =
   for (const name of PUBLIC_FACTORIES) {
     assert.equal(typeof core[name], "function", `missing compiled @sytui/core export: ${name}`);
   }
+});
+
+test("compiled core entrypoint exposes bounded keymap authoring", () => {
+  const parsed = core.parseKeySequence("ctrl+p");
+  assert.equal(parsed.ok, true);
+  assert.equal(core.formatKeySequence(parsed.value).value, "Ctrl+P");
+  const compiled = core.compileKeymap([
+    {
+      id: "palette.open",
+      title: "open command palette",
+      source: "application",
+      keys: "ctrl+p",
+    },
+  ]);
+  assert.equal(compiled.ok, true);
+  assert.equal(compiled.value.commands.length, 1);
 });
 
 test("compiled core entrypoint opens a host without a terminal handle", () => {
