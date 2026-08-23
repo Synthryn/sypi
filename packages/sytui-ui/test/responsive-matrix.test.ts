@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { renderElement, type RenderedElement, type UIElement } from "@sytui/jsx";
+import { renderElement, type RenderedElement, type UIElement, type UIPropValue } from "@sytui/jsx";
 import {
   AppShell,
   Button,
@@ -168,7 +168,7 @@ describe("@sytui/ui responsive component matrix", () => {
       cancelLabel: "keep file",
     });
     const actionRow = descendant(confirmation, (candidate) =>
-      candidate.children.some((child) => child.props.semantics?.name === "delete"),
+      candidate.children.some((child) => semanticName(child) === "delete"),
     );
     expect(actionRow?.props).toMatchObject({
       style: { layout: { direction: "column", width: { kind: "percent", basisPoints: 10_000 } } },
@@ -226,6 +226,17 @@ function descendant(
     if (match !== undefined) return match;
   }
   return undefined;
+}
+
+function semanticName(element: UIElement): string | undefined {
+  const semantics = element.props.semantics;
+  if (semantics === undefined || !isPropRecord(semantics)) return undefined;
+  const name = semantics.name;
+  return typeof name === "string" ? name : undefined;
+}
+
+function isPropRecord(value: UIPropValue): value is Readonly<Record<string, UIPropValue>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function expectVisibleAction(rendered: RenderedElement, name: string): void {
