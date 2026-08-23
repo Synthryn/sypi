@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { captureFrameText, testRender } from "@sytui/testing";
-import { createShowcaseModel } from "../src/index.ts";
+import { createShowcaseModel, SHOWCASE_THEME } from "../src/index.ts";
 import manifestFile from "../sytui.manifest.json" with { type: "json" };
 import packageFile from "../package.json" with { type: "json" };
 
@@ -19,7 +19,11 @@ describe("SyTUI showcase consumer", () => {
 
   it("renders the catalogue at every supported showcase width", async () => {
     const model = createShowcaseModel();
-    const renderer = testRender(model.source, { viewport: VIEWPORTS[0], actions: model.actions });
+    const renderer = testRender(model.source, {
+      viewport: VIEWPORTS[0],
+      actions: model.actions,
+      theme: SHOWCASE_THEME,
+    });
     try {
       for (const viewport of VIEWPORTS) {
         const resized = await renderer.user.resize(viewport);
@@ -44,6 +48,7 @@ describe("SyTUI showcase consumer", () => {
     const renderer = testRender(model.source, {
       viewport: { columns: 20, rows: 16 },
       actions: model.actions,
+      theme: SHOWCASE_THEME,
     });
     try {
       const drawerButton = regionForRole(renderer, "button", "open catalogue navigation");
