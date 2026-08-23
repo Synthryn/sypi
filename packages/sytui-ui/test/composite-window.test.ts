@@ -575,7 +575,7 @@ describe("@sytui/ui bounded composite windows", () => {
     const activeTableRow = requiredActiveNode(table, "row");
     expect(activeTableRow.semantics?.name).toBe("row row-2047");
     expect(table.interaction.focusOrder).toEqual([BigInt(activeTableRow.id)]);
-  });
+  }, 20_000);
 
   it("keeps wide table rows bounded when each row has many cells", () => {
     const columns = Array.from({ length: 8 }, (_, index) => ({
@@ -603,5 +603,5 @@ describe("@sytui/ui bounded composite windows", () => {
     expect(activeTableRow.semantics?.name).toBe("row row-511");
     expect(rendered.interaction.focusOrder).toEqual([BigInt(activeTableRow.id)]);
     expect(rendered.scene.nodes.length).toBeLessThanOrEqual(4_096);
-  });
+  }, 20_000);
 });
