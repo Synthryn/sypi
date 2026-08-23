@@ -476,6 +476,20 @@ function renderMarkdownStream(
       passes += 1;
     }
   }
+  const stableSnapshot = controller.snapshot;
+  for (let repeat = 0; repeat < 32; repeat += 1) {
+    Markdown({ controller, chunks: retainedChunks, label, streaming });
+    if (controller.snapshot !== stableSnapshot) {
+      throw new ContentBenchmarkFailure(`${label} repeated chunk revision changed its snapshot`);
+    }
+  }
+  const recreatedChunks = [...retainedChunks];
+  for (let repeat = 0; repeat < 4; repeat += 1) {
+    Markdown({ controller, chunks: [...recreatedChunks], label, streaming });
+    if (controller.snapshot !== stableSnapshot) {
+      throw new ContentBenchmarkFailure(`${label} equivalent chunk revision changed its snapshot`);
+    }
+  }
   if (value === undefined) throw new ContentBenchmarkFailure(`${label} stream had no chunks`);
   const snapshot = controller.snapshot;
   return Object.freeze({

@@ -175,6 +175,51 @@ describe("SyTUI content surfaces", () => {
     expect(textOf(surface)).toContain("first line");
   });
 
+  it("keeps repeated stable chunk revisions idempotent after the retained prefix grows", () => {
+    const controller = new MarkdownController();
+    const chunks: string[] = ["start\n"];
+
+    controller.setChunks(chunks);
+    for (let revision = 0; revision < 256; revision += 1) {
+      chunks.push(`line ${String(revision)}\n`);
+      controller.setChunks(chunks);
+    }
+
+    const beforeRepeat = controller.snapshot;
+    for (let repeat = 0; repeat < 64; repeat += 1) controller.setChunks(chunks);
+
+    expect(controller.snapshot).toBe(beforeRepeat);
+    expect(controller.snapshot.metrics.resets).toBe(0);
+    expect(controller.snapshot.source).toContain("line 255");
+  });
+
+  it("revalidates a previously seen chunk list after another input advances", () => {
+    const controller = new MarkdownController();
+    const first = ["first"];
+    const second = ["first"];
+
+    controller.setChunks(first);
+    controller.setChunks(second);
+    first.push(" one");
+    controller.setChunks(first);
+    second[0] = "second";
+    controller.setChunks(second);
+
+    expect(controller.snapshot.blocks.map((block) => block.source)).toEqual(["second"]);
+    expect(controller.snapshot.metrics.resets).toBe(1);
+  });
+
+  it("does not re-admit a changed suffix after the bounded source is full", () => {
+    const controller = new MarkdownController();
+    const source = "x".repeat(MAX_MARKDOWN_SOURCE_LENGTH + 512);
+    const first = controller.setSource(source);
+    const second = controller.setSource(`${source}changed after the bound`);
+
+    expect(second).toBe(first);
+    expect(second.revision).toBe(first.revision);
+    expect(second.metrics.truncatedCharacters).toBe(512);
+  });
+
   it("retains parser work when growing chunk arrays are recreated", () => {
     const controller = new MarkdownController();
     const chunks: string[] = [];

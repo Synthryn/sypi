@@ -40,6 +40,12 @@ interface TextNode {
   readonly length: number;
 }
 
+interface ChunkCursor {
+  readonly index: number;
+  readonly offset: number;
+  readonly revision: number;
+}
+
 function appendTextNode(previous: TextNode | null, chunk: string): TextNode | null {
   if (chunk.length === 0) return previous;
   return {
@@ -90,10 +96,11 @@ export class MarkdownController {
   private truncatedCharactersValue = 0;
   private truncatedValue = false;
   private snapshotValue: MarkdownControllerSnapshot | undefined;
-  private sourceInputValue: string | undefined;
-  private chunksInputValue: readonly string[] | undefined;
-  private consumedChunksValue = 0;
-  private consumedChunkOffsetValue = 0;
+  /**
+   * Cursor state is keyed weakly so a caller's retained chunk list cannot keep
+   * an unbounded stream alive after the parser has accepted its prefix.
+   */
+  private chunkCursors = new WeakMap<readonly string[], ChunkCursor>();
 
   get snapshot(): MarkdownControllerSnapshot {
     if (this.snapshotValue !== undefined) return this.snapshotValue;
@@ -152,7 +159,6 @@ export class MarkdownController {
   append(chunk: string): MarkdownControllerSnapshot {
     if (typeof chunk !== "string") throw new TypeError("markdown chunk must be a string");
     this.clearChunkInput();
-    this.sourceInputValue = undefined;
     this.appendInternal(chunk);
     return this.snapshot;
   }
@@ -160,7 +166,6 @@ export class MarkdownController {
   /** Add a burst of chunks and publish one resulting snapshot. */
   appendMany(chunks: readonly string[]): MarkdownControllerSnapshot {
     this.clearChunkInput();
-    this.sourceInputValue = undefined;
     for (const chunk of chunks) {
       if (typeof chunk !== "string") throw new TypeError("markdown chunk must be a string");
       this.appendInternal(chunk);
@@ -171,17 +176,20 @@ export class MarkdownController {
   /** Replace unrelated input, or append the suffix of a growing source revision. */
   setSource(source: string): MarkdownControllerSnapshot {
     if (typeof source !== "string") throw new TypeError("markdown source must be a string");
-    if (source === this.sourceInputValue) return this.snapshot;
     this.clearChunkInput();
     const current = this.sourceText();
-    this.sourceInputValue = source;
     if (source === current) return this.snapshot;
     if (source.startsWith(current)) {
+      // Once the retained prefix is full, later source revisions cannot alter
+      // the bounded surface. Avoid allocating and counting the discarded
+      // suffix again on every render of the same oversized revision.
+      if (this.truncatedValue && current.length >= MAX_MARKDOWN_SOURCE_LENGTH) {
+        return this.snapshot;
+      }
       this.appendInternal(source.slice(current.length));
       return this.snapshot;
     }
     this.replaceInput();
-    this.sourceInputValue = source;
     this.appendInternal(source);
     return this.snapshot;
   }
@@ -192,35 +200,41 @@ export class MarkdownController {
    * prefix; unrelated input starts a bounded replacement parse.
    */
   setChunks(chunks: readonly string[]): MarkdownControllerSnapshot {
-    this.sourceInputValue = undefined;
-    if (chunks !== this.chunksInputValue && sameChunks(chunks, this.chunksInputValue)) {
-      return this.snapshot;
-    }
-    if (chunks !== this.chunksInputValue) {
+    const previous = this.chunkCursors.get(chunks);
+    let consumedChunks: number;
+    let consumedChunkOffset: number;
+    if (previous !== undefined && previous.revision === this.revisionValue) {
+      if (chunks.length < previous.index) {
+        this.replaceInput();
+        consumedChunks = 0;
+        consumedChunkOffset = 0;
+      } else {
+        consumedChunks = previous.index;
+        consumedChunkOffset = previous.offset;
+      }
+    } else {
       const boundary = this.findChunkBoundary(chunks);
       if (boundary === null) {
         this.replaceInput();
-        this.chunksInputValue = chunks;
-        this.consumedChunksValue = 0;
-        this.consumedChunkOffsetValue = 0;
+        consumedChunks = 0;
+        consumedChunkOffset = 0;
       } else {
-        this.chunksInputValue = chunks;
-        this.consumedChunksValue = boundary.index;
-        this.consumedChunkOffsetValue = boundary.offset;
+        consumedChunks = boundary.index;
+        consumedChunkOffset = boundary.offset;
       }
-    } else if (chunks.length < this.consumedChunksValue) {
-      this.replaceInput();
-      this.chunksInputValue = chunks;
-      this.consumedChunksValue = 0;
-      this.consumedChunkOffsetValue = 0;
     }
-    for (; this.consumedChunksValue < chunks.length; this.consumedChunksValue += 1) {
-      const chunk = chunks[this.consumedChunksValue];
+    for (; consumedChunks < chunks.length; consumedChunks += 1) {
+      const chunk = chunks[consumedChunks];
       if (typeof chunk !== "string") throw new TypeError("markdown chunk must be a string");
-      const offset = this.consumedChunkOffsetValue;
-      this.consumedChunkOffsetValue = 0;
+      const offset = consumedChunkOffset;
+      consumedChunkOffset = 0;
       this.appendInternal(offset === 0 ? chunk : chunk.slice(offset));
     }
+    this.chunkCursors.set(chunks, {
+      index: consumedChunks,
+      offset: consumedChunkOffset,
+      revision: this.revisionValue,
+    });
     return this.snapshot;
   }
 
@@ -329,7 +343,6 @@ export class MarkdownController {
     this.revisionValue += 1;
     this.resetsValue += 1;
     this.snapshotValue = undefined;
-    this.sourceInputValue = undefined;
     this.clearChunkInput();
   }
 
@@ -387,7 +400,6 @@ export class MarkdownController {
       return;
     }
     this.snapshotValue = undefined;
-    this.sourceInputValue = undefined;
     this.clearChunkInput();
   }
 
@@ -434,15 +446,8 @@ export class MarkdownController {
   }
 
   private clearChunkInput(): void {
-    this.chunksInputValue = undefined;
-    this.consumedChunksValue = 0;
-    this.consumedChunkOffsetValue = 0;
+    this.chunkCursors = new WeakMap<readonly string[], ChunkCursor>();
   }
-}
-
-function sameChunks(chunks: readonly string[], previous: readonly string[] | undefined): boolean {
-  if (previous === undefined || chunks.length !== previous.length) return false;
-  return chunks.every((chunk, index) => chunk === previous[index]);
 }
 
 function pendingBlocksFor(
