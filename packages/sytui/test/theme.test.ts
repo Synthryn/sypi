@@ -9,6 +9,7 @@ import {
   type ThemeRecipeName,
   type ThemeResult,
   type ThemeProvider,
+  type ThemeProviderCompileInput,
   type ThemeTokenName,
   type ThemeUtilityAliasName,
 } from "../src/index.ts";
@@ -67,10 +68,11 @@ describe("public theme authoring", () => {
     const tokenName: ThemeTokenName<typeof theme> = "brand";
     const utilityAlias: ThemeUtilityAliasName<typeof theme> = "card";
     const recipeName: ThemeRecipeName<typeof theme> = "card";
+    const compileInput: ThemeProviderCompileInput<typeof theme> = { recipe: recipeName };
     expect(provider.token(tokenName)).toBe("brand");
     expect(utilityAlias).toBe("card");
     const compiled = provider.compile({
-      recipe: recipeName,
+      ...compileInput,
       utilities: utilityAlias,
       state: { focus: true },
     });

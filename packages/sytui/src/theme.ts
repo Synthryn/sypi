@@ -49,10 +49,11 @@ export type ThemeGlyphNameOf<Theme extends SytuiTheme> = keyof Theme["glyphs"] &
 export type ThemeColorDepth = SytuiColorDepth;
 export type ThemeProviderEnvironment = StyleEnvironment;
 
-export interface ThemeProviderCompileInput {
+export interface ThemeProviderCompileInput<Theme extends SytuiTheme = SytuiTheme> {
   readonly defaults?: SytuiAuthorStyle;
   readonly themeRecipe?: SytuiStyleRecipe;
-  readonly recipe?: string;
+  /** A recipe registered by the theme; the default structural theme stays open. */
+  readonly recipe?: ThemeRecipeName<Theme>;
   readonly componentVariant?: SytuiAuthorStyle;
   readonly utilities?: string | readonly string[];
   readonly style?: SytuiAuthorStyle;
@@ -137,7 +138,7 @@ export interface ThemeProvider<Theme extends SytuiTheme = SytuiTheme> {
   readonly theme: Theme;
   readonly token: <Name extends ThemeTokenName<Theme>>(name: Name) => ThemeToken<Name>;
   readonly glyph: <Name extends ThemeGlyphNameOf<Theme>>(name: Name) => ThemeGlyphName<Name>;
-  readonly compile: (input?: ThemeProviderCompileInput) => ThemeResult<ThemeCompilation>;
+  readonly compile: (input?: ThemeProviderCompileInput<Theme>) => ThemeResult<ThemeCompilation>;
   readonly resolve: (environment?: ThemeProviderEnvironment) => ThemeResult<ThemeResolved>;
 }
 
@@ -181,7 +182,7 @@ export function createThemeProvider<const Theme extends SytuiTheme>(
       coreProvider.token(name),
     glyph: <Name extends ThemeGlyphNameOf<Theme>>(name: Name): ThemeGlyphName<Name> =>
       coreProvider.glyph(name),
-    compile: (input: ThemeProviderCompileInput = {}): ThemeResult<ThemeCompilation> =>
+    compile: (input: ThemeProviderCompileInput<Theme> = {}): ThemeResult<ThemeCompilation> =>
       coreProvider.compile(input),
     resolve: (environment: ThemeProviderEnvironment = {}): ThemeResult<ThemeResolved> =>
       coreProvider.resolve(environment),

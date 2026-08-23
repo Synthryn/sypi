@@ -341,8 +341,11 @@ const brand = provider.token("brand");
 
 Pass the resulting `theme` in the options to `createApp` or `runApp`, for
 example `createApp({ source, theme })`. `defineTheme` freezes the declarative
-contract; `createThemeProvider` supplies typed token and glyph references plus
-environment-aware compilation and resolution.
+contract; `createThemeProvider` supplies typed token, alias, glyph, and recipe
+references plus environment-aware compilation and resolution. For a literal
+theme, the provider's `recipe` compile option is narrowed to that theme's
+declared recipe names; a structural `SytuiTheme` remains open for adapters that
+discover recipes at runtime.
 
 Theme tokens are semantic names used by `fg-TOKEN`, `bg-TOKEN`, and
 `border-TOKEN`; they keep component code independent of a particular terminal
