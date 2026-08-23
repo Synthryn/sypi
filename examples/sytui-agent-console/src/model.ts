@@ -40,6 +40,7 @@ export interface AgentConsoleControllers {
   readonly editorRef: SytuiInputAttachment;
   readonly palette: ListController;
   readonly paletteQuery: TextInputController;
+  readonly paletteQueryRef: SytuiInputAttachment;
   readonly transcript: TranscriptController;
   readonly activity: VirtualizationController;
 }
@@ -141,6 +142,7 @@ export function createAgentConsoleModel(): AgentConsoleModel {
 
 function createControllers(): AgentConsoleControllers {
   const editor = new TextInputController({ value: "review the latest run", maxLength: 4_096 });
+  const paletteQuery = new TextInputController({ maxLength: 256 });
   return Object.freeze({
     dialog: new DialogController({ focusableIds: ["console.confirm", "console.cancel"] }),
     editor,
@@ -152,7 +154,8 @@ function createControllers(): AgentConsoleControllers {
         { id: "command.save", label: "save note" },
       ],
     }),
-    paletteQuery: new TextInputController({ maxLength: 256 }),
+    paletteQuery,
+    paletteQueryRef: createInputRef(paletteQuery),
     transcript: new TranscriptController({
       entries: INITIAL_TRANSCRIPT,
       maxEntries: TRANSCRIPT_MAX_ENTRIES,

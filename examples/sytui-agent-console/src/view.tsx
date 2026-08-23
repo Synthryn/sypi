@@ -1,4 +1,4 @@
-import type { RenderContext, UIElement } from "sytui";
+import type { RenderContext, SytuiInputAttachment, UIElement } from "sytui";
 import {
   Button,
   CodeBlock,
@@ -202,8 +202,7 @@ function renderCommandPalette(
   state: AgentConsoleState,
   controllers: AgentConsoleControllers,
 ): UIElement {
-  return CommandPalette({
-    id: 40n,
+  const palette = CommandPalette({
     label: "command palette",
     description: "run a console command",
     open: state.paletteOpen,
@@ -216,6 +215,29 @@ function renderCommandPalette(
       { id: "command.save", label: "save note", commandId: "command-palette.execute" },
     ],
   });
+  return attachPaletteQuery(palette, controllers.paletteQueryRef);
+}
+
+function attachPaletteQuery(element: UIElement, attachment: SytuiInputAttachment): UIElement {
+  if (isPaletteQueryInput(element)) return attachment.attach(element);
+  if (element.children.length === 0) return element;
+  let changed = false;
+  const children = element.children.map((child) => {
+    const next = attachPaletteQuery(child, attachment);
+    changed ||= next !== child;
+    return next;
+  });
+  return changed ? Object.freeze({ ...element, children: Object.freeze(children) }) : element;
+}
+
+function isPaletteQueryInput(element: UIElement): boolean {
+  if (element.kind !== "input") return false;
+  const semantics = element.props.semantics;
+  return isRecord(semantics) && semantics.name === "command search";
+}
+
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function activityDataSource(): {

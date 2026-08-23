@@ -127,6 +127,18 @@ void test("keeps the public app path interactive and restores the terminal", asy
 
   await clickOwner(app, 5n);
   assert.equal(app.model.source.getSnapshot().paletteOpen, true);
+  const paletteSearch = await clickAccessible(app, "command search");
+  assert.equal(paletteSearch.ok, true);
+  await dispatch(app, {
+    type: "text",
+    text: "save",
+    routeGeneration: ROUTE_GENERATION,
+  });
+  assert.equal(app.model.controllers.paletteQuery.snapshot.value, "save");
+  assert.equal(
+    app.app.interaction.artifacts?.accessibility.nodes.some((node) => node.name === "save note"),
+    true,
+  );
   await app.model.actions["command-palette.execute"]({
     actionId: "command.save",
     commandId: "command-palette.execute",
