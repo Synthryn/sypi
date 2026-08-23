@@ -291,6 +291,23 @@ describe("SyTUI StyleIR and utility compiler", () => {
       conditions: [],
       capabilities: { colorDepth: "ansi16", mouse: false },
     });
+    const aliasTheme: StyleTheme = {
+      ...DEFAULT_THEME,
+      id: "conditional-utility-alias-test",
+      utilityAliases: { card: "ansi256:bg-surface" },
+    };
+    const inactiveAlias = compileStyle({
+      theme: aliasTheme,
+      utilities: "focus:card",
+      state: { focus: false },
+      capabilities: { colorDepth: "ansi16" },
+    });
+    const activeAlias = compileStyle({
+      theme: aliasTheme,
+      utilities: "focus:card",
+      state: { focus: true },
+      capabilities: { colorDepth: "ansi16" },
+    });
 
     expect(inactiveState).toMatchObject({ ok: true });
     expect(activeState).toMatchObject({
@@ -298,6 +315,11 @@ describe("SyTUI StyleIR and utility compiler", () => {
       error: { code: "SYTUI_REQUIRED_FEATURE_UNAVAILABLE" },
     });
     expect(inactiveCondition).toMatchObject({ ok: true });
+    expect(inactiveAlias).toMatchObject({ ok: true });
+    expect(activeAlias).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_REQUIRED_FEATURE_UNAVAILABLE" },
+    });
   });
 
   it("keeps the compiler cache bounded and reusable", () => {
