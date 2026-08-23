@@ -59,6 +59,97 @@ This order is deliberately incremental: a team can migrate one workflow at a
 time, retain its existing domain model, and stop at a tested controlled
 consumer without taking a dependency on unreleased host internals.
 
+## Detailed work-package ledger
+
+The pillar scorecard is short enough to use during a migration. This ledger is
+the execution-level version: every row is a separately reviewable package of
+behavior with its own public-path proof. A row is **green** only when its
+listed evidence is reproducible from a clean checkout; a physical,
+dedicated-host, or release row remains **blocked** until its external receipt
+exists. Rows are ordered by dependency rather than visual prominence.
+
+### Foundation and public contract
+
+| ID    | Work package               | Concrete acceptance                                                                                                                                                       | Current state                         |
+| ----- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| DX-01 | Root facade surface        | `sytui` exposes lifecycle, state, errors, and input attachment without host/parser/writer types in its declarations; compiled import and negative-boundary fixtures pass. | Green / incubation                    |
+| DX-02 | Lockstep package graph     | Every published-root dependency is exact-pinned, archives contain license/notice/provenance, and a clean consumer installs only the requested root package.               | Blocked on versioned artifacts        |
+| DX-03 | Starter generator          | Empty-directory generation is transactional, creates one working action/input/error path, emits a test, and leaves no partial files on failure/help.                      | Green / hardening                     |
+| DX-04 | Error and failure boundary | Unknown values become bounded `SytuiError` data, aggregate causes are recursively redacted, and success values remain `null` rather than synthetic errors.                | Green / incubation                    |
+| DX-05 | Public prop typing         | Exported catalogue callables reject typo keys for direct calls, while internal JSX normalization retains an unknown-record seam only at the boundary.                     | Hardening                             |
+| DX-06 | Test authoring API         | `render`, semantic queries, frame queries, `userEvent`, resize, clipboard, and deterministic clocks cover the same public roots as production.                            | Green / incubation                    |
+| DX-07 | Documentation contract     | README, API reference, stability matrix, starter, manifests, and generated declarations agree on current spec revisions and supported import paths.                       | Green; regenerate on revision changes |
+
+### Commands, focus, and editor integrity
+
+| ID      | Work package       | Concrete acceptance                                                                                                                                                                | Current state                            |
+| ------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| CMD-01  | Action registry    | One typed registry drives keyboard, pointer, palette, accessibility actions, and failure results; missing handlers never silently succeed.                                         | Green / incubation                       |
+| CMD-02  | Layered keymap     | Focus scopes, precedence, exact-vs-prefix matching, bounded sequence timeout, Escape cancellation, and context predicates have deterministic inspection traces.                    | Green baseline                           |
+| CMD-03  | Keymap UX          | `KeyboardLegend` and command palette are generated from active bindings, show disabled/unavailable reasons, and preserve pointer/keyboard parity.                                  | Green baseline                           |
+| CMD-04  | Composite focus    | List, table, tabs, tree, menu, and palette expose one reachable tab stop or a documented roving model; offscreen active rows are materialized and revealed.                        | Green for exercised paths; expand traces |
+| EDIT-01 | Text model         | Grapheme-safe insertion/deletion and hard-break normalization preserve source offsets for LF, CRLF, CR, NEL, LS, and PS.                                                           | Green baseline                           |
+| EDIT-02 | Motion model       | Character, word, line, document, vertical visual-line, Home/End, and platform Meta bindings are explicit and tested at boundaries.                                                 | Hardening                                |
+| EDIT-03 | Selection model    | Forward/reverse multiline selections are painted with a non-color fallback, expose stable offsets, and never clamp an offscreen caret onto a glyph.                                | Hardening                                |
+| EDIT-04 | History model      | Undo/redo groups edits predictably, has bounded history memory, survives rejected writes, and reports disposal/failure without mutating after teardown.                            | Hardening                                |
+| EDIT-05 | Clipboard policy   | Copy/cut/paste use an injected bounded clipboard capability; rejected cuts preserve selection and accepted cuts return removed text atomically.                                    | Green baseline; OS adapters pending      |
+| EDIT-06 | Composition/IME    | Host start/update/end events (including standalone commit) reach the controller without preconditioning; preedit, replacement, selection, undo, and cancel are covered.            | Hardening / route-dependent              |
+| EDIT-07 | Editor viewport    | Explicit top/left/height windows render each logical line consistently, reveal the caret, and return no cursor when a manually scrolled caret is outside the admitted cell window. | Green baseline; widen corpus             |
+| EDIT-08 | Editor integration | The packed agent-console uses attachment refs rather than numeric IDs and exercises selection, clipboard, undo, IME, autocomplete, and cancel in one public-path scenario.         | Incubation                               |
+
+### Rich content and data surfaces
+
+| ID         | Work package          | Concrete acceptance                                                                                                                                          | Current state                                     |
+| ---------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------- |
+| CONTENT-01 | Incremental Markdown  | Append-only chunks do not reparse the retained prefix; fenced code uses the canonical CodeBlock implementation and all truncation is visible.                | Green baseline; long-session proof pending        |
+| CONTENT-02 | Code and syntax       | Token budgets degrade to a bounded marker/fallback instead of throwing; themes and semantic text remain deterministic under malformed input.                 | Hardening                                         |
+| CONTENT-03 | Diff rendering        | Intraline work has a component-wide budget, falls back to line-level spans, and never allocates an unbounded LCS matrix.                                     | Hardening                                         |
+| CONTENT-04 | Transcript model      | Keyed append/update/trim/follow-tail has bounded entries/bytes, stable revisions, observable overflow, and idempotent dispose.                               | Green baseline; stress evidence pending           |
+| CONTENT-05 | Composer and progress | Loading, cancel, submit, autocomplete, progress, and error actions are identical from keyboard and pointer routes; scroll cannot submit.                     | Green / parity expansion                          |
+| CONTENT-06 | Log and inspector     | LogViewer/Inspector expose bounded diagnostics, cycle-safe traversal, redacted values, filter/sort, and useful empty/error states.                           | Green baseline                                    |
+| DATA-01    | Virtualization        | 1k/10k/1m logical sources use bounded materialization, chunked/virtual origins, stable revisions, and valid high-offset render/hit geometry.                 | Green for exercised paths; stress expansion       |
+| DATA-02    | Table and DataGrid    | Columns, rows, cells, headers, sorting/selection, record-mode narrow layout, and active-row reveal are semantic and responsive.                              | Incubation                                        |
+| DATA-03    | Tree navigation       | TreeController supports expand/collapse, parent/child, visible Up/Down, Home/End, disabled rows, cycle bounds, and pointer target identity.                  | Green baseline; deep-tree traces pending          |
+| DATA-04    | Catalogue breadth     | Forms, menus, tabs, overlays, feedback, charts, inspector, split panes, breadcrumb, and states each have controller, recipe, semantics, and parity fixtures. | Green for shipped set; remaining families pending |
+
+### Styling, themes, and accessibility
+
+| ID       | Work package           | Concrete acceptance                                                                                                                                              | Current state                     |
+| -------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| STYLE-01 | Utility compiler       | `className` utilities are closed, compose without template blowups, support token aliases, and fail at admission with actionable diagnostics.                    | Green / hardening                 |
+| STYLE-02 | State variants         | Focus, focus-within, active, selected, disabled, loading, danger, and monochrome variants derive from committed interaction state in the single projection pass. | Green baseline                    |
+| STYLE-03 | Recipes and slots      | Built-ins and third-party surfaces share typed recipes, density/size/tone variants, ASCII/no-color fallback, and app-local slot overrides.                       | Incubation                        |
+| A11Y-01  | Semantic vocabulary    | Roles for forms, rows, cells, options, radio, switch, alert, live regions, and relationships are revisioned and projected accurately.                            | Green baseline / contract evolves |
+| A11Y-02  | Bridge negotiation     | Inbound legacy snapshots validate role vocabulary by source revision; outbound snapshots downgrade only when lossless and otherwise refuse with a remedy.        | Green simulated                   |
+| A11Y-03  | Native host experiment | One real UIA, AX, or AT-SPI host round-trips focus, value, selection, action, and live-region updates; unsupported hosts remain text-only.                       | Blocked on external host          |
+
+### Terminal, performance, and release
+
+| ID      | Work package               | Concrete acceptance                                                                                                                                                          | Current state                            |
+| ------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| HOST-01 | Parser and reader          | Split CSI/OSC/DCS/APC/paste input is lossless, bounded, stale replies are quarantined, and clock rollback cannot hot-spin or drop data.                                      | Green simulated                          |
+| HOST-02 | Lifecycle and signals      | Alternate screen, raw mode, mouse, paste, keyboard, cursor, and signal handlers restore in reverse order across success, error, EOF, interrupt, suspend, and repeated close. | Green simulated/POSIX                    |
+| HOST-03 | Route matrix               | Named receipts cover POSIX, Windows/ConPTY, tmux, zellij, screen, SSH PTY/no-PTY, proxied stdio, shaped delay, and suspend/resume with exact transcript bytes.               | Blocked on physical runners              |
+| HOST-04 | Safe output                | OSC 8 allows only explicit safe schemes; unsafe links are inert; colors/Unicode lower according to admitted capability and profile.                                          | Green simulated; physical colors pending |
+| PERF-01 | Workload corpus            | No-op, one-cell, 1k/10k rows, long editor, stream append, parser flood, partial write, and idle workloads exercise the real public path.                                     | Green instrumentation                    |
+| PERF-02 | Trusted measurements       | Dedicated Node 22/24 hosts provide externally admitted p95, RSS peak, CPU, queue peak, and zero-idle receipts bound to commit, tarballs, and thresholds.                     | Blocked on trusted host                  |
+| PERF-03 | Regression policy          | Missing or over-budget evidence fails release admission; local diagnostics remain useful but cannot relabel themselves as dedicated evidence.                                | Green fail-closed policy                 |
+| EXT-01  | Extension SDK              | Versioned API range, capability manifest, bounded messages, app-local typed slots, fault isolation, and deterministic disposal are documented and tested.                    | Incubation                               |
+| REL-01  | Extraction and publication | Private packages become a versioned lockstep set only after unchanged spec identity, licenses, declarations, tarball consumers, and migration notes pass.                    | Blocked by design                        |
+| REL-02  | Dogfood and adapters       | An unrelated consumer, React/Solid/Vue parity decision, two maintainers, and a documented rollback/recovery exercise complete on supported runtimes.                         | Blocked                                  |
+| REL-03  | Stability window           | Two release candidates, 30 days of observed use, no unresolved P0/P1, and explicit release authorization precede any public support claim.                                   | Blocked                                  |
+
+### Slice definition of done
+
+For every package above, “done” means: (1) the public API is typed without
+private imports; (2) empty, loading, error, disabled, narrow, Unicode, and
+no-color states are covered; (3) keyboard and pointer routes converge on one
+action result; (4) semantic and frame evidence agree; (5) bounds are measured
+or fail closed; (6) disposal is idempotent and reports cleanup failures; and
+(7) a packed consumer or an explicitly external receipt proves the claimed
+boundary. This prevents a visually impressive component from being counted as
+complete while its focus, error, package, or terminal contract remains hollow.
+
 ## Current assessment
 
 - **Incubation vertical slice:** complete. The local fast gate, packed
