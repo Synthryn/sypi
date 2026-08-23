@@ -65,12 +65,7 @@ export function buildReleaseLabReport(validated, fixtureDigest, executions, requ
       evidenceDigest: execution.evidenceDigest,
     }));
   const blockers = executions
-    .filter(
-      (execution) =>
-        execution.status === "conditional" ||
-        execution.status === "unavailable" ||
-        !execution.match,
-    )
+    .filter((execution) => execution.status !== "passed" || !execution.match)
     .map((execution) => execution.blocker);
   const physicalRouteClaims = executions.filter((execution) => {
     const receipt = execution.observed.receipt;
@@ -115,7 +110,12 @@ export function buildReleaseLabReport(validated, fixtureDigest, executions, requ
         ];
       }),
   );
-  const status = failures.length > 0 ? "failed" : conditionalCases > 0 ? "conditional" : "passed";
+  const status =
+    failures.length > 0 || executions.some((execution) => execution.status === "failed")
+      ? "failed"
+      : blockers.length > 0
+        ? "conditional"
+        : "passed";
   return {
     schemaVersion: 1,
     ticket: validated.ticket,

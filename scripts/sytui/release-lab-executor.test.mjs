@@ -20,7 +20,7 @@ import {
   verifyRouteAdmissionMarker,
   writeReleaseLabArtifacts,
 } from "./release-lab-executor.mjs";
-import { routeObservationReceipt } from "./release-lab-report.mjs";
+import { buildReleaseLabReport, routeObservationReceipt } from "./release-lab-report.mjs";
 
 void test("requires an explicit reason for skipped route receipts", () => {
   assert.throws(
@@ -69,6 +69,50 @@ void test("validates terminal, accessibility, and install release matrices", () 
     credentials: false,
     installHooks: false,
   });
+});
+
+void test("blocks a matching failed execution instead of reporting a pass", () => {
+  const lab = loadReleaseLabCases();
+  const validated = validateReleaseLabCases(lab.cases);
+  const source = validated.cases.find((item) => item.id === "install-no-hooks");
+  assert.ok(source);
+  const blocker = {
+    id: `release-case:${source.id}`,
+    caseId: source.id,
+    reason: "the install checker failed",
+    nextCommand: source.nextCommand,
+  };
+  const execution = {
+    id: source.id,
+    matrix: source.matrix,
+    kind: source.kind,
+    boundary: source.boundary,
+    coverage: source.coverage,
+    platform: null,
+    architecture: null,
+    route: null,
+    routeClass: null,
+    status: "failed",
+    oracle: { status: "failed" },
+    observed: { status: "failed" },
+    match: true,
+    reason: blocker.reason,
+    nextCommand: source.nextCommand,
+    blocker,
+    evidenceDigest: "a".repeat(64),
+  };
+  const report = buildReleaseLabReport(
+    validated,
+    lab.fixtureDigest,
+    [execution],
+    new Set([source.coverage]),
+  );
+
+  assert.equal(report.status, "failed");
+  assert.deepEqual(report.blockers, [blocker]);
+  assert.equal(report.failures.length, 0);
+  assert.equal(report.nextCommand, source.nextCommand);
+  assert.equal(report.coverage[source.coverage].status, "disabled");
 });
 
 void test("rejects a release matrix from an unsupported contract revision", () => {
