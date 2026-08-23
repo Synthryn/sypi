@@ -4,10 +4,15 @@ import { EventEmitter } from "node:events";
 
 import { describe, expect, it } from "vitest";
 import { TextInputController } from "@sytui/controllers";
-import { InputParser, type StdioInputStream, type StdioOutputStream } from "@sytui/host-node";
+import {
+  InputParser,
+  type InputModifier,
+  type StdioInputStream,
+  type StdioOutputStream,
+} from "@sytui/host-node";
 import { Input } from "@sytui/ui";
 
-import { createApp } from "../src/index.ts";
+import { createApp, type SytuiTextInputController } from "../src/index.ts";
 
 class TestInput extends EventEmitter implements StdioInputStream {
   readonly isTTY = true;
@@ -60,6 +65,24 @@ function required<Value>(value: Value | undefined): Value {
   return value;
 }
 
+function recordingController(
+  controller: TextInputController,
+  commandIds: string[],
+): SytuiTextInputController {
+  return {
+    get snapshot(): TextInputController["snapshot"] {
+      return controller.snapshot;
+    },
+    dispatch: (input) => {
+      if (input.kind === "command") commandIds.push(input.commandId);
+      else if (input.kind === "keyboard") commandIds.push(`keyboard:${input.key}`);
+      return controller.dispatch(input);
+    },
+    copy: () => controller.copy(),
+    cut: (writer) => controller.cut(writer),
+  };
+}
+
 describe("public input facade editor routes", () => {
   it("routes a native IME commit from the host without a pre-seeded composition", async () => {
     const controller = new TextInputController({ value: "base" });
@@ -92,6 +115,67 @@ describe("public input facade editor routes", () => {
     });
     await app.whenIdle();
     expect(controller.snapshot).toMatchObject({ value: "base日本", composition: null });
+    await app.close();
+  });
+
+  it("replaces a host-routed selection, undoes it, and pastes through input.paste", async () => {
+    const controller = new TextInputController({ value: "abcd" });
+    const commandIds: string[] = [];
+    const boundController = recordingController(controller, commandIds);
+    const app = createApp({
+      ...appOptions(new TestInput(), new TestOutput()),
+      inputBinding: { nodeId: 913n, controller: boundController },
+      source: {
+        getSnapshot: () => controller.snapshot,
+        render: (state: TextInputController["snapshot"]) => (
+          <Input id={913n} controller={controller} value={state.value} />
+        ),
+        subscribe: (listener: () => void) => controller.subscribe(() => listener()),
+        dispose: () => undefined,
+      },
+    });
+
+    await app.start();
+    for (const event of [
+      { key: "home", modifiers: [] },
+      { key: "right", modifiers: [] },
+      { key: "right", modifiers: ["shift"] },
+      { key: "right", modifiers: ["shift"] },
+    ] satisfies readonly { readonly key: string; readonly modifiers: readonly InputModifier[] }[]) {
+      await expect(
+        app.interaction.dispatchAsync({ ...event, routeGeneration: "1", type: "key" }),
+      ).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    }
+    expect(controller.snapshot.selectedText).toBe("bc");
+
+    const parser = new InputParser({ routeGeneration: "1" });
+    const composition = required(parser.compositionEnd("日", 1, 2)[0]);
+    await expect(app.interaction.dispatchAsync(composition)).resolves.toMatchObject({
+      ok: true,
+      value: { route: "text", handled: true },
+    });
+    await app.whenIdle();
+    expect(controller.snapshot).toMatchObject({ value: "a日d", composition: null });
+    expect(commandIds).toContain("input.composition-end");
+
+    await expect(
+      app.interaction.dispatchAsync({
+        key: "z",
+        modifiers: ["ctrl"],
+        routeGeneration: "1",
+        type: "key",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    await app.whenIdle();
+    expect(controller.snapshot).toMatchObject({ value: "abcd", selectedText: "bc" });
+    expect(commandIds.at(-1)).toBe("keyboard:z");
+
+    await expect(
+      app.interaction.dispatchAsync({ routeGeneration: "1", text: "貼", type: "paste" }),
+    ).resolves.toMatchObject({ ok: true, value: { route: "paste", handled: true } });
+    await app.whenIdle();
+    expect(controller.snapshot).toMatchObject({ value: "a貼d", selectedText: "" });
+    expect(commandIds.at(-1)).toBe("input.paste");
     await app.close();
   });
 
