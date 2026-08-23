@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { TranscriptController, type TranscriptEntry } from "../src/index.ts";
+import {
+  MAX_TRANSCRIPT_BYTES,
+  TranscriptController,
+  type TranscriptEntry,
+  type TranscriptKey,
+} from "../src/index.ts";
 
-function entry(id: string | number, content = `message ${String(id)}`): TranscriptEntry {
+function entry(id: TranscriptKey, content = `message ${String(id)}`): TranscriptEntry {
   return { id, content, kind: "plain", role: "assistant" };
 }
 
@@ -68,6 +73,29 @@ describe("TranscriptController", () => {
 
     expect(window).toMatchObject({ start: 0, end: 4, total: 10 });
     expect(window.entries).toHaveLength(4);
+  });
+
+  it("treats a positive infinite retained-scroll offset as the newest window", () => {
+    const controller = new TranscriptController({
+      entries: Array.from({ length: 10 }, (_, index) => entry(index)),
+      followTail: false,
+    });
+
+    const window = controller.materialize(4, Number.POSITIVE_INFINITY);
+
+    expect(window).toMatchObject({ start: 6, end: 10, total: 10 });
+  });
+
+  it("bounds bigint keys before indexing them", () => {
+    const oversized = BigInt("1" + "0".repeat(256));
+
+    expect(() => new TranscriptController({ entries: [entry(oversized)] })).toThrow(
+      "entry key exceeds the supported limit",
+    );
+  });
+
+  it("exports the aggregate byte budget used by the default controller", () => {
+    expect(new TranscriptController().snapshot.maxBytes).toBe(MAX_TRANSCRIPT_BYTES);
   });
 
   it("enforces an aggregate byte budget while retaining the newest rows", () => {

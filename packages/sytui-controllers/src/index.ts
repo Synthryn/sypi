@@ -43,6 +43,7 @@ export {
   type TreeVisibleItem,
 } from "./tree.ts";
 export {
+  MAX_TRANSCRIPT_BYTES,
   MAX_TRANSCRIPT_ENTRIES,
   MAX_TRANSCRIPT_ENTRY_CONTENT_LENGTH,
   MAX_TRANSCRIPT_ENTRY_ID_LENGTH,

@@ -109,6 +109,7 @@ class VirtualizedListModelImpl<Item> implements VirtualizedListModel<Item> {
   readonly list: VirtualList<Item>;
   readonly controller: VirtualizationController | undefined;
   readonly #options: VirtualizedListOptions<Item>;
+  #rejection: string | undefined;
 
   constructor(options: VirtualizedListOptions<Item>) {
     validateRenderCapacity(options.source.count, options.viewport.rows, options.rowHeight);
@@ -132,6 +133,14 @@ class VirtualizedListModelImpl<Item> implements VirtualizedListModel<Item> {
   }
 
   render(): UIElement {
+    if (this.#rejection !== undefined) {
+      return FailureState({
+        ...commonSurfaceProps(this.#options),
+        label: this.#options.label ?? "virtualized list",
+        message: "virtualized list update rejected",
+        description: this.#rejection,
+      });
+    }
     const materialized = this.materialize();
     if (!materialized.ok) return failureSurface(this.#options, materialized.error);
     if (materialized.value.totalCount === 0) {
@@ -196,10 +205,16 @@ class VirtualizedListModelImpl<Item> implements VirtualizedListModel<Item> {
 
   update(source: VirtualListDataSource<Item>): VirtualListResult<VirtualListWindow<Item>> {
     if (this.controller !== undefined && source.count !== this.controller.snapshot.itemCount) {
-      return controllerFailure("virtualization.update", "item-count-mismatch");
+      const rejected = controllerFailure("virtualization.update", "item-count-mismatch");
+      this.#rejection = rejected.ok ? undefined : rejected.error.remedy;
+      return rejected;
     }
     const updated = this.list.update(source);
-    if (!updated.ok) return updated;
+    if (!updated.ok) {
+      this.#rejection = "repair the bounded keyed data source and retry";
+      return updated;
+    }
+    this.#rejection = undefined;
     return this.materializeAtCurrentController();
   }
 

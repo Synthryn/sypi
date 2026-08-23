@@ -238,6 +238,32 @@ describe("VirtualizedList", () => {
     expect(replacementCalls.item).toBe(8);
   });
 
+  it("renders an actionable diagnostic after a controller rejects a source update", () => {
+    const controller = new VirtualizationController({
+      itemCount: 100,
+      viewportSize: 8,
+      overscan: 2,
+    });
+    const model = createVirtualizedList({
+      ...options(source(100, { key: 0, item: 0 })),
+      controller,
+    });
+
+    expect(model.update(source(99, { key: 0, item: 0 }))).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" },
+    });
+    expect(model.render().props).toMatchObject({
+      semantics: {
+        role: "status",
+        value: "virtualized list update rejected",
+      },
+    });
+    expect(model.render().props.semantics).toMatchObject({
+      description: "repair the virtualization controller for virtualization.update and retry",
+    });
+  });
+
   it("scrolls valid sources beyond the controller item bound", () => {
     const model = createVirtualizedList(options(source(65_537, { key: 0, item: 0 })));
 

@@ -88,6 +88,10 @@ export class TranscriptController extends ControllerBase<TranscriptSnapshot> {
   constructor(options: TranscriptControllerOptions = {}) {
     const maxEntries = boundedMaximum(options.maxEntries ?? MAX_TRANSCRIPT_ENTRIES);
     const maxBytes = boundedBytes(options.maxBytes ?? MAX_TRANSCRIPT_BYTES);
+    const followTail = options.followTail ?? true;
+    if (typeof followTail !== "boolean") {
+      throw new Error("followTail must be a boolean");
+    }
     const normalized = normalizeEntries(options.entries ?? [], maxEntries, maxBytes);
     super(
       Object.freeze({
@@ -95,7 +99,7 @@ export class TranscriptController extends ControllerBase<TranscriptSnapshot> {
         revision: 0n,
         status: "active" as const,
         entries: normalized.entries,
-        followTail: options.followTail ?? true,
+        followTail,
         maxEntries,
         maxBytes,
         bytes: normalized.bytes,
@@ -197,7 +201,7 @@ export class TranscriptController extends ControllerBase<TranscriptSnapshot> {
     const active = this.active("transcript.update");
     if (!active.ok) return active;
     try {
-      const id = typeof entryOrId === "object" ? entryOrId.id : entryOrId;
+      const id = normalizeKey(typeof entryOrId === "object" ? entryOrId.id : entryOrId);
       const key = keyOf(id);
       const index = this.#entryIndex.get(key) ?? -1;
       if (index < 0) {
@@ -289,7 +293,7 @@ export class TranscriptController extends ControllerBase<TranscriptSnapshot> {
       const removed = this.snapshot.entries[index];
       if (removed !== undefined) removedBytes += this.#entrySizes.get(keyOf(removed.id)) ?? 0;
     }
-    this.#bytes -= removedBytes;
+    this.#bytes = Math.max(0, this.#bytes - removedBytes);
     this.replaceEntryIndexes(this.snapshot.entries.slice(remove));
     return this.commitSnapshot(
       this.snapshot.entries.slice(remove),
@@ -326,7 +330,7 @@ export class TranscriptController extends ControllerBase<TranscriptSnapshot> {
   materialize(limit: number, offset = 0): TranscriptWindow {
     const bounded = boundedMaterialized(limit);
     const total = this.snapshot.entries.length;
-    const requestedOffset = Number.isFinite(offset) ? Math.trunc(offset) : 0;
+    const requestedOffset = boundedOffset(offset, total);
     const start = this.snapshot.followTail
       ? Math.max(0, total - bounded)
       : Math.min(Math.max(0, requestedOffset), Math.max(0, total - bounded));
@@ -565,6 +569,13 @@ function utf8ByteLength(value: string): number {
 function normalizeEntry(entry: TranscriptEntry): TranscriptEntry {
   if (entry === null || typeof entry !== "object") throw new Error("entry must be an object");
   const id = normalizeKey(entry.id);
+  if (typeof entry.content !== "string") throw new Error("entry content must be a string");
+  if (entry.label !== undefined && typeof entry.label !== "string") {
+    throw new Error("entry label must be a string");
+  }
+  if (entry.language !== undefined && typeof entry.language !== "string") {
+    throw new Error("entry language must be a string");
+  }
   if (entry.content.length > MAX_TRANSCRIPT_ENTRY_CONTENT_LENGTH) {
     throw new Error("entry content exceeds the supported limit");
   }
@@ -609,7 +620,12 @@ function normalizeKey(value: TranscriptKey): TranscriptKey {
     }
     return value;
   }
-  if (typeof value === "bigint") return value;
+  if (typeof value === "bigint") {
+    if (String(value).length > MAX_TRANSCRIPT_ENTRY_ID_LENGTH) {
+      throw new Error("entry key exceeds the supported limit");
+    }
+    return value;
+  }
   if (!Number.isSafeInteger(value)) throw new Error("entry key must be a safe integer");
   return value;
 }
@@ -637,6 +653,14 @@ function boundedMaterialized(value: number): number {
     throw new Error(`materialization limit must be between 1 and ${MAX_TRANSCRIPT_MATERIALIZED}`);
   }
   return value;
+}
+
+function boundedOffset(value: number, total: number): number {
+  if (Number.isNaN(value)) return 0;
+  if (value === Number.POSITIVE_INFINITY) return total;
+  if (value === Number.NEGATIVE_INFINITY) return 0;
+  if (!Number.isFinite(value)) return 0;
+  return Math.trunc(value);
 }
 
 function isEntryKind(value: TranscriptEntryKind): value is TranscriptEntryKind {
