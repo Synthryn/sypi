@@ -38,6 +38,7 @@ export const FAST_GATE_STAGE_DEADLINES = Object.freeze([
   Object.freeze({ name: "sytui:example:agent-console:pack-install", timeoutMs: 25_000 }),
   Object.freeze({ name: "sytui:example:agent-console:pty", timeoutMs: 25_000 }),
   Object.freeze({ name: "sytui:example:pty-smoke", timeoutMs: 25_000 }),
+  Object.freeze({ name: "sytui:example:showcase", timeoutMs: 30_000 }),
   Object.freeze({ name: "sytui:example:runtime:check", timeoutMs: 300_000 }),
   Object.freeze({ name: "sytui:artifacts:check", timeoutMs: 120_000 }),
   Object.freeze({ name: "sytui:script:test:fast", timeoutMs: 300_000 }),
