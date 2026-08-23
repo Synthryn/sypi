@@ -218,6 +218,17 @@ export class MarkdownController {
         this.replaceInput();
         consumedChunks = 0;
         consumedChunkOffset = 0;
+      } else if (this.truncatedValue && this.sourceLengthValue >= MAX_MARKDOWN_SOURCE_LENGTH) {
+        // Once the bounded source is full, an equivalent growing-prefix
+        // revision can only repeat discarded suffix bytes. Keep the
+        // truncation receipt stable instead of publishing a new snapshot for
+        // every recreated chunk array.
+        this.chunkCursors.set(chunks, {
+          index: chunks.length,
+          offset: 0,
+          revision: this.revisionValue,
+        });
+        return this.snapshot;
       } else {
         consumedChunks = boundary.index;
         consumedChunkOffset = boundary.offset;
