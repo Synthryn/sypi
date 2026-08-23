@@ -13,7 +13,10 @@ import {
 export { FAST_GATE_KILL_GRACE_MS, terminateProcessTree } from "./fast-gate-process.mjs";
 
 export const FAST_GATE_STAGE_DEADLINES = Object.freeze([
-  Object.freeze({ name: "sytui:typecheck", timeoutMs: 120_000 }),
+  // The complete strict SyTUI graph includes every adapter and fixture. Keep
+  // the gate bounded, but allow a cold TypeScript process to finish on the
+  // supported CI runners before declaring the contract unavailable.
+  Object.freeze({ name: "sytui:typecheck", timeoutMs: 180_000 }),
   Object.freeze({ name: "sytui:package:metadata", timeoutMs: 60_000 }),
   Object.freeze({ name: "sytui:package:build", timeoutMs: 180_000 }),
   Object.freeze({ name: "sytui:lint:fast", timeoutMs: 180_000 }),

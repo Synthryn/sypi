@@ -3,7 +3,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
-
+import { P4_04_ORCHESTRATION_BUDGETS } from "./check-quality-p4-04-budgets.mjs";
 const ROOT = resolve(import.meta.dirname, "../..");
 const PACKAGE_GRAPHS = JSON.parse(
   readFileSync(join(import.meta.dirname, "check-quality-graph.json"), "utf8"),
@@ -66,6 +66,11 @@ export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
     maxLines: 1100,
     maxComplexity: 86,
     nextSplit: "inventory collection from policy checks and report writers",
+  }),
+  "scripts/sytui/check-quality-p4-04-budgets.mjs": Object.freeze({
+    maxLines: 17,
+    maxComplexity: 1,
+    nextSplit: "release budget tables from the quality inventory",
   }),
   "scripts/sytui/check-security.mjs": Object.freeze({
     maxLines: 622,
@@ -142,11 +147,7 @@ export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
     maxComplexity: 99,
     nextSplit: "benchmark corpus evaluation from artifact writing",
   }),
-  "scripts/sytui/p4-04-performance.mjs": Object.freeze({
-    maxLines: 237,
-    maxComplexity: 47,
-    nextSplit: "workload execution from receipt admission",
-  }),
+  ...P4_04_ORCHESTRATION_BUDGETS,
   "scripts/sytui/p4-05-artifacts.mjs": Object.freeze({
     maxLines: 1184,
     maxComplexity: 258,
@@ -282,7 +283,6 @@ export function auditQuality(input) {
   checkOrchestrationBudgets(input.laneFiles, add);
   checkPolicyFiles(input.policyFiles, add);
   checkSpecManifest(input.specManifest, add);
-
   const sortedFindings = findings.toSorted((left, right) =>
     `${left.path}:${left.rule}`.localeCompare(`${right.path}:${right.rule}`),
   );

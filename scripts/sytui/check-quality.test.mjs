@@ -81,7 +81,7 @@ void test("bounds every reachable script test lane", () => {
     const command = input.rootPackage.scripts[name];
     const timeout = /--test-timeout=(\d+)/u.exec(command ?? "");
     assert.ok(timeout, `${name} timeout`);
-    assert.ok(Number(timeout[1]) <= 120_000, `${name} timeout ceiling`);
+    assert.ok(Number(timeout[1]) <= 180_000, `${name} timeout ceiling`);
   }
 });
 

@@ -1,22 +1,16 @@
 #!/usr/bin/env node
 
-import { createHash } from "node:crypto";
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import {
+  canonicalRoot,
+  configuredControlRoot,
+  assertExistingPath,
+} from "./p4-04-performance-paths.mjs";
+import { sha256Json, writeEvidence } from "./p4-04-performance-receipt.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const DEFAULT_STATE_ROOT = join(homedir(), ".sypi");
 const CONTROL_ROOT = configuredControlRoot();
 const DEFAULT_MANIFEST = join(CONTROL_ROOT, "artifacts", "P4-04", "environment-manifest.json");
 const DEFAULT_OUTPUT = join(CONTROL_ROOT, "artifacts", "P4-04", "performance-evidence");
@@ -31,42 +25,6 @@ const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 
 const { DEDICATED_PERFORMANCE_WORKLOADS, MIN_TIMING_SAMPLES, runNamedPerformanceBenchmarks } =
   await import(pathToFileURL(join(ROOT, "packages/sytui-testing/dist/index.js")));
-
-function configuredControlRoot(environment = process.env) {
-  return canonicalRoot(
-    environment.SYTUI_CONTROL_ROOT ?? environment.SYPI_CODING_AGENT_DIR ?? DEFAULT_STATE_ROOT,
-    "SYTUI control root",
-  );
-}
-
-function canonicalRoot(value, label) {
-  if (
-    typeof value !== "string" ||
-    value.length === 0 ||
-    !isAbsolute(value) ||
-    value.split(/[\\/]/u).includes("..")
-  ) {
-    throw new Error(`${label} must be an absolute canonical directory`);
-  }
-  const root = resolve(value);
-  let current = root;
-  while (current !== dirname(current)) {
-    let stats;
-    try {
-      stats = lstatSync(current);
-    } catch (error) {
-      if (error instanceof Error && "code" in error && error.code === "ENOENT") {
-        current = dirname(current);
-        continue;
-      }
-      throw error;
-    }
-    if (stats.isSymbolicLink()) throw new Error(`${label} must not contain symbolic links`);
-    if (!stats.isDirectory()) throw new Error(`${label} must be a directory`);
-    current = dirname(current);
-  }
-  return root;
-}
 
 function parseArguments(argv) {
   let manifest = DEFAULT_MANIFEST;
@@ -109,7 +67,7 @@ function parseArguments(argv) {
 }
 
 function readManifest(path) {
-  if (!existsSync(path)) throw new Error(`dedicated environment manifest is missing: ${path}`);
+  assertExistingPath(path);
   try {
     const value = JSON.parse(readFileSync(path, "utf8"));
     if (value === null || typeof value !== "object" || Array.isArray(value)) {
@@ -149,24 +107,6 @@ function selectEnvironment(manifest, environmentId) {
     );
   }
   return candidates[0];
-}
-
-function sha256Json(value) {
-  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
-}
-
-function writeEvidence(output, evidence) {
-  mkdirSync(output, { recursive: true });
-  const path = join(output, PERFORMANCE_EVIDENCE_FILE);
-  const temporary = mkdtempSync(join(output, `.${basename(path)}.tmp-`));
-  const temporaryPath = join(temporary, basename(path));
-  try {
-    writeFileSync(temporaryPath, `${JSON.stringify(evidence, null, 2)}\n`, { mode: 0o600 });
-    renameSync(temporaryPath, path);
-  } finally {
-    rmSync(temporary, { force: true, recursive: true });
-  }
-  return path;
 }
 
 export function createEvidenceReceipt(report, environment) {
@@ -230,7 +170,7 @@ export async function runDedicatedPerformanceEvidence({
     workloads: DEDICATED_PERFORMANCE_WORKLOADS,
   });
   const receipt = createEvidenceReceipt(report, environment);
-  const evidencePath = writeEvidence(output, receipt);
+  const evidencePath = writeEvidence(output, PERFORMANCE_EVIDENCE_FILE, receipt);
   return Object.freeze({ evidencePath, receipt });
 }
 
