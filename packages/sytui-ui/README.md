@@ -12,7 +12,8 @@ types. Host and JSX implementation modules are not re-exported from this
 package.
 
 The component catalogue adds controlled `AppShell`, `StatusBar`,
-`CommandPalette`, `Tree`, `Chart`, and read-only `Inspector` surfaces.
+`CommandPalette`, `Breadcrumb`, `Tree`, `Chart`, and read-only `Inspector`
+surfaces.
 `AppShell` changes its
 navigation to a controlled modal drawer below forty columns; callers own the
 open state and command registry. `CommandPalette` receives the already-filtered
@@ -71,6 +72,13 @@ const panelClassName = cx("col gap-1 p-1 bg-surface", state.selected && "selecte
   "border-border",
 ]);
 const panel = Panel({ className: panelClassName, children: "content" });
+```
+
+Semantic colour utilities also accept the familiar Tailwind-style `text-*`
+spelling as an alias for `fg-*`:
+
+```ts
+const heading = Text({ text: "Build complete", className: "text-success bold" });
 ```
 
 Selection components accept the headless `TabsController`, `ListController`,

@@ -163,7 +163,7 @@ and responsive contracts:
 - Forms and editing: `Input`, `Editor`, `Composer`, `Form`, `FormField`,
   `Button`, `Checkbox`, `Radio`, `Switch`, `Select`, `Combobox`, and
   `SegmentedControl`.
-- Navigation and commands: `List`, `Table`, `Tabs`, `Tree`, `Menu`,
+- Navigation and commands: `Breadcrumb`, `List`, `Table`, `Tabs`, `Tree`, `Menu`,
   `ContextMenu`, `CommandPalette`, and `Focusable`.
 - Overlays and feedback: `Dialog`, `Drawer`, `Popover`, `ConfirmDialog`,
   `Toast`, `Alert`, `Progress`, `StatusBar`, `EmptyState`, `LoadingState`,
