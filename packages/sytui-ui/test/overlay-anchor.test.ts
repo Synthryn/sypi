@@ -25,7 +25,7 @@ describe("Popover placement admission", () => {
           id: "commands",
           label: "commands",
           open: true,
-          semantics: { relationships: ["description"] },
+          semantics: { role: "region", relationships: ["description"] },
           children: Text({ text: "MENU" }),
         }),
       ],
