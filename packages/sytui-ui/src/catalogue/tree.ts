@@ -138,6 +138,8 @@ function flattenTreeWindow(
   const firstWindow: VisibleTreeItem[] = [];
   const recentBefore: VisibleTreeItem[] = [];
   const window: VisibleTreeItem[] = [];
+  let firstEnabledWindow: VisibleTreeItem[] | undefined;
+  let firstEnabledEarlier: readonly VisibleTreeItem[] = [];
   const visitedIds = new Set<string>();
   const beforeCount = Math.floor((maximum - 1) / 2);
   let selectedFound = false;
@@ -164,10 +166,16 @@ function flattenTreeWindow(
     if (firstWindow.length < maximum) firstWindow.push(entry);
     if (!selectedFound && selected) {
       selectedFound = true;
-      window.push(...recentBefore.slice(-beforeCount), entry);
+      window.push(...trailingEntries(recentBefore, beforeCount), entry);
     } else if (selectedFound && window.length < maximum) {
       window.push(entry);
     } else if (!selectedFound) {
+      if (firstEnabledWindow !== undefined) {
+        if (firstEnabledWindow.length < maximum) firstEnabledWindow.push(entry);
+      } else if (!entry.item.disabled) {
+        firstEnabledEarlier = recentBefore.slice(0, Math.max(0, recentBefore.length - beforeCount));
+        firstEnabledWindow = [...trailingEntries(recentBefore, beforeCount), entry];
+      }
       recentBefore.push(entry);
       if (recentBefore.length >= maximum) recentBefore.shift();
     }
@@ -192,6 +200,13 @@ function flattenTreeWindow(
     window.unshift(...earlier.slice(-missing));
   }
   if (selectedFound) return window;
+  if (firstEnabledWindow !== undefined) {
+    const missing = maximum - firstEnabledWindow.length;
+    if (missing > 0) {
+      firstEnabledWindow.unshift(...firstEnabledEarlier.slice(-missing));
+    }
+    return firstEnabledWindow;
+  }
   return firstWindow;
 }
 
@@ -548,6 +563,13 @@ function sameTreeShape(
 
 function boundedCount(value: number | undefined): number {
   return boundedCompositeCount(value);
+}
+
+function trailingEntries(
+  entries: readonly VisibleTreeItem[],
+  count: number,
+): readonly VisibleTreeItem[] {
+  return count <= 0 ? [] : entries.slice(-count);
 }
 
 interface TreeScanBudget {

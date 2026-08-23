@@ -320,6 +320,37 @@ describe("@sytui/ui tree", () => {
     });
   });
 
+  it("materializes the first enabled nested item after disabled branches", () => {
+    const tree = Tree({
+      maxVisibleItems: 2,
+      items: [
+        {
+          id: "disabled-root",
+          label: "Disabled root",
+          disabled: true,
+          expanded: true,
+          children: [{ id: "disabled-child", label: "Disabled child", disabled: true }],
+        },
+        {
+          id: "enabled-root",
+          label: "Enabled root",
+          expanded: true,
+          children: [{ id: "enabled-child", label: "Enabled child" }],
+        },
+      ],
+    });
+
+    expect(tree.children).toHaveLength(2);
+    expect(childAt(tree, 0).props).toMatchObject({
+      id: "enabled-root",
+      style: { interaction: { disabled: false, focusable: true } },
+    });
+    expect(childAt(tree, 1).props).toMatchObject({
+      id: "enabled-child",
+      style: { interaction: { disabled: false, focusable: false } },
+    });
+  });
+
   it("uses the same stable row identity for bounded pointer and keyboard routes", () => {
     const items = [
       { id: "one", label: "One" },
