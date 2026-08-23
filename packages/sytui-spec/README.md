@@ -11,7 +11,7 @@ Unknown critical features refuse with a stable code and remedy; unavailable
 optional features remain explicit. Stale capability observations become typed
 unknown evidence tied to their route generation.
 
-The `sytui.core:0.5` boundary has seven closed JSON Schema 2020-12 documents
+The `sytui.core:0.6` boundary has seven closed JSON Schema 2020-12 documents
 and explicit entrypoints for scene, semantic, cell, terminal, capability,
 accessibility, extension, scenario, trace, and benchmark records. Every object
 schema denies additional properties. Abstract 64-bit values use bounded
@@ -24,7 +24,8 @@ Both validate the complete candidate before producing RFC 8785 bytes or a
 SHA-256 hash. Rejected candidates are never mutated.
 
 The structural schema catalog and canonical vectors are immutable artifacts
-under `spec/sytui`. Revision `0.5` adds the complete public semantic-role
+under `spec/sytui`. Revision `0.6` adds explicit admitted overlay anchors while
+preserving generic semantic relationships and the complete public semantic-role
 vocabulary while the events and accessibility documents advance to `0.4`; the
 exact `0.1`, `0.2`, `0.3`, and `0.4` manifests and all trusted-ledger entries
 remain available for audit

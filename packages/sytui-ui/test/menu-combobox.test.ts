@@ -95,7 +95,14 @@ describe("navigation catalogue", () => {
     expect(popover).toMatchObject({
       kind: "overlay",
       props: {
-        semantics: { role: "listbox", relationships: ["command:input"] },
+        semantics: { role: "listbox" },
+      },
+    });
+    expect(panel).toMatchObject({
+      kind: "overlay",
+      props: {
+        anchorId: "command:input",
+        semantics: { relationships: ["command:input"] },
       },
     });
     expect(menu.props).toMatchObject({ semantics: { role: "listbox", value: "Rename" } });

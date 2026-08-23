@@ -184,6 +184,7 @@ function popoverNode(relationships: readonly string[]): SceneSnapshot["nodes"][n
     kind: "Overlay",
     portalTarget: null,
     props: { kind: "overlay", layer: "popover" },
+    anchorId: "10",
     semantics: {
       description: null,
       live: "off",

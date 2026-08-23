@@ -11,7 +11,7 @@ export type SurfaceId = bigint;
 
 export interface ContractIdentity {
   readonly contractId: "sytui.core";
-  readonly revision: "0.5";
+  readonly revision: "0.6";
 }
 
 export type SurfaceKind = "fixed" | "fullscreen" | "inline" | "virtual";
@@ -143,6 +143,8 @@ export interface SceneNode {
   readonly semantics: SemanticInput | null;
   readonly bindings: readonly ActionBinding[];
   readonly portalTarget: Uint64String | null;
+  /** Explicit visual anchor for an admitted popover surface. */
+  readonly anchorId?: Uint64String;
 }
 
 export interface SceneSnapshot {
@@ -439,7 +441,7 @@ export interface ExtensionManifest {
   readonly artifactVersion: string;
   readonly artifactDigest: Sha256Digest;
   readonly contractId: "sytui.core";
-  readonly contractRevision: "0.5";
+  readonly contractRevision: "0.6";
   readonly semanticHash: Sha256Digest;
   readonly contributionId: string;
   readonly displayName: string;

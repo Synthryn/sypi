@@ -7,7 +7,7 @@ function sceneWithTextProps(
   foreground = "default",
 ): unknown {
   return {
-    spec: { contractId: "sytui.core", revision: "0.5" },
+    spec: { contractId: "sytui.core", revision: "0.6" },
     sessionGeneration: "1",
     baseRevision: null,
     revision: "1",

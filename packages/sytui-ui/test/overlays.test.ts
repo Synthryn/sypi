@@ -79,7 +79,6 @@ describe("@sytui/ui overlays and editing", () => {
         semantics: {
           role: "dialog",
           description: "available commands",
-          relationships: ["command-button"],
         },
         style: {
           layout: { direction: "column", overflow: "clip" },
@@ -94,6 +93,8 @@ describe("@sytui/ui overlays and editing", () => {
         ],
       },
     });
+    const popoverSurface = popover.children[0];
+    expect(popoverSurface?.props.anchorId).toBe("command-button");
     expect(closed).toMatchObject({ kind: "view", children: [], props: {} });
     expect(editor).toMatchObject({
       kind: "input",
@@ -150,7 +151,8 @@ describe("@sytui/ui overlays and editing", () => {
     const panel = scene.nodes.find((node) => node.semantics?.name === "commands surface");
     expect(anchor).toBeDefined();
     expect(popover?.semantics?.relationships).toEqual([descriptionNode?.id]);
-    expect(panel?.semantics?.relationships).toEqual([anchor?.id]);
+    expect(panel?.semantics?.relationships).toEqual([]);
+    expect(panel?.anchorId).toBe(anchor?.id);
 
     const rendered = requireRender(renderElement(root, options));
     const panelPlacement = rendered.result.layout.placements.find(

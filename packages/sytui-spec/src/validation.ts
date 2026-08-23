@@ -126,10 +126,10 @@ function validationContext(schemaId: ContractSchemaId, candidate: JsonValue) {
   });
 }
 
-function schemaRevision(schemaId: ContractSchemaId): "0.2" | "0.3" | "0.4" | "0.5" {
+function schemaRevision(schemaId: ContractSchemaId): "0.2" | "0.3" | "0.4" | "0.5" | "0.6" {
   switch (schemaContractId(schemaId)) {
     case "sytui.core":
-      return "0.5";
+      return "0.6";
     case "events":
     case "accessibility":
       return "0.4";

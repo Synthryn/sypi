@@ -42,7 +42,8 @@ describe("Popover placement admission", () => {
     const anchor = rendered.scene.nodes.find((node) => node.semantics?.name === "anchor");
     const description = rendered.scene.nodes.find((node) => node.semantics?.name === "description");
     expect(outer?.semantics?.relationships).toEqual([description?.id]);
-    expect(panel?.semantics?.relationships).toEqual([anchor?.id]);
+    expect(panel?.semantics?.relationships).toEqual([]);
+    expect(panel?.anchorId).toBe(anchor?.id);
     expect(
       rendered.result.layout.placements.find((placement) => placement.id === panel?.id)?.rect,
     ).toEqual({

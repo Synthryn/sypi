@@ -97,6 +97,7 @@ function overlayNode(options: {
   readonly width: number | "full";
   readonly height: number;
   readonly nodeSemantics: SemanticInput | null;
+  readonly anchorId?: string;
   readonly focusable?: boolean;
 }): SceneNode {
   return {
@@ -112,6 +113,7 @@ function overlayNode(options: {
       height: options.height,
       width: options.width,
     }),
+    ...(options.anchorId === undefined ? {} : { anchorId: options.anchorId }),
   };
 }
 
@@ -162,12 +164,13 @@ function anchoredPanelScene(
     width: "full",
   });
   const panel = overlayNode({
+    anchorId: panelRelation,
     children: ["22"],
     focusable: true,
     height: 2,
     id: "21",
     layer: "popover",
-    nodeSemantics: semantics("region", "panel", [panelRelation]),
+    nodeSemantics: semantics("region", "panel"),
     width: 8,
   });
   const menu = textNode("22", "MENU");

@@ -233,36 +233,36 @@
       ]
     },
     "sytui/canonical-values.json": {
-      "revision": 2,
-      "hash": "sha256:337ee08194242d69f036ff1eba1f5114fc26fad790758a6526ecba29d0172f86",
+      "revision": 3,
+      "hash": "sha256:c86820e1a5455b9f643b60ab987e7b01e509b953962dabc0ecbb33ab649e4012",
       "compat": "compatible",
       "status": "provisional",
       "editorial": []
     },
     "sytui/closed-schema-report.json": {
-      "revision": 2,
-      "hash": "sha256:05b0e78255eed46cdf7e0faff10e1857670d52c27c539039ecdab0c15dd59c29",
+      "revision": 3,
+      "hash": "sha256:59cbf4f889d8dd05491971db59bc11bf72be5bd3c48db35cd01e61dd3d6b75b6",
       "compat": "compatible",
       "status": "provisional",
       "editorial": []
     },
     "sytui/compatibility-matrix.json": {
-      "revision": 2,
-      "hash": "sha256:87e909dfaa06a4bf85755cd447fd9d221080916813bbe96c11cc4e556ba7a291",
+      "revision": 3,
+      "hash": "sha256:254441488f94b8c9eefda47faf066f498c96829a8ac75e768f757db8f0775e26",
       "compat": "compatible",
       "status": "provisional",
       "editorial": []
     },
     "sytui/digest-report.md": {
-      "revision": 1,
-      "hash": "sha256:b840ca06ee3943971da42bf765304df96f63733f22b3d7afbabca70ca57dbd28",
+      "revision": 2,
+      "hash": "sha256:d154aeeea731b45b504dea000ecd2a09906bb716fd9c6fd05b392cffae25a829",
       "compat": "compatible",
       "status": "provisional",
       "editorial": []
     },
     "sytui/invalid-fixtures.md": {
-      "revision": 2,
-      "hash": "sha256:64122e5ba2904a95cd1c472593badc3e571488677f5981259cf4b78c672c855d",
+      "revision": 3,
+      "hash": "sha256:622368adeceec4c5e4c333e41c62c71d3e18ec5a5799eaacfb82a67c24b68a17",
       "compat": "compatible",
       "status": "provisional",
       "editorial": []
@@ -295,23 +295,30 @@
       "status": "provisional",
       "editorial": []
     },
-    "sytui/manifest.json": {
-      "revision": 2,
+    "sytui/manifest-0.5.json": {
+      "revision": 1,
       "hash": "sha256:caacd90e43e1960d06f8e99e2a46e3d4c68d8f799c8a58302389730bce03d31f",
       "compat": "compatible",
       "status": "provisional",
       "editorial": []
     },
+    "sytui/manifest.json": {
+      "revision": 3,
+      "hash": "sha256:1e076d565bd03f900437d0f081c2fb77738b627ddd3a7af419d40a965aa4969e",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": []
+    },
     "sytui/revision-ledger.json": {
-      "revision": 2,
-      "hash": "sha256:cfeee1516c73efd6b80b9ebfc6d202392f71f680f35f147e4ee9b839c66f27cb",
+      "revision": 3,
+      "hash": "sha256:e464ebbf417c53277f67fd3c4bdbf856194f3ea3ba4366a01f68ec3724d25e4b",
       "compat": "compatible",
       "status": "provisional",
       "editorial": []
     },
     "sytui/revision-vectors.json": {
-      "revision": 2,
-      "hash": "sha256:7784d28ad334d0b43f6bca8d6e3cdf44d53d24fabc042877635299a76e4aee7b",
+      "revision": 3,
+      "hash": "sha256:a472ed05afd0b74895a3bb2dfa24126c89d24b6ebac0907782ad55b74fc93d2d",
       "compat": "compatible",
       "status": "provisional",
       "editorial": []
@@ -352,8 +359,8 @@
       "editorial": []
     },
     "sytui/schemas/sytui.core.schema.json": {
-      "revision": 2,
-      "hash": "sha256:9b87c0173d246f4027f025888bca2b7bf1515571a89041b1fd46c25ac7e10936",
+      "revision": 3,
+      "hash": "sha256:6105f5196c8fc06559fc89c690ab089fd9039c7f6c59bf0256d1ab996b5878d1",
       "compat": "compatible",
       "status": "provisional",
       "editorial": []
@@ -379,9 +386,16 @@
       "status": "provisional",
       "editorial": []
     },
-    "sytui/semantic-identities.json": {
-      "revision": 2,
+    "sytui/semantic-identities-0.5.json": {
+      "revision": 1,
       "hash": "sha256:1227f955eac92cbb3a68bdd3c73336756937db6c7837f1cdb052776ee2dae670",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": []
+    },
+    "sytui/semantic-identities.json": {
+      "revision": 3,
+      "hash": "sha256:4d6715d78aee4c5a94342b35dd45ad0757744ca20ffe1a3fb15e787f9fbbe174",
       "compat": "compatible",
       "status": "provisional",
       "editorial": []

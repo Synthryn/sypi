@@ -30,7 +30,7 @@ const CORE_COMMON_DEFINITIONS = {
   ...COMMON_DEFINITIONS,
   ContractIdentity: object({
     contractId: literal("sytui.core"),
-    revision: literal("0.5"),
+    revision: literal("0.6"),
   }),
 };
 
@@ -121,16 +121,20 @@ const PRIMITIVE_PROPS: JsonSchemaNode = {
   ],
 };
 
-const SCENE_NODE = object({
-  id: reference("Uint64"),
-  kind: enumeration("CustomSurface", "Input", "Overlay", "Portal", "ScrollArea", "Text", "View"),
-  children: array(reference("Uint64"), { uniqueItems: true }),
-  props: reference("PrimitiveProps"),
-  style: reference("DeclaredStyle"),
-  semantics: nullable(reference("SemanticInput")),
-  bindings: array(reference("ActionBinding")),
-  portalTarget: nullable(reference("Uint64")),
-});
+const SCENE_NODE = object(
+  {
+    id: reference("Uint64"),
+    kind: enumeration("CustomSurface", "Input", "Overlay", "Portal", "ScrollArea", "Text", "View"),
+    children: array(reference("Uint64"), { uniqueItems: true }),
+    props: reference("PrimitiveProps"),
+    style: reference("DeclaredStyle"),
+    semantics: nullable(reference("SemanticInput")),
+    bindings: array(reference("ActionBinding")),
+    portalTarget: nullable(reference("Uint64")),
+    anchorId: reference("Uint64"),
+  },
+  ["id", "kind", "children", "props", "style", "semantics", "bindings", "portalTarget"],
+);
 
 const EXTENSION_MANIFEST = object({
   manifestRevision: literal("0.1"),
@@ -138,7 +142,7 @@ const EXTENSION_MANIFEST = object({
   artifactVersion: string({ minLength: 1, maxLength: 128 }),
   artifactDigest: reference("Sha256"),
   contractId: literal("sytui.core"),
-  contractRevision: literal("0.5"),
+  contractRevision: literal("0.6"),
   semanticHash: reference("Sha256"),
   contributionId: reference("Identifier"),
   displayName: string({ minLength: 1, maxLength: 256 }),
@@ -221,5 +225,5 @@ export const CORE_SCHEMA: JsonSchemaDocument = document(
     FailureRecord: FAILURE_RECORD,
     TaskOutcome: TASK_OUTCOME,
   },
-  "0.5",
+  "0.6",
 );

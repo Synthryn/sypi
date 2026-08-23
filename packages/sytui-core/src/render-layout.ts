@@ -398,7 +398,7 @@ function admittedAnchorId(
   }
   const parentId = parentByNode.get(floatingId);
   const parent = parentId === undefined ? undefined : nodes.get(parentId);
-  return parent?.props.kind === "overlay" ? floatingNode.semantics?.relationships[0] : undefined;
+  return parent?.props.kind === "overlay" ? floatingNode.anchorId : undefined;
 }
 
 interface AnchorCandidate {

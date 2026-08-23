@@ -252,6 +252,7 @@ function walkElement(
   const id = nodeId(element, path, parentScope, state.usedNodeIds);
   const props = primitiveProps(element, state.options.viewport.columns);
   const semantics = semanticInput(element);
+  const anchorId = overlayAnchorId(element);
   const focused = state.focusedNodeId === id;
   const draft: NodeDraft = {
     element,
@@ -264,6 +265,7 @@ function walkElement(
       style: DEFAULT_STYLE,
       semantics,
       bindings: actionBindings(element, id, state),
+      ...(anchorId === undefined ? {} : { anchorId }),
       portalTarget:
         element.kind === "portal"
           ? portalSurfaceId(stringValue(element.props.target) ?? "main", state)
@@ -419,6 +421,13 @@ function primitiveProps(element: UIElement, columns: number): PrimitiveProps {
     case "view":
       return Object.freeze({ kind: "view", label: responsiveString(props, "label", narrow) });
   }
+}
+
+function overlayAnchorId(element: UIElement): string | undefined {
+  if (element.kind !== "overlay") return undefined;
+  const value = element.props.anchorId;
+  if (value === undefined || value === null) return undefined;
+  return identifierValue(value, "anchor ID");
 }
 
 function inputSelectionForElement(element: UIElement, value: string): InputCursorSelection | null {

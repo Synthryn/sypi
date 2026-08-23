@@ -80,7 +80,6 @@ describe("@sytui/ui select", () => {
         semantics: {
           role: "menu",
           name: "View options",
-          relationships: ["view:trigger"],
         },
         bindings: [
           {
@@ -89,6 +88,13 @@ describe("@sytui/ui select", () => {
             pointerRoutes: [{ gesture: "context", button: "secondary" }],
           },
         ],
+      },
+    });
+    expect(panel).toMatchObject({
+      kind: "overlay",
+      props: {
+        anchorId: "view:trigger",
+        semantics: { relationships: ["view:trigger"] },
       },
     });
     expect(list.props).toMatchObject({ semantics: { role: "list", value: "Logs" } });

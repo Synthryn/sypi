@@ -81,6 +81,15 @@ export function validateScene(value: JsonValue): ValidationIssue | null {
     } else if (portalTarget !== null) {
       return crossReferenceIssue(`$.nodes[${index}].portalTarget`, "null outside a Portal node");
     }
+    const anchorId = node?.anchorId;
+    if (anchorId !== undefined) {
+      if (kind !== "Overlay" || typeof anchorId !== "string" || !nodeIds.ids.has(anchorId)) {
+        return crossReferenceIssue(
+          `$.nodes[${index}].anchorId`,
+          "an existing anchor node declared on an Overlay",
+        );
+      }
+    }
     childrenByNode.set(id, children);
     for (const child of children) {
       if (typeof child !== "string" || !nodeIds.ids.has(child) || ownedChildren.has(child)) {

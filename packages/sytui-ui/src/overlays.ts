@@ -5,7 +5,6 @@ import {
   type UIChild,
   type UIElement,
   type UIKey,
-  type UIPropValue,
   type UILength,
 } from "@sytui/jsx";
 import {
@@ -52,9 +51,6 @@ export const Popover: CatalogueComponent<PopoverProps> = (props: PopoverProps): 
   const sourceSemantics = {
     ...rest.semantics,
     ...(description === undefined ? {} : { description }),
-    ...(anchorId === undefined || rest.semantics?.relationships !== undefined
-      ? {}
-      : { relationships: [anchorId] }),
   };
   return NativeOverlay(
     cleanProps({
@@ -95,7 +91,8 @@ function anchoredPopoverChildren(
         disabled: false,
         focusable: true,
       }),
-      semantics: withRole({ relationships: [anchorId] }, "region", `${label} surface`),
+      semantics: withRole({}, "region", `${label} surface`),
+      anchorId,
     }),
   );
 }
@@ -115,21 +112,11 @@ function addAnchorToOverlayChildren(children: UIChild, anchorId: UIKey): UIChild
   ) {
     return children;
   }
-  const sourceSemantics = recordProp(children.props.semantics);
-  const sourceRelationships = arrayProp(sourceSemantics?.relationships);
-  const relationships = sourceRelationships.some(
-    (relationship) => primitiveKey(relationship) === String(anchorId),
-  )
-    ? sourceRelationships
-    : Object.freeze([anchorId, ...sourceRelationships]);
   return Object.freeze({
     ...children,
     props: Object.freeze({
       ...children.props,
-      semantics: Object.freeze({
-        ...sourceSemantics,
-        relationships,
-      }),
+      anchorId,
     }),
   });
 }
@@ -144,30 +131,6 @@ function containsOverlay(children: UIChild | undefined): boolean {
 
 function isUIElement(value: UIChild): value is UIElement {
   return value !== null && typeof value === "object" && !Array.isArray(value) && "kind" in value;
-}
-
-function recordProp(
-  value: UIPropValue | undefined,
-): Readonly<Record<string, UIPropValue>> | undefined {
-  return isRecordProp(value) ? value : undefined;
-}
-
-function isRecordProp(
-  value: UIPropValue | undefined,
-): value is Readonly<Record<string, UIPropValue>> {
-  return (
-    value !== undefined && typeof value === "object" && value !== null && !Array.isArray(value)
-  );
-}
-
-function arrayProp(value: UIPropValue | undefined): readonly UIPropValue[] {
-  return Array.isArray(value) ? (value as readonly UIPropValue[]) : [];
-}
-
-function primitiveKey(value: UIPropValue): string | undefined {
-  return typeof value === "string" || typeof value === "number" || typeof value === "bigint"
-    ? String(value)
-    : undefined;
 }
 
 /** A multiline, focusable editor with conventional save/cancel bindings. */
