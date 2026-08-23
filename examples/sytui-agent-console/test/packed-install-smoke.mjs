@@ -185,7 +185,22 @@ async function main() {
 
       function shiftElementIds(element, offset) {
         const id = element.props.id;
-        const props = typeof id === "bigint" ? { ...element.props, id: id + offset } : element.props;
+        const semantics = element.props.semantics;
+        const shiftedSemantics =
+          semantics !== null && typeof semantics === "object" &&
+          Array.isArray(semantics.relationships)
+            ? {
+                ...semantics,
+                relationships: semantics.relationships.map((relationship) =>
+                  typeof relationship === "bigint" ? relationship + offset : relationship,
+                ),
+              }
+            : semantics;
+        const props = {
+          ...element.props,
+          ...(typeof id === "bigint" ? { id: id + offset } : {}),
+          ...(shiftedSemantics === undefined ? {} : { semantics: shiftedSemantics }),
+        };
         return {
           ...element,
           props,
