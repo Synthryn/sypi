@@ -124,6 +124,16 @@ state directory for core rendering.
 - The packed-consumer check must pass from clean tarballs with no registry,
   network, credentials, lifecycle scripts, or workspace links.
 
+### Keymap inspection migration (`sytui.core:0.5`)
+
+The `0.5` inspection shape no longer exposes command definitions through a
+layer's `commands` field. Use `commandIds` for stable identity and
+`bindings` for route details. `CommandKeymapInspection.truncated` is required;
+when it is `true`, treat the snapshot as bounded and do not assume it contains
+every command, binding, or diagnostic. Consumers should branch on the
+contract revision before decoding this shape rather than probing for the
+removed field.
+
 ## Current release contract
 
 The machine-readable baseline is `release-metadata.json`. It is repository
