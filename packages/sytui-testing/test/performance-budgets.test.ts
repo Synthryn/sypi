@@ -9,7 +9,10 @@ import {
   NAMED_PERFORMANCE_WORKLOADS,
   runNamedPerformanceBenchmarks,
 } from "../src/index.ts";
-import { namedPerformanceArtifactHash } from "../src/performance-budgets-gate.ts";
+import {
+  hashNamedPerformanceInputs,
+  namedPerformanceArtifactHash,
+} from "../src/performance-budgets-gate.ts";
 
 function stepClock(): () => number {
   let now = 0;
@@ -71,6 +74,21 @@ function dedicatedEvidence() {
 }
 
 describe("named TypeScript performance measurements", () => {
+  it("changes the artifact binding when measured implementation input changes", () => {
+    const baseline = hashNamedPerformanceInputs({
+      "packages/sytui-core/src/render-pipeline.ts": "baseline",
+      "packages/sytui-host-node/src/encoder.ts": "encoder",
+      "packages/sytui-ui/src/index.ts": "ui",
+    });
+    const changed = hashNamedPerformanceInputs({
+      "packages/sytui-core/src/render-pipeline.ts": "changed",
+      "packages/sytui-host-node/src/encoder.ts": "encoder",
+      "packages/sytui-ui/src/index.ts": "ui",
+    });
+
+    expect(changed).not.toBe(baseline);
+  });
+
   it("covers the dedicated product matrix with bounded local diagnostics", async () => {
     const report = await runNamedPerformanceBenchmarks({
       nowMicros: stepClock(),

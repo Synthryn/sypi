@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -52,18 +52,18 @@ export const NAMED_PERFORMANCE_REQUIRED_METRICS_BY_WORKLOAD: Readonly<
 const NAMED_PERFORMANCE_ARTIFACT_INPUTS = Object.freeze([
   "package-lock.json",
   "packages/sytui-testing/package.json",
-  "packages/sytui-testing/src/benchmarks.ts",
-  "packages/sytui-testing/src/content-benchmark-measurement.ts",
-  "packages/sytui-testing/src/content-benchmark.ts",
-  "packages/sytui-testing/src/dedicated-benchmarks-manifest.ts",
-  "packages/sytui-testing/src/dedicated-benchmarks-types.ts",
-  "packages/sytui-testing/src/dedicated-benchmarks.ts",
-  "packages/sytui-testing/src/performance-budgets-gate.ts",
-  "packages/sytui-testing/src/performance-budgets.ts",
-  "packages/sytui-testing/src/performance-budgets-workloads.ts",
-  "packages/sytui-testing/src/render-budget-metrics.ts",
-  "packages/sytui-testing/src/render-budgets.ts",
   "scripts/sytui/p4-04-performance.mjs",
+] as const);
+
+const NAMED_PERFORMANCE_SOURCE_ROOTS = Object.freeze([
+  "packages/sytui-core/src",
+  "packages/sytui-controllers/src",
+  "packages/sytui-host-node/src",
+  "packages/sytui-jsx/src",
+  "packages/sytui-spec/src",
+  "packages/sytui-ui/src",
+  "packages/sytui/src",
+  "packages/sytui-testing/src",
 ] as const);
 
 export class NamedPerformanceFailure extends Error {
@@ -330,25 +330,65 @@ function validateCurrentBinding(
 
 export function namedPerformanceArtifactHash(): string | null {
   const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-  const paths = NAMED_PERFORMANCE_ARTIFACT_INPUTS.map((relativePath) => ({
+  if (
+    NAMED_PERFORMANCE_SOURCE_ROOTS.some(
+      (relativePath) => !existsSync(join(repositoryRoot, relativePath)),
+    )
+  ) {
+    return null;
+  }
+  const relativePaths = [
+    ...NAMED_PERFORMANCE_ARTIFACT_INPUTS,
+    ...NAMED_PERFORMANCE_SOURCE_ROOTS.flatMap((relativePath) =>
+      sourceFiles(repositoryRoot, relativePath),
+    ),
+  ];
+  const paths = relativePaths.map((relativePath) => ({
     relativePath,
     absolutePath: join(repositoryRoot, relativePath),
   }));
   if (paths.some(({ absolutePath }) => !existsSync(absolutePath))) return null;
   try {
-    return sha256Text(
-      serializeCanonicalJson({
-        inputs: Object.fromEntries(
-          paths.map(({ absolutePath, relativePath }) => [
-            relativePath,
-            sha256Text(readFileSync(absolutePath, "utf8")),
-          ]),
-        ),
-      }),
+    return hashNamedPerformanceInputs(
+      Object.fromEntries(
+        paths.map(({ absolutePath, relativePath }) => [
+          relativePath,
+          sha256Text(readFileSync(absolutePath, "utf8")),
+        ]),
+      ),
     );
   } catch {
     // An unreadable input cannot produce a valid implementation binding.
     return null;
+  }
+}
+
+export function hashNamedPerformanceInputs(inputs: Readonly<Record<string, string>>): string {
+  return sha256Text(serializeCanonicalJson({ inputs }));
+}
+
+function sourceFiles(repositoryRoot: string, relativeRoot: string): readonly string[] {
+  const absoluteRoot = join(repositoryRoot, relativeRoot);
+  const output: string[] = [];
+  collectSourceFiles(absoluteRoot, relativeRoot, output);
+  return output.toSorted();
+}
+
+function collectSourceFiles(
+  absoluteDirectory: string,
+  relativeDirectory: string,
+  output: string[],
+): void {
+  for (const entry of readdirSync(absoluteDirectory, { withFileTypes: true })) {
+    const relativePath = `${relativeDirectory}/${entry.name}`;
+    const absolutePath = join(absoluteDirectory, entry.name);
+    if (entry.isDirectory()) {
+      collectSourceFiles(absolutePath, relativePath, output);
+      continue;
+    }
+    if (entry.isFile() && /\.(?:cts|json|mts|ts|tsx)$/u.test(entry.name)) {
+      output.push(relativePath);
+    }
   }
 }
 
