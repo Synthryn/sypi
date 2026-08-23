@@ -16,7 +16,9 @@ export const FAST_GATE_STAGE_DEADLINES = Object.freeze([
   // The complete strict SyTUI graph includes every adapter and fixture. Keep
   // the gate bounded, but allow a cold TypeScript process to finish on the
   // supported CI runners before declaring the contract unavailable.
-  Object.freeze({ name: "sytui:typecheck", timeoutMs: 180_000 }),
+  // The full strict graph is intentionally broad. Keep enough headroom for a
+  // cold Node/TypeScript process on the supported developer and CI hosts.
+  Object.freeze({ name: "sytui:typecheck", timeoutMs: 240_000 }),
   Object.freeze({ name: "sytui:package:metadata", timeoutMs: 60_000 }),
   Object.freeze({ name: "sytui:package:build", timeoutMs: 180_000 }),
   Object.freeze({ name: "sytui:lint:fast", timeoutMs: 180_000 }),
