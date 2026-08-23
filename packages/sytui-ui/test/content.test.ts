@@ -324,6 +324,20 @@ describe("SyTUI content surfaces", () => {
     expect(controller.snapshot.source).toBe(`${"x".repeat(4_500)}y${"x".repeat(4_499)}`);
   });
 
+  it("revalidates an unsampled mutation when a large Markdown prop grows", () => {
+    const controller = new MarkdownController();
+    const first = Array.from({ length: 9_000 }, () => "x");
+    Markdown({ controller, chunks: first });
+
+    const changed = [...first, "z"];
+    changed[4_500] = "y";
+    const surface = Markdown({ controller, chunks: changed });
+
+    expect(controller.snapshot.metrics.resets).toBe(1);
+    expect(controller.snapshot.source).toBe(`${"x".repeat(4_500)}y${"x".repeat(4_499)}z`);
+    expect(textOf(surface)).toContain("y");
+  });
+
   it("revalidates a previously seen chunk list after another input advances", () => {
     const controller = new MarkdownController();
     const first = ["first"];

@@ -44,19 +44,10 @@ interface TextNode {
 interface ChunkCursor {
   readonly index: number;
   readonly offset: number;
-  /** A bounded validation prefix; large chunk lists use sampled guards. */
-  readonly prefix: readonly string[] | null;
-  readonly samples: readonly ChunkSample[];
   readonly revision: number;
 }
 
-interface ChunkSample {
-  readonly index: number;
-  readonly value: string;
-}
-
 const MAX_TEXT_NODE_DEPTH = 128;
-const MAX_CHUNK_CURSOR_PREFIX = 8_192;
 
 function appendTextNode(previous: TextNode | null, chunk: string): TextNode | null {
   if (chunk.length === 0) return previous;
@@ -262,9 +253,9 @@ export class MarkdownController {
   }
 
   /**
-   * Consume an append-only chunk list. Reusing the array identity is the fast
-   * path. A new array is accepted when its content retains the current source
-   * prefix; unrelated input starts a bounded replacement parse.
+   * Consume an append-only chunk list. The retained prefix is validated in
+   * full before parsing a suffix; unrelated input starts a bounded replacement
+   * parse.
    */
   setChunks(chunks: readonly string[]): MarkdownControllerSnapshot {
     this.sourceInputValue = undefined;
@@ -277,11 +268,11 @@ export class MarkdownController {
           : undefined;
     let consumedChunks: number;
     let consumedChunkOffset: number;
-    if (
-      candidate !== undefined &&
-      chunks.length === candidate.index &&
-      (previous === undefined || candidate.prefix === null)
-    ) {
+    if (candidate !== undefined) {
+      // Every retained chunk participates in this comparison. A sampled
+      // guard can miss a mutation in a large list and append the suffix to
+      // the wrong parser state. The scan is bounded by the retained source
+      // limit, while parsing work remains incremental after admission.
       const boundary = this.findChunkBoundary(chunks);
       if (boundary === null) {
         this.replaceInput();
@@ -290,21 +281,6 @@ export class MarkdownController {
       } else {
         consumedChunks = boundary.index;
         consumedChunkOffset = boundary.offset;
-      }
-    } else if (candidate !== undefined) {
-      if (!chunkCursorMatches(chunks, candidate)) {
-        const boundary = this.findChunkBoundary(chunks);
-        if (boundary === null) {
-          this.replaceInput();
-          consumedChunks = 0;
-          consumedChunkOffset = 0;
-        } else {
-          consumedChunks = boundary.index;
-          consumedChunkOffset = boundary.offset;
-        }
-      } else {
-        consumedChunks = candidate.index;
-        consumedChunkOffset = candidate.offset;
       }
     } else {
       const boundary = this.findChunkBoundary(chunks);
@@ -553,8 +529,6 @@ export class MarkdownController {
     const cursor: ChunkCursor = {
       index,
       offset,
-      prefix: chunkCursorPrefix(chunks, index),
-      samples: chunkCursorSamples(chunks, index),
       revision: this.revisionValue,
     };
     this.chunkCursors.set(chunks, cursor);
@@ -564,46 +538,6 @@ export class MarkdownController {
   private rememberSourceInput(source: string): void {
     this.sourceInputValue = source.slice(0, MAX_MARKDOWN_SOURCE_LENGTH);
   }
-}
-
-function chunkCursorMatches(chunks: readonly string[], cursor: ChunkCursor): boolean {
-  if (chunks.length < cursor.index) return false;
-  if (cursor.prefix !== null) {
-    for (let index = 0; index < cursor.prefix.length; index += 1) {
-      if (chunks[index] !== cursor.prefix[index]) return false;
-    }
-    return true;
-  }
-  for (const sample of cursor.samples) {
-    if (chunks[sample.index] !== sample.value) return false;
-  }
-  return true;
-}
-
-function chunkCursorPrefix(chunks: readonly string[], length: number): readonly string[] | null {
-  if (length > MAX_CHUNK_CURSOR_PREFIX) return null;
-  return Object.freeze(chunks.slice(0, length));
-}
-
-function chunkCursorSamples(chunks: readonly string[], length: number): readonly ChunkSample[] {
-  if (length <= MAX_CHUNK_CURSOR_PREFIX) return Object.freeze([]);
-  const indexes = new Set<number>([
-    0,
-    1,
-    2,
-    Math.floor(length / 4),
-    Math.floor(length / 2),
-    Math.floor((length * 3) / 4),
-    length - 3,
-    length - 2,
-    length - 1,
-  ]);
-  const samples: ChunkSample[] = [];
-  for (const index of indexes) {
-    const value = chunks[index];
-    if (value !== undefined) samples.push(Object.freeze({ index, value }));
-  }
-  return Object.freeze(samples);
 }
 
 function pendingBlocksFor(
