@@ -34,7 +34,7 @@ function requireFrame(result: ReturnType<typeof composeCellFrame>): CellFrame {
 
 describe("SyTUI StyleIR and utility compiler", () => {
   it("exposes a typed utility vocabulary while retaining bounded runtime checks", () => {
-    const utilities: readonly StyleUtility<"accent" | "surface">[] = [
+    const utilities: readonly StyleUtility<"accent" | "surface" | "brand", "card">[] = [
       "col",
       "gap-1",
       "h-3",
@@ -42,10 +42,22 @@ describe("SyTUI StyleIR and utility compiler", () => {
       "overflow-scroll",
       "focus:selected:bg-accent",
       "@compact:p-1",
+      "focus:ansi256:card",
     ];
 
     const compilation = requireCompilation(
-      compileStyle({ utilities, state: { focus: true, selected: true }, conditions: ["compact"] }),
+      compileStyle({
+        theme: {
+          ...DEFAULT_THEME,
+          id: "typed-composed-utility-test",
+          tokenAliases: { brand: "accent" },
+          utilityAliases: { card: "bg-brand" },
+        },
+        utilities,
+        state: { focus: true, selected: true },
+        capabilities: { colorDepth: "ansi256" },
+        conditions: ["compact"],
+      }),
     );
 
     expect(compilation.ir.layout).toMatchObject({
@@ -308,6 +320,19 @@ describe("SyTUI StyleIR and utility compiler", () => {
       state: { focus: true },
       capabilities: { colorDepth: "ansi16" },
     });
+    const inactiveCustomAlias = compileStyle({
+      theme: {
+        ...aliasTheme,
+        id: "conditional-token-alias-test",
+        tokens: { ...aliasTheme.tokens, brand: "accent" },
+        tokenAliases: { primary: "brand" },
+        utilityAliases: { card: "ansi256:bg-primary" },
+      },
+      utilities: "focus:card",
+      state: { focus: false },
+      capabilities: { colorDepth: "ansi16" },
+      environment: { noColor: true },
+    });
 
     expect(inactiveState).toMatchObject({ ok: true });
     expect(activeState).toMatchObject({
@@ -319,6 +344,11 @@ describe("SyTUI StyleIR and utility compiler", () => {
     expect(activeAlias).toMatchObject({
       ok: false,
       error: { code: "SYTUI_REQUIRED_FEATURE_UNAVAILABLE" },
+    });
+    const inactiveCustomCompilation = requireCompilation(inactiveCustomAlias);
+    expect(inactiveCustomCompilation.ir.paint).toMatchObject({
+      foreground: "default",
+      background: "default",
     });
   });
 

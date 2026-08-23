@@ -93,16 +93,28 @@ export type StyleUtilityVariantPrefix =
   | "reduced-motion"
   | `@${string}`;
 
+/** A bounded type-level approximation of a theme utility alias. */
+type StyleUtilityAlias<AliasName extends string> =
+  | AliasName
+  | `${StyleUtilityVariantPrefix}:${AliasName}`
+  | `${StyleUtilityVariantPrefix}:${StyleUtilityVariantPrefix}:${AliasName}`;
+
 /**
  * A bounded type-level approximation of composable utility prefixes.
  *
  * Runtime parsing accepts longer chains, but keeping authoring types to two
  * prefixes avoids multiplying custom theme token unions into an unusable
  * template-literal type. Dynamic chains remain valid through the string
- * compile boundary.
+ * compile boundary. The second generic admits aliases declared by a theme;
+ * token aliases remain part of `TokenName` because they are used in the
+ * `fg-*`, `bg-*`, and `border-*` utility leaves.
  */
-export type StyleUtility<TokenName extends string = string> =
+export type StyleUtility<
+  TokenName extends string = string,
+  UtilityAliasName extends string = never,
+> =
   | StyleUtilityLeaf<TokenName>
+  | StyleUtilityAlias<UtilityAliasName>
   | `${StyleUtilityVariantPrefix}:${StyleUtilityLeaf<TokenName>}`
   | `${StyleUtilityVariantPrefix}:${StyleUtilityVariantPrefix}:${StyleUtilityLeaf<TokenName>}`;
 

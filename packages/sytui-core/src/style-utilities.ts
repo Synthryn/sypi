@@ -441,8 +441,12 @@ function matchesUtilityVariants(
     }
     invalid("a recognized utility variant", prefix);
   }
-  if (matches && unavailableCapability !== undefined) unavailable(unavailableCapability);
-  return matches;
+  // A capability requirement is only actionable after every state and
+  // condition predicate matched. An inactive composed utility is a valid
+  // fallback, even when its stronger capability is unavailable on this host.
+  if (!matches) return false;
+  if (unavailableCapability !== undefined) unavailable(unavailableCapability);
+  return true;
 }
 
 function stateVariantKey(prefix: string): keyof StyleState | undefined {
