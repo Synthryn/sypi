@@ -8,6 +8,7 @@ import {
   questionActionId,
   questionOptionActionId,
   type QuestionHistoryEntry,
+  type QuestionQueueOptions,
   type QuestionRequest,
 } from "../src/index.ts";
 
@@ -224,6 +225,41 @@ describe("QuestionQueueController", () => {
     expect(() => new QuestionQueueController({ maxHistory: 1, history })).toThrow(
       /instance tokens must be unique/,
     );
+  });
+
+  it("rejects an evicted token when rehydration enqueues it after restart", () => {
+    const live = new QuestionQueueController({
+      maxHistory: 1,
+      instanceTokenFactory: () => "repeated",
+    });
+    expect(live.enqueue(request)).toMatchObject({ ok: true });
+    const evictedToken = pendingRequest(live).instanceToken;
+    expect(live.cancel(request.id, evictedToken)).toMatchObject({ ok: true });
+    expect(live.enqueue(request)).toMatchObject({ ok: true });
+    const retainedToken = pendingRequest(live).instanceToken;
+    expect(live.expire(request.id, retainedToken)).toMatchObject({ ok: true });
+
+    const restarted = new QuestionQueueController({
+      history: live.snapshot.history,
+      maxHistory: 1,
+      instanceTokenFactory: () => "repeated",
+    });
+    expect(restarted.enqueue({ ...request, instanceToken: evictedToken })).toMatchObject({
+      ok: true,
+    });
+    const replacementToken = pendingRequest(restarted).instanceToken;
+    expect(replacementToken).not.toBe(evictedToken);
+    expect(restarted.cancel(request.id, evictedToken)).toMatchObject({
+      ok: false,
+      error: { code: "controller-invalid-input" },
+    });
+    expect(restarted.cancel(request.id, replacementToken)).toMatchObject({ ok: true });
+  });
+
+  it("rejects non-array persisted question containers", () => {
+    const options: QuestionQueueOptions = {};
+    Reflect.set(options, "history", { malformed: true });
+    expect(() => new QuestionQueueController(options)).toThrow("question history must be an array");
   });
 
   it("supports command dispatch with answer payloads and rejects stale commands", () => {

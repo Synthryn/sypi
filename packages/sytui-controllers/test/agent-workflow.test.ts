@@ -3,8 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   AgentStreamController,
   ApprovalQueueController,
-  type ApprovalRequest,
   type AgentStreamEntry,
+  type ApprovalRequest,
+  type ApprovalQueueOptions,
 } from "../src/index.ts";
 
 const approval: ApprovalRequest = {
@@ -238,6 +239,41 @@ describe("agent workflow controllers", () => {
     expect(() => new ApprovalQueueController({ maxHistory: 1, history })).toThrow(
       /instance tokens must be unique/,
     );
+  });
+
+  it("rejects an evicted token when rehydration enqueues it after restart", () => {
+    const live = new ApprovalQueueController({
+      maxHistory: 1,
+      instanceTokenFactory: () => "repeated",
+    });
+    expect(live.enqueue(approval)).toMatchObject({ ok: true });
+    const evictedToken = live.snapshot.pending[0]?.instanceToken;
+    expect(live.approve(approval.id, evictedToken)).toMatchObject({ ok: true });
+    expect(live.enqueue(approval)).toMatchObject({ ok: true });
+    const retainedToken = live.snapshot.pending[0]?.instanceToken;
+    expect(live.reject(approval.id, retainedToken)).toMatchObject({ ok: true });
+
+    const restarted = new ApprovalQueueController({
+      history: live.snapshot.history,
+      maxHistory: 1,
+      instanceTokenFactory: () => "repeated",
+    });
+    expect(restarted.enqueue({ ...approval, instanceToken: evictedToken })).toMatchObject({
+      ok: true,
+    });
+    const replacementToken = restarted.snapshot.pending[0]?.instanceToken;
+    expect(replacementToken).not.toBe(evictedToken);
+    expect(restarted.approve(approval.id, evictedToken)).toMatchObject({
+      ok: false,
+      error: { code: "controller-invalid-input" },
+    });
+    expect(restarted.approve(approval.id, replacementToken)).toMatchObject({ ok: true });
+  });
+
+  it("rejects non-array persisted approval containers", () => {
+    const options: ApprovalQueueOptions = {};
+    Reflect.set(options, "history", { malformed: true });
+    expect(() => new ApprovalQueueController(options)).toThrow("approval history must be an array");
   });
 
   it("rejects malformed optional request fields at the controller boundary", () => {

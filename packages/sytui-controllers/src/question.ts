@@ -151,7 +151,7 @@ export class QuestionQueueController extends ControllerBase<QuestionQueueSnapsho
     const maxPending = boundedMaximum(options.maxPending, MAX_QUESTION_PENDING);
     const maxHistory = boundedMaximum(options.maxHistory, MAX_QUESTION_HISTORY);
     const tokenFactory = options.instanceTokenFactory ?? defaultInstanceToken;
-    const completeHistory = normalizeHistory(options.history ?? []);
+    const completeHistory = normalizeHistory(hydrationArray(options.history, "history"));
     const historyTokens = new Set<string>(completeHistory.map((entry) => entry.instanceToken));
     if (historyTokens.size !== completeHistory.length) {
       throw new ControllerInputError("question instance tokens must be unique");
@@ -159,7 +159,7 @@ export class QuestionQueueController extends ControllerBase<QuestionQueueSnapsho
     const tokenNamespace = defaultTokenNamespace();
     let nextInstance = 0n;
     const pendingInputTokens = new Set<string>();
-    const pending = normalizeRequests(options.pending ?? []).map((request) => {
+    const pending = normalizeRequests(hydrationArray(options.pending, "pending")).map((request) => {
       const inputToken = request.instanceToken;
       if (inputToken !== undefined) {
         if (historyTokens.has(inputToken) || pendingInputTokens.has(inputToken)) {
@@ -758,11 +758,14 @@ function namespacedToken(generated: unknown, namespace: string, sequence: bigint
   return `${source.slice(0, sourceLength)}-${marker}`;
 }
 
+let tokenNamespaceSequence = 0n;
+
 function defaultTokenNamespace(): string {
+  const sequence = (tokenNamespaceSequence++).toString(36);
   if (typeof globalThis.crypto?.randomUUID === "function") {
-    return globalThis.crypto.randomUUID();
+    return `${sequence}-${globalThis.crypto.randomUUID()}`;
   }
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  return `${sequence}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
 function safeTokenFactory(factory: () => string): unknown {
@@ -771,6 +774,17 @@ function safeTokenFactory(factory: () => string): unknown {
   } catch {
     return undefined;
   }
+}
+
+function hydrationArray<Value>(
+  value: readonly Value[] | undefined,
+  field: "pending" | "history",
+): readonly Value[] {
+  if (value === undefined) return [];
+  if (Object.prototype.toString.call(value) !== "[object Array]") {
+    throw new ControllerInputError(`question ${field} must be an array`);
+  }
+  return Array.from(value);
 }
 
 function boundedMaximum(value: number | undefined, maximum: number): number {

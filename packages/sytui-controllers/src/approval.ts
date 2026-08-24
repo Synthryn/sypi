@@ -103,13 +103,13 @@ export class ApprovalQueueController extends ControllerBase<ApprovalQueueSnapsho
       MAX_APPROVAL_HISTORY,
     );
     const tokenFactory = options.instanceTokenFactory ?? defaultInstanceToken;
-    const normalizedPending = normalizeRequests(options.pending ?? []);
+    const normalizedPending = normalizeRequests(hydrationArray(options.pending, "pending"));
     if (normalizedPending.length > maxPending) {
       throw new ControllerInputError(
         `approval queue admits at most ${String(maxPending)} pending requests`,
       );
     }
-    const completeHistory = normalizeHistory(options.history ?? []);
+    const completeHistory = normalizeHistory(hydrationArray(options.history, "history"));
     const historyTokens = new Set<string>(completeHistory.map((record) => record.instanceToken));
     if (historyTokens.size !== completeHistory.length) {
       throw new ControllerInputError("approval instance tokens must be unique");
@@ -338,11 +338,14 @@ function namespacedToken(
   return `${source.slice(0, sourceLength)}-${marker}`;
 }
 
+let tokenNamespaceSequence = 0n;
+
 function defaultTokenNamespace(): string {
+  const sequence = (tokenNamespaceSequence++).toString(36);
   if (typeof globalThis.crypto?.randomUUID === "function") {
-    return globalThis.crypto.randomUUID();
+    return `${sequence}-${globalThis.crypto.randomUUID()}`;
   }
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  return `${sequence}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
 function safeTokenFactory(factory: () => string): unknown {
@@ -351,6 +354,17 @@ function safeTokenFactory(factory: () => string): unknown {
   } catch {
     return undefined;
   }
+}
+
+function hydrationArray<Value>(
+  value: readonly Value[] | undefined,
+  field: "pending" | "history",
+): readonly Value[] {
+  if (value === undefined) return [];
+  if (Object.prototype.toString.call(value) !== "[object Array]") {
+    throw new ControllerInputError(`approval ${field} must be an array`);
+  }
+  return Array.from(value);
 }
 
 function normalizeRequests(requests: readonly ApprovalRequest[]): ApprovalRequest[] {
