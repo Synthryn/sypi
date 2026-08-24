@@ -52,6 +52,12 @@ function pendingRequest(controller: QuestionQueueController) {
   return pending;
 }
 
+function draftAnswersFor(controller: QuestionQueueController, id: string, token: string) {
+  const draft = controller.draftAnswers(id, token);
+  if (draft === undefined) throw new Error("missing question draft");
+  return draft;
+}
+
 function historyEntry(
   overrides: Pick<QuestionHistoryEntry, "instanceToken" | "resolution" | "revision"> &
     Partial<Pick<QuestionHistoryEntry, "id" | "answers">>,
@@ -240,6 +246,31 @@ describe("QuestionQueueController", () => {
         instanceToken: token,
       }),
     ).toMatchObject({ ok: false, error: { code: "controller-invalid-input" } });
+  });
+
+  it("composes bounded drafts before replying", () => {
+    const controller = controllerWithRequest();
+    const token = pendingRequest(controller).instanceToken;
+    expect(
+      controller.dispatch({
+        kind: "command",
+        commandId: "question.select",
+        text: "plan",
+        instanceToken: token,
+        questionIndex: 1,
+        optionIndex: 0,
+      }),
+    ).toMatchObject({ ok: true, value: { commandId: "question.select", changed: true } });
+    expect(controller.snapshot.pending).toHaveLength(1);
+    expect(controller.snapshot.drafts).toEqual([
+      { id: "plan", instanceToken: token, answers: [[], ["logs"]] },
+    ]);
+    expect(
+      controller.reply("plan", token, draftAnswersFor(controller, "plan", token)),
+    ).toMatchObject({
+      ok: true,
+      value: { pending: [], history: [{ answers: [[], ["logs"]] }] },
+    });
   });
 
   it("creates and resolves stable action identities", () => {

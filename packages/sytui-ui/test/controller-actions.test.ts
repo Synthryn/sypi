@@ -305,8 +305,26 @@ describe("@sytui/ui controller action helpers", () => {
         createControllerSetActionHandler(set, { "question.select": "questions" }),
       ),
     ).toMatchObject({ ok: true });
+    expect(
+      registry.register(
+        "question.reply",
+        createControllerSetActionHandler(set, { "question.reply": "questions" }),
+      ),
+    ).toMatchObject({ ok: true });
     await expect(
       registry.dispatch(scene, node.id, {
+        kind: "pointer",
+        gesture: "activate",
+        button: "primary",
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(controller.snapshot).toMatchObject({
+      pending: [{ id: "plan" }],
+      history: [],
+      drafts: [{ id: "plan", answers: [["fast"]] }],
+    });
+    await expect(
+      registry.dispatch(scene, nodeForAction(scene, "question.reply").id, {
         kind: "pointer",
         gesture: "activate",
         button: "primary",
@@ -366,12 +384,10 @@ describe("@sytui/ui controller action helpers", () => {
         gesture: "activate",
         button: "primary",
       }),
-    ).resolves.toMatchObject({
-      ok: false,
-      error: { code: "action-handler-failed", operation: "action.dispatch" },
-    });
+    ).resolves.toMatchObject({ ok: true });
     expect(controller.snapshot.pending.map((request) => request.id)).toEqual(["plan", "other"]);
     expect(controller.snapshot.history).toHaveLength(0);
+    expect(controller.snapshot.drafts[0]?.answers).toEqual([["fast"], []]);
   });
 
   it("accepts a multi-question option only with complete answers", async () => {
@@ -429,7 +445,7 @@ describe("@sytui/ui controller action helpers", () => {
     expect(controller.snapshot.history[0]?.answers).toEqual([["fast"], ["small"]]);
   });
 
-  it("does not resolve a multi-select request from one option action", async () => {
+  it("toggles a multi-select request without resolving it", async () => {
     const controller = new QuestionQueueController({
       pending: [
         {
@@ -463,12 +479,10 @@ describe("@sytui/ui controller action helpers", () => {
         gesture: "activate",
         button: "primary",
       }),
-    ).resolves.toMatchObject({
-      ok: false,
-      error: { code: "action-handler-failed", operation: "action.dispatch" },
-    });
+    ).resolves.toMatchObject({ ok: true });
     expect(controller.snapshot.pending).toHaveLength(1);
     expect(controller.snapshot.history).toHaveLength(0);
+    expect(controller.snapshot.drafts[0]?.answers).toEqual([["fast"]]);
   });
 
   it("passes bounded custom question text from a registry resolver", async () => {

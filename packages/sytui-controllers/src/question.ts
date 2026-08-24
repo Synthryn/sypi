@@ -60,6 +60,13 @@ export interface QuestionHistoryEntry extends QuestionRequestSnapshot {
   readonly revision: bigint;
 }
 
+/** Bounded, unresolved answers selected while a request is being composed. */
+export interface QuestionDraft {
+  readonly id: string;
+  readonly instanceToken: string;
+  readonly answers: readonly QuestionAnswer[];
+}
+
 /** Backwards-friendly name for consumers that call resolved entries records. */
 export type QuestionRecord = QuestionHistoryEntry;
 
@@ -78,6 +85,7 @@ export interface QuestionQueueSnapshot extends ControllerSnapshot {
   readonly history: readonly QuestionHistoryEntry[];
   readonly maxPending: number;
   readonly maxHistory: number;
+  readonly drafts: readonly QuestionDraft[];
 }
 
 export type QuestionActionKind = "select" | "reply" | "cancel" | "expire";
@@ -103,6 +111,8 @@ export type QuestionCommandInput = Readonly<{
   readonly instanceToken?: string;
   readonly answers?: readonly QuestionAnswer[];
   readonly index?: number;
+  readonly questionIndex?: number;
+  readonly optionIndex?: number;
 }>;
 
 /** Adds answer payloads to the framework input only at this controller boundary. */
@@ -187,6 +197,7 @@ export class QuestionQueueController extends ControllerBase<QuestionQueueSnapsho
         history: Object.freeze(completeHistory.slice(-maxHistory)),
         maxPending,
         maxHistory,
+        drafts: Object.freeze([]),
       }),
     );
     this.#instanceTokenFactory = tokenFactory;
@@ -239,6 +250,81 @@ export class QuestionQueueController extends ControllerBase<QuestionQueueSnapsho
     answers: readonly QuestionAnswer[],
   ): ControllerResult<QuestionQueueSnapshot> {
     return this.resolve(id, instanceToken, answers, "replied");
+  }
+
+  /** Toggle one option in the bounded draft for a pending request. */
+  select(
+    id: string,
+    instanceToken: string | undefined,
+    questionIndex: number | undefined,
+    optionIndex: number | undefined,
+  ): ControllerResult<QuestionQueueSnapshot> {
+    const request = this.pendingRequest(id, instanceToken, "question.select");
+    if (!request.ok) return request;
+    if (
+      !isBoundedIndex(questionIndex, request.value.questions.length) ||
+      !isBoundedIndex(optionIndex, request.value.questions[questionIndex]?.options.length ?? 0)
+    ) {
+      return failure(
+        invalidInput(
+          "question.select",
+          `${String(questionIndex ?? "missing")}:${String(optionIndex ?? "missing")}`,
+          "a current question and option index",
+        ),
+      );
+    }
+    const prompt = request.value.questions[questionIndex];
+    const option = prompt?.options[optionIndex];
+    if (prompt === undefined || option === undefined) {
+      return failure(invalidInput("question.select", "missing", "a current question option"));
+    }
+    const existing = this.snapshot.drafts.find(
+      (draft) =>
+        draft.id === request.value.id && draft.instanceToken === request.value.instanceToken,
+    );
+    const answers: QuestionAnswer[] =
+      existing === undefined
+        ? request.value.questions.map(() => [])
+        : existing.answers.map((answer) => [...answer]);
+    const current = answers[questionIndex] ?? [];
+    const selected = current.includes(option.label);
+    const next = prompt.multiple
+      ? selected
+        ? current.filter((label) => label !== option.label)
+        : [...current, option.label]
+      : [option.label];
+    answers[questionIndex] = next;
+    const draft: QuestionDraft = Object.freeze({
+      id: request.value.id,
+      instanceToken: request.value.instanceToken,
+      answers: freezeAnswers(answers),
+    });
+    const revision = this.nextRevision();
+    return this.commitSnapshot(
+      "question.select",
+      Object.freeze({
+        ...this.snapshot,
+        revision,
+        drafts: Object.freeze([
+          ...this.snapshot.drafts.filter(
+            (candidate) =>
+              candidate.id !== draft.id || candidate.instanceToken !== draft.instanceToken,
+          ),
+          draft,
+        ]),
+      }),
+    );
+  }
+
+  /** Return the current draft for a pending request, if one exists. */
+  draftAnswers(
+    id: string,
+    instanceToken: string | undefined,
+  ): readonly QuestionAnswer[] | undefined {
+    if (!isBoundedToken(instanceToken)) return undefined;
+    return this.snapshot.drafts.find(
+      (draft) => draft.id === id && draft.instanceToken === instanceToken,
+    )?.answers;
   }
 
   cancel(id: string, instanceToken: string | undefined): ControllerResult<QuestionQueueSnapshot> {
@@ -306,13 +392,8 @@ export class QuestionQueueController extends ControllerBase<QuestionQueueSnapsho
         result = this.expire(id, input.instanceToken);
         break;
       case "question.select":
-        return failure(
-          invalidInput(
-            "question.dispatch",
-            "question.select",
-            "question.reply, question.cancel, or question.expire",
-          ),
-        );
+        result = this.select(id, input.instanceToken, input.questionIndex, input.optionIndex);
+        break;
     }
     if (!result.ok) return result;
     return success(
@@ -383,6 +464,12 @@ export class QuestionQueueController extends ControllerBase<QuestionQueueSnapsho
           this.snapshot.pending.filter((candidate) => candidate.id !== request.id),
         ),
         history: Object.freeze([...this.snapshot.history, record].slice(-this.snapshot.maxHistory)),
+        drafts: Object.freeze(
+          this.snapshot.drafts.filter(
+            (candidate) =>
+              candidate.id !== request.id || candidate.instanceToken !== request.instanceToken,
+          ),
+        ),
       }),
     );
   }
@@ -711,6 +798,10 @@ function isBoundedToken(value: unknown): value is string {
     value.length <= MAX_QUESTION_TOKEN_LENGTH &&
     !/\p{C}/u.test(value)
   );
+}
+
+function isBoundedIndex(value: number | undefined, length: number): value is number {
+  return value !== undefined && Number.isSafeInteger(value) && value >= 0 && value < length;
 }
 
 function isResolution(value: string): value is QuestionResolution {

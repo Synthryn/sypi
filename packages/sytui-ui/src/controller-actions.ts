@@ -216,16 +216,14 @@ function questionQueueInput(
     if (options.answers !== undefined) {
       return questionSelectionReplyInput(action, request, option.label, options.answers);
     }
-    if (request.questions.length !== 1 || prompt.multiple) {
-      return questionPayloadFailure(
-        "question option action",
-        "complete answers for every question prompt",
-      );
-    }
-    const answers = emptyQuestionAnswers(request.questions.length);
-    const questionIndex = action.questionIndex ?? 0;
-    answers[questionIndex] = [option.label];
-    return questionReplyInput(action.id, action.instanceToken, answers);
+    return {
+      kind: "command",
+      commandId: "question.select",
+      text: action.id,
+      instanceToken: action.instanceToken,
+      questionIndex: action.questionIndex,
+      optionIndex: action.optionIndex,
+    };
   }
   if (options.answers !== undefined && options.text !== undefined) {
     return questionPayloadFailure("answers and text", "one question answer payload");
@@ -233,11 +231,24 @@ function questionQueueInput(
   if (options.text !== undefined && !boundedQuestionText(options.text)) {
     return questionPayloadFailure("question text", "a non-empty bounded text answer");
   }
+  const draft = snapshot.drafts.find(
+    (candidate) => candidate.id === request.id && candidate.instanceToken === request.instanceToken,
+  );
   const answers =
     options.answers ??
     (options.text === undefined
-      ? emptyQuestionAnswers(request.questions.length)
+      ? (draft?.answers ?? emptyQuestionAnswers(request.questions.length))
       : textQuestionAnswers(request.questions.length, options.text));
+  if (
+    options.answers === undefined &&
+    options.text === undefined &&
+    answers.every((answer) => answer.length === 0)
+  ) {
+    return questionPayloadFailure(
+      "empty question reply",
+      "select or enter an answer before replying",
+    );
+  }
   return questionReplyInput(action.id, action.instanceToken, answers);
 }
 

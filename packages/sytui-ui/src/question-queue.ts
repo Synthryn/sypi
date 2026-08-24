@@ -1,6 +1,7 @@
 import {
   questionActionId,
   questionOptionActionId,
+  type QuestionAnswer,
   type QuestionHistoryEntry,
   type QuestionPromptSnapshot,
   type QuestionQueueController,
@@ -103,6 +104,7 @@ export const QuestionQueue: CatalogueComponent<QuestionQueueProps> = (
     error,
     expireCommandId,
     history: historyVisible,
+    drafts: snapshot?.drafts ?? [],
     label: safeLabel,
     loading,
     maxHistory: history.length,
@@ -148,6 +150,11 @@ interface QueueBodyOptions {
   readonly error: string | undefined;
   readonly expireCommandId: string;
   readonly history: readonly QuestionHistoryEntry[];
+  readonly drafts: readonly {
+    readonly id: string;
+    readonly instanceToken: string;
+    readonly answers: readonly QuestionAnswer[];
+  }[];
   readonly label: string;
   readonly loading: boolean;
   readonly maxHistory: number;
@@ -183,6 +190,9 @@ function queueBody(options: QueueBodyOptions): UIElement[] {
         ownerId: options.ownerId,
         replyCommandId: options.replyCommandId,
         request,
+        draftAnswers: options.drafts.find(
+          (draft) => draft.id === request.id && draft.instanceToken === request.instanceToken,
+        )?.answers,
         selectCommandId: options.selectCommandId,
       }),
     );
@@ -221,6 +231,7 @@ interface RequestRowOptions {
   readonly ownerId: UIKey | undefined;
   readonly replyCommandId: string;
   readonly request: QuestionRequest | QuestionRequestSnapshot;
+  readonly draftAnswers: readonly QuestionAnswer[] | undefined;
   readonly selectCommandId: string;
 }
 
@@ -240,6 +251,7 @@ function requestRow(options: RequestRowOptions): UIElement {
         customCommandId: options.customCommandId,
         ownerId: options.ownerId,
         prompt,
+        selectedAnswers: options.draftAnswers?.[questionIndex] ?? [],
         questionIndex,
         request,
         selectCommandId: options.selectCommandId,
@@ -308,6 +320,7 @@ interface PromptViewOptions {
   readonly prompt: QuestionPromptSnapshot;
   readonly questionIndex: number;
   readonly request: QuestionRequestSnapshot;
+  readonly selectedAnswers: QuestionAnswer;
   readonly selectCommandId: string;
 }
 
@@ -338,7 +351,7 @@ function promptView(options: PromptViewOptions): UIElement {
         ),
         children: Text({
           text: truncateToCells(
-            `${prompt.multiple ? "[ ] " : ""}${label}${recommended}${description}`,
+            `${prompt.multiple ? (options.selectedAnswers.includes(label) ? "[x] " : "[ ] ") : ""}${label}${recommended}${description}`,
             options.columns,
           ),
         }),
