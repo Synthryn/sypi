@@ -171,6 +171,32 @@ export {
   type ToastQueueTone,
 } from "./toast-queue.ts";
 export {
+  ApprovalQueueController,
+  MAX_APPROVAL_HISTORY,
+  MAX_APPROVAL_ID_LENGTH,
+  MAX_APPROVAL_PENDING,
+  MAX_APPROVAL_TEXT_LENGTH,
+  type ApprovalDecision,
+  type ApprovalQueueOptions,
+  type ApprovalQueueSnapshot,
+  type ApprovalRecord,
+  type ApprovalRequest,
+  type ApprovalRisk,
+} from "./approval.ts";
+export {
+  AgentStreamController,
+  MAX_AGENT_STREAM_BYTES,
+  MAX_AGENT_STREAM_ENTRIES,
+  MAX_AGENT_STREAM_ID_LENGTH,
+  MAX_AGENT_STREAM_TEXT_LENGTH,
+  type AgentStreamControllerOptions,
+  type AgentStreamEntry,
+  type AgentStreamEntryKind,
+  type AgentStreamEntryStatus,
+  type AgentStreamPatch,
+  type AgentStreamSnapshot,
+} from "./agent-stream.ts";
+export {
   createSelectionController,
   createTextInputController,
   createVirtualizationController,

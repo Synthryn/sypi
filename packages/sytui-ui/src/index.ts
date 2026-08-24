@@ -119,6 +119,10 @@ export type { ClassNameValue, ComposedClassName };
 export type { UIThemeGlyphName, UIThemeGlyphProps, UIThemeRecipeName } from "./theme.ts";
 
 export { createActionBinding, createActionRegistry, UIActionRegistry } from "./actions.ts";
+export { AgentStream } from "./agent-stream.ts";
+export type { AgentStreamProps } from "./agent-stream.ts";
+export { ApprovalQueue } from "./approval-queue.ts";
+export type { ApprovalQueueProps } from "./approval-queue.ts";
 export type {
   ActionBindingOptions,
   UIActionContext,

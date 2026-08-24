@@ -4,6 +4,8 @@ import test from "node:test";
 const ui = await import("@sytui/ui");
 
 const WIDGET_EXPORTS = Object.freeze([
+  "AgentStream",
+  "ApprovalQueue",
   "Box",
   "Breadcrumb",
   "Button",
