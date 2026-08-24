@@ -24,6 +24,11 @@ function textOf(element: UIElement): string {
   return (typeof own === "string" ? own : "") + element.children.map(textOf).join("");
 }
 
+function hasBoundedText(element: UIElement): boolean {
+  const text = element.props.text;
+  return typeof text === "string" && text.length <= MAX_CODE_TOKEN_LENGTH;
+}
+
 function renderAt(element: UIElement, columns: number): RenderedElement {
   const result = renderElement(element, {
     sessionGeneration: 1n,
@@ -175,6 +180,28 @@ describe("SyTUI CodeBlock surface", () => {
 
     expect(textOf(surface)).toContain(CODE_TRUNCATION_MARKER);
     expect(textOf(surface)).toContain(source);
+  });
+
+  it("keeps an over-budget fallback split into bounded plain tokens", () => {
+    const source = "x".repeat(MAX_CODE_TOKEN_LENGTH * 2 + 1);
+    const surface = CodeBlock({
+      code: source,
+      highlighter: overflowHighlighter,
+    });
+    const line = surface.children[0];
+
+    expect(line?.children.every(hasBoundedText)).toBe(true);
+    expect(textOf(surface)).toContain(source);
+    expect(textOf(surface)).toContain(CODE_TRUNCATION_MARKER);
+  });
+
+  it("keeps a pathological grapheme fallback fail-soft", () => {
+    const source = `a${"\u0301".repeat(MAX_CODE_TOKEN_LENGTH * 2)}`;
+    expect(() => CodeBlock({ code: source })).not.toThrow();
+
+    const surface = CodeBlock({ code: source });
+    expect(textOf(surface)).toContain(CODE_TRUNCATION_MARKER);
+    expect(surface.children[0]?.children.every(hasBoundedText)).toBe(true);
   });
 
   it("recognizes a provider's bounded-budget receipt without leaking an error", () => {

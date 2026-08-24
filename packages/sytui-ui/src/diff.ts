@@ -601,21 +601,21 @@ function withIntralineSpans(
   enabled: boolean,
 ): readonly NormalizedDiffLine[] {
   const result = [...rows];
-  let spanBudget = MAX_DIFF_INTRA_LINE_OPERATIONS;
-  for (let index = 0; index < result.length; index += 1) {
-    const row = result[index];
-    if (row?.spans === undefined) continue;
-    if (row.spans.length > spanBudget) {
-      result[index] = { ...row, spans: undefined };
-      continue;
-    }
-    spanBudget -= row.spans.length;
-  }
-  if (!enabled || rows.length < 2 || spanBudget <= 0) return Object.freeze(result);
   const budget: IntralineBudget = {
     workRemaining: MAX_DIFF_INTRA_LINE_WORK,
     operationsRemaining: MAX_DIFF_INTRA_LINE_OPERATIONS,
+    spansRemaining: MAX_DIFF_INTRA_LINE_OPERATIONS,
   };
+  for (let index = 0; index < result.length; index += 1) {
+    const row = result[index];
+    if (row?.spans === undefined) continue;
+    if (row.spans.length > budget.spansRemaining) {
+      result[index] = { ...row, spans: undefined };
+      continue;
+    }
+    budget.spansRemaining -= row.spans.length;
+  }
+  if (!enabled || rows.length < 2 || budget.spansRemaining <= 0) return Object.freeze(result);
   for (let index = 0; index + 1 < result.length; index += 1) {
     if (budget.workRemaining <= 0 || budget.operationsRemaining <= 0) break;
     const removed = result[index];
@@ -633,8 +633,8 @@ function withIntralineSpans(
     const pair = intralinePair(removed.content, added.content, budget);
     if (pair === null) continue;
     const pairSpanCount = pair.value.removed.length + pair.value.added.length;
-    if (pairSpanCount > spanBudget) break;
-    spanBudget -= pairSpanCount;
+    if (pairSpanCount > budget.spansRemaining) break;
+    budget.spansRemaining -= pairSpanCount;
     result[index] = { ...removed, spans: pair.value.removed };
     result[index + 1] = { ...added, spans: pair.value.added };
   }
@@ -653,6 +653,7 @@ interface IntralinePairResult {
 interface IntralineBudget {
   workRemaining: number;
   operationsRemaining: number;
+  spansRemaining: number;
 }
 
 interface IntralineOperation {
@@ -671,8 +672,17 @@ function intralinePair(
   if (estimatedWork > budget.workRemaining) budget.workRemaining = 0;
   if (budget.workRemaining === 0) return null;
   budget.workRemaining -= estimatedWork;
-  const oldClusters = graphemeParts(before);
-  const newClusters = graphemeParts(after);
+  let oldClusters: readonly string[] | null;
+  let newClusters: readonly string[] | null;
+  try {
+    oldClusters = graphemeParts(before);
+    newClusters = graphemeParts(after);
+  } catch (cause: unknown) {
+    // Segmentation is an optional paint enhancement. If a platform Unicode
+    // boundary rejects a pathological row, retain the line-level diff.
+    if (cause instanceof RangeError || cause instanceof TypeError) return null;
+    throw cause;
+  }
   if (
     oldClusters === null ||
     newClusters === null ||

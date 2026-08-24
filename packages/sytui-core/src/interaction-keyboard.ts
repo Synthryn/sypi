@@ -126,6 +126,10 @@ export class KeyboardRouter {
     input: Extract<InteractionInput, { readonly kind: "keyboard" }>,
     context: CommandContext,
   ): InteractionResult<KeyboardOutcome> {
+    // The caller's context can be retained from a previous pointer or
+    // programmatic dispatch. Predicate eligibility must observe the same
+    // keyboard route that the final command dispatch receives.
+    const keyboardContext: CommandContext = { ...context, inputRoute: "keyboard" };
     const composite = this.synchronizeCompositeRoutes();
     if (!composite.ok) return composite;
     if (this.#composite !== null) {
@@ -157,7 +161,7 @@ export class KeyboardRouter {
       this.#composite.clearPending();
     }
     const pending = this.#composite?.pending ?? [];
-    const eligibility = this.resolveEligibility(context, normalized, pending);
+    const eligibility = this.resolveEligibility(keyboardContext, normalized, pending);
     if (!eligibility.ok) return eligibility;
     const eligibleCommandIds = eligibility.value;
     let commandSequence = normalized;
@@ -188,7 +192,7 @@ export class KeyboardRouter {
     }
     const command = this.#commands.dispatch(
       { kind: "keyboard", sequence: commandSequence, targetId: context.focusedNodeId },
-      { ...context, inputRoute: "keyboard" },
+      keyboardContext,
       { eligibleCommandIds: new Set<string>(eligibleCommandIds) },
     );
     if (!command.ok) {

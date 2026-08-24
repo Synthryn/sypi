@@ -41,7 +41,8 @@ export function spansText(spans: readonly DiffSpan[]): string {
 export function boundedSpansText(spans: readonly DiffSpan[]): string {
   const maximum = Math.max(0, MAX_DIFF_LINE_LENGTH - DIFF_SPANS_TRUNCATION_MARKER.length - 1);
   let value = "";
-  for (let index = 0; index < spans.length && value.length < maximum; index += 1) {
+  const limit = Math.min(spans.length, MAX_DIFF_SPANS_PER_LINE);
+  for (let index = 0; index < limit && value.length < maximum; index += 1) {
     const candidate: unknown = spans[index];
     if (candidate === null || typeof candidate !== "object" || Array.isArray(candidate)) continue;
     const text: unknown = (candidate as { readonly text?: unknown }).text;

@@ -10,10 +10,13 @@ import {
 } from "@sytui/jsx";
 import { fraction, mergeInteraction, mergeLayout } from "./component-helpers.ts";
 import { actionBindings, cleanProps } from "./component-utils.ts";
-import { CodeBlock as CanonicalCodeBlock, type CodeHighlighter } from "./code-block.ts";
+import {
+  CodeBlock as CanonicalCodeBlock,
+  MAX_CODE_BLOCK_LINES,
+  type CodeHighlighter,
+} from "./code-block.ts";
 import { Text } from "./controls.ts";
 import {
-  MAX_CODE_BLOCK_LINES,
   MAX_MARKDOWN_BLOCKS,
   MAX_MARKDOWN_INLINE_NODES,
   MAX_MARKDOWN_LABEL_LENGTH,
@@ -26,8 +29,6 @@ import {
 } from "./markdown-stream.ts";
 
 export {
-  CODE_TRUNCATION_MARKER,
-  MAX_CODE_BLOCK_LINES,
   MAX_MARKDOWN_BLOCKS,
   MAX_MARKDOWN_INLINE_NODES,
   MAX_MARKDOWN_LABEL_LENGTH,
@@ -40,7 +41,7 @@ export type {
   MarkdownControllerMetrics,
   MarkdownControllerSnapshot,
 } from "./markdown-stream.ts";
-export { CodeBlock } from "./code-block.ts";
+export { CODE_TRUNCATION_MARKER, CodeBlock, MAX_CODE_BLOCK_LINES } from "./code-block.ts";
 
 /**
  * Completed stream blocks are immutable, so their element trees can be

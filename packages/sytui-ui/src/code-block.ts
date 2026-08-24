@@ -220,7 +220,10 @@ function materializeCodeLines(
       lineChildren.push(codeLine(tokens, lineIndex, noColor));
     } catch (cause: unknown) {
       if (!isCodeHighlighterLimitError(cause)) throw cause;
-      lineChildren.push(codeLine([{ kind: "plain", text: line }], lineIndex, noColor));
+      // A provider can exhaust the aggregate budget before its line is
+      // admitted. Keep the source visible, but retain the same per-token bound
+      // as the normal admission path instead of leaking one oversized child.
+      lineChildren.push(codeLine(plainCodeTokens(line), lineIndex, noColor));
       return { children: Object.freeze(lineChildren), truncated: true };
     }
   }
@@ -257,6 +260,24 @@ function codeLine(tokens: readonly CodeToken[], lineIndex: number, noColor: bool
       style: codeLineStyle(),
     }),
   );
+}
+
+function plainCodeTokens(line: string): readonly CodeToken[] {
+  try {
+    return Object.freeze(
+      tokenParts(line, MAX_CODE_TOKEN_LENGTH).map((text) =>
+        Object.freeze({ kind: "plain" as const, text }),
+      ),
+    );
+  } catch (cause: unknown) {
+    if (!(cause instanceof RangeError)) throw cause;
+    // A single pathological grapheme can be larger than the token bound. The
+    // budget receipt is already visible, so retain a safe prefix rather than
+    // allowing fallback admission to rethrow the same limit error.
+    return Object.freeze([
+      { kind: "plain" as const, text: boundedText(line, MAX_CODE_TOKEN_LENGTH) },
+    ]);
+  }
 }
 
 function invokeHighlighter(
