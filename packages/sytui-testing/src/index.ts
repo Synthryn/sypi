@@ -302,3 +302,23 @@ export type {
   ComponentTestWaitForTextOptions,
   ComponentTestWaitOptions,
 } from "./component-renderer-types.ts";
+export {
+  assertScreenFrame,
+  assertScreenSemantic,
+  createScreenQueries,
+  getByLabel,
+  queryByLabel,
+  screen,
+  SCREEN_QUERY_LIMITS,
+} from "./screen-queries.ts";
+export type {
+  ScreenCursorAssertion,
+  ScreenFrameAssertion,
+  ScreenQueries,
+  ScreenQueryLabelOptions,
+  ScreenQueryMatch,
+  ScreenQueryRoleOptions,
+  ScreenQuerySource,
+  ScreenQueryTextOptions,
+  ScreenSemanticAssertion,
+} from "./screen-queries.ts";
