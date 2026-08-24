@@ -14,7 +14,7 @@ import type { NormalizedScene } from "./scene-admission.ts";
 import type { RenderOptionsSnapshot, SceneLinkProjection } from "./render-pipeline.ts";
 
 const MAX_REVISION = 18_446_744_073_709_551_615n;
-const SCENE_SNAPSHOT_KEYS = new Set([
+const SCENE_SNAPSHOT_KEYS = new Set<string>([
   "baseRevision",
   "nodes",
   "revision",

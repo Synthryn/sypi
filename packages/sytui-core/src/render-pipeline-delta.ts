@@ -138,7 +138,7 @@ function resolveDirtyDeltaBase(
     return null;
   }
   if (scene.nodes.length !== sourceNodes.length) return null;
-  const dirtySet = new Set(dirtyNodeIds);
+  const dirtySet = new Set<string>(dirtyNodeIds);
   for (let index = 0; index < sourceNodes.length; index += 1) {
     const current = scene.nodes[index];
     const previous = sourceNodes[index];
@@ -278,7 +278,7 @@ function validCandidateReferences(
   for (const relationship of candidate.semantics?.relationships ?? []) {
     if (!sourceIndexes.has(relationship)) return false;
   }
-  const previousActionIds = new Set(previous.bindings.map((binding) => binding.actionId));
+  const previousActionIds = new Set<string>(previous.bindings.map((binding) => binding.actionId));
   const candidateActionIds = new Set<string>();
   for (const binding of candidate.bindings) {
     if (candidateActionIds.has(binding.actionId)) return false;

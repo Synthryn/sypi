@@ -229,7 +229,7 @@ export function createSceneRenderCache(options: SceneRenderCacheOptions = {}): S
     entryLayouts: new Map<string, string | null>(),
     entryWeights: new Map<string, number>(),
     identities: new Map<readonly SceneNode[], SceneRenderIdentity>(),
-    revisionIdentities: new Map(),
+    revisionIdentities: new Map<string, SceneRenderIdentity>(),
     layouts: new Map<string, LayoutResult>(),
     maxEntries: validateRenderCacheEntries(options.maxEntries),
     maxWeight: validateRenderCacheWeight(options.maxWeight),
