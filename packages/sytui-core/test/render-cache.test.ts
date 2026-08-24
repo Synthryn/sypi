@@ -110,16 +110,109 @@ type TextSceneNode = Omit<SceneNode, "props"> & {
   readonly props: Extract<SceneNode["props"], { readonly kind: "text" }>;
 };
 
+class IndexedSceneNodes extends Array<SceneNode> {
+  findIndex(): number {
+    throw new Error("delta admission performed a linear node scan");
+  }
+}
+
 function isTextSceneNode(node: SceneNode | undefined): node is TextSceneNode {
   return node !== undefined && node.props.kind === "text";
 }
 
 function requireTextNode(scene: SceneSnapshot): TextSceneNode {
-  const node = scene.nodes[1];
+  return requireTextNodeAt(scene, 1);
+}
+
+function requireTextNodeAt(scene: SceneSnapshot, index: number): TextSceneNode {
+  const node = scene.nodes[index];
   if (!isTextSceneNode(node)) {
     throw new Error("fixed text scene text node is missing");
   }
   return node;
+}
+
+function actionBinding(actionId: string): SceneNode["bindings"][number] {
+  return {
+    actionId,
+    commandId: "test.action",
+    disabled: false,
+    keyboardRoutes: [],
+    pointerRoutes: [{ button: "primary", gesture: "activate" }],
+    title: `action ${actionId}`,
+  };
+}
+
+function actionScene(
+  firstActionId: string,
+  secondActionId: string,
+  revision: string,
+  baseRevision: string | null,
+): SceneSnapshot {
+  const scene = textScene("first");
+  const root = requireViewRoot(scene);
+  const first = requireTextNode(scene);
+  const second: TextSceneNode = {
+    ...first,
+    bindings: [actionBinding(secondActionId)],
+    id: "3",
+    props: { ...first.props, text: "second" },
+  };
+  return freezeScene({
+    ...scene,
+    baseRevision,
+    nodes: [
+      { ...root, children: ["2", "3"] },
+      { ...first, bindings: [actionBinding(firstActionId)] },
+      second,
+    ],
+    revision,
+  });
+}
+
+function changedFixedTextScene(
+  previous: SceneSnapshot,
+  text: string,
+  revision: string,
+): SceneSnapshot {
+  const root = requireViewRoot(previous);
+  const textNode = requireTextNode(previous);
+  return freezeScene({
+    ...previous,
+    baseRevision: previous.revision,
+    nodes: [
+      root,
+      {
+        ...textNode,
+        props: { ...textNode.props, text },
+      },
+    ],
+    revision,
+  });
+}
+
+function indexedDeltaScene(): Readonly<{
+  readonly base: SceneSnapshot;
+  readonly next: SceneSnapshot;
+}> {
+  const base = fixedTextScene("before", "1");
+  const sourceNodes = new IndexedSceneNodes(...base.nodes);
+  const frozenBase = freezeScene({ ...base, nodes: sourceNodes });
+  const root = requireViewRoot(frozenBase);
+  const textNode = requireTextNode(frozenBase);
+  const next = freezeScene({
+    ...frozenBase,
+    baseRevision: "1",
+    nodes: Object.freeze([
+      root,
+      {
+        ...textNode,
+        props: Object.freeze({ ...textNode.props, text: "after" }),
+      },
+    ]),
+    revision: "2",
+  });
+  return { base: frozenBase, next };
 }
 
 function requireRender(result: ReturnType<typeof renderScene>): SceneRenderResult {
@@ -327,6 +420,85 @@ describe("scene render cache", () => {
     expect(next.accessibility).toEqual(
       requireRender(renderScene(nextScene, options)).accessibility,
     );
+  });
+
+  it("keeps the reusable layout lineage across sequential dirty deltas", () => {
+    const cache = createSceneRenderCache();
+    const options = { viewport: { columns: 20, rows: 4 } };
+    let scene = freezeScene(fixedTextScene("before", "1"));
+    const first = requireRender(cache.render(scene, options));
+    const layouts = [first.layout];
+
+    for (const [revision, text] of [
+      ["2", "after one"],
+      ["3", "after two"],
+      ["4", "after three"],
+    ] as const) {
+      const next = changedFixedTextScene(scene, text, revision);
+      const rendered = requireRender(
+        cache.render(next, {
+          ...options,
+          dirtyBaseRevision: scene.revision,
+          dirtyNodeIds: ["2"],
+        }),
+      );
+      layouts.push(rendered.layout);
+      expect(rendered.frame.spans.map((span) => span.text).join("")).toContain(text);
+      scene = next;
+    }
+
+    expect(layouts[1]).toBe(layouts[0]);
+    expect(layouts[2]).toBe(layouts[0]);
+    expect(layouts[3]).toBe(layouts[0]);
+    expect(cache.deltaStats).toEqual({ accepted: 3, rejected: 0 });
+    expect(cache.reuseStats).toEqual({ layoutHits: 3, layoutMisses: 1 });
+  });
+
+  it("rejects action IDs duplicated across dirty nodes", () => {
+    const cache = createSceneRenderCache();
+    const base = actionScene("10", "11", "1", null);
+    const first = requireRender(cache.render(base, { viewport: { columns: 20, rows: 4 } }));
+    expect(first.bindings.map((binding) => binding.actionId.toString())).toEqual(["10", "11"]);
+
+    const root = requireViewRoot(base);
+    const firstNode = requireTextNode(base);
+    const secondNode = requireTextNodeAt(base, 2);
+    const duplicate = freezeScene({
+      ...base,
+      baseRevision: "1",
+      nodes: [
+        root,
+        { ...firstNode, bindings: [actionBinding("12")] },
+        { ...secondNode, bindings: [actionBinding("12")] },
+      ],
+      revision: "2",
+    });
+    const next = cache.render(duplicate, {
+      dirtyBaseRevision: "1",
+      dirtyNodeIds: ["2", "3"],
+      viewport: { columns: 20, rows: 4 },
+    });
+
+    expect(next.ok).toBe(false);
+    expect(cache.deltaStats).toEqual({ accepted: 0, rejected: 1 });
+  });
+
+  it("uses indexed dirty-node admission without a linear source scan", () => {
+    const cache = createSceneRenderCache();
+    const { base, next } = indexedDeltaScene();
+    const options = { viewport: { columns: 20, rows: 4 } };
+
+    requireRender(cache.render(base, options));
+    const rendered = requireRender(
+      cache.render(next, {
+        ...options,
+        dirtyBaseRevision: "1",
+        dirtyNodeIds: ["2"],
+      }),
+    );
+
+    expect(rendered.frame.spans.map((span) => span.text).join("")).toContain("after");
+    expect(cache.deltaStats).toEqual({ accepted: 1, rejected: 0 });
   });
 
   it("invalidates retained geometry on structural and viewport changes", () => {

@@ -64,6 +64,8 @@ export function attemptDirtySceneAdmission(
   if (options.dirtyNodeIds === undefined) return { kind: "none" };
   const base = resolveDirtyDeltaBase(scene, options, state);
   if (base === null) return { kind: "rejected" };
+  const sourceNodeIndexById = base.context.sourceNodeIndexById;
+  if (sourceNodeIndexById === undefined) return { kind: "rejected" };
   const candidates = validateDirtyCandidates(scene, base);
   if (candidates === null) return { kind: "rejected" };
 
@@ -71,6 +73,7 @@ export function attemptDirtySceneAdmission(
     base.identity.normalized,
     scene,
     base.sourceNodes,
+    sourceNodeIndexById,
     candidates.nodes,
     candidates.values,
   );
@@ -124,8 +127,8 @@ function resolveDirtyDeltaBase(
     return null;
   }
   const sourceSnapshot = snapshotRenderOptions(options, sourceScene);
-  const layoutKey = sceneIdentityLayoutKey(identity, sourceSnapshot);
-  const context = state.reusableContexts.get(layoutKey);
+  const sourceLayoutKey = sceneIdentityLayoutKey(identity, sourceSnapshot);
+  const context = state.reusableContexts.get(sourceLayoutKey);
   const sourceNodes = context?.sourceNodes;
   if (
     context === undefined ||
@@ -142,6 +145,11 @@ function resolveDirtyDeltaBase(
     if (current === undefined || previous === undefined) return null;
     if (current !== previous && !dirtySet.has(previous.id)) return null;
   }
+  // The cache assigns the next identity immediately after this admission
+  // returns. Use that identity's key for the newly rendered context so the
+  // next delta can follow the same lineage without a full layout admission.
+  const nextIdentity = Object.freeze({ ...identity, id: state.nextIdentityId });
+  const layoutKey = sceneIdentityLayoutKey(nextIdentity, sourceSnapshot);
   return { context, dirtyNodeIds, identity, layoutKey, sourceNodes };
 }
 
@@ -154,6 +162,7 @@ function validateDirtyCandidates(
   const nodes = new Map<string, SceneNode>();
   const values = new Map<string, JsonValue>();
   const hashes = new Map<string, string>();
+  const actionIds = new Set<string>();
   for (const dirtyNodeId of base.dirtyNodeIds) {
     const index = indexes.get(dirtyNodeId);
     const current = index === undefined ? undefined : scene.nodes[index];
@@ -170,6 +179,10 @@ function validateDirtyCandidates(
     if (!validated.ok || sceneNodeId(validated.value) !== dirtyNodeId) return null;
     if (!sameNodeTopology(previous, current)) return null;
     if (!validCandidateReferences(current, previous, indexes, base.identity)) return null;
+    for (const binding of current.bindings) {
+      if (actionIds.has(binding.actionId)) return null;
+      actionIds.add(binding.actionId);
+    }
     nodes.set(dirtyNodeId, current);
     values.set(dirtyNodeId, validated.value);
     hashes.set(dirtyNodeId, sha256Text(serializeCanonicalJson(validated.value)));
@@ -185,6 +198,7 @@ function patchNormalizedScene(
   source: NormalizedScene,
   scene: SceneSnapshot,
   sourceNodes: readonly SceneNode[],
+  sourceNodeIndexById: ReadonlyMap<string, number>,
   candidateNodes: ReadonlyMap<string, SceneNode>,
   candidateValues: ReadonlyMap<string, JsonValue>,
 ): NormalizedScene | null {
@@ -194,8 +208,8 @@ function patchNormalizedScene(
   const nodes: JsonValue[] = [...sourceValueNodes];
   const replacedActionIds = new Set<string>();
   for (const [id, candidate] of candidateValues) {
-    const index = sourceNodes.findIndex((node) => node.id === id);
-    if (index < 0) return null;
+    const index = sourceNodeIndexById.get(id);
+    if (index === undefined) return null;
     nodes[index] = candidate;
     for (const binding of sourceNodes[index]?.bindings ?? [])
       replacedActionIds.add(binding.actionId);
