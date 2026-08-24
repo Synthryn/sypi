@@ -520,53 +520,56 @@ function renderShowcase(
 }
 
 function renderNavbar(columns: number): UIElement {
+  const paletteButton = Button({
+    id: "showcase.palette-button",
+    label: "open command palette",
+    commandId: "showcase.palette.open",
+    bindings: [
+      {
+        commandId: "showcase.palette.open",
+        title: "open command palette",
+        keyboardRoutes: [{ keys: ["Control+K", "P"] }],
+        pointerRoutes: [{ gesture: "activate", button: "primary" }],
+      },
+    ],
+    className: cx("bg-surface", "focus:bg-focus"),
+    children: Text({ text: "palette" }),
+  });
   return Navbar({
     label: "showcase navigation",
     className: cx("row", "gap-1", "p-1", "bg-raised"),
-    children: [
-      Text({ text: "SyTUI showcase", className: "fg-accent bold" }),
-      Text({ text: `${columns} columns`, className: "fg-muted" }),
-      Button({
-        id: "showcase.palette-button",
-        label: "open command palette",
-        commandId: "showcase.palette.open",
-        bindings: [
-          {
-            commandId: "showcase.palette.open",
-            title: "open command palette",
-            keyboardRoutes: [{ keys: ["Control+K", "P"] }],
-            pointerRoutes: [{ gesture: "activate", button: "primary" }],
-          },
-        ],
-        className: cx("bg-surface", "focus:bg-focus"),
-        children: Text({ text: "palette" }),
-      }),
-      Button({
-        id: "showcase.dialog-button",
-        label: "open confirmation dialog",
-        commandId: "showcase.dialog.open",
-        children: Text({ text: "dialog" }),
-      }),
-      Button({
-        id: "showcase.sample-dialog-button",
-        label: "open dialog sample",
-        commandId: "showcase.sample-dialog.open",
-        children: Text({ text: "sample" }),
-      }),
-      Button({
-        id: "showcase.sample-drawer-button",
-        label: "open drawer sample",
-        commandId: "showcase.sample-drawer.open",
-        children: Text({ text: "drawer" }),
-      }),
-      Button({
-        id: "showcase.toast-button",
-        label: "show toast",
-        commandId: "showcase.toast.open",
-        children: Text({ text: "toast" }),
-      }),
-    ],
+    children:
+      columns < 40
+        ? [Text({ text: "SyTUI", className: "fg-accent bold" }), paletteButton]
+        : [
+            Text({ text: "SyTUI showcase", className: "fg-accent bold" }),
+            Text({ text: `${columns} columns`, className: "fg-muted" }),
+            paletteButton,
+            navigationButton(
+              "showcase.dialog-button",
+              "open confirmation dialog",
+              "showcase.dialog.open",
+              "dialog",
+            ),
+            navigationButton(
+              "showcase.sample-dialog-button",
+              "open dialog sample",
+              "showcase.sample-dialog.open",
+              "sample",
+            ),
+            navigationButton(
+              "showcase.sample-drawer-button",
+              "open drawer sample",
+              "showcase.sample-drawer.open",
+              "drawer",
+            ),
+            navigationButton("showcase.toast-button", "show toast", "showcase.toast.open", "toast"),
+          ],
   });
+}
+
+function navigationButton(id: string, label: string, commandId: string, text: string): UIElement {
+  return Button({ id, label, commandId, children: Text({ text }) });
 }
 
 function renderSidebar(state: ShowcaseState, controllers: ShowcaseControllers): UIElement {
