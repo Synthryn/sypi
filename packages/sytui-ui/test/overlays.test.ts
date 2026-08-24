@@ -109,12 +109,35 @@ describe("@sytui/ui overlays and editing", () => {
           {
             commandId: "editor.focus",
             keyboardRoutes: [{ keys: ["Control+Enter"] }],
+            pointerRoutes: [
+              { gesture: "activate", button: "primary" },
+              { gesture: "drag", button: "primary" },
+            ],
           },
           { commandId: "editor.save", keyboardRoutes: [{ keys: ["Control+S"] }] },
           { commandId: "editor.cancel", keyboardRoutes: [{ keys: ["Escape"] }] },
         ],
       },
     });
+  });
+
+  it("advertises editor pointer editing without replacing a custom description", () => {
+    const editor = Editor({ label: "message", value: "draft" });
+    const custom = Editor({
+      label: "message",
+      value: "draft",
+      semantics: { description: "compose release notes" },
+    });
+
+    expect(editor).toMatchObject({
+      props: {
+        semantics: {
+          description:
+            "click to position caret; drag to select text; shift-click extends selection; double-click selects a word",
+        },
+      },
+    });
+    expect(custom.props.semantics).toMatchObject({ description: "compose release notes" });
   });
 
   it("uses Popover.anchorId for placement without overwriting generic relationships", () => {

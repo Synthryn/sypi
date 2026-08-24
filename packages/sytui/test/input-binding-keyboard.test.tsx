@@ -6,6 +6,7 @@ import {
   createInputInteractionArtifactSnapshot,
   type InputInteractionArtifactSnapshot,
   type InputKeyEvent,
+  type InputMouseEvent,
   type InputModifier,
 } from "@sytui/host-node";
 import { Fragment, renderElement, type UIActionContext, type UIElement } from "@sytui/jsx";
@@ -16,6 +17,8 @@ import {
   type SytuiInputBinding,
   type SytuiTextInputController,
 } from "../src/input-binding.ts";
+import type { SytuiInputPointerMetadata } from "../src/input-pointer.ts";
+import type { SytuiCommandInvocation } from "../src/public-types.ts";
 
 function artifactsFor(element: UIElement): InputInteractionArtifactSnapshot {
   const rendered = renderElement(element, {
@@ -30,6 +33,50 @@ function artifactsFor(element: UIElement): InputInteractionArtifactSnapshot {
 
 function key(value: string, modifiers: readonly InputModifier[] = []): InputKeyEvent {
   return { key: value, modifiers, routeGeneration: "1", type: "key" };
+}
+
+function mouse(
+  action: InputMouseEvent["action"],
+  column: number,
+  row = 0,
+  modifiers: readonly InputModifier[] = [],
+): InputMouseEvent {
+  return {
+    action,
+    button: "primary",
+    column,
+    delta: 0,
+    modifiers,
+    row,
+    routeGeneration: "1",
+    type: "mouse",
+  };
+}
+
+function requireMouseHandler(
+  options: ReturnType<typeof createActionInteractionOptions>,
+): NonNullable<NonNullable<typeof options>["onMouse"]> {
+  const handler = options?.onMouse;
+  if (handler === undefined) throw new Error("input pointer bridge was not installed");
+  return handler;
+}
+
+function pointerInvocation(
+  nodeId: bigint,
+  phase: SytuiInputPointerMetadata["phase"],
+  column: number,
+  modifiers: SytuiInputPointerMetadata["modifiers"] = [],
+): SytuiCommandInvocation & Readonly<{ readonly pointer: SytuiInputPointerMetadata }> {
+  return {
+    actionId: null,
+    arguments: {},
+    button: "primary",
+    commandId: "editor.focus",
+    gesture: phase === "move" ? "drag" : "activate",
+    inputRoute: "pointer",
+    pointer: { phase, column, row: 0, deltaRow: 0, modifiers },
+    targetId: nodeId,
+  };
 }
 
 function bridge(
@@ -133,6 +180,117 @@ function structuralPasteController(commandIds: string[]): SytuiTextInputControll
 }
 
 describe("public input keyboard bridge", () => {
+  it("maps primary clicks to grapheme-safe carets and drag selections", () => {
+    const controller = new TextInputController({
+      value: "A😀B",
+      viewport: { width: 20, height: 1 },
+    });
+    const artifacts = artifactsFor(
+      <input
+        id={20n}
+        semantics={{ name: "pointer input", role: "textbox" }}
+        style={{ interaction: { focusable: true } }}
+        value={controller.snapshot.value}
+      />,
+    );
+    const options = createActionInteractionOptions(
+      undefined,
+      undefined,
+      undefined,
+      [{ nodeId: 20n, controller }],
+      () => artifacts,
+      () => 20n,
+    );
+    const onMouse = requireMouseHandler(options);
+
+    expect(onMouse(mouse("press", 0))).toBe(true);
+    expect(onMouse(mouse("move", 4))).toBe(true);
+    expect(onMouse(mouse("release", 4))).toBe(true);
+    expect(controller.snapshot).toMatchObject({
+      cursor: "A😀B".length,
+      selectionStart: 0,
+      selectionEnd: "A😀B".length,
+      selectedText: "A😀B",
+    });
+
+    expect(onMouse(mouse("press", 2))).toBe(true);
+    expect(onMouse(mouse("release", 2))).toBe(true);
+    expect(controller.snapshot.cursor).toBe("A😀".length);
+    expect(controller.snapshot.selectionStart).toBe("A😀".length);
+    expect(controller.snapshot.selectionEnd).toBe("A😀".length);
+
+    expect(onMouse(mouse("press", 0))).toBe(true);
+    expect(onMouse(mouse("move", 999))).toBe(true);
+    expect(onMouse(mouse("release", 999))).toBe(true);
+    expect(controller.snapshot.selectedText).toBe("A😀B");
+  });
+
+  it("supports shift-click extension and deterministic double-click word selection", () => {
+    const controller = new TextInputController({
+      value: "hello world",
+      viewport: { width: 20, height: 1 },
+    });
+    const artifacts = artifactsFor(
+      <input
+        id={21n}
+        semantics={{ name: "word pointer input", role: "textbox" }}
+        style={{ interaction: { focusable: true } }}
+        value={controller.snapshot.value}
+      />,
+    );
+    const options = createActionInteractionOptions(
+      undefined,
+      undefined,
+      undefined,
+      [{ nodeId: 21n, controller }],
+      () => artifacts,
+      () => 21n,
+    );
+    const onMouse = requireMouseHandler(options);
+
+    expect(onMouse(mouse("press", 0))).toBe(true);
+    expect(onMouse(mouse("release", 0))).toBe(true);
+    expect(onMouse(mouse("press", 5, 0, ["shift"]))).toBe(true);
+    expect(onMouse(mouse("release", 5, 0, ["shift"]))).toBe(true);
+    expect(controller.snapshot.selectedText).toBe("hello");
+
+    expect(onMouse(mouse("press", 1))).toBe(true);
+    expect(onMouse(mouse("release", 1))).toBe(true);
+    expect(onMouse(mouse("press", 1))).toBe(true);
+    expect(onMouse(mouse("release", 1))).toBe(true);
+    expect(controller.snapshot.selectedText).toBe("hello");
+  });
+
+  it("handles pointer command metadata without treating selection as submit", async () => {
+    const controller = new TextInputController({
+      value: "draft text",
+      viewport: { width: 20, height: 1 },
+    });
+    const artifacts = artifactsFor(
+      <input
+        id={22n}
+        semantics={{ name: "command pointer input", role: "textbox" }}
+        style={{ interaction: { focusable: true } }}
+        value={controller.snapshot.value}
+      />,
+    );
+    const options = createActionInteractionOptions(
+      undefined,
+      undefined,
+      undefined,
+      [{ nodeId: 22n, controller }],
+      () => artifacts,
+      () => 22n,
+    );
+    const onCommand = requireActionCommandHandler(options);
+
+    await expect(onCommand(pointerInvocation(22n, "release", 0))).resolves.toBeUndefined();
+    await expect(onCommand(pointerInvocation(22n, "move", 0))).resolves.toBeUndefined();
+    await expect(onCommand(pointerInvocation(22n, "move", 5))).resolves.toBeUndefined();
+    await expect(onCommand(pointerInvocation(22n, "release", 5))).resolves.toBeUndefined();
+    expect(controller.snapshot.selectedText).toBe("draft");
+  });
+
   it("uses the structural input.paste command for sync and async paste routes", async () => {
     const commandIds: string[] = [];
     const controller = structuralPasteController(commandIds);

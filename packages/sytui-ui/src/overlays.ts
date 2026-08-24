@@ -22,6 +22,9 @@ import { cleanProps, dismissBindings, editorBindings } from "./component-utils.t
 import type { CatalogueComponent, EditorProps, PopoverProps } from "./component-types.ts";
 import { boundedColumns, responsiveMode } from "./catalogue/shell-policy.ts";
 
+const EDITOR_POINTER_DESCRIPTION =
+  "click to position caret; drag to select text; shift-click extends selection; double-click selects a word";
+
 /** An opt-in popover overlay with a stable dialog/menu semantic surface. */
 export const Popover: CatalogueComponent<PopoverProps> = (props: PopoverProps): UIElement => {
   const {
@@ -196,7 +199,16 @@ export const Editor: CatalogueComponent<EditorProps> = (props: EditorProps): UIE
         { disabled, focusable: true },
       ),
       semantics: withRole(
-        withValue(withDisabled(rest.semantics, disabled), controllerValue ?? value),
+        withValue(
+          withDisabled(
+            {
+              ...rest.semantics,
+              description: rest.semantics?.description ?? EDITOR_POINTER_DESCRIPTION,
+            },
+            disabled,
+          ),
+          controllerValue ?? value,
+        ),
         "textbox",
         label,
       ),
@@ -334,6 +346,10 @@ function multilineEditorBindings(
         ? Object.freeze({
             ...binding,
             keyboardRoutes: Object.freeze([{ keys: Object.freeze(["Control+Enter"]) }]),
+            pointerRoutes: Object.freeze([
+              ...(binding.pointerRoutes ?? []),
+              Object.freeze({ gesture: "drag" as const, button: "primary" as const }),
+            ]),
           })
         : binding,
     ),

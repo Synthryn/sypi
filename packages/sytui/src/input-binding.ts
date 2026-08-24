@@ -2,12 +2,21 @@ import { SytuiAppError } from "./errors.ts";
 import type {
   SytuiCommandInvocation,
   SytuiInputKeyEvent,
+  SytuiInputMouseEvent,
   SytuiInputPasteEvent,
   SytuiInputResizeEvent,
   SytuiInputTextEvent,
   UIActionContext,
   UIActionHandler,
 } from "./public-types.ts";
+import {
+  handleInputPointer,
+  pointerBindingForEvent,
+  pointerEventForInvocation,
+  type PointerSelectionState,
+  type SytuiInputHitRegion,
+  type SytuiInputPointerMetadata,
+} from "./input-pointer.ts";
 
 const MAX_SCENE_NODE_ID = 18_446_744_073_709_551_615n;
 
@@ -73,8 +82,20 @@ export interface SytuiInputClipboard {
 
 /** Structural controller contract that keeps the concrete controller package private. */
 export interface SytuiTextInputController {
-  readonly snapshot: Readonly<{ readonly focused: boolean }>;
+  readonly snapshot: Readonly<{
+    readonly focused: boolean;
+    readonly value?: string;
+    readonly cursor?: number;
+    readonly viewport?: Readonly<{
+      readonly topLine: number;
+      readonly leftColumn: number;
+      readonly width: number;
+      readonly height: number;
+    }>;
+  }>;
   dispatch(input: SytuiControllerInput): SytuiControllerDispatchResult;
+  /** Optional grapheme-safe selection setter used by pointer editing. */
+  readonly setSelection?: (start: number, end: number) => SytuiControllerDispatchResult;
   readonly copy?: () => SytuiControllerCopyResult;
   readonly cut?: (writer: SytuiInputClipboardWriter) => SytuiControllerDispatchResult;
 }
@@ -97,8 +118,12 @@ interface SytuiInputInteractionArtifactSnapshot {
   readonly accessibility: Readonly<{
     readonly nodes: readonly SytuiInputAccessibilityNode[];
   }>;
+  readonly hitRegions?: readonly SytuiInputHitRegion[];
   readonly commandTargets?: readonly SytuiInputCommandTarget[];
 }
+
+type SytuiCommandInvocationWithPointer = SytuiCommandInvocation &
+  Readonly<{ readonly pointer?: SytuiInputPointerMetadata }>;
 
 /** Callback contracts accepted by the internal host adapter. */
 interface SytuiInputInteractionOptions {
@@ -106,6 +131,8 @@ interface SytuiInputInteractionOptions {
   readonly onCommandAsync?: (invocation: SytuiCommandInvocation) => undefined | Promise<void>;
   readonly onKey?: (event: SytuiInputKeyEvent) => boolean | void;
   readonly onKeyAsync?: (event: SytuiInputKeyEvent) => boolean | void | Promise<boolean | void>;
+  readonly onMouse?: (event: SytuiInputMouseEvent) => boolean | void;
+  readonly onMouseAsync?: (event: SytuiInputMouseEvent) => boolean | void | Promise<boolean | void>;
   readonly onPaste?: (event: SytuiInputPasteEvent) => boolean | void;
   readonly onPasteAsync?: (event: SytuiInputPasteEvent) => boolean | void | Promise<boolean | void>;
   readonly onResize?: (event: SytuiInputResizeEvent) => void;
@@ -150,6 +177,7 @@ export function createActionInteractionOptions(
   const options: MutablePartial<SytuiInputInteractionOptions> = {
     ...existing,
   };
+  const pointerSelections = new WeakMap<SytuiTextInputController, PointerSelectionState>();
   if (actions !== undefined || hasInputBindings || resolvedActionPolicy !== "allow-unmanaged") {
     options.onCommandAsync = async (invocation) => {
       const artifacts = getArtifacts();
@@ -159,11 +187,21 @@ export function createActionInteractionOptions(
         actions === undefined
           ? undefined
           : (actions[context.commandId] ?? actions[invocation.commandId]);
+      const pointer = (invocation as SytuiCommandInvocationWithPointer).pointer;
       const binding =
-        context.commandId === "input.focus"
+        pointer !== undefined
           ? inputBindingForNode(bindings, context.nodeId)
-          : undefined;
-      const canFocusBinding = binding !== undefined && isTextInputTarget(artifacts, context.nodeId);
+          : context.commandId === "input.focus"
+            ? inputBindingForNode(bindings, context.nodeId)
+            : undefined;
+      const canFocusBinding =
+        pointer === undefined &&
+        binding !== undefined &&
+        isTextInputTarget(artifacts, context.nodeId);
+      const pointerHandled =
+        binding === undefined
+          ? false
+          : handlePointerInvocation(binding, invocation, artifacts, pointerSelections);
       if (existing?.onCommandAsync !== undefined) {
         await existing.onCommandAsync(invocation);
       } else {
@@ -177,7 +215,7 @@ export function createActionInteractionOptions(
           kind: "command",
           commandId: "input.focus",
         });
-      } else if (resolvedActionPolicy === "strict") {
+      } else if (resolvedActionPolicy === "strict" && !pointerHandled) {
         throw missingActionHandler(context);
       }
     };
@@ -189,6 +227,7 @@ export function createActionInteractionOptions(
       getInputBindings,
       getArtifacts,
       getFocusedNodeId,
+      pointerSelections,
     );
   }
   return options;
@@ -200,6 +239,7 @@ function addInputBindingInteractionOptions(
   getInputBindings: () => readonly SytuiInputBinding[],
   getArtifacts: () => SytuiInputInteractionArtifactSnapshot | null,
   getFocusedNodeId: () => bigint | null,
+  pointerSelections: WeakMap<SytuiTextInputController, PointerSelectionState>,
 ): void {
   const keyBindings = new WeakMap<SytuiInputKeyEvent, SytuiInputBinding>();
   options.onKey = (event) => {
@@ -242,6 +282,7 @@ function addInputBindingInteractionOptions(
         }))
     );
   };
+  installPointerInteraction(options, existing, getInputBindings, getArtifacts, pointerSelections);
   if (existing?.onTextAsync !== undefined) {
     options.onTextAsync = async (event) => {
       const binding =
@@ -291,6 +332,43 @@ function addInputBindingInteractionOptions(
         : false;
     };
   }
+}
+
+function installPointerInteraction(
+  options: MutablePartial<SytuiInputInteractionOptions>,
+  existing: SytuiInputInteractionOptions | undefined,
+  getInputBindings: () => readonly SytuiInputBinding[],
+  getArtifacts: () => SytuiInputInteractionArtifactSnapshot | null,
+  pointerSelections: WeakMap<SytuiTextInputController, PointerSelectionState>,
+): void {
+  options.onMouse = (event) => {
+    if (existing?.onMouse?.(event) === true) return true;
+    const artifacts = getArtifacts();
+    const binding = pointerBindingForEvent(getInputBindings(), artifacts, event, pointerSelections);
+    return binding === undefined
+      ? false
+      : handleInputPointer(binding, event, artifacts, pointerSelections);
+  };
+  if (existing?.onMouseAsync === undefined) return;
+  options.onMouseAsync = async (event) => {
+    if ((await existing.onMouseAsync?.(event)) === true) return true;
+    const artifacts = getArtifacts();
+    const binding = pointerBindingForEvent(getInputBindings(), artifacts, event, pointerSelections);
+    return binding === undefined
+      ? false
+      : handleInputPointer(binding, event, artifacts, pointerSelections);
+  };
+}
+
+function handlePointerInvocation(
+  binding: SytuiInputBinding,
+  invocation: SytuiCommandInvocation,
+  artifacts: SytuiInputInteractionArtifactSnapshot | null,
+  states: WeakMap<SytuiTextInputController, PointerSelectionState>,
+): boolean {
+  const pointer = (invocation as SytuiCommandInvocationWithPointer).pointer;
+  const event = pointerEventForInvocation(pointer, invocation.button);
+  return event === undefined ? false : handleInputPointer(binding, event, artifacts, states);
 }
 
 function keyboardControllerInput(
