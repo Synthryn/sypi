@@ -170,6 +170,10 @@ function createDeferredInteractionDispatch<Value>(): DeferredInteractionDispatch
   if (resolveOperation === undefined || rejectOperation === undefined) {
     throw new Error("interaction dispatch deferred operation was not initialized");
   }
+  // The queue owns cancellation admission. Mark its internal rejection as
+  // observed before returning so a close racing the caller's await cannot
+  // surface an unhandled rejection while preserving the caller's promise.
+  void promise.then(undefined, () => undefined);
   return Object.freeze({ promise, resolve: resolveOperation, reject: rejectOperation });
 }
 
@@ -469,8 +473,11 @@ export function createSytuiInteractionSurface(
         return SYNCHRONOUS_DISPATCH_BUSY_RESULT;
       }
       try {
+        // Dispatch first so a terminating signal can return its typed receipt
+        // before the interrupt closer tears down the host lifecycle.
+        const result = host.dispatch(event);
         notifyInterrupt([event]);
-        return host.dispatch(event);
+        return result;
       } finally {
         enqueue.endSynchronous();
       }
