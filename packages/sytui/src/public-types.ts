@@ -318,6 +318,8 @@ export interface StyleEnvironment {
 export type SytuiInputModifier = "shift" | "alt" | "ctrl" | "meta";
 export type SytuiInputKeyEventType = "press" | "repeat" | "release";
 export type SytuiInputStringKind = "osc" | "dcs" | "apc";
+/** Native IME phases carried without guessing terminal key sequences. */
+export type SytuiInputCompositionPhase = "start" | "update" | "end" | "cancel";
 export type SytuiInputSignal =
   | "interrupt"
   | "terminate"
@@ -348,10 +350,16 @@ export interface SytuiInputKeyEvent extends SytuiInputEventBase {
 export interface SytuiInputTextEvent extends SytuiInputEventBase {
   readonly type: "text";
   readonly text: string;
-  /** Marks a native IME commit rather than ordinary associated text. */
-  readonly composition?: "end";
-  /** UTF-16 caret offset within the committed composition, when supplied. */
+  /** Marks native IME text rather than ordinary associated text. */
+  readonly composition?: SytuiInputCompositionPhase;
+  /** Preedit text, when the host supplies explicit composition metadata. */
+  readonly preedit?: string;
+  /** UTF-16 caret offset within the preedit, when supplied. */
   readonly compositionCursor?: number;
+  /** UTF-16 selected-range start within the preedit, when supplied. */
+  readonly selectionStart?: number;
+  /** UTF-16 selected-range end within the preedit, when supplied. */
+  readonly selectionEnd?: number;
   readonly sourceKeyEvent?: SytuiInputKeyEvent;
 }
 export interface SytuiInputPasteEvent extends SytuiInputEventBase {

@@ -12,6 +12,7 @@ import type {
 import { adaptPublicFailure } from "./error-boundary.ts";
 import { sanitizeSytuiReceiptText, SytuiAppError } from "./errors.ts";
 import { pointerAxis } from "./pointer-metadata.ts";
+import { adaptInputTextCompositionFields } from "./receipt-composition-boundary.ts";
 import { adaptInputMouseEvent } from "./receipt-pointer-boundary.ts";
 
 const MAX_PUBLIC_RECEIPT_ITEMS = 65_536;
@@ -514,19 +515,14 @@ function adaptInputTextEvent(
   event: Record<string, unknown>,
   routeGeneration: string,
 ): PublicInputEvent {
-  const composition = optionalField(event, "composition");
-  const compositionCursor = optionalField(event, "compositionCursor");
   const sourceKeyEvent = optionalField(event, "sourceKeyEvent");
+  const text = requiredString(requiredField(event, "text"), "text event text");
+  const composition = adaptInputTextCompositionFields(event, text);
   return Object.freeze({
     routeGeneration,
     type: "text" as const,
-    text: requiredString(requiredField(event, "text"), "text event text"),
-    ...(composition === undefined
-      ? {}
-      : { composition: requiredEnum(composition, ["end"] as const, "composition") }),
-    ...(compositionCursor === undefined
-      ? {}
-      : { compositionCursor: nonNegativeInteger(compositionCursor, "composition cursor") }),
+    text,
+    ...composition,
     ...(sourceKeyEvent === undefined ? {} : { sourceKeyEvent: adaptInputKeyEvent(sourceKeyEvent) }),
   });
 }

@@ -18,6 +18,7 @@ import {
   documentInputBoundary,
   documentInputLineBoundary,
   documentInputValidateCompositionCursor,
+  documentInputValidateCompositionSelection,
   documentInputValidateOffset,
   documentInputWordBoundary,
   moveDocumentInput,
@@ -90,6 +91,8 @@ export class DocumentEditorInputController {
     end: number;
     text: string;
     cursor: number;
+    selectionStart: number;
+    selectionEnd: number;
     revision: bigint;
   } | null = null;
   #compositionInvalidated = false;
@@ -351,6 +354,10 @@ export class DocumentEditorInputController {
     }
     if (command.kind === "focus" || command.kind === "blur") {
       const activated = command.kind === "focus";
+      if (!activated && this.#composition !== null) {
+        this.#composition = null;
+        this.#compositionInvalidated = false;
+      }
       this.#focused = activated;
       const next = this.commitInteraction();
       return next.ok ? success({ activated, snapshot: next.value }) : next;
@@ -424,12 +431,20 @@ export class DocumentEditorInputController {
       "editor-input.composition-start",
     );
     if (!cursor.ok) return cursor;
+    const selection = documentInputValidateCompositionSelection(
+      command.compositionSelectionStart ?? cursor.value,
+      command.compositionSelectionEnd ?? cursor.value,
+      text,
+      "editor-input.composition-start",
+    );
+    if (!selection.ok) return selection;
     this.#compositionInvalidated = false;
     this.#composition = {
       start: Math.min(this.#anchor, this.#cursor),
       end: Math.max(this.#anchor, this.#cursor),
       text,
       cursor: cursor.value,
+      ...selection.value,
       revision: this.#editor.snapshot.revision,
     };
     return this.commitInteraction();
@@ -444,6 +459,13 @@ export class DocumentEditorInputController {
       "editor-input.composition-update",
     );
     if (!cursor.ok) return cursor;
+    const selection = documentInputValidateCompositionSelection(
+      command.compositionSelectionStart ?? cursor.value,
+      command.compositionSelectionEnd ?? cursor.value,
+      command.text,
+      "editor-input.composition-update",
+    );
+    if (!selection.ok) return selection;
     if (this.#composition === null) {
       this.#compositionInvalidated = false;
       this.#composition = {
@@ -451,12 +473,18 @@ export class DocumentEditorInputController {
         end: Math.max(this.#anchor, this.#cursor),
         text: command.text,
         cursor: cursor.value,
+        ...selection.value,
         revision: this.#editor.snapshot.revision,
       };
     } else {
       const revision = this.requireCompositionRevision("editor-input.composition-update");
       if (!revision.ok) return revision;
-      this.#composition = { ...this.#composition, text: command.text, cursor: cursor.value };
+      this.#composition = {
+        ...this.#composition,
+        text: command.text,
+        cursor: cursor.value,
+        ...selection.value,
+      };
     }
     return this.commitInteraction();
   }
@@ -488,6 +516,13 @@ export class DocumentEditorInputController {
       "editor-input.composition-end",
     );
     if (!validCursor.ok) return validCursor;
+    const validSelection = documentInputValidateCompositionSelection(
+      command.compositionSelectionStart ?? validCursor.value,
+      command.compositionSelectionEnd ?? validCursor.value,
+      text,
+      "editor-input.composition-end",
+    );
+    if (!validSelection.ok) return validSelection;
     if (this.#composition !== null) {
       this.#anchor = this.#composition.start;
       this.#cursor = this.#composition.end;
@@ -757,6 +792,8 @@ export class DocumentEditorInputController {
               end: Math.max(this.#composition.start, this.#composition.end),
               text: this.#composition.text,
               cursor: this.#composition.cursor,
+              selectionStart: this.#composition.selectionStart,
+              selectionEnd: this.#composition.selectionEnd,
             }),
     });
   }

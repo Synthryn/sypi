@@ -203,6 +203,37 @@ describe("SyTUI terminal session", () => {
     await harness.session.close();
   });
 
+  it("forwards bounded native IME phases through the configured parser", async () => {
+    const harness = createSession();
+    await harness.session.open();
+
+    expect(
+      harness.session.compositionStart(
+        "かな",
+        { cursor: 2, selectionStart: 1, selectionEnd: 2 },
+        1,
+      ),
+    ).toMatchObject([
+      {
+        type: "text",
+        text: "かな",
+        composition: "start",
+        preedit: "かな",
+        compositionCursor: 2,
+        selectionStart: 1,
+        selectionEnd: 2,
+      },
+    ]);
+    expect(harness.session.compositionUpdate("漢字", 2, 2)).toMatchObject([
+      { type: "text", text: "漢字", composition: "update", compositionCursor: 2 },
+    ]);
+    expect(harness.session.compositionCancel(3)).toMatchObject([
+      { type: "text", text: "", composition: "cancel", compositionCursor: 0 },
+    ]);
+
+    await harness.session.close();
+  });
+
   it("does not publish a rejected route transition", async () => {
     const harness = createSession();
     await harness.session.open();

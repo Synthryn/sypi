@@ -20,6 +20,7 @@ import type {
   InputParserEvent,
   InputPasteEvent,
   InputResizeEvent,
+  InputSignalEvent,
   InputTextEvent,
 } from "./index.ts";
 import {
@@ -34,13 +35,7 @@ import {
   type InputInteractionArtifactSnapshot,
   type InputInteractionArtifacts,
 } from "./interaction-artifacts.ts";
-import {
-  handlerError,
-  invokeCommandAsync,
-  invokeCommandSync,
-  invokeInputAsync,
-  invokeInputSync,
-} from "./interaction-handlers.ts";
+import { invokeInputAsync, invokeInputSync } from "./interaction-handlers.ts";
 import {
   InputInteractionPublicationLeaseManager,
   type InputInteractionPublicationLease,
@@ -51,7 +46,6 @@ import {
   failClosed,
   type InputInteractionRegistries,
 } from "./interaction-publication.ts";
-import { isFocusedTextInput } from "./interaction-event-normalization.ts";
 import { type ActivePointerState } from "./interaction-pointer-state.ts";
 import {
   dispatchMouseEvent,
@@ -61,18 +55,25 @@ import {
   type MouseDispatchOptions,
 } from "./interaction-mouse.ts";
 import {
-  dispatchKeyText,
-  dispatchKeyTextAsync,
-  dispatchKeyboardEvent,
-  dispatchTextEvent,
-  dispatchTextEventAsync,
   dispatchPaste as dispatchPasteInput,
   dispatchPasteAsync as dispatchPasteInputAsync,
-  isKeyRelease,
-  keyTextReceipt,
   pasteReceipt,
 } from "./interaction-keyboard.ts";
 import { createInteractionReceipt, failure, success } from "./interaction-dispatch-support.ts";
+import {
+  dispatchInteractionFocus,
+  dispatchInteractionFocusAsync,
+  dispatchInteractionKey,
+  dispatchInteractionKeyAsync,
+  dispatchInteractionResize,
+  dispatchInteractionSignal,
+  dispatchInteractionSignalAsync,
+  dispatchInteractionText,
+  dispatchInteractionTextAsync,
+  synchronizeInteractionRoute,
+  synchronizeInteractionRouteAsync,
+  type LifecycleContext,
+} from "./interaction-lifecycle.ts";
 import {
   authorizedWheel,
   createWheelBurst,
@@ -124,6 +125,17 @@ export type InputInteractionAsyncTextHandler = (
   event: InputTextEvent,
 ) => InputInteractionHandlerResult | Promise<InputInteractionHandlerResult>;
 
+export type InputInteractionCompositionHandler = (
+  event: InputTextEvent,
+) => InputInteractionHandlerResult;
+
+export type InputInteractionAsyncCompositionHandler = (
+  event: InputTextEvent,
+) => InputInteractionHandlerResult | Promise<InputInteractionHandlerResult>;
+
+export type InputInteractionSignalHandler = (event: InputSignalEvent) => void;
+export type InputInteractionAsyncSignalHandler = (event: InputSignalEvent) => void | Promise<void>;
+
 export type InputInteractionMouseHandler = (
   event: InputMouseEvent,
 ) => InputInteractionHandlerResult;
@@ -155,6 +167,12 @@ export interface InputInteractionHostOptions {
   readonly onPaste?: InputInteractionPasteHandler;
   readonly onPasteAsync?: InputInteractionAsyncPasteHandler;
   readonly onResize?: (event: InputResizeEvent) => void;
+  readonly onComposition?: InputInteractionCompositionHandler;
+  readonly onCompositionAsync?: InputInteractionAsyncCompositionHandler;
+  readonly onFocus?: (event: InputFocusEvent) => void;
+  readonly onFocusAsync?: (event: InputFocusEvent) => void | Promise<void>;
+  readonly onSignal?: (event: InputSignalEvent) => void;
+  readonly onSignalAsync?: (event: InputSignalEvent) => void | Promise<void>;
   readonly onText?: InputInteractionTextHandler;
   readonly onTextAsync?: InputInteractionAsyncTextHandler;
   readonly compositeKeyRouterOptions?: Pick<CompositeKeyRouterOptions, "now" | "timeoutMs">;
@@ -193,6 +211,12 @@ export class InputInteractionHost {
   readonly #onPaste: InputInteractionPasteHandler | undefined;
   readonly #onPasteAsync: InputInteractionAsyncPasteHandler | undefined;
   readonly #onResize: ((event: InputResizeEvent) => void) | undefined;
+  readonly #onComposition: InputInteractionCompositionHandler | undefined;
+  readonly #onCompositionAsync: InputInteractionAsyncCompositionHandler | undefined;
+  readonly #onFocus: ((event: InputFocusEvent) => void) | undefined;
+  readonly #onFocusAsync: ((event: InputFocusEvent) => void | Promise<void>) | undefined;
+  readonly #onSignal: ((event: InputSignalEvent) => void) | undefined;
+  readonly #onSignalAsync: ((event: InputSignalEvent) => void | Promise<void>) | undefined;
   readonly #onText: InputInteractionTextHandler | undefined;
   readonly #onTextAsync: InputInteractionAsyncTextHandler | undefined;
   readonly #pointer: PointerRouter;
@@ -205,6 +229,7 @@ export class InputInteractionHost {
   #viewport: InputInteractionViewport | null = null;
   #routeGeneration: string | null = null;
   #activePointer: ActivePointerState | null = null;
+  #compositionActive = false;
   #lastPointerMetadata: PointerEventMetadata | null = null;
   #pendingPointerCancellation: Promise<InteractionResult<PointerOutcome>> | null = null;
   readonly #receipt = createInteractionReceipt(() => ({
@@ -218,6 +243,46 @@ export class InputInteractionHost {
       dispatcher: this.#dispatcher,
       focus: this.#focus,
       hitTester: this.#hitTester,
+    };
+  }
+
+  private lifecycleContext(): LifecycleContext {
+    return {
+      keyboard: this.#keyboard,
+      focus: this.#focus,
+      artifactSnapshot: this.#artifactSnapshot,
+      onCommand: this.#onCommand,
+      onCommandAsync: this.#onCommandAsync,
+      onKey: this.#onKey,
+      onKeyAsync: this.#onKeyAsync,
+      onComposition: this.#onComposition,
+      onCompositionAsync: this.#onCompositionAsync,
+      onFocus: this.#onFocus,
+      onFocusAsync: this.#onFocusAsync,
+      onSignal: this.#onSignal,
+      onSignalAsync: this.#onSignalAsync,
+      onResize: this.#onResize,
+      onText: this.#onText,
+      onTextAsync: this.#onTextAsync,
+      cancelPointer: () => this.cancelPointer(),
+      cancelPointerAsync: () => this.cancelPointerAsync(),
+      dispatchKey: (event) => this.dispatchKey(event),
+      dispatchKeyAsync: (event) => this.dispatchKeyAsync(event),
+      receipt: this.#receipt,
+      setTerminalFocused: (focused) => {
+        this.#terminalFocused = focused;
+      },
+      setViewport: (viewport) => {
+        this.#viewport = viewport;
+      },
+      compositionActive: this.#compositionActive,
+      setCompositionActive: (active) => {
+        this.#compositionActive = active;
+      },
+      routeGeneration: this.#routeGeneration,
+      setRouteGeneration: (generation) => {
+        this.#routeGeneration = generation;
+      },
     };
   }
 
@@ -240,6 +305,12 @@ export class InputInteractionHost {
     this.#onPaste = options.onPaste;
     this.#onPasteAsync = options.onPasteAsync;
     this.#onResize = options.onResize;
+    this.#onComposition = options.onComposition;
+    this.#onCompositionAsync = options.onCompositionAsync;
+    this.#onFocus = options.onFocus;
+    this.#onFocusAsync = options.onFocusAsync;
+    this.#onSignal = options.onSignal;
+    this.#onSignalAsync = options.onSignalAsync;
     this.#onText = options.onText;
     this.#onTextAsync = options.onTextAsync;
     this.#pointer = new PointerRouter(options.hitTester, options.dispatcher, {
@@ -396,7 +467,7 @@ export class InputInteractionHost {
           const cancelled = this.cancelPointer();
           if (!cancelled.ok) return failure(cancelled.error);
         }
-        return this.#receipt(event, "ignored", false, null, null, null);
+        return this.dispatchSignal(event);
     }
   }
 
@@ -432,7 +503,7 @@ export class InputInteractionHost {
           const cancelled = await this.cancelPointerAsync();
           if (!cancelled.ok) return failure(cancelled.error);
         }
-        return this.#receipt(event, "ignored", false, null, null, null);
+        return this.dispatchSignalAsync(event);
     }
   }
 
@@ -516,26 +587,11 @@ export class InputInteractionHost {
   }
 
   private synchronizeRoute(routeGeneration: string): InteractionResult<boolean> {
-    const previous = this.#routeGeneration;
-    this.#routeGeneration = routeGeneration;
-    if (previous === null || previous === routeGeneration) return success(true);
-    const cancelled = dispatchPointerCancellation(
-      this.mouseDispatchOptions(),
-      this.#lastPointerMetadata,
-    );
-    if (!cancelled.ok) return cancelled;
-    return success(true);
+    return synchronizeInteractionRoute(this.lifecycleContext(), routeGeneration);
   }
 
-  private async synchronizeRouteAsync(
-    routeGeneration: string,
-  ): Promise<InteractionResult<boolean>> {
-    const previous = this.#routeGeneration;
-    this.#routeGeneration = routeGeneration;
-    if (previous === null || previous === routeGeneration) return success(true);
-    const cancelled = await this.cancelPointerAsync();
-    if (!cancelled.ok) return failure(cancelled.error);
-    return success(true);
+  private synchronizeRouteAsync(routeGeneration: string): Promise<InteractionResult<boolean>> {
+    return synchronizeInteractionRouteAsync(this.lifecycleContext(), routeGeneration);
   }
 
   replaceArtifacts(
@@ -572,141 +628,13 @@ export class InputInteractionHost {
   }
 
   private dispatchKey(event: InputKeyEvent): InteractionResult<InputInteractionReceipt> {
-    if (isKeyRelease(event)) return this.#receipt(event, "ignored", false, null, null, null);
-    const outcome = dispatchKeyboardEvent(this.#keyboard, this.#focus, event);
-    if (!outcome.ok) return failure(outcome.error);
-    if (outcome.value.command !== null) {
-      const handler = invokeCommandSync(
-        this.#onCommand,
-        outcome.value.command,
-        this.#onCommandAsync !== undefined,
-      );
-      if (!handler.ok) return handler;
-    } else {
-      if (event.key === "escape" && event.modifiers.length === 0) {
-        const escaped = this.#focus.handleEscape();
-        if (!escaped.ok) return failure(escaped.error);
-        if (escaped.value.handled) {
-          return this.#receipt(
-            event,
-            "keyboard",
-            true,
-            outcome.value.targetId,
-            null,
-            outcome.value,
-          );
-        }
-      }
-      if (event.modifiers.length === 0 && (event.key === "tab" || event.key === "previous")) {
-        const moved = this.#focus.move(event.key === "tab" ? "next" : "previous");
-        if (!moved.ok) return failure(moved.error);
-        if (moved.value !== null) {
-          return this.#receipt(event, "keyboard", true, moved.value, null, outcome.value);
-        }
-      }
-      const focusedNodeId = this.#focus.state.focusedNodeId;
-      const focusedTextInput = isFocusedTextInput(this.#artifactSnapshot, focusedNodeId);
-      const handler = invokeInputSync("key", this.#onKey, event, this.#onKeyAsync !== undefined);
-      if (!handler.ok) return handler;
-      if (handler.value) {
-        return this.#receipt(event, "keyboard", true, outcome.value.targetId, null, outcome.value);
-      }
-      const text = dispatchKeyText(
-        event,
-        focusedTextInput,
-        this.#onText,
-        this.#onTextAsync !== undefined,
-      );
-      if (text !== null) {
-        if (!text.ok) return text;
-        return keyTextReceipt(event, outcome.value, text.value, focusedNodeId, this.#receipt);
-      }
-      return this.#receipt(
-        event,
-        "keyboard",
-        outcome.value.handled,
-        outcome.value.targetId,
-        null,
-        outcome.value,
-      );
-    }
-    return this.#receipt(
-      event,
-      "keyboard",
-      outcome.value.handled,
-      outcome.value.targetId,
-      outcome.value.command,
-      outcome.value,
-    );
+    return dispatchInteractionKey(this.lifecycleContext(), event);
   }
 
-  private async dispatchKeyAsync(
+  private dispatchKeyAsync(
     event: InputKeyEvent,
   ): Promise<InteractionResult<InputInteractionReceipt>> {
-    if (isKeyRelease(event)) return this.#receipt(event, "ignored", false, null, null, null);
-    const outcome = dispatchKeyboardEvent(this.#keyboard, this.#focus, event);
-    if (!outcome.ok) return failure(outcome.error);
-    if (outcome.value.command !== null) {
-      const handler = await invokeCommandAsync(
-        this.#onCommandAsync ?? this.#onCommand,
-        outcome.value.command,
-      );
-      if (!handler.ok) return handler;
-    } else {
-      if (event.key === "escape" && event.modifiers.length === 0) {
-        const escaped = this.#focus.handleEscape();
-        if (!escaped.ok) return failure(escaped.error);
-        if (escaped.value.handled) {
-          return this.#receipt(
-            event,
-            "keyboard",
-            true,
-            outcome.value.targetId,
-            null,
-            outcome.value,
-          );
-        }
-      }
-      if (event.modifiers.length === 0 && (event.key === "tab" || event.key === "previous")) {
-        const moved = this.#focus.move(event.key === "tab" ? "next" : "previous");
-        if (!moved.ok) return failure(moved.error);
-        if (moved.value !== null) {
-          return this.#receipt(event, "keyboard", true, moved.value, null, outcome.value);
-        }
-      }
-      const focusedNodeId = this.#focus.state.focusedNodeId;
-      const focusedTextInput = isFocusedTextInput(this.#artifactSnapshot, focusedNodeId);
-      const handler = await invokeInputAsync("key", this.#onKeyAsync ?? this.#onKey, event);
-      if (!handler.ok) return handler;
-      if (handler.value) {
-        return this.#receipt(event, "keyboard", true, outcome.value.targetId, null, outcome.value);
-      }
-      const text = await dispatchKeyTextAsync(
-        event,
-        focusedTextInput,
-        this.#onTextAsync ?? this.#onText,
-      );
-      if (text !== null) {
-        if (!text.ok) return text;
-        return keyTextReceipt(event, outcome.value, text.value, focusedNodeId, this.#receipt);
-      }
-      return this.#receipt(
-        event,
-        "keyboard",
-        outcome.value.handled,
-        outcome.value.targetId,
-        null,
-        outcome.value,
-      );
-    }
-    return this.#receipt(
-      event,
-      "keyboard",
-      outcome.value.handled,
-      outcome.value.targetId,
-      outcome.value.command,
-      outcome.value,
-    );
+    return dispatchInteractionKeyAsync(this.lifecycleContext(), event);
   }
 
   private dispatchMouse(
@@ -792,58 +720,37 @@ export class InputInteractionHost {
   }
 
   private dispatchFocus(event: InputFocusEvent): InteractionResult<InputInteractionReceipt> {
-    this.#terminalFocused = event.focused;
-    if (!event.focused) {
-      const cancelled = this.cancelPointer();
-      if (!cancelled.ok) return failure(cancelled.error);
-    }
-    return this.#receipt(event, "focus", true, this.#focus.state.focusedNodeId, null, null);
+    return dispatchInteractionFocus(this.lifecycleContext(), event);
   }
 
-  private async dispatchFocusAsync(
+  private dispatchFocusAsync(
     event: InputFocusEvent,
   ): Promise<InteractionResult<InputInteractionReceipt>> {
-    this.#terminalFocused = event.focused;
-    if (!event.focused) {
-      const cancelled = await this.cancelPointerAsync();
-      if (!cancelled.ok) return failure(cancelled.error);
-    }
-    return this.#receipt(event, "focus", true, this.#focus.state.focusedNodeId, null, null);
+    return dispatchInteractionFocusAsync(this.lifecycleContext(), event);
+  }
+
+  private dispatchSignal(event: InputSignalEvent): InteractionResult<InputInteractionReceipt> {
+    return dispatchInteractionSignal(this.lifecycleContext(), event);
+  }
+
+  private dispatchSignalAsync(
+    event: InputSignalEvent,
+  ): Promise<InteractionResult<InputInteractionReceipt>> {
+    return dispatchInteractionSignalAsync(this.lifecycleContext(), event);
   }
 
   private dispatchResize(event: InputResizeEvent): InteractionResult<InputInteractionReceipt> {
-    try {
-      this.#onResize?.(event);
-    } catch (cause: unknown) {
-      return failure(handlerError("resize", cause));
-    }
-    this.#viewport = Object.freeze({ columns: event.columns, rows: event.rows });
-    return this.#receipt(event, "resize", true, this.#focus.state.focusedNodeId, null, null);
+    return dispatchInteractionResize(this.lifecycleContext(), event);
   }
 
   private dispatchText(event: InputTextEvent): InteractionResult<InputInteractionReceipt> {
-    return dispatchTextEvent(
-      event,
-      isFocusedTextInput(this.#artifactSnapshot, this.#focus.state.focusedNodeId),
-      (key) => this.dispatchKey(key),
-      this.#onText,
-      this.#onTextAsync !== undefined,
-      this.#focus.state.focusedNodeId,
-      this.#receipt,
-    );
+    return dispatchInteractionText(this.lifecycleContext(), event);
   }
 
-  private async dispatchTextAsync(
+  private dispatchTextAsync(
     event: InputTextEvent,
   ): Promise<InteractionResult<InputInteractionReceipt>> {
-    return dispatchTextEventAsync(
-      event,
-      isFocusedTextInput(this.#artifactSnapshot, this.#focus.state.focusedNodeId),
-      (key) => this.dispatchKeyAsync(key),
-      this.#onTextAsync ?? this.#onText,
-      this.#focus.state.focusedNodeId,
-      this.#receipt,
-    );
+    return dispatchInteractionTextAsync(this.lifecycleContext(), event);
   }
 
   private dispatchPaste(event: InputPasteEvent): InteractionResult<InputInteractionReceipt> {

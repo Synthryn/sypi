@@ -256,6 +256,32 @@ export function documentInputValidateCompositionCursor(
   return success(resolved);
 }
 
+export function documentInputValidateCompositionSelection(
+  start: number | undefined,
+  end: number | undefined,
+  text: string,
+  operation: string,
+): DocumentResult<Readonly<{ readonly selectionStart: number; readonly selectionEnd: number }>> {
+  const resolvedStart = documentInputValidateCompositionCursor(start, text, operation);
+  if (!resolvedStart.ok) return resolvedStart;
+  const resolvedEnd = documentInputValidateCompositionCursor(end, text, operation);
+  if (!resolvedEnd.ok) return resolvedEnd;
+  if (resolvedStart.value > resolvedEnd.value) {
+    return failure(
+      documentError(
+        "invalid-input",
+        operation,
+        ["a non-reversed preedit selection"],
+        [`${resolvedStart.value},${resolvedEnd.value}`],
+        "provide a selection whose start does not exceed its end",
+      ),
+    );
+  }
+  return success(
+    Object.freeze({ selectionStart: resolvedStart.value, selectionEnd: resolvedEnd.value }),
+  );
+}
+
 function documentInputGraphemeWindow(
   editor: DocumentEditorController,
   offset: number,

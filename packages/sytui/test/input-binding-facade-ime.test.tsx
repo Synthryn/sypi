@@ -130,6 +130,62 @@ describe("public input facade editor routes", () => {
     await expect(running).resolves.toMatchObject({ outcome: "closed" });
   });
 
+  it("routes native preedit phases through sync and async public interactions", async () => {
+    const controller = new TextInputController({ value: "base" });
+    const commandIds: string[] = [];
+    const app = createApp({
+      ...appOptions(new TestInput(), new TestOutput()),
+      inputBinding: { nodeId: 914n, controller: recordingController(controller, commandIds) },
+      source: {
+        getSnapshot: () => controller.snapshot,
+        render: (state: TextInputController["snapshot"]) => (
+          <Input id={914n} controller={controller} value={state.value} />
+        ),
+        subscribe: (listener: () => void) => controller.subscribe(() => listener()),
+        dispose: () => undefined,
+      },
+    });
+
+    await app.start();
+    const parser = new InputParser({ routeGeneration: "1" });
+    const started = required(
+      parser.compositionStart("かな", { cursor: 2, selectionStart: 1, selectionEnd: 2 }, 1)[0],
+    );
+    expect(app.interaction.dispatch(started)).toMatchObject({
+      ok: true,
+      value: { route: "text", handled: true },
+    });
+    await app.whenIdle();
+    expect(controller.snapshot.composition).toMatchObject({
+      text: "かな",
+      selectionStart: 1,
+      selectionEnd: 2,
+    });
+
+    const updated = required(
+      parser.compositionUpdate("漢字", { cursor: 2, selectionStart: 0, selectionEnd: 1 }, 2)[0],
+    );
+    await expect(app.interaction.dispatchAsync(updated)).resolves.toMatchObject({
+      ok: true,
+      value: { route: "text", handled: true },
+    });
+    await app.whenIdle();
+    expect(controller.snapshot.composition).toMatchObject({
+      text: "漢字",
+      selectionStart: 0,
+      selectionEnd: 1,
+    });
+
+    const suspended = parser.signal("suspend", 3);
+    await expect(app.interaction.dispatchBatchAsync(suspended)).resolves.toHaveLength(2);
+    await app.whenIdle();
+    expect(controller.snapshot).toMatchObject({ value: "base", composition: null });
+    expect(commandIds).toContain("input.composition-start");
+    expect(commandIds).toContain("input.composition-update");
+    expect(commandIds).toContain("input.composition-cancel");
+    await app.close();
+  });
+
   it("replaces a host-routed selection, undoes it, and pastes through input.paste", async () => {
     const controller = new TextInputController({ value: "abcd" });
     const commandIds: string[] = [];

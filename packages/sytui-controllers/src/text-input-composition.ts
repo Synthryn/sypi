@@ -18,6 +18,10 @@ export interface TextInputComposition {
   readonly text: string;
   /** Absolute UTF-16 caret offset at a grapheme boundary in the composed value. */
   readonly cursor: number;
+  /** UTF-16 selected-range start within the preedit text. */
+  readonly selectionStart: number;
+  /** UTF-16 selected-range end within the preedit text. */
+  readonly selectionEnd: number;
 }
 
 /**
@@ -70,6 +74,28 @@ export function validateCompositionCursor(
   return success(cursor);
 }
 
+export function validateCompositionSelection(
+  text: string,
+  selectionStart: number,
+  selectionEnd: number,
+  operation = "input.composition-update",
+): ControllerResult<Readonly<{ readonly start: number; readonly end: number }>> {
+  const start = validateCompositionCursor(text, selectionStart, operation);
+  if (!start.ok) return start;
+  const end = validateCompositionCursor(text, selectionEnd, operation);
+  if (!end.ok) return end;
+  if (start.value > end.value) {
+    return failure(
+      invalidInput(
+        operation,
+        `${selectionStart},${selectionEnd}`,
+        "a non-reversed preedit selection",
+      ),
+    );
+  }
+  return success(Object.freeze({ start: start.value, end: end.value }));
+}
+
 export function sameComposition(
   left: TextInputComposition | null,
   right: TextInputComposition | null,
@@ -79,7 +105,9 @@ export function sameComposition(
     left.start === right.start &&
     left.end === right.end &&
     left.text === right.text &&
-    left.cursor === right.cursor
+    left.cursor === right.cursor &&
+    left.selectionStart === right.selectionStart &&
+    left.selectionEnd === right.selectionEnd
   );
 }
 
@@ -92,5 +120,7 @@ export function snapshotComposition(
     end: composition.end,
     text: composition.text,
     cursor: composition.cursor,
+    selectionStart: composition.selectionStart,
+    selectionEnd: composition.selectionEnd,
   });
 }

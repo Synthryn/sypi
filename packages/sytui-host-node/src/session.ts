@@ -1,4 +1,5 @@
 import type {
+  InputCompositionOptions,
   InputParserEvent,
   InputParserFeedOptions,
   InputParserFeedResult,
@@ -64,7 +65,25 @@ export interface SessionParser {
   readonly limits?: Readonly<Pick<InputParserLimits, "maxInputBytes">>;
   readonly pendingDeadlineAtMs?: number | null;
   advance?(atMs: number): readonly InputParserEvent[];
+  compositionStart?(preedit?: string, cursor?: number, atMs?: number): readonly InputParserEvent[];
+  compositionStart?(
+    preedit?: string,
+    options?: Readonly<InputCompositionOptions>,
+    atMs?: number,
+  ): readonly InputParserEvent[];
+  compositionUpdate?(preedit: string, cursor?: number, atMs?: number): readonly InputParserEvent[];
+  compositionUpdate?(
+    preedit: string,
+    options?: Readonly<InputCompositionOptions>,
+    atMs?: number,
+  ): readonly InputParserEvent[];
   compositionEnd?(text: string, cursor?: number, atMs?: number): readonly InputParserEvent[];
+  compositionEnd?(
+    text: string,
+    options?: Readonly<InputCompositionOptions>,
+    atMs?: number,
+  ): readonly InputParserEvent[];
+  compositionCancel?(atMs?: number): readonly InputParserEvent[];
   feed(input: Uint8Array | string, options?: InputParserFeedOptions): InputParserFeedResult;
   eof(atMs?: number): readonly InputParserEvent[];
   resize(columns: number, rows: number, atMs?: number): readonly InputParserEvent[];
@@ -265,7 +284,17 @@ export class TerminalSession {
     return this.#parser.eof(atMs);
   }
 
-  compositionEnd(text: string, cursor?: number, atMs?: number): readonly InputParserEvent[] {
+  compositionEnd(text: string, cursor?: number, atMs?: number): readonly InputParserEvent[];
+  compositionEnd(
+    text: string,
+    options?: Readonly<InputCompositionOptions>,
+    atMs?: number,
+  ): readonly InputParserEvent[];
+  compositionEnd(
+    text: string,
+    cursorOrOptions?: number | Readonly<InputCompositionOptions>,
+    atMs?: number,
+  ): readonly InputParserEvent[] {
     this.assertInteractive();
     const parser = this.#parser;
     if (parser.compositionEnd === undefined) {
@@ -276,7 +305,75 @@ export class TerminalSession {
         "configure InputParser or forward the composition payload through the parser adapter",
       );
     }
-    return parser.compositionEnd(text, cursor, atMs);
+    return typeof cursorOrOptions === "number"
+      ? parser.compositionEnd(text, cursorOrOptions, atMs)
+      : parser.compositionEnd(text, cursorOrOptions, atMs);
+  }
+
+  compositionStart(preedit?: string, cursor?: number, atMs?: number): readonly InputParserEvent[];
+  compositionStart(
+    preedit?: string,
+    options?: Readonly<InputCompositionOptions>,
+    atMs?: number,
+  ): readonly InputParserEvent[];
+  compositionStart(
+    preedit = "",
+    cursorOrOptions: number | Readonly<InputCompositionOptions> = {},
+    atMs?: number,
+  ): readonly InputParserEvent[] {
+    this.assertInteractive();
+    const parser = this.#parser;
+    if (parser.compositionStart === undefined) {
+      throw new TerminalSessionError(
+        "SYTUI_SESSION_INVALID_STATE",
+        "a parser with native IME composition support",
+        "configured parser does not expose compositionStart",
+        "configure InputParser or forward the composition payload through the parser adapter",
+      );
+    }
+    return typeof cursorOrOptions === "number"
+      ? parser.compositionStart(preedit, cursorOrOptions, atMs)
+      : parser.compositionStart(preedit, cursorOrOptions, atMs);
+  }
+
+  compositionUpdate(preedit: string, cursor?: number, atMs?: number): readonly InputParserEvent[];
+  compositionUpdate(
+    preedit: string,
+    options?: Readonly<InputCompositionOptions>,
+    atMs?: number,
+  ): readonly InputParserEvent[];
+  compositionUpdate(
+    preedit: string,
+    cursorOrOptions: number | Readonly<InputCompositionOptions> = {},
+    atMs?: number,
+  ): readonly InputParserEvent[] {
+    this.assertInteractive();
+    const parser = this.#parser;
+    if (parser.compositionUpdate === undefined) {
+      throw new TerminalSessionError(
+        "SYTUI_SESSION_INVALID_STATE",
+        "a parser with native IME composition support",
+        "configured parser does not expose compositionUpdate",
+        "configure InputParser or forward the composition payload through the parser adapter",
+      );
+    }
+    return typeof cursorOrOptions === "number"
+      ? parser.compositionUpdate(preedit, cursorOrOptions, atMs)
+      : parser.compositionUpdate(preedit, cursorOrOptions, atMs);
+  }
+
+  compositionCancel(atMs?: number): readonly InputParserEvent[] {
+    this.assertInteractive();
+    const parser = this.#parser;
+    if (parser.compositionCancel === undefined) {
+      throw new TerminalSessionError(
+        "SYTUI_SESSION_INVALID_STATE",
+        "a parser with native IME composition support",
+        "configured parser does not expose compositionCancel",
+        "configure InputParser or forward the composition payload through the parser adapter",
+      );
+    }
+    return parser.compositionCancel(atMs);
   }
 
   resize(columns: number, rows: number, atMs?: number): readonly InputParserEvent[] {

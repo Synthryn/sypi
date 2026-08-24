@@ -41,6 +41,8 @@ export interface DocumentEditorInputSnapshot {
     readonly end: number;
     readonly text: string;
     readonly cursor: number;
+    readonly selectionStart: number;
+    readonly selectionEnd: number;
   }> | null;
 }
 

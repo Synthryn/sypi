@@ -42,12 +42,16 @@ export type TextCommand =
       readonly commandId: string;
       readonly text: string;
       readonly compositionCursor?: number;
+      readonly compositionSelectionStart?: number;
+      readonly compositionSelectionEnd?: number;
     }>
   | Readonly<{
       readonly kind: "composition-start" | "composition-end";
       readonly commandId: string;
       readonly text?: string;
       readonly compositionCursor?: number;
+      readonly compositionSelectionStart?: number;
+      readonly compositionSelectionEnd?: number;
     }>
   | Readonly<{ readonly kind: "composition-cancel"; readonly commandId: string }>
   | Readonly<{
@@ -210,7 +214,13 @@ export function isDelete(kind: TextCommand["kind"]): kind is DeleteKind {
 
 export function textCommand(input: ControllerInput): ControllerResult<TextCommand> {
   if (input.kind === "command") {
-    return commandInput(input.commandId, input.text, input.compositionCursor);
+    return commandInput(
+      input.commandId,
+      input.text,
+      input.compositionCursor,
+      input.compositionSelectionStart,
+      input.compositionSelectionEnd,
+    );
   }
   if (input.kind === "pointer") {
     if (input.gesture === "activate") {
@@ -225,6 +235,8 @@ function commandInput(
   commandId: string,
   text: string | undefined,
   compositionCursor: number | undefined,
+  compositionSelectionStart: number | undefined,
+  compositionSelectionEnd: number | undefined,
 ): ControllerResult<TextCommand> {
   if (
     commandId === "input.insert" ||
@@ -245,6 +257,12 @@ function commandInput(
       text,
       ...(commandId === "input.composition-update" && compositionCursor !== undefined
         ? { compositionCursor }
+        : {}),
+      ...(commandId === "input.composition-update" && compositionSelectionStart !== undefined
+        ? { compositionSelectionStart }
+        : {}),
+      ...(commandId === "input.composition-update" && compositionSelectionEnd !== undefined
+        ? { compositionSelectionEnd }
         : {}),
     });
   }
@@ -269,6 +287,8 @@ function commandInput(
       commandId: canonicalCommandId(kind),
       ...(text === undefined ? {} : { text }),
       ...(compositionCursor === undefined ? {} : { compositionCursor }),
+      ...(compositionSelectionStart === undefined ? {} : { compositionSelectionStart }),
+      ...(compositionSelectionEnd === undefined ? {} : { compositionSelectionEnd }),
     });
   }
   if (kind === "paste" || kind === "composition-update") {

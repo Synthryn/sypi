@@ -51,6 +51,10 @@ export type ControllerInput =
       readonly instanceToken?: string;
       /** Optional absolute UTF-16 caret offset for an IME preedit update. */
       readonly compositionCursor?: number;
+      /** Optional UTF-16 selected-range start within an IME preedit. */
+      readonly compositionSelectionStart?: number;
+      /** Optional UTF-16 selected-range end within an IME preedit. */
+      readonly compositionSelectionEnd?: number;
     }>;
 
 export interface ControllerSnapshot {

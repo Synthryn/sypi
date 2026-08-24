@@ -1,10 +1,12 @@
 import { inputControllerMetadataFor, type UIElement } from "@sytui/jsx";
 import type { AppSource } from "./public-types.ts";
 import {
+  dispatchInputController,
   normalizeInputBindings,
   type SytuiInputBinding,
   type SytuiTextInputController,
 } from "./input-binding.ts";
+import { cancelInputCompositions } from "./input-binding-composition.ts";
 
 const ATTACHMENT_NODE_ID_START = 9_223_372_036_854_775_808n;
 const MAX_SCENE_NODE_ID = 18_446_744_073_709_551_615n;
@@ -336,12 +338,25 @@ export function createInputAttachmentManager(
     dispose: (): void => {
       if (disposed) return;
       disposed = true;
+      const bindingsBeforeDispose = currentBindings;
       const subscriptions = [...controllerUnsubscribers.values()];
       controllerUnsubscribers.clear();
       currentAttachments = new Map<SytuiInputAttachment, DiscoveredAttachment>();
       currentBindings = explicitBindings;
       listeners.clear();
-      const cleanupFailure = runCleanup(subscriptions, ATTACHMENT_CLEANUP_FAILURE_MESSAGE);
+      const cleanupFailure = runCleanup(
+        [
+          () =>
+            cancelInputCompositions(bindingsBeforeDispose, (binding) =>
+              dispatchInputController(binding.controller, {
+                kind: "command",
+                commandId: "input.blur",
+              }),
+            ),
+          ...subscriptions,
+        ],
+        ATTACHMENT_CLEANUP_FAILURE_MESSAGE,
+      );
       if (cleanupFailure !== undefined) throw cleanupFailure;
     },
   };

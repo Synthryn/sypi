@@ -89,6 +89,34 @@ describe("public receipt boundary diagnostics", () => {
     }
   });
 
+  it("rejects malformed IME caret and selection metadata at the public boundary", () => {
+    const receipt = {
+      input: {
+        error: null,
+        events: [
+          {
+            routeGeneration: "0",
+            type: "text" as const,
+            text: "A😀",
+            preedit: "A😀",
+            composition: "update" as const,
+            compositionCursor: 2,
+            selectionStart: 3,
+            selectionEnd: 3,
+          },
+        ],
+        outcome: "events" as const,
+      },
+      output: null,
+      events: [],
+      outcome: "events" as const,
+    };
+
+    expect(() => adaptStepReceipt(receipt)).toThrowError(
+      "invalid composition caret or selection metadata",
+    );
+  });
+
   it("bounds nested diagnostic arrays rather than materializing unbounded input", () => {
     expect(() =>
       adaptInteractionDispatchResult({

@@ -2,9 +2,11 @@ import { SytuiAppError } from "./errors.ts";
 import type {
   SytuiCommandInvocation,
   SytuiInputKeyEvent,
+  SytuiInputFocusEvent,
   SytuiInputMouseEvent,
   SytuiInputPasteEvent,
   SytuiInputResizeEvent,
+  SytuiInputSignalEvent,
   SytuiInputTextEvent,
   UIActionContext,
   UIActionHandler,
@@ -26,6 +28,10 @@ import {
   type SytuiInputInteractionArtifactSnapshot,
 } from "./input-link.ts";
 import { normalizePublicCommandInvocation, normalizePublicMouseEvent } from "./pointer-metadata.ts";
+import {
+  installInputCompositionInteractionOptions,
+  textControllerInput,
+} from "./input-binding-composition.ts";
 
 const MAX_SCENE_NODE_ID = 18_446_744_073_709_551_615n;
 
@@ -36,7 +42,7 @@ export type SytuiActionHandlers = Readonly<Record<string, UIActionHandler>>;
 export type SytuiActionPolicy = "strict" | "allow-unmanaged";
 
 /** The bounded controller input subset used by the facade's text bridge. */
-type SytuiControllerInput =
+export type SytuiControllerInput =
   | Readonly<{
       readonly kind: "keyboard";
       readonly key: string;
@@ -49,6 +55,8 @@ type SytuiControllerInput =
       readonly amount?: number;
       readonly text?: string;
       readonly compositionCursor?: number;
+      readonly compositionSelectionStart?: number;
+      readonly compositionSelectionEnd?: number;
     }>
   | Readonly<{
       readonly kind: "pointer";
@@ -115,7 +123,7 @@ type SytuiCommandInvocationWithPointer = SytuiCommandInvocation &
   Readonly<{ readonly pointer?: SytuiInputPointerMetadata }>;
 
 /** Callback contracts accepted by the internal host adapter. */
-interface SytuiInputInteractionOptions {
+export interface SytuiInputInteractionOptions {
   readonly onCommand?: (invocation: SytuiCommandInvocation) => undefined;
   readonly onCommandAsync?: (invocation: SytuiCommandInvocation) => undefined | Promise<void>;
   readonly onKey?: (event: SytuiInputKeyEvent) => boolean | void;
@@ -125,6 +133,14 @@ interface SytuiInputInteractionOptions {
   readonly onPaste?: (event: SytuiInputPasteEvent) => boolean | void;
   readonly onPasteAsync?: (event: SytuiInputPasteEvent) => boolean | void | Promise<boolean | void>;
   readonly onResize?: (event: SytuiInputResizeEvent) => void;
+  readonly onComposition?: (event: SytuiInputTextEvent) => boolean | void;
+  readonly onCompositionAsync?: (
+    event: SytuiInputTextEvent,
+  ) => boolean | void | Promise<boolean | void>;
+  readonly onFocus?: (event: SytuiInputFocusEvent) => void;
+  readonly onFocusAsync?: (event: SytuiInputFocusEvent) => void | Promise<void>;
+  readonly onSignal?: (event: SytuiInputSignalEvent) => void;
+  readonly onSignalAsync?: (event: SytuiInputSignalEvent) => void | Promise<void>;
   readonly onText?: (event: SytuiInputTextEvent) => boolean | void;
   readonly onTextAsync?: (event: SytuiInputTextEvent) => boolean | void | Promise<boolean | void>;
 }
@@ -264,6 +280,15 @@ function addInputBindingInteractionOptions(
         dispatchInputController(binding.controller, textControllerInput(event)))
     );
   };
+  installInputCompositionInteractionOptions(options, existing, {
+    getFocusedBinding: () =>
+      focusedInputBinding(getInputBindings(), getArtifacts(), getFocusedNodeId()),
+    getInputBindings,
+    dispatchComposition: (binding, event) =>
+      dispatchInputController(binding.controller, textControllerInput(event)),
+    cancelComposition: (binding) =>
+      dispatchInputController(binding.controller, { kind: "command", commandId: "input.blur" }),
+  });
   options.onPaste = (event) => {
     const binding = focusedInputBinding(getInputBindings(), getArtifacts(), getFocusedNodeId());
     const existingResult = existing?.onPaste?.(event);
@@ -390,24 +415,6 @@ function keyboardControllerInput(
     kind: "keyboard",
     key,
     modifiers,
-  };
-}
-
-function textControllerInput(event: SytuiInputTextEvent): SytuiControllerInput {
-  if (event.composition === "end") {
-    return {
-      kind: "command",
-      commandId: "input.composition-end",
-      text: event.text,
-      ...(event.compositionCursor === undefined
-        ? {}
-        : { compositionCursor: event.compositionCursor }),
-    };
-  }
-  return {
-    kind: "command",
-    commandId: "input.insert",
-    text: event.text,
   };
 }
 
@@ -617,7 +624,7 @@ function isWellFormedUtf16(value: string): boolean {
 
 type ControllerInputModifier = "alt" | "control" | "meta" | "shift";
 
-function dispatchInputController(
+export function dispatchInputController(
   controller: SytuiTextInputController,
   input: SytuiControllerInput,
 ): boolean {
@@ -779,7 +786,7 @@ export function synchronizeBoundInputFocus(
   }
 }
 
-type MutablePartial<Value> = { -readonly [Key in keyof Value]?: Value[Key] };
+export type MutablePartial<Value> = { -readonly [Key in keyof Value]?: Value[Key] };
 
 function actionContext(
   invocation: SytuiCommandInvocation,

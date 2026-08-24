@@ -257,6 +257,35 @@ describe("TextInputController editor movement and history", () => {
     expect(controller.snapshot).toMatchObject({ value: "", composition: null });
   });
 
+  it("preserves native preedit selection metadata through every phase", () => {
+    const controller = new TextInputController({ value: "base" });
+    expect(controller.startComposition("かな", 2, 1, 2)).toMatchObject({
+      ok: true,
+      value: { composition: { text: "かな", cursor: 6, selectionStart: 1, selectionEnd: 2 } },
+    });
+    expect(controller.updateComposition("漢字", 2, 0, 1)).toMatchObject({
+      ok: true,
+      value: { composition: { text: "漢字", cursor: 6, selectionStart: 0, selectionEnd: 1 } },
+    });
+    expect(controller.endComposition()).toMatchObject({
+      ok: true,
+      value: { composition: null, value: "base漢字" },
+    });
+  });
+
+  it("accepts a standalone preedit update and cancels composition on blur", () => {
+    const controller = new TextInputController({ value: "base" });
+    expect(controller.updateComposition("候補", 2, 1, 2)).toMatchObject({
+      ok: true,
+      value: { composition: { text: "候補", selectionStart: 1, selectionEnd: 2 } },
+    });
+    expect(controller.snapshot.value).toBe("base候補");
+    expect(controller.dispatch({ kind: "command", commandId: "input.blur" })).toMatchObject({
+      ok: true,
+      value: { snapshot: { focused: false, composition: null, value: "base" } },
+    });
+  });
+
   it("reports native final composition cursor errors on the end command", () => {
     const controller = new TextInputController();
 

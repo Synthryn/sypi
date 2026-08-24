@@ -271,6 +271,28 @@ describe("facade input attachments", () => {
     expect(() => manager.dispose()).not.toThrow();
   });
 
+  it("cancels active compositions before attachment disposal", () => {
+    const controller = new TextInputController();
+    const attachment = createInputAttachment(controller);
+    const manager = createInputAttachmentManager([]);
+    manager.discover(attachment.attach(inputElement()));
+
+    expect(controller.dispatch({ kind: "command", commandId: "input.focus" }).ok).toBe(true);
+    expect(
+      controller.dispatch({
+        kind: "command",
+        commandId: "input.composition-start",
+        text: "候補",
+        compositionCursor: 2,
+      }).ok,
+    ).toBe(true);
+    expect(controller.snapshot.composition).not.toBeNull();
+
+    manager.dispose();
+
+    expect(controller.snapshot).toMatchObject({ focused: false, composition: null, value: "" });
+  });
+
   it("runs source subscriptions, manager disposal, and source disposal independently", () => {
     const cleanupCalls: string[] = [];
     const manager = createInputAttachmentManager([]);

@@ -149,6 +149,16 @@ export interface SytuiInteractionOptions {
     event: PublicTypes.SytuiInputPasteEvent,
   ) => boolean | void | Promise<boolean | void>;
   readonly onResize?: (event: PublicTypes.SytuiInputResizeEvent) => void;
+  /** Called for native IME start/update/end/cancel phases. */
+  readonly onComposition?: (event: PublicTypes.SytuiInputTextEvent) => boolean | void;
+  readonly onCompositionAsync?: (
+    event: PublicTypes.SytuiInputTextEvent,
+  ) => boolean | void | Promise<boolean | void>;
+  /** Lifecycle hooks allow embedders to observe focus and suspend cancellation. */
+  readonly onFocus?: (event: PublicTypes.SytuiInputFocusEvent) => void;
+  readonly onFocusAsync?: (event: PublicTypes.SytuiInputFocusEvent) => void | Promise<void>;
+  readonly onSignal?: (event: PublicTypes.SytuiInputSignalEvent) => void;
+  readonly onSignalAsync?: (event: PublicTypes.SytuiInputSignalEvent) => void | Promise<void>;
   readonly onText?: (event: PublicTypes.SytuiInputTextEvent) => boolean | void;
   readonly onTextAsync?: (
     event: PublicTypes.SytuiInputTextEvent,

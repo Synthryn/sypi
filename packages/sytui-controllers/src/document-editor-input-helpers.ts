@@ -10,6 +10,8 @@ export type CompositionStartCommand = Readonly<{
   readonly commandId: string;
   readonly text?: string;
   readonly compositionCursor?: number;
+  readonly compositionSelectionStart?: number;
+  readonly compositionSelectionEnd?: number;
 }>;
 
 export type CompositionUpdateCommand = Readonly<{
@@ -17,6 +19,8 @@ export type CompositionUpdateCommand = Readonly<{
   readonly commandId: string;
   readonly text: string;
   readonly compositionCursor?: number;
+  readonly compositionSelectionStart?: number;
+  readonly compositionSelectionEnd?: number;
 }>;
 
 export type CompositionEndCommand = Readonly<{
@@ -24,6 +28,8 @@ export type CompositionEndCommand = Readonly<{
   readonly commandId: string;
   readonly text?: string;
   readonly compositionCursor?: number;
+  readonly compositionSelectionStart?: number;
+  readonly compositionSelectionEnd?: number;
 }>;
 
 export type CompositionCancelCommand = Readonly<{
@@ -110,7 +116,9 @@ export function sameInputSnapshot(
         leftComposition.start === rightComposition.start &&
         leftComposition.end === rightComposition.end &&
         leftComposition.text === rightComposition.text &&
-        leftComposition.cursor === rightComposition.cursor))
+        leftComposition.cursor === rightComposition.cursor &&
+        leftComposition.selectionStart === rightComposition.selectionStart &&
+        leftComposition.selectionEnd === rightComposition.selectionEnd))
   );
 }
 

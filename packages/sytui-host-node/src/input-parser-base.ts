@@ -4,6 +4,8 @@ import {
   type InputParserEvent,
   type InputParserFeedResult,
   type InputParserFeedOptions,
+  type InputCompositionOptions,
+  type InputCompositionPhase,
   type InputParserLimits,
   type InputParserOptions,
   type InputParserRemainderContinuation,
@@ -50,6 +52,14 @@ function isWellFormedUtf16(value: string): boolean {
     }
   }
   return true;
+}
+
+function validCompositionOffset(value: string, offset: number): boolean {
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > value.length) return false;
+  if (offset === 0 || offset === value.length) return true;
+  const previous = value.charCodeAt(offset - 1);
+  const current = value.charCodeAt(offset);
+  return !(previous >= 0xd800 && previous <= 0xdbff && current >= 0xdc00 && current <= 0xdfff);
 }
 
 type MutableEventList = InputParserEvent[];
@@ -108,6 +118,7 @@ export abstract class InputParserBase {
   protected utf8Expected = 0;
   protected text = "";
   protected textBytes = 0;
+  protected compositionActive = false;
   protected quarantinedBytes = 0;
   protected timeoutRecovery: TimeoutRecovery | null = null;
   protected eventLimitReached = false;
@@ -230,6 +241,7 @@ export abstract class InputParserBase {
     }
     this.flushText();
     this.abortPending();
+    this.emitCompositionCancel();
     this.text = "";
     this.textBytes = 0;
     this.routeGeneration = nextGeneration;
@@ -262,20 +274,94 @@ export abstract class InputParserBase {
     return this.finishEvents();
   }
 
+  /** Admit one bounded native IME phase without fabricating keyboard bytes. */
+  compositionStart(preedit?: string, cursor?: number, atMs?: number): readonly InputParserEvent[];
+  compositionStart(
+    preedit?: string,
+    options?: Readonly<InputCompositionOptions>,
+    atMs?: number,
+  ): readonly InputParserEvent[];
+  compositionStart(
+    preedit = "",
+    optionsOrCursor: number | Readonly<InputCompositionOptions> = {},
+    atMs = this.lastTimestamp,
+  ): readonly InputParserEvent[] {
+    const options =
+      typeof optionsOrCursor === "number"
+        ? Object.freeze({ cursor: optionsOrCursor })
+        : optionsOrCursor;
+    return this.compositionPhase("start", preedit, options, atMs, true);
+  }
+
+  /** Admit an IME preedit update; update is valid even when start was omitted. */
+  compositionUpdate(preedit: string, cursor?: number, atMs?: number): readonly InputParserEvent[];
+  compositionUpdate(
+    preedit: string,
+    options?: Readonly<InputCompositionOptions>,
+    atMs?: number,
+  ): readonly InputParserEvent[];
+  compositionUpdate(
+    preedit: string,
+    optionsOrCursor: number | Readonly<InputCompositionOptions> = {},
+    atMs = this.lastTimestamp,
+  ): readonly InputParserEvent[] {
+    const options =
+      typeof optionsOrCursor === "number"
+        ? Object.freeze({ cursor: optionsOrCursor })
+        : optionsOrCursor;
+    return this.compositionPhase("update", preedit, options, atMs, true);
+  }
+
   /**
    * Admit a bounded native IME commit without fabricating keyboard bytes.
-   * Hosts with composition support call this after their platform adapter
-   * receives the final committed text.
+   * The numeric overload preserves the original `(text, cursor, atMs)` API.
    */
+  compositionEnd(preedit: string, cursor?: number, atMs?: number): readonly InputParserEvent[];
   compositionEnd(
-    text: string,
-    cursor = text.length,
+    preedit: string,
+    options?: Readonly<InputCompositionOptions>,
+    atMs?: number,
+  ): readonly InputParserEvent[];
+  compositionEnd(
+    preedit: string,
+    cursorOrOptions: number | Readonly<InputCompositionOptions> = preedit.length,
     atMs = this.lastTimestamp,
+  ): readonly InputParserEvent[] {
+    const options =
+      typeof cursorOrOptions === "number"
+        ? Object.freeze({ cursor: cursorOrOptions })
+        : cursorOrOptions;
+    return this.compositionPhase(
+      "end",
+      preedit,
+      options,
+      atMs,
+      typeof cursorOrOptions !== "number",
+    );
+  }
+
+  /** Cancel the active native IME preedit without committing it. */
+  compositionCancel(atMs = this.lastTimestamp): readonly InputParserEvent[] {
+    this.beginEvents();
+    const timestamp = this.prepareTimestamp(atMs);
+    if (timestamp === undefined) return this.finishEvents();
+    this.flushText();
+    this.abortPending();
+    this.emitCompositionCancel();
+    return this.finishEvents();
+  }
+
+  private compositionPhase(
+    phase: InputCompositionPhase,
+    preedit: string,
+    options: Readonly<InputCompositionOptions>,
+    atMs: number,
+    includeMetadata: boolean,
   ): readonly InputParserEvent[] {
     this.beginEvents();
     const timestamp = this.prepareTimestamp(atMs);
     if (timestamp === undefined) return this.finishEvents();
-    if (!isWellFormedUtf16(text)) {
+    if (!isWellFormedUtf16(preedit)) {
       this.emitError(
         "SYTUI_INPUT_MALFORMED_CONTROL",
         "invalid-input",
@@ -287,7 +373,7 @@ export abstract class InputParserBase {
       );
       return this.finishEvents();
     }
-    if (utf8ByteLength(text) > this.parserLimits.maxTextBytes) {
+    if (utf8ByteLength(preedit) > this.parserLimits.maxTextBytes) {
       this.emitError(
         "SYTUI_INPUT_LIMIT_EXCEEDED",
         "resource-limit",
@@ -299,15 +385,35 @@ export abstract class InputParserBase {
       );
       return this.finishEvents();
     }
-    if (!Number.isSafeInteger(cursor) || cursor < 0 || cursor > text.length) {
+    const cursor = options.cursor ?? preedit.length;
+    const selectionStart = options.selectionStart ?? cursor;
+    const selectionEnd = options.selectionEnd ?? cursor;
+    if (
+      !validCompositionOffset(preedit, cursor) ||
+      !validCompositionOffset(preedit, selectionStart) ||
+      !validCompositionOffset(preedit, selectionEnd) ||
+      selectionStart > selectionEnd
+    ) {
       this.emitError(
         "SYTUI_INPUT_MALFORMED_CONTROL",
         "invalid-input",
         "rejected",
         "after-correction",
-        ["an integer UTF-16 composition caret within the payload"],
-        [String(cursor)],
-        "provide a bounded composition caret offset",
+        ["integer UTF-16 composition caret and selection offsets within the payload"],
+        [`${cursor},${selectionStart},${selectionEnd}`],
+        "provide bounded composition caret and selection offsets",
+      );
+      return this.finishEvents();
+    }
+    if (phase === "start" && this.compositionActive) {
+      this.emitError(
+        "SYTUI_INPUT_MALFORMED_CONTROL",
+        "invalid-input",
+        "rejected",
+        "after-correction",
+        ["no active native composition"],
+        ["active native composition"],
+        "end or cancel the active composition before starting another",
       );
       return this.finishEvents();
     }
@@ -315,12 +421,30 @@ export abstract class InputParserBase {
     this.abortPending();
     this.pushEvent({
       type: "text",
-      text,
-      composition: "end",
+      text: preedit,
+      composition: phase,
+      ...(includeMetadata ? { preedit } : {}),
       compositionCursor: cursor,
+      ...(includeMetadata ? { selectionStart, selectionEnd } : {}),
       routeGeneration: this.routeGeneration,
     });
+    this.compositionActive = phase !== "end" && phase !== "cancel";
     return this.finishEvents();
+  }
+
+  private emitCompositionCancel(): void {
+    if (!this.compositionActive) return;
+    this.pushEvent({
+      type: "text",
+      text: "",
+      composition: "cancel",
+      preedit: "",
+      compositionCursor: 0,
+      selectionStart: 0,
+      selectionEnd: 0,
+      routeGeneration: this.routeGeneration,
+    });
+    this.compositionActive = false;
   }
 
   signal(signal: InputParserSignal, atMs = this.lastTimestamp): readonly InputParserEvent[] {
@@ -340,6 +464,7 @@ export abstract class InputParserBase {
       return this.finishEvents();
     }
     this.flushText();
+    if (signal === "suspend") this.emitCompositionCancel();
     this.pushEvent({ type: "signal", signal, routeGeneration: this.routeGeneration });
     return this.finishEvents();
   }
@@ -361,6 +486,7 @@ export abstract class InputParserBase {
       this.abortPending();
     }
     this.flushText();
+    this.emitCompositionCancel();
     this.pushEvent({ type: "eof", routeGeneration: this.routeGeneration });
     return this.finishEvents();
   }
@@ -370,6 +496,7 @@ export abstract class InputParserBase {
     this.text = "";
     this.textBytes = 0;
     this.quarantinedBytes = 0;
+    this.compositionActive = false;
     this.pendingEvents = [];
   }
 

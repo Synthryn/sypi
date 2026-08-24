@@ -98,6 +98,79 @@ describe("SyTUI bounded input parser", () => {
     ]);
   });
 
+  it("routes every bounded IME phase with preedit selection metadata", () => {
+    const parser = new InputParser();
+
+    expect(
+      parser.compositionStart("かな", { cursor: 2, selectionStart: 1, selectionEnd: 2 }, 1),
+    ).toEqual([
+      {
+        type: "text",
+        text: "かな",
+        preedit: "かな",
+        composition: "start",
+        compositionCursor: 2,
+        selectionStart: 1,
+        selectionEnd: 2,
+        routeGeneration: "0",
+      },
+    ]);
+    expect(
+      parser.compositionUpdate("漢字", { cursor: 2, selectionStart: 0, selectionEnd: 1 }, 2),
+    ).toEqual([
+      {
+        type: "text",
+        text: "漢字",
+        preedit: "漢字",
+        composition: "update",
+        compositionCursor: 2,
+        selectionStart: 0,
+        selectionEnd: 1,
+        routeGeneration: "0",
+      },
+    ]);
+    expect(
+      parser.compositionEnd("漢字", { cursor: 2, selectionStart: 2, selectionEnd: 2 }, 3),
+    ).toEqual([
+      {
+        type: "text",
+        text: "漢字",
+        preedit: "漢字",
+        composition: "end",
+        compositionCursor: 2,
+        selectionStart: 2,
+        selectionEnd: 2,
+        routeGeneration: "0",
+      },
+    ]);
+    expect(parser.compositionCancel(4)).toEqual([]);
+  });
+
+  it("cancels an active preedit before suspend and route changes", () => {
+    const parser = new InputParser({ routeGeneration: "one" });
+    expect(parser.compositionStart("候補", {}, 1)).toHaveLength(1);
+    expect(parser.signal("suspend", 2)).toEqual([
+      expect.objectContaining({ type: "text", composition: "cancel", text: "" }),
+      { type: "signal", signal: "suspend", routeGeneration: "one" },
+    ]);
+    expect(parser.compositionStart("候補", {}, 3)).toHaveLength(1);
+    expect(parser.beginRoute("two", { atMs: 4 })).toEqual([
+      expect.objectContaining({ type: "text", composition: "cancel", routeGeneration: "one" }),
+    ]);
+    expect(parser.eof(5)).toEqual([{ type: "eof", routeGeneration: "two" }]);
+  });
+
+  it("rejects malformed composition selection without retaining the phase", () => {
+    const parser = new InputParser();
+    expect(parser.compositionStart("A😀", { cursor: 2 }, 1)).toMatchObject([
+      { type: "error", code: "SYTUI_INPUT_MALFORMED_CONTROL" },
+    ]);
+    expect(parser.compositionStart("ok", { selectionStart: 2, selectionEnd: 1 }, 2)).toMatchObject([
+      { type: "error", code: "SYTUI_INPUT_MALFORMED_CONTROL" },
+    ]);
+    expect(parser.compositionCancel(3)).toEqual([]);
+  });
+
   it("buffers split UTF-8 and emits text without leaking controls", () => {
     const parser = new InputParser();
 
