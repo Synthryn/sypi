@@ -119,6 +119,7 @@ function resolveNodeEnvironment<State, Root>(
   const route = readRouteHint(hostEnvironment);
   const inputIsTTY = hostEnvironment.inputIsTTY ?? false;
   const outputIsTTY = hostEnvironment.outputIsTTY ?? false;
+  const resizeSource = options.resizeSource ?? options.environment?.resizeSource;
   const dimensions =
     parseTerminalDimensions(options.dimensions) ??
     parseTerminalDimensions(options.environment?.dimensions) ??
@@ -141,6 +142,7 @@ function resolveNodeEnvironment<State, Root>(
       requestedRawMode === undefined
         ? inputSupportsRawMode
         : isBooleanTrue(requestedRawMode) && inputSupportsRawMode,
+    ...(resizeSource === undefined ? {} : { resizeSource }),
     ...(hostEnvironment.capabilities === undefined
       ? {}
       : { capabilities: hostEnvironment.capabilities }),

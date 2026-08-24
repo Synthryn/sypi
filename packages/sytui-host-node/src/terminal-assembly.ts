@@ -38,6 +38,7 @@ import {
   createStdioTerminal,
   type StdioInputStream,
   type StdioOutputStream,
+  type StdioResizeSource,
   type StdioTerminal,
 } from "./stdio.ts";
 import { TerminalSession, type SessionParser } from "./session.ts";
@@ -71,6 +72,8 @@ export interface NodeTerminalEnvironment {
   readonly outputIsTTY?: boolean;
   readonly platform?: string;
   readonly rawModeAvailable?: boolean;
+  /** Optional controlling-terminal resize source used when stdout is proxied. */
+  readonly resizeSource?: StdioResizeSource;
   readonly term?: string;
 }
 
@@ -125,6 +128,8 @@ export interface NodeTerminalAppFactoryOptions<State, Root> extends Omit<
   /** @deprecated use `advanced` for low-level assembly overrides. */
   readonly platformSelection?: PlatformProfileSelection;
   readonly profile?: EncoderProfile;
+  /** Optional controlling-terminal resize source for non-TTY stdout routes. */
+  readonly resizeSource?: StdioResizeSource;
   /** @deprecated use `advanced` for low-level assembly overrides. */
   readonly probes?: ProbeBroker;
   readonly rawMode?: boolean;
@@ -186,6 +191,7 @@ export function assembleNodeTerminalApp<State, Root>(
     environment,
   );
   const rawMode = selection.rawMode && isEnabledOverride(options.rawMode);
+  const resizeSource = resolveResizeSource(options, environment);
   const stdio = createStdioTerminal({
     dimensions,
     ...(options.input === undefined ? {} : { input: options.input }),
@@ -194,6 +200,7 @@ export function assembleNodeTerminalApp<State, Root>(
     ...(options.output === undefined ? {} : { output: options.output }),
     outputIsTTY: environment.outputIsTTY,
     rawMode,
+    ...(resizeSource === undefined ? {} : { resizeSource }),
     surfaceId: options.surfaceId ?? "sytui-node-terminal",
   });
   const adapter = selection.adapter ?? fallbackAdapter(selection);
@@ -308,6 +315,44 @@ function assembleAdvancedTerminalApp<State, Root>(
 
 function isEnabledOverride(value: unknown): boolean {
   return value === undefined || value === true;
+}
+
+const POSIX_RESIZE_PLATFORMS: ReadonlySet<string> = new Set([
+  "aix",
+  "android",
+  "darwin",
+  "freebsd",
+  "haiku",
+  "linux",
+  "netbsd",
+  "openbsd",
+  "posix",
+  "sunos",
+]);
+
+const PROCESS_RESIZE_SOURCE: StdioResizeSource = Object.freeze({
+  on: (event: "SIGWINCH", listener: (...arguments_: unknown[]) => void): unknown =>
+    process.on(event, listener),
+  removeListener: (event: "SIGWINCH", listener: (...arguments_: unknown[]) => void): unknown =>
+    process.removeListener(event, listener),
+});
+
+function resolveResizeSource<State, Root>(
+  options: NodeTerminalAppFactoryOptions<State, Root>,
+  environment: NodeTerminalEnvironment,
+): StdioResizeSource | undefined {
+  if (options.resizeSource !== undefined) return options.resizeSource;
+  if (environment.resizeSource !== undefined) return environment.resizeSource;
+  if (
+    environment.inputIsTTY === true &&
+    environment.outputIsTTY !== true &&
+    typeof environment.platform === "string" &&
+    POSIX_RESIZE_PLATFORMS.has(environment.platform) &&
+    POSIX_RESIZE_PLATFORMS.has(process.platform)
+  ) {
+    return PROCESS_RESIZE_SOURCE;
+  }
+  return undefined;
 }
 
 function fallbackAdapter(selection: PlatformProfileSelection): PlatformAdapter {

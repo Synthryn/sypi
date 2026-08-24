@@ -243,8 +243,10 @@ function interaction(): InputInteractionHost {
 }
 
 class FactoryInput extends EventEmitter implements StdioInputStream {
+  columns = 80;
   isTTY = true;
   isRaw = false;
+  rows = 24;
 
   pause(): this {
     return this;
@@ -309,6 +311,16 @@ function factoryOptions(input: StdioInputStream, output: StdioOutputStream) {
       render: (state: string) => state,
       subscribe: () => () => undefined,
     },
+  };
+}
+
+function requireAddedResizeListener(listenersBefore: readonly unknown[]): () => void {
+  const listener = process
+    .listeners("SIGWINCH")
+    .find((candidate) => !listenersBefore.includes(candidate));
+  if (listener === undefined) throw new Error("expected a standard resize listener");
+  return () => {
+    Reflect.apply(listener, process, []);
   };
 }
 
@@ -562,6 +574,51 @@ describe("terminal app factory", () => {
     });
     runtime.app.dispose();
   });
+
+  it.skipIf(process.platform === "win32")(
+    "owns controlling-terminal resize through a proxied stdout and TTY stdin",
+    async () => {
+      const input = new FactoryInput();
+      const target = new FactoryOutput();
+      target.isTTY = false;
+      const output = new Proxy(target, {
+        get: (value, property, receiver): unknown =>
+          Reflect.get(value, property, receiver) as unknown,
+      });
+      const listenersBefore = process.listeners("SIGWINCH");
+      const runtime = createNodeTerminalApp({
+        ...factoryOptions(input, output),
+        environment: {
+          inputIsTTY: true,
+          noColor: false,
+          outputIsTTY: false,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
+      });
+
+      try {
+        await expect(runtime.app.start()).resolves.toMatchObject({ state: "active" });
+        const listenersAfter = process.listeners("SIGWINCH");
+        expect(listenersAfter).toHaveLength(listenersBefore.length + 1);
+        const resizeListener = requireAddedResizeListener(listenersBefore);
+
+        const resizeRead = runtime.host.read();
+        input.columns = 123;
+        input.rows = 37;
+        resizeListener();
+        await expect(resizeRead).resolves.toMatchObject({
+          events: [{ type: "resize", columns: 123, rows: 37, routeGeneration: "1" }],
+          outcome: "events",
+        });
+      } finally {
+        await runtime.app.close();
+      }
+
+      expect(process.listeners("SIGWINCH")).toEqual(listenersBefore);
+    },
+  );
 
   it("keeps a supported ConPTY route aligned with its adapter", async () => {
     const runtime = createNodeTerminalApp({

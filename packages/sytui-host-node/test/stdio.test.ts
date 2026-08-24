@@ -447,6 +447,38 @@ describe("SyTUI stdio terminal boundary", () => {
     expect(source.listenerCount()).toBe(0);
   });
 
+  it("reads SIGWINCH dimensions from TTY stdin when stdout is proxied", async () => {
+    const input = new FakeInput();
+    const target = new FakeOutput();
+    target.isTTY = false;
+    const output = new Proxy(target, {
+      get: (value, property, receiver): unknown => Reflect.get(value, property, receiver),
+    });
+    const source = new FakeResizeSource();
+    const handle = createStdioTerminalHandle({
+      input,
+      inputIsTTY: true,
+      output,
+      outputIsTTY: false,
+      rawMode: false,
+      resizeSource: source,
+    });
+
+    expect(handle.dimensions).toEqual({ columns: 70, rows: 20 });
+    expect(handle.open(PLAIN_OPEN_PLAN)).toEqual({ outcome: "opened" });
+    expect(source.listenerCount()).toBe(1);
+
+    const resizeRead = handle.read();
+    input.columns = 122;
+    input.rows = 36;
+    source.emit();
+    await expect(resizeRead).resolves.toEqual({ outcome: "resize", columns: 122, rows: 36 });
+    expect(handle.dimensions).toEqual({ columns: 122, rows: 36 });
+
+    expect(handle.close(PLAIN_CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    expect(source.listenerCount()).toBe(0);
+  });
+
   it("coalesces a resize storm without overflowing or dropping keyboard input", async () => {
     const input = new FakeInput();
     const target = new FakeOutput();

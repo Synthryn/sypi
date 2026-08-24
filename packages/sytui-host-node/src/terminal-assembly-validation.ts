@@ -51,6 +51,7 @@ const ADVANCED_MIXED_OPTION_KEYS = Object.freeze([
   "output",
   "profile",
   "rawMode",
+  "resizeSource",
   "surfaceId",
   "teardown",
 ] as const);

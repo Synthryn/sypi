@@ -768,7 +768,8 @@ function resizeDimensions(
   lastValid: TerminalDimensions,
 ): TerminalDimensions | null {
   if (arguments_.length > 0) {
-    return parseTerminalDimensions(arguments_[0]);
+    const eventDimensions = parseTerminalDimensions(arguments_[0]);
+    if (eventDimensions !== null) return eventDimensions;
   }
   return (
     (outputIsTTY ? readStreamDimensions(output) : null) ??
