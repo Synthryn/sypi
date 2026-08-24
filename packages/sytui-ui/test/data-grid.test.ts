@@ -234,6 +234,144 @@ describe("@sytui/ui DataGrid", () => {
     expect(childAt(match, 1).props).toMatchObject({ id: "build" });
   });
 
+  it("sorts controlled rows stably with numeric values and keeps empty cells last", () => {
+    const element = grid({
+      columns: [
+        { id: "name", label: "name" },
+        { id: "score", label: "score" },
+      ],
+      rows: [
+        { id: "ten", cells: ["ten", "10"] },
+        { id: "two", cells: ["two", "2"] },
+        { id: "same", cells: ["same", "2"] },
+        { id: "empty", cells: ["empty", undefined] },
+      ],
+      activeId: "same",
+      sortColumnId: "score",
+      sortDirection: "asc",
+    });
+
+    expect(element.children.slice(1).map((row) => row.props.id)).toEqual([
+      "two",
+      "same",
+      "ten",
+      "empty",
+    ]);
+    expect(childAt(element, 0).children[1]?.props).toMatchObject({
+      text: "score [ascending]",
+      semantics: { value: "sorted ascending" },
+      style: { interaction: { focusable: true, disabled: false } },
+    });
+    expect(childAt(element, 0).children[1]?.props.bindings).toContainEqual(
+      expect.objectContaining({
+        commandId: "data-grid.sort",
+        actionId: "score",
+        keyboardRoutes: [{ keys: ["Enter"] }, { keys: [" "] }],
+      }),
+    );
+    expect(childAt(element, 2).props).toMatchObject({
+      style: { interaction: { focusable: true } },
+      semantics: { state: { selected: false } },
+    });
+  });
+
+  it("keeps descending sort deterministic and does not reorder equal values", () => {
+    const element = grid({
+      columns: [{ id: "score", label: "score" }],
+      rows: [
+        { id: "first", cells: [2] },
+        { id: "second", cells: [2] },
+        { id: "largest", cells: [10] },
+        { id: "blank", cells: [""] },
+      ],
+      sortColumnId: "score",
+      sortDirection: "descending",
+    });
+
+    expect(element.children.slice(1).map((row) => row.props.id)).toEqual([
+      "largest",
+      "first",
+      "second",
+      "blank",
+    ]);
+    expect(childAt(element, 0).children[0]?.props).toMatchObject({
+      text: "score [descending]",
+    });
+  });
+
+  it("uses bounded fixed widths in wide mode and preserves a horizontal scroll offset", () => {
+    const element = grid({
+      viewportColumns: 120,
+      offsetColumn: 37,
+      columns: [
+        { id: "id", label: "id", width: 12 },
+        { id: "state", label: "state", width: 0 },
+        { id: "owner", label: "owner", width: 10_000 },
+      ],
+      rows: [{ id: "job", cells: ["a", "ready", "platform"] }],
+    });
+    const header = childAt(element, 0);
+    const row = childAt(element, 1);
+
+    expect(element.props).toMatchObject({ offsetColumn: 37 });
+    expect(header.children.map((cell) => cell.props.style)).toEqual([
+      {
+        layout: { width: { kind: "cells", value: 12 }, overflow: "clip" },
+        interaction: { disabled: false, focusable: true },
+      },
+      {
+        layout: { width: { kind: "cells", value: 1 }, overflow: "clip" },
+        interaction: { disabled: false, focusable: true },
+      },
+      {
+        layout: { width: { kind: "cells", value: 512 }, overflow: "clip" },
+        interaction: { disabled: false, focusable: true },
+      },
+    ]);
+    expect(row.children.map((cell) => cell.props.style)).toEqual([
+      {
+        layout: {
+          width: { kind: "cells", value: 12 },
+          overflow: "clip",
+          height: { kind: "cells", value: 1 },
+        },
+      },
+      {
+        layout: {
+          width: { kind: "cells", value: 1 },
+          overflow: "clip",
+          height: { kind: "cells", value: 1 },
+        },
+      },
+      {
+        layout: {
+          width: { kind: "cells", value: 512 },
+          overflow: "clip",
+          height: { kind: "cells", value: 1 },
+        },
+      },
+    ]);
+  });
+
+  it("keeps non-sortable headers out of the keyboard focus order", () => {
+    const element = grid({
+      columns: [
+        { id: "name", label: "name", sortable: false },
+        { id: "state", label: "state" },
+      ],
+    });
+    const header = childAt(element, 0);
+
+    expect(header.children[0]?.props).toMatchObject({
+      style: { interaction: { disabled: false, focusable: false } },
+    });
+    expect(header.children[0]?.props.bindings).toBeUndefined();
+    expect(header.children[1]?.props).toMatchObject({
+      style: { interaction: { disabled: false, focusable: true } },
+    });
+    expect(header.children[1]?.props.bindings).toBeDefined();
+  });
+
   it.each([20, 40, 80, 120])("keeps filtered records bounded at %i columns", (columns) => {
     const element = grid({ filterQuery: "running", viewportColumns: columns });
     const rendered = requireRender(
@@ -262,6 +400,10 @@ describe("@sytui/ui DataGrid", () => {
 
     expect(element.props).toMatchObject({
       style: { interaction: { disabled: true, focusable: false } },
+    });
+    expect(childAt(element, 0).children[0]?.props).toMatchObject({
+      style: { interaction: { disabled: true, focusable: false } },
+      semantics: { state: { disabled: true } },
     });
     expect(childAt(element, 1).props).toMatchObject({
       style: { interaction: { disabled: true, focusable: false } },
