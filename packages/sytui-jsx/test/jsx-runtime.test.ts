@@ -107,7 +107,7 @@ function firstSceneNodeId(scene: { readonly nodes: readonly SceneNode[] }): bigi
 }
 
 describe("SyTUI native JSX runtime", () => {
-  it("reuses projection identity and fixed-subtree layout across revisions", () => {
+  it("reuses projection identity and invalidates auto-parent layout on content changes", () => {
     const cache = createSceneRenderCache();
     const fixedStyle = {
       layout: {
@@ -158,9 +158,20 @@ describe("SyTUI native JSX runtime", () => {
         viewport: { columns: 20, rows: 4 },
       }),
     );
-    expect(updated.result.layout).toBe(first.result.layout);
+    // The children have fixed frames, but their auto-sized parent still derives
+    // its width from the first child's intrinsic content. Reusing the old
+    // layout would leave hit regions clipped to the stale six-cell width.
+    expect(updated.result.layout).not.toBe(first.result.layout);
+    expect(updated.result.layout.placements[1]?.rect.width).toBe(7);
+    const rootId = firstSceneNodeId(first.scene);
+    const firstRootRegion = first.result.hitRegions.find((region) => region.targetId === rootId);
+    const updatedRootRegion = updated.result.hitRegions.find(
+      (region) => region.targetId === rootId,
+    );
+    expect(firstRootRegion?.rect.width).toBe(6);
+    expect(updatedRootRegion?.rect.width).toBe(7);
     expect(updated.cellFrame.spans.map((span) => span.text).join("")).toContain("changed");
-    expect(cache.reuseStats).toEqual({ layoutHits: 2, layoutMisses: 1 });
+    expect(cache.reuseStats).toEqual({ layoutHits: 1, layoutMisses: 2 });
   });
 
   it("invalidates the projection cache when stateful style inputs change", () => {
