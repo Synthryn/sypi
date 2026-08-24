@@ -997,6 +997,7 @@ describe("SyTUI scene render pipeline", () => {
           { text: "docs", uri: "https://example.test/docs" },
           { text: "mail", uri: "mailto:docs@example.test" },
           { text: "again", uri: "https://example.test/docs" },
+          { text: "http", uri: "http://example.test/docs" },
         ]),
         { viewport: { columns: 80, rows: 4 } },
       ),
@@ -1005,6 +1006,7 @@ describe("SyTUI scene render pipeline", () => {
     expect(result.frame.links).toEqual([
       { id: "0", uri: "https://example.test/docs" },
       { id: "1", uri: "mailto:docs@example.test" },
+      { id: "2", uri: "http://example.test/docs" },
     ]);
     expect(new Set(result.frame.links.map((link) => link.id)).size).toBe(result.frame.links.length);
     const linkedSpans = result.frame.spans.filter(hasFrameLink).toSorted(compareFrameSpans);
@@ -1020,6 +1022,41 @@ describe("SyTUI scene render pipeline", () => {
         .map((span) => span.text)
         .join(""),
     ).toBe("mail");
+    expect(
+      linkedSpans
+        .filter(spanWithLinkId("2"))
+        .map((span) => span.text)
+        .join(""),
+    ).toBe("http");
+  });
+
+  it("keeps control-bearing semantic link values as inert text", () => {
+    const escape = String.fromCharCode(0x1b);
+    const bell = String.fromCharCode(0x07);
+    const result = requireResult(
+      renderScene(
+        withLinkTexts([
+          {
+            text: "escape",
+            uri: `https://example.test/docs${escape}]8;;evil${bell}`,
+          },
+          {
+            text: "line",
+            uri: `mailto:docs@example.test${String.fromCharCode(0x2028)}`,
+          },
+        ]),
+        { viewport: { columns: 80, rows: 4 } },
+      ),
+    );
+
+    expect(result.frame.links).toEqual([]);
+    expect(result.frame.spans.every((span) => span.linkId === null)).toBe(true);
+    expect(
+      result.frame.spans
+        .toSorted(compareFrameSpans)
+        .map((span) => span.text)
+        .join(""),
+    ).toBe("escapeline");
   });
 
   it("keeps unsafe semantic link values as inert text", () => {
