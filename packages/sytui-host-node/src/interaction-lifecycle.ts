@@ -58,6 +58,19 @@ type Receipt = (
   pointer?: PointerOutcome | null,
 ) => InteractionResult<InputInteractionReceipt>;
 
+interface CompositionOwnership {
+  readonly routeGeneration: string;
+  readonly focusedNodeId: bigint | null;
+}
+
+/**
+ * Keep composition identity beside the host's stable focus manager. The
+ * lifecycle context is intentionally short-lived, so storing only a boolean
+ * there cannot distinguish a stale IME update after focus or route changes.
+ */
+const compositionOwnership = new WeakMap<FocusManager, CompositionOwnership>();
+const rejectedCompositionOwnership = new WeakMap<FocusManager, CompositionOwnership>();
+
 export interface LifecycleContext {
   readonly keyboard: KeyboardRouter;
   readonly focus: FocusManager;
@@ -103,38 +116,134 @@ function compositionCancel(routeGeneration: string): InputTextEvent {
   };
 }
 
-function cancelComposition(
+function currentCompositionOwner(context: LifecycleContext): CompositionOwnership | null {
+  const owner = compositionOwnership.get(context.focus);
+  if (owner !== undefined) return owner;
+  if (!context.compositionActive || context.routeGeneration === null) return null;
+  return {
+    routeGeneration: context.routeGeneration,
+    focusedNodeId: context.focus.state.focusedNodeId,
+  };
+}
+
+function setCompositionOwner(context: LifecycleContext, event: InputTextEvent): void {
+  rejectedCompositionOwnership.delete(context.focus);
+  compositionOwnership.set(context.focus, {
+    routeGeneration: event.routeGeneration,
+    focusedNodeId: context.focus.state.focusedNodeId,
+  });
+  context.setCompositionActive(true);
+}
+
+function clearCompositionOwner(
   context: LifecycleContext,
-  routeGeneration: string,
+  rejected: CompositionOwnership | null = null,
+): void {
+  compositionOwnership.delete(context.focus);
+  if (rejected === null) rejectedCompositionOwnership.delete(context.focus);
+  else rejectedCompositionOwnership.set(context.focus, rejected);
+  context.setCompositionActive(false);
+}
+
+function sameCompositionOwner(
+  owner: CompositionOwnership,
+  context: LifecycleContext,
+  event: InputTextEvent,
+): boolean {
+  return (
+    owner.routeGeneration === event.routeGeneration &&
+    owner.focusedNodeId === context.focus.state.focusedNodeId
+  );
+}
+
+function rejectStaleComposition(
+  context: LifecycleContext,
+  event: InputTextEvent,
 ): InteractionResult<boolean> {
-  if (!context.compositionActive) return success(true);
+  const owner = currentCompositionOwner(context);
+  if (owner === null) {
+    const rejected = rejectedCompositionOwnership.get(context.focus);
+    if (rejected === undefined || event.composition === "start") {
+      if (event.composition === "start") rejectedCompositionOwnership.delete(context.focus);
+      return success(true);
+    }
+    return success(false);
+  }
+  if (sameCompositionOwner(owner, context, event)) return success(true);
+  const cancelled = cancelComposition(context);
+  if (!cancelled.ok) return cancelled;
+  return success(false);
+}
+
+async function rejectStaleCompositionAsync(
+  context: LifecycleContext,
+  event: InputTextEvent,
+): Promise<InteractionResult<boolean>> {
+  const owner = currentCompositionOwner(context);
+  if (owner === null) {
+    const rejected = rejectedCompositionOwnership.get(context.focus);
+    if (rejected === undefined || event.composition === "start") {
+      if (event.composition === "start") rejectedCompositionOwnership.delete(context.focus);
+      return success(true);
+    }
+    return success(false);
+  }
+  if (sameCompositionOwner(owner, context, event)) return success(true);
+  const cancelled = await cancelCompositionAsync(context);
+  if (!cancelled.ok) return cancelled;
+  return success(false);
+}
+
+function cancelComposition(context: LifecycleContext): InteractionResult<boolean> {
+  const owner = currentCompositionOwner(context);
+  if (owner === null) return success(true);
   try {
-    (context.onComposition ?? context.onText)?.(compositionCancel(routeGeneration));
-    context.setCompositionActive(false);
+    const cancelled = invokeInputSync(
+      "text",
+      context.onComposition ?? context.onText,
+      compositionCancel(owner.routeGeneration),
+      context.onCompositionAsync !== undefined || context.onTextAsync !== undefined,
+    );
+    if (!cancelled.ok) return cancelled;
+    clearCompositionOwner(context, owner);
   } catch (cause: unknown) {
     return failure(handlerError("composition", cause));
   }
   return success(true);
 }
 
+/** Cancel composition before another host-owned focus transition. */
+export function cancelInteractionComposition(
+  context: LifecycleContext,
+): InteractionResult<boolean> {
+  return cancelComposition(context);
+}
+
 async function cancelCompositionAsync(
   context: LifecycleContext,
-  routeGeneration: string,
 ): Promise<InteractionResult<boolean>> {
-  if (!context.compositionActive) return success(true);
+  const owner = currentCompositionOwner(context);
+  if (owner === null) return success(true);
   try {
     if (context.onCompositionAsync !== undefined) {
-      await context.onCompositionAsync(compositionCancel(routeGeneration));
+      await context.onCompositionAsync(compositionCancel(owner.routeGeneration));
     } else if (context.onComposition !== undefined || context.onTextAsync !== undefined) {
       await (context.onComposition ?? context.onTextAsync ?? context.onText)?.(
-        compositionCancel(routeGeneration),
+        compositionCancel(owner.routeGeneration),
       );
     }
-    context.setCompositionActive(false);
+    clearCompositionOwner(context, owner);
   } catch (cause: unknown) {
     return failure(handlerError("composition", cause));
   }
   return success(true);
+}
+
+/** Await composition cancellation before an asynchronous focus transition. */
+export function cancelInteractionCompositionAsync(
+  context: LifecycleContext,
+): Promise<InteractionResult<boolean>> {
+  return cancelCompositionAsync(context);
 }
 
 export function synchronizeInteractionRoute(
@@ -142,11 +251,17 @@ export function synchronizeInteractionRoute(
   routeGeneration: string,
 ): InteractionResult<boolean> {
   const previous = context.routeGeneration;
-  context.setRouteGeneration(routeGeneration);
-  if (previous === null || previous === routeGeneration) return success(true);
+  if (previous === null) {
+    context.setRouteGeneration(routeGeneration);
+    return success(true);
+  }
+  if (previous === routeGeneration) return success(true);
+  const composition = cancelComposition(context);
+  if (!composition.ok) return composition;
   const cancelled = context.cancelPointer();
   if (!cancelled.ok) return cancelled;
-  return cancelComposition(context, previous);
+  context.setRouteGeneration(routeGeneration);
+  return success(true);
 }
 
 export async function synchronizeInteractionRouteAsync(
@@ -154,24 +269,30 @@ export async function synchronizeInteractionRouteAsync(
   routeGeneration: string,
 ): Promise<InteractionResult<boolean>> {
   const previous = context.routeGeneration;
-  context.setRouteGeneration(routeGeneration);
-  if (previous === null || previous === routeGeneration) return success(true);
+  if (previous === null) {
+    context.setRouteGeneration(routeGeneration);
+    return success(true);
+  }
+  if (previous === routeGeneration) return success(true);
+  const composition = await cancelCompositionAsync(context);
+  if (!composition.ok) return composition;
   const cancelled = await context.cancelPointerAsync();
   if (!cancelled.ok) return failure(cancelled.error);
-  return cancelCompositionAsync(context, previous);
+  context.setRouteGeneration(routeGeneration);
+  return success(true);
 }
 
 export function dispatchInteractionFocus(
   context: LifecycleContext,
   event: InputFocusEvent,
 ): InteractionResult<InputInteractionReceipt> {
-  context.setTerminalFocused(event.focused);
   if (!event.focused) {
+    const composition = cancelComposition(context);
+    if (!composition.ok) return failure(composition.error);
     const cancelled = context.cancelPointer();
     if (!cancelled.ok) return failure(cancelled.error);
-    const composition = cancelComposition(context, event.routeGeneration);
-    if (!composition.ok) return failure(composition.error);
   }
+  context.setTerminalFocused(event.focused);
   try {
     context.onFocus?.(event);
   } catch (cause: unknown) {
@@ -184,13 +305,13 @@ export async function dispatchInteractionFocusAsync(
   context: LifecycleContext,
   event: InputFocusEvent,
 ): Promise<InteractionResult<InputInteractionReceipt>> {
-  context.setTerminalFocused(event.focused);
   if (!event.focused) {
+    const composition = await cancelCompositionAsync(context);
+    if (!composition.ok) return failure(composition.error);
     const cancelled = await context.cancelPointerAsync();
     if (!cancelled.ok) return failure(cancelled.error);
-    const composition = await cancelCompositionAsync(context, event.routeGeneration);
-    if (!composition.ok) return failure(composition.error);
   }
+  context.setTerminalFocused(event.focused);
   try {
     if (context.onFocusAsync !== undefined) await context.onFocusAsync(event);
     else context.onFocus?.(event);
@@ -205,7 +326,7 @@ export function dispatchInteractionSignal(
   event: InputSignalEvent,
 ): InteractionResult<InputInteractionReceipt> {
   if (event.signal === "suspend") {
-    const composition = cancelComposition(context, event.routeGeneration);
+    const composition = cancelComposition(context);
     if (!composition.ok) return failure(composition.error);
   }
   try {
@@ -221,7 +342,7 @@ export async function dispatchInteractionSignalAsync(
   event: InputSignalEvent,
 ): Promise<InteractionResult<InputInteractionReceipt>> {
   if (event.signal === "suspend") {
-    const composition = await cancelCompositionAsync(context, event.routeGeneration);
+    const composition = await cancelCompositionAsync(context);
     if (!composition.ok) return failure(composition.error);
   }
   try {
@@ -250,6 +371,11 @@ export function dispatchInteractionText(
   context: LifecycleContext,
   event: InputTextEvent,
 ): InteractionResult<InputInteractionReceipt> {
+  const ownership = rejectStaleComposition(context, event);
+  if (!ownership.ok) return failure(ownership.error);
+  if (!ownership.value && event.composition !== "start") {
+    return context.receipt(event, "text", false, context.focus.state.focusedNodeId, null, null);
+  }
   const composition = event.composition !== undefined;
   const handler = composition ? (context.onComposition ?? context.onText) : context.onText;
   const asyncHandlerConfigured = composition
@@ -272,6 +398,11 @@ export async function dispatchInteractionTextAsync(
   context: LifecycleContext,
   event: InputTextEvent,
 ): Promise<InteractionResult<InputInteractionReceipt>> {
+  const ownership = await rejectStaleCompositionAsync(context, event);
+  if (!ownership.ok) return failure(ownership.error);
+  if (!ownership.value && event.composition !== "start") {
+    return context.receipt(event, "text", false, context.focus.state.focusedNodeId, null, null);
+  }
   const composition = event.composition !== undefined;
   const handler = composition
     ? (context.onCompositionAsync ?? context.onComposition ?? context.onTextAsync ?? context.onText)
@@ -318,6 +449,8 @@ export function dispatchInteractionKey(
       }
     }
     if (event.modifiers.length === 0 && (event.key === "tab" || event.key === "previous")) {
+      const composition = cancelComposition(context);
+      if (!composition.ok) return failure(composition.error);
       const moved = context.focus.move(event.key === "tab" ? "next" : "previous");
       if (!moved.ok) return failure(moved.error);
       if (moved.value !== null) {
@@ -375,6 +508,8 @@ export async function dispatchInteractionKeyAsync(
     if (!handler.ok) return handler;
   } else {
     if (event.key === "escape" && event.modifiers.length === 0) {
+      const composition = await cancelCompositionAsync(context);
+      if (!composition.ok) return failure(composition.error);
       const escaped = context.focus.handleEscape();
       if (!escaped.ok) return failure(escaped.error);
       if (escaped.value.handled) {
@@ -389,6 +524,8 @@ export async function dispatchInteractionKeyAsync(
       }
     }
     if (event.modifiers.length === 0 && (event.key === "tab" || event.key === "previous")) {
+      const composition = await cancelCompositionAsync(context);
+      if (!composition.ok) return failure(composition.error);
       const moved = context.focus.move(event.key === "tab" ? "next" : "previous");
       if (!moved.ok) return failure(moved.error);
       if (moved.value !== null) {
@@ -432,8 +569,8 @@ export async function dispatchInteractionKeyAsync(
 
 function updateCompositionState(context: LifecycleContext, event: InputTextEvent): void {
   if (event.composition === "start" || event.composition === "update") {
-    context.setCompositionActive(true);
+    setCompositionOwner(context, event);
   } else if (event.composition !== undefined) {
-    context.setCompositionActive(false);
+    clearCompositionOwner(context);
   }
 }

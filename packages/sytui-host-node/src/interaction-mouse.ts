@@ -86,6 +86,8 @@ export interface MouseDispatchOptions<Receipt> {
   readonly focus: FocusManager;
   readonly hitTester: HitTester;
   readonly pointerTargetAllowed: (targetId: bigint, ownerId: bigint) => boolean;
+  readonly beforeFocus?: () => InteractionResult<boolean>;
+  readonly beforeFocusAsync?: () => Promise<InteractionResult<boolean>>;
   readonly onCommand: InputCommandHandler | undefined;
   readonly onCommandAsync: InputAsyncCommandHandler | undefined;
   readonly onMouse: InputMouseHandler | undefined;
@@ -144,7 +146,7 @@ export async function dispatchMouseEventAsync<Receipt>(
   if (event.action === "wheel" && wheelDelta === 0 && wheelDeltaColumn === 0) {
     return options.receipt(event, false, null, null, null);
   }
-  const prepared = prepareMouseEvent(options, event, wheelDelta, wheelDeltaColumn);
+  const prepared = await prepareMouseEventAsync(options, event, wheelDelta, wheelDeltaColumn);
   if (!prepared.ok) return prepared;
   const command = await dispatchMouseCommandAsync(options, prepared.value);
   if (!command.ok) return command;
@@ -362,6 +364,57 @@ function prepareMouseEvent<Receipt>(
   });
 }
 
+async function prepareMouseEventAsync<Receipt>(
+  options: MouseDispatchOptions<Receipt>,
+  event: InputMouseEvent,
+  wheelDelta: number,
+  wheelDeltaColumn: number,
+): Promise<InteractionResult<PreparedMouseEvent>> {
+  const pointer = pointerMetadata(
+    event,
+    wheelDelta,
+    wheelDeltaColumn,
+    options.activePointer ?? undefined,
+  );
+  const input = pointerInput(event, pointer, options.activePointer?.button);
+  const button = input.kind === "wheel" ? null : input.button;
+  if ((event.action === "move" || event.action === "release") && input.kind === "pointer") {
+    const captured = captureDragPointer(options, button, event);
+    if (!captured.ok) return captured;
+  }
+  const outcome = dispatchPointerLifecycle(options.pointer, input);
+  if (!outcome.ok) {
+    if (event.action === "release") options.setActivePointer(null);
+    return failure(outcome.error);
+  }
+  if (event.action === "press") {
+    const focused = await focusMouseTargetAsync(options, outcome.value);
+    if (!focused.ok) {
+      const rolledBack = options.pointer.cancel(POINTER_ID);
+      options.setActivePointer(null);
+      options.setPointerMetadata(null);
+      if (!rolledBack.ok) return failure(rolledBack.error);
+      return failure(focused.error);
+    }
+  }
+  const activePointer = nextActivePointerState(event, outcome.value, options.activePointer);
+  options.setActivePointer(activePointer);
+  if (input.kind === "pointer") {
+    options.setPointerMetadata(activePointer === null ? null : pointer);
+  }
+  if (event.action !== "move" || options.activePointer !== null) {
+    commitHoverOwner(options.pointer, outcome.value.ownerId);
+  }
+  return success({
+    activePointer: options.activePointer,
+    event,
+    pointer,
+    input,
+    button,
+    outcome: outcome.value,
+  });
+}
+
 function focusMouseTarget<Receipt>(
   options: MouseDispatchOptions<Receipt>,
   outcome: PointerOutcome,
@@ -375,6 +428,32 @@ function focusMouseTarget<Receipt>(
   if (!pointerTargetEnabled(target) || owner?.focusable !== true || !pointerTargetEnabled(owner)) {
     return success(false);
   }
+  if (options.focus.state.focusedNodeId === outcome.ownerId) return success(false);
+  const beforeFocus = options.beforeFocus?.() ?? success(true);
+  if (!beforeFocus.ok) return beforeFocus;
+  const focused = options.focus.focus(outcome.ownerId);
+  return focused.ok ? success(true) : failure(focused.error);
+}
+
+async function focusMouseTargetAsync<Receipt>(
+  options: MouseDispatchOptions<Receipt>,
+  outcome: PointerOutcome,
+): Promise<InteractionResult<boolean>> {
+  if (outcome.targetId === null || outcome.ownerId === null) return success(false);
+  if (!options.pointerTargetAllowed(outcome.targetId, outcome.ownerId)) {
+    return success(false);
+  }
+  const target = options.dispatcher.getTarget(outcome.targetId);
+  const owner = options.dispatcher.getTarget(outcome.ownerId);
+  if (!pointerTargetEnabled(target) || owner?.focusable !== true || !pointerTargetEnabled(owner)) {
+    return success(false);
+  }
+  if (options.focus.state.focusedNodeId === outcome.ownerId) return success(false);
+  const beforeFocus =
+    options.beforeFocusAsync === undefined
+      ? (options.beforeFocus?.() ?? success(true))
+      : await options.beforeFocusAsync();
+  if (!beforeFocus.ok) return beforeFocus;
   const focused = options.focus.focus(outcome.ownerId);
   return focused.ok ? success(true) : failure(focused.error);
 }

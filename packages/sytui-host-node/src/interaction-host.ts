@@ -70,6 +70,8 @@ import {
   dispatchInteractionSignalAsync,
   dispatchInteractionText,
   dispatchInteractionTextAsync,
+  cancelInteractionComposition,
+  cancelInteractionCompositionAsync,
   synchronizeInteractionRoute,
   synchronizeInteractionRouteAsync,
   type LifecycleContext,
@@ -708,6 +710,8 @@ export class InputInteractionHost {
       onMouseAsync: this.#onMouseAsync,
       pointer: this.#pointer,
       pointerTargetAllowed: (targetId, ownerId) => this.pointerTargetAllowed(targetId, ownerId),
+      beforeFocus: () => cancelInteractionComposition(this.lifecycleContext()),
+      beforeFocusAsync: () => cancelInteractionCompositionAsync(this.lifecycleContext()),
       receipt: (event, handled, targetId, command, pointer) =>
         this.#receipt(event, "pointer", handled, targetId, command, null, pointer),
       setActivePointer: (activePointer) => {
