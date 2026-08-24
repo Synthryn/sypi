@@ -7,6 +7,7 @@ import {
   readdirSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
@@ -23,6 +24,7 @@ import {
   resolveTarballDestination,
   validateReleaseCandidate,
 } from "./release-candidate-pack-validation.mjs";
+import { acquireLock, lockPath } from "./release-candidate-pack-publication-safety.mjs";
 import {
   buildReleaseCandidateReceipt,
   validateReleaseCandidateReceipt,
@@ -283,6 +285,78 @@ test("refuses the repository checkout as a release candidate output", () => {
       () => publishReleaseCandidate(".", fixture.artifact, fixture.receipt, fixture.tarballs),
       /absolute dedicated artifact directory/u,
     );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("rejects a nested symlink ancestor before creating an output directory", () => {
+  const root = mkdtempSync(join(tmpdir(), "sytui-release-publication-symlink-"));
+  const target = join(root, "target");
+  const link = join(root, "nested-link");
+  const output = join(link, "missing", "candidate");
+  mkdirSync(target);
+  symlinkSync(target, link, "dir");
+  try {
+    const fixture = publicationFixture(root);
+    assert.throws(
+      () => publishReleaseCandidate(output, fixture.artifact, fixture.receipt, fixture.tarballs),
+      /symbolic link/u,
+    );
+    assert.deepEqual(readdirSync(target), []);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("keeps a replaced lock owner intact when the original owner releases", () => {
+  const root = mkdtempSync(join(tmpdir(), "sytui-release-lock-replaced-"));
+  const output = join(root, "candidate");
+  const path = lockPath(root, "candidate");
+  try {
+    writeFileSync(
+      path,
+      `${JSON.stringify({
+        kind: "sytui-release-candidate-lock",
+        output,
+        ownerToken: "a".repeat(64),
+        pid: 2_147_483_647,
+        schemaVersion: 1,
+      })}\n`,
+      { mode: 0o600 },
+    );
+    const release = acquireLock(path, output);
+    const replacementToken = "b".repeat(64);
+    rmSync(path, { force: true });
+    writeFileSync(
+      path,
+      `${JSON.stringify({
+        kind: "sytui-release-candidate-lock",
+        output,
+        ownerToken: replacementToken,
+        pid: process.pid,
+        schemaVersion: 1,
+      })}\n`,
+      { mode: 0o600 },
+    );
+    release();
+    assert.equal(JSON.parse(readFileSync(path, "utf8")).ownerToken, replacementToken);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("atomically rejects a concurrent takeover of an active stale-lock replacement", () => {
+  const root = mkdtempSync(join(tmpdir(), "sytui-release-lock-concurrent-"));
+  const output = join(root, "candidate");
+  const path = lockPath(root, "candidate");
+  try {
+    const release = acquireLock(path, output);
+    assert.throws(() => acquireLock(path, output), /already being published/u);
+    release();
+    const takeover = acquireLock(path, output);
+    assert.doesNotThrow(() => takeover());
+    assert.equal(existsSync(path), false);
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
