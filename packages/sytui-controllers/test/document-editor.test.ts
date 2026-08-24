@@ -610,6 +610,73 @@ describe("DocumentEditorInputController", () => {
     });
   });
 
+  it("honors a grapheme-safe native composition cursor without requiring preedit state", () => {
+    const editor = new DocumentEditorController("draft");
+    const input = new DocumentEditorInputController(editor);
+
+    expect(
+      input.dispatch({
+        kind: "command",
+        commandId: "input.composition-end",
+        text: "再😀入力",
+        compositionCursor: 3,
+      }),
+    ).toMatchObject({ ok: true, value: { snapshot: { cursor: 3 } } });
+    expect(editor.readText({ start: 0, end: 10 })).toMatchObject({
+      ok: true,
+      value: "再😀入力draft",
+    });
+
+    expect(
+      input.dispatch({
+        kind: "command",
+        commandId: "input.composition-end",
+        text: "x😀",
+        compositionCursor: 3,
+      }),
+    ).toMatchObject({ ok: true, value: { snapshot: { cursor: 6 } } });
+    expect(
+      input.dispatch({
+        kind: "command",
+        commandId: "input.composition-end",
+        text: "x😀",
+        compositionCursor: 2,
+      }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: "invalid-input", operation: "editor-input.composition-end" },
+    });
+    expect(editor.readText({ start: 0, end: 13 })).toMatchObject({
+      ok: true,
+      value: "再😀x😀入力draft",
+    });
+  });
+
+  it("keeps a bounded viewport and small-document value available to the facade bridge", () => {
+    const editor = new DocumentEditorController("a\nb\nc");
+    const input = new DocumentEditorInputController({
+      editor,
+      viewport: { topLine: 1, leftColumn: 2, width: 12, height: 3 },
+    });
+
+    expect(input.snapshot).toMatchObject({
+      value: "a\nb\nc",
+      viewport: { topLine: 1, leftColumn: 2, width: 12, height: 3 },
+    });
+    expect(input.scrollViewport(2, 4)).toMatchObject({
+      ok: true,
+      value: { viewport: { topLine: 2, leftColumn: 4 } },
+    });
+    expect(input.resizeViewport(20, 4)).toMatchObject({
+      ok: true,
+      value: { viewport: { topLine: 2, leftColumn: 4, width: 20, height: 4 } },
+    });
+    expect(input.scrollViewport(-1)).toMatchObject({
+      ok: false,
+      error: { operation: "editor-input.scroll-viewport" },
+    });
+  });
+
   it("moves and deletes complete grapheme clusters across the editor corpus", () => {
     const corpus = ["e\u0301", "👨‍👩‍👧‍👦", "🇺🇸", "😀"];
     for (const grapheme of corpus) {
@@ -670,5 +737,62 @@ describe("DocumentEditorInputController", () => {
     expect(editor.readText({ start: 0, end: 2 })).toMatchObject({ ok: true, value: "AB" });
     expect(input.undo()).toMatchObject({ ok: true, value: { selectedLength: 2 } });
     expect(editor.readText({ start: 0, end: 4 })).toMatchObject({ ok: true, value: "A😀B" });
+  });
+
+  it("rebases bounded history revisions across multiple undo and redo steps", () => {
+    const editor = new DocumentEditorController("abc");
+    const input = new DocumentEditorInputController(editor);
+
+    expect(input.dispatch({ kind: "keyboard", key: "x" })).toMatchObject({ ok: true });
+    expect(input.dispatch({ kind: "keyboard", key: "y" })).toMatchObject({ ok: true });
+    expect(input.dispatch({ kind: "keyboard", key: "z" })).toMatchObject({ ok: true });
+    expect(editor.readText({ start: 0, end: 6 })).toMatchObject({ ok: true, value: "xyzabc" });
+
+    expect(input.undo()).toMatchObject({ ok: true, value: { canRedo: true } });
+    expect(input.undo()).toMatchObject({ ok: true, value: { canRedo: true } });
+    expect(input.undo()).toMatchObject({ ok: true, value: { canUndo: false } });
+    expect(editor.readText({ start: 0, end: 3 })).toMatchObject({ ok: true, value: "abc" });
+
+    expect(input.redo()).toMatchObject({ ok: true });
+    expect(input.redo()).toMatchObject({ ok: true });
+    expect(input.redo()).toMatchObject({ ok: true, value: { canRedo: false } });
+    expect(editor.readText({ start: 0, end: 6 })).toMatchObject({ ok: true, value: "xyzabc" });
+  });
+
+  it("reports no change for a boundary movement and rejects reentrant listener edits", () => {
+    const editor = new DocumentEditorController("a");
+    const input = new DocumentEditorInputController(editor);
+    let reentrant: ReturnType<typeof input.dispatch> | undefined;
+    input.subscribe(() => {
+      reentrant = input.dispatch({ kind: "keyboard", key: "x" });
+    });
+
+    expect(input.dispatch({ kind: "keyboard", key: "ArrowRight" })).toMatchObject({
+      ok: true,
+      value: { changed: false },
+    });
+    expect(reentrant).toMatchObject({
+      ok: false,
+      error: { code: "invalid-input", operation: "editor-input.dispatch" },
+    });
+    expect(editor.readText({ start: 0, end: 1 })).toMatchObject({ ok: true, value: "a" });
+  });
+
+  it("invalidates an active composition when the document changes externally", () => {
+    const editor = new DocumentEditorController("draft");
+    const input = new DocumentEditorInputController(editor);
+
+    expect(input.dispatch({ kind: "command", commandId: "input.composition-start" })).toMatchObject(
+      { ok: true },
+    );
+    expect(editor.insert(0, "x")).toMatchObject({ ok: true });
+    expect(
+      input.dispatch({
+        kind: "command",
+        commandId: "input.composition-end",
+        text: "再入力",
+      }),
+    ).toMatchObject({ ok: false, error: { code: "stale-revision" } });
+    expect(editor.readText({ start: 0, end: 6 })).toMatchObject({ ok: true, value: "xdraft" });
   });
 });

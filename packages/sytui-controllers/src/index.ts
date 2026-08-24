@@ -135,10 +135,13 @@ export {
 export {
   DocumentEditorInputController,
   MAX_DOCUMENT_INPUT_HISTORY,
+  MAX_DOCUMENT_INPUT_VALUE_LENGTH,
+  MAX_DOCUMENT_INPUT_VIEWPORT_DIMENSION,
   type DocumentEditorInputClipboardWriter,
   type DocumentEditorInputControllerOptions,
   type DocumentEditorInputDispatch,
   type DocumentEditorInputSnapshot,
+  type DocumentEditorInputViewport,
 } from "./document-editor-input.ts";
 export {
   DocumentInputError,
