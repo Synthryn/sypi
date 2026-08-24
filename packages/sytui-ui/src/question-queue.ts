@@ -1,5 +1,6 @@
 import {
   questionActionId,
+  questionCustomActionId,
   questionOptionActionId,
   type QuestionAnswer,
   type QuestionHistoryEntry,
@@ -264,7 +265,7 @@ function requestRow(options: RequestRowOptions): UIElement {
       label: "reply",
       commandId: options.replyCommandId,
       bindings: requestActionBindings(
-        questionActionId(request, "reply"),
+        boundedActionId(questionActionId(request, "reply")),
         options.replyCommandId,
         `reply ${title}`,
         ["Enter"],
@@ -277,7 +278,7 @@ function requestRow(options: RequestRowOptions): UIElement {
       label: "cancel",
       commandId: options.cancelCommandId,
       bindings: requestActionBindings(
-        questionActionId(request, "cancel"),
+        boundedActionId(questionActionId(request, "cancel")),
         options.cancelCommandId,
         `cancel ${title}`,
         ["Escape"],
@@ -290,7 +291,7 @@ function requestRow(options: RequestRowOptions): UIElement {
       label: "expire",
       commandId: options.expireCommandId,
       bindings: requestActionBindings(
-        questionActionId(request, "expire"),
+        boundedActionId(questionActionId(request, "expire")),
         options.expireCommandId,
         `expire ${title}`,
         ["Control+E"],
@@ -343,7 +344,9 @@ function promptView(options: PromptViewOptions): UIElement {
         label,
         commandId: options.selectCommandId,
         bindings: requestActionBindings(
-          questionOptionActionId(options.request, options.questionIndex, optionIndex),
+          boundedActionId(
+            questionOptionActionId(options.request, options.questionIndex, optionIndex),
+          ),
           options.selectCommandId,
           `select ${label}`,
           ["Enter", " "],
@@ -370,7 +373,7 @@ function promptView(options: PromptViewOptions): UIElement {
         label: "type a custom answer",
         commandId: options.customCommandId,
         bindings: requestActionBindings(
-          `question:${options.request.id}:custom:${options.request.instanceToken}:${String(options.questionIndex)}`,
+          boundedActionId(questionCustomActionId(options.request, options.questionIndex)),
           options.customCommandId,
           "type a custom answer",
           ["Enter"],
@@ -517,4 +520,15 @@ function isUIElement(value: unknown): value is UIElement {
     typeof record.props === "object" &&
     record.props !== null
   );
+}
+
+function boundedActionId(value: string): string {
+  if (value.length <= 128) return value;
+  if (/^(?:0|[1-9][0-9]*)$/u.test(value)) return String(BigInt(value));
+  let hash = 14_695_981_039_346_656_037n;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= BigInt(value.charCodeAt(index));
+    hash = (hash * 1_099_511_628_211n) & 18_446_744_073_709_551_615n;
+  }
+  return String(hash === 0n || hash === 1n ? 2n : hash);
 }

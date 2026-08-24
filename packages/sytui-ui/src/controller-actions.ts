@@ -11,6 +11,7 @@ import {
   MAX_QUESTION_TEXT_LENGTH,
   questionActionForId,
   questionActionId,
+  questionCustomActionId,
   questionOptionActionId,
   type QuestionAnswer,
   type QuestionAction,
@@ -259,8 +260,13 @@ function questionCustomInput(
 ): QuestionCommandInput | ControllerError | undefined {
   for (const request of snapshot.pending) {
     for (let questionIndex = 0; questionIndex < request.questions.length; questionIndex += 1) {
+      const actionId = questionCustomActionId(request, questionIndex);
       const rawActionId = `question:${request.id}:custom:${request.instanceToken}:${String(questionIndex)}`;
-      if (!matchesActionId(context.actionId, rawActionId)) continue;
+      if (
+        !matchesActionId(context.actionId, actionId) &&
+        !matchesActionId(context.actionId, rawActionId)
+      )
+        continue;
       if (options.answers !== undefined) {
         return questionPayloadFailure("custom action answers", "text for the selected prompt");
       }

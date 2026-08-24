@@ -9,6 +9,14 @@ import {
   type ControllerResult,
   type ControllerSnapshot,
 } from "./shared.ts";
+import {
+  canonicalActionId,
+  isBoundedToken as isBoundedApprovalToken,
+  isPlainRecord as isRecord,
+  mintInstanceToken,
+  namespacedToken,
+  normalizeApprovalRequest,
+} from "./queue-validation.ts";
 
 export type ApprovalRisk = "low" | "medium" | "high" | "critical";
 export type ApprovalDecision = "approved" | "rejected" | "deferred";
@@ -69,7 +77,11 @@ export function approvalActionForId(
 ): ApprovalAction | undefined {
   for (const request of snapshot.pending) {
     for (const decision of ["approved", "rejected", "deferred"] as const) {
-      if (approvalActionId(request, decision) === actionId) {
+      const rawActionId = `approval:${request.id}:${decision}:${request.instanceToken}`;
+      if (
+        actionId === rawActionId ||
+        canonicalActionId(actionId) === canonicalActionId(approvalActionId(request, decision))
+      ) {
         return Object.freeze({ id: request.id, instanceToken: request.instanceToken, decision });
       }
     }
@@ -81,6 +93,11 @@ export const MAX_APPROVAL_PENDING = 256;
 export const MAX_APPROVAL_HISTORY = 4_096;
 export const MAX_APPROVAL_TEXT_LENGTH = 8_192;
 export const MAX_APPROVAL_ID_LENGTH = 256;
+
+const APPROVAL_VALIDATION = Object.freeze({
+  id: MAX_APPROVAL_ID_LENGTH,
+  text: MAX_APPROVAL_TEXT_LENGTH,
+});
 
 type ApprovalCommand = "approval.approve" | "approval.reject" | "approval.defer";
 
@@ -117,6 +134,7 @@ export class ApprovalQueueController extends ControllerBase<ApprovalQueueSnapsho
     const tokenNamespace = defaultTokenNamespace();
     let nextInstance = 0n;
     const pendingInputTokens = new Set<string>();
+    const usedTokens = new Set<string>(historyTokens);
     const pending = normalizedPending.map((request) => {
       const inputToken = request.instanceToken;
       if (inputToken !== undefined) {
@@ -125,16 +143,22 @@ export class ApprovalQueueController extends ControllerBase<ApprovalQueueSnapsho
         }
         pendingInputTokens.add(inputToken);
       }
-      const instanceToken = namespacedToken(
-        "approval",
-        inputToken ?? safeTokenFactory(tokenFactory),
-        tokenNamespace,
-        nextInstance,
-      );
-      nextInstance += 1n;
-      if (historyTokens.has(instanceToken)) {
-        throw new ControllerInputError("approval instance tokens must be unique");
-      }
+      const instanceToken = mintInstanceToken({
+        prefix: "approval",
+        seed: inputToken,
+        generated: inputToken ?? safeTokenFactory(tokenFactory),
+        namespace: tokenNamespace,
+        used: usedTokens,
+        nextSequence: () => {
+          const sequence = nextInstance;
+          nextInstance += 1n;
+          return sequence;
+        },
+        maximumLength: MAX_APPROVAL_ID_LENGTH,
+        sequenceError: "approval instance token sequence exceeded its bound",
+        uniquenessError: "approval instance token source did not provide a unique token",
+      });
+      usedTokens.add(instanceToken);
       return withInstanceToken(request, instanceToken);
     });
     const pendingIds = new Set<string>();
@@ -252,18 +276,34 @@ export class ApprovalQueueController extends ControllerBase<ApprovalQueueSnapsho
   dispatch(input: ControllerInput): ControllerResult<ControllerDispatch<ApprovalQueueSnapshot>> {
     const active = this.active("approval.dispatch");
     if (!active.ok) return active;
-    if (input.kind !== "command") {
-      return failure(invalidInput("approval.dispatch", input.kind, "a command input"));
+    if (!isRecord(input) || input.kind !== "command") {
+      return failure(
+        invalidInput(
+          "approval.dispatch",
+          isRecord(input) && typeof input.kind === "string" ? input.kind : "malformed",
+          "a command input",
+        ),
+      );
     }
     const command = input.commandId;
-    if (!isApprovalCommand(command)) {
+    if (typeof command !== "string" || !isApprovalCommand(command)) {
       return failure(
-        invalidInput("approval.dispatch", input.commandId, "an approval decision command"),
+        invalidInput(
+          "approval.dispatch",
+          typeof command === "string" ? command : "malformed",
+          "an approval decision command",
+        ),
       );
     }
     const id = input.text;
-    if (id === undefined || id.length === 0 || id.length > MAX_APPROVAL_ID_LENGTH) {
-      return failure(invalidInput("approval.dispatch", id ?? "missing", "a bounded request ID"));
+    if (typeof id !== "string" || id.length === 0 || id.length > MAX_APPROVAL_ID_LENGTH) {
+      return failure(
+        invalidInput(
+          "approval.dispatch",
+          typeof id === "string" ? id : "missing",
+          "a bounded request ID",
+        ),
+      );
     }
     if (!isBoundedToken(input.instanceToken)) {
       return failure(
@@ -307,8 +347,10 @@ export class ApprovalQueueController extends ControllerBase<ApprovalQueueSnapsho
         seed ?? safeTokenFactory(this.#instanceTokenFactory),
         this.#tokenNamespace,
         sequence,
+        MAX_APPROVAL_ID_LENGTH,
+        "approval instance token sequence exceeded its bound",
       );
-      if (!this.hasToken(token)) {
+      if (token !== seed && !this.hasToken(token)) {
         return token;
       }
     }
@@ -321,21 +363,6 @@ export class ApprovalQueueController extends ControllerBase<ApprovalQueueSnapsho
       this.snapshot.history.some((record) => record.instanceToken === token)
     );
   }
-}
-
-function namespacedToken(
-  prefix: string,
-  generated: unknown,
-  namespace: string,
-  sequence: bigint,
-): string {
-  const marker = `${prefix}-${namespace}-${sequence.toString(36)}`;
-  if (marker.length >= MAX_APPROVAL_ID_LENGTH) {
-    throw new ControllerInputError("approval instance token sequence exceeded its bound");
-  }
-  const source = isBoundedToken(generated) ? generated : "generated";
-  const sourceLength = Math.max(1, MAX_APPROVAL_ID_LENGTH - marker.length - 1);
-  return `${source.slice(0, sourceLength)}-${marker}`;
 }
 
 let tokenNamespaceSequence = 0n;
@@ -387,75 +414,29 @@ function withInstanceToken(
 
 function normalizeHistory(history: readonly ApprovalRecord[]): ApprovalRecord[] {
   return history.map((record) => {
-    const request = normalizeRequest(record);
-    if (!request.ok || !isDecision(record.decision) || typeof record.revision !== "bigint") {
+    try {
+      if (!isRecord(record)) throw new ControllerInputError("invalid record");
+      const request = normalizeRequest(record);
+      if (!request.ok || !isDecision(record.decision) || typeof record.revision !== "bigint") {
+        throw new ControllerInputError("invalid record");
+      }
+      if (!isBoundedToken(record.instanceToken)) {
+        throw new ControllerInputError("invalid instance token");
+      }
+      return Object.freeze({
+        ...request.value,
+        instanceToken: record.instanceToken,
+        decision: record.decision,
+        revision: record.revision,
+      });
+    } catch {
       throw new ControllerInputError("approval history contains an invalid record");
     }
-    if (!isBoundedToken(record.instanceToken)) {
-      throw new ControllerInputError("approval history contains an invalid instance token");
-    }
-    return Object.freeze({
-      ...request.value,
-      instanceToken: record.instanceToken,
-      decision: record.decision,
-      revision: record.revision,
-    });
   });
 }
 
 function normalizeRequest(request: ApprovalRequest): ControllerResult<ApprovalRequest> {
-  try {
-    if (!isRecord(request)) return malformedApprovalRequest();
-    const id = request.id;
-    const title = request.title;
-    const description = request.description;
-    const risk = request.risk;
-    const tool = request.tool;
-    const details = request.details;
-    const instanceToken = request.instanceToken;
-    if (
-      typeof id !== "string" ||
-      id.length === 0 ||
-      id.length > MAX_APPROVAL_ID_LENGTH ||
-      typeof title !== "string" ||
-      title.length === 0 ||
-      title.length > MAX_APPROVAL_TEXT_LENGTH ||
-      (description !== undefined &&
-        (typeof description !== "string" || description.length > MAX_APPROVAL_TEXT_LENGTH)) ||
-      (tool !== undefined &&
-        (typeof tool !== "string" || tool.length > MAX_APPROVAL_TEXT_LENGTH)) ||
-      (details !== undefined &&
-        (typeof details !== "string" || details.length > MAX_APPROVAL_TEXT_LENGTH)) ||
-      (instanceToken !== undefined &&
-        (typeof instanceToken !== "string" || !isBoundedToken(instanceToken))) ||
-      (risk !== undefined && (typeof risk !== "string" || !isRisk(risk)))
-    ) {
-      return malformedApprovalRequest();
-    }
-    return success(
-      Object.freeze({
-        id,
-        title,
-        ...(description === undefined ? {} : { description }),
-        ...(risk === undefined ? {} : { risk }),
-        ...(tool === undefined ? {} : { tool }),
-        ...(details === undefined ? {} : { details }),
-        ...(instanceToken === undefined ? {} : { instanceToken }),
-      }),
-    );
-  } catch {
-    return malformedApprovalRequest();
-  }
-}
-
-function malformedApprovalRequest(): ControllerResult<ApprovalRequest> {
-  return failure(
-    invalidInput("approval.request", "unbounded or malformed request", "bounded request fields"),
-  );
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
+  return normalizeApprovalRequest(request, APPROVAL_VALIDATION);
 }
 
 function boundedMaximum(value: number, maximum: number): number {
@@ -464,21 +445,12 @@ function boundedMaximum(value: number, maximum: number): number {
   return Math.min(value, maximum);
 }
 
-function isRisk(value: string): value is ApprovalRisk {
-  return value === "low" || value === "medium" || value === "high" || value === "critical";
-}
-
 function isDecision(value: string): value is ApprovalDecision {
   return value === "approved" || value === "rejected" || value === "deferred";
 }
 
 function isBoundedToken(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    value.length > 0 &&
-    value.length <= MAX_APPROVAL_ID_LENGTH &&
-    !/\p{C}/u.test(value)
-  );
+  return isBoundedApprovalToken(value, MAX_APPROVAL_ID_LENGTH);
 }
 
 function defaultInstanceToken(): string {

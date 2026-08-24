@@ -1,7 +1,6 @@
 import {
   ControllerBase,
   ControllerInputError,
-  describeCause,
   failure,
   invalidInput,
   success,
@@ -10,6 +9,15 @@ import {
   type ControllerResult,
   type ControllerSnapshot,
 } from "./shared.ts";
+import {
+  canonicalActionId,
+  isBoundedToken as isBoundedQuestionToken,
+  isPlainRecord as isRecord,
+  mintInstanceToken,
+  normalizeQuestionAnswers,
+  normalizeQuestionPrompt,
+  normalizeQuestionRequest,
+} from "./queue-validation.ts";
 
 /** A bounded option that can be selected for one question prompt. */
 export interface QuestionOption {
@@ -129,6 +137,17 @@ export const MAX_QUESTION_TOKEN_LENGTH = 256;
 export const MAX_QUESTION_TEXT_LENGTH = 8_192;
 export const MAX_QUESTION_HEADER_LENGTH = 64;
 
+const QUESTION_VALIDATION = Object.freeze({
+  id: MAX_QUESTION_ID_LENGTH,
+  token: MAX_QUESTION_TOKEN_LENGTH,
+  text: MAX_QUESTION_TEXT_LENGTH,
+  header: MAX_QUESTION_HEADER_LENGTH,
+  count: MAX_QUESTION_COUNT,
+  minimumOptions: MIN_QUESTION_OPTIONS,
+  maximumOptions: MAX_QUESTION_OPTIONS,
+  maximumAnswers: MAX_QUESTION_ANSWERS,
+});
+
 const QUESTION_COMMANDS: readonly QuestionCommandId[] = Object.freeze([
   "question.select",
   "question.reply",
@@ -159,6 +178,7 @@ export class QuestionQueueController extends ControllerBase<QuestionQueueSnapsho
     const tokenNamespace = defaultTokenNamespace();
     let nextInstance = 0n;
     const pendingInputTokens = new Set<string>();
+    const usedTokens = new Set<string>(historyTokens);
     const pending = normalizeRequests(hydrationArray(options.pending, "pending")).map((request) => {
       const inputToken = request.instanceToken;
       if (inputToken !== undefined) {
@@ -167,15 +187,22 @@ export class QuestionQueueController extends ControllerBase<QuestionQueueSnapsho
         }
         pendingInputTokens.add(inputToken);
       }
-      const instanceToken = namespacedToken(
-        inputToken ?? safeTokenFactory(tokenFactory),
-        tokenNamespace,
-        nextInstance,
-      );
-      nextInstance += 1n;
-      if (historyTokens.has(instanceToken)) {
-        throw new ControllerInputError("question instance tokens must be unique");
-      }
+      const instanceToken = mintInstanceToken({
+        prefix: "question",
+        seed: inputToken,
+        generated: inputToken ?? safeTokenFactory(tokenFactory),
+        namespace: tokenNamespace,
+        used: usedTokens,
+        nextSequence: () => {
+          const sequence = nextInstance;
+          nextInstance += 1n;
+          return sequence;
+        },
+        maximumLength: MAX_QUESTION_TOKEN_LENGTH,
+        sequenceError: "question instance token sequence exceeded its bound",
+        uniquenessError: "question instance token source did not provide a unique token",
+      });
+      usedTokens.add(instanceToken);
       return withInstanceToken(request, instanceToken);
     });
     if (pending.length > maxPending) {
@@ -359,7 +386,13 @@ export class QuestionQueueController extends ControllerBase<QuestionQueueSnapsho
     const active = this.active("question.dispatch");
     if (!active.ok) return active;
     if (!isQuestionCommandInput(input)) {
-      return failure(invalidInput("question.dispatch", input.kind, "a question command input"));
+      return failure(
+        invalidInput(
+          "question.dispatch",
+          isRecord(input) && typeof input.kind === "string" ? input.kind : "malformed",
+          "a question command input",
+        ),
+      );
     }
     const id = input.text;
     if (id === undefined || id.length === 0 || id.length > MAX_QUESTION_ID_LENGTH) {
@@ -483,19 +516,24 @@ export class QuestionQueueController extends ControllerBase<QuestionQueueSnapsho
   }
 
   private nextInstanceToken(seed?: string): string {
-    for (let attempt = 0; attempt < 32; attempt += 1) {
-      const sequence = this.#nextInstance;
-      this.#nextInstance += 1n;
-      const token = namespacedToken(
-        seed ?? safeTokenFactory(this.#instanceTokenFactory),
-        this.#tokenNamespace,
-        sequence,
-      );
-      if (!this.hasToken(token)) {
-        return token;
-      }
-    }
-    throw new ControllerInputError("question instance token source did not provide a unique token");
+    return mintInstanceToken({
+      prefix: "question",
+      seed,
+      generated: seed ?? safeTokenFactory(this.#instanceTokenFactory),
+      namespace: this.#tokenNamespace,
+      used: new Set([
+        ...this.snapshot.pending.map((request) => request.instanceToken),
+        ...this.snapshot.history.map((entry) => entry.instanceToken),
+      ]),
+      nextSequence: () => {
+        const sequence = this.#nextInstance;
+        this.#nextInstance += 1n;
+        return sequence;
+      },
+      maximumLength: MAX_QUESTION_TOKEN_LENGTH,
+      sequenceError: "question instance token sequence exceeded its bound",
+      uniquenessError: "question instance token source did not provide a unique token",
+    });
   }
 
   private hasToken(token: string): boolean {
@@ -521,22 +559,43 @@ export function questionOptionActionId(
   return `question:${request.id}:select:${request.instanceToken}:${String(questionIndex)}:${String(optionIndex)}`;
 }
 
+/** Canonical action identity for the optional free-form answer affordance. */
+export function questionCustomActionId(
+  request: QuestionRequestSnapshot,
+  questionIndex: number,
+): string {
+  return `question:${request.id}:custom:${request.instanceToken}:${String(questionIndex)}`;
+}
+
 export function questionActionForId(
   snapshot: QuestionQueueSnapshot,
   actionId: string,
 ): QuestionAction | undefined {
   for (const request of snapshot.pending) {
-    if (questionActionId(request, "reply") === actionId) {
+    const replyId = questionActionId(request, "reply");
+    const cancelId = questionActionId(request, "cancel");
+    const expireId = questionActionId(request, "expire");
+    const canonicalReceived = canonicalActionId(actionId);
+    if (
+      canonicalReceived === canonicalActionId(replyId) ||
+      actionId === `question:${request.id}:reply:${request.instanceToken}`
+    ) {
       return Object.freeze({ id: request.id, instanceToken: request.instanceToken, kind: "reply" });
     }
-    if (questionActionId(request, "cancel") === actionId) {
+    if (
+      canonicalReceived === canonicalActionId(cancelId) ||
+      actionId === `question:${request.id}:cancel:${request.instanceToken}`
+    ) {
       return Object.freeze({
         id: request.id,
         instanceToken: request.instanceToken,
         kind: "cancel",
       });
     }
-    if (questionActionId(request, "expire") === actionId) {
+    if (
+      canonicalReceived === canonicalActionId(expireId) ||
+      actionId === `question:${request.id}:expire:${request.instanceToken}`
+    ) {
       return Object.freeze({
         id: request.id,
         instanceToken: request.instanceToken,
@@ -547,7 +606,9 @@ export function questionActionForId(
       const prompt = request.questions[questionIndex];
       if (prompt === undefined) continue;
       for (let optionIndex = 0; optionIndex < prompt.options.length; optionIndex += 1) {
-        if (questionOptionActionId(request, questionIndex, optionIndex) === actionId) {
+        const optionId = questionOptionActionId(request, questionIndex, optionIndex);
+        const rawOptionId = `question:${request.id}:select:${request.instanceToken}:${String(questionIndex)}:${String(optionIndex)}`;
+        if (canonicalReceived === canonicalActionId(optionId) || actionId === rawOptionId) {
           return Object.freeze({
             id: request.id,
             instanceToken: request.instanceToken,
@@ -572,166 +633,36 @@ function normalizeRequests(requests: readonly QuestionRequest[]): QuestionReques
 
 function normalizeHistory(history: readonly QuestionHistoryEntry[]): QuestionHistoryEntry[] {
   return history.map((entry) => {
-    const request = normalizeRequest(entry);
-    if (!request.ok || typeof entry.revision !== "bigint" || !isResolution(entry.resolution)) {
+    try {
+      if (!isRecord(entry)) throw new ControllerInputError("invalid record");
+      const request = normalizeRequest(entry);
+      if (!request.ok || typeof entry.revision !== "bigint" || !isResolution(entry.resolution)) {
+        throw new ControllerInputError("invalid record");
+      }
+      const snapshot = withInstanceToken(request.value, entry.instanceToken);
+      const answers = normalizeAnswers(snapshot, entry.answers);
+      if (!answers.ok) throw new ControllerInputError("invalid answers");
+      return Object.freeze({
+        ...snapshot,
+        answers: freezeAnswers(answers.value),
+        resolution: entry.resolution,
+        revision: entry.revision,
+      });
+    } catch {
       throw new ControllerInputError("question history contains an invalid record");
     }
-    const snapshot = withInstanceToken(request.value, entry.instanceToken);
-    const answers = normalizeAnswers(snapshot, entry.answers);
-    if (!answers.ok) throw new ControllerInputError("question history contains invalid answers");
-    return Object.freeze({
-      ...snapshot,
-      answers: freezeAnswers(answers.value),
-      resolution: entry.resolution,
-      revision: entry.revision,
-    });
   });
 }
 
 function normalizeRequest(request: QuestionRequest): ControllerResult<QuestionRequest> {
-  try {
-    if (!isRecord(request)) return malformedRequest();
-    const id = request.id;
-    const title = request.title;
-    const instanceToken = request.instanceToken;
-    if (
-      typeof id !== "string" ||
-      id.length === 0 ||
-      id.length > MAX_QUESTION_ID_LENGTH ||
-      (title !== undefined &&
-        (typeof title !== "string" || title.length > MAX_QUESTION_TEXT_LENGTH)) ||
-      (instanceToken !== undefined && !isBoundedToken(instanceToken)) ||
-      !Array.isArray(request.questions) ||
-      request.questions.length < 1 ||
-      request.questions.length > MAX_QUESTION_COUNT
-    ) {
-      return malformedRequest();
-    }
-    const questions = request.questions.map(normalizePrompt);
-    return success(
-      Object.freeze({
-        id,
-        ...(title === undefined ? {} : { title }),
-        questions: Object.freeze(questions),
-        ...(instanceToken === undefined ? {} : { instanceToken }),
-      }),
-    );
-  } catch (cause: unknown) {
-    return failure(
-      invalidInput("question.request", describeCause(cause), "bounded question request fields"),
-    );
-  }
-}
-
-function normalizePrompt(prompt: QuestionPrompt): QuestionPromptSnapshot {
-  if (!isRecord(prompt)) throw new Error("question prompt must be an object");
-  const question = prompt.question;
-  const header = prompt.header;
-  const multiple = prompt.multiple;
-  const custom = prompt.custom;
-  if (
-    typeof question !== "string" ||
-    question.trim().length === 0 ||
-    question.length > MAX_QUESTION_TEXT_LENGTH ||
-    (header !== undefined &&
-      (typeof header !== "string" ||
-        header.trim().length === 0 ||
-        header.length > MAX_QUESTION_HEADER_LENGTH)) ||
-    (multiple !== undefined && typeof multiple !== "boolean") ||
-    (custom !== undefined && typeof custom !== "boolean") ||
-    !Array.isArray(prompt.options) ||
-    prompt.options.length < MIN_QUESTION_OPTIONS ||
-    prompt.options.length > MAX_QUESTION_OPTIONS
-  ) {
-    throw new Error("question prompts must contain bounded fields and options");
-  }
-  const options = prompt.options.map(normalizeOption);
-  const labels = new Set<string>();
-  let recommended = 0;
-  for (const option of options) {
-    if (labels.has(option.label)) throw new Error("question option labels must be unique");
-    labels.add(option.label);
-    if (option.recommended === true) recommended += 1;
-  }
-  if (recommended > 1) throw new Error("question prompts allow one recommended option");
-  return Object.freeze({
-    question,
-    header: header ?? question.slice(0, MAX_QUESTION_HEADER_LENGTH),
-    options: Object.freeze(options),
-    multiple: multiple === true,
-    custom: custom !== false,
-  });
-}
-
-function normalizeOption(option: QuestionOption): QuestionOption {
-  if (!isRecord(option)) throw new Error("question options must be objects");
-  const label = option.label;
-  const description = option.description;
-  const recommended = option.recommended;
-  if (
-    typeof label !== "string" ||
-    label.trim().length === 0 ||
-    label.length > MAX_QUESTION_TEXT_LENGTH ||
-    (description !== undefined &&
-      (typeof description !== "string" || description.length > MAX_QUESTION_TEXT_LENGTH)) ||
-    (recommended !== undefined && typeof recommended !== "boolean")
-  ) {
-    throw new Error("question options must contain bounded fields");
-  }
-  return Object.freeze({
-    label,
-    ...(description === undefined ? {} : { description }),
-    ...(recommended === undefined ? {} : { recommended }),
-  });
+  return normalizeQuestionRequest(request, QUESTION_VALIDATION);
 }
 
 function normalizeAnswers(
   request: QuestionRequestSnapshot,
   answers: readonly QuestionAnswer[],
 ): ControllerResult<readonly QuestionAnswer[]> {
-  try {
-    if (!Array.isArray(answers) || answers.length !== request.questions.length) {
-      return failure(
-        invalidInput("question.reply", "answer count", "one answer list per question prompt"),
-      );
-    }
-    const normalized: QuestionAnswer[] = [];
-    for (let index = 0; index < request.questions.length; index += 1) {
-      const prompt = request.questions[index];
-      const answerValue: unknown = (answers as readonly unknown[])[index];
-      const answer = Array.isArray(answerValue) ? answerValue : undefined;
-      if (prompt === undefined || !Array.isArray(answer)) {
-        return failure(invalidInput("question.reply", "malformed", "bounded answer lists"));
-      }
-      if (answer.length > MAX_QUESTION_ANSWERS || (!prompt.multiple && answer.length > 1)) {
-        return failure(invalidInput("question.reply", "answer count", "bounded prompt answers"));
-      }
-      const seen = new Set<string>();
-      const values: string[] = [];
-      for (const value of answer) {
-        if (
-          typeof value !== "string" ||
-          value.trim().length === 0 ||
-          value.length > MAX_QUESTION_TEXT_LENGTH ||
-          seen.has(value)
-        ) {
-          return failure(invalidInput("question.reply", "malformed", "unique bounded answers"));
-        }
-        const option = prompt.options.some((candidate) => candidate.label === value);
-        if (!option && !prompt.custom) {
-          return failure(
-            invalidInput("question.reply", value, "an option label or an enabled custom answer"),
-          );
-        }
-        seen.add(value);
-        values.push(value);
-      }
-      normalized.push(Object.freeze(values));
-    }
-    return success(Object.freeze(normalized));
-  } catch (cause: unknown) {
-    return failure(invalidInput("question.reply", describeCause(cause), "bounded answer lists"));
-  }
+  return normalizeQuestionAnswers(request, answers, QUESTION_VALIDATION);
 }
 
 function withInstanceToken(
@@ -743,19 +674,11 @@ function withInstanceToken(
   }
   return Object.freeze({
     ...request,
-    questions: Object.freeze(request.questions.map(normalizePrompt)),
+    questions: Object.freeze(
+      request.questions.map((prompt) => normalizeQuestionPrompt(prompt, QUESTION_VALIDATION)),
+    ),
     instanceToken,
   });
-}
-
-function namespacedToken(generated: unknown, namespace: string, sequence: bigint): string {
-  const marker = `question-${namespace}-${sequence.toString(36)}`;
-  if (marker.length >= MAX_QUESTION_TOKEN_LENGTH) {
-    throw new ControllerInputError("question instance token sequence exceeded its bound");
-  }
-  const source = isBoundedToken(generated) ? generated : "generated";
-  const sourceLength = Math.max(1, MAX_QUESTION_TOKEN_LENGTH - marker.length - 1);
-  return `${source.slice(0, sourceLength)}-${marker}`;
 }
 
 let tokenNamespaceSequence = 0n;
@@ -795,23 +718,8 @@ function boundedMaximum(value: number | undefined, maximum: number): number {
   return Math.min(value, maximum);
 }
 
-function malformedRequest(): ControllerResult<QuestionRequest> {
-  return failure(
-    invalidInput("question.request", "unbounded or malformed request", "bounded question fields"),
-  );
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
 function isBoundedToken(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    value.length > 0 &&
-    value.length <= MAX_QUESTION_TOKEN_LENGTH &&
-    !/\p{C}/u.test(value)
-  );
+  return isBoundedQuestionToken(value, MAX_QUESTION_TOKEN_LENGTH);
 }
 
 function isBoundedIndex(value: number | undefined, length: number): value is number {
@@ -827,7 +735,12 @@ function isQuestionCommand(value: string): value is QuestionCommandId {
 }
 
 function isQuestionCommandInput(input: QuestionControllerInput): input is QuestionCommandInput {
-  return input.kind === "command" && isQuestionCommand(input.commandId);
+  return (
+    isRecord(input) &&
+    input.kind === "command" &&
+    typeof input.commandId === "string" &&
+    isQuestionCommand(input.commandId)
+  );
 }
 
 function freezeAnswers(answers: readonly QuestionAnswer[]): readonly QuestionAnswer[] {

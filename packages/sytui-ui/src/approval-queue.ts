@@ -100,8 +100,8 @@ function approvalRow(
       bindings: [
         createActionBinding({
           actionId: isApprovalSnapshot(request)
-            ? approvalActionId(request, "approved")
-            : `${request.id}:approve`,
+            ? boundedActionId(approvalActionId(request, "approved"))
+            : boundedActionId(approvalActionId(viewRequest(request), "approved")),
           commandId: approveCommandId,
           title: `approve ${title}`,
           keyboardRoutes: [{ keys: ["Enter"] }],
@@ -116,8 +116,8 @@ function approvalRow(
       bindings: [
         createActionBinding({
           actionId: isApprovalSnapshot(request)
-            ? approvalActionId(request, "rejected")
-            : `${request.id}:reject`,
+            ? boundedActionId(approvalActionId(request, "rejected"))
+            : boundedActionId(approvalActionId(viewRequest(request), "rejected")),
           commandId: rejectCommandId,
           title: `reject ${title}`,
           keyboardRoutes: [{ keys: ["r"] }],
@@ -132,8 +132,8 @@ function approvalRow(
       bindings: [
         createActionBinding({
           actionId: isApprovalSnapshot(request)
-            ? approvalActionId(request, "deferred")
-            : `${request.id}:defer`,
+            ? boundedActionId(approvalActionId(request, "deferred"))
+            : boundedActionId(approvalActionId(viewRequest(request), "deferred")),
           commandId: deferCommandId,
           title: `defer ${title}`,
           keyboardRoutes: [{ keys: ["d"] }],
@@ -170,6 +170,14 @@ function isApprovalSnapshot(
   return typeof request.instanceToken === "string";
 }
 
+function viewRequest(request: ApprovalRequest | ApprovalRequestSnapshot): ApprovalRequestSnapshot {
+  if (isApprovalSnapshot(request)) return request;
+  return {
+    ...request,
+    instanceToken: `approval-view-${request.id}`,
+  };
+}
+
 function boundedText(value: string, fallback: string): string {
   const trimmed = value.trim();
   return (trimmed.length === 0 ? fallback : trimmed).slice(0, 8_192);
@@ -177,4 +185,15 @@ function boundedText(value: string, fallback: string): string {
 
 function riskLabel(risk: ApprovalRisk | undefined): string {
   return risk === undefined ? "risk unspecified" : `${risk} risk`;
+}
+
+function boundedActionId(value: string): string {
+  if (value.length <= 128) return value;
+  if (/^(?:0|[1-9][0-9]*)$/u.test(value)) return String(BigInt(value));
+  let hash = 14_695_981_039_346_656_037n;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= BigInt(value.charCodeAt(index));
+    hash = (hash * 1_099_511_628_211n) & 18_446_744_073_709_551_615n;
+  }
+  return String(hash === 0n || hash === 1n ? 2n : hash);
 }
