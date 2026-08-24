@@ -116,6 +116,22 @@ describe("@sytui/ui document editor view", () => {
     expect(view.props.documentLineStart).toBe(40_000);
   });
 
+  it("keeps deep virtual line windows addressable", () => {
+    const controller = new DocumentEditorController({
+      length: 5_000_000,
+      lineCount: 5_000_000,
+      readRange: ({ start, end }) => " ".repeat(end - start),
+      readLine: (line) => `line ${String(line)}`,
+    });
+    const view = DocumentEditor({
+      controller,
+      viewport: { topLine: 4_000_000, height: 2, width: 24 },
+    });
+
+    expect(view.props.value).toBe("line 4000000\nline 4000001");
+    expect(view.props.documentLineStart).toBe(4_000_000);
+  });
+
   it("renders an actionable error instead of silently truncating invalid windows", () => {
     const controller = new DocumentEditorController({
       text: "one\ntwo",

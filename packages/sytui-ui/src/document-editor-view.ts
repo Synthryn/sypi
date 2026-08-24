@@ -5,6 +5,7 @@ import {
   type UIElement,
 } from "@sytui/jsx";
 import {
+  MAX_DOCUMENT_LENGTH,
   MAX_DOCUMENT_WINDOW_LENGTH,
   MAX_DOCUMENT_WINDOW_LINES,
   DocumentEditorInputController,
@@ -319,7 +320,8 @@ function validateViewport(
   controller: DocumentEditorController,
 ): DocumentError | undefined {
   const maxLines = Math.min(MAX_DOCUMENT_WINDOW_LINES, controller.source.maxWindowLines);
-  if (!boundedInteger(viewport.topLine, 0, MAX_DOCUMENT_WINDOW_LENGTH)) {
+  const maxTopLine = controller.snapshot.lineCount ?? MAX_DOCUMENT_LENGTH;
+  if (!boundedInteger(viewport.topLine, 0, maxTopLine)) {
     return localError("invalid viewport topLine", "use a non-negative bounded line index");
   }
   if (!boundedInteger(viewport.leftColumn, 0, MAX_DOCUMENT_EDITOR_VIEWPORT_DIMENSION)) {
