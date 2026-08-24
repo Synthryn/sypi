@@ -98,6 +98,33 @@ corpora. The standalone SyTUI fast gate uses `test:fast` for ordinary package
 feedback and leaves those opt-in corpora to the explicit package test command;
 run both before release admission.
 
+## Physical route and accessibility evidence
+
+`runPhysicalRouteMatrix` is a deterministic, side-effect-free release matrix
+for POSIX PTY, ConPTY, tmux, Zellij, GNU Screen, SSH, proxy, suspend/resume,
+Termux phone-sized viewports, and native AT-SPI, UIA, and AX backends. It does
+not inspect the host or infer support from an installed executable. A worker
+must supply every declared capability and a matching trusted receipt before a
+case can claim a physical or native accessibility route. Missing workers,
+unprovisioned bridges, and unsupported platforms remain conditional or
+unavailable with an executable next command.
+
+Feed receipts from the dedicated route admission lane rather than constructing
+them in a consumer:
+
+```ts
+const report = runPhysicalRouteMatrix({
+  testDate: "2026-08-24",
+  implementationCommit,
+  fixtureDigest,
+  observations: workerObservations,
+});
+```
+
+Local and credentialless runs should leave `observations` empty. Their report
+is intentionally not production evidence; a release claim requires the
+external worker's admission and trust checks.
+
 P3-08 adds bounded diagnostics without adding terminal ownership. `minimizeScenario`
 uses a deterministic failure predicate and a hard evaluation/pass budget to
 remove events while preserving the predicate. `serializeReplayArtifact` and

@@ -1,0 +1,428 @@
+import { serializeCanonicalJson, sha256Text, type JsonValue } from "@sytui/spec";
+
+export const PHYSICAL_ROUTE_MATRIX_REVISION = "sytui.physical-route:0.1" as const;
+export const PHYSICAL_ROUTE_MATRIX_SCHEMA_VERSION = 1 as const;
+
+export const PHYSICAL_ROUTE_TARGETS = Object.freeze([
+  terminalTarget("posix-pty-darwin-arm64", "terminal", "darwin", "arm64", "posix-pty", "posix-pty"),
+  terminalTarget("posix-pty-linux-x64", "terminal", "linux", "x64", "posix-pty", "posix-pty"),
+  terminalTarget("conpty-win32-x64", "terminal", "win32", "x64", "conpty", "conpty"),
+  terminalTarget("tmux-darwin-arm64", "terminal", "darwin", "arm64", "tmux", "multiplexer"),
+  terminalTarget("zellij-linux-x64", "terminal", "linux", "x64", "zellij", "multiplexer"),
+  terminalTarget("screen-linux-x64", "terminal", "linux", "x64", "screen", "multiplexer"),
+  terminalTarget("ssh-linux-x64", "terminal", "linux", "x64", "ssh", "ssh"),
+  terminalTarget("proxy-linux-x64", "terminal", "linux", "x64", "proxy", "proxy"),
+  terminalTarget("suspend-linux-x64", "terminal", "linux", "x64", "suspend", "suspend"),
+  terminalTarget("termux-android-arm64-phone", "terminal", "android", "arm64", "termux", "mobile", {
+    columns: 20,
+    rows: 8,
+  }),
+  accessibilityTarget("at-spi-linux-x64", "linux", "x64", "at-spi"),
+  accessibilityTarget("uia-win32-x64", "win32", "x64", "uia"),
+  accessibilityTarget("ax-darwin-arm64", "darwin", "arm64", "ax"),
+] as const);
+
+const ROUTE_NAMES = new Set(PHYSICAL_ROUTE_TARGETS.map((item) => item.route));
+const TARGET_IDS = new Set(PHYSICAL_ROUTE_TARGETS.map((item) => item.id));
+const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
+const COMMIT_PATTERN = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/u;
+const ROUTE_STATUSES = ["passed", "failed", "conditional", "unavailable"] as const;
+
+export type PhysicalRoute =
+  | "posix-pty"
+  | "conpty"
+  | "tmux"
+  | "zellij"
+  | "screen"
+  | "ssh"
+  | "proxy"
+  | "suspend"
+  | "termux"
+  | "at-spi"
+  | "uia"
+  | "ax";
+export type PhysicalRouteClass =
+  | "posix-pty"
+  | "conpty"
+  | "multiplexer"
+  | "ssh"
+  | "proxy"
+  | "suspend"
+  | "mobile"
+  | "accessibility";
+export type PhysicalRouteMatrix = "terminal" | "accessibility";
+export type PhysicalRouteStatus = (typeof ROUTE_STATUSES)[number];
+export type PhysicalRoutePlatform = "darwin" | "linux" | "win32" | "android";
+export type PhysicalRouteArchitecture = "arm64" | "x64";
+
+export interface PhysicalRouteViewport {
+  readonly columns: number;
+  readonly rows: number;
+}
+
+export interface PhysicalRouteTarget {
+  readonly id: string;
+  readonly matrix: PhysicalRouteMatrix;
+  readonly platform: PhysicalRoutePlatform;
+  readonly architecture: PhysicalRouteArchitecture;
+  readonly route: PhysicalRoute;
+  readonly routeClass: PhysicalRouteClass;
+  readonly capabilityRequirements: readonly string[];
+  readonly viewport: PhysicalRouteViewport | null;
+  readonly nextCommand: string;
+}
+
+export interface PhysicalRouteReceipt {
+  readonly schemaVersion: 1;
+  readonly revision: typeof PHYSICAL_ROUTE_MATRIX_REVISION;
+  readonly status: "verified";
+  readonly targetId: string;
+  readonly route: PhysicalRoute;
+  readonly routeClass: PhysicalRouteClass;
+  readonly implementationCommit: string;
+  readonly fixtureDigest: string;
+  readonly observedAt: string;
+  readonly trustDigest: string;
+  readonly source: string;
+  readonly capabilityDigest: string;
+  readonly evidenceDigest: string;
+}
+
+export interface PhysicalRouteObservation {
+  readonly status: PhysicalRouteStatus;
+  readonly capabilities: readonly string[];
+  readonly receipt: PhysicalRouteReceipt | null;
+  readonly reason: string;
+}
+
+export interface PhysicalRouteMatrixInput {
+  readonly testDate: string;
+  readonly implementationCommit: string;
+  readonly fixtureDigest: string;
+  readonly targets?: readonly PhysicalRouteTarget[];
+  readonly observations: Readonly<Record<string, PhysicalRouteObservation>>;
+}
+
+export interface PhysicalRouteCaseResult {
+  readonly id: string;
+  readonly matrix: PhysicalRouteMatrix;
+  readonly platform: PhysicalRoutePlatform;
+  readonly architecture: PhysicalRouteArchitecture;
+  readonly route: PhysicalRoute;
+  readonly routeClass: PhysicalRouteClass;
+  readonly viewport: PhysicalRouteViewport | null;
+  readonly status: PhysicalRouteStatus;
+  readonly physicalRouteClaim: boolean;
+  readonly accessibilityClaim: boolean;
+  readonly capabilities: readonly string[];
+  readonly missingCapabilities: readonly string[];
+  readonly reason: string;
+  readonly nextCommand: string;
+  readonly receiptDigest: string | null;
+}
+
+export interface PhysicalRouteCoverage {
+  readonly status: "enabled" | "disabled";
+  readonly caseIds: readonly string[];
+  readonly reason: string;
+}
+
+export interface PhysicalRouteMatrixReport {
+  readonly schemaVersion: 1;
+  readonly revision: typeof PHYSICAL_ROUTE_MATRIX_REVISION;
+  readonly testDate: string;
+  readonly implementationCommit: string;
+  readonly fixtureDigest: string;
+  readonly cases: readonly PhysicalRouteCaseResult[];
+  readonly coverage: Readonly<Record<string, PhysicalRouteCoverage>>;
+  readonly claims: Readonly<{
+    readonly physicalRouteClaims: number;
+    readonly accessibilityClaims: number;
+    readonly mobileRouteClaims: number;
+    readonly conditionalOrUnavailable: number;
+  }>;
+  readonly status: "passed" | "failed" | "conditional";
+  readonly failClosed: true;
+  readonly blockers: readonly PhysicalRouteBlocker[];
+  readonly reportDigest: string;
+}
+
+export interface PhysicalRouteBlocker {
+  readonly caseId: string;
+  readonly reason: string;
+  readonly nextCommand: string;
+}
+
+export function runPhysicalRouteMatrix(input: PhysicalRouteMatrixInput): PhysicalRouteMatrixReport {
+  validateInput(input);
+  const targets = input.targets ?? PHYSICAL_ROUTE_TARGETS;
+  validateTargets(targets);
+  const cases = Object.freeze(
+    targets.map((item) => evaluateCase(item, input.observations[item.id], input)),
+  );
+  const blockers = Object.freeze(
+    cases
+      .filter((item) => item.status !== "passed")
+      .map((item) => ({ caseId: item.id, reason: item.reason, nextCommand: item.nextCommand })),
+  );
+  const coverage = buildCoverage(cases);
+  const status: PhysicalRouteMatrixReport["status"] = cases.some((item) => item.status === "failed")
+    ? "failed"
+    : blockers.length > 0
+      ? "conditional"
+      : "passed";
+  const unsigned = {
+    schemaVersion: PHYSICAL_ROUTE_MATRIX_SCHEMA_VERSION,
+    revision: PHYSICAL_ROUTE_MATRIX_REVISION,
+    testDate: input.testDate,
+    implementationCommit: input.implementationCommit,
+    fixtureDigest: input.fixtureDigest,
+    cases,
+    coverage,
+    claims: Object.freeze({
+      physicalRouteClaims: cases.filter((item) => item.physicalRouteClaim).length,
+      accessibilityClaims: cases.filter((item) => item.accessibilityClaim).length,
+      mobileRouteClaims: cases.filter((item) => item.viewport !== null && item.physicalRouteClaim)
+        .length,
+      conditionalOrUnavailable: cases.filter(
+        (item) => item.status === "conditional" || item.status === "unavailable",
+      ).length,
+    }),
+    status,
+    failClosed: true as const,
+    blockers,
+  };
+  return Object.freeze({ ...unsigned, reportDigest: hashJson(unsigned) });
+}
+
+export function serializePhysicalRouteMatrixReport(report: PhysicalRouteMatrixReport): string {
+  validateReport(report);
+  return `${serializeCanonicalJson(toJsonValue(report))}\n`;
+}
+
+function terminalTarget(
+  id: string,
+  matrix: "terminal",
+  platform: PhysicalRoutePlatform,
+  architecture: PhysicalRouteArchitecture,
+  route: Exclude<PhysicalRoute, "at-spi" | "uia" | "ax">,
+  routeClass: Exclude<PhysicalRouteClass, "accessibility">,
+  viewport: PhysicalRouteViewport | null = null,
+): PhysicalRouteTarget {
+  const capabilities = ["pty", "resize", "split-input", "restoration"];
+  if (route === "conpty") capabilities.push("conpty");
+  if (["tmux", "zellij", "screen"].includes(route)) capabilities.push("multiplexer");
+  if (route === "ssh") capabilities.push("ssh");
+  if (route === "proxy") capabilities.push("proxy");
+  if (route === "suspend") capabilities.push("suspend");
+  if (route === "termux") capabilities.push("termux", "phone-sized");
+  return Object.freeze({
+    id,
+    matrix,
+    platform,
+    architecture,
+    route,
+    routeClass,
+    capabilityRequirements: Object.freeze(capabilities),
+    viewport,
+    nextCommand: `run the ${route} route on a ${platform} ${architecture} worker and attach a trusted receipt`,
+  });
+}
+
+function accessibilityTarget(
+  id: string,
+  platform: Exclude<PhysicalRoutePlatform, "android">,
+  architecture: PhysicalRouteArchitecture,
+  route: "at-spi" | "uia" | "ax",
+): PhysicalRouteTarget {
+  return Object.freeze({
+    id,
+    matrix: "accessibility",
+    platform,
+    architecture,
+    route,
+    routeClass: "accessibility",
+    capabilityRequirements: Object.freeze(["native-accessibility", route]),
+    viewport: null,
+    nextCommand: `configure a cooperating ${route} accessibility host and attach a trusted receipt`,
+  });
+}
+
+function evaluateCase(
+  routeTarget: PhysicalRouteTarget,
+  observation: PhysicalRouteObservation | undefined,
+  input: PhysicalRouteMatrixInput,
+): PhysicalRouteCaseResult {
+  const candidate = observation ?? {
+    status: "unavailable" as const,
+    capabilities: [],
+    receipt: null,
+    reason: "no capability-gated receipt was supplied",
+  };
+  validateObservation(candidate, routeTarget);
+  const capabilities = [...new Set(candidate.capabilities)].toSorted();
+  const missingCapabilities = routeTarget.capabilityRequirements.filter(
+    (name) => !capabilities.includes(name),
+  );
+  const receiptValid =
+    candidate.receipt !== null && validReceipt(candidate.receipt, routeTarget, input);
+  let status = candidate.status;
+  let reason = candidate.reason;
+  if (candidate.status === "passed" && missingCapabilities.length > 0) {
+    status = "failed";
+    reason = `verified route is missing capabilities: ${missingCapabilities.join(", ")}`;
+  } else if (candidate.status === "passed" && !receiptValid) {
+    status = "failed";
+    reason = "passed route observation has no trusted matching receipt";
+  }
+  const claimed = status === "passed" && receiptValid && missingCapabilities.length === 0;
+  return Object.freeze({
+    id: routeTarget.id,
+    matrix: routeTarget.matrix,
+    platform: routeTarget.platform,
+    architecture: routeTarget.architecture,
+    route: routeTarget.route,
+    routeClass: routeTarget.routeClass,
+    viewport: routeTarget.viewport,
+    status,
+    physicalRouteClaim: claimed && routeTarget.matrix === "terminal",
+    accessibilityClaim: claimed && routeTarget.matrix === "accessibility",
+    capabilities: Object.freeze(capabilities),
+    missingCapabilities: Object.freeze(missingCapabilities),
+    reason,
+    nextCommand: status === "passed" ? "none" : routeTarget.nextCommand,
+    receiptDigest: receiptValid && candidate.receipt !== null ? hashJson(candidate.receipt) : null,
+  });
+}
+
+function buildCoverage(
+  cases: readonly PhysicalRouteCaseResult[],
+): Readonly<Record<string, PhysicalRouteCoverage>> {
+  const names = new Set(cases.map((item) => item.route));
+  const coverage: Record<string, PhysicalRouteCoverage> = {};
+  for (const name of names) {
+    const matching = cases.filter((item) => item.route === name);
+    const enabled = matching.every((item) => item.status === "passed");
+    coverage[name] = Object.freeze({
+      status: enabled ? "enabled" : "disabled",
+      caseIds: Object.freeze(matching.map((item) => item.id)),
+      reason: enabled
+        ? "all capability-gated cases passed"
+        : "one or more route cases is conditional, unavailable, or failed",
+    });
+  }
+  return Object.freeze(coverage);
+}
+
+function validateInput(input: PhysicalRouteMatrixInput): void {
+  if (
+    !DATE_PATTERN.test(input.testDate) ||
+    Number.isNaN(Date.parse(`${input.testDate}T00:00:00Z`))
+  ) {
+    throw new Error("physical route matrix testDate must be an ISO calendar date");
+  }
+  if (!COMMIT_PATTERN.test(input.implementationCommit)) {
+    throw new Error("physical route matrix implementationCommit must be a Git commit");
+  }
+  if (!SHA256_PATTERN.test(input.fixtureDigest)) {
+    throw new Error("physical route matrix fixtureDigest must be a SHA-256 digest");
+  }
+}
+
+function validateTargets(targets: readonly PhysicalRouteTarget[]): void {
+  if (targets.length === 0 || targets.length > 64) {
+    throw new Error("physical route matrix requires one through 64 targets");
+  }
+  const ids = new Set<string>();
+  for (const item of targets) {
+    if (ids.has(item.id) || !TARGET_IDS.has(item.id)) {
+      throw new Error(`physical route matrix target ${item.id} is duplicated or not approved`);
+    }
+    ids.add(item.id);
+    if (!ROUTE_NAMES.has(item.route))
+      throw new Error(`physical route ${item.route} is not approved`);
+    if (item.viewport !== null && (item.viewport.columns < 20 || item.viewport.rows < 8)) {
+      throw new Error(`physical route target ${item.id} is below the supported 20x8 viewport`);
+    }
+  }
+}
+
+function validateObservation(
+  observation: PhysicalRouteObservation,
+  routeTarget: PhysicalRouteTarget,
+): void {
+  if (!ROUTE_STATUSES.includes(observation.status)) {
+    throw new Error(`physical route target ${routeTarget.id} has an unsupported status`);
+  }
+  if (observation.reason.trim().length === 0) {
+    throw new Error(`physical route target ${routeTarget.id} requires a reason`);
+  }
+  const names = new Set(observation.capabilities);
+  if (
+    names.size !== observation.capabilities.length ||
+    observation.capabilities.some((name) => name.trim() === "")
+  ) {
+    throw new Error(`physical route target ${routeTarget.id} has invalid capabilities`);
+  }
+}
+
+function validReceipt(
+  receipt: PhysicalRouteReceipt,
+  routeTarget: PhysicalRouteTarget,
+  input: PhysicalRouteMatrixInput,
+): boolean {
+  if (
+    receipt.schemaVersion !== 1 ||
+    receipt.revision !== PHYSICAL_ROUTE_MATRIX_REVISION ||
+    receipt.status !== "verified" ||
+    receipt.targetId !== routeTarget.id ||
+    receipt.route !== routeTarget.route ||
+    receipt.routeClass !== routeTarget.routeClass ||
+    receipt.implementationCommit !== input.implementationCommit ||
+    receipt.fixtureDigest !== input.fixtureDigest ||
+    receipt.observedAt !== input.testDate ||
+    receipt.source.trim().length === 0 ||
+    !DATE_PATTERN.test(receipt.observedAt) ||
+    !SHA256_PATTERN.test(receipt.trustDigest) ||
+    !SHA256_PATTERN.test(receipt.capabilityDigest) ||
+    !SHA256_PATTERN.test(receipt.evidenceDigest)
+  ) {
+    return false;
+  }
+  return receipt.capabilityDigest === hashJson([...routeTarget.capabilityRequirements].toSorted());
+}
+
+function validateReport(report: PhysicalRouteMatrixReport): void {
+  if (report.schemaVersion !== 1 || report.revision !== PHYSICAL_ROUTE_MATRIX_REVISION) {
+    throw new Error("physical route matrix report schema is unsupported");
+  }
+  if (!report.failClosed || !SHA256_PATTERN.test(report.reportDigest)) {
+    throw new Error("physical route matrix report is not fail-closed or has an invalid digest");
+  }
+  const { reportDigest: _, ...unsigned } = report;
+  if (hashJson(unsigned) !== report.reportDigest) {
+    throw new Error("physical route matrix report digest does not match its contents");
+  }
+}
+
+function hashJson(value: unknown): string {
+  return sha256Text(serializeCanonicalJson(toJsonValue(value)));
+}
+
+function toJsonValue(value: unknown): JsonValue {
+  if (value === null) return null;
+  if (typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value))
+      throw new Error("physical route matrix contains a non-finite number");
+    return value;
+  }
+  if (Array.isArray(value)) return Object.freeze(value.map((entry) => toJsonValue(entry)));
+  if (typeof value === "object") {
+    const object: { [key: string]: JsonValue } = {};
+    for (const [key, entry] of Object.entries(value)) object[key] = toJsonValue(entry);
+    return Object.freeze(object);
+  }
+  throw new Error("physical route matrix contains a non-JSON value");
+}

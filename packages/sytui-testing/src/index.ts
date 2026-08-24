@@ -27,6 +27,29 @@ export {
   serializeReplayArtifact,
 } from "./diagnostics.ts";
 export { minimizeScenario } from "./minimizer.ts";
+export {
+  PHYSICAL_ROUTE_MATRIX_REVISION,
+  PHYSICAL_ROUTE_MATRIX_SCHEMA_VERSION,
+  PHYSICAL_ROUTE_TARGETS,
+  runPhysicalRouteMatrix,
+  serializePhysicalRouteMatrixReport,
+} from "./physical-route-matrix.ts";
+export type {
+  PhysicalRoute,
+  PhysicalRouteArchitecture,
+  PhysicalRouteCaseResult,
+  PhysicalRouteClass,
+  PhysicalRouteCoverage,
+  PhysicalRouteMatrix,
+  PhysicalRouteMatrixInput,
+  PhysicalRouteMatrixReport,
+  PhysicalRouteObservation,
+  PhysicalRoutePlatform,
+  PhysicalRouteReceipt,
+  PhysicalRouteStatus,
+  PhysicalRouteTarget,
+  PhysicalRouteViewport,
+} from "./physical-route-matrix.ts";
 export { PRIVACY_LIMITS, redactJsonValue, redactText } from "./privacy.ts";
 export {
   ADAPTER_CONFORMANCE_SCHEMA_REVISION,
