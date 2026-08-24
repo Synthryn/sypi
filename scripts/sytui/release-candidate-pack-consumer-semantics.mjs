@@ -42,7 +42,7 @@ export function consumerSemanticHarnessSource() {
   );
   assert.equal(clickPress.ok, true, "packed click press dispatch failed");
   assert.equal(clickPress.value.pointer?.activated, false, "packed click activated before release");
-  assert.equal(clickPress.value.pointer?.targetId, buttonCommandTarget.nodeId, "packed click hit target changed");
+  assert.equal(clickPress.value.pointer?.ownerId, buttonCommandTarget.nodeId, "packed click hit owner changed");
   assert.ok(clickPress.value.pointer?.event !== null, "packed click hit dispatch event is missing");
   const clickRelease = await current.app.interaction.dispatchAsync(
     pointerEvent("release", buttonColumn, buttonRow, 11),
@@ -50,7 +50,7 @@ export function consumerSemanticHarnessSource() {
   assert.equal(clickRelease.ok, true, "packed click release dispatch failed");
   assert.equal(clickRelease.value.pointer?.activated, true, "packed click did not activate on release");
   assert.equal(clickRelease.value.pointer?.captured, false, "packed click unexpectedly captured a pointer");
-  assert.equal(clickRelease.value.pointer?.targetId, buttonCommandTarget.nodeId, "packed click release target changed");
+  assert.equal(clickRelease.value.pointer?.ownerId, buttonCommandTarget.nodeId, "packed click release owner changed");
   assert.equal(clickRelease.value.command?.commandId, "activate", "packed click command was not dispatched");
   assert.equal(clickRelease.value.command?.gesture, "activate", "packed click gesture was not activation");
   assert.equal(clickRelease.value.command?.pointer?.phase, "release", "packed click pointer phase was not preserved");
@@ -76,7 +76,7 @@ export function consumerSemanticHarnessSource() {
   );
   assert.equal(dragMove.ok, true, "packed drag move dispatch failed");
   assert.equal(dragMove.value.pointer?.captured, true, "packed drag did not capture its pointer");
-  assert.equal(dragMove.value.pointer?.targetId, buttonCommandTarget.nodeId, "packed drag capture target changed");
+  assert.equal(dragMove.value.pointer?.ownerId, buttonCommandTarget.nodeId, "packed drag capture owner changed");
   assert.ok(dragMove.value.pointer?.event !== null, "packed drag event dispatch is missing");
   assert.equal(dragMove.value.command?.commandId, "activate", "packed drag command was not dispatched");
   assert.equal(dragMove.value.command?.gesture, "drag", "packed drag gesture was not preserved");
@@ -123,7 +123,7 @@ export function consumerSemanticHarnessSource() {
 
   const semanticCoverage = [
     clickRelease.value.pointer?.activated === true ? "activation" : null,
-    clickPress.value.pointer?.event !== null && clickRelease.value.pointer?.targetId === buttonCommandTarget.nodeId ? "hit-dispatch" : null,
+    clickPress.value.pointer?.event !== null && clickRelease.value.pointer?.ownerId === buttonCommandTarget.nodeId ? "hit-dispatch" : null,
     dragMove.value.pointer?.captured === true ? "pointer-capture" : null,
     dragCommands.length >= 1 && dragContexts.length >= 1 ? "drag-dispatch" : null,
     activationCommands.length === 1 && activationContexts.length === 1 && dragCommands.length >= 1 && dragContexts.length >= 1 ? "callback-counts" : null,
@@ -145,7 +145,7 @@ export function consumerSemanticHarnessSource() {
         phase: activationContexts[0].pointer?.phase,
         pointerId: activationContexts[0].pointer?.pointerId,
       },
-      targetMatched: clickRelease.value.pointer?.targetId === buttonCommandTarget.nodeId,
+      targetMatched: clickRelease.value.pointer?.ownerId === buttonCommandTarget.nodeId,
     },
     drag: {
       callbackCount: dragContexts.length,
@@ -157,7 +157,7 @@ export function consumerSemanticHarnessSource() {
         phase: dragContexts[0].pointer?.phase,
         pointerId: dragContexts[0].pointer?.pointerId,
       },
-      targetMatched: dragMove.value.pointer?.targetId === buttonCommandTarget.nodeId,
+      targetMatched: dragMove.value.pointer?.ownerId === buttonCommandTarget.nodeId,
     },
     touch: {
       cancelPhase: touchCancel.value.event.action,
