@@ -62,6 +62,70 @@ export interface CommandKeymapInspection {
 export type KeymapLayer = CommandKeymapLayer;
 export type KeymapInspection = CommandKeymapInspection;
 
+/**
+ * Convert the stable wire signature used by diagnostics into the same compact
+ * labels shown by shortcut legends. Invalid or oversized input is rendered as
+ * a bounded placeholder instead of escaping into a help surface.
+ */
+export function formatKeySignature(signature: string): string {
+  if (typeof signature !== "string" || signature.length === 0 || signature.length > 256) {
+    return "?";
+  }
+  const tokens = signature.split(">");
+  if (tokens.length === 0 || tokens.length > 8 || tokens.some((token) => token.length === 0)) {
+    return "?";
+  }
+  return tokens.map(formatKeySignatureToken).join(" ");
+}
+
+/** Produce a concise actionable description for a route conflict. */
+export function formatCommandConflict(diagnostic: CommandConflictDiagnostic): string {
+  if (diagnostic === null || typeof diagnostic !== "object") return "invalid keymap conflict";
+  const route =
+    diagnostic.input === "keyboard"
+      ? formatKeySignature(diagnostic.signature)
+      : formatPointerSignature(diagnostic.signature);
+  const conflicting =
+    diagnostic.input === "keyboard" && diagnostic.conflictingSignature !== undefined
+      ? formatKeySignature(diagnostic.conflictingSignature)
+      : undefined;
+  if (diagnostic.kind === "prefix" && conflicting !== undefined) {
+    return `prefix ${route} overlaps ${conflicting}; ${diagnostic.winner} wins`;
+  }
+  return `${route} is claimed by ${diagnostic.winner}; ${diagnostic.loser} is shadowed`;
+}
+
+function formatKeySignatureToken(token: string): string {
+  const parts = token.split("+");
+  const key = parts.pop();
+  if (key === undefined || key.length === 0 || parts.length > 4) return "?";
+  const modifiers = parts.map((modifier) => {
+    switch (modifier) {
+      case "control":
+        return "Ctrl";
+      case "alt":
+        return "Alt";
+      case "shift":
+        return "Shift";
+      case "meta":
+        return "Meta";
+      default:
+        return "?";
+    }
+  });
+  if (modifiers.includes("?")) return "?";
+  const label =
+    key.length === 1 ? key.toUpperCase() : `${key.charAt(0).toUpperCase()}${key.slice(1)}`;
+  return [...modifiers, label].join("+");
+}
+
+function formatPointerSignature(signature: string): string {
+  if (typeof signature !== "string" || signature.length === 0 || signature.length > 256) {
+    return "pointer input";
+  }
+  return signature.replace(":", " ");
+}
+
 export function displayKeySequence(sequence: readonly KeyStroke[]): string {
   return sequence.map(displayKeyStroke).join(" ");
 }

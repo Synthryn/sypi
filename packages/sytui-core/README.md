@@ -164,6 +164,31 @@ if (!compiled.ok) throw new Error(compiled.error.code);
 const legend = compiled.value.inspection.legend;
 ```
 
+For larger applications, the document form keeps layer ownership explicit. A
+command without a `layer` field inherits the containing layer ID:
+
+```ts
+const compiled = compileKeymap({
+  layers: [
+    {
+      id: "global",
+      commands: [{ id: "help", title: "show help", source: "application", keys: "?" }],
+    },
+    {
+      id: "editor",
+      commands: [{ id: "save", title: "save file", source: "focused-component", keys: "ctrl+s" }],
+    },
+  ],
+});
+```
+
+Use spaces or `>` between strokes (`ctrl+k ctrl+p` and `ctrl+k>ctrl+p` are
+equivalent). Prefix overlaps are retained as deterministic diagnostics so a
+leader chord can coexist with a shorter route; set
+`prefixConflicts: "reject"` to make that an admission error. `formatKeySignature`
+and `formatCommandConflict` turn inspection data into compact legend or help
+text without exposing the internal wire spelling.
+
 The compiler is deliberately not a programmable parser plug-in surface: route
 syntax, precedence, conflict diagnostics, and resource limits remain owned by
 the interaction kernel so keyboard, pointer, and adapter behavior cannot drift.
