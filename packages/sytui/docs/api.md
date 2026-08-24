@@ -313,6 +313,11 @@ void binding;
 void source;
 ```
 
+`SytuiControllerSource.listenerFailure` reports the first subscriber failure
+as a redacted `SytuiError`. The failed subscriber is removed, so a throwing
+consumer cannot crash a later controller notification or run repeatedly. Fix
+the subscriber and subscribe it again after observing the diagnostic.
+
 For a headless test, import the separate testing package root. It does not add
 terminal ownership or a runtime dependency to the application:
 

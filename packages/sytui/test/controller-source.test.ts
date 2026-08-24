@@ -92,4 +92,47 @@ describe("createControllerSource", () => {
 
     set.dispose();
   });
+
+  it("contains subscriber failures and exposes a redacted diagnostic", async () => {
+    const input = new TextInputController({ value: "" });
+    const source = createAppSource({
+      initialState: null,
+      render: () => element("connected"),
+    });
+    const connected = createControllerSource({
+      source,
+      controllers: { input },
+    });
+    const failure = new Error("token=do-not-leak");
+    let calls = 0;
+    connected.subscribe(() => {
+      calls += 1;
+      throw failure;
+    });
+
+    expect(input.dispatch({ kind: "command", commandId: "input.insert", text: "a" })).toMatchObject(
+      {
+        ok: true,
+      },
+    );
+    await flushNotifications();
+
+    expect(calls).toBe(1);
+    expect(connected.listenerFailure).toMatchObject({
+      code: "SYTUI_CONTROLLER_SOURCE_LISTENER_FAILED",
+      redacted: true,
+    });
+    expect(connected.listenerFailure?.cause).not.toContain("token=do-not-leak");
+
+    expect(input.dispatch({ kind: "command", commandId: "input.insert", text: "b" })).toMatchObject(
+      {
+        ok: true,
+      },
+    );
+    await flushNotifications();
+    expect(calls).toBe(1);
+
+    connected.dispose();
+    input.dispose();
+  });
 });

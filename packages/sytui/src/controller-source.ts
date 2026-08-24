@@ -1,4 +1,5 @@
 import type { ControllerSet, ControllerSetMap } from "@sytui/controllers";
+import { SytuiAppError, type SytuiError } from "./errors.ts";
 import type { AppSource, RenderContext, UIElement } from "./public-types.ts";
 
 /** Named controllers accepted by the source bridge. */
@@ -16,7 +17,10 @@ export interface SytuiControllerSourceOptions<State, Controllers extends SytuiCo
 }
 
 /** An application source whose invalidation follows one or more controllers. */
-export type SytuiControllerSource<State> = AppSource<State>;
+export interface SytuiControllerSource<State> extends AppSource<State> {
+  /** The first listener failure observed after a coalesced notification. */
+  readonly listenerFailure: SytuiError | null;
+}
 
 /**
  * Connect caller-owned controllers to an application source.
@@ -31,6 +35,7 @@ export function createControllerSource<State, Controllers extends SytuiControlle
 ): SytuiControllerSource<State> {
   let disposed = false;
   let notificationPending = false;
+  let listenerFailure: SytuiError | null = null;
   const listeners = new Set<() => void>();
   const unsubscribeControllers: (() => void)[] = [];
 
@@ -41,7 +46,19 @@ export function createControllerSource<State, Controllers extends SytuiControlle
       notificationPending = false;
       if (disposed) return;
       const pendingListeners = new Set<() => void>(listeners);
-      for (const listener of pendingListeners) listener();
+      for (const listener of pendingListeners) {
+        try {
+          listener();
+        } catch (cause: unknown) {
+          listenerFailure ??= new SytuiAppError({
+            code: "SYTUI_CONTROLLER_SOURCE_LISTENER_FAILED",
+            message: "sytui controller source listener failed after invalidation",
+            remedy: "repair or remove the controller source listener before subscribing again",
+            cause,
+          });
+          listeners.delete(listener);
+        }
+      }
     });
   };
 
@@ -62,6 +79,9 @@ export function createControllerSource<State, Controllers extends SytuiControlle
   }
 
   const bridge: SytuiControllerSource<State> = {
+    get listenerFailure(): SytuiError | null {
+      return listenerFailure;
+    },
     getSnapshot: (): State => options.source.getSnapshot(),
     render: (state: State, context?: RenderContext): UIElement =>
       options.source.render(state, context),
