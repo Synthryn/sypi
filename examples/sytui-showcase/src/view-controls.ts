@@ -1,5 +1,5 @@
 import { type ShowcaseControllers, type ShowcaseState } from "./index.ts";
-import type { SytuiInputAttachment, UIElement } from "sytui";
+import { cx, type SytuiInputAttachment, type UIElement } from "sytui";
 import {
   Alert,
   Button,
@@ -54,7 +54,7 @@ export function renderControlPanels(
 export function renderThemePanel(): UIElement {
   return Panel({
     label: "theme modes",
-    className: "row gap-1 p-1 bg-surface border-border",
+    className: cx("row", "gap-1", "p-1", "bg-surface", "border-border"),
     children: [
       Text({ text: "themes", className: "fg-heading bold" }),
       Text({ text: "dark · light · no-color", className: "fg-accent" }),
@@ -66,7 +66,7 @@ export function renderThemePanel(): UIElement {
 export function renderResponsiveRecipe(columns: number): UIElement {
   return Panel({
     label: "responsive recipe",
-    className: "col gap-1 p-1 bg-surface border-border",
+    className: cx("col", "gap-1", "p-1", "bg-surface", "border-border"),
     children: ResponsiveShell({
       id: "responsive-recipe",
       label: "responsive recipe shell",
@@ -96,7 +96,7 @@ function renderFormControls(
 ): UIElement {
   return Panel({
     label: "forms and controls",
-    className: "col gap-1 p-1 bg-surface border-border",
+    className: cx("col", "gap-1", "p-1", "bg-surface", "border-border"),
     children: [
       Form({
         label: "preferences",
@@ -184,7 +184,7 @@ function renderEditorControls(
 ): UIElement {
   return Panel({
     label: "editor and composer",
-    className: "col gap-1 p-1 bg-surface border-border",
+    className: cx("col", "gap-1", "p-1", "bg-surface", "border-border"),
     children: [
       Editor({
         id: "showcase.editor",
@@ -194,7 +194,7 @@ function renderEditorControls(
         height: 4,
         saveCommandId: "showcase.editor.save",
         cancelCommandId: "showcase.editor.cancel",
-        className: "col gap-1 focus-within:border-focus",
+        className: cx("col", "gap-1", "focus-within:border-focus"),
       }),
       Row({
         label: "editor affordances",

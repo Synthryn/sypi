@@ -522,7 +522,7 @@ function renderShowcase(
 function renderNavbar(columns: number): UIElement {
   return Navbar({
     label: "showcase navigation",
-    className: "row gap-1 p-1 bg-raised",
+    className: cx("row", "gap-1", "p-1", "bg-raised"),
     children: [
       Text({ text: "SyTUI showcase", className: "fg-accent bold" }),
       Text({ text: `${columns} columns`, className: "fg-muted" }),
@@ -538,7 +538,7 @@ function renderNavbar(columns: number): UIElement {
             pointerRoutes: [{ gesture: "activate", button: "primary" }],
           },
         ],
-        className: "bg-surface focus:bg-focus",
+        className: cx("bg-surface", "focus:bg-focus"),
         children: Text({ text: "palette" }),
       }),
       Button({
@@ -572,7 +572,7 @@ function renderNavbar(columns: number): UIElement {
 function renderSidebar(state: ShowcaseState, controllers: ShowcaseControllers): UIElement {
   return Sidebar({
     label: "catalogue navigation",
-    className: "col gap-1 p-1 bg-surface",
+    className: cx("col", "gap-1", "p-1", "bg-surface"),
     children: [
       Text({ text: "surfaces", className: "fg-heading bold" }),
       List({
@@ -584,7 +584,7 @@ function renderSidebar(state: ShowcaseState, controllers: ShowcaseControllers): 
         selectedId: selectedControllerId(controllers.projects),
         controller: controllers.projects,
         maxVisibleItems: 3,
-        className: "col gap-1 selected:bg-selection focus-within:border-focus",
+        className: cx("col", "gap-1", "selected:bg-selection", "focus-within:border-focus"),
       }),
       Tree({
         label: "workspace tree",
@@ -633,7 +633,7 @@ function renderMain(
     label: "showcase content",
     direction: "column",
     gap: 1,
-    className: "col gap-1 p-1 overflow-clip",
+    className: cx("col", "gap-1", "p-1", "overflow-clip"),
     children: [
       Tabs({
         label: "showcase sections",
@@ -643,7 +643,7 @@ function renderMain(
         })),
         activeId: activeTab,
         controller: controllers.tabs,
-        className: "row gap-1 p-1 bg-surface selected:bg-selection",
+        className: cx("row", "gap-1", "p-1", "bg-surface", "selected:bg-selection"),
       }),
       renderResponsiveRecipe(columns),
       renderThemePanel(),
@@ -659,7 +659,7 @@ function renderMain(
           { label: "activate", keys: ["enter"] },
           { label: "close overlay", keys: ["escape"] },
         ],
-        className: "col gap-1 p-1 bg-surface",
+        className: cx("col", "gap-1", "p-1", "bg-surface"),
       }),
     ],
   });
@@ -688,7 +688,7 @@ function renderDataPanels(
     panes: [
       Panel({
         label: "records",
-        className: "col gap-1 p-1 bg-surface border-border",
+        className: cx("col", "gap-1", "p-1", "bg-surface", "border-border"),
         children: [
           Text({ text: "records", className: "fg-heading bold" }),
           Table({
@@ -718,7 +718,7 @@ function renderDataPanels(
       }),
       Panel({
         label: "telemetry",
-        className: "col gap-1 p-1 bg-surface border-border",
+        className: cx("col", "gap-1", "p-1", "bg-surface", "border-border"),
         children: [
           Chart({ label: "runtime chart", points: CHART_POINTS, columns, valueSuffix: "ms" }),
           Inspector({
@@ -763,7 +763,7 @@ function renderContentPanels(controllers: ShowcaseControllers): UIElement {
     children: [
       Panel({
         label: "rich content",
-        className: "col gap-1 p-1 bg-surface border-border",
+        className: cx("col", "gap-1", "p-1", "bg-surface", "border-border"),
         children: [
           Markdown({
             label: "markdown preview",
@@ -795,7 +795,7 @@ function renderContentPanels(controllers: ShowcaseControllers): UIElement {
       }),
       Panel({
         label: "streaming content",
-        className: "col gap-1 p-1 bg-surface border-border",
+        className: cx("col", "gap-1", "p-1", "bg-surface", "border-border"),
         children: [
           Transcript({
             label: "assistant transcript",
