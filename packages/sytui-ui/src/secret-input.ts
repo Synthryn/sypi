@@ -310,7 +310,7 @@ function buildInputBindings(options: InputBindingOptions): readonly UIActionBind
       clipboardBinding(options.cutCommandId, "cut secret", "Control+X", options.disabled),
     );
   }
-  const existingCommands = new Set(protectedBindings.map((binding) => binding.commandId));
+  const existingCommands = new Set<string>(protectedBindings.map((binding) => binding.commandId));
   for (const binding of capabilityBindings) {
     if (!existingCommands.has(binding.commandId)) protectedBindings.push(binding);
   }

@@ -678,7 +678,7 @@ function adaptCommandModifiers(
   const output = modifiers.map((entry) =>
     requiredEnum(entry, ["alt", "control", "meta", "shift"] as const, label),
   );
-  if (new Set(output).size !== output.length) throw new TypeError(`duplicate ${label}`);
+  if (new Set<string>(output).size !== output.length) throw new TypeError(`duplicate ${label}`);
   return Object.freeze(output);
 }
 
