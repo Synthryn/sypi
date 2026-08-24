@@ -1,0 +1,251 @@
+/** @jsxImportSource @sytui/jsx */
+
+import { describe, expect, it } from "vitest";
+import { TextInputController, type ClipboardOperationOptions } from "@sytui/controllers";
+import {
+  createInputInteractionArtifactSnapshot,
+  type InputInteractionArtifactSnapshot,
+  type InputKeyEvent,
+} from "@sytui/host-node";
+import { renderElement, type UIElement } from "@sytui/jsx";
+
+import {
+  cleanupInputBindingOperations,
+  createActionInteractionOptions,
+  type SytuiInputBinding,
+  type SytuiInputClipboardCapability,
+} from "../src/input-binding.ts";
+
+function artifactsFor(element: UIElement): InputInteractionArtifactSnapshot {
+  const rendered = renderElement(element, {
+    baseRevision: null,
+    revision: 1n,
+    sessionGeneration: 1n,
+    viewport: { columns: 20, rows: 4 },
+  });
+  if (!rendered.ok) throw new Error(`render failed: ${rendered.error.code}`);
+  return createInputInteractionArtifactSnapshot(rendered.value.result);
+}
+
+function key(
+  value: string,
+  modifiers: readonly ("ctrl" | "alt" | "meta" | "shift")[] = [],
+  routeGeneration = "1",
+): InputKeyEvent {
+  return { key: value, modifiers, routeGeneration, type: "key" };
+}
+
+function requireAsyncKey(
+  options: ReturnType<typeof createActionInteractionOptions>,
+): NonNullable<NonNullable<typeof options>["onKeyAsync"]> {
+  const handler = options?.onKeyAsync;
+  if (handler === undefined) throw new Error("async clipboard key bridge unavailable");
+  return handler;
+}
+
+function deferred<Value>(): {
+  readonly promise: Promise<Value>;
+  readonly resolve: (value: Value) => void;
+} {
+  let resolvePromise: ((value: Value) => void) | undefined;
+  const promise = new Promise<Value>((resolve) => {
+    resolvePromise = resolve;
+  });
+  if (resolvePromise === undefined) throw new Error("deferred promise did not initialize");
+  return { promise, resolve: resolvePromise };
+}
+
+function bridge(
+  binding: SytuiInputBinding,
+  artifacts: InputInteractionArtifactSnapshot,
+): ReturnType<typeof createActionInteractionOptions> {
+  return createActionInteractionOptions(
+    undefined,
+    undefined,
+    undefined,
+    [binding],
+    () => artifacts,
+    () => binding.nodeId,
+  );
+}
+
+function inputArtifacts(nodeId: bigint): InputInteractionArtifactSnapshot {
+  return artifactsFor(
+    <input
+      id={nodeId}
+      semantics={{ name: "clipboard input", role: "textbox" }}
+      style={{ interaction: { focusable: true } }}
+    />,
+  );
+}
+
+function capability(
+  readText: ((options: ClipboardOperationOptions) => string | PromiseLike<string>) | undefined,
+  writeText:
+    | ((text: string, options: ClipboardOperationOptions) => boolean | PromiseLike<boolean>)
+    | undefined,
+  routeGeneration = "1",
+): SytuiInputClipboardCapability {
+  return {
+    ...(readText === undefined
+      ? {}
+      : {
+          readText: async (options: ClipboardOperationOptions) => ({
+            ok: true as const,
+            value: {
+              operation: "read-text" as const,
+              status: "accepted" as const,
+              text: await readText(options),
+              bytes: 1,
+              removedControls: 0,
+            },
+          }),
+        }),
+    ...(writeText === undefined
+      ? {}
+      : {
+          writeText: async (text: string, options: ClipboardOperationOptions) => ({
+            ok: true as const,
+            value: {
+              operation: "write-text" as const,
+              status: "accepted" as const,
+              bytes: text.length,
+              removedControls: 0,
+              accepted: await writeText(text, options),
+            },
+          }),
+        }),
+    route: { routeId: "test-route", routeGeneration },
+  };
+}
+
+describe("public async input clipboard bridge", () => {
+  it("routes copy and cut through one bounded capability with gesture policy", async () => {
+    const controller = new TextInputController({ value: "A😀B" });
+    expect(controller.setSelection(1, "A😀".length)).toMatchObject({ ok: true });
+    const writes: Array<{ readonly text: string; readonly options: ClipboardOperationOptions }> =
+      [];
+    const clipboard = capability(undefined, (text, options) => {
+      writes.push({ text, options });
+      return true;
+    });
+    const nodeId = 41n;
+    const options = bridge(
+      {
+        nodeId,
+        controller,
+        clipboard: {
+          capability: clipboard,
+          options: { timeoutMs: 123, privacy: "private" },
+        },
+      },
+      inputArtifacts(nodeId),
+    );
+    const onKeyAsync = requireAsyncKey(options);
+
+    expect(await onKeyAsync(key("c", ["ctrl"]))).toBe(true);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({
+      text: "😀",
+      options: { timeoutMs: 123, privacy: "private", userGesture: true },
+    });
+    expect(writes[0]?.options.route).toEqual({
+      routeId: "test-route",
+      routeGeneration: "1",
+    });
+
+    expect(await onKeyAsync(key("x", ["ctrl"]))).toBe(true);
+    expect(controller.snapshot.value).toBe("AB");
+  });
+
+  it("does not apply a late paste after the editor revision changes", async () => {
+    const controller = new TextInputController({ value: "before" });
+    const pending = deferred<string>();
+    let signal: AbortSignal | undefined;
+    const clipboard = capability((options) => {
+      signal = options.signal;
+      return pending.promise;
+    }, undefined);
+    const nodeId = 42n;
+    const options = bridge(
+      { nodeId, controller, clipboard: { capability: clipboard } },
+      inputArtifacts(nodeId),
+    );
+    const onKeyAsync = requireAsyncKey(options);
+    const paste = onKeyAsync(key("v", ["ctrl"]));
+    await Promise.resolve();
+    expect(signal).toBeDefined();
+    expect(controller.setValue("changed")).toMatchObject({ ok: true });
+    pending.resolve("late paste");
+    expect(await paste).toBe(true);
+    expect(controller.snapshot.value).toBe("changed");
+  });
+
+  it("aborts an in-flight read on route changes and blur", async () => {
+    const controller = new TextInputController({ value: "stable" });
+    const first = deferred<string>();
+    let signal: AbortSignal | undefined;
+    const clipboard = capability((options) => {
+      signal = options.signal;
+      return first.promise;
+    }, undefined);
+    const nodeId = 43n;
+    const binding: SytuiInputBinding = { nodeId, controller, clipboard: { capability: clipboard } };
+    const options = bridge(binding, inputArtifacts(nodeId));
+    const onKeyAsync = requireAsyncKey(options);
+    const paste = onKeyAsync(key("v", ["ctrl"]));
+    await Promise.resolve();
+    expect(signal).toBeDefined();
+    expect(await onKeyAsync(key("a", [], "2"))).toBe(true);
+    expect(signal?.aborted).toBe(true);
+    first.resolve("stale");
+    expect(await paste).toBe(true);
+    expect(controller.snapshot.value).toBe("stablea");
+
+    const second = deferred<string>();
+    const readClipboard = capability(
+      (operation) => {
+        signal = operation.signal;
+        return second.promise;
+      },
+      undefined,
+      "2",
+    );
+    const blurOptions = bridge(
+      { ...binding, clipboard: { capability: readClipboard } },
+      inputArtifacts(nodeId),
+    );
+    const blurKey = requireAsyncKey(blurOptions);
+    const pendingPaste = blurKey(key("v", ["ctrl"], "2"));
+    await Promise.resolve();
+    expect(controller.dispatch({ kind: "command", commandId: "input.blur" })).toMatchObject({
+      ok: true,
+    });
+    expect(signal?.aborted).toBe(true);
+    second.resolve("ignored");
+    expect(await pendingPaste).toBe(true);
+    expect(controller.snapshot.value).toBe("stablea");
+  });
+
+  it("cancels pending capability work when the facade closes", async () => {
+    const controller = new TextInputController({ value: "stable" });
+    const pending = deferred<string>();
+    let signal: AbortSignal | undefined;
+    const clipboard = capability((options) => {
+      signal = options.signal;
+      return pending.promise;
+    }, undefined);
+    const nodeId = 44n;
+    const options = bridge(
+      { nodeId, controller, clipboard: { capability: clipboard } },
+      inputArtifacts(nodeId),
+    );
+    const onKeyAsync = requireAsyncKey(options);
+    const paste = onKeyAsync(key("v", ["ctrl"]));
+    await Promise.resolve();
+    cleanupInputBindingOperations(options);
+    expect(signal?.aborted).toBe(true);
+    pending.resolve("ignored");
+    expect(await paste).toBe(true);
+  });
+});

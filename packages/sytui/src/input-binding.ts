@@ -1,4 +1,3 @@
-import { SytuiAppError } from "./errors.ts";
 import type {
   SytuiCommandInvocation,
   SytuiInputKeyEvent,
@@ -32,8 +31,27 @@ import {
   installInputCompositionInteractionOptions,
   textControllerInput,
 } from "./input-binding-composition.ts";
-
-const MAX_SCENE_NODE_ID = 18_446_744_073_709_551_615n;
+import {
+  createClipboardBindingLifecycle,
+  dispatchClipboardKey,
+  dispatchClipboardKeyAsync,
+  registerClipboardBindingLifecycle,
+  type ClipboardBindingLifecycle,
+  type SytuiInputClipboard,
+  type SytuiInputClipboardWriter,
+} from "./input-clipboard.ts";
+import { isPrintableControllerKey } from "./input-text-utils.ts";
+import { inputFailure, missingActionHandler } from "./input-binding-errors.ts";
+export type {
+  SytuiInputClipboard,
+  SytuiInputClipboardCapability,
+  SytuiInputClipboardOperationOptions,
+  SytuiInputClipboardReadReceipt,
+  SytuiInputClipboardResult,
+  SytuiInputClipboardWriteReceipt,
+  SytuiInputClipboardWriter,
+} from "./input-clipboard.ts";
+export { cleanupInputBindingOperations } from "./input-clipboard.ts";
 
 /** A command handler keyed by the semantic command ID authored in TSX. */
 export type SytuiActionHandlers = Readonly<Record<string, UIActionHandler>>;
@@ -82,21 +100,6 @@ type SytuiControllerCopyResult =
   | Readonly<{ readonly ok: true; readonly value: string }>
   | Readonly<{ readonly ok: false; readonly error: SytuiControllerError }>;
 
-/** Result of a synchronous application-owned clipboard write. */
-export type SytuiInputClipboardWriter = (text: string) => boolean | undefined;
-
-/**
- * Optional clipboard integration for a bound text input.
- *
- * A writer must return true only after the text has been accepted. Cut passes
- * that result into the controller, so a rejected or missing write never
- * deletes the selected text.
- */
-export interface SytuiInputClipboard {
-  readonly copy?: SytuiInputClipboardWriter;
-  readonly cut?: SytuiInputClipboardWriter;
-}
-
 /** Structural controller contract that keeps the concrete controller package private. */
 export interface SytuiTextInputController {
   readonly snapshot: Readonly<{
@@ -109,8 +112,13 @@ export interface SytuiTextInputController {
       readonly width: number;
       readonly height: number;
     }>;
+    readonly revision?: bigint;
+    readonly selectionStart?: number;
+    readonly selectionEnd?: number;
   }>;
   dispatch(input: SytuiControllerInput): SytuiControllerDispatchResult;
+  /** Optional notification seam used to cancel async clipboard work on blur. */
+  readonly subscribe?: (listener: () => void) => () => void;
   /** Optional grapheme-safe selection setter used by pointer editing. */
   readonly setSelection?: (start: number, end: number) => SytuiControllerDispatchResult;
   readonly copy?: () => SytuiControllerCopyResult;
@@ -176,6 +184,7 @@ export function createActionInteractionOptions(
       ? inputBindings
       : (): readonly SytuiInputBinding[] => inputBindings;
   const hasInputBindings = typeof inputBindings === "function" || inputBindings.length > 0;
+  const clipboardLifecycle = createClipboardBindingLifecycle(getInputBindings);
   if (actions === undefined && !hasInputBindings && resolvedActionPolicy === "allow-unmanaged") {
     return existing;
   }
@@ -239,8 +248,11 @@ export function createActionInteractionOptions(
       getArtifacts,
       getFocusedNodeId,
       pointerSelections,
+      clipboardLifecycle,
+      typeof inputBindings === "function",
     );
   }
+  registerClipboardBindingLifecycle(options, clipboardLifecycle);
   return options;
 }
 
@@ -251,10 +263,13 @@ function addInputBindingInteractionOptions(
   getArtifacts: () => SytuiInputInteractionArtifactSnapshot | null,
   getFocusedNodeId: () => bigint | null,
   pointerSelections: WeakMap<SytuiTextInputController, PointerSelectionState>,
+  clipboardLifecycle: ClipboardBindingLifecycle,
+  hasDynamicBindings: boolean,
 ): void {
   const keyBindings = new WeakMap<SytuiInputKeyEvent, SytuiInputBinding>();
   options.onKey = (event) => {
     const binding = focusedInputBinding(getInputBindings(), getArtifacts(), getFocusedNodeId());
+    clipboardLifecycle.synchronize(event.routeGeneration, binding);
     if (binding !== undefined) keyBindings.set(event, binding);
     const existingResult = existing?.onKey?.(event);
     if (existingResult === true) return true;
@@ -273,6 +288,7 @@ function addInputBindingInteractionOptions(
     const binding =
       (event.sourceKeyEvent === undefined ? undefined : keyBindings.get(event.sourceKeyEvent)) ??
       focusedInputBinding(getInputBindings(), getArtifacts(), getFocusedNodeId());
+    clipboardLifecycle.synchronize(event.routeGeneration, binding);
     const existingResult = existing?.onText?.(event);
     return (
       existingResult === true ||
@@ -291,6 +307,7 @@ function addInputBindingInteractionOptions(
   });
   options.onPaste = (event) => {
     const binding = focusedInputBinding(getInputBindings(), getArtifacts(), getFocusedNodeId());
+    clipboardLifecycle.synchronize(event.routeGeneration, binding);
     const existingResult = existing?.onPaste?.(event);
     return (
       existingResult === true ||
@@ -302,13 +319,48 @@ function addInputBindingInteractionOptions(
         }))
     );
   };
-  installPointerInteraction(options, existing, getInputBindings, getArtifacts, pointerSelections);
-  if (existing?.onTextAsync !== undefined) {
+  installPointerInteraction(
+    options,
+    existing,
+    getInputBindings,
+    getArtifacts,
+    pointerSelections,
+    clipboardLifecycle,
+    getFocusedNodeId,
+  );
+  installAsyncInputHandlers(
+    options,
+    existing,
+    getInputBindings,
+    getArtifacts,
+    getFocusedNodeId,
+    keyBindings,
+    clipboardLifecycle,
+    hasDynamicBindings,
+  );
+}
+
+function installAsyncInputHandlers(
+  options: MutablePartial<SytuiInputInteractionOptions>,
+  existing: SytuiInputInteractionOptions | undefined,
+  getInputBindings: () => readonly SytuiInputBinding[],
+  getArtifacts: () => SytuiInputInteractionArtifactSnapshot | null,
+  getFocusedNodeId: () => bigint | null,
+  keyBindings: WeakMap<SytuiInputKeyEvent, SytuiInputBinding>,
+  clipboardLifecycle: ClipboardBindingLifecycle,
+  hasDynamicBindings: boolean,
+): void {
+  if (
+    existing?.onTextAsync !== undefined ||
+    clipboardLifecycle.hasAsyncCapability ||
+    hasDynamicBindings
+  ) {
     options.onTextAsync = async (event) => {
       const binding =
         (event.sourceKeyEvent === undefined ? undefined : keyBindings.get(event.sourceKeyEvent)) ??
         focusedInputBinding(getInputBindings(), getArtifacts(), getFocusedNodeId());
-      const existingResult = await existing.onTextAsync?.(event);
+      clipboardLifecycle.synchronize(event.routeGeneration, binding);
+      const existingResult = await existing?.onTextAsync?.(event);
       return (
         existingResult === true ||
         (binding !== undefined &&
@@ -316,10 +368,15 @@ function addInputBindingInteractionOptions(
       );
     };
   }
-  if (existing?.onPasteAsync !== undefined) {
+  if (
+    existing?.onPasteAsync !== undefined ||
+    clipboardLifecycle.hasAsyncCapability ||
+    hasDynamicBindings
+  ) {
     options.onPasteAsync = async (event) => {
       const binding = focusedInputBinding(getInputBindings(), getArtifacts(), getFocusedNodeId());
-      const existingResult = await existing.onPasteAsync?.(event);
+      clipboardLifecycle.synchronize(event.routeGeneration, binding);
+      const existingResult = await existing?.onPasteAsync?.(event);
       return (
         existingResult === true ||
         (binding !== undefined &&
@@ -331,27 +388,53 @@ function addInputBindingInteractionOptions(
       );
     };
   }
-  if (existing?.onKeyAsync !== undefined || existing?.onTextAsync !== undefined) {
-    options.onKeyAsync = async (event) => {
-      const binding = focusedInputBinding(getInputBindings(), getArtifacts(), getFocusedNodeId());
-      if (binding !== undefined) keyBindings.set(event, binding);
-      const existingResult =
-        existing.onKeyAsync === undefined
-          ? existing.onKey?.(event)
-          : await existing.onKeyAsync(event);
-      if (existingResult === true) return true;
-      const controllerInput =
-        binding === undefined
-          ? undefined
-          : keyboardControllerInput(event, binding.multiline === true);
-      const clipboardResult =
-        binding === undefined ? undefined : dispatchClipboardKey(binding, event);
-      if (clipboardResult !== undefined) return clipboardResult;
-      return binding !== undefined && controllerInput !== undefined
-        ? dispatchInputController(binding.controller, controllerInput)
-        : false;
-    };
+  if (
+    existing?.onKeyAsync !== undefined ||
+    existing?.onTextAsync !== undefined ||
+    clipboardLifecycle.hasAsyncCapability ||
+    hasDynamicBindings
+  ) {
+    options.onKeyAsync = createAsyncInputKeyHandler(
+      existing,
+      getInputBindings,
+      getArtifacts,
+      getFocusedNodeId,
+      keyBindings,
+      clipboardLifecycle,
+    );
   }
+}
+
+function createAsyncInputKeyHandler(
+  existing: SytuiInputInteractionOptions | undefined,
+  getInputBindings: () => readonly SytuiInputBinding[],
+  getArtifacts: () => SytuiInputInteractionArtifactSnapshot | null,
+  getFocusedNodeId: () => bigint | null,
+  keyBindings: WeakMap<SytuiInputKeyEvent, SytuiInputBinding>,
+  clipboardLifecycle: ClipboardBindingLifecycle,
+): (event: SytuiInputKeyEvent) => Promise<boolean> {
+  return async (event) => {
+    const binding = focusedInputBinding(getInputBindings(), getArtifacts(), getFocusedNodeId());
+    clipboardLifecycle.synchronize(event.routeGeneration, binding);
+    if (binding !== undefined) keyBindings.set(event, binding);
+    const existingResult =
+      existing?.onKeyAsync === undefined
+        ? existing?.onKey?.(event)
+        : await existing.onKeyAsync(event);
+    if (existingResult === true) return true;
+    const controllerInput =
+      binding === undefined
+        ? undefined
+        : keyboardControllerInput(event, binding.multiline === true);
+    const clipboardResult =
+      binding === undefined
+        ? undefined
+        : await dispatchClipboardKeyAsync(binding, event, clipboardLifecycle);
+    if (clipboardResult !== undefined) return clipboardResult;
+    return binding !== undefined && controllerInput !== undefined
+      ? dispatchInputController(binding.controller, controllerInput)
+      : false;
+  };
 }
 
 function installPointerInteraction(
@@ -360,9 +443,15 @@ function installPointerInteraction(
   getInputBindings: () => readonly SytuiInputBinding[],
   getArtifacts: () => SytuiInputInteractionArtifactSnapshot | null,
   pointerSelections: WeakMap<SytuiTextInputController, PointerSelectionState>,
+  clipboardLifecycle: ClipboardBindingLifecycle,
+  getFocusedNodeId: () => bigint | null,
 ): void {
   options.onMouse = (event) => {
     const publicEvent = normalizePublicMouseEvent(event);
+    clipboardLifecycle.synchronize(
+      event.routeGeneration,
+      focusedInputBinding(getInputBindings(), getArtifacts(), getFocusedNodeId()),
+    );
     if (existing?.onMouse?.(publicEvent) === true) return true;
     const artifacts = getArtifacts();
     const binding = pointerBindingForEvent(getInputBindings(), artifacts, event, pointerSelections);
@@ -370,10 +459,14 @@ function installPointerInteraction(
       ? false
       : handleInputPointer(binding, event, artifacts, pointerSelections);
   };
-  if (existing?.onMouseAsync === undefined) return;
+  if (existing?.onMouseAsync === undefined && !clipboardLifecycle.hasAsyncCapability) return;
   options.onMouseAsync = async (event) => {
     const publicEvent = normalizePublicMouseEvent(event);
-    if ((await existing.onMouseAsync?.(publicEvent)) === true) return true;
+    clipboardLifecycle.synchronize(
+      event.routeGeneration,
+      focusedInputBinding(getInputBindings(), getArtifacts(), getFocusedNodeId()),
+    );
+    if ((await existing?.onMouseAsync?.(publicEvent)) === true) return true;
     const artifacts = getArtifacts();
     const binding = pointerBindingForEvent(getInputBindings(), artifacts, event, pointerSelections);
     return binding === undefined
@@ -416,86 +509,6 @@ function keyboardControllerInput(
     key,
     modifiers,
   };
-}
-
-function dispatchClipboardKey(
-  binding: SytuiInputBinding,
-  event: SytuiInputKeyEvent,
-): boolean | undefined {
-  const operation = clipboardOperation(event);
-  if (operation === undefined) return undefined;
-  const clipboard = binding.clipboard;
-  if (clipboard === undefined) return undefined;
-
-  if (operation === "copy") {
-    const writer = clipboard.copy;
-    const copy = binding.controller.copy;
-    if (writer === undefined || copy === undefined) return undefined;
-    const result = copy.call(binding.controller);
-    if (!result.ok) {
-      const received = `${result.error.code}: ${result.error.received.join(", ")}`;
-      throw inputFailure("a copy-capable text input controller", received, result.error.remedy);
-    }
-    if (!isBoundedClipboardText(result.value)) {
-      throw inputFailure(
-        "clipboard text within the text input limit",
-        "unbounded or malformed text",
-        "return well-formed UTF-16 text no longer than 65536 code units",
-      );
-    }
-    if (result.value.length === 0) return true;
-    return writer(result.value) === true;
-  }
-
-  const writer = clipboard.cut;
-  const cut = binding.controller.cut;
-  if (writer === undefined || cut === undefined) return undefined;
-  let writerCalled = false;
-  let accepted = false;
-  const result = cut.call(binding.controller, (text) => {
-    writerCalled = true;
-    if (!isBoundedClipboardText(text)) return false;
-    accepted = writer(text) === true;
-    return accepted;
-  });
-  if (!result.ok) {
-    const received = `${result.error.code}: ${result.error.received.join(", ")}`;
-    throw inputFailure("a cut-capable text input controller", received, result.error.remedy);
-  }
-  // A recognized cut with no selection is still consumed, while a rejected
-  // clipboard write remains unhandled so callers can retry or report it.
-  return writerCalled ? accepted : true;
-}
-
-function clipboardOperation(event: SytuiInputKeyEvent): "copy" | "cut" | undefined {
-  if (event.eventType === "release" || (event.text !== undefined && event.text.length > 0)) {
-    return undefined;
-  }
-  const modifiers = event.modifiers.map((modifier) =>
-    modifier === "ctrl" ? ("control" as const) : modifier,
-  );
-  const hasControl = modifiers.includes("control");
-  const hasMeta = modifiers.includes("meta");
-  if (
-    modifiers.includes("shift") ||
-    modifiers.includes("alt") ||
-    hasControl === hasMeta ||
-    new Set<ControllerInputModifier>(modifiers).size !== modifiers.length
-  ) {
-    return undefined;
-  }
-  const key = controllerKey(
-    hasControl || hasMeta
-      ? (event.baseLayoutKey ?? event.shiftedKey ?? event.key)
-      : (event.shiftedKey ?? event.key),
-  ).toLowerCase();
-  if (key === "c") return "copy";
-  if (key === "x") return "cut";
-  return undefined;
-}
-
-function isBoundedClipboardText(value: string): boolean {
-  return value.length <= 65_536 && isWellFormedUtf16(value);
 }
 
 function supportedControllerKey(
@@ -596,32 +609,6 @@ const CONTROLLER_MODIFIERS: ReadonlySet<ControllerInputModifier> = new Set<Contr
   ["alt", "control", "meta", "shift"],
 );
 
-function isPrintableControllerKey(value: string): boolean {
-  if (value.length === 0 || !isWellFormedUtf16(value)) return false;
-  let hasNonAscii = false;
-  for (const character of value) {
-    const codePoint = character.codePointAt(0) ?? 0;
-    if (codePoint < 0x20 || (codePoint >= 0x7f && codePoint <= 0x9f)) return false;
-    if (codePoint > 0x7f) hasNonAscii = true;
-  }
-  return value.length === 1 || hasNonAscii;
-}
-
-function isWellFormedUtf16(value: string): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    const codeUnit = value.charCodeAt(index);
-    if (codeUnit >= 0xd800 && codeUnit <= 0xdbff) {
-      if (index + 1 >= value.length) return false;
-      const next = value.charCodeAt(index + 1);
-      if (next < 0xdc00 || next > 0xdfff) return false;
-      index += 1;
-    } else if (codeUnit >= 0xdc00 && codeUnit <= 0xdfff) {
-      return false;
-    }
-  }
-  return true;
-}
-
 type ControllerInputModifier = "alt" | "control" | "meta" | "shift";
 
 export function dispatchInputController(
@@ -664,8 +651,10 @@ function isTextInputTarget(
   artifacts: SytuiInputInteractionArtifactSnapshot | null,
   nodeId: string,
 ): boolean {
-  if (artifacts === null) return false;
-  return artifacts.accessibility.nodes.find((node) => node.id === nodeId)?.role === "textbox";
+  return (
+    artifacts !== null &&
+    artifacts.accessibility.nodes.find((node) => node.id === nodeId)?.role === "textbox"
+  );
 }
 
 export function normalizeInputBindings(
@@ -681,7 +670,7 @@ export function normalizeInputBindings(
     if (
       typeof binding.nodeId !== "bigint" ||
       binding.nodeId < 0n ||
-      binding.nodeId > MAX_SCENE_NODE_ID
+      binding.nodeId > 18_446_744_073_709_551_615n
     ) {
       throw inputFailure(
         "public input binding node IDs within the scene range",
@@ -852,22 +841,4 @@ function copyKeySequence(
       }),
     ),
   );
-}
-
-function missingActionHandler(context: UIActionContext): SytuiAppError {
-  return new SytuiAppError({
-    code: "SYTUI_APP_ACTION_HANDLER_MISSING",
-    message: `no action handler is registered for ${context.commandId}`,
-    remedy: 'register the command in actions or set actionPolicy to "allow-unmanaged"',
-    cause: context.commandId,
-  });
-}
-
-function inputFailure(expected: string, received: string, remedy: string): SytuiAppError {
-  return new SytuiAppError({
-    code: "SYTUI_APP_INPUT_FAILURE",
-    message: received,
-    remedy,
-    cause: `expected ${expected}; received ${received}`,
-  });
 }

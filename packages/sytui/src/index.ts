@@ -36,6 +36,7 @@ import {
   validateInputBindings,
 } from "./input-binding.ts";
 import { createInputAttachmentManager, createInputAwareSource } from "./input-attachment.ts";
+import { bindInputBindingLifecycle } from "./input-binding-lifecycle.ts";
 import {
   combineInterruptCleanupFailure,
   createInterruptCloser,
@@ -97,7 +98,12 @@ export {
 export type {
   SytuiActionHandlers,
   SytuiActionPolicy,
+  SytuiInputClipboardCapability,
   SytuiInputClipboard,
+  SytuiInputClipboardOperationOptions,
+  SytuiInputClipboardReadReceipt,
+  SytuiInputClipboardResult,
+  SytuiInputClipboardWriteReceipt,
   SytuiInputBinding,
   SytuiInputClipboardWriter,
   SytuiTextInputController,
@@ -394,11 +400,10 @@ function createSytuiAppInternal<State>(
       styleEnvironment,
       renderParts.styleEnvironment,
     );
-    const requestedTheme = renderParts.options.theme ?? theme;
     const canonicalRenderOptions: SytuiRenderOptions =
-      requestedTheme === undefined
+      renderParts.options.theme === undefined && theme === undefined
         ? renderParts.options
-        : Object.freeze({ ...renderParts.options, theme: requestedTheme });
+        : Object.freeze({ ...renderParts.options, theme: renderParts.options.theme ?? theme });
     let resolvedStyleEnvironment: Readonly<PublicTypes.StyleEnvironment> | undefined;
     const canonicalRenderRoot = createSytuiRenderRootWithProvider(
       canonicalRenderOptions,
@@ -414,14 +419,12 @@ function createSytuiAppInternal<State>(
         ...renderedOutput,
         onCommit: (): void => {
           latestArtifacts = artifacts ?? latestArtifacts;
-          if (artifacts !== null) {
-            if (inputBindings.length > 0) {
-              synchronizeBoundInputFocus(
-                inputBindings,
-                artifacts,
-                currentInteraction?.snapshot.focusedNodeId ?? null,
-              );
-            }
+          if (artifacts !== null && inputBindings.length > 0) {
+            synchronizeBoundInputFocus(
+              inputBindings,
+              artifacts,
+              currentInteraction?.snapshot.focusedNodeId ?? null,
+            );
           }
           renderedOutput.onCommit?.();
         },
@@ -476,7 +479,10 @@ function createSytuiAppInternal<State>(
     suspendForJobControl = () => assembled.app.suspendForJobControl();
     resumeFromJobControl = () => assembled.app.resumeFromJobControl();
     resolvedStyleEnvironment = assembled.app.styleEnvironment;
-    app = exposeLifecycle(assembled.app, interactionSurface, configuredKeymap);
+    app = bindInputBindingLifecycle(
+      exposeLifecycle(assembled.app, interactionSurface, configuredKeymap),
+      interactionOptions,
+    );
     return adaptPublicApp(app);
   } catch (cause: unknown) {
     throw adaptPublicFailure(cause);
