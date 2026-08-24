@@ -55,10 +55,11 @@ export interface SplitPaneProps extends UICommonProps {
   readonly minPaneSize?: number;
   /**
    * Maximum width/height of either pane while the divider is resized. When
-   * the available axis is wider than two maxima, panes stay leading-aligned
-   * and the unused trailing space is intentional. If this is smaller than
-   * `minPaneSize`, the maximum wins and the minimum is relaxed so both panes
-   * remain within the advertised maximum.
+   * the available axis is wider than two maxima, both panes use the maximum,
+   * stay leading-aligned, and the unused trailing space is intentional. This
+   * avoids violating the cap when the requested minimum and available span
+   * cannot fill the axis. If this is smaller than `minPaneSize`, the maximum
+   * wins and the minimum is relaxed so both panes remain within the cap.
    */
   readonly maxPaneSize?: number;
   /** Collapse one pane while keeping its divider and restore action reachable. */
@@ -317,16 +318,21 @@ function paneDimensions(
   }
 
   // A capped pair may leave deliberate trailing slack. Solving the ratio
-  // against the usable pair width keeps both panes within their bounds while
-  // preserving the requested split whenever the available axis permits it.
-  const pairAvailable = Math.min(available, paneMaximum * 2);
+  // against the capped pair width keeps both panes within the requested cap
+  // while preserving the split whenever the available axis permits it.
+  const pairAvailable = maximum === undefined ? available : Math.min(available, maximum * 2);
   const primaryMinimum = Math.max(paneMinimum, pairAvailable - paneMaximum);
   const primaryMaximum = Math.min(paneMaximum, pairAvailable - paneMinimum);
   const primary = Math.min(
     primaryMaximum,
     Math.max(primaryMinimum, Math.round(pairAvailable * ratio)),
   );
-  return { primary, secondary: pairAvailable - primary, divider: 1 };
+  const secondary = pairAvailable - primary;
+  return {
+    primary: maximum === undefined ? primary : Math.min(primary, maximum),
+    secondary: maximum === undefined ? secondary : Math.min(secondary, maximum),
+    divider: 1,
+  };
 }
 
 function resolvePanes(options: {

@@ -210,6 +210,43 @@ describe("@sytui/ui split pane", () => {
     });
   });
 
+  it("keeps a wide horizontal pair capped instead of filling trailing space", () => {
+    const split = SplitPane({
+      panes: paneChildren(),
+      columns: 200,
+      splitRatio: 0.1,
+      minPaneSize: 8,
+      maxPaneSize: 12,
+    });
+
+    expect(childAt(split, 0).props).toMatchObject({
+      style: { layout: { width: { kind: "cells", value: 12 } } },
+    });
+    expect(childAt(split, 2).props).toMatchObject({
+      style: { layout: { width: { kind: "cells", value: 12 } } },
+    });
+    expect(split.props.semantics).toMatchObject({ value: "12:12" });
+  });
+
+  it("keeps a wide vertical pair capped instead of filling trailing space", () => {
+    const split = SplitPane({
+      panes: paneChildren(),
+      orientation: "vertical",
+      rows: 200,
+      splitRatio: 0.9,
+      minPaneSize: 8,
+      maxPaneSize: 12,
+    });
+
+    expect(childAt(split, 0).props).toMatchObject({
+      style: { layout: { height: { kind: "cells", value: 12 } } },
+    });
+    expect(childAt(split, 2).props).toMatchObject({
+      style: { layout: { height: { kind: "cells", value: 12 } } },
+    });
+    expect(split.props.semantics).toMatchObject({ value: "12:12" });
+  });
+
   it("relaxes an infeasible minimum so the maximum remains authoritative", () => {
     const split = SplitPane({
       panes: paneChildren(),

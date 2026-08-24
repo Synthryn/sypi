@@ -142,7 +142,7 @@ function isUIElement(value: UIChild): value is UIElement {
 }
 
 /** A multiline, focusable editor with conventional save/cancel bindings. */
-export const Editor = (props: EditorProps): UIElement => {
+export const Editor: CatalogueComponent<EditorProps> = (props: EditorProps): UIElement => {
   const {
     children,
     label = "editor",
