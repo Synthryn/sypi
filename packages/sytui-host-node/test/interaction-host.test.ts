@@ -78,6 +78,10 @@ function hostFixture(
   overrides: Readonly<{
     readonly onCommand?: InputInteractionCommandHandler;
     readonly onCommandAsync?: InputInteractionAsyncCommandHandler;
+    readonly onMouse?: (event: InputMouseEvent) => InputInteractionHandlerResult;
+    readonly onMouseAsync?: (
+      event: InputMouseEvent,
+    ) => InputInteractionHandlerResult | Promise<InputInteractionHandlerResult>;
     readonly onPaste?: (text: string) => InputInteractionHandlerResult;
     readonly onPasteAsync?: (
       text: string,
@@ -104,6 +108,8 @@ function hostFixture(
     hitTester,
     onCommand: overrides.onCommand,
     onCommandAsync: overrides.onCommandAsync,
+    onMouse: overrides.onMouse,
+    onMouseAsync: overrides.onMouseAsync,
     onPaste:
       overrides.onPaste === undefined ? undefined : (event) => overrides.onPaste?.(event.text),
     onPasteAsync:
@@ -949,6 +955,99 @@ describe("SyTUI input interaction host", () => {
       "button.activate",
       "canvas.scroll",
     ]);
+  });
+
+  it("captures drag routes before leaving a divider or scroll hit region", () => {
+    const invocations: CommandInvocation[] = [];
+    const { commands, host } = hostFixture({
+      onCommand: (invocation) => {
+        invocations.push(invocation);
+      },
+    });
+    expect(
+      commands.register({
+        id: "split-pane.resize",
+        title: "resize split pane",
+        source: "focused-component",
+        targetId: 2n,
+        pointerRoutes: [{ gesture: "drag", button: "primary" }],
+      }),
+    ).toMatchObject({ ok: true });
+
+    const results = host.dispatchBatch(
+      parse(`${escape}[<0;3;2M${escape}[<32;40;20M${escape}[<32;40;20m`),
+    );
+    expect(results).toHaveLength(3);
+    expect(results[1]).toMatchObject({
+      ok: true,
+      value: {
+        handled: true,
+        targetId: 2n,
+        command: {
+          commandId: "split-pane.resize",
+          gesture: "drag",
+          pointer: {
+            phase: "move",
+            column: 39,
+            row: 19,
+            deltaColumn: 37,
+            deltaRow: 18,
+            modifiers: [],
+          },
+        },
+        pointer: { captured: true },
+      },
+    });
+    expect(invocations.map((invocation) => invocation.commandId)).toEqual(["split-pane.resize"]);
+  });
+
+  it("forwards unclaimed mouse phases through the host and facade bridge", async () => {
+    const seen: InputMouseEvent[] = [];
+    const { host } = hostFixture({
+      onMouse: (event) => {
+        seen.push(event);
+        return true;
+      },
+    });
+    expect(host.dispatch(firstEvent(parse(`${escape}[<32;6;3M`)))).toMatchObject({
+      ok: true,
+      value: { handled: false },
+    });
+    expect(
+      host.dispatch({
+        type: "mouse",
+        action: "wheel",
+        button: "none",
+        column: 4,
+        row: 2,
+        delta: -1,
+        modifiers: ["alt"],
+        routeGeneration: "0",
+      }),
+    ).toMatchObject({ ok: true, value: { handled: true } });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ action: "wheel", delta: -1, modifiers: ["alt"] });
+
+    const asyncSeen: InputMouseEvent[] = [];
+    const asyncFixture = hostFixture({
+      onMouseAsync: (event) => {
+        asyncSeen.push(event);
+        return true;
+      },
+    });
+    expect(
+      await asyncFixture.host.dispatchAsync({
+        type: "mouse",
+        action: "wheel",
+        button: "none",
+        column: 4,
+        row: 2,
+        delta: 1,
+        modifiers: ["ctrl", "shift"],
+        routeGeneration: "0",
+      }),
+    ).toMatchObject({ ok: true, value: { handled: true } });
+    expect(asyncSeen[0]).toMatchObject({ modifiers: ["ctrl", "shift"], delta: 1 });
   });
 
   it("does not dispatch drag before a press owns the pointer", () => {

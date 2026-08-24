@@ -36,6 +36,7 @@ import {
   type CommandLegendMetadata,
 } from "./interaction-keymap.ts";
 import { normalizePointerMetadata } from "./interaction-pointer-metadata.ts";
+import { hasPointerRoute as hasStructuralPointerRoute } from "./interaction-pointer-routes.ts";
 
 export function normalizeKeyStroke(input: KeyStroke): InteractionResult<KeyStroke> {
   if (input.key.length === 0 || input.key.length > 64) {
@@ -436,6 +437,29 @@ export class CommandRegistry {
 
   keymap(context?: CommandContext): CommandKeymapInspection {
     return this.inspect(context);
+  }
+
+  /**
+   * Return whether a pointer route is structurally available for a target.
+   *
+   * Pointer capture uses this before the first motion sample so a drag can
+   * leave its original hit region without making a speculative command
+   * invocation. Dynamic context predicates remain deferred to dispatch.
+   */
+  hasPointerRoute(
+    gesture: Parameters<typeof hasStructuralPointerRoute>[1],
+    button: Parameters<typeof hasStructuralPointerRoute>[2],
+    targetId: Parameters<typeof hasStructuralPointerRoute>[3],
+    context: CommandContext,
+  ): boolean {
+    return hasStructuralPointerRoute(
+      this.#commands.values(),
+      gesture,
+      button,
+      targetId,
+      context,
+      allowedInCommandContext,
+    );
   }
 
   diagnostics(): readonly CommandConflictDiagnostic[] {

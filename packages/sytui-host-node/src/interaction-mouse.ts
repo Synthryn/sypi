@@ -1,0 +1,258 @@
+import type {
+  CommandInvocation,
+  CommandRegistry,
+  EventDispatcher,
+  FocusManager,
+  HitTester,
+  InteractionResult,
+  PointerButton,
+  PointerEventMetadata,
+  PointerOutcome,
+  PointerRouter,
+} from "@sytui/core";
+import type { InputMouseEvent } from "./input-parser-types.ts";
+import {
+  normalizedPointerCommandGesture,
+  pointerInput,
+  pointerMetadata,
+} from "./interaction-event-normalization.ts";
+import {
+  invokeCommandAsync,
+  invokeCommandSync,
+  invokeInputAsync,
+  invokeInputSync,
+} from "./interaction-handlers.ts";
+import {
+  createCommandContext,
+  dispatchPointerCommand,
+  failure,
+  success,
+} from "./interaction-dispatch-support.ts";
+import {
+  dispatchPointerLifecycle,
+  hasActivePointerForRoute,
+  needsPointerCommand,
+  nextActivePointerState,
+  type ActivePointerState,
+} from "./interaction-pointer-state.ts";
+
+const POINTER_ID = 0;
+
+type InputMouseHandlerResult = boolean | void;
+type InputMouseHandler = (event: InputMouseEvent) => InputMouseHandlerResult;
+type InputAsyncMouseHandler = (
+  event: InputMouseEvent,
+) => InputMouseHandlerResult | Promise<InputMouseHandlerResult>;
+type InputCommandHandler = (invocation: CommandInvocation) => undefined;
+type InputAsyncCommandHandler = (invocation: CommandInvocation) => undefined | Promise<void>;
+
+export interface MouseDispatchOptions<Receipt> {
+  readonly activePointer: ActivePointerState | null;
+  readonly commands: CommandRegistry;
+  readonly dispatcher: EventDispatcher;
+  readonly focus: FocusManager;
+  readonly hitTester: HitTester;
+  readonly pointerTargetAllowed: (targetId: bigint, ownerId: bigint) => boolean;
+  readonly onCommand: InputCommandHandler | undefined;
+  readonly onCommandAsync: InputAsyncCommandHandler | undefined;
+  readonly onMouse: InputMouseHandler | undefined;
+  readonly onMouseAsync: InputAsyncMouseHandler | undefined;
+  readonly pointer: PointerRouter;
+  readonly receipt: (
+    event: InputMouseEvent,
+    handled: boolean,
+    targetId: bigint | null,
+    command: CommandInvocation | null,
+    pointer: PointerOutcome | null,
+  ) => InteractionResult<Receipt>;
+  readonly setActivePointer: (activePointer: ActivePointerState | null) => void;
+}
+
+interface PreparedMouseEvent {
+  readonly button: PointerButton;
+  readonly event: InputMouseEvent;
+  readonly input: Parameters<typeof dispatchPointerLifecycle>[1];
+  readonly outcome: PointerOutcome;
+  readonly pointer: PointerEventMetadata;
+}
+
+export function dispatchMouseEvent<Receipt>(
+  options: MouseDispatchOptions<Receipt>,
+  event: InputMouseEvent,
+  wheelDelta: number = event.delta,
+): InteractionResult<Receipt> {
+  if (isIgnoredMove(options.activePointer, event)) {
+    return options.receipt(event, false, null, null, null);
+  }
+  const prepared = prepareMouseEvent(options, event, wheelDelta);
+  if (!prepared.ok) return prepared;
+  const command = dispatchMouseCommand(options, prepared.value);
+  if (!command.ok) return command;
+  const mouseHandled = dispatchMouseFallback(options, event, command.value);
+  if (!mouseHandled.ok) return mouseHandled;
+  return completeMouseReceipt(options, prepared.value, command.value, mouseHandled.value);
+}
+
+export async function dispatchMouseEventAsync<Receipt>(
+  options: MouseDispatchOptions<Receipt>,
+  event: InputMouseEvent,
+  wheelDelta: number = event.delta,
+): Promise<InteractionResult<Receipt>> {
+  if (isIgnoredMove(options.activePointer, event)) {
+    return options.receipt(event, false, null, null, null);
+  }
+  const prepared = prepareMouseEvent(options, event, wheelDelta);
+  if (!prepared.ok) return prepared;
+  const command = await dispatchMouseCommandAsync(options, prepared.value);
+  if (!command.ok) return command;
+  const mouseHandled = await dispatchMouseFallbackAsync(options, event, command.value);
+  if (!mouseHandled.ok) return mouseHandled;
+  return completeMouseReceipt(options, prepared.value, command.value, mouseHandled.value);
+}
+
+function isIgnoredMove(activePointer: ActivePointerState | null, event: InputMouseEvent): boolean {
+  return event.action === "move" && !hasActivePointerForRoute(activePointer, event);
+}
+
+function prepareMouseEvent<Receipt>(
+  options: MouseDispatchOptions<Receipt>,
+  event: InputMouseEvent,
+  wheelDelta: number,
+): InteractionResult<PreparedMouseEvent> {
+  const pointer = pointerMetadata(event, wheelDelta, options.activePointer ?? undefined);
+  const input = pointerInput(event, pointer);
+  const button = input.kind === "wheel" ? null : input.button;
+  if (event.action === "press") {
+    const focused = focusMouseTarget(options, event);
+    if (!focused.ok) return focused;
+  }
+  if (event.action === "move" && input.kind === "pointer") {
+    const captured = captureDragPointer(options, button, event);
+    if (!captured.ok) return captured;
+  }
+  const outcome = dispatchPointerLifecycle(options.pointer, input);
+  if (!outcome.ok) {
+    if (event.action === "release") options.setActivePointer(null);
+    return failure(outcome.error);
+  }
+  options.setActivePointer(nextActivePointerState(event, outcome.value, options.activePointer));
+  return success({ event, pointer, input, button, outcome: outcome.value });
+}
+
+function focusMouseTarget<Receipt>(
+  options: MouseDispatchOptions<Receipt>,
+  event: InputMouseEvent,
+): InteractionResult<boolean> {
+  const hit = options.hitTester.hitTest(event.column, event.row);
+  if (!hit.ok) return hit;
+  if (hit.value === null) return success(false);
+  if (!options.pointerTargetAllowed(hit.value.targetId, hit.value.ownerId)) {
+    return success(false);
+  }
+  const target = options.dispatcher.getTarget(hit.value.ownerId);
+  if (target?.focusable !== true || !target.visible || target.disabled) return success(false);
+  const focused = options.focus.focus(hit.value.ownerId);
+  return focused.ok ? success(true) : failure(focused.error);
+}
+
+function captureDragPointer<Receipt>(
+  options: MouseDispatchOptions<Receipt>,
+  button: PointerButton,
+  event: InputMouseEvent,
+): InteractionResult<boolean> {
+  const activePointer = options.activePointer;
+  if (activePointer === null || button === null) return success(false);
+  const hit = options.hitTester.hitTest(event.column, event.row);
+  if (!hit.ok) return hit;
+  if (hit.value?.ownerId === activePointer.ownerId) return success(false);
+  const context = createCommandContext(options.focus, "pointer");
+  if (!options.commands.hasPointerRoute("drag", button, activePointer.ownerId, context)) {
+    return success(false);
+  }
+  const captured = options.pointer.capture(POINTER_ID, activePointer.targetId);
+  return captured.ok ? captured : success(false);
+}
+
+function dispatchMouseCommand<Receipt>(
+  options: MouseDispatchOptions<Receipt>,
+  prepared: PreparedMouseEvent,
+): InteractionResult<CommandInvocation | null> {
+  const { event, outcome, pointer, button } = prepared;
+  if (!needsPointerCommand(event, outcome)) return success(null);
+  const command = dispatchPointerCommand(
+    options.commands,
+    options.focus,
+    normalizedPointerCommandGesture(event),
+    button,
+    outcome.ownerId,
+    pointer,
+  );
+  if (!command.ok) return command;
+  if (command.value === null) return command;
+  const handler = invokeCommandSync(
+    options.onCommand,
+    command.value,
+    options.onCommandAsync !== undefined,
+  );
+  return handler.ok ? command : handler;
+}
+
+async function dispatchMouseCommandAsync<Receipt>(
+  options: MouseDispatchOptions<Receipt>,
+  prepared: PreparedMouseEvent,
+): Promise<InteractionResult<CommandInvocation | null>> {
+  const { event, outcome, pointer, button } = prepared;
+  if (!needsPointerCommand(event, outcome)) return success(null);
+  const command = dispatchPointerCommand(
+    options.commands,
+    options.focus,
+    normalizedPointerCommandGesture(event),
+    button,
+    outcome.ownerId,
+    pointer,
+  );
+  if (!command.ok) return command;
+  if (command.value === null) return command;
+  const handler = await invokeCommandAsync(
+    options.onCommandAsync ?? options.onCommand,
+    command.value,
+  );
+  return handler.ok ? command : handler;
+}
+
+function dispatchMouseFallback<Receipt>(
+  options: MouseDispatchOptions<Receipt>,
+  event: InputMouseEvent,
+  command: CommandInvocation | null,
+): InteractionResult<boolean> {
+  if (command !== null) return success(false);
+  return invokeInputSync("mouse", options.onMouse, event, options.onMouseAsync !== undefined);
+}
+
+async function dispatchMouseFallbackAsync<Receipt>(
+  options: MouseDispatchOptions<Receipt>,
+  event: InputMouseEvent,
+  command: CommandInvocation | null,
+): Promise<InteractionResult<boolean>> {
+  if (command !== null) return success(false);
+  return invokeInputAsync("mouse", options.onMouseAsync ?? options.onMouse, event);
+}
+
+function completeMouseReceipt<Receipt>(
+  options: MouseDispatchOptions<Receipt>,
+  prepared: PreparedMouseEvent,
+  command: CommandInvocation | null,
+  mouseHandled: boolean,
+): InteractionResult<Receipt> {
+  const { event, outcome } = prepared;
+  return options.receipt(
+    event,
+    outcome.activated ||
+      command !== null ||
+      mouseHandled ||
+      (outcome.event?.event.defaultPrevented ?? false),
+    outcome.targetId,
+    command,
+    outcome,
+  );
+}

@@ -3,7 +3,7 @@ import type { CommandInvocation, InteractionError, InteractionResult } from "@sy
 const HANDLER_CAUSES = new WeakMap<InteractionError, unknown>();
 
 type HandlerResult = boolean | void;
-type InputHandlerOperation = "key" | "paste" | "text";
+type InputHandlerOperation = "key" | "mouse" | "paste" | "text";
 type SyncInputHandler<Event> = (event: Event) => HandlerResult;
 type AsyncInputHandler<Event> = (event: Event) => HandlerResult | Promise<HandlerResult>;
 type SyncCommandHandler = (invocation: CommandInvocation) => undefined;

@@ -263,6 +263,10 @@ export interface SytuiInteractionOptions {
   readonly onKeyAsync?: (
     event: PublicTypes.SytuiInputKeyEvent,
   ) => boolean | void | Promise<boolean | void>;
+  readonly onMouse?: (event: PublicTypes.SytuiInputMouseEvent) => boolean | void;
+  readonly onMouseAsync?: (
+    event: PublicTypes.SytuiInputMouseEvent,
+  ) => boolean | void | Promise<boolean | void>;
   readonly onPaste?: (event: PublicTypes.SytuiInputPasteEvent) => boolean | void;
   readonly onPasteAsync?: (
     event: PublicTypes.SytuiInputPasteEvent,

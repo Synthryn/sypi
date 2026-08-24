@@ -11,6 +11,8 @@ export interface ActivePointerState {
   readonly button: InputMouseButton;
   readonly column: number;
   readonly row: number;
+  readonly targetId: bigint;
+  readonly ownerId: bigint;
 }
 
 export function hasActivePointerForRoute(
@@ -47,6 +49,8 @@ export function nextActivePointerState(
           button: event.button,
           column: event.column,
           row: event.row,
+          targetId: outcome.targetId,
+          ownerId: outcome.ownerId,
         });
   }
   if (event.action === "move" && activePointer !== null) {

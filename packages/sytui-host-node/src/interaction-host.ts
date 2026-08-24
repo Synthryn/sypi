@@ -49,19 +49,13 @@ import {
   failClosed,
   type InputInteractionRegistries,
 } from "./interaction-publication.ts";
+import { isFocusedTextInput } from "./interaction-event-normalization.ts";
+import { type ActivePointerState } from "./interaction-pointer-state.ts";
 import {
-  isFocusedTextInput,
-  normalizedPointerCommandGesture,
-  pointerInput,
-  pointerMetadata,
-} from "./interaction-event-normalization.ts";
-import {
-  dispatchPointerLifecycle,
-  hasActivePointerForRoute,
-  needsPointerCommand,
-  nextActivePointerState,
-  type ActivePointerState,
-} from "./interaction-pointer-state.ts";
+  dispatchMouseEvent,
+  dispatchMouseEventAsync,
+  type MouseDispatchOptions,
+} from "./interaction-mouse.ts";
 import {
   dispatchKeyText,
   dispatchKeyTextAsync,
@@ -74,12 +68,7 @@ import {
   keyTextReceipt,
   pasteReceipt,
 } from "./interaction-keyboard.ts";
-import {
-  createInteractionReceipt,
-  dispatchPointerCommand,
-  failure,
-  success,
-} from "./interaction-dispatch-support.ts";
+import { createInteractionReceipt, failure, success } from "./interaction-dispatch-support.ts";
 import {
   authorizedWheel,
   createWheelBurst,
@@ -131,6 +120,14 @@ export type InputInteractionAsyncTextHandler = (
   event: InputTextEvent,
 ) => InputInteractionHandlerResult | Promise<InputInteractionHandlerResult>;
 
+export type InputInteractionMouseHandler = (
+  event: InputMouseEvent,
+) => InputInteractionHandlerResult;
+
+export type InputInteractionAsyncMouseHandler = (
+  event: InputMouseEvent,
+) => InputInteractionHandlerResult | Promise<InputInteractionHandlerResult>;
+
 export type InputInteractionPasteHandler = (
   event: InputPasteEvent,
 ) => InputInteractionHandlerResult;
@@ -148,6 +145,9 @@ export interface InputInteractionHostOptions {
   readonly onCommandAsync?: (invocation: CommandInvocation) => undefined | Promise<void>;
   readonly onKey?: InputInteractionKeyHandler;
   readonly onKeyAsync?: InputInteractionAsyncKeyHandler;
+  /** Fallback mouse handler used when no semantic pointer command matches. */
+  readonly onMouse?: InputInteractionMouseHandler;
+  readonly onMouseAsync?: InputInteractionAsyncMouseHandler;
   readonly onPaste?: InputInteractionPasteHandler;
   readonly onPasteAsync?: InputInteractionAsyncPasteHandler;
   readonly onResize?: (event: InputResizeEvent) => void;
@@ -183,6 +183,8 @@ export class InputInteractionHost {
   readonly #onCommandAsync: InputInteractionAsyncCommandHandler | undefined;
   readonly #onKey: InputInteractionKeyHandler | undefined;
   readonly #onKeyAsync: InputInteractionAsyncKeyHandler | undefined;
+  readonly #onMouse: InputInteractionMouseHandler | undefined;
+  readonly #onMouseAsync: InputInteractionAsyncMouseHandler | undefined;
   readonly #onPaste: InputInteractionPasteHandler | undefined;
   readonly #onPasteAsync: InputInteractionAsyncPasteHandler | undefined;
   readonly #onResize: ((event: InputResizeEvent) => void) | undefined;
@@ -226,6 +228,8 @@ export class InputInteractionHost {
     this.#onCommandAsync = options.onCommandAsync;
     this.#onKey = options.onKey;
     this.#onKeyAsync = options.onKeyAsync;
+    this.#onMouse = options.onMouse;
+    this.#onMouseAsync = options.onMouseAsync;
     this.#onPaste = options.onPaste;
     this.#onPasteAsync = options.onPasteAsync;
     this.#onResize = options.onResize;
@@ -664,122 +668,35 @@ export class InputInteractionHost {
     event: InputMouseEvent,
     wheelDelta: number = event.delta,
   ): InteractionResult<InputInteractionReceipt> {
-    const activePointer = this.#activePointer;
-    if (event.action === "move" && !hasActivePointerForRoute(activePointer, event)) {
-      return this.#receipt(event, "pointer", false, null, null, null);
-    }
-    const pointer = pointerMetadata(event, wheelDelta, activePointer ?? undefined);
-    const input = pointerInput(event, pointer);
-    const button = input.kind === "wheel" ? null : input.button;
-    if (event.action === "press") {
-      const hit = this.#hitTester.hitTest(event.column, event.row);
-      if (!hit.ok) return failure(hit.error);
-      if (hit.value !== null && this.pointerTargetAllowed(hit.value.targetId, hit.value.ownerId)) {
-        const target = this.#dispatcher.getTarget(hit.value.ownerId);
-        if (target?.focusable === true && target.visible && !target.disabled) {
-          const focused = this.#focus.focus(hit.value.ownerId);
-          if (!focused.ok) return failure(focused.error);
-        }
-      }
-    }
-    const outcome = dispatchPointerLifecycle(this.#pointer, input);
-    if (!outcome.ok) {
-      if (event.action === "release") this.#activePointer = null;
-      return failure(outcome.error);
-    }
-    this.#activePointer = nextActivePointerState(event, outcome.value, activePointer);
-    const targetId = outcome.value.targetId;
-    const ownerId = outcome.value.ownerId;
-    const command = needsPointerCommand(event, outcome.value)
-      ? dispatchPointerCommand(
-          this.#commands,
-          this.#focus,
-          normalizedPointerCommandGesture(event),
-          button,
-          ownerId,
-          pointer,
-        )
-      : success(null);
-    if (!command.ok) return failure(command.error);
-    if (command.value !== null) {
-      const handler = invokeCommandSync(
-        this.#onCommand,
-        command.value,
-        this.#onCommandAsync !== undefined,
-      );
-      if (!handler.ok) return handler;
-    }
-    return this.#receipt(
-      event,
-      "pointer",
-      outcome.value.activated ||
-        command.value !== null ||
-        (outcome.value.event?.event.defaultPrevented ?? false),
-      targetId,
-      command.value,
-      null,
-      outcome.value,
-    );
+    return dispatchMouseEvent(this.mouseDispatchOptions(), event, wheelDelta);
   }
 
   private async dispatchMouseAsync(
     event: InputMouseEvent,
     wheelDelta: number = event.delta,
   ): Promise<InteractionResult<InputInteractionReceipt>> {
-    const activePointer = this.#activePointer;
-    if (event.action === "move" && !hasActivePointerForRoute(activePointer, event)) {
-      return this.#receipt(event, "pointer", false, null, null, null);
-    }
-    const pointer = pointerMetadata(event, wheelDelta, activePointer ?? undefined);
-    const input = pointerInput(event, pointer);
-    const button = input.kind === "wheel" ? null : input.button;
-    if (event.action === "press") {
-      const hit = this.#hitTester.hitTest(event.column, event.row);
-      if (!hit.ok) return failure(hit.error);
-      if (hit.value !== null && this.pointerTargetAllowed(hit.value.targetId, hit.value.ownerId)) {
-        const target = this.#dispatcher.getTarget(hit.value.ownerId);
-        if (target?.focusable === true && target.visible && !target.disabled) {
-          const focused = this.#focus.focus(hit.value.ownerId);
-          if (!focused.ok) return failure(focused.error);
-        }
-      }
-    }
-    const outcome = dispatchPointerLifecycle(this.#pointer, input);
-    if (!outcome.ok) {
-      if (event.action === "release") this.#activePointer = null;
-      return failure(outcome.error);
-    }
-    this.#activePointer = nextActivePointerState(event, outcome.value, activePointer);
-    const ownerId = outcome.value.ownerId;
-    const command = needsPointerCommand(event, outcome.value)
-      ? dispatchPointerCommand(
-          this.#commands,
-          this.#focus,
-          normalizedPointerCommandGesture(event),
-          button,
-          ownerId,
-          pointer,
-        )
-      : success(null);
-    if (!command.ok) return failure(command.error);
-    if (command.value !== null) {
-      const handler = await invokeCommandAsync(
-        this.#onCommandAsync ?? this.#onCommand,
-        command.value,
-      );
-      if (!handler.ok) return handler;
-    }
-    return this.#receipt(
-      event,
-      "pointer",
-      outcome.value.activated ||
-        command.value !== null ||
-        (outcome.value.event?.event.defaultPrevented ?? false),
-      outcome.value.targetId,
-      command.value,
-      null,
-      outcome.value,
-    );
+    return dispatchMouseEventAsync(this.mouseDispatchOptions(), event, wheelDelta);
+  }
+
+  private mouseDispatchOptions(): MouseDispatchOptions<InputInteractionReceipt> {
+    return {
+      activePointer: this.#activePointer,
+      commands: this.#commands,
+      dispatcher: this.#dispatcher,
+      focus: this.#focus,
+      hitTester: this.#hitTester,
+      onCommand: this.#onCommand,
+      onCommandAsync: this.#onCommandAsync,
+      onMouse: this.#onMouse,
+      onMouseAsync: this.#onMouseAsync,
+      pointer: this.#pointer,
+      pointerTargetAllowed: (targetId, ownerId) => this.pointerTargetAllowed(targetId, ownerId),
+      receipt: (event, handled, targetId, command, pointer) =>
+        this.#receipt(event, "pointer", handled, targetId, command, null, pointer),
+      setActivePointer: (activePointer) => {
+        this.#activePointer = activePointer;
+      },
+    };
   }
 
   private dispatchFocus(event: InputFocusEvent): InteractionResult<InputInteractionReceipt> {
