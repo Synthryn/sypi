@@ -425,24 +425,34 @@ function pointerDeltaForContext(
   context: UIActionContext,
   options: ControllerActionOptions,
 ): number | undefined {
+  if (context.gesture !== "scroll") return options.delta;
+  const metadata = verticalPointerMetadata(context);
+  if (metadata === null) return undefined;
   if (options.delta !== undefined) return options.delta;
-  if (context.gesture !== "scroll") return undefined;
-  return derivedPointerDelta(context);
+  return derivedPointerDelta(metadata);
 }
 
-function derivedPointerDelta(context: UIActionContext): number | undefined {
+function verticalPointerMetadata(
+  context: UIActionContext,
+): PointerActionMetadata | null | undefined {
   const candidate = (context as UIActionContext & { readonly pointer?: unknown }).pointer;
+  if (candidate === undefined) return undefined;
   if (typeof candidate !== "object" || candidate === null || Array.isArray(candidate)) {
-    return undefined;
+    return null;
   }
   const metadata = candidate as PointerActionMetadata;
-  if (metadata.axis !== undefined && metadata.axis !== "vertical") return undefined;
+  if (metadata.axis !== undefined && metadata.axis !== "vertical") return null;
   if (metadata.deltaColumn !== undefined) {
     if (typeof metadata.deltaColumn !== "number" || !Number.isFinite(metadata.deltaColumn)) {
-      return undefined;
+      return null;
     }
-    if (Math.trunc(metadata.deltaColumn) !== 0) return undefined;
+    if (Math.trunc(metadata.deltaColumn) !== 0) return null;
   }
+  return metadata;
+}
+
+function derivedPointerDelta(metadata: PointerActionMetadata | undefined): number | undefined {
+  if (metadata === undefined) return undefined;
   const raw = metadata.deltaRow ?? metadata.dy;
   if (typeof raw !== "number" || !Number.isFinite(raw)) return undefined;
   const delta = Math.trunc(raw);

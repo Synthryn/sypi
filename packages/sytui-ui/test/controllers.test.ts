@@ -470,6 +470,19 @@ describe("@sytui/ui headless controllers", () => {
     expect(controller.snapshot.offset).toBe(0);
   });
 
+  it("does not let a vertical override erase a horizontal wheel axis", () => {
+    const controller = new VirtualizationController({ itemCount: 100, viewportSize: 5 });
+
+    expect(
+      dispatchControllerAction(
+        controller,
+        pointerContext({ axis: "horizontal", deltaColumn: -1, deltaRow: 0 }),
+        { delta: 3 },
+      ),
+    ).toMatchObject({ ok: false, error: { code: "controller-invalid-input" } });
+    expect(controller.snapshot.offset).toBe(0);
+  });
+
   it("routes structured tool keyboard and pointer actions through the part ID adapter", () => {
     const keyboardController = new StructuredToolPartController({
       parts: [
