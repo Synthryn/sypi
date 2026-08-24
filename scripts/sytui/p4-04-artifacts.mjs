@@ -260,7 +260,10 @@ function localManifest() {
 
 function readManifest(path) {
   const value = JSON.parse(readFileSync(path, "utf8"));
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+  const invalidShape = [value === null, typeof value !== "object", Array.isArray(value)].some(
+    Boolean,
+  );
+  if (invalidShape) {
     throw new Error("manifest must be a JSON object");
   }
   return value;
