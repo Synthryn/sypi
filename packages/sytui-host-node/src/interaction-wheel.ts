@@ -8,8 +8,14 @@ export interface WheelAuthorization {
   readonly ownerId: bigint;
 }
 
+/** Axis represented by the normalized terminal wheel reports we can coalesce. */
+export type WheelAxis = "both" | "horizontal" | "vertical";
+
 export interface WheelBurst {
   readonly events: readonly InputMouseEvent[];
+  readonly axis: WheelAxis;
+  /** Aggregate vertical delta; kept alongside the legacy `delta` spelling. */
+  readonly deltaRow: number;
   readonly delta: number;
   readonly deltaColumn: number;
 }
@@ -54,6 +60,7 @@ export function createWheelBurst(
   if (authorization === null) return null;
 
   const burst: InputMouseEvent[] = [first];
+  const axis = wheelAxis(first);
   let delta = first.delta;
   let deltaColumn = first.deltaColumn ?? 0;
   for (
@@ -66,7 +73,7 @@ export function createWheelBurst(
       event?.type !== "mouse" ||
       event.action !== "wheel" ||
       (event.delta === 0 && (event.deltaColumn ?? 0) === 0) ||
-      !sameWheelAxis(first, event) ||
+      wheelAxis(event) !== axis ||
       Math.sign(wheelAxisDelta(first)) !== Math.sign(wheelAxisDelta(event)) ||
       !sameWheelPosition(first, event)
     ) {
@@ -85,7 +92,13 @@ export function createWheelBurst(
     deltaColumn += event.deltaColumn ?? 0;
   }
   return burst.length > 1
-    ? Object.freeze({ events: Object.freeze(burst), delta, deltaColumn })
+    ? Object.freeze({
+        events: Object.freeze(burst),
+        axis,
+        deltaRow: delta,
+        delta,
+        deltaColumn,
+      })
     : null;
 }
 
@@ -158,8 +171,11 @@ function sameWheelPosition(left: InputMouseEvent, right: InputMouseEvent): boole
   );
 }
 
-function sameWheelAxis(left: InputMouseEvent, right: InputMouseEvent): boolean {
-  return ((left.deltaColumn ?? 0) !== 0) === ((right.deltaColumn ?? 0) !== 0);
+function wheelAxis(event: InputMouseEvent): WheelAxis {
+  const horizontal = (event.deltaColumn ?? 0) !== 0;
+  const vertical = event.delta !== 0;
+  if (horizontal && vertical) return "both";
+  return horizontal ? "horizontal" : "vertical";
 }
 
 function wheelAxisDelta(event: InputMouseEvent): number {

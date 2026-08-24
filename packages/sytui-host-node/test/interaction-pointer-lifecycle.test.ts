@@ -3,11 +3,13 @@ import { describe, expect, it } from "vitest";
 import { CommandRegistry, EventDispatcher, FocusManager, HitTester } from "@sytui/core";
 import {
   InputInteractionHost,
+  InputParser,
   type InputInteractionAsyncCommandHandler,
   type InputMouseEvent,
   type InputInteractionCommandHandler,
   type InputParserEvent,
 } from "../src/index.ts";
+import { createWheelBurst } from "../src/interaction-wheel.ts";
 
 function mouse(
   action: InputMouseEvent["action"],
@@ -276,5 +278,63 @@ describe("SyTUI pointer lifecycle host bridge", () => {
     });
     expect(horizontal[1]).toMatchObject({ ok: true, value: { command: null } });
     expect(invocations).toHaveLength(2);
+  });
+
+  it("preserves vertical and horizontal SGR wheel metadata on semantic commands", () => {
+    const invocations: Parameters<InputInteractionCommandHandler>[0][] = [];
+    const host = fixture((invocation) => {
+      invocations.push(invocation);
+    });
+    const parser = new InputParser();
+    const events = parser.feed("\x1b[<64;4;3M\x1b[<65;4;3M\x1b[<66;4;3M\x1b[<67;4;3M", { atMs: 1 });
+
+    expect(events).toHaveLength(4);
+    expect(host.dispatchBatch(events)).toHaveLength(4);
+    expect(invocations.map((invocation) => invocation.pointer)).toEqual([
+      {
+        phase: "wheel",
+        column: 3,
+        row: 2,
+        deltaColumn: 0,
+        deltaRow: -1,
+        modifiers: [],
+      },
+      {
+        phase: "wheel",
+        column: 3,
+        row: 2,
+        deltaColumn: 0,
+        deltaRow: 1,
+        modifiers: [],
+      },
+      {
+        phase: "wheel",
+        column: 3,
+        row: 2,
+        deltaColumn: -1,
+        deltaRow: 0,
+        modifiers: [],
+      },
+      {
+        phase: "wheel",
+        column: 3,
+        row: 2,
+        deltaColumn: 1,
+        deltaRow: 0,
+        modifiers: [],
+      },
+    ]);
+
+    const horizontalBurst = createWheelBurst(
+      parser.feed("\x1b[<66;4;3M\x1b[<66;4;3M", { atMs: 2 }),
+      0,
+      () => ({ targetId: 2n, ownerId: 2n }),
+    );
+    expect(horizontalBurst).toMatchObject({
+      axis: "horizontal",
+      delta: 0,
+      deltaColumn: -2,
+      deltaRow: 0,
+    });
   });
 });
