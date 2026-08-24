@@ -182,14 +182,18 @@ export function readEditedLinesFromSource(
     while (cursor < piece.end) {
       const sourceLineEnd = sourceLine.range?.end ?? sourceLineStart + sourceLine.text.length;
       if (cursor > sourceLineEnd) {
-        if (!nextSourceLine()) return result();
+        // A source piece can begin far beyond the bounded scan. Returning the
+        // partial accumulator here is unsafe: an empty accumulator is parsed
+        // as the document's first empty line by splitWindowLines. Keep the
+        // failure typed so callers never observe a fabricated line window.
+        if (!nextSourceLine()) return lineWindowLimitFailure();
         continue;
       }
       if (cursor === sourceLineEnd) {
         if (piece.end <= sourceLineEnd) break;
         const done = append("\n");
         if (done !== undefined) return done;
-        if (!nextSourceLine()) return result();
+        if (!nextSourceLine()) return lineWindowLimitFailure();
         cursor = Math.max(cursor, sourceLineStart);
         continue;
       }
@@ -200,7 +204,7 @@ export function readEditedLinesFromSource(
       if (cursor < piece.end) {
         const newline = append("\n");
         if (newline !== undefined) return newline;
-        if (!nextSourceLine()) return result();
+        if (!nextSourceLine()) return lineWindowLimitFailure();
         cursor = Math.max(cursor, sourceLineStart);
       }
     }

@@ -30,6 +30,10 @@ function virtualLineSource(lines: readonly string[]): DocumentSource {
   });
 }
 
+function fixedLazyLine(index: number): string {
+  return `line-${String(index).padStart(5, "0")}`;
+}
+
 const virtualLineScenarios: readonly VirtualLineScenario[] = [
   {
     name: "inserted line break",
@@ -439,6 +443,56 @@ describe("DocumentEditorController", () => {
     });
     expect(calls.at(-1)).toEqual({ start: 300_000, end: 300_001 });
   }, 15_000);
+
+  it("fails closed when an edit skips beyond the bounded lazy-line scan", () => {
+    const sourceLineCount = 10_000;
+    const sourceLineLength = 10;
+    const sourceStride = sourceLineLength + 1;
+    const sourceLength = sourceLineCount * sourceLineLength + sourceLineCount - 1;
+    const sourceText = Array.from({ length: sourceLineCount }, (_, index) =>
+      fixedLazyLine(index),
+    ).join("\n");
+    const calls: Array<{ readonly start: number; readonly end: number }> = [];
+    const source = new DocumentSource({
+      length: sourceLength,
+      lineCount: sourceLineCount,
+      maxWindowLength: MAX_DOCUMENT_WINDOW_LENGTH - 1,
+      read: (range) => sourceText.slice(range.start, range.end),
+      readLines: (range) => {
+        calls.push(range);
+        return Array.from({ length: range.end - range.start }, (_, offset) =>
+          fixedLazyLine(range.start + offset),
+        );
+      },
+      countNewlines: (range) => {
+        const first = Math.max(0, Math.ceil((range.start - sourceLineLength) / sourceStride));
+        const last = Math.min(
+          sourceLineCount - 2,
+          Math.floor((range.end - 1 - sourceLineLength) / sourceStride),
+        );
+        return Math.max(0, last - first + 1);
+      },
+    });
+    const controller = new DocumentEditorController(source);
+    const prefixEnd = 9_000 * sourceStride;
+
+    expect(controller.delete({ start: 0, end: prefixEnd })).toMatchObject({ ok: true });
+    expect(controller.snapshot).toMatchObject({
+      length: 1_000 * sourceStride - 1,
+      lineCount: 1_000,
+    });
+
+    expect(controller.readLineWindow(0, 1)).toMatchObject({
+      ok: false,
+      error: { code: "limit-exceeded", operation: "editor.lineWindow" },
+    });
+    expect(calls.at(-1)).toEqual({ start: 4_096, end: 4_097 });
+
+    expect(controller.readLineWindow(500, 1)).toMatchObject({
+      ok: true,
+      value: { lines: [{ index: 500, text: "line-09500", range: null }] },
+    });
+  });
 
   it("does not return a truncated partial line from a bounded fallback scan", () => {
     const controller = new DocumentEditorController("x".repeat(MAX_DOCUMENT_WINDOW_LENGTH + 1));
