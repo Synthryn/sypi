@@ -136,6 +136,109 @@ describe("route-scoped clipboard provider", () => {
     expect(writes).toBe(0);
   });
 
+  it("requires a direct gesture before reading native clipboard text", () => {
+    let reads = 0;
+    const provider = createNativeClipboardProvider(directRoute, {
+      readText: () => {
+        reads += 1;
+        return "secret";
+      },
+    });
+    expect(() =>
+      provider.readText(context(directRoute, { operation: "read-text", userGesture: false })),
+    ).toThrow("SYTUI_CLIPBOARD_PERMISSION_DENIED");
+    expect(reads).toBe(0);
+  });
+
+  it("rejects operation confusion and malformed contexts before host hooks", () => {
+    let reads = 0;
+    let writes = 0;
+    const provider = createNativeClipboardProvider(directRoute, {
+      readText: () => {
+        reads += 1;
+        return "native";
+      },
+      writeText: () => {
+        writes += 1;
+        return true;
+      },
+    });
+    expect(() => provider.readText(context(directRoute))).toThrow(
+      "SYTUI_CLIPBOARD_CONTEXT_INVALID",
+    );
+    expect(() =>
+      provider.writeText("native", context(directRoute, { operation: "read-text" })),
+    ).toThrow("SYTUI_CLIPBOARD_CONTEXT_INVALID");
+    const malformedContext = context(directRoute, { operation: "read-text" });
+    Object.defineProperty(malformedContext, "signal", { value: null });
+    expect(() => provider.readText(malformedContext)).toThrow("SYTUI_CLIPBOARD_CONTEXT_INVALID");
+    expect(reads).toBe(0);
+    expect(writes).toBe(0);
+  });
+
+  it("snapshots route evidence and topology at provider admission", () => {
+    const mutableRoute = {
+      routeId: "mutable-terminal",
+      routeGeneration: "11",
+      observedAt: "12",
+      topology: [
+        {
+          kind: "terminal" as const,
+          name: "xterm",
+          version: null,
+          configurationHash: null,
+        },
+      ],
+    };
+    const provider = createNativeClipboardProvider(mutableRoute, { readText: () => "native" });
+    mutableRoute.routeId = "mutated-terminal";
+    mutableRoute.routeGeneration = "12";
+    mutableRoute.observedAt = "13";
+    mutableRoute.topology[0].name = "mutated";
+
+    expect(provider.route).toEqual({
+      routeId: "mutable-terminal",
+      routeGeneration: "11",
+      observedAt: "12",
+      topology: [
+        {
+          kind: "terminal",
+          name: "xterm",
+          version: null,
+          configurationHash: null,
+        },
+      ],
+    });
+    expect(Object.isFrozen(provider.route)).toBe(true);
+    expect(Object.isFrozen(provider.route.topology)).toBe(true);
+    expect(Object.isFrozen(provider.route.topology[0])).toBe(true);
+  });
+
+  it("redacts native transport failures", async () => {
+    const provider = createNativeClipboardProvider(directRoute, {
+      readText: () => {
+        throw new Error("password=do-not-leak");
+      },
+      writeText: () => Promise.reject(new Error("token=do-not-leak")),
+    });
+
+    let failure: unknown;
+    try {
+      provider.readText({ ...context(directRoute), operation: "read-text" });
+      throw new Error("expected read failure");
+    } catch (error: unknown) {
+      failure = error;
+    }
+    expect(failure).toBeInstanceOf(RouteClipboardError);
+    expect(String(failure)).not.toContain("do-not-leak");
+    expect(failure).toMatchObject({ redacted: true });
+
+    await expect(provider.writeText("safe", context(directRoute))).rejects.toMatchObject({
+      code: "SYTUI_CLIPBOARD_TRANSPORT_FAILED",
+      redacted: true,
+    });
+  });
+
   it("uses the explicit native hook for reads and writes", () => {
     const writes: string[] = [];
     const provider = createNativeClipboardProvider(directRoute, {

@@ -7,6 +7,7 @@ const DCS = [ESC, 0x50] as const;
 const OSC = [ESC, 0x5d] as const;
 const TEXT_ENCODER = new TextEncoder();
 const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const UINT64_MAX = 18_446_744_073_709_551_615n;
 
 export const DEFAULT_OSC52_MAX_BYTES = 1_048_576;
 export const MAX_OSC52_MAX_BYTES = 4_194_304;
@@ -83,6 +84,7 @@ export interface RouteScopedClipboardProvider {
 export type RouteClipboardErrorCode =
   | "SYTUI_CLIPBOARD_ROUTE_INVALID"
   | "SYTUI_CLIPBOARD_ROUTE_STALE"
+  | "SYTUI_CLIPBOARD_CONTEXT_INVALID"
   | "SYTUI_CLIPBOARD_PERMISSION_DENIED"
   | "SYTUI_CLIPBOARD_UNAVAILABLE"
   | "SYTUI_CLIPBOARD_PAYLOAD_INVALID"
@@ -100,6 +102,11 @@ const ROUTE_ERROR_SUMMARIES = Object.freeze({
     expected: "the current terminal route identity",
     received: "stale or missing terminal route identity",
     remedy: "discard the operation and recreate the provider after the route changes",
+  }),
+  SYTUI_CLIPBOARD_CONTEXT_INVALID: Object.freeze({
+    expected: "a valid context for the invoked clipboard operation",
+    received: "malformed clipboard operation context",
+    remedy: "invoke the provider with the context it supplied for this operation",
   }),
   SYTUI_CLIPBOARD_PERMISSION_DENIED: Object.freeze({
     expected: "an operation allowed by the clipboard route policy",
@@ -144,6 +151,7 @@ export class RouteClipboardError extends Error {
   readonly expected: string;
   readonly received: string;
   readonly remedy: string;
+  readonly redacted = true as const;
 
   constructor(code: RouteClipboardErrorCode, received?: string) {
     const summary = ROUTE_ERROR_SUMMARIES[code];
@@ -219,17 +227,26 @@ function readClipboard(
   maxBytes: number,
   context: RouteClipboardOperationContext,
 ): string | PromiseLike<string> {
-  assertContext(route, context);
-  if (context.signal.aborted) throw new RouteClipboardError("SYTUI_CLIPBOARD_CANCELLED");
+  const admittedContext = admitContext(route, "read-text", context);
+  if (admittedContext.signal.aborted) {
+    throw new RouteClipboardError("SYTUI_CLIPBOARD_CANCELLED");
+  }
+  if (!admittedContext.userGesture) {
+    throw new RouteClipboardError("SYTUI_CLIPBOARD_PERMISSION_DENIED");
+  }
   if (options.native?.readText !== undefined && policy.allowNativeRead) {
-    return checkedRead(options.native.readText(context), context, maxBytes);
+    return checkedRead(
+      () => options.native?.readText?.(admittedContext),
+      admittedContext,
+      maxBytes,
+    );
   }
   if (!policy.allowOsc52Read || options.osc52?.read === undefined) {
     throw new RouteClipboardError("SYTUI_CLIPBOARD_PERMISSION_DENIED");
   }
   return checkedRead(
-    options.osc52.read(encodeOsc52ClipboardQuery(route), context),
-    context,
+    () => options.osc52?.read?.(encodeOsc52ClipboardQuery(route), admittedContext),
+    admittedContext,
     maxBytes,
   );
 }
@@ -242,11 +259,16 @@ function writeClipboard(
   text: string,
   context: RouteClipboardOperationContext,
 ): boolean | void | PromiseLike<boolean | void> {
-  assertContext(route, context);
-  if (context.signal.aborted) throw new RouteClipboardError("SYTUI_CLIPBOARD_CANCELLED");
+  const admittedContext = admitContext(route, "write-text", context);
+  if (admittedContext.signal.aborted) {
+    throw new RouteClipboardError("SYTUI_CLIPBOARD_CANCELLED");
+  }
+  if (typeof text !== "string") {
+    throw new RouteClipboardError("SYTUI_CLIPBOARD_PAYLOAD_INVALID");
+  }
   boundedUtf8(text, maxBytes);
   if (options.native?.writeText !== undefined && policy.allowNativeWrite) {
-    return checkedWrite(options.native.writeText(text, context), context);
+    return checkedWrite(() => options.native?.writeText?.(text, admittedContext), admittedContext);
   }
   if (!policy.allowOsc52Write || options.osc52 === undefined) {
     throw new RouteClipboardError("SYTUI_CLIPBOARD_PERMISSION_DENIED");
@@ -255,26 +277,43 @@ function writeClipboard(
     throw new RouteClipboardError("SYTUI_CLIPBOARD_PERMISSION_DENIED");
   }
   return checkedWrite(
-    options.osc52.write(encodeOsc52ClipboardWrite(route, text, maxBytes), context),
-    context,
+    () => options.osc52?.write?.(encodeOsc52ClipboardWrite(route, text, maxBytes), admittedContext),
+    admittedContext,
   );
 }
 
 function checkedRead(
-  result: string | PromiseLike<string>,
+  invoke: () => string | PromiseLike<string> | undefined,
   context: RouteClipboardOperationContext,
   maxBytes: number,
 ): string | PromiseLike<string> {
   const validate = (value: string): string => {
     if (context.signal.aborted) throw new RouteClipboardError("SYTUI_CLIPBOARD_CANCELLED");
+    if (typeof value !== "string") {
+      throw new RouteClipboardError("SYTUI_CLIPBOARD_TRANSPORT_FAILED", typeof value);
+    }
     boundedUtf8(value, maxBytes);
     return value;
   };
-  return isPromiseLike(result) ? Promise.resolve(result).then(validate) : validate(result);
+  try {
+    const result = invoke();
+    if (isPromiseLike(result)) {
+      return Promise.resolve(result).then(validate, (cause: unknown) => {
+        throw transportFailure(cause);
+      });
+    }
+    if (result === undefined) {
+      throw new RouteClipboardError("SYTUI_CLIPBOARD_TRANSPORT_FAILED", "undefined");
+    }
+    return validate(result);
+  } catch (cause: unknown) {
+    if (cause instanceof RouteClipboardError) throw cause;
+    throw transportFailure(cause);
+  }
 }
 
 function checkedWrite(
-  result: boolean | void | PromiseLike<boolean | void>,
+  invoke: () => boolean | void | PromiseLike<boolean | void> | undefined,
   context: RouteClipboardOperationContext,
 ): boolean | void | PromiseLike<boolean | void> {
   const validate = (value: boolean | void): boolean | void => {
@@ -284,23 +323,72 @@ function checkedWrite(
     }
     return value;
   };
-  return isPromiseLike(result) ? Promise.resolve(result).then(validate) : validate(result);
+  try {
+    const result = invoke();
+    if (isPromiseLike(result)) {
+      return Promise.resolve(result).then(validate, (cause: unknown) => {
+        throw transportFailure(cause);
+      });
+    }
+    return validate(result);
+  } catch (cause: unknown) {
+    if (cause instanceof RouteClipboardError) throw cause;
+    throw transportFailure(cause);
+  }
 }
 
-function assertContext(route: RouteEvidence, context: RouteClipboardOperationContext): void {
-  if (
-    context.route === null ||
-    context.route.routeId !== route.routeId ||
-    context.route.routeGeneration !== route.routeGeneration
-  ) {
-    throw new RouteClipboardError("SYTUI_CLIPBOARD_ROUTE_STALE");
+function admitContext(
+  route: RouteEvidence,
+  operation: RouteClipboardOperation,
+  context: unknown,
+): RouteClipboardOperationContext {
+  if (!isValidContext(context, operation)) {
+    throw new RouteClipboardError("SYTUI_CLIPBOARD_CONTEXT_INVALID");
+  }
+  try {
+    const candidate = context;
+    const contextRoute = candidate.route;
+    if (
+      contextRoute === null ||
+      contextRoute.routeId !== route.routeId ||
+      contextRoute.routeGeneration !== route.routeGeneration
+    ) {
+      throw new RouteClipboardError("SYTUI_CLIPBOARD_ROUTE_STALE");
+    }
+    return Object.freeze({
+      operation,
+      signal: candidate.signal,
+      route: Object.freeze({
+        routeId: contextRoute.routeId,
+        routeGeneration: contextRoute.routeGeneration,
+      }),
+      privacy: candidate.privacy,
+      userGesture: candidate.userGesture,
+    });
+  } catch (cause: unknown) {
+    if (cause instanceof RouteClipboardError) throw cause;
+    throw new RouteClipboardError("SYTUI_CLIPBOARD_CONTEXT_INVALID");
   }
 }
 
 function validateRoute(route: RouteEvidence): RouteEvidence {
   const result = validateContractValue("RouteEvidence", route);
   if (!result.ok) throw new RouteClipboardError("SYTUI_CLIPBOARD_ROUTE_INVALID");
-  return route;
+  return Object.freeze({
+    routeId: route.routeId,
+    routeGeneration: route.routeGeneration,
+    observedAt: route.observedAt,
+    topology: Object.freeze(
+      route.topology.map((hop) =>
+        Object.freeze({
+          kind: hop.kind,
+          name: hop.name,
+          version: hop.version,
+          configurationHash: hop.configurationHash,
+        }),
+      ),
+    ),
+  });
 }
 
 function validateMaxBytes(maxBytes: number): number {
@@ -365,7 +453,7 @@ function isWellFormedUtf16(text: string): boolean {
   return true;
 }
 
-function isPromiseLike<Value>(value: Value | PromiseLike<Value>): value is PromiseLike<Value> {
+function isPromiseLike<Value>(value: unknown): value is PromiseLike<Value> {
   return (
     typeof value === "object" &&
     value !== null &&
@@ -374,6 +462,68 @@ function isPromiseLike<Value>(value: Value | PromiseLike<Value>): value is Promi
   );
 }
 
+function isValidContext(
+  value: unknown,
+  operation: RouteClipboardOperation,
+): value is RouteClipboardOperationContext {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  try {
+    const context = value as {
+      readonly operation?: unknown;
+      readonly signal?: unknown;
+      readonly route?: unknown;
+      readonly privacy?: unknown;
+      readonly userGesture?: unknown;
+    };
+    if (context.operation !== operation || !isAbortSignal(context.signal)) return false;
+    if (context.privacy !== "public" && context.privacy !== "private") return false;
+    if (typeof context.userGesture !== "boolean") return false;
+    return context.route === null || isRouteIdentity(context.route);
+  } catch {
+    return false;
+  }
+}
+
+function isAbortSignal(value: unknown): value is AbortSignal {
+  if (typeof value !== "object" || value === null) return false;
+  try {
+    const candidate = value as {
+      readonly aborted?: unknown;
+      readonly addEventListener?: unknown;
+      readonly removeEventListener?: unknown;
+    };
+    return (
+      typeof candidate.aborted === "boolean" &&
+      typeof candidate.addEventListener === "function" &&
+      typeof candidate.removeEventListener === "function"
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isRouteIdentity(value: unknown): value is RouteClipboardIdentity {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  try {
+    const route = value as { readonly routeId?: unknown; readonly routeGeneration?: unknown };
+    return (
+      typeof route.routeId === "string" &&
+      /^[A-Za-z0-9][A-Za-z0-9._:+/-]{0,127}$/u.test(route.routeId) &&
+      typeof route.routeGeneration === "string" &&
+      /^(?:0|[1-9][0-9]*)$/u.test(route.routeGeneration) &&
+      route.routeGeneration.length <= 20 &&
+      BigInt(route.routeGeneration) <= UINT64_MAX
+    );
+  } catch {
+    return false;
+  }
+}
+
+function transportFailure(cause: unknown): RouteClipboardError {
+  if (cause instanceof RouteClipboardError) return cause;
+  return new RouteClipboardError("SYTUI_CLIPBOARD_TRANSPORT_FAILED");
+}
+
 function boundedReason(reason: string): string {
-  return reason.length <= 128 ? reason : `${reason.slice(0, 125)}...`;
+  return `<redacted:length=${reason.length}>`;
 }

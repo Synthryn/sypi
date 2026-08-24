@@ -28,7 +28,9 @@ every operation at one MiB by default (four MiB hard maximum), preserves tabs
 and line breaks, and removes NUL/C0/C1/DEL controls. Every operation carries
 an `AbortSignal`, bounded deadline, route identity, privacy classification, and
 user-gesture marker to the host callback. Permission is opt-in per capability
-policy; denied, cancelled, timed-out, stale, and rejected operations produce
+policy; reads also require a direct user gesture by default (set
+`requireReadGesture: false` only for a deliberately trusted non-interactive
+adapter). Denied, cancelled, timed-out, stale, and rejected operations produce
 redacted deterministic receipts rather than thrown adapter errors:
 
 ```ts
@@ -48,7 +50,7 @@ const clipboard = new ClipboardCapability({
 });
 const input = new TextInputController({ value: "draft" });
 
-await pasteTextInputFromClipboard(input, clipboard);
+await pasteTextInputFromClipboard(input, clipboard, { userGesture: true });
 await copyTextInputToClipboard(input, clipboard);
 await cutTextInputToClipboard(input, clipboard);
 ```

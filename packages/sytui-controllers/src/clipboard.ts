@@ -68,7 +68,7 @@ export interface ClipboardOperationOptions {
 }
 
 export interface ClipboardPrivacyPolicy {
-  /** Permission for reading the host clipboard. Defaults to `allow`. */
+  /** Permission for reading the host clipboard. Defaults to `allow` with a gesture required. */
   readonly read?: ClipboardPermission;
   /** Permission for writing the host clipboard. Defaults to `allow`. */
   readonly write?: ClipboardPermission;
@@ -76,6 +76,8 @@ export interface ClipboardPrivacyPolicy {
   readonly privacy?: ClipboardPrivacy;
   /** Require callers to prove a direct user gesture before any operation. */
   readonly requireUserGesture?: boolean;
+  /** Allow reads without a direct gesture. Defaults to `false`. */
+  readonly requireReadGesture?: boolean;
 }
 
 export type ClipboardTextReader = (
@@ -224,7 +226,10 @@ export class ClipboardCapability {
     options: ClipboardOperationOptions,
   ): Promise<ClipboardResult<ClipboardReadReceipt>> {
     const operation = "clipboard.read-text" as const;
-    const permission = this.#permission("read-text", options);
+    const normalized = normalizeOperationOptions(options, operation);
+    if (!normalized.ok) return normalized;
+    const operationOptions = normalized.value;
+    const permission = this.#permission("read-text", operationOptions);
     if (!permission.ok) return permission;
     if (this.#reader === undefined) {
       return clipboardFailure(
@@ -236,16 +241,9 @@ export class ClipboardCapability {
       );
     }
     const reader = this.#reader;
-    if (reader === undefined) {
-      return clipboardFailure(
-        "clipboard-unavailable",
-        operation,
-        ["a configured clipboard reader"],
-        ["unconfigured"],
-        "provide a host clipboard reader before requesting paste",
-      );
-    }
-    const valueResult = await this.#invoke("read-text", options, (context) => reader(context));
+    const valueResult = await this.#invoke("read-text", operationOptions, (context) =>
+      reader(context),
+    );
     if (!valueResult.ok) return valueResult;
     const value = valueResult.value;
     if (typeof value !== "string") {
@@ -273,9 +271,13 @@ export class ClipboardCapability {
     options: ClipboardOperationOptions,
   ): Promise<ClipboardResult<ClipboardWriteReceipt>> {
     const operation = "clipboard.write-text" as const;
-    const permission = this.#permission("write-text", options);
+    const normalized = normalizeOperationOptions(options, operation);
+    if (!normalized.ok) return normalized;
+    const operationOptions = normalized.value;
+    const permission = this.#permission("write-text", operationOptions);
     if (!permission.ok) return permission;
-    if (this.#writer === undefined) {
+    const writer = this.#writer;
+    if (writer === undefined) {
       return clipboardFailure(
         "clipboard-unavailable",
         operation,
@@ -295,17 +297,7 @@ export class ClipboardCapability {
     }
     const sanitized = sanitize(text, this.#maxBytes, operation);
     if (!sanitized.ok) return sanitized;
-    const writer = this.#writer;
-    if (writer === undefined) {
-      return clipboardFailure(
-        "clipboard-unavailable",
-        operation,
-        ["a configured clipboard writer"],
-        ["unconfigured"],
-        "provide a host clipboard writer before requesting copy",
-      );
-    }
-    const acceptedResult = await this.#invoke("write-text", options, (context) =>
+    const acceptedResult = await this.#invoke("write-text", operationOptions, (context) =>
       writer(sanitized.value.text, context),
     );
     if (!acceptedResult.ok) return acceptedResult;
@@ -354,7 +346,9 @@ export class ClipboardCapability {
         `enable clipboard ${operation === "read-text" ? "read" : "write"} permission before retrying`,
       );
     }
-    if (this.#policy.requireUserGesture && options.userGesture !== true) {
+    const requiresGesture =
+      operation === "read-text" ? this.#policy.requireReadGesture : this.#policy.requireUserGesture;
+    if (requiresGesture && options.userGesture !== true) {
       return clipboardFailure(
         "clipboard-permission-denied",
         operationName,
@@ -397,7 +391,9 @@ export class ClipboardCapability {
       );
     }
     const signal = options.signal;
-    if (signal?.aborted === true) {
+    const callerAborted = readSignalState(signal, operationName);
+    if (!callerAborted.ok) return callerAborted;
+    if (callerAborted.value) {
       return clipboardFailure(
         "clipboard-cancelled",
         operationName,
@@ -408,13 +404,14 @@ export class ClipboardCapability {
     }
     const controller = new AbortController();
     const state: ClipboardOperationState = { settled: false };
-    const cancellation = createCancellation<Awaited<Value>>(
+    const cancellation = createSafeCancellation<Awaited<Value>>(
       signal,
       deadline,
       operationName,
       controller,
       state,
     );
+    if (!cancellation.ok) return cancellation;
     const context: ClipboardOperationContext = Object.freeze({
       operation,
       signal: controller.signal,
@@ -450,7 +447,7 @@ export class ClipboardCapability {
       );
     }
     try {
-      const result = await Promise.race([operationResult, cancellation.promise]);
+      const result = await Promise.race([operationResult, cancellation.value.promise]);
       if (result === null) {
         return clipboardFailure<Awaited<Value>>(
           "clipboard-cancelled",
@@ -462,7 +459,7 @@ export class ClipboardCapability {
       }
       return result;
     } finally {
-      cancellation.cleanup();
+      cancellation.value.cleanup();
     }
   }
 }
@@ -474,6 +471,44 @@ interface ClipboardOperationState {
 interface ClipboardCancellation<Value> {
   readonly promise: Promise<ClipboardResult<Value>>;
   cleanup(): void;
+}
+
+function readSignalState(
+  signal: AbortSignal | undefined,
+  operation: ClipboardError["operation"],
+): ClipboardResult<boolean> {
+  try {
+    return success(signal?.aborted === true);
+  } catch {
+    return clipboardFailure(
+      "clipboard-invalid-input",
+      operation,
+      ["a readable AbortSignal"],
+      ["malformed cancellation signal"],
+      "retry with an AbortSignal from the current clipboard operation",
+    );
+  }
+}
+
+function createSafeCancellation<Value>(
+  signal: AbortSignal | undefined,
+  timeoutMs: number,
+  operation: ClipboardError["operation"],
+  controller: AbortController,
+  state: ClipboardOperationState,
+): ClipboardResult<ClipboardCancellation<Value>> {
+  try {
+    return success(createCancellation(signal, timeoutMs, operation, controller, state));
+  } catch {
+    controller.abort();
+    return clipboardFailure(
+      "clipboard-invalid-input",
+      operation,
+      ["a subscribable AbortSignal"],
+      ["malformed cancellation signal"],
+      "retry with an AbortSignal from the current clipboard operation",
+    );
+  }
 }
 
 function createCancellation<Value>(
@@ -541,6 +576,7 @@ function normalizePolicy(
   const write = policy?.write ?? "allow";
   const privacy = policy?.privacy ?? "public";
   const requireUserGesture = policy?.requireUserGesture ?? false;
+  const requireReadGesture = policy?.requireReadGesture ?? true;
   if (read !== "allow" && read !== "deny") throw new TypeError("policy.read must be allow or deny");
   if (write !== "allow" && write !== "deny") {
     throw new TypeError("policy.write must be allow or deny");
@@ -551,7 +587,10 @@ function normalizePolicy(
   if (typeof requireUserGesture !== "boolean") {
     throw new TypeError("policy.requireUserGesture must be boolean");
   }
-  return Object.freeze({ read, write, privacy, requireUserGesture });
+  if (typeof requireReadGesture !== "boolean") {
+    throw new TypeError("policy.requireReadGesture must be boolean");
+  }
+  return Object.freeze({ read, write, privacy, requireUserGesture, requireReadGesture });
 }
 
 function validateTimeout(timeoutMs: number): number {
@@ -561,23 +600,147 @@ function validateTimeout(timeoutMs: number): number {
   return timeoutMs;
 }
 
-function normalizeRoute(route: ClipboardRoute | undefined): ClipboardRoute | null {
+function normalizeRoute(route: unknown): ClipboardRoute | null {
   if (route === undefined) return null;
-  if (
-    typeof route.routeId !== "string" ||
-    !ROUTE_ID_PATTERN.test(route.routeId) ||
-    typeof route.routeGeneration !== "string" ||
-    !/^(?:0|[1-9][0-9]*)$/u.test(route.routeGeneration) ||
-    route.routeGeneration.length > 20
-  ) {
-    return null;
-  }
   try {
-    if (BigInt(route.routeGeneration) > UINT64_MAX) return null;
+    if (!isRecord(route)) return null;
+    const routeId = route.routeId;
+    const routeGeneration = route.routeGeneration;
+    if (
+      typeof routeId !== "string" ||
+      !ROUTE_ID_PATTERN.test(routeId) ||
+      typeof routeGeneration !== "string" ||
+      !/^(?:0|[1-9][0-9]*)$/u.test(routeGeneration) ||
+      routeGeneration.length > 20
+    ) {
+      return null;
+    }
+    if (BigInt(routeGeneration) > UINT64_MAX) return null;
+    return Object.freeze({ routeId, routeGeneration });
   } catch {
     return null;
   }
-  return Object.freeze({ routeId: route.routeId, routeGeneration: route.routeGeneration });
+}
+
+function normalizeOperationOptions(
+  options: unknown,
+  operation: ClipboardError["operation"],
+): ClipboardResult<ClipboardOperationOptions> {
+  if (options === undefined) return success(Object.freeze({}));
+  if (!isRecord(options)) {
+    return clipboardFailure(
+      "clipboard-invalid-input",
+      operation,
+      ["a clipboard operation options object"],
+      ["malformed operation options"],
+      "retry with a plain clipboard operation options object",
+    );
+  }
+  try {
+    const signal = options.signal;
+    if (signal !== undefined && !isAbortSignal(signal)) {
+      return clipboardFailure(
+        "clipboard-invalid-input",
+        operation,
+        ["an AbortSignal or undefined"],
+        ["malformed cancellation signal"],
+        "retry with an AbortSignal from the current clipboard operation",
+      );
+    }
+    const timeoutMs = options.timeoutMs;
+    if (
+      timeoutMs !== undefined &&
+      (typeof timeoutMs !== "number" ||
+        !Number.isSafeInteger(timeoutMs) ||
+        timeoutMs < 0 ||
+        timeoutMs > MAX_CLIPBOARD_TIMEOUT_MS)
+    ) {
+      return clipboardFailure(
+        "clipboard-invalid-input",
+        operation,
+        [`a timeout from 0 through ${MAX_CLIPBOARD_TIMEOUT_MS} milliseconds`],
+        ["invalid timeout"],
+        "retry with a bounded clipboard timeout",
+      );
+    }
+    const route = options.route;
+    const normalizedRoute = route === undefined ? undefined : normalizeRoute(route);
+    if (normalizedRoute === null) {
+      return clipboardFailure(
+        "clipboard-route-stale",
+        operation,
+        ["a valid current clipboard route"],
+        ["invalid route identity"],
+        "retry with the current route ID and generation",
+      );
+    }
+    const privacy = options.privacy;
+    if (privacy !== undefined && privacy !== "public" && privacy !== "private") {
+      return clipboardFailure(
+        "clipboard-invalid-input",
+        operation,
+        ["public or private clipboard privacy"],
+        ["invalid privacy classification"],
+        "retry with public or private clipboard privacy",
+      );
+    }
+    const userGesture = options.userGesture;
+    if (userGesture !== undefined && typeof userGesture !== "boolean") {
+      return clipboardFailure(
+        "clipboard-invalid-input",
+        operation,
+        ["a boolean user gesture marker"],
+        ["invalid user gesture marker"],
+        "retry with a boolean user gesture marker",
+      );
+    }
+    return success(
+      Object.freeze({
+        ...(signal === undefined ? {} : { signal }),
+        ...(timeoutMs === undefined ? {} : { timeoutMs }),
+        ...(normalizedRoute === undefined ? {} : { route: normalizedRoute }),
+        ...(privacy === undefined ? {} : { privacy }),
+        ...(userGesture === undefined ? {} : { userGesture }),
+      }),
+    );
+  } catch {
+    return clipboardFailure(
+      "clipboard-invalid-input",
+      operation,
+      ["a readable clipboard operation options object"],
+      ["malformed operation options"],
+      "retry with a plain clipboard operation options object",
+    );
+  }
+}
+
+function isAbortSignal(value: unknown): value is AbortSignal {
+  if (typeof value !== "object" || value === null) return false;
+  try {
+    const candidate = value as {
+      readonly aborted?: unknown;
+      readonly addEventListener?: unknown;
+      readonly removeEventListener?: unknown;
+    };
+    return (
+      typeof candidate.aborted === "boolean" &&
+      typeof candidate.addEventListener === "function" &&
+      typeof candidate.removeEventListener === "function"
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  try {
+    return (
+      Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null
+    );
+  } catch {
+    return false;
+  }
 }
 
 function sanitize(

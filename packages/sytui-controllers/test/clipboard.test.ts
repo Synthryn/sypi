@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   ClipboardCapability,
+  type ClipboardOperationOptions,
   copyDocumentInputToClipboard,
   copyTextInputToClipboard,
   cutDocumentInputToClipboard,
@@ -40,7 +41,7 @@ describe("ClipboardCapability", () => {
 
   it("supports asynchronous reads, aliases, and redacted adapter failures", async () => {
     const read = new ClipboardCapability({ read: () => "ok\u0000" });
-    await expect(read.readText()).resolves.toMatchObject({
+    await expect(read.readText({ userGesture: true })).resolves.toMatchObject({
       ok: true,
       value: { operation: "read-text", text: "ok", removedControls: 1 },
     });
@@ -50,7 +51,7 @@ describe("ClipboardCapability", () => {
         throw new Error("secret host detail");
       },
     });
-    await expect(failing.read()).resolves.toEqual({
+    await expect(failing.read({ userGesture: true })).resolves.toEqual({
       ok: false,
       error: {
         code: "clipboard-adapter-failed",
@@ -78,7 +79,7 @@ describe("ClipboardCapability", () => {
       },
     });
 
-    await expect(clipboard.readText()).resolves.toMatchObject({
+    await expect(clipboard.readText({ userGesture: true })).resolves.toMatchObject({
       ok: false,
       error: { code: "clipboard-limit-exceeded" },
     });
@@ -97,7 +98,7 @@ describe("ClipboardCapability", () => {
 
   it("reports unavailable and rejected operations without throwing", async () => {
     const unavailable = new ClipboardCapability();
-    await expect(unavailable.readText()).resolves.toMatchObject({
+    await expect(unavailable.readText({ userGesture: true })).resolves.toMatchObject({
       ok: false,
       error: { code: "clipboard-unavailable" },
     });
@@ -142,6 +143,46 @@ describe("ClipboardCapability", () => {
     });
   });
 
+  it("rejects silent reads before invoking the host adapter", async () => {
+    let reads = 0;
+    const clipboard = new ClipboardCapability({
+      readText: () => {
+        reads += 1;
+        return "secret";
+      },
+    });
+
+    await expect(clipboard.readText()).resolves.toMatchObject({
+      ok: false,
+      error: {
+        code: "clipboard-permission-denied",
+        operation: "clipboard.read-text",
+        redacted: true,
+      },
+    });
+    expect(reads).toBe(0);
+    await expect(clipboard.readText({ userGesture: true })).resolves.toMatchObject({ ok: true });
+    expect(reads).toBe(1);
+  });
+
+  it("rejects malformed operation options without throwing or invoking an adapter", async () => {
+    let reads = 0;
+    const clipboard = new ClipboardCapability({
+      readText: () => {
+        reads += 1;
+        return "secret";
+      },
+    });
+
+    const malformedOptions: ClipboardOperationOptions = {};
+    Object.defineProperty(malformedOptions, "userGesture", { value: "yes" });
+    await expect(clipboard.readText(malformedOptions)).resolves.toMatchObject({
+      ok: false,
+      error: { code: "clipboard-invalid-input", redacted: true },
+    });
+    expect(reads).toBe(0);
+  });
+
   it("cancels a pending provider and forwards the abort signal", async () => {
     let providerSignal: AbortSignal | undefined;
     const clipboard = new ClipboardCapability({
@@ -151,7 +192,11 @@ describe("ClipboardCapability", () => {
       },
     });
     const abort = new AbortController();
-    const pending = clipboard.readText({ signal: abort.signal, timeoutMs: 1_000 });
+    const pending = clipboard.readText({
+      signal: abort.signal,
+      timeoutMs: 1_000,
+      userGesture: true,
+    });
     abort.abort();
     await expect(pending).resolves.toMatchObject({
       ok: false,
@@ -165,7 +210,7 @@ describe("ClipboardCapability", () => {
       readText: () => new Promise<string>(() => undefined),
       timeoutMs: 1,
     });
-    await expect(clipboard.readText()).resolves.toMatchObject({
+    await expect(clipboard.readText({ userGesture: true })).resolves.toMatchObject({
       ok: false,
       error: { code: "clipboard-timeout" },
     });
@@ -196,7 +241,9 @@ describe("editor clipboard integration", () => {
     });
 
     const pasted = new TextInputController({ value: "A" });
-    await expect(pasteTextInputFromClipboard(pasted, clipboard)).resolves.toMatchObject({
+    await expect(
+      pasteTextInputFromClipboard(pasted, clipboard, { userGesture: true }),
+    ).resolves.toMatchObject({
       ok: true,
       value: { value: "Axy" },
     });
@@ -267,7 +314,9 @@ describe("editor clipboard integration", () => {
       ok: true,
       value: " world",
     });
-    await expect(pasteDocumentInputFromClipboard(input, clipboard)).resolves.toMatchObject({
+    await expect(
+      pasteDocumentInputFromClipboard(input, clipboard, { userGesture: true }),
+    ).resolves.toMatchObject({
       ok: true,
       value: { selectedLength: 0 },
     });

@@ -59,9 +59,10 @@ provider or an explicitly enabled OSC 52 transport. Route ID and generation
 must match on every operation; stale operations fail closed. OSC 52 encoding is
 pure and bounded, uses direct BEL-terminated sequences for mobile/Termux
 routes, and wraps tmux routes with the tmux passthrough envelope. OSC 52 read
-and write policy is disabled by default, requires a user gesture for writes,
-and denies private payloads unless the host explicitly allows them. This
-module does not spawn a process or write terminal output itself.
+and write policy is disabled by default; every read requires a direct user
+gesture, writes require a user gesture, and private payloads remain denied
+unless the host explicitly allows them. This module does not spawn a process or
+write terminal output itself.
 
 This package is a supported low-level host for controlled SyTUI consumers, not
 a public stability promise. Read the [support and handoff
