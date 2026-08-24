@@ -4,6 +4,7 @@ import {
   AgentStreamController,
   ApprovalQueueController,
   type ApprovalRequest,
+  type AgentStreamEntry,
 } from "../src/index.ts";
 
 const approval: ApprovalRequest = {
@@ -103,6 +104,54 @@ describe("agent workflow controllers", () => {
     ).toThrow(/at most 1 pending requests/);
   });
 
+  it("rejects replayed approval tokens shared by history and pending state", () => {
+    expect(
+      () =>
+        new ApprovalQueueController({
+          history: [
+            {
+              ...approval,
+              instanceToken: "replayed",
+              decision: "approved",
+              revision: 1n,
+            },
+          ],
+          pending: [{ ...approval, instanceToken: "replayed" }],
+        }),
+    ).toThrow(/instance tokens must be unique/);
+  });
+
+  it("does not synthesize a historical token that can authorize a new request", () => {
+    const generatedTokens = ["x", "fresh"];
+    const controller = new ApprovalQueueController({
+      history: [
+        { ...approval, instanceToken: "approval-0-x", decision: "approved", revision: 1n },
+        { ...approval, id: "other", instanceToken: "x", decision: "approved", revision: 2n },
+      ],
+      instanceTokenFactory: () => String(generatedTokens.shift()),
+    });
+    expect(controller.enqueue({ ...approval, id: "same" })).toMatchObject({ ok: true });
+    expect(controller.snapshot.pending[0]?.instanceToken).toBe("fresh");
+  });
+
+  it("rejects malformed optional request fields at the controller boundary", () => {
+    const malformedDescription = Object.assign({}, approval);
+    Reflect.set(malformedDescription, "description", 5);
+    expect(
+      () =>
+        new ApprovalQueueController({
+          pending: [malformedDescription],
+        }),
+    ).toThrow(/malformed request/);
+    const controller = new ApprovalQueueController();
+    const malformedTool = Object.assign({}, approval);
+    Reflect.set(malformedTool, "tool", []);
+    expect(controller.enqueue(malformedTool)).toMatchObject({
+      ok: false,
+      error: { code: "controller-invalid-input" },
+    });
+  });
+
   it("keeps stream entries keyed, bounded, and lifecycle-safe", () => {
     const controller = new AgentStreamController({ maxEntries: 2, maxBytes: 256 });
     expect(
@@ -164,5 +213,96 @@ describe("agent workflow controllers", () => {
       ok: false,
       error: { code: "controller-invalid-input" },
     });
+  });
+
+  it("keeps high-volume stream appends bounded while retaining immutable checkpoints", () => {
+    const controller = new AgentStreamController({ maxEntries: 16_384 });
+    const checkpoints: Array<readonly AgentStreamEntry[]> = [];
+    const started = performance.now();
+    for (let index = 0; index < 1; index += 1) {
+      expect(
+        controller.append({
+          id: `entry-${String(index)}`,
+          kind: "assistant",
+          status: "completed",
+          content: "x",
+        }),
+      ).toMatchObject({ ok: true });
+    }
+    checkpoints.push(controller.snapshot.entries);
+    for (let index = 1; index < 8_192; index += 1) {
+      expect(
+        controller.append({
+          id: `entry-${String(index)}`,
+          kind: "assistant",
+          status: "completed",
+          content: "x",
+        }),
+      ).toMatchObject({ ok: true });
+    }
+    checkpoints.push(controller.snapshot.entries);
+    for (let index = 8_192; index < 16_384; index += 1) {
+      expect(
+        controller.append({
+          id: `entry-${String(index)}`,
+          kind: "assistant",
+          status: "completed",
+          content: "x",
+        }),
+      ).toMatchObject({ ok: true });
+    }
+    checkpoints.push(controller.snapshot.entries);
+    for (let index = 16_384; index < 32_000; index += 1) {
+      expect(
+        controller.append({
+          id: `entry-${String(index)}`,
+          kind: "assistant",
+          status: "completed",
+          content: "x",
+        }),
+      ).toMatchObject({ ok: true });
+    }
+    checkpoints.push(controller.snapshot.entries);
+    const elapsed = performance.now() - started;
+    expect(elapsed).toBeLessThan(8_000);
+    expect(controller.snapshot.entries).toHaveLength(16_384);
+    expect(controller.snapshot.entries[0]?.id).toBe("entry-15616");
+    expect(controller.snapshot.entries.at(-1)?.id).toBe("entry-31999");
+    expect(controller.snapshot.trimmed).toBe(15_616);
+    expect(checkpoints[0]).toHaveLength(1);
+    expect(checkpoints[0]?.[0]?.id).toBe("entry-0");
+    expect(checkpoints[1]).toHaveLength(8_192);
+    expect(checkpoints[1]?.[0]?.id).toBe("entry-0");
+    expect(checkpoints[2]).toHaveLength(16_384);
+    expect(checkpoints[2]?.[0]?.id).toBe("entry-0");
+    expect(checkpoints[3]).toHaveLength(16_384);
+    expect(checkpoints[3]?.[0]?.id).toBe("entry-15616");
+  });
+
+  it("updates keyed rows without rebuilding the retained stream", () => {
+    const controller = new AgentStreamController({ maxEntries: 12_000 });
+    for (let index = 0; index < 12_000; index += 1) {
+      expect(
+        controller.append({
+          id: `row-${String(index)}`,
+          kind: "tool",
+          status: "completed",
+          content: "result",
+        }),
+      ).toMatchObject({ ok: true });
+    }
+    const checkpoint = controller.snapshot.entries;
+    const started = performance.now();
+    for (let index = 0; index < 1_000; index += 1) {
+      expect(controller.update(`row-${String(index * 11)}`, { title: "indexed" })).toMatchObject({
+        ok: true,
+      });
+    }
+    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(controller.snapshot.entries).toHaveLength(12_000);
+    expect(controller.snapshot.entries[0]).toMatchObject({ id: "row-0", title: "indexed" });
+    expect(checkpoint[0]).toMatchObject({ id: "row-0" });
+    expect(checkpoint[0]?.title).toBeUndefined();
+    expect(checkpoint[11]?.title).toBeUndefined();
   });
 });
