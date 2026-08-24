@@ -235,10 +235,6 @@ function prepareMouseEvent<Receipt>(
   );
   const input = pointerInput(event, pointer, options.activePointer?.button);
   const button = input.kind === "wheel" ? null : input.button;
-  if (event.action === "press") {
-    const focused = focusMouseTarget(options, event);
-    if (!focused.ok) return focused;
-  }
   if (event.action === "move" && input.kind === "pointer") {
     const captured = captureDragPointer(options, button, event);
     if (!captured.ok) return captured;
@@ -247,6 +243,16 @@ function prepareMouseEvent<Receipt>(
   if (!outcome.ok) {
     if (event.action === "release") options.setActivePointer(null);
     return failure(outcome.error);
+  }
+  if (event.action === "press") {
+    const focused = focusMouseTarget(options, outcome.value);
+    if (!focused.ok) {
+      const rolledBack = options.pointer.cancel(POINTER_ID);
+      options.setActivePointer(null);
+      options.setPointerMetadata(null);
+      if (!rolledBack.ok) return failure(rolledBack.error);
+      return failure(focused.error);
+    }
   }
   const activePointer = nextActivePointerState(event, outcome.value, options.activePointer);
   options.setActivePointer(activePointer);
@@ -269,20 +275,18 @@ function prepareMouseEvent<Receipt>(
 
 function focusMouseTarget<Receipt>(
   options: MouseDispatchOptions<Receipt>,
-  event: InputMouseEvent,
+  outcome: PointerOutcome,
 ): InteractionResult<boolean> {
-  const hit = options.hitTester.hitTest(event.column, event.row);
-  if (!hit.ok) return hit;
-  if (hit.value === null) return success(false);
-  if (!options.pointerTargetAllowed(hit.value.targetId, hit.value.ownerId)) {
+  if (outcome.targetId === null || outcome.ownerId === null) return success(false);
+  if (!options.pointerTargetAllowed(outcome.targetId, outcome.ownerId)) {
     return success(false);
   }
-  const target = options.dispatcher.getTarget(hit.value.targetId);
-  const owner = options.dispatcher.getTarget(hit.value.ownerId);
+  const target = options.dispatcher.getTarget(outcome.targetId);
+  const owner = options.dispatcher.getTarget(outcome.ownerId);
   if (!pointerTargetEnabled(target) || owner?.focusable !== true || !pointerTargetEnabled(owner)) {
     return success(false);
   }
-  const focused = options.focus.focus(hit.value.ownerId);
+  const focused = options.focus.focus(outcome.ownerId);
   return focused.ok ? success(true) : failure(focused.error);
 }
 
@@ -382,18 +386,7 @@ export function dispatchPointerCancellation<Receipt>(
 ): InteractionResult<PointerOutcome> {
   const activePointer = options.activePointer;
   const cancelled = options.pointer.cancel(POINTER_ID);
-  options.setActivePointer(null);
-  options.setPointerMetadata(null);
-  const previousHover = hoverStates.get(options.pointer);
-  hoverStates.set(
-    options.pointer,
-    Object.freeze({
-      column: previousHover?.column ?? 0,
-      ownerId: null,
-      row: previousHover?.row ?? 0,
-      routeGeneration: previousHover?.routeGeneration ?? "",
-    }),
-  );
+  clearPointerCancellationState(options);
   if (!cancelled.ok) return cancelled;
   if (activePointer === null || cancelled.value.ownerId === null) return cancelled;
   const button = inputMouseButtonValue(activePointer.button);
@@ -419,6 +412,55 @@ export function dispatchPointerCancellation<Receipt>(
     options.onCommandAsync !== undefined,
   );
   return handler.ok ? cancelled : failure(handler.error);
+}
+
+/** Cancel one active drag and await its final semantic command. */
+export async function dispatchPointerCancellationAsync<Receipt>(
+  options: MouseDispatchOptions<Receipt>,
+  lastPointerMetadata: PointerEventMetadata | null,
+): Promise<InteractionResult<PointerOutcome>> {
+  const activePointer = options.activePointer;
+  const cancelled = options.pointer.cancel(POINTER_ID);
+  clearPointerCancellationState(options);
+  if (!cancelled.ok) return cancelled;
+  if (activePointer === null || cancelled.value.ownerId === null) return cancelled;
+  const button = inputMouseButtonValue(activePointer.button);
+  if (button === null) return cancelled;
+  const pointer = cancellationMetadata(activePointer, lastPointerMetadata);
+  const context = createCommandContext(options.focus, "pointer");
+  if (!options.commands.hasPointerRoute("drag", button, cancelled.value.ownerId, context)) {
+    return cancelled;
+  }
+  const command = dispatchPointerCommand(
+    options.commands,
+    options.focus,
+    "drag",
+    button,
+    cancelled.value.ownerId,
+    pointer,
+  );
+  if (!command.ok) return command;
+  if (command.value === null) return cancelled;
+  const handler = await invokeCommandAsync(
+    options.onCommandAsync ?? options.onCommand,
+    command.value,
+  );
+  return handler.ok ? cancelled : failure(handler.error);
+}
+
+function clearPointerCancellationState<Receipt>(options: MouseDispatchOptions<Receipt>): void {
+  options.setActivePointer(null);
+  options.setPointerMetadata(null);
+  const previousHover = hoverStates.get(options.pointer);
+  hoverStates.set(
+    options.pointer,
+    Object.freeze({
+      column: previousHover?.column ?? 0,
+      ownerId: null,
+      row: previousHover?.row ?? 0,
+      routeGeneration: previousHover?.routeGeneration ?? "",
+    }),
+  );
 }
 
 function cancellationMetadata(

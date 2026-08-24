@@ -56,6 +56,7 @@ import {
   dispatchMouseEvent,
   dispatchMouseEventAsync,
   dispatchPointerCancellation,
+  dispatchPointerCancellationAsync,
   type MouseDispatchOptions,
 } from "./interaction-mouse.ts";
 import {
@@ -386,7 +387,12 @@ export class InputInteractionHost {
       case "eof":
       case "error":
       case "reply":
+        return this.#receipt(event, "ignored", false, null, null, null);
       case "signal":
+        if (event.signal === "suspend") {
+          const cancelled = this.cancelPointer();
+          if (!cancelled.ok) return failure(cancelled.error);
+        }
         return this.#receipt(event, "ignored", false, null, null, null);
     }
   }
@@ -394,7 +400,7 @@ export class InputInteractionHost {
   async dispatchAsync(
     event: InputParserEvent,
   ): Promise<InteractionResult<InputInteractionReceipt>> {
-    const route = this.synchronizeRoute(event.routeGeneration);
+    const route = await this.synchronizeRouteAsync(event.routeGeneration);
     if (!route.ok) return failure(route.error);
     switch (event.type) {
       case "key":
@@ -402,7 +408,7 @@ export class InputInteractionHost {
       case "mouse":
         return this.dispatchMouseAsync(event);
       case "focus":
-        return this.dispatchFocus(event);
+        return this.dispatchFocusAsync(event);
       case "resize":
         return this.dispatchResize(event);
       case "text":
@@ -413,7 +419,12 @@ export class InputInteractionHost {
       case "eof":
       case "error":
       case "reply":
+        return this.#receipt(event, "ignored", false, null, null, null);
       case "signal":
+        if (event.signal === "suspend") {
+          const cancelled = await this.cancelPointerAsync();
+          if (!cancelled.ok) return failure(cancelled.error);
+        }
         return this.#receipt(event, "ignored", false, null, null, null);
     }
   }
@@ -482,6 +493,10 @@ export class InputInteractionHost {
     return dispatchPointerCancellation(this.mouseDispatchOptions(), this.#lastPointerMetadata);
   }
 
+  async cancelPointerAsync(): Promise<InteractionResult<PointerOutcome>> {
+    return dispatchPointerCancellationAsync(this.mouseDispatchOptions(), this.#lastPointerMetadata);
+  }
+
   private synchronizeRoute(routeGeneration: string): InteractionResult<boolean> {
     const previous = this.#routeGeneration;
     this.#routeGeneration = routeGeneration;
@@ -491,6 +506,17 @@ export class InputInteractionHost {
       this.#lastPointerMetadata,
     );
     if (!cancelled.ok) return cancelled;
+    return success(true);
+  }
+
+  private async synchronizeRouteAsync(
+    routeGeneration: string,
+  ): Promise<InteractionResult<boolean>> {
+    const previous = this.#routeGeneration;
+    this.#routeGeneration = routeGeneration;
+    if (previous === null || previous === routeGeneration) return success(true);
+    const cancelled = await this.cancelPointerAsync();
+    if (!cancelled.ok) return failure(cancelled.error);
     return success(true);
   }
 
@@ -751,6 +777,17 @@ export class InputInteractionHost {
     this.#terminalFocused = event.focused;
     if (!event.focused) {
       const cancelled = this.cancelPointer();
+      if (!cancelled.ok) return failure(cancelled.error);
+    }
+    return this.#receipt(event, "focus", true, this.#focus.state.focusedNodeId, null, null);
+  }
+
+  private async dispatchFocusAsync(
+    event: InputFocusEvent,
+  ): Promise<InteractionResult<InputInteractionReceipt>> {
+    this.#terminalFocused = event.focused;
+    if (!event.focused) {
+      const cancelled = await this.cancelPointerAsync();
       if (!cancelled.ok) return failure(cancelled.error);
     }
     return this.#receipt(event, "focus", true, this.#focus.state.focusedNodeId, null, null);

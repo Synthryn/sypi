@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest";
 import { CommandRegistry, EventDispatcher, FocusManager, HitTester } from "@sytui/core";
 import {
   InputInteractionHost,
+  type InputInteractionAsyncCommandHandler,
   type InputMouseEvent,
   type InputInteractionCommandHandler,
+  type InputParserEvent,
 } from "../src/index.ts";
 
 function mouse(
@@ -25,7 +27,10 @@ function mouse(
   });
 }
 
-function fixture(onCommand: InputInteractionCommandHandler) {
+function fixture(
+  onCommand: InputInteractionCommandHandler | undefined,
+  onCommandAsync?: InputInteractionAsyncCommandHandler,
+) {
   const commands = new CommandRegistry();
   const dispatcher = new EventDispatcher();
   const focus = new FocusManager();
@@ -73,7 +78,26 @@ function fixture(onCommand: InputInteractionCommandHandler) {
       pointerRoutes: [{ gesture: "scroll", button: null }],
     }),
   ).toMatchObject({ ok: true });
-  return new InputInteractionHost({ commands, dispatcher, focus, hitTester, onCommand });
+  return new InputInteractionHost({
+    commands,
+    dispatcher,
+    focus,
+    hitTester,
+    onCommand,
+    onCommandAsync,
+  });
+}
+
+function asyncCancellationHandler(
+  calls: Parameters<InputInteractionCommandHandler>[0][],
+  notifications: ReadonlyMap<string, () => void>,
+  waits: ReadonlyMap<string, Promise<void>>,
+): InputInteractionAsyncCommandHandler {
+  return async (invocation) => {
+    calls.push(invocation);
+    notifications.get(invocation.pointer?.phase ?? "")?.();
+    await (waits.get(invocation.pointer?.phase ?? "") ?? Promise.resolve());
+  };
 }
 
 describe("SyTUI pointer lifecycle host bridge", () => {
@@ -123,6 +147,51 @@ describe("SyTUI pointer lifecycle host bridge", () => {
       deltaRow: 1,
       modifiers: ["shift"],
     });
+  });
+
+  it("awaits one async drag cancellation on focus loss, route change, and suspend", async () => {
+    const cancellationEvents: readonly InputParserEvent[] = [
+      { type: "focus", focused: false, routeGeneration: "0" },
+      { type: "control", kind: "c0", command: "x", recognized: false, routeGeneration: "next" },
+      { type: "signal", signal: "suspend", routeGeneration: "0" },
+    ];
+
+    for (const cancellationEvent of cancellationEvents) {
+      const calls: Parameters<InputInteractionCommandHandler>[0][] = [];
+      let cancelStarted: (() => void) | undefined;
+      let releaseCancel: (() => void) | undefined;
+      const started = new Promise<void>((resolve) => {
+        cancelStarted = resolve;
+      });
+      const finish = new Promise<void>((resolve) => {
+        releaseCancel = resolve;
+      });
+      const waits = new Map<string, Promise<void>>([["cancel", finish]]);
+      const notifications = new Map<string, () => void>([["cancel", () => cancelStarted?.()]]);
+      const host = fixture(undefined, asyncCancellationHandler(calls, notifications, waits));
+
+      await expect(
+        host.dispatchAsync({
+          type: "mouse",
+          action: "press",
+          button: "primary",
+          column: 3,
+          row: 2,
+          delta: 0,
+          modifiers: [],
+          routeGeneration: "0",
+        }),
+      ).resolves.toMatchObject({ ok: true, value: { command: { commandId: "canvas.drag" } } });
+
+      const first = host.dispatchAsync(cancellationEvent);
+      await started;
+      expect(calls.filter((call) => call.pointer?.phase === "cancel")).toHaveLength(1);
+      const second = await host.dispatchAsync(cancellationEvent);
+      expect(second).toMatchObject({ ok: true });
+      expect(calls.filter((call) => call.pointer?.phase === "cancel")).toHaveLength(1);
+      releaseCancel?.();
+      await expect(first).resolves.toMatchObject({ ok: true });
+    }
   });
 
   it("keeps wheel sign, aggregate delta, coordinates, and modifiers on semantic commands", () => {
