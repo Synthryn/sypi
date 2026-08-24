@@ -17,9 +17,11 @@ export function reportFailure(state: MutableShellState, error: UIActionError): v
       ? "shell: input rejected"
       : error.code === "action-not-found"
         ? "shell: control unavailable"
-        : error.code === "action-handler-missing"
-          ? "shell: action unavailable"
-          : "shell: action failed";
+        : error.code === "action-disabled"
+          ? "shell: control disabled"
+          : error.code === "action-handler-missing"
+            ? "shell: action unavailable"
+            : "shell: action failed";
   setStatus(state, message);
 }
 

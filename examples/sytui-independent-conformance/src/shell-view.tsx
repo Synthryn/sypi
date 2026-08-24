@@ -44,13 +44,14 @@ export function authoredShell(
 ): UIElement {
   const viewState = responsiveShellState(state, viewport.columns);
   const narrow = viewport.columns < 40;
+  const compact = narrow && viewport.columns <= 20 && viewport.rows <= 12;
   const sidebarWidth = narrow
     ? viewport.columns
     : Math.min(viewport.columns, Math.max(12, Math.floor(viewport.columns * 0.24)));
   const activeTarget = activeShellTarget(viewState);
   return (
     <Stack id="shell-root" style={{ layout: DEFAULT_LAYOUT }} direction="column">
-      {navigationView(viewState, narrow, activeTarget, widgets)}
+      {navigationView(viewState, narrow, activeTarget, widgets, compact)}
       {contentView(viewState, viewport, narrow, sidebarWidth, activeTarget, widgets)}
       {statusFooter(viewState, viewport.columns)}
       <Text
@@ -94,6 +95,7 @@ function navigationView(
   narrow: boolean,
   activeTarget: ShellTarget,
   widgets: ShellWidgetControllers | undefined,
+  compact: boolean,
 ): UIElement {
   return (
     <Navbar
@@ -106,7 +108,7 @@ function navigationView(
         value: navigationStatus(state, narrow),
       }}
       style={{
-        layout: { ...DEFAULT_LAYOUT, direction: "row", gap: 1, height: cells(2) },
+        layout: { ...DEFAULT_LAYOUT, direction: "row", gap: compact ? 0 : 1, height: cells(2) },
         paint: { background: "black" },
       }}
       bindings={navigationBindings()}
@@ -116,15 +118,28 @@ function navigationView(
         tone="accent"
         style={{ paint: { emphasis: ["bold"] } }}
       />
-      <Text
-        text={navigationStatus(state, narrow)}
-        tone={activeTarget === "navbar" ? "accent" : "muted"}
-      />
+      {compact ? null : (
+        <Text
+          text={navigationStatus(state, narrow)}
+          tone={activeTarget === "navbar" ? "accent" : "muted"}
+        />
+      )}
       <Button
         id="open-run"
         label="open run"
         commandId="shell.dialog.open"
         style={{
+          ...(compact
+            ? {
+                layout: {
+                  ...DEFAULT_LAYOUT,
+                  width: { kind: "auto" },
+                  height: cells(1),
+                  padding: 0,
+                  overflow: "clip",
+                },
+              }
+            : {}),
           paint:
             activeTarget === "navbar"
               ? { foreground: "cyan", emphasis: ["bold", "underline"] }
@@ -134,7 +149,7 @@ function navigationView(
       >
         <Text text={activeTarget === "navbar" ? "[run]" : "run"} tone="accent" />
       </Button>
-      {runHint(state, widgets)}
+      {compact ? null : runHint(state, widgets)}
     </Navbar>
   );
 }
@@ -208,6 +223,7 @@ function sidebarView(
         id="sidebar-list"
         label="sections"
         navigation={false}
+        maxVisibleItems={narrow && sidebarWidth <= 20 ? 1 : undefined}
         controller={widgets?.sidebar}
         selectedId={sidebarItemId(state.sidebarIndex)}
         items={[

@@ -417,10 +417,10 @@ describe("independent SyTUI shell demo", () => {
     const before = app.snapshot();
     const result = await app.dispatch("dialog", { kind: "keyboard", key: "n" });
     assert.equal(result.ok, false);
-    assert.equal(result.error?.code, "action-invalid-input");
+    assert.equal(result.error?.code, "action-disabled");
     assert.equal(app.snapshot().target, before.target);
     assert.equal(app.snapshot().modalValue, before.modalValue);
-    assert.equal(app.snapshot().statusMessage, "shell: input rejected");
+    assert.equal(app.snapshot().statusMessage, "shell: control disabled");
   });
 
   test("bounds text by Unicode code points without half-accepting input", () => {
