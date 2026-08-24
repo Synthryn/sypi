@@ -1,8 +1,14 @@
 import canonicalValues from "../../../spec/sytui/canonical-values.json" with { type: "json" };
-import { SYTUI_CORE_REVISION, type ContractError, type ContractResult } from "@sytui/spec";
+import {
+  SYTUI_CORE_REVISION,
+  type ContractError,
+  type ContractResult,
+  type JsonValue,
+} from "@sytui/spec";
 import { describe, expect, it } from "vitest";
 
 import { createSemanticHost } from "../src/index.ts";
+import { collectSceneIdScopes } from "../src/scene-admission.ts";
 
 const sceneCase = canonicalValues.cases.find((entry) => entry.schemaId === "SceneSnapshot");
 if (sceneCase === undefined) throw new Error("canonical SceneSnapshot fixture is missing");
@@ -291,6 +297,30 @@ describe("SyTUI semantic admission", () => {
 
     expect(error.code).toBe("SYTUI_CROSS_REFERENCE_INVALID");
     expect(host.state.committed).toBeNull();
+  });
+
+  it("keeps near-limit ID admission within a deterministic operation ceiling", () => {
+    const idCount = 65_536;
+    const ids = Array.from({ length: idCount }, (_, index) => String(idCount - index));
+    const candidate: JsonValue = {
+      nodes: ids.map((id) => ({ id, bindings: [{ actionId: id }] })),
+      surfaces: ids.map((id) => ({ id })),
+    };
+    const ceiling = idCount * 64;
+    let operations = 0;
+
+    const admitted = requireSuccess(
+      collectSceneIdScopes(candidate, {
+        onOperation: () => {
+          operations += 1;
+        },
+      }),
+    );
+
+    expect(admitted.surfaceIds[0]).toBe("1");
+    expect(admitted.nodeIds.at(-1)).toBe(String(idCount));
+    expect(admitted.actionIds).toEqual(admitted.nodeIds);
+    expect(operations).toBeLessThanOrEqual(ceiling);
   });
 
   it("redacts secret-like unknown input from the returned failure", () => {
