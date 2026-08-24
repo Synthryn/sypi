@@ -4,6 +4,14 @@ import { join } from "node:path";
 import test from "node:test";
 
 const declaration = readFileSync(join(import.meta.dirname, "..", "dist", "index.d.ts"), "utf8");
+const adaptersDeclaration = readFileSync(
+  join(import.meta.dirname, "..", "dist", "adapters.d.ts"),
+  "utf8",
+);
+const facadeTypesDeclaration = readFileSync(
+  join(import.meta.dirname, "..", "dist", "facade-types.d.ts"),
+  "utf8",
+);
 const publicTypesDeclaration = readFileSync(
   join(import.meta.dirname, "..", "dist", "public-types.d.ts"),
   "utf8",
@@ -39,7 +47,11 @@ test("compiled facade entrypoint exposes the application lifecycle", () => {
     "createInputAttachment",
     "createInputRef",
     "createSytuiApp",
+    "createSytuiAuthAdapter",
+    "createSytuiExternalEditorAdapter",
     "createSytuiRenderRoot",
+    "createSytuiSettingsForm",
+    "createSytuiSettingsSource",
     "createThemeProvider",
     "cx",
     "defineKeymap",
@@ -54,6 +66,7 @@ test("compiled facade entrypoint exposes the application lifecycle", () => {
     "parseKeySequence",
     "runApp",
     "runSytuiApp",
+    "runSytuiTransaction",
     "staticSource",
     "token",
   ]);
@@ -187,8 +200,17 @@ test("compiled facade declarations keep implementation packages private", () => 
 });
 
 test("compiled facade declarations expose semantic options and supported subpaths", () => {
-  assert.match(declaration, /readonly advanced\?: SytuiAdvancedAppOptions/u);
-  assert.match(declaration, /readonly keymap\?:/u);
+  for (const name of [
+    "SytuiAuthAdapter",
+    "SytuiSettingsSource",
+    "SytuiSettingsForm",
+    "SytuiExternalEditorRequest",
+    "SytuiTransactionReceipt",
+  ]) {
+    assert.match(adaptersDeclaration, new RegExp(`(?:interface|type) ${name}\\b`, "u"));
+  }
+  assert.match(facadeTypesDeclaration, /readonly advanced\?: SytuiAdvancedAppOptions/u);
+  assert.match(facadeTypesDeclaration, /readonly keymap\?:/u);
   assert.match(publicTypesDeclaration, /interface SytuiKeymapInspection/u);
   assert.doesNotMatch(declaration, /interface SytuiAppOptions[\s\S]*readonly environment\?/u);
   assert.match(uiDeclaration, /from ["']@sytui\/ui["']/u);

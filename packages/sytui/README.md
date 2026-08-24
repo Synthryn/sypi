@@ -139,6 +139,16 @@ The package root is the public convenience surface: `createApp`, `runApp`,
 entrypoints, with their `Sytui*`, source, and render types. Low-level terminal
 assembly remains private to the facade. After building, run
 `node --test test/public-import.test.mjs` to verify the compiled root import.
+
+Takeover integrations can use `createSytuiAuthAdapter`,
+`createSytuiSettingsSource`, `createSytuiSettingsForm`,
+`createSytuiExternalEditorAdapter`, and `runSytuiTransaction` for typed
+application-owned auth, settings, editor, and rollback receipts. These bridges
+are inert until the caller invokes its callbacks: SyTUI does not read secrets,
+spawn processes, open paths, use the network, or install signal handlers for
+them. Invalid or stale data fails closed. See the [adapter contracts](./docs/api.md#application-takeover-adapters)
+for the handoff rules.
+
 `npm run pack:check` builds the local runtime closure, installs its tarballs in
 a fresh offline consumer, and verifies that the public imports resolve from
 that consumer instead of workspace links or repository `dist`. The package

@@ -174,6 +174,32 @@ notify subscribers synchronously and are ignored after the source has been
 disposed. The app closes and disposes its source at most once through the
 normal lifecycle.
 
+## Application takeover adapters
+
+SyPi can keep ownership of authentication, settings persistence, and external
+tools while presenting their state through typed SyTUI contracts. The adapters
+are deliberately inert: they do not read credentials, spawn an editor, open a
+path, use the network, or install process handlers.
+
+- `createSytuiAuthAdapter` exposes caller-owned signed-out, authenticating,
+  signed-in, and error snapshots. `onAction` is optional; without it, login,
+  logout, and cancellation fail closed. The adapter accepts only monotonic
+  revisions and never carries tokens or secrets.
+- `createSytuiSettingsSource` requires an application codec, validates every
+  replacement before notifying subscribers, and provides immutable revisions.
+  `createSytuiSettingsForm` adds bounded typed fields, reset, and an optional
+  submit callback without owning persistence.
+- `createSytuiExternalEditorAdapter` validates a bounded UTF-8 request and
+  returns a bounded completion receipt. Its required callback is an explicit
+  caller-owned handoff; SyTUI never invokes a shell or editor binary.
+- `runSytuiTransaction` returns a receipt for commit, rollback, or failure.
+  Failed actions run the optional rollback callback, and callback failures
+  cross the facade as redacted `SytuiError` values.
+
+Use these contracts as bridges around SyPi-owned implementations. A missing
+handler, malformed snapshot, stale revision, or failed rollback is reported as
+an explicit failure; it is never silently treated as success.
+
 ## UI catalogue
 
 The `sytui/ui` entrypoint is the standard catalogue. Components are grouped

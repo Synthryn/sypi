@@ -63,6 +63,7 @@ import { projectedHoverOwner } from "./hover-state.ts";
 import { normalizePublicCommandInvocation, normalizePublicMouseEvent } from "./pointer-metadata.ts";
 
 export type * from "./public-types.ts";
+export * from "./adapters.ts";
 
 export {
   compileKeymap,
