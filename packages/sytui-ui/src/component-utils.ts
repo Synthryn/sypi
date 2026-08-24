@@ -74,7 +74,7 @@ export function appendPointerRoutes(
   return Object.freeze(
     bindings.map((binding) => {
       const pointerRoutes = [...(binding.pointerRoutes ?? [])];
-      const seen = new Set(pointerRoutes.map(pointerRouteKey));
+      const seen = new Set<string>(pointerRoutes.map(pointerRouteKey));
       for (const route of routes) {
         const key = pointerRouteKey(route);
         if (seen.has(key)) continue;
