@@ -157,12 +157,14 @@ describe("agent console consumer", () => {
     oneByte.appendStreamChunk("\ude00tail\n");
 
     const burst = createAgentConsoleModel();
-    burst.appendStreamChunk("prefix😀tail\n");
+    burst.appendStreamChunk("prefix\u{1F600}tail\n");
 
     expect(oneByte.controllers.transcript.snapshot.entries).toEqual(
       burst.controllers.transcript.snapshot.entries,
     );
-    expect(oneByte.controllers.transcript.snapshot.entries.at(-1)?.content).toBe("prefix😀tail");
+    expect(oneByte.controllers.transcript.snapshot.entries.at(-1)?.content).toBe(
+      "prefix\u{1F600}tail",
+    );
     oneByte.dispose();
     burst.dispose();
   });
@@ -439,8 +441,8 @@ describe("agent console consumer", () => {
     const model = createAgentConsoleModel();
     const editor = model.controllers.editor;
 
-    expect(editor.setValue("A😀B")).toMatchObject({ ok: true });
-    expect(editor.setSelection(1, "A😀".length)).toMatchObject({ ok: true });
+    expect(editor.setValue("A\u{1F600}B")).toMatchObject({ ok: true });
+    expect(editor.setSelection(1, "A\u{1F600}".length)).toMatchObject({ ok: true });
     let clipboard = "";
     expect(
       editor.cut((text) => {
@@ -448,10 +450,10 @@ describe("agent console consumer", () => {
         return true;
       }),
     ).toMatchObject({ ok: true, value: { value: "AB" } });
-    expect(clipboard).toBe("😀");
+    expect(clipboard).toBe("\u{1F600}");
     expect(editor.dispatch({ kind: "command", commandId: "input.undo" })).toMatchObject({
       ok: true,
-      value: { snapshot: { value: "A😀B", selectedText: "😀" } },
+      value: { snapshot: { value: "A\u{1F600}B", selectedText: "\u{1F600}" } },
     });
     expect(editor.dispatch({ kind: "command", commandId: "input.redo" })).toMatchObject({
       ok: true,
@@ -490,12 +492,12 @@ describe("agent console consumer", () => {
       value: { value: "再入力", composition: null },
     });
 
-    expect(editor.setValue("A😀B")).toMatchObject({ ok: true });
-    expect(editor.setSelection(1, "A😀".length)).toMatchObject({ ok: true });
-    expect(editor.copy()).toMatchObject({ ok: true, value: "😀" });
+    expect(editor.setValue("A\u{1F600}B")).toMatchObject({ ok: true });
+    expect(editor.setSelection(1, "A\u{1F600}".length)).toMatchObject({ ok: true });
+    expect(editor.copy()).toMatchObject({ ok: true, value: "\u{1F600}" });
     expect(
       editor.cut((text) => {
-        expect(text).toBe("😀");
+        expect(text).toBe("\u{1F600}");
         return true;
       }),
     ).toMatchObject({ ok: true, value: { value: "AB" } });
@@ -566,8 +568,8 @@ describe("agent console consumer", () => {
 
     const editor = app.model.controllers.editor;
     expect(editor.snapshot.focused).toBe(true);
-    expect(editor.setValue("A😀B")).toMatchObject({ ok: true });
-    expect(editor.setSelection(1, "A😀".length)).toMatchObject({ ok: true });
+    expect(editor.setValue("A\u{1F600}B")).toMatchObject({ ok: true });
+    expect(editor.setSelection(1, "A\u{1F600}".length)).toMatchObject({ ok: true });
     await app.app.whenIdle();
     await expect(
       app.app.interaction.dispatchAsync({
@@ -577,7 +579,7 @@ describe("agent console consumer", () => {
         type: "key",
       }),
     ).resolves.toMatchObject({ ok: true, value: { handled: true } });
-    expect(copied).toEqual(["copy:😀"]);
+    expect(copied).toEqual(["copy:\u{1F600}"]);
 
     await expect(
       app.app.interaction.dispatchAsync({
@@ -587,7 +589,7 @@ describe("agent console consumer", () => {
         type: "key",
       }),
     ).resolves.toMatchObject({ ok: true, value: { handled: true } });
-    expect(copied).toEqual(["copy:😀", "cut:😀"]);
+    expect(copied).toEqual(["copy:\u{1F600}", "cut:\u{1F600}"]);
     expect(editor.snapshot.value).toBe("AB");
     await app.close();
   });

@@ -453,8 +453,8 @@ describe("independent SyTUI second consumer", () => {
     });
 
     await unicodeTerminal.app.start();
-    expect(latestVisibleOutput(unicodeOutput)).toMatch(selectionMarkerFor("sypi", "▸"));
-    expect(latestVisibleOutput(unicodeOutput)).not.toMatch(selectionMarkerFor("sytui", "▸"));
+    expect(latestVisibleOutput(unicodeOutput)).toMatch(selectionMarkerFor("sypi", "\u25B8"));
+    expect(latestVisibleOutput(unicodeOutput)).not.toMatch(selectionMarkerFor("sytui", "\u25B8"));
 
     unicodeOutput.bytes.length = 0;
     unicodeOutput.writes.length = 0;
@@ -463,8 +463,8 @@ describe("independent SyTUI second consumer", () => {
     ).toMatchObject({ ok: true });
     await unicodeTerminal.app.whenIdle();
     const selectedUnicode = latestVisibleOutput(unicodeOutput);
-    expect(selectedUnicode).toMatch(selectionMarkerFor("sytui", "▸"));
-    expect(selectedUnicode).not.toMatch(selectionMarkerFor("sypi", "▸"));
+    expect(selectedUnicode).toMatch(selectionMarkerFor("sytui", "\u25B8"));
+    expect(selectedUnicode).not.toMatch(selectionMarkerFor("sypi", "\u25B8"));
     expect(isAscii(selectedUnicode)).toBe(false);
     await unicodeTerminal.close();
 
@@ -917,10 +917,10 @@ describe("independent SyTUI second consumer", () => {
     }
     await terminal.app.interaction.dispatchAsync({
       type: "text",
-      text: "a界🙂",
+      text: "a界\u{1F642}",
       routeGeneration: "1",
     });
-    expect(terminal.consumer.snapshot().search.value).toBe("a界🙂");
+    expect(terminal.consumer.snapshot().search.value).toBe("a界\u{1F642}");
     await terminal.app.interaction.dispatchAsync({
       type: "key",
       key: "Backspace",

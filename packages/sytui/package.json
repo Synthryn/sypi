@@ -5,7 +5,7 @@
   "description": "SyTUI TypeScript convenience facade",
   "license": "MIT",
   "bin": {
-    "sytui": "./dist/cli.js"
+    "sypi-sytui": "./dist/cli.js"
   },
   "files": [
     "dist",
