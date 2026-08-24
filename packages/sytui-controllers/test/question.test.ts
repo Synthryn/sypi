@@ -7,6 +7,7 @@ import {
   questionActionForId,
   questionActionId,
   questionOptionActionId,
+  type QuestionHistoryEntry,
   type QuestionRequest,
 } from "../src/index.ts";
 
@@ -129,7 +130,7 @@ describe("QuestionQueueController", () => {
       answers: [[], []],
       resolution: "cancelled" as const,
       revision: 1n,
-    };
+    } as QuestionHistoryEntry;
     expect(() => new QuestionQueueController({ history: [malformed] })).toThrow(/invalid record/);
   });
 
