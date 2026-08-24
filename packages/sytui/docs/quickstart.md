@@ -16,6 +16,7 @@ existing development dependencies; it does not download or publish SyTUI
 packages.
 
 ```sh
+set -eu
 export SYPI_ROOT=/absolute/path/to/sypi
 npm --prefix "$SYPI_ROOT" run sytui:build
 ```
@@ -47,14 +48,24 @@ export PACK_DIR="$(mktemp -d)"
 for package in \
   sytui-spec sytui-core sytui-controllers sytui-host-node sytui-jsx \
   sytui-ui sytui-testing sytui; do
-  npm --prefix "$SYPI_ROOT/packages/$package" pack \
+  npm --prefix "$SYPI_ROOT/packages/$package" run build --silent
+  (cd "$SYPI_ROOT/packages/$package" && npm pack \
     --ignore-scripts --pack-destination "$PACK_DIR" --silent
+  )
 done
 npm --prefix "$APP_ROOT" install --offline --ignore-scripts \
   --no-audit --no-fund --package-lock=false --no-save \
   "$PACK_DIR"/sytui-*.tgz
 npm --prefix "$APP_ROOT" run check
 npm --prefix "$APP_ROOT" start
+```
+
+The installed facade executable is intentionally namespaced. Use
+`sypi-sytui`, not `sytui`, when creating another starter from the local
+installation:
+
+```sh
+npm --prefix "$APP_ROOT" exec -- sypi-sytui starter "$APP_ROOT/another-app"
 ```
 
 The install command only uses the archives just created. The generated app's

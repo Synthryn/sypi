@@ -168,9 +168,13 @@ describe("sytui starter", () => {
       expect(generatedTest).not.toContain("source.updateState");
 
       const readme = fs.readFileSync(join(first, "README.md"), "utf8");
-      expect(readme).toContain("npm install --offline --ignore-scripts");
+      expect(readme).toContain('npm --prefix "$APP_ROOT" install --offline --ignore-scripts');
       expect(readme).toContain('"$PACK_DIR"/sytui-*.tgz');
       expect(readme).toContain('npm --prefix "$SYPI_ROOT/packages/$package" run build --silent');
+      expect(readme).toContain('(cd "$SYPI_ROOT/packages/$package" && npm pack');
+      expect(readme).not.toContain('npm --prefix "$SYPI_ROOT/packages/$package" pack');
+      expect(readme).toContain('npm --prefix "$APP_ROOT" run check');
+      expect(readme).toContain("sypi-sytui starter");
       expect(readme).toContain("private incubation software");
       expect(readme).toContain("`sytui/ui`");
       expect(readme).toContain("`@sytui/testing`");
@@ -191,6 +195,9 @@ describe("sytui starter", () => {
     expect(quickstart).toContain("sytui-ui sytui-testing sytui;");
     expect(quickstart).not.toContain("sytui-primitives");
     expect(quickstart).toContain('"$PACK_DIR"/sytui-*.tgz');
+    expect(quickstart).toContain('(cd "$SYPI_ROOT/packages/$package" && npm pack');
+    expect(quickstart).not.toContain('npm --prefix "$SYPI_ROOT/packages/$package" pack');
+    expect(quickstart).toContain("sypi-sytui starter");
   });
 
   it("rejects traversal, invalid names, and non-empty destinations", () => {

@@ -6,9 +6,9 @@ import { fileURLToPath } from "node:url";
 import { generateSytuiStarter, SytuiStarterError, type SytuiStarterOptions } from "./starter.ts";
 
 const USAGE =
-  "usage: sytui starter <directory> [--name <package-name>]\n" +
-  "       sytui --help\n" +
-  "       sytui --version";
+  "usage: sypi-sytui starter <directory> [--name <package-name>]\n" +
+  "       sypi-sytui --help\n" +
+  "       sypi-sytui --version";
 const PACKAGE_METADATA = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf8"),
 ) as unknown;

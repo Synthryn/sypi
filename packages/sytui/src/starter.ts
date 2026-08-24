@@ -101,7 +101,7 @@ function validateDirectory(value: string): string {
     throw new SytuiStarterError(
       "starter-invalid-directory",
       "starter directory must be a non-empty path",
-      "pass one empty directory path to `sytui starter`",
+      "pass one empty directory path to `sypi-sytui starter`",
     );
   }
   rejectTraversal(value, "directory");
@@ -410,23 +410,26 @@ plain \`npm install\` is not a supported path: it would ask the registry for
 private packages. Build and install the local package archives instead:
 
 \`\`\`sh
+set -eu
 SYPI_ROOT=/absolute/path/to/sypi
+APP_ROOT=/absolute/path/to/generated-app
 PACK_DIR="$(mktemp -d)"
 for package in sytui-spec sytui-core sytui-controllers sytui-host-node sytui-jsx sytui-ui sytui-testing sytui; do
   npm --prefix "$SYPI_ROOT/packages/$package" run build --silent
-  npm --prefix "$SYPI_ROOT/packages/$package" pack \\
+  (cd "$SYPI_ROOT/packages/$package" && npm pack \\
     --ignore-scripts --pack-destination "$PACK_DIR" --silent
+  )
 done
-npm install --offline --ignore-scripts --no-audit --no-fund \\
+npm --prefix "$APP_ROOT" install --offline --ignore-scripts --no-audit --no-fund \\
   --package-lock=false --no-save "$PACK_DIR"/sytui-*.tgz
-npm run check
+npm --prefix "$APP_ROOT" run check
 \`\`\`
 
 The checkout's normal development dependencies must already be available
 locally for the TypeScript compiler. The install command never contacts a
 registry, runs package install hooks, or publishes an archive. Run the app with
-\`npm start\` (it rebuilds before starting), then remove \`$PACK_DIR\` when
-finished.
+\`npm --prefix "$APP_ROOT" start\` (it rebuilds before starting), then remove
+\`$PACK_DIR\` when finished.
 
 The generated \`src/app.tsx\` is deliberately small but interactive. It has a
 controlled task input, one typed add-task action, keyboard-navigable tabs, and
@@ -450,6 +453,14 @@ compose.
 
 Check the support matrix in the SyTUI checkout before relying on a terminal
 route or publishing this app.
+
+The installed facade executable is namespaced to avoid colliding with other
+tools. Use \`sypi-sytui\`, not \`sytui\`, when generating another app from an
+installed local package:
+
+\`\`\`sh
+npm --prefix "$APP_ROOT" exec -- sypi-sytui starter "$APP_ROOT/another-app"
+\`\`\`
 `;
 }
 
