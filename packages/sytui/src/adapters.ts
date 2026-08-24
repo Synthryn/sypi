@@ -1,5 +1,7 @@
 import { SytuiAppError, isSytuiError, type SytuiError } from "./errors.ts";
 
+type Listener<Value> = (next: Value) => void;
+
 const DEFAULT_AUTH_SNAPSHOT: SytuiAuthSnapshot = Object.freeze({
   status: "signed-out",
   principal: null,
@@ -82,7 +84,7 @@ export function createSytuiAuthAdapter(options: SytuiAuthAdapterOptions = {}): S
   if (!initial.ok) throw new SytuiAppError(initial.error);
   let snapshot = initial.value;
   let disposed = false;
-  const listeners = new Set<(next: SytuiAuthSnapshot) => void>();
+  const listeners = new Set<Listener<SytuiAuthSnapshot>>();
 
   const adapter: SytuiAuthAdapter = {
     get snapshot(): SytuiAuthSnapshot {
@@ -178,7 +180,7 @@ export function createSytuiAuthAdapter(options: SytuiAuthAdapterOptions = {}): S
       );
     }
     snapshot = checked.value;
-    for (const listener of new Set(listeners)) listener(snapshot);
+    for (const listener of Array.from(listeners)) listener(snapshot);
     return success(snapshot);
   }
 }
@@ -214,7 +216,7 @@ export function createSytuiSettingsSource<Value>(
   if (!initial.ok) throw new SytuiAppError(initial.error);
   let snapshot = Object.freeze({ revision: 0, values: initial.value });
   let disposed = false;
-  const listeners = new Set<(next: SytuiSettingsSnapshot<Value>) => void>();
+  const listeners = new Set<Listener<SytuiSettingsSnapshot<Value>>>();
   const source: SytuiSettingsSource<Value> = {
     get snapshot(): SytuiSettingsSnapshot<Value> {
       return snapshot;
@@ -235,7 +237,7 @@ export function createSytuiSettingsSource<Value>(
       const parsed = parseSettings(options.codec, next);
       if (!parsed.ok) return parsed;
       snapshot = Object.freeze({ revision: snapshot.revision + 1, values: parsed.value });
-      for (const listener of new Set(listeners)) listener(snapshot);
+      for (const listener of Array.from(listeners)) listener(snapshot);
       return success(snapshot);
     },
     subscribe(listener: (next: SytuiSettingsSnapshot<Value>) => void): () => void {

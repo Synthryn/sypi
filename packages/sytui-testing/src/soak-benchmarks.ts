@@ -396,7 +396,7 @@ function validProvenanceIdentity(provenance: SoakProvenance): boolean {
         path.length > 0 &&
         !path.startsWith("/") &&
         !path.split("/").includes(".."),
-    ) && new Set(provenance.sourcePaths).size === provenance.sourcePaths.length
+    ) && new Set<string>(provenance.sourcePaths).size === provenance.sourcePaths.length
   );
 }
 
@@ -603,7 +603,7 @@ function hashReceipt(value: object): string {
 }
 
 function uniqueStrings(values: readonly string[]): readonly string[] {
-  return [...new Set(values)];
+  return [...new Set<string>(values)];
 }
 
 function isSoakWorkload(value: string): value is SoakWorkload {

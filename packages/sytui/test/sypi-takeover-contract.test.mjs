@@ -5,8 +5,8 @@ import test from "node:test";
 
 const packageRoot = join(import.meta.dirname, "..");
 const contractDoc = readFileSync(join(packageRoot, "docs/sypi-takeover-contract.md"), "utf8");
-const facade = await import("sytui");
-const ui = await import("sytui/ui");
+const facade = await import("../dist/index.js");
+const ui = await import("../dist/ui.js");
 
 const CONTRACT = Object.freeze([
   Object.freeze({
