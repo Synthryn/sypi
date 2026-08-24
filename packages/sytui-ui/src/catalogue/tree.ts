@@ -399,6 +399,13 @@ function treeLinearNavigationBindings(
 ): readonly ReturnType<typeof createActionBinding>[] {
   return [
     createActionBinding({
+      commandId: "tree.scroll",
+      title: "scroll tree",
+      disabled,
+      keyboardRoutes: [],
+      pointerRoutes: [{ gesture: "scroll", button: null }],
+    }),
+    createActionBinding({
       commandId: "tree.previous",
       title: "previous tree item",
       disabled,

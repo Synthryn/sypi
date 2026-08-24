@@ -160,6 +160,49 @@ describe("@sytui/ui tree", () => {
     );
   });
 
+  it("keeps wheel scrolling on the active tree item", async () => {
+    const controller = new TreeController({
+      items: [
+        { id: "first", label: "First" },
+        { id: "second", label: "Second" },
+      ],
+    });
+    const tree = Tree({
+      controller,
+      items: [
+        { id: "first", label: "First" },
+        { id: "second", label: "Second" },
+      ],
+    });
+    const scene = projectUi(tree);
+    const active = requireActiveTreeItem(scene.nodes);
+    expect(active.bindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          commandId: "tree.scroll",
+          pointerRoutes: [{ gesture: "scroll", button: null }],
+        }),
+      ]),
+    );
+
+    const registry = createActionRegistry();
+    expect(
+      registry.register("tree.scroll", (context) => {
+        expect(dispatchControllerAction(controller, context, { delta: 1 })).toMatchObject({
+          ok: true,
+        });
+      }),
+    ).toMatchObject({ ok: true });
+    await expect(
+      registry.dispatch(scene, active.id, {
+        kind: "pointer",
+        gesture: "scroll",
+        button: null,
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { commandId: "tree.scroll" } });
+    expect(controller.snapshot.activeId).toBe("second");
+  });
+
   it("auto-scrolls a deep uncontrolled selection into a bounded semantic window", async () => {
     const items = Array.from({ length: 4_100 }, (_, index) => ({
       id: `node-${String(index)}`,
