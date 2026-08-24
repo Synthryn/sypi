@@ -50,7 +50,6 @@ export function routeObservationReceipt(admitted, reason, specRevision) {
     reason: reason.trim(),
   };
 }
-
 export function buildReleaseLabReport(validated, fixtureDigest, executions, requiredCoverage) {
   const failures = executions
     .filter((execution) => !execution.match)
@@ -124,7 +123,7 @@ export function buildReleaseLabReport(validated, fixtureDigest, executions, requ
     executionPolicy: validated.executionPolicy,
     cases: executions,
     coverage,
-    implementationCommit: executions[0]?.evidence?.implementationCommit ?? null,
+    implementationCommit: executions[0]?.evidence?.implementationCommit,
     claims: { physicalRouteClaims, nativeAccessibilityClaims, conditionalCases },
     outcomes: {
       passed: executions.filter(({ outcome }) => outcome === "passed").length,

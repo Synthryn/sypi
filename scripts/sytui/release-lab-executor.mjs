@@ -275,10 +275,6 @@ function requireStatus(value, label) {
   if (!STATUSES.has(status)) throw new Error(`${label} has unsupported status ${status}`);
   return status;
 }
-function outcomeFor(status, matchesOracle) {
-  if (status === "failed" || !matchesOracle) return "failed";
-  return { conditional: "blocked", unavailable: "skipped" }[status] ?? "passed";
-}
 function canonicalize(value) {
   if (Array.isArray(value)) return `[${value.map(canonicalize).join(",")}]`;
   if (isRecord(value)) {
@@ -1137,8 +1133,7 @@ function commandEvidence(command) {
 }
 function baseEvidence(item, fixtureDigest, policy, routeEvidence = null) {
   const implementationCommit = currentCommit();
-  if (implementationCommit === null)
-    throw new Error("release case requires a checked-out Git commit");
+  if (implementationCommit === null) throw new Error("checked-out Git commit required");
   const implementation = implementationEvidence(item);
   return {
     implementationCommit,
@@ -1165,7 +1160,6 @@ function compareOracle(oracle, observed) {
 }
 function finalizeCase(item, evidence, observed, reason, command = null, oracle = item.oracle) {
   const matchesOracle = compareOracle(oracle, observed);
-  const outcome = outcomeFor(observed.status, matchesOracle);
   const boundEvidence = { ...evidence, oracleDigest: digestJson(oracle) };
   const execution = {
     status: observed.status,
@@ -1194,7 +1188,10 @@ function finalizeCase(item, evidence, observed, reason, command = null, oracle =
     route: item.route ?? null,
     routeClass: item.routeClass ?? null,
     status: observed.status,
-    outcome,
+    outcome:
+      observed.status === "failed" || !matchesOracle
+        ? "failed"
+        : ({ conditional: "blocked", unavailable: "skipped" }[observed.status] ?? "passed"),
     oracle,
     observed,
     match: matchesOracle,
@@ -1768,8 +1765,7 @@ export async function buildReleaseLabArtifacts(lab, options = {}) {
   const fixtureDigest = digestJson(lab.cases ?? lab);
   if (!SHA256_PATTERN.test(fixtureDigest)) throw new Error("release lab fixture digest is invalid");
   const implementationCommit = currentCommit();
-  if (implementationCommit === null)
-    throw new Error("release lab requires a checked-out Git commit");
+  if (implementationCommit === null) throw new Error("checked-out Git commit required");
   const targetsById = new Map(
     validated.cases.filter((item) => item.matrix === "terminal").map((item) => [item.id, item]),
   );
