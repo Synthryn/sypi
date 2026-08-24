@@ -107,6 +107,21 @@ const card = jsx(Text, {
 });
 ```
 
+Library wrappers can specialize the same contract to a literal theme. This
+checks custom utility aliases, token aliases, and recipe names without
+expanding the default public union; dynamic values should use `cx` and still
+cross the canonical runtime compiler boundary:
+
+```ts
+import type { UICommonPropsForTheme, UIStyleForTheme } from "@sytui/jsx";
+
+type AppProps = UICommonPropsForTheme<typeof theme>;
+const cardStyle: UIStyleForTheme<typeof theme> = {
+  recipe: "button",
+  utilities: ["card", "hover:card"],
+};
+```
+
 The style object is a closed contract. Unknown style keys, malformed values,
 and unknown utility tokens are rejected at the JSX boundary instead of silently
 becoming CSS or being ignored. Capability-dependent utilities only apply when
