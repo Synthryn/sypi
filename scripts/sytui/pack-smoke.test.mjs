@@ -22,9 +22,21 @@ import {
   publicExportTargets,
   tarballDigests,
 } from "./pack-smoke.mjs";
-import { packageEntries } from "./pack-smoke-support.mjs";
+import { packageEntries, readPackedArchiveEntries } from "./pack-smoke-support.mjs";
 
 const REPOSITORY_ROOT = resolve(import.meta.dirname, "../..");
+
+function specialFileRunCommand(_command, args) {
+  return args[0] === "-tf"
+    ? "package/device\n"
+    : "crw-r--r-- 0 owner group 0 Jan 01 00:00 package/device\n";
+}
+
+function mismatchedRunCommand(_command, args) {
+  return args[0] === "-tf"
+    ? "package/\npackage/file\n"
+    : "drwxr-xr-x 0 owner group 0 Jan 01 00:00 package/\n";
+}
 
 void test("packs every extraction manifest into offline consumer coverage", () => {
   assert.deepEqual(REQUIRED_PUBLIC_IMPORTS, ["@sytui/spec", "@sytui/core", "@sytui/ui", "sytui"]);
@@ -160,4 +172,65 @@ void test("does not mask peer resolution in packed consumer installers", () => {
     assert.doesNotMatch(source, /--omit=peer|--legacy-peer-deps/u, path);
     assert.match(source, /--registry=/u, path);
   }
+});
+
+void test("admits only regular files and directories below package/", () => {
+  const calls = [];
+  const runCommand = (_command, args) => {
+    calls.push(args[0]);
+    if (args[0] === "-tf") return "package/\npackage/package.json\n";
+    return [
+      "drwxr-xr-x 0 owner group 0 Jan 01 00:00 package/",
+      "-rw-r--r-- 0 owner group 1 Jan 01 00:00 package/package.json",
+    ].join("\n");
+  };
+
+  assert.deepEqual(
+    [...readPackedArchiveEntries("fixture.tgz", "@sytui/example", {}, runCommand)],
+    ["package/", "package/package.json"],
+  );
+  assert.deepEqual(calls, ["-tf", "-tvf"]);
+});
+
+void test("rejects archive paths that can escape package/", () => {
+  for (const entry of [
+    "/tmp/outside",
+    "../package/package.json",
+    "package/../outside",
+    "package/nested/../../outside",
+    "package\\..\\outside",
+  ]) {
+    const runCommand = (_command, args) =>
+      args[0] === "-tf" ? `${entry}\n` : "-rw-r--r-- 0 owner group 1 Jan 01 00:00 package/file\n";
+    assert.throws(
+      () => readPackedArchiveEntries("fixture.tgz", "@sytui/example", {}, runCommand),
+      /archive entry is outside package\//u,
+      entry,
+    );
+  }
+});
+
+void test("rejects symbolic and hard links in packed archives", () => {
+  for (const [kind, header] of [
+    ["symbolic", "lrwxrwxrwx 0 owner group 0 Jan 01 00:00 package/link -> file"],
+    ["hard", "hrw-r--r-- 0 owner group 0 Jan 01 00:00 package/hard link to package/file"],
+  ]) {
+    const runCommand = (_command, args) => (args[0] === "-tf" ? "package/link\n" : `${header}\n`);
+    assert.throws(
+      () => readPackedArchiveEntries("fixture.tgz", "@sytui/example", {}, runCommand),
+      new RegExp(`archive entry is a ${kind} link`),
+    );
+  }
+});
+
+void test("rejects unsupported archive headers and listing mismatches", () => {
+  assert.throws(
+    () => readPackedArchiveEntries("fixture.tgz", "@sytui/example", {}, specialFileRunCommand),
+    /unsupported header/u,
+  );
+
+  assert.throws(
+    () => readPackedArchiveEntries("fixture.tgz", "@sytui/example", {}, mismatchedRunCommand),
+    /listing and header counts differ/u,
+  );
 });

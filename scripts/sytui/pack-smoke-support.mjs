@@ -4,6 +4,8 @@ import { join, resolve } from "node:path";
 const ROOT = resolve(import.meta.dirname, "../..");
 const PACKAGES_ROOT = join(ROOT, "packages");
 const TAR_COMMAND = process.platform === "win32" ? "tar.exe" : "tar";
+const PACKED_ARCHIVE_PATH_PATTERN =
+  /^(?!.*(?:^|\/)\.{1,2}(?:\/|$))(?!.*[\\])(?!.*\/\/)package(?:\/|$)/u;
 
 const PACKED_MANIFEST_FIELDS = Object.freeze([
   "name",
@@ -188,7 +190,46 @@ export function readPackedArchiveEntries(tarball, name, environment, runCommand)
     env: environment,
     label: `listing packed archive for ${name}`,
   });
-  return new Set(output.split(/\r?\n/u).filter(Boolean));
+  const entries = output.split(/\r?\n/u).filter(Boolean);
+  const headers = runCommand(TAR_COMMAND, ["-tvf", tarball], {
+    cwd: ROOT,
+    env: environment,
+    label: `inspecting packed archive headers for ${name}`,
+  })
+    .split(/\r?\n/u)
+    .filter(Boolean);
+  if (entries.length !== headers.length) {
+    throw new Error(
+      `packed ${name} archive listing and header counts differ (${String(entries.length)} versus ${String(headers.length)})`,
+    );
+  }
+  const archiveEntries = new Set();
+  entries.forEach((entry, index) => {
+    assertPackedArchivePath(name, entry);
+    if (archiveEntries.has(entry)) {
+      throw new Error(`packed ${name} archive contains duplicate entry ${entry}`);
+    }
+    assertPackedArchiveHeader(name, headers[index], entry);
+    archiveEntries.add(entry);
+  });
+  return archiveEntries;
+}
+
+function assertPackedArchivePath(name, entry) {
+  if (!PACKED_ARCHIVE_PATH_PATTERN.test(entry)) {
+    throw new Error(`packed ${name} archive entry is outside package/: ${entry}`);
+  }
+}
+
+function assertPackedArchiveHeader(name, header, entry) {
+  const mode = header.split(/\s+/u, 1)[0];
+  if (!/^[dlh-][rwxstST-]{9}\+?$/u.test(mode)) {
+    throw new Error(`packed ${name} archive entry has an unsupported header for ${entry}`);
+  }
+  const linkKind = { h: "hard", l: "symbolic" }[mode[0]];
+  if (linkKind !== undefined) {
+    throw new Error(`packed ${name} archive entry is a ${linkKind} link: ${entry}`);
+  }
 }
 
 function collectExportTargets(value, subpath, targets) {
