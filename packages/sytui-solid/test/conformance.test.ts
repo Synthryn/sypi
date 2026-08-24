@@ -38,6 +38,7 @@ function conformanceComponent(_: unknown, context: SolidRenderContext) {
   context.setProp(divider, "semantics", {
     role: "status",
     name: "divider",
+    live: "off",
     state: { disabled: false, selected: false },
   });
   context.setProp(divider, "bindings", [{ commandId: "conformance.activate", title: "activate" }]);

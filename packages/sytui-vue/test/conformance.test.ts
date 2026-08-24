@@ -39,6 +39,7 @@ const ConformanceComponent = defineComponent({
           semantics: {
             role: "status",
             name: "divider",
+            live: "off",
             state: { disabled: false, selected: false },
           },
           bindings: [{ commandId: "conformance.activate", title: "activate" }],

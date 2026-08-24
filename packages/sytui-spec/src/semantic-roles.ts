@@ -136,7 +136,7 @@ export const SEMANTIC_ROLE_SEMANTICS: Readonly<Record<SemanticRole, SemanticRole
       selected: "optional",
     }),
     separator: roleSemantics("separator", null),
-    status: roleSemantics("status", null),
+    status: roleSemantics("status", null, {}, "polite"),
     switch: roleSemantics("switch", "checked", { checked: "required", disabled: "optional" }),
     tab: roleSemantics("tab", "selected", { disabled: "optional", selected: "required" }),
     tablist: roleSemantics("tablist", null),
