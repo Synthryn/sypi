@@ -1,15 +1,16 @@
-import type {
-  CommandInvocation,
-  CommandRegistry,
-  EventDispatcher,
-  FocusManager,
-  HitTestResult,
-  HitTester,
-  InteractionResult,
-  PointerButton,
-  PointerEventMetadata,
-  PointerOutcome,
-  PointerRouter,
+import {
+  type CommandInvocation,
+  type CommandRegistry,
+  type EventDispatcher,
+  type FocusManager,
+  type HitTestResult,
+  type HitTester,
+  type InteractionResult,
+  type PointerButton,
+  type PointerEventMetadata,
+  type PointerOutcome,
+  type PointerRouter,
+  HoverOwnerTracker,
 } from "@sytui/core";
 import type { InputMouseEvent } from "./input-parser-types.ts";
 import {
@@ -40,20 +41,15 @@ import {
 
 const POINTER_ID = 0;
 
-interface HoverState {
-  readonly column: number;
-  readonly ownerId: bigint | null;
-  readonly row: number;
-  readonly routeGeneration: string;
-}
-
 /**
- * Bare motion is not a pointer lifecycle transition, so keep its last owner
- * beside the host's pointer router rather than arming a drag in the core
- * router. The weak key makes the state host-scoped without retaining closed
- * interaction hosts.
+ * Bare motion is not a pointer lifecycle transition, so keep its committed
+ * hover owner beside the host's pointer router rather than arming a drag in
+ * the core router. The weak key makes the state host-scoped without retaining
+ * closed interaction hosts. HoverOwnerTracker bounds every transition to the
+ * old and new owner, which keeps an idle motion from invalidating a frame when
+ * the pointer remains over the same owner.
  */
-const hoverStates = new WeakMap<PointerRouter, HoverState>();
+const hoverOwners = new WeakMap<PointerRouter, HoverOwnerTracker>();
 
 type InputMouseHandlerResult = boolean | void;
 type InputMouseHandler = (event: InputMouseEvent) => InputMouseHandlerResult;
@@ -149,17 +145,7 @@ function dispatchBareHover<Receipt>(
   if (!hit.ok) return failure(hit.error);
   const target = hoverTarget(options, hit.value);
   const nextOwnerId = target?.ownerId ?? null;
-  const previous = hoverStates.get(options.pointer);
-  const changed = previous?.ownerId !== nextOwnerId;
-  hoverStates.set(
-    options.pointer,
-    Object.freeze({
-      column: event.column,
-      ownerId: nextOwnerId,
-      row: event.row,
-      routeGeneration: event.routeGeneration,
-    }),
-  );
+  const changed = commitHoverOwner(options.pointer, nextOwnerId).invalidatedNodeIds.length > 0;
   const pointer: PointerOutcome = Object.freeze({
     activated: false,
     cancelled: false,
@@ -186,17 +172,7 @@ async function dispatchBareHoverAsync<Receipt>(
   if (!hit.ok) return failure(hit.error);
   const target = hoverTarget(options, hit.value);
   const nextOwnerId = target?.ownerId ?? null;
-  const previous = hoverStates.get(options.pointer);
-  const changed = previous?.ownerId !== nextOwnerId;
-  hoverStates.set(
-    options.pointer,
-    Object.freeze({
-      column: event.column,
-      ownerId: nextOwnerId,
-      row: event.row,
-      routeGeneration: event.routeGeneration,
-    }),
-  );
+  const changed = commitHoverOwner(options.pointer, nextOwnerId).invalidatedNodeIds.length > 0;
   const pointer: PointerOutcome = Object.freeze({
     activated: false,
     cancelled: false,
@@ -261,15 +237,7 @@ function prepareMouseEvent<Receipt>(
     options.setPointerMetadata(activePointer === null ? null : pointer);
   }
   if (event.action !== "move" || options.activePointer !== null) {
-    hoverStates.set(
-      options.pointer,
-      Object.freeze({
-        column: event.column,
-        ownerId: outcome.value.ownerId,
-        row: event.row,
-        routeGeneration: event.routeGeneration,
-      }),
-    );
+    commitHoverOwner(options.pointer, outcome.value.ownerId);
   }
   return success({
     activePointer: options.activePointer,
@@ -472,16 +440,18 @@ export async function dispatchPointerCancellationAsync<Receipt>(
 function clearPointerCancellationState<Receipt>(options: MouseDispatchOptions<Receipt>): void {
   options.setActivePointer(null);
   options.setPointerMetadata(null);
-  const previousHover = hoverStates.get(options.pointer);
-  hoverStates.set(
-    options.pointer,
-    Object.freeze({
-      column: previousHover?.column ?? 0,
-      ownerId: null,
-      row: previousHover?.row ?? 0,
-      routeGeneration: previousHover?.routeGeneration ?? "",
-    }),
-  );
+  hoverOwners.get(options.pointer)?.reset();
+}
+
+function commitHoverOwner(
+  pointer: PointerRouter,
+  ownerId: bigint | null,
+): ReturnType<HoverOwnerTracker["commit"]> {
+  const existing = hoverOwners.get(pointer);
+  if (existing !== undefined) return existing.commit(ownerId);
+  const tracker = new HoverOwnerTracker();
+  hoverOwners.set(pointer, tracker);
+  return tracker.commit(ownerId);
 }
 
 function cancellationMetadata(
