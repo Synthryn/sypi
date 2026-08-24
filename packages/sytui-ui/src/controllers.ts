@@ -88,6 +88,12 @@ import type { UIActionContext, UIKey } from "@sytui/jsx";
 
 const UINT64_MAX = 18_446_744_073_709_551_615n;
 const DECIMAL_IDENTIFIER = /^(?:0|[1-9][0-9]*)$/u;
+const MAX_DERIVED_POINTER_DELTA = 65_536;
+
+interface PointerActionMetadata {
+  readonly deltaRow?: unknown;
+  readonly dy?: unknown;
+}
 
 export {
   AgentStreamController,
@@ -255,11 +261,12 @@ function controllerInput(
       : undefined);
   const actionIndex = selectionIndex ?? treeIndex;
   if (context.inputRoute === "pointer") {
+    const pointerDelta = pointerDeltaForContext(context, options);
     return {
       kind: "pointer",
       gesture: context.gesture ?? "activate",
       ...(actionIndex === undefined ? {} : { index: actionIndex }),
-      ...(options.delta === undefined ? {} : { delta: options.delta }),
+      ...(pointerDelta === undefined ? {} : { delta: pointerDelta }),
     };
   }
   if (context.inputRoute === "keyboard") {
@@ -289,6 +296,28 @@ function controllerInput(
     ...(options.delta === undefined ? {} : { amount: options.delta }),
     ...(options.text === undefined ? {} : { text: options.text }),
   };
+}
+
+function pointerDeltaForContext(
+  context: UIActionContext,
+  options: ControllerActionOptions,
+): number | undefined {
+  if (options.delta !== undefined) return options.delta;
+  if (context.gesture !== "scroll") return undefined;
+  return derivedPointerDelta(context);
+}
+
+function derivedPointerDelta(context: UIActionContext): number | undefined {
+  const candidate = (context as UIActionContext & { readonly pointer?: unknown }).pointer;
+  if (typeof candidate !== "object" || candidate === null || Array.isArray(candidate)) {
+    return undefined;
+  }
+  const metadata = candidate as PointerActionMetadata;
+  const raw = metadata.deltaRow ?? metadata.dy;
+  if (typeof raw !== "number" || !Number.isFinite(raw)) return undefined;
+  const delta = Math.trunc(raw);
+  if (delta === 0) return undefined;
+  return Math.min(MAX_DERIVED_POINTER_DELTA, Math.max(-MAX_DERIVED_POINTER_DELTA, delta));
 }
 
 function approvalQueueInput(

@@ -23,6 +23,26 @@ import {
 import type { UIActionContext } from "@sytui/jsx";
 import { childAt, nodeForCommand, projectUi, scrollDelta } from "./helpers.ts";
 
+type PointerContext = UIActionContext & {
+  readonly pointer?: {
+    readonly deltaColumn?: number;
+    readonly deltaRow?: number;
+    readonly dy?: number;
+  };
+};
+
+function pointerContext(pointer: PointerContext["pointer"]): PointerContext {
+  return {
+    nodeId: "results-scroll",
+    actionId: "virtualization.scroll",
+    commandId: "virtualization.scroll",
+    inputRoute: "pointer",
+    gesture: "scroll",
+    button: null,
+    pointer,
+  };
+}
+
 describe("@sytui/ui headless controllers", () => {
   it("drives selection and input views from headless controller snapshots", () => {
     const tabsController = new TabsController({
@@ -400,5 +420,31 @@ describe("@sytui/ui headless controllers", () => {
       registry.dispatch(scene, node.id, { kind: "pointer", gesture: "scroll", button: null }),
     ).resolves.toMatchObject({ ok: true });
     expect(controller.snapshot.offset).toBe(4);
+  });
+
+  it("derives bounded vertical wheel deltas at the controller adapter boundary", () => {
+    const controller = new VirtualizationController({ itemCount: 100, viewportSize: 5 });
+
+    expect(dispatchControllerAction(controller, pointerContext({ deltaRow: 3 }))).toMatchObject({
+      ok: true,
+      value: { snapshot: { offset: 3 } },
+    });
+    expect(dispatchControllerAction(controller, pointerContext({ dy: 2 }))).toMatchObject({
+      ok: true,
+      value: { snapshot: { offset: 5 } },
+    });
+    expect(
+      dispatchControllerAction(controller, pointerContext({ deltaRow: 99 }), { delta: -2 }),
+    ).toMatchObject({
+      ok: true,
+      value: { snapshot: { offset: 3 } },
+    });
+    expect(
+      dispatchControllerAction(controller, pointerContext({ deltaColumn: 2, deltaRow: 0 })),
+    ).toMatchObject({
+      ok: false,
+      error: { code: "controller-invalid-input" },
+    });
+    expect(controller.snapshot.offset).toBe(3);
   });
 });

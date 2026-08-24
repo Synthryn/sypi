@@ -12,6 +12,7 @@ import {
   type UIActionResult,
   type UIKey,
   type UIKeyboardRoute,
+  type UIPointerActionMetadata,
   type UIPointerRoute,
 } from "@sytui/jsx";
 
@@ -25,6 +26,7 @@ export type {
   UIActionInput,
   UIActionRegistryOptions,
   UIActionResult,
+  UIPointerActionMetadata,
 };
 
 /** Options for a portable action shared by keyboard and pointer input. */

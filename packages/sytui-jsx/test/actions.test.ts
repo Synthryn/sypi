@@ -247,6 +247,55 @@ describe("SyTUI action registry", () => {
     ]);
   });
 
+  it("preserves bounded pointer metadata for controller adapters", async () => {
+    const scene = actionScene([
+      {
+        commandId: "list.scroll",
+        pointerRoutes: [{ gesture: "scroll", button: null }],
+      },
+    ]);
+    const node = requireButton(scene);
+    let received: UIActionContext | undefined;
+    const registry = createActionRegistry();
+    registry.register("list.scroll", (context) => {
+      received = context;
+    });
+
+    const result = await registry.dispatch(scene, node.id, {
+      kind: "pointer",
+      gesture: "scroll",
+      button: null,
+      pointer: {
+        phase: "wheel",
+        x: 4,
+        y: 2,
+        dx: 0,
+        dy: -3,
+        deltaColumn: 0,
+        deltaRow: -3,
+        axis: "vertical",
+        modifiers: [],
+        wheel: {
+          axis: "vertical",
+          direction: "up",
+          delta: -3,
+          deltaColumn: 0,
+          deltaRow: -3,
+        },
+      },
+    });
+
+    expect(result).toMatchObject({ ok: true });
+    expect(received?.pointer?.wheel).toEqual({
+      axis: "vertical",
+      direction: "up",
+      delta: -3,
+      deltaColumn: 0,
+      deltaRow: -3,
+    });
+    expect(received?.pointer?.dy).toBe(-3);
+  });
+
   it("keeps explicit empty keyboard routes pointer-only", async () => {
     const scene = actionScene([
       {

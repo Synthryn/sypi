@@ -19,6 +19,28 @@ export interface UIActionContext {
   readonly sequence?: readonly KeyStroke[];
   readonly gesture?: "activate" | "context" | "drag" | "scroll";
   readonly button?: "auxiliary" | "primary" | "secondary" | null;
+  /** Pointer geometry preserved for controller adapters and custom actions. */
+  readonly pointer?: UIPointerActionMetadata;
+}
+
+/** Bounded pointer facts attached to a semantic action invocation. */
+export interface UIPointerActionMetadata {
+  readonly phase: "cancel" | "move" | "press" | "release" | "wheel";
+  readonly x: number;
+  readonly y: number;
+  readonly dx: number;
+  readonly dy: number;
+  readonly deltaColumn?: number;
+  readonly deltaRow?: number;
+  readonly axis?: "both" | "horizontal" | "none" | "vertical";
+  readonly modifiers: readonly ("alt" | "control" | "meta" | "shift")[];
+  readonly wheel?: Readonly<{
+    readonly axis: "both" | "horizontal" | "none" | "vertical";
+    readonly direction: "down" | "left" | "right" | "up";
+    readonly delta: number;
+    readonly deltaColumn: number;
+    readonly deltaRow: number;
+  }>;
 }
 
 export type UIActionHandler = (context: UIActionContext) => void | Promise<void>;
@@ -154,7 +176,11 @@ export class UIActionRegistry {
               : { sequence: Object.freeze([...match.sequence]) }),
           }
         : input.kind === "pointer"
-          ? { gesture: input.gesture, button: input.button }
+          ? {
+              gesture: input.gesture,
+              button: input.button,
+              ...(input.pointer === undefined ? {} : { pointer: input.pointer }),
+            }
           : {}),
     });
     try {
@@ -193,6 +219,7 @@ export type UIActionInput =
       readonly kind: "pointer";
       readonly gesture: "activate" | "context" | "drag" | "scroll";
       readonly button?: "auxiliary" | "primary" | "secondary" | null;
+      readonly pointer?: UIPointerActionMetadata;
     }>
   | Readonly<{ readonly kind: "programmatic"; readonly commandId: string }>;
 
