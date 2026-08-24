@@ -104,10 +104,15 @@ run both before release admission.
 for POSIX PTY, ConPTY, tmux, Zellij, GNU Screen, SSH, proxy, suspend/resume,
 Termux phone-sized viewports, and native AT-SPI, UIA, and AX backends. It does
 not inspect the host or infer support from an installed executable. A worker
-must supply every declared capability and a matching trusted receipt before a
-case can claim a physical or native accessibility route. Missing workers,
-unprovisioned bridges, and unsupported platforms remain conditional or
-unavailable with an executable next command.
+must supply every declared capability and a matching externally verified release
+receipt before a case can claim a physical or native accessibility route. A
+structurally valid receipt is diagnostic data until it has passed
+`verifyPhysicalRouteReceipt`; the verifier is expected to validate the signed
+canonical payload with the pinned trust anchor used by the release control
+plane. The returned receipt is opaque to the matrix (a copied or hand-built
+object cannot carry its admission brand). Missing workers, unprovisioned
+bridges, and unsupported platforms remain conditional or unavailable with an
+executable next command.
 
 Feed receipts from the dedicated route admission lane rather than constructing
 them in a consumer:
@@ -121,9 +126,29 @@ const report = runPhysicalRouteMatrix({
 });
 ```
 
-Local and credentialless runs should leave `observations` empty. Their report
-is intentionally not production evidence; a release claim requires the
-external worker's admission and trust checks.
+Use `createPhysicalRouteReceiptBinding` and
+`serializePhysicalRouteReceiptPayload` in the dedicated worker when signing,
+then admit the worker result with an Ed25519 (or release-policy equivalent)
+verifier:
+
+```ts
+const binding = createPhysicalRouteReceiptBinding(target, input, capabilities);
+const trusted = verifyPhysicalRouteReceipt(receipt, binding, {
+  issuer: "sytui-controlled-ci",
+  keyId: "route-worker-01",
+  trustAnchor: "control-plane-root-01",
+  trustAnchorDigest: pinnedTrustRegistryDigest,
+  verifySignature: (payload, signature) => externalVerifier.verify(payload, signature),
+});
+```
+
+Only `trusted` may be placed in a passing observation. Do not implement
+`verifySignature` by comparing fixture strings or accepting a caller-provided
+boolean; that would turn self-attested hashes into release evidence. Local and
+credentialless runs should leave `observations` empty or include unadmitted
+receipts for diagnostics. Their report is intentionally not production
+evidence; the release gate still requires its independently authenticated
+admission and current-commit binding.
 
 P3-08 adds bounded diagnostics without adding terminal ownership. `minimizeScenario`
 uses a deterministic failure predicate and a hard evaluation/pass budget to

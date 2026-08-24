@@ -1,6 +1,6 @@
 import { serializeCanonicalJson, sha256Text, type JsonValue } from "@sytui/spec";
 
-export const PHYSICAL_ROUTE_MATRIX_REVISION = "sytui.physical-route:0.1" as const;
+export const PHYSICAL_ROUTE_MATRIX_REVISION = "sytui.physical-route:0.2" as const;
 export const PHYSICAL_ROUTE_MATRIX_SCHEMA_VERSION = 1 as const;
 
 export const PHYSICAL_ROUTE_TARGETS = Object.freeze([
@@ -23,11 +23,36 @@ export const PHYSICAL_ROUTE_TARGETS = Object.freeze([
 ] as const);
 
 const ROUTE_NAMES = new Set<PhysicalRoute>(PHYSICAL_ROUTE_TARGETS.map((item) => item.route));
+const ROUTE_CLASS_NAMES = new Set<PhysicalRouteClass>(
+  PHYSICAL_ROUTE_TARGETS.map((item) => item.routeClass),
+);
 const TARGET_IDS = new Set<string>(PHYSICAL_ROUTE_TARGETS.map((item) => item.id));
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 const COMMIT_PATTERN = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/u;
+const BASE64URL_PATTERN = /^[A-Za-z0-9_-]{64,}$/u;
 const ROUTE_STATUSES = ["passed", "failed", "conditional", "unavailable"] as const;
+const PHYSICAL_ROUTE_RECEIPT_FIELDS = Object.freeze([
+  "schemaVersion",
+  "revision",
+  "status",
+  "targetId",
+  "route",
+  "routeClass",
+  "implementationCommit",
+  "fixtureDigest",
+  "observedAt",
+  "issuer",
+  "keyId",
+  "trustAnchor",
+  "trustAnchorDigest",
+  "source",
+  "sourceDigest",
+  "capabilityDigest",
+  "evidenceDigest",
+  "signature",
+] as const);
+const VERIFIED_RECEIPTS = new WeakSet<object>();
 
 export type PhysicalRoute =
   | "posix-pty"
@@ -83,10 +108,43 @@ export interface PhysicalRouteReceipt {
   readonly implementationCommit: string;
   readonly fixtureDigest: string;
   readonly observedAt: string;
-  readonly trustDigest: string;
+  /** Stable external issuer identity; it is not trusted until admitted. */
+  readonly issuer: string;
+  /** External key identity used to verify `signature`. */
+  readonly keyId: string;
+  /** External trust registry identity; the verifier must pin its bytes. */
+  readonly trustAnchor: string;
+  readonly trustAnchorDigest: string;
   readonly source: string;
+  readonly sourceDigest: string;
   readonly capabilityDigest: string;
   readonly evidenceDigest: string;
+  /** Base64url Ed25519 (or equivalent release-policy) signature. */
+  readonly signature: string;
+}
+
+export type PhysicalRouteVerifiedReceipt = PhysicalRouteReceipt;
+
+export interface PhysicalRouteReceiptBinding {
+  readonly targetId: string;
+  readonly route: PhysicalRoute;
+  readonly routeClass: PhysicalRouteClass;
+  readonly implementationCommit: string;
+  readonly fixtureDigest: string;
+  readonly observedAt: string;
+  readonly capabilities: readonly string[];
+}
+
+/**
+ * Verification belongs to the dedicated release worker, not this diagnostic
+ * harness. The callback must verify the canonical payload with a pinned key.
+ */
+export interface PhysicalRouteReceiptVerifier {
+  readonly issuer: string;
+  readonly keyId: string;
+  readonly trustAnchor: string;
+  readonly trustAnchorDigest: string;
+  readonly verifySignature: (payload: string, signature: string) => boolean;
 }
 
 export interface PhysicalRouteObservation {
@@ -152,6 +210,74 @@ export interface PhysicalRouteBlocker {
   readonly caseId: string;
   readonly reason: string;
   readonly nextCommand: string;
+}
+
+export function createPhysicalRouteReceiptBinding(
+  target: PhysicalRouteTarget,
+  input: Pick<PhysicalRouteMatrixInput, "testDate" | "implementationCommit" | "fixtureDigest">,
+  capabilities: readonly string[],
+): PhysicalRouteReceiptBinding {
+  validateBindingInput(target, input, capabilities);
+  return Object.freeze({
+    targetId: target.id,
+    route: target.route,
+    routeClass: target.routeClass,
+    implementationCommit: input.implementationCommit,
+    fixtureDigest: input.fixtureDigest,
+    observedAt: input.testDate,
+    capabilities: Object.freeze([...new Set(capabilities)].toSorted()),
+  });
+}
+
+/**
+ * Return the exact canonical payload a release worker must sign. This helper
+ * only derives bytes; it never marks a receipt as trusted.
+ */
+export function serializePhysicalRouteReceiptPayload(
+  receipt: PhysicalRouteReceipt,
+  binding: PhysicalRouteReceiptBinding,
+): string {
+  validateReceiptShape(receipt);
+  validateBindingShape(binding);
+  const evidence = receiptEvidence(receipt, binding);
+  return serializeCanonicalJson({ ...evidence, evidenceDigest: hashJson(evidence) });
+}
+
+/**
+ * Admit a receipt only after an external release verifier authenticates it.
+ * The returned object carries an in-process opaque brand. Hash-shaped fixture
+ * objects and copies of an admitted receipt remain diagnostic-only.
+ */
+export function verifyPhysicalRouteReceipt(
+  candidate: unknown,
+  binding: PhysicalRouteReceiptBinding,
+  verifier: PhysicalRouteReceiptVerifier,
+): PhysicalRouteVerifiedReceipt | null {
+  validateBindingShape(binding);
+  validateVerifier(verifier);
+  const receipt = parsePhysicalRouteReceipt(candidate);
+  if (receipt === null) return null;
+  if (!receiptMatchesBinding(receipt, binding)) return null;
+  if (
+    receipt.issuer !== verifier.issuer ||
+    receipt.keyId !== verifier.keyId ||
+    receipt.trustAnchor !== verifier.trustAnchor ||
+    receipt.trustAnchorDigest !== verifier.trustAnchorDigest
+  ) {
+    return null;
+  }
+  const payload = serializePhysicalRouteReceiptPayload(receipt, binding);
+  if (
+    receipt.sourceDigest !== sha256Text(receipt.source) ||
+    receipt.capabilityDigest !== hashJson(binding.capabilities) ||
+    receipt.evidenceDigest !== hashJson(receiptEvidence(receipt, binding))
+  ) {
+    return null;
+  }
+  if (!verifier.verifySignature(payload, receipt.signature)) return null;
+  const admitted = Object.freeze({ ...receipt });
+  VERIFIED_RECEIPTS.add(admitted);
+  return admitted;
 }
 
 export function runPhysicalRouteMatrix(input: PhysicalRouteMatrixInput): PhysicalRouteMatrixReport {
@@ -266,15 +392,17 @@ function evaluateCase(
     (name) => !capabilities.includes(name),
   );
   const receiptValid =
-    candidate.receipt !== null && validReceipt(candidate.receipt, routeTarget, input);
+    candidate.receipt !== null &&
+    VERIFIED_RECEIPTS.has(candidate.receipt) &&
+    validReceipt(candidate.receipt, routeTarget, input, capabilities);
   let status = candidate.status;
   let reason = candidate.reason;
   if (candidate.status === "passed" && missingCapabilities.length > 0) {
     status = "failed";
     reason = `verified route is missing capabilities: ${missingCapabilities.join(", ")}`;
   } else if (candidate.status === "passed" && !receiptValid) {
-    status = "failed";
-    reason = "passed route observation has no trusted matching receipt";
+    status = "conditional";
+    reason = "diagnostic route observation has no externally verified release receipt";
   }
   const claimed = status === "passed" && receiptValid && missingCapabilities.length === 0;
   return Object.freeze({
@@ -292,7 +420,7 @@ function evaluateCase(
     missingCapabilities: Object.freeze(missingCapabilities),
     reason,
     nextCommand: status === "passed" ? "none" : routeTarget.nextCommand,
-    receiptDigest: receiptValid && candidate.receipt !== null ? hashJson(candidate.receipt) : null,
+    receiptDigest: candidate.receipt !== null ? hashJson(candidate.receipt) : null,
   });
 }
 
@@ -313,6 +441,223 @@ function buildCoverage(
     });
   }
   return Object.freeze(coverage);
+}
+
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function hasExactKeys(
+  value: Readonly<Record<string, unknown>>,
+  fields: readonly string[],
+): boolean {
+  const expected = new Set(fields);
+  const actual = Object.keys(value);
+  return actual.length === fields.length && actual.every((field) => expected.has(field));
+}
+
+function validateBindingInput(
+  target: PhysicalRouteTarget,
+  input: Pick<PhysicalRouteMatrixInput, "testDate" | "implementationCommit" | "fixtureDigest">,
+  capabilities: readonly string[],
+): void {
+  if (!TARGET_IDS.has(target.id) || !ROUTE_NAMES.has(target.route)) {
+    throw new Error("physical route receipt target is not approved");
+  }
+  if (
+    !DATE_PATTERN.test(input.testDate) ||
+    !COMMIT_PATTERN.test(input.implementationCommit) ||
+    !SHA256_PATTERN.test(input.fixtureDigest)
+  ) {
+    throw new Error("physical route receipt binding has invalid matrix identity");
+  }
+  if (
+    capabilities.length === 0 ||
+    new Set(capabilities).size !== capabilities.length ||
+    capabilities.some((capability) => capability.trim().length === 0)
+  ) {
+    throw new Error("physical route receipt binding has invalid capabilities");
+  }
+}
+
+function validateBindingShape(binding: PhysicalRouteReceiptBinding): void {
+  if (
+    !isRecord(binding) ||
+    typeof binding.targetId !== "string" ||
+    !ROUTE_NAMES.has(binding.route) ||
+    typeof binding.routeClass !== "string" ||
+    !COMMIT_PATTERN.test(binding.implementationCommit) ||
+    !SHA256_PATTERN.test(binding.fixtureDigest) ||
+    !DATE_PATTERN.test(binding.observedAt) ||
+    !Array.isArray(binding.capabilities) ||
+    binding.capabilities.length === 0 ||
+    new Set(binding.capabilities).size !== binding.capabilities.length ||
+    binding.capabilities.some(
+      (capability) => typeof capability !== "string" || capability.trim().length === 0,
+    )
+  ) {
+    throw new Error("physical route receipt binding is malformed");
+  }
+}
+
+function validateVerifier(verifier: PhysicalRouteReceiptVerifier): void {
+  if (
+    !isRecord(verifier) ||
+    typeof verifier.issuer !== "string" ||
+    verifier.issuer.trim().length === 0 ||
+    typeof verifier.keyId !== "string" ||
+    verifier.keyId.trim().length === 0 ||
+    typeof verifier.trustAnchor !== "string" ||
+    verifier.trustAnchor.trim().length === 0 ||
+    !SHA256_PATTERN.test(verifier.trustAnchorDigest) ||
+    typeof verifier.verifySignature !== "function"
+  ) {
+    throw new Error("physical route receipt verifier is malformed");
+  }
+}
+
+function parsePhysicalRouteReceipt(value: unknown): PhysicalRouteReceipt | null {
+  if (!isRecord(value) || !hasExactKeys(value, PHYSICAL_ROUTE_RECEIPT_FIELDS)) return null;
+  const schemaVersion = value.schemaVersion;
+  const revision = value.revision;
+  const status = value.status;
+  const targetId = value.targetId;
+  const route = value.route;
+  const routeClass = value.routeClass;
+  const implementationCommit = value.implementationCommit;
+  const fixtureDigest = value.fixtureDigest;
+  const observedAt = value.observedAt;
+  const issuer = value.issuer;
+  const keyId = value.keyId;
+  const trustAnchor = value.trustAnchor;
+  const trustAnchorDigest = value.trustAnchorDigest;
+  const source = value.source;
+  const sourceDigest = value.sourceDigest;
+  const capabilityDigest = value.capabilityDigest;
+  const evidenceDigest = value.evidenceDigest;
+  const signature = value.signature;
+  const routeName = [...ROUTE_NAMES].find((candidate) => candidate === route);
+  const routeClassName = [...ROUTE_CLASS_NAMES].find((candidate) => candidate === routeClass);
+  if (
+    schemaVersion !== 1 ||
+    revision !== PHYSICAL_ROUTE_MATRIX_REVISION ||
+    status !== "verified" ||
+    typeof targetId !== "string" ||
+    routeName === undefined ||
+    routeClassName === undefined ||
+    typeof implementationCommit !== "string" ||
+    typeof fixtureDigest !== "string" ||
+    typeof observedAt !== "string" ||
+    typeof issuer !== "string" ||
+    typeof keyId !== "string" ||
+    typeof trustAnchor !== "string" ||
+    typeof trustAnchorDigest !== "string" ||
+    typeof source !== "string" ||
+    typeof sourceDigest !== "string" ||
+    typeof capabilityDigest !== "string" ||
+    typeof evidenceDigest !== "string" ||
+    typeof signature !== "string"
+  ) {
+    return null;
+  }
+  const receipt: PhysicalRouteReceipt = {
+    schemaVersion,
+    revision,
+    status,
+    targetId,
+    route: routeName,
+    routeClass: routeClassName,
+    implementationCommit,
+    fixtureDigest,
+    observedAt,
+    issuer,
+    keyId,
+    trustAnchor,
+    trustAnchorDigest,
+    source,
+    sourceDigest,
+    capabilityDigest,
+    evidenceDigest,
+    signature,
+  };
+  return validReceiptFields(receipt) ? Object.freeze(receipt) : null;
+}
+
+function validReceiptFields(receipt: PhysicalRouteReceipt): boolean {
+  return (
+    receipt.schemaVersion === 1 &&
+    receipt.revision === PHYSICAL_ROUTE_MATRIX_REVISION &&
+    receipt.status === "verified" &&
+    typeof receipt.targetId === "string" &&
+    ROUTE_NAMES.has(receipt.route) &&
+    typeof receipt.routeClass === "string" &&
+    COMMIT_PATTERN.test(receipt.implementationCommit) &&
+    SHA256_PATTERN.test(receipt.fixtureDigest) &&
+    DATE_PATTERN.test(receipt.observedAt) &&
+    typeof receipt.issuer === "string" &&
+    receipt.issuer.trim().length > 0 &&
+    typeof receipt.keyId === "string" &&
+    receipt.keyId.trim().length > 0 &&
+    typeof receipt.trustAnchor === "string" &&
+    receipt.trustAnchor.trim().length > 0 &&
+    SHA256_PATTERN.test(receipt.trustAnchorDigest) &&
+    typeof receipt.source === "string" &&
+    receipt.source.trim().length > 0 &&
+    receipt.source.length <= 512 &&
+    SHA256_PATTERN.test(receipt.sourceDigest) &&
+    SHA256_PATTERN.test(receipt.capabilityDigest) &&
+    SHA256_PATTERN.test(receipt.evidenceDigest) &&
+    BASE64URL_PATTERN.test(receipt.signature)
+  );
+}
+
+function validateReceiptShape(receipt: PhysicalRouteReceipt): void {
+  if (
+    !isRecord(receipt) ||
+    !hasExactKeys(receipt, PHYSICAL_ROUTE_RECEIPT_FIELDS) ||
+    !validReceiptFields(receipt)
+  ) {
+    throw new Error("physical route receipt is malformed");
+  }
+}
+
+function receiptMatchesBinding(
+  receipt: PhysicalRouteReceipt,
+  binding: PhysicalRouteReceiptBinding,
+): boolean {
+  return (
+    receipt.targetId === binding.targetId &&
+    receipt.route === binding.route &&
+    receipt.routeClass === binding.routeClass &&
+    receipt.implementationCommit === binding.implementationCommit &&
+    receipt.fixtureDigest === binding.fixtureDigest &&
+    receipt.observedAt === binding.observedAt
+  );
+}
+
+function receiptEvidence(
+  receipt: PhysicalRouteReceipt,
+  binding: PhysicalRouteReceiptBinding,
+): Readonly<Record<string, JsonValue>> {
+  return Object.freeze({
+    schemaVersion: receipt.schemaVersion,
+    revision: receipt.revision,
+    status: receipt.status,
+    targetId: binding.targetId,
+    route: binding.route,
+    routeClass: binding.routeClass,
+    implementationCommit: binding.implementationCommit,
+    fixtureDigest: binding.fixtureDigest,
+    observedAt: binding.observedAt,
+    issuer: receipt.issuer,
+    keyId: receipt.keyId,
+    trustAnchor: receipt.trustAnchor,
+    trustAnchorDigest: receipt.trustAnchorDigest,
+    source: receipt.source,
+    sourceDigest: receipt.sourceDigest,
+    capabilityDigest: receipt.capabilityDigest,
+    capabilities: Object.freeze([...binding.capabilities].toSorted()),
+  });
 }
 
 function validateInput(input: PhysicalRouteMatrixInput): void {
@@ -365,32 +710,25 @@ function validateObservation(
   ) {
     throw new Error(`physical route target ${routeTarget.id} has invalid capabilities`);
   }
+  if (observation.receipt !== null && parsePhysicalRouteReceipt(observation.receipt) === null) {
+    throw new Error(`physical route target ${routeTarget.id} has a malformed receipt`);
+  }
 }
 
 function validReceipt(
   receipt: PhysicalRouteReceipt,
   routeTarget: PhysicalRouteTarget,
   input: PhysicalRouteMatrixInput,
+  capabilities: readonly string[],
 ): boolean {
-  if (
-    receipt.schemaVersion !== 1 ||
-    receipt.revision !== PHYSICAL_ROUTE_MATRIX_REVISION ||
-    receipt.status !== "verified" ||
-    receipt.targetId !== routeTarget.id ||
-    receipt.route !== routeTarget.route ||
-    receipt.routeClass !== routeTarget.routeClass ||
-    receipt.implementationCommit !== input.implementationCommit ||
-    receipt.fixtureDigest !== input.fixtureDigest ||
-    receipt.observedAt !== input.testDate ||
-    receipt.source.trim().length === 0 ||
-    !DATE_PATTERN.test(receipt.observedAt) ||
-    !SHA256_PATTERN.test(receipt.trustDigest) ||
-    !SHA256_PATTERN.test(receipt.capabilityDigest) ||
-    !SHA256_PATTERN.test(receipt.evidenceDigest)
-  ) {
-    return false;
-  }
-  return receipt.capabilityDigest === hashJson([...routeTarget.capabilityRequirements].toSorted());
+  if (!validReceiptFields(receipt) || capabilities.length === 0) return false;
+  const binding = createPhysicalRouteReceiptBinding(routeTarget, input, capabilities);
+  return (
+    receiptMatchesBinding(receipt, binding) &&
+    receipt.sourceDigest === sha256Text(receipt.source) &&
+    receipt.capabilityDigest === hashJson(binding.capabilities) &&
+    receipt.evidenceDigest === hashJson(receiptEvidence(receipt, binding))
+  );
 }
 
 function validateReport(report: PhysicalRouteMatrixReport): void {

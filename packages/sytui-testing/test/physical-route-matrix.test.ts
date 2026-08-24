@@ -1,21 +1,45 @@
+import { generateKeyPairSync, sign, verify as verifySignature } from "node:crypto";
+
 import { describe, expect, it } from "vitest";
 import { serializeCanonicalJson, sha256Text } from "@sytui/spec";
 
 import {
   PHYSICAL_ROUTE_MATRIX_REVISION,
   PHYSICAL_ROUTE_TARGETS,
+  createPhysicalRouteReceiptBinding,
   runPhysicalRouteMatrix,
+  serializePhysicalRouteReceiptPayload,
   serializePhysicalRouteMatrixReport,
+  verifyPhysicalRouteReceipt,
   type PhysicalRouteObservation,
   type PhysicalRouteReceipt,
+  type PhysicalRouteReceiptVerifier,
   type PhysicalRouteTarget,
 } from "../src/index.ts";
 
 const fixtureDigest = "a".repeat(64);
 const implementationCommit = "b".repeat(40);
+const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+const verifier: PhysicalRouteReceiptVerifier = Object.freeze({
+  issuer: "sytui-test-release",
+  keyId: "test-key-01",
+  trustAnchor: "test-trust-root",
+  trustAnchorDigest: sha256Text("test-trust-root"),
+  verifySignature: (payload: string, signature: string): boolean =>
+    verifySignature(null, Buffer.from(payload), publicKey, Buffer.from(signature, "base64url")),
+});
 
-function receiptFor(target: PhysicalRouteTarget): PhysicalRouteReceipt {
-  return {
+function receiptFor(
+  target: PhysicalRouteTarget,
+  capabilities: readonly string[] = target.capabilityRequirements,
+): PhysicalRouteReceipt {
+  const source = "dedicated route worker";
+  const binding = createPhysicalRouteReceiptBinding(
+    target,
+    { testDate: "2026-08-24", implementationCommit, fixtureDigest },
+    capabilities,
+  );
+  const draft: PhysicalRouteReceipt = {
     schemaVersion: 1,
     revision: PHYSICAL_ROUTE_MATRIX_REVISION,
     status: "verified",
@@ -25,11 +49,36 @@ function receiptFor(target: PhysicalRouteTarget): PhysicalRouteReceipt {
     implementationCommit,
     fixtureDigest,
     observedAt: "2026-08-24",
-    trustDigest: "d".repeat(64),
-    source: "dedicated route worker",
-    capabilityDigest: digestCapabilities(target.capabilityRequirements),
+    issuer: verifier.issuer,
+    keyId: verifier.keyId,
+    trustAnchor: verifier.trustAnchor,
+    trustAnchorDigest: verifier.trustAnchorDigest,
+    source,
+    sourceDigest: sha256Text(source),
+    capabilityDigest: digestCapabilities(capabilities),
     evidenceDigest: "c".repeat(64),
+    signature: "s".repeat(64),
   };
+  const payload = serializePhysicalRouteReceiptPayload(draft, binding);
+  const parsed = parsePayload(payload);
+  return Object.freeze({
+    ...draft,
+    evidenceDigest: parsed.evidenceDigest,
+    signature: sign(null, Buffer.from(payload), privateKey).toString("base64url"),
+  });
+}
+
+function parsePayload(payload: string): Readonly<{ readonly evidenceDigest: string }> {
+  const evidenceDigest = /"evidenceDigest":"([a-f0-9]{64})"/u.exec(payload)?.[1];
+  if (evidenceDigest === undefined) {
+    throw new Error("test receipt payload is missing its evidence digest");
+  }
+  return Object.freeze({ evidenceDigest });
+}
+
+function requireReceipt(value: PhysicalRouteReceipt | null): PhysicalRouteReceipt {
+  if (value === null) throw new Error("test receipt was not admitted");
+  return value;
 }
 
 function digestCapabilities(capabilities: readonly string[]): string {
@@ -37,11 +86,22 @@ function digestCapabilities(capabilities: readonly string[]): string {
 }
 
 function observationFor(target: PhysicalRouteTarget): PhysicalRouteObservation {
+  const receipt = receiptFor(target);
+  const trusted = verifyPhysicalRouteReceipt(
+    receipt,
+    createPhysicalRouteReceiptBinding(
+      target,
+      { testDate: "2026-08-24", implementationCommit, fixtureDigest },
+      target.capabilityRequirements,
+    ),
+    verifier,
+  );
+  if (trusted === null) throw new Error(`could not admit ${target.id} test receipt`);
   return {
     status: "passed",
     capabilities: target.capabilityRequirements,
-    receipt: receiptFor(target),
-    reason: "trusted worker receipt matched the route capabilities",
+    receipt: trusted,
+    reason: "externally verified worker receipt matched the route capabilities",
   };
 }
 
@@ -113,6 +173,28 @@ describe("physical route matrix", () => {
     expect(report.reportDigest).toMatch(/^[a-f0-9]{64}$/u);
   });
 
+  it("keeps hash-shaped receipts diagnostic until an external verifier admits them", () => {
+    const selected = targetFor("posix-pty");
+    const report = runPhysicalRouteMatrix(
+      matrixInput(
+        {
+          [selected.id]: {
+            status: "passed",
+            capabilities: selected.capabilityRequirements,
+            receipt: receiptFor(selected),
+            reason: "fixture claims a worker route without release admission",
+          },
+        },
+        [selected],
+      ),
+    );
+    expect(report.status).toBe("conditional");
+    expect(report.claims.physicalRouteClaims).toBe(0);
+    expect(report.cases[0]?.status).toBe("conditional");
+    expect(report.cases[0]?.physicalRouteClaim).toBe(false);
+    expect(report.cases[0]?.reason).toContain("externally verified release receipt");
+  });
+
   it("fails closed when a passed receipt omits a required capability", () => {
     const selected = targetFor("termux");
     const observation = observationFor(selected);
@@ -140,9 +222,47 @@ describe("physical route matrix", () => {
         [selected],
       ),
     );
-    expect(report.status).toBe("failed");
+    expect(report.status).toBe("conditional");
     expect(report.cases[0]?.physicalRouteClaim).toBe(false);
-    expect(report.cases[0]?.reason).toContain("no trusted matching receipt");
+    expect(report.cases[0]?.reason).toContain("externally verified release receipt");
+  });
+
+  it("does not retain the opaque admission brand when a receipt is copied", () => {
+    const selected = targetFor("posix-pty");
+    const trusted = observationFor(selected).receipt;
+    expect(trusted).not.toBeNull();
+    const trustedReceipt = requireReceipt(trusted);
+    const report = runPhysicalRouteMatrix(
+      matrixInput(
+        {
+          [selected.id]: {
+            status: "passed",
+            capabilities: selected.capabilityRequirements,
+            receipt: { ...trustedReceipt },
+            reason: "copied receipt must remain diagnostic-only",
+          },
+        },
+        [selected],
+      ),
+    );
+    expect(report.status).toBe("conditional");
+    expect(report.claims.physicalRouteClaims).toBe(0);
+    expect(report.cases[0]?.physicalRouteClaim).toBe(false);
+  });
+
+  it("rejects a signature with the wrong pinned trust anchor", () => {
+    const selected = targetFor("posix-pty");
+    const receipt = receiptFor(selected);
+    const admitted = verifyPhysicalRouteReceipt(
+      receipt,
+      createPhysicalRouteReceiptBinding(
+        selected,
+        { testDate: "2026-08-24", implementationCommit, fixtureDigest },
+        selected.capabilityRequirements,
+      ),
+      { ...verifier, trustAnchorDigest: "f".repeat(64) },
+    );
+    expect(admitted).toBeNull();
   });
 
   it("serializes reports deterministically and records unavailable accessibility backends", () => {

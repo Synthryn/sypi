@@ -31,8 +31,11 @@ export {
   PHYSICAL_ROUTE_MATRIX_REVISION,
   PHYSICAL_ROUTE_MATRIX_SCHEMA_VERSION,
   PHYSICAL_ROUTE_TARGETS,
+  createPhysicalRouteReceiptBinding,
   runPhysicalRouteMatrix,
+  serializePhysicalRouteReceiptPayload,
   serializePhysicalRouteMatrixReport,
+  verifyPhysicalRouteReceipt,
 } from "./physical-route-matrix.ts";
 export type {
   PhysicalRoute,
@@ -46,8 +49,11 @@ export type {
   PhysicalRouteObservation,
   PhysicalRoutePlatform,
   PhysicalRouteReceipt,
+  PhysicalRouteReceiptBinding,
+  PhysicalRouteReceiptVerifier,
   PhysicalRouteStatus,
   PhysicalRouteTarget,
+  PhysicalRouteVerifiedReceipt,
   PhysicalRouteViewport,
 } from "./physical-route-matrix.ts";
 export { PRIVACY_LIMITS, redactJsonValue, redactText } from "./privacy.ts";
