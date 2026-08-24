@@ -6,6 +6,7 @@ import type {
   SytuiRunReceipt,
   SytuiStepReceipt,
   SytuiWriteReceipt,
+  SytuiInteractionDispatchResult,
 } from "../src/index.ts";
 import { isSytuiError } from "../src/errors.ts";
 
@@ -266,11 +267,100 @@ describe("public error boundary", () => {
   it("shares one aggregate traversal budget across nested branches", () => {
     expect(countAggregateNodes(adaptPublicFailure(buildAggregateTree(4)))).toBeLessThanOrEqual(128);
   });
+
+  it("fails closed when a receipt field contains a host object", async () => {
+    const privateFailure = new Error("private receipt secret");
+    const hostileRun = { ...runReceipt };
+    Object.defineProperty(hostileRun, "framesWritten", { value: privateFailure });
+    const hostileInput = { ...stepReceipt.input };
+    Object.defineProperty(hostileInput, "events", { value: [privateFailure] });
+    const hostileStep = { ...stepReceipt, input: hostileInput };
+    const hostileWrite = { ...writeReceipt };
+    Object.defineProperty(hostileWrite, "probeReadiness", { value: privateFailure });
+    const app = adaptPublicApp({
+      ...createApp(),
+      run: () => Promise.resolve(hostileRun),
+      step: () => Promise.resolve(hostileStep),
+      invalidate: () => Promise.resolve(hostileWrite),
+    });
+
+    for (const operation of [app.run(), app.step(), app.invalidate()]) {
+      await expect(operation).rejects.toMatchObject({
+        code: "SYTUI_APP_FAILURE",
+        message: "unexpected application failure",
+        redacted: true,
+      });
+    }
+  });
+
+  it("canonicalizes successful interaction dispatch receipts", async () => {
+    const event = { type: "eof" as const, routeGeneration: "0" };
+    const value = {
+      command: null,
+      event,
+      handled: false,
+      keyboard: null,
+      pointer: null,
+      route: "ignored" as const,
+      targetId: null,
+      terminalFocused: false,
+      viewport: null,
+      privateField: new Error("private interaction secret"),
+    };
+    const app = adaptPublicApp({
+      ...createApp(),
+      interaction: {
+        ...createApp().interaction,
+        snapshot: { focusedNodeId: null, terminalFocused: false, viewport: null },
+        dispatch: () => ({ ok: true as const, value }),
+        dispatchAsync: () => Promise.resolve({ ok: true as const, value }),
+        dispatchBatchAsync: () => Promise.resolve([{ ok: true as const, value }]),
+      },
+    });
+
+    expect(
+      Object.hasOwn(requireDispatchValue(app.interaction.dispatch(event)), "privateField"),
+    ).toBe(false);
+    expect(
+      Object.hasOwn(
+        requireDispatchValue(await app.interaction.dispatchAsync(event)),
+        "privateField",
+      ),
+    ).toBe(false);
+    expect(
+      Object.hasOwn(
+        requireDispatchValue((await app.interaction.dispatchBatchAsync([event]))[0]),
+        "privateField",
+      ),
+    ).toBe(false);
+  });
+
+  it("emits one omission sentinel for a bounded aggregate tree", () => {
+    const adapted = adaptPublicFailure(
+      new AggregateError(
+        Array.from({ length: 1_000 }, () => new Error("private aggregate secret")),
+        "private aggregate",
+      ),
+    );
+    const aggregate = requireAggregateFailure(adapted);
+    const omissions = aggregate.errors.filter(isAggregateOmission);
+    expect(omissions).toHaveLength(1);
+    expect(aggregate.errors).toHaveLength(17);
+  });
 });
 
 function requireAggregateFailure(value: unknown): AggregateError {
   if (!(value instanceof AggregateError)) throw new Error("expected an aggregate failure");
   return value;
+}
+
+function requireDispatchValue(result: SytuiInteractionDispatchResult): object {
+  if (!result.ok) throw new Error("expected a successful interaction result");
+  return result.value;
+}
+
+function isAggregateOmission(value: unknown): boolean {
+  return isSytuiError(value) && value.message.startsWith("additional aggregate failures omitted");
 }
 
 function buildAggregateTree(depth: number): AggregateError {
