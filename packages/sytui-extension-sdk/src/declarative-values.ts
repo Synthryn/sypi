@@ -227,7 +227,7 @@ export function isLicenseExpression(value: string): boolean {
 }
 
 export function isRevisionInRange(revision: string, range: string): boolean {
-  const revisionParts = parseRevisionParts(revision);
+  const revisionParts = parseBigRevisionParts(revision);
   if (revisionParts === null || !isText(range)) return false;
   const terms = range
     .trim()
@@ -241,15 +241,13 @@ export function isRevisionInRange(revision: string, range: string): boolean {
     const majorText = match[2];
     const minorText = match[3];
     if (majorText === undefined || minorText === undefined) return false;
-    const major = Number(majorText);
-    if (!Number.isSafeInteger(major)) return false;
+    const major = BigInt(majorText);
     if (minorText === "x" || minorText === "*") {
       if (operator !== "=" || revisionParts[0] !== major) return false;
       continue;
     }
-    const minor = Number(minorText);
-    if (!Number.isSafeInteger(minor)) return false;
-    const comparison = compareRevision(revisionParts, [major, minor]);
+    const minor = BigInt(minorText);
+    const comparison = compareBigRevision(revisionParts, [major, minor]);
     if (
       (operator === "=" && comparison !== 0) ||
       (operator === "^" && (revisionParts[0] !== major || revisionParts[1] < minor)) ||
@@ -261,6 +259,21 @@ export function isRevisionInRange(revision: string, range: string): boolean {
       return false;
   }
   return true;
+}
+
+function parseBigRevisionParts(value: string): readonly [bigint, bigint] | null {
+  const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)$/u.exec(value);
+  if (match === null || match[1] === undefined || match[2] === undefined) return null;
+  return [BigInt(match[1]), BigInt(match[2])];
+}
+
+function compareBigRevision(
+  left: readonly [bigint, bigint],
+  right: readonly [bigint, bigint],
+): number {
+  if (left[0] !== right[0]) return left[0] < right[0] ? -1 : 1;
+  if (left[1] !== right[1]) return left[1] < right[1] ? -1 : 1;
+  return 0;
 }
 
 export function safeValue(value: unknown): string {

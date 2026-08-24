@@ -185,6 +185,19 @@ export class SupervisedComponentBase {
       return true;
     } catch {
       this.cleanupFailed = true;
+      // A rejected stop cannot be treated as proof that guest execution ended.
+      // Ask the isolated runner to dispose as a best-effort containment step,
+      // but keep cleanup pending until a later stop receives an acknowledgement.
+      if (!this.bestEffortForceDispose(request)) this.cleanupFailed = true;
+      return false;
+    }
+  }
+
+  bestEffortForceDispose(request: ComponentRunnerStopRequest): boolean {
+    try {
+      this.runner.forceDispose(request);
+      return true;
+    } catch {
       return false;
     }
   }

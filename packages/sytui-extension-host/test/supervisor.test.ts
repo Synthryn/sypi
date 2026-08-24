@@ -460,6 +460,67 @@ describe("SyTUI supervised Component test host", () => {
     });
   });
 
+  it("refuses missing, malformed, and incompatible extension API declarations", () => {
+    const missing = createComponentSupervisor(
+      manifest(),
+      policy({ requireExtensionApi: true }),
+      new HostileComponentRunner(),
+      new DeterministicExecutionGate(),
+    );
+    expect(requireFailure(missing)).toMatchObject({
+      code: "SYTUI_COMPONENT_API_RANGE_MISSING",
+      class: "contract-mismatch",
+      remedy: "publish the Component with an extensionApi range before loading it",
+    });
+
+    const malformed = createComponentSupervisor(
+      manifest({ extensionApi: "~0.4" }),
+      policy({ requireExtensionApi: true }),
+      new HostileComponentRunner(),
+      new DeterministicExecutionGate(),
+    );
+    expect(requireFailure(malformed)).toMatchObject({
+      code: "SYTUI_COMPONENT_API_RANGE_INVALID",
+      class: "invalid-input",
+    });
+
+    const malformedType = createComponentSupervisor(
+      manifest({ extensionApi: null }),
+      policy({ requireExtensionApi: true }),
+      new HostileComponentRunner(),
+      new DeterministicExecutionGate(),
+    );
+    expect(requireFailure(malformedType)).toMatchObject({
+      code: "SYTUI_COMPONENT_API_RANGE_INVALID",
+      operation: "component.compatibility",
+    });
+
+    const incompatible = createComponentSupervisor(
+      manifest({ extensionApi: ">=0.5 <0.6" }),
+      policy({ requireExtensionApi: true }),
+      new HostileComponentRunner(),
+      new DeterministicExecutionGate(),
+    );
+    expect(requireFailure(incompatible)).toMatchObject({
+      code: "SYTUI_COMPONENT_API_UNSUPPORTED",
+      class: "contract-mismatch",
+      remedy:
+        "publish the Component for this host API range or select a compatible SyTUI host build",
+    });
+  });
+
+  it("admits a Component only when its API range includes the host version", async () => {
+    const runner = new HostileComponentRunner();
+    const host = createHost(
+      runner,
+      new DeterministicExecutionGate(),
+      manifest({ extensionApi: ">=0.4 <0.5" }),
+      policy({ requireExtensionApi: true }),
+    );
+
+    expect(requireSuccess(await host.start())).toMatchObject({ generation: "1" });
+  });
+
   it("does not let a valid scope satisfy a required capability at another scope", () => {
     const result = createComponentSupervisor(
       manifest({
@@ -822,6 +883,7 @@ describe("SyTUI supervised Component test host", () => {
     expect(failure.code).toBe("SYTUI_COMPONENT_RUNNER_DIED");
     expect(repeatedFailure.code).toBe("SYTUI_COMPONENT_RUNNER_DIED");
     expect(runner.stops).toHaveLength(2);
+    expect(runner.forcedDisposals).toEqual(runner.stops);
     expect(host.snapshot).toMatchObject({ phase: "failed", cleanupFailed: true });
 
     runner.failStop = false;

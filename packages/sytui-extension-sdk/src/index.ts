@@ -1,5 +1,14 @@
 export type PackageBoundary = never;
 export {
+  satisfiesExtensionApi,
+  isValidExtensionApiRange,
+  isValidExtensionApiVersion,
+  SYTUI_EXTENSION_API_RANGE,
+  SYTUI_EXTENSION_API_VERSION,
+  EXTENSION_API_RANGE,
+  EXTENSION_API_VERSION,
+} from "./extension-api.ts";
+export {
   MAX_APP_LOCAL_COMPONENT_SLOTS,
   parseAppLocalComponentSlotOverrides,
   parseAppLocalComponentSlotScope,

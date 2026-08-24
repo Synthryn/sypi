@@ -1,6 +1,8 @@
 import type { JsonValue, ResourceProfile, SYTUI_CORE_REVISION } from "@sytui/spec";
 
 export const COMPONENT_WORLD_REVISION = "0.1" as const;
+export const MAX_COMPONENT_IMPORTS = 32;
+export const MAX_COMPONENT_CAPABILITIES = 32;
 const MAX_ERROR_TEXT = 512;
 const SENSITIVE_ERROR_PATTERN =
   /\b(?:access[_-]?token|api[_-]?key|auth[_-]?token|credential|password|secret)\b/iu;
@@ -11,6 +13,9 @@ export type ComponentHostErrorCode =
   | "SYTUI_COMPONENT_CAPABILITY_DENIED"
   | "SYTUI_COMPONENT_CLOSED"
   | "SYTUI_COMPONENT_DEADLINE"
+  | "SYTUI_COMPONENT_API_RANGE_INVALID"
+  | "SYTUI_COMPONENT_API_RANGE_MISSING"
+  | "SYTUI_COMPONENT_API_UNSUPPORTED"
   | "SYTUI_COMPONENT_IMPORT_DENIED"
   | "SYTUI_COMPONENT_INVALID_INPUT"
   | "SYTUI_COMPONENT_INVALID_STATE"
@@ -23,6 +28,7 @@ export type ComponentHostErrorCode =
 
 export type ComponentHostErrorClass =
   | "cancelled"
+  | "contract-mismatch"
   | "host-failure"
   | "invalid-input"
   | "invalid-state"
@@ -64,6 +70,8 @@ export interface ComponentManifest {
   readonly contractId: "sytui.core";
   readonly contractRevision: typeof SYTUI_CORE_REVISION;
   readonly semanticHash: string;
+  /** Optional during the compatibility migration; strict hosts require it. */
+  readonly extensionApi?: string;
   readonly contributionId: string;
   readonly installationId: string;
   readonly instanceId: string;
@@ -90,6 +98,10 @@ export interface ComponentHostPolicy {
   readonly applicationCapabilities: readonly string[];
   readonly userCapabilities: readonly string[];
   readonly resourceLimits: ResourceProfile;
+  /** Host API version checked against each manifest's extensionApi range. */
+  readonly extensionApiVersion?: string;
+  /** Refuse legacy manifests that omit extensionApi when true. */
+  readonly requireExtensionApi?: boolean;
 }
 
 export interface ComponentGrant {

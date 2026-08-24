@@ -8,10 +8,18 @@ import {
   type JsonValue,
   type ResourceProfile,
 } from "@sytui/spec";
+import {
+  isValidExtensionApiRange,
+  isValidExtensionApiVersion,
+  satisfiesExtensionApi,
+  SYTUI_EXTENSION_API_VERSION,
+} from "@sytui/extension-sdk";
 
 import {
   componentFailure,
   componentSuccess,
+  MAX_COMPONENT_CAPABILITIES,
+  MAX_COMPONENT_IMPORTS,
   type ComponentCapabilityRequest,
   type ComponentGrant,
   type ComponentHostAdmission,
@@ -96,8 +104,6 @@ const REQUIRED_POSITIVE_RESOURCE_KEYS = Object.freeze([
   "eventsPerSecond",
   "outputBytes",
 ] as const);
-const MAX_IMPORTS = 32;
-const MAX_CAPABILITIES = 32;
 const MAX_IDENTIFIER_LENGTH = 128;
 const TEXT_ENCODER = new TextEncoder();
 
@@ -109,6 +115,8 @@ export function admitComponentHost(
   if (!manifest.ok) return manifest;
   const policy = parsePolicy(policyValue);
   if (!policy.ok) return policy;
+  const compatibility = validateExtensionApi(manifest.value, policy.value);
+  if (!compatibility.ok) return compatibility;
   const resources = validateResourceGrant(
     manifest.value.resourceProfile,
     policy.value.resourceLimits,
@@ -160,7 +168,7 @@ function parseManifest(value: unknown): ComponentHostResult<ComponentManifest> {
   const normalized = normalizeComponentJson(value, "component.manifest");
   if (!normalized.ok) return normalized;
   const object = asObject(normalized.value);
-  if (object === null || !hasExactKeys(object, MANIFEST_KEYS)) {
+  if (object === null || !hasExactKeys(object, MANIFEST_KEYS, ["extensionApi"])) {
     return invalidManifest("a closed Component manifest", "malformed manifest fields");
   }
   const manifestRevision = readString(object, "manifestRevision");
@@ -170,6 +178,7 @@ function parseManifest(value: unknown): ComponentHostResult<ComponentManifest> {
   const contractId = readString(object, "contractId");
   const contractRevision = readString(object, "contractRevision");
   const semanticHash = readString(object, "semanticHash");
+  const extensionApi = optionalString(object, "extensionApi");
   const contributionId = readIdentifier(object, "contributionId");
   const installationId = readIdentifier(object, "installationId");
   const instanceId = readIdentifier(object, "instanceId");
@@ -177,7 +186,7 @@ function parseManifest(value: unknown): ComponentHostResult<ComponentManifest> {
   const extensionClass = readString(object, "extensionClass");
   const stateSchemaRevision = readString(object, "stateSchemaRevision");
   const licenseExpression = readString(object, "licenseExpression");
-  const imports = parseStringList(object["imports"], MAX_IMPORTS, isImportIdentifier);
+  const imports = parseStringList(object["imports"], MAX_COMPONENT_IMPORTS, isImportIdentifier);
   const capabilityRequests = parseCapabilityRequests(object["capabilityRequests"]);
   const resourceProfile = parseResourceProfile(object["resourceProfile"]);
   const platforms = parseStringList(object["platforms"], 16, isContractIdentifier);
@@ -188,63 +197,63 @@ function parseManifest(value: unknown): ComponentHostResult<ComponentManifest> {
       : typeof object["provenanceDigest"] === "string" && isSha256Digest(object["provenanceDigest"])
         ? object["provenanceDigest"]
         : undefined;
-  if (
-    manifestRevision !== "0.1" ||
-    packageId === null ||
-    artifactVersion === null ||
-    !isArtifactVersion(artifactVersion) ||
-    artifactDigest === null ||
-    !isSha256Digest(artifactDigest) ||
-    contractId !== "sytui.core" ||
-    contractRevision !== SYTUI_CORE_REVISION ||
-    semanticHash === null ||
-    !isSha256Digest(semanticHash) ||
-    contributionId === null ||
-    installationId === null ||
-    instanceId === null ||
+  const invalidManifestFields = [
+    manifestRevision !== "0.1",
+    packageId === null,
+    artifactVersion === null || !isArtifactVersion(artifactVersion),
+    artifactDigest === null || !isSha256Digest(artifactDigest),
+    contractId !== "sytui.core",
+    contractRevision !== SYTUI_CORE_REVISION,
+    semanticHash === null || !isSha256Digest(semanticHash),
+    contributionId === null,
+    installationId === null,
+    instanceId === null,
     displayName === null ||
-    displayName.length === 0 ||
-    displayName.length > MAX_IDENTIFIER_LENGTH ||
-    !isSafeText(displayName) ||
-    extensionClass !== "component" ||
-    imports === null ||
-    capabilityRequests === null ||
-    resourceProfile === null ||
-    stateSchemaRevision !== "0" ||
-    platforms === null ||
-    platforms.length === 0 ||
-    licenseExpression === null ||
-    !isLicenseExpression(licenseExpression) ||
-    publisher === null ||
-    provenanceDigest === undefined
-  ) {
+      displayName.length === 0 ||
+      displayName.length > MAX_IDENTIFIER_LENGTH ||
+      !isSafeText(displayName),
+    extensionClass !== "component",
+    stateSchemaRevision !== "0",
+    imports === null,
+    capabilityRequests === null,
+    resourceProfile === null,
+    platforms === null || platforms.length === 0,
+    licenseExpression === null || !isLicenseExpression(licenseExpression),
+    publisher === null,
+    provenanceDigest === undefined,
+  ].some(Boolean);
+  if (invalidManifestFields) {
     return invalidManifest(
       "strict Component identity, contract, stateless lifecycle, imports, license, and profile",
       "invalid manifest value",
     );
   }
+  if (extensionApi === null) {
+    return invalidExtensionApi("invalid extensionApi value");
+  }
   return componentSuccess(
     Object.freeze({
-      manifestRevision,
-      packageId,
-      artifactVersion,
-      artifactDigest,
-      contractId,
-      contractRevision,
-      semanticHash,
-      contributionId,
-      installationId,
-      instanceId,
-      displayName,
-      extensionClass,
-      imports,
-      capabilityRequests,
-      resourceProfile,
-      stateSchemaRevision,
-      platforms,
-      licenseExpression,
-      publisher,
-      provenanceDigest,
+      manifestRevision: "0.1" as const,
+      packageId: requiredString(packageId),
+      artifactVersion: requiredString(artifactVersion),
+      artifactDigest: requiredString(artifactDigest),
+      contractId: "sytui.core" as const,
+      contractRevision: SYTUI_CORE_REVISION,
+      semanticHash: requiredString(semanticHash),
+      ...(extensionApi === undefined ? {} : { extensionApi }),
+      contributionId: requiredString(contributionId),
+      installationId: requiredString(installationId),
+      instanceId: requiredString(instanceId),
+      displayName: requiredString(displayName),
+      extensionClass: "component" as const,
+      imports: requiredValue(imports),
+      capabilityRequests: requiredValue(capabilityRequests),
+      resourceProfile: requiredValue(resourceProfile),
+      stateSchemaRevision: "0" as const,
+      platforms: requiredValue(platforms),
+      licenseExpression: requiredString(licenseExpression),
+      publisher: requiredValue(publisher),
+      provenanceDigest: requiredDefined(provenanceDigest),
     }),
   );
 }
@@ -253,32 +262,40 @@ function parsePolicy(value: unknown): ComponentHostResult<ComponentHostPolicy> {
   const normalized = normalizeComponentJson(value, "component.policy");
   if (!normalized.ok) return normalized;
   const object = asObject(normalized.value);
-  if (object === null || !hasExactKeys(object, POLICY_KEYS)) {
+  if (
+    object === null ||
+    !hasExactKeys(object, POLICY_KEYS, ["extensionApiVersion", "requireExtensionApi"])
+  ) {
     return invalidPolicy("a closed host policy", "malformed policy fields");
   }
   const importAllowlist = parseImportRules(object["importAllowlist"]);
   const supportedCapabilities = parseStringList(
     object["supportedCapabilities"],
-    MAX_CAPABILITIES,
+    MAX_COMPONENT_CAPABILITIES,
     isComponentCapability,
   );
   const applicationCapabilities = parseStringList(
     object["applicationCapabilities"],
-    MAX_CAPABILITIES,
+    MAX_COMPONENT_CAPABILITIES,
     isComponentCapability,
   );
   const userCapabilities = parseStringList(
     object["userCapabilities"],
-    MAX_CAPABILITIES,
+    MAX_COMPONENT_CAPABILITIES,
     isComponentCapability,
   );
   const resourceLimits = parseResourceProfile(object["resourceLimits"]);
+  const extensionApiVersion = optionalString(object, "extensionApiVersion");
+  const requireExtensionApi = object["requireExtensionApi"];
   if (
     importAllowlist === null ||
     supportedCapabilities === null ||
     applicationCapabilities === null ||
     userCapabilities === null ||
-    resourceLimits === null
+    resourceLimits === null ||
+    extensionApiVersion === null ||
+    (extensionApiVersion !== undefined && !isValidExtensionApiVersion(extensionApiVersion)) ||
+    (requireExtensionApi !== undefined && typeof requireExtensionApi !== "boolean")
   ) {
     return invalidPolicy("bounded imports, capabilities, and resources", "invalid policy value");
   }
@@ -289,7 +306,68 @@ function parsePolicy(value: unknown): ComponentHostResult<ComponentHostPolicy> {
       applicationCapabilities,
       userCapabilities,
       resourceLimits,
+      ...(extensionApiVersion === undefined ? {} : { extensionApiVersion }),
+      ...(requireExtensionApi === undefined ? {} : { requireExtensionApi }),
     }),
+  );
+}
+
+function validateExtensionApi(
+  manifest: ComponentManifest,
+  policy: ComponentHostPolicy,
+): ComponentHostResult<null> {
+  const range = manifest.extensionApi;
+  if (range === undefined) {
+    if (policy.requireExtensionApi === true) {
+      return componentFailure(
+        "SYTUI_COMPONENT_API_RANGE_MISSING",
+        "contract-mismatch",
+        "component.compatibility",
+        ["a declared extensionApi major.minor range"],
+        ["missing extensionApi"],
+        "publish the Component with an extensionApi range before loading it",
+        { instanceId: manifest.instanceId },
+        "after-correction",
+      );
+    }
+    return componentSuccess(null);
+  }
+  if (!isValidExtensionApiRange(range)) {
+    return componentFailure(
+      "SYTUI_COMPONENT_API_RANGE_INVALID",
+      "invalid-input",
+      "component.compatibility",
+      ["a space-separated major.minor extensionApi range"],
+      ["invalid extensionApi range"],
+      "set extensionApi to one or more supported major.minor comparators",
+      { instanceId: manifest.instanceId },
+      "after-correction",
+    );
+  }
+  const version = policy.extensionApiVersion ?? SYTUI_EXTENSION_API_VERSION;
+  if (!satisfiesExtensionApi(version, range)) {
+    return componentFailure(
+      "SYTUI_COMPONENT_API_UNSUPPORTED",
+      "contract-mismatch",
+      "component.compatibility",
+      [`extensionApi ${version} satisfies the declared range`],
+      ["incompatible extensionApi range"],
+      "publish the Component for this host API range or select a compatible SyTUI host build",
+      { instanceId: manifest.instanceId },
+      "after-correction",
+    );
+  }
+  return componentSuccess(null);
+}
+
+function invalidExtensionApi(received: string): ComponentHostResult<never> {
+  return componentFailure(
+    "SYTUI_COMPONENT_API_RANGE_INVALID",
+    "invalid-input",
+    "component.compatibility",
+    ["a string extensionApi major.minor comparator range"],
+    [received],
+    "set extensionApi to one or more supported major.minor comparators",
   );
 }
 
@@ -339,7 +417,7 @@ function parseResourceProfile(value: JsonValue | undefined): ResourceProfile | n
 function parseCapabilityRequests(
   value: JsonValue | undefined,
 ): readonly ComponentCapabilityRequest[] | null {
-  if (!isJsonArray(value) || value.length > MAX_CAPABILITIES) return null;
+  if (!isJsonArray(value) || value.length > MAX_COMPONENT_CAPABILITIES) return null;
   const requests: ComponentCapabilityRequest[] = [];
   const identities: string[] = [];
   for (const entry of value) {
@@ -365,7 +443,7 @@ function parseCapabilityRequests(
 }
 
 function parseImportRules(value: JsonValue | undefined): readonly ComponentImportRule[] | null {
-  if (!isJsonArray(value) || value.length > MAX_IMPORTS) return null;
+  if (!isJsonArray(value) || value.length > MAX_COMPONENT_IMPORTS) return null;
   const rules: ComponentImportRule[] = [];
   const imports: string[] = [];
   for (const entry of value) {
@@ -634,6 +712,10 @@ function readString(object: JsonObject, key: string): string | null {
   return typeof value === "string" ? value : null;
 }
 
+function optionalString(object: JsonObject, key: string): string | null | undefined {
+  return Object.hasOwn(object, key) ? readString(object, key) : undefined;
+}
+
 function asObject(value: JsonValue | undefined): JsonObject | null {
   return typeof value === "object" && value !== null && !isJsonArray(value) ? value : null;
 }
@@ -642,9 +724,18 @@ function isJsonArray(value: JsonValue | undefined): value is readonly JsonValue[
   return Array.isArray(value);
 }
 
-function hasExactKeys(object: JsonObject, expected: readonly string[]): boolean {
+function hasExactKeys(
+  object: JsonObject,
+  expected: readonly string[],
+  optional: readonly string[] = [],
+): boolean {
   const keys = Object.keys(object);
-  return keys.length === expected.length && keys.every((key) => expected.includes(key));
+  return (
+    keys.length >= expected.length &&
+    keys.length <= expected.length + optional.length &&
+    expected.every((key) => Object.hasOwn(object, key)) &&
+    keys.every((key) => expected.includes(key) || optional.includes(key))
+  );
 }
 
 function sortedUnique(values: readonly string[]): string[] {
@@ -660,6 +751,21 @@ function sortedUnique(values: readonly string[]): string[] {
 
 function requiredNumber(value: number | undefined): number {
   if (value === undefined) throw new Error("validated resource field is missing");
+  return value;
+}
+
+function requiredString(value: string | null): string {
+  if (value === null) throw new Error("validated manifest string is missing");
+  return value;
+}
+
+function requiredValue<Value>(value: Value | null | undefined): Value {
+  if (value === null || value === undefined) throw new Error("validated manifest value is missing");
+  return value;
+}
+
+function requiredDefined<Value>(value: Value | undefined): Value {
+  if (value === undefined) throw new Error("validated manifest value is missing");
   return value;
 }
 

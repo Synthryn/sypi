@@ -14,6 +14,19 @@ This package is a deterministic test host, not a production Wasm sandbox or a
 terminal backend. A future process runner must implement the same injected
 runner and deadline boundaries without broadening this private contract.
 
+Component hosts can enforce the independent extension API line by setting
+`requireExtensionApi: true` in the host policy. A manifest then declares an
+`extensionApi` major.minor comparator range, and admission refuses missing,
+malformed, or incompatible ranges with a typed remedy before runner startup.
+Legacy manifests remain accepted only when the host deliberately leaves this
+strict migration switch disabled. The host API version can be pinned with
+`extensionApiVersion` for compatibility tests and staged rollouts.
+
+Runner failures never cross the boundary as thrown guest errors. Lifecycle
+calls are serialized, failures produce a host-owned placeholder, and a
+rejected cleanup attempts `forceDispose` while remaining pending until a
+later stop is acknowledged. Deadline disposal is terminal and idempotent.
+
 The host also exposes an app-local component-slot scope. A scope is created
 from SDK declarations and optional JSON overrides, resolves defaults without
 executing them, and is isolated to the caller. There is no process-global slot

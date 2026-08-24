@@ -1,4 +1,10 @@
-export { COMPONENT_WORLD_REVISION, componentFailure, componentSuccess } from "./contracts.ts";
+export {
+  COMPONENT_WORLD_REVISION,
+  MAX_COMPONENT_CAPABILITIES,
+  MAX_COMPONENT_IMPORTS,
+  componentFailure,
+  componentSuccess,
+} from "./contracts.ts";
 export type {
   ComponentCapabilityRequest,
   ComponentCloseReceipt,
