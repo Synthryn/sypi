@@ -1403,6 +1403,81 @@ describe("SyTUI interaction kernel", () => {
     expect(lowerCalls).toBe(0);
   });
 
+  it("short-circuits a lower predicate after a predicate-free exact winner", () => {
+    const registry = new CommandRegistry();
+    let lowerCalls = 0;
+    expect(
+      registry.register({
+        id: "application.throwing",
+        title: "application fallback",
+        source: "application",
+        contextPredicate: () => {
+          lowerCalls += 1;
+          throw new Error("the predicate-free route must win");
+        },
+        keyboardRoutes: [{ keys: [stroke("a")] }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      registry.register({
+        id: "focused.action",
+        title: "focused action",
+        source: "focused-component",
+        keyboardRoutes: [{ keys: [stroke("a")] }],
+      }).ok,
+    ).toBe(true);
+
+    const result = new KeyboardRouter(registry, new EventDispatcher()).dispatch(
+      { kind: "keyboard", sequence: [stroke("a")] },
+      { ...context, focusedNodeId: null },
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      value: { command: { commandId: "focused.action" }, handled: true },
+    });
+    expect(lowerCalls).toBe(0);
+  });
+
+  it("short-circuits a lower predicate while resolving a predicate-free prefix winner", () => {
+    const registry = new CommandRegistry();
+    let lowerCalls = 0;
+    expect(
+      registry.register({
+        id: "application.throwing",
+        title: "application fallback",
+        source: "application",
+        contextPredicate: () => {
+          lowerCalls += 1;
+          throw new Error("the predicate-free prefix must win");
+        },
+        keyboardRoutes: [{ keys: [stroke("k"), stroke("p")] }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      registry.register({
+        id: "focused.palette",
+        title: "focused palette",
+        source: "focused-component",
+        keyboardRoutes: [{ keys: [stroke("k"), stroke("p")] }],
+      }).ok,
+    ).toBe(true);
+
+    const composites = new CompositeKeyRouter({ allowOverlapping: true, now: () => 0 });
+    const router = new KeyboardRouter(registry, new EventDispatcher(), composites);
+    const keyboardContext = { ...context, focusedNodeId: null };
+    expect(
+      router.dispatch({ kind: "keyboard", sequence: [stroke("k")] }, keyboardContext),
+    ).toMatchObject({ ok: true, value: { command: null, handled: true } });
+    expect(lowerCalls).toBe(0);
+    expect(
+      router.dispatch({ kind: "keyboard", sequence: [stroke("p")] }, keyboardContext),
+    ).toMatchObject({
+      ok: true,
+      value: { command: { commandId: "focused.palette" }, handled: true },
+    });
+    expect(lowerCalls).toBe(0);
+  });
+
   it("prefers an exact route without evaluating a throwing longer prefix", () => {
     const registry = new CommandRegistry();
     const dispatcher = new EventDispatcher();

@@ -314,7 +314,7 @@ export class KeyboardRouter {
     for (const definition of definitions) {
       if (definition.contextPredicate === undefined) {
         ids.push(definition.id);
-        continue;
+        break;
       }
       try {
         if (definition.contextPredicate(context)) {
