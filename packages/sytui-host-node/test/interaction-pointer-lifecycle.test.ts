@@ -337,4 +337,44 @@ describe("SyTUI pointer lifecycle host bridge", () => {
       deltaRow: 0,
     });
   });
+
+  it("keeps opposite diagonal wheel directions in separate bursts", () => {
+    const parser = new InputParser();
+    const sameDirection = [
+      {
+        type: "mouse" as const,
+        action: "wheel" as const,
+        button: "none" as const,
+        column: 3,
+        row: 2,
+        delta: -1 as const,
+        deltaColumn: 1 as const,
+        modifiers: [],
+        routeGeneration: "0",
+      },
+      {
+        type: "mouse" as const,
+        action: "wheel" as const,
+        button: "none" as const,
+        column: 3,
+        row: 2,
+        delta: -1 as const,
+        deltaColumn: 1 as const,
+        modifiers: [],
+        routeGeneration: "0",
+      },
+    ];
+    expect(createWheelBurst(sameDirection, 0, () => ({ targetId: 2n, ownerId: 2n }))).toMatchObject(
+      { axis: "both", delta: -2, deltaColumn: 2, deltaRow: -2 },
+    );
+
+    const oppositeVertical = [sameDirection[0], { ...sameDirection[1], delta: 1 as const }];
+    expect(createWheelBurst(oppositeVertical, 0, () => ({ targetId: 2n, ownerId: 2n }))).toBeNull();
+
+    const parsed = parser.feed("\x1b[<66;4;3M\x1b[<67;4;3M", { atMs: 3 });
+    expect(parsed).toMatchObject([
+      { type: "mouse", action: "wheel", delta: 0, deltaColumn: -1 },
+      { type: "mouse", action: "wheel", delta: 0, deltaColumn: 1 },
+    ]);
+  });
 });

@@ -131,7 +131,9 @@ const DECIMAL_IDENTIFIER = /^(?:0|[1-9][0-9]*)$/u;
 const MAX_DERIVED_POINTER_DELTA = 65_536;
 
 interface PointerActionMetadata {
+  readonly axis?: unknown;
   readonly deltaRow?: unknown;
+  readonly deltaColumn?: unknown;
   readonly dy?: unknown;
 }
 
@@ -412,6 +414,13 @@ function derivedPointerDelta(context: UIActionContext): number | undefined {
     return undefined;
   }
   const metadata = candidate as PointerActionMetadata;
+  if (metadata.axis !== undefined && metadata.axis !== "vertical") return undefined;
+  if (metadata.deltaColumn !== undefined) {
+    if (typeof metadata.deltaColumn !== "number" || !Number.isFinite(metadata.deltaColumn)) {
+      return undefined;
+    }
+    if (Math.trunc(metadata.deltaColumn) !== 0) return undefined;
+  }
   const raw = metadata.deltaRow ?? metadata.dy;
   if (typeof raw !== "number" || !Number.isFinite(raw)) return undefined;
   const delta = Math.trunc(raw);

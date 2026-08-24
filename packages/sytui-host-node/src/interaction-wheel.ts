@@ -74,7 +74,7 @@ export function createWheelBurst(
       event.action !== "wheel" ||
       (event.delta === 0 && (event.deltaColumn ?? 0) === 0) ||
       wheelAxis(event) !== axis ||
-      Math.sign(wheelAxisDelta(first)) !== Math.sign(wheelAxisDelta(event)) ||
+      !sameWheelDirection(first, event, axis) ||
       !sameWheelPosition(first, event)
     ) {
       break;
@@ -178,6 +178,19 @@ function wheelAxis(event: InputMouseEvent): WheelAxis {
   return horizontal ? "horizontal" : "vertical";
 }
 
-function wheelAxisDelta(event: InputMouseEvent): number {
-  return (event.deltaColumn ?? 0) || event.delta;
+function sameWheelDirection(
+  first: InputMouseEvent,
+  next: InputMouseEvent,
+  axis: WheelAxis,
+): boolean {
+  if (axis === "horizontal") {
+    return Math.sign(first.deltaColumn ?? 0) === Math.sign(next.deltaColumn ?? 0);
+  }
+  if (axis === "vertical") {
+    return Math.sign(first.delta) === Math.sign(next.delta);
+  }
+  return (
+    Math.sign(first.deltaColumn ?? 0) === Math.sign(next.deltaColumn ?? 0) &&
+    Math.sign(first.delta) === Math.sign(next.delta)
+  );
 }

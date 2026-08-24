@@ -12,7 +12,7 @@ import {
   type SytuiInputMouseEvent,
   type SytuiInteractionArtifacts,
 } from "../src/index.ts";
-import { type StdioInputStream, type StdioOutputStream } from "@sytui/host-node";
+import { InputParser, type StdioInputStream, type StdioOutputStream } from "@sytui/host-node";
 
 const resourceProfile = {
   profileId: "pointer-facade-test",
@@ -239,6 +239,117 @@ describe("public pointer drag facade", () => {
       { axis: "horizontal", deltaColumn: -1, deltaRow: 0 },
       { axis: "horizontal", deltaColumn: -1, deltaRow: 0 },
       { axis: "both", deltaColumn: 1, deltaRow: 1 },
+    ]);
+    await app.close();
+  });
+
+  it("carries parsed SGR wheel direction through public action contexts", async () => {
+    const calls: UIActionContext[] = [];
+    const input = new TestInput();
+    const output = new TestOutput();
+    const app = createApp({
+      ...appOptions(input, output),
+      actions: {
+        "pointer.scroll": (context) => {
+          calls.push(context);
+        },
+      },
+      source: {
+        getSnapshot: () => null,
+        render: () => (
+          <ScrollArea
+            id={100n}
+            scrollbar={createScrollBarModel({ contentSize: 100, viewportSize: 10 })}
+            scrollCommandId="pointer.scroll"
+            style={{
+              layout: {
+                height: { kind: "cells", value: 10 },
+                width: { kind: "cells", value: 20 },
+              },
+            }}
+          >
+            <Text text="pointer" />
+          </ScrollArea>
+        ),
+        subscribe: () => () => undefined,
+        dispose: () => undefined,
+      },
+    });
+
+    await app.start();
+    const artifacts = required(app.interaction.artifacts);
+    const target = commandRegion(artifacts, "pointer.scroll");
+    const parser = new InputParser({ routeGeneration: "1" });
+    const events = parser.feed(
+      `\x1b[<64;${target.rect.column + 1};${target.rect.row + 1}M\x1b[<66;${target.rect.column + 1};${target.rect.row + 1}M`,
+      { atMs: 1 },
+    );
+    expect(events).toMatchObject([
+      { type: "mouse", action: "wheel", delta: -1 },
+      { type: "mouse", action: "wheel", delta: 0, deltaColumn: -1 },
+    ]);
+    expect(events[0]).not.toHaveProperty("deltaColumn");
+
+    const results = await app.interaction.dispatchBatchAsync(events);
+    expect(results).toMatchObject([
+      {
+        ok: true,
+        value: {
+          command: {
+            commandId: "pointer.scroll",
+            gesture: "scroll",
+            pointer: {
+              phase: "wheel",
+              deltaColumn: 0,
+              deltaRow: -1,
+              axis: "vertical",
+            },
+          },
+        },
+      },
+      {
+        ok: true,
+        value: {
+          command: {
+            commandId: "pointer.scroll",
+            gesture: "scroll",
+            pointer: {
+              phase: "wheel",
+              deltaColumn: -1,
+              deltaRow: 0,
+              axis: "horizontal",
+            },
+          },
+        },
+      },
+    ]);
+    expect(calls.map((context) => context.pointer)).toEqual([
+      expect.objectContaining({
+        phase: "wheel",
+        dx: 0,
+        dy: -1,
+        axis: "vertical",
+        wheel: {
+          axis: "vertical",
+          delta: -1,
+          deltaColumn: 0,
+          deltaRow: -1,
+          direction: "up",
+        },
+      }),
+      expect.objectContaining({
+        phase: "wheel",
+        dx: -1,
+        dy: 0,
+        axis: "horizontal",
+        wheel: {
+          axis: "horizontal",
+          delta: -1,
+          deltaColumn: -1,
+          deltaRow: 0,
+          direction: "left",
+        },
+      }),
     ]);
     await app.close();
   });

@@ -26,7 +26,7 @@ import { structuredToolPartActionId } from "@sytui/controllers";
 import { childAt, nodeForCommand, projectUi, scrollDelta } from "./helpers.ts";
 
 function pointerContext(
-  pointer: Partial<Pick<UIPointerActionMetadata, "deltaColumn" | "deltaRow" | "dy">>,
+  pointer: Partial<Pick<UIPointerActionMetadata, "axis" | "deltaColumn" | "deltaRow" | "dy">>,
 ): UIActionContext {
   return {
     nodeId: "results-scroll",
@@ -450,6 +450,24 @@ describe("@sytui/ui headless controllers", () => {
       error: { code: "controller-invalid-input" },
     });
     expect(controller.snapshot.offset).toBe(3);
+  });
+
+  it("fails closed when pointer metadata is horizontal or diagonal", () => {
+    const controller = new VirtualizationController({ itemCount: 100, viewportSize: 5 });
+
+    expect(
+      dispatchControllerAction(
+        controller,
+        pointerContext({ deltaRow: -1, deltaColumn: 0, axis: "horizontal" }),
+      ),
+    ).toMatchObject({ ok: false, error: { code: "controller-invalid-input" } });
+    expect(
+      dispatchControllerAction(
+        controller,
+        pointerContext({ deltaRow: -1, deltaColumn: 1, axis: "both" }),
+      ),
+    ).toMatchObject({ ok: false, error: { code: "controller-invalid-input" } });
+    expect(controller.snapshot.offset).toBe(0);
   });
 
   it("routes structured tool keyboard and pointer actions through the part ID adapter", () => {
