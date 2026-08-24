@@ -351,4 +351,22 @@ describe("DocumentEditorInputController", () => {
       error: { code: "limit-exceeded" },
     });
   });
+
+  it("accepts a native final IME commit without a separate start event", () => {
+    const editor = new DocumentEditorController("draft");
+    const input = new DocumentEditorInputController(editor);
+
+    expect(
+      input.dispatch({
+        kind: "command",
+        commandId: "input.composition-end",
+        text: "再入力",
+      }),
+    ).toMatchObject({ ok: true, value: { snapshot: { cursor: 3, composition: null } } });
+    expect(editor.readText({ start: 0, end: 8 })).toMatchObject({ ok: true, value: "再入力draft" });
+    expect(input.dispatch({ kind: "command", commandId: "input.undo" })).toMatchObject({
+      ok: true,
+      value: { snapshot: { cursor: 0 } },
+    });
+  });
 });

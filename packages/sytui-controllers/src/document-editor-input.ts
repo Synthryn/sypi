@@ -40,6 +40,11 @@ export interface DocumentEditorInputSnapshot {
   readonly focused: boolean;
   readonly canUndo: boolean;
   readonly canRedo: boolean;
+  readonly composition: Readonly<{
+    readonly start: number;
+    readonly end: number;
+    readonly text: string;
+  }> | null;
 }
 
 export interface DocumentEditorInputDispatch {
@@ -77,6 +82,7 @@ export class DocumentEditorInputController {
   #focused = false;
   #undoStack: HistoryEntry[] = [];
   #redoStack: HistoryEntry[] = [];
+  #composition: { start: number; end: number; text: string } | null = null;
   #snapshot: DocumentEditorInputSnapshot;
   #listeners: Array<(snapshot: DocumentEditorInputSnapshot) => void> = [];
   #listenerFailure: DocumentError | null = null;
@@ -194,6 +200,23 @@ export class DocumentEditorInputController {
       next = this.commitInteraction();
     } else if (command.kind === "insert" || command.kind === "paste") {
       next = this.insert(command.text);
+    } else if (command.kind === "composition-start") {
+      this.#composition = { start: this.#anchor, end: this.#cursor, text: "" };
+      next = this.commitInteraction();
+    } else if (command.kind === "composition-update") {
+      if (this.#composition === null) {
+        this.#composition = { start: this.#anchor, end: this.#cursor, text: command.text };
+      } else {
+        this.#composition = { ...this.#composition, text: command.text };
+      }
+      next = this.commitInteraction();
+    } else if (command.kind === "composition-end") {
+      const text = command.text ?? this.#composition?.text ?? "";
+      this.#composition = null;
+      next = this.insert(text);
+    } else if (command.kind === "composition-cancel") {
+      this.#composition = null;
+      next = this.commitInteraction();
     } else if (command.kind === "undo") {
       next = this.undo();
     } else if (command.kind === "redo") {
@@ -550,6 +573,14 @@ export class DocumentEditorInputController {
       focused: this.#focused,
       canUndo: this.#undoStack.length > 0,
       canRedo: this.#redoStack.length > 0,
+      composition:
+        this.#composition === null
+          ? null
+          : Object.freeze({
+              start: Math.min(this.#composition.start, this.#composition.end),
+              end: Math.max(this.#composition.start, this.#composition.end),
+              text: this.#composition.text,
+            }),
     });
   }
 
@@ -559,6 +590,7 @@ export class DocumentEditorInputController {
     this.#cursor = Math.min(this.#cursor, length);
     this.#anchor = Math.min(this.#anchor, length);
     this.#redoStack = [];
+    this.#composition = null;
     this.#snapshot = this.makeSnapshot();
     this.notify();
   }
