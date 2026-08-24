@@ -141,7 +141,7 @@ export class QuestionQueueController extends ControllerBase<QuestionQueueSnapsho
     const maxHistory = boundedMaximum(options.maxHistory, MAX_QUESTION_HISTORY);
     const tokenFactory = options.instanceTokenFactory ?? defaultInstanceToken;
     const history = normalizeHistory(options.history ?? []).slice(-maxHistory);
-    const usedTokens = new Set(history.map((entry) => entry.instanceToken));
+    const usedTokens = new Set<string>(history.map((entry) => entry.instanceToken));
     if (usedTokens.size !== history.length) {
       throw new ControllerInputError("question instance tokens must be unique");
     }
