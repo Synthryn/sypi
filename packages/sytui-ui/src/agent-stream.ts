@@ -2,6 +2,8 @@ import {
   MAX_TRANSCRIPT_MATERIALIZED,
   type AgentStreamController,
   type AgentStreamEntry,
+  type StructuredToolPart,
+  type StructuredToolPartController,
 } from "@sytui/controllers";
 import type { UICommonProps, UIElement, UISemantics } from "@sytui/jsx";
 
@@ -11,10 +13,14 @@ import {
   Transcript,
   type TranscriptStatus,
 } from "./transcript.ts";
+import { StructuredToolParts } from "./structured-tool-parts.ts";
 
 export interface AgentStreamProps extends UICommonProps {
   readonly controller?: AgentStreamController;
   readonly entries?: readonly AgentStreamEntry[];
+  /** Optional structured projection for tool-call details; transcript remains the default. */
+  readonly partController?: StructuredToolPartController;
+  readonly parts?: readonly StructuredToolPart[];
   readonly label?: string;
   readonly maxMaterialized?: number;
   readonly followTail?: boolean;
@@ -33,6 +39,8 @@ export const AgentStream: CatalogueComponent<AgentStreamProps> = (
   const {
     controller,
     entries: suppliedEntries,
+    partController,
+    parts,
     label = "agent stream",
     maxMaterialized,
     followTail,
@@ -44,6 +52,18 @@ export const AgentStream: CatalogueComponent<AgentStreamProps> = (
     errorLabel,
     ...rest
   } = props;
+  if (partController !== undefined || parts !== undefined) {
+    return StructuredToolParts({
+      ...rest,
+      controller: partController,
+      parts,
+      entries: suppliedEntries,
+      label,
+      maxMaterialized,
+      offset,
+      followTail,
+    });
+  }
   const snapshot = controller?.snapshot;
   const sourceEntries = snapshot?.entries ?? suppliedEntries ?? [];
   const resolvedFollowTail = followTail ?? true;

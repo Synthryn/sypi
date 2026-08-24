@@ -208,6 +208,25 @@ export {
   type AgentStreamSnapshot,
 } from "./agent-stream.ts";
 export {
+  MAX_STRUCTURED_TOOL_PART_BYTES,
+  MAX_STRUCTURED_TOOL_PART_EXPANDED,
+  MAX_STRUCTURED_TOOL_PART_ID_LENGTH,
+  MAX_STRUCTURED_TOOL_PART_TEXT_LENGTH,
+  MAX_STRUCTURED_TOOL_PARTS,
+  StructuredToolPartController,
+  structuredToolPartActionId,
+  structuredToolPartActions,
+  structuredToolPartFromAgentStreamEntry,
+  structuredToolPartsFromAgentStream,
+  type StructuredToolPart,
+  type StructuredToolPartAction,
+  type StructuredToolPartActionKind,
+  type StructuredToolPartControllerOptions,
+  type StructuredToolPartPatch,
+  type StructuredToolPartSnapshot,
+  type StructuredToolPartStatus,
+} from "./structured-tool-parts.ts";
+export {
   MAX_QUESTION_ANSWERS,
   MAX_QUESTION_COUNT,
   MAX_QUESTION_HEADER_LENGTH,

@@ -5,6 +5,7 @@ const ui = await import("@sytui/ui");
 
 const WIDGET_EXPORTS = Object.freeze([
   "AgentStream",
+  "StructuredToolParts",
   "ApprovalQueue",
   "Box",
   "Breadcrumb",
@@ -53,6 +54,7 @@ const WIDGET_EXPORTS = Object.freeze([
 
 const CONTROLLER_EXPORTS = Object.freeze([
   "AgentStreamController",
+  "StructuredToolPartController",
   "ApprovalQueueController",
   "ComboboxController",
   "ContextMenuController",

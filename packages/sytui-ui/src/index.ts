@@ -129,6 +129,8 @@ export type { UIThemeGlyphName, UIThemeGlyphProps, UIThemeRecipeName } from "./t
 export { createActionBinding, createActionRegistry, UIActionRegistry } from "./actions.ts";
 export { AgentStream } from "./agent-stream.ts";
 export type { AgentStreamProps } from "./agent-stream.ts";
+export { StructuredToolParts } from "./structured-tool-parts.ts";
+export type { StructuredToolPartsProps } from "./structured-tool-parts.ts";
 export { ApprovalQueue } from "./approval-queue.ts";
 export type { ApprovalQueueProps } from "./approval-queue.ts";
 export { QuestionQueue } from "./question-queue.ts";
@@ -165,6 +167,7 @@ export type {
 } from "./controller-actions.ts";
 export {
   AgentStreamController,
+  StructuredToolPartController,
   ApprovalQueueController,
   questionActionForId,
   questionActionId,

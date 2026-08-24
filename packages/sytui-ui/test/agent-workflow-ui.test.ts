@@ -2,11 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   AgentStreamController,
   ApprovalQueueController,
+  StructuredToolPartController,
   type AgentStreamEntry,
 } from "@sytui/controllers";
 import type { UIElement } from "@sytui/jsx";
 
-import { AgentStream, ApprovalQueue } from "../src/index.ts";
+import { AgentStream, ApprovalQueue, StructuredToolParts } from "../src/index.ts";
 
 function textOf(element: UIElement): string {
   const own = element.props.text;
@@ -117,5 +118,52 @@ describe("agent workflow catalogue", () => {
 
     const error = AgentStream({ entries, status: "error", message: "stream disconnected" });
     expect(textOf(error)).toContain("stream disconnected");
+  });
+
+  it("projects structured tool parts through the AgentStream surface without changing its default", () => {
+    const controller = new StructuredToolPartController({
+      parts: [
+        {
+          id: "part-1",
+          messageId: "message-1",
+          callId: "call-1",
+          kind: "progress",
+          status: "running",
+          progress: 0.5,
+          detail: "checking files",
+        },
+        {
+          id: "part-2",
+          messageId: "message-1",
+          callId: "call-1",
+          kind: "error",
+          status: "failed",
+          error: "command failed",
+        },
+      ],
+    });
+    const view = AgentStream({ id: "stream", partController: controller, maxMaterialized: 2 });
+    expect(textOf(view)).toContain("progress: 50%");
+    expect(textOf(view)).toContain("error: command failed");
+    expect(JSON.stringify(view)).toContain("tool-part.retry");
+    expect(view.props.semantics).toMatchObject({ role: "log", value: "2 tool parts" });
+  });
+
+  it("lazily projects only the visible AgentStream entry window", () => {
+    let contentReads = 0;
+    const entries: AgentStreamEntry[] = Array.from({ length: 65_536 }, (_, index) => ({
+      id: `entry-${String(index)}`,
+      kind: "tool",
+      status: "completed",
+      get content() {
+        contentReads += 1;
+        return `result ${String(index)}`;
+      },
+    }));
+    const view = StructuredToolParts({ entries, maxMaterialized: 4 });
+    expect(view.children).toHaveLength(4);
+    expect(contentReads).toBeLessThanOrEqual(8);
+    expect(textOf(view)).toContain("result 65535");
+    expect(textOf(view)).not.toContain("result 0");
   });
 });
