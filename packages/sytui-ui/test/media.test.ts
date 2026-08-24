@@ -8,6 +8,7 @@ import {
   MediaInputError,
   createMediaCapabilityHandoff,
   createMediaSource,
+  type MediaLease,
 } from "../src/index.ts";
 import { childAt } from "./helpers.ts";
 
@@ -42,7 +43,7 @@ describe("media surfaces", () => {
     });
   });
 
-  it("uses a fixed neutral custom surface only after capability gating", () => {
+  it("keeps a capabilities-only surface readable without a host lease", () => {
     const media = Image({
       alt: "architecture diagram",
       source: SOURCE,
@@ -51,10 +52,107 @@ describe("media surfaces", () => {
     });
 
     expect(childAt(media, 0)).toMatchObject({
-      kind: "custom-surface",
-      props: { protocol: MEDIA_SURFACE_PROTOCOL, alt: "architecture diagram" },
+      kind: "text",
+      props: { text: "architecture diagram" },
     });
     expect(JSON.stringify(media)).not.toContain("\u001b");
+  });
+
+  it("renders a native surface only for a matching active host lease", () => {
+    const requests: string[] = [];
+    const handoff = createMediaCapabilityHandoff({
+      capabilities: { images: true },
+      acquire(request) {
+        requests.push(`${request.generation}:${request.protocol}`);
+        return { id: "media/matching", release() {} };
+      },
+    });
+    const lease = handoff.acquire(SOURCE, BOUNDS, "7");
+    const activeLease = requireLease(lease);
+
+    expect(requests).toEqual([`7:${MEDIA_SURFACE_PROTOCOL}`]);
+    expect(
+      childAt(
+        Media({
+          alt: "architecture diagram",
+          source: SOURCE,
+          bounds: BOUNDS,
+          generation: "7",
+          capabilities: handoff.capabilities,
+          lease: activeLease,
+        }),
+        0,
+      ),
+    ).toMatchObject({
+      kind: "custom-surface",
+      props: {
+        protocol: MEDIA_SURFACE_PROTOCOL,
+        alt: "architecture diagram",
+        id: "media/matching",
+      },
+    });
+  });
+
+  it("does not acquire a lease without a valid session generation", () => {
+    let acquisitions = 0;
+    const handoff = createMediaCapabilityHandoff({
+      capabilities: { images: true },
+      acquire() {
+        acquisitions += 1;
+        return { id: "media/missing-generation", release() {} };
+      },
+    });
+
+    expect(handoff.acquire(SOURCE, BOUNDS)).toBeNull();
+    expect(handoff.acquire(SOURCE, BOUNDS, "generation-1")).toBeNull();
+    expect(acquisitions).toBe(0);
+  });
+
+  it("falls back for inactive, reused, and mismatched leases", () => {
+    const handoff = createMediaCapabilityHandoff({
+      capabilities: { images: true },
+      acquire(request) {
+        return { id: `media/${request.generation}`, release() {} };
+      },
+    });
+    const lease = handoff.acquire(SOURCE, BOUNDS, "8");
+    const activeLease = requireLease(lease);
+
+    const render = (overrides: Partial<Parameters<typeof Media>[0]> = {}) =>
+      childAt(
+        Media({
+          alt: "architecture diagram",
+          source: SOURCE,
+          bounds: BOUNDS,
+          generation: "8",
+          capabilities: handoff.capabilities,
+          lease: activeLease,
+          ...overrides,
+        }),
+        0,
+      );
+
+    expect(render()).toMatchObject({ kind: "custom-surface" });
+    expect(render({ generation: "9" })).toMatchObject({ kind: "text" });
+    expect(render({ bounds: { columns: 10, rows: 6 } })).toMatchObject({ kind: "text" });
+    expect(render({ source: { mimeType: "image/png", data: "AAAA" } })).toMatchObject({
+      kind: "text",
+    });
+
+    activeLease.release();
+    expect(render()).toMatchObject({ kind: "text" });
+    expect(render()).toMatchObject({ kind: "text" });
+  });
+
+  it("rejects a host lease advertising another protocol", () => {
+    const handoff = createMediaCapabilityHandoff({
+      capabilities: { images: true },
+      acquire() {
+        return { id: "media/wrong-protocol", protocol: "other.media/1", release() {} };
+      },
+    });
+
+    expect(() => handoff.acquire(SOURCE, BOUNDS, "1")).toThrow(MediaInputError);
   });
 
   it("rejects malformed or oversized public payloads", () => {
@@ -96,16 +194,16 @@ describe("media surfaces", () => {
         };
       },
     });
-    const lease = handoff.acquire(SOURCE, BOUNDS);
+    const lease = handoff.acquire(SOURCE, BOUNDS, "1");
+    const activeLease = requireLease(lease);
 
-    expect(lease).not.toBeNull();
     expect(requests).toEqual(["12x6"]);
-    lease?.release();
-    lease?.release();
+    activeLease.release();
+    activeLease.release();
     expect(releases).toEqual(["media/one"]);
     handoff.dispose();
     expect(releases).toEqual(["media/one"]);
-    expect(handoff.acquire(SOURCE, BOUNDS)).toBeNull();
+    expect(handoff.acquire(SOURCE, BOUNDS, "1")).toBeNull();
   });
 
   it("disposes outstanding host leases and fails closed when disabled", () => {
@@ -122,3 +220,8 @@ describe("media surfaces", () => {
     handoff.dispose();
   });
 });
+
+function requireLease(lease: MediaLease | null): MediaLease {
+  if (lease === null) throw new Error("expected a host media lease");
+  return lease;
+}

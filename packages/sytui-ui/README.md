@@ -37,10 +37,15 @@ available.
 `Media` (also exported as `Image`) is a host-neutral, capability-gated image
 surface. Supply explicit terminal-cell `bounds`, an accessible `alt`, and a
 validated base64 `source`; without an explicit host image capability it renders
-the alt text inside the same bounded surface. `createMediaCapabilityHandoff`
-lets a host-owned decoder acquire release-once leases while keeping terminal
-protocol bytes outside the public UI package. `Media` accepts no protocol or
-ANSI input, and payloads are bounded before a decoder is called.
+the alt text inside the same bounded surface. Capabilities alone never activate
+a native surface: pass an active lease from `createMediaCapabilityHandoff`,
+along with its matching session `generation`. The handoff binds each lease to
+the validated source, cell bounds, generation, and `sytui.media/0.1` protocol;
+stale, reused, forged, or mismatched leases fall back to the alt text.
+`createMediaCapabilityHandoff` lets a host-owned decoder acquire release-once
+leases while keeping terminal protocol bytes outside the public UI package.
+`Media` accepts no protocol or ANSI input, and payloads are bounded before a
+decoder is called.
 
 The public primitives return immutable authoring values and need no framework
 or terminal handle:

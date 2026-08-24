@@ -359,6 +359,7 @@ export type {
   MediaDecodeLimits,
   MediaHostLease,
   MediaLease,
+  MediaLeaseBinding,
   MediaMimeType,
   MediaProps,
   MediaRequest,

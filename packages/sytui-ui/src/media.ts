@@ -50,6 +50,18 @@ export interface MediaDecodeLimits {
   readonly maxPixels: number;
 }
 
+/**
+ * The host-owned identity a media lease is valid for. A lease is never
+ * portable between source revisions, bounds, protocol revisions, or session
+ * generations.
+ */
+export interface MediaLeaseBinding {
+  readonly source: MediaSource;
+  readonly bounds: MediaBounds;
+  readonly generation: string;
+  readonly protocol: typeof MEDIA_SURFACE_PROTOCOL;
+}
+
 /** Capabilities are supplied by the owning host; absence is fail-closed. */
 export interface MediaCapabilities {
   readonly images: boolean;
@@ -62,11 +74,15 @@ export interface MediaRequest {
   readonly source: MediaSource;
   readonly bounds: MediaBounds;
   readonly limits: MediaDecodeLimits;
+  readonly generation: string;
+  readonly protocol: typeof MEDIA_SURFACE_PROTOCOL;
 }
 
 /** Opaque host lease; the host owns protocol encoding and decoder resources. */
 export interface MediaHostLease {
   readonly id: string;
+  /** Optional host echo used to reject a lease issued for another protocol. */
+  readonly protocol?: string;
   release(): void;
 }
 
@@ -74,6 +90,8 @@ export interface MediaHostLease {
 export interface MediaLease {
   readonly id: string;
   readonly active: boolean;
+  /** Present only on leases returned by the capability handoff. */
+  readonly binding?: MediaLeaseBinding;
   release(): void;
 }
 
@@ -90,7 +108,7 @@ export interface MediaCapabilityHandoffOptions {
  */
 export interface MediaCapabilityHandoff {
   readonly capabilities: MediaCapabilities;
-  acquire(source: MediaSource, bounds: MediaBounds): MediaLease | null;
+  acquire(source: MediaSource, bounds: MediaBounds, generation?: string): MediaLease | null;
   dispose(): void;
 }
 
@@ -101,6 +119,8 @@ export interface MediaProps extends UICommonProps {
   /** Bounds are mandatory in the type contract and checked again at runtime. */
   readonly bounds: MediaBounds;
   readonly capabilities?: MediaCapabilities;
+  /** Session generation used to validate the host-issued lease. */
+  readonly generation?: string;
   /** Optional host lease. Inactive leases always render the text fallback. */
   readonly lease?: MediaLease;
   readonly fallback?: string;
@@ -180,13 +200,43 @@ export function createMediaCapabilityHandoff(
   let disposed = false;
   return Object.freeze({
     capabilities,
-    acquire(source: MediaSource, bounds: MediaBounds): MediaLease | null {
+    acquire(source: MediaSource, bounds: MediaBounds, generation?: string): MediaLease | null {
       if (disposed || !capabilities.images) return null;
-      const request = createMediaRequest(source, bounds, capabilities);
+      if (!isValidGeneration(generation)) return null;
+      const request = createMediaRequest(source, bounds, generation, capabilities);
       const hostLease = options.acquire(request);
       if (hostLease === null) return null;
+      const invalidLease = new MediaInputError(
+        "invalid-media-lease",
+        "a host lease for the requested media protocol",
+        "malformed media host lease",
+        "return a lease with a bounded identifier and the requested protocol",
+      );
+      if (!isHostLeaseShape(hostLease)) throw invalidLease;
+      if (hostLease.protocol !== undefined && hostLease.protocol !== MEDIA_SURFACE_PROTOCOL) {
+        try {
+          hostLease.release();
+        } catch (cause: unknown) {
+          throw new Error("invalid media host lease cleanup failed", { cause });
+        }
+        throw invalidLease;
+      }
+      if (!isValidLeaseId(hostLease.id)) {
+        try {
+          hostLease.release();
+        } catch (cause: unknown) {
+          throw new Error("invalid media host lease cleanup failed", { cause });
+        }
+        throw invalidLease;
+      }
       let lease: MediaLeaseImpl | null = null;
-      lease = new MediaLeaseImpl(hostLease, () => {
+      const binding = Object.freeze({
+        source: request.source,
+        bounds: request.bounds,
+        generation: request.generation,
+        protocol: request.protocol,
+      });
+      lease = new MediaLeaseImpl(hostLease, binding, () => {
         if (lease !== null) active.delete(lease);
       });
       if (!isValidLeaseId(lease.id)) {
@@ -220,18 +270,33 @@ export function createMediaCapabilityHandoff(
 
 /** A capability-gated image surface with a readable text fallback. */
 export const Media = (props: MediaProps): UIElement => {
-  const { children, alt, source, bounds, capabilities, lease, fallback = alt, ...rest } = props;
+  const {
+    children,
+    alt,
+    source,
+    bounds,
+    capabilities,
+    generation: requestedGeneration,
+    lease,
+    fallback = alt,
+    ...rest
+  } = props;
   const safeAlt = boundedAlt(alt);
   const safeBounds = normalizedBounds(bounds);
   const validBounds = hasValidBounds(bounds);
-  const validSource = source === undefined ? false : isValidMediaSource(source);
+  const normalizedSource =
+    source !== undefined && isValidMediaSource(source) ? createMediaSource(source) : undefined;
+  const validSource = normalizedSource !== undefined;
+  const generation = isValidGeneration(requestedGeneration) ? requestedGeneration : undefined;
   const canRenderMedia =
     validBounds &&
     validSource &&
-    source !== undefined &&
-    withinCapabilities(source, capabilities) &&
+    normalizedSource !== undefined &&
+    withinCapabilities(normalizedSource, capabilities) &&
     capabilities?.images === true &&
-    (lease === undefined || lease.active);
+    generation !== undefined &&
+    lease !== undefined &&
+    isMatchingMediaLease(lease, normalizedSource, safeBounds, generation);
   const child = canRenderMedia
     ? NativeCustomSurface({
         ...(lease === undefined ? {} : { id: lease.id }),
@@ -264,12 +329,14 @@ export const Image = Media;
 
 class MediaLeaseImpl implements MediaLease {
   readonly id: string;
+  readonly binding: MediaLeaseBinding;
   #active = true;
   readonly #hostLease: MediaHostLease;
   readonly #onRelease: () => void;
 
-  constructor(hostLease: MediaHostLease, onRelease: () => void) {
+  constructor(hostLease: MediaHostLease, binding: MediaLeaseBinding, onRelease: () => void) {
     this.id = hostLease.id;
+    this.binding = binding;
     this.#hostLease = hostLease;
     this.#onRelease = onRelease;
   }
@@ -289,6 +356,7 @@ class MediaLeaseImpl implements MediaLease {
 function createMediaRequest(
   source: MediaSource,
   bounds: MediaBounds,
+  generation: string,
   capabilities: MediaCapabilities,
 ): MediaRequest {
   const normalizedSource = createMediaSource(source);
@@ -311,7 +379,9 @@ function createMediaRequest(
   }
   return Object.freeze({
     bounds: safeBounds,
+    generation,
     limits: Object.freeze({ maxPayloadBytes, maxPixels }),
+    protocol: MEDIA_SURFACE_PROTOCOL,
     source: normalizedSource,
   });
 }
@@ -394,6 +464,24 @@ function withinCapabilities(
   );
 }
 
+function isMatchingMediaLease(
+  lease: MediaLease,
+  source: MediaSource,
+  bounds: MediaBounds,
+  generation: string,
+): lease is MediaLeaseImpl {
+  if (!(lease instanceof MediaLeaseImpl) || !lease.active) return false;
+  const binding = lease.binding;
+  return (
+    binding.protocol === MEDIA_SURFACE_PROTOCOL &&
+    binding.generation === generation &&
+    binding.source.mimeType === source.mimeType &&
+    binding.source.data === source.data &&
+    binding.bounds.columns === bounds.columns &&
+    binding.bounds.rows === bounds.rows
+  );
+}
+
 function hasValidBounds(bounds: MediaBounds): boolean {
   const columns = bounds?.columns;
   const rows = bounds?.rows;
@@ -410,6 +498,18 @@ function hasValidBounds(bounds: MediaBounds): boolean {
 
 function isValidLeaseId(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9@][A-Za-z0-9@._:+/-]{0,127}$/u.test(value);
+}
+
+function isHostLeaseShape(value: unknown): value is MediaHostLease {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    typeof Reflect.get(value, "release") === "function"
+  );
+}
+
+function isValidGeneration(value: unknown): value is string {
+  return typeof value === "string" && /^(?:0|[1-9][0-9]{0,19})$/u.test(value);
 }
 
 function isCanonicalBase64(value: string): boolean {
