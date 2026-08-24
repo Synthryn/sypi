@@ -16,9 +16,13 @@ import { withRelationships } from "../component-helpers.ts";
 import { StatusBar } from "./status.ts";
 import {
   boundedColumns,
+  boundedRows,
+  coalesceShellViewport,
+  compactShell,
   boundedSidebarWidth,
   narrowDrawerWidth,
   responsiveMode,
+  resolveShellRowBudget,
   shellSemantics,
   suffixedId,
 } from "./shell-policy.ts";
@@ -26,9 +30,20 @@ import {
 export interface AppShellProps extends UICommonProps {
   /** Explicit width, or `auto` to let the renderer provide its live viewport. */
   readonly columns?: number | "auto";
+  /** Explicit height, or `auto` to use the renderer viewport rows. */
+  readonly rows?: number | "auto";
   readonly label?: string;
   readonly navbar?: UIChild;
   readonly navbarLabel?: string;
+  /** Optional one-row action strip for narrow terminals and soft keyboards. */
+  readonly softCommandBar?: UIChild;
+  readonly softCommandBarLabel?: string;
+  /** Alias for integrations that call the same strip a command bar. */
+  readonly commandBar?: UIChild;
+  readonly commandBarLabel?: string;
+  /** Optional one-row keyboard legend kept below the primary shell actions. */
+  readonly legend?: UIChild;
+  readonly legendLabel?: string;
   readonly sidebar?: UIChild;
   readonly sidebarLabel?: string;
   readonly sidebarWidth?: number;
@@ -48,22 +63,48 @@ export interface AppShellProps extends UICommonProps {
  */
 export const AppShell: CatalogueComponent<AppShellProps> = (props: AppShellProps): UIElement => {
   const columns = props.columns;
-  if (columns === undefined || columns === "auto") {
-    return createViewportElement(
-      ({ viewport }) => renderAppShell({ ...props, columns: viewport.columns }),
-      responsiveChildren(props),
-    );
+  const rows = props.rows;
+  if (columns === undefined || columns === "auto" || rows === "auto") {
+    let previousViewport: { readonly columns: number; readonly rows: number } | undefined;
+    let previousElement: UIElement | undefined;
+    return createViewportElement(({ viewport }) => {
+      const nextViewport = coalesceShellViewport(previousViewport, {
+        columns: columns === undefined || columns === "auto" ? viewport.columns : columns,
+        rows: rows === undefined || rows === "auto" ? viewport.rows : rows,
+      });
+      if (
+        previousElement !== undefined &&
+        previousViewport?.columns === nextViewport.columns &&
+        previousViewport.rows === nextViewport.rows
+      ) {
+        return previousElement;
+      }
+      previousViewport = nextViewport;
+      previousElement = renderAppShell({
+        ...props,
+        columns: nextViewport.columns,
+        rows: nextViewport.rows,
+      });
+      return previousElement;
+    }, responsiveChildren(props));
   }
-  return renderAppShell({ ...props, columns });
+  return renderAppShell({ ...props, columns, rows });
 };
 
 function renderAppShell(props: AppShellProps & { readonly columns: number }): UIElement {
   const {
     children,
     columns,
+    rows,
     label = "application",
     navbar,
     navbarLabel = "navigation",
+    softCommandBar,
+    softCommandBarLabel = "commands",
+    commandBar,
+    commandBarLabel,
+    legend,
+    legendLabel = "shortcuts",
     sidebar,
     sidebarLabel = "sidebar",
     sidebarWidth = 24,
@@ -79,46 +120,37 @@ function renderAppShell(props: AppShellProps & { readonly columns: number }): UI
     ...rest
   } = props;
   const safeColumns = boundedColumns(columns);
+  const safeRows = boundedRows(rows);
   const narrow = responsiveMode(safeColumns) === "narrow";
+  const compact = compactShell(safeColumns, safeRows);
+  const actionBar = softCommandBar ?? commandBar;
+  const actionBarLabel =
+    softCommandBar === undefined ? (commandBarLabel ?? "commands") : softCommandBarLabel;
   const safeSidebarWidth = Math.min(safeColumns, boundedSidebarWidth(sidebarWidth));
   const navigationWidth =
     narrow && sidebarNarrowMode === "drawer"
       ? narrowDrawerWidth(safeColumns, safeSidebarWidth)
       : safeSidebarWidth;
-  const navigation =
-    sidebar === undefined
-      ? undefined
-      : Sidebar({
-          id: suffixedId(id, "sidebar"),
-          label: sidebarLabel,
-          width: navigationWidth,
-          children: sidebar,
-        });
+  const navigation = createNavigation(sidebar, sidebarLabel, navigationWidth, id);
   const content = Panel({
     id: suffixedId(id, "content"),
     label: contentLabel,
     children,
     style: { layout: { width: { kind: "fraction", weight: 1 } } },
   });
-  const body =
-    navigation === undefined
-      ? content
-      : narrow && sidebarNarrowMode === "drawer"
-        ? narrowDrawerBody({
-            id,
-            navigation,
-            content,
-            label: sidebarLabel,
-            open: sidebarOpen,
-            toggleCommandId: sidebarToggleCommandId,
-            closeCommandId: sidebarCloseCommandId,
-          })
-        : Stack({
-            id: suffixedId(id, "body"),
-            direction: narrow ? "column" : "row",
-            children: [navigation, content],
-            style: { layout: { width: { kind: "percent", basisPoints: 10_000 } } },
-          });
+  const commandBarElement = createCommandBar(actionBar, actionBarLabel, id);
+  const legendElement = createLegend(legend, legendLabel, id);
+  const body = createShellBody({
+    id,
+    navigation,
+    content,
+    narrow,
+    sidebarNarrowMode,
+    sidebarLabel,
+    sidebarOpen,
+    sidebarToggleCommandId,
+    sidebarCloseCommandId,
+  });
   const chrome =
     navbar === undefined
       ? undefined
@@ -133,11 +165,17 @@ function renderAppShell(props: AppShellProps & { readonly columns: number }): UI
     statusBar === undefined
       ? undefined
       : StatusBar({ id: suffixedId(id, "status"), label: statusBarLabel, children: statusBar });
-  const navigationRelationship =
-    navigation === undefined || (narrow && sidebarNarrowMode === "drawer" && !sidebarOpen)
-      ? []
-      : [suffixedId(id, "sidebar")];
-  const rootChildren = [chrome, body, footer].filter(isElement);
+  const rootChildren = shellChildren(
+    compact,
+    actionBar === undefined,
+    commandBarElement,
+    chrome,
+    body,
+    legendElement,
+    footer,
+    safeRows,
+    actionBar !== undefined,
+  );
   return Stack({
     ...rest,
     id,
@@ -148,19 +186,177 @@ function renderAppShell(props: AppShellProps & { readonly columns: number }): UI
       ...shellSemantics(sourceSemantics, label),
       ...withRelationships(
         undefined,
-        [
-          ...(navbar === undefined ? [] : [suffixedId(id, "navbar")]),
-          ...navigationRelationship,
-          suffixedId(id, "content"),
-          ...(statusBar === undefined ? [] : [suffixedId(id, "status")]),
-        ].filter(isDefined),
+        shellRelationships(
+          id,
+          actionBar,
+          navbar,
+          navigation,
+          narrow,
+          sidebarNarrowMode,
+          sidebarOpen,
+          statusBar,
+          legend,
+        ),
       ),
     },
   });
 }
 
+function createNavigation(
+  sidebar: UIChild | undefined,
+  label: string,
+  width: number,
+  id: UIKey | undefined,
+): UIElement | undefined {
+  return sidebar === undefined
+    ? undefined
+    : Sidebar({ id: suffixedId(id, "sidebar"), label, width, children: sidebar });
+}
+
+function createCommandBar(
+  children: UIChild | undefined,
+  label: string,
+  id: UIKey | undefined,
+): UIElement | undefined {
+  if (children === undefined) return undefined;
+  return NativeView(
+    cleanProps({
+      id: suffixedId(id, "soft-command-bar"),
+      label,
+      children,
+      style: {
+        layout: {
+          direction: "row",
+          width: { kind: "percent", basisPoints: 10_000 },
+          height: { kind: "cells", value: 1 },
+          overflow: "scroll",
+        },
+        interaction: { focusable: false, disabled: false },
+      },
+      semantics: { role: "toolbar", name: label },
+    }),
+  );
+}
+
+function createLegend(
+  children: UIChild | undefined,
+  label: string,
+  id: UIKey | undefined,
+): UIElement | undefined {
+  if (children === undefined) return undefined;
+  return NativeView(
+    cleanProps({
+      id: suffixedId(id, "legend"),
+      label,
+      children,
+      style: {
+        layout: {
+          direction: "row",
+          width: { kind: "percent", basisPoints: 10_000 },
+          height: { kind: "cells", value: 1 },
+          overflow: "scroll",
+        },
+        interaction: { focusable: false, disabled: false },
+      },
+      semantics: { role: "status", name: label },
+    }),
+  );
+}
+
+function createShellBody(options: {
+  readonly id: UIKey | undefined;
+  readonly navigation: UIElement | undefined;
+  readonly content: UIElement;
+  readonly narrow: boolean;
+  readonly sidebarNarrowMode: "drawer" | "stack";
+  readonly sidebarLabel: string;
+  readonly sidebarOpen: boolean;
+  readonly sidebarToggleCommandId: string;
+  readonly sidebarCloseCommandId: string;
+}): UIElement {
+  if (options.navigation === undefined) return options.content;
+  if (options.narrow && options.sidebarNarrowMode === "drawer") {
+    return narrowDrawerBody({
+      id: options.id,
+      navigation: options.navigation,
+      content: options.content,
+      label: options.sidebarLabel,
+      open: options.sidebarOpen,
+      toggleCommandId: options.sidebarToggleCommandId,
+      closeCommandId: options.sidebarCloseCommandId,
+    });
+  }
+  return Stack({
+    id: suffixedId(options.id, "body"),
+    direction: options.narrow ? "column" : "row",
+    children: [options.navigation, options.content],
+    style: { layout: { width: { kind: "percent", basisPoints: 10_000 } } },
+  });
+}
+
+function shellChildren(
+  compact: boolean,
+  hasNoActionBar: boolean,
+  commandBar: UIElement | undefined,
+  navbar: UIElement | undefined,
+  body: UIElement,
+  legend: UIElement | undefined,
+  footer: UIElement | undefined,
+  rows: number,
+  hasActionBar: boolean,
+): readonly UIElement[] {
+  if (!compact) return [commandBar, navbar, body, legend, footer].filter(isElement);
+  const rowBudget = resolveShellRowBudget(rows, {
+    commandBar: hasActionBar,
+    navbar: navbar !== undefined,
+    legend: legend !== undefined,
+    status: footer !== undefined,
+  });
+  return [
+    ...(hasNoActionBar ? [navbar] : []),
+    hasActionBar && rowBudget.commandBar > 0 ? commandBar : undefined,
+    body,
+    hasActionBar ? navbar : undefined,
+    rowBudget.legend > 0 ? legend : undefined,
+    rowBudget.status > 0 ? footer : undefined,
+  ].filter(isElement);
+}
+
+function shellRelationships(
+  id: UIKey | undefined,
+  actionBar: UIChild | undefined,
+  navbar: UIChild | undefined,
+  navigation: UIElement | undefined,
+  narrow: boolean,
+  sidebarNarrowMode: "drawer" | "stack",
+  sidebarOpen: boolean,
+  statusBar: UIChild | undefined,
+  legend: UIChild | undefined,
+): readonly UIKey[] {
+  const navigationRelationship =
+    navigation === undefined || (narrow && sidebarNarrowMode === "drawer" && !sidebarOpen)
+      ? []
+      : [suffixedId(id, "sidebar")];
+  return [
+    ...(actionBar === undefined ? [] : [suffixedId(id, "soft-command-bar")]),
+    ...(navbar === undefined ? [] : [suffixedId(id, "navbar")]),
+    ...navigationRelationship,
+    suffixedId(id, "content"),
+    ...(legend === undefined ? [] : [suffixedId(id, "legend")]),
+    ...(statusBar === undefined ? [] : [suffixedId(id, "status")]),
+  ].filter(isDefined);
+}
+
 function responsiveChildren(props: AppShellProps): readonly UIChild[] {
-  return [props.children, props.navbar, props.sidebar, props.statusBar].filter(isChild);
+  return [
+    props.children,
+    props.navbar,
+    props.softCommandBar,
+    props.commandBar,
+    props.legend,
+    props.sidebar,
+    props.statusBar,
+  ].filter(isChild);
 }
 
 function isChild(value: UIChild | undefined): value is UIChild {

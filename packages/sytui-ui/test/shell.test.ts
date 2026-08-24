@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   List,
+  Button,
+  AppShell,
   Drawer,
   Navbar,
   Panel,
@@ -13,6 +15,13 @@ import {
   boundedColumns,
   createActionRegistry,
 } from "../src/index.ts";
+import {
+  boundedRows,
+  boundedShellViewport,
+  coalesceShellViewport,
+  compactShell,
+  resolveShellRowBudget,
+} from "../src/catalogue/shell-policy.ts";
 import { renderElement } from "@sytui/jsx";
 import { childAt, dispatchPair, nodeForRole, projectUi, requireRender } from "./helpers.ts";
 
@@ -39,6 +48,31 @@ describe("@sytui/ui responsive shell", () => {
     expect(boundedColumns(undefined)).toBe(80);
   });
 
+  it("bounds row-aware compact policy and coalesces repeated resize dimensions", () => {
+    expect(boundedRows(0)).toBe(1);
+    expect(boundedRows(Number.POSITIVE_INFINITY)).toBe(1);
+    expect(boundedRows(40_000)).toBe(32_768);
+    expect(boundedShellViewport(20, 2)).toEqual({ columns: 20, rows: 2 });
+    expect(compactShell(20, 2)).toBe(true);
+    expect(compactShell(40, 2)).toBe(false);
+    expect(compactShell(20, 7)).toBe(false);
+
+    const first = coalesceShellViewport(undefined, { columns: 20, rows: 2 });
+    expect(coalesceShellViewport(first, { columns: 20, rows: 2 })).toBe(first);
+    expect(coalesceShellViewport(first, { columns: 120, rows: 40 })).toEqual({
+      columns: 120,
+      rows: 40,
+    });
+    expect(resolveShellRowBudget(2, { commandBar: true, navbar: true, status: true })).toEqual({
+      viewport: 2,
+      commandBar: 1,
+      navbar: 0,
+      body: 1,
+      legend: 0,
+      status: 0,
+    });
+  });
+
   it("exports composable shell primitives with semantic roles", () => {
     const shell = Stack({
       children: [
@@ -53,6 +87,59 @@ describe("@sytui/ui responsive shell", () => {
     expect(shell.children[0]?.props).toMatchObject({ semantics: { role: "application" } });
     expect(shell.children[1]?.props).toMatchObject({ semantics: { role: "list" } });
     expect(shell.children[2]?.props).toMatchObject({ semantics: { role: "region" } });
+  });
+
+  it("keeps a soft command bar reachable before the body at a short narrow height", () => {
+    const shell = AppShell({
+      id: "compact-app",
+      columns: 20,
+      rows: 2,
+      softCommandBar: [
+        Button({ label: "run", commandId: "task.run", children: Text({ text: "run" }) }),
+        Button({ label: "stop", commandId: "task.stop", children: Text({ text: "stop" }) }),
+      ],
+      sidebar: Text({ text: "files" }),
+      children: Button({
+        label: "open",
+        commandId: "content.open",
+        children: Text({ text: "open" }),
+      }),
+    });
+    const rendered = requireRender(
+      renderElement(shell, {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        viewport: { columns: 20, rows: 2 },
+      }),
+    );
+    const toolbar = required(
+      rendered.scene.nodes.find((node) => node.semantics?.role === "toolbar"),
+      "missing soft command bar",
+    );
+    const run = required(
+      rendered.scene.nodes.find((node) => node.semantics?.name === "run"),
+      "missing run command",
+    );
+    const toggle = required(
+      rendered.scene.nodes.find((node) => node.semantics?.name === "open sidebar"),
+      "missing sidebar toggle",
+    );
+    expect(
+      rendered.result.layout.placements.find((candidate) => candidate.id === toolbar.id)?.visible,
+    ).toBe(true);
+    expect(
+      rendered.result.layout.placements.find((candidate) => candidate.id === run.id)?.visible,
+    ).toBe(true);
+    expect(
+      rendered.result.layout.placements.find((candidate) => candidate.id === toggle.id)?.visible,
+    ).toBe(true);
+    const runBinding = required(
+      run.bindings.find((binding) => binding.commandId === "task.run"),
+      "missing run binding",
+    );
+    expect(runBinding.keyboardRoutes).toEqual([{ keys: ["Enter"] }, { keys: [" "] }]);
+    expect(runBinding.pointerRoutes).toEqual([{ gesture: "activate", button: "primary" }]);
   });
 
   it("applies one narrow policy to stack and drawer shell layouts", async () => {
