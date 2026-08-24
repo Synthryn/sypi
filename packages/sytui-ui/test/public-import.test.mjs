@@ -79,6 +79,7 @@ const CONTROLLER_EXPORTS = Object.freeze([
   "copyDocumentInputToClipboard",
   "copyTextInputToClipboard",
   "createClipboardCapability",
+  "createSynchronousClipboardAdapter",
   "cutDocumentInputToClipboard",
   "cutTextInputToClipboard",
   "pasteDocumentInputFromClipboard",
@@ -98,6 +99,8 @@ test("compiled ui entrypoint exposes operational widgets and controllers", () =>
   assert.equal(ui.MAX_TREE_DEPTH, 64);
   assert.equal(ui.DEFAULT_CLIPBOARD_MAX_BYTES, 1_048_576);
   assert.equal(ui.MAX_CLIPBOARD_BYTES, 4_194_304);
+  assert.equal(ui.DEFAULT_CLIPBOARD_TIMEOUT_MS, 5_000);
+  assert.equal(ui.MAX_CLIPBOARD_TIMEOUT_MS, 30_000);
 });
 
 test("compiled ui entrypoint does not expose implementation helpers", () => {

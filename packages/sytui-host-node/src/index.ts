@@ -101,6 +101,31 @@ export type {
   CapabilityRecognition,
   CapabilityState,
 } from "./capability.ts";
+export {
+  createNativeClipboardProvider,
+  createOsc52ClipboardProvider,
+  createRouteScopedClipboardProvider,
+  DEFAULT_OSC52_MAX_BYTES,
+  encodeOsc52ClipboardQuery,
+  encodeOsc52ClipboardWrite,
+  MAX_OSC52_MAX_BYTES,
+  RouteClipboardError,
+} from "./clipboard.ts";
+export type {
+  NativeClipboardProvider,
+  Osc52ClipboardTransport,
+  RouteClipboardErrorCode,
+  RouteClipboardIdentity,
+  RouteClipboardOperation,
+  RouteClipboardOperationContext,
+  RouteClipboardPrivacy,
+  RouteClipboardProviderKind,
+  RouteClipboardReader,
+  RouteClipboardWriter,
+  RouteScopedClipboardPolicy,
+  RouteScopedClipboardProvider,
+  RouteScopedClipboardProviderOptions,
+} from "./clipboard.ts";
 export { ProbeBroker, ProbeBrokerError } from "./probe.ts";
 export type {
   ActiveProbeSnapshot,

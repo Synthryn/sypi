@@ -54,6 +54,15 @@ one feed call; malformed or unnegotiated input fails closed. The adapter owns
 no OS accessibility API and is not evidence of screen-reader or platform
 support.
 
+`createRouteScopedClipboardProvider` supplies an injected native clipboard
+provider or an explicitly enabled OSC 52 transport. Route ID and generation
+must match on every operation; stale operations fail closed. OSC 52 encoding is
+pure and bounded, uses direct BEL-terminated sequences for mobile/Termux
+routes, and wraps tmux routes with the tmux passthrough envelope. OSC 52 read
+and write policy is disabled by default, requires a user gesture for writes,
+and denies private payloads unless the host explicitly allows them. This
+module does not spawn a process or write terminal output itself.
+
 This package is a supported low-level host for controlled SyTUI consumers, not
 a public stability promise. Read the [support and handoff
 matrix](../sytui/STABILITY.md) for the Node baseline, route behavior, lifecycle

@@ -4,12 +4,25 @@ export const DEFAULT_CLIPBOARD_MAX_BYTES = 1_048_576;
 /** Hard upper bound for one text clipboard operation. */
 export const MAX_CLIPBOARD_BYTES = 4_194_304;
 
+/** Default deadline for one injected clipboard operation. */
+export const DEFAULT_CLIPBOARD_TIMEOUT_MS = 5_000;
+
+/** Hard deadline ceiling for one injected clipboard operation. */
+export const MAX_CLIPBOARD_TIMEOUT_MS = 30_000;
+
+const UINT64_MAX = 18_446_744_073_709_551_615n;
+const ROUTE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:+/-]{0,127}$/u;
+
 export type ClipboardErrorCode =
   | "clipboard-unavailable"
   | "clipboard-invalid-input"
   | "clipboard-limit-exceeded"
   | "clipboard-adapter-failed"
-  | "clipboard-rejected";
+  | "clipboard-rejected"
+  | "clipboard-permission-denied"
+  | "clipboard-cancelled"
+  | "clipboard-timeout"
+  | "clipboard-route-stale";
 
 export interface ClipboardError {
   readonly code: ClipboardErrorCode;
@@ -24,9 +37,55 @@ export type ClipboardResult<Value> =
   | Readonly<{ readonly ok: true; readonly value: Value }>
   | Readonly<{ readonly ok: false; readonly error: ClipboardError }>;
 
-export type ClipboardTextReader = () => string | PromiseLike<string>;
+export type ClipboardPermission = "allow" | "deny";
+export type ClipboardPrivacy = "public" | "private";
 
-export type ClipboardTextWriter = (text: string) => boolean | void | PromiseLike<boolean | void>;
+/** Route identity carried into host adapters so stale terminal owners fail closed. */
+export interface ClipboardRoute {
+  readonly routeId: string;
+  readonly routeGeneration: string;
+}
+
+export interface ClipboardOperationContext {
+  readonly operation: "read-text" | "write-text";
+  readonly signal: AbortSignal;
+  readonly route: ClipboardRoute | null;
+  readonly privacy: ClipboardPrivacy;
+  readonly userGesture: boolean;
+}
+
+export interface ClipboardOperationOptions {
+  /** Cancels the host operation and prevents a late result from being applied. */
+  readonly signal?: AbortSignal;
+  /** Per-operation deadline. The capability always clamps this to its hard ceiling. */
+  readonly timeoutMs?: number;
+  /** Route identity expected by a route-scoped host adapter. */
+  readonly route?: ClipboardRoute;
+  /** Whether the payload may leave the local terminal route. */
+  readonly privacy?: ClipboardPrivacy;
+  /** Set only for a user-initiated copy/cut/paste gesture. */
+  readonly userGesture?: boolean;
+}
+
+export interface ClipboardPrivacyPolicy {
+  /** Permission for reading the host clipboard. Defaults to `allow`. */
+  readonly read?: ClipboardPermission;
+  /** Permission for writing the host clipboard. Defaults to `allow`. */
+  readonly write?: ClipboardPermission;
+  /** Default classification for operations without an explicit privacy option. */
+  readonly privacy?: ClipboardPrivacy;
+  /** Require callers to prove a direct user gesture before any operation. */
+  readonly requireUserGesture?: boolean;
+}
+
+export type ClipboardTextReader = (
+  context: ClipboardOperationContext,
+) => string | PromiseLike<string>;
+
+export type ClipboardTextWriter = (
+  text: string,
+  context: ClipboardOperationContext,
+) => boolean | void | PromiseLike<boolean | void>;
 
 export interface ClipboardTextAdapter {
   /** Read text from the host-owned clipboard. */
@@ -41,6 +100,14 @@ export interface ClipboardTextAdapter {
 export interface ClipboardCapabilityOptions extends ClipboardTextAdapter {
   /** Maximum sanitized UTF-8 bytes accepted by either operation. */
   readonly maxBytes?: number;
+  /** Default privacy and permission policy. No ambient permission is inferred. */
+  readonly policy?: ClipboardPrivacyPolicy;
+  /** Default deadline for asynchronous host operations. */
+  readonly timeoutMs?: number;
+  /** Default route identity passed to route-scoped adapters. */
+  readonly route?: ClipboardRoute;
+  /** Explicit adapter escape hatch for legacy synchronous callbacks. */
+  readonly adapter?: ClipboardTextAdapter;
 }
 
 export interface ClipboardTextSanitization {
@@ -61,6 +128,23 @@ export interface ClipboardWriteReceipt {
   readonly removedControls: number;
 }
 
+/** Explicitly adapts legacy synchronous clipboard callbacks to the async boundary. */
+export interface SynchronousClipboardAdapter {
+  readonly readText?: () => string;
+  readonly writeText?: (text: string) => boolean | void;
+}
+
+export function createSynchronousClipboardAdapter(
+  adapter: SynchronousClipboardAdapter,
+): ClipboardTextAdapter {
+  return Object.freeze({
+    ...(adapter.readText === undefined ? {} : { readText: () => adapter.readText?.() ?? "" }),
+    ...(adapter.writeText === undefined
+      ? {}
+      : { writeText: (text: string) => adapter.writeText?.(text) }),
+  });
+}
+
 /**
  * Framework-neutral text clipboard boundary.
  *
@@ -72,39 +156,76 @@ export class ClipboardCapability {
   readonly #reader: ClipboardTextReader | undefined;
   readonly #writer: ClipboardTextWriter | undefined;
   readonly #maxBytes: number;
+  readonly #policy: Required<ClipboardPrivacyPolicy>;
+  readonly #timeoutMs: number;
+  readonly #route: ClipboardRoute | null;
 
   constructor(options: ClipboardCapabilityOptions = {}) {
     const maxBytes = options.maxBytes ?? DEFAULT_CLIPBOARD_MAX_BYTES;
     if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > MAX_CLIPBOARD_BYTES) {
       throw new TypeError(`maxBytes must be between 1 and ${MAX_CLIPBOARD_BYTES}`);
     }
-    this.#reader = options.readText ?? options.read;
-    this.#writer = options.writeText ?? options.write;
+    const adapter = options.adapter;
+    if (adapter !== undefined && (options.readText !== undefined || options.read !== undefined)) {
+      throw new TypeError("adapter cannot be combined with readText or read");
+    }
+    if (adapter !== undefined && (options.writeText !== undefined || options.write !== undefined)) {
+      throw new TypeError("adapter cannot be combined with writeText or write");
+    }
+    this.#reader = adapter?.readText ?? adapter?.read ?? options.readText ?? options.read;
+    this.#writer = adapter?.writeText ?? adapter?.write ?? options.writeText ?? options.write;
     this.#maxBytes = maxBytes;
+    this.#policy = normalizePolicy(options.policy);
+    this.#timeoutMs = validateTimeout(options.timeoutMs ?? DEFAULT_CLIPBOARD_TIMEOUT_MS);
+    this.#route = normalizeRoute(options.route);
   }
 
   get maxBytes(): number {
     return this.#maxBytes;
   }
 
-  readText(): Promise<ClipboardResult<ClipboardReadReceipt>> {
-    return this.#readText();
+  get timeoutMs(): number {
+    return this.#timeoutMs;
   }
 
-  read(): Promise<ClipboardResult<ClipboardReadReceipt>> {
-    return this.#readText();
+  get policy(): ClipboardPrivacyPolicy {
+    return this.#policy;
   }
 
-  writeText(text: string): Promise<ClipboardResult<ClipboardWriteReceipt>> {
-    return this.#writeText(text);
+  get route(): ClipboardRoute | null {
+    return this.#route;
   }
 
-  write(text: string): Promise<ClipboardResult<ClipboardWriteReceipt>> {
-    return this.#writeText(text);
+  readText(
+    options: ClipboardOperationOptions = {},
+  ): Promise<ClipboardResult<ClipboardReadReceipt>> {
+    return this.#readText(options);
   }
 
-  async #readText(): Promise<ClipboardResult<ClipboardReadReceipt>> {
+  read(options: ClipboardOperationOptions = {}): Promise<ClipboardResult<ClipboardReadReceipt>> {
+    return this.#readText(options);
+  }
+
+  writeText(
+    text: string,
+    options: ClipboardOperationOptions = {},
+  ): Promise<ClipboardResult<ClipboardWriteReceipt>> {
+    return this.#writeText(text, options);
+  }
+
+  write(
+    text: string,
+    options: ClipboardOperationOptions = {},
+  ): Promise<ClipboardResult<ClipboardWriteReceipt>> {
+    return this.#writeText(text, options);
+  }
+
+  async #readText(
+    options: ClipboardOperationOptions,
+  ): Promise<ClipboardResult<ClipboardReadReceipt>> {
     const operation = "clipboard.read-text" as const;
+    const permission = this.#permission("read-text", options);
+    if (!permission.ok) return permission;
     if (this.#reader === undefined) {
       return clipboardFailure(
         "clipboard-unavailable",
@@ -114,12 +235,19 @@ export class ClipboardCapability {
         "provide a host clipboard reader before requesting paste",
       );
     }
-    let value: unknown;
-    try {
-      value = await this.#reader();
-    } catch (cause: unknown) {
-      return adapterFailure(operation, cause, "read clipboard text");
+    const reader = this.#reader;
+    if (reader === undefined) {
+      return clipboardFailure(
+        "clipboard-unavailable",
+        operation,
+        ["a configured clipboard reader"],
+        ["unconfigured"],
+        "provide a host clipboard reader before requesting paste",
+      );
     }
+    const valueResult = await this.#invoke("read-text", options, (context) => reader(context));
+    if (!valueResult.ok) return valueResult;
+    const value = valueResult.value;
     if (typeof value !== "string") {
       return clipboardFailure(
         "clipboard-adapter-failed",
@@ -140,8 +268,13 @@ export class ClipboardCapability {
     );
   }
 
-  async #writeText(text: string): Promise<ClipboardResult<ClipboardWriteReceipt>> {
+  async #writeText(
+    text: string,
+    options: ClipboardOperationOptions,
+  ): Promise<ClipboardResult<ClipboardWriteReceipt>> {
     const operation = "clipboard.write-text" as const;
+    const permission = this.#permission("write-text", options);
+    if (!permission.ok) return permission;
     if (this.#writer === undefined) {
       return clipboardFailure(
         "clipboard-unavailable",
@@ -162,12 +295,21 @@ export class ClipboardCapability {
     }
     const sanitized = sanitize(text, this.#maxBytes, operation);
     if (!sanitized.ok) return sanitized;
-    let accepted: unknown;
-    try {
-      accepted = await this.#writer(sanitized.value.text);
-    } catch (cause: unknown) {
-      return adapterFailure(operation, cause, "write clipboard text");
+    const writer = this.#writer;
+    if (writer === undefined) {
+      return clipboardFailure(
+        "clipboard-unavailable",
+        operation,
+        ["a configured clipboard writer"],
+        ["unconfigured"],
+        "provide a host clipboard writer before requesting copy",
+      );
     }
+    const acceptedResult = await this.#invoke("write-text", options, (context) =>
+      writer(sanitized.value.text, context),
+    );
+    if (!acceptedResult.ok) return acceptedResult;
+    const accepted = acceptedResult.value;
     if (accepted !== undefined && typeof accepted !== "boolean") {
       return clipboardFailure(
         "clipboard-adapter-failed",
@@ -195,12 +337,247 @@ export class ClipboardCapability {
       }),
     );
   }
+
+  #permission(
+    operation: ClipboardOperationContext["operation"],
+    options: ClipboardOperationOptions,
+  ): ClipboardResult<undefined> {
+    const permission = operation === "read-text" ? this.#policy.read : this.#policy.write;
+    const operationName =
+      operation === "read-text" ? "clipboard.read-text" : "clipboard.write-text";
+    if (permission === "deny") {
+      return clipboardFailure(
+        "clipboard-permission-denied",
+        operationName,
+        ["an operation allowed by the clipboard policy"],
+        ["permission denied"],
+        `enable clipboard ${operation === "read-text" ? "read" : "write"} permission before retrying`,
+      );
+    }
+    if (this.#policy.requireUserGesture && options.userGesture !== true) {
+      return clipboardFailure(
+        "clipboard-permission-denied",
+        operationName,
+        ["a direct user gesture"],
+        ["missing user gesture"],
+        "retry from a direct user-initiated clipboard action",
+      );
+    }
+    return success(undefined);
+  }
+
+  async #invoke<Value>(
+    operation: ClipboardOperationContext["operation"],
+    options: ClipboardOperationOptions,
+    invoke: (context: ClipboardOperationContext) => Value | PromiseLike<Value>,
+  ): Promise<ClipboardResult<Awaited<Value>>> {
+    const operationName =
+      operation === "read-text" ? "clipboard.read-text" : "clipboard.write-text";
+    const route = options.route === undefined ? this.#route : normalizeRoute(options.route);
+    if (options.route !== undefined && route === null) {
+      return clipboardFailure(
+        "clipboard-route-stale",
+        operationName,
+        ["a valid current clipboard route"],
+        ["invalid route identity"],
+        "retry with the current route ID and generation",
+      );
+    }
+    const timeoutMs = options.timeoutMs ?? this.#timeoutMs;
+    let deadline: number;
+    try {
+      deadline = validateTimeout(timeoutMs);
+    } catch {
+      return clipboardFailure(
+        "clipboard-invalid-input",
+        operationName,
+        [`a timeout from 0 through ${MAX_CLIPBOARD_TIMEOUT_MS} milliseconds`],
+        ["invalid timeout"],
+        "retry with a bounded clipboard timeout",
+      );
+    }
+    const signal = options.signal;
+    if (signal?.aborted === true) {
+      return clipboardFailure(
+        "clipboard-cancelled",
+        operationName,
+        ["an active clipboard operation"],
+        ["caller cancelled"],
+        "retry the clipboard operation after cancellation has settled",
+      );
+    }
+    const controller = new AbortController();
+    const state: ClipboardOperationState = { settled: false };
+    const cancellation = createCancellation<Awaited<Value>>(
+      signal,
+      deadline,
+      operationName,
+      controller,
+      state,
+    );
+    const context: ClipboardOperationContext = Object.freeze({
+      operation,
+      signal: controller.signal,
+      route,
+      privacy: options.privacy ?? this.#policy.privacy,
+      userGesture: options.userGesture === true,
+    });
+    let operationResult: Promise<ClipboardResult<Awaited<Value>> | null>;
+    try {
+      operationResult = Promise.resolve(invoke(context)).then(
+        (value) => {
+          if (state.settled) return null;
+          state.settled = true;
+          return success<Awaited<Value>>(value);
+        },
+        (cause: unknown) => {
+          if (state.settled) return null;
+          state.settled = true;
+          return adapterFailure<Awaited<Value>>(
+            operationName,
+            cause,
+            operation === "read-text" ? "read clipboard text" : "write clipboard text",
+          );
+        },
+      );
+    } catch (cause: unknown) {
+      operationResult = Promise.resolve(
+        adapterFailure<Awaited<Value>>(
+          operationName,
+          cause,
+          operation === "read-text" ? "read clipboard text" : "write clipboard text",
+        ),
+      );
+    }
+    try {
+      const result = await Promise.race([operationResult, cancellation.promise]);
+      if (result === null) {
+        return clipboardFailure<Awaited<Value>>(
+          "clipboard-cancelled",
+          operationName,
+          ["an active clipboard operation"],
+          ["operation superseded"],
+          "retry the clipboard operation after cancellation has settled",
+        );
+      }
+      return result;
+    } finally {
+      cancellation.cleanup();
+    }
+  }
+}
+
+interface ClipboardOperationState {
+  settled: boolean;
+}
+
+interface ClipboardCancellation<Value> {
+  readonly promise: Promise<ClipboardResult<Value>>;
+  cleanup(): void;
+}
+
+function createCancellation<Value>(
+  signal: AbortSignal | undefined,
+  timeoutMs: number,
+  operation: ClipboardError["operation"],
+  controller: AbortController,
+  state: ClipboardOperationState,
+): ClipboardCancellation<Value> {
+  let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+  let removeAbortListener: (() => void) | undefined;
+  const promise = new Promise<ClipboardResult<Value>>((resolve) => {
+    const cancel = (): void => {
+      if (state.settled) return;
+      state.settled = true;
+      controller.abort();
+      resolve(
+        clipboardFailure(
+          "clipboard-cancelled",
+          operation,
+          ["an active clipboard operation"],
+          ["caller cancelled"],
+          "retry the clipboard operation after cancellation has settled",
+        ),
+      );
+    };
+    if (signal !== undefined) {
+      signal.addEventListener("abort", cancel, { once: true });
+      removeAbortListener = () => signal.removeEventListener("abort", cancel);
+    }
+    timeoutHandle = setTimeout(() => {
+      if (state.settled) return;
+      state.settled = true;
+      controller.abort();
+      resolve(
+        clipboardFailure(
+          "clipboard-timeout",
+          operation,
+          [`completion within ${timeoutMs} milliseconds`],
+          ["deadline elapsed"],
+          "retry with an available clipboard provider or a larger bounded timeout",
+        ),
+      );
+    }, timeoutMs);
+  });
+  return {
+    promise,
+    cleanup: () => {
+      if (timeoutHandle !== undefined) clearTimeout(timeoutHandle);
+      removeAbortListener?.();
+    },
+  };
 }
 
 export function createClipboardCapability(
   options: ClipboardCapabilityOptions = {},
 ): ClipboardCapability {
   return new ClipboardCapability(options);
+}
+
+function normalizePolicy(
+  policy: ClipboardPrivacyPolicy | undefined,
+): Required<ClipboardPrivacyPolicy> {
+  const read = policy?.read ?? "allow";
+  const write = policy?.write ?? "allow";
+  const privacy = policy?.privacy ?? "public";
+  const requireUserGesture = policy?.requireUserGesture ?? false;
+  if (read !== "allow" && read !== "deny") throw new TypeError("policy.read must be allow or deny");
+  if (write !== "allow" && write !== "deny") {
+    throw new TypeError("policy.write must be allow or deny");
+  }
+  if (privacy !== "public" && privacy !== "private") {
+    throw new TypeError("policy.privacy must be public or private");
+  }
+  if (typeof requireUserGesture !== "boolean") {
+    throw new TypeError("policy.requireUserGesture must be boolean");
+  }
+  return Object.freeze({ read, write, privacy, requireUserGesture });
+}
+
+function validateTimeout(timeoutMs: number): number {
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 0 || timeoutMs > MAX_CLIPBOARD_TIMEOUT_MS) {
+    throw new TypeError(`timeoutMs must be between 0 and ${MAX_CLIPBOARD_TIMEOUT_MS}`);
+  }
+  return timeoutMs;
+}
+
+function normalizeRoute(route: ClipboardRoute | undefined): ClipboardRoute | null {
+  if (route === undefined) return null;
+  if (
+    typeof route.routeId !== "string" ||
+    !ROUTE_ID_PATTERN.test(route.routeId) ||
+    typeof route.routeGeneration !== "string" ||
+    !/^(?:0|[1-9][0-9]*)$/u.test(route.routeGeneration) ||
+    route.routeGeneration.length > 20
+  ) {
+    return null;
+  }
+  try {
+    if (BigInt(route.routeGeneration) > UINT64_MAX) return null;
+  } catch {
+    return null;
+  }
+  return Object.freeze({ routeId: route.routeId, routeGeneration: route.routeGeneration });
 }
 
 function sanitize(

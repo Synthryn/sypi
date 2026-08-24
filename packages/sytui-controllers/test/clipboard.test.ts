@@ -112,6 +112,64 @@ describe("ClipboardCapability", () => {
       error: { code: "clipboard-rejected" },
     });
   });
+
+  it("enforces explicit permission and user-gesture policy before invoking a provider", async () => {
+    let reads = 0;
+    const clipboard = new ClipboardCapability({
+      readText: () => {
+        reads += 1;
+        return "secret";
+      },
+      policy: { read: "deny", requireUserGesture: true },
+    });
+    await expect(clipboard.readText({ userGesture: true })).resolves.toMatchObject({
+      ok: false,
+      error: { code: "clipboard-permission-denied" },
+    });
+    expect(reads).toBe(0);
+
+    const gestureClipboard = new ClipboardCapability({
+      readText: () => "secret",
+      policy: { requireUserGesture: true },
+    });
+    await expect(gestureClipboard.readText()).resolves.toMatchObject({
+      ok: false,
+      error: { code: "clipboard-permission-denied" },
+    });
+    await expect(gestureClipboard.readText({ userGesture: true })).resolves.toMatchObject({
+      ok: true,
+      value: { text: "secret" },
+    });
+  });
+
+  it("cancels a pending provider and forwards the abort signal", async () => {
+    let providerSignal: AbortSignal | undefined;
+    const clipboard = new ClipboardCapability({
+      readText: (context) => {
+        providerSignal = context.signal;
+        return new Promise<string>(() => undefined);
+      },
+    });
+    const abort = new AbortController();
+    const pending = clipboard.readText({ signal: abort.signal, timeoutMs: 1_000 });
+    abort.abort();
+    await expect(pending).resolves.toMatchObject({
+      ok: false,
+      error: { code: "clipboard-cancelled" },
+    });
+    expect(providerSignal?.aborted).toBe(true);
+  });
+
+  it("times out a pending provider without letting a late result enter editor state", async () => {
+    const clipboard = new ClipboardCapability({
+      readText: () => new Promise<string>(() => undefined),
+      timeoutMs: 1,
+    });
+    await expect(clipboard.readText()).resolves.toMatchObject({
+      ok: false,
+      error: { code: "clipboard-timeout" },
+    });
+  });
 });
 
 describe("editor clipboard integration", () => {
@@ -162,6 +220,26 @@ describe("editor clipboard integration", () => {
       error: { operation: "input.paste-clipboard" },
     });
     expect(input.snapshot.value).toBe("new draft");
+  });
+
+  it("preserves a text selection when an asynchronous cut races an editor change", async () => {
+    let resolveWrite: ((accepted: boolean) => void) | undefined;
+    const clipboard = new ClipboardCapability({
+      writeText: () =>
+        new Promise<boolean>((resolve) => {
+          resolveWrite = resolve;
+        }),
+    });
+    const input = new TextInputController({ value: "keep selected" });
+    expect(input.setSelection(0, 4)).toMatchObject({ ok: true });
+    const pending = cutTextInputToClipboard(input, clipboard);
+    expect(input.setValue("changed")).toMatchObject({ ok: true });
+    resolveWrite?.(true);
+    await expect(pending).resolves.toMatchObject({
+      ok: false,
+      error: { operation: "input.cut-clipboard" },
+    });
+    expect(input.snapshot.value).toBe("changed");
   });
 
   it("supports bounded clipboard operations for virtual document input", async () => {

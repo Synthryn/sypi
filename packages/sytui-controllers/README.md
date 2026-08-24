@@ -22,11 +22,14 @@ keep `maxLength` appropriate for their editor surface.
 ## Clipboard integration
 
 Clipboard access is injected; controllers never spawn a process or inspect a
-terminal handle. `ClipboardCapability` accepts synchronous or asynchronous
-text callbacks, caps every operation at one MiB by default (four MiB hard
-maximum), preserves tabs and line breaks, and removes NUL/C0/C1/DEL controls.
-Failures are redacted, deterministic receipts rather than thrown adapter
-errors:
+terminal handle. `ClipboardCapability` accepts explicit synchronous adapters
+through `createSynchronousClipboardAdapter` or asynchronous callbacks, caps
+every operation at one MiB by default (four MiB hard maximum), preserves tabs
+and line breaks, and removes NUL/C0/C1/DEL controls. Every operation carries
+an `AbortSignal`, bounded deadline, route identity, privacy classification, and
+user-gesture marker to the host callback. Permission is opt-in per capability
+policy; denied, cancelled, timed-out, stale, and rejected operations produce
+redacted deterministic receipts rather than thrown adapter errors:
 
 ```ts
 import {
@@ -38,8 +41,10 @@ import {
 } from "@sytui/controllers";
 
 const clipboard = new ClipboardCapability({
-  readText: async () => hostClipboard.readText(),
-  writeText: (text) => hostClipboard.writeText(text),
+  readText: async ({ signal }) => hostClipboard.readText({ signal }),
+  writeText: (text, { signal }) => hostClipboard.writeText(text, { signal }),
+  policy: { read: "allow", write: "allow", requireUserGesture: true },
+  timeoutMs: 5_000,
 });
 const input = new TextInputController({ value: "draft" });
 
@@ -52,7 +57,10 @@ The `paste*FromClipboard` and `cut*ToClipboard` helpers verify the editor
 revision after an asynchronous host operation, so a concurrent edit cannot be
 overwritten.
 Native clipboard protocols such as OSC 52 remain host adapters and are not
-required by the controllers package.
+required by the controllers package. The Node host exposes route-scoped native
+and OSC 52 hooks; OSC 52 writes and reads remain disabled until explicitly
+enabled by the host policy, require a current route generation, and private
+payloads stay native-only by default.
 
 ## Packed consumer check
 
