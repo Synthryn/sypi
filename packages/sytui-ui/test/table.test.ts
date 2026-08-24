@@ -127,6 +127,41 @@ describe("@sytui/ui responsive table", () => {
     expect(frameText).toContain("state: running");
   });
 
+  it("uses the renderer viewport when the width is omitted", () => {
+    const table = Table({
+      label: "jobs",
+      columns: [
+        { id: "name", label: "name" },
+        { id: "state", label: "state" },
+      ],
+      rows: [{ id: "build", cells: ["build", "ready"] }],
+    });
+    const rendered = renderAt(table, 20);
+    const header = rendered.scene.nodes.find((node) => node.semantics?.name === "jobs records");
+    const row = rendered.scene.nodes.find((node) => node.semantics?.name === "row build");
+
+    expect(header?.style.layout.direction).toBe("column");
+    expect(row?.style.layout.direction).toBe("column");
+    expect(rendered.cellFrame.spans.map((span) => span.text).join("")).toContain("name: build");
+
+    const explicit = renderAt(
+      Table({
+        label: "jobs",
+        viewportColumns: 80,
+        columns: [
+          { id: "name", label: "name" },
+          { id: "state", label: "state" },
+        ],
+        rows: [{ id: "build", cells: ["build", "ready"] }],
+      }),
+      20,
+    );
+    expect(
+      explicit.scene.nodes.find((node) => node.semantics?.name === "jobs columns")?.style.layout
+        .direction,
+    ).toBe("row");
+  });
+
   it("keeps the equal-track table at the wide boundary and above", () => {
     const table = tableAt(40);
     const header = childAt(table, 0);

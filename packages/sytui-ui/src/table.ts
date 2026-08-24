@@ -1,4 +1,5 @@
 import {
+  createViewportElement,
   ScrollArea as NativeScrollArea,
   View as NativeView,
   type UIElement,
@@ -42,6 +43,19 @@ export const MAX_TABLE_COLUMNS = 256;
 
 /** A responsive table; caller bindings follow its single active row. */
 export const Table: CatalogueComponent<TableProps> = (props: TableProps): UIElement => {
+  if (props.viewportColumns === undefined) {
+    const fallback = renderTable({ ...props, viewportColumns: boundedColumns(undefined) });
+    return createViewportElement(
+      ({ viewport }) => renderTable({ ...props, viewportColumns: viewport.columns }),
+      undefined,
+      fallback.key,
+      fallback,
+    );
+  }
+  return renderTable(props);
+};
+
+function renderTable(props: TableProps): UIElement {
   const {
     children,
     columns,
@@ -61,8 +75,8 @@ export const Table: CatalogueComponent<TableProps> = (props: TableProps): UIElem
   // admission. Keep the first occurrence so every action target is unique.
   const uniqueRows = uniqueTableRows(rows);
   const tableColumnsSource = columns.slice(0, MAX_TABLE_COLUMNS);
-  const compact = tableNeedsStacking(boundedColumns(viewportColumns), tableColumnsSource.length);
   const viewportWidth = boundedColumns(viewportColumns);
+  const compact = tableNeedsStacking(viewportWidth, tableColumnsSource.length);
   const selection =
     controller === undefined
       ? undefined
@@ -146,7 +160,7 @@ export const Table: CatalogueComponent<TableProps> = (props: TableProps): UIElem
       ),
     }),
   );
-};
+}
 
 export type { TableProps };
 

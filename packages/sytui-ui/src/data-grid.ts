@@ -1,5 +1,6 @@
 import type { CatalogueComponent } from "./component-types.ts";
 import {
+  createViewportElement,
   ScrollArea as NativeScrollArea,
   View as NativeView,
   type UICommonProps,
@@ -33,17 +34,24 @@ import {
 import { boundedTableCount, compositeWindowRange } from "./composite-window.ts";
 import { responsiveMode, boundedColumns, suffixedId } from "./catalogue/shell-policy.ts";
 import { Text } from "./controls.ts";
+import {
+  boundedColumnWidth,
+  boundedDataGridOffset,
+  boundedFilterQuery,
+  boundedSortDirection,
+  dataGridValue,
+  filterDataGridRows,
+  MAX_DATA_GRID_COLUMNS,
+  sortDataGridRows,
+} from "./data-grid-helpers.ts";
 import { selectionCell, selectionMarker } from "./selection.ts";
 
+export { MAX_DATA_GRID_COLUMNS } from "./data-grid-helpers.ts";
+
 /** Keep the grid header and each materialized row below the scene budget. */
-export const MAX_DATA_GRID_COLUMNS = 256;
 export const MAX_DATA_GRID_MATERIALIZED_ROWS = 512;
 export const DEFAULT_DATA_GRID_MATERIALIZED_ROWS = 16;
 /** Keep comparison work bounded when a caller supplies an unbounded data set. */
-const MAX_DATA_GRID_SORT_ROWS = 100_000;
-const MAX_DATA_GRID_COLUMN_WIDTH = 512;
-const MAX_DATA_GRID_FILTER_LENGTH = 4_096;
-const MAX_DATA_GRID_COMPARE_LENGTH = 4_096;
 const MIN_WIDE_COLUMN_WIDTH = 10;
 
 export type DataGridCell = string | number | bigint | undefined;
@@ -101,11 +109,17 @@ export interface DataGridProps extends UICommonProps {
   readonly controller?: TableController;
 }
 
-/**
- * A bounded grid for keyboard-first data-dense surfaces. Rows and sortable
- * column headers are focus stops; both expose keyboard and pointer routes.
- */
-export const DataGrid: CatalogueComponent<DataGridProps> = (props: DataGridProps): UIElement => {
+export const DataGrid: CatalogueComponent<DataGridProps> = (props: DataGridProps): UIElement =>
+  props.viewportColumns === undefined
+    ? createViewportElement(
+        ({ viewport }) => renderDataGrid({ ...props, viewportColumns: viewport.columns }),
+        undefined,
+        props.id,
+        renderDataGrid({ ...props, viewportColumns: boundedColumns(undefined) }),
+      )
+    : renderDataGrid(props);
+
+function renderDataGrid(props: DataGridProps): UIElement {
   const {
     children,
     columns: sourceColumns,
@@ -221,7 +235,7 @@ export const DataGrid: CatalogueComponent<DataGridProps> = (props: DataGridProps
     visibleRowKeys,
     ownerId: rest.id,
   });
-};
+}
 
 interface DataGridSurfaceOptions {
   readonly children: DataGridProps["children"];
@@ -705,141 +719,4 @@ function selectedDataGridRowLabel(
     if (row !== undefined && row.disabled !== true) return row.label ?? String(row.id);
   }
   return undefined;
-}
-
-function boundedSortDirection(
-  value: DataGridProps["sortDirection"],
-): "ascending" | "descending" | undefined {
-  switch (value) {
-    case "ascending":
-    case "asc":
-      return "ascending";
-    case "descending":
-    case "desc":
-      return "descending";
-    case undefined:
-      return undefined;
-  }
-}
-
-function sortDataGridRows(
-  rows: readonly DataGridRow[],
-  columns: readonly DataGridColumn[],
-  sortColumnId: string | undefined,
-  direction: "ascending" | "descending" | undefined,
-): readonly DataGridRow[] {
-  if (sortColumnId === undefined || direction === undefined) return rows;
-  const columnIndex = columns.findIndex(
-    (column) => column.id === sortColumnId && column.sortable !== false,
-  );
-  if (columnIndex < 0 || rows.length < 2) return rows;
-
-  const boundedRows = rows.slice(0, MAX_DATA_GRID_SORT_ROWS);
-  const collator = new Intl.Collator("en-US", { numeric: true, sensitivity: "base" });
-  const indexedRows = boundedRows.map((row, index) => ({ row, index }));
-  indexedRows.sort((left, right) => {
-    const compared = compareDataGridCells(
-      left.row.cells[columnIndex],
-      right.row.cells[columnIndex],
-      collator,
-    );
-    if (compared !== 0) {
-      const hasEmptyCell =
-        dataGridCellIsEmpty(left.row.cells[columnIndex]) ||
-        dataGridCellIsEmpty(right.row.cells[columnIndex]);
-      return hasEmptyCell || direction === "ascending" ? compared : -compared;
-    }
-    return left.index - right.index;
-  });
-  const sortedRows = indexedRows.map(({ row }) => row);
-  return rows.length === boundedRows.length
-    ? sortedRows
-    : [...sortedRows, ...rows.slice(boundedRows.length)];
-}
-
-function compareDataGridCells(
-  left: DataGridCell,
-  right: DataGridCell,
-  collator: Intl.Collator,
-): number {
-  const leftText = tableCell(left).slice(0, MAX_DATA_GRID_COMPARE_LENGTH);
-  const rightText = tableCell(right).slice(0, MAX_DATA_GRID_COMPARE_LENGTH);
-  const leftEmpty = dataGridCellIsEmpty(left);
-  const rightEmpty = dataGridCellIsEmpty(right);
-  if (leftEmpty || rightEmpty) {
-    if (leftEmpty && rightEmpty) return 0;
-    return leftEmpty ? 1 : -1;
-  }
-  if (typeof left === "number" && typeof right === "number") {
-    if (Number.isFinite(left) && Number.isFinite(right)) {
-      if (left === right) return 0;
-      return left < right ? -1 : 1;
-    }
-  }
-  if (typeof left === "bigint" && typeof right === "bigint") {
-    if (left === right) return 0;
-    return left < right ? -1 : 1;
-  }
-  return collator.compare(leftText, rightText);
-}
-
-function dataGridCellIsEmpty(value: DataGridCell): boolean {
-  return value === undefined || tableCell(value).length === 0;
-}
-
-function boundedColumnWidth(value: number | undefined): number | undefined {
-  if (value === undefined) return undefined;
-  if (!Number.isSafeInteger(value)) return undefined;
-  return Math.min(MAX_DATA_GRID_COLUMN_WIDTH, Math.max(1, value));
-}
-
-function boundedDataGridOffset(value: number): number {
-  if (!Number.isSafeInteger(value)) return 0;
-  return Math.min(1_000_000, Math.max(0, value));
-}
-
-function boundedFilterQuery(value: string | undefined): string | undefined {
-  if (value === undefined) return undefined;
-  const normalized = value.replace(/[\r\n]+/gu, " ").trim();
-  if (normalized.length === 0) return undefined;
-  return Array.from(normalized).slice(0, MAX_DATA_GRID_FILTER_LENGTH).join("");
-}
-
-function filterDataGridRows(
-  rows: readonly DataGridRow[],
-  columns: readonly DataGridColumn[],
-  query: string | undefined,
-  columnIds: readonly string[] | undefined,
-): readonly DataGridRow[] {
-  if (query === undefined) return rows;
-  const normalizedQuery = boundedDataGridText(query).toLocaleLowerCase("en-US");
-  const requestedColumns = new Set<string>((columnIds ?? []).slice(0, MAX_DATA_GRID_COLUMNS));
-  const indices = columns
-    .map((column, index) => ({ column, index }))
-    .filter(({ column }) => requestedColumns.size === 0 || requestedColumns.has(column.id))
-    .map(({ index }) => index);
-  return rows.filter((row) => {
-    const rowLabel = boundedDataGridText(row.label ?? String(row.id));
-    if (rowLabel.toLocaleLowerCase("en-US").includes(normalizedQuery)) return true;
-    return indices.some((index) =>
-      boundedDataGridText(row.cells[index]).toLocaleLowerCase("en-US").includes(normalizedQuery),
-    );
-  });
-}
-
-function boundedDataGridText(value: DataGridCell | string): string {
-  return tableCell(value).slice(0, MAX_DATA_GRID_COMPARE_LENGTH);
-}
-
-function dataGridValue(
-  selectedLabel: string | undefined,
-  activeLabel: string | undefined,
-  emptyLabel: string,
-  filterQuery: string | undefined,
-  visibleRowCount: number,
-): string {
-  if (filterQuery !== undefined) {
-    return `${String(visibleRowCount)} matching ${visibleRowCount === 1 ? "row" : "rows"} for ${filterQuery}`;
-  }
-  return selectedLabel ?? (activeLabel === "" ? undefined : activeLabel) ?? emptyLabel;
 }

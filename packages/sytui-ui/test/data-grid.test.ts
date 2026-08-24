@@ -108,6 +108,37 @@ describe("@sytui/ui DataGrid", () => {
     });
   });
 
+  it("uses the renderer viewport when the width is omitted", () => {
+    const element = grid({ viewportColumns: undefined });
+    const rendered = requireRender(
+      renderElement(element, {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        viewport: { columns: 20, rows: 8 },
+      }),
+    );
+    const header = rendered.scene.nodes.find((node) => node.semantics?.name === "jobs records");
+    const row = rendered.scene.nodes.find((node) => node.semantics?.name === "row build");
+
+    expect(header?.style.layout.direction).toBe("column");
+    expect(row?.style.layout.direction).toBe("column");
+    expect(rendered.cellFrame.spans.map((span) => span.text).join("")).toContain("name: build");
+
+    const explicit = requireRender(
+      renderElement(grid({ viewportColumns: 80 }), {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        viewport: { columns: 20, rows: 8 },
+      }),
+    );
+    expect(
+      explicit.scene.nodes.find((node) => node.semantics?.name === "jobs columns")?.style.layout
+        .direction,
+    ).toBe("row");
+  });
+
   it("materializes only a bounded window while retaining the active row", () => {
     const rows = Array.from({ length: 100 }, (_, index) => ({
       id: `row-${String(index)}`,
