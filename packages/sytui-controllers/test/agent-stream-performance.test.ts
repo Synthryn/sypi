@@ -61,4 +61,55 @@ describe("AgentStreamController bounded storage", () => {
     expect(window.entries[0]?.id).toBe("entry-65528");
     expect(window.entries.at(-1)?.id).toBe("entry-65535");
   });
+
+  it("coalesces indexed updates without rebuilding the 65k-entry stream", () => {
+    const controller = new AgentStreamController();
+    const entries: AgentStreamEntry[] = Array.from({ length: 65_536 }, (_, index) => ({
+      id: `entry-${String(index)}`,
+      kind: "assistant",
+      status: "completed",
+      content: "x",
+    }));
+    expect(controller.appendMany(entries)).toMatchObject({ ok: true });
+
+    let notifications = 0;
+    controller.subscribe(() => {
+      notifications += 1;
+    });
+    const updates = Array.from({ length: 512 }, (_, index) => ({
+      id: `entry-${String(index * 97)}`,
+      patch: { title: "indexed" },
+    }));
+    const checkpoint = controller.snapshot.entries;
+    const started = performance.now();
+    expect(controller.updateMany(updates)).toMatchObject({ ok: true });
+
+    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(notifications).toBe(1);
+    expect(controller.snapshot.revision).toBe(2n);
+    expect(controller.snapshot.entries).toHaveLength(65_536);
+    expect(controller.snapshot.entries[0]).toMatchObject({ id: "entry-0", title: "indexed" });
+    expect(checkpoint[0]?.title).toBeUndefined();
+  });
+
+  it("rejects duplicate or stale updates atomically", () => {
+    const controller = new AgentStreamController();
+    expect(
+      controller.append({ id: "live", kind: "assistant", status: "running", content: "x" }),
+    ).toMatchObject({ ok: true });
+    let notifications = 0;
+    controller.subscribe(() => {
+      notifications += 1;
+    });
+    const before = controller.snapshot;
+
+    expect(
+      controller.updateMany([
+        { id: "live", patch: { content: "first" } },
+        { id: "live", patch: { status: "completed" } },
+      ]),
+    ).toMatchObject({ ok: false, error: { code: "controller-invalid-input" } });
+    expect(controller.snapshot).toBe(before);
+    expect(notifications).toBe(0);
+  });
 });

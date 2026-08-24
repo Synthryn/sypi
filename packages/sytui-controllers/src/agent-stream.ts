@@ -26,6 +26,12 @@ export interface AgentStreamEntry {
 
 export type AgentStreamPatch = Readonly<Partial<Omit<AgentStreamEntry, "id">>>;
 
+/** One keyed mutation in a coalesced stream update. */
+export interface AgentStreamUpdate {
+  readonly id: string;
+  readonly patch: AgentStreamPatch;
+}
+
 export interface AgentStreamControllerOptions {
   readonly entries?: readonly AgentStreamEntry[];
   readonly maxEntries?: number;
@@ -269,63 +275,106 @@ export class AgentStreamController extends ControllerBase<AgentStreamSnapshot> {
   }
 
   update(id: string, patch: AgentStreamPatch): ControllerResult<AgentStreamSnapshot> {
-    const slot = this.#entrySlots.get(id);
-    const blockKey = this.#entryBlockKeys.get(id);
-    if (slot === undefined || blockKey === undefined)
-      return failure(invalidInput("agentStream.update", id, "an existing stream entry ID"));
-    const current = this.#store.get(slot, blockKey);
-    if (current === undefined)
-      return failure(invalidInput("agentStream.update", id, "an existing entry"));
-    const normalized = normalizeEntry({ ...current, ...patch, id });
-    if (!normalized.ok) return normalized;
-    if (!isLegalStatusTransition(current.status, normalized.value.status)) {
-      return failure(
-        invalidInput(
-          "agentStream.update",
-          `${current.status}->${normalized.value.status}`,
-          "a monotonic stream lifecycle transition",
-        ),
-      );
+    return this.updateEntries("agentStream.update", [{ id, patch }]);
+  }
+
+  /** Apply keyed mutations with one immutable snapshot and listener delivery. */
+  updateMany(updates: readonly AgentStreamUpdate[]): ControllerResult<AgentStreamSnapshot> {
+    return this.updateEntries("agentStream.update-many", updates);
+  }
+
+  private updateEntries(
+    operation: string,
+    updates: readonly AgentStreamUpdate[],
+  ): ControllerResult<AgentStreamSnapshot> {
+    const active = this.active(operation);
+    if (!active.ok) return active;
+    try {
+      if (!Array.isArray(updates)) {
+        return failure(invalidInput(operation, typeof updates, "an update array"));
+      }
+      const updateCount = updates.length;
+      if (!Number.isSafeInteger(updateCount) || updateCount < 1) {
+        return success(this.snapshot);
+      }
+      if (updateCount > this.snapshot.maxEntries) {
+        return failure(invalidInput(operation, String(updateCount), "a bounded update array"));
+      }
+
+      let store = this.#store;
+      let bytes = this.snapshot.bytes;
+      let trimmed = this.snapshot.trimmed;
+      let activeId = this.#activeId;
+      const seen = new Set<string>();
+      const removedIds: string[] = [];
+      const changed: Array<{ readonly entry: AgentStreamEntry; readonly slot: number }> = [];
+
+      for (let index = 0; index < updateCount; index += 1) {
+        const update: unknown = Reflect.get(updates, index);
+        if (!isAgentStreamUpdate(update)) {
+          return failure(invalidInput(operation, "malformed update", "a keyed stream update"));
+        }
+        if (
+          update.id.length === 0 ||
+          update.id.length > MAX_AGENT_STREAM_ID_LENGTH ||
+          seen.has(update.id)
+        ) {
+          return failure(invalidInput(operation, update.id, "unique bounded stream entry IDs"));
+        }
+        seen.add(update.id);
+        const slot = this.#entrySlots.get(update.id);
+        const blockKey = this.#entryBlockKeys.get(update.id);
+        if (slot === undefined || blockKey === undefined) {
+          return failure(invalidInput(operation, update.id, "an existing stream entry ID"));
+        }
+        const current = store.get(slot, blockKey);
+        if (current === undefined) {
+          return failure(invalidInput(operation, update.id, "an existing stream entry"));
+        }
+        const normalized = normalizeEntry({ ...current, ...update.patch, id: update.id });
+        if (!normalized.ok) return failure(normalized.error);
+        if (!isLegalStatusTransition(current.status, normalized.value.status)) {
+          return failure(
+            invalidInput(
+              operation,
+              `${current.status}->${normalized.value.status}`,
+              "a monotonic stream lifecycle transition",
+            ),
+          );
+        }
+        const size = byteLength(normalized.value);
+        if (size > this.snapshot.maxBytes) {
+          return failure(
+            invalidInput(operation, String(size), "an updated entry within the byte bound"),
+          );
+        }
+        store = store.replace(slot, blockKey, normalized.value);
+        bytes += size - (this.#entryBytes.get(update.id) ?? byteLength(current));
+        const removedForUpdate: string[] = [];
+        while (bytes > this.snapshot.maxBytes && store.count > 1) {
+          const first = store.at(0);
+          const removal =
+            first?.entry.id === update.id ? store.removeSecond() : store.removeFirst();
+          if (removal === null) break;
+          store = removal.store;
+          bytes -=
+            this.#entryBytes.get(removal.removed.entry.id) ?? byteLength(removal.removed.entry);
+          removedIds.push(removal.removed.entry.id);
+          removedForUpdate.push(removal.removed.entry.id);
+          trimmed += 1;
+        }
+        if (bytes > this.snapshot.maxBytes) {
+          return failure(
+            invalidInput(operation, String(bytes), "an updated stream within the byte bound"),
+          );
+        }
+        activeId = nextActiveIdFor(activeId, store, normalized.value, removedForUpdate);
+        changed.push({ entry: normalized.value, slot });
+      }
+      return this.commitBatch(operation, store, bytes, trimmed, changed, activeId, removedIds);
+    } catch (cause: unknown) {
+      return failure(invalidInput(operation, describeCause(cause), "bounded stream updates"));
     }
-    const size = byteLength(normalized.value);
-    if (size > this.snapshot.maxBytes) {
-      return failure(
-        invalidInput("agentStream.update", String(size), "an updated entry within the byte bound"),
-      );
-    }
-    let store = this.#store.replace(slot, blockKey, normalized.value);
-    let bytes = this.snapshot.bytes - (this.#entryBytes.get(id) ?? byteLength(current)) + size;
-    let trimmed = this.snapshot.trimmed;
-    const removedIds: string[] = [];
-    while (bytes > this.snapshot.maxBytes && store.count > 1) {
-      const first = store.at(0);
-      const removal = first?.entry.id === id ? store.removeSecond() : store.removeFirst();
-      if (removal === null) break;
-      store = removal.store;
-      bytes -= this.#entryBytes.get(removal.removed.entry.id) ?? byteLength(removal.removed.entry);
-      removedIds.push(removal.removed.entry.id);
-      trimmed += 1;
-    }
-    if (bytes > this.snapshot.maxBytes) {
-      return failure(
-        invalidInput(
-          "agentStream.update",
-          String(bytes),
-          "an updated stream within the byte bound",
-        ),
-      );
-    }
-    const nextActiveId = this.nextActiveId(store, normalized.value, removedIds);
-    return this.commitEntries(
-      "agentStream.update",
-      store,
-      bytes,
-      trimmed,
-      normalized.value,
-      slot,
-      nextActiveId,
-      removedIds,
-    );
   }
 
   complete(id: string, content?: string): ControllerResult<AgentStreamSnapshot> {
@@ -491,6 +540,17 @@ function normalizeEntries(entries: readonly AgentStreamEntry[]): AgentStreamEntr
 
 function isAgentStreamEntryArray(value: unknown): value is readonly AgentStreamEntry[] {
   return Array.isArray(value);
+}
+
+function isAgentStreamUpdate(value: unknown): value is AgentStreamUpdate {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const candidate = value as { readonly id?: unknown; readonly patch?: unknown };
+  return (
+    typeof candidate.id === "string" &&
+    typeof candidate.patch === "object" &&
+    candidate.patch !== null &&
+    !Array.isArray(candidate.patch)
+  );
 }
 
 function normalizeEntry(entry: AgentStreamEntry): ControllerResult<AgentStreamEntry> {

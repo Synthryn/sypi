@@ -251,6 +251,7 @@ export {
   type AgentStreamEntryStatus,
   type AgentStreamPatch,
   type AgentStreamSnapshot,
+  type AgentStreamUpdate,
 } from "./agent-stream.ts";
 export {
   MAX_STRUCTURED_TOOL_PART_BYTES,
@@ -288,6 +289,7 @@ export {
   QuestionQueueController,
   questionActionForId,
   questionActionId,
+  questionCustomActionId,
   questionOptionActionId,
   type QuestionAction,
   type QuestionActionKind,
