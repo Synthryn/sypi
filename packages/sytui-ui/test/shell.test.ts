@@ -10,6 +10,7 @@ import {
   Stack,
   Text,
   responsiveMode,
+  boundedColumns,
   createActionRegistry,
 } from "../src/index.ts";
 import { renderElement } from "@sytui/jsx";
@@ -33,6 +34,11 @@ function isDrawerNavigation(node: {
 }
 
 describe("@sytui/ui responsive shell", () => {
+  it("keeps auto width bounded until the renderer supplies its viewport", () => {
+    expect(boundedColumns("auto")).toBe(80);
+    expect(boundedColumns(undefined)).toBe(80);
+  });
+
   it("exports composable shell primitives with semantic roles", () => {
     const shell = Stack({
       children: [

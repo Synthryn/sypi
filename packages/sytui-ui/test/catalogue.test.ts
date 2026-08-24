@@ -82,6 +82,42 @@ describe("@sytui/ui component catalogue", () => {
     ).toBe(true);
   });
 
+  it.each([
+    { columns: 20, drawer: true },
+    { columns: 40, drawer: false },
+  ])("derives omitted shell columns from the renderer at $columns cells", ({ columns, drawer }) => {
+    const shell = AppShell({
+      id: `auto-shell-${String(columns)}`,
+      sidebar: Button({
+        id: "task",
+        label: "run task",
+        commandId: "task.run",
+        children: Text({ text: "run task" }),
+      }),
+      sidebarOpen: true,
+      children: Text({ text: "content" }),
+    });
+    const rendered = requireRender(
+      renderElement(shell, {
+        baseRevision: null,
+        revision: 1n,
+        sessionGeneration: 1n,
+        viewport: { columns, rows: 8 },
+      }),
+    );
+    const task = required(
+      rendered.scene.nodes.find((node) => node.semantics?.name === "run task"),
+      `missing task at ${String(columns)} columns`,
+    );
+    const placement = required(
+      rendered.result.layout.placements.find((candidate) => candidate.id === task.id),
+      `missing task placement at ${String(columns)} columns`,
+    );
+    expect(placement.visible).toBe(true);
+    expect(rendered.scene.nodes.some((node) => node.semantics?.role === "menu")).toBe(drawer);
+    expect(rendered.scene.nodes.some((node) => node.semantics?.role === "list")).toBe(true);
+  });
+
   it("gives actionable status items paired routes while keeping passive status semantic", () => {
     const status = StatusBar({
       items: [

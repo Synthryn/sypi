@@ -17,9 +17,44 @@ import type {
   PortalProps,
   OverlayProps,
   CustomSurfaceProps,
+  RenderContext,
 } from "./types.ts";
 
 type RawProps = Readonly<object>;
+
+const MAX_VIEWPORT_RESOLUTION = 8;
+const viewportFactories = new WeakMap<UIElement, ViewportElementFactory>();
+
+/** Builds a tree only after the renderer has supplied its live viewport. */
+export type ViewportElementFactory = (context: RenderContext) => UIElement;
+
+export function createViewportElement(
+  factory: ViewportElementFactory,
+  children?: UIChild,
+  key?: UIKey | null,
+): UIElement {
+  if (typeof factory !== "function") {
+    throw new UIInputError("viewport element factory must be a function");
+  }
+  const element = createElement("fragment", {}, children, key);
+  viewportFactories.set(element, factory);
+  return element;
+}
+
+/** Resolve nested viewport factories with a bounded renderer-owned context. */
+export function resolveViewportElement(element: UIElement, context: RenderContext): UIElement {
+  let current = element;
+  for (let depth = 0; depth < MAX_VIEWPORT_RESOLUTION; depth += 1) {
+    const factory = viewportFactories.get(current);
+    if (factory === undefined) return current;
+    const next = factory(context);
+    if (!isUIElement(next)) {
+      throw new UIInputError("viewport element factory must return a UIElement");
+    }
+    current = next;
+  }
+  throw new UIInputError("viewport element nesting exceeds the supported limit");
+}
 
 function keyValue(value: UIKey | null | undefined): string | null {
   return value === null || value === undefined ? null : String(value);

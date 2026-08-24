@@ -1,4 +1,5 @@
 import {
+  createViewportElement,
   View as NativeView,
   type UIChild,
   type UICommonProps,
@@ -23,7 +24,8 @@ import {
 } from "./shell-policy.ts";
 
 export interface AppShellProps extends UICommonProps {
-  readonly columns?: number;
+  /** Explicit width, or `auto` to let the renderer provide its live viewport. */
+  readonly columns?: number | "auto";
   readonly label?: string;
   readonly navbar?: UIChild;
   readonly navbarLabel?: string;
@@ -45,6 +47,17 @@ export interface AppShellProps extends UICommonProps {
  * registry, so the component remains usable with any state model.
  */
 export const AppShell: CatalogueComponent<AppShellProps> = (props: AppShellProps): UIElement => {
+  const columns = props.columns;
+  if (columns === undefined || columns === "auto") {
+    return createViewportElement(
+      ({ viewport }) => renderAppShell({ ...props, columns: viewport.columns }),
+      responsiveChildren(props),
+    );
+  }
+  return renderAppShell({ ...props, columns });
+};
+
+function renderAppShell(props: AppShellProps & { readonly columns: number }): UIElement {
   const {
     children,
     columns,
@@ -144,7 +157,15 @@ export const AppShell: CatalogueComponent<AppShellProps> = (props: AppShellProps
       ),
     },
   });
-};
+}
+
+function responsiveChildren(props: AppShellProps): readonly UIChild[] {
+  return [props.children, props.navbar, props.sidebar, props.statusBar].filter(isChild);
+}
+
+function isChild(value: UIChild | undefined): value is UIChild {
+  return value !== undefined;
+}
 
 function narrowDrawerBody(options: {
   readonly id: UIKey | undefined;

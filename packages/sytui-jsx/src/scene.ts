@@ -27,7 +27,14 @@ import {
   type StyleTheme,
 } from "@sytui/core";
 
-import { compileUIStyle, UIStyleInputError, type UIElement, type UIPropValue } from "./types.ts";
+import { resolveViewportElement } from "./elements.ts";
+import {
+  compileUIStyle,
+  UIStyleInputError,
+  type UIElement,
+  type UIPropValue,
+  type RenderContext,
+} from "./types.ts";
 
 const MAX_DIMENSION = 32_768;
 const MAX_NODES = 65_536;
@@ -64,6 +71,7 @@ interface NodeDraft {
 
 interface ProjectionState {
   readonly options: SceneProjectionOptions;
+  readonly renderContext: RenderContext;
   readonly styleCompiler: StyleCompiler;
   readonly drafts: NodeDraft[];
   readonly usedNodeIds: Set<string>;
@@ -113,6 +121,7 @@ export function projectElementWithMetadata(
     validateOptions(options);
     const state: ProjectionState = {
       options,
+      renderContext: Object.freeze({ viewport: options.viewport }),
       styleCompiler:
         options.theme === undefined
           ? createStyleCompiler()
@@ -128,10 +137,11 @@ export function projectElementWithMetadata(
       focusedNodeId: focusedNodeKey(options.focusedNodeId),
       styleState: options.styleState,
     };
-    const rootId = walkElement(element, "0", state);
+    const rootElement = resolveViewportElement(element, state.renderContext);
+    const rootId = walkElement(rootElement, "0", state);
     let mainRootId = rootId;
-    if (element.kind === "portal") {
-      registerPortal(element, rootId, state);
+    if (rootElement.kind === "portal") {
+      registerPortal(rootElement, rootId, state);
       mainRootId = addSyntheticRoot(state, "main");
     }
     const surfaces: SceneSurface[] = [
@@ -208,11 +218,12 @@ function validateDimension(value: number, label: string): void {
 }
 
 function walkElement(
-  element: UIElement,
+  sourceElement: UIElement,
   path: string,
   state: ProjectionState,
   parentScope = "root",
 ): string {
+  const element = resolveViewportElement(sourceElement, state.renderContext);
   const id = nodeId(element, path, parentScope, state.usedNodeIds);
   const props = primitiveProps(element, state.options.viewport.columns);
   const semantics = semanticInput(element);

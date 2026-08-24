@@ -3,6 +3,7 @@ import { SYTUI_CORE_CONTRACT_ID, SYTUI_CORE_REVISION, type SceneNode } from "@sy
 
 import {
   CustomSurface,
+  createViewportElement,
   Input,
   Overlay,
   Portal,
@@ -93,6 +94,26 @@ function keyedText(key: string, label: string): UIElement {
 }
 
 describe("SyTUI native JSX runtime", () => {
+  it("resolves viewport elements from the renderer-owned dimensions", () => {
+    const element = createViewportElement(({ viewport }) =>
+      Text({ text: `${String(viewport.columns)}x${String(viewport.rows)}` }),
+    );
+    const rendered = requireResult(
+      renderElement(element, {
+        baseRevision: null,
+        revision: 1n,
+        sessionGeneration: 1n,
+        viewport: { columns: 20, rows: 4 },
+      }),
+    );
+
+    expect(rendered.scene.nodes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ props: { kind: "text", text: "20x4", selectable: false } }),
+      ]),
+    );
+  });
+
   it("scopes repeated keyed descendants by their parent path", () => {
     const element = View({ children: [keyedView("one"), keyedView("two")] });
     const result = renderElement(element, {

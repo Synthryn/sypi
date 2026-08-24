@@ -90,6 +90,8 @@ export {
   VirtualListInputError,
   renderVirtualList,
 } from "@sytui/core";
+export { createViewportElement } from "@sytui/jsx";
+export type { ViewportElementFactory } from "@sytui/jsx";
 export {
   MAX_BREADCRUMB_ITEMS,
   MAX_BREADCRUMB_LABEL_LENGTH,
@@ -619,7 +621,7 @@ export const Drawer: CatalogueComponent<DrawerProps> = (props: DrawerProps): UIE
   });
 };
 
-export type { ResponsiveMode } from "./catalogue/shell-policy.ts";
+export type { ResponsiveColumns, ResponsiveMode } from "./catalogue/shell-policy.ts";
 export type ResponsiveNarrowMode = "drawer" | "stack";
 
 export interface ResponsiveShellProps extends UICommonProps {
@@ -645,7 +647,7 @@ export interface ResponsiveShellProps extends UICommonProps {
   readonly drawerController?: DialogController;
 }
 
-export { responsiveMode } from "./catalogue/shell-policy.ts";
+export { boundedColumns, responsiveMode } from "./catalogue/shell-policy.ts";
 
 /**
  * Composes a browser-familiar application shell without coupling it to an app

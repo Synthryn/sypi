@@ -20,10 +20,13 @@ export {
   Text,
   View,
   createElement,
+  createViewportElement,
   jsx,
   jsxDEV,
   jsxs,
+  resolveViewportElement,
 } from "./elements.ts";
+export type { ViewportElementFactory } from "./elements.ts";
 export { projectElement } from "./scene.ts";
 export type { SceneProjectionOptions } from "./scene.ts";
 export { renderElement, renderScene } from "./render.ts";

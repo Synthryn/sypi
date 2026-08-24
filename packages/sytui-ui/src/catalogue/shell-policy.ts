@@ -6,6 +6,7 @@ export const DEFAULT_COLUMNS = 80;
 export const MAX_COLUMNS = 32_768;
 
 export type ResponsiveMode = "wide" | "narrow";
+export type ResponsiveColumns = number | "auto" | undefined;
 
 /**
  * Chooses the shared wide/narrow policy used by responsive terminal surfaces.
@@ -17,8 +18,8 @@ export function responsiveMode(columns: number): ResponsiveMode {
   return safeColumns >= NARROW_COLUMNS ? "wide" : "narrow";
 }
 
-export function boundedColumns(value: number | undefined): number {
-  if (value === undefined) return DEFAULT_COLUMNS;
+export function boundedColumns(value: ResponsiveColumns): number {
+  if (value === undefined || value === "auto") return DEFAULT_COLUMNS;
   if (!Number.isSafeInteger(value)) return 1;
   return Math.min(MAX_COLUMNS, Math.max(1, value));
 }
