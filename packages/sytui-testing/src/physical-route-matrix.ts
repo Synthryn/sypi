@@ -22,8 +22,8 @@ export const PHYSICAL_ROUTE_TARGETS = Object.freeze([
   accessibilityTarget("ax-darwin-arm64", "darwin", "arm64", "ax"),
 ] as const);
 
-const ROUTE_NAMES = new Set(PHYSICAL_ROUTE_TARGETS.map((item) => item.route));
-const TARGET_IDS = new Set(PHYSICAL_ROUTE_TARGETS.map((item) => item.id));
+const ROUTE_NAMES = new Set<PhysicalRoute>(PHYSICAL_ROUTE_TARGETS.map((item) => item.route));
+const TARGET_IDS = new Set<string>(PHYSICAL_ROUTE_TARGETS.map((item) => item.id));
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 const COMMIT_PATTERN = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/u;
@@ -261,7 +261,7 @@ function evaluateCase(
     reason: "no capability-gated receipt was supplied",
   };
   validateObservation(candidate, routeTarget);
-  const capabilities = [...new Set(candidate.capabilities)].toSorted();
+  const capabilities = [...new Set<string>(candidate.capabilities)].toSorted();
   const missingCapabilities = routeTarget.capabilityRequirements.filter(
     (name) => !capabilities.includes(name),
   );
@@ -299,7 +299,7 @@ function evaluateCase(
 function buildCoverage(
   cases: readonly PhysicalRouteCaseResult[],
 ): Readonly<Record<string, PhysicalRouteCoverage>> {
-  const names = new Set(cases.map((item) => item.route));
+  const names = new Set<PhysicalRoute>(cases.map((item) => item.route));
   const coverage: Record<string, PhysicalRouteCoverage> = {};
   for (const name of names) {
     const matching = cases.filter((item) => item.route === name);
@@ -358,7 +358,7 @@ function validateObservation(
   if (observation.reason.trim().length === 0) {
     throw new Error(`physical route target ${routeTarget.id} requires a reason`);
   }
-  const names = new Set(observation.capabilities);
+  const names = new Set<string>(observation.capabilities);
   if (
     names.size !== observation.capabilities.length ||
     observation.capabilities.some((name) => name.trim() === "")

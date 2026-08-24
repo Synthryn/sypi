@@ -530,7 +530,7 @@ export class StructuredToolPartController extends ControllerBase<StructuredToolP
     part: StructuredToolPart,
     removedIds: readonly string[],
   ): readonly string[] {
-    const removed = new Set(removedIds);
+    const removed = new Set<string>(removedIds);
     const next = this.#expandedOrder.filter((id) => id !== part.id && !removed.has(id));
     if (part.expanded === true) next.push(part.id);
     while (next.length > this.snapshot.maxExpanded) next.shift();
@@ -546,7 +546,7 @@ export class StructuredToolPartController extends ControllerBase<StructuredToolP
     expandedOrder: readonly string[],
     removedIds: readonly string[],
   ): ControllerResult<StructuredToolPartSnapshot> {
-    const expandedSet = new Set(expandedOrder);
+    const expandedSet = new Set<string>(expandedOrder);
     for (const previousId of this.#expandedOrder) {
       if (expandedSet.has(previousId)) continue;
       const previousSlot = this.#partSlots.get(previousId);

@@ -19,7 +19,7 @@ const MAX_PUBLIC_AGGREGATE_ERRORS = 16;
 const MAX_PUBLIC_ERROR_DEPTH = 8;
 const MAX_PUBLIC_AGGREGATE_NODES = 128;
 const PUBLIC_AGGREGATE_OMISSION_MESSAGE = "additional aggregate failures omitted";
-const SOURCE_CLEANUP_FAILURE_MESSAGES = new Set([
+const SOURCE_CLEANUP_FAILURE_MESSAGES = new Set<string>([
   "SyTUI input attachment cleanup failed",
   "SyTUI source cleanup failed",
 ]);

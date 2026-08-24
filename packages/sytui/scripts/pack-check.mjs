@@ -344,7 +344,7 @@ void input;
   }
   if (name === "@sytui/testing") {
     return `
-import { captureFrameText, testRender } from "@sytui/testing";
+import { captureFrameText, testRender } from ${JSON.stringify("@sytui/testing")};
 import { Text } from "@sytui/ui";
 
 const renderer = testRender(Text({ text: "ready" }));

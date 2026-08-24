@@ -664,7 +664,7 @@ export class QuestionQueueController extends ControllerBase<QuestionQueueSnapsho
       seed,
       generated: seed ?? safeTokenFactory(this.#instanceTokenFactory),
       namespace: this.#tokenNamespace,
-      used: new Set([
+      used: new Set<string>([
         ...this.snapshot.pending.map((request) => request.instanceToken),
         ...this.snapshot.history.map((entry) => entry.instanceToken),
       ]),

@@ -28,14 +28,22 @@ import {
   type ModeController,
   type ModeRestoreReport,
 } from "./mode-lease.ts";
-import {
-  fromTerminalMode,
-  MODE_SEQUENCES,
-  toTerminalMode,
-  type StdioTerminalMode,
-} from "./stdio-mode.ts";
+import { fromTerminalMode, toTerminalMode, type StdioTerminalMode } from "./stdio-mode.ts";
 import { createStdioWriter } from "./stdio-writer.ts";
 import type { WriterSink } from "./writer.ts";
+
+const MODE_SEQUENCES: Readonly<
+  Record<StdioTerminalMode, Readonly<{ readonly disable: string; readonly enable: string }>>
+> = Object.freeze({
+  alternateScreen: Object.freeze({ disable: "\u001b[?1049l", enable: "\u001b[?1049h" }),
+  bracketedPaste: Object.freeze({ disable: "\u001b[?2004l", enable: "\u001b[?2004h" }),
+  cursor: Object.freeze({ disable: "\u001b[?25h", enable: "\u001b[?25l" }),
+  mouse: Object.freeze({
+    disable: "\u001b[?1006l\u001b[?1002l",
+    enable: "\u001b[?1002h\u001b[?1006h",
+  }),
+});
+
 const MAX_CLEANUP_REASON_LENGTH = 512;
 const MAX_QUEUED_READS = 256;
 const MAX_INPUT_CHUNK_BYTES = 65_536;

@@ -79,6 +79,7 @@ const SELF_IMPORT_SMOKE_TESTS = new Set([
   join("test", "public-import.test.mjs"),
   join("test", "packed-import.test.mjs"),
   join("test", "starter-import.test.mjs"),
+  join("scripts", "pack-check.mjs"),
 ]);
 const STARTER_TEMPLATE_FILE = join("src", "starter.ts");
 const STARTER_TEMPLATE_IMPORT_LINES = new Set([

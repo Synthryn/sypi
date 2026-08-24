@@ -87,6 +87,8 @@ void test("only permits explicit smoke tests and generated starter imports", () 
       "starter-import.test.mjs",
     ])
       writeFileSync(join(directory, "test", file), 'await import("@sytui/fixture");\n');
+    mkdirSync(join(directory, "scripts"));
+    writeFileSync(join(directory, "scripts/pack-check.mjs"), 'await import("@sytui/fixture");\n');
     const smokeFindings = [];
     checkImports(directory, manifest, smokeFindings);
     assert.deepEqual(smokeFindings, []);

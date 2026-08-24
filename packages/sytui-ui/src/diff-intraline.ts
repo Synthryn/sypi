@@ -139,7 +139,7 @@ interface GraphemeSegmentationState {
 
 function createGraphemeSegmentationState(): GraphemeSegmentationState {
   return {
-    cache: new Map(),
+    cache: new Map<string, readonly string[] | null>(),
     longSegmentationsRemaining: MAX_DIFF_INTRA_LINE_LONG_SEGMENTATIONS,
   };
 }
