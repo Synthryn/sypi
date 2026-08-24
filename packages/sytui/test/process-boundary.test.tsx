@@ -5,10 +5,12 @@ import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  isSytuiError,
   runSytuiApp,
   staticSource,
   type SytuiJobControlHooks,
   type SytuiJobControlSignal,
+  type SytuiOwnedProcessHooks,
   type SytuiProcessFailureEvent,
   type SytuiProcessHooks,
   type SytuiProcessSignal,
@@ -47,7 +49,7 @@ class TestOutput extends EventEmitter implements StdioOutputStream {
   }
 }
 
-class ProcessBoundary implements SytuiProcessHooks {
+class ProcessBoundary implements SytuiOwnedProcessHooks {
   readonly supportedSignals = ["SIGINT", "SIGHUP"] as const;
   readonly raised: SytuiProcessSignal[] = [];
   readonly rethrown: unknown[] = [];
@@ -130,7 +132,7 @@ class JobControlBoundary implements SytuiJobControlHooks {
 function options(
   input: TestInput,
   output: TestOutput,
-  process: ProcessBoundary,
+  process: SytuiProcessHooks,
   jobControlSource?: JobControlBoundary,
 ) {
   return {
@@ -151,6 +153,14 @@ function options(
     },
     source: staticSource(<text>signal boundary</text>),
   };
+}
+
+type OwnedCapability = "raise" | "onFailure" | "removeFailureListener" | "rethrow";
+
+function incompleteProcessBoundary(capability: OwnedCapability): ProcessBoundary {
+  const process = new ProcessBoundary();
+  Object.defineProperty(process, capability, { configurable: true, value: undefined });
+  return process;
 }
 
 async function waitForInput(input: TestInput): Promise<void> {
@@ -207,6 +217,43 @@ describe("sytui process boundary", () => {
     expect(input.rawCalls).toEqual([true, false]);
     expect(process.rethrown).toEqual([failure]);
     expect(process.failureListenerCount("unhandledRejection")).toBe(0);
+  });
+
+  for (const capability of ["raise", "onFailure", "removeFailureListener", "rethrow"] as const) {
+    it(`rejects an owned boundary without ${capability}`, async () => {
+      const input = new TestInput();
+      const process = incompleteProcessBoundary(capability);
+
+      const failure = await runSytuiApp(options(input, new TestOutput(), process)).then(
+        () => null,
+        (cause: unknown) => cause,
+      );
+      expect(isSytuiError(failure)).toBe(true);
+      expect(failure).toMatchObject({ code: "SYTUI_APP_INVALID_STATE" });
+      expect(input.rawCalls).toEqual([]);
+      expect(process.listenerCount("SIGINT")).toBe(0);
+      expect(process.listenerCount("SIGHUP")).toBe(0);
+    });
+  }
+
+  it("leaves an incomplete boundary to a caller-owned runner", async () => {
+    const input = new TestInput();
+    const process = incompleteProcessBoundary("rethrow");
+    const configured = options(input, new TestOutput(), process);
+    const running = runSytuiApp({
+      ...configured,
+      advanced: {
+        ...configured.advanced,
+        interrupts: { process, signalPolicy: "caller" },
+      },
+    });
+
+    await waitForInput(input);
+    expect(process.listenerCount("SIGINT")).toBe(0);
+    input.emit("data", Uint8Array.from([0x03]));
+
+    await expect(running).resolves.toMatchObject({ outcome: "closed" });
+    expect(input.rawCalls).toEqual([true, false]);
   });
 
   it("uses the explicitly typed job-control boundary", async () => {

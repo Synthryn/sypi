@@ -42,6 +42,7 @@ import {
   createInterruptLifecycle,
   installInterruptHandlers,
   installProcessFailureHandlers,
+  requireOwnedProcessHooks,
   resolveProcessHooks,
 } from "./app-lifecycle.ts";
 import { adaptPublicApp, adaptPublicFailure } from "./error-boundary.ts";
@@ -56,7 +57,7 @@ import {
   type SytuiInteractionOptions,
   type SytuiInteractionReceipt,
   type SytuiInterruptOptions,
-  type SytuiProcessFailureEvent,
+  type SytuiOwnedProcessHooks,
   type SytuiRenderContext,
   type SytuiRenderOptions,
   type SytuiRenderRoot,
@@ -588,8 +589,7 @@ export async function runSytuiApp<State>(
   let removeSignals: (() => void) | null = null;
   let removeProcessFailures: (() => void) | null = null;
   let processSignal: SytuiRunSignal | null = null;
-  let processFailure: { readonly event: SytuiProcessFailureEvent; readonly cause: unknown } | null =
-    null;
+  let processFailure: { readonly cause: unknown } | null = null;
   let outcome:
     | Readonly<{ readonly kind: "fulfilled"; readonly value: SytuiRunReceipt }>
     | Readonly<{ readonly kind: "rejected"; readonly cause: unknown }>
@@ -601,8 +601,8 @@ export async function runSytuiApp<State>(
     removeProcessFailures = installProcessFailureHandlers(
       app,
       options.advanced?.interrupts,
-      (event, cause): void => {
-        processFailure ??= Object.freeze({ event, cause });
+      (_event, cause): void => {
+        processFailure ??= Object.freeze({ cause });
       },
     );
     outcome = Object.freeze({ kind: "fulfilled", value: await app.run() });
@@ -648,14 +648,39 @@ export async function runSytuiApp<State>(
       remedy: "retry the application run",
     });
   }
-  const processHooks = resolveProcessHooks(options.advanced?.interrupts);
-  const pendingProcessFailure = processFailure as {
-    readonly event: SytuiProcessFailureEvent;
-    readonly cause: unknown;
-  } | null;
-  if (pendingProcessFailure !== null) processHooks.rethrow?.(pendingProcessFailure.cause);
+  const ownsProcessBoundary =
+    options.advanced?.interrupts?.enabled !== false &&
+    options.advanced?.interrupts?.signalPolicy !== "caller";
+  let ownedProcessHooks: SytuiOwnedProcessHooks | null = null;
+  if (ownsProcessBoundary) {
+    try {
+      ownedProcessHooks = requireOwnedProcessHooks(
+        resolveProcessHooks(options.advanced?.interrupts),
+      );
+    } catch (cause: unknown) {
+      throw adaptPublicFailure(cause);
+    }
+  }
+  const pendingProcessFailure = processFailure as { readonly cause: unknown } | null;
+  if (pendingProcessFailure !== null) {
+    if (ownedProcessHooks === null) {
+      throw new SytuiAppError({
+        code: "SYTUI_APP_INVALID_STATE",
+        message: "a fatal process failure without an owned process boundary",
+        remedy: "provide an owned process boundary or use caller-owned signal policy",
+      });
+    }
+    ownedProcessHooks.rethrow(pendingProcessFailure.cause);
+  }
   if (processSignal !== null && processSignal !== "interrupt" && processSignal !== "terminate") {
-    processHooks.raise?.(processSignal);
+    if (ownedProcessHooks === null) {
+      throw new SytuiAppError({
+        code: "SYTUI_APP_INVALID_STATE",
+        message: "a terminating process signal without an owned process boundary",
+        remedy: "provide an owned process boundary or use caller-owned signal policy",
+      });
+    }
+    ownedProcessHooks.raise(processSignal);
   }
   if (outcome.kind === "rejected") throw adaptPublicFailure(outcome.cause);
   return applySytuiRunSignal(outcome.value, processSignal);

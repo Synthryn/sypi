@@ -127,6 +127,23 @@ export interface SytuiProcessHooks {
   readonly rethrow?: (cause: unknown) => void;
 }
 
+/**
+ * Complete process capabilities required by the owned high-level runner.
+ * Caller-owned embeddings may provide only the hooks they use.
+ */
+export interface SytuiOwnedProcessHooks extends SytuiProcessHooks {
+  readonly raise: (signal: SytuiProcessSignal) => void;
+  readonly onFailure: (
+    event: SytuiProcessFailureEvent,
+    listener: (cause: unknown) => void,
+  ) => unknown;
+  readonly removeFailureListener: (
+    event: SytuiProcessFailureEvent,
+    listener: (cause: unknown) => void,
+  ) => unknown;
+  readonly rethrow: (cause: unknown) => void;
+}
+
 export interface SytuiInterruptOptions {
   /** Disable both raw Ctrl-C handling and process signal ownership. */
   readonly enabled?: boolean;

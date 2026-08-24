@@ -8,6 +8,7 @@ import {
   createApp,
   runApp,
   staticSource,
+  type SytuiProcessFailureEvent,
   type SytuiProcessHooks,
   type SytuiProcessSignal,
 } from "../src/index.ts";
@@ -44,6 +45,7 @@ class TestOutput extends EventEmitter {
 
 class TestProcessHooks implements SytuiProcessHooks {
   readonly #listeners = new Map<SytuiProcessSignal, Set<() => void>>();
+  readonly #failureListeners = new Map<SytuiProcessFailureEvent, Set<(cause: unknown) => void>>();
 
   on(signal: SytuiProcessSignal, listener: () => void): this {
     const listeners = this.#listeners.get(signal) ?? new Set<() => void>();
@@ -56,6 +58,22 @@ class TestProcessHooks implements SytuiProcessHooks {
     this.#listeners.get(signal)?.delete(listener);
     return this;
   }
+
+  raise(_signal: SytuiProcessSignal): void {}
+
+  onFailure(event: SytuiProcessFailureEvent, listener: (cause: unknown) => void): this {
+    const listeners = this.#failureListeners.get(event) ?? new Set<(cause: unknown) => void>();
+    listeners.add(listener);
+    this.#failureListeners.set(event, listeners);
+    return this;
+  }
+
+  removeFailureListener(event: SytuiProcessFailureEvent, listener: (cause: unknown) => void): this {
+    this.#failureListeners.get(event)?.delete(listener);
+    return this;
+  }
+
+  rethrow(_cause: unknown): void {}
 
   emit(signal: SytuiProcessSignal): void {
     for (const listener of this.#listeners.get(signal) ?? []) listener();

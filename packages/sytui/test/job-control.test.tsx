@@ -10,6 +10,7 @@ import {
   type SytuiAdvancedAppOptions,
   type SytuiAppOptions,
   type SytuiJobControlHooks,
+  type SytuiProcessFailureEvent,
   type SytuiProcessHooks,
   type SytuiProcessSignal,
 } from "../src/index.ts";
@@ -65,6 +66,21 @@ class TestProcessHooks implements SytuiProcessHooks, SytuiJobControlHooks {
     this.#listeners.get(signal)?.delete(listener);
     return this;
   }
+
+  raise(_signal: SytuiProcessSignal): void {}
+
+  onFailure(_event: SytuiProcessFailureEvent, _listener: (cause: unknown) => void): this {
+    return this;
+  }
+
+  removeFailureListener(
+    _event: SytuiProcessFailureEvent,
+    _listener: (cause: unknown) => void,
+  ): this {
+    return this;
+  }
+
+  rethrow(_cause: unknown): void {}
 
   emit(signal: TestProcessSignal): void {
     for (const listener of this.#listeners.get(signal) ?? []) listener();

@@ -43,6 +43,7 @@ import {
   type TerminalAppRenderContext,
 } from "@sytui/host-node";
 import type { AppSource, RenderContext, UIActionContext, UIElement } from "@sytui/jsx";
+import { completeOwnedProcessHooks } from "./process-hook-fixtures.ts";
 
 const resourceProfile = {
   profileId: "facade-test",
@@ -236,6 +237,7 @@ class TestProcessHooks implements SytuiProcessHooks {
   constructor(failureSignal?: SytuiProcessSignal, failure = new Error("process hook failed")) {
     this.#failureSignal = failureSignal;
     this.#failure = failure;
+    completeOwnedProcessHooks(this);
   }
 
   on(signal: SytuiProcessSignal, listener: () => void): this {

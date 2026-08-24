@@ -15,6 +15,7 @@ import {
 import type * as PublicTypes from "./public-types.ts";
 import type {
   SytuiApp,
+  SytuiOwnedProcessHooks,
   SytuiProcessFailureEvent,
   SytuiInteraction,
   SytuiInteractionDispatchResult,
@@ -330,7 +331,7 @@ export function installInterruptHandlers<State>(
   if (options?.enabled === false || options?.signalPolicy === "caller") {
     return () => undefined;
   }
-  const processHooks = resolveProcessHooks(options);
+  const processHooks = requireOwnedProcessHooks(resolveProcessHooks(options));
   const signals = processSignals(processHooks);
   if (signals.length === 0) {
     throw new TerminalAppError(
@@ -381,20 +382,7 @@ export function installProcessFailureHandlers<State>(
   if (options?.enabled === false || options?.signalPolicy === "caller") {
     return () => undefined;
   }
-  const processHooks = resolveProcessHooks(options);
-  const processFailureListener = processHooks.onFailure;
-  const removeFailureListener = processHooks.removeFailureListener;
-  if (processFailureListener === undefined && removeFailureListener === undefined) {
-    return () => undefined;
-  }
-  if (processFailureListener === undefined || removeFailureListener === undefined) {
-    throw new TerminalAppError(
-      "SYTUI_APP_INVALID_STATE",
-      "a process boundary with paired failure hooks",
-      "an incomplete process failure boundary",
-      "provide both onFailure and removeFailureListener or use caller-owned policy",
-    );
-  }
+  const processHooks = requireOwnedProcessHooks(resolveProcessHooks(options));
   const closeOnFailure = createInterruptCloser(() => app.close());
   const listeners: readonly (readonly [SytuiProcessFailureEvent, (cause: unknown) => void])[] =
     PROCESS_FAILURE_EVENTS.map(
@@ -409,7 +397,7 @@ export function installProcessFailureHandlers<State>(
   const installed: Array<readonly [SytuiProcessFailureEvent, (cause: unknown) => void]> = [];
   try {
     for (const [event, listener] of listeners) {
-      processFailureListener.call(processHooks, event, listener);
+      processHooks.onFailure(event, listener);
       installed.push([event, listener]);
     }
   } catch (cause: unknown) {
@@ -499,6 +487,17 @@ export function createSytuiInteractionSurface(
 
 export function resolveProcessHooks(options: SytuiInterruptOptions | undefined): SytuiProcessHooks {
   return options?.process ?? defaultProcessHooks();
+}
+
+/** Validate the capabilities that the owned runner must use after cleanup. */
+export function requireOwnedProcessHooks(processHooks: SytuiProcessHooks): SytuiOwnedProcessHooks {
+  if (isOwnedProcessHooks(processHooks)) return processHooks;
+  throw new TerminalAppError(
+    "SYTUI_APP_INVALID_STATE",
+    "a complete owned process boundary",
+    "an incomplete owned process boundary",
+    "provide on, removeListener, raise, onFailure, removeFailureListener, and rethrow or use caller-owned signal policy",
+  );
 }
 
 export function exposeLifecycle<State>(
@@ -693,6 +692,21 @@ function defaultProcessHooks(): SytuiProcessHooks {
       });
     },
   };
+}
+
+function isOwnedProcessHooks(value: SytuiProcessHooks): value is SytuiOwnedProcessHooks {
+  try {
+    return (
+      typeof value.on === "function" &&
+      typeof value.removeListener === "function" &&
+      typeof value.raise === "function" &&
+      typeof value.onFailure === "function" &&
+      typeof value.removeFailureListener === "function" &&
+      typeof value.rethrow === "function"
+    );
+  } catch {
+    return false;
+  }
 }
 
 function processSignals(processHooks: SytuiProcessHooks): readonly SytuiProcessSignal[] {
