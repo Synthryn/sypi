@@ -34,6 +34,17 @@ npm --prefix examples/sytui-showcase run sytui:build
 npm --prefix examples/sytui-showcase run sytui:run
 ```
 
+Run the deterministic interaction tour when a physical terminal is not
+available:
+
+```sh
+npm --prefix examples/sytui-showcase run sytui:tour
+```
+
+The tour starts and closes a real public SyTUI app with injected streams, then
+drives pointer activation, `Escape`, and a compact resize. Its output reports
+the exercised routes and frame count; it does not claim physical PTY coverage.
+
 Use `Escape` to close an open overlay, `Enter` on focused controls, and
 `ArrowLeft`/`ArrowRight` to change the active tab. The top-bar actions also
 have mouse targets. The source is a normal public consumer: runtime code
@@ -48,3 +59,11 @@ npm run sytui:check
 The check also runs the deterministic PTY smoke when `node-pty` can allocate a
 local PTY; unsupported hosts report a skipped observation instead of claiming
 terminal coverage.
+
+The packed-consumer check archives SyTUI's runtime packages and this showcase,
+installs those archives offline in a temporary project, then renders and
+interacts with the installed package. It is separate from `npm pack --dry-run`:
+
+```sh
+npm --prefix examples/sytui-showcase run sytui:pack:install
+```
