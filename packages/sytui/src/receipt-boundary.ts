@@ -16,9 +16,22 @@ const MAX_PUBLIC_RECEIPT_ITEMS = 65_536;
 const MAX_PUBLIC_ARGUMENTS = 1_024;
 const MAX_PUBLIC_STRING_LENGTH = 1_048_576;
 const MAX_PUBLIC_ERROR_ITEMS = 256;
+const MAX_PUBLIC_POINTER_COORDINATE = 1_000_000;
 const PUBLIC_ERROR_CODE_FALLBACK = "SYTUI_APP_FAILURE";
 const PUBLIC_ERROR_TEXT_FALLBACK = "unknown interaction diagnostic";
 const PUBLIC_ERROR_REMEDY_FALLBACK = "review the interaction error and try again";
+const INTERACTION_ERROR_CODES = [
+  "interaction-command-conflict",
+  "interaction-command-invalid",
+  "interaction-command-missing",
+  "interaction-event-failed",
+  "interaction-focus-invalid",
+  "interaction-hit-test-invalid",
+  "interaction-limit-exceeded",
+  "interaction-modal-invalid",
+  "interaction-pointer-invalid",
+  "interaction-target-invalid",
+] as const;
 
 type PublicInputEvent = SytuiStepReceipt["input"]["events"][number];
 type PublicInputKeyEvent = Extract<PublicInputEvent, { readonly type: "key" }>;
@@ -222,6 +235,7 @@ function adaptCommandInvocation(value: unknown): PublicCommandInvocation {
   const sequence = optionalField(command, "sequence");
   const gesture = optionalField(command, "gesture");
   const button = optionalField(command, "button");
+  const pointer = optionalField(command, "pointer");
   return Object.freeze({
     commandId: requiredString(requiredField(command, "commandId"), "command id"),
     actionId: nullableString(requiredField(command, "actionId"), "action id"),
@@ -257,6 +271,26 @@ function adaptCommandInvocation(value: unknown): PublicCommandInvocation {
             "command button",
           ),
         }),
+    ...(pointer === undefined ? {} : { pointer: adaptPointerMetadata(pointer, "command pointer") }),
+  });
+}
+
+function adaptPointerMetadata(
+  value: unknown,
+  label: string,
+): NonNullable<PublicCommandInvocation["pointer"]> {
+  const pointer = readRecord(value, label);
+  return Object.freeze({
+    phase: requiredEnum(
+      requiredField(pointer, "phase"),
+      ["cancel", "move", "press", "release", "wheel"] as const,
+      `${label} phase`,
+    ),
+    column: pointerCoordinate(requiredField(pointer, "column"), `${label} column`),
+    row: pointerCoordinate(requiredField(pointer, "row"), `${label} row`),
+    deltaColumn: pointerDelta(requiredField(pointer, "deltaColumn"), `${label} column delta`),
+    deltaRow: pointerDelta(requiredField(pointer, "deltaRow"), `${label} row delta`),
+    modifiers: adaptCommandModifiers(requiredField(pointer, "modifiers"), `${label} modifiers`),
   });
 }
 
@@ -589,11 +623,13 @@ function adaptErrorTextArray(value: unknown, label: string): readonly string[] {
  * marker on the returned snapshot and never treats caller data as trusted.
  */
 function canonicalErrorCode(value: unknown): string {
-  return new SytuiAppError({
-    code: typeof value === "string" ? value : "",
-    message: PUBLIC_ERROR_TEXT_FALLBACK,
-    remedy: PUBLIC_ERROR_REMEDY_FALLBACK,
-  }).code;
+  return isAllowed(value, INTERACTION_ERROR_CODES)
+    ? value
+    : new SytuiAppError({
+        code: "",
+        message: PUBLIC_ERROR_TEXT_FALLBACK,
+        remedy: PUBLIC_ERROR_REMEDY_FALLBACK,
+      }).code;
 }
 
 function canonicalErrorText(value: unknown, fallback: string, label: string): string {
@@ -637,11 +673,13 @@ function adaptCommandModifiers(
   value: unknown,
   label: string,
 ): readonly ("alt" | "control" | "meta" | "shift")[] {
-  return adaptPublicArray(
-    value,
-    (entry) => requiredEnum(entry, ["alt", "control", "meta", "shift"] as const, label),
-    label,
+  const modifiers = readArray(value, label);
+  if (modifiers.length > 4) throw new TypeError(`too many ${label}`);
+  const output = modifiers.map((entry) =>
+    requiredEnum(entry, ["alt", "control", "meta", "shift"] as const, label),
   );
+  if (new Set(output).size !== output.length) throw new TypeError(`duplicate ${label}`);
+  return Object.freeze(output);
 }
 
 function nullableAdapt<Value>(value: unknown, adapt: (value: unknown) => Value): Value | null {
@@ -732,6 +770,19 @@ function nonNegativeInteger(value: unknown, label: string): number {
 function positiveInteger(value: unknown, label: string): number {
   const integer = safeInteger(value, label);
   if (integer < 1) throw new TypeError(`invalid ${label}`);
+  return integer;
+}
+
+function pointerCoordinate(value: unknown, label: string): number {
+  const integer = safeInteger(value, label);
+  if (integer < 0 || integer > MAX_PUBLIC_POINTER_COORDINATE)
+    throw new TypeError(`invalid ${label}`);
+  return integer;
+}
+
+function pointerDelta(value: unknown, label: string): number {
+  const integer = safeInteger(value, label);
+  if (Math.abs(integer) > MAX_PUBLIC_POINTER_COORDINATE) throw new TypeError(`invalid ${label}`);
   return integer;
 }
 

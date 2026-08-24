@@ -243,6 +243,16 @@ describe("sytui public errors", () => {
     expect(formatSytuiError(error)).not.toContain("private.example");
   });
 
+  it("removes bidirectional control characters before exposing diagnostics", () => {
+    const error = new SytuiAppError(
+      "SYTUI_APP_FAILURE",
+      "left\u202Eright\u2066isolated\u2069\u200F",
+    );
+
+    expect(error.message).toBe("left�right�isolated��");
+    expect(error.message).not.toMatch(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u);
+  });
+
   it("guards only the marked public shape", () => {
     const serialized: SytuiError = {
       code: "SYTUI_INPUT_FAILURE",
@@ -268,6 +278,20 @@ describe("sytui public errors", () => {
       "SYTUI_UNKNOWN_ERROR: unexpected application failure — review the application error and try again",
     );
     expect(formatSytuiError({ reason: "not an error" })).toBe(
+      "SYTUI_UNKNOWN_ERROR: unexpected application failure — review the application error and try again",
+    );
+  });
+
+  it("does not format an untrusted serialized error as an owned error", () => {
+    const serialized: SytuiError = {
+      code: "SYTUI_APP_FAILURE",
+      message: "caller-controlled message",
+      remedy: "caller-controlled remedy",
+      redacted: true,
+    };
+
+    expect(isSytuiError(serialized)).toBe(true);
+    expect(formatSytuiError(serialized)).toBe(
       "SYTUI_UNKNOWN_ERROR: unexpected application failure — review the application error and try again",
     );
   });

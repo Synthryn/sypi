@@ -111,9 +111,8 @@ export function isSytuiError(value: unknown): value is SytuiError {
 
 /** Format a public or unknown failure without leaking raw diagnostics. */
 export function formatSytuiError(value: unknown): string {
-  const publicError = readSytuiError(value);
-  if (publicError !== null) {
-    return formatParts(publicError.code, publicError.message, publicError.remedy);
+  if (isOwnedSytuiAppError(value)) {
+    return formatParts(value.code, value.message, value.remedy);
   }
   return formatParts(UNKNOWN_ERROR_CODE, "unexpected application failure", DEFAULT_ERROR_REMEDY);
 }
@@ -224,9 +223,22 @@ function replaceTerminalControls(value: string): string {
       output += "�";
       continue;
     }
-    output += code <= 0x1f || (code >= 0x7f && code <= 0x9f) ? "�" : value.charAt(index);
+    output +=
+      code <= 0x1f || (code >= 0x7f && code <= 0x9f) || isBidiControl(code)
+        ? "�"
+        : value.charAt(index);
   }
   return output;
+}
+
+function isBidiControl(code: number): boolean {
+  return (
+    code === 0x061c ||
+    code === 0x200e ||
+    code === 0x200f ||
+    (code >= 0x202a && code <= 0x202e) ||
+    (code >= 0x2066 && code <= 0x2069)
+  );
 }
 
 function terminalEscapeEnd(value: string, start: number): number | null {

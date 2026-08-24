@@ -7,6 +7,7 @@ import type {
   SytuiStepReceipt,
   SytuiWriteReceipt,
   SytuiInteractionDispatchResult,
+  SytuiInteractionReceipt,
 } from "../src/index.ts";
 import { isSytuiError } from "../src/errors.ts";
 
@@ -295,13 +296,31 @@ describe("public error boundary", () => {
 
   it("canonicalizes successful interaction dispatch receipts", async () => {
     const event = { type: "eof" as const, routeGeneration: "0" };
+    const pointer = {
+      phase: "press" as const,
+      column: 4,
+      row: 2,
+      deltaColumn: 0,
+      deltaRow: 0,
+      modifiers: ["control"] as const,
+    };
+    const command = {
+      commandId: "activate",
+      actionId: null,
+      inputRoute: "pointer" as const,
+      targetId: null,
+      arguments: {},
+      gesture: "activate" as const,
+      button: "primary" as const,
+      pointer,
+    };
     const value = {
-      command: null,
+      command,
       event,
-      handled: false,
+      handled: true,
       keyboard: null,
       pointer: null,
-      route: "ignored" as const,
+      route: "pointer" as const,
       targetId: null,
       terminalFocused: false,
       viewport: null,
@@ -333,6 +352,13 @@ describe("public error boundary", () => {
         "privateField",
       ),
     ).toBe(false);
+    expect(requireDispatchValue(app.interaction.dispatch(event)).command?.pointer).toEqual(pointer);
+    expect(
+      requireDispatchValue(await app.interaction.dispatchAsync(event)).command?.pointer,
+    ).toEqual(pointer);
+    expect(
+      requireDispatchValue((await app.interaction.dispatchBatchAsync([event]))[0]).command?.pointer,
+    ).toEqual(pointer);
   });
 
   it("emits one omission sentinel for a bounded aggregate tree", () => {
@@ -354,7 +380,7 @@ function requireAggregateFailure(value: unknown): AggregateError {
   return value;
 }
 
-function requireDispatchValue(result: SytuiInteractionDispatchResult): object {
+function requireDispatchValue(result: SytuiInteractionDispatchResult): SytuiInteractionReceipt {
   if (!result.ok) throw new Error("expected a successful interaction result");
   return result.value;
 }
