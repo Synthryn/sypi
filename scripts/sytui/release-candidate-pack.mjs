@@ -37,7 +37,8 @@ import {
   sameJson,
 } from "./release-candidate-pack-support.mjs";
 import { validateReleaseCandidate } from "./release-candidate-pack-validation.mjs";
-import { installConsumer, runConsumer } from "./release-candidate-pack-process.mjs";
+import { installConsumer } from "./release-candidate-pack-install.mjs";
+import { runConsumer } from "./release-candidate-pack-process.mjs";
 import {
   buildReleaseCandidateReceipt,
   validateReleaseCandidateReceipt,

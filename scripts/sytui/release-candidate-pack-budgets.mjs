@@ -1,8 +1,10 @@
 const splitBudget = (maxLines, maxComplexity) =>
   Object.freeze({ maxLines, maxComplexity, nextSplit: "split" });
+const budget = (maxLines, maxComplexity, nextSplit) =>
+  Object.freeze({ maxLines, maxComplexity, nextSplit });
 
 export const RELEASE_CANDIDATE_PACK_BUDGETS = Object.freeze({
-  "scripts/sytui/release-candidate-pack-budgets.mjs": splitBudget(40, 2),
+  "scripts/sytui/release-candidate-pack-budgets.mjs": splitBudget(56, 2),
   "scripts/sytui/release-candidate-pack-validation.mjs": Object.freeze({
     maxLines: 150,
     maxComplexity: 44,
@@ -13,6 +15,21 @@ export const RELEASE_CANDIDATE_PACK_BUDGETS = Object.freeze({
     maxComplexity: 8,
     nextSplit: "consumer installation from receipt process supervision",
   }),
+  "scripts/sytui/release-candidate-pack-process-environment.mjs": budget(
+    68,
+    8,
+    "environment allowlist from child failure redaction",
+  ),
+  "scripts/sytui/release-candidate-pack-process-command.mjs": budget(
+    20,
+    4,
+    "command execution from child failure redaction",
+  ),
+  "scripts/sytui/release-candidate-pack-install.mjs": budget(
+    31,
+    4,
+    "consumer install command from process environment policy",
+  ),
   "scripts/sytui/release-candidate-pack-publication.mjs": Object.freeze({
     maxLines: 120,
     maxComplexity: 60,
