@@ -1,7 +1,9 @@
+import { performance } from "node:perf_hooks";
 import { describe, expect, it } from "vitest";
 
 import {
   createAccessibilitySnapshot,
+  openAccessibilityView,
   type AccessibilityProjectionInput,
   type AccessibilitySourceNode,
 } from "../src/accessibility.ts";
@@ -163,4 +165,68 @@ describe("incremental accessibility projection", () => {
     requireCrossReferenceFailure(createAccessibilitySnapshot(candidate));
     expect(initial.nodes[1]?.relationships).toEqual([]);
   });
+
+  it("keeps maximum-size live comparison and view opening within a bounded latency budget", () => {
+    const maximumState = Object.freeze({
+      checked: null,
+      disabled: false,
+      expanded: null,
+      selected: false,
+    });
+    const root: AccessibilitySourceNode = {
+      id: 0n,
+      parentId: null,
+      role: "application",
+      name: "node-0",
+      description: "description-0",
+      state: maximumState,
+      text: "node-0",
+      live: "polite",
+    };
+    const children = Array.from({ length: 4095 }, (_, offset): AccessibilitySourceNode => {
+      const index = offset + 1;
+      return {
+        id: BigInt(index),
+        parentId: 0n,
+        role: "status",
+        name: `node-${index}`,
+        description: `description-${index}`,
+        state: maximumState,
+        text: `node-${index}`,
+        live: "polite",
+      };
+    });
+    const nodes: readonly AccessibilitySourceNode[] = [root, ...children];
+    const first = requireValue(
+      createAccessibilitySnapshot({
+        sessionGeneration: 1n,
+        revision: 1n,
+        focusedNodeId: 1n,
+        nodes,
+      }),
+    );
+    const incremental: AccessibilityProjectionInput = {
+      sessionGeneration: 1n,
+      revision: 2n,
+      focusedNodeId: 1n,
+      nodes,
+      fullResync: false,
+      previousSnapshot: first,
+    };
+    const samples: number[] = [];
+
+    for (let sample = 0; sample < 3; sample += 1) {
+      const started = performance.now();
+      const next = requireValue(createAccessibilitySnapshot(incremental));
+      const view = requireValue(openAccessibilityView(next));
+      samples.push(performance.now() - started);
+      expect(next.liveUpdates).toHaveLength(0);
+      expect(view.records).toHaveLength(nodes.length);
+      expect(view.lines).toHaveLength(nodes.length);
+    }
+
+    const median = samples.toSorted((left, right) => left - right)[1];
+    expect(median).toBeDefined();
+    expect(median).toBeLessThan(1_000);
+  }, 30_000);
 });

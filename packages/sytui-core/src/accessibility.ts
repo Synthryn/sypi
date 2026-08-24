@@ -153,9 +153,7 @@ export function createAccessibilitySnapshot(
 
     const liveUpdates = fullResync
       ? candidateLiveUpdates
-      : candidateLiveUpdates.filter((update) =>
-          hasChangedLiveUpdate(previousSnapshot, update, textualProjection),
-        );
+      : filterChangedLiveUpdates(previousSnapshot, candidateLiveUpdates, textualProjection);
 
     const focusedNodeId = normalizeFocusedNodeId(input.focusedNodeId, ids);
     const snapshot: AccessibilitySnapshot = Object.freeze({
@@ -189,27 +187,43 @@ function requiresFullResync(
   );
 }
 
-function hasChangedLiveUpdate(
+function filterChangedLiveUpdates(
   previousSnapshot: AccessibilitySnapshot | null,
-  update: AccessibilitySnapshot["liveUpdates"][number],
+  updates: readonly AccessibilitySnapshot["liveUpdates"][number][],
   currentProjection: readonly AccessibilityTextLine[],
-): boolean {
-  if (previousSnapshot === null) return true;
-  const previousText = previousSnapshot.textualProjection.find(
-    (record) => record.nodeId === update.nodeId,
-  )?.text;
-  if (previousText !== update.text) return true;
-  const previousUpdate = previousSnapshot.liveUpdates.find(
-    (candidate) => candidate.nodeId === update.nodeId,
+): readonly AccessibilitySnapshot["liveUpdates"][number][] {
+  if (previousSnapshot === null) return updates;
+
+  const previousTextByNodeId = new Map<string, string>(
+    previousSnapshot.textualProjection.map((record) => [record.nodeId, record.text]),
   );
+  const previousUpdateByNodeId = new Map<string, AccessibilitySnapshot["liveUpdates"][number]>(
+    previousSnapshot.liveUpdates.map((update) => [update.nodeId, update]),
+  );
+  const currentTextByNodeId = new Map<string, string>(
+    currentProjection.map((record) => [record.nodeId, record.text]),
+  );
+
+  return updates.filter((update) =>
+    hasChangedLiveUpdate(update, previousTextByNodeId, previousUpdateByNodeId, currentTextByNodeId),
+  );
+}
+
+function hasChangedLiveUpdate(
+  update: AccessibilitySnapshot["liveUpdates"][number],
+  previousTextByNodeId: ReadonlyMap<string, string>,
+  previousUpdateByNodeId: ReadonlyMap<string, AccessibilitySnapshot["liveUpdates"][number]>,
+  currentTextByNodeId: ReadonlyMap<string, string>,
+): boolean {
+  const previousText = previousTextByNodeId.get(update.nodeId);
+  if (previousText !== update.text) return true;
+  const previousUpdate = previousUpdateByNodeId.get(update.nodeId);
   if (previousUpdate !== undefined) {
     return previousUpdate.politeness !== update.politeness;
   }
   // A previous incremental frame may intentionally omit a live update. Its
   // complete textual projection still proves that the announcement is not new.
-  return !currentProjection.some(
-    (record) => record.nodeId === update.nodeId && record.text === previousText,
-  );
+  return currentTextByNodeId.get(update.nodeId) !== previousText;
 }
 
 export function openAccessibilityView(
@@ -224,8 +238,11 @@ export function openAccessibilityView(
       invalid("a maximum accessibility view line count between 1 and 4096", String(maxLines));
     }
     const includeDescriptions = options.includeDescriptions ?? true;
+    const nodesById = new Map<string, AccessibilityNode>(
+      snapshot.nodes.map((node) => [node.id, node]),
+    );
     const records = snapshot.textualProjection.slice(0, maxLines).map((record) => {
-      const node = snapshot.nodes.find((candidate) => candidate.id === record.nodeId);
+      const node = nodesById.get(record.nodeId);
       const description =
         includeDescriptions && node?.description !== null ? node?.description : null;
       const text =
