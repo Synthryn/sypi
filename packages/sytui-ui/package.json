@@ -27,7 +27,7 @@
     "format": "oxfmt --config ../../.oxfmtrc.json --write src test",
     "format:check": "oxfmt --config ../../.oxfmtrc.json --check src test",
     "pack:check": "node ../sytui/scripts/pack-check.mjs",
-    "test": "npm run build && vitest run --config vitest.config.ts && node --test test/public-import.test.mjs"
+    "test": "npm run build && vitest run --config vitest.config.ts && node --test test/public-import.test.mjs test/public-callable-types.test.mjs"
   },
   "dependencies": {
     "@sytui/controllers": "0.0.0",
