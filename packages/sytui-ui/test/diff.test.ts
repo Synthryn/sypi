@@ -136,9 +136,9 @@ describe("SyTUI Diff surface", () => {
     const surface = Diff({ id: "changes", lines: rows, columns: 120, showLineNumbers: true });
 
     expect(surface.children.map((child) => child.props.id)).toEqual([
-      "changes:diff-row:0:one",
-      "changes:diff-row:1:two",
-      "changes:diff-row:2:three",
+      "changes:diff-row:key-one",
+      "changes:diff-row:key-two",
+      "changes:diff-row:key-three",
     ]);
     expect(surface.children[1]?.props.semantics).toMatchObject({
       role: "listitem",

@@ -78,6 +78,13 @@ import {
   suffixedId,
 } from "./catalogue/shell-policy.ts";
 import { withResponsiveColumns } from "./responsive.ts";
+import {
+  defaultDrawerBindings,
+  dialogBindings,
+  drawerCells,
+  drawerStyle,
+  shellStyle,
+} from "./shell-render-helpers.ts";
 export type * from "./authoring-types.ts";
 export { DocumentEditor, DocumentEditorView } from "./document-editor-view.ts";
 export type * from "./document-editor-view.ts";
@@ -124,6 +131,8 @@ export { AgentStream } from "./agent-stream.ts";
 export type { AgentStreamProps } from "./agent-stream.ts";
 export { ApprovalQueue } from "./approval-queue.ts";
 export type { ApprovalQueueProps } from "./approval-queue.ts";
+export { QuestionQueue } from "./question-queue.ts";
+export type { QuestionQueueProps } from "./question-queue.ts";
 export type {
   ActionBindingOptions,
   UIActionContext,
@@ -153,9 +162,16 @@ export type {
   ControllerSetActionMap,
 } from "./controller-actions.ts";
 export {
+  AgentStreamController,
+  ApprovalQueueController,
+  questionActionForId,
+  questionActionId,
+  questionOptionActionId,
   ComboboxController,
   ContextMenuController,
   DialogController,
+  DocumentEditorController,
+  DocumentEditorInputController,
   ListController,
   MenuController,
   SelectionController,
@@ -165,27 +181,10 @@ export {
   TextInputController,
   TreeController,
   VirtualizationController,
+  QuestionQueueController,
   MAX_TREE_DEPTH,
 } from "./controllers.ts";
-export type {
-  Controller,
-  ControllerDispatch,
-  ControllerInput,
-  ControllerResult,
-  ControllerSnapshot,
-  ComboboxControllerOptions,
-  ComboboxSnapshot,
-  ContextMenuControllerOptions,
-  ContextMenuSnapshot,
-  DialogSnapshot,
-  SelectionControllerOptions,
-  SelectionSnapshot,
-  TextInputSnapshot,
-  TranscriptSnapshot,
-  TreeControllerItem,
-  TreeControllerOptions,
-  VirtualizationSnapshot,
-} from "./controllers.ts";
+export type * from "./controllers.ts";
 
 export {
   AppShell,
@@ -807,57 +806,5 @@ function dialogSemantics(
     ...(source?.live === undefined ? {} : { live: source.live }),
     ...(source?.sensitive === undefined ? {} : { sensitive: source.sensitive }),
     ...(source?.state === undefined ? {} : { state: source.state }),
-  });
-}
-
-function dialogBindings(): readonly UIActionBinding[] {
-  return Object.freeze([
-    createActionBinding({
-      commandId: "dialog.close",
-      title: "close dialog",
-      keyboardRoutes: Object.freeze([{ keys: Object.freeze(["Escape"]) }]),
-      pointerRoutes: Object.freeze([{ gesture: "context" as const, button: "secondary" as const }]),
-    }),
-  ]);
-}
-
-function defaultDrawerBindings(commandId: string, label: string): readonly UIActionBinding[] {
-  return Object.freeze([
-    createActionBinding({
-      commandId,
-      title: `close ${label}`,
-      keyboardRoutes: Object.freeze([{ keys: Object.freeze(["Escape"]) }]),
-      pointerRoutes: Object.freeze([{ gesture: "context" as const, button: "secondary" as const }]),
-    }),
-  ]);
-}
-
-function drawerStyle(style: UIStyle | undefined): UIStyle {
-  return {
-    ...style,
-    layout: {
-      ...style?.layout,
-      direction: "row",
-      width: { kind: "percent", basisPoints: 10_000 },
-      height: { kind: "percent", basisPoints: 10_000 },
-    },
-  };
-}
-
-function shellStyle(style: UIStyle | undefined, direction: "column" | "row"): UIStyle {
-  return {
-    ...style,
-    layout: {
-      ...style?.layout,
-      direction,
-      width: style?.layout?.width ?? { kind: "percent", basisPoints: 10_000 },
-    },
-  };
-}
-
-function drawerCells(value: number): Readonly<{ readonly kind: "cells"; readonly value: number }> {
-  return Object.freeze({
-    kind: "cells",
-    value: Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0,
   });
 }

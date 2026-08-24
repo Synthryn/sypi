@@ -1,0 +1,187 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  MAX_QUESTION_COUNT,
+  MAX_QUESTION_OPTIONS,
+  QuestionQueueController,
+  questionActionForId,
+  questionActionId,
+  questionOptionActionId,
+  type QuestionRequest,
+} from "../src/index.ts";
+
+const request: QuestionRequest = {
+  id: "plan",
+  title: "Choose a plan",
+  questions: [
+    {
+      question: "Which plan should we use?",
+      header: "Plan",
+      options: [
+        { label: "fast", description: "finish quickly", recommended: true },
+        { label: "safe", description: "take the cautious path" },
+      ],
+      custom: false,
+    },
+    {
+      question: "Which extras should be enabled?",
+      header: "Extras",
+      options: [
+        { label: "logs", description: "retain logs" },
+        { label: "metrics", description: "retain metrics" },
+      ],
+      multiple: true,
+    },
+  ],
+};
+
+function controllerWithRequest(): QuestionQueueController {
+  return new QuestionQueueController({
+    pending: [request],
+    instanceTokenFactory: (() => {
+      let index = 0;
+      return () => `token-${String(index++)}`;
+    })(),
+  });
+}
+
+function pendingRequest(controller: QuestionQueueController) {
+  const pending = controller.snapshot.pending[0];
+  if (pending === undefined) throw new Error("missing pending question");
+  return pending;
+}
+
+describe("QuestionQueueController", () => {
+  it("normalizes bounded prompt defaults and gives every request a token", () => {
+    const controller = controllerWithRequest();
+    const pending = controller.snapshot.pending[0];
+    expect(pending).toMatchObject({
+      id: "plan",
+      instanceToken: "token-0",
+      questions: [
+        { header: "Plan", multiple: false, custom: false },
+        { header: "Extras", multiple: true, custom: true },
+      ],
+    });
+    expect(Object.isFrozen(pending)).toBe(true);
+    expect(Object.isFrozen(pending?.questions)).toBe(true);
+  });
+
+  it("replies with option and free-form answers and records immutable history", () => {
+    const controller = controllerWithRequest();
+    const token = controller.snapshot.pending[0]?.instanceToken;
+    expect(controller.reply("plan", token, [["fast"], ["logs", "custom notes"]])).toMatchObject({
+      ok: true,
+      value: {
+        pending: [],
+        history: [
+          { id: "plan", resolution: "replied", answers: [["fast"], ["logs", "custom notes"]] },
+        ],
+      },
+    });
+    expect(Object.isFrozen(controller.snapshot.history[0]?.answers)).toBe(true);
+  });
+
+  it("requires the current instance token before resolving a reused request ID", () => {
+    const controller = controllerWithRequest();
+    const oldToken = controller.snapshot.pending[0]?.instanceToken;
+    expect(controller.cancel("plan", oldToken)).toMatchObject({ ok: true });
+    expect(controller.enqueue({ ...request, instanceToken: "token-new" })).toMatchObject({
+      ok: true,
+    });
+    expect(controller.expire("plan", oldToken)).toMatchObject({
+      ok: false,
+      error: { operation: "question.expire", code: "controller-invalid-input" },
+    });
+    expect(controller.expire("plan", "token-new")).toMatchObject({
+      ok: true,
+      value: { pending: [], history: [{ resolution: "cancelled" }, { resolution: "expired" }] },
+    });
+  });
+
+  it("supports command dispatch with answer payloads and rejects stale commands", () => {
+    const controller = controllerWithRequest();
+    const token = controller.snapshot.pending[0]?.instanceToken;
+    expect(
+      controller.dispatch({
+        kind: "command",
+        commandId: "question.reply",
+        text: "plan",
+        instanceToken: token,
+        answers: [["safe"], []],
+      }),
+    ).toMatchObject({ ok: true, value: { commandId: "question.reply", activated: true } });
+    expect(
+      controller.dispatch({
+        kind: "command",
+        commandId: "question.cancel",
+        text: "plan",
+        instanceToken: token,
+      }),
+    ).toMatchObject({ ok: false, error: { code: "controller-invalid-input" } });
+  });
+
+  it("creates and resolves stable action identities", () => {
+    const controller = controllerWithRequest();
+    const pending = pendingRequest(controller);
+    const optionId = questionOptionActionId(pending, 0, 1);
+    expect(questionActionForId(controller.snapshot, optionId)).toMatchObject({
+      id: "plan",
+      instanceToken: pending.instanceToken,
+      kind: "select",
+      questionIndex: 0,
+      optionIndex: 1,
+    });
+    const replyId = questionActionId(pending, "reply");
+    expect(questionActionForId(controller.snapshot, replyId)).toMatchObject({
+      id: "plan",
+      instanceToken: pending.instanceToken,
+      kind: "reply",
+    });
+    expect(questionActionForId(controller.snapshot, "question:missing")).toBeUndefined();
+  });
+
+  it("rejects malformed bounds and invalid answers transactionally", () => {
+    expect(
+      () =>
+        new QuestionQueueController({
+          pending: [
+            {
+              id: "bad",
+              questions: Array.from({ length: MAX_QUESTION_COUNT + 1 }, () => ({
+                question: "too many",
+                options: [{ label: "one" }, { label: "two" }],
+              })),
+            },
+          ],
+        }),
+    ).toThrow("unbounded or malformed request");
+    expect(
+      () =>
+        new QuestionQueueController({
+          pending: [
+            {
+              id: "bad-options",
+              questions: [
+                {
+                  question: "too many options",
+                  options: Array.from({ length: MAX_QUESTION_OPTIONS + 1 }, (_, index) => ({
+                    label: String(index),
+                  })),
+                },
+              ],
+            },
+          ],
+        }),
+    ).toThrow("unbounded or malformed request");
+
+    const controller = controllerWithRequest();
+    const token = controller.snapshot.pending[0]?.instanceToken;
+    expect(controller.reply("plan", token, [["not-an-option"], []])).toMatchObject({
+      ok: false,
+      error: { code: "controller-invalid-input" },
+    });
+    expect(controller.snapshot.pending).toHaveLength(1);
+    expect(controller.snapshot.history).toHaveLength(0);
+  });
+});

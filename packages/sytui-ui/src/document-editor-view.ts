@@ -109,8 +109,8 @@ export const DocumentEditor: CatalogueComponent<DocumentEditorViewProps> = (
     viewport: viewportInput,
     caret,
     selection,
-    undoCommandId = "document-editor.undo",
-    redoCommandId = "document-editor.redo",
+    undoCommandId: suppliedUndoCommandId,
+    redoCommandId: suppliedRedoCommandId,
     scrollCommandId = "document-editor.scroll",
     saveCommandId = "document-editor.save",
     cancelCommandId = "document-editor.cancel",
@@ -118,6 +118,12 @@ export const DocumentEditor: CatalogueComponent<DocumentEditorViewProps> = (
     ...rest
   } = props;
   const interactionController = inputControllerFor(controller);
+  const undoCommandId =
+    suppliedUndoCommandId ??
+    (interactionController === undefined ? "document-editor.undo" : "input.undo");
+  const redoCommandId =
+    suppliedRedoCommandId ??
+    (interactionController === undefined ? "document-editor.redo" : "input.redo");
   const documentController = documentControllerFor(controller);
   const interactionSnapshot = interactionController?.snapshot;
   const viewport = resolveViewport(viewportInput);
@@ -173,6 +179,7 @@ export const DocumentEditor: CatalogueComponent<DocumentEditorViewProps> = (
         cancelCommandId,
       },
       disabled,
+      interactionController !== undefined,
     );
   return NativeInput(
     cleanProps({
@@ -472,6 +479,7 @@ function positionOffset(
 function documentEditorBindings(
   commands: DocumentEditorCommands,
   disabled: boolean,
+  inputControllerAttached = false,
 ): readonly ReturnType<typeof createActionBinding>[] {
   const inputRoute = (commandId: string, title: string, keys: readonly string[]) =>
     createActionBinding({
@@ -483,7 +491,7 @@ function documentEditorBindings(
     });
   return Object.freeze([
     createActionBinding({
-      commandId: "editor.focus",
+      commandId: inputControllerAttached ? "input.focus" : "editor.focus",
       title: "focus document editor",
       disabled,
       keyboardRoutes: [{ keys: ["Enter"] }],
@@ -492,22 +500,34 @@ function documentEditorBindings(
         { gesture: "drag", button: "primary" },
       ],
     }),
-    inputRoute(commands.undoCommandId, "undo document edit", ["Control+Z"]),
-    inputRoute(commands.redoCommandId, "redo document edit", ["Control+Y", "Control+Shift+Z"]),
+    inputRoute(
+      commands.undoCommandId,
+      "undo document edit",
+      inputControllerAttached && commands.undoCommandId === "input.undo" ? [] : ["Control+Z"],
+    ),
+    inputRoute(
+      commands.redoCommandId,
+      "redo document edit",
+      inputControllerAttached && commands.redoCommandId === "input.redo"
+        ? []
+        : ["Control+Y", "Control+Shift+Z"],
+    ),
     inputRoute(commands.saveCommandId, "save document", ["Control+S"]),
     inputRoute(commands.cancelCommandId, "cancel document edit", ["Escape"]),
     createActionBinding({
       commandId: commands.scrollCommandId,
       title: "scroll document editor",
       disabled,
-      keyboardRoutes: [
-        { keys: ["ArrowUp"] },
-        { keys: ["ArrowDown"] },
-        { keys: ["PageUp"] },
-        { keys: ["PageDown"] },
-        { keys: ["Home"] },
-        { keys: ["End"] },
-      ],
+      keyboardRoutes: inputControllerAttached
+        ? []
+        : [
+            { keys: ["ArrowUp"] },
+            { keys: ["ArrowDown"] },
+            { keys: ["PageUp"] },
+            { keys: ["PageDown"] },
+            { keys: ["Home"] },
+            { keys: ["End"] },
+          ],
       pointerRoutes: [{ gesture: "scroll", button: null }],
     }),
   ]);

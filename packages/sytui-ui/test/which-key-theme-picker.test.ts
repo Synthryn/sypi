@@ -71,8 +71,8 @@ describe("@sytui/ui which-key", () => {
     const view = WhichKey({ id: "shortcuts", inspection });
 
     expect(view.children).toHaveLength(2);
-    expect(property(view.children[0], "id")).toBe("shortcuts:which-key-row:0:palette.open");
-    expect(property(view.children[1], "id")).toBe("shortcuts:which-key-row:1:palette.open");
+    expect(property(view.children[0], "id")).toBe("shortcuts:which-key-row:key-palette.open");
+    expect(property(view.children[1], "id")).toBe("shortcuts:which-key-row:index-1");
     expect(bindings(view.children[0])).toEqual(
       expect.arrayContaining([expect.objectContaining({ actionId: "palette.open" })]),
     );

@@ -50,13 +50,38 @@ export function sameKey(left: UIKey, right: UIKey): boolean {
 export function scopedNodeId(
   ownerId: UIKey | undefined,
   collection: string,
-  itemId: UIKey,
+  itemId: UIKey | undefined,
   index: number,
 ): UIKey | undefined {
   if (ownerId === undefined) return undefined;
   const prefix = `${String(ownerId)}:${collection}:`;
-  const source = `${prefix}${String(index)}:${String(itemId)}`;
+  const identity =
+    itemId === undefined ? `index-${String(index)}` : `key-${canonicalItemKey(itemId)}`;
+  const source = `${prefix}${identity}`;
   return boundedComponentId(source);
+}
+
+/** Keep the first occurrence keyed; repeated or unkeyed entries use position. */
+export function collectionItemKeys(
+  itemIds: readonly (UIKey | undefined)[],
+): readonly (UIKey | undefined)[] {
+  const seen = new Set<string>();
+  return itemIds.map((itemId) => {
+    if (itemId === undefined) return undefined;
+    const key = canonicalItemKey(itemId);
+    if (seen.has(key)) return undefined;
+    seen.add(key);
+    return itemId;
+  });
+}
+
+export function activeCollectionLabel(
+  rows: readonly { readonly id: UIKey; readonly label?: string }[],
+  activeIndex: number,
+): string | undefined {
+  if (activeIndex < 0) return undefined;
+  const row = rows[activeIndex];
+  return row?.label ?? (row === undefined ? undefined : String(row.id));
 }
 
 /** Keep relationship/node IDs within the spec bound without losing determinism. */
@@ -67,7 +92,11 @@ export function boundedComponentId(value: string): string {
 }
 
 /** Stable keys let the JSX projector derive a path-scoped ID for unlabelled roots. */
-export function scopedNodeKey(collection: string, itemId: UIKey, index: number): string {
+export function scopedNodeKey(
+  collection: string,
+  itemId: UIKey | undefined,
+  index: number,
+): string {
   return `sytui:${collection}:${String(index)}:${stableIdentity(String(itemId))}`;
 }
 
@@ -76,7 +105,7 @@ export function scopedView(
   props: Readonly<object>,
   ownerId: UIKey | undefined,
   collection: string,
-  itemId: UIKey,
+  itemId: UIKey | undefined,
   index: number,
 ): UIElement {
   const id = scopedNodeId(ownerId, collection, itemId, index);
@@ -86,6 +115,10 @@ export function scopedView(
     undefined,
     id === undefined ? scopedNodeKey(collection, itemId, index) : null,
   );
+}
+
+function canonicalItemKey(itemId: UIKey): string {
+  return String(itemId);
 }
 
 export function cellLayout(columnCount: number): UILayoutStyle {

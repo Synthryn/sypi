@@ -55,14 +55,14 @@ describe("ToastStack", () => {
     expect(stack.props).toMatchObject({
       semantics: {
         role: "region",
-        relationships: ["notices:toast:0:sync", "notices:toast:1:warning"],
+        relationships: ["notices:toast:key-sync", "notices:toast:key-warning"],
       },
       style: { layout: { width: { kind: "percent", basisPoints: 10_000 } } },
     });
     const first = childAt(stack, 0);
     expect(first).toMatchObject({
       kind: "overlay",
-      props: { id: "notices:toast:0:sync" },
+      props: { id: "notices:toast:key-sync" },
     });
     const dismiss = findCommand(first, "toast-queue.dismiss");
     expect(dismiss).toBeDefined();
@@ -138,7 +138,7 @@ describe("ToastStack", () => {
     });
 
     expect(stack.children).toHaveLength(MAX_TOAST_STACK_ITEMS);
-    expect(childAt(stack, 0).props.id).toBe("notices:toast:0:notice-0");
-    expect(childAt(stack, MAX_TOAST_STACK_ITEMS - 1).props.id).toBe("notices:toast:63:notice-63");
+    expect(childAt(stack, 0).props.id).toBe("notices:toast:key-notice-0");
+    expect(childAt(stack, MAX_TOAST_STACK_ITEMS - 1).props.id).toBe("notices:toast:key-notice-63");
   });
 });

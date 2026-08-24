@@ -58,14 +58,14 @@ describe("SyTUI phase-two catalogue primitives", () => {
         role: "button",
         name: "Details",
         state: { expanded: true },
-        relationships: ["sections:accordion-header:1:details:accordion-panel:1:details"],
+        relationships: ["sections:accordion-header:key-details:accordion-panel:key-details"],
       },
     });
     expect(details?.children[1]?.props).toMatchObject({
-      id: "sections:accordion-header:1:details:accordion-panel:1:details",
+      id: "sections:accordion-header:key-details:accordion-panel:key-details",
       semantics: {
         role: "region",
-        relationships: ["sections:accordion-header:1:details"],
+        relationships: ["sections:accordion-header:key-details"],
       },
     });
 

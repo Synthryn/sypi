@@ -337,7 +337,7 @@ describe("@sytui/ui tree", () => {
     expect(tree.props).toMatchObject({ semantics: { role: "tree", value: "2 visible items" } });
     expect(tree.children).toHaveLength(2);
     expect(childAt(tree, 1).props).toMatchObject({
-      id: "disabled-tree:tree-item:1:disabled",
+      id: "disabled-tree:tree-item:key-disabled",
       semantics: { role: "treeitem", state: { disabled: true } },
       style: { interaction: { disabled: true, focusable: false } },
     });
@@ -355,11 +355,11 @@ describe("@sytui/ui tree", () => {
 
     expect(tree.children).toHaveLength(2);
     expect(childAt(tree, 0).props).toMatchObject({
-      id: "active-tree:tree-item:0:two",
+      id: "active-tree:tree-item:key-two",
       style: { interaction: { focusable: false } },
     });
     expect(childAt(tree, 1).props).toMatchObject({
-      id: "active-tree:tree-item:1:three",
+      id: "active-tree:tree-item:key-three",
       style: { interaction: { focusable: true } },
     });
   });
@@ -387,11 +387,11 @@ describe("@sytui/ui tree", () => {
 
     expect(tree.children).toHaveLength(2);
     expect(childAt(tree, 0).props).toMatchObject({
-      id: "nested-tree:tree-item:0:enabled-root",
+      id: "nested-tree:tree-item:key-enabled-root",
       style: { interaction: { disabled: false, focusable: true } },
     });
     expect(childAt(tree, 1).props).toMatchObject({
-      id: "nested-tree:tree-item:1:enabled-child",
+      id: "nested-tree:tree-item:key-enabled-child",
       style: { interaction: { disabled: false, focusable: false } },
     });
   });
@@ -511,7 +511,7 @@ describe("@sytui/ui tree", () => {
     const tree = Tree({ id: "cycle-tree", items: [cyclic] });
     expect(tree.children).toHaveLength(1);
     expect(childAt(tree, 0).props).toMatchObject({
-      id: "cycle-tree:tree-item:0:cycle",
+      id: "cycle-tree:tree-item:key-cycle",
       semantics: { role: "treeitem", state: { expanded: true } },
     });
   });
@@ -528,7 +528,7 @@ describe("@sytui/ui tree", () => {
 
     expect(tree.children).toHaveLength(1);
     expect(childAt(tree, 0).props).toMatchObject({
-      id: "duplicate-tree:tree-item:0:duplicate",
+      id: "duplicate-tree:tree-item:key-duplicate",
       label: "First",
       style: { interaction: { focusable: true } },
     });

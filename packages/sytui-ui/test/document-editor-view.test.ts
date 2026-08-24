@@ -92,6 +92,50 @@ describe("@sytui/ui document editor view", () => {
         selectionEnd: 7,
       },
     });
+    expect(view.props.bindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          commandId: "input.focus",
+          keyboardRoutes: [{ keys: ["Enter"] }],
+        }),
+        expect.objectContaining({ commandId: "input.undo", keyboardRoutes: [] }),
+        expect.objectContaining({ commandId: "input.redo", keyboardRoutes: [] }),
+        expect.objectContaining({
+          commandId: "document-editor.scroll",
+          keyboardRoutes: [],
+          pointerRoutes: [{ gesture: "scroll", button: null }],
+        }),
+      ]),
+    );
+    expect(view.props.bindings).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ commandId: "editor.focus" }),
+        expect.objectContaining({ commandId: "document-editor.undo" }),
+        expect.objectContaining({ commandId: "document-editor.redo" }),
+      ]),
+    );
+  });
+
+  it("keeps explicit undo and redo routes application-owned", () => {
+    const input = new DocumentEditorInputController(new DocumentEditorController("alpha"));
+    const view = DocumentEditor({
+      controller: input,
+      undoCommandId: "history.undo",
+      redoCommandId: "history.redo",
+    });
+
+    expect(view.props.bindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          commandId: "history.undo",
+          keyboardRoutes: [{ keys: ["Control+Z"] }],
+        }),
+        expect.objectContaining({
+          commandId: "history.redo",
+          keyboardRoutes: [{ keys: ["Control+Y"] }, { keys: ["Control+Shift+Z"] }],
+        }),
+      ]),
+    );
   });
 
   it("does not read the complete document for a virtual source", () => {

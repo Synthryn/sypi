@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  AgentStreamController,
+  ApprovalQueueController,
   Box,
   Breadcrumb,
   Button,
   Popover,
   Chart,
   CommandPalette,
+  DocumentEditorController,
+  DocumentEditorInputController,
   Inspector,
   ResponsiveShell,
   Radio,
@@ -13,6 +17,8 @@ import {
   Switch,
   Text,
   type ButtonProps,
+  type AgentStreamEntry,
+  type ApprovalRequest,
   type CatalogueComponent,
   type BoxProps,
   type BreadcrumbItem,
@@ -21,6 +27,7 @@ import {
   type CommandPaletteProps,
   type DialogProps,
   type DrawerProps,
+  type DocumentEditorInputControllerOptions,
   type ResponsiveShellProps,
   type RadioProps,
   type UIActionBinding,
@@ -181,5 +188,26 @@ describe("@sytui/ui public authoring types", () => {
     const options: TreeControllerOptions = { items: [item], activeId: "src" };
 
     expect(options.items[0]?.id).toBe("src");
+  });
+
+  it("exposes agent workflow and document editor controller contracts", () => {
+    const streamEntry: AgentStreamEntry = {
+      id: "turn-1",
+      kind: "assistant",
+      status: "completed",
+      content: "done",
+    };
+    const approval: ApprovalRequest = { id: "write", title: "write file", risk: "high" };
+    const stream = new AgentStreamController({ entries: [streamEntry] });
+    const queue = new ApprovalQueueController({ pending: [approval] });
+    const editor = new DocumentEditorController("hello");
+    const inputOptions: DocumentEditorInputControllerOptions = { editor, cursor: 5 };
+    const input = new DocumentEditorInputController(inputOptions);
+
+    expect([stream.snapshot.kind, queue.snapshot.kind, input.snapshot.kind]).toEqual([
+      "agent-stream",
+      "approval-queue",
+      "document-editor-input",
+    ]);
   });
 });

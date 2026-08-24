@@ -28,9 +28,9 @@ describe("@sytui/ui radio group", () => {
           name: "transport",
           value: "ssh",
           relationships: [
-            "transport:radio:0:local",
-            "transport:radio:1:ssh",
-            "transport:radio:2:proxy",
+            "transport:radio:key-local",
+            "transport:radio:key-ssh",
+            "transport:radio:key-proxy",
           ],
           state: { disabled: false },
         },

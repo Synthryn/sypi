@@ -6,6 +6,7 @@ import { mergeInteraction, mergeLayout, withRole, withSelection } from "./compon
 import {
   actionBindings,
   cleanProps,
+  collectionItemKeys,
   scopedView,
   selectionNavigationBindings,
 } from "./component-utils.ts";
@@ -73,6 +74,7 @@ export const WhichKey: CatalogueComponent<WhichKeyProps> = (props: WhichKeyProps
   const routes = collectRoutes(inspection, prefix);
   const itemLimit = boundedCount(maxItems, MAX_WHICH_KEY_ITEMS);
   const visible = routes.slice(0, itemLimit);
+  const visibleKeys = collectionItemKeys(visible.map((route) => route.commandId));
   const truncated = inspection.truncated || routes.length > visible.length;
   const activeIndex = activeRouteIndex(visible, activeCommandId);
   const rows = visible.map((route, index) =>
@@ -86,6 +88,7 @@ export const WhichKey: CatalogueComponent<WhichKeyProps> = (props: WhichKeyProps
       showLayers,
       reducedMotion,
       rest.id,
+      visibleKeys[index],
     ),
   );
   if (rows.length === 0)
@@ -197,6 +200,7 @@ function shortcutRow(
   showLayers: boolean,
   reducedMotion: boolean,
   ownerId: UICommonProps["id"],
+  itemKey: UICommonProps["id"],
 ): UIElement {
   const disabled = route.disabled;
   const action = createActionBinding({
@@ -245,7 +249,7 @@ function shortcutRow(
     }),
     ownerId,
     "which-key-row",
-    route.commandId,
+    itemKey,
     index,
   );
 }

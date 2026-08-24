@@ -25,8 +25,8 @@ describe("collection component node identity", () => {
     const left = Transcript({ id: "left-transcript", entries });
     const right = Transcript({ id: "right-transcript", entries });
 
-    expect(left.children[0]?.props.id).toBe("left-transcript:transcript-entry:0:shared");
-    expect(right.children[0]?.props.id).toBe("right-transcript:transcript-entry:0:shared");
+    expect(left.children[0]?.props.id).toBe("left-transcript:transcript-entry:key-shared");
+    expect(right.children[0]?.props.id).toBe("right-transcript:transcript-entry:key-shared");
 
     const result = render(Stack({ children: [left, right] }));
     const rows = result.scene.nodes.filter((node) => node.semantics?.role === "listitem");
@@ -40,10 +40,10 @@ describe("collection component node identity", () => {
     const right = Chart({ id: "right-chart", points });
 
     expect(left.props.semantics).toMatchObject({
-      relationships: ["left-chart:chart-point:0:shared"],
+      relationships: ["left-chart:chart-point:key-shared"],
     });
     expect(right.props.semantics).toMatchObject({
-      relationships: ["right-chart:chart-point:0:shared"],
+      relationships: ["right-chart:chart-point:key-shared"],
     });
 
     const result = render(Stack({ children: [left, right] }));

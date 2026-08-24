@@ -52,9 +52,13 @@ const WIDGET_EXPORTS = Object.freeze([
 ]);
 
 const CONTROLLER_EXPORTS = Object.freeze([
+  "AgentStreamController",
+  "ApprovalQueueController",
   "ComboboxController",
   "ContextMenuController",
   "DialogController",
+  "DocumentEditorController",
+  "DocumentEditorInputController",
   "ListController",
   "MenuController",
   "SelectionController",

@@ -19,9 +19,11 @@ import {
 } from "./component-helpers.ts";
 import {
   actionBindings,
+  activeCollectionLabel,
   activeTabIndex,
   cellLayout,
   cleanProps,
+  collectionItemKeys,
   sameKey,
   scopedNodeId,
   scopedView,
@@ -134,6 +136,7 @@ export const DataGrid: CatalogueComponent<DataGridProps> = (props: DataGridProps
   const filteredRows = filterDataGridRows(rows, columns, filterQuery, filterColumnIds);
   const sortDirection = boundedSortDirection(sourceSortDirection);
   const visibleSourceRows = sortDataGridRows(filteredRows, columns, sortColumnId, sortDirection);
+  const visibleRowKeys = collectionItemKeys(visibleSourceRows.map((row) => row.id));
   const viewportWidth = boundedColumns(viewportColumns);
   const compact = dataGridNeedsStacking(viewportWidth, columns.length);
   const selection = matchingGridSelection(controller, visibleSourceRows);
@@ -156,7 +159,6 @@ export const DataGrid: CatalogueComponent<DataGridProps> = (props: DataGridProps
     boundedTableCount(requestedRows, columns.length),
   );
   const range = compositeWindowRange(visibleSourceRows.length, activeIndex, materializedRows);
-  const visibleRows = visibleSourceRows.slice(range.start, range.end);
   const headerId = suffixedId(rest.id, "header");
   const header = dataGridHeader(
     label,
@@ -184,15 +186,11 @@ export const DataGrid: CatalogueComponent<DataGridProps> = (props: DataGridProps
     surfaceDisabled,
     viewportWidth,
     ownerId: rest.id,
+    rowKeys: visibleRowKeys,
   });
-  const selectedLabel = selectedDataGridRowLabel(visibleSourceRows, selection, selectedId);
-  const activeLabel =
-    activeIndex < 0
-      ? undefined
-      : (visibleSourceRows[activeIndex]?.label ?? String(visibleSourceRows[activeIndex]?.id ?? ""));
   const gridValue = dataGridValue(
-    selectedLabel,
-    activeLabel,
+    selectedDataGridRowLabel(visibleSourceRows, selection, selectedId),
+    activeCollectionLabel(visibleSourceRows, activeIndex),
     emptyLabel,
     filterQuery,
     visibleSourceRows.length,
@@ -219,7 +217,8 @@ export const DataGrid: CatalogueComponent<DataGridProps> = (props: DataGridProps
     scrollOffset,
     surfaceDisabled,
     visibleStart: range.start,
-    visibleRows,
+    visibleRows: visibleSourceRows.slice(range.start, range.end),
+    visibleRowKeys,
     ownerId: rest.id,
   });
 };
@@ -238,6 +237,7 @@ interface DataGridSurfaceOptions {
   readonly surfaceDisabled: boolean;
   readonly visibleStart: number;
   readonly visibleRows: readonly DataGridRow[];
+  readonly visibleRowKeys: readonly (UIKey | undefined)[];
   readonly ownerId: UIKey | undefined;
 }
 
@@ -256,6 +256,7 @@ function renderDataGridSurface(options: DataGridSurfaceOptions): UIElement {
     surfaceDisabled,
     visibleStart,
     visibleRows,
+    visibleRowKeys,
     ownerId,
   } = options;
   return NativeScrollArea(
@@ -280,8 +281,13 @@ function renderDataGridSurface(options: DataGridSurfaceOptions): UIElement {
         withRelationships({ ...rest.semantics, value: rest.semantics?.value ?? gridValue }, [
           ...(headerId === undefined ? [] : [headerId]),
           ...visibleRows
-            .map((row, offset) =>
-              scopedNodeId(ownerId, "data-grid-row", row.id, visibleStart + offset),
+            .map((_, offset) =>
+              scopedNodeId(
+                ownerId,
+                "data-grid-row",
+                visibleRowKeys[visibleStart + offset],
+                visibleStart + offset,
+              ),
             )
             .filter((id): id is NonNullable<typeof id> => id !== undefined),
         ]),
@@ -301,6 +307,7 @@ interface DataGridRowsOptions {
   readonly range: Readonly<{ readonly start: number; readonly end: number }>;
   readonly rowCommandId: string;
   readonly rows: readonly DataGridRow[];
+  readonly rowKeys: readonly (UIKey | undefined)[];
   readonly selectedId: UIKey | undefined;
   readonly selection: ReturnType<typeof matchingSelectionSnapshot>;
   readonly activeIndex: number;
@@ -320,6 +327,7 @@ function dataGridRows(options: DataGridRowsOptions): readonly UIElement[] {
     range,
     rowCommandId,
     rows,
+    rowKeys,
     selectedId,
     selection,
     activeIndex,
@@ -330,14 +338,15 @@ function dataGridRows(options: DataGridRowsOptions): readonly UIElement[] {
   } = options;
   return rows.slice(range.start, range.end).map((row, offset) => {
     const index = range.start + offset;
+    const rowKey = rowKeys[index];
     const disabled = surfaceDisabled || row.disabled === true;
     const selected =
       !disabled &&
       (selection?.selectedIndices.includes(index) ??
         (selectedId === undefined ? row.selected === true : sameKey(row.id, selectedId)));
     const rowLabel = row.label ?? `row ${String(row.id)}`;
-    const rowCellIds = columns.map((_, columnIndex) => cellId(ownerId, row.id, index, columnIndex));
-    const rowNodeId = scopedNodeId(ownerId, "data-grid-row", row.id, index);
+    const rowCellIds = columns.map((_, columnIndex) => cellId(ownerId, rowKey, index, columnIndex));
+    const rowNodeId = scopedNodeId(ownerId, "data-grid-row", rowKey, index);
     const rowCells = columns.map((column, columnIndex) =>
       dataGridRowCell(
         row,
@@ -390,7 +399,7 @@ function dataGridRows(options: DataGridRowsOptions): readonly UIElement[] {
       }),
       ownerId,
       "data-grid-row",
-      row.id,
+      rowKey,
       index,
     );
   });
@@ -562,16 +571,15 @@ function dataGridHeader(
 
 function cellId(
   ownerId: UIKey | undefined,
-  rowId: UIKey,
+  rowKey: UIKey | undefined,
   rowIndex: number,
   columnIndex: number,
 ): UIKey | undefined {
-  return scopedNodeId(
-    ownerId,
-    "data-grid-cell",
-    `${String(rowId)}:${String(columnIndex)}`,
-    rowIndex,
-  );
+  const cellKey =
+    rowKey === undefined
+      ? `index-${String(rowIndex)}:${String(columnIndex)}`
+      : `${String(rowKey)}:${String(columnIndex)}`;
+  return scopedNodeId(ownerId, "data-grid-cell", cellKey, rowIndex);
 }
 
 function dataGridRowCell(
