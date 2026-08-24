@@ -9,6 +9,7 @@ import {
   type HitTester,
   type InteractionResult,
   type KeyboardOutcome,
+  type PointerEventMetadata,
   type PointerOutcome,
 } from "@sytui/core";
 import type {
@@ -54,6 +55,7 @@ import { type ActivePointerState } from "./interaction-pointer-state.ts";
 import {
   dispatchMouseEvent,
   dispatchMouseEventAsync,
+  dispatchPointerCancellation,
   type MouseDispatchOptions,
 } from "./interaction-mouse.ts";
 import {
@@ -200,6 +202,7 @@ export class InputInteractionHost {
   #viewport: InputInteractionViewport | null = null;
   #routeGeneration: string | null = null;
   #activePointer: ActivePointerState | null = null;
+  #lastPointerMetadata: PointerEventMetadata | null = null;
   readonly #receipt = createInteractionReceipt(() => ({
     terminalFocused: this.#terminalFocused,
     viewport: this.#viewport,
@@ -476,17 +479,17 @@ export class InputInteractionHost {
   }
 
   cancelPointer(): InteractionResult<PointerOutcome> {
-    const cancelled = this.#pointer.cancel(POINTER_ID);
-    this.#activePointer = null;
-    return cancelled;
+    return dispatchPointerCancellation(this.mouseDispatchOptions(), this.#lastPointerMetadata);
   }
 
   private synchronizeRoute(routeGeneration: string): InteractionResult<boolean> {
     const previous = this.#routeGeneration;
     this.#routeGeneration = routeGeneration;
     if (previous === null || previous === routeGeneration) return success(true);
-    const cancelled = this.#pointer.cancel(POINTER_ID);
-    this.#activePointer = null;
+    const cancelled = dispatchPointerCancellation(
+      this.mouseDispatchOptions(),
+      this.#lastPointerMetadata,
+    );
     if (!cancelled.ok) return cancelled;
     return success(true);
   }
@@ -730,6 +733,9 @@ export class InputInteractionHost {
         this.#receipt(event, "pointer", handled, targetId, command, null, pointer),
       setActivePointer: (activePointer) => {
         this.#activePointer = activePointer;
+      },
+      setPointerMetadata: (pointer) => {
+        this.#lastPointerMetadata = pointer;
       },
     };
   }

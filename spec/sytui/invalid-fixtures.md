@@ -1,6 +1,6 @@
 # SyTUI malformed boundary fixtures
 
-Contract: `sytui.core:0.6`
+Contract: `sytui.core:0.7`
 
 These vectors are rejected before canonical hashing. Diagnostics contain only
 stable codes, bounded structural paths, and actionable remedies; fixture
@@ -16,6 +16,7 @@ by the package test and do not have a JSON representation.
 | `missing-required-scene-field`          | `SceneSnapshot`         | `SYTUI_SCHEMA_VALIDATION_FAILED` | value         |
 | `uint64-out-of-range`                   | `SceneSnapshot`         | `SYTUI_ID_OUT_OF_RANGE`          | value         |
 | `keyboard-without-pointer-parity`       | `SceneSnapshot`         | `SYTUI_SCHEMA_VALIDATION_FAILED` | value         |
+| `keyboard-routes-omitted`               | `SceneSnapshot`         | `SYTUI_SCHEMA_VALIDATION_FAILED` | value         |
 | `dangling-scene-child`                  | `SceneSnapshot`         | `SYTUI_CROSS_REFERENCE_INVALID`  | value         |
 | `scene-ownership-cycle`                 | `SceneSnapshot`         | `SYTUI_GRAPH_CYCLE`              | value         |
 | `orphan-cell-continuation`              | `CellFrame`             | `SYTUI_CROSS_REFERENCE_INVALID`  | value         |
@@ -39,4 +40,4 @@ by the package test and do not have a JSON representation.
 
 The rejection tests preserve the prior accepted canonical value and hash. The
 scene fixtures also prove unique ownership, cycle/reference rejection, and
-paired keyboard/pointer routes for every declared action binding.
+explicit keyboard or pointer-only routing for every declared action binding.

@@ -5,14 +5,14 @@
     {
       "contractId": "sytui.core",
       "identityKind": "semantic",
-      "revision": "0.6",
+      "revision": "0.7",
       "identity": {
         "invariants": [
           "complete-scene-replacement",
           "exact-v0-revision",
           "independent-compatibility-axes",
           "required-refuses-optional-degrades",
-          "keyboard-pointer-command-parity",
+          "keyboard-pointer-or-pointer-only-command-routing",
           "closed-semantic-role-vocabulary",
           "explicit-admitted-overlay-anchors"
         ]

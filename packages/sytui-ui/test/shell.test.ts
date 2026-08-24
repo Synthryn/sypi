@@ -33,7 +33,10 @@ function required<Value>(value: Value | undefined, message: string): Value {
 function isContentNode(node: {
   readonly semantics: { readonly role: string; readonly name?: string } | null;
 }): boolean {
-  return node.semantics?.role === "region" && node.semantics.name === "application content";
+  return (
+    node.semantics?.role === "region" &&
+    (node.semantics.name === "application content" || node.semantics.name === "main content")
+  );
 }
 
 function isDrawerNavigation(node: {
@@ -121,18 +124,15 @@ describe("@sytui/ui responsive shell", () => {
       rendered.scene.nodes.find((node) => node.semantics?.name === "run"),
       "missing run command",
     );
-    const toggle = required(
-      rendered.scene.nodes.find((node) => node.semantics?.name === "open sidebar"),
-      "missing sidebar toggle",
-    );
     expect(
       rendered.result.layout.placements.find((candidate) => candidate.id === toolbar.id)?.visible,
     ).toBe(true);
     expect(
       rendered.result.layout.placements.find((candidate) => candidate.id === run.id)?.visible,
     ).toBe(true);
+    const content = required(rendered.scene.nodes.find(isContentNode), "missing main content");
     expect(
-      rendered.result.layout.placements.find((candidate) => candidate.id === toggle.id)?.visible,
+      rendered.result.layout.placements.find((candidate) => candidate.id === content.id)?.visible,
     ).toBe(true);
     const runBinding = required(
       run.bindings.find((binding) => binding.commandId === "task.run"),
@@ -185,6 +185,43 @@ describe("@sytui/ui responsive shell", () => {
         }),
       ).scene.nodes.length,
     ).toBeGreaterThan(0);
+  });
+
+  it.each([
+    { rows: 1, relationships: ["compact-1:content"] },
+    { rows: 2, relationships: ["compact-2:soft-command-bar", "compact-2:content"] },
+  ])("keeps the body visible with all optional chrome at 20x$rows", ({ rows, relationships }) => {
+    const shell = AppShell({
+      id: `compact-${rows}`,
+      columns: 20,
+      rows,
+      softCommandBar: Text({ text: "commands" }),
+      navbar: Text({ text: "workspace" }),
+      legend: Text({ text: "shortcuts" }),
+      statusBar: Text({ text: "ready" }),
+      sidebar: Text({ text: "files" }),
+      children: Text({ text: "content" }),
+    });
+    const rendered = requireRender(
+      renderElement(shell, {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        viewport: { columns: 20, rows },
+      }),
+    );
+    const content = required(rendered.scene.nodes.find(isContentNode), "missing main content");
+    expect(
+      rendered.result.layout.placements.find((candidate) => candidate.id === content.id)?.visible,
+    ).toBe(true);
+    const semantics = shell.props.semantics;
+    expect(semantics).toMatchObject({ relationships });
+    expect(rendered.scene.nodes.some((node) => node.semantics?.name === "navigation")).toBe(false);
+    expect(rendered.scene.nodes.some((node) => node.semantics?.name === "shortcuts")).toBe(false);
+    expect(rendered.scene.nodes.some((node) => node.semantics?.name === "status")).toBe(false);
+    expect(rendered.scene.nodes.some((node) => node.semantics?.name === "open sidebar")).toBe(
+      false,
+    );
   });
 
   it("applies one narrow policy to stack and drawer shell layouts", async () => {

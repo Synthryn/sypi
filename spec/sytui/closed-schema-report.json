@@ -1,16 +1,16 @@
 {
-  "reportRevision": "0.6",
-  "contractRevision": "sytui.core:0.6",
+  "reportRevision": "0.7",
+  "contractRevision": "sytui.core:0.7",
   "schemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "canonicalization": "RFC8785",
   "closure": "additionalProperties-false-on-every-object-schema",
-  "manifestDigest": "279b09fcb891039cc4c74096941242fe97f88673d81a8b4c3557982b4021bb89",
+  "manifestDigest": "32159b17ba8efb0337794f9305eb4f83b0c4fa4393b3aa87eb8dc0eab987c7b0",
   "identityDecision": {
     "kind": "new-minor-revision",
-    "from": "sytui.core:0.5",
-    "to": "sytui.core:0.6",
-    "previousManifestDigest": "0ca647f42afe31414b122876c37c8d1cc849905957baa7eb980d2d4211c74acb",
-    "reason": "explicit admitted overlay anchors extend the immutable 0.5 scene schema"
+    "from": "sytui.core:0.6",
+    "to": "sytui.core:0.7",
+    "previousManifestDigest": "279b09fcb891039cc4c74096941242fe97f88673d81a8b4c3557982b4021bb89",
+    "reason": "pointer-only action bindings extend the immutable 0.6 scene schema"
   },
   "documents": [
     {
@@ -55,9 +55,9 @@
     },
     {
       "contractId": "sytui.core",
-      "revision": "0.6",
+      "revision": "0.7",
       "path": "schemas/sytui.core.schema.json",
-      "canonicalSha256": "1bde82c626c53c2e3aafb3d9d4d192cb76af8f074367d7bd2ec04f265d81ed0c",
+      "canonicalSha256": "7c95c690d08404153461c423fbcbba8e2fba2e0240ecfbc837a36bd83b24b6f1",
       "closedObjectSchemas": 42,
       "entrypoints": [
         "CapabilityRequest",
@@ -81,5 +81,5 @@
       "entrypoints": ["BenchmarkEnvironment", "BenchmarkResult", "TraceGap", "TraceRecord"]
     }
   ],
-  "catalogDigest": "f58bbf2d4306775cca0f9f3d4a30a653bc7bacedb49f17ce70b294c8a852282f"
+  "catalogDigest": "7bbaeae372ca537a775980a7ae76e2d8e48071270f671706ce2e89c43d3aa09b"
 }

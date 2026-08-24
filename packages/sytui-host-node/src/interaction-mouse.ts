@@ -67,6 +67,7 @@ export interface MouseDispatchOptions<Receipt> {
     pointer: PointerOutcome | null,
   ) => InteractionResult<Receipt>;
   readonly setActivePointer: (activePointer: ActivePointerState | null) => void;
+  readonly setPointerMetadata: (pointer: PointerEventMetadata | null) => void;
 }
 
 interface PreparedMouseEvent {
@@ -142,7 +143,11 @@ function prepareMouseEvent<Receipt>(
     if (event.action === "release") options.setActivePointer(null);
     return failure(outcome.error);
   }
-  options.setActivePointer(nextActivePointerState(event, outcome.value, options.activePointer));
+  const activePointer = nextActivePointerState(event, outcome.value, options.activePointer);
+  options.setActivePointer(activePointer);
+  if (input.kind === "pointer") {
+    options.setPointerMetadata(activePointer === null ? null : pointer);
+  }
   return success({ event, pointer, input, button, outcome: outcome.value });
 }
 
@@ -187,12 +192,13 @@ function dispatchMouseCommand<Receipt>(
   options: MouseDispatchOptions<Receipt>,
   prepared: PreparedMouseEvent,
 ): InteractionResult<CommandInvocation | null> {
-  const { event, outcome, pointer, button } = prepared;
-  if (!needsPointerCommand(event, outcome)) return success(null);
+  const { outcome, pointer, button } = prepared;
+  const gesture = pointerCommandGesture(options, prepared);
+  if (gesture === null) return success(null);
   const command = dispatchPointerCommand(
     options.commands,
     options.focus,
-    normalizedPointerCommandGesture(event, inputMouseButton(button)),
+    gesture,
     button,
     outcome.ownerId,
     pointer,
@@ -211,12 +217,13 @@ async function dispatchMouseCommandAsync<Receipt>(
   options: MouseDispatchOptions<Receipt>,
   prepared: PreparedMouseEvent,
 ): Promise<InteractionResult<CommandInvocation | null>> {
-  const { event, outcome, pointer, button } = prepared;
-  if (!needsPointerCommand(event, outcome)) return success(null);
+  const { outcome, pointer, button } = prepared;
+  const gesture = pointerCommandGesture(options, prepared);
+  if (gesture === null) return success(null);
   const command = dispatchPointerCommand(
     options.commands,
     options.focus,
-    normalizedPointerCommandGesture(event, inputMouseButton(button)),
+    gesture,
     button,
     outcome.ownerId,
     pointer,
@@ -230,9 +237,89 @@ async function dispatchMouseCommandAsync<Receipt>(
   return handler.ok ? command : handler;
 }
 
+function pointerCommandGesture<Receipt>(
+  options: MouseDispatchOptions<Receipt>,
+  prepared: PreparedMouseEvent,
+): "activate" | "context" | "drag" | "scroll" | null {
+  const { event, outcome, button } = prepared;
+  if (
+    (event.action === "press" || event.action === "release") &&
+    button !== null &&
+    outcome.ownerId !== null &&
+    options.commands.hasPointerRoute(
+      "drag",
+      button,
+      outcome.ownerId,
+      createCommandContext(options.focus, "pointer"),
+    )
+  ) {
+    return "drag";
+  }
+  if (!needsPointerCommand(event, outcome)) return null;
+  return normalizedPointerCommandGesture(event, inputMouseButton(button));
+}
+
+/** Cancel one active drag and emit its final semantic command when registered. */
+export function dispatchPointerCancellation<Receipt>(
+  options: MouseDispatchOptions<Receipt>,
+  lastPointerMetadata: PointerEventMetadata | null,
+): InteractionResult<PointerOutcome> {
+  const activePointer = options.activePointer;
+  const cancelled = options.pointer.cancel(POINTER_ID);
+  options.setActivePointer(null);
+  options.setPointerMetadata(null);
+  if (!cancelled.ok) return cancelled;
+  if (activePointer === null || cancelled.value.ownerId === null) return cancelled;
+  const button = inputMouseButtonValue(activePointer.button);
+  if (button === null) return cancelled;
+  const pointer = cancellationMetadata(activePointer, lastPointerMetadata);
+  const context = createCommandContext(options.focus, "pointer");
+  if (!options.commands.hasPointerRoute("drag", button, cancelled.value.ownerId, context)) {
+    return cancelled;
+  }
+  const command = dispatchPointerCommand(
+    options.commands,
+    options.focus,
+    "drag",
+    button,
+    cancelled.value.ownerId,
+    pointer,
+  );
+  if (!command.ok) return command;
+  if (command.value === null) return cancelled;
+  const handler = invokeCommandSync(
+    options.onCommand,
+    command.value,
+    options.onCommandAsync !== undefined,
+  );
+  return handler.ok ? cancelled : failure(handler.error);
+}
+
+function cancellationMetadata(
+  activePointer: ActivePointerState,
+  lastPointerMetadata: PointerEventMetadata | null,
+): PointerEventMetadata {
+  if (lastPointerMetadata !== null) {
+    return Object.freeze({ ...lastPointerMetadata, phase: "cancel" });
+  }
+  return Object.freeze({
+    phase: "cancel",
+    column: activePointer.column,
+    row: activePointer.row,
+    deltaColumn: 0,
+    deltaRow: 0,
+    modifiers: Object.freeze([]),
+  });
+}
+
 function inputMouseButton(button: PointerButton): InputMouseEvent["button"] {
   if (button === null) return "none";
   return button === "auxiliary" ? "middle" : button;
+}
+
+function inputMouseButtonValue(button: InputMouseEvent["button"]): PointerButton {
+  if (button === "none") return null;
+  return button === "middle" ? "auxiliary" : button;
 }
 
 function dispatchMouseFallback<Receipt>(

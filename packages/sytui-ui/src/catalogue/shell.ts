@@ -22,7 +22,6 @@ import {
   boundedSidebarWidth,
   narrowDrawerWidth,
   responsiveMode,
-  resolveShellRowBudget,
   shellSemantics,
   suffixedId,
 } from "./shell-policy.ts";
@@ -123,6 +122,9 @@ function renderAppShell(props: AppShellProps & { readonly columns: number }): UI
   const safeRows = boundedRows(rows);
   const narrow = responsiveMode(safeColumns) === "narrow";
   const compact = compactShell(safeColumns, safeRows);
+  // At one or two rows, preserving the application body is more useful than
+  // mounting a navigation drawer whose own toggle would consume that row.
+  const compactBodyOnly = compact && safeRows <= 2;
   const actionBar = softCommandBar ?? commandBar;
   const actionBarLabel =
     softCommandBar === undefined ? (commandBarLabel ?? "commands") : softCommandBarLabel;
@@ -131,7 +133,9 @@ function renderAppShell(props: AppShellProps & { readonly columns: number }): UI
     narrow && sidebarNarrowMode === "drawer"
       ? narrowDrawerWidth(safeColumns, safeSidebarWidth)
       : safeSidebarWidth;
-  const navigation = createNavigation(sidebar, sidebarLabel, navigationWidth, id);
+  const navigation = compactBodyOnly
+    ? undefined
+    : createNavigation(sidebar, sidebarLabel, navigationWidth, id);
   const content = Panel({
     id: suffixedId(id, "content"),
     label: contentLabel,
@@ -333,17 +337,20 @@ function resolveShellChromeAdmission(
       status: footer !== undefined,
     };
   }
-  const rowBudget = resolveShellRowBudget(rows, {
-    commandBar: commandBar !== undefined,
-    navbar: navbar !== undefined,
-    legend: legend !== undefined,
-    status: footer !== undefined,
-  });
+  // Reserve one row for the body before admitting optional chrome. The
+  // shared policy helper intentionally models all slots, but a compact shell
+  // must never trade away its primary content for a toolbar or footer.
+  let remaining = Math.max(0, boundedRows(rows) - 1);
+  const admit = (present: boolean): boolean => {
+    if (!present || remaining === 0) return false;
+    remaining -= 1;
+    return true;
+  };
   return {
-    commandBar: rowBudget.commandBar > 0,
-    navbar: rowBudget.navbar > 0,
-    legend: rowBudget.legend > 0,
-    status: rowBudget.status > 0,
+    commandBar: admit(commandBar !== undefined),
+    navbar: admit(navbar !== undefined),
+    legend: admit(legend !== undefined),
+    status: admit(footer !== undefined),
   };
 }
 

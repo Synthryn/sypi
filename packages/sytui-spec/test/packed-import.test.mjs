@@ -52,7 +52,7 @@ test("packed spec entrypoint imports from a clean consumer", async () => {
         "-e",
         [
           'import { SYTUI_CORE_REVISION, getContractSchemaDocument } from "@sytui/spec";',
-          'if (SYTUI_CORE_REVISION !== "0.6") process.exit(1);',
+          'if (SYTUI_CORE_REVISION !== "0.7") process.exit(1);',
           'if (getContractSchemaDocument("SceneSnapshot").$schema !== "https://json-schema.org/draft/2020-12/schema") process.exit(1);',
         ].join("\n"),
       ],

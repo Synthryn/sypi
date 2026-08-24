@@ -26,7 +26,7 @@ const artifactRoot = new URL("../../../spec/sytui/", import.meta.url);
 const vectorsUrl = new URL("canonical-values.json", artifactRoot);
 const reportUrl = new URL("closed-schema-report.json", artifactRoot);
 const manifestUrl = new URL("manifest.json", artifactRoot);
-const previousManifestUrl = new URL("manifest-0.5.json", artifactRoot);
+const previousManifestUrl = new URL("manifest-0.6.json", artifactRoot);
 
 interface UnknownObject {
   readonly [key: string]: unknown;
@@ -108,8 +108,8 @@ function loadVectors(): ContractVectors {
   const artifact = readJson(vectorsUrl);
   if (
     !isUnknownObject(artifact) ||
-    artifact.fixtureRevision !== "0.6" ||
-    artifact.contractRevision !== "sytui.core:0.6" ||
+    artifact.fixtureRevision !== "0.7" ||
+    artifact.contractRevision !== "sytui.core:0.7" ||
     artifact.canonicalization !== "RFC8785-after-closed-schema-validation" ||
     typeof artifact.schemaCatalogDigest !== "string" ||
     !Array.isArray(artifact.cases) ||
@@ -190,8 +190,8 @@ function loadSchemaReport(): SchemaReport {
   const report = readJson(reportUrl);
   if (
     !isUnknownObject(report) ||
-    report.reportRevision !== "0.6" ||
-    report.contractRevision !== "sytui.core:0.6" ||
+    report.reportRevision !== "0.7" ||
+    report.contractRevision !== "sytui.core:0.7" ||
     report.schemaDialect !== "https://json-schema.org/draft/2020-12/schema" ||
     report.closure !== "additionalProperties-false-on-every-object-schema" ||
     typeof report.catalogDigest !== "string" ||
@@ -422,14 +422,24 @@ describe("SyTUI closed JSON Schema contract", () => {
     );
   });
 
-  it("records the immutable 0.5 to explicitly anchored 0.6 identity transition", () => {
-    expect(schemaReport.contractRevision).toBe("sytui.core:0.6");
+  it("admits explicit pointer-only bindings while requiring the route field", () => {
+    const pointerOnly = vectors.cases.filter((fixture) => fixture.id === "scene-pointer-only")[0];
+    expect(pointerOnly?.value).toBeDefined();
+    expect(validateContractValue("SceneSnapshot", pointerOnly?.value).ok).toBe(true);
+    const omittedRoutes = requireInvalidValueVector("keyboard-routes-omitted");
+    expect(requireFailure(validateContractValue("SceneSnapshot", omittedRoutes.value))).toBe(
+      "SYTUI_SCHEMA_VALIDATION_FAILED",
+    );
+  });
+
+  it("records the immutable 0.6 to pointer-only 0.7 identity transition", () => {
+    expect(schemaReport.contractRevision).toBe("sytui.core:0.7");
     expect(schemaReport.identityDecision).toEqual({
       kind: "new-minor-revision",
-      from: "sytui.core:0.5",
-      to: "sytui.core:0.6",
-      previousManifestDigest: "0ca647f42afe31414b122876c37c8d1cc849905957baa7eb980d2d4211c74acb",
-      reason: "explicit admitted overlay anchors extend the immutable 0.5 scene schema",
+      from: "sytui.core:0.6",
+      to: "sytui.core:0.7",
+      previousManifestDigest: "279b09fcb891039cc4c74096941242fe97f88673d81a8b4c3557982b4021bb89",
+      reason: "pointer-only action bindings extend the immutable 0.6 scene schema",
     });
     expect(schemaReport.identityDecision.previousManifestDigest).toBe(
       requireManifestDigest(readJson(previousManifestUrl)),
@@ -756,7 +766,7 @@ describe("SyTUI malformed boundary rejection", () => {
       remedy: "correct the input",
       context: contractErrorContext({
         contractId: "sytui.core",
-        contractRevision: "0.6",
+        contractRevision: "0.7",
         instanceId: "7",
         generation: "8",
         correlationId: "9",
@@ -767,7 +777,7 @@ describe("SyTUI malformed boundary rejection", () => {
     const error = requireContractError(result);
     expect(error).toMatchObject({
       contractId: "sytui.core",
-      contractRevision: "0.6",
+      contractRevision: "0.7",
       instanceId: "7",
       generation: "8",
       correlationId: "9",

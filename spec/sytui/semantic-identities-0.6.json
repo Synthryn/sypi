@@ -1,0 +1,102 @@
+{
+  "artifactRevision": "0.1",
+  "canonicalization": "RFC8785",
+  "records": [
+    {
+      "contractId": "sytui.core",
+      "identityKind": "semantic",
+      "revision": "0.6",
+      "identity": {
+        "invariants": [
+          "complete-scene-replacement",
+          "exact-v0-revision",
+          "independent-compatibility-axes",
+          "required-refuses-optional-degrades",
+          "keyboard-pointer-command-parity",
+          "closed-semantic-role-vocabulary",
+          "explicit-admitted-overlay-anchors"
+        ]
+      }
+    },
+    {
+      "contractId": "events",
+      "identityKind": "semantic",
+      "revision": "0.4",
+      "identity": {
+        "invariants": [
+          "ordered-normalized-events",
+          "keyboard-pointer-command-parity",
+          "focus-disabled-cancel-error-parity",
+          "route-generation-bound-capability-evidence",
+          "closed-semantic-role-vocabulary"
+        ]
+      }
+    },
+    {
+      "contractId": "CellFrame",
+      "identityKind": "semantic",
+      "revision": "0.1",
+      "identity": {
+        "invariants": [
+          "complete-immutable-frame",
+          "dimension-bounded",
+          "owner-aware-spans",
+          "full-frame-correctness-reference"
+        ]
+      }
+    },
+    {
+      "contractId": "TerminalTransaction",
+      "identityKind": "semantic",
+      "revision": "0.1",
+      "identity": {
+        "invariants": [
+          "typed-terminal-operations",
+          "accepted-offset-tracking",
+          "single-terminal-outcome",
+          "writer-accepted-not-presented"
+        ]
+      }
+    },
+    {
+      "contractId": "accessibility",
+      "identityKind": "semantic",
+      "revision": "0.4",
+      "identity": {
+        "invariants": [
+          "textual-accessibility-projection",
+          "optional-native-bridge",
+          "generation-safe-actions",
+          "redacted-sensitive-values",
+          "closed-semantic-role-vocabulary"
+        ]
+      }
+    },
+    {
+      "contractId": "scenarios",
+      "identityKind": "semantic",
+      "revision": "0.1",
+      "identity": {
+        "invariants": [
+          "deterministic-injected-boundaries",
+          "keyboard-pointer-paired-traces",
+          "route-generation-evidence",
+          "bounded-fault-and-close-outcomes"
+        ]
+      }
+    },
+    {
+      "contractId": "traces",
+      "identityKind": "semantic",
+      "revision": "0.1",
+      "identity": {
+        "invariants": [
+          "bounded-trace-records",
+          "explicit-trace-gaps",
+          "privacy-denying-default",
+          "stable-terminal-outcomes"
+        ]
+      }
+    }
+  ]
+}

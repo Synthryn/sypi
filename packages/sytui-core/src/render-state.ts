@@ -12,6 +12,8 @@ export interface StyleStateSnapshotInput {
   readonly interaction: StyleStateInteraction;
   readonly disabledNodeIds?: readonly (bigint | string)[];
   readonly focusedNodeId?: bigint | string | null;
+  /** The committed hit owner, not necessarily the leaf hit target. */
+  readonly hoveredNodeId?: bigint | string | null;
   readonly selectedNodeIds?: readonly (bigint | string)[];
   readonly activeNodeIds?: readonly (bigint | string)[];
 }
@@ -24,9 +26,97 @@ export interface StyleStateSnapshotInput {
  */
 export interface StyleStateSnapshot {
   readonly focusedNodeId: bigint | null;
+  /** The committed hit owner carrying the hover pseudo-class. */
+  readonly hoveredNodeId: bigint | null;
   readonly selectedNodeIds: readonly bigint[];
   readonly activeNodeIds: readonly bigint[];
   readonly states: Readonly<Record<string, StyleState>>;
+}
+
+export type HoverOwnerInvalidationReason = "enter" | "leave" | "move" | "reset" | "unchanged";
+
+/**
+ * The bounded state transition emitted when a hit owner changes. A hover
+ * transition can only repaint the previous and next owners, never the whole
+ * scene. Hosts should commit the owner returned by their final hit test and
+ * pass this projection into the next style snapshot.
+ */
+export interface HoverOwnerCommit {
+  readonly previousOwnerId: bigint | null;
+  readonly ownerId: bigint | null;
+  readonly invalidationEpoch: bigint;
+  readonly invalidatedNodeIds: readonly bigint[];
+  readonly reason: HoverOwnerInvalidationReason;
+}
+
+/**
+ * Tracks one committed pointer hover owner without retaining pointer
+ * coordinates or hit regions. Its invalidation list is always bounded to two
+ * node IDs, which lets a host repaint hover transitions without invalidating
+ * an entire frame.
+ */
+export class HoverOwnerTracker {
+  #ownerId: bigint | null = null;
+  #invalidationEpoch = 0n;
+
+  get ownerId(): bigint | null {
+    return this.#ownerId;
+  }
+
+  get invalidationEpoch(): bigint {
+    return this.#invalidationEpoch;
+  }
+
+  commit(ownerId: bigint | string | null | undefined): HoverOwnerCommit {
+    return this.transition(optionalNodeId(ownerId, "hover owner ID"), false);
+  }
+
+  /** Commit a pointer leave; unlike reset this records a normal leave. */
+  leave(): HoverOwnerCommit {
+    return this.transition(null, false);
+  }
+
+  /** Clear hover after resize, route loss, or an interaction publication reset. */
+  reset(): HoverOwnerCommit {
+    return this.transition(null, true);
+  }
+
+  private transition(nextOwnerId: bigint | null, reset: boolean): HoverOwnerCommit {
+    const previousOwnerId = this.#ownerId;
+    if (previousOwnerId === nextOwnerId && !reset) {
+      return freezeHoverCommit(
+        previousOwnerId,
+        nextOwnerId,
+        this.#invalidationEpoch,
+        [],
+        "unchanged",
+      );
+    }
+    const invalidatedNodeIds =
+      previousOwnerId === null || nextOwnerId === null || previousOwnerId === nextOwnerId
+        ? previousOwnerId === null
+          ? nextOwnerId === null
+            ? []
+            : [nextOwnerId]
+          : [previousOwnerId]
+        : [previousOwnerId, nextOwnerId];
+    this.#invalidationEpoch = boundedIncrement(this.#invalidationEpoch, "hover invalidation epoch");
+    this.#ownerId = nextOwnerId;
+    const reason: HoverOwnerInvalidationReason = reset
+      ? "reset"
+      : previousOwnerId === null
+        ? "enter"
+        : nextOwnerId === null
+          ? "leave"
+          : "move";
+    return freezeHoverCommit(
+      previousOwnerId,
+      nextOwnerId,
+      this.#invalidationEpoch,
+      invalidatedNodeIds,
+      reason,
+    );
+  }
 }
 
 /**
@@ -65,6 +155,11 @@ export function createStyleStateSnapshot(input: StyleStateSnapshotInput): StyleS
       `focused node ID ${focusedNodeKey} is not in committed interaction targets`,
     );
   }
+  const hoveredNodeId = optionalNodeId(input.hoveredNodeId, "hover owner ID");
+  const hoveredNodeKey = hoveredNodeId?.toString(10) ?? null;
+  if (hoveredNodeKey !== null && !targets.has(hoveredNodeKey)) {
+    throw new TypeError(`hover owner ID ${hoveredNodeKey} is not in committed interaction targets`);
+  }
   const selectedNodeIds = committedNodeIds(
     input.selectedNodeIds ?? [],
     targets,
@@ -98,6 +193,7 @@ export function createStyleStateSnapshot(input: StyleStateSnapshotInput): StyleS
         disabled: disabled || disabledNodeKeys.has(id),
         focus: id === focusedNodeKey,
         focusWithin: focusWithin.has(id),
+        hover: id === hoveredNodeKey,
         selected: selected.has(id),
       });
       return [id, state] as const;
@@ -106,9 +202,31 @@ export function createStyleStateSnapshot(input: StyleStateSnapshotInput): StyleS
   return Object.freeze({
     activeNodeIds: Object.freeze(activeNodeIds),
     focusedNodeId,
+    hoveredNodeId,
     selectedNodeIds: Object.freeze(selectedNodeIds),
     states: Object.freeze(states),
   });
+}
+
+function freezeHoverCommit(
+  previousOwnerId: bigint | null,
+  ownerId: bigint | null,
+  invalidationEpoch: bigint,
+  invalidatedNodeIds: readonly bigint[],
+  reason: HoverOwnerInvalidationReason,
+): HoverOwnerCommit {
+  return Object.freeze({
+    invalidatedNodeIds: Object.freeze([...invalidatedNodeIds]),
+    invalidationEpoch,
+    ownerId,
+    previousOwnerId,
+    reason,
+  });
+}
+
+function boundedIncrement(value: bigint, label: string): bigint {
+  if (value >= UINT64_MAX) throw new RangeError(`${label} exhausted its uint64 range`);
+  return value + 1n;
 }
 
 /** Read one node's state without exposing a mutable map to authoring code. */

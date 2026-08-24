@@ -303,8 +303,10 @@ export type {
   SceneRenderInteraction,
   SceneRenderParent,
 } from "./render-artifacts.ts";
-export { createStyleStateSnapshot, styleStateForNode } from "./render-state.ts";
+export { createStyleStateSnapshot, HoverOwnerTracker, styleStateForNode } from "./render-state.ts";
 export type {
+  HoverOwnerCommit,
+  HoverOwnerInvalidationReason,
   StyleStateInteraction,
   StyleStateSnapshot,
   StyleStateSnapshotInput,

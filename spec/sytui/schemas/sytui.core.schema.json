@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://sytui.dev/spec/0.6/sytui.core.schema.json",
+  "$id": "https://sytui.dev/spec/0.7/sytui.core.schema.json",
   "title": "SyTUI scene contract",
   "$ref": "#/$defs/SceneSnapshot",
   "$defs": {
@@ -29,7 +29,7 @@
           "const": "sytui.core"
         },
         "revision": {
-          "const": "0.6"
+          "const": "0.7"
         }
       },
       "required": ["contractId", "revision"],
@@ -362,7 +362,7 @@
             "required": ["keys"],
             "additionalProperties": false
           },
-          "minItems": 1,
+          "minItems": 0,
           "maxItems": 64
         },
         "pointerRoutes": {
@@ -845,7 +845,7 @@
         },
         "revision": {
           "type": "string",
-          "enum": ["0.2", "0.3", "0.4", "0.5", "0.6"]
+          "enum": ["0.2", "0.3", "0.4", "0.5", "0.6", "0.7"]
         },
         "semanticHash": {
           "$ref": "#/$defs/Sha256"
@@ -908,7 +908,7 @@
           "const": "sytui.core"
         },
         "revision": {
-          "const": "0.6"
+          "const": "0.7"
         },
         "hashAlgorithm": {
           "const": "sha256"
@@ -1026,7 +1026,7 @@
           "const": "sytui.core"
         },
         "contractRevision": {
-          "const": "0.6"
+          "const": "0.7"
         },
         "semanticHash": {
           "$ref": "#/$defs/Sha256"

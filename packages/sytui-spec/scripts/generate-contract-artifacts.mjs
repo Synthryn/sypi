@@ -114,7 +114,7 @@ function semantic(role, name, relationships = [], checked = null) {
 
 function sceneSnapshot() {
   return {
-    spec: { contractId: "sytui.core", revision: "0.6" },
+    spec: { contractId: "sytui.core", revision: "0.7" },
     sessionGeneration: "1",
     baseRevision: null,
     revision: "1",
@@ -350,7 +350,7 @@ function failureRecord() {
     remedy: "retry the task after checking the extension state",
     terminalOutcome: "failed",
     contractId: "sytui.core",
-    contractRevision: "0.6",
+    contractRevision: "0.7",
     instanceId: "1",
     correlationId: "1",
     generation: "1",
@@ -368,7 +368,7 @@ function extensionManifest() {
     artifactVersion: "1.0.0",
     artifactDigest: shaA,
     contractId: "sytui.core",
-    contractRevision: "0.6",
+    contractRevision: "0.7",
     semanticHash: shaB,
     contributionId: "example.extension",
     displayName: "Example extension",
@@ -488,6 +488,15 @@ function benchmarkResult() {
 
 const validInputs = [
   ["scene", "SceneSnapshot", sceneSnapshot()],
+  [
+    "scene-pointer-only",
+    "SceneSnapshot",
+    (() => {
+      const input = sceneSnapshot();
+      input.nodes[1].bindings[0].keyboardRoutes = [];
+      return input;
+    })(),
+  ],
   ["semantic", "SemanticSnapshot", semanticSnapshot()],
   ["cell-frame", "CellFrame", cellFrame()],
   ["terminal-transaction", "TerminalTransaction", terminalTransaction()],
@@ -598,6 +607,17 @@ const invalidInputs = [
     value: (() => {
       const input = sceneSnapshot();
       input.nodes[1].bindings[0].pointerRoutes = [];
+      return input;
+    })(),
+    expectedCode: "SYTUI_SCHEMA_VALIDATION_FAILED",
+  },
+  {
+    id: "keyboard-routes-omitted",
+    schemaId: "SceneSnapshot",
+    kind: "value",
+    value: (() => {
+      const input = sceneSnapshot();
+      delete input.nodes[1].bindings[0].keyboardRoutes;
       return input;
     })(),
     expectedCode: "SYTUI_SCHEMA_VALIDATION_FAILED",
@@ -887,7 +907,7 @@ for (const [contractId, schemaDocument] of Object.entries(SCHEMA_DOCUMENTS)) {
     contractId,
     revision:
       contractId === "sytui.core"
-        ? "0.6"
+        ? "0.7"
         : contractId === "events" || contractId === "accessibility"
           ? "0.4"
           : "0.2",
@@ -911,18 +931,18 @@ for (const documentReport of sortedDocumentReports) {
   }
 }
 const reportPayload = {
-  reportRevision: "0.6",
-  contractRevision: "sytui.core:0.6",
+  reportRevision: "0.7",
+  contractRevision: "sytui.core:0.7",
   schemaDialect: "https://json-schema.org/draft/2020-12/schema",
   canonicalization: "RFC8785",
   closure: "additionalProperties-false-on-every-object-schema",
   manifestDigest: manifest.manifestDigest,
   identityDecision: {
     kind: "new-minor-revision",
-    from: "sytui.core:0.5",
-    to: "sytui.core:0.6",
-    previousManifestDigest: "0ca647f42afe31414b122876c37c8d1cc849905957baa7eb980d2d4211c74acb",
-    reason: "explicit admitted overlay anchors extend the immutable 0.5 scene schema",
+    from: "sytui.core:0.6",
+    to: "sytui.core:0.7",
+    previousManifestDigest: "279b09fcb891039cc4c74096941242fe97f88673d81a8b4c3557982b4021bb89",
+    reason: "pointer-only action bindings extend the immutable 0.6 scene schema",
   },
   documents: sortedDocumentReports,
 };
@@ -953,8 +973,8 @@ const cases = validInputs.map(([id, schemaId, value]) => {
   };
 });
 const canonicalValuesArtifact = {
-  fixtureRevision: "0.6",
-  contractRevision: "sytui.core:0.6",
+  fixtureRevision: "0.7",
+  contractRevision: "sytui.core:0.7",
   canonicalization: "RFC8785-after-closed-schema-validation",
   schemaCatalogDigest: report.catalogDigest,
   cases,
@@ -968,7 +988,7 @@ const invalidLines = invalidInputs.map(
 );
 const invalidReport = `# SyTUI malformed boundary fixtures
 
-Contract: \`sytui.core:0.6\`
+Contract: \`sytui.core:0.7\`
 
 These vectors are rejected before canonical hashing. Diagnostics contain only
 stable codes, bounded structural paths, and actionable remedies; fixture
@@ -981,7 +1001,7 @@ ${invalidLines.join("\n")}
 
 The rejection tests preserve the prior accepted canonical value and hash. The
 scene fixtures also prove unique ownership, cycle/reference rejection, and
-paired keyboard/pointer routes for every declared action binding.
+explicit keyboard or pointer-only routing for every declared action binding.
 `;
 writeFileSync(resolve(outputRoot, "invalid-fixtures.md"), invalidReport, "utf8");
 

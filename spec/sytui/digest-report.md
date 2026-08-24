@@ -1,25 +1,26 @@
-# SyTUI 0.6 digest report
+# SyTUI 0.7 digest report
 
-Contract: `sytui.core:0.6`
+Contract: `sytui.core:0.7`
 
 Hash algorithm: SHA-256 over UTF-8 bytes. All recorded digests are lowercase
 64-character hexadecimal values.
 
 ## Revision decision
 
-The immutable `sytui.core:0.5` manifest remains archived and its ledger mapping
-is unchanged. Adding a dedicated admitted overlay anchor field changes the
-checked scene schema, so the current contract is a new `0.6` minor revision.
-Generic semantic relationships remain independent from visual placement.
+The immutable `sytui.core:0.6` manifest remains archived and its ledger mapping
+is unchanged. Admitting an explicitly empty keyboard route list for pointer-only
+action bindings changes the checked scene schema, so the current contract is a
+new `0.7` minor revision. Omitted keyboard routes remain rejected by the closed
+scene schema; projection layers continue to supply their documented defaults.
 
 The transition is auditable as:
 
-- from: `sytui.core:0.5` manifest digest
-  `0ca647f42afe31414b122876c37c8d1cc849905957baa7eb980d2d4211c74acb`;
-- to: `sytui.core:0.6` manifest digest
+- from: `sytui.core:0.6` manifest digest
   `279b09fcb891039cc4c74096941242fe97f88673d81a8b4c3557982b4021bb89`;
-- reason: explicit admitted overlay anchors extend the immutable 0.5 scene
-  schema while preserving generic semantic relationship ordering.
+- to: `sytui.core:0.7` manifest digest
+  `32159b17ba8efb0337794f9305eb4f83b0c4fa4393b3aa87eb8dc0eab987c7b0`;
+- reason: pointer-only action bindings extend the immutable 0.6 scene schema
+  while preserving explicit projection defaults and required pointer routes.
 
 ## Reproduction rules
 
@@ -29,7 +30,7 @@ The transition is auditable as:
 - Each schema digest hashes the RFC 8785 canonical JSON bytes of the complete
   checked-in schema document.
 - Semantic digests retain the accepted RFC 8785 identity-record hashes because
-  the listed behavioral invariants did not change.
+  the listed behavioral invariants are versioned explicitly.
 - `vectorSetDigest` hashes the exact UTF-8 bytes of `revision-vectors.json`,
   including its final newline.
 - `artifactDigests.canonicalValues` hashes the canonical RFC 8785 projection
@@ -39,30 +40,30 @@ The transition is auditable as:
   hash the exact UTF-8 bytes of their files, including the final newline.
 - `closed-schema-report.json` records each schema digest, its exact entrypoints,
   the current manifest digest, and the revision decision.
-- `revision-ledger.json` retains the historical `0.1` through immutable `0.5`
-  mappings and adds the current `0.6` mapping. Verification refuses earlier
+- `revision-ledger.json` retains the historical `0.1` through immutable `0.6`
+  mappings and adds the current `0.7` mapping. Verification refuses earlier
   revisions before consulting the current entry.
 
 ## Recorded digests
 
 Manifest digest:
-`279b09fcb891039cc4c74096941242fe97f88673d81a8b4c3557982b4021bb89`
+`32159b17ba8efb0337794f9305eb4f83b0c4fa4393b3aa87eb8dc0eab987c7b0`
 
 Vector-set digest:
-`a472ed05afd0b74895a3bb2dfa24126c89d24b6ebac0907782ad55b74fc93d2d`
+`cf987c4b0e80f0b9d438439a6bc7fe3bfb38198b8e5d3c6b9929c5e6def9685c`
 
 Fixture digests:
 
-- canonical values: `d5f51de53281d7c9cf19671d07c2d28389c244f85eb3d57837f76124e9d77869`;
-- compatibility matrix: `254441488f94b8c9eefda47faf066f498c96829a8ac75e768f757db8f0775e26`;
-- invalid fixtures: `622368adeceec4c5e4c333e41c62c71d3e18ec5a5799eaacfb82a67c24b68a17`.
+- canonical values: `a2327b23b55e369e63459b38ec8dc2530f47d43dd23f7eb1206888696fafb2d5`;
+- compatibility matrix: `77c3eb576ef6d1308d7be6fa05a718c89716c7ead298bece2e3acc5be12fa7fd`;
+- invalid fixtures: `e9ce0b7a01675ec69532be231d13f7299233dba884795c846803789bef998475`.
 
 Schema-catalog digest:
-`f58bbf2d4306775cca0f9f3d4a30a653bc7bacedb49f17ce70b294c8a852282f`
+`7bbaeae372ca537a775980a7ae76e2d8e48071270f671706ce2e89c43d3aa09b`
 
 | Contract              | Revision | Semantic SHA-256                                                   | Schema SHA-256                                                     |
 | --------------------- | -------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
-| `sytui.core`          | `0.6`    | `1e23f5cc473cdf16e994a1304299ea48b288e83a0feeecda64a7dc08a76a875b` | `1bde82c626c53c2e3aafb3d9d4d192cb76af8f074367d7bd2ec04f265d81ed0c` |
+| `sytui.core`          | `0.7`    | `3359f62fc4d884f33878c9748ad753db75eaaa596ed100707c44191c283b8ca1` | `7c95c690d08404153461c423fbcbba8e2fba2e0240ecfbc837a36bd83b24b6f1` |
 | `events`              | `0.4`    | `dbf109ab8e2f172e1a6506026b7bd69d18e2f3535fdcef00db1ac9445d215eac` | `d6e1e5f2c25f70e783bd25e94e24926429409f227a4c40c1470560c8b1c4abd8` |
 | `CellFrame`           | `0.2`    | `5521f70614c0d4da6eef2b01abcca03c32a4090adbeefa6726b106c9615755e0` | `0df6ec6a446c50625b497caa248bb77b7bb23a8ec745b2006ece3de50ff47ee2` |
 | `TerminalTransaction` | `0.2`    | `cb3dd8ac28ceed09af2335db3aaf829b674b0e82d62e17554c5d3bcb41d0a2d3` | `ad5b403e1c384052cd336c26c74c24ed7db9141596d5e6592228995379557aae` |
@@ -72,7 +73,7 @@ Schema-catalog digest:
 
 ## Compatibility result
 
-The current manifest negotiates exact `0.6` contract identity. The immutable
-`0.5`, `0.4`, `0.3`, `0.2`, and historical `0.1` manifests remain audit
+The current manifest negotiates exact `0.7` contract identity. The immutable
+`0.6`, `0.5`, `0.4`, `0.3`, `0.2`, and historical `0.1` manifests remain audit
 evidence and are refused as unsupported inputs. Package SemVer, adapters, features,
 profiles, and observed route-generation capabilities remain separate axes.

@@ -233,36 +233,36 @@
       ]
     },
     "sytui/canonical-values.json": {
-      "revision": 3,
-      "hash": "sha256:c86820e1a5455b9f643b60ab987e7b01e509b953962dabc0ecbb33ab649e4012",
+      "revision": 4,
+      "hash": "sha256:42a30bb491502111b20427da934ea767a93f23e54c4cb36fd71db9e242481098",
       "compat": "compatible",
       "status": "provisional",
       "editorial": []
     },
     "sytui/closed-schema-report.json": {
-      "revision": 3,
-      "hash": "sha256:59cbf4f889d8dd05491971db59bc11bf72be5bd3c48db35cd01e61dd3d6b75b6",
+      "revision": 4,
+      "hash": "sha256:03ec5cd659df325204be5e7f04a072c374ae02a5cb28bf4428a9162641241ffa",
       "compat": "compatible",
       "status": "provisional",
       "editorial": []
     },
     "sytui/compatibility-matrix.json": {
-      "revision": 3,
-      "hash": "sha256:254441488f94b8c9eefda47faf066f498c96829a8ac75e768f757db8f0775e26",
+      "revision": 4,
+      "hash": "sha256:77c3eb576ef6d1308d7be6fa05a718c89716c7ead298bece2e3acc5be12fa7fd",
       "compat": "compatible",
       "status": "provisional",
       "editorial": []
     },
     "sytui/digest-report.md": {
-      "revision": 2,
-      "hash": "sha256:d154aeeea731b45b504dea000ecd2a09906bb716fd9c6fd05b392cffae25a829",
+      "revision": 3,
+      "hash": "sha256:e9d437331d8f9b58beaf7b2c0c18a1ed77655d4b208b17d443e9173ab708c6ea",
       "compat": "compatible",
       "status": "provisional",
       "editorial": []
     },
     "sytui/invalid-fixtures.md": {
-      "revision": 3,
-      "hash": "sha256:622368adeceec4c5e4c333e41c62c71d3e18ec5a5799eaacfb82a67c24b68a17",
+      "revision": 4,
+      "hash": "sha256:e9ce0b7a01675ec69532be231d13f7299233dba884795c846803789bef998475",
       "compat": "compatible",
       "status": "provisional",
       "editorial": []
@@ -303,22 +303,22 @@
       "editorial": []
     },
     "sytui/manifest.json": {
-      "revision": 3,
-      "hash": "sha256:1e076d565bd03f900437d0f081c2fb77738b627ddd3a7af419d40a965aa4969e",
+      "revision": 4,
+      "hash": "sha256:5f593ef218b0f857737733538336ea3e532c94aeaa4c40e382ec393393591a7d",
       "compat": "compatible",
       "status": "provisional",
       "editorial": []
     },
     "sytui/revision-ledger.json": {
-      "revision": 3,
-      "hash": "sha256:e464ebbf417c53277f67fd3c4bdbf856194f3ea3ba4366a01f68ec3724d25e4b",
+      "revision": 4,
+      "hash": "sha256:08b8348e21a794bc238c25638937789621d11f6e24e869926a12511fc60fca0e",
       "compat": "compatible",
       "status": "provisional",
       "editorial": []
     },
     "sytui/revision-vectors.json": {
-      "revision": 3,
-      "hash": "sha256:a472ed05afd0b74895a3bb2dfa24126c89d24b6ebac0907782ad55b74fc93d2d",
+      "revision": 4,
+      "hash": "sha256:cf987c4b0e80f0b9d438439a6bc7fe3bfb38198b8e5d3c6b9929c5e6def9685c",
       "compat": "compatible",
       "status": "provisional",
       "editorial": []
@@ -359,8 +359,8 @@
       "editorial": []
     },
     "sytui/schemas/sytui.core.schema.json": {
-      "revision": 3,
-      "hash": "sha256:6105f5196c8fc06559fc89c690ab089fd9039c7f6c59bf0256d1ab996b5878d1",
+      "revision": 4,
+      "hash": "sha256:7a454920a84d2c24126c5da083f6ffc78c52fd9bde7e7a991ceb74ffbc766578",
       "compat": "compatible",
       "status": "provisional",
       "editorial": []
@@ -394,7 +394,21 @@
       "editorial": []
     },
     "sytui/semantic-identities.json": {
-      "revision": 3,
+      "revision": 4,
+      "hash": "sha256:35cc89b9dc83e4cce7536a82a96d85bc5dbc45f21e33d509b64f5303239cecb0",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": []
+    },
+    "sytui/manifest-0.6.json": {
+      "revision": 1,
+      "hash": "sha256:1e076d565bd03f900437d0f081c2fb77738b627ddd3a7af419d40a965aa4969e",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": []
+    },
+    "sytui/semantic-identities-0.6.json": {
+      "revision": 1,
       "hash": "sha256:4d6715d78aee4c5a94342b35dd45ad0757744ca20ffe1a3fb15e787f9fbbe174",
       "compat": "compatible",
       "status": "provisional",
