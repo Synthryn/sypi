@@ -235,9 +235,15 @@ export function openAccessibilityView(
       return Object.freeze({ nodeId: record.nodeId, order: record.order, text });
     });
     const focusedNodeId = snapshot.focusedNodeId;
-    const lines = records.map(
-      (record) => `${record.nodeId === focusedNodeId ? "> " : "  "}${record.text}`,
-    );
+    const lines = records
+      .flatMap((record) =>
+        splitAccessibilityLines(record.text).map((text, lineIndex) => ({
+          focused: record.nodeId === focusedNodeId && lineIndex === 0,
+          text,
+        })),
+      )
+      .slice(0, maxLines)
+      .map(({ focused, text }) => `${focused ? "> " : "  "}${text}`);
     const view = Object.freeze({
       kind: "accessibility-view" as const,
       revision: snapshot.revision,
@@ -252,6 +258,11 @@ export function openAccessibilityView(
   } catch (cause: unknown) {
     return accessibilityFailure(cause);
   }
+}
+
+/** Keep the plain-text accessibility view line-oriented without terminal escapes. */
+function splitAccessibilityLines(value: string): readonly string[] {
+  return value.split(/\r\n|\r|\n/u);
 }
 
 export const accessibility = Object.freeze({ openView: openAccessibilityView });

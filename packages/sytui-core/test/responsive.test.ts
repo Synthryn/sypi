@@ -53,6 +53,13 @@ function blankNameProjection(): AccessibilityProjectionInput {
   };
 }
 
+function multilineNode(
+  node: AccessibilityProjectionInput["nodes"][number],
+): AccessibilityProjectionInput["nodes"][number] {
+  if (node.id !== 2n) return node;
+  return { ...node, text: "ready\r\nwaiting\nagain" };
+}
+
 describe("SyTUI responsive and accessibility core", () => {
   it("creates a validated sibling accessibility snapshot and opens a text view", () => {
     const snapshot = requireValue(createAccessibilitySnapshot(projection()));
@@ -63,6 +70,21 @@ describe("SyTUI responsive and accessibility core", () => {
     expect(snapshot.nodes[1]?.value).toBe("ready");
     expect(view.lines).toEqual(["  workspace — main work area", "> save: ready"]);
     expect(view.semanticHash).toHaveLength(64);
+  });
+
+  it("keeps multiline semantic text bounded and readable without colour", () => {
+    const source = projection();
+    const snapshot = requireValue(
+      createAccessibilitySnapshot({
+        ...source,
+        nodes: source.nodes.map(multilineNode),
+      }),
+    );
+    const view = requireValue(accessibility.openView(snapshot, { maxLines: 3 }));
+
+    expect(view.lines).toEqual(["  workspace — main work area", "> ready", "  waiting"]);
+    expect(view.lines.join("\n")).not.toContain(String.fromCharCode(27));
+    expect(view.records[1]?.text).toBe("ready\r\nwaiting\nagain");
   });
 
   it("redacts sensitive values without changing the semantic revision", () => {
