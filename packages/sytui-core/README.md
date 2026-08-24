@@ -150,7 +150,7 @@ conflict, command count, and binding count atomically before exposing a command
 set:
 
 ```ts
-import { compileKeymap } from "@sytui/core";
+import { compileKeymap, formatCanonicalKeySequence } from "@sytui/core";
 
 const compiled = compileKeymap([
   {
@@ -162,6 +162,17 @@ const compiled = compileKeymap([
 ]);
 if (!compiled.ok) throw new Error(compiled.error.code);
 const legend = compiled.value.inspection.legend;
+```
+
+`defineKeymap` is the ergonomic public entry point when the command set is a
+stable application definition. `formatCanonicalKeySequence` can be used by a
+palette or settings screen to show the normalized wire signature, display
+label, and typed strokes before the route is registered:
+
+```ts
+const route = formatCanonicalKeySequence("mod+p");
+// route.value.display === "Meta+P"
+// route.value.signature === "meta+p"
 ```
 
 For larger applications, the document form keeps layer ownership explicit. A

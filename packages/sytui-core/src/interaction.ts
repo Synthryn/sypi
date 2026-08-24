@@ -19,6 +19,7 @@ export {
   MAX_KEYMAP_TOKEN_LENGTH,
   parseKeySequence,
 } from "./interaction-keymap-authoring.ts";
+export { defineKeymap, formatCanonicalKeySequence } from "./keymap-definition.ts";
 export { formatCommandConflict, formatKeySignature } from "./interaction-keymap.ts";
 export { CompositeKeyRouter, KeyboardRouter } from "./interaction-keyboard.ts";
 export { EventDispatcher, SyntheticInteractionEvent } from "./interaction-events.ts";
@@ -70,6 +71,7 @@ export type {
   KeymapCompileOptions,
   KeymapLayerSpec,
 } from "./interaction-keymap-authoring.ts";
+export type { CanonicalKeySequence, KeySequenceInput } from "./keymap-definition.ts";
 export type {
   CompositeKeyConflictDiagnostic,
   CompositeKeyContract,

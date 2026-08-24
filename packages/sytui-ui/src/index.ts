@@ -456,6 +456,7 @@ export {
   Progress,
 } from "./progress.ts";
 export type { ProgressProps } from "./progress.ts";
+export * from "./prompt-tools.ts";
 
 /** A neutral layout surface for composing application-owned primitives. */
 export interface BoxProps extends UICommonProps {

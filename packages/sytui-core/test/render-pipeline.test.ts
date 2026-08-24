@@ -399,6 +399,40 @@ function withTextValue(value: string): SceneSnapshot {
   };
 }
 
+function withLinkTexts(
+  entries: readonly Readonly<{ readonly text: string; readonly uri: string }>[],
+): SceneSnapshot {
+  const content = scene.nodes.find((node) => node.id === "12");
+  const template = scene.nodes.find((node) => node.id === "13");
+  if (content === undefined || template === undefined) throw new Error("link scene is incomplete");
+  const linkIds = entries.map((_entry, index) => String(13 + index));
+  const links = entries.map((entry, index) => ({
+    ...template,
+    bindings: [],
+    children: [],
+    id: linkIds[index] ?? String(13 + index),
+    props: { kind: "text" as const, selectable: true, text: entry.text },
+    semantics: {
+      description: null,
+      live: "off" as const,
+      name: entry.text,
+      relationships: [],
+      role: "link" as const,
+      sensitive: false,
+      state: { checked: null, disabled: false, expanded: null, selected: false },
+      value: entry.uri,
+    },
+  }));
+  return {
+    ...scene,
+    nodes: [
+      ...scene.nodes.filter((node) => node.id !== "13" && node.id !== "12"),
+      { ...content, children: linkIds },
+      ...links,
+    ],
+  };
+}
+
 function hasSourceRange(
   span: SceneRenderResult["frame"]["spans"][number],
 ): span is SceneRenderResult["frame"]["spans"][number] & {
@@ -423,6 +457,16 @@ function isBackgroundSpan(span: SceneRenderResult["frame"]["spans"][number]): bo
 
 function hasSourceStart(span: SceneRenderResult["frame"]["spans"][number]): boolean {
   return span.sourceStart !== null;
+}
+
+function hasFrameLink(
+  span: SceneRenderResult["frame"]["spans"][number],
+): span is SceneRenderResult["frame"]["spans"][number] & { readonly linkId: string } {
+  return span.linkId !== null;
+}
+
+function spanWithLinkId(linkId: string) {
+  return (span: SceneRenderResult["frame"]["spans"][number]): boolean => span.linkId === linkId;
 }
 
 function appendSpanText(
@@ -946,6 +990,50 @@ function createRenderOptionsCursorProbe(): Readonly<{
 }
 
 describe("SyTUI scene render pipeline", () => {
+  it("admits safe semantic links into bounded CellFrame records and spans", () => {
+    const result = requireResult(
+      renderScene(
+        withLinkTexts([
+          { text: "docs", uri: "https://example.test/docs" },
+          { text: "mail", uri: "mailto:docs@example.test" },
+          { text: "again", uri: "https://example.test/docs" },
+        ]),
+        { viewport: { columns: 80, rows: 4 } },
+      ),
+    );
+
+    expect(result.frame.links).toEqual([
+      { id: "0", uri: "https://example.test/docs" },
+      { id: "1", uri: "mailto:docs@example.test" },
+    ]);
+    expect(new Set(result.frame.links.map((link) => link.id)).size).toBe(result.frame.links.length);
+    const linkedSpans = result.frame.spans.filter(hasFrameLink).toSorted(compareFrameSpans);
+    expect(
+      linkedSpans
+        .filter(spanWithLinkId("0"))
+        .map((span) => span.text)
+        .join(""),
+    ).toBe("docsagain");
+    expect(
+      linkedSpans
+        .filter(spanWithLinkId("1"))
+        .map((span) => span.text)
+        .join(""),
+    ).toBe("mail");
+  });
+
+  it("keeps unsafe semantic link values as inert text", () => {
+    const result = requireResult(
+      renderScene(withLinkTexts([{ text: "unsafe", uri: "javascript:alert(1)" }]), {
+        viewport: { columns: 80, rows: 4 },
+      }),
+    );
+
+    expect(result.frame.links).toEqual([]);
+    expect(result.frame.spans.every((span) => span.linkId === null)).toBe(true);
+    expect(result.frame.spans.map((span) => span.text).join("")).toBe("unsafe");
+  });
+
   it.each([20, 40, 80, 120])("composes a complete frame at %d columns", (columns) => {
     const result = requireResult(renderScene(scene, { viewport: { columns, rows: 4 } }));
     expect(result.frame.cells).toHaveLength(columns * 4);

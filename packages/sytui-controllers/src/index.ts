@@ -66,6 +66,31 @@ export {
   type EditorToolkitOptions,
 } from "./editor-tools.ts";
 export {
+  MAX_PROMPT_COMPLETION_CANDIDATES,
+  MAX_PROMPT_COMPLETION_DETAIL_LENGTH,
+  MAX_PROMPT_COMPLETION_ID_LENGTH,
+  MAX_PROMPT_COMPLETION_INSERT_LENGTH,
+  MAX_PROMPT_COMPLETION_LABEL_LENGTH,
+  MAX_PROMPT_COMPLETION_QUERY_LENGTH,
+  PromptCompletionController,
+  type PromptCompletionControllerOptions,
+  type PromptCompletionItem,
+  type PromptCompletionProvider,
+  type PromptCompletionProviderRequest,
+  type PromptCompletionSnapshot,
+} from "./prompt-completion.ts";
+export {
+  MAX_PROMPT_HISTORY_BYTES,
+  MAX_PROMPT_HISTORY_ENTRIES,
+  MAX_PROMPT_HISTORY_STASHES,
+  MAX_PROMPT_HISTORY_VALUE_LENGTH,
+  PromptHistoryController,
+  type PromptHistoryControllerOptions,
+  type PromptHistoryEntry,
+  type PromptHistoryRestore,
+  type PromptHistorySnapshot,
+} from "./prompt-history.ts";
+export {
   VirtualizationController,
   type VirtualizationControllerOptions,
   type VirtualizationSnapshot,

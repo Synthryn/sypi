@@ -10,7 +10,12 @@ import {
   type SceneSnapshot,
 } from "@sytui/spec";
 
-import { composeCellFrame, type CellFrameCursorInput, type CellFrameSpanInput } from "./frame.ts";
+import {
+  composeCellFrame,
+  type CellFrameCursorInput,
+  type CellFrameLinkInput,
+  type CellFrameSpanInput,
+} from "./frame.ts";
 import { type LayoutResult, type LayoutViewport } from "./layout.ts";
 import { getUnicodeProfile, type UnicodeProfileId } from "./unicode.ts";
 import {
@@ -30,6 +35,11 @@ import { buildAccessibility, buildHitOwners, mapNodeParents } from "./render-int
 import { buildSceneRenderInteraction, type SceneRenderInteraction } from "./render-artifacts.ts";
 import { attachBackgroundHitOwners } from "./render-pipeline-spans.ts";
 import { renderFailure } from "./render-shared.ts";
+import {
+  classifyHyperlinkUri,
+  MAX_HYPERLINK_ENTRIES,
+  MAX_HYPERLINK_METADATA_BYTES,
+} from "./link-policy.ts";
 import {
   admitCustomSurfaceSnapshot,
   bindCustomSurfaceSnapshotDimensions,
@@ -103,6 +113,7 @@ export interface SceneRenderCache {
 
 const DEFAULT_RENDER_CACHE_ENTRIES = 64;
 const MAX_RENDER_CACHE_ENTRIES = 1_024;
+const HYPERLINK_TEXT_ENCODER = new TextEncoder();
 
 export interface SceneRenderResult extends SceneRenderInteraction {
   readonly accessibility: AccessibilitySnapshot;
@@ -344,6 +355,7 @@ function renderAdmittedScene(
       renderOptions.customSurfaces,
       layout.value,
     );
+    const sceneLinks = collectSceneLinks(admittedScene.nodes);
 
     // A visible overflow descendant can escape a zero-sized ancestor.  Do not
     // retain that ancestor as the hit owner: interaction targets only include
@@ -365,6 +377,7 @@ function renderAdmittedScene(
       renderOptions.focusedNodeId,
       renderOptions.inputSelection,
       boundCustomSurfaces,
+      sceneLinks.ids,
       metrics,
     );
     const spans = composed.spans;
@@ -374,7 +387,7 @@ function renderAdmittedScene(
       columns: renderOptions.viewport.columns,
       cursor,
       frameId: renderOptions.frameId ?? admittedScene.revision,
-      links: [],
+      links: sceneLinks.links,
       rows: renderOptions.viewport.rows,
       sceneRevision: renderOptions.sceneRevision ?? admittedScene.revision,
       spans,
@@ -441,6 +454,7 @@ function composeRenderFrame(
   focusedNodeId: string | bigint | null,
   inputSelection: InputCursorSelection | null | undefined,
   customSurfaces: ReadonlyMap<string, CustomSurfaceSnapshot> | undefined,
+  linkIds: ReadonlyMap<string, string>,
   metrics: RenderMetricsRecorder,
 ): Readonly<{
   readonly spans: readonly CellFrameSpanInput[];
@@ -449,28 +463,79 @@ function composeRenderFrame(
 }> {
   const styles = collectStyles(layout, nodes, environment, theme, customSurfaces);
   const unicodeStarted = metrics.start();
-  const spans = attachBackgroundHitOwners(
-    composeSceneSpans(
-      layout,
-      nodes,
-      profile,
-      viewport,
-      styles.ids,
-      layers,
+  const spans = attachSceneLinkIds(
+    attachBackgroundHitOwners(
+      composeSceneSpans(
+        layout,
+        nodes,
+        profile,
+        viewport,
+        styles.ids,
+        layers,
+        hitOwners,
+        environment,
+        theme,
+        focusedNodeId,
+        inputSelection,
+        customSurfaces,
+      ),
       hitOwners,
-      environment,
-      theme,
-      focusedNodeId,
-      inputSelection,
-      customSurfaces,
     ),
-    hitOwners,
+    linkIds,
   );
   return Object.freeze({
     spans,
     styles,
     unicodeElapsed: metrics.elapsed(unicodeStarted),
   });
+}
+
+interface SceneLinkProjection {
+  readonly ids: ReadonlyMap<string, string>;
+  readonly links: readonly CellFrameLinkInput[];
+}
+
+function collectSceneLinks(nodes: readonly SceneNode[]): SceneLinkProjection {
+  const ids = new Map<string, string>();
+  const links: CellFrameLinkInput[] = [];
+  const idsByUri = new Map<string, string>();
+  let metadataBytes = 0;
+
+  for (const node of nodes) {
+    const uri = node.semantics?.role === "link" ? node.semantics.value : null;
+    if (uri === null || !classifyHyperlinkUri(uri).ok) continue;
+    const existingId = idsByUri.get(uri);
+    if (existingId !== undefined) {
+      ids.set(node.id, existingId);
+      continue;
+    }
+    if (links.length >= MAX_HYPERLINK_ENTRIES) continue;
+    const uriBytes = HYPERLINK_TEXT_ENCODER.encode(uri).byteLength;
+    if (uriBytes > MAX_HYPERLINK_METADATA_BYTES - metadataBytes) continue;
+    const linkId = `link:${String(links.length)}`;
+    idsByUri.set(uri, linkId);
+    links.push(Object.freeze({ id: linkId, uri }));
+    ids.set(node.id, linkId);
+    metadataBytes += uriBytes;
+  }
+
+  return Object.freeze({ ids, links: Object.freeze(links) });
+}
+
+function attachSceneLinkIds(
+  spans: readonly CellFrameSpanInput[],
+  linkIds: ReadonlyMap<string, string>,
+): readonly CellFrameSpanInput[] {
+  let changed = false;
+  const linked = spans.map((span) => {
+    if (span.linkId !== null && span.linkId !== undefined) return span;
+    if (span.sourceStart === null || span.sourceEnd === null) return span;
+    const linkId = linkIds.get(span.semanticOwner);
+    if (linkId === undefined) return span;
+    changed = true;
+    return Object.freeze({ ...span, linkId });
+  });
+  return changed ? Object.freeze(linked) : spans;
 }
 
 interface RenderMetricsRecorder {

@@ -46,6 +46,8 @@ export {
   CompositeKeyRouter,
   EventDispatcher,
   formatCommandConflict,
+  defineKeymap,
+  formatCanonicalKeySequence,
   formatKeySignature,
   formatKeySequence,
   FocusManager,
@@ -72,6 +74,7 @@ export {
   MAX_INTERACTION_TARGETS,
 } from "./interaction.ts";
 export type {
+  CanonicalKeySequence,
   CompiledKeymap,
   CommandArgumentField,
   CommandArgumentSchema,
@@ -120,6 +123,7 @@ export type {
   KeymapCommandSpec,
   KeymapCompileOptions,
   KeymapLayerSpec,
+  KeySequenceInput,
   InteractionTarget,
   KeyboardOutcome,
   KeyBinding,

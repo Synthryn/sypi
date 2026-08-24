@@ -12,6 +12,8 @@ const PUBLIC_FACTORIES = Object.freeze([
   "createRetainedHost",
   "createStyleCompiler",
   "compileKeymap",
+  "defineKeymap",
+  "formatCanonicalKeySequence",
   "formatKeySequence",
   "parseKeySequence",
   "VirtualList",
@@ -38,6 +40,16 @@ test("compiled core entrypoint exposes bounded keymap authoring", () => {
   ]);
   assert.equal(compiled.ok, true);
   assert.equal(compiled.value.commands.length, 1);
+  const defined = core.defineKeymap([
+    {
+      id: "save",
+      title: "save file",
+      source: "application",
+      keys: "mod+s",
+    },
+  ]);
+  assert.equal(defined.ok, true);
+  assert.equal(core.formatCanonicalKeySequence("g g").value.signature, "g>g");
 });
 
 test("compiled core entrypoint opens a host without a terminal handle", () => {
