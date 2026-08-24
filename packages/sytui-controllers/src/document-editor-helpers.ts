@@ -120,6 +120,7 @@ export function splitWindowLines(
   let start = 0;
   for (let cursor = 0; cursor <= text.length; cursor += 1) {
     const atEnd = cursor === text.length;
+    if (atEnd && !complete) break;
     if (!atEnd && text.charCodeAt(cursor) !== 10) continue;
     if (line >= range.start && line < range.end) {
       const contentEnd = cursor > start && text.charCodeAt(cursor - 1) === 13 ? cursor - 1 : cursor;
@@ -171,7 +172,8 @@ export function mapLineRangeToSource(
     for (let editIndex = transaction.length - 1; editIndex >= 0; editIndex -= 1) {
       const edit = transaction[editIndex];
       if (edit === undefined) continue;
-      if (start > edit.afterEndLine) {
+      const changedLines = edit.afterEndLine - edit.afterStartLine;
+      if (start > edit.afterEndLine || (start === edit.afterEndLine && changedLines > 0)) {
         start -= edit.delta;
         end -= edit.delta;
       } else if (end <= edit.afterStartLine) {

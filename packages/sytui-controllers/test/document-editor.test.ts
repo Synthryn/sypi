@@ -3,6 +3,7 @@ import {
   DocumentEditorController,
   DocumentSource,
   MAX_DOCUMENT_READ_CHUNK,
+  MAX_DOCUMENT_WINDOW_LENGTH,
   type DocumentRange,
 } from "../src/index.ts";
 
@@ -89,6 +90,39 @@ describe("DocumentSource", () => {
         lines: [
           { index: 4_000_000, text: "line-4000000", range: null },
           { index: 4_000_001, text: "line-4000001", range: null },
+        ],
+      },
+    });
+    expect(calls).toEqual([{ start: 4_000_000, end: 4_000_002 }]);
+  });
+
+  it("keeps source-backed lines immediately after inserted line breaks", () => {
+    const calls: Array<{ readonly start: number; readonly end: number }> = [];
+    const source = new DocumentSource({
+      length: 10 * 1024 * 1024,
+      lineCount: 5_000_000,
+      read: () => {
+        throw new Error("line windows must not scan source ranges");
+      },
+      readLines: (range) => {
+        calls.push(range);
+        return Array.from(
+          { length: range.end - range.start },
+          (_, index) => `line-${range.start + index}`,
+        );
+      },
+    });
+    const controller = new DocumentEditorController(source);
+    expect(controller.insert(0, "\n")).toMatchObject({ ok: true });
+
+    const result = controller.readLineWindow(4_000_001, 2);
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        lines: [
+          { index: 4_000_001, text: "line-4000000", range: null },
+          { index: 4_000_002, text: "line-4000001", range: null },
         ],
       },
     });
@@ -218,4 +252,34 @@ describe("DocumentEditorController", () => {
       error: { code: "limit-exceeded" },
     });
   }, 15_000);
+
+  it("does not return a truncated partial line from a bounded fallback scan", () => {
+    const controller = new DocumentEditorController("x".repeat(MAX_DOCUMENT_WINDOW_LENGTH + 1));
+    expect(controller.insert(0, "y")).toMatchObject({ ok: true });
+
+    expect(controller.readLineWindow(0, 1)).toMatchObject({
+      ok: false,
+      error: { code: "limit-exceeded" },
+    });
+  });
+
+  it("returns empty line windows without scanning after edits", () => {
+    const source = new DocumentSource({
+      length: 10 * 1024 * 1024,
+      lineCount: 5_000_000,
+      read: () => {
+        throw new Error("empty line windows must not scan source ranges");
+      },
+      readLines: () => {
+        throw new Error("empty line windows must not call the line reader");
+      },
+    });
+    const controller = new DocumentEditorController(source);
+    expect(controller.insert(0, "prefix")).toMatchObject({ ok: true });
+
+    expect(controller.readLineWindow(4_000_000, 0)).toMatchObject({
+      ok: true,
+      value: { start: 4_000_000, end: 4_000_000, lines: [] },
+    });
+  });
 });

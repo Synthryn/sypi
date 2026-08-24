@@ -274,6 +274,19 @@ export class DocumentEditorController {
       "editor.lineWindow",
     );
     if (!checked.ok) return checked;
+    if (checked.value.start === checked.value.end) {
+      return success(
+        Object.freeze({
+          kind: "lines" as const,
+          generation: this.#generation,
+          revision: this.#revision,
+          start: checked.value.start,
+          end: checked.value.end,
+          lines: Object.freeze([]),
+          totalLines: this.#lineCount,
+        }),
+      );
+    }
     if (this.#pieces.length <= 1 && this.#pieces[0]?.kind === "base") {
       const lines = this.#source.lineWindow(checked.value);
       if (!lines.ok) return lines;
