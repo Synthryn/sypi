@@ -232,6 +232,8 @@ export function applyUtility(
   conditions: ReadonlySet<string>,
   theme: ResolvedTheme,
 ): void {
+  // Keep direct callers on the same bounded boundary as canonical expansion.
+  validateUtilityToken(token);
   const parsed = splitUtility(token);
   validateUtility(parsed.utility, theme);
   if (!matchesUtilityVariants(parsed.prefixes, state, capabilities, conditions)) return;
