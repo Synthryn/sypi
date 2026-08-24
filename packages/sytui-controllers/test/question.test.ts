@@ -52,6 +52,23 @@ function pendingRequest(controller: QuestionQueueController) {
   return pending;
 }
 
+function historyEntry(
+  overrides: Pick<QuestionHistoryEntry, "instanceToken" | "resolution" | "revision"> &
+    Partial<Pick<QuestionHistoryEntry, "id" | "answers">>,
+): QuestionHistoryEntry {
+  return {
+    ...request,
+    ...overrides,
+    questions: request.questions.map((prompt) => ({
+      ...prompt,
+      header: prompt.header ?? "",
+      multiple: prompt.multiple ?? false,
+      custom: prompt.custom ?? true,
+    })),
+    answers: overrides.answers ?? [[], []],
+  };
+}
+
 describe("QuestionQueueController", () => {
   it("normalizes bounded prompt defaults and gives every request a token", () => {
     const controller = controllerWithRequest();
@@ -126,13 +143,11 @@ describe("QuestionQueueController", () => {
   });
 
   it("rejects malformed persisted question tokens", () => {
-    const malformed = {
-      ...request,
+    const malformed = historyEntry({
       instanceToken: "\u0000replayed",
-      answers: [[], []],
-      resolution: "cancelled" as const,
+      resolution: "cancelled",
       revision: 1n,
-    } satisfies QuestionHistoryEntry;
+    });
     expect(() => new QuestionQueueController({ history: [malformed] })).toThrow(/invalid record/);
   });
 
@@ -188,22 +203,18 @@ describe("QuestionQueueController", () => {
 
   it("checks duplicate tokens before trimming persisted history", () => {
     const history = [
-      {
-        ...request,
+      historyEntry({
         instanceToken: "duplicate",
-        answers: [[], []],
-        resolution: "cancelled" as const,
+        resolution: "cancelled",
         revision: 1n,
-      },
-      {
-        ...request,
+      }),
+      historyEntry({
         id: "other",
         instanceToken: "duplicate",
-        answers: [[], []],
-        resolution: "expired" as const,
+        resolution: "expired",
         revision: 2n,
-      },
-    ] as const satisfies readonly QuestionHistoryEntry[];
+      }),
+    ];
     expect(() => new QuestionQueueController({ maxHistory: 1, history })).toThrow(
       /instance tokens must be unique/,
     );
