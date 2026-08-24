@@ -276,20 +276,28 @@ export class KeyboardRouter {
     const prefixes = new Map<string, CommandDefinition>();
     for (const definition of this.#commands.list()) {
       if (!keyboardCommandAllowed(definition, context)) continue;
+      let exactMatch = false;
+      let prefixMatch = false;
       for (const binding of definition.keyboardRoutes ?? []) {
         const route = bindingSequence(binding);
         const signature = keySignature(route);
         if (!signature.ok) return signature;
         for (const requested of signatures) {
           if (signature.value === requested) {
-            exact.set(definition.id, definition);
-            break;
+            exactMatch = true;
+            continue;
           }
           if (allowPrefixes && signature.value.startsWith(`${requested}>`)) {
-            prefixes.set(definition.id, definition);
+            prefixMatch = true;
           }
         }
       }
+      // Collect route matches before invoking any context predicate. A
+      // command may expose both an exact and a longer route; exact precedence
+      // is resolved below, while the same command's predicate is evaluated at
+      // most once.
+      if (exactMatch) exact.set(definition.id, definition);
+      if (prefixMatch) prefixes.set(definition.id, definition);
     }
 
     const exactIds = new Set<string>(exact.keys());

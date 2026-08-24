@@ -1478,6 +1478,94 @@ describe("SyTUI interaction kernel", () => {
     expect(lowerCalls).toBe(0);
   });
 
+  it("filters static keyboard scope and target mismatches before winner predicates", () => {
+    const registry = new CommandRegistry();
+    let filteredCalls = 0;
+    expect(
+      registry.register({
+        id: "application.other-scope",
+        title: "other scope fallback",
+        source: "application",
+        focusScopeId: "other",
+        contextPredicate: () => {
+          filteredCalls += 1;
+          throw new Error("an inactive scope must not be evaluated");
+        },
+        keyboardRoutes: [{ keys: [stroke("a")] }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      registry.register({
+        id: "application.other-target",
+        title: "other target fallback",
+        source: "library",
+        targetId: 99n,
+        contextPredicate: () => {
+          filteredCalls += 1;
+          throw new Error("an inactive target must not be evaluated");
+        },
+        keyboardRoutes: [{ keys: [stroke("a")] }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      registry.register({
+        id: "focused.action",
+        title: "focused action",
+        source: "focused-component",
+        keyboardRoutes: [{ keys: [stroke("a")] }],
+      }).ok,
+    ).toBe(true);
+
+    const result = new KeyboardRouter(registry, new EventDispatcher()).dispatch(
+      { kind: "keyboard", sequence: [stroke("a")] },
+      { ...context, focusedNodeId: null, focusScopeId: "active" },
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      value: { command: { commandId: "focused.action" }, handled: true },
+    });
+    expect(filteredCalls).toBe(0);
+  });
+
+  it("does not evaluate unrelated throwing routes after a predicate-free prefix winner", () => {
+    const registry = new CommandRegistry();
+    let unrelatedCalls = 0;
+    expect(
+      registry.register({
+        id: "application.other-key",
+        title: "other key fallback",
+        source: "application",
+        contextPredicate: () => {
+          unrelatedCalls += 1;
+          throw new Error("an unrelated key must not be evaluated");
+        },
+        keyboardRoutes: [{ keys: [stroke("x")] }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      registry.register({
+        id: "focused.palette",
+        title: "focused palette",
+        source: "focused-component",
+        keyboardRoutes: [{ keys: [stroke("k"), stroke("p")] }],
+      }).ok,
+    ).toBe(true);
+
+    const composites = new CompositeKeyRouter({ allowOverlapping: true, now: () => 0 });
+    const router = new KeyboardRouter(registry, new EventDispatcher(), composites);
+    const keyboardContext = { ...context, focusedNodeId: null };
+    expect(
+      router.dispatch({ kind: "keyboard", sequence: [stroke("k")] }, keyboardContext),
+    ).toMatchObject({ ok: true, value: { command: null, handled: true } });
+    expect(
+      router.dispatch({ kind: "keyboard", sequence: [stroke("p")] }, keyboardContext),
+    ).toMatchObject({
+      ok: true,
+      value: { command: { commandId: "focused.palette" }, handled: true },
+    });
+    expect(unrelatedCalls).toBe(0);
+  });
+
   it("prefers an exact route without evaluating a throwing longer prefix", () => {
     const registry = new CommandRegistry();
     const dispatcher = new EventDispatcher();
