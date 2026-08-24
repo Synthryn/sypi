@@ -74,6 +74,28 @@ test("keeps the private package set on one release metadata contract", () => {
   }
 });
 
+test("keeps the facade export map on its canonical public roots", () => {
+  const facade = packageManifests().find((manifest) => manifest.name === "sytui");
+
+  assert.ok(facade);
+  assert.deepEqual(Object.keys(facade.exports), [
+    ".",
+    "./starter",
+    "./jsx-runtime",
+    "./jsx-dev-runtime",
+    "./ui",
+    "./package.json",
+  ]);
+  assert.deepEqual(facade.exports["."], {
+    types: "./dist/index.d.ts",
+    import: "./dist/index.js",
+  });
+  assert.deepEqual(facade.exports["./ui"], {
+    types: "./dist/ui.d.ts",
+    import: "./dist/ui.js",
+  });
+});
+
 test("documents the current incubation-alpha contract", () => {
   const metadata = readJson(join(PACKAGE_ROOT, "release-metadata.json"));
   const specManifest = readJson(SPEC_MANIFEST);

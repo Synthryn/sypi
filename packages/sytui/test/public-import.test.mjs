@@ -198,3 +198,56 @@ test("compiled facade declarations expose semantic options and supported subpath
   assert.doesNotMatch(jsxRuntimeDeclaration, /@sytui\/host-node/u);
   assert.doesNotMatch(jsxDevRuntimeDeclaration, /@sytui\/host-node/u);
 });
+
+test("compiled ui subpath exposes the canonical application authoring surface", () => {
+  const requiredExports = [
+    "AppShell",
+    "Button",
+    "CommandPalette",
+    "DataGrid",
+    "Dialog",
+    "Editor",
+    "Input",
+    "List",
+    "Markdown",
+    "Panel",
+    "Text",
+    "Tree",
+    "VirtualizedList",
+    "ControllerSet",
+    "ListController",
+    "SelectionController",
+    "TabsController",
+    "TextInputController",
+    "createActionBinding",
+    "createActionRegistry",
+    "createControllerSetActionHandler",
+    "dispatchControllerAction",
+    "withUIThemeGlyphs",
+    "cx",
+  ];
+  for (const name of requiredExports) {
+    assert.equal(typeof ui[name], "function", `missing canonical sytui/ui export: ${name}`);
+  }
+});
+
+test("compiled facade rejects guessed controller, action, theme, and test subpaths", async () => {
+  const forbiddenSubpaths = [
+    "sytui/controllers",
+    "sytui/actions",
+    "sytui/themes",
+    "sytui/testing",
+    "sytui/core",
+    "sytui/host-node",
+    "sytui/src/index.js",
+    "sytui/dist/index.js",
+    "sytui/ui/src/index.js",
+  ];
+  for (const specifier of forbiddenSubpaths) {
+    await assert.rejects(
+      import(specifier),
+      (error) => error?.code === "ERR_PACKAGE_PATH_NOT_EXPORTED",
+      `private subpath unexpectedly resolved: ${specifier}`,
+    );
+  }
+});

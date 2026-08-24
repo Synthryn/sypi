@@ -278,6 +278,86 @@ function publicImportEntries(name, manifest) {
   }));
 }
 
+function packedTypeExample(name) {
+  if (name === "sytui") {
+    return `
+import {
+  createApp,
+  createAppSource,
+  createControllerSource,
+  createThemeProvider,
+  defineTheme,
+  glyph,
+  token,
+  type SytuiActionHandlers,
+  type UIActionContext,
+} from "sytui";
+import { createActionBinding, ListController, Text } from "sytui/ui";
+import { generateSytuiStarter } from "sytui/starter";
+
+const theme = defineTheme({
+  id: "packed-example",
+  mode: "dark",
+  colorDepth: "ansi16",
+  tokens: { accent: "cyan" },
+  glyphs: { marker: glyph("◆", "+") },
+});
+const provider = createThemeProvider(theme);
+const accent = provider.token("accent");
+const marker = provider.glyph("marker");
+const semanticAccent = token("accent");
+const list = new ListController({ items: [{ id: "ready", label: "ready" }] });
+const source = createControllerSource({
+  source: createAppSource({
+    initialState: 0,
+    render: (count) => Text({ text: String(count) + " " + accent + " " + marker + " " + semanticAccent }),
+  }),
+  controllers: { list },
+});
+const binding = createActionBinding({ commandId: "list.activate", title: "activate list item" });
+const actions: SytuiActionHandlers = {
+  "list.activate": (context: UIActionContext): void => {
+    void context;
+  },
+};
+const app = createApp({ source, actions, theme });
+const starter = generateSytuiStarter;
+void app;
+void binding;
+void starter;
+`;
+  }
+  if (name === "@sytui/controllers") {
+    return `
+import {
+  ControllerSet,
+  ListController,
+  TextInputController,
+} from "@sytui/controllers";
+
+const list = new ListController({ items: [{ id: "ready", label: "ready" }] });
+const set = new ControllerSet({ list });
+const input = new TextInputController({ maxLength: 64 });
+void set;
+void input;
+`;
+  }
+  if (name === "@sytui/testing") {
+    return `
+import { captureFrameText, testRender } from "@sytui/testing";
+import { Text } from "@sytui/ui";
+
+const renderer = testRender(Text({ text: "ready" }));
+const frameText = captureFrameText(renderer.output.frame);
+const keyboard = renderer.user.keyboard("Enter");
+renderer.dispose();
+void frameText;
+void keyboard;
+`;
+  }
+  return "";
+}
+
 function writeConsumer(directory, tarballs, target) {
   const directNames = [target.manifest.name];
   const dependencies = Object.fromEntries(
@@ -462,9 +542,10 @@ process.stdout.write(\`sytui-pack: \${packageNames.length} clean consumer roots 
       `import type * as PublicExport${String(index)} from ${JSON.stringify(specifier)};`,
   );
   const typeSurface = moduleImports.map((_, index) => `typeof PublicExport${String(index)}`);
+  const typeExample = packedTypeExample(target.manifest.name);
   writeFileSync(
     join(directory, "verify.ts"),
-    `${typeImports.join("\n")}\n\ntype PackedPublicSurface = [${typeSurface.join(", ")}];\nexport type { PackedPublicSurface };\n`,
+    `${typeImports.join("\n")}\n\ntype PackedPublicSurface = [${typeSurface.join(", ")}];\nexport type { PackedPublicSurface };\n${typeExample}`,
   );
   writeFileSync(
     join(directory, "tsconfig.json"),
