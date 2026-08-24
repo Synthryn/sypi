@@ -293,7 +293,9 @@ describe("component test renderer", () => {
 
   it("clicks an accessibility match at its bounded center", async () => {
     const commands: string[] = [];
+    const handled: string[] = [];
     const renderer = testRender(boundedButton(), {
+      actions: { "button.activate": ({ commandId }) => handled.push(commandId) },
       onCommand: (command) => {
         commands.push(command.commandId);
       },
@@ -304,6 +306,29 @@ describe("component test renderer", () => {
 
     await expect(renderer.user.clickTarget(target)).resolves.toMatchObject({ ok: true });
     expect(commands).toEqual(["button.activate"]);
+    expect(handled).toEqual(["button.activate"]);
+    expect(renderer.dispose().ok).toBe(true);
+  });
+
+  it("rejects semantic commands without a handler by default", async () => {
+    const renderer = testRender(boundedButton(), { onCommand: () => undefined });
+    const target = renderer.screen.getByRole("button", { name: "Activate" });
+
+    await expect(renderer.user.clickTarget(target)).resolves.toMatchObject({
+      error: {
+        cause: { name: "ComponentTestActionHandlerMissing" },
+        operation: "user.dispatch",
+      },
+      ok: false,
+    });
+    expect(renderer.dispose().ok).toBe(true);
+  });
+
+  it("allows unmanaged commands only in explicit render-only mode", async () => {
+    const renderer = testRender(boundedButton(), { actionPolicy: "allow-unmanaged" });
+    const target = renderer.screen.getByRole("button", { name: "Activate" });
+
+    await expect(renderer.user.clickTarget(target)).resolves.toMatchObject({ ok: true });
     expect(renderer.dispose().ok).toBe(true);
   });
 

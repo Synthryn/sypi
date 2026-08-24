@@ -283,6 +283,7 @@ export {
   queryByText,
 } from "./component-renderer-screen.ts";
 export type {
+  ComponentTestActionPolicy,
   ComponentTestError,
   ComponentTestErrorCode,
   ComponentTestInput,

@@ -28,6 +28,7 @@ import type {
 import { createScreen } from "./component-renderer-screen.ts";
 import {
   causeCode,
+  ComponentTestActionHandlerMissing,
   ComponentTestRendererException,
   errorRecord,
   failure,
@@ -38,6 +39,7 @@ import { elementFromInput, isAppSource, outputFor } from "./component-renderer-h
 import { ComponentTestInteraction } from "./component-renderer-interaction.ts";
 import { prepareComponentRender } from "./component-renderer-commit.ts";
 import {
+  checkedActionPolicy,
   checkedViewport,
   DEFAULT_COMPONENT_TEST_ROUTE_GENERATION,
   DEFAULT_COMPONENT_TEST_VIEWPORT,
@@ -63,7 +65,10 @@ export class ComponentTestRenderer<State = unknown> {
   readonly #semanticTrace = new ComponentTestSemanticTrace();
 
   constructor(input: ComponentTestInput<State>, options: ComponentTestRendererOptions = {}) {
-    this.#options = Object.freeze({ ...options });
+    this.#options = Object.freeze({
+      ...options,
+      actionPolicy: checkedActionPolicy(options.actionPolicy),
+    });
     const source = isAppSource<State>(input) ? input : null;
     this.#source = source;
     try {
@@ -427,6 +432,18 @@ export class ComponentTestRenderer<State = unknown> {
     received: string,
     cause: unknown,
   ): ComponentTestResult<never> {
+    if (cause instanceof ComponentTestActionHandlerMissing) {
+      return failure(
+        errorRecord(
+          "component-test-interaction-failed",
+          operation,
+          ["a registered semantic action handler"],
+          [cause.commandId],
+          'register the command in actions or actionRegistry, or set actionPolicy to "allow-unmanaged" for a render-only test',
+          cause,
+        ),
+      );
+    }
     return failure(
       errorRecord(
         "component-test-interaction-failed",

@@ -14,6 +14,20 @@ export class ComponentTestRendererException extends Error {
   }
 }
 
+export class ComponentTestActionHandlerMissing extends Error {
+  readonly commandId: string;
+
+  constructor(commandId: string) {
+    super(`no semantic action handler is registered for ${commandId}`);
+    this.commandId = commandId;
+    this.name = "ComponentTestActionHandlerMissing";
+  }
+}
+
+export function missingActionHandler(commandId: string): ComponentTestActionHandlerMissing {
+  return new ComponentTestActionHandlerMissing(commandId);
+}
+
 export function success<Value>(value: Value): ComponentTestResult<Value> {
   return Object.freeze({ ok: true as const, value });
 }

@@ -49,6 +49,9 @@ export type ComponentTestInputHandler<Event> = (
   event: Event,
 ) => InputInteractionHandlerResult | Promise<InputInteractionHandlerResult>;
 
+/** Controls whether semantic commands must have an executable test handler. */
+export type ComponentTestActionPolicy = "strict" | "allow-unmanaged";
+
 export interface ComponentTestRendererOptions {
   readonly viewport?: ComponentTestViewport;
   readonly sessionGeneration?: bigint;
@@ -62,6 +65,8 @@ export interface ComponentTestRendererOptions {
   readonly props?: Readonly<Record<string, unknown>>;
   readonly actions?: Readonly<Record<string, UIActionHandler>>;
   readonly actionRegistry?: UIActionRegistry;
+  /** Strict by default; allow-unmanaged is intended for render-only tests. */
+  readonly actionPolicy?: ComponentTestActionPolicy;
   readonly inputBindings?: readonly ComponentTestInputBinding[];
   readonly onCommand?: (command: CommandInvocation) => void | Promise<void>;
   readonly onKey?: ComponentTestInputHandler<InputKeyEvent>;

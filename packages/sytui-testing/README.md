@@ -142,6 +142,14 @@ output. `renderer.screen` exposes the current visible `text`, `captureText`,
 or depend on a wall clock. Call `dispose` when the test ends; repeated disposal
 is safe, including while an input callback is pending.
 
+Semantic commands use a strict action policy by default. Register a command in
+`actions` or `actionRegistry` before sending keyboard or pointer input; an
+`onCommand` callback is an observer and does not satisfy the semantic handler
+requirement. A render-only test may explicitly set
+`actionPolicy: "allow-unmanaged"` to inspect frames and send non-asserting
+interactions without registering handlers. Do not use that opt-in to test
+application behavior: unmanaged commands are intentionally not executed.
+
 ```ts
 const renderer = testRender(MyComponent, { viewport: { columns: 80, rows: 24 } });
 await renderer.user.keyboard("Enter");

@@ -30,6 +30,7 @@ import {
   errorRecord,
   failure,
   inputError,
+  missingActionHandler,
   success,
   ComponentTestRendererException,
 } from "./component-renderer-errors.ts";
@@ -39,7 +40,12 @@ import {
   parseKeyInput,
   pointerInput,
 } from "./component-renderer-input.ts";
-import { checkedViewport, isNodeId, isViewport } from "./component-renderer-options.ts";
+import {
+  checkedViewport,
+  DEFAULT_COMPONENT_TEST_ACTION_POLICY,
+  isNodeId,
+  isViewport,
+} from "./component-renderer-options.ts";
 
 export interface ComponentTestInteractionCallbacks {
   readonly options: ComponentTestRendererOptions;
@@ -71,6 +77,7 @@ export class ComponentTestInteraction {
   readonly #inputUnsubscribers: (() => void)[] = [];
   #dispatchTail: Promise<void> = Promise.resolve();
   #pendingResizeCallbacks: Promise<ComponentTestError | null>[] = [];
+  #pendingActionError: Error | null = null;
 
   constructor(callbacks: ComponentTestInteractionCallbacks) {
     this.#callbacks = callbacks;
@@ -332,12 +339,15 @@ export class ComponentTestInteraction {
   ): Promise<ComponentTestResult<InputInteractionReceipt>> {
     const active = this.#callbacks.requireActive("user.dispatch");
     if (!active.ok) return active;
+    this.#pendingActionError = null;
     const result = await this.#host.dispatchAsync(event);
     if (!result.ok) {
+      const actionError = this.#pendingActionError;
+      this.#pendingActionError = null;
       return this.#callbacks.captureInteractionError(
         "user.dispatch",
         result.error.code,
-        result.error,
+        actionError ?? result.error,
       );
     }
     const resizeError = await this.waitForResizeCallbacks();
@@ -358,6 +368,7 @@ export class ComponentTestInteraction {
         : output?.interaction.commandTargets.find((candidate) => candidate.commandId === commandId);
     const semanticCommandId = target?.semanticCommandId ?? commandId;
     const targetId = invocation.targetId;
+    let actionHandled = false;
     if (
       semanticCommandId !== null &&
       this.#options.actionRegistry !== undefined &&
@@ -368,14 +379,28 @@ export class ComponentTestInteraction {
         targetId.toString(10),
         actionInput(invocation),
       );
-      if (!dispatched.ok) throw new Error(dispatched.error.code);
+      if (!dispatched.ok && dispatched.error.code !== "action-handler-missing") {
+        throw new Error(dispatched.error.code);
+      }
+      actionHandled = dispatched.ok;
     }
     if (semanticCommandId !== null) {
       const handler = this.#options.actions?.[semanticCommandId];
-      if (handler !== undefined)
+      if (handler !== undefined) {
         await handler(actionContext(invocation, target, semanticCommandId));
+        actionHandled = true;
+      }
     }
     if (this.#options.onCommand !== undefined) await this.#options.onCommand(invocation);
+    if (
+      semanticCommandId !== null &&
+      !actionHandled &&
+      (this.#options.actionPolicy ?? DEFAULT_COMPONENT_TEST_ACTION_POLICY) === "strict"
+    ) {
+      const error = missingActionHandler(semanticCommandId);
+      this.#pendingActionError = error;
+      throw error;
+    }
     this.#callbacks.markDirtyIfDynamic();
   }
 
