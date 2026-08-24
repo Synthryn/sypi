@@ -9,6 +9,8 @@ import type { InputMouseEvent, InputMouseButton } from "./input-parser-types.ts"
 export interface ActivePointerState {
   readonly routeGeneration: string;
   readonly button: InputMouseButton;
+  /** Host-assigned contact identity; legacy mouse events default to zero. */
+  readonly pointerId?: number;
   readonly column: number;
   readonly row: number;
   readonly targetId: bigint;
@@ -22,6 +24,7 @@ export function hasActivePointerForRoute(
   return (
     activePointer !== null &&
     activePointer.routeGeneration === event.routeGeneration &&
+    (activePointer.pointerId ?? 0) === (event.pointerId ?? 0) &&
     (activePointer.button === event.button || event.button === "none")
   );
 }
@@ -33,6 +36,7 @@ export function dispatchPointerLifecycle(
   if (input.kind === "wheel") return pointer.wheel(input);
   if (input.phase === "press") return pointer.press(input);
   if (input.phase === "release") return pointer.release(input);
+  if (input.phase === "cancel") return pointer.cancel(input.pointerId);
   return pointer.move(input);
 }
 
@@ -47,6 +51,7 @@ export function nextActivePointerState(
       : Object.freeze({
           routeGeneration: event.routeGeneration,
           button: event.button,
+          pointerId: event.pointerId ?? 0,
           column: event.column,
           row: event.row,
           targetId: outcome.targetId,
@@ -56,7 +61,7 @@ export function nextActivePointerState(
   if (event.action === "move" && activePointer !== null) {
     return Object.freeze({ ...activePointer, column: event.column, row: event.row });
   }
-  return event.action === "release" ? null : activePointer;
+  return event.action === "release" || event.action === "cancel" ? null : activePointer;
 }
 
 export function needsPointerCommand(event: InputMouseEvent, outcome: PointerOutcome): boolean {

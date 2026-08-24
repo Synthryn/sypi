@@ -50,6 +50,8 @@ export type {
   KeyStroke,
   PointerBinding,
   PointerButton,
+  PointerContactPolicy,
+  PointerDevice,
   PointerEventMetadata,
   PointerPhase,
   PointerGesture,

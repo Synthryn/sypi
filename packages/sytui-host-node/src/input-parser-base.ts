@@ -6,6 +6,7 @@ import {
   type InputParserFeedOptions,
   type InputCompositionOptions,
   type InputCompositionPhase,
+  type InputPointerSample,
   type InputParserLimits,
   type InputParserOptions,
   type InputParserRemainderContinuation,
@@ -29,6 +30,7 @@ import {
   type InputRemainder,
 } from "./input-parser-utils.ts";
 import { exposeInputRemainder } from "./input-parser-remainder.ts";
+import { normalizePointerSample } from "./input-pointer-samples.ts";
 
 const INPUT_SIGNALS: readonly InputParserSignal[] = Object.freeze([
   "interrupt",
@@ -348,6 +350,66 @@ export abstract class InputParserBase {
     this.flushText();
     this.abortPending();
     this.emitCompositionCancel();
+    return this.finishEvents();
+  }
+
+  /**
+   * Admit one bounded native pointer sample. Terminal ANSI mouse reports use
+   * the same event shape, while mobile and embedding hosts can preserve their
+   * device and contact identity without fabricating escape bytes.
+   */
+  pointer(sample: InputPointerSample): readonly InputParserEvent[] {
+    this.beginEvents();
+    const timestamp = this.prepareTimestamp(sample.atMs);
+    if (timestamp === undefined) return this.finishEvents();
+    const routeGeneration = sample.routeGeneration ?? this.routeGeneration;
+    let generation: string;
+    try {
+      generation = validateRouteGeneration(routeGeneration);
+    } catch (error: unknown) {
+      this.emitError(
+        "SYTUI_INPUT_MALFORMED_CONTROL",
+        "invalid-input",
+        "rejected",
+        "after-correction",
+        ["non-empty route generation"],
+        ["invalid route generation"],
+        error instanceof Error ? error.message : "provide a bounded route generation",
+      );
+      return this.finishEvents();
+    }
+    if (generation !== this.routeGeneration) {
+      this.emitError(
+        "SYTUI_INPUT_ROUTE_TAIL_QUARANTINED",
+        "stale-generation",
+        "rejected",
+        "never",
+        ["current route generation"],
+        ["stale pointer sample"],
+        "drop the stale pointer sample and feed it after relabeling",
+      );
+      return this.finishEvents();
+    }
+    const normalized = normalizePointerSample(sample);
+    if (!normalized.ok) {
+      this.emitError(
+        "SYTUI_INPUT_MALFORMED_CONTROL",
+        "invalid-input",
+        "rejected",
+        "after-correction",
+        normalized.expected,
+        normalized.received,
+        normalized.remedy,
+      );
+      return this.finishEvents();
+    }
+    this.flushText();
+    this.abortPending();
+    this.pushEvent({
+      type: "mouse",
+      routeGeneration: this.routeGeneration,
+      ...normalized.value,
+    });
     return this.finishEvents();
   }
 

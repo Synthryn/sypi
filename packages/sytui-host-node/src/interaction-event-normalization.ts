@@ -38,6 +38,11 @@ export function pointerMetadata(
           ? 0
           : event.row - previousPosition.row,
     modifiers: Object.freeze(modifiers),
+    ...(event.pointerId === undefined ? {} : { pointerId: event.pointerId }),
+    ...(event.device === undefined ? {} : { device: event.device }),
+    ...(event.isPrimary === undefined ? {} : { isPrimary: event.isPrimary }),
+    ...(event.contactCount === undefined ? {} : { contactCount: event.contactCount }),
+    ...(event.contactPolicy === undefined ? {} : { contactPolicy: event.contactPolicy }),
   });
 }
 
@@ -50,7 +55,7 @@ export function pointerInput(
   return event.action === "wheel"
     ? {
         kind: "wheel",
-        pointerId: 0,
+        pointerId: event.pointerId ?? 0,
         column: event.column,
         row: event.row,
         deltaColumn: pointer.deltaColumn,
@@ -59,7 +64,7 @@ export function pointerInput(
       }
     : {
         kind: "pointer",
-        pointerId: 0,
+        pointerId: event.pointerId ?? 0,
         phase: event.action,
         column: event.column,
         row: event.row,

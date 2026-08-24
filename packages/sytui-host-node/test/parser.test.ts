@@ -70,6 +70,73 @@ function withoutInputLimitErrors(events: readonly InputParserEvent[]): readonly 
 }
 
 describe("SyTUI bounded input parser", () => {
+  it("admits bounded native touch identity and explicit cancellation", () => {
+    const parser = new InputParser();
+
+    expect(
+      parser.pointer({
+        action: "press",
+        atMs: 1,
+        button: "primary",
+        column: 4,
+        contactCount: 1,
+        contactPolicy: "single-primary",
+        device: "touch",
+        isPrimary: true,
+        modifiers: [],
+        pointerId: 17,
+        row: 2,
+      }),
+    ).toEqual([
+      {
+        action: "press",
+        button: "primary",
+        column: 4,
+        contactCount: 1,
+        contactPolicy: "single-primary",
+        delta: 0,
+        device: "touch",
+        isPrimary: true,
+        modifiers: [],
+        pointerId: 17,
+        row: 2,
+        routeGeneration: "0",
+        type: "mouse",
+      },
+    ]);
+    expect(
+      parser.pointer({
+        action: "cancel",
+        atMs: 2,
+        column: 4,
+        device: "touch",
+        pointerId: 17,
+        row: 2,
+      }),
+    ).toEqual([
+      expect.objectContaining({
+        action: "cancel",
+        contactPolicy: "single-primary",
+        device: "touch",
+        pointerId: 17,
+        type: "mouse",
+      }),
+    ]);
+  });
+
+  it("rejects unlabelled multi-contact native samples", () => {
+    const parser = new InputParser();
+    expect(
+      parser.pointer({
+        action: "press",
+        atMs: 1,
+        column: 0,
+        contactCount: 2,
+        row: 0,
+      }),
+    ).toMatchObject([{ type: "error", code: "SYTUI_INPUT_MALFORMED_CONTROL" }]);
+  });
+
   it("admits a bounded native IME commit without guessing keyboard bytes", () => {
     const parser = new InputParser();
 

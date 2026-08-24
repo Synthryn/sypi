@@ -128,6 +128,21 @@ logic should receive the richer `UIActionContext`. Use observers only for
 cross-cutting logging, integration notifications, or an embedding that owns
 the command behavior itself.
 
+### Pointer and touch input
+
+`SytuiInputMouseEvent` is the compatibility spelling for all cell-based
+pointer input. Host-native samples may carry `device`, `pointerId`,
+`isPrimary`, `contactCount`, and `contactPolicy`; the public facade fills
+legacy omissions as `mouse`, `0`, `true`, `1`, and `single-primary`. A native
+touch cancellation is delivered as `action: "cancel"` and must clear any
+application drag or selection state without treating it as a release.
+
+SyTUI currently admits one primary contact at a time. A host must label a
+simultaneous-contact sample with `contactPolicy: "multi-contact"`; the
+single-contact interaction bridge rejects that sample rather than collapsing
+two contacts into one drag. The typed `SytuiInputPointerEvent` describes the
+fully normalized shape for consumers that need the identity fields.
+
 Host streams and lifecycle controls are private-incubation options under the
 `advanced` property. For example, `runApp({ source, advanced: { interrupts: {
 signalPolicy: "caller" } } })` leaves process-signal ownership with the

@@ -2,6 +2,7 @@ import type {
   SytuiActionPointerMetadata,
   SytuiCommandInvocation,
   SytuiInputMouseEvent,
+  SytuiInputPointerEvent,
   SytuiPointerAxis,
   SytuiPointerMetadata,
 } from "./public-types.ts";
@@ -25,12 +26,20 @@ export function pointerSign(value: number): -1 | 0 | 1 {
  * Fill the lossless wheel fields before a public mouse callback sees a host
  * event. Legacy host events only carry `delta`; it is the vertical delta.
  */
-export function normalizePublicMouseEvent(event: SytuiInputMouseEvent): SytuiInputMouseEvent {
-  if (event.action !== "wheel") return event;
+export function normalizePublicMouseEvent(event: SytuiInputMouseEvent): SytuiInputPointerEvent {
+  const pointer = {
+    ...event,
+    device: event.device ?? "mouse",
+    pointerId: event.pointerId ?? 0,
+    isPrimary: event.isPrimary ?? true,
+    contactCount: event.contactCount ?? 1,
+    contactPolicy: event.contactPolicy ?? "single-primary",
+  };
+  if (event.action !== "wheel") return Object.freeze(pointer);
   const deltaColumn = event.deltaColumn ?? 0;
   const deltaRow = event.deltaRow ?? event.delta;
   return Object.freeze({
-    ...event,
+    ...pointer,
     axis: pointerAxis(deltaColumn, deltaRow),
     deltaColumn,
     deltaRow,
@@ -63,6 +72,8 @@ export function actionPointerWheelFields(
 function normalizePointer(pointer: SytuiPointerMetadata): SytuiPointerMetadata {
   return Object.freeze({
     ...pointer,
-    axis: pointerAxis(pointer.deltaColumn, pointer.deltaRow),
+    ...(pointer.phase === "wheel"
+      ? { axis: pointerAxis(pointer.deltaColumn, pointer.deltaRow) }
+      : {}),
   });
 }

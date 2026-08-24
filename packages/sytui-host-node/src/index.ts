@@ -2,6 +2,8 @@ export { InputParser } from "./input-parser.ts";
 export {
   DEFAULT_INPUT_PARSER_LIMITS,
   InputParserConfigurationError,
+  MAX_INPUT_POINTER_CONTACTS,
+  MAX_INPUT_POINTER_ID,
 } from "./input-parser-types.ts";
 export type {
   InputCompositionOptions,
@@ -14,6 +16,9 @@ export type {
   InputMouseAction,
   InputMouseButton,
   InputMouseEvent,
+  InputPointerContactPolicy,
+  InputPointerDevice,
+  InputPointerSample,
   InputParserErrorCode,
   InputParserErrorEvent,
   InputParserEvent,

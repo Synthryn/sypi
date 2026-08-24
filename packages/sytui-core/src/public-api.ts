@@ -131,6 +131,8 @@ export type {
   KeyStroke,
   PointerBinding,
   PointerButton,
+  PointerContactPolicy,
+  PointerDevice,
   PointerEventMetadata,
   PointerGesture,
   PointerOutcome,

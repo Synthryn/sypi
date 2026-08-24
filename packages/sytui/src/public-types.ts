@@ -242,6 +242,12 @@ export interface SytuiKeyStroke {
 /** A bounded phase carried by a semantic pointer command. */
 export type SytuiPointerPhase = "cancel" | "move" | "press" | "release" | "wheel";
 
+/** Physical source for a normalized pointer sample. */
+export type SytuiPointerDevice = "mouse" | "pen" | "touch" | "trackpad" | "unknown";
+
+/** Contact admission policy carried by a pointer sample. */
+export type SytuiPointerContactPolicy = "multi-contact" | "single-primary";
+
 /** Direction of a terminal wheel sample after host normalization. */
 export type SytuiPointerWheelDirection = "down" | "left" | "right" | "up";
 
@@ -256,6 +262,16 @@ export interface SytuiPointerMetadata {
   readonly deltaColumn: number;
   readonly deltaRow: number;
   readonly modifiers: readonly ("alt" | "control" | "meta" | "shift")[];
+  /** Stable host-assigned identity; legacy callers default to zero. */
+  readonly pointerId?: number;
+  /** Physical source; legacy callers default to `mouse`. */
+  readonly device?: SytuiPointerDevice;
+  /** Whether this is the primary contact in the source stream. */
+  readonly isPrimary?: boolean;
+  /** Number of simultaneously observed contacts, when known. */
+  readonly contactCount?: number;
+  /** Explicit policy for simultaneous contacts. */
+  readonly contactPolicy?: SytuiPointerContactPolicy;
   /** Present for wheel commands after facade normalization. */
   readonly axis?: SytuiPointerAxis;
 }
@@ -271,6 +287,11 @@ export interface SytuiActionPointerMetadata {
   readonly deltaRow?: number;
   readonly axis?: SytuiPointerAxis;
   readonly modifiers: readonly ("alt" | "control" | "meta" | "shift")[];
+  readonly pointerId?: number;
+  readonly device?: SytuiPointerDevice;
+  readonly isPrimary?: boolean;
+  readonly contactCount?: number;
+  readonly contactPolicy?: SytuiPointerContactPolicy;
   readonly wheel?: Readonly<{
     readonly axis: SytuiPointerAxis;
     readonly direction: SytuiPointerWheelDirection;
@@ -378,7 +399,7 @@ export interface SytuiInputPasteEvent extends SytuiInputEventBase {
 }
 export interface SytuiInputMouseEvent extends SytuiInputEventBase {
   readonly type: "mouse";
-  readonly action: "press" | "release" | "move" | "wheel";
+  readonly action: "cancel" | "press" | "release" | "move" | "wheel";
   readonly button: "none" | "primary" | "middle" | "secondary";
   readonly column: number;
   readonly row: number;
@@ -390,7 +411,27 @@ export interface SytuiInputMouseEvent extends SytuiInputEventBase {
   readonly axis?: SytuiPointerAxis;
   readonly delta: -1 | 0 | 1;
   readonly modifiers: readonly SytuiInputModifier[];
+  /** Physical source; omitted only on legacy hand-authored events. */
+  readonly device?: SytuiPointerDevice;
+  /** Stable host-assigned identity; legacy events default to zero. */
+  readonly pointerId?: number;
+  /** Whether this is the primary contact in the source stream. */
+  readonly isPrimary?: boolean;
+  /** Number of simultaneous contacts observed by the host. */
+  readonly contactCount?: number;
+  /** Explicit admission policy for simultaneous contacts. */
+  readonly contactPolicy?: SytuiPointerContactPolicy;
 }
+
+/** Fully normalized pointer event delivered by a host bridge. */
+export type SytuiInputPointerEvent = SytuiInputMouseEvent &
+  Readonly<{
+    readonly device: SytuiPointerDevice;
+    readonly pointerId: number;
+    readonly isPrimary: boolean;
+    readonly contactCount: number;
+    readonly contactPolicy: SytuiPointerContactPolicy;
+  }>;
 export interface SytuiInputFocusEvent extends SytuiInputEventBase {
   readonly type: "focus";
   readonly focused: boolean;

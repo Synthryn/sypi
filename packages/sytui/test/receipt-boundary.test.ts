@@ -340,6 +340,59 @@ describe("public receipt boundary diagnostics", () => {
     ).toThrowError("invalid mouse axis");
   });
 
+  it("projects touch identity and cancellation while defaulting legacy mouse fields", () => {
+    const event = {
+      action: "cancel" as const,
+      button: "none" as const,
+      column: 3,
+      delta: 0 as const,
+      device: "touch" as const,
+      isPrimary: true,
+      modifiers: [],
+      pointerId: 12,
+      row: 2,
+      routeGeneration: "0",
+      type: "mouse" as const,
+    };
+    const receipt = {
+      command: null,
+      event,
+      handled: false,
+      keyboard: null,
+      pointer: null,
+      route: "pointer" as const,
+      targetId: null,
+      terminalFocused: true,
+      viewport: null,
+    };
+    const value = requireDispatchValue(
+      adaptInteractionDispatchResult({ ok: true, value: receipt }),
+    );
+    expect(value.event).toMatchObject({
+      action: "cancel",
+      contactCount: 1,
+      contactPolicy: "single-primary",
+      device: "touch",
+      isPrimary: true,
+      pointerId: 12,
+    });
+    expect(Object.isFrozen(value.event)).toBe(true);
+    expect(
+      requireDispatchValue(
+        adaptInteractionDispatchResult({
+          ok: true,
+          value: { ...receipt, event: { ...event, device: undefined, pointerId: undefined } },
+        }),
+      ).event,
+    ).toMatchObject({
+      contactCount: 1,
+      contactPolicy: "single-primary",
+      device: "mouse",
+      isPrimary: true,
+      pointerId: 0,
+    });
+  });
+
   it("rejects inherited array entries and projects pointer metadata closed", () => {
     const event = { type: "eof" as const, routeGeneration: "0" };
     const pointer = {

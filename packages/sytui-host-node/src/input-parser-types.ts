@@ -145,7 +145,30 @@ export interface InputPasteEvent extends InputEventBase {
 }
 
 export type InputMouseButton = "none" | "primary" | "middle" | "secondary";
-export type InputMouseAction = "press" | "release" | "move" | "wheel";
+export type InputMouseAction = "cancel" | "press" | "release" | "move" | "wheel";
+export type InputPointerDevice = "mouse" | "pen" | "touch" | "trackpad" | "unknown";
+export type InputPointerContactPolicy = "multi-contact" | "single-primary";
+export const MAX_INPUT_POINTER_ID = 0x7fffffff;
+export const MAX_INPUT_POINTER_CONTACTS = 16;
+
+/** Bounded native pointer sample accepted by an input host bridge. */
+export interface InputPointerSample {
+  readonly action: InputMouseAction;
+  readonly button?: InputMouseButton;
+  readonly column: number;
+  readonly row: number;
+  readonly deltaColumn?: number;
+  readonly deltaRow?: number;
+  readonly delta?: number;
+  readonly modifiers?: readonly InputModifier[];
+  readonly device?: InputPointerDevice;
+  readonly pointerId?: number;
+  readonly isPrimary?: boolean;
+  readonly contactCount?: number;
+  readonly contactPolicy?: InputPointerContactPolicy;
+  readonly atMs?: number;
+  readonly routeGeneration?: string;
+}
 
 export interface InputMouseEvent extends InputEventBase {
   readonly type: "mouse";
@@ -157,6 +180,16 @@ export interface InputMouseEvent extends InputEventBase {
   readonly deltaColumn?: -1 | 0 | 1;
   readonly delta: -1 | 0 | 1;
   readonly modifiers: readonly InputModifier[];
+  /** Physical source; omitted only on legacy hand-authored events. */
+  readonly device?: InputPointerDevice;
+  /** Stable host-assigned identity; legacy events default to zero. */
+  readonly pointerId?: number;
+  /** Whether this is the primary contact in the source stream. */
+  readonly isPrimary?: boolean;
+  /** Number of simultaneous contacts observed by the host. */
+  readonly contactCount?: number;
+  /** Explicit admission policy for simultaneous contacts. */
+  readonly contactPolicy?: InputPointerContactPolicy;
 }
 
 export interface InputFocusEvent extends InputEventBase {

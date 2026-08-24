@@ -52,6 +52,11 @@ export function actionPointerForInvocation(
     phase: pointer.phase,
     x: pointer.column,
     y: pointer.row,
+    ...(pointer.pointerId === undefined ? {} : { pointerId: pointer.pointerId }),
+    ...(pointer.device === undefined ? {} : { device: pointer.device }),
+    ...(pointer.isPrimary === undefined ? {} : { isPrimary: pointer.isPrimary }),
+    ...(pointer.contactCount === undefined ? {} : { contactCount: pointer.contactCount }),
+    ...(pointer.contactPolicy === undefined ? {} : { contactPolicy: pointer.contactPolicy }),
     ...wheelFields,
     ...(wheel === undefined ? {} : { wheel }),
   });
@@ -94,7 +99,7 @@ export function pointerEventForInvocation(
   button: "auxiliary" | "primary" | "secondary" | null | undefined,
 ): SytuiInputMouseEvent | undefined {
   if (pointer === undefined) return undefined;
-  const action = pointer.phase === "cancel" ? "release" : pointer.phase;
+  const action = pointer.phase;
   if (action !== "press" && action !== "release" && action !== "move" && action !== "wheel") {
     return undefined;
   }
@@ -110,6 +115,11 @@ export function pointerEventForInvocation(
     row: pointer.row,
     routeGeneration: "pointer",
     type: "mouse",
+    ...(pointer.pointerId === undefined ? {} : { pointerId: pointer.pointerId }),
+    ...(pointer.device === undefined ? {} : { device: pointer.device }),
+    ...(pointer.isPrimary === undefined ? {} : { isPrimary: pointer.isPrimary }),
+    ...(pointer.contactCount === undefined ? {} : { contactCount: pointer.contactCount }),
+    ...(pointer.contactPolicy === undefined ? {} : { contactPolicy: pointer.contactPolicy }),
     ...(pointer.phase === "wheel"
       ? {
           axis: pointerAxis(pointer.deltaColumn, pointer.deltaRow),
@@ -126,7 +136,7 @@ export function pointerBindingForEvent(
   event: SytuiInputMouseEvent,
   states: WeakMap<SytuiTextInputController, PointerSelectionState>,
 ): SytuiInputBinding | undefined {
-  if (event.action === "move" || event.action === "release") {
+  if (event.action === "cancel" || event.action === "move" || event.action === "release") {
     for (const binding of bindings) {
       const state = states.get(binding.controller);
       if (state?.dragging) return binding;
@@ -142,7 +152,7 @@ export function handleInputPointer(
   artifacts: SytuiInputPointerArtifacts | null,
   states: WeakMap<SytuiTextInputController, PointerSelectionState>,
 ): boolean {
-  if (event.button !== "primary") return false;
+  if (event.action !== "cancel" && event.button !== "primary") return false;
   if (event.action === "press") return handlePointerPress(binding, event, artifacts, states);
   const state = states.get(binding.controller);
   if (state === undefined || !state.dragging) {
@@ -237,6 +247,12 @@ function handleActivePointer(
       dispatchInputSelection(binding.controller, state.anchor, offset);
       state.moved = true;
     }
+    return true;
+  }
+  if (event.action === "cancel") {
+    state.dragging = false;
+    state.moved = false;
+    state.lastClick = undefined;
     return true;
   }
   if (event.action !== "release") return false;

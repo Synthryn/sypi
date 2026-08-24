@@ -55,6 +55,18 @@ export interface KeyBinding {
 export type PointerGesture = "activate" | "context" | "drag" | "scroll";
 export type PointerButton = "auxiliary" | "primary" | "secondary" | null;
 
+/** Physical source for a normalized pointer sample. */
+export type PointerDevice = "mouse" | "pen" | "touch" | "trackpad" | "unknown";
+
+/**
+ * Contact admission policy carried by a pointer sample.
+ *
+ * SyTUI currently dispatches one primary contact at a time. Hosts that can
+ * observe more contacts must label them `multi-contact` instead of silently
+ * collapsing them into the primary stream.
+ */
+export type PointerContactPolicy = "multi-contact" | "single-primary";
+
 export interface PointerBinding {
   readonly gesture: PointerGesture;
   readonly button?: PointerButton;
@@ -71,6 +83,16 @@ export interface PointerEventMetadata {
   readonly deltaColumn: number;
   readonly deltaRow: number;
   readonly modifiers: readonly KeyModifier[];
+  /** Stable host-assigned identity for the active contact. */
+  readonly pointerId?: number;
+  /** Physical source of the sample; legacy callers default to `mouse`. */
+  readonly device?: PointerDevice;
+  /** Whether this contact is the primary contact in its source stream. */
+  readonly isPrimary?: boolean;
+  /** Number of simultaneously observed contacts, when the host knows it. */
+  readonly contactCount?: number;
+  /** Explicit policy used when more than one contact is observed. */
+  readonly contactPolicy?: PointerContactPolicy;
 }
 
 export type CommandSource =

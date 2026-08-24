@@ -90,6 +90,12 @@ function fixture(
   });
 }
 
+function firstEvent<Value>(values: readonly Value[]): Value {
+  const value = values[0];
+  if (value === undefined) throw new Error("pointer parser fixture emitted no event");
+  return value;
+}
+
 function asyncCancellationHandler(
   calls: Parameters<InputInteractionCommandHandler>[0][],
   notifications: ReadonlyMap<string, () => void>,
@@ -149,6 +155,81 @@ describe("SyTUI pointer lifecycle host bridge", () => {
       deltaRow: 1,
       modifiers: ["shift"],
     });
+  });
+
+  it("preserves native touch identity and cancels the matching contact", () => {
+    const invocations: Parameters<InputInteractionCommandHandler>[0][] = [];
+    const parser = new InputParser();
+    const host = fixture((invocation) => {
+      invocations.push(invocation);
+    });
+
+    const press = parser.pointer({
+      action: "press",
+      atMs: 1,
+      button: "primary",
+      column: 3,
+      contactCount: 1,
+      contactPolicy: "single-primary",
+      device: "touch",
+      isPrimary: true,
+      pointerId: 9,
+      row: 1,
+    });
+    expect(press).toHaveLength(1);
+    expect(host.dispatch(firstEvent(press))).toMatchObject({
+      ok: true,
+      value: {
+        command: {
+          pointer: {
+            contactCount: 1,
+            contactPolicy: "single-primary",
+            device: "touch",
+            isPrimary: true,
+            pointerId: 9,
+          },
+        },
+      },
+    });
+    const cancel = parser.pointer({
+      action: "cancel",
+      atMs: 2,
+      column: 3,
+      device: "touch",
+      pointerId: 9,
+      row: 1,
+    });
+    expect(cancel).toHaveLength(1);
+    expect(host.dispatch(firstEvent(cancel))).toMatchObject({
+      ok: true,
+      value: { pointer: { cancelled: true, targetId: 2n } },
+    });
+    expect(invocations[0]?.pointer).toMatchObject({
+      contactPolicy: "single-primary",
+      device: "touch",
+      pointerId: 9,
+    });
+  });
+
+  it("fails closed instead of collapsing simultaneous contacts", () => {
+    const host = fixture(undefined);
+    expect(
+      host.dispatch({
+        action: "press",
+        button: "primary",
+        column: 3,
+        contactCount: 2,
+        contactPolicy: "multi-contact",
+        device: "touch",
+        isPrimary: true,
+        modifiers: [],
+        pointerId: 1,
+        row: 1,
+        routeGeneration: "0",
+        type: "mouse",
+        delta: 0,
+      }),
+    ).toMatchObject({ ok: false, error: { code: "interaction-pointer-invalid" } });
   });
 
   it("awaits one async drag cancellation on focus loss, route change, and suspend", async () => {

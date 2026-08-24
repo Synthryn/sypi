@@ -23,7 +23,6 @@ import {
   handlerError,
   invokeCommandAsync,
   invokeCommandSync,
-  invokeInputAsync,
   invokeInputSync,
   rejectInteractionOnAbort,
   type InputInteractionLifecycle,
@@ -43,8 +42,21 @@ import {
   nextActivePointerState,
   type ActivePointerState,
 } from "./interaction-pointer-state.ts";
+import {
+  cancellationMetadata,
+  completeMouseReceipt,
+  dispatchMouseFallback,
+  dispatchMouseFallbackAsync,
+  inputMouseButton,
+  inputMouseButtonValue,
+  pointerCommandOwner,
+} from "./interaction-mouse-utils.ts";
+import {
+  isSinglePrimaryPointer,
+  MULTI_CONTACT_POINTER_ERROR,
+} from "./interaction-pointer-contract.ts";
 
-const POINTER_ID = 0;
+const LEGACY_POINTER_ID = 0;
 
 interface PendingHoverMotion {
   readonly event: InputMouseEvent;
@@ -124,7 +136,7 @@ export interface MouseDispatchOptions<Receipt> {
   readonly setPointerMetadata: (pointer: PointerEventMetadata | null) => void;
 }
 
-interface PreparedMouseEvent {
+export interface PreparedMouseEvent {
   readonly activePointer: ActivePointerState | null;
   readonly button: PointerButton;
   readonly event: InputMouseEvent;
@@ -139,6 +151,7 @@ export function dispatchMouseEvent<Receipt>(
   wheelDelta: number = event.delta,
   wheelDeltaColumn: number = event.deltaColumn ?? 0,
 ): InteractionResult<Receipt> {
+  if (!isSinglePrimaryPointer(event)) return failure(MULTI_CONTACT_POINTER_ERROR);
   if (isIgnoredMove(options.activePointer, event)) {
     return dispatchBareHover(options, event);
   }
@@ -163,6 +176,7 @@ export async function dispatchMouseEventAsync<Receipt>(
   if (options.isCurrent?.() === false) {
     return options.receipt(event, false, null, null, null);
   }
+  if (!isSinglePrimaryPointer(event)) return Promise.resolve(failure(MULTI_CONTACT_POINTER_ERROR));
   if (isIgnoredMove(options.activePointer, event)) {
     return Promise.resolve(dispatchBareHoverAsync(options, event));
   }
@@ -470,7 +484,7 @@ function prepareMouseEvent<Receipt>(
   if (event.action === "press") {
     const focused = focusMouseTarget(options, outcome.value);
     if (!focused.ok) {
-      const rolledBack = options.pointer.cancel(POINTER_ID);
+      const rolledBack = options.pointer.cancel(event.pointerId ?? LEGACY_POINTER_ID);
       options.setActivePointer(null);
       options.setPointerMetadata(null);
       if (!rolledBack.ok) return failure(rolledBack.error);
@@ -522,7 +536,7 @@ async function prepareMouseEventAsync<Receipt>(
     const focused = await focusMouseTargetAsync(options, outcome.value);
     if (options.isCurrent?.() === false) return failure(ASYNC_INTERACTION_ABORTED);
     if (!focused.ok) {
-      const rolledBack = options.pointer.cancel(POINTER_ID);
+      const rolledBack = options.pointer.cancel(event.pointerId ?? LEGACY_POINTER_ID);
       options.setActivePointer(null);
       options.setPointerMetadata(null);
       if (!rolledBack.ok) return failure(rolledBack.error);
@@ -605,7 +619,10 @@ function captureDragPointer<Receipt>(
   if (!options.commands.hasPointerRoute("drag", button, activePointer.ownerId, context)) {
     return success(false);
   }
-  const captured = options.pointer.capture(POINTER_ID, activePointer.targetId);
+  const captured = options.pointer.capture(
+    event.pointerId ?? LEGACY_POINTER_ID,
+    activePointer.targetId,
+  );
   return captured.ok ? captured : success(false);
 }
 
@@ -684,23 +701,13 @@ function pointerCommandGesture<Receipt>(
   return normalizedPointerCommandGesture(event, inputMouseButton(button));
 }
 
-function pointerCommandOwner(prepared: PreparedMouseEvent): bigint | null {
-  if (
-    prepared.activePointer !== null &&
-    (prepared.event.action === "move" || prepared.event.action === "release")
-  ) {
-    return prepared.activePointer.ownerId;
-  }
-  return prepared.outcome.ownerId;
-}
-
 /** Cancel one active drag and emit its final semantic command when registered. */
 export function dispatchPointerCancellation<Receipt>(
   options: MouseDispatchOptions<Receipt>,
   lastPointerMetadata: PointerEventMetadata | null,
 ): InteractionResult<PointerOutcome> {
   const activePointer = options.activePointer;
-  const cancelled = options.pointer.cancel(POINTER_ID);
+  const cancelled = options.pointer.cancel(activePointer?.pointerId ?? LEGACY_POINTER_ID);
   clearPointerCancellationState(options);
   if (!cancelled.ok) return cancelled;
   if (activePointer === null || cancelled.value.ownerId === null) return cancelled;
@@ -735,7 +742,7 @@ export async function dispatchPointerCancellationAsync<Receipt>(
   lastPointerMetadata: PointerEventMetadata | null,
 ): Promise<InteractionResult<PointerOutcome>> {
   const activePointer = options.activePointer;
-  const cancelled = options.pointer.cancel(POINTER_ID);
+  const cancelled = options.pointer.cancel(activePointer?.pointerId ?? LEGACY_POINTER_ID);
   clearPointerCancellationState(options);
   if (!cancelled.ok) return cancelled;
   if (activePointer === null || cancelled.value.ownerId === null) return cancelled;
@@ -785,73 +792,4 @@ function commitHoverOwner(
   const tracker = new HoverOwnerTracker();
   hoverOwners.set(pointer, tracker);
   return tracker.commit(ownerId);
-}
-
-function cancellationMetadata(
-  activePointer: ActivePointerState,
-  lastPointerMetadata: PointerEventMetadata | null,
-): PointerEventMetadata {
-  if (lastPointerMetadata !== null) {
-    return Object.freeze({ ...lastPointerMetadata, phase: "cancel" });
-  }
-  return Object.freeze({
-    phase: "cancel",
-    column: activePointer.column,
-    row: activePointer.row,
-    deltaColumn: 0,
-    deltaRow: 0,
-    modifiers: Object.freeze([]),
-  });
-}
-
-function inputMouseButton(button: PointerButton): InputMouseEvent["button"] {
-  if (button === null) return "none";
-  return button === "auxiliary" ? "middle" : button;
-}
-
-function inputMouseButtonValue(button: InputMouseEvent["button"]): PointerButton {
-  if (button === "none") return null;
-  return button === "middle" ? "auxiliary" : button;
-}
-
-function dispatchMouseFallback<Receipt>(
-  options: MouseDispatchOptions<Receipt>,
-  event: InputMouseEvent,
-  command: CommandInvocation | null,
-): InteractionResult<boolean> {
-  if (command !== null) return success(false);
-  return invokeInputSync("mouse", options.onMouse, event, options.onMouseAsync !== undefined);
-}
-
-async function dispatchMouseFallbackAsync<Receipt>(
-  options: MouseDispatchOptions<Receipt>,
-  event: InputMouseEvent,
-  command: CommandInvocation | null,
-): Promise<InteractionResult<boolean>> {
-  if (command !== null) return success(false);
-  return invokeInputAsync(
-    "mouse",
-    options.onMouseAsync ?? options.onMouse,
-    event,
-    options.lifecycle,
-  );
-}
-
-function completeMouseReceipt<Receipt>(
-  options: MouseDispatchOptions<Receipt>,
-  prepared: PreparedMouseEvent,
-  command: CommandInvocation | null,
-  mouseHandled: boolean,
-): InteractionResult<Receipt> {
-  const { event, outcome } = prepared;
-  return options.receipt(
-    event,
-    outcome.activated ||
-      command !== null ||
-      mouseHandled ||
-      (outcome.event?.event.defaultPrevented ?? false),
-    outcome.targetId,
-    command,
-    outcome,
-  );
 }
