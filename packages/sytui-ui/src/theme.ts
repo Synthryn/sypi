@@ -1,4 +1,5 @@
 import type { StyleRecipe, StyleTheme, ThemeGlyph } from "@sytui/core";
+import type { ComposedClassName } from "@sytui/jsx";
 
 /** Stable names used by UI libraries for non-colour visual state. */
 export type UIThemeGlyphName = "border" | "selection";
@@ -331,7 +332,11 @@ export const UI_THEME_RECIPES: Readonly<Record<UIThemeRecipeName, StyleRecipe>> 
 export function mergeUIClassName(
   defaults: string | undefined,
   source: string | undefined,
-): string | undefined {
+): ComposedClassName | undefined;
+export function mergeUIClassName(
+  defaults: string | undefined,
+  source: string | undefined,
+): unknown {
   const defaultValue = defaults?.trim() ?? "";
   const sourceValue = source?.trim() ?? "";
   if (defaultValue.length === 0) {
