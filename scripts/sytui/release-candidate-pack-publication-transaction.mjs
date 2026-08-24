@@ -1,5 +1,7 @@
+import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import { writeArtifact, writeReleaseCandidateReceipt } from "./release-candidate-pack-support.mjs";
+import { readOwnedOutput, statIdentity } from "./release-candidate-pack-publication-ownership.mjs";
 import {
   cleanupPath,
   destinationExists,
@@ -24,6 +26,7 @@ export function runPublicationTransaction(options) {
   let temporary;
   let backup;
   let backupOwned = false;
+  let backupMoveAttempted = false;
   let installed = false;
   try {
     recoverPublication(
@@ -41,13 +44,21 @@ export function runPublicationTransaction(options) {
     guarded(parentGuard, () => writeReleaseCandidateReceipt(temporary, receipt));
     writeOwnershipMarker(temporary, output, parentGuard);
     if (destinationExists(output, parentGuard)) {
+      const outputIdentity = statIdentity(lstatSync(output));
       backup = guarded(parentGuard, () =>
         io.mkdtemp(join(parent, `.${name}.sytui-release-candidate-backup-`)),
       );
       const cleanupError = cleanupPath(backup, io, parentGuard);
       if (cleanupError !== null) throw withCause("candidate rollback setup failed", cleanupError);
       writeJournal(journalFile, { backup, output, phase: "backup-move", temporary }, parentGuard);
+      backupMoveAttempted = true;
       guarded(parentGuard, () => io.rename(output, backup));
+      parentGuard.assertCurrent();
+      const movedStats = lstatSync(backup);
+      if (statIdentity(movedStats) !== outputIdentity) {
+        throw new Error("candidate output changed while being moved");
+      }
+      readOwnedOutput(backup, output, parentGuard);
       backupOwned = true;
       writeJournal(journalFile, { backup, output, phase: "backup-moved", temporary }, parentGuard);
     }
@@ -64,7 +75,21 @@ export function runPublicationTransaction(options) {
       parentGuard,
     );
   } catch (failure) {
-    return Object.freeze({ backup, backupOwned, failure, installed, temporary });
+    return Object.freeze({
+      backup,
+      backupMoveAttempted,
+      backupOwned,
+      failure,
+      installed,
+      temporary,
+    });
   }
-  return Object.freeze({ backup, backupOwned, failure: null, installed, temporary });
+  return Object.freeze({
+    backup,
+    backupMoveAttempted,
+    backupOwned,
+    failure: null,
+    installed,
+    temporary,
+  });
 }

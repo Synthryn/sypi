@@ -473,6 +473,90 @@ test("fails closed after a parent swap between output rename and journal update"
   }
 });
 
+test("binds recursive cleanup to the original parent during an interleaving swap", () => {
+  const root = mkdtempSync(join(tmpdir(), "sytui-release-publication-cleanup-parent-"));
+  const output = join(root, "candidate");
+  const movedRoot = mkdtempSync(join(tmpdir(), "sytui-release-publication-cleanup-moved-"));
+  const moved = join(movedRoot, "original");
+  const attackerRoot = mkdtempSync(join(tmpdir(), "sytui-release-publication-cleanup-attacker-"));
+  const attackerTarget = join(attackerRoot, "target");
+  mkdirSync(attackerTarget);
+  const sentinel = join(attackerTarget, "sentinel.txt");
+  writeFileSync(sentinel, "attacker sentinel\n");
+  let swapped = false;
+  try {
+    const fixture = publicationFixture(root);
+    publishReleaseCandidate(output, fixture.artifact, fixture.receipt, fixture.tarballs);
+    const replacement = publicationFixture(root);
+    let failure;
+    try {
+      publishReleaseCandidate(
+        output,
+        replacement.artifact,
+        replacement.receipt,
+        replacement.tarballs,
+        {
+          remove(path, options) {
+            if (!swapped) {
+              swapped = true;
+              renameSync(root, moved);
+              symlinkSync(attackerTarget, root, "dir");
+            }
+            rmSync(path, options);
+          },
+        },
+      );
+    } catch (error) {
+      failure = error;
+    }
+    assert.ok(failure instanceof Error);
+    assertCauseMessage(failure, /release candidate publication parent changed/u);
+    assert.deepEqual(readdirSync(attackerTarget), ["sentinel.txt"]);
+    assert.equal(readFileSync(sentinel, "utf8"), "attacker sentinel\n");
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+    rmSync(movedRoot, { force: true, recursive: true });
+    rmSync(attackerRoot, { force: true, recursive: true });
+  }
+});
+
+test("retains an output replacement when its identity changes before backup move", () => {
+  const root = mkdtempSync(join(tmpdir(), "sytui-release-publication-output-race-"));
+  const output = join(root, "candidate");
+  const parked = join(root, "parked-owned");
+  let swapped = false;
+  try {
+    const first = publicationFixture(root);
+    publishReleaseCandidate(output, first.artifact, first.receipt, first.tarballs);
+    const next = publicationFixture(root);
+    let failure;
+    try {
+      publishReleaseCandidate(output, next.artifact, next.receipt, next.tarballs, {
+        rename(source, target) {
+          if (!swapped && source === output) {
+            swapped = true;
+            renameSync(output, parked);
+            mkdirSync(output);
+            writeFileSync(join(output, "do-not-delete.txt"), "caller data\n");
+          }
+          renameSync(source, target);
+        },
+      });
+    } catch (error) {
+      failure = error;
+    }
+    assert.ok(failure instanceof Error);
+    assertCauseMessage(failure, /candidate output changed while being moved/u);
+    const retained = readdirSync(root).find((name) =>
+      name.includes("sytui-release-candidate-backup-"),
+    );
+    assert.ok(retained !== undefined);
+    assert.equal(readFileSync(join(root, retained, "do-not-delete.txt"), "utf8"), "caller data\n");
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
 test("keeps a replaced lock owner intact when the original owner releases", () => {
   const root = mkdtempSync(join(tmpdir(), "sytui-release-lock-replaced-"));
   const output = join(root, "candidate");

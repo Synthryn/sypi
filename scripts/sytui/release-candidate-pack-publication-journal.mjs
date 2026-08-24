@@ -76,7 +76,8 @@ export function removeJournal(path, parentGuard) {
   try {
     parentGuard?.assertCurrent();
     assertSafePublicationPath(path);
-    unlinkSync(path);
+    if (parentGuard === undefined) unlinkSync(path);
+    else parentGuard.removePath(path);
     parentGuard?.assertCurrent();
   } catch (error) {
     if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error;

@@ -31,9 +31,16 @@ export function publishReleaseCandidate(directory, artifact, receipt, tarballs, 
   const io = { ...DEFAULT_IO, ...ioOverrides };
   const lockFile = lockPath(parent, name);
   const journalFile = journalPath(parent, name);
-  const releaseLock = acquireLock(lockFile, output, parentGuard);
+  let releaseLock;
+  try {
+    releaseLock = acquireLock(lockFile, output, parentGuard);
+  } catch (error) {
+    parentGuard.close();
+    throw error;
+  }
   let temporary;
   let backup;
+  let backupMoveAttempted = false;
   let backupOwned = false;
   let installed = false;
   let failure = null;
@@ -50,6 +57,7 @@ export function publishReleaseCandidate(directory, artifact, receipt, tarballs, 
   });
   temporary = transaction.temporary;
   backup = transaction.backup;
+  backupMoveAttempted = transaction.backupMoveAttempted;
   backupOwned = transaction.backupOwned;
   installed = transaction.installed;
   failure = transaction.failure;
@@ -67,6 +75,7 @@ export function publishReleaseCandidate(directory, artifact, receipt, tarballs, 
         parentGuard.assertCurrent();
         io.rename(backup, output);
         parentGuard.assertCurrent();
+        backupMoveAttempted = false;
         backupOwned = false;
       } catch (cause) {
         rollbackError = cause;
@@ -77,7 +86,9 @@ export function publishReleaseCandidate(directory, artifact, receipt, tarballs, 
     }
   }
   const backupCleanupError =
-    backup !== undefined && !backupOwned ? cleanupPath(backup, io, parentGuard) : null;
+    backup !== undefined && !backupOwned && !backupMoveAttempted
+      ? cleanupPath(backup, io, parentGuard)
+      : null;
   if (backupCleanupError !== null) {
     failure = withCause(`candidate rollback staging retained at ${backup}`, backupCleanupError);
   }
@@ -88,6 +99,7 @@ export function publishReleaseCandidate(directory, artifact, receipt, tarballs, 
       (failure === null && !backupOwned) ||
       (failure !== null &&
         !backupOwned &&
+        !backupMoveAttempted &&
         !installed &&
         backupCleanupError === null &&
         temporaryCleanupError === null)
@@ -101,6 +113,10 @@ export function publishReleaseCandidate(directory, artifact, receipt, tarballs, 
     if (temporaryCleanupError !== null)
       throw withCause("temporary retained", temporaryCleanupError);
   } finally {
-    releaseLock();
+    try {
+      releaseLock();
+    } finally {
+      parentGuard.close();
+    }
   }
 }

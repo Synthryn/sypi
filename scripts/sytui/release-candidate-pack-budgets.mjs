@@ -1,10 +1,10 @@
-const splitBudget = (maxLines, maxComplexity) =>
-  Object.freeze({ maxLines, maxComplexity, nextSplit: "split" });
+import { RELEASE_CANDIDATE_PACK_PUBLICATION_BUDGETS } from "./release-candidate-pack-budget-publication.mjs";
+
 const budget = (maxLines, maxComplexity, nextSplit) =>
   Object.freeze({ maxLines, maxComplexity, nextSplit });
 
 export const RELEASE_CANDIDATE_PACK_BUDGETS = Object.freeze({
-  "scripts/sytui/release-candidate-pack-budgets.mjs": splitBudget(72, 2),
+  "scripts/sytui/release-candidate-pack-budgets.mjs": budget(72, 2, "split"),
   "scripts/sytui/release-candidate-pack-validation.mjs": Object.freeze({
     maxLines: 150,
     maxComplexity: 44,
@@ -31,7 +31,7 @@ export const RELEASE_CANDIDATE_PACK_BUDGETS = Object.freeze({
     "consumer install command from process environment policy",
   ),
   "scripts/sytui/release-candidate-pack-publication.mjs": Object.freeze({
-    maxLines: 120,
+    maxLines: 125,
     maxComplexity: 60,
     nextSplit: "publication safety from crash recovery",
   }),
@@ -45,7 +45,7 @@ export const RELEASE_CANDIDATE_PACK_BUDGETS = Object.freeze({
     maxComplexity: 80,
     nextSplit: "path admission from marker ownership validation",
   }),
-  "scripts/sytui/release-candidate-pack-publication-parent.mjs": budget(60, 10, "parent identity"),
+  ...RELEASE_CANDIDATE_PACK_PUBLICATION_BUDGETS,
   "scripts/sytui/release-candidate-pack-publication-journal-write.mjs": budget(80, 20, "journal"),
   "scripts/sytui/release-candidate-pack-publication-journal.mjs": Object.freeze({
     maxLines: 120,

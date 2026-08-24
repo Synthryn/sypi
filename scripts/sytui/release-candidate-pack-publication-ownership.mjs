@@ -1,4 +1,4 @@
-import { lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 export const RELEASE_CANDIDATE_OUTPUT_MARKER = ".sytui-release-candidate-owner.json";
@@ -222,8 +222,12 @@ export function cleanupPath(path, io, parentGuard) {
   try {
     parentGuard?.assertCurrent();
     assertSafePublicationPath(path);
-    io.remove(path, { force: true, recursive: true });
-    parentGuard?.assertCurrent();
+    const boundPath = parentGuard?.bindPath(path) ?? path;
+    if (parentGuard === undefined || io.remove !== rmSync) {
+      io.remove(boundPath, { force: true, recursive: true });
+      parentGuard?.assertCurrent();
+    }
+    parentGuard?.removePath(path);
     return null;
   } catch (error) {
     return error;

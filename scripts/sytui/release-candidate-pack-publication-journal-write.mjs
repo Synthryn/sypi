@@ -1,6 +1,9 @@
 import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { RELEASE_CANDIDATE_PUBLICATION_SCHEMA_VERSION } from "./release-candidate-pack-publication-ownership.mjs";
+import {
+  cleanupPath,
+  RELEASE_CANDIDATE_PUBLICATION_SCHEMA_VERSION,
+} from "./release-candidate-pack-publication-ownership.mjs";
 
 const parentChangedPrefix = "release candidate publication parent changed:";
 export const JOURNAL_KIND = "sytui-release-candidate-publication";
@@ -40,11 +43,8 @@ export function writeJournal(path, state, parentGuard) {
     }
   }
   if (cleanup) {
-    try {
-      rmSync(staging, { force: true, recursive: true });
-    } catch (error) {
-      if (failure === null) failure = error;
-    }
+    const cleanupError = cleanupPath(staging, { remove: rmSync }, parentGuard);
+    if (cleanupError !== null && failure === null) failure = cleanupError;
   }
   if (failure !== null) throw failure;
 }
