@@ -175,7 +175,7 @@ function makeNode(
   left: EntryTreeNode | null,
   right: EntryTreeNode | null,
 ): EntryTreeNode {
-  const frozenBlock = Object.isFrozen(block) ? block : Object.freeze([...block]);
+  const frozenBlock = Object.isFrozen(block) ? block : Object.freeze(block);
   return Object.freeze({
     key,
     block: frozenBlock,

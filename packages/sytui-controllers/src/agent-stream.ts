@@ -428,14 +428,14 @@ export class AgentStreamController extends ControllerBase<AgentStreamSnapshot> {
     nextActiveId: string | null,
     removedIds: readonly string[],
   ): ControllerResult<AgentStreamSnapshot> {
-    const next = Object.freeze({
-      ...this.snapshot,
-      revision: this.nextRevision(),
-      entries: createEntriesView(store),
+    const next = createAgentStreamSnapshot(
+      this.snapshot,
+      this.nextRevision(),
+      store,
       bytes,
-      activeId: nextActiveId,
+      nextActiveId,
       trimmed,
-    });
+    );
     const committed = this.commit(next);
     if (!committed.ok) return failure({ ...committed.error, operation });
     for (const removedId of removedIds) {
@@ -463,14 +463,14 @@ export class AgentStreamController extends ControllerBase<AgentStreamSnapshot> {
     nextActiveId: string | null,
     removedIds: readonly string[],
   ): ControllerResult<AgentStreamSnapshot> {
-    const next = Object.freeze({
-      ...this.snapshot,
-      revision: this.nextRevision(),
-      entries: createEntriesView(store),
+    const next = createAgentStreamSnapshot(
+      this.snapshot,
+      this.nextRevision(),
+      store,
       bytes,
-      activeId: nextActiveId,
+      nextActiveId,
       trimmed,
-    });
+    );
     const committed = this.commit(next);
     if (!committed.ok) return failure({ ...committed.error, operation });
     for (const removedId of removedIds) {
@@ -521,6 +521,31 @@ function nextActiveIdFor(
   if (currentActiveId !== null) return currentActiveId;
   if (!needsSearch) return null;
   return store.reverseFind((entry) => entry.status === "running")?.entry.id ?? null;
+}
+
+function createAgentStreamSnapshot(
+  previous: AgentStreamSnapshot,
+  revision: bigint,
+  store: EntryStore,
+  bytes: number,
+  activeId: string | null,
+  trimmed: number,
+): AgentStreamSnapshot {
+  let entries: readonly AgentStreamEntry[] | undefined;
+  return Object.freeze({
+    kind: previous.kind,
+    revision,
+    status: previous.status,
+    get entries(): readonly AgentStreamEntry[] {
+      entries ??= createEntriesView(store);
+      return entries;
+    },
+    maxEntries: previous.maxEntries,
+    maxBytes: previous.maxBytes,
+    bytes,
+    activeId,
+    trimmed,
+  });
 }
 
 function normalizeEntries(entries: readonly AgentStreamEntry[]): AgentStreamEntry[] {
