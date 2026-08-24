@@ -127,15 +127,9 @@ export class AgentStreamController extends ControllerBase<AgentStreamSnapshot> {
         ? this.complete(id)
         : input.commandId === "stream.cancel"
           ? this.cancel(id)
-          : input.commandId === "stream.fail"
-            ? this.fail(id, input.text ?? "stream failed")
-            : failure<AgentStreamSnapshot>(
-                invalidInput(
-                  "agentStream.dispatch",
-                  input.commandId,
-                  "stream.complete/cancel/fail",
-                ),
-              );
+          : failure<AgentStreamSnapshot>(
+              invalidInput("agentStream.dispatch", input.commandId, "stream.complete/cancel"),
+            );
     if (!result.ok) return result;
     return success({
       commandId: input.commandId,
