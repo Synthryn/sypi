@@ -18,6 +18,7 @@ import {
   type SytuiInputHitRegion,
   type SytuiInputPointerMetadata,
 } from "./input-pointer.ts";
+import { normalizePublicCommandInvocation, normalizePublicMouseEvent } from "./pointer-metadata.ts";
 
 const MAX_SCENE_NODE_ID = 18_446_744_073_709_551_615n;
 
@@ -204,9 +205,9 @@ export function createActionInteractionOptions(
           ? false
           : handlePointerInvocation(binding, invocation, artifacts, pointerSelections);
       if (existing?.onCommandAsync !== undefined) {
-        await existing.onCommandAsync(invocation);
+        await existing.onCommandAsync(normalizePublicCommandInvocation(invocation));
       } else {
-        existing?.onCommand?.(invocation);
+        existing?.onCommand?.(normalizePublicCommandInvocation(invocation));
       }
       if (typeof handler === "function") {
         await handler(context);
@@ -343,7 +344,8 @@ function installPointerInteraction(
   pointerSelections: WeakMap<SytuiTextInputController, PointerSelectionState>,
 ): void {
   options.onMouse = (event) => {
-    if (existing?.onMouse?.(event) === true) return true;
+    const publicEvent = normalizePublicMouseEvent(event);
+    if (existing?.onMouse?.(publicEvent) === true) return true;
     const artifacts = getArtifacts();
     const binding = pointerBindingForEvent(getInputBindings(), artifacts, event, pointerSelections);
     return binding === undefined
@@ -352,7 +354,8 @@ function installPointerInteraction(
   };
   if (existing?.onMouseAsync === undefined) return;
   options.onMouseAsync = async (event) => {
-    if ((await existing.onMouseAsync?.(event)) === true) return true;
+    const publicEvent = normalizePublicMouseEvent(event);
+    if ((await existing.onMouseAsync?.(publicEvent)) === true) return true;
     const artifacts = getArtifacts();
     const binding = pointerBindingForEvent(getInputBindings(), artifacts, event, pointerSelections);
     return binding === undefined

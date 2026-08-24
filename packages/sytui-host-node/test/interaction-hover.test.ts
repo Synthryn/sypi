@@ -16,7 +16,15 @@ function mouse(action: InputMouseEvent["action"], column: number, row: number): 
   });
 }
 
-function createHost(onCommand: (commandId: string) => void): InputInteractionHost {
+interface HoverHandlers {
+  readonly onMouse?: (event: InputMouseEvent) => boolean | void;
+  readonly onMouseAsync?: (event: InputMouseEvent) => boolean | void | Promise<boolean | void>;
+}
+
+function createHost(
+  onCommand: (commandId: string) => void,
+  handlers: HoverHandlers = {},
+): InputInteractionHost {
   const commands = new CommandRegistry();
   const dispatcher = new EventDispatcher();
   const focus = new FocusManager();
@@ -63,6 +71,8 @@ function createHost(onCommand: (commandId: string) => void): InputInteractionHos
     onCommand: (invocation) => {
       onCommand(invocation.commandId);
     },
+    onMouse: handlers.onMouse,
+    onMouseAsync: handlers.onMouseAsync,
   });
 }
 
@@ -104,5 +114,41 @@ describe("SyTUI pointer hover host bridge", () => {
       },
     });
     expect(commands).toEqual([]);
+  });
+
+  it("invokes sync and async fallback handlers after idle-motion hit testing", async () => {
+    const syncEvents: InputMouseEvent[] = [];
+    const syncHost = createHost(() => undefined, {
+      onMouse: (event) => {
+        syncEvents.push(event);
+        return false;
+      },
+    });
+    expect(syncHost.dispatch(mouse("move", 3, 1))).toMatchObject({
+      ok: true,
+      value: { handled: true, pointer: { ownerId: 2n } },
+    });
+    expect(syncHost.dispatch(mouse("move", 4, 1))).toMatchObject({
+      ok: true,
+      value: { handled: false, pointer: { ownerId: 2n } },
+    });
+    expect(syncEvents.map((event) => event.action)).toEqual(["move", "move"]);
+
+    const asyncEvents: InputMouseEvent[] = [];
+    const asyncHost = createHost(() => undefined, {
+      onMouseAsync: (event) => {
+        asyncEvents.push(event);
+        return Promise.resolve(false);
+      },
+    });
+    expect(await asyncHost.dispatchAsync(mouse("move", 3, 1))).toMatchObject({
+      ok: true,
+      value: { handled: true, pointer: { ownerId: 2n } },
+    });
+    expect(await asyncHost.dispatchAsync(mouse("move", 4, 1))).toMatchObject({
+      ok: true,
+      value: { handled: false, pointer: { ownerId: 2n } },
+    });
+    expect(asyncEvents.map((event) => event.action)).toEqual(["move", "move"]);
   });
 });

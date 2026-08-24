@@ -11,6 +11,8 @@ import type {
 } from "./index.ts";
 import { adaptPublicFailure } from "./error-boundary.ts";
 import { SytuiAppError } from "./errors.ts";
+import { pointerAxis } from "./pointer-metadata.ts";
+import { adaptInputMouseEvent } from "./receipt-pointer-boundary.ts";
 
 const MAX_PUBLIC_RECEIPT_ITEMS = 65_536;
 const MAX_PUBLIC_ARGUMENTS = 1_024;
@@ -51,6 +53,15 @@ type PublicInteractionError = Extract<
   { readonly ok: false }
 >["error"];
 type PublicCommandArgument = PublicCommandInvocation["arguments"][string];
+
+const RECEIPT_MOUSE_ADAPTERS = {
+  adaptInputModifiers,
+  optionalField,
+  pointerCoordinate,
+  pointerDelta,
+  requiredEnum,
+  requiredField,
+} as const;
 
 export function adaptAppSnapshot(value: unknown): PublicAppSnapshot {
   const snapshot = readRecord(value, "app snapshot");
@@ -290,17 +301,26 @@ function adaptPointerMetadata(
   label: string,
 ): NonNullable<PublicCommandInvocation["pointer"]> {
   const pointer = readRecord(value, label);
+  const phase = requiredEnum(
+    requiredField(pointer, "phase"),
+    ["cancel", "move", "press", "release", "wheel"] as const,
+    `${label} phase`,
+  );
+  const deltaColumn = pointerDelta(requiredField(pointer, "deltaColumn"), `${label} column delta`);
+  const deltaRow = pointerDelta(requiredField(pointer, "deltaRow"), `${label} row delta`);
+  const axis = pointerAxis(deltaColumn, deltaRow);
+  const suppliedAxis = optionalField(pointer, "axis");
+  if (suppliedAxis !== undefined && suppliedAxis !== axis) {
+    throw new TypeError(`invalid ${label} axis`);
+  }
   return Object.freeze({
-    phase: requiredEnum(
-      requiredField(pointer, "phase"),
-      ["cancel", "move", "press", "release", "wheel"] as const,
-      `${label} phase`,
-    ),
+    phase,
     column: pointerCoordinate(requiredField(pointer, "column"), `${label} column`),
     row: pointerCoordinate(requiredField(pointer, "row"), `${label} row`),
-    deltaColumn: pointerDelta(requiredField(pointer, "deltaColumn"), `${label} column delta`),
-    deltaRow: pointerDelta(requiredField(pointer, "deltaRow"), `${label} row delta`),
+    deltaColumn,
+    deltaRow,
     modifiers: adaptCommandModifiers(requiredField(pointer, "modifiers"), `${label} modifiers`),
+    ...(phase === "wheel" ? { axis } : {}),
   });
 }
 
@@ -430,24 +450,7 @@ function adaptInputEvent(value: unknown): PublicInputEvent {
         text: requiredString(requiredField(event, "text"), "paste text"),
       });
     case "mouse":
-      return Object.freeze({
-        routeGeneration,
-        type,
-        action: requiredEnum(
-          requiredField(event, "action"),
-          ["press", "release", "move", "wheel"] as const,
-          "mouse action",
-        ),
-        button: requiredEnum(
-          requiredField(event, "button"),
-          ["none", "primary", "middle", "secondary"] as const,
-          "mouse button",
-        ),
-        column: pointerCoordinate(requiredField(event, "column"), "mouse column"),
-        row: pointerCoordinate(requiredField(event, "row"), "mouse row"),
-        delta: requiredEnum(requiredField(event, "delta"), [-1, 0, 1] as const, "mouse delta"),
-        modifiers: adaptInputModifiers(requiredField(event, "modifiers"), "mouse modifiers"),
-      });
+      return adaptInputMouseEvent(event, routeGeneration, RECEIPT_MOUSE_ADAPTERS);
     case "focus":
       return Object.freeze({
         routeGeneration,

@@ -243,6 +243,9 @@ export type SytuiPointerPhase = "cancel" | "move" | "press" | "release" | "wheel
 /** Direction of a terminal wheel sample after host normalization. */
 export type SytuiPointerWheelDirection = "down" | "left" | "right" | "up";
 
+/** Axis or axes represented by a wheel sample. */
+export type SytuiPointerAxis = "both" | "horizontal" | "none" | "vertical";
+
 /** Terminal-native pointer metadata preserved on command invocations. */
 export interface SytuiPointerMetadata {
   readonly phase: SytuiPointerPhase;
@@ -251,6 +254,8 @@ export interface SytuiPointerMetadata {
   readonly deltaColumn: number;
   readonly deltaRow: number;
   readonly modifiers: readonly ("alt" | "control" | "meta" | "shift")[];
+  /** Present for wheel commands after facade normalization. */
+  readonly axis?: SytuiPointerAxis;
 }
 
 /** Pointer metadata exposed to application action handlers. */
@@ -260,10 +265,16 @@ export interface SytuiActionPointerMetadata {
   readonly y: number;
   readonly dx: number;
   readonly dy: number;
+  readonly deltaColumn?: number;
+  readonly deltaRow?: number;
+  readonly axis?: SytuiPointerAxis;
   readonly modifiers: readonly ("alt" | "control" | "meta" | "shift")[];
   readonly wheel?: Readonly<{
+    readonly axis: SytuiPointerAxis;
     readonly direction: SytuiPointerWheelDirection;
     readonly delta: number;
+    readonly deltaColumn: number;
+    readonly deltaRow: number;
   }>;
 }
 
@@ -343,6 +354,12 @@ export interface SytuiInputMouseEvent extends SytuiInputEventBase {
   readonly button: "none" | "primary" | "middle" | "secondary";
   readonly column: number;
   readonly row: number;
+  /** Horizontal wheel delta; zero is supplied by the facade for vertical-only wheels. */
+  readonly deltaColumn?: -1 | 0 | 1;
+  /** Vertical wheel delta; defaults to `delta` for legacy host events. */
+  readonly deltaRow?: -1 | 0 | 1;
+  /** Derived wheel axis, supplied by the facade callback and receipt boundary. */
+  readonly axis?: SytuiPointerAxis;
   readonly delta: -1 | 0 | 1;
   readonly modifiers: readonly SytuiInputModifier[];
 }

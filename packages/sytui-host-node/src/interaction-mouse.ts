@@ -41,7 +41,9 @@ import {
 const POINTER_ID = 0;
 
 interface HoverState {
+  readonly column: number;
   readonly ownerId: bigint | null;
+  readonly row: number;
   readonly routeGeneration: string;
 }
 
@@ -120,7 +122,7 @@ export async function dispatchMouseEventAsync<Receipt>(
   wheelDeltaColumn: number = event.deltaColumn ?? 0,
 ): Promise<InteractionResult<Receipt>> {
   if (isIgnoredMove(options.activePointer, event)) {
-    return dispatchBareHover(options, event);
+    return dispatchBareHoverAsync(options, event);
   }
   if (event.action === "wheel" && wheelDelta === 0 && wheelDeltaColumn === 0) {
     return options.receipt(event, false, null, null, null);
@@ -150,7 +152,12 @@ function dispatchBareHover<Receipt>(
   const changed = previous?.ownerId !== nextOwnerId;
   hoverStates.set(
     options.pointer,
-    Object.freeze({ ownerId: nextOwnerId, routeGeneration: event.routeGeneration }),
+    Object.freeze({
+      column: event.column,
+      ownerId: nextOwnerId,
+      row: event.row,
+      routeGeneration: event.routeGeneration,
+    }),
   );
   const pointer: PointerOutcome = Object.freeze({
     activated: false,
@@ -160,7 +167,46 @@ function dispatchBareHover<Receipt>(
     ownerId: nextOwnerId,
     targetId: target?.targetId ?? null,
   });
-  return options.receipt(event, changed, target?.targetId ?? null, null, pointer);
+  const fallback = invokeInputSync(
+    "mouse",
+    options.onMouse,
+    event,
+    options.onMouseAsync !== undefined,
+  );
+  if (!fallback.ok) return fallback;
+  return options.receipt(event, changed || fallback.value, target?.targetId ?? null, null, pointer);
+}
+
+async function dispatchBareHoverAsync<Receipt>(
+  options: MouseDispatchOptions<Receipt>,
+  event: InputMouseEvent,
+): Promise<InteractionResult<Receipt>> {
+  const hit = options.hitTester.hitTest(event.column, event.row);
+  if (!hit.ok) return failure(hit.error);
+  const target = hoverTarget(options, hit.value);
+  const nextOwnerId = target?.ownerId ?? null;
+  const previous = hoverStates.get(options.pointer);
+  const changed = previous?.ownerId !== nextOwnerId;
+  hoverStates.set(
+    options.pointer,
+    Object.freeze({
+      column: event.column,
+      ownerId: nextOwnerId,
+      row: event.row,
+      routeGeneration: event.routeGeneration,
+    }),
+  );
+  const pointer: PointerOutcome = Object.freeze({
+    activated: false,
+    cancelled: false,
+    captured: false,
+    event: null,
+    ownerId: nextOwnerId,
+    targetId: target?.targetId ?? null,
+  });
+  const fallback = await invokeInputAsync("mouse", options.onMouseAsync ?? options.onMouse, event);
+  if (!fallback.ok) return fallback;
+  return options.receipt(event, changed || fallback.value, target?.targetId ?? null, null, pointer);
 }
 
 function hoverTarget<Receipt>(
@@ -210,7 +256,12 @@ function prepareMouseEvent<Receipt>(
   if (event.action !== "move" || options.activePointer !== null) {
     hoverStates.set(
       options.pointer,
-      Object.freeze({ ownerId: outcome.value.ownerId, routeGeneration: event.routeGeneration }),
+      Object.freeze({
+        column: event.column,
+        ownerId: outcome.value.ownerId,
+        row: event.row,
+        routeGeneration: event.routeGeneration,
+      }),
     );
   }
   return success({ event, pointer, input, button, outcome: outcome.value });
@@ -336,7 +387,12 @@ export function dispatchPointerCancellation<Receipt>(
   const previousHover = hoverStates.get(options.pointer);
   hoverStates.set(
     options.pointer,
-    Object.freeze({ ownerId: null, routeGeneration: previousHover?.routeGeneration ?? "" }),
+    Object.freeze({
+      column: previousHover?.column ?? 0,
+      ownerId: null,
+      row: previousHover?.row ?? 0,
+      routeGeneration: previousHover?.routeGeneration ?? "",
+    }),
   );
   if (!cancelled.ok) return cancelled;
   if (activePointer === null || cancelled.value.ownerId === null) return cancelled;

@@ -108,6 +108,7 @@ describe("public receipt boundary diagnostics", () => {
 
   it("preserves bounded pointer metadata on command receipts", () => {
     const pointer = {
+      axis: "both" as const,
       phase: "wheel" as const,
       column: 12,
       row: 7,
@@ -200,6 +201,37 @@ describe("public receipt boundary diagnostics", () => {
         }),
       }),
     ).toThrowError("invalid command pointer modifiers");
+  });
+
+  it("rejects a wheel axis that disagrees with bounded deltas", () => {
+    expect(() =>
+      adaptInteractionDispatchResult({
+        ok: true,
+        value: {
+          command: null,
+          event: {
+            action: "wheel",
+            axis: "vertical",
+            button: "none",
+            column: 1,
+            delta: 0,
+            deltaColumn: -1,
+            deltaRow: 0,
+            modifiers: [],
+            row: 1,
+            routeGeneration: "0",
+            type: "mouse",
+          },
+          handled: false,
+          keyboard: null,
+          pointer: null,
+          route: "pointer",
+          targetId: null,
+          terminalFocused: false,
+          viewport: null,
+        },
+      }),
+    ).toThrowError("invalid mouse axis");
   });
 
   it("rejects inherited array entries and projects pointer metadata closed", () => {

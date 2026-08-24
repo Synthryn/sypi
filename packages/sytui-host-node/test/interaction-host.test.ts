@@ -1150,8 +1150,9 @@ describe("SyTUI input interaction host", () => {
         routeGeneration: "0",
       }),
     ).toMatchObject({ ok: true, value: { handled: true } });
-    expect(seen).toHaveLength(1);
-    expect(seen[0]).toMatchObject({ action: "wheel", delta: -1, modifiers: ["alt"] });
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).toMatchObject({ action: "move", column: 5, row: 2 });
+    expect(seen[1]).toMatchObject({ action: "wheel", delta: -1, modifiers: ["alt"] });
 
     const asyncSeen: InputMouseEvent[] = [];
     const asyncFixture = hostFixture({

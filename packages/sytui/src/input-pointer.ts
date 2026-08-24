@@ -7,6 +7,7 @@ import type {
   SytuiInputMouseEvent,
   SytuiPointerMetadata,
 } from "./public-types.ts";
+import { actionPointerWheelFields, pointerAxis, pointerSign } from "./pointer-metadata.ts";
 
 export interface SytuiInputHitRegion {
   readonly targetId: bigint;
@@ -43,6 +44,7 @@ export function actionPointerForInvocation(
 ): SytuiActionPointerMetadata | undefined {
   if (pointer === undefined) return undefined;
   const wheel = pointer.phase === "wheel" ? wheelMetadata(pointer) : undefined;
+  const wheelFields = actionPointerWheelFields(pointer);
   return Object.freeze({
     dx: pointer.deltaColumn,
     dy: pointer.deltaRow,
@@ -50,6 +52,7 @@ export function actionPointerForInvocation(
     phase: pointer.phase,
     x: pointer.column,
     y: pointer.row,
+    ...wheelFields,
     ...(wheel === undefined ? {} : { wheel }),
   });
 }
@@ -61,7 +64,13 @@ function wheelMetadata(pointer: SytuiPointerMetadata): SytuiActionPointerMetadat
   if (delta === 0) return undefined;
   const direction =
     deltaColumn !== 0 ? (deltaColumn < 0 ? "left" : "right") : deltaRow < 0 ? "up" : "down";
-  return Object.freeze({ delta, direction });
+  return Object.freeze({
+    axis: pointerAxis(deltaColumn, deltaRow),
+    delta,
+    deltaColumn,
+    deltaRow,
+    direction,
+  });
 }
 
 export interface PointerSelectionState {
@@ -101,6 +110,13 @@ export function pointerEventForInvocation(
     row: pointer.row,
     routeGeneration: "pointer",
     type: "mouse",
+    ...(pointer.phase === "wheel"
+      ? {
+          axis: pointerAxis(pointer.deltaColumn, pointer.deltaRow),
+          deltaColumn: pointerSign(pointer.deltaColumn),
+          deltaRow: pointerSign(pointer.deltaRow),
+        }
+      : {}),
   });
 }
 

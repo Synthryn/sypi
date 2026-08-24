@@ -328,6 +328,9 @@ describe("public style-state projection", () => {
     const retained = renderRoot(hoverElement, baseContext);
     expect(retained.frame.styles).toContainEqual(expect.objectContaining({ foreground: "red" }));
 
+    const reflow = renderRoot(hoverElement, { ...baseContext, reason: "refresh" });
+    expect(reflow.frame.styles).not.toContainEqual(expect.objectContaining({ foreground: "red" }));
+
     const leave = renderRoot(hoverElement, {
       ...baseContext,
       events: [

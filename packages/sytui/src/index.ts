@@ -58,6 +58,7 @@ import {
   type SytuiStaticSource,
 } from "./facade-types.ts";
 import { projectedHoverOwner } from "./hover-state.ts";
+import { normalizePublicCommandInvocation, normalizePublicMouseEvent } from "./pointer-metadata.ts";
 
 export type * from "./public-types.ts";
 
@@ -501,7 +502,7 @@ function materializeInteractionOptions(
   options: SytuiInteractionOptions | undefined,
 ): InputInteractionHostOptions | undefined {
   if (options === undefined) return undefined;
-  const { onCommand, onCommandAsync, ...handlers } = options;
+  const { onCommand, onCommandAsync, onMouse, onMouseAsync, ...handlers } = options;
   return {
     commands: new CommandRegistry(),
     dispatcher: new EventDispatcher(),
@@ -512,7 +513,7 @@ function materializeInteractionOptions(
       ? {}
       : {
           onCommand: (invocation: PublicTypes.SytuiCommandInvocation): undefined => {
-            onCommand(invocation);
+            onCommand(normalizePublicCommandInvocation(invocation));
             return undefined;
           },
         }),
@@ -520,8 +521,20 @@ function materializeInteractionOptions(
       ? {}
       : {
           onCommandAsync: async (invocation: PublicTypes.SytuiCommandInvocation): Promise<void> => {
-            await onCommandAsync(invocation);
+            await onCommandAsync(normalizePublicCommandInvocation(invocation));
           },
+        }),
+    ...(onMouse === undefined
+      ? {}
+      : {
+          onMouse: (event: PublicTypes.SytuiInputMouseEvent): boolean | void =>
+            onMouse(normalizePublicMouseEvent(event)),
+        }),
+    ...(onMouseAsync === undefined
+      ? {}
+      : {
+          onMouseAsync: async (event: PublicTypes.SytuiInputMouseEvent): Promise<boolean | void> =>
+            onMouseAsync(normalizePublicMouseEvent(event)),
         }),
   };
 }

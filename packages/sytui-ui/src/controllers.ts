@@ -1,5 +1,6 @@
 import {
   AgentStreamController,
+  approvalActionId,
   approvalActionForId,
   ApprovalQueueController,
   questionActionForId,
@@ -295,7 +296,7 @@ function approvalQueueInput(
   context: UIActionContext,
 ): ControllerInput | undefined {
   if (!isApprovalQueueSnapshot(snapshot)) return undefined;
-  const action = approvalActionForId(snapshot, context.actionId);
+  const action = approvalActionForContext(snapshot, context.actionId);
   if (action === undefined) return undefined;
   const commandId =
     action.decision === "approved"
@@ -309,6 +310,23 @@ function approvalQueueInput(
     text: action.id,
     instanceToken: action.instanceToken,
   };
+}
+
+function approvalActionForContext(
+  snapshot: ApprovalQueueSnapshot,
+  actionId: string,
+): ReturnType<typeof approvalActionForId> {
+  const direct = approvalActionForId(snapshot, actionId);
+  if (direct !== undefined) return direct;
+  for (const request of snapshot.pending) {
+    for (const decision of ["approved", "rejected", "deferred"] as const) {
+      const rawActionId = approvalActionId(request, decision);
+      if (matchesActionId(actionId, rawActionId)) {
+        return approvalActionForId(snapshot, rawActionId);
+      }
+    }
+  }
+  return undefined;
 }
 
 function isApprovalQueueSnapshot(snapshot: ControllerSnapshot): snapshot is ApprovalQueueSnapshot {
@@ -400,6 +418,10 @@ function treeIndexForAction(
 
 function isActivationKey(key: string): boolean {
   return key === "Enter" || key === " ";
+}
+
+function matchesActionId(received: string, raw: string): boolean {
+  return received === raw || received === canonicalIdentifier(raw);
 }
 
 /** Match the canonical action IDs emitted by the scene projector. */

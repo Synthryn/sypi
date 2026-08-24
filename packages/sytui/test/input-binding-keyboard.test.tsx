@@ -955,11 +955,20 @@ describe("public input keyboard bridge", () => {
         inputRoute: "pointer",
         nodeId: "1",
         pointer: {
+          axis: "vertical",
+          deltaColumn: 0,
+          deltaRow: -3,
           dx: 0,
           dy: -3,
           modifiers: ["alt"],
           phase: "wheel",
-          wheel: { delta: -3, direction: "up" },
+          wheel: {
+            axis: "vertical",
+            delta: -3,
+            deltaColumn: 0,
+            deltaRow: -3,
+            direction: "up",
+          },
           x: 14,
           y: 2,
         },
@@ -967,6 +976,7 @@ describe("public input keyboard bridge", () => {
     ]);
     expect(invocations).toHaveLength(4);
     expect(invocations[3]?.pointer).toEqual({
+      axis: "vertical",
       column: 14,
       deltaColumn: 0,
       deltaRow: -3,

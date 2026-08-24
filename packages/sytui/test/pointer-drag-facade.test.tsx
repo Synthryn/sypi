@@ -135,31 +135,111 @@ function mouseEvent(
 
 describe("public pointer drag facade", () => {
   it("forwards unclaimed pointer samples", async () => {
-    const seen: Array<{ readonly action: string; readonly delta: number }> = [];
+    const seen: Array<{
+      readonly action: string;
+      readonly axis: string | undefined;
+      readonly delta: number;
+      readonly deltaColumn: number | undefined;
+      readonly deltaRow: number | undefined;
+    }> = [];
     const app = createApp({
       ...appOptions(new TestInput(), new TestOutput()),
       interactionOptions: {
         onMouse: (event) => {
-          seen.push({ action: event.action, delta: event.delta });
+          seen.push({
+            action: event.action,
+            axis: event.axis,
+            delta: event.delta,
+            deltaColumn: event.deltaColumn,
+            deltaRow: event.deltaRow,
+          });
           return true;
         },
       },
     });
 
     await app.start();
-    await expect(
-      app.interaction.dispatchAsync({
-        action: "wheel",
-        button: "none",
-        column: 0,
-        delta: 1,
-        modifiers: ["alt"],
-        row: 0,
-        routeGeneration: "1",
-        type: "mouse",
-      }),
-    ).resolves.toMatchObject({ ok: true, value: { handled: true } });
-    expect(seen).toEqual([{ action: "wheel", delta: 1 }]);
+    const dispatched = await app.interaction.dispatchAsync({
+      action: "wheel",
+      button: "none",
+      column: 0,
+      delta: 0,
+      deltaColumn: -1,
+      modifiers: ["alt"],
+      row: 0,
+      routeGeneration: "1",
+      type: "mouse",
+    });
+    expect(dispatched).toMatchObject({
+      ok: true,
+      value: {
+        event: {
+          action: "wheel",
+          axis: "horizontal",
+          deltaColumn: -1,
+          deltaRow: 0,
+        },
+        handled: true,
+      },
+    });
+    expect(seen).toEqual([
+      { action: "wheel", axis: "horizontal", delta: 0, deltaColumn: -1, deltaRow: 0 },
+    ]);
+    await app.close();
+  });
+
+  it("preserves horizontal and diagonal wheel metadata for async and batch callbacks", async () => {
+    const seen: Array<Pick<SytuiInputMouseEvent, "axis" | "deltaColumn" | "deltaRow">> = [];
+    const app = createApp({
+      ...appOptions(new TestInput(), new TestOutput()),
+      interactionOptions: {
+        onMouseAsync: async (event) => {
+          await Promise.resolve();
+          seen.push({ axis: event.axis, deltaColumn: event.deltaColumn, deltaRow: event.deltaRow });
+          return true;
+        },
+      },
+    });
+    await app.start();
+    const horizontal: SytuiInputMouseEvent = {
+      action: "wheel",
+      button: "none",
+      column: 2,
+      delta: 0,
+      deltaColumn: -1,
+      modifiers: [],
+      row: 1,
+      routeGeneration: "1",
+      type: "mouse",
+    };
+    const diagonal: SytuiInputMouseEvent = {
+      ...horizontal,
+      delta: 1,
+      deltaColumn: 1,
+    };
+    await expect(app.interaction.dispatchAsync(horizontal)).resolves.toMatchObject({
+      ok: true,
+      value: {
+        event: { axis: "horizontal", deltaColumn: -1, deltaRow: 0 },
+      },
+    });
+    await expect(app.interaction.dispatchBatchAsync([horizontal, diagonal])).resolves.toMatchObject(
+      [
+        {
+          ok: true,
+          value: { event: { axis: "horizontal", deltaColumn: -1, deltaRow: 0 } },
+        },
+        {
+          ok: true,
+          value: { event: { axis: "both", deltaColumn: 1, deltaRow: 1 } },
+        },
+      ],
+    );
+    expect(seen).toEqual([
+      { axis: "horizontal", deltaColumn: -1, deltaRow: 0 },
+      { axis: "horizontal", deltaColumn: -1, deltaRow: 0 },
+      { axis: "both", deltaColumn: 1, deltaRow: 1 },
+    ]);
     await app.close();
   });
 
