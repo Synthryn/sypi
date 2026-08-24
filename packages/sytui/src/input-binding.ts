@@ -15,9 +15,16 @@ import {
   pointerBindingForEvent,
   pointerEventForInvocation,
   type PointerSelectionState,
-  type SytuiInputHitRegion,
   type SytuiInputPointerMetadata,
 } from "./input-pointer.ts";
+import {
+  actionIdMatches,
+  actionLinkForTarget,
+  accessibilityNodeForTarget,
+  isStaleInputTarget,
+  type SytuiInputCommandTarget,
+  type SytuiInputInteractionArtifactSnapshot,
+} from "./input-link.ts";
 import { normalizePublicCommandInvocation, normalizePublicMouseEvent } from "./pointer-metadata.ts";
 
 const MAX_SCENE_NODE_ID = 18_446_744_073_709_551_615n;
@@ -104,26 +111,6 @@ export interface SytuiTextInputController {
 
 type SytuiInputBindingsSource = readonly SytuiInputBinding[] | (() => readonly SytuiInputBinding[]);
 
-interface SytuiInputAccessibilityNode {
-  readonly id: string;
-  readonly role: string;
-}
-
-interface SytuiInputCommandTarget {
-  readonly commandId: string;
-  readonly semanticCommandId: string;
-  readonly actionId: bigint;
-  readonly nodeId: bigint;
-}
-
-interface SytuiInputInteractionArtifactSnapshot {
-  readonly accessibility: Readonly<{
-    readonly nodes: readonly SytuiInputAccessibilityNode[];
-  }>;
-  readonly hitRegions?: readonly SytuiInputHitRegion[];
-  readonly commandTargets?: readonly SytuiInputCommandTarget[];
-}
-
 type SytuiCommandInvocationWithPointer = SytuiCommandInvocation &
   Readonly<{ readonly pointer?: SytuiInputPointerMetadata }>;
 
@@ -184,6 +171,11 @@ export function createActionInteractionOptions(
     options.onCommandAsync = async (invocation) => {
       const artifacts = getArtifacts();
       const context = actionContext(invocation, artifacts);
+      const target = commandTargetForInvocation(invocation, artifacts);
+      const targetNode = accessibilityNodeForTarget(target, artifacts);
+      const invalidLinkTarget =
+        isStaleInputTarget(invocation, target, artifacts) ||
+        (targetNode?.role === "link" && context.link === undefined);
       const bindings = getInputBindings();
       const handler =
         actions === undefined
@@ -209,6 +201,7 @@ export function createActionInteractionOptions(
       } else {
         existing?.onCommand?.(normalizePublicCommandInvocation(invocation));
       }
+      if (invalidLinkTarget) return;
       if (typeof handler === "function") {
         await handler(context);
       } else if (bindings.length > 0 && canFocusBinding) {
@@ -793,6 +786,7 @@ function actionContext(
   artifacts: SytuiInputInteractionArtifactSnapshot | null,
 ): UIActionContext {
   const target = commandTargetForInvocation(invocation, artifacts);
+  const link = actionLinkForTarget(target, artifacts);
   const pointer = actionPointerForInvocation(
     (invocation as SytuiCommandInvocationWithPointer).pointer,
   );
@@ -810,6 +804,7 @@ function actionContext(
       : { sequence: copyKeySequence(invocation.sequence) }),
     ...(invocation.gesture === undefined ? {} : { gesture: invocation.gesture }),
     ...(invocation.button === undefined ? {} : { button: invocation.button }),
+    ...(link === undefined ? {} : { link }),
     ...(pointer === undefined ? {} : { pointer }),
   };
   return Object.freeze(context);
@@ -823,12 +818,18 @@ function commandTargetForInvocation(
   if (targets === undefined) return undefined;
   const targetId = invocation.targetId;
   if (targetId !== null) {
-    const target = targets.find(
-      (candidate) => candidate.nodeId === targetId && candidate.commandId === invocation.commandId,
+    return targets.find(
+      (candidate) =>
+        candidate.nodeId === targetId &&
+        candidate.commandId === invocation.commandId &&
+        actionIdMatches(candidate, invocation.actionId),
     );
-    if (target !== undefined) return target;
   }
-  return targets.find((candidate) => candidate.commandId === invocation.commandId);
+  return targets.find(
+    (candidate) =>
+      candidate.commandId === invocation.commandId &&
+      actionIdMatches(candidate, invocation.actionId),
+  );
 }
 
 function copyKeySequence(

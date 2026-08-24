@@ -149,6 +149,7 @@ export type {
   UIActionErrorCode,
   UIActionHandler,
   UIActionInput,
+  UIActionLinkMetadata,
   UIActionRegistryOptions,
   UIActionResult,
 } from "./actions.ts";

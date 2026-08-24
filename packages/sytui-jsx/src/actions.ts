@@ -1,5 +1,6 @@
 import {
   MAX_COMPOSITE_KEY_LENGTH,
+  isSafeHyperlinkUri,
   normalizeKeyStroke,
   type KeyModifier,
   type KeyStroke,
@@ -8,6 +9,8 @@ import type { ActionBinding, SceneSnapshot } from "@sytui/spec";
 
 const MAX_HANDLERS = 4_096;
 const COMMAND_PATTERN = /^[A-Za-z0-9@][A-Za-z0-9@._:+/-]{0,127}$/u;
+/** Keep link labels bounded before they enter an app-owned opener. */
+export const MAX_ACTION_LINK_DISPLAY_LENGTH = 4_096;
 
 export interface UIActionContext {
   readonly nodeId: string;
@@ -19,8 +22,16 @@ export interface UIActionContext {
   readonly sequence?: readonly KeyStroke[];
   readonly gesture?: "activate" | "context" | "drag" | "scroll";
   readonly button?: "auxiliary" | "primary" | "secondary" | null;
+  /** Validated link facts from the committed semantic node; opening stays app-owned. */
+  readonly link?: UIActionLinkMetadata;
   /** Pointer geometry preserved for controller adapters and custom actions. */
   readonly pointer?: UIPointerActionMetadata;
+}
+
+/** Immutable, terminal-safe link facts carried to an application action handler. */
+export interface UIActionLinkMetadata {
+  readonly uri: string;
+  readonly display: string;
 }
 
 /** Bounded pointer facts attached to a semantic action invocation. */
@@ -70,6 +81,7 @@ export interface UIActionDispatch {
   readonly actionId: string;
   readonly commandId: string;
   readonly inputRoute: "keyboard" | "pointer" | "programmatic";
+  readonly link?: UIActionLinkMetadata;
 }
 
 export interface UIActionRegistryOptions {
@@ -150,6 +162,18 @@ export class UIActionRegistry {
         ),
       );
     }
+    const link = actionLinkForNode(node);
+    if (node.semantics?.role === "link" && link === undefined) {
+      return failure(
+        error(
+          "action-invalid-input",
+          "action.dispatch",
+          ["a committed link with a safe URI and display label"],
+          [nodeId],
+          "render a new scene with a valid link target before dispatching the action",
+        ),
+      );
+    }
     const handler = this.#handlers.get(match.binding.commandId);
     if (handler === undefined) {
       return failure(
@@ -182,6 +206,7 @@ export class UIActionRegistry {
               ...(input.pointer === undefined ? {} : { pointer: input.pointer }),
             }
           : {}),
+      ...(link === undefined ? {} : { link }),
     });
     try {
       await handler(context);
@@ -191,6 +216,7 @@ export class UIActionRegistry {
           actionId: match.binding.actionId,
           commandId: match.binding.commandId,
           inputRoute: input.kind,
+          ...(link === undefined ? {} : { link }),
         }),
       );
     } catch (cause: unknown) {
@@ -205,6 +231,54 @@ export class UIActionRegistry {
       );
     }
   }
+}
+
+/**
+ * Derive link metadata only from the scene node selected by the binding.
+ * This deliberately does not resolve, open, or emit a terminal hyperlink.
+ */
+export function actionLinkForNode(
+  node: SceneSnapshot["nodes"][number],
+): UIActionLinkMetadata | undefined {
+  const semantics = node.semantics;
+  if (semantics?.role !== "link") return undefined;
+  const uri = semantics.value;
+  if (uri === null || !isSafeHyperlinkUri(uri)) return undefined;
+  if (!isSafeLinkDisplay(semantics.name)) return undefined;
+  return Object.freeze({ uri, display: semantics.name });
+}
+
+/** Shared display boundary for Markdown and app-authored semantic links. */
+export function isSafeLinkDisplay(value: unknown): value is string {
+  if (typeof value !== "string" || value.length === 0) return false;
+  if (value.length > MAX_ACTION_LINK_DISPLAY_LENGTH || value.trim().length === 0) return false;
+  return !hasUnsafeLinkDisplayCharacter(value);
+}
+
+function hasUnsafeLinkDisplayCharacter(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+      if (Number.isNaN(next) || next < 0xdc00 || next > 0xdfff) return true;
+      index += 1;
+      continue;
+    }
+    if (
+      (code >= 0xdc00 && code <= 0xdfff) ||
+      code < 0x20 ||
+      (code >= 0x7f && code <= 0x9f) ||
+      code === 0x200e ||
+      code === 0x200f ||
+      code === 0x2028 ||
+      code === 0x2029 ||
+      (code >= 0x202a && code <= 0x202e) ||
+      (code >= 0x2066 && code <= 0x2069)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export type UIActionInput =

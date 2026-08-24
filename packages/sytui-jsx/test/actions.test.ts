@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ContractResult, SceneSnapshot } from "@sytui/spec";
 
 import {
+  Text,
   View,
   createActionRegistry,
   jsx,
@@ -17,6 +18,12 @@ function requireScene(result: ContractResult<SceneSnapshot>): SceneSnapshot {
 function requireButton(scene: SceneSnapshot): SceneSnapshot["nodes"][number] {
   const node = scene.nodes.find((candidate) => candidate.props.kind === "view");
   if (node === undefined) throw new Error("projected button node is missing");
+  return node;
+}
+
+function requireLink(scene: SceneSnapshot): SceneSnapshot["nodes"][number] {
+  const node = scene.nodes.find((candidate) => candidate.semantics?.role === "link");
+  if (node === undefined) throw new Error("projected link node is missing");
   return node;
 }
 
@@ -41,6 +48,88 @@ function actionScene(
 }
 
 describe("SyTUI action registry", () => {
+  it("carries immutable validated link metadata to the app-owned handler", async () => {
+    const display = "read the docs";
+    const scene = requireScene(
+      projectElement(
+        jsx(Text, {
+          id: "docs-link",
+          text: display,
+          semantics: { role: "link", name: display, value: "https://example.test/docs" },
+          bindings: [
+            {
+              commandId: "markdown.open-link",
+              keyboardRoutes: [{ keys: ["Enter"] }],
+              pointerRoutes: [{ gesture: "activate", button: "primary" }],
+            },
+          ],
+        }),
+        {
+          sessionGeneration: 1n,
+          revision: 4n,
+          baseRevision: 3n,
+          viewport: { columns: 20, rows: 4 },
+        },
+      ),
+    );
+    const node = requireLink(scene);
+    let received: UIActionContext | undefined;
+    const registry = createActionRegistry();
+    registry.register("markdown.open-link", (context) => {
+      received = context;
+    });
+
+    const result = await registry.dispatch(scene, node.id, {
+      kind: "pointer",
+      gesture: "activate",
+      button: "primary",
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        link: { display, uri: "https://example.test/docs" },
+      },
+    });
+    expect(received?.link).toEqual({ display, uri: "https://example.test/docs" });
+    expect(Object.isFrozen(received)).toBe(true);
+    expect(Object.isFrozen(received?.link)).toBe(true);
+  });
+
+  it.each([
+    ["credential URL", "https://user:password@example.test/docs", "docs"],
+    ["control URL", `https://example.test/docs${String.fromCharCode(0x1b)}`, "docs"],
+    ["control display", "https://example.test/docs", `docs${String.fromCharCode(0x1b)}`],
+  ])("rejects malformed or unsafe link metadata: %s", async (_label, uri, display) => {
+    const scene = requireScene(
+      projectElement(
+        jsx(Text, {
+          id: "unsafe-link",
+          text: display,
+          semantics: { role: "link", name: display, value: uri },
+          bindings: [{ commandId: "markdown.open-link" }],
+        }),
+        {
+          sessionGeneration: 1n,
+          revision: 1n,
+          baseRevision: null,
+          viewport: { columns: 20, rows: 4 },
+        },
+      ),
+    );
+    const node = requireLink(scene);
+    let called = false;
+    const registry = createActionRegistry();
+    registry.register("markdown.open-link", () => {
+      called = true;
+    });
+
+    await expect(
+      registry.dispatch(scene, node.id, { kind: "programmatic", commandId: "markdown.open-link" }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "action-invalid-input" } });
+    expect(called).toBe(false);
+  });
+
   it("resolves keyboard and pointer routes to one registered handler", async () => {
     const scene = requireScene(
       projectElement(

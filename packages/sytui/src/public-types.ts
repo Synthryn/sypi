@@ -280,6 +280,12 @@ export interface SytuiActionPointerMetadata {
   }>;
 }
 
+/** Immutable, terminal-safe link facts delivered to an app-owned opener. */
+export interface SytuiActionLinkMetadata {
+  readonly uri: string;
+  readonly display: string;
+}
+
 /** Action context delivered by facade-managed semantic action handlers. */
 export interface UIActionContext {
   readonly nodeId: string;
@@ -291,6 +297,8 @@ export interface UIActionContext {
   readonly sequence?: readonly SytuiKeyStroke[];
   readonly gesture?: "activate" | "context" | "drag" | "scroll";
   readonly button?: "auxiliary" | "primary" | "secondary" | null;
+  /** Present only for a current semantic link with a validated URI and label. */
+  readonly link?: SytuiActionLinkMetadata;
   /** Coordinates and motion captured with the command-producing pointer receipt. */
   readonly pointer?: SytuiActionPointerMetadata;
 }

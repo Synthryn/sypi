@@ -4,6 +4,7 @@ import {
   jsx,
   Text as NativeText,
   View as NativeView,
+  isSafeLinkDisplay,
   type UICommonProps,
   type UIElement,
   type UIStyle,
@@ -284,7 +285,7 @@ function renderBlock(
     return jsx(
       NativeView,
       {
-        children: renderInline(tokens),
+        children: renderInline(tokens, index),
         style: mergeLayout(undefined, {
           direction: "row",
           width: fraction(1),
@@ -302,7 +303,7 @@ function renderBlock(
   return jsx(
     NativeView,
     {
-      children: renderInline(tokens),
+      children: renderInline(tokens, index),
       style: mergeLayout(undefined, {
         direction: "row",
         width: fraction(1),
@@ -313,8 +314,8 @@ function renderBlock(
   );
 }
 
-function renderInline(tokens: readonly InlineToken[]): readonly UIElement[] {
-  return tokens.map((token) => {
+function renderInline(tokens: readonly InlineToken[], blockIndex: number): readonly UIElement[] {
+  return tokens.map((token, index) => {
     if (token.kind === "link") {
       return NativeText({
         text: token.text,
@@ -324,7 +325,13 @@ function renderInline(tokens: readonly InlineToken[]): readonly UIElement[] {
           name: token.text,
           value: token.href,
         },
-        bindings: actionBindings("markdown.open-link", `open ${token.text}`, false, ["Enter", " "]),
+        bindings: actionBindings(
+          "markdown.open-link",
+          `open ${token.text}`,
+          false,
+          ["Enter", " "],
+          linkActionId(token, blockIndex, index),
+        ),
       });
     }
     if (token.kind === "emphasis") {
@@ -389,7 +396,7 @@ function linkAt(
     }
     const text = boundedText(source.slice(start + 1, labelEnd), MAX_MARKDOWN_LABEL_LENGTH);
     const href = source.slice(labelEnd + 2, end).trim();
-    if (safeHref(href)) {
+    if (safeHref(href) && isSafeLinkDisplay(text)) {
       return {
         end: end + 1,
         start,
@@ -594,6 +601,20 @@ function plainInlineText(tokens: readonly InlineToken[]): string {
 
 function safeHref(value: string): boolean {
   return isSafeHyperlinkUri(value);
+}
+
+function linkActionId(
+  token: Extract<InlineToken, { readonly kind: "link" }>,
+  blockIndex: number,
+  index: number,
+): bigint {
+  let hash = 14_695_981_039_346_656_037n;
+  const source = `${String(blockIndex)}\u0000${String(index)}\u0000${token.text}\u0000${token.href}`;
+  for (let offset = 0; offset < source.length; offset += 1) {
+    hash ^= BigInt(source.charCodeAt(offset));
+    hash = (hash * 1_099_511_628_211n) & 18_446_744_073_709_551_615n;
+  }
+  return hash === 0n || hash === 1n ? 2n : hash;
 }
 
 function emphasisStyle(strong: boolean): UIStyle {

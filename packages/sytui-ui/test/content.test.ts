@@ -114,6 +114,17 @@ describe("SyTUI content surfaces", () => {
     });
   });
 
+  it("keeps repeated Markdown links independently addressable", () => {
+    const surface = Markdown({
+      source: "[first](https://example.test/docs)\n\n[second](https://example.test/docs)",
+    });
+    const rendered = renderAt(surface, 80);
+    const links = rendered.scene.nodes.filter((node) => node.semantics?.role === "link");
+
+    expect(links).toHaveLength(2);
+    expect(new Set(links.map((node) => node.bindings[0]?.actionId)).size).toBe(2);
+  });
+
   it("keeps unsafe Markdown schemes inert instead of creating link actions", () => {
     const surface = Markdown({
       source:
@@ -129,6 +140,17 @@ describe("SyTUI content surfaces", () => {
     expect(textOf(surface)).toContain("[script](javascript:alert(1))");
     expect(textOf(surface)).toContain("[file](file:///tmp/readme)");
     expect(textOf(surface)).toContain("[space](https://example.test/a b)");
+  });
+
+  it("keeps terminal-control link labels inert", () => {
+    const display = `docs${String.fromCharCode(0x1b)}open`;
+    const surface = Markdown({
+      source: `[${display}](https://example.test/docs)`,
+    });
+    const inlineChildren = surface.children.flatMap((block) => block.children);
+
+    expect(inlineChildren.some((child) => semanticRole(child) === "link")).toBe(false);
+    expect(textOf(surface)).toContain(display);
   });
 
   it("bounds link labels and rejects oversized link URLs", () => {
