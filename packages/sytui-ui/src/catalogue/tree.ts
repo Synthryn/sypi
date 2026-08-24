@@ -1,7 +1,6 @@
 import type { CatalogueComponent } from "../component-types.ts";
 import {
   ScrollArea as NativeScrollArea,
-  View as NativeView,
   type UICommonProps,
   type UIElement,
   type UIKey,
@@ -16,7 +15,7 @@ import {
   mergeLayout,
   withRelationships,
 } from "../component-helpers.ts";
-import { cleanProps, sameKey } from "../component-utils.ts";
+import { cleanProps, sameKey, scopedNodeId, scopedView } from "../component-utils.ts";
 import { boundedCompositeCount, compositeWindowRange } from "../composite-window.ts";
 import { Text } from "../controls.ts";
 import { boundedCompositeActiveOffset } from "../scroll-area.ts";
@@ -83,10 +82,11 @@ export const Tree: CatalogueComponent<TreeProps> = (props: TreeProps): UIElement
   const rows =
     visible.length === 0
       ? [Text({ text: emptyLabel, tone: "muted" })]
-      : visible.map((entry) =>
+      : visible.map((entry, index) =>
           treeItem(
             entry,
             rest.id,
+            index,
             selectCommandId,
             toggleCommandId,
             activeId === String(entry.item.id),
@@ -113,7 +113,7 @@ export const Tree: CatalogueComponent<TreeProps> = (props: TreeProps): UIElement
         mergeLayout(rest.style, { direction: "column", overflow: "scroll" }),
         { disabled: surfaceDisabled, focusable: false },
       ),
-      semantics: treeSemantics(rest.semantics, label, visible, surfaceDisabled),
+      semantics: treeSemantics(rest.semantics, rest.id, label, visible, surfaceDisabled),
     }),
   );
 };
@@ -279,6 +279,7 @@ function treeActiveScrollOffset(
 function treeItem(
   entry: VisibleTreeItem,
   treeId: UIKey | undefined,
+  index: number,
   selectCommandId: string,
   defaultToggleCommandId: string,
   focusable: boolean,
@@ -304,6 +305,7 @@ function treeItem(
     ...(hasChildren
       ? [
           createActionBinding({
+            actionId: treeActionId(item.id, "toggle"),
             commandId: item.toggleCommandId ?? defaultToggleCommandId,
             title: `${expanded ? "collapse" : "expand"} ${item.label}`,
             disabled,
@@ -319,9 +321,8 @@ function treeItem(
         ? treeLinearNavigationBindings(disabled)
         : []),
   ];
-  return NativeView(
+  return scopedView(
     cleanProps({
-      id: item.id,
       label: item.label,
       children: [
         Text({ text: `${prefix}${item.label}` }),
@@ -350,6 +351,10 @@ function treeItem(
       },
       bindings,
     }),
+    treeId,
+    "tree-item",
+    item.id,
+    index,
   );
 }
 
@@ -359,6 +364,7 @@ function treeExpansionBindings(
 ): readonly ReturnType<typeof createActionBinding>[] {
   return [
     createActionBinding({
+      actionId: treeActionId(item.id, "collapse"),
       commandId: item.collapseCommandId ?? "tree.collapse",
       title: `collapse ${item.label}`,
       disabled,
@@ -366,6 +372,7 @@ function treeExpansionBindings(
       pointerRoutes: [],
     }),
     createActionBinding({
+      actionId: treeActionId(item.id, "expand"),
       commandId: item.expandCommandId ?? "tree.expand",
       title: `expand ${item.label}`,
       disabled,
@@ -373,6 +380,10 @@ function treeExpansionBindings(
       pointerRoutes: [],
     }),
   ];
+}
+
+function treeActionId(itemId: UIKey, phase: "collapse" | "expand" | "toggle"): string {
+  return `${String(itemId)}:tree-${phase}`;
 }
 
 function treeNavigationBindings(
@@ -441,6 +452,7 @@ function treeLinearNavigationBindings(
 
 function treeSemantics(
   source: UISemantics | undefined,
+  treeId: UIKey | undefined,
   label: string,
   visible: readonly VisibleTreeItem[],
   disabled: boolean,
@@ -449,7 +461,9 @@ function treeSemantics(
   return {
     ...withRelationships(
       source,
-      visible.map((entry) => entry.item.id),
+      visible
+        .map((entry, index) => scopedNodeId(treeId, "tree-item", entry.item.id, index))
+        .filter((id): id is NonNullable<typeof id> => id !== undefined),
     ),
     role: "tree",
     name: source?.name ?? label,

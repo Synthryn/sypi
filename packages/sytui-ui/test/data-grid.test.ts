@@ -38,7 +38,11 @@ describe("@sytui/ui DataGrid", () => {
       semantics: {
         role: "grid",
         name: "jobs",
-        relationships: ["jobs-grid:header", "build", "test"],
+        relationships: [
+          "jobs-grid:header",
+          "jobs-grid:data-grid-row:0:build",
+          "jobs-grid:data-grid-row:1:test",
+        ],
       },
     });
     expect(header.props).toMatchObject({
@@ -118,9 +122,9 @@ describe("@sytui/ui DataGrid", () => {
 
     expect(element.children).toHaveLength(4);
     expect(element.children.slice(1).map((row) => row.props.id)).toEqual([
-      "row-74",
-      "row-75",
-      "row-76",
+      "jobs-grid:data-grid-row:74:row-74",
+      "jobs-grid:data-grid-row:75:row-75",
+      "jobs-grid:data-grid-row:76:row-76",
     ]);
     expect(childAt(element, 2).props).toMatchObject({
       style: { interaction: { focusable: true } },
@@ -197,12 +201,12 @@ describe("@sytui/ui DataGrid", () => {
       semantics: {
         role: "grid",
         value: "1 matching row for RUN",
-        relationships: ["jobs-grid:header", "test"],
+        relationships: ["jobs-grid:header", "jobs-grid:data-grid-row:0:test"],
       },
     });
     expect(element.children).toHaveLength(2);
     expect(row.props).toMatchObject({
-      id: "test",
+      id: "jobs-grid:data-grid-row:0:test",
       style: { interaction: { focusable: true, disabled: false } },
     });
     expect(row.props.bindings).toEqual(
@@ -228,10 +232,10 @@ describe("@sytui/ui DataGrid", () => {
     expect(match.props).toMatchObject({
       semantics: {
         value: "1 matching row for ready",
-        relationships: ["jobs-grid:header", "build"],
+        relationships: ["jobs-grid:header", "jobs-grid:data-grid-row:0:build"],
       },
     });
-    expect(childAt(match, 1).props).toMatchObject({ id: "build" });
+    expect(childAt(match, 1).props).toMatchObject({ id: "jobs-grid:data-grid-row:0:build" });
   });
 
   it("sorts controlled rows stably with numeric values and keeps empty cells last", () => {
@@ -252,10 +256,10 @@ describe("@sytui/ui DataGrid", () => {
     });
 
     expect(element.children.slice(1).map((row) => row.props.id)).toEqual([
-      "two",
-      "same",
-      "ten",
-      "empty",
+      "jobs-grid:data-grid-row:0:two",
+      "jobs-grid:data-grid-row:1:same",
+      "jobs-grid:data-grid-row:2:ten",
+      "jobs-grid:data-grid-row:3:empty",
     ]);
     expect(childAt(element, 0).children[1]?.props).toMatchObject({
       text: "score [ascending]",
@@ -289,10 +293,10 @@ describe("@sytui/ui DataGrid", () => {
     });
 
     expect(element.children.slice(1).map((row) => row.props.id)).toEqual([
-      "largest",
-      "first",
-      "second",
-      "blank",
+      "jobs-grid:data-grid-row:0:largest",
+      "jobs-grid:data-grid-row:1:first",
+      "jobs-grid:data-grid-row:2:second",
+      "jobs-grid:data-grid-row:3:blank",
     ]);
     expect(childAt(element, 0).children[0]?.props).toMatchObject({
       text: "score [descending]",

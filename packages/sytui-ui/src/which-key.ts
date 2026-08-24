@@ -3,7 +3,12 @@ import { View as NativeView, type UICommonProps, type UIElement } from "@sytui/j
 
 import { createActionBinding } from "./actions.ts";
 import { mergeInteraction, mergeLayout, withRole, withSelection } from "./component-helpers.ts";
-import { actionBindings, cleanProps, selectionNavigationBindings } from "./component-utils.ts";
+import {
+  actionBindings,
+  cleanProps,
+  scopedView,
+  selectionNavigationBindings,
+} from "./component-utils.ts";
 import { Text } from "./controls.ts";
 import { selectionMarker } from "./selection.ts";
 import type { CatalogueComponent } from "./component-types.ts";
@@ -76,6 +81,7 @@ export const WhichKey: CatalogueComponent<WhichKeyProps> = (props: WhichKeyProps
       label,
       showLayers,
       reducedMotion,
+      rest.id,
     ),
   );
   if (rows.length === 0)
@@ -129,13 +135,13 @@ interface WhichKeyRoute {
 }
 
 function collectRoutes(inspection: WhichKeyInspection, prefix: string): readonly WhichKeyRoute[] {
-  const normalizedPrefix = prefix.toLocaleLowerCase();
+  const normalizedPrefix = prefix.toLowerCase();
   const routes: WhichKeyRoute[] = [];
   for (const entry of inspection.legend.slice(0, MAX_WHICH_KEY_ITEMS)) {
     const label = boundedText(entry.label, MAX_WHICH_KEY_LABEL_LENGTH, "shortcut");
     for (const route of entry.routes.slice(0, 8)) {
       const display = boundedText(route.display, MAX_WHICH_KEY_PREFIX_LENGTH, "unbound");
-      const lower = display.toLocaleLowerCase();
+      const lower = display.toLowerCase();
       if (
         normalizedPrefix.length > 0 &&
         lower !== normalizedPrefix &&
@@ -148,7 +154,7 @@ function collectRoutes(inspection: WhichKeyInspection, prefix: string): readonly
         label,
         key:
           prefix.length > 0 && lower.startsWith(normalizedPrefix)
-            ? display.slice(prefix.length).trim() || display
+            ? removePrefix(display, normalizedPrefix, prefix)
             : display,
         layer: boundedText(entry.layer, MAX_WHICH_KEY_LABEL_LENGTH, "default"),
         disabled: entry.disabled,
@@ -163,6 +169,20 @@ function collectRoutes(inspection: WhichKeyInspection, prefix: string): readonly
   return routes;
 }
 
+/** Remove a matched prefix without depending on the process locale or UTF-16 width. */
+function removePrefix(display: string, normalizedPrefix: string, sourcePrefix: string): string {
+  let offset = 0;
+  for (const codePoint of display) {
+    offset += codePoint.length;
+    if (display.slice(0, offset).toLowerCase() === normalizedPrefix) {
+      return display.slice(offset).trim() || display;
+    }
+    if (display.slice(0, offset).toLowerCase().length > normalizedPrefix.length) break;
+  }
+  const fallback = display.slice(sourcePrefix.length).trim();
+  return fallback || display;
+}
+
 function shortcutRow(
   route: WhichKeyRoute,
   index: number,
@@ -172,6 +192,7 @@ function shortcutRow(
   parentLabel: string,
   showLayers: boolean,
   reducedMotion: boolean,
+  ownerId: UICommonProps["id"],
 ): UIElement {
   const disabled = route.disabled;
   const action = createActionBinding({
@@ -183,9 +204,8 @@ function shortcutRow(
     pointerRoutes: [{ gesture: "activate", button: "primary" }],
   });
   const visual = wrapToCells(`${route.key}  ${route.label}`, columns);
-  return NativeView(
+  return scopedView(
     cleanProps({
-      id: `${route.commandId}:row-${String(index)}`,
       children: [...(active ? [selectionMarker()] : [Text({ text: " " })]), Text({ text: visual })],
       className: mergeUIClassName(
         active ? "selected:bg-selection focus:bg-focus" : "hover:bg-focus",
@@ -219,6 +239,10 @@ function shortcutRow(
           : []),
       ],
     }),
+    ownerId,
+    "which-key-row",
+    route.commandId,
+    index,
   );
 }
 

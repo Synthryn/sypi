@@ -55,12 +55,15 @@ describe("ToastStack", () => {
     expect(stack.props).toMatchObject({
       semantics: {
         role: "region",
-        relationships: ["notices:toast-0", "notices:toast-1"],
+        relationships: ["notices:toast:0:sync", "notices:toast:1:warning"],
       },
       style: { layout: { width: { kind: "percent", basisPoints: 10_000 } } },
     });
     const first = childAt(stack, 0);
-    expect(first).toMatchObject({ kind: "overlay", props: { id: "notices:toast-0" } });
+    expect(first).toMatchObject({
+      kind: "overlay",
+      props: { id: "notices:toast:0:sync" },
+    });
     const dismiss = findCommand(first, "toast-queue.dismiss");
     expect(dismiss).toBeDefined();
     expect(dismiss?.props).toMatchObject({
@@ -85,7 +88,7 @@ describe("ToastStack", () => {
 
     expect(stack.children).toHaveLength(2);
     const result = dispatchControllerAction(controller, {
-      nodeId: "notices:toast-0",
+      nodeId: "notices:toast:0:sync",
       actionId: "sync",
       commandId: "toast-queue.dismiss",
       inputRoute: "programmatic",
@@ -93,7 +96,7 @@ describe("ToastStack", () => {
     expect(result).toMatchObject({ ok: true, value: { snapshot: { items: [{ id: "warning" }] } } });
 
     const keyboard = dispatchControllerAction(controller, {
-      nodeId: "notices:toast-1",
+      nodeId: "notices:toast:1:warning",
       actionId: "warning",
       commandId: "toast-queue.dismiss",
       inputRoute: "keyboard",
@@ -130,11 +133,12 @@ describe("ToastStack", () => {
       message: `message ${index}`,
     }));
     const stack = ToastStack({
+      id: "notices",
       items: [...many, { id: "notice-0", message: "duplicate" }],
     });
 
     expect(stack.children).toHaveLength(MAX_TOAST_STACK_ITEMS);
-    expect(childAt(stack, 0).props.id).toBe("notice-0");
-    expect(childAt(stack, MAX_TOAST_STACK_ITEMS - 1).props.id).toBe("notice-63");
+    expect(childAt(stack, 0).props.id).toBe("notices:toast:0:notice-0");
+    expect(childAt(stack, MAX_TOAST_STACK_ITEMS - 1).props.id).toBe("notices:toast:63:notice-63");
   });
 });

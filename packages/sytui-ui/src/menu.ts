@@ -16,6 +16,8 @@ import {
   cleanProps,
   dismissBindings,
   sameKey,
+  scopedNodeId,
+  scopedView,
   selectionNavigationBindings,
 } from "./component-utils.ts";
 import { Text } from "./controls.ts";
@@ -56,9 +58,8 @@ export const Menu: CatalogueComponent<MenuProps> = (props: MenuProps): UIElement
       (selection?.selectedIndices.includes(index) ??
         (selectedId === undefined ? item.selected === true : sameKey(item.id, selectedId)));
     const isActive = !disabled && index === activeIndex;
-    return NativeView(
+    return scopedView(
       cleanProps({
-        id: item.id,
         label: item.label,
         children: [
           selected ? selectionLine(item.label) : Text({ text: item.label }),
@@ -97,6 +98,10 @@ export const Menu: CatalogueComponent<MenuProps> = (props: MenuProps): UIElement
           ...(isActive ? dismissBindings(closeCommandId, `close ${label}`) : []),
         ],
       }),
+      rest.id,
+      "menu-item",
+      item.id,
+      index,
     );
   });
   const visibleChildren = loading
@@ -130,7 +135,11 @@ export const Menu: CatalogueComponent<MenuProps> = (props: MenuProps): UIElement
             },
             surfaceDisabled,
           ),
-          loading ? [] : items.map((item) => item.id),
+          loading
+            ? []
+            : items
+                .map((item, index) => scopedNodeId(rest.id, "menu-item", item.id, index))
+                .filter((id): id is NonNullable<typeof id> => id !== undefined),
         ),
         role,
         label,

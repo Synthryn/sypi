@@ -1,4 +1,4 @@
-import { ScrollArea as NativeScrollArea, View as NativeView, type UIElement } from "@sytui/jsx";
+import { ScrollArea as NativeScrollArea, type UIElement } from "@sytui/jsx";
 import { matchingSelectionSnapshot } from "./controllers.ts";
 import {
   cells,
@@ -15,6 +15,8 @@ import {
   cleanProps,
   sameKey,
   selectionNavigationBindings,
+  scopedView,
+  scopedNodeId,
 } from "./component-utils.ts";
 import { createActionBinding } from "./actions.ts";
 import { Text } from "./controls.ts";
@@ -55,58 +57,18 @@ export const List: CatalogueComponent<ListProps> = (props: ListProps): UIElement
     activeIndex,
     boundedCompositeCount(maxVisibleItems),
   );
-  const itemChildren = uniqueItems.slice(range.start, range.end).map((item, offset) => {
-    const index = range.start + offset;
-    const disabled = surfaceDisabled || item.disabled === true;
-    const selected =
-      !disabled &&
-      (selection?.selectedIndices.includes(index) ??
-        (selectedId === undefined ? item.selected === true : sameKey(item.id, selectedId)));
-    return NativeView(
-      cleanProps({
-        id: item.id,
-        label: item.label,
-        children: [
-          selected ? selectionLine(item.label) : Text({ text: item.label }),
-          ...(item.description === undefined
-            ? []
-            : [Text({ text: item.description, tone: "muted" })]),
-        ],
-        style: mergeInteraction(
-          mergeLayout(undefined, {
-            direction: "column",
-            height: cells(item.description === undefined ? 1 : 2),
-            overflow: "clip",
-          }),
-          {
-            disabled,
-            focusable: !disabled && index === activeIndex,
-          },
-        ),
-        semantics: withRole(
-          withSelection(
-            item.description === undefined ? undefined : { description: item.description },
-            selected,
-            disabled,
-          ),
-          "listitem",
-          item.label,
-        ),
-        bindings: [
-          ...(index === activeIndex && routedBindings !== undefined ? routedBindings : []),
-          ...actionBindings(
-            item.commandId ?? "list.select",
-            `select ${item.label}`,
-            disabled,
-            ["Enter", " "],
-            item.id,
-          ),
-          ...(navigation && enabledCount > 0 && index === activeIndex
-            ? selectionNavigationBindings(label, disabled)
-            : []),
-        ],
-      }),
-    );
+  const itemChildren = renderListItems({
+    activeIndex,
+    enabledCount,
+    items: uniqueItems,
+    label,
+    navigation,
+    ownerId: rest.id,
+    range,
+    routedBindings,
+    selectedId,
+    selection,
+    surfaceDisabled,
   });
   const visibleChildren =
     itemChildren.length === 0 ? [Text({ text: emptyLabel, tone: "muted" })] : itemChildren;
@@ -136,7 +98,12 @@ export const List: CatalogueComponent<ListProps> = (props: ListProps): UIElement
       semantics: withRole(
         withRelationships(
           { ...rest.semantics, value: rest.semantics?.value ?? selectedLabel ?? emptyLabel },
-          uniqueItems.slice(range.start, range.end).map((item) => item.id),
+          uniqueItems
+            .slice(range.start, range.end)
+            .map((item, offset) =>
+              scopedNodeId(rest.id, "list-item", item.id, range.start + offset),
+            )
+            .filter((id): id is NonNullable<typeof id> => id !== undefined),
         ),
         "list",
         label,
@@ -146,6 +113,81 @@ export const List: CatalogueComponent<ListProps> = (props: ListProps): UIElement
 };
 
 export type { ListProps };
+
+interface ListItemRenderOptions {
+  readonly activeIndex: number;
+  readonly enabledCount: number;
+  readonly items: ListProps["items"];
+  readonly label: string;
+  readonly navigation: boolean;
+  readonly ownerId: ListProps["id"];
+  readonly range: ReturnType<typeof compositeWindowRange>;
+  readonly routedBindings: ListProps["bindings"];
+  readonly selectedId: ListProps["selectedId"];
+  readonly selection: ReturnType<typeof matchingSelectionSnapshot>;
+  readonly surfaceDisabled: boolean;
+}
+
+function renderListItems(options: ListItemRenderOptions): readonly UIElement[] {
+  const { items, range } = options;
+  return items.slice(range.start, range.end).map((item, offset) => {
+    const index = range.start + offset;
+    const disabled = options.surfaceDisabled || item.disabled === true;
+    const selected =
+      !disabled &&
+      (options.selection?.selectedIndices.includes(index) ??
+        (options.selectedId === undefined
+          ? item.selected === true
+          : sameKey(item.id, options.selectedId)));
+    return scopedView(
+      cleanProps({
+        label: item.label,
+        children: [
+          selected ? selectionLine(item.label) : Text({ text: item.label }),
+          ...(item.description === undefined
+            ? []
+            : [Text({ text: item.description, tone: "muted" })]),
+        ],
+        style: mergeInteraction(
+          mergeLayout(undefined, {
+            direction: "column",
+            height: cells(item.description === undefined ? 1 : 2),
+            overflow: "clip",
+          }),
+          { disabled, focusable: !disabled && index === options.activeIndex },
+        ),
+        semantics: withRole(
+          withSelection(
+            item.description === undefined ? undefined : { description: item.description },
+            selected,
+            disabled,
+          ),
+          "listitem",
+          item.label,
+        ),
+        bindings: [
+          ...(index === options.activeIndex && options.routedBindings !== undefined
+            ? options.routedBindings
+            : []),
+          ...actionBindings(
+            item.commandId ?? "list.select",
+            `select ${item.label}`,
+            disabled,
+            ["Enter", " "],
+            item.id,
+          ),
+          ...(options.navigation && options.enabledCount > 0 && index === options.activeIndex
+            ? selectionNavigationBindings(options.label, disabled)
+            : []),
+        ],
+      }),
+      options.ownerId,
+      "list-item",
+      item.id,
+      index,
+    );
+  });
+}
 
 function uniqueListItems(items: ListProps["items"]): ListProps["items"] {
   const seen = new Set<string>();

@@ -318,6 +318,7 @@ describe("@sytui/ui tree", () => {
       ],
     });
     const tree = Tree({
+      id: "disabled-tree",
       controller,
       items: [
         {
@@ -336,7 +337,7 @@ describe("@sytui/ui tree", () => {
     expect(tree.props).toMatchObject({ semantics: { role: "tree", value: "2 visible items" } });
     expect(tree.children).toHaveLength(2);
     expect(childAt(tree, 1).props).toMatchObject({
-      id: "disabled",
+      id: "disabled-tree:tree-item:1:disabled",
       semantics: { role: "treeitem", state: { disabled: true } },
       style: { interaction: { disabled: true, focusable: false } },
     });
@@ -350,21 +351,22 @@ describe("@sytui/ui tree", () => {
       { id: "four", label: "Four" },
     ];
     const controller = new TreeController({ items, activeId: "three" });
-    const tree = Tree({ controller, items, maxVisibleItems: 2 });
+    const tree = Tree({ id: "active-tree", controller, items, maxVisibleItems: 2 });
 
     expect(tree.children).toHaveLength(2);
     expect(childAt(tree, 0).props).toMatchObject({
-      id: "two",
+      id: "active-tree:tree-item:0:two",
       style: { interaction: { focusable: false } },
     });
     expect(childAt(tree, 1).props).toMatchObject({
-      id: "three",
+      id: "active-tree:tree-item:1:three",
       style: { interaction: { focusable: true } },
     });
   });
 
   it("materializes the first enabled nested item after disabled branches", () => {
     const tree = Tree({
+      id: "nested-tree",
       maxVisibleItems: 2,
       items: [
         {
@@ -385,11 +387,11 @@ describe("@sytui/ui tree", () => {
 
     expect(tree.children).toHaveLength(2);
     expect(childAt(tree, 0).props).toMatchObject({
-      id: "enabled-root",
+      id: "nested-tree:tree-item:0:enabled-root",
       style: { interaction: { disabled: false, focusable: true } },
     });
     expect(childAt(tree, 1).props).toMatchObject({
-      id: "enabled-child",
+      id: "nested-tree:tree-item:1:enabled-child",
       style: { interaction: { disabled: false, focusable: false } },
     });
   });
@@ -506,16 +508,17 @@ describe("@sytui/ui tree", () => {
     };
     const cyclic: MutableTreeItem = { id: "cycle", label: "Cycle", expanded: true };
     cyclic.children = [cyclic];
-    const tree = Tree({ items: [cyclic] });
+    const tree = Tree({ id: "cycle-tree", items: [cyclic] });
     expect(tree.children).toHaveLength(1);
     expect(childAt(tree, 0).props).toMatchObject({
-      id: "cycle",
+      id: "cycle-tree:tree-item:0:cycle",
       semantics: { role: "treeitem", state: { expanded: true } },
     });
   });
 
   it("keeps duplicate identities from creating multiple focus targets", () => {
     const tree = Tree({
+      id: "duplicate-tree",
       selectedId: "duplicate",
       items: [
         { id: "duplicate", label: "First" },
@@ -525,7 +528,7 @@ describe("@sytui/ui tree", () => {
 
     expect(tree.children).toHaveLength(1);
     expect(childAt(tree, 0).props).toMatchObject({
-      id: "duplicate",
+      id: "duplicate-tree:tree-item:0:duplicate",
       label: "First",
       style: { interaction: { focusable: true } },
     });

@@ -9,7 +9,7 @@ import {
   withRelationships,
   withRole,
 } from "./component-helpers.ts";
-import { actionBindings, cleanProps } from "./component-utils.ts";
+import { actionBindings, cleanProps, scopedNodeId, scopedView } from "./component-utils.ts";
 import type { CatalogueComponent } from "./component-types.ts";
 import { Text } from "./controls.ts";
 import { mergeUIClassName, UI_THEME_CLASS_NAMES } from "./theme.ts";
@@ -31,13 +31,13 @@ import {
   meterSemantics,
   meterTrack,
   pageTokens,
-  sameKey,
 } from "./catalogue-phase2-shared.ts";
 
 const MAX_PHASE2_LABEL_LENGTH = 4_096;
 const MAX_PHASE2_VALUE_LENGTH = 4_096;
 const MAX_PHASE2_PAGES = 256;
 const DEFAULT_METER_WIDTH = 24;
+export const MAX_ACCORDION_ITEMS = 256;
 
 /** A small, non-interactive status pill that survives no-colour terminals. */
 export interface BadgeProps extends UICommonProps {
@@ -259,49 +259,19 @@ export const Pagination: CatalogueComponent<PaginationProps> = (
   const safePage = clampInt(page, 1, safePageCount);
   const compact = responsiveMode(boundedColumns(columns)) === "narrow";
   const tokens = pageTokens(safePage, safePageCount, compact, showEdges);
-  const controls: UIElement[] = [];
-  if (showEdges) {
-    controls.push(
-      pageControl("first", "first page", firstCommandId, disabled || safePage === 1, ["Home"]),
-    );
-  }
-  controls.push(
-    pageControl("previous", "previous page", previousCommandId, disabled || safePage === 1, [
-      "ArrowLeft",
-      "PageDown",
-    ]),
-  );
-  for (const token of tokens) {
-    if (token === "ellipsis") {
-      controls.push(Text({ text: "...", tone: "muted" }));
-      continue;
-    }
-    const selected = token === safePage;
-    controls.push(
-      pageControl(
-        String(token),
-        `page ${String(token)}`,
-        selectCommandId,
-        disabled,
-        ["Enter", " "],
-        token,
-        selected,
-      ),
-    );
-  }
-  controls.push(
-    pageControl("next", "next page", nextCommandId, disabled || safePage === safePageCount, [
-      "ArrowRight",
-      "PageUp",
-    ]),
-  );
-  if (showEdges) {
-    controls.push(
-      pageControl("last", "last page", lastCommandId, disabled || safePage === safePageCount, [
-        "End",
-      ]),
-    );
-  }
+  const controls = paginationControls({
+    disabled,
+    firstCommandId,
+    lastCommandId,
+    nextCommandId,
+    ownerId: rest.id,
+    previousCommandId,
+    safePage,
+    safePageCount,
+    selectCommandId,
+    showEdges,
+    tokens,
+  });
   return NativeView(
     cleanProps({
       ...rest,
@@ -324,6 +294,96 @@ export const Pagination: CatalogueComponent<PaginationProps> = (
   );
 };
 
+interface PaginationControlsOptions {
+  readonly disabled: boolean;
+  readonly firstCommandId: string;
+  readonly lastCommandId: string;
+  readonly nextCommandId: string;
+  readonly ownerId: UIKey | undefined;
+  readonly previousCommandId: string;
+  readonly safePage: number;
+  readonly safePageCount: number;
+  readonly selectCommandId: string;
+  readonly showEdges: boolean;
+  readonly tokens: readonly (number | "ellipsis")[];
+}
+
+function paginationControls(options: PaginationControlsOptions): readonly UIElement[] {
+  const controls: UIElement[] = [];
+  let index = 0;
+  const push = (
+    name: string,
+    controlLabel: string,
+    commandId: string,
+    disabled: boolean,
+    keys: readonly string[],
+    actionId?: UIKey,
+    selected = false,
+  ): void => {
+    controls.push(
+      pageControl(
+        name,
+        controlLabel,
+        commandId,
+        disabled,
+        keys,
+        actionId,
+        selected,
+        options.ownerId,
+        index++,
+      ),
+    );
+  };
+  if (options.showEdges) {
+    push(
+      "first",
+      "first page",
+      options.firstCommandId,
+      options.disabled || options.safePage === 1,
+      ["Home"],
+    );
+  }
+  push(
+    "previous",
+    "previous page",
+    options.previousCommandId,
+    options.disabled || options.safePage === 1,
+    ["ArrowLeft", "PageDown"],
+  );
+  for (const token of options.tokens) {
+    if (token === "ellipsis") {
+      controls.push(Text({ text: "...", tone: "muted" }));
+      continue;
+    }
+    push(
+      `page-${String(token)}`,
+      `page ${String(token)}`,
+      options.selectCommandId,
+      options.disabled,
+      ["Enter", " "],
+      token,
+      token === options.safePage,
+    );
+  }
+  push(
+    "next",
+    "next page",
+    options.nextCommandId,
+    options.disabled || options.safePage === options.safePageCount,
+    ["ArrowRight", "PageUp"],
+  );
+  if (options.showEdges) {
+    push(
+      "last",
+      "last page",
+      options.lastCommandId,
+      options.disabled || options.safePage === options.safePageCount,
+      ["End"],
+    );
+  }
+  return controls;
+}
+
 interface PageControlOptions {
   readonly actionId?: UIKey;
   readonly selected?: boolean;
@@ -337,12 +397,13 @@ function pageControl(
   keys: readonly string[],
   actionId?: UIKey,
   selected = false,
+  ownerId?: UIKey,
+  index = 0,
 ): UIElement {
   const safeLabel = boundedText(label, MAX_PHASE2_LABEL_LENGTH, "page");
   const options: PageControlOptions = { ...(actionId === undefined ? {} : { actionId }), selected };
-  return NativeView(
+  return scopedView(
     cleanProps({
-      id,
       children: Text({ text: displayPageLabel(safeLabel) }),
       className: selected ? "selected:bg-selection" : undefined,
       style: mergeInteraction(mergeLayout(undefined, { direction: "row", overflow: "clip" }), {
@@ -358,6 +419,10 @@ function pageControl(
       ),
       bindings: actionBindings(commandId, safeLabel, disabled, keys, options.actionId),
     }),
+    ownerId,
+    "pagination-control",
+    id,
+    index,
   );
 }
 
@@ -374,6 +439,7 @@ export interface AccordionProps extends UICommonProps {
   readonly items: readonly AccordionItem[];
   readonly label?: string;
   readonly expandedIds?: readonly UIKey[];
+  readonly maxItems?: number;
   readonly multiple?: boolean;
 }
 
@@ -384,23 +450,32 @@ export const Accordion: CatalogueComponent<AccordionProps> = (props: AccordionPr
     items,
     label: sourceLabel = "accordion",
     expandedIds,
+    maxItems,
     multiple = true,
     ...rest
   } = props;
   const label = boundedText(sourceLabel, MAX_PHASE2_LABEL_LENGTH, "accordion");
   const rootDisabled = rest.style?.interaction?.disabled === true;
+  const itemLimit =
+    maxItems === undefined ? MAX_ACCORDION_ITEMS : boundedCount(maxItems, MAX_ACCORDION_ITEMS);
+  const admittedItems = items.slice(0, itemLimit);
+  const expandedKeys =
+    expandedIds === undefined
+      ? undefined
+      : new Set(expandedIds.slice(0, MAX_ACCORDION_ITEMS).map((candidate) => String(candidate)));
   let firstExpanded = false;
-  const rows = items.map((item) => {
+  const rows: UIElement[] = admittedItems.map((item, index) => {
     const itemLabel = boundedText(item.label, MAX_PHASE2_LABEL_LENGTH, "section");
     const requested =
-      expandedIds === undefined
-        ? item.expanded === true
-        : expandedIds.some((candidate) => sameKey(candidate, item.id));
+      expandedKeys === undefined ? item.expanded === true : expandedKeys.has(String(item.id));
     const expanded = requested && (multiple || !firstExpanded);
     if (expanded) firstExpanded = true;
     const disabled = rootDisabled || item.disabled === true;
-    const headerId = `${String(item.id)}:header`;
-    const panelId = `${String(item.id)}:panel`;
+    const headerId = scopedNodeId(rest.id, "accordion-header", item.id, index);
+    const panelId =
+      headerId === undefined
+        ? undefined
+        : scopedNodeId(headerId, "accordion-panel", item.id, index);
     const headerBindings = accordionBindings(
       item.commandId ?? "accordion.toggle",
       itemLabel,
@@ -408,7 +483,7 @@ export const Accordion: CatalogueComponent<AccordionProps> = (props: AccordionPr
     );
     const header = NativeView(
       cleanProps({
-        id: headerId,
+        ...(headerId === undefined ? {} : { id: headerId }),
         children: [Text({ text: expanded ? "[-]" : "[+]" }), Text({ text: itemLabel })],
         className: expanded ? "selected:bg-selection" : undefined,
         style: mergeInteraction(mergeLayout(undefined, { direction: "row", overflow: "clip" }), {
@@ -418,7 +493,7 @@ export const Accordion: CatalogueComponent<AccordionProps> = (props: AccordionPr
         semantics: withRole(
           withRelationships(
             withExpanded(withDisabled({ name: itemLabel }, disabled), expanded),
-            expanded ? [panelId] : [],
+            expanded && panelId !== undefined ? [panelId] : [],
           ),
           "button",
           itemLabel,
@@ -429,7 +504,7 @@ export const Accordion: CatalogueComponent<AccordionProps> = (props: AccordionPr
     const panel = expanded
       ? NativeView(
           cleanProps({
-            id: panelId,
+            ...(panelId === undefined ? {} : { id: panelId }),
             children: item.content,
             style: mergeLayout(undefined, {
               direction: "column",
@@ -437,7 +512,10 @@ export const Accordion: CatalogueComponent<AccordionProps> = (props: AccordionPr
               overflow: "clip",
             }),
             semantics: withRole(
-              withRelationships({ name: `${itemLabel} content` }, [headerId]),
+              withRelationships(
+                { name: `${itemLabel} content` },
+                headerId === undefined ? [] : [headerId],
+              ),
               "region",
               `${itemLabel} content`,
             ),
@@ -451,6 +529,10 @@ export const Accordion: CatalogueComponent<AccordionProps> = (props: AccordionPr
       }),
     );
   });
+  if (rows.length === 0) rows.push(Text({ text: "no sections", tone: "muted" }));
+  if (items.length > admittedItems.length) {
+    rows.push(Text({ text: "some sections omitted", tone: "muted" }));
+  }
   return NativeView(
     cleanProps({
       ...rest,

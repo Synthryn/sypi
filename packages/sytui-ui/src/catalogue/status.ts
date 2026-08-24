@@ -7,7 +7,7 @@ import {
   type UISemantics,
 } from "@sytui/jsx";
 import { cells, mergeLayout } from "../component-helpers.ts";
-import { cleanProps } from "../component-utils.ts";
+import { cleanProps, scopedNodeId, scopedView } from "../component-utils.ts";
 import { Button, Text } from "../controls.ts";
 
 export type CatalogueTone = "default" | "muted" | "accent" | "danger" | "success";
@@ -46,7 +46,7 @@ export const StatusBar: CatalogueComponent<StatusBarProps> = (props: StatusBarPr
     items.length === 0
       ? [Text({ text: emptyLabel, tone: "muted" })]
       : intersperse(
-          items.map((item) => statusItem(item, compact)),
+          items.map((item, index) => statusItem(item, compact, rest.id, index)),
           Text({ text: separator, tone: "muted" }),
         );
   return NativeView(
@@ -65,7 +65,12 @@ export const StatusBar: CatalogueComponent<StatusBarProps> = (props: StatusBarPr
   );
 };
 
-function statusItem(item: StatusBarItem, compact: boolean): UIElement {
+function statusItem(
+  item: StatusBarItem,
+  compact: boolean,
+  ownerId: UIKey | undefined,
+  index: number,
+): UIElement {
   const value = item.value === undefined ? undefined : String(item.value);
   const visual = compact
     ? (value ?? item.label)
@@ -74,9 +79,8 @@ function statusItem(item: StatusBarItem, compact: boolean): UIElement {
       : `${item.label}: ${value}`;
   const text = Text({ text: visual, tone: item.tone });
   if (item.commandId === undefined) {
-    return NativeView(
+    return scopedView(
       cleanProps({
-        id: item.id,
         label: item.label,
         children: text,
         style: { layout: { direction: "row", overflow: "clip" } },
@@ -87,10 +91,14 @@ function statusItem(item: StatusBarItem, compact: boolean): UIElement {
           ...(item.description === undefined ? {} : { description: item.description }),
         },
       }),
+      ownerId,
+      "status-item",
+      item.id,
+      index,
     );
   }
   return Button({
-    id: item.id,
+    id: scopedNodeId(ownerId, "status-item", item.id, index),
     label: item.label,
     commandId: item.commandId,
     disabled: item.disabled,

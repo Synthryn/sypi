@@ -8,7 +8,7 @@ import {
   type UIKey,
 } from "@sytui/jsx";
 import { fraction, mergeLayout } from "./component-helpers.ts";
-import { cleanProps } from "./component-utils.ts";
+import { cleanProps, scopedView } from "./component-utils.ts";
 import { Text, type TextProps } from "./controls.ts";
 import { boundedColumns } from "./catalogue/shell-policy.ts";
 import {
@@ -158,7 +158,9 @@ export const Diff: CatalogueComponent<DiffProps> = (props: DiffProps): UIElement
   const visibleRows = materializeRows(logicalRows, limit);
   const mode = widthMode(boundedColumns(columns));
   const counts = countRows(logicalRows);
-  const rowChildren = visibleRows.map((row) => diffRow(row, mode, showLineNumbers, noColor));
+  const rowChildren = visibleRows.map((row, index) =>
+    diffRow(row, mode, showLineNumbers, noColor, rest.id, index),
+  );
   const safeEmptyLabel = boundedText(emptyLabel, MAX_DIFF_LINE_LENGTH, "no changes");
   const content =
     rowChildren.length === 0
@@ -481,6 +483,8 @@ function diffRow(
   mode: DiffWidthMode,
   showLineNumbers: boolean,
   noColor: boolean,
+  ownerId: UICommonProps["id"],
+  index: number,
 ): UIElement {
   const children =
     row.spans === undefined
@@ -502,9 +506,8 @@ function diffRow(
           ),
         ];
   const label = `${row.kind} line`;
-  return NativeView(
+  return scopedView(
     cleanProps({
-      id: row.id,
       children,
       label,
       style: mergeLayout(undefined, { direction: "row", width: fraction(1), overflow: "clip" }),
@@ -514,6 +517,10 @@ function diffRow(
         value: boundedText(row.content, MAX_DIFF_SEMANTIC_PREVIEW_LENGTH),
       },
     }),
+    ownerId,
+    "diff-row",
+    row.id,
+    index,
   );
 }
 

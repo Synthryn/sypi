@@ -39,7 +39,7 @@ describe("navigation catalogue", () => {
         role: "menu",
         name: "Actions",
         value: "Rename",
-        relationships: items.map((item) => item.id),
+        relationships: items.map((item, index) => `actions:menu-item:${String(index)}:${item.id}`),
       },
     });
     expect(active.props).toMatchObject({

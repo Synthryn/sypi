@@ -8,7 +8,7 @@ import {
   withRole,
   withTabState,
 } from "./component-helpers.ts";
-import { actionBindings, activeTabIndex, cleanProps } from "./component-utils.ts";
+import { actionBindings, activeTabIndex, cleanProps, scopedView } from "./component-utils.ts";
 import { Text } from "./controls.ts";
 import { selectionMarker } from "./selection.ts";
 import type { CatalogueComponent, TabItem, TabsProps } from "./component-types.ts";
@@ -41,9 +41,8 @@ export const Tabs: CatalogueComponent<TabsProps> = (props: TabsProps): UIElement
     const disabled = surfaceDisabled || item.disabled === true;
     const selected = !disabled && activeIndex === index;
     const tabLabel = Text({ text: item.displayLabel ?? item.label });
-    return NativeView(
+    return scopedView(
       cleanProps({
-        id: item.id,
         bindings: [
           ...(selected && routedBindings !== undefined ? routedBindings : []),
           ...actionBindings(
@@ -66,6 +65,10 @@ export const Tabs: CatalogueComponent<TabsProps> = (props: TabsProps): UIElement
           item.label,
         ),
       }),
+      rest.id,
+      "tab",
+      item.id,
+      index,
     );
   });
   const tabList = NativeView(

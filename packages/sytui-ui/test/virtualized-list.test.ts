@@ -145,6 +145,7 @@ function options(
   renderCount?: { value: number },
 ): VirtualizedListOptions<string> {
   return {
+    id: "virtualized-results",
     source: dataSource,
     viewport: { columns: 80, rows: 8 },
     overscan: 2,

@@ -8,7 +8,7 @@ import {
 } from "@sytui/jsx";
 import { createActionBinding } from "./actions.ts";
 import { mergeInteraction, mergeLayout, withRelationships, withRole } from "./component-helpers.ts";
-import { cleanProps } from "./component-utils.ts";
+import { cleanProps, scopedNodeId } from "./component-utils.ts";
 import { Button, Text } from "./controls.ts";
 import { EmptyState } from "./states.ts";
 import { Toast } from "./feedback.ts";
@@ -54,7 +54,9 @@ export const ToastStack: CatalogueComponent<ToastStackProps> = (
   const items = uniqueItems(
     (controller?.snapshot.items ?? sourceItems ?? []).slice(0, MAX_TOAST_STACK_ITEMS),
   );
-  const childIds = items.map((item, index) => toastId(id, item, index));
+  const childIds = items
+    .map((item, index) => toastId(id, item, index))
+    .filter((childId): childId is NonNullable<typeof childId> => childId !== undefined);
   const narrow = responsiveMode(boundedColumns(columns)) === "narrow";
   const content =
     items.length === 0
@@ -62,7 +64,7 @@ export const ToastStack: CatalogueComponent<ToastStackProps> = (
       : items.map((item, index) =>
           renderToast({
             item,
-            id: childIds[index],
+            id: toastId(id, item, index),
             columns,
             narrow,
             dismissCommandId,
@@ -92,7 +94,7 @@ export const ToastStack: CatalogueComponent<ToastStackProps> = (
 
 function renderToast(options: {
   readonly item: ToastQueueItem;
-  readonly id: UIKey;
+  readonly id: UIKey | undefined;
   readonly columns: number | undefined;
   readonly narrow: boolean;
   readonly dismissCommandId: string;
@@ -161,8 +163,12 @@ function toastDismissBinding(
   ]);
 }
 
-function toastId(rootId: UIKey | undefined, item: ToastQueueItem, index: number): UIKey {
-  return suffixedId(rootId, `toast-${String(index)}`) ?? item.id;
+function toastId(
+  rootId: UIKey | undefined,
+  item: ToastQueueItem,
+  index: number,
+): UIKey | undefined {
+  return scopedNodeId(rootId, "toast", item.id, index);
 }
 
 function uniqueItems(items: readonly ToastQueueItem[]): readonly ToastQueueItem[] {

@@ -7,7 +7,7 @@ import {
   type UISemantics,
 } from "@sytui/jsx";
 import { mergeLayout, withRelationships, withRole } from "../component-helpers.ts";
-import { cleanProps } from "../component-utils.ts";
+import { cleanProps, scopedNodeId, scopedView } from "../component-utils.ts";
 import { Text } from "../controls.ts";
 import { boundedColumns, NARROW_COLUMNS } from "./shell-policy.ts";
 
@@ -52,7 +52,7 @@ export const Chart: CatalogueComponent<ChartProps> = (props: ChartProps): UIElem
   const rows =
     normalized.length === 0
       ? [Text({ text: emptyLabel, tone: "muted" })]
-      : normalized.map((point) =>
+      : normalized.map((point, index) =>
           chartPoint(point, {
             compact,
             barWidth,
@@ -60,6 +60,7 @@ export const Chart: CatalogueComponent<ChartProps> = (props: ChartProps): UIElem
             valueSuffix,
             showValues,
             ownerId: rest.id,
+            index,
           }),
         );
   const summary =
@@ -78,7 +79,9 @@ export const Chart: CatalogueComponent<ChartProps> = (props: ChartProps): UIElem
         rest.semantics,
         label,
         summary,
-        normalized.map((point) => point.id),
+        normalized
+          .map((point, index) => scopedNodeId(rest.id, "chart-point", point.id, index))
+          .filter((id): id is NonNullable<typeof id> => id !== undefined),
       ),
     }),
   );
@@ -91,6 +94,7 @@ interface ChartPointRenderOptions {
   readonly valueSuffix: string;
   readonly showValues: boolean;
   readonly ownerId: UIKey | undefined;
+  readonly index: number;
 }
 
 function chartPoint(point: ChartPoint, options: ChartPointRenderOptions): UIElement {
@@ -98,9 +102,8 @@ function chartPoint(point: ChartPoint, options: ChartPointRenderOptions): UIElem
   const line = options.compact
     ? `${point.label}${options.showValues ? `: ${value}` : ""}`
     : `${truncate(point.label, 16).padEnd(16, " ")} ${bar(point.value, options.scale, options.barWidth)}${options.showValues ? ` ${value}` : ""}`;
-  return NativeView(
+  return scopedView(
     cleanProps({
-      id: point.id,
       label: point.label,
       children: Text({ text: line }),
       style: { layout: { direction: "row", overflow: "clip" } },
@@ -117,6 +120,10 @@ function chartPoint(point: ChartPoint, options: ChartPointRenderOptions): UIElem
         point.label,
       ),
     }),
+    options.ownerId,
+    "chart-point",
+    point.id,
+    options.index,
   );
 }
 

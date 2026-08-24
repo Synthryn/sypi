@@ -68,10 +68,11 @@ describe("@sytui/ui which-key", () => {
 
   it("keeps repeated command routes as distinct rows", () => {
     const inspection = duplicateInspection();
-    const view = WhichKey({ inspection });
+    const view = WhichKey({ id: "shortcuts", inspection });
 
     expect(view.children).toHaveLength(2);
-    expect(property(view.children[0], "id")).not.toBe(property(view.children[1], "id"));
+    expect(property(view.children[0], "id")).toBe("shortcuts:which-key-row:0:palette.open");
+    expect(property(view.children[1], "id")).toBe("shortcuts:which-key-row:1:palette.open");
     expect(bindings(view.children[0])).toEqual(
       expect.arrayContaining([expect.objectContaining({ actionId: "palette.open" })]),
     );

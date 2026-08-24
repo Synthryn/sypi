@@ -864,13 +864,11 @@ describe("SyTUI content surfaces", () => {
     expect(updated.ok).toBe(true);
     const second = Transcript({ controller, maxMaterialized: 2 });
 
-    expect(first.children.map((child) => child.key)).toEqual([
-      "transcript-entry:string:one",
-      "transcript-entry:string:two",
-    ]);
-    expect(second.children.map((child) => child.key)).toEqual(
-      first.children.map((child) => child.key),
-    );
+    const firstKeys = first.children.map((child) => child.key);
+    expect(firstKeys).toHaveLength(2);
+    expect(firstKeys.every((key) => key.startsWith("sytui:transcript-entry:"))).toBe(true);
+    expect(new Set(firstKeys).size).toBe(firstKeys.length);
+    expect(second.children.map((child) => child.key)).toEqual(firstKeys);
     expect(textOf(second)).toContain("two revised");
   });
 

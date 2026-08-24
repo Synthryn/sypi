@@ -269,7 +269,11 @@ function treeIndexForAction(
   );
   if (index >= 0) return index;
   const nodeIndex = snapshot.visibleItems.findIndex(
-    (item) => canonicalIdentifier(item.id) === nodeId,
+    (item) =>
+      canonicalIdentifier(item.id) === nodeId ||
+      canonicalIdentifier(`${item.id}:tree-toggle`) === candidate ||
+      canonicalIdentifier(`${item.id}:tree-expand`) === candidate ||
+      canonicalIdentifier(`${item.id}:tree-collapse`) === candidate,
   );
   return nodeIndex < 0 ? undefined : nodeIndex;
 }

@@ -1,6 +1,5 @@
 import type { CatalogueComponent } from "./component-types.ts";
 import {
-  jsx,
   View as NativeView,
   type UICommonProps,
   type UIElement,
@@ -8,7 +7,7 @@ import {
   type UISemantics,
 } from "@sytui/jsx";
 import { fraction, mergeLayout } from "./component-helpers.ts";
-import { cleanProps } from "./component-utils.ts";
+import { cleanProps, scopedView } from "./component-utils.ts";
 import { Text, type TextProps } from "./controls.ts";
 import { EmptyState, FailureState, LoadingState } from "./states.ts";
 import { boundedColumns, responsiveMode } from "./catalogue/shell-policy.ts";
@@ -111,7 +110,7 @@ export const LogViewer: CatalogueComponent<LogViewerProps> = (props: LogViewerPr
           ? EmptyState({ message: empty })
           : undefined;
   const mode = responsiveMode(boundedColumns(columns));
-  const rowChildren = window.map((line) => logRow(line, mode));
+  const rowChildren = window.map((line, index) => logRow(line, mode, rest.id, index));
   const receipt = overflowed ? truncationReceipt(bounded.omitted) : undefined;
   const content =
     stateChild === undefined
@@ -172,17 +171,20 @@ interface LogSearchSpec {
   readonly truncated: boolean;
 }
 
-function logRow(line: PhysicalLogLine, mode: "wide" | "narrow"): UIElement {
+function logRow(
+  line: PhysicalLogLine,
+  mode: "wide" | "narrow",
+  ownerId: UICommonProps["id"],
+  index: number,
+): UIElement {
   const text = mode === "wide" ? formatWideLine(line) : line.text;
   const label = boundedText(line.text, MAX_LOG_VIEWER_SEMANTIC_PREVIEW_LENGTH, "log entry");
   const textProps: TextProps = {
     text,
     tone: levelTone(line.level),
   };
-  return jsx(
-    NativeView,
+  return scopedView(
     {
-      id: line.id,
       children: Text(textProps),
       label,
       style: mergeLayout(undefined, {
@@ -196,13 +198,11 @@ function logRow(line: PhysicalLogLine, mode: "wide" | "narrow"): UIElement {
         value: boundedText(line.text, MAX_LOG_VIEWER_SEMANTIC_PREVIEW_LENGTH, "log entry"),
       },
     },
-    boundedKey(line.id),
+    ownerId,
+    "log-entry",
+    line.id,
+    index,
   );
-}
-
-function boundedKey(value: UIKey): string {
-  const source = `${typeof value}:${String(value)}`;
-  return source.length <= 128 ? `log-entry:${source}` : `log-entry:${source.slice(0, 128)}`;
 }
 
 function truncationReceipt(omitted: number): UIElement {

@@ -1,4 +1,11 @@
-import type { UIActionBinding, UIKey, UILayoutStyle, UIPointerRoute } from "@sytui/jsx";
+import {
+  createElement,
+  type UIActionBinding,
+  type UIElement,
+  type UIKey,
+  type UILayoutStyle,
+  type UIPointerRoute,
+} from "@sytui/jsx";
 import { createActionBinding } from "./actions.ts";
 import { fraction } from "./component-helpers.ts";
 
@@ -31,6 +38,46 @@ export function activeTabIndex(
 
 export function sameKey(left: UIKey, right: UIKey): boolean {
   return String(left) === String(right);
+}
+
+/**
+ * Build an application-owned node ID without promoting an item key to the
+ * scene-global namespace. Components with an explicit root ID get readable,
+ * stable descendants; unlabelled roots use renderer path/key identity.
+ */
+export function scopedNodeId(
+  ownerId: UIKey | undefined,
+  collection: string,
+  itemId: UIKey,
+  index: number,
+): UIKey | undefined {
+  if (ownerId === undefined) return undefined;
+  const prefix = `${String(ownerId)}:${collection}:`;
+  const source = `${prefix}${String(index)}:${String(itemId)}`;
+  if (source.length <= 128) return source;
+  return `${prefix}${String(index)}:${stableIdentity(source)}`;
+}
+
+/** Stable keys let the JSX projector derive a path-scoped ID for unlabelled roots. */
+export function scopedNodeKey(collection: string, itemId: UIKey, index: number): string {
+  return `sytui:${collection}:${String(index)}:${stableIdentity(String(itemId))}`;
+}
+
+/** Create a collection child with an owner-scoped ID or a path-scoped key. */
+export function scopedView(
+  props: Readonly<object>,
+  ownerId: UIKey | undefined,
+  collection: string,
+  itemId: UIKey,
+  index: number,
+): UIElement {
+  const id = scopedNodeId(ownerId, collection, itemId, index);
+  return createElement(
+    "view",
+    id === undefined ? props : { ...props, id },
+    undefined,
+    id === undefined ? scopedNodeKey(collection, itemId, index) : null,
+  );
 }
 
 export function cellLayout(columnCount: number): UILayoutStyle {
@@ -162,6 +209,15 @@ function pointerRouteKey(route: UIPointerRoute): string {
   const button =
     route.button === undefined ? "default" : route.button === null ? "any" : route.button;
   return `${route.gesture}:${button}`;
+}
+
+function stableIdentity(value: string): string {
+  let hash = 2_166_136_261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16_777_619) >>> 0;
+  }
+  return hash.toString(36);
 }
 
 export function dismissBindings(commandId: string, title: string): readonly UIActionBinding[] {

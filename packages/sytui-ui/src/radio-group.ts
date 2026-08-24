@@ -15,7 +15,7 @@ import {
   withRelationships,
   withRole,
 } from "./component-helpers.ts";
-import { actionBindings, activeTabIndex, cleanProps } from "./component-utils.ts";
+import { actionBindings, activeTabIndex, cleanProps, scopedNodeId } from "./component-utils.ts";
 import { boundedColumns, responsiveMode } from "./catalogue/shell-policy.ts";
 import { Radio, Text } from "./controls.ts";
 import type { CatalogueComponent } from "./component-types.ts";
@@ -97,10 +97,13 @@ export const RadioGroup: CatalogueComponent<RadioGroupProps> = (
     orientation: model.orientation,
     selectCommandId,
     groupId: rest.id,
+    ownerId: rest.id,
   });
   const content = groupContent(itemChildren, emptyLabel, error, children);
   const semanticDescription = groupDescription(rest.semantics?.description, loading, error);
-  const relationships = model.items.map((item) => item.id);
+  const relationships = model.items
+    .map((item, index) => scopedNodeId(rest.id, "radio", item.id, index))
+    .filter((id): id is NonNullable<typeof id> => id !== undefined);
 
   return NativeView(
     cleanProps({
@@ -178,13 +181,14 @@ function renderRadioItems(options: {
   readonly orientation: "horizontal" | "vertical";
   readonly selectCommandId: string;
   readonly groupId: UIKey | undefined;
+  readonly ownerId: UIKey | undefined;
 }): UIElement[] {
   return options.items.map((item, index) => {
     const itemDisabled = options.disabled || item.disabled === true;
     const itemLabel = boundedText(item.label, MAX_RADIO_GROUP_LABEL_LENGTH, "option");
     const itemDescription = boundedOptional(item.description, MAX_RADIO_GROUP_DESCRIPTION_LENGTH);
     return Radio({
-      id: item.id,
+      id: scopedNodeId(options.ownerId, "radio", item.id, index),
       label: itemLabel,
       value: boundedOptional(item.value, MAX_RADIO_GROUP_LABEL_LENGTH),
       selected: options.activeIndex === index,

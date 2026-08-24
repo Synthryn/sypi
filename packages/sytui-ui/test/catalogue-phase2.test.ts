@@ -43,6 +43,7 @@ describe("SyTUI phase-two catalogue primitives", () => {
     ).toMatchObject({ semantics: { role: "button", state: { selected: true } } });
 
     const accordion = Accordion({
+      id: "sections",
       label: "sections",
       expandedIds: ["details"],
       items: [
@@ -57,12 +58,15 @@ describe("SyTUI phase-two catalogue primitives", () => {
         role: "button",
         name: "Details",
         state: { expanded: true },
-        relationships: ["details:panel"],
+        relationships: ["sections:accordion-header:1:details:accordion-panel:1:details"],
       },
     });
     expect(details?.children[1]?.props).toMatchObject({
-      id: "details:panel",
-      semantics: { role: "region", relationships: ["details:header"] },
+      id: "sections:accordion-header:1:details:accordion-panel:1:details",
+      semantics: {
+        role: "region",
+        relationships: ["sections:accordion-header:1:details"],
+      },
     });
 
     const tooltip = Tooltip({

@@ -281,6 +281,7 @@ describe("@sytui/ui bounded composite windows", () => {
 
   it.each(VIEWPORTS)("reveals a stacked active table record at %i columns", (columns) => {
     const table = Table({
+      id: "releases-table",
       label: "releases",
       viewportColumns: columns,
       columns: ["name", "state", "owner", "age", "action"].map((id) => ({
@@ -301,7 +302,7 @@ describe("@sytui/ui bounded composite windows", () => {
     assertActivePlacement(rendered, "row");
 
     const grid = rendered.scene.nodes.find((node) => node.semantics?.role === "grid");
-    expect(grid?.semantics?.relationships).toHaveLength(WINDOW_SIZE);
+    expect(grid?.semantics?.relationships).toHaveLength(WINDOW_SIZE + 1);
   });
 
   it.each(VIEWPORTS)("keeps an active tree item materialized at %i columns", (columns) => {
@@ -371,7 +372,12 @@ describe("@sytui/ui bounded composite windows", () => {
       label: `Item ${String(index)}`,
     }));
     const rendered = renderAt(
-      List({ items, selectedId: "item-65536", maxVisibleItems: WINDOW_SIZE }),
+      List({
+        id: "high-offset-list",
+        items,
+        selectedId: "item-65536",
+        maxVisibleItems: WINDOW_SIZE,
+      }),
       columns,
     );
     const active = requiredActiveNode(rendered, "listitem");
@@ -466,7 +472,12 @@ describe("@sytui/ui bounded composite windows", () => {
       label: `Node ${String(index)}`,
     }));
     const rendered = renderAt(
-      Tree({ items, selectedId: "node-65536", maxVisibleItems: WINDOW_SIZE }),
+      Tree({
+        id: "high-offset-tree",
+        items,
+        selectedId: "node-65536",
+        maxVisibleItems: WINDOW_SIZE,
+      }),
       columns,
     );
     const active = requiredActiveNode(rendered, "treeitem");

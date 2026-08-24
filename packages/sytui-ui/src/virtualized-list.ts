@@ -35,7 +35,7 @@ import {
   withRole,
   withRelationships,
 } from "./component-helpers.ts";
-import { cleanProps } from "./component-utils.ts";
+import { cleanProps, scopedNodeId, scopedView } from "./component-utils.ts";
 import { EmptyState, FailureState } from "./states.ts";
 
 /** Fixed style lengths stay within the shared style validator's cell bound. */
@@ -273,9 +273,8 @@ function renderWindow<Item>(
     (row) => row.index >= geometry.renderStart && row.index < geometry.renderEnd,
   );
   const rows = sourceRows.map((row) =>
-    NativeView(
+    scopedView(
       cleanProps({
-        id: row.key,
         label: `row ${row.key}`,
         children: options.renderItem(row.item, { row, window }),
         style: mergeInteraction(
@@ -292,6 +291,10 @@ function renderWindow<Item>(
         ),
         semantics: withRole({ value: String(row.index) }, "listitem", `row ${row.key}`),
       }),
+      options.id,
+      "virtual-row",
+      row.key,
+      row.index,
     ),
   );
   const before = geometry.usesGlobalOrigin ? spacerChunks(geometry.beforeHeight) : [];
@@ -317,7 +320,8 @@ function renderWindow<Item>(
   const visibleValue = `${window.visibleStart + 1}-${window.visibleEnd} of ${window.totalCount}`;
   const visibleRowIds = sourceRows
     .filter((row) => row.index >= window.visibleStart && row.index < window.visibleEnd)
-    .map((row) => row.key);
+    .map((row) => scopedNodeId(options.id, "virtual-row", row.key, row.index))
+    .filter((id): id is NonNullable<typeof id> => id !== undefined);
   return NativeView(
     cleanProps({
       ...commonSurfaceProps(options),

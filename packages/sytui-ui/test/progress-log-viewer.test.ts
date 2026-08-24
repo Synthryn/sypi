@@ -90,7 +90,7 @@ describe("SyTUI progress and log content surfaces", () => {
       maxMaterialized: 4,
     });
 
-    expect(first.children[0]?.key).toBe("log-entry:string:tail:0");
+    expect(first.children[0]?.key).toMatch(/^sytui:log-entry:0:/u);
     expect(second.children[0]?.key).toBe(first.children[0]?.key);
     expect(textOf(second)).toContain("ready");
   });

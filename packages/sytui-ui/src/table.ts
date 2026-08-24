@@ -20,6 +20,8 @@ import {
   cellLayout,
   cleanProps,
   sameKey,
+  scopedNodeId,
+  scopedView,
   selectionNavigationBindings,
   tableCell,
 } from "./component-utils.ts";
@@ -98,6 +100,7 @@ export const Table: CatalogueComponent<TableProps> = (props: TableProps): UIElem
     selection,
     surfaceDisabled,
     viewportWidth,
+    ownerId: rest.id,
   });
   const selectedRowLabel = selectedTableRowLabel(uniqueRows, selection, selectedId);
   const scrollOffset = tableActiveScrollOffset(
@@ -129,7 +132,14 @@ export const Table: CatalogueComponent<TableProps> = (props: TableProps): UIElem
       semantics: withRole(
         withRelationships(
           { ...rest.semantics, value: rest.semantics?.value ?? selectedRowLabel ?? emptyLabel },
-          [...(headerId === undefined ? [] : [headerId]), ...visibleRows.map((row) => row.id)],
+          [
+            ...(headerId === undefined ? [] : [headerId]),
+            ...visibleRows
+              .map((row, offset) =>
+                scopedNodeId(rest.id, "table-row", row.id, range.start + offset),
+              )
+              .filter((id): id is NonNullable<typeof id> => id !== undefined),
+          ],
         ),
         "grid",
         label,
@@ -167,6 +177,7 @@ interface TableRowsOptions {
   readonly selection: ReturnType<typeof matchingSelectionSnapshot>;
   readonly surfaceDisabled: boolean;
   readonly viewportWidth: number;
+  readonly ownerId: UIKey | undefined;
 }
 
 function tableRows(options: TableRowsOptions): readonly UIElement[] {
@@ -185,6 +196,7 @@ function tableRows(options: TableRowsOptions): readonly UIElement[] {
     selection,
     surfaceDisabled,
     viewportWidth,
+    ownerId,
   } = options;
   return rows.slice(range.start, range.end).map((row, offset) => {
     const index = range.start + offset;
@@ -193,7 +205,8 @@ function tableRows(options: TableRowsOptions): readonly UIElement[] {
       !disabled &&
       (selection?.selectedIndices.includes(index) ??
         (selectedId === undefined ? row.selected === true : sameKey(row.id, selectedId)));
-    const rowCellIds = columns.map((_, columnIndex) => cellId(row.id, columnIndex));
+    const rowCellIds = columns.map((_, columnIndex) => cellId(ownerId, row.id, index, columnIndex));
+    const rowNodeId = scopedNodeId(ownerId, "table-row", row.id, index);
     const rowCells = columns.map((column, columnIndex) =>
       tableRowCell(
         row,
@@ -204,11 +217,11 @@ function tableRows(options: TableRowsOptions): readonly UIElement[] {
         viewportWidth,
         selected,
         rowCellIds,
+        rowNodeId,
       ),
     );
-    return NativeView(
+    return scopedView(
       cleanProps({
-        id: row.id,
         label: `row ${String(row.id)}`,
         children: rowCells,
         style: mergeInteraction(
@@ -223,7 +236,10 @@ function tableRows(options: TableRowsOptions): readonly UIElement[] {
           },
         ),
         semantics: withRole(
-          withRelationships(withSelection({}, selected, disabled), rowCellIds),
+          withRelationships(
+            withSelection({}, selected, disabled),
+            rowCellIds.filter((id): id is NonNullable<typeof id> => id !== undefined),
+          ),
           "row",
           `row ${String(row.id)}`,
         ),
@@ -241,6 +257,10 @@ function tableRows(options: TableRowsOptions): readonly UIElement[] {
             : []),
         ],
       }),
+      ownerId,
+      "table-row",
+      row.id,
+      index,
     );
   });
 }
@@ -325,8 +345,13 @@ function tableHeader(
   );
 }
 
-function cellId(rowId: TableProps["rows"][number]["id"], columnIndex: number): string {
-  return String(suffixedId(rowId, `cell-${String(columnIndex)}`));
+function cellId(
+  ownerId: UIKey | undefined,
+  rowId: TableProps["rows"][number]["id"],
+  rowIndex: number,
+  columnIndex: number,
+): UIKey | undefined {
+  return scopedNodeId(ownerId, "table-cell", `${String(rowId)}:${String(columnIndex)}`, rowIndex);
 }
 
 function tableRowCell(
@@ -337,25 +362,36 @@ function tableRowCell(
   compact: boolean,
   compactWidth: number,
   selected: boolean,
-  ids: readonly string[],
+  ids: readonly (UIKey | undefined)[],
+  rowNodeId: UIKey | undefined,
 ): UIElement {
   const text = compact
     ? `${column.label}: ${tableCell(row.cells[columnIndex])}`
     : tableCell(row.cells[columnIndex]);
   const style = cellLayout(compact ? 1 : columnCount);
   const id = ids[columnIndex];
-  if (id === undefined) throw new Error("table cell identity is missing");
   if (selected && columnIndex === 0) {
     return compact
-      ? responsiveSelectionCell(text, column.label, style, compactWidth, id, [row.id])
-      : selectionCell(text, column.label, style, id, [row.id]);
+      ? responsiveSelectionCell(
+          text,
+          column.label,
+          style,
+          compactWidth,
+          id,
+          rowNodeId === undefined ? [] : [rowNodeId],
+        )
+      : selectionCell(text, column.label, style, id, rowNodeId === undefined ? [] : [rowNodeId]);
   }
   return Text({
-    id,
+    ...(id === undefined ? {} : { id }),
     text,
     label: column.label,
     style: mergeLayout(undefined, { ...style, height: cells(1) }),
-    semantics: withRole(withRelationships(undefined, [row.id]), "cell", column.label),
+    semantics: withRole(
+      withRelationships(undefined, rowNodeId === undefined ? [] : [rowNodeId]),
+      "cell",
+      column.label,
+    ),
   });
 }
 
@@ -364,12 +400,12 @@ function responsiveSelectionCell(
   label: string,
   style: ReturnType<typeof cellLayout>,
   compactWidth: number,
-  id: UIKey,
+  id: UIKey | undefined,
   relationships: readonly UIKey[],
 ): UIElement {
   return NativeView(
     cleanProps({
-      id,
+      ...(id === undefined ? {} : { id }),
       children: [
         selectionMarker(),
         Text({
@@ -382,7 +418,11 @@ function responsiveSelectionCell(
         }),
       ],
       style: mergeLayout(undefined, { ...style, direction: "row", height: cells(1) }),
-      semantics: withRole(withRelationships(undefined, relationships), "cell", label),
+      semantics: withRole(
+        withRelationships(undefined, id === undefined ? [] : relationships),
+        "cell",
+        label,
+      ),
     }),
   );
 }

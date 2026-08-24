@@ -168,7 +168,7 @@ describe("@sytui/ui component catalogue", () => {
       semantics: { role: "list", name: "command palette results" },
     });
     expect(semanticRelationships(childAt(content, 1))).toEqual(
-      expect.arrayContaining(["palette:query", "build"]),
+      expect.arrayContaining(["palette:query", "palette:results:list-item:0:build"]),
     );
     const result = childAt(childAt(content, 1), 0);
     expect(result.props).toMatchObject({ semantics: { role: "listitem", name: "Build" } });
@@ -298,6 +298,7 @@ describe("@sytui/ui component catalogue", () => {
 
   it("keeps chart values accessible and switches to a linear summary at twenty columns", () => {
     const chart = Chart({
+      id: "usage-chart",
       columns: 20,
       points: [
         { id: "one", label: "one", value: 3 },
@@ -310,7 +311,7 @@ describe("@sytui/ui component catalogue", () => {
       semantics: {
         role: "chart",
         value: "one: 3%, two: 7%",
-        relationships: ["one", "two"],
+        relationships: ["usage-chart:chart-point:0:one", "usage-chart:chart-point:1:two"],
       },
     });
     expect(chart.children[0]?.children[0]?.props).toMatchObject({ text: "one: 3%" });

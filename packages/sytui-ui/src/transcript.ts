@@ -1,6 +1,5 @@
 import type { CatalogueComponent } from "./component-types.ts";
 import {
-  jsx,
   View as NativeView,
   type UICommonProps,
   type UIElement,
@@ -18,7 +17,7 @@ import {
   type TranscriptRole,
 } from "@sytui/controllers";
 import { fraction, mergeLayout } from "./component-helpers.ts";
-import { cleanProps } from "./component-utils.ts";
+import { cleanProps, scopedView } from "./component-utils.ts";
 import { Text } from "./controls.ts";
 import { FailureState, LoadingState, EmptyState } from "./states.ts";
 import { CodeBlock, Markdown } from "./markdown.ts";
@@ -93,7 +92,7 @@ export const Transcript: CatalogueComponent<TranscriptProps> = (
     loadingLabel,
     errorLabel,
   );
-  const content = transcriptContent(stateChild, receipt, window.entries);
+  const content = transcriptContent(stateChild, receipt, window.entries, rest.id);
   const logicalCount = sourceEntries.length;
   const value = `${String(logicalCount)} ${logicalCount === 1 ? "entry" : "entries"}`;
   return NativeView(
@@ -111,17 +110,19 @@ export const Transcript: CatalogueComponent<TranscriptProps> = (
   );
 };
 
-function transcriptEntry(entry: TranscriptEntry): UIElement {
+function transcriptEntry(
+  entry: TranscriptEntry,
+  ownerId: UICommonProps["id"],
+  index: number,
+): UIElement {
   const label = boundedPreview(entry.label ?? entry.role ?? "message");
   const body = entryContent(entry);
   const header =
     entry.role === undefined || entry.label !== undefined
       ? undefined
       : Text({ text: entry.role, tone: "muted" });
-  return jsx(
-    NativeView,
+  return scopedView(
     {
-      id: entry.id,
       children: header === undefined ? body : [header, body],
       label,
       style: entryStyle(),
@@ -131,12 +132,11 @@ function transcriptEntry(entry: TranscriptEntry): UIElement {
         value: boundedPreview(entry.content),
       },
     },
-    transcriptEntryKey(entry.id),
+    ownerId,
+    "transcript-entry",
+    entry.id,
+    index,
   );
-}
-
-function transcriptEntryKey(id: TranscriptKey): string {
-  return `transcript-entry:${typeof id}:${String(id)}`;
 }
 
 function entryContent(entry: TranscriptEntry): UIElement {
@@ -248,9 +248,10 @@ function transcriptContent(
   state: UIElement | undefined,
   receipt: UIElement | undefined,
   entries: readonly TranscriptEntry[],
+  ownerId: UICommonProps["id"],
 ): readonly UIElement[] {
   if (state !== undefined) return [state];
-  const entryChildren = entries.map((entry) => transcriptEntry(entry));
+  const entryChildren = entries.map((entry, index) => transcriptEntry(entry, ownerId, index));
   return receipt === undefined ? entryChildren : [receipt, ...entryChildren];
 }
 

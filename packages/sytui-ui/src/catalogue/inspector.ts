@@ -8,7 +8,7 @@ import {
   type UISemantics,
 } from "@sytui/jsx";
 import { cells, fraction, mergeLayout } from "../component-helpers.ts";
-import { cleanProps } from "../component-utils.ts";
+import { cleanProps, scopedNodeId, scopedView } from "../component-utils.ts";
 import { Text } from "../controls.ts";
 import { boundedColumns, responsiveMode } from "./shell-policy.ts";
 
@@ -95,14 +95,16 @@ export const Inspector: CatalogueComponent<InspectorProps> = (props: InspectorPr
     limits,
     sensitiveValuePolicy,
     redactedLabel: boundText(redactedLabel, MAX_VALUE_LENGTH),
+    ownerId: rest.id,
   };
-  const renderedItems = renderItems(items, renderOptions, budget);
+  const renderedItems = renderItems(items, renderOptions, budget, rest.id);
   const renderedSections = renderSections(
     sections,
     renderOptions,
     budget,
     0,
     new Set<InspectorSection>(),
+    rest.id,
   );
   const content = [...renderedItems, ...renderedSections];
   if (content.length === 0) content.push(Text({ text: safeEmptyLabel, tone: "muted" }));
@@ -135,12 +137,14 @@ interface RenderOptions {
   readonly limits: RenderLimits;
   readonly sensitiveValuePolicy: InspectorSensitiveValuePolicy;
   readonly redactedLabel: string;
+  readonly ownerId: UIKey | undefined;
 }
 
 function renderItems(
   items: readonly InspectorItem[],
   options: RenderOptions,
   budget: RenderBudget,
+  ownerId: UIKey | undefined,
 ): UIElement[] {
   const remaining = options.limits.items - budget.items;
   if (remaining <= 0) return [];
@@ -156,9 +160,9 @@ function renderItems(
     else ordinary.push(item);
   }
   const rendered: UIElement[] = [];
-  for (const item of [...essential, ...ordinary]) {
+  for (const [index, item] of [...essential, ...ordinary].entries()) {
     if (budget.items >= options.limits.items) break;
-    rendered.push(renderItem(item, options, 0));
+    rendered.push(renderItem(item, options, 0, ownerId, index));
     budget.items += 1;
   }
   return rendered;
@@ -170,6 +174,7 @@ function renderSections(
   budget: RenderBudget,
   depth: number,
   ancestors: ReadonlySet<InspectorSection>,
+  ownerId: UIKey | undefined,
 ): UIElement[] {
   if (depth >= options.limits.depth) return [];
   const rendered: UIElement[] = [];
@@ -181,7 +186,7 @@ function renderSections(
     const section = sections[index];
     if (ancestors.has(section)) continue;
     budget.sections += 1;
-    rendered.push(renderSection(section, options, budget, depth, ancestors));
+    rendered.push(renderSection(section, options, budget, depth, ancestors, ownerId, index));
   }
   return rendered;
 }
@@ -192,8 +197,11 @@ function renderSection(
   budget: RenderBudget,
   depth: number,
   ancestors: ReadonlySet<InspectorSection>,
+  ownerId: UIKey | undefined,
+  index: number,
 ): UIElement {
   const sectionLabel = boundText(section.label, MAX_LABEL_LENGTH);
+  const sectionId = scopedNodeId(ownerId, "inspector-section", section.id, index);
   const sectionChildren: UIElement[] = [
     Text({ text: sectionLabel, tone: "accent" }),
     ...(section.description === undefined
@@ -201,16 +209,22 @@ function renderSection(
       : [Text({ text: boundText(section.description, MAX_DESCRIPTION_LENGTH), tone: "muted" })]),
   ];
   if (section.expanded !== false) {
-    sectionChildren.push(...renderItems(section.items ?? [], options, budget));
+    sectionChildren.push(...renderItems(section.items ?? [], options, budget, sectionId));
     const nextAncestors = new Set<InspectorSection>(ancestors);
     nextAncestors.add(section);
     sectionChildren.push(
-      ...renderSections(section.sections ?? [], options, budget, depth + 1, nextAncestors),
+      ...renderSections(
+        section.sections ?? [],
+        options,
+        budget,
+        depth + 1,
+        nextAncestors,
+        sectionId,
+      ),
     );
   }
-  return NativeView(
+  return scopedView(
     cleanProps({
-      id: section.id,
       label: sectionLabel,
       children: sectionChildren,
       style: mergeLayout(undefined, { direction: "column", overflow: "clip" }),
@@ -224,10 +238,20 @@ function renderSection(
           section.expanded === false ? "collapsed" : `${String(sectionChildren.length)} entries`,
       },
     }),
+    ownerId,
+    "inspector-section",
+    section.id,
+    index,
   );
 }
 
-function renderItem(item: InspectorItem, options: RenderOptions, depth: number): UIElement {
+function renderItem(
+  item: InspectorItem,
+  options: RenderOptions,
+  depth: number,
+  ownerId: UIKey | undefined,
+  index: number,
+): UIElement {
   const label = boundText(item.label, MAX_LABEL_LENGTH);
   const value = displayValue(item, options);
   const description =
@@ -257,9 +281,8 @@ function renderItem(item: InspectorItem, options: RenderOptions, depth: number):
       : [labelText, valueText];
   const descriptionText =
     description === undefined ? undefined : Text({ text: description, tone: "muted" });
-  return NativeView(
+  return scopedView(
     cleanProps({
-      id: item.id,
       label,
       children: [
         NativeView(
@@ -276,6 +299,10 @@ function renderItem(item: InspectorItem, options: RenderOptions, depth: number):
       style: mergeLayout(undefined, { direction: "column", overflow: "clip" }),
       semantics: itemSemantics(item, label, value, description),
     }),
+    ownerId,
+    "inspector-item",
+    item.id,
+    index,
   );
 }
 

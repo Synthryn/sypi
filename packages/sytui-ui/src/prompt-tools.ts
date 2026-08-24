@@ -23,7 +23,7 @@ import {
   withRole,
   withValue,
 } from "./component-helpers.ts";
-import { actionBindings, cleanProps } from "./component-utils.ts";
+import { actionBindings, cleanProps, scopedView } from "./component-utils.ts";
 import { Text } from "./controls.ts";
 import type { CatalogueComponent } from "./component-types.ts";
 
@@ -121,6 +121,7 @@ export const PromptCompletion: CatalogueComponent<PromptCompletionProps> = (
     error,
     items: visibleItems,
     loading,
+    ownerId: props.id,
     selectCommandId,
   });
   const content = children === undefined ? body : [...body, children];
@@ -204,6 +205,8 @@ export const PromptHistory: CatalogueComponent<PromptHistoryProps> = (
             active: index === activeIndex,
             columns: safeColumns,
             entry,
+            index,
+            ownerId: props.id,
             selectCommandId,
             acceptCommandId,
           }),
@@ -261,7 +264,9 @@ interface CompletionItemOptions {
   readonly active: boolean;
   readonly columns: number;
   readonly id: string;
+  readonly index: number;
   readonly item: PromptCompletionItem;
+  readonly ownerId: UIKey | undefined;
   readonly selectCommandId: string;
   readonly acceptCommandId: string;
 }
@@ -281,9 +286,8 @@ function completionItem(options: CompletionItemOptions): UIElement {
     options.active,
     "completion",
   );
-  return NativeView(
+  return scopedView(
     cleanProps({
-      id: options.id,
       children: Text({ text, label }),
       className: options.active ? "selected:bg-selection" : undefined,
       style: mergeInteraction(
@@ -300,6 +304,10 @@ function completionItem(options: CompletionItemOptions): UIElement {
       ),
       bindings,
     }),
+    options.ownerId,
+    "prompt-completion",
+    options.item.id,
+    options.index,
   );
 }
 
@@ -307,6 +315,8 @@ interface HistoryItemOptions {
   readonly active: boolean;
   readonly columns: number;
   readonly entry: PromptHistoryEntry;
+  readonly index: number;
+  readonly ownerId: UIKey | undefined;
   readonly selectCommandId: string;
   readonly acceptCommandId: string;
 }
@@ -323,9 +333,8 @@ function historyItem(options: HistoryItemOptions): UIElement {
     options.active,
     "history",
   );
-  return NativeView(
+  return scopedView(
     cleanProps({
-      id: options.entry.id,
       children: Text({ text, label }),
       className: options.active ? "selected:bg-selection" : undefined,
       style: mergeInteraction(
@@ -339,6 +348,10 @@ function historyItem(options: HistoryItemOptions): UIElement {
       ),
       bindings,
     }),
+    options.ownerId,
+    "prompt-history",
+    options.entry.id,
+    options.index,
   );
 }
 
@@ -421,6 +434,7 @@ interface CompletionBodyOptions {
   readonly error: string | undefined;
   readonly items: readonly PromptCompletionItem[];
   readonly loading: boolean;
+  readonly ownerId: UIKey | undefined;
   readonly selectCommandId: string;
 }
 
@@ -437,7 +451,9 @@ function completionBody(options: CompletionBodyOptions): readonly UIElement[] {
       active: index === options.activeIndex,
       columns: options.columns,
       id: item.id,
+      index,
       item,
+      ownerId: options.ownerId,
       selectCommandId: options.selectCommandId,
       acceptCommandId: options.acceptCommandId,
     }),

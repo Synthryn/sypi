@@ -22,12 +22,12 @@ export function selectionCell(
   text: string,
   label: string,
   style: UILayoutStyle,
-  id: UIKey,
+  id: UIKey | undefined,
   relationships: readonly UIKey[],
 ): UIElement {
   return NativeView(
     cleanProps({
-      id,
+      ...(id === undefined ? {} : { id }),
       children: [selectionMarker(), Text({ text, label })],
       style: mergeLayout(undefined, { ...style, direction: "row" }),
       semantics: withRole(withRelationships(undefined, relationships), "cell", label),

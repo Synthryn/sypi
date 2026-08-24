@@ -133,9 +133,13 @@ describe("SyTUI Diff surface", () => {
       { id: "two", type: "removed", text: "gone" },
       { id: "three", kind: "added", content: "back" },
     ];
-    const surface = Diff({ lines: rows, columns: 120, showLineNumbers: true });
+    const surface = Diff({ id: "changes", lines: rows, columns: 120, showLineNumbers: true });
 
-    expect(surface.children.map((child) => child.props.id)).toEqual(["one", "two", "three"]);
+    expect(surface.children.map((child) => child.props.id)).toEqual([
+      "changes:diff-row:0:one",
+      "changes:diff-row:1:two",
+      "changes:diff-row:2:three",
+    ]);
     expect(surface.children[1]?.props.semantics).toMatchObject({
       role: "listitem",
       name: "removed line",

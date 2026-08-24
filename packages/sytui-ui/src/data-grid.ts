@@ -23,6 +23,8 @@ import {
   cellLayout,
   cleanProps,
   sameKey,
+  scopedNodeId,
+  scopedView,
   selectionNavigationBindings,
   tableCell,
 } from "./component-utils.ts";
@@ -181,6 +183,7 @@ export const DataGrid: CatalogueComponent<DataGridProps> = (props: DataGridProps
     routedBindings,
     surfaceDisabled,
     viewportWidth,
+    ownerId: rest.id,
   });
   const selectedLabel = selectedDataGridRowLabel(visibleSourceRows, selection, selectedId);
   const activeLabel =
@@ -215,7 +218,9 @@ export const DataGrid: CatalogueComponent<DataGridProps> = (props: DataGridProps
     rowChildren,
     scrollOffset,
     surfaceDisabled,
+    visibleStart: range.start,
     visibleRows,
+    ownerId: rest.id,
   });
 };
 
@@ -231,7 +236,9 @@ interface DataGridSurfaceOptions {
   readonly rowChildren: readonly UIElement[];
   readonly scrollOffset: number;
   readonly surfaceDisabled: boolean;
+  readonly visibleStart: number;
   readonly visibleRows: readonly DataGridRow[];
+  readonly ownerId: UIKey | undefined;
 }
 
 function renderDataGridSurface(options: DataGridSurfaceOptions): UIElement {
@@ -247,7 +254,9 @@ function renderDataGridSurface(options: DataGridSurfaceOptions): UIElement {
     rowChildren,
     scrollOffset,
     surfaceDisabled,
+    visibleStart,
     visibleRows,
+    ownerId,
   } = options;
   return NativeScrollArea(
     cleanProps({
@@ -270,7 +279,11 @@ function renderDataGridSurface(options: DataGridSurfaceOptions): UIElement {
       semantics: withRole(
         withRelationships({ ...rest.semantics, value: rest.semantics?.value ?? gridValue }, [
           ...(headerId === undefined ? [] : [headerId]),
-          ...visibleRows.map((row) => row.id),
+          ...visibleRows
+            .map((row, offset) =>
+              scopedNodeId(ownerId, "data-grid-row", row.id, visibleStart + offset),
+            )
+            .filter((id): id is NonNullable<typeof id> => id !== undefined),
         ]),
         "grid",
         label,
@@ -294,6 +307,7 @@ interface DataGridRowsOptions {
   readonly routedBindings: DataGridProps["bindings"];
   readonly surfaceDisabled: boolean;
   readonly viewportWidth: number;
+  readonly ownerId: UIKey | undefined;
 }
 
 function dataGridRows(options: DataGridRowsOptions): readonly UIElement[] {
@@ -312,6 +326,7 @@ function dataGridRows(options: DataGridRowsOptions): readonly UIElement[] {
     routedBindings,
     surfaceDisabled,
     viewportWidth,
+    ownerId,
   } = options;
   return rows.slice(range.start, range.end).map((row, offset) => {
     const index = range.start + offset;
@@ -321,7 +336,8 @@ function dataGridRows(options: DataGridRowsOptions): readonly UIElement[] {
       (selection?.selectedIndices.includes(index) ??
         (selectedId === undefined ? row.selected === true : sameKey(row.id, selectedId)));
     const rowLabel = row.label ?? `row ${String(row.id)}`;
-    const rowCellIds = columns.map((_, columnIndex) => cellId(row.id, columnIndex));
+    const rowCellIds = columns.map((_, columnIndex) => cellId(ownerId, row.id, index, columnIndex));
+    const rowNodeId = scopedNodeId(ownerId, "data-grid-row", row.id, index);
     const rowCells = columns.map((column, columnIndex) =>
       dataGridRowCell(
         row,
@@ -332,11 +348,11 @@ function dataGridRows(options: DataGridRowsOptions): readonly UIElement[] {
         viewportWidth,
         selected,
         rowCellIds,
+        rowNodeId,
       ),
     );
-    return NativeView(
+    return scopedView(
       cleanProps({
-        id: row.id,
         label: rowLabel,
         children: rowCells,
         style: mergeInteraction(
@@ -353,7 +369,7 @@ function dataGridRows(options: DataGridRowsOptions): readonly UIElement[] {
         semantics: withRole(
           withRelationships(
             withSelection({ value: String(row.id) }, selected, disabled),
-            rowCellIds,
+            rowCellIds.filter((id): id is NonNullable<typeof id> => id !== undefined),
           ),
           "row",
           rowLabel,
@@ -372,6 +388,10 @@ function dataGridRows(options: DataGridRowsOptions): readonly UIElement[] {
             : []),
         ],
       }),
+      ownerId,
+      "data-grid-row",
+      row.id,
+      index,
     );
   });
 }
@@ -540,8 +560,18 @@ function dataGridHeader(
   );
 }
 
-function cellId(rowId: UIKey, columnIndex: number): string {
-  return String(suffixedId(rowId, `cell-${String(columnIndex)}`));
+function cellId(
+  ownerId: UIKey | undefined,
+  rowId: UIKey,
+  rowIndex: number,
+  columnIndex: number,
+): UIKey | undefined {
+  return scopedNodeId(
+    ownerId,
+    "data-grid-cell",
+    `${String(rowId)}:${String(columnIndex)}`,
+    rowIndex,
+  );
 }
 
 function dataGridRowCell(
@@ -552,25 +582,36 @@ function dataGridRowCell(
   compact: boolean,
   compactWidth: number,
   selected: boolean,
-  ids: readonly string[],
+  ids: readonly (UIKey | undefined)[],
+  rowNodeId: UIKey | undefined,
 ): UIElement {
   const text = compact
     ? `${column.label}: ${tableCell(row.cells[columnIndex])}`
     : tableCell(row.cells[columnIndex]);
   const id = ids[columnIndex];
-  if (id === undefined) throw new Error("data grid cell identity is missing");
   const style = cellLayoutForColumn(column, columnCount, compact);
   if (selected && columnIndex === 0) {
     return compact
-      ? responsiveSelectionCell(text, column.label, style, compactWidth, id, [row.id])
-      : selectionCell(text, column.label, style, id, [row.id]);
+      ? responsiveSelectionCell(
+          text,
+          column.label,
+          style,
+          compactWidth,
+          id,
+          rowNodeId === undefined ? [] : [rowNodeId],
+        )
+      : selectionCell(text, column.label, style, id, rowNodeId === undefined ? [] : [rowNodeId]);
   }
   return Text({
-    id,
+    ...(id === undefined ? {} : { id }),
     text,
     label: column.label,
     style: mergeLayout(undefined, { ...style, height: cells(1) }),
-    semantics: withRole(withRelationships(undefined, [row.id]), "cell", column.label),
+    semantics: withRole(
+      withRelationships(undefined, rowNodeId === undefined ? [] : [rowNodeId]),
+      "cell",
+      column.label,
+    ),
   });
 }
 
@@ -589,12 +630,12 @@ function responsiveSelectionCell(
   label: string,
   style: ReturnType<typeof cellLayout>,
   compactWidth: number,
-  id: UIKey,
+  id: UIKey | undefined,
   relationships: readonly UIKey[],
 ): UIElement {
   return NativeView(
     cleanProps({
-      id,
+      ...(id === undefined ? {} : { id }),
       children: [
         selectionMarker(),
         Text({
@@ -607,7 +648,11 @@ function responsiveSelectionCell(
         }),
       ],
       style: mergeLayout(undefined, { ...style, direction: "row", height: cells(1) }),
-      semantics: withRole(withRelationships(undefined, relationships), "cell", label),
+      semantics: withRole(
+        withRelationships(undefined, id === undefined ? [] : relationships),
+        "cell",
+        label,
+      ),
     }),
   );
 }

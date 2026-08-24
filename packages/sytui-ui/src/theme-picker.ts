@@ -3,7 +3,7 @@ import { View as NativeView, type UICommonProps, type UIElement } from "@sytui/j
 
 import { createActionBinding } from "./actions.ts";
 import { mergeInteraction, mergeLayout, withRole, withSelection } from "./component-helpers.ts";
-import { cleanProps, selectionNavigationBindings } from "./component-utils.ts";
+import { cleanProps, scopedView, selectionNavigationBindings } from "./component-utils.ts";
 import { Text } from "./controls.ts";
 import type { CatalogueComponent } from "./component-types.ts";
 import { mergeUIClassName, UI_THEME_CLASS_NAMES } from "./theme.ts";
@@ -147,6 +147,7 @@ export const ThemePicker: CatalogueComponent<ThemePickerProps> = (
       selectCommandId,
       label,
       reducedMotion,
+      rest.id,
     ),
   );
   if (rows.length === 0) rows.push(Text({ text: "no themes", tone: "muted" }));
@@ -190,6 +191,7 @@ function themeOptionRow(
   selectCommandId: string,
   parentLabel: string,
   reducedMotion: boolean,
+  ownerId: UICommonProps["id"],
 ): UIElement {
   const selected = index === selectedIndex;
   const disabled = option.disabled === true;
@@ -208,9 +210,8 @@ function themeOptionRow(
     keyboardRoutes: [{ keys: ["Enter"] }, { keys: [" "] }],
     pointerRoutes: [{ gesture: "activate", button: "primary" }],
   });
-  return NativeView(
+  return scopedView(
     cleanProps({
-      id: option.id,
       children: [Text({ text: fitColumns(text, columns) })],
       className: mergeUIClassName(
         selected ? "selected:bg-selection focus:bg-focus" : "hover:bg-focus",
@@ -241,6 +242,10 @@ function themeOptionRow(
           : []),
       ],
     }),
+    ownerId,
+    "theme-option",
+    option.id,
+    index,
   );
 }
 
