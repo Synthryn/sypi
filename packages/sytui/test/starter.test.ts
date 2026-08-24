@@ -130,12 +130,18 @@ describe("sytui starter", () => {
       expect(source).toContain("starter.navigate");
       expect(source).toContain("starter.add-task");
       expect(source).toContain("starter task name is required");
+      expect(source).toContain("LoadingState");
+      expect(source).toContain("FailureState");
+      expect(source).toContain("queueMicrotask");
+      expect(source).toContain('statusKind: "loading"');
       expect(source).toContain("disposeStarter");
       expect(source).toContain("columns < 48");
-      expect(source).toContain('className="col gap-1 bg-surface"');
-      expect(source).toContain('className="col gap-1 p-1 bg-surface border-border"');
+      expect(source).toContain('className={classes("col", "gap-1", "bg-surface")}');
+      expect(source).toContain(
+        'className={classes("col", "gap-1", "p-1", "bg-surface", "border-border")}',
+      );
       expect(source).toContain('className="focus-within:border-accent"');
-      expect(source).toContain('className="border-border focus:border-accent"');
+      expect(source).toContain('className={classes("border-border", "focus:border-accent")}');
       expect(source).toContain(["from", '"sytui/ui"'].join(" "));
       expect(source).not.toContain("inputBinding");
       expect(source).not.toContain("INPUT_NODE_ID");

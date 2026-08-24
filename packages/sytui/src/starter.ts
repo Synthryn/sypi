@@ -445,11 +445,17 @@ role, then uses the public user-event API to focus it, fill it, and click the
 action; it does not reproduce the facade's attachment registry or require
 scene coordinates.
 
-The sample also demonstrates Tailwind-like \`className\` utilities. For
+The sample also demonstrates Tailwind-like \`className\` utilities. It uses
+the public \`cx\` helper through a small typed \`classes\` wrapper so composed
+utility values remain valid with strict optional-property checking. For
 example, \`col gap-1 p-1 bg-surface border-border\` gives a component a
 terminal layout and theme paint without a CSS runtime. Utilities are bounded
 SyTUI tokens; use \`style.utilities\` when a typed style object is easier to
 compose.
+
+The task action briefly renders a loading state before completing and renders
+an accessible failure state when the task name is empty. Keep those states
+when replacing the sample action with asynchronous application work.
 
 Check the support matrix in the SyTUI checkout before relying on a terminal
 route or publishing this app.
@@ -467,19 +473,31 @@ npm --prefix "$APP_ROOT" exec -- sypi-sytui starter "$APP_ROOT/another-app"
 function starterAppSource(): string {
   const facadePackage = "sytui";
   const uiPackage = `${facadePackage}/ui`;
+  return `${starterAppPrelude(facadePackage, uiPackage)}
+${starterAppLogic()}
+${starterRenderSource()}
+`;
+}
+
+function starterAppPrelude(facadePackage: string, uiPackage: string): string {
   return `/** @jsxImportSource sytui */
 
 import {
   createAppSource,
   createInputRef,
+  cx,
   type SytuiActionHandlers,
+  type SytuiClassNameValue,
+  type SytuiComposedClassName,
   type UIActionContext,
 } from "${facadePackage}";
 import {
   AppShell,
   Button,
   dispatchControllerAction,
+  FailureState,
   Input,
+  LoadingState,
   Panel,
   Stack,
   StatusBar,
@@ -490,7 +508,16 @@ import {
 } from "${uiPackage}";
 import type { RenderContext, SytuiAppSource, UIElement } from "${facadePackage}";
 
-export const HOME_TAB_ID = "home" as const;
+function classes(...values: readonly SytuiClassNameValue[]): SytuiComposedClassName {
+  const composed = cx(...values);
+  if (composed === undefined) throw new Error("starter class composition unexpectedly empty");
+  return composed;
+}
+`;
+}
+
+function starterAppLogic(): string {
+  return `export const HOME_TAB_ID = "home" as const;
 export const NOTES_TAB_ID = "notes" as const;
 const NAVIGATE_COMMAND = "starter.navigate" as const;
 const ADD_TASK_COMMAND = "starter.add-task" as const;
@@ -499,6 +526,7 @@ export type StarterTabId = typeof HOME_TAB_ID | typeof NOTES_TAB_ID;
 
 export interface StarterState {
   readonly activeTab: StarterTabId;
+  readonly statusKind: "failure" | "loading" | "ready" | "success";
   readonly status: string;
   readonly tasks: readonly string[];
 }
@@ -515,6 +543,7 @@ export const tabsController = new TabsController({
 
 const initialState: StarterState = Object.freeze({
   activeTab: HOME_TAB_ID,
+  statusKind: "ready",
   tasks: [],
   status: "ready",
 });
@@ -535,20 +564,44 @@ export const actions: SytuiActionHandlers = {
     source.updateState((current) => ({
       ...current,
       activeTab: active.id as StarterTabId,
+      statusKind: "success",
       status: \`viewing \${active.label}\`,
     }));
   },
   [ADD_TASK_COMMAND]: (context: UIActionContext): void => {
     if (context.commandId !== ADD_TASK_COMMAND) return;
     const task = inputController.snapshot.value.trim();
-    if (task === "") throw new Error("starter task name is required");
-    const cleared = inputController.setValue("");
-    if (!cleared.ok) throw new Error(\`starter input reset failed: \${cleared.error.code}\`);
+    if (task === "") {
+      source.updateState((current) => ({
+        ...current,
+        status: "starter task name is required",
+        statusKind: "failure",
+      }));
+      throw new Error("starter task name is required");
+    }
     source.updateState((current) => ({
       ...current,
-      status: \`added \${task}\`,
-      tasks: Object.freeze([...current.tasks, task].slice(-20)),
+      status: "adding task...",
+      statusKind: "loading",
     }));
+    queueMicrotask(() => {
+      if (disposed) return;
+      const cleared = inputController.setValue("");
+      if (!cleared.ok) {
+        source.updateState((current) => ({
+          ...current,
+          status: \`starter input reset failed: \${cleared.error.code}\`,
+          statusKind: "failure",
+        }));
+        return;
+      }
+      source.updateState((current) => ({
+        ...current,
+        status: \`added \${task}\`,
+        statusKind: "success",
+        tasks: Object.freeze([...current.tasks, task].slice(-20)),
+      }));
+    });
   },
 };
 
@@ -560,8 +613,6 @@ export function disposeStarter(): void {
   inputController.dispose();
   tabsController.dispose();
 }
-
-${starterRenderSource()}
 `;
 }
 
@@ -576,7 +627,7 @@ function starterRenderSource(): string {
       : "This screen is yours to customize.";
   return (
     <AppShell
-      className="col gap-1 bg-surface"
+      className={classes("col", "gap-1", "bg-surface")}
       columns={columns}
       label="starter application"
       navbar={
@@ -588,17 +639,27 @@ function starterRenderSource(): string {
       }
       statusBar={
         <StatusBar
-          className="row gap-1"
+          className={classes("row", "gap-1")}
           items={[
-            { id: "status", label: "status", value: snapshot.status, tone: "success" },
+            {
+              id: "status",
+              label: "status",
+              value: snapshot.status,
+              tone:
+                snapshot.statusKind === "failure"
+                  ? "danger"
+                  : snapshot.statusKind === "loading"
+                    ? "accent"
+                    : "success",
+            },
             { id: "hint", label: "input", value: "type below", tone: "muted" },
           ]}
         />
       }
     >
-      <Stack className="col gap-1" direction="column" gap={1}>
+      <Stack className={classes("col", "gap-1")} direction="column" gap={1}>
         <Tabs
-          className="col gap-1"
+          className={classes("col", "gap-1")}
           label="starter views"
           activeId={snapshot.activeTab}
           items={[
@@ -617,8 +678,28 @@ function starterRenderSource(): string {
           ]}
           controller={tabsController}
         />
-        <Panel className="col gap-1 p-1 bg-surface border-border" label="message">
-          <Stack className="col gap-1" direction="column" gap={1}>
+${starterTaskPanelSource()}
+        <Text
+          text={
+            narrow
+              ? "arrows switch views · enter focuses input"
+              : "left/right switch views · enter focuses input"
+          }
+          tone="muted"
+        />
+      </Stack>
+    </AppShell>
+  );
+}
+`;
+}
+
+function starterTaskPanelSource(): string {
+  return `        <Panel
+          className={classes("col", "gap-1", "p-1", "bg-surface", "border-border")}
+          label="message"
+        >
+          <Stack className={classes("col", "gap-1")} direction="column" gap={1}>
             <Text
               className="fg-accent bold"
               text={narrow ? "task" : "type a task"}
@@ -628,17 +709,24 @@ function starterRenderSource(): string {
               <Input
                 className="focus-within:border-accent"
                 controller={inputController}
+                disabled={snapshot.statusKind === "loading"}
                 label="task name"
                 placeholder="task name"
               />,
             )}
             <Button
-              className="border-border focus:border-accent"
+              className={classes("border-border", "focus:border-accent")}
               commandId={ADD_TASK_COMMAND}
+              disabled={snapshot.statusKind === "loading"}
               label="add task"
             >
               add task
             </Button>
+            {snapshot.statusKind === "loading" ? (
+              <LoadingState label="task status" message={snapshot.status} />
+            ) : snapshot.statusKind === "failure" ? (
+              <FailureState label="task status" message={snapshot.status} />
+            ) : null}
             <Text
               className="fg-text"
               text={
@@ -652,18 +740,6 @@ function starterRenderSource(): string {
             />
           </Stack>
         </Panel>
-        <Text
-          text={
-            narrow
-              ? "arrows switch views · enter focuses input"
-              : "left/right switch views · enter focuses input"
-          }
-          tone="muted"
-        />
-      </Stack>
-    </AppShell>
-  );
-}
 `;
 }
 
@@ -728,6 +804,12 @@ test("starter supports tasks, controlled input, responsive layout, and errors", 
     assert.equal(failed.ok, false);
     if (failed.ok) throw new Error("expected empty task submission to fail");
     assert.equal(failed.error.code, "component-test-interaction-failed");
+    await renderer.user.idle();
+    assert.match(renderer.screen.text, /starter task name is required/u);
+    assert.equal((await renderer.user.keyboard("ArrowLeft")).ok, true);
+    await renderer.user.idle();
+    assert.match(renderer.screen.text, /viewing home/u);
+    assert.doesNotMatch(renderer.screen.text, /starter task name is required/u);
   } finally {
     renderer.dispose();
     disposeStarter();

@@ -477,6 +477,11 @@ automatically. The generated test uses the local deterministic
 resize, and empty-task error routes without reproducing the facade attachment
 registry, using accessibility queries and semantic user events rather than
 scene coordinates.
+The template composes multi-token class names through the typed `cx` helper
+and includes visible `LoadingState` and `FailureState` branches. Preserve both
+branches when adapting the starter to asynchronous work so a packed consumer
+has a useful state while work is pending and an actionable no-color failure
+surface.
 The root `inputBinding` and `inputBindings` options remain available as
 explicit advanced escape hatches for integration adapters that already own
 scene identities; ordinary application code should use `createInputRef`.

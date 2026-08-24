@@ -179,6 +179,9 @@ The root `inputBinding` and `inputBindings` options remain explicit advanced
 escape hatches for integration adapters that already own scene identities.
 The generated README contains the exact offline packed-package runbook for
 this private incubation channel; it does not suggest a registry install.
+The generated screen also demonstrates the typed `cx` composition helper and
+visible loading and failure states, so strict packed consumers can start from
+an honest async/error interaction pattern rather than only a happy path.
 Embedders can use the same deterministic generator via `sytui/starter`:
 
 ```ts
