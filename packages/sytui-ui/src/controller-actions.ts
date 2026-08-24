@@ -274,13 +274,12 @@ function questionCustomInput(
       if (prompt === undefined || !prompt.custom) {
         return questionPayloadFailure("custom prompt", "a prompt accepting custom text");
       }
-      if (request.questions.length !== 1) {
-        return questionPayloadFailure(
-          "custom question action",
-          "complete answers for every question prompt",
-        );
-      }
-      const answers = textQuestionAnswers(request.questions.length, options.text, questionIndex);
+      const draft = snapshot.drafts.find(
+        (candidate) =>
+          candidate.id === request.id && candidate.instanceToken === request.instanceToken,
+      );
+      const answers = draftQuestionAnswers(request.questions.length, draft?.answers);
+      answers[questionIndex] = [options.text];
       return questionReplyInput(request.id, request.instanceToken, answers);
     }
   }
@@ -366,6 +365,19 @@ function textQuestionAnswers(
   const answers = emptyQuestionAnswers(count);
   if (!boundedQuestionText(text) || questionIndex < 0 || questionIndex >= count) return answers;
   answers[questionIndex] = [text];
+  return answers;
+}
+
+function draftQuestionAnswers(
+  count: number,
+  draft: readonly QuestionAnswer[] | undefined,
+): QuestionAnswer[] {
+  if (draft === undefined) return emptyQuestionAnswers(count);
+  const answers = emptyQuestionAnswers(count);
+  for (let index = 0; index < Math.min(count, draft.length); index += 1) {
+    const answer = draft[index];
+    if (answer !== undefined) answers[index] = [...answer];
+  }
   return answers;
 }
 

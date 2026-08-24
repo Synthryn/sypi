@@ -54,6 +54,20 @@ function bindingForAction(
   return binding;
 }
 
+function nodeForActionTitle(
+  scene: SceneSnapshot,
+  commandId: string,
+  title: string,
+): SceneSnapshot["nodes"][number] {
+  const node = scene.nodes.find((candidate) =>
+    candidate.bindings.some(
+      (binding) => binding.commandId === commandId && binding.title === title,
+    ),
+  );
+  if (node === undefined) throw new Error(`missing action ${commandId} titled ${title}`);
+  return node;
+}
+
 describe("@sytui/ui controller action helpers", () => {
   it("uses one command map for equivalent keyboard and pointer actions", () => {
     const keyboardController = new ListController({
@@ -483,6 +497,183 @@ describe("@sytui/ui controller action helpers", () => {
     expect(controller.snapshot.pending).toHaveLength(1);
     expect(controller.snapshot.history).toHaveLength(0);
     expect(controller.snapshot.drafts[0]?.answers).toEqual([["fast"]]);
+  });
+
+  it("composes multi-question drafts through canonical keyboard and pointer actions", async () => {
+    const controller = new QuestionQueueController({
+      pending: [
+        {
+          id: "plan",
+          questions: [
+            {
+              question: "Which plan?",
+              custom: false,
+              options: [{ label: "fast" }, { label: "safe" }],
+            },
+            {
+              question: "Which scope?",
+              custom: false,
+              options: [{ label: "small" }, { label: "large" }],
+            },
+          ],
+        },
+      ],
+      instanceTokenFactory: () => "question-token",
+    });
+    const set = new ControllerSet({ questions: controller });
+    const registry = createActionRegistry();
+    const scene = projectUi(QuestionQueue({ id: "questions", controller, columns: 80 }));
+    const fast = nodeForActionTitle(scene, "question.select", "select fast");
+    const small = nodeForActionTitle(scene, "question.select", "select small");
+    const fastBinding = bindingForAction(fast, "question.select");
+    expect(fastBinding.actionId).toMatch(/^[0-9]+$/u);
+    expect(fastBinding.actionId).not.toContain("question:");
+
+    expect(
+      registry.register(
+        "question.select",
+        createControllerSetActionHandler(set, { "question.select": "questions" }),
+      ),
+    ).toMatchObject({ ok: true });
+    expect(
+      registry.register(
+        "question.reply",
+        createControllerSetActionHandler(set, { "question.reply": "questions" }),
+      ),
+    ).toMatchObject({ ok: true });
+    await expect(
+      registry.dispatch(scene, fast.id, { kind: "keyboard", key: "Enter" }),
+    ).resolves.toMatchObject({ ok: true, value: { inputRoute: "keyboard" } });
+    await expect(
+      registry.dispatch(scene, small.id, {
+        kind: "pointer",
+        gesture: "activate",
+        button: "primary",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { inputRoute: "pointer" } });
+    expect(controller.snapshot.drafts[0]?.answers).toEqual([["fast"], ["small"]]);
+    await expect(
+      registry.dispatch(scene, nodeForAction(scene, "question.reply").id, {
+        kind: "keyboard",
+        key: "Enter",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { inputRoute: "keyboard" } });
+    expect(controller.snapshot.history[0]?.answers).toEqual([["fast"], ["small"]]);
+  });
+
+  it("composes and resolves multi-select drafts with keyboard and pointer parity", async () => {
+    const controller = new QuestionQueueController({
+      pending: [
+        {
+          id: "plan",
+          questions: [
+            {
+              question: "Which plans?",
+              multiple: true,
+              custom: false,
+              options: [{ label: "fast" }, { label: "safe" }],
+            },
+          ],
+        },
+      ],
+      instanceTokenFactory: () => "question-token",
+    });
+    const set = new ControllerSet({ questions: controller });
+    const registry = createActionRegistry();
+    const scene = projectUi(QuestionQueue({ id: "questions", controller, columns: 80 }));
+    const fast = nodeForActionTitle(scene, "question.select", "select fast");
+    const safe = nodeForActionTitle(scene, "question.select", "select safe");
+
+    expect(
+      registry.register(
+        "question.select",
+        createControllerSetActionHandler(set, { "question.select": "questions" }),
+      ),
+    ).toMatchObject({ ok: true });
+    expect(
+      registry.register(
+        "question.reply",
+        createControllerSetActionHandler(set, { "question.reply": "questions" }),
+      ),
+    ).toMatchObject({ ok: true });
+    await expect(
+      registry.dispatch(scene, fast.id, { kind: "keyboard", key: "Enter" }),
+    ).resolves.toMatchObject({ ok: true });
+    await expect(
+      registry.dispatch(scene, safe.id, {
+        kind: "pointer",
+        gesture: "activate",
+        button: "primary",
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(controller.snapshot.pending).toHaveLength(1);
+    expect(controller.snapshot.history).toHaveLength(0);
+    expect(controller.snapshot.drafts[0]?.answers).toEqual([["fast", "safe"]]);
+    await expect(
+      registry.dispatch(scene, nodeForAction(scene, "question.reply").id, {
+        kind: "keyboard",
+        key: "Enter",
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(controller.snapshot.history[0]?.answers).toEqual([["fast", "safe"]]);
+  });
+
+  it("preserves earlier drafts when a canonical multi-question custom action replies", async () => {
+    const controller = new QuestionQueueController({
+      pending: [
+        {
+          id: "plan",
+          questions: [
+            {
+              question: "Which plans?",
+              multiple: true,
+              custom: false,
+              options: [{ label: "fast" }, { label: "safe" }],
+            },
+            {
+              question: "Which scope?",
+              custom: true,
+              options: [{ label: "small" }, { label: "large" }],
+            },
+          ],
+        },
+      ],
+      instanceTokenFactory: () => "question-token",
+    });
+    const set = new ControllerSet({ questions: controller });
+    const registry = createActionRegistry();
+    const scene = projectUi(QuestionQueue({ id: "questions", controller, columns: 80 }));
+    const fast = nodeForActionTitle(scene, "question.select", "select fast");
+    const custom = nodeForActionTitle(scene, "question.custom", "type a custom answer");
+    const customBinding = bindingForAction(custom, "question.custom");
+    expect(customBinding.actionId).toMatch(/^[0-9]+$/u);
+
+    expect(
+      registry.register(
+        "question.select",
+        createControllerSetActionHandler(set, { "question.select": "questions" }),
+      ),
+    ).toMatchObject({ ok: true });
+    expect(
+      registry.register(
+        "question.custom",
+        createControllerSetActionHandler(set, { "question.custom": "questions" }, () => ({
+          text: "custom scope",
+        })),
+      ),
+    ).toMatchObject({ ok: true });
+    await expect(
+      registry.dispatch(scene, fast.id, {
+        kind: "pointer",
+        gesture: "activate",
+        button: "primary",
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(controller.snapshot.drafts[0]?.answers).toEqual([["fast"], []]);
+    await expect(
+      registry.dispatch(scene, custom.id, { kind: "keyboard", key: "Enter" }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(controller.snapshot.history[0]?.answers).toEqual([["fast"], ["custom scope"]]);
   });
 
   it("passes bounded custom question text from a registry resolver", async () => {
