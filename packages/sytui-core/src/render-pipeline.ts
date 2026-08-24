@@ -1,8 +1,5 @@
 import {
   contractSuccess,
-  normalizeJsonValue,
-  serializeCanonicalJson,
-  sha256Text,
   type AccessibilitySnapshot,
   type CellFrame,
   type ContractResult,
@@ -40,12 +37,20 @@ import {
   MAX_HYPERLINK_ENTRIES,
   MAX_HYPERLINK_METADATA_BYTES,
 } from "./link-policy.ts";
+import { type CustomSurfaceSnapshot, type CustomSurfaceSnapshotMap } from "./custom-surface.ts";
+import { bindCustomSurfaceDimensions, snapshotRenderOptions } from "./render-pipeline-options.ts";
 import {
-  admitCustomSurfaceSnapshot,
-  bindCustomSurfaceSnapshotDimensions,
-  type CustomSurfaceSnapshot,
-  type CustomSurfaceSnapshotMap,
-} from "./custom-surface.ts";
+  createRenderMetrics,
+  NOOP_RENDER_METRICS,
+  type RenderMetricsRecorder,
+} from "./render-pipeline-metrics.ts";
+import {
+  prepareCachedRender,
+  retainCachedRender,
+  validateRenderCacheEntries,
+  validateRenderCacheWeight,
+  type SceneRenderCacheState,
+} from "./render-pipeline-cache.ts";
 import {
   resolveStyleEnvironment,
   resolveTheme,
@@ -53,6 +58,17 @@ import {
   type ResolvedStyleEnvironment,
 } from "./style-theme.ts";
 import type { ResolvedTheme, StyleEnvironment, StyleTheme } from "./style.ts";
+import {
+  findSceneIdentity,
+  retainSceneIdentity,
+  renderCacheKey,
+  cacheIdentifier,
+  sceneIdentityCacheKey,
+  type RenderReuseCapture,
+  type SceneRenderIdentity,
+  type SceneRenderReusableContext,
+  type SceneRenderReusePlan,
+} from "./render-pipeline-reuse.ts";
 
 export interface SceneRenderOptions {
   readonly viewport: LayoutViewport;
@@ -102,20 +118,22 @@ export interface SceneRenderReuseStats {
 export interface SceneRenderCacheOptions {
   /** Maximum number of immutable render results retained by the cache. */
   readonly maxEntries?: number;
+  /** Approximate cell/byte weight bound for retained results. */
+  readonly maxWeight?: number;
 }
 
 /** Bounded app-local cache; callers own its lifetime and invalidation. */
 export interface SceneRenderCache {
   readonly maxEntries: number;
+  readonly maxWeight: number;
   readonly size: number;
+  readonly weight: number;
   readonly stats: SceneRenderCacheStats;
   readonly reuseStats: SceneRenderReuseStats;
   clear(): void;
   render(scene: SceneSnapshot, options: SceneRenderOptions): ContractResult<SceneRenderResult>;
 }
 
-const DEFAULT_RENDER_CACHE_ENTRIES = 64;
-const MAX_RENDER_CACHE_ENTRIES = 1_024;
 const HYPERLINK_TEXT_ENCODER = new TextEncoder();
 
 export interface SceneRenderResult extends SceneRenderInteraction {
@@ -127,7 +145,7 @@ export interface SceneRenderResult extends SceneRenderInteraction {
   readonly theme: ResolvedTheme;
 }
 
-interface RenderOptionsSnapshot {
+export interface RenderOptionsSnapshot {
   readonly cursor: CellFrameCursorInput | null | undefined;
   readonly focusedNodeId: string | bigint | null;
   readonly frameId: string | bigint | undefined;
@@ -171,235 +189,163 @@ export function renderScene(
 
 /**
  * Create a bounded, opt-in render cache for hosts that repeatedly render the
- * same immutable scene state. Admission and the cache key are recomputed for
- * mutable or structurally changed callers, so mutating or replacing a
- * caller-owned scene cannot return a stale frame. Metrics and custom-surface
- * registrations bypass reuse because both are intentionally per-call or
- * app-local mutable inputs.
+ * same immutable scene state. Mutable or structurally changed callers are
+ * re-admitted on every call, while frozen snapshots retain a bounded identity
+ * and dirty-set context so revision-only updates skip scene collection work.
+ * Metrics and custom-surface registrations bypass reuse because both are
+ * intentionally per-call or app-local mutable inputs.
  */
 export function createSceneRenderCache(options: SceneRenderCacheOptions = {}): SceneRenderCache {
-  const maxEntries = validateRenderCacheEntries(options.maxEntries);
-  const entries = new Map<string, SceneRenderResult>();
-  let bypasses = 0;
-  let evictions = 0;
-  let hits = 0;
-  let misses = 0;
-  let layoutHits = 0;
-  let layoutMisses = 0;
-  const layouts = new Map<string, LayoutResult>();
+  const state: SceneRenderCacheState = {
+    counters: {
+      bypasses: 0,
+      evictions: 0,
+      hits: 0,
+      misses: 0,
+      layoutHits: 0,
+      layoutMisses: 0,
+    },
+    entries: new Map<string, SceneRenderResult>(),
+    entryLayouts: new Map<string, string | null>(),
+    entryWeights: new Map<string, number>(),
+    identities: new Map<readonly SceneNode[], SceneRenderIdentity>(),
+    layouts: new Map<string, LayoutResult>(),
+    maxEntries: validateRenderCacheEntries(options.maxEntries),
+    maxWeight: validateRenderCacheWeight(options.maxWeight),
+    nextIdentityId: 1,
+    reusableContexts: new Map<string, SceneRenderReusableContext>(),
+    rootContexts: new WeakMap(),
+    weight: 0,
+  };
 
   const cache: SceneRenderCache = {
     clear: (): void => {
-      entries.clear();
-      layouts.clear();
+      state.entries.clear();
+      state.entryLayouts.clear();
+      state.entryWeights.clear();
+      state.identities.clear();
+      state.layouts.clear();
+      state.reusableContexts.clear();
+      state.rootContexts = new WeakMap();
+      state.weight = 0;
     },
     get maxEntries(): number {
-      return maxEntries;
+      return state.maxEntries;
+    },
+    get maxWeight(): number {
+      return state.maxWeight;
     },
     get size(): number {
-      return entries.size;
+      return state.entries.size;
+    },
+    get weight(): number {
+      return state.weight;
     },
     get stats(): SceneRenderCacheStats {
+      const { bypasses, evictions, hits, misses } = state.counters;
       return Object.freeze({ bypasses, evictions, hits, misses });
     },
     get reuseStats(): SceneRenderReuseStats {
+      const { layoutHits, layoutMisses } = state.counters;
       return Object.freeze({ layoutHits, layoutMisses });
     },
-    render: (scene, renderOptions): ContractResult<SceneRenderResult> => {
-      if (renderOptions.metrics !== undefined || renderOptions.customSurfaces !== undefined) {
-        bypasses += 1;
-        return renderScene(scene, renderOptions);
-      }
-
-      try {
-        const admitted = normalizeSceneCandidate(scene);
-        if (!admitted.ok) {
-          misses += 1;
-          return admitted;
-        }
-        const admittedScene = admittedSceneSnapshot(admitted.value);
-        const snapshot = snapshotRenderOptions(renderOptions, admittedScene);
-        const key = renderCacheKey(admitted.value.semanticHash, snapshot);
-        if (key === null) {
-          bypasses += 1;
-          return renderAdmittedScene(admitted.value, snapshot, NOOP_RENDER_METRICS, 0);
-        }
-        const cached = entries.get(key);
-        if (cached !== undefined) {
-          entries.delete(key);
-          entries.set(key, cached);
-          hits += 1;
-          return contractSuccess(cached);
-        }
-
-        misses += 1;
-        const layoutKey = renderLayoutCacheKey(admittedScene, snapshot);
-        const retainedLayout = layoutKey === null ? undefined : layouts.get(layoutKey);
-        const rendered = renderAdmittedScene(
-          admitted.value,
-          snapshot,
-          NOOP_RENDER_METRICS,
-          0,
-          retainedLayout,
-        );
-        if (!rendered.ok) return rendered;
-        if (retainedLayout === undefined) layoutMisses += 1;
-        else layoutHits += 1;
-        if (entries.size >= maxEntries) {
-          const oldest = entries.keys().next().value;
-          if (oldest !== undefined) {
-            entries.delete(oldest);
-            evictions += 1;
-          }
-        }
-        entries.set(key, rendered.value);
-        if (layoutKey !== null) {
-          if (layouts.size >= maxEntries && !layouts.has(layoutKey)) {
-            const oldest = layouts.keys().next().value;
-            if (oldest !== undefined) layouts.delete(oldest);
-          }
-          layouts.delete(layoutKey);
-          layouts.set(layoutKey, rendered.value.layout);
-        }
-        return rendered;
-      } catch (cause: unknown) {
-        return renderFailure(cause);
-      }
-    },
+    render: (scene, renderOptions) => renderCachedScene(scene, renderOptions, state),
   };
   return Object.freeze(cache);
 }
 
-function validateRenderCacheEntries(value: number | undefined): number {
-  const maxEntries = value ?? DEFAULT_RENDER_CACHE_ENTRIES;
-  if (
-    !Number.isSafeInteger(maxEntries) ||
-    maxEntries < 1 ||
-    maxEntries > MAX_RENDER_CACHE_ENTRIES
-  ) {
-    throw new RangeError(
-      `render cache maxEntries must be an integer from 1 to ${MAX_RENDER_CACHE_ENTRIES}`,
+function renderCachedScene(
+  scene: SceneSnapshot,
+  renderOptions: SceneRenderOptions,
+  state: SceneRenderCacheState,
+): ContractResult<SceneRenderResult> {
+  if (renderOptions.metrics !== undefined || renderOptions.customSurfaces !== undefined) {
+    state.counters.bypasses += 1;
+    return renderScene(scene, renderOptions);
+  }
+  try {
+    const previousIdentity = findSceneIdentity(scene, state.identities);
+    const admitted = admitCachedScene(scene, previousIdentity);
+    if (!admitted.ok) {
+      state.counters.misses += 1;
+      return admitted;
+    }
+    const admittedScene = admittedSceneSnapshot(admitted.value);
+    const identity =
+      previousIdentity ??
+      retainSceneIdentity(
+        scene,
+        admitted.value,
+        state.identities,
+        state.maxEntries,
+        state.nextIdentityId++,
+      );
+    const snapshot = snapshotRenderOptions(renderOptions, admittedScene);
+    const key = renderCacheKey(
+      identity === null ? admitted.value.semanticHash : sceneIdentityCacheKey(identity, scene),
+      snapshot,
     );
+    if (key === null) return renderUncachedScene(admitted.value, snapshot, scene.revision, state);
+    const cached = state.entries.get(key);
+    if (cached !== undefined) return hitCachedScene(key, cached, state);
+
+    state.counters.misses += 1;
+    const prepared = prepareCachedRender(scene, admittedScene, snapshot, identity, key, state);
+    const rendered = renderAdmittedScene(
+      admitted.value,
+      snapshot,
+      NOOP_RENDER_METRICS,
+      0,
+      prepared.retainedLayout,
+      prepared.plan,
+      prepared.capture,
+      scene.revision,
+    );
+    if (!rendered.ok) return rendered;
+    retainCachedRender(scene, rendered.value, prepared, state);
+    return rendered;
+  } catch (cause: unknown) {
+    return renderFailure(cause);
   }
-  return maxEntries;
 }
 
-function renderCacheKey(sceneHash: string, options: RenderOptionsSnapshot): string | null {
-  const candidate = {
-    cursor:
-      options.cursor === undefined
-        ? { kind: "auto" }
-        : options.cursor === null
-          ? { kind: "none" }
-          : { kind: "explicit", value: options.cursor },
-    focusedNodeId: cacheIdentifier(options.focusedNodeId),
-    frameId: cacheIdentifier(options.frameId),
-    inputSelection:
-      options.inputSelection === undefined
-        ? { kind: "auto" }
-        : options.inputSelection === null
-          ? { kind: "none" }
-          : { kind: "explicit", value: cacheInputSelection(options.inputSelection) },
-    profile: options.profile ?? null,
-    sceneHash,
-    sceneRevision: cacheIdentifier(options.sceneRevision),
-    styleEnvironment: {
-      ascii: options.styleEnvironment.ascii ?? null,
-      colorDepth: options.styleEnvironment.colorDepth ?? null,
-      colorScheme: options.styleEnvironment.colorScheme ?? null,
-      mouse: options.styleEnvironment.mouse ?? null,
-      noColor: options.styleEnvironment.noColor ?? null,
-      reducedMotion: options.styleEnvironment.reducedMotion ?? null,
-    },
-    theme: options.theme ?? null,
-    themeProfileHash: options.themeProfileHash ?? null,
-    viewport: options.viewport,
-  };
-  const normalized = normalizeJsonValue(candidate);
-  if (!normalized.ok) return null;
-  return sha256Text(serializeCanonicalJson(normalized.value));
+function admitCachedScene(
+  scene: SceneSnapshot,
+  previousIdentity: SceneRenderIdentity | null,
+): ContractResult<NormalizedScene> {
+  return previousIdentity === null
+    ? normalizeSceneCandidate(scene)
+    : contractSuccess(previousIdentity.normalized);
 }
 
-/** Build a geometry-only key while retaining every placement-affecting input. */
-function renderLayoutCacheKey(scene: SceneSnapshot, options: RenderOptionsSnapshot): string | null {
-  const normalized = normalizeJsonValue({
-    nodes: scene.nodes.map(layoutNodeProjection),
-    profile: options.profile ?? null,
-    roots: scene.roots,
-    sessionGeneration: scene.sessionGeneration,
-    styleEnvironment: {
-      ascii: options.styleEnvironment?.ascii ?? null,
-      colorDepth: options.styleEnvironment?.colorDepth ?? null,
-      colorScheme: options.styleEnvironment?.colorScheme ?? null,
-      mouse: options.styleEnvironment?.mouse ?? null,
-      noColor: options.styleEnvironment?.noColor ?? null,
-      reducedMotion: options.styleEnvironment?.reducedMotion ?? null,
-    },
-    surfaces: scene.surfaces,
-    theme: options.theme ?? null,
-    viewport: options.viewport,
-  });
-  if (!normalized.ok) return null;
-  return sha256Text(serializeCanonicalJson(normalized.value));
+function renderUncachedScene(
+  normalized: NormalizedScene,
+  options: RenderOptionsSnapshot,
+  sceneRevision: string,
+  state: SceneRenderCacheState,
+): ContractResult<SceneRenderResult> {
+  state.counters.bypasses += 1;
+  return renderAdmittedScene(
+    normalized,
+    options,
+    NOOP_RENDER_METRICS,
+    0,
+    undefined,
+    undefined,
+    undefined,
+    sceneRevision,
+  );
 }
 
-function layoutNodeProjection(node: SceneNode): Readonly<Record<string, unknown>> {
-  const props = node.props;
-  const omitFixedContent =
-    (props.kind === "text" || props.kind === "input") &&
-    node.style.layout.width.kind !== "auto" &&
-    node.style.layout.height.kind !== "auto";
-  const geometryProps = omitFixedContent ? fixedContentProps(props) : props;
-  return {
-    anchorId: node.anchorId ?? null,
-    children: node.children,
-    id: node.id,
-    kind: node.kind,
-    portalTarget: node.portalTarget,
-    props: geometryProps,
-    style: node.style.layout,
-  };
-}
-
-function fixedContentProps(props: SceneNode["props"]): Readonly<Record<string, unknown>> {
-  if (props.kind === "text") {
-    return Object.freeze({
-      kind: props.kind,
-      selectable: props.selectable,
-      ...(props.glyph === undefined ? {} : { glyph: props.glyph }),
-    });
-  }
-  if (props.kind !== "input") throw new Error("fixed content projection received non-text props");
-  return Object.freeze({
-    kind: props.kind,
-    multiline: props.multiline,
-    placeholder: props.placeholder,
-  });
-}
-
-function cacheIdentifier(value: string | bigint | null | undefined): string | null {
-  if (value === null || value === undefined) return null;
-  return `${typeof value}:${value.toString()}`;
-}
-
-function cacheInputSelection(selection: InputCursorSelection): Readonly<{
-  readonly cursor: number | null;
-  readonly selectionEnd: number | null;
-  readonly selectionStart: number | null;
-  readonly viewport: Readonly<{ readonly leftColumn: number; readonly topLine: number }> | null;
-}> {
-  return {
-    cursor: selection.cursor ?? null,
-    selectionEnd: selection.selectionEnd ?? null,
-    selectionStart: selection.selectionStart ?? null,
-    viewport:
-      selection.viewport === undefined
-        ? null
-        : {
-            leftColumn: selection.viewport.leftColumn,
-            topLine: selection.viewport.topLine,
-          },
-  };
+function hitCachedScene(
+  key: string,
+  cached: SceneRenderResult,
+  state: SceneRenderCacheState,
+): ContractResult<SceneRenderResult> {
+  state.entries.delete(key);
+  state.entries.set(key, cached);
+  state.counters.hits += 1;
+  return contractSuccess(cached);
 }
 
 function renderAdmittedScene(
@@ -408,6 +354,9 @@ function renderAdmittedScene(
   metrics: RenderMetricsRecorder,
   totalStarted: number,
   retainedLayout?: LayoutResult,
+  reusePlan?: SceneRenderReusePlan,
+  reuseCapture?: RenderReuseCapture,
+  sceneRevisionOverride?: string,
 ): ContractResult<SceneRenderResult> {
   try {
     const admittedScene = admittedSceneSnapshot(normalized);
@@ -421,104 +370,65 @@ function renderAdmittedScene(
     if (!themeResult.ok) return themeResult;
     const theme = themeResult.value;
     const profile = getUnicodeProfile(renderOptions.profile);
-    const nodes = new Map<string, SceneNode>(
-      admittedScene.nodes.map((node) => [node.id, node] as const),
-    );
-    const parents = mapNodeParents(admittedScene);
-    const layers = computeNodeLayers(admittedScene, nodes);
+    const graph = resolveRenderNodeGraph(admittedScene, reusePlan);
     const layoutStarted = metrics.start();
     const layout =
       retainedLayout === undefined
         ? solveSceneLayout(
             admittedScene,
-            nodes,
+            graph.nodes,
             profile.id,
             renderOptions.viewport,
-            layers,
+            graph.layers,
             styleEnvironment,
             theme,
           )
         : contractSuccess(retainedLayout);
     metrics.add("layout", metrics.elapsed(layoutStarted));
     if (!layout.ok) return layout;
+    const sceneRevision = sceneRevisionOverride ?? admittedScene.revision;
     const boundCustomSurfaces = bindCustomSurfaceDimensions(
       renderOptions.customSurfaces,
       layout.value,
     );
-    const sceneLinks = collectSceneLinks(admittedScene.nodes);
-    // Rebuild ownership over visible nodes so clipped ancestors cannot become dispatch targets.
-    const hitOwners = buildVisibleHitOwners(nodes, parents, layout.value);
-    const compositionStarted = metrics.start();
-    const composed = composeRenderFrame(
+    const artifacts = resolveRenderArtifacts(admittedScene, graph, layout.value, reusePlan);
+    const frame = composeRenderOutput(
       layout.value,
-      nodes,
-      profile.id,
-      renderOptions.viewport,
-      layers,
-      hitOwners,
+      graph,
+      artifacts,
+      profile,
+      renderOptions,
+      boundCustomSurfaces,
       styleEnvironment,
       theme,
-      renderOptions.focusedNodeId,
-      renderOptions.inputSelection,
-      boundCustomSurfaces,
-      sceneLinks.ids,
+      sceneRevision,
       metrics,
     );
-    metrics.add("unicode", composed.unicodeElapsed);
-    const cursor = resolveCursor(renderOptions, nodes, layout.value, profile.id, composed.spans);
-    const frame = composeCellFrame({
-      columns: renderOptions.viewport.columns,
-      cursor,
-      frameId: renderOptions.frameId ?? admittedScene.revision,
-      links: sceneLinks.links,
-      rows: renderOptions.viewport.rows,
-      sceneRevision: renderOptions.sceneRevision ?? admittedScene.revision,
-      spans: composed.spans,
-      styles: composed.styles.records,
-      themeProfileHash:
-        renderOptions.themeProfileHash ?? resolvedThemeProfileHash(theme, styleEnvironment),
-      unicodeProfileHash: profile.hash,
-    });
     if (!frame.ok) return frame;
-    metrics.add(
-      "composition",
-      Math.max(0, metrics.elapsed(compositionStarted) - composed.unicodeElapsed),
-    );
     const interactionStarted = metrics.start();
-    const interactions = buildSceneRenderInteraction(
+    const interactionResult = resolveRenderInteraction(
       admittedScene,
+      graph,
+      artifacts,
       layout.value,
-      nodes,
-      layers,
-      hitOwners,
-    );
-    const accessibility = buildAccessibility(
-      admittedScene,
-      layout.value,
-      nodes,
+      reusePlan,
       renderOptions.focusedNodeId,
       frame.value.sceneRevision,
     );
-    if (!accessibility.ok) return accessibility;
+    if (!interactionResult.ok) return interactionResult;
     metrics.add("interaction", metrics.elapsed(interactionStarted));
-    const renderMetrics = metrics.finish(totalStarted);
-    return contractSuccess(
-      Object.freeze({
-        accessibility: accessibility.value,
-        bindings: interactions.bindings,
-        commandTargets: interactions.commandTargets,
-        frame: frame.value,
-        focusOrder: interactions.focusOrder,
-        focusScopes: interactions.focusScopes,
-        hitRegions: interactions.hitRegions,
-        layout: layout.value,
-        ...(renderMetrics === undefined ? {} : { metrics: renderMetrics }),
-        parents: interactions.parents,
-        styleEnvironment,
-        theme,
-        targets: interactions.targets,
-      }),
+    const result = createRenderedSceneResult(
+      frame.value,
+      layout.value,
+      graph,
+      artifacts,
+      styleEnvironment,
+      theme,
+      interactionResult.value,
+      metrics.finish(totalStarted),
+      reuseCapture,
     );
+    return contractSuccess(result);
   } catch (cause: unknown) {
     return renderFailure(cause);
   }
@@ -526,6 +436,184 @@ function renderAdmittedScene(
 
 export const renderSceneFrame = renderScene;
 export const renderSceneSnapshot = renderScene;
+
+interface RenderNodeGraph {
+  readonly layers: ReadonlyMap<string, VisualLayer>;
+  readonly nodes: ReadonlyMap<string, SceneNode>;
+  readonly parents: ReadonlyMap<string, string>;
+}
+
+interface RenderArtifacts {
+  readonly hitOwners: ReadonlyMap<string, string | null>;
+  readonly sceneLinks: SceneLinkProjection;
+}
+
+interface RenderInteractionResult {
+  readonly accessibility: AccessibilitySnapshot;
+  readonly focusedNodeKey: string;
+  readonly interactions: SceneRenderInteraction;
+}
+
+function resolveRenderNodeGraph(
+  admittedScene: SceneSnapshot,
+  reusePlan: SceneRenderReusePlan | undefined,
+): RenderNodeGraph {
+  const reusable = reusePlan?.context;
+  const nodes = reusePlan?.nodes ?? reusable?.nodes ?? createSceneNodeMap(admittedScene);
+  const parents =
+    reusePlan?.reuseParents && reusable !== undefined
+      ? reusable.parents
+      : mapNodeParents(admittedScene);
+  const layers =
+    reusePlan?.reuseLayers && reusable !== undefined
+      ? reusable.layers
+      : computeNodeLayers(admittedScene, nodes);
+  return { layers, nodes, parents };
+}
+
+function resolveRenderArtifacts(
+  admittedScene: SceneSnapshot,
+  graph: RenderNodeGraph,
+  layout: LayoutResult,
+  reusePlan: SceneRenderReusePlan | undefined,
+): RenderArtifacts {
+  const reusable = reusePlan?.context;
+  const sceneLinks =
+    reusePlan?.reuseLinks && reusable !== undefined
+      ? reusable.links
+      : collectSceneLinks(admittedScene.nodes);
+  // Rebuild ownership over visible nodes so clipped ancestors cannot become dispatch targets.
+  const hitOwners =
+    reusePlan?.reuseHitOwners && reusable !== undefined
+      ? reusable.hitOwners
+      : buildVisibleHitOwners(graph.nodes, graph.parents, layout);
+  return { hitOwners, sceneLinks };
+}
+
+function composeRenderOutput(
+  layout: LayoutResult,
+  graph: RenderNodeGraph,
+  artifacts: RenderArtifacts,
+  profile: ReturnType<typeof getUnicodeProfile>,
+  renderOptions: RenderOptionsSnapshot,
+  customSurfaces: ReadonlyMap<string, CustomSurfaceSnapshot> | undefined,
+  styleEnvironment: ResolvedStyleEnvironment,
+  theme: ResolvedTheme,
+  sceneRevision: string,
+  metrics: RenderMetricsRecorder,
+): ContractResult<CellFrame> {
+  const compositionStarted = metrics.start();
+  const composed = composeRenderFrame(
+    layout,
+    graph.nodes,
+    profile.id,
+    renderOptions.viewport,
+    graph.layers,
+    artifacts.hitOwners,
+    styleEnvironment,
+    theme,
+    renderOptions.focusedNodeId,
+    renderOptions.inputSelection,
+    customSurfaces,
+    artifacts.sceneLinks.ids,
+    metrics,
+  );
+  metrics.add("unicode", composed.unicodeElapsed);
+  const cursor = resolveCursor(renderOptions, graph.nodes, layout, profile.id, composed.spans);
+  const frame = composeCellFrame({
+    columns: renderOptions.viewport.columns,
+    cursor,
+    frameId: renderOptions.frameId ?? sceneRevision,
+    links: artifacts.sceneLinks.links,
+    rows: renderOptions.viewport.rows,
+    sceneRevision: renderOptions.sceneRevision ?? sceneRevision,
+    spans: composed.spans,
+    styles: composed.styles.records,
+    themeProfileHash:
+      renderOptions.themeProfileHash ?? resolvedThemeProfileHash(theme, styleEnvironment),
+    unicodeProfileHash: profile.hash,
+  });
+  if (!frame.ok) return frame;
+  metrics.add(
+    "composition",
+    Math.max(0, metrics.elapsed(compositionStarted) - composed.unicodeElapsed),
+  );
+  return frame;
+}
+
+function resolveRenderInteraction(
+  admittedScene: SceneSnapshot,
+  graph: RenderNodeGraph,
+  artifacts: RenderArtifacts,
+  layout: LayoutResult,
+  reusePlan: SceneRenderReusePlan | undefined,
+  focusedNodeId: string | bigint | null,
+  sceneRevision: string,
+): ContractResult<RenderInteractionResult> {
+  const reusable = reusePlan?.context;
+  const interactions =
+    reusePlan?.reuseInteraction && reusable !== undefined
+      ? reusable.interaction
+      : buildSceneRenderInteraction(
+          admittedScene,
+          layout,
+          graph.nodes,
+          graph.layers,
+          artifacts.hitOwners,
+        );
+  const focusedNodeKey = cacheIdentifier(focusedNodeId) ?? "null";
+  const accessibility =
+    reusePlan?.reuseAccessibility && reusable?.focusedNodeKey === focusedNodeKey
+      ? contractSuccess(rebaseAccessibilitySnapshot(reusable.accessibility, sceneRevision))
+      : buildAccessibility(admittedScene, layout, graph.nodes, focusedNodeId, sceneRevision);
+  if (!accessibility.ok) return accessibility;
+  return contractSuccess(
+    Object.freeze({ accessibility: accessibility.value, focusedNodeKey, interactions }),
+  );
+}
+
+function createRenderedSceneResult(
+  frame: CellFrame,
+  layout: LayoutResult,
+  graph: RenderNodeGraph,
+  artifacts: RenderArtifacts,
+  styleEnvironment: ResolvedStyleEnvironment,
+  theme: ResolvedTheme,
+  interaction: RenderInteractionResult,
+  renderMetrics: SceneRenderMetrics | undefined,
+  reuseCapture: RenderReuseCapture | undefined,
+): SceneRenderResult {
+  const result = Object.freeze({
+    accessibility: interaction.accessibility,
+    bindings: interaction.interactions.bindings,
+    commandTargets: interaction.interactions.commandTargets,
+    frame,
+    focusOrder: interaction.interactions.focusOrder,
+    focusScopes: interaction.interactions.focusScopes,
+    hitRegions: interaction.interactions.hitRegions,
+    layout,
+    ...(renderMetrics === undefined ? {} : { metrics: renderMetrics }),
+    parents: interaction.interactions.parents,
+    styleEnvironment,
+    theme,
+    targets: interaction.interactions.targets,
+  });
+  if (reuseCapture !== undefined) {
+    reuseCapture.context = Object.freeze({
+      accessibility: interaction.accessibility,
+      focusedNodeKey: interaction.focusedNodeKey,
+      hitOwners: artifacts.hitOwners,
+      interaction: interaction.interactions,
+      layers: graph.layers,
+      layout,
+      links: artifacts.sceneLinks,
+      nodes: graph.nodes,
+      parents: graph.parents,
+      sceneRevision: frame.sceneRevision,
+    });
+  }
+  return result;
+}
 
 function composeRenderFrame(
   layout: LayoutResult,
@@ -575,7 +663,7 @@ function composeRenderFrame(
   });
 }
 
-interface SceneLinkProjection {
+export interface SceneLinkProjection {
   readonly ids: ReadonlyMap<string, string>;
   readonly links: readonly CellFrameLinkInput[];
 }
@@ -623,69 +711,17 @@ function attachSceneLinkIds(
   return changed ? Object.freeze(linked) : spans;
 }
 
-interface RenderMetricsRecorder {
-  readonly add: (stage: SceneRenderStage, elapsedMs: number) => void;
-  readonly elapsed: (startedAt: number) => number;
-  readonly finish: (startedAt: number) => SceneRenderMetrics | undefined;
-  readonly start: () => number;
+function createSceneNodeMap(scene: SceneSnapshot): ReadonlyMap<string, SceneNode> {
+  return new Map<string, SceneNode>(scene.nodes.map((node) => [node.id, node] as const));
 }
 
-function createRenderMetrics(
-  options: SceneRenderMetricsOptions | undefined,
-): RenderMetricsRecorder {
-  if (options === undefined) return NOOP_RENDER_METRICS;
-  const now = options.now ?? monotonicNow;
-  let lastNow: number | undefined;
-  const readNow = (): number => {
-    const reading = now();
-    if (!Number.isFinite(reading)) {
-      throw new Error("render metrics clock returned a non-finite value");
-    }
-    if (lastNow !== undefined && reading < lastNow) return lastNow;
-    lastNow = reading;
-    return reading;
-  };
-  const stages: Record<SceneRenderStage, number> = {
-    admission: 0,
-    composition: 0,
-    interaction: 0,
-    layout: 0,
-    unicode: 0,
-  };
-  return {
-    add: (stage, elapsedMs): void => {
-      if (!Number.isFinite(elapsedMs) || elapsedMs < 0) {
-        throw new Error("render metrics produced an invalid stage duration");
-      }
-      stages[stage] = Math.min(Number.MAX_VALUE, stages[stage] + elapsedMs);
-    },
-    elapsed: (startedAt): number => {
-      const elapsed = readNow() - startedAt;
-      if (!Number.isFinite(elapsed)) return Number.MAX_VALUE;
-      return Math.max(0, elapsed);
-    },
-    finish: (startedAt): SceneRenderMetrics => {
-      const elapsed = readNow() - startedAt;
-      const totalMs = Number.isFinite(elapsed) ? Math.max(0, elapsed) : Number.MAX_VALUE;
-      return Object.freeze({
-        stages: Object.freeze({ ...stages }),
-        totalMs,
-      });
-    },
-    start: (): number => readNow(),
-  };
+function rebaseAccessibilitySnapshot(
+  snapshot: AccessibilitySnapshot,
+  sceneRevision: string,
+): AccessibilitySnapshot {
+  if (snapshot.revision === sceneRevision) return snapshot;
+  return Object.freeze({ ...snapshot, revision: sceneRevision });
 }
-
-function monotonicNow(): number {
-  return performance.now();
-}
-
-const NOOP_RENDER_METRICS: RenderMetricsRecorder = Object.freeze({
-  add: (): void => {},
-  elapsed: (): number => 0,
-  finish: (): undefined => undefined,
-  start: (): number => 0,
-});
 
 function buildVisibleHitOwners(
   nodes: ReadonlyMap<string, SceneNode>,
@@ -710,137 +746,6 @@ function buildVisibleHitOwners(
     if (parentId !== undefined) visibleParents.set(nodeId, parentId);
   }
   return buildHitOwners(visibleNodes, visibleParents);
-}
-
-function snapshotRenderOptions(
-  options: SceneRenderOptions,
-  scene: SceneSnapshot,
-): RenderOptionsSnapshot {
-  const viewport = options.viewport;
-  const cursor = options.cursor;
-  return Object.freeze({
-    cursor:
-      cursor === undefined
-        ? undefined
-        : cursor === null
-          ? null
-          : Object.freeze({
-              column: cursor.column,
-              row: cursor.row,
-              shape: cursor.shape,
-              visible: cursor.visible,
-            }),
-    focusedNodeId: options.focusedNodeId ?? null,
-    frameId: options.frameId,
-    profile: options.profile,
-    sceneRevision: options.sceneRevision,
-    styleEnvironment:
-      options.styleEnvironment === undefined
-        ? Object.freeze({})
-        : Object.freeze({
-            ascii: options.styleEnvironment.ascii,
-            colorDepth: options.styleEnvironment.colorDepth,
-            colorScheme: options.styleEnvironment.colorScheme,
-            mouse: options.styleEnvironment.mouse,
-            noColor: options.styleEnvironment.noColor,
-            reducedMotion: options.styleEnvironment.reducedMotion,
-          }),
-    theme: options.theme,
-    themeProfileHash: options.themeProfileHash,
-    inputSelection:
-      options.inputSelection === undefined
-        ? undefined
-        : options.inputSelection === null
-          ? null
-          : Object.freeze({
-              cursor: options.inputSelection.cursor,
-              selectionEnd: options.inputSelection.selectionEnd,
-              selectionStart: options.inputSelection.selectionStart,
-              viewport:
-                options.inputSelection.viewport === undefined
-                  ? undefined
-                  : Object.freeze({
-                      leftColumn: options.inputSelection.viewport.leftColumn,
-                      topLine: options.inputSelection.viewport.topLine,
-                    }),
-            }),
-    customSurfaces: snapshotCustomSurfaces(options.customSurfaces, scene),
-    viewport: Object.freeze({ columns: viewport.columns, rows: viewport.rows }),
-  });
-}
-
-function snapshotCustomSurfaces(
-  input: CustomSurfaceSnapshotMap | undefined,
-  scene: SceneSnapshot,
-): ReadonlyMap<string, CustomSurfaceSnapshot> | undefined {
-  if (input === undefined) return undefined;
-  const nodes = new Map<string, SceneNode>(scene.nodes.map((node) => [node.id, node] as const));
-  const entries = isSnapshotMap(input)
-    ? [...input.entries()]
-    : Object.keys(snapshotRecord(input)).map(
-        (nodeId) => [nodeId, snapshotRecord(input)[nodeId]] as const,
-      );
-  const snapshots = new Map<string, CustomSurfaceSnapshot>();
-  for (const [nodeId, snapshot] of entries) {
-    const node = nodes.get(nodeId);
-    if (node === undefined || node.props.kind !== "custom-surface") {
-      throw new Error(`custom surface snapshot key ${nodeId} is not a custom-surface scene node`);
-    }
-    snapshots.set(
-      nodeId,
-      admitCustomSurfaceSnapshot(snapshot, {
-        alt: node.props.alt,
-        protocol: node.props.protocol,
-      }),
-    );
-  }
-  return snapshots;
-}
-
-function bindCustomSurfaceDimensions(
-  input: ReadonlyMap<string, CustomSurfaceSnapshot> | undefined,
-  layout: LayoutResult,
-): ReadonlyMap<string, CustomSurfaceSnapshot> | undefined {
-  if (input === undefined) return undefined;
-  const placements = new Map<string, LayoutResult["placements"][number]>(
-    layout.placements.map((placement) => [placement.id, placement] as const),
-  );
-  const bound = new Map<string, CustomSurfaceSnapshot>();
-  for (const [nodeId, snapshot] of input) {
-    const placement = placements.get(nodeId);
-    bound.set(
-      nodeId,
-      placement === undefined
-        ? snapshot
-        : bindCustomSurfaceSnapshotDimensions(
-            snapshot,
-            placement.rect.width,
-            placement.rect.height,
-          ),
-    );
-  }
-  return bound;
-}
-
-function snapshotRecord(
-  input: CustomSurfaceSnapshotMap,
-): Readonly<Record<string, CustomSurfaceSnapshot>> {
-  if (!isSnapshotRecord(input)) {
-    throw new Error("custom surface snapshots must be a map or record");
-  }
-  return input;
-}
-
-function isSnapshotMap(
-  input: CustomSurfaceSnapshotMap,
-): input is ReadonlyMap<string, CustomSurfaceSnapshot> {
-  return input instanceof Map;
-}
-
-function isSnapshotRecord(
-  input: CustomSurfaceSnapshotMap,
-): input is Readonly<Record<string, CustomSurfaceSnapshot>> {
-  return !(input instanceof Map);
 }
 
 function resolveCursor(

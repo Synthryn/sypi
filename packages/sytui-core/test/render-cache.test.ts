@@ -106,6 +106,22 @@ function requireViewRoot(scene: SceneSnapshot): SceneNode {
   return root;
 }
 
+type TextSceneNode = Omit<SceneNode, "props"> & {
+  readonly props: Extract<SceneNode["props"], { readonly kind: "text" }>;
+};
+
+function isTextSceneNode(node: SceneNode | undefined): node is TextSceneNode {
+  return node !== undefined && node.props.kind === "text";
+}
+
+function requireTextNode(scene: SceneSnapshot): TextSceneNode {
+  const node = scene.nodes[1];
+  if (!isTextSceneNode(node)) {
+    throw new Error("fixed text scene text node is missing");
+  }
+  return node;
+}
+
 function requireRender(result: ReturnType<typeof renderScene>): SceneRenderResult {
   if (!result.ok) throw new Error(`unexpected render failure: ${result.error.code}`);
   return result.value;
@@ -116,6 +132,14 @@ function replaceText(scene: SceneSnapshot, text: string): void {
   if (node === undefined || node.props.kind !== "text")
     throw new Error("text scene node is missing");
   if (!Reflect.set(node.props, "text", text)) throw new Error("text scene node is immutable");
+}
+
+function freezeScene<T>(value: T, active = new WeakSet<object>()): T {
+  if (value === null || typeof value !== "object") return value;
+  if (active.has(value)) return value;
+  active.add(value);
+  for (const child of Object.values(value)) freezeScene(child, active);
+  return Object.freeze(value);
 }
 
 const fixedClock = (): number => 1;
@@ -152,6 +176,62 @@ describe("scene render cache", () => {
     expect(next.frame).not.toBe(first.frame);
     expect(next.frame.spans.map((span) => span.text).join("")).toContain("after");
     expect(next.frame.spans.map((span) => span.text).join("")).not.toContain("before");
+    expect(cache.reuseStats).toEqual({ layoutHits: 1, layoutMisses: 1 });
+  });
+
+  it("retains immutable scene collections across revision-only updates", () => {
+    const cache = createSceneRenderCache();
+    const firstScene = freezeScene(textScene("stable"));
+    const nextScene = Object.freeze({
+      ...firstScene,
+      baseRevision: "1",
+      revision: "2",
+    });
+    const options = { viewport: { columns: 20, rows: 4 } };
+
+    const first = requireRender(cache.render(firstScene, options));
+    const next = requireRender(cache.render(nextScene, options));
+
+    expect(cache.stats).toEqual({ bypasses: 0, evictions: 0, hits: 0, misses: 2 });
+    expect(next.frame.sceneRevision).toBe("2");
+    expect(next.layout).toBe(first.layout);
+    expect(next.bindings).toBe(first.bindings);
+    expect(next.commandTargets).toBe(first.commandTargets);
+    expect(next.focusOrder).toBe(first.focusOrder);
+    expect(next.focusScopes).toBe(first.focusScopes);
+    expect(next.hitRegions).toBe(first.hitRegions);
+    expect(next.parents).toBe(first.parents);
+    expect(next.targets).toBe(first.targets);
+    expect(next.accessibility.nodes).toBe(first.accessibility.nodes);
+    expect(next.accessibility.textualProjection).toBe(first.accessibility.textualProjection);
+  });
+
+  it("patches one immutable subtree without rebuilding scene collections", () => {
+    const cache = createSceneRenderCache();
+    const firstScene = freezeScene(fixedTextScene("before", "1"));
+    const root = requireViewRoot(firstScene);
+    const textNode = requireTextNode(firstScene);
+    const changedTextNode = Object.freeze({
+      ...textNode,
+      props: Object.freeze({ ...textNode.props, text: "after" }),
+    });
+    const nextScene = freezeScene({
+      ...firstScene,
+      baseRevision: "1",
+      nodes: Object.freeze([root, changedTextNode]),
+      revision: "2",
+    });
+    const options = { viewport: { columns: 20, rows: 4 } };
+
+    const first = requireRender(cache.render(firstScene, options));
+    const next = requireRender(cache.render(nextScene, options));
+
+    expect(next.frame.spans.map((span) => span.text).join("")).toContain("after");
+    expect(next.layout).toBe(first.layout);
+    expect(next.bindings).toBe(first.bindings);
+    expect(next.commandTargets).toBe(first.commandTargets);
+    expect(next.hitRegions).toBe(first.hitRegions);
+    expect(next.targets).toBe(first.targets);
     expect(cache.reuseStats).toEqual({ layoutHits: 1, layoutMisses: 1 });
   });
 
@@ -252,9 +332,11 @@ describe("scene render cache", () => {
     const reused = requireRender(cache.render(scene, options));
     expect(reused).toBe(first);
     expect(cache.size).toBe(1);
+    expect(cache.weight).toBeGreaterThan(0);
 
     cache.clear();
     expect(cache.size).toBe(0);
+    expect(cache.weight).toBe(0);
     expect(cache.stats).toEqual({ bypasses: 0, evictions: 0, hits: 1, misses: 1 });
 
     const afterClear = requireRender(cache.render(scene, options));
@@ -280,6 +362,23 @@ describe("scene render cache", () => {
     expect(cache.stats).toEqual({ bypasses: 0, evictions: 0, hits: 511, misses: 1 });
   });
 
+  it("bounds long streams by retained cell and byte weight", () => {
+    const cache = createSceneRenderCache({ maxEntries: 128, maxWeight: 8_192 });
+    const scene = freezeScene(textScene("stream"));
+    for (let attempt = 0; attempt < 512; attempt += 1) {
+      requireRender(
+        cache.render(scene, {
+          frameId: String(attempt),
+          viewport: { columns: 20, rows: 4 },
+        }),
+      );
+    }
+
+    expect(cache.size).toBeLessThanOrEqual(cache.maxEntries);
+    expect(cache.weight).toBeLessThanOrEqual(cache.maxWeight);
+    expect(cache.stats.evictions).toBeGreaterThan(0);
+  });
+
   it("evicts least-recently-used entries at the configured bound", () => {
     const cache = createSceneRenderCache({ maxEntries: 2 });
     const scene = textScene("stable");
@@ -297,6 +396,8 @@ describe("scene render cache", () => {
   it("rejects unbounded cache configuration", () => {
     expect(() => createSceneRenderCache({ maxEntries: 0 })).toThrow(RangeError);
     expect(() => createSceneRenderCache({ maxEntries: MAX_SAFE_ENTRIES + 1 })).toThrow(RangeError);
+    expect(() => createSceneRenderCache({ maxWeight: 0 })).toThrow(RangeError);
+    expect(() => createSceneRenderCache({ maxWeight: 1_073_741_825 })).toThrow(RangeError);
   });
 });
 

@@ -23,8 +23,14 @@ import {
   type SceneProjectionOptions,
 } from "./scene.ts";
 
-const DEFAULT_ELEMENT_RENDER_CACHE = createSceneRenderCache({ maxEntries: 128 });
+const DEFAULT_ELEMENT_RENDER_CACHES = new WeakMap<UIElement, SceneRenderCache>();
 const projectionCache = new WeakMap<UIElement, ProjectionCacheEntry>();
+const immutableElements = new WeakSet<object>();
+const mutableElements = new WeakSet<object>();
+const immutableStyleStates = new WeakSet<object>();
+const mutableStyleStates = new WeakSet<object>();
+const styleStateTokens = new WeakMap<object, number>();
+let nextStyleStateToken = 1;
 
 export interface SceneRenderOptions extends SceneProjectionOptions {
   readonly unicodeProfile?: UnicodeProfileId;
@@ -62,7 +68,7 @@ export function renderElement(
     options.inputSelection === undefined
       ? projected.value.inputSelections.get(String(options.focusedNodeId ?? ""))
       : options.inputSelection;
-  const result = renderSceneWithCache(projected.value.scene, options, inputSelection);
+  const result = renderSceneWithCache(element, projected.value.scene, options, inputSelection);
   if (!result.ok) return result;
   return contractSuccess(
     Object.freeze({
@@ -91,7 +97,7 @@ function projectElementCached(
   // Viewport factories are intentionally resolved on every call. Their
   // output may depend on caller-owned state even when the factory element is
   // referentially stable; retaining it would violate revision invalidation.
-  if (element.kind === "fragment" || !Object.isFrozen(element)) {
+  if (element.kind === "fragment" || !isImmutableElement(element)) {
     return projectElementWithMetadata(element, options);
   }
 
@@ -130,6 +136,13 @@ function projectionCacheMatches(
 
 function styleStateKey(state: SceneProjectionOptions["styleState"]): string | null {
   if (state === undefined) return null;
+  if (isImmutableStyleState(state)) {
+    const existing = styleStateTokens.get(state);
+    if (existing !== undefined) return `identity:${String(existing)}`;
+    const token = nextStyleStateToken++;
+    styleStateTokens.set(state, token);
+    return `identity:${String(token)}`;
+  }
   const nodes = Object.keys(state.states)
     .toSorted()
     .map((id) => {
@@ -143,6 +156,40 @@ function styleStateKey(state: SceneProjectionOptions["styleState"]): string | nu
     state.activeNodeIds.map((id) => id.toString(10)).join(","),
     nodes.join(";"),
   ].join("|");
+}
+
+function isImmutableElement(element: UIElement): boolean {
+  if (immutableElements.has(element)) return true;
+  if (mutableElements.has(element)) return false;
+  const immutable = isDeeplyFrozen(element);
+  (immutable ? immutableElements : mutableElements).add(element);
+  return immutable;
+}
+
+function isImmutableStyleState(state: NonNullable<SceneProjectionOptions["styleState"]>): boolean {
+  if (immutableStyleStates.has(state)) return true;
+  if (mutableStyleStates.has(state)) return false;
+  const immutable = isDeeplyFrozen(state);
+  (immutable ? immutableStyleStates : mutableStyleStates).add(state);
+  return immutable;
+}
+
+function isDeeplyFrozen(value: object, active = new WeakSet<object>()): boolean {
+  if (!Object.isFrozen(value)) return false;
+  if (active.has(value)) return true;
+  active.add(value);
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key !== "string") return false;
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (descriptor === undefined || !("value" in descriptor) || descriptor.get !== undefined) {
+      return false;
+    }
+    const child: unknown = descriptor.value;
+    if (child !== null && typeof child === "object" && !isDeeplyFrozen(child, active)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function styleStateFlags(state: {
@@ -202,6 +249,7 @@ function rebaseProjection(
 }
 
 function renderSceneWithCache(
+  element: UIElement,
   scene: SceneSnapshot,
   options: SceneRenderOptions,
   inputSelection: InputCursorSelection | null | undefined,
@@ -215,7 +263,15 @@ function renderSceneWithCache(
     styleEnvironment: options.styleEnvironment,
     ...(options.theme === undefined ? {} : { theme: options.theme }),
   };
-  return (options.renderCache ?? DEFAULT_ELEMENT_RENDER_CACHE).render(scene, coreOptions);
+  return (options.renderCache ?? defaultElementRenderCache(element)).render(scene, coreOptions);
+}
+
+function defaultElementRenderCache(element: UIElement): SceneRenderCache {
+  const existing = DEFAULT_ELEMENT_RENDER_CACHES.get(element);
+  if (existing !== undefined) return existing;
+  const cache = createSceneRenderCache({ maxEntries: 128 });
+  DEFAULT_ELEMENT_RENDER_CACHES.set(element, cache);
+  return cache;
 }
 
 /** Renders an already projected scene through the public core renderer. */
