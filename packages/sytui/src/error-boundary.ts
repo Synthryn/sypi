@@ -19,6 +19,10 @@ const MAX_PUBLIC_AGGREGATE_ERRORS = 16;
 const MAX_PUBLIC_ERROR_DEPTH = 8;
 const MAX_PUBLIC_AGGREGATE_NODES = 128;
 const PUBLIC_AGGREGATE_OMISSION_MESSAGE = "additional aggregate failures omitted";
+const SOURCE_CLEANUP_FAILURE_MESSAGES = new Set([
+  "SyTUI input attachment cleanup failed",
+  "SyTUI source cleanup failed",
+]);
 
 interface FailureTraversalState {
   readonly aggregates: WeakSet<object>;
@@ -103,19 +107,25 @@ export function adaptPublicPromise<Value>(operation: Promise<Value>): Promise<Va
   }
 }
 
-function adaptPublicCall<Value>(operation: () => Promise<Value>): Promise<Value> {
+function adaptPublicCall<Value>(
+  operation: () => Promise<Value>,
+  adaptRejection: (cause: unknown) => SytuiAppError | AggregateError = adaptThrownFailure,
+): Promise<Value> {
   try {
-    return adaptPublicPromise(operation());
+    return operation().catch((cause: unknown) => {
+      throw adaptRejection(cause);
+    });
   } catch (cause: unknown) {
-    return Promise.reject(adaptThrownFailure(cause));
+    return Promise.reject(adaptRejection(cause));
   }
 }
 
 function adaptPublicResult<Value, Result>(
   operation: () => Promise<Value>,
   adapt: (value: Value) => Result,
+  adaptRejection: (cause: unknown) => SytuiAppError | AggregateError = adaptThrownFailure,
 ): Promise<Result> {
-  return adaptPublicCall(operation).then((value) => {
+  return adaptPublicCall(operation, adaptRejection).then((value) => {
     try {
       return adapt(value);
     } catch (cause: unknown) {
@@ -127,6 +137,22 @@ function adaptPublicResult<Value, Result>(
 function adaptThrownFailure(cause: unknown): SytuiAppError | AggregateError {
   const adapted = adaptPublicFailure(cause);
   return adapted ?? unknownPublicFailure();
+}
+
+function adaptLifecycleFailure(cause: unknown): SytuiAppError | AggregateError {
+  return adaptThrownFailure(unwrapSingleSourceCleanup(cause));
+}
+
+function unwrapSingleSourceCleanup(value: unknown): unknown {
+  if (!isAggregateError(value)) return value;
+  try {
+    if (!SOURCE_CLEANUP_FAILURE_MESSAGES.has(value.message) || value.errors.length !== 1) {
+      return value;
+    }
+    return value.errors[0];
+  } catch {
+    return value;
+  }
 }
 
 /** Wrap one assembled app without exposing the host implementation classes. */
@@ -184,7 +210,8 @@ export function adaptPublicApp<State>(app: SytuiApp<State>): SytuiApp<State> {
     },
     get lastError(): unknown {
       try {
-        return adaptPublicFailure(app.lastError);
+        const failure = app.lastError;
+        return failure === null ? null : adaptLifecycleFailure(failure);
       } catch (cause: unknown) {
         return adaptThrownFailure(cause);
       }
@@ -194,9 +221,9 @@ export function adaptPublicApp<State>(app: SytuiApp<State>): SytuiApp<State> {
     step: (): ReturnType<SytuiApp<State>["step"]> =>
       adaptPublicResult(() => app.step(), adaptStepReceipt),
     run: (): ReturnType<SytuiApp<State>["run"]> =>
-      adaptPublicResult(() => app.run(), adaptRunReceipt),
+      adaptPublicResult(() => app.run(), adaptRunReceipt, adaptLifecycleFailure),
     close: (): ReturnType<SytuiApp<State>["close"]> =>
-      adaptPublicResult(() => app.close(), adaptCloseReport),
+      adaptPublicResult(() => app.close(), adaptCloseReport, adaptLifecycleFailure),
     invalidate: (): ReturnType<SytuiApp<State>["invalidate"]> =>
       adaptPublicResult(
         () => app.invalidate(),
@@ -204,7 +231,7 @@ export function adaptPublicApp<State>(app: SytuiApp<State>): SytuiApp<State> {
       ),
     whenIdle: (): ReturnType<SytuiApp<State>["whenIdle"]> => adaptPublicCall(() => app.whenIdle()),
     dispose: (): ReturnType<SytuiApp<State>["dispose"]> =>
-      adaptPublicResult(() => app.dispose(), adaptCloseReport),
+      adaptPublicResult(() => app.dispose(), adaptCloseReport, adaptLifecycleFailure),
   });
 }
 
