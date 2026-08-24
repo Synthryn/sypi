@@ -83,13 +83,13 @@ export class HoverOwnerTracker {
 
   private transition(nextOwnerId: bigint | null, reset: boolean): HoverOwnerCommit {
     const previousOwnerId = this.#ownerId;
-    if (previousOwnerId === nextOwnerId && !reset) {
+    if (previousOwnerId === nextOwnerId) {
       return freezeHoverCommit(
         previousOwnerId,
         nextOwnerId,
         this.#invalidationEpoch,
         [],
-        "unchanged",
+        reset ? "reset" : "unchanged",
       );
     }
     const invalidatedNodeIds =

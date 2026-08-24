@@ -152,4 +152,23 @@ describe("hover owner tracking", () => {
     expect(tracker.ownerId).toBeNull();
     expect(tracker.invalidationEpoch).toBe(2n);
   });
+
+  it("keeps repeated resets idempotent when no owner is committed", () => {
+    const tracker = new HoverOwnerTracker();
+
+    expect(tracker.reset()).toEqual({
+      invalidatedNodeIds: [],
+      invalidationEpoch: 0n,
+      ownerId: null,
+      previousOwnerId: null,
+      reason: "reset",
+    });
+    expect(tracker.reset()).toEqual({
+      invalidatedNodeIds: [],
+      invalidationEpoch: 0n,
+      ownerId: null,
+      previousOwnerId: null,
+      reason: "reset",
+    });
+  });
 });
