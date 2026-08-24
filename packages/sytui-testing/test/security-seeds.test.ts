@@ -102,6 +102,7 @@ function componentManifest(overrides: Readonly<Record<string, unknown>> = {}): u
     contractId: "sytui.core",
     contractRevision: SYTUI_CORE_REVISION,
     semanticHash: "b".repeat(64),
+    extensionApi: ">=0.4 <0.5",
     contributionId: "security.surface",
     installationId: "security.install",
     instanceId: "security.instance",
