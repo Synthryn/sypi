@@ -28,7 +28,8 @@ function lockOwnerToken() {
   return randomBytes(32).toString("hex");
 }
 
-function lockSnapshot(path, expectedOutput) {
+function lockSnapshot(path, expectedOutput, parentGuard) {
+  parentGuard?.assertCurrent();
   assertSafePublicationPath(path);
   const descriptor = openSync(path, "r");
   try {
@@ -72,41 +73,58 @@ function sameLock(snapshot, expected) {
   );
 }
 
-function unlinkOwnedLock(path, expected) {
+function unlinkOwnedLock(path, expected, parentGuard) {
   try {
-    const current = lockSnapshot(path, expected.payload.output);
+    parentGuard?.assertCurrent();
+    const current = lockSnapshot(path, expected.payload.output, parentGuard);
     if (!sameLock(current, expected)) return false;
     unlinkSync(path);
+    parentGuard?.assertCurrent();
     return true;
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return false;
+    if (
+      error instanceof Error &&
+      (error.message.startsWith("release candidate publication parent changed:") ||
+        ("code" in error && error.code === "ENOENT"))
+    )
+      return false;
     return false;
   }
 }
 
-function unlinkByIdentity(path, expectedStats) {
+function unlinkByIdentity(path, expectedStats, parentGuard) {
   try {
+    parentGuard?.assertCurrent();
     const current = lstatSync(path);
     if (current.isSymbolicLink() || statIdentity(current) !== statIdentity(expectedStats))
       return false;
     unlinkSync(path);
+    parentGuard?.assertCurrent();
     return true;
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return false;
+    if (
+      error instanceof Error &&
+      (error.message.startsWith("release candidate publication parent changed:") ||
+        ("code" in error && error.code === "ENOENT"))
+    )
+      return false;
     return false;
   }
 }
 
-function restoreQuarantinedLock(quarantine, path) {
+function restoreQuarantinedLock(quarantine, path, parentGuard) {
   try {
+    parentGuard?.assertCurrent();
     lstatSync(path);
     return false;
   } catch (error) {
     if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") return false;
   }
   try {
+    parentGuard?.assertCurrent();
     linkSync(quarantine, path);
     unlinkSync(quarantine);
+    parentGuard?.assertCurrent();
     return true;
   } catch {
     return false;
@@ -117,7 +135,8 @@ function quarantinePath(path, token, purpose) {
   return `${path}.${purpose}-${token}`;
 }
 
-function openOwnedLock(path, output, token) {
+function openOwnedLock(path, output, token, parentGuard) {
+  parentGuard?.assertCurrent();
   assertSafePublicationPath(path);
   const descriptor = openSync(path, "wx", 0o600);
   let stats;
@@ -134,6 +153,7 @@ function openOwnedLock(path, output, token) {
     );
     fsyncSync(descriptor);
     stats = fstatSync(descriptor);
+    parentGuard?.assertCurrent();
     const pathStats = lstatSync(path);
     if (pathStats.isSymbolicLink() || statIdentity(pathStats) !== statIdentity(stats)) {
       throw new Error("release candidate publication lock changed while it was being created");
@@ -142,16 +162,16 @@ function openOwnedLock(path, output, token) {
   } catch (error) {
     stats ??= fstatSync(descriptor);
     closeSync(descriptor);
-    unlinkByIdentity(path, stats);
+    unlinkByIdentity(path, stats, parentGuard);
     throw error;
   }
 }
 
-function releaseOwnedLock(path, output, descriptor, token) {
+function releaseOwnedLock(path, output, descriptor, token, parentGuard) {
   let descriptorStats;
   try {
     descriptorStats = fstatSync(descriptor);
-    const current = lockSnapshot(path, output);
+    const current = lockSnapshot(path, output, parentGuard);
     if (
       statIdentity(current.stats) !== statIdentity(descriptorStats) ||
       current.payload.ownerToken !== token
@@ -159,39 +179,46 @@ function releaseOwnedLock(path, output, descriptor, token) {
       return;
     }
     const quarantine = quarantinePath(path, token, "release");
+    parentGuard?.assertCurrent();
     renameSync(path, quarantine);
+    parentGuard?.assertCurrent();
     try {
-      const moved = lockSnapshot(quarantine, output);
+      const moved = lockSnapshot(quarantine, output, parentGuard);
       if (
         statIdentity(moved.stats) === statIdentity(descriptorStats) &&
         moved.payload.ownerToken === token
       ) {
-        unlinkOwnedLock(quarantine, moved);
+        unlinkOwnedLock(quarantine, moved, parentGuard);
       } else {
-        restoreQuarantinedLock(quarantine, path);
+        restoreQuarantinedLock(quarantine, path, parentGuard);
       }
     } catch (error) {
-      restoreQuarantinedLock(quarantine, path);
+      restoreQuarantinedLock(quarantine, path, parentGuard);
       throw error;
     }
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return;
-    if (error instanceof Error && error.message.includes("changed while it was being read")) return;
+    if (
+      error instanceof Error &&
+      (error.message.includes("changed while it was being read") ||
+        error.message.startsWith("release candidate publication parent changed:"))
+    )
+      return;
     throw error;
   }
 }
 
-export function acquireLock(path, output) {
+export function acquireLock(path, output, parentGuard) {
   const token = lockOwnerToken();
   for (let attempt = 0; attempt < 16; attempt += 1) {
     try {
-      const owned = openOwnedLock(path, output, token);
+      const owned = openOwnedLock(path, output, token, parentGuard);
       let released = false;
       return () => {
         if (released) return;
         released = true;
         try {
-          releaseOwnedLock(path, output, owned.descriptor, token);
+          releaseOwnedLock(path, output, owned.descriptor, token, parentGuard);
         } finally {
           closeSync(owned.descriptor);
         }
@@ -199,7 +226,7 @@ export function acquireLock(path, output) {
     } catch (error) {
       if (!(error instanceof Error) || !("code" in error) || error.code !== "EEXIST") throw error;
       try {
-        lockSnapshot(path, output);
+        lockSnapshot(path, output, parentGuard);
       } catch (snapshotError) {
         if (
           snapshotError instanceof Error &&
@@ -219,37 +246,43 @@ export function acquireLock(path, output) {
   throw new Error("release candidate publication lock changed during acquisition");
 }
 
-export function recoverPublication(journalFile, journal, output, io) {
+export function recoverPublication(journalFile, journal, output, io, parentGuard) {
   if (journal === null) return;
   const backup = journal.backup;
-  const outputExists = destinationExists(output);
+  const outputExists = destinationExists(output, parentGuard);
   if (backup !== null) {
     let backupExists = false;
     try {
+      parentGuard?.assertCurrent();
       lstatSync(backup);
+      parentGuard?.assertCurrent();
       backupExists = true;
     } catch (error) {
       if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error;
     }
-    if (backupExists) readOwnedOutput(backup, output);
-    if (!outputExists && backupExists) io.rename(backup, output);
-    else if (outputExists && backupExists) {
-      const cleanupError = cleanupPath(backup, io);
+    if (backupExists) readOwnedOutput(backup, output, parentGuard);
+    if (!outputExists && backupExists) {
+      parentGuard?.assertCurrent();
+      io.rename(backup, output);
+      parentGuard?.assertCurrent();
+    } else if (outputExists && backupExists) {
+      const cleanupError = cleanupPath(backup, io, parentGuard);
       if (cleanupError !== null)
         throw new Error("candidate stale rollback retained", { cause: cleanupError });
     }
   }
   let temporaryExists = false;
   try {
+    parentGuard?.assertCurrent();
     lstatSync(journal.temporary);
     temporaryExists = true;
   } catch (error) {
     if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error;
   }
   if (temporaryExists) {
-    const cleanupError = cleanupPath(journal.temporary, io);
+    const cleanupError = cleanupPath(journal.temporary, io, parentGuard);
     if (cleanupError !== null)
       throw new Error("candidate temporary staging retained", { cause: cleanupError });
   }
-  removeJournal(journalFile);
+  removeJournal(journalFile, parentGuard);
 }

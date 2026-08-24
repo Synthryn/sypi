@@ -6,6 +6,7 @@ export {
   RELEASE_CANDIDATE_PUBLICATION_SCHEMA_VERSION,
   writeOwnershipMarker,
 } from "./release-candidate-pack-publication-ownership.mjs";
+export { createPublicationParentGuard } from "./release-candidate-pack-publication-parent.mjs";
 export {
   journalPath,
   lockPath,

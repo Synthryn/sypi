@@ -1,20 +1,12 @@
-import {
-  lstatSync,
-  mkdtempSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { lstatSync, readFileSync, unlinkSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 
 import {
   assertSafePublicationPath,
   RELEASE_CANDIDATE_PUBLICATION_SCHEMA_VERSION,
 } from "./release-candidate-pack-publication-ownership.mjs";
-
-const JOURNAL_KIND = "sytui-release-candidate-publication";
+import { JOURNAL_KIND } from "./release-candidate-pack-publication-journal-write.mjs";
+export { writeJournal } from "./release-candidate-pack-publication-journal-write.mjs";
 
 export function journalPath(parent, name) {
   return join(parent, `.${name}.sytui-release-candidate-journal.json`);
@@ -44,7 +36,8 @@ function validJournalPath(path, parent, name, kind) {
   return kind(parent, name, path);
 }
 
-export function readJournal(path, output, parent, name) {
+export function readJournal(path, output, parent, name, parentGuard) {
+  parentGuard?.assertCurrent();
   let stats;
   try {
     stats = lstatSync(path);
@@ -56,6 +49,7 @@ export function readJournal(path, output, parent, name) {
     throw new Error("release candidate journal is not a regular file");
   }
   let journal;
+  parentGuard?.assertCurrent();
   try {
     journal = JSON.parse(readFileSync(path, "utf8"));
   } catch (error) {
@@ -78,28 +72,12 @@ export function readJournal(path, output, parent, name) {
   return journal;
 }
 
-export function writeJournal(path, state) {
-  const staging = mkdtempSync(join(dirname(path), `.${basename(path)}-`));
+export function removeJournal(path, parentGuard) {
   try {
-    writeFileSync(
-      join(staging, basename(path)),
-      `${JSON.stringify({
-        ...state,
-        kind: JOURNAL_KIND,
-        schemaVersion: RELEASE_CANDIDATE_PUBLICATION_SCHEMA_VERSION,
-      })}\n`,
-      { mode: 0o600 },
-    );
-    renameSync(join(staging, basename(path)), path);
-  } finally {
-    rmSync(staging, { force: true, recursive: true });
-  }
-}
-
-export function removeJournal(path) {
-  try {
+    parentGuard?.assertCurrent();
     assertSafePublicationPath(path);
     unlinkSync(path);
+    parentGuard?.assertCurrent();
   } catch (error) {
     if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error;
   }

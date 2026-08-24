@@ -54,10 +54,12 @@ function nearestExistingDirectory(path) {
   while (true) {
     try {
       const stats = lstatSync(current);
-      if (stats.isSymbolicLink() && dirname(current) !== dirname(dirname(current))) {
+      const systemRootSymlink =
+        stats.isSymbolicLink() && dirname(current) === dirname(dirname(current));
+      if (stats.isSymbolicLink() && !systemRootSymlink) {
         throw new Error(`release candidate path contains a symbolic link: ${current}`);
       }
-      if (!stats.isDirectory()) {
+      if (!stats.isDirectory() && !systemRootSymlink) {
         throw new Error(`release candidate path is not a directory: ${current}`);
       }
       assertExistingDirectoryComponents(current, true);
@@ -146,6 +148,7 @@ export function assertArtifactOutput(directory) {
   return Object.freeze({
     canonicalOutput,
     canonicalParent: parentInspection.canonical,
+    parentIdentity: statIdentity(parentInspection.stats),
     output,
     parent,
     name: basename(output),
@@ -164,7 +167,8 @@ function markerPayload(output) {
   };
 }
 
-export function readOwnedOutput(directory, expectedOutput) {
+export function readOwnedOutput(directory, expectedOutput, parentGuard) {
+  parentGuard?.assertCurrent();
   const marker = markerPath(directory);
   let markerStats;
   try {
@@ -183,6 +187,7 @@ export function readOwnedOutput(directory, expectedOutput) {
   }
   let payload;
   try {
+    parentGuard?.assertCurrent();
     payload = JSON.parse(readFileSync(marker, "utf8"));
   } catch (error) {
     throw new Error(`release candidate ownership marker is malformed: ${marker}`, { cause: error });
@@ -197,14 +202,15 @@ export function readOwnedOutput(directory, expectedOutput) {
   return true;
 }
 
-export function destinationExists(directory) {
+export function destinationExists(directory, parentGuard) {
   try {
+    parentGuard?.assertCurrent();
     assertSafePublicationPath(directory);
     const stats = lstatSync(directory);
     if (stats.isSymbolicLink() || !stats.isDirectory()) {
       throw new Error(`candidate output is not a regular directory: ${directory}`);
     }
-    readOwnedOutput(directory, directory);
+    readOwnedOutput(directory, directory, parentGuard);
     return true;
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return false;
@@ -212,18 +218,22 @@ export function destinationExists(directory) {
   }
 }
 
-export function cleanupPath(path, io) {
+export function cleanupPath(path, io, parentGuard) {
   try {
+    parentGuard?.assertCurrent();
     assertSafePublicationPath(path);
     io.remove(path, { force: true, recursive: true });
+    parentGuard?.assertCurrent();
     return null;
   } catch (error) {
     return error;
   }
 }
 
-export function writeOwnershipMarker(directory, output) {
+export function writeOwnershipMarker(directory, output, parentGuard) {
+  parentGuard?.assertCurrent();
   writeFileSync(markerPath(directory), `${JSON.stringify(markerPayload(output))}\n`, {
     mode: 0o600,
   });
+  parentGuard?.assertCurrent();
 }

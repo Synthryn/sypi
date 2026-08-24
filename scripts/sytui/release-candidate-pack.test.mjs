@@ -173,6 +173,15 @@ async function waitForFiles(paths) {
   throw new Error("lock contender barrier timed out");
 }
 
+function assertCauseMessage(error, pattern) {
+  let current = error;
+  while (current instanceof Error) {
+    if (pattern.test(current.message)) return;
+    current = current.cause;
+  }
+  assert.fail(`error cause did not match ${String(pattern)}`);
+}
+
 test("validates a lockstep private package set and exact spec identity", () => {
   const artifact = candidate();
   const entries = new Map([[PACKAGE_NAME, { manifest: PACKAGE_MANIFEST }]]);
@@ -374,6 +383,93 @@ test("rejects a nested symlink ancestor before creating an output directory", ()
     assert.deepEqual(readdirSync(target), []);
   } finally {
     rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("fails closed before journal writes when its parent is replaced by a symlink", () => {
+  const root = mkdtempSync(join(tmpdir(), "sytui-release-publication-parent-"));
+  const output = join(root, "candidate");
+  const movedRoot = mkdtempSync(join(tmpdir(), "sytui-release-publication-moved-"));
+  const moved = join(movedRoot, "original");
+  const attackerRoot = mkdtempSync(join(tmpdir(), "sytui-release-publication-attacker-"));
+  const attackerTarget = join(attackerRoot, "target");
+  mkdirSync(attackerTarget);
+  const sentinel = join(attackerTarget, "sentinel.txt");
+  writeFileSync(sentinel, "attacker sentinel\n");
+  let staged = false;
+  try {
+    const fixture = publicationFixture(root);
+    let failure;
+    try {
+      publishReleaseCandidate(output, fixture.artifact, fixture.receipt, fixture.tarballs, {
+        mkdtemp(path) {
+          const created = mkdtempSync(path);
+          if (!staged) {
+            staged = true;
+            renameSync(root, moved);
+            symlinkSync(attackerTarget, root, "dir");
+          }
+          return created;
+        },
+      });
+    } catch (error) {
+      failure = error;
+    }
+    assert.ok(failure instanceof Error);
+    assertCauseMessage(failure, /release candidate publication parent changed/u);
+    assert.deepEqual(readdirSync(attackerTarget), ["sentinel.txt"]);
+    assert.equal(readFileSync(sentinel, "utf8"), "attacker sentinel\n");
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+    rmSync(movedRoot, { force: true, recursive: true });
+    rmSync(attackerRoot, { force: true, recursive: true });
+  }
+});
+
+test("fails closed after a parent swap between output rename and journal update", () => {
+  const root = mkdtempSync(join(tmpdir(), "sytui-release-publication-parent-"));
+  const output = join(root, "candidate");
+  const movedRoot = mkdtempSync(join(tmpdir(), "sytui-release-publication-moved-"));
+  const moved = join(movedRoot, "original");
+  const attackerRoot = mkdtempSync(join(tmpdir(), "sytui-release-publication-attacker-"));
+  const attackerTarget = join(attackerRoot, "target");
+  mkdirSync(attackerTarget);
+  const sentinel = join(attackerTarget, "sentinel.txt");
+  writeFileSync(sentinel, "attacker sentinel\n");
+  let renamed = false;
+  try {
+    const fixture = publicationFixture(root);
+    publishReleaseCandidate(output, fixture.artifact, fixture.receipt, fixture.tarballs);
+    const replacement = publicationFixture(root);
+    let failure;
+    try {
+      publishReleaseCandidate(
+        output,
+        replacement.artifact,
+        replacement.receipt,
+        replacement.tarballs,
+        {
+          rename(source, target) {
+            renameSync(source, target);
+            if (!renamed) {
+              renamed = true;
+              renameSync(root, moved);
+              symlinkSync(attackerTarget, root, "dir");
+            }
+          },
+        },
+      );
+    } catch (error) {
+      failure = error;
+    }
+    assert.ok(failure instanceof Error);
+    assertCauseMessage(failure, /release candidate publication parent changed/u);
+    assert.deepEqual(readdirSync(attackerTarget), ["sentinel.txt"]);
+    assert.equal(readFileSync(sentinel, "utf8"), "attacker sentinel\n");
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+    rmSync(movedRoot, { force: true, recursive: true });
+    rmSync(attackerRoot, { force: true, recursive: true });
   }
 });
 

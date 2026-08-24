@@ -45,6 +45,8 @@ export const RELEASE_CANDIDATE_PACK_BUDGETS = Object.freeze({
     maxComplexity: 80,
     nextSplit: "path admission from marker ownership validation",
   }),
+  "scripts/sytui/release-candidate-pack-publication-parent.mjs": budget(60, 10, "parent identity"),
+  "scripts/sytui/release-candidate-pack-publication-journal-write.mjs": budget(80, 20, "journal"),
   "scripts/sytui/release-candidate-pack-publication-journal.mjs": Object.freeze({
     maxLines: 120,
     maxComplexity: 30,
@@ -55,6 +57,7 @@ export const RELEASE_CANDIDATE_PACK_BUDGETS = Object.freeze({
     maxComplexity: 100,
     nextSplit: "lock acquisition from crash recovery",
   }),
+  "scripts/sytui/release-candidate-pack-publication-transaction.mjs": budget(100, 30, "txn"),
   "scripts/sytui/release-candidate-pack-receipt.mjs": Object.freeze({
     maxLines: 136,
     maxComplexity: 44,

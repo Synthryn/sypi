@@ -1,20 +1,15 @@
 import { mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
-import { join } from "node:path";
 
-import { writeArtifact, writeReleaseCandidateReceipt } from "./release-candidate-pack-support.mjs";
 import {
   acquireLock,
   assertArtifactOutput,
   cleanupPath,
-  destinationExists,
+  createPublicationParentGuard,
   journalPath,
   lockPath,
-  readJournal,
-  recoverPublication,
   removeJournal,
-  writeJournal,
-  writeOwnershipMarker,
 } from "./release-candidate-pack-publication-safety.mjs";
+import { runPublicationTransaction } from "./release-candidate-pack-publication-transaction.mjs";
 
 const DEFAULT_IO = Object.freeze({
   mkdtemp: mkdtempSync,
@@ -24,52 +19,54 @@ const DEFAULT_IO = Object.freeze({
 const withCause = (message, cause) => new Error(message, { cause });
 
 export function publishReleaseCandidate(directory, artifact, receipt, tarballs, ioOverrides = {}) {
-  const { output, parent, name } = assertArtifactOutput(directory);
+  const initial = assertArtifactOutput(directory);
+  const { output, parent, name } = initial;
   mkdirSync(parent, { recursive: true });
+  const validated = assertArtifactOutput(output);
+  const parentGuard = createPublicationParentGuard(
+    validated.parent,
+    validated.canonicalParent,
+    validated.parentIdentity,
+  );
   const io = { ...DEFAULT_IO, ...ioOverrides };
   const lockFile = lockPath(parent, name);
   const journalFile = journalPath(parent, name);
-  const releaseLock = acquireLock(lockFile, output);
+  const releaseLock = acquireLock(lockFile, output, parentGuard);
   let temporary;
   let backup;
   let backupOwned = false;
   let installed = false;
   let failure = null;
-  try {
-    recoverPublication(journalFile, readJournal(journalFile, output, parent, name), output, io);
-    temporary = io.mkdtemp(join(parent, `.${name}.sytui-release-candidate-`));
-    writeJournal(journalFile, { backup: null, output, phase: "prepared", temporary });
-    writeArtifact(temporary, artifact, tarballs);
-    writeReleaseCandidateReceipt(temporary, receipt);
-    writeOwnershipMarker(temporary, output);
-    if (destinationExists(output)) {
-      backup = io.mkdtemp(join(parent, `.${name}.sytui-release-candidate-backup-`));
-      const cleanupError = cleanupPath(backup, io);
-      if (cleanupError !== null) throw withCause("candidate rollback setup failed", cleanupError);
-      writeJournal(journalFile, { backup, output, phase: "backup-move", temporary });
-      io.rename(output, backup);
-      backupOwned = true;
-      writeJournal(journalFile, { backup, output, phase: "backup-moved", temporary });
-    }
-    writeJournal(journalFile, { backup: backup ?? null, output, phase: "install", temporary });
-    io.rename(temporary, output);
-    installed = true;
-    writeJournal(journalFile, { backup: backup ?? null, output, phase: "installed", temporary });
-  } catch (cause) {
-    failure = cause;
-  }
+  const transaction = runPublicationTransaction({
+    artifact,
+    io,
+    journalFile,
+    name,
+    output,
+    parent,
+    parentGuard,
+    receipt,
+    tarballs,
+  });
+  temporary = transaction.temporary;
+  backup = transaction.backup;
+  backupOwned = transaction.backupOwned;
+  installed = transaction.installed;
+  failure = transaction.failure;
   if (failure === null && backupOwned) {
-    const cleanupError = cleanupPath(backup, io);
+    const cleanupError = cleanupPath(backup, io, parentGuard);
     if (cleanupError !== null) {
       failure = withCause(`candidate stale rollback retained at ${backup}`, cleanupError);
     } else backupOwned = false;
   }
   if (failure !== null && backupOwned) {
-    let rollbackError = installed ? cleanupPath(output, io) : null;
+    let rollbackError = installed ? cleanupPath(output, io, parentGuard) : null;
     if (rollbackError === null) {
       installed = false;
       try {
+        parentGuard.assertCurrent();
         io.rename(backup, output);
+        parentGuard.assertCurrent();
         backupOwned = false;
       } catch (cause) {
         rollbackError = cause;
@@ -79,11 +76,13 @@ export function publishReleaseCandidate(directory, artifact, receipt, tarballs, 
       failure = withCause(`rollback failed; previous output retained at ${backup}`, rollbackError);
     }
   }
-  const backupCleanupError = backup !== undefined && !backupOwned ? cleanupPath(backup, io) : null;
+  const backupCleanupError =
+    backup !== undefined && !backupOwned ? cleanupPath(backup, io, parentGuard) : null;
   if (backupCleanupError !== null) {
     failure = withCause(`candidate rollback staging retained at ${backup}`, backupCleanupError);
   }
-  const temporaryCleanupError = temporary === undefined ? null : cleanupPath(temporary, io);
+  const temporaryCleanupError =
+    temporary === undefined ? null : cleanupPath(temporary, io, parentGuard);
   try {
     if (
       (failure === null && !backupOwned) ||
@@ -93,7 +92,7 @@ export function publishReleaseCandidate(directory, artifact, receipt, tarballs, 
         backupCleanupError === null &&
         temporaryCleanupError === null)
     ) {
-      removeJournal(journalFile);
+      removeJournal(journalFile, parentGuard);
     }
     if (failure !== null) {
       if (temporaryCleanupError !== null) failure = withCause("temporary retained", failure);

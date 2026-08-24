@@ -1,0 +1,50 @@
+import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { RELEASE_CANDIDATE_PUBLICATION_SCHEMA_VERSION } from "./release-candidate-pack-publication-ownership.mjs";
+
+const parentChangedPrefix = "release candidate publication parent changed:";
+export const JOURNAL_KIND = "sytui-release-candidate-publication";
+
+export function writeJournal(path, state, parentGuard) {
+  parentGuard?.assertCurrent();
+  const staging = mkdtempSync(join(dirname(path), `.${basename(path)}-`));
+  let failure = null;
+  try {
+    parentGuard?.assertCurrent();
+    writeFileSync(
+      join(staging, basename(path)),
+      `${JSON.stringify({
+        ...state,
+        kind: JOURNAL_KIND,
+        schemaVersion: RELEASE_CANDIDATE_PUBLICATION_SCHEMA_VERSION,
+      })}\n`,
+      { mode: 0o600 },
+    );
+    parentGuard?.assertCurrent();
+    renameSync(join(staging, basename(path)), path);
+    parentGuard?.assertCurrent();
+  } catch (error) {
+    failure = error;
+  }
+  let cleanup = true;
+  if (parentGuard !== undefined) {
+    try {
+      parentGuard.assertCurrent();
+    } catch (error) {
+      const changed = error instanceof Error && error.message.startsWith(parentChangedPrefix);
+      if (!changed && failure === null) failure = error;
+      if (changed) {
+        cleanup = false;
+        if (failure === null) failure = error;
+      }
+    }
+  }
+  if (cleanup) {
+    try {
+      rmSync(staging, { force: true, recursive: true });
+    } catch (error) {
+      if (failure === null) failure = error;
+    }
+  }
+  if (failure !== null) throw failure;
+}
