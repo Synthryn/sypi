@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { AppShell, Chart, CommandPalette, StatusBar, Tree, Text } from "../src/index.ts";
+import { AppShell, Button, Chart, CommandPalette, StatusBar, Text, Tree } from "../src/index.ts";
 import { childAt, projectUi, requireRender } from "./helpers.ts";
 import { renderElement, type UIElement, type UIPropValue } from "@sytui/jsx";
 
@@ -20,6 +20,11 @@ function isPropRecord(value: UIPropValue): value is Readonly<Record<string, UIPr
 
 function isPropArray(value: UIPropValue): value is readonly UIPropValue[] {
   return Array.isArray(value);
+}
+
+function required<Value>(value: Value | undefined, message: string): Value {
+  if (value === undefined) throw new Error(message);
+  return value;
 }
 
 describe("@sytui/ui component catalogue", () => {
@@ -134,6 +139,83 @@ describe("@sytui/ui component catalogue", () => {
     expect(result.props.bindings).toEqual(
       expect.arrayContaining([expect.objectContaining({ commandId: "task.build" })]),
     );
+  });
+
+  it("keeps narrow drawer tasks, content, focus, and outside-click dismissal reachable", () => {
+    const shell = AppShell({
+      id: "responsive-app",
+      columns: 20,
+      sidebar: Button({
+        id: "task",
+        label: "run task",
+        commandId: "task.run",
+        children: Text({ text: "run task" }),
+      }),
+      sidebarOpen: true,
+      children: Button({
+        id: "content-action",
+        label: "open content",
+        commandId: "content.open",
+        children: Text({ text: "open content" }),
+      }),
+    });
+    const rendered = requireRender(
+      renderElement(shell, {
+        baseRevision: null,
+        revision: 1n,
+        sessionGeneration: 1n,
+        viewport: { columns: 20, rows: 8 },
+      }),
+    );
+    const task = required(
+      rendered.scene.nodes.find((node) => node.semantics?.name === "run task"),
+      "missing run task action",
+    );
+    const content = required(
+      rendered.scene.nodes.find((node) => node.semantics?.name === "main content"),
+      "missing main content",
+    );
+    const drawer = required(
+      rendered.scene.nodes.find((node) => node.semantics?.role === "menu"),
+      "missing sidebar drawer",
+    );
+    const backdrop = required(
+      rendered.scene.nodes.find((node) => node.semantics?.name === "close sidebar"),
+      "missing sidebar backdrop",
+    );
+    expect(backdrop).toMatchObject({
+      style: { interaction: { focusable: false, pointerEvents: "auto" } },
+      bindings: [
+        {
+          commandId: "shell.sidebar.close",
+          pointerRoutes: [
+            { gesture: "activate", button: "primary" },
+            { gesture: "context", button: "secondary" },
+          ],
+        },
+      ],
+    });
+    for (const node of [task, content, drawer, backdrop]) {
+      const placement = rendered.result.layout.placements.find(
+        (candidate) => candidate.id === node.id,
+      );
+      expect(placement, `missing placement for ${node.id}`).toMatchObject({
+        visible: true,
+      });
+    }
+    expect(rendered.interaction.focusOrder).toContain(BigInt(task.id));
+    expect(rendered.interaction.focusOrder).toContain(BigInt(drawer.id));
+    expect(rendered.interaction.hitRegions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ targetId: BigInt(task.id) }),
+        expect.objectContaining({ targetId: BigInt(backdrop.id) }),
+      ]),
+    );
+    const closeBinding = rendered.scene.nodes
+      .flatMap((node) => node.bindings)
+      .find((binding) => binding.commandId === "shell.sidebar.close");
+    expect(closeBinding?.keyboardRoutes).toEqual([{ keys: ["Escape"] }]);
+    expect(closeBinding?.pointerRoutes).toEqual([{ gesture: "context", button: "secondary" }]);
   });
 
   it("flattens expanded tree branches with separate select and toggle routes", () => {

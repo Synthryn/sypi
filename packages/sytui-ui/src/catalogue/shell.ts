@@ -1,13 +1,22 @@
-import type { UIChild, UICommonProps, UIElement, UIKey } from "@sytui/jsx";
+import {
+  View as NativeView,
+  type UIChild,
+  type UICommonProps,
+  type UIElement,
+  type UIKey,
+} from "@sytui/jsx";
+import { createActionBinding } from "../actions.ts";
 import type { CatalogueComponent } from "../component-types.ts";
 import { Button, Text } from "../controls.ts";
 import { Navbar, Panel, Sidebar, Stack } from "../layout.ts";
 import { Popover } from "../overlays.ts";
+import { cleanProps } from "../component-utils.ts";
 import { withRelationships } from "../component-helpers.ts";
 import { StatusBar } from "./status.ts";
 import {
   boundedColumns,
   boundedSidebarWidth,
+  narrowDrawerWidth,
   responsiveMode,
   shellSemantics,
   suffixedId,
@@ -58,13 +67,18 @@ export const AppShell: CatalogueComponent<AppShellProps> = (props: AppShellProps
   } = props;
   const safeColumns = boundedColumns(columns);
   const narrow = responsiveMode(safeColumns) === "narrow";
+  const safeSidebarWidth = Math.min(safeColumns, boundedSidebarWidth(sidebarWidth));
+  const navigationWidth =
+    narrow && sidebarNarrowMode === "drawer"
+      ? narrowDrawerWidth(safeColumns, safeSidebarWidth)
+      : safeSidebarWidth;
   const navigation =
     sidebar === undefined
       ? undefined
       : Sidebar({
           id: suffixedId(id, "sidebar"),
           label: sidebarLabel,
-          width: Math.min(safeColumns, boundedSidebarWidth(sidebarWidth)),
+          width: navigationWidth,
           children: sidebar,
         });
   const content = Panel({
@@ -149,6 +163,30 @@ function narrowDrawerBody(options: {
     semantics: { role: "button", state: { expanded: options.open } },
     children: Text({ text: toggleLabel }),
   });
+  const backdrop = NativeView(
+    cleanProps({
+      label: `close ${options.label}`,
+      style: {
+        layout: {
+          direction: "column",
+          width: { kind: "fraction", weight: 1 },
+          height: { kind: "percent", basisPoints: 10_000 },
+        },
+        interaction: { pointerEvents: "auto", focusable: false, disabled: false },
+      },
+      semantics: { role: "region", name: `close ${options.label}` },
+      bindings: [
+        createActionBinding({
+          commandId: options.closeCommandId,
+          title: `close ${options.label}`,
+          pointerRoutes: Object.freeze([
+            { gesture: "activate", button: "primary" },
+            { gesture: "context", button: "secondary" },
+          ]),
+        }),
+      ],
+    }),
+  );
   const drawer = Popover({
     id: suffixedId(options.id, "sidebar-drawer"),
     label: options.label,
@@ -158,7 +196,14 @@ function narrowDrawerBody(options: {
     layer: "modal",
     dismissible: true,
     closeCommandId: options.closeCommandId,
-    children: options.navigation,
+    style: {
+      layout: {
+        direction: "row",
+        width: { kind: "percent", basisPoints: 10_000 },
+        height: { kind: "percent", basisPoints: 10_000 },
+      },
+    },
+    children: [options.navigation, backdrop],
   });
   return Stack({
     id: suffixedId(options.id, "body"),
