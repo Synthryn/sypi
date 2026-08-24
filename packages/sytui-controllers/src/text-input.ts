@@ -115,7 +115,11 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     }
     const history = new TextInputHistory(options.maxHistory, options.maxHistoryBytes);
     const value = options.value ?? "";
+    if (typeof value !== "string") throw new ControllerInputError("initial text must be a string");
     if (value.length > maxLength) throw new ControllerInputError("initial text exceeds maxLength");
+    if (!isWellFormedUtf16(value)) {
+      throw new ControllerInputError("initial text must be well-formed UTF-16 text");
+    }
     const cursor = value.length;
     const metricsCache = new TextInputMetricsCache();
     const metrics = metricsCache.get(value);

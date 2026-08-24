@@ -15,8 +15,9 @@ semantic command IDs; controllers never read terminal handles or render cells.
 movement uses binary search, while insertion and deletion re-segment only the
 smallest neighborhood whose Unicode context can have changed, widening that
 neighborhood when a ZWJ, combining, regional-indicator, or Indic sequence
-requires more context. The returned text is still rebuilt as a string, so
-callers should keep `maxLength` appropriate for their editor surface.
+requires more context. Initial values and every mutation must be well-formed
+UTF-16, and the returned text is still rebuilt as a string, so callers should
+keep `maxLength` appropriate for their editor surface.
 
 ## Clipboard integration
 

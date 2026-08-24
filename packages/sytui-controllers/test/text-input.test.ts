@@ -147,13 +147,10 @@ describe("TextInputController Unicode editing", () => {
     expect(controller.snapshot.cursor).toBe(controller.snapshot.value.length);
   });
 
-  it("does not leave a lone surrogate behind during editing", () => {
-    const controller = new TextInputController({ value: "A\ud83dB" });
-
-    key(controller, "ArrowLeft");
-    dispatch(controller, { kind: "keyboard", key: "Backspace" });
-    expect(controller.snapshot.value).toBe("AB");
-    expect(controller.snapshot.cursor).toBe(1);
+  it("rejects malformed UTF-16 initial values before segmentation", () => {
+    expect(() => new TextInputController({ value: "A\ud83dB" })).toThrow(
+      "initial text must be well-formed UTF-16 text",
+    );
   });
 
   it("tracks explicit focus and blur commands without changing text", () => {
