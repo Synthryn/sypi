@@ -869,7 +869,7 @@ function normalizeKind(value: DiffLineKind | undefined): DiffLineKind {
   return value !== undefined && DIFF_LINE_KINDS.has(value) ? value : "context";
 }
 
-const DIFF_LINE_KINDS: ReadonlySet<DiffLineKind> = new Set([
+const DIFF_LINE_KINDS: ReadonlySet<DiffLineKind> = new Set<DiffLineKind>([
   "added",
   "removed",
   "context",
