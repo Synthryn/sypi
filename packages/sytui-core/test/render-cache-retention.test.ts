@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { SYTUI_CORE_REVISION, type SceneSnapshot } from "@sytui/spec";
+import { SYTUI_CORE_REVISION, type SceneNode, type SceneSnapshot } from "@sytui/spec";
 
 import { createSceneRenderCache } from "../src/render-pipeline.ts";
 
@@ -75,6 +75,18 @@ function freezeScene<T>(value: T, active = new WeakSet<object>()): T {
   return Object.freeze(value);
 }
 
+type TextSceneNode = Omit<SceneNode, "props"> & {
+  readonly props: Extract<SceneNode["props"], { readonly kind: "text" }>;
+};
+
+function requireTextNode(scene: SceneSnapshot): TextSceneNode {
+  const node = scene.nodes[1];
+  if (node === undefined || node.props.kind !== "text") {
+    throw new Error("retention fixture text node is missing");
+  }
+  return node;
+}
+
 describe("scene render cache retention", () => {
   it("does not retain an oversized normalized scene behind a small frame", () => {
     const cache = createSceneRenderCache({ maxEntries: 4, maxWeight: 16_384 });
@@ -125,5 +137,44 @@ describe("scene render cache retention", () => {
     expect(cache.size).toBe(0);
     expect(cache.weight).toBe(0);
     expect(cache.stats.misses).toBe(12);
+  });
+
+  it("does not retain an oversized dirty scene behind a small base entry", () => {
+    const cache = createSceneRenderCache({ maxEntries: 4, maxWeight: 16_384 });
+    const options = { viewport: { columns: 20, rows: 4 } };
+    const base = freezeScene(textScene("base", "1"));
+    const baseTextNode = requireTextNode(base);
+    const oversized = freezeScene({
+      ...base,
+      baseRevision: "1",
+      nodes: [
+        base.nodes[0],
+        {
+          ...baseTextNode,
+          props: { ...baseTextNode.props, text: "x".repeat(16_384) },
+        },
+      ],
+      revision: "2",
+    });
+
+    const first = cache.render(base, options);
+    const dirty = cache.render(oversized, {
+      ...options,
+      dirtyBaseRevision: "1",
+      dirtyNodeIds: ["2"],
+    });
+    const repeated = cache.render(oversized, {
+      ...options,
+      dirtyBaseRevision: "1",
+      dirtyNodeIds: ["2"],
+    });
+
+    expect(first.ok).toBe(true);
+    expect(dirty.ok).toBe(true);
+    expect(repeated.ok).toBe(true);
+    expect(cache.deltaStats).toEqual({ accepted: 2, rejected: 0 });
+    expect(cache.size).toBe(1);
+    expect(cache.weight).toBeLessThanOrEqual(cache.maxWeight);
+    expect(cache.stats).toMatchObject({ hits: 0, misses: 3 });
   });
 });

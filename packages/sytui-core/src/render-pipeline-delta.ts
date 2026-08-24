@@ -181,6 +181,7 @@ function validateDirtyCandidates(
   const values = new Map<string, JsonValue>();
   const hashes = new Map<string, string>();
   const actionIds = new Set<string>();
+  const normalizedActionIds = new Set<string>(base.identity.normalized.ids.actionIds);
   for (const dirtyNodeId of base.dirtyNodeIds) {
     const index = indexes.get(dirtyNodeId);
     const current = index === undefined ? undefined : scene.nodes[index];
@@ -196,7 +197,7 @@ function validateDirtyCandidates(
     const validated = validateSceneNode(current);
     if (!validated.ok || sceneNodeId(validated.value) !== dirtyNodeId) return null;
     if (!sameNodeTopology(previous, current)) return null;
-    if (!validCandidateReferences(current, previous, indexes, base.identity)) return null;
+    if (!validCandidateReferences(current, previous, indexes, normalizedActionIds)) return null;
     for (const binding of current.bindings) {
       if (actionIds.has(binding.actionId)) return null;
       actionIds.add(binding.actionId);
@@ -250,10 +251,10 @@ function patchNormalizedScene(
     sessionGeneration: scene.sessionGeneration,
     nodes: Object.freeze(nodes),
   });
+  const patchedCanonicalJson = canonicalJson(value);
+  if (patchedCanonicalJson === null) return null;
   return Object.freeze({
-    // The cache key below is incremental. The base canonical text remains an
-    // internal fallback artifact; callers never observe this cache-local value.
-    canonicalJson: source.canonicalJson,
+    canonicalJson: patchedCanonicalJson,
     ids: Object.freeze({
       actionIds: Object.freeze(actionIds),
       nodeIds: source.ids.nodeIds,
@@ -291,7 +292,7 @@ function validCandidateReferences(
   candidate: SceneNode,
   previous: SceneNode,
   sourceIndexes: ReadonlyMap<string, number>,
-  identity: SceneRenderIdentity,
+  normalizedActionIds: ReadonlySet<string>,
 ): boolean {
   for (const relationship of candidate.semantics?.relationships ?? []) {
     if (!sourceIndexes.has(relationship)) return false;
@@ -300,10 +301,7 @@ function validCandidateReferences(
   const candidateActionIds = new Set<string>();
   for (const binding of candidate.bindings) {
     if (candidateActionIds.has(binding.actionId)) return false;
-    if (
-      identity.normalized.ids.actionIds.includes(binding.actionId) &&
-      !previousActionIds.has(binding.actionId)
-    ) {
+    if (normalizedActionIds.has(binding.actionId) && !previousActionIds.has(binding.actionId)) {
       return false;
     }
     candidateActionIds.add(binding.actionId);

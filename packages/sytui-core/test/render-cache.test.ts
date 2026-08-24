@@ -170,6 +170,36 @@ function actionScene(
   });
 }
 
+function manyBindingDeltaScene(bindingCount: number): Readonly<{
+  readonly base: SceneSnapshot;
+  readonly next: SceneSnapshot;
+}> {
+  const template = textScene("before");
+  const root = requireViewRoot(template);
+  const textNode = requireTextNode(template);
+  const bindings = Object.freeze(
+    Array.from({ length: bindingCount }, (_, index) => actionBinding(String(index + 1))),
+  );
+  const base = freezeScene({
+    ...template,
+    nodes: [{ ...root }, { ...textNode, bindings }],
+    revision: "1",
+  });
+  const next = freezeScene({
+    ...base,
+    baseRevision: "1",
+    nodes: [
+      base.nodes[0],
+      {
+        ...base.nodes[1],
+        props: { ...textNode.props, text: "after" },
+      },
+    ],
+    revision: "2",
+  });
+  return { base, next };
+}
+
 function changedFixedTextScene(
   previous: SceneSnapshot,
   text: string,
@@ -585,6 +615,25 @@ describe("scene render cache", () => {
     expect(next.ok).toBe(false);
     expect(cache.deltaStats).toEqual({ accepted: 0, rejected: 1 });
   });
+
+  it("admits a near-limit binding delta without quadratic action lookup", () => {
+    const cache = createSceneRenderCache();
+    const { base, next } = manyBindingDeltaScene(65_536);
+    const options = { viewport: { columns: 20, rows: 4 } };
+
+    requireRender(cache.render(base, options));
+    const rendered = requireRender(
+      cache.render(next, {
+        ...options,
+        dirtyBaseRevision: "1",
+        dirtyNodeIds: ["2"],
+      }),
+    );
+
+    expect(rendered.frame.spans.map((span) => span.text).join("")).toContain("after");
+    expect(rendered.bindings).toHaveLength(65_536);
+    expect(cache.deltaStats).toEqual({ accepted: 1, rejected: 0 });
+  }, 30_000);
 
   it("uses indexed dirty-node admission with bounded source access", () => {
     const cache = createSceneRenderCache();
