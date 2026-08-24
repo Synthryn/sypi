@@ -98,6 +98,26 @@ describe("@sytui/ui collection identity", () => {
     expect(() => render(element)).not.toThrow();
   });
 
+  it("bounds long table and grid descendants before scene admission", () => {
+    const ownerId = "o".repeat(128);
+    const itemId = "i".repeat(128);
+    const tableElement = Table({
+      id: ownerId,
+      columns: [{ id: "value", label: "value" }],
+      rows: [{ id: itemId, cells: ["bounded"] }],
+    });
+    const gridElement = DataGrid({
+      id: ownerId,
+      columns: [{ id: "value", label: "value" }],
+      rows: [{ id: itemId, cells: ["bounded"] }],
+    });
+
+    for (const element of [tableElement, gridElement]) {
+      expect(descendantIds(element).every((id) => id.length <= 128)).toBe(true);
+      expect(() => render(element)).not.toThrow();
+    }
+  });
+
   it("keeps list descendants keyed when filtering or reordering", () => {
     const first = List({
       id: "stable-list",

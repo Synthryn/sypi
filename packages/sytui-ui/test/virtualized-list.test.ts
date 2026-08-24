@@ -241,6 +241,23 @@ describe("VirtualizedList", () => {
     expect(replacementCalls.item).toBe(8);
   });
 
+  it("rejects a resize that would exceed the UI materialization cap", () => {
+    const model = createVirtualizedList(options(source(10_000, { key: 0, item: 0 })));
+    const before = model.list.viewport;
+
+    expect(model.resize({ columns: 80, rows: 513 })).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" },
+    });
+    expect(model.list.viewport).toBe(before);
+    expect(model.render().props).toMatchObject({
+      semantics: {
+        role: "status",
+        value: "virtualized list update rejected",
+      },
+    });
+  });
+
   it("renders an actionable diagnostic after a controller rejects a source update", () => {
     const controller = new VirtualizationController({
       itemCount: 100,

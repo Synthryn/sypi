@@ -5,6 +5,17 @@ import { List, Table } from "../src/index.ts";
 import { projectUi } from "./helpers.ts";
 
 const VIEWPORTS = [20, 40, 80, 120] as const;
+const EXPECTED_LIVE_LAYOUT: Readonly<
+  Record<
+    (typeof VIEWPORTS)[number],
+    { readonly header: string; readonly direction: "column" | "row"; readonly sample: string }
+  >
+> = {
+  20: { header: "jobs records", direction: "column", sample: "name: build" },
+  40: { header: "jobs columns", direction: "row", sample: "build" },
+  80: { header: "jobs columns", direction: "row", sample: "build" },
+  120: { header: "jobs columns", direction: "row", sample: "build" },
+};
 
 function tableAt(columns: number): UIElement {
   return Table({
@@ -127,40 +138,44 @@ describe("@sytui/ui responsive table", () => {
     expect(frameText).toContain("state: running");
   });
 
-  it("uses the renderer viewport when the width is omitted", () => {
-    const table = Table({
-      label: "jobs",
-      columns: [
-        { id: "name", label: "name" },
-        { id: "state", label: "state" },
-      ],
-      rows: [{ id: "build", cells: ["build", "ready"] }],
-    });
-    const rendered = renderAt(table, 20);
-    const header = rendered.scene.nodes.find((node) => node.semantics?.name === "jobs records");
-    const row = rendered.scene.nodes.find((node) => node.semantics?.name === "row build");
-
-    expect(header?.style.layout.direction).toBe("column");
-    expect(row?.style.layout.direction).toBe("column");
-    expect(rendered.cellFrame.spans.map((span) => span.text).join("")).toContain("name: build");
-
-    const explicit = renderAt(
-      Table({
+  it.each(VIEWPORTS)(
+    "uses the renderer viewport when the width is omitted at %i columns",
+    (columns) => {
+      const table = Table({
         label: "jobs",
-        viewportColumns: 80,
         columns: [
           { id: "name", label: "name" },
           { id: "state", label: "state" },
         ],
         rows: [{ id: "build", cells: ["build", "ready"] }],
-      }),
-      20,
-    );
-    expect(
-      explicit.scene.nodes.find((node) => node.semantics?.name === "jobs columns")?.style.layout
-        .direction,
-    ).toBe("row");
-  });
+      });
+      const rendered = renderAt(table, columns);
+      const expected = EXPECTED_LIVE_LAYOUT[columns];
+      const header = rendered.scene.nodes.find((node) => node.semantics?.name === expected.header);
+      const row = rendered.scene.nodes.find((node) => node.semantics?.name === "row build");
+
+      expect(header?.style.layout.direction).toBe(expected.direction);
+      expect(row?.style.layout.direction).toBe(expected.direction);
+      expect(rendered.cellFrame.spans.map((span) => span.text).join("")).toContain(expected.sample);
+
+      const explicit = renderAt(
+        Table({
+          label: "jobs",
+          viewportColumns: 80,
+          columns: [
+            { id: "name", label: "name" },
+            { id: "state", label: "state" },
+          ],
+          rows: [{ id: "build", cells: ["build", "ready"] }],
+        }),
+        columns,
+      );
+      expect(
+        explicit.scene.nodes.find((node) => node.semantics?.name === "jobs columns")?.style.layout
+          .direction,
+      ).toBe("row");
+    },
+  );
 
   it("keeps the equal-track table at the wide boundary and above", () => {
     const table = tableAt(40);

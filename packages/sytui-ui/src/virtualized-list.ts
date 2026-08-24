@@ -195,6 +195,14 @@ class VirtualizedListModelImpl<Item> implements VirtualizedListModel<Item> {
   }
 
   resize(viewport: VirtualListViewport): VirtualListResult<VirtualListWindow<Item>> {
+    // The core virtualizer permits a larger materialized window than the UI
+    // scene can safely lower. Reject the resize before mutating either the
+    // list or its controller so a later render cannot bypass the UI cap.
+    if (renderCapacityExceeded(this.list.source.count, viewport.rows, this.list.rowHeight)) {
+      const rejected = renderCapacityFailure();
+      this.#rejection = rejected.ok ? undefined : rejected.error.remedy;
+      return rejected;
+    }
     const resized = this.list.resize(viewport);
     if (!resized.ok) return resized;
     if (this.controller !== undefined) {
@@ -474,13 +482,36 @@ function validateRenderCapacity(
   viewportRows: number,
   rowHeight: number | undefined,
 ): void {
-  if (!Number.isSafeInteger(sourceCount) || sourceCount < 1) return;
-  const height = rowHeight ?? 1;
-  if (!Number.isSafeInteger(viewportRows) || !Number.isSafeInteger(height) || height < 1) return;
-  const visibleRows = Math.min(sourceCount, Math.max(1, Math.ceil(viewportRows / height)));
-  if (visibleRows > MAX_RENDERED_ROWS) {
+  if (renderCapacityExceeded(sourceCount, viewportRows, rowHeight))
     throw new Error("virtualized viewport exceeds the bounded materialization limit");
-  }
+}
+
+function renderCapacityExceeded(
+  sourceCount: number,
+  viewportRows: number,
+  rowHeight: number | undefined,
+): boolean {
+  if (!Number.isSafeInteger(sourceCount) || sourceCount < 1) return false;
+  const height = rowHeight ?? 1;
+  if (!Number.isSafeInteger(viewportRows) || !Number.isSafeInteger(height) || height < 1)
+    return false;
+  const visibleRows = Math.min(sourceCount, Math.max(1, Math.ceil(viewportRows / height)));
+  return visibleRows > MAX_RENDERED_ROWS;
+}
+
+function renderCapacityFailure(): VirtualListResult<never> {
+  return contractFailure({
+    code: "SYTUI_BOUNDARY_MALFORMED_VALUE",
+    class: "invalid-input",
+    operation: "schema.validate",
+    expected: ["a viewport with at most 512 visible rows"],
+    received: ["visible-row-cap"],
+    remedy: "reduce the virtualized list viewport before rendering and retry",
+    context: contractErrorContext({
+      contractId: SYTUI_CORE_CONTRACT_ID,
+      contractRevision: SYTUI_CORE_REVISION,
+    }),
+  });
 }
 
 function dispatchScrollDelta(input: ControllerInput): number | undefined {

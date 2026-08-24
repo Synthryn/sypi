@@ -45,6 +45,13 @@ function isDrawerNavigation(node: {
   return node.semantics?.role === "list" && node.semantics.name === "sidebar";
 }
 
+const EXPECTED_SHELL_RELATIONSHIP_COUNT: Readonly<Record<20 | 40 | 80 | 120, number>> = {
+  20: 2,
+  40: 6,
+  80: 6,
+  120: 6,
+};
+
 describe("@sytui/ui responsive shell", () => {
   it("keeps auto width bounded until the renderer supplies its viewport", () => {
     expect(boundedColumns("auto")).toBe(80);
@@ -223,6 +230,42 @@ describe("@sytui/ui responsive shell", () => {
       false,
     );
   });
+
+  it.each([20, 40, 80, 120])(
+    "keeps compact shell relationships real and bounded at %i columns",
+    (columns) => {
+      const id = "o".repeat(128);
+      const shell = AppShell({
+        id,
+        columns,
+        rows: 2,
+        softCommandBar: Text({ text: "commands" }),
+        navbar: Text({ text: "workspace" }),
+        legend: Text({ text: "shortcuts" }),
+        statusBar: Text({ text: "ready" }),
+        sidebar: Text({ text: "files" }),
+        children: Text({ text: "content" }),
+      });
+      const rendered = requireRender(
+        renderElement(shell, {
+          sessionGeneration: 1n,
+          revision: 1n,
+          baseRevision: null,
+          viewport: { columns, rows: 2 },
+        }),
+      );
+      const application = required(
+        rendered.scene.nodes.find((node) => node.semantics?.role === "application"),
+        "missing application landmark",
+      );
+      const nodeIds = new Set(rendered.scene.nodes.map((node) => node.id));
+      const relationships = required(application.semantics?.relationships, "missing relationships");
+
+      expect(rendered.scene.nodes.every((node) => node.id.length <= 128)).toBe(true);
+      expect(relationships.every((relationship) => nodeIds.has(relationship))).toBe(true);
+      expect(relationships.length).toBe(EXPECTED_SHELL_RELATIONSHIP_COUNT[columns]);
+    },
+  );
 
   it("applies one narrow policy to stack and drawer shell layouts", async () => {
     expect(responsiveMode(20)).toBe("narrow");

@@ -4,6 +4,23 @@ import { DataGrid, type DataGridProps } from "../src/index.ts";
 import { renderElement, type UIElement } from "@sytui/jsx";
 import { requireRender } from "./helpers.ts";
 
+const VIEWPORTS = [20, 40, 80, 120] as const;
+const EXPECTED_LIVE_LAYOUT: Readonly<
+  Record<
+    (typeof VIEWPORTS)[number],
+    {
+      readonly header: string;
+      readonly direction: "column" | "row";
+      readonly sample: string;
+    }
+  >
+> = {
+  20: { header: "jobs records", direction: "column", sample: "name: build" },
+  40: { header: "jobs columns", direction: "row", sample: "build" },
+  80: { header: "jobs columns", direction: "row", sample: "build" },
+  120: { header: "jobs columns", direction: "row", sample: "build" },
+};
+
 function grid(overrides: Partial<DataGridProps> = {}): UIElement {
   return DataGrid({
     id: "jobs-grid",
@@ -107,36 +124,40 @@ describe("@sytui/ui DataGrid", () => {
     });
   });
 
-  it("uses the renderer viewport when the width is omitted", () => {
-    const element = grid({ viewportColumns: undefined });
-    const rendered = requireRender(
-      renderElement(element, {
-        sessionGeneration: 1n,
-        revision: 1n,
-        baseRevision: null,
-        viewport: { columns: 20, rows: 8 },
-      }),
-    );
-    const header = rendered.scene.nodes.find((node) => node.semantics?.name === "jobs records");
-    const row = rendered.scene.nodes.find((node) => node.semantics?.name === "row build");
+  it.each(VIEWPORTS)(
+    "uses the renderer viewport when the width is omitted at %i columns",
+    (columns) => {
+      const element = grid({ viewportColumns: undefined });
+      const rendered = requireRender(
+        renderElement(element, {
+          sessionGeneration: 1n,
+          revision: 1n,
+          baseRevision: null,
+          viewport: { columns, rows: 8 },
+        }),
+      );
+      const expected = EXPECTED_LIVE_LAYOUT[columns];
+      const header = rendered.scene.nodes.find((node) => node.semantics?.name === expected.header);
+      const row = rendered.scene.nodes.find((node) => node.semantics?.name === "row build");
 
-    expect(header?.style.layout.direction).toBe("column");
-    expect(row?.style.layout.direction).toBe("column");
-    expect(rendered.cellFrame.spans.map((span) => span.text).join("")).toContain("name: build");
+      expect(header?.style.layout.direction).toBe(expected.direction);
+      expect(row?.style.layout.direction).toBe(expected.direction);
+      expect(rendered.cellFrame.spans.map((span) => span.text).join("")).toContain(expected.sample);
 
-    const explicit = requireRender(
-      renderElement(grid({ viewportColumns: 80 }), {
-        sessionGeneration: 1n,
-        revision: 1n,
-        baseRevision: null,
-        viewport: { columns: 20, rows: 8 },
-      }),
-    );
-    expect(
-      explicit.scene.nodes.find((node) => node.semantics?.name === "jobs columns")?.style.layout
-        .direction,
-    ).toBe("row");
-  });
+      const explicit = requireRender(
+        renderElement(grid({ viewportColumns: 80 }), {
+          sessionGeneration: 1n,
+          revision: 1n,
+          baseRevision: null,
+          viewport: { columns, rows: 8 },
+        }),
+      );
+      expect(
+        explicit.scene.nodes.find((node) => node.semantics?.name === "jobs columns")?.style.layout
+          .direction,
+      ).toBe("row");
+    },
+  );
 
   it("materializes only a bounded window while retaining the active row", () => {
     const rows = Array.from({ length: 100 }, (_, index) => ({
