@@ -421,7 +421,9 @@ function renderAdmittedScene(
     if (!themeResult.ok) return themeResult;
     const theme = themeResult.value;
     const profile = getUnicodeProfile(renderOptions.profile);
-    const nodes = new Map(admittedScene.nodes.map((node) => [node.id, node] as const));
+    const nodes = new Map<string, SceneNode>(
+      admittedScene.nodes.map((node) => [node.id, node] as const),
+    );
     const parents = mapNodeParents(admittedScene);
     const layers = computeNodeLayers(admittedScene, nodes);
     const layoutStarted = metrics.start();
