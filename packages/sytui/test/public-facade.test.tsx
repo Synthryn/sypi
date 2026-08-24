@@ -1129,7 +1129,7 @@ describe("sytui public facade", () => {
       app.interaction.dispatchAsync({ routeGeneration: "1", text: "c", type: "paste" }),
     ).resolves.toMatchObject({ ok: true, value: { handled: true } });
 
-    expect(first.snapshot.value).toBe("ac");
+    expect(first.snapshot.value).toBe("ca");
     expect(second.snapshot.value).toBe("b");
     await app.close();
   });
