@@ -90,7 +90,7 @@ const MAX_PUBLIC_CLIPBOARD_ERROR_TEXT_LENGTH = 256;
 const MAX_PUBLIC_CLIPBOARD_ERROR_ITEMS = 16;
 const UINT64_MAX = 18_446_744_073_709_551_615n;
 const CLIPBOARD_ROUTE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:+/-]{0,127}$/u;
-const CLIPBOARD_ERROR_CODES: ReadonlySet<string> = new Set([
+const CLIPBOARD_ERROR_CODES: ReadonlySet<string> = new Set<string>([
   "clipboard-unavailable",
   "clipboard-invalid-input",
   "clipboard-limit-exceeded",
