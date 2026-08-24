@@ -19,6 +19,7 @@ import {
 import { cleanProps, sameKey } from "../component-utils.ts";
 import { boundedCompositeCount, compositeWindowRange } from "../composite-window.ts";
 import { Text } from "../controls.ts";
+import { boundedCompositeActiveOffset } from "../scroll-area.ts";
 
 const MAX_TREE_SCAN = 65_536;
 const MAX_TREE_DEPTH = 64;
@@ -264,13 +265,15 @@ function treeActiveScrollOffset(
   maximum: number,
   revealWhenAllMaterialized: boolean,
 ): number {
-  if (activeIndex <= 0 || (!revealWhenAllMaterialized && visible.length < maximum)) {
-    return 0;
-  }
-  const offset = visible
-    .slice(0, activeIndex)
-    .reduce((total, entry) => total + (entry.item.description === undefined ? 1 : 2), 0);
-  return Number.isSafeInteger(offset) ? Math.max(0, Math.min(1_000_000, offset)) : 1_000_000;
+  return boundedCompositeActiveOffset(
+    visible.length,
+    0,
+    Math.min(visible.length, maximum),
+    activeIndex,
+    (index): number => (visible[index]?.item.description === undefined ? 1 : 2),
+    0,
+    revealWhenAllMaterialized || visible.length >= maximum,
+  );
 }
 
 function treeItem(

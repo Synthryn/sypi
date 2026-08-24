@@ -15,6 +15,51 @@ import { disableBindings } from "./component-helpers.ts";
 /** Scene scroll coordinates use the contract's bounded cell dimension. */
 export const MAX_SCROLL_OFFSET = 1_000_000;
 
+/**
+ * Calculates the bounded scroll origin that places an active composite row at
+ * the top of its materialized window. Composite surfaces intentionally keep
+ * the active row in the admitted window; this helper makes their physical
+ * placement use the same clamped arithmetic for short and long sources.
+ */
+export function boundedCompositeActiveOffset(
+  totalItems: number,
+  start: number,
+  end: number,
+  activeIndex: number,
+  rowHeight: number | ((index: number) => number),
+  leadingRows = 0,
+  revealWhenAllMaterialized = true,
+): number {
+  if (
+    !Number.isSafeInteger(totalItems) ||
+    totalItems <= 0 ||
+    !Number.isSafeInteger(start) ||
+    !Number.isSafeInteger(end) ||
+    start < 0 ||
+    end <= start ||
+    end > totalItems ||
+    !Number.isSafeInteger(activeIndex) ||
+    activeIndex < start ||
+    activeIndex >= end
+  ) {
+    return 0;
+  }
+  if (!revealWhenAllMaterialized && start === 0 && end === totalItems) return 0;
+  const prefix = boundedRows(leadingRows);
+  let offset = prefix;
+  if (typeof rowHeight === "number") {
+    offset += (activeIndex - start) * boundedRows(rowHeight);
+  } else {
+    for (let index = start; index < activeIndex; index += 1) {
+      offset += boundedRows(rowHeight(index));
+      if (offset >= MAX_SCROLL_OFFSET) return MAX_SCROLL_OFFSET;
+    }
+  }
+  return Number.isSafeInteger(offset)
+    ? Math.min(MAX_SCROLL_OFFSET, Math.max(0, offset))
+    : MAX_SCROLL_OFFSET;
+}
+
 export interface ScrollAreaProps extends UICommonProps {
   readonly label?: string;
   readonly offsetColumn?: number;
@@ -85,6 +130,10 @@ function scrollBindings(commandId: string, label: string): readonly UIActionBind
 
 function nonNegativeOffset(value: number): number {
   return Number.isSafeInteger(value) ? Math.min(MAX_SCROLL_OFFSET, Math.max(0, value)) : 0;
+}
+
+function boundedRows(value: number): number {
+  return Number.isSafeInteger(value) && value > 0 ? value : 0;
 }
 
 function mergeLayout(style: UIStyle | undefined, patch: UILayoutStyle): UIStyle {

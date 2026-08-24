@@ -20,6 +20,7 @@ import { createActionBinding } from "./actions.ts";
 import { Text } from "./controls.ts";
 import { boundedCompositeCount, compositeWindowRange } from "./composite-window.ts";
 import { selectionLine } from "./selection.ts";
+import { boundedCompositeActiveOffset } from "./scroll-area.ts";
 import type { CatalogueComponent, ListProps } from "./component-types.ts";
 
 /** A selectable list; caller bindings follow its single active item. */
@@ -109,11 +110,13 @@ export const List: CatalogueComponent<ListProps> = (props: ListProps): UIElement
   });
   const visibleChildren =
     itemChildren.length === 0 ? [Text({ text: emptyLabel, tone: "muted" })] : itemChildren;
-  const scrollOffset = listActiveScrollOffset(
-    uniqueItems,
+  const scrollOffset = boundedCompositeActiveOffset(
+    uniqueItems.length,
     range.start,
     range.end,
     activeIndex,
+    (index): number => (uniqueItems[index]?.description === undefined ? 1 : 2),
+    0,
     maxVisibleItems !== undefined,
   );
   return NativeScrollArea(
@@ -183,27 +186,6 @@ function listViewportBindings(commandId: string | undefined, label: string, disa
   }
   const binding = scrollBinding(commandId, label);
   return disabled ? disableBindings([binding]) : Object.freeze([binding]);
-}
-
-function listActiveScrollOffset(
-  items: ListProps["items"],
-  start: number,
-  end: number,
-  activeIndex: number,
-  revealWhenAllMaterialized: boolean,
-): number {
-  if (
-    activeIndex < 0 ||
-    activeIndex < start ||
-    activeIndex >= end ||
-    (!revealWhenAllMaterialized && start === 0 && end === items.length)
-  ) {
-    return 0;
-  }
-  const offset = items
-    .slice(start, activeIndex)
-    .reduce((total, item) => total + (item.description === undefined ? 1 : 2), 0);
-  return Number.isSafeInteger(offset) ? Math.max(0, Math.min(1_000_000, offset)) : 1_000_000;
 }
 
 function selectedItemLabel(

@@ -31,6 +31,7 @@ import {
 } from "./composite-window.ts";
 import { selectionCell, selectionMarker } from "./selection.ts";
 import { boundedColumns, responsiveMode, suffixedId } from "./catalogue/shell-policy.ts";
+import { boundedCompositeActiveOffset } from "./scroll-area.ts";
 import type { CatalogueComponent, TableProps } from "./component-types.ts";
 
 const MIN_WIDE_COLUMN_WIDTH = 10;
@@ -400,18 +401,16 @@ function tableActiveScrollOffset(
   columnCount: number,
   revealWhenAllMaterialized: boolean,
 ): number {
-  if (
-    activeIndex < 0 ||
-    activeIndex < start ||
-    activeIndex >= end ||
-    activeIndex >= totalRows ||
-    (!revealWhenAllMaterialized && totalRows <= end - start)
-  ) {
-    return 0;
-  }
   const rowHeight = compact ? Math.max(1, columnCount) : 1;
-  const offset = (compact ? Math.max(1, columnCount) : 1) + (activeIndex - start) * rowHeight;
-  return Number.isSafeInteger(offset) ? Math.max(0, Math.min(1_000_000, offset)) : 1_000_000;
+  return boundedCompositeActiveOffset(
+    totalRows,
+    start,
+    end,
+    activeIndex,
+    rowHeight,
+    compact ? Math.max(1, columnCount) : 1,
+    revealWhenAllMaterialized,
+  );
 }
 
 function selectedTableRowLabel(

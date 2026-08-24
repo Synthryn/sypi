@@ -154,6 +154,44 @@ describe("@sytui/ui bounded composite windows", () => {
   });
 
   it.each(VIEWPORTS)(
+    "places the default-window active row inside a short host viewport at %i columns",
+    async (columns) => {
+      const items = Array.from({ length: 40 }, (_, index) => ({
+        id: `default-${String(index)}`,
+        label: `Default ${String(index)}`,
+      }));
+      const list = renderAt(List({ items, selectedId: "default-39" }), columns, 2);
+      expect(list.scene.nodes.find((node) => node.kind === "ScrollArea")?.props).toMatchObject({
+        offsetRow: 15,
+      });
+      assertActivePlacement(list, "listitem");
+      assertHostFocusTrace(list, "listitem");
+      await assertActiveAction(list, "listitem", "list.select");
+
+      const rows = items.map((item) => ({ id: item.id, cells: [item.label] }));
+      const table = renderAt(
+        Table({ columns: [{ id: "name", label: "name" }], rows, selectedId: "default-39" }),
+        columns,
+        2,
+      );
+      expect(table.scene.nodes.find((node) => node.kind === "ScrollArea")?.props).toMatchObject({
+        offsetRow: 16,
+      });
+      assertActivePlacement(table, "row");
+      assertHostFocusTrace(table, "row");
+      await assertActiveAction(table, "row", "table.select");
+
+      const tree = renderAt(Tree({ items, selectedId: "default-39" }), columns, 2);
+      expect(tree.scene.nodes.find((node) => node.kind === "ScrollArea")?.props).toMatchObject({
+        offsetRow: 15,
+      });
+      assertActivePlacement(tree, "treeitem");
+      assertHostFocusTrace(tree, "treeitem");
+      await assertActiveAction(tree, "treeitem", "tree.select");
+    },
+  );
+
+  it.each(VIEWPORTS)(
     "reveals an active list item when every logical row is materialized at %i columns",
     (columns) => {
       const items = Array.from({ length: 4 }, (_, index) => ({
