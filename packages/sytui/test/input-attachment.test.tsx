@@ -9,12 +9,19 @@ import { Editor, Input } from "@sytui/ui";
 import {
   attachInput,
   createApp,
+  createAppSource,
   createInputAttachment,
   createInputRef,
   type AppSource,
   type SytuiInputStream,
   type SytuiOutputStream,
 } from "../src/index.ts";
+import {
+  createInputAttachmentManager,
+  createInputAwareSource,
+  type SytuiInputAttachmentController,
+} from "../src/input-attachment.ts";
+import type { UIElement } from "../src/public-types.ts";
 
 class TestInput extends EventEmitter implements SytuiInputStream {
   readonly isTTY = true;
@@ -44,6 +51,32 @@ class TestOutput extends EventEmitter implements SytuiOutputStream {
   write(_bytes: Uint8Array): boolean {
     return true;
   }
+}
+
+function inputElement(): UIElement {
+  return Object.freeze({
+    kind: "input" as const,
+    key: null,
+    props: Object.freeze({}),
+    children: Object.freeze([]),
+  });
+}
+
+function inputTree(children: readonly UIElement[]): UIElement {
+  return Object.freeze({
+    kind: "view" as const,
+    key: null,
+    props: Object.freeze({}),
+    children: Object.freeze(children),
+  });
+}
+
+function hostileAttachmentController(unsubscribe: () => void): SytuiInputAttachmentController {
+  return {
+    snapshot: Object.freeze({ focused: false, value: "", cursor: 0 }),
+    dispatch: () => ({ ok: true, value: null }),
+    subscribe: () => unsubscribe,
+  };
 }
 
 describe("facade input attachments", () => {
@@ -169,5 +202,77 @@ describe("facade input attachments", () => {
     ).resolves.toMatchObject({ ok: true, value: { handled: true } });
     expect(controller.snapshot.value).toBe("\n");
     await app.close();
+  });
+
+  it("runs every attachment unsubscribe and clears the manager after cleanup failures", () => {
+    const cleanupCalls: string[] = [];
+    const first = createInputAttachment(
+      hostileAttachmentController(() => {
+        cleanupCalls.push("first");
+        throw new Error("first unsubscribe failed");
+      }),
+    );
+    const second = createInputAttachment(
+      hostileAttachmentController(() => {
+        cleanupCalls.push("second");
+        throw new Error("second unsubscribe failed");
+      }),
+    );
+    const manager = createInputAttachmentManager([]);
+    manager.discover(inputTree([first.attach(inputElement()), second.attach(inputElement())]));
+
+    expect(() => manager.dispose()).toThrow(AggregateError);
+    expect(cleanupCalls).toEqual(["first", "second"]);
+    expect(manager.bindings()).toEqual([]);
+    expect(() => manager.dispose()).not.toThrow();
+  });
+
+  it("runs source subscriptions, manager disposal, and source disposal independently", () => {
+    const cleanupCalls: string[] = [];
+    const manager = createInputAttachmentManager([]);
+    const source: AppSource<null> = {
+      getSnapshot: (): null => null,
+      render: (): UIElement => inputElement(),
+      subscribe: (): (() => void) => {
+        return () => {
+          cleanupCalls.push("source unsubscribe");
+          throw new Error("source unsubscribe failed");
+        };
+      },
+      dispose: (): void => {
+        cleanupCalls.push("source dispose");
+        throw new Error("source dispose failed");
+      },
+    };
+    const aware = createInputAwareSource(source, manager);
+    aware.subscribe(() => undefined);
+
+    expect(() => aware.dispose()).toThrow(AggregateError);
+    expect(cleanupCalls).toEqual(["source unsubscribe", "source dispose"]);
+    expect(() => aware.dispose()).not.toThrow();
+  });
+
+  it("commits app source state before notifying every isolated listener", () => {
+    const source = createAppSource({
+      initialState: 0,
+      render: (state): UIElement => ({
+        kind: "text",
+        key: null,
+        props: Object.freeze({ text: String(state) }),
+        children: Object.freeze([]),
+      }),
+    });
+    const notifications: string[] = [];
+    source.subscribe(() => {
+      notifications.push("throwing");
+      throw new Error("listener failed");
+    });
+    source.subscribe(() => {
+      notifications.push(`observed:${source.getSnapshot()}`);
+    });
+
+    expect(() => source.setState(1)).toThrow(AggregateError);
+    expect(source.getSnapshot()).toBe(1);
+    expect(notifications).toEqual(["throwing", "observed:1"]);
   });
 });

@@ -7,6 +7,9 @@ import {
 
 const ATTACHMENT_NODE_ID_START = 9_223_372_036_854_775_808n;
 const MAX_SCENE_NODE_ID = 18_446_744_073_709_551_615n;
+const MAX_ATTACHMENT_FAILURES = 16;
+const ATTACHMENT_CLEANUP_FAILURE_MESSAGE = "SyTUI input attachment cleanup failed";
+const ATTACHMENT_NOTIFICATION_FAILURE_MESSAGE = "SyTUI input attachment notification failed";
 
 /** Controller contract required by the facade-owned attachment lifecycle. */
 export interface SytuiInputAttachmentController extends SytuiTextInputController {
@@ -39,6 +42,11 @@ interface AttachmentRecord {
 interface DiscoveredAttachment {
   readonly record: AttachmentRecord;
   readonly element: UIElement;
+}
+
+interface SourceSubscription {
+  readonly unsubscribe: () => void;
+  active: boolean;
 }
 
 const attachmentByElement = new WeakMap<UIElement, AttachmentRecord>();
@@ -225,19 +233,26 @@ export function createInputAttachmentManager(
           addedSubscriptions.set(attachment, unsubscribe);
         }
       } catch (cause: unknown) {
-        for (const unsubscribe of addedSubscriptions.values()) unsubscribe();
-        throw cause;
+        const rollbackFailure = runCleanup(
+          [...addedSubscriptions.values()],
+          ATTACHMENT_CLEANUP_FAILURE_MESSAGE,
+        );
+        if (rollbackFailure === undefined) throw cause;
+        throw combineFailure(cause, rollbackFailure, ATTACHMENT_CLEANUP_FAILURE_MESSAGE);
       }
+      const removedSubscriptions: (() => void)[] = [];
       for (const [attachment, unsubscribe] of controllerUnsubscribers) {
         if (nextRecords.has(attachment)) continue;
-        unsubscribe();
         controllerUnsubscribers.delete(attachment);
+        removedSubscriptions.push(unsubscribe);
       }
+      const cleanupFailure = runCleanup(removedSubscriptions, ATTACHMENT_CLEANUP_FAILURE_MESSAGE);
       for (const [attachment, unsubscribe] of addedSubscriptions) {
         controllerUnsubscribers.set(attachment, unsubscribe);
       }
       currentAttachments = nextRecords;
       currentBindings = nextBindings;
+      if (cleanupFailure !== undefined) throw cleanupFailure;
     },
     subscribe: (listener): (() => void) => {
       if (disposed) return () => undefined;
@@ -252,17 +267,19 @@ export function createInputAttachmentManager(
     dispose: (): void => {
       if (disposed) return;
       disposed = true;
-      for (const unsubscribe of controllerUnsubscribers.values()) unsubscribe();
+      const subscriptions = [...controllerUnsubscribers.values()];
       controllerUnsubscribers.clear();
       currentAttachments = new Map<SytuiInputAttachment, DiscoveredAttachment>();
       currentBindings = explicitBindings;
       listeners.clear();
+      const cleanupFailure = runCleanup(subscriptions, ATTACHMENT_CLEANUP_FAILURE_MESSAGE);
+      if (cleanupFailure !== undefined) throw cleanupFailure;
     },
   };
 
   function notify(): void {
     if (disposed) return;
-    for (const listener of new Set<() => void>(listeners)) listener();
+    notifyListeners(listeners, ATTACHMENT_NOTIFICATION_FAILURE_MESSAGE);
   }
 
   return Object.freeze(manager);
@@ -313,8 +330,9 @@ export function createInputAwareSource<State>(
 ): AppSource<State> {
   let disposed = false;
   const listeners = new Set<() => void>();
+  const subscriptions = new Set<SourceSubscription>();
   const unsubscribeManager = manager.subscribe(() => {
-    for (const listener of new Set<() => void>(listeners)) listener();
+    notifyListeners(listeners, ATTACHMENT_NOTIFICATION_FAILURE_MESSAGE);
   });
   return Object.freeze({
     getSnapshot: (): State => source.getSnapshot(),
@@ -330,21 +348,85 @@ export function createInputAwareSource<State>(
         listeners.delete(listener);
         throw cause;
       }
-      let subscribed = true;
+      const subscription: SourceSubscription = {
+        unsubscribe: unsubscribeSource,
+        active: true,
+      };
+      subscriptions.add(subscription);
       return (): void => {
-        if (!subscribed) return;
-        subscribed = false;
+        if (!subscription.active) return;
+        subscription.active = false;
+        subscriptions.delete(subscription);
         listeners.delete(listener);
-        unsubscribeSource?.();
+        const cleanupFailure = runCleanup(
+          [subscription.unsubscribe],
+          ATTACHMENT_CLEANUP_FAILURE_MESSAGE,
+        );
+        if (cleanupFailure !== undefined) throw cleanupFailure;
       };
     },
     dispose: (): void => {
       if (disposed) return;
       disposed = true;
-      unsubscribeManager();
-      manager.dispose();
+      const sourceSubscriptions = [...subscriptions];
+      for (const subscription of sourceSubscriptions) subscription.active = false;
+      subscriptions.clear();
       listeners.clear();
-      source.dispose();
+      const failures: unknown[] = [];
+      runCleanup(
+        sourceSubscriptions.map(({ unsubscribe }) => unsubscribe),
+        ATTACHMENT_CLEANUP_FAILURE_MESSAGE,
+        failures,
+      );
+      runCleanup([unsubscribeManager], ATTACHMENT_CLEANUP_FAILURE_MESSAGE, failures);
+      runCleanup([() => manager.dispose()], ATTACHMENT_CLEANUP_FAILURE_MESSAGE, failures);
+      runCleanup([() => source.dispose()], ATTACHMENT_CLEANUP_FAILURE_MESSAGE, failures);
+      if (failures.length > 0) {
+        throw new AggregateError(
+          failures.slice(0, MAX_ATTACHMENT_FAILURES),
+          ATTACHMENT_CLEANUP_FAILURE_MESSAGE,
+        );
+      }
     },
   });
+}
+
+function notifyListeners(listeners: ReadonlySet<() => void>, message: string): void {
+  const failures: unknown[] = [];
+  for (const listener of new Set<() => void>(listeners)) {
+    try {
+      listener();
+    } catch (cause: unknown) {
+      if (failures.length < MAX_ATTACHMENT_FAILURES) failures.push(cause);
+    }
+  }
+  if (failures.length > 0) throw new AggregateError(failures, message);
+}
+
+function runCleanup(
+  cleanups: readonly (() => void)[],
+  message: string,
+  failures: unknown[] = [],
+): AggregateError | undefined {
+  for (const cleanup of cleanups) {
+    try {
+      cleanup();
+    } catch (cause: unknown) {
+      if (failures.length < MAX_ATTACHMENT_FAILURES) failures.push(cause);
+    }
+  }
+  return failures.length === 0 ? undefined : new AggregateError(failures, message);
+}
+
+function combineFailure(
+  primary: unknown,
+  cleanup: AggregateError,
+  message: string,
+): AggregateError {
+  const cleanupFailures: unknown[] = [];
+  for (const failure of cleanup.errors) cleanupFailures.push(failure);
+  return new AggregateError(
+    [primary, ...cleanupFailures].slice(0, MAX_ATTACHMENT_FAILURES),
+    message,
+  );
 }

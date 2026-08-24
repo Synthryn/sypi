@@ -124,6 +124,8 @@ export type {
 } from "./theme.ts";
 
 const DEFAULT_VIEWPORT = DEFAULT_TERMINAL_DIMENSIONS;
+const MAX_SOURCE_NOTIFICATION_FAILURES = 16;
+const SOURCE_NOTIFICATION_FAILURE_MESSAGE = "SyTUI source notification failed";
 export { DEFAULT_RESOURCE_PROFILE };
 export type * from "./facade-types.ts";
 
@@ -168,8 +170,18 @@ export function createAppSource<State>(
   };
 
   function notify(): void {
+    const failures: unknown[] = [];
     const pendingListeners = new Set<() => void>(listeners);
-    for (const listener of pendingListeners) listener();
+    for (const listener of pendingListeners) {
+      try {
+        listener();
+      } catch (cause: unknown) {
+        if (failures.length < MAX_SOURCE_NOTIFICATION_FAILURES) failures.push(cause);
+      }
+    }
+    if (failures.length > 0) {
+      throw new AggregateError(failures, SOURCE_NOTIFICATION_FAILURE_MESSAGE);
+    }
   }
 
   return Object.freeze(source);
