@@ -161,6 +161,37 @@ describe("sytui public errors", () => {
     }
   });
 
+  it("redacts temporary AWS and Azure connection credentials in every public field", () => {
+    const diagnostics = [
+      "request failed: AWS_ACCESS_KEY_ID=ASIAIOSFODNN7EXAMPLE",
+      "request failed: AWS_SESSION_TOKEN=temporary-session-token",
+      "storage failed: DefaultEndpointsProtocol=https;AccountName=demo;AccountKey=QWxhZGRpbjpPcGVuU2VzYW1lLXNlY3JldA==;EndpointSuffix=core.windows.net",
+      "storage failed: AZURE_STORAGE_CONNECTION_STRING=DefaultEndpointsProtocol=https;AccountName=demo;AccountKey=azure-account-secret;EndpointSuffix=core.windows.net",
+      "storage failed: SharedAccessSignature=sv=2024-01-01&ss=b&srt=s&sig=azure-signature",
+      "storage failed: AZURE_STORAGE_SAS_TOKEN=azure-sas-secret",
+    ] as const;
+
+    for (const diagnostic of diagnostics) {
+      const error = new SytuiAppError({
+        code: "SYTUI_APP_FAILURE",
+        message: diagnostic,
+        remedy: diagnostic,
+        cause: diagnostic,
+      });
+
+      expect(error.message).toBe("<redacted>");
+      expect(error.remedy).toBe("<redacted>");
+      expect(error.cause).toBe("<redacted>");
+      expect(formatSytuiError(error)).not.toContain(diagnostic);
+      expect(error.toJSON()).not.toMatchObject({
+        message: diagnostic,
+        remedy: diagnostic,
+        cause: diagnostic,
+      });
+      expect(JSON.stringify(error)).not.toContain(diagnostic);
+    }
+  });
+
   it("does not redact ordinary words that merely mention credential terms", () => {
     const diagnostics = [
       "the api_key field is optional",

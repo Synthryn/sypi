@@ -248,14 +248,14 @@ const SECRET_PATTERNS: readonly RegExp[] = [
   // text is not a reliable secret signal, but these prefixes are credential
   // identifiers in their respective protocols.
   /\b(?:gh[oprsu]|github_pat|glpat|npm|pk|rk|sk|xox[baprs])[-_][A-Za-z0-9_-]{4,}\b/iu,
-  /\bAKIA[0-9A-Z]{16}\b/u,
+  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/u,
   /\bAIza[0-9A-Za-z_-]{20,}\b/u,
   /\b(?:Bearer|Basic)\s+[^\s,;}"]+/iu,
   /\b(?:authorization|proxy-authorization)\b["']?\s*[:=]\s*[^\s,;}"]+/iu,
   // Presigned and OAuth callback URLs carry credentials in query or fragment
   // values even when their authority has no user-info component.
   /\b[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s]*[?#&](?:access[_-]?token|api[_-]?key|auth(?:orization)?|client[_-]?secret|credential|password|private[_-]?key|refresh[_-]?token|secret|session[_-]?token|(?:x[-_]?(?:amz|goog(?:le)?)[-_])?sig(?:nature)?|token)\s*=\s*[^\s&#]+/iu,
-  /(?<![A-Za-z0-9])(?:access(?:[_-]?(?:key|token))?|api(?:[_-]|\s)?(?:key|secret|token)|auth(?:[_-]?(?:key|token|secret))?|client[_-]?secret|credential(?:s)?|id[_-]?token|jwt|oauth[_-]?token|passwd|password|private[_-]?key|refresh[_-]?token|secret(?:[_-]?(?:key|token))?|session[_-]?token|signing[_-]?key|token)\b["']?\s*[:=]\s*["']?[^\s,;}"]+/iu,
+  /(?<![A-Za-z0-9])(?:access(?:[_-]?(?:key|token)(?:[_-]?(?:id|secret|value))?)?|account[_-]?key|api(?:[_-]|\s)?(?:key|secret|token)|auth(?:[_-]?(?:key|token|secret))?|client[_-]?secret|connection[_-]?string|credential(?:s)?|id[_-]?token|jwt|oauth[_-]?token|passwd|password|private[_-]?key|refresh[_-]?token|sas[_-]?token|secret(?:[_-]?(?:key|token))?|security[_-]?token|session[_-]?token|shared[_-]?access[_-]?signature|signing[_-]?key|storage[_-]?key|token)\b["']?\s*[:=]\s*["']?[^\s,;}"]+/iu,
   /\b[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s/@:]*:[^\s/@]+@/u,
   /\b(?:eyJ|eyI)[A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+){2,4}(?=$|[^A-Za-z0-9_-])/u,
   /-----BEGIN\s+(?:EC\s+|OPENSSH\s+|RSA\s+)?PRIVATE\s+KEY-----/iu,
