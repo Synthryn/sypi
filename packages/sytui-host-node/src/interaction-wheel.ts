@@ -103,12 +103,29 @@ export function dispatchWheelBurst<Receipt>(
 export async function dispatchWheelBurstAsync<Receipt>(
   burst: WheelBurst,
   dispatch: (event: InputMouseEvent, delta: number) => Promise<InteractionResult<Receipt>>,
-  repeat: (event: InputMouseEvent, result: Receipt) => InteractionResult<Receipt>,
+  repeat: (
+    event: InputMouseEvent,
+    result: Receipt,
+  ) => InteractionResult<Receipt> | Promise<InteractionResult<Receipt>>,
 ): Promise<readonly InteractionResult<Receipt>[]> {
   const first = burst.events[0];
   return first === undefined
     ? Object.freeze([])
-    : expandWheelResult(burst, await dispatch(first, burst.delta), repeat);
+    : expandWheelResultAsync(burst, await dispatch(first, burst.delta), repeat);
+}
+
+async function expandWheelResultAsync<Receipt>(
+  burst: WheelBurst,
+  result: InteractionResult<Receipt>,
+  repeat: (
+    event: InputMouseEvent,
+    result: Receipt,
+  ) => InteractionResult<Receipt> | Promise<InteractionResult<Receipt>>,
+): Promise<readonly InteractionResult<Receipt>[]> {
+  if (!result.ok) return Object.freeze(burst.events.map(() => result));
+  const results: InteractionResult<Receipt>[] = [result];
+  for (const event of burst.events.slice(1)) results.push(await repeat(event, result.value));
+  return Object.freeze(results);
 }
 
 function sameWheelPosition(left: InputMouseEvent, right: InputMouseEvent): boolean {

@@ -41,9 +41,9 @@ export function pointerMetadata(
 export function pointerInput(
   event: InputMouseEvent,
   pointer: PointerEventMetadata,
+  activeButton?: InputMouseEvent["button"],
 ): Extract<InteractionInput, { readonly kind: "pointer" | "wheel" }> {
-  const button =
-    event.button === "none" ? null : event.button === "middle" ? "auxiliary" : event.button;
+  const button = normalizedInputButton(event, activeButton);
   return event.action === "wheel"
     ? {
         kind: "wheel",
@@ -60,23 +60,37 @@ export function pointerInput(
         phase: event.action,
         column: event.column,
         row: event.row,
-        gesture: normalizedPointerGesture(event),
-        button,
+        gesture: normalizedPointerGesture(event, button),
+        button: button === "none" ? null : button === "middle" ? "auxiliary" : button,
         modifiers: pointer.modifiers,
       };
 }
 
-export function normalizedPointerGesture(event: InputMouseEvent): "activate" | "context" | "drag" {
+export function normalizedPointerGesture(
+  event: InputMouseEvent,
+  button = normalizedInputButton(event),
+): "activate" | "context" | "drag" {
   if (event.action === "move") return "drag";
-  return event.button === "secondary" ? "context" : "activate";
+  return button === "secondary" ? "context" : "activate";
 }
 
 export function normalizedPointerCommandGesture(
   event: InputMouseEvent,
+  activeButton?: InputMouseEvent["button"],
 ): "activate" | "context" | "drag" | "scroll" {
   if (event.action === "wheel") return "scroll";
   if (event.action === "move") return "drag";
-  return event.button === "secondary" ? "context" : "activate";
+  return normalizedPointerGesture(event, normalizedInputButton(event, activeButton));
+}
+
+/** Some terminals report motion/release with button 3; keep an active drag coherent. */
+function normalizedInputButton(
+  event: InputMouseEvent,
+  activeButton?: InputMouseEvent["button"],
+): InputMouseEvent["button"] {
+  return event.button === "none" && activeButton !== undefined && event.action !== "press"
+    ? activeButton
+    : event.button;
 }
 
 export function isSinglePrintable(text: string): boolean {

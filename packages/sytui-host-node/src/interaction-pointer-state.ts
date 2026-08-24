@@ -22,7 +22,7 @@ export function hasActivePointerForRoute(
   return (
     activePointer !== null &&
     activePointer.routeGeneration === event.routeGeneration &&
-    activePointer.button === event.button
+    (activePointer.button === event.button || event.button === "none")
   );
 }
 

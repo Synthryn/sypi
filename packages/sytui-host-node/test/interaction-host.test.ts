@@ -424,7 +424,7 @@ function mouseClick(button: "primary" | "secondary", column: number): readonly I
   return parse(`${escape}[<${code};${column};1M${escape}[<${code};${column};1m`);
 }
 
-function mouseWheel(delta: -1 | 1, column = 3, row = 2): InputMouseEvent {
+function mouseWheel(delta: -1 | 0 | 1, column = 3, row = 2): InputMouseEvent {
   return Object.freeze({
     type: "mouse" as const,
     action: "wheel" as const,
@@ -957,6 +957,119 @@ describe("SyTUI input interaction host", () => {
     ]);
   });
 
+  it("keeps drag and context ownership when motion or release omits the button", () => {
+    const invocations: CommandInvocation[] = [];
+    const { commands, host } = hostFixture({
+      onCommand: (invocation) => {
+        invocations.push(invocation);
+      },
+    });
+    expect(
+      commands.register({
+        id: "canvas.drag",
+        title: "drag canvas",
+        source: "focused-component",
+        targetId: 2n,
+        pointerRoutes: [{ gesture: "drag", button: "primary" }],
+      }),
+    ).toMatchObject({ ok: true });
+
+    expect(
+      host.dispatch({
+        type: "mouse",
+        action: "press",
+        button: "primary",
+        column: 3,
+        row: 1,
+        delta: 0,
+        modifiers: [],
+        routeGeneration: "0",
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      host.dispatch({
+        type: "mouse",
+        action: "move",
+        button: "none",
+        column: 4,
+        row: 2,
+        delta: 0,
+        modifiers: [],
+        routeGeneration: "0",
+      }),
+    ).toMatchObject({
+      ok: true,
+      value: {
+        command: { commandId: "canvas.drag", button: "primary", gesture: "drag" },
+      },
+    });
+    expect(
+      host.dispatch({
+        type: "mouse",
+        action: "release",
+        button: "none",
+        column: 4,
+        row: 2,
+        delta: 0,
+        modifiers: [],
+        routeGeneration: "0",
+      }),
+    ).toMatchObject({
+      ok: true,
+      value: {
+        command: { commandId: "button.activate", button: "primary", gesture: "activate" },
+      },
+    });
+    expect(invocations.map((invocation) => invocation.commandId)).toEqual([
+      "canvas.drag",
+      "button.activate",
+    ]);
+
+    expect(
+      commands.register({
+        id: "button.context",
+        title: "open button context",
+        source: "focused-component",
+        targetId: 2n,
+        pointerRoutes: [{ gesture: "context", button: "secondary" }],
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      host.dispatch({
+        type: "mouse",
+        action: "press",
+        button: "secondary",
+        column: 3,
+        row: 1,
+        delta: 0,
+        modifiers: [],
+        routeGeneration: "0",
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      host.dispatch({
+        type: "mouse",
+        action: "release",
+        button: "none",
+        column: 3,
+        row: 1,
+        delta: 0,
+        modifiers: [],
+        routeGeneration: "0",
+      }),
+    ).toMatchObject({
+      ok: true,
+      value: {
+        command: { commandId: "button.context", button: "secondary", gesture: "context" },
+      },
+    });
+    expect(invocations.map((invocation) => invocation.commandId)).toEqual([
+      "canvas.drag",
+      "button.activate",
+      "button.context",
+    ]);
+  });
+
   it("captures drag routes before leaving a divider or scroll hit region", () => {
     const invocations: CommandInvocation[] = [];
     const { commands, host } = hostFixture({
@@ -1048,6 +1161,59 @@ describe("SyTUI input interaction host", () => {
       }),
     ).toMatchObject({ ok: true, value: { handled: true } });
     expect(asyncSeen[0]).toMatchObject({ modifiers: ["ctrl", "shift"], delta: 1 });
+  });
+
+  it("forwards every coalesced wheel sample to fallback mouse handlers", async () => {
+    const seen: InputMouseEvent[] = [];
+    const fixture = hostFixture({
+      onMouse: (event) => {
+        seen.push(event);
+        return true;
+      },
+    });
+    const events = [mouseWheel(1), mouseWheel(1), mouseWheel(-1)];
+    expect(fixture.host.dispatchBatch(events)).toHaveLength(events.length);
+    expect(seen.map((event) => event.delta)).toEqual([1, 1, -1]);
+
+    const asyncSeen: InputMouseEvent[] = [];
+    const asyncFixture = hostFixture({
+      onMouseAsync: (event) => {
+        asyncSeen.push(event);
+        return true;
+      },
+    });
+    expect(await asyncFixture.host.dispatchBatchAsync(events)).toHaveLength(events.length);
+    expect(asyncSeen.map((event) => event.delta)).toEqual([1, 1, -1]);
+  });
+
+  it("rejects zero-delta wheel samples before semantic dispatch", () => {
+    const invocations: CommandInvocation[] = [];
+    const seen: InputMouseEvent[] = [];
+    const { commands, host } = hostFixture({
+      onCommand: (invocation) => {
+        invocations.push(invocation);
+      },
+      onMouse: (event) => {
+        seen.push(event);
+        return true;
+      },
+    });
+    expect(
+      commands.register({
+        id: "canvas.scroll",
+        title: "scroll canvas",
+        source: "focused-component",
+        targetId: 2n,
+        pointerRoutes: [{ gesture: "scroll", button: null }],
+      }),
+    ).toMatchObject({ ok: true });
+
+    expect(host.dispatch(mouseWheel(0))).toMatchObject({
+      ok: true,
+      value: { route: "pointer", handled: false, targetId: null, command: null, pointer: null },
+    });
+    expect(invocations).toEqual([]);
+    expect(seen).toEqual([]);
   });
 
   it("does not dispatch drag before a press owns the pointer", () => {
@@ -1678,6 +1844,68 @@ describe("SyTUI input interaction host", () => {
       value: { route: "pointer", handled: false, targetId: null, command: null },
     });
     expect(seen).toEqual([]);
+  });
+
+  it("does not focus an enabled owner through a disabled child target", () => {
+    const commands = new CommandRegistry();
+    const dispatcher = new EventDispatcher();
+    const focus = new FocusManager();
+    const hitTester = new HitTester();
+    expect(
+      dispatcher.registerTarget({
+        nodeId: 2n,
+        parentId: null,
+        layer: "content",
+        visible: true,
+        pointerEvents: "auto",
+        focusable: true,
+        disabled: false,
+      }),
+    ).toEqual({ ok: true, value: true });
+    expect(
+      dispatcher.registerTarget({
+        nodeId: 3n,
+        parentId: 2n,
+        layer: "content",
+        visible: true,
+        pointerEvents: "auto",
+        focusable: false,
+        disabled: true,
+      }),
+    ).toEqual({ ok: true, value: true });
+    expect(focus.registerScope({ id: "main", nodeIds: [2n] })).toEqual({
+      ok: true,
+      value: true,
+    });
+    expect(
+      commands.register({
+        id: "button.activate",
+        title: "activate button",
+        source: "focused-component",
+        targetId: 2n,
+        pointerRoutes: [{ gesture: "activate", button: "primary" }],
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      hitTester.replace([
+        {
+          targetId: 3n,
+          ownerId: 2n,
+          rect: { column: 2, row: 1, width: 4, height: 2 },
+          layer: "content",
+          paintOrder: 0,
+          visible: true,
+          pointerEvents: "auto",
+        },
+      ]),
+    ).toEqual({ ok: true, value: true });
+    const host = new InputInteractionHost({ commands, dispatcher, focus, hitTester });
+
+    expect(host.dispatch(firstEvent(parse(`${escape}[<0;3;2M`)))).toMatchObject({
+      ok: true,
+      value: { route: "pointer", handled: false, targetId: null, pointer: { targetId: null } },
+    });
+    expect(focus.state.focusedNodeId).toBeNull();
   });
 
   it("activates a nested text target through its button owner", () => {

@@ -433,8 +433,7 @@ export class InputInteractionHost {
         ...dispatchWheelBurst(
           burst,
           (event, delta) => this.dispatchMouse(event, delta),
-          (event, value) =>
-            this.#receipt(event, "pointer", value.handled, value.targetId, null, null),
+          (event, value) => this.repeatWheelReceipt(event, value),
         ),
       );
       index += burst.events.length;
@@ -460,8 +459,7 @@ export class InputInteractionHost {
         ...(await dispatchWheelBurstAsync(
           burst,
           (event, delta) => this.dispatchMouseAsync(event, delta),
-          (event, value) =>
-            this.#receipt(event, "pointer", value.handled, value.targetId, null, null),
+          (event, value) => this.repeatWheelReceiptAsync(event, value),
         )),
       );
       index += burst.events.length;
@@ -676,6 +674,43 @@ export class InputInteractionHost {
     wheelDelta: number = event.delta,
   ): Promise<InteractionResult<InputInteractionReceipt>> {
     return dispatchMouseEventAsync(this.mouseDispatchOptions(), event, wheelDelta);
+  }
+
+  private repeatWheelReceipt(
+    event: InputMouseEvent,
+    first: InputInteractionReceipt,
+  ): InteractionResult<InputInteractionReceipt> {
+    if (first.command !== null) {
+      return this.#receipt(event, "pointer", first.handled, first.targetId, null, null);
+    }
+    const fallback = invokeInputSync(
+      "mouse",
+      this.#onMouse,
+      event,
+      this.#onMouseAsync !== undefined,
+    );
+    if (!fallback.ok) return failure(fallback.error);
+    const handled =
+      this.#onMouse === undefined && this.#onMouseAsync === undefined
+        ? first.handled
+        : fallback.value;
+    return this.#receipt(event, "pointer", handled, first.targetId, null, null);
+  }
+
+  private async repeatWheelReceiptAsync(
+    event: InputMouseEvent,
+    first: InputInteractionReceipt,
+  ): Promise<InteractionResult<InputInteractionReceipt>> {
+    if (first.command !== null) {
+      return this.#receipt(event, "pointer", first.handled, first.targetId, null, null);
+    }
+    const fallback = await invokeInputAsync("mouse", this.#onMouseAsync ?? this.#onMouse, event);
+    if (!fallback.ok) return failure(fallback.error);
+    const handled =
+      this.#onMouse === undefined && this.#onMouseAsync === undefined
+        ? first.handled
+        : fallback.value;
+    return this.#receipt(event, "pointer", handled, first.targetId, null, null);
   }
 
   private mouseDispatchOptions(): MouseDispatchOptions<InputInteractionReceipt> {

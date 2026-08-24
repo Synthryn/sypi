@@ -28,6 +28,7 @@ import {
   failure,
   success,
 } from "./interaction-dispatch-support.ts";
+import { pointerTargetEnabled } from "./interaction-wheel.ts";
 import {
   dispatchPointerLifecycle,
   hasActivePointerForRoute,
@@ -84,6 +85,9 @@ export function dispatchMouseEvent<Receipt>(
   if (isIgnoredMove(options.activePointer, event)) {
     return options.receipt(event, false, null, null, null);
   }
+  if (event.action === "wheel" && wheelDelta === 0) {
+    return options.receipt(event, false, null, null, null);
+  }
   const prepared = prepareMouseEvent(options, event, wheelDelta);
   if (!prepared.ok) return prepared;
   const command = dispatchMouseCommand(options, prepared.value);
@@ -99,6 +103,9 @@ export async function dispatchMouseEventAsync<Receipt>(
   wheelDelta: number = event.delta,
 ): Promise<InteractionResult<Receipt>> {
   if (isIgnoredMove(options.activePointer, event)) {
+    return options.receipt(event, false, null, null, null);
+  }
+  if (event.action === "wheel" && wheelDelta === 0) {
     return options.receipt(event, false, null, null, null);
   }
   const prepared = prepareMouseEvent(options, event, wheelDelta);
@@ -120,7 +127,7 @@ function prepareMouseEvent<Receipt>(
   wheelDelta: number,
 ): InteractionResult<PreparedMouseEvent> {
   const pointer = pointerMetadata(event, wheelDelta, options.activePointer ?? undefined);
-  const input = pointerInput(event, pointer);
+  const input = pointerInput(event, pointer, options.activePointer?.button);
   const button = input.kind === "wheel" ? null : input.button;
   if (event.action === "press") {
     const focused = focusMouseTarget(options, event);
@@ -149,8 +156,11 @@ function focusMouseTarget<Receipt>(
   if (!options.pointerTargetAllowed(hit.value.targetId, hit.value.ownerId)) {
     return success(false);
   }
-  const target = options.dispatcher.getTarget(hit.value.ownerId);
-  if (target?.focusable !== true || !target.visible || target.disabled) return success(false);
+  const target = options.dispatcher.getTarget(hit.value.targetId);
+  const owner = options.dispatcher.getTarget(hit.value.ownerId);
+  if (!pointerTargetEnabled(target) || owner?.focusable !== true || !pointerTargetEnabled(owner)) {
+    return success(false);
+  }
   const focused = options.focus.focus(hit.value.ownerId);
   return focused.ok ? success(true) : failure(focused.error);
 }
@@ -182,7 +192,7 @@ function dispatchMouseCommand<Receipt>(
   const command = dispatchPointerCommand(
     options.commands,
     options.focus,
-    normalizedPointerCommandGesture(event),
+    normalizedPointerCommandGesture(event, inputMouseButton(button)),
     button,
     outcome.ownerId,
     pointer,
@@ -206,7 +216,7 @@ async function dispatchMouseCommandAsync<Receipt>(
   const command = dispatchPointerCommand(
     options.commands,
     options.focus,
-    normalizedPointerCommandGesture(event),
+    normalizedPointerCommandGesture(event, inputMouseButton(button)),
     button,
     outcome.ownerId,
     pointer,
@@ -218,6 +228,11 @@ async function dispatchMouseCommandAsync<Receipt>(
     command.value,
   );
   return handler.ok ? command : handler;
+}
+
+function inputMouseButton(button: PointerButton): InputMouseEvent["button"] {
+  if (button === null) return "none";
+  return button === "auxiliary" ? "middle" : button;
 }
 
 function dispatchMouseFallback<Receipt>(
