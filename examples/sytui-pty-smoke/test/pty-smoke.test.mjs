@@ -9,6 +9,10 @@ import { SYTUI_CORE_CONTRACT_ID, SYTUI_CORE_REVISION } from "@sytui/spec";
 
 const EXAMPLE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const DEMO = join(EXAMPLE_ROOT, "dist", "program.js");
+const PROGRAM_SOURCE = join(EXAMPLE_ROOT, "src", "program.ts");
+const BUILD_CONFIG = join(EXAMPLE_ROOT, "tsconfig.build.json");
+const LINT_CONFIG = join(EXAMPLE_ROOT, "tsconfig.oxlint.json");
+const PACKAGE_MANIFEST = join(EXAMPLE_ROOT, "package.json");
 const ANSI_CSI = new RegExp(`${String.fromCodePoint(0x1b)}\\[[0-?]*[ -/]*[@-~]`, "gu");
 const TIMEOUT_MS = 8_000;
 const CORE_SPEC_REVISION = `${SYTUI_CORE_CONTRACT_ID}:${SYTUI_CORE_REVISION}`;
@@ -33,6 +37,27 @@ const SCENARIOS = Object.freeze([
 const nodePty = await loadNodePty();
 const primitive = nodePty === null ? detectPtyPrimitive() : "node-pty";
 const skipReason = primitive === null ? unsupportedReason() : undefined;
+
+void test("keeps the PTY consumer on the supported facade boundary", () => {
+  const manifest = JSON.parse(readFileSync(PACKAGE_MANIFEST, "utf8"));
+  assert.deepEqual(manifest.peerDependencies, { sytui: "0.0.0" });
+
+  const source = readFileSync(PROGRAM_SOURCE, "utf8");
+  assert.match(source, /from "sytui"/u);
+  assert.match(source, /from "sytui[/]ui"/u);
+  assert.doesNotMatch(source, /@sytui[/]/u);
+
+  for (const configPath of [BUILD_CONFIG, LINT_CONFIG]) {
+    const config = JSON.parse(readFileSync(configPath, "utf8"));
+    assert.equal(config.compilerOptions.paths["sytui/ui"][0], "../../packages/sytui/dist/ui.d.ts");
+    assert.equal(config.compilerOptions.paths.sytui[0], "../../packages/sytui/dist/index.d.ts");
+    assert.doesNotMatch(JSON.stringify(config.compilerOptions.paths), /@sytui[/]/u);
+  }
+
+  const compiled = readFileSync(DEMO, "utf8");
+  assert.match(compiled, /from "sytui[/]ui"/u);
+  assert.doesNotMatch(compiled, /from "@sytui[/]/u);
+});
 
 void test("declares local PTY capability observations without release claims", () => {
   const matrix = JSON.parse(readFileSync(join(EXAMPLE_ROOT, "route-capabilities.json"), "utf8"));
