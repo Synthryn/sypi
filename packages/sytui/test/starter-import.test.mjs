@@ -145,8 +145,7 @@ test("generated README pack commands execute from each package directory", async
       fakeNpm,
       `const fs = require("node:fs");
 const path = require("node:path");
-const args = process.argv.slice(2);
-const logPath = process.env.SYTUI_NPM_LOG;
+const [logPath, ...args] = process.argv.slice(2);
 if (typeof logPath !== "string") process.exit(2);
 fs.appendFileSync(logPath, JSON.stringify({ cwd: process.cwd(), args }) + "\\n");
 if (args.includes("pack")) {
@@ -161,7 +160,10 @@ if (args.includes("pack")) {
 }
 `,
     );
-    await writeFile(join(fakeBin, "npm"), '#!/bin/sh\nexec "$SYTUI_NODE" "$SYTUI_FAKE_NPM" "$@"\n');
+    await writeFile(
+      join(fakeBin, "npm"),
+      '#!/bin/sh\nexec "$SYTUI_NODE" "$SYTUI_FAKE_NPM" "$SYTUI_NPM_LOG" "$@"\n',
+    );
     await chmod(join(fakeBin, "npm"), 0o755);
     await writeFile(
       join(fakeBin, "mktemp"),
@@ -178,7 +180,6 @@ if (args.includes("pack")) {
     await execFileAsync("/bin/sh", ["-eu", "-c", command], {
       cwd: root,
       env: {
-        ...process.env,
         PATH: `${fakeBin}:/bin:/usr/bin`,
         SYTUI_FAKE_NPM: fakeNpm,
         SYTUI_NPM_LOG: npmLog,
