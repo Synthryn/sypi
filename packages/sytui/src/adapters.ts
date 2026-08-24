@@ -1,4 +1,26 @@
-import { SytuiAppError, isSytuiError, type SytuiError } from "./errors.ts";
+import { SytuiAppError, type SytuiError } from "./errors.ts";
+import {
+  adapterFailure,
+  DEFAULT_EDITOR_TIMEOUT_MS,
+  editorAdapterClosed,
+  editorCancelled,
+  editorReceipt,
+  createAuthLifecycle,
+  isAbortSignal,
+  isSafeIdentifier,
+  parseSettings,
+  readAuthSnapshot,
+  readEditorHandoffOptions,
+  readEditorRequest,
+  readEditorTimeout,
+  runAuthDispatch,
+  sameAuthSnapshot,
+  sameSettingsValue,
+  success,
+  toPublicError,
+  type EditorAbortReason,
+  type ActiveEditorHandoff,
+} from "./adapters-internals.ts";
 
 type Listener<Value> = (next: Value) => void;
 
@@ -8,10 +30,6 @@ const DEFAULT_AUTH_SNAPSHOT: SytuiAuthSnapshot = Object.freeze({
   revision: 0,
   error: null,
 });
-const MAX_ADAPTER_ID_LENGTH = 128;
-const MAX_ADAPTER_LABEL_LENGTH = 256;
-const MAX_EDITOR_CONTENT_BYTES = 4 * 1024 * 1024;
-const DEFAULT_EDITOR_CONTENT_BYTES = 1024 * 1024;
 const MAX_SETTINGS_FIELDS = 128;
 
 /** Result returned by the public, side-effect-free adapter contracts. */
@@ -44,6 +62,17 @@ export interface SytuiAuthAction {
   readonly type: SytuiAuthActionType;
 }
 
+export interface SytuiAuthDispatchOptions {
+  /** Cancel the action without allowing a late handler result to commit. */
+  readonly signal?: AbortSignal;
+  /** Apply the action only while the adapter is still at this revision. */
+  readonly expectedRevision?: number;
+}
+
+export interface SytuiAuthActionContext {
+  readonly signal: AbortSignal;
+}
+
 export type SytuiAuthActionOutcome = "accepted" | "cancelled" | "completed" | "rejected";
 
 export interface SytuiAuthActionDecision {
@@ -55,11 +84,13 @@ export interface SytuiAuthActionDecision {
 export type SytuiAuthActionHandler = (
   action: SytuiAuthAction,
   snapshot: SytuiAuthSnapshot,
+  context?: SytuiAuthActionContext,
 ) => SytuiAuthActionDecision | Promise<SytuiAuthActionDecision>;
 
 export interface SytuiAuthAdapterOptions {
   readonly initial?: SytuiAuthSnapshot;
   readonly onAction?: SytuiAuthActionHandler;
+  readonly signal?: AbortSignal;
 }
 
 export interface SytuiAuthActionReceipt {
@@ -71,8 +102,12 @@ export interface SytuiAuthActionReceipt {
 
 /** Controlled auth state bridge. It never owns credentials, network, or process state. */
 export interface SytuiAuthAdapter {
+  readonly listenerFailure: SytuiError | null;
   readonly snapshot: SytuiAuthSnapshot;
-  dispatch(action: SytuiAuthAction): Promise<SytuiAdapterResult<SytuiAuthActionReceipt>>;
+  dispatch(
+    action: SytuiAuthAction,
+    options?: SytuiAuthDispatchOptions,
+  ): Promise<SytuiAdapterResult<SytuiAuthActionReceipt>>;
   dispose(): void;
   setSnapshot(snapshot: SytuiAuthSnapshot): SytuiAdapterResult<SytuiAuthSnapshot>;
   subscribe(listener: (snapshot: SytuiAuthSnapshot) => void): () => void;
@@ -84,65 +119,48 @@ export function createSytuiAuthAdapter(options: SytuiAuthAdapterOptions = {}): S
   if (!initial.ok) throw new SytuiAppError(initial.error);
   let snapshot = initial.value;
   let disposed = false;
+  let listenerFailure: SytuiError | null = null;
   const listeners = new Set<Listener<SytuiAuthSnapshot>>();
+  const lifecycle = createAuthLifecycle(options.signal);
+  const lifecycleController = lifecycle.controller;
+  let detachExternalSignal: (() => void) | undefined = lifecycle.detach;
+  const onAction = options.onAction;
+  let dispatchTail: Promise<void> = Promise.resolve();
 
   const adapter: SytuiAuthAdapter = {
+    get listenerFailure(): SytuiError | null {
+      return listenerFailure;
+    },
     get snapshot(): SytuiAuthSnapshot {
       return snapshot;
     },
-    async dispatch(action: SytuiAuthAction): Promise<SytuiAdapterResult<SytuiAuthActionReceipt>> {
-      const checkedAction = readAuthAction(action);
-      if (!checkedAction.ok) return checkedAction;
-      if (disposed) {
-        return adapterFailure(
-          "SYTUI_AUTH_ADAPTER_CLOSED",
-          "sytui auth adapter is closed",
-          "create a fresh auth adapter before dispatching another action",
-        );
-      }
-      if (options.onAction === undefined) {
-        return adapterFailure(
-          "SYTUI_AUTH_HANDLER_UNAVAILABLE",
-          "sytui auth action has no application handler",
-          "provide onAction or handle the action outside the adapter",
-        );
-      }
-      let decision: SytuiAuthActionDecision;
-      try {
-        decision = await options.onAction(checkedAction.value, snapshot);
-      } catch (cause: unknown) {
-        return adapterFailure(
-          "SYTUI_AUTH_ACTION_FAILED",
-          "sytui auth action failed",
-          "repair the application auth handler and retry",
-          cause,
-        );
-      }
-      const checkedDecision = readAuthDecision(decision);
-      if (!checkedDecision.ok) return checkedDecision;
-      if (checkedDecision.value.snapshot !== undefined) {
-        const updated = setSnapshot(checkedDecision.value.snapshot);
-        if (!updated.ok) return updated;
-      }
-      const receipt = Object.freeze({
-        action: checkedAction.value,
-        error:
-          checkedDecision.value.error === undefined && checkedDecision.value.outcome !== "rejected"
-            ? null
-            : toPublicError(
-                "SYTUI_AUTH_ACTION_REJECTED",
-                "sytui auth action was rejected",
-                "inspect the application auth state before retrying",
-                checkedDecision.value.error,
-              ),
-        outcome: checkedDecision.value.outcome,
-        revision: snapshot.revision,
-      });
-      return success(receipt);
+    dispatch(
+      action: SytuiAuthAction,
+      dispatchOptions: SytuiAuthDispatchOptions = {},
+    ): Promise<SytuiAdapterResult<SytuiAuthActionReceipt>> {
+      const run = (): Promise<SytuiAdapterResult<SytuiAuthActionReceipt>> =>
+        runAuthDispatch({
+          action,
+          dispatchOptions,
+          getSnapshot: () => snapshot,
+          handler: onAction,
+          isDisposed: () => disposed,
+          lifecycleSignal: lifecycleController.signal,
+          setSnapshot,
+        });
+      const result = dispatchTail.then(run, run);
+      dispatchTail = result.then(
+        () => undefined,
+        () => undefined,
+      );
+      return result;
     },
     dispose(): void {
       if (disposed) return;
       disposed = true;
+      lifecycleController.abort();
+      detachExternalSignal?.();
+      detachExternalSignal = undefined;
       listeners.clear();
     },
     setSnapshot(next: SytuiAuthSnapshot): SytuiAdapterResult<SytuiAuthSnapshot> {
@@ -179,8 +197,31 @@ export function createSytuiAuthAdapter(options: SytuiAuthAdapterOptions = {}): S
         "publish an auth snapshot with a monotonic revision",
       );
     }
+    if (
+      checked.value.revision === snapshot.revision &&
+      !sameAuthSnapshot(checked.value, snapshot)
+    ) {
+      return adapterFailure(
+        "SYTUI_AUTH_STALE_SNAPSHOT",
+        "sytui auth snapshot conflicts at the current revision",
+        "publish the next auth revision for a changed snapshot",
+      );
+    }
+    if (sameAuthSnapshot(checked.value, snapshot)) return success(snapshot);
     snapshot = checked.value;
-    for (const listener of Array.from(listeners)) listener(snapshot);
+    for (const listener of Array.from(listeners)) {
+      try {
+        listener(snapshot);
+      } catch (cause: unknown) {
+        listenerFailure ??= toPublicError(
+          "SYTUI_ADAPTER_LISTENER_FAILED",
+          "sytui auth listener failed after state commit",
+          "repair or remove the auth listener before subscribing again",
+          cause,
+        );
+        listeners.delete(listener);
+      }
+    }
     return success(snapshot);
   }
 }
@@ -196,6 +237,7 @@ export interface SytuiSettingsSnapshot<Value> {
 }
 
 export interface SytuiSettingsSource<Value> {
+  readonly listenerFailure: SytuiError | null;
   readonly snapshot: SytuiSettingsSnapshot<Value>;
   dispose(): void;
   setValues(next: Value): SytuiAdapterResult<SytuiSettingsSnapshot<Value>>;
@@ -214,10 +256,17 @@ export function createSytuiSettingsSource<Value>(
 ): SytuiSettingsSource<Value> {
   const initial = parseSettings(options.codec, options.initialValues);
   if (!initial.ok) throw new SytuiAppError(initial.error);
-  let snapshot = Object.freeze({ revision: 0, values: initial.value });
+  let snapshot: SytuiSettingsSnapshot<Value> = Object.freeze({
+    revision: 0,
+    values: initial.value,
+  });
   let disposed = false;
+  let listenerFailure: SytuiError | null = null;
   const listeners = new Set<Listener<SytuiSettingsSnapshot<Value>>>();
   const source: SytuiSettingsSource<Value> = {
+    get listenerFailure(): SytuiError | null {
+      return listenerFailure;
+    },
     get snapshot(): SytuiSettingsSnapshot<Value> {
       return snapshot;
     },
@@ -237,7 +286,19 @@ export function createSytuiSettingsSource<Value>(
       const parsed = parseSettings(options.codec, next);
       if (!parsed.ok) return parsed;
       snapshot = Object.freeze({ revision: snapshot.revision + 1, values: parsed.value });
-      for (const listener of Array.from(listeners)) listener(snapshot);
+      for (const listener of Array.from(listeners)) {
+        try {
+          listener(snapshot);
+        } catch (cause: unknown) {
+          listenerFailure ??= toPublicError(
+            "SYTUI_ADAPTER_LISTENER_FAILED",
+            "sytui settings listener failed after state commit",
+            "repair or remove the settings listener before subscribing again",
+            cause,
+          );
+          listeners.delete(listener);
+        }
+      }
       return success(snapshot);
     },
     subscribe(listener: (next: SytuiSettingsSnapshot<Value>) => void): () => void {
@@ -333,18 +394,22 @@ export function createSytuiSettingsForm<Value extends object>(
     });
   }
   const fields = Object.freeze([...options.fields]);
-  const initial = options.source.snapshot.values;
+  let baseline = options.source.snapshot.values;
   const form: SytuiSettingsForm<Value> = {
     fields,
     get snapshot(): SytuiSettingsFormSnapshot<Value> {
+      const current = options.source.snapshot;
       return Object.freeze({
-        dirty: options.source.snapshot.revision !== 0,
-        revision: options.source.snapshot.revision,
-        values: options.source.snapshot.values,
+        dirty: !sameSettingsValue(current.values, baseline),
+        revision: current.revision,
+        values: current.values,
       });
     },
-    reset: (): SytuiAdapterResult<SytuiSettingsSnapshot<Value>> =>
-      options.source.setValues(initial),
+    reset: (): SytuiAdapterResult<SytuiSettingsSnapshot<Value>> => {
+      const reset = options.source.setValues(baseline);
+      if (reset.ok) baseline = reset.value.values;
+      return reset;
+    },
     setField: (
       key: keyof Value & string,
       input: string,
@@ -388,9 +453,10 @@ export function createSytuiSettingsForm<Value extends object>(
           "provide onSubmit or persist the source from application code",
         );
       }
-      const revision = options.source.snapshot.revision;
+      const submitted = options.source.snapshot;
+      const revision = submitted.revision;
       try {
-        await options.onSubmit(options.source.snapshot.values);
+        await options.onSubmit(submitted.values);
       } catch (cause: unknown) {
         return success(
           Object.freeze({
@@ -405,6 +471,21 @@ export function createSytuiSettingsForm<Value extends object>(
           }),
         );
       }
+      const current = options.source.snapshot;
+      if (current.revision !== revision || !sameSettingsValue(current.values, submitted.values)) {
+        return success(
+          Object.freeze({
+            error: toPublicError(
+              "SYTUI_SETTINGS_SUBMIT_CONFLICT",
+              "sytui settings changed during submit",
+              "review the latest settings and submit again",
+            ),
+            outcome: "failed" as const,
+            revision: current.revision,
+          }),
+        );
+      }
+      baseline = current.values;
       return success(Object.freeze({ error: null, outcome: "completed" as const, revision }));
     },
   };
@@ -429,6 +510,15 @@ export interface SytuiExternalEditorCompletion {
   readonly outcome: SytuiExternalEditorOutcome;
 }
 
+export interface SytuiExternalEditorHandoffContext {
+  readonly signal: AbortSignal;
+}
+
+export interface SytuiExternalEditorHandoffOptions {
+  readonly signal?: AbortSignal;
+  readonly timeoutMs?: number;
+}
+
 export interface SytuiExternalEditorReceipt {
   readonly bytes: number;
   readonly content: string | null;
@@ -440,12 +530,20 @@ export interface SytuiExternalEditorReceipt {
 
 export type SytuiExternalEditorHandoff = (
   request: SytuiExternalEditorRequest,
+  context?: SytuiExternalEditorHandoffContext,
 ) => SytuiExternalEditorCompletion | Promise<SytuiExternalEditorCompletion>;
 
 export interface SytuiExternalEditorAdapter {
   handoff(
     request: SytuiExternalEditorRequest,
+    options?: SytuiExternalEditorHandoffOptions,
   ): Promise<SytuiAdapterResult<SytuiExternalEditorReceipt>>;
+  dispose(): void;
+}
+
+export interface SytuiExternalEditorAdapterOptions {
+  readonly signal?: AbortSignal;
+  readonly timeoutMs?: number;
 }
 
 /**
@@ -454,51 +552,120 @@ export interface SytuiExternalEditorAdapter {
  */
 export function createSytuiExternalEditorAdapter(
   handoff: SytuiExternalEditorHandoff,
+  options: SytuiExternalEditorAdapterOptions = {},
 ): SytuiExternalEditorAdapter {
+  const timeout = readEditorTimeout(options.timeoutMs ?? DEFAULT_EDITOR_TIMEOUT_MS);
+  if (!timeout.ok) throw new SytuiAppError(timeout.error);
+  if (options.signal !== undefined && !isAbortSignal(options.signal)) {
+    throw new SytuiAppError({
+      code: "SYTUI_EDITOR_SIGNAL_INVALID",
+      message: "sytui external editor signal is invalid",
+      remedy: "provide a standard AbortSignal or omit the signal",
+    });
+  }
+  let disposed = false;
+  let active: ActiveEditorHandoff | null = null;
   const adapter: SytuiExternalEditorAdapter = {
     async handoff(
       request: SytuiExternalEditorRequest,
+      handoffOptions: SytuiExternalEditorHandoffOptions = {},
     ): Promise<SytuiAdapterResult<SytuiExternalEditorReceipt>> {
       const checked = readEditorRequest(request);
       if (!checked.ok) return checked;
-      let completion: SytuiExternalEditorCompletion;
-      try {
-        completion = await handoff(checked.value);
-      } catch (cause: unknown) {
+      if (disposed) return editorAdapterClosed();
+      if (active !== null) {
         return adapterFailure(
-          "SYTUI_EDITOR_HANDOFF_FAILED",
-          "sytui external editor handoff failed",
-          "repair the caller-owned editor bridge and retry",
-          cause,
+          "SYTUI_EDITOR_BUSY",
+          "sytui external editor already has an active handoff",
+          "wait for the active editor handoff to finish before retrying",
         );
       }
-      const checkedCompletion = readEditorCompletion(
-        completion,
-        checked.value.maxBytes ?? DEFAULT_EDITOR_CONTENT_BYTES,
-      );
-      if (!checkedCompletion.ok) return checkedCompletion;
-      const content = checkedCompletion.value.content ?? null;
-      return success(
-        Object.freeze({
-          bytes: content === null ? 0 : utf8Bytes(content),
-          content,
-          error:
-            checkedCompletion.value.error === undefined
-              ? null
-              : toPublicError(
-                  "SYTUI_EDITOR_HANDOFF_FAILED",
-                  "sytui external editor handoff failed",
-                  "repair the caller-owned editor bridge and retry",
-                  checkedCompletion.value.error,
-                ),
-          filePath: checked.value.filePath,
-          outcome: checkedCompletion.value.outcome,
-          requestId: checked.value.requestId,
-        }),
-      );
+      const checkedOptions = readEditorHandoffOptions(handoffOptions, timeout.value);
+      if (!checkedOptions.ok) return checkedOptions;
+      const controller = new AbortController();
+      const abortReason: { value: EditorAbortReason | null } = { value: null };
+      const detachSignals: Array<() => void> = [];
+      const linkSignal = (signal: AbortSignal, reason: EditorAbortReason): void => {
+        if (signal.aborted) {
+          abortReason.value ??= reason;
+          controller.abort();
+          return;
+        }
+        const abort = (): void => {
+          abortReason.value ??= reason;
+          controller.abort();
+        };
+        signal.addEventListener("abort", abort, { once: true });
+        detachSignals.push(() => signal.removeEventListener("abort", abort));
+      };
+      if (options.signal !== undefined) linkSignal(options.signal, "cancelled");
+      if (checkedOptions.value.signal !== undefined) {
+        linkSignal(checkedOptions.value.signal, "cancelled");
+      }
+      const timeoutHandle = setTimeout(() => {
+        abortReason.value ??= "timeout";
+        controller.abort();
+      }, checkedOptions.value.timeoutMs);
+      const completionPromise = Promise.resolve()
+        .then(() => handoff(checked.value, { signal: controller.signal }))
+        .then(
+          (completion) => ({ ok: true as const, completion }),
+          (cause: unknown) => ({ ok: false as const, cause }),
+        );
+      const current: ActiveEditorHandoff = {
+        abortReason,
+        controller,
+        completion: completionPromise,
+      };
+      active = current;
+      void completionPromise.then(() => release(current));
+      const abortPromise = new Promise<"aborted">((resolve) => {
+        if (controller.signal.aborted) resolve("aborted");
+        else controller.signal.addEventListener("abort", () => resolve("aborted"), { once: true });
+      });
+      try {
+        const result = await Promise.race([completionPromise, abortPromise]);
+        if (result === "aborted") {
+          if (disposed || abortReason.value === "disposed") return editorAdapterClosed();
+          if (abortReason.value === "timeout") {
+            return adapterFailure(
+              "SYTUI_EDITOR_TIMEOUT",
+              "sytui external editor handoff timed out",
+              "finish or cancel the editor handoff before retrying",
+            );
+          }
+          return editorCancelled(checked.value);
+        }
+        if (disposed) return editorAdapterClosed();
+        release(current);
+        if (!result.ok) {
+          return adapterFailure(
+            "SYTUI_EDITOR_HANDOFF_FAILED",
+            "sytui external editor handoff failed",
+            "repair the caller-owned editor bridge and retry",
+            result.cause,
+          );
+        }
+        return editorReceipt(checked.value, result.completion);
+      } finally {
+        clearTimeout(timeoutHandle);
+        for (const detach of detachSignals) detach();
+      }
+    },
+    dispose(): void {
+      if (disposed) return;
+      disposed = true;
+      if (active !== null) {
+        active.abortReason.value ??= "disposed";
+        active.controller.abort();
+      }
     },
   };
   return Object.freeze(adapter);
+
+  function release(current: ActiveEditorHandoff): void {
+    if (active === current) active = null;
+  }
 }
 
 export interface SytuiTransactionContext {
@@ -617,262 +784,3 @@ export async function runSytuiTransaction<Value>(
     }),
   );
 }
-
-function parseSettings<Value>(
-  codec: SytuiSettingsCodec<Value>,
-  value: unknown,
-): SytuiAdapterResult<Value> {
-  try {
-    const parsed = codec.parse(value);
-    if (
-      !isRecord(parsed) ||
-      typeof parsed.ok !== "boolean" ||
-      (!parsed.ok && !isSytuiError(parsed.error))
-    ) {
-      return adapterFailure(
-        "SYTUI_SETTINGS_CODEC_INVALID",
-        "sytui settings codec returned an invalid result",
-        "return a discriminated adapter result from the settings codec",
-      );
-    }
-    return parsed;
-  } catch (cause: unknown) {
-    return adapterFailure(
-      "SYTUI_SETTINGS_CODEC_FAILED",
-      "sytui settings codec failed",
-      "repair the settings codec and retry",
-      cause,
-    );
-  }
-}
-
-function readAuthSnapshot(value: unknown): SytuiAdapterResult<SytuiAuthSnapshot> {
-  if (!isRecord(value)) return malformed("auth snapshot");
-  const status = value.status;
-  const revision = value.revision;
-  if (
-    status !== "authenticating" &&
-    status !== "error" &&
-    status !== "signed-in" &&
-    status !== "signed-out"
-  ) {
-    return malformed("auth status");
-  }
-  if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0)
-    return malformed("auth revision");
-  const principal =
-    value.principal === null
-      ? success<SytuiAuthPrincipal | null>(null)
-      : readPrincipal(value.principal);
-  if (!principal.ok) return principal;
-  const error =
-    value.error === null ? success<SytuiError | null>(null) : readPublicError(value.error);
-  if (!error.ok) return error;
-  if (status === "signed-in" && principal.value === null) return malformed("signed-in principal");
-  if (status !== "signed-in" && principal.value !== null) return malformed("signed-out principal");
-  if (status === "error" && error.value === null) return malformed("auth error");
-  if (status !== "error" && error.value !== null) return malformed("unexpected auth error");
-  return success(
-    Object.freeze({ error: error.value, principal: principal.value, revision, status }),
-  );
-}
-
-function readPrincipal(value: unknown): SytuiAdapterResult<SytuiAuthPrincipal> {
-  if (!isRecord(value)) return malformed("auth principal");
-  if (!isSafeIdentifier(value.id) || !isBoundedText(value.label, MAX_ADAPTER_LABEL_LENGTH, true))
-    return malformed("auth principal");
-  const provider = value.provider;
-  if (provider !== undefined && !isSafeIdentifier(provider)) return malformed("auth provider");
-  return success(
-    Object.freeze({
-      id: value.id,
-      label: value.label,
-      ...(provider === undefined ? {} : { provider }),
-    }),
-  );
-}
-
-function readAuthAction(value: unknown): SytuiAdapterResult<SytuiAuthAction> {
-  if (!isRecord(value)) return malformed("auth action");
-  if (value.type !== "cancel-login" && value.type !== "login" && value.type !== "logout") {
-    return malformed("auth action type");
-  }
-  const requestId = value.requestId;
-  if (requestId !== undefined && !isSafeIdentifier(requestId)) return malformed("auth request id");
-  return success(
-    Object.freeze({ type: value.type, ...(requestId === undefined ? {} : { requestId }) }),
-  );
-}
-
-function readAuthDecision(value: unknown): SytuiAdapterResult<SytuiAuthActionDecision> {
-  if (!isRecord(value)) return malformed("auth decision");
-  const outcome = value.outcome;
-  if (
-    outcome !== "accepted" &&
-    outcome !== "cancelled" &&
-    outcome !== "completed" &&
-    outcome !== "rejected"
-  ) {
-    return malformed("auth action outcome");
-  }
-  const snapshot = value.snapshot === undefined ? undefined : readAuthSnapshot(value.snapshot);
-  if (snapshot !== undefined && !snapshot.ok) return snapshot;
-  const error = value.error;
-  return success(
-    Object.freeze({
-      outcome,
-      ...(snapshot === undefined ? {} : { snapshot: snapshot.value }),
-      ...(error === undefined ? {} : { error }),
-    }),
-  );
-}
-
-function readEditorRequest(value: unknown): SytuiAdapterResult<SytuiExternalEditorRequest> {
-  if (!isRecord(value)) return malformed("editor request");
-  const maxBytes = value.maxBytes ?? DEFAULT_EDITOR_CONTENT_BYTES;
-  if (
-    !isSafeIdentifier(value.requestId) ||
-    !isBoundedText(value.filePath, MAX_ADAPTER_LABEL_LENGTH, false) ||
-    (value.mode !== "open" && value.mode !== "save") ||
-    typeof maxBytes !== "number" ||
-    !Number.isSafeInteger(maxBytes) ||
-    maxBytes <= 0 ||
-    maxBytes > MAX_EDITOR_CONTENT_BYTES
-  ) {
-    return invalidEditorRequest();
-  }
-  if (!isSafeContent(value.content, maxBytes)) return invalidEditorRequest();
-  return success(
-    Object.freeze({
-      content: value.content,
-      filePath: value.filePath,
-      maxBytes,
-      mode: value.mode,
-      requestId: value.requestId,
-    }),
-  );
-}
-
-function invalidEditorRequest(): SytuiAdapterResult<never> {
-  return adapterFailure(
-    "SYTUI_EDITOR_REQUEST_INVALID",
-    "sytui external editor request is invalid",
-    "use a bounded path, UTF-16-safe content, and a supported editor mode",
-  );
-}
-
-function readEditorCompletion(
-  value: unknown,
-  maxBytes: number,
-): SytuiAdapterResult<SytuiExternalEditorCompletion> {
-  if (!isRecord(value)) return malformed("editor completion");
-  const outcome = value.outcome;
-  if (outcome !== "cancelled" && outcome !== "completed" && outcome !== "failed") {
-    return malformed("editor outcome");
-  }
-  const content = value.content;
-  if (outcome === "completed") {
-    if (!isSafeContent(content, maxBytes)) return malformed("editor content");
-  } else if (content !== undefined) {
-    return malformed("editor content");
-  }
-  const completion: SytuiExternalEditorCompletion = Object.freeze({
-    ...(content === undefined ? {} : { content }),
-    ...(value.error === undefined ? {} : { error: value.error }),
-    outcome,
-  });
-  return success(completion);
-}
-
-function readPublicError(value: unknown): SytuiAdapterResult<SytuiError> {
-  if (!isSytuiError(value)) return malformed("public error");
-  return success(Object.freeze(value));
-}
-
-function toPublicError(code: string, message: string, remedy: string, cause?: unknown): SytuiError {
-  return new SytuiAppError({
-    code,
-    message,
-    remedy,
-    ...(cause === undefined ? {} : { cause }),
-  }).toJSON();
-}
-
-function adapterFailure<Value = never>(
-  code: string,
-  message: string,
-  remedy: string,
-  cause?: unknown,
-): SytuiAdapterResult<Value> {
-  return Object.freeze({ ok: false as const, error: toPublicError(code, message, remedy, cause) });
-}
-
-function malformed<Value>(subject: string): SytuiAdapterResult<Value> {
-  return adapterFailure(
-    "SYTUI_ADAPTER_INPUT_INVALID",
-    `sytui ${subject} is malformed`,
-    `provide a complete bounded ${subject}`,
-  );
-}
-
-function success<Value>(value: Value): SytuiAdapterResult<Value> {
-  return Object.freeze({ ok: true as const, value });
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function isSafeIdentifier(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    value.length > 0 &&
-    value.length <= MAX_ADAPTER_ID_LENGTH &&
-    isSafeText(value, false)
-  );
-}
-
-function isBoundedText(
-  value: unknown,
-  maxLength: number,
-  allowWhitespace: boolean,
-): value is string {
-  return (
-    typeof value === "string" &&
-    value.length > 0 &&
-    value.length <= maxLength &&
-    isSafeText(value, allowWhitespace)
-  );
-}
-
-function isSafeContent(value: unknown, maxBytes: number): value is string {
-  return typeof value === "string" && isSafeText(value, true) && utf8Bytes(value) <= maxBytes;
-}
-
-function isSafeText(value: string, allowWhitespace: boolean): boolean {
-  if (!isWellFormedText(value)) return false;
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    if (code === 0x1b || code === 0x7f || (code >= 0x80 && code <= 0x9f)) return false;
-    if (!allowWhitespace && code <= 0x1f) return false;
-    if (allowWhitespace && code <= 0x1f && code !== 0x09 && code !== 0x0a && code !== 0x0d)
-      return false;
-  }
-  return true;
-}
-
-function isWellFormedText(value: string): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    if (code >= 0xd800 && code <= 0xdbff) {
-      const next = value.charCodeAt(index + 1);
-      if (next < 0xdc00 || next > 0xdfff) return false;
-      index += 1;
-    } else if (code >= 0xdc00 && code <= 0xdfff) {
-      return false;
-    }
-  }
-  return true;
-}
-
-const utf8Bytes = (value: string): number => new TextEncoder().encode(value).byteLength;
