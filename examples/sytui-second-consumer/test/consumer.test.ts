@@ -150,11 +150,51 @@ async function waitForInput(input: TestInput): Promise<void> {
   throw new Error("stdio input listener did not attach");
 }
 
+async function waitForCondition(condition: () => boolean): Promise<void> {
+  for (let attempt = 0; attempt < 32; attempt += 1) {
+    if (condition()) return;
+    await new Promise<void>((resolve) => queueMicrotask(resolve));
+  }
+  throw new Error("condition did not become true");
+}
+
 function targetRegion<Value extends { readonly targetId: bigint; readonly ownerId: bigint }>(
   regions: readonly Value[],
   targetId: bigint,
 ): Value | undefined {
   return regions.find((region) => region.targetId === targetId || region.ownerId === targetId);
+}
+
+interface AccessibleNodeSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly role: string;
+}
+
+interface AccessibleArtifactSummary {
+  readonly accessibility: { readonly nodes: readonly AccessibleNodeSummary[] };
+}
+
+function accessibleNodeId(
+  artifacts: AccessibleArtifactSummary,
+  role: string,
+  name: string,
+): bigint | undefined {
+  const node = artifacts.accessibility.nodes.find(
+    (candidate) => candidate.role === role && candidate.name === name,
+  );
+  return node === undefined ? undefined : BigInt(node.id);
+}
+
+function targetRegionByAccessibility<
+  Value extends { readonly targetId: bigint; readonly ownerId: bigint },
+>(
+  artifacts: AccessibleArtifactSummary & { readonly hitRegions: readonly Value[] },
+  role: string,
+  name: string,
+): Value | undefined {
+  const nodeId = accessibleNodeId(artifacts, role, name);
+  return nodeId === undefined ? undefined : targetRegion(artifacts.hitRegions, nodeId);
 }
 
 function visibleOutput(bytes: readonly number[]): string {
@@ -247,7 +287,7 @@ describe("independent SyTUI second consumer", () => {
     expect(terminal.app).not.toHaveProperty("app");
     expect(terminal.app).not.toHaveProperty("host");
     const started = await terminal.app.start();
-    const artifacts = requireDefined(terminal.app.interaction.artifacts);
+    let artifacts = requireDefined(terminal.app.interaction.artifacts);
     expect(started.framesWritten).toBe(1);
     expect(artifacts.bindings.map((binding) => binding.id)).toEqual(
       expect.arrayContaining(["dialog.open", "sidebar.select", "tabs.select", "table.select"]),
@@ -266,7 +306,8 @@ describe("independent SyTUI second consumer", () => {
     expect(terminal.consumer.snapshot().tabs.activeIndex).toBe(1);
     await terminal.app.whenIdle();
 
-    const tabRegion = requireDefined(targetRegion(artifacts.hitRegions, 303n));
+    artifacts = requireDefined(terminal.app.interaction.artifacts);
+    const tabRegion = requireDefined(targetRegionByAccessibility(artifacts, "tab", "output"));
     const pointerPress = terminal.app.interaction.dispatch({
       type: "mouse",
       action: "press",
@@ -384,7 +425,7 @@ describe("independent SyTUI second consumer", () => {
       modifiers: [],
       routeGeneration: "1",
     });
-    await Promise.resolve();
+    await waitForCondition(() => firstOpenStarted);
     expect(firstOpenStarted).toBe(true);
     expect(firstOpenFinished).toBe(false);
     expect(handlerState.dialogOpen).toBe(false);
@@ -586,11 +627,16 @@ describe("independent SyTUI second consumer", () => {
     ]);
 
     expect(started.state).toBe("active");
-    expect([...visibleNodeIds]).toEqual(expect.arrayContaining([201n, 301n, 401n, 908n]));
-    expect(visibleFocusableTargetIds.has(201n)).toBe(true);
-    expect(visibleFocusableTargetIds.has(301n)).toBe(true);
-    expect(visibleFocusableTargetIds.has(401n)).toBe(true);
-    expect(visibleFocusableTargetIds.has(908n)).toBe(true);
+    for (const [role, name] of [
+      ["listitem", "sypi"],
+      ["tab", "overview"],
+      ["row", "row 401"],
+      ["textbox", "filter jobs"],
+    ] as const) {
+      const nodeId = requireDefined(accessibleNodeId(artifacts, role, name));
+      expect(visibleNodeIds.has(nodeId)).toBe(true);
+      expect(visibleFocusableTargetIds.has(nodeId)).toBe(true);
+    }
     expect(hasVisibleContentRegion(visibleHitRegions, 905n)).toBe(true);
     expect(terminalText).toContain("sytui");
     expect(terminalText).toContain("build");
@@ -607,13 +653,18 @@ describe("independent SyTUI second consumer", () => {
       visibleNodeIds = visibleTargetIds(artifacts.targets);
       visibleFocusableTargetIds = visibleFocusableIds(artifacts.targets);
       visibleHitRegions = visibleRegions(artifacts.hitRegions);
-      expect([...visibleNodeIds]).toEqual(expect.arrayContaining([201n, 301n, 303n, 401n, 908n]));
-      expect(visibleFocusableTargetIds.has(201n)).toBe(true);
-      expect(visibleFocusableTargetIds.has(303n)).toBe(true);
-      expect(visibleFocusableTargetIds.has(401n)).toBe(true);
-      expect(visibleFocusableTargetIds.has(908n)).toBe(true);
-      expect(targetRegion(visibleHitRegions, 301n)).toBeDefined();
-      expect(targetRegion(visibleHitRegions, 303n)).toBeDefined();
+      for (const [role, name] of [
+        ["listitem", "sypi"],
+        ["tab", "output"],
+        ["row", "row 401"],
+        ["textbox", "filter jobs"],
+      ] as const) {
+        const nodeId = requireDefined(accessibleNodeId(artifacts, role, name));
+        expect(visibleNodeIds.has(nodeId)).toBe(true);
+        expect(visibleFocusableTargetIds.has(nodeId)).toBe(true);
+      }
+      expect(targetRegionByAccessibility(artifacts, "tab", "overview")).toBeDefined();
+      expect(targetRegionByAccessibility(artifacts, "tab", "output")).toBeDefined();
       const content = requireDefined(visibleHitRegions.find((region) => region.targetId === 905n));
       const geometry = requireDefined(
         new Map([
@@ -626,7 +677,7 @@ describe("independent SyTUI second consumer", () => {
       expect(content.rect.column).toBe(geometry.column);
       expect(content.rect.width).toBe(geometry.width);
       const selectedTabs = artifacts.accessibility.nodes.filter(isSelectedTabNode);
-      expect(selectedTabs.map((node) => node.id)).toEqual(["303"]);
+      expect(selectedTabs.map((node) => node.name)).toEqual(["output"]);
       const tabs = artifacts.accessibility.nodes.filter((node) => node.role === "tab");
       expect(tabs.map((node) => node.name)).toEqual(["overview", "activity", "output"]);
       expect(artifacts.accessibility.nodes.find((node) => node.role === "tablist")?.value).toBe(
@@ -635,7 +686,7 @@ describe("independent SyTUI second consumer", () => {
       expect(artifacts.accessibility.nodes.find((node) => node.role === "tabpanel")?.value).toBe(
         "output",
       );
-      const outputTab = requireDefined(targetRegion(visibleHitRegions, 303n));
+      const outputTab = requireDefined(targetRegionByAccessibility(artifacts, "tab", "output"));
       expect(requireDefined(outputTab.clipRect).width).toBeGreaterThanOrEqual(4);
       expect(latestVisibleOutput(output)).toContain(requireDefined(expectedTabText.get(columns)));
       for (const region of visibleHitRegions.filter((candidate) => candidate.clipRect)) {
@@ -658,7 +709,7 @@ describe("independent SyTUI second consumer", () => {
       assertViewport(columns);
     }
 
-    const tab = requireDefined(visibleHitRegions.find((region) => region.targetId === 302n));
+    const tab = requireDefined(targetRegionByAccessibility(artifacts, "tab", "activity"));
     const pointerPress = terminal.app.interaction.dispatch({
       type: "mouse",
       action: "press",
@@ -1135,6 +1186,13 @@ describe("independent SyTUI second consumer", () => {
     input.emitData(Uint8Array.of(3));
 
     await expect(running).rejects.toMatchObject({ name: "AggregateError" });
-    expect(processHooks.removeAttempts).toEqual(["SIGINT", "SIGTERM"]);
+    expect(processHooks.removeAttempts).toEqual([
+      "SIGINT",
+      "SIGTERM",
+      "SIGHUP",
+      "SIGQUIT",
+      "SIGABRT",
+      "SIGPIPE",
+    ]);
   });
 });

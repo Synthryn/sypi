@@ -460,6 +460,7 @@ function renderPublicDashboard(
             Table({
               id: 907n,
               label: "jobs",
+              maxVisibleItems: viewport.columns < TAB_COMPACT_BREAKPOINT ? 2 : undefined,
               columns: [
                 { id: "name", label: "name" },
                 { id: "state", label: "state" },
@@ -481,9 +482,7 @@ function renderPublicDashboard(
               disabled: state.searchDisabled,
               multiline: true,
               controller: controllers.search,
-              style: {
-                layout: { direction: "column", height: { kind: "cells", value: 3 } },
-              },
+              style: { layout: { direction: "column", height: { kind: "cells", value: 3 } } },
             }),
             Dialog({
               id: 909n,
