@@ -61,8 +61,21 @@ export const DEFAULT_RESOURCE_PROFILE: SytuiResourceProfile = Object.freeze({
   writeBoundaries: 16_384,
 });
 
-/** Signals for which the facade can request an orderly terminal close. */
-export type SytuiProcessSignal = "SIGINT" | "SIGTERM";
+/** Signals the owned Node boundary can observe before restoring the terminal. */
+export type SytuiProcessSignal =
+  | "SIGABRT"
+  | "SIGBREAK"
+  | "SIGHUP"
+  | "SIGINT"
+  | "SIGPIPE"
+  | "SIGQUIT"
+  | "SIGTERM";
+
+/** POSIX job-control signals handled by a distinct, explicitly typed hook. */
+export type SytuiJobControlSignal = "SIGCONT" | "SIGTSTP";
+
+/** Process failures that require terminal restoration before default handling. */
+export type SytuiProcessFailureEvent = "uncaughtException" | "unhandledRejection";
 
 /** Signal source recorded on a completed public run receipt. */
 export type SytuiRunSignal = SytuiProcessSignal | "interrupt" | "terminate";
@@ -73,10 +86,31 @@ export type SytuiRunOutcome = "closed" | "eof" | "terminated" | "unavailable";
 /** Process-signal ownership for a high-level run. */
 export type SytuiSignalPolicy = "owned" | "caller";
 
-/** The narrow process boundary used by the owned high-level runner. */
+/** Explicit job-control boundary used by the owned high-level runner. */
+export interface SytuiJobControlHooks {
+  on(signal: SytuiJobControlSignal, listener: () => void): unknown;
+  removeListener(signal: SytuiJobControlSignal, listener: () => void): unknown;
+}
+
+/** The process boundary used by the owned high-level runner. */
 export interface SytuiProcessHooks {
   on(signal: SytuiProcessSignal, listener: () => void): unknown;
   removeListener(signal: SytuiProcessSignal, listener: () => void): unknown;
+  /** Signals supported by this process boundary; absent means capability is probed on use. */
+  readonly supportedSignals?: readonly SytuiProcessSignal[];
+  /** Restore the default action after the terminal has been closed. */
+  readonly raise?: (signal: SytuiProcessSignal) => void;
+  /** Observe uncaught process failures while the owned runner restores the terminal. */
+  readonly onFailure?: (
+    event: SytuiProcessFailureEvent,
+    listener: (cause: unknown) => void,
+  ) => unknown;
+  readonly removeFailureListener?: (
+    event: SytuiProcessFailureEvent,
+    listener: (cause: unknown) => void,
+  ) => unknown;
+  /** Re-raise a process failure after owned terminal cleanup. */
+  readonly rethrow?: (cause: unknown) => void;
 }
 
 export interface SytuiInterruptOptions {
@@ -86,6 +120,8 @@ export interface SytuiInterruptOptions {
   readonly jobControl?: boolean;
   /** Optional stop callback used by an embedding process boundary. */
   readonly jobControlStop?: () => void;
+  /** Explicit SIGTSTP/SIGCONT boundary; never inferred from process hooks. */
+  readonly jobControlSource?: SytuiJobControlHooks;
   /** Leave process signal ownership with the caller for this high-level run. */
   readonly signalPolicy?: SytuiSignalPolicy;
   /** Inject process hooks for tests or an embedding runtime. */

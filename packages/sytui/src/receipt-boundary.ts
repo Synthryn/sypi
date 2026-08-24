@@ -14,6 +14,7 @@ import { sanitizeSytuiReceiptText, SytuiAppError } from "./errors.ts";
 import { pointerAxis } from "./pointer-metadata.ts";
 import { adaptInputTextCompositionFields } from "./receipt-composition-boundary.ts";
 import { adaptInputMouseEvent } from "./receipt-pointer-boundary.ts";
+import { isTerminatingRunSignal, PUBLIC_RUN_SIGNAL_VALUES } from "./run-signal-boundary.ts";
 
 const MAX_PUBLIC_RECEIPT_ITEMS = 65_536;
 const MAX_PUBLIC_ARGUMENTS = 1_024;
@@ -131,13 +132,13 @@ export function adaptRunReceipt(value: unknown): SytuiRunReceipt {
   );
   const signal = requiredEnum(
     requiredField(receipt, "signal"),
-    ["SIGINT", "SIGTERM", "interrupt", "terminate", null] as const,
+    PUBLIC_RUN_SIGNAL_VALUES,
     "run signal",
   );
-  if (outcome === "terminated" && signal !== "SIGTERM" && signal !== "terminate") {
+  if (outcome === "terminated" && !isTerminatingRunSignal(signal)) {
     throw new TypeError("terminated run must include a termination signal");
   }
-  if (outcome !== "terminated" && (signal === "SIGTERM" || signal === "terminate")) {
+  if (outcome !== "terminated" && isTerminatingRunSignal(signal)) {
     throw new TypeError("termination signal requires a terminated run");
   }
   return Object.freeze({

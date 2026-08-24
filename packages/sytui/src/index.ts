@@ -44,7 +44,9 @@ import {
   createSytuiInteractionSurface,
   createInterruptLifecycle,
   installInterruptHandlers,
+  installProcessFailureHandlers,
   interruptSignal,
+  resolveProcessHooks,
 } from "./app-lifecycle.ts";
 import { adaptPublicApp, adaptPublicFailure } from "./error-boundary.ts";
 import { SytuiAppError } from "./errors.ts";
@@ -58,7 +60,7 @@ import {
   type SytuiInteractionOptions,
   type SytuiInteractionReceipt,
   type SytuiInterruptOptions,
-  type SytuiProcessHooks,
+  type SytuiProcessFailureEvent,
   type SytuiRenderContext,
   type SytuiRenderOptions,
   type SytuiRenderRoot,
@@ -67,6 +69,7 @@ import {
   type SytuiStaticSource,
 } from "./facade-types.ts";
 import { projectedHoverOwner } from "./hover-state.ts";
+import { createJobControlSignalSource, defaultJobControlStop } from "./job-control-boundary.ts";
 import { normalizePublicCommandInvocation, normalizePublicMouseEvent } from "./pointer-metadata.ts";
 
 export type * from "./public-types.ts";
@@ -581,7 +584,10 @@ export async function runSytuiApp<State>(
 ): Promise<SytuiRunReceipt> {
   const app = createSytuiAppInternal(options, true);
   let removeSignals: (() => void) | null = null;
+  let removeProcessFailures: (() => void) | null = null;
   let processSignal: SytuiRunSignal | null = null;
+  let processFailure: { readonly event: SytuiProcessFailureEvent; readonly cause: unknown } | null =
+    null;
   let outcome:
     | Readonly<{ readonly kind: "fulfilled"; readonly value: SytuiRunReceipt }>
     | Readonly<{ readonly kind: "rejected"; readonly cause: unknown }>
@@ -590,15 +596,20 @@ export async function runSytuiApp<State>(
     removeSignals = installInterruptHandlers(app, options.advanced?.interrupts, (signal) => {
       processSignal ??= signal;
     });
+    removeProcessFailures = installProcessFailureHandlers(
+      app,
+      options.advanced?.interrupts,
+      (event, cause): void => {
+        processFailure ??= Object.freeze({ event, cause });
+      },
+    );
     outcome = Object.freeze({ kind: "fulfilled", value: await app.run() });
   } catch (cause: unknown) {
     let failure: unknown = cause;
-    if (removeSignals === null) {
-      try {
-        await app.dispose();
-      } catch (disposeCause: unknown) {
-        failure = combineInterruptCleanupFailure(failure, disposeCause);
-      }
+    try {
+      await app.dispose();
+    } catch (disposeCause: unknown) {
+      failure = combineInterruptCleanupFailure(failure, disposeCause);
     }
     outcome = Object.freeze({ kind: "rejected", cause: failure });
   }
@@ -615,12 +626,34 @@ export async function runSytuiApp<State>(
           : Object.freeze({ kind: "rejected", cause: cleanupCause });
     }
   }
+  if (removeProcessFailures !== null) {
+    try {
+      removeProcessFailures();
+    } catch (cleanupCause: unknown) {
+      outcome =
+        outcome?.kind === "rejected"
+          ? Object.freeze({
+              kind: "rejected",
+              cause: combineInterruptCleanupFailure(outcome.cause, cleanupCause),
+            })
+          : Object.freeze({ kind: "rejected", cause: cleanupCause });
+    }
+  }
   if (outcome === null) {
     throw new SytuiAppError({
       code: "SYTUI_APP_INVALID_STATE",
       message: "an empty run outcome",
       remedy: "retry the application run",
     });
+  }
+  const processHooks = resolveProcessHooks(options.advanced?.interrupts);
+  const pendingProcessFailure = processFailure as {
+    readonly event: SytuiProcessFailureEvent;
+    readonly cause: unknown;
+  } | null;
+  if (pendingProcessFailure !== null) processHooks.rethrow?.(pendingProcessFailure.cause);
+  if (processSignal !== null && processSignal !== "interrupt" && processSignal !== "terminate") {
+    processHooks.raise?.(processSignal);
   }
   if (outcome.kind === "rejected") throw adaptPublicFailure(outcome.cause);
   return applySytuiRunSignal(outcome.value, processSignal);
@@ -754,10 +787,18 @@ function resolveJobControlOptions(
         runOwnedJobControl &&
         interrupts?.signalPolicy !== "caller"));
   if (!enabled) return Object.freeze({ enabled: false });
-  const source = createJobControlSignalSource(interrupts?.process, runOwnedJobControl);
+  const source = createJobControlSignalSource(
+    interrupts?.jobControlSource,
+    runOwnedJobControl && interrupts?.process === undefined,
+  );
+  if (source === undefined) return Object.freeze({ enabled: false });
   const stop =
     interrupts?.jobControlStop ??
-    (runOwnedJobControl && interrupts?.process === undefined ? defaultJobControlStop : undefined);
+    (runOwnedJobControl &&
+    interrupts?.process === undefined &&
+    interrupts?.jobControlSource === undefined
+      ? defaultJobControlStop
+      : undefined);
   return Object.freeze({
     enabled: true,
     ...(source === undefined ? {} : { source }),
@@ -778,49 +819,6 @@ function createReadHandler(
     }
     onRead?.(receipt);
   };
-}
-
-type JobControlSignal = "SIGCONT" | "SIGTSTP";
-type JobControlSignalMethod = (
-  this: object,
-  event: JobControlSignal,
-  listener: () => void,
-) => unknown;
-
-function createJobControlSignalSource(
-  processHooks: SytuiProcessHooks | undefined,
-  useDefaultProcess: boolean,
-): StdioJobControlSignalSource | undefined {
-  const source: unknown = processHooks ?? (useDefaultProcess ? process : undefined);
-  try {
-    if (typeof source !== "object" || source === null) return undefined;
-    const candidate = source as {
-      readonly on?: unknown;
-      readonly removeListener?: unknown;
-    };
-    const on = candidate.on;
-    const removeListener = candidate.removeListener;
-    if (!isJobControlSignalMethod(on) || !isJobControlSignalMethod(removeListener)) {
-      return undefined;
-    }
-    return Object.freeze({
-      on: (event: JobControlSignal, listener: () => void): unknown =>
-        on.call(source, event, listener),
-      removeListener: (event: JobControlSignal, listener: () => void): unknown =>
-        removeListener.call(source, event, listener),
-    });
-  } catch {
-    return undefined;
-  }
-}
-
-function isJobControlSignalMethod(value: unknown): value is JobControlSignalMethod {
-  return typeof value === "function";
-}
-
-function defaultJobControlStop(): void {
-  if (process.platform === "win32") return;
-  process.kill(process.pid, "SIGSTOP");
 }
 
 function initialViewport<State>(

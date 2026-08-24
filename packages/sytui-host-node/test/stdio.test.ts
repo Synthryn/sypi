@@ -8,6 +8,7 @@ import {
   type NodeTerminalHandleReadResult,
   type StdioInputStream,
   type StdioOutputStream,
+  type StdioProcessSignal,
 } from "../src/index.ts";
 
 const OPEN_PLAN = {
@@ -136,18 +137,19 @@ class OpeningErrorOutput extends EventEmitter implements StdioOutputStream {
 
 class FakeSignalSource {
   readonly #listeners = new Set<() => void>();
+  readonly supportedSignals = ["SIGINT", "SIGHUP", "SIGQUIT"] as const;
   failRemove = false;
 
-  on(_event: "SIGINT", listener: () => void): void {
+  on(_event: StdioProcessSignal, listener: () => void): void {
     this.#listeners.add(listener);
   }
 
-  removeListener(_event: "SIGINT", listener: () => void): void {
+  removeListener(_event: StdioProcessSignal, listener: () => void): void {
     if (this.failRemove) throw new Error("signal detach failed");
     this.#listeners.delete(listener);
   }
 
-  emit(): void {
+  emit(_signal: StdioProcessSignal = "SIGINT"): void {
     for (const listener of this.#listeners) listener();
   }
 
@@ -1113,6 +1115,29 @@ describe("SyTUI stdio terminal boundary", () => {
     expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
     expect(input.rawCalls).toEqual([true, false]);
     expect(output.writes).toHaveLength(2);
+  });
+
+  it("restores raw mode for an explicitly supported non-interrupt signal", async () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const signals = new FakeSignalSource();
+    const handle = createStdioTerminalHandle({
+      input,
+      output,
+      rawMode: true,
+      signalSource: signals,
+    });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    signals.emit("SIGHUP");
+
+    await expect(handle.read()).resolves.toEqual({
+      outcome: "unavailable",
+      reason: "stdio interrupted",
+    });
+    expect(input.rawCalls).toEqual([true, false]);
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    expect(signals.listenerCount()).toBe(0);
   });
 
   it("does not install a process SIGINT listener without explicit ownership", () => {

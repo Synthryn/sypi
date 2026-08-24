@@ -1,0 +1,232 @@
+/** @jsxImportSource @sytui/jsx */
+
+import { EventEmitter } from "node:events";
+
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  runSytuiApp,
+  staticSource,
+  type SytuiJobControlHooks,
+  type SytuiJobControlSignal,
+  type SytuiProcessFailureEvent,
+  type SytuiProcessHooks,
+  type SytuiProcessSignal,
+} from "../src/index.ts";
+import type { StdioInputStream, StdioOutputStream } from "@sytui/host-node";
+
+class TestInput extends EventEmitter implements StdioInputStream {
+  readonly columns = 40;
+  readonly isTTY = true;
+  readonly rows = 12;
+  readonly rawCalls: boolean[] = [];
+  isRaw = false;
+
+  pause(): this {
+    return this;
+  }
+
+  resume(): this {
+    return this;
+  }
+
+  setRawMode(enabled: boolean): this {
+    this.isRaw = enabled;
+    this.rawCalls.push(enabled);
+    return this;
+  }
+}
+
+class TestOutput extends EventEmitter implements StdioOutputStream {
+  readonly columns = 40;
+  readonly isTTY = true;
+  readonly rows = 12;
+
+  write(_bytes: Uint8Array): boolean {
+    return true;
+  }
+}
+
+class ProcessBoundary implements SytuiProcessHooks {
+  readonly supportedSignals = ["SIGINT", "SIGHUP"] as const;
+  readonly raised: SytuiProcessSignal[] = [];
+  readonly rethrown: unknown[] = [];
+  readonly #signals = new Map<SytuiProcessSignal, Set<() => void>>();
+  readonly #failures = new Map<SytuiProcessFailureEvent, Set<(cause: unknown) => void>>();
+
+  on(signal: SytuiProcessSignal, listener: () => void): this {
+    const listeners = this.#signals.get(signal) ?? new Set<() => void>();
+    listeners.add(listener);
+    this.#signals.set(signal, listeners);
+    return this;
+  }
+
+  removeListener(signal: SytuiProcessSignal, listener: () => void): this {
+    this.#signals.get(signal)?.delete(listener);
+    return this;
+  }
+
+  raise(signal: SytuiProcessSignal): void {
+    this.raised.push(signal);
+  }
+
+  onFailure(event: SytuiProcessFailureEvent, listener: (cause: unknown) => void): this {
+    const listeners = this.#failures.get(event) ?? new Set<(cause: unknown) => void>();
+    listeners.add(listener);
+    this.#failures.set(event, listeners);
+    return this;
+  }
+
+  removeFailureListener(event: SytuiProcessFailureEvent, listener: (cause: unknown) => void): this {
+    this.#failures.get(event)?.delete(listener);
+    return this;
+  }
+
+  rethrow(cause: unknown): void {
+    this.rethrown.push(cause);
+  }
+
+  emit(signal: SytuiProcessSignal): void {
+    for (const listener of this.#signals.get(signal) ?? []) listener();
+  }
+
+  emitFailure(event: SytuiProcessFailureEvent, cause: unknown): void {
+    for (const listener of this.#failures.get(event) ?? []) listener(cause);
+  }
+
+  listenerCount(signal: SytuiProcessSignal): number {
+    return this.#signals.get(signal)?.size ?? 0;
+  }
+
+  failureListenerCount(event: SytuiProcessFailureEvent): number {
+    return this.#failures.get(event)?.size ?? 0;
+  }
+}
+
+class JobControlBoundary implements SytuiJobControlHooks {
+  readonly #signals = new Map<SytuiJobControlSignal, Set<() => void>>();
+
+  on(signal: SytuiJobControlSignal, listener: () => void): this {
+    const listeners = this.#signals.get(signal) ?? new Set<() => void>();
+    listeners.add(listener);
+    this.#signals.set(signal, listeners);
+    return this;
+  }
+
+  removeListener(signal: SytuiJobControlSignal, listener: () => void): this {
+    this.#signals.get(signal)?.delete(listener);
+    return this;
+  }
+
+  emit(signal: SytuiJobControlSignal): void {
+    for (const listener of this.#signals.get(signal) ?? []) listener();
+  }
+
+  listenerCount(signal: SytuiJobControlSignal): number {
+    return this.#signals.get(signal)?.size ?? 0;
+  }
+}
+
+function options(
+  input: TestInput,
+  output: TestOutput,
+  process: ProcessBoundary,
+  jobControlSource?: JobControlBoundary,
+) {
+  return {
+    advanced: {
+      environment: {
+        inputIsTTY: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+      input,
+      interrupts: {
+        jobControlSource,
+        process,
+      },
+      output,
+    },
+    source: staticSource(<text>signal boundary</text>),
+  };
+}
+
+async function waitForInput(input: TestInput): Promise<void> {
+  await vi.waitFor(() => expect(input.listenerCount("data")).toBe(1), { timeout: 500 });
+}
+
+describe("sytui process boundary", () => {
+  it("restores before re-raising a supported fatal signal", async () => {
+    const input = new TestInput();
+    const process = new ProcessBoundary();
+    const running = runSytuiApp(options(input, new TestOutput(), process));
+
+    await waitForInput(input);
+    expect(process.listenerCount("SIGHUP")).toBe(1);
+    process.emit("SIGHUP");
+
+    await expect(running).resolves.toMatchObject({
+      outcome: "terminated",
+      signal: "SIGHUP",
+      close: { outcome: "closed" },
+    });
+    expect(input.rawCalls).toEqual([true, false]);
+    expect(process.raised).toEqual(["SIGHUP"]);
+    expect(process.listenerCount("SIGHUP")).toBe(0);
+  });
+
+  it("restores before re-raising uncaught process failures", async () => {
+    const input = new TestInput();
+    const process = new ProcessBoundary();
+    const failure = new Error("fatal test failure");
+    const running = runSytuiApp(options(input, new TestOutput(), process));
+
+    await waitForInput(input);
+    expect(process.failureListenerCount("uncaughtException")).toBe(1);
+    process.emitFailure("uncaughtException", failure);
+
+    await expect(running).resolves.toMatchObject({ outcome: "closed" });
+    expect(input.rawCalls).toEqual([true, false]);
+    expect(process.rethrown).toEqual([failure]);
+    expect(process.failureListenerCount("uncaughtException")).toBe(0);
+  });
+
+  it("restores before re-raising unhandled rejections", async () => {
+    const input = new TestInput();
+    const process = new ProcessBoundary();
+    const failure = new Error("unhandled test rejection");
+    const running = runSytuiApp(options(input, new TestOutput(), process));
+
+    await waitForInput(input);
+    expect(process.failureListenerCount("unhandledRejection")).toBe(1);
+    process.emitFailure("unhandledRejection", failure);
+
+    await expect(running).resolves.toMatchObject({ outcome: "closed" });
+    expect(input.rawCalls).toEqual([true, false]);
+    expect(process.rethrown).toEqual([failure]);
+    expect(process.failureListenerCount("unhandledRejection")).toBe(0);
+  });
+
+  it("uses the explicitly typed job-control boundary", async () => {
+    const input = new TestInput();
+    const process = new ProcessBoundary();
+    const jobControl = new JobControlBoundary();
+    const running = runSytuiApp(options(input, new TestOutput(), process, jobControl));
+
+    await waitForInput(input);
+    expect(process.listenerCount("SIGINT")).toBe(1);
+    expect(jobControl.listenerCount("SIGTSTP")).toBe(1);
+    expect(jobControl.listenerCount("SIGCONT")).toBe(1);
+    jobControl.emit("SIGTSTP");
+    jobControl.emit("SIGCONT");
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    process.emit("SIGINT");
+
+    await expect(running).resolves.toMatchObject({ signal: "SIGINT", outcome: "closed" });
+    expect(input.rawCalls).toEqual([true, false, true, false]);
+    expect(jobControl.listenerCount("SIGTSTP")).toBe(0);
+    expect(jobControl.listenerCount("SIGCONT")).toBe(0);
+  });
+});

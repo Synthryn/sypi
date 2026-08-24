@@ -32,6 +32,9 @@ import { fromTerminalMode, toTerminalMode, type StdioTerminalMode } from "./stdi
 import { StdioInputLifecycle } from "./stdio-input-lifecycle.ts";
 import { createStdioWriter } from "./stdio-writer.ts";
 import type { WriterSink } from "./writer.ts";
+import { resolveStdioProcessSignals, type StdioProcessSignal } from "./stdio-signals.ts";
+
+export type { StdioProcessSignal } from "./stdio-signals.ts";
 
 const MODE_SEQUENCES: Readonly<
   Record<StdioTerminalMode, Readonly<{ readonly disable: string; readonly enable: string }>>
@@ -86,8 +89,10 @@ export interface StdioResizeSource {
 }
 
 export interface StdioSignalSource {
-  on(event: "SIGINT", listener: () => void): unknown;
-  removeListener(event: "SIGINT", listener: () => void): unknown;
+  on(event: StdioProcessSignal, listener: () => void): unknown;
+  removeListener(event: StdioProcessSignal, listener: () => void): unknown;
+  /** Signals known to be supported by this process boundary. */
+  readonly supportedSignals?: readonly StdioProcessSignal[];
 }
 
 export interface StdioJobControlSignalSource {
@@ -202,7 +207,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   #dimensions: TerminalDimensions;
   #outputResizeAttached = false;
   #resizeSourceAttached = false;
-  #signalAttached = false;
+  readonly #attachedSignals = new Set<StdioProcessSignal>();
   #jobControlAttached = false;
   #modeBatch: Uint8Array[] | null = null;
   #state: StdioHandleState = "new";
@@ -354,8 +359,10 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
     try {
       this.#openedModes = this.#activeModes.length > 0;
       if (this.#signalSource !== null) {
-        this.#signalSource.on("SIGINT", this.#onSignal);
-        this.#signalAttached = true;
+        for (const signal of supportedSignals(this.#signalSource)) {
+          this.#signalSource.on(signal, this.#onSignal);
+          this.#attachedSignals.add(signal);
+        }
       }
       const jobControlSource = this.#resolveJobControlSource();
       if (this.#jobControl && jobControlSource !== null) {
@@ -521,13 +528,15 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   #detachSignal(failures: CleanupFailure[]): void {
     const signalSource = this.#signalSource;
     const jobControlSource = this.#resolveJobControlSource();
-    if (!this.#signalAttached && !this.#jobControlAttached) return;
-    if (this.#signalAttached && signalSource !== null) {
-      try {
-        signalSource.removeListener("SIGINT", this.#onSignal);
-        this.#signalAttached = false;
-      } catch (cause: unknown) {
-        failures.push({ cause, stage: "detach" });
+    if (this.#attachedSignals.size === 0 && !this.#jobControlAttached) return;
+    if (signalSource !== null) {
+      for (const signal of this.#attachedSignals) {
+        try {
+          signalSource.removeListener(signal, this.#onSignal);
+          this.#attachedSignals.delete(signal);
+        } catch (cause: unknown) {
+          failures.push({ cause, stage: "detach" });
+        }
       }
     }
     if (this.#jobControlAttached && jobControlSource !== null) {
@@ -744,6 +753,10 @@ export function createStdioTerminal(options: StdioTerminalOptions = {}): StdioTe
 }
 
 export { createStdioWriter } from "./stdio-writer.ts";
+
+function supportedSignals(source: StdioSignalSource): readonly StdioProcessSignal[] {
+  return resolveStdioProcessSignals(source.supportedSignals);
+}
 
 function enabledModes(
   modes: StdioTerminalOptions["modes"],

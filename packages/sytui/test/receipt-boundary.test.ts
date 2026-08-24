@@ -39,7 +39,7 @@ describe("public receipt boundary diagnostics", () => {
     expect(() =>
       adaptRunReceipt({ ...receipt, outcome: "closed" as const, signal: "SIGTERM" as const }),
     ).toThrowError("termination signal requires a terminated run");
-    expect(() => adaptRunReceipt({ ...receipt, signal: "SIGHUP" })).toThrowError(
+    expect(() => adaptRunReceipt({ ...receipt, signal: "SIGTSTP" })).toThrowError(
       "invalid run signal",
     );
   });

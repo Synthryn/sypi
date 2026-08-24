@@ -135,6 +135,16 @@ embedding application. Use `createApp` when the caller owns the complete
 terminal lifecycle; set `advanced.interrupts.enabled` to `false` only when the
 caller also handles Ctrl-C input.
 
+The owned runner observes `SIGINT` and `SIGTERM`, plus `SIGHUP`, `SIGQUIT`,
+`SIGABRT`, and `SIGPIPE` on POSIX hosts (`SIGBREAK` on Windows). An injected
+`process` boundary may declare its `supportedSignals`; when omitted, SyTUI
+probes the host's candidate signals and fails closed if registration is not
+supported. `SIGTSTP` and `SIGCONT` use the separate typed
+`jobControlSource` hook and are never inferred from process hooks. Before an
+owned fatal signal or uncaught process failure is re-raised, SyTUI closes the
+app and restores terminal modes. Use `signalPolicy: "caller"` when an
+embedding process owns those policies.
+
 ## Sources and state
 
 `staticSource(element)` adapts one element, or a function that receives an

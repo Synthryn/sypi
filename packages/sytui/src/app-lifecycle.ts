@@ -13,6 +13,7 @@ import {
 import type * as PublicTypes from "./public-types.ts";
 import type {
   SytuiApp,
+  SytuiProcessFailureEvent,
   SytuiInteraction,
   SytuiInteractionDispatchResult,
   SytuiInterruptOptions,
@@ -23,9 +24,27 @@ import type {
   SytuiRunSignal,
 } from "./index.ts";
 import { bindInputBindingLifecycle } from "./input-binding-lifecycle.ts";
+import { isTerminatingRunSignal } from "./run-signal-boundary.ts";
 
 const MAX_INTERRUPT_CLEANUP_FAILURES = 2;
 const MAX_PENDING_INTERACTION_DISPATCHES = 64;
+const POSIX_PROCESS_SIGNALS: readonly SytuiProcessSignal[] = Object.freeze([
+  "SIGINT",
+  "SIGTERM",
+  "SIGHUP",
+  "SIGQUIT",
+  "SIGABRT",
+  "SIGPIPE",
+]);
+const WINDOWS_PROCESS_SIGNALS: readonly SytuiProcessSignal[] = Object.freeze([
+  "SIGINT",
+  "SIGTERM",
+  "SIGBREAK",
+]);
+const PROCESS_FAILURE_EVENTS: readonly SytuiProcessFailureEvent[] = Object.freeze([
+  "uncaughtException",
+  "unhandledRejection",
+]);
 
 function noopClose(): undefined {
   return undefined;
@@ -143,17 +162,26 @@ export function installInterruptHandlers<State>(
   if (options?.enabled === false || options?.signalPolicy === "caller") {
     return () => undefined;
   }
-  const processHooks = options?.process ?? defaultProcessHooks();
+  const processHooks = resolveProcessHooks(options);
+  const signals = processSignals(processHooks);
+  if (signals.length === 0) {
+    throw new TerminalAppError(
+      "SYTUI_APP_INVALID_STATE",
+      "a process boundary with at least one supported signal",
+      "no supported process signals",
+      "declare a supported signal or use caller-owned signal policy",
+    );
+  }
   const closeOnInterrupt = createInterruptCloser(() => app.close());
-  const listeners: readonly (readonly [SytuiProcessSignal, () => void])[] = (
-    ["SIGINT", "SIGTERM"] as const
-  ).map((signal): readonly [SytuiProcessSignal, () => void] => [
-    signal,
-    (): void => {
-      onSignal?.(signal);
-      closeOnInterrupt();
-    },
-  ]);
+  const listeners: readonly (readonly [SytuiProcessSignal, () => void])[] = signals.map(
+    (signal): readonly [SytuiProcessSignal, () => void] => [
+      signal,
+      (): void => {
+        onSignal?.(signal);
+        closeOnInterrupt();
+      },
+    ],
+  );
   const installed: Array<readonly [SytuiProcessSignal, () => void]> = [];
   try {
     for (const [signal, listener] of listeners) {
@@ -173,6 +201,62 @@ export function installInterruptHandlers<State>(
   return (): void => {
     if (removed) return;
     removeInterruptHandlers(processHooks, installed);
+    removed = true;
+  };
+}
+
+export function installProcessFailureHandlers<State>(
+  app: SytuiApp<State>,
+  options: SytuiInterruptOptions | undefined,
+  notifyFailure?: (event: SytuiProcessFailureEvent, cause: unknown) => void,
+): () => void {
+  if (options?.enabled === false || options?.signalPolicy === "caller") {
+    return () => undefined;
+  }
+  const processHooks = resolveProcessHooks(options);
+  const processFailureListener = processHooks.onFailure;
+  const removeFailureListener = processHooks.removeFailureListener;
+  if (processFailureListener === undefined && removeFailureListener === undefined) {
+    return () => undefined;
+  }
+  if (processFailureListener === undefined || removeFailureListener === undefined) {
+    throw new TerminalAppError(
+      "SYTUI_APP_INVALID_STATE",
+      "a process boundary with paired failure hooks",
+      "an incomplete process failure boundary",
+      "provide both onFailure and removeFailureListener or use caller-owned policy",
+    );
+  }
+  const closeOnFailure = createInterruptCloser(() => app.close());
+  const listeners: readonly (readonly [SytuiProcessFailureEvent, (cause: unknown) => void])[] =
+    PROCESS_FAILURE_EVENTS.map(
+      (event): readonly [SytuiProcessFailureEvent, (cause: unknown) => void] => [
+        event,
+        (cause: unknown): void => {
+          notifyFailure?.(event, cause);
+          closeOnFailure();
+        },
+      ],
+    );
+  const installed: Array<readonly [SytuiProcessFailureEvent, (cause: unknown) => void]> = [];
+  try {
+    for (const [event, listener] of listeners) {
+      processFailureListener.call(processHooks, event, listener);
+      installed.push([event, listener]);
+    }
+  } catch (cause: unknown) {
+    let failure: unknown = cause;
+    try {
+      removeProcessFailureHandlers(processHooks, installed);
+    } catch (cleanupCause: unknown) {
+      failure = combineInterruptCleanupFailure(failure, cleanupCause);
+    }
+    throw failure;
+  }
+  let removed = false;
+  return (): void => {
+    if (removed) return;
+    removeProcessFailureHandlers(processHooks, installed);
     removed = true;
   };
 }
@@ -214,6 +298,10 @@ export function createSytuiInteractionSurface(
         return host.dispatchBatchAsync(events);
       }),
   });
+}
+
+export function resolveProcessHooks(options: SytuiInterruptOptions | undefined): SytuiProcessHooks {
+  return options?.process ?? defaultProcessHooks();
 }
 
 export function exposeLifecycle<State>(
@@ -262,12 +350,11 @@ export function createSytuiRunReceipt(
   receipt: TerminalAppRunReceipt,
   signal: SytuiRunSignal | null,
 ): SytuiRunReceipt {
-  const outcome =
-    signal === "SIGTERM" || signal === "terminate"
-      ? "terminated"
-      : signal === null
-        ? receipt.outcome
-        : "closed";
+  const outcome = isTerminatingRunSignal(signal)
+    ? "terminated"
+    : signal === null
+      ? receipt.outcome
+      : "closed";
   return Object.freeze({ ...receipt, outcome, signal });
 }
 
@@ -276,7 +363,7 @@ export function applySytuiRunSignal(
   signal: SytuiRunSignal | null,
 ): SytuiRunReceipt {
   if (signal === null) return receipt;
-  const outcome = signal === "SIGTERM" || signal === "terminate" ? "terminated" : "closed";
+  const outcome = isTerminatingRunSignal(signal) ? "terminated" : "closed";
   return Object.freeze({ ...receipt, outcome, signal });
 }
 
@@ -346,6 +433,35 @@ export function removeInterruptHandlers(
   }
 }
 
+function removeProcessFailureHandlers(
+  processHooks: SytuiProcessHooks,
+  listeners: readonly (readonly [SytuiProcessFailureEvent, (cause: unknown) => void])[],
+): void {
+  const removeFailureListener = processHooks.removeFailureListener;
+  if (removeFailureListener === undefined) {
+    throw new TerminalAppError(
+      "SYTUI_APP_INVALID_STATE",
+      "a process boundary with a failure cleanup hook",
+      "missing removeFailureListener",
+      "provide paired process failure hooks or use caller-owned policy",
+    );
+  }
+  const failures: unknown[] = [];
+  for (const [event, listener] of listeners) {
+    try {
+      removeFailureListener.call(processHooks, event, listener);
+    } catch (cause: unknown) {
+      failures.push(cause);
+    }
+  }
+  if (failures.length > 0) {
+    throw new AggregateError(
+      failures.slice(0, MAX_INTERRUPT_CLEANUP_FAILURES),
+      "SyTUI process failure handler cleanup failed",
+    );
+  }
+}
+
 export function combineInterruptCleanupFailure(primary: unknown, cleanup: unknown): AggregateError {
   return new AggregateError(
     [primary, cleanup].slice(0, MAX_INTERRUPT_CLEANUP_FAILURES),
@@ -357,5 +473,28 @@ function defaultProcessHooks(): SytuiProcessHooks {
   return {
     on: (signal, listener) => process.on(signal, listener),
     removeListener: (signal, listener) => process.removeListener(signal, listener),
+    supportedSignals: processSupportedSignals(process.platform),
+    raise: (signal): void => {
+      process.kill(process.pid, signal);
+    },
+    onFailure: (event, listener): unknown => process.on(event, listener),
+    removeFailureListener: (event, listener): unknown => process.removeListener(event, listener),
+    rethrow: (cause): void => {
+      queueMicrotask(() => {
+        throw cause;
+      });
+    },
   };
+}
+
+function processSignals(processHooks: SytuiProcessHooks): readonly SytuiProcessSignal[] {
+  const supported = processHooks.supportedSignals;
+  if (supported === undefined) return processSupportedSignals(process.platform);
+  const supportedSet = new Set<SytuiProcessSignal>(supported);
+  const candidates = processSupportedSignals(process.platform);
+  return Object.freeze(candidates.filter((signal) => supportedSet.has(signal)));
+}
+
+function processSupportedSignals(platform: string): readonly SytuiProcessSignal[] {
+  return platform === "win32" ? WINDOWS_PROCESS_SIGNALS : POSIX_PROCESS_SIGNALS;
 }

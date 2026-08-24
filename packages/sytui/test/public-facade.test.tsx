@@ -263,6 +263,8 @@ class TestProcessHooks implements SytuiProcessHooks {
   }
 }
 
+const EXPECTED_OWNED_SIGNAL_CLEANUP = "SIGINT SIGTERM SIGHUP SIGQUIT SIGABRT SIGPIPE".split(" ");
+
 function createSource(): AppSource<Readonly<{ readonly label: string }>> {
   return {
     getSnapshot: () => ({ label: "hello" }),
@@ -516,7 +518,7 @@ describe("sytui public facade", () => {
     assertNoInternalFacadeFields<PublicFacadeAssemblyLeak>(null);
     assertNoInternalFacadeFields<PublicRenderAssemblyLeak>(null);
     assertNoInternalFacadeFields<PublicLifecycleAssemblyLeak>(null);
-    assertNoInternalFacadeFields<Extract<"SIGHUP" | "SIGTSTP", SytuiProcessSignal>>(null);
+    assertNoInternalFacadeFields<Extract<"SIGTSTP", SytuiProcessSignal>>(null);
     const callerPolicy: SytuiSignalPolicy = "caller";
     expect(callerPolicy).toBe("caller");
     const app = createApp({ source: createSource() });
@@ -2404,7 +2406,7 @@ describe("sytui public facade", () => {
     input.emit("data", Uint8Array.from([0x03]));
 
     await expect(running).rejects.toMatchObject({ name: "AggregateError" });
-    expect(processHooks.removeAttempts).toEqual(["SIGINT", "SIGTERM"]);
+    expect(processHooks.removeAttempts).toEqual(EXPECTED_OWNED_SIGNAL_CLEANUP);
     expect(processHooks.listenerCount("SIGINT")).toBe(0);
     expect(processHooks.listenerCount("SIGTERM")).toBe(0);
   });
@@ -2428,7 +2430,7 @@ describe("sytui public facade", () => {
     expect(requireAggregateFailure(failure).errors).toContainEqual(
       expect.objectContaining({ message: "unexpected application failure" }),
     );
-    expect(processHooks.removeAttempts).toEqual(["SIGINT", "SIGTERM"]);
+    expect(processHooks.removeAttempts).toEqual(EXPECTED_OWNED_SIGNAL_CLEANUP);
     expect(processHooks.listenerCount("SIGINT")).toBe(1);
     expect(processHooks.listenerCount("SIGTERM")).toBe(0);
   });

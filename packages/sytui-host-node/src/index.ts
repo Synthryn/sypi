@@ -328,6 +328,7 @@ export type {
   StdioJobControlSignalSource,
   StdioJobControlCapability,
   StdioOutputStream,
+  StdioProcessSignal,
   StdioResizeSource,
   StdioSignalSource,
   StdioTerminal,

@@ -9,6 +9,7 @@ import {
   runApp,
   type SytuiAdvancedAppOptions,
   type SytuiAppOptions,
+  type SytuiJobControlHooks,
   type SytuiProcessHooks,
   type SytuiProcessSignal,
 } from "../src/index.ts";
@@ -50,17 +51,17 @@ class TestOutput extends EventEmitter implements StdioOutputStream {
   }
 }
 
-class TestProcessHooks implements SytuiProcessHooks {
+class TestProcessHooks implements SytuiProcessHooks, SytuiJobControlHooks {
   readonly #listeners = new Map<TestProcessSignal, Set<() => void>>();
 
-  on(signal: SytuiProcessSignal, listener: () => void): this {
+  on(signal: TestProcessSignal, listener: () => void): this {
     const listeners = this.#listeners.get(signal) ?? new Set<() => void>();
     listeners.add(listener);
     this.#listeners.set(signal, listeners);
     return this;
   }
 
-  removeListener(signal: SytuiProcessSignal, listener: () => void): this {
+  removeListener(signal: TestProcessSignal, listener: () => void): this {
     this.#listeners.get(signal)?.delete(listener);
     return this;
   }
@@ -112,7 +113,9 @@ describe("sytui job-control lifecycle", () => {
     const input = new TestInput();
     const output = new TestOutput();
     const processHooks = new TestProcessHooks();
-    const running = runApp(appOptions(input, output, { process: processHooks }));
+    const running = runApp(
+      appOptions(input, output, { jobControlSource: processHooks, process: processHooks }),
+    );
 
     await waitForInput(input);
     expect(processHooks.listenerCount("SIGTSTP")).toBe(1);
@@ -136,7 +139,13 @@ describe("sytui job-control lifecycle", () => {
     const input = new TestInput();
     const output = new TestOutput();
     const processHooks = new TestProcessHooks();
-    const app = createApp(appOptions(input, output, { jobControl: true, process: processHooks }));
+    const app = createApp(
+      appOptions(input, output, {
+        jobControl: true,
+        jobControlSource: processHooks,
+        process: processHooks,
+      }),
+    );
 
     await app.start();
     expect(processHooks.listenerCount("SIGINT")).toBe(0);
