@@ -20,10 +20,7 @@ const MAX_KEYMAP_TIMEOUT_MS = 60_000;
 type PublicResult<Value> = PublicTypes.SytuiInteractionResult<Value>;
 
 type CoreCompiledKeymapWithInspection = CoreCompiledKeymap &
-  Readonly<{
-    readonly timeoutMs?: number;
-    readonly inspect?: (context?: CommandContext) => CommandKeymapInspection;
-  }>;
+  Readonly<{ readonly timeoutMs?: number }>;
 
 /** Parse a human key sequence using the core interaction grammar. */
 export function parseKeySequence(
@@ -136,8 +133,7 @@ export function compileKeymap(
       context?: PublicTypes.SytuiCommandContext,
     ): PublicTypes.SytuiKeymapInspection =>
       toPublicInspection(
-        coreValue.inspect?.(context === undefined ? undefined : toCoreContext(context)) ??
-          coreValue.inspection,
+        coreValue.inspect(context === undefined ? undefined : toCoreContext(context)),
         timeoutMs,
         coreValue.commands,
       );
@@ -245,7 +241,7 @@ function toPublicInspection(
       inspection.diagnostics.map((diagnostic) => Object.freeze({ ...diagnostic })),
     ),
     timeoutMs,
-    truncated: "truncated" in inspection && inspection.truncated === true,
+    truncated: inspection.truncated,
   });
 }
 

@@ -528,6 +528,7 @@ describe("sytui public facade", () => {
       "dispose",
       "interaction",
       "invalidate",
+      "keymap",
       "lastError",
       "run",
       "snapshot",

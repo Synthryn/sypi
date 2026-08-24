@@ -7,6 +7,7 @@ import {
   MAX_INTERACTION_COMMANDS,
   validIdentifier,
   success,
+  type CommandContext,
   type CommandDefinition,
   type InteractionResult,
   type KeyModifier,
@@ -39,6 +40,8 @@ export interface KeymapDocument {
 
 export type KeymapInput = readonly KeymapCommandSpec[] | KeymapDocument;
 
+type RegistryInspectionContext = Parameters<CommandRegistry["inspect"]>[0];
+
 export interface KeymapCompileOptions {
   readonly maxCommands?: number;
   readonly maxBindings?: number;
@@ -50,6 +53,8 @@ export interface KeymapCompileOptions {
 export interface CompiledKeymap {
   readonly commands: readonly CommandDefinition[];
   readonly inspection: CommandKeymapInspection;
+  /** Recompute the inspection against the caller's current focus context. */
+  readonly inspect: (context?: CommandContext) => CommandKeymapInspection;
 }
 
 /**
@@ -184,6 +189,8 @@ export function compileKeymap(
     Object.freeze({
       commands: registry.list(),
       inspection,
+      inspect: (context?: RegistryInspectionContext): CommandKeymapInspection =>
+        registry.inspect(context),
     }),
   );
 }

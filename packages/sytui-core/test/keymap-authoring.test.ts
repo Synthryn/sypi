@@ -65,6 +65,32 @@ describe("bounded keymap authoring", () => {
     expect(value.commands).toHaveLength(2);
     expect(value.inspection.legend[0]?.routes.length).toBeGreaterThan(0);
     expect(value.inspection.layers[0]?.bindings.length).toBe(3);
+    expect(value.inspect()).toEqual(value.inspection);
+  });
+
+  it("recomputes inspection against a caller-owned context", () => {
+    const compiled = compileKeymap([
+      {
+        id: "editor.only",
+        title: "editor-only action",
+        source: "focused-component",
+        focusScopeId: "editor",
+        contextPredicate: (context) => context.values?.mode === "edit",
+        keys: "ctrl+e",
+      },
+    ]);
+    const value = valueOf(compiled);
+    const inspection = value.inspect({
+      focusedNodeId: null,
+      modalScopeId: null,
+      focusScopeId: "editor",
+      selectedNodeIds: [],
+      inputRoute: "keyboard",
+      values: { mode: "view" },
+    });
+    expect(inspection.legend).toEqual([
+      expect.objectContaining({ commandId: "editor.only", active: false }),
+    ]);
   });
 
   it("rejects duplicate equal-precedence routes before publishing any commands", () => {
