@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 const ui = await import("@sytui/ui");
+const jsx = await import("@sytui/jsx");
 
 const WIDGET_EXPORTS = Object.freeze([
   "AgentStream",
@@ -48,6 +49,7 @@ const WIDGET_EXPORTS = Object.freeze([
   "Switch",
   "Table",
   "Tabs",
+  "ThemePicker",
   "Text",
   "VirtualizedList",
 ]);
@@ -100,3 +102,43 @@ test("compiled ui entrypoint does not expose implementation helpers", () => {
     assert.equal(name in ui, false, `private implementation leaked from @sytui/ui: ${name}`);
   }
 });
+
+test("compiled ThemePicker renders duplicate options with paired activation routes", () => {
+  const picker = ui.ThemePicker({
+    id: "themes",
+    columns: 80,
+    showPreview: false,
+    themes: [
+      { id: "same", label: "dark", theme: theme("dark") },
+      { id: "same", label: "light", theme: theme("light") },
+    ],
+  });
+  const rendered = jsx.renderElement(picker, {
+    baseRevision: null,
+    revision: 1n,
+    sessionGeneration: 1n,
+    viewport: { columns: 80, rows: 8 },
+  });
+  assert.ok(rendered.ok, "ThemePicker duplicate options must render");
+  const options = rendered.value.scene.nodes.filter((node) => node.semantics?.role === "option");
+  assert.equal(options.length, 2);
+  assert.equal(new Set(options.map((node) => node.id)).size, 2);
+  const actions = options.map((node) =>
+    node.bindings.find((binding) => binding.commandId === "theme.select"),
+  );
+  assert.equal(new Set(actions.map((action) => action?.actionId)).size, 2);
+  for (const action of actions) {
+    assert.deepEqual(action?.keyboardRoutes, [{ keys: ["Enter"] }, { keys: [" "] }]);
+    assert.deepEqual(action?.pointerRoutes, [{ gesture: "activate", button: "primary" }]);
+  }
+});
+
+function theme(id) {
+  return {
+    id,
+    mode: "dark",
+    colorDepth: "ansi16",
+    tokens: {},
+    glyphs: {},
+  };
+}

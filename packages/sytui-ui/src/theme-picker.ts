@@ -8,7 +8,13 @@ import { View as NativeView, type UICommonProps, type UIElement } from "@sytui/j
 
 import { createActionBinding } from "./actions.ts";
 import { mergeInteraction, mergeLayout, withRole, withSelection } from "./component-helpers.ts";
-import { cleanProps, scopedView, selectionNavigationBindings } from "./component-utils.ts";
+import {
+  cleanProps,
+  collectionItemKeys,
+  scopedNodeId,
+  scopedView,
+  selectionNavigationBindings,
+} from "./component-utils.ts";
 import { Text } from "./controls.ts";
 import type { CatalogueComponent } from "./component-types.ts";
 import { mergeUIClassName, UI_THEME_CLASS_NAMES } from "./theme.ts";
@@ -147,6 +153,7 @@ export const ThemePicker: CatalogueComponent<ThemePickerProps> = (
   const options = themes.slice(0, boundedCount(maxItems, MAX_THEME_PICKER_ITEMS));
   const selectedIndex = activeThemeIndex(options, selectedId);
   const selected = selectedIndex < 0 ? undefined : options[selectedIndex];
+  const optionKeys = collectionItemKeys(options.map((option) => option.id));
   const rows = options.map((option, index) =>
     themeOptionRow(
       option,
@@ -157,6 +164,7 @@ export const ThemePicker: CatalogueComponent<ThemePickerProps> = (
       label,
       reducedMotion,
       rest.id,
+      optionKeys[index],
     ),
   );
   if (rows.length === 0) rows.push(Text({ text: "no themes", tone: "muted" }));
@@ -201,6 +209,7 @@ function themeOptionRow(
   parentLabel: string,
   reducedMotion: boolean,
   ownerId: UICommonProps["id"],
+  itemKey: UICommonProps["id"],
 ): UIElement {
   const selected = index === selectedIndex;
   const disabled = option.disabled === true;
@@ -211,8 +220,9 @@ function themeOptionRow(
   const title = boundedText(option.label, MAX_THEME_PICKER_LABEL_LENGTH, "theme");
   const suffix = description === undefined ? "" : ` — ${description}`;
   const text = `${selected ? ">" : " "} ${title}${suffix}`;
+  const actionId = scopedNodeId(ownerId, "theme-option-action", itemKey, index);
   const action = createActionBinding({
-    actionId: option.id,
+    ...(actionId === undefined ? {} : { actionId }),
     commandId: selectCommandId,
     title: `select ${title}`,
     disabled,
@@ -246,14 +256,12 @@ function themeOptionRow(
       ),
       bindings: [
         action,
-        ...(selected && !disabled
-          ? selectionNavigationBindings(parentLabel, false, option.id)
-          : []),
+        ...(selected && !disabled ? selectionNavigationBindings(parentLabel, false) : []),
       ],
     }),
     ownerId,
     "theme-option",
-    option.id,
+    itemKey,
     index,
   );
 }

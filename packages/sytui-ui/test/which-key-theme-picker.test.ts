@@ -1,8 +1,9 @@
 import { DEFAULT_THEME, defineKeymap, type StyleEnvironment } from "@sytui/core";
+import { renderElement, type UIElement } from "@sytui/jsx";
 import { describe, expect, it } from "vitest";
 
 import { ThemePicker, ThemePreview, WhichKey } from "../src/index.ts";
-import type { UIElement } from "@sytui/jsx";
+import { requireRender } from "./helpers.ts";
 
 function compileInspection() {
   const result = defineKeymap([
@@ -121,6 +122,62 @@ describe("@sytui/ui theme picker", () => {
       ]),
     );
     expect(semanticField(picker.children.at(-1), "description")).toContain("colour is disabled");
+  });
+
+  it("renders duplicate options with stable scoped IDs and paired routes", () => {
+    const picker = ThemePicker({
+      id: "themes",
+      columns: 80,
+      showPreview: false,
+      themes: [
+        { id: "same", label: "dark", theme: dark },
+        { id: "same", label: "light", theme: light },
+      ],
+    });
+    const first = picker.children[0];
+    const second = picker.children[1];
+    expect(property(first, "id")).toBe("themes:theme-option:key-same");
+    expect(property(second, "id")).toBe("themes:theme-option:index-1");
+    expect(bindings(first)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          actionId: "themes:theme-option-action:key-same",
+          keyboardRoutes: [{ keys: ["Enter"] }, { keys: [" "] }],
+          pointerRoutes: [{ gesture: "activate", button: "primary" }],
+        }),
+      ]),
+    );
+    expect(bindings(second)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          actionId: "themes:theme-option-action:index-1",
+          keyboardRoutes: [{ keys: ["Enter"] }, { keys: [" "] }],
+          pointerRoutes: [{ gesture: "activate", button: "primary" }],
+        }),
+      ]),
+    );
+
+    const rendered = requireRender(
+      renderElement(picker, {
+        baseRevision: null,
+        revision: 1n,
+        sessionGeneration: 1n,
+        viewport: { columns: 80, rows: 8 },
+      }),
+    );
+    const options = rendered.scene.nodes.filter((node) => node.semantics?.role === "option");
+    expect(options).toHaveLength(2);
+    const actionIds = options.map(
+      (node) => node.bindings.find((binding) => binding.commandId === "theme.select")?.actionId,
+    );
+    expect(new Set(actionIds).size).toBe(2);
+    expect(actionIds.every((actionId) => actionId !== undefined)).toBe(true);
+    for (const node of options) {
+      const action = node.bindings.find((binding) => binding.commandId === "theme.select");
+      expect(action).toBeDefined();
+      expect(action?.keyboardRoutes).toEqual([{ keys: ["Enter"] }, { keys: [" "] }]);
+      expect(action?.pointerRoutes).toEqual([{ gesture: "activate", button: "primary" }]);
+    }
   });
 
   it("bounds a preview and reports ascii, no-color, and motion semantics", () => {
