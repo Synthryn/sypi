@@ -70,7 +70,11 @@ describe("@sytui/ui primitive bindings", () => {
       }),
       Input({
         id: "semantic-input",
-        semantics: { state: { disabled: true } },
+        semantics: {
+          role: "textbox",
+          name: "semantic input",
+          state: { disabled: true },
+        },
         bindings: [binding],
       }),
     ];
