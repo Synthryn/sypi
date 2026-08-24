@@ -278,6 +278,63 @@ function publicImportEntries(name, manifest) {
   }));
 }
 
+function takeoverContractCheckFor(target) {
+  if (target.manifest.name !== "sytui") return "";
+  return [
+    "const takeoverFacade = await import(packageNames[0]);",
+    'const takeoverUi = await import([packageNames[0], "ui"].join("/"));',
+    "for (const [surface, module, names] of [",
+    '  ["startup", takeoverFacade, ["createApp", "runApp"]],',
+    '  ["model", takeoverFacade, ["createAppSource"]],',
+    '  ["transcript", takeoverUi, ["Transcript", "Markdown", "AgentStream"]],',
+    '  ["tools", takeoverUi, ["StructuredToolParts"]],',
+    '  ["approvals", takeoverUi, ["ApprovalQueue", "ApprovalQueueController"]],',
+    '  ["questions", takeoverUi, ["QuestionQueue", "QuestionQueueController"]],',
+    '  ["notifications", takeoverUi, ["Toast", "ToastStack", "StatusState"]],',
+    '  ["editor", takeoverUi, ["Editor", "DocumentEditor", "Input", "Composer"]],',
+    '  ["failure", takeoverFacade, ["SytuiAppError"]],',
+    '  ["images", takeoverUi, ["Image", "Media"]],',
+    "]) {",
+    "  for (const name of names) {",
+    '    assert.equal(typeof module[name], "function", surface + ": missing packed export " + name);',
+    "  }",
+    "}",
+    "const takeoverRoot = takeoverFacade.createSytuiRenderRoot({",
+    "  defaultViewport: { columns: 80, rows: 24 },",
+    "});",
+    "const takeoverScreen = takeoverUi.Panel({",
+    '  label: "sypi takeover",',
+    "  children: [",
+    '    takeoverUi.Text({ text: "packed consumer" }),',
+    "    takeoverUi.Transcript({ entries: [] }),",
+    "    takeoverUi.AgentStream({ entries: [] }),",
+    "    takeoverUi.StructuredToolParts({ parts: [] }),",
+    "    takeoverUi.ApprovalQueue({ requests: [] }),",
+    "    takeoverUi.QuestionQueue({ pending: [], columns: 20 }),",
+    "    takeoverUi.Image({",
+    '      alt: "preview",',
+    "      bounds: { columns: 8, rows: 3 },",
+    '      source: { mimeType: "image/png", data: "AAAA" },',
+    "      capabilities: { images: false },",
+    "    }),",
+    "  ],",
+    "});",
+    "const takeoverRendered = takeoverRoot(takeoverScreen, {",
+    "  events: [],",
+    "  interaction: {",
+    "    focusedNodeId: null,",
+    "    terminalFocused: true,",
+    "    viewport: { columns: 80, rows: 24 },",
+    "  },",
+    "  previousFrame: null,",
+    '  reason: "initial",',
+    "});",
+    "assert.equal(takeoverRendered.frame.columns, 80);",
+    "assert.equal(takeoverRendered.frame.rows, 24);",
+    'assert.ok(takeoverRendered.frame.spans.length > 0, "packed takeover screen rendered no spans");',
+  ].join("\n");
+}
+
 function packedTypeExample(name) {
   if (name === "sytui") {
     return `
@@ -531,6 +588,7 @@ for (const { kind, specifier } of publicImports) {
   assert.ok(resolved.includes("/node_modules/"), \`workspace resolution for \${specifier}: \${resolved}\`);
 }
 ${customThemeCheck}
+${takeoverContractCheckFor(target)}
 process.stdout.write(\`sytui-pack: \${packageNames.length} clean consumer roots verified\\n\`);
 `,
   );
