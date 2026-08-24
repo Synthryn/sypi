@@ -313,6 +313,35 @@ describe("SyTUI bounded input parser", () => {
     expect(events[1]).not.toHaveProperty("deltaColumn");
   });
 
+  it("decodes split legacy X10 press, motion, release, and wheel reports", () => {
+    const parser = new InputParser();
+    const press = Uint8Array.from([escape.charCodeAt(0), 0x5b, 0x4d, 0x20, 0x23, 0x22]);
+    expect(parser.feed(press.subarray(0, 4), { atMs: 1 })).toEqual([]);
+    expect(parser.feed(press.subarray(4), { atMs: 2 })).toMatchObject([
+      { type: "mouse", action: "press", button: "primary", column: 2, row: 1 },
+    ]);
+
+    expect(
+      parser.feed(Uint8Array.from([0x1b, 0x5b, 0x4d, 0x40, 0x28, 0x25]), { atMs: 3 }),
+    ).toMatchObject([{ type: "mouse", action: "move", button: "primary", column: 7, row: 4 }]);
+    expect(
+      parser.feed(Uint8Array.from([0x1b, 0x5b, 0x4d, 0x23, 0x28, 0x25]), { atMs: 4 }),
+    ).toMatchObject([{ type: "mouse", action: "release", button: "none", column: 7, row: 4 }]);
+
+    expect(
+      parser.feed(Uint8Array.from([0x1b, 0x5b, 0x4d, 0x80, 0x28, 0x25]), { atMs: 5 }),
+    ).toMatchObject([{ type: "mouse", action: "wheel", delta: -1, column: 7, row: 4 }]);
+  });
+
+  it("times out an incomplete X10 report without leaking its tail", () => {
+    const parser = new InputParser({ limits: { sequenceTimeoutMs: 10 } });
+    expect(parser.feed(Uint8Array.from([0x1b, 0x5b, 0x4d, 0x20]), { atMs: 1 })).toEqual([]);
+    expect(errorCodes(parser.advance(12))).toEqual(["SYTUI_INPUT_SEQUENCE_TIMEOUT"]);
+    expect(parser.feed("ready", { atMs: 13 })).toEqual([
+      { type: "text", text: "ready", routeGeneration: "0" },
+    ]);
+  });
+
   it("keeps bracketed paste opaque and handles a split terminator", () => {
     const parser = new InputParser();
 

@@ -101,6 +101,7 @@ export abstract class InputParserBase {
   protected stringBytes: number[] = [];
   protected csiParameters = "";
   protected csiIntermediates = "";
+  protected x10MouseBytes: number[] = [];
   protected pasteBytes: number[] = [];
   protected pasteCandidate: number[] = [];
   protected utf8Bytes: number[] = [];

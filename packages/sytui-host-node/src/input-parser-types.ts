@@ -2,6 +2,7 @@ export type InputParserState =
   | "ground"
   | "escape"
   | "csi"
+  | "x10-mouse"
   | "ss3"
   | "osc"
   | "dcs"

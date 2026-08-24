@@ -82,6 +82,7 @@ export class InputParser extends InputParserBase {
     if (this.consumeTimeoutRecoveryByte(byte)) return true;
     if (this.state === "paste") return this.processPasteByte(byte);
     if (this.state === "paste-discard") return this.processPasteDiscardByte(byte);
+    if (this.state === "x10-mouse") return this.processX10MouseByte(byte);
     if (this.state === "discard" || this.state === "discard-escape") {
       return this.processDiscardByte(byte);
     }
@@ -500,8 +501,41 @@ export class InputParser extends InputParserBase {
   ): boolean | null {
     if (final !== "M" && final !== "m") return null;
     if (subparameters.some((field) => field.length !== 1)) return null;
+    if (final === "M" && privateMarker === null && parameters.length === 0) {
+      this.startSequence("x10-mouse", this.lastTimestamp);
+      return true;
+    }
     const mouse = privateMarker === "<" ? parseMouse(parameters) : null;
     return mouse === null ? null : this.emitMouse(mouse, final === "m");
+  }
+
+  private processX10MouseByte(byte: number): boolean {
+    if (!this.recordSequenceByte()) return false;
+    if (byte < 0x20) {
+      this.emitError(
+        "SYTUI_INPUT_MALFORMED_CONTROL",
+        "invalid-input",
+        "rejected",
+        "after-correction",
+        ["X10 mouse payload bytes"],
+        ["control byte"],
+        "discard the malformed X10 mouse report",
+      );
+      this.abortPending();
+      return true;
+    }
+    this.x10MouseBytes.push(byte);
+    if (this.x10MouseBytes.length < 3) return true;
+    const [codeByte, columnByte, rowByte] = this.x10MouseBytes;
+    this.abortPending();
+    if (codeByte === undefined || columnByte === undefined || rowByte === undefined) return true;
+    const code = codeByte - 0x20;
+    const column = columnByte - 0x20;
+    const row = rowByte - 0x20;
+    if (column < 1 || row < 1) {
+      return this.emitControl("csi", "M", false);
+    }
+    return this.emitMouse({ code, column, row }, (code & 3) === 3 && (code & 32) === 0);
   }
 
   private finishString(): void {
@@ -570,6 +604,7 @@ export class InputParser extends InputParserBase {
     this.stringBytes = [];
     this.csiParameters = "";
     this.csiIntermediates = "";
+    this.x10MouseBytes = [];
   }
 
   private startCsi(timestamp: number): void {
@@ -611,6 +646,8 @@ export class InputParser extends InputParserBase {
     switch (this.state) {
       case "csi":
         return Math.min(this.parserLimits.maxSequenceBytes, this.parserLimits.maxCsiBytes);
+      case "x10-mouse":
+        return this.parserLimits.maxSequenceBytes;
       case "osc":
         return Math.min(this.parserLimits.maxSequenceBytes, this.parserLimits.maxOscBytes);
       case "dcs":
@@ -752,6 +789,7 @@ export class InputParser extends InputParserBase {
     this.stringBytes = [];
     this.csiParameters = "";
     this.csiIntermediates = "";
+    this.x10MouseBytes = [];
     this.pasteBytes = [];
     this.pasteCandidate = [];
     this.utf8Bytes = [];
