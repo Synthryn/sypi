@@ -192,6 +192,29 @@ describe("sytui public errors", () => {
     }
   });
 
+  it("redacts credential provenance without relying on a snake-case label", () => {
+    const diagnostics = [
+      "temporary AWS session id: ASIAIOSFODNN7EXAMPLE",
+      "storage AccountKey: azure-account-secret",
+      "request authToken=private-auth-token",
+      "request JWT eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjMifQ.signature",
+    ] as const;
+
+    for (const diagnostic of diagnostics) {
+      const error = new SytuiAppError({
+        code: "SYTUI_APP_FAILURE",
+        message: diagnostic,
+        remedy: diagnostic,
+        cause: diagnostic,
+      });
+
+      expect(error.message).toBe("<redacted>");
+      expect(error.remedy).toBe("<redacted>");
+      expect(error.cause).toBe("<redacted>");
+      expect(JSON.stringify(error)).not.toContain(diagnostic);
+    }
+  });
+
   it("does not redact ordinary words that merely mention credential terms", () => {
     const diagnostics = [
       "the api_key field is optional",
@@ -355,6 +378,23 @@ describe("sytui public errors", () => {
     });
     expect(publicError.cause).toBeUndefined();
     expect(JSON.stringify(publicError)).not.toContain("private-secret");
+  });
+
+  it("does not trust objects that only inherit the terminal error prototype", () => {
+    const forged: Record<string, unknown> = {};
+    Object.setPrototypeOf(forged, TerminalAppError.prototype);
+    forged.name = "TerminalAppError";
+    forged.code = "SYTUI_APP_RENDER_FAILURE";
+    forged.expected = "a valid rendered frame";
+    forged.received = "terminal app render failed";
+    forged.remedy = "retry";
+
+    const adapted = adaptPublicFailure(forged);
+    expect(requireSytuiError(adapted)).toMatchObject({
+      code: "SYTUI_APP_FAILURE",
+      message: "unexpected application failure",
+      redacted: true,
+    });
   });
 
   it("projects trusted terminal failures from a closed safe summary", () => {

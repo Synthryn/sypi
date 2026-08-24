@@ -19,9 +19,19 @@ const MAX_PUBLIC_AGGREGATE_ERRORS = 16;
 const MAX_PUBLIC_ERROR_DEPTH = 8;
 const MAX_PUBLIC_AGGREGATE_NODES = 128;
 const PUBLIC_AGGREGATE_OMISSION_MESSAGE = "additional aggregate failures omitted";
+const TERMINAL_ERROR_OWN_FIELDS = Object.freeze([
+  "stack",
+  "message",
+  "name",
+  "code",
+  "expected",
+  "received",
+  "remedy",
+] as const);
 
 interface FailureTraversalState {
   readonly aggregates: WeakSet<object>;
+  /** One currency shared by aggregate nodes and their members. */
   remainingAggregateBudget: number;
   omitted: boolean;
   omittedMembers: number;
@@ -130,7 +140,7 @@ function adaptThrownFailure(cause: unknown): SytuiAppError | AggregateError {
 
 /** Wrap one assembled app without exposing the host implementation classes. */
 export function adaptPublicApp<State>(app: SytuiApp<State>): SytuiApp<State> {
-  const interaction = {
+  const interaction = Object.freeze({
     get artifacts(): SytuiApp<State>["interaction"]["artifacts"] {
       try {
         return app.interaction.artifacts;
@@ -163,7 +173,7 @@ export function adaptPublicApp<State>(app: SytuiApp<State>): SytuiApp<State> {
         () => app.interaction.dispatchBatchAsync(events),
         (results) => adaptPublicArray(results, adaptInteractionDispatchResult, "dispatch results"),
       ),
-  } satisfies SytuiApp<State>["interaction"];
+  } satisfies SytuiApp<State>["interaction"]);
 
   return Object.freeze({
     get snapshot(): SytuiApp<State>["snapshot"] {
@@ -212,6 +222,7 @@ function adaptFailure(
   state: FailureTraversalState,
   depth: number,
 ): SytuiAppError | AggregateError | null {
+  if (!consumeAggregateBudget(state)) return null;
   const serialized = adaptSerializedPublicError(value);
   if (serialized !== null) return serialized;
   if (isAggregateError(value)) return adaptAggregateError(value, state, depth);
@@ -233,32 +244,23 @@ function adaptAggregateError(
       remedy: PUBLIC_FAILURE_REMEDY,
     });
   }
-  if (state.remainingAggregateBudget <= 0) {
-    state.omitted = true;
-    return null;
-  }
   state.aggregates.add(error);
-  state.remainingAggregateBudget -= 1;
-  const members = readAggregateMembers(error);
+  const members = readAggregateMembers(error, state.remainingAggregateBudget);
   const adaptedMembers: (SytuiAppError | AggregateError)[] = [];
   let processedMembers = 0;
-  let budgetOmitted = false;
   for (const member of members.values) {
     if (state.remainingAggregateBudget <= 0) {
       state.omitted = true;
-      budgetOmitted = true;
-      state.omittedMembers += members.total - processedMembers;
       break;
     }
-    state.remainingAggregateBudget -= 1;
     processedMembers += 1;
     const adapted = adaptAggregateMember(member, state, depth + 1);
     if (adapted !== null) adaptedMembers.push(adapted);
   }
   if (!members.valid) state.omitted = true;
-  if (!budgetOmitted && members.total > members.values.length) {
+  if (members.total > processedMembers) {
     state.omitted = true;
-    state.omittedMembers += members.total - members.values.length;
+    state.omittedMembers += members.total - processedMembers;
   }
   const sanitized = new AggregateError(adaptedMembers, PUBLIC_AGGREGATE_MESSAGE);
   Object.defineProperty(sanitized, "errors", {
@@ -283,6 +285,15 @@ function adaptAggregateMember(
     state.omitted = true;
     return null;
   }
+}
+
+function consumeAggregateBudget(state: FailureTraversalState): boolean {
+  if (state.remainingAggregateBudget <= 0) {
+    state.omitted = true;
+    return false;
+  }
+  state.remainingAggregateBudget -= 1;
+  return true;
 }
 
 function appendAggregateOmission(error: AggregateError, omittedMembers: number): AggregateError {
@@ -370,14 +381,42 @@ function isError(value: unknown): value is Error {
 function isTrustedTerminalAppError(value: unknown): value is TerminalAppError {
   if (!isError(value)) return false;
   try {
-    return (
+    if (
       value instanceof TerminalAppError &&
       value.constructor === TerminalAppError &&
       Object.getPrototypeOf(value) === TerminalAppError.prototype
-    );
+    ) {
+      // The prototype check excludes ordinary structural lookalikes, while
+      // these own fields exclude objects manufactured with
+      // `Object.create(TerminalAppError.prototype)`. The host class creates
+      // this exact shape before a failure can cross the facade.
+      return hasTerminalErrorShape(value);
+    }
+    return false;
   } catch {
     return false;
   }
+}
+
+function hasTerminalErrorShape(value: object): boolean {
+  const ownFields = Object.getOwnPropertyNames(value);
+  if (
+    ownFields.length !== TERMINAL_ERROR_OWN_FIELDS.length ||
+    ownFields.some((field) => !TERMINAL_ERROR_OWN_FIELDS.some((known) => known === field))
+  ) {
+    return false;
+  }
+  for (const field of TERMINAL_ERROR_OWN_FIELDS) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, field);
+    if (
+      descriptor === undefined ||
+      (field !== "stack" && !Object.hasOwn(descriptor, "value")) ||
+      (field !== "stack" && descriptor.value === undefined)
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function isAggregateError(value: unknown): value is AggregateError {
@@ -388,7 +427,10 @@ function isAggregateError(value: unknown): value is AggregateError {
   }
 }
 
-function readAggregateMembers(value: AggregateError): Readonly<{
+function readAggregateMembers(
+  value: AggregateError,
+  remainingBudget: number,
+): Readonly<{
   readonly values: readonly unknown[];
   readonly total: number;
   readonly valid: boolean;
@@ -399,7 +441,7 @@ function readAggregateMembers(value: AggregateError): Readonly<{
     const length = errors.length;
     if (!Number.isSafeInteger(length) || length < 0) return { values: [], total: 0, valid: false };
     const values: unknown[] = [];
-    const count = Math.min(length, MAX_PUBLIC_AGGREGATE_ERRORS);
+    const count = Math.min(length, MAX_PUBLIC_AGGREGATE_ERRORS, remainingBudget);
     for (let index = 0; index < count; index += 1) {
       try {
         values.push(errors[index]);
