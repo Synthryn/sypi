@@ -29,6 +29,7 @@ import {
   type ModeRestoreReport,
 } from "./mode-lease.ts";
 import { fromTerminalMode, toTerminalMode, type StdioTerminalMode } from "./stdio-mode.ts";
+import { StdioInputLifecycle } from "./stdio-input-lifecycle.ts";
 import { createStdioWriter } from "./stdio-writer.ts";
 import type { WriterSink } from "./writer.ts";
 
@@ -53,6 +54,8 @@ const INPUT_QUEUE_OVERFLOW_REASON = "stdio input queue capacity exceeded";
 export interface StdioInputStream {
   readonly columns?: number;
   readonly isRaw?: boolean;
+  /** Return whether the stream is paused when the host supports flow inspection. */
+  readonly isPaused?: () => boolean;
   readonly isTTY?: boolean;
   readonly rows?: number;
   on(event: string, listener: (...arguments_: unknown[]) => void): unknown;
@@ -61,6 +64,9 @@ export interface StdioInputStream {
   resume(): unknown;
   setRawMode?(enabled: boolean): unknown;
 }
+
+/** Controls whether the terminal host may change stdin flow state. */
+export type StdioInputOwnership = "borrowed" | "owned";
 
 export interface StdioOutputStream {
   readonly columns?: number;
@@ -93,6 +99,12 @@ export interface StdioTerminalOptions {
   /** Trusted initial dimensions supplied by the owning host boundary. */
   readonly dimensions?: TerminalDimensions;
   readonly input?: StdioInputStream;
+  /**
+   * `owned` starts and pauses stdin for the terminal lifecycle. `borrowed`
+   * leaves an already-flowing stream untouched and restores an observed paused
+   * state when the terminal closes. Owned is the compatibility default.
+   */
+  readonly inputOwnership?: StdioInputOwnership;
   /** Override stream TTY detection when the host has already validated it. */
   readonly inputIsTTY?: boolean;
   readonly modes?: Readonly<{
@@ -160,6 +172,7 @@ interface CleanupFailure {
 
 export class StdioTerminalHandle implements NodeTerminalHandle {
   readonly #input: StdioInputStream;
+  readonly #inputFlow: StdioInputLifecycle;
   readonly #inputIsTTY: boolean;
   readonly #modes: readonly StdioTerminalMode[];
   readonly #modeManager: ModeLeaseManager;
@@ -286,6 +299,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
 
   constructor(options: StdioTerminalOptions = {}) {
     this.#input = options.input ?? process.stdin;
+    this.#inputFlow = new StdioInputLifecycle(this.#input, options.inputOwnership);
     this.#output = options.output ?? process.stdout;
     const inputIsTTY = providedBoolean(options.inputIsTTY, streamIsTTY(this.#input));
     const outputIsTTY = providedBoolean(options.outputIsTTY, streamIsTTY(this.#output));
@@ -312,6 +326,10 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
 
   get sink(): WriterSink {
     return this.#sink;
+  }
+
+  get inputOwnership(): StdioInputOwnership {
+    return this.#inputFlow.ownership;
   }
 
   get modes(): ModeLeaseManager {
@@ -375,7 +393,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
         this.#resizeSource.on("SIGWINCH", this.#onResize);
         this.#resizeSourceAttached = true;
       }
-      this.#input.resume();
+      this.#inputFlow.start();
       if (this.#queueFailure !== null) throw new Error(this.#queueFailure);
       this.#state = "open";
       return Object.freeze({ outcome: "opened" });
@@ -383,9 +401,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
       const failures: CleanupFailure[] = [];
       this.#detachSignal(failures);
       this.#detachStreams(failures);
-      recordCleanupFailure(failures, "pause", () => {
-        this.#input.pause();
-      });
+      recordCleanupFailure(failures, "pause", () => this.#inputFlow.release());
       recordCleanupFailure(failures, "mode", () => this.#restoreModes());
       recordCleanupFailure(failures, "raw", () => this.#restoreInput());
       failures.push({ cause, stage: "open" });
@@ -449,9 +465,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
     const failures: CleanupFailure[] = [];
     this.#detachSignal(failures);
     this.#detachStreams(failures);
-    recordCleanupFailure(failures, "pause", () => {
-      this.#input.pause();
-    });
+    recordCleanupFailure(failures, "pause", () => this.#inputFlow.release());
     recordCleanupFailure(failures, "mode", () => this.#restoreModes());
     recordCleanupFailure(failures, "raw", () => this.#restoreInput());
     const result: NodeTerminalHandleCloseResult =

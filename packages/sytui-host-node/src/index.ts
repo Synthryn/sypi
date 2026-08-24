@@ -324,6 +324,7 @@ export {
 } from "./stdio.ts";
 export type {
   StdioInputStream,
+  StdioInputOwnership,
   StdioJobControlSignalSource,
   StdioJobControlCapability,
   StdioOutputStream,

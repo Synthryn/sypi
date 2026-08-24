@@ -52,6 +52,7 @@ class FakeInput extends EventEmitter implements StdioInputStream {
   removeFailures = new Set<string>();
   removeAttempts: string[] = [];
   isRaw = false;
+  paused = true;
   pauseCalls = 0;
   resumeCalls = 0;
   rawCalls: boolean[] = [];
@@ -60,13 +61,19 @@ class FakeInput extends EventEmitter implements StdioInputStream {
   pause(): this {
     this.pauseCalls += 1;
     if (this.failPause) throw new Error("pause failed");
+    this.paused = true;
     return this;
   }
 
   resume(): this {
     this.resumeCalls += 1;
     if (this.failResume) throw new Error("resume failed");
+    this.paused = false;
     return this;
+  }
+
+  isPaused(): boolean {
+    return this.paused;
   }
 
   setRawMode(enabled: boolean): this {
@@ -218,6 +225,44 @@ function requireInputBytes(result: NodeTerminalHandleReadResult): Uint8Array {
 }
 
 describe("SyTUI stdio terminal boundary", () => {
+  it("restores a borrowed paused stdin stream exactly once", () => {
+    const input = new FakeInput();
+    const handle = createStdioTerminalHandle({
+      input,
+      inputOwnership: "borrowed",
+      output: new FakeOutput(),
+      rawMode: false,
+    });
+
+    expect(handle.inputOwnership).toBe("borrowed");
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    expect(input.resumeCalls).toBe(1);
+    expect(input.paused).toBe(false);
+
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    expect(input.pauseCalls).toBe(1);
+    expect(input.paused).toBe(true);
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    expect(input.pauseCalls).toBe(1);
+  });
+
+  it("does not change an already-flowing borrowed stdin stream", () => {
+    const input = new FakeInput();
+    input.paused = false;
+    const handle = createStdioTerminalHandle({
+      input,
+      inputOwnership: "borrowed",
+      output: new FakeOutput(),
+      rawMode: false,
+    });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    expect(input.resumeCalls).toBe(0);
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    expect(input.pauseCalls).toBe(0);
+    expect(input.paused).toBe(false);
+  });
+
   it("reads injected bytes and resize events, then restores raw mode", async () => {
     const input = new FakeInput();
     const output = new FakeOutput();
