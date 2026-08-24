@@ -378,6 +378,11 @@ export class DocumentEditorController {
         lineMap = applyDocumentLineMapEdit(lineMap, lineEdit);
       }
       this.#lineMap = lineMap;
+    } else if (transaction.value.lineEdits === null) {
+      // A failed newline count makes every prior source checkpoint suspect.
+      // Drop it rather than allowing the legacy history mapper to reuse stale
+      // source lines after an edit.
+      this.#lineMap = null;
     }
     this.#insertedBytes = transaction.value.insertedBytes;
     this.#lineHistory.push(transaction.value.lineEdits);
@@ -708,9 +713,10 @@ export class DocumentEditorController {
       this.#lineCount,
     );
     if (mappedByCheckpoint !== undefined) return mappedByCheckpoint;
-    const mapped = this.#lineHistoryIncomplete
-      ? undefined
-      : mapLineRangeToSource(range, this.#lineHistory);
+    const mapped =
+      this.#lineMap === null && !this.#lineHistoryIncomplete
+        ? mapLineRangeToSource(range, this.#lineHistory)
+        : undefined;
     if (mapped !== undefined) {
       const source = this.#source.lineWindow(mapped);
       if (source.ok) {

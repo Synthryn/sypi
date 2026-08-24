@@ -236,6 +236,22 @@ describe("DocumentEditorController", () => {
     });
   });
 
+  it("does not reuse legacy source lines for isolated newline edits", () => {
+    const inserted = new DocumentEditorController("ab\nc");
+    expect(inserted.insert(1, "\n")).toMatchObject({ ok: true });
+    expect(inserted.readLineWindow(1, 1)).toMatchObject({
+      ok: true,
+      value: { lines: [{ index: 1, text: "b" }] },
+    });
+
+    const replaced = new DocumentEditorController("a\nb\nc");
+    expect(replaced.replace({ start: 1, end: 2 }, "X\nY")).toMatchObject({ ok: true });
+    expect(replaced.readLineWindow(1, 1)).toMatchObject({
+      ok: true,
+      value: { lines: [{ index: 1, text: "Yb" }] },
+    });
+  });
+
   it("bounds inserted text by UTF-8 bytes and rejects broken Unicode boundaries", () => {
     const emojiController = new DocumentEditorController({
       source: "",
@@ -297,6 +313,17 @@ describe("DocumentEditorController", () => {
     for (const offset of [1, 12]) {
       const controller = new DocumentEditorController({ source, maxWindowLength: 4 });
       expect(controller.insert(offset, "x")).toMatchObject({ ok: true });
+    }
+  });
+
+  it("fails closed when regional-indicator parity exceeds the bounded window", () => {
+    const source = "x🇦🇧🇨🇩🇪🇫y";
+    for (const offset of [15, 19]) {
+      const controller = new DocumentEditorController({ source, maxWindowLength: 8 });
+      expect(controller.insert(offset, "x")).toMatchObject({
+        ok: false,
+        error: { code: "invalid-input" },
+      });
     }
   });
 

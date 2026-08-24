@@ -193,6 +193,10 @@ function isGraphemeExtend(codePoint: number | undefined): boolean {
   );
 }
 
+function isRegionalIndicator(codePoint: number | undefined): boolean {
+  return codePoint !== undefined && codePoint >= 0x1f1e6 && codePoint <= 0x1f1ff;
+}
+
 function hasPotentialGraphemeEdge(value: string, side: "left" | "right"): boolean {
   const edgeCodeUnit = side === "left" ? value.charCodeAt(0) : value.charCodeAt(value.length - 1);
   if (
@@ -205,7 +209,15 @@ function hasPotentialGraphemeEdge(value: string, side: "left" | "right"): boolea
     side === "left"
       ? value.codePointAt(0)
       : (value.codePointAt(Math.max(0, value.length - 2)) ?? edgeCodeUnit);
-  return edgeCodePoint === 0x200d || isGraphemeExtend(edgeCodePoint);
+  // Regional-indicator pairing depends on the parity of the run outside the
+  // bounded window. Treat either edge as unstable until a definitive boundary
+  // or the strict context limit is reached; failing closed is safer than
+  // splitting a flag grapheme.
+  return (
+    edgeCodePoint === 0x200d ||
+    isGraphemeExtend(edgeCodePoint) ||
+    isRegionalIndicator(edgeCodePoint)
+  );
 }
 
 export function normalizeEdits(
