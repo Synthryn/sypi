@@ -2,6 +2,8 @@ export { Stack, Sidebar, Navbar, Panel, Focusable } from "./layout.ts";
 export { Breadcrumb } from "./breadcrumb.ts";
 export type { BreadcrumbItem, BreadcrumbProps } from "./breadcrumb.ts";
 export { Button, Input, Radio, Switch, Text } from "./controls.ts";
+export { SecretInput } from "./secret-input.ts";
+export type { SecretInputProps, SecretInputRevealMode } from "./secret-input.ts";
 export { RadioGroup } from "./radio-group.ts";
 export { RichText } from "./rich-text.ts";
 export { Tabs } from "./tabs.ts";

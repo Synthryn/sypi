@@ -26,6 +26,7 @@ import {
   Radio,
   RadioGroup,
   RichText,
+  SecretInput,
   Sidebar,
   Stack,
   StatusBar,
@@ -223,6 +224,7 @@ export {
   ScrollArea,
   SegmentedControl,
   Select,
+  SecretInput,
   SplitPane,
   Stack,
   StatusBar,
@@ -281,6 +283,8 @@ export type {
   ToastStackProps,
   SwitchProps,
   FeedbackTone,
+  SecretInputProps,
+  SecretInputRevealMode,
 } from "./components.ts";
 export * from "./catalogue-phase2.ts";
 export {

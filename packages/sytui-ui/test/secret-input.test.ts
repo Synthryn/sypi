@@ -81,10 +81,7 @@ describe("@sytui/ui SecretInput", () => {
         {
           commandId: "secret-input.reveal",
           keyboardRoutes: [{ keys: ["Enter"] }, { keys: [" "] }],
-          pointerRoutes: [
-            { gesture: "activate", button: "primary" },
-            { gesture: "drag", button: "primary" },
-          ],
+          pointerRoutes: [{ gesture: "activate", button: "primary" }],
         },
       ],
     });
@@ -93,6 +90,26 @@ describe("@sytui/ui SecretInput", () => {
     expect(registry.register("secret-input.reveal", () => undefined)).toMatchObject({ ok: true });
     const scene = projectUi(input);
     await dispatchPair(registry, scene, "secret-input.reveal", "Enter", "activate", "primary");
+  });
+
+  it("fails closed for the legacy hold mode instead of leaving reveal sticky", () => {
+    const hidden = SecretInput({ value: "s3cr3t-value", revealMode: "hold" });
+    const hiddenReveal = childAt(hidden, 1);
+    expect(hiddenReveal.props).toMatchObject({
+      label: "show secret",
+      bindings: [
+        {
+          commandId: "secret-input.reveal",
+          keyboardRoutes: [{ keys: ["Enter"] }, { keys: [" "] }],
+          pointerRoutes: [{ gesture: "activate", button: "primary" }],
+        },
+      ],
+    });
+
+    const shown = SecretInput({ value: "s3cr3t-value", revealMode: "hold", revealed: true });
+    expect(childAt(shown, 1).props).toMatchObject({ label: "hide secret" });
+    expect(childAt(shown, 0).props.value).toBe("s3cr3t-value");
+    expect(childAt(shown, 0).props).not.toHaveProperty("semantics.value");
   });
 
   it.each([20, 40, 80, 120])("keeps the error surface bounded at %i columns", (columns) => {

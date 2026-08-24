@@ -32,6 +32,11 @@ export const MAX_SECRET_INPUT_LENGTH = MAX_SECRET_LENGTH;
 export const MAX_SECRET_INPUT_LABEL_LENGTH = MAX_LABEL_LENGTH;
 export const MAX_SECRET_INPUT_ERROR_LENGTH = MAX_ERROR_LENGTH;
 
+/**
+ * `hold` is retained as a source-compatible alias for `toggle`. The action
+ * registry has no release/cancel phase, so treating it as a real hold would
+ * leave plaintext visible after a pointer gesture or key repeat.
+ */
 export type SecretInputRevealMode = "hold" | "toggle";
 
 export interface SecretInputProps extends UICommonProps {
@@ -44,7 +49,7 @@ export interface SecretInputProps extends UICommonProps {
   readonly controller?: TextInputController;
   /** Controlled visibility state. The default keeps the value masked. */
   readonly revealed?: boolean;
-  /** Hold uses a press/drag affordance; toggle uses an ordinary activation label. */
+  /** `hold` is a fail-closed alias for toggle until release events are public. */
   readonly revealMode?: SecretInputRevealMode;
   readonly revealCommandId?: string;
   /** Clipboard routes stay absent unless the caller opts in explicitly. */
@@ -193,12 +198,10 @@ function renderSecretInput(model: SecretInputModel): UIElement {
   const input = renderInput(model);
   const reveal = renderRevealButton({
     id: model.id,
-    label: model.label,
     columns: model.columns,
     unicodeProfile: model.unicodeProfile,
     disabled: model.disabled,
     revealed: model.revealed,
-    revealMode: model.revealMode,
     revealCommandId: model.revealCommandId,
   });
   const rootChildren = [input, reveal];
@@ -228,7 +231,7 @@ function renderSecretInput(model: SecretInputModel): UIElement {
         model.semantics,
         model.label,
         model.disabled,
-        descriptionFor(model.semantics?.description, model.error, model.revealMode),
+        descriptionFor(model.semantics?.description, model.error),
       ),
     }),
   );
@@ -263,7 +266,7 @@ function renderInput(model: SecretInputModel): UIElement {
         model.semantics,
         model.label,
         model.disabled,
-        descriptionFor(model.semantics?.description, model.error, model.revealMode),
+        descriptionFor(model.semantics?.description, model.error),
       ),
       bindings: model.inputBindings,
     }),
@@ -282,12 +285,10 @@ interface InputBindingOptions {
 
 interface RevealButtonOptions {
   readonly id: UIKey | undefined;
-  readonly label: string;
   readonly columns: number;
   readonly unicodeProfile: UnicodeProfileId | undefined;
   readonly disabled: boolean;
   readonly revealed: boolean;
-  readonly revealMode: SecretInputRevealMode;
   readonly revealCommandId: string;
 }
 
@@ -347,20 +348,9 @@ function clipboardBinding(
 }
 
 function renderRevealButton(options: RevealButtonOptions): UIElement {
-  const actionLabel = options.revealed
-    ? "hide secret"
-    : options.revealMode === "hold"
-      ? "hold to reveal"
-      : "show secret";
-  const title = options.revealed
-    ? "hide secret"
-    : options.revealMode === "hold"
-      ? "hold to reveal secret"
-      : "show secret";
-  const bindings = appendPointerRoutes(
-    actionBindings(options.revealCommandId, title, options.disabled, ["Enter", " "]),
-    [{ gesture: "drag", button: "primary" }],
-  );
+  const actionLabel = options.revealed ? "hide secret" : "show secret";
+  const title = options.revealed ? "hide secret" : "show secret";
+  const bindings = actionBindings(options.revealCommandId, title, options.disabled, ["Enter", " "]);
   return Button({
     id: options.id === undefined ? undefined : `${String(options.id)}:reveal`,
     label: actionLabel,
@@ -414,14 +404,10 @@ function projectSelection(
   };
 }
 
-function descriptionFor(
-  source: string | undefined,
-  error: string | undefined,
-  mode: SecretInputRevealMode,
-): string | undefined {
+function descriptionFor(source: string | undefined, error: string | undefined): string | undefined {
   const parts = [
     source === undefined ? undefined : boundedText(source, MAX_ERROR_LENGTH, ""),
-    mode === "hold" ? "hold to reveal" : "toggle visibility",
+    "toggle visibility",
     error === undefined ? undefined : `error: ${error}`,
   ].filter((part): part is string => part !== undefined && part.length > 0);
   return parts.length === 0 ? undefined : parts.join("; ");

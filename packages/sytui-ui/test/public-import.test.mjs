@@ -37,6 +37,7 @@ const WIDGET_EXPORTS = Object.freeze([
   "ScrollArea",
   "SegmentedControl",
   "Select",
+  "SecretInput",
   "Sidebar",
   "SplitPane",
   "Stack",
