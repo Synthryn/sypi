@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DocumentEditorController,
   DocumentEditorInputController,
+  DocumentInputError,
   DocumentSource,
   MAX_DOCUMENT_READ_CHUNK,
   MAX_DOCUMENT_WINDOW_LENGTH,
@@ -368,5 +369,67 @@ describe("DocumentEditorInputController", () => {
       ok: true,
       value: { snapshot: { cursor: 0 } },
     });
+  });
+
+  it("moves and deletes complete grapheme clusters across the editor corpus", () => {
+    const corpus = ["e\u0301", "👨‍👩‍👧‍👦", "🇺🇸", "😀"];
+    for (const grapheme of corpus) {
+      const editor = new DocumentEditorController(`a${grapheme}b`);
+      const input = new DocumentEditorInputController({
+        editor,
+        cursor: 1 + grapheme.length,
+      });
+
+      expect(input.dispatch({ kind: "keyboard", key: "ArrowLeft" })).toMatchObject({
+        ok: true,
+        value: { snapshot: { cursor: 1 } },
+      });
+      expect(input.dispatch({ kind: "keyboard", key: "Delete" })).toMatchObject({
+        ok: true,
+        value: { snapshot: { cursor: 1 } },
+      });
+      expect(editor.readText({ start: 0, end: 2 })).toMatchObject({ ok: true, value: "ab" });
+    }
+  });
+
+  it("rejects caret and selection offsets inside surrogate or grapheme clusters", () => {
+    const graphemes = ["😀", "e\u0301", "👨‍👩‍👧‍👦", "🇺🇸"];
+    for (const grapheme of graphemes) {
+      const editor = new DocumentEditorController(`a${grapheme}b`);
+      const input = new DocumentEditorInputController({ editor, cursor: 1 });
+      expect(input.setCaret(2)).toMatchObject({
+        ok: false,
+        error: { code: "invalid-input" },
+      });
+      expect(input.setSelection(1, 2)).toMatchObject({
+        ok: false,
+        error: { code: "invalid-input" },
+      });
+      expect(() => new DocumentEditorInputController({ editor, cursor: 2 })).toThrow(
+        DocumentInputError,
+      );
+    }
+  });
+
+  it("gates document cuts on clipboard acceptance and preserves one undo unit", () => {
+    const editor = new DocumentEditorController("A😀B");
+    const input = new DocumentEditorInputController({ editor, cursor: 1 });
+    expect(input.setSelection(1, 3)).toMatchObject({ ok: true });
+    expect(input.copy()).toEqual({ ok: true, value: "😀" });
+
+    expect(input.cut(() => false)).toMatchObject({ ok: true, value: { selectedLength: 2 } });
+    expect(editor.readText({ start: 0, end: 4 })).toMatchObject({ ok: true, value: "A😀B" });
+
+    let written = "";
+    expect(
+      input.cut((text) => {
+        written = text;
+        return true;
+      }),
+    ).toMatchObject({ ok: true, value: { selectedLength: 0, canUndo: true } });
+    expect(written).toBe("😀");
+    expect(editor.readText({ start: 0, end: 2 })).toMatchObject({ ok: true, value: "AB" });
+    expect(input.undo()).toMatchObject({ ok: true, value: { selectedLength: 2 } });
+    expect(editor.readText({ start: 0, end: 4 })).toMatchObject({ ok: true, value: "A😀B" });
   });
 });

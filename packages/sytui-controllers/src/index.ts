@@ -111,6 +111,7 @@ export {
 export {
   DocumentEditorInputController,
   MAX_DOCUMENT_INPUT_HISTORY,
+  type DocumentEditorInputClipboardWriter,
   type DocumentEditorInputControllerOptions,
   type DocumentEditorInputDispatch,
   type DocumentEditorInputSnapshot,

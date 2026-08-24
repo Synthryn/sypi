@@ -14,6 +14,12 @@ import {
   type MovementKind,
   type TextCommand,
 } from "./text-input-commands.ts";
+import {
+  cursorBoundary,
+  graphemeBoundaries,
+  nextBoundary,
+  previousBoundary,
+} from "./text-input-graphemes.ts";
 import type { ControllerInput } from "./shared.ts";
 
 export const MAX_DOCUMENT_INPUT_HISTORY = 256;
@@ -25,6 +31,9 @@ export interface DocumentEditorInputControllerOptions {
   readonly selectionEnd?: number;
   readonly maxHistory?: number;
 }
+
+/** Accepts selected text before a document cut commits. */
+export type DocumentEditorInputClipboardWriter = (text: string) => boolean | undefined;
 
 export interface DocumentEditorInputSnapshot {
   readonly kind: "document-editor-input";
@@ -173,6 +182,63 @@ export class DocumentEditorInputController {
     this.#cursor = end;
     this.#preferredColumn = undefined;
     return this.commitInteraction();
+  }
+
+  copy(): DocumentResult<string> {
+    const active = this.active("editor-input.copy");
+    if (!active.ok) return active;
+    if (this.#composition !== null) {
+      return failure(
+        documentError(
+          "invalid-input",
+          "editor-input.copy",
+          ["no active composition"],
+          ["active composition"],
+          "end or cancel the composition before copying",
+        ),
+      );
+    }
+    const range = this.selectionRange();
+    if (range.start === range.end) return success("");
+    return this.#editor.readText(range);
+  }
+
+  cut(writer: DocumentEditorInputClipboardWriter): DocumentResult<DocumentEditorInputSnapshot> {
+    const active = this.active("editor-input.cut");
+    if (!active.ok) return active;
+    if (this.#composition !== null) {
+      return failure(
+        documentError(
+          "invalid-input",
+          "editor-input.cut",
+          ["no active composition"],
+          ["active composition"],
+          "end or cancel the composition before cutting",
+        ),
+      );
+    }
+    const range = this.selectionRange();
+    if (range.start === range.end) return success(this.#snapshot);
+    const copied = this.#editor.readText(range);
+    if (!copied.ok) return copied;
+    let accepted: boolean;
+    try {
+      accepted = writer(copied.value) === true;
+    } catch {
+      return failure(
+        documentError(
+          "invalid-input",
+          "editor-input.cut",
+          ["a non-throwing clipboard writer"],
+          ["clipboard writer threw"],
+          "return true only after accepting the selected text",
+        ),
+      );
+    }
+    if (!accepted) return success(this.#snapshot);
+    this.#anchor = range.start;
+    this.#cursor = range.end;
+    return this.insert("");
   }
 
   dispatch(input: ControllerInput): DocumentResult<DocumentEditorInputDispatch> {
@@ -348,9 +414,20 @@ export class DocumentEditorInputController {
       if (!end.ok) return end;
       range = { start: this.#cursor, end: end.value };
     }
+    const validStart = this.validateOffset(range.start, "editor-input.delete");
+    if (!validStart.ok) return validStart;
+    const validEnd = this.validateOffset(range.end, "editor-input.delete");
+    if (!validEnd.ok) return validEnd;
     this.#anchor = range.start;
     this.#cursor = range.end;
     return this.insert("");
+  }
+
+  private selectionRange(): DocumentRange {
+    return {
+      start: Math.min(this.#anchor, this.#cursor),
+      end: Math.max(this.#anchor, this.#cursor),
+    };
   }
 
   private move(kind: MovementKind, extend: boolean): DocumentResult<DocumentEditorInputSnapshot> {
@@ -376,6 +453,8 @@ export class DocumentEditorInputController {
     else if (kind === "end") target = this.lineBoundary(this.#cursor, "end");
     else target = this.verticalTarget(kind);
     if (!target.ok) return target;
+    const validTarget = this.validateOffset(target.value, "editor-input.move");
+    if (!validTarget.ok) return validTarget;
     this.#cursor = target.value;
     if (!extend) this.#anchor = target.value;
     if (kind !== "up" && kind !== "down") this.#preferredColumn = undefined;
@@ -417,31 +496,27 @@ export class DocumentEditorInputController {
   }
 
   private boundary(offset: number, direction: "left" | "right"): DocumentResult<number> {
+    if (offset === 0 || offset >= this.#editor.snapshot.length) return success(offset);
+    const window = this.graphemeWindow(offset, "editor-input.boundary");
+    if (!window.ok) return window;
+    const local = offset - window.value.start;
+    const exact = cursorBoundary(window.value.boundaries, local);
+    if (exact !== local) return this.graphemeBoundaryFailure("editor-input.boundary", offset);
     if (direction === "left") {
-      if (offset === 0) return success(0);
-      const pair = this.#editor.readText({ start: Math.max(0, offset - 2), end: offset });
-      if (!pair.ok) return pair;
-      const last = pair.value.charCodeAt(pair.value.length - 1);
-      const previous = pair.value.charCodeAt(pair.value.length - 2);
-      return success(
-        last >= 0xdc00 && last <= 0xdfff && previous >= 0xd800 && previous <= 0xdbff
-          ? offset - 2
-          : offset - 1,
-      );
+      const previous = previousBoundary(window.value.boundaries, local);
+      if (previous === 0 && window.value.start > 0) {
+        return failure(this.navigationLimit("editor-input.boundary"));
+      }
+      return success(window.value.start + previous);
     }
-    if (offset >= this.#editor.snapshot.length) return success(offset);
-    const pair = this.#editor.readText({
-      start: offset,
-      end: Math.min(this.#editor.snapshot.length, offset + 2),
-    });
-    if (!pair.ok) return pair;
-    const first = pair.value.charCodeAt(0);
-    const next = pair.value.charCodeAt(1);
-    return success(
-      first >= 0xd800 && first <= 0xdbff && next >= 0xdc00 && next <= 0xdfff
-        ? offset + 2
-        : offset + 1,
-    );
+    const next = nextBoundary(window.value.boundaries, local);
+    if (
+      next === window.value.end - window.value.start &&
+      window.value.end < this.#editor.snapshot.length
+    ) {
+      return failure(this.navigationLimit("editor-input.boundary"));
+    }
+    return success(window.value.start + next);
   }
 
   private lineBoundary(offset: number, side: "start" | "end"): DocumentResult<number> {
@@ -500,20 +575,69 @@ export class DocumentEditorInputController {
       );
     }
     if (offset === 0 || offset === length) return success(true);
-    const pair = this.#editor.readText({ start: offset - 1, end: offset + 1 });
-    if (!pair.ok) return pair;
-    if (isHigh(pair.value.charCodeAt(0)) && isLow(pair.value.charCodeAt(1))) {
+    const window = this.graphemeWindow(offset, operation);
+    if (!window.ok) return window;
+    const local = offset - window.value.start;
+    if (cursorBoundary(window.value.boundaries, local) !== local) {
       return failure(
         documentError(
           "invalid-input",
           operation,
-          ["a Unicode scalar boundary"],
+          ["a Unicode grapheme boundary"],
           [String(offset)],
-          "place the caret before or after the complete Unicode scalar",
+          "place the caret before or after the complete grapheme",
         ),
       );
     }
+    if (
+      (local === 0 && window.value.start > 0) ||
+      (local === window.value.end - window.value.start && window.value.end < length)
+    ) {
+      return failure(this.navigationLimit(operation));
+    }
     return success(true);
+  }
+
+  private graphemeWindow(
+    offset: number,
+    operation: string,
+  ): DocumentResult<{
+    readonly start: number;
+    readonly end: number;
+    readonly boundaries: readonly number[];
+  }> {
+    const length = this.#editor.snapshot.length;
+    const limit = this.#editor.source.maxWindowLength;
+    const half = Math.max(1, Math.floor(limit / 2));
+    const start = Math.max(0, Math.min(offset - half, Math.max(0, length - limit)));
+    const end = Math.min(length, start + limit);
+    const text = this.#editor.readText({ start, end });
+    if (!text.ok) return text;
+    try {
+      return success({ start, end, boundaries: graphemeBoundaries(text.value) });
+    } catch (cause: unknown) {
+      return failure(
+        documentError(
+          "invalid-input",
+          operation,
+          ["well-formed Unicode text"],
+          [cause instanceof Error ? cause.name : typeof cause],
+          "repair the document text before moving the caret",
+        ),
+      );
+    }
+  }
+
+  private graphemeBoundaryFailure(operation: string, offset: number): DocumentResult<number> {
+    return failure(
+      documentError(
+        "invalid-input",
+        operation,
+        ["a Unicode grapheme boundary"],
+        [String(offset)],
+        "place the caret before or after the complete grapheme",
+      ),
+    );
   }
 
   private requireRevision(revision: bigint, operation: string): DocumentResult<true> {
@@ -656,14 +780,6 @@ function isDelete(
     "delete-line-backward",
     "delete-line-forward",
   ].includes(command.kind);
-}
-
-function isHigh(value: number): boolean {
-  return value >= 0xd800 && value <= 0xdbff;
-}
-
-function isLow(value: number): boolean {
-  return value >= 0xdc00 && value <= 0xdfff;
 }
 
 function isWhitespace(value: number): boolean {
