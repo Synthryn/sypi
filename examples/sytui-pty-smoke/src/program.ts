@@ -7,6 +7,7 @@ import {
   type SytuiActionHandlers,
   type SytuiApp,
   type SytuiAppOptions,
+  type SytuiProcessSignal,
   type UIElement,
 } from "sytui";
 import { Button, createActionBinding, Stack, Text } from "sytui/ui";
@@ -32,7 +33,7 @@ interface SmokeSource extends AppSource<SmokeState> {
   recordResize(columns: number, rows: number): void;
 }
 
-type SmokeExitMode = "q" | "ctrl-c" | "eof" | "probe" | "split" | "suspend";
+type SmokeExitMode = "q" | "ctrl-c" | "eof" | "probe" | "split" | "suspend" | "job-control";
 
 /**
  * A deliberately small application used only by the external PTY harness.
@@ -114,6 +115,23 @@ function renderSmokeView(
 export async function runSmokeApp(mode: SmokeExitMode = readExitMode()): Promise<void> {
   const source = createSmokeSource();
   let app: SytuiApp<SmokeState> | undefined;
+  const keepAlive = mode === "job-control" ? setInterval(() => undefined, 1_000) : undefined;
+  const processLike = globalThis as typeof globalThis & {
+    readonly process?: Readonly<{
+      readonly on?: (signal: string, listener: () => void) => unknown;
+      readonly removeListener?: (signal: string, listener: () => void) => unknown;
+    }>;
+  };
+  const processBoundary = processLike.process;
+  if (processBoundary?.on === undefined || processBoundary.removeListener === undefined) {
+    throw new Error("PTY smoke process signal boundary is unavailable");
+  }
+  const processHooks = {
+    on: (signal: SytuiProcessSignal, listener: () => void): unknown =>
+      processBoundary.on(signal, listener),
+    removeListener: (signal: SytuiProcessSignal, listener: () => void): unknown =>
+      processBoundary.removeListener(signal, listener),
+  };
 
   const actions: SytuiActionHandlers = Object.freeze({
     "pty.ack": () => source.recordKeyboard("enter"),
@@ -136,6 +154,15 @@ export async function runSmokeApp(mode: SmokeExitMode = readExitMode()): Promise
           if (closeOperation !== undefined) void closeOperation.catch(() => undefined);
         }, 0);
       },
+      ...(mode === "job-control"
+        ? {
+            interrupts: {
+              jobControl: true,
+              jobControlStop: (): void => undefined,
+              process: processHooks,
+            },
+          }
+        : {}),
       ...(mode === "eof" ? { rawMode: false } : {}),
     },
     interactionOptions: {
@@ -153,6 +180,7 @@ export async function runSmokeApp(mode: SmokeExitMode = readExitMode()): Promise
   } satisfies SytuiAppOptions<SmokeState>;
   app = createApp(appOptions);
   const receipt = await app.run();
+  if (keepAlive !== undefined) clearInterval(keepAlive);
   const expectedOutcome = mode === "eof" ? "eof" : "closed";
   if (receipt.outcome !== expectedOutcome) {
     throw new Error(`PTY smoke expected ${expectedOutcome}, ended with ${receipt.outcome}`);
@@ -179,6 +207,7 @@ function readExitMode(): SmokeExitMode {
   if (argument === "--probe") return "probe";
   if (argument === "--split") return "split";
   if (argument === "--suspend") return "suspend";
+  if (argument === "--job-control") return "job-control";
   return "q";
 }
 

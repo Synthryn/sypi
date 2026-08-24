@@ -76,6 +76,10 @@ export interface SytuiProcessHooks {
 export interface SytuiInterruptOptions {
   /** Disable both raw Ctrl-C handling and process signal ownership. */
   readonly enabled?: boolean;
+  /** Reacquire terminal modes and repaint around POSIX job-control signals. */
+  readonly jobControl?: boolean;
+  /** Optional stop callback used by an embedding process boundary. */
+  readonly jobControlStop?: () => void;
   /** Leave process signal ownership with the caller for this high-level run. */
   readonly signalPolicy?: SytuiSignalPolicy;
   /** Inject process hooks for tests or an embedding runtime. */

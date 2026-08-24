@@ -272,6 +272,11 @@ export class TerminalApp {
     return tracked;
   }
 
+  /** Require a complete frame after a synchronous terminal suspend/resume. */
+  invalidateForTerminalRecovery(): void {
+    this.#frame = null;
+  }
+
   run(): Promise<TerminalAppRunReceipt> {
     if (this.#runOperation !== null) return this.#runOperation;
     const operation = this.runLoop();

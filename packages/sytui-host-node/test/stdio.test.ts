@@ -608,23 +608,28 @@ describe("SyTUI stdio terminal boundary", () => {
     const input = new FakeInput();
     const output = new FakeOutput();
     const signals = new FakeJobControlSource();
+    const lifecycle: string[] = [];
     const handle = createStdioTerminalHandle({
       input,
       output,
       modes: { mouse: true },
       jobControl: true,
+      jobControlResume: () => lifecycle.push("resume"),
       signalSource: signals,
+      jobControlStop: () => lifecycle.push("stop"),
     });
 
-    expect(handle.jobControlCapability).toBe("restore-only");
+    expect(handle.jobControlCapability).toBe("stop-and-restore");
     expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
     signals.emit("SIGTSTP");
     expect(handle.modes.snapshot.suspended).toBe(true);
     expect(input.isRaw).toBe(false);
+    expect(lifecycle).toEqual(["stop"]);
 
     signals.emit("SIGCONT");
     expect(handle.modes.snapshot.suspended).toBe(false);
     expect(input.isRaw).toBe(true);
+    expect(lifecycle).toEqual(["stop", "resume"]);
     expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
   });
 

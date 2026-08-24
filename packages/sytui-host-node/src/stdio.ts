@@ -84,7 +84,7 @@ export interface StdioSignalSource {
   removeListener(event: "SIGINT", listener: () => void): unknown;
 }
 
-interface StdioJobControlSignalSource {
+export interface StdioJobControlSignalSource {
   on(event: "SIGTSTP" | "SIGCONT", listener: () => void): unknown;
   removeListener(event: "SIGTSTP" | "SIGCONT", listener: () => void): unknown;
 }
@@ -111,6 +111,8 @@ export interface StdioTerminalOptions {
   readonly jobControl?: boolean;
   /** Optional owner callback that performs the actual process stop after restore. */
   readonly jobControlStop?: () => void;
+  /** Runs after physical modes are reacquired when the process resumes. */
+  readonly jobControlResume?: () => void;
   /**
    * Optional controlling-terminal resize source. The host owns the source and
    * must provide a SIGWINCH-compatible event; no process listener is installed
@@ -123,6 +125,8 @@ export interface StdioTerminalOptions {
    * is explicitly caller-managed.
    */
   readonly signalSource?: StdioSignalSource;
+  /** Explicit owner for job-control signal restoration and resume. */
+  readonly jobControlSource?: StdioJobControlSignalSource;
 }
 
 export type StdioJobControlCapability = "disabled" | "restore-only" | "stop-and-restore";
@@ -164,8 +168,10 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   readonly #outputIsTTY: boolean;
   readonly #rawMode: boolean;
   readonly #signalSource: StdioSignalSource | null;
+  readonly #jobControlSource: StdioJobControlSignalSource | null;
   readonly #jobControl: boolean;
   readonly #jobControlStop: (() => void) | null;
+  readonly #jobControlResume: (() => void) | null;
   readonly #resizeSource: StdioResizeSource | null;
   readonly #sink: WriterSink;
   readonly #queuedReads: QueuedRead[] = [];
@@ -256,6 +262,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
         this.#failAndClose(describeModeReport("stdio resume failed", report));
         return;
       }
+      this.#jobControlResume?.();
       this.#input.resume();
     } catch (cause: unknown) {
       this.#failAndClose(`stdio resume failed: ${describeCause(cause)}`);
@@ -289,8 +296,10 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
     this.#surfaceId = options.surfaceId ?? "stdio-terminal";
     this.#rawMode = interactive && providedBoolean(options.rawMode, true);
     this.#signalSource = options.signalSource ?? null;
+    this.#jobControlSource = options.jobControlSource ?? null;
     this.#jobControl = options.jobControl === true;
     this.#jobControlStop = options.jobControlStop ?? null;
+    this.#jobControlResume = options.jobControlResume ?? null;
     this.#resizeSource = options.resizeSource ?? null;
     this.#dimensions =
       parseTerminalDimensions(options.dimensions) ??
@@ -329,14 +338,12 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
       if (this.#signalSource !== null) {
         this.#signalSource.on("SIGINT", this.#onSignal);
         this.#signalAttached = true;
-        const jobControlSource = this.#jobControl
-          ? asJobControlSignalSource(this.#signalSource)
-          : null;
-        if (jobControlSource !== null) {
-          jobControlSource.on("SIGTSTP", this.#onSuspendSignal);
-          jobControlSource.on("SIGCONT", this.#onContinueSignal);
-          this.#jobControlAttached = true;
-        }
+      }
+      const jobControlSource = this.#resolveJobControlSource();
+      if (this.#jobControl && jobControlSource !== null) {
+        jobControlSource.on("SIGTSTP", this.#onSuspendSignal);
+        this.#jobControlAttached = true;
+        jobControlSource.on("SIGCONT", this.#onContinueSignal);
       }
       this.#output.on("error", this.#onOutputError);
       this.#output.on("close", this.#onOutputClose);
@@ -499,20 +506,24 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
 
   #detachSignal(failures: CleanupFailure[]): void {
     const signalSource = this.#signalSource;
-    if (!this.#signalAttached || signalSource === null) return;
-    try {
-      signalSource.removeListener("SIGINT", this.#onSignal);
-      const jobControlSource = this.#jobControlAttached
-        ? asJobControlSignalSource(signalSource)
-        : null;
-      if (jobControlSource !== null) {
+    const jobControlSource = this.#resolveJobControlSource();
+    if (!this.#signalAttached && !this.#jobControlAttached) return;
+    if (this.#signalAttached && signalSource !== null) {
+      try {
+        signalSource.removeListener("SIGINT", this.#onSignal);
+        this.#signalAttached = false;
+      } catch (cause: unknown) {
+        failures.push({ cause, stage: "detach" });
+      }
+    }
+    if (this.#jobControlAttached && jobControlSource !== null) {
+      try {
         jobControlSource.removeListener("SIGTSTP", this.#onSuspendSignal);
         jobControlSource.removeListener("SIGCONT", this.#onContinueSignal);
         this.#jobControlAttached = false;
+      } catch (cause: unknown) {
+        failures.push({ cause, stage: "detach" });
       }
-      this.#signalAttached = false;
-    } catch (cause: unknown) {
-      failures.push({ cause, stage: "detach" });
     }
   }
 
@@ -529,6 +540,12 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
     } catch (cause: unknown) {
       return cause;
     }
+  }
+
+  #resolveJobControlSource(): StdioJobControlSignalSource | null {
+    if (this.#jobControlSource !== null) return this.#jobControlSource;
+    if (this.#signalSource === null) return null;
+    return asJobControlSignalSource(this.#signalSource);
   }
 
   #restoreModes(): unknown {

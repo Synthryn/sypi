@@ -14,6 +14,8 @@ const BUILD_CONFIG = join(EXAMPLE_ROOT, "tsconfig.build.json");
 const LINT_CONFIG = join(EXAMPLE_ROOT, "tsconfig.oxlint.json");
 const PACKAGE_MANIFEST = join(EXAMPLE_ROOT, "package.json");
 const ANSI_CSI = new RegExp(`${String.fromCodePoint(0x1b)}\\[[0-?]*[ -/]*[@-~]`, "gu");
+const ALT_SCREEN_SETUP = "\u001b[?1049h";
+const ALT_SCREEN_TEARDOWN = "\u001b[?1049l";
 const TIMEOUT_MS = 8_000;
 const CORE_SPEC_REVISION = `${SYTUI_CORE_CONTRACT_ID}:${SYTUI_CORE_REVISION}`;
 const POSIX_PLATFORMS = new Set(["aix", "darwin", "freebsd", "linux", "openbsd", "sunos"]);
@@ -32,6 +34,7 @@ const SCENARIOS = Object.freeze([
     mode: "probe",
   }),
   Object.freeze({ name: "Ctrl-Z teardown", input: "\u001a", mode: "suspend" }),
+  Object.freeze({ name: "job-control suspend/resume", input: "\u0003", mode: "job-control" }),
 ]);
 
 const nodePty = await loadNodePty();
@@ -144,9 +147,12 @@ void test("declares local PTY capability observations without release claims", (
 for (const scenario of SCENARIOS) {
   void test(
     `public SyTUI facade survives ${scenario.name}, resize, first frame, and restoration`,
-    { skip: skipReason, timeout: TIMEOUT_MS + 2_000 },
+    {
+      skip: scenarioSkipReason(scenario),
+      timeout: TIMEOUT_MS + 2_000,
+    },
     async () => {
-      assertPtyResult(await runSelectedPrimitive(scenario));
+      assertPtyResult(scenario, await runSelectedPrimitive(scenario));
     },
   );
 }
@@ -157,7 +163,15 @@ function runSelectedPrimitive(scenario) {
   return runWithScript(scenario);
 }
 
-function assertPtyResult(result) {
+function scenarioSkipReason(scenario) {
+  if (skipReason !== undefined) return skipReason;
+  if (scenario.mode === "job-control" && primitive !== "node-pty") {
+    return "skipped: job-control PTY coverage requires node-pty";
+  }
+  return undefined;
+}
+
+function assertPtyResult(scenario, result) {
   const output = `${result.stdout}\n${result.stderr}`;
   assert.equal(result.error, undefined, errorMessage(result));
   assert.equal(result.status, 0, output);
@@ -167,7 +181,7 @@ function assertPtyResult(result) {
   assert.match(visible, /viewport 80x24/u);
   assert.match(visible, /resize 40x8/u);
   assert.ok((visible.match(/enter/gu)?.length ?? 0) >= 2, "input action did not reach the app");
-  assert.ok(output.indexOf("\u001b[?1049h") >= 0, "missing alternate-screen setup");
+  assert.ok(output.includes(ALT_SCREEN_SETUP), "missing alternate-screen setup");
   for (const sequence of ["\u001b[?25l", "\u001b[?1002h", "\u001b[?1006h", "\u001b[?2004h"]) {
     assert.ok(output.includes(sequence), `missing setup sequence ${JSON.stringify(sequence)}`);
   }
@@ -181,9 +195,15 @@ function assertPtyResult(result) {
     assert.ok(output.includes(sequence), `missing teardown sequence ${JSON.stringify(sequence)}`);
   }
   assert.ok(
-    output.indexOf("\u001b[?1049h") < output.lastIndexOf("\u001b[?1049l"),
+    output.indexOf(ALT_SCREEN_SETUP) < output.lastIndexOf(ALT_SCREEN_TEARDOWN),
     "alternate-screen teardown preceded setup",
   );
+  if (scenario.mode === "job-control") {
+    assert.ok(
+      countOccurrences(output, ALT_SCREEN_SETUP) >= 2,
+      "job-control resume did not reacquire alternate screen",
+    );
+  }
 }
 
 function errorMessage(result) {
@@ -234,8 +254,11 @@ function runWithNodePty(module, scenario) {
     );
     let output = "";
     let phase = "initial";
+    let resumeAltBaseline = 0;
+    let resumeSent = false;
+    let resumeTimer = null;
     const settle = once((result) => {
-      clearTimeout(timeout);
+      clearPtyTimers(resumeTimer === null ? [timeout] : [timeout, resumeTimer]);
       completePtyPromise(resolve, { ...result, stderr: "", stdout: output });
     });
     const timeout = setTimeout(() => {
@@ -251,16 +274,58 @@ function runWithNodePty(module, scenario) {
       } else if (phase === "resize" && visible.includes("viewport 40x8")) {
         phase = "enter";
         terminal.write("\r");
-        setTimeout(() => {
-          phase = "exit";
-          writeScenarioInput(terminal, scenario);
-        }, 25);
+        if (scenario.mode === "job-control") {
+          setTimeout(() => {
+            if (phase !== "enter") return;
+            resumeAltBaseline = countOccurrences(output, ALT_SCREEN_SETUP);
+            phase = "suspended";
+            sendSignalIfAlive(terminal.pid, "SIGTSTP");
+            resumeTimer = setTimeout(() => {
+              resumeTimer = null;
+              if (phase !== "suspended") return;
+              resumeSent = true;
+              sendSignalIfAlive(terminal.pid, "SIGCONT");
+            }, 200);
+          }, 25);
+        } else {
+          setTimeout(() => {
+            phase = "exit";
+            writeScenarioInput(terminal, scenario);
+          }, 25);
+        }
+      } else if (
+        scenario.mode === "job-control" &&
+        phase === "suspended" &&
+        resumeSent &&
+        countOccurrences(output, ALT_SCREEN_SETUP) > resumeAltBaseline
+      ) {
+        phase = "exit";
+        setTimeout(() => writeScenarioInput(terminal, scenario), 25);
       }
     });
     terminal.onExit(({ exitCode, signal }) => {
       setTimeout(() => settle({ signal, status: exitCode }), 5);
     });
   });
+}
+
+function sendSignalIfAlive(pid, signal) {
+  try {
+    process.kill(pid, signal);
+  } catch (cause) {
+    if (cause?.code !== "ESRCH") throw cause;
+  }
+}
+
+function countOccurrences(value, needle) {
+  let count = 0;
+  let offset = 0;
+  while (true) {
+    const index = value.indexOf(needle, offset);
+    if (index < 0) return count;
+    count += 1;
+    offset = index + needle.length;
+  }
 }
 
 function runWithExpect(scenario) {

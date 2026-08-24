@@ -196,6 +196,20 @@ export class TerminalAppFacade<State, Root> {
     return this.failWithCleanup(this.scheduleRender());
   }
 
+  /** Mark the next post-resume render as a complete terminal recovery frame. */
+  resumeFromJobControl(): void {
+    if (this.#disposed) return;
+    this.#app.invalidateForTerminalRecovery();
+    this.#pending = true;
+    if (this.#app.snapshot.state === "active") this.scheduleAutomatically();
+  }
+
+  /** Stop any pending source refresh before a synchronous job-control stop. */
+  suspendForJobControl(): void {
+    if (this.#disposed) return;
+    this.#app.invalidateForTerminalRecovery();
+  }
+
   /** Wait for a source-triggered render already queued by the facade. */
   async whenIdle(): Promise<void> {
     while (this.#scheduled !== null) await this.#scheduled;

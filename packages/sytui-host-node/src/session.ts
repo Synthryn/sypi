@@ -416,6 +416,29 @@ export class TerminalSession {
     });
   }
 
+  /**
+   * Transition to the suspended state without yielding to the event loop.
+   *
+   * Job-control signal handlers use this narrow path after the physical mode
+   * manager has restored the terminal. Keeping the session and writer state in
+   * lockstep prevents a repaint from submitting output between SIGTSTP and the
+   * process stop.
+   */
+  suspendSync(): ModeRestoreReport {
+    this.assertInteractive();
+    try {
+      this.#writer.suspend();
+      this.#state = "suspended";
+      this.invalidateBaseline();
+      const report = this.#modes.suspendSync();
+      if (report.errors.length > 0 && this.#state === "suspended") this.#state = "failed";
+      return report;
+    } catch (cause: unknown) {
+      this.#state = "failed";
+      throw toSessionError(cause, "suspend");
+    }
+  }
+
   async resume(): Promise<ModeRestoreReport> {
     if (this.#state !== "suspended") {
       throw new TerminalSessionError(
@@ -445,6 +468,36 @@ export class TerminalSession {
         throw toSessionError(cause, "resume");
       }
     });
+  }
+
+  /** Re-enable a suspended session without yielding to the event loop. */
+  resumeSync(): ModeRestoreReport {
+    if (this.#state !== "suspended") {
+      throw new TerminalSessionError(
+        "SYTUI_SESSION_INVALID_STATE",
+        "a suspended session",
+        this.#state,
+        "resume only after suspend or detach",
+      );
+    }
+    const lifecycleGeneration = this.#lifecycleGeneration;
+    try {
+      const report = this.#modes.resumeSync();
+      if (report.errors.length > 0) {
+        if (this.#state === "suspended") this.#state = "failed";
+        return report;
+      }
+      if (lifecycleGeneration !== this.#lifecycleGeneration || this.#state !== "suspended") {
+        return report;
+      }
+      this.#writer.resume();
+      this.#state = "active";
+      this.invalidateBaseline();
+      return report;
+    } catch (cause: unknown) {
+      if (this.#state === "suspended") this.#state = "failed";
+      throw toSessionError(cause, "resume");
+    }
   }
 
   async detach(): Promise<ModeRestoreReport> {

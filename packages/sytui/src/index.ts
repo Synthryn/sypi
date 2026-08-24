@@ -17,6 +17,7 @@ import {
   type InputInteractionHostOptions,
   type NodeHostReadReceipt,
   type InputInteractionArtifactSnapshot,
+  type StdioJobControlSignalSource,
   type StdioInputStream,
   type StdioOutputStream,
   type TerminalDimensions,
@@ -49,10 +50,13 @@ import {
   DEFAULT_RESOURCE_PROFILE,
   type SytuiApp,
   type SytuiAppOptions,
+  type SytuiAdvancedAppOptions,
   type SytuiAppSource,
   type SytuiAppSourceOptions,
   type SytuiInteractionOptions,
   type SytuiInteractionReceipt,
+  type SytuiInterruptOptions,
+  type SytuiProcessHooks,
   type SytuiRenderContext,
   type SytuiRenderOptions,
   type SytuiRenderRoot,
@@ -358,6 +362,13 @@ function activeStyleNodeIds(
 
 /** Create a source-backed app using SyTUI's canonical Node host and renderer. */
 export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp<State> {
+  return createSytuiAppInternal(options, false);
+}
+
+function createSytuiAppInternal<State>(
+  options: SytuiAppOptions<State>,
+  runOwnedJobControl: boolean,
+): SytuiApp<State> {
   try {
     const configuredKeymap = resolveConfiguredKeymap(options.keymap, options.keymapOptions);
     const {
@@ -372,6 +383,8 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
     } = options;
     const { environment, input, interrupts, onRead, output, rawMode, resourceProfile, surfaceId } =
       options.advanced ?? {};
+    const jobControlOptions = resolveJobControlOptions(interrupts, runOwnedJobControl);
+    const { enabled: jobControl, source: jobControlSource } = jobControlOptions;
     const explicitInputBindings = normalizeInputBindings(inputBinding, configuredInputBindings);
     const inputAttachmentManager = createInputAttachmentManager(explicitInputBindings);
     const source = createInputAwareSource(configuredSource, inputAttachmentManager);
@@ -425,51 +438,43 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
       () => currentInteraction?.snapshot.focusedNodeId ?? null,
     );
     const dimensions = initialViewport(options, render);
-    const publicInteraction = createFacadeInteractionHost(
-      {
-        ...existingInteractionOptions,
-        ...interactionOptions,
-        ...(configuredKeymap === null
-          ? {}
-          : {
-              compositeKeyRouterOptions: Object.freeze({
-                timeoutMs: configuredKeymap.timeoutMs,
-              }),
-            }),
-      },
+    const interactionParts = createPublicInteraction(
+      existingInteractionOptions,
+      interactionOptions,
       dimensions,
+      configuredKeymap,
     );
-    const interactionSurface = createSytuiInteractionSurface(publicInteraction);
+    const publicInteraction = interactionParts.interaction;
+    const interactionSurface = interactionParts.surface;
     currentInteraction = publicInteraction;
     let app: SytuiApp<State> | null = null;
+    let suspendForJobControl: (() => void) | null = null;
+    let resumeFromJobControl: (() => void) | null = null;
     const closeOnInterrupt = createInterruptCloser(() => app?.close());
-    const read =
-      interrupts?.enabled === false && onRead === undefined
-        ? undefined
-        : (receipt: NodeHostReadReceipt): void => {
-            if (interrupts?.enabled !== false && hasInterrupt(receipt.events)) {
-              closeOnInterrupt();
-            }
-            onRead?.(receipt);
-          };
-    const assembled = createNodeTerminalApp({
-      ...(environment === undefined ? {} : { environment }),
+    const read = createReadHandler(interrupts, onRead, closeOnInterrupt);
+    const assembled = assemblePublicNodeApp({
       dimensions,
-      ...(input === undefined ? {} : { input }),
-      ...(read === undefined ? {} : { onRead: read }),
-      ...(output === undefined ? {} : { output }),
-      ...(rawMode === undefined ? {} : { rawMode }),
-      ...(surfaceId === undefined ? {} : { surfaceId }),
+      environment,
+      input,
       interaction: publicInteraction,
+      jobControl,
+      jobControlResume: () => resumeFromJobControl?.(),
+      jobControlSource,
+      jobControlStop: jobControlOptions.stop,
+      jobControlSuspended: () => suspendForJobControl?.(),
+      onRead: read,
+      output,
+      rawMode,
       renderRoot,
       resourceProfile: normalizeTerminalResourceProfile(
         resourceProfile ?? DEFAULT_RESOURCE_PROFILE,
       ),
       source,
-      ...(requestedStyleEnvironment === undefined
-        ? {}
-        : { styleEnvironment: requestedStyleEnvironment }),
+      styleEnvironment: requestedStyleEnvironment,
+      surfaceId,
     });
+    suspendForJobControl = () => assembled.app.suspendForJobControl();
+    resumeFromJobControl = () => assembled.app.resumeFromJobControl();
     resolvedStyleEnvironment = assembled.app.styleEnvironment;
     app = exposeLifecycle(assembled.app, interactionSurface, configuredKeymap);
     return adaptPublicApp(app);
@@ -478,11 +483,89 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
   }
 }
 
+function createPublicInteraction(
+  existingInteractionOptions: ReturnType<typeof materializeInteractionOptions>,
+  interactionOptions: ReturnType<typeof createActionInteractionOptions>,
+  dimensions: TerminalDimensions,
+  configuredKeymap: PublicTypes.SytuiCompiledKeymap | null,
+): {
+  readonly interaction: ReturnType<typeof createFacadeInteractionHost>;
+  readonly surface: ReturnType<typeof createSytuiInteractionSurface>;
+} {
+  const interaction = createFacadeInteractionHost(
+    {
+      ...existingInteractionOptions,
+      ...interactionOptions,
+      ...(configuredKeymap === null
+        ? {}
+        : {
+            compositeKeyRouterOptions: Object.freeze({
+              timeoutMs: configuredKeymap.timeoutMs,
+            }),
+          }),
+    },
+    dimensions,
+  );
+  return Object.freeze({ interaction, surface: createSytuiInteractionSurface(interaction) });
+}
+
+interface PublicNodeAssemblyRequest<State> {
+  readonly dimensions: TerminalDimensions;
+  readonly environment: SytuiAdvancedAppOptions["environment"];
+  readonly input: StdioInputStream | undefined;
+  readonly interaction: ReturnType<typeof createFacadeInteractionHost>;
+  readonly jobControl: boolean;
+  readonly jobControlResume: () => void;
+  readonly jobControlSource: StdioJobControlSignalSource | undefined;
+  readonly jobControlStop: (() => void) | undefined;
+  readonly jobControlSuspended: () => void;
+  readonly onRead: ((receipt: NodeHostReadReceipt) => void) | undefined;
+  readonly output: StdioOutputStream | undefined;
+  readonly rawMode: boolean | undefined;
+  readonly renderRoot: SytuiRenderRoot;
+  readonly resourceProfile: ReturnType<typeof normalizeTerminalResourceProfile>;
+  readonly source: PublicTypes.AppSource<State>;
+  readonly styleEnvironment: PublicTypes.StyleEnvironment | undefined;
+  readonly surfaceId: string | undefined;
+}
+
+function assemblePublicNodeApp<State>(
+  request: PublicNodeAssemblyRequest<State>,
+): ReturnType<typeof createNodeTerminalApp> {
+  return createNodeTerminalApp({
+    ...(request.environment === undefined ? {} : { environment: request.environment }),
+    dimensions: request.dimensions,
+    ...(request.input === undefined ? {} : { input: request.input }),
+    ...(request.onRead === undefined ? {} : { onRead: request.onRead }),
+    ...(request.output === undefined ? {} : { output: request.output }),
+    ...(request.rawMode === undefined ? {} : { rawMode: request.rawMode }),
+    ...(request.surfaceId === undefined ? {} : { surfaceId: request.surfaceId }),
+    ...(request.jobControl ? { jobControl: request.jobControl } : {}),
+    ...(request.jobControlSource === undefined
+      ? {}
+      : { jobControlSource: request.jobControlSource }),
+    ...(request.jobControlStop === undefined ? {} : { jobControlStop: request.jobControlStop }),
+    ...(request.jobControl
+      ? {
+          jobControlResume: request.jobControlResume,
+          jobControlSuspended: request.jobControlSuspended,
+        }
+      : {}),
+    interaction: request.interaction,
+    renderRoot: request.renderRoot,
+    resourceProfile: request.resourceProfile,
+    source: request.source,
+    ...(request.styleEnvironment === undefined
+      ? {}
+      : { styleEnvironment: request.styleEnvironment }),
+  });
+}
+
 /** Run a source-backed app until the canonical host returns its receipt. */
 export async function runSytuiApp<State>(
   options: SytuiAppOptions<State>,
 ): Promise<SytuiRunReceipt> {
-  const app = createSytuiApp(options);
+  const app = createSytuiAppInternal(options, true);
   let removeSignals: (() => void) | null = null;
   let outcome:
     | Readonly<{ readonly kind: "fulfilled"; readonly value: SytuiRunReceipt }>
@@ -635,6 +718,89 @@ function mergeStyleEnvironments(
 ): PublicTypes.StyleEnvironment | undefined {
   if (appStyleEnvironment === undefined && renderStyleEnvironment === undefined) return undefined;
   return Object.freeze({ ...appStyleEnvironment, ...renderStyleEnvironment });
+}
+
+interface JobControlOptions {
+  readonly enabled: boolean;
+  readonly source?: StdioJobControlSignalSource;
+  readonly stop?: () => void;
+}
+
+function resolveJobControlOptions(
+  interrupts: SytuiInterruptOptions | undefined,
+  runOwnedJobControl: boolean,
+): JobControlOptions {
+  const enabled =
+    interrupts?.enabled !== false &&
+    (interrupts?.jobControl === true ||
+      (interrupts?.jobControl === undefined &&
+        runOwnedJobControl &&
+        interrupts?.signalPolicy !== "caller"));
+  if (!enabled) return Object.freeze({ enabled: false });
+  const source = createJobControlSignalSource(interrupts?.process, runOwnedJobControl);
+  const stop =
+    interrupts?.jobControlStop ??
+    (runOwnedJobControl && interrupts?.process === undefined ? defaultJobControlStop : undefined);
+  return Object.freeze({
+    enabled: true,
+    ...(source === undefined ? {} : { source }),
+    ...(stop === undefined ? {} : { stop }),
+  });
+}
+
+function createReadHandler(
+  interrupts: SytuiInterruptOptions | undefined,
+  onRead: ((receipt: NodeHostReadReceipt) => void) | undefined,
+  closeOnInterrupt: () => void,
+): ((receipt: NodeHostReadReceipt) => void) | undefined {
+  if (interrupts?.enabled === false && onRead === undefined) return undefined;
+  return (receipt: NodeHostReadReceipt): void => {
+    if (interrupts?.enabled !== false && hasInterrupt(receipt.events)) closeOnInterrupt();
+    onRead?.(receipt);
+  };
+}
+
+type JobControlSignal = "SIGCONT" | "SIGTSTP";
+type JobControlSignalMethod = (
+  this: object,
+  event: JobControlSignal,
+  listener: () => void,
+) => unknown;
+
+function createJobControlSignalSource(
+  processHooks: SytuiProcessHooks | undefined,
+  useDefaultProcess: boolean,
+): StdioJobControlSignalSource | undefined {
+  const source: unknown = processHooks ?? (useDefaultProcess ? process : undefined);
+  try {
+    if (typeof source !== "object" || source === null) return undefined;
+    const candidate = source as {
+      readonly on?: unknown;
+      readonly removeListener?: unknown;
+    };
+    const on = candidate.on;
+    const removeListener = candidate.removeListener;
+    if (!isJobControlSignalMethod(on) || !isJobControlSignalMethod(removeListener)) {
+      return undefined;
+    }
+    return Object.freeze({
+      on: (event: JobControlSignal, listener: () => void): unknown =>
+        on.call(source, event, listener),
+      removeListener: (event: JobControlSignal, listener: () => void): unknown =>
+        removeListener.call(source, event, listener),
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+function isJobControlSignalMethod(value: unknown): value is JobControlSignalMethod {
+  return typeof value === "function";
+}
+
+function defaultJobControlStop(): void {
+  if (process.platform === "win32") return;
+  process.kill(process.pid, "SIGSTOP");
 }
 
 function initialViewport<State>(

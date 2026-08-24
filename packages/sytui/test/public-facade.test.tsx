@@ -2357,7 +2357,7 @@ describe("sytui public facade", () => {
     const output = new TestOutput();
     const processHooks = new TestProcessHooks();
     const running = runSytuiApp(
-      appOptions(input, output, { interrupts: { process: processHooks } }),
+      appOptions(input, output, { interrupts: { jobControl: false, process: processHooks } }),
     );
 
     await waitForInput(input);
@@ -2397,7 +2397,7 @@ describe("sytui public facade", () => {
     const processHooks = new TestProcessHooks();
     processHooks.removeFailures.add("SIGINT");
     const running = runSytuiApp(
-      appOptions(input, output, { interrupts: { process: processHooks } }),
+      appOptions(input, output, { interrupts: { jobControl: false, process: processHooks } }),
     );
 
     await waitForInput(input);
@@ -2415,7 +2415,7 @@ describe("sytui public facade", () => {
     const processHooks = new TestProcessHooks();
     processHooks.throwBeforeDelete.add("SIGINT");
     const running = runSytuiApp(
-      appOptions(input, output, { interrupts: { process: processHooks } }),
+      appOptions(input, output, { interrupts: { jobControl: false, process: processHooks } }),
     );
 
     await waitForInput(input);

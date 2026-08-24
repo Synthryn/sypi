@@ -300,6 +300,28 @@ class FactoryOutput extends EventEmitter implements StdioOutputStream {
   }
 }
 
+class FactoryJobControlSource {
+  readonly #listeners = new Map<string, Set<() => void>>();
+
+  on(event: string, listener: () => void): void {
+    const listeners = this.#listeners.get(event) ?? new Set<() => void>();
+    listeners.add(listener);
+    this.#listeners.set(event, listeners);
+  }
+
+  removeListener(event: string, listener: () => void): void {
+    this.#listeners.get(event)?.delete(listener);
+  }
+
+  emit(event: string): void {
+    for (const listener of this.#listeners.get(event) ?? []) listener();
+  }
+
+  listenerCount(event: string): number {
+    return this.#listeners.get(event)?.size ?? 0;
+  }
+}
+
 function factoryOptions(input: StdioInputStream, output: StdioOutputStream) {
   return {
     input,
@@ -404,6 +426,46 @@ function transaction(runtime: NodeTerminalApp<string, string>): TerminalTransact
 }
 
 describe("terminal app factory", () => {
+  it("suspends the session before job-control stop and repaints after continue", async () => {
+    const input = new FactoryInput();
+    const output = new FactoryOutput();
+    const signals = new FactoryJobControlSource();
+    const lifecycle: string[] = [];
+    const runtime = createNodeTerminalApp({
+      ...factoryOptions(input, output),
+      environment: {
+        inputIsTTY: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+      jobControl: true,
+      jobControlResume: () => lifecycle.push("resume"),
+      jobControlStop: () => lifecycle.push("stop"),
+      jobControlSuspended: () => lifecycle.push("suspended"),
+      jobControlSource: signals,
+    });
+
+    await runtime.host.open();
+    expect(signals.listenerCount("SIGTSTP")).toBe(1);
+    expect(runtime.session.snapshot.state).toBe("active");
+
+    signals.emit("SIGTSTP");
+    expect(runtime.session.snapshot.state).toBe("suspended");
+    expect(runtime.stdio?.modes.snapshot.suspended).toBe(true);
+    expect(lifecycle).toEqual(["suspended", "stop"]);
+
+    signals.emit("SIGCONT");
+    expect(runtime.session.snapshot.state).toBe("active");
+    expect(runtime.stdio?.modes.snapshot.suspended).toBe(false);
+    expect(lifecycle).toEqual(["suspended", "stop", "resume"]);
+
+    await expect(runtime.host.close()).resolves.toMatchObject({ outcome: "closed" });
+    expect(signals.listenerCount("SIGTSTP")).toBe(0);
+    expect(signals.listenerCount("SIGCONT")).toBe(0);
+  });
+
   it("fills host-owned limits from a terminal-only resource profile", () => {
     const normalized = normalizeTerminalResourceProfile(terminalResourceProfile);
     const legacy = normalizeTerminalResourceProfile(resource());

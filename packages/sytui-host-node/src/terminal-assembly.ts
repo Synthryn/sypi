@@ -36,9 +36,11 @@ import { ProbeBroker } from "./probe.ts";
 import { SerializedWriter } from "./writer.ts";
 import {
   createStdioTerminal,
+  type StdioJobControlSignalSource,
   type StdioInputStream,
   type StdioOutputStream,
   type StdioResizeSource,
+  type StdioSignalSource,
   type StdioTerminal,
 } from "./stdio.ts";
 import { TerminalSession, type SessionParser } from "./session.ts";
@@ -121,6 +123,14 @@ export interface NodeTerminalAppFactoryOptions<State, Root> extends Omit<
   /** @deprecated use `advanced` for low-level assembly overrides. */
   readonly interaction?: InputInteractionHost;
   readonly interactionOptions?: InputInteractionHostOptions;
+  /** Restore and reacquire POSIX terminal modes around job-control signals. */
+  readonly jobControl?: boolean;
+  /** Called after the session enters its suspended state and before stopping. */
+  readonly jobControlSuspended?: () => void;
+  /** Optional owner callback that stops the process after mode restoration. */
+  readonly jobControlStop?: () => void;
+  /** Called after a suspended session is resumed and its modes are reacquired. */
+  readonly jobControlResume?: () => void;
   readonly onRead?: (receipt: NodeHostReadReceipt) => void;
   readonly output?: StdioOutputStream;
   /** @deprecated use `advanced` for low-level assembly overrides. */
@@ -133,6 +143,10 @@ export interface NodeTerminalAppFactoryOptions<State, Root> extends Omit<
   /** @deprecated use `advanced` for low-level assembly overrides. */
   readonly probes?: ProbeBroker;
   readonly rawMode?: boolean;
+  /** Explicit process signal boundary; no process listeners are implicit. */
+  readonly signalSource?: StdioSignalSource;
+  /** Explicit job-control signal boundary; no process listeners are implicit. */
+  readonly jobControlSource?: StdioJobControlSignalSource;
   /** @deprecated use `advanced` for low-level assembly overrides. */
   readonly route?: RouteEvidence;
   /** @deprecated use `advanced` for low-level assembly overrides. */
@@ -192,6 +206,8 @@ export function assembleNodeTerminalApp<State, Root>(
   );
   const rawMode = selection.rawMode && isEnabledOverride(options.rawMode);
   const resizeSource = resolveResizeSource(options, environment);
+  const jobControl = options.jobControl === true && selection.kind === "posix-tty";
+  let session: TerminalSession | null = null;
   const stdio = createStdioTerminal({
     dimensions,
     ...(options.input === undefined ? {} : { input: options.input }),
@@ -202,6 +218,30 @@ export function assembleNodeTerminalApp<State, Root>(
     rawMode,
     ...(resizeSource === undefined ? {} : { resizeSource }),
     surfaceId: options.surfaceId ?? "sytui-node-terminal",
+    ...(options.signalSource === undefined ? {} : { signalSource: options.signalSource }),
+    ...(options.jobControlSource === undefined
+      ? {}
+      : { jobControlSource: options.jobControlSource }),
+    ...(jobControl
+      ? {
+          jobControl: true,
+          jobControlResume: () => {
+            const current = requireJobControlSession(session);
+            const report = current.resumeSync();
+            const error = report.errors[0];
+            if (error !== undefined) throw error;
+            options.jobControlResume?.();
+          },
+          jobControlStop: () => {
+            const current = requireJobControlSession(session);
+            const report = current.suspendSync();
+            const error = report.errors[0];
+            if (error !== undefined) throw error;
+            options.jobControlSuspended?.();
+            options.jobControlStop?.();
+          },
+        }
+      : {}),
   });
   const adapter = selection.adapter ?? fallbackAdapter(selection);
   const routeConfiguration = requirePlatformRouteConfiguration(
@@ -215,7 +255,7 @@ export function assembleNodeTerminalApp<State, Root>(
   });
   const parser = new InputParser({ routeGeneration: route.routeGeneration });
   const writer = new SerializedWriter(stdio.sink);
-  const session = new TerminalSession({
+  session = new TerminalSession({
     initialModes: defaultInitialModes(selection, rawMode),
     modes: stdio.modes,
     parser,
@@ -425,6 +465,11 @@ function createInteraction(
     }
   }
   return interaction;
+}
+
+function requireJobControlSession(session: TerminalSession | null): TerminalSession {
+  if (session !== null) return session;
+  throw new Error("job-control signal arrived before the terminal session opened");
 }
 
 function terminalViewport(
