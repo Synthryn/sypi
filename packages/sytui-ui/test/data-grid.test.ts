@@ -79,7 +79,21 @@ describe("@sytui/ui DataGrid", () => {
       label: "jobs records",
       style: { layout: { direction: "column", overflow: "clip" } },
     });
-    expect(header.children[1]?.props).toMatchObject({ text: "name, state" });
+    expect(header.children).toHaveLength(2);
+    expect(header.children[0]?.props).toMatchObject({
+      text: "name",
+      semantics: { role: "columnheader", name: "name" },
+    });
+    expect(header.children[1]?.props).toMatchObject({
+      text: "state",
+      semantics: { role: "columnheader", name: "state" },
+    });
+    expect(header.props).toMatchObject({
+      semantics: {
+        role: "row",
+        relationships: ["jobs-grid:header:cell-0", "jobs-grid:header:cell-1"],
+      },
+    });
     expect(firstRow.props).toMatchObject({
       style: { layout: { direction: "column", overflow: "clip" } },
     });
@@ -111,6 +125,64 @@ describe("@sytui/ui DataGrid", () => {
     expect(childAt(element, 2).props).toMatchObject({
       style: { interaction: { focusable: true } },
     });
+  });
+
+  it("stacks dense records before values become unreadable at a wide boundary", () => {
+    const element = grid({
+      viewportColumns: 40,
+      columns: ["name", "state", "owner", "age", "action"].map((id) => ({
+        id,
+        label: id,
+      })),
+      rows: [
+        {
+          id: "release",
+          cells: ["sytui", "ready", "platform", "2m", "promote"],
+        },
+      ],
+    });
+    const row = childAt(element, 1);
+
+    expect(row.props).toMatchObject({
+      style: { layout: { direction: "column", height: { kind: "cells", value: 5 } } },
+    });
+    expect(row.children.map((child) => child.props.text)).toEqual([
+      "name: sytui",
+      "state: ready",
+      "owner: platform",
+      "age: 2m",
+      "action: promote",
+    ]);
+  });
+
+  it("reveals an active record when the caller opts into a bounded window", () => {
+    const rows = Array.from({ length: 3 }, (_, index) => ({
+      id: `row-${String(index)}`,
+      cells: [String(index), "ready"],
+    }));
+    const element = grid({
+      viewportColumns: 20,
+      columns: [
+        { id: "value", label: "value" },
+        { id: "state", label: "state" },
+      ],
+      rows,
+      activeId: "row-2",
+      maxVisibleItems: 8,
+    });
+    const rendered = requireRender(
+      renderElement(element, {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        viewport: { columns: 20, rows: 2 },
+      }),
+    );
+
+    expect(rendered.scene.nodes.find((node) => node.kind === "ScrollArea")?.props).toMatchObject({
+      offsetRow: 6,
+    });
+    expect(rendered.scene.nodes.some((node) => node.semantics?.name === "row row-2")).toBe(true);
   });
 
   it("filters rows by a bounded query while retaining row selection semantics", () => {
