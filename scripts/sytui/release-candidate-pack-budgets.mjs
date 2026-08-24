@@ -31,7 +31,7 @@ export const RELEASE_CANDIDATE_PACK_BUDGETS = Object.freeze({
     "consumer install command from process environment policy",
   ),
   "scripts/sytui/release-candidate-pack-publication.mjs": Object.freeze({
-    maxLines: 125,
+    maxLines: 190,
     maxComplexity: 60,
     nextSplit: "publication safety from crash recovery",
   }),
@@ -41,7 +41,7 @@ export const RELEASE_CANDIDATE_PACK_BUDGETS = Object.freeze({
     nextSplit: "publication facade from focused safety modules",
   }),
   "scripts/sytui/release-candidate-pack-publication-ownership.mjs": Object.freeze({
-    maxLines: 260,
+    maxLines: 300,
     maxComplexity: 80,
     nextSplit: "path admission from marker ownership validation",
   }),
@@ -57,7 +57,7 @@ export const RELEASE_CANDIDATE_PACK_BUDGETS = Object.freeze({
     maxComplexity: 100,
     nextSplit: "lock acquisition from crash recovery",
   }),
-  "scripts/sytui/release-candidate-pack-publication-transaction.mjs": budget(100, 30, "txn"),
+  "scripts/sytui/release-candidate-pack-publication-transaction.mjs": budget(140, 30, "txn"),
   "scripts/sytui/release-candidate-pack-receipt.mjs": Object.freeze({
     maxLines: 136,
     maxComplexity: 44,

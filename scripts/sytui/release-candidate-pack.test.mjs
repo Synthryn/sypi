@@ -557,6 +557,78 @@ test("retains an output replacement when its identity changes before backup move
   }
 });
 
+test("refuses a caller output created after the initial absence check", () => {
+  const root = mkdtempSync(join(tmpdir(), "sytui-release-publication-install-race-"));
+  const output = join(root, "candidate");
+  let staged = false;
+  try {
+    const fixture = publicationFixture(root);
+    let failure;
+    try {
+      publishReleaseCandidate(output, fixture.artifact, fixture.receipt, fixture.tarballs, {
+        mkdtemp(path) {
+          const temporary = mkdtempSync(path);
+          if (!staged) {
+            staged = true;
+            mkdirSync(output);
+            writeFileSync(join(output, "caller-data.txt"), "caller data\n");
+          }
+          return temporary;
+        },
+      });
+    } catch (error) {
+      failure = error;
+    }
+    assert.ok(failure instanceof Error);
+    assertCauseMessage(failure, /output appeared before installation/u);
+    assert.equal(readFileSync(join(output, "caller-data.txt"), "utf8"), "caller data\n");
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("retains a caller replacement after post-install identity drift", () => {
+  const root = mkdtempSync(join(tmpdir(), "sytui-release-publication-post-install-race-"));
+  const output = join(root, "candidate");
+  const parked = join(root, "parked-candidate");
+  let swapped = false;
+  try {
+    const first = publicationFixture(root);
+    publishReleaseCandidate(output, first.artifact, first.receipt, first.tarballs);
+    const replacement = publicationFixture(root);
+    const realRename = renameSync;
+    let failure;
+    try {
+      publishReleaseCandidate(
+        output,
+        replacement.artifact,
+        replacement.receipt,
+        replacement.tarballs,
+        {
+          rename(source, target) {
+            realRename(source, target);
+            if (!swapped && target === output && source !== output) {
+              swapped = true;
+              realRename(output, parked);
+              mkdirSync(output);
+              writeFileSync(join(output, "caller-data.txt"), "caller data\n");
+            }
+          },
+        },
+      );
+    } catch (error) {
+      failure = error;
+    }
+    assert.ok(failure instanceof Error);
+    assertCauseMessage(failure, /rollback refused to replace changed candidate output/u);
+    assert.equal(readFileSync(join(output, "caller-data.txt"), "utf8"), "caller data\n");
+    assert.ok(readdirSync(root).some((name) => name.includes("sytui-release-candidate-backup-")));
+    assert.ok(existsSync(parked));
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
 test("keeps a replaced lock owner intact when the original owner releases", () => {
   const root = mkdtempSync(join(tmpdir(), "sytui-release-lock-replaced-"));
   const output = join(root, "candidate");

@@ -6,6 +6,7 @@ import {
   RELEASE_CANDIDATE_PUBLICATION_SCHEMA_VERSION,
 } from "./release-candidate-pack-publication-ownership.mjs";
 import { JOURNAL_KIND } from "./release-candidate-pack-publication-journal-write.mjs";
+import { syncDirectory } from "./release-candidate-pack-publication-durability.mjs";
 export { writeJournal } from "./release-candidate-pack-publication-journal-write.mjs";
 
 export function journalPath(parent, name) {
@@ -76,8 +77,10 @@ export function removeJournal(path, parentGuard) {
   try {
     parentGuard?.assertCurrent();
     assertSafePublicationPath(path);
-    if (parentGuard === undefined) unlinkSync(path);
-    else parentGuard.removePath(path);
+    if (parentGuard === undefined) {
+      unlinkSync(path);
+      syncDirectory(dirname(path));
+    } else parentGuard.removePath(path);
     parentGuard?.assertCurrent();
   } catch (error) {
     if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error;

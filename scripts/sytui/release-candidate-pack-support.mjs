@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
+import { syncDirectory, syncFile } from "./release-candidate-pack-publication-durability.mjs";
 
 export const RELEASE_CANDIDATE_SCHEMA_VERSION = 1;
 export const RELEASE_CANDIDATE_RECEIPT_SCHEMA_VERSION = 1;
@@ -144,25 +145,28 @@ export function buildArtifactManifest({ metadata, specManifest, packageNames, pa
 }
 
 export function writeArtifact(directory, artifact, tarballs) {
-  mkdirSync(join(directory, "tarballs"), { recursive: true });
-  writeFileSync(
-    join(directory, "release-candidate.json"),
-    `${JSON.stringify(artifact, null, 2)}\n`,
-  );
+  const tarballsDirectory = join(directory, "tarballs");
+  mkdirSync(tarballsDirectory, { recursive: true });
+  const artifactPath = join(directory, "release-candidate.json");
+  writeFileSync(artifactPath, `${JSON.stringify(artifact, null, 2)}\n`);
+  syncFile(artifactPath);
   for (const record of artifact.packages) {
     const tarball = tarballs.get(record.name);
     if (tarball === undefined) throw new Error(`missing tarball for ${record.name}`);
-    copyFileSync(tarball.path, join(directory, "tarballs", record.tarball.filename));
+    const destination = join(tarballsDirectory, record.tarball.filename);
+    copyFileSync(tarball.path, destination);
+    syncFile(destination);
   }
+  syncDirectory(tarballsDirectory);
+  syncDirectory(directory);
 }
 
 export function writeReleaseCandidateReceipt(directory, receipt) {
   mkdirSync(directory, { recursive: true });
-  writeFileSync(
-    join(directory, "release-candidate-receipt.json"),
-    `${JSON.stringify(receipt, null, 2)}\n`,
-    { mode: 0o600 },
-  );
+  const receiptPath = join(directory, "release-candidate-receipt.json");
+  writeFileSync(receiptPath, `${JSON.stringify(receipt, null, 2)}\n`, { mode: 0o600 });
+  syncFile(receiptPath);
+  syncDirectory(directory);
 }
 
 export { publishReleaseCandidate } from "./release-candidate-pack-publication.mjs";

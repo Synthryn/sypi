@@ -11,18 +11,31 @@ import {
   writeSync,
 } from "node:fs";
 import { randomBytes } from "node:crypto";
+import { dirname } from "node:path";
 
 import {
   assertSafePublicationPath,
   cleanupPath,
   destinationExists,
-  readOwnedOutput,
+  ownedOutputIdentity,
   statIdentity,
 } from "./release-candidate-pack-publication-ownership.mjs";
 import { removeJournal } from "./release-candidate-pack-publication-journal.mjs";
+import { syncDirectory } from "./release-candidate-pack-publication-durability.mjs";
 
 const LOCK_KIND = "sytui-release-candidate-lock";
 const LOCK_SCHEMA_VERSION = 1;
+
+function movePath(source, target, io, parentGuard) {
+  parentGuard?.assertCurrent();
+  if (parentGuard !== undefined && io.rename === renameSync) parentGuard.renamePath(source, target);
+  else {
+    io.rename(source, target);
+    if (parentGuard === undefined) syncDirectory(dirname(target));
+    else parentGuard.sync();
+  }
+  parentGuard?.assertCurrent();
+}
 
 function lockOwnerToken() {
   return randomBytes(32).toString("hex");
@@ -79,6 +92,8 @@ function unlinkOwnedLock(path, expected, parentGuard) {
     const current = lockSnapshot(path, expected.payload.output, parentGuard);
     if (!sameLock(current, expected)) return false;
     unlinkSync(path);
+    if (parentGuard === undefined) syncDirectory(dirname(path));
+    else parentGuard.sync();
     parentGuard?.assertCurrent();
     return true;
   } catch (error) {
@@ -99,6 +114,8 @@ function unlinkByIdentity(path, expectedStats, parentGuard) {
     if (current.isSymbolicLink() || statIdentity(current) !== statIdentity(expectedStats))
       return false;
     unlinkSync(path);
+    if (parentGuard === undefined) syncDirectory(dirname(path));
+    else parentGuard.sync();
     parentGuard?.assertCurrent();
     return true;
   } catch (error) {
@@ -124,6 +141,8 @@ function restoreQuarantinedLock(quarantine, path, parentGuard) {
     parentGuard?.assertCurrent();
     linkSync(quarantine, path);
     unlinkSync(quarantine);
+    if (parentGuard === undefined) syncDirectory(dirname(path));
+    else parentGuard.sync();
     parentGuard?.assertCurrent();
     return true;
   } catch {
@@ -158,6 +177,8 @@ function openOwnedLock(path, output, token, parentGuard) {
     if (pathStats.isSymbolicLink() || statIdentity(pathStats) !== statIdentity(stats)) {
       throw new Error("release candidate publication lock changed while it was being created");
     }
+    if (parentGuard === undefined) syncDirectory(dirname(path));
+    else parentGuard.sync();
     return Object.freeze({ descriptor, stats });
   } catch (error) {
     stats ??= fstatSync(descriptor);
@@ -181,6 +202,8 @@ function releaseOwnedLock(path, output, descriptor, token, parentGuard) {
     const quarantine = quarantinePath(path, token, "release");
     parentGuard?.assertCurrent();
     renameSync(path, quarantine);
+    if (parentGuard === undefined) syncDirectory(dirname(path));
+    else parentGuard.sync();
     parentGuard?.assertCurrent();
     try {
       const moved = lockSnapshot(quarantine, output, parentGuard);
@@ -260,13 +283,15 @@ export function recoverPublication(journalFile, journal, output, io, parentGuard
     } catch (error) {
       if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error;
     }
-    if (backupExists) readOwnedOutput(backup, output, parentGuard);
+    let backupIdentity;
+    if (backupExists) backupIdentity = ownedOutputIdentity(backup, output, parentGuard);
     if (!outputExists && backupExists) {
-      parentGuard?.assertCurrent();
-      io.rename(backup, output);
-      parentGuard?.assertCurrent();
+      movePath(backup, output, io, parentGuard);
+      if (ownedOutputIdentity(output, output, parentGuard) !== backupIdentity) {
+        throw new Error("candidate rollback changed while being recovered");
+      }
     } else if (outputExists && backupExists) {
-      const cleanupError = cleanupPath(backup, io, parentGuard);
+      const cleanupError = cleanupPath(backup, io, parentGuard, backupIdentity);
       if (cleanupError !== null)
         throw new Error("candidate stale rollback retained", { cause: cleanupError });
     }

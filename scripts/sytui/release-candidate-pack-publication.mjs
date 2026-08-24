@@ -7,6 +7,8 @@ import {
   createPublicationParentGuard,
   journalPath,
   lockPath,
+  ownedOutputIdentity,
+  pathIdentity,
   removeJournal,
 } from "./release-candidate-pack-publication-safety.mjs";
 import { runPublicationTransaction } from "./release-candidate-pack-publication-transaction.mjs";
@@ -17,6 +19,16 @@ const DEFAULT_IO = Object.freeze({
   rename: renameSync,
 });
 const withCause = (message, cause) => new Error(message, { cause });
+
+function movePath(source, target, io, parentGuard) {
+  parentGuard.assertCurrent();
+  if (io.rename === renameSync) parentGuard.renamePath(source, target);
+  else {
+    io.rename(source, target);
+    parentGuard.sync();
+  }
+  parentGuard.assertCurrent();
+}
 
 export function publishReleaseCandidate(directory, artifact, receipt, tarballs, ioOverrides = {}) {
   const initial = assertArtifactOutput(directory);
@@ -43,6 +55,8 @@ export function publishReleaseCandidate(directory, artifact, receipt, tarballs, 
   let backupMoveAttempted = false;
   let backupOwned = false;
   let installed = false;
+  let backupIdentity;
+  let candidateIdentity;
   let failure = null;
   const transaction = runPublicationTransaction({
     artifact,
@@ -59,30 +73,76 @@ export function publishReleaseCandidate(directory, artifact, receipt, tarballs, 
   backup = transaction.backup;
   backupMoveAttempted = transaction.backupMoveAttempted;
   backupOwned = transaction.backupOwned;
+  backupIdentity = transaction.backupIdentity;
+  candidateIdentity = transaction.candidateIdentity;
   installed = transaction.installed;
   failure = transaction.failure;
+  if (failure === null) {
+    try {
+      if (
+        candidateIdentity === undefined ||
+        ownedOutputIdentity(output, output, parentGuard) !== candidateIdentity
+      ) {
+        throw new Error("candidate output changed after installation");
+      }
+    } catch (error) {
+      failure = error;
+    }
+  }
   if (failure === null && backupOwned) {
-    const cleanupError = cleanupPath(backup, io, parentGuard);
+    const cleanupError = cleanupPath(backup, io, parentGuard, backupIdentity);
     if (cleanupError !== null) {
       failure = withCause(`candidate stale rollback retained at ${backup}`, cleanupError);
     } else backupOwned = false;
   }
   if (failure !== null && backupOwned) {
-    let rollbackError = installed ? cleanupPath(output, io, parentGuard) : null;
-    if (rollbackError === null) {
-      installed = false;
-      try {
-        parentGuard.assertCurrent();
-        io.rename(backup, output);
-        parentGuard.assertCurrent();
-        backupMoveAttempted = false;
-        backupOwned = false;
-      } catch (cause) {
-        rollbackError = cause;
+    let rollbackError = null;
+    try {
+      if (installed) {
+        const currentIdentity = pathIdentity(output, parentGuard);
+        if (currentIdentity !== candidateIdentity) {
+          rollbackError = new Error("rollback refused to replace changed candidate output");
+        } else {
+          rollbackError = cleanupPath(output, io, parentGuard, candidateIdentity);
+          if (rollbackError === null) installed = false;
+        }
       }
+      if (rollbackError === null && !installed) {
+        const currentIdentity = pathIdentity(output, parentGuard);
+        if (currentIdentity !== null) {
+          rollbackError = new Error("rollback refused to replace changed candidate output");
+        }
+      }
+      if (rollbackError === null) {
+        installed = false;
+        try {
+          movePath(backup, output, io, parentGuard);
+          if (ownedOutputIdentity(output, output, parentGuard) !== backupIdentity) {
+            throw new Error("rollback output changed while being restored");
+          }
+          backupMoveAttempted = false;
+          backupOwned = false;
+        } catch (cause) {
+          rollbackError = cause;
+        }
+      }
+    } catch (cause) {
+      rollbackError = cause;
     }
     if (rollbackError !== null) {
       failure = withCause(`rollback failed; previous output retained at ${backup}`, rollbackError);
+    }
+  }
+  if (failure === null) {
+    try {
+      if (
+        candidateIdentity === undefined ||
+        ownedOutputIdentity(output, output, parentGuard) !== candidateIdentity
+      ) {
+        throw new Error("candidate output changed before publication completed");
+      }
+    } catch (error) {
+      failure = error;
     }
   }
   const backupCleanupError =

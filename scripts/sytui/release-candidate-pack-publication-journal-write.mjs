@@ -4,6 +4,7 @@ import {
   cleanupPath,
   RELEASE_CANDIDATE_PUBLICATION_SCHEMA_VERSION,
 } from "./release-candidate-pack-publication-ownership.mjs";
+import { syncDirectory, syncFile } from "./release-candidate-pack-publication-durability.mjs";
 
 const parentChangedPrefix = "release candidate publication parent changed:";
 export const JOURNAL_KIND = "sytui-release-candidate-publication";
@@ -11,11 +12,13 @@ export const JOURNAL_KIND = "sytui-release-candidate-publication";
 export function writeJournal(path, state, parentGuard) {
   parentGuard?.assertCurrent();
   const staging = mkdtempSync(join(dirname(path), `.${basename(path)}-`));
+  parentGuard?.sync();
   let failure = null;
   try {
     parentGuard?.assertCurrent();
+    const stagedPath = join(staging, basename(path));
     writeFileSync(
-      join(staging, basename(path)),
+      stagedPath,
       `${JSON.stringify({
         ...state,
         kind: JOURNAL_KIND,
@@ -23,8 +26,14 @@ export function writeJournal(path, state, parentGuard) {
       })}\n`,
       { mode: 0o600 },
     );
+    syncFile(stagedPath);
+    syncDirectory(staging);
     parentGuard?.assertCurrent();
-    renameSync(join(staging, basename(path)), path);
+    const source = stagedPath;
+    const destination = path;
+    renameSync(source, destination);
+    if (parentGuard === undefined) syncDirectory(dirname(path));
+    else parentGuard.sync();
     parentGuard?.assertCurrent();
   } catch (error) {
     failure = error;

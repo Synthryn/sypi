@@ -1,4 +1,4 @@
-import { closeSync, fstatSync, openSync } from "node:fs";
+import { closeSync, fstatSync, fsyncSync, openSync } from "node:fs";
 
 import {
   assertSafePublicationPath,
@@ -37,7 +37,15 @@ export function createPublicationParentGuard(parent, canonicalParent, identity) 
     closed = true;
     if (descriptor !== null) closeSync(descriptor);
   };
+  const sync = () => {
+    assertCurrent();
+    if (descriptor === null) {
+      throw parentChanged("directory durability is unavailable");
+    }
+    fsyncSync(descriptor);
+    assertCurrent();
+  };
   const binding = createPublicationParentBinding(parent, descriptor, assertCurrent);
   assertCurrent();
-  return Object.freeze({ assertCurrent, close, ...binding });
+  return Object.freeze({ assertCurrent, close, sync, ...binding });
 }

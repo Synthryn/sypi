@@ -1,6 +1,8 @@
 import { lstatSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
+import { syncDirectory, syncFile } from "./release-candidate-pack-publication-durability.mjs";
+
 export const RELEASE_CANDIDATE_OUTPUT_MARKER = ".sytui-release-candidate-owner.json";
 export const RELEASE_CANDIDATE_PUBLICATION_SCHEMA_VERSION = 1;
 
@@ -28,6 +30,22 @@ function pathAncestors(path) {
 
 export function statIdentity(stats) {
   return `${String(stats.dev)}:${String(stats.ino)}`;
+}
+
+export function pathIdentity(path, parentGuard) {
+  parentGuard?.assertCurrent();
+  assertSafePublicationPath(path);
+  try {
+    const stats = lstatSync(path);
+    if (stats.isSymbolicLink()) {
+      throw new Error(`release candidate publication path is a symbolic link: ${path}`);
+    }
+    parentGuard?.assertCurrent();
+    return statIdentity(stats);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
+    throw error;
+  }
 }
 
 function assertExistingDirectoryComponents(path, allowSystemRootSymlink = false) {
@@ -202,6 +220,21 @@ export function readOwnedOutput(directory, expectedOutput, parentGuard) {
   return true;
 }
 
+export function ownedOutputIdentity(directory, expectedOutput, parentGuard) {
+  parentGuard?.assertCurrent();
+  const stats = lstatSync(directory);
+  if (stats.isSymbolicLink() || !stats.isDirectory()) {
+    throw new Error(`candidate output is not a regular directory: ${directory}`);
+  }
+  readOwnedOutput(directory, expectedOutput, parentGuard);
+  parentGuard?.assertCurrent();
+  const current = lstatSync(directory);
+  if (statIdentity(current) !== statIdentity(stats)) {
+    throw new Error(`candidate output changed while being inspected: ${directory}`);
+  }
+  return statIdentity(stats);
+}
+
 export function destinationExists(directory, parentGuard) {
   try {
     parentGuard?.assertCurrent();
@@ -210,7 +243,7 @@ export function destinationExists(directory, parentGuard) {
     if (stats.isSymbolicLink() || !stats.isDirectory()) {
       throw new Error(`candidate output is not a regular directory: ${directory}`);
     }
-    readOwnedOutput(directory, directory, parentGuard);
+    ownedOutputIdentity(directory, directory, parentGuard);
     return true;
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return false;
@@ -218,16 +251,22 @@ export function destinationExists(directory, parentGuard) {
   }
 }
 
-export function cleanupPath(path, io, parentGuard) {
+export function cleanupPath(path, io, parentGuard, expectedIdentity) {
   try {
     parentGuard?.assertCurrent();
     assertSafePublicationPath(path);
+    if (expectedIdentity !== undefined) {
+      const actual = pathIdentity(path, parentGuard);
+      if (actual !== expectedIdentity) {
+        throw new Error(`release candidate cleanup target changed: ${path}`);
+      }
+    }
     const boundPath = parentGuard?.bindPath(path) ?? path;
     if (parentGuard === undefined || io.remove !== rmSync) {
       io.remove(boundPath, { force: true, recursive: true });
       parentGuard?.assertCurrent();
     }
-    parentGuard?.removePath(path);
+    parentGuard?.removePath(path, expectedIdentity);
     return null;
   } catch (error) {
     return error;
@@ -239,5 +278,7 @@ export function writeOwnershipMarker(directory, output, parentGuard) {
   writeFileSync(markerPath(directory), `${JSON.stringify(markerPayload(output))}\n`, {
     mode: 0o600,
   });
+  syncFile(markerPath(directory));
+  syncDirectory(directory);
   parentGuard?.assertCurrent();
 }
