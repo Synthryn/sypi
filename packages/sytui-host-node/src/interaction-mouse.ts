@@ -25,6 +25,7 @@ import {
   invokeCommandSync,
   invokeInputAsync,
   invokeInputSync,
+  rejectInteractionOnAbort,
   type InputInteractionLifecycle,
 } from "./interaction-handlers.ts";
 import {
@@ -47,12 +48,23 @@ const POINTER_ID = 0;
 interface PendingHoverMotion {
   readonly event: InputMouseEvent;
   readonly handler: InputAsyncMouseHandler;
+  readonly lifecycle: InputInteractionLifecycle | undefined;
 }
 
 interface HoverMotionQueue {
   failure: InteractionError | null;
   pending: PendingHoverMotion | null;
   running: boolean;
+  aborted: boolean;
+  currentRelease: (() => void) | undefined;
+  removeAbortListener: (() => void) | undefined;
+}
+
+const HOVER_ABORTED = Symbol("sytui-hover-aborted");
+
+interface HoverFallbackOperation {
+  readonly value: typeof HOVER_ABORTED | InputMouseHandlerResult | Promise<InputMouseHandlerResult>;
+  readonly release: () => void;
 }
 
 /**
@@ -221,32 +233,48 @@ function dispatchHoverFallbackAsync<Receipt>(
   if (options.onMouseAsync === undefined) {
     return invokeInputSync("mouse", options.onMouse, event);
   }
+  if (options.lifecycle?.signal.aborted === true) return success(false);
   const queue =
     hoverMotionQueues.get(options.pointer) ??
-    ({ failure: null, pending: null, running: false } satisfies HoverMotionQueue);
+    createHoverMotionQueue(options.pointer, options.lifecycle);
   hoverMotionQueues.set(options.pointer, queue);
   if (queue.failure !== null) {
     const error = queue.failure;
     queue.failure = null;
+    retireHoverMotionQueue(options.pointer, queue);
     return failure(error);
   }
+  if (queue.aborted) return success(false);
   if (queue.running) {
-    queue.pending = Object.freeze({ event, handler: options.onMouseAsync });
+    queue.pending = Object.freeze({
+      event,
+      handler: options.onMouseAsync,
+      lifecycle: options.lifecycle,
+    });
     return success(false);
   }
   queue.running = true;
-  const operation = startHoverFallback(options.onMouseAsync, event);
+  const operation = startHoverFallback(options.onMouseAsync, event, options.lifecycle);
   if (!operation.ok) {
     queue.running = false;
     queue.failure = operation.error;
+    retireHoverMotionQueue(options.pointer, queue);
     return failure(operation.error);
   }
-  if (!isPromiseLike(operation.value)) {
+  const fallback = operation.value;
+  if (fallback.value === HOVER_ABORTED) {
     queue.running = false;
-    hoverMotionQueues.delete(options.pointer);
-    return success(operation.value !== false);
+    retireHoverMotionQueue(options.pointer, queue);
+    return success(false);
   }
-  void operation.value.then(normalizeHoverResult).then(
+  if (!isPromiseLike(fallback.value)) {
+    fallback.release();
+    queue.running = false;
+    retireHoverMotionQueue(options.pointer, queue);
+    return success(fallback.value !== false);
+  }
+  queue.currentRelease = fallback.release;
+  void fallback.value.then(normalizeHoverResult).then(
     (result) => settleHoverFallback(options.pointer, queue, result),
     (cause: unknown) =>
       settleHoverFallback(options.pointer, queue, failure(handlerError("mouse", cause))),
@@ -257,11 +285,39 @@ function dispatchHoverFallbackAsync<Receipt>(
 function startHoverFallback(
   handler: InputAsyncMouseHandler,
   event: InputMouseEvent,
-): InteractionResult<Promise<InputMouseHandlerResult> | InputMouseHandlerResult> {
+  lifecycle: InputInteractionLifecycle | undefined,
+): InteractionResult<HoverFallbackOperation> {
+  if (lifecycle?.signal.aborted === true) {
+    return success({ value: HOVER_ABORTED, release: () => undefined });
+  }
+  let release: (() => void) | undefined;
   try {
-    const result = handler(event);
-    return success(result);
+    release = lifecycle?.beginCallback();
   } catch (cause: unknown) {
+    return failure(handlerError("mouse", cause));
+  }
+  let released = false;
+  const releaseOnce = (): void => {
+    if (released) return;
+    released = true;
+    release?.();
+  };
+  try {
+    const result = handler(
+      event,
+      lifecycle === undefined ? undefined : { signal: lifecycle.signal },
+    );
+    if (!isPromiseLike(result)) {
+      releaseOnce();
+      return success({ value: result, release: () => undefined });
+    }
+    const promise =
+      lifecycle === undefined
+        ? Promise.resolve(result)
+        : rejectInteractionOnAbort(Promise.resolve(result), lifecycle.signal, () => HOVER_ABORTED);
+    return success({ value: promise.finally(releaseOnce), release: releaseOnce });
+  } catch (cause: unknown) {
+    releaseOnce();
     return failure(handlerError("mouse", cause));
   }
 }
@@ -271,28 +327,84 @@ function settleHoverFallback(
   queue: HoverMotionQueue,
   result: InteractionResult<InputMouseHandlerResult>,
 ): void {
+  queue.currentRelease = undefined;
+  if (queue.aborted) {
+    queue.pending = null;
+    queue.running = false;
+    retireHoverMotionQueue(pointer, queue);
+    return;
+  }
   if (!result.ok) queue.failure = result.error;
   const pending = queue.pending;
   queue.pending = null;
   if (pending === null) {
     queue.running = false;
-    if (queue.failure === null) hoverMotionQueues.delete(pointer);
+    if (queue.failure === null) retireHoverMotionQueue(pointer, queue);
     return;
   }
-  const operation = startHoverFallback(pending.handler, pending.event);
+  if (pending.lifecycle?.signal.aborted === true) {
+    queue.running = false;
+    retireHoverMotionQueue(pointer, queue);
+    return;
+  }
+  const operation = startHoverFallback(pending.handler, pending.event, pending.lifecycle);
   if (!operation.ok) {
     queue.failure = operation.error;
     queue.running = false;
+    retireHoverMotionQueue(pointer, queue);
     return;
   }
-  if (!isPromiseLike(operation.value)) {
-    settleHoverFallback(pointer, queue, success(operation.value));
+  const fallback = operation.value;
+  if (fallback.value === HOVER_ABORTED) {
+    queue.running = false;
+    retireHoverMotionQueue(pointer, queue);
     return;
   }
-  void operation.value.then(normalizeHoverResult).then(
+  if (!isPromiseLike(fallback.value)) {
+    fallback.release();
+    settleHoverFallback(pointer, queue, success(fallback.value));
+    return;
+  }
+  queue.currentRelease = fallback.release;
+  void fallback.value.then(normalizeHoverResult).then(
     (next) => settleHoverFallback(pointer, queue, next),
     (cause: unknown) => settleHoverFallback(pointer, queue, failure(handlerError("mouse", cause))),
   );
+}
+
+function createHoverMotionQueue(
+  pointer: PointerRouter,
+  lifecycle: InputInteractionLifecycle | undefined,
+): HoverMotionQueue {
+  const queue: HoverMotionQueue = {
+    failure: null,
+    pending: null,
+    running: false,
+    aborted: false,
+    currentRelease: undefined,
+    removeAbortListener: undefined,
+  };
+  if (lifecycle === undefined) return queue;
+  const abort = (): void => {
+    queue.aborted = true;
+    queue.pending = null;
+    queue.failure = null;
+    queue.currentRelease?.();
+    queue.currentRelease = undefined;
+    queue.running = false;
+    retireHoverMotionQueue(pointer, queue);
+  };
+  lifecycle.signal.addEventListener("abort", abort, { once: true });
+  queue.removeAbortListener = () => lifecycle.signal.removeEventListener("abort", abort);
+  if (lifecycle.signal.aborted) abort();
+  return queue;
+}
+
+function retireHoverMotionQueue(pointer: PointerRouter, queue: HoverMotionQueue): void {
+  if (hoverMotionQueues.get(pointer) !== queue) return;
+  queue.removeAbortListener?.();
+  queue.removeAbortListener = undefined;
+  hoverMotionQueues.delete(pointer);
 }
 
 function normalizeHoverResult(
@@ -645,7 +757,7 @@ function clearPointerCancellationState<Receipt>(options: MouseDispatchOptions<Re
   if (queue !== undefined) {
     queue.failure = null;
     queue.pending = null;
-    if (!queue.running) hoverMotionQueues.delete(options.pointer);
+    if (!queue.running) retireHoverMotionQueue(options.pointer, queue);
   }
 }
 
