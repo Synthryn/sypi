@@ -432,9 +432,18 @@ export interface SytuiInteractionError {
 export type SytuiInteractionResult<Value> =
   | Readonly<{ readonly ok: true; readonly value: Value }>
   | Readonly<{ readonly ok: false; readonly error: SytuiInteractionError }>;
+export type SytuiCommandSource =
+  | "host-safety"
+  | "modal-scope"
+  | "explicit-user"
+  | "focused-component"
+  | "ancestor"
+  | "application"
+  | "library";
 export interface SytuiCommandContext {
   readonly focusedNodeId: SytuiNodeId | null;
   readonly modalScopeId: string | null;
+  readonly focusScopeId?: string | null;
   readonly selectedNodeIds: readonly SytuiNodeId[];
   readonly inputRoute: "keyboard" | "pointer" | "programmatic";
   readonly values?: Readonly<Record<string, boolean | number | string>>;
@@ -443,14 +452,11 @@ export interface SytuiCommandDefinition {
   readonly id: string;
   readonly actionId?: bigint;
   readonly title: string;
-  readonly source:
-    | "host-safety"
-    | "modal-scope"
-    | "explicit-user"
-    | "focused-component"
-    | "ancestor"
-    | "application"
-    | "library";
+  readonly source: SytuiCommandSource;
+  /** Stable inspection layer; defaults to the command source. */
+  readonly layer?: string;
+  /** Restrict dispatch and inspection to a semantic focus scope. */
+  readonly focusScopeId?: string | null;
   readonly targetId?: SytuiNodeId | null;
   readonly contextDomain?: string;
   readonly contextPredicate?: (context: SytuiCommandContext) => boolean;
@@ -471,6 +477,108 @@ export interface SytuiCommandDefinition {
     readonly button?: "auxiliary" | "primary" | "secondary" | null;
   }>[];
   readonly disabled?: boolean;
+}
+
+/** A human-readable application keymap command definition. */
+export type SytuiKeymapCommandSpec = Omit<SytuiCommandDefinition, "keyboardRoutes"> & {
+  readonly keys: string | readonly string[];
+};
+
+/** A named keymap layer with explicit ownership. */
+export interface SytuiKeymapLayerSpec {
+  readonly id: string;
+  readonly commands: readonly SytuiKeymapCommandSpec[];
+}
+
+export interface SytuiKeymapDocument {
+  readonly layers: readonly SytuiKeymapLayerSpec[];
+}
+
+export type SytuiKeymapInput = readonly SytuiKeymapCommandSpec[] | SytuiKeymapDocument;
+
+export interface SytuiKeymapCompileOptions {
+  readonly maxCommands?: number;
+  readonly maxBindings?: number;
+  readonly maxLayers?: number;
+  /** Prefix overlaps can be retained as diagnostics or rejected at admission. */
+  readonly prefixConflicts?: "allow" | "diagnose" | "reject";
+  /** Maximum wait for an incomplete multi-stroke route, in milliseconds. */
+  readonly timeoutMs?: number;
+}
+
+export interface SytuiKeymapLegendRoute {
+  readonly signature: string;
+  readonly display: string;
+  readonly sequence: readonly SytuiKeyStroke[];
+  readonly multiStroke: boolean;
+}
+
+export interface SytuiKeymapLegendEntry {
+  readonly commandId: string;
+  readonly label: string;
+  readonly source: SytuiCommandSource;
+  readonly layer: string;
+  readonly targetId: SytuiNodeId | null | undefined;
+  readonly disabled: boolean;
+  readonly routes: readonly SytuiKeymapLegendRoute[];
+  readonly active?: boolean;
+}
+
+export interface SytuiKeymapBinding {
+  readonly commandId: string;
+  readonly source: SytuiCommandSource;
+  readonly layer: string;
+  readonly signature: string;
+  readonly sequence: readonly SytuiKeyStroke[];
+  readonly disabled: boolean;
+}
+
+export interface SytuiKeymapLayer {
+  readonly id: string;
+  readonly source: SytuiCommandSource;
+  readonly precedence: number;
+  readonly active: boolean;
+  readonly commandIds: readonly string[];
+  readonly commands: readonly SytuiCommandDefinition[];
+  readonly bindings: readonly SytuiKeymapBinding[];
+}
+
+export interface SytuiKeymapConflictDiagnostic {
+  readonly input: "keyboard" | "pointer";
+  readonly signature: string;
+  readonly winner: string;
+  readonly loser: string;
+  readonly winnerSource: SytuiCommandSource;
+  readonly loserSource: SytuiCommandSource;
+  readonly kind?: "exact" | "prefix";
+  readonly conflictingSignature?: string;
+}
+
+/** Shared inspection projection for keyboard legends and command palettes. */
+export interface SytuiKeymapInspection {
+  readonly revision: number;
+  readonly layers: readonly SytuiKeymapLayer[];
+  readonly legend: readonly SytuiKeymapLegendEntry[];
+  readonly palette: readonly SytuiKeymapLegendEntry[];
+  readonly diagnostics: readonly SytuiKeymapConflictDiagnostic[];
+  readonly timeoutMs: number;
+  readonly truncated: boolean;
+}
+
+export interface SytuiCompiledKeymap {
+  readonly commands: readonly SytuiCommandDefinition[];
+  readonly inspection: SytuiKeymapInspection;
+  readonly timeoutMs: number;
+  inspect(context?: SytuiCommandContext): SytuiKeymapInspection;
+}
+
+export type SytuiKeySequenceInput = string | readonly SytuiKeyStroke[];
+
+export interface SytuiCanonicalKeySequence {
+  readonly input: string;
+  readonly signature: string;
+  readonly display: string;
+  readonly sequence: readonly SytuiKeyStroke[];
 }
 export interface SytuiCommandInvocation {
   readonly commandId: string;

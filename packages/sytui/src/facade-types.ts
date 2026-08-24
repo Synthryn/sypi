@@ -295,6 +295,10 @@ export interface SytuiRenderOutput {
 /** Explicit high-level options for the standard SyTUI application facade. */
 export interface SytuiAppOptions<State> {
   readonly source: PublicTypes.AppSource<State>;
+  /** Optional application commands compiled through the host interaction registry. */
+  readonly keymap?: PublicTypes.SytuiKeymapInput | PublicTypes.SytuiCompiledKeymap;
+  /** Bounded compiler controls used when `keymap` is an authored definition. */
+  readonly keymapOptions?: PublicTypes.SytuiKeymapCompileOptions;
   /** Optional semantic host integration controls for private incubation use. */
   readonly advanced?: SytuiAdvancedAppOptions;
   /** Callback-only interaction customization; registry construction stays internal. */
@@ -320,6 +324,8 @@ export interface SytuiApp<State> {
   readonly [SYTUI_APP_STATE]?: State;
   readonly snapshot: SytuiAppSnapshot;
   readonly interaction: SytuiInteraction;
+  /** Immutable application keymap published alongside scene bindings. */
+  readonly keymap: PublicTypes.SytuiCompiledKeymap | null;
   readonly styleEnvironment: Readonly<PublicTypes.StyleEnvironment>;
   /** Last source or facade lifecycle failure observed without an awaiter. */
   readonly lastError: unknown;

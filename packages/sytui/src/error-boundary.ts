@@ -201,6 +201,9 @@ export function adaptPublicApp<State>(app: SytuiApp<State>): SytuiApp<State> {
       }
     },
     interaction,
+    get keymap(): SytuiApp<State>["keymap"] {
+      return app.keymap;
+    },
     get styleEnvironment(): SytuiApp<State>["styleEnvironment"] {
       try {
         return app.styleEnvironment;

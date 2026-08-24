@@ -32,6 +32,7 @@ test("compiled facade entrypoint exposes the application lifecycle", () => {
     "DEFAULT_RESOURCE_PROFILE",
     "SytuiAppError",
     "attachInput",
+    "compileKeymap",
     "createApp",
     "createAppSource",
     "createControllerSource",
@@ -41,10 +42,16 @@ test("compiled facade entrypoint exposes the application lifecycle", () => {
     "createSytuiRenderRoot",
     "createThemeProvider",
     "cx",
+    "defineKeymap",
     "defineTheme",
+    "formatCanonicalKeySequence",
+    "formatCommandConflict",
+    "formatKeySequence",
+    "formatKeySignature",
     "formatSytuiError",
     "glyph",
     "isSytuiError",
+    "parseKeySequence",
     "runApp",
     "runSytuiApp",
     "staticSource",
@@ -181,6 +188,8 @@ test("compiled facade declarations keep implementation packages private", () => 
 
 test("compiled facade declarations expose semantic options and supported subpaths", () => {
   assert.match(declaration, /readonly advanced\?: SytuiAdvancedAppOptions/u);
+  assert.match(declaration, /readonly keymap\?:/u);
+  assert.match(publicTypesDeclaration, /interface SytuiKeymapInspection/u);
   assert.doesNotMatch(declaration, /interface SytuiAppOptions[\s\S]*readonly environment\?/u);
   assert.match(uiDeclaration, /from ["']@sytui\/ui["']/u);
   assert.match(jsxRuntimeDeclaration, /from ["']@sytui\/jsx\/jsx-runtime["']/u);

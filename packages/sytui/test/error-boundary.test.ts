@@ -52,6 +52,7 @@ function createApp(): SytuiApp<null> {
       dispatchAsync: () => Promise.reject(new Error("test interaction is not used")),
       dispatchBatchAsync: () => Promise.reject(new Error("test interaction is not used")),
     },
+    keymap: null,
     styleEnvironment: {},
     lastError: null,
     start: () =>

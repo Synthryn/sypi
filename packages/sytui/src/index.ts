@@ -27,6 +27,7 @@ import {
   type SceneRenderOptions as InternalSceneRenderOptions,
 } from "@sytui/jsx";
 import type * as PublicTypes from "./public-types.ts";
+import { compileKeymap } from "./keymap.ts";
 import {
   createActionInteractionOptions,
   normalizeInputBindings,
@@ -62,6 +63,16 @@ import { projectedHoverOwner } from "./hover-state.ts";
 import { normalizePublicCommandInvocation, normalizePublicMouseEvent } from "./pointer-metadata.ts";
 
 export type * from "./public-types.ts";
+
+export {
+  compileKeymap,
+  defineKeymap,
+  formatCommandConflict,
+  formatCanonicalKeySequence,
+  formatKeySequence,
+  formatKeySignature,
+  parseKeySequence,
+} from "./keymap.ts";
 
 /** Compose bounded Tailwind-like class values without exposing the JSX package. */
 export function cx(
@@ -347,6 +358,7 @@ function activeStyleNodeIds(
 /** Create a source-backed app using SyTUI's canonical Node host and renderer. */
 export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp<State> {
   try {
+    const configuredKeymap = resolveConfiguredKeymap(options.keymap, options.keymapOptions);
     const {
       actionPolicy,
       actions,
@@ -381,13 +393,13 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
     const renderRoot: SytuiRenderRoot = (root, context) => {
       const attachedRoot = inputAttachmentManager.discover(root);
       const renderedOutput = canonicalRenderRoot(attachedRoot, context);
-      const artifacts = renderedOutput.artifacts ?? null;
+      const artifacts = mergeApplicationKeymap(renderedOutput.artifacts ?? null, configuredKeymap);
       const inputBindings = inputAttachmentManager.bindings();
       validateInputBindings(inputBindings, artifacts);
       return Object.freeze({
         ...renderedOutput,
         onCommit: (): void => {
-          latestArtifacts = renderedOutput.artifacts ?? latestArtifacts;
+          latestArtifacts = artifacts ?? latestArtifacts;
           if (artifacts !== null) {
             if (inputBindings.length > 0) {
               synchronizeBoundInputFocus(
@@ -448,7 +460,7 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
         : { styleEnvironment: requestedStyleEnvironment }),
     });
     resolvedStyleEnvironment = assembled.app.styleEnvironment;
-    app = exposeLifecycle(assembled.app, interactionSurface);
+    app = exposeLifecycle(assembled.app, interactionSurface, configuredKeymap);
     return adaptPublicApp(app);
   } catch (cause: unknown) {
     throw adaptPublicFailure(cause);
@@ -511,6 +523,46 @@ export function createApp<State>(options: SytuiAppOptions<State>): SytuiApp<Stat
 /** Run the default SyTUI application entry point until it exits. */
 export function runApp<State>(options: SytuiAppOptions<State>): Promise<SytuiRunReceipt> {
   return runSytuiApp(options);
+}
+
+function resolveConfiguredKeymap(
+  input: PublicTypes.SytuiKeymapInput | PublicTypes.SytuiCompiledKeymap | undefined,
+  options: PublicTypes.SytuiKeymapCompileOptions | undefined,
+): PublicTypes.SytuiCompiledKeymap | null {
+  if (input === undefined) return null;
+  if (isCompiledKeymap(input)) return input;
+  const compiled = compileKeymap(input, options);
+  if (compiled.ok) return compiled.value;
+  throw new SytuiAppError({
+    code: compiled.error.code,
+    message: compiled.error.received.join(", "),
+    remedy: compiled.error.remedy,
+    cause: compiled.error.expected.join(", "),
+  });
+}
+
+function isCompiledKeymap(
+  value: PublicTypes.SytuiKeymapInput | PublicTypes.SytuiCompiledKeymap,
+): value is PublicTypes.SytuiCompiledKeymap {
+  return (
+    !Array.isArray(value) &&
+    typeof value === "object" &&
+    value !== null &&
+    "commands" in value &&
+    "inspection" in value &&
+    typeof value.inspect === "function"
+  );
+}
+
+function mergeApplicationKeymap(
+  artifacts: InputInteractionArtifactSnapshot | null,
+  keymap: PublicTypes.SytuiCompiledKeymap | null,
+): InputInteractionArtifactSnapshot | null {
+  if (artifacts === null || keymap === null || keymap.commands.length === 0) return artifacts;
+  return Object.freeze({
+    ...artifacts,
+    bindings: Object.freeze([...keymap.commands, ...artifacts.bindings]),
+  });
 }
 
 function materializeInteractionOptions(

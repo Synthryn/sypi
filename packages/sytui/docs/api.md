@@ -77,6 +77,20 @@ A caller should use one lifecycle owner. Do not run a SyTUI app inside another
 component that also owns raw mode, process signals, terminal restoration, or
 stdin parsing.
 
+## Application keymaps
+
+Define application commands once and pass the authored keymap to `createApp` or
+`runApp`. SyTUI compiles these routes through the same command registry used by
+scene bindings, so keyboard dispatch, the visible legend, and command-palette
+rows cannot drift. Use `compileKeymap` (or `defineKeymap`) to validate and
+inspect a map before constructing the lifecycle; `app.keymap` exposes the
+immutable inspection, legend, and palette metadata for shared projections.
+
+Multi-stroke routes accept spaces or `>` between strokes and use the bounded
+`keymapOptions.timeoutMs` setting. Equal-precedence conflicts fail compilation;
+prefix conflicts are reported in `inspection.diagnostics` or rejected with
+`prefixConflicts: "reject"`.
+
 ### Interaction observers
 
 `interactionOptions` adds callback-only observers without exposing the command

@@ -15,6 +15,7 @@ import type {
   SytuiInteraction,
   SytuiInteractionDispatchResult,
   SytuiInterruptOptions,
+  SytuiCompiledKeymap,
   SytuiProcessHooks,
   SytuiProcessSignal,
 } from "./index.ts";
@@ -185,12 +186,14 @@ export function exposeLifecycle<State>(
     whenIdle(): Promise<void>;
   },
   interaction: SytuiInteraction,
+  keymap: SytuiCompiledKeymap | null,
 ): SytuiApp<State> {
   return Object.freeze({
     get snapshot(): TerminalAppSnapshot {
       return facade.snapshot;
     },
     interaction,
+    keymap,
     styleEnvironment: facade.styleEnvironment,
     get lastError(): unknown {
       return facade.lastError;
