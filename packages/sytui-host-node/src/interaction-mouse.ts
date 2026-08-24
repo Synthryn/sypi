@@ -5,6 +5,7 @@ import {
   type FocusManager,
   type HitTestResult,
   type HitTester,
+  type InteractionError,
   type InteractionResult,
   type PointerButton,
   type PointerEventMetadata,
@@ -19,6 +20,7 @@ import {
   pointerMetadata,
 } from "./interaction-event-normalization.ts";
 import {
+  handlerError,
   invokeCommandAsync,
   invokeCommandSync,
   invokeInputAsync,
@@ -41,6 +43,17 @@ import {
 
 const POINTER_ID = 0;
 
+interface PendingHoverMotion {
+  readonly event: InputMouseEvent;
+  readonly handler: InputAsyncMouseHandler;
+}
+
+interface HoverMotionQueue {
+  failure: InteractionError | null;
+  pending: PendingHoverMotion | null;
+  running: boolean;
+}
+
 /**
  * Bare motion is not a pointer lifecycle transition, so keep its committed
  * hover owner beside the host's pointer router rather than arming a drag in
@@ -50,6 +63,13 @@ const POINTER_ID = 0;
  * the pointer remains over the same owner.
  */
 const hoverOwners = new WeakMap<PointerRouter, HoverOwnerTracker>();
+/**
+ * Async fallback handlers are application code and may wait on I/O. Keep one
+ * in flight per pointer and retain only its newest uncaptured motion. This
+ * makes a terminal motion flood finite without changing the lossless press,
+ * release, wheel, or captured-drag paths.
+ */
+const hoverMotionQueues = new WeakMap<PointerRouter, HoverMotionQueue>();
 
 type InputMouseHandlerResult = boolean | void;
 type InputMouseHandler = (event: InputMouseEvent) => InputMouseHandlerResult;
@@ -119,7 +139,7 @@ export async function dispatchMouseEventAsync<Receipt>(
   wheelDeltaColumn: number = event.deltaColumn ?? 0,
 ): Promise<InteractionResult<Receipt>> {
   if (isIgnoredMove(options.activePointer, event)) {
-    return dispatchBareHoverAsync(options, event);
+    return Promise.resolve(dispatchBareHoverAsync(options, event));
   }
   if (event.action === "wheel" && wheelDelta === 0 && wheelDeltaColumn === 0) {
     return options.receipt(event, false, null, null, null);
@@ -164,10 +184,10 @@ function dispatchBareHover<Receipt>(
   return options.receipt(event, changed || fallback.value, target?.targetId ?? null, null, pointer);
 }
 
-async function dispatchBareHoverAsync<Receipt>(
+function dispatchBareHoverAsync<Receipt>(
   options: MouseDispatchOptions<Receipt>,
   event: InputMouseEvent,
-): Promise<InteractionResult<Receipt>> {
+): InteractionResult<Receipt> {
   const hit = options.hitTester.hitTest(event.column, event.row);
   if (!hit.ok) return failure(hit.error);
   const target = hoverTarget(options, hit.value);
@@ -181,9 +201,102 @@ async function dispatchBareHoverAsync<Receipt>(
     ownerId: nextOwnerId,
     targetId: target?.targetId ?? null,
   });
-  const fallback = await invokeInputAsync("mouse", options.onMouseAsync ?? options.onMouse, event);
+  const fallback = dispatchHoverFallbackAsync(options, event);
   if (!fallback.ok) return fallback;
   return options.receipt(event, changed || fallback.value, target?.targetId ?? null, null, pointer);
+}
+
+function dispatchHoverFallbackAsync<Receipt>(
+  options: MouseDispatchOptions<Receipt>,
+  event: InputMouseEvent,
+): InteractionResult<boolean> {
+  if (options.onMouseAsync === undefined) {
+    return invokeInputSync("mouse", options.onMouse, event);
+  }
+  const queue =
+    hoverMotionQueues.get(options.pointer) ??
+    ({ failure: null, pending: null, running: false } satisfies HoverMotionQueue);
+  hoverMotionQueues.set(options.pointer, queue);
+  if (queue.failure !== null) {
+    const error = queue.failure;
+    queue.failure = null;
+    return failure(error);
+  }
+  if (queue.running) {
+    queue.pending = Object.freeze({ event, handler: options.onMouseAsync });
+    return success(false);
+  }
+  queue.running = true;
+  const operation = startHoverFallback(options.onMouseAsync, event);
+  if (!operation.ok) {
+    queue.running = false;
+    queue.failure = operation.error;
+    return failure(operation.error);
+  }
+  if (!isPromiseLike(operation.value)) {
+    queue.running = false;
+    hoverMotionQueues.delete(options.pointer);
+    return success(operation.value !== false);
+  }
+  void operation.value.then(normalizeHoverResult).then(
+    (result) => settleHoverFallback(options.pointer, queue, result),
+    (cause: unknown) =>
+      settleHoverFallback(options.pointer, queue, failure(handlerError("mouse", cause))),
+  );
+  return success(false);
+}
+
+function startHoverFallback(
+  handler: InputAsyncMouseHandler,
+  event: InputMouseEvent,
+): InteractionResult<Promise<InputMouseHandlerResult> | InputMouseHandlerResult> {
+  try {
+    const result = handler(event);
+    return success(result);
+  } catch (cause: unknown) {
+    return failure(handlerError("mouse", cause));
+  }
+}
+
+function settleHoverFallback(
+  pointer: PointerRouter,
+  queue: HoverMotionQueue,
+  result: InteractionResult<InputMouseHandlerResult>,
+): void {
+  if (!result.ok) queue.failure = result.error;
+  const pending = queue.pending;
+  queue.pending = null;
+  if (pending === null) {
+    queue.running = false;
+    if (queue.failure === null) hoverMotionQueues.delete(pointer);
+    return;
+  }
+  const operation = startHoverFallback(pending.handler, pending.event);
+  if (!operation.ok) {
+    queue.failure = operation.error;
+    queue.running = false;
+    return;
+  }
+  if (!isPromiseLike(operation.value)) {
+    settleHoverFallback(pointer, queue, success(operation.value));
+    return;
+  }
+  void operation.value.then(normalizeHoverResult).then(
+    (next) => settleHoverFallback(pointer, queue, next),
+    (cause: unknown) => settleHoverFallback(pointer, queue, failure(handlerError("mouse", cause))),
+  );
+}
+
+function normalizeHoverResult(
+  result: InputMouseHandlerResult,
+): InteractionResult<InputMouseHandlerResult> {
+  return success(result);
+}
+
+function isPromiseLike(
+  value: InputMouseHandlerResult | Promise<InputMouseHandlerResult>,
+): value is Promise<InputMouseHandlerResult> {
+  return typeof value === "object" && value !== null && "then" in value;
 }
 
 function hoverTarget<Receipt>(
@@ -441,6 +554,12 @@ function clearPointerCancellationState<Receipt>(options: MouseDispatchOptions<Re
   options.setActivePointer(null);
   options.setPointerMetadata(null);
   hoverOwners.get(options.pointer)?.reset();
+  const queue = hoverMotionQueues.get(options.pointer);
+  if (queue !== undefined) {
+    queue.failure = null;
+    queue.pending = null;
+    if (!queue.running) hoverMotionQueues.delete(options.pointer);
+  }
 }
 
 function commitHoverOwner(

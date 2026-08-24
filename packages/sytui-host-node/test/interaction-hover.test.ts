@@ -21,6 +21,10 @@ interface HoverHandlers {
   readonly onMouseAsync?: (event: InputMouseEvent) => boolean | void | Promise<boolean | void>;
 }
 
+function uninitializedMotionGate(): never {
+  throw new Error("first pointer motion gate was not initialized");
+}
+
 function createHost(
   onCommand: (commandId: string) => void,
   handlers: HoverHandlers = {},
@@ -150,5 +154,42 @@ describe("SyTUI pointer hover host bridge", () => {
       value: { handled: false, pointer: { ownerId: 2n } },
     });
     expect(asyncEvents.map((event) => event.action)).toEqual(["move", "move"]);
+  });
+
+  it("coalesces a raw motion flood behind one slow async callback", async () => {
+    let releaseFirst: () => void = uninitializedMotionGate;
+    const firstDone = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const events: InputMouseEvent[] = [];
+    let callbackIndex = 0;
+    const callbackGates: readonly [Promise<void>, Promise<void>, Promise<void>, Promise<void>] = [
+      firstDone,
+      Promise.resolve(),
+      Promise.resolve(),
+      Promise.resolve(),
+    ];
+    const host = createHost(() => undefined, {
+      onMouseAsync: async (event) => {
+        events.push(event);
+        const gate = callbackGates[Math.min(callbackIndex, callbackGates.length - 1)];
+        callbackIndex += 1;
+        await gate;
+        return false;
+      },
+    });
+
+    const batch = host.dispatchBatchAsync([
+      mouse("move", 3, 1),
+      mouse("move", 4, 1),
+      mouse("move", 5, 1),
+      mouse("move", 6, 1),
+    ]);
+    await expect(batch).resolves.toHaveLength(4);
+    expect(events.map(({ column }) => column)).toEqual([3]);
+
+    releaseFirst();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(events.map(({ column }) => column)).toEqual([3, 6]);
   });
 });
