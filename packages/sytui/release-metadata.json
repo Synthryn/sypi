@@ -25,7 +25,7 @@
   },
   "contract": {
     "id": "sytui.core",
-    "revision": "0.6",
+    "revision": "0.7",
     "migrationKey": "contract-major-minor"
   },
   "runtimeEvidence": {
