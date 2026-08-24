@@ -97,6 +97,27 @@ describe("SyTUI StyleIR and utility compiler", () => {
     expect(foreground.style).toEqual(legacy.style);
   });
 
+  it("applies bounded hover enter and leave variants without changing idle output", () => {
+    const compiler = new StyleCompiler();
+    const idle = requireCompilation(
+      compiler.compile({ utilities: "bg-surface hover:bg-accent", state: { hover: false } }),
+    );
+    const idleAgain = requireCompilation(
+      compiler.compile({ utilities: "bg-surface hover:bg-accent", state: { hover: false } }),
+    );
+    const entered = requireCompilation(
+      compiler.compile({ utilities: "bg-surface hover:bg-accent", state: { hover: true } }),
+    );
+    const left = requireCompilation(
+      compiler.compile({ utilities: "bg-surface hover:bg-accent", state: { hover: false } }),
+    );
+
+    expect(idle.ir.paint.background).toBe("surface");
+    expect(idleAgain).toBe(idle);
+    expect(entered.ir.paint.background).toBe("dark-accent");
+    expect(left).toBe(idle);
+  });
+
   it("lowers typed theme colors to each declared capability", () => {
     const theme: StyleTheme = {
       ...DEFAULT_THEME,

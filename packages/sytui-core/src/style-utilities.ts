@@ -149,7 +149,7 @@ function predicateMatches(
   capabilities: StyleCapabilities,
   conditions: ReadonlySet<string>,
 ): boolean {
-  for (const key of ["focus", "focusWithin", "selected", "active", "disabled"] as const) {
+  for (const key of ["focus", "focusWithin", "hover", "selected", "active", "disabled"] as const) {
     const expected = predicate.state?.[key];
     if (expected !== undefined && state[key] !== expected) return false;
   }
@@ -540,6 +540,8 @@ function stateVariantKey(prefix: string): keyof StyleState | undefined {
       return "focus";
     case "focus-within":
       return "focusWithin";
+    case "hover":
+      return "hover";
     case "selected":
       return "selected";
     case "active":

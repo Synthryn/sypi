@@ -93,7 +93,7 @@ function isStringArray(value: unknown): value is readonly string[] {
 }
 
 export function validateState(state: Partial<StyleState>): void {
-  for (const key of ["focus", "focusWithin", "selected", "active", "disabled"] as const) {
+  for (const key of ["focus", "focusWithin", "hover", "selected", "active", "disabled"] as const) {
     const value = state[key];
     if (value !== undefined && typeof value !== "boolean") {
       invalid(`a boolean ${key} state value`, "invalid");

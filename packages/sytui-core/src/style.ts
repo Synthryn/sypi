@@ -84,6 +84,8 @@ export type StyleUtilityLeaf<TokenName extends string = string> =
 export type StyleUtilityVariantPrefix =
   | "focus"
   | "focus-within"
+  /** Pointer hover is an explicit committed state; it never implies focus. */
+  | "hover"
   | "selected"
   | "active"
   | "disabled"
@@ -164,6 +166,8 @@ export interface AuthorStyle {
 export interface StyleState {
   readonly focus: boolean;
   readonly focusWithin: boolean;
+  /** True only while the pointer is over this node in the committed frame. */
+  readonly hover?: boolean;
   readonly selected: boolean;
   readonly active: boolean;
   readonly disabled: boolean;
@@ -402,13 +406,7 @@ function compileUncached(input: StyleCompileInput): ContractResult<StyleCompilat
   const resolvedThemeResult = resolveTheme(input.theme ?? DEFAULT_THEME, environment);
   if (!resolvedThemeResult.ok) return resolvedThemeResult;
   const theme = resolvedThemeResult.value;
-  const state: StyleState = {
-    focus: input.state?.focus ?? false,
-    focusWithin: input.state?.focusWithin ?? false,
-    selected: input.state?.selected ?? false,
-    active: input.state?.active ?? false,
-    disabled: input.state?.disabled ?? false,
-  };
+  const state = createStyleState(input.state);
   const capabilities: StyleCapabilities = {
     colorDepth: theme.noColor
       ? "monochrome"
@@ -456,6 +454,17 @@ function compileUncached(input: StyleCompileInput): ContractResult<StyleCompilat
       style: toDeclaredStyle(lowered.ir),
     }),
   );
+}
+
+function createStyleState(input: Partial<StyleState> | undefined): StyleState {
+  return {
+    focus: input?.focus ?? false,
+    focusWithin: input?.focusWithin ?? false,
+    hover: input?.hover ?? false,
+    selected: input?.selected ?? false,
+    active: input?.active ?? false,
+    disabled: input?.disabled ?? false,
+  };
 }
 
 function lowerCompilationColors(

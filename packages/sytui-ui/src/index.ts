@@ -354,7 +354,13 @@ export type {
   VirtualizedListRenderContext,
   VirtualizedListRenderItem,
 } from "./virtualized-list.ts";
-export type { ScrollAreaProps } from "./scroll-area.ts";
+export { createScrollBarModel, MAX_SCROLLBAR_TRACK } from "./scroll-area.ts";
+export type {
+  ScrollAreaProps,
+  ScrollBarGeometry,
+  ScrollBarModel,
+  ScrollBarOptions,
+} from "./scroll-area.ts";
 export {
   DEFAULT_SPLIT_PANE_BREAKPOINT,
   DEFAULT_SPLIT_PANE_COLUMNS,
