@@ -214,7 +214,13 @@ function questionQueueInput(
       return questionPayloadFailure("question option text", "answers or no text payload");
     }
     if (options.answers !== undefined) {
-      return questionReplyInput(action.id, action.instanceToken, options.answers);
+      return questionSelectionReplyInput(action, request, option.label, options.answers);
+    }
+    if (request.questions.length !== 1 || prompt.multiple) {
+      return questionPayloadFailure(
+        "question option action",
+        "complete answers for every question prompt",
+      );
     }
     const answers = emptyQuestionAnswers(request.questions.length);
     const questionIndex = action.questionIndex ?? 0;
@@ -256,6 +262,12 @@ function questionCustomInput(
       const prompt = request.questions[questionIndex];
       if (prompt === undefined || !prompt.custom) {
         return questionPayloadFailure("custom prompt", "a prompt accepting custom text");
+      }
+      if (request.questions.length !== 1) {
+        return questionPayloadFailure(
+          "custom question action",
+          "complete answers for every question prompt",
+        );
       }
       const answers = textQuestionAnswers(request.questions.length, options.text, questionIndex);
       return questionReplyInput(request.id, request.instanceToken, answers);
@@ -308,6 +320,31 @@ function questionReplyInput(
     instanceToken,
     answers: freezeQuestionAnswers(answers),
   };
+}
+
+function questionSelectionReplyInput(
+  action: QuestionAction,
+  request: QuestionQueueSnapshot["pending"][number],
+  selectedLabel: string,
+  answers: readonly QuestionAnswer[],
+): QuestionCommandInput | ControllerError {
+  if (answers.length !== request.questions.length) {
+    return questionPayloadFailure(
+      "question answers",
+      "one bounded answer list per question prompt",
+    );
+  }
+  if (!boundedQuestionAnswers(answers)) {
+    return questionPayloadFailure("question answers", "bounded answer lists");
+  }
+  const selectedAnswers = answers[action.questionIndex ?? 0];
+  if (selectedAnswers === undefined || !selectedAnswers.includes(selectedLabel)) {
+    return questionPayloadFailure(
+      "question option answer",
+      "the selected option in its prompt answer list",
+    );
+  }
+  return questionReplyInput(action.id, action.instanceToken, answers);
 }
 
 function textQuestionAnswers(

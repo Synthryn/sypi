@@ -318,6 +318,159 @@ describe("@sytui/ui controller action helpers", () => {
     });
   });
 
+  it("does not resolve a multi-question request from one option action", async () => {
+    const controller = new QuestionQueueController({
+      pending: [
+        {
+          id: "plan",
+          questions: [
+            {
+              question: "Which plan?",
+              custom: false,
+              options: [{ label: "fast" }, { label: "safe" }],
+            },
+            {
+              question: "Which scope?",
+              custom: false,
+              options: [{ label: "small" }, { label: "large" }],
+            },
+          ],
+        },
+        {
+          id: "other",
+          questions: [
+            {
+              question: "Which mode?",
+              custom: false,
+              options: [{ label: "local" }, { label: "remote" }],
+            },
+          ],
+        },
+      ],
+      instanceTokenFactory: () => "question-token",
+    });
+    const set = new ControllerSet({ questions: controller });
+    const registry = createActionRegistry();
+    const scene = projectUi(QuestionQueue({ id: "questions", controller, columns: 80 }));
+    const node = nodeForAction(scene, "question.select");
+
+    expect(
+      registry.register(
+        "question.select",
+        createControllerSetActionHandler(set, { "question.select": "questions" }),
+      ),
+    ).toMatchObject({ ok: true });
+    await expect(
+      registry.dispatch(scene, node.id, {
+        kind: "pointer",
+        gesture: "activate",
+        button: "primary",
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { code: "action-handler-failed", operation: "action.dispatch" },
+    });
+    expect(controller.snapshot.pending.map((request) => request.id)).toEqual(["plan", "other"]);
+    expect(controller.snapshot.history).toHaveLength(0);
+  });
+
+  it("accepts a multi-question option only with complete answers", async () => {
+    const controller = new QuestionQueueController({
+      pending: [
+        {
+          id: "plan",
+          questions: [
+            {
+              question: "Which plan?",
+              custom: false,
+              options: [{ label: "fast" }, { label: "safe" }],
+            },
+            {
+              question: "Which scope?",
+              custom: false,
+              options: [{ label: "small" }, { label: "large" }],
+            },
+          ],
+        },
+        {
+          id: "other",
+          questions: [
+            {
+              question: "Which mode?",
+              custom: false,
+              options: [{ label: "local" }, { label: "remote" }],
+            },
+          ],
+        },
+      ],
+      instanceTokenFactory: () => "question-token",
+    });
+    const set = new ControllerSet({ questions: controller });
+    const registry = createActionRegistry();
+    const scene = projectUi(QuestionQueue({ id: "questions", controller, columns: 80 }));
+    const node = nodeForAction(scene, "question.select");
+
+    expect(
+      registry.register(
+        "question.select",
+        createControllerSetActionHandler(set, { "question.select": "questions" }, () => ({
+          answers: [["fast"], ["small"]],
+        })),
+      ),
+    ).toMatchObject({ ok: true });
+    await expect(
+      registry.dispatch(scene, node.id, {
+        kind: "pointer",
+        gesture: "activate",
+        button: "primary",
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(controller.snapshot.pending.map((request) => request.id)).toEqual(["other"]);
+    expect(controller.snapshot.history[0]?.answers).toEqual([["fast"], ["small"]]);
+  });
+
+  it("does not resolve a multi-select request from one option action", async () => {
+    const controller = new QuestionQueueController({
+      pending: [
+        {
+          id: "plan",
+          questions: [
+            {
+              question: "Which plans?",
+              multiple: true,
+              custom: false,
+              options: [{ label: "fast" }, { label: "safe" }],
+            },
+          ],
+        },
+      ],
+      instanceTokenFactory: () => "question-token",
+    });
+    const set = new ControllerSet({ questions: controller });
+    const registry = createActionRegistry();
+    const scene = projectUi(QuestionQueue({ id: "questions", controller, columns: 80 }));
+    const node = nodeForAction(scene, "question.select");
+
+    expect(
+      registry.register(
+        "question.select",
+        createControllerSetActionHandler(set, { "question.select": "questions" }),
+      ),
+    ).toMatchObject({ ok: true });
+    await expect(
+      registry.dispatch(scene, node.id, {
+        kind: "pointer",
+        gesture: "activate",
+        button: "primary",
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { code: "action-handler-failed", operation: "action.dispatch" },
+    });
+    expect(controller.snapshot.pending).toHaveLength(1);
+    expect(controller.snapshot.history).toHaveLength(0);
+  });
+
   it("passes bounded custom question text from a registry resolver", async () => {
     const controller = new QuestionQueueController({
       pending: [
