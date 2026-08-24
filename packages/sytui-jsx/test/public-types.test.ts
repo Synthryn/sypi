@@ -10,7 +10,9 @@ import {
   type StyleUtilityToken,
   type TextProps,
   type UIComponent,
+  type UIComponentForTheme,
   type UICommonPropsForTheme,
+  type UIPropsForTheme,
   type UIStyleForTheme,
   type UIStyleTokenName,
 } from "../src/index.ts";
@@ -25,17 +27,26 @@ const literalTheme = defineTheme({
   glyphs: {},
 });
 
+type ThemedTextProps = UIPropsForTheme<TextProps, typeof literalTheme>;
+type ThemedText = UIComponentForTheme<typeof Text, typeof literalTheme>;
+const themedText: ThemedText = (props: ThemedTextProps) =>
+  Text({
+    ...props,
+    className: props.className === undefined ? undefined : cx(props.className),
+  });
+
 describe("JSX style authoring types", () => {
   it("accepts bounded utility lists used by the starter", () => {
-    const className: StyleClassName =
-      "row gap-1 p-1 bg-surface fg-text border-border focus:border-accent";
+    const className: StyleClassName = "row gap-1";
+    const longClassName = cx("row gap-1", "p-1", "bg-surface", "fg-text", "border-border");
     const compoundClassName: StyleClassName = "focus:selected:bg-accent";
     const hoverClassName: StyleClassName = "hover:bg-accent";
     const customThemeUtility: StyleUtilityToken<"brand"> = "fg-brand";
     const element = Text({ text: "ready" });
 
     expect(element.props.text).toBe("ready");
-    expect(className).toBe("row gap-1 p-1 bg-surface fg-text border-border focus:border-accent");
+    expect(className).toBe("row gap-1");
+    expect(longClassName).toBe("row gap-1 p-1 bg-surface fg-text border-border");
     expect(compoundClassName).toBe("focus:selected:bg-accent");
     expect(hoverClassName).toBe("hover:bg-accent");
     expect(customThemeUtility).toBe("fg-brand");
@@ -46,9 +57,12 @@ describe("JSX style authoring types", () => {
     const misspelledUtility: StyleClassName = "roow";
     // @ts-expect-error Misspelled built-in theme token must not enter the facade.
     const misspelledToken: StyleClassName = "fg-acccent";
+    // @ts-expect-error Misspelled later utility bodies must not be hidden by a trailing string.
+    const misspelledLaterToken: StyleClassName = "row gap-1 roow";
 
     expect(misspelledUtility).toBe("roow");
     expect(misspelledToken).toBe("fg-acccent");
+    expect(misspelledLaterToken).toBe("row gap-1 roow");
   });
 
   it("keeps variant separators out of custom utility names", () => {
@@ -62,9 +76,10 @@ describe("JSX style authoring types", () => {
   });
 
   it("can opt a component library into literal theme utility aliases", () => {
-    const className: StyleClassNameForTheme<typeof literalTheme> = "focus:mouse:card fg-primary";
+    const className: StyleClassNameForTheme<typeof literalTheme> = "card fg-primary";
+    const compoundAlias = cx("focus:mouse:card", "fg-primary");
     const common: UICommonPropsForTheme<typeof literalTheme> = {
-      className: "card fg-primary",
+      className: "card fg-brand",
     };
 
     // @ts-expect-error An alias outside the literal theme must not enter the opted-in contract.
@@ -72,10 +87,17 @@ describe("JSX style authoring types", () => {
     // @ts-expect-error A token alias is only valid as a color utility, not as an alias utility.
     const tokenAliasUtility: StyleClassNameForTheme<typeof literalTheme> = "primary";
 
-    expect(className).toBe("focus:mouse:card fg-primary");
-    expect(common.className).toBe("card fg-primary");
+    expect(className).toBe("card fg-primary");
+    expect(compoundAlias).toBe("focus:mouse:card fg-primary");
+    expect(common.className).toBe("card fg-brand");
     expect(misspelledAlias).toBe("crad");
     expect(tokenAliasUtility).toBe("primary");
+  });
+
+  it("binds catalogue shapes to a literal theme through an explicit type path", () => {
+    const element = themedText({ className: "card fg-brand", text: "ready" });
+
+    expect(element.props.className).toBe("card fg-brand");
   });
 
   it("specializes recipes and utility arrays without widening the theme contract", () => {

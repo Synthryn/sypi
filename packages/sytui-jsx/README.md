@@ -52,6 +52,11 @@ const status = Text({
 });
 ```
 
+Literal `className` values admit one or two utility bodies so editor feedback
+can reject a misspelled later token without expanding every possible class
+combination. Use `cx` for longer or dynamic chains; its branded result keeps
+the value on the canonical runtime validation path.
+
 When both are present, `className` utilities are applied first and
 `style.utilities` utilities second. Both forms are lowered by the same core
 compiler before scene admission, so a utility style and its typed equivalent
@@ -59,7 +64,7 @@ produce the same `CellFrame`:
 
 ```ts
 const utilityTitle = jsx(Text, {
-  className: "row gap-1 fg-heading bold",
+  className: cx("row gap-1", "fg-heading", "bold"),
   text: "SyTUI",
 });
 
@@ -113,13 +118,25 @@ expanding the default public union; dynamic values should use `cx` and still
 cross the canonical runtime compiler boundary:
 
 ```ts
-import type { UICommonPropsForTheme, UIStyleForTheme } from "@sytui/jsx";
+import { Text, type TextProps } from "@sytui/jsx";
+import type {
+  UICommonPropsForTheme,
+  UIComponentForTheme,
+  UIPropsForTheme,
+  UIStyleForTheme,
+} from "@sytui/jsx";
 
 type AppProps = UICommonPropsForTheme<typeof theme>;
 const cardStyle: UIStyleForTheme<typeof theme> = {
   recipe: "button",
   utilities: ["card", "hover:card"],
 };
+
+// Catalogue components stay runtime-neutral; bind one to the app vocabulary
+// explicitly when a wrapper should accept custom classes.
+type AppTextProps = UIPropsForTheme<TextProps, typeof theme>;
+const AppText: UIComponentForTheme<typeof Text, typeof theme> = (props: AppTextProps) =>
+  Text(props as TextProps);
 ```
 
 The style object is a closed contract. Unknown style keys, malformed values,

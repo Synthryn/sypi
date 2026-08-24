@@ -79,20 +79,31 @@ type StyleClassToken<TokenName extends string, AliasName extends string> =
   | StyleUtilityToken<TokenName>
   | StyleUtilityAliasToken<AliasName>;
 
+type StyleClassBody<TokenName extends string, AliasName extends string> =
+  | StyleUtilityLeaf<TokenName>
+  | StyleUtilityAliasName<AliasName>;
+
+type StyleClassPair<
+  TokenName extends string,
+  AliasName extends string,
+> = `${StyleClassBody<TokenName, AliasName>} ${StyleClassBody<TokenName, AliasName>}`;
+
 /**
  * A bounded, space-separated Tailwind-like class list for JSX props.
  *
  * The default token set catches misspelled built-in color names while the
  * generic form lets a component library opt in to its theme's token names.
- * Runtime compilation remains authoritative for aliases, numeric bounds, and
- * class lists assembled dynamically with {@link cx}.
+ * Two static utility bodies are admitted without expanding the template union
+ * across every variant combination. Longer or dynamic class lists use the
+ * branded result of {@link cx}; runtime compilation remains authoritative for
+ * aliases, numeric bounds, and those dynamic values.
  */
 export type StyleClassName<
   TokenName extends string = UIStyleTokenName,
   AliasName extends string = never,
 > =
   | StyleClassToken<TokenName, AliasName>
-  | `${StyleClassToken<TokenName, AliasName>} ${string}`
+  | StyleClassPair<TokenName, AliasName>
   | ComposedClassName;
 
 type ThemeTokenNames<Theme extends StyleTheme> =
@@ -334,6 +345,13 @@ export type UICommonPropsForTheme<Theme extends StyleTheme> = Omit<
   readonly style?: UIStyleForTheme<Theme>;
 };
 
+/** Replace the common style surface of a catalogue props shape with a theme vocabulary. */
+export type UIPropsForTheme<Props extends UICommonProps, Theme extends StyleTheme> = Omit<
+  Props,
+  keyof UICommonProps
+> &
+  UICommonPropsForTheme<Theme>;
+
 /** Optional narrow and wide labels/text values selected by the active viewport. */
 export interface UIResponsiveProps {
   readonly responsive?: Readonly<{
@@ -425,6 +443,16 @@ export type UIComponentShape<Component extends (...args: never[]) => UIElement> 
       ? Props
       : never
     : never;
+
+/**
+ * Explicitly bind a catalogue component to a literal theme's style contract.
+ * The runtime component is unchanged; this type only supplies the authoring
+ * vocabulary for custom tokens and utility aliases.
+ */
+export type UIComponentForTheme<
+  Component extends (...args: never[]) => UIElement,
+  Theme extends StyleTheme,
+> = UIComponent<UIPropsForTheme<UIComponentShape<Component>, Theme>>;
 export type UIElementType = UIElementKind | UIComponent<never>;
 
 export namespace JSX {
