@@ -317,6 +317,26 @@ describe("SyTUI Diff surface", () => {
     expect(MAX_DIFF_INTRA_LINE_GRAPHEMES).toBeGreaterThan(width);
   });
 
+  it("caps explicit span work across the whole component", () => {
+    const spanKinds = ["equal", "removed"] as const;
+    const spans = Array.from({ length: MAX_DIFF_SPANS_PER_LINE }, (_, index) => ({
+      kind: spanKinds[index % spanKinds.length],
+      text: "x",
+    }));
+    const rows = Array.from({ length: 256 }, (_, index) => ({
+      id: index,
+      kind: "context" as const,
+      content: "x".repeat(MAX_DIFF_SPANS_PER_LINE),
+      spans,
+    }));
+
+    const surface = Diff({ lines: rows, maxLines: MAX_DIFF_MATERIALIZED, intraline: false });
+
+    expect(surface.children).toHaveLength(rows.length);
+    expect(surface.children[0]?.children.length).toBeGreaterThan(1);
+    expect(surface.children.at(-1)?.children).toHaveLength(1);
+  });
+
   it("bounds structured line sanitization before materializing the row", () => {
     const source = `${"x".repeat(MAX_DIFF_LINE_LENGTH * 2)}\u001bhidden`;
     const surface = Diff({

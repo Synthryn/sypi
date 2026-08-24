@@ -172,7 +172,12 @@ type InlineToken =
 
 function parseBlocks(source: string, sourceTruncated = false): readonly MarkdownBlock[] {
   if (source.length === 0) return Object.freeze([]);
-  const lines = source.split("\n");
+  // Keep pathological newline-heavy input from allocating one array entry per
+  // source byte. The source is already bounded, but the parser's work should
+  // be bounded by the number of blocks and code rows it can expose.
+  const parseLineLimit = MAX_MARKDOWN_BLOCKS + MAX_CODE_BLOCK_LINES + 2;
+  const lines = source.split("\n", parseLineLimit);
+  const linesTruncated = lines.length === parseLineLimit;
   const blocks: MarkdownBlock[] = [];
   let index = 0;
   let truncated = sourceTruncated;
@@ -212,7 +217,7 @@ function parseBlocks(source: string, sourceTruncated = false): readonly Markdown
     }
     blocks.push(Object.freeze({ kind: "paragraph", source: line }));
   }
-  if (index < lines.length) truncated = true;
+  if (index < lines.length || linesTruncated) truncated = true;
   return withTruncationNotice(blocks, truncated);
 }
 

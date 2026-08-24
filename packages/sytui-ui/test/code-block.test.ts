@@ -56,6 +56,11 @@ const echoHighlighter: CodeHighlighter = (line) => [{ kind: "plain", text: line 
 const oversizedHighlighter: CodeHighlighter = () => [
   { kind: "plain", text: "x".repeat(MAX_CODE_BLOCK_SOURCE_LENGTH * 2) },
 ];
+const budgetReceiptHighlighter: CodeHighlighter = () => {
+  const error = new Error("highlighter token budget exhausted");
+  Object.defineProperty(error, "code", { value: "sytui-code-highlighter-limit" });
+  throw error;
+};
 
 describe("SyTUI CodeBlock surface", () => {
   it("uses bounded built-in lexical tokens without ANSI interpretation", () => {
@@ -160,6 +165,15 @@ describe("SyTUI CodeBlock surface", () => {
 
     expect(textOf(surface)).toContain(CODE_TRUNCATION_MARKER);
     expect(textOf(surface)).toContain(source);
+  });
+
+  it("recognizes a provider's bounded-budget receipt without leaking an error", () => {
+    expect(() =>
+      CodeBlock({ code: "const value = 1", highlighter: budgetReceiptHighlighter }),
+    ).not.toThrow();
+    expect(
+      textOf(CodeBlock({ code: "const value = 1", highlighter: budgetReceiptHighlighter })),
+    ).toContain(CODE_TRUNCATION_MARKER);
   });
 
   it("splits oversized provider tokens without splitting source text", () => {

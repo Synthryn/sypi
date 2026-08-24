@@ -136,6 +136,7 @@ function textNodeParts(node: TextNode | null): string[] {
 export class MarkdownController {
   private sourceNode: TextNode | null = null;
   private sourceInputValue: string | undefined;
+  private sourceInputOverflowValue = false;
   private sourceTextValue: string | undefined;
   private sourceLengthValue = 0;
   private blocksValue: MarkdownBlock[] = [];
@@ -153,6 +154,7 @@ export class MarkdownController {
   private resetsValue = 0;
   private truncatedCharactersValue = 0;
   private truncatedValue = false;
+  private sourceOverflowValue = false;
   private chunkInputOverflowValue = false;
   private snapshotValue: MarkdownControllerSnapshot | undefined;
   private lastChunkCursor: ChunkCursor | undefined;
@@ -220,6 +222,7 @@ export class MarkdownController {
   append(chunk: string): MarkdownControllerSnapshot {
     if (typeof chunk !== "string") throw new TypeError("markdown chunk must be a string");
     this.sourceInputValue = undefined;
+    this.sourceInputOverflowValue = false;
     this.clearChunkInput();
     this.appendInternal(chunk);
     return this.snapshot;
@@ -228,6 +231,7 @@ export class MarkdownController {
   /** Add a burst of chunks and publish one resulting snapshot. */
   appendMany(chunks: readonly string[]): MarkdownControllerSnapshot {
     this.sourceInputValue = undefined;
+    this.sourceInputOverflowValue = false;
     this.clearChunkInput();
     for (const chunk of chunks) {
       if (typeof chunk !== "string") throw new TypeError("markdown chunk must be a string");
@@ -242,7 +246,15 @@ export class MarkdownController {
     this.clearChunkInput();
     const previousInput = this.sourceInputValue;
     if (previousInput !== undefined) {
-      if (source === previousInput) return this.snapshot;
+      if (source === previousInput && !this.sourceInputOverflowValue) return this.snapshot;
+      if (source === previousInput && this.sourceInputOverflowValue) {
+        // The exact retained prefix is a new, complete source revision. Do
+        // not keep the truncation receipt from the previously oversized input.
+        this.replaceInput();
+        this.appendInternal(source);
+        this.rememberSourceInput(source);
+        return this.snapshot;
+      }
       if (source.startsWith(previousInput)) {
         if (this.truncatedValue && this.sourceLengthValue >= MAX_MARKDOWN_SOURCE_LENGTH) {
           this.rememberSourceInput(source);
@@ -255,6 +267,12 @@ export class MarkdownController {
     }
     const current = this.sourceText();
     if (source === current) {
+      if (this.sourceOverflowValue) {
+        this.replaceInput();
+        this.appendInternal(source);
+        this.rememberSourceInput(source);
+        return this.snapshot;
+      }
       this.rememberSourceInput(source);
       return this.snapshot;
     }
@@ -283,6 +301,7 @@ export class MarkdownController {
    */
   setChunks(chunks: readonly string[]): MarkdownControllerSnapshot {
     this.sourceInputValue = undefined;
+    this.sourceInputOverflowValue = false;
     const overflowWitness = this.chunkOverflowWitnessValue;
     if (this.chunkInputOverflowValue && overflowWitness?.revision === this.revisionValue) {
       if (this.matchesChunkOverflowWitness(chunks, overflowWitness)) {
@@ -303,6 +322,12 @@ export class MarkdownController {
     let consumedChunks: number;
     let consumedChunkOffset: number;
     if (candidate !== undefined) {
+      if (Object.isFrozen(chunks) && candidate.index === chunks.length && candidate.offset === 0) {
+        // Frozen chunk lists cannot mutate behind the cursor. Avoid walking
+        // the retained source again when a render repeats the same revision.
+        this.rememberChunkCursor(chunks, candidate.index, candidate.offset);
+        return this.snapshot;
+      }
       const boundary = this.findChunkBoundary(chunks);
       if (boundary.kind === "mismatch" || boundary.kind === "overflow") {
         this.replaceInput();
@@ -373,6 +398,7 @@ export class MarkdownController {
       this.consumeChunk(accepted);
     }
     if (dropped > 0) {
+      this.sourceOverflowValue = true;
       this.truncatedValue = true;
       this.truncatedCharactersValue += dropped;
     }
@@ -447,6 +473,7 @@ export class MarkdownController {
   private resetInternal(): void {
     this.sourceNode = null;
     this.sourceInputValue = undefined;
+    this.sourceInputOverflowValue = false;
     this.sourceTextValue = undefined;
     this.sourceLengthValue = 0;
     this.blocksValue = [];
@@ -456,6 +483,7 @@ export class MarkdownController {
     this.activeCodeLanguage = null;
     this.truncatedCharactersValue = 0;
     this.truncatedValue = false;
+    this.sourceOverflowValue = false;
     this.chunkInputOverflowValue = false;
     this.chunkOverflowWitnessValue = undefined;
     this.revisionValue += 1;
@@ -586,6 +614,7 @@ export class MarkdownController {
       return;
     }
     this.sourceInputValue = undefined;
+    this.sourceInputOverflowValue = false;
     this.snapshotValue = undefined;
     this.clearChunkInput();
   }
@@ -649,6 +678,7 @@ export class MarkdownController {
 
   private rememberSourceInput(source: string): void {
     this.sourceInputValue = source.slice(0, MAX_MARKDOWN_SOURCE_LENGTH);
+    this.sourceInputOverflowValue = source.length > MAX_MARKDOWN_SOURCE_LENGTH;
   }
 }
 

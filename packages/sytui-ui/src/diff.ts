@@ -23,7 +23,6 @@ export const MAX_DIFF_INTRA_LINE_GRAPHEMES = 2_048;
 export const MAX_DIFF_SPANS_PER_LINE = 512;
 /** Aggregate grapheme segmentation and dynamic-programming work per Diff surface. */
 export const MAX_DIFF_INTRA_LINE_WORK = 4_000_000;
-/** Aggregate grapheme operations materialized on one Diff surface. */
 const MAX_DIFF_INTRA_LINE_OPERATIONS = 32_768;
 /** Maximum dynamic-programming cells admitted for one intraline pair. */
 const MAX_DIFF_INTRA_LINE_MATRIX_CELLS = 1_048_576;
@@ -523,52 +522,43 @@ function formatLineNumber(value: number | undefined, width: number): string {
 }
 
 function rowMarker(kind: DiffLineKind): string {
-  switch (kind) {
-    case "added":
-      return "+";
-    case "removed":
-      return "-";
-    case "hunk":
-      return "@";
-    case "meta":
-      return "!";
-    case "context":
-      return " ";
-  }
+  return DIFF_ROW_MARKERS[kind];
 }
+
+const DIFF_ROW_MARKERS: Readonly<Record<DiffLineKind, string>> = Object.freeze({
+  added: "+",
+  removed: "-",
+  hunk: "@",
+  meta: "!",
+  context: " ",
+});
 
 function rowTone(kind: DiffLineKind): TextProps["tone"] {
-  switch (kind) {
-    case "added":
-      return "success";
-    case "removed":
-      return "danger";
-    case "hunk":
-      return "accent";
-    case "meta":
-      return "muted";
-    case "context":
-      return "default";
-  }
+  return DIFF_ROW_TONES[kind];
 }
 
+const DIFF_ROW_TONES: Readonly<Record<DiffLineKind, TextProps["tone"]>> = Object.freeze({
+  added: "success",
+  removed: "danger",
+  hunk: "accent",
+  meta: "muted",
+  context: "default",
+});
+
 function widthMode(columns: number): DiffWidthMode {
-  if (columns < 32) return "minimal";
-  if (columns < 64) return "compact";
-  if (columns < 96) return "standard";
-  return "wide";
+  return columns < 32 ? "minimal" : columns < 64 ? "compact" : columns < 96 ? "standard" : "wide";
 }
 
 function countRows(rows: readonly NormalizedDiffLine[]): DiffCounts {
-  return rows.reduce(
-    (counts, row) => {
-      if (row.kind === "added") return { ...counts, added: counts.added + 1 };
-      if (row.kind === "removed") return { ...counts, removed: counts.removed + 1 };
-      if (row.kind === "context") return { ...counts, context: counts.context + 1 };
-      return counts;
-    },
-    { added: 0, removed: 0, context: 0 },
-  );
+  let added = 0;
+  let removed = 0;
+  let context = 0;
+  for (const row of rows) {
+    if (row.kind === "added") added += 1;
+    else if (row.kind === "removed") removed += 1;
+    else if (row.kind === "context") context += 1;
+  }
+  return { added, removed, context };
 }
 
 function diffSummary(counts: DiffCounts, total: number): string {
@@ -589,8 +579,18 @@ function withIntralineSpans(
   rows: readonly NormalizedDiffLine[],
   enabled: boolean,
 ): readonly NormalizedDiffLine[] {
-  if (!enabled || rows.length < 2) return Object.freeze(rows);
   const result = [...rows];
+  let spanBudget = MAX_DIFF_INTRA_LINE_OPERATIONS;
+  for (let index = 0; index < result.length; index += 1) {
+    const row = result[index];
+    if (row?.spans === undefined) continue;
+    if (row.spans.length > spanBudget) {
+      result[index] = { ...row, spans: undefined };
+      continue;
+    }
+    spanBudget -= row.spans.length;
+  }
+  if (!enabled || rows.length < 2 || spanBudget <= 0) return Object.freeze(result);
   const budget: IntralineBudget = {
     workRemaining: MAX_DIFF_INTRA_LINE_WORK,
     operationsRemaining: MAX_DIFF_INTRA_LINE_OPERATIONS,
@@ -611,6 +611,9 @@ function withIntralineSpans(
     }
     const pair = intralinePair(removed.content, added.content, budget);
     if (pair === null) continue;
+    const pairSpanCount = pair.value.removed.length + pair.value.added.length;
+    if (pairSpanCount > spanBudget) break;
+    spanBudget -= pairSpanCount;
     result[index] = { ...removed, spans: pair.value.removed };
     result[index + 1] = { ...added, spans: pair.value.added };
   }
@@ -643,9 +646,6 @@ function intralinePair(
 ): IntralinePairResult | null {
   if (before.length + after.length > budget.operationsRemaining) budget.operationsRemaining = 0;
   if (budget.operationsRemaining === 0) return null;
-  // Reserve the scan as well as the matrix. Without this reservation, many
-  // long one-sided rows could each be segmented even though no matrix was
-  // admitted, making the component budget meaningless in practice.
   const estimatedWork = intralineWorkEstimate(before.length, after.length);
   if (estimatedWork > budget.workRemaining) budget.workRemaining = 0;
   if (budget.workRemaining === 0) return null;
@@ -866,16 +866,13 @@ function truncationRow(id: UIKey, remaining = 0): NormalizedDiffLine {
 }
 
 function normalizeKind(value: DiffLineKind | undefined): DiffLineKind {
-  switch (value) {
-    case "added":
-    case "removed":
-    case "context":
-    case "hunk":
-    case "meta":
-      return value;
-    case undefined:
-      return "context";
-    default:
-      return "context";
-  }
+  return value !== undefined && DIFF_LINE_KINDS.has(value) ? value : "context";
 }
+
+const DIFF_LINE_KINDS: ReadonlySet<DiffLineKind> = new Set([
+  "added",
+  "removed",
+  "context",
+  "hunk",
+  "meta",
+]);

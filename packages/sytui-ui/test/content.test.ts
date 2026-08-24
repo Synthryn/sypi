@@ -516,6 +516,50 @@ describe("SyTUI content surfaces", () => {
     expect(second.metrics.truncatedCharacters).toBe(512);
   });
 
+  it("treats the retained prefix of an oversized source as a replacement", () => {
+    const controller = new MarkdownController();
+    const oversized = "x".repeat(MAX_MARKDOWN_SOURCE_LENGTH + 128);
+    const first = controller.setSource(oversized);
+    const retained = controller.setSource(oversized.slice(0, MAX_MARKDOWN_SOURCE_LENGTH));
+
+    expect(first.truncated).toBe(true);
+    expect(retained).not.toBe(first);
+    expect(retained.truncated).toBe(false);
+    expect(retained.source).toHaveLength(MAX_MARKDOWN_SOURCE_LENGTH);
+    expect(retained.metrics.resets).toBe(1);
+  });
+
+  it("avoids rereading an unchanged frozen chunk revision", () => {
+    let reads = 0;
+    const mutableChunks = Array.from({ length: 4 }, (_, index) => `line ${String(index)}\n`);
+    for (let index = 0; index < mutableChunks.length; index += 1) {
+      const value = mutableChunks[index];
+      Object.defineProperty(mutableChunks, index, {
+        configurable: false,
+        enumerable: true,
+        get: () => {
+          reads += 1;
+          return value;
+        },
+      });
+    }
+    const chunks = Object.freeze(mutableChunks);
+    const controller = new MarkdownController();
+    controller.setChunks(chunks);
+    const initialReads = reads;
+    const repeated = controller.setChunks(chunks);
+
+    expect(repeated).toBe(controller.snapshot);
+    expect(reads).toBe(initialReads);
+  });
+
+  it("keeps direct newline-heavy Markdown parsing bounded", () => {
+    const surface = Markdown({ source: "\n".repeat(MAX_MARKDOWN_SOURCE_LENGTH) });
+
+    expect(surface.children).toHaveLength(1);
+    expect(textOf(surface)).toContain(MARKDOWN_TRUNCATION_MARKER);
+  });
+
   it("retains parser work when growing chunk arrays are recreated", () => {
     const controller = new MarkdownController();
     const chunks: string[] = [];
