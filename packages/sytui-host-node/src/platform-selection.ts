@@ -6,6 +6,7 @@ import type {
   PlatformModeCapabilities,
   PlatformAdapter,
   PlatformEncoderProfile,
+  PlatformMouseCapturePolicy,
   PlatformProfileSelection,
   PlatformRouteHint,
   PlatformRouteConfiguration,
@@ -145,9 +146,13 @@ export function selectPlatformProfileFromAdapters(
           adapter: adapters.conpty,
           profile: encoderProfile({ kind: "ansi" }, evidence.noColor === true),
           rawMode: true,
-          modes: applyModeCapabilities(WINDOWS_MODES, evidence.capabilities, route),
+          modes: applyMouseCapturePolicy(
+            applyModeCapabilities(WINDOWS_MODES, evidence.capabilities, route),
+            evidence.mouseCapture,
+          ),
         },
         route,
+        evidence.mouseCapture,
       );
     }
     return plainSelection(adapters.plain, route);
@@ -167,9 +172,13 @@ export function selectPlatformProfileFromAdapters(
       adapter: adapters.posixTty,
       profile: encoderProfile({ kind: "terminfo", name: evidence.term }, evidence.noColor === true),
       rawMode: true,
-      modes: applyModeCapabilities(profile.modes, evidence.capabilities, profile.route),
+      modes: applyMouseCapturePolicy(
+        applyModeCapabilities(profile.modes, evidence.capabilities, profile.route),
+        evidence.mouseCapture,
+      ),
     },
     profile.route,
+    evidence.mouseCapture,
   );
 }
 
@@ -253,6 +262,7 @@ export function isPosixProfileSelectionConsistentFromAdapters(
   const expected = selectPlatformProfileFromAdapters(
     {
       ...(selection.route === undefined ? {} : { route: selection.route }),
+      ...(selection.mouseCapture === undefined ? {} : { mouseCapture: selection.mouseCapture }),
       inputIsTTY: true,
       noColor: selection.profile.noColor === true,
       outputIsTTY: true,
@@ -269,7 +279,8 @@ export function isPosixProfileSelectionConsistentFromAdapters(
   return (
     expected.kind === "posix-tty" &&
     sameEncoderProfileIdentity(expected.profile, selection.profile) &&
-    sameTerminalModes(expected.modes, selection.modes)
+    sameTerminalModes(expected.modes, selection.modes) &&
+    expected.mouseCapture === selection.mouseCapture
   );
 }
 
@@ -282,6 +293,7 @@ interface ProfileSelectionEvidence {
   readonly term: unknown;
   readonly route: unknown;
   readonly capabilities: PlatformModeCapabilities | undefined;
+  readonly mouseCapture: PlatformMouseCapturePolicy | undefined;
   readonly conptyBuild: unknown;
 }
 
@@ -299,6 +311,7 @@ function parseProfileSelectionInput(value: unknown): ProfileSelectionEvidence | 
     "route",
     "term",
     "capabilities",
+    "mouseCapture",
   ]);
   try {
     const keys = Reflect.ownKeys(value);
@@ -321,6 +334,8 @@ function parseProfileSelectionInput(value: unknown): ProfileSelectionEvidence | 
     }
     const capabilities = parseModeCapabilities(properties.get("capabilities"));
     if (capabilities === null) return null;
+    const mouseCapture = properties.get("mouseCapture");
+    if (mouseCapture !== undefined && !isMouseCapturePolicy(mouseCapture)) return null;
     return {
       platform: properties.get("platform"),
       inputIsTTY: properties.get("inputIsTTY"),
@@ -330,6 +345,7 @@ function parseProfileSelectionInput(value: unknown): ProfileSelectionEvidence | 
       term: properties.get("term"),
       route: properties.get("route"),
       capabilities,
+      mouseCapture,
       conptyBuild: properties.get("conptyBuild"),
     };
   } catch {
@@ -340,12 +356,14 @@ function parseProfileSelectionInput(value: unknown): ProfileSelectionEvidence | 
 function plainSelection(
   adapter: PlatformAdapter,
   route?: PlatformRouteHint,
+  mouseCapture?: PlatformMouseCapturePolicy,
 ): PlatformProfileSelection {
   return Object.freeze({
     kind: "plain",
     adapter,
     profile: Object.freeze({ kind: "plain" }),
     rawMode: false,
+    ...(mouseCapture === undefined || mouseCapture === "auto" ? {} : { mouseCapture }),
     ...(route === undefined || route === "direct" ? {} : { route }),
     modes: PLAIN_MODES,
   });
@@ -354,9 +372,16 @@ function plainSelection(
 function withRoute(
   selection: Omit<PlatformProfileSelection, "route">,
   route: PlatformRouteHint | undefined,
+  mouseCapture?: PlatformMouseCapturePolicy,
 ): PlatformProfileSelection {
   return Object.freeze(
-    route === undefined || route === "direct" ? selection : { ...selection, route },
+    route === undefined || route === "direct"
+      ? mouseCapture === undefined || mouseCapture === "auto"
+        ? selection
+        : { ...selection, mouseCapture }
+      : mouseCapture === undefined || mouseCapture === "auto"
+        ? { ...selection, route }
+        : { ...selection, mouseCapture, route },
   );
 }
 
@@ -422,6 +447,18 @@ function applyModeCapabilities(
     cursor: capabilities.cursor ?? modes.cursor,
     mouse: capabilities.mouse ?? modes.mouse,
   });
+}
+
+function applyMouseCapturePolicy(
+  modes: Readonly<PlatformProfileSelection["modes"]>,
+  policy: PlatformMouseCapturePolicy | undefined,
+): PlatformProfileSelection["modes"] {
+  if (policy === undefined || policy === "auto" || policy === "capture") return modes;
+  return Object.freeze({ ...modes, mouse: false });
+}
+
+function isMouseCapturePolicy(value: unknown): value is PlatformMouseCapturePolicy {
+  return value === "auto" || value === "capture" || value === "passthrough";
 }
 
 function capabilityRouteMatches(

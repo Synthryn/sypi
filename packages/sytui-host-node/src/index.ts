@@ -254,6 +254,7 @@ export type {
   PlatformAdapterErrorCode,
   PlatformAdapterKind,
   PlatformModeCapabilities,
+  PlatformMouseCapturePolicy,
   PlatformProfileSelection,
   PlatformProfileSelectionInput,
   PlatformAdapterValidation,

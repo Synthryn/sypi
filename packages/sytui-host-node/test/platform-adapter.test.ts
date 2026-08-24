@@ -226,6 +226,51 @@ describe("SyTUI platform adapters", () => {
     ).toEqual({ kind: "ansi", noColor: true });
   });
 
+  it("keeps terminal text selection available when mouse capture is bypassed", () => {
+    expect(
+      selectPlatformProfile({
+        mouseCapture: "passthrough",
+        platform: "linux",
+        inputIsTTY: true,
+        outputIsTTY: true,
+        rawModeAvailable: true,
+        noColor: true,
+        term: "xterm-256color",
+      }),
+    ).toMatchObject({
+      kind: "posix-tty",
+      profile: { kind: "terminfo", name: "xterm-256color", noColor: true },
+      rawMode: true,
+      modes: { alternateScreen: true, bracketedPaste: true, cursor: true, mouse: false },
+    });
+  });
+
+  it("requires route-scoped capability evidence before capturing mouse reports", () => {
+    const base = {
+      mouseCapture: "capture" as const,
+      platform: "linux",
+      inputIsTTY: true,
+      outputIsTTY: true,
+      rawModeAvailable: true,
+      noColor: false,
+      route: "tmux" as const,
+      term: "xterm-256color",
+    };
+    expect(selectPlatformProfile(base).modes.mouse).toBe(false);
+    expect(
+      selectPlatformProfile({
+        ...base,
+        capabilities: { route: "tmux", mouse: true },
+      }).modes.mouse,
+    ).toBe(true);
+    expect(
+      selectPlatformProfile({
+        ...base,
+        capabilities: { route: "tmux", mouse: false },
+      }).modes.mouse,
+    ).toBe(false);
+  });
+
   it("selects POSIX using only the injected TERM and never claims xterm by default", () => {
     const selected = selectPlatformProfile({
       platform: "linux",

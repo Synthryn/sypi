@@ -70,6 +70,11 @@ import {
 } from "./facade-types.ts";
 import { projectedHoverOwner } from "./hover-state.ts";
 import { createJobControlSignalSource, defaultJobControlStop } from "./job-control-boundary.ts";
+import {
+  applyMouseCaptureStyle,
+  mergeStyleEnvironments,
+  resolveCanonicalRenderOptions,
+} from "./mouse-capture.ts";
 import { normalizePublicCommandInvocation, normalizePublicMouseEvent } from "./pointer-metadata.ts";
 
 export type * from "./public-types.ts";
@@ -392,9 +397,8 @@ function createSytuiAppInternal<State>(
       styleEnvironment,
       theme,
     } = options;
-    const { environment, input, interrupts, onRead, output, rawMode, resourceProfile, surfaceId } =
-      options.advanced ?? {};
-    const jobControlOptions = resolveJobControlOptions(interrupts, runOwnedJobControl);
+    const advanced = options.advanced;
+    const jobControlOptions = resolveJobControlOptions(advanced?.interrupts, runOwnedJobControl);
     const { enabled: jobControl, source: jobControlSource } = jobControlOptions;
     const explicitInputBindings = normalizeInputBindings(inputBinding, configuredInputBindings);
     const inputAttachmentManager = createInputAttachmentManager(explicitInputBindings);
@@ -405,10 +409,8 @@ function createSytuiAppInternal<State>(
       styleEnvironment,
       renderParts.styleEnvironment,
     );
-    const canonicalRenderOptions: SytuiRenderOptions =
-      renderParts.options.theme === undefined && theme === undefined
-        ? renderParts.options
-        : Object.freeze({ ...renderParts.options, theme: renderParts.options.theme ?? theme });
+    const styledMouseEnvironment = applyMouseCaptureStyle(requestedStyleEnvironment, advanced);
+    const canonicalRenderOptions = resolveCanonicalRenderOptions(renderParts.options, theme);
     let resolvedStyleEnvironment: Readonly<PublicTypes.StyleEnvironment> | undefined;
     const canonicalRenderRoot = createSytuiRenderRootWithProvider(
       canonicalRenderOptions,
@@ -446,7 +448,7 @@ function createSytuiAppInternal<State>(
       () => currentInteraction?.snapshot.focusedNodeId ?? null,
     );
     const dimensions = initialViewport(options, render);
-    const lifecycle = createInterruptLifecycle(interrupts?.enabled !== false);
+    const lifecycle = createInterruptLifecycle(advanced?.interrupts?.enabled !== false);
     const interactionParts = createPublicInteraction(
       existingInteractionOptions,
       interactionOptions,
@@ -460,25 +462,26 @@ function createSytuiAppInternal<State>(
       resumeFromJobControl: (() => void) | null = null;
     const assembled = assemblePublicNodeApp({
       dimensions,
-      environment,
-      input,
-      inputOwnership: options.advanced?.inputOwnership,
+      environment: advanced?.environment,
+      input: advanced?.input,
+      inputOwnership: advanced?.inputOwnership,
+      mouseCapture: advanced?.mouseCapture,
       interaction: publicInteraction,
       jobControl,
       jobControlResume: () => resumeFromJobControl?.(),
       jobControlSource,
       jobControlStop: jobControlOptions.stop,
       jobControlSuspended: () => suspendForJobControl?.(),
-      onRead: createReadHandler(interrupts, onRead, lifecycle.requestClose),
-      output,
-      rawMode,
+      onRead: createReadHandler(advanced?.interrupts, advanced?.onRead, lifecycle.requestClose),
+      output: advanced?.output,
+      rawMode: advanced?.rawMode,
       renderRoot,
       resourceProfile: normalizeTerminalResourceProfile(
-        resourceProfile ?? DEFAULT_RESOURCE_PROFILE,
+        advanced?.resourceProfile ?? DEFAULT_RESOURCE_PROFILE,
       ),
       source,
-      styleEnvironment: requestedStyleEnvironment,
-      surfaceId,
+      styleEnvironment: styledMouseEnvironment,
+      surfaceId: advanced?.surfaceId,
     });
     suspendForJobControl = () => assembled.app.suspendForJobControl();
     resumeFromJobControl = () => assembled.app.resumeFromJobControl();
@@ -532,6 +535,7 @@ interface PublicNodeAssemblyRequest<State> {
   readonly environment: SytuiAdvancedAppOptions["environment"];
   readonly input: StdioInputStream | undefined;
   readonly inputOwnership: SytuiAdvancedAppOptions["inputOwnership"];
+  readonly mouseCapture: SytuiAdvancedAppOptions["mouseCapture"];
   readonly interaction: ReturnType<typeof createFacadeInteractionHost>;
   readonly jobControl: boolean;
   readonly jobControlResume: () => void;
@@ -556,6 +560,7 @@ function assemblePublicNodeApp<State>(
     dimensions: request.dimensions,
     ...(request.input === undefined ? {} : { input: request.input }),
     ...(request.inputOwnership === undefined ? {} : { inputOwnership: request.inputOwnership }),
+    ...(request.mouseCapture === undefined ? {} : { mouseCapture: request.mouseCapture }),
     ...(request.onRead === undefined ? {} : { onRead: request.onRead }),
     ...(request.output === undefined ? {} : { output: request.output }),
     ...(request.rawMode === undefined ? {} : { rawMode: request.rawMode }),
@@ -763,14 +768,6 @@ function splitRenderOptions(render: SytuiRenderOptions | undefined): Readonly<{
     options,
     ...(styleEnvironment === undefined ? {} : { styleEnvironment }),
   });
-}
-
-function mergeStyleEnvironments(
-  appStyleEnvironment: PublicTypes.StyleEnvironment | undefined,
-  renderStyleEnvironment: PublicTypes.StyleEnvironment | undefined,
-): PublicTypes.StyleEnvironment | undefined {
-  if (appStyleEnvironment === undefined && renderStyleEnvironment === undefined) return undefined;
-  return Object.freeze({ ...appStyleEnvironment, ...renderStyleEnvironment });
 }
 
 interface JobControlOptions {

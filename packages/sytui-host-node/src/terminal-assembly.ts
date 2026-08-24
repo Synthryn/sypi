@@ -26,6 +26,7 @@ import {
   type ConptyBuildConfiguration,
   type PlatformAdapter,
   type PlatformModeCapabilities,
+  type PlatformMouseCapturePolicy,
   type PlatformProfileSelection,
   type PlatformRouteHint,
   type PlatformRouteConfiguration,
@@ -67,6 +68,8 @@ export interface NodeTerminalEnvironment {
   readonly route?: PlatformRouteHint;
   /** Optional mode witness scoped to the selected route. */
   readonly capabilities?: PlatformModeCapabilities;
+  /** Optional physical mouse-reporting policy; omitted preserves route defaults. */
+  readonly mouseCapture?: PlatformMouseCapturePolicy;
   readonly conptyBuild?: ConptyBuildConfiguration;
   /** Trusted initial viewport used by both interaction and stdio boundaries. */
   readonly dimensions?: TerminalDimensions;
@@ -114,6 +117,8 @@ export interface NodeTerminalAppFactoryOptions<State, Root> extends Omit<
   /** Trusted initial viewport for hosts without a reliable stream size. */
   readonly dimensions?: TerminalDimensions;
   readonly environment?: NodeTerminalEnvironment;
+  /** Request application mouse reports or leave terminal selection untouched. */
+  readonly mouseCapture?: PlatformMouseCapturePolicy;
   /** @deprecated use `advanced` for low-level assembly overrides. */
   readonly handle?: NodeTerminalHandle;
   /** @deprecated use `advanced` for low-level assembly overrides. */
@@ -199,7 +204,7 @@ export function assembleNodeTerminalApp<State, Root>(
   }
 
   rejectLegacyAssemblyOverrides(options);
-  const selection = selectPlatformProfile(environment);
+  const selection = selectNodePlatformProfile(options, environment);
   const route = createPlatformRouteEvidence(selection);
   const dimensions = terminalViewport(
     options.dimensions ?? environment.dimensions,
@@ -359,6 +364,17 @@ function assembleAdvancedTerminalApp<State, Root>(
 
 function isEnabledOverride(value: unknown): boolean {
   return value === undefined || value === true;
+}
+
+function selectNodePlatformProfile<State, Root>(
+  options: NodeTerminalAppFactoryOptions<State, Root>,
+  environment: NodeTerminalEnvironment,
+): PlatformProfileSelection {
+  return selectPlatformProfile(
+    options.mouseCapture === undefined
+      ? environment
+      : { ...environment, mouseCapture: options.mouseCapture },
+  );
 }
 
 const POSIX_RESIZE_PLATFORMS: ReadonlySet<string> = new Set<string>([

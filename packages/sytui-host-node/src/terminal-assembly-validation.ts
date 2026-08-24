@@ -49,6 +49,7 @@ const ADVANCED_MIXED_OPTION_KEYS = Object.freeze([
   "environment",
   "input",
   "inputOwnership",
+  "mouseCapture",
   "jobControl",
   "jobControlSource",
   "jobControlResume",

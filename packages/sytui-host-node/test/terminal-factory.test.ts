@@ -546,6 +546,61 @@ describe("terminal app factory", () => {
     await expect(runtime.host.close()).resolves.toMatchObject({ outcome: "closed" });
   });
 
+  it("restores terminal selection passthrough without acquiring mouse mode", async () => {
+    const input = new FactoryInput();
+    const output = new FactoryOutput();
+    const runtime = createNodeTerminalApp({
+      ...factoryOptions(input, output),
+      environment: {
+        inputIsTTY: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+      mouseCapture: "passthrough",
+    });
+
+    await expect(runtime.host.open()).resolves.toMatchObject({ state: "active" });
+    expect(runtime.selection.modes.mouse).toBe(false);
+    expect(runtime.session.snapshot.mode.leases).not.toContainEqual(
+      expect.objectContaining({ mode: "mouse" }),
+    );
+    const openedBytes = new TextDecoder().decode(Uint8Array.from(output.bytes));
+    expect(openedBytes).not.toContain("\u001b[?1002h");
+    expect(openedBytes).not.toContain("\u001b[?1006h");
+
+    await expect(runtime.host.close()).resolves.toMatchObject({ outcome: "closed" });
+    const closedBytes = new TextDecoder().decode(Uint8Array.from(output.bytes));
+    expect(closedBytes).not.toContain("\u001b[?1002l");
+    expect(closedBytes).not.toContain("\u001b[?1006l");
+  });
+
+  it("emits mouse restoration bytes only for a negotiated capture lease", async () => {
+    const input = new FactoryInput();
+    const output = new FactoryOutput();
+    const runtime = createNodeTerminalApp({
+      ...factoryOptions(input, output),
+      environment: {
+        inputIsTTY: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+      mouseCapture: "capture",
+    });
+
+    await expect(runtime.host.open()).resolves.toMatchObject({ state: "active" });
+    expect(runtime.selection.modes.mouse).toBe(true);
+    const openedBytes = new TextDecoder().decode(Uint8Array.from(output.bytes));
+    expect(openedBytes).toContain("\u001b[?1002h\u001b[?1006h");
+
+    await expect(runtime.host.close()).resolves.toMatchObject({ outcome: "closed" });
+    const closedBytes = new TextDecoder().decode(Uint8Array.from(output.bytes));
+    expect(closedBytes).toContain("\u001b[?1006l\u001b[?1002l");
+  });
+
   it("collects TERM for an interactive POSIX route", () => {
     withProcessEnvironment({ term: "xterm-256color" }, () => {
       const runtime = createNodeTerminalApp({

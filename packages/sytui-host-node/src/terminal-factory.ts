@@ -146,6 +146,9 @@ function resolveNodeEnvironment<State, Root>(
     ...(hostEnvironment.capabilities === undefined
       ? {}
       : { capabilities: hostEnvironment.capabilities }),
+    ...(options.environment?.mouseCapture === undefined
+      ? {}
+      : { mouseCapture: options.environment.mouseCapture }),
     ...(hostEnvironment.term === undefined ? {} : { term: hostEnvironment.term }),
     ...(route === undefined ? {} : { route }),
   });

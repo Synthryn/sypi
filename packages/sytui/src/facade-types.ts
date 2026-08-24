@@ -82,6 +82,15 @@ export type SytuiProcessFailureEvent = "uncaughtException" | "unhandledRejection
 /** Controls whether a high-level app may change stdin flow state. */
 export type StdioInputOwnership = "borrowed" | "owned";
 
+/**
+ * Controls physical terminal mouse reporting independently from render styles.
+ *
+ * `auto` preserves route-derived defaults, `capture` uses mouse reports only
+ * after the selected route has negotiated support, and `passthrough` leaves
+ * terminal text selection and other terminal-owned pointer gestures intact.
+ */
+export type SytuiMouseCapturePolicy = "auto" | "capture" | "passthrough";
+
 /** Signal source recorded on a completed public run receipt. */
 export type SytuiRunSignal = SytuiProcessSignal | "interrupt" | "terminate";
 
@@ -244,6 +253,18 @@ export interface SytuiTerminalEnvironment {
   /** Trusted initial dimensions used when no explicit render viewport is set. */
   readonly dimensions?: SytuiTerminalDimensions;
   readonly inputIsTTY?: boolean;
+  /** Optional route identity used to scope capability witnesses. */
+  readonly route?: "direct" | "pipe" | "ssh" | "tmux" | "zellij" | "screen";
+  /** Optional route-scoped terminal mode evidence. */
+  readonly capabilities?: Readonly<{
+    readonly route?: "direct" | "pipe" | "ssh" | "tmux" | "zellij" | "screen";
+    readonly alternateScreen?: boolean;
+    readonly bracketedPaste?: boolean;
+    readonly cursor?: boolean;
+    readonly mouse?: boolean;
+  }>;
+  /** Optional environment-level physical mouse policy for host integrations. */
+  readonly mouseCapture?: SytuiMouseCapturePolicy;
   readonly noColor?: boolean;
   readonly outputIsTTY?: boolean;
   readonly platform?: string;
@@ -263,6 +284,8 @@ export interface SytuiAdvancedAppOptions {
   readonly input?: SytuiInputStream;
   /** `borrowed` leaves caller-managed stdin flow untouched; `owned` is the default. */
   readonly inputOwnership?: StdioInputOwnership;
+  /** Request application mouse reports or preserve terminal text selection. */
+  readonly mouseCapture?: SytuiMouseCapturePolicy;
   readonly output?: SytuiOutputStream;
   readonly rawMode?: boolean;
   readonly surfaceId?: string;

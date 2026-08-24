@@ -26,6 +26,16 @@ export type PlatformAdapterKind = "conpty" | "plain" | "posix-tty";
 export type PlatformAdapterVersion = typeof ADAPTER_VERSION;
 export type PlatformConfigurationRevision = typeof CONFIGURATION_REVISION;
 
+/**
+ * Physical mouse-reporting policy for one terminal surface.
+ *
+ * `auto` keeps the route-derived mode floor. `capture` opts into application
+ * mouse reports only when the selected route has negotiated that capability;
+ * it never upgrades an unproven peer route. `passthrough` leaves terminal
+ * selection and other terminal-owned pointer gestures untouched.
+ */
+export type PlatformMouseCapturePolicy = "auto" | "capture" | "passthrough";
+
 /** A validated positive terminal viewport supplied by the Node host boundary. */
 export interface TerminalDimensions {
   readonly columns: number;
@@ -76,6 +86,8 @@ export interface PlatformProfileSelectionInput {
    * witnesses must include the same route identity.
    */
   readonly capabilities?: PlatformModeCapabilities;
+  /** Optional physical mouse-reporting policy; omitted preserves route defaults. */
+  readonly mouseCapture?: PlatformMouseCapturePolicy;
   /** Windows callers must supply the observed ConPTY build. */
   readonly conptyBuild?: ConptyBuildConfiguration;
 }
@@ -85,6 +97,8 @@ export interface PlatformProfileSelection {
   readonly adapter: PlatformAdapter | null;
   readonly profile: PlatformEncoderProfile;
   readonly rawMode: boolean;
+  /** Explicit mouse policy retained for advanced-selection consistency checks. */
+  readonly mouseCapture?: PlatformMouseCapturePolicy;
   /** Route hint retained for route evidence; direct routes omit this field. */
   readonly route?: PlatformRouteHint;
   readonly modes: Readonly<{
