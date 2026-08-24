@@ -792,7 +792,20 @@ test("binds comprehensive consumer evidence to the exact packed artifact", () =>
     packageDigests: { sytui: "c".repeat(64) },
     spec: artifact.spec,
     status: "passed",
-    takeover: { lifecycle: "passed", writes: 2 },
+    takeover: {
+      interactionCoverage: [
+        "accessibility",
+        "click",
+        "drag",
+        "focus",
+        "keyboard",
+        "no-color",
+        "resize-20-columns",
+        "wheel",
+      ],
+      lifecycle: "passed",
+      writes: 2,
+    },
   };
   const receipt = buildReleaseCandidateReceipt({ artifact, consumer });
   assert.equal(validateReleaseCandidateReceipt(receipt, artifact).status, "passed");
@@ -810,6 +823,19 @@ test("binds comprehensive consumer evidence to the exact packed artifact", () =>
   assert.throws(
     () => validateReleaseCandidateReceipt(incomplete, artifact),
     /path coverage is incomplete/u,
+  );
+  const incompleteTakeover = structuredClone(receipt);
+  incompleteTakeover.consumer.takeover.interactionCoverage.pop();
+  incompleteTakeover.receiptHash = digestText(
+    canonicalJson(
+      Object.fromEntries(
+        Object.entries(incompleteTakeover).filter(([key]) => key !== "receiptHash"),
+      ),
+    ),
+  );
+  assert.throws(
+    () => validateReleaseCandidateReceipt(incompleteTakeover, artifact),
+    /takeover interaction coverage is incomplete/u,
   );
 });
 
@@ -838,6 +864,11 @@ test("writes a digest-bound consumer harness instead of an unbound registry prob
     const source = readFileSync(join(directory, "verify.mjs"), "utf8");
     assert.match(source, /runIntegratedSoak/u);
     assert.match(source, /candidate-tarballs/u);
+    assert.match(source, /noColor/u);
+    assert.match(source, /resize-20-columns/u);
+    assert.match(source, /pointerStep/u);
+    assert.match(source, /focusStep/u);
+    assert.match(source, /accessibility/u);
     assert.match(source, /process\.memoryUsage\(\)/u);
     assert.equal((source.match(/process\.memoryUsage\(\)/gu) ?? []).length, 8);
     assert.match(

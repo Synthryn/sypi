@@ -4,7 +4,7 @@ import {
   digestText,
   sameJson,
 } from "./release-candidate-pack-support.mjs";
-
+import { validateConsumerTakeoverCoverage } from "./release-candidate-pack-consumer-harness.mjs";
 const REQUIRED_CONSUMER_SOAK_WORKLOADS = Object.freeze([
   "packed-create-app",
   "packed-run-app",
@@ -26,7 +26,6 @@ const REQUIRED_CONSUMER_SOAK_COVERAGE = Object.freeze([
   "teardown",
   "virtualized",
 ]);
-
 export function packageDigestMap(artifact) {
   if (!Array.isArray(artifact?.packages)) {
     throw new Error("release candidate package records are required for receipt binding");
@@ -55,6 +54,7 @@ export function buildReleaseCandidateReceipt({ artifact, consumer }) {
   if (consumer.integratedSoak?.status !== "passed") {
     throw new Error("release candidate integrated soak did not produce a passing receipt");
   }
+  validateConsumerTakeoverCoverage(consumer.takeover);
   const unsigned = {
     schemaVersion: RELEASE_CANDIDATE_RECEIPT_SCHEMA_VERSION,
     artifactDigest: expectedArtifactDigest,
@@ -105,12 +105,10 @@ export function validateReleaseCandidateReceipt(receipt, artifact) {
     throw new Error("release candidate consumer receipt schema version is unsupported");
   }
   validateReceiptBinding(receipt, artifact, expectedArtifactDigest);
-  if (
-    receipt.consumer.packageCount !== artifact.packageNames.length ||
-    receipt.consumer.takeover?.lifecycle !== "passed"
-  ) {
+  if (receipt.consumer.packageCount !== artifact.packageNames.length) {
     throw new Error("release candidate consumer takeover coverage is incomplete");
   }
+  validateConsumerTakeoverCoverage(receipt.consumer.takeover);
   if (receipt.integratedSoak?.status !== "passed") {
     throw new Error("release candidate integrated soak receipt did not pass");
   }
