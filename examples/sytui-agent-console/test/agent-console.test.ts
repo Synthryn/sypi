@@ -151,6 +151,41 @@ describe("agent console consumer", () => {
     burst.dispose();
   });
 
+  it("resets an overflow receipt at flush and replacement boundaries", () => {
+    const model = createAgentConsoleModel();
+    const oversized = "x".repeat(MAX_PENDING_STREAM_BYTES + 1);
+
+    model.appendStreamChunk(oversized);
+    expect(
+      model.controllers.transcript.snapshot.entries.filter(
+        (entry) => entry.content === STREAM_OVERFLOW_MARKER,
+      ),
+    ).toHaveLength(1);
+
+    model.flushStream();
+    model.flushStream();
+    expect(
+      model.controllers.transcript.snapshot.entries.filter(
+        (entry) => entry.content === STREAM_OVERFLOW_MARKER,
+      ),
+    ).toHaveLength(1);
+
+    model.appendStreamChunk("replacement");
+    model.flushStream();
+    model.appendStreamChunk("next\n");
+
+    expect(model.controllers.transcript.snapshot.entries.slice(-2)).toMatchObject([
+      { content: "replacement", role: "assistant" },
+      { content: "next", role: "assistant" },
+    ]);
+    expect(
+      model.controllers.transcript.snapshot.entries.filter(
+        (entry) => entry.content === STREAM_OVERFLOW_MARKER,
+      ),
+    ).toHaveLength(1);
+    model.dispose();
+  });
+
   it("counts a surrogate pair split across chunks once", () => {
     const oneByte = createAgentConsoleModel();
     oneByte.appendStreamChunk("prefix\ud83d");
@@ -221,6 +256,23 @@ describe("agent console consumer", () => {
     });
     expect(oversizedAppend.ok).toBe(false);
     expect(model.controllers.transcript.snapshot).toBe(beforeDispose);
+  });
+
+  it("disposes pending and overflowing stream state without publishing a tail", () => {
+    const model = createAgentConsoleModel();
+    model.appendStreamChunk("pending");
+    model.appendStreamChunk("x".repeat(MAX_PENDING_STREAM_BYTES + 1));
+    const beforeDispose = model.controllers.transcript.snapshot;
+
+    model.dispose();
+    model.flushStream();
+    model.appendStreamChunk("discarded\n");
+
+    expect(model.controllers.transcript.snapshot).toBe(beforeDispose);
+    expect(model.controllers.transcript.snapshot.entries.at(-1)).toMatchObject({
+      content: STREAM_OVERFLOW_MARKER,
+      role: "error",
+    });
   });
 
   it("observes named controller mutations through the public controller set", async () => {

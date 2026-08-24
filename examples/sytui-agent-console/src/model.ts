@@ -308,18 +308,17 @@ function createStreamHandlers(
 
   function flushStream(): void {
     if (isDisposed() || (pendingBytes === 0 && !droppingLine)) return;
-    const content = pendingChunks.join("");
-    clearPending();
     if (droppingLine) {
-      droppingLine = false;
+      resetPendingLine();
       return;
     }
+    const content = pendingChunks.join("");
+    clearPending();
     appendLines([content]);
   }
 
   function dispose(): void {
-    clearPending();
-    droppingLine = false;
+    resetPendingLine();
   }
 
   function appendLines(lines: readonly string[], role: "assistant" | "error" = "assistant"): void {
@@ -351,14 +350,15 @@ function createStreamHandlers(
 
   function bufferPartial(source: string, start: number, end: number): void {
     if (droppingLine || start >= end) return;
-    const bytes = utf8ByteLength(source, start, end);
     const pairCorrection =
       pendingTrailingHighSurrogate && isLowSurrogate(source.charCodeAt(start)) ? 2 : 0;
+    const remainingBytes = MAX_PENDING_STREAM_BYTES - pendingBytes;
+    // Stop measuring once the bounded line cannot fit. The caller owns the
+    // input chunk, so skipping its discarded suffix does not retain it here.
+    const bytes = utf8ByteLength(source, start, end, remainingBytes + pairCorrection);
     const appendedBytes = bytes - pairCorrection;
-    if (pendingBytes + appendedBytes > MAX_PENDING_STREAM_BYTES) {
-      clearPending();
-      droppingLine = true;
-      appendLines([STREAM_OVERFLOW_MARKER], "error");
+    if (appendedBytes > remainingBytes) {
+      markLineOverflow();
       return;
     }
     pendingChunks.push(source.slice(start, end));
@@ -371,8 +371,7 @@ function createStreamHandlers(
 
   function appendPendingLine(): void {
     if (droppingLine) {
-      clearPending();
-      droppingLine = false;
+      resetPendingLine();
       return;
     }
     const content = pendingChunks.join("");
@@ -384,6 +383,17 @@ function createStreamHandlers(
     pendingChunks = [];
     pendingBytes = 0;
     pendingTrailingHighSurrogate = false;
+  }
+
+  function resetPendingLine(): void {
+    clearPending();
+    droppingLine = false;
+  }
+
+  function markLineOverflow(): void {
+    clearPending();
+    droppingLine = true;
+    appendLines([STREAM_OVERFLOW_MARKER], "error");
   }
 
   return Object.freeze({ appendStreamChunk, flushStream, dispose });
@@ -401,7 +411,12 @@ function isDiffLine(content: string): boolean {
   );
 }
 
-function utf8ByteLength(value: string, start = 0, end = value.length): number {
+function utf8ByteLength(
+  value: string,
+  start = 0,
+  end = value.length,
+  maxBytes = Number.POSITIVE_INFINITY,
+): number {
   let bytes = 0;
   for (let index = start; index < end; index++) {
     const code = value.charCodeAt(index);
@@ -419,6 +434,7 @@ function utf8ByteLength(value: string, start = 0, end = value.length): number {
     } else {
       bytes += 3;
     }
+    if (bytes > maxBytes) return bytes;
   }
   return bytes;
 }
