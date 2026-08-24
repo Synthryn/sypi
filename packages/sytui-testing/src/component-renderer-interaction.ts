@@ -75,7 +75,7 @@ export class ComponentTestInteraction {
   readonly #focus: FocusManager;
   readonly #host: InputInteractionHost;
   readonly #inputUnsubscribers: (() => void)[] = [];
-  #dispatchTail: Promise<void> = Promise.resolve();
+  #dispatchTail: Promise<void> | null = null;
   #pendingResizeCallbacks: Promise<ComponentTestError | null>[] = [];
   #pendingActionError: Error | null = null;
 
@@ -112,14 +112,18 @@ export class ComponentTestInteraction {
   }
 
   async dispatch(event: InputParserEvent): Promise<ComponentTestResult<InputInteractionReceipt>> {
-    const queued = this.#dispatchTail.then(() => this.#dispatchNow(event));
+    const queued =
+      this.#dispatchTail === null
+        ? this.#dispatchNow(event)
+        : this.#dispatchTail.then(() => this.#dispatchNow(event));
     // The queue is intentionally kept alive after a failed event so a later
     // caller receives the renderer's settled failure rather than an unhandled
     // rejection from an earlier dispatch.
-    this.#dispatchTail = queued.then(
+    const settled = queued.then(
       () => undefined,
       () => undefined,
     );
+    this.#dispatchTail = settled;
     return queued;
   }
 
