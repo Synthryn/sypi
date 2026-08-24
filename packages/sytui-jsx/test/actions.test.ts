@@ -8,6 +8,7 @@ import {
   jsx,
   projectElement,
   type UIActionContext,
+  type UIActionInput,
 } from "../src/index.ts";
 
 function requireScene(result: ContractResult<SceneSnapshot>): SceneSnapshot {
@@ -170,6 +171,70 @@ describe("SyTUI action registry", () => {
 
     expect(calls.map((call) => call.inputRoute)).toEqual(["keyboard", "pointer"]);
     expect(calls.map((call) => call.commandId)).toEqual(["document.save", "document.save"]);
+  });
+
+  it("fails closed for disabled nodes and bindings on every input route", async () => {
+    const commandId = "dangerous.delete";
+    const inputs: readonly UIActionInput[] = [
+      { kind: "keyboard", key: "Enter" },
+      { kind: "pointer", gesture: "activate", button: "primary" },
+      { kind: "programmatic", commandId },
+    ];
+    const scenarios = [
+      {
+        element: jsx(View, {
+          id: "style-disabled",
+          style: { interaction: { disabled: true } },
+          bindings: [{ commandId }],
+        }),
+      },
+      {
+        element: jsx(View, {
+          id: "semantic-disabled",
+          semantics: { role: "button", state: { disabled: true } },
+          bindings: [{ commandId }],
+        }),
+      },
+      {
+        element: jsx(View, {
+          id: "class-disabled",
+          className: "disabled",
+          bindings: [{ commandId }],
+        }),
+      },
+      {
+        element: jsx(View, {
+          id: "binding-disabled",
+          bindings: [{ commandId, disabled: true }],
+        }),
+      },
+    ] as const;
+    let calls = 0;
+    const registry = createActionRegistry();
+    expect(
+      registry.register(commandId, () => {
+        calls += 1;
+      }),
+    ).toMatchObject({ ok: true });
+
+    for (const scenario of scenarios) {
+      const scene = requireScene(
+        projectElement(scenario.element, {
+          sessionGeneration: 1n,
+          revision: 1n,
+          baseRevision: null,
+          viewport: { columns: 20, rows: 4 },
+        }),
+      );
+      const node = requireButton(scene);
+      for (const input of inputs) {
+        await expect(registry.dispatch(scene, node.id, input)).resolves.toMatchObject({
+          ok: false,
+          error: { code: "action-disabled", operation: "action.dispatch", redacted: true },
+        });
+      }
+    }
+    expect(calls).toBe(0);
   });
 
   it("fails closed when a binding has no registered handler", async () => {

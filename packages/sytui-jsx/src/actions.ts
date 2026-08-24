@@ -61,7 +61,8 @@ export type UIActionErrorCode =
   | "action-handler-missing"
   | "action-invalid-input"
   | "action-limit-exceeded"
-  | "action-not-found";
+  | "action-not-found"
+  | "action-disabled";
 
 export interface UIActionError {
   readonly code: UIActionErrorCode;
@@ -150,8 +151,21 @@ export class UIActionRegistry {
         ),
       );
     }
+    if (node.style.interaction.disabled || node.semantics?.state.disabled === true) {
+      return disabledFailure(
+        ["node"],
+        "enable the node in its committed style and semantic state before dispatching input",
+      );
+    }
     const match = matchingBinding(node.bindings, input);
     if (match === null) {
+      const disabledMatch = matchingBinding(node.bindings, input, true);
+      if (disabledMatch?.binding.disabled === true) {
+        return disabledFailure(
+          [disabledMatch.binding.commandId],
+          "enable the matched action binding before dispatching input",
+        );
+      }
       return failure(
         error(
           "action-not-found",
@@ -160,6 +174,12 @@ export class UIActionRegistry {
           [input.kind],
           "declare equivalent keyboard and pointer routes on the action binding",
         ),
+      );
+    }
+    if (match.binding.disabled) {
+      return disabledFailure(
+        [match.binding.commandId],
+        "enable the matched action binding before dispatching input",
       );
     }
     const link = actionLinkForNode(node);
@@ -321,10 +341,11 @@ const MODIFIER_ALIASES: Readonly<Record<string, KeyModifier>> = Object.freeze({
 function matchingBinding(
   bindings: readonly ActionBinding[],
   input: UIActionInput,
+  includeDisabled = false,
 ): BindingMatch | null {
   const inputSignature = input.kind === "keyboard" ? keyboardInputSignature(input) : null;
   for (const binding of bindings) {
-    if (binding.disabled) continue;
+    if (binding.disabled && !includeDisabled) continue;
     if (input.kind === "programmatic" && binding.commandId === input.commandId) return { binding };
     if (input.kind === "keyboard" && inputSignature !== null) {
       for (const route of binding.keyboardRoutes) {
@@ -346,6 +367,21 @@ function matchingBinding(
     }
   }
   return null;
+}
+
+function disabledFailure(
+  received: readonly string[],
+  remedy: string,
+): UIActionResult<UIActionDispatch> {
+  return failure(
+    error(
+      "action-disabled",
+      "action.dispatch",
+      ["an enabled node and action binding"],
+      received,
+      remedy,
+    ),
+  );
 }
 
 interface KeyboardSignature {

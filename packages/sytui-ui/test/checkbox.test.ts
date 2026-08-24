@@ -98,7 +98,7 @@ describe("@sytui/ui checkbox", () => {
       kind: "keyboard",
       key: "Control+T",
     });
-    expect(result).toMatchObject({ ok: false, error: { code: "action-not-found" } });
+    expect(result).toMatchObject({ ok: false, error: { code: "action-disabled" } });
   });
 
   it("preserves a caller-owned disabled style as an accessible inert state", () => {

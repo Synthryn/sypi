@@ -53,7 +53,11 @@ export const Checkbox: CatalogueComponent<CheckboxProps> = (props: CheckboxProps
   } = props;
   const label = boundedText(sourceLabel, MAX_LABEL_LENGTH, "checkbox");
   const error = normalizeMessage(sourceError, MAX_ERROR_LENGTH);
-  const unavailable = disabled || loading || rest.style?.interaction?.disabled === true;
+  const unavailable =
+    disabled ||
+    loading ||
+    rest.style?.interaction?.disabled === true ||
+    rest.semantics?.state?.disabled === true;
   const marker = loading ? "[~]" : checked ? "[x]" : "[ ]";
   const suffix = loading ? " loading" : error === undefined ? "" : ` error: ${error}`;
   const text = fitColumns(`${marker} ${label}${suffix}`, boundedColumns(columns), unicodeProfile);

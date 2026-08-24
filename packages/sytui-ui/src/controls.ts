@@ -38,9 +38,10 @@ export const Button: CatalogueComponent<ButtonProps> = (props: ButtonProps): UIE
     bindings,
     ...rest
   } = props;
+  const unavailable = disabledByAuthoring(disabled, rest.style, rest.semantics);
   const visualClassName = mergeUIClassName(
     rest.style?.recipe === undefined ? UI_THEME_CLASS_NAMES["ui-button"] : undefined,
-    disabled ? "dim fg-muted" : undefined,
+    unavailable ? "dim fg-muted" : undefined,
   );
   return NativeView(
     cleanProps({
@@ -48,12 +49,12 @@ export const Button: CatalogueComponent<ButtonProps> = (props: ButtonProps): UIE
       children,
       className: mergeUIClassName(visualClassName, sourceClassName),
       label,
-      style: mergeInteraction(rest.style, { disabled, focusable: true }),
-      semantics: withRole(withDisabled(rest.semantics, disabled), role, label),
+      style: mergeInteraction(rest.style, { disabled: unavailable, focusable: true }),
+      semantics: withRole(withDisabled(rest.semantics, unavailable), role, label),
       bindings:
         bindings === undefined
-          ? actionBindings(commandId, label, disabled, ["Enter", " "])
-          : disabled
+          ? actionBindings(commandId, label, unavailable, ["Enter", " "])
+          : unavailable
             ? disableBindings(bindings)
             : bindings,
     }),
@@ -95,9 +96,10 @@ export const Input: CatalogueComponent<InputProps> = (props: InputProps): UIElem
   const cursor = controller?.snapshot.cursor ?? rest.cursor;
   const selectionStart = controller?.snapshot.selectionStart ?? rest.selectionStart;
   const selectionEnd = controller?.snapshot.selectionEnd ?? rest.selectionEnd;
+  const unavailable = disabledByAuthoring(disabled, rest.style, rest.semantics);
   const visualClassName = mergeUIClassName(
     rest.style?.recipe === undefined ? UI_THEME_CLASS_NAMES["ui-input"] : undefined,
-    disabled ? "dim fg-muted" : undefined,
+    unavailable ? "dim fg-muted" : undefined,
   );
   const element = NativeInput(
     cleanProps({
@@ -109,21 +111,21 @@ export const Input: CatalogueComponent<InputProps> = (props: InputProps): UIElem
       viewport: controller?.snapshot.viewport,
       value,
       multiline,
-      style: mergeInteraction(rest.style, { disabled, focusable: true }),
+      style: mergeInteraction(rest.style, { disabled: unavailable, focusable: true }),
       semantics: withRole(
-        withValue(withDisabled(rest.semantics, disabled), value),
+        withValue(withDisabled(rest.semantics, unavailable), value),
         "textbox",
         label,
       ),
       bindings:
         rest.bindings === undefined
           ? appendPointerRoutes(
-              actionBindings("input.focus", "focus input", disabled, [
+              actionBindings("input.focus", "focus input", unavailable, [
                 multiline ? "Control+Enter" : "Enter",
               ]),
               [{ gesture: "drag", button: "primary" }],
             )
-          : disabled
+          : unavailable
             ? disableBindings(rest.bindings)
             : rest.bindings,
     }),
@@ -172,7 +174,7 @@ export const Radio: CatalogueComponent<RadioProps> = (props: RadioProps): UIElem
   const safeLabel = boundedText(label, MAX_CONTROL_LABEL_LENGTH, "radio");
   const error = normalizeMessage(sourceError, MAX_CONTROL_ERROR_LENGTH);
   const isSelected = selected ?? checked ?? false;
-  const unavailable = disabled || loading || rest.style?.interaction?.disabled === true;
+  const unavailable = loading || disabledByAuthoring(disabled, rest.style, rest.semantics);
   const visualClassName = mergeUIClassName(
     rest.style?.recipe === undefined ? UI_THEME_CLASS_NAMES["ui-button"] : undefined,
     unavailable ? "dim fg-muted" : undefined,
@@ -261,7 +263,7 @@ export const Switch: CatalogueComponent<SwitchProps> = (props: SwitchProps): UIE
   } = props;
   const safeLabel = boundedText(label, MAX_CONTROL_LABEL_LENGTH, "switch");
   const error = normalizeMessage(sourceError, MAX_CONTROL_ERROR_LENGTH);
-  const unavailable = disabled || loading || rest.style?.interaction?.disabled === true;
+  const unavailable = loading || disabledByAuthoring(disabled, rest.style, rest.semantics);
   const visualClassName = mergeUIClassName(
     rest.style?.recipe === undefined ? UI_THEME_CLASS_NAMES["ui-button"] : undefined,
     unavailable ? "dim fg-muted" : undefined,
@@ -342,6 +344,14 @@ function descriptionFor(
     error === undefined ? undefined : `error: ${error}`,
   ].filter((part): part is string => part !== undefined && part.length > 0);
   return parts.length === 0 ? undefined : parts.join("; ");
+}
+
+function disabledByAuthoring(
+  disabled: boolean,
+  style: UICommonProps["style"],
+  semantics: UICommonProps["semantics"],
+): boolean {
+  return disabled || style?.interaction?.disabled === true || semantics?.state?.disabled === true;
 }
 
 export type { ButtonProps, InputProps, TextProps };

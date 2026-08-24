@@ -56,6 +56,54 @@ describe("@sytui/ui primitive bindings", () => {
     });
   });
 
+  it("keeps authored disabled styles and semantics inert in controls", async () => {
+    const binding = {
+      commandId: "control.activate",
+      keyboardRoutes: [{ keys: ["Enter"] }],
+      pointerRoutes: [{ gesture: "activate" as const, button: "primary" as const }],
+    };
+    const controls = [
+      Button({
+        id: "style-button",
+        style: { interaction: { disabled: true } },
+        bindings: [binding],
+      }),
+      Input({
+        id: "semantic-input",
+        semantics: { state: { disabled: true } },
+        bindings: [binding],
+      }),
+    ];
+
+    const registry = createActionRegistry();
+    expect(registry.register("control.activate", () => undefined)).toMatchObject({ ok: true });
+    for (const control of controls) {
+      expect(control.props).toMatchObject({
+        style: { interaction: { disabled: true } },
+        semantics: { state: { disabled: true } },
+        bindings: [{ commandId: "control.activate", disabled: true }],
+      });
+      const scene = projectUi(control);
+      const node = nodeForCommand(scene, "control.activate");
+      await expect(
+        registry.dispatch(scene, node.id, { kind: "keyboard", key: "Enter" }),
+      ).resolves.toMatchObject({ ok: false, error: { code: "action-disabled" } });
+      await expect(
+        registry.dispatch(scene, node.id, {
+          kind: "pointer",
+          gesture: "activate",
+          button: "primary",
+        }),
+      ).resolves.toMatchObject({ ok: false, error: { code: "action-disabled" } });
+      await expect(
+        registry.dispatch(scene, node.id, {
+          kind: "programmatic",
+          commandId: "control.activate",
+        }),
+      ).resolves.toMatchObject({ ok: false, error: { code: "action-disabled" } });
+    }
+  });
+
   it("keeps multiline input Enter available for newline insertion", async () => {
     const input = Input({ id: "multiline", label: "Notes", multiline: true });
 
@@ -289,14 +337,14 @@ describe("@sytui/ui primitive bindings", () => {
       const node = nodeForCommand(scene, "document.save");
       await expect(
         registry.dispatch(scene, node.id, { kind: "keyboard", key: "Control+S" }),
-      ).resolves.toMatchObject({ ok: false, error: { code: "action-not-found" } });
+      ).resolves.toMatchObject({ ok: false, error: { code: "action-disabled" } });
       await expect(
         registry.dispatch(scene, node.id, {
           kind: "pointer",
           gesture: "activate",
           button: "primary",
         }),
-      ).resolves.toMatchObject({ ok: false, error: { code: "action-not-found" } });
+      ).resolves.toMatchObject({ ok: false, error: { code: "action-disabled" } });
     }
   });
 
@@ -320,14 +368,14 @@ describe("@sytui/ui primitive bindings", () => {
     const node = nodeForCommand(scene, "panel.open");
     await expect(
       registry.dispatch(scene, node.id, { kind: "keyboard", key: "Enter" }),
-    ).resolves.toMatchObject({ ok: false, error: { code: "action-not-found" } });
+    ).resolves.toMatchObject({ ok: false, error: { code: "action-disabled" } });
     await expect(
       registry.dispatch(scene, node.id, {
         kind: "pointer",
         gesture: "activate",
         button: "primary",
       }),
-    ).resolves.toMatchObject({ ok: false, error: { code: "action-not-found" } });
+    ).resolves.toMatchObject({ ok: false, error: { code: "action-disabled" } });
   });
 
   it("provides neutral box and fixed-direction composition helpers", () => {
