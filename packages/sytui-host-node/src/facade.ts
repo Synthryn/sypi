@@ -211,7 +211,7 @@ export class TerminalAppFacade<State, Root> {
     const operation = this.scheduleRender();
     if (inInputHandler) {
       void this.failWithCleanup(operation).catch((cause: unknown) => {
-        this.#lastError = cause;
+        this.recordBackgroundFailure(cause);
       });
       return Promise.resolve(null);
     }
@@ -277,8 +277,13 @@ export class TerminalAppFacade<State, Root> {
 
   private scheduleAutomatically(): void {
     void this.failWithCleanup(this.scheduleRender()).catch((cause: unknown) => {
-      this.#lastError = cause;
+      this.recordBackgroundFailure(cause);
     });
+  }
+
+  private recordBackgroundFailure(cause: unknown): void {
+    if (this.#closeOperation !== null) return;
+    this.#lastError = cause;
   }
 
   private failWithCleanup<Value>(operation: Promise<Value>): Promise<Value> {

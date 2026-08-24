@@ -1703,6 +1703,7 @@ describe("sytui public facade", () => {
     input.emit("data", Uint8Array.from([0x03]));
     await expect(running).resolves.toMatchObject({ outcome: "closed", signal: "interrupt" });
     expect(controller.snapshot.value).toBe("b");
+    expect(app.lastError).toBeNull();
     await app.close();
   });
 
