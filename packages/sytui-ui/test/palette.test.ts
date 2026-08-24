@@ -1,8 +1,10 @@
 import { ListController, TextInputController } from "@sytui/controllers";
+import { CommandRegistry } from "@sytui/core";
 import { describe, expect, it } from "vitest";
 
 import {
   CommandPalette,
+  commandPaletteItemsFromInspection,
   filterCommandPaletteItems,
   MAX_COMMAND_PALETTE_ITEMS,
   MAX_COMMAND_PALETTE_QUERY_LENGTH,
@@ -46,6 +48,79 @@ describe("@sytui/ui command palette", () => {
     }));
     expect(filterCommandPaletteItems(many, "")).toHaveLength(MAX_COMMAND_PALETTE_RESULTS);
     expect(filterCommandPaletteItems(many, "item", 2)).toHaveLength(2);
+  });
+
+  it("derives labels, layers, disabled state, and conflicts from one inspection", () => {
+    const registry = new CommandRegistry();
+    expect(
+      registry.register({
+        id: "build",
+        title: "Build project",
+        source: "library",
+        layer: "project",
+        keyboardRoutes: [{ keys: [{ key: "p", modifiers: ["control"] }] }],
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      registry.register({
+        id: "publish",
+        title: "Publish project",
+        source: "application",
+        layer: "project",
+        keyboardRoutes: [{ keys: [{ key: "p", modifiers: ["control"] }] }],
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      registry.register({
+        id: "disabled",
+        title: "Disabled command",
+        source: "application",
+        layer: "admin",
+        disabled: true,
+        keyboardRoutes: [{ keys: [{ key: "d" }] }],
+      }),
+    ).toMatchObject({ ok: true });
+
+    const inspection = registry.inspect();
+    const derived = commandPaletteItemsFromInspection(inspection);
+    const build = derived.find((item) => item.commandId === "build");
+    const publish = derived.find((item) => item.commandId === "publish");
+    const disabled = derived.find((item) => item.commandId === "disabled");
+
+    expect(build).toMatchObject({
+      id: "build",
+      label: "Build project",
+      layer: "project",
+      keys: ["Ctrl+P"],
+    });
+    expect(build?.conflicts).toHaveLength(1);
+    expect(publish?.conflicts).toEqual(build?.conflicts);
+    expect(disabled).toMatchObject({ disabled: true, layer: "admin" });
+  });
+
+  it("uses one registry snapshot while retaining caller-owned items and labels", () => {
+    const registry = new CommandRegistry();
+    expect(
+      registry.register({
+        id: "build",
+        title: "Build project",
+        source: "application",
+        keyboardRoutes: [{ keys: [{ key: "b" }] }],
+      }),
+    ).toMatchObject({ ok: true });
+    const callerItem = { id: "build", label: "Run custom build", keywords: ["custom"] } as const;
+    const palette = CommandPalette({
+      id: "palette",
+      open: true,
+      commandRegistry: registry,
+      items: [callerItem, { id: "local", label: "Local action" }],
+    });
+    const results = childAt(childAt(palette, 0), 1);
+
+    expect(results.children).toHaveLength(2);
+    expect(results.children[0]?.props).toMatchObject({ semantics: { name: "Run custom build" } });
+    expect(results.children[1]?.props).toMatchObject({ semantics: { name: "Local action" } });
+    expect(results.children[0]?.props.semantics).toMatchObject({ description: "application · B" });
   });
 
   it("keeps controller active selection and arrow navigation visible after filtering", () => {

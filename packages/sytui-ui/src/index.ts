@@ -63,11 +63,6 @@ import {
   type UICommonProps,
   type UIChild,
   type UIElement,
-  type UIKey,
-  type StyleClassName,
-  type StyleClassNameForTheme,
-  type StyleUtilityToken,
-  type UIStyleTokenName,
   type UISemantics,
   type UIStyle,
 } from "@sytui/jsx";
@@ -82,6 +77,9 @@ import {
   shellSemantics,
   suffixedId,
 } from "./catalogue/shell-policy.ts";
+export type * from "./authoring-types.ts";
+export { DocumentEditor, DocumentEditorView } from "./document-editor-view.ts";
+export type * from "./document-editor-view.ts";
 
 export {
   MAX_VIRTUAL_LIST_ITEMS,
@@ -92,8 +90,7 @@ export {
   VirtualListInputError,
   renderVirtualList,
 } from "@sytui/core";
-export { createViewportElement } from "@sytui/jsx";
-export type { ViewportElementFactory } from "@sytui/jsx";
+export { createViewportElement, type ViewportElementFactory } from "@sytui/jsx";
 export {
   MAX_BREADCRUMB_ITEMS,
   MAX_BREADCRUMB_LABEL_LENGTH,
@@ -319,7 +316,13 @@ export {
   MAX_RICH_TEXT_SEMANTIC_VALUE,
 } from "./rich-text.ts";
 export type { RichTextProps, RichTextRun } from "./rich-text.ts";
-export { filterCommandPaletteItems } from "./catalogue/palette.ts";
+export {
+  commandPaletteItemsFromInspection,
+  filterCommandPaletteItems,
+  MAX_COMMAND_PALETTE_CONFLICTS,
+  MAX_COMMAND_PALETTE_ROUTES,
+} from "./catalogue/palette.ts";
+export type { CommandPaletteInspection } from "./catalogue/palette.ts";
 export type { SegmentedControlItem, SegmentedControlProps } from "./segmented-control.ts";
 export type { SelectItem, SelectOption, SelectProps } from "./select.ts";
 export type {
@@ -751,21 +754,6 @@ export const ResponsiveShell: CatalogueComponent<ResponsiveShellProps> = (
     label,
     semantics,
   });
-};
-
-/** Public authoring types needed by third-party component libraries. */
-export type {
-  StyleClassName,
-  StyleClassNameForTheme,
-  StyleUtilityToken,
-  UIActionBinding,
-  UIChild,
-  UICommonProps,
-  UIElement,
-  UIKey,
-  UISemantics,
-  UIStyle,
-  UIStyleTokenName,
 };
 
 function mergeDialogStyle(style: UIStyle | undefined, narrow: boolean): UIStyle {

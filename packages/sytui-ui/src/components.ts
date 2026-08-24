@@ -10,6 +10,14 @@ export { Tabs } from "./tabs.ts";
 export { List } from "./list.ts";
 export { Table } from "./table.ts";
 export { Popover, Editor } from "./overlays.ts";
+export { DocumentEditor, DocumentEditorView } from "./document-editor-view.ts";
+export type {
+  DocumentEditorPosition,
+  DocumentEditorSelection,
+  DocumentEditorViewProps,
+  DocumentEditorViewport,
+  DocumentEditorViewportInput,
+} from "./document-editor-view.ts";
 export { Alert, ConfirmDialog, Toast } from "./feedback.ts";
 export { ToastStack } from "./toast-stack.ts";
 export type {

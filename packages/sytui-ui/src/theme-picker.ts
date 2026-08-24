@@ -1,4 +1,9 @@
-import { truncateToCells, type StyleEnvironment, type StyleTheme } from "@sytui/core";
+import {
+  truncateGraphemes,
+  truncateToCells,
+  type StyleEnvironment,
+  type StyleTheme,
+} from "@sytui/core";
 import { View as NativeView, type UICommonProps, type UIElement } from "@sytui/jsx";
 
 import { createActionBinding } from "./actions.ts";
@@ -292,5 +297,7 @@ function boundedColumns(value: number | undefined): number {
 
 function boundedText(value: string | undefined, maximum: number, fallback: string): string {
   const source = value === undefined || value.trim().length === 0 ? fallback : value;
-  return source.length <= maximum ? source : `${source.slice(0, Math.max(1, maximum - 1))}…`;
+  if (source.length <= maximum) return source;
+  const prefix = truncateGraphemes(source, Math.max(1, maximum - 1));
+  return `${prefix}…`;
 }

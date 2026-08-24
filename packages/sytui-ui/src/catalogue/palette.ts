@@ -1,3 +1,10 @@
+import {
+  formatCommandConflict,
+  type CommandContext,
+  type CommandKeymapInspection,
+  type CommandConflictDiagnostic,
+  type CommandRegistry,
+} from "@sytui/core";
 import type { UICommonProps, UIElement, UIKey } from "@sytui/jsx";
 import type { CatalogueComponent } from "../component-types.ts";
 import type { ListController, TextInputController } from "@sytui/controllers";
@@ -15,6 +22,7 @@ export const MAX_COMMAND_PALETTE_ITEMS = 4_096;
 export const MAX_COMMAND_PALETTE_RESULTS = 256;
 export const MAX_COMMAND_PALETTE_QUERY_LENGTH = 512;
 export const MAX_COMMAND_PALETTE_QUERY_TOKENS = 32;
+export const MAX_COMMAND_PALETTE_ROUTES = 8;
 const MAX_COMMAND_PALETTE_TEXT_LENGTH = 4_096;
 const MAX_COMMAND_PALETTE_KEYWORDS = 64;
 
@@ -23,15 +31,34 @@ export interface CommandPaletteItem {
   readonly label: string;
   readonly description?: string;
   readonly keywords?: readonly string[];
+  /** The inspectable keymap layer that owns this command. */
+  readonly layer?: string;
+  /** Display routes copied from the command inspection snapshot. */
+  readonly keys?: readonly string[];
+  /** Bounded conflict summaries copied from the command inspection snapshot. */
+  readonly conflicts?: readonly string[];
   readonly disabled?: boolean;
   readonly selected?: boolean;
   readonly commandId?: string;
 }
 
+/** The immutable command snapshot accepted by {@link CommandPalette}. */
+export type CommandPaletteInspection = Pick<CommandKeymapInspection, "legend" | "truncated"> &
+  Partial<Pick<CommandKeymapInspection, "layers" | "diagnostics">>;
+
+export const MAX_COMMAND_PALETTE_CONFLICTS = 8;
+
 export type CommandPaletteStatus = "ready" | "loading" | "error";
 
 export interface CommandPaletteProps extends UICommonProps {
-  readonly items: readonly CommandPaletteItem[];
+  /** Caller-owned entries remain visible when an inspection is supplied. */
+  readonly items?: readonly CommandPaletteItem[];
+  /** A snapshot from the same command registry that dispatches actions. */
+  readonly inspection?: CommandPaletteInspection;
+  /** Convenience source for a fresh snapshot; ignored when `inspection` is supplied. */
+  readonly commandRegistry?: CommandRegistry;
+  /** Optional context used once when deriving the registry snapshot. */
+  readonly commandContext?: CommandContext;
   readonly label?: string;
   readonly description?: string;
   readonly open?: boolean;
@@ -81,13 +108,150 @@ export function filterCommandPaletteItems(
   return matches.slice(0, limit).map((match) => match.item);
 }
 
+/**
+ * Project one command inspection into palette entries without re-inspecting
+ * the registry. The same snapshot supplies titles, layer membership, active
+ * state, routes, and conflict diagnostics.
+ */
+export function commandPaletteItemsFromInspection(
+  inspection: CommandPaletteInspection,
+): readonly CommandPaletteItem[] {
+  const layerByCommand = new Map<string, { readonly id: string; readonly disabled: boolean }>();
+  for (const layer of (inspection.layers ?? []).slice(0, MAX_COMMAND_PALETTE_ITEMS)) {
+    for (const commandId of layer.commandIds.slice(0, MAX_COMMAND_PALETTE_ITEMS)) {
+      const key = boundedText(commandId, MAX_COMMAND_PALETTE_TEXT_LENGTH, "command");
+      if (!layerByCommand.has(key)) {
+        const disabled = layer.bindings.some(
+          (binding) => binding.commandId === commandId && binding.disabled,
+        );
+        layerByCommand.set(key, { id: layer.id, disabled });
+      }
+    }
+  }
+  const conflicts = conflictDescriptions(inspection.diagnostics ?? []);
+  const items: CommandPaletteItem[] = [];
+  for (const entry of inspection.legend.slice(0, MAX_COMMAND_PALETTE_ITEMS)) {
+    const commandId = boundedText(entry.commandId, MAX_COMMAND_PALETTE_TEXT_LENGTH, "command");
+    const layer = layerByCommand.get(commandId);
+    const keys = entry.routes
+      .slice(0, MAX_COMMAND_PALETTE_ROUTES)
+      .map((route) => boundedText(route.display, MAX_COMMAND_PALETTE_TEXT_LENGTH, "unbound"));
+    const entryConflicts = conflicts.get(commandId);
+    const itemLayer = boundedText(
+      entry.layer || layer?.id,
+      MAX_COMMAND_PALETTE_TEXT_LENGTH,
+      "default",
+    );
+    const description = paletteMetadataDescription(itemLayer, keys, entryConflicts);
+    items.push({
+      id: commandId,
+      label: boundedText(entry.label, MAX_COMMAND_PALETTE_TEXT_LENGTH, "command"),
+      ...(description === undefined ? {} : { description }),
+      keywords: [commandId, itemLayer, ...keys],
+      layer: itemLayer,
+      keys,
+      ...(entryConflicts === undefined ? {} : { conflicts: entryConflicts }),
+      disabled: entry.disabled || entry.active === false || layer?.disabled === true,
+      commandId,
+    });
+  }
+  return Object.freeze(items);
+}
+
+function conflictDescriptions(
+  diagnostics: readonly CommandConflictDiagnostic[],
+): ReadonlyMap<string, readonly string[]> {
+  const byCommand = new Map<string, string[]>();
+  for (const diagnostic of diagnostics.slice(0, MAX_COMMAND_PALETTE_ITEMS)) {
+    const summary = boundedText(
+      formatCommandConflict(diagnostic),
+      MAX_COMMAND_PALETTE_TEXT_LENGTH,
+      "command conflict",
+    );
+    for (const commandId of [diagnostic.winner, diagnostic.loser]) {
+      const key = boundedText(commandId, MAX_COMMAND_PALETTE_TEXT_LENGTH, "command");
+      const current = byCommand.get(key);
+      if (current === undefined) byCommand.set(key, [summary]);
+      else if (current.length < MAX_COMMAND_PALETTE_CONFLICTS && !current.includes(summary))
+        current.push(summary);
+    }
+  }
+  return byCommand;
+}
+
+function paletteMetadataDescription(
+  layer: string,
+  keys: readonly string[],
+  conflicts: readonly string[] | undefined,
+): string | undefined {
+  const metadata = [
+    layer.length > 0 ? layer : undefined,
+    keys.length > 0 ? keys.join(", ") : undefined,
+    conflicts === undefined
+      ? undefined
+      : `${conflicts.length} conflict${conflicts.length === 1 ? "" : "s"}`,
+  ].filter((value): value is string => value !== undefined);
+  return metadata.length === 0 ? undefined : metadata.join(" · ");
+}
+
+function mergeCommandPaletteItems(
+  callerItems: readonly CommandPaletteItem[],
+  inspectedItems: readonly CommandPaletteItem[],
+): readonly CommandPaletteItem[] {
+  const merged = callerItems.slice(0, MAX_COMMAND_PALETTE_ITEMS).map((item) => ({ ...item }));
+  const indexById = new Map<string, number>();
+  for (let index = 0; index < merged.length; index += 1) {
+    const item = merged[index];
+    if (item !== undefined && !indexById.has(String(item.id)))
+      indexById.set(String(item.id), index);
+  }
+  for (const inspected of inspectedItems) {
+    if (merged.length >= MAX_COMMAND_PALETTE_ITEMS) break;
+    const key = String(inspected.id);
+    const existingIndex = indexById.get(key);
+    if (existingIndex === undefined) {
+      indexById.set(key, merged.length);
+      merged.push({ ...inspected });
+      continue;
+    }
+    const existing = merged[existingIndex];
+    if (existing === undefined) continue;
+    merged[existingIndex] = {
+      ...inspected,
+      ...existing,
+      description: existing.description ?? inspected.description,
+      keywords: mergeStrings(existing.keywords, inspected.keywords),
+      layer: existing.layer ?? inspected.layer,
+      keys: existing.keys ?? inspected.keys,
+      conflicts: mergeStrings(existing.conflicts, inspected.conflicts),
+      disabled: existing.disabled === true || inspected.disabled === true,
+      commandId: existing.commandId ?? inspected.commandId,
+    };
+  }
+  return merged;
+}
+
+function mergeStrings(
+  first: readonly string[] | undefined,
+  second: readonly string[] | undefined,
+): readonly string[] | undefined {
+  if (first === undefined) return second;
+  if (second === undefined) return first;
+  const merged = [...first];
+  for (const value of second) if (!merged.includes(value)) merged.push(value);
+  return merged;
+}
+
 /** A controlled palette with built-in bounded search and explicit async states. */
 export const CommandPalette: CatalogueComponent<CommandPaletteProps> = (
   props: CommandPaletteProps,
 ): UIElement => {
   const {
     children,
-    items,
+    items = [],
+    inspection,
+    commandRegistry,
+    commandContext,
     label = "command palette",
     description = "search and run commands",
     open = false,
@@ -107,10 +271,17 @@ export const CommandPalette: CatalogueComponent<CommandPaletteProps> = (
     id,
     ...rest
   } = props;
+  // Resolve exactly one immutable source snapshot. In particular, do not call
+  // inspect() separately for items, labels, or conflicts: predicates and
+  // revisions must describe one render.
+  const commandInspection = inspection ?? commandRegistry?.inspect(commandContext);
+  const sourceItems =
+    commandInspection === undefined ? [] : commandPaletteItemsFromInspection(commandInspection);
+  const paletteItems = mergeCommandPaletteItems(items, sourceItems);
   const queryControllerValue = queryController?.snapshot.value;
   const effectiveQuery = queryControllerValue ?? query;
   const boundedQuery = normalizeQuery(effectiveQuery);
-  const visibleItems = filterCommandPaletteItems(items, boundedQuery, maxResults);
+  const visibleItems = filterCommandPaletteItems(paletteItems, boundedQuery, maxResults);
   const listItems: ListProps["items"] = visibleItems.map((item) => ({
     id: item.id,
     label: item.label,
@@ -334,6 +505,11 @@ function normalizeQuery(value: string): string {
 
 function normalizeSearchText(value: string): string {
   return value.slice(0, MAX_COMMAND_PALETTE_TEXT_LENGTH).toLowerCase();
+}
+
+function boundedText(value: string | undefined, maximum: number, fallback: string): string {
+  const source = value === undefined || value.trim().length === 0 ? fallback : value;
+  return source.slice(0, maximum);
 }
 
 function isBoundary(value: string): boolean {
