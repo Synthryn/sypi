@@ -10,17 +10,19 @@ export interface AsyncInteractionDispatchQueue {
 }
 
 interface AsyncDispatchAdmission {
+  readonly generation: number;
   readonly settled: Promise<void>;
   readonly settle: () => void;
 }
 
-function createAsyncDispatchAdmission(): AsyncDispatchAdmission {
+function createAsyncDispatchAdmission(generation: number): AsyncDispatchAdmission {
   let complete: (() => void) | undefined;
   const settled = new Promise<void>((resolve) => {
     complete = resolve;
   });
   let done = false;
   return {
+    generation,
     settled,
     settle: () => {
       if (done) return;
@@ -40,6 +42,7 @@ class AsyncInteractionDispatchQueueState implements AsyncInteractionDispatchQueu
   readonly #lifecycleSignal: AbortSignal;
   #queueAbort = new AbortController();
   #tail: Promise<void> | null = null;
+  #active: Promise<void> | null = null;
   #pending = 0;
   readonly #queuedAdmissions = new Set<Promise<void>>();
   #closeOperation: Promise<void> | null = null;
@@ -85,25 +88,33 @@ class AsyncInteractionDispatchQueueState implements AsyncInteractionDispatchQueu
     });
     this.#tail = current;
     this.#pending += 1;
+    if (previous === null) this.#active = current;
     let admission: AsyncDispatchAdmission | undefined;
     if (previous !== null) {
-      admission = createAsyncDispatchAdmission();
+      admission = createAsyncDispatchAdmission(this.#generation);
       this.#queuedAdmissions.add(admission.settled);
       await this.waitForAdmission(previous, this.#queueAbort.signal);
       this.#queuedAdmissions.delete(admission.settled);
       admission.settle();
     }
-    if (this.#closed || this.#lifecycleSignal.aborted) {
+    if (
+      this.#closed ||
+      this.#lifecycleSignal.aborted ||
+      (admission !== undefined && admission.generation !== this.#generation)
+    ) {
       release?.();
       this.#pending -= 1;
-      if (this.#tail === current) this.#tail = null;
+      if (this.#active === current) this.#active = null;
+      if (this.#tail === current) this.#tail = previous;
       return cancelled();
     }
+    this.#active = current;
     try {
       return await operation();
     } finally {
       this.#pending -= 1;
       release?.();
+      if (this.#active === current) this.#active = null;
       if (this.#tail === current) this.#tail = null;
       admission?.settle();
     }
@@ -124,7 +135,7 @@ class AsyncInteractionDispatchQueueState implements AsyncInteractionDispatchQueu
     this.#generation += 1;
     this.#queueAbort.abort();
     this.#queueAbort = new AbortController();
-    this.#tail = null;
+    this.#tail = this.#active;
     return Promise.all(queued).then(() => undefined);
   }
 

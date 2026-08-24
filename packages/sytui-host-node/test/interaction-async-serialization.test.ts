@@ -4,6 +4,7 @@ import { CommandRegistry, EventDispatcher, FocusManager, HitTester } from "@sytu
 import {
   InputInteractionHost,
   type InputInteractionAsyncTextHandler,
+  type InputInteractionLifecycle,
   type InputMouseEvent,
   type InputParserEvent,
   type InputTextEvent,
@@ -114,6 +115,46 @@ function compositionHandler(
   };
 }
 
+interface SerializedHandlerState {
+  active: number;
+  maximumActive: number;
+}
+
+function serializedHandler(
+  started: Deferred<void>,
+  release: Deferred<void>,
+  phases: string[],
+  state: SerializedHandlerState,
+): InputInteractionAsyncTextHandler {
+  return async (event) => {
+    state.active += 1;
+    state.maximumActive = Math.max(state.maximumActive, state.active);
+    phases.push(event.composition ?? event.text);
+    if (event.composition === "start") {
+      started.resolve(undefined);
+      await release.promise;
+    }
+    state.active -= 1;
+    return true;
+  };
+}
+
+function closePointerHandler(
+  compositionStarted: Deferred<void>,
+  compositionRelease: Deferred<void>,
+  phases: string[],
+): InputInteractionAsyncTextHandler {
+  return async (event) => {
+    phases.push(event.composition ?? event.text);
+    if (event.composition === "start") return true;
+    if (event.composition === "cancel") {
+      compositionStarted.resolve(undefined);
+      await compositionRelease.promise;
+    }
+    return true;
+  };
+}
+
 describe("SyTUI async interaction serialization", () => {
   it("rejects synchronous input while an async dispatch owns host state", async () => {
     const started = deferred<void>();
@@ -204,6 +245,88 @@ describe("SyTUI async interaction serialization", () => {
       ok: false,
       error: { code: "interaction-event-failed", redacted: true },
     });
+  });
+
+  it("keeps a dispatch submitted after cancellation behind the active callback", async () => {
+    const started = deferred<void>();
+    const release = deferred<void>();
+    const phases: string[] = [];
+    const state: SerializedHandlerState = { active: 0, maximumActive: 0 };
+    const { host } = fixture(serializedHandler(started, release, phases, state));
+
+    const first = host.dispatchAsync(text("start"));
+    await started.promise;
+    const cancelled = host.dispatchAsync(text("update"));
+    await host.cancelPendingDispatches();
+    const followup = host.dispatchAsync({
+      type: "text",
+      text: "followup",
+      routeGeneration: "0",
+    });
+    let followupSettled = false;
+    void followup.then(() => (followupSettled = true));
+    await Promise.resolve();
+    expect(followupSettled).toBe(false);
+
+    release.resolve(undefined);
+    await expect(first).resolves.toMatchObject({ ok: true, value: { route: "text" } });
+    await expect(cancelled).resolves.toMatchObject({
+      ok: true,
+      value: { route: "ignored", handled: false },
+    });
+    await expect(followup).resolves.toMatchObject({ ok: true, value: { route: "text" } });
+    expect(phases).toEqual(["start", "followup"]);
+    expect(state.maximumActive).toBe(1);
+  });
+
+  it("does not focus a pointer target after an awaited cancellation observes close", async () => {
+    const compositionStarted = deferred<void>();
+    const compositionRelease = deferred<void>();
+    const phases: string[] = [];
+    const { focus, host } = fixture(
+      closePointerHandler(compositionStarted, compositionRelease, phases),
+    );
+
+    await expect(host.dispatchAsync(text("start"))).resolves.toMatchObject({ ok: true });
+    const pointer = host.dispatchAsync(pointerPress());
+    await compositionStarted.promise;
+    expect(focus.state.focusedNodeId).toBe(1n);
+
+    const beforeClose = host.snapshot;
+    const closing = host.close();
+    await expect(closing).resolves.toBeUndefined();
+    compositionRelease.resolve(undefined);
+    await expect(pointer).resolves.toMatchObject({
+      ok: true,
+      value: { route: "pointer", handled: false },
+    });
+
+    expect(host.snapshot).toEqual(beforeClose);
+    expect(focus.state.focusedNodeId).toBe(1n);
+    expect(phases).toEqual(["start", "cancel"]);
+  });
+
+  it("passes the inherited lifecycle signal identity to async callbacks", async () => {
+    const controller = new AbortController();
+    const lifecycle: InputInteractionLifecycle = {
+      signal: controller.signal,
+      beginCallback: () => () => undefined,
+    };
+    let callbackSignal: AbortSignal | undefined;
+    const inheritedHost = new InputInteractionHost({
+      commands: new CommandRegistry(),
+      dispatcher: new EventDispatcher(),
+      focus: new FocusManager(),
+      hitTester: new HitTester(),
+      lifecycle,
+      onTextAsync: (_event, context) => {
+        callbackSignal = context?.signal;
+        return true;
+      },
+    });
+
+    await expect(inheritedHost.dispatchAsync(text("update"))).resolves.toMatchObject({ ok: true });
+    expect(callbackSignal).toBe(lifecycle.signal);
   });
 
   it("serializes composition and pointer focus across an awaited handler", async () => {

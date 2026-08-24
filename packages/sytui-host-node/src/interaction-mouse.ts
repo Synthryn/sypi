@@ -28,6 +28,7 @@ import {
   rejectInteractionOnAbort,
   type InputInteractionLifecycle,
 } from "./interaction-handlers.ts";
+import { ASYNC_INTERACTION_ABORTED } from "./interaction-lifecycle.ts";
 import {
   createCommandContext,
   dispatchPointerCommand,
@@ -110,6 +111,7 @@ export interface MouseDispatchOptions<Receipt> {
   readonly onMouse: InputMouseHandler | undefined;
   readonly onMouseAsync: InputAsyncMouseHandler | undefined;
   readonly lifecycle: InputInteractionLifecycle | undefined;
+  readonly isCurrent?: () => boolean;
   readonly pointer: PointerRouter;
   readonly receipt: (
     event: InputMouseEvent,
@@ -158,6 +160,9 @@ export async function dispatchMouseEventAsync<Receipt>(
   wheelDelta: number = event.delta,
   wheelDeltaColumn: number = event.deltaColumn ?? 0,
 ): Promise<InteractionResult<Receipt>> {
+  if (options.isCurrent?.() === false) {
+    return options.receipt(event, false, null, null, null);
+  }
   if (isIgnoredMove(options.activePointer, event)) {
     return Promise.resolve(dispatchBareHoverAsync(options, event));
   }
@@ -165,7 +170,15 @@ export async function dispatchMouseEventAsync<Receipt>(
     return options.receipt(event, false, null, null, null);
   }
   const prepared = await prepareMouseEventAsync(options, event, wheelDelta, wheelDeltaColumn);
-  if (!prepared.ok) return prepared;
+  if (!prepared.ok) {
+    if (prepared.error === ASYNC_INTERACTION_ABORTED) {
+      return options.receipt(event, false, null, null, null);
+    }
+    return prepared;
+  }
+  if (options.isCurrent?.() === false) {
+    return options.receipt(event, false, null, null, null);
+  }
   const command = await dispatchMouseCommandAsync(options, prepared.value);
   if (!command.ok) return command;
   const mouseHandled = await dispatchMouseFallbackAsync(options, event, command.value);
@@ -507,6 +520,7 @@ async function prepareMouseEventAsync<Receipt>(
   }
   if (event.action === "press") {
     const focused = await focusMouseTargetAsync(options, outcome.value);
+    if (options.isCurrent?.() === false) return failure(ASYNC_INTERACTION_ABORTED);
     if (!focused.ok) {
       const rolledBack = options.pointer.cancel(POINTER_ID);
       options.setActivePointer(null);
@@ -571,6 +585,7 @@ async function focusMouseTargetAsync<Receipt>(
     options.beforeFocusAsync === undefined
       ? (options.beforeFocus?.() ?? success(true))
       : await options.beforeFocusAsync();
+  if (options.isCurrent?.() === false) return failure(ASYNC_INTERACTION_ABORTED);
   if (!beforeFocus.ok) return beforeFocus;
   const focused = options.focus.focus(outcome.ownerId);
   return focused.ok ? success(true) : failure(focused.error);

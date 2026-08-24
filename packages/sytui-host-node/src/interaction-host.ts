@@ -51,7 +51,7 @@ import {
   dispatchPasteAsync as dispatchPasteInputAsync,
   pasteReceipt,
 } from "./interaction-keyboard.ts";
-import { createInteractionReceipt, failure } from "./interaction-dispatch-support.ts";
+import { createInteractionReceipt, failure, success } from "./interaction-dispatch-support.ts";
 import {
   dispatchInteractionFocus,
   dispatchInteractionFocusAsync,
@@ -66,6 +66,7 @@ import {
   cancelInteractionCompositionAsync,
   synchronizeInteractionRoute,
   synchronizeInteractionRouteAsync,
+  ASYNC_INTERACTION_ABORTED,
   type LifecycleContext,
 } from "./interaction-lifecycle.ts";
 import {
@@ -109,6 +110,15 @@ const CLOSED_DISPATCH_ERROR: InteractionError = Object.freeze({
   remedy: "create a new interaction host before dispatching input",
   severity: "error",
   redacted: true,
+});
+
+const IGNORED_POINTER_OUTCOME: PointerOutcome = Object.freeze({
+  activated: false,
+  cancelled: false,
+  captured: false,
+  event: null,
+  ownerId: null,
+  targetId: null,
 });
 
 export type InputInteractionRoute =
@@ -252,6 +262,7 @@ export class InputInteractionHost {
   #compositionActive = false;
   #lastPointerMetadata: PointerEventMetadata | null = null;
   #pendingPointerCancellation: Promise<InteractionResult<PointerOutcome>> | null = null;
+  #dispatchGeneration = 0;
   /**
    * Async handlers can yield while they still own host state. Queue complete
    * dispatches so a later route, focus, composition, or pointer event cannot
@@ -262,7 +273,7 @@ export class InputInteractionHost {
     viewport: this.#viewport,
   }));
 
-  private lifecycleContext(): LifecycleContext {
+  private lifecycleContext(dispatchGeneration = this.#dispatchGeneration): LifecycleContext {
     return {
       keyboard: this.#keyboard,
       focus: this.#focus,
@@ -282,9 +293,9 @@ export class InputInteractionHost {
       onTextAsync: this.#onTextAsync,
       lifecycle: this.#lifecycle,
       cancelPointer: () => this.cancelPointer(),
-      cancelPointerAsync: () => this.cancelPointerAsync(),
+      cancelPointerAsync: () => this.cancelPointerAsync(dispatchGeneration),
       dispatchKey: (event) => this.dispatchKey(event),
-      dispatchKeyAsync: (event) => this.dispatchKeyAsync(event),
+      dispatchKeyAsync: (event) => this.dispatchKeyAsync(event, dispatchGeneration),
       receipt: this.#receipt,
       setTerminalFocused: (focused) => {
         this.#terminalFocused = focused;
@@ -300,6 +311,7 @@ export class InputInteractionHost {
       setRouteGeneration: (generation) => {
         this.#routeGeneration = generation;
       },
+      isCurrent: () => this.isCurrentDispatch(dispatchGeneration),
     };
   }
 
@@ -332,6 +344,10 @@ export class InputInteractionHost {
     this.#onTextAsync = options.onTextAsync;
     this.#dispatchQueue = createAsyncInteractionDispatchQueue(this.#dispatchAbort.signal);
     const inheritedLifecycle = options.lifecycle;
+    this.#lifecycle = inheritedLifecycle ?? {
+      signal: this.#dispatchAbort.signal,
+      beginCallback: () => () => undefined,
+    };
     const relayAbort = (): void => {
       if (!this.#dispatchAbort.signal.aborted) this.#dispatchAbort.abort();
       void this.cancelPendingDispatches();
@@ -340,13 +356,6 @@ export class InputInteractionHost {
       if (inheritedLifecycle.signal.aborted) relayAbort();
       else inheritedLifecycle.signal.addEventListener("abort", relayAbort, { once: true });
     }
-    this.#lifecycle = {
-      signal: this.#dispatchAbort.signal,
-      beginCallback: () => {
-        const release = inheritedLifecycle?.beginCallback();
-        return () => release?.();
-      },
-    };
     this.#pointer = new PointerRouter(options.hitTester, options.dispatcher, {
       isTargetAllowed: (targetId, ownerId) => this.pointerTargetAllowed(targetId, ownerId),
     });
@@ -390,12 +399,14 @@ export class InputInteractionHost {
 
   /** Abort new input admission and settle queued dispatches before teardown. */
   close(): Promise<void> {
+    this.#dispatchGeneration += 1;
     this.#dispatchAbort.abort();
     return this.#dispatchQueue.close();
   }
 
   /** Cancel queued input without retiring low-level registries. */
   cancelPendingDispatches(): Promise<void> {
+    this.#dispatchGeneration += 1;
     return this.#dispatchQueue.cancelPending();
   }
 
@@ -478,46 +489,60 @@ export class InputInteractionHost {
   async dispatchAsync(
     event: InputParserEvent,
   ): Promise<InteractionResult<InputInteractionReceipt>> {
+    const dispatchGeneration = this.#dispatchGeneration;
     return this.#dispatchQueue.enqueue(
-      () => this.dispatchAsyncUnlocked(event),
+      () => this.dispatchAsyncUnlocked(event, dispatchGeneration),
       () => this.ignoredReceipt(event),
     );
   }
 
   private async dispatchAsyncUnlocked(
     event: InputParserEvent,
+    dispatchGeneration = this.#dispatchGeneration,
   ): Promise<InteractionResult<InputInteractionReceipt>> {
+    if (!this.isCurrentDispatch(dispatchGeneration)) return this.ignoredReceipt(event);
     if (event.type === "mouse" && this.#pendingPointerCancellation !== null) {
       const cancellation = await this.#pendingPointerCancellation;
       if (!cancellation.ok) return failure(cancellation.error);
+      if (!this.isCurrentDispatch(dispatchGeneration)) return this.ignoredReceipt(event);
     }
-    const route = await this.synchronizeRouteAsync(event.routeGeneration);
-    if (!route.ok) return failure(route.error);
-    switch (event.type) {
-      case "key":
-        return this.dispatchKeyAsync(event);
-      case "mouse":
-        return this.dispatchMouseAsync(event);
-      case "focus":
-        return this.dispatchFocusAsync(event);
-      case "resize":
-        return this.dispatchResize(event);
-      case "text":
-        return this.dispatchTextAsync(event);
-      case "paste":
-        return this.dispatchPasteAsync(event);
-      case "control":
-      case "eof":
-      case "error":
-      case "reply":
-        return this.#receipt(event, "ignored", false, null, null, null);
-      case "signal":
-        if (event.signal === "suspend") {
-          const cancelled = await this.cancelPointerAsync();
-          if (!cancelled.ok) return failure(cancelled.error);
-        }
-        return this.dispatchSignalAsync(event);
+    const route = await this.synchronizeRouteAsync(event.routeGeneration, dispatchGeneration);
+    if (!route.ok) {
+      if (route.error === ASYNC_INTERACTION_ABORTED) return this.ignoredReceipt(event);
+      return failure(route.error);
     }
+    if (!this.isCurrentDispatch(dispatchGeneration)) return this.ignoredReceipt(event);
+    const result = await (async (): Promise<InteractionResult<InputInteractionReceipt>> => {
+      switch (event.type) {
+        case "key":
+          return this.dispatchKeyAsync(event, dispatchGeneration);
+        case "mouse":
+          return this.dispatchMouseAsync(event, dispatchGeneration);
+        case "focus":
+          return this.dispatchFocusAsync(event, dispatchGeneration);
+        case "resize":
+          return this.dispatchResize(event);
+        case "text":
+          return this.dispatchTextAsync(event, dispatchGeneration);
+        case "paste":
+          return this.dispatchPasteAsync(event);
+        case "control":
+        case "eof":
+        case "error":
+        case "reply":
+          return this.#receipt(event, "ignored", false, null, null, null);
+        case "signal":
+          if (event.signal === "suspend") {
+            const cancelled = await this.cancelPointerAsync(dispatchGeneration);
+            if (!cancelled.ok) return failure(cancelled.error);
+          }
+          return this.dispatchSignalAsync(event, dispatchGeneration);
+      }
+    })();
+    if (!result.ok && result.error === ASYNC_INTERACTION_ABORTED) {
+      return this.ignoredReceipt(event);
+    }
+    return result;
   }
 
   dispatchBatch(
@@ -571,9 +596,10 @@ export class InputInteractionHost {
   async dispatchBatchAsync(
     events: readonly InputParserEvent[],
   ): Promise<readonly InteractionResult<InputInteractionReceipt>[]> {
+    const dispatchGeneration = this.#dispatchGeneration;
     const queueGeneration = this.#dispatchQueue.generation;
     return this.#dispatchQueue.enqueue(
-      () => this.dispatchBatchAsyncUnlocked(events, queueGeneration),
+      () => this.dispatchBatchAsyncUnlocked(events, queueGeneration, dispatchGeneration),
       () => Object.freeze(events.map((event) => this.ignoredReceipt(event))),
     );
   }
@@ -581,13 +607,14 @@ export class InputInteractionHost {
   private async dispatchBatchAsyncUnlocked(
     events: readonly InputParserEvent[],
     queueGeneration: number,
+    dispatchGeneration: number,
   ): Promise<readonly InteractionResult<InputInteractionReceipt>[]> {
     const results: InteractionResult<InputInteractionReceipt>[] = [];
     let index = 0;
     while (index < events.length) {
       if (
         this.#dispatchQueue.closed ||
-        this.#lifecycle.signal.aborted ||
+        !this.isCurrentDispatch(dispatchGeneration) ||
         this.#dispatchQueue.generation !== queueGeneration
       ) {
         results.push(...events.slice(index).map((event) => this.ignoredReceipt(event)));
@@ -597,14 +624,15 @@ export class InputInteractionHost {
       if (burst === null) {
         const event = events[index];
         if (event === undefined) break;
-        results.push(await this.dispatchAsyncUnlocked(event));
+        results.push(await this.dispatchAsyncUnlocked(event, dispatchGeneration));
         index += 1;
         continue;
       }
       results.push(
         ...(await dispatchWheelBurstAsync(
           burst,
-          (event, delta, deltaColumn) => this.dispatchMouseAsync(event, delta, deltaColumn),
+          (event, delta, deltaColumn) =>
+            this.dispatchMouseAsync(event, dispatchGeneration, delta, deltaColumn),
           (event, value) =>
             repeatWheelReceiptAsync(
               event,
@@ -634,6 +662,14 @@ export class InputInteractionHost {
     return this.#receipt(event, "ignored", false, null, null, null);
   }
 
+  private isCurrentDispatch(dispatchGeneration: number): boolean {
+    return (
+      dispatchGeneration === this.#dispatchGeneration &&
+      !this.#dispatchAbort.signal.aborted &&
+      !this.#lifecycle.signal.aborted
+    );
+  }
+
   capturePointer(targetId: bigint): InteractionResult<boolean> {
     return this.#pointer.capture(POINTER_ID, targetId);
   }
@@ -646,15 +682,20 @@ export class InputInteractionHost {
     return dispatchPointerCancellation(this.mouseDispatchOptions(), this.#lastPointerMetadata);
   }
 
-  async cancelPointerAsync(): Promise<InteractionResult<PointerOutcome>> {
+  async cancelPointerAsync(
+    dispatchGeneration = this.#dispatchGeneration,
+  ): Promise<InteractionResult<PointerOutcome>> {
+    if (!this.isCurrentDispatch(dispatchGeneration)) {
+      return success(IGNORED_POINTER_OUTCOME);
+    }
     if (this.#pendingPointerCancellation !== null) {
       return dispatchPointerCancellationAsync(
-        this.mouseDispatchOptions(),
+        this.mouseDispatchOptions(dispatchGeneration),
         this.#lastPointerMetadata,
       );
     }
     const operation = dispatchPointerCancellationAsync(
-      this.mouseDispatchOptions(),
+      this.mouseDispatchOptions(dispatchGeneration),
       this.#lastPointerMetadata,
     );
     this.#pendingPointerCancellation = operation;
@@ -665,8 +706,14 @@ export class InputInteractionHost {
     return synchronizeInteractionRoute(this.lifecycleContext(), routeGeneration);
   }
 
-  private synchronizeRouteAsync(routeGeneration: string): Promise<InteractionResult<boolean>> {
-    return synchronizeInteractionRouteAsync(this.lifecycleContext(), routeGeneration);
+  private synchronizeRouteAsync(
+    routeGeneration: string,
+    dispatchGeneration = this.#dispatchGeneration,
+  ): Promise<InteractionResult<boolean>> {
+    return synchronizeInteractionRouteAsync(
+      this.lifecycleContext(dispatchGeneration),
+      routeGeneration,
+    );
   }
 
   replaceArtifacts(
@@ -681,8 +728,9 @@ export class InputInteractionHost {
 
   private dispatchKeyAsync(
     event: InputKeyEvent,
+    dispatchGeneration = this.#dispatchGeneration,
   ): Promise<InteractionResult<InputInteractionReceipt>> {
-    return dispatchInteractionKeyAsync(this.lifecycleContext(), event);
+    return dispatchInteractionKeyAsync(this.lifecycleContext(dispatchGeneration), event);
   }
 
   private dispatchMouse(
@@ -695,18 +743,21 @@ export class InputInteractionHost {
 
   private async dispatchMouseAsync(
     event: InputMouseEvent,
+    dispatchGeneration = this.#dispatchGeneration,
     wheelDelta: number = event.delta,
     wheelDeltaColumn: number = event.deltaColumn ?? 0,
   ): Promise<InteractionResult<InputInteractionReceipt>> {
     return dispatchMouseEventAsync(
-      this.mouseDispatchOptions(),
+      this.mouseDispatchOptions(dispatchGeneration),
       event,
       wheelDelta,
       wheelDeltaColumn,
     );
   }
 
-  private mouseDispatchOptions(): MouseDispatchOptions<InputInteractionReceipt> {
+  private mouseDispatchOptions(
+    dispatchGeneration = this.#dispatchGeneration,
+  ): MouseDispatchOptions<InputInteractionReceipt> {
     return {
       activePointer: this.#activePointer,
       commands: this.#commands,
@@ -718,10 +769,12 @@ export class InputInteractionHost {
       onMouse: this.#onMouse,
       onMouseAsync: this.#onMouseAsync,
       lifecycle: this.#lifecycle,
+      isCurrent: () => this.isCurrentDispatch(dispatchGeneration),
       pointer: this.#pointer,
       pointerTargetAllowed: (targetId, ownerId) => this.pointerTargetAllowed(targetId, ownerId),
       beforeFocus: () => cancelInteractionComposition(this.lifecycleContext()),
-      beforeFocusAsync: () => cancelInteractionCompositionAsync(this.lifecycleContext()),
+      beforeFocusAsync: () =>
+        cancelInteractionCompositionAsync(this.lifecycleContext(dispatchGeneration)),
       receipt: (event, handled, targetId, command, pointer) =>
         this.#receipt(event, "pointer", handled, targetId, command, null, pointer),
       setActivePointer: (activePointer) => {
@@ -739,8 +792,9 @@ export class InputInteractionHost {
 
   private dispatchFocusAsync(
     event: InputFocusEvent,
+    dispatchGeneration = this.#dispatchGeneration,
   ): Promise<InteractionResult<InputInteractionReceipt>> {
-    return dispatchInteractionFocusAsync(this.lifecycleContext(), event);
+    return dispatchInteractionFocusAsync(this.lifecycleContext(dispatchGeneration), event);
   }
 
   private dispatchSignal(event: InputSignalEvent): InteractionResult<InputInteractionReceipt> {
@@ -749,8 +803,9 @@ export class InputInteractionHost {
 
   private dispatchSignalAsync(
     event: InputSignalEvent,
+    dispatchGeneration = this.#dispatchGeneration,
   ): Promise<InteractionResult<InputInteractionReceipt>> {
-    return dispatchInteractionSignalAsync(this.lifecycleContext(), event);
+    return dispatchInteractionSignalAsync(this.lifecycleContext(dispatchGeneration), event);
   }
 
   private dispatchResize(event: InputResizeEvent): InteractionResult<InputInteractionReceipt> {
@@ -763,8 +818,9 @@ export class InputInteractionHost {
 
   private dispatchTextAsync(
     event: InputTextEvent,
+    dispatchGeneration = this.#dispatchGeneration,
   ): Promise<InteractionResult<InputInteractionReceipt>> {
-    return dispatchInteractionTextAsync(this.lifecycleContext(), event);
+    return dispatchInteractionTextAsync(this.lifecycleContext(dispatchGeneration), event);
   }
 
   private dispatchPaste(event: InputPasteEvent): InteractionResult<InputInteractionReceipt> {
