@@ -246,4 +246,50 @@ describe("SyTUI action registry", () => {
       ["activate", "auxiliary"],
     ]);
   });
+
+  it("keeps explicit empty keyboard routes pointer-only", async () => {
+    const scene = actionScene([
+      {
+        commandId: "document.scroll",
+        keyboardRoutes: [],
+        pointerRoutes: [{ gesture: "scroll", button: null }],
+      },
+    ]);
+    const node = requireButton(scene);
+    const calls: UIActionContext[] = [];
+    const registry = createActionRegistry();
+    registry.register("document.scroll", (context) => {
+      calls.push(context);
+    });
+
+    expect(node.bindings).toEqual([
+      expect.objectContaining({
+        commandId: "document.scroll",
+        keyboardRoutes: [],
+        pointerRoutes: [{ gesture: "scroll", button: null }],
+      }),
+    ]);
+    await expect(
+      registry.dispatch(scene, node.id, { kind: "keyboard", key: "Enter" }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "action-not-found" } });
+    await expect(
+      registry.dispatch(scene, node.id, {
+        kind: "pointer",
+        gesture: "scroll",
+        button: null,
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { inputRoute: "pointer" } });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("keeps Enter as the default only when keyboard routes are omitted", () => {
+    const scene = actionScene([{ commandId: "document.focus" }]);
+    const node = requireButton(scene);
+    expect(node.bindings).toEqual([
+      expect.objectContaining({
+        commandId: "document.focus",
+        keyboardRoutes: [{ keys: ["Enter"] }],
+      }),
+    ]);
+  });
 });

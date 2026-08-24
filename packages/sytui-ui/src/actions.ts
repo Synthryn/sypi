@@ -55,10 +55,9 @@ export function createActionBinding(options: ActionBindingOptions): UIActionBind
 function freezeKeyboardRoutes(
   routes: readonly UIKeyboardRoute[] | undefined,
 ): readonly UIKeyboardRoute[] {
+  const source = routes === undefined ? [{ keys: ["Enter"] }] : routes;
   return Object.freeze(
-    (routes ?? [{ keys: ["Enter"] }]).map((route) =>
-      Object.freeze({ keys: Object.freeze([...route.keys]) }),
-    ),
+    source.map((route) => Object.freeze({ keys: Object.freeze([...route.keys]) })),
   );
 }
 

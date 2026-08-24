@@ -642,8 +642,12 @@ function routeKeys(
   value: UIPropValue | undefined,
 ): readonly { readonly keys: readonly string[] }[] {
   const routes = arrayValue(value);
-  if (routes === null || routes.length === 0)
+  // An omitted route list keeps the browser-familiar Enter affordance. An
+  // explicit empty list is a deliberate pointer-only binding and must remain
+  // keyboard-inert all the way into the scene contract.
+  if (value === undefined || routes === null)
     return Object.freeze([{ keys: Object.freeze(["Enter"]) }]);
+  if (routes.length === 0) return Object.freeze([]);
   return Object.freeze(
     routes.map((route) => {
       const source = recordValue(route);
