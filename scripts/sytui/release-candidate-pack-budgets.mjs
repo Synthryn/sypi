@@ -4,7 +4,7 @@ const budget = (maxLines, maxComplexity, nextSplit) =>
   Object.freeze({ maxLines, maxComplexity, nextSplit });
 
 export const RELEASE_CANDIDATE_PACK_BUDGETS = Object.freeze({
-  "scripts/sytui/release-candidate-pack-budgets.mjs": splitBudget(56, 2),
+  "scripts/sytui/release-candidate-pack-budgets.mjs": splitBudget(72, 2),
   "scripts/sytui/release-candidate-pack-validation.mjs": Object.freeze({
     maxLines: 150,
     maxComplexity: 44,
@@ -36,9 +36,24 @@ export const RELEASE_CANDIDATE_PACK_BUDGETS = Object.freeze({
     nextSplit: "publication safety from crash recovery",
   }),
   "scripts/sytui/release-candidate-pack-publication-safety.mjs": Object.freeze({
+    maxLines: 40,
+    maxComplexity: 2,
+    nextSplit: "publication facade from focused safety modules",
+  }),
+  "scripts/sytui/release-candidate-pack-publication-ownership.mjs": Object.freeze({
+    maxLines: 260,
+    maxComplexity: 80,
+    nextSplit: "path admission from marker ownership validation",
+  }),
+  "scripts/sytui/release-candidate-pack-publication-journal.mjs": Object.freeze({
+    maxLines: 120,
+    maxComplexity: 30,
+    nextSplit: "journal admission from atomic journal writes",
+  }),
+  "scripts/sytui/release-candidate-pack-publication-lock-recovery.mjs": Object.freeze({
     maxLines: 320,
     maxComplexity: 100,
-    nextSplit: "ownership validation from lock recovery",
+    nextSplit: "lock acquisition from crash recovery",
   }),
   "scripts/sytui/release-candidate-pack-receipt.mjs": Object.freeze({
     maxLines: 136,
