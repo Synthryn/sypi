@@ -158,14 +158,31 @@ export class AgentStreamController extends ControllerBase<AgentStreamSnapshot> {
   appendMany(entries: readonly AgentStreamEntry[]): ControllerResult<AgentStreamSnapshot> {
     const active = this.active("agentStream.append-many");
     if (!active.ok) return active;
-    if (!isAgentStreamEntryArray(entries)) {
-      return failure(invalidInput("agentStream.append-many", typeof entries, "an entry array"));
-    }
-    if (entries.length === 0) return success(this.snapshot);
     try {
+      if (!isAgentStreamEntryArray(entries)) {
+        return failure(invalidInput("agentStream.append-many", typeof entries, "an entry array"));
+      }
+      const batchLength = entries.length;
+      if (!Number.isSafeInteger(batchLength) || batchLength < 0) {
+        return failure(
+          invalidInput("agentStream.append-many", String(batchLength), "a bounded entry array"),
+        );
+      }
+      if (batchLength === 0) return success(this.snapshot);
+      if (batchLength > this.snapshot.maxEntries) {
+        return failure(
+          invalidInput(
+            "agentStream.append-many",
+            String(batchLength),
+            `at most ${String(this.snapshot.maxEntries)} entries per batch`,
+          ),
+        );
+      }
+
       const normalized: AgentStreamEntry[] = [];
       const ids = new Set<string>();
-      for (const entry of entries) {
+      for (let index = 0; index < batchLength; index += 1) {
+        const entry = entries[index];
         const value = normalizeEntry(entry);
         if (!value.ok) return failure(value.error);
         if (this.#entryBytes.has(value.value.id) || ids.has(value.value.id)) {

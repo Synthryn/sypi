@@ -54,6 +54,26 @@ describe("TranscriptSearchController", () => {
     });
   });
 
+  it("treats supplementary-plane letters as word characters before a match", () => {
+    const letter = "\u{10400}";
+
+    expect(
+      findTranscriptMatches([entry("joined", `${letter}beta`)], {
+        query: "beta",
+        wholeWord: true,
+      }),
+    ).toMatchObject({ kind: "not-found", matches: [] });
+    expect(
+      findTranscriptMatches([entry("separate", `${letter} beta`)], {
+        query: "beta",
+        wholeWord: true,
+      }),
+    ).toMatchObject({
+      kind: "matches",
+      matches: [{ start: 3, end: 7 }],
+    });
+  });
+
   it("navigates matches with stable entry keys and action descriptors", () => {
     const transcript = new TranscriptController({
       entries: [entry("one", "needle"), entry("two", "other"), entry("three", "needle")],

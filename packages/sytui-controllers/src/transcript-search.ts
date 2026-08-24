@@ -843,10 +843,12 @@ function isWholeWord(text: string, start: number, end: number): boolean {
 
 function previousCodePoint(text: string, index: number): string | undefined {
   if (index <= 0) return undefined;
-  const codePoint = text.codePointAt(index - 1);
-  if (codePoint === undefined) return undefined;
-  const width = codePoint > 0xffff ? 2 : 1;
-  return text.slice(index - width, index);
+  const previous = text.charCodeAt(index - 1);
+  if (previous >= 0xdc00 && previous <= 0xdfff && index >= 2) {
+    const leading = text.charCodeAt(index - 2);
+    if (leading >= 0xd800 && leading <= 0xdbff) return text.slice(index - 2, index);
+  }
+  return text.slice(index - 1, index);
 }
 
 function nextCodePoint(text: string, index: number): string | undefined {
