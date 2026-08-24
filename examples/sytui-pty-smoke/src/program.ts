@@ -7,6 +7,7 @@ import {
   type SytuiActionHandlers,
   type SytuiApp,
   type SytuiAppOptions,
+  type SytuiJobControlHooks,
   type SytuiProcessSignal,
   type UIElement,
 } from "sytui";
@@ -132,6 +133,10 @@ export async function runSmokeApp(mode: SmokeExitMode = readExitMode()): Promise
     removeListener: (signal: SytuiProcessSignal, listener: () => void): unknown =>
       processBoundary.removeListener(signal, listener),
   };
+  const jobControlHooks: SytuiJobControlHooks = {
+    on: (signal, listener): unknown => processBoundary.on(signal, listener),
+    removeListener: (signal, listener): unknown => processBoundary.removeListener(signal, listener),
+  };
 
   const actions: SytuiActionHandlers = Object.freeze({
     "pty.ack": () => source.recordKeyboard("enter"),
@@ -159,6 +164,7 @@ export async function runSmokeApp(mode: SmokeExitMode = readExitMode()): Promise
             interrupts: {
               jobControl: true,
               jobControlStop: (): void => undefined,
+              jobControlSource: jobControlHooks,
               process: processHooks,
             },
           }
