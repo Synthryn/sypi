@@ -326,10 +326,12 @@ function renderCachedScene(
         ? dirtyAdmission.sceneHash
         : identity === null
           ? admitted.value.semanticHash
-          : sceneIdentityCacheKey(identity, scene),
+          : sceneIdentityCacheKey(identity, admittedScene),
       snapshot,
     );
-    if (key === null) return renderUncachedScene(admitted.value, snapshot, scene.revision, state);
+    if (key === null) {
+      return renderUncachedScene(admitted.value, snapshot, admittedScene.revision, state);
+    }
     const cached = state.entries.get(key);
     if (cached !== undefined) return hitCachedScene(key, cached, state);
 
@@ -352,7 +354,7 @@ function renderCachedScene(
       prepared.retainedLayout,
       prepared.plan,
       prepared.capture,
-      scene.revision,
+      admittedScene.revision,
     );
     if (!rendered.ok) return rendered;
     retainCachedRender(scene, rendered.value, prepared, state);

@@ -127,6 +127,45 @@ function requireRender(result: ReturnType<typeof renderScene>): SceneRenderResul
   return result.value;
 }
 
+function requireFailure(result: ReturnType<typeof renderScene>): ContractFailure {
+  if (result.ok) throw new Error("expected a contract failure");
+  return result.error;
+}
+
+type ContractFailure = Exclude<ReturnType<typeof renderScene>, { readonly ok: true }>["error"];
+
+const invalidWrapperCandidates = [
+  [
+    "extra wrapper properties",
+    (source: SceneSnapshot): SceneSnapshot => Object.freeze({ ...source, futureField: true }),
+  ],
+  [
+    "accessor-backed wrapper properties",
+    (source: SceneSnapshot): SceneSnapshot => {
+      const candidate = { ...source };
+      Object.defineProperty(candidate, "revision", {
+        configurable: true,
+        enumerable: true,
+        get: () => "1",
+      });
+      return Object.freeze(candidate);
+    },
+  ],
+  [
+    "malformed wrapper revisions",
+    (source: SceneSnapshot): SceneSnapshot => Object.freeze({ ...source, revision: "01" }),
+  ],
+  [
+    "proxy wrapper traps",
+    (source: SceneSnapshot): SceneSnapshot =>
+      new Proxy(source, {
+        ownKeys: () => {
+          throw new Error("scene wrapper proxy trap");
+        },
+      }),
+  ],
+] as const;
+
 function replaceText(scene: SceneSnapshot, text: string): void {
   const node = scene.nodes[1];
   if (node === undefined || node.props.kind !== "text")
@@ -162,6 +201,25 @@ describe("scene render cache", () => {
     expect(cache.size).toBe(1);
     expect(cache.stats).toEqual({ bypasses: 0, evictions: 0, hits: 1, misses: 1 });
   });
+
+  it.each(invalidWrapperCandidates)(
+    "matches uncached admission failures for %s",
+    (_variant, makeCandidate) => {
+      const cache = createSceneRenderCache();
+      const source = freezeScene(textScene("stable"));
+      const options = { viewport: { columns: 20, rows: 4 } };
+      requireRender(cache.render(source, options));
+
+      const candidate = makeCandidate(source);
+      const uncachedError = requireFailure(renderScene(candidate, options));
+      const cachedError = requireFailure(cache.render(candidate, options));
+      expect(cachedError).toMatchObject({
+        code: uncachedError.code,
+        operation: uncachedError.operation,
+      });
+      expect(cache.stats).toMatchObject({ hits: 0, misses: 2 });
+    },
+  );
 
   it("reuses fixed-subtree geometry while rebuilding changed frame content", () => {
     const cache = createSceneRenderCache();

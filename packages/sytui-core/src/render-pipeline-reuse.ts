@@ -14,6 +14,15 @@ import type { NormalizedScene } from "./scene-admission.ts";
 import type { RenderOptionsSnapshot, SceneLinkProjection } from "./render-pipeline.ts";
 
 const MAX_REVISION = 18_446_744_073_709_551_615n;
+const SCENE_SNAPSHOT_KEYS = new Set([
+  "baseRevision",
+  "nodes",
+  "revision",
+  "roots",
+  "sessionGeneration",
+  "spec",
+  "surfaces",
+]);
 
 export interface SceneRenderIdentity {
   readonly id: number;
@@ -224,20 +233,28 @@ export function findSceneIdentity(
   scene: SceneSnapshot,
   identities: ReadonlyMap<readonly SceneNode[], SceneRenderIdentity>,
 ): SceneRenderIdentity | null {
-  if (!Object.isFrozen(scene)) return null;
-  const identity = identities.get(scene.nodes);
-  if (
-    identity === undefined ||
-    identity.roots !== scene.roots ||
-    identity.surfaces !== scene.surfaces ||
-    identity.sourceSpec !== scene.spec ||
-    identity.sessionGeneration !== scene.sessionGeneration ||
-    !isSafeRevision(scene.revision) ||
-    (scene.baseRevision !== null && !isSafeRevision(scene.baseRevision))
-  ) {
+  try {
+    if (!isFrozenSceneWrapper(scene)) return null;
+    const identity = identities.get(scene.nodes);
+    if (
+      identity === undefined ||
+      identity.roots !== scene.roots ||
+      identity.surfaces !== scene.surfaces ||
+      identity.sourceSpec !== scene.spec ||
+      identity.sessionGeneration !== scene.sessionGeneration ||
+      identity.sourceRevision !== scene.revision ||
+      identity.sourceBaseRevision !== scene.baseRevision ||
+      !isSafeRevision(scene.sessionGeneration) ||
+      !isSafeRevision(scene.revision) ||
+      (scene.baseRevision !== null && !isSafeRevision(scene.baseRevision))
+    ) {
+      return null;
+    }
+    return identity;
+  } catch {
+    // Any hostile proxy or descriptor trap falls through to complete admission.
     return null;
   }
-  return identity;
 }
 
 export function retainSceneIdentity(
@@ -495,8 +512,32 @@ function fixedContentProps(props: SceneNode["props"]): Readonly<Record<string, u
   return { kind: props.kind, multiline: props.multiline, placeholder: props.placeholder };
 }
 
-function isSafeRevision(value: string): boolean {
-  return /^(?:0|[1-9][0-9]*)$/u.test(value) && BigInt(value) <= MAX_REVISION;
+function isFrozenSceneWrapper(scene: SceneSnapshot): boolean {
+  if (!Object.isFrozen(scene)) return false;
+  const prototype: unknown = Object.getPrototypeOf(scene);
+  if (prototype !== Object.prototype && prototype !== null) return false;
+  const keys = Reflect.ownKeys(scene);
+  if (keys.length !== SCENE_SNAPSHOT_KEYS.size) return false;
+  for (const key of keys) {
+    if (typeof key !== "string" || !SCENE_SNAPSHOT_KEYS.has(key)) return false;
+    const descriptor = Object.getOwnPropertyDescriptor(scene, key);
+    if (
+      descriptor === undefined ||
+      !descriptor.enumerable ||
+      !("value" in descriptor) ||
+      descriptor.get !== undefined ||
+      descriptor.set !== undefined
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isSafeRevision(value: unknown): value is string {
+  return (
+    typeof value === "string" && /^(?:0|[1-9][0-9]*)$/u.test(value) && BigInt(value) <= MAX_REVISION
+  );
 }
 
 function isDeeplyFrozen(value: object, active = new WeakSet<object>()): boolean {
