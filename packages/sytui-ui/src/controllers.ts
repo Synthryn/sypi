@@ -1,4 +1,6 @@
 import {
+  approvalActionForId,
+  type ApprovalQueueSnapshot,
   ComboboxController,
   type ComboboxControllerOptions,
   type ComboboxSnapshot,
@@ -145,6 +147,8 @@ function controllerInput(
   context: UIActionContext,
   options: ControllerActionOptions,
 ): ControllerInput {
+  const approvalInput = approvalQueueInput(snapshot, context);
+  if (approvalInput !== undefined) return approvalInput;
   const queueInput = toastQueueInput(snapshot, context, options);
   if (queueInput !== undefined) return queueInput;
   const selectionIndex =
@@ -193,6 +197,31 @@ function controllerInput(
     ...(options.delta === undefined ? {} : { amount: options.delta }),
     ...(options.text === undefined ? {} : { text: options.text }),
   };
+}
+
+function approvalQueueInput(
+  snapshot: ControllerSnapshot,
+  context: UIActionContext,
+): ControllerInput | undefined {
+  if (!isApprovalQueueSnapshot(snapshot)) return undefined;
+  const action = approvalActionForId(snapshot, context.actionId);
+  if (action === undefined) return undefined;
+  const commandId =
+    action.decision === "approved"
+      ? "approval.approve"
+      : action.decision === "rejected"
+        ? "approval.reject"
+        : "approval.defer";
+  return {
+    kind: "command",
+    commandId,
+    text: action.id,
+    instanceToken: action.instanceToken,
+  };
+}
+
+function isApprovalQueueSnapshot(snapshot: ControllerSnapshot): snapshot is ApprovalQueueSnapshot {
+  return snapshot.kind === "approval-queue";
 }
 
 function toastQueueInput(

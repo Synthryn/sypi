@@ -47,6 +47,8 @@ export type ControllerInput =
       readonly index?: number;
       readonly amount?: number;
       readonly text?: string;
+      /** Binds a command to the exact request/entry instance it reviewed. */
+      readonly instanceToken?: string;
       /** Optional absolute UTF-16 caret offset for an IME preedit update. */
       readonly compositionCursor?: number;
     }>;

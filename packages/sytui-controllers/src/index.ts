@@ -171,6 +171,8 @@ export {
   type ToastQueueTone,
 } from "./toast-queue.ts";
 export {
+  approvalActionForId,
+  approvalActionId,
   ApprovalQueueController,
   MAX_APPROVAL_HISTORY,
   MAX_APPROVAL_ID_LENGTH,
@@ -181,6 +183,7 @@ export {
   type ApprovalQueueSnapshot,
   type ApprovalRecord,
   type ApprovalRequest,
+  type ApprovalRequestSnapshot,
   type ApprovalRisk,
 } from "./approval.ts";
 export {

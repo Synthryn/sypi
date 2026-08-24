@@ -1,4 +1,10 @@
-import type { ApprovalQueueController, ApprovalRequest, ApprovalRisk } from "@sytui/controllers";
+import {
+  approvalActionId,
+  type ApprovalQueueController,
+  type ApprovalRequest,
+  type ApprovalRequestSnapshot,
+  type ApprovalRisk,
+} from "@sytui/controllers";
 import { View as NativeView, type UICommonProps, type UIElement, type UIKey } from "@sytui/jsx";
 
 import { createActionBinding } from "./actions.ts";
@@ -58,7 +64,7 @@ export const ApprovalQueue: CatalogueComponent<ApprovalQueueProps> = (
 };
 
 function approvalRow(
-  request: ApprovalRequest,
+  request: ApprovalRequest | ApprovalRequestSnapshot,
   ownerId: UIKey | undefined,
   index: number,
   approveCommandId: string,
@@ -75,13 +81,19 @@ function approvalRow(
       tone: request.risk === "critical" || request.risk === "high" ? "danger" : "default",
     }),
     ...(description === undefined ? [] : [Text({ text: description, tone: "muted" })]),
+    ...(request.details === undefined
+      ? []
+      : [Text({ text: boundedText(request.details, "details"), tone: "default" })]),
     Button({
       id: scopedNodeId(ownerId, "approval-approve", request.id, index),
       label: "approve",
       commandId: approveCommandId,
       bindings: [
         createActionBinding({
-          actionId: `${request.id}:approve`,
+          actionId:
+            "instanceToken" in request
+              ? approvalActionId(request, "approved")
+              : `${request.id}:approve`,
           commandId: approveCommandId,
           title: `approve ${title}`,
           keyboardRoutes: [{ keys: ["Enter"] }],
@@ -95,7 +107,10 @@ function approvalRow(
       commandId: rejectCommandId,
       bindings: [
         createActionBinding({
-          actionId: `${request.id}:reject`,
+          actionId:
+            "instanceToken" in request
+              ? approvalActionId(request, "rejected")
+              : `${request.id}:reject`,
           commandId: rejectCommandId,
           title: `reject ${title}`,
           keyboardRoutes: [{ keys: ["Escape"] }],
@@ -109,7 +124,10 @@ function approvalRow(
       commandId: deferCommandId,
       bindings: [
         createActionBinding({
-          actionId: `${request.id}:defer`,
+          actionId:
+            "instanceToken" in request
+              ? approvalActionId(request, "deferred")
+              : `${request.id}:defer`,
           commandId: deferCommandId,
           title: `defer ${title}`,
           keyboardRoutes: [{ keys: ["Tab"] }],

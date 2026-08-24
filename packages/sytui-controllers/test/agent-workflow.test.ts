@@ -22,10 +22,11 @@ describe("agent workflow controllers", () => {
       ok: false,
       error: { code: "controller-invalid-input" },
     });
-    expect(controller.approve("tool-1")).toMatchObject({ ok: true });
+    const token = controller.snapshot.pending[0]?.instanceToken;
+    expect(controller.approve("tool-1", token)).toMatchObject({ ok: true });
     expect(controller.snapshot.pending).toEqual([]);
     expect(controller.snapshot.history).toMatchObject([{ id: "tool-1", decision: "approved" }]);
-    expect(controller.reject("tool-1")).toMatchObject({
+    expect(controller.reject("tool-1", token)).toMatchObject({
       ok: false,
       error: { code: "controller-invalid-input" },
     });
@@ -33,13 +34,31 @@ describe("agent workflow controllers", () => {
 
   it("routes command decisions through the same queue mutation", () => {
     const controller = new ApprovalQueueController({ pending: [approval] });
+    const token = controller.snapshot.pending[0]?.instanceToken;
     const result = controller.dispatch({
       kind: "command",
       commandId: "approval.reject",
       text: "tool-1",
+      instanceToken: token,
     });
     expect(result).toMatchObject({ ok: true, value: { activated: true } });
     expect(controller.snapshot.history[0]).toMatchObject({ decision: "rejected" });
+  });
+
+  it("rejects a stale decision after an ID is reused", () => {
+    const controller = new ApprovalQueueController({ pending: [approval] });
+    const firstToken = controller.snapshot.pending[0]?.instanceToken;
+    expect(controller.approve("tool-1", firstToken)).toMatchObject({ ok: true });
+    expect(
+      controller.enqueue({ ...approval, title: "delete production data", risk: "critical" }),
+    ).toMatchObject({ ok: true });
+    const replacementToken = controller.snapshot.pending[0]?.instanceToken;
+    expect(replacementToken).not.toBe(firstToken);
+    expect(controller.approve("tool-1", firstToken)).toMatchObject({
+      ok: false,
+      error: { code: "controller-invalid-input" },
+    });
+    expect(controller.approve("tool-1", replacementToken)).toMatchObject({ ok: true });
   });
 
   it("keeps stream entries keyed, bounded, and lifecycle-safe", () => {
@@ -62,5 +81,14 @@ describe("agent workflow controllers", () => {
       ok: false,
       error: { code: "controller-invalid-input" },
     });
+  });
+
+  it("never admits an entry larger than the byte bound", () => {
+    const controller = new AgentStreamController({ maxBytes: 1 });
+    expect(
+      controller.append({ id: "wide", kind: "assistant", status: "running", content: "hello" }),
+    ).toMatchObject({ ok: false, error: { code: "controller-invalid-input" } });
+    expect(controller.snapshot.bytes).toBeLessThanOrEqual(1);
+    expect(controller.snapshot.entries).toEqual([]);
   });
 });

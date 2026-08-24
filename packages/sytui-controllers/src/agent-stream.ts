@@ -47,6 +47,8 @@ export const MAX_AGENT_STREAM_ID_LENGTH = 256;
 
 /** Keyed, bounded stream state for assistant/tool/reasoning transcripts. */
 export class AgentStreamController extends ControllerBase<AgentStreamSnapshot> {
+  #entryBytes = new Map<string, number>();
+
   constructor(options: AgentStreamControllerOptions = {}) {
     const maxEntries = boundedMaximum(
       options.maxEntries ?? MAX_AGENT_STREAM_ENTRIES,
@@ -71,17 +73,37 @@ export class AgentStreamController extends ControllerBase<AgentStreamSnapshot> {
         trimmed: retained.trimmed,
       }),
     );
+    this.#entryBytes = new Map(retained.entries.map((entry) => [entry.id, byteLength(entry)]));
   }
 
   append(entry: AgentStreamEntry): ControllerResult<AgentStreamSnapshot> {
     const normalized = normalizeEntry(entry);
     if (!normalized.ok) return normalized;
-    if (this.snapshot.entries.some((candidate) => candidate.id === normalized.value.id)) {
+    if (this.#entryBytes.has(normalized.value.id)) {
       return failure(
         invalidInput("agentStream.append", normalized.value.id, "a new stream entry ID"),
       );
     }
-    return this.updateEntries("agentStream.append", [...this.snapshot.entries, normalized.value]);
+    const size = byteLength(normalized.value);
+    if (size > this.snapshot.maxBytes) {
+      return failure(
+        invalidInput(
+          "agentStream.append",
+          String(size),
+          "an entry within the configured byte bound",
+        ),
+      );
+    }
+    const entries = [...this.snapshot.entries, normalized.value];
+    let bytes = this.snapshot.bytes + size;
+    let trimmed = this.snapshot.trimmed;
+    while (entries.length > this.snapshot.maxEntries || bytes > this.snapshot.maxBytes) {
+      const removed = entries.shift();
+      if (removed === undefined) break;
+      bytes -= this.#entryBytes.get(removed.id) ?? byteLength(removed);
+      trimmed += 1;
+    }
+    return this.commitEntries("agentStream.append", entries, bytes, trimmed);
   }
 
   update(id: string, patch: AgentStreamPatch): ControllerResult<AgentStreamSnapshot> {
@@ -93,9 +115,29 @@ export class AgentStreamController extends ControllerBase<AgentStreamSnapshot> {
       return failure(invalidInput("agentStream.update", id, "an existing entry"));
     const normalized = normalizeEntry({ ...current, ...patch, id });
     if (!normalized.ok) return normalized;
+    const size = byteLength(normalized.value);
+    if (size > this.snapshot.maxBytes) {
+      return failure(
+        invalidInput(
+          "agentStream.update",
+          String(size),
+          "an entry within the configured byte bound",
+        ),
+      );
+    }
+    const bytes = this.snapshot.bytes - (this.#entryBytes.get(id) ?? byteLength(current)) + size;
+    if (bytes > this.snapshot.maxBytes) {
+      return failure(
+        invalidInput(
+          "agentStream.update",
+          String(bytes),
+          "an updated stream within the byte bound",
+        ),
+      );
+    }
     const entries = this.snapshot.entries.slice();
     entries[index] = normalized.value;
-    return this.updateEntries("agentStream.update", entries);
+    return this.commitEntries("agentStream.update", entries, bytes, this.snapshot.trimmed);
   }
 
   complete(id: string, content?: string): ControllerResult<AgentStreamSnapshot> {
@@ -139,32 +181,37 @@ export class AgentStreamController extends ControllerBase<AgentStreamSnapshot> {
     });
   }
 
-  private updateEntries(
+  private commitEntries(
     operation: string,
     entries: readonly AgentStreamEntry[],
+    bytes: number,
+    trimmed: number,
   ): ControllerResult<AgentStreamSnapshot> {
-    const retained = retain(entries, this.snapshot.maxEntries, this.snapshot.maxBytes);
     const next = Object.freeze({
       ...this.snapshot,
       revision: this.nextRevision(),
-      entries: Object.freeze(retained.entries),
-      bytes: retained.bytes,
-      activeId: activeId(retained.entries),
-      trimmed: this.snapshot.trimmed + retained.trimmed,
+      entries: Object.freeze([...entries]),
+      bytes,
+      activeId: activeId(entries),
+      trimmed,
     });
     const committed = this.commit(next);
-    return committed.ok ? committed : failure({ ...committed.error, operation });
+    if (!committed.ok) return failure({ ...committed.error, operation });
+    this.#entryBytes = new Map(entries.map((entry) => [entry.id, byteLength(entry)]));
+    return committed;
   }
 }
 
 function normalizeEntries(entries: readonly AgentStreamEntry[]): AgentStreamEntry[] {
   const normalized: AgentStreamEntry[] = [];
+  const ids = new Set<string>();
   for (const entry of entries) {
     const value = normalizeEntry(entry);
     if (!value.ok) throw new Error(value.error.received.join(" "));
-    if (normalized.some((candidate) => candidate.id === value.value.id)) {
+    if (ids.has(value.value.id)) {
       throw new Error(`duplicate stream entry ${value.value.id}`);
     }
+    ids.add(value.value.id);
     normalized.push(value.value);
   }
   return normalized;
@@ -179,9 +226,12 @@ function normalizeEntry(entry: AgentStreamEntry): ControllerResult<AgentStreamEn
     entry.content.length > MAX_AGENT_STREAM_TEXT_LENGTH ||
     !isKind(entry.kind) ||
     !isStatus(entry.status) ||
-    (entry.title !== undefined && entry.title.length > MAX_AGENT_STREAM_TEXT_LENGTH) ||
-    (entry.tool !== undefined && entry.tool.length > MAX_AGENT_STREAM_TEXT_LENGTH) ||
-    (entry.error !== undefined && entry.error.length > MAX_AGENT_STREAM_TEXT_LENGTH)
+    (entry.title !== undefined &&
+      (typeof entry.title !== "string" || entry.title.length > MAX_AGENT_STREAM_TEXT_LENGTH)) ||
+    (entry.tool !== undefined &&
+      (typeof entry.tool !== "string" || entry.tool.length > MAX_AGENT_STREAM_TEXT_LENGTH)) ||
+    (entry.error !== undefined &&
+      (typeof entry.error !== "string" || entry.error.length > MAX_AGENT_STREAM_TEXT_LENGTH))
   ) {
     return failure(
       invalidInput("agentStream.entry", "unbounded or malformed entry", "bounded stream fields"),
@@ -211,16 +261,25 @@ function retain(
 } {
   const retained: AgentStreamEntry[] = [];
   let bytes = 0;
+  let trimmed = 0;
   for (let index = entries.length - 1; index >= 0 && retained.length < maxEntries; index -= 1) {
     const entry = entries[index];
     if (entry === undefined) continue;
     const size = byteLength(entry);
-    if (retained.length > 0 && bytes + size > maxBytes) break;
+    if (size > maxBytes || bytes + size > maxBytes) {
+      trimmed += 1;
+      if (retained.length > 0) break;
+      continue;
+    }
     retained.push(entry);
     bytes += size;
   }
   retained.reverse();
-  return { entries: Object.freeze(retained), bytes, trimmed: entries.length - retained.length };
+  return {
+    entries: Object.freeze(retained),
+    bytes,
+    trimmed: Math.max(trimmed, entries.length - retained.length),
+  };
 }
 
 function byteLength(entry: AgentStreamEntry): number {

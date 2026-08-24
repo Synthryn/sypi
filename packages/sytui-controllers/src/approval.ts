@@ -22,7 +22,11 @@ export interface ApprovalRequest {
   readonly details?: string;
 }
 
-export interface ApprovalRecord extends ApprovalRequest {
+export interface ApprovalRequestSnapshot extends ApprovalRequest {
+  readonly instanceToken: string;
+}
+
+export interface ApprovalRecord extends ApprovalRequestSnapshot {
   readonly decision: ApprovalDecision;
   readonly revision: bigint;
 }
@@ -36,10 +40,37 @@ export interface ApprovalQueueOptions {
 
 export interface ApprovalQueueSnapshot extends ControllerSnapshot {
   readonly kind: "approval-queue";
-  readonly pending: readonly ApprovalRequest[];
+  readonly pending: readonly ApprovalRequestSnapshot[];
   readonly history: readonly ApprovalRecord[];
   readonly maxPending: number;
   readonly maxHistory: number;
+}
+
+export interface ApprovalAction {
+  readonly id: string;
+  readonly instanceToken: string;
+  readonly decision: ApprovalDecision;
+}
+
+export function approvalActionId(
+  request: ApprovalRequestSnapshot,
+  decision: ApprovalDecision,
+): string {
+  return `approval:${request.id}:${decision}:${request.instanceToken}`;
+}
+
+export function approvalActionForId(
+  snapshot: ApprovalQueueSnapshot,
+  actionId: string,
+): ApprovalAction | undefined {
+  for (const request of snapshot.pending) {
+    for (const decision of ["approved", "rejected", "deferred"] as const) {
+      if (approvalActionId(request, decision) === actionId) {
+        return Object.freeze({ id: request.id, instanceToken: request.instanceToken, decision });
+      }
+    }
+  }
+  return undefined;
 }
 
 export const MAX_APPROVAL_PENDING = 256;
@@ -54,6 +85,8 @@ type ApprovalCommand = "approval.approve" | "approval.reject" | "approval.defer"
  * Decisions are explicit mutations, so a stream cannot race a modal's state.
  */
 export class ApprovalQueueController extends ControllerBase<ApprovalQueueSnapshot> {
+  #nextInstance = 0n;
+
   constructor(options: ApprovalQueueOptions = {}) {
     const maxPending = boundedMaximum(
       options.maxPending ?? MAX_APPROVAL_PENDING,
@@ -63,7 +96,11 @@ export class ApprovalQueueController extends ControllerBase<ApprovalQueueSnapsho
       options.maxHistory ?? MAX_APPROVAL_HISTORY,
       MAX_APPROVAL_HISTORY,
     );
-    const pending = normalizeRequests(options.pending ?? []).slice(0, maxPending);
+    const pending = normalizeRequests(options.pending ?? [])
+      .slice(0, maxPending)
+      .map((request, index) =>
+        withInstanceToken(request, `approval-${String(index)}-${request.id}`),
+      );
     const pendingIds = new Set<string>();
     for (const request of pending) {
       if (pendingIds.has(request.id)) throw new ControllerInputError("approval IDs must be unique");
@@ -81,6 +118,7 @@ export class ApprovalQueueController extends ControllerBase<ApprovalQueueSnapsho
         maxHistory,
       }),
     );
+    this.#nextInstance = BigInt(pending.length);
   }
 
   enqueue(request: ApprovalRequest): ControllerResult<ApprovalQueueSnapshot> {
@@ -100,17 +138,35 @@ export class ApprovalQueueController extends ControllerBase<ApprovalQueueSnapsho
         ),
       );
     }
+    const nextRequest = withInstanceToken(
+      normalized.value,
+      this.nextInstanceToken(normalized.value.id),
+    );
     return this.commitSnapshot(
       "approval.enqueue",
       Object.freeze({
         ...this.snapshot,
         revision: this.nextRevision(),
-        pending: Object.freeze([...this.snapshot.pending, normalized.value]),
+        pending: Object.freeze([...this.snapshot.pending, nextRequest]),
       }),
     );
   }
 
-  decide(id: string, decision: ApprovalDecision): ControllerResult<ApprovalQueueSnapshot> {
+  decide(
+    id: string,
+    instanceToken: string | undefined,
+    decision: ApprovalDecision,
+  ): ControllerResult<ApprovalQueueSnapshot> {
+    if (!isDecision(decision)) {
+      return failure(
+        invalidInput("approval.decide", String(decision), "a valid approval decision"),
+      );
+    }
+    if (instanceToken === undefined || !isBoundedToken(instanceToken)) {
+      return failure(
+        invalidInput("approval.decide", instanceToken ?? "missing", "the request instance token"),
+      );
+    }
     const index = this.snapshot.pending.findIndex((request) => request.id === id);
     if (index < 0)
       return failure(invalidInput("approval.decide", id, "an existing pending request ID"));
@@ -118,6 +174,11 @@ export class ApprovalQueueController extends ControllerBase<ApprovalQueueSnapsho
     const request = this.snapshot.pending[index];
     if (request === undefined)
       return failure(invalidInput("approval.decide", id, "an existing request"));
+    if (request.instanceToken !== instanceToken) {
+      return failure(
+        invalidInput("approval.decide", instanceToken, "the current request instance token"),
+      );
+    }
     const record = Object.freeze({ ...request, decision, revision });
     const pending = this.snapshot.pending.filter((candidate) => candidate.id !== id);
     const history = [...this.snapshot.history, record].slice(-this.snapshot.maxHistory);
@@ -132,16 +193,16 @@ export class ApprovalQueueController extends ControllerBase<ApprovalQueueSnapsho
     );
   }
 
-  approve(id: string): ControllerResult<ApprovalQueueSnapshot> {
-    return this.decide(id, "approved");
+  approve(id: string, instanceToken?: string): ControllerResult<ApprovalQueueSnapshot> {
+    return this.decide(id, instanceToken, "approved");
   }
 
-  reject(id: string): ControllerResult<ApprovalQueueSnapshot> {
-    return this.decide(id, "rejected");
+  reject(id: string, instanceToken?: string): ControllerResult<ApprovalQueueSnapshot> {
+    return this.decide(id, instanceToken, "rejected");
   }
 
-  defer(id: string): ControllerResult<ApprovalQueueSnapshot> {
-    return this.decide(id, "deferred");
+  defer(id: string, instanceToken?: string): ControllerResult<ApprovalQueueSnapshot> {
+    return this.decide(id, instanceToken, "deferred");
   }
 
   dispatch(input: ControllerInput): ControllerResult<ControllerDispatch<ApprovalQueueSnapshot>> {
@@ -160,13 +221,22 @@ export class ApprovalQueueController extends ControllerBase<ApprovalQueueSnapsho
     if (id === undefined || id.length === 0 || id.length > MAX_APPROVAL_ID_LENGTH) {
       return failure(invalidInput("approval.dispatch", id ?? "missing", "a bounded request ID"));
     }
+    if (!isBoundedToken(input.instanceToken)) {
+      return failure(
+        invalidInput(
+          "approval.dispatch",
+          input.instanceToken ?? "missing",
+          "the request instance token",
+        ),
+      );
+    }
     const decision =
       command === "approval.approve"
         ? "approved"
         : command === "approval.reject"
           ? "rejected"
           : "deferred";
-    const result = this.decide(id, decision);
+    const result = this.decide(id, input.instanceToken, decision);
     if (!result.ok) return result;
     return success({
       commandId: command,
@@ -183,6 +253,12 @@ export class ApprovalQueueController extends ControllerBase<ApprovalQueueSnapsho
     const result = this.commit(snapshot);
     return result.ok ? result : failure({ ...result.error, operation });
   }
+
+  private nextInstanceToken(id: string): string {
+    const token = `approval-${String(this.#nextInstance)}-${id}`;
+    this.#nextInstance += 1n;
+    return token;
+  }
 }
 
 function normalizeRequests(requests: readonly ApprovalRequest[]): ApprovalRequest[] {
@@ -193,6 +269,13 @@ function normalizeRequests(requests: readonly ApprovalRequest[]): ApprovalReques
   });
 }
 
+function withInstanceToken(
+  request: ApprovalRequest,
+  instanceToken: string,
+): ApprovalRequestSnapshot {
+  return Object.freeze({ ...request, instanceToken });
+}
+
 function normalizeHistory(history: readonly ApprovalRecord[]): ApprovalRecord[] {
   return history.map((record) => {
     const request = normalizeRequest(record);
@@ -201,6 +284,9 @@ function normalizeHistory(history: readonly ApprovalRecord[]): ApprovalRecord[] 
     }
     return Object.freeze({
       ...request.value,
+      instanceToken: isBoundedToken(record.instanceToken)
+        ? record.instanceToken
+        : `history-${String(record.revision)}`,
       decision: record.decision,
       revision: record.revision,
     });
@@ -248,6 +334,10 @@ function isRisk(value: string): value is ApprovalRisk {
 
 function isDecision(value: string): value is ApprovalDecision {
   return value === "approved" || value === "rejected" || value === "deferred";
+}
+
+function isBoundedToken(value: string | undefined): value is string {
+  return value !== undefined && value.length > 0 && value.length <= MAX_APPROVAL_ID_LENGTH;
 }
 
 function isApprovalCommand(value: string): value is ApprovalCommand {
