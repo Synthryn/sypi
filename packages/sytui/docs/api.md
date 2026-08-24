@@ -388,9 +388,14 @@ for a runnable app while the package is private.
 ## Advanced options
 
 The root facade also exports `createSytuiRenderRoot`, theme and render option
-types, resource profiles, terminal environment hints, action handlers, input
+types, terminal output resource profiles, terminal environment hints, action handlers, input
 bindings, and typed SyTUI errors. These are for embedding and integration
 work; use the smallest surface that meets the application need. In particular,
 do not import host route, parser, writer, or session constructors into an app.
 Those lower-level modules remain implementation details until a future public
 contract says otherwise.
+
+`SytuiResourceProfile` contains the terminal budgets enforced by this facade:
+`outputBytes`, `terminalOperations`, and `writeBoundaries`. Runtime, extension,
+and persistence budgets are owned by their respective host boundaries and are
+not accepted as high-level terminal options.

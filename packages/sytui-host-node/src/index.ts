@@ -75,6 +75,11 @@ export type {
   TerminalSessionSnapshot,
   TerminalSessionState,
 } from "./session.ts";
+export {
+  isValidTerminalResourceProfile,
+  normalizeTerminalResourceProfile,
+} from "./resource-profile.ts";
+export type { TerminalResourceProfile } from "./resource-profile.ts";
 export { EncoderInputError, encodeTerminalTransaction, resolveEncoderProfile } from "./encoder.ts";
 export type {
   EncoderErrorCode,

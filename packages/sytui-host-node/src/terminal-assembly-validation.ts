@@ -1,4 +1,4 @@
-import { validateContractValue, type ResourceProfile } from "@sytui/spec";
+import { validateContractValue } from "@sytui/spec";
 
 import { TerminalAppError } from "./app.ts";
 import { CapabilityLedger } from "./capability.ts";
@@ -13,6 +13,10 @@ import {
 } from "./platform-adapter.ts";
 import { ProbeBroker } from "./probe.ts";
 import { SerializedWriter } from "./writer.ts";
+import {
+  normalizeTerminalResourceProfile,
+  type TerminalResourceProfile,
+} from "./resource-profile.ts";
 import { TerminalSession } from "./session.ts";
 import type {
   NodeTerminalAppAdvancedAssembly,
@@ -380,8 +384,11 @@ export function validateEncoderProfile(profile: EncoderProfile): void {
   throw factoryError("a bounded terminfo profile", "an invalid terminfo profile");
 }
 
-function validateResourceProfile(profile: ResourceProfile): void {
-  const result = validateContractValue("ResourceProfile", profile);
+function validateResourceProfile(profile: TerminalResourceProfile): void {
+  const result = validateContractValue(
+    "ResourceProfile",
+    normalizeTerminalResourceProfile(profile),
+  );
   if (result.ok) return;
   throw factoryError("a valid ResourceProfile contract", "an invalid resource profile");
 }

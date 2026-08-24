@@ -32,9 +32,11 @@ import {
   type NodeTerminalAppFactoryOptions,
   TerminalAppFacade,
   TerminalSession,
+  normalizeTerminalResourceProfile,
   type NodeTerminalHandle,
   type TerminalAppFactoryOptions,
   type TerminalAppSourceRenderContext,
+  type TerminalResourceProfile,
   type WriterSink,
 } from "../src/index.ts";
 
@@ -76,6 +78,14 @@ function resource(): ResourceProfile {
     restartsPerMinute: 3,
   };
 }
+
+const terminalResourceProfile: TerminalResourceProfile = {
+  profileId: "terminal-only",
+  revision: "0.1",
+  outputBytes: 4_096,
+  terminalOperations: 256,
+  writeBoundaries: 256,
+};
 
 function advancedInputs(): Readonly<{
   readonly assembly: NodeTerminalAppAdvancedAssembly;
@@ -382,6 +392,25 @@ function transaction(runtime: NodeTerminalApp<string, string>): TerminalTransact
 }
 
 describe("terminal app factory", () => {
+  it("fills host-owned limits from a terminal-only resource profile", () => {
+    const normalized = normalizeTerminalResourceProfile(terminalResourceProfile);
+    const legacy = normalizeTerminalResourceProfile(resource());
+
+    expect(normalized).toMatchObject({
+      ...terminalResourceProfile,
+      memoryBytes: 16_777_216,
+      sceneNodes: 4_096,
+      pendingTasks: 64,
+    });
+    expect(legacy).toMatchObject({
+      profileId: "factory-test",
+      outputBytes: 1_048_576,
+      memoryBytes: 16_777_216,
+      sceneNodes: 4_096,
+      pendingTasks: 64,
+    });
+  });
+
   it("downgrades an ambient SSH PTY to the route-safe mode floor", async () => {
     await withSshTty(async () => {
       const runtime = createNodeTerminalApp({

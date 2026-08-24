@@ -28,6 +28,7 @@ import {
   validateFrameText,
   type FrameValidationIssue,
 } from "./encoder-frame-validation.ts";
+import { normalizeTerminalResourceProfile } from "./resource-profile.ts";
 
 const ESC = 0x1b;
 const BEL = 0x07;
@@ -104,7 +105,7 @@ export interface TerminalEncoderInput {
   readonly baselineFrame?: CellFrame | null;
   readonly routeEvidence: RouteEvidence;
   readonly capabilitySnapshot: CapabilitySnapshot;
-  readonly resourceProfile: ResourceProfile;
+  readonly resourceProfile: Parameters<typeof normalizeTerminalResourceProfile>[0];
   readonly modeEpoch: string;
   readonly profile: EncoderProfile;
   readonly modeLeases?: readonly ModeLease[];
@@ -187,7 +188,8 @@ export function encodeTerminalTransaction(
   input: TerminalEncoderInput,
 ): ContractResult<TerminalTransaction> {
   try {
-    validateInput(input);
+    const resourceProfile = normalizeTerminalResourceProfile(input.resourceProfile);
+    validateInput(input, resourceProfile);
     const profile = resolveEncoderProfile(input.profile);
     const frame = createFrameIndex(input.targetFrame, profile.noColor, profile.colorDepth);
     const baseline =
@@ -204,7 +206,7 @@ export function encodeTerminalTransaction(
     const syncOutput =
       profile.kind === "ansi" && hasCapability(input.capabilitySnapshot, SYNC_OUTPUT_FEATURE);
     const emitsAnsiOutput = profile.kind === "ansi" && hasAnsiOutput(frame, baseline, fullFrame);
-    const writer = new TransactionByteWriter(input.resourceProfile, syncOutput && emitsAnsiOutput);
+    const writer = new TransactionByteWriter(resourceProfile, syncOutput && emitsAnsiOutput);
     const operations: TerminalOperation[] = [];
     if (profile.kind === "plain") {
       encodePlain(frame, writer, operations);
@@ -218,7 +220,7 @@ export function encodeTerminalTransaction(
       targetFrameId: frame.frameId,
       routeEvidence: input.routeEvidence,
       capabilitySnapshot: input.capabilitySnapshot,
-      resourceProfile: input.resourceProfile,
+      resourceProfile,
       modeEpoch: input.modeEpoch,
       operations: Object.freeze(operations),
       encodedBase64: Buffer.from(writer.bytes).toString("base64"),
@@ -708,7 +710,7 @@ function hasCapability(snapshot: CapabilitySnapshot, feature: string): boolean {
   );
 }
 
-function validateInput(input: TerminalEncoderInput): void {
+function validateInput(input: TerminalEncoderInput, resourceProfile: ResourceProfile): void {
   validateIdentity(input.transactionId, "transaction ID");
   validateIdentity(input.modeEpoch, "mode epoch");
   if (input.targetFrame.frameId.length > MAX_ID_LENGTH) {
@@ -763,7 +765,7 @@ function validateInput(input: TerminalEncoderInput): void {
       "invalid capability snapshot",
       "provide current capability evidence",
     );
-  const profile = validateContractValue("ResourceProfile", input.resourceProfile);
+  const profile = validateContractValue("ResourceProfile", resourceProfile);
   if (!profile.ok)
     throw new EncoderInputError(
       "SYTUI_BOUNDARY_MALFORMED_VALUE",

@@ -16,6 +16,10 @@ import type {
 import type { CellFrame, ResourceProfile, TerminalTransaction } from "@sytui/spec";
 import type { InputParserEvent } from "./index.ts";
 import { getInteractionHandlerCause } from "./interaction-handlers.ts";
+import {
+  normalizeTerminalResourceProfile,
+  type TerminalResourceProfile,
+} from "./resource-profile.ts";
 
 export type TerminalAppRenderReason = "initial" | "input" | "refresh";
 
@@ -44,7 +48,7 @@ export interface TerminalAppOptions {
   readonly render: (
     context: TerminalAppRenderContext,
   ) => TerminalAppRenderResult | Promise<TerminalAppRenderResult>;
-  readonly resourceProfile: ResourceProfile;
+  readonly resourceProfile: TerminalResourceProfile;
 }
 
 export type TerminalAppState = "active" | "closed" | "closing" | "failed" | "new" | "opening";
@@ -155,7 +159,7 @@ export class TerminalApp {
     this.#interaction = options.interaction;
     this.#profile = options.profile;
     this.#render = options.render;
-    this.#resourceProfile = options.resourceProfile;
+    this.#resourceProfile = normalizeTerminalResourceProfile(options.resourceProfile);
   }
 
   get snapshot(): TerminalAppSnapshot {

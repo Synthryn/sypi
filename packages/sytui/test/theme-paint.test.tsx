@@ -116,6 +116,16 @@ async function encoded(theme: StyleTheme): Promise<string> {
 }
 
 describe("facade theme paint output", () => {
+  it("keeps the public resource profile scoped to enforced terminal output budgets", () => {
+    expect(Object.keys(DEFAULT_RESOURCE_PROFILE).toSorted()).toEqual([
+      "outputBytes",
+      "profileId",
+      "revision",
+      "terminalOperations",
+      "writeBoundaries",
+    ]);
+  });
+
   it("changes both the resolved frame identity and encoded terminal colors", async () => {
     const redFrame = createSytuiRenderRoot({ theme: redTheme })(
       <text text="paint" style={{ paint: { background: "panel", foreground: "content" } }} />,
