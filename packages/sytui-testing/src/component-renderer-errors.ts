@@ -4,6 +4,33 @@ import type {
   ComponentTestResult,
 } from "./component-renderer-types.ts";
 
+const ALLOWED_ERROR_NAMES = new Set<string>([
+  "AbortError",
+  "AggregateError",
+  "AssertionError",
+  "ComponentTestActionHandlerMissing",
+  "ComponentTestRendererException",
+  "DOMException",
+  "Error",
+  "EvalError",
+  "RangeError",
+  "ReferenceError",
+  "SyntaxError",
+  "TypeError",
+  "URIError",
+]);
+const DEFAULT_ERROR_NAME = "Error";
+const UNKNOWN_CAUSE_TYPES = new Set<string>([
+  "bigint",
+  "boolean",
+  "function",
+  "number",
+  "object",
+  "string",
+  "symbol",
+  "undefined",
+]);
+
 export class ComponentTestRendererException extends Error {
   readonly error: ComponentTestError;
 
@@ -70,20 +97,35 @@ function causeMetadata(cause: unknown): ComponentTestError["cause"] {
   if (cause instanceof Error) {
     return Object.freeze({
       kind: "error",
-      message: cause.message,
-      name: cause.name,
+      message: null,
+      name: safeErrorName(cause),
       redacted: true as const,
     });
   }
   return Object.freeze({
     kind: "unknown",
     message: null,
-    name: typeof cause,
+    name: safeUnknownCauseType(cause),
     redacted: true as const,
   });
 }
 
 export function causeCode(cause: unknown): string {
-  if (cause instanceof Error) return cause.name;
-  return typeof cause;
+  if (cause instanceof Error) return safeErrorName(cause);
+  return safeUnknownCauseType(cause);
+}
+
+function safeErrorName(cause: Error): string {
+  try {
+    return typeof cause.name === "string" && ALLOWED_ERROR_NAMES.has(cause.name)
+      ? cause.name
+      : DEFAULT_ERROR_NAME;
+  } catch {
+    return DEFAULT_ERROR_NAME;
+  }
+}
+
+function safeUnknownCauseType(cause: unknown): string {
+  const type = typeof cause;
+  return UNKNOWN_CAUSE_TYPES.has(type) ? type : "unknown";
 }
