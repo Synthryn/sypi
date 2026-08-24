@@ -296,7 +296,12 @@ export class DocumentEditorController {
         }),
       );
     }
-    if (this.#pieces.length <= 1 && this.#pieces[0]?.kind === "base") {
+    const onlyOriginalSourcePiece =
+      this.#pieces.length === 1 &&
+      this.#pieces[0]?.kind === "base" &&
+      this.#pieces[0].start === 0 &&
+      this.#pieces[0].end === this.#source.length;
+    if (onlyOriginalSourcePiece) {
       const lines = this.#source.lineWindow(checked.value);
       if (!lines.ok) return lines;
       return success(

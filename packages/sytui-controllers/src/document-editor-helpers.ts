@@ -1,5 +1,6 @@
 import {
   MAX_DOCUMENT_LENGTH,
+  MAX_DOCUMENT_WINDOW_LENGTH,
   documentError,
   describeDocumentCause,
   failure,
@@ -15,6 +16,7 @@ import type { DocumentEdit, DocumentEditBatch } from "./document-editor.ts";
 import { graphemeBoundaries } from "./text-input-graphemes.ts";
 
 const TEXT_ENCODER = new TextEncoder();
+const MIN_GRAPHEME_CONTEXT_LENGTH = 64;
 
 export type DocumentExpectation =
   | DocumentReadOptions
@@ -51,12 +53,80 @@ export function readDocumentGraphemeWindow(
   readRange: (range: DocumentRange) => DocumentResult<string>,
 ): DocumentResult<DocumentGraphemeWindow> {
   const half = Math.max(1, Math.floor(maxWindowLength / 2));
-  const start = Math.max(0, Math.min(offset - half, Math.max(0, length - maxWindowLength)));
-  const end = Math.min(length, start + maxWindowLength);
-  const text = readRange({ start, end });
-  if (!text.ok) return text;
+  let start = Math.max(0, Math.min(offset - half, Math.max(0, length - maxWindowLength)));
+  let end = Math.min(length, start + maxWindowLength);
+  const contextLimit = Math.min(
+    MAX_DOCUMENT_WINDOW_LENGTH,
+    Math.max(MIN_GRAPHEME_CONTEXT_LENGTH, maxWindowLength * 4),
+  );
   try {
-    return success({ start, end, boundaries: graphemeBoundaries(text.value) });
+    const initial = readRange({ start, end });
+    if (!initial.ok) return initial;
+    let value = initial.value;
+    let boundaries = graphemeBoundaries(value);
+    const leftProbe = probeGraphemeEdge(
+      value,
+      start,
+      end,
+      length,
+      maxWindowLength,
+      "left",
+      readRange,
+    );
+    if (!leftProbe.ok) return leftProbe;
+    const rightProbe = probeGraphemeEdge(
+      value,
+      start,
+      end,
+      length,
+      maxWindowLength,
+      "right",
+      readRange,
+    );
+    if (!rightProbe.ok) return rightProbe;
+    let leftStable = leftProbe.value;
+    let rightStable = rightProbe.value;
+    while (!leftStable || !rightStable) {
+      if (!leftStable && start > 0) {
+        const previousStart = start;
+        const room = contextLimit - (end - start);
+        if (room <= 0) return graphemeBoundaryFailure(offset);
+        const nextStart = Math.max(0, start - Math.min(maxWindowLength, room));
+        const prefix = readRange({ start: nextStart, end: start });
+        if (!prefix.ok) return prefix;
+        value = prefix.value + value;
+        start = nextStart;
+        boundaries = graphemeBoundaries(value);
+        leftStable =
+          start === 0 ||
+          (!hasPotentialGraphemeEdge(value, "left") &&
+            hasBoundary(boundaries, previousStart - start));
+      } else {
+        leftStable = true;
+      }
+
+      if (!rightStable && end < length) {
+        const previousEnd = end;
+        const room = contextLimit - (end - start);
+        if (room <= 0) return graphemeBoundaryFailure(offset);
+        const nextEnd = Math.min(length, end + Math.min(maxWindowLength, room));
+        const suffix = readRange({ start: end, end: nextEnd });
+        if (!suffix.ok) return suffix;
+        value += suffix.value;
+        end = nextEnd;
+        boundaries = graphemeBoundaries(value);
+        rightStable =
+          end === length ||
+          (!hasPotentialGraphemeEdge(value, "right") &&
+            hasBoundary(boundaries, previousEnd - start));
+      } else {
+        rightStable = true;
+      }
+    }
+
+    const local = offset - start;
+    if (!hasBoundary(boundaries, local)) return graphemeBoundaryFailure(offset);
+    return success({ start, end, boundaries });
   } catch (cause: unknown) {
     return failure(
       documentError(
@@ -68,6 +138,74 @@ export function readDocumentGraphemeWindow(
       ),
     );
   }
+}
+
+function graphemeBoundaryFailure(offset: number): DocumentResult<DocumentGraphemeWindow> {
+  return failure(
+    documentError(
+      "invalid-input",
+      "editor.applyEdits",
+      ["edit endpoints aligned to Unicode grapheme boundaries"],
+      [String(offset)],
+      "move the range endpoint before or after the complete grapheme",
+    ),
+  );
+}
+
+function probeGraphemeEdge(
+  value: string,
+  start: number,
+  end: number,
+  length: number,
+  maxWindowLength: number,
+  side: "left" | "right",
+  readRange: (range: DocumentRange) => DocumentResult<string>,
+): DocumentResult<boolean> {
+  if (side === "left" && start === 0) return success(true);
+  if (side === "right" && end === length) return success(true);
+
+  if (hasPotentialGraphemeEdge(value, side)) return success(false);
+
+  const probeLength = Math.min(2, maxWindowLength);
+  const probeRange =
+    side === "left"
+      ? { start: Math.max(0, start - probeLength), end: start }
+      : { start: end, end: Math.min(length, end + probeLength) };
+  const probe = readRange(probeRange);
+  if (!probe.ok) return probe;
+  const edgeContext =
+    side === "left"
+      ? probe.value + value.slice(0, MIN_GRAPHEME_CONTEXT_LENGTH)
+      : value.slice(Math.max(0, value.length - MIN_GRAPHEME_CONTEXT_LENGTH)) + probe.value;
+  const boundaries = graphemeBoundaries(edgeContext);
+  const boundary = side === "left" ? probe.value.length : edgeContext.length - probe.value.length;
+  return success(hasBoundary(boundaries, boundary));
+}
+
+function isGraphemeExtend(codePoint: number | undefined): boolean {
+  if (codePoint === undefined) return false;
+  return (
+    (codePoint >= 0x300 && codePoint <= 0x36f) ||
+    (codePoint >= 0x1ab0 && codePoint <= 0x1aff) ||
+    (codePoint >= 0x1dc0 && codePoint <= 0x1dff) ||
+    (codePoint >= 0x20d0 && codePoint <= 0x20ff) ||
+    (codePoint >= 0xfe00 && codePoint <= 0xfe0f)
+  );
+}
+
+function hasPotentialGraphemeEdge(value: string, side: "left" | "right"): boolean {
+  const edgeCodeUnit = side === "left" ? value.charCodeAt(0) : value.charCodeAt(value.length - 1);
+  if (
+    (side === "left" && edgeCodeUnit >= 0xdc00 && edgeCodeUnit <= 0xdfff) ||
+    (side === "right" && edgeCodeUnit >= 0xd800 && edgeCodeUnit <= 0xdbff)
+  ) {
+    return true;
+  }
+  const edgeCodePoint =
+    side === "left"
+      ? value.codePointAt(0)
+      : (value.codePointAt(Math.max(0, value.length - 2)) ?? edgeCodeUnit);
+  return edgeCodePoint === 0x200d || isGraphemeExtend(edgeCodePoint);
 }
 
 export function normalizeEdits(

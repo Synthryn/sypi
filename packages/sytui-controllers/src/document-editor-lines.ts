@@ -30,10 +30,12 @@ export function applyDocumentLineMapEdit(
   const start = Math.min(Math.max(0, edit.afterStartLine), oldLineCount);
   const deleted = Math.min(edit.deletedLines, oldLineCount - start);
   const inserted = edit.insertedLines;
-  const marksExistingLine = inserted === 0 && deleted === 0 && start < oldLineCount;
-  const removedLength = deleted + (marksExistingLine ? 1 : 0);
+  // Keep the line containing an edit out of the source map. Even when the
+  // edit only removes a newline, its two adjacent lines can merge and the
+  // source text no longer describes the resulting line.
+  const removedLength = deleted + 1;
   const oldEnd = start + removedLength;
-  const changedLength = inserted + (marksExistingLine ? 1 : 0);
+  const changedLength = inserted + 1;
   const replacementDelta = changedLength - removedLength;
   const next: DocumentLineMapSegment[] = [];
   for (const segment of segments) {

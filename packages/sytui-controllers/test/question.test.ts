@@ -58,12 +58,12 @@ describe("QuestionQueueController", () => {
     const pending = controller.snapshot.pending[0];
     expect(pending).toMatchObject({
       id: "plan",
-      instanceToken: "token-0",
       questions: [
         { header: "Plan", multiple: false, custom: false },
         { header: "Extras", multiple: true, custom: true },
       ],
     });
+    expect(pending?.instanceToken).toContain("token-0-question-");
     expect(Object.isFrozen(pending)).toBe(true);
     expect(Object.isFrozen(pending?.questions)).toBe(true);
   });
@@ -90,11 +90,13 @@ describe("QuestionQueueController", () => {
     expect(controller.enqueue({ ...request, instanceToken: "token-new" })).toMatchObject({
       ok: true,
     });
+    const replacementToken = pendingRequest(controller).instanceToken;
+    expect(replacementToken).not.toBe("token-new");
     expect(controller.expire("plan", oldToken)).toMatchObject({
       ok: false,
       error: { operation: "question.expire", code: "controller-invalid-input" },
     });
-    expect(controller.expire("plan", "token-new")).toMatchObject({
+    expect(controller.expire("plan", replacementToken)).toMatchObject({
       ok: true,
       value: { pending: [], history: [{ resolution: "cancelled" }, { resolution: "expired" }] },
     });
@@ -130,8 +132,81 @@ describe("QuestionQueueController", () => {
       answers: [[], []],
       resolution: "cancelled" as const,
       revision: 1n,
-    } as QuestionHistoryEntry;
+    } satisfies QuestionHistoryEntry;
     expect(() => new QuestionQueueController({ history: [malformed] })).toThrow(/invalid record/);
+  });
+
+  it("mints a new token when a stale request is reconstructed after eviction", () => {
+    const first = new QuestionQueueController({
+      maxHistory: 1,
+      instanceTokenFactory: () => "repeated",
+    });
+    expect(first.enqueue(request)).toMatchObject({ ok: true });
+    const firstToken = pendingRequest(first).instanceToken;
+    expect(first.cancel(request.id, firstToken)).toMatchObject({ ok: true });
+    expect(first.enqueue(request)).toMatchObject({ ok: true });
+    const secondToken = pendingRequest(first).instanceToken;
+    expect(first.expire(request.id, secondToken)).toMatchObject({ ok: true });
+
+    const restarted = new QuestionQueueController({
+      history: first.snapshot.history,
+      pending: [{ ...request, instanceToken: firstToken }],
+      maxHistory: 1,
+      instanceTokenFactory: () => "repeated",
+    });
+    const restoredToken = pendingRequest(restarted).instanceToken;
+    expect(restoredToken).not.toBe(firstToken);
+    expect(restarted.cancel(request.id, firstToken)).toMatchObject({
+      ok: false,
+      error: { code: "controller-invalid-input" },
+    });
+    expect(restarted.cancel(request.id, restoredToken)).toMatchObject({ ok: true });
+  });
+
+  it("does not accept an evicted token as the next request identity", () => {
+    const controller = new QuestionQueueController({
+      maxHistory: 1,
+      instanceTokenFactory: () => "repeated",
+    });
+    expect(controller.enqueue(request)).toMatchObject({ ok: true });
+    const firstToken = pendingRequest(controller).instanceToken;
+    expect(controller.cancel(request.id, firstToken)).toMatchObject({ ok: true });
+    expect(controller.enqueue(request)).toMatchObject({ ok: true });
+    const secondToken = pendingRequest(controller).instanceToken;
+    expect(controller.expire(request.id, secondToken)).toMatchObject({ ok: true });
+    expect(controller.enqueue({ ...request, instanceToken: firstToken })).toMatchObject({
+      ok: true,
+    });
+    const replacementToken = pendingRequest(controller).instanceToken;
+    expect(replacementToken).not.toBe(firstToken);
+    expect(controller.cancel(request.id, firstToken)).toMatchObject({
+      ok: false,
+      error: { code: "controller-invalid-input" },
+    });
+    expect(controller.cancel(request.id, replacementToken)).toMatchObject({ ok: true });
+  });
+
+  it("checks duplicate tokens before trimming persisted history", () => {
+    const history = [
+      {
+        ...request,
+        instanceToken: "duplicate",
+        answers: [[], []],
+        resolution: "cancelled" as const,
+        revision: 1n,
+      },
+      {
+        ...request,
+        id: "other",
+        instanceToken: "duplicate",
+        answers: [[], []],
+        resolution: "expired" as const,
+        revision: 2n,
+      },
+    ] as const satisfies readonly QuestionHistoryEntry[];
+    expect(() => new QuestionQueueController({ maxHistory: 1, history })).toThrow(
+      /instance tokens must be unique/,
+    );
   });
 
   it("supports command dispatch with answer payloads and rejects stale commands", () => {

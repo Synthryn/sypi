@@ -202,6 +202,40 @@ describe("DocumentEditorController", () => {
     });
   });
 
+  it("does not reuse source lines when deleting a newline merges lines", () => {
+    const controller = new DocumentEditorController("a\nb\nc");
+
+    expect(controller.delete({ start: 1, end: 2 })).toMatchObject({ ok: true });
+    expect(controller.lineWindow({ start: 0, end: 2 })).toMatchObject({
+      ok: true,
+      value: {
+        lines: [
+          { index: 0, text: "ab", range: { start: 0, end: 2 } },
+          { index: 1, text: "c", range: { start: 3, end: 4 } },
+        ],
+        totalLines: 2,
+      },
+    });
+  });
+
+  it("keeps replacement line checkpoints conservative around newlines", () => {
+    const controller = new DocumentEditorController("a\nb\nc");
+
+    expect(controller.replace({ start: 1, end: 2 }, "\n\n")).toMatchObject({ ok: true });
+    expect(controller.lineWindow({ start: 0, end: 4 })).toMatchObject({
+      ok: true,
+      value: {
+        lines: [
+          { index: 0, text: "a" },
+          { index: 1, text: "" },
+          { index: 2, text: "b" },
+          { index: 3, text: "c" },
+        ],
+        totalLines: 4,
+      },
+    });
+  });
+
   it("bounds inserted text by UTF-8 bytes and rejects broken Unicode boundaries", () => {
     const emojiController = new DocumentEditorController({
       source: "",
@@ -249,6 +283,37 @@ describe("DocumentEditorController", () => {
         error: { code: "invalid-input" },
       });
     }
+  });
+
+  it("fails closed for family grapheme boundaries across bounded windows", () => {
+    const source = "x👨‍👩‍👧‍👦y";
+    for (const offset of [4, 7, 10]) {
+      const controller = new DocumentEditorController({ source, maxWindowLength: 4 });
+      expect(controller.insert(offset, "x")).toMatchObject({
+        ok: false,
+        error: { code: "invalid-input" },
+      });
+    }
+    for (const offset of [1, 12]) {
+      const controller = new DocumentEditorController({ source, maxWindowLength: 4 });
+      expect(controller.insert(offset, "x")).toMatchObject({ ok: true });
+    }
+  });
+
+  it("keeps grapheme validation usable for deep ASCII sources", () => {
+    const reads: DocumentRange[] = [];
+    const controller = new DocumentEditorController({
+      length: MAX_DOCUMENT_WINDOW_LENGTH * 2,
+      readRange: (range) => {
+        reads.push(range);
+        return "x".repeat(range.end - range.start);
+      },
+    });
+
+    expect(controller.insert(MAX_DOCUMENT_WINDOW_LENGTH, "y")).toMatchObject({ ok: true });
+    expect(Math.max(...reads.map((range) => range.end - range.start))).toBeLessThanOrEqual(
+      MAX_DOCUMENT_WINDOW_LENGTH,
+    );
   });
 
   it("keeps deep virtual lines source-backed after history truncation", () => {

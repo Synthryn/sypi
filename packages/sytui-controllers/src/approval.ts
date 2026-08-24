@@ -20,7 +20,7 @@ export interface ApprovalRequest {
   readonly risk?: ApprovalRisk;
   readonly tool?: string;
   readonly details?: string;
-  /** Caller-owned identity for persisted/replayed requests. */
+  /** Optional caller seed; the queue mints the effective instance identity. */
   readonly instanceToken?: string;
 }
 
@@ -91,6 +91,7 @@ type ApprovalCommand = "approval.approve" | "approval.reject" | "approval.defer"
 export class ApprovalQueueController extends ControllerBase<ApprovalQueueSnapshot> {
   #nextInstance = 0n;
   #instanceTokenFactory: () => string = defaultInstanceToken;
+  #tokenNamespace = "";
 
   constructor(options: ApprovalQueueOptions = {}) {
     const maxPending = boundedMaximum(
@@ -108,18 +109,32 @@ export class ApprovalQueueController extends ControllerBase<ApprovalQueueSnapsho
         `approval queue admits at most ${String(maxPending)} pending requests`,
       );
     }
-    const history = normalizeHistory(options.history ?? []).slice(-maxHistory);
-    const allTokens = new Set<string>(history.map((record) => record.instanceToken));
-    if (allTokens.size !== history.length) {
+    const completeHistory = normalizeHistory(options.history ?? []);
+    const historyTokens = new Set<string>(completeHistory.map((record) => record.instanceToken));
+    if (historyTokens.size !== completeHistory.length) {
       throw new ControllerInputError("approval instance tokens must be unique");
     }
+    const tokenNamespace = defaultTokenNamespace();
+    let nextInstance = 0n;
+    const pendingInputTokens = new Set<string>();
     const pending = normalizedPending.map((request) => {
-      const instanceToken =
-        request.instanceToken ?? createInitialToken(tokenFactory, allTokens, "approval");
-      if (allTokens.has(instanceToken)) {
+      const inputToken = request.instanceToken;
+      if (inputToken !== undefined) {
+        if (historyTokens.has(inputToken) || pendingInputTokens.has(inputToken)) {
+          throw new ControllerInputError("approval instance tokens must be unique");
+        }
+        pendingInputTokens.add(inputToken);
+      }
+      const instanceToken = namespacedToken(
+        "approval",
+        inputToken ?? safeTokenFactory(tokenFactory),
+        tokenNamespace,
+        nextInstance,
+      );
+      nextInstance += 1n;
+      if (historyTokens.has(instanceToken)) {
         throw new ControllerInputError("approval instance tokens must be unique");
       }
-      allTokens.add(instanceToken);
       return withInstanceToken(request, instanceToken);
     });
     const pendingIds = new Set<string>();
@@ -137,13 +152,14 @@ export class ApprovalQueueController extends ControllerBase<ApprovalQueueSnapsho
         revision: 0n,
         status: "active" as const,
         pending: Object.freeze(pending),
-        history: Object.freeze(history),
+        history: Object.freeze(completeHistory.slice(-maxHistory)),
         maxPending,
         maxHistory,
       }),
     );
     this.#instanceTokenFactory = tokenFactory;
-    this.#nextInstance = BigInt(pending.length);
+    this.#tokenNamespace = tokenNamespace;
+    this.#nextInstance = nextInstance;
   }
 
   enqueue(request: ApprovalRequest): ControllerResult<ApprovalQueueSnapshot> {
@@ -163,7 +179,13 @@ export class ApprovalQueueController extends ControllerBase<ApprovalQueueSnapsho
         ),
       );
     }
-    const nextRequest = withInstanceToken(normalized.value, this.nextInstanceToken());
+    const inputToken = normalized.value.instanceToken;
+    if (inputToken !== undefined && this.hasToken(inputToken)) {
+      return failure(
+        invalidInput("approval.enqueue", inputToken, "a request instance token not used before"),
+      );
+    }
+    const nextRequest = withInstanceToken(normalized.value, this.nextInstanceToken(inputToken));
     return this.commitSnapshot(
       "approval.enqueue",
       Object.freeze({
@@ -276,49 +298,51 @@ export class ApprovalQueueController extends ControllerBase<ApprovalQueueSnapsho
     return result.ok ? result : failure({ ...result.error, operation });
   }
 
-  private nextInstanceToken(): string {
-    const used = new Set<string>([
-      ...this.snapshot.pending.map((request) => request.instanceToken),
-      ...this.snapshot.history.map((record) => record.instanceToken),
-    ]);
+  private nextInstanceToken(seed?: string): string {
     for (let attempt = 0; attempt < 32; attempt += 1) {
       const sequence = this.#nextInstance;
       this.#nextInstance += 1n;
       const token = namespacedToken(
         "approval",
-        safeTokenFactory(this.#instanceTokenFactory),
+        seed ?? safeTokenFactory(this.#instanceTokenFactory),
+        this.#tokenNamespace,
         sequence,
       );
-      if (!used.has(token)) {
+      if (!this.hasToken(token)) {
         return token;
       }
     }
     throw new ControllerInputError("approval instance token source did not provide a unique token");
   }
-}
 
-function createInitialToken(
-  factory: () => string,
-  used: ReadonlySet<string>,
-  prefix: string,
-): string {
-  for (let attempt = 0; attempt < 32; attempt += 1) {
-    const generated = safeTokenFactory(factory);
-    if (isBoundedToken(generated) && !used.has(generated)) return generated;
-    const fallback = `${prefix}-initial-${String(attempt)}`;
-    if (!used.has(fallback)) return fallback;
+  private hasToken(token: string): boolean {
+    return (
+      this.snapshot.pending.some((request) => request.instanceToken === token) ||
+      this.snapshot.history.some((record) => record.instanceToken === token)
+    );
   }
-  throw new ControllerInputError("approval instance token source did not provide a unique token");
 }
 
-function namespacedToken(prefix: string, generated: unknown, sequence: bigint): string {
-  const marker = `${prefix}-${sequence.toString(36)}`;
+function namespacedToken(
+  prefix: string,
+  generated: unknown,
+  namespace: string,
+  sequence: bigint,
+): string {
+  const marker = `${prefix}-${namespace}-${sequence.toString(36)}`;
   if (marker.length >= MAX_APPROVAL_ID_LENGTH) {
     throw new ControllerInputError("approval instance token sequence exceeded its bound");
   }
   const source = isBoundedToken(generated) ? generated : "generated";
   const sourceLength = Math.max(1, MAX_APPROVAL_ID_LENGTH - marker.length - 1);
   return `${source.slice(0, sourceLength)}-${marker}`;
+}
+
+function defaultTokenNamespace(): string {
+  if (typeof globalThis.crypto?.randomUUID === "function") {
+    return globalThis.crypto.randomUUID();
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
 function safeTokenFactory(factory: () => string): unknown {

@@ -33,7 +33,7 @@ export interface QuestionRequest {
   readonly id: string;
   readonly title?: string;
   readonly questions: readonly QuestionPrompt[];
-  /** Caller-owned identity for replay-safe resolution. */
+  /** Optional caller seed; the queue mints the effective instance identity. */
   readonly instanceToken?: string;
 }
 
@@ -135,22 +135,37 @@ const QUESTION_COMMANDS: readonly QuestionCommandId[] = Object.freeze([
 export class QuestionQueueController extends ControllerBase<QuestionQueueSnapshot> {
   #nextInstance = 0n;
   #instanceTokenFactory: () => string = defaultInstanceToken;
+  #tokenNamespace = "";
 
   constructor(options: QuestionQueueOptions = {}) {
     const maxPending = boundedMaximum(options.maxPending, MAX_QUESTION_PENDING);
     const maxHistory = boundedMaximum(options.maxHistory, MAX_QUESTION_HISTORY);
     const tokenFactory = options.instanceTokenFactory ?? defaultInstanceToken;
-    const history = normalizeHistory(options.history ?? []).slice(-maxHistory);
-    const usedTokens = new Set<string>(history.map((entry) => entry.instanceToken));
-    if (usedTokens.size !== history.length) {
+    const completeHistory = normalizeHistory(options.history ?? []);
+    const historyTokens = new Set<string>(completeHistory.map((entry) => entry.instanceToken));
+    if (historyTokens.size !== completeHistory.length) {
       throw new ControllerInputError("question instance tokens must be unique");
     }
+    const tokenNamespace = defaultTokenNamespace();
+    let nextInstance = 0n;
+    const pendingInputTokens = new Set<string>();
     const pending = normalizeRequests(options.pending ?? []).map((request) => {
-      const instanceToken = request.instanceToken ?? createUniqueToken(tokenFactory, usedTokens);
-      if (usedTokens.has(instanceToken)) {
+      const inputToken = request.instanceToken;
+      if (inputToken !== undefined) {
+        if (historyTokens.has(inputToken) || pendingInputTokens.has(inputToken)) {
+          throw new ControllerInputError("question instance tokens must be unique");
+        }
+        pendingInputTokens.add(inputToken);
+      }
+      const instanceToken = namespacedToken(
+        inputToken ?? safeTokenFactory(tokenFactory),
+        tokenNamespace,
+        nextInstance,
+      );
+      nextInstance += 1n;
+      if (historyTokens.has(instanceToken)) {
         throw new ControllerInputError("question instance tokens must be unique");
       }
-      usedTokens.add(instanceToken);
       return withInstanceToken(request, instanceToken);
     });
     if (pending.length > maxPending) {
@@ -169,13 +184,14 @@ export class QuestionQueueController extends ControllerBase<QuestionQueueSnapsho
         revision: 0n,
         status: "active" as const,
         pending: Object.freeze(pending),
-        history: Object.freeze(history),
+        history: Object.freeze(completeHistory.slice(-maxHistory)),
         maxPending,
         maxHistory,
       }),
     );
     this.#instanceTokenFactory = tokenFactory;
-    this.#nextInstance = BigInt(pending.length + history.length);
+    this.#tokenNamespace = tokenNamespace;
+    this.#nextInstance = nextInstance;
   }
 
   enqueue(request: QuestionRequest): ControllerResult<QuestionQueueSnapshot> {
@@ -197,16 +213,13 @@ export class QuestionQueueController extends ControllerBase<QuestionQueueSnapsho
         ),
       );
     }
-    const usedTokens = new Set<string>([
-      ...this.snapshot.pending.map((candidate) => candidate.instanceToken),
-      ...this.snapshot.history.map((entry) => entry.instanceToken),
-    ]);
-    const instanceToken = normalized.value.instanceToken ?? this.nextInstanceToken(usedTokens);
-    if (usedTokens.has(instanceToken)) {
+    const inputToken = normalized.value.instanceToken;
+    if (inputToken !== undefined && this.hasToken(inputToken)) {
       return failure(
-        invalidInput("question.enqueue", instanceToken, "a unique question instance token"),
+        invalidInput("question.enqueue", inputToken, "a request instance token not used before"),
       );
     }
+    const instanceToken = this.nextInstanceToken(inputToken);
     return this.commitSnapshot(
       "question.enqueue",
       Object.freeze({
@@ -382,17 +395,27 @@ export class QuestionQueueController extends ControllerBase<QuestionQueueSnapsho
     return result.ok ? result : failure({ ...result.error, operation });
   }
 
-  private nextInstanceToken(used: ReadonlySet<string>): string {
+  private nextInstanceToken(seed?: string): string {
     for (let attempt = 0; attempt < 32; attempt += 1) {
-      const generated = safeTokenFactory(this.#instanceTokenFactory);
       const sequence = this.#nextInstance;
       this.#nextInstance += 1n;
-      const token = namespacedToken(generated, sequence);
-      if (!used.has(token)) {
+      const token = namespacedToken(
+        seed ?? safeTokenFactory(this.#instanceTokenFactory),
+        this.#tokenNamespace,
+        sequence,
+      );
+      if (!this.hasToken(token)) {
         return token;
       }
     }
     throw new ControllerInputError("question instance token source did not provide a unique token");
+  }
+
+  private hasToken(token: string): boolean {
+    return (
+      this.snapshot.pending.some((request) => request.instanceToken === token) ||
+      this.snapshot.history.some((entry) => entry.instanceToken === token)
+    );
   }
 }
 
@@ -638,24 +661,21 @@ function withInstanceToken(
   });
 }
 
-function createUniqueToken(factory: () => string, used: ReadonlySet<string>): string {
-  for (let attempt = 0; attempt < 32; attempt += 1) {
-    const generated = safeTokenFactory(factory);
-    if (isBoundedToken(generated) && !used.has(generated)) return generated;
-    const fallback = `question-initial-${String(attempt)}`;
-    if (!used.has(fallback)) return fallback;
-  }
-  throw new ControllerInputError("question instance token source did not provide a unique token");
-}
-
-function namespacedToken(generated: unknown, sequence: bigint): string {
-  const marker = `question-${sequence.toString(36)}`;
+function namespacedToken(generated: unknown, namespace: string, sequence: bigint): string {
+  const marker = `question-${namespace}-${sequence.toString(36)}`;
   if (marker.length >= MAX_QUESTION_TOKEN_LENGTH) {
     throw new ControllerInputError("question instance token sequence exceeded its bound");
   }
   const source = isBoundedToken(generated) ? generated : "generated";
   const sourceLength = Math.max(1, MAX_QUESTION_TOKEN_LENGTH - marker.length - 1);
   return `${source.slice(0, sourceLength)}-${marker}`;
+}
+
+function defaultTokenNamespace(): string {
+  if (typeof globalThis.crypto?.randomUUID === "function") {
+    return globalThis.crypto.randomUUID();
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
 function safeTokenFactory(factory: () => string): unknown {

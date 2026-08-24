@@ -169,6 +169,77 @@ describe("agent workflow controllers", () => {
     expect(() => new ApprovalQueueController({ history: [malformed] })).toThrow(/invalid record/);
   });
 
+  it("mints a new token when a stale request is reconstructed after eviction", () => {
+    const first = new ApprovalQueueController({
+      maxHistory: 1,
+      instanceTokenFactory: () => "repeated",
+    });
+    expect(first.enqueue(approval)).toMatchObject({ ok: true });
+    const firstToken = first.snapshot.pending[0]?.instanceToken;
+    expect(first.approve(approval.id, firstToken)).toMatchObject({ ok: true });
+    expect(first.enqueue(approval)).toMatchObject({ ok: true });
+    const secondToken = first.snapshot.pending[0]?.instanceToken;
+    expect(first.reject(approval.id, secondToken)).toMatchObject({ ok: true });
+
+    const restarted = new ApprovalQueueController({
+      history: first.snapshot.history,
+      pending: [{ ...approval, instanceToken: firstToken }],
+      maxHistory: 1,
+      instanceTokenFactory: () => "repeated",
+    });
+    const restoredToken = restarted.snapshot.pending[0]?.instanceToken;
+    expect(restoredToken).not.toBe(firstToken);
+    expect(restarted.approve(approval.id, firstToken)).toMatchObject({
+      ok: false,
+      error: { code: "controller-invalid-input" },
+    });
+    expect(restarted.approve(approval.id, restoredToken)).toMatchObject({ ok: true });
+  });
+
+  it("does not accept an evicted token as the next request identity", () => {
+    const controller = new ApprovalQueueController({
+      maxHistory: 1,
+      instanceTokenFactory: () => "repeated",
+    });
+    expect(controller.enqueue(approval)).toMatchObject({ ok: true });
+    const firstToken = controller.snapshot.pending[0]?.instanceToken;
+    expect(controller.approve(approval.id, firstToken)).toMatchObject({ ok: true });
+    expect(controller.enqueue(approval)).toMatchObject({ ok: true });
+    const secondToken = controller.snapshot.pending[0]?.instanceToken;
+    expect(controller.reject(approval.id, secondToken)).toMatchObject({ ok: true });
+    expect(controller.enqueue({ ...approval, instanceToken: firstToken })).toMatchObject({
+      ok: true,
+    });
+    const replacementToken = controller.snapshot.pending[0]?.instanceToken;
+    expect(replacementToken).not.toBe(firstToken);
+    expect(controller.approve(approval.id, firstToken)).toMatchObject({
+      ok: false,
+      error: { code: "controller-invalid-input" },
+    });
+    expect(controller.approve(approval.id, replacementToken)).toMatchObject({ ok: true });
+  });
+
+  it("checks duplicate tokens before trimming persisted history", () => {
+    const history = [
+      {
+        ...approval,
+        instanceToken: "duplicate",
+        decision: "approved" as const,
+        revision: 1n,
+      },
+      {
+        ...approval,
+        id: "other",
+        instanceToken: "duplicate",
+        decision: "rejected" as const,
+        revision: 2n,
+      },
+    ] as const;
+    expect(() => new ApprovalQueueController({ maxHistory: 1, history })).toThrow(
+      /instance tokens must be unique/,
+    );
+  });
+
   it("rejects malformed optional request fields at the controller boundary", () => {
     const malformedDescription = Object.assign({}, approval);
     Reflect.set(malformedDescription, "description", 5);
