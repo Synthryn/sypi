@@ -6,7 +6,6 @@ import {
   createSceneRenderReusePlan,
   findRootContext,
   renderLayoutCacheKey,
-  retainReusableContext,
   retainSourceContext,
   sceneIdentityLayoutKey,
   type RenderReuseCapture,
@@ -35,6 +34,7 @@ export interface SceneRenderCacheCounters {
 export interface SceneRenderCacheState {
   readonly counters: SceneRenderCacheCounters;
   readonly entries: Map<string, SceneRenderResult>;
+  readonly entryIdentities: Map<string, SceneRenderIdentity>;
   readonly entryLayouts: Map<string, string | null>;
   readonly entryWeights: Map<string, number>;
   readonly identities: Map<readonly SceneNode[], SceneRenderIdentity>;
@@ -103,24 +103,44 @@ export function retainCachedRender(
 ): void {
   if (prepared.retainedLayout === undefined) state.counters.layoutMisses += 1;
   else state.counters.layoutHits += 1;
-  const weight = renderCacheWeight(rendered);
-  if (weight > state.maxWeight) return;
+  const weight =
+    renderCacheWeight(rendered) +
+    identityRetentionWeight(prepared.identity) +
+    reusableContextRetentionWeight(prepared.capture?.context);
+  if (weight > state.maxWeight) {
+    releaseUnreferencedIdentity(prepared.identity, state);
+    return;
+  }
   while (state.entries.size >= state.maxEntries || state.weight + weight > state.maxWeight) {
     if (!evictOldestCachedEntry(state)) break;
   }
   const previousWeight = state.entryWeights.get(prepared.key);
   if (previousWeight !== undefined) state.weight -= previousWeight;
+  const previousIdentity = state.entryIdentities.get(prepared.key);
+  if (previousIdentity !== undefined && previousIdentity !== prepared.identity) {
+    state.entryIdentities.delete(prepared.key);
+    releaseUnreferencedIdentity(previousIdentity, state);
+  }
   state.entries.set(prepared.key, rendered);
+  if (prepared.identity !== null) state.entryIdentities.set(prepared.key, prepared.identity);
   state.entryWeights.set(prepared.key, weight);
   state.entryLayouts.set(prepared.key, prepared.layoutKey);
   state.weight += weight;
   if (prepared.layoutKey !== null) retainLayout(prepared.layoutKey, rendered.layout, state);
   if (prepared.layoutKey !== null && prepared.capture?.context !== undefined) {
     const context = retainSourceContext(scene, prepared.capture.context);
-    retainReusableContext(prepared.layoutKey, context, state.reusableContexts, state.maxEntries);
+    retainReusableContextForCache(prepared.layoutKey, context, state);
     if (context.sourceRoot !== undefined) state.rootContexts.set(context.sourceRoot, context);
   }
   if (prepared.identity !== null) retainRevisionIdentity(prepared.identity, state);
+}
+
+/** Drop an identity created for a render that was not admitted into the cache. */
+export function releaseCachedIdentity(
+  identity: SceneRenderIdentity | null,
+  state: SceneRenderCacheState,
+): void {
+  releaseUnreferencedIdentity(identity, state);
 }
 
 function retainRevisionIdentity(identity: SceneRenderIdentity, state: SceneRenderCacheState): void {
@@ -187,6 +207,41 @@ function renderCacheWeight(result: SceneRenderResult): number {
   );
 }
 
+function identityRetentionWeight(identity: SceneRenderIdentity | null): number {
+  if (identity === null) return 0;
+  const normalized = identity.normalized;
+  return (
+    normalized.canonicalJson.length +
+    normalized.ids.surfaceIds.length * 32 +
+    normalized.ids.nodeIds.length * 32 +
+    normalized.ids.actionIds.length * 32
+  );
+}
+
+function reusableContextRetentionWeight(context: SceneRenderReusableContext | undefined): number {
+  if (context === undefined) return 0;
+  const mapEntries =
+    context.hitOwners.size +
+    context.layers.size +
+    context.nodes.size +
+    context.parents.size +
+    (context.sourceNodeIndexById?.size ?? 0);
+  const arrayEntries =
+    context.accessibility.nodes.length +
+    context.accessibility.textualProjection.length +
+    context.interaction.bindings.length +
+    context.interaction.commandTargets.length +
+    context.interaction.focusOrder.length +
+    context.interaction.focusScopes.length +
+    context.interaction.hitRegions.length +
+    context.interaction.parents.length +
+    context.interaction.targets.length +
+    context.layout.placements.length +
+    context.links.links.length;
+  const sourceUnits = context.sourceNodes?.length ?? 0;
+  return mapEntries * 8 + arrayEntries * 32 + sourceUnits * 64;
+}
+
 function evictOldestCachedEntry(state: SceneRenderCacheState): boolean {
   const oldest = state.entries.keys().next().value;
   if (oldest === undefined) return false;
@@ -200,6 +255,9 @@ function releaseCachedEntry(key: string, state: SceneRenderCacheState): void {
   const weight = state.entryWeights.get(key);
   if (weight !== undefined) state.weight = Math.max(0, state.weight - weight);
   state.entryWeights.delete(key);
+  const identity = state.entryIdentities.get(key);
+  state.entryIdentities.delete(key);
+  if (identity !== undefined) releaseUnreferencedIdentity(identity, state);
   const layoutKey = state.entryLayouts.get(key);
   state.entryLayouts.delete(key);
   if (
@@ -212,7 +270,56 @@ function releaseCachedEntry(key: string, state: SceneRenderCacheState): void {
   const context = state.reusableContexts.get(layoutKey);
   state.layouts.delete(layoutKey);
   state.reusableContexts.delete(layoutKey);
-  if (context?.sourceRoot !== undefined) state.rootContexts.delete(context.sourceRoot);
+  if (context?.sourceRoot !== undefined && state.rootContexts.get(context.sourceRoot) === context) {
+    state.rootContexts.delete(context.sourceRoot);
+  }
+}
+
+function releaseUnreferencedIdentity(
+  identity: SceneRenderIdentity | null,
+  state: SceneRenderCacheState,
+): void {
+  if (identity === null) return;
+  for (const retained of state.entryIdentities.values()) {
+    if (retained === identity) return;
+  }
+  for (const [nodes, retained] of state.identities) {
+    if (retained === identity) state.identities.delete(nodes);
+  }
+  const revisionKey = `${identity.sessionGeneration}:${identity.sourceRevision}`;
+  if (state.revisionIdentities.get(revisionKey) === identity) {
+    state.revisionIdentities.delete(revisionKey);
+  }
+}
+
+function retainReusableContextForCache(
+  key: string,
+  context: SceneRenderReusableContext,
+  state: SceneRenderCacheState,
+): void {
+  const previous = state.reusableContexts.get(key);
+  if (
+    previous?.sourceRoot !== undefined &&
+    previous.sourceRoot !== context.sourceRoot &&
+    state.rootContexts.get(previous.sourceRoot) === previous
+  ) {
+    state.rootContexts.delete(previous.sourceRoot);
+  }
+  if (state.reusableContexts.size >= state.maxEntries && previous === undefined) {
+    const oldestKey = state.reusableContexts.keys().next().value;
+    if (oldestKey !== undefined) {
+      const oldest = state.reusableContexts.get(oldestKey);
+      state.reusableContexts.delete(oldestKey);
+      if (
+        oldest?.sourceRoot !== undefined &&
+        state.rootContexts.get(oldest.sourceRoot) === oldest
+      ) {
+        state.rootContexts.delete(oldest.sourceRoot);
+      }
+    }
+  }
+  state.reusableContexts.delete(key);
+  state.reusableContexts.set(key, context);
 }
 
 function retainLayout(key: string, layout: LayoutResult, state: SceneRenderCacheState): void {

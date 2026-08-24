@@ -46,6 +46,7 @@ import {
 } from "./render-pipeline-metrics.ts";
 import {
   prepareCachedRender,
+  releaseCachedIdentity,
   retainCachedRender,
   validateRenderCacheEntries,
   validateRenderCacheWeight,
@@ -226,6 +227,7 @@ export function createSceneRenderCache(options: SceneRenderCacheOptions = {}): S
       deltaRejected: 0,
     },
     entries: new Map<string, SceneRenderResult>(),
+    entryIdentities: new Map<string, SceneRenderIdentity>(),
     entryLayouts: new Map<string, string | null>(),
     entryWeights: new Map<string, number>(),
     identities: new Map<readonly SceneNode[], SceneRenderIdentity>(),
@@ -242,6 +244,7 @@ export function createSceneRenderCache(options: SceneRenderCacheOptions = {}): S
   const cache: SceneRenderCache = {
     clear: (): void => {
       state.entries.clear();
+      state.entryIdentities.clear();
       state.entryLayouts.clear();
       state.entryWeights.clear();
       state.identities.clear();
@@ -289,6 +292,7 @@ function renderCachedScene(
     state.counters.bypasses += 1;
     return renderScene(scene, renderOptions);
   }
+  let identityForCleanup: SceneRenderIdentity | null = null;
   try {
     const previousIdentity = findSceneIdentity(scene, state.identities);
     const dirtyAdmission = attemptDirtySceneAdmission(scene, renderOptions, state);
@@ -320,6 +324,7 @@ function renderCachedScene(
             state.maxEntries,
             state.nextIdentityId++,
           ));
+    identityForCleanup = identity;
     const snapshot = snapshotRenderOptions(renderOptions, admittedScene);
     const key = renderCacheKey(
       dirtyAdmission.kind === "accepted"
@@ -330,6 +335,7 @@ function renderCachedScene(
       snapshot,
     );
     if (key === null) {
+      releaseCachedIdentity(identity, state);
       return renderUncachedScene(admitted.value, snapshot, admittedScene.revision, state);
     }
     const cached = state.entries.get(key);
@@ -356,10 +362,14 @@ function renderCachedScene(
       prepared.capture,
       admittedScene.revision,
     );
-    if (!rendered.ok) return rendered;
+    if (!rendered.ok) {
+      releaseCachedIdentity(identity, state);
+      return rendered;
+    }
     retainCachedRender(scene, rendered.value, prepared, state);
     return rendered;
   } catch (cause: unknown) {
+    releaseCachedIdentity(identityForCleanup, state);
     return renderFailure(cause);
   }
 }
