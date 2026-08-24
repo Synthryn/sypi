@@ -78,6 +78,7 @@ const CONTROLLER_EXPORTS = Object.freeze([
   "copyTextInputToClipboard",
   "createClipboardCapability",
   "cutDocumentInputToClipboard",
+  "cutTextInputToClipboard",
   "pasteDocumentInputFromClipboard",
   "pasteTextInputFromClipboard",
 ]);
