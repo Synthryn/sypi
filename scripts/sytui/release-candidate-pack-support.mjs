@@ -2,16 +2,14 @@ import { createHash } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
-  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 
 export const RELEASE_CANDIDATE_SCHEMA_VERSION = 1;
@@ -167,93 +165,7 @@ export function writeReleaseCandidateReceipt(directory, receipt) {
   );
 }
 
-const DEFAULT_PUBLICATION_IO = Object.freeze({
-  mkdtemp: mkdtempSync,
-  remove: rmSync,
-  rename: renameSync,
-});
-const withCause = (message, cause) => new Error(message, { cause });
-
-function cleanupPublicationPath(path, io) {
-  try {
-    io.remove(path, { force: true, recursive: true });
-    return null;
-  } catch (error) {
-    return error;
-  }
-}
-
-function publicationDestination(path) {
-  try {
-    const stats = lstatSync(path);
-    if (!stats.isDirectory()) throw new Error(`candidate output is not a directory: ${path}`);
-    return true;
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return false;
-    throw error;
-  }
-}
-
-export function publishReleaseCandidate(directory, artifact, receipt, tarballs, ioOverrides = {}) {
-  const output = resolve(directory);
-  const parent = dirname(output);
-  const name = basename(output);
-  if (name.length === 0) throw new Error("release candidate output must be a child directory");
-  mkdirSync(parent, { recursive: true });
-  const io = { ...DEFAULT_PUBLICATION_IO, ...ioOverrides };
-  const temporary = io.mkdtemp(join(parent, `.${name}.sytui-release-candidate-`));
-  let backup;
-  let backupOwned = false;
-  let installed = false;
-  let failure = null;
-  try {
-    writeArtifact(temporary, artifact, tarballs);
-    writeReleaseCandidateReceipt(temporary, receipt);
-    if (publicationDestination(output)) {
-      backup = io.mkdtemp(join(parent, `.${name}.sytui-release-candidate-backup-`));
-      const cleanupError = cleanupPublicationPath(backup, io);
-      if (cleanupError !== null) throw withCause("candidate rollback setup failed", cleanupError);
-      io.rename(output, backup);
-      backupOwned = true;
-    }
-    io.rename(temporary, output);
-    installed = true;
-  } catch (cause) {
-    failure = cause;
-  }
-  if (failure === null && backupOwned) {
-    const cleanupError = cleanupPublicationPath(backup, io);
-    if (cleanupError !== null) {
-      failure = withCause(`candidate stale rollback retained at ${backup}`, cleanupError);
-    } else backupOwned = false;
-  }
-  if (failure !== null && backupOwned) {
-    let rollbackError = installed ? cleanupPublicationPath(output, io) : null;
-    if (rollbackError === null) {
-      installed = false;
-      try {
-        io.rename(backup, output);
-        backupOwned = false;
-      } catch (cause) {
-        rollbackError = cause;
-      }
-    }
-    if (rollbackError !== null) {
-      failure = withCause(`rollback failed; previous output retained at ${backup}`, rollbackError);
-    }
-  }
-  const backupCleanupError =
-    backup !== undefined && !backupOwned ? cleanupPublicationPath(backup, io) : null;
-  if (backupCleanupError !== null) {
-    failure = withCause(`candidate rollback staging retained at ${backup}`, backupCleanupError);
-  }
-  const temporaryCleanupError = cleanupPublicationPath(temporary, io);
-  if (failure !== null) {
-    if (temporaryCleanupError !== null) failure = withCause("temporary retained", failure);
-    throw failure;
-  }
-  if (temporaryCleanupError !== null) throw withCause("temporary retained", temporaryCleanupError);
-}
+export { publishReleaseCandidate } from "./release-candidate-pack-publication.mjs";
 
 export function removeTemporaryDirectory(directory) {
   rmSync(directory, { force: true, recursive: true });

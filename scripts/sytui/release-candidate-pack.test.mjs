@@ -259,6 +259,7 @@ test("publishes a complete release candidate and removes its temporary sibling",
     const fixture = publicationFixture(root);
     publishReleaseCandidate(output, fixture.artifact, fixture.receipt, fixture.tarballs);
     assert.deepEqual(readdirSync(output).toSorted(), [
+      ".sytui-release-candidate-owner.json",
       "release-candidate-receipt.json",
       "release-candidate.json",
       "tarballs",
@@ -273,24 +274,63 @@ test("publishes a complete release candidate and removes its temporary sibling",
   }
 });
 
+test("refuses the repository checkout as a release candidate output", () => {
+  const root = mkdtempSync(join(tmpdir(), "sytui-release-publication-root-"));
+  try {
+    const fixture = publicationFixture(root);
+    assert.throws(
+      () => publishReleaseCandidate(".", fixture.artifact, fixture.receipt, fixture.tarballs),
+      /absolute dedicated artifact directory/u,
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("preserves an unowned existing directory instead of replacing it", () => {
+  const root = mkdtempSync(join(tmpdir(), "sytui-release-publication-unowned-"));
+  const output = join(root, "unowned");
+  mkdirSync(output);
+  const sentinel = join(output, "keep-me.txt");
+  writeFileSync(sentinel, "caller data\n");
+  try {
+    const fixture = publicationFixture(root);
+    assert.throws(
+      () => publishReleaseCandidate(output, fixture.artifact, fixture.receipt, fixture.tarballs),
+      /not a SyTUI-owned artifact directory/u,
+    );
+    assert.equal(readFileSync(sentinel, "utf8"), "caller data\n");
+    assert.deepEqual(readdirSync(output).toSorted(), ["keep-me.txt"]);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
 test("restores the accepted output when publication installation fails", () => {
   const root = mkdtempSync(join(tmpdir(), "sytui-release-publication-"));
   const output = join(root, "candidate");
-  mkdirSync(output);
-  writeFileSync(join(output, "accepted.txt"), "accepted release candidate\n");
   try {
     const fixture = publicationFixture(root);
+    publishReleaseCandidate(output, fixture.artifact, fixture.receipt, fixture.tarballs);
+    writeFileSync(join(output, "accepted.txt"), "accepted release candidate\n");
+    const replacement = publicationFixture(root);
     const realRename = renameSync;
     let renameCalls = 0;
     assert.throws(
       () =>
-        publishReleaseCandidate(output, fixture.artifact, fixture.receipt, fixture.tarballs, {
-          rename(source, target) {
-            renameCalls += 1;
-            if (renameCalls === 2) throw new Error("injected publication failure");
-            realRename(source, target);
+        publishReleaseCandidate(
+          output,
+          replacement.artifact,
+          replacement.receipt,
+          replacement.tarballs,
+          {
+            rename(source, target) {
+              renameCalls += 1;
+              if (renameCalls === 2) throw new Error("injected publication failure");
+              realRename(source, target);
+            },
           },
-        }),
+        ),
       /injected publication failure/u,
     );
     assert.equal(
@@ -306,23 +346,30 @@ test("restores the accepted output when publication installation fails", () => {
 test("retains the rollback directory when publication recovery fails", () => {
   const root = mkdtempSync(join(tmpdir(), "sytui-release-publication-"));
   const output = join(root, "candidate");
-  mkdirSync(output);
-  writeFileSync(join(output, "accepted.txt"), "accepted release candidate\n");
   try {
     const fixture = publicationFixture(root);
+    publishReleaseCandidate(output, fixture.artifact, fixture.receipt, fixture.tarballs);
+    writeFileSync(join(output, "accepted.txt"), "accepted release candidate\n");
+    const replacement = publicationFixture(root);
     const realRename = renameSync;
     let renameCalls = 0;
     let failure;
     try {
-      publishReleaseCandidate(output, fixture.artifact, fixture.receipt, fixture.tarballs, {
-        rename(source, target) {
-          renameCalls += 1;
-          if (renameCalls === 2 || renameCalls === 3) {
-            throw new Error("injected publication or recovery failure");
-          }
-          realRename(source, target);
+      publishReleaseCandidate(
+        output,
+        replacement.artifact,
+        replacement.receipt,
+        replacement.tarballs,
+        {
+          rename(source, target) {
+            renameCalls += 1;
+            if (renameCalls === 2 || renameCalls === 3) {
+              throw new Error("injected publication or recovery failure");
+            }
+            realRename(source, target);
+          },
         },
-      });
+      );
     } catch (error) {
       failure = error;
     }
