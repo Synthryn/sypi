@@ -531,7 +531,7 @@ function filterDataGridRows(
 ): readonly DataGridRow[] {
   if (query === undefined) return rows;
   const normalizedQuery = query.toLocaleLowerCase("en-US");
-  const requestedColumns = new Set((columnIds ?? []).slice(0, MAX_DATA_GRID_COLUMNS));
+  const requestedColumns = new Set<string>((columnIds ?? []).slice(0, MAX_DATA_GRID_COLUMNS));
   const indices = columns
     .map((column, index) => ({ column, index }))
     .filter(({ column }) => requestedColumns.size === 0 || requestedColumns.has(column.id))

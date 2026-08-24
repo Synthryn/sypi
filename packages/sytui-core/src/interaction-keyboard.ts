@@ -292,7 +292,7 @@ export class KeyboardRouter {
       }
     }
 
-    const exactIds = new Set(exact.keys());
+    const exactIds = new Set<string>(exact.keys());
     const exactResult = this.evaluatePredicates(
       [...exact.values()].toSorted(compareCommandPriority),
       context,
