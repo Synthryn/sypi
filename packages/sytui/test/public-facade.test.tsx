@@ -917,18 +917,17 @@ describe("sytui public facade", () => {
       type: "key",
     });
     await entered.promise;
-    await expect(
-      app.interaction.dispatchAsync({
-        key: "tab",
-        modifiers: [],
-        routeGeneration: "1",
-        type: "key",
-      }),
-    ).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    const queued = app.interaction.dispatchBatchAsync([
+      { key: "tab", modifiers: [], routeGeneration: "1", type: "key" },
+    ]);
+    await expect(Promise.race([queued.then(() => true), Promise.resolve(false)])).resolves.toBe(
+      false,
+    );
     actions["first.activate"] = secondHandler;
     release.resolve();
 
     await expect(pending).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    await expect(queued).resolves.toMatchObject([{ ok: true, value: { handled: true } }]);
     expect(calls).toEqual([{ handler: "first", nodeId: "901" }]);
     await app.close();
   });
@@ -1254,17 +1253,16 @@ describe("sytui public facade", () => {
       type: "key",
     });
     await entered.promise;
-    await expect(
-      app.interaction.dispatchAsync({
-        key: "tab",
-        modifiers: [],
-        routeGeneration: "1",
-        type: "key",
-      }),
-    ).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    const queued = app.interaction.dispatchAsync({
+      key: "tab",
+      modifiers: [],
+      routeGeneration: "1",
+      type: "key",
+    });
     release.resolve();
 
     await expect(pending).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    await expect(queued).resolves.toMatchObject({ ok: true, value: { handled: true } });
     expect(first.snapshot.cursor).toBe(1);
     expect(second.snapshot.cursor).toBe(2);
     await app.close();
@@ -1310,17 +1308,16 @@ describe("sytui public facade", () => {
       type: "text",
     });
     await entered.promise;
-    await expect(
-      app.interaction.dispatchAsync({
-        key: "tab",
-        modifiers: [],
-        routeGeneration: "1",
-        type: "key",
-      }),
-    ).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    const queued = app.interaction.dispatchAsync({
+      key: "tab",
+      modifiers: [],
+      routeGeneration: "1",
+      type: "key",
+    });
     release.resolve();
 
     await expect(pending).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    await expect(queued).resolves.toMatchObject({ ok: true, value: { handled: true } });
     expect(first.snapshot.value).toBe("a");
     expect(second.snapshot.value).toBe("");
     await app.close();
@@ -1366,17 +1363,16 @@ describe("sytui public facade", () => {
       type: "paste",
     });
     await entered.promise;
-    await expect(
-      app.interaction.dispatchAsync({
-        key: "tab",
-        modifiers: [],
-        routeGeneration: "1",
-        type: "key",
-      }),
-    ).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    const queued = app.interaction.dispatchAsync({
+      key: "tab",
+      modifiers: [],
+      routeGeneration: "1",
+      type: "key",
+    });
     release.resolve();
 
     await expect(pending).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    await expect(queued).resolves.toMatchObject({ ok: true, value: { handled: true } });
     expect(first.snapshot.value).toBe("p");
     expect(second.snapshot.value).toBe("");
     await app.close();

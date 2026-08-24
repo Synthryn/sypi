@@ -20,6 +20,77 @@ import type {
 } from "./index.ts";
 
 const MAX_INTERRUPT_CLEANUP_FAILURES = 2;
+const MAX_PENDING_INTERACTION_DISPATCHES = 64;
+
+interface QueuedInteractionDispatch {
+  readonly run: () => Promise<void>;
+}
+
+interface DeferredInteractionDispatch<Value> {
+  readonly promise: Promise<Value>;
+  readonly resolve: (value: Value | PromiseLike<Value>) => void;
+  readonly reject: (cause?: unknown) => void;
+}
+
+type EnqueueInteractionDispatch = <Value>(operation: () => Promise<Value>) => Promise<Value>;
+
+function createDeferredInteractionDispatch<Value>(): DeferredInteractionDispatch<Value> {
+  let resolveOperation: ((value: Value | PromiseLike<Value>) => void) | undefined;
+  let rejectOperation: ((cause?: unknown) => void) | undefined;
+  const promise = new Promise<Value>((resolve, reject) => {
+    resolveOperation = resolve;
+    rejectOperation = reject;
+  });
+  if (resolveOperation === undefined || rejectOperation === undefined) {
+    throw new Error("interaction dispatch deferred operation was not initialized");
+  }
+  return Object.freeze({ promise, resolve: resolveOperation, reject: rejectOperation });
+}
+
+function createInteractionDispatchQueue(): EnqueueInteractionDispatch {
+  const pending: QueuedInteractionDispatch[] = [];
+  let draining = false;
+
+  const drain = async (): Promise<void> => {
+    if (draining) return;
+    draining = true;
+    try {
+      while (pending.length > 0) {
+        const task = pending.shift();
+        if (task === undefined) break;
+        await task.run();
+      }
+    } finally {
+      draining = false;
+      if (pending.length > 0) void drain();
+    }
+  };
+
+  return <Value>(operation: () => Promise<Value>): Promise<Value> => {
+    if (pending.length + (draining ? 1 : 0) >= MAX_PENDING_INTERACTION_DISPATCHES) {
+      return Promise.reject(
+        new TerminalAppError(
+          "SYTUI_APP_INPUT_FAILURE",
+          "an interaction dispatch queue with available capacity",
+          "interaction dispatch queue capacity exceeded",
+          "await pending interaction dispatches before sending more input",
+        ),
+      );
+    }
+    const result = createDeferredInteractionDispatch<Value>();
+    pending.push({
+      run: async (): Promise<void> => {
+        try {
+          result.resolve(await operation());
+        } catch (cause: unknown) {
+          result.reject(cause);
+        }
+      },
+    });
+    void drain();
+    return result.promise;
+  };
+}
 
 export function createInterruptCloser(close: () => Promise<unknown> | undefined): () => void {
   let closeOperation: Promise<unknown> | null = null;
@@ -80,6 +151,7 @@ export function installInterruptHandlers<State>(
 }
 
 export function createSytuiInteractionSurface(host: InputInteractionHost): SytuiInteraction {
+  const enqueue = createInteractionDispatchQueue();
   return Object.freeze({
     get artifacts(): InputInteractionArtifactSnapshot | null {
       return host.artifacts;
@@ -90,10 +162,11 @@ export function createSytuiInteractionSurface(host: InputInteractionHost): Sytui
     dispatch: (event: InternalInputParserEvent): SytuiInteractionDispatchResult =>
       host.dispatch(event),
     dispatchAsync: (event: InternalInputParserEvent): Promise<SytuiInteractionDispatchResult> =>
-      host.dispatchAsync(event),
+      enqueue(() => host.dispatchAsync(event)),
     dispatchBatchAsync: (
       events: readonly InternalInputParserEvent[],
-    ): Promise<readonly SytuiInteractionDispatchResult[]> => host.dispatchBatchAsync(events),
+    ): Promise<readonly SytuiInteractionDispatchResult[]> =>
+      enqueue(() => host.dispatchBatchAsync(events)),
   });
 }
 
