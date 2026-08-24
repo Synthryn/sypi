@@ -93,6 +93,26 @@ describe("agent workflow catalogue", () => {
     });
   });
 
+  it("renders only the hot tail of a 65k-entry indexed stream", () => {
+    const controller = new AgentStreamController();
+    expect(
+      controller.appendMany(
+        Array.from({ length: 65_536 }, (_, index) => ({
+          id: `entry-${String(index)}`,
+          kind: "assistant" as const,
+          status: "completed" as const,
+          content: `entry ${String(index)}`,
+        })),
+      ),
+    ).toMatchObject({ ok: true });
+
+    const view = AgentStream({ controller, maxMaterialized: 8 });
+
+    expect(view.children).toHaveLength(8);
+    expect(textOf(view)).toContain("entry 65535");
+    expect(textOf(view)).not.toContain("entry 0");
+  });
+
   it("retains offset selection while keeping loading and error states bounded", () => {
     const entries: readonly AgentStreamEntry[] = Array.from({ length: 10 }, (_, index) => ({
       id: `entry-${String(index)}`,

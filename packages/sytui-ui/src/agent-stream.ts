@@ -72,7 +72,9 @@ export const AgentStream: CatalogueComponent<AgentStreamProps> = (
   const window =
     status === "loading" || status === "error"
       ? []
-      : materialize(sourceEntries, resolvedLimit, resolvedOffset, resolvedFollowTail);
+      : controller === undefined
+        ? materialize(sourceEntries, resolvedLimit, resolvedOffset, resolvedFollowTail)
+        : controller.materialize(resolvedLimit, resolvedOffset, resolvedFollowTail).entries;
   const semantics = streamSemantics(
     rest.semantics,
     sourceEntries.length,
