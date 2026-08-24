@@ -379,6 +379,33 @@ describe("@sytui/ui overlays and editing", () => {
     expect(rendered.result.frame.cursor).toMatchObject({ column: 3, row: 0, visible: true });
   });
 
+  it("reprojects a fixed editor width using terminal cells for wide graphemes", () => {
+    const controller = new TextInputController({
+      value: "界界界界",
+      viewport: { height: 1, width: 20 },
+    });
+    const editor = Editor({
+      controller,
+      label: "message",
+      style: { layout: { width: { kind: "cells", value: 4 } } },
+    });
+
+    expect(editor.props).toMatchObject({ viewport: { leftColumn: 3, width: 4 } });
+    const renderOptions = {
+      baseRevision: null,
+      revision: 1n,
+      sessionGeneration: 1n,
+      viewport: { columns: 4, rows: 1 },
+    } as const;
+    const input = requireInputNode(requireProjectedScene(projectElement(editor, renderOptions)));
+    const rendered = requireRender(
+      renderElement(editor, { ...renderOptions, focusedNodeId: BigInt(input.id) }),
+    );
+
+    expect(rendered.result.frame.spans.map((span) => span.text).join("")).toBe("界");
+    expect(rendered.result.frame.cursor).toMatchObject({ column: 2, row: 0, visible: true });
+  });
+
   it("clamps a controller viewport when a height override grows past the document", () => {
     const controller = new TextInputController({
       value: "first\nsecond\nthird",
@@ -470,6 +497,41 @@ describe("@sytui/ui overlays and editing", () => {
     );
     expect(rendered.result.frame.spans.map((span) => span.text).join("")).toBe("界");
     expect(rendered.result.frame.cursor).toMatchObject({ column: 2, row: 0, visible: true });
+  });
+
+  it("renders a standalone IME commit through the public editor without preconditioning", () => {
+    const controller = new TextInputController({
+      value: "draft",
+      viewport: { height: 1, width: 12 },
+    });
+    expect(
+      controller.dispatch({ kind: "command", commandId: "input.document-home" }),
+    ).toMatchObject({ ok: true });
+    expect(controller.endComposition("日本", 2)).toMatchObject({
+      ok: true,
+      value: { value: "日本draft", composition: null, cursor: 2 },
+    });
+
+    const editor = Editor({ controller, label: "message" });
+    expect(editor.props).toMatchObject({
+      value: "日本draft",
+      cursor: 2,
+      selectionStart: 2,
+      selectionEnd: 2,
+    });
+    const renderOptions = {
+      baseRevision: null,
+      revision: 1n,
+      sessionGeneration: 1n,
+      viewport: { columns: 12, rows: 1 },
+    } as const;
+    const input = requireInputNode(requireProjectedScene(projectElement(editor, renderOptions)));
+    const rendered = requireRender(
+      renderElement(editor, { ...renderOptions, focusedNodeId: BigInt(input.id) }),
+    );
+
+    expect(rendered.result.frame.spans.map((span) => span.text).join("")).toBe("日本draft");
+    expect(rendered.result.frame.cursor).toMatchObject({ column: 4, row: 0, visible: true });
   });
 
   it("renders a reverse controller selection through the public editor", () => {

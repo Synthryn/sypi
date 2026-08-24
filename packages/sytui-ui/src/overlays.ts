@@ -7,7 +7,7 @@ import {
   type UIKey,
   type UILength,
 } from "@sytui/jsx";
-import { inputLineRanges } from "@sytui/core";
+import { inputLineRanges, segmentUnicode } from "@sytui/core";
 import {
   cells,
   closedOverlayStyle,
@@ -259,8 +259,14 @@ function projectEditorViewport(
   }
 
   const leftColumn =
-    widthChanged && caretColumn !== undefined
-      ? revealEditorColumn(viewport.leftColumn, fixedWidth ?? viewport.width, caretColumn)
+    widthChanged && caretColumn !== undefined && caretLine !== undefined && value !== undefined
+      ? revealEditorColumn(
+          viewport.leftColumn,
+          fixedWidth ?? viewport.width,
+          value,
+          caretLine,
+          caretColumn,
+        )
       : viewport.leftColumn;
   return Object.freeze({ ...viewport, height: nextHeight, leftColumn, topLine, width: nextWidth });
 }
@@ -272,8 +278,49 @@ function fixedEditorWidth(value: UILength | undefined): number | undefined {
   return value.value;
 }
 
-function revealEditorColumn(current: number, width: number, caret: number): number {
+function revealEditorColumn(
+  current: number,
+  width: number,
+  value: string,
+  lineIndex: number,
+  caret: number,
+): number {
+  const lines = inputLineRanges(value);
+  const line = lines[lineIndex];
+  if (line === undefined || width < 1) {
+    return revealGraphemeColumn(current, width, caret);
+  }
+  const segmented = segmentUnicode({ text: value.slice(line.start, line.end) });
+  if (!segmented.ok) return revealGraphemeColumn(current, width, caret);
+  const clusters = segmented.value.clusters;
+  const offsets = [0];
+  for (const cluster of clusters) {
+    offsets.push((offsets.at(-1) ?? 0) + cluster.width);
+  }
+  const currentIndex = Math.min(Math.max(0, current), clusters.length);
+  const caretIndex = Math.min(Math.max(0, caret), clusters.length);
+  const currentCell = offsets[currentIndex] ?? 0;
+  const caretCell = offsets[caretIndex] ?? currentCell;
+  if (caretCell < currentCell) return caretIndex;
+  if (caretCell < currentCell + width) return currentIndex;
+  const targetCell = caretCell - width + 1;
+  return Math.min(clusters.length, Math.max(0, lowerBound(offsets, targetCell)));
+}
+
+function revealGraphemeColumn(current: number, width: number, caret: number): number {
   return caret < current ? caret : caret >= current + width ? caret - width + 1 : current;
+}
+
+function lowerBound(values: readonly number[], target: number): number {
+  let lower = 0;
+  let upper = values.length;
+  while (lower < upper) {
+    const middle = lower + Math.floor((upper - lower) / 2);
+    const value = values[middle];
+    if (value === undefined || value >= target) upper = middle;
+    else lower = middle + 1;
+  }
+  return lower;
 }
 
 function multilineEditorBindings(
