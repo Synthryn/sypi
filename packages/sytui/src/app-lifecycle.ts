@@ -49,6 +49,15 @@ const PROCESS_FAILURE_EVENTS: readonly SytuiProcessFailureEvent[] = Object.freez
   "uncaughtException",
   "unhandledRejection",
 ]);
+const PROCESS_SIGNAL_PRIORITY: Readonly<Record<SytuiProcessSignal, number>> = Object.freeze({
+  SIGINT: 10,
+  SIGBREAK: 10,
+  SIGTERM: 20,
+  SIGHUP: 20,
+  SIGPIPE: 20,
+  SIGQUIT: 30,
+  SIGABRT: 40,
+});
 
 function noopClose(): undefined {
   return undefined;
@@ -76,6 +85,15 @@ interface InteractionDispatchQueue {
   readonly tryBeginSynchronous: () => boolean;
   readonly endSynchronous: () => void;
 }
+
+export interface SytuiRunProcessBoundary {
+  readonly explicit: boolean;
+  readonly owned: SytuiOwnedProcessHooks | null;
+}
+
+type SytuiRunOutcomeState<Value> =
+  | Readonly<{ readonly kind: "fulfilled"; readonly value: Value }>
+  | Readonly<{ readonly kind: "rejected"; readonly cause: unknown }>;
 
 export interface SytuiInteractionLifecycle extends InputInteractionLifecycle {
   readonly close: () => Promise<void>;
@@ -327,11 +345,12 @@ export function installInterruptHandlers<State>(
   app: SytuiApp<State>,
   options: SytuiInterruptOptions | undefined,
   onSignal?: (signal: SytuiProcessSignal) => void,
+  ownedProcessHooks?: SytuiOwnedProcessHooks,
 ): () => void {
   if (options?.enabled === false || options?.signalPolicy === "caller") {
     return () => undefined;
   }
-  const processHooks = requireOwnedProcessHooks(resolveProcessHooks(options));
+  const processHooks = ownedProcessHooks ?? requireOwnedProcessHooks(resolveProcessHooks(options));
   const signals = processSignals(processHooks);
   if (signals.length === 0) {
     throw new TerminalAppError(
@@ -378,11 +397,12 @@ export function installProcessFailureHandlers<State>(
   app: SytuiApp<State>,
   options: SytuiInterruptOptions | undefined,
   notifyFailure?: (event: SytuiProcessFailureEvent, cause: unknown) => void,
+  ownedProcessHooks?: SytuiOwnedProcessHooks,
 ): () => void {
   if (options?.enabled === false || options?.signalPolicy === "caller") {
     return () => undefined;
   }
-  const processHooks = requireOwnedProcessHooks(resolveProcessHooks(options));
+  const processHooks = ownedProcessHooks ?? requireOwnedProcessHooks(resolveProcessHooks(options));
   const closeOnFailure = createInterruptCloser(() => app.close());
   const listeners: readonly (readonly [SytuiProcessFailureEvent, (cause: unknown) => void])[] =
     PROCESS_FAILURE_EVENTS.map(
@@ -487,6 +507,58 @@ export function createSytuiInteractionSurface(
 
 export function resolveProcessHooks(options: SytuiInterruptOptions | undefined): SytuiProcessHooks {
   return options?.process ?? defaultProcessHooks();
+}
+
+export function resolveRunProcessBoundary(
+  options: SytuiInterruptOptions | undefined,
+): SytuiRunProcessBoundary {
+  const configured = options?.process;
+  const explicit = configured !== undefined;
+  if (options?.enabled === false || options?.signalPolicy === "caller") {
+    return Object.freeze({ explicit, owned: null });
+  }
+  return Object.freeze({
+    explicit,
+    owned: requireOwnedProcessHooks(configured ?? resolveProcessHooks(undefined)),
+  });
+}
+
+export function cleanupRunHandlers<Value>(
+  outcome: SytuiRunOutcomeState<Value> | null,
+  removeSignals: (() => void) | null,
+  removeProcessFailures: (() => void) | null,
+): SytuiRunOutcomeState<Value> | null {
+  return applyRunHandlerCleanup(
+    applyRunHandlerCleanup(outcome, removeSignals),
+    removeProcessFailures,
+  );
+}
+
+function applyRunHandlerCleanup<Value>(
+  outcome: SytuiRunOutcomeState<Value> | null,
+  remove: (() => void) | null,
+): SytuiRunOutcomeState<Value> | null {
+  if (remove === null) return outcome;
+  try {
+    remove();
+    return outcome;
+  } catch (cause: unknown) {
+    return outcome?.kind === "rejected"
+      ? Object.freeze({
+          kind: "rejected",
+          cause: combineInterruptCleanupFailure(outcome.cause, cause),
+        })
+      : Object.freeze({ kind: "rejected", cause });
+  }
+}
+
+/** Keep the most forceful process signal observed while cleanup is pending. */
+export function escalateProcessSignal(
+  current: SytuiProcessSignal | null,
+  next: SytuiProcessSignal,
+): SytuiProcessSignal {
+  if (current === null) return next;
+  return PROCESS_SIGNAL_PRIORITY[next] > PROCESS_SIGNAL_PRIORITY[current] ? next : current;
 }
 
 /** Validate the capabilities that the owned runner must use after cleanup. */

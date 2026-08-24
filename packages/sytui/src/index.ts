@@ -36,14 +36,15 @@ import {
   combineInterruptCleanupFailure,
   applySytuiRunSignal,
   bindAssembledPublicApp,
+  cleanupRunHandlers,
   createReadHandler,
   createSytuiInteractionLifecycle,
   createSytuiInteractionSurface,
   createInterruptLifecycle,
   installInterruptHandlers,
   installProcessFailureHandlers,
-  requireOwnedProcessHooks,
-  resolveProcessHooks,
+  escalateProcessSignal,
+  resolveRunProcessBoundary,
 } from "./app-lifecycle.ts";
 import { adaptPublicApp, adaptPublicFailure } from "./error-boundary.ts";
 import { SytuiAppError } from "./errors.ts";
@@ -57,7 +58,7 @@ import {
   type SytuiInteractionOptions,
   type SytuiInteractionReceipt,
   type SytuiInterruptOptions,
-  type SytuiOwnedProcessHooks,
+  type SytuiProcessSignal,
   type SytuiRenderContext,
   type SytuiRenderOptions,
   type SytuiRenderRoot,
@@ -382,6 +383,7 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
 function createSytuiAppInternal<State>(
   options: SytuiAppOptions<State>,
   runOwnedJobControl: boolean,
+  processBoundaryExplicit?: boolean,
 ): SytuiApp<State> {
   try {
     const configuredKeymap = resolveConfiguredKeymap(options.keymap, options.keymapOptions);
@@ -396,7 +398,11 @@ function createSytuiAppInternal<State>(
       theme,
     } = options;
     const advanced = options.advanced;
-    const jobControlOptions = resolveJobControlOptions(advanced?.interrupts, runOwnedJobControl);
+    const jobControlOptions = resolveJobControlOptions(
+      advanced?.interrupts,
+      runOwnedJobControl,
+      processBoundaryExplicit,
+    );
     const { enabled: jobControl, source: jobControlSource } = jobControlOptions;
     const explicitInputBindings = normalizeInputBindings(inputBinding, configuredInputBindings);
     const inputAttachmentManager = createInputAttachmentManager(explicitInputBindings);
@@ -585,25 +591,39 @@ function assemblePublicNodeApp<State>(
 export async function runSytuiApp<State>(
   options: SytuiAppOptions<State>,
 ): Promise<SytuiRunReceipt> {
-  const app = createSytuiAppInternal(options, true);
+  const interrupts = options.advanced?.interrupts;
+  let processBoundary: ReturnType<typeof resolveRunProcessBoundary>;
+  try {
+    processBoundary = resolveRunProcessBoundary(interrupts);
+  } catch (cause: unknown) {
+    throw adaptPublicFailure(cause);
+  }
+  const ownedProcessHooks = processBoundary.owned;
+  const app = createSytuiAppInternal(options, true, processBoundary.explicit);
   let removeSignals: (() => void) | null = null;
   let removeProcessFailures: (() => void) | null = null;
-  let processSignal: SytuiRunSignal | null = null;
+  let processSignal: SytuiProcessSignal | null = null;
   let processFailure: { readonly cause: unknown } | null = null;
   let outcome:
     | Readonly<{ readonly kind: "fulfilled"; readonly value: SytuiRunReceipt }>
     | Readonly<{ readonly kind: "rejected"; readonly cause: unknown }>
     | null = null;
   try {
-    removeSignals = installInterruptHandlers(app, options.advanced?.interrupts, (signal) => {
-      processSignal ??= signal;
-    });
+    removeSignals = installInterruptHandlers(
+      app,
+      options.advanced?.interrupts,
+      (signal) => {
+        processSignal = escalateProcessSignal(processSignal, signal);
+      },
+      ownedProcessHooks ?? undefined,
+    );
     removeProcessFailures = installProcessFailureHandlers(
       app,
       options.advanced?.interrupts,
       (_event, cause): void => {
         processFailure ??= Object.freeze({ cause });
       },
+      ownedProcessHooks ?? undefined,
     );
     outcome = Object.freeze({ kind: "fulfilled", value: await app.run() });
   } catch (cause: unknown) {
@@ -615,51 +635,13 @@ export async function runSytuiApp<State>(
     }
     outcome = Object.freeze({ kind: "rejected", cause: failure });
   }
-  if (removeSignals !== null) {
-    try {
-      removeSignals();
-    } catch (cleanupCause: unknown) {
-      outcome =
-        outcome?.kind === "rejected"
-          ? Object.freeze({
-              kind: "rejected",
-              cause: combineInterruptCleanupFailure(outcome.cause, cleanupCause),
-            })
-          : Object.freeze({ kind: "rejected", cause: cleanupCause });
-    }
-  }
-  if (removeProcessFailures !== null) {
-    try {
-      removeProcessFailures();
-    } catch (cleanupCause: unknown) {
-      outcome =
-        outcome?.kind === "rejected"
-          ? Object.freeze({
-              kind: "rejected",
-              cause: combineInterruptCleanupFailure(outcome.cause, cleanupCause),
-            })
-          : Object.freeze({ kind: "rejected", cause: cleanupCause });
-    }
-  }
+  outcome = cleanupRunHandlers(outcome, removeSignals, removeProcessFailures);
   if (outcome === null) {
     throw new SytuiAppError({
       code: "SYTUI_APP_INVALID_STATE",
       message: "an empty run outcome",
       remedy: "retry the application run",
     });
-  }
-  const ownsProcessBoundary =
-    options.advanced?.interrupts?.enabled !== false &&
-    options.advanced?.interrupts?.signalPolicy !== "caller";
-  let ownedProcessHooks: SytuiOwnedProcessHooks | null = null;
-  if (ownsProcessBoundary) {
-    try {
-      ownedProcessHooks = requireOwnedProcessHooks(
-        resolveProcessHooks(options.advanced?.interrupts),
-      );
-    } catch (cause: unknown) {
-      throw adaptPublicFailure(cause);
-    }
   }
   const pendingProcessFailure = processFailure as { readonly cause: unknown } | null;
   if (pendingProcessFailure !== null) {
@@ -792,7 +774,9 @@ interface JobControlOptions {
 function resolveJobControlOptions(
   interrupts: SytuiInterruptOptions | undefined,
   runOwnedJobControl: boolean,
+  processBoundaryExplicit?: boolean,
 ): JobControlOptions {
+  const hasExplicitProcessBoundary = processBoundaryExplicit ?? interrupts?.process !== undefined;
   const enabled =
     interrupts?.enabled !== false &&
     (interrupts?.jobControl === true ||
@@ -802,14 +786,12 @@ function resolveJobControlOptions(
   if (!enabled) return Object.freeze({ enabled: false });
   const source = createJobControlSignalSource(
     interrupts?.jobControlSource,
-    runOwnedJobControl && interrupts?.process === undefined,
+    runOwnedJobControl && !hasExplicitProcessBoundary,
   );
   if (source === undefined) return Object.freeze({ enabled: false });
   const stop =
     interrupts?.jobControlStop ??
-    (runOwnedJobControl &&
-    interrupts?.process === undefined &&
-    interrupts?.jobControlSource === undefined
+    (runOwnedJobControl && !hasExplicitProcessBoundary && interrupts?.jobControlSource === undefined
       ? defaultJobControlStop
       : undefined);
   return Object.freeze({

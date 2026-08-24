@@ -50,7 +50,7 @@ class TestOutput extends EventEmitter implements StdioOutputStream {
 }
 
 class ProcessBoundary implements SytuiOwnedProcessHooks {
-  readonly supportedSignals = ["SIGINT", "SIGHUP"] as const;
+  readonly supportedSignals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
   readonly raised: SytuiProcessSignal[] = [];
   readonly rethrown: unknown[] = [];
   readonly #signals = new Map<SytuiProcessSignal, Set<() => void>>();
@@ -185,6 +185,56 @@ describe("sytui process boundary", () => {
     expect(input.rawCalls).toEqual([true, false]);
     expect(process.raised).toEqual(["SIGHUP"]);
     expect(process.listenerCount("SIGHUP")).toBe(0);
+  });
+
+  it("escalates a later process signal while asynchronous cleanup is pending", async () => {
+    const input = new TestInput();
+    const process = new ProcessBoundary();
+    const running = runSytuiApp(options(input, new TestOutput(), process));
+
+    await waitForInput(input);
+    process.emit("SIGINT");
+    process.emit("SIGTERM");
+
+    await expect(running).resolves.toMatchObject({
+      outcome: "terminated",
+      signal: "SIGTERM",
+      close: { outcome: "closed" },
+    });
+    expect(process.raised).toEqual(["SIGTERM"]);
+  });
+
+  it("uses one owned process boundary for setup, cleanup, and fatal propagation", async () => {
+    const input = new TestInput();
+    const first = new ProcessBoundary();
+    const second = new ProcessBoundary();
+    const configured = options(input, new TestOutput(), first);
+    let processReads = 0;
+    const processBoundaries = [first, second];
+    const rotating = { ...configured.advanced.interrupts };
+    Object.defineProperty(rotating, "process", {
+      configurable: true,
+      get: () => {
+        processReads += 1;
+        return processBoundaries[processReads - 1];
+      },
+    });
+    const running = runSytuiApp({
+      ...configured,
+      advanced: { ...configured.advanced, interrupts: rotating },
+    });
+
+    await waitForInput(input);
+    expect(processReads).toBe(1);
+    expect(first.listenerCount("SIGTERM")).toBe(1);
+    expect(second.listenerCount("SIGTERM")).toBe(0);
+    first.emit("SIGTERM");
+
+    await expect(running).resolves.toMatchObject({ signal: "SIGTERM" });
+    expect(first.listenerCount("SIGTERM")).toBe(0);
+    expect(first.raised).toEqual(["SIGTERM"]);
+    expect(second.raised).toEqual([]);
+    expect(processReads).toBe(1);
   });
 
   it("restores before re-raising uncaught process failures", async () => {

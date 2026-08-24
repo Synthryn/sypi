@@ -209,6 +209,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   #resizeSourceAttached = false;
   readonly #attachedSignals = new Set<StdioProcessSignal>();
   #jobControlAttached = false;
+  #jobControlPhase: "active" | "suspended" | "suspending" | "resuming" = "active";
   #modeBatch: Uint8Array[] | null = null;
   #state: StdioHandleState = "new";
 
@@ -258,14 +259,17 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   };
 
   readonly #onSuspendSignal = (): void => {
-    if (this.#state !== "open" || !this.#jobControl) return;
+    if (this.#state !== "open" || this.#jobControlPhase !== "active") return;
+    this.#jobControlPhase = "suspending";
     try {
       const report = this.#modeManager.suspendSync();
-      if (report.errors.length > 0) {
-        this.#failAndClose(describeModeReport("stdio suspend failed", report));
-        return;
-      }
+      if (report.errors.length > 0)
+        return this.#failAndClose(describeModeReport("stdio suspend failed", report));
       this.#input.pause();
+      // Mark the physical boundary suspended before invoking the owner. The
+      // owner may synchronously deliver another signal while it stops the
+      // process; that signal must not replay session restoration.
+      this.#jobControlPhase = "suspended";
       this.#jobControlStop?.();
     } catch (cause: unknown) {
       this.#failAndClose(`stdio suspend failed: ${describeCause(cause)}`);
@@ -273,15 +277,15 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   };
 
   readonly #onContinueSignal = (): void => {
-    if (this.#state !== "open" || !this.#jobControl) return;
+    if (this.#state !== "open" || this.#jobControlPhase !== "suspended") return;
+    this.#jobControlPhase = "resuming";
     try {
       const report = this.#modeManager.resumeSync();
-      if (report.errors.length > 0) {
-        this.#failAndClose(describeModeReport("stdio resume failed", report));
-        return;
-      }
+      if (report.errors.length > 0)
+        return this.#failAndClose(describeModeReport("stdio resume failed", report));
       this.#jobControlResume?.();
       this.#input.resume();
+      this.#jobControlPhase = "active";
     } catch (cause: unknown) {
       this.#failAndClose(`stdio resume failed: ${describeCause(cause)}`);
     }

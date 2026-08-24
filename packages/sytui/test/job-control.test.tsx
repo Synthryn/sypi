@@ -137,8 +137,11 @@ describe("sytui job-control lifecycle", () => {
     expect(processHooks.listenerCount("SIGTSTP")).toBe(1);
     expect(processHooks.listenerCount("SIGCONT")).toBe(1);
     const initialBytes = output.bytes.length;
+    processHooks.emit("SIGCONT");
+    processHooks.emit("SIGTSTP");
     processHooks.emit("SIGTSTP");
     expect(input.rawCalls).toEqual([true, false]);
+    processHooks.emit("SIGCONT");
     processHooks.emit("SIGCONT");
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(input.rawCalls).toEqual([true, false, true]);

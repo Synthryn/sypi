@@ -680,6 +680,45 @@ describe("SyTUI stdio terminal boundary", () => {
     expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
   });
 
+  it("ignores unsolicited and duplicate job-control signals", async () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const signals = new FakeJobControlSource();
+    let stopCalls = 0;
+    let resumeCalls = 0;
+    const handle = createStdioTerminalHandle({
+      input,
+      output,
+      modes: { mouse: true },
+      jobControl: true,
+      jobControlResume: () => {
+        resumeCalls += 1;
+      },
+      signalSource: signals,
+      jobControlStop: () => {
+        stopCalls += 1;
+      },
+    });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    const pendingRead = handle.read();
+    signals.emit("SIGCONT");
+    signals.emit("SIGTSTP");
+    signals.emit("SIGTSTP");
+    signals.emit("SIGCONT");
+    signals.emit("SIGCONT");
+
+    expect(stopCalls).toBe(1);
+    expect(resumeCalls).toBe(1);
+    expect(input.rawCalls).toEqual([true, false, true]);
+    expect(handle.modes.snapshot.suspended).toBe(false);
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    await expect(pendingRead).resolves.toEqual({
+      outcome: "unavailable",
+      reason: "stdio terminal handle is closed",
+    });
+  });
+
   it("pairs alternate-screen and cursor ownership on a TTY", () => {
     const input = new FakeInput();
     const output = new FakeOutput();
