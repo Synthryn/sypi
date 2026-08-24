@@ -15,6 +15,7 @@ interface PointerPosition {
 export function pointerMetadata(
   event: InputMouseEvent,
   wheelDelta: number,
+  wheelDeltaColumn: number = event.deltaColumn ?? 0,
   previousPosition?: PointerPosition,
 ): PointerEventMetadata {
   const modifiers: KeyModifier[] = event.modifiers.map((modifier) =>
@@ -25,9 +26,11 @@ export function pointerMetadata(
     column: event.column,
     row: event.row,
     deltaColumn:
-      event.action === "wheel" || previousPosition === undefined
-        ? 0
-        : event.column - previousPosition.column,
+      event.action === "wheel"
+        ? wheelDeltaColumn
+        : previousPosition === undefined
+          ? 0
+          : event.column - previousPosition.column,
     deltaRow:
       event.action === "wheel"
         ? wheelDelta
@@ -50,7 +53,7 @@ export function pointerInput(
         pointerId: 0,
         column: event.column,
         row: event.row,
-        deltaColumn: 0,
+        deltaColumn: pointer.deltaColumn,
         deltaRow: pointer.deltaRow,
         modifiers: pointer.modifiers,
       }

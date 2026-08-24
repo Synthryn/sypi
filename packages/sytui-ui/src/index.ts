@@ -160,6 +160,8 @@ export type {
   ControllerActionMap,
   ControllerSetActionHandler,
   ControllerSetActionMap,
+  ControllerSetActionOptions,
+  ControllerSetActionOptionsResolver,
 } from "./controller-actions.ts";
 export {
   AgentStreamController,

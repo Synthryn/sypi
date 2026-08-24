@@ -3,6 +3,7 @@ import type {
   CommandRegistry,
   EventDispatcher,
   FocusManager,
+  HitTestResult,
   HitTester,
   InteractionResult,
   PointerButton,
@@ -38,6 +39,19 @@ import {
 } from "./interaction-pointer-state.ts";
 
 const POINTER_ID = 0;
+
+interface HoverState {
+  readonly ownerId: bigint | null;
+  readonly routeGeneration: string;
+}
+
+/**
+ * Bare motion is not a pointer lifecycle transition, so keep its last owner
+ * beside the host's pointer router rather than arming a drag in the core
+ * router. The weak key makes the state host-scoped without retaining closed
+ * interaction hosts.
+ */
+const hoverStates = new WeakMap<PointerRouter, HoverState>();
 
 type InputMouseHandlerResult = boolean | void;
 type InputMouseHandler = (event: InputMouseEvent) => InputMouseHandlerResult;
@@ -82,14 +96,15 @@ export function dispatchMouseEvent<Receipt>(
   options: MouseDispatchOptions<Receipt>,
   event: InputMouseEvent,
   wheelDelta: number = event.delta,
+  wheelDeltaColumn: number = event.deltaColumn ?? 0,
 ): InteractionResult<Receipt> {
   if (isIgnoredMove(options.activePointer, event)) {
+    return dispatchBareHover(options, event);
+  }
+  if (event.action === "wheel" && wheelDelta === 0 && wheelDeltaColumn === 0) {
     return options.receipt(event, false, null, null, null);
   }
-  if (event.action === "wheel" && wheelDelta === 0) {
-    return options.receipt(event, false, null, null, null);
-  }
-  const prepared = prepareMouseEvent(options, event, wheelDelta);
+  const prepared = prepareMouseEvent(options, event, wheelDelta, wheelDeltaColumn);
   if (!prepared.ok) return prepared;
   const command = dispatchMouseCommand(options, prepared.value);
   if (!command.ok) return command;
@@ -102,14 +117,15 @@ export async function dispatchMouseEventAsync<Receipt>(
   options: MouseDispatchOptions<Receipt>,
   event: InputMouseEvent,
   wheelDelta: number = event.delta,
+  wheelDeltaColumn: number = event.deltaColumn ?? 0,
 ): Promise<InteractionResult<Receipt>> {
   if (isIgnoredMove(options.activePointer, event)) {
+    return dispatchBareHover(options, event);
+  }
+  if (event.action === "wheel" && wheelDelta === 0 && wheelDeltaColumn === 0) {
     return options.receipt(event, false, null, null, null);
   }
-  if (event.action === "wheel" && wheelDelta === 0) {
-    return options.receipt(event, false, null, null, null);
-  }
-  const prepared = prepareMouseEvent(options, event, wheelDelta);
+  const prepared = prepareMouseEvent(options, event, wheelDelta, wheelDeltaColumn);
   if (!prepared.ok) return prepared;
   const command = await dispatchMouseCommandAsync(options, prepared.value);
   if (!command.ok) return command;
@@ -122,12 +138,55 @@ function isIgnoredMove(activePointer: ActivePointerState | null, event: InputMou
   return event.action === "move" && !hasActivePointerForRoute(activePointer, event);
 }
 
+function dispatchBareHover<Receipt>(
+  options: MouseDispatchOptions<Receipt>,
+  event: InputMouseEvent,
+): InteractionResult<Receipt> {
+  const hit = options.hitTester.hitTest(event.column, event.row);
+  if (!hit.ok) return failure(hit.error);
+  const target = hoverTarget(options, hit.value);
+  const nextOwnerId = target?.ownerId ?? null;
+  const previous = hoverStates.get(options.pointer);
+  const changed = previous?.ownerId !== nextOwnerId;
+  hoverStates.set(
+    options.pointer,
+    Object.freeze({ ownerId: nextOwnerId, routeGeneration: event.routeGeneration }),
+  );
+  const pointer: PointerOutcome = Object.freeze({
+    activated: false,
+    cancelled: false,
+    captured: false,
+    event: null,
+    ownerId: nextOwnerId,
+    targetId: target?.targetId ?? null,
+  });
+  return options.receipt(event, changed, target?.targetId ?? null, null, pointer);
+}
+
+function hoverTarget<Receipt>(
+  options: MouseDispatchOptions<Receipt>,
+  hit: HitTestResult | null,
+): HitTestResult | null {
+  if (hit === null) return null;
+  if (!options.pointerTargetAllowed(hit.targetId, hit.ownerId)) return null;
+  const target = options.dispatcher.getTarget(hit.targetId);
+  const owner = options.dispatcher.getTarget(hit.ownerId);
+  if (!pointerTargetEnabled(target) || !pointerTargetEnabled(owner)) return null;
+  return hit;
+}
+
 function prepareMouseEvent<Receipt>(
   options: MouseDispatchOptions<Receipt>,
   event: InputMouseEvent,
   wheelDelta: number,
+  wheelDeltaColumn: number,
 ): InteractionResult<PreparedMouseEvent> {
-  const pointer = pointerMetadata(event, wheelDelta, options.activePointer ?? undefined);
+  const pointer = pointerMetadata(
+    event,
+    wheelDelta,
+    wheelDeltaColumn,
+    options.activePointer ?? undefined,
+  );
   const input = pointerInput(event, pointer, options.activePointer?.button);
   const button = input.kind === "wheel" ? null : input.button;
   if (event.action === "press") {
@@ -147,6 +206,12 @@ function prepareMouseEvent<Receipt>(
   options.setActivePointer(activePointer);
   if (input.kind === "pointer") {
     options.setPointerMetadata(activePointer === null ? null : pointer);
+  }
+  if (event.action !== "move" || options.activePointer !== null) {
+    hoverStates.set(
+      options.pointer,
+      Object.freeze({ ownerId: outcome.value.ownerId, routeGeneration: event.routeGeneration }),
+    );
   }
   return success({ event, pointer, input, button, outcome: outcome.value });
 }
@@ -268,6 +333,11 @@ export function dispatchPointerCancellation<Receipt>(
   const cancelled = options.pointer.cancel(POINTER_ID);
   options.setActivePointer(null);
   options.setPointerMetadata(null);
+  const previousHover = hoverStates.get(options.pointer);
+  hoverStates.set(
+    options.pointer,
+    Object.freeze({ ownerId: null, routeGeneration: previousHover?.routeGeneration ?? "" }),
+  );
   if (!cancelled.ok) return cancelled;
   if (activePointer === null || cancelled.value.ownerId === null) return cancelled;
   const button = inputMouseButtonValue(activePointer.button);

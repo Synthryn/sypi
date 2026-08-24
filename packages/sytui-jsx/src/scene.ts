@@ -523,11 +523,13 @@ function declaredStyle(
       (committed?.disabled ?? false),
     focus: committed?.focus ?? (state.focusedNodeId === null ? false : focused),
     focusWithin: committed?.focusWithin ?? (state.focusedNodeId === null ? false : focusWithin),
+    hover: committed?.hover ?? false,
     selected: semanticSelected ?? committed?.selected ?? false,
   });
   if (
     !styleState.focus &&
     !styleState.focusWithin &&
+    !styleState.hover &&
     !styleState.selected &&
     !styleState.active &&
     !styleState.disabled

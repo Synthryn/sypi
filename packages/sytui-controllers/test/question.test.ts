@@ -99,6 +99,40 @@ describe("QuestionQueueController", () => {
     });
   });
 
+  it("keeps generated question tokens unique after history eviction", () => {
+    const controller = new QuestionQueueController({
+      maxHistory: 1,
+      instanceTokenFactory: () => "repeated",
+    });
+    expect(controller.enqueue(request)).toMatchObject({ ok: true });
+    const firstToken = pendingRequest(controller).instanceToken;
+    expect(controller.cancel(request.id, firstToken)).toMatchObject({ ok: true });
+    expect(controller.enqueue(request)).toMatchObject({ ok: true });
+    const secondToken = pendingRequest(controller).instanceToken;
+    expect(secondToken).not.toBe(firstToken);
+    expect(controller.expire(request.id, secondToken)).toMatchObject({ ok: true });
+    expect(controller.snapshot.history).toHaveLength(1);
+    expect(controller.enqueue(request)).toMatchObject({ ok: true });
+    const replacementToken = pendingRequest(controller).instanceToken;
+    expect(replacementToken).not.toBe(firstToken);
+    expect(controller.cancel(request.id, firstToken)).toMatchObject({
+      ok: false,
+      error: { code: "controller-invalid-input" },
+    });
+    expect(controller.cancel(request.id, replacementToken)).toMatchObject({ ok: true });
+  });
+
+  it("rejects malformed persisted question tokens", () => {
+    const malformed = {
+      ...request,
+      instanceToken: "\u0000replayed",
+      answers: [[], []],
+      resolution: "cancelled" as const,
+      revision: 1n,
+    };
+    expect(() => new QuestionQueueController({ history: [malformed] })).toThrow(/invalid record/);
+  });
+
   it("supports command dispatch with answer payloads and rejects stale commands", () => {
     const controller = controllerWithRequest();
     const token = controller.snapshot.pending[0]?.instanceToken;

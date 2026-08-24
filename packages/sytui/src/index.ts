@@ -4,6 +4,7 @@ import {
   EventDispatcher,
   FocusManager,
   HitTester,
+  HoverOwnerTracker,
 } from "@sytui/core";
 import {
   createInputInteractionArtifactSnapshot,
@@ -30,9 +31,6 @@ import {
   normalizeInputBindings,
   synchronizeBoundInputFocus,
   validateInputBindings,
-  type SytuiActionHandlers,
-  type SytuiActionPolicy,
-  type SytuiInputBinding,
 } from "./input-binding.ts";
 import { createInputAttachmentManager, createInputAwareSource } from "./input-attachment.ts";
 import {
@@ -45,6 +43,21 @@ import {
 } from "./app-lifecycle.ts";
 import { adaptPublicApp, adaptPublicFailure } from "./error-boundary.ts";
 import { SytuiAppError } from "./errors.ts";
+import {
+  DEFAULT_RESOURCE_PROFILE,
+  type SytuiApp,
+  type SytuiAppOptions,
+  type SytuiAppSource,
+  type SytuiAppSourceOptions,
+  type SytuiInteractionOptions,
+  type SytuiInteractionReceipt,
+  type SytuiRenderContext,
+  type SytuiRenderOptions,
+  type SytuiRenderRoot,
+  type SytuiRunReceipt,
+  type SytuiStaticSource,
+} from "./facade-types.ts";
+import { projectedHoverOwner } from "./hover-state.ts";
 
 export type * from "./public-types.ts";
 
@@ -109,391 +122,9 @@ export type {
 } from "./theme.ts";
 
 const DEFAULT_VIEWPORT = DEFAULT_TERMINAL_DIMENSIONS;
-declare const SYTUI_APP_STATE: unique symbol;
+export { DEFAULT_RESOURCE_PROFILE };
+export type * from "./facade-types.ts";
 
-/** Positive terminal dimensions accepted by the high-level facade. */
-export interface SytuiTerminalDimensions {
-  readonly columns: number;
-  readonly rows: number;
-}
-
-/** Input stream contract accepted by the high-level terminal facade. */
-export interface SytuiInputStream {
-  readonly columns?: number;
-  readonly isRaw?: boolean;
-  readonly isTTY?: boolean;
-  readonly rows?: number;
-  on(event: string, listener: (...arguments_: unknown[]) => void): unknown;
-  removeListener(event: string, listener: (...arguments_: unknown[]) => void): unknown;
-  pause(): unknown;
-  resume(): unknown;
-  setRawMode?(enabled: boolean): unknown;
-}
-
-/** Output stream contract accepted by the high-level terminal facade. */
-export interface SytuiOutputStream {
-  readonly columns?: number;
-  readonly isTTY?: boolean;
-  readonly rows?: number;
-  on(event: string, listener: (...arguments_: unknown[]) => void): unknown;
-  removeListener(event: string, listener: (...arguments_: unknown[]) => void): unknown;
-  write(bytes: Uint8Array): boolean;
-}
-
-export interface SytuiRenderOptions {
-  readonly defaultViewport?: SytuiTerminalDimensions;
-  /** Declarative theme and semantic glyph registry used by the canonical renderer. */
-  readonly theme?: PublicTypes.SytuiTheme;
-  /** Style capabilities and terminal preferences applied to every rendered frame. */
-  readonly styleEnvironment?: PublicTypes.StyleEnvironment;
-}
-
-/** Resource budget used when an application does not need a custom profile. */
-export interface SytuiResourceProfile {
-  readonly profileId: string;
-  readonly revision: "0.1";
-  readonly memoryBytes: number;
-  readonly stackBytes: number;
-  readonly executionMicros: number;
-  readonly hostCallMicros: number;
-  readonly messageBytes: number;
-  readonly sceneNodes: number;
-  readonly sceneDepth: number;
-  readonly pendingTasks: number;
-  readonly eventsPerSecond: number;
-  readonly outputBytes: number;
-  readonly terminalOperations: number;
-  readonly writeBoundaries: number;
-  readonly persistentStateBytes: number;
-  readonly restartsPerMinute: number;
-}
-
-/** Conservative bounded defaults for small and medium terminal applications. */
-export const DEFAULT_RESOURCE_PROFILE: SytuiResourceProfile = Object.freeze({
-  profileId: "sytui.default",
-  revision: "0.1",
-  memoryBytes: 16_777_216,
-  stackBytes: 1_048_576,
-  executionMicros: 1_000_000,
-  hostCallMicros: 100_000,
-  messageBytes: 4_194_304,
-  sceneNodes: 4_096,
-  sceneDepth: 256,
-  pendingTasks: 64,
-  eventsPerSecond: 1_000,
-  outputBytes: 4_194_304,
-  terminalOperations: 65_536,
-  writeBoundaries: 16_384,
-  persistentStateBytes: 0,
-  restartsPerMinute: 10,
-});
-
-/** Signals for which the facade can request an orderly terminal close. */
-export type SytuiProcessSignal = "SIGINT" | "SIGTERM";
-
-/** Process-signal ownership for a high-level run. */
-export type SytuiSignalPolicy = "owned" | "caller";
-
-/** The narrow process boundary used by the owned high-level runner. */
-export interface SytuiProcessHooks {
-  on(signal: SytuiProcessSignal, listener: () => void): unknown;
-  removeListener(signal: SytuiProcessSignal, listener: () => void): unknown;
-}
-
-export interface SytuiInterruptOptions {
-  /** Disable both raw Ctrl-C handling and process signal ownership. */
-  readonly enabled?: boolean;
-  /** Leave process signal ownership with the caller for this high-level run. */
-  readonly signalPolicy?: SytuiSignalPolicy;
-  /** Inject process hooks for tests or an embedding runtime. */
-  readonly process?: SytuiProcessHooks;
-}
-
-/** Immutable interaction snapshot exposed by a high-level application. */
-export interface SytuiInteractionSnapshot {
-  readonly focusedNodeId: bigint | null;
-  readonly terminalFocused: boolean;
-  readonly viewport: SytuiTerminalDimensions | null;
-}
-
-export type SytuiInteractionRoute =
-  | "focus"
-  | "ignored"
-  | "keyboard"
-  | "paste"
-  | "pointer"
-  | "resize"
-  | "text";
-
-/** Result of one semantic interaction route. */
-export interface SytuiInteractionReceipt {
-  readonly command: PublicTypes.SytuiCommandInvocation | null;
-  readonly event: PublicTypes.SytuiInputEvent;
-  readonly handled: boolean;
-  readonly keyboard: PublicTypes.SytuiKeyboardOutcome | null;
-  readonly pointer: PublicTypes.SytuiPointerOutcome | null;
-  readonly route: SytuiInteractionRoute;
-  readonly targetId: bigint | null;
-  readonly terminalFocused: boolean;
-  readonly viewport: SytuiTerminalDimensions | null;
-}
-
-/** Complete interaction metadata committed with a rendered frame. */
-export interface SytuiInteractionArtifacts {
-  readonly accessibility: PublicTypes.SytuiAccessibilitySnapshot;
-  readonly bindings: readonly PublicTypes.SytuiCommandDefinition[];
-  readonly commandTargets?: readonly PublicTypes.SytuiSceneRenderCommandTarget[];
-  readonly focusOrder: readonly bigint[];
-  readonly focusScopes: readonly PublicTypes.SytuiFocusScopeDefinition[];
-  readonly hitRegions: readonly PublicTypes.SytuiHitRegion[];
-  readonly parents: readonly PublicTypes.SytuiSceneRenderParent[];
-  readonly sceneRevision: string;
-  readonly sessionGeneration: string;
-  readonly targets: readonly PublicTypes.SytuiInteractionTarget[];
-}
-
-/** Callback-only interaction customization; registry construction stays internal. */
-export interface SytuiInteractionOptions {
-  /** Command observer; any returned value is ignored by the terminal host. */
-  readonly onCommand?: (invocation: PublicTypes.SytuiCommandInvocation) => void;
-  readonly onCommandAsync?: (
-    invocation: PublicTypes.SytuiCommandInvocation,
-  ) => void | Promise<void>;
-  readonly onKey?: (event: PublicTypes.SytuiInputKeyEvent) => boolean | void;
-  readonly onKeyAsync?: (
-    event: PublicTypes.SytuiInputKeyEvent,
-  ) => boolean | void | Promise<boolean | void>;
-  readonly onMouse?: (event: PublicTypes.SytuiInputMouseEvent) => boolean | void;
-  readonly onMouseAsync?: (
-    event: PublicTypes.SytuiInputMouseEvent,
-  ) => boolean | void | Promise<boolean | void>;
-  readonly onPaste?: (event: PublicTypes.SytuiInputPasteEvent) => boolean | void;
-  readonly onPasteAsync?: (
-    event: PublicTypes.SytuiInputPasteEvent,
-  ) => boolean | void | Promise<boolean | void>;
-  readonly onResize?: (event: PublicTypes.SytuiInputResizeEvent) => void;
-  readonly onText?: (event: PublicTypes.SytuiInputTextEvent) => boolean | void;
-  readonly onTextAsync?: (
-    event: PublicTypes.SytuiInputTextEvent,
-  ) => boolean | void | Promise<boolean | void>;
-}
-
-export type SytuiInteractionDispatchResult =
-  PublicTypes.SytuiInteractionResult<SytuiInteractionReceipt>;
-
-/** Programmatic input surface shared by terminal hosts and deterministic tests. */
-export interface SytuiInteraction {
-  readonly artifacts: SytuiInteractionArtifacts | null;
-  readonly snapshot: SytuiInteractionSnapshot;
-  dispatch(event: PublicTypes.SytuiInputEvent): SytuiInteractionDispatchResult;
-  dispatchAsync(event: PublicTypes.SytuiInputEvent): Promise<SytuiInteractionDispatchResult>;
-  dispatchBatchAsync(
-    events: readonly PublicTypes.SytuiInputEvent[],
-  ): Promise<readonly SytuiInteractionDispatchResult[]>;
-}
-
-/** Bounded Windows build evidence used to select the ConPTY route. */
-export interface SytuiConptyBuild {
-  readonly major: number;
-  readonly minor: number;
-  readonly build: number;
-}
-
-/** Terminal environment hints accepted by the high-level Node facade. */
-export interface SytuiTerminalEnvironment {
-  /**
-   * A caller-provided Windows build witness. The host validates this tuple
-   * before enabling ConPTY; malformed or unsupported evidence falls back to
-   * the control-free route.
-   */
-  readonly conptyBuild?: SytuiConptyBuild;
-  /** Trusted initial dimensions used when no explicit render viewport is set. */
-  readonly dimensions?: SytuiTerminalDimensions;
-  readonly inputIsTTY?: boolean;
-  readonly noColor?: boolean;
-  readonly outputIsTTY?: boolean;
-  readonly platform?: string;
-  readonly rawModeAvailable?: boolean;
-  readonly term?: string;
-}
-
-/**
- * Private-incubation host integration controls for deterministic embeddings.
- *
- * These options are deliberately nested so the default application contract
- * remains semantic. They are available for injected streams, lifecycle
- * ownership, and route evidence while the package is not a public release.
- */
-export interface SytuiAdvancedAppOptions {
-  readonly environment?: SytuiTerminalEnvironment;
-  readonly input?: SytuiInputStream;
-  readonly output?: SytuiOutputStream;
-  readonly rawMode?: boolean;
-  readonly surfaceId?: string;
-  /** Observe bounded input receipts without owning the terminal lifecycle. */
-  readonly onRead?: (receipt: SytuiInputReadReceipt) => void;
-  readonly interrupts?: SytuiInterruptOptions;
-  readonly resourceProfile?: SytuiResourceProfile;
-}
-
-/** Public lifecycle state for one high-level terminal application. */
-export type SytuiAppState = "active" | "closed" | "closing" | "failed" | "new" | "opening";
-
-/** Snapshot of application lifecycle and frame progress. */
-export interface SytuiAppSnapshot {
-  readonly frameId: string | null;
-  readonly framesWritten: number;
-  readonly inputEvents: number;
-  readonly state: SytuiAppState;
-}
-
-/** Read result delivered to the optional high-level input observer. */
-export interface SytuiInputReadReceipt {
-  readonly error: unknown;
-  readonly events: readonly PublicTypes.SytuiInputEvent[];
-  readonly outcome: "eof" | "events" | "unavailable";
-}
-
-/** Public write result; session and writer receipts remain host-owned. */
-export interface SytuiWriteReceipt {
-  readonly probeError: unknown;
-  readonly probeReadiness: "failed" | "not-requested" | "quarantined" | "ready";
-}
-
-/** A teardown issue reported by a high-level close. */
-export interface SytuiCloseIssue {
-  readonly error: unknown;
-  readonly outcome: "failed" | "uncertain";
-  readonly stage: "handle" | "probes" | "session";
-}
-
-/** One teardown step reported by a high-level close. */
-export interface SytuiCloseStep {
-  readonly outcome: "completed" | "failed" | "skipped" | "uncertain";
-  readonly stage: "handle" | "probes" | "session";
-}
-
-/** Public close report; terminal implementation details stay private. */
-export interface SytuiCloseReport {
-  readonly finishedAtMs: number | null;
-  readonly issues: readonly SytuiCloseIssue[];
-  readonly outcome: "closed" | "failed" | "uncertain";
-  readonly startedAtMs: number | null;
-  readonly steps: readonly SytuiCloseStep[];
-}
-
-/** One bounded step through the high-level input and render lifecycle. */
-export interface SytuiStepReceipt {
-  readonly events: readonly SytuiInteractionReceipt[];
-  readonly input: SytuiInputReadReceipt;
-  readonly output: SytuiWriteReceipt | null;
-  readonly outcome: "eof" | "events" | "unavailable";
-}
-
-/** Completion receipt returned by the high-level application runner. */
-export interface SytuiRunReceipt {
-  readonly close: SytuiCloseReport;
-  readonly error: unknown;
-  readonly framesWritten: number;
-  readonly inputEvents: number;
-  readonly outcome: "closed" | "eof" | "unavailable";
-  readonly steps: number;
-}
-
-/** Render lifecycle phase visible to a high-level render root. */
-export type SytuiRenderReason = "initial" | "input" | "refresh";
-
-/** Context supplied to a high-level render root. */
-export interface SytuiRenderContext {
-  readonly events: readonly SytuiInteractionReceipt[];
-  readonly interaction: SytuiInteractionSnapshot;
-  readonly previousFrame: PublicTypes.SytuiCellFrame | null;
-  readonly reason: SytuiRenderReason;
-}
-
-/** Frame output accepted from a high-level render root. */
-export interface SytuiRenderOutput {
-  readonly artifacts?: SytuiInteractionArtifacts;
-  readonly frame: PublicTypes.SytuiCellFrame;
-  readonly reuseArtifacts?: true;
-  readonly onCommit?: () => void;
-}
-
-/** Explicit high-level options for the standard SyTUI application facade. */
-export interface SytuiAppOptions<State> {
-  readonly source: PublicTypes.AppSource<State>;
-  /** Optional semantic host integration controls for private incubation use. */
-  readonly advanced?: SytuiAdvancedAppOptions;
-  /** Callback-only interaction customization; registry construction stays internal. */
-  readonly interactionOptions?: SytuiInteractionOptions;
-  /** Semantic command handlers shared by keyboard and pointer routes. */
-  readonly actions?: SytuiActionHandlers;
-  /** Missing action handlers fail by default; opt in to unmanaged commands. */
-  readonly actionPolicy?: SytuiActionPolicy;
-  /** Optional controller bridge for the focused public `<Input>`. */
-  readonly inputBinding?: SytuiInputBinding;
-  /** Multiple independently-owned public inputs keyed by numeric scene node ID. */
-  readonly inputBindings?: readonly SytuiInputBinding[];
-  readonly render?: SytuiRenderOptions;
-  /** Declarative theme and semantic glyph registry used by the canonical renderer. */
-  readonly theme?: PublicTypes.SytuiTheme;
-  /** Style capabilities and terminal preferences applied to every rendered frame. */
-  readonly styleEnvironment?: PublicTypes.StyleEnvironment;
-}
-
-/** The lifecycle surface returned by the high-level facade. */
-export interface SytuiApp<State> {
-  /** @internal Keeps the state parameter attached without exposing source state. */
-  readonly [SYTUI_APP_STATE]?: State;
-  readonly snapshot: SytuiAppSnapshot;
-  readonly interaction: SytuiInteraction;
-  readonly styleEnvironment: Readonly<PublicTypes.StyleEnvironment>;
-  /** Last source or facade lifecycle failure observed without an awaiter. */
-  readonly lastError: unknown;
-  start(): Promise<SytuiAppSnapshot>;
-  step(): Promise<SytuiStepReceipt>;
-  run(): Promise<SytuiRunReceipt>;
-  close(): Promise<SytuiCloseReport>;
-  invalidate(): Promise<SytuiWriteReceipt | null>;
-  whenIdle(): Promise<void>;
-  /** Close the terminal and restore owned input/mode/listener state. */
-  dispose(): Promise<SytuiCloseReport>;
-}
-
-export type SytuiRenderRoot = (
-  root: PublicTypes.UIElement,
-  context: SytuiRenderContext,
-) => SytuiRenderOutput;
-
-/** A render function accepted by the low-ceremony source factory. */
-export type SytuiSourceRender<State> = (
-  state: State,
-  context?: PublicTypes.RenderContext,
-) => PublicTypes.UIElement;
-
-/** The minimal source definition for an application-owned state store. */
-export interface SytuiAppSourceOptions<State> {
-  readonly initialState: State;
-  readonly render: SytuiSourceRender<State>;
-}
-
-/** A source with a small, synchronous state update surface for app code. */
-export interface SytuiAppSource<State> extends PublicTypes.AppSource<State> {
-  /** Replace the snapshot, including when the snapshot itself is callable. */
-  setState(next: State): void;
-  /** Derive a replacement snapshot from the current value. */
-  updateState(updater: (current: State) => State): void;
-}
-
-/** A static element or a viewport-aware element factory. */
-export type SytuiStaticSource =
-  | PublicTypes.UIElement
-  | ((context?: PublicTypes.RenderContext) => PublicTypes.UIElement);
-
-/**
- * Create an app source without repeating subscription and disposal plumbing.
- * State updates notify subscribers synchronously and are ignored after dispose.
- */
 export function createAppSource<State>(
   options: SytuiAppSourceOptions<State>,
 ): SytuiAppSource<State> {
@@ -581,11 +212,13 @@ function createSytuiRenderRootWithProvider(
   let revision = 0n;
   let committedRevision = 0n;
   let committedArtifacts: InputInteractionArtifactSnapshot | null = null;
+  const hoverOwners = new HoverOwnerTracker();
   return (root, context) => {
     try {
       const nextRevision = revision + 1n;
       const viewport = context.interaction.viewport ?? defaultViewport;
-      const styleState = committedStyleState(committedArtifacts, context);
+      const hoveredNodeId = projectedHoverOwner(hoverOwners.ownerId, committedArtifacts, context);
+      const styleState = committedStyleState(committedArtifacts, context, hoveredNodeId);
       // Keep theme data on the canonical JSX options; the facade owns no
       // duplicate glyph or scene-rendering pipeline.
       const renderOptions: InternalSceneRenderOptions = {
@@ -618,6 +251,7 @@ function createSytuiRenderRootWithProvider(
           if (nextRevision < committedRevision) return;
           committedRevision = nextRevision;
           committedArtifacts = artifacts;
+          hoverOwners.commit(hoveredNodeId);
         },
       });
     } catch (cause: unknown) {
@@ -634,6 +268,7 @@ function createSytuiRenderRootWithProvider(
 function committedStyleState(
   artifacts: InputInteractionArtifactSnapshot | null,
   context: SytuiRenderContext,
+  hoveredNodeId: bigint | null,
 ): ReturnType<typeof createStyleStateSnapshot> | undefined {
   if (artifacts === null) return undefined;
   const targetIds = new Set<string>(artifacts.targets.map((target) => target.nodeId.toString(10)));
@@ -646,6 +281,7 @@ function committedStyleState(
     activeNodeIds,
     disabledNodeIds: semanticState.disabledNodeIds,
     focusedNodeId: committedFocus,
+    hoveredNodeId,
     interaction: artifacts,
     selectedNodeIds: semanticState.selectedNodeIds,
   });

@@ -171,5 +171,41 @@ describe("SyTUI pointer lifecycle host bridge", () => {
     });
     expect(results[1]).toMatchObject({ ok: true, value: { command: null } });
     expect(invocations).toHaveLength(1);
+
+    const horizontal = host.dispatchBatch([
+      {
+        type: "mouse",
+        action: "wheel",
+        button: "none",
+        column: 4,
+        row: 2,
+        delta: 0,
+        deltaColumn: -1,
+        modifiers: ["shift"],
+        routeGeneration: "0",
+      },
+      {
+        type: "mouse",
+        action: "wheel",
+        button: "none",
+        column: 4,
+        row: 2,
+        delta: 0,
+        deltaColumn: -1,
+        modifiers: ["shift"],
+        routeGeneration: "0",
+      },
+    ]);
+    expect(horizontal[0]).toMatchObject({
+      ok: true,
+      value: {
+        command: {
+          commandId: "canvas.scroll",
+          pointer: { deltaColumn: -2, deltaRow: 0, modifiers: ["shift"] },
+        },
+      },
+    });
+    expect(horizontal[1]).toMatchObject({ ok: true, value: { command: null } });
+    expect(invocations).toHaveLength(2);
   });
 });

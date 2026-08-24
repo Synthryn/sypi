@@ -72,4 +72,25 @@ describe("QuestionQueue", () => {
       ]),
     );
   });
+
+  it("uses primary pointer activation for visible cancellation controls", () => {
+    const view = QuestionQueue({ id: "queue", pending: [request], columns: 80 });
+    const row = childAt(view, 0);
+    const cancel = childAt(row, 3);
+    const expire = childAt(row, 4);
+    expect(cancel.props.bindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          pointerRoutes: [{ gesture: "activate", button: "primary" }],
+        }),
+      ]),
+    );
+    expect(expire.props.bindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          pointerRoutes: [{ gesture: "activate", button: "primary" }],
+        }),
+      ]),
+    );
+  });
 });

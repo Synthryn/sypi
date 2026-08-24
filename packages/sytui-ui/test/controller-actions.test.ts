@@ -1,11 +1,19 @@
 import { describe, expect, it } from "vitest";
 
 import { View, type UIActionContext } from "@sytui/jsx";
-import type { Controller, ControllerSetMap, ControllerSnapshot } from "@sytui/controllers";
+import {
+  MAX_QUESTION_TEXT_LENGTH,
+  QuestionQueueController,
+  type Controller,
+  type ControllerSetMap,
+  type ControllerSnapshot,
+} from "@sytui/controllers";
+import type { SceneSnapshot } from "@sytui/spec";
 
 import {
   ControllerSet,
   ListController,
+  QuestionQueue,
   createActionRegistry,
   createControllerSetActionHandler,
   dispatchControllerSetAction,
@@ -27,6 +35,23 @@ function actionContext(
     ...(inputRoute === "keyboard" ? { key: "Enter" } : { gesture: "activate", button: "primary" }),
     ...overrides,
   };
+}
+
+function nodeForAction(scene: SceneSnapshot, commandId: string): SceneSnapshot["nodes"][number] {
+  const node = scene.nodes.find((candidate) =>
+    candidate.bindings.some((binding) => binding.commandId === commandId),
+  );
+  if (node === undefined) throw new Error(`missing action node ${commandId}`);
+  return node;
+}
+
+function bindingForAction(
+  node: SceneSnapshot["nodes"][number],
+  commandId: string,
+): SceneSnapshot["nodes"][number]["bindings"][number] {
+  const binding = node.bindings.find((candidate) => candidate.commandId === commandId);
+  if (binding === undefined) throw new Error(`missing action binding ${commandId}`);
+  return binding;
 }
 
 describe("@sytui/ui controller action helpers", () => {
@@ -252,6 +277,126 @@ describe("@sytui/ui controller action helpers", () => {
       value: { commandId: "files.open", inputRoute: "pointer" },
     });
     expect(controller.snapshot.activeIndex).toBe(1);
+  });
+
+  it("dispatches a question option through the registered action handler", async () => {
+    const controller = new QuestionQueueController({
+      pending: [
+        {
+          id: "plan",
+          questions: [
+            {
+              question: "Which plan?",
+              options: [{ label: "fast" }, { label: "safe" }],
+            },
+          ],
+        },
+      ],
+      instanceTokenFactory: () => "question-token",
+    });
+    const set = new ControllerSet({ questions: controller });
+    const registry = createActionRegistry();
+    const scene = projectUi(QuestionQueue({ id: "questions", controller, columns: 80 }));
+    const node = nodeForAction(scene, "question.select");
+
+    expect(
+      registry.register(
+        "question.select",
+        createControllerSetActionHandler(set, { "question.select": "questions" }),
+      ),
+    ).toMatchObject({ ok: true });
+    await expect(
+      registry.dispatch(scene, node.id, {
+        kind: "pointer",
+        gesture: "activate",
+        button: "primary",
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(controller.snapshot).toMatchObject({
+      pending: [],
+      history: [{ id: "plan", answers: [["fast"]], resolution: "replied" }],
+    });
+  });
+
+  it("passes bounded custom question text from a registry resolver", async () => {
+    const controller = new QuestionQueueController({
+      pending: [
+        {
+          id: "plan",
+          questions: [
+            {
+              question: "Which plan?",
+              options: [{ label: "fast" }, { label: "safe" }],
+              custom: true,
+            },
+          ],
+        },
+      ],
+      instanceTokenFactory: () => "question-token",
+    });
+    const set = new ControllerSet({ questions: controller });
+    const registry = createActionRegistry();
+    const scene = projectUi(QuestionQueue({ id: "questions", controller, columns: 80 }));
+    const node = nodeForAction(scene, "question.custom");
+    expect(
+      registry.register(
+        "question.custom",
+        createControllerSetActionHandler(set, { "question.custom": "questions" }, () => ({
+          text: "custom plan",
+        })),
+      ),
+    ).toMatchObject({ ok: true });
+    await expect(
+      registry.dispatch(scene, node.id, {
+        kind: "pointer",
+        gesture: "activate",
+        button: "primary",
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(controller.snapshot.history[0]?.answers).toEqual([["custom plan"]]);
+  });
+
+  it("maps oversized question payloads to a typed controller failure", () => {
+    const controller = new QuestionQueueController({
+      pending: [
+        {
+          id: "plan",
+          questions: [
+            {
+              question: "Which plan?",
+              options: [{ label: "fast" }, { label: "safe" }],
+              custom: true,
+            },
+          ],
+        },
+      ],
+      instanceTokenFactory: () => "question-token",
+    });
+    const set = new ControllerSet({ questions: controller });
+    const scene = projectUi(QuestionQueue({ id: "questions", controller, columns: 80 }));
+    const node = nodeForAction(scene, "question.custom");
+    const binding = bindingForAction(node, "question.custom");
+
+    const result = dispatchControllerSetAction(
+      set,
+      { "question.custom": "questions" },
+      {
+        nodeId: node.id,
+        actionId: binding.actionId,
+        commandId: "question.custom",
+        inputRoute: "programmatic",
+      },
+      { text: "x".repeat(MAX_QUESTION_TEXT_LENGTH + 1) },
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        code: "controller-invalid-input",
+        operation: "controller-action.question",
+        redacted: true,
+      },
+    });
+    expect(controller.snapshot.pending).toHaveLength(1);
   });
 
   it("rejects a valid mapped command after the set is disposed", () => {

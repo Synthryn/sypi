@@ -1,8 +1,16 @@
-import type { AgentStreamController, AgentStreamEntry } from "@sytui/controllers";
-import type { UICommonProps, UIElement } from "@sytui/jsx";
+import {
+  MAX_TRANSCRIPT_MATERIALIZED,
+  type AgentStreamController,
+  type AgentStreamEntry,
+} from "@sytui/controllers";
+import type { UICommonProps, UIElement, UISemantics } from "@sytui/jsx";
 
 import type { CatalogueComponent } from "./component-types.ts";
-import { Transcript } from "./transcript.ts";
+import {
+  DEFAULT_TRANSCRIPT_MATERIALIZED,
+  Transcript,
+  type TranscriptStatus,
+} from "./transcript.ts";
 
 export interface AgentStreamProps extends UICommonProps {
   readonly controller?: AgentStreamController;
@@ -11,6 +19,11 @@ export interface AgentStreamProps extends UICommonProps {
   readonly maxMaterialized?: number;
   readonly followTail?: boolean;
   readonly offset?: number;
+  readonly status?: TranscriptStatus;
+  readonly message?: string;
+  readonly emptyLabel?: string;
+  readonly loadingLabel?: string;
+  readonly errorLabel?: string;
 }
 
 /** Maps agent/tool lifecycle rows onto the bounded Markdown/Diff transcript. */
@@ -24,18 +37,85 @@ export const AgentStream: CatalogueComponent<AgentStreamProps> = (
     maxMaterialized,
     followTail,
     offset,
+    status,
+    message,
+    emptyLabel,
+    loadingLabel,
+    errorLabel,
     ...rest
   } = props;
-  const entries = controller?.snapshot.entries ?? suppliedEntries ?? [];
+  const snapshot = controller?.snapshot;
+  const sourceEntries = snapshot?.entries ?? suppliedEntries ?? [];
+  const resolvedFollowTail = followTail ?? true;
+  const resolvedOffset = offset ?? 0;
+  const resolvedLimit = boundedMaterialized(maxMaterialized);
+  const window =
+    status === "loading" || status === "error"
+      ? []
+      : materialize(sourceEntries, resolvedLimit, resolvedOffset, resolvedFollowTail);
+  const semantics = streamSemantics(
+    rest.semantics,
+    sourceEntries.length,
+    window.length,
+    resolvedFollowTail,
+    snapshot?.trimmed ?? 0,
+    status,
+  );
   return Transcript({
     ...rest,
-    entries: entries.map(toTranscriptEntry),
+    entries: window.map(toTranscriptEntry),
     label,
-    ...(maxMaterialized === undefined ? {} : { maxMaterialized }),
+    maxMaterialized: resolvedLimit,
     ...(followTail === undefined ? {} : { followTail }),
     ...(offset === undefined ? {} : { offset }),
+    ...(status === undefined ? {} : { status }),
+    ...(message === undefined ? {} : { message }),
+    ...(emptyLabel === undefined ? {} : { emptyLabel }),
+    ...(loadingLabel === undefined ? {} : { loadingLabel }),
+    ...(errorLabel === undefined ? {} : { errorLabel }),
+    ...(semantics === undefined ? {} : { semantics }),
   });
 };
+
+function materialize(
+  entries: readonly AgentStreamEntry[],
+  limit: number,
+  offset: number,
+  followTail: boolean,
+): readonly AgentStreamEntry[] {
+  const total = entries.length;
+  const start = followTail
+    ? Math.max(0, total - limit)
+    : Math.min(Math.max(0, Math.trunc(offset)), Math.max(0, total - limit));
+  return entries.slice(start, start + limit);
+}
+
+function boundedMaterialized(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value)) return DEFAULT_TRANSCRIPT_MATERIALIZED;
+  return Math.max(1, Math.min(MAX_TRANSCRIPT_MATERIALIZED, Math.floor(value)));
+}
+
+function streamSemantics(
+  source: UICommonProps["semantics"],
+  logicalCount: number,
+  materializedCount: number,
+  followTail: boolean,
+  trimmed: number,
+  status: TranscriptStatus | undefined,
+): UISemantics | undefined {
+  if (logicalCount <= materializedCount && trimmed === 0) return source;
+  if (status === "loading" || status === "error") return source;
+  const position = followTail ? "following tail" : "scroll position retained";
+  const description = `${position}; older entries omitted`;
+  return {
+    ...source,
+    role: source?.role ?? "log",
+    ...(source?.value === undefined
+      ? { value: `${String(logicalCount)} ${logicalCount === 1 ? "entry" : "entries"}` }
+      : {}),
+    ...(source?.description === undefined ? { description } : {}),
+  };
+}
 
 function toTranscriptEntry(entry: AgentStreamEntry) {
   const status = statusLabel(entry.status);

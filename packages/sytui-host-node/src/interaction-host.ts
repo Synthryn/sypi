@@ -435,7 +435,7 @@ export class InputInteractionHost {
       results.push(
         ...dispatchWheelBurst(
           burst,
-          (event, delta) => this.dispatchMouse(event, delta),
+          (event, delta, deltaColumn) => this.dispatchMouse(event, delta, deltaColumn),
           (event, value) => this.repeatWheelReceipt(event, value),
         ),
       );
@@ -461,7 +461,7 @@ export class InputInteractionHost {
       results.push(
         ...(await dispatchWheelBurstAsync(
           burst,
-          (event, delta) => this.dispatchMouseAsync(event, delta),
+          (event, delta, deltaColumn) => this.dispatchMouseAsync(event, delta, deltaColumn),
           (event, value) => this.repeatWheelReceiptAsync(event, value),
         )),
       );
@@ -668,15 +668,22 @@ export class InputInteractionHost {
   private dispatchMouse(
     event: InputMouseEvent,
     wheelDelta: number = event.delta,
+    wheelDeltaColumn: number = event.deltaColumn ?? 0,
   ): InteractionResult<InputInteractionReceipt> {
-    return dispatchMouseEvent(this.mouseDispatchOptions(), event, wheelDelta);
+    return dispatchMouseEvent(this.mouseDispatchOptions(), event, wheelDelta, wheelDeltaColumn);
   }
 
   private async dispatchMouseAsync(
     event: InputMouseEvent,
     wheelDelta: number = event.delta,
+    wheelDeltaColumn: number = event.deltaColumn ?? 0,
   ): Promise<InteractionResult<InputInteractionReceipt>> {
-    return dispatchMouseEventAsync(this.mouseDispatchOptions(), event, wheelDelta);
+    return dispatchMouseEventAsync(
+      this.mouseDispatchOptions(),
+      event,
+      wheelDelta,
+      wheelDeltaColumn,
+    );
   }
 
   private repeatWheelReceipt(

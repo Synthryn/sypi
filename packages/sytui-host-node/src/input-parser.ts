@@ -529,11 +529,16 @@ export class InputParser extends InputParserBase {
     const buttonCode = mouse.code & 3;
     let action: InputMouseAction;
     let button: InputMouseButton;
+    let deltaColumn: -1 | 0 | 1 | undefined;
     let delta: -1 | 0 | 1 = 0;
     if (wheelCode !== 0) {
       action = "wheel";
       button = "none";
-      delta = (mouse.code & 1) === 0 ? 1 : -1;
+      if (buttonCode === 2 || buttonCode === 3) {
+        deltaColumn = buttonCode === 2 ? -1 : 1;
+      } else {
+        delta = buttonCode === 0 ? 1 : -1;
+      }
     } else if (release) {
       action = "release";
       button = mouseButton(buttonCode);
@@ -550,6 +555,7 @@ export class InputParser extends InputParserBase {
       button,
       column: mouse.column - 1,
       row: mouse.row - 1,
+      ...(deltaColumn === undefined ? {} : { deltaColumn }),
       delta,
       modifiers,
       routeGeneration: this.routeGeneration,

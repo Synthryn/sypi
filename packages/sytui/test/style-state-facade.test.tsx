@@ -32,6 +32,10 @@ const theme: StyleTheme = {
         { when: { state: { disabled: true } }, style: { paint: { foreground: "magenta" } } },
       ],
     },
+    "hover-child": {
+      base: { paint: { foreground: "white" } },
+      variants: [{ when: { state: { hover: true } }, style: { paint: { foreground: "red" } } }],
+    },
   },
 };
 
@@ -111,6 +115,15 @@ const utilityElementWithoutSelection = (
     />
     <text id={13n} text="disabled" className={cx("fg-text", "disabled:fg-muted")} />
   </view>
+);
+
+const hoverElement = (
+  <text
+    id={21n}
+    text="hovered"
+    semantics={{ role: "button" }}
+    style={{ recipe: "hover-child", interaction: { focusable: true } }}
+  />
 );
 
 describe("public style-state projection", () => {
@@ -269,5 +282,84 @@ describe("public style-state projection", () => {
     });
 
     expect(active.frame.styles).toContainEqual(expect.objectContaining({ foreground: "yellow" }));
+  });
+
+  it("projects and retains the committed pointer hover owner", () => {
+    const renderRoot = createSytuiRenderRoot({ theme });
+    const initial = renderRoot(hoverElement, baseContext);
+    initial.onCommit?.();
+
+    const hover = renderRoot(hoverElement, {
+      ...baseContext,
+      events: [
+        {
+          command: null,
+          event: {
+            action: "move",
+            button: "none",
+            column: 0,
+            delta: 0,
+            modifiers: [],
+            row: 0,
+            routeGeneration: "1",
+            type: "mouse",
+          },
+          handled: true,
+          keyboard: null,
+          pointer: {
+            activated: false,
+            cancelled: false,
+            captured: false,
+            event: null,
+            ownerId: 21n,
+            targetId: 21n,
+          },
+          route: "pointer",
+          targetId: 21n,
+          terminalFocused: true,
+          viewport: { columns: 32, rows: 4 },
+        },
+      ],
+    });
+
+    expect(hover.frame.styles).toContainEqual(expect.objectContaining({ foreground: "red" }));
+    hover.onCommit?.();
+
+    const retained = renderRoot(hoverElement, baseContext);
+    expect(retained.frame.styles).toContainEqual(expect.objectContaining({ foreground: "red" }));
+
+    const leave = renderRoot(hoverElement, {
+      ...baseContext,
+      events: [
+        {
+          command: null,
+          event: {
+            action: "move",
+            button: "none",
+            column: 20,
+            delta: 0,
+            modifiers: [],
+            row: 0,
+            routeGeneration: "1",
+            type: "mouse",
+          },
+          handled: true,
+          keyboard: null,
+          pointer: {
+            activated: false,
+            cancelled: false,
+            captured: false,
+            event: null,
+            ownerId: null,
+            targetId: null,
+          },
+          route: "pointer",
+          targetId: null,
+          terminalFocused: true,
+          viewport: { columns: 32, rows: 4 },
+        },
+      ],
+    });
+    expect(leave.frame.styles).not.toContainEqual(expect.objectContaining({ foreground: "red" }));
   });
 });

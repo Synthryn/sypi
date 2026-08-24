@@ -1136,7 +1136,7 @@ describe("SyTUI input interaction host", () => {
     });
     expect(host.dispatch(firstEvent(parse(`${escape}[<32;6;3M`)))).toMatchObject({
       ok: true,
-      value: { handled: false },
+      value: { handled: true, pointer: { ownerId: 2n, targetId: 2n }, targetId: 2n },
     });
     expect(
       host.dispatch({
@@ -1248,7 +1248,13 @@ describe("SyTUI input interaction host", () => {
     const move = firstEvent(parse(`${escape}[<32;6;3M`));
     expect(host.dispatch(move)).toMatchObject({
       ok: true,
-      value: { route: "pointer", handled: false, targetId: null, command: null, pointer: null },
+      value: {
+        route: "pointer",
+        handled: true,
+        targetId: 2n,
+        command: null,
+        pointer: { ownerId: 2n, targetId: 2n },
+      },
     });
     expect(invocations).toEqual([]);
     expect(seen).toEqual([]);
@@ -1278,7 +1284,12 @@ describe("SyTUI input interaction host", () => {
     });
     expect(host.dispatch(firstEvent(parse(`${escape}[<32;6;3M`)))).toMatchObject({
       ok: true,
-      value: { handled: false, targetId: null, command: null, pointer: null },
+      value: {
+        handled: false,
+        targetId: 2n,
+        command: null,
+        pointer: { ownerId: 2n, targetId: 2n },
+      },
     });
     expect(invocations.map((invocation) => invocation.commandId)).toEqual([
       "canvas.drag",
@@ -1292,7 +1303,12 @@ describe("SyTUI input interaction host", () => {
     });
     expect(host.dispatch(firstEvent(parse(`${escape}[<32;6;3M`)))).toMatchObject({
       ok: true,
-      value: { handled: false, targetId: null, command: null, pointer: null },
+      value: {
+        handled: true,
+        targetId: 2n,
+        command: null,
+        pointer: { ownerId: 2n, targetId: 2n },
+      },
     });
     expect(invocations.map((invocation) => invocation.commandId)).toEqual([
       "canvas.drag",
@@ -1336,7 +1352,12 @@ describe("SyTUI input interaction host", () => {
       }),
     ).toMatchObject({
       ok: true,
-      value: { handled: false, targetId: null, command: null, pointer: null },
+      value: {
+        handled: true,
+        targetId: 2n,
+        command: null,
+        pointer: { ownerId: 2n, targetId: 2n },
+      },
     });
     expect(invocations.map((invocation) => invocation.pointer?.phase)).toEqual(["press", "cancel"]);
   });

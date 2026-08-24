@@ -385,10 +385,10 @@ export class QuestionQueueController extends ControllerBase<QuestionQueueSnapsho
   private nextInstanceToken(used: ReadonlySet<string>): string {
     for (let attempt = 0; attempt < 32; attempt += 1) {
       const generated = safeTokenFactory(this.#instanceTokenFactory);
-      const fallback = `question-${this.#nextInstance.toString(36)}-${String(attempt)}`;
-      const token = isBoundedToken(generated) ? generated : fallback;
+      const sequence = this.#nextInstance;
+      this.#nextInstance += 1n;
+      const token = namespacedToken(generated, sequence);
       if (!used.has(token)) {
-        this.#nextInstance += 1n;
         return token;
       }
     }
@@ -641,14 +641,24 @@ function withInstanceToken(
 function createUniqueToken(factory: () => string, used: ReadonlySet<string>): string {
   for (let attempt = 0; attempt < 32; attempt += 1) {
     const generated = safeTokenFactory(factory);
+    if (isBoundedToken(generated) && !used.has(generated)) return generated;
     const fallback = `question-initial-${String(attempt)}`;
-    const token = isBoundedToken(generated) ? generated : fallback;
-    if (!used.has(token)) return token;
+    if (!used.has(fallback)) return fallback;
   }
   throw new ControllerInputError("question instance token source did not provide a unique token");
 }
 
-function safeTokenFactory(factory: () => string): string | undefined {
+function namespacedToken(generated: unknown, sequence: bigint): string {
+  const marker = `question-${sequence.toString(36)}`;
+  if (marker.length >= MAX_QUESTION_TOKEN_LENGTH) {
+    throw new ControllerInputError("question instance token sequence exceeded its bound");
+  }
+  const source = isBoundedToken(generated) ? generated : "generated";
+  const sourceLength = Math.max(1, MAX_QUESTION_TOKEN_LENGTH - marker.length - 1);
+  return `${source.slice(0, sourceLength)}-${marker}`;
+}
+
+function safeTokenFactory(factory: () => string): unknown {
   try {
     return factory();
   } catch {
@@ -674,8 +684,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function isBoundedToken(value: string | undefined): value is string {
-  return value !== undefined && value.length > 0 && value.length <= MAX_QUESTION_TOKEN_LENGTH;
+function isBoundedToken(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= MAX_QUESTION_TOKEN_LENGTH &&
+    !/\p{C}/u.test(value)
+  );
 }
 
 function isResolution(value: string): value is QuestionResolution {

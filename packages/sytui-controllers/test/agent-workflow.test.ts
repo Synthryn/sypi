@@ -131,7 +131,42 @@ describe("agent workflow controllers", () => {
       instanceTokenFactory: () => String(generatedTokens.shift()),
     });
     expect(controller.enqueue({ ...approval, id: "same" })).toMatchObject({ ok: true });
-    expect(controller.snapshot.pending[0]?.instanceToken).toBe("fresh");
+    const token = controller.snapshot.pending[0]?.instanceToken;
+    expect(token).not.toBe("approval-0-x");
+    expect(token).not.toBe("x");
+  });
+
+  it("keeps generated approval tokens unique after history eviction", () => {
+    const controller = new ApprovalQueueController({
+      maxHistory: 1,
+      instanceTokenFactory: () => "repeated",
+    });
+    expect(controller.enqueue(approval)).toMatchObject({ ok: true });
+    const firstToken = controller.snapshot.pending[0]?.instanceToken;
+    expect(controller.approve(approval.id, firstToken)).toMatchObject({ ok: true });
+    expect(controller.enqueue(approval)).toMatchObject({ ok: true });
+    const secondToken = controller.snapshot.pending[0]?.instanceToken;
+    expect(secondToken).not.toBe(firstToken);
+    expect(controller.reject(approval.id, secondToken)).toMatchObject({ ok: true });
+    expect(controller.snapshot.history).toHaveLength(1);
+    expect(controller.enqueue(approval)).toMatchObject({ ok: true });
+    const replacementToken = controller.snapshot.pending[0]?.instanceToken;
+    expect(replacementToken).not.toBe(firstToken);
+    expect(controller.approve(approval.id, firstToken)).toMatchObject({
+      ok: false,
+      error: { code: "controller-invalid-input" },
+    });
+    expect(controller.approve(approval.id, replacementToken)).toMatchObject({ ok: true });
+  });
+
+  it("rejects malformed persisted approval tokens", () => {
+    const malformed = {
+      ...approval,
+      instanceToken: "\u0000replayed",
+      decision: "approved" as const,
+      revision: 1n,
+    };
+    expect(() => new ApprovalQueueController({ history: [malformed] })).toThrow(/invalid record/);
   });
 
   it("rejects malformed optional request fields at the controller boundary", () => {

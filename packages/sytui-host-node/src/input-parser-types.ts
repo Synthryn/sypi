@@ -134,6 +134,8 @@ export interface InputMouseEvent extends InputEventBase {
   readonly button: InputMouseButton;
   readonly column: number;
   readonly row: number;
+  /** Horizontal wheel delta; omitted for legacy vertical and non-wheel reports. */
+  readonly deltaColumn?: -1 | 0 | 1;
   readonly delta: -1 | 0 | 1;
   readonly modifiers: readonly InputModifier[];
 }

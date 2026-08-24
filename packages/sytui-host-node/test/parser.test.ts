@@ -296,6 +296,23 @@ describe("SyTUI bounded input parser", () => {
     expect(events[5]).toMatchObject({ type: "mouse", action: "release", button: "primary" });
   });
 
+  it("normalizes SGR horizontal wheel reports without changing vertical deltas", () => {
+    const parser = new InputParser();
+    const events = parser.feed(
+      `${escape}[<64;8;3M${escape}[<65;8;3M${escape}[<66;8;3M${escape}[<67;8;3M`,
+      { atMs: 1 },
+    );
+
+    expect(events).toMatchObject([
+      { type: "mouse", action: "wheel", delta: 1, button: "none" },
+      { type: "mouse", action: "wheel", delta: -1, button: "none" },
+      { type: "mouse", action: "wheel", delta: 0, deltaColumn: -1, button: "none" },
+      { type: "mouse", action: "wheel", delta: 0, deltaColumn: 1, button: "none" },
+    ]);
+    expect(events[0]).not.toHaveProperty("deltaColumn");
+    expect(events[1]).not.toHaveProperty("deltaColumn");
+  });
+
   it("keeps bracketed paste opaque and handles a split terminator", () => {
     const parser = new InputParser();
 

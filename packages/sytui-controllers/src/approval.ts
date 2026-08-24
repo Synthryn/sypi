@@ -108,9 +108,20 @@ export class ApprovalQueueController extends ControllerBase<ApprovalQueueSnapsho
         `approval queue admits at most ${String(maxPending)} pending requests`,
       );
     }
-    const pending = normalizedPending.map((request) =>
-      withInstanceToken(request, request.instanceToken ?? tokenFactory()),
-    );
+    const history = normalizeHistory(options.history ?? []).slice(-maxHistory);
+    const allTokens = new Set<string>(history.map((record) => record.instanceToken));
+    if (allTokens.size !== history.length) {
+      throw new ControllerInputError("approval instance tokens must be unique");
+    }
+    const pending = normalizedPending.map((request) => {
+      const instanceToken =
+        request.instanceToken ?? createInitialToken(tokenFactory, allTokens, "approval");
+      if (allTokens.has(instanceToken)) {
+        throw new ControllerInputError("approval instance tokens must be unique");
+      }
+      allTokens.add(instanceToken);
+      return withInstanceToken(request, instanceToken);
+    });
     const pendingIds = new Set<string>();
     const pendingTokens = new Set<string>();
     for (const request of pending) {
@@ -119,20 +130,6 @@ export class ApprovalQueueController extends ControllerBase<ApprovalQueueSnapsho
         throw new ControllerInputError("approval instance tokens must be unique");
       pendingIds.add(request.id);
       pendingTokens.add(request.instanceToken);
-    }
-    const history = normalizeHistory(options.history ?? []).slice(-maxHistory);
-    const allTokens = new Set<string>();
-    for (const record of history) {
-      if (allTokens.has(record.instanceToken)) {
-        throw new ControllerInputError("approval instance tokens must be unique");
-      }
-      allTokens.add(record.instanceToken);
-    }
-    for (const request of pending) {
-      if (allTokens.has(request.instanceToken)) {
-        throw new ControllerInputError("approval instance tokens must be unique");
-      }
-      allTokens.add(request.instanceToken);
     }
     super(
       Object.freeze({
@@ -285,15 +282,50 @@ export class ApprovalQueueController extends ControllerBase<ApprovalQueueSnapsho
       ...this.snapshot.history.map((record) => record.instanceToken),
     ]);
     for (let attempt = 0; attempt < 32; attempt += 1) {
-      const generated = this.#instanceTokenFactory();
-      const fallback = `approval-${this.#nextInstance.toString(36)}-${String(attempt)}`;
-      const token = isBoundedToken(generated) ? generated : fallback;
+      const sequence = this.#nextInstance;
+      this.#nextInstance += 1n;
+      const token = namespacedToken(
+        "approval",
+        safeTokenFactory(this.#instanceTokenFactory),
+        sequence,
+      );
       if (!used.has(token)) {
-        this.#nextInstance += 1n;
         return token;
       }
     }
     throw new ControllerInputError("approval instance token source did not provide a unique token");
+  }
+}
+
+function createInitialToken(
+  factory: () => string,
+  used: ReadonlySet<string>,
+  prefix: string,
+): string {
+  for (let attempt = 0; attempt < 32; attempt += 1) {
+    const generated = safeTokenFactory(factory);
+    if (isBoundedToken(generated) && !used.has(generated)) return generated;
+    const fallback = `${prefix}-initial-${String(attempt)}`;
+    if (!used.has(fallback)) return fallback;
+  }
+  throw new ControllerInputError("approval instance token source did not provide a unique token");
+}
+
+function namespacedToken(prefix: string, generated: unknown, sequence: bigint): string {
+  const marker = `${prefix}-${sequence.toString(36)}`;
+  if (marker.length >= MAX_APPROVAL_ID_LENGTH) {
+    throw new ControllerInputError("approval instance token sequence exceeded its bound");
+  }
+  const source = isBoundedToken(generated) ? generated : "generated";
+  const sourceLength = Math.max(1, MAX_APPROVAL_ID_LENGTH - marker.length - 1);
+  return `${source.slice(0, sourceLength)}-${marker}`;
+}
+
+function safeTokenFactory(factory: () => string): unknown {
+  try {
+    return factory();
+  } catch {
+    return undefined;
   }
 }
 
@@ -402,8 +434,13 @@ function isDecision(value: string): value is ApprovalDecision {
   return value === "approved" || value === "rejected" || value === "deferred";
 }
 
-function isBoundedToken(value: string | undefined): value is string {
-  return value !== undefined && value.length > 0 && value.length <= MAX_APPROVAL_ID_LENGTH;
+function isBoundedToken(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= MAX_APPROVAL_ID_LENGTH &&
+    !/\p{C}/u.test(value)
+  );
 }
 
 function defaultInstanceToken(): string {

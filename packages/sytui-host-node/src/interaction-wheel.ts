@@ -11,6 +11,7 @@ export interface WheelAuthorization {
 export interface WheelBurst {
   readonly events: readonly InputMouseEvent[];
   readonly delta: number;
+  readonly deltaColumn: number;
 }
 
 export function authorizedWheel(
@@ -43,12 +44,18 @@ export function createWheelBurst(
   authorize: (event: InputMouseEvent) => WheelAuthorization | null,
 ): WheelBurst | null {
   const first = events[start];
-  if (first?.type !== "mouse" || first.action !== "wheel" || first.delta === 0) return null;
+  if (
+    first?.type !== "mouse" ||
+    first.action !== "wheel" ||
+    (first.delta === 0 && (first.deltaColumn ?? 0) === 0)
+  )
+    return null;
   const authorization = authorize(first);
   if (authorization === null) return null;
 
   const burst: InputMouseEvent[] = [first];
   let delta = first.delta;
+  let deltaColumn = first.deltaColumn ?? 0;
   for (
     let index = start + 1;
     index < events.length && burst.length < MAX_COALESCED_WHEEL_EVENTS;
@@ -58,8 +65,9 @@ export function createWheelBurst(
     if (
       event?.type !== "mouse" ||
       event.action !== "wheel" ||
-      event.delta === 0 ||
-      Math.sign(event.delta) !== Math.sign(first.delta) ||
+      (event.delta === 0 && (event.deltaColumn ?? 0) === 0) ||
+      !sameWheelAxis(first, event) ||
+      Math.sign(wheelAxisDelta(first)) !== Math.sign(wheelAxisDelta(event)) ||
       !sameWheelPosition(first, event)
     ) {
       break;
@@ -74,8 +82,11 @@ export function createWheelBurst(
     }
     burst.push(event);
     delta += event.delta;
+    deltaColumn += event.deltaColumn ?? 0;
   }
-  return burst.length > 1 ? Object.freeze({ events: Object.freeze(burst), delta }) : null;
+  return burst.length > 1
+    ? Object.freeze({ events: Object.freeze(burst), delta, deltaColumn })
+    : null;
 }
 
 export function expandWheelResult<Receipt>(
@@ -91,18 +102,26 @@ export function expandWheelResult<Receipt>(
 
 export function dispatchWheelBurst<Receipt>(
   burst: WheelBurst,
-  dispatch: (event: InputMouseEvent, delta: number) => InteractionResult<Receipt>,
+  dispatch: (
+    event: InputMouseEvent,
+    delta: number,
+    deltaColumn: number,
+  ) => InteractionResult<Receipt>,
   repeat: (event: InputMouseEvent, result: Receipt) => InteractionResult<Receipt>,
 ): readonly InteractionResult<Receipt>[] {
   const first = burst.events[0];
   return first === undefined
     ? Object.freeze([])
-    : expandWheelResult(burst, dispatch(first, burst.delta), repeat);
+    : expandWheelResult(burst, dispatch(first, burst.delta, burst.deltaColumn), repeat);
 }
 
 export async function dispatchWheelBurstAsync<Receipt>(
   burst: WheelBurst,
-  dispatch: (event: InputMouseEvent, delta: number) => Promise<InteractionResult<Receipt>>,
+  dispatch: (
+    event: InputMouseEvent,
+    delta: number,
+    deltaColumn: number,
+  ) => Promise<InteractionResult<Receipt>>,
   repeat: (
     event: InputMouseEvent,
     result: Receipt,
@@ -111,7 +130,7 @@ export async function dispatchWheelBurstAsync<Receipt>(
   const first = burst.events[0];
   return first === undefined
     ? Object.freeze([])
-    : expandWheelResultAsync(burst, await dispatch(first, burst.delta), repeat);
+    : expandWheelResultAsync(burst, await dispatch(first, burst.delta, burst.deltaColumn), repeat);
 }
 
 async function expandWheelResultAsync<Receipt>(
@@ -137,4 +156,12 @@ function sameWheelPosition(left: InputMouseEvent, right: InputMouseEvent): boole
     left.modifiers.length === right.modifiers.length &&
     left.modifiers.every((modifier, index) => modifier === right.modifiers[index])
   );
+}
+
+function sameWheelAxis(left: InputMouseEvent, right: InputMouseEvent): boolean {
+  return ((left.deltaColumn ?? 0) !== 0) === ((right.deltaColumn ?? 0) !== 0);
+}
+
+function wheelAxisDelta(event: InputMouseEvent): number {
+  return (event.deltaColumn ?? 0) || event.delta;
 }

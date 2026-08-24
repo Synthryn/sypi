@@ -28,6 +28,7 @@ import {
   countNewlines,
   compactPieces,
   expectationFromOptions,
+  readDocumentGraphemeWindow,
   normalizeExpectation,
   normalizeEdits,
   mapLineRangeToSource,
@@ -40,6 +41,12 @@ import {
   type NormalizedDocumentEdit,
   type DocumentPiece,
 } from "./document-editor-helpers.ts";
+import {
+  applyDocumentLineMapEdit,
+  createDocumentLineMap,
+  readDocumentLineMapWindow,
+  type DocumentLineMapSegment,
+} from "./document-editor-lines.ts";
 
 export const MAX_DOCUMENT_EDITS = 4_096;
 export const MAX_DOCUMENT_INSERT_LENGTH = MAX_DOCUMENT_WINDOW_LENGTH;
@@ -107,6 +114,7 @@ export class DocumentEditorController {
   #generation: bigint;
   #revision: bigint;
   #lineCount: number | undefined;
+  #lineMap: readonly DocumentLineMapSegment[] | null;
   #lineHistory: Array<readonly LineEdit[] | null> = [];
   #lineHistoryIncomplete = false;
   #insertedBytes = 0;
@@ -165,6 +173,7 @@ export class DocumentEditorController {
     this.#revision = revision;
     this.#length = this.#source.length;
     this.#lineCount = this.#source.lineCount;
+    this.#lineMap = createDocumentLineMap(this.#lineCount);
     this.#pieces = Object.freeze(
       this.#length === 0 ? [] : [{ kind: "base" as const, start: 0, end: this.#length }],
     );
@@ -358,6 +367,13 @@ export class DocumentEditorController {
     this.#pieces = transaction.value.pieces;
     this.#length = transaction.value.length;
     this.#lineCount = transaction.value.lineCount;
+    if (this.#lineMap !== null && transaction.value.lineEdits !== null) {
+      let lineMap = this.#lineMap;
+      for (const lineEdit of transaction.value.lineEdits) {
+        lineMap = applyDocumentLineMapEdit(lineMap, lineEdit);
+      }
+      this.#lineMap = lineMap;
+    }
     this.#insertedBytes = transaction.value.insertedBytes;
     this.#lineHistory.push(transaction.value.lineEdits);
     if (transaction.value.lineEdits === null) this.#lineHistoryIncomplete = true;
@@ -491,8 +507,14 @@ export class DocumentEditorController {
     );
     if (!normalized.ok) return normalized;
     const sorted = normalized.value.toSorted((left, right) => left.range.start - right.range.start);
-    const boundaries = validateEditBoundaries(sorted, this.#length, (range) =>
-      this.readCurrentRange(range),
+    const boundaries = validateEditBoundaries(
+      sorted,
+      this.#length,
+      (range) => this.readCurrentRange(range),
+      (offset) =>
+        readDocumentGraphemeWindow(offset, this.#length, this.#maxWindowLength, (range) =>
+          this.readCurrentRange(range),
+        ),
     );
     if (!boundaries.ok) return boundaries;
     if (sorted.length < 2) return success(sorted);
@@ -672,6 +694,15 @@ export class DocumentEditorController {
   }
 
   private readEditedLineWindow(range: DocumentLineRange): DocumentResult<DocumentLineWindow> {
+    const mappedByCheckpoint = readDocumentLineMapWindow(
+      this.#lineMap,
+      range,
+      this.#source,
+      this.#generation,
+      this.#revision,
+      this.#lineCount,
+    );
+    if (mappedByCheckpoint !== undefined) return mappedByCheckpoint;
     const mapped = this.#lineHistoryIncomplete
       ? undefined
       : mapLineRangeToSource(range, this.#lineHistory);

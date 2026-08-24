@@ -1,7 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { AgentStreamController, ApprovalQueueController } from "@sytui/controllers";
+import {
+  AgentStreamController,
+  ApprovalQueueController,
+  type AgentStreamEntry,
+} from "@sytui/controllers";
+import type { UIElement } from "@sytui/jsx";
 
 import { AgentStream, ApprovalQueue } from "../src/index.ts";
+
+function textOf(element: UIElement): string {
+  const own = element.props.text;
+  const text = typeof own === "string" ? own : "";
+  return text + element.children.map(textOf).join("");
+}
 
 describe("agent workflow catalogue", () => {
   it("renders bounded approval actions with stable per-request rows", () => {
@@ -55,5 +66,56 @@ describe("agent workflow catalogue", () => {
     expect(view.props.semantics).toMatchObject({ role: "log", name: "agent stream" });
     expect(view.children).toHaveLength(1);
     expect(JSON.stringify(view)).toContain("running");
+  });
+
+  it("maps only the requested tail window from a large direct stream", () => {
+    let contentReads = 0;
+    const entries: AgentStreamEntry[] = Array.from({ length: 65_536 }, (_, index) => ({
+      id: `entry-${String(index)}`,
+      kind: "assistant",
+      status: "completed",
+      get content() {
+        contentReads += 1;
+        return `entry ${String(index)}`;
+      },
+    }));
+
+    const view = AgentStream({ entries, maxMaterialized: 8 });
+
+    expect(view.children).toHaveLength(8);
+    expect(contentReads).toBeLessThanOrEqual(16);
+    expect(textOf(view)).toContain("entry 65535");
+    expect(textOf(view)).not.toContain("entry 0");
+    expect(view.props.semantics).toMatchObject({
+      value: "65536 entries",
+      description: "following tail; older entries omitted",
+    });
+  });
+
+  it("retains offset selection while keeping loading and error states bounded", () => {
+    const entries: readonly AgentStreamEntry[] = Array.from({ length: 10 }, (_, index) => ({
+      id: `entry-${String(index)}`,
+      kind: "tool",
+      status: "completed",
+      content: `entry ${String(index)}`,
+    }));
+    const selected = AgentStream({
+      entries,
+      maxMaterialized: 3,
+      followTail: false,
+      offset: 2,
+    });
+    expect(textOf(selected)).toContain("entry 2");
+    expect(textOf(selected)).not.toContain("entry 9");
+
+    const loading = AgentStream({
+      entries,
+      status: "loading",
+      loadingLabel: "waiting for agent",
+    });
+    expect(textOf(loading)).toContain("waiting for agent");
+
+    const error = AgentStream({ entries, status: "error", message: "stream disconnected" });
+    expect(textOf(error)).toContain("stream disconnected");
   });
 });

@@ -1,6 +1,7 @@
 import {
   MAX_DOCUMENT_LENGTH,
   documentError,
+  describeDocumentCause,
   failure,
   success,
   type DocumentLine,
@@ -11,6 +12,7 @@ import {
   type DocumentVersion,
 } from "./document-source.ts";
 import type { DocumentEdit, DocumentEditBatch } from "./document-editor.ts";
+import { graphemeBoundaries } from "./text-input-graphemes.ts";
 
 const TEXT_ENCODER = new TextEncoder();
 
@@ -28,10 +30,44 @@ export interface DocumentLineEdit {
   readonly afterStartLine: number;
   readonly afterEndLine: number;
   readonly delta: number;
+  readonly deletedLines: number;
+  readonly insertedLines: number;
+}
+
+export interface DocumentGraphemeWindow {
+  readonly start: number;
+  readonly end: number;
+  readonly boundaries: readonly number[];
 }
 
 export interface NormalizedDocumentEdit extends DocumentEdit {
   readonly text: string;
+}
+
+export function readDocumentGraphemeWindow(
+  offset: number,
+  length: number,
+  maxWindowLength: number,
+  readRange: (range: DocumentRange) => DocumentResult<string>,
+): DocumentResult<DocumentGraphemeWindow> {
+  const half = Math.max(1, Math.floor(maxWindowLength / 2));
+  const start = Math.max(0, Math.min(offset - half, Math.max(0, length - maxWindowLength)));
+  const end = Math.min(length, start + maxWindowLength);
+  const text = readRange({ start, end });
+  if (!text.ok) return text;
+  try {
+    return success({ start, end, boundaries: graphemeBoundaries(text.value) });
+  } catch (cause: unknown) {
+    return failure(
+      documentError(
+        "invalid-input",
+        "editor.applyEdits",
+        ["well-formed Unicode text"],
+        [describeDocumentCause(cause)],
+        "repair the document text before editing",
+      ),
+    );
+  }
 }
 
 export function normalizeEdits(
@@ -214,6 +250,7 @@ export function validateEditBoundaries(
   edits: readonly NormalizedDocumentEdit[],
   length: number,
   readRange: (range: DocumentRange) => DocumentResult<string>,
+  readGraphemeWindow?: (offset: number) => DocumentResult<DocumentGraphemeWindow>,
 ): DocumentResult<true> {
   const checked = new Set<number>();
   for (const edit of edits) {
@@ -234,6 +271,26 @@ export function validateEditBoundaries(
             "move the range endpoint before or after the complete surrogate pair",
           ),
         );
+      }
+      if (readGraphemeWindow !== undefined) {
+        const window = readGraphemeWindow(offset);
+        if (!window.ok) return failure(window.error);
+        const local = offset - window.value.start;
+        if (
+          local < 0 ||
+          local > window.value.end - window.value.start ||
+          !hasBoundary(window.value.boundaries, local)
+        ) {
+          return failure(
+            documentError(
+              "invalid-input",
+              "editor.applyEdits",
+              ["edit endpoints aligned to Unicode grapheme boundaries"],
+              [String(offset)],
+              "move the range endpoint before or after the complete grapheme",
+            ),
+          );
+        }
       }
     }
   }
@@ -261,10 +318,24 @@ export function buildLineEdits(
       afterStartLine: start.value + cumulativeDelta,
       afterEndLine: end.value + cumulativeDelta - deleted + inserted,
       delta: inserted - deleted,
+      deletedLines: deleted,
+      insertedLines: inserted,
     });
     cumulativeDelta += inserted - deleted;
   }
   return Object.freeze(lineEdits);
+}
+
+function hasBoundary(boundaries: readonly number[], value: number): boolean {
+  let start = 0;
+  let end = boundaries.length;
+  while (start < end) {
+    const middle = start + Math.floor((end - start) / 2);
+    const boundary = boundaries[middle];
+    if (boundary === undefined || boundary >= value) end = middle;
+    else start = middle + 1;
+  }
+  return boundaries[start] === value;
 }
 
 export function compactPieces(pieces: readonly DocumentPiece[]): DocumentPiece[] {

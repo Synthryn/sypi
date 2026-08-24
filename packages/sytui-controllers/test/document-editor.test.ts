@@ -237,22 +237,49 @@ describe("DocumentEditorController", () => {
       ok: false,
       error: { code: "invalid-input" },
     });
+
+    for (const grapheme of ["e\u0301", "👨‍👩‍👧‍👦", "🇺🇸"]) {
+      const graphemeController = new DocumentEditorController(`a${grapheme}b`);
+      expect(graphemeController.replace({ start: 2, end: 2 }, "x")).toMatchObject({
+        ok: false,
+        error: { code: "invalid-input" },
+      });
+      expect(graphemeController.replace({ start: 1, end: 2 }, "x")).toMatchObject({
+        ok: false,
+        error: { code: "invalid-input" },
+      });
+    }
   });
 
-  it("fails closed when deep-line history exceeds its bound", () => {
-    const controller = new DocumentEditorController("seed\n".repeat(300_000));
+  it("keeps deep virtual lines source-backed after history truncation", () => {
+    const calls: Array<{ readonly start: number; readonly end: number }> = [];
+    const controller = new DocumentEditorController({
+      source: new DocumentSource({
+        length: 10 * 1024 * 1024,
+        lineCount: 5_000_000,
+        read: () => {
+          throw new Error("deep line access must not scan source ranges");
+        },
+        readLines: (range) => {
+          calls.push(range);
+          return Array.from(
+            { length: range.end - range.start },
+            (_, index) => `line-${range.start + index}`,
+          );
+        },
+      }),
+    });
     for (let index = 0; index < 4_097; index += 1) {
       expect(controller.insert(0, "x")).toMatchObject({ ok: true });
     }
 
-    expect(controller.readLineWindow(0, 1)).toMatchObject({
-      ok: true,
-      value: { start: 0, end: 1 },
-    });
     expect(controller.readLineWindow(300_000, 1)).toMatchObject({
-      ok: false,
-      error: { code: "limit-exceeded" },
+      ok: true,
+      value: {
+        lines: [{ index: 300_000, text: "line-300000", range: null }],
+      },
     });
+    expect(calls.at(-1)).toEqual({ start: 300_000, end: 300_001 });
   }, 15_000);
 
   it("does not return a truncated partial line from a bounded fallback scan", () => {
