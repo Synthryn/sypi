@@ -615,5 +615,5 @@ function toJsonValue(value: unknown): JsonValue {
 }
 
 function uniqueStrings(values: readonly string[]): readonly string[] {
-  return [...new Set(values)];
+  return [...new Set<string>(values)];
 }
