@@ -41,7 +41,12 @@ const LEGAL_ASSETS = Object.freeze([
     canonicalPath: join(REPOSITORY_ROOT, "THIRD-PARTY-NOTICES"),
   }),
 ]);
-const DOCUMENTATION_ASSETS = Object.freeze(["docs/api.md", "docs/quickstart.md", "STABILITY.md"]);
+const DOCUMENTATION_ASSETS = Object.freeze([
+  "docs/api.md",
+  "docs/migration-guide.md",
+  "docs/quickstart.md",
+  "STABILITY.md",
+]);
 
 function readManifest(directory) {
   const path = join(directory, "package.json");
