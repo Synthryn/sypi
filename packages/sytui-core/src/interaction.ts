@@ -49,6 +49,8 @@ export type {
   KeyStroke,
   PointerBinding,
   PointerButton,
+  PointerEventMetadata,
+  PointerPhase,
   PointerGesture,
 } from "./interaction-shared.ts";
 export type {

@@ -60,6 +60,19 @@ export interface PointerBinding {
   readonly button?: PointerButton;
 }
 
+/** Bounded terminal pointer phases carried with a semantic command invocation. */
+export type PointerPhase = "cancel" | "move" | "press" | "release" | "wheel";
+
+/** Coordinates, motion, and modifier state for one pointer command dispatch. */
+export interface PointerEventMetadata {
+  readonly phase: PointerPhase;
+  readonly column: number;
+  readonly row: number;
+  readonly deltaColumn: number;
+  readonly deltaRow: number;
+  readonly modifiers: readonly KeyModifier[];
+}
+
 export type CommandSource =
   | "host-safety"
   | "modal-scope"
@@ -143,6 +156,8 @@ export interface CommandInvocation {
   readonly gesture?: PointerGesture;
   /** The pointer button that matched the command, or null for any button. */
   readonly button?: PointerButton;
+  /** The terminal pointer sample that produced this command, when applicable. */
+  readonly pointer?: PointerEventMetadata;
 }
 
 export type CommandInput =
@@ -156,6 +171,7 @@ export type CommandInput =
       readonly gesture: PointerGesture;
       readonly button?: PointerButton;
       readonly targetId?: NodeId | null;
+      readonly pointer?: PointerEventMetadata;
     }>
   | Readonly<{
       readonly kind: "programmatic";

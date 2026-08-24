@@ -873,6 +873,84 @@ describe("SyTUI input interaction host", () => {
     expect(seen).toEqual(["pointer", "pointer"]);
   });
 
+  it("dispatches drag and wheel command metadata through the parser-backed host", () => {
+    const invocations: CommandInvocation[] = [];
+    const { commands, host } = hostFixture({
+      onCommand: (invocation) => {
+        invocations.push(invocation);
+      },
+    });
+    expect(
+      commands.register({
+        id: "canvas.drag",
+        title: "drag canvas",
+        source: "focused-component",
+        targetId: 2n,
+        pointerRoutes: [{ gesture: "drag", button: "primary" }],
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      commands.register({
+        id: "canvas.scroll",
+        title: "scroll canvas",
+        source: "focused-component",
+        targetId: 2n,
+        pointerRoutes: [{ gesture: "scroll", button: null }],
+      }),
+    ).toMatchObject({ ok: true });
+
+    const dragResults = host.dispatchBatch(
+      parse(`${escape}[<0;3;2M${escape}[<48;6;3M${escape}[<48;6;3m`),
+    );
+    expect(dragResults).toHaveLength(3);
+    expect(dragResults[1]).toMatchObject({
+      ok: true,
+      value: {
+        route: "pointer",
+        handled: true,
+        command: {
+          commandId: "canvas.drag",
+          gesture: "drag",
+          pointer: {
+            phase: "move",
+            column: 5,
+            row: 2,
+            deltaColumn: 0,
+            deltaRow: 0,
+            modifiers: ["control"],
+          },
+        },
+      },
+    });
+
+    const wheelResults = host.dispatchBatch(parse(`${escape}[<80;4;3M${escape}[<80;4;3M`));
+    expect(wheelResults).toHaveLength(2);
+    expect(wheelResults[0]).toMatchObject({
+      ok: true,
+      value: {
+        route: "pointer",
+        handled: true,
+        command: {
+          commandId: "canvas.scroll",
+          gesture: "scroll",
+          pointer: {
+            phase: "wheel",
+            column: 3,
+            row: 2,
+            deltaColumn: 0,
+            deltaRow: 2,
+            modifiers: ["control"],
+          },
+        },
+      },
+    });
+    expect(invocations.map((invocation) => invocation.commandId)).toEqual([
+      "canvas.drag",
+      "button.activate",
+      "canvas.scroll",
+    ]);
+  });
+
   it("coalesces equivalent wheel runs without reordering keyboard input", async () => {
     const { dispatcher, focus, host } = hostFixture();
     expect(focus.focus(2n)).toEqual({ ok: true, value: 2n });

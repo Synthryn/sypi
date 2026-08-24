@@ -7,7 +7,6 @@ import {
   type EventDispatcher,
   type FocusManager,
   type HitTester,
-  type InteractionInput,
   type InteractionResult,
   type KeyboardOutcome,
   type PointerOutcome,
@@ -53,7 +52,8 @@ import {
 import {
   isFocusedTextInput,
   normalizedPointerCommandGesture,
-  normalizedPointerGesture,
+  pointerInput,
+  pointerMetadata,
 } from "./interaction-event-normalization.ts";
 import {
   dispatchKeyText,
@@ -68,8 +68,8 @@ import {
   pasteReceipt,
 } from "./interaction-keyboard.ts";
 import {
-  createCommandContext,
   createInteractionReceipt,
+  dispatchPointerCommand,
   failure,
   success,
 } from "./interaction-dispatch-support.ts";
@@ -639,8 +639,9 @@ export class InputInteractionHost {
     event: InputMouseEvent,
     wheelDelta: number = event.delta,
   ): InteractionResult<InputInteractionReceipt> {
-    const button =
-      event.button === "none" ? null : event.button === "middle" ? "auxiliary" : event.button;
+    const pointer = pointerMetadata(event, wheelDelta);
+    const input = pointerInput(event, pointer);
+    const button = input.kind === "wheel" ? null : input.button;
     if (event.action === "press") {
       const hit = this.#hitTester.hitTest(event.column, event.row);
       if (!hit.ok) return failure(hit.error);
@@ -652,25 +653,6 @@ export class InputInteractionHost {
         }
       }
     }
-    const input: InteractionInput =
-      event.action === "wheel"
-        ? {
-            kind: "wheel",
-            pointerId: POINTER_ID,
-            column: event.column,
-            row: event.row,
-            deltaColumn: 0,
-            deltaRow: wheelDelta,
-          }
-        : {
-            kind: "pointer",
-            pointerId: POINTER_ID,
-            phase: event.action,
-            column: event.column,
-            row: event.row,
-            gesture: normalizedPointerGesture(event),
-            button,
-          };
     const outcome =
       input.kind === "wheel"
         ? this.#pointer.wheel(input)
@@ -683,8 +665,15 @@ export class InputInteractionHost {
     const targetId = outcome.value.targetId;
     const ownerId = outcome.value.ownerId;
     const command =
-      event.action === "wheel" || outcome.value.activated
-        ? this.dispatchPointerCommand(normalizedPointerCommandGesture(event), button, ownerId)
+      event.action === "wheel" || event.action === "move" || outcome.value.activated
+        ? dispatchPointerCommand(
+            this.#commands,
+            this.#focus,
+            normalizedPointerCommandGesture(event),
+            button,
+            ownerId,
+            pointer,
+          )
         : success(null);
     if (!command.ok) return failure(command.error);
     if (command.value !== null) {
@@ -712,8 +701,9 @@ export class InputInteractionHost {
     event: InputMouseEvent,
     wheelDelta: number = event.delta,
   ): Promise<InteractionResult<InputInteractionReceipt>> {
-    const button =
-      event.button === "none" ? null : event.button === "middle" ? "auxiliary" : event.button;
+    const pointer = pointerMetadata(event, wheelDelta);
+    const input = pointerInput(event, pointer);
+    const button = input.kind === "wheel" ? null : input.button;
     if (event.action === "press") {
       const hit = this.#hitTester.hitTest(event.column, event.row);
       if (!hit.ok) return failure(hit.error);
@@ -725,25 +715,6 @@ export class InputInteractionHost {
         }
       }
     }
-    const input: InteractionInput =
-      event.action === "wheel"
-        ? {
-            kind: "wheel",
-            pointerId: POINTER_ID,
-            column: event.column,
-            row: event.row,
-            deltaColumn: 0,
-            deltaRow: wheelDelta,
-          }
-        : {
-            kind: "pointer",
-            pointerId: POINTER_ID,
-            phase: event.action,
-            column: event.column,
-            row: event.row,
-            gesture: normalizedPointerGesture(event),
-            button,
-          };
     const outcome =
       input.kind === "wheel"
         ? this.#pointer.wheel(input)
@@ -755,8 +726,15 @@ export class InputInteractionHost {
     if (!outcome.ok) return failure(outcome.error);
     const ownerId = outcome.value.ownerId;
     const command =
-      event.action === "wheel" || outcome.value.activated
-        ? this.dispatchPointerCommand(normalizedPointerCommandGesture(event), button, ownerId)
+      event.action === "wheel" || event.action === "move" || outcome.value.activated
+        ? dispatchPointerCommand(
+            this.#commands,
+            this.#focus,
+            normalizedPointerCommandGesture(event),
+            button,
+            ownerId,
+            pointer,
+          )
         : success(null);
     if (!command.ok) return failure(command.error);
     if (command.value !== null) {
@@ -777,20 +755,6 @@ export class InputInteractionHost {
       null,
       outcome.value,
     );
-  }
-
-  private dispatchPointerCommand(
-    gesture: "activate" | "context" | "scroll",
-    button: "auxiliary" | "primary" | "secondary" | null,
-    ownerId: bigint | null,
-  ): InteractionResult<CommandInvocation | null> {
-    if (ownerId === null) return success(null);
-    const command = this.#commands.dispatch(
-      { kind: "pointer", gesture, button, targetId: ownerId },
-      createCommandContext(this.#focus, "pointer"),
-    );
-    if (!command.ok && command.error.code === "interaction-command-missing") return success(null);
-    return command;
   }
 
   private dispatchFocus(event: InputFocusEvent): InteractionResult<InputInteractionReceipt> {

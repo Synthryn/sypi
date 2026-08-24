@@ -9,6 +9,7 @@ import {
   type InteractionResult,
   type KeyModifier,
   type KeyStroke,
+  type PointerEventMetadata,
   type StoredCommand,
   actionIdValue,
   bindingKeys,
@@ -34,6 +35,7 @@ import {
   type CommandKeymapLayer,
   type CommandLegendMetadata,
 } from "./interaction-keymap.ts";
+import { normalizePointerMetadata } from "./interaction-pointer-metadata.ts";
 
 export function normalizeKeyStroke(input: KeyStroke): InteractionResult<KeyStroke> {
   if (input.key.length === 0 || input.key.length > 64) {
@@ -516,6 +518,12 @@ export class CommandRegistry {
     context: CommandContext,
     options: Readonly<{ readonly eligibleCommandIds?: ReadonlySet<string> }> = {},
   ): InteractionResult<CommandInvocation> {
+    let pointer: PointerEventMetadata | undefined;
+    if (input.kind === "pointer" && input.pointer !== undefined) {
+      const normalized = normalizePointerMetadata(input.pointer);
+      if (!normalized.ok) return failure(normalized.error);
+      pointer = normalized.value;
+    }
     const candidates: StoredCommand[] = [];
     for (const stored of this.#commands.values()) {
       if (
@@ -597,6 +605,12 @@ export class CommandRegistry {
           ...base,
           button: input.button ?? null,
           gesture: input.gesture,
+          ...(pointer === undefined
+            ? {}
+            : {
+                modifiers: pointer.modifiers,
+                pointer,
+              }),
         }),
       );
     }

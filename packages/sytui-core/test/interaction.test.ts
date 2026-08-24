@@ -167,6 +167,91 @@ describe("SyTUI interaction kernel", () => {
     expect(Object.isFrozen(requireInvocation(result))).toBe(true);
   });
 
+  it("carries bounded pointer phase, coordinates, deltas, and modifiers", () => {
+    const registry = new CommandRegistry();
+    expect(
+      registry.register({
+        id: "canvas.drag",
+        title: "drag canvas",
+        source: "application",
+        pointerRoutes: [{ gesture: "drag", button: "primary" }],
+      }).ok,
+    ).toBe(true);
+
+    const result = registry.dispatch(
+      {
+        kind: "pointer",
+        gesture: "drag",
+        button: "primary",
+        targetId: 2n,
+        pointer: {
+          phase: "move",
+          column: 12,
+          row: 7,
+          deltaColumn: 2,
+          deltaRow: -1,
+          modifiers: ["control"],
+        },
+      },
+      { ...context, inputRoute: "pointer" },
+    );
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        commandId: "canvas.drag",
+        inputRoute: "pointer",
+        modifiers: ["control"],
+        pointer: {
+          phase: "move",
+          column: 12,
+          row: 7,
+          deltaColumn: 2,
+          deltaRow: -1,
+          modifiers: ["control"],
+        },
+      },
+    });
+    const invocation = requireInvocation(result);
+    expect(Object.isFrozen(invocation)).toBe(true);
+    expect(Object.isFrozen(invocation.pointer)).toBe(true);
+    expect(Object.isFrozen(invocation.pointer?.modifiers)).toBe(true);
+  });
+
+  it("rejects unbounded pointer metadata before route matching", () => {
+    const registry = new CommandRegistry();
+    expect(
+      registry.register({
+        id: "canvas.scroll",
+        title: "scroll canvas",
+        source: "application",
+        pointerRoutes: [{ gesture: "scroll" }],
+      }).ok,
+    ).toBe(true);
+
+    expect(
+      registry.dispatch(
+        {
+          kind: "pointer",
+          gesture: "scroll",
+          button: null,
+          pointer: {
+            phase: "wheel",
+            column: 1_000_001,
+            row: 1,
+            deltaColumn: 0,
+            deltaRow: 1,
+            modifiers: [],
+          },
+        },
+        { ...context, inputRoute: "pointer" },
+      ),
+    ).toMatchObject({
+      ok: false,
+      error: { code: "interaction-command-invalid", operation: "interaction.command.pointer" },
+    });
+  });
+
   it("allows equal routes for distinct target and context domains", () => {
     const registry = new CommandRegistry();
     expect(

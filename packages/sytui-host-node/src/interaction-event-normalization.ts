@@ -1,6 +1,53 @@
-import type { InteractionInput, InteractionResult } from "@sytui/core";
+import type {
+  InteractionInput,
+  InteractionResult,
+  KeyModifier,
+  PointerEventMetadata,
+} from "@sytui/core";
 import type { InputInteractionArtifactSnapshot } from "./interaction-artifacts.ts";
 import type { InputKeyEvent, InputMouseEvent, InputTextEvent } from "./index.ts";
+
+export function pointerMetadata(event: InputMouseEvent, wheelDelta: number): PointerEventMetadata {
+  const modifiers: KeyModifier[] = event.modifiers.map((modifier) =>
+    modifier === "ctrl" ? "control" : modifier,
+  );
+  return Object.freeze({
+    phase: event.action,
+    column: event.column,
+    row: event.row,
+    deltaColumn: 0,
+    deltaRow: event.action === "wheel" ? wheelDelta : 0,
+    modifiers: Object.freeze(modifiers),
+  });
+}
+
+export function pointerInput(
+  event: InputMouseEvent,
+  pointer: PointerEventMetadata,
+): Extract<InteractionInput, { readonly kind: "pointer" | "wheel" }> {
+  const button =
+    event.button === "none" ? null : event.button === "middle" ? "auxiliary" : event.button;
+  return event.action === "wheel"
+    ? {
+        kind: "wheel",
+        pointerId: 0,
+        column: event.column,
+        row: event.row,
+        deltaColumn: 0,
+        deltaRow: pointer.deltaRow,
+        modifiers: pointer.modifiers,
+      }
+    : {
+        kind: "pointer",
+        pointerId: 0,
+        phase: event.action,
+        column: event.column,
+        row: event.row,
+        gesture: normalizedPointerGesture(event),
+        button,
+        modifiers: pointer.modifiers,
+      };
+}
 
 export function normalizedPointerGesture(event: InputMouseEvent): "activate" | "context" | "drag" {
   if (event.action === "move") return "drag";
@@ -9,8 +56,9 @@ export function normalizedPointerGesture(event: InputMouseEvent): "activate" | "
 
 export function normalizedPointerCommandGesture(
   event: InputMouseEvent,
-): "activate" | "context" | "scroll" {
+): "activate" | "context" | "drag" | "scroll" {
   if (event.action === "wheel") return "scroll";
+  if (event.action === "move") return "drag";
   return event.button === "secondary" ? "context" : "activate";
 }
 

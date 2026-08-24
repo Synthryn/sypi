@@ -1,10 +1,14 @@
 import type {
   CommandContext,
   CommandInvocation,
+  CommandRegistry,
   FocusManager,
   InteractionError,
   InteractionResult,
   KeyboardOutcome,
+  PointerButton,
+  PointerEventMetadata,
+  PointerGesture,
   PointerOutcome,
 } from "@sytui/core";
 import type { InputParserEvent } from "./input-parser-types.ts";
@@ -61,6 +65,23 @@ export function createCommandContext(
     selectedNodeIds: state.selectedNodeIds,
     inputRoute,
   };
+}
+
+export function dispatchPointerCommand(
+  commands: CommandRegistry,
+  focus: FocusManager,
+  gesture: PointerGesture,
+  button: PointerButton,
+  ownerId: bigint | null,
+  pointer: PointerEventMetadata,
+): InteractionResult<CommandInvocation | null> {
+  if (ownerId === null) return success(null);
+  const command = commands.dispatch(
+    { kind: "pointer", gesture, button, targetId: ownerId, pointer },
+    createCommandContext(focus, "pointer"),
+  );
+  if (!command.ok && command.error.code === "interaction-command-missing") return success(null);
+  return command;
 }
 
 export function dispatchInteractionBatch<Value>(

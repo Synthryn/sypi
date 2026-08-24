@@ -127,8 +127,10 @@ export type {
   KeyStroke,
   PointerBinding,
   PointerButton,
+  PointerEventMetadata,
   PointerGesture,
   PointerOutcome,
+  PointerPhase,
   SyntheticEventSnapshot,
   VisualLayer,
 } from "./interaction.ts";

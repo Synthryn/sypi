@@ -10,10 +10,12 @@ import {
   type InteractionResult,
   MAX_INTERACTION_DEPTH,
   MAX_INTERACTION_TARGETS,
+  type KeyModifier,
   type KeyStroke,
   type NodeId,
   type PointerButton,
   type PointerGesture,
+  type PointerPhase,
 } from "./interaction-shared.ts";
 
 export type InteractionEventKind = "keyboard" | "pointer" | "programmatic" | "wheel";
@@ -34,11 +36,12 @@ export type InteractionInput =
   | Readonly<{
       readonly kind: "pointer";
       readonly pointerId: number;
-      readonly phase: "cancel" | "move" | "press" | "release";
+      readonly phase: Exclude<PointerPhase, "wheel">;
       readonly column: number;
       readonly row: number;
       readonly gesture: PointerGesture;
       readonly button: PointerButton;
+      readonly modifiers?: readonly KeyModifier[];
     }>
   | Readonly<{
       readonly kind: "wheel";
@@ -47,6 +50,7 @@ export type InteractionInput =
       readonly row: number;
       readonly deltaColumn: number;
       readonly deltaRow: number;
+      readonly modifiers?: readonly KeyModifier[];
     }>
   | Readonly<{ readonly kind: "programmatic"; readonly commandId: string }>;
 
