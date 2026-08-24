@@ -29,6 +29,7 @@ import {
   type NodeHostTeardownScheduler,
   type PlatformAdapterAccepted,
   type PosixTtyRouteConfiguration,
+  type TerminalAppFacade,
   type WriterSink,
   type InputInteractionArtifactPreparation,
   type InputInteractionArtifactSnapshot,
@@ -664,6 +665,52 @@ describe("SyTUI terminal app runner", () => {
     });
     await expect(fixtureState.app.run()).resolves.toMatchObject({ outcome: "eof" });
     expect(trace).toEqual(["render", "handler", "render", "handler", "render", "render"]);
+  });
+
+  it("does not deadlock when an async handler awaits public invalidation and idle", async () => {
+    const handlerStarted = Promise.withResolvers<void>();
+    const listeners = new Set<() => void>();
+    let value = "before";
+    let facade: TerminalAppFacade<string, string> | undefined;
+    const fixtureState = fixture({
+      reads: [{ outcome: "input", input: "\r" }, { outcome: "eof" }],
+      onCommandAsync: async () => {
+        value = "after";
+        handlerStarted.resolve();
+        for (const listener of listeners) listener();
+        await facade?.invalidate();
+        await facade?.whenIdle();
+      },
+    });
+    const source: TerminalAppSource<string, string> = {
+      getSnapshot: () => value,
+      render: (state) => state,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    const reasons: TerminalAppRenderContext["reason"][] = [];
+    facade = createApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      source,
+      renderRoot: (root, context) => {
+        reasons.push(context.reason);
+        return frame(String(reasons.length), root.padEnd(4));
+      },
+    });
+
+    await facade.start();
+    const run = facade.run();
+    await awaitWithTimeout(handlerStarted.promise, () => void facade?.close());
+    await expect(awaitWithTimeout(run, () => void facade?.close())).resolves.toMatchObject({
+      outcome: "eof",
+      framesWritten: 2,
+    });
+    expect(reasons).toEqual(["initial", "input"]);
   });
 
   it("closes and reports a run when an async command never settles", async () => {

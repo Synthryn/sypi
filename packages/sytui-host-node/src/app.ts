@@ -53,6 +53,14 @@ export interface TerminalAppOptions {
   readonly resourceProfile: TerminalResourceProfile;
 }
 
+export interface TerminalAppRequestRenderOptions {
+  /**
+   * Resolve the caller after recording a repaint requested from an active
+   * input handler. The frame still commits after that handler returns.
+   */
+  readonly settleDuringInput?: "acknowledge";
+}
+
 export type TerminalAppState = "active" | "closed" | "closing" | "failed" | "new" | "opening";
 
 export interface TerminalAppSnapshot {
@@ -236,11 +244,20 @@ export class TerminalApp {
     return operation;
   }
 
-  requestRender(): Promise<NodeHostWriteReceipt> {
+  requestRender(): Promise<NodeHostWriteReceipt>;
+  requestRender(options: TerminalAppRequestRenderOptions): Promise<NodeHostWriteReceipt | null>;
+  requestRender(options?: TerminalAppRequestRenderOptions): Promise<NodeHostWriteReceipt | null> {
     if (this.#state !== "active") {
       return Promise.reject(this.invalidState("requestRender", this.#state));
     }
-    if (this.#inputDispatching) return this.deferInputRender();
+    if (this.#inputDispatching) {
+      const deferred = this.deferInputRender();
+      if (options?.settleDuringInput === "acknowledge") {
+        void deferred.catch(() => undefined);
+        return Promise.resolve(null);
+      }
+      return deferred;
+    }
     if (this.#requestRenderOperation !== null) {
       this.#requestRenderRerun = true;
       return this.#requestRenderOperation;

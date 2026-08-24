@@ -210,6 +210,7 @@ export type {
   TerminalAppRenderContext,
   TerminalAppRenderResult,
   TerminalAppRenderReason,
+  TerminalAppRequestRenderOptions,
   TerminalAppRunReceipt,
   TerminalAppSnapshot,
   TerminalAppState,

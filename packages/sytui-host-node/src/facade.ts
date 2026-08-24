@@ -233,7 +233,7 @@ export class TerminalAppFacade<State, Root> {
       operation = Promise.resolve(null);
     } else {
       this.#pending = false;
-      operation = this.#app.requestRender();
+      operation = this.#app.requestRender({ settleDuringInput: "acknowledge" });
     }
     const tracked = operation.then(
       (output) => {
