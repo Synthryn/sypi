@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,6 +33,7 @@ import {
 import {
   hashNamedPerformanceInputs,
   MAX_NAMED_PERFORMANCE_METRIC,
+  namedPerformanceArtifactSourcePaths,
   namedPerformanceArtifactHash,
   observeNamedPerformanceMetricSample,
   type NamedPerformanceResourceSnapshot,
@@ -75,6 +77,10 @@ const NAMED_PERFORMANCE_ARTIFACT_INPUTS = [
   "scripts/sytui/p4-04-performance.mjs",
   "scripts/sytui/p4-04-performance-paths.mjs",
   "scripts/sytui/p4-04-performance-receipt.mjs",
+  "scripts/sytui/p4-04-artifacts.mjs",
+  "scripts/sytui/release-evidence-admission.mjs",
+  "scripts/sytui/release-evidence-gate-support.mjs",
+  "scripts/sytui/release-evidence-gate.mjs",
 ] as const;
 
 function copyNamedPerformanceFixture(destination: string): void {
@@ -92,6 +98,11 @@ function copyNamedPerformanceFixture(destination: string): void {
 
 function mkdirp(path: string): void {
   mkdirSync(path, { recursive: true });
+}
+
+function requireArtifactPaths(paths: readonly string[] | null): readonly string[] {
+  if (paths === null) throw new Error("named performance artifact closure is unavailable");
+  return paths;
 }
 
 function stepClock(): () => number {
@@ -289,9 +300,25 @@ describe("named TypeScript performance measurements", () => {
       const missingClosureInput = join(fixture, "scripts/sytui/p4-04-performance-receipt.mjs");
       rmSync(missingClosureInput);
       expect(namedPerformanceArtifactHash(fixture)).toBeNull();
+
+      const symlinkedClosureInput = join(fixture, "scripts/sytui/p4-04-performance.mjs");
+      rmSync(symlinkedClosureInput);
+      symlinkSync(
+        join(REPOSITORY_ROOT, "scripts/sytui/p4-04-performance.mjs"),
+        symlinkedClosureInput,
+      );
+      expect(namedPerformanceArtifactHash(fixture)).toBeNull();
     } finally {
       rmSync(fixture, { force: true, recursive: true });
     }
+  });
+
+  it("exposes a complete, duplicate-free artifact closure", () => {
+    const sourcePaths = requireArtifactPaths(namedPerformanceArtifactSourcePaths());
+
+    expect(new Set(sourcePaths)).toHaveLength(sourcePaths.length);
+    expect(sourcePaths).toContain("scripts/sytui/release-evidence-gate-support.mjs");
+    expect(sourcePaths).toContain("scripts/sytui/p4-04-artifacts.mjs");
   });
 
   it("covers the dedicated product matrix with bounded local diagnostics", async () => {
@@ -710,6 +737,8 @@ describe("named TypeScript performance measurements", () => {
   it("does not admit self-authored dedicated-host trust", async () => {
     const report = await runNamedPerformanceBenchmarks({
       dedicatedEvidence: dedicatedEvidence(),
+      enforceThresholds: false,
+      requiredWorkloads: ["idle"],
       samples: MIN_TIMING_SAMPLES,
       thresholds: { idle: { rssBytes: 0 } },
       warmup: 0,

@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 
-import { createHash } from "node:crypto";
 import { cpus, homedir, platform as osPlatform, release, totalmem } from "node:os";
 import { performance } from "node:perf_hooks";
 import {
@@ -68,8 +67,13 @@ function outputRoot(value) {
   return canonicalRoot(value, "P4-04 output root");
 }
 
-const { createDedicatedEnvironmentManifest, MIN_TIMING_SAMPLES, runDedicatedBenchmarks } =
-  await import(pathToFileURL(join(ROOT, "packages/sytui-testing/dist/index.js")));
+const {
+  createDedicatedEnvironmentManifest,
+  MIN_TIMING_SAMPLES,
+  namedPerformanceArtifactHash,
+  namedPerformanceArtifactSourcePaths,
+  runDedicatedBenchmarks,
+} = await import(pathToFileURL(join(ROOT, "packages/sytui-testing/dist/index.js")));
 const { serializeCanonicalJson, sha256Text } = await import(
   pathToFileURL(join(ROOT, "packages/sytui-spec/dist/index.js"))
 );
@@ -112,11 +116,6 @@ function parseArguments(argv) {
   return { manifest, output };
 }
 
-function hashFile(path) {
-  if (!existsSync(path)) return sha256Text(`missing:${path}`);
-  return createHash("sha256").update(readFileSync(path)).digest("hex");
-}
-
 function routeHash() {
   return sha256Text(
     serializeCanonicalJson({
@@ -129,24 +128,18 @@ function routeHash() {
 }
 
 function artifactHash() {
-  return sha256Text(
-    serializeCanonicalJson({
-      packageLock: hashFile(join(ROOT, "package-lock.json")),
-      benchmark: hashFile(join(ROOT, "packages/sytui-testing/src/benchmarks.ts")),
-      dedicated: hashFile(join(ROOT, "packages/sytui-testing/src/dedicated-benchmarks.ts")),
-    }),
-  );
+  const value = namedPerformanceArtifactHash(ROOT);
+  if (value === null) throw new Error("named performance artifact closure is unavailable");
+  return value;
 }
 
 function implementationBinding(environment) {
+  const sourcePaths = namedPerformanceArtifactSourcePaths(ROOT);
+  if (sourcePaths === null) throw new Error("named performance artifact closure is unavailable");
   return {
     implementationHash: environment.artifactHash,
     implementationId: "sytui-typescript-reference",
-    sourcePaths: [
-      "package-lock.json",
-      "packages/sytui-testing/src/benchmarks.ts",
-      "packages/sytui-testing/src/dedicated-benchmarks.ts",
-    ],
+    sourcePaths,
   };
 }
 

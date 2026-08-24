@@ -54,7 +54,7 @@ export const NAMED_PERFORMANCE_REQUIRED_METRICS_BY_WORKLOAD: Readonly<
 });
 
 /** Bind evidence to emitted build inputs as well as measured source bytes. */
-const NAMED_PERFORMANCE_ARTIFACT_INPUTS = Object.freeze([
+export const NAMED_PERFORMANCE_ARTIFACT_INPUTS = Object.freeze([
   "package.json",
   "package-lock.json",
   "tsconfig.base.json",
@@ -79,6 +79,10 @@ const NAMED_PERFORMANCE_ARTIFACT_INPUTS = Object.freeze([
   "scripts/sytui/p4-04-performance.mjs",
   "scripts/sytui/p4-04-performance-paths.mjs",
   "scripts/sytui/p4-04-performance-receipt.mjs",
+  "scripts/sytui/p4-04-artifacts.mjs",
+  "scripts/sytui/release-evidence-admission.mjs",
+  "scripts/sytui/release-evidence-gate-support.mjs",
+  "scripts/sytui/release-evidence-gate.mjs",
 ] as const);
 
 const NAMED_PERFORMANCE_SOURCE_ROOTS = Object.freeze([
@@ -529,18 +533,8 @@ export function namedPerformanceArtifactHash(
 ): string | null {
   try {
     const root = resolve(repositoryRoot);
-    if (!isDirectory(root)) return null;
-    if (
-      NAMED_PERFORMANCE_SOURCE_ROOTS.some(
-        (relativePath) => !isDirectory(repositoryPath(root, relativePath)),
-      )
-    ) {
-      return null;
-    }
-    const relativePaths = [
-      ...NAMED_PERFORMANCE_ARTIFACT_INPUTS,
-      ...NAMED_PERFORMANCE_SOURCE_ROOTS.flatMap((relativePath) => sourceFiles(root, relativePath)),
-    ];
+    const relativePaths = namedPerformanceArtifactSourcePaths(root);
+    if (relativePaths === null) return null;
     const paths = relativePaths.map((relativePath) => ({
       absolutePath: repositoryPath(root, relativePath),
       relativePath,
@@ -558,6 +552,39 @@ export function namedPerformanceArtifactHash(
     );
   } catch {
     // An unreadable input cannot produce a valid implementation binding.
+    return null;
+  }
+}
+
+/** Return every repository-relative input bound to named performance evidence. */
+export function namedPerformanceArtifactSourcePaths(
+  repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../.."),
+): readonly string[] | null {
+  try {
+    const root = resolve(repositoryRoot);
+    if (!isDirectory(root)) return null;
+    if (
+      NAMED_PERFORMANCE_SOURCE_ROOTS.some(
+        (relativePath) => !isDirectory(repositoryPath(root, relativePath)),
+      )
+    ) {
+      return null;
+    }
+    const relativePaths = [
+      ...NAMED_PERFORMANCE_ARTIFACT_INPUTS,
+      ...NAMED_PERFORMANCE_SOURCE_ROOTS.flatMap((relativePath) => sourceFiles(root, relativePath)),
+    ];
+    const seen = new Set<string>();
+    for (const relativePath of relativePaths) {
+      if (seen.has(relativePath)) return null;
+      seen.add(relativePath);
+    }
+    const paths = relativePaths.map((relativePath) => repositoryPath(root, relativePath));
+    if (paths.some((absolutePath) => absolutePath === null || !isRegularFile(absolutePath))) {
+      return null;
+    }
+    return Object.freeze([...relativePaths]);
+  } catch {
     return null;
   }
 }
@@ -607,7 +634,9 @@ function isDirectory(path: string | null): path is string {
 }
 
 function isRegularFile(path: string | null): path is string {
-  return path !== null && lstatSync(path).isFile();
+  if (path === null) return false;
+  const stats = lstatSync(path);
+  return stats.isFile() && !stats.isSymbolicLink();
 }
 
 function requirePath(path: string | null): string {
@@ -633,6 +662,9 @@ export function namedPerformanceGateBlockReason(
   if (environment === null) return "dedicated timing-gated environment evidence is required";
   if (!NAMED_PERFORMANCE_EVIDENCE_ADMISSION.enabled) {
     return NAMED_PERFORMANCE_EVIDENCE_ADMISSION.reason;
+  }
+  if (options.enforceThresholds !== true) {
+    return "dedicated performance timing gates require enforceThresholds: true";
   }
   if (environment.availability !== "available") return "dedicated environment is not available";
   if (!environment.dedicatedHost || !environment.timingGate) {
@@ -660,7 +692,7 @@ export function namedPerformanceGateBlockReason(
   if (samples < MIN_TIMING_SAMPLES) {
     return `dedicated gates require at least ${MIN_TIMING_SAMPLES} timing samples`;
   }
-  if (options.enforceThresholds === true && environment !== null) {
+  if (options.enforceThresholds) {
     const requiredWorkloads = options.requiredWorkloads ?? NAMED_PERFORMANCE_REQUIRED_WORKLOADS;
     for (const workload of NAMED_PERFORMANCE_REQUIRED_WORKLOADS) {
       if (!requiredWorkloads.includes(workload)) {

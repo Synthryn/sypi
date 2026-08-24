@@ -113,6 +113,10 @@ export {
   NamedPerformanceFailure,
   runNamedPerformanceBenchmarks,
 } from "./performance-budgets.ts";
+export {
+  namedPerformanceArtifactHash,
+  namedPerformanceArtifactSourcePaths,
+} from "./performance-budgets-gate.ts";
 export type {
   NamedPerformanceDedicatedEvidence,
   DedicatedPerformanceWorkload,

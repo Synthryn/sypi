@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -24,27 +23,17 @@ const TEST_TMP = realpathSync(tmpdir());
 const { canonicalRoot, configuredControlRoot, parseArguments, writeBundle } = await import(
   pathToFileURL(SCRIPT)
 );
-const { createDedicatedEnvironmentManifest } = await import(
+const { createDedicatedEnvironmentManifest, namedPerformanceArtifactHash } = await import(
   pathToFileURL(join(ROOT, "packages/sytui-testing/dist/index.js"))
 );
 const { serializeCanonicalJson, sha256Text } = await import(
   pathToFileURL(join(ROOT, "packages/sytui-spec/dist/index.js"))
 );
 
-function hashFile(path) {
-  return existsSync(path)
-    ? createHash("sha256").update(readFileSync(path)).digest("hex")
-    : sha256Text(`missing:${path}`);
-}
-
 function implementationArtifactHash() {
-  return sha256Text(
-    serializeCanonicalJson({
-      packageLock: hashFile(join(ROOT, "package-lock.json")),
-      benchmark: hashFile(join(ROOT, "packages/sytui-testing/src/benchmarks.ts")),
-      dedicated: hashFile(join(ROOT, "packages/sytui-testing/src/dedicated-benchmarks.ts")),
-    }),
-  );
+  const value = namedPerformanceArtifactHash(ROOT);
+  if (value === null) throw new Error("named performance artifact closure is unavailable");
+  return value;
 }
 
 function timingManifest() {
