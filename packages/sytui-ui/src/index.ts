@@ -279,6 +279,27 @@ export type {
   SwitchProps,
   FeedbackTone,
 } from "./components.ts";
+export {
+  createExtensionScope,
+  MAX_EXTENSION_CHILDREN,
+  MAX_EXTENSION_ELEMENTS,
+  MAX_EXTENSION_DEPTH,
+  MAX_EXTENSION_LABEL_LENGTH,
+  MAX_EXTENSION_SLOTS,
+  MAX_EXTENSION_TEXT_LENGTH,
+  MAX_EXTENSION_WIDTH,
+} from "./extension-slots.ts";
+export type {
+  CustomCellRenderer,
+  ExtensionRegistrationOptions,
+  ExtensionRenderContext,
+  ExtensionScope,
+  ExtensionScopeOptions,
+  ExtensionSlot,
+  ExtensionSlotKind,
+  ExtensionSlotProps,
+  RichRunRenderer,
+} from "./extension-slots.ts";
 export { MAX_TOAST_STACK_ITEMS } from "./toast-stack.ts";
 export type { ToastQueueItem, ToastQueueTone } from "@sytui/controllers";
 export type { CheckboxProps } from "./checkbox.ts";
