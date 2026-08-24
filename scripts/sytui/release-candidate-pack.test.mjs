@@ -28,6 +28,11 @@ import {
   validateReleaseCandidateReceipt,
 } from "./release-candidate-pack-receipt.mjs";
 import { writeConsumer } from "./release-candidate-pack-consumer.mjs";
+import {
+  createChildEnvironment,
+  redactChildFailure,
+  runConsumer,
+} from "./release-candidate-pack-process.mjs";
 
 const PACKAGE_NAME = "sytui";
 const PACKAGE_VERSION = "0.0.0";
@@ -183,6 +188,68 @@ test("keeps release candidate command offline and hook-free", () => {
   assert.match(source, /--ignore-scripts/u);
   assert.match(source, /--registry=/u);
   assert.doesNotMatch(source, /--legacy-peer-deps|--omit=peer/u);
+});
+
+test("passes only the release candidate child environment allowlist", () => {
+  const canary = "sytui-child-environment-canary";
+  const child = createChildEnvironment({
+    PATH: "/bin",
+    HOME: "/home/runner",
+    npm_config_cache: "/tmp/cache",
+    npm_config_userconfig: "/tmp/npmrc",
+    OPENROUTER_API_KEY: canary,
+    AWS_SECRET_ACCESS_KEY: canary,
+    HTTP_PROXY: "http://proxy.invalid",
+    npm_config_registry: "https://registry.invalid",
+    NODE_OPTIONS: "--require=unexpected-module",
+    SYTUI_CANARY_SECRET: canary,
+  });
+  assert.deepEqual(child, {
+    PATH: "/bin",
+    HOME: "/home/runner",
+    npm_config_cache: "/tmp/cache",
+    npm_config_userconfig: "/tmp/npmrc",
+  });
+});
+
+test("keeps child failures redacted and bounded", () => {
+  const canary = "sytui-child-failure-canary";
+  const message = `${canary}\n${"failure output ".repeat(500)}`;
+  const redacted = redactChildFailure(new Error(message), {
+    OPENROUTER_API_KEY: canary,
+    NODE_OPTIONS: canary,
+  });
+  assert.doesNotMatch(redacted, new RegExp(canary, "u"));
+  assert.match(redacted, /\[truncated\]$/u);
+  assert.ok(redacted.length <= 4096);
+});
+
+test("does not expose credentials to a release candidate consumer child", () => {
+  const root = mkdtempSync(join(tmpdir(), "sytui-release-consumer-env-"));
+  const artifact = candidate();
+  const artifactDigest = digestText(canonicalJson(artifact));
+  const canary = "sytui-consumer-process-canary";
+  try {
+    writeFileSync(
+      join(root, "verify.mjs"),
+      `const blocked = ["OPENROUTER_API_KEY", "AWS_SECRET_ACCESS_KEY", "HTTP_PROXY", "NODE_OPTIONS", "SYTUI_CANARY_SECRET"].filter((key) => process.env[key] !== undefined);\nprocess.stdout.write("sytui-release-consumer: " + JSON.stringify({ artifactDigest: ${JSON.stringify(artifactDigest)}, blocked }) + "\\n");\n`,
+    );
+    const receipt = runConsumer(
+      root,
+      {
+        PATH: process.env.PATH,
+        OPENROUTER_API_KEY: canary,
+        AWS_SECRET_ACCESS_KEY: canary,
+        HTTP_PROXY: "http://proxy.invalid",
+        NODE_OPTIONS: canary,
+        SYTUI_CANARY_SECRET: canary,
+      },
+      artifact,
+    );
+    assert.deepEqual(receipt.blocked, []);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
 });
 
 test("publishes a complete release candidate and removes its temporary sibling", () => {
