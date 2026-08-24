@@ -11,6 +11,7 @@ import type {
 } from "./public-types.ts";
 import {
   handleInputPointer,
+  actionPointerForInvocation,
   pointerBindingForEvent,
   pointerEventForInvocation,
   type PointerSelectionState,
@@ -788,8 +789,9 @@ function actionContext(
   invocation: SytuiCommandInvocation,
   artifacts: SytuiInputInteractionArtifactSnapshot | null,
 ): UIActionContext {
-  const target = artifacts?.commandTargets?.find(
-    (candidate) => candidate.commandId === invocation.commandId,
+  const target = commandTargetForInvocation(invocation, artifacts);
+  const pointer = actionPointerForInvocation(
+    (invocation as SytuiCommandInvocationWithPointer).pointer,
   );
   const context: UIActionContext = {
     actionId: invocation.actionId ?? target?.actionId.toString(10) ?? "0",
@@ -805,8 +807,25 @@ function actionContext(
       : { sequence: copyKeySequence(invocation.sequence) }),
     ...(invocation.gesture === undefined ? {} : { gesture: invocation.gesture }),
     ...(invocation.button === undefined ? {} : { button: invocation.button }),
+    ...(pointer === undefined ? {} : { pointer }),
   };
   return Object.freeze(context);
+}
+
+function commandTargetForInvocation(
+  invocation: SytuiCommandInvocation,
+  artifacts: SytuiInputInteractionArtifactSnapshot | null,
+): SytuiInputCommandTarget | undefined {
+  const targets = artifacts?.commandTargets;
+  if (targets === undefined) return undefined;
+  const targetId = invocation.targetId;
+  if (targetId !== null) {
+    const target = targets.find(
+      (candidate) => candidate.nodeId === targetId && candidate.commandId === invocation.commandId,
+    );
+    if (target !== undefined) return target;
+  }
+  return targets.find((candidate) => candidate.commandId === invocation.commandId);
 }
 
 function copyKeySequence(

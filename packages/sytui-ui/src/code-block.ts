@@ -104,9 +104,10 @@ export const CodeBlock: CatalogueComponent<CodeBlockProps> = (props: CodeBlockPr
   );
   const source = boundedSource(code);
   const sourceTruncated = truncated || source.length < code.length;
-  const lines = source.split("\n");
   const limit = boundedLineLimit(maxLines);
-  const linesTruncated = lines.length > limit;
+  const lineWindow = splitCodeLines(source, limit);
+  const lines = lineWindow.lines;
+  const linesTruncated = lineWindow.truncated;
   const visible = lines.slice(
     0,
     linesTruncated || sourceTruncated ? Math.max(0, limit - 1) : limit,
@@ -500,6 +501,30 @@ function tokenKind(value: unknown): CodeTokenKind {
 
 function boundedSource(value: string): string {
   return boundedText(value, MAX_CODE_BLOCK_SOURCE_LENGTH);
+}
+
+interface CodeLineWindow {
+  readonly lines: readonly string[];
+  readonly truncated: boolean;
+}
+
+/**
+ * Read only the rows the surface can admit. `String#split` would allocate one
+ * entry for every newline before the line budget could discard the tail.
+ */
+function splitCodeLines(source: string, limit: number): CodeLineWindow {
+  const lines: string[] = [];
+  let start = 0;
+  while (lines.length < limit) {
+    const newline = source.indexOf("\n", start);
+    if (newline < 0) {
+      lines.push(source.slice(start));
+      return { lines: Object.freeze(lines), truncated: false };
+    }
+    lines.push(source.slice(start, newline));
+    start = newline + 1;
+  }
+  return { lines: Object.freeze(lines), truncated: true };
 }
 
 function boundedText(value: string, maximum: number): string {

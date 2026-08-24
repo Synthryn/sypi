@@ -9,7 +9,7 @@ import {
   type InputMouseEvent,
   type InputModifier,
 } from "@sytui/host-node";
-import { Fragment, renderElement, type UIActionContext, type UIElement } from "@sytui/jsx";
+import { Fragment, renderElement, type UIElement } from "@sytui/jsx";
 
 import { isSytuiError, type SytuiError } from "../src/errors.ts";
 import {
@@ -18,7 +18,7 @@ import {
   type SytuiTextInputController,
 } from "../src/input-binding.ts";
 import type { SytuiInputPointerMetadata } from "../src/input-pointer.ts";
-import type { SytuiCommandInvocation } from "../src/public-types.ts";
+import type { SytuiCommandInvocation, UIActionContext } from "../src/public-types.ts";
 
 function artifactsFor(element: UIElement): InputInteractionArtifactSnapshot {
   const rendered = renderElement(element, {
@@ -74,8 +74,38 @@ function pointerInvocation(
     commandId: "editor.focus",
     gesture: phase === "move" ? "drag" : "activate",
     inputRoute: "pointer",
-    pointer: { phase, column, row: 0, deltaRow: 0, modifiers },
+    pointer: { phase, column, deltaColumn: 0, row: 0, deltaRow: 0, modifiers },
     targetId: nodeId,
+  };
+}
+
+function emptyAccessibility(): InputInteractionArtifactSnapshot["accessibility"] {
+  return {
+    spec: { contractId: "accessibility", revision: "0.4" },
+    sessionGeneration: "0",
+    revision: "0",
+    focusedNodeId: null,
+    nodes: [],
+    textualProjection: [],
+    liveUpdates: [],
+    fullResync: false,
+  };
+}
+
+function emptyArtifacts(
+  commandTargets: NonNullable<InputInteractionArtifactSnapshot["commandTargets"]>,
+): InputInteractionArtifactSnapshot {
+  return {
+    accessibility: emptyAccessibility(),
+    bindings: [],
+    commandTargets,
+    focusOrder: [],
+    focusScopes: [],
+    hitRegions: [],
+    parents: [],
+    sceneRevision: "0",
+    sessionGeneration: "0",
+    targets: [],
   };
 }
 
@@ -792,8 +822,13 @@ describe("public input keyboard bridge", () => {
 
   it("projects complete keyboard and pointer route details to action handlers", async () => {
     const contexts: UIActionContext[] = [];
+    const invocations: SytuiCommandInvocation[] = [];
     const options = createActionInteractionOptions(
-      undefined,
+      {
+        onCommand: (invocation) => {
+          invocations.push(invocation);
+        },
+      },
       {
         probe: (context) => {
           contexts.push(context);
@@ -825,6 +860,48 @@ describe("public input keyboard bridge", () => {
       commandId: "probe",
       gesture: "context",
       inputRoute: "pointer",
+      pointer: {
+        deltaColumn: 0,
+        deltaRow: 0,
+        modifiers: ["shift"],
+        phase: "press",
+        column: 12,
+        row: 3,
+      },
+      targetId: 1n,
+    });
+    await onCommandAsync({
+      actionId: "9",
+      arguments: {},
+      button: "primary",
+      commandId: "probe",
+      gesture: "drag",
+      inputRoute: "pointer",
+      pointer: {
+        deltaColumn: 2,
+        deltaRow: -1,
+        modifiers: ["control", "meta"],
+        phase: "move",
+        column: 14,
+        row: 2,
+      },
+      targetId: 1n,
+    });
+    await onCommandAsync({
+      actionId: "10",
+      arguments: {},
+      button: null,
+      commandId: "probe",
+      gesture: "scroll",
+      inputRoute: "pointer",
+      pointer: {
+        deltaColumn: 0,
+        deltaRow: -3,
+        modifiers: ["alt"],
+        phase: "wheel",
+        column: 14,
+        row: 2,
+      },
       targetId: 1n,
     });
 
@@ -845,7 +922,111 @@ describe("public input keyboard bridge", () => {
         gesture: "context",
         inputRoute: "pointer",
         nodeId: "1",
+        pointer: {
+          dx: 0,
+          dy: 0,
+          modifiers: ["shift"],
+          phase: "press",
+          x: 12,
+          y: 3,
+        },
       },
+      {
+        actionId: "9",
+        button: "primary",
+        commandId: "probe",
+        gesture: "drag",
+        inputRoute: "pointer",
+        nodeId: "1",
+        pointer: {
+          dx: 2,
+          dy: -1,
+          modifiers: ["control", "meta"],
+          phase: "move",
+          x: 14,
+          y: 2,
+        },
+      },
+      {
+        actionId: "10",
+        button: null,
+        commandId: "probe",
+        gesture: "scroll",
+        inputRoute: "pointer",
+        nodeId: "1",
+        pointer: {
+          dx: 0,
+          dy: -3,
+          modifiers: ["alt"],
+          phase: "wheel",
+          wheel: { delta: -3, direction: "up" },
+          x: 14,
+          y: 2,
+        },
+      },
+    ]);
+    expect(invocations).toHaveLength(4);
+    expect(invocations[3]?.pointer).toEqual({
+      column: 14,
+      deltaColumn: 0,
+      deltaRow: -3,
+      modifiers: ["alt"],
+      phase: "wheel",
+      row: 2,
+    });
+  });
+
+  it("captures the pointer target before an async observer can replace artifacts", async () => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const contexts: UIActionContext[] = [];
+    let artifacts: InputInteractionArtifactSnapshot = emptyArtifacts([
+      { actionId: 7n, commandId: "probe", nodeId: 7n, semanticCommandId: "probe" },
+    ]);
+    const options = createActionInteractionOptions(
+      {
+        onCommandAsync: async () => {
+          entered.resolve();
+          await release.promise;
+        },
+      },
+      {
+        probe: (context) => {
+          contexts.push(context);
+        },
+      },
+      undefined,
+      [],
+      () => artifacts,
+      () => null,
+    );
+    const onCommandAsync = requireActionCommandHandler(options);
+    const pending = onCommandAsync({
+      actionId: null,
+      arguments: {},
+      button: "primary",
+      commandId: "probe",
+      gesture: "activate",
+      inputRoute: "pointer",
+      pointer: {
+        deltaColumn: 0,
+        deltaRow: 0,
+        modifiers: [],
+        phase: "release",
+        column: 2,
+        row: 1,
+      },
+      targetId: 7n,
+    });
+    await entered.promise;
+    artifacts = emptyArtifacts([
+      { actionId: 8n, commandId: "probe", nodeId: 8n, semanticCommandId: "replacement" },
+    ]);
+    release.resolve();
+
+    await expect(pending).resolves.toBeUndefined();
+    expect(contexts).toEqual([
+      expect.objectContaining({ actionId: "7", commandId: "probe", nodeId: "7" }),
     ]);
   });
 

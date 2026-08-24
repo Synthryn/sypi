@@ -1,4 +1,4 @@
-import type { UIActionBinding, UIKey, UILayoutStyle } from "@sytui/jsx";
+import type { UIActionBinding, UIKey, UILayoutStyle, UIPointerRoute } from "@sytui/jsx";
 import { createActionBinding } from "./actions.ts";
 import { fraction } from "./component-helpers.ts";
 
@@ -65,6 +65,27 @@ export function actionBindings(
   ]);
 }
 
+/** Append missing pointer routes without rebuilding authored action IDs. */
+export function appendPointerRoutes(
+  bindings: readonly UIActionBinding[] | undefined,
+  routes: readonly UIPointerRoute[],
+): readonly UIActionBinding[] | undefined {
+  if (bindings === undefined || routes.length === 0) return bindings;
+  return Object.freeze(
+    bindings.map((binding) => {
+      const pointerRoutes = [...(binding.pointerRoutes ?? [])];
+      const seen = new Set(pointerRoutes.map(pointerRouteKey));
+      for (const route of routes) {
+        const key = pointerRouteKey(route);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        pointerRoutes.push(Object.freeze({ ...route }));
+      }
+      return Object.freeze({ ...binding, pointerRoutes: Object.freeze(pointerRoutes) });
+    }),
+  );
+}
+
 export function selectionNavigationBindings(
   label: string,
   disabled: boolean,
@@ -124,12 +145,23 @@ export function editorBindings(
   saveCommandId: string,
   cancelCommandId: string,
   disabled: boolean,
+  focusKey = "Enter",
 ): readonly UIActionBinding[] {
+  const focusBinding = appendPointerRoutes(
+    actionBindings("editor.focus", "focus editor", disabled, [focusKey]),
+    [{ gesture: "drag", button: "primary" }],
+  );
   return Object.freeze([
-    ...actionBindings("editor.focus", "focus editor", disabled, ["Enter"]),
+    ...(focusBinding ?? []),
     ...actionBindings(saveCommandId, "save editor", disabled, ["Control+S"]),
     ...actionBindings(cancelCommandId, "cancel editor", disabled, ["Escape"]),
   ]);
+}
+
+function pointerRouteKey(route: UIPointerRoute): string {
+  const button =
+    route.button === undefined ? "default" : route.button === null ? "any" : route.button;
+  return `${route.gesture}:${button}`;
 }
 
 export function dismissBindings(commandId: string, title: string): readonly UIActionBinding[] {

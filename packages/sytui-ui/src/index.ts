@@ -72,6 +72,7 @@ import {
 } from "@sytui/jsx";
 import type { DialogController } from "@sytui/controllers";
 import { createActionBinding } from "./actions.ts";
+import { cleanProps } from "./component-utils.ts";
 import {
   boundedColumns,
   boundedSidebarWidth,
@@ -281,6 +282,7 @@ export type {
   SwitchProps,
   FeedbackTone,
 } from "./components.ts";
+export * from "./catalogue-phase2.ts";
 export {
   createExtensionScope,
   MAX_EXTENSION_CHILDREN,
@@ -457,6 +459,8 @@ export {
 } from "./progress.ts";
 export type { ProgressProps } from "./progress.ts";
 export * from "./prompt-tools.ts";
+export * from "./theme-picker.ts";
+export * from "./which-key.ts";
 
 /** A neutral layout surface for composing application-owned primitives. */
 export interface BoxProps extends UICommonProps {
@@ -855,12 +859,4 @@ function drawerCells(value: number): Readonly<{ readonly kind: "cells"; readonly
     kind: "cells",
     value: Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0,
   });
-}
-
-function cleanProps(props: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
-  const clean: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(props)) {
-    if (value !== undefined) clean[key] = value;
-  }
-  return clean;
 }

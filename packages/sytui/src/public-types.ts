@@ -237,6 +237,36 @@ export interface SytuiKeyStroke {
   readonly modifiers?: readonly ("alt" | "control" | "meta" | "shift")[];
 }
 
+/** A bounded phase carried by a semantic pointer command. */
+export type SytuiPointerPhase = "cancel" | "move" | "press" | "release" | "wheel";
+
+/** Direction of a terminal wheel sample after host normalization. */
+export type SytuiPointerWheelDirection = "down" | "left" | "right" | "up";
+
+/** Terminal-native pointer metadata preserved on command invocations. */
+export interface SytuiPointerMetadata {
+  readonly phase: SytuiPointerPhase;
+  readonly column: number;
+  readonly row: number;
+  readonly deltaColumn: number;
+  readonly deltaRow: number;
+  readonly modifiers: readonly ("alt" | "control" | "meta" | "shift")[];
+}
+
+/** Pointer metadata exposed to application action handlers. */
+export interface SytuiActionPointerMetadata {
+  readonly phase: SytuiPointerPhase;
+  readonly x: number;
+  readonly y: number;
+  readonly dx: number;
+  readonly dy: number;
+  readonly modifiers: readonly ("alt" | "control" | "meta" | "shift")[];
+  readonly wheel?: Readonly<{
+    readonly direction: SytuiPointerWheelDirection;
+    readonly delta: number;
+  }>;
+}
+
 /** Action context delivered by facade-managed semantic action handlers. */
 export interface UIActionContext {
   readonly nodeId: string;
@@ -248,6 +278,8 @@ export interface UIActionContext {
   readonly sequence?: readonly SytuiKeyStroke[];
   readonly gesture?: "activate" | "context" | "drag" | "scroll";
   readonly button?: "auxiliary" | "primary" | "secondary" | null;
+  /** Coordinates and motion captured with the command-producing pointer receipt. */
+  readonly pointer?: SytuiActionPointerMetadata;
 }
 
 export type UIActionHandler = (context: UIActionContext) => void | Promise<void>;
@@ -432,6 +464,8 @@ export interface SytuiCommandInvocation {
   readonly sequence?: readonly SytuiKeyStroke[];
   readonly gesture?: "activate" | "context" | "drag" | "scroll";
   readonly button?: "auxiliary" | "primary" | "secondary" | null;
+  /** Terminal pointer metadata captured when this command was matched. */
+  readonly pointer?: SytuiPointerMetadata;
 }
 export interface SytuiFocusScopeDefinition {
   readonly id: string;

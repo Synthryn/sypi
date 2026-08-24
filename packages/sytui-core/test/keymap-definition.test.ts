@@ -34,7 +34,10 @@ describe("typed keymap definition", () => {
   });
 
   it("normalizes caller-provided strokes without exposing mutable input", () => {
-    const source = [{ key: "P", modifiers: ["meta"] as const }];
+    const source: Array<{
+      key: string;
+      modifiers: readonly ("control" | "meta" | "shift" | "alt")[];
+    }> = [{ key: "P", modifiers: ["meta"] }];
     const formatted = formatCanonicalKeySequence(source);
     expect(valueOf(formatted).sequence).toEqual([{ key: "p", modifiers: ["meta"] }]);
     source[0] = { key: "x", modifiers: [] };

@@ -1,10 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { Button, Dialog, Editor, Popover, Stack, Text } from "../src/index.ts";
+import {
+  Button,
+  createActionRegistry,
+  Dialog,
+  Editor,
+  Popover,
+  Stack,
+  Text,
+} from "../src/index.ts";
 import { Overlay, projectElement, renderElement } from "@sytui/jsx";
 import { TextInputController } from "@sytui/controllers";
 import type { SceneNode, SceneSnapshot } from "@sytui/spec";
-import { requireRender } from "./helpers.ts";
+import { nodeForCommand, projectUi, requireRender } from "./helpers.ts";
 
 function requireProjectedScene(result: ReturnType<typeof projectElement>): SceneSnapshot {
   if (!result.ok) throw new Error(result.error.code);
@@ -126,7 +134,7 @@ describe("@sytui/ui overlays and editing", () => {
     const custom = Editor({
       label: "message",
       value: "draft",
-      semantics: { description: "compose release notes" },
+      semantics: { role: "textbox", description: "compose release notes" },
     });
 
     expect(editor).toMatchObject({
@@ -138,6 +146,24 @@ describe("@sytui/ui overlays and editing", () => {
       },
     });
     expect(custom.props.semantics).toMatchObject({ description: "compose release notes" });
+  });
+
+  it("dispatches the editor focus route from both keyboard and mouse drag input", async () => {
+    const scene = projectUi(Editor({ id: "message", label: "message", value: "draft" }));
+    const registry = createActionRegistry();
+    expect(registry.register("editor.focus", () => undefined)).toMatchObject({ ok: true });
+    const node = nodeForCommand(scene, "editor.focus");
+
+    await expect(
+      registry.dispatch(scene, node.id, { kind: "keyboard", key: "Control+Enter" }),
+    ).resolves.toMatchObject({ ok: true, value: { commandId: "editor.focus" } });
+    await expect(
+      registry.dispatch(scene, node.id, {
+        kind: "pointer",
+        gesture: "drag",
+        button: "primary",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { commandId: "editor.focus" } });
   });
 
   it("uses Popover.anchorId for placement without overwriting generic relationships", () => {

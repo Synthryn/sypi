@@ -258,6 +258,21 @@ describe("SyTUI content surfaces", () => {
     expect(controller.snapshot.metrics.resets).toBe(1);
   });
 
+  it("keeps repeated public source props lossless and canonical", () => {
+    const source = "before\n\n```ts\nconst answer = 42;\n```\n";
+    const first = Markdown({ source });
+    const second = Markdown({ source });
+
+    expect(textOf(second)).toContain("const answer = 42;");
+    expect(textOf(second)).not.toContain(MARKDOWN_TRUNCATION_MARKER);
+    expect(second.children[1]?.props.semantics).toMatchObject({
+      role: "region",
+      name: "ts code",
+      description: "ts",
+    });
+    expect(textOf(first)).toBe(textOf(second));
+  });
+
   it("keeps append-only input bounded at the public source limit", () => {
     const controller = new MarkdownController();
     const snapshot = controller.append(

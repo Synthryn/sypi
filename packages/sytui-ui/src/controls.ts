@@ -16,7 +16,7 @@ import {
   withRole,
   withValue,
 } from "./component-helpers.ts";
-import { actionBindings, cleanProps } from "./component-utils.ts";
+import { actionBindings, appendPointerRoutes, cleanProps } from "./component-utils.ts";
 import type { CatalogueComponent, ButtonProps, InputProps, TextProps } from "./component-types.ts";
 import { mergeUIClassName, UI_THEME_CLASS_NAMES } from "./theme.ts";
 
@@ -115,9 +115,12 @@ export const Input: CatalogueComponent<InputProps> = (props: InputProps): UIElem
       ),
       bindings:
         rest.bindings === undefined
-          ? actionBindings("input.focus", "focus input", disabled, [
-              multiline ? "Control+Enter" : "Enter",
-            ])
+          ? appendPointerRoutes(
+              actionBindings("input.focus", "focus input", disabled, [
+                multiline ? "Control+Enter" : "Enter",
+              ]),
+              [{ gesture: "drag", button: "primary" }],
+            )
           : disabled
             ? disableBindings(rest.bindings)
             : rest.bindings,

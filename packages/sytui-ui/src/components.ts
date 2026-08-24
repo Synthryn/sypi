@@ -34,6 +34,25 @@ export {
   Tree,
 } from "./catalogue.ts";
 export { Form, FormField } from "./forms.ts";
+export {
+  Accordion,
+  Badge,
+  Divider,
+  Meter,
+  Pagination,
+  Spinner,
+  Tooltip,
+} from "./catalogue-phase2.ts";
+export type {
+  AccordionItem,
+  AccordionProps,
+  BadgeProps,
+  DividerProps,
+  MeterProps,
+  PaginationProps,
+  SpinnerProps,
+  TooltipProps,
+} from "./catalogue-phase2.ts";
 export type {
   AppShellProps,
   CatalogueTone,

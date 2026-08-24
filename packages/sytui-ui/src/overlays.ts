@@ -214,7 +214,7 @@ export const Editor: CatalogueComponent<EditorProps> = (props: EditorProps): UIE
       ),
       bindings:
         bindings === undefined
-          ? multilineEditorBindings(saveCommandId, cancelCommandId, disabled)
+          ? editorBindings(saveCommandId, cancelCommandId, disabled, "Control+Enter")
           : disabled
             ? disableBindings(bindings)
             : bindings,
@@ -333,25 +333,4 @@ function lowerBound(values: readonly number[], target: number): number {
     else lower = middle + 1;
   }
   return lower;
-}
-
-function multilineEditorBindings(
-  saveCommandId: string,
-  cancelCommandId: string,
-  disabled: boolean,
-): ReturnType<typeof editorBindings> {
-  return Object.freeze(
-    editorBindings(saveCommandId, cancelCommandId, disabled).map((binding) =>
-      binding.commandId === "editor.focus"
-        ? Object.freeze({
-            ...binding,
-            keyboardRoutes: Object.freeze([{ keys: Object.freeze(["Control+Enter"]) }]),
-            pointerRoutes: Object.freeze([
-              ...(binding.pointerRoutes ?? []),
-              Object.freeze({ gesture: "drag" as const, button: "primary" as const }),
-            ]),
-          })
-        : binding,
-    ),
-  );
 }

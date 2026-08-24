@@ -143,8 +143,71 @@ describe("SyTUI progress and log content surfaces", () => {
       value: "retry log",
     });
   });
+
+  it("filters before materializing the bounded tail", () => {
+    const entries: LogViewerEntry[] = Array.from({ length: 8_192 }, (_, index) => ({
+      id: index,
+      message: logMessageFor(index),
+    }));
+    const surface = LogViewer({ entries, search: "WORKER", maxMaterialized: 3 });
+
+    expect(surface.children).toHaveLength(3);
+    expect(textOf(surface)).toContain("worker 8190");
+    expect(textOf(surface)).not.toContain("request");
+    expect(surface.props).toMatchObject({
+      semantics: {
+        role: "log",
+        value: "4096 matching entries of 8192",
+        description: "searching for WORKER; following tail",
+      },
+    });
+  });
+
+  it("reports bounded search input and supports explicit case sensitivity", () => {
+    const query = "A".repeat(600);
+    const insensitive = LogViewer({
+      lines: ["Alpha", "beta"],
+      search: "alpha",
+      maxMaterialized: 2,
+    });
+    const sensitive = LogViewer({
+      lines: ["Alpha", "alpha"],
+      query: "alpha",
+      caseSensitive: true,
+      maxMaterialized: 2,
+    });
+    const bounded = LogViewer({ lines: ["alpha"], search: query });
+
+    expect(textOf(insensitive)).toContain("Alpha");
+    expect(textOf(sensitive)).toContain("alpha");
+    expect(textOf(sensitive)).not.toContain("Alpha");
+    expect(descriptionOf(bounded)).toContain("log: search query truncated");
+  });
+
+  it("shows a receipt when one record exceeds the retained line window", () => {
+    const surface = LogViewer({
+      entries: [{ id: "burst", message: "x\n".repeat(8_192) }],
+      maxMaterialized: 3,
+    });
+
+    expect(textOf(surface)).toContain(LOG_VIEWER_TRUNCATION_MARKER);
+    expect(descriptionOf(surface)).toContain("older entries omitted");
+  });
 });
 
 function levelFor(index: number): LogViewerEntry["level"] {
   return index % 2 === 0 ? "info" : "debug";
+}
+
+function logMessageFor(index: number): string {
+  return index % 2 === 0 ? `worker ${String(index)}` : `request ${String(index)}`;
+}
+
+function descriptionOf(element: UIElement): string | undefined {
+  const semantics: unknown = element.props.semantics;
+  if (semantics === null || typeof semantics !== "object" || Array.isArray(semantics)) {
+    return undefined;
+  }
+  const description: unknown = (semantics as { readonly description?: unknown }).description;
+  return typeof description === "string" ? description : undefined;
 }

@@ -143,6 +143,16 @@ describe("SyTUI CodeBlock surface", () => {
     }
   });
 
+  it("does not split newline-heavy input before the row budget", () => {
+    const surface = CodeBlock({
+      code: "\n".repeat(MAX_CODE_BLOCK_LINES + 8),
+      maxLines: 4,
+    });
+
+    expect(surface.children).toHaveLength(4);
+    expect(textOf(surface)).toContain(CODE_TRUNCATION_MARKER);
+  });
+
   it("truncates built-in highlighting on aggregate token budget", () => {
     const source = Array.from(
       { length: MAX_CODE_BLOCK_LINES },

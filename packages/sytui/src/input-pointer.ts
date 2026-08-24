@@ -2,7 +2,11 @@ import { inputLineRanges, segmentUnicode } from "@sytui/core";
 
 import { SytuiAppError } from "./errors.ts";
 import type { SytuiInputBinding, SytuiTextInputController } from "./input-binding.ts";
-import type { SytuiInputMouseEvent } from "./public-types.ts";
+import type {
+  SytuiActionPointerMetadata,
+  SytuiInputMouseEvent,
+  SytuiPointerMetadata,
+} from "./public-types.ts";
 
 export interface SytuiInputHitRegion {
   readonly targetId: bigint;
@@ -31,12 +35,33 @@ export interface SytuiInputPointerArtifacts {
   readonly hitRegions?: readonly SytuiInputHitRegion[];
 }
 
-export interface SytuiInputPointerMetadata {
-  readonly phase: "cancel" | "move" | "press" | "release" | "wheel";
-  readonly column: number;
-  readonly row: number;
-  readonly deltaRow: number;
-  readonly modifiers: readonly ("alt" | "control" | "meta" | "shift")[];
+/** Internal spelling retained for the text-input bridge's command adapter. */
+export type SytuiInputPointerMetadata = SytuiPointerMetadata;
+
+export function actionPointerForInvocation(
+  pointer: SytuiPointerMetadata | undefined,
+): SytuiActionPointerMetadata | undefined {
+  if (pointer === undefined) return undefined;
+  const wheel = pointer.phase === "wheel" ? wheelMetadata(pointer) : undefined;
+  return Object.freeze({
+    dx: pointer.deltaColumn,
+    dy: pointer.deltaRow,
+    modifiers: Object.freeze([...pointer.modifiers]),
+    phase: pointer.phase,
+    x: pointer.column,
+    y: pointer.row,
+    ...(wheel === undefined ? {} : { wheel }),
+  });
+}
+
+function wheelMetadata(pointer: SytuiPointerMetadata): SytuiActionPointerMetadata["wheel"] {
+  const deltaColumn = pointer.deltaColumn;
+  const deltaRow = pointer.deltaRow;
+  const delta = deltaColumn !== 0 ? deltaColumn : deltaRow;
+  if (delta === 0) return undefined;
+  const direction =
+    deltaColumn !== 0 ? (deltaColumn < 0 ? "left" : "right") : deltaRow < 0 ? "up" : "down";
+  return Object.freeze({ delta, direction });
 }
 
 export interface PointerSelectionState {

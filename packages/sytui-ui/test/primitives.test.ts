@@ -17,6 +17,7 @@ import {
   createActionBinding,
   createActionRegistry,
 } from "../src/index.ts";
+import { appendPointerRoutes } from "../src/component-utils.ts";
 import { dispatchPair, nodeForCommand, projectUi } from "./helpers.ts";
 
 describe("@sytui/ui primitive bindings", () => {
@@ -45,7 +46,10 @@ describe("@sytui/ui primitive bindings", () => {
           {
             commandId: "input.focus",
             keyboardRoutes: [{ keys: ["Enter"] }],
-            pointerRoutes: [{ gesture: "activate", button: "primary" }],
+            pointerRoutes: [
+              { gesture: "activate", button: "primary" },
+              { gesture: "drag", button: "primary" },
+            ],
           },
         ],
       },
@@ -78,6 +82,64 @@ describe("@sytui/ui primitive bindings", () => {
         key: "Control+Enter",
       }),
     ).resolves.toMatchObject({ ok: true, value: { commandId: "input.focus" } });
+    await expect(
+      registry.dispatch(scene, node.id, {
+        kind: "pointer",
+        gesture: "drag",
+        button: "primary",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { commandId: "input.focus" } });
+  });
+
+  it("keeps default input click and drag routes dispatchable", async () => {
+    const scene = projectUi(Input({ id: "query", label: "Query" }));
+    const registry = createActionRegistry();
+    expect(registry.register("input.focus", () => undefined)).toMatchObject({ ok: true });
+    const node = nodeForCommand(scene, "input.focus");
+
+    await expect(
+      registry.dispatch(scene, node.id, {
+        kind: "pointer",
+        gesture: "activate",
+        button: "primary",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { commandId: "input.focus" } });
+    await expect(
+      registry.dispatch(scene, node.id, {
+        kind: "pointer",
+        gesture: "drag",
+        button: "primary",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { commandId: "input.focus" } });
+  });
+
+  it("preserves action identity while adding a missing pointer route", () => {
+    const bindings = appendPointerRoutes(
+      [
+        {
+          actionId: "row-1",
+          commandId: "input.focus",
+          keyboardRoutes: [{ keys: ["Enter"] }],
+          pointerRoutes: [{ gesture: "activate", button: "primary" }],
+        },
+      ],
+      [
+        { gesture: "activate", button: "primary" },
+        { gesture: "drag", button: "primary" },
+      ],
+    );
+    expect(bindings).toEqual([
+      {
+        actionId: "row-1",
+        commandId: "input.focus",
+        keyboardRoutes: [{ keys: ["Enter"] }],
+        pointerRoutes: [
+          { gesture: "activate", button: "primary" },
+          { gesture: "drag", button: "primary" },
+        ],
+      },
+    ]);
+    expect(bindings?.[0]?.actionId).toBe("row-1");
   });
 
   it("creates an immutable paired binding for third-party primitives", () => {
