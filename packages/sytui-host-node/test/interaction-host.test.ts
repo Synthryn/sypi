@@ -915,8 +915,8 @@ describe("SyTUI input interaction host", () => {
             phase: "move",
             column: 5,
             row: 2,
-            deltaColumn: 0,
-            deltaRow: 0,
+            deltaColumn: 3,
+            deltaRow: 1,
             modifiers: ["control"],
           },
         },
@@ -949,6 +949,111 @@ describe("SyTUI input interaction host", () => {
       "button.activate",
       "canvas.scroll",
     ]);
+  });
+
+  it("does not dispatch drag before a press owns the pointer", () => {
+    const invocations: CommandInvocation[] = [];
+    const { commands, host, seen } = hostFixture({
+      onCommand: (invocation) => {
+        invocations.push(invocation);
+      },
+    });
+    expect(
+      commands.register({
+        id: "canvas.drag",
+        title: "drag canvas",
+        source: "focused-component",
+        targetId: 2n,
+        pointerRoutes: [{ gesture: "drag", button: "primary" }],
+      }),
+    ).toMatchObject({ ok: true });
+
+    const move = firstEvent(parse(`${escape}[<32;6;3M`));
+    expect(host.dispatch(move)).toMatchObject({
+      ok: true,
+      value: { route: "pointer", handled: false, targetId: null, command: null, pointer: null },
+    });
+    expect(invocations).toEqual([]);
+    expect(seen).toEqual([]);
+  });
+
+  it("clears drag ownership after release and terminal focus loss", () => {
+    const invocations: CommandInvocation[] = [];
+    const { commands, host } = hostFixture({
+      onCommand: (invocation) => {
+        invocations.push(invocation);
+      },
+    });
+    expect(
+      commands.register({
+        id: "canvas.drag",
+        title: "drag canvas",
+        source: "focused-component",
+        targetId: 2n,
+        pointerRoutes: [{ gesture: "drag", button: "primary" }],
+      }),
+    ).toMatchObject({ ok: true });
+
+    expect(host.dispatch(firstEvent(parse(`${escape}[<0;3;2M`)))).toMatchObject({ ok: true });
+    expect(host.dispatch(firstEvent(parse(`${escape}[<0;3;2m`)))).toMatchObject({
+      ok: true,
+      value: { pointer: { activated: true } },
+    });
+    expect(host.dispatch(firstEvent(parse(`${escape}[<32;6;3M`)))).toMatchObject({
+      ok: true,
+      value: { handled: false, targetId: null, command: null, pointer: null },
+    });
+    expect(invocations.map((invocation) => invocation.commandId)).toEqual(["button.activate"]);
+
+    expect(host.dispatch(firstEvent(parse(`${escape}[<0;3;2M`)))).toMatchObject({ ok: true });
+    expect(host.dispatch({ type: "focus", focused: false, routeGeneration: "0" })).toMatchObject({
+      ok: true,
+      value: { route: "focus", terminalFocused: false },
+    });
+    expect(host.dispatch(firstEvent(parse(`${escape}[<32;6;3M`)))).toMatchObject({
+      ok: true,
+      value: { handled: false, targetId: null, command: null, pointer: null },
+    });
+    expect(invocations.map((invocation) => invocation.commandId)).toEqual(["button.activate"]);
+  });
+
+  it("clears drag ownership when the input route generation changes", () => {
+    const invocations: CommandInvocation[] = [];
+    const { commands, host } = hostFixture({
+      onCommand: (invocation) => {
+        invocations.push(invocation);
+      },
+    });
+    expect(
+      commands.register({
+        id: "canvas.drag",
+        title: "drag canvas",
+        source: "focused-component",
+        targetId: 2n,
+        pointerRoutes: [{ gesture: "drag", button: "primary" }],
+      }),
+    ).toMatchObject({ ok: true });
+
+    expect(host.dispatch(firstEvent(parse(`${escape}[<0;3;2M`)))).toMatchObject({ ok: true });
+    expect(
+      host.dispatch({ type: "key", key: "z", modifiers: [], routeGeneration: "next" }),
+    ).toMatchObject({ ok: true });
+    expect(
+      host.dispatch({
+        type: "mouse",
+        action: "move",
+        button: "primary",
+        column: 5,
+        row: 2,
+        delta: 0,
+        modifiers: [],
+        routeGeneration: "next",
+      }),
+    ).toMatchObject({
+      ok: true,
+      value: { handled: false, targetId: null, command: null, pointer: null },
+    });
+    expect(invocations).toEqual([]);
   });
 
   it("coalesces equivalent wheel runs without reordering keyboard input", async () => {

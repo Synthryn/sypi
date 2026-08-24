@@ -7,7 +7,16 @@ import type {
 import type { InputInteractionArtifactSnapshot } from "./interaction-artifacts.ts";
 import type { InputKeyEvent, InputMouseEvent, InputTextEvent } from "./index.ts";
 
-export function pointerMetadata(event: InputMouseEvent, wheelDelta: number): PointerEventMetadata {
+interface PointerPosition {
+  readonly column: number;
+  readonly row: number;
+}
+
+export function pointerMetadata(
+  event: InputMouseEvent,
+  wheelDelta: number,
+  previousPosition?: PointerPosition,
+): PointerEventMetadata {
   const modifiers: KeyModifier[] = event.modifiers.map((modifier) =>
     modifier === "ctrl" ? "control" : modifier,
   );
@@ -15,8 +24,16 @@ export function pointerMetadata(event: InputMouseEvent, wheelDelta: number): Poi
     phase: event.action,
     column: event.column,
     row: event.row,
-    deltaColumn: 0,
-    deltaRow: event.action === "wheel" ? wheelDelta : 0,
+    deltaColumn:
+      event.action === "wheel" || previousPosition === undefined
+        ? 0
+        : event.column - previousPosition.column,
+    deltaRow:
+      event.action === "wheel"
+        ? wheelDelta
+        : previousPosition === undefined
+          ? 0
+          : event.row - previousPosition.row,
     modifiers: Object.freeze(modifiers),
   });
 }

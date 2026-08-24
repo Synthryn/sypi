@@ -1,0 +1,60 @@
+import {
+  type InteractionInput,
+  type InteractionResult,
+  type PointerOutcome,
+  type PointerRouter,
+} from "@sytui/core";
+import type { InputMouseEvent, InputMouseButton } from "./input-parser-types.ts";
+
+export interface ActivePointerState {
+  readonly routeGeneration: string;
+  readonly button: InputMouseButton;
+  readonly column: number;
+  readonly row: number;
+}
+
+export function hasActivePointerForRoute(
+  activePointer: ActivePointerState | null,
+  event: InputMouseEvent,
+): boolean {
+  return (
+    activePointer !== null &&
+    activePointer.routeGeneration === event.routeGeneration &&
+    activePointer.button === event.button
+  );
+}
+
+export function dispatchPointerLifecycle(
+  pointer: PointerRouter,
+  input: Extract<InteractionInput, { readonly kind: "pointer" | "wheel" }>,
+): InteractionResult<PointerOutcome> {
+  if (input.kind === "wheel") return pointer.wheel(input);
+  if (input.phase === "press") return pointer.press(input);
+  if (input.phase === "release") return pointer.release(input);
+  return pointer.move(input);
+}
+
+export function nextActivePointerState(
+  event: InputMouseEvent,
+  outcome: PointerOutcome,
+  activePointer: ActivePointerState | null,
+): ActivePointerState | null {
+  if (event.action === "press") {
+    return outcome.targetId === null || outcome.ownerId === null
+      ? null
+      : Object.freeze({
+          routeGeneration: event.routeGeneration,
+          button: event.button,
+          column: event.column,
+          row: event.row,
+        });
+  }
+  if (event.action === "move" && activePointer !== null) {
+    return Object.freeze({ ...activePointer, column: event.column, row: event.row });
+  }
+  return event.action === "release" ? null : activePointer;
+}
+
+export function needsPointerCommand(event: InputMouseEvent, outcome: PointerOutcome): boolean {
+  return event.action === "wheel" || event.action === "move" || outcome.activated;
+}

@@ -56,6 +56,13 @@ import {
   pointerMetadata,
 } from "./interaction-event-normalization.ts";
 import {
+  dispatchPointerLifecycle,
+  hasActivePointerForRoute,
+  needsPointerCommand,
+  nextActivePointerState,
+  type ActivePointerState,
+} from "./interaction-pointer-state.ts";
+import {
   dispatchKeyText,
   dispatchKeyTextAsync,
   dispatchKeyboardEvent,
@@ -189,6 +196,8 @@ export class InputInteractionHost {
   readonly #preparations = new WeakSet<InputInteractionArtifactPreparation>();
   #terminalFocused = true;
   #viewport: InputInteractionViewport | null = null;
+  #routeGeneration: string | null = null;
+  #activePointer: ActivePointerState | null = null;
   readonly #receipt = createInteractionReceipt(() => ({
     terminalFocused: this.#terminalFocused,
     viewport: this.#viewport,
@@ -351,6 +360,8 @@ export class InputInteractionHost {
   }
 
   dispatch(event: InputParserEvent): InteractionResult<InputInteractionReceipt> {
+    const route = this.synchronizeRoute(event.routeGeneration);
+    if (!route.ok) return failure(route.error);
     switch (event.type) {
       case "key":
         return this.dispatchKey(event);
@@ -376,6 +387,8 @@ export class InputInteractionHost {
   async dispatchAsync(
     event: InputParserEvent,
   ): Promise<InteractionResult<InputInteractionReceipt>> {
+    const route = this.synchronizeRoute(event.routeGeneration);
+    if (!route.ok) return failure(route.error);
     switch (event.type) {
       case "key":
         return this.dispatchKeyAsync(event);
@@ -461,7 +474,19 @@ export class InputInteractionHost {
   }
 
   cancelPointer(): InteractionResult<PointerOutcome> {
-    return this.#pointer.cancel(POINTER_ID);
+    const cancelled = this.#pointer.cancel(POINTER_ID);
+    this.#activePointer = null;
+    return cancelled;
+  }
+
+  private synchronizeRoute(routeGeneration: string): InteractionResult<boolean> {
+    const previous = this.#routeGeneration;
+    this.#routeGeneration = routeGeneration;
+    if (previous === null || previous === routeGeneration) return success(true);
+    const cancelled = this.#pointer.cancel(POINTER_ID);
+    this.#activePointer = null;
+    if (!cancelled.ok) return cancelled;
+    return success(true);
   }
 
   replaceArtifacts(
@@ -639,7 +664,11 @@ export class InputInteractionHost {
     event: InputMouseEvent,
     wheelDelta: number = event.delta,
   ): InteractionResult<InputInteractionReceipt> {
-    const pointer = pointerMetadata(event, wheelDelta);
+    const activePointer = this.#activePointer;
+    if (event.action === "move" && !hasActivePointerForRoute(activePointer, event)) {
+      return this.#receipt(event, "pointer", false, null, null, null);
+    }
+    const pointer = pointerMetadata(event, wheelDelta, activePointer ?? undefined);
     const input = pointerInput(event, pointer);
     const button = input.kind === "wheel" ? null : input.button;
     if (event.action === "press") {
@@ -653,28 +682,24 @@ export class InputInteractionHost {
         }
       }
     }
-    const outcome =
-      input.kind === "wheel"
-        ? this.#pointer.wheel(input)
-        : input.phase === "press"
-          ? this.#pointer.press(input)
-          : input.phase === "release"
-            ? this.#pointer.release(input)
-            : this.#pointer.move(input);
-    if (!outcome.ok) return failure(outcome.error);
+    const outcome = dispatchPointerLifecycle(this.#pointer, input);
+    if (!outcome.ok) {
+      if (event.action === "release") this.#activePointer = null;
+      return failure(outcome.error);
+    }
+    this.#activePointer = nextActivePointerState(event, outcome.value, activePointer);
     const targetId = outcome.value.targetId;
     const ownerId = outcome.value.ownerId;
-    const command =
-      event.action === "wheel" || event.action === "move" || outcome.value.activated
-        ? dispatchPointerCommand(
-            this.#commands,
-            this.#focus,
-            normalizedPointerCommandGesture(event),
-            button,
-            ownerId,
-            pointer,
-          )
-        : success(null);
+    const command = needsPointerCommand(event, outcome.value)
+      ? dispatchPointerCommand(
+          this.#commands,
+          this.#focus,
+          normalizedPointerCommandGesture(event),
+          button,
+          ownerId,
+          pointer,
+        )
+      : success(null);
     if (!command.ok) return failure(command.error);
     if (command.value !== null) {
       const handler = invokeCommandSync(
@@ -701,7 +726,11 @@ export class InputInteractionHost {
     event: InputMouseEvent,
     wheelDelta: number = event.delta,
   ): Promise<InteractionResult<InputInteractionReceipt>> {
-    const pointer = pointerMetadata(event, wheelDelta);
+    const activePointer = this.#activePointer;
+    if (event.action === "move" && !hasActivePointerForRoute(activePointer, event)) {
+      return this.#receipt(event, "pointer", false, null, null, null);
+    }
+    const pointer = pointerMetadata(event, wheelDelta, activePointer ?? undefined);
     const input = pointerInput(event, pointer);
     const button = input.kind === "wheel" ? null : input.button;
     if (event.action === "press") {
@@ -715,27 +744,23 @@ export class InputInteractionHost {
         }
       }
     }
-    const outcome =
-      input.kind === "wheel"
-        ? this.#pointer.wheel(input)
-        : input.phase === "press"
-          ? this.#pointer.press(input)
-          : input.phase === "release"
-            ? this.#pointer.release(input)
-            : this.#pointer.move(input);
-    if (!outcome.ok) return failure(outcome.error);
+    const outcome = dispatchPointerLifecycle(this.#pointer, input);
+    if (!outcome.ok) {
+      if (event.action === "release") this.#activePointer = null;
+      return failure(outcome.error);
+    }
+    this.#activePointer = nextActivePointerState(event, outcome.value, activePointer);
     const ownerId = outcome.value.ownerId;
-    const command =
-      event.action === "wheel" || event.action === "move" || outcome.value.activated
-        ? dispatchPointerCommand(
-            this.#commands,
-            this.#focus,
-            normalizedPointerCommandGesture(event),
-            button,
-            ownerId,
-            pointer,
-          )
-        : success(null);
+    const command = needsPointerCommand(event, outcome.value)
+      ? dispatchPointerCommand(
+          this.#commands,
+          this.#focus,
+          normalizedPointerCommandGesture(event),
+          button,
+          ownerId,
+          pointer,
+        )
+      : success(null);
     if (!command.ok) return failure(command.error);
     if (command.value !== null) {
       const handler = await invokeCommandAsync(
@@ -759,6 +784,10 @@ export class InputInteractionHost {
 
   private dispatchFocus(event: InputFocusEvent): InteractionResult<InputInteractionReceipt> {
     this.#terminalFocused = event.focused;
+    if (!event.focused) {
+      const cancelled = this.cancelPointer();
+      if (!cancelled.ok) return failure(cancelled.error);
+    }
     return this.#receipt(event, "focus", true, this.#focus.state.focusedNodeId, null, null);
   }
 
