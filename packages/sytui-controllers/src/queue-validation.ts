@@ -119,7 +119,7 @@ export function normalizeApprovalRequest(
       !isRequiredBoundedText(id, limits.id) ||
       !isRequiredBoundedText(title, limits.text) ||
       !isOptionalBoundedText(description, limits.text) ||
-      !isRequiredBoundedText(tool, limits.text) ||
+      !isOptionalBoundedText(tool, limits.text) ||
       !isOptionalBoundedText(details, limits.text) ||
       (instanceToken !== undefined && !isBoundedToken(instanceToken, limits.id)) ||
       (risk !== undefined && (typeof risk !== "string" || !isApprovalRisk(risk)))
