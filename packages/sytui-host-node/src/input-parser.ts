@@ -537,7 +537,7 @@ export class InputParser extends InputParserBase {
       if (buttonCode === 2 || buttonCode === 3) {
         deltaColumn = buttonCode === 2 ? -1 : 1;
       } else {
-        delta = buttonCode === 0 ? 1 : -1;
+        delta = buttonCode === 0 ? -1 : 1;
       }
     } else if (release) {
       action = "release";

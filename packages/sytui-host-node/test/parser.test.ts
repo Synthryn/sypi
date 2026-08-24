@@ -291,8 +291,8 @@ describe("SyTUI bounded input parser", () => {
       row: 3,
       delta: 0,
     });
-    expect(events[3]).toMatchObject({ type: "mouse", action: "wheel", delta: 1, button: "none" });
-    expect(events[4]).toMatchObject({ type: "mouse", action: "wheel", delta: -1, button: "none" });
+    expect(events[3]).toMatchObject({ type: "mouse", action: "wheel", delta: -1, button: "none" });
+    expect(events[4]).toMatchObject({ type: "mouse", action: "wheel", delta: 1, button: "none" });
     expect(events[5]).toMatchObject({ type: "mouse", action: "release", button: "primary" });
   });
 
@@ -304,8 +304,8 @@ describe("SyTUI bounded input parser", () => {
     );
 
     expect(events).toMatchObject([
-      { type: "mouse", action: "wheel", delta: 1, button: "none" },
       { type: "mouse", action: "wheel", delta: -1, button: "none" },
+      { type: "mouse", action: "wheel", delta: 1, button: "none" },
       { type: "mouse", action: "wheel", delta: 0, deltaColumn: -1, button: "none" },
       { type: "mouse", action: "wheel", delta: 0, deltaColumn: 1, button: "none" },
     ]);

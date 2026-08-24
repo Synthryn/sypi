@@ -944,7 +944,7 @@ describe("SyTUI input interaction host", () => {
             column: 3,
             row: 2,
             deltaColumn: 0,
-            deltaRow: 2,
+            deltaRow: -2,
             modifiers: ["control"],
           },
         },
