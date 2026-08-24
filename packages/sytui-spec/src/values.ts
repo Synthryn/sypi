@@ -72,13 +72,18 @@ export interface DeclaredStyle {
 }
 
 export interface SemanticState {
+  /** Canonical state for checkbox, radio, and switch roles. */
   readonly checked: boolean | null;
+  /** Whether the semantic node is unavailable for interaction. */
   readonly disabled: boolean;
+  /** Canonical state for expandable controls and tree or grid rows. */
   readonly expanded: boolean | null;
+  /** Canonical state for options, tabs, rows, cells, and tree items. */
   readonly selected: boolean;
 }
 
 export interface SemanticInput {
+  /** Role-specific state support and live defaults are exported by semanticRoleSemantics. */
   readonly role: SemanticRole;
   readonly name: string;
   readonly description: string | null;

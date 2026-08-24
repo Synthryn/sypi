@@ -1,4 +1,10 @@
-import type { ContractError, DeclaredStyle, LengthValue } from "@sytui/spec";
+import type {
+  ContractError,
+  DeclaredStyle,
+  LengthValue,
+  SemanticRole,
+  SemanticRoleSemantics,
+} from "@sytui/spec";
 import type {
   AuthorStyle,
   StyleAttribute,
@@ -234,42 +240,11 @@ export interface UIStyle extends UIStylePatch {
   readonly conditions?: readonly string[];
 }
 
-export type UISemanticRole =
-  | "application"
-  | "alert"
-  | "button"
-  | "checkbox"
-  | "chart"
-  | "cell"
-  | "columnheader"
-  | "combobox"
-  | "dialog"
-  | "document"
-  | "form"
-  | "grid"
-  | "heading"
-  | "link"
-  | "listbox"
-  | "list"
-  | "listitem"
-  | "log"
-  | "menu"
-  | "menuitem"
-  | "option"
-  | "progressbar"
-  | "radio"
-  | "region"
-  | "row"
-  | "separator"
-  | "status"
-  | "switch"
-  | "tab"
-  | "tablist"
-  | "tabpanel"
-  | "textbox"
-  | "toolbar"
-  | "tree"
-  | "treeitem";
+/** Public role vocabulary kept in lockstep with the framework-neutral spec. */
+export type UISemanticRole = SemanticRole;
+
+/** Role-specific state and live-region guidance for component authors. */
+export type UISemanticRoleSemantics = SemanticRoleSemantics;
 
 export interface UISemanticState {
   readonly checked?: boolean | null;

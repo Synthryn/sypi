@@ -2,8 +2,10 @@ import {
   contractErrorContext,
   contractFailure,
   contractSuccess,
+  semanticRoleSemantics,
   SYTUI_CORE_CONTRACT_ID,
   SYTUI_CORE_REVISION,
+  SEMANTIC_ROLE_VALUES,
   validateContractValue,
   type ActionBinding,
   type ContractResult,
@@ -91,44 +93,6 @@ const DEFAULT_STYLE: DeclaredStyle = Object.freeze({
   }),
   interaction: Object.freeze({ disabled: false, focusable: false, pointerEvents: "auto" }),
 });
-
-const ROLE_VALUES: readonly SemanticInput["role"][] = [
-  "application",
-  "alert",
-  "button",
-  "checkbox",
-  "chart",
-  "cell",
-  "columnheader",
-  "combobox",
-  "dialog",
-  "document",
-  "form",
-  "grid",
-  "heading",
-  "link",
-  "listbox",
-  "list",
-  "listitem",
-  "log",
-  "menu",
-  "menuitem",
-  "option",
-  "progressbar",
-  "radio",
-  "region",
-  "row",
-  "separator",
-  "status",
-  "switch",
-  "tab",
-  "tablist",
-  "tabpanel",
-  "textbox",
-  "toolbar",
-  "tree",
-  "treeitem",
-];
 
 /** Projects a framework-neutral UIElement tree into the public scene contract. */
 export function projectElement(
@@ -580,25 +544,43 @@ function semanticInput(element: UIElement): SemanticInput | null {
   const role = semanticRole(stringValue(source.role));
   if (role === null) throw new SceneInputError("semantics require a supported role");
   const state = recordValue(source.state);
+  const policy = semanticRoleSemantics(role);
   return Object.freeze({
     role,
     name: stringValue(source.name) ?? labelForElement(element),
     description: stringValue(source.description),
     value: stringValue(source.value),
-    state: Object.freeze({
-      checked: triState(state?.checked),
-      disabled: booleanValue(state?.disabled) ?? false,
-      expanded: triState(state?.expanded),
-      selected: booleanValue(state?.selected) ?? false,
-    }),
+    state: semanticState(state, policy),
     relationships: Object.freeze(
       (arrayValue(source.relationships) ?? []).map((value) =>
         identifierValue(value, "relationship"),
       ),
     ),
-    live: liveValue(source.live),
+    live: liveValue(source.live, policy.defaultLive),
     sensitive: booleanValue(source.sensitive) ?? false,
   });
+}
+
+function semanticState(
+  source: Readonly<Record<string, UIPropValue>> | null,
+  policy: ReturnType<typeof semanticRoleSemantics>,
+): SemanticInput["state"] {
+  return Object.freeze({
+    checked: semanticStateValue(source, "checked", policy.state.checked === "required"),
+    disabled: booleanValue(source?.disabled) ?? false,
+    expanded: semanticStateValue(source, "expanded", policy.state.expanded === "required"),
+    selected: booleanValue(source?.selected) ?? false,
+  });
+}
+
+function semanticStateValue(
+  source: Readonly<Record<string, UIPropValue>> | null,
+  key: "checked" | "expanded",
+  required: boolean,
+): boolean | null {
+  const value = triState(source?.[key]);
+  if (source !== null && Object.hasOwn(source, key)) return value;
+  return required ? false : null;
 }
 
 function semanticStateBoolean(
@@ -803,15 +785,21 @@ function layerValue(value: UIPropValue | undefined): "chrome" | "modal" | "popov
 }
 
 function semanticRole(value: string | null): SemanticInput["role"] | null {
-  return value === null ? null : (ROLE_VALUES.find((candidate) => candidate === value) ?? null);
+  return value === null
+    ? null
+    : (SEMANTIC_ROLE_VALUES.find((candidate) => candidate === value) ?? null);
 }
 
 function triState(value: UIPropValue | undefined): boolean | null {
   return typeof value === "boolean" ? value : null;
 }
 
-function liveValue(value: UIPropValue | undefined): "assertive" | "off" | "polite" {
-  return value === "assertive" || value === "polite" ? value : "off";
+function liveValue(
+  value: UIPropValue | undefined,
+  fallback: "assertive" | "off" | "polite" = "off",
+): "assertive" | "off" | "polite" {
+  if (value === "assertive" || value === "polite" || value === "off") return value;
+  return fallback;
 }
 
 function sceneFailure(expected: string, received: string): ContractResult<never> {

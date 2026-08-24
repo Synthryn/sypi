@@ -86,7 +86,16 @@ export {
   type JsonSchemaNode,
   type SchemaEntrypoint,
 } from "./schema-documents.ts";
-export { isSemanticRole, SEMANTIC_ROLE_VALUES, type SemanticRole } from "./semantic-roles.ts";
+export {
+  isSemanticRole,
+  SEMANTIC_ROLE_SEMANTICS,
+  SEMANTIC_ROLE_VALUES,
+  semanticRoleSemantics,
+  type SemanticRole,
+  type SemanticRoleSemantics,
+  type SemanticStateKey,
+  type SemanticStateSupport,
+} from "./semantic-roles.ts";
 export { validateContractValue } from "./validation.ts";
 export type {
   AccessibilityNode,
