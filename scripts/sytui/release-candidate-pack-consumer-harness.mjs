@@ -1,4 +1,6 @@
 import { sameJson } from "./release-candidate-pack-support.mjs";
+import { consumerSemanticHarnessSource } from "./release-candidate-pack-consumer-semantics.mjs";
+import * as semanticValidation from "./release-candidate-pack-consumer-semantics-validation.mjs";
 
 export const REQUIRED_CONSUMER_TAKEOVER_COVERAGE = Object.freeze([
   "accessibility",
@@ -20,11 +22,13 @@ export function validateConsumerTakeoverCoverage(takeover) {
   ) {
     throw new Error("release candidate consumer takeover interaction coverage is incomplete");
   }
+  semanticValidation.validateSemanticTakeoverEvidence(takeover);
 }
 
 export function consumerHarnessSource(artifact) {
   return `const REQUIRED_TAKEOVER_COVERAGE = ${JSON.stringify(REQUIRED_CONSUMER_TAKEOVER_COVERAGE)};
-let takeoverInteractionCoverage = [];
+const REQUIRED_TAKEOVER_SEMANTICS = ${JSON.stringify(semanticValidation.REQUIRED_CONSUMER_TAKEOVER_SEMANTICS)};
+let takeoverInteractionCoverage = [], takeoverSemanticCoverage = [], takeoverSemanticEvidence = null;
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const packageDigests = Object.fromEntries(
   Object.entries(expected.packageDigests).map(([name, expectedDigest]) => {
@@ -78,6 +82,7 @@ function fixture({ noColor = false } = {}) {
   const editor = new controllers.TextInputController({ value: "draft", maxLength: 16_384 });
   const stream = new controllers.AgentStreamController({ maxBytes: 4 * 1024 * 1024, maxEntries: 4_096 });
   const interaction = { key: 0, mouse: 0, resize: 0 };
+  const actionContexts = [], commandInvocations = [], mouseCallbacks = [];
   const readEvents = [];
   const virtualized = ui.createVirtualizedList({
     label: "packed stream",
@@ -91,7 +96,7 @@ function fixture({ noColor = false } = {}) {
     initialState: { revision: 0 },
     render: (state, context) => ui.Stack({ children: [
       ui.Text({ text: "revision " + String(state.revision) }),
-      ui.Button({ children: "activate", commandId: "activate", label: "activate" }),
+      ui.Button({ bindings: [ui.createActionBinding({ commandId: "activate", title: "activate", keyboardRoutes: [{ keys: ["Enter"] }], pointerRoutes: [{ gesture: "activate", button: "primary" }, { gesture: "drag", button: "primary" }] })], children: "activate", commandId: "activate", label: "activate" }),
       ui.Markdown({ source: "# packed\\n\\n- bounded", streaming: true }),
       ui.Diff({ before: "before\\nkeep", after: "after\\nkeep", columns: context?.viewport.columns ?? 80, maxLines: 32 }),
       ui.Editor({ columns: context?.viewport.columns ?? 80, controller: editor, label: "editor" }),
@@ -111,14 +116,16 @@ function fixture({ noColor = false } = {}) {
       resourceProfile: { profileId: "sytui.release-candidate", revision: "0.1", outputBytes: 64 * 1024 * 1024, terminalOperations: 65_536, writeBoundaries: 65_536 },
     },
     interactionOptions: {
+      onCommand: (invocation) => { commandInvocations.push(invocation); },
       onKey: () => { interaction.key += 1; return true; },
-      onMouse: () => { interaction.mouse += 1; return true; },
+      onMouse: (event) => { interaction.mouse += 1; mouseCallbacks.push(event); return false; },
       onResize: () => { interaction.resize += 1; },
     },
+    actions: { activate: (context) => { actionContexts.push(context); } },
     render: { defaultViewport: { columns: 80, rows: 24 } },
     source,
   };
-  return { app: facade.createApp(options), editor, input, interaction, noColor, options, output, readEvents, source, stream, virtualized };
+  return { actionContexts, app: facade.createApp(options), commandInvocations, editor, input, interaction, mouseCallbacks, noColor, options, output, readEvents, source, stream, virtualized };
 }
 function execution(workloadId, current, coverage, correctness, before, after) {
   return {
@@ -146,14 +153,7 @@ async function createAppWorkload() {
   assert.ok(artifacts.accessibility.nodes.length > 0, "packed accessibility nodes are missing");
   assert.ok(artifacts.accessibility.nodes.some((node) => node.role === "button"), "packed button accessibility state is missing");
 
-  current.input.emitData(
-    "\\u001b[<0;2;2M\\u001b[<32;4;2M\\u001b[<0;4;2m\\u001b[<64;5;2M\\u001b[<65;5;2M",
-  );
-  const pointerStep = await current.app.step();
-  assert.ok(pointerStep.events.some((receipt) => receipt.event.type === "mouse" && receipt.event.action === "press"), "packed click input was not observed");
-  assert.ok(pointerStep.events.some((receipt) => receipt.event.type === "mouse" && receipt.event.action === "move"), "packed drag input was not observed");
-  assert.ok(pointerStep.events.some((receipt) => receipt.event.type === "mouse" && receipt.event.action === "release"), "packed click release was not observed");
-  assert.ok(pointerStep.events.some((receipt) => receipt.event.type === "mouse" && receipt.event.action === "wheel"), "packed wheel input was not observed");
+  ${consumerSemanticHarnessSource()}
 
   current.input.emitData("\\u001b[A");
   const keyStep = await current.app.step();
@@ -185,7 +185,7 @@ async function createAppWorkload() {
   const close = await current.app.close();
   current.editor.dispose(); current.stream.dispose();
   const after = process.memoryUsage();
-  return execution("packed-create-app", current, ["packed-createApp", "raw-pointer-bytes", "resize-events", "event-queue", "serialized-writes", "markdown", "diff", "editor", "teardown", "recovery"], { close: close.outcome, frames: current.app.snapshot.framesWritten, interactionEvents: current.readEvents.toSorted(), key: current.interaction.key, mouse: current.interaction.mouse, noColor: current.app.styleEnvironment.noColor, viewport: current.app.interaction.snapshot.viewport }, before, after);
+  return execution("packed-create-app", current, ["packed-createApp", "raw-pointer-bytes", "resize-events", "event-queue", "serialized-writes", "markdown", "diff", "editor", "teardown", "recovery"], { close: close.outcome, frames: current.app.snapshot.framesWritten, interactionEvents: current.readEvents.toSorted(), key: current.interaction.key, mouse: current.interaction.mouse, noColor: current.app.styleEnvironment.noColor, semanticCoverage: takeoverSemanticCoverage, viewport: current.app.interaction.snapshot.viewport }, before, after);
 }
 async function runAppWorkload() {
   const before = process.memoryUsage();

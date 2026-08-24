@@ -804,6 +804,44 @@ test("binds comprehensive consumer evidence to the exact packed artifact", () =>
         "wheel",
       ],
       lifecycle: "passed",
+      semanticCoverage: [
+        "activation",
+        "hit-dispatch",
+        "pointer-capture",
+        "drag-dispatch",
+        "callback-counts",
+        "pointer-metadata",
+        "touch-identity",
+        "touch-cancel",
+        "touch-multi-contact",
+      ],
+      semantic: {
+        activation: {
+          activated: true,
+          callbackCount: 1,
+          commandCount: 1,
+          hitDispatched: true,
+          pointer: { device: "mouse", phase: "release", pointerId: 11 },
+          targetMatched: true,
+        },
+        drag: {
+          callbackCount: 2,
+          captured: true,
+          commandCount: 2,
+          hitDispatched: true,
+          pointer: { device: "mouse", phase: "move", pointerId: 12 },
+          targetMatched: true,
+        },
+        touch: {
+          cancelPhase: "cancel",
+          cancelled: true,
+          contactPolicy: "single-primary",
+          device: "touch",
+          identityPreserved: true,
+          multiContactRejected: true,
+          pointerId: 21,
+        },
+      },
       writes: 2,
     },
   };
@@ -837,6 +875,30 @@ test("binds comprehensive consumer evidence to the exact packed artifact", () =>
     () => validateReleaseCandidateReceipt(incompleteTakeover, artifact),
     /takeover interaction coverage is incomplete/u,
   );
+  const incompleteSemantic = structuredClone(receipt);
+  incompleteSemantic.consumer.takeover.semanticCoverage.pop();
+  incompleteSemantic.receiptHash = digestText(
+    canonicalJson(
+      Object.fromEntries(
+        Object.entries(incompleteSemantic).filter(([key]) => key !== "receiptHash"),
+      ),
+    ),
+  );
+  assert.throws(
+    () => validateReleaseCandidateReceipt(incompleteSemantic, artifact),
+    /takeover semantic coverage is incomplete/u,
+  );
+  const forgedSemantic = structuredClone(receipt);
+  forgedSemantic.consumer.takeover.semantic.activation.activated = false;
+  forgedSemantic.receiptHash = digestText(
+    canonicalJson(
+      Object.fromEntries(Object.entries(forgedSemantic).filter(([key]) => key !== "receiptHash")),
+    ),
+  );
+  assert.throws(
+    () => validateReleaseCandidateReceipt(forgedSemantic, artifact),
+    /activation evidence is incomplete/u,
+  );
 });
 
 test("writes a digest-bound consumer harness instead of an unbound registry probe", () => {
@@ -867,6 +929,10 @@ test("writes a digest-bound consumer harness instead of an unbound registry prob
     assert.match(source, /noColor/u);
     assert.match(source, /resize-20-columns/u);
     assert.match(source, /pointerStep/u);
+    assert.match(source, /semanticCoverage/u);
+    assert.match(source, /touchCancel/u);
+    assert.match(source, /multiContact/u);
+    assert.match(source, /pointerId/u);
     assert.match(source, /focusStep/u);
     assert.match(source, /accessibility/u);
     assert.match(source, /process\.memoryUsage\(\)/u);

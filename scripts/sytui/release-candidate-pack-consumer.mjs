@@ -75,7 +75,13 @@ process.stdout.write("sytui-release-consumer: " + JSON.stringify({
   packageCount: expected.packageNames.length,
   spec: expected.spec,
   status: "passed",
-  takeover: { interactionCoverage: takeoverInteractionCoverage, lifecycle: "passed", writes: output.writes.length },
+  takeover: {
+    interactionCoverage: takeoverInteractionCoverage,
+    lifecycle: "passed",
+    semantic: takeoverSemanticEvidence,
+    semanticCoverage: takeoverSemanticCoverage,
+    writes: output.writes.length,
+  },
   integratedSoak: {
     coverage: report.measurements.flatMap((measurement) => measurement.coverage).filter((value, index, values) => values.indexOf(value) === index).toSorted(),
     reportHash: testing.integratedSoakReportHash(report),

@@ -69,4 +69,14 @@ export const RELEASE_CANDIDATE_PACK_BUDGETS = Object.freeze({
     nextSplit: "consumer fixture source from tarball staging",
   }),
   "scripts/sytui/release-candidate-pack-consumer-harness.mjs": budget(239, 20, "split"),
+  "scripts/sytui/release-candidate-pack-consumer-semantics.mjs": budget(
+    174,
+    1,
+    "semantic fixture execution from packed consumer workload setup",
+  ),
+  "scripts/sytui/release-candidate-pack-consumer-semantics-validation.mjs": budget(
+    73,
+    28,
+    "semantic receipt admission from bounded evidence validation",
+  ),
 });
