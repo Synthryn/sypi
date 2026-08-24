@@ -10,6 +10,7 @@ import {
 } from "./component-helpers.ts";
 import { actionBindings, cleanProps } from "./component-utils.ts";
 import { Text } from "./controls.ts";
+import { mergeUIClassName, UI_THEME_CLASS_NAMES } from "./theme.ts";
 import { withResponsiveColumns } from "./responsive.ts";
 
 const DEFAULT_COLUMNS = 80;
@@ -39,6 +40,7 @@ export const Checkbox: CatalogueComponent<CheckboxProps> = (props: CheckboxProps
   }
   const {
     children,
+    className: sourceClassName,
     label: sourceLabel = "checkbox",
     checked = false,
     disabled = false,
@@ -51,7 +53,7 @@ export const Checkbox: CatalogueComponent<CheckboxProps> = (props: CheckboxProps
   } = props;
   const label = boundedText(sourceLabel, MAX_LABEL_LENGTH, "checkbox");
   const error = normalizeMessage(sourceError, MAX_ERROR_LENGTH);
-  const unavailable = disabled || loading;
+  const unavailable = disabled || loading || rest.style?.interaction?.disabled === true;
   const marker = loading ? "[~]" : checked ? "[x]" : "[ ]";
   const suffix = loading ? " loading" : error === undefined ? "" : ` error: ${error}`;
   const text = fitColumns(`${marker} ${label}${suffix}`, boundedColumns(columns), unicodeProfile);
@@ -60,6 +62,13 @@ export const Checkbox: CatalogueComponent<CheckboxProps> = (props: CheckboxProps
   return NativeView(
     cleanProps({
       ...rest,
+      className: mergeUIClassName(
+        mergeUIClassName(
+          rest.style?.recipe === undefined ? UI_THEME_CLASS_NAMES["ui-checkbox"] : undefined,
+          unavailable ? "dim fg-muted" : undefined,
+        ),
+        sourceClassName,
+      ),
       label,
       children: [Text({ text }), ...(children === undefined ? [] : [children])],
       style: mergeInteraction(

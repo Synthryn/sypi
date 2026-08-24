@@ -120,6 +120,26 @@ describe("@sytui/ui semantic theme glyphs", () => {
     expect(disabled.ir.glyphProfile).toBe("ascii");
   });
 
+  it("keeps hover state perceivable without colour", () => {
+    const theme = withUIThemeGlyphs(DEFAULT_THEME);
+    const hovered = requireCompilation(
+      compileStyle({
+        theme,
+        recipe: "ui-checkbox",
+        state: { hover: true },
+        environment: { ascii: true, noColor: true },
+      }),
+    );
+
+    expect(hovered.ir.paint).toMatchObject({
+      foreground: "default",
+      background: "default",
+      border: "default",
+      emphasis: ["inverse"],
+    });
+    expect(UI_THEME_CLASS_NAMES["ui-checkbox"]).toContain("hover:inverse");
+  });
+
   it("keeps caller aliases when composing catalogue utilities", () => {
     const theme = {
       ...DEFAULT_THEME,
