@@ -229,6 +229,13 @@ test("writes a digest-bound consumer harness instead of an unbound registry prob
     const source = readFileSync(join(directory, "verify.mjs"), "utf8");
     assert.match(source, /runIntegratedSoak/u);
     assert.match(source, /candidate-tarballs/u);
+    assert.match(source, /process\.memoryUsage\(\)/u);
+    assert.equal((source.match(/process\.memoryUsage\(\)/gu) ?? []).length, 8);
+    assert.match(
+      source,
+      /current\.stream\.dispose\(\);\s*const after = process\.memoryUsage\(\);\s*return execution/gu,
+    );
+    assert.doesNotMatch(source, /heapUsedBytes: 1,\s*rssBytes: 1/u);
     assert.equal(
       readFileSync(join(directory, "candidate-tarballs", tarball.filename), "utf8"),
       "packed consumer fixture\n",

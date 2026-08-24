@@ -88,7 +88,6 @@ class Output {
   emit(event, value) { for (const listener of this.listeners.get(event) ?? []) listener(value); return true; }
   write(value) { this.writes.push(Buffer.from(value)); return true; }
 }
-
 function fixture() {
   const input = new Input();
   const output = new Output();
@@ -128,8 +127,7 @@ function fixture() {
   };
   return { app: facade.createApp(options), editor, input, options, output, source, stream, virtualized };
 }
-
-function execution(workloadId, current, coverage, correctness) {
+function execution(workloadId, current, coverage, correctness, before, after) {
   return {
     coverage,
     correctness,
@@ -140,12 +138,12 @@ function execution(workloadId, current, coverage, correctness) {
     retainedItems: Math.max(64, current.virtualized.list.overscan + 20),
     workloadId,
     writes: current.output.writes.length,
-    heapUsedBytes: 1,
-    rssBytes: 1,
+    heapUsedBytes: Math.max(before.heapUsed, after.heapUsed),
+    rssBytes: Math.max(before.rss, after.rss),
   };
 }
-
 async function createAppWorkload() {
+  const before = process.memoryUsage();
   const current = fixture();
   await current.app.start();
   current.input.emitData("\\u001b[<0;1;1M\\u001b[<0;1;1m");
@@ -155,25 +153,23 @@ async function createAppWorkload() {
   current.output.emit("resize");
   await current.app.step();
   const close = await current.app.close();
-  const result = execution("packed-create-app", current, ["packed-createApp", "raw-pointer-bytes", "resize-events", "event-queue", "serialized-writes", "markdown", "diff", "editor", "teardown", "recovery"], { close: close.outcome, frames: current.app.snapshot.framesWritten });
-  current.editor.dispose();
-  current.stream.dispose();
-  return result;
+  current.editor.dispose(); current.stream.dispose();
+  const after = process.memoryUsage();
+  return execution("packed-create-app", current, ["packed-createApp", "raw-pointer-bytes", "resize-events", "event-queue", "serialized-writes", "markdown", "diff", "editor", "teardown", "recovery"], { close: close.outcome, frames: current.app.snapshot.framesWritten }, before, after);
 }
-
 async function runAppWorkload() {
+  const before = process.memoryUsage();
   const current = fixture();
   const running = facade.runApp(current.options);
   while (!current.input.rawCalls.includes(true)) await new Promise((resolve) => setImmediate(resolve));
   current.input.emitData(Uint8Array.of(3));
   const receipt = await running;
-  const result = execution("packed-run-app", current, ["packed-runApp", "event-queue", "serialized-writes", "teardown"], { outcome: receipt.outcome, steps: receipt.steps });
-  current.editor.dispose();
-  current.stream.dispose();
-  return result;
+  current.editor.dispose(); current.stream.dispose();
+  const after = process.memoryUsage();
+  return execution("packed-run-app", current, ["packed-runApp", "event-queue", "serialized-writes", "teardown"], { outcome: receipt.outcome, steps: receipt.steps }, before, after);
 }
-
 async function streamingWorkload() {
+  const before = process.memoryUsage();
   const current = fixture();
   await current.app.start();
   const entries = Array.from({ length: 128 }, (_, index) => ({ content: "stream-" + String(index), id: "stream-" + String(index), kind: "assistant", status: "completed" }));
@@ -184,13 +180,12 @@ async function streamingWorkload() {
   const window = current.virtualized.scrollTo(500_000);
   assert.equal(window.ok, true, "packed virtualized scroll failed");
   await current.app.close();
-  const result = execution("streaming-virtualized", current, ["streaming", "virtualized", "serialized-writes", "teardown"], { entries: current.stream.snapshot.entries.length, offset: window.value.offset });
-  current.editor.dispose();
-  current.stream.dispose();
-  return result;
+  current.editor.dispose(); current.stream.dispose();
+  const after = process.memoryUsage();
+  return execution("streaming-virtualized", current, ["streaming", "virtualized", "serialized-writes", "teardown"], { entries: current.stream.snapshot.entries.length, offset: window.value.offset }, before, after);
 }
-
 async function editorWorkload() {
+  const before = process.memoryUsage();
   const current = fixture();
   await current.app.start();
   assert.equal(current.editor.setValue("edited a界🙂").ok, true, "packed editor update failed");
@@ -198,12 +193,10 @@ async function editorWorkload() {
   current.source.updateState((state) => ({ revision: state.revision + 1 }));
   await current.app.whenIdle();
   await current.app.close();
-  const result = execution("content-editor", current, ["markdown", "diff", "editor", "serialized-writes", "teardown"], { cursor: current.editor.snapshot.cursor, value: current.editor.snapshot.value });
-  current.editor.dispose();
-  current.stream.dispose();
-  return result;
+  current.editor.dispose(); current.stream.dispose();
+  const after = process.memoryUsage();
+  return execution("content-editor", current, ["markdown", "diff", "editor", "serialized-writes", "teardown"], { cursor: current.editor.snapshot.cursor, value: current.editor.snapshot.value }, before, after);
 }
-
 const workloads = {
   "packed-create-app": createAppWorkload,
   "packed-run-app": runAppWorkload,
