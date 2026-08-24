@@ -79,9 +79,13 @@ type TextSceneNode = Omit<SceneNode, "props"> & {
   readonly props: Extract<SceneNode["props"], { readonly kind: "text" }>;
 };
 
+function isTextSceneNode(node: SceneNode | undefined): node is TextSceneNode {
+  return node !== undefined && node.props.kind === "text";
+}
+
 function requireTextNode(scene: SceneSnapshot): TextSceneNode {
   const node = scene.nodes[1];
-  if (node === undefined || node.props.kind !== "text") {
+  if (!isTextSceneNode(node)) {
     throw new Error("retention fixture text node is missing");
   }
   return node;
