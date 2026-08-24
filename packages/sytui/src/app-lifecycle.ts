@@ -62,6 +62,25 @@ interface DeferredInteractionDispatch<Value> {
 
 type EnqueueInteractionDispatch = <Value>(operation: () => Promise<Value>) => Promise<Value>;
 
+interface InteractionDispatchQueue {
+  readonly enqueue: EnqueueInteractionDispatch;
+  readonly tryBeginSynchronous: () => boolean;
+  readonly endSynchronous: () => void;
+}
+
+const SYNCHRONOUS_DISPATCH_BUSY_RESULT: SytuiInteractionDispatchResult = Object.freeze({
+  ok: false,
+  error: Object.freeze({
+    code: "interaction-event-failed",
+    operation: "interaction.dispatch",
+    expected: Object.freeze(["no asynchronous interaction dispatch in progress"]),
+    received: Object.freeze(["an asynchronous interaction dispatch is in progress"]),
+    remedy: "await pending asynchronous interaction dispatches before dispatching synchronously",
+    severity: "error",
+    redacted: true,
+  }),
+});
+
 function createDeferredInteractionDispatch<Value>(): DeferredInteractionDispatch<Value> {
   let resolveOperation: ((value: Value | PromiseLike<Value>) => void) | undefined;
   let rejectOperation: ((cause?: unknown) => void) | undefined;
@@ -75,9 +94,10 @@ function createDeferredInteractionDispatch<Value>(): DeferredInteractionDispatch
   return Object.freeze({ promise, resolve: resolveOperation, reject: rejectOperation });
 }
 
-function createInteractionDispatchQueue(): EnqueueInteractionDispatch {
+function createInteractionDispatchQueue(): InteractionDispatchQueue {
   const pending: QueuedInteractionDispatch[] = [];
   let draining = false;
+  let synchronous = false;
 
   const drain = async (): Promise<void> => {
     if (draining) return;
@@ -94,7 +114,9 @@ function createInteractionDispatchQueue(): EnqueueInteractionDispatch {
     }
   };
 
-  return <Value>(operation: () => Promise<Value>): Promise<Value> => {
+  const enqueue: EnqueueInteractionDispatch = <Value>(
+    operation: () => Promise<Value>,
+  ): Promise<Value> => {
     if (pending.length + (draining ? 1 : 0) >= MAX_PENDING_INTERACTION_DISPATCHES) {
       return Promise.reject(
         new TerminalAppError(
@@ -118,6 +140,18 @@ function createInteractionDispatchQueue(): EnqueueInteractionDispatch {
     void drain();
     return result.promise;
   };
+
+  return Object.freeze({
+    enqueue,
+    tryBeginSynchronous: (): boolean => {
+      if (synchronous || draining || pending.length > 0) return false;
+      synchronous = true;
+      return true;
+    },
+    endSynchronous: (): void => {
+      synchronous = false;
+    },
+  });
 }
 
 export function createInterruptCloser(close: () => Promise<unknown> | undefined): () => void {
@@ -282,18 +316,26 @@ export function createSytuiInteractionSurface(
       return host.snapshot;
     },
     dispatch: (event: InternalInputParserEvent): SytuiInteractionDispatchResult => {
-      notifyInterrupt(event);
-      return host.dispatch(event);
+      if (!enqueue.tryBeginSynchronous()) {
+        notifyInterrupt(event);
+        return SYNCHRONOUS_DISPATCH_BUSY_RESULT;
+      }
+      try {
+        notifyInterrupt(event);
+        return host.dispatch(event);
+      } finally {
+        enqueue.endSynchronous();
+      }
     },
     dispatchAsync: (event: InternalInputParserEvent): Promise<SytuiInteractionDispatchResult> =>
-      enqueue(async () => {
+      enqueue.enqueue(async () => {
         notifyInterrupt(event);
         return host.dispatchAsync(event);
       }),
     dispatchBatchAsync: (
       events: readonly InternalInputParserEvent[],
     ): Promise<readonly SytuiInteractionDispatchResult[]> =>
-      enqueue(async () => {
+      enqueue.enqueue(async () => {
         notifyBatchInterrupt(events);
         return host.dispatchBatchAsync(events);
       }),

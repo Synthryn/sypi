@@ -8,6 +8,7 @@ import {
   type EventDispatcher,
   type FocusManager,
   type HitTester,
+  type InteractionError,
   type InteractionResult,
   type KeyboardOutcome,
   type PointerEventMetadata,
@@ -93,6 +94,16 @@ export type {
 } from "./interaction-artifacts.ts";
 export type { InputInteractionPublicationLease } from "./interaction-lease.ts";
 const POINTER_ID = 0;
+
+const SYNCHRONOUS_DISPATCH_BUSY_ERROR: InteractionError = Object.freeze({
+  code: "interaction-event-failed",
+  operation: "interaction.dispatch",
+  expected: Object.freeze(["no asynchronous interaction dispatch in progress"]),
+  received: Object.freeze(["an asynchronous interaction dispatch is in progress"]),
+  remedy: "await pending asynchronous interaction dispatches before dispatching synchronously",
+  severity: "error",
+  redacted: true,
+});
 
 export type InputInteractionRoute =
   | "focus"
@@ -239,7 +250,9 @@ export class InputInteractionHost {
    * dispatches so a later route, focus, composition, or pointer event cannot
    * commit through that await and invalidate the earlier receipt.
    */
-  #asyncDispatchTail: Promise<void> = Promise.resolve();
+  #asyncDispatchTail: Promise<void> | null = null;
+  #asyncDispatchPending = 0;
+  #syncDispatchActive = false;
   readonly #receipt = createInteractionReceipt(() => ({
     terminalFocused: this.#terminalFocused,
     viewport: this.#viewport,
@@ -450,6 +463,15 @@ export class InputInteractionHost {
   }
 
   dispatch(event: InputParserEvent): InteractionResult<InputInteractionReceipt> {
+    if (!this.beginSynchronousDispatch()) return failure(SYNCHRONOUS_DISPATCH_BUSY_ERROR);
+    try {
+      return this.dispatchUnlocked(event);
+    } finally {
+      this.endSynchronousDispatch();
+    }
+  }
+
+  private dispatchUnlocked(event: InputParserEvent): InteractionResult<InputInteractionReceipt> {
     const route = this.synchronizeRoute(event.routeGeneration);
     if (!route.ok) return failure(route.error);
     switch (event.type) {
@@ -482,16 +504,24 @@ export class InputInteractionHost {
   async dispatchAsync(
     event: InputParserEvent,
   ): Promise<InteractionResult<InputInteractionReceipt>> {
+    return this.enqueueAsyncDispatch(() => this.dispatchAsyncUnlocked(event));
+  }
+
+  private async enqueueAsyncDispatch<Value>(operation: () => Promise<Value>): Promise<Value> {
     const previous = this.#asyncDispatchTail;
     let release: (() => void) | undefined;
-    this.#asyncDispatchTail = new Promise<void>((resolve) => {
+    const current = new Promise<void>((resolve) => {
       release = resolve;
     });
-    await previous;
+    this.#asyncDispatchTail = current;
+    this.#asyncDispatchPending += 1;
+    if (previous !== null) await previous;
     try {
-      return await this.dispatchAsyncUnlocked(event);
+      return await operation();
     } finally {
+      this.#asyncDispatchPending -= 1;
       release?.();
+      if (this.#asyncDispatchTail === current) this.#asyncDispatchTail = null;
     }
   }
 
@@ -534,6 +564,20 @@ export class InputInteractionHost {
   dispatchBatch(
     events: readonly InputParserEvent[],
   ): readonly InteractionResult<InputInteractionReceipt>[] {
+    if (!this.beginSynchronousDispatch()) {
+      const rejected = failure<InputInteractionReceipt>(SYNCHRONOUS_DISPATCH_BUSY_ERROR);
+      return Object.freeze(events.map(() => rejected));
+    }
+    try {
+      return this.dispatchBatchUnlocked(events);
+    } finally {
+      this.endSynchronousDispatch();
+    }
+  }
+
+  private dispatchBatchUnlocked(
+    events: readonly InputParserEvent[],
+  ): readonly InteractionResult<InputInteractionReceipt>[] {
     const results: InteractionResult<InputInteractionReceipt>[] = [];
     let index = 0;
     while (index < events.length) {
@@ -541,7 +585,7 @@ export class InputInteractionHost {
       if (burst === null) {
         const event = events[index];
         if (event === undefined) break;
-        results.push(this.dispatch(event));
+        results.push(this.dispatchUnlocked(event));
         index += 1;
         continue;
       }
@@ -560,6 +604,12 @@ export class InputInteractionHost {
   async dispatchBatchAsync(
     events: readonly InputParserEvent[],
   ): Promise<readonly InteractionResult<InputInteractionReceipt>[]> {
+    return this.enqueueAsyncDispatch(() => this.dispatchBatchAsyncUnlocked(events));
+  }
+
+  private async dispatchBatchAsyncUnlocked(
+    events: readonly InputParserEvent[],
+  ): Promise<readonly InteractionResult<InputInteractionReceipt>[]> {
     const results: InteractionResult<InputInteractionReceipt>[] = [];
     let index = 0;
     while (index < events.length) {
@@ -567,7 +617,7 @@ export class InputInteractionHost {
       if (burst === null) {
         const event = events[index];
         if (event === undefined) break;
-        results.push(await this.dispatchAsync(event));
+        results.push(await this.dispatchAsyncUnlocked(event));
         index += 1;
         continue;
       }
@@ -581,6 +631,16 @@ export class InputInteractionHost {
       index += burst.events.length;
     }
     return Object.freeze(results);
+  }
+
+  private beginSynchronousDispatch(): boolean {
+    if (this.#syncDispatchActive || this.#asyncDispatchPending > 0) return false;
+    this.#syncDispatchActive = true;
+    return true;
+  }
+
+  private endSynchronousDispatch(): void {
+    this.#syncDispatchActive = false;
   }
 
   capturePointer(targetId: bigint): InteractionResult<boolean> {

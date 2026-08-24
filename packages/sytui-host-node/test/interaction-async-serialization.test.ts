@@ -115,6 +115,58 @@ function compositionHandler(
 }
 
 describe("SyTUI async interaction serialization", () => {
+  it("rejects synchronous input while an async dispatch owns host state", async () => {
+    const started = deferred<void>();
+    const release = deferred<void>();
+    const phases: string[] = [];
+    const { focus, host } = fixture(compositionHandler(started, release, phases));
+
+    const composition = host.dispatchAsync(text("start"));
+    await started.promise;
+
+    expect(host.dispatch({ type: "focus", focused: false, routeGeneration: "0" })).toMatchObject({
+      ok: false,
+      error: {
+        code: "interaction-event-failed",
+        operation: "interaction.dispatch",
+        received: ["an asynchronous interaction dispatch is in progress"],
+      },
+    });
+    expect(host.dispatchBatch([pointerPress(), control("next")])).toMatchObject([
+      { ok: false, error: { code: "interaction-event-failed" } },
+      { ok: false, error: { code: "interaction-event-failed" } },
+    ]);
+    expect(focus.state.focusedNodeId).toBe(1n);
+    expect(phases).toEqual(["start"]);
+
+    release.resolve(undefined);
+    await expect(composition).resolves.toMatchObject({ ok: true });
+    expect(host.dispatch(control("0"))).toMatchObject({ ok: true });
+    expect(focus.state.focusedNodeId).toBe(1n);
+  });
+
+  it("holds the async lock across every event in a batch", async () => {
+    const started = deferred<void>();
+    const release = deferred<void>();
+    const phases: string[] = [];
+    const { focus, host } = fixture(compositionHandler(started, release, phases));
+
+    const batch = host.dispatchBatchAsync([text("start"), text("end")]);
+    await started.promise;
+    const pointer = host.dispatchAsync(pointerPress());
+    let pointerSettled = false;
+    void pointer.then(() => (pointerSettled = true));
+    await Promise.resolve();
+    expect(pointerSettled).toBe(false);
+    expect(phases).toEqual(["start"]);
+
+    release.resolve(undefined);
+    await expect(batch).resolves.toHaveLength(2);
+    expect(phases).toEqual(["start", "end"]);
+    await expect(pointer).resolves.toMatchObject({ ok: true });
+    expect(focus.state.focusedNodeId).toBe(2n);
+  });
+
   it("serializes composition and pointer focus across an awaited handler", async () => {
     const started = deferred<void>();
     const release = deferred<void>();
