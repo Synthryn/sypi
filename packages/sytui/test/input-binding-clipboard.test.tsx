@@ -14,7 +14,9 @@ import {
   createActionInteractionOptions,
   type SytuiInputBinding,
   type SytuiInputClipboardCapability,
+  type SytuiTextInputController,
 } from "../src/input-binding.ts";
+import { createClipboardBindingLifecycle } from "../src/input-clipboard.ts";
 
 function artifactsFor(element: UIElement): InputInteractionArtifactSnapshot {
   const rendered = renderElement(element, {
@@ -79,6 +81,40 @@ function inputArtifacts(nodeId: bigint): InputInteractionArtifactSnapshot {
   );
 }
 
+function cleanupBinding(nodeId: bigint, unsubscribe: () => void): SytuiInputBinding {
+  const controller: SytuiTextInputController = {
+    snapshot: { focused: false },
+    dispatch: () => ({ ok: true as const, value: undefined }),
+    subscribe: () => unsubscribe,
+  };
+  return {
+    nodeId,
+    controller,
+    clipboard: { capability: {} },
+  };
+}
+
+function cleanupAttempt(attempts: number[], index: number, throwsOnce: boolean): () => void {
+  if (!throwsOnce) {
+    return () => {
+      attempts[index] = (attempts[index] ?? 0) + 1;
+    };
+  }
+  return () => {
+    attempts[index] = (attempts[index] ?? 0) + 1;
+    if (attempts[index] === 1) throw new Error(`unsubscribe ${index}`);
+  };
+}
+
+function cleanupBindingForIndex(attempts: number[], index: number): SytuiInputBinding {
+  return cleanupBinding(BigInt(index + 1), cleanupAttempt(attempts, index, index < 18));
+}
+
+function requireAggregate(value: unknown): AggregateError {
+  if (!(value instanceof AggregateError)) throw new Error("expected aggregate cleanup failure");
+  return value;
+}
+
 function capability(
   readText: ((options: ClipboardOperationOptions) => string | PromiseLike<string>) | undefined,
   writeText:
@@ -120,6 +156,28 @@ function capability(
 }
 
 describe("public async input clipboard bridge", () => {
+  it("attempts every unsubscribe, bounds failures, and retries failed cleanup", () => {
+    const attempts = Array.from({ length: 20 }, () => 0);
+    const bindings = attempts.map((_attempt, index) => cleanupBindingForIndex(attempts, index));
+    const lifecycle = createClipboardBindingLifecycle(() => bindings);
+
+    expect(lifecycle.hasAsyncCapability).toBe(true);
+    let failure: unknown = null;
+    try {
+      lifecycle.dispose();
+    } catch (cause: unknown) {
+      failure = cause;
+    }
+    expect(requireAggregate(failure).errors).toHaveLength(16);
+    expect(attempts).toEqual(Array.from({ length: 20 }, () => 1));
+
+    expect(() => lifecycle.dispose()).not.toThrow();
+    expect(attempts.slice(0, 18)).toEqual(Array.from({ length: 18 }, () => 2));
+    expect(attempts.slice(18)).toEqual([1, 1]);
+    expect(() => lifecycle.dispose()).not.toThrow();
+    expect(attempts.slice(18)).toEqual([1, 1]);
+  });
+
   it("routes copy and cut through one bounded capability with gesture policy", async () => {
     const controller = new TextInputController({ value: "A😀B" });
     expect(controller.setSelection(1, "A😀".length)).toMatchObject({ ok: true });

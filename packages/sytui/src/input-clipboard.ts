@@ -80,6 +80,8 @@ export interface ClipboardBindingLifecycle {
   dispose(): void;
 }
 
+const MAX_CLIPBOARD_CLEANUP_FAILURES = 16;
+const CLIPBOARD_CLEANUP_FAILURE_MESSAGE = "SyTUI clipboard binding cleanup failed";
 const CLIPBOARD_LIFECYCLES = new WeakMap<object, ClipboardBindingLifecycle>();
 const CLIPBOARD_SIGNAL_CLEANUPS = new WeakMap<object, () => void>();
 
@@ -370,14 +372,31 @@ export function createClipboardBindingLifecycle(
       return !operation.wasFocused || snapshot.focused;
     },
     dispose: () => {
-      if (disposed) return;
-      disposed = true;
-      for (const operation of pending.values()) operation.controller.abort();
-      pending.clear();
-      for (const remove of unsubscribe.values()) remove();
-      unsubscribe.clear();
-      currentFocused = undefined;
-      currentRouteGeneration = null;
+      const failures: unknown[] = [];
+      if (!disposed) {
+        disposed = true;
+        for (const operation of pending.values()) {
+          try {
+            operation.controller.abort();
+          } catch (cause: unknown) {
+            if (failures.length < MAX_CLIPBOARD_CLEANUP_FAILURES) failures.push(cause);
+          }
+        }
+        pending.clear();
+        currentFocused = undefined;
+        currentRouteGeneration = null;
+      }
+      for (const [controller, remove] of unsubscribe) {
+        try {
+          remove();
+          unsubscribe.delete(controller);
+        } catch (cause: unknown) {
+          if (failures.length < MAX_CLIPBOARD_CLEANUP_FAILURES) failures.push(cause);
+        }
+      }
+      if (failures.length > 0) {
+        throw new AggregateError(failures, CLIPBOARD_CLEANUP_FAILURE_MESSAGE);
+      }
     },
   };
   return lifecycle;
