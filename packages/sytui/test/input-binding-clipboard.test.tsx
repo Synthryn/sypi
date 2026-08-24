@@ -158,6 +158,48 @@ describe("public async input clipboard bridge", () => {
     expect(controller.snapshot.value).toBe("AB");
   });
 
+  it("keeps unsupported partial capability operations unhandled", async () => {
+    const readOnlyController = new TextInputController({ value: "before" });
+    const readOnlyNodeId = 45n;
+    const readOnlyOptions = bridge(
+      {
+        nodeId: readOnlyNodeId,
+        controller: readOnlyController,
+        clipboard: { capability: capability(() => "from clipboard", undefined) },
+      },
+      inputArtifacts(readOnlyNodeId),
+    );
+    const readOnlyKey = requireAsyncKey(readOnlyOptions);
+
+    expect(await readOnlyKey(key("c", ["ctrl"]))).toBe(false);
+    expect(await readOnlyKey(key("v", ["ctrl"]))).toBe(true);
+    expect(readOnlyController.snapshot.value).toBe("beforefrom clipboard");
+
+    const writeOnlyController = new TextInputController({ value: "before" });
+    expect(writeOnlyController.setSelection(0, 6)).toMatchObject({ ok: true });
+    const writes: string[] = [];
+    const writeOnlyNodeId = 46n;
+    const writeOnlyOptions = bridge(
+      {
+        nodeId: writeOnlyNodeId,
+        controller: writeOnlyController,
+        clipboard: {
+          capability: capability(undefined, (text) => {
+            writes.push(text);
+            return true;
+          }),
+        },
+      },
+      inputArtifacts(writeOnlyNodeId),
+    );
+    const writeOnlyKey = requireAsyncKey(writeOnlyOptions);
+
+    expect(await writeOnlyKey(key("v", ["ctrl"]))).toBe(false);
+    expect(await writeOnlyKey(key("c", ["ctrl"]))).toBe(true);
+    expect(writes).toEqual(["before"]);
+    expect(writeOnlyController.snapshot.value).toBe("before");
+  });
+
   it("does not apply a late paste after the editor revision changes", async () => {
     const controller = new TextInputController({ value: "before" });
     const pending = deferred<string>();

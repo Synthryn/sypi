@@ -14,7 +14,9 @@ import type { SytuiInputBinding, SytuiTextInputController } from "./input-bindin
 export type SytuiInputClipboardWriter = (text: string) => boolean | undefined;
 
 /** The async capability accepted by a public input binding. */
-export type SytuiInputClipboardCapability = Pick<ClipboardCapability, "readText" | "writeText"> &
+export type SytuiInputClipboardCapability = Partial<
+  Pick<ClipboardCapability, "readText" | "writeText">
+> &
   Readonly<{
     /** The route identity used by route-scoped host adapters, when known. */
     readonly route?: ClipboardCapability["route"];
@@ -147,6 +149,14 @@ export async function dispatchClipboardKeyAsync(
   const capability = clipboard?.capability;
   if (capability === undefined) return dispatchClipboardKey(binding, event);
   if (clipboard === undefined) return undefined;
+  const readText = capability.readText;
+  const writeText = capability.writeText;
+  if (
+    (operation === "paste" && readText === undefined) ||
+    (operation !== "paste" && writeText === undefined)
+  ) {
+    return dispatchClipboardKey(binding, event);
+  }
   const pending = lifecycle.begin(binding, event.routeGeneration);
   if (pending === null) return true;
   try {
@@ -158,7 +168,8 @@ export async function dispatchClipboardKeyAsync(
     );
     if (options === null) return true;
     if (operation === "paste") {
-      const read = await capability.readText(options);
+      if (readText === undefined) return dispatchClipboardKey(binding, event);
+      const read = await readText.call(capability, options);
       if (!read.ok) return clipboardOperationFailure(read.error.code, read.error.remedy);
       if (pending.controller.signal.aborted || !lifecycle.isCurrent(pending)) return true;
       return dispatchInputController(binding.controller, {
@@ -179,7 +190,8 @@ export async function dispatchClipboardKeyAsync(
       );
     }
     if (copiedResult.value.length === 0) return true;
-    const written = await capability.writeText(copiedResult.value, options);
+    if (writeText === undefined) return dispatchClipboardKey(binding, event);
+    const written = await writeText.call(capability, copiedResult.value, options);
     if (!written.ok) return clipboardOperationFailure(written.error.code, written.error.remedy);
     if (pending.controller.signal.aborted || !lifecycle.isCurrent(pending)) return true;
     if (operation === "copy") return true;
