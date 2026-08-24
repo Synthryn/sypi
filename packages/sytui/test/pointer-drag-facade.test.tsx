@@ -260,7 +260,20 @@ describe("public pointer drag facade", () => {
         },
       },
     });
-    expect(calls.map((context) => context.commandId)).toEqual(["pane.resize", "scroll.drag"]);
+    expect(calls.map((context) => context.commandId)).toEqual([
+      "pane.resize",
+      "pane.resize",
+      "pane.resize",
+      "scroll.drag",
+      "scroll.drag",
+    ]);
+    expect(calls.map((context) => context.pointer?.phase)).toEqual([
+      "press",
+      "move",
+      "release",
+      "press",
+      "move",
+    ]);
     await app.close();
   });
 });
