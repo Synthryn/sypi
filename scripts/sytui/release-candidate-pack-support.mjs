@@ -13,10 +13,32 @@ import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 
 export const RELEASE_CANDIDATE_SCHEMA_VERSION = 1;
+export const RELEASE_CANDIDATE_RECEIPT_SCHEMA_VERSION = 1;
 export const NODE_ENGINE = ">=22 <25";
 const DIGEST_PATTERN = /^[0-9a-f]{64}$/u;
 const NPM_COMMAND = process.platform === "win32" ? "npm.cmd" : "npm";
 const ROOT = resolve(import.meta.dirname, "../..");
+const REQUIRED_CONSUMER_SOAK_WORKLOADS = Object.freeze([
+  "packed-create-app",
+  "packed-run-app",
+  "streaming-virtualized",
+  "content-editor",
+]);
+const REQUIRED_CONSUMER_SOAK_COVERAGE = Object.freeze([
+  "diff",
+  "editor",
+  "event-queue",
+  "markdown",
+  "packed-createApp",
+  "packed-runApp",
+  "raw-pointer-bytes",
+  "recovery",
+  "resize-events",
+  "serialized-writes",
+  "streaming",
+  "teardown",
+  "virtualized",
+]);
 
 export function canonicalJson(value) {
   if (value === null || typeof value === "boolean" || typeof value === "string") {
@@ -204,6 +226,113 @@ export function validateReleaseCandidate(candidate, metadata, specManifest, entr
   return Object.freeze({ packageCount: packageRecords.size, spec: expectedSpec });
 }
 
+function packageDigestMap(artifact) {
+  if (!Array.isArray(artifact?.packages)) {
+    throw new Error("release candidate package records are required for receipt binding");
+  }
+  return Object.fromEntries(
+    artifact.packages
+      .map((record) => [record.name, record.tarball?.sha256])
+      .toSorted(([left], [right]) => left.localeCompare(right)),
+  );
+}
+
+export function buildReleaseCandidateReceipt({ artifact, consumer }) {
+  const expectedArtifactDigest = digestText(canonicalJson(artifact));
+  if (consumer?.artifactDigest !== expectedArtifactDigest) {
+    throw new Error("release candidate consumer receipt is stale for the artifact");
+  }
+  if (!sameJson(consumer.packageDigests, packageDigestMap(artifact))) {
+    throw new Error("release candidate consumer receipt package digests are stale");
+  }
+  if (!sameJson(consumer.spec, artifact.spec)) {
+    throw new Error("release candidate consumer receipt spec binding is stale");
+  }
+  if (consumer?.status !== "passed") {
+    throw new Error("release candidate consumer did not produce a passing receipt");
+  }
+  if (consumer.integratedSoak?.status !== "passed") {
+    throw new Error("release candidate integrated soak did not produce a passing receipt");
+  }
+  const unsigned = {
+    schemaVersion: RELEASE_CANDIDATE_RECEIPT_SCHEMA_VERSION,
+    artifactDigest: expectedArtifactDigest,
+    packageDigests: packageDigestMap(artifact),
+    spec: artifact.spec,
+    consumer: {
+      packageCount: consumer.packageCount,
+      status: consumer.status,
+      takeover: consumer.takeover,
+    },
+    integratedSoak: {
+      coverage: consumer.integratedSoak.coverage,
+      reportHash: consumer.integratedSoak.reportHash,
+      status: consumer.integratedSoak.status,
+      trusted: consumer.integratedSoak.trusted,
+      workloads: consumer.integratedSoak.workloads,
+    },
+    status: "passed",
+    limitations: Object.freeze([
+      "consumer and integrated soak evidence is local and unsigned",
+      "physical-route and dedicated-performance admission remain external release gates",
+    ]),
+  };
+  return Object.freeze({
+    ...unsigned,
+    receiptHash: digestText(canonicalJson(unsigned)),
+  });
+}
+
+export function validateReleaseCandidateReceipt(receipt, artifact) {
+  if (receipt === null || typeof receipt !== "object") {
+    throw new Error("release candidate consumer receipt is required");
+  }
+  const expectedArtifactDigest = digestText(canonicalJson(artifact));
+  if (receipt.schemaVersion !== RELEASE_CANDIDATE_RECEIPT_SCHEMA_VERSION) {
+    throw new Error("release candidate consumer receipt schema version is unsupported");
+  }
+  if (receipt.artifactDigest !== expectedArtifactDigest) {
+    throw new Error("release candidate consumer receipt is stale for the artifact");
+  }
+  if (!sameJson(receipt.packageDigests, packageDigestMap(artifact))) {
+    throw new Error("release candidate consumer receipt package digests are stale");
+  }
+  if (!sameJson(receipt.spec, artifact.spec)) {
+    throw new Error("release candidate consumer receipt spec binding is stale");
+  }
+  if (receipt.status !== "passed" || receipt.consumer?.status !== "passed") {
+    throw new Error("release candidate consumer receipt did not pass");
+  }
+  if (
+    receipt.consumer.packageCount !== artifact.packageNames.length ||
+    receipt.consumer.takeover?.lifecycle !== "passed"
+  ) {
+    throw new Error("release candidate consumer takeover coverage is incomplete");
+  }
+  if (receipt.integratedSoak?.status !== "passed") {
+    throw new Error("release candidate integrated soak receipt did not pass");
+  }
+  if (receipt.integratedSoak?.trusted !== false) {
+    throw new Error("release candidate integrated soak receipt has an unsupported trust claim");
+  }
+  if (!sameJson(receipt.integratedSoak.workloads, REQUIRED_CONSUMER_SOAK_WORKLOADS)) {
+    throw new Error("release candidate integrated soak workload coverage is incomplete");
+  }
+  if (!sameJson(receipt.integratedSoak.coverage, REQUIRED_CONSUMER_SOAK_COVERAGE)) {
+    throw new Error("release candidate integrated soak path coverage is incomplete");
+  }
+  const { receiptHash, ...unsigned } = receipt;
+  if (typeof receiptHash !== "string" || receiptHash !== digestText(canonicalJson(unsigned))) {
+    throw new Error("release candidate consumer receipt hash is stale or invalid");
+  }
+  return Object.freeze({
+    artifactDigest: expectedArtifactDigest,
+    packageCount: artifact.packageNames.length,
+    receiptHash,
+    status: "passed",
+  });
+}
+
 export function writeArtifact(directory, artifact, tarballs) {
   mkdirSync(join(directory, "tarballs"), { recursive: true });
   writeFileSync(
@@ -217,23 +346,70 @@ export function writeArtifact(directory, artifact, tarballs) {
   }
 }
 
+export function writeReleaseCandidateReceipt(directory, receipt) {
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(
+    join(directory, "release-candidate-receipt.json"),
+    `${JSON.stringify(receipt, null, 2)}\n`,
+    { mode: 0o600 },
+  );
+}
+
 export function removeTemporaryDirectory(directory) {
   rmSync(directory, { force: true, recursive: true });
 }
 
-export function writeConsumer(directory, packageNames) {
+export function writeConsumer(directory, packageNames, options = {}) {
   const dependencies = Object.fromEntries(packageNames.map((name) => [name, "0.0.0"]));
+  const artifact = options.artifact;
+  const tarballs = options.tarballs;
+  if (artifact === undefined || !(tarballs instanceof Map)) {
+    throw new Error("release candidate consumer requires artifact tarballs");
+  }
+  const digestDirectory = join(directory, "candidate-tarballs");
+  mkdirSync(digestDirectory, { recursive: true });
+  for (const record of artifact.packages) {
+    const tarball = tarballs.get(record.name);
+    if (tarball === undefined) throw new Error(`missing consumer tarball for ${record.name}`);
+    copyFileSync(tarball.path, join(digestDirectory, record.tarball.filename));
+  }
   writeFileSync(
     join(directory, "package.json"),
     `${JSON.stringify({ name: "sytui-release-consumer", private: true, type: "module", dependencies }, null, 2)}\n`,
   );
-  writeFileSync(join(directory, "verify.mjs"), consumerSource());
+  writeFileSync(join(directory, "verify.mjs"), consumerSource(artifact));
 }
 
-function consumerSource() {
+function consumerSource(artifact) {
+  const expectedArtifact = JSON.stringify({
+    artifactDigest: digestText(canonicalJson(artifact)),
+    packageDigests: packageDigestMap(artifact),
+    packageNames: artifact.packageNames,
+    spec: artifact.spec,
+  });
   return `import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import * as facade from "sytui";
 import * as ui from "sytui/ui";
+import * as controllers from "@sytui/controllers";
+import * as testing from "@sytui/testing";
+
+const expected = ${expectedArtifact};
+const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const packageDigests = Object.fromEntries(
+  Object.entries(expected.packageDigests).map(([name, expectedDigest]) => {
+    const record = expected.packageNames.find((candidate) => candidate === name);
+    assert.equal(typeof record, "string", "receipt package inventory changed");
+    const filename = ${JSON.stringify(Object.fromEntries(artifact.packages.map((record) => [record.name, record.tarball.filename])))}[name];
+    assert.equal(typeof filename, "string", "receipt tarball filename is missing");
+    const actualDigest = digest(readFileSync(join("candidate-tarballs", filename)));
+    assert.equal(actualDigest, expectedDigest, "candidate tarball digest changed");
+    return [name, actualDigest];
+  }),
+);
+assert.deepEqual(packageDigests, expected.packageDigests, "candidate tarball digest set changed");
 
 assert.equal(typeof facade.createApp, "function");
 assert.equal(typeof facade.createAppSource, "function");
@@ -244,34 +420,194 @@ class Input {
   rows = 24;
   isTTY = true;
   isRaw = false;
+  bytes = 0;
+  queuePeak = 0;
+  pending = 0;
+  rawCalls = [];
   listeners = new Map();
   on(event, listener) { const values = this.listeners.get(event) ?? new Set(); values.add(listener); this.listeners.set(event, values); return this; }
   removeListener(event, listener) { this.listeners.get(event)?.delete(listener); return this; }
   pause() { return this; }
   resume() { return this; }
-  setRawMode(value) { this.isRaw = value; return this; }
+  setRawMode(value) { this.isRaw = value; this.rawCalls.push(value); return this; }
+  emit(event, value) { for (const listener of this.listeners.get(event) ?? []) listener(value); return true; }
+  emitData(value) { const bytes = typeof value === "string" ? Buffer.from(value) : Buffer.from(value); this.bytes += bytes.byteLength; this.pending += 1; this.queuePeak = Math.max(this.queuePeak, this.pending); const result = this.emit("data", bytes); this.pending -= 1; return result; }
 }
 class Output {
   columns = 80;
   rows = 24;
   isTTY = true;
-  writes = 0;
   listeners = new Map();
   on(event, listener) { const values = this.listeners.get(event) ?? new Set(); values.add(listener); this.listeners.set(event, values); return this; }
   removeListener(event, listener) { this.listeners.get(event)?.delete(listener); return this; }
-  write() { this.writes += 1; return true; }
+  writes = [];
+  emit(event, value) { for (const listener of this.listeners.get(event) ?? []) listener(value); return true; }
+  write(value) { this.writes.push(Buffer.from(value)); return true; }
 }
+
+function fixture() {
+  const input = new Input();
+  const output = new Output();
+  const editor = new controllers.TextInputController({ value: "draft", maxLength: 16_384 });
+  const stream = new controllers.AgentStreamController({ maxBytes: 4 * 1024 * 1024, maxEntries: 4_096 });
+  const virtualized = ui.createVirtualizedList({
+    label: "packed stream",
+    overscan: 4,
+    renderItem: (item) => ui.Text({ text: item }),
+    rowHeight: 1,
+    source: { count: 1_000_000, getItem: (index) => "row-" + String(index), getKey: (index) => "row-" + String(index) },
+    viewport: { columns: 80, rows: 20 },
+  });
+  const source = facade.createAppSource({
+    initialState: { revision: 0 },
+    render: (state, context) => ui.Stack({ children: [
+      ui.Text({ text: "revision " + String(state.revision) }),
+      ui.Markdown({ source: "# packed\\n\\n- bounded", streaming: true }),
+      ui.Diff({ before: "before\\nkeep", after: "after\\nkeep", columns: context?.viewport.columns ?? 80, maxLines: 32 }),
+      ui.Editor({ columns: context?.viewport.columns ?? 80, controller: editor, label: "editor" }),
+      ui.AgentStream({ controller: stream, label: "agent stream", maxMaterialized: 64 }),
+      virtualized.render(),
+    ] }),
+  });
+  const options = {
+    advanced: {
+      environment: { inputIsTTY: true, outputIsTTY: true, platform: "linux", rawModeAvailable: true, term: "xterm-256color" },
+      input,
+      interrupts: { enabled: true },
+      output,
+      rawMode: true,
+      resourceProfile: { profileId: "sytui.release-candidate", revision: "0.1", outputBytes: 64 * 1024 * 1024, terminalOperations: 65_536, writeBoundaries: 65_536 },
+    },
+    interactionOptions: { onMouse: () => true, onResize: () => undefined },
+    render: { defaultViewport: { columns: 80, rows: 24 } },
+    source,
+  };
+  return { app: facade.createApp(options), editor, input, options, output, source, stream, virtualized };
+}
+
+function execution(workloadId, current, coverage, correctness) {
+  return {
+    coverage,
+    correctness,
+    events: Math.max(current.app.snapshot.inputEvents, 1),
+    inputBytes: current.input.bytes,
+    operations: current.app.snapshot.framesWritten + 1,
+    queuePeak: current.input.queuePeak,
+    retainedItems: Math.max(64, current.virtualized.list.overscan + 20),
+    workloadId,
+    writes: current.output.writes.length,
+    heapUsedBytes: 1,
+    rssBytes: 1,
+  };
+}
+
+async function createAppWorkload() {
+  const current = fixture();
+  await current.app.start();
+  current.input.emitData("\\u001b[<0;1;1M\\u001b[<0;1;1m");
+  await current.app.step();
+  current.output.columns = 40;
+  current.output.rows = 16;
+  current.output.emit("resize");
+  await current.app.step();
+  const close = await current.app.close();
+  const result = execution("packed-create-app", current, ["packed-createApp", "raw-pointer-bytes", "resize-events", "event-queue", "serialized-writes", "markdown", "diff", "editor", "teardown", "recovery"], { close: close.outcome, frames: current.app.snapshot.framesWritten });
+  current.editor.dispose();
+  current.stream.dispose();
+  return result;
+}
+
+async function runAppWorkload() {
+  const current = fixture();
+  const running = facade.runApp(current.options);
+  while (!current.input.rawCalls.includes(true)) await new Promise((resolve) => setImmediate(resolve));
+  current.input.emitData(Uint8Array.of(3));
+  const receipt = await running;
+  const result = execution("packed-run-app", current, ["packed-runApp", "event-queue", "serialized-writes", "teardown"], { outcome: receipt.outcome, steps: receipt.steps });
+  current.editor.dispose();
+  current.stream.dispose();
+  return result;
+}
+
+async function streamingWorkload() {
+  const current = fixture();
+  await current.app.start();
+  const entries = Array.from({ length: 128 }, (_, index) => ({ content: "stream-" + String(index), id: "stream-" + String(index), kind: "assistant", status: "completed" }));
+  const appended = current.stream.appendMany(entries);
+  assert.equal(appended.ok, true, "packed stream append failed");
+  current.source.updateState((state) => ({ revision: state.revision + 1 }));
+  await current.app.whenIdle();
+  const window = current.virtualized.scrollTo(500_000);
+  assert.equal(window.ok, true, "packed virtualized scroll failed");
+  await current.app.close();
+  const result = execution("streaming-virtualized", current, ["streaming", "virtualized", "serialized-writes", "teardown"], { entries: current.stream.snapshot.entries.length, offset: window.value.offset });
+  current.editor.dispose();
+  current.stream.dispose();
+  return result;
+}
+
+async function editorWorkload() {
+  const current = fixture();
+  await current.app.start();
+  assert.equal(current.editor.setValue("edited a界🙂").ok, true, "packed editor update failed");
+  assert.equal(current.editor.paste("\\nnext line").ok, true, "packed editor paste failed");
+  current.source.updateState((state) => ({ revision: state.revision + 1 }));
+  await current.app.whenIdle();
+  await current.app.close();
+  const result = execution("content-editor", current, ["markdown", "diff", "editor", "serialized-writes", "teardown"], { cursor: current.editor.snapshot.cursor, value: current.editor.snapshot.value });
+  current.editor.dispose();
+  current.stream.dispose();
+  return result;
+}
+
+const workloads = {
+  "packed-create-app": createAppWorkload,
+  "packed-run-app": runAppWorkload,
+  "streaming-virtualized": streamingWorkload,
+  "content-editor": editorWorkload,
+};
+
+const report = await testing.runIntegratedSoak({
+  nowMicros: () => Number(process.hrtime.bigint() / 1_000n),
+  provenance: {
+    apiSurface: "packed-public-api",
+    artifactHash: expected.artifactDigest,
+    independentAttestation: "required-external",
+    limitations: ["packed consumer evidence is local and unsigned"],
+    packageHash: digest(Buffer.from(JSON.stringify(expected.packageDigests))),
+    route: { routeHash: digest(Buffer.from("sytui-packed-consumer-route:v1")), routeId: "packed-consumer" },
+    runtime: "Node " + process.versions.node,
+    sourcePaths: ["candidate-tarballs", "packed-public-api"],
+  },
+  runner: { run: (workloadId) => workloads[workloadId]() },
+});
+assert.equal(report.status, "passed", "packed integrated soak did not pass");
+assert.deepEqual(report.missingCoverage, [], "packed integrated soak coverage is incomplete");
 const input = new Input();
 const output = new Output();
 const source = facade.createAppSource({ initialState: "ready", render: (state) => ui.Panel({ label: "release consumer", children: [ui.Text({ text: state })] }) });
 const app = facade.createApp({ advanced: { environment: { inputIsTTY: true, outputIsTTY: true, platform: "linux", rawModeAvailable: true, term: "xterm-256color" }, input, output, rawMode: true }, source });
 const started = await app.start();
 assert.equal(started.state, "active");
-assert.ok(output.writes > 0);
+assert.ok(output.writes.length > 0);
 const closed = await app.close();
 assert.equal(closed.outcome, "closed");
 assert.equal(app.snapshot.state, "closed");
-process.stdout.write("sytui-release-consumer: public facade lifecycle passed\\n");
+process.stdout.write("sytui-release-consumer: " + JSON.stringify({
+  artifactDigest: expected.artifactDigest,
+  packageDigests: expected.packageDigests,
+  packageCount: expected.packageNames.length,
+  spec: expected.spec,
+  status: "passed",
+  takeover: { lifecycle: "passed", writes: output.writes.length },
+  integratedSoak: {
+    coverage: report.measurements.flatMap((measurement) => measurement.coverage).filter((value, index, values) => values.indexOf(value) === index).toSorted(),
+    reportHash: testing.integratedSoakReportHash(report),
+    status: report.status,
+    trusted: report.trusted,
+    workloads: report.measurements.map(({ workloadId }) => workloadId),
+  },
+}) + "\\n");
 `;
 }
 

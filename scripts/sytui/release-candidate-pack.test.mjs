@@ -1,12 +1,17 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { test } from "node:test";
 
 import {
   buildArtifactManifest,
+  buildReleaseCandidateReceipt,
   canonicalJson,
   digestText,
+  validateReleaseCandidateReceipt,
   validateReleaseCandidate,
+  writeConsumer,
 } from "./release-candidate-pack-support.mjs";
 
 const PACKAGE_NAME = "sytui";
@@ -98,4 +103,89 @@ test("keeps release candidate command offline and hook-free", () => {
   assert.match(source, /--ignore-scripts/u);
   assert.match(source, /--registry=/u);
   assert.doesNotMatch(source, /--legacy-peer-deps|--omit=peer/u);
+});
+
+test("binds comprehensive consumer evidence to the exact packed artifact", () => {
+  const artifact = candidate();
+  const consumer = {
+    artifactDigest: digestText(canonicalJson(artifact)),
+    integratedSoak: {
+      coverage: [
+        "diff",
+        "editor",
+        "event-queue",
+        "markdown",
+        "packed-createApp",
+        "packed-runApp",
+        "raw-pointer-bytes",
+        "recovery",
+        "resize-events",
+        "serialized-writes",
+        "streaming",
+        "teardown",
+        "virtualized",
+      ],
+      reportHash: "d".repeat(64),
+      status: "passed",
+      trusted: false,
+      workloads: ["packed-create-app", "packed-run-app", "streaming-virtualized", "content-editor"],
+    },
+    packageCount: 1,
+    packageDigests: { sytui: "c".repeat(64) },
+    spec: artifact.spec,
+    status: "passed",
+    takeover: { lifecycle: "passed", writes: 2 },
+  };
+  const receipt = buildReleaseCandidateReceipt({ artifact, consumer });
+  assert.equal(validateReleaseCandidateReceipt(receipt, artifact).status, "passed");
+  assert.throws(() => validateReleaseCandidateReceipt(undefined, artifact), /receipt is required/u);
+  const stale = structuredClone(receipt);
+  stale.artifactDigest = "e".repeat(64);
+  assert.throws(() => validateReleaseCandidateReceipt(stale, artifact), /receipt is stale/u);
+  const incomplete = structuredClone(receipt);
+  incomplete.integratedSoak.coverage.pop();
+  incomplete.receiptHash = digestText(
+    canonicalJson(
+      Object.fromEntries(Object.entries(incomplete).filter(([key]) => key !== "receiptHash")),
+    ),
+  );
+  assert.throws(
+    () => validateReleaseCandidateReceipt(incomplete, artifact),
+    /path coverage is incomplete/u,
+  );
+});
+
+test("writes a digest-bound consumer harness instead of an unbound registry probe", () => {
+  const artifact = candidate();
+  const directory = mkdtempSync(join(tmpdir(), "sytui-release-consumer-"));
+  const packs = mkdtempSync(join(tmpdir(), "sytui-release-packs-"));
+  const tarballPath = join(packs, "sytui-0.0.0.tgz");
+  writeFileSync(tarballPath, Buffer.from("packed consumer fixture\n"));
+  const tarball = {
+    digest: digestText(readFileSync(tarballPath).toString()),
+    filename: "sytui-0.0.0.tgz",
+    path: tarballPath,
+  };
+  try {
+    writeConsumer(directory, [PACKAGE_NAME], {
+      artifact: {
+        ...artifact,
+        packages: artifact.packages.map((record) => ({
+          ...record,
+          tarball: { filename: tarball.filename, sha256: tarball.digest },
+        })),
+      },
+      tarballs: new Map([[PACKAGE_NAME, tarball]]),
+    });
+    const source = readFileSync(join(directory, "verify.mjs"), "utf8");
+    assert.match(source, /runIntegratedSoak/u);
+    assert.match(source, /candidate-tarballs/u);
+    assert.equal(
+      readFileSync(join(directory, "candidate-tarballs", tarball.filename), "utf8"),
+      "packed consumer fixture\n",
+    );
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+    rmSync(packs, { force: true, recursive: true });
+  }
 });

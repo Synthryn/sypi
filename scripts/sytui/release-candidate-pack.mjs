@@ -33,8 +33,11 @@ import {
   repositoryRoot,
   runCommand,
   sameJson,
+  buildReleaseCandidateReceipt,
   validateReleaseCandidate,
+  validateReleaseCandidateReceipt,
   writeArtifact,
+  writeReleaseCandidateReceipt,
   writeConsumer,
 } from "./release-candidate-pack-support.mjs";
 
@@ -154,15 +157,28 @@ function installConsumer(consumer, environment, registryUrl) {
   );
 }
 
-function runConsumer(consumer, environment) {
+function runConsumer(consumer, environment, artifact) {
   const output = runCommand(process.execPath, ["verify.mjs"], {
     cwd: consumer,
     env: environment,
     label: "running release candidate consumer",
   });
-  if (!output.includes("public facade lifecycle passed")) {
-    throw new Error("release candidate consumer did not exercise the public facade");
+  const line = output
+    .split(/\r?\n/u)
+    .find((candidate) => candidate.startsWith("sytui-release-consumer: "));
+  if (line === undefined) {
+    throw new Error("release candidate consumer did not emit a receipt");
   }
+  let receipt;
+  try {
+    receipt = JSON.parse(line.slice("sytui-release-consumer: ".length));
+  } catch (error) {
+    throw new Error("release candidate consumer emitted malformed receipt", { cause: error });
+  }
+  if (receipt.artifactDigest !== digestText(canonicalJson(artifact))) {
+    throw new Error("release candidate consumer receipt is stale for the artifact");
+  }
+  return receipt;
 }
 
 export function runReleaseCandidate({ outputDirectory } = {}) {
@@ -209,7 +225,6 @@ export function runReleaseCandidate({ outputDirectory } = {}) {
     validateReleaseCandidate(artifact, metadata, specManifest, entries);
     assertTarballMetadata(artifact, tarballs, environment);
     const mismatch = assertMismatchedArtifactRefused(artifact, metadata, specManifest, entries);
-    if (outputDirectory !== undefined) writeArtifact(outputDirectory, artifact, tarballs);
     const registryTarballs = new Map([...tarballs].map(([name, tarball]) => [name, tarball.path]));
     const registry = startLocalRegistry(temporaryDirectory, registryTarballs, entries);
     for (const [name, directory] of registry.externalPacks) {
@@ -224,16 +239,27 @@ export function runReleaseCandidate({ outputDirectory } = {}) {
     registryServer = launchLocalRegistry(registry);
     const consumer = join(temporaryDirectory, "consumer");
     mkdirSync(consumer, { recursive: true });
-    writeConsumer(consumer, packageNames);
+    writeConsumer(consumer, packageNames, { artifact, tarballs });
     installConsumer(consumer, environment, registryServer.url);
     const packedManifestsByName = new Map(
       artifact.packages.map((record) => [record.name, record.metadata]),
     );
     assertInstalledRuntimeGraph(consumer, "sytui", packageNames, packedManifestsByName);
-    runConsumer(consumer, environment);
+    const consumerReceipt = runConsumer(consumer, environment, artifact);
+    const releaseReceipt = buildReleaseCandidateReceipt({
+      artifact,
+      consumer: consumerReceipt,
+    });
+    validateReleaseCandidateReceipt(releaseReceipt, artifact);
+    if (outputDirectory !== undefined) {
+      writeArtifact(outputDirectory, artifact, tarballs);
+      writeReleaseCandidateReceipt(outputDirectory, releaseReceipt);
+    }
     return Object.freeze({
       artifactDigest: digestText(canonicalJson(artifact)),
       consumerPackages: packageNames.length,
+      consumerReceipt: releaseReceipt.receiptHash,
+      integratedSoak: consumerReceipt.integratedSoak,
       mismatch,
       packageNames,
       specManifestDigest: specManifest.manifestDigest,
