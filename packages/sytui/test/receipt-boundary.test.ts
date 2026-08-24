@@ -202,6 +202,119 @@ describe("public receipt boundary diagnostics", () => {
     ).toThrowError("invalid command pointer modifiers");
   });
 
+  it("rejects inherited array entries and projects pointer metadata closed", () => {
+    const event = { type: "eof" as const, routeGeneration: "0" };
+    const pointer = {
+      phase: "move" as const,
+      column: 3,
+      row: 2,
+      deltaColumn: 1,
+      deltaRow: 0,
+      modifiers: ["control"] as const,
+      redacted: true,
+      nested: { secret },
+    };
+    const receipt = {
+      command: {
+        commandId: "move",
+        actionId: null,
+        inputRoute: "pointer" as const,
+        targetId: null,
+        arguments: {},
+        pointer,
+      },
+      event,
+      handled: true,
+      keyboard: null,
+      pointer: null,
+      route: "pointer" as const,
+      targetId: null,
+      terminalFocused: false,
+      viewport: null,
+    };
+    const value = requireDispatchValue(
+      adaptInteractionDispatchResult({ ok: true, value: receipt }),
+    );
+    const projected = value.command?.pointer;
+    expect(projected).toEqual({
+      phase: "move",
+      column: 3,
+      row: 2,
+      deltaColumn: 1,
+      deltaRow: 0,
+      modifiers: ["control"],
+    });
+    expect(projected).not.toHaveProperty("redacted");
+    expect(JSON.stringify(projected)).not.toContain(secret);
+
+    const inherited: unknown[] = [];
+    inherited.length = 1;
+    Object.setPrototypeOf(inherited, { 0: "control" });
+    expect(() =>
+      adaptInteractionDispatchResult({
+        ok: true,
+        value: {
+          ...receipt,
+          command: { ...receipt.command, pointer: { ...pointer, modifiers: inherited } },
+        },
+      }),
+    ).toThrowError("invalid command pointer modifiers");
+  });
+
+  it("keeps nested receipt collections aligned with interaction limits", () => {
+    const event = { type: "eof" as const, routeGeneration: "0" };
+    const base = {
+      commandId: "keys",
+      actionId: null,
+      inputRoute: "keyboard" as const,
+      targetId: null,
+      arguments: {},
+      sequence: Array.from({ length: 513 }, () => ({ key: "a" })),
+    };
+    const receipt = {
+      command: base,
+      event,
+      handled: true,
+      keyboard: null,
+      pointer: null,
+      route: "keyboard" as const,
+      targetId: null,
+      terminalFocused: false,
+      viewport: null,
+    };
+    expect(() => adaptInteractionDispatchResult({ ok: true, value: receipt })).toThrowError(
+      "invalid command sequence",
+    );
+
+    const path = Array.from({ length: 257 }, () => 1n);
+    expect(() =>
+      adaptInteractionDispatchResult({
+        ok: true,
+        value: {
+          ...receipt,
+          command: null,
+          keyboard: {
+            targetId: null,
+            command: null,
+            handled: false,
+            event: {
+              event: {
+                kind: "keyboard",
+                targetId: 1n,
+                currentTargetId: 1n,
+                phase: "target",
+                defaultPrevented: false,
+                propagationStopped: false,
+                immediatePropagationStopped: false,
+              },
+              path,
+            },
+          },
+        },
+      }),
+    ).toThrowError("invalid event path");
+  });
+
   it("maps unknown interaction error codes to the public fallback", () => {
     const result = adaptInteractionDispatchResult({
       ok: false,

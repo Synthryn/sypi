@@ -16,6 +16,9 @@ const MAX_PUBLIC_RECEIPT_ITEMS = 65_536;
 const MAX_PUBLIC_ARGUMENTS = 1_024;
 const MAX_PUBLIC_STRING_LENGTH = 1_048_576;
 const MAX_PUBLIC_ERROR_ITEMS = 256;
+const MAX_PUBLIC_SEQUENCE_ITEMS = 512;
+const MAX_PUBLIC_PATH_ITEMS = 256;
+const MAX_PUBLIC_MODIFIERS = 4;
 const MAX_PUBLIC_POINTER_COORDINATE = 1_000_000;
 const PUBLIC_ERROR_CODE_FALLBACK = "SYTUI_APP_FAILURE";
 const PUBLIC_ERROR_TEXT_FALLBACK = "unknown interaction diagnostic";
@@ -252,7 +255,14 @@ function adaptCommandInvocation(value: unknown): PublicCommandInvocation {
       : { modifiers: adaptCommandModifiers(modifiers, "command modifiers") }),
     ...(sequence === undefined
       ? {}
-      : { sequence: adaptPublicArray(sequence, adaptKeyStroke, "command sequence") }),
+      : {
+          sequence: adaptBoundedArray(
+            sequence,
+            adaptKeyStroke,
+            "command sequence",
+            MAX_PUBLIC_SEQUENCE_ITEMS,
+          ),
+        }),
     ...(gesture === undefined
       ? {}
       : {
@@ -433,8 +443,8 @@ function adaptInputEvent(value: unknown): PublicInputEvent {
           ["none", "primary", "middle", "secondary"] as const,
           "mouse button",
         ),
-        column: nonNegativeInteger(requiredField(event, "column"), "mouse column"),
-        row: nonNegativeInteger(requiredField(event, "row"), "mouse row"),
+        column: pointerCoordinate(requiredField(event, "column"), "mouse column"),
+        row: pointerCoordinate(requiredField(event, "row"), "mouse row"),
         delta: requiredEnum(requiredField(event, "delta"), [-1, 0, 1] as const, "mouse delta"),
         modifiers: adaptInputModifiers(requiredField(event, "modifiers"), "mouse modifiers"),
       });
@@ -599,7 +609,16 @@ export function adaptPublicArray<Value>(
   adapt: (value: unknown) => Value,
   label: string,
 ): readonly Value[] {
-  const array = readArray(value, label);
+  return adaptBoundedArray(value, adapt, label, MAX_PUBLIC_RECEIPT_ITEMS);
+}
+
+function adaptBoundedArray<Value>(
+  value: unknown,
+  adapt: (value: unknown) => Value,
+  label: string,
+  maximum: number,
+): readonly Value[] {
+  const array = readArray(value, label, maximum);
   const output: Value[] = [];
   for (let index = 0; index < array.length; index += 1) {
     output.push(adapt(array[index]));
@@ -610,11 +629,12 @@ export function adaptPublicArray<Value>(
 function adaptErrorTextArray(value: unknown, label: string): readonly string[] {
   const array = readArray(value, label);
   if (array.length > MAX_PUBLIC_ERROR_ITEMS) throw new TypeError(`too many ${label}`);
-  const output: string[] = [];
-  for (const entry of array) {
-    output.push(canonicalErrorText(entry, PUBLIC_ERROR_TEXT_FALLBACK, label));
-  }
-  return Object.freeze(output);
+  return adaptBoundedArray(
+    array,
+    (entry) => canonicalErrorText(entry, PUBLIC_ERROR_TEXT_FALLBACK, label),
+    label,
+    MAX_PUBLIC_ERROR_ITEMS,
+  );
 }
 
 /**
@@ -655,17 +675,23 @@ function canonicalErrorRemedy(value: unknown): string {
 }
 
 function adaptNodeIdArray(value: unknown, label: string): readonly bigint[] {
-  return adaptPublicArray(value, (entry) => requiredNodeId(entry, label), label);
+  return adaptBoundedArray(
+    value,
+    (entry) => requiredNodeId(entry, label),
+    label,
+    MAX_PUBLIC_PATH_ITEMS,
+  );
 }
 
 function adaptInputModifiers(
   value: unknown,
   label: string,
 ): readonly ("shift" | "alt" | "ctrl" | "meta")[] {
-  return adaptPublicArray(
+  return adaptBoundedArray(
     value,
     (entry) => requiredEnum(entry, ["shift", "alt", "ctrl", "meta"] as const, label),
     label,
+    MAX_PUBLIC_MODIFIERS,
   );
 }
 
@@ -674,12 +700,15 @@ function adaptCommandModifiers(
   label: string,
 ): readonly ("alt" | "control" | "meta" | "shift")[] {
   const modifiers = readArray(value, label);
-  if (modifiers.length > 4) throw new TypeError(`too many ${label}`);
-  const output = modifiers.map((entry) =>
-    requiredEnum(entry, ["alt", "control", "meta", "shift"] as const, label),
+  if (modifiers.length > MAX_PUBLIC_MODIFIERS) throw new TypeError(`too many ${label}`);
+  const output = adaptBoundedArray(
+    modifiers,
+    (entry) => requiredEnum(entry, ["alt", "control", "meta", "shift"] as const, label),
+    label,
+    MAX_PUBLIC_MODIFIERS,
   );
   if (new Set<string>(output).size !== output.length) throw new TypeError(`duplicate ${label}`);
-  return Object.freeze(output);
+  return output;
 }
 
 function nullableAdapt<Value>(value: unknown, adapt: (value: unknown) => Value): Value | null {
@@ -691,9 +720,15 @@ function readRecord(value: unknown, label: string): Record<string, unknown> {
   return value;
 }
 
-function readArray(value: unknown, label: string): readonly unknown[] {
-  if (!Array.isArray(value) || value.length > MAX_PUBLIC_RECEIPT_ITEMS)
-    throw new TypeError(`invalid ${label}`);
+function readArray(
+  value: unknown,
+  label: string,
+  maximum = MAX_PUBLIC_RECEIPT_ITEMS,
+): readonly unknown[] {
+  if (!Array.isArray(value) || value.length > maximum) throw new TypeError(`invalid ${label}`);
+  for (let index = 0; index < value.length; index += 1) {
+    if (!Object.hasOwn(value, index)) throw new TypeError(`invalid ${label}`);
+  }
   return value;
 }
 
