@@ -527,12 +527,18 @@ export class CommandRegistry {
       if (!this.matchesInput(stored, input)) continue;
       if (stored.definition.targetId !== undefined && stored.definition.targetId !== input.targetId)
         continue;
+      candidates.push(stored);
+    }
+
+    candidates.sort(compareStoredCommandPriority);
+    let selected: StoredCommand | undefined;
+    for (const candidate of candidates) {
       if (
         options.eligibleCommandIds === undefined &&
-        stored.definition.contextPredicate !== undefined
+        candidate.definition.contextPredicate !== undefined
       ) {
         try {
-          if (!stored.definition.contextPredicate(context)) continue;
+          if (!candidate.definition.contextPredicate(context)) continue;
         } catch (cause: unknown) {
           return failure(
             errorRecord(
@@ -545,9 +551,10 @@ export class CommandRegistry {
           );
         }
       }
-      candidates.push(stored);
+      selected = candidate;
+      break;
     }
-    if (candidates.length === 0) {
+    if (selected === undefined) {
       return failure(
         errorRecord(
           "interaction-command-missing",
@@ -555,31 +562,6 @@ export class CommandRegistry {
           ["one enabled command matching the input and context"],
           [input.kind],
           "register a command route or correct the active focus context",
-        ),
-      );
-    }
-    let selected: StoredCommand | undefined;
-    for (const candidate of candidates) {
-      if (selected === undefined) {
-        selected = candidate;
-        continue;
-      }
-      const rank = sourceRank(candidate.definition.source) - sourceRank(selected.definition.source);
-      if (
-        rank > 0 ||
-        (rank === 0 && candidate.definition.id.localeCompare(selected.definition.id) < 0)
-      ) {
-        selected = candidate;
-      }
-    }
-    if (selected === undefined) {
-      return failure(
-        errorRecord(
-          "interaction-command-missing",
-          "interaction.command.dispatch",
-          ["a selected command"],
-          ["none"],
-          "retry after restoring the command registry",
         ),
       );
     }
@@ -759,6 +741,11 @@ function commandIncluded(
   return eligibleCommandIds === undefined || eligibleCommandIds.has(stored.definition.id);
 }
 
+function compareStoredCommandPriority(left: StoredCommand, right: StoredCommand): number {
+  const rank = sourceRank(right.definition.source) - sourceRank(left.definition.source);
+  return rank === 0 ? compareStableText(left.definition.id, right.definition.id) : rank;
+}
+
 function keyboardRouteMatches(
   routes: readonly string[],
   signatures: readonly string[],
@@ -830,4 +817,8 @@ function shorterPrefix(left: string, right: string): string | null {
   if (right.startsWith(`${left}>`)) return left;
   if (left.startsWith(`${right}>`)) return right;
   return null;
+}
+
+function compareStableText(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
 }

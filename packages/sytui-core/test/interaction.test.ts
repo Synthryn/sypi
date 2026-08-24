@@ -1353,6 +1353,56 @@ describe("SyTUI interaction kernel", () => {
     });
   });
 
+  it("does not evaluate a lower-precedence throwing predicate after a match", () => {
+    const registry = new CommandRegistry();
+    const dispatcher = new EventDispatcher();
+    let lowerCalls = 0;
+    let higherCalls = 0;
+    expect(
+      registry.register({
+        id: "application.throwing",
+        title: "application fallback",
+        source: "application",
+        contextPredicate: () => {
+          lowerCalls += 1;
+          throw new Error("the higher-precedence route must win");
+        },
+        keyboardRoutes: [{ keys: [stroke("a")] }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      registry.register({
+        id: "focused.action",
+        title: "focused action",
+        source: "focused-component",
+        contextPredicate: () => {
+          higherCalls += 1;
+          return true;
+        },
+        keyboardRoutes: [{ keys: [stroke("a")] }],
+      }).ok,
+    ).toBe(true);
+    const keyboardContext = { ...context, focusedNodeId: null };
+
+    expect(
+      new KeyboardRouter(registry, dispatcher).dispatch(
+        { kind: "keyboard", sequence: [stroke("a")] },
+        keyboardContext,
+      ),
+    ).toMatchObject({
+      ok: true,
+      value: { command: { commandId: "focused.action" }, handled: true },
+    });
+    expect(higherCalls).toBe(1);
+    expect(lowerCalls).toBe(0);
+
+    expect(
+      registry.dispatch({ kind: "keyboard", sequence: [stroke("a")] }, keyboardContext),
+    ).toMatchObject({ ok: true, value: { commandId: "focused.action" } });
+    expect(higherCalls).toBe(2);
+    expect(lowerCalls).toBe(0);
+  });
+
   it("prefers an exact route without evaluating a throwing longer prefix", () => {
     const registry = new CommandRegistry();
     const dispatcher = new EventDispatcher();

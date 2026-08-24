@@ -8,6 +8,7 @@ import {
   MAX_COMPOSITE_KEYS,
   MAX_COMPOSITE_TIMEOUT_MS,
   success,
+  sourceRank,
   validIdentifier,
   type CommandContext,
   type CommandDefinition,
@@ -292,14 +293,17 @@ export class KeyboardRouter {
     }
 
     const exactIds = new Set(exact.keys());
-    const exactResult = this.evaluatePredicates(exact.values(), context);
+    const exactResult = this.evaluatePredicates(
+      [...exact.values()].toSorted(compareCommandPriority),
+      context,
+    );
     if (!exactResult.ok) return exactResult;
     if (exactResult.value.length > 0 || !allowPrefixes) return exactResult;
 
     const prefixDefinitions = [...prefixes.values()].filter(
       (definition) => !exactIds.has(definition.id),
     );
-    return this.evaluatePredicates(prefixDefinitions, context);
+    return this.evaluatePredicates(prefixDefinitions.toSorted(compareCommandPriority), context);
   }
 
   private evaluatePredicates(
@@ -313,7 +317,13 @@ export class KeyboardRouter {
         continue;
       }
       try {
-        if (definition.contextPredicate(context)) ids.push(definition.id);
+        if (definition.contextPredicate(context)) {
+          // Dispatch selects one command by source precedence and stable ID.
+          // Do not evaluate lower-precedence predicates after a match: a
+          // broken command that cannot win this route must not poison it.
+          ids.push(definition.id);
+          break;
+        }
       } catch (cause: unknown) {
         return failure(
           errorRecord(
@@ -752,4 +762,9 @@ function conflictKindRank(kind: CompositeKeyConflictDiagnostic["kind"]): number 
 
 function compareStableText(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
+}
+
+function compareCommandPriority(left: CommandDefinition, right: CommandDefinition): number {
+  const rank = sourceRank(right.source) - sourceRank(left.source);
+  return rank === 0 ? compareStableText(left.id, right.id) : rank;
 }
