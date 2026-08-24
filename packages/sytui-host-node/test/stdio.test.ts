@@ -40,6 +40,9 @@ const PLAIN_CLOSE_PLAN = {
   routeGeneration: "1",
 } as const;
 
+const MAX_INPUT_CHUNK_BYTES = 65_536;
+const MAX_QUEUED_INPUT_BYTES = 4_194_304;
+
 class FakeInput extends EventEmitter implements StdioInputStream {
   columns = 70;
   isTTY = true;
@@ -222,6 +225,75 @@ describe("SyTUI stdio terminal boundary", () => {
     }
 
     expect(concatTestBytes(chunks)).toEqual(source);
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+  });
+
+  it("rejects oversized byte and string data before admitting a prefix", async () => {
+    const sources: readonly (Uint8Array | string)[] = [
+      Uint8Array.from({ length: MAX_QUEUED_INPUT_BYTES + 1 }, (_, index) => index % 251),
+      "a".repeat(MAX_QUEUED_INPUT_BYTES + 1),
+    ];
+
+    for (const source of sources) {
+      const input = new FakeInput();
+      const output = new FakeOutput();
+      const handle = createStdioTerminalHandle({ input, output, rawMode: false });
+
+      expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+      const pendingRead = handle.read();
+      input.emit("data", source);
+      await expect(pendingRead).resolves.toEqual({
+        outcome: "unavailable",
+        reason: "stdio input queue capacity exceeded",
+      });
+      await expect(handle.read()).resolves.toEqual({
+        outcome: "unavailable",
+        reason: "stdio input queue capacity exceeded",
+      });
+      expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    }
+  });
+
+  it("accounts full queued remainders and preserves a bounded string continuation", async () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const handle = createStdioTerminalHandle({ input, output, rawMode: false });
+    const source = "a".repeat(MAX_INPUT_CHUNK_BYTES * 3 + 17);
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    const pendingRead = handle.read();
+    input.emit("data", source);
+    const firstChunk = requireInputBytes(await pendingRead);
+    const chunks: Uint8Array[] = [firstChunk];
+    let received = firstChunk.byteLength;
+    while (received < source.length) {
+      const chunk = requireInputBytes(await handle.read());
+      expect(chunk.byteLength).toBeLessThanOrEqual(MAX_INPUT_CHUNK_BYTES);
+      expect(chunk.buffer.byteLength).toBe(chunk.byteLength);
+      chunks.push(chunk);
+      received += chunk.byteLength;
+    }
+
+    expect(concatTestBytes(chunks)).toEqual(textBytes(source));
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+  });
+
+  it("fails closed when separate retained remainders exceed the input queue budget", async () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const handle = createStdioTerminalHandle({ input, output, rawMode: false });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    input.emit("data", "a".repeat(MAX_QUEUED_INPUT_BYTES - MAX_INPUT_CHUNK_BYTES));
+    input.emit(
+      "data",
+      Uint8Array.from({ length: MAX_INPUT_CHUNK_BYTES * 2 }, (_, index) => index % 251),
+    );
+
+    await expect(handle.read()).resolves.toEqual({
+      outcome: "unavailable",
+      reason: "stdio input queue capacity exceeded",
+    });
     expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
   });
 

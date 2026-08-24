@@ -18,6 +18,10 @@ import {
   toInputRemainder,
   type InputRemainder,
 } from "./input-parser-utils.ts";
+import {
+  inputRemainderByteLength,
+  inputRemainderByteLengthWithOverflow,
+} from "./input-parser-remainder.ts";
 import type { WriterSink, WriterWriteResult } from "./writer.ts";
 
 const ALTERNATE_SCREEN_ENABLE = "\u001b[?1049h";
@@ -118,6 +122,7 @@ interface QueuedInput {
   readonly outcome: "input";
   readonly input: Uint8Array;
   readonly remainder: InputRemainder;
+  readonly retainedBytes: number;
 }
 
 type QueuedRead =
@@ -301,12 +306,15 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
     const queued = this.#queuedReads.shift();
     if (queued !== undefined) {
       if (queued.outcome !== "input") return Promise.resolve(queued);
-      this.#queuedInputBytes -= queued.input.byteLength;
+      this.#queuedInputBytes -= queued.retainedBytes;
       if (!isInputRemainderEmpty(queued.remainder)) {
-        const continuation = admittedInput(queued.remainder);
+        const continuation = admittedInput(
+          queued.remainder,
+          queued.retainedBytes - queued.input.byteLength,
+        );
         if (continuation !== null) {
           this.#queuedReads.unshift(continuation);
-          this.#queuedInputBytes += continuation.input.byteLength;
+          this.#queuedInputBytes += continuation.retainedBytes;
         }
       }
       return Promise.resolve({ outcome: "input", input: queued.input });
@@ -443,15 +451,13 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   #enqueueQueuedInput(input: QueuedInput): void {
     if (
       this.#queuedReads.length >= MAX_QUEUED_READS ||
-      this.#queuedInputBytes + input.input.byteLength > MAX_QUEUED_INPUT_BYTES
+      this.#queuedInputBytes + input.retainedBytes > MAX_QUEUED_INPUT_BYTES
     ) {
-      this.#queuedReads.length = 0;
-      this.#queuedInputBytes = 0;
-      this.#queueFailure = INPUT_QUEUE_OVERFLOW_REASON;
+      this.#fail(INPUT_QUEUE_OVERFLOW_REASON);
       return;
     }
     this.#queuedReads.push(input);
-    this.#queuedInputBytes += input.input.byteLength;
+    this.#queuedInputBytes += input.retainedBytes;
   }
 
   #enqueueInput(input: InputRemainder): void {
@@ -463,13 +469,21 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
     ) {
       return;
     }
-    const admitted = admittedInput(input);
+    const retainedBytes = inputRemainderByteLengthWithOverflow(input, MAX_QUEUED_INPUT_BYTES);
+    if (retainedBytes > MAX_QUEUED_INPUT_BYTES) {
+      this.#fail(INPUT_QUEUE_OVERFLOW_REASON);
+      return;
+    }
+    const admitted = admittedInput(input, retainedBytes);
     if (admitted === null) return;
     const pending = this.#pendingReads.shift();
     if (pending !== undefined) {
       pending(Object.freeze({ outcome: "input", input: admitted.input }));
       if (!isInputRemainderEmpty(admitted.remainder)) {
-        const continuation = admittedInput(admitted.remainder);
+        const continuation = admittedInput(
+          admitted.remainder,
+          admitted.retainedBytes - admitted.input.byteLength,
+        );
         if (continuation !== null) this.#enqueueQueuedInput(continuation);
       }
       return;
@@ -603,13 +617,17 @@ function toInputRemainderValue(value: unknown): InputRemainder | null {
   return null;
 }
 
-function admittedInput(input: InputRemainder): QueuedInput | null {
-  const taken = takeInputBytes(input, MAX_INPUT_CHUNK_BYTES);
+function admittedInput(
+  input: InputRemainder,
+  retainedBytes = inputRemainderByteLength(input, MAX_QUEUED_INPUT_BYTES),
+): QueuedInput | null {
+  const taken = takeInputBytes(input, MAX_INPUT_CHUNK_BYTES, retainedBytes);
   if (taken.bytes.byteLength === 0) return null;
   return Object.freeze({
     outcome: "input" as const,
     input: taken.bytes,
     remainder: taken.remainder,
+    retainedBytes,
   });
 }
 

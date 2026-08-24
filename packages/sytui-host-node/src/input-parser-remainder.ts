@@ -5,6 +5,7 @@ import type {
 } from "./input-parser-types.ts";
 
 const MAX_REMAINDER_BYTES = 4_194_304;
+const TEXT_ENCODER = new TextEncoder();
 
 export interface InputStringRemainder {
   readonly kind: "string";
@@ -56,15 +57,43 @@ export function inputRemainderByteLength(
   return boundedRemainderByteLength(input, maxBytes);
 }
 
+export function inputRemainderByteLengthWithOverflow(
+  input: InputRemainder,
+  maxBytes: number,
+): number {
+  validateMaxBytes(maxBytes);
+  return boundedRemainderByteLength(input, maxBytes + 1);
+}
+
 export function takeInputBytes(
   input: InputRemainder,
   maxBytes: number,
+  knownByteLength?: number,
 ): Readonly<{ readonly bytes: Uint8Array; readonly remainder: InputRemainder }> {
   validateMaxBytes(maxBytes);
+  if (
+    knownByteLength !== undefined &&
+    (!Number.isSafeInteger(knownByteLength) || knownByteLength < 0)
+  ) {
+    throw new RangeError("knownByteLength must be a non-negative safe integer");
+  }
   if (maxBytes === 0 || isInputRemainderEmpty(input)) {
     return Object.freeze({ bytes: new Uint8Array(), remainder: input });
   }
-  const output = new Uint8Array(boundedRemainderByteLength(input, maxBytes));
+  if (
+    knownByteLength !== undefined &&
+    !(input instanceof Uint8Array) &&
+    input.kind === "string" &&
+    input.pendingBytes.byteLength === 0
+  ) {
+    const encoded = TEXT_ENCODER.encode(input.source.slice(input.offset));
+    return takeInputBytes(encoded, maxBytes, Math.min(knownByteLength, encoded.byteLength));
+  }
+  const output = new Uint8Array(
+    knownByteLength === undefined
+      ? boundedRemainderByteLength(input, maxBytes)
+      : Math.min(knownByteLength, maxBytes),
+  );
   const parts: InputRemainder[] = [];
   appendRemainderParts(parts, input);
   let partIndex = 0;
@@ -224,22 +253,31 @@ function copyStringBytes(
   let offset = input.offset;
   const scratch = new Uint8Array(4);
   while (offset < input.source.length && outputOffset + written < output.byteLength) {
-    const scalar = stringScalarAt(input.source, offset);
-    const byteLength = encodeScalar(scalar.codePoint, scratch);
+    const first = input.source.charCodeAt(offset);
+    let codePoint = first;
+    let nextOffset = offset + 1;
+    if (first >= 0xd800 && first <= 0xdbff && offset + 1 < input.source.length) {
+      const second = input.source.charCodeAt(offset + 1);
+      if (second >= 0xdc00 && second <= 0xdfff) {
+        codePoint = 0x10000 + ((first - 0xd800) << 10) + (second - 0xdc00);
+        nextOffset = offset + 2;
+      } else {
+        codePoint = 0xfffd;
+      }
+    } else if (first >= 0xdc00 && first <= 0xdfff) {
+      codePoint = 0xfffd;
+    }
+    const byteLength = encodeScalar(codePoint, scratch);
     const amount = Math.min(byteLength, output.byteLength - outputOffset - written);
     output.set(scratch.subarray(0, amount), outputOffset + written);
     written += amount;
     if (amount < byteLength) {
       return Object.freeze({
         written,
-        remainder: stringRemainder(
-          input.source,
-          scalar.nextOffset,
-          scratch.slice(amount, byteLength),
-        ),
+        remainder: stringRemainder(input.source, nextOffset, scratch.slice(amount, byteLength)),
       });
     }
-    offset = scalar.nextOffset;
+    offset = nextOffset;
   }
   return Object.freeze({
     written,
@@ -248,27 +286,6 @@ function copyStringBytes(
         ? stringRemainder(input.source, offset, new Uint8Array())
         : new Uint8Array(),
   });
-}
-
-function stringScalarAt(
-  source: string,
-  offset: number,
-): Readonly<{ readonly codePoint: number; readonly nextOffset: number }> {
-  const first = source.charCodeAt(offset);
-  if (first >= 0xd800 && first <= 0xdbff) {
-    const second = source.charCodeAt(offset + 1);
-    if (second >= 0xdc00 && second <= 0xdfff) {
-      return Object.freeze({
-        codePoint: 0x10000 + ((first - 0xd800) << 10) + (second - 0xdc00),
-        nextOffset: offset + 2,
-      });
-    }
-    return Object.freeze({ codePoint: 0xfffd, nextOffset: offset + 1 });
-  }
-  if (first >= 0xdc00 && first <= 0xdfff) {
-    return Object.freeze({ codePoint: 0xfffd, nextOffset: offset + 1 });
-  }
-  return Object.freeze({ codePoint: first, nextOffset: offset + 1 });
 }
 
 function encodeScalar(codePoint: number, output: Uint8Array): number {
@@ -298,17 +315,29 @@ function boundedStringByteLength(source: string, start: number, maxBytes: number
   let offset = start;
   let bytes = 0;
   while (offset < source.length) {
-    const scalar = stringScalarAt(source, offset);
-    const byteLength = scalarByteLength(scalar.codePoint);
+    const first = source.charCodeAt(offset);
+    let byteLength: number;
+    if (first <= 0x7f) {
+      byteLength = 1;
+    } else if (first <= 0x7ff) {
+      byteLength = 2;
+    } else if (
+      first >= 0xd800 &&
+      first <= 0xdbff &&
+      offset + 1 < source.length &&
+      source.charCodeAt(offset + 1) >= 0xdc00 &&
+      source.charCodeAt(offset + 1) <= 0xdfff
+    ) {
+      byteLength = 4;
+      offset += 1;
+    } else {
+      byteLength = 3;
+    }
     if (byteLength > maxBytes - bytes) return maxBytes;
     bytes += byteLength;
-    offset = scalar.nextOffset;
+    offset += 1;
   }
   return bytes;
-}
-
-function scalarByteLength(codePoint: number): number {
-  return codePoint <= 0x7f ? 1 : codePoint <= 0x7ff ? 2 : codePoint <= 0xffff ? 3 : 4;
 }
 
 function validateMaxBytes(maxBytes: number): void {
