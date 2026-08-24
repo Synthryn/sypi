@@ -30,9 +30,8 @@ const SPEC_REVISION_PATTERN =
   /^(?:@[A-Za-z0-9][A-Za-z0-9._-]{0,62}\/)?[A-Za-z0-9][A-Za-z0-9._:-]{0,127}:(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u;
 
 export function routeObservationReceipt(admitted, reason, specRevision) {
-  if (typeof specRevision !== "string" || !SPEC_REVISION_PATTERN.test(specRevision)) {
+  if (typeof specRevision !== "string" || !SPEC_REVISION_PATTERN.test(specRevision))
     throw new Error("route observations require an exact spec revision");
-  }
   if (admitted === true) {
     return {
       status: "observed",
@@ -41,9 +40,8 @@ export function routeObservationReceipt(admitted, reason, specRevision) {
       specRevision,
     };
   }
-  if (typeof reason !== "string" || reason.trim().length === 0) {
+  if (typeof reason !== "string" || reason.trim().length === 0)
     throw new Error("skipped route observations require a reason");
-  }
   return {
     status: "skipped",
     state: "unknown",
@@ -126,10 +124,13 @@ export function buildReleaseLabReport(validated, fixtureDigest, executions, requ
     executionPolicy: validated.executionPolicy,
     cases: executions,
     coverage,
-    claims: {
-      physicalRouteClaims,
-      nativeAccessibilityClaims,
-      conditionalCases,
+    implementationCommit: executions[0]?.evidence?.implementationCommit ?? null,
+    claims: { physicalRouteClaims, nativeAccessibilityClaims, conditionalCases },
+    outcomes: {
+      passed: executions.filter(({ outcome }) => outcome === "passed").length,
+      failed: executions.filter(({ outcome }) => outcome === "failed").length,
+      blocked: executions.filter(({ outcome }) => outcome === "blocked").length,
+      skipped: executions.filter(({ outcome }) => outcome === "skipped").length,
     },
     failures,
     blockers,

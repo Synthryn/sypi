@@ -275,6 +275,10 @@ function requireStatus(value, label) {
   if (!STATUSES.has(status)) throw new Error(`${label} has unsupported status ${status}`);
   return status;
 }
+function outcomeFor(status, matchesOracle) {
+  if (status === "failed" || !matchesOracle) return "failed";
+  return { conditional: "blocked", unavailable: "skipped" }[status] ?? "passed";
+}
 function canonicalize(value) {
   if (Array.isArray(value)) return `[${value.map(canonicalize).join(",")}]`;
   if (isRecord(value)) {
@@ -1132,8 +1136,12 @@ function commandEvidence(command) {
   };
 }
 function baseEvidence(item, fixtureDigest, policy, routeEvidence = null) {
+  const implementationCommit = currentCommit();
+  if (implementationCommit === null)
+    throw new Error("release case requires a checked-out Git commit");
   const implementation = implementationEvidence(item);
   return {
+    implementationCommit,
     fixtureDigest,
     caseDigest: digestJson(item),
     oracleDigest: digestJson(item.oracle),
@@ -1157,6 +1165,7 @@ function compareOracle(oracle, observed) {
 }
 function finalizeCase(item, evidence, observed, reason, command = null, oracle = item.oracle) {
   const matchesOracle = compareOracle(oracle, observed);
+  const outcome = outcomeFor(observed.status, matchesOracle);
   const boundEvidence = { ...evidence, oracleDigest: digestJson(oracle) };
   const execution = {
     status: observed.status,
@@ -1185,6 +1194,7 @@ function finalizeCase(item, evidence, observed, reason, command = null, oracle =
     route: item.route ?? null,
     routeClass: item.routeClass ?? null,
     status: observed.status,
+    outcome,
     oracle,
     observed,
     match: matchesOracle,
@@ -1757,6 +1767,9 @@ export async function buildReleaseLabArtifacts(lab, options = {}) {
   const validated = validateReleaseLabCases(lab.cases ?? lab);
   const fixtureDigest = digestJson(lab.cases ?? lab);
   if (!SHA256_PATTERN.test(fixtureDigest)) throw new Error("release lab fixture digest is invalid");
+  const implementationCommit = currentCommit();
+  if (implementationCommit === null)
+    throw new Error("release lab requires a checked-out Git commit");
   const targetsById = new Map(
     validated.cases.filter((item) => item.matrix === "terminal").map((item) => [item.id, item]),
   );
@@ -1769,6 +1782,11 @@ export async function buildReleaseLabArtifacts(lab, options = {}) {
   const executions = validated.cases.map((item) =>
     executeReleaseLabCase(item, fixtureDigest, validated.executionPolicy, routeEvidence),
   );
+  const implementationCommits = new Set(
+    executions.map((execution) => execution.evidence.implementationCommit),
+  );
+  if (implementationCommits.size !== 1 || !implementationCommits.has(implementationCommit))
+    throw new Error("release lab implementation commit changed during execution");
   const report = buildReleaseLabReport(validated, fixtureDigest, executions, REQUIRED_COVERAGE);
   const evidence = {
     schemaVersion: 1,
@@ -1777,8 +1795,10 @@ export async function buildReleaseLabArtifacts(lab, options = {}) {
     specRevision: validated.specRevision,
     testDate: validated.testDate,
     fixtureDigest,
+    implementationCommit: report.implementationCommit,
     cases: executions.map((execution) => ({
       id: execution.id,
+      implementationCommit: execution.evidence.implementationCommit,
       caseDigest: execution.evidence.caseDigest,
       implementationDigest: execution.evidence.implementationDigest,
       implementationSources: execution.evidence.implementationSources,
@@ -1792,6 +1812,8 @@ export async function buildReleaseLabArtifacts(lab, options = {}) {
     ticket: validated.ticket,
     testDate: validated.testDate,
     status: report.status,
+    implementationCommit: report.implementationCommit,
+    outcomes: report.outcomes,
     failClosed: true,
     failures: report.failures,
     blockers: report.blockers,

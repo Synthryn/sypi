@@ -59,7 +59,7 @@ void test("validates terminal, accessibility, and install release matrices", () 
 
   assert.equal(validated.ticket, "P4-02");
   assert.equal(validated.contractRevision, "sytui.release-lab:0.2");
-  assert.equal(validated.specRevision, "sytui.core:0.5");
+  assert.equal(validated.specRevision, "sytui.core:0.7");
   assert.equal(validated.cases.length, 16);
   assert.equal(validated.cases.filter((item) => item.matrix === "terminal").length, 9);
   assert.equal(validated.cases.filter((item) => item.matrix === "accessibility").length, 3);
@@ -132,12 +132,27 @@ void test("executes a deterministic fail-closed release matrix with per-case evi
   assert.deepEqual(second, first);
 
   const report = JSON.parse(first["release-lab-report.json"]);
+  const commit = spawnSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
   assert.equal(report.status, "conditional");
   assert.equal(report.contractRevision, "sytui.release-lab:0.2");
-  assert.equal(report.specRevision, "sytui.core:0.5");
+  assert.equal(report.specRevision, "sytui.core:0.7");
   assert.equal(report.claims.physicalRouteClaims, 0);
   assert.equal(report.claims.nativeAccessibilityClaims, 0);
+  assert.equal(report.implementationCommit, commit);
+  assert.deepEqual(report.outcomes, {
+    passed: 3,
+    failed: 0,
+    blocked: 9,
+    skipped: 4,
+  });
   assert.ok(report.cases.every((item) => item.evidenceDigest.length === 64));
+  assert.ok(report.cases.every((item) => item.evidence.implementationCommit === commit));
+  assert.ok(
+    report.cases.every(
+      (item) =>
+        item.outcome === "passed" || item.outcome === "blocked" || item.outcome === "skipped",
+    ),
+  );
   assert.ok(
     report.cases
       .filter((item) => item.matrix === "terminal")
@@ -211,6 +226,7 @@ void test("executes a deterministic fail-closed release matrix with per-case evi
     const unsupported = report.cases.find((item) => item.id === id);
     assert.ok(unsupported);
     assert.equal(unsupported.status, "unavailable");
+    assert.equal(unsupported.outcome, "skipped");
     assert.equal(unsupported.match, true);
     assert.equal(unsupported.blocker.caseId, id);
   }
@@ -328,6 +344,12 @@ void test("writes release artifacts without changing their digests", async () =>
       readFileSync(join(output, "release-lab-evidence.json"), "utf8"),
       artifacts["release-lab-evidence.json"],
     );
+    const report = JSON.parse(readFileSync(join(output, "release-lab-report.json"), "utf8"));
+    const failureLog = JSON.parse(
+      readFileSync(join(output, "release-lab-failure-log.json"), "utf8"),
+    );
+    assert.deepEqual(failureLog.outcomes, report.outcomes);
+    assert.equal(failureLog.implementationCommit, report.implementationCommit);
   } finally {
     rmSync(output, { force: true, recursive: true });
   }
