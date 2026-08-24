@@ -92,9 +92,10 @@ describe("scene render cache retention", () => {
   });
 
   it("bounds normalized scene references across repeated revisions", () => {
-    const cache = createSceneRenderCache({ maxEntries: 4, maxWeight: 16_384 });
+    const maxWeight = 2_048;
+    const cache = createSceneRenderCache({ maxEntries: 4, maxWeight });
     const options = { viewport: { columns: 20, rows: 4 } };
-    const text = "x".repeat(16_384);
+    const text = "x".repeat(maxWeight);
     const baseRevisions: readonly (string | null)[] = [
       null,
       "1",
