@@ -2,6 +2,22 @@ import type { CommandInvocation, InteractionError, InteractionResult } from "@sy
 
 const HANDLER_CAUSES = new WeakMap<InteractionError, unknown>();
 
+/** Lifecycle context supplied to asynchronous interaction callbacks. */
+export interface InputInteractionCallbackContext {
+  readonly signal: AbortSignal;
+}
+
+/** Host-owned lifecycle bridge used to track callbacks during teardown. */
+export interface InputInteractionLifecycle {
+  readonly signal: AbortSignal;
+  readonly beginCallback: () => () => void;
+}
+
+export type InputInteractionAsyncHandler<Event, Result = boolean | void> = (
+  event: Event,
+  context?: InputInteractionCallbackContext,
+) => Result | Promise<Result>;
+
 /**
  * Stop awaiting an application callback when its owning lifecycle closes.
  * The callback remains application-owned, so its promise is deliberately not
@@ -54,11 +70,24 @@ export function rejectInteractionOnAbort<Value>(
 }
 
 type HandlerResult = boolean | void;
-type InputHandlerOperation = "key" | "mouse" | "paste" | "text";
+type InputHandlerOperation =
+  | "composition"
+  | "focus"
+  | "key"
+  | "mouse"
+  | "paste"
+  | "signal"
+  | "text";
 type SyncInputHandler<Event> = (event: Event) => HandlerResult;
-type AsyncInputHandler<Event> = (event: Event) => HandlerResult | Promise<HandlerResult>;
+type AsyncInputHandler<Event> = (
+  event: Event,
+  context?: InputInteractionCallbackContext,
+) => HandlerResult | Promise<HandlerResult>;
 type SyncCommandHandler = (invocation: CommandInvocation) => undefined;
-type AsyncCommandHandler = (invocation: CommandInvocation) => undefined | Promise<void>;
+type AsyncCommandHandler = (
+  invocation: CommandInvocation,
+  context?: InputInteractionCallbackContext,
+) => void | Promise<void>;
 
 export function invokeInputSync<Event>(
   operation: InputHandlerOperation,
@@ -80,13 +109,21 @@ export async function invokeInputAsync<Event>(
   operation: InputHandlerOperation,
   handler: AsyncInputHandler<Event> | undefined,
   event: Event,
+  lifecycle?: InputInteractionLifecycle,
 ): Promise<InteractionResult<boolean>> {
   if (handler === undefined) return success(false);
+  if (lifecycle?.signal.aborted) return success(false);
+  const release = lifecycle?.beginCallback();
   try {
-    const result = await handler(event);
+    const result = await handler(
+      event,
+      lifecycle === undefined ? undefined : { signal: lifecycle.signal },
+    );
     return success(result !== false);
   } catch (cause: unknown) {
     return failure(handlerError(operation, cause));
+  } finally {
+    release?.();
   }
 }
 
@@ -109,13 +146,18 @@ export function invokeCommandSync(
 export async function invokeCommandAsync(
   handler: AsyncCommandHandler | undefined,
   invocation: CommandInvocation,
+  lifecycle?: InputInteractionLifecycle,
 ): Promise<InteractionResult<null>> {
   if (handler === undefined) return success(null);
+  if (lifecycle?.signal.aborted) return success(null);
+  const release = lifecycle?.beginCallback();
   try {
-    await handler(invocation);
+    await handler(invocation, lifecycle === undefined ? undefined : { signal: lifecycle.signal });
     return success(null);
   } catch (cause: unknown) {
     return failure(handlerError("command", cause));
+  } finally {
+    release?.();
   }
 }
 

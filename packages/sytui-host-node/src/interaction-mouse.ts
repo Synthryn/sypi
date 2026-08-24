@@ -25,6 +25,7 @@ import {
   invokeCommandSync,
   invokeInputAsync,
   invokeInputSync,
+  type InputInteractionLifecycle,
 } from "./interaction-handlers.ts";
 import {
   createCommandContext,
@@ -75,9 +76,13 @@ type InputMouseHandlerResult = boolean | void;
 type InputMouseHandler = (event: InputMouseEvent) => InputMouseHandlerResult;
 type InputAsyncMouseHandler = (
   event: InputMouseEvent,
+  context?: { readonly signal: AbortSignal },
 ) => InputMouseHandlerResult | Promise<InputMouseHandlerResult>;
 type InputCommandHandler = (invocation: CommandInvocation) => undefined;
-type InputAsyncCommandHandler = (invocation: CommandInvocation) => undefined | Promise<void>;
+type InputAsyncCommandHandler = (
+  invocation: CommandInvocation,
+  context?: { readonly signal: AbortSignal },
+) => void | Promise<void>;
 
 export interface MouseDispatchOptions<Receipt> {
   readonly activePointer: ActivePointerState | null;
@@ -92,6 +97,7 @@ export interface MouseDispatchOptions<Receipt> {
   readonly onCommandAsync: InputAsyncCommandHandler | undefined;
   readonly onMouse: InputMouseHandler | undefined;
   readonly onMouseAsync: InputAsyncMouseHandler | undefined;
+  readonly lifecycle: InputInteractionLifecycle | undefined;
   readonly pointer: PointerRouter;
   readonly receipt: (
     event: InputMouseEvent,
@@ -523,6 +529,7 @@ async function dispatchMouseCommandAsync<Receipt>(
   const handler = await invokeCommandAsync(
     options.onCommandAsync ?? options.onCommand,
     command.value,
+    options.lifecycle,
   );
   return handler.ok ? command : handler;
 }
@@ -625,6 +632,7 @@ export async function dispatchPointerCancellationAsync<Receipt>(
   const handler = await invokeCommandAsync(
     options.onCommandAsync ?? options.onCommand,
     command.value,
+    options.lifecycle,
   );
   return handler.ok ? cancelled : failure(handler.error);
 }
@@ -694,7 +702,12 @@ async function dispatchMouseFallbackAsync<Receipt>(
   command: CommandInvocation | null,
 ): Promise<InteractionResult<boolean>> {
   if (command !== null) return success(false);
-  return invokeInputAsync("mouse", options.onMouseAsync ?? options.onMouse, event);
+  return invokeInputAsync(
+    "mouse",
+    options.onMouseAsync ?? options.onMouse,
+    event,
+    options.lifecycle,
+  );
 }
 
 function completeMouseReceipt<Receipt>(

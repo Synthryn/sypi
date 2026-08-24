@@ -122,19 +122,19 @@ export function installInputCompositionInteractionOptions(
     existing?.onSignal?.(event);
   };
   if (existing?.onCompositionAsync !== undefined || existing?.onTextAsync !== undefined) {
-    options.onCompositionAsync = (event) =>
-      dispatchCompositionAsync(event, existing, bridge, tracker);
+    options.onCompositionAsync = (event, context) =>
+      dispatchCompositionAsync(event, existing, bridge, tracker, context);
   }
   if (existing?.onFocusAsync !== undefined) {
-    options.onFocusAsync = async (event: SytuiInputFocusEvent) => {
+    options.onFocusAsync = async (event: SytuiInputFocusEvent, context) => {
       if (!event.focused) cancelTrackedComposition();
-      await existing.onFocusAsync?.(event);
+      await existing.onFocusAsync?.(event, context);
     };
   }
   if (existing?.onSignalAsync !== undefined) {
-    options.onSignalAsync = async (event: SytuiInputSignalEvent) => {
+    options.onSignalAsync = async (event: SytuiInputSignalEvent, context) => {
       if (event.signal === "suspend") cancelTrackedComposition();
-      await existing.onSignalAsync?.(event);
+      await existing.onSignalAsync?.(event, context);
     };
   }
 }
@@ -171,17 +171,18 @@ async function dispatchCompositionAsync(
   existing: SytuiInputInteractionOptions,
   bridge: InputBindingCompositionBridge,
   tracker: CompositionBindingTracker,
+  context?: Parameters<NonNullable<SytuiInputInteractionOptions["onCompositionAsync"]>>[1],
 ): Promise<boolean | void> {
   const binding = bridge.getFocusedBinding();
   if (!tracker.validate(binding, event)) return false;
   const compositionResult =
     existing.onCompositionAsync === undefined
       ? existing.onComposition?.(event)
-      : await existing.onCompositionAsync(event);
+      : await existing.onCompositionAsync(event, context);
   const textResult =
     existing.onTextAsync === undefined
       ? existing.onText?.(event)
-      : await existing.onTextAsync(event);
+      : await existing.onTextAsync(event, context);
   if (compositionResult === true || textResult === true) return true;
   return tracker.dispatch(binding, event);
 }

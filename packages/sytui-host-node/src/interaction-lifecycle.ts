@@ -21,6 +21,7 @@ import {
   invokeCommandSync,
   invokeInputAsync,
   invokeInputSync,
+  type InputInteractionLifecycle,
 } from "./interaction-handlers.ts";
 import {
   dispatchKeyText,
@@ -82,12 +83,15 @@ export interface LifecycleContext {
   readonly onComposition: InputInteractionCompositionHandler | undefined;
   readonly onCompositionAsync: InputInteractionAsyncCompositionHandler | undefined;
   readonly onFocus: ((event: InputFocusEvent) => void) | undefined;
-  readonly onFocusAsync: ((event: InputFocusEvent) => void | Promise<void>) | undefined;
+  readonly onFocusAsync:
+    | ((event: InputFocusEvent, context?: { readonly signal: AbortSignal }) => void | Promise<void>)
+    | undefined;
   readonly onSignal: ((event: InputSignalEvent) => void) | undefined;
   readonly onSignalAsync: InputInteractionAsyncSignalHandler | undefined;
   readonly onResize: ((event: InputResizeEvent) => void) | undefined;
   readonly onText: InputInteractionTextHandler | undefined;
   readonly onTextAsync: InputInteractionAsyncTextHandler | undefined;
+  readonly lifecycle: InputInteractionLifecycle | undefined;
   readonly cancelPointer: () => InteractionResult<PointerOutcome>;
   readonly cancelPointerAsync: () => Promise<InteractionResult<PointerOutcome>>;
   readonly dispatchKey: (event: InputKeyEvent) => InteractionResult<InputInteractionReceipt>;
@@ -225,13 +229,15 @@ async function cancelCompositionAsync(
   const owner = currentCompositionOwner(context);
   if (owner === null) return success(true);
   try {
-    if (context.onCompositionAsync !== undefined) {
-      await context.onCompositionAsync(compositionCancel(owner.routeGeneration));
-    } else if (context.onComposition !== undefined || context.onTextAsync !== undefined) {
-      await (context.onComposition ?? context.onTextAsync ?? context.onText)?.(
-        compositionCancel(owner.routeGeneration),
-      );
-    }
+    const handler =
+      context.onCompositionAsync ?? context.onComposition ?? context.onTextAsync ?? context.onText;
+    const cancelled = await invokeInputAsync(
+      "composition",
+      handler,
+      compositionCancel(owner.routeGeneration),
+      context.lifecycle,
+    );
+    if (!cancelled.ok) return failure(cancelled.error);
     clearCompositionOwner(context, owner);
   } catch (cause: unknown) {
     return failure(handlerError("composition", cause));
@@ -313,8 +319,15 @@ export async function dispatchInteractionFocusAsync(
   }
   context.setTerminalFocused(event.focused);
   try {
-    if (context.onFocusAsync !== undefined) await context.onFocusAsync(event);
-    else context.onFocus?.(event);
+    if (context.onFocusAsync !== undefined) {
+      const focused = await invokeInputAsync(
+        "focus",
+        context.onFocusAsync,
+        event,
+        context.lifecycle,
+      );
+      if (!focused.ok) return failure(focused.error);
+    } else context.onFocus?.(event);
   } catch (cause: unknown) {
     return failure(handlerError("focus", cause));
   }
@@ -346,8 +359,15 @@ export async function dispatchInteractionSignalAsync(
     if (!composition.ok) return failure(composition.error);
   }
   try {
-    if (context.onSignalAsync !== undefined) await context.onSignalAsync(event);
-    else context.onSignal?.(event);
+    if (context.onSignalAsync !== undefined) {
+      const signaled = await invokeInputAsync(
+        "signal",
+        context.onSignalAsync,
+        event,
+        context.lifecycle,
+      );
+      if (!signaled.ok) return failure(signaled.error);
+    } else context.onSignal?.(event);
   } catch (cause: unknown) {
     return failure(handlerError("signal", cause));
   }
@@ -414,6 +434,7 @@ export async function dispatchInteractionTextAsync(
     handler,
     context.focus.state.focusedNodeId,
     context.receipt,
+    context.lifecycle,
   );
   if (result.ok) updateCompositionState(context, event);
   return result;
@@ -504,6 +525,7 @@ export async function dispatchInteractionKeyAsync(
     const handler = await invokeCommandAsync(
       context.onCommandAsync ?? context.onCommand,
       outcome.value.command,
+      context.lifecycle,
     );
     if (!handler.ok) return handler;
   } else {
@@ -534,7 +556,12 @@ export async function dispatchInteractionKeyAsync(
     }
     const focusedNodeId = context.focus.state.focusedNodeId;
     const focusedTextInput = isFocusedTextInput(context.artifactSnapshot, focusedNodeId);
-    const handler = await invokeInputAsync("key", context.onKeyAsync ?? context.onKey, event);
+    const handler = await invokeInputAsync(
+      "key",
+      context.onKeyAsync ?? context.onKey,
+      event,
+      context.lifecycle,
+    );
     if (!handler.ok) return handler;
     if (handler.value) {
       return context.receipt(event, "keyboard", true, outcome.value.targetId, null, outcome.value);
@@ -543,6 +570,7 @@ export async function dispatchInteractionKeyAsync(
       event,
       focusedTextInput,
       context.onTextAsync ?? context.onText,
+      context.lifecycle,
     );
     if (text !== null) {
       if (!text.ok) return text;

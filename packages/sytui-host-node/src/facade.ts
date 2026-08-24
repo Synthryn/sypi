@@ -61,6 +61,8 @@ export interface TerminalAppFacadeOptions<State, Root> extends Omit<TerminalAppO
     root: Root,
     context: TerminalAppRenderContext,
   ) => TerminalAppRenderResult | Promise<TerminalAppRenderResult>;
+  /** Internal lifecycle join that runs immediately before source disposal. */
+  readonly beforeSourceCleanup?: () => void | Promise<void>;
 }
 
 export interface TerminalAppHostEnvironment {
@@ -105,6 +107,7 @@ export function createFacadeInteractionHost(
     ...(options.onResize === undefined ? {} : { onResize: options.onResize }),
     ...(options.onText === undefined ? {} : { onText: options.onText }),
     ...(options.onTextAsync === undefined ? {} : { onTextAsync: options.onTextAsync }),
+    ...(options.lifecycle === undefined ? {} : { lifecycle: options.lifecycle }),
     ...(options.compositeKeyRouterOptions === undefined
       ? {}
       : { compositeKeyRouterOptions: options.compositeKeyRouterOptions }),
@@ -142,15 +145,19 @@ export class TerminalAppFacade<State, Root> {
   #lastError: unknown = null;
   #pending = false;
   #scheduled: Promise<NodeHostWriteReceipt | null> | null = null;
+  readonly #beforeSourceCleanup: (() => void | Promise<void>) | undefined;
+  #beforeSourceCleanupOperation: Promise<void> | null = null;
 
   constructor(
     app: TerminalApp,
     source: TerminalAppSource<State, Root>,
     styleEnvironment: Readonly<StyleEnvironment> = EMPTY_STYLE_ENVIRONMENT,
+    beforeSourceCleanup?: () => void | Promise<void>,
   ) {
     this.#app = app;
     this.#source = source;
     this.#styleEnvironment = styleEnvironment;
+    this.#beforeSourceCleanup = beforeSourceCleanup;
     this.#unsubscribe = source.subscribe(() => this.sourceChanged());
   }
 
@@ -294,15 +301,39 @@ export class TerminalAppFacade<State, Root> {
 
   private completeLifecycle<Value>(operation: Promise<Value>): Promise<Value> {
     return operation.then(
-      (value) => {
+      async (value) => {
+        await this.beforeSourceCleanup();
         const cleanup = this.cleanupSource();
         if (cleanup.kind === "failure") throw cleanup.cause;
         return value;
       },
-      (cause: unknown) => {
-        throw this.combineWithCleanup(cause);
+      async (cause: unknown) => {
+        let primary = cause;
+        try {
+          await this.beforeSourceCleanup();
+        } catch (beforeCause: unknown) {
+          primary = new AggregateError(
+            [cause, beforeCause],
+            "SyTUI terminal app lifecycle cleanup failed",
+          );
+        }
+        const cleanup = this.cleanupSource();
+        if (cleanup.kind === "failure") {
+          throw new AggregateError(
+            [primary, cleanup.cause],
+            "SyTUI terminal app and source cleanup failed",
+          );
+        }
+        throw primary;
       },
     );
+  }
+
+  private beforeSourceCleanup(): Promise<void> {
+    if (this.#beforeSourceCleanupOperation !== null) return this.#beforeSourceCleanupOperation;
+    const operation = Promise.resolve().then(() => this.#beforeSourceCleanup?.());
+    this.#beforeSourceCleanupOperation = operation.then(() => undefined);
+    return this.#beforeSourceCleanupOperation;
   }
 
   private combineWithCleanup(cause: unknown): unknown {
@@ -364,7 +395,7 @@ export function createApp<State, Root>(
       return renderRoot(source.render(source.getSnapshot(), sourceContext), context);
     },
   });
-  return new TerminalAppFacade(app, source, styleEnvironment);
+  return new TerminalAppFacade(app, source, styleEnvironment, options.beforeSourceCleanup);
 }
 
 function resolveStyleEnvironment<State, Root>(

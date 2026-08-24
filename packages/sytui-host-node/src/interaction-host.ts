@@ -36,7 +36,13 @@ import {
   type InputInteractionArtifactSnapshot,
   type InputInteractionArtifacts,
 } from "./interaction-artifacts.ts";
-import { invokeInputAsync, invokeInputSync } from "./interaction-handlers.ts";
+import {
+  invokeInputAsync,
+  invokeInputSync,
+  type InputInteractionCallbackContext,
+  type InputInteractionAsyncHandler,
+  type InputInteractionLifecycle,
+} from "./interaction-handlers.ts";
 import {
   InputInteractionPublicationLeaseManager,
   type InputInteractionPublicationLease,
@@ -128,42 +134,35 @@ export type InputInteractionHandlerResult = boolean | void;
 
 export type InputInteractionKeyHandler = (event: InputKeyEvent) => InputInteractionHandlerResult;
 
-export type InputInteractionAsyncKeyHandler = (
-  event: InputKeyEvent,
-) => InputInteractionHandlerResult | Promise<InputInteractionHandlerResult>;
+export type InputInteractionAsyncKeyHandler = InputInteractionAsyncHandler<InputKeyEvent>;
 
 export type InputInteractionTextHandler = (event: InputTextEvent) => InputInteractionHandlerResult;
 
-export type InputInteractionAsyncTextHandler = (
-  event: InputTextEvent,
-) => InputInteractionHandlerResult | Promise<InputInteractionHandlerResult>;
+export type InputInteractionAsyncTextHandler = InputInteractionAsyncHandler<InputTextEvent>;
 
 export type InputInteractionCompositionHandler = (
   event: InputTextEvent,
 ) => InputInteractionHandlerResult;
 
-export type InputInteractionAsyncCompositionHandler = (
-  event: InputTextEvent,
-) => InputInteractionHandlerResult | Promise<InputInteractionHandlerResult>;
+export type InputInteractionAsyncCompositionHandler = InputInteractionAsyncHandler<InputTextEvent>;
 
 export type InputInteractionSignalHandler = (event: InputSignalEvent) => void;
-export type InputInteractionAsyncSignalHandler = (event: InputSignalEvent) => void | Promise<void>;
+export type InputInteractionAsyncSignalHandler = InputInteractionAsyncHandler<
+  InputSignalEvent,
+  void
+>;
 
 export type InputInteractionMouseHandler = (
   event: InputMouseEvent,
 ) => InputInteractionHandlerResult;
 
-export type InputInteractionAsyncMouseHandler = (
-  event: InputMouseEvent,
-) => InputInteractionHandlerResult | Promise<InputInteractionHandlerResult>;
+export type InputInteractionAsyncMouseHandler = InputInteractionAsyncHandler<InputMouseEvent>;
 
 export type InputInteractionPasteHandler = (
   event: InputPasteEvent,
 ) => InputInteractionHandlerResult;
 
-export type InputInteractionAsyncPasteHandler = (
-  event: InputPasteEvent,
-) => InputInteractionHandlerResult | Promise<InputInteractionHandlerResult>;
+export type InputInteractionAsyncPasteHandler = InputInteractionAsyncHandler<InputPasteEvent>;
 
 export interface InputInteractionHostOptions {
   readonly commands: CommandRegistry;
@@ -171,7 +170,10 @@ export interface InputInteractionHostOptions {
   readonly focus: FocusManager;
   readonly hitTester: HitTester;
   readonly onCommand?: (invocation: CommandInvocation) => undefined;
-  readonly onCommandAsync?: (invocation: CommandInvocation) => undefined | Promise<void>;
+  readonly onCommandAsync?: (
+    invocation: CommandInvocation,
+    context?: InputInteractionCallbackContext,
+  ) => void | Promise<void>;
   readonly onKey?: InputInteractionKeyHandler;
   readonly onKeyAsync?: InputInteractionAsyncKeyHandler;
   /** Fallback mouse handler used when no semantic pointer command matches. */
@@ -183,11 +185,16 @@ export interface InputInteractionHostOptions {
   readonly onComposition?: InputInteractionCompositionHandler;
   readonly onCompositionAsync?: InputInteractionAsyncCompositionHandler;
   readonly onFocus?: (event: InputFocusEvent) => void;
-  readonly onFocusAsync?: (event: InputFocusEvent) => void | Promise<void>;
+  readonly onFocusAsync?: (
+    event: InputFocusEvent,
+    context?: InputInteractionCallbackContext,
+  ) => void | Promise<void>;
   readonly onSignal?: (event: InputSignalEvent) => void;
-  readonly onSignalAsync?: (event: InputSignalEvent) => void | Promise<void>;
+  readonly onSignalAsync?: InputInteractionAsyncSignalHandler;
   readonly onText?: InputInteractionTextHandler;
   readonly onTextAsync?: InputInteractionAsyncTextHandler;
+  /** Optional lifecycle bridge for callback cancellation and teardown joins. */
+  readonly lifecycle?: InputInteractionLifecycle;
   readonly compositeKeyRouterOptions?: Pick<CompositeKeyRouterOptions, "now" | "timeoutMs">;
 }
 
@@ -207,7 +214,8 @@ export type InputInteractionCommandHandler = (invocation: CommandInvocation) => 
 
 export type InputInteractionAsyncCommandHandler = (
   invocation: CommandInvocation,
-) => undefined | Promise<void>;
+  context?: InputInteractionCallbackContext,
+) => void | Promise<void>;
 
 export class InputInteractionHost {
   readonly #commands: CommandRegistry;
@@ -232,6 +240,7 @@ export class InputInteractionHost {
   readonly #onSignalAsync: ((event: InputSignalEvent) => void | Promise<void>) | undefined;
   readonly #onText: InputInteractionTextHandler | undefined;
   readonly #onTextAsync: InputInteractionAsyncTextHandler | undefined;
+  readonly #lifecycle: InputInteractionLifecycle | undefined;
   readonly #pointer: PointerRouter;
   readonly #artifactLimits: InputInteractionArtifactLimits;
   #artifactSnapshot: InputInteractionArtifactSnapshot | null = null;
@@ -285,6 +294,7 @@ export class InputInteractionHost {
       onResize: this.#onResize,
       onText: this.#onText,
       onTextAsync: this.#onTextAsync,
+      lifecycle: this.#lifecycle,
       cancelPointer: () => this.cancelPointer(),
       cancelPointerAsync: () => this.cancelPointerAsync(),
       dispatchKey: (event) => this.dispatchKey(event),
@@ -334,6 +344,7 @@ export class InputInteractionHost {
     this.#onSignalAsync = options.onSignalAsync;
     this.#onText = options.onText;
     this.#onTextAsync = options.onTextAsync;
+    this.#lifecycle = options.lifecycle;
     this.#pointer = new PointerRouter(options.hitTester, options.dispatcher, {
       isTargetAllowed: (targetId, ownerId) => this.pointerTargetAllowed(targetId, ownerId),
     });
@@ -770,7 +781,12 @@ export class InputInteractionHost {
     if (first.command !== null) {
       return this.#receipt(event, "pointer", first.handled, first.targetId, null, null);
     }
-    const fallback = await invokeInputAsync("mouse", this.#onMouseAsync ?? this.#onMouse, event);
+    const fallback = await invokeInputAsync(
+      "mouse",
+      this.#onMouseAsync ?? this.#onMouse,
+      event,
+      this.#lifecycle,
+    );
     if (!fallback.ok) return failure(fallback.error);
     const handled =
       this.#onMouse === undefined && this.#onMouseAsync === undefined
@@ -790,6 +806,7 @@ export class InputInteractionHost {
       onCommandAsync: this.#onCommandAsync,
       onMouse: this.#onMouse,
       onMouseAsync: this.#onMouseAsync,
+      lifecycle: this.#lifecycle,
       pointer: this.#pointer,
       pointerTargetAllowed: (targetId, ownerId) => this.pointerTargetAllowed(targetId, ownerId),
       beforeFocus: () => cancelInteractionComposition(this.lifecycleContext()),
@@ -848,7 +865,11 @@ export class InputInteractionHost {
   private async dispatchPasteAsync(
     event: InputPasteEvent,
   ): Promise<InteractionResult<InputInteractionReceipt>> {
-    const handled = await dispatchPasteInputAsync(event, this.#onPasteAsync ?? this.#onPaste);
+    const handled = await dispatchPasteInputAsync(
+      event,
+      this.#onPasteAsync ?? this.#onPaste,
+      this.#lifecycle,
+    );
     if (!handled.ok) return handled;
     return pasteReceipt(event, handled.value, this.#focus.state.focusedNodeId, this.#receipt);
   }

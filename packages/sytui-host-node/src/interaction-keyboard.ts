@@ -15,12 +15,22 @@ import {
   keyboardInput,
   printableKeyEvent,
 } from "./interaction-event-normalization.ts";
-import { invokeInputAsync, invokeInputSync } from "./interaction-handlers.ts";
+import {
+  invokeInputAsync,
+  invokeInputSync,
+  type InputInteractionLifecycle,
+} from "./interaction-handlers.ts";
 
 type TextHandler = (event: InputTextEvent) => boolean | void;
-type AsyncTextHandler = (event: InputTextEvent) => boolean | void | Promise<boolean | void>;
+type AsyncTextHandler = (
+  event: InputTextEvent,
+  context?: { readonly signal: AbortSignal },
+) => boolean | void | Promise<boolean | void>;
 type PasteHandler = (event: InputPasteEvent) => boolean | void;
-type AsyncPasteHandler = (event: InputPasteEvent) => boolean | void | Promise<boolean | void>;
+type AsyncPasteHandler = (
+  event: InputPasteEvent,
+  context?: { readonly signal: AbortSignal },
+) => boolean | void | Promise<boolean | void>;
 type TextReceipt<Value> = (
   event: InputKeyEvent,
   route: "text",
@@ -81,9 +91,10 @@ export async function dispatchKeyTextAsync(
   event: InputKeyEvent,
   focusedTextInput: boolean,
   onText: AsyncTextHandler | undefined,
+  lifecycle?: InputInteractionLifecycle,
 ): Promise<InteractionResult<boolean> | null> {
   if (!focusedTextInput || event.text === undefined) return null;
-  return invokeInputAsync("text", onText, associatedTextEvent(event));
+  return invokeInputAsync("text", onText, associatedTextEvent(event), lifecycle);
 }
 
 export function dispatchPaste(
@@ -97,8 +108,9 @@ export function dispatchPaste(
 export async function dispatchPasteAsync(
   event: InputPasteEvent,
   onPaste: AsyncPasteHandler | undefined,
+  lifecycle?: InputInteractionLifecycle,
 ): Promise<InteractionResult<boolean>> {
-  return invokeInputAsync("paste", onPaste, event);
+  return invokeInputAsync("paste", onPaste, event, lifecycle);
 }
 
 export function pasteReceipt<Value>(
@@ -145,12 +157,13 @@ export async function dispatchTextEventAsync(
   onText: AsyncTextHandler | undefined,
   focusedNodeId: bigint | null,
   receipt: InteractionReceipt<InputInteractionReceipt>,
+  lifecycle?: InputInteractionLifecycle,
 ): Promise<InteractionResult<InputInteractionReceipt>> {
   if (!focusedTextInput && event.composition === undefined && isSinglePrintable(event.text)) {
     const keyboard = await dispatchKey(printableKeyEvent(event));
     if (!keyboard.ok || keyboard.value.handled) return keyboard;
   }
-  const handled = await invokeInputAsync("text", onText, event);
+  const handled = await invokeInputAsync("text", onText, event, lifecycle);
   if (!handled.ok) return handled;
   return receipt(event, "text", handled.value, focusedNodeId, null, null);
 }

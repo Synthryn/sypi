@@ -191,33 +191,45 @@ export interface SytuiInteractionOptions {
   readonly onCommand?: (invocation: PublicTypes.SytuiCommandInvocation) => void;
   readonly onCommandAsync?: (
     invocation: PublicTypes.SytuiCommandInvocation,
+    context?: PublicTypes.SytuiInteractionContext,
   ) => void | Promise<void>;
   readonly onKey?: (event: PublicTypes.SytuiInputKeyEvent) => boolean | void;
   readonly onKeyAsync?: (
     event: PublicTypes.SytuiInputKeyEvent,
+    context?: PublicTypes.SytuiInteractionContext,
   ) => boolean | void | Promise<boolean | void>;
   readonly onMouse?: (event: PublicTypes.SytuiInputMouseEvent) => boolean | void;
   readonly onMouseAsync?: (
     event: PublicTypes.SytuiInputMouseEvent,
+    context?: PublicTypes.SytuiInteractionContext,
   ) => boolean | void | Promise<boolean | void>;
   readonly onPaste?: (event: PublicTypes.SytuiInputPasteEvent) => boolean | void;
   readonly onPasteAsync?: (
     event: PublicTypes.SytuiInputPasteEvent,
+    context?: PublicTypes.SytuiInteractionContext,
   ) => boolean | void | Promise<boolean | void>;
   readonly onResize?: (event: PublicTypes.SytuiInputResizeEvent) => void;
   /** Called for native IME start/update/end/cancel phases. */
   readonly onComposition?: (event: PublicTypes.SytuiInputTextEvent) => boolean | void;
   readonly onCompositionAsync?: (
     event: PublicTypes.SytuiInputTextEvent,
+    context?: PublicTypes.SytuiInteractionContext,
   ) => boolean | void | Promise<boolean | void>;
   /** Lifecycle hooks allow embedders to observe focus and suspend cancellation. */
   readonly onFocus?: (event: PublicTypes.SytuiInputFocusEvent) => void;
-  readonly onFocusAsync?: (event: PublicTypes.SytuiInputFocusEvent) => void | Promise<void>;
+  readonly onFocusAsync?: (
+    event: PublicTypes.SytuiInputFocusEvent,
+    context?: PublicTypes.SytuiInteractionContext,
+  ) => void | Promise<void>;
   readonly onSignal?: (event: PublicTypes.SytuiInputSignalEvent) => void;
-  readonly onSignalAsync?: (event: PublicTypes.SytuiInputSignalEvent) => void | Promise<void>;
+  readonly onSignalAsync?: (
+    event: PublicTypes.SytuiInputSignalEvent,
+    context?: PublicTypes.SytuiInteractionContext,
+  ) => void | Promise<void>;
   readonly onText?: (event: PublicTypes.SytuiInputTextEvent) => boolean | void;
   readonly onTextAsync?: (
     event: PublicTypes.SytuiInputTextEvent,
+    context?: PublicTypes.SytuiInteractionContext,
   ) => boolean | void | Promise<boolean | void>;
 }
 

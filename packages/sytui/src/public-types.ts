@@ -292,6 +292,8 @@ export interface UIActionContext {
   readonly actionId: string;
   readonly commandId: string;
   readonly inputRoute: "keyboard" | "pointer" | "programmatic";
+  /** Aborted when the owning application begins teardown. */
+  readonly signal?: AbortSignal;
   readonly key?: string;
   readonly modifiers?: readonly ("alt" | "control" | "meta" | "shift")[];
   readonly sequence?: readonly SytuiKeyStroke[];
@@ -303,7 +305,15 @@ export interface UIActionContext {
   readonly pointer?: SytuiActionPointerMetadata;
 }
 
-export type UIActionHandler = (context: UIActionContext) => void | Promise<void>;
+/** Lifecycle context supplied to asynchronous interaction and action callbacks. */
+export interface SytuiInteractionContext {
+  readonly signal: AbortSignal;
+}
+
+export type UIActionHandler = (
+  context: UIActionContext,
+  interaction?: SytuiInteractionContext,
+) => void | Promise<void>;
 
 /** Style capabilities and terminal preferences applied to rendered frames. */
 export interface StyleEnvironment {

@@ -7,6 +7,7 @@ import type {
   SytuiInputResizeEvent,
   SytuiInputSignalEvent,
   SytuiInputTextEvent,
+  SytuiInteractionContext,
   UIActionContext,
   UIActionHandler,
 } from "./public-types.ts";
@@ -131,26 +132,29 @@ type SytuiCommandInvocationWithPointer = SytuiCommandInvocation &
   Readonly<{ readonly pointer?: SytuiInputPointerMetadata }>;
 
 /** Callback contracts accepted by the internal host adapter. */
+type SytuiInputAsyncHandler<Event, Result> = (
+  event: Event,
+  context?: SytuiInteractionContext,
+) => Result | Promise<Result>;
+
 export interface SytuiInputInteractionOptions {
   readonly onCommand?: (invocation: SytuiCommandInvocation) => undefined;
-  readonly onCommandAsync?: (invocation: SytuiCommandInvocation) => undefined | Promise<void>;
+  readonly onCommandAsync?: SytuiInputAsyncHandler<SytuiCommandInvocation, void>;
   readonly onKey?: (event: SytuiInputKeyEvent) => boolean | void;
-  readonly onKeyAsync?: (event: SytuiInputKeyEvent) => boolean | void | Promise<boolean | void>;
+  readonly onKeyAsync?: SytuiInputAsyncHandler<SytuiInputKeyEvent, boolean | void>;
   readonly onMouse?: (event: SytuiInputMouseEvent) => boolean | void;
-  readonly onMouseAsync?: (event: SytuiInputMouseEvent) => boolean | void | Promise<boolean | void>;
+  readonly onMouseAsync?: SytuiInputAsyncHandler<SytuiInputMouseEvent, boolean | void>;
   readonly onPaste?: (event: SytuiInputPasteEvent) => boolean | void;
-  readonly onPasteAsync?: (event: SytuiInputPasteEvent) => boolean | void | Promise<boolean | void>;
+  readonly onPasteAsync?: SytuiInputAsyncHandler<SytuiInputPasteEvent, boolean | void>;
   readonly onResize?: (event: SytuiInputResizeEvent) => void;
   readonly onComposition?: (event: SytuiInputTextEvent) => boolean | void;
-  readonly onCompositionAsync?: (
-    event: SytuiInputTextEvent,
-  ) => boolean | void | Promise<boolean | void>;
+  readonly onCompositionAsync?: SytuiInputAsyncHandler<SytuiInputTextEvent, boolean | void>;
   readonly onFocus?: (event: SytuiInputFocusEvent) => void;
-  readonly onFocusAsync?: (event: SytuiInputFocusEvent) => void | Promise<void>;
+  readonly onFocusAsync?: SytuiInputAsyncHandler<SytuiInputFocusEvent, void>;
   readonly onSignal?: (event: SytuiInputSignalEvent) => void;
-  readonly onSignalAsync?: (event: SytuiInputSignalEvent) => void | Promise<void>;
+  readonly onSignalAsync?: SytuiInputAsyncHandler<SytuiInputSignalEvent, void>;
   readonly onText?: (event: SytuiInputTextEvent) => boolean | void;
-  readonly onTextAsync?: (event: SytuiInputTextEvent) => boolean | void | Promise<boolean | void>;
+  readonly onTextAsync?: SytuiInputAsyncHandler<SytuiInputTextEvent, boolean | void>;
 }
 
 /**
@@ -177,6 +181,7 @@ export function createActionInteractionOptions(
   inputBindings: SytuiInputBindingsSource,
   getArtifacts: () => SytuiInputInteractionArtifactSnapshot | null,
   getFocusedNodeId: () => bigint | null,
+  getInteractionContext?: () => SytuiInteractionContext,
 ): Partial<SytuiInputInteractionOptions> | undefined {
   const resolvedActionPolicy = actionPolicy ?? "strict";
   const getInputBindings =
@@ -193,9 +198,9 @@ export function createActionInteractionOptions(
   };
   const pointerSelections = new WeakMap<SytuiTextInputController, PointerSelectionState>();
   if (actions !== undefined || hasInputBindings || resolvedActionPolicy !== "allow-unmanaged") {
-    options.onCommandAsync = async (invocation) => {
+    options.onCommandAsync = async (invocation, interactionContext) => {
       const artifacts = getArtifacts();
-      const context = actionContext(invocation, artifacts);
+      const context = actionContext(invocation, artifacts, interactionContext?.signal);
       const target = commandTargetForInvocation(invocation, artifacts);
       const targetNode = accessibilityNodeForTarget(target, artifacts);
       const invalidLinkTarget =
@@ -222,13 +227,16 @@ export function createActionInteractionOptions(
           ? false
           : handlePointerInvocation(binding, invocation, artifacts, pointerSelections);
       if (existing?.onCommandAsync !== undefined) {
-        await existing.onCommandAsync(normalizePublicCommandInvocation(invocation));
+        await existing.onCommandAsync(
+          normalizePublicCommandInvocation(invocation),
+          interactionContext,
+        );
       } else {
         existing?.onCommand?.(normalizePublicCommandInvocation(invocation));
       }
       if (invalidLinkTarget) return;
       if (typeof handler === "function") {
-        await handler(context);
+        await handler(context, interactionContext ?? getInteractionContext?.());
       } else if (bindings.length > 0 && canFocusBinding) {
         if (binding === undefined) return;
         dispatchInputController(binding.controller, {
@@ -780,6 +788,7 @@ export type MutablePartial<Value> = { -readonly [Key in keyof Value]?: Value[Key
 function actionContext(
   invocation: SytuiCommandInvocation,
   artifacts: SytuiInputInteractionArtifactSnapshot | null,
+  signal?: AbortSignal,
 ): UIActionContext {
   const target = commandTargetForInvocation(invocation, artifacts);
   const link = actionLinkForTarget(target, artifacts);
@@ -791,6 +800,7 @@ function actionContext(
     commandId: target?.semanticCommandId ?? invocation.commandId,
     inputRoute: invocation.inputRoute,
     nodeId: invocation.targetId?.toString(10) ?? target?.nodeId.toString(10) ?? "0",
+    ...(signal === undefined ? {} : { signal }),
     ...(invocation.key === undefined ? {} : { key: invocation.key }),
     ...(invocation.modifiers === undefined
       ? {}

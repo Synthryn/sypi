@@ -202,6 +202,10 @@ export type {
   InputInteractionTextHandler,
   InputInteractionViewport,
 } from "./interaction-host.ts";
+export type {
+  InputInteractionCallbackContext,
+  InputInteractionLifecycle,
+} from "./interaction-handlers.ts";
 export { isOwnedTerminalAppError, TerminalApp, TerminalAppError } from "./app.ts";
 export type {
   TerminalAppErrorCode,

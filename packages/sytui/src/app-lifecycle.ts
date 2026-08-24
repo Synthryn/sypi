@@ -2,8 +2,10 @@ import {
   TerminalAppError,
   type InputInteractionArtifactSnapshot,
   type InputInteractionHost,
+  type InputInteractionLifecycle,
   type InputParserEvent as InternalInputParserEvent,
   type NodeHostCloseReport,
+  type NodeHostReadReceipt,
   type NodeHostWriteReceipt,
   type NodeTerminalApp,
   type TerminalAppRunReceipt,
@@ -28,6 +30,7 @@ import { isTerminatingRunSignal } from "./run-signal-boundary.ts";
 
 const MAX_INTERRUPT_CLEANUP_FAILURES = 2;
 const MAX_PENDING_INTERACTION_DISPATCHES = 64;
+const MAX_INTERACTION_CALLBACK_JOIN_MS = 50;
 const POSIX_PROCESS_SIGNALS: readonly SytuiProcessSignal[] = Object.freeze([
   "SIGINT",
   "SIGTERM",
@@ -52,6 +55,8 @@ function noopClose(): undefined {
 
 interface QueuedInteractionDispatch {
   readonly run: () => Promise<void>;
+  readonly cancel: (cause: unknown) => void;
+  readonly after: (() => void) | undefined;
 }
 
 interface DeferredInteractionDispatch<Value> {
@@ -60,12 +65,73 @@ interface DeferredInteractionDispatch<Value> {
   readonly reject: (cause?: unknown) => void;
 }
 
-type EnqueueInteractionDispatch = <Value>(operation: () => Promise<Value>) => Promise<Value>;
+type EnqueueInteractionDispatch = <Value>(
+  operation: () => Promise<Value>,
+  after?: () => void,
+) => Promise<Value>;
 
 interface InteractionDispatchQueue {
   readonly enqueue: EnqueueInteractionDispatch;
   readonly tryBeginSynchronous: () => boolean;
   readonly endSynchronous: () => void;
+}
+
+export interface SytuiInteractionLifecycle extends InputInteractionLifecycle {
+  readonly close: () => Promise<void>;
+  readonly isClosing: () => boolean;
+}
+
+function interactionLifecycleError(): TerminalAppError {
+  return new TerminalAppError(
+    "SYTUI_APP_INVALID_STATE",
+    "an open SyTUI interaction lifecycle",
+    "the application interaction lifecycle is closing or closed",
+    "await application close before dispatching more input",
+  );
+}
+
+export function createSytuiInteractionLifecycle(
+  joinTimeoutMs = MAX_INTERACTION_CALLBACK_JOIN_MS,
+): SytuiInteractionLifecycle {
+  const controller = new AbortController();
+  let activeCallbacks = 0;
+  let closing = false;
+  let closeOperation: Promise<void> | null = null;
+  let releaseJoin: (() => void) | null = null;
+
+  const join = (): Promise<void> => {
+    if (activeCallbacks === 0) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      releaseJoin = resolve;
+      setTimeout(() => resolve(), joinTimeoutMs);
+    });
+  };
+
+  const lifecycle: SytuiInteractionLifecycle = {
+    signal: controller.signal,
+    beginCallback: (): (() => void) => {
+      if (closing) return () => undefined;
+      activeCallbacks += 1;
+      let released = false;
+      return (): void => {
+        if (released) return;
+        released = true;
+        activeCallbacks -= 1;
+        if (activeCallbacks === 0) releaseJoin?.();
+      };
+    },
+    close: (): Promise<void> => {
+      if (closeOperation !== null) return closeOperation;
+      closing = true;
+      controller.abort();
+      closeOperation = join().finally(() => {
+        releaseJoin = null;
+      });
+      return closeOperation;
+    },
+    isClosing: (): boolean => closing,
+  };
+  return Object.freeze(lifecycle);
 }
 
 const SYNCHRONOUS_DISPATCH_BUSY_RESULT: SytuiInteractionDispatchResult = Object.freeze({
@@ -76,6 +142,19 @@ const SYNCHRONOUS_DISPATCH_BUSY_RESULT: SytuiInteractionDispatchResult = Object.
     expected: Object.freeze(["no asynchronous interaction dispatch in progress"]),
     received: Object.freeze(["an asynchronous interaction dispatch is in progress"]),
     remedy: "await pending asynchronous interaction dispatches before dispatching synchronously",
+    severity: "error",
+    redacted: true,
+  }),
+});
+
+const LIFECYCLE_CLOSED_RESULT: SytuiInteractionDispatchResult = Object.freeze({
+  ok: false,
+  error: Object.freeze({
+    code: "interaction-event-failed",
+    operation: "interaction.dispatch",
+    expected: Object.freeze(["an open SyTUI interaction lifecycle"]),
+    received: Object.freeze(["the application interaction lifecycle is closing or closed"]),
+    remedy: "create a fresh terminal app before dispatching input",
     severity: "error",
     redacted: true,
   }),
@@ -94,16 +173,37 @@ function createDeferredInteractionDispatch<Value>(): DeferredInteractionDispatch
   return Object.freeze({ promise, resolve: resolveOperation, reject: rejectOperation });
 }
 
-function createInteractionDispatchQueue(): InteractionDispatchQueue {
+function createInteractionDispatchQueue(
+  lifecycle: SytuiInteractionLifecycle,
+): InteractionDispatchQueue {
   const pending: QueuedInteractionDispatch[] = [];
   let draining = false;
   let synchronous = false;
+
+  const rejectOnClose = <Value>(operation: Promise<Value>): Promise<Value> =>
+    new Promise<Value>((resolve, reject) => {
+      let settled = false;
+      const settle = (callback: () => void): void => {
+        if (settled) return;
+        settled = true;
+        lifecycle.signal.removeEventListener("abort", onAbort);
+        callback();
+      };
+      const onAbort = (): void => settle(() => reject(interactionLifecycleError()));
+      void operation.then(
+        (value) => settle(() => resolve(value)),
+        (cause: unknown) => settle(() => reject(cause)),
+      );
+      if (lifecycle.signal.aborted) onAbort();
+      else lifecycle.signal.addEventListener("abort", onAbort, { once: true });
+    });
 
   const drain = async (): Promise<void> => {
     if (draining) return;
     draining = true;
     try {
       while (pending.length > 0) {
+        if (lifecycle.isClosing()) break;
         const task = pending.shift();
         if (task === undefined) break;
         await task.run();
@@ -116,7 +216,9 @@ function createInteractionDispatchQueue(): InteractionDispatchQueue {
 
   const enqueue: EnqueueInteractionDispatch = <Value>(
     operation: () => Promise<Value>,
+    after?: () => void,
   ): Promise<Value> => {
+    if (lifecycle.isClosing()) return Promise.reject(interactionLifecycleError());
     if (pending.length + (draining ? 1 : 0) >= MAX_PENDING_INTERACTION_DISPATCHES) {
       return Promise.reject(
         new TerminalAppError(
@@ -131,20 +233,24 @@ function createInteractionDispatchQueue(): InteractionDispatchQueue {
     pending.push({
       run: async (): Promise<void> => {
         try {
-          result.resolve(await operation());
+          const guarded = rejectOnClose(Promise.resolve().then(operation));
+          result.resolve(await guarded);
+          after?.();
         } catch (cause: unknown) {
           result.reject(cause);
         }
       },
+      cancel: (cause: unknown): void => result.reject(cause),
+      after,
     });
     void drain();
     return result.promise;
   };
 
-  return Object.freeze({
+  const queue = Object.freeze({
     enqueue,
     tryBeginSynchronous: (): boolean => {
-      if (synchronous || draining || pending.length > 0) return false;
+      if (lifecycle.isClosing() || synchronous || draining || pending.length > 0) return false;
       synchronous = true;
       return true;
     },
@@ -152,6 +258,15 @@ function createInteractionDispatchQueue(): InteractionDispatchQueue {
       synchronous = false;
     },
   });
+  lifecycle.signal.addEventListener(
+    "abort",
+    () => {
+      const cause = interactionLifecycleError();
+      while (pending.length > 0) pending.shift()?.cancel(cause);
+    },
+    { once: true },
+  );
+  return queue;
 }
 
 export function createInterruptCloser(close: () => Promise<unknown> | undefined): () => void {
@@ -186,6 +301,21 @@ export function interruptSignal(
 
 export function hasInterrupt(events: readonly InternalInputParserEvent[]): boolean {
   return interruptSignal(events) !== null;
+}
+
+export function createReadHandler(
+  interrupts: SytuiInterruptOptions | undefined,
+  onRead: ((receipt: NodeHostReadReceipt) => void) | undefined,
+  onInterrupt: (signal: SytuiRunSignal) => void,
+): ((receipt: NodeHostReadReceipt) => void) | undefined {
+  if (interrupts?.enabled === false && onRead === undefined) return undefined;
+  return (receipt: NodeHostReadReceipt): void => {
+    if (interrupts?.enabled !== false) {
+      const signal = interruptSignal(receipt.events);
+      if (signal !== null) onInterrupt(signal);
+    }
+    onRead?.(receipt);
+  };
 }
 
 export function installInterruptHandlers<State>(
@@ -297,16 +427,33 @@ export function installProcessFailureHandlers<State>(
 
 export function createSytuiInteractionSurface(
   host: InputInteractionHost,
+  lifecycle?: SytuiInteractionLifecycle,
+): SytuiInteraction;
+export function createSytuiInteractionSurface(
+  host: InputInteractionHost,
   onInterrupt?: (signal: SytuiRunSignal) => void,
+  lifecycle?: SytuiInteractionLifecycle,
+): SytuiInteraction;
+export function createSytuiInteractionSurface(
+  host: InputInteractionHost,
+  onInterruptOrLifecycle?: ((signal: SytuiRunSignal) => void) | SytuiInteractionLifecycle,
+  maybeLifecycle?: SytuiInteractionLifecycle,
 ): SytuiInteraction {
-  const enqueue = createInteractionDispatchQueue();
-  const notifyInterrupt = (event: InternalInputParserEvent): void => {
-    const signal = interruptSignal([event]);
-    if (signal !== null) onInterrupt?.(signal);
-  };
-  const notifyBatchInterrupt = (events: readonly InternalInputParserEvent[]): void => {
+  const onInterrupt =
+    typeof onInterruptOrLifecycle === "function" ? onInterruptOrLifecycle : undefined;
+  const lifecycle =
+    typeof onInterruptOrLifecycle === "function"
+      ? (maybeLifecycle ?? createSytuiInteractionLifecycle())
+      : (onInterruptOrLifecycle ?? maybeLifecycle ?? createSytuiInteractionLifecycle());
+  const enqueue = createInteractionDispatchQueue(lifecycle);
+  const notifyInterrupt = (events: readonly InternalInputParserEvent[]): void => {
     const signal = interruptSignal(events);
-    if (signal !== null) onInterrupt?.(signal);
+    if (signal === null) return;
+    // Programmatic key dispatch is an input-routing probe, not the terminal
+    // read boundary that owns raw Ctrl-C teardown. Signal events still close
+    // immediately; terminal parser reads use createReadHandler below.
+    if (signal === "interrupt" && !events.some((event) => event.type === "signal")) return;
+    onInterrupt?.(signal);
   };
   return Object.freeze({
     get artifacts(): InputInteractionArtifactSnapshot | null {
@@ -316,29 +463,30 @@ export function createSytuiInteractionSurface(
       return host.snapshot;
     },
     dispatch: (event: InternalInputParserEvent): SytuiInteractionDispatchResult => {
+      if (lifecycle.isClosing()) return LIFECYCLE_CLOSED_RESULT;
       if (!enqueue.tryBeginSynchronous()) {
-        notifyInterrupt(event);
+        notifyInterrupt([event]);
         return SYNCHRONOUS_DISPATCH_BUSY_RESULT;
       }
       try {
-        notifyInterrupt(event);
+        notifyInterrupt([event]);
         return host.dispatch(event);
       } finally {
         enqueue.endSynchronous();
       }
     },
     dispatchAsync: (event: InternalInputParserEvent): Promise<SytuiInteractionDispatchResult> =>
-      enqueue.enqueue(async () => {
-        notifyInterrupt(event);
-        return host.dispatchAsync(event);
-      }),
+      enqueue.enqueue(
+        () => host.dispatchAsync(event),
+        () => notifyInterrupt([event]),
+      ),
     dispatchBatchAsync: (
       events: readonly InternalInputParserEvent[],
     ): Promise<readonly SytuiInteractionDispatchResult[]> =>
-      enqueue.enqueue(async () => {
-        notifyBatchInterrupt(events);
-        return host.dispatchBatchAsync(events);
-      }),
+      enqueue.enqueue(
+        () => host.dispatchBatchAsync(events),
+        () => notifyInterrupt(events),
+      ),
   });
 }
 
@@ -363,6 +511,7 @@ export function exposeLifecycle<State>(
   interaction: SytuiInteraction,
   keymap: SytuiCompiledKeymap | null,
   runSignal: () => SytuiRunSignal | null,
+  interactionLifecycle: SytuiInteractionLifecycle,
 ): SytuiApp<State> {
   return Object.freeze({
     get snapshot(): TerminalAppSnapshot {
@@ -378,13 +527,22 @@ export function exposeLifecycle<State>(
     step: (): Promise<TerminalAppStepReceipt> => facade.app.step(),
     run: async (): Promise<SytuiRunReceipt> => {
       const receipt = await facade.run();
+      await interactionLifecycle.close();
       assertFacadeHealthy(facade);
       return createSytuiRunReceipt(receipt, runSignal());
     },
-    close: (): Promise<NodeHostCloseReport> => facade.close(),
+    close: async (): Promise<NodeHostCloseReport> => {
+      const closing = facade.close();
+      await interactionLifecycle.close();
+      return closing;
+    },
     invalidate: (): Promise<NodeHostWriteReceipt | null> => facade.invalidate(),
     whenIdle: (): Promise<void> => facade.whenIdle(),
-    dispose: (): Promise<NodeHostCloseReport> => facade.close(),
+    dispose: async (): Promise<NodeHostCloseReport> => {
+      const closing = facade.close();
+      await interactionLifecycle.close();
+      return closing;
+    },
   });
 }
 
@@ -436,9 +594,10 @@ export function bindAssembledPublicApp<State>(
   keymap: PublicTypes.SytuiCompiledKeymap | null,
   runSignal: () => SytuiRunSignal | null,
   interactionOptions: object | undefined,
+  interactionLifecycle: SytuiInteractionLifecycle,
 ): SytuiApp<State> {
   return bindInputBindingLifecycle(
-    exposeLifecycle(assembled.app, interaction, keymap, runSignal),
+    exposeLifecycle(assembled.app, interaction, keymap, runSignal, interactionLifecycle),
     interactionOptions,
   );
 }

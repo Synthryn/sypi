@@ -30,22 +30,18 @@ import {
 } from "@sytui/jsx";
 import type * as PublicTypes from "./public-types.ts";
 import { compileKeymap } from "./keymap.ts";
-import {
-  createActionInteractionOptions,
-  normalizeInputBindings,
-  synchronizeBoundInputFocus,
-  validateInputBindings,
-} from "./input-binding.ts";
+import { createActionInteractionOptions, normalizeInputBindings } from "./input-binding.ts";
 import { createInputAttachmentManager, createInputAwareSource } from "./input-attachment.ts";
 import {
   combineInterruptCleanupFailure,
   applySytuiRunSignal,
   bindAssembledPublicApp,
+  createReadHandler,
+  createSytuiInteractionLifecycle,
   createSytuiInteractionSurface,
   createInterruptLifecycle,
   installInterruptHandlers,
   installProcessFailureHandlers,
-  interruptSignal,
   resolveProcessHooks,
 } from "./app-lifecycle.ts";
 import { adaptPublicApp, adaptPublicFailure } from "./error-boundary.ts";
@@ -76,6 +72,7 @@ import {
   resolveCanonicalRenderOptions,
 } from "./mouse-capture.ts";
 import { normalizePublicCommandInvocation, normalizePublicMouseEvent } from "./pointer-metadata.ts";
+import { createApplicationRenderRoot } from "./render-root.ts";
 
 export type * from "./public-types.ts";
 export * from "./adapters.ts";
@@ -403,6 +400,7 @@ function createSytuiAppInternal<State>(
     const explicitInputBindings = normalizeInputBindings(inputBinding, configuredInputBindings);
     const inputAttachmentManager = createInputAttachmentManager(explicitInputBindings);
     const source = createInputAwareSource(configuredSource, inputAttachmentManager);
+    const interactionLifecycle = createSytuiInteractionLifecycle();
     let latestArtifacts: InputInteractionArtifactSnapshot | null = null;
     const renderParts = splitRenderOptions(render);
     const requestedStyleEnvironment = mergeStyleEnvironments(
@@ -416,27 +414,15 @@ function createSytuiAppInternal<State>(
       canonicalRenderOptions,
       () => resolvedStyleEnvironment,
     );
-    const renderRoot: SytuiRenderRoot = (root, context) => {
-      const attachedRoot = inputAttachmentManager.discover(root);
-      const renderedOutput = canonicalRenderRoot(attachedRoot, context);
-      const artifacts = mergeApplicationKeymap(renderedOutput.artifacts ?? null, configuredKeymap);
-      const inputBindings = inputAttachmentManager.bindings();
-      validateInputBindings(inputBindings, artifacts);
-      return Object.freeze({
-        ...renderedOutput,
-        onCommit: (): void => {
-          latestArtifacts = artifacts ?? latestArtifacts;
-          if (artifacts !== null && inputBindings.length > 0) {
-            synchronizeBoundInputFocus(
-              inputBindings,
-              artifacts,
-              currentInteraction?.snapshot.focusedNodeId ?? null,
-            );
-          }
-          renderedOutput.onCommit?.();
-        },
-      });
-    };
+    const renderRoot = createApplicationRenderRoot(
+      canonicalRenderRoot,
+      inputAttachmentManager,
+      configuredKeymap,
+      () => currentInteraction?.snapshot.focusedNodeId ?? null,
+      (artifacts) => {
+        latestArtifacts = artifacts ?? latestArtifacts;
+      },
+    );
     let currentInteraction: ReturnType<typeof createFacadeInteractionHost> | undefined;
     const existingInteractionOptions = materializeInteractionOptions(options.interactionOptions);
     const interactionOptions = createActionInteractionOptions(
@@ -446,6 +432,7 @@ function createSytuiAppInternal<State>(
       inputAttachmentManager.bindings,
       () => latestArtifacts,
       () => currentInteraction?.snapshot.focusedNodeId ?? null,
+      () => ({ signal: interactionLifecycle.signal }),
     );
     const dimensions = initialViewport(options, render);
     const lifecycle = createInterruptLifecycle(advanced?.interrupts?.enabled !== false);
@@ -455,6 +442,7 @@ function createSytuiAppInternal<State>(
       dimensions,
       configuredKeymap,
       lifecycle.requestClose,
+      interactionLifecycle,
     );
     const { interaction: publicInteraction, surface: interactionSurface } = interactionParts;
     currentInteraction = publicInteraction;
@@ -467,6 +455,7 @@ function createSytuiAppInternal<State>(
       inputOwnership: advanced?.inputOwnership,
       mouseCapture: advanced?.mouseCapture,
       interaction: publicInteraction,
+      beforeSourceCleanup: interactionLifecycle.close,
       jobControl,
       jobControlResume: () => resumeFromJobControl?.(),
       jobControlSource,
@@ -492,6 +481,7 @@ function createSytuiAppInternal<State>(
       configuredKeymap,
       lifecycle.signal,
       interactionOptions,
+      interactionLifecycle,
     );
     lifecycle.attach(() => publicApp.close());
     return adaptPublicApp(publicApp);
@@ -505,7 +495,8 @@ function createPublicInteraction(
   interactionOptions: ReturnType<typeof createActionInteractionOptions>,
   dimensions: TerminalDimensions,
   configuredKeymap: PublicTypes.SytuiCompiledKeymap | null,
-  onInterrupt: ((signal: SytuiRunSignal) => void) | undefined,
+  onInterrupt: (signal: SytuiRunSignal) => void,
+  interactionLifecycle: ReturnType<typeof createSytuiInteractionLifecycle>,
 ): {
   readonly interaction: ReturnType<typeof createFacadeInteractionHost>;
   readonly surface: ReturnType<typeof createSytuiInteractionSurface>;
@@ -514,6 +505,7 @@ function createPublicInteraction(
     {
       ...existingInteractionOptions,
       ...interactionOptions,
+      lifecycle: interactionLifecycle,
       ...(configuredKeymap === null
         ? {}
         : {
@@ -526,7 +518,7 @@ function createPublicInteraction(
   );
   return Object.freeze({
     interaction,
-    surface: createSytuiInteractionSurface(interaction, onInterrupt),
+    surface: createSytuiInteractionSurface(interaction, onInterrupt, interactionLifecycle),
   });
 }
 
@@ -537,6 +529,7 @@ interface PublicNodeAssemblyRequest<State> {
   readonly inputOwnership: SytuiAdvancedAppOptions["inputOwnership"];
   readonly mouseCapture: SytuiAdvancedAppOptions["mouseCapture"];
   readonly interaction: ReturnType<typeof createFacadeInteractionHost>;
+  readonly beforeSourceCleanup: () => Promise<void>;
   readonly jobControl: boolean;
   readonly jobControlResume: () => void;
   readonly jobControlSource: StdioJobControlSignalSource | undefined;
@@ -565,6 +558,7 @@ function assemblePublicNodeApp<State>(
     ...(request.output === undefined ? {} : { output: request.output }),
     ...(request.rawMode === undefined ? {} : { rawMode: request.rawMode }),
     ...(request.surfaceId === undefined ? {} : { surfaceId: request.surfaceId }),
+    beforeSourceCleanup: request.beforeSourceCleanup,
     ...(request.jobControl ? { jobControl: request.jobControl } : {}),
     ...(request.jobControlSource === undefined
       ? {}
@@ -706,17 +700,6 @@ function isCompiledKeymap(
   );
 }
 
-function mergeApplicationKeymap(
-  artifacts: InputInteractionArtifactSnapshot | null,
-  keymap: PublicTypes.SytuiCompiledKeymap | null,
-): InputInteractionArtifactSnapshot | null {
-  if (artifacts === null || keymap === null || keymap.commands.length === 0) return artifacts;
-  return Object.freeze({
-    ...artifacts,
-    bindings: Object.freeze([...keymap.commands, ...artifacts.bindings]),
-  });
-}
-
 function materializeInteractionOptions(
   options: SytuiInteractionOptions | undefined,
 ): InputInteractionHostOptions | undefined {
@@ -739,8 +722,11 @@ function materializeInteractionOptions(
     ...(onCommandAsync === undefined
       ? {}
       : {
-          onCommandAsync: async (invocation: PublicTypes.SytuiCommandInvocation): Promise<void> => {
-            await onCommandAsync(normalizePublicCommandInvocation(invocation));
+          onCommandAsync: async (
+            invocation: PublicTypes.SytuiCommandInvocation,
+            context,
+          ): Promise<void> => {
+            await onCommandAsync(normalizePublicCommandInvocation(invocation), context);
           },
         }),
     ...(onMouse === undefined
@@ -752,8 +738,10 @@ function materializeInteractionOptions(
     ...(onMouseAsync === undefined
       ? {}
       : {
-          onMouseAsync: async (event: PublicTypes.SytuiInputMouseEvent): Promise<boolean | void> =>
-            onMouseAsync(normalizePublicMouseEvent(event)),
+          onMouseAsync: async (
+            event: PublicTypes.SytuiInputMouseEvent,
+            context,
+          ): Promise<boolean | void> => onMouseAsync(normalizePublicMouseEvent(event), context),
         }),
   };
 }
@@ -804,21 +792,6 @@ function resolveJobControlOptions(
     ...(source === undefined ? {} : { source }),
     ...(stop === undefined ? {} : { stop }),
   });
-}
-
-function createReadHandler(
-  interrupts: SytuiInterruptOptions | undefined,
-  onRead: ((receipt: NodeHostReadReceipt) => void) | undefined,
-  onInterrupt: (signal: SytuiRunSignal) => void,
-): ((receipt: NodeHostReadReceipt) => void) | undefined {
-  if (interrupts?.enabled === false && onRead === undefined) return undefined;
-  return (receipt: NodeHostReadReceipt): void => {
-    if (interrupts?.enabled !== false) {
-      const signal = interruptSignal(receipt.events);
-      if (signal !== null) onInterrupt(signal);
-    }
-    onRead?.(receipt);
-  };
 }
 
 function initialViewport<State>(
