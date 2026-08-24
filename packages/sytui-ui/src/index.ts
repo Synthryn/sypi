@@ -85,6 +85,11 @@ import {
   drawerStyle,
   shellStyle,
 } from "./shell-render-helpers.ts";
+export {
+  collectionActionId,
+  collectionActionIdForNode,
+  type CollectionActionPhase,
+} from "./component-utils.ts";
 export type * from "./authoring-types.ts";
 export { DocumentEditor, DocumentEditorView } from "./document-editor-view.ts";
 export type * from "./document-editor-view.ts";

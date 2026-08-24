@@ -24,6 +24,7 @@ import {
   activeTabIndex,
   cellLayout,
   cleanProps,
+  collectionActionId,
   collectionItemKeys,
   sameKey,
   scopedNodeId,
@@ -404,7 +405,7 @@ function dataGridRows(options: DataGridRowsOptions): readonly UIElement[] {
             `select ${rowLabel}`,
             disabled,
             ["Enter", " "],
-            row.id,
+            collectionActionId(ownerId, "data-grid-row", rowKey, index),
           ),
           ...(navigation && enabledCount > 0 && index === activeIndex
             ? selectionNavigationBindings(label, disabled)
@@ -495,7 +496,7 @@ function dataGridHeaderCell(
             `sort by ${column.label}`,
             surfaceDisabled,
             ["Enter", " "],
-            column.id,
+            collectionActionId(headerId, "data-grid-column", column.id, 0, "sort"),
           ),
         }
       : {}),

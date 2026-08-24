@@ -8,7 +8,14 @@ import {
   withRole,
   withTabState,
 } from "./component-helpers.ts";
-import { actionBindings, activeTabIndex, cleanProps, scopedView } from "./component-utils.ts";
+import {
+  actionBindings,
+  activeTabIndex,
+  cleanProps,
+  collectionActionId,
+  collectionItemKeys,
+  scopedView,
+} from "./component-utils.ts";
 import { Text } from "./controls.ts";
 import { selectionMarker } from "./selection.ts";
 import type { CatalogueComponent, TabItem, TabsProps } from "./component-types.ts";
@@ -37,7 +44,9 @@ export const Tabs: CatalogueComponent<TabsProps> = (props: TabsProps): UIElement
   const enabledCount = items.reduce((count, item) => count + (item.disabled === true ? 0 : 1), 0);
   const surfaceDisabled = enabledCount === 0 || rest.style?.interaction?.disabled === true;
   const routedBindings = surfaceDisabled ? disableBindings(bindings) : bindings;
+  const itemKeys = collectionItemKeys(items.map((item) => item.id));
   const tabChildren = items.map((item, index) => {
+    const itemKey = itemKeys[index];
     const disabled = surfaceDisabled || item.disabled === true;
     const selected = !disabled && activeIndex === index;
     const tabLabel = Text({ text: item.displayLabel ?? item.label });
@@ -50,7 +59,7 @@ export const Tabs: CatalogueComponent<TabsProps> = (props: TabsProps): UIElement
             `select ${item.label}`,
             disabled,
             ["Enter", " ", "ArrowLeft", "ArrowRight"],
-            item.id,
+            collectionActionId(rest.id, "tab", itemKey, index),
           ),
         ],
         label: item.label,
@@ -67,7 +76,7 @@ export const Tabs: CatalogueComponent<TabsProps> = (props: TabsProps): UIElement
       }),
       rest.id,
       "tab",
-      item.id,
+      itemKey,
       index,
     );
   });

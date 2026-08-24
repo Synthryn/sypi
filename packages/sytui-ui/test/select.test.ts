@@ -102,7 +102,7 @@ describe("@sytui/ui select", () => {
       semantics: { role: "listitem", name: "Logs", state: { selected: true } },
       style: { interaction: { focusable: true, disabled: false } },
       bindings: [
-        { commandId: "select.select", actionId: "logs" },
+        { commandId: "select.select" },
         {
           commandId: "selection.previous",
           keyboardRoutes: [{ keys: ["ArrowUp"] }, { keys: ["k"] }],

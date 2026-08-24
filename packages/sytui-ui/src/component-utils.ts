@@ -11,6 +11,16 @@ import { fraction } from "./component-helpers.ts";
 
 export const MAX_COMPONENT_ID_LENGTH = 128;
 
+/**
+ * Interaction phases that can carry a collection item identity.
+ *
+ * The scene contract requires action IDs to be unique across the whole
+ * scene.  Collection item IDs, on the other hand, are intentionally local to
+ * a component instance, so callers must not use the domain key as the wire
+ * action identity.
+ */
+export type CollectionActionPhase = "select" | "toggle" | "expand" | "collapse" | "sort";
+
 export function activeTabIndex(
   items: readonly {
     readonly id: UIKey;
@@ -59,6 +69,44 @@ export function scopedNodeId(
     itemId === undefined ? `index-${String(index)}` : `key-${canonicalItemKey(itemId)}`;
   const source = `${prefix}${identity}`;
   return boundedComponentId(source);
+}
+
+/**
+ * Build an action identity for a collection item without changing its domain
+ * key.  The node identity is included in the source before scene projection,
+ * which keeps two instances with the same item keys independently dispatchable
+ * after the renderer canonicalizes both IDs.
+ */
+export function collectionActionId(
+  ownerId: UIKey | undefined,
+  collection: string,
+  itemId: UIKey | undefined,
+  index: number,
+  phase: CollectionActionPhase = "select",
+): UIKey {
+  const nodeId = scopedNodeId(ownerId, collection, itemId, index);
+  return collectionActionIdForNode(nodeId, collection, itemId, index, phase);
+}
+
+/** Build the same action identity when the renderer's canonical node ID is known. */
+export function collectionActionIdForNode(
+  nodeId: UIKey | undefined,
+  collection: string,
+  itemId: UIKey | undefined,
+  index: number,
+  phase: CollectionActionPhase = "select",
+): string {
+  const nodeIdentity = nodeId === undefined ? "unowned" : canonicalIdentifier(String(nodeId));
+  const itemIdentity =
+    itemId === undefined
+      ? `index-${boundedCollectionIndex(index)}`
+      : canonicalIdentifier(String(itemId));
+  return boundedComponentId(`sytui-action:${collection}:${nodeIdentity}:${itemIdentity}:${phase}`);
+}
+
+function boundedCollectionIndex(index: number): number {
+  if (!Number.isSafeInteger(index) || index < 0) return 0;
+  return Math.min(index, 65_535);
 }
 
 /** Keep the first occurrence keyed; repeated or unkeyed entries use position. */
@@ -132,6 +180,19 @@ export function scopedView(
 function canonicalItemKey(itemId: UIKey): string {
   return String(itemId);
 }
+
+function canonicalIdentifier(value: string): string {
+  if (DECIMAL_IDENTIFIER.test(value)) return String(BigInt(value));
+  let hash = 14_695_981_039_346_656_037n;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= BigInt(value.charCodeAt(index));
+    hash = (hash * 1_099_511_628_211n) & UINT64_MAX;
+  }
+  return String(hash === 0n || hash === 1n ? 2n : hash);
+}
+
+const UINT64_MAX = 18_446_744_073_709_551_615n;
+const DECIMAL_IDENTIFIER = /^(?:0|[1-9][0-9]*)$/u;
 
 export function cellLayout(columnCount: number): UILayoutStyle {
   return {

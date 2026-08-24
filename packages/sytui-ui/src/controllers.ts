@@ -125,6 +125,7 @@ import {
   type VirtualizationSnapshot,
 } from "@sytui/controllers";
 import type { UIActionContext, UIKey } from "@sytui/jsx";
+import { collectionActionIdForNode, collectionItemKeys } from "./component-utils.ts";
 
 const UINT64_MAX = 18_446_744_073_709_551_615n;
 const DECIMAL_IDENTIFIER = /^(?:0|[1-9][0-9]*)$/u;
@@ -309,12 +310,33 @@ function isStructuredToolPartSnapshot(
 export function selectionIndexForAction(
   snapshot: SelectionSnapshot,
   actionId: UIKey,
+  nodeId?: UIKey,
 ): number | undefined {
   const candidate = String(actionId);
   const index = snapshot.items.findIndex(
     (item) => item.id === candidate || canonicalIdentifier(item.id) === candidate,
   );
-  return index < 0 ? undefined : index;
+  if (index >= 0) return index;
+  const itemKeys = collectionItemKeys(snapshot.items.map((item) => item.id));
+  const collections = ["list-item", "table-row", "tab", "menu-item", "data-grid-row", "segment"];
+  for (let itemIndex = 0; itemIndex < snapshot.items.length; itemIndex += 1) {
+    const item = snapshot.items[itemIndex];
+    if (item === undefined) continue;
+    for (const collection of collections) {
+      if (
+        collectionActionMatches(
+          String(actionId),
+          nodeId,
+          collection,
+          itemKeys[itemIndex],
+          itemIndex,
+        )
+      ) {
+        return itemIndex;
+      }
+    }
+  }
+  return undefined;
 }
 
 /** Finds the queue index represented by a notification action identity. */
@@ -353,7 +375,7 @@ function controllerInput(
   const selectionIndex =
     options.index ??
     (isSelectionSnapshot(snapshot)
-      ? selectionIndexForAction(snapshot, context.actionId)
+      ? selectionIndexForAction(snapshot, context.actionId, context.nodeId)
       : undefined);
   const treeIndex =
     options.index ??
@@ -550,7 +572,49 @@ function treeIndexForAction(
       canonicalIdentifier(`${item.id}:tree-expand`) === candidate ||
       canonicalIdentifier(`${item.id}:tree-collapse`) === candidate,
   );
-  return nodeIndex < 0 ? undefined : nodeIndex;
+  if (nodeIndex >= 0) return nodeIndex;
+  const itemKeys = collectionItemKeys(snapshot.visibleItems.map((item) => item.id));
+  for (let itemIndex = 0; itemIndex < snapshot.visibleItems.length; itemIndex += 1) {
+    const item = snapshot.visibleItems[itemIndex];
+    if (item === undefined) continue;
+    for (const phase of ["select", "toggle", "expand", "collapse"] as const) {
+      if (
+        collectionActionMatches(
+          String(actionId),
+          nodeId,
+          "tree-item",
+          itemKeys[itemIndex],
+          itemIndex,
+          phase,
+        )
+      ) {
+        return itemIndex;
+      }
+    }
+  }
+  return undefined;
+}
+
+function collectionActionMatches(
+  actionId: string,
+  nodeId: UIKey | undefined,
+  collection: string,
+  itemId: UIKey | undefined,
+  index: number,
+  phase: "select" | "toggle" | "expand" | "collapse" | "sort" = "select",
+): boolean {
+  if (
+    matchesActionId(actionId, collectionActionIdForNode(nodeId, collection, itemId, index, phase))
+  ) {
+    return true;
+  }
+  return (
+    nodeId !== undefined &&
+    matchesActionId(
+      actionId,
+      collectionActionIdForNode(undefined, collection, itemId, index, phase),
+    )
+  );
 }
 
 function isActivationKey(key: string): boolean {

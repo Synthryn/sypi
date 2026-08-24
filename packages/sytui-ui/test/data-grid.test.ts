@@ -60,7 +60,6 @@ describe("@sytui/ui DataGrid", () => {
     expect(activation).toContainEqual(
       expect.objectContaining({
         commandId: "data-grid.select",
-        actionId: "build",
         keyboardRoutes: [{ keys: ["Enter"] }, { keys: [" "] }],
         pointerRoutes: [{ gesture: "activate", button: "primary" }],
       }),
@@ -244,7 +243,6 @@ describe("@sytui/ui DataGrid", () => {
       expect.arrayContaining([
         expect.objectContaining({
           commandId: "data-grid.select",
-          actionId: "test",
           pointerRoutes: [{ gesture: "activate", button: "primary" }],
         }),
       ]),
@@ -300,7 +298,6 @@ describe("@sytui/ui DataGrid", () => {
     expect(childAt(element, 0).children[1]?.props.bindings).toContainEqual(
       expect.objectContaining({
         commandId: "data-grid.sort",
-        actionId: "score",
         keyboardRoutes: [{ keys: ["Enter"] }, { keys: [" "] }],
       }),
     );

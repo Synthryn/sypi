@@ -30,7 +30,6 @@ describe("@sytui/ui segmented control", () => {
     });
     expect(propArrayItem(selected, "bindings", 0)).toMatchObject({
       commandId: "segmented.select",
-      actionId: "logs",
       keyboardRoutes: [{ keys: ["Enter"] }, { keys: [" "] }],
       pointerRoutes: [{ gesture: "activate", button: "primary" }],
     });

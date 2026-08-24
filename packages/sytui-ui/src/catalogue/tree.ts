@@ -15,7 +15,14 @@ import {
   mergeLayout,
   withRelationships,
 } from "../component-helpers.ts";
-import { cleanProps, sameKey, scopedNodeId, scopedView } from "../component-utils.ts";
+import {
+  cleanProps,
+  collectionActionId,
+  collectionItemKeys,
+  sameKey,
+  scopedNodeId,
+  scopedView,
+} from "../component-utils.ts";
 import { boundedCompositeCount, compositeWindowRange } from "../composite-window.ts";
 import { Text } from "../controls.ts";
 import { boundedCompositeActiveOffset } from "../scroll-area.ts";
@@ -79,6 +86,7 @@ export const Tree: CatalogueComponent<TreeProps> = (props: TreeProps): UIElement
     rest.style?.interaction?.disabled === true ||
     visible.every((entry) => entry.item.disabled === true);
   const routedBindings = surfaceDisabled ? disableBindings(bindings) : bindings;
+  const itemKeys = collectionItemKeys(visible.map((entry) => entry.item.id));
   const rows =
     visible.length === 0
       ? [Text({ text: emptyLabel, tone: "muted" })]
@@ -87,6 +95,7 @@ export const Tree: CatalogueComponent<TreeProps> = (props: TreeProps): UIElement
             entry,
             rest.id,
             index,
+            itemKeys[index],
             selectCommandId,
             toggleCommandId,
             activeId === String(entry.item.id),
@@ -280,6 +289,7 @@ function treeItem(
   entry: VisibleTreeItem,
   treeId: UIKey | undefined,
   index: number,
+  itemKey: UIKey | undefined,
   selectCommandId: string,
   defaultToggleCommandId: string,
   focusable: boolean,
@@ -295,7 +305,7 @@ function treeItem(
   const bindings = [
     ...(additionalBindings ?? []),
     createActionBinding({
-      actionId: item.id,
+      actionId: collectionActionId(treeId, "tree-item", itemKey, index),
       commandId: item.commandId ?? selectCommandId,
       title: `select ${item.label}`,
       disabled,
@@ -305,14 +315,16 @@ function treeItem(
     ...(hasChildren
       ? [
           createActionBinding({
-            actionId: treeActionId(item.id, "toggle"),
+            actionId: collectionActionId(treeId, "tree-item", itemKey, index, "toggle"),
             commandId: item.toggleCommandId ?? defaultToggleCommandId,
             title: `${expanded ? "collapse" : "expand"} ${item.label}`,
             disabled,
             keyboardRoutes: [],
             pointerRoutes: [{ gesture: "context", button: "secondary" }],
           }),
-          ...(structuralNavigation ? [] : treeExpansionBindings(item, disabled)),
+          ...(structuralNavigation
+            ? []
+            : treeExpansionBindings(item, disabled, treeId, itemKey, index)),
         ]
       : []),
     ...(structuralNavigation
@@ -353,7 +365,7 @@ function treeItem(
     }),
     treeId,
     "tree-item",
-    item.id,
+    itemKey,
     index,
   );
 }
@@ -361,10 +373,13 @@ function treeItem(
 function treeExpansionBindings(
   item: TreeItem,
   disabled: boolean,
+  treeId: UIKey | undefined,
+  itemKey: UIKey | undefined,
+  index: number,
 ): readonly ReturnType<typeof createActionBinding>[] {
   return [
     createActionBinding({
-      actionId: treeActionId(item.id, "collapse"),
+      actionId: collectionActionId(treeId, "tree-item", itemKey, index, "collapse"),
       commandId: item.collapseCommandId ?? "tree.collapse",
       title: `collapse ${item.label}`,
       disabled,
@@ -372,7 +387,7 @@ function treeExpansionBindings(
       pointerRoutes: [],
     }),
     createActionBinding({
-      actionId: treeActionId(item.id, "expand"),
+      actionId: collectionActionId(treeId, "tree-item", itemKey, index, "expand"),
       commandId: item.expandCommandId ?? "tree.expand",
       title: `expand ${item.label}`,
       disabled,
@@ -380,10 +395,6 @@ function treeExpansionBindings(
       pointerRoutes: [],
     }),
   ];
-}
-
-function treeActionId(itemId: UIKey, phase: "collapse" | "expand" | "toggle"): string {
-  return `${String(itemId)}:tree-${phase}`;
 }
 
 function treeNavigationBindings(

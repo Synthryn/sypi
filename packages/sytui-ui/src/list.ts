@@ -13,6 +13,7 @@ import {
   actionBindings,
   activeTabIndex,
   cleanProps,
+  collectionActionId,
   sameKey,
   selectionNavigationBindings,
   scopedView,
@@ -174,7 +175,7 @@ function renderListItems(options: ListItemRenderOptions): readonly UIElement[] {
             `select ${item.label}`,
             disabled,
             ["Enter", " "],
-            item.id,
+            collectionActionId(options.ownerId, "list-item", item.id, index),
           ),
           ...(options.navigation && options.enabledCount > 0 && index === options.activeIndex
             ? selectionNavigationBindings(options.label, disabled)

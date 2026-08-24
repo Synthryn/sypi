@@ -14,6 +14,8 @@ import {
   actionBindings,
   activeTabIndex,
   cleanProps,
+  collectionActionId,
+  collectionItemKeys,
   dismissBindings,
   sameKey,
   scopedNodeId,
@@ -46,11 +48,10 @@ export const Menu: CatalogueComponent<MenuProps> = (props: MenuProps): UIElement
   } = props;
   const selection = matchingMenuSelection(controller, items);
   const activeIndex = loading ? -1 : activeTabIndex(items, selectedId, selection?.activeIndex);
-  const active = activeIndex < 0 ? undefined : items[activeIndex];
-  const enabledCount = items.reduce((count, item) => count + (item.disabled === true ? 0 : 1), 0);
   const surfaceDisabled =
-    loading || enabledCount === 0 || rest.style?.interaction?.disabled === true;
+    loading || menuItemsDisabled(items) || rest.style?.interaction?.disabled === true;
   const routedBindings = surfaceDisabled ? disableBindings(bindings) : bindings;
+  const itemKeys = collectionItemKeys(items.map((item) => item.id));
   const itemChildren = items.map((item, index) => {
     const disabled = surfaceDisabled || item.disabled === true;
     const selected =
@@ -90,9 +91,9 @@ export const Menu: CatalogueComponent<MenuProps> = (props: MenuProps): UIElement
             `select ${item.label}`,
             disabled,
             ["Enter", " "],
-            item.id,
+            collectionActionId(rest.id, "menu-item", itemKeys[index], index),
           ),
-          ...(navigation && isActive && enabledCount > 0
+          ...(navigation && isActive && items.some((candidate) => candidate.disabled !== true)
             ? selectionNavigationBindings(label, disabled)
             : []),
           ...(isActive ? dismissBindings(closeCommandId, `close ${label}`) : []),
@@ -100,7 +101,7 @@ export const Menu: CatalogueComponent<MenuProps> = (props: MenuProps): UIElement
       }),
       rest.id,
       "menu-item",
-      item.id,
+      itemKeys[index],
       index,
     );
   });
@@ -128,7 +129,8 @@ export const Menu: CatalogueComponent<MenuProps> = (props: MenuProps): UIElement
             {
               ...rest.semantics,
               value:
-                rest.semantics?.value ?? (loading ? "loading..." : (active?.label ?? emptyLabel)),
+                rest.semantics?.value ??
+                (loading ? "loading..." : (items[activeIndex]?.label ?? emptyLabel)),
               ...(loading && rest.semantics?.description === undefined
                 ? { description: "menu items are loading" }
                 : {}),
@@ -138,7 +140,7 @@ export const Menu: CatalogueComponent<MenuProps> = (props: MenuProps): UIElement
           loading
             ? []
             : items
-                .map((item, index) => scopedNodeId(rest.id, "menu-item", item.id, index))
+                .map((item, index) => scopedNodeId(rest.id, "menu-item", itemKeys[index], index))
                 .filter((id): id is NonNullable<typeof id> => id !== undefined),
         ),
         role,
@@ -149,6 +151,10 @@ export const Menu: CatalogueComponent<MenuProps> = (props: MenuProps): UIElement
 };
 
 export type { MenuItem, MenuProps };
+
+function menuItemsDisabled(items: readonly MenuItem[]): boolean {
+  return items.every((item) => item.disabled === true);
+}
 
 function matchingMenuSelection(
   controller: MenuController | undefined,

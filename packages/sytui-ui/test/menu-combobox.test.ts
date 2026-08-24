@@ -46,7 +46,9 @@ describe("navigation catalogue", () => {
       semantics: { role: "menuitem", name: "Rename", state: { selected: true } },
       style: { interaction: { focusable: true, disabled: false } },
       bindings: [
-        { commandId: "menu.select", actionId: "rename" },
+        {
+          commandId: "menu.select",
+        },
         {
           commandId: "selection.previous",
           keyboardRoutes: [{ keys: ["ArrowUp"] }, { keys: ["k"] }],

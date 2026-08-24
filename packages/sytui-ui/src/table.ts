@@ -20,6 +20,7 @@ import {
   activeTabIndex,
   cellLayout,
   cleanProps,
+  collectionActionId,
   sameKey,
   scopedNodeId,
   scopedView,
@@ -264,7 +265,7 @@ function tableRows(options: TableRowsOptions): readonly UIElement[] {
             `select row ${String(row.id)}`,
             disabled,
             ["Enter", " "],
-            row.id,
+            collectionActionId(ownerId, "table-row", row.id, index),
           ),
           ...(navigation && enabledCount > 0 && index === activeIndex
             ? selectionNavigationBindings(label, disabled)

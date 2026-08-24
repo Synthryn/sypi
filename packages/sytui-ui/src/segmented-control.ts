@@ -6,7 +6,14 @@ import {
   withRole,
   withTabState,
 } from "./component-helpers.ts";
-import { actionBindings, activeTabIndex, cleanProps, scopedView } from "./component-utils.ts";
+import {
+  actionBindings,
+  activeTabIndex,
+  cleanProps,
+  collectionActionId,
+  collectionItemKeys,
+  scopedView,
+} from "./component-utils.ts";
 import { createActionBinding } from "./actions.ts";
 import { Text } from "./controls.ts";
 import { selectionMarker } from "./selection.ts";
@@ -34,7 +41,9 @@ export const SegmentedControl: CatalogueComponent<SegmentedControlProps> = (
   const active = activeIndex < 0 ? undefined : items[activeIndex];
   const enabledCount = items.reduce((count, item) => count + (item.disabled === true ? 0 : 1), 0);
   const surfaceDisabled = enabledCount === 0 || rest.style?.interaction?.disabled === true;
+  const itemKeys = collectionItemKeys(items.map((item) => item.id));
   const segmentChildren = items.map((item, index) => {
+    const itemKey = itemKeys[index];
     const disabled = surfaceDisabled || item.disabled === true;
     const selected = !disabled && activeIndex === index;
     return scopedView(
@@ -63,14 +72,14 @@ export const SegmentedControl: CatalogueComponent<SegmentedControlProps> = (
             `select ${item.label}`,
             disabled,
             ["Enter", " "],
-            item.id,
+            collectionActionId(rest.id, "segment", itemKey, index),
           ),
           ...rovingBindings(orientation, label, disabled),
         ],
       }),
       rest.id,
       "segment",
-      item.id,
+      itemKey,
       index,
     );
   });
