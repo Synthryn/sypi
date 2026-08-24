@@ -108,6 +108,7 @@ export class VirtualList<Item> {
   #invalidationEpoch = 0n;
   #invalidationReason: VirtualListInvalidationReason = "initial";
   #cache = new Map<number, VirtualListRow<Item>>();
+  #seenKeys = new Set<string>();
   #window: VirtualListWindow<Item> | undefined;
 
   constructor(options: VirtualListOptions<Item>) {
@@ -241,8 +242,8 @@ export class VirtualList<Item> {
     const start = Math.max(0, visibleStart - this.#overscan);
     const end = Math.min(this.#count, visibleEnd + this.#overscan);
     const rows: VirtualListRow<Item>[] = [];
-    const nextCache = new Map<number, VirtualListRow<Item>>();
-    const seenKeys = new Set<string>();
+    const seenKeys = this.#seenKeys;
+    seenKeys.clear();
 
     for (let index = start; index < end; index += 1) {
       const previous = this.#cache.get(index);
@@ -263,11 +264,14 @@ export class VirtualList<Item> {
           height: this.#rowHeight,
         });
       rows.push(row);
-      nextCache.set(index, row);
     }
 
     const totalRows = checkedProduct(this.#count, this.#rowHeight, "total row extent");
-    this.#cache = nextCache;
+    for (const cachedIndex of this.#cache.keys()) {
+      if (cachedIndex < start || cachedIndex >= end) this.#cache.delete(cachedIndex);
+    }
+    for (const row of rows) this.#cache.set(row.index, row);
+    seenKeys.clear();
     return Object.freeze({
       totalCount: this.#count,
       totalRows,

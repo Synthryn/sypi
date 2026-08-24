@@ -149,6 +149,35 @@ describe("SyTUI framework-owned virtual list", () => {
     expect(calls).toEqual({ getItem: 13, getKey: 13 });
   });
 
+  it("keeps rapid scroll materialization bounded for a million-row source", () => {
+    const calls = { getItem: 0, getKey: 0 };
+    const list = new VirtualList<string>({
+      source: {
+        count: 1_000_000,
+        getKey: (index) => {
+          calls.getKey += 1;
+          return `row-${index}`;
+        },
+        getItem: (index) => {
+          calls.getItem += 1;
+          return `item-${index}`;
+        },
+      },
+      viewport: { columns: 80, rows: 20 },
+      overscan: 2,
+    });
+
+    const first = requireValue(list.materialize());
+    expect(first.rows).toHaveLength(22);
+    for (let offset = 1; offset <= 1_024; offset += 1) {
+      const window = requireValue(list.scrollTo(offset));
+      expect(window.rows.length).toBeLessThanOrEqual(24);
+      expect(window.rows[0]?.index).toBe(Math.max(0, offset - 2));
+    }
+
+    expect(calls).toEqual({ getItem: 1_046, getKey: 1_046 });
+  });
+
   it("invalidates rows and clamps the anchor when data or viewport changes", () => {
     const list = new VirtualList<string>({
       source: source(100),
