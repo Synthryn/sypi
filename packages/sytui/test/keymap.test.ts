@@ -19,6 +19,13 @@ function valueOf<Value>(result: SytuiInteractionResult<Value>): Value {
   return result.value;
 }
 
+function compileTimeoutKeymap(timeoutMs: number | undefined) {
+  return compileKeymap(
+    [{ id: "palette.open", title: "open palette", source: "application", keys: "g g" }],
+    timeoutMs === undefined ? {} : { timeoutMs },
+  );
+}
+
 describe("public keymap facade", () => {
   it("shares one parser and display contract for legends and palettes", () => {
     const parsed = valueOf(parseKeySequence("<leader> f"));
@@ -86,6 +93,26 @@ describe("public keymap facade", () => {
         }),
       ]),
     );
+  });
+
+  it("keeps timeout metadata bounded across public inspection views", () => {
+    const cases: readonly Readonly<{
+      readonly requestedTimeout: number | undefined;
+      readonly expectedTimeout: number;
+    }>[] = [
+      { requestedTimeout: undefined, expectedTimeout: 1_000 },
+      { requestedTimeout: 0, expectedTimeout: 0 },
+      { requestedTimeout: 37.9, expectedTimeout: 37 },
+      { requestedTimeout: Number.MAX_SAFE_INTEGER, expectedTimeout: 60_000 },
+      { requestedTimeout: Number.NaN, expectedTimeout: 1_000 },
+    ];
+
+    for (const testCase of cases) {
+      const compiled = valueOf(compileTimeoutKeymap(testCase.requestedTimeout));
+      expect(compiled.timeoutMs).toBe(testCase.expectedTimeout);
+      expect(compiled.inspection.timeoutMs).toBe(testCase.expectedTimeout);
+      expect(compiled.inspect().timeoutMs).toBe(testCase.expectedTimeout);
+    }
   });
 
   it("evaluates context predicates in inspection without poisoning the public result", () => {

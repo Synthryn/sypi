@@ -426,7 +426,17 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
     );
     const dimensions = initialViewport(options, render);
     const publicInteraction = createFacadeInteractionHost(
-      { ...existingInteractionOptions, ...interactionOptions },
+      {
+        ...existingInteractionOptions,
+        ...interactionOptions,
+        ...(configuredKeymap === null
+          ? {}
+          : {
+              compositeKeyRouterOptions: Object.freeze({
+                timeoutMs: configuredKeymap.timeoutMs,
+              }),
+            }),
+      },
       dimensions,
     );
     const interactionSurface = createSytuiInteractionSurface(publicInteraction);

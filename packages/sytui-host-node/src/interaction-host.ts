@@ -4,6 +4,7 @@ import {
   PointerRouter,
   type CommandRegistry,
   type CommandInvocation,
+  type CompositeKeyRouterOptions,
   type EventDispatcher,
   type FocusManager,
   type HitTester,
@@ -156,6 +157,7 @@ export interface InputInteractionHostOptions {
   readonly onResize?: (event: InputResizeEvent) => void;
   readonly onText?: InputInteractionTextHandler;
   readonly onTextAsync?: InputInteractionAsyncTextHandler;
+  readonly compositeKeyRouterOptions?: Pick<CompositeKeyRouterOptions, "now" | "timeoutMs">;
 }
 
 export interface InputInteractionReceipt {
@@ -227,7 +229,7 @@ export class InputInteractionHost {
     this.#keyboard = new KeyboardRouter(
       options.commands,
       options.dispatcher,
-      new CompositeKeyRouter({ allowOverlapping: true }),
+      new CompositeKeyRouter({ allowOverlapping: true, ...options.compositeKeyRouterOptions }),
     );
     this.#onCommand = options.onCommand;
     this.#onCommandAsync = options.onCommandAsync;

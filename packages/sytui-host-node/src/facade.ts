@@ -91,6 +91,9 @@ export function createFacadeInteractionHost(
     ...(options.onResize === undefined ? {} : { onResize: options.onResize }),
     ...(options.onText === undefined ? {} : { onText: options.onText }),
     ...(options.onTextAsync === undefined ? {} : { onTextAsync: options.onTextAsync }),
+    ...(options.compositeKeyRouterOptions === undefined
+      ? {}
+      : { compositeKeyRouterOptions: options.compositeKeyRouterOptions }),
   });
   const seeded = interaction.dispatch({
     type: "resize",
