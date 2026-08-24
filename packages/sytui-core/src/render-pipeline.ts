@@ -93,20 +93,23 @@ export interface SceneRenderCacheStats {
   readonly misses: number;
 }
 
+/** Bounded counters for app-local incremental render-cache layout reuse. */
+export interface SceneRenderReuseStats {
+  readonly layoutHits: number;
+  readonly layoutMisses: number;
+}
+
 export interface SceneRenderCacheOptions {
   /** Maximum number of immutable render results retained by the cache. */
   readonly maxEntries?: number;
 }
 
-/**
- * Reuse complete render results only after the scene has crossed the normal
- * admission boundary.  The cache is deliberately app-local: callers own the
- * lifetime and can clear it when external state changes outside SceneSnapshot.
- */
+/** Bounded app-local cache; callers own its lifetime and invalidation. */
 export interface SceneRenderCache {
   readonly maxEntries: number;
   readonly size: number;
   readonly stats: SceneRenderCacheStats;
+  readonly reuseStats: SceneRenderReuseStats;
   clear(): void;
   render(scene: SceneSnapshot, options: SceneRenderOptions): ContractResult<SceneRenderResult>;
 }
@@ -169,9 +172,10 @@ export function renderScene(
 /**
  * Create a bounded, opt-in render cache for hosts that repeatedly render the
  * same immutable scene state. Admission and the cache key are recomputed for
- * every call, so mutating or replacing a caller-owned scene cannot return a
- * stale frame. Metrics and custom-surface registrations bypass reuse because
- * both are intentionally per-call or app-local mutable inputs.
+ * mutable or structurally changed callers, so mutating or replacing a
+ * caller-owned scene cannot return a stale frame. Metrics and custom-surface
+ * registrations bypass reuse because both are intentionally per-call or
+ * app-local mutable inputs.
  */
 export function createSceneRenderCache(options: SceneRenderCacheOptions = {}): SceneRenderCache {
   const maxEntries = validateRenderCacheEntries(options.maxEntries);
@@ -180,10 +184,14 @@ export function createSceneRenderCache(options: SceneRenderCacheOptions = {}): S
   let evictions = 0;
   let hits = 0;
   let misses = 0;
+  let layoutHits = 0;
+  let layoutMisses = 0;
+  const layouts = new Map<string, LayoutResult>();
 
   const cache: SceneRenderCache = {
     clear: (): void => {
       entries.clear();
+      layouts.clear();
     },
     get maxEntries(): number {
       return maxEntries;
@@ -193,6 +201,9 @@ export function createSceneRenderCache(options: SceneRenderCacheOptions = {}): S
     },
     get stats(): SceneRenderCacheStats {
       return Object.freeze({ bypasses, evictions, hits, misses });
+    },
+    get reuseStats(): SceneRenderReuseStats {
+      return Object.freeze({ layoutHits, layoutMisses });
     },
     render: (scene, renderOptions): ContractResult<SceneRenderResult> => {
       if (renderOptions.metrics !== undefined || renderOptions.customSurfaces !== undefined) {
@@ -222,8 +233,18 @@ export function createSceneRenderCache(options: SceneRenderCacheOptions = {}): S
         }
 
         misses += 1;
-        const rendered = renderAdmittedScene(admitted.value, snapshot, NOOP_RENDER_METRICS, 0);
+        const layoutKey = renderLayoutCacheKey(admittedScene, snapshot);
+        const retainedLayout = layoutKey === null ? undefined : layouts.get(layoutKey);
+        const rendered = renderAdmittedScene(
+          admitted.value,
+          snapshot,
+          NOOP_RENDER_METRICS,
+          0,
+          retainedLayout,
+        );
         if (!rendered.ok) return rendered;
+        if (retainedLayout === undefined) layoutMisses += 1;
+        else layoutHits += 1;
         if (entries.size >= maxEntries) {
           const oldest = entries.keys().next().value;
           if (oldest !== undefined) {
@@ -232,6 +253,14 @@ export function createSceneRenderCache(options: SceneRenderCacheOptions = {}): S
           }
         }
         entries.set(key, rendered.value);
+        if (layoutKey !== null) {
+          if (layouts.size >= maxEntries && !layouts.has(layoutKey)) {
+            const oldest = layouts.keys().next().value;
+            if (oldest !== undefined) layouts.delete(oldest);
+          }
+          layouts.delete(layoutKey);
+          layouts.set(layoutKey, rendered.value.layout);
+        }
         return rendered;
       } catch (cause: unknown) {
         return renderFailure(cause);
@@ -291,6 +320,63 @@ function renderCacheKey(sceneHash: string, options: RenderOptionsSnapshot): stri
   return sha256Text(serializeCanonicalJson(normalized.value));
 }
 
+/** Build a geometry-only key while retaining every placement-affecting input. */
+function renderLayoutCacheKey(scene: SceneSnapshot, options: RenderOptionsSnapshot): string | null {
+  const normalized = normalizeJsonValue({
+    nodes: scene.nodes.map(layoutNodeProjection),
+    profile: options.profile ?? null,
+    roots: scene.roots,
+    sessionGeneration: scene.sessionGeneration,
+    styleEnvironment: {
+      ascii: options.styleEnvironment?.ascii ?? null,
+      colorDepth: options.styleEnvironment?.colorDepth ?? null,
+      colorScheme: options.styleEnvironment?.colorScheme ?? null,
+      mouse: options.styleEnvironment?.mouse ?? null,
+      noColor: options.styleEnvironment?.noColor ?? null,
+      reducedMotion: options.styleEnvironment?.reducedMotion ?? null,
+    },
+    surfaces: scene.surfaces,
+    theme: options.theme ?? null,
+    viewport: options.viewport,
+  });
+  if (!normalized.ok) return null;
+  return sha256Text(serializeCanonicalJson(normalized.value));
+}
+
+function layoutNodeProjection(node: SceneNode): Readonly<Record<string, unknown>> {
+  const props = node.props;
+  const omitFixedContent =
+    (props.kind === "text" || props.kind === "input") &&
+    node.style.layout.width.kind !== "auto" &&
+    node.style.layout.height.kind !== "auto";
+  const geometryProps = omitFixedContent ? fixedContentProps(props) : props;
+  return {
+    anchorId: node.anchorId ?? null,
+    children: node.children,
+    id: node.id,
+    kind: node.kind,
+    portalTarget: node.portalTarget,
+    props: geometryProps,
+    style: node.style.layout,
+  };
+}
+
+function fixedContentProps(props: SceneNode["props"]): Readonly<Record<string, unknown>> {
+  if (props.kind === "text") {
+    return Object.freeze({
+      kind: props.kind,
+      selectable: props.selectable,
+      ...(props.glyph === undefined ? {} : { glyph: props.glyph }),
+    });
+  }
+  if (props.kind !== "input") throw new Error("fixed content projection received non-text props");
+  return Object.freeze({
+    kind: props.kind,
+    multiline: props.multiline,
+    placeholder: props.placeholder,
+  });
+}
+
 function cacheIdentifier(value: string | bigint | null | undefined): string | null {
   if (value === null || value === undefined) return null;
   return `${typeof value}:${value.toString()}`;
@@ -321,6 +407,7 @@ function renderAdmittedScene(
   renderOptions: RenderOptionsSnapshot,
   metrics: RenderMetricsRecorder,
   totalStarted: number,
+  retainedLayout?: LayoutResult,
 ): ContractResult<SceneRenderResult> {
   try {
     const admittedScene = admittedSceneSnapshot(normalized);
@@ -334,21 +421,22 @@ function renderAdmittedScene(
     if (!themeResult.ok) return themeResult;
     const theme = themeResult.value;
     const profile = getUnicodeProfile(renderOptions.profile);
-    const layoutStarted = metrics.start();
-    const nodes = new Map<string, SceneNode>(
-      admittedScene.nodes.map((node) => [node.id, node] as const),
-    );
+    const nodes = new Map(admittedScene.nodes.map((node) => [node.id, node] as const));
     const parents = mapNodeParents(admittedScene);
     const layers = computeNodeLayers(admittedScene, nodes);
-    const layout = solveSceneLayout(
-      admittedScene,
-      nodes,
-      profile.id,
-      renderOptions.viewport,
-      layers,
-      styleEnvironment,
-      theme,
-    );
+    const layoutStarted = metrics.start();
+    const layout =
+      retainedLayout === undefined
+        ? solveSceneLayout(
+            admittedScene,
+            nodes,
+            profile.id,
+            renderOptions.viewport,
+            layers,
+            styleEnvironment,
+            theme,
+          )
+        : contractSuccess(retainedLayout);
     metrics.add("layout", metrics.elapsed(layoutStarted));
     if (!layout.ok) return layout;
     const boundCustomSurfaces = bindCustomSurfaceDimensions(
@@ -356,14 +444,8 @@ function renderAdmittedScene(
       layout.value,
     );
     const sceneLinks = collectSceneLinks(admittedScene.nodes);
-
-    // A visible overflow descendant can escape a zero-sized ancestor.  Do not
-    // retain that ancestor as the hit owner: interaction targets only include
-    // visible placements, so the resulting owner would be impossible to
-    // dispatch to.  Rebuild ownership over visible nodes and bypass clipped
-    // ancestors while preserving the nearest visible actionable owner.
+    // Rebuild ownership over visible nodes so clipped ancestors cannot become dispatch targets.
     const hitOwners = buildVisibleHitOwners(nodes, parents, layout.value);
-
     const compositionStarted = metrics.start();
     const composed = composeRenderFrame(
       layout.value,
@@ -380,9 +462,8 @@ function renderAdmittedScene(
       sceneLinks.ids,
       metrics,
     );
-    const spans = composed.spans;
     metrics.add("unicode", composed.unicodeElapsed);
-    const cursor = resolveCursor(renderOptions, nodes, layout.value, profile.id, spans);
+    const cursor = resolveCursor(renderOptions, nodes, layout.value, profile.id, composed.spans);
     const frame = composeCellFrame({
       columns: renderOptions.viewport.columns,
       cursor,
@@ -390,15 +471,17 @@ function renderAdmittedScene(
       links: sceneLinks.links,
       rows: renderOptions.viewport.rows,
       sceneRevision: renderOptions.sceneRevision ?? admittedScene.revision,
-      spans,
+      spans: composed.spans,
       styles: composed.styles.records,
       themeProfileHash:
         renderOptions.themeProfileHash ?? resolvedThemeProfileHash(theme, styleEnvironment),
       unicodeProfileHash: profile.hash,
     });
     if (!frame.ok) return frame;
-    const compositionElapsed = metrics.elapsed(compositionStarted);
-    metrics.add("composition", Math.max(0, compositionElapsed - composed.unicodeElapsed));
+    metrics.add(
+      "composition",
+      Math.max(0, metrics.elapsed(compositionStarted) - composed.unicodeElapsed),
+    );
     const interactionStarted = metrics.start();
     const interactions = buildSceneRenderInteraction(
       admittedScene,

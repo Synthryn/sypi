@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { SYTUI_CORE_REVISION, type SceneSnapshot } from "@sytui/spec";
+import { SYTUI_CORE_REVISION, type SceneNode, type SceneSnapshot } from "@sytui/spec";
 
 import {
   createSceneRenderCache,
@@ -68,6 +68,44 @@ function textScene(text: string): SceneSnapshot {
   };
 }
 
+function fixedTextScene(text: string, revision: string): SceneSnapshot {
+  const scene = textScene(text);
+  const textNode = scene.nodes[1];
+  if (textNode === undefined || textNode.props.kind !== "text") {
+    throw new Error("fixed text scene node is missing");
+  }
+  const root = scene.nodes[0];
+  if (root === undefined) throw new Error("fixed text scene root is missing");
+  return {
+    ...scene,
+    baseRevision: revision === "1" ? null : String(BigInt(revision) - 1n),
+    nodes: [
+      root,
+      {
+        ...textNode,
+        props: { ...textNode.props, text },
+        style: {
+          ...textNode.style,
+          layout: {
+            ...textNode.style.layout,
+            height: { kind: "cells" as const, value: 1 },
+            width: { kind: "cells" as const, value: 20 },
+          },
+        },
+      },
+    ],
+    revision,
+  };
+}
+
+function requireViewRoot(scene: SceneSnapshot): SceneNode {
+  const root = scene.nodes[0];
+  if (root === undefined || root.props.kind !== "view") {
+    throw new Error("fixed text scene root is missing");
+  }
+  return root;
+}
+
 function requireRender(result: ReturnType<typeof renderScene>): SceneRenderResult {
   if (!result.ok) throw new Error(`unexpected render failure: ${result.error.code}`);
   return result.value;
@@ -99,6 +137,46 @@ describe("scene render cache", () => {
     expect(secondValue).toBe(firstValue);
     expect(cache.size).toBe(1);
     expect(cache.stats).toEqual({ bypasses: 0, evictions: 0, hits: 1, misses: 1 });
+  });
+
+  it("reuses fixed-subtree geometry while rebuilding changed frame content", () => {
+    const cache = createSceneRenderCache();
+    const firstScene = fixedTextScene("before", "1");
+    const nextScene = fixedTextScene("after", "2");
+    const options = { viewport: { columns: 20, rows: 4 } };
+
+    const first = requireRender(cache.render(firstScene, options));
+    const next = requireRender(cache.render(nextScene, options));
+
+    expect(next.layout).toBe(first.layout);
+    expect(next.frame).not.toBe(first.frame);
+    expect(next.frame.spans.map((span) => span.text).join("")).toContain("after");
+    expect(next.frame.spans.map((span) => span.text).join("")).not.toContain("before");
+    expect(cache.reuseStats).toEqual({ layoutHits: 1, layoutMisses: 1 });
+  });
+
+  it("invalidates retained geometry on structural and viewport changes", () => {
+    const cache = createSceneRenderCache();
+    const firstScene = fixedTextScene("stable", "1");
+    const options = { viewport: { columns: 20, rows: 4 } };
+
+    requireRender(cache.render(firstScene, options));
+    const resized = requireRender(cache.render(firstScene, { viewport: { columns: 21, rows: 4 } }));
+    const changed = fixedTextScene("stable", "2");
+    const changedRoot = requireViewRoot(changed);
+    const structural = requireRender(
+      cache.render(
+        {
+          ...changed,
+          nodes: [{ ...changedRoot, children: [] }],
+        },
+        options,
+      ),
+    );
+
+    expect(resized.layout).not.toBe(requireRender(cache.render(firstScene, options)).layout);
+    expect(structural.layout).not.toBe(resized.layout);
+    expect(cache.reuseStats).toEqual({ layoutHits: 0, layoutMisses: 3 });
   });
 
   it("re-admits caller mutations instead of returning a stale frame", () => {

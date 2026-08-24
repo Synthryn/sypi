@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SYTUI_CORE_CONTRACT_ID, SYTUI_CORE_REVISION, type SceneNode } from "@sytui/spec";
+import { createSceneRenderCache } from "@sytui/core";
 
 import {
   CustomSurface,
@@ -93,7 +94,99 @@ function keyedText(key: string, label: string): UIElement {
   return jsx(Text, { text: label }, key);
 }
 
+function requireChild(element: UIElement, index: number): UIElement {
+  const child = element.children[index];
+  if (child === undefined) throw new Error("stable tail is missing");
+  return child;
+}
+
+function firstSceneNodeId(scene: { readonly nodes: readonly SceneNode[] }): bigint {
+  const node = scene.nodes[0];
+  if (node === undefined) throw new Error("rendered scene root is missing");
+  return BigInt(node.id);
+}
+
 describe("SyTUI native JSX runtime", () => {
+  it("reuses projection identity and fixed-subtree layout across revisions", () => {
+    const cache = createSceneRenderCache();
+    const fixedStyle = {
+      layout: {
+        height: { kind: "cells" as const, value: 1 },
+        width: { kind: "cells" as const, value: 20 },
+      },
+    };
+    const stable = View({
+      children: [
+        Text({ style: fixedStyle, text: "stable" }),
+        Text({ style: fixedStyle, text: "tail" }),
+      ],
+    });
+    const first = requireResult(
+      renderElement(stable, {
+        baseRevision: null,
+        renderCache: cache,
+        revision: 1n,
+        sessionGeneration: 4n,
+        viewport: { columns: 20, rows: 4 },
+      }),
+    );
+    const rebased = requireResult(
+      renderElement(stable, {
+        baseRevision: 1n,
+        renderCache: cache,
+        revision: 2n,
+        sessionGeneration: 4n,
+        viewport: { columns: 20, rows: 4 },
+      }),
+    );
+
+    expect(rebased.scene.nodes).toBe(first.scene.nodes);
+    expect(rebased.scene.revision).toBe("2");
+    expect(rebased.result.layout).toBe(first.result.layout);
+    expect(cache.reuseStats).toEqual({ layoutHits: 1, layoutMisses: 1 });
+
+    const tail = requireChild(stable, 1);
+    const changed = View({
+      children: [Text({ style: fixedStyle, text: "changed" }), tail],
+    });
+    const updated = requireResult(
+      renderElement(changed, {
+        baseRevision: 2n,
+        renderCache: cache,
+        revision: 3n,
+        sessionGeneration: 4n,
+        viewport: { columns: 20, rows: 4 },
+      }),
+    );
+    expect(updated.result.layout).toBe(first.result.layout);
+    expect(updated.cellFrame.spans.map((span) => span.text).join("")).toContain("changed");
+    expect(cache.reuseStats).toEqual({ layoutHits: 2, layoutMisses: 1 });
+  });
+
+  it("invalidates the projection cache when stateful style inputs change", () => {
+    const element = View({ children: Text({ text: "focus me" }) });
+    const first = requireResult(
+      renderElement(element, {
+        baseRevision: null,
+        revision: 1n,
+        sessionGeneration: 9n,
+        viewport: { columns: 20, rows: 4 },
+      }),
+    );
+    const focused = requireResult(
+      renderElement(element, {
+        baseRevision: 1n,
+        focusedNodeId: firstSceneNodeId(first.scene),
+        revision: 2n,
+        sessionGeneration: 9n,
+        viewport: { columns: 20, rows: 4 },
+      }),
+    );
+
+    expect(focused.scene.nodes).not.toBe(first.scene.nodes);
+    expect(focused.scene.revision).toBe("2");
+  });
+
   it("resolves viewport elements from the renderer-owned dimensions", () => {
     const element = createViewportElement(({ viewport }) =>
       Text({ text: `${String(viewport.columns)}x${String(viewport.rows)}` }),
