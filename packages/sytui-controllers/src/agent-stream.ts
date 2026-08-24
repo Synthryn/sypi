@@ -73,7 +73,9 @@ export class AgentStreamController extends ControllerBase<AgentStreamSnapshot> {
         trimmed: retained.trimmed,
       }),
     );
-    this.#entryBytes = new Map(retained.entries.map((entry) => [entry.id, byteLength(entry)]));
+    this.#entryBytes = new Map<string, number>(
+      retained.entries.map((entry) => [entry.id, byteLength(entry)]),
+    );
   }
 
   append(entry: AgentStreamEntry): ControllerResult<AgentStreamSnapshot> {
@@ -197,7 +199,9 @@ export class AgentStreamController extends ControllerBase<AgentStreamSnapshot> {
     });
     const committed = this.commit(next);
     if (!committed.ok) return failure({ ...committed.error, operation });
-    this.#entryBytes = new Map(entries.map((entry) => [entry.id, byteLength(entry)]));
+    this.#entryBytes = new Map<string, number>(
+      entries.map((entry) => [entry.id, byteLength(entry)]),
+    );
     return committed;
   }
 }

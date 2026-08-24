@@ -221,7 +221,7 @@ function approvalQueueInput(
 }
 
 function isApprovalQueueSnapshot(snapshot: ControllerSnapshot): snapshot is ApprovalQueueSnapshot {
-  return snapshot.kind === "approval-queue";
+  return "kind" in snapshot && (snapshot as { readonly kind?: unknown }).kind === "approval-queue";
 }
 
 function toastQueueInput(
