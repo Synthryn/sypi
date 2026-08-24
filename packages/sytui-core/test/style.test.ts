@@ -266,6 +266,24 @@ describe("SyTUI StyleIR and utility compiler", () => {
     });
   });
 
+  it("lowers nested token aliases from a custom utility macro", () => {
+    const theme: StyleTheme = {
+      ...DARK_THEME,
+      id: "nested-token-alias-test",
+      tokens: { ...DARK_THEME.tokens, brand: "truecolor:ff0000" },
+      tokenAliases: { primary: "brand" },
+      utilityAliases: { card: "bg-primary border-primary" },
+    };
+    const compilation = requireCompilation(
+      compileStyle({ theme, utilities: "card", environment: { colorDepth: "ansi16" } }),
+    );
+
+    expect(compilation.ir.paint).toMatchObject({
+      background: "bright-red",
+      border: "bright-red",
+    });
+  });
+
   it("rejects empty or oversized utility aliases before class expansion", () => {
     const empty = compileStyle({
       theme: { ...DARK_THEME, id: "empty-utility-alias-test", utilityAliases: { card: " \n\t" } },
@@ -366,6 +384,30 @@ describe("SyTUI StyleIR and utility compiler", () => {
       error: { code: "SYTUI_REQUIRED_FEATURE_UNAVAILABLE" },
     });
     expect(malformedAlias).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" },
+    });
+  });
+
+  it("rejects ambiguous colon-bearing theme names at admission", () => {
+    const tokenName = compileStyle({
+      theme: { ...DEFAULT_THEME, id: "colon-token-name", tokens: { "brand:light": "cyan" } },
+      utilities: "bg-surface",
+    });
+    const aliasName = compileStyle({
+      theme: {
+        ...DEFAULT_THEME,
+        id: "colon-alias-name",
+        tokenAliases: { "primary:light": "accent" },
+      },
+      utilities: "bg-surface",
+    });
+
+    expect(tokenName).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" },
+    });
+    expect(aliasName).toMatchObject({
       ok: false,
       error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" },
     });
@@ -502,6 +544,32 @@ describe("SyTUI StyleIR and utility compiler", () => {
     });
 
     expect(requireCompilation(result).ir.paint.background).toBe("surface");
+  });
+
+  it("skips an unmatched state recipe before its capability fallback", () => {
+    const result = compileStyle({
+      theme: {
+        ...DARK_THEME,
+        id: "state-before-capability-recipe",
+        recipes: {
+          card: {
+            variants: [
+              {
+                name: "unfocused-truecolor",
+                when: { state: { focus: false }, capabilities: { colorDepth: "truecolor" } },
+                style: { paint: { background: "accent" } },
+              },
+            ],
+          },
+        },
+      },
+      recipe: "card",
+      state: { focus: false },
+      capabilities: { colorDepth: "ansi16" },
+    });
+
+    expect(result).toMatchObject({ ok: true });
+    expect(requireCompilation(result).appliedVariants).toEqual([]);
   });
 
   it("evaluates state predicates before unavailable capability fallbacks", () => {

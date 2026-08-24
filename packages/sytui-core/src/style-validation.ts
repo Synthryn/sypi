@@ -147,20 +147,21 @@ export function validateEnvironment(environment: StyleEnvironment): void {
 
 export function validateTheme(theme: StyleTheme): void {
   validateIdentifier(theme.id, "theme ID");
+  validateThemeMode(theme.mode);
   validateColorDepth(theme.colorDepth);
   if (Object.keys(theme.tokens).length > MAX_TOKEN_COUNT) {
     limit("theme token count", Object.keys(theme.tokens).length);
   }
   for (const [name, value] of Object.entries(theme.tokens)) {
-    validateIdentifier(name, "theme token name");
+    validateThemeTokenName(name, "theme token name");
     validateColorReference(value, "theme color value");
   }
   if (Object.keys(theme.tokenAliases ?? {}).length > MAX_TOKEN_COUNT) {
     limit("theme token alias count", Object.keys(theme.tokenAliases ?? {}).length);
   }
   for (const [name, value] of Object.entries(theme.tokenAliases ?? {})) {
-    validateIdentifier(name, "theme token alias");
-    validateIdentifier(value, "theme token alias target");
+    validateThemeTokenName(name, "theme token alias");
+    validateThemeTokenReference(value, "theme token alias target");
   }
   if (Object.keys(theme.utilityAliases ?? {}).length > MAX_UTILITY_COUNT) {
     limit("utility alias count", Object.keys(theme.utilityAliases ?? {}).length);
@@ -191,6 +192,12 @@ export function validateTheme(theme: StyleTheme): void {
     for (const [name, glyph] of Object.entries(branch?.glyphs ?? {})) {
       validateGlyph(glyph, name);
     }
+  }
+}
+
+function validateThemeMode(mode: string): void {
+  if (mode !== "adaptive" && mode !== "dark" && mode !== "light") {
+    invalid("an adaptive, dark, or light theme mode", mode);
   }
 }
 
@@ -284,6 +291,20 @@ export function validateUtilityToken(token: string): void {
   ) {
     invalid("a bounded utility token", token);
   }
+}
+
+/** Theme names are utility bodies, so `:` must remain reserved for variants. */
+export function validateThemeTokenName(value: string, label: string): void {
+  validateIdentifier(value, label);
+  if (value.includes(":")) {
+    invalid(`${label} without a utility variant separator`, value);
+  }
+}
+
+/** Alias targets may be semantic names or the same terminal literals as tokens. */
+export function validateThemeTokenReference(value: string, label: string): void {
+  if (isSupportedTerminalColor(value)) return;
+  validateThemeTokenName(value, label);
 }
 
 function validateUtilityAliasName(name: string): void {

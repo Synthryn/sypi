@@ -19,6 +19,7 @@ import {
   validateEnvironment,
   validateGlyph,
   validateIdentifier,
+  validateThemeTokenName,
   validateTheme,
 } from "./style-validation.ts";
 
@@ -505,7 +506,7 @@ export function resolveTheme(
 function validateThemeBranchTokens(theme: StyleTheme): void {
   for (const [mode, branch] of Object.entries(theme.branches ?? {})) {
     for (const [name, value] of Object.entries(branch?.tokens ?? {})) {
-      validateIdentifier(name, `${mode} theme token name`);
+      validateThemeTokenName(name, `${mode} theme token name`);
       validateColorReference(value, `${mode} theme color value`);
     }
   }

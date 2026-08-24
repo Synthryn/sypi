@@ -95,14 +95,24 @@ export type StyleUtilityVariantPrefix =
   | "reduced-motion"
   | `@${string}`;
 
-/** A bounded type-level approximation of a theme utility alias. */
-type StyleUtilityAlias<AliasName extends string> =
-  | StyleUtilityName<AliasName>
-  | `${StyleUtilityVariantPrefix}:${StyleUtilityName<AliasName>}`
-  | `${StyleUtilityVariantPrefix}:${StyleUtilityVariantPrefix}:${StyleUtilityName<AliasName>}`;
-
 /** Utility separators are structural; a colon cannot be part of a name. */
 type StyleUtilityName<Name extends string> = Name extends `${string}:${string}` ? never : Name;
+
+/** A bounded type-level approximation of one utility body. */
+type StyleUtilityBody<TokenName extends string, AliasName extends string> =
+  | StyleUtilityLeaf<TokenName>
+  | StyleUtilityName<AliasName>;
+
+/**
+ * Prefixes are intentionally capped at two authoring segments. Runtime
+ * expansion remains bounded and accepts longer chains for dynamic callers;
+ * static callers keep a useful vocabulary without multiplying every theme
+ * token by an unbounded template-literal union.
+ */
+type StyleUtilityWithVariants<Body extends string> =
+  | Body
+  | `${StyleUtilityVariantPrefix}:${Body}`
+  | `${StyleUtilityVariantPrefix}:${StyleUtilityVariantPrefix}:${Body}`;
 
 /**
  * A bounded type-level approximation of composable utility prefixes.
@@ -117,11 +127,7 @@ type StyleUtilityName<Name extends string> = Name extends `${string}:${string}` 
 export type StyleUtility<
   TokenName extends string = string,
   UtilityAliasName extends string = never,
-> =
-  | StyleUtilityLeaf<TokenName>
-  | StyleUtilityAlias<UtilityAliasName>
-  | `${StyleUtilityVariantPrefix}:${StyleUtilityLeaf<TokenName>}`
-  | `${StyleUtilityVariantPrefix}:${StyleUtilityVariantPrefix}:${StyleUtilityLeaf<TokenName>}`;
+> = StyleUtilityWithVariants<StyleUtilityBody<TokenName, UtilityAliasName>>;
 
 export interface StyleLayoutPatch {
   readonly direction?: "column" | "row";

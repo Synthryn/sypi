@@ -25,6 +25,7 @@ import {
   validateAuthorStyle,
   validateBound,
   validateIdentifier,
+  validateThemeTokenReference,
   validateUtilityToken,
 } from "./style-validation.ts";
 
@@ -189,7 +190,16 @@ export function expandUtilities(
       if (expanded.length > MAX_UTILITY_COUNT) limit("utility count", expanded.length);
     }
   }
+  // Expansion is a canonical admission boundary. Validate every leaf before
+  // any state or capability predicate can skip its application.
+  for (const token of expanded) validateExpandedUtility(token, theme);
   return Object.freeze(expanded);
+}
+
+function validateExpandedUtility(token: string, theme: ResolvedTheme): void {
+  const parsed = splitUtility(token);
+  validateUtilityVariantPrefixes(parsed.prefixes);
+  validateUtility(parsed.utility, theme);
 }
 
 function expandUtility(
@@ -361,6 +371,8 @@ function validateThemeColorToken(theme: ResolvedTheme, token: string): void {
     if (Object.hasOwn(theme.tokenAliases, current)) {
       const alias = theme.tokenAliases[current];
       if (alias === undefined) invalid("a declared theme color token", current);
+      validateThemeTokenReference(alias, "theme token alias target");
+      if (isSupportedTerminalColor(alias)) return;
       current = alias;
       continue;
     }
@@ -482,14 +494,17 @@ function matchesUtilityPredicates(
   capabilities: StyleCapabilities,
   conditions: ReadonlySet<string>,
 ): boolean {
+  // Resolve state first, regardless of prefix order. A false state branch is
+  // an intentional fallback and must never reach unavailable capability
+  // checks that happen to appear before it in a composed class.
   for (const prefix of prefixes) {
     const stateKey = stateVariantKey(prefix);
     if (stateKey !== undefined) {
-      // A false state predicate disables this whole utility, including any
-      // capability requirement that follows it in the composed prefix.
       if (!state[stateKey]) return false;
-      continue;
     }
+  }
+  for (const prefix of prefixes) {
+    if (stateVariantKey(prefix) !== undefined) continue;
     if (prefix === "reduced-motion" && !capabilities.reducedMotion) return false;
     if (prefix.startsWith("@") && !conditions.has(prefix.slice(1))) return false;
   }
