@@ -13,6 +13,7 @@ import {
   DEFAULT_TERMINAL_DIMENSIONS,
   parseTerminalDimensions,
   readStreamDimensions,
+  normalizeTerminalResourceProfile,
   type InputInteractionHostOptions,
   type NodeHostReadReceipt,
   type InputInteractionArtifactSnapshot,
@@ -426,7 +427,9 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
       ...(surfaceId === undefined ? {} : { surfaceId }),
       interaction: publicInteraction,
       renderRoot,
-      resourceProfile: resourceProfile ?? DEFAULT_RESOURCE_PROFILE,
+      resourceProfile: normalizeTerminalResourceProfile(
+        resourceProfile ?? DEFAULT_RESOURCE_PROFILE,
+      ),
       source,
       ...(requestedStyleEnvironment === undefined
         ? {}
