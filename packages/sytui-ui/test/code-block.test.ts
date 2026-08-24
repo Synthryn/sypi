@@ -155,9 +155,11 @@ describe("SyTUI CodeBlock surface", () => {
   });
 
   it("truncates instead of throwing when a provider exhausts its token budget", () => {
-    const surface = CodeBlock({ code: "const value = 1", highlighter: overflowHighlighter });
+    const source = "const value = 1";
+    const surface = CodeBlock({ code: source, highlighter: overflowHighlighter });
 
     expect(textOf(surface)).toContain(CODE_TRUNCATION_MARKER);
+    expect(textOf(surface)).toContain(source);
   });
 
   it("splits oversized provider tokens without splitting source text", () => {

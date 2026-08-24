@@ -219,6 +219,7 @@ function materializeCodeLines(
       lineChildren.push(codeLine(tokens, lineIndex, noColor));
     } catch (cause: unknown) {
       if (!isCodeHighlighterLimitError(cause)) throw cause;
+      lineChildren.push(codeLine([{ kind: "plain", text: line }], lineIndex, noColor));
       return { children: Object.freeze(lineChildren), truncated: true };
     }
   }

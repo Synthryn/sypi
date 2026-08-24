@@ -641,11 +641,14 @@ function intralinePair(
   after: string,
   budget: IntralineBudget,
 ): IntralinePairResult | null {
+  if (before.length + after.length > budget.operationsRemaining) budget.operationsRemaining = 0;
+  if (budget.operationsRemaining === 0) return null;
   // Reserve the scan as well as the matrix. Without this reservation, many
   // long one-sided rows could each be segmented even though no matrix was
   // admitted, making the component budget meaningless in practice.
   const estimatedWork = intralineWorkEstimate(before.length, after.length);
-  if (estimatedWork > budget.workRemaining) return null;
+  if (estimatedWork > budget.workRemaining) budget.workRemaining = 0;
+  if (budget.workRemaining === 0) return null;
   budget.workRemaining -= estimatedWork;
   const oldClusters = graphemeParts(before);
   const newClusters = graphemeParts(after);
@@ -659,13 +662,9 @@ function intralinePair(
   }
   const work = (oldClusters.length + 1) * (newClusters.length + 1);
   const operationEstimate = oldClusters.length + newClusters.length;
-  if (
-    work > estimatedWork ||
-    work > MAX_DIFF_INTRA_LINE_MATRIX_CELLS ||
-    operationEstimate > budget.operationsRemaining
-  ) {
-    return null;
-  }
+  if (work > estimatedWork || work > MAX_DIFF_INTRA_LINE_MATRIX_CELLS) return null;
+  if (operationEstimate > budget.operationsRemaining) budget.operationsRemaining = 0;
+  if (budget.operationsRemaining === 0) return null;
   const operations = alignGraphemes(oldClusters, newClusters, budget);
   if (operations === null) return null;
   return {
