@@ -29,13 +29,12 @@ import {
   digestText,
   npmCommand,
   packDirectory,
+  publishReleaseCandidate,
   readJson,
   removeTemporaryDirectory,
   repositoryRoot,
   runCommand,
   sameJson,
-  writeArtifact,
-  writeReleaseCandidateReceipt,
 } from "./release-candidate-pack-support.mjs";
 import {
   installConsumer,
@@ -214,8 +213,7 @@ export function runReleaseCandidate({ outputDirectory } = {}) {
     });
     validateReleaseCandidateReceipt(releaseReceipt, artifact);
     if (outputDirectory !== undefined) {
-      writeArtifact(outputDirectory, artifact, tarballs);
-      writeReleaseCandidateReceipt(outputDirectory, releaseReceipt);
+      publishReleaseCandidate(outputDirectory, artifact, releaseReceipt, tarballs);
     }
     return Object.freeze({
       artifactDigest: digestText(canonicalJson(artifact)),

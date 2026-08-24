@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
@@ -8,6 +17,7 @@ import {
   buildArtifactManifest,
   canonicalJson,
   digestText,
+  publishReleaseCandidate,
 } from "./release-candidate-pack-support.mjs";
 import {
   resolveTarballDestination,
@@ -69,6 +79,23 @@ function candidate() {
     ],
     specManifest: SPEC_MANIFEST,
   });
+}
+
+function publicationFixture(root) {
+  const tarballPath = join(root, "sytui-0.0.0.tgz");
+  writeFileSync(tarballPath, Buffer.from("packed release candidate fixture\n"));
+  const tarball = {
+    digest: digestText(readFileSync(tarballPath, "utf8")),
+    filename: "sytui-0.0.0.tgz",
+    path: tarballPath,
+  };
+  const artifact = candidate();
+  artifact.packages[0].tarball = { filename: tarball.filename, sha256: tarball.digest };
+  return {
+    artifact,
+    receipt: { receiptHash: "r".repeat(64), status: "passed" },
+    tarballs: new Map([[PACKAGE_NAME, tarball]]),
+  };
 }
 
 test("validates a lockstep private package set and exact spec identity", () => {
@@ -152,6 +179,96 @@ test("keeps release candidate command offline and hook-free", () => {
   assert.match(source, /--ignore-scripts/u);
   assert.match(source, /--registry=/u);
   assert.doesNotMatch(source, /--legacy-peer-deps|--omit=peer/u);
+});
+
+test("publishes a complete release candidate and removes its temporary sibling", () => {
+  const root = mkdtempSync(join(tmpdir(), "sytui-release-publication-"));
+  const output = join(root, "candidate");
+  try {
+    const fixture = publicationFixture(root);
+    publishReleaseCandidate(output, fixture.artifact, fixture.receipt, fixture.tarballs);
+    assert.deepEqual(readdirSync(output).toSorted(), [
+      "release-candidate-receipt.json",
+      "release-candidate.json",
+      "tarballs",
+    ]);
+    assert.equal(
+      readFileSync(join(output, "tarballs", "sytui-0.0.0.tgz"), "utf8"),
+      "packed release candidate fixture\n",
+    );
+    assert.deepEqual(readdirSync(root).toSorted(), ["candidate", "sytui-0.0.0.tgz"]);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("restores the accepted output when publication installation fails", () => {
+  const root = mkdtempSync(join(tmpdir(), "sytui-release-publication-"));
+  const output = join(root, "candidate");
+  mkdirSync(output);
+  writeFileSync(join(output, "accepted.txt"), "accepted release candidate\n");
+  try {
+    const fixture = publicationFixture(root);
+    const realRename = renameSync;
+    let renameCalls = 0;
+    assert.throws(
+      () =>
+        publishReleaseCandidate(output, fixture.artifact, fixture.receipt, fixture.tarballs, {
+          rename(source, target) {
+            renameCalls += 1;
+            if (renameCalls === 2) throw new Error("injected publication failure");
+            realRename(source, target);
+          },
+        }),
+      /injected publication failure/u,
+    );
+    assert.equal(
+      readFileSync(join(output, "accepted.txt"), "utf8"),
+      "accepted release candidate\n",
+    );
+    assert.deepEqual(readdirSync(root).toSorted(), ["candidate", "sytui-0.0.0.tgz"]);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("retains the rollback directory when publication recovery fails", () => {
+  const root = mkdtempSync(join(tmpdir(), "sytui-release-publication-"));
+  const output = join(root, "candidate");
+  mkdirSync(output);
+  writeFileSync(join(output, "accepted.txt"), "accepted release candidate\n");
+  try {
+    const fixture = publicationFixture(root);
+    const realRename = renameSync;
+    let renameCalls = 0;
+    let failure;
+    try {
+      publishReleaseCandidate(output, fixture.artifact, fixture.receipt, fixture.tarballs, {
+        rename(source, target) {
+          renameCalls += 1;
+          if (renameCalls === 2 || renameCalls === 3) {
+            throw new Error("injected publication or recovery failure");
+          }
+          realRename(source, target);
+        },
+      });
+    } catch (error) {
+      failure = error;
+    }
+    assert.ok(failure instanceof Error);
+    assert.match(failure.message, /previous output retained at .+release-candidate-backup-/u);
+    const backupName = readdirSync(root).find((name) => name.includes("release-candidate-backup-"));
+    assert.ok(backupName !== undefined);
+    const backupPath = join(root, backupName);
+    assert.equal(existsSync(backupPath), true);
+    assert.equal(existsSync(output), false);
+    assert.equal(
+      readFileSync(join(backupPath, "accepted.txt"), "utf8"),
+      "accepted release candidate\n",
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
 });
 
 test("binds comprehensive consumer evidence to the exact packed artifact", () => {
