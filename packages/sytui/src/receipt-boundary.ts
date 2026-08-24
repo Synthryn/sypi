@@ -10,7 +10,7 @@ import type {
   SytuiInteractionDispatchResult,
 } from "./index.ts";
 import { adaptPublicFailure } from "./error-boundary.ts";
-import { SytuiAppError } from "./errors.ts";
+import { sanitizeSytuiReceiptText, SytuiAppError } from "./errors.ts";
 import { pointerAxis } from "./pointer-metadata.ts";
 import { adaptInputMouseEvent } from "./receipt-pointer-boundary.ts";
 
@@ -244,15 +244,15 @@ function adaptInteractionReceipt(value: unknown): SytuiInteractionReceipt {
 
 function adaptCommandInvocation(value: unknown): PublicCommandInvocation {
   const command = readRecord(value, "command invocation");
-  const key = optionalString(command, "key", "command key");
+  const key = optionalReceiptString(command, "key", "command key");
   const modifiers = optionalField(command, "modifiers");
   const sequence = optionalField(command, "sequence");
   const gesture = optionalField(command, "gesture");
   const button = optionalField(command, "button");
   const pointer = optionalField(command, "pointer");
   return Object.freeze({
-    commandId: requiredString(requiredField(command, "commandId"), "command id"),
-    actionId: nullableString(requiredField(command, "actionId"), "action id"),
+    commandId: requiredReceiptString(requiredField(command, "commandId"), "command id"),
+    actionId: nullableReceiptString(requiredField(command, "actionId"), "action id"),
     inputRoute: requiredEnum(
       requiredField(command, "inputRoute"),
       ["keyboard", "pointer", "programmatic"] as const,
@@ -332,13 +332,18 @@ function adaptCommandArguments(value: unknown): Readonly<Record<string, PublicCo
   for (const key of keys) {
     if (key.length > MAX_PUBLIC_STRING_LENGTH)
       throw new TypeError("command argument key is too long");
-    entries.push([key, requiredCommandArgument(requiredField(argumentsRecord, key))]);
+    const safeKey = sanitizeSytuiReceiptText(key, MAX_PUBLIC_STRING_LENGTH);
+    if (entries.some(([entryKey]) => entryKey === safeKey))
+      throw new TypeError("duplicate command argument key");
+    entries.push([safeKey, requiredCommandArgument(requiredField(argumentsRecord, key))]);
   }
   return Object.freeze(Object.fromEntries(entries));
 }
 
 function requiredCommandArgument(value: unknown): PublicCommandArgument {
-  if (typeof value === "string") return requiredString(value, "command argument");
+  if (typeof value === "string") {
+    return sanitizeSytuiReceiptText(value, MAX_PUBLIC_STRING_LENGTH);
+  }
   if (typeof value === "boolean") return value;
   if (value === null) return null;
   if (typeof value === "number" && Number.isFinite(value)) return value;
@@ -349,7 +354,7 @@ function adaptKeyStroke(value: unknown): PublicKeyStroke {
   const stroke = readRecord(value, "key stroke");
   const modifiers = optionalField(stroke, "modifiers");
   return Object.freeze({
-    key: requiredString(requiredField(stroke, "key"), "stroke key"),
+    key: requiredReceiptString(requiredField(stroke, "key"), "stroke key"),
     ...(modifiers === undefined
       ? {}
       : { modifiers: adaptCommandModifiers(modifiers, "stroke modifiers") }),
@@ -417,7 +422,7 @@ function adaptEventDispatchResult(value: unknown): PublicEventDispatchResult {
 
 function adaptInputEvent(value: unknown): PublicInputEvent {
   const event = readRecord(value, "input event");
-  const routeGeneration = requiredString(
+  const routeGeneration = requiredReceiptString(
     requiredField(event, "routeGeneration"),
     "input route generation",
   );
@@ -750,17 +755,25 @@ function requiredString(value: unknown, label: string): string {
   return value;
 }
 
+function requiredReceiptString(value: unknown, label: string): string {
+  return sanitizeSytuiReceiptText(requiredString(value, label), MAX_PUBLIC_STRING_LENGTH);
+}
+
 function nullableString(value: unknown, label: string): string | null {
   return value === null ? null : requiredString(value, label);
 }
 
-function optionalString(
+function nullableReceiptString(value: unknown, label: string): string | null {
+  return value === null ? null : requiredReceiptString(value, label);
+}
+
+function optionalReceiptString(
   record: Record<string, unknown>,
   key: string,
   label: string,
 ): string | undefined {
   const value = optionalField(record, key);
-  return value === undefined ? undefined : requiredString(value, label);
+  return value === undefined ? undefined : requiredReceiptString(value, label);
 }
 
 function requiredBoolean(value: unknown, label: string): boolean {

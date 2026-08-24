@@ -154,6 +154,51 @@ describe("public receipt boundary diagnostics", () => {
     expect(step.events[0]?.command?.pointer).toEqual(pointer);
   });
 
+  it("redacts credential-shaped command arguments and projects forged markers", () => {
+    const event = { type: "eof" as const, routeGeneration: "0" };
+    const receipt = {
+      command: {
+        commandId: "submit",
+        actionId: "password=private-action",
+        inputRoute: "programmatic" as const,
+        targetId: null,
+        arguments: {
+          password: "Authorization: Bearer nested-private-secret",
+          "credential private_\u202Ekey": "ｐａｓｓｗｏｒｄ＝hunter2",
+          ordinary: "safe value",
+        },
+        key: "token=private-key",
+        sequence: [{ key: "secret=private-key" }],
+      },
+      event,
+      handled: true,
+      keyboard: null,
+      pointer: null,
+      route: "ignored" as const,
+      targetId: null,
+      terminalFocused: false,
+      viewport: null,
+      redacted: false,
+      nested: { secret: "private receipt field" },
+    };
+
+    const result = adaptInteractionDispatchResult({ ok: true, value: receipt });
+    const value = requireDispatchValue(result);
+    expect(value).not.toHaveProperty("redacted");
+    expect(value).not.toHaveProperty("nested");
+    expect(value.command?.actionId).toBe("<redacted>");
+    expect(value.command?.key).toBe("<redacted>");
+    expect(value.command?.arguments).toEqual({
+      password: "<redacted>",
+      "<redacted>": "<redacted>",
+      ordinary: "safe value",
+    });
+    expect(value.command?.sequence?.[0]?.key).toBe("<redacted>");
+    expect(JSON.stringify(value)).not.toContain("private-secret");
+    expect(JSON.stringify(value)).not.toContain("hunter2");
+    expect(JSON.stringify(value)).not.toMatch(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u);
+  });
+
   it("rejects unsafe pointer metadata and modifier lists", () => {
     const event = { type: "eof" as const, routeGeneration: "0" };
     const receipt = (pointer: unknown) => ({

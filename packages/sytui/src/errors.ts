@@ -2,6 +2,7 @@ const MAX_ERROR_TEXT_LENGTH = 256;
 const MAX_ERROR_CODE_LENGTH = 80;
 const DEFAULT_ERROR_REMEDY = "review the application error and try again";
 const UNKNOWN_ERROR_CODE = "SYTUI_UNKNOWN_ERROR";
+const REDACTED_TEXT = "<redacted>";
 const OWNED_PUBLIC_ERRORS = new WeakSet<object>();
 
 /** The serializable error shape exposed by the SyTUI facade. */
@@ -189,8 +190,19 @@ function sanitizeDiagnostic(value: unknown, fallback: string): string {
   if (value.length > MAX_ERROR_TEXT_LENGTH) return `<text:length=${value.length}>`;
   const sanitized = replaceTerminalControls(value).replace(/\s+/gu, " ").trim();
   if (sanitized.length === 0) return fallback;
-  if (SECRET_PATTERNS.some((pattern) => pattern.test(sanitized))) return "<redacted>";
+  if (containsSecret(sanitized, value)) return REDACTED_TEXT;
   return sanitized;
+}
+
+/**
+ * Sanitize opaque strings nested in a public receipt. Ordinary whitespace is
+ * preserved, but terminal controls, bidi state, and credential-shaped values
+ * must not cross the public boundary.
+ */
+export function sanitizeSytuiReceiptText(value: string, maximumLength: number): string {
+  if (value.length > maximumLength) return `<text:length=${value.length}>`;
+  const sanitized = replaceTerminalControls(value);
+  return containsSecret(sanitized, value) ? REDACTED_TEXT : sanitized;
 }
 
 function sanitizeCause(value: unknown, fallback: string): string {
@@ -230,6 +242,18 @@ function replaceTerminalControls(value: string): string {
   }
   return output;
 }
+
+function containsSecret(sanitized: string, original: string): boolean {
+  if (SECRET_PATTERNS.some((pattern) => pattern.test(sanitized))) return true;
+  const normalized = normalizeSecretCandidate(original);
+  return normalized !== original && SECRET_PATTERNS.some((pattern) => pattern.test(normalized));
+}
+
+function normalizeSecretCandidate(value: string): string {
+  return value.normalize("NFKC").replace(BIDI_CONTROLS, "");
+}
+
+const BIDI_CONTROLS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
 
 function isBidiControl(code: number): boolean {
   return (
@@ -272,6 +296,11 @@ const SECRET_PATTERNS: readonly RegExp[] = [
   /\b(?:AKIA|ASIA)[0-9A-Z]{16,}\b/u,
   /\bAIza[0-9A-Za-z_-]{20,}\b/u,
   /\b(?:Bearer|Basic|JWT)\s+[^\s,;}"]+/iu,
+  // Human-oriented diagnostics sometimes print a password without a JSON or
+  // shell separator. Keep this form limited to password labels so ordinary
+  // prose mentioning tokens remains readable.
+  /\b(?:password|passwd|passphrase)\s+[^\s,;}"]+/iu,
+  /\b(?:token|secret|credential)\s+(?=[^\s,;}"]*[\d_=-])[^\s,;}"]+/iu,
   /\b(?:authorization|proxy-authorization)\b["']?\s*[:=]\s*[^\s,;}"]+/iu,
   // Presigned and OAuth callback URLs carry credentials in query or fragment
   // values even when their authority has no user-info component.

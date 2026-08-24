@@ -342,7 +342,7 @@ function adaptSerializedPublicError(value: unknown): SytuiAppError | null {
 
 function readInternalTerminalError(value: unknown): InternalTerminalError | null {
   if (!isTrustedTerminalAppError(value) || !isRecord(value)) return null;
-  const code = readString(value, "code");
+  const code = readOwnString(value, "code");
   if (code === null) return null;
   const summary = TERMINAL_ERROR_SUMMARIES[code];
   if (summary === undefined) return null;
@@ -361,20 +361,12 @@ function unknownPublicFailure(): SytuiAppError {
   });
 }
 
-function isError(value: unknown): value is Error {
-  try {
-    return value instanceof Error;
-  } catch {
-    return false;
-  }
-}
-
 function isTrustedTerminalAppError(value: unknown): value is TerminalAppError {
   try {
     // Prototype and own-field checks are forgeable. The host owns this
     // module-private WeakSet and records errors at construction time, so a
     // caller cannot promote a structural lookalike into a trusted summary.
-    return isError(value) && isOwnedTerminalAppError(value);
+    return isOwnedTerminalAppError(value);
   } catch {
     return false;
   }
@@ -416,10 +408,11 @@ function readAggregateMembers(
   }
 }
 
-function readString(value: Record<string, unknown>, key: string): string | null {
+function readOwnString(value: Record<string, unknown>, key: string): string | null {
   try {
-    const field = value[key];
-    return typeof field === "string" ? field : null;
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (descriptor === undefined || !("value" in descriptor)) return null;
+    return typeof descriptor.value === "string" ? descriptor.value : null;
   } catch {
     return null;
   }

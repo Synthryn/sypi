@@ -253,6 +253,23 @@ describe("sytui public errors", () => {
     expect(error.message).not.toMatch(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u);
   });
 
+  it("redacts normalized and bidi-obscured credential labels", () => {
+    const diagnostics = [
+      "ｐａｓｓｗｏｒｄ＝hunter2",
+      "pa\u202Essword=hunter2",
+      "token\u2066=sk-live-private",
+      "credential private_\u202Ekey",
+    ] as const;
+
+    for (const diagnostic of diagnostics) {
+      const error = new SytuiAppError("SYTUI_APP_FAILURE", diagnostic);
+      expect(error.message).toBe("<redacted>");
+      expect(error.remedy).toBe("review the application error and try again");
+      expect(JSON.stringify(error)).not.toContain("hunter2");
+      expect(JSON.stringify(error)).not.toMatch(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u);
+    }
+  });
+
   it("guards only the marked public shape", () => {
     const serialized: SytuiError = {
       code: "SYTUI_INPUT_FAILURE",
