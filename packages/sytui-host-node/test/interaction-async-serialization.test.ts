@@ -1,0 +1,191 @@
+import { describe, expect, it } from "vitest";
+
+import { CommandRegistry, EventDispatcher, FocusManager, HitTester } from "@sytui/core";
+import {
+  InputInteractionHost,
+  type InputInteractionAsyncTextHandler,
+  type InputMouseEvent,
+  type InputParserEvent,
+  type InputTextEvent,
+} from "../src/index.ts";
+
+interface Deferred<Value> {
+  readonly promise: Promise<Value>;
+  readonly resolve: (value: Value) => void;
+}
+
+function deferred<Value>(): Deferred<Value> {
+  let settle: ((value: Value) => void) | undefined;
+  const promise = new Promise<Value>((resolve) => {
+    settle = resolve;
+  });
+  return {
+    promise,
+    resolve: (value) => settle?.(value),
+  };
+}
+
+function text(
+  composition: NonNullable<InputTextEvent["composition"]>,
+  routeGeneration = "0",
+): InputTextEvent {
+  return {
+    type: "text",
+    text: composition === "start" ? "かな" : "完了",
+    composition,
+    routeGeneration,
+  };
+}
+
+function pointerPress(routeGeneration = "0"): InputMouseEvent {
+  return {
+    type: "mouse",
+    action: "press",
+    button: "primary",
+    column: 3,
+    row: 1,
+    delta: 0,
+    modifiers: [],
+    routeGeneration,
+  };
+}
+
+function control(routeGeneration: string): InputParserEvent {
+  return {
+    type: "control",
+    kind: "c0",
+    command: "route-replaced",
+    recognized: false,
+    routeGeneration,
+  };
+}
+
+function fixture(onTextAsync: InputInteractionAsyncTextHandler) {
+  const commands = new CommandRegistry();
+  const dispatcher = new EventDispatcher();
+  const focus = new FocusManager();
+  const hitTester = new HitTester();
+  for (const nodeId of [1n, 2n]) {
+    expect(
+      dispatcher.registerTarget({
+        nodeId,
+        parentId: null,
+        layer: "content",
+        visible: true,
+        pointerEvents: "auto",
+        focusable: true,
+        disabled: false,
+      }),
+    ).toMatchObject({ ok: true });
+  }
+  expect(focus.registerScope({ id: "main", nodeIds: [1n, 2n] })).toMatchObject({ ok: true });
+  expect(focus.focus(1n)).toMatchObject({ ok: true });
+  expect(
+    hitTester.replace([
+      {
+        targetId: 2n,
+        ownerId: 2n,
+        rect: { column: 2, row: 0, width: 4, height: 3 },
+        layer: "content",
+        paintOrder: 0,
+        visible: true,
+        pointerEvents: "auto",
+      },
+    ]),
+  ).toMatchObject({ ok: true });
+  return {
+    focus,
+    host: new InputInteractionHost({ commands, dispatcher, focus, hitTester, onTextAsync }),
+  };
+}
+
+function compositionHandler(
+  started: Deferred<void>,
+  release: Deferred<void>,
+  phases: string[],
+): InputInteractionAsyncTextHandler {
+  return async (event) => {
+    phases.push(event.composition ?? "text");
+    if (event.composition === "start") {
+      started.resolve(undefined);
+      await release.promise;
+    }
+    return true;
+  };
+}
+
+describe("SyTUI async interaction serialization", () => {
+  it("serializes composition and pointer focus across an awaited handler", async () => {
+    const started = deferred<void>();
+    const release = deferred<void>();
+    const phases: string[] = [];
+    const { focus, host } = fixture(compositionHandler(started, release, phases));
+
+    const composition = host.dispatchAsync(text("start"));
+    await started.promise;
+    const pointer = host.dispatchAsync(pointerPress());
+
+    let pointerSettled = false;
+    void pointer.then(() => (pointerSettled = true));
+    await Promise.resolve();
+    expect(pointerSettled).toBe(false);
+    expect(focus.state.focusedNodeId).toBe(1n);
+
+    release.resolve(undefined);
+    await expect(composition).resolves.toMatchObject({ ok: true });
+    await expect(pointer).resolves.toMatchObject({ ok: true });
+    expect(focus.state.focusedNodeId).toBe(2n);
+    expect(phases).toEqual(["start", "cancel"]);
+  });
+
+  it("commits a route replacement only after an in-flight composition settles", async () => {
+    const started = deferred<void>();
+    const release = deferred<void>();
+    const phases: string[] = [];
+    const { host } = fixture(compositionHandler(started, release, phases));
+
+    const composition = host.dispatchAsync(text("start"));
+    await started.promise;
+    const replacement = host.dispatchAsync(control("next"));
+    await Promise.resolve();
+    expect(phases).toEqual(["start"]);
+
+    release.resolve(undefined);
+    await expect(composition).resolves.toMatchObject({ ok: true });
+    await expect(replacement).resolves.toMatchObject({ ok: true });
+    expect(phases).toEqual(["start", "cancel"]);
+
+    await expect(host.dispatchAsync(text("update", "next"))).resolves.toMatchObject({
+      ok: true,
+      value: { handled: false },
+    });
+    expect(phases).toEqual(["start", "cancel"]);
+  });
+
+  it("cancels composition before a concurrently queued suspend", async () => {
+    const started = deferred<void>();
+    const release = deferred<void>();
+    const phases: string[] = [];
+    const { host } = fixture(compositionHandler(started, release, phases));
+
+    const composition = host.dispatchAsync(text("start"));
+    await started.promise;
+    const suspend = host.dispatchAsync({
+      type: "signal",
+      signal: "suspend",
+      routeGeneration: "0",
+    });
+    await Promise.resolve();
+    expect(phases).toEqual(["start"]);
+
+    release.resolve(undefined);
+    await expect(composition).resolves.toMatchObject({ ok: true });
+    await expect(suspend).resolves.toMatchObject({ ok: true });
+    expect(phases).toEqual(["start", "cancel"]);
+    await expect(host.dispatchAsync(text("update"))).resolves.toMatchObject({
+      ok: true,
+      value: { handled: false },
+    });
+    expect(phases).toEqual(["start", "cancel"]);
+  });
+});

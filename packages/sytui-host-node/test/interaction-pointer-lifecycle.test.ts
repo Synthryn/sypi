@@ -188,11 +188,13 @@ describe("SyTUI pointer lifecycle host bridge", () => {
       const first = host.dispatchAsync(cancellationEvent);
       await started;
       expect(calls.filter((call) => call.pointer?.phase === "cancel")).toHaveLength(1);
-      const second = await host.dispatchAsync(cancellationEvent);
-      expect(second).toMatchObject({ ok: true });
+      const second = host.dispatchAsync(cancellationEvent);
+      await Promise.resolve();
       expect(calls.filter((call) => call.pointer?.phase === "cancel")).toHaveLength(1);
       releaseCancel?.();
       await expect(first).resolves.toMatchObject({ ok: true });
+      await expect(second).resolves.toMatchObject({ ok: true });
+      expect(calls.filter((call) => call.pointer?.phase === "cancel")).toHaveLength(1);
     }
   });
 

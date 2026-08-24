@@ -234,6 +234,12 @@ export class InputInteractionHost {
   #compositionActive = false;
   #lastPointerMetadata: PointerEventMetadata | null = null;
   #pendingPointerCancellation: Promise<InteractionResult<PointerOutcome>> | null = null;
+  /**
+   * Async handlers can yield while they still own host state. Queue complete
+   * dispatches so a later route, focus, composition, or pointer event cannot
+   * commit through that await and invalidate the earlier receipt.
+   */
+  #asyncDispatchTail: Promise<void> = Promise.resolve();
   readonly #receipt = createInteractionReceipt(() => ({
     terminalFocused: this.#terminalFocused,
     viewport: this.#viewport,
@@ -474,6 +480,22 @@ export class InputInteractionHost {
   }
 
   async dispatchAsync(
+    event: InputParserEvent,
+  ): Promise<InteractionResult<InputInteractionReceipt>> {
+    const previous = this.#asyncDispatchTail;
+    let release: (() => void) | undefined;
+    this.#asyncDispatchTail = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await previous;
+    try {
+      return await this.dispatchAsyncUnlocked(event);
+    } finally {
+      release?.();
+    }
+  }
+
+  private async dispatchAsyncUnlocked(
     event: InputParserEvent,
   ): Promise<InteractionResult<InputInteractionReceipt>> {
     if (event.type === "mouse" && this.#pendingPointerCancellation !== null) {
