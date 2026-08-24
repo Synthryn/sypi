@@ -130,8 +130,8 @@ export function findReusedSceneId(
 ): Readonly<{ readonly scope: keyof SceneIdScopes; readonly id: string }> | null {
   const scopes: readonly (keyof SceneIdScopes)[] = ["surfaceIds", "nodeIds", "actionIds"];
   for (const scope of scopes) {
-    const historicalIds = new Set(historical[scope]);
-    const activeIds = new Set(active[scope]);
+    const historicalIds = new Set<string>(historical[scope]);
+    const activeIds = new Set<string>(active[scope]);
     for (const id of candidate[scope]) {
       recordOperation(probe, "membership-check");
       if (historicalIds.has(id)) {
@@ -177,7 +177,7 @@ function mergeIds(
   probe?: SceneIdAdmissionProbe,
 ): readonly string[] {
   const merged = [...previous];
-  const mergedSet = new Set(previous);
+  const mergedSet = new Set<string>(previous);
   for (const id of next) {
     recordOperation(probe, "membership-check");
     if (!mergedSet.has(id)) {
