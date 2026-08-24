@@ -458,7 +458,7 @@ describe("scene render cache", () => {
     const cache = createSceneRenderCache();
     const base = actionScene("10", "11", "1", null);
     const first = requireRender(cache.render(base, { viewport: { columns: 20, rows: 4 } }));
-    expect(first.bindings.map((binding) => binding.actionId.toString())).toEqual(["10", "11"]);
+    expect(first.bindings.map((binding) => binding.actionId)).toEqual([10n, 11n]);
 
     const root = requireViewRoot(base);
     const firstNode = requireTextNode(base);
