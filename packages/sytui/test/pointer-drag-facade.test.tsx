@@ -8,11 +8,11 @@ import {
   createApp,
   type SytuiAdvancedAppOptions,
   type SytuiAppOptions,
+  type UIActionContext,
   type SytuiInputMouseEvent,
   type SytuiInteractionArtifacts,
 } from "../src/index.ts";
 import { type StdioInputStream, type StdioOutputStream } from "@sytui/host-node";
-import type { UIActionContext } from "@sytui/jsx";
 
 const resourceProfile = {
   profileId: "pointer-facade-test",
