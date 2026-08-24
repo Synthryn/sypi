@@ -821,17 +821,23 @@ describe("SyTUI input interaction host", () => {
     expect(committed).toEqual(["再入力"]);
   });
 
-  it("consumes Shift+Tab as previous focus movement and Escape as cancellation", () => {
-    const { focus, host } = hostFixture();
-    expect(focus.registerScope({ id: "extra", nodeIds: [3n], parentId: "main" }).ok).toBe(true);
+  it("consumes Tab and Shift+Tab focus movement and Escape as cancellation", () => {
+    const { focus, host } = textInputHostFixture(
+      () => false,
+      () => false,
+      false,
+    );
     expect(focus.focus(2n)).toEqual({ ok: true, value: 2n });
 
+    expect(
+      host.dispatch({ type: "key", key: "tab", modifiers: [], routeGeneration: "0" }),
+    ).toMatchObject({ ok: true, value: { handled: true } });
+    expect(focus.state.focusedNodeId).toBe(3n);
     expect(host.dispatch(firstEvent(parse(`${escape}[1;2Z`)))).toMatchObject({
       ok: true,
       value: { route: "keyboard", handled: true, event: { key: "previous" } },
     });
-    const dismiss = focus.registerEscape({ id: "editor", kind: "editing" });
-    expect(dismiss.ok).toBe(true);
+    focus.registerEscape({ id: "editor", kind: "editing" });
     expect(
       host.dispatch({ type: "key", key: "escape", modifiers: [], routeGeneration: "0" }),
     ).toMatchObject({
@@ -839,6 +845,26 @@ describe("SyTUI input interaction host", () => {
       value: { route: "keyboard", handled: true, command: null },
     });
     expect(focus.state.escapeIds).toEqual([]);
+  });
+
+  it("routes modified Tab and Escape chords to the custom key handler", () => {
+    const seen: string[] = [];
+    const { focus, host } = textInputHostFixture(
+      (event) => {
+        seen.push(`${event.key}:${event.modifiers.join(",")}`);
+        return true;
+      },
+      () => false,
+      false,
+    );
+    expect(focus.focus(2n)).toEqual({ ok: true, value: 2n });
+    const chord = (key: string, modifier: "ctrl" | "alt" | "meta") =>
+      host.dispatch({ type: "key", key, modifiers: [modifier], routeGeneration: "0" });
+    chord("tab", "ctrl");
+    chord("tab", "alt");
+    chord("escape", "meta");
+
+    expect(seen).toEqual(["tab:ctrl", "tab:alt", "escape:meta"]);
   });
 
   it("redacts thrown app handler messages", () => {

@@ -565,7 +565,7 @@ export class InputInteractionHost {
       );
       if (!handler.ok) return handler;
     } else {
-      if (event.key === "escape") {
+      if (event.key === "escape" && event.modifiers.length === 0) {
         const escaped = this.#focus.handleEscape();
         if (!escaped.ok) return failure(escaped.error);
         if (escaped.value.handled) {
@@ -579,7 +579,7 @@ export class InputInteractionHost {
           );
         }
       }
-      if (event.key === "tab" || event.key === "previous") {
+      if (event.modifiers.length === 0 && (event.key === "tab" || event.key === "previous")) {
         const moved = this.#focus.move(event.key === "tab" ? "next" : "previous");
         if (!moved.ok) return failure(moved.error);
         if (moved.value !== null) {
@@ -635,7 +635,7 @@ export class InputInteractionHost {
       );
       if (!handler.ok) return handler;
     } else {
-      if (event.key === "escape") {
+      if (event.key === "escape" && event.modifiers.length === 0) {
         const escaped = this.#focus.handleEscape();
         if (!escaped.ok) return failure(escaped.error);
         if (escaped.value.handled) {
@@ -649,7 +649,7 @@ export class InputInteractionHost {
           );
         }
       }
-      if (event.key === "tab" || event.key === "previous") {
+      if (event.modifiers.length === 0 && (event.key === "tab" || event.key === "previous")) {
         const moved = this.#focus.move(event.key === "tab" ? "next" : "previous");
         if (!moved.ok) return failure(moved.error);
         if (moved.value !== null) {
