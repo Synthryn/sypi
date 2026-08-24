@@ -5,6 +5,7 @@ import {
   createStdioTerminal,
   createStdioTerminalHandle,
   createStdioWriter,
+  type NodeTerminalHandleReadResult,
   type StdioInputStream,
   type StdioOutputStream,
 } from "../src/index.ts";
@@ -153,6 +154,24 @@ function textBytes(value: string): Uint8Array {
   return new TextEncoder().encode(value);
 }
 
+function concatTestBytes(chunks: readonly Uint8Array[]): Uint8Array {
+  const length = chunks.reduce((total, chunk) => total + chunk.byteLength, 0);
+  const output = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    output.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return output;
+}
+
+function requireInputBytes(result: NodeTerminalHandleReadResult): Uint8Array {
+  if (result.outcome !== "input" || typeof result.input === "string") {
+    throw new Error("expected a bounded byte input result");
+  }
+  return result.input;
+}
+
 describe("SyTUI stdio terminal boundary", () => {
   it("reads injected bytes and resize events, then restores raw mode", async () => {
     const input = new FakeInput();
@@ -179,6 +198,31 @@ describe("SyTUI stdio terminal boundary", () => {
     expect(input.pauseCalls).toBe(1);
     expect(input.listenerCount("data")).toBe(0);
     expect(output.listenerCount("resize")).toBe(0);
+  });
+
+  it("admits one large stream chunk as bounded, lossless reads", async () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const handle = createStdioTerminalHandle({ input, output, rawMode: false });
+    const source = Uint8Array.from({ length: 65_536 * 4 + 17 }, (_, index) => index % 251);
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    input.emit("data", source);
+
+    const chunks: Uint8Array[] = [];
+    let received = 0;
+    while (received < source.byteLength) {
+      const result = await handle.read();
+      expect(result.outcome).toBe("input");
+      const boundedInput = requireInputBytes(result);
+      expect(boundedInput.byteLength).toBeLessThanOrEqual(65_536);
+      expect(boundedInput.buffer.byteLength).toBe(boundedInput.byteLength);
+      chunks.push(boundedInput);
+      received += boundedInput.byteLength;
+    }
+
+    expect(concatTestBytes(chunks)).toEqual(source);
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
   });
 
   it("preserves split input chunks in order across the PTY stream boundary", async () => {

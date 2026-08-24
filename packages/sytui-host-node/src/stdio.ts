@@ -12,6 +12,12 @@ import {
   type PlatformTeardownPlan,
   type TerminalDimensions,
 } from "./platform-adapter.ts";
+import {
+  isInputRemainderEmpty,
+  takeInputBytes,
+  toInputRemainder,
+  type InputRemainder,
+} from "./input-parser-utils.ts";
 import type { WriterSink, WriterWriteResult } from "./writer.ts";
 
 const ALTERNATE_SCREEN_ENABLE = "\u001b[?1049h";
@@ -24,6 +30,8 @@ const BRACKETED_PASTE_ENABLE = "\u001b[?2004h";
 const BRACKETED_PASTE_DISABLE = "\u001b[?2004l";
 const MAX_CLEANUP_REASON_LENGTH = 512;
 const MAX_QUEUED_READS = 256;
+const MAX_INPUT_CHUNK_BYTES = 65_536;
+const MAX_QUEUED_INPUT_BYTES = 4_194_304;
 const INPUT_QUEUE_OVERFLOW_REASON = "stdio input queue capacity exceeded";
 
 type StdioTerminalMode = "alternateScreen" | "bracketedPaste" | "cursor" | "mouse";
@@ -106,6 +114,16 @@ type StdioHandleState = "closed" | "closing" | "new" | "open";
 type PendingRead = (result: NodeTerminalHandleReadResult) => void;
 type CleanupStage = "detach" | "mode" | "open" | "pause" | "raw";
 
+interface QueuedInput {
+  readonly outcome: "input";
+  readonly input: Uint8Array;
+  readonly remainder: InputRemainder;
+}
+
+type QueuedRead =
+  | Exclude<NodeTerminalHandleReadResult, { readonly outcome: "input" }>
+  | QueuedInput;
+
 interface CleanupFailure {
   readonly cause: unknown;
   readonly stage: CleanupStage;
@@ -120,7 +138,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   readonly #rawMode: boolean;
   readonly #signalSource: StdioSignalSource | null;
   readonly #sink: WriterSink;
-  readonly #queuedReads: NodeTerminalHandleReadResult[] = [];
+  readonly #queuedReads: QueuedRead[] = [];
   readonly #pendingReads: PendingRead[] = [];
   #activeModes: readonly StdioTerminalMode[] = [];
   #closeResult: NodeTerminalHandleCloseResult | null = null;
@@ -130,17 +148,18 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   #openedRaw = false;
   #openRawMode = false;
   #priorRaw = false;
+  #queuedInputBytes = 0;
   #dimensions: TerminalDimensions;
   #signalAttached = false;
   #state: StdioHandleState = "new";
 
   readonly #onData = (chunk: unknown): void => {
-    const input = toInputBytes(chunk);
+    const input = toInputRemainderValue(chunk);
     if (input === null) {
       this.enqueue({ outcome: "unavailable", reason: "stdio input was not bytes or text" });
       return;
     }
-    this.enqueue({ outcome: "input", input });
+    this.#enqueueInput(input);
   };
 
   readonly #onEnd = (): void => {
@@ -280,7 +299,18 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
       return Promise.resolve({ outcome: "unavailable", reason: "stdio terminal handle is closed" });
     }
     const queued = this.#queuedReads.shift();
-    if (queued !== undefined) return Promise.resolve(queued);
+    if (queued !== undefined) {
+      if (queued.outcome !== "input") return Promise.resolve(queued);
+      this.#queuedInputBytes -= queued.input.byteLength;
+      if (!isInputRemainderEmpty(queued.remainder)) {
+        const continuation = admittedInput(queued.remainder);
+        if (continuation !== null) {
+          this.#queuedReads.unshift(continuation);
+          this.#queuedInputBytes += continuation.input.byteLength;
+        }
+      }
+      return Promise.resolve({ outcome: "input", input: queued.input });
+    }
     if (this.#eof) return Promise.resolve({ outcome: "eof" });
     return new Promise<NodeTerminalHandleReadResult>((resolve) => {
       this.#pendingReads.push(resolve);
@@ -315,6 +345,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
     if (result.outcome === "closed") this.#closeResult = result;
     this.resolvePending({ outcome: "unavailable", reason: "stdio terminal handle is closed" });
     this.#queuedReads.length = 0;
+    this.#queuedInputBytes = 0;
     return result;
   }
 
@@ -390,6 +421,10 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
     }
     if (this.#eof && result.outcome !== "eof") return;
     if (result.outcome === "eof") this.#eof = true;
+    if (result.outcome === "input") {
+      this.#enqueueInput(toInputRemainder(result.input));
+      return;
+    }
     const normalized = Object.freeze(result);
     const pending = this.#pendingReads.shift();
     if (pending !== undefined) {
@@ -398,10 +433,48 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
     }
     if (this.#queuedReads.length >= MAX_QUEUED_READS) {
       this.#queuedReads.length = 0;
+      this.#queuedInputBytes = 0;
       this.#queueFailure = INPUT_QUEUE_OVERFLOW_REASON;
       return;
     }
     this.#queuedReads.push(normalized);
+  }
+
+  #enqueueQueuedInput(input: QueuedInput): void {
+    if (
+      this.#queuedReads.length >= MAX_QUEUED_READS ||
+      this.#queuedInputBytes + input.input.byteLength > MAX_QUEUED_INPUT_BYTES
+    ) {
+      this.#queuedReads.length = 0;
+      this.#queuedInputBytes = 0;
+      this.#queueFailure = INPUT_QUEUE_OVERFLOW_REASON;
+      return;
+    }
+    this.#queuedReads.push(input);
+    this.#queuedInputBytes += input.input.byteLength;
+  }
+
+  #enqueueInput(input: InputRemainder): void {
+    if (
+      this.#queueFailure !== null ||
+      this.#state === "closing" ||
+      this.#state === "closed" ||
+      this.#eof
+    ) {
+      return;
+    }
+    const admitted = admittedInput(input);
+    if (admitted === null) return;
+    const pending = this.#pendingReads.shift();
+    if (pending !== undefined) {
+      pending(Object.freeze({ outcome: "input", input: admitted.input }));
+      if (!isInputRemainderEmpty(admitted.remainder)) {
+        const continuation = admittedInput(admitted.remainder);
+        if (continuation !== null) this.#enqueueQueuedInput(continuation);
+      }
+      return;
+    }
+    this.#enqueueQueuedInput(admitted);
   }
 
   #fail(reason: string): void {
@@ -524,11 +597,20 @@ function concatBytes(chunks: readonly Uint8Array[]): Uint8Array {
   return bytes;
 }
 
-function toInputBytes(value: unknown): Uint8Array | null {
-  if (typeof value === "string") return new TextEncoder().encode(value);
-  if (value instanceof Uint8Array) return Uint8Array.from(value);
-  if (value instanceof ArrayBuffer) return new Uint8Array(value.slice(0));
+function toInputRemainderValue(value: unknown): InputRemainder | null {
+  if (typeof value === "string" || value instanceof Uint8Array) return toInputRemainder(value);
+  if (value instanceof ArrayBuffer) return toInputRemainder(new Uint8Array(value));
   return null;
+}
+
+function admittedInput(input: InputRemainder): QueuedInput | null {
+  const taken = takeInputBytes(input, MAX_INPUT_CHUNK_BYTES);
+  if (taken.bytes.byteLength === 0) return null;
+  return Object.freeze({
+    outcome: "input" as const,
+    input: taken.bytes,
+    remainder: taken.remainder,
+  });
 }
 
 function resizeDimensions(
