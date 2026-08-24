@@ -44,21 +44,27 @@ interface TextNode {
 interface ChunkCursor {
   readonly index: number;
   readonly offset: number;
-  /** A bounded authentication prefix; large lists also retain a window and tail witnesses. */
-  readonly prefix: readonly string[];
-  readonly samples: readonly ChunkSample[];
   readonly revision: number;
 }
 
-interface ChunkSample {
+const MAX_TEXT_NODE_DEPTH = 128;
+/**
+ * Authentication and ingestion stop at the source bound even when callers
+ * provide a pathological number of empty chunks. Anything beyond this cap is
+ * represented by the normal visible truncation receipt rather than trusted as
+ * an incremental suffix.
+ */
+const MAX_CHUNK_CURSOR_WORK = MAX_MARKDOWN_SOURCE_LENGTH;
+
+interface ChunkBoundary {
   readonly index: number;
-  readonly value: string;
+  readonly offset: number;
 }
 
-const MAX_TEXT_NODE_DEPTH = 128;
-const MAX_CHUNK_CURSOR_PREFIX = 8_192;
-const MAX_CHUNK_CURSOR_AUTH_WINDOW = 8_192;
-const CHUNK_CURSOR_TAIL_SAMPLES = 32;
+type ChunkBoundaryResult =
+  | { readonly kind: "match"; readonly boundary: ChunkBoundary }
+  | { readonly kind: "mismatch" }
+  | { readonly kind: "overflow" };
 
 function appendTextNode(previous: TextNode | null, chunk: string): TextNode | null {
   if (chunk.length === 0) return previous;
@@ -264,9 +270,9 @@ export class MarkdownController {
   }
 
   /**
-   * Consume an append-only chunk list. A bounded witness set authenticates the
-   * retained prefix before parsing a suffix; unrelated input starts a bounded
-   * replacement parse.
+   * Consume an append-only chunk list. The retained source prefix is
+   * authenticated in full before parsing a suffix; unrelated input starts a
+   * bounded replacement parse.
    */
   setChunks(chunks: readonly string[]): MarkdownControllerSnapshot {
     this.sourceInputValue = undefined;
@@ -279,40 +285,38 @@ export class MarkdownController {
           : undefined;
     let consumedChunks: number;
     let consumedChunkOffset: number;
-    let authenticatedCandidate: ChunkCursor | undefined;
     if (candidate !== undefined) {
-      if (!chunkCursorMatches(chunks, candidate)) {
-        const boundary = this.findChunkBoundary(chunks);
-        if (boundary === null) {
-          this.replaceInput();
-          consumedChunks = 0;
-          consumedChunkOffset = 0;
-        } else {
-          consumedChunks = boundary.index;
-          consumedChunkOffset = boundary.offset;
-        }
+      const boundary = this.findChunkBoundary(chunks);
+      if (boundary.kind === "mismatch" || boundary.kind === "overflow") {
+        this.replaceInput();
+        if (boundary.kind === "overflow") this.markChunkInputOverflow();
+        consumedChunks = 0;
+        consumedChunkOffset = 0;
       } else if (
         this.truncatedValue &&
         this.sourceLengthValue >= MAX_MARKDOWN_SOURCE_LENGTH &&
         chunks.length <= candidate.index
       ) {
-        this.rememberChunkCursor(chunks, chunks.length, 0, candidate);
+        this.rememberChunkCursor(chunks, chunks.length, 0);
         return this.snapshot;
       } else if (this.truncatedValue && this.sourceLengthValue >= MAX_MARKDOWN_SOURCE_LENGTH) {
-        // The bounded witnesses authenticate the retained prefix. Continue
-        // from the previous cursor so discarded suffixes are admitted once.
+        // The retained source prefix is authenticated in full. Continue from
+        // the previous cursor so discarded suffixes are admitted once.
         consumedChunks = candidate.index;
         consumedChunkOffset = candidate.offset;
-        authenticatedCandidate = candidate;
       } else {
-        consumedChunks = candidate.index;
-        consumedChunkOffset = candidate.offset;
-        authenticatedCandidate = candidate;
+        consumedChunks = boundary.boundary.index;
+        consumedChunkOffset = boundary.boundary.offset;
       }
     } else {
       const boundary = this.findChunkBoundary(chunks);
-      if (boundary === null) {
+      if (boundary.kind === "mismatch") {
         this.replaceInput();
+        consumedChunks = 0;
+        consumedChunkOffset = 0;
+      } else if (boundary.kind === "overflow") {
+        this.replaceInput();
+        this.markChunkInputOverflow();
         consumedChunks = 0;
         consumedChunkOffset = 0;
       } else if (this.truncatedValue && this.sourceLengthValue >= MAX_MARKDOWN_SOURCE_LENGTH) {
@@ -323,18 +327,12 @@ export class MarkdownController {
         this.rememberChunkCursor(chunks, chunks.length, 0);
         return this.snapshot;
       } else {
-        consumedChunks = boundary.index;
-        consumedChunkOffset = boundary.offset;
+        consumedChunks = boundary.boundary.index;
+        consumedChunkOffset = boundary.boundary.offset;
       }
     }
-    for (; consumedChunks < chunks.length; consumedChunks += 1) {
-      const chunk = chunks[consumedChunks];
-      if (typeof chunk !== "string") throw new TypeError("markdown chunk must be a string");
-      const offset = consumedChunkOffset;
-      consumedChunkOffset = 0;
-      this.appendInternal(offset === 0 ? chunk : chunk.slice(offset));
-    }
-    this.rememberChunkCursor(chunks, consumedChunks, consumedChunkOffset, authenticatedCandidate);
+    const cursor = this.appendChunks(chunks, consumedChunks, consumedChunkOffset);
+    this.rememberChunkCursor(chunks, cursor.index, cursor.offset);
     return this.snapshot;
   }
 
@@ -447,21 +445,22 @@ export class MarkdownController {
     this.clearChunkInput();
   }
 
-  private findChunkBoundary(
-    chunks: readonly string[],
-  ): { readonly index: number; readonly offset: number } | null {
-    if (this.sourceLengthValue === 0) return { index: 0, offset: 0 };
+  private findChunkBoundary(chunks: readonly string[]): ChunkBoundaryResult {
+    if (this.sourceLengthValue === 0) {
+      return { kind: "match", boundary: { index: 0, offset: 0 } };
+    }
     const sourceParts = textNodeParts(this.sourceNode);
     let sourcePartIndex = 0;
     let sourcePartOffset = 0;
     let sourceOffset = 0;
     for (let index = 0; index < chunks.length; index += 1) {
+      if (index >= MAX_CHUNK_CURSOR_WORK) return { kind: "overflow" };
       const chunk = chunks[index];
       if (typeof chunk !== "string") throw new TypeError("markdown chunk must be a string");
       let chunkOffset = 0;
       while (chunkOffset < chunk.length && sourceOffset < this.sourceLengthValue) {
         const sourcePart = sourceParts[sourcePartIndex];
-        if (sourcePart === undefined) return null;
+        if (sourcePart === undefined) return { kind: "mismatch" };
         const available = Math.min(
           chunk.length - chunkOffset,
           sourcePart.length - sourcePartOffset,
@@ -470,7 +469,7 @@ export class MarkdownController {
           sourcePart.slice(sourcePartOffset, sourcePartOffset + available) !==
           chunk.slice(chunkOffset, chunkOffset + available)
         ) {
-          return null;
+          return { kind: "mismatch" };
         }
         sourceOffset += available;
         chunkOffset += available;
@@ -481,11 +480,42 @@ export class MarkdownController {
         }
       }
       if (sourceOffset === this.sourceLengthValue) {
-        if (chunkOffset < chunk.length) return { index, offset: chunkOffset };
-        return { index: index + 1, offset: 0 };
+        if (chunkOffset < chunk.length) {
+          return { kind: "match", boundary: { index, offset: chunkOffset } };
+        }
+        return { kind: "match", boundary: { index: index + 1, offset: 0 } };
       }
     }
-    return sourceOffset === this.sourceLengthValue ? { index: chunks.length, offset: 0 } : null;
+    return sourceOffset === this.sourceLengthValue
+      ? { kind: "match", boundary: { index: chunks.length, offset: 0 } }
+      : { kind: "mismatch" };
+  }
+
+  private appendChunks(
+    chunks: readonly string[],
+    startIndex: number,
+    startOffset: number,
+  ): ChunkBoundary {
+    let index = startIndex;
+    let offset = startOffset;
+    for (; index < chunks.length; index += 1) {
+      if (index >= MAX_CHUNK_CURSOR_WORK) {
+        this.markChunkInputOverflow();
+        return { index, offset };
+      }
+      const chunk = chunks[index];
+      if (typeof chunk !== "string") throw new TypeError("markdown chunk must be a string");
+      this.appendInternal(offset === 0 ? chunk : chunk.slice(offset));
+      offset = 0;
+    }
+    return { index, offset };
+  }
+
+  private markChunkInputOverflow(): void {
+    if (this.truncatedValue) return;
+    this.truncatedValue = true;
+    this.revisionValue += 1;
+    this.snapshotValue = undefined;
   }
 
   private replaceInput(): void {
@@ -552,17 +582,10 @@ export class MarkdownController {
     this.lastChunkCursor = undefined;
   }
 
-  private rememberChunkCursor(
-    chunks: readonly string[],
-    index: number,
-    offset: number,
-    authenticated?: ChunkCursor,
-  ): void {
+  private rememberChunkCursor(chunks: readonly string[], index: number, offset: number): void {
     const cursor: ChunkCursor = {
       index,
       offset,
-      prefix: chunkCursorPrefix(chunks, index, authenticated),
-      samples: chunkCursorSamples(chunks, index, authenticated),
       revision: this.revisionValue,
     };
     this.chunkCursors.set(chunks, cursor);
@@ -572,76 +595,6 @@ export class MarkdownController {
   private rememberSourceInput(source: string): void {
     this.sourceInputValue = source.slice(0, MAX_MARKDOWN_SOURCE_LENGTH);
   }
-}
-
-function chunkCursorMatches(chunks: readonly string[], cursor: ChunkCursor): boolean {
-  if (chunks.length < cursor.index) return false;
-  for (let index = 0; index < cursor.prefix.length; index += 1) {
-    if (chunks[index] !== cursor.prefix[index]) return false;
-  }
-  for (const sample of cursor.samples) {
-    if (chunks[sample.index] !== sample.value) return false;
-  }
-  return true;
-}
-
-function chunkCursorPrefix(
-  chunks: readonly string[],
-  length: number,
-  authenticated: ChunkCursor | undefined,
-): readonly string[] {
-  const prefixLength = Math.min(length, MAX_CHUNK_CURSOR_PREFIX);
-  if (authenticated === undefined || authenticated.prefix.length >= prefixLength) {
-    return authenticated === undefined
-      ? Object.freeze(chunks.slice(0, prefixLength))
-      : Object.freeze(authenticated.prefix.slice(0, prefixLength));
-  }
-  return Object.freeze([
-    ...authenticated.prefix,
-    ...chunks.slice(authenticated.prefix.length, prefixLength),
-  ]);
-}
-
-function chunkCursorSamples(
-  chunks: readonly string[],
-  length: number,
-  authenticated: ChunkCursor | undefined,
-): readonly ChunkSample[] {
-  if (length <= MAX_CHUNK_CURSOR_PREFIX) return Object.freeze([]);
-  const authenticatedSamples = new Map<number, string>();
-  for (const sample of authenticated?.samples ?? []) {
-    if (
-      sample.index < length &&
-      sample.index < MAX_CHUNK_CURSOR_PREFIX + MAX_CHUNK_CURSOR_AUTH_WINDOW
-    ) {
-      authenticatedSamples.set(sample.index, sample.value);
-    }
-  }
-  const indexes = new Set<number>(authenticatedSamples.keys());
-  const windowEnd = Math.min(length, MAX_CHUNK_CURSOR_PREFIX + MAX_CHUNK_CURSOR_AUTH_WINDOW);
-  const windowStart = authenticated?.index ?? MAX_CHUNK_CURSOR_PREFIX;
-  for (let index = Math.max(MAX_CHUNK_CURSOR_PREFIX, windowStart); index < windowEnd; index += 1) {
-    indexes.add(index);
-  }
-  const tailStart = MAX_CHUNK_CURSOR_PREFIX + MAX_CHUNK_CURSOR_AUTH_WINDOW;
-  const tailLength = length - tailStart;
-  const tailIndexes = new Set<number>();
-  if (tailLength > 0) {
-    for (let sample = 0; sample < CHUNK_CURSOR_TAIL_SAMPLES; sample += 1) {
-      const index =
-        tailStart + Math.floor(((tailLength - 1) * sample) / (CHUNK_CURSOR_TAIL_SAMPLES - 1));
-      tailIndexes.add(Math.min(length - 1, index));
-    }
-  }
-  for (const index of tailIndexes) {
-    indexes.add(index);
-  }
-  const samples: ChunkSample[] = [];
-  for (const index of indexes) {
-    const value = authenticatedSamples.get(index) ?? chunks[index];
-    if (typeof value === "string") samples.push(Object.freeze({ index, value }));
-  }
-  return Object.freeze(samples);
 }
 
 function pendingBlocksFor(

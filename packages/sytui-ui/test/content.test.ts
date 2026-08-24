@@ -47,7 +47,7 @@ function countedChunkList(length: number): {
   return { chunks, reads: () => count };
 }
 
-function recreatedCountedChunkList(length: number, onRead: () => void): string[] {
+function recreatedCountedChunkList(length: number, onRead: () => void, value = "x"): string[] {
   const chunks = Array.from({ length }, () => "x");
   for (let index = 0; index < length; index += 1) {
     Object.defineProperty(chunks, index, {
@@ -55,7 +55,7 @@ function recreatedCountedChunkList(length: number, onRead: () => void): string[]
       enumerable: true,
       get: () => {
         onRead();
-        return "x";
+        return value;
       },
       set: () => undefined,
     });
@@ -368,15 +368,15 @@ describe("SyTUI content surfaces", () => {
 
   it("replaces a recreated chunk list after a mutation beyond legacy samples", () => {
     const controller = new MarkdownController();
-    const first = Array.from({ length: 16_384 }, () => "x");
+    const first = Array.from({ length: 50_000 }, () => "x");
     controller.setChunks(first);
 
     const changed = [...first, "z"];
-    changed[8_193] = "y";
+    changed[20_000] = "y";
     controller.setChunks(changed);
 
     expect(controller.snapshot.metrics.resets).toBe(1);
-    expect(controller.snapshot.source).toBe(`${"x".repeat(8_193)}y${"x".repeat(8_190)}z`);
+    expect(controller.snapshot.source).toBe(`${"x".repeat(20_000)}y${"x".repeat(29_999)}z`);
   });
 
   it("keeps recreated chunk authentication bounded while catching distant mutation", () => {
@@ -394,13 +394,33 @@ describe("SyTUI content surfaces", () => {
       controller.setChunks(chunks);
     }
 
-    expect(reads).toBeLessThan(600_000);
+    expect(reads).toBeLessThanOrEqual(50_032 * 32);
     const changed = [...chunks, "z"];
     changed[8_193] = "y";
     controller.setChunks(changed);
 
     expect(controller.snapshot.metrics.resets).toBe(1);
     expect(controller.snapshot.source.slice(8_190, 8_198)).toBe("xxxyxxxx");
+  });
+
+  it("shows a truncation receipt when chunk ingestion reaches its work bound", () => {
+    const controller = new MarkdownController();
+    const chunks = recreatedCountedChunkList(MAX_MARKDOWN_SOURCE_LENGTH + 1, () => undefined, "");
+    Object.defineProperty(chunks, MAX_MARKDOWN_SOURCE_LENGTH, {
+      configurable: true,
+      enumerable: true,
+      value: "late content",
+      writable: true,
+    });
+
+    const snapshot = controller.setChunks(chunks);
+
+    expect(snapshot.truncated).toBe(true);
+    expect(snapshot.blocks.at(-1)).toEqual({
+      kind: "notice",
+      source: MARKDOWN_TRUNCATION_MARKER,
+    });
+    expect(snapshot.source).toBe("");
   });
 
   it("revalidates a previously seen chunk list after another input advances", () => {
