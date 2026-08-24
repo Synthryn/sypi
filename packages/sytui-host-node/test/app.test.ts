@@ -665,6 +665,28 @@ describe("SyTUI terminal app runner", () => {
     expect(trace).toEqual(["render", "handler", "render", "handler", "render", "render"]);
   });
 
+  it("closes and reports a run when an async command never settles", async () => {
+    const commandStarted = Promise.withResolvers<void>();
+    const fixtureState = fixture({
+      reads: [{ outcome: "input", input: "\r" }],
+      onCommandAsync: () => {
+        commandStarted.resolve();
+        return NEVER;
+      },
+    });
+
+    const run = fixtureState.app.run();
+    await commandStarted.promise;
+
+    await expect(
+      awaitWithTimeout(fixtureState.app.close(), () => undefined),
+    ).resolves.toMatchObject({
+      outcome: "closed",
+    });
+    await expect(run).resolves.toMatchObject({ outcome: "closed", close: { outcome: "closed" } });
+    expect(fixtureState.app.snapshot.state).toBe("closed");
+  });
+
   it("refreshes an active app for external state without input", async () => {
     const fixtureState = fixture();
     const reasons: string[] = [];

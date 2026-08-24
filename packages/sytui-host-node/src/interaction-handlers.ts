@@ -2,6 +2,60 @@ import type { CommandInvocation, InteractionError, InteractionResult } from "@sy
 
 const HANDLER_CAUSES = new WeakMap<InteractionError, unknown>();
 
+/**
+ * Stop awaiting an application callback when its owning lifecycle closes.
+ * The callback remains application-owned, so its promise is deliberately not
+ * cancelled; attaching both settlement handlers keeps a later rejection from
+ * becoming unhandled while the host reports the lifecycle cancellation.
+ */
+export function rejectInteractionOnAbort<Value>(
+  operation: Promise<Value>,
+  signal: AbortSignal,
+  onAbort: () => unknown,
+): Promise<Value> {
+  return new Promise<Value>((resolve, reject) => {
+    let settled = false;
+    let cancellationTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const cleanup = (): void => {
+      signal.removeEventListener("abort", abort);
+      if (cancellationTimer !== undefined) clearTimeout(cancellationTimer);
+    };
+    const settle = (
+      result: Readonly<
+        | { readonly kind: "resolve"; readonly value: Value }
+        | { readonly kind: "reject"; readonly value: unknown }
+      >,
+    ): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (result.kind === "resolve") resolve(result.value);
+      else reject(result.value);
+    };
+    const abort = (): void => {
+      signal.removeEventListener("abort", abort);
+      cancellationTimer = setTimeout(() => {
+        try {
+          settle({ kind: "reject", value: onAbort() });
+        } catch (cause: unknown) {
+          settle({ kind: "reject", value: cause });
+        }
+      }, 0);
+    };
+
+    if (signal.aborted) {
+      abort();
+      return;
+    }
+    signal.addEventListener("abort", abort, { once: true });
+    void operation.then(
+      (value) => settle({ kind: "resolve", value }),
+      (cause: unknown) => settle({ kind: "reject", value: cause }),
+    );
+  });
+}
+
 type HandlerResult = boolean | void;
 type InputHandlerOperation = "key" | "mouse" | "paste" | "text";
 type SyncInputHandler<Event> = (event: Event) => HandlerResult;

@@ -15,7 +15,7 @@ import type {
 } from "./interaction-host.ts";
 import type { CellFrame, ResourceProfile, TerminalTransaction } from "@sytui/spec";
 import type { InputParserEvent } from "./index.ts";
-import { getInteractionHandlerCause } from "./interaction-handlers.ts";
+import { getInteractionHandlerCause, rejectInteractionOnAbort } from "./interaction-handlers.ts";
 import {
   normalizeTerminalResourceProfile,
   type TerminalResourceProfile,
@@ -149,6 +149,7 @@ export class TerminalApp {
   #failure: TerminalAppError | null = null;
   #deferredInputRender: DeferredInputRender | null = null;
   #inputDispatching = false;
+  #lifecycleAbort = new AbortController();
   #lifecycleGeneration = 0;
   #stepTail: Promise<void> = Promise.resolve();
   #state: TerminalAppState = "new";
@@ -291,6 +292,7 @@ export class TerminalApp {
     this.#lifecycleGeneration += 1;
     this.#closeReason = reason;
     if (!preserveFailureState) this.#state = "closing";
+    this.#lifecycleAbort.abort();
     this.rejectDeferredInputRender(this.lifecycleCancellation("requestRender"));
     // Close the host immediately so pending reads can be cancelled, then wait
     // for the app queue to settle before reporting teardown complete. Without
@@ -383,6 +385,7 @@ export class TerminalApp {
   private async stepOnceInternal(): Promise<TerminalAppStepReceipt> {
     await this.start();
     if (this.#state !== "active") throw this.lifecycleCancellation("step");
+    const lifecycleGeneration = this.#lifecycleGeneration;
     const input = await this.#host.read();
     if (input.outcome !== "events") {
       return Object.freeze({
@@ -404,7 +407,7 @@ export class TerminalApp {
     this.#inputDispatching = true;
     let routed: readonly InputInteractionReceipt[];
     try {
-      routed = await this.routeInput(input.events);
+      routed = await this.routeInput(input.events, lifecycleGeneration);
     } catch (cause: unknown) {
       this.#inputDispatching = false;
       this.rejectDeferredInputRender(cause);
@@ -459,8 +462,13 @@ export class TerminalApp {
 
   private async routeInput(
     events: readonly InputParserEvent[],
+    lifecycleGeneration: number,
   ): Promise<readonly InputInteractionReceipt[]> {
-    const results = await this.#interaction.dispatchBatchAsync(events);
+    const results = await rejectInteractionOnAbort(
+      this.#interaction.dispatchBatchAsync(events),
+      this.#lifecycleAbort.signal,
+      () => this.lifecycleCancellation("step", lifecycleGeneration),
+    );
     const routed: InputInteractionReceipt[] = [];
     for (const result of results) {
       if (!result.ok) {
@@ -717,9 +725,13 @@ export class TerminalApp {
     );
   }
 
-  private lifecycleCancellation(operation: string): TerminalAppError {
+  private lifecycleCancellation(operation: string, lifecycleGeneration?: number): TerminalAppError {
     const error = this.invalidState(operation, this.#state);
-    if (this.#closeReason === "requested" && this.#state === "closing") {
+    if (
+      this.#closeReason === "requested" &&
+      this.#state === "closing" &&
+      (lifecycleGeneration === undefined || lifecycleGeneration !== this.#lifecycleGeneration)
+    ) {
       REQUESTED_CLOSE_CANCELLATIONS.add(error);
     }
     return error;
