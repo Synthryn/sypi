@@ -68,5 +68,5 @@ export const RELEASE_CANDIDATE_PACK_BUDGETS = Object.freeze({
     maxComplexity: 20,
     nextSplit: "consumer fixture source from tarball staging",
   }),
-  "scripts/sytui/release-candidate-pack-consumer-harness.mjs": splitBudget(239, 20),
+  "scripts/sytui/release-candidate-pack-consumer-harness.mjs": budget(239, 20, "split"),
 });
