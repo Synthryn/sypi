@@ -1,10 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   Image,
   MEDIA_SURFACE_PROTOCOL,
   MAX_MEDIA_PAYLOAD_BYTES,
+  MAX_MEDIA_RELEASE_ATTEMPTS,
   Media,
+  MediaCleanupError,
   MediaInputError,
   createMediaCapabilityHandoff,
   createMediaSource,
@@ -218,6 +220,117 @@ describe("media surfaces", () => {
     expect(handoff.acquire(SOURCE, BOUNDS)).toBeNull();
     expect(releases).toEqual([]);
     handoff.dispose();
+  });
+
+  it("retains a lease after a failed host release and retries to acknowledgement", () => {
+    const release = vi
+      .fn<() => void>()
+      .mockImplementationOnce(() => {
+        throw new Error("host is busy");
+      })
+      .mockImplementation(() => undefined);
+    const handoff = createMediaCapabilityHandoff({
+      capabilities: { images: true },
+      acquire() {
+        return {
+          id: "media/retry",
+          release,
+        };
+      },
+    });
+    const lease = requireLease(handoff.acquire(SOURCE, BOUNDS, "1"));
+
+    expect(() => lease.release()).toThrow("host is busy");
+    expect(lease.active).toBe(true);
+    expect(lease.releaseState).toBe("release-failed");
+    expect(lease.releaseAttempts).toBe(1);
+
+    expect(() => lease.release()).not.toThrow();
+    expect(lease.active).toBe(false);
+    expect(lease.releaseState).toBe("released");
+    expect(lease.releaseAttempts).toBe(2);
+    lease.release();
+    expect(release).toHaveBeenCalledTimes(2);
+    handoff.dispose();
+  });
+
+  it("reports unresolved leases from disposal and permits bounded recovery", () => {
+    const release = vi
+      .fn<() => void>()
+      .mockImplementationOnce(() => {
+        throw new Error("decoder still busy");
+      })
+      .mockImplementation(() => undefined);
+    const handoff = createMediaCapabilityHandoff({
+      capabilities: { images: true },
+      acquire() {
+        return {
+          id: "media/disposal-retry",
+          release,
+        };
+      },
+    });
+    const lease = requireLease(handoff.acquire(SOURCE, BOUNDS, "2"));
+
+    let failure: unknown;
+    try {
+      handoff.dispose();
+    } catch (cause: unknown) {
+      failure = cause;
+    }
+    expect(failure).toBeInstanceOf(MediaCleanupError);
+    expect(failure).toMatchObject({
+      name: "MediaCleanupError",
+      receipt: {
+        released: [],
+        unresolved: [{ id: "media/disposal-retry", attempts: 1, state: "release-failed" }],
+      },
+    });
+    expect(lease.active).toBe(true);
+
+    expect(() => handoff.dispose()).not.toThrow();
+    expect(lease.releaseState).toBe("released");
+    expect(release).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops retrying a terminal release failure while retaining its receipt", () => {
+    const release = vi.fn<() => void>().mockImplementation(() => {
+      throw new Error("decoder cannot release");
+    });
+    const handoff = createMediaCapabilityHandoff({
+      capabilities: { images: true },
+      acquire() {
+        return {
+          id: "media/terminal",
+          release,
+        };
+      },
+    });
+    const lease = requireLease(handoff.acquire(SOURCE, BOUNDS, "3"));
+
+    for (let index = 0; index < MAX_MEDIA_RELEASE_ATTEMPTS; index += 1) {
+      expect(() => lease.release()).toThrow("decoder cannot release");
+    }
+    expect(lease.releaseState).toBe("release-terminal");
+    expect(lease.releaseAttempts).toBe(MAX_MEDIA_RELEASE_ATTEMPTS);
+    expect(lease.active).toBe(true);
+    expect(() => lease.release()).toThrow("decoder cannot release");
+    expect(release).toHaveBeenCalledTimes(MAX_MEDIA_RELEASE_ATTEMPTS);
+
+    let failure: unknown;
+    try {
+      handoff.dispose();
+    } catch (cause: unknown) {
+      failure = cause;
+    }
+    expect(failure).toBeInstanceOf(MediaCleanupError);
+    expect(failure).toMatchObject({
+      name: "MediaCleanupError",
+      unresolved: [
+        { id: "media/terminal", attempts: MAX_MEDIA_RELEASE_ATTEMPTS, state: "release-terminal" },
+      ],
+    });
+    expect(release).toHaveBeenCalledTimes(MAX_MEDIA_RELEASE_ATTEMPTS);
   });
 });
 

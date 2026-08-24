@@ -347,7 +347,9 @@ export {
   MAX_MEDIA_DECODE_PIXELS,
   MAX_MEDIA_DIMENSION,
   MAX_MEDIA_PAYLOAD_BYTES,
+  MAX_MEDIA_RELEASE_ATTEMPTS,
   MAX_MEDIA_SURFACE_CELLS,
+  MediaCleanupError,
   MediaInputError,
 } from "./media.ts";
 export type {
@@ -356,10 +358,13 @@ export type {
   MediaCapabilities,
   MediaCapabilityHandoff,
   MediaCapabilityHandoffOptions,
+  MediaDisposalReceipt,
   MediaDecodeLimits,
   MediaHostLease,
   MediaLease,
   MediaLeaseBinding,
+  MediaLeaseReleaseReceipt,
+  MediaLeaseReleaseState,
   MediaMimeType,
   MediaProps,
   MediaRequest,

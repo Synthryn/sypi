@@ -20,6 +20,8 @@ export const MAX_MEDIA_DECODE_PIXELS = 4 * 1024 * 1024;
 export const MAX_MEDIA_DIMENSION = 512;
 /** Maximum terminal-cell area for one media surface. */
 export const MAX_MEDIA_SURFACE_CELLS = 512 * 512;
+/** Maximum number of host release attempts for one media lease. */
+export const MAX_MEDIA_RELEASE_ATTEMPTS = 3;
 
 const MAX_MEDIA_ENCODED_LENGTH = Math.ceil((MAX_MEDIA_PAYLOAD_BYTES * 4) / 3) + 4;
 const MEDIA_MIME_TYPES = Object.freeze([
@@ -92,7 +94,38 @@ export interface MediaLease {
   readonly active: boolean;
   /** Present only on leases returned by the capability handoff. */
   readonly binding?: MediaLeaseBinding;
+  /** Release state, exposed for deterministic lifecycle diagnostics. */
+  readonly releaseState?: MediaLeaseReleaseState;
+  /** Number of host release calls made for this lease. */
+  readonly releaseAttempts?: number;
   release(): void;
+}
+
+export type MediaLeaseReleaseState = "active" | "release-failed" | "release-terminal" | "released";
+
+export interface MediaLeaseReleaseReceipt {
+  readonly id: string;
+  readonly attempts: number;
+  readonly state: "release-failed" | "release-terminal";
+  readonly error: Error;
+}
+
+export interface MediaDisposalReceipt {
+  readonly released: readonly string[];
+  readonly unresolved: readonly MediaLeaseReleaseReceipt[];
+}
+
+/** Cleanup failure retaining the host leases that still need recovery. */
+export class MediaCleanupError extends AggregateError {
+  readonly receipt: MediaDisposalReceipt;
+  readonly unresolved: readonly MediaLeaseReleaseReceipt[];
+
+  constructor(failures: readonly unknown[], receipt: MediaDisposalReceipt) {
+    super(failures, "media host cleanup failed");
+    this.name = "MediaCleanupError";
+    this.receipt = receipt;
+    this.unresolved = receipt.unresolved;
+  }
 }
 
 export interface MediaCapabilityHandoffOptions {
@@ -252,18 +285,26 @@ export function createMediaCapabilityHandoff(
       return lease;
     },
     dispose(): void {
-      if (disposed) return;
+      if (disposed && active.size === 0) return;
       disposed = true;
       const failures: unknown[] = [];
+      const released: string[] = [];
       for (const lease of active) {
         try {
           lease.release();
+          released.push(lease.id);
         } catch (cause: unknown) {
           failures.push(cause);
         }
       }
-      active.clear();
-      if (failures.length > 0) throw new AggregateError(failures, "media host cleanup failed");
+      const unresolved = [...active].map((lease) => lease.releaseReceipt()).filter(isReceipt);
+      if (failures.length > 0 || unresolved.length > 0) {
+        const receipt = Object.freeze({
+          released: Object.freeze(released),
+          unresolved: Object.freeze(unresolved),
+        });
+        throw new MediaCleanupError(failures, receipt);
+      }
     },
   });
 }
@@ -331,6 +372,9 @@ class MediaLeaseImpl implements MediaLease {
   readonly id: string;
   readonly binding: MediaLeaseBinding;
   #active = true;
+  #releaseState: MediaLeaseReleaseState = "active";
+  #releaseAttempts = 0;
+  #lastReleaseError: Error | null = null;
   readonly #hostLease: MediaHostLease;
   readonly #onRelease: () => void;
 
@@ -345,12 +389,59 @@ class MediaLeaseImpl implements MediaLease {
     return this.#active;
   }
 
+  get releaseState(): MediaLeaseReleaseState {
+    return this.#releaseState;
+  }
+
+  get releaseAttempts(): number {
+    return this.#releaseAttempts;
+  }
+
+  releaseReceipt(): MediaLeaseReleaseReceipt | null {
+    if (this.#lastReleaseError === null || this.#releaseState === "released") return null;
+    return Object.freeze({
+      id: this.id,
+      attempts: this.#releaseAttempts,
+      state:
+        this.#releaseState === "release-terminal"
+          ? ("release-terminal" as const)
+          : "release-failed",
+      error: this.#lastReleaseError,
+    });
+  }
+
   release(): void {
     if (!this.#active) return;
-    this.#active = false;
-    this.#onRelease();
-    this.#hostLease.release();
+    if (this.#releaseState === "release-terminal") {
+      throw this.#lastReleaseError ?? new Error(`media lease ${this.id} release failed`);
+    }
+    if (this.#releaseAttempts >= MAX_MEDIA_RELEASE_ATTEMPTS) {
+      this.#releaseState = "release-terminal";
+      throw this.#lastReleaseError ?? new Error(`media lease ${this.id} release failed`);
+    }
+    this.#releaseAttempts += 1;
+    try {
+      this.#hostLease.release();
+      this.#releaseState = "released";
+      this.#active = false;
+      this.#onRelease();
+    } catch (cause: unknown) {
+      const error = asReleaseError(cause, this.id);
+      this.#lastReleaseError = error;
+      this.#releaseState =
+        this.#releaseAttempts >= MAX_MEDIA_RELEASE_ATTEMPTS ? "release-terminal" : "release-failed";
+      throw cause;
+    }
   }
+}
+
+function isReceipt(value: MediaLeaseReleaseReceipt | null): value is MediaLeaseReleaseReceipt {
+  return value !== null;
+}
+
+function asReleaseError(cause: unknown, id: string): Error {
+  if (cause instanceof Error) return cause;
+  return new Error(`media lease ${id} release failed`, { cause });
 }
 
 function createMediaRequest(

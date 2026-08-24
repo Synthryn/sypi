@@ -45,7 +45,12 @@ stale, reused, forged, or mismatched leases fall back to the alt text.
 `createMediaCapabilityHandoff` lets a host-owned decoder acquire release-once
 leases while keeping terminal protocol bytes outside the public UI package.
 `Media` accepts no protocol or ANSI input, and payloads are bounded before a
-decoder is called.
+decoder is called. Host release failures retain the lease until the host
+acknowledges cleanup; callers may retry up to the bounded release-attempt
+limit. If handoff disposal still has unresolved leases, it throws a
+`MediaCleanupError` whose `receipt.unresolved` entries identify each lease,
+attempt count, and terminal or retryable failure state. A later disposal call
+retries unresolved leases, while terminal failures stop making host calls.
 
 The public primitives return immutable authoring values and need no framework
 or terminal handle:
