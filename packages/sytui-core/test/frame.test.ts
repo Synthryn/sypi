@@ -119,6 +119,28 @@ describe("SyTUI immutable CellFrame composition", () => {
     expect(Object.isFrozen(first.cursor)).toBe(true);
   });
 
+  it("snapshots caller fields before normalization to prevent a torn frame", () => {
+    let columnReads = 0;
+    const changingColumns = { value: 4 };
+    const changingInput = { ...baseInput };
+    Object.defineProperty(changingInput, "columns", {
+      configurable: true,
+      enumerable: true,
+      get: () => {
+        columnReads += 1;
+        const value = changingColumns.value;
+        changingColumns.value = 1;
+        return value;
+      },
+    });
+
+    const frame = requireFrame(composeCellFrame(changingInput));
+
+    expect(columnReads).toBe(1);
+    expect(frame.columns).toBe(4);
+    expect(frame.cells).toHaveLength(8);
+  });
+
   it("derives a full frame from Unicode spans without losing owners or source offsets", () => {
     const rendered = requireRender(
       renderUnicode({

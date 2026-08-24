@@ -123,7 +123,7 @@ const DEFAULT_STYLE: Readonly<CellStyleRecord> = Object.freeze({
 
 export function composeCellFrame(input: CellFrameInput): ContractResult<CellFrame> {
   try {
-    const normalized = normalizeInput(input);
+    const normalized = normalizeInput(snapshotCellFrameInput(input));
     const payload = composePayload(normalized);
     const frameHash = sha256Text(JSON.stringify(payload));
     const frame = Object.freeze({ ...payload, frameHash });
@@ -133,6 +133,81 @@ export function composeCellFrame(input: CellFrameInput): ContractResult<CellFram
   } catch (cause: unknown) {
     return frameFailure(cause);
   }
+}
+
+/**
+ * Capture the complete caller-owned input before validation starts. A frame
+ * must be derived from one coherent transaction even when an adapter reuses
+ * or updates its input objects while the synchronous composition runs.
+ */
+function snapshotCellFrameInput(input: CellFrameInput): CellFrameInput {
+  const cursor = input.cursor;
+  return Object.freeze({
+    cursor:
+      cursor === undefined || cursor === null
+        ? cursor
+        : Object.freeze({
+            column: cursor.column,
+            row: cursor.row,
+            shape: cursor.shape,
+            visible: cursor.visible,
+          }),
+    columns: input.columns,
+    frameId: input.frameId,
+    links: snapshotLinks(input.links),
+    rows: input.rows,
+    sceneRevision: input.sceneRevision,
+    spans: snapshotSpans(input.spans),
+    styles: snapshotStyles(input.styles),
+    themeProfileHash: input.themeProfileHash,
+    unicodeProfileHash: input.unicodeProfileHash,
+  });
+}
+
+function snapshotStyles(
+  styles: readonly CellFrameStyleInput[] | undefined,
+): readonly CellFrameStyleInput[] | undefined {
+  if (styles === undefined) return undefined;
+  if (styles.length > MAX_TABLE_ENTRIES) limit("style records", styles.length);
+  return Object.freeze(
+    styles.map((style) =>
+      Object.freeze({
+        attributes: Object.freeze([...style.attributes]),
+        background: style.background,
+        foreground: style.foreground,
+        id: style.id,
+      }),
+    ),
+  );
+}
+
+function snapshotLinks(
+  links: readonly CellFrameLinkInput[] | undefined,
+): readonly CellFrameLinkInput[] | undefined {
+  if (links === undefined) return undefined;
+  if (links.length > MAX_TABLE_ENTRIES) limit("link records", links.length);
+  return Object.freeze(links.map((link) => Object.freeze({ id: link.id, uri: link.uri })));
+}
+
+function snapshotSpans(spans: readonly CellFrameSpanInput[]): readonly CellFrameSpanInput[] {
+  if (spans.length > MAX_FRAME_CELLS) limit("frame spans", spans.length);
+  return Object.freeze(
+    spans.map((span) =>
+      Object.freeze({
+        hitOwner: span.hitOwner,
+        id: span.id,
+        linkId: span.linkId,
+        row: span.row,
+        semanticOwner: span.semanticOwner,
+        sourceEnd: span.sourceEnd,
+        sourceStart: span.sourceStart,
+        startColumn: span.startColumn,
+        styleId: span.styleId,
+        text: span.text,
+        width: span.width,
+      }),
+    ),
+  );
 }
 
 export function frameFromUnicode(
