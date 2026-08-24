@@ -14,7 +14,7 @@ import {
   ROOT_EXCLUSIONS,
 } from "./check-quality-policy.mjs";
 import { P4_04_ORCHESTRATION_BUDGETS } from "./check-quality-p4-04-budgets.mjs";
-import { verifyManifest } from "../../packages/sytui-spec/src/manifest.ts";
+import { checkPolicyFiles, checkSpecManifest } from "./check-quality-policy-checks.mjs";
 const ROOT = resolve(import.meta.dirname, "../..");
 const splitBudget = (maxLines, maxComplexity) =>
   Object.freeze({ maxLines, maxComplexity, nextSplit: "split" });
@@ -67,6 +67,11 @@ export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
     maxLines: 70,
     maxComplexity: 2,
     nextSplit: "split policy constants from source inventory",
+  }),
+  "scripts/sytui/check-quality-policy-checks.mjs": Object.freeze({
+    maxLines: 35,
+    maxComplexity: 6,
+    nextSplit: "split policy evidence from manifest verification",
   }),
   "scripts/sytui/check-security.mjs": Object.freeze({
     maxLines: 622,
@@ -919,40 +924,6 @@ function maskNonCode(source) {
 
 function isGeneratedDataFile(file) {
   return GENERATED_DATA_PATH.test(file.path) && GENERATED_DATA_HEADER.test(file.text);
-}
-
-function checkPolicyFiles(policyFiles, add) {
-  for (const file of policyFiles) {
-    if (!file.exists)
-      add(
-        "SYTUI-POLICY-RUNNER",
-        file.path,
-        "required policy runner is missing",
-        "keep the boundary and typed-error gates present",
-      );
-  }
-  const vectors = policyFiles.find((file) =>
-    file.path.endsWith("error-policy-vectors.json"),
-  )?.value;
-  if (!Array.isArray(vectors) || vectors.length < 4)
-    add(
-      "SYTUI-ERROR-VECTORS",
-      "scripts/sytui/error-policy-vectors.json",
-      "typed failure vector corpus is incomplete",
-      "keep representative refusal and recovery vectors",
-    );
-}
-
-function checkSpecManifest(manifest, add) {
-  const verification = verifyManifest(manifest);
-  if (!verification.ok) {
-    add(
-      "SYTUI-SPEC-MANIFEST",
-      "spec/sytui/manifest.json",
-      `SyTUI contract manifest is not trusted (${verification.error.code})`,
-      "restore the accepted manifest or publish a new trusted major.minor revision",
-    );
-  }
 }
 
 function packageReport(input, audit) {
