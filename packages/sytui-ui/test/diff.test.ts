@@ -329,6 +329,20 @@ describe("SyTUI Diff surface", () => {
     expect(surface.children[180]?.children).toHaveLength(1);
   });
 
+  it("fails soft after admitting only one pair of distinct long lines", () => {
+    const rows = Array.from({ length: 32 }, (_, index) =>
+      operationBudgetDiffRow(
+        index,
+        `${String(index)}:a${"\u0301".repeat(MAX_DIFF_LINE_LENGTH - 4)}`,
+        "b",
+      ),
+    );
+    const surface = Diff({ lines: rows, maxLines: rows.length });
+
+    expect(surface.children[0]?.children.length).toBeGreaterThan(1);
+    expect(surface.children[30]?.children).toHaveLength(1);
+  });
+
   it("falls back instead of throwing when generated spans exceed the per-line cap", () => {
     const width = MAX_DIFF_SPANS_PER_LINE + 128;
     const before = Array.from({ length: width }, (_, index) =>

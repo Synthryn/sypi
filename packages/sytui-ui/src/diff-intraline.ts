@@ -10,6 +10,10 @@ export const MAX_DIFF_INTRA_LINE_WORK = 4_000_000;
 const MAX_DIFF_INTRA_LINE_OPERATIONS = 32_768;
 /** Maximum dynamic-programming cells admitted for one intraline pair. */
 const MAX_DIFF_INTRA_LINE_MATRIX_CELLS = 1_048_576;
+/** Keep pathological long lines from consuming the whole render transaction. */
+const MAX_DIFF_INTRA_LINE_LONG_SEGMENTATIONS = 2;
+const MAX_DIFF_INTRA_LINE_LONG_SEGMENT_LENGTH = MAX_DIFF_INTRA_LINE_GRAPHEMES;
+const MAX_DIFF_INTRA_LINE_CACHE_ENTRIES = 16;
 
 export type IntralineBudget = {
   workRemaining: number;
@@ -79,6 +83,7 @@ export function withIntralineSpans(
 ): readonly NormalizedDiffLine[] {
   const result = [...rows];
   if (!enabled || rows.length < 2 || budget.spansRemaining <= 0) return Object.freeze(result);
+  const segmentation = createGraphemeSegmentationState();
   for (let index = 0; index + 1 < result.length; index += 1) {
     if (budget.workRemaining <= 0 || budget.operationsRemaining <= 0) break;
     const removed = result[index];
@@ -93,7 +98,7 @@ export function withIntralineSpans(
     ) {
       continue;
     }
-    const pair = intralinePair(removed.content, added.content, budget);
+    const pair = intralinePair(removed.content, added.content, budget, segmentation);
     if (pair === null) continue;
     const pairSpanCount = pair.value.removed.length + pair.value.added.length;
     if (pairSpanCount > budget.spansRemaining) break;
@@ -127,10 +132,23 @@ interface IntralineOperation {
   readonly text: string;
 }
 
+interface GraphemeSegmentationState {
+  readonly cache: Map<string, readonly string[] | null>;
+  longSegmentationsRemaining: number;
+}
+
+function createGraphemeSegmentationState(): GraphemeSegmentationState {
+  return {
+    cache: new Map(),
+    longSegmentationsRemaining: MAX_DIFF_INTRA_LINE_LONG_SEGMENTATIONS,
+  };
+}
+
 function intralinePair(
   before: string,
   after: string,
   budget: IntralineBudget,
+  segmentation: GraphemeSegmentationState,
 ): IntralinePairResult | null {
   if (before.length + after.length > budget.operationsRemaining) budget.operationsRemaining = 0;
   if (budget.operationsRemaining === 0) return null;
@@ -141,8 +159,8 @@ function intralinePair(
   let oldClusters: readonly string[] | null;
   let newClusters: readonly string[] | null;
   try {
-    oldClusters = graphemeParts(before);
-    newClusters = graphemeParts(after);
+    oldClusters = graphemeParts(before, segmentation);
+    newClusters = graphemeParts(after, segmentation);
   } catch (cause: unknown) {
     if (cause instanceof RangeError || cause instanceof TypeError) return null;
     throw cause;
@@ -182,15 +200,39 @@ function intralineWorkEstimate(beforeLength: number, afterLength: number): numbe
   return (beforeLength + 1) * (afterLength + 1) + beforeLength + afterLength;
 }
 
-function graphemeParts(value: string): readonly string[] | null {
+function graphemeParts(
+  value: string,
+  segmentation: GraphemeSegmentationState,
+): readonly string[] | null {
+  if (segmentation.cache.has(value)) return segmentation.cache.get(value) ?? null;
+  const isLong = value.length > MAX_DIFF_INTRA_LINE_LONG_SEGMENT_LENGTH;
+  if (isLong) {
+    if (segmentation.longSegmentationsRemaining <= 0) return null;
+    segmentation.longSegmentationsRemaining -= 1;
+  }
   const result = segmentUnicode({ text: value });
-  if (!result.ok) return null;
+  if (!result.ok) {
+    cacheGraphemeParts(segmentation, value, null);
+    return null;
+  }
   const clusters = result.value.clusters;
   if (clusters.some((cluster) => cluster.kind === "hard-break" || cluster.text.length === 0)) {
+    cacheGraphemeParts(segmentation, value, null);
     return null;
   }
   const parts = clusters.map((cluster) => cluster.text);
-  return parts.join("") === value ? parts : null;
+  const valid = parts.join("") === value ? parts : null;
+  cacheGraphemeParts(segmentation, value, valid);
+  return valid;
+}
+
+function cacheGraphemeParts(
+  segmentation: GraphemeSegmentationState,
+  value: string,
+  parts: readonly string[] | null,
+): void {
+  if (segmentation.cache.size >= MAX_DIFF_INTRA_LINE_CACHE_ENTRIES) return;
+  segmentation.cache.set(value, parts);
 }
 
 function alignGraphemes(

@@ -73,6 +73,7 @@ function spanKind(value: unknown): DiffSpanKind {
 }
 
 export function boundedLine(value: string): string {
+  if (value.length <= MAX_DIFF_LINE_LENGTH && !hasDiffControlCharacter(value)) return value;
   let sanitized = "";
   for (const character of value) {
     const codePoint = character.codePointAt(0) ?? 0;
@@ -82,4 +83,12 @@ export function boundedLine(value: string): string {
     if (sanitized.length === MAX_DIFF_LINE_LENGTH) break;
   }
   return sanitized;
+}
+
+function hasDiffControlCharacter(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const codePoint = value.charCodeAt(index);
+    if (codePoint <= 0x1f || codePoint === 0x7f) return true;
+  }
+  return false;
 }
