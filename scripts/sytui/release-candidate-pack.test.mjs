@@ -6,13 +6,15 @@ import { test } from "node:test";
 
 import {
   buildArtifactManifest,
-  buildReleaseCandidateReceipt,
   canonicalJson,
   digestText,
-  validateReleaseCandidateReceipt,
-  validateReleaseCandidate,
-  writeConsumer,
 } from "./release-candidate-pack-support.mjs";
+import { validateReleaseCandidate } from "./release-candidate-pack-validation.mjs";
+import {
+  buildReleaseCandidateReceipt,
+  validateReleaseCandidateReceipt,
+} from "./release-candidate-pack-receipt.mjs";
+import { writeConsumer } from "./release-candidate-pack-consumer.mjs";
 
 const PACKAGE_NAME = "sytui";
 const PACKAGE_VERSION = "0.0.0";
@@ -99,7 +101,9 @@ test("refuses a changed internal pin and does not permit a package rollback", ()
 });
 
 test("keeps release candidate command offline and hook-free", () => {
-  const source = readFileSync(new URL("./release-candidate-pack.mjs", import.meta.url), "utf8");
+  const source = ["release-candidate-pack.mjs", "release-candidate-pack-validation.mjs"]
+    .map((name) => readFileSync(new URL(`./${name}`, import.meta.url), "utf8"))
+    .join("\n");
   assert.match(source, /--ignore-scripts/u);
   assert.match(source, /--registry=/u);
   assert.doesNotMatch(source, /--legacy-peer-deps|--omit=peer/u);

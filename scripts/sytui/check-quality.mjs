@@ -14,6 +14,7 @@ import {
   ROOT_EXCLUSIONS,
 } from "./check-quality-policy.mjs";
 import { P4_04_ORCHESTRATION_BUDGETS } from "./check-quality-p4-04-budgets.mjs";
+import { RELEASE_CANDIDATE_PACK_BUDGETS } from "./release-candidate-pack-budgets.mjs";
 import { checkPolicyFiles, checkSpecManifest } from "./check-quality-policy-checks.mjs";
 const ROOT = resolve(import.meta.dirname, "../..");
 const splitBudget = (maxLines, maxComplexity) =>
@@ -23,8 +24,6 @@ const PACKAGE_GRAPHS = JSON.parse(
 );
 export const PACKAGE_GRAPH = Object.freeze(PACKAGE_GRAPHS.runtime);
 export const PACKAGE_TEST_GRAPH = Object.freeze(PACKAGE_GRAPHS.test);
-// Existing orchestration files are grandfathered at their checked-in size. A
-// future split may lower a limit, but adding behavior must not raise one.
 export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
   "scripts/sytui/release-lab-accessibility-probe.mjs": splitBudget(46, 7),
   "scripts/sytui/release-lab-route-support.mjs": splitBudget(33, 1),
@@ -118,6 +117,7 @@ export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
     maxComplexity: 44,
     nextSplit: "candidate validation from packing and consumer fixture generation",
   }),
+  ...RELEASE_CANDIDATE_PACK_BUDGETS,
   "scripts/sytui/r1-06-integrated-soak-args.mjs": Object.freeze({
     maxLines: 21,
     maxComplexity: 7,
@@ -326,7 +326,6 @@ export function auditQuality(input) {
     policyFileCount: input.policyFiles.filter((file) => file.exists).length,
   });
 }
-
 export function writeQualityReports(input, audit, reportDirectory) {
   mkdirSync(reportDirectory, { recursive: true });
   const attribution = {
