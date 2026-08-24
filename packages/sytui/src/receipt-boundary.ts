@@ -124,16 +124,29 @@ function adaptInteractionError(value: unknown): PublicInteractionError {
 
 export function adaptRunReceipt(value: unknown): SytuiRunReceipt {
   const receipt = readRecord(value, "run receipt");
+  const outcome = requiredEnum(
+    requiredField(receipt, "outcome"),
+    ["closed", "eof", "terminated", "unavailable"] as const,
+    "run outcome",
+  );
+  const signal = requiredEnum(
+    requiredField(receipt, "signal"),
+    ["SIGINT", "SIGTERM", "interrupt", "terminate", null] as const,
+    "run signal",
+  );
+  if (outcome === "terminated" && signal !== "SIGTERM" && signal !== "terminate") {
+    throw new TypeError("terminated run must include a termination signal");
+  }
+  if (outcome !== "terminated" && (signal === "SIGTERM" || signal === "terminate")) {
+    throw new TypeError("termination signal requires a terminated run");
+  }
   return Object.freeze({
     close: adaptCloseReport(requiredField(receipt, "close")),
     error: adaptPublicFailure(requiredField(receipt, "error")),
     framesWritten: nonNegativeInteger(requiredField(receipt, "framesWritten"), "frames written"),
     inputEvents: nonNegativeInteger(requiredField(receipt, "inputEvents"), "input events"),
-    outcome: requiredEnum(
-      requiredField(receipt, "outcome"),
-      ["closed", "eof", "unavailable"] as const,
-      "run outcome",
-    ),
+    outcome,
+    signal,
     steps: nonNegativeInteger(requiredField(receipt, "steps"), "run steps"),
   });
 }

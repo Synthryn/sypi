@@ -37,6 +37,7 @@ const runReceipt: SytuiRunReceipt = {
   framesWritten: 0,
   inputEvents: 0,
   outcome: "unavailable",
+  signal: null,
   steps: 0,
 };
 

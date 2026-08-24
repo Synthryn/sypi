@@ -17,6 +17,7 @@ import {
   type InputInteractionHostOptions,
   type NodeHostReadReceipt,
   type InputInteractionArtifactSnapshot,
+  type NodeTerminalApp,
   type StdioJobControlSignalSource,
   type StdioInputStream,
   type StdioOutputStream,
@@ -36,14 +37,14 @@ import {
   validateInputBindings,
 } from "./input-binding.ts";
 import { createInputAttachmentManager, createInputAwareSource } from "./input-attachment.ts";
-import { bindInputBindingLifecycle } from "./input-binding-lifecycle.ts";
 import {
   combineInterruptCleanupFailure,
-  createInterruptCloser,
+  applySytuiRunSignal,
+  bindAssembledPublicApp,
   createSytuiInteractionSurface,
-  exposeLifecycle,
-  hasInterrupt,
+  createInterruptLifecycle,
   installInterruptHandlers,
+  interruptSignal,
 } from "./app-lifecycle.ts";
 import { adaptPublicApp, adaptPublicFailure } from "./error-boundary.ts";
 import { SytuiAppError } from "./errors.ts";
@@ -62,6 +63,7 @@ import {
   type SytuiRenderOptions,
   type SytuiRenderRoot,
   type SytuiRunReceipt,
+  type SytuiRunSignal,
   type SytuiStaticSource,
 } from "./facade-types.ts";
 import { projectedHoverOwner } from "./hover-state.ts";
@@ -441,20 +443,18 @@ function createSytuiAppInternal<State>(
       () => currentInteraction?.snapshot.focusedNodeId ?? null,
     );
     const dimensions = initialViewport(options, render);
+    const lifecycle = createInterruptLifecycle(interrupts?.enabled !== false);
     const interactionParts = createPublicInteraction(
       existingInteractionOptions,
       interactionOptions,
       dimensions,
       configuredKeymap,
+      lifecycle.requestClose,
     );
-    const publicInteraction = interactionParts.interaction;
-    const interactionSurface = interactionParts.surface;
+    const { interaction: publicInteraction, surface: interactionSurface } = interactionParts;
     currentInteraction = publicInteraction;
-    let app: SytuiApp<State> | null = null;
-    let suspendForJobControl: (() => void) | null = null;
-    let resumeFromJobControl: (() => void) | null = null;
-    const closeOnInterrupt = createInterruptCloser(() => app?.close());
-    const read = createReadHandler(interrupts, onRead, closeOnInterrupt);
+    let suspendForJobControl: (() => void) | null = null,
+      resumeFromJobControl: (() => void) | null = null;
     const assembled = assemblePublicNodeApp({
       dimensions,
       environment,
@@ -465,7 +465,7 @@ function createSytuiAppInternal<State>(
       jobControlSource,
       jobControlStop: jobControlOptions.stop,
       jobControlSuspended: () => suspendForJobControl?.(),
-      onRead: read,
+      onRead: createReadHandler(interrupts, onRead, lifecycle.requestClose),
       output,
       rawMode,
       renderRoot,
@@ -479,11 +479,15 @@ function createSytuiAppInternal<State>(
     suspendForJobControl = () => assembled.app.suspendForJobControl();
     resumeFromJobControl = () => assembled.app.resumeFromJobControl();
     resolvedStyleEnvironment = assembled.app.styleEnvironment;
-    app = bindInputBindingLifecycle(
-      exposeLifecycle(assembled.app, interactionSurface, configuredKeymap),
+    const publicApp = bindAssembledPublicApp<State>(
+      assembled,
+      interactionSurface,
+      configuredKeymap,
+      lifecycle.signal,
       interactionOptions,
     );
-    return adaptPublicApp(app);
+    lifecycle.attach(() => publicApp.close());
+    return adaptPublicApp(publicApp);
   } catch (cause: unknown) {
     throw adaptPublicFailure(cause);
   }
@@ -494,6 +498,7 @@ function createPublicInteraction(
   interactionOptions: ReturnType<typeof createActionInteractionOptions>,
   dimensions: TerminalDimensions,
   configuredKeymap: PublicTypes.SytuiCompiledKeymap | null,
+  onInterrupt: ((signal: SytuiRunSignal) => void) | undefined,
 ): {
   readonly interaction: ReturnType<typeof createFacadeInteractionHost>;
   readonly surface: ReturnType<typeof createSytuiInteractionSurface>;
@@ -512,7 +517,10 @@ function createPublicInteraction(
     },
     dimensions,
   );
-  return Object.freeze({ interaction, surface: createSytuiInteractionSurface(interaction) });
+  return Object.freeze({
+    interaction,
+    surface: createSytuiInteractionSurface(interaction, onInterrupt),
+  });
 }
 
 interface PublicNodeAssemblyRequest<State> {
@@ -537,7 +545,7 @@ interface PublicNodeAssemblyRequest<State> {
 
 function assemblePublicNodeApp<State>(
   request: PublicNodeAssemblyRequest<State>,
-): ReturnType<typeof createNodeTerminalApp> {
+): NodeTerminalApp<State, PublicTypes.UIElement> {
   return createNodeTerminalApp({
     ...(request.environment === undefined ? {} : { environment: request.environment }),
     dimensions: request.dimensions,
@@ -573,12 +581,15 @@ export async function runSytuiApp<State>(
 ): Promise<SytuiRunReceipt> {
   const app = createSytuiAppInternal(options, true);
   let removeSignals: (() => void) | null = null;
+  let processSignal: SytuiRunSignal | null = null;
   let outcome:
     | Readonly<{ readonly kind: "fulfilled"; readonly value: SytuiRunReceipt }>
     | Readonly<{ readonly kind: "rejected"; readonly cause: unknown }>
     | null = null;
   try {
-    removeSignals = installInterruptHandlers(app, options.advanced?.interrupts);
+    removeSignals = installInterruptHandlers(app, options.advanced?.interrupts, (signal) => {
+      processSignal ??= signal;
+    });
     outcome = Object.freeze({ kind: "fulfilled", value: await app.run() });
   } catch (cause: unknown) {
     let failure: unknown = cause;
@@ -612,7 +623,7 @@ export async function runSytuiApp<State>(
     });
   }
   if (outcome.kind === "rejected") throw adaptPublicFailure(outcome.cause);
-  return outcome.value;
+  return applySytuiRunSignal(outcome.value, processSignal);
 }
 
 /** Familiar alias for the default SyTUI application entry point. */
@@ -757,11 +768,14 @@ function resolveJobControlOptions(
 function createReadHandler(
   interrupts: SytuiInterruptOptions | undefined,
   onRead: ((receipt: NodeHostReadReceipt) => void) | undefined,
-  closeOnInterrupt: () => void,
+  onInterrupt: (signal: SytuiRunSignal) => void,
 ): ((receipt: NodeHostReadReceipt) => void) | undefined {
   if (interrupts?.enabled === false && onRead === undefined) return undefined;
   return (receipt: NodeHostReadReceipt): void => {
-    if (interrupts?.enabled !== false && hasInterrupt(receipt.events)) closeOnInterrupt();
+    if (interrupts?.enabled !== false) {
+      const signal = interruptSignal(receipt.events);
+      if (signal !== null) onInterrupt(signal);
+    }
     onRead?.(receipt);
   };
 }

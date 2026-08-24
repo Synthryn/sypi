@@ -126,7 +126,7 @@ describe("sytui job-control lifecycle", () => {
     expect(output.bytes.length).toBeGreaterThan(initialBytes);
 
     processHooks.emit("SIGTERM");
-    await expect(running).resolves.toMatchObject({ outcome: "closed" });
+    await expect(running).resolves.toMatchObject({ outcome: "terminated", signal: "SIGTERM" });
     expect(processHooks.listenerCount("SIGTSTP")).toBe(0);
     expect(processHooks.listenerCount("SIGCONT")).toBe(0);
     expect(input.rawCalls).toEqual([true, false, true, false]);

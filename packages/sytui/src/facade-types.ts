@@ -64,6 +64,12 @@ export const DEFAULT_RESOURCE_PROFILE: SytuiResourceProfile = Object.freeze({
 /** Signals for which the facade can request an orderly terminal close. */
 export type SytuiProcessSignal = "SIGINT" | "SIGTERM";
 
+/** Signal source recorded on a completed public run receipt. */
+export type SytuiRunSignal = SytuiProcessSignal | "interrupt" | "terminate";
+
+/** Stable public outcome for one high-level terminal run. */
+export type SytuiRunOutcome = "closed" | "eof" | "terminated" | "unavailable";
+
 /** Process-signal ownership for a high-level run. */
 export type SytuiSignalPolicy = "owned" | "caller";
 
@@ -283,7 +289,9 @@ export interface SytuiRunReceipt {
   readonly error: unknown;
   readonly framesWritten: number;
   readonly inputEvents: number;
-  readonly outcome: "closed" | "eof" | "unavailable";
+  /** The signal that requested closure, when a signal path ended the run. */
+  readonly signal: SytuiRunSignal | null;
+  readonly outcome: SytuiRunOutcome;
   readonly steps: number;
 }
 

@@ -1699,7 +1699,7 @@ describe("sytui public facade", () => {
       ]),
     );
     input.emit("data", Uint8Array.from([0x03]));
-    await expect(running).resolves.toMatchObject({ outcome: "closed" });
+    await expect(running).resolves.toMatchObject({ outcome: "closed", signal: "interrupt" });
     expect(controller.snapshot.value).toBe("b");
     await app.close();
   });
@@ -1974,7 +1974,7 @@ describe("sytui public facade", () => {
       "after",
     );
     input.emit("data", Uint8Array.from([0x03]));
-    await expect(running).resolves.toMatchObject({ outcome: "closed" });
+    await expect(running).resolves.toMatchObject({ outcome: "closed", signal: "interrupt" });
     expect(input.isRaw).toBe(false);
     expect(input.listenerCount("data")).toBe(0);
   });
@@ -2365,7 +2365,7 @@ describe("sytui public facade", () => {
     expect(processHooks.listenerCount("SIGTERM")).toBe(1);
     processHooks.emit("SIGTERM");
 
-    await expect(running).resolves.toMatchObject({ outcome: "closed" });
+    await expect(running).resolves.toMatchObject({ outcome: "terminated", signal: "SIGTERM" });
     expect(processHooks.listenerCount("SIGINT")).toBe(0);
     expect(processHooks.listenerCount("SIGTERM")).toBe(0);
     expect(input.rawCalls).toEqual([true, false]);

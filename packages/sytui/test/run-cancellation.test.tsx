@@ -5,6 +5,7 @@ import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  createApp,
   runApp,
   staticSource,
   type SytuiProcessHooks,
@@ -109,7 +110,44 @@ describe("sytui run lifecycle cancellation", () => {
     await handlerStarted.promise;
 
     await expect(withTimeout(running)).resolves.toMatchObject({
-      outcome: "closed",
+      outcome: "terminated",
+      signal: "SIGTERM",
+      close: { outcome: "closed" },
+    });
+    expect(processHooks.listenerCount("SIGINT")).toBe(0);
+    expect(processHooks.listenerCount("SIGTERM")).toBe(0);
+  });
+
+  it("returns a typed termination receipt for a terminate interaction", async () => {
+    const input = new TestInput();
+    const processHooks = new TestProcessHooks();
+    const app = createApp({
+      advanced: {
+        environment: {
+          inputIsTTY: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
+        input,
+        interrupts: { process: processHooks },
+        output: new TestOutput(),
+      },
+      source: staticSource(<text>ready</text>),
+    });
+
+    const running = app.run();
+    await vi.waitFor(() => expect(input.listenerCount("data")).toBe(1), { timeout: 100 });
+    const dispatch = app.interaction.dispatch({
+      routeGeneration: "1",
+      signal: "terminate",
+      type: "signal",
+    });
+    expect(dispatch).toMatchObject({ ok: true });
+    await expect(withTimeout(running)).resolves.toMatchObject({
+      outcome: "terminated",
+      signal: "terminate",
       close: { outcome: "closed" },
     });
     expect(processHooks.listenerCount("SIGINT")).toBe(0);

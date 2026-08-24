@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   adaptInteractionDispatchResult,
   adaptPublicArray,
+  adaptRunReceipt,
   adaptStepReceipt,
 } from "../src/receipt-boundary.ts";
 import type { SytuiInteractionDispatchResult } from "../src/index.ts";
@@ -11,6 +12,38 @@ const secret = "Authorization: Bearer interaction-secret";
 const control = "private\u001b]8;;https://example.test\u0007diagnostic\u0007";
 
 describe("public receipt boundary diagnostics", () => {
+  it("requires a coherent typed termination signal on run receipts", () => {
+    const receipt = {
+      close: {
+        finishedAtMs: null,
+        issues: [],
+        outcome: "closed" as const,
+        startedAtMs: null,
+        steps: [],
+      },
+      error: null,
+      framesWritten: 0,
+      inputEvents: 0,
+      outcome: "terminated" as const,
+      signal: "SIGTERM" as const,
+      steps: 0,
+    };
+
+    expect(adaptRunReceipt(receipt)).toMatchObject({
+      outcome: "terminated",
+      signal: "SIGTERM",
+    });
+    expect(() => adaptRunReceipt({ ...receipt, signal: null })).toThrowError(
+      "terminated run must include a termination signal",
+    );
+    expect(() =>
+      adaptRunReceipt({ ...receipt, outcome: "closed" as const, signal: "SIGTERM" as const }),
+    ).toThrowError("termination signal requires a terminated run");
+    expect(() => adaptRunReceipt({ ...receipt, signal: "SIGHUP" })).toThrowError(
+      "invalid run signal",
+    );
+  });
+
   it("owns redaction and sanitizes nested dispatch errors", () => {
     const result = adaptInteractionDispatchResult({
       ok: false,
