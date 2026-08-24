@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
 
@@ -9,7 +9,10 @@ import {
   canonicalJson,
   digestText,
 } from "./release-candidate-pack-support.mjs";
-import { validateReleaseCandidate } from "./release-candidate-pack-validation.mjs";
+import {
+  resolveTarballDestination,
+  validateReleaseCandidate,
+} from "./release-candidate-pack-validation.mjs";
 import {
   buildReleaseCandidateReceipt,
   validateReleaseCandidateReceipt,
@@ -98,6 +101,48 @@ test("refuses a changed internal pin and does not permit a package rollback", ()
     /metadata changed/u,
   );
   assert.equal(artifact.packages[0].metadata.dependencies["@sytui/core"], PACKAGE_VERSION);
+});
+
+test("rejects unsafe tarball filenames before candidate admission", () => {
+  const entries = new Map([[PACKAGE_NAME, { manifest: PACKAGE_MANIFEST }]]);
+  for (const filename of [
+    "",
+    ".",
+    "..",
+    "../outside.tgz",
+    "nested/outside.tgz",
+    "nested\\outside.tgz",
+    "/tmp/outside.tgz",
+    "C:\\tmp\\outside.tgz",
+  ]) {
+    const mismatched = candidate();
+    mismatched.packages[0].tarball.filename = filename;
+    assert.throws(
+      () => validateReleaseCandidate(mismatched, METADATA, SPEC_MANIFEST, entries),
+      /tarball filename must be a non-empty basename/u,
+      filename,
+    );
+  }
+});
+
+test("resolves an accepted tarball filename beneath the tarballs directory", () => {
+  const root = mkdtempSync(join(tmpdir(), "sytui-release-tarballs-"));
+  const tarballs = join(root, "tarballs");
+  try {
+    assert.equal(
+      resolveTarballDestination(tarballs, "sytui-0.0.0.tgz"),
+      join(resolve(tarballs), "sytui-0.0.0.tgz"),
+    );
+    for (const filename of ["../outside.tgz", "nested/outside.tgz", "/tmp/outside.tgz"]) {
+      assert.throws(
+        () => resolveTarballDestination(tarballs, filename),
+        /tarball filename must be a non-empty basename/u,
+        filename,
+      );
+    }
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
 });
 
 test("keeps release candidate command offline and hook-free", () => {

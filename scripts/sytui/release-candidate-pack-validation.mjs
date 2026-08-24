@@ -7,8 +7,44 @@ import {
   runCommand,
   sameJson,
 } from "./release-candidate-pack-support.mjs";
+import { basename, isAbsolute, relative, resolve, sep, win32 } from "node:path";
 
 const DIGEST_PATTERN = /^[0-9a-f]{64}$/u;
+const WINDOWS_DRIVE_PATH_PATTERN = /^[A-Za-z]:/u;
+
+function invalidTarballFilename() {
+  throw new Error("release candidate tarball filename must be a non-empty basename");
+}
+
+export function resolveTarballDestination(tarballsDirectory, filename) {
+  if (
+    typeof filename !== "string" ||
+    filename.length === 0 ||
+    filename === "." ||
+    filename === ".." ||
+    filename !== basename(filename) ||
+    /[\\/]/u.test(filename) ||
+    isAbsolute(filename) ||
+    win32.isAbsolute(filename) ||
+    WINDOWS_DRIVE_PATH_PATTERN.test(filename)
+  ) {
+    invalidTarballFilename();
+  }
+  const root = resolve(tarballsDirectory);
+  const destination = resolve(root, filename);
+  const relativeDestination = relative(root, destination);
+  if (
+    relativeDestination.length === 0 ||
+    relativeDestination === ".." ||
+    relativeDestination.startsWith(`..${sep}`) ||
+    isAbsolute(relativeDestination) ||
+    win32.isAbsolute(relativeDestination)
+  ) {
+    invalidTarballFilename();
+  }
+  return destination;
+}
+
 function expectedPackageSet(metadata) {
   return {
     version: metadata.packageSet.version,
@@ -60,6 +96,7 @@ function validatePackageRecord(record, candidate, entries, packageRecords) {
   if (record.metadataDigest !== digestText(canonicalJson(record.metadata))) {
     throw new Error(`release candidate metadata digest changed for ${record.name}`);
   }
+  resolveTarballDestination("tarballs", record.tarball?.filename);
   if (!DIGEST_PATTERN.test(record.tarball?.sha256 ?? "")) {
     throw new Error(`release candidate ${record.name} has an invalid tarball digest`);
   }
