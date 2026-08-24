@@ -59,7 +59,7 @@ describe("JSX style authoring integration", () => {
     const className = jsx(Text, {
       id: "class-name",
       text: "same",
-      className: "fg-text bg-surface bold",
+      className: cx("fg-text bg-surface bold"),
     });
     const utilities = jsx(Text, {
       id: "class-name",
@@ -226,7 +226,7 @@ describe("JSX style authoring integration", () => {
     const unknownConditional = jsx(Text, {
       id: "conditional-unknown",
       text: "bad",
-      className: "row focus:not-a-utility",
+      className: cx("row", "focus:not-a-utility"),
     });
     expect(projectElement(unknownConditional, baseOptions)).toMatchObject({
       ok: false,

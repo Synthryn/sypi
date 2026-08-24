@@ -52,6 +52,13 @@ const EXPECTED_SHELL_RELATIONSHIP_COUNT: Readonly<Record<20 | 40 | 80 | 120, num
   120: 6,
 };
 
+function expectedShellRelationshipCount(columns: number): number {
+  if (columns !== 20 && columns !== 40 && columns !== 80 && columns !== 120) {
+    throw new Error(`unexpected shell width ${String(columns)}`);
+  }
+  return EXPECTED_SHELL_RELATIONSHIP_COUNT[columns];
+}
+
 describe("@sytui/ui responsive shell", () => {
   it("keeps auto width bounded until the renderer supplies its viewport", () => {
     expect(boundedColumns("auto")).toBe(80);
@@ -263,7 +270,7 @@ describe("@sytui/ui responsive shell", () => {
 
       expect(rendered.scene.nodes.every((node) => node.id.length <= 128)).toBe(true);
       expect(relationships.every((relationship) => nodeIds.has(relationship))).toBe(true);
-      expect(relationships.length).toBe(EXPECTED_SHELL_RELATIONSHIP_COUNT[columns]);
+      expect(relationships.length).toBe(expectedShellRelationshipCount(columns));
     },
   );
 

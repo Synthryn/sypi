@@ -295,7 +295,11 @@ describe("component test renderer", () => {
     const commands: string[] = [];
     const handled: string[] = [];
     const renderer = testRender(boundedButton(), {
-      actions: { "button.activate": ({ commandId }) => handled.push(commandId) },
+      actions: {
+        "button.activate": ({ commandId }) => {
+          handled.push(commandId);
+        },
+      },
       onCommand: (command) => {
         commands.push(command.commandId);
       },
