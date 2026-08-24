@@ -16,5 +16,8 @@ describe("@sytui/core public render cache types", () => {
     expect(cache.maxEntries).toBe(options.maxEntries);
     expect(cache.size).toBe(0);
     expect(stats).toEqual({ bypasses: 0, evictions: 0, hits: 0, misses: 0 });
+    expect(Object.isFrozen(stats)).toBe(true);
+    cache.clear();
+    expect(cache.size).toBe(0);
   });
 });

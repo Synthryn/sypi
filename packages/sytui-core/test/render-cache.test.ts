@@ -165,6 +165,43 @@ describe("scene render cache", () => {
     expect(cache.stats).toEqual({ bypasses: 1, evictions: 0, hits: 0, misses: 1 });
   });
 
+  it("clears retained frames while keeping cumulative lifecycle statistics", () => {
+    const cache = createSceneRenderCache({ maxEntries: 1 });
+    const scene = textScene("clear me");
+    const options = { viewport: { columns: 20, rows: 4 } };
+
+    const first = requireRender(cache.render(scene, options));
+    const reused = requireRender(cache.render(scene, options));
+    expect(reused).toBe(first);
+    expect(cache.size).toBe(1);
+
+    cache.clear();
+    expect(cache.size).toBe(0);
+    expect(cache.stats).toEqual({ bypasses: 0, evictions: 0, hits: 1, misses: 1 });
+
+    const afterClear = requireRender(cache.render(scene, options));
+    expect(afterClear).not.toBe(first);
+    expect(cache.size).toBe(1);
+    expect(cache.stats).toEqual({ bypasses: 0, evictions: 0, hits: 1, misses: 2 });
+  });
+
+  it("keeps repeated renders bounded and reuses one immutable result", () => {
+    const cache = createSceneRenderCache({ maxEntries: 2 });
+    const scene = textScene("steady state");
+    const options = { viewport: { columns: 80, rows: 24 } };
+    const results: SceneRenderResult[] = [];
+
+    for (let attempt = 0; attempt < 512; attempt += 1) {
+      const rendered = requireRender(cache.render(scene, options));
+      results.push(rendered);
+      expect(cache.size).toBeLessThanOrEqual(cache.maxEntries);
+    }
+
+    expect(new Set(results).size).toBe(1);
+    expect(cache.size).toBe(1);
+    expect(cache.stats).toEqual({ bypasses: 0, evictions: 0, hits: 511, misses: 1 });
+  });
+
   it("evicts least-recently-used entries at the configured bound", () => {
     const cache = createSceneRenderCache({ maxEntries: 2 });
     const scene = textScene("stable");

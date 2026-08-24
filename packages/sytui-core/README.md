@@ -109,6 +109,32 @@ clamped to the previous reading, and a throwing or non-finite clock returns a
 typed render failure instead of escaping the render boundary. Metrics are
 diagnostic only and never change frame output.
 
+## Bounded scene render cache
+
+`createSceneRenderCache` is an opt-in, app-owned cache for repeated renders of
+the same scene and render options. It retains complete immutable render results,
+uses a least-recently-used policy, and rejects an unbounded `maxEntries`
+configuration. The cache re-admits every caller-owned scene before looking up a
+result, so mutating a scene cannot return a stale frame:
+
+```ts
+import { createSceneRenderCache } from "@sytui/core";
+
+const cache = createSceneRenderCache({ maxEntries: 64 });
+const options = { viewport: { columns: 80, rows: 24 } };
+const first = cache.render(scene, options);
+const next = cache.render(scene, options);
+if (!first.ok || !next.ok) throw new Error("scene render failed");
+if (first.value !== next.value) throw new Error("render cache did not reuse the frame");
+```
+
+`cache.size` is always at most `cache.maxEntries`. `cache.stats` is a frozen,
+typed snapshot with cumulative `hits`, `misses`, `evictions`, and `bypasses`.
+Calling `clear()` removes retained frames without resetting those counters;
+use it when application-owned state outside the scene (for example, a custom
+surface registry) changes. Diagnostic metrics and custom-surface registrations
+intentionally bypass reuse, so callers can observe fresh per-call output.
+
 ## Packed consumer check
 
 Run `npm run pack:check` to build this package and its local runtime closure,
