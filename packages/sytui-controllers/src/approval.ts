@@ -121,6 +121,19 @@ export class ApprovalQueueController extends ControllerBase<ApprovalQueueSnapsho
       pendingTokens.add(request.instanceToken);
     }
     const history = normalizeHistory(options.history ?? []).slice(-maxHistory);
+    const allTokens = new Set<string>();
+    for (const record of history) {
+      if (allTokens.has(record.instanceToken)) {
+        throw new ControllerInputError("approval instance tokens must be unique");
+      }
+      allTokens.add(record.instanceToken);
+    }
+    for (const request of pending) {
+      if (allTokens.has(request.instanceToken)) {
+        throw new ControllerInputError("approval instance tokens must be unique");
+      }
+      allTokens.add(request.instanceToken);
+    }
     super(
       Object.freeze({
         kind: "approval-queue" as const,
@@ -267,15 +280,20 @@ export class ApprovalQueueController extends ControllerBase<ApprovalQueueSnapsho
   }
 
   private nextInstanceToken(): string {
-    const generated = this.#instanceTokenFactory();
-    let token = isBoundedToken(generated) ? generated : `approval-${String(this.#nextInstance)}`;
     const used = new Set<string>([
       ...this.snapshot.pending.map((request) => request.instanceToken),
       ...this.snapshot.history.map((record) => record.instanceToken),
     ]);
-    if (used.has(token)) token = `approval-${String(this.#nextInstance)}-${token}`.slice(0, 256);
-    this.#nextInstance += 1n;
-    return token;
+    for (let attempt = 0; attempt < 32; attempt += 1) {
+      const generated = this.#instanceTokenFactory();
+      const fallback = `approval-${this.#nextInstance.toString(36)}-${String(attempt)}`;
+      const token = isBoundedToken(generated) ? generated : fallback;
+      if (!used.has(token)) {
+        this.#nextInstance += 1n;
+        return token;
+      }
+    }
+    throw new ControllerInputError("approval instance token source did not provide a unique token");
   }
 }
 
@@ -303,11 +321,12 @@ function normalizeHistory(history: readonly ApprovalRecord[]): ApprovalRecord[] 
     if (!request.ok || !isDecision(record.decision) || typeof record.revision !== "bigint") {
       throw new ControllerInputError("approval history contains an invalid record");
     }
+    if (!isBoundedToken(record.instanceToken)) {
+      throw new ControllerInputError("approval history contains an invalid instance token");
+    }
     return Object.freeze({
       ...request.value,
-      instanceToken: isBoundedToken(record.instanceToken)
-        ? record.instanceToken
-        : `history-${String(record.revision)}`,
+      instanceToken: record.instanceToken,
       decision: record.decision,
       revision: record.revision,
     });
@@ -315,34 +334,58 @@ function normalizeHistory(history: readonly ApprovalRecord[]): ApprovalRecord[] 
 }
 
 function normalizeRequest(request: ApprovalRequest): ControllerResult<ApprovalRequest> {
-  if (
-    typeof request.id !== "string" ||
-    request.id.length === 0 ||
-    request.id.length > MAX_APPROVAL_ID_LENGTH ||
-    typeof request.title !== "string" ||
-    request.title.length === 0 ||
-    request.title.length > MAX_APPROVAL_TEXT_LENGTH ||
-    (request.description !== undefined && request.description.length > MAX_APPROVAL_TEXT_LENGTH) ||
-    (request.tool !== undefined && request.tool.length > MAX_APPROVAL_TEXT_LENGTH) ||
-    (request.details !== undefined && request.details.length > MAX_APPROVAL_TEXT_LENGTH) ||
-    (request.instanceToken !== undefined && !isBoundedToken(request.instanceToken)) ||
-    (request.risk !== undefined && !isRisk(request.risk))
-  ) {
-    return failure(
-      invalidInput("approval.request", "unbounded or malformed request", "bounded request fields"),
+  try {
+    if (!isRecord(request)) return malformedApprovalRequest();
+    const id = request.id;
+    const title = request.title;
+    const description = request.description;
+    const risk = request.risk;
+    const tool = request.tool;
+    const details = request.details;
+    const instanceToken = request.instanceToken;
+    if (
+      typeof id !== "string" ||
+      id.length === 0 ||
+      id.length > MAX_APPROVAL_ID_LENGTH ||
+      typeof title !== "string" ||
+      title.length === 0 ||
+      title.length > MAX_APPROVAL_TEXT_LENGTH ||
+      (description !== undefined &&
+        (typeof description !== "string" || description.length > MAX_APPROVAL_TEXT_LENGTH)) ||
+      (tool !== undefined &&
+        (typeof tool !== "string" || tool.length > MAX_APPROVAL_TEXT_LENGTH)) ||
+      (details !== undefined &&
+        (typeof details !== "string" || details.length > MAX_APPROVAL_TEXT_LENGTH)) ||
+      (instanceToken !== undefined &&
+        (typeof instanceToken !== "string" || !isBoundedToken(instanceToken))) ||
+      (risk !== undefined && (typeof risk !== "string" || !isRisk(risk)))
+    ) {
+      return malformedApprovalRequest();
+    }
+    return success(
+      Object.freeze({
+        id,
+        title,
+        ...(description === undefined ? {} : { description }),
+        ...(risk === undefined ? {} : { risk }),
+        ...(tool === undefined ? {} : { tool }),
+        ...(details === undefined ? {} : { details }),
+        ...(instanceToken === undefined ? {} : { instanceToken }),
+      }),
     );
+  } catch {
+    return malformedApprovalRequest();
   }
-  return success(
-    Object.freeze({
-      id: request.id,
-      title: request.title,
-      ...(request.description === undefined ? {} : { description: request.description }),
-      ...(request.risk === undefined ? {} : { risk: request.risk }),
-      ...(request.tool === undefined ? {} : { tool: request.tool }),
-      ...(request.details === undefined ? {} : { details: request.details }),
-      ...(request.instanceToken === undefined ? {} : { instanceToken: request.instanceToken }),
-    }),
+}
+
+function malformedApprovalRequest(): ControllerResult<ApprovalRequest> {
+  return failure(
+    invalidInput("approval.request", "unbounded or malformed request", "bounded request fields"),
   );
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
 }
 
 function boundedMaximum(value: number, maximum: number): number {
