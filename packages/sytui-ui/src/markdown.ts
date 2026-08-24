@@ -177,8 +177,9 @@ function parseBlocks(source: string, sourceTruncated = false): readonly Markdown
   // source byte. The source is already bounded, but the parser's work should
   // be bounded by the number of blocks and code rows it can expose.
   const parseLineLimit = MAX_MARKDOWN_BLOCKS + MAX_CODE_BLOCK_LINES + 2;
-  const lines = source.split("\n", parseLineLimit);
-  const linesTruncated = lines.length === parseLineLimit;
+  const lineWindow = splitMarkdownLines(source, parseLineLimit);
+  const lines = lineWindow.lines;
+  const linesTruncated = lineWindow.truncated;
   const blocks: MarkdownBlock[] = [];
   let index = 0;
   let truncated = sourceTruncated;
@@ -220,6 +221,27 @@ function parseBlocks(source: string, sourceTruncated = false): readonly Markdown
   }
   if (index < lines.length || linesTruncated) truncated = true;
   return withTruncationNotice(blocks, truncated);
+}
+
+interface MarkdownLineWindow {
+  readonly lines: readonly string[];
+  readonly truncated: boolean;
+}
+
+/** Admit only the rows the bounded block parser can inspect. */
+function splitMarkdownLines(source: string, limit: number): MarkdownLineWindow {
+  const lines: string[] = [];
+  let start = 0;
+  while (lines.length < limit) {
+    const newline = source.indexOf("\n", start);
+    if (newline < 0) {
+      lines.push(source.slice(start));
+      return { lines: Object.freeze(lines), truncated: false };
+    }
+    lines.push(source.slice(start, newline));
+    start = newline + 1;
+  }
+  return { lines: Object.freeze(lines), truncated: true };
 }
 
 function renderBlock(

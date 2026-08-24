@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { DialogController } from "@sytui/controllers";
+import { renderElement, View } from "@sytui/jsx";
 import { ConfirmDialog, Alert, Toast } from "../src/index.ts";
+import { requireRender } from "./helpers.ts";
 
 function required<Value>(value: Value | undefined, message: string): Value {
   if (value === undefined) throw new Error(message);
@@ -176,6 +178,45 @@ describe("@sytui/ui feedback catalogue", () => {
 
     expect(dialog.props.semantics).toMatchObject({
       relationships: ["42", "details"],
+    });
+  });
+
+  it("keeps a confirm invoker semantic-only instead of visually anchoring the modal", () => {
+    const root = View({
+      children: [
+        View({
+          id: "invoker",
+          semantics: { role: "button", name: "open confirmation" },
+          style: {
+            layout: { height: { kind: "cells", value: 1 }, width: { kind: "cells", value: 6 } },
+          },
+        }),
+        ConfirmDialog({
+          invokerId: "invoker",
+          label: "delete file",
+          message: "this cannot be undone",
+          open: true,
+        }),
+      ],
+    });
+    const rendered = requireRender(
+      renderElement(root, {
+        baseRevision: null,
+        revision: 1n,
+        sessionGeneration: 1n,
+        viewport: { columns: 20, rows: 8 },
+      }),
+    );
+    const invoker = rendered.scene.nodes.find(
+      (node) => node.semantics?.name === "open confirmation",
+    );
+    const dialog = rendered.scene.nodes.find((node) => node.semantics?.role === "dialog");
+    expect(dialog?.anchorId).toBeUndefined();
+    expect(dialog?.semantics?.relationships).toEqual([invoker?.id]);
+    expect(
+      rendered.result.layout.placements.find((placement) => placement.id === dialog?.id),
+    ).toMatchObject({
+      rect: { x: 0, y: 0 },
     });
   });
 

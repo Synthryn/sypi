@@ -236,6 +236,18 @@ describe("SyTUI Diff surface", () => {
     ).toThrow(/cover the line content exactly/u);
   });
 
+  it("falls back to visible text when explicit intraline spans exceed the bound", () => {
+    const spans = Array.from({ length: MAX_DIFF_SPANS_PER_LINE + 1 }, () => ({
+      kind: "equal" as const,
+      text: "x",
+    }));
+    const surface = Diff({ lines: [{ kind: "context", spans }] });
+
+    expect(surface.children).toHaveLength(1);
+    expect(surface.children[0]?.children).toHaveLength(1);
+    expect(textOf(surface)).toContain("diff intraline spans truncated");
+  });
+
   it.each(VIEWPORTS)("keeps intraline rows bounded at %i columns", (columns) => {
     const rendered = renderAt(Diff({ before: "old 😀", after: "new 🧑‍💻", columns }), columns);
     expectBounded(rendered, columns);

@@ -11,21 +11,30 @@ import { fraction, mergeLayout } from "./component-helpers.ts";
 import { cleanProps } from "./component-utils.ts";
 import { Text, type TextProps } from "./controls.ts";
 import { boundedColumns } from "./catalogue/shell-policy.ts";
+import {
+  boundedSpansText,
+  boundedLine,
+  DIFF_SPANS_TRUNCATION_MARKER,
+  MAX_DIFF_LINE_LENGTH,
+  MAX_DIFF_SPANS_PER_LINE,
+  normalizeSpans,
+  requireSpansContent,
+  spansText,
+} from "./diff-spans.ts";
 
 export const DEFAULT_DIFF_MAX_LINES = 512;
 export const MAX_DIFF_LINES = 8_192;
 export const MAX_DIFF_MATERIALIZED = 2_048;
-export const MAX_DIFF_LINE_LENGTH = 16_384;
 export const MAX_DIFF_SOURCE_LENGTH = 4 * 1024 * 1024;
 export const MAX_DIFF_LABEL_LENGTH = 4_096;
 export const MAX_DIFF_SEMANTIC_PREVIEW_LENGTH = 4_096;
 export const MAX_DIFF_INTRA_LINE_GRAPHEMES = 2_048;
-export const MAX_DIFF_SPANS_PER_LINE = 512;
 /** Aggregate grapheme segmentation and dynamic-programming work per Diff surface. */
 export const MAX_DIFF_INTRA_LINE_WORK = 4_000_000;
 const MAX_DIFF_INTRA_LINE_OPERATIONS = 32_768;
 /** Maximum dynamic-programming cells admitted for one intraline pair. */
 const MAX_DIFF_INTRA_LINE_MATRIX_CELLS = 1_048_576;
+export { MAX_DIFF_LINE_LENGTH, MAX_DIFF_SPANS_PER_LINE } from "./diff-spans.ts";
 
 export type DiffLineKind = "added" | "removed" | "context" | "hunk" | "meta";
 
@@ -244,9 +253,21 @@ function normalizeStructuredRow(
   }
   const kind = normalizeKind(source.kind ?? source.type);
   const sourceContent = source.content ?? source.text;
-  const providedSpans = source.spans === undefined ? undefined : normalizeSpans(source.spans);
+  const spansOverflowed =
+    source.spans !== undefined && source.spans.length > MAX_DIFF_SPANS_PER_LINE;
+  const providedSpans =
+    source.spans === undefined || spansOverflowed ? undefined : normalizeSpans(source.spans);
+  const fallbackSpansText =
+    spansOverflowed && sourceContent === undefined
+      ? boundedSpansText(source.spans ?? [])
+      : undefined;
   const content = boundedLine(
-    sourceContent ?? (providedSpans === undefined ? "" : spansText(providedSpans)),
+    sourceContent ??
+      (providedSpans === undefined
+        ? fallbackSpansText === undefined
+          ? ""
+          : `${fallbackSpansText} ${DIFF_SPANS_TRUNCATION_MARKER}`
+        : spansText(providedSpans)),
   );
   const spans =
     providedSpans === undefined ? undefined : requireSpansContent(providedSpans, content);
@@ -769,58 +790,6 @@ function appendOperation(
   return true;
 }
 
-function normalizeSpans(spans: readonly DiffSpan[]): readonly DiffSpan[] {
-  if (!Array.isArray(spans)) throw new RangeError("diff spans must be an array");
-  if (spans.length > MAX_DIFF_SPANS_PER_LINE) {
-    throw new RangeError(`diff accepts at most ${String(MAX_DIFF_SPANS_PER_LINE)} spans per line`);
-  }
-  const normalized: DiffSpan[] = [];
-  for (let index = 0; index < spans.length; index += 1) {
-    const candidate: unknown = spans[index];
-    if (candidate === null || typeof candidate !== "object" || Array.isArray(candidate)) {
-      throw new RangeError(`diff span ${String(index)} must be an object`);
-    }
-    const value = candidate as { readonly kind?: unknown; readonly text?: unknown };
-    const kind = spanKind(value.kind);
-    if (typeof value.text !== "string")
-      throw new RangeError(`diff span ${String(index)} must contain text`);
-    const text = boundedLine(value.text);
-    if (text.length === 0) continue;
-    appendSpan(normalized, { kind, text });
-  }
-  return Object.freeze(normalized);
-}
-
-function requireSpansContent(spans: readonly DiffSpan[], content: string): readonly DiffSpan[] {
-  if (spansText(spans) !== content)
-    throw new RangeError("diff spans must cover the line content exactly");
-  return spans;
-}
-
-function appendSpan(spans: DiffSpan[], span: DiffSpan): void {
-  const previous = spans[spans.length - 1];
-  if (previous?.kind === span.kind) {
-    spans[spans.length - 1] = { kind: span.kind, text: previous.text + span.text };
-    return;
-  }
-  spans.push(span);
-}
-
-function spansText(spans: readonly DiffSpan[]): string {
-  return spans.map((span) => span.text).join("");
-}
-
-function spanKind(value: unknown): DiffSpanKind {
-  switch (value) {
-    case "added":
-    case "removed":
-    case "equal":
-      return value;
-    default:
-      throw new RangeError("diff span kind must be added, removed, or equal");
-  }
-}
-
 function parseHunkHeader(
   line: string,
 ): { readonly oldStart: number; readonly newStart: number } | null {
@@ -838,18 +807,6 @@ function safeLineNumber(value: number | undefined): number | undefined {
 function boundedMaterialized(value: number | undefined): number {
   if (value === undefined || !Number.isSafeInteger(value)) return DEFAULT_DIFF_MAX_LINES;
   return Math.max(1, Math.min(MAX_DIFF_MATERIALIZED, value));
-}
-
-function boundedLine(value: string): string {
-  let sanitized = "";
-  for (const character of value) {
-    const codePoint = character.codePointAt(0) ?? 0;
-    const replacement = codePoint <= 0x1f || codePoint === 0x7f ? " " : character;
-    if (sanitized.length + replacement.length > MAX_DIFF_LINE_LENGTH) break;
-    sanitized += replacement;
-    if (sanitized.length === MAX_DIFF_LINE_LENGTH) break;
-  }
-  return sanitized;
 }
 
 function boundedText(value: string, maximum: number, fallback?: string): string {

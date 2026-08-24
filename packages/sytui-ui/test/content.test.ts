@@ -18,6 +18,7 @@ import {
   type UIElement,
 } from "../src/index.ts";
 import {
+  MAX_MARKDOWN_BLOCKS,
   MAX_MARKDOWN_LABEL_LENGTH,
   MAX_MARKDOWN_SOURCE_LENGTH,
   MarkdownController,
@@ -646,6 +647,14 @@ describe("SyTUI content surfaces", () => {
 
     expect(surface.children).toHaveLength(1);
     expect(textOf(surface)).toContain(MARKDOWN_TRUNCATION_MARKER);
+  });
+
+  it("does not report a truncation receipt at the exact parser line bound", () => {
+    const lineLimit = MAX_MARKDOWN_BLOCKS + MAX_CODE_BLOCK_LINES + 2;
+    const surface = Markdown({ source: "\n".repeat(lineLimit - 1) });
+
+    expect(textOf(surface)).not.toContain(MARKDOWN_TRUNCATION_MARKER);
+    expect(surface.children[0]?.props.text).toBe("no content");
   });
 
   it("retains parser work when growing chunk arrays are recreated", () => {
