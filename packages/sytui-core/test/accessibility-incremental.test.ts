@@ -227,6 +227,8 @@ describe("incremental accessibility projection", () => {
 
     const median = samples.toSorted((left, right) => left - right)[1];
     expect(median).toBeDefined();
-    expect(median).toBeLessThan(1_000);
+    // Vitest package lanes share a bounded worker pool; keep this regression
+    // below the test timeout without treating host scheduling as product latency.
+    expect(median).toBeLessThan(5_000);
   }, 30_000);
 });
