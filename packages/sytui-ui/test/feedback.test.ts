@@ -165,6 +165,20 @@ describe("@sytui/ui feedback catalogue", () => {
     });
   });
 
+  it("deduplicates an invoker relationship across UI key representations", () => {
+    const dialog = ConfirmDialog({
+      invokerId: 42,
+      label: "delete file",
+      message: "this cannot be undone",
+      open: true,
+      semantics: { role: "dialog", relationships: ["42", "details"] },
+    });
+
+    expect(dialog.props.semantics).toMatchObject({
+      relationships: ["42", "details"],
+    });
+  });
+
   it("uses a severity border utility while allowing a caller recipe to own the surface", () => {
     expect(
       ConfirmDialog({ open: true, severity: "destructive", message: "remove it" }).props.className,

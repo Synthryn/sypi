@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { Button, Dialog, Editor, Popover, Stack, Text } from "../src/index.ts";
-import { projectElement, renderElement } from "@sytui/jsx";
+import { Overlay, projectElement, renderElement } from "@sytui/jsx";
 import { TextInputController } from "@sytui/controllers";
 import type { SceneNode, SceneSnapshot } from "@sytui/spec";
 import { requireRender } from "./helpers.ts";
@@ -160,6 +160,22 @@ describe("@sytui/ui overlays and editing", () => {
     );
     expect(panelPlacement?.rect.y).toBe(2);
     expect(rendered.result.frame.spans.map((span) => span.text).join("")).toContain("MENU");
+  });
+
+  it("keeps a nested surface's explicit anchor when the popover supplies a default", () => {
+    const nested = Overlay({
+      anchorId: "nested-anchor",
+      children: Text({ text: "MENU" }),
+      layer: "popover",
+    });
+    const popover = Popover({
+      anchorId: "outer-anchor",
+      children: nested,
+      open: true,
+    });
+
+    const surface = popover.children[0];
+    expect(surface?.props.anchorId).toBe("nested-anchor");
   });
 
   it("makes closed overlays inert and zero-sized despite custom styles", () => {

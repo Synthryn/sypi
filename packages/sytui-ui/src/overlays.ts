@@ -113,6 +113,13 @@ function addAnchorToOverlayChildren(children: UIChild, anchorId: UIKey): UIChild
   ) {
     return children;
   }
+  // A nested surface may own a different explicit anchor.  The enclosing
+  // popover supplies a default only when that surface did not opt into one;
+  // replacing it would silently change placement while leaving semantics
+  // apparently unchanged.
+  if (children.props.anchorId !== undefined && children.props.anchorId !== null) {
+    return children;
+  }
   return Object.freeze({
     ...children,
     props: Object.freeze({

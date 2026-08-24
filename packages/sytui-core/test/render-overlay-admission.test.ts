@@ -139,8 +139,9 @@ function scene(nodes: readonly SceneNode[], columns: number, rows = 8): SceneSna
 
 function anchoredPanelScene(
   columns: number,
-  panelRelation = "10",
+  panelAnchorId = "10",
   anchorHeight = 1,
+  panelRelationships: readonly string[] = [],
 ): SceneSnapshot {
   const root = viewNode("1", ["10", "12", "20"], style({ height: 8, width: "full" }));
   const anchor = viewNode(
@@ -164,13 +165,13 @@ function anchoredPanelScene(
     width: "full",
   });
   const panel = overlayNode({
-    anchorId: panelRelation,
+    anchorId: panelAnchorId,
     children: ["22"],
     focusable: true,
     height: 2,
     id: "21",
     layer: "popover",
-    nodeSemantics: semantics("region", "panel"),
+    nodeSemantics: semantics("region", "panel", panelRelationships),
     width: 8,
   });
   const menu = textNode("22", "MENU");
@@ -251,5 +252,20 @@ describe("render overlay anchor admission", () => {
     });
     expect(result.focusOrder).not.toContain(21n);
     expect(result.frame.spans.map((span) => span.text).join("")).not.toContain("MENU");
+  });
+
+  it("uses explicit placement metadata instead of the first arbitrary relationship", () => {
+    const result = requireResult(
+      renderScene(anchoredPanelScene(20, "10", 1, ["12"]), {
+        focusedNodeId: "21",
+        viewport: { columns: 20, rows: 8 },
+      }),
+    );
+    expect(result.layout.placements.find((placement) => placement.id === "21")?.rect).toEqual({
+      height: 2,
+      width: 8,
+      x: 0,
+      y: 2,
+    });
   });
 });

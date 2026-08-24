@@ -563,7 +563,11 @@ function dialogSemantics(
   disabled: boolean,
 ): UISemantics {
   const relationships = source?.relationships === undefined ? [] : [...source.relationships];
-  if (invokerId !== undefined && invokerId !== null && !relationships.includes(invokerId)) {
+  if (
+    invokerId !== undefined &&
+    invokerId !== null &&
+    !relationships.some((relationship) => String(relationship) === String(invokerId))
+  ) {
     relationships.push(invokerId);
   }
   return {
