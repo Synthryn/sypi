@@ -28,6 +28,34 @@ export {
 } from "./diagnostics.ts";
 export { minimizeScenario } from "./minimizer.ts";
 export {
+  createIntegratedSoakReceipt,
+  INTEGRATED_SOAK_BUDGETS,
+  INTEGRATED_SOAK_COVERAGE,
+  INTEGRATED_SOAK_REVISION,
+  INTEGRATED_SOAK_SCHEMA_VERSION,
+  INTEGRATED_SOAK_TRUSTED_ISSUER_FINGERPRINT,
+  INTEGRATED_SOAK_TRUSTED_PUBLIC_KEY_DER_BASE64,
+  INTEGRATED_SOAK_WORKLOADS,
+  integratedSoakReportHash,
+  IntegratedSoakFailure,
+  runIntegratedSoak,
+  verifyIntegratedSoakReceipt,
+} from "./integrated-soak.ts";
+export type {
+  IntegratedSoakAttestation,
+  IntegratedSoakBudgets,
+  IntegratedSoakCoverage,
+  IntegratedSoakExecution,
+  IntegratedSoakMeasurement,
+  IntegratedSoakProvenance,
+  IntegratedSoakReceipt,
+  IntegratedSoakReport,
+  IntegratedSoakRunOptions,
+  IntegratedSoakRunner,
+  IntegratedSoakStatus,
+  IntegratedSoakWorkload,
+} from "./integrated-soak.ts";
+export {
   PHYSICAL_ROUTE_MATRIX_REVISION,
   PHYSICAL_ROUTE_MATRIX_SCHEMA_VERSION,
   PHYSICAL_ROUTE_TARGETS,
