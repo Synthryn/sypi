@@ -416,11 +416,77 @@ describe("SyTUI content surfaces", () => {
     const snapshot = controller.setChunks(chunks);
 
     expect(snapshot.truncated).toBe(true);
+    expect(snapshot.complete).toBe(false);
+    expect(snapshot.metrics.truncatedCharacters).toBe(0);
     expect(snapshot.blocks.at(-1)).toEqual({
       kind: "notice",
       source: MARKDOWN_TRUNCATION_MARKER,
     });
     expect(snapshot.source).toBe("");
+  });
+
+  it("reuses identical chunk-work overflow without replaying the retained prefix", () => {
+    const controller = new MarkdownController();
+    let reads = 0;
+    const firstChunks = recreatedCountedChunkList(
+      MAX_MARKDOWN_SOURCE_LENGTH + 1,
+      () => {
+        reads += 1;
+      },
+      "",
+    );
+    const first = controller.setChunks(firstChunks);
+    const firstReads = reads;
+    const recreatedChunks = recreatedCountedChunkList(
+      MAX_MARKDOWN_SOURCE_LENGTH + 1,
+      () => {
+        reads += 1;
+      },
+      "",
+    );
+
+    const repeated = controller.setChunks(recreatedChunks);
+
+    expect(repeated).toBe(first);
+    expect(reads - firstReads).toBe(MAX_MARKDOWN_SOURCE_LENGTH);
+    expect(repeated.metrics.truncatedCharacters).toBe(0);
+
+    const replacement = controller.setChunks(["replacement\n"]);
+
+    expect(replacement.truncated).toBe(false);
+    expect(replacement.complete).toBe(true);
+    expect(replacement.source).toBe("replacement\n");
+    expect(replacement.blocks.map((block) => block.source)).toEqual(["replacement"]);
+    expect(replacement.metrics.resets).toBe(1);
+  });
+
+  it("rejects a mutated overflow prefix before reusing its bounded receipt", () => {
+    const controller = new MarkdownController();
+    const chunks = recreatedCountedChunkList(MAX_MARKDOWN_SOURCE_LENGTH + 1, () => undefined, "");
+    Object.defineProperty(chunks, 0, {
+      configurable: true,
+      enumerable: true,
+      value: "first\n",
+      writable: true,
+    });
+    controller.setChunks(chunks);
+
+    Object.defineProperty(chunks, 0, {
+      configurable: true,
+      enumerable: true,
+      value: "second\n",
+      writable: true,
+    });
+    const replacement = controller.setChunks(chunks);
+
+    expect(replacement.truncated).toBe(true);
+    expect(replacement.source).toBe("second\n");
+    expect(replacement.blocks[0]?.source).toBe("second");
+    expect(replacement.blocks.at(-1)).toEqual({
+      kind: "notice",
+      source: MARKDOWN_TRUNCATION_MARKER,
+    });
+    expect(replacement.metrics.resets).toBe(1);
   });
 
   it("revalidates a previously seen chunk list after another input advances", () => {

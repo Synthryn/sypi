@@ -47,6 +47,11 @@ interface ChunkCursor {
   readonly revision: number;
 }
 
+interface ChunkOverflowWitness {
+  readonly prefix: readonly string[];
+  readonly revision: number;
+}
+
 const MAX_TEXT_NODE_DEPTH = 128;
 /**
  * Authentication and ingestion stop at the source bound even when callers
@@ -148,8 +153,10 @@ export class MarkdownController {
   private resetsValue = 0;
   private truncatedCharactersValue = 0;
   private truncatedValue = false;
+  private chunkInputOverflowValue = false;
   private snapshotValue: MarkdownControllerSnapshot | undefined;
   private lastChunkCursor: ChunkCursor | undefined;
+  private chunkOverflowWitnessValue: ChunkOverflowWitness | undefined;
   /**
    * Cursor state is keyed weakly so a caller's retained chunk list cannot keep
    * an unbounded stream alive after the parser has accepted its prefix.
@@ -167,7 +174,7 @@ export class MarkdownController {
     const codeTruncated = this.codeTruncatedValue;
     const codeSourceNode = this.codeSourceNode;
     const codeLineCount = this.codeLineCountValue;
-    const truncated = this.truncatedValue;
+    const truncated = this.truncatedValue || this.chunkInputOverflowValue;
     const complete =
       this.pendingLengthValue === 0 && this.activeCodeLanguage === null && !truncated;
     const metrics = Object.freeze({
@@ -276,6 +283,16 @@ export class MarkdownController {
    */
   setChunks(chunks: readonly string[]): MarkdownControllerSnapshot {
     this.sourceInputValue = undefined;
+    const overflowWitness = this.chunkOverflowWitnessValue;
+    if (this.chunkInputOverflowValue && overflowWitness?.revision === this.revisionValue) {
+      if (this.matchesChunkOverflowWitness(chunks, overflowWitness)) {
+        this.rememberChunkCursor(chunks, chunks.length, 0);
+        return this.snapshot;
+      }
+      this.replaceInput();
+    } else if (this.chunkInputOverflowValue) {
+      this.replaceInput();
+    }
     const previous = this.chunkCursors.get(chunks);
     const candidate =
       previous?.revision === this.revisionValue
@@ -439,6 +456,8 @@ export class MarkdownController {
     this.activeCodeLanguage = null;
     this.truncatedCharactersValue = 0;
     this.truncatedValue = false;
+    this.chunkInputOverflowValue = false;
+    this.chunkOverflowWitnessValue = undefined;
     this.revisionValue += 1;
     this.resetsValue += 1;
     this.snapshotValue = undefined;
@@ -496,15 +515,21 @@ export class MarkdownController {
     startIndex: number,
     startOffset: number,
   ): ChunkBoundary {
+    const overflowPrefix =
+      chunks.length > MAX_CHUNK_CURSOR_WORK
+        ? Array.from<string>({ length: MAX_CHUNK_CURSOR_WORK })
+        : undefined;
     let index = startIndex;
     let offset = startOffset;
     for (; index < chunks.length; index += 1) {
       if (index >= MAX_CHUNK_CURSOR_WORK) {
         this.markChunkInputOverflow();
+        this.rememberChunkOverflowWitness(chunks, overflowPrefix);
         return { index, offset };
       }
       const chunk = chunks[index];
       if (typeof chunk !== "string") throw new TypeError("markdown chunk must be a string");
+      if (overflowPrefix !== undefined) overflowPrefix[index] = chunk;
       this.appendInternal(offset === 0 ? chunk : chunk.slice(offset));
       offset = 0;
     }
@@ -512,10 +537,39 @@ export class MarkdownController {
   }
 
   private markChunkInputOverflow(): void {
-    if (this.truncatedValue) return;
-    this.truncatedValue = true;
+    if (this.chunkInputOverflowValue) return;
+    this.chunkInputOverflowValue = true;
     this.revisionValue += 1;
     this.snapshotValue = undefined;
+  }
+
+  private rememberChunkOverflowWitness(
+    chunks: readonly string[],
+    prefix: string[] | undefined,
+  ): void {
+    const values = prefix ?? Array.from<string>({ length: MAX_CHUNK_CURSOR_WORK });
+    for (let index = 0; index < values.length; index += 1) {
+      if (values[index] !== undefined) continue;
+      const chunk = chunks[index];
+      if (typeof chunk !== "string") throw new TypeError("markdown chunk must be a string");
+      values[index] = chunk;
+    }
+    this.chunkOverflowWitnessValue = {
+      prefix: Object.freeze([...values]),
+      revision: this.revisionValue,
+    };
+  }
+
+  private matchesChunkOverflowWitness(
+    chunks: readonly string[],
+    witness: ChunkOverflowWitness,
+  ): boolean {
+    if (chunks.length <= MAX_CHUNK_CURSOR_WORK) return false;
+    for (let index = 0; index < witness.prefix.length; index += 1) {
+      const chunk = chunks[index];
+      if (typeof chunk !== "string" || chunk !== witness.prefix[index]) return false;
+    }
+    return true;
   }
 
   private replaceInput(): void {
@@ -525,7 +579,8 @@ export class MarkdownController {
       this.pendingLengthValue > 0 ||
       this.codeLineCountValue > 0 ||
       this.activeCodeLanguage !== null ||
-      this.truncatedValue
+      this.truncatedValue ||
+      this.chunkInputOverflowValue
     ) {
       this.resetInternal();
       return;
