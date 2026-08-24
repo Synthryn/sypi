@@ -152,7 +152,7 @@ documented `sytui` and `sytui/ui` surfaces; it never installs dependencies or
 overwrites a non-empty directory:
 
 ```sh
-sytui starter ./my-terminal-app
+sypi-sytui starter ./my-terminal-app
 ```
 
 The generated project contains a strict `tsconfig.json`, a responsive
@@ -182,6 +182,9 @@ starter is an incubation aid, not a release or install script. Its generated
 install command uses `npm pack` archives from this checkout with
 `--offline --ignore-scripts`; it does not publish packages or run install
 hooks.
+
+For optional runnable local consumers, see `~/Projects/sytui-examples`; that
+checkout is separate and is not a package dependency.
 
 SyTUI is not published to a registry yet. From this checkout, build and verify
 the public facade with:
