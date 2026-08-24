@@ -11,6 +11,7 @@ import {
   type TextProps,
   type UIComponent,
   type UICommonPropsForTheme,
+  type UIStyleForTheme,
   type UIStyleTokenName,
 } from "../src/index.ts";
 
@@ -29,12 +30,14 @@ describe("JSX style authoring types", () => {
     const className: StyleClassName =
       "row gap-1 p-1 bg-surface fg-text border-border focus:border-accent";
     const compoundClassName: StyleClassName = "focus:selected:bg-accent";
+    const hoverClassName: StyleClassName = "hover:bg-accent";
     const customThemeUtility: StyleUtilityToken<"brand"> = "fg-brand";
     const element = Text({ text: "ready" });
 
     expect(element.props.text).toBe("ready");
     expect(className).toBe("row gap-1 p-1 bg-surface fg-text border-border focus:border-accent");
     expect(compoundClassName).toBe("focus:selected:bg-accent");
+    expect(hoverClassName).toBe("hover:bg-accent");
     expect(customThemeUtility).toBe("fg-brand");
   });
 
@@ -73,6 +76,27 @@ describe("JSX style authoring types", () => {
     expect(common.className).toBe("card fg-primary");
     expect(misspelledAlias).toBe("crad");
     expect(tokenAliasUtility).toBe("primary");
+  });
+
+  it("specializes recipes and utility arrays without widening the theme contract", () => {
+    const themeWithRecipe = {
+      ...literalTheme,
+      recipes: { card: { base: { paint: { background: "surface" } } } },
+    } as const;
+    const style: UIStyleForTheme<typeof themeWithRecipe> = {
+      recipe: "card",
+      utilities: ["hover:card", "fg-primary"],
+    };
+
+    // @ts-expect-error A recipe absent from the literal theme must not enter the facade.
+    const unknownRecipe: UIStyleForTheme<typeof themeWithRecipe> = { recipe: "missing" };
+    // @ts-expect-error Unknown utility tokens remain rejected in theme-specialized arrays.
+    const unknownUtility: UIStyleForTheme<typeof themeWithRecipe> = { utilities: ["hover:crad"] };
+
+    expect(style.recipe).toBe("card");
+    expect(style.utilities).toEqual(["hover:card", "fg-primary"]);
+    expect(unknownRecipe).toEqual({ recipe: "missing" });
+    expect(unknownUtility).toEqual({ utilities: ["hover:crad"] });
   });
 
   it("keeps custom component calls exact even when props come from a variable", () => {

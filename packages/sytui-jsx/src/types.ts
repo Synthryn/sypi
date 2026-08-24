@@ -13,6 +13,7 @@ import type {
   StyleEnvironment,
   StyleState,
   StyleUtilityLeaf,
+  StyleUtilityVariantPrefix,
   StyleTheme,
 } from "@sytui/core";
 
@@ -35,21 +36,6 @@ export type UIStyleTokenName =
   | "warning"
   | "danger";
 
-/** One facade-safe utility token, with custom theme token names opt-in. */
-type StyleUtilityVariantPrefix =
-  | "focus"
-  | "focus-within"
-  | "selected"
-  | "active"
-  | "disabled"
-  | "mono"
-  | "ansi16"
-  | "ansi256"
-  | "truecolor"
-  | "mouse"
-  | "reduced-motion"
-  | `@${string}`;
-
 /** A compiler-checked class list returned by the public `cx` helper. */
 export type ComposedClassName = string & {
   /** Stable structural brand shared by source and packed declaration graphs. */
@@ -57,7 +43,13 @@ export type ComposedClassName = string & {
 };
 
 /** Keep the public class contract finite; longer/dynamic chains use {@link cx}. */
-type StyleStateVariantPrefix = "focus" | "focus-within" | "selected" | "active" | "disabled";
+type StyleStateVariantPrefix =
+  | "focus"
+  | "focus-within"
+  | "hover"
+  | "selected"
+  | "active"
+  | "disabled";
 type StyleCapabilityVariantPrefix =
   | "mono"
   | "ansi16"
@@ -108,6 +100,7 @@ type ThemeTokenNames<Theme extends StyleTheme> =
   | (keyof NonNullable<Theme["tokenAliases"]> & string);
 type ThemeUtilityAliasNames<Theme extends StyleTheme> = keyof NonNullable<Theme["utilityAliases"]> &
   string;
+type ThemeRecipeNames<Theme extends StyleTheme> = keyof NonNullable<Theme["recipes"]> & string;
 
 /**
  * Class list type derived from a literal theme definition. Alias names are
@@ -121,6 +114,18 @@ export type StyleClassNameForTheme<Theme extends StyleTheme> = string extends
   | ThemeUtilityAliasNames<Theme>
   ? StyleClassName<string, string>
   : StyleClassName<ThemeTokenNames<Theme>, ThemeUtilityAliasNames<Theme>>;
+
+/**
+ * Style metadata specialized to a literal theme's vocabulary.
+ *
+ * This keeps theme aliases, custom tokens, and recipe names checked at the
+ * authoring boundary while dynamic callers can continue using `UIStyle`.
+ * Runtime compilation remains authoritative for values assembled at runtime.
+ */
+export type UIStyleForTheme<Theme extends StyleTheme> = Omit<UIStyle, "recipe" | "utilities"> & {
+  readonly recipe?: ThemeRecipeNames<Theme>;
+  readonly utilities?: StyleClassNameForTheme<Theme> | readonly StyleClassNameForTheme<Theme>[];
+};
 
 export type { StyleEnvironment } from "@sytui/core";
 export type { StyleTheme, ThemeGlyph } from "@sytui/core";
@@ -321,8 +326,12 @@ export interface UICommonProps {
 }
 
 /** Common props specialized for a literal theme's tokens and utility aliases. */
-export type UICommonPropsForTheme<Theme extends StyleTheme> = Omit<UICommonProps, "className"> & {
+export type UICommonPropsForTheme<Theme extends StyleTheme> = Omit<
+  UICommonProps,
+  "className" | "style"
+> & {
   readonly className?: StyleClassNameForTheme<Theme>;
+  readonly style?: UIStyleForTheme<Theme>;
 };
 
 /** Optional narrow and wide labels/text values selected by the active viewport. */
