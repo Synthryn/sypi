@@ -271,6 +271,39 @@ describe("JSX style authoring integration", () => {
     expect(compiled).toMatchObject({ paint: { background: "accent" } });
   });
 
+  it("keeps nested custom aliases and token aliases on the public class path", () => {
+    const theme: StyleTheme = {
+      ...DARK_THEME,
+      id: "jsx-nested-custom-alias-theme",
+      tokens: { ...DARK_THEME.tokens, brand: "truecolor:ff0000" },
+      tokenAliases: { primary: "brand" },
+      utilityAliases: {
+        card: "p-1 bg-primary border-primary",
+        selectedCard: "selected:ansi256:card",
+      },
+    };
+    const element = jsx(Text, {
+      id: "nested-custom-alias",
+      text: "card",
+      className: cx("selectedCard", "ansi16:bg-surface"),
+    });
+
+    const rendered = requireRendered(
+      renderElement(element, {
+        ...baseOptions,
+        theme,
+        styleEnvironment: { colorDepth: "ansi16" },
+      }),
+    );
+
+    expect(rendered.cellFrame.styles).toContainEqual(
+      expect.objectContaining({ background: "black", foreground: "default" }),
+    );
+    expect(rendered.cellFrame.styles).not.toContainEqual(
+      expect.objectContaining({ foreground: "truecolor:ff0000" }),
+    );
+  });
+
   it("keeps capability fallbacks quiet when an inactive state branch cannot run", () => {
     const theme: StyleTheme = {
       ...DARK_THEME,

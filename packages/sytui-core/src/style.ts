@@ -75,11 +75,11 @@ export type StyleUtilityLeaf<TokenName extends string = string> =
   | StyleAttribute
   | "truncate"
   | "disabled"
-  | `fg-${TokenName}`
+  | `fg-${StyleUtilityName<TokenName>}`
   /** Tailwind-compatible semantic text colour alias. */
-  | `text-${TokenName}`
-  | `bg-${TokenName}`
-  | `border-${TokenName}`;
+  | `text-${StyleUtilityName<TokenName>}`
+  | `bg-${StyleUtilityName<TokenName>}`
+  | `border-${StyleUtilityName<TokenName>}`;
 
 export type StyleUtilityVariantPrefix =
   | "focus"
@@ -97,9 +97,12 @@ export type StyleUtilityVariantPrefix =
 
 /** A bounded type-level approximation of a theme utility alias. */
 type StyleUtilityAlias<AliasName extends string> =
-  | AliasName
-  | `${StyleUtilityVariantPrefix}:${AliasName}`
-  | `${StyleUtilityVariantPrefix}:${StyleUtilityVariantPrefix}:${AliasName}`;
+  | StyleUtilityName<AliasName>
+  | `${StyleUtilityVariantPrefix}:${StyleUtilityName<AliasName>}`
+  | `${StyleUtilityVariantPrefix}:${StyleUtilityVariantPrefix}:${StyleUtilityName<AliasName>}`;
+
+/** Utility separators are structural; a colon cannot be part of a name. */
+type StyleUtilityName<Name extends string> = Name extends `${string}:${string}` ? never : Name;
 
 /**
  * A bounded type-level approximation of composable utility prefixes.

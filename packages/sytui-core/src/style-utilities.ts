@@ -215,6 +215,7 @@ function expandUtility(
     );
   }
   const aliasParts = alias.split(/\s+/u).filter((part) => part !== "");
+  if (aliasParts.length === 0) invalid("a non-empty utility alias expansion", parsed.utility);
   if (aliasParts.length > MAX_UTILITY_COUNT) limit("utility alias expansion", aliasParts.length);
   for (const aliasPart of aliasParts) {
     const prefixed =

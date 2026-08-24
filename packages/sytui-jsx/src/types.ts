@@ -70,9 +70,12 @@ export type StyleUtilityToken<TokenName extends string = UIStyleTokenName> =
   | `${StyleUtilityVariantPair}:${StyleUtilityLeaf<TokenName>}`;
 
 type StyleUtilityAliasToken<AliasName extends string> =
-  | AliasName
-  | `${StyleUtilityVariantPrefix}:${AliasName}`
-  | `${StyleUtilityVariantPair}:${AliasName}`;
+  | StyleUtilityAliasName<AliasName>
+  | `${StyleUtilityVariantPrefix}:${StyleUtilityAliasName<AliasName>}`
+  | `${StyleUtilityVariantPair}:${StyleUtilityAliasName<AliasName>}`;
+
+/** Alias names occupy the utility body and cannot contain a variant separator. */
+type StyleUtilityAliasName<Name extends string> = Name extends `${string}:${string}` ? never : Name;
 
 type StyleClassToken<TokenName extends string, AliasName extends string> =
   | StyleUtilityToken<TokenName>

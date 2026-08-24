@@ -237,6 +237,57 @@ describe("SyTUI StyleIR and utility compiler", () => {
     expect(compilation.ir.paint.border).toBe("border");
   });
 
+  it("preserves composed custom aliases and token aliases through fallbacks", () => {
+    const theme: StyleTheme = {
+      ...DARK_THEME,
+      id: "composed-custom-alias-fallback-test",
+      tokens: { ...DARK_THEME.tokens, brand: "truecolor:ff0000" },
+      tokenAliases: { primary: "brand" },
+      utilityAliases: { card: "p-2 bg-primary border-primary" },
+    };
+    const result = compileStyle({
+      theme,
+      utilities: "focus:ansi256:card ansi16:bg-surface",
+      state: { focus: false },
+      capabilities: { colorDepth: "ansi16" },
+    });
+
+    expect(requireCompilation(result)).toMatchObject({
+      utilities: [
+        "focus:ansi256:p-2",
+        "focus:ansi256:bg-primary",
+        "focus:ansi256:border-primary",
+        "ansi16:bg-surface",
+      ],
+      ir: {
+        layout: { padding: 0 },
+        paint: { background: "surface", border: null },
+      },
+    });
+  });
+
+  it("rejects empty or oversized utility aliases before class expansion", () => {
+    const empty = compileStyle({
+      theme: { ...DARK_THEME, id: "empty-utility-alias-test", utilityAliases: { card: " \n\t" } },
+    });
+    const oversized = compileStyle({
+      theme: {
+        ...DARK_THEME,
+        id: "oversized-utility-alias-test",
+        utilityAliases: { card: Array.from({ length: 257 }, () => "p-1").join(" ") },
+      },
+    });
+
+    expect(empty).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" },
+    });
+    expect(oversized).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_BOUNDARY_LIMIT_EXCEEDED" },
+    });
+  });
+
   it("normalizes multi-token utility groups before composed alias matching", () => {
     const theme: StyleTheme = {
       ...DARK_THEME,

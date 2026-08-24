@@ -11,6 +11,7 @@ import {
   type TextProps,
   type UIComponent,
   type UICommonPropsForTheme,
+  type UIStyleTokenName,
 } from "../src/index.ts";
 
 const literalTheme = defineTheme({
@@ -45,6 +46,16 @@ describe("JSX style authoring types", () => {
 
     expect(misspelledUtility).toBe("roow");
     expect(misspelledToken).toBe("fg-acccent");
+  });
+
+  it("keeps variant separators out of custom utility names", () => {
+    // @ts-expect-error A token separator belongs to the utility grammar, not a token name.
+    const invalidToken: StyleUtilityToken<"brand:light"> = "fg-brand:light";
+    // @ts-expect-error A theme alias separator belongs to the utility grammar, not an alias name.
+    const invalidAlias: StyleClassName<UIStyleTokenName, "card:compact"> = "card:compact";
+
+    expect(invalidToken).toBe("fg-brand:light");
+    expect(invalidAlias).toBe("card:compact");
   });
 
   it("can opt a component library into literal theme utility aliases", () => {

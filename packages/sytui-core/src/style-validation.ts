@@ -173,6 +173,7 @@ export function validateTheme(theme: StyleTheme): void {
     if (value.length > MAX_UTILITY_COUNT * MAX_UTILITY_LENGTH) {
       limit("utility alias length", value.length);
     }
+    validateUtilityAliasValue(name, value);
   }
   if (Object.keys(theme.glyphs).length > MAX_TOKEN_COUNT) {
     limit("theme glyph count", Object.keys(theme.glyphs).length);
@@ -290,6 +291,14 @@ function validateUtilityAliasName(name: string): void {
     invalid("a utility alias name without variants", name);
   }
   validateUtilityToken(name);
+}
+
+/** Validate the lexical shape and size of an alias before it enters expansion. */
+function validateUtilityAliasValue(name: string, value: string): void {
+  const parts = value.split(/\s+/u).filter((part) => part !== "");
+  if (parts.length === 0) invalid("a non-empty utility alias expansion", name);
+  if (parts.length > MAX_UTILITY_COUNT) limit("utility alias token count", parts.length);
+  for (const part of parts) validateUtilityToken(part);
 }
 
 export function validateIdentifier(value: string, label: string): void {
