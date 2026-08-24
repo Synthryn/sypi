@@ -599,9 +599,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
         const cursor = compositionCursor ?? text.length;
         const valid = validateCompositionCursor(text, cursor, "input.composition-end");
         if (!valid.ok) return valid;
-        const started = this.composition("composition-start", text, valid.value, operation);
-        if (!started.ok) return started;
-        return this.composition("composition-end", undefined, undefined, operation);
+        return this.commitStandaloneComposition(text, valid.value, operation);
       }
       return failure(invalidInput(operation, "no active composition", "an active composition"));
     }
@@ -649,6 +647,43 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
         this.boundariesFor(this.snapshot.value),
         null,
       ),
+    );
+  }
+
+  /**
+   * Apply a native final payload as one edit. Native hosts can deliver a
+   * commit without the optional preedit start/update sequence; publishing a
+   * synthetic preview here would expose a transient composition to renderers
+   * and subscribers even though the host already marked the text final.
+   */
+  private commitStandaloneComposition(
+    text: string,
+    cursor: number,
+    operation: string,
+  ): ControllerResult<TextInputSnapshot> {
+    const { selectionStart, selectionEnd, value, cursor: baseCursor } = this.snapshot;
+    const retainedLength = selectionStart + value.length - selectionEnd;
+    if (text.length > this.snapshot.maxLength - retainedLength) {
+      return failure(
+        invalidInput(operation, String(retainedLength + text.length), "text within maxLength"),
+      );
+    }
+    if (text.length === 0) {
+      this.#preferredColumn = undefined;
+      return this.commitState(
+        this.textState(value, baseCursor, this.#anchor, true, this.boundariesFor(value), null),
+      );
+    }
+
+    const nextValue = `${value.slice(0, selectionStart)}${text}${value.slice(selectionEnd)}`;
+    if (nextValue !== value) this.#history.pushUndo(this.historyState());
+    const metrics = this.#metrics.edit(value, nextValue, selectionStart, selectionEnd, text);
+    const requestedCursor = selectionStart + cursor;
+    const nextCursor = cursorBoundary(metrics.boundaries, requestedCursor);
+    this.#anchor = nextCursor;
+    this.#preferredColumn = undefined;
+    return this.commitState(
+      this.textState(nextValue, nextCursor, nextCursor, true, metrics.boundaries, null),
     );
   }
 

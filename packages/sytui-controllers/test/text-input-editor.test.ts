@@ -415,6 +415,33 @@ describe("TextInputController editor movement and history", () => {
     expect(controller.snapshot).toMatchObject({ value: "draft", cursor: 0 });
   });
 
+  it("publishes a standalone native IME commit without exposing a transient preedit", () => {
+    const controller = new TextInputController({ value: "draft" });
+    command(controller, "input.document-home");
+    const published: TextInputController["snapshot"][] = [];
+    controller.subscribe((snapshot) => published.push(snapshot));
+
+    const beforeRevision = controller.snapshot.revision;
+    expect(controller.endComposition("日本", 2)).toMatchObject({
+      ok: true,
+      value: {
+        value: "日本draft",
+        cursor: 2,
+        composition: null,
+        canUndo: true,
+      },
+    });
+
+    expect(published).toHaveLength(1);
+    expect(published[0]).toMatchObject({
+      value: "日本draft",
+      composition: null,
+      revision: beforeRevision + 1n,
+    });
+    command(controller, "input.undo");
+    expect(controller.snapshot).toMatchObject({ value: "draft", cursor: 0 });
+  });
+
   it("replaces a selection and keeps native final composition undoable", () => {
     const controller = new TextInputController({ value: "A😀B" });
     expect(controller.setSelection(1, "A😀".length)).toMatchObject({ ok: true });
