@@ -108,6 +108,8 @@ export function validatePerformanceReport(value, admission = null, currentCommit
       item.workloadId,
       `dedicated performance measurement ${index}.workloadId`,
     );
+    if (!REQUIRED_PERFORMANCE_WORKLOADS.includes(workloadId))
+      throw new Error(`dedicated performance workload ${workloadId} is not admitted`);
     if (measurements.has(workloadId))
       throw new Error(`dedicated performance repeats workload ${workloadId}`);
     measurements.set(workloadId, item);

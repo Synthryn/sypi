@@ -113,6 +113,26 @@ function performanceEvidence(overrides = {}) {
   return { ...receipt, evidenceHash, ...overrides };
 }
 
+function performanceAdmissionFor(evidence, overrides = {}) {
+  return {
+    schemaVersion: 1,
+    ticket: "P4-04",
+    kind: "dedicated-performance",
+    algorithm: "ed25519",
+    issuer: "sytui-controlled-release-admission",
+    keyId: "sytui-control-plane-root-01",
+    commit: "a".repeat(64),
+    environmentId: evidence.environment.environmentId,
+    manifestHash: evidence.manifestHash,
+    artifactHash: evidence.artifactHash,
+    evidenceDigest: canonicalHash(evidence),
+    reportDigest: canonicalHash(evidence.report),
+    workloads: [...RELEASE_EVIDENCE_WORKLOADS],
+    signature: "a".repeat(64),
+    ...overrides,
+  };
+}
+
 function hashJson(value) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
@@ -214,6 +234,72 @@ test("requires every named workload and a bound evidence hash", () => {
   assert.throws(
     () => buildReleaseEvidenceDiagnostic({ performanceEvidence: missing }),
     /does not cover the required workloads/u,
+  );
+});
+
+test("rejects unknown workloads and stale receipt bindings", () => {
+  const evidence = performanceEvidence();
+  const extraWorkloadReport = {
+    ...evidence.report,
+    measurements: [
+      ...evidence.report.measurements,
+      { workloadId: "unadmitted-workload", thresholdOutcome: "within-threshold" },
+    ],
+  };
+  const unsignedExtraWorkload = {
+    ...evidence,
+    report: extraWorkloadReport,
+    evidenceHash: undefined,
+  };
+  const extraWorkload = {
+    ...unsignedExtraWorkload,
+    evidenceHash: hashJson(unsignedExtraWorkload),
+  };
+  assert.throws(
+    () => buildReleaseEvidenceDiagnostic({ performanceEvidence: extraWorkload }),
+    /workload .* is not admitted/u,
+  );
+
+  const staleReceipt = {
+    ...evidence,
+    commit: "a".repeat(64),
+    evidenceHash: undefined,
+  };
+  staleReceipt.evidenceHash = hashJson(staleReceipt);
+  assert.throws(
+    () =>
+      buildReleaseEvidenceDiagnostic({
+        performanceEvidence: staleReceipt,
+        performanceAdmission: performanceAdmissionFor(staleReceipt, {
+          commit: "b".repeat(64),
+        }),
+        currentCommit: "b".repeat(64),
+      }),
+    /dedicated performance evidence\.commit is not bound to the admission commit/u,
+  );
+
+  const staleArtifact = "b".repeat(64);
+  const staleArtifactEvidence = {
+    ...evidence,
+    environment: { ...evidence.environment, artifactHash: staleArtifact },
+    artifactHash: staleArtifact,
+    report: {
+      ...evidence.report,
+      evidence: { ...evidence.report.evidence, artifactHash: staleArtifact },
+    },
+    evidenceHash: undefined,
+  };
+  staleArtifactEvidence.evidenceHash = hashJson(staleArtifactEvidence);
+  assert.throws(
+    () =>
+      buildReleaseEvidenceDiagnostic({
+        performanceEvidence: staleArtifactEvidence,
+        performanceAdmission: performanceAdmissionFor(staleArtifactEvidence, {
+          artifactHash: evidence.artifactHash,
+        }),
+        currentCommit: "a".repeat(64),
+      }),
+    /performance admission artifact binding is stale/u,
   );
 });
 
