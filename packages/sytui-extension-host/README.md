@@ -14,13 +14,16 @@ This package is a deterministic test host, not a production Wasm sandbox or a
 terminal backend. A future process runner must implement the same injected
 runner and deadline boundaries without broadening this private contract.
 
-Component hosts can enforce the independent extension API line by setting
-`requireExtensionApi: true` in the host policy. A manifest then declares an
-`extensionApi` major.minor comparator range, and admission refuses missing,
-malformed, or incompatible ranges with a typed remedy before runner startup.
-Legacy manifests remain accepted only when the host deliberately leaves this
-strict migration switch disabled. The host API version can be pinned with
-`extensionApiVersion` for compatibility tests and staged rollouts.
+Component hosts enforce the independent extension API line by default. A
+manifest declares an `extensionApi` major.minor comparator range, and admission
+refuses missing, malformed, or incompatible ranges with a typed remedy before
+runner startup. The host API version can be pinned with `extensionApiVersion`
+for compatibility tests and staged rollouts.
+
+For migration fixtures only, a host may explicitly set
+`legacyExtensionApiCompatibility.expiresAt` to a canonical UTC timestamp. The
+window is checked at admission and refuses expired manifests. Production
+policies must omit this field; it is not a compatibility promise.
 
 Runner failures never cross the boundary as thrown guest errors. Lifecycle
 calls are serialized, failures produce a host-owned placeholder, and a

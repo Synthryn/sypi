@@ -53,6 +53,7 @@ function manifest(overrides: Readonly<Record<string, unknown>> = {}): unknown {
     contractId: "sytui.core",
     contractRevision: SYTUI_CORE_REVISION,
     semanticHash: "b".repeat(64),
+    extensionApi: ">=0.4 <0.5",
     contributionId: "example.surface",
     installationId: "install.test",
     instanceId: "instance.test",
@@ -71,6 +72,12 @@ function manifest(overrides: Readonly<Record<string, unknown>> = {}): unknown {
     provenanceDigest: null,
     ...overrides,
   };
+}
+
+function manifestWithoutExtensionApi(overrides: Readonly<Record<string, unknown>> = {}): unknown {
+  const candidate = manifest(overrides);
+  if (!isRecord(candidate)) throw new Error("manifest fixture is malformed");
+  return Object.fromEntries(Object.entries(candidate).filter(([key]) => key !== "extensionApi"));
 }
 
 function policy(overrides: Readonly<Record<string, unknown>> = {}): unknown {
@@ -462,8 +469,8 @@ describe("SyTUI supervised Component test host", () => {
 
   it("refuses missing, malformed, and incompatible extension API declarations", () => {
     const missing = createComponentSupervisor(
-      manifest(),
-      policy({ requireExtensionApi: true }),
+      manifestWithoutExtensionApi(),
+      policy({ requireExtensionApi: false }),
       new HostileComponentRunner(),
       new DeterministicExecutionGate(),
     );
@@ -475,7 +482,7 @@ describe("SyTUI supervised Component test host", () => {
 
     const malformed = createComponentSupervisor(
       manifest({ extensionApi: "~0.4" }),
-      policy({ requireExtensionApi: true }),
+      policy(),
       new HostileComponentRunner(),
       new DeterministicExecutionGate(),
     );
@@ -486,7 +493,7 @@ describe("SyTUI supervised Component test host", () => {
 
     const malformedType = createComponentSupervisor(
       manifest({ extensionApi: null }),
-      policy({ requireExtensionApi: true }),
+      policy(),
       new HostileComponentRunner(),
       new DeterministicExecutionGate(),
     );
@@ -497,7 +504,7 @@ describe("SyTUI supervised Component test host", () => {
 
     const incompatible = createComponentSupervisor(
       manifest({ extensionApi: ">=0.5 <0.6" }),
-      policy({ requireExtensionApi: true }),
+      policy(),
       new HostileComponentRunner(),
       new DeterministicExecutionGate(),
     );
@@ -506,6 +513,52 @@ describe("SyTUI supervised Component test host", () => {
       class: "contract-mismatch",
       remedy:
         "publish the Component for this host API range or select a compatible SyTUI host build",
+    });
+  });
+
+  it("allows a missing range only inside an explicit legacy compatibility window", () => {
+    const host = createComponentSupervisor(
+      manifestWithoutExtensionApi(),
+      policy({
+        legacyExtensionApiCompatibility: { expiresAt: "2099-01-01T00:00:00.000Z" },
+      }),
+      new HostileComponentRunner(),
+      new DeterministicExecutionGate(),
+      { nowEpochMs: Date.parse("2025-01-01T00:00:00.000Z") },
+    );
+
+    expect(requireSuccess(host)).toBeDefined();
+  });
+
+  it("rejects a legacy compatibility window after its explicit expiry", () => {
+    const result = createComponentSupervisor(
+      manifestWithoutExtensionApi(),
+      policy({
+        legacyExtensionApiCompatibility: { expiresAt: "2025-01-01T00:00:00.000Z" },
+      }),
+      new HostileComponentRunner(),
+      new DeterministicExecutionGate(),
+      { nowEpochMs: Date.parse("2025-01-02T00:00:00.000Z") },
+    );
+
+    expect(requireFailure(result)).toMatchObject({
+      code: "SYTUI_COMPONENT_API_RANGE_MISSING",
+      remedy:
+        "publish the Component with an extensionApi range before the legacy compatibility window expires",
+    });
+  });
+
+  it("rejects malformed legacy compatibility policy values", () => {
+    const result = createComponentSupervisor(
+      manifestWithoutExtensionApi(),
+      policy({ legacyExtensionApiCompatibility: { expiresAt: "tomorrow" } }),
+      new HostileComponentRunner(),
+      new DeterministicExecutionGate(),
+    );
+
+    expect(requireFailure(result)).toMatchObject({
+      code: "SYTUI_COMPONENT_INVALID_INPUT",
+      operation: "component.policy",
     });
   });
 

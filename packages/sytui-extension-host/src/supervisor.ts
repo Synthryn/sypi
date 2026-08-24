@@ -1,6 +1,7 @@
 import {
   componentSuccess,
   type ComponentExecutionGate,
+  type ComponentHostAdmissionOptions,
   type ComponentHostResult,
   type ComponentRunner,
   type ComponentStartReceipt,
@@ -28,8 +29,9 @@ export function createComponentSupervisor(
   policy: unknown,
   runner: ComponentRunner,
   executionGate: ComponentExecutionGate,
+  options: ComponentHostAdmissionOptions = {},
 ): ComponentHostResult<ComponentSupervisor> {
-  const admission = admitComponentHost(manifest, policy);
+  const admission = admitComponentHost(manifest, policy, options);
   if (!admission.ok) return admission;
   return componentSuccess(new SupervisedComponent(admission.value, runner, executionGate));
 }

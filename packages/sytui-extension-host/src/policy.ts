@@ -14,6 +14,10 @@ import {
   satisfiesExtensionApi,
   SYTUI_EXTENSION_API_VERSION,
 } from "@sytui/extension-sdk";
+import {
+  isLegacyCompatibilityActive,
+  parseLegacyExtensionApiCompatibility,
+} from "./legacy-compatibility.ts";
 
 import {
   componentFailure,
@@ -21,6 +25,7 @@ import {
   MAX_COMPONENT_CAPABILITIES,
   MAX_COMPONENT_IMPORTS,
   type ComponentCapabilityRequest,
+  type ComponentHostAdmissionOptions,
   type ComponentGrant,
   type ComponentHostAdmission,
   type ComponentHostPolicy,
@@ -110,12 +115,13 @@ const TEXT_ENCODER = new TextEncoder();
 export function admitComponentHost(
   manifestValue: unknown,
   policyValue: unknown,
+  options: ComponentHostAdmissionOptions = {},
 ): ComponentHostResult<ComponentHostAdmission> {
   const manifest = parseManifest(manifestValue);
   if (!manifest.ok) return manifest;
   const policy = parsePolicy(policyValue);
   if (!policy.ok) return policy;
-  const compatibility = validateExtensionApi(manifest.value, policy.value);
+  const compatibility = validateExtensionApi(manifest.value, policy.value, options);
   if (!compatibility.ok) return compatibility;
   const resources = validateResourceGrant(
     manifest.value.resourceProfile,
@@ -264,7 +270,11 @@ function parsePolicy(value: unknown): ComponentHostResult<ComponentHostPolicy> {
   const object = asObject(normalized.value);
   if (
     object === null ||
-    !hasExactKeys(object, POLICY_KEYS, ["extensionApiVersion", "requireExtensionApi"])
+    !hasExactKeys(object, POLICY_KEYS, [
+      "extensionApiVersion",
+      "requireExtensionApi",
+      "legacyExtensionApiCompatibility",
+    ])
   ) {
     return invalidPolicy("a closed host policy", "malformed policy fields");
   }
@@ -287,6 +297,9 @@ function parsePolicy(value: unknown): ComponentHostResult<ComponentHostPolicy> {
   const resourceLimits = parseResourceProfile(object["resourceLimits"]);
   const extensionApiVersion = optionalString(object, "extensionApiVersion");
   const requireExtensionApi = object["requireExtensionApi"];
+  const legacyExtensionApiCompatibility = parseLegacyExtensionApiCompatibility(
+    object["legacyExtensionApiCompatibility"],
+  );
   if (
     importAllowlist === null ||
     supportedCapabilities === null ||
@@ -295,7 +308,8 @@ function parsePolicy(value: unknown): ComponentHostResult<ComponentHostPolicy> {
     resourceLimits === null ||
     extensionApiVersion === null ||
     (extensionApiVersion !== undefined && !isValidExtensionApiVersion(extensionApiVersion)) ||
-    (requireExtensionApi !== undefined && typeof requireExtensionApi !== "boolean")
+    (requireExtensionApi !== undefined && typeof requireExtensionApi !== "boolean") ||
+    legacyExtensionApiCompatibility === null
   ) {
     return invalidPolicy("bounded imports, capabilities, and resources", "invalid policy value");
   }
@@ -308,6 +322,7 @@ function parsePolicy(value: unknown): ComponentHostResult<ComponentHostPolicy> {
       resourceLimits,
       ...(extensionApiVersion === undefined ? {} : { extensionApiVersion }),
       ...(requireExtensionApi === undefined ? {} : { requireExtensionApi }),
+      ...(legacyExtensionApiCompatibility === undefined ? {} : { legacyExtensionApiCompatibility }),
     }),
   );
 }
@@ -315,10 +330,12 @@ function parsePolicy(value: unknown): ComponentHostResult<ComponentHostPolicy> {
 function validateExtensionApi(
   manifest: ComponentManifest,
   policy: ComponentHostPolicy,
+  options: ComponentHostAdmissionOptions,
 ): ComponentHostResult<null> {
   const range = manifest.extensionApi;
   if (range === undefined) {
-    if (policy.requireExtensionApi === true) {
+    const legacy = policy.legacyExtensionApiCompatibility;
+    if (legacy === undefined) {
       return componentFailure(
         "SYTUI_COMPONENT_API_RANGE_MISSING",
         "contract-mismatch",
@@ -326,6 +343,19 @@ function validateExtensionApi(
         ["a declared extensionApi major.minor range"],
         ["missing extensionApi"],
         "publish the Component with an extensionApi range before loading it",
+        { instanceId: manifest.instanceId },
+        "after-correction",
+      );
+    }
+    const nowEpochMs = options.nowEpochMs ?? Date.now();
+    if (!isLegacyCompatibilityActive(legacy, nowEpochMs)) {
+      return componentFailure(
+        "SYTUI_COMPONENT_API_RANGE_MISSING",
+        "contract-mismatch",
+        "component.compatibility",
+        ["a declared extensionApi major.minor range"],
+        ["expired legacy extensionApi compatibility"],
+        "publish the Component with an extensionApi range before the legacy compatibility window expires",
         { instanceId: manifest.instanceId },
         "after-correction",
       );

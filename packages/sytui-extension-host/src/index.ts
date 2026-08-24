@@ -7,6 +7,7 @@ export {
 } from "./contracts.ts";
 export type {
   ComponentCapabilityRequest,
+  ComponentHostAdmissionOptions,
   ComponentCloseReceipt,
   ComponentDiagnostic,
   ComponentDispatchInput,
@@ -21,6 +22,7 @@ export type {
   ComponentHostPolicy,
   ComponentHostResult,
   ComponentImportRule,
+  LegacyExtensionApiCompatibility,
   ComponentManifest,
   ComponentPresentation,
   ComponentRestartReceipt,

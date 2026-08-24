@@ -92,6 +92,11 @@ export interface ComponentImportRule {
   readonly capability: string;
 }
 
+export interface LegacyExtensionApiCompatibility {
+  /** Absolute UTC expiry for the migration-only compatibility window. */
+  readonly expiresAt: string;
+}
+
 export interface ComponentHostPolicy {
   readonly importAllowlist: readonly ComponentImportRule[];
   readonly supportedCapabilities: readonly string[];
@@ -100,8 +105,19 @@ export interface ComponentHostPolicy {
   readonly resourceLimits: ResourceProfile;
   /** Host API version checked against each manifest's extensionApi range. */
   readonly extensionApiVersion?: string;
-  /** Refuse legacy manifests that omit extensionApi when true. */
+  /**
+   * @deprecated Hosts refuse missing extensionApi ranges by default. Keep this
+   * strict-only field for policy source compatibility; it cannot allow legacy
+   * manifests.
+   */
   readonly requireExtensionApi?: boolean;
+  /** Migration-only opt-in; production policies must omit this field. */
+  readonly legacyExtensionApiCompatibility?: LegacyExtensionApiCompatibility;
+}
+
+export interface ComponentHostAdmissionOptions {
+  /** Injected epoch milliseconds for deterministic legacy-window checks. */
+  readonly nowEpochMs?: number;
 }
 
 export interface ComponentGrant {
