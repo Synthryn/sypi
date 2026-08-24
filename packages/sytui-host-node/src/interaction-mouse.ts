@@ -36,6 +36,7 @@ import {
 } from "./interaction-dispatch-support.ts";
 import { pointerTargetEnabled } from "./interaction-wheel.ts";
 import {
+  ACTIVE_POINTER_ERROR,
   dispatchPointerLifecycle,
   hasActivePointerForRoute,
   needsPointerCommand,
@@ -152,6 +153,12 @@ export function dispatchMouseEvent<Receipt>(
   wheelDeltaColumn: number = event.deltaColumn ?? 0,
 ): InteractionResult<Receipt> {
   if (!isSinglePrimaryPointer(event)) return failure(MULTI_CONTACT_POINTER_ERROR);
+  if (event.action === "press" && options.activePointer !== null) {
+    return failure(ACTIVE_POINTER_ERROR);
+  }
+  if (isMismatchedActiveLifecycle(options.activePointer, event)) {
+    return options.receipt(event, false, null, null, null);
+  }
   if (isIgnoredMove(options.activePointer, event)) {
     return dispatchBareHover(options, event);
   }
@@ -177,6 +184,12 @@ export async function dispatchMouseEventAsync<Receipt>(
     return options.receipt(event, false, null, null, null);
   }
   if (!isSinglePrimaryPointer(event)) return Promise.resolve(failure(MULTI_CONTACT_POINTER_ERROR));
+  if (event.action === "press" && options.activePointer !== null) {
+    return Promise.resolve(failure(ACTIVE_POINTER_ERROR));
+  }
+  if (isMismatchedActiveLifecycle(options.activePointer, event)) {
+    return Promise.resolve(options.receipt(event, false, null, null, null));
+  }
   if (isIgnoredMove(options.activePointer, event)) {
     return Promise.resolve(dispatchBareHoverAsync(options, event));
   }
@@ -202,6 +215,17 @@ export async function dispatchMouseEventAsync<Receipt>(
 
 function isIgnoredMove(activePointer: ActivePointerState | null, event: InputMouseEvent): boolean {
   return event.action === "move" && !hasActivePointerForRoute(activePointer, event);
+}
+
+function isMismatchedActiveLifecycle(
+  activePointer: ActivePointerState | null,
+  event: InputMouseEvent,
+): boolean {
+  return (
+    activePointer !== null &&
+    (event.action === "move" || event.action === "release" || event.action === "cancel") &&
+    !hasActivePointerForRoute(activePointer, event)
+  );
 }
 
 function dispatchBareHover<Receipt>(
@@ -619,10 +643,7 @@ function captureDragPointer<Receipt>(
   if (!options.commands.hasPointerRoute("drag", button, activePointer.ownerId, context)) {
     return success(false);
   }
-  const captured = options.pointer.capture(
-    event.pointerId ?? LEGACY_POINTER_ID,
-    activePointer.targetId,
-  );
+  const captured = options.pointer.capture(activePointer.pointerId, activePointer.targetId);
   return captured.ok ? captured : success(false);
 }
 

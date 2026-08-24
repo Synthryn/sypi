@@ -671,11 +671,11 @@ export class InputInteractionHost {
   }
 
   capturePointer(targetId: bigint): InteractionResult<boolean> {
-    return this.#pointer.capture(POINTER_ID, targetId);
+    return this.#pointer.capture(this.#activePointer?.pointerId ?? POINTER_ID, targetId);
   }
 
   releasePointerCapture(): InteractionResult<boolean> {
-    return this.#pointer.releaseCapture(POINTER_ID);
+    return this.#pointer.releaseCapture(this.#activePointer?.pointerId ?? POINTER_ID);
   }
 
   cancelPointer(): InteractionResult<PointerOutcome> {

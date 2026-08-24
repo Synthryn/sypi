@@ -29,6 +29,30 @@ function mouse(
   });
 }
 
+function nativePointer(
+  action: InputMouseEvent["action"],
+  pointerId: number,
+  device: NonNullable<InputMouseEvent["device"]> = "touch",
+  column = 3,
+  row = 1,
+): InputMouseEvent {
+  return Object.freeze({
+    type: "mouse",
+    action,
+    button: action === "press" ? "primary" : "none",
+    column,
+    row,
+    delta: 0,
+    device,
+    isPrimary: true,
+    contactCount: 1,
+    contactPolicy: "single-primary",
+    modifiers: Object.freeze([]),
+    pointerId,
+    routeGeneration: "0",
+  });
+}
+
 function fixture(
   onCommand: InputInteractionCommandHandler | undefined,
   onCommandAsync?: InputInteractionAsyncCommandHandler,
@@ -208,6 +232,83 @@ describe("SyTUI pointer lifecycle host bridge", () => {
       contactPolicy: "single-primary",
       device: "touch",
       pointerId: 9,
+    });
+  });
+
+  it("ignores a release or move from a different device with the same identity", () => {
+    const invocations: Parameters<InputInteractionCommandHandler>[0][] = [];
+    const host = fixture((invocation) => {
+      invocations.push(invocation);
+    });
+
+    expect(host.dispatch(nativePointer("press", 9))).toMatchObject({ ok: true });
+    expect(host.dispatch(nativePointer("move", 9, "mouse", 20))).toMatchObject({
+      ok: true,
+      value: { handled: false, pointer: null, targetId: null },
+    });
+    expect(host.dispatch(nativePointer("release", 9, "mouse"))).toMatchObject({
+      ok: true,
+      value: { handled: false, pointer: null, targetId: null },
+    });
+    expect(host.dispatch(nativePointer("release", 9))).toMatchObject({
+      ok: true,
+      value: { pointer: { activated: true, targetId: 2n } },
+    });
+    expect(invocations.map((invocation) => invocation.pointer?.phase)).toEqual([
+      "press",
+      "release",
+    ]);
+  });
+
+  it("ignores a cancel from a different contact and preserves the active contact", () => {
+    const invocations: Parameters<InputInteractionCommandHandler>[0][] = [];
+    const host = fixture((invocation) => {
+      invocations.push(invocation);
+    });
+
+    expect(host.dispatch(nativePointer("press", 9))).toMatchObject({ ok: true });
+    expect(host.dispatch(nativePointer("cancel", 10))).toMatchObject({
+      ok: true,
+      value: { handled: false, pointer: null, targetId: null },
+    });
+    expect(host.dispatch(nativePointer("cancel", 9))).toMatchObject({
+      ok: true,
+      value: { pointer: { cancelled: true, targetId: 2n } },
+    });
+    expect(invocations.map((invocation) => invocation.pointer?.phase)).toEqual(["press"]);
+  });
+
+  it("rejects a second contact without replacing the active pointer", () => {
+    const invocations: Parameters<InputInteractionCommandHandler>[0][] = [];
+    const host = fixture((invocation) => {
+      invocations.push(invocation);
+    });
+
+    expect(host.dispatch(nativePointer("press", 9))).toMatchObject({ ok: true });
+    expect(host.dispatch(nativePointer("press", 10))).toMatchObject({
+      ok: false,
+      error: { code: "interaction-pointer-invalid" },
+    });
+    expect(host.dispatch(nativePointer("release", 9))).toMatchObject({
+      ok: true,
+      value: { pointer: { activated: true, targetId: 2n } },
+    });
+    expect(invocations.map((invocation) => invocation.pointer?.pointerId)).toEqual([9, 9]);
+  });
+
+  it("uses the nonzero active touch identity for pointer capture", () => {
+    const host = fixture(undefined);
+
+    expect(host.dispatch(nativePointer("press", 9))).toMatchObject({ ok: true });
+    expect(host.capturePointer(2n)).toEqual({ ok: true, value: true });
+    expect(host.dispatch(nativePointer("move", 9, "touch", 20))).toMatchObject({
+      ok: true,
+      value: { pointer: { captured: true, targetId: 2n } },
+    });
+    expect(host.releasePointerCapture()).toEqual({ ok: true, value: true });
+    expect(host.dispatch(nativePointer("move", 9))).toMatchObject({
+      ok: true,
+      value: { pointer: { captured: false, targetId: 2n } },
     });
   });
 
