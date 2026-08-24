@@ -28,6 +28,40 @@ import {
 } from "./validation-traces.ts";
 import { asJsonObject, stringField, type ValidationIssue } from "./validation-shared.ts";
 
+/**
+ * Validate one scene node without walking the enclosing scene graph.
+ *
+ * Renderers use this only after an immutable base scene has established the
+ * graph invariants. Cross-node ownership and reference checks remain the
+ * responsibility of the complete SceneSnapshot admission path.
+ */
+export function validateSceneNode(value: unknown): ContractResult<JsonValue> {
+  const normalized = normalizeJsonValue(value);
+  if (!normalized.ok) return normalized;
+  const documentValue = getContractSchemaDocument("SceneSnapshot");
+  const nodeSchema = documentValue.$defs.SceneNode;
+  if (nodeSchema === undefined) {
+    throw new Error("scene node schema definition is missing");
+  }
+  const schemaIssue = validateSchemaNode(nodeSchema, normalized.value, documentValue, "$", 0);
+  if (schemaIssue !== null) {
+    return contractFailure({
+      code: schemaIssue.code,
+      class:
+        schemaIssue.code === "SYTUI_BOUNDARY_LIMIT_EXCEEDED" ? "resource-limit" : "invalid-input",
+      operation: "schema.validate",
+      expected: [`SceneNode: ${schemaIssue.expected}`],
+      received: [`<invalid-at:${schemaIssue.path}>`],
+      remedy: schemaIssue.remedy,
+      context: contractErrorContext({
+        contractId: "sytui.core",
+        contractRevision: "0.7",
+      }),
+    });
+  }
+  return contractSuccess(normalized.value);
+}
+
 export function validateContractValue(
   schemaId: ContractSchemaId,
   value: unknown,

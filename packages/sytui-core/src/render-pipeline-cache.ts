@@ -28,6 +28,8 @@ export interface SceneRenderCacheCounters {
   misses: number;
   layoutHits: number;
   layoutMisses: number;
+  deltaAccepted: number;
+  deltaRejected: number;
 }
 
 export interface SceneRenderCacheState {
@@ -36,6 +38,7 @@ export interface SceneRenderCacheState {
   readonly entryLayouts: Map<string, string | null>;
   readonly entryWeights: Map<string, number>;
   readonly identities: Map<readonly SceneNode[], SceneRenderIdentity>;
+  readonly revisionIdentities: Map<string, SceneRenderIdentity>;
   readonly layouts: Map<string, LayoutResult>;
   readonly maxEntries: number;
   readonly maxWeight: number;
@@ -49,6 +52,7 @@ export interface PreparedCachedRender {
   readonly capture: RenderReuseCapture | undefined;
   readonly key: string;
   readonly layoutKey: string | null;
+  readonly identity: SceneRenderIdentity | null;
   readonly plan: SceneRenderReusePlan | undefined;
   readonly retainedLayout: LayoutResult | undefined;
 }
@@ -60,18 +64,25 @@ export function prepareCachedRender(
   identity: SceneRenderIdentity | null,
   key: string,
   state: SceneRenderCacheState,
+  reusePlanOverride?: SceneRenderReusePlan,
+  layoutKeyOverride?: string | null,
 ): PreparedCachedRender {
   const layoutKey =
-    identity === null
-      ? renderLayoutCacheKey(admittedScene, options)
-      : sceneIdentityLayoutKey(identity, options);
+    layoutKeyOverride !== undefined
+      ? layoutKeyOverride
+      : identity === null
+        ? renderLayoutCacheKey(admittedScene, options)
+        : sceneIdentityLayoutKey(identity, options);
   const retainedContext = layoutKey === null ? undefined : state.reusableContexts.get(layoutKey);
   const candidateContext = findRootContext(scene, state.rootContexts);
   const candidatePlan =
-    retainedContext === undefined && candidateContext !== undefined
+    reusePlanOverride === undefined &&
+    retainedContext === undefined &&
+    candidateContext !== undefined
       ? createSceneRenderReusePlan(candidateContext, scene, admittedScene)
       : undefined;
   const plan =
+    reusePlanOverride ??
     candidatePlan ??
     (retainedContext === undefined ? undefined : createIdentityReusePlan(retainedContext));
   const retainedLayout =
@@ -81,7 +92,7 @@ export function prepareCachedRender(
         (layoutKey === null ? undefined : state.layouts.get(layoutKey)));
   const capture: RenderReuseCapture | undefined =
     identity === null || layoutKey === null ? undefined : { context: undefined };
-  return { capture, key, layoutKey, plan, retainedLayout };
+  return { capture, identity, key, layoutKey, plan, retainedLayout };
 }
 
 export function retainCachedRender(
@@ -109,6 +120,17 @@ export function retainCachedRender(
     retainReusableContext(prepared.layoutKey, context, state.reusableContexts, state.maxEntries);
     if (context.sourceRoot !== undefined) state.rootContexts.set(context.sourceRoot, context);
   }
+  if (prepared.identity !== null) retainRevisionIdentity(prepared.identity, state);
+}
+
+function retainRevisionIdentity(identity: SceneRenderIdentity, state: SceneRenderCacheState): void {
+  const key = `${identity.sessionGeneration}:${identity.sourceRevision}`;
+  if (state.revisionIdentities.size >= state.maxEntries && !state.revisionIdentities.has(key)) {
+    const oldest = state.revisionIdentities.keys().next().value;
+    if (oldest !== undefined) state.revisionIdentities.delete(oldest);
+  }
+  state.revisionIdentities.delete(key);
+  state.revisionIdentities.set(key, identity);
 }
 
 export function validateRenderCacheWeight(value: number | undefined): number {

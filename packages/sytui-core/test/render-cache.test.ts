@@ -235,6 +235,42 @@ describe("scene render cache", () => {
     expect(cache.reuseStats).toEqual({ layoutHits: 1, layoutMisses: 1 });
   });
 
+  it("accepts a bounded dirty hint without re-admitting the complete scene", () => {
+    const cache = createSceneRenderCache();
+    const firstScene = freezeScene(fixedTextScene("before", "1"));
+    const root = requireViewRoot(firstScene);
+    const textNode = requireTextNode(firstScene);
+    const changedTextNode = Object.freeze({
+      ...textNode,
+      props: Object.freeze({ ...textNode.props, text: "after" }),
+    });
+    const nextScene = freezeScene({
+      ...firstScene,
+      baseRevision: "1",
+      nodes: Object.freeze([root, changedTextNode]),
+      revision: "2",
+    });
+    const options = { viewport: { columns: 20, rows: 4 } };
+
+    const first = requireRender(cache.render(firstScene, options));
+    const next = requireRender(
+      cache.render(nextScene, {
+        ...options,
+        dirtyBaseRevision: "1",
+        dirtyNodeIds: ["2"],
+      }),
+    );
+
+    expect(cache.deltaStats).toEqual({ accepted: 1, rejected: 0 });
+    expect(next.layout).toBe(first.layout);
+    expect(next.hitRegions).toBe(first.hitRegions);
+    expect(next.accessibility.nodes).not.toBe(first.accessibility.nodes);
+    expect(next.frame.spans.map((span) => span.text).join("")).toContain("after");
+    expect(next.accessibility).toEqual(
+      requireRender(renderScene(nextScene, options)).accessibility,
+    );
+  });
+
   it("invalidates retained geometry on structural and viewport changes", () => {
     const cache = createSceneRenderCache();
     const firstScene = fixedTextScene("stable", "1");

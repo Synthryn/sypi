@@ -40,6 +40,10 @@ export interface SceneRenderOptions extends SceneProjectionOptions {
   readonly focusedNodeId?: bigint | null;
   /** Logical caret/selection offsets; the frame renders the active endpoint as a caret. */
   readonly inputSelection?: InputCursorSelection | null;
+  /** Optional immutable-scene delta hint forwarded to the core render cache. */
+  readonly dirtyNodeIds?: readonly (string | bigint)[];
+  /** Base revision for the dirty-node hint; defaults to the projected scene base. */
+  readonly dirtyBaseRevision?: bigint | string | null;
   readonly styleEnvironment?: StyleEnvironment;
   /** Optional app-owned core cache; the default cache is bounded and shared. */
   readonly renderCache?: SceneRenderCache;
@@ -260,6 +264,8 @@ function renderSceneWithCache(
     themeProfileHash: options.themeProfileHash,
     focusedNodeId: options.focusedNodeId ?? null,
     inputSelection,
+    dirtyNodeIds: options.dirtyNodeIds,
+    dirtyBaseRevision: options.dirtyBaseRevision,
     styleEnvironment: options.styleEnvironment,
     ...(options.theme === undefined ? {} : { theme: options.theme }),
   };
@@ -284,6 +290,8 @@ export function renderScene(
     | "themeProfileHash"
     | "focusedNodeId"
     | "inputSelection"
+    | "dirtyNodeIds"
+    | "dirtyBaseRevision"
     | "styleEnvironment"
     | "theme"
   >,
@@ -294,6 +302,8 @@ export function renderScene(
     themeProfileHash: options.themeProfileHash,
     focusedNodeId: options.focusedNodeId ?? null,
     inputSelection: options.inputSelection,
+    dirtyNodeIds: options.dirtyNodeIds,
+    dirtyBaseRevision: options.dirtyBaseRevision,
     styleEnvironment: options.styleEnvironment,
     ...(options.theme === undefined ? {} : { theme: options.theme }),
   };

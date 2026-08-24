@@ -38,6 +38,7 @@ export interface SceneRenderReusableContext {
   readonly parents: ReadonlyMap<string, string>;
   readonly sceneRevision: string;
   readonly sourceNodes?: readonly SceneNode[];
+  readonly sourceNodeIndexById?: ReadonlyMap<string, number>;
   readonly sourceRoot?: SceneNode;
   readonly sourceRoots?: SceneSnapshot["roots"];
   readonly sourceSessionGeneration?: string;
@@ -54,6 +55,57 @@ export interface SceneRenderReusePlan {
   readonly reuseLayers: boolean;
   readonly reuseLinks: boolean;
   readonly reuseParents: boolean;
+}
+
+/** Build a reuse plan after an immutable caller supplied dirty set was admitted. */
+export function createDirtySceneRenderReusePlan(
+  context: SceneRenderReusableContext,
+  scene: SceneSnapshot,
+  admittedScene: SceneSnapshot,
+  dirtyNodeIds: readonly string[],
+): SceneRenderReusePlan | undefined {
+  const previousNodes = context.sourceNodes;
+  const indexes = context.sourceNodeIndexById;
+  if (previousNodes === undefined || indexes === undefined) return undefined;
+  let geometryDirty = false;
+  let structureDirty = false;
+  let layersDirty = false;
+  let interactionDirty = false;
+  let accessibilityDirty = false;
+  let linksDirty = false;
+  const updates = new Map<string, SceneNode>();
+
+  for (const dirtyId of dirtyNodeIds) {
+    const index = indexes.get(dirtyId);
+    if (index === undefined) return undefined;
+    const current = scene.nodes[index];
+    const previous = previousNodes[index];
+    const admitted = admittedScene.nodes[index];
+    if (current === undefined || previous === undefined || admitted === undefined) return undefined;
+    if (current.id !== dirtyId || previous.id !== dirtyId || admitted.id !== dirtyId)
+      return undefined;
+    if (current !== previous) updates.set(dirtyId, admitted);
+    geometryDirty ||= fingerprint(previous, "geometry") !== fingerprint(current, "geometry");
+    structureDirty ||= fingerprint(previous, "structure") !== fingerprint(current, "structure");
+    layersDirty ||= fingerprint(previous, "layer") !== fingerprint(current, "layer");
+    interactionDirty ||=
+      fingerprint(previous, "interaction") !== fingerprint(current, "interaction");
+    accessibilityDirty ||=
+      fingerprint(previous, "accessibility") !== fingerprint(current, "accessibility");
+    linksDirty ||= fingerprint(previous, "links") !== fingerprint(current, "links");
+  }
+
+  return Object.freeze({
+    context,
+    nodes: patchSceneNodes(context.nodes, updates),
+    reuseAccessibility: !accessibilityDirty,
+    reuseHitOwners: !geometryDirty && !structureDirty && !interactionDirty && !layersDirty,
+    reuseInteraction: !geometryDirty && !structureDirty && !interactionDirty && !layersDirty,
+    reuseLayout: !geometryDirty,
+    reuseLayers: !layersDirty,
+    reuseLinks: !linksDirty,
+    reuseParents: !structureDirty,
+  });
 }
 
 export interface RenderReuseCapture {
@@ -339,9 +391,15 @@ export function retainSourceContext(
   const rootId = scene.roots[0]?.nodeId;
   const sourceRoot =
     rootId === undefined ? undefined : scene.nodes.find((node) => node.id === rootId);
+  const sourceNodeIndexById = new Map<string, number>();
+  for (let index = 0; index < scene.nodes.length; index += 1) {
+    const node = scene.nodes[index];
+    if (node !== undefined) sourceNodeIndexById.set(node.id, index);
+  }
   return Object.freeze({
     ...context,
     sourceNodes: scene.nodes,
+    sourceNodeIndexById,
     sourceRoot,
     sourceRoots: scene.roots,
     sourceSessionGeneration: scene.sessionGeneration,

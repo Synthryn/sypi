@@ -69,6 +69,7 @@ import {
   type SceneRenderReusableContext,
   type SceneRenderReusePlan,
 } from "./render-pipeline-reuse.ts";
+import { attemptDirtySceneAdmission } from "./render-pipeline-delta.ts";
 
 export interface SceneRenderOptions {
   readonly viewport: LayoutViewport;
@@ -76,6 +77,14 @@ export interface SceneRenderOptions {
   readonly themeProfileHash?: string;
   readonly frameId?: string | bigint;
   readonly sceneRevision?: string | bigint;
+  /**
+   * Optional immutable-scene delta hint. The cache accepts it only when the
+   * scene names the exact committed base revision and lists every changed
+   * node; otherwise it performs ordinary complete admission.
+   */
+  readonly dirtyNodeIds?: readonly (string | bigint)[];
+  /** Revision that the dirty-node delta is based on; defaults to scene.baseRevision. */
+  readonly dirtyBaseRevision?: string | bigint | null;
   readonly cursor?: CellFrameCursorInput | null;
   /** Optional logical caret/selection offsets; the frame renders the active endpoint as a caret. */
   readonly inputSelection?: InputCursorSelection | null;
@@ -109,6 +118,12 @@ export interface SceneRenderCacheStats {
   readonly misses: number;
 }
 
+/** Bounded diagnostic counters for accepted and rejected incremental hints. */
+export interface SceneRenderDeltaStats {
+  readonly accepted: number;
+  readonly rejected: number;
+}
+
 /** Bounded counters for app-local incremental render-cache layout reuse. */
 export interface SceneRenderReuseStats {
   readonly layoutHits: number;
@@ -129,6 +144,7 @@ export interface SceneRenderCache {
   readonly size: number;
   readonly weight: number;
   readonly stats: SceneRenderCacheStats;
+  readonly deltaStats: SceneRenderDeltaStats;
   readonly reuseStats: SceneRenderReuseStats;
   clear(): void;
   render(scene: SceneSnapshot, options: SceneRenderOptions): ContractResult<SceneRenderResult>;
@@ -151,6 +167,8 @@ export interface RenderOptionsSnapshot {
   readonly frameId: string | bigint | undefined;
   readonly profile: UnicodeProfileId | undefined;
   readonly sceneRevision: string | bigint | undefined;
+  readonly dirtyNodeIds: readonly string[] | undefined;
+  readonly dirtyBaseRevision: string | null | undefined;
   readonly styleEnvironment: StyleEnvironment;
   readonly theme: StyleTheme | undefined;
   readonly themeProfileHash: string | undefined;
@@ -204,11 +222,14 @@ export function createSceneRenderCache(options: SceneRenderCacheOptions = {}): S
       misses: 0,
       layoutHits: 0,
       layoutMisses: 0,
+      deltaAccepted: 0,
+      deltaRejected: 0,
     },
     entries: new Map<string, SceneRenderResult>(),
     entryLayouts: new Map<string, string | null>(),
     entryWeights: new Map<string, number>(),
     identities: new Map<readonly SceneNode[], SceneRenderIdentity>(),
+    revisionIdentities: new Map(),
     layouts: new Map<string, LayoutResult>(),
     maxEntries: validateRenderCacheEntries(options.maxEntries),
     maxWeight: validateRenderCacheWeight(options.maxWeight),
@@ -224,6 +245,7 @@ export function createSceneRenderCache(options: SceneRenderCacheOptions = {}): S
       state.entryLayouts.clear();
       state.entryWeights.clear();
       state.identities.clear();
+      state.revisionIdentities.clear();
       state.layouts.clear();
       state.reusableContexts.clear();
       state.rootContexts = new WeakMap();
@@ -249,6 +271,10 @@ export function createSceneRenderCache(options: SceneRenderCacheOptions = {}): S
       const { layoutHits, layoutMisses } = state.counters;
       return Object.freeze({ layoutHits, layoutMisses });
     },
+    get deltaStats(): SceneRenderDeltaStats {
+      const { deltaAccepted, deltaRejected } = state.counters;
+      return Object.freeze({ accepted: deltaAccepted, rejected: deltaRejected });
+    },
     render: (scene, renderOptions) => renderCachedScene(scene, renderOptions, state),
   };
   return Object.freeze(cache);
@@ -265,24 +291,42 @@ function renderCachedScene(
   }
   try {
     const previousIdentity = findSceneIdentity(scene, state.identities);
-    const admitted = admitCachedScene(scene, previousIdentity);
+    const dirtyAdmission = attemptDirtySceneAdmission(scene, renderOptions, state);
+    if (dirtyAdmission.kind === "rejected") state.counters.deltaRejected += 1;
+    if (dirtyAdmission.kind === "accepted") state.counters.deltaAccepted += 1;
+    const admitted =
+      dirtyAdmission.kind === "accepted"
+        ? contractSuccess(dirtyAdmission.normalized)
+        : admitCachedScene(scene, previousIdentity);
     if (!admitted.ok) {
       state.counters.misses += 1;
       return admitted;
     }
     const admittedScene = admittedSceneSnapshot(admitted.value);
     const identity =
-      previousIdentity ??
-      retainSceneIdentity(
-        scene,
-        admitted.value,
-        state.identities,
-        state.maxEntries,
-        state.nextIdentityId++,
-      );
+      dirtyAdmission.kind === "accepted"
+        ? retainSceneIdentity(
+            scene,
+            admitted.value,
+            state.identities,
+            state.maxEntries,
+            state.nextIdentityId++,
+          )
+        : (previousIdentity ??
+          retainSceneIdentity(
+            scene,
+            admitted.value,
+            state.identities,
+            state.maxEntries,
+            state.nextIdentityId++,
+          ));
     const snapshot = snapshotRenderOptions(renderOptions, admittedScene);
     const key = renderCacheKey(
-      identity === null ? admitted.value.semanticHash : sceneIdentityCacheKey(identity, scene),
+      dirtyAdmission.kind === "accepted"
+        ? dirtyAdmission.sceneHash
+        : identity === null
+          ? admitted.value.semanticHash
+          : sceneIdentityCacheKey(identity, scene),
       snapshot,
     );
     if (key === null) return renderUncachedScene(admitted.value, snapshot, scene.revision, state);
@@ -290,7 +334,16 @@ function renderCachedScene(
     if (cached !== undefined) return hitCachedScene(key, cached, state);
 
     state.counters.misses += 1;
-    const prepared = prepareCachedRender(scene, admittedScene, snapshot, identity, key, state);
+    const prepared = prepareCachedRender(
+      scene,
+      admittedScene,
+      snapshot,
+      identity,
+      key,
+      state,
+      dirtyAdmission.kind === "accepted" ? dirtyAdmission.plan : undefined,
+      dirtyAdmission.kind === "accepted" ? dirtyAdmission.layoutKey : undefined,
+    );
     const rendered = renderAdmittedScene(
       admitted.value,
       snapshot,

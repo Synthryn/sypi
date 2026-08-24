@@ -8,6 +8,10 @@ import {
   type CustomSurfaceSnapshotMap,
 } from "./custom-surface.ts";
 import type { RenderOptionsSnapshot, SceneRenderOptions } from "./render-pipeline.ts";
+import {
+  normalizeDirtyBaseRevision,
+  normalizeDirtyNodeIds,
+} from "./render-pipeline-delta-utils.ts";
 
 export function snapshotRenderOptions(
   options: SceneRenderOptions,
@@ -31,6 +35,8 @@ export function snapshotRenderOptions(
     frameId: options.frameId,
     profile: options.profile,
     sceneRevision: options.sceneRevision,
+    dirtyNodeIds: snapshotDirtyNodeIds(options.dirtyNodeIds),
+    dirtyBaseRevision: snapshotDirtyBaseRevision(options.dirtyBaseRevision),
     styleEnvironment:
       options.styleEnvironment === undefined
         ? Object.freeze({})
@@ -64,6 +70,19 @@ export function snapshotRenderOptions(
     customSurfaces: snapshotCustomSurfaces(options.customSurfaces, scene),
     viewport: Object.freeze({ columns: viewport.columns, rows: viewport.rows }),
   });
+}
+
+function snapshotDirtyNodeIds(
+  value: SceneRenderOptions["dirtyNodeIds"],
+): readonly string[] | undefined {
+  const normalized = normalizeDirtyNodeIds(value);
+  return normalized === null ? undefined : normalized;
+}
+
+function snapshotDirtyBaseRevision(
+  value: SceneRenderOptions["dirtyBaseRevision"],
+): string | null | undefined {
+  return normalizeDirtyBaseRevision(value);
 }
 
 export function bindCustomSurfaceDimensions(

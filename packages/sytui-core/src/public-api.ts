@@ -292,6 +292,7 @@ export type {
   SceneRenderCache,
   SceneRenderCacheOptions,
   SceneRenderCacheStats,
+  SceneRenderDeltaStats,
   SceneRenderMetrics,
   SceneRenderMetricsOptions,
   SceneRenderOptions,
