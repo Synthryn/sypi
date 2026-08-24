@@ -866,7 +866,9 @@ describe("SyTUI content surfaces", () => {
 
     const firstKeys = first.children.map((child) => child.key);
     expect(firstKeys).toHaveLength(2);
-    expect(firstKeys.every((key) => key.startsWith("sytui:transcript-entry:"))).toBe(true);
+    expect(firstKeys.every((key) => key?.startsWith("sytui:transcript-entry:") === true)).toBe(
+      true,
+    );
     expect(new Set(firstKeys).size).toBe(firstKeys.length);
     expect(second.children.map((child) => child.key)).toEqual(firstKeys);
     expect(textOf(second)).toContain("two revised");

@@ -66,7 +66,6 @@ describe("phase-two Unicode and locale boundaries", () => {
 
   it("matches which-key prefixes without the process locale", () => {
     const inspection: WhichKeyInspection = {
-      revision: 1,
       layers: [],
       truncated: false,
       legend: [

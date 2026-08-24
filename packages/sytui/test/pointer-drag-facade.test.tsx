@@ -4,12 +4,14 @@ import { EventEmitter } from "node:events";
 
 import { describe, expect, it } from "vitest";
 import { ScrollArea, SplitPane, Text, createScrollBarModel } from "@sytui/ui";
-import { createApp, type SytuiAppOptions, type SytuiAdvancedAppOptions } from "../src/index.ts";
 import {
-  type InputInteractionArtifactSnapshot,
-  type StdioInputStream,
-  type StdioOutputStream,
-} from "@sytui/host-node";
+  createApp,
+  type SytuiAdvancedAppOptions,
+  type SytuiAppOptions,
+  type SytuiInputMouseEvent,
+  type SytuiInteractionArtifacts,
+} from "../src/index.ts";
+import { type StdioInputStream, type StdioOutputStream } from "@sytui/host-node";
 import type { UIActionContext } from "@sytui/jsx";
 
 const resourceProfile = {
@@ -97,15 +99,16 @@ function appOptions(
   };
 }
 
-function required<Value>(value: Value | undefined): Value {
-  if (value === undefined) throw new Error("pointer test fixture did not provide a value");
+function required<Value>(value: Value | null | undefined): Value {
+  if (value === undefined || value === null)
+    throw new Error("pointer test fixture did not provide a value");
   return value;
 }
 
 function commandRegion(
-  artifacts: InputInteractionArtifactSnapshot,
+  artifacts: SytuiInteractionArtifacts,
   semanticCommandId: string,
-): InputInteractionArtifactSnapshot["hitRegions"][number] {
+): SytuiInteractionArtifacts["hitRegions"][number] {
   const target = required(
     artifacts.commandTargets?.find((entry) => entry.semanticCommandId === semanticCommandId),
   );
@@ -116,8 +119,8 @@ function mouseEvent(
   action: "press" | "move" | "release",
   column: number,
   row: number,
-  modifiers: readonly ("alt" | "control" | "meta" | "shift")[] = [],
-) {
+  modifiers: readonly ("alt" | "ctrl" | "meta" | "shift")[] = [],
+): SytuiInputMouseEvent {
   return {
     action,
     button: "primary" as const,
@@ -166,8 +169,12 @@ describe("public pointer drag facade", () => {
     const app = createApp({
       ...appOptions(new TestInput(), output),
       actions: {
-        "pane.resize": (context) => calls.push(context),
-        "scroll.drag": (context) => calls.push(context),
+        "pane.resize": (context) => {
+          calls.push(context);
+        },
+        "scroll.drag": (context) => {
+          calls.push(context);
+        },
       },
       source: {
         getSnapshot: () => null,
