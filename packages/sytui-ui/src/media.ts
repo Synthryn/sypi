@@ -1,0 +1,468 @@
+import {
+  CustomSurface as NativeCustomSurface,
+  View as NativeView,
+  type UICommonProps,
+  type UIElement,
+  type UIStyle,
+} from "@sytui/jsx";
+import { cells, mergeLayout, withRole } from "./component-helpers.ts";
+import { cleanProps } from "./component-utils.ts";
+import { Text } from "./controls.ts";
+
+/** Neutral protocol understood by a host-owned media renderer. */
+export const MEDIA_SURFACE_PROTOCOL = "sytui.media/0.1";
+
+/** Maximum encoded payload accepted at the public media boundary. */
+export const MAX_MEDIA_PAYLOAD_BYTES = 4 * 1024 * 1024;
+/** Maximum decoded pixel count a host decoder may be asked to materialize. */
+export const MAX_MEDIA_DECODE_PIXELS = 4 * 1024 * 1024;
+/** Maximum terminal-cell bound for one media surface edge. */
+export const MAX_MEDIA_DIMENSION = 512;
+/** Maximum terminal-cell area for one media surface. */
+export const MAX_MEDIA_SURFACE_CELLS = 512 * 512;
+
+const MAX_MEDIA_ENCODED_LENGTH = Math.ceil((MAX_MEDIA_PAYLOAD_BYTES * 4) / 3) + 4;
+const MEDIA_MIME_TYPES = Object.freeze([
+  "image/gif",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+] as const);
+
+export type MediaMimeType = (typeof MEDIA_MIME_TYPES)[number];
+
+/** A bounded, transport-neutral image payload. It is never an ANSI string. */
+export interface MediaSource {
+  readonly mimeType: MediaMimeType;
+  /** Standard base64 without whitespace or data-URI prefixes. */
+  readonly data: string;
+}
+
+/** Explicit terminal-cell bounds reserved for a media surface. */
+export interface MediaBounds {
+  readonly columns: number;
+  readonly rows: number;
+}
+
+/** Host decoder limits handed off with every media request. */
+export interface MediaDecodeLimits {
+  readonly maxPayloadBytes: number;
+  readonly maxPixels: number;
+}
+
+/** Capabilities are supplied by the owning host; absence is fail-closed. */
+export interface MediaCapabilities {
+  readonly images: boolean;
+  readonly maxPayloadBytes?: number;
+  readonly maxPixels?: number;
+}
+
+/** Request passed to a host-owned decoder without exposing its wire protocol. */
+export interface MediaRequest {
+  readonly source: MediaSource;
+  readonly bounds: MediaBounds;
+  readonly limits: MediaDecodeLimits;
+}
+
+/** Opaque host lease; the host owns protocol encoding and decoder resources. */
+export interface MediaHostLease {
+  readonly id: string;
+  release(): void;
+}
+
+/** A release-once lease retained by a media host handoff. */
+export interface MediaLease {
+  readonly id: string;
+  readonly active: boolean;
+  release(): void;
+}
+
+export interface MediaCapabilityHandoffOptions {
+  readonly capabilities: MediaCapabilities;
+  acquire(request: MediaRequest): MediaHostLease | null;
+}
+
+/**
+ * Bridges a host's capability witness to UI media without allowing the UI
+ * package to emit Kitty, Sixel, or any other terminal wire bytes. Every lease
+ * is tracked and released exactly once when either the caller or the handoff
+ * is disposed.
+ */
+export interface MediaCapabilityHandoff {
+  readonly capabilities: MediaCapabilities;
+  acquire(source: MediaSource, bounds: MediaBounds): MediaLease | null;
+  dispose(): void;
+}
+
+export interface MediaProps extends UICommonProps {
+  /** Accessible alternative text; it is also the no-media visual fallback. */
+  readonly alt: string;
+  readonly source?: MediaSource;
+  /** Bounds are mandatory in the type contract and checked again at runtime. */
+  readonly bounds: MediaBounds;
+  readonly capabilities?: MediaCapabilities;
+  /** Optional host lease. Inactive leases always render the text fallback. */
+  readonly lease?: MediaLease;
+  readonly fallback?: string;
+}
+
+/** Alias kept for callers that name the visual surface by its image role. */
+export type ImageProps = MediaProps;
+
+export class MediaInputError extends Error {
+  readonly code:
+    | "invalid-media-bounds"
+    | "invalid-media-lease"
+    | "invalid-media-mime"
+    | "invalid-media-payload"
+    | "media-payload-too-large";
+  readonly expected: string;
+  readonly received: string;
+  readonly remedy: string;
+
+  constructor(code: MediaInputError["code"], expected: string, received: string, remedy: string) {
+    const safeReceived = safeDiagnostic(received);
+    super(`media ${code}: ${safeReceived}`);
+    this.name = "MediaInputError";
+    this.code = code;
+    this.expected = expected;
+    this.received = safeReceived;
+    this.remedy = remedy;
+  }
+}
+
+/** Normalizes and validates a source before handing it to a decoder. */
+export function createMediaSource(input: MediaSource): MediaSource {
+  const mimeType = input?.mimeType;
+  if (!isMediaMimeType(mimeType)) {
+    throw new MediaInputError(
+      "invalid-media-mime",
+      "one of the supported image MIME types",
+      typeof mimeType === "string" ? mimeType : "unknown",
+      "provide a PNG, JPEG, GIF, or WebP source",
+    );
+  }
+  const data = input?.data;
+  if (
+    typeof data !== "string" ||
+    data.length === 0 ||
+    data.length > MAX_MEDIA_ENCODED_LENGTH ||
+    !isCanonicalBase64(data)
+  ) {
+    throw new MediaInputError(
+      "invalid-media-payload",
+      "canonical base64 without whitespace or a data-URI prefix",
+      typeof data === "string" ? "malformed base64" : "non-string payload",
+      "encode the bounded binary payload as standard base64",
+    );
+  }
+  const bytes = decodedByteLength(data);
+  if (bytes > MAX_MEDIA_PAYLOAD_BYTES) {
+    throw new MediaInputError(
+      "media-payload-too-large",
+      `at most ${String(MAX_MEDIA_PAYLOAD_BYTES)} decoded bytes`,
+      `${String(bytes)} decoded bytes`,
+      "resize or compress the image before passing it to SyTUI",
+    );
+  }
+  return Object.freeze({ data, mimeType });
+}
+
+/**
+ * Creates a lifecycle-safe handoff for a terminal host. The host callback is
+ * the only component allowed to decode or encode a media payload.
+ */
+export function createMediaCapabilityHandoff(
+  options: MediaCapabilityHandoffOptions,
+): MediaCapabilityHandoff {
+  const capabilities = normalizeCapabilities(options.capabilities);
+  const active = new Set<MediaLeaseImpl>();
+  let disposed = false;
+  return Object.freeze({
+    capabilities,
+    acquire(source: MediaSource, bounds: MediaBounds): MediaLease | null {
+      if (disposed || !capabilities.images) return null;
+      const request = createMediaRequest(source, bounds, capabilities);
+      const hostLease = options.acquire(request);
+      if (hostLease === null) return null;
+      let lease: MediaLeaseImpl | null = null;
+      lease = new MediaLeaseImpl(hostLease, () => {
+        if (lease !== null) active.delete(lease);
+      });
+      if (!isValidLeaseId(lease.id)) {
+        lease.release();
+        throw new MediaInputError(
+          "invalid-media-lease",
+          "a bounded host-owned media lease identifier",
+          "malformed media lease identifier",
+          "return a stable identifier containing only ASCII identifier characters",
+        );
+      }
+      active.add(lease);
+      return lease;
+    },
+    dispose(): void {
+      if (disposed) return;
+      disposed = true;
+      const failures: unknown[] = [];
+      for (const lease of active) {
+        try {
+          lease.release();
+        } catch (cause: unknown) {
+          failures.push(cause);
+        }
+      }
+      active.clear();
+      if (failures.length > 0) throw new AggregateError(failures, "media host cleanup failed");
+    },
+  });
+}
+
+/** A capability-gated image surface with a readable text fallback. */
+export const Media = (props: MediaProps): UIElement => {
+  const { children, alt, source, bounds, capabilities, lease, fallback = alt, ...rest } = props;
+  const safeAlt = boundedAlt(alt);
+  const safeBounds = normalizedBounds(bounds);
+  const validBounds = hasValidBounds(bounds);
+  const validSource = source === undefined ? false : isValidMediaSource(source);
+  const canRenderMedia =
+    validBounds &&
+    validSource &&
+    source !== undefined &&
+    withinCapabilities(source, capabilities) &&
+    capabilities?.images === true &&
+    (lease === undefined || lease.active);
+  const child = canRenderMedia
+    ? NativeCustomSurface({
+        ...(lease === undefined ? {} : { id: lease.id }),
+        protocol: MEDIA_SURFACE_PROTOCOL,
+        alt: safeAlt,
+      })
+    : Text({ text: boundedAlt(fallback), tone: "muted" });
+  const description =
+    rest.semantics?.description ?? (canRenderMedia ? "image" : "image unavailable");
+  return NativeView(
+    cleanProps({
+      ...rest,
+      children: children === undefined ? child : [child, children],
+      style: mediaStyle(rest.style, safeBounds),
+      semantics: withRole(
+        {
+          ...rest.semantics,
+          description,
+          value: rest.semantics?.value ?? safeAlt,
+        },
+        "region",
+        safeAlt,
+      ),
+    }),
+  );
+};
+
+/** Image is an explicit alias so both catalogue naming conventions compose. */
+export const Image = Media;
+
+class MediaLeaseImpl implements MediaLease {
+  readonly id: string;
+  #active = true;
+  readonly #hostLease: MediaHostLease;
+  readonly #onRelease: () => void;
+
+  constructor(hostLease: MediaHostLease, onRelease: () => void) {
+    this.id = hostLease.id;
+    this.#hostLease = hostLease;
+    this.#onRelease = onRelease;
+  }
+
+  get active(): boolean {
+    return this.#active;
+  }
+
+  release(): void {
+    if (!this.#active) return;
+    this.#active = false;
+    this.#onRelease();
+    this.#hostLease.release();
+  }
+}
+
+function createMediaRequest(
+  source: MediaSource,
+  bounds: MediaBounds,
+  capabilities: MediaCapabilities,
+): MediaRequest {
+  const normalizedSource = createMediaSource(source);
+  const safeBounds = requireBounds(bounds);
+  const maxPayloadBytes = Math.min(
+    MAX_MEDIA_PAYLOAD_BYTES,
+    capabilities.maxPayloadBytes ?? MAX_MEDIA_PAYLOAD_BYTES,
+  );
+  const maxPixels = Math.min(
+    MAX_MEDIA_DECODE_PIXELS,
+    capabilities.maxPixels ?? MAX_MEDIA_DECODE_PIXELS,
+  );
+  if (decodedByteLength(normalizedSource.data) > maxPayloadBytes) {
+    throw new MediaInputError(
+      "media-payload-too-large",
+      `at most ${String(maxPayloadBytes)} decoded bytes`,
+      "host capability payload limit exceeded",
+      "resize or compress the image before handing it to the host",
+    );
+  }
+  return Object.freeze({
+    bounds: safeBounds,
+    limits: Object.freeze({ maxPayloadBytes, maxPixels }),
+    source: normalizedSource,
+  });
+}
+
+function normalizeCapabilities(input: MediaCapabilities): MediaCapabilities {
+  const maxPayloadBytes = boundedLimit(
+    input.maxPayloadBytes,
+    MAX_MEDIA_PAYLOAD_BYTES,
+    "max payload bytes",
+  );
+  const maxPixels = boundedLimit(input.maxPixels, MAX_MEDIA_DECODE_PIXELS, "max pixels");
+  return Object.freeze({
+    images: input.images,
+    maxPayloadBytes,
+    maxPixels,
+  });
+}
+
+function normalizedBounds(bounds: MediaBounds): MediaBounds {
+  return hasValidBounds(bounds)
+    ? Object.freeze({ columns: bounds.columns, rows: bounds.rows })
+    : Object.freeze({ columns: 1, rows: 1 });
+}
+
+function requireBounds(bounds: MediaBounds): MediaBounds {
+  const columns = bounds?.columns;
+  const rows = bounds?.rows;
+  if (
+    !Number.isSafeInteger(columns) ||
+    !Number.isSafeInteger(rows) ||
+    columns < 1 ||
+    rows < 1 ||
+    columns > MAX_MEDIA_DIMENSION ||
+    rows > MAX_MEDIA_DIMENSION ||
+    columns * rows > MAX_MEDIA_SURFACE_CELLS
+  ) {
+    throw new MediaInputError(
+      "invalid-media-bounds",
+      `positive integer bounds up to ${String(MAX_MEDIA_DIMENSION)} cells per edge`,
+      "invalid media surface bounds",
+      "provide explicit bounded terminal-cell dimensions",
+    );
+  }
+  return Object.freeze({ columns, rows });
+}
+
+function mediaStyle(style: UIStyle | undefined, bounds: MediaBounds): UIStyle {
+  return mergeLayout(style, {
+    width: cells(bounds.columns),
+    height: cells(bounds.rows),
+    overflow: "clip",
+  });
+}
+
+function isValidMediaSource(source: MediaSource): boolean {
+  return (
+    source !== null &&
+    typeof source === "object" &&
+    isMediaMimeType(source.mimeType) &&
+    typeof source.data === "string" &&
+    source.data.length > 0 &&
+    source.data.length <= MAX_MEDIA_ENCODED_LENGTH &&
+    isCanonicalBase64(source.data) &&
+    decodedByteLength(source.data) <= MAX_MEDIA_PAYLOAD_BYTES
+  );
+}
+
+function withinCapabilities(
+  source: MediaSource,
+  capabilities: MediaCapabilities | undefined,
+): boolean {
+  if (capabilities === undefined || !capabilities.images) return false;
+  const maxPayloadBytes = capabilities.maxPayloadBytes;
+  return (
+    maxPayloadBytes === undefined ||
+    (Number.isSafeInteger(maxPayloadBytes) &&
+      maxPayloadBytes >= 1 &&
+      maxPayloadBytes <= MAX_MEDIA_PAYLOAD_BYTES &&
+      decodedByteLength(source.data) <= maxPayloadBytes)
+  );
+}
+
+function hasValidBounds(bounds: MediaBounds): boolean {
+  const columns = bounds?.columns;
+  const rows = bounds?.rows;
+  return (
+    Number.isSafeInteger(columns) &&
+    Number.isSafeInteger(rows) &&
+    columns >= 1 &&
+    rows >= 1 &&
+    columns <= MAX_MEDIA_DIMENSION &&
+    rows <= MAX_MEDIA_DIMENSION &&
+    columns * rows <= MAX_MEDIA_SURFACE_CELLS
+  );
+}
+
+function isValidLeaseId(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9@][A-Za-z0-9@._:+/-]{0,127}$/u.test(value);
+}
+
+function isCanonicalBase64(value: string): boolean {
+  if (value.length === 0 || value.length % 4 !== 0) return false;
+  let padding = 0;
+  for (let index = value.length - 1; index >= 0 && value[index] === "="; index -= 1) {
+    padding += 1;
+  }
+  if (padding > 2) return false;
+  const contentLength = value.length - padding;
+  for (let index = 0; index < contentLength; index += 1) {
+    const code = value.charCodeAt(index);
+    const valid =
+      (code >= 0x30 && code <= 0x39) ||
+      (code >= 0x41 && code <= 0x5a) ||
+      (code >= 0x61 && code <= 0x7a) ||
+      code === 0x2b ||
+      code === 0x2f;
+    if (!valid) return false;
+  }
+  return true;
+}
+
+function isMediaMimeType(value: unknown): value is MediaMimeType {
+  return typeof value === "string" && (MEDIA_MIME_TYPES as readonly string[]).includes(value);
+}
+
+function decodedByteLength(data: string): number {
+  const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
+  return Math.max(0, Math.floor((data.length * 3) / 4) - padding);
+}
+
+function boundedAlt(value: string): string {
+  if (typeof value !== "string" || value.length === 0) return "image";
+  const clipped = value.length <= 16_384 ? value : value.slice(0, 16_381) + "...";
+  const safe = clipped.replace(/\p{Cc}/gu, "");
+  return safe.length === 0 ? "image" : safe;
+}
+
+function safeDiagnostic(value: string): string {
+  const safe = value.replace(/\p{Cc}/gu, "");
+  return safe.length <= 256 ? safe : `${safe.slice(0, 253)}...`;
+}
+
+function boundedLimit(value: number | undefined, maximum: number, name: string): number {
+  if (value === undefined) return maximum;
+  if (!Number.isSafeInteger(value) || value < 1 || value > maximum) {
+    throw new MediaInputError(
+      "invalid-media-payload",
+      `a positive integer ${name} no greater than ${String(maximum)}`,
+      String(value),
+      `provide a bounded ${name} capability`,
+    );
+  }
+  return value;
+}

@@ -51,6 +51,8 @@ import { Menu } from "./menu.ts";
 import { SplitPane } from "./split-pane.ts";
 import { DataGrid } from "./data-grid.ts";
 import type { CatalogueComponent } from "./component-types.ts";
+import { Image, Media } from "./media.ts";
+import { dialogSemantics, mergeDialogStyle } from "./dialog-style.ts";
 import {
   Overlay as NativeOverlay,
   View as NativeView,
@@ -63,7 +65,6 @@ import {
   type UICommonProps,
   type UIChild,
   type UIElement,
-  type UISemantics,
   type UIStyle,
 } from "@sytui/jsx";
 import type { DialogController } from "@sytui/controllers";
@@ -260,6 +261,8 @@ export {
   Toast,
   ToastStack,
   Tree,
+  Image,
+  Media,
 };
 export type {
   AppShellProps,
@@ -336,6 +339,30 @@ export type {
 export { MAX_TOAST_STACK_ITEMS } from "./toast-stack.ts";
 export type { ToastQueueItem, ToastQueueTone } from "@sytui/controllers";
 export type { CheckboxProps } from "./checkbox.ts";
+export {
+  createMediaCapabilityHandoff,
+  createMediaSource,
+  MEDIA_SURFACE_PROTOCOL,
+  MAX_MEDIA_DECODE_PIXELS,
+  MAX_MEDIA_DIMENSION,
+  MAX_MEDIA_PAYLOAD_BYTES,
+  MAX_MEDIA_SURFACE_CELLS,
+  MediaInputError,
+} from "./media.ts";
+export type {
+  ImageProps,
+  MediaBounds,
+  MediaCapabilities,
+  MediaCapabilityHandoff,
+  MediaCapabilityHandoffOptions,
+  MediaDecodeLimits,
+  MediaHostLease,
+  MediaLease,
+  MediaMimeType,
+  MediaProps,
+  MediaRequest,
+  MediaSource,
+} from "./media.ts";
 export type { RadioProps } from "./controls.ts";
 export type { RadioGroupItem, RadioGroupProps } from "./radio-group.ts";
 export {
@@ -788,18 +815,6 @@ export const ResponsiveShell: CatalogueComponent<ResponsiveShellProps> = (
   });
 };
 
-function mergeDialogStyle(style: UIStyle | undefined, narrow: boolean): UIStyle {
-  return {
-    ...style,
-    layout: {
-      ...style?.layout,
-      direction: "column",
-      ...(narrow ? { width: { kind: "percent", basisPoints: 10_000 } } : {}),
-    },
-    interaction: { ...style?.interaction, focusable: true },
-  };
-}
-
 function closedOverlayStyle(): UIStyle {
   return {
     layout: {
@@ -812,23 +827,4 @@ function closedOverlayStyle(): UIStyle {
     },
     interaction: { disabled: true, focusable: false, pointerEvents: "none" },
   };
-}
-
-function dialogSemantics(
-  source: UISemantics | undefined,
-  label: string,
-  description: string | undefined,
-): UISemantics {
-  return Object.freeze({
-    role: "dialog",
-    name: source?.name ?? label,
-    ...(description === undefined && source?.description === undefined
-      ? {}
-      : { description: description ?? source?.description }),
-    ...(source?.value === undefined ? {} : { value: source.value }),
-    ...(source?.relationships === undefined ? {} : { relationships: source.relationships }),
-    ...(source?.live === undefined ? {} : { live: source.live }),
-    ...(source?.sensitive === undefined ? {} : { sensitive: source.sensitive }),
-    ...(source?.state === undefined ? {} : { state: source.state }),
-  });
 }
