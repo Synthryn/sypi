@@ -115,6 +115,16 @@ function requireAggregate(value: unknown): AggregateError {
   return value;
 }
 
+function errorMessage(value: unknown): string {
+  if (!(value instanceof Error)) throw new Error("expected an error result");
+  return value.message;
+}
+
+function hasRedactedMessage(value: unknown, expected: string, forbidden: string): boolean {
+  const message = errorMessage(value);
+  return message.includes(expected) && !message.includes(forbidden);
+}
+
 function capability(
   readText: ((options: ClipboardOperationOptions) => string | PromiseLike<string>) | undefined,
   writeText:
@@ -126,16 +136,19 @@ function capability(
     ...(readText === undefined
       ? {}
       : {
-          readText: async (options: ClipboardOperationOptions) => ({
-            ok: true as const,
-            value: {
-              operation: "read-text" as const,
-              status: "accepted" as const,
-              text: await readText(options),
-              bytes: 1,
-              removedControls: 0,
-            },
-          }),
+          readText: async (options: ClipboardOperationOptions) => {
+            const text = await readText(options);
+            return {
+              ok: true as const,
+              value: {
+                operation: "read-text" as const,
+                status: "accepted" as const,
+                text,
+                bytes: new TextEncoder().encode(text).byteLength,
+                removedControls: 0,
+              },
+            };
+          },
         }),
     ...(writeText === undefined
       ? {}
@@ -145,7 +158,7 @@ function capability(
             value: {
               operation: "write-text" as const,
               status: "accepted" as const,
-              bytes: text.length,
+              bytes: new TextEncoder().encode(text).byteLength,
               removedControls: 0,
               accepted: await writeText(text, options),
             },
@@ -347,5 +360,148 @@ describe("public async input clipboard bridge", () => {
     expect(signal?.aborted).toBe(true);
     pending.resolve("ignored");
     expect(await paste).toBe(true);
+  });
+
+  it("rejects malformed structural capabilities without invoking a forged method", async () => {
+    const controller = new TextInputController({ value: "stable" });
+    const forged = capability(() => "ignored", undefined);
+    Object.defineProperty(forged, "readText", { value: "not callable" });
+    const nodeId = 47n;
+    const options = bridge(
+      { nodeId, controller, clipboard: { capability: forged } },
+      inputArtifacts(nodeId),
+    );
+
+    await expect(requireAsyncKey(options)(key("v", ["ctrl"]))).rejects.toSatisfy((cause: unknown) =>
+      errorMessage(cause).includes("malformed clipboard capability"),
+    );
+    expect(controller.snapshot.value).toBe("stable");
+  });
+
+  it.each([
+    ["missing receipt", { ok: true, value: { operation: "read-text" } }],
+    [
+      "escape sequence",
+      {
+        ok: true,
+        value: {
+          operation: "read-text",
+          status: "accepted",
+          text: "\u001b[31msecret",
+          bytes: 12,
+          removedControls: 0,
+        },
+      },
+    ],
+    [
+      "oversized text",
+      {
+        ok: true,
+        value: {
+          operation: "read-text",
+          status: "accepted",
+          text: "x".repeat(65_537),
+          bytes: 65_537,
+          removedControls: 0,
+        },
+      },
+    ],
+    [
+      "unpaired surrogate",
+      {
+        ok: true,
+        value: {
+          operation: "read-text",
+          status: "accepted",
+          text: "\ud800",
+          bytes: 3,
+          removedControls: 0,
+        },
+      },
+    ],
+  ])("rejects forged %s read receipts", async (_name, receipt) => {
+    const controller = new TextInputController({ value: "stable" });
+    const forged = capability(() => "ignored", undefined);
+    Object.defineProperty(forged, "readText", { value: () => receipt });
+    const nodeId = 48n;
+    const options = bridge(
+      { nodeId, controller, clipboard: { capability: forged } },
+      inputArtifacts(nodeId),
+    );
+
+    await expect(requireAsyncKey(options)(key("v", ["ctrl"]))).rejects.toSatisfy((cause: unknown) =>
+      hasRedactedMessage(cause, "malformed clipboard read-text receipt", "secret"),
+    );
+    expect(controller.snapshot.value).toBe("stable");
+  });
+
+  it("rejects forged write receipts with unbounded metrics", async () => {
+    const controller = new TextInputController({ value: "stable" });
+    expect(controller.setSelection(0, 6)).toMatchObject({ ok: true });
+    const forged = capability(undefined, () => true);
+    Object.defineProperty(forged, "writeText", {
+      value: () => ({
+        ok: true,
+        value: {
+          operation: "write-text",
+          status: "accepted",
+          bytes: Number.POSITIVE_INFINITY,
+          removedControls: 0,
+        },
+      }),
+    });
+    const nodeId = 49n;
+    const options = bridge(
+      { nodeId, controller, clipboard: { capability: forged } },
+      inputArtifacts(nodeId),
+    );
+
+    await expect(requireAsyncKey(options)(key("c", ["ctrl"]))).rejects.toSatisfy((cause: unknown) =>
+      errorMessage(cause).includes("malformed clipboard write-text receipt"),
+    );
+    expect(controller.snapshot.value).toBe("stable");
+  });
+
+  it("redacts thrown capability details and rejects unredacted error receipts", async () => {
+    const controller = new TextInputController({ value: "stable" });
+    const thrown = capability(() => "ignored", undefined);
+    Object.defineProperty(thrown, "readText", {
+      value: () => {
+        throw new Error("password=clipboard-secret");
+      },
+    });
+    const thrownNodeId = 50n;
+    const thrownOptions = bridge(
+      { nodeId: thrownNodeId, controller, clipboard: { capability: thrown } },
+      inputArtifacts(thrownNodeId),
+    );
+    await expect(requireAsyncKey(thrownOptions)(key("v", ["ctrl"]))).rejects.toSatisfy(
+      (cause: unknown) =>
+        hasRedactedMessage(cause, "clipboard read capability threw", "clipboard-secret"),
+    );
+
+    const malformed = capability(() => "ignored", undefined);
+    Object.defineProperty(malformed, "readText", {
+      value: () => ({
+        ok: false,
+        error: {
+          code: "clipboard-adapter-failed",
+          operation: "clipboard.read-text",
+          expected: ["a safe receipt"],
+          received: ["password=clipboard-secret"],
+          remedy: "retry",
+          redacted: false,
+        },
+      }),
+    });
+    const malformedNodeId = 51n;
+    const malformedOptions = bridge(
+      { nodeId: malformedNodeId, controller, clipboard: { capability: malformed } },
+      inputArtifacts(malformedNodeId),
+    );
+    await expect(requireAsyncKey(malformedOptions)(key("v", ["ctrl"]))).rejects.toSatisfy(
+      (cause: unknown) =>
+        hasRedactedMessage(cause, "malformed clipboard read-text receipt", "clipboard-secret"),
+    );
   });
 });
