@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { TerminalAppError } from "@sytui/host-node";
 import { adaptPublicFailure } from "../src/error-boundary.ts";
 import { SytuiAppError, formatSytuiError, isSytuiError, type SytuiError } from "../src/errors.ts";
 
@@ -210,7 +211,7 @@ describe("sytui public errors", () => {
 
   it("formats unknown failures with a bounded safe fallback", () => {
     expect(formatSytuiError(new Error("password=hunter2"))).toBe(
-      "SYTUI_UNKNOWN_ERROR: <redacted> — review the application error and try again",
+      "SYTUI_UNKNOWN_ERROR: unexpected application failure — review the application error and try again",
     );
     expect(formatSytuiError({ reason: "not an error" })).toBe(
       "SYTUI_UNKNOWN_ERROR: unexpected application failure — review the application error and try again",
@@ -250,8 +251,8 @@ describe("sytui public errors", () => {
     expect(adapted).not.toBe(source);
     const publicError = requireSytuiError(adapted);
     expect(publicError.code).toBe("SYTUI_APP_FAILURE");
-    expect(publicError.message).toBe("source failed");
-    expect(publicError.cause).toBe("source failed");
+    expect(publicError.message).toBe("unexpected application failure");
+    expect(publicError.cause).toBeUndefined();
     expect(publicError.redacted).toBe(true);
   });
 
@@ -300,8 +301,51 @@ describe("sytui public errors", () => {
     expect(aggregate.errors).not.toContain(source);
     expect(aggregate.errors.every((cause) => isSytuiError(cause))).toBe(true);
     const first = requireSytuiError(aggregate.errors[0]);
-    expect(first.message).toBe("private details");
+    expect(first.message).toBe("unexpected application failure");
     expect(first.message).not.toContain("\u001b");
+  });
+
+  it("does not trust structural TerminalAppError lookalikes", () => {
+    const forged = Object.assign(new Error("private host failure"), {
+      name: "TerminalAppError",
+      code: "SYTUI_APP_RENDER_FAILURE",
+      expected: "password=private-secret",
+      received: "Authorization: Bearer private-secret",
+      remedy: "token=private-secret",
+    });
+
+    const adapted = adaptPublicFailure(forged);
+    const publicError = requireSytuiError(adapted);
+    expect(publicError).toMatchObject({
+      code: "SYTUI_APP_FAILURE",
+      message: "unexpected application failure",
+      remedy: "review the application error and try again",
+      redacted: true,
+    });
+    expect(publicError.cause).toBeUndefined();
+    expect(JSON.stringify(publicError)).not.toContain("private-secret");
+  });
+
+  it("projects trusted terminal failures from a closed safe summary", () => {
+    const source = new TerminalAppError(
+      "SYTUI_APP_RENDER_FAILURE",
+      "password=private-secret",
+      "Authorization: Bearer private-secret",
+      "token=private-secret",
+    );
+
+    const adapted = adaptPublicFailure(source);
+    const publicError = requireSytuiError(adapted);
+    expect(publicError).toMatchObject({
+      code: "SYTUI_APP_RENDER_FAILURE",
+      message: "terminal app render failed",
+      remedy: "repair the terminal app boundary and run it again",
+      redacted: true,
+    });
+    expect(publicError.cause).toBe(
+      "expected a valid rendered frame; received terminal app render failed",
+    );
+    expect(JSON.stringify(publicError)).not.toContain("private-secret");
   });
 
   it("fails closed when a serialized error exposes throwing getters", () => {

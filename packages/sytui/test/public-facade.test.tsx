@@ -2036,8 +2036,8 @@ describe("sytui public facade", () => {
     const publicFailure = requirePublicError(failure);
     expect(publicFailure).not.toBe(disposalError);
     expect(publicFailure.code).toBe("SYTUI_APP_FAILURE");
-    expect(publicFailure.message).toBe("source disposal failed");
-    expect(publicFailure.cause).toBe("source disposal failed");
+    expect(publicFailure.message).toBe("unexpected application failure");
+    expect(publicFailure.cause).toBeUndefined();
     expect(publicFailure.redacted).toBe(true);
     expect(input.isRaw).toBe(false);
     expect(input.listenerCount("data")).toBe(0);
@@ -2068,8 +2068,8 @@ describe("sytui public facade", () => {
     const publicFailure = requirePublicError(failure);
     expect(publicFailure).not.toBe(disposalError);
     expect(publicFailure.code).toBe("SYTUI_APP_FAILURE");
-    expect(publicFailure.message).toBe("source close cleanup failed");
-    expect(publicFailure.cause).toBe("source close cleanup failed");
+    expect(publicFailure.message).toBe("unexpected application failure");
+    expect(publicFailure.cause).toBeUndefined();
     expect(publicFailure.redacted).toBe(true);
     expect(input.isRaw).toBe(false);
     expect(input.listenerCount("data")).toBe(0);
@@ -2100,8 +2100,8 @@ describe("sytui public facade", () => {
     const publicFailure = requirePublicError(failure);
     expect(publicFailure).not.toBe(disposalError);
     expect(publicFailure.code).toBe("SYTUI_APP_FAILURE");
-    expect(publicFailure.message).toBe("source dispose cleanup failed");
-    expect(publicFailure.cause).toBe("source dispose cleanup failed");
+    expect(publicFailure.message).toBe("unexpected application failure");
+    expect(publicFailure.cause).toBeUndefined();
     expect(publicFailure.redacted).toBe(true);
     expect(input.isRaw).toBe(false);
     expect(input.listenerCount("data")).toBe(0);
@@ -2349,8 +2349,8 @@ describe("sytui public facade", () => {
     const publicFailure = requirePublicError(failure);
     expect(publicFailure).not.toBe(callbackError);
     expect(publicFailure.code).toBe("SYTUI_APP_FAILURE");
-    expect(publicFailure.message).toBe("input observer failed");
-    expect(publicFailure.cause).toBe("input observer failed");
+    expect(publicFailure.message).toBe("unexpected application failure");
+    expect(publicFailure.cause).toBeUndefined();
     expect(publicFailure.redacted).toBe(true);
     expect(input.rawCalls).toEqual([true, false]);
   });
@@ -2429,7 +2429,7 @@ describe("sytui public facade", () => {
       (cause: unknown) => cause,
     );
     expect(requireAggregateFailure(failure).errors).toContainEqual(
-      expect.objectContaining({ message: "signal cleanup failed: SIGINT" }),
+      expect.objectContaining({ message: "unexpected application failure" }),
     );
     expect(processHooks.removeAttempts).toEqual(["SIGINT", "SIGTERM"]);
     expect(processHooks.listenerCount("SIGINT")).toBe(1);
@@ -2468,8 +2468,9 @@ describe("sytui public facade", () => {
     );
     const publicErrors = collectPublicErrors(failure);
     expect(publicErrors).toHaveLength(2);
-    expect(publicErrors.map((error) => error.message)).toContain("signal registration failed");
-    expect(publicErrors.map((error) => error.message)).toContain("signal cleanup failed: SIGINT");
+    expect(publicErrors.every((error) => error.message === "unexpected application failure")).toBe(
+      true,
+    );
     expect(publicErrors.every((error) => error.redacted)).toBe(true);
 
     expect(processHooks.listenerCount("SIGINT")).toBe(0);

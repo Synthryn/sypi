@@ -2,6 +2,7 @@ const MAX_ERROR_TEXT_LENGTH = 256;
 const MAX_ERROR_CODE_LENGTH = 80;
 const DEFAULT_ERROR_REMEDY = "review the application error and try again";
 const UNKNOWN_ERROR_CODE = "SYTUI_UNKNOWN_ERROR";
+const OWNED_PUBLIC_ERRORS = new WeakSet<object>();
 
 /** The serializable error shape exposed by the SyTUI facade. */
 export interface SytuiError {
@@ -74,6 +75,7 @@ export class SytuiAppError extends Error implements SytuiError {
     this.name = "SytuiAppError";
     this.code = safeCode;
     this.remedy = safeRemedy;
+    OWNED_PUBLIC_ERRORS.add(this);
     if (safeCause !== undefined) {
       Object.defineProperty(this, "cause", {
         configurable: false,
@@ -97,6 +99,11 @@ export class SytuiAppError extends Error implements SytuiError {
   }
 }
 
+/** Identify an error constructed by this package rather than a forged shape. */
+export function isOwnedSytuiAppError(value: unknown): value is SytuiAppError {
+  return isRecord(value) && OWNED_PUBLIC_ERRORS.has(value);
+}
+
 /** Identify a public SyTUI error, including its serialized form. */
 export function isSytuiError(value: unknown): value is SytuiError {
   return readSytuiError(value) !== null;
@@ -107,13 +114,6 @@ export function formatSytuiError(value: unknown): string {
   const publicError = readSytuiError(value);
   if (publicError !== null) {
     return formatParts(publicError.code, publicError.message, publicError.remedy);
-  }
-  try {
-    if (value instanceof Error) {
-      return formatParts(UNKNOWN_ERROR_CODE, readErrorMessage(value), DEFAULT_ERROR_REMEDY);
-    }
-  } catch {
-    return formatParts(UNKNOWN_ERROR_CODE, "unexpected application failure", DEFAULT_ERROR_REMEDY);
   }
   return formatParts(UNKNOWN_ERROR_CODE, "unexpected application failure", DEFAULT_ERROR_REMEDY);
 }
@@ -203,14 +203,6 @@ function sanitizeCause(value: unknown, fallback: string): string {
     return fallback;
   }
   return fallback;
-}
-
-function readErrorMessage(value: Error): string {
-  try {
-    return sanitizeDiagnostic(value.message, "unexpected application failure");
-  } catch {
-    return "unexpected application failure";
-  }
 }
 
 function replaceTerminalControls(value: string): string {

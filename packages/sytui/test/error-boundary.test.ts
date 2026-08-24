@@ -83,7 +83,8 @@ describe("public error boundary", () => {
 
     expect(adapted).not.toBe(source);
     expect(isSytuiError(adapted)).toBe(true);
-    expect(adapted).toMatchObject({ message: "private host failure" });
+    expect(adapted).toMatchObject({ message: "unexpected application failure" });
+    expect(adapted.cause).toBeUndefined();
 
     const app = adaptPublicApp({
       ...createApp(),
@@ -123,13 +124,13 @@ describe("public error boundary", () => {
 
     await expect(app.start()).rejects.toMatchObject({
       code: "SYTUI_APP_FAILURE",
-      message: "private synchronous failure",
+      message: "unexpected application failure",
     });
     await expect(
       app.interaction.dispatchAsync({ type: "key", key: "a", modifiers: [], routeGeneration: "0" }),
     ).rejects.toMatchObject({
       code: "SYTUI_APP_FAILURE",
-      message: "private synchronous failure",
+      message: "unexpected application failure",
     });
   });
 
@@ -193,16 +194,100 @@ describe("public error boundary", () => {
 
     await expect(app.run()).rejects.toMatchObject({
       code: "SYTUI_APP_FAILURE",
-      message: "private receipt",
+      message: "unexpected application failure",
       redacted: true,
     });
     expect(() => app.snapshot).toThrowError(
       expect.objectContaining({ code: "SYTUI_APP_FAILURE", redacted: true }),
     );
   });
+
+  it("projects only documented fields from public receipts", async () => {
+    const leaked = "private receipt field";
+    const interactionEvent = {
+      command: null,
+      event: { type: "eof" as const, routeGeneration: "0" },
+      handled: false,
+      keyboard: null,
+      pointer: null,
+      route: "ignored" as const,
+      targetId: null,
+      terminalFocused: false,
+      viewport: null,
+      leaked,
+    };
+    const app = adaptPublicApp({
+      ...createApp(),
+      run: () =>
+        Promise.resolve({
+          ...runReceipt,
+          close: {
+            ...closeReport,
+            issues: [
+              {
+                error: null,
+                outcome: "failed" as const,
+                stage: "session" as const,
+                leaked,
+              },
+            ],
+            steps: [{ outcome: "completed" as const, stage: "session" as const, leaked }],
+            leaked,
+          },
+          error: null,
+          leaked,
+        }),
+      step: () =>
+        Promise.resolve({
+          ...stepReceipt,
+          input: { ...stepReceipt.input, leaked },
+          output: { ...writeReceipt, leaked },
+          events: [interactionEvent],
+          leaked,
+        }),
+      invalidate: () => Promise.resolve({ ...writeReceipt, leaked }),
+    });
+
+    const run = await app.run();
+    expect(Object.hasOwn(run, "leaked")).toBe(false);
+    expect(Object.hasOwn(run.close, "leaked")).toBe(false);
+    expect(Object.hasOwn(run.close.issues[0], "leaked")).toBe(false);
+    expect(Object.hasOwn(run.close.steps[0], "leaked")).toBe(false);
+
+    const step = await app.step();
+    expect(Object.hasOwn(step, "leaked")).toBe(false);
+    expect(Object.hasOwn(step.input, "leaked")).toBe(false);
+    expect(hasOwnKey(step.output, "leaked")).toBe(false);
+    expect(step.events).toHaveLength(1);
+    expect(hasOwnKey(step.events.at(0), "leaked")).toBe(false);
+    expect(hasOwnKey(await app.invalidate(), "leaked")).toBe(false);
+  });
+
+  it("shares one aggregate traversal budget across nested branches", () => {
+    expect(countAggregateNodes(adaptPublicFailure(buildAggregateTree(4)))).toBeLessThanOrEqual(128);
+  });
 });
 
 function requireAggregateFailure(value: unknown): AggregateError {
   if (!(value instanceof AggregateError)) throw new Error("expected an aggregate failure");
   return value;
+}
+
+function buildAggregateTree(depth: number): AggregateError {
+  const members =
+    depth === 0
+      ? [new Error("private host failure")]
+      : Array.from({ length: 16 }, () => buildAggregateTree(depth - 1));
+  return new AggregateError(members, "private aggregate details");
+}
+
+function countAggregateNodes(value: unknown): number {
+  if (!(value instanceof AggregateError)) return 0;
+  let count = 1;
+  for (const member of Array.from<unknown>(value.errors)) count += countAggregateNodes(member);
+  return count;
+}
+
+function hasOwnKey(value: object | null | undefined, key: string): boolean {
+  return Object.hasOwn(value ?? {}, key);
 }

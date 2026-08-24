@@ -4,14 +4,24 @@ import type {
   SytuiRunReceipt,
   SytuiStepReceipt,
   SytuiWriteReceipt,
+  SytuiCloseIssue,
+  SytuiCloseStep,
+  SytuiInteractionReceipt,
 } from "./index.ts";
-import { isSytuiError, SytuiAppError } from "./errors.ts";
+import { TerminalAppError } from "@sytui/host-node";
+import { isOwnedSytuiAppError, SytuiAppError } from "./errors.ts";
 
 const PUBLIC_FAILURE_CODE = "SYTUI_APP_FAILURE";
 const PUBLIC_FAILURE_REMEDY = "review the application error and try again";
 const PUBLIC_AGGREGATE_MESSAGE = "SyTUI operation failed";
 const MAX_PUBLIC_AGGREGATE_ERRORS = 16;
 const MAX_PUBLIC_ERROR_DEPTH = 8;
+const MAX_PUBLIC_AGGREGATE_NODES = 128;
+
+interface FailureTraversalState {
+  readonly aggregates: WeakSet<object>;
+  remainingAggregateNodes: number;
+}
 
 interface InternalTerminalError {
   readonly code: string;
@@ -20,13 +30,59 @@ interface InternalTerminalError {
   readonly remedy: string;
 }
 
+type PublicInputEvent = SytuiStepReceipt["input"]["events"][number];
+type PublicInputKeyEvent = Extract<PublicInputEvent, { readonly type: "key" }>;
+type PublicCommandInvocation = NonNullable<SytuiInteractionReceipt["command"]>;
+type PublicKeyboardOutcome = NonNullable<SytuiInteractionReceipt["keyboard"]>;
+type PublicPointerOutcome = NonNullable<SytuiInteractionReceipt["pointer"]>;
+type PublicEventDispatchResult = NonNullable<PublicKeyboardOutcome["event"]>;
+type PublicKeyStroke = NonNullable<PublicCommandInvocation["sequence"]>[number];
+
+const TERMINAL_ERROR_SUMMARIES: Readonly<Record<string, Omit<InternalTerminalError, "code">>> =
+  Object.freeze({
+    SYTUI_APP_ENCODE_FAILURE: Object.freeze({
+      expected: "a valid terminal transaction",
+      received: "terminal transaction encoding failed",
+      remedy: "repair the terminal app boundary and run it again",
+    }),
+    SYTUI_APP_ARTIFACT_FAILURE: Object.freeze({
+      expected: "valid interaction artifacts",
+      received: "terminal interaction artifacts rejected",
+      remedy: "repair the rendered interaction artifacts and run it again",
+    }),
+    SYTUI_APP_INPUT_FAILURE: Object.freeze({
+      expected: "a supported terminal input event",
+      received: "terminal input dispatch failed",
+      remedy: "send supported input and run it again",
+    }),
+    SYTUI_APP_INVALID_STATE: Object.freeze({
+      expected: "a valid terminal app state",
+      received: "terminal app state rejected the operation",
+      remedy: "finish the current lifecycle and create a fresh app when required",
+    }),
+    SYTUI_APP_RENDER_FAILURE: Object.freeze({
+      expected: "a valid rendered frame",
+      received: "terminal app render failed",
+      remedy: "repair the terminal app boundary and run it again",
+    }),
+    SYTUI_APP_WRITE_FAILURE: Object.freeze({
+      expected: "a successful terminal write",
+      received: "terminal app write failed",
+      remedy: "repair terminal output and run it again",
+    }),
+  });
+
 /** Convert host-only failures before they can enter a public app receipt. */
 export function adaptPublicFailure(value: null): null;
 export function adaptPublicFailure(value: unknown): SytuiAppError | AggregateError;
 export function adaptPublicFailure(value: unknown): SytuiAppError | AggregateError | null {
   if (value === null) return null;
   try {
-    return adaptFailure(value, new WeakSet<object>(), 0);
+    return adaptFailure(
+      value,
+      { aggregates: new WeakSet<object>(), remainingAggregateNodes: MAX_PUBLIC_AGGREGATE_NODES },
+      0,
+    );
   } catch {
     // A hostile error object can throw while exposing a getter or proxy trap.
     // Redaction must fail closed even when inspection itself fails.
@@ -148,12 +204,12 @@ export function adaptPublicApp<State>(app: SytuiApp<State>): SytuiApp<State> {
 
 function adaptFailure(
   value: unknown,
-  aggregates: WeakSet<object>,
+  state: FailureTraversalState,
   depth: number,
 ): SytuiAppError | AggregateError {
   const serialized = adaptSerializedPublicError(value);
   if (serialized !== null) return serialized;
-  if (isAggregateError(value)) return adaptAggregateError(value, aggregates, depth);
+  if (isAggregateError(value)) return adaptAggregateError(value, state, depth);
   const terminal = readInternalTerminalError(value);
   if (terminal !== null) return adaptInternalTerminalError(terminal);
   return adaptUnknownFailure(value);
@@ -161,21 +217,26 @@ function adaptFailure(
 
 function adaptAggregateError(
   error: AggregateError,
-  aggregates: WeakSet<object>,
+  state: FailureTraversalState,
   depth: number,
 ): AggregateError | SytuiAppError {
-  if (depth >= MAX_PUBLIC_ERROR_DEPTH || aggregates.has(error)) {
+  if (
+    depth >= MAX_PUBLIC_ERROR_DEPTH ||
+    state.aggregates.has(error) ||
+    state.remainingAggregateNodes <= 0
+  ) {
     return new SytuiAppError({
       code: PUBLIC_FAILURE_CODE,
       message: "nested aggregate failure",
       remedy: PUBLIC_FAILURE_REMEDY,
     });
   }
-  aggregates.add(error);
+  state.aggregates.add(error);
+  state.remainingAggregateNodes -= 1;
   const members = readAggregateMembers(error);
   const adaptedMembers: (SytuiAppError | AggregateError)[] = [];
   for (const member of members.values) {
-    adaptedMembers.push(adaptAggregateMember(member, aggregates, depth + 1));
+    adaptedMembers.push(adaptAggregateMember(member, state, depth + 1));
   }
   if (members.total > MAX_PUBLIC_AGGREGATE_ERRORS) {
     adaptedMembers.push(
@@ -198,11 +259,11 @@ function adaptAggregateError(
 
 function adaptAggregateMember(
   value: unknown,
-  aggregates: WeakSet<object>,
+  state: FailureTraversalState,
   depth: number,
 ): SytuiAppError | AggregateError {
   try {
-    return adaptFailure(value, aggregates, depth);
+    return adaptFailure(value, state, depth);
   } catch {
     // One hostile member must not discard the bounded, already-adapted
     // aggregate or expose the member's own diagnostic surface.
@@ -222,7 +283,7 @@ function adaptInternalTerminalError(error: InternalTerminalError): SytuiAppError
 
 function adaptSerializedPublicError(value: unknown): SytuiAppError | null {
   try {
-    if (!isSytuiError(value) || !isRecord(value)) return null;
+    if (!isOwnedSytuiAppError(value) || !isRecord(value)) return null;
     const code = value.code;
     const message = value.message;
     const remedy = value.remedy;
@@ -239,25 +300,16 @@ function adaptSerializedPublicError(value: unknown): SytuiAppError | null {
 }
 
 function readInternalTerminalError(value: unknown): InternalTerminalError | null {
-  if (!isError(value) || !isRecord(value)) return null;
-  const name = readString(value, "name");
-  if (name !== "TerminalAppError") return null;
+  if (!isTrustedTerminalAppError(value) || !isRecord(value)) return null;
   const code = readString(value, "code");
-  const expected = readString(value, "expected");
-  const received = readString(value, "received");
-  const remedy = readString(value, "remedy");
-  if (code === null || expected === null || received === null || remedy === null) return null;
-  return { code, expected, received, remedy };
+  if (code === null) return null;
+  const summary = TERMINAL_ERROR_SUMMARIES[code];
+  if (summary === undefined) return null;
+  return { code, ...summary };
 }
 
-function adaptUnknownFailure(value: unknown): SytuiAppError {
-  const message = readFailureMessage(value);
-  return new SytuiAppError({
-    code: PUBLIC_FAILURE_CODE,
-    message,
-    remedy: PUBLIC_FAILURE_REMEDY,
-    cause: message,
-  });
+function adaptUnknownFailure(_value: unknown): SytuiAppError {
+  return unknownPublicFailure();
 }
 
 function unknownPublicFailure(): SytuiAppError {
@@ -268,20 +320,22 @@ function unknownPublicFailure(): SytuiAppError {
   });
 }
 
-function readFailureMessage(value: unknown): string {
-  if (isError(value)) {
-    try {
-      return typeof value.message === "string" ? value.message : "unexpected application failure";
-    } catch {
-      return "unexpected application failure";
-    }
-  }
-  return "unexpected application failure";
-}
-
 function isError(value: unknown): value is Error {
   try {
     return value instanceof Error;
+  } catch {
+    return false;
+  }
+}
+
+function isTrustedTerminalAppError(value: unknown): value is TerminalAppError {
+  if (!isError(value)) return false;
+  try {
+    return (
+      value instanceof TerminalAppError &&
+      value.constructor === TerminalAppError &&
+      Object.getPrototypeOf(value) === TerminalAppError.prototype
+    );
   } catch {
     return false;
   }
@@ -329,37 +383,232 @@ function readString(value: Record<string, unknown>, key: string): string | null 
 
 function adaptRunReceipt(receipt: SytuiRunReceipt): SytuiRunReceipt {
   return Object.freeze({
-    ...receipt,
     close: adaptCloseReport(receipt.close),
     error: adaptPublicFailure(receipt.error),
+    framesWritten: receipt.framesWritten,
+    inputEvents: receipt.inputEvents,
+    outcome: receipt.outcome,
+    steps: receipt.steps,
   });
 }
 
 function adaptStepReceipt(receipt: SytuiStepReceipt): SytuiStepReceipt {
   return Object.freeze({
-    ...receipt,
     input: Object.freeze({
-      ...receipt.input,
       error: adaptPublicFailure(receipt.input.error),
+      events: Object.freeze(receipt.input.events.map(adaptInputEvent)),
+      outcome: receipt.input.outcome,
     }),
     output: receipt.output === null ? null : adaptWriteReceipt(receipt.output),
+    events: Object.freeze(receipt.events.map(adaptInteractionReceipt)),
+    outcome: receipt.outcome,
   });
 }
 
 function adaptCloseReport(report: SytuiCloseReport): SytuiCloseReport {
   return Object.freeze({
-    ...report,
-    issues: Object.freeze(
-      report.issues.map((issue) =>
-        Object.freeze({ ...issue, error: adaptPublicFailure(issue.error) }),
-      ),
-    ),
-    steps: Object.freeze([...report.steps]),
+    issues: Object.freeze(report.issues.map(adaptCloseIssue)),
+    steps: Object.freeze(report.steps.map(adaptCloseStep)),
+    finishedAtMs: report.finishedAtMs,
+    outcome: report.outcome,
+    startedAtMs: report.startedAtMs,
   });
 }
 
 function adaptWriteReceipt(receipt: SytuiWriteReceipt): SytuiWriteReceipt {
-  return Object.freeze({ ...receipt, probeError: adaptPublicFailure(receipt.probeError) });
+  return Object.freeze({
+    probeError: adaptPublicFailure(receipt.probeError),
+    probeReadiness: receipt.probeReadiness,
+  });
+}
+
+function adaptCloseIssue(issue: SytuiCloseIssue): SytuiCloseIssue {
+  return Object.freeze({
+    error: adaptPublicFailure(issue.error),
+    outcome: issue.outcome,
+    stage: issue.stage,
+  });
+}
+
+function adaptCloseStep(step: SytuiCloseStep): SytuiCloseStep {
+  return Object.freeze({ outcome: step.outcome, stage: step.stage });
+}
+
+function adaptInteractionReceipt(receipt: SytuiInteractionReceipt): SytuiInteractionReceipt {
+  return Object.freeze({
+    command: receipt.command === null ? null : adaptCommandInvocation(receipt.command),
+    event: adaptInputEvent(receipt.event),
+    handled: receipt.handled,
+    keyboard: receipt.keyboard === null ? null : adaptKeyboardOutcome(receipt.keyboard),
+    pointer: receipt.pointer === null ? null : adaptPointerOutcome(receipt.pointer),
+    route: receipt.route,
+    targetId: receipt.targetId,
+    terminalFocused: receipt.terminalFocused,
+    viewport:
+      receipt.viewport === null
+        ? null
+        : Object.freeze({ columns: receipt.viewport.columns, rows: receipt.viewport.rows }),
+  });
+}
+
+function adaptCommandInvocation(command: PublicCommandInvocation): PublicCommandInvocation {
+  return Object.freeze({
+    commandId: command.commandId,
+    actionId: command.actionId,
+    inputRoute: command.inputRoute,
+    targetId: command.targetId,
+    arguments: Object.freeze({ ...command.arguments }),
+    ...(command.key === undefined ? {} : { key: command.key }),
+    ...(command.modifiers === undefined
+      ? {}
+      : { modifiers: Object.freeze([...command.modifiers]) }),
+    ...(command.sequence === undefined
+      ? {}
+      : { sequence: Object.freeze(command.sequence.map(adaptKeyStroke)) }),
+    ...(command.gesture === undefined ? {} : { gesture: command.gesture }),
+    ...(command.button === undefined ? {} : { button: command.button }),
+  });
+}
+
+function adaptKeyStroke(stroke: PublicKeyStroke): PublicKeyStroke {
+  return Object.freeze({
+    key: stroke.key,
+    ...(stroke.modifiers === undefined ? {} : { modifiers: Object.freeze([...stroke.modifiers]) }),
+  });
+}
+
+function adaptKeyboardOutcome(outcome: PublicKeyboardOutcome): PublicKeyboardOutcome {
+  return Object.freeze({
+    targetId: outcome.targetId,
+    command: outcome.command === null ? null : adaptCommandInvocation(outcome.command),
+    event: outcome.event === null ? null : adaptEventDispatchResult(outcome.event),
+    handled: outcome.handled,
+  });
+}
+
+function adaptPointerOutcome(outcome: PublicPointerOutcome): PublicPointerOutcome {
+  return Object.freeze({
+    targetId: outcome.targetId,
+    ownerId: outcome.ownerId,
+    activated: outcome.activated,
+    cancelled: outcome.cancelled,
+    captured: outcome.captured,
+    event: outcome.event === null ? null : adaptEventDispatchResult(outcome.event),
+  });
+}
+
+function adaptEventDispatchResult(result: PublicEventDispatchResult): PublicEventDispatchResult {
+  return Object.freeze({
+    event: Object.freeze({
+      kind: result.event.kind,
+      targetId: result.event.targetId,
+      currentTargetId: result.event.currentTargetId,
+      phase: result.event.phase,
+      defaultPrevented: result.event.defaultPrevented,
+      propagationStopped: result.event.propagationStopped,
+      immediatePropagationStopped: result.event.immediatePropagationStopped,
+    }),
+    path: Object.freeze([...result.path]),
+  });
+}
+
+function adaptInputEvent(event: PublicInputEvent): PublicInputEvent {
+  switch (event.type) {
+    case "key":
+      return adaptInputKeyEvent(event);
+    case "text":
+      return Object.freeze({
+        routeGeneration: event.routeGeneration,
+        type: event.type,
+        text: event.text,
+        ...(event.composition === undefined ? {} : { composition: event.composition }),
+        ...(event.compositionCursor === undefined
+          ? {}
+          : { compositionCursor: event.compositionCursor }),
+        ...(event.sourceKeyEvent === undefined
+          ? {}
+          : { sourceKeyEvent: adaptInputKeyEvent(event.sourceKeyEvent) }),
+      });
+    case "paste":
+      return Object.freeze({
+        routeGeneration: event.routeGeneration,
+        type: event.type,
+        text: event.text,
+      });
+    case "mouse":
+      return Object.freeze({
+        routeGeneration: event.routeGeneration,
+        type: event.type,
+        action: event.action,
+        button: event.button,
+        column: event.column,
+        row: event.row,
+        delta: event.delta,
+        modifiers: Object.freeze([...event.modifiers]),
+      });
+    case "focus":
+      return Object.freeze({
+        routeGeneration: event.routeGeneration,
+        type: event.type,
+        focused: event.focused,
+      });
+    case "reply":
+      return Object.freeze({
+        routeGeneration: event.routeGeneration,
+        type: event.type,
+        kind: event.kind,
+        command: event.command,
+        payload: event.payload,
+      });
+    case "control":
+      return Object.freeze({
+        routeGeneration: event.routeGeneration,
+        type: event.type,
+        kind: event.kind,
+        command: event.command,
+        recognized: event.recognized,
+      });
+    case "resize":
+      return Object.freeze({
+        routeGeneration: event.routeGeneration,
+        type: event.type,
+        columns: event.columns,
+        rows: event.rows,
+      });
+    case "signal":
+      return Object.freeze({
+        routeGeneration: event.routeGeneration,
+        type: event.type,
+        signal: event.signal,
+      });
+    case "eof":
+      return Object.freeze({ routeGeneration: event.routeGeneration, type: event.type });
+    case "error":
+      return Object.freeze({
+        routeGeneration: event.routeGeneration,
+        type: event.type,
+        code: event.code,
+        class: event.class,
+        terminalOutcome: event.terminalOutcome,
+        retryability: event.retryability,
+        expected: Object.freeze([...event.expected]),
+        received: Object.freeze([...event.received]),
+        remedy: event.remedy,
+      });
+  }
+}
+
+function adaptInputKeyEvent(event: PublicInputKeyEvent): PublicInputKeyEvent {
+  return Object.freeze({
+    routeGeneration: event.routeGeneration,
+    type: event.type,
+    key: event.key,
+    modifiers: Object.freeze([...event.modifiers]),
+    ...(event.eventType === undefined ? {} : { eventType: event.eventType }),
+    ...(event.shiftedKey === undefined ? {} : { shiftedKey: event.shiftedKey }),
+    ...(event.baseLayoutKey === undefined ? {} : { baseLayoutKey: event.baseLayoutKey }),
+    ...(event.text === undefined ? {} : { text: event.text }),
+  });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
