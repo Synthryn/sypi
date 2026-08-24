@@ -107,6 +107,19 @@ describe("QuestionQueueController", () => {
     expect(Object.isFrozen(controller.snapshot.history[0]?.answers)).toBe(true);
   });
 
+  it("rejects control characters in custom answers", () => {
+    const controller = controllerWithRequest();
+    const token = controller.snapshot.pending[0]?.instanceToken;
+    expect(controller.reply("plan", token, [["fast"], ["logs", "\u001b[31msecret"]])).toMatchObject(
+      {
+        ok: false,
+        error: { operation: "question.reply", code: "controller-invalid-input" },
+      },
+    );
+    expect(controller.snapshot.pending).toHaveLength(1);
+    expect(controller.snapshot.history).toHaveLength(0);
+  });
+
   it("requires the current instance token before resolving a reused request ID", () => {
     const controller = controllerWithRequest();
     const oldToken = controller.snapshot.pending[0]?.instanceToken;

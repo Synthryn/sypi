@@ -264,12 +264,7 @@ export function normalizeQuestionAnswers(
       const seen = new Set<string>();
       const values: string[] = [];
       for (const value of answer) {
-        if (
-          typeof value !== "string" ||
-          value.trim().length === 0 ||
-          value.length > limits.text ||
-          seen.has(value)
-        ) {
+        if (!isRequiredBoundedText(value, limits.text) || seen.has(value)) {
           return failure(invalidInput("question.reply", "malformed", "unique bounded answers"));
         }
         const option = prompt.options.some((candidate) => candidate.label === value);
