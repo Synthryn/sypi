@@ -20,18 +20,12 @@ import {
   dispatchControllerAction,
   selectionIndexForAction,
 } from "../src/index.ts";
-import type { UIActionContext } from "@sytui/jsx";
+import type { UIPointerActionMetadata, UIActionContext } from "@sytui/jsx";
 import { childAt, nodeForCommand, projectUi, scrollDelta } from "./helpers.ts";
 
-type PointerContext = UIActionContext & {
-  readonly pointer?: {
-    readonly deltaColumn?: number;
-    readonly deltaRow?: number;
-    readonly dy?: number;
-  };
-};
-
-function pointerContext(pointer: PointerContext["pointer"]): PointerContext {
+function pointerContext(
+  pointer: Partial<Pick<UIPointerActionMetadata, "deltaColumn" | "deltaRow" | "dy">>,
+): UIActionContext {
   return {
     nodeId: "results-scroll",
     actionId: "virtualization.scroll",
@@ -39,7 +33,15 @@ function pointerContext(pointer: PointerContext["pointer"]): PointerContext {
     inputRoute: "pointer",
     gesture: "scroll",
     button: null,
-    pointer,
+    pointer: {
+      ...pointer,
+      phase: "wheel",
+      x: 0,
+      y: 0,
+      dx: 0,
+      dy: pointer.dy ?? 0,
+      modifiers: [],
+    },
   };
 }
 

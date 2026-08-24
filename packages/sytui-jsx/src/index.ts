@@ -44,6 +44,7 @@ export type {
   UIActionInput,
   UIActionRegistryOptions,
   UIActionResult,
+  UIPointerActionMetadata,
 } from "./actions.ts";
 export { createThemeProvider, defineTheme, glyph, token } from "@sytui/core";
 export type {
