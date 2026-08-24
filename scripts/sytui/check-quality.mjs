@@ -38,6 +38,11 @@ export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
     maxComplexity: 52,
     nextSplit: "package graph loading from manifest validation",
   }),
+  "scripts/sytui/check-boundaries-graph.mjs": Object.freeze({
+    maxLines: 20,
+    maxComplexity: 5,
+    nextSplit: "split graph loading from graph composition",
+  }),
   "scripts/sytui/check-boundary-syntax.mjs": Object.freeze({
     maxLines: 41,
     maxComplexity: 13,

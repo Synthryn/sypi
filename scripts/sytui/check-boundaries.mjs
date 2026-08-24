@@ -3,23 +3,11 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { inspectBoundarySyntax } from "./check-boundary-syntax.mjs";
+import { PACKAGE_GRAPH } from "./check-boundaries-graph.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 const packageRoot = join(root, "packages");
-const boundaryGraph = JSON.parse(
-  readFileSync(join(import.meta.dirname, "check-boundaries-graph.json"), "utf8"),
-);
-const qualityRuntimeGraph = JSON.parse(
-  readFileSync(join(import.meta.dirname, "check-quality-graph.json"), "utf8"),
-).runtime;
-export const PACKAGE_GRAPH = Object.freeze(
-  Object.fromEntries(
-    Object.entries(boundaryGraph).map(([packageName, dependencies]) => [
-      packageName,
-      Object.freeze([...new Set([...dependencies, ...(qualityRuntimeGraph[packageName] ?? [])])]),
-    ]),
-  ),
-);
+export { PACKAGE_GRAPH };
 const allowedPackages = new Set(Object.keys(PACKAGE_GRAPH));
 const allowedDependencies = new Map(
   Object.entries(PACKAGE_GRAPH).map(([packageName, dependencies]) => [
