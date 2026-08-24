@@ -140,7 +140,7 @@ export class TerminalAppFacade<State, Root> {
   readonly #styleEnvironment: Readonly<StyleEnvironment>;
   #unsubscribe: (() => void) | null;
   #disposed = false;
-  #cleanupOutcome: CleanupOutcome | null = null;
+  #cleanupOperation: Promise<CleanupOutcome> | null = null;
   #closeOperation: Promise<NodeHostCloseReport> | null = null;
   #lastError: unknown = null;
   #pending = false;
@@ -246,7 +246,9 @@ export class TerminalAppFacade<State, Root> {
   }
 
   dispose(): void {
-    this.cleanupSource();
+    void this.cleanupSource().catch((cause: unknown) => {
+      this.#lastError ??= cause;
+    });
   }
 
   private sourceChanged(): void {
@@ -294,37 +296,27 @@ export class TerminalAppFacade<State, Root> {
   }
 
   private failWithCleanup<Value>(operation: Promise<Value>): Promise<Value> {
-    return operation.catch((cause: unknown) => {
-      throw this.combineWithCleanup(cause);
+    return operation.catch(async (cause: unknown) => {
+      throw await this.combineWithCleanup(cause);
     });
   }
 
   private completeLifecycle<Value>(operation: Promise<Value>): Promise<Value> {
     return operation.then(
       async (value) => {
-        await this.beforeSourceCleanup();
-        const cleanup = this.cleanupSource();
+        const cleanup = await this.cleanupSource();
         if (cleanup.kind === "failure") throw cleanup.cause;
         return value;
       },
       async (cause: unknown) => {
-        let primary = cause;
-        try {
-          await this.beforeSourceCleanup();
-        } catch (beforeCause: unknown) {
-          primary = new AggregateError(
-            [cause, beforeCause],
-            "SyTUI terminal app lifecycle cleanup failed",
-          );
-        }
-        const cleanup = this.cleanupSource();
+        const cleanup = await this.cleanupSource();
         if (cleanup.kind === "failure") {
           throw new AggregateError(
-            [primary, cleanup.cause],
+            [cause, cleanup.cause],
             "SyTUI terminal app and source cleanup failed",
           );
         }
-        throw primary;
+        throw cause;
       },
     );
   }
@@ -336,8 +328,8 @@ export class TerminalAppFacade<State, Root> {
     return this.#beforeSourceCleanupOperation;
   }
 
-  private combineWithCleanup(cause: unknown): unknown {
-    const cleanup = this.cleanupSource();
+  private async combineWithCleanup(cause: unknown): Promise<unknown> {
+    const cleanup = await this.cleanupSource();
     if (cleanup.kind === "success") return cause;
     const combined = new AggregateError(
       [cause, cleanup.cause],
@@ -346,9 +338,33 @@ export class TerminalAppFacade<State, Root> {
     return combined;
   }
 
-  private cleanupSource(): CleanupOutcome {
-    if (this.#disposed) return this.#cleanupOutcome ?? CLEANUP_SUCCESS;
+  private cleanupSource(): Promise<CleanupOutcome> {
+    if (this.#cleanupOperation !== null) return this.#cleanupOperation;
     this.#disposed = true;
+    if (this.#beforeSourceCleanup === undefined) {
+      const cleanup = this.finishSourceCleanup(this.disposeSource());
+      this.#cleanupOperation = Promise.resolve(cleanup);
+      return this.#cleanupOperation;
+    }
+    const operation = this.beforeSourceCleanup().then(
+      () => this.disposeSource(),
+      (cause: unknown) => {
+        const sourceCleanup = this.disposeSource();
+        return sourceCleanup.kind === "success"
+          ? sourceCleanupFailure([cause])
+          : sourceCleanupFailure([cause, sourceCleanup.cause]);
+      },
+    );
+    this.#cleanupOperation = operation.then((cleanup) => this.finishSourceCleanup(cleanup));
+    return this.#cleanupOperation;
+  }
+
+  private finishSourceCleanup(cleanup: CleanupOutcome): CleanupOutcome {
+    if (cleanup.kind === "failure") this.#lastError ??= cleanup.cause;
+    return cleanup;
+  }
+
+  private disposeSource(): CleanupOutcome {
     const failures: unknown[] = [];
     const unsubscribe = this.#unsubscribe;
     this.#unsubscribe = null;
@@ -362,11 +378,7 @@ export class TerminalAppFacade<State, Root> {
     } catch (cause: unknown) {
       failures.push(cause);
     }
-    this.#cleanupOutcome = sourceCleanupFailure(failures);
-    if (this.#cleanupOutcome.kind === "failure") {
-      this.#lastError ??= this.#cleanupOutcome.cause;
-    }
-    return this.#cleanupOutcome;
+    return sourceCleanupFailure(failures);
   }
 
   private assertOpen(): void {

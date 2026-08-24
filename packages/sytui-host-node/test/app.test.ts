@@ -151,6 +151,20 @@ function expectCombinedFailure(
   expect(failure.errors).toContain(cleanup);
 }
 
+function requireAggregateFailure(value: unknown, message: string): AggregateError {
+  if (value instanceof AggregateError) return value;
+  throw new Error(message);
+}
+
+function renderRefreshFailureAfterStateChange(
+  root: string,
+  context: TerminalAppRenderContext,
+  failed: boolean,
+): TerminalAppRenderResult {
+  if (failed && context.reason === "refresh") throw new Error("refresh render failed");
+  return frame("1", root.padEnd(4));
+}
+
 function interactionArtifacts(column: number, revision: bigint): InputInteractionArtifactSnapshot {
   const accessibility = createAccessibilitySnapshot({
     sessionGeneration: 1n,
@@ -2069,6 +2083,205 @@ describe("SyTUI terminal app runner", () => {
     expect(fixtureState.host.snapshot.session.state).toBe("closed");
     expect(fixtureState.host.snapshot.session.mode.leases).toHaveLength(0);
     expect(() => app.invalidate()).toThrowError(/SYTUI_APP_INVALID_STATE/);
+  });
+
+  it("waits for the lifecycle join before source cleanup after initial failure", async () => {
+    const fixtureState = fixture();
+    const beforeStarted = Promise.withResolvers<void>();
+    const beforeGate = Promise.withResolvers<void>();
+    const order: string[] = [];
+    const listeners = new Set<() => void>();
+    const source: TerminalAppSource<string, string> = {
+      getSnapshot: () => "broken",
+      render: (state) => state,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => {
+          order.push("unsubscribe");
+          listeners.delete(listener);
+        };
+      },
+      dispose: () => {
+        order.push("dispose");
+      },
+    };
+    const app = createApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      source,
+      beforeSourceCleanup: async () => {
+        order.push("before");
+        beforeStarted.resolve();
+        await beforeGate.promise;
+        order.push("before-complete");
+      },
+      renderRoot: () => {
+        throw new Error("initial render failed");
+      },
+    });
+
+    const starting = app.start();
+    await beforeStarted.promise;
+    expect(order).toEqual(["before"]);
+    expect(listeners).toHaveLength(1);
+
+    beforeGate.resolve();
+    await expect(starting).rejects.toMatchObject({
+      code: "SYTUI_APP_RENDER_FAILURE",
+      received: "initial render failed",
+    });
+    expect(order).toEqual(["before", "before-complete", "unsubscribe", "dispose"]);
+    expect(listeners).toHaveLength(0);
+  });
+
+  it("joins lifecycle cleanup before disposing after a background refresh failure", async () => {
+    const fixtureState = fixture();
+    const beforeStarted = Promise.withResolvers<void>();
+    const beforeGate = Promise.withResolvers<void>();
+    const cleanupFinished = Promise.withResolvers<void>();
+    const order: string[] = [];
+    const listeners = new Set<() => void>();
+    let failed = false;
+    const source: TerminalAppSource<string, string> = {
+      getSnapshot: () => "state",
+      render: (state) => state,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => {
+          order.push("unsubscribe");
+          listeners.delete(listener);
+        };
+      },
+      dispose: () => {
+        order.push("dispose");
+        cleanupFinished.resolve();
+      },
+    };
+    const app = createApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      source,
+      beforeSourceCleanup: async () => {
+        order.push("before");
+        beforeStarted.resolve();
+        await beforeGate.promise;
+        order.push("before-complete");
+      },
+      renderRoot: (root, context) => renderRefreshFailureAfterStateChange(root, context, failed),
+    });
+
+    await app.start();
+    failed = true;
+    for (const listener of listeners) listener();
+    const idle = app.whenIdle();
+    await beforeStarted.promise;
+    expect(order).toEqual(["before"]);
+    expect(listeners).toHaveLength(1);
+    expect(app.lastError).toBeNull();
+
+    beforeGate.resolve();
+    await expect(idle).rejects.toMatchObject({
+      code: "SYTUI_APP_RENDER_FAILURE",
+      received: "refresh render failed",
+    });
+    await cleanupFinished.promise;
+    for (let index = 0; index < 4; index += 1) await Promise.resolve();
+    expect(order).toEqual(["before", "before-complete", "unsubscribe", "dispose"]);
+    expect(listeners).toHaveLength(0);
+    expect(app.lastError).toMatchObject({
+      code: "SYTUI_APP_RENDER_FAILURE",
+      received: "refresh render failed",
+    });
+    expect(() => app.invalidate()).toThrowError(/SYTUI_APP_INVALID_STATE/);
+  });
+
+  it("runs lifecycle cleanup once for explicit low-level disposal", async () => {
+    const fixtureState = fixture();
+    const beforeStarted = Promise.withResolvers<void>();
+    const beforeGate = Promise.withResolvers<void>();
+    const order: string[] = [];
+    let disposeCalls = 0;
+    const source: TerminalAppSource<string, string> = {
+      getSnapshot: () => "state",
+      render: (state) => state,
+      subscribe: () => () => {
+        order.push("unsubscribe");
+      },
+      dispose: () => {
+        disposeCalls += 1;
+        order.push("dispose");
+      },
+    };
+    const app = createApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      source,
+      beforeSourceCleanup: async () => {
+        order.push("before");
+        beforeStarted.resolve();
+        await beforeGate.promise;
+      },
+      renderRoot: () => frame("1", "1   "),
+    });
+
+    app.dispose();
+    app.dispose();
+    await beforeStarted.promise;
+    expect(order).toEqual(["before"]);
+    beforeGate.resolve();
+    for (let index = 0; index < 4; index += 1) await Promise.resolve();
+    expect(order).toEqual(["before", "unsubscribe", "dispose"]);
+    expect(disposeCalls).toBe(1);
+    expect(() => app.start()).toThrowError(/SYTUI_APP_INVALID_STATE/);
+  });
+
+  it("preserves the primary failure when lifecycle and source cleanup both fail", async () => {
+    const fixtureState = fixture();
+    const beforeFailure = new Error("interaction lifecycle cleanup failed");
+    const sourceFailure = new Error("source cleanup failed");
+    const source: TerminalAppSource<string, string> = {
+      getSnapshot: () => "broken",
+      render: (state) => state,
+      subscribe: () => () => undefined,
+      dispose: () => {
+        throw sourceFailure;
+      },
+    };
+    const app = createApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      source,
+      beforeSourceCleanup: () => {
+        throw beforeFailure;
+      },
+      renderRoot: () => {
+        throw new Error("initial render failed");
+      },
+    });
+
+    const failure = await app.start().then(
+      () => new Error("expected start failure"),
+      (cause: unknown) => cause,
+    );
+    const combined = requireAggregateFailure(failure, "expected combined start failure");
+    expect(combined.errors[0]).toMatchObject({
+      code: "SYTUI_APP_RENDER_FAILURE",
+      received: "initial render failed",
+    });
+    const cleanup = requireAggregateFailure(
+      combined.errors[1],
+      "expected combined cleanup failure",
+    );
+    expect(cleanup.errors).toContain(beforeFailure);
+    expect(cleanup.errors).toContain(sourceFailure);
   });
 
   it("preserves the start failure when source cleanup also fails", async () => {
