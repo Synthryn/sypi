@@ -69,4 +69,76 @@ describe("SyTUI public mouse capture policy", () => {
     });
     await expect(app.dispose()).resolves.toMatchObject({ outcome: "closed" });
   });
+
+  it.each([
+    {
+      label: "tmux without evidence in auto mode",
+      route: "tmux" as const,
+      capabilities: {},
+      mouseCapture: "auto" as const,
+      expected: false,
+    },
+    {
+      label: "SSH without evidence in capture mode",
+      route: "ssh" as const,
+      capabilities: {},
+      mouseCapture: "capture" as const,
+      expected: false,
+    },
+    {
+      label: "tmux with matching evidence in auto mode",
+      route: "tmux" as const,
+      capabilities: { mouse: true, route: "tmux" as const },
+      mouseCapture: "auto" as const,
+      expected: true,
+    },
+    {
+      label: "SSH with matching evidence in capture mode",
+      route: "ssh" as const,
+      capabilities: { mouse: true, route: "ssh" as const },
+      mouseCapture: "capture" as const,
+      expected: true,
+    },
+    {
+      label: "tmux with mismatched evidence",
+      route: "tmux" as const,
+      capabilities: { mouse: true, route: "ssh" as const },
+      mouseCapture: "capture" as const,
+      expected: false,
+    },
+    {
+      label: "SSH in passthrough mode",
+      route: "ssh" as const,
+      capabilities: { mouse: true, route: "ssh" as const },
+      mouseCapture: "passthrough" as const,
+      expected: false,
+    },
+  ])(
+    "derives public mouse style from $label",
+    async ({ route, capabilities, mouseCapture, expected }) => {
+      const app = createSytuiApp({
+        source: createAppSource({
+          initialState: null,
+          render: () => Text({ text: "hello" }),
+        }),
+        advanced: {
+          environment: {
+            capabilities,
+            inputIsTTY: true,
+            outputIsTTY: true,
+            platform: "linux",
+            rawModeAvailable: true,
+            route,
+            term: "xterm-256color",
+          },
+          input: new TestInput(),
+          mouseCapture,
+          output: new TestOutput(),
+        },
+      });
+
+      expect(app.styleEnvironment.mouse).toBe(expected);
+      await app.dispose();
+    },
+  );
 });

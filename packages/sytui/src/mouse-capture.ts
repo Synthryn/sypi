@@ -23,7 +23,7 @@ export function applyMouseCaptureStyle(
   advanced: SytuiAdvancedAppOptions | undefined,
 ): PublicTypes.StyleEnvironment | undefined {
   const policy = advanced?.mouseCapture ?? advanced?.environment?.mouseCapture;
-  const capability = advanced?.environment?.capabilities?.mouse;
+  const capability = routeMouseCapability(advanced);
   const passthrough = policy === "passthrough" || capability === false;
   if (!passthrough) return styleEnvironment;
   if (styleEnvironment?.mouse === true) {
@@ -34,4 +34,24 @@ export function applyMouseCaptureStyle(
     });
   }
   return Object.freeze({ ...styleEnvironment, mouse: false });
+}
+
+function routeMouseCapability(advanced: SytuiAdvancedAppOptions | undefined): boolean | undefined {
+  const environment = advanced?.environment;
+  const capabilities = environment?.capabilities;
+  if (capabilities === undefined) {
+    return isPeerRoute(environment?.route) ? false : undefined;
+  }
+  const route = environment?.route;
+  const capabilityRoute = capabilities.route;
+  if (route === undefined || route === "direct") {
+    return capabilityRoute === undefined || capabilityRoute === "direct"
+      ? capabilities.mouse
+      : undefined;
+  }
+  return capabilityRoute === route ? capabilities.mouse : false;
+}
+
+function isPeerRoute(route: NonNullable<SytuiAdvancedAppOptions["environment"]>["route"]): boolean {
+  return route === "ssh" || route === "tmux" || route === "zellij" || route === "screen";
 }

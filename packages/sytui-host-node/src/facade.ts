@@ -1,5 +1,12 @@
 import type { NodeHostCloseReport, NodeHostWriteReceipt } from "./host-node.ts";
 import {
+  selectPlatformProfile,
+  type ConptyBuildConfiguration,
+  type PlatformModeCapabilities,
+  type PlatformMouseCapturePolicy,
+  type PlatformRouteHint,
+} from "./platform-adapter.ts";
+import {
   CommandRegistry,
   EventDispatcher,
   FocusManager,
@@ -48,6 +55,8 @@ export interface TerminalAppFacadeOptions<State, Root> extends Omit<TerminalAppO
   readonly source: TerminalAppSource<State, Root>;
   /** Optional style overrides validated against the owning terminal route. */
   readonly styleEnvironment?: StyleEnvironment;
+  /** Optional physical mouse-reporting policy retained by the host selection. */
+  readonly mouseCapture?: PlatformMouseCapturePolicy;
   readonly renderRoot: (
     root: Root,
     context: TerminalAppRenderContext,
@@ -55,9 +64,14 @@ export interface TerminalAppFacadeOptions<State, Root> extends Omit<TerminalAppO
 }
 
 export interface TerminalAppHostEnvironment {
+  readonly capabilities?: PlatformModeCapabilities;
+  readonly conptyBuild?: ConptyBuildConfiguration;
   readonly inputIsTTY?: boolean;
+  readonly platform?: string;
   readonly noColor?: boolean;
   readonly outputIsTTY?: boolean;
+  readonly rawModeAvailable?: boolean;
+  readonly route?: PlatformRouteHint;
   readonly term?: string;
 }
 
@@ -341,20 +355,22 @@ function resolveStyleEnvironment<State, Root>(
   options: TerminalAppFacadeOptions<State, Root>,
 ): Readonly<StyleEnvironment> {
   const hostEnvironment = options.environment ?? {};
-  const inputIsTTY = hostEnvironment.inputIsTTY ?? false;
   const outputIsTTY = hostEnvironment.outputIsTTY ?? false;
   const term = hostEnvironment.term;
   const ambientNoColor = hostEnvironment.noColor ?? false;
-  const interactive = inputIsTTY && outputIsTTY && term !== "dumb";
+  const selection = selectPlatformProfile({
+    ...hostEnvironment,
+    ...(options.mouseCapture === undefined ? {} : { mouseCapture: options.mouseCapture }),
+  });
   const defaults: StyleEnvironment = Object.freeze({
     ascii: ambientNoColor || !outputIsTTY || term === "dumb",
     colorDepth:
       ambientNoColor || !outputIsTTY || term === "dumb" ? "monochrome" : termColorDepth(term),
-    mouse: interactive,
+    mouse: selection.modes.mouse,
     noColor: ambientNoColor || !outputIsTTY || term === "dumb",
   });
   const explicit = options.styleEnvironment;
-  if (explicit !== undefined) validateStyleOverride(explicit, defaults, interactive);
+  if (explicit !== undefined) validateStyleOverride(explicit, defaults, selection.modes.mouse);
   const merged = { ...defaults, ...explicit };
   if (merged.noColor === true || merged.colorDepth === "monochrome") {
     merged.noColor = true;
@@ -373,7 +389,7 @@ function termColorDepth(term: string | undefined): "ansi16" | "ansi256" | "truec
 function validateStyleOverride(
   override: StyleEnvironment,
   defaults: StyleEnvironment,
-  interactive: boolean,
+  mouseCapability: boolean,
 ): void {
   if (override.noColor === false && defaults.noColor === true) {
     throw incoherentStyleOverride("noColor=false cannot override a no-color terminal");
@@ -393,8 +409,8 @@ function validateStyleOverride(
   if (override.noColor === false && override.colorDepth === "monochrome") {
     throw incoherentStyleOverride("noColor=false cannot use a monochrome color depth");
   }
-  if (override.mouse === true && !interactive) {
-    throw incoherentStyleOverride("mouse=true requires interactive input and output TTYs");
+  if (override.mouse === true && !mouseCapability) {
+    throw incoherentStyleOverride("mouse=true requires negotiated terminal mouse capture");
   }
   if (override.ascii === false && defaults.ascii === true) {
     throw incoherentStyleOverride("ascii=false cannot override a conservative ASCII terminal");

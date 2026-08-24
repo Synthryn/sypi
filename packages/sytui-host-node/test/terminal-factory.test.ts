@@ -546,6 +546,96 @@ describe("terminal app factory", () => {
     await expect(runtime.host.close()).resolves.toMatchObject({ outcome: "closed" });
   });
 
+  it.each([
+    {
+      label: "tmux without a mouse witness in auto mode",
+      route: "tmux" as const,
+      capabilities: {},
+      mouseCapture: "auto" as const,
+      expected: false,
+    },
+    {
+      label: "SSH without a mouse witness in capture mode",
+      route: "ssh" as const,
+      capabilities: {},
+      mouseCapture: "capture" as const,
+      expected: false,
+    },
+    {
+      label: "tmux with a matching mouse witness in auto mode",
+      route: "tmux" as const,
+      capabilities: { mouse: true, route: "tmux" as const },
+      mouseCapture: "auto" as const,
+      expected: true,
+    },
+    {
+      label: "SSH with a matching mouse witness in capture mode",
+      route: "ssh" as const,
+      capabilities: { mouse: true, route: "ssh" as const },
+      mouseCapture: "capture" as const,
+      expected: true,
+    },
+    {
+      label: "tmux with a mismatched mouse witness",
+      route: "tmux" as const,
+      capabilities: { mouse: true, route: "ssh" as const },
+      mouseCapture: "capture" as const,
+      expected: false,
+    },
+    {
+      label: "SSH in passthrough mode despite a positive witness",
+      route: "ssh" as const,
+      capabilities: { mouse: true, route: "ssh" as const },
+      mouseCapture: "passthrough" as const,
+      expected: false,
+    },
+  ])(
+    "derives facade mouse style from the validated $label",
+    ({ route: routeHint, capabilities, mouseCapture, expected }) => {
+      const runtime = createNodeTerminalApp({
+        ...factoryOptions(new FactoryInput(), new FactoryOutput()),
+        environment: {
+          capabilities,
+          inputIsTTY: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          route: routeHint,
+          term: "xterm-256color",
+          mouseCapture,
+        },
+        mouseCapture,
+      });
+
+      expect(runtime.selection.modes.mouse).toBe(expected);
+      expect(runtime.app.styleEnvironment.mouse).toBe(expected);
+      runtime.app.dispose();
+    },
+  );
+
+  it("rejects a mouse style override when route negotiation denies capture", () => {
+    expect(() =>
+      createNodeTerminalApp({
+        ...factoryOptions(new FactoryInput(), new FactoryOutput()),
+        environment: {
+          inputIsTTY: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          route: "tmux",
+          term: "xterm-256color",
+        },
+        mouseCapture: "capture",
+        styleEnvironment: { mouse: true },
+      }),
+    ).toThrowError(
+      expect.objectContaining({
+        code: "SYTUI_APP_INVALID_STATE",
+        received: "mouse=true requires negotiated terminal mouse capture",
+      }),
+    );
+  });
+
   it("restores terminal selection passthrough without acquiring mouse mode", async () => {
     const input = new FactoryInput();
     const output = new FactoryOutput();
@@ -1286,7 +1376,7 @@ describe("terminal app factory", () => {
       ascii: false,
       colorDepth: "ansi256",
       colorScheme: "light",
-      mouse: true,
+      mouse: false,
       noColor: false,
       reducedMotion: true,
     });
