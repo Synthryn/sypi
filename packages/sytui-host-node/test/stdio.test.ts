@@ -153,6 +153,30 @@ class FakeSignalSource {
   }
 }
 
+class FakeResizeSource {
+  columns = 132;
+  rows = 44;
+  readonly #listeners = new Set<(...arguments_: unknown[]) => void>();
+
+  on(_event: "SIGWINCH", listener: (...arguments_: unknown[]) => void): this {
+    this.#listeners.add(listener);
+    return this;
+  }
+
+  removeListener(_event: "SIGWINCH", listener: (...arguments_: unknown[]) => void): this {
+    this.#listeners.delete(listener);
+    return this;
+  }
+
+  emit(...arguments_: readonly unknown[]): void {
+    for (const listener of this.#listeners) listener(...arguments_);
+  }
+
+  listenerCount(): number {
+    return this.#listeners.size;
+  }
+}
+
 function textBytes(value: string): Uint8Array {
   return new TextEncoder().encode(value);
 }
@@ -192,8 +216,10 @@ describe("SyTUI stdio terminal boundary", () => {
     expect(inputResult).toEqual({ outcome: "input", input: source });
 
     const resizeRead = handle.read();
+    output.columns = 101;
+    output.rows = 41;
     output.emit("resize");
-    await expect(resizeRead).resolves.toEqual({ outcome: "resize", columns: 100, rows: 40 });
+    await expect(resizeRead).resolves.toEqual({ outcome: "resize", columns: 101, rows: 41 });
 
     const close = handle.close(CLOSE_PLAN);
     expect(close).toEqual({ outcome: "closed" });
@@ -348,13 +374,12 @@ describe("SyTUI stdio terminal boundary", () => {
     const handle = createStdioTerminalHandle({ input, output });
 
     expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
-    const staleStreamRead = handle.read();
     output.columns = 0;
     output.rows = 0;
     input.columns = 0;
     input.rows = 0;
     output.emit("resize");
-    await expect(staleStreamRead).resolves.toEqual({ outcome: "resize", columns: 100, rows: 40 });
+    expect(handle.dimensions).toEqual({ columns: 100, rows: 40 });
 
     const resizeRead = handle.read();
     output.emit("resize", { columns: 0, rows: 30 });
@@ -363,6 +388,66 @@ describe("SyTUI stdio terminal boundary", () => {
     output.emit("resize", { columns: 120, rows: 30 });
     await expect(resizeRead).resolves.toEqual({ outcome: "resize", columns: 120, rows: 30 });
     expect(handle.dimensions).toEqual({ columns: 120, rows: 30 });
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+  });
+
+  it("suppresses same-size resize events without blocking the next input", async () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const handle = createStdioTerminalHandle({ input, output, rawMode: false });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    const nextRead = handle.read();
+    output.emit("resize");
+    input.emit("data", Uint8Array.of(0x6b));
+    await expect(nextRead).resolves.toEqual({ outcome: "input", input: Uint8Array.of(0x6b) });
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+  });
+
+  it("accepts an injected SIGWINCH source without installing process listeners", async () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const source = new FakeResizeSource();
+    const processResizeListeners = process.listenerCount("SIGWINCH");
+    const handle = createStdioTerminalHandle({
+      input,
+      inputIsTTY: false,
+      output,
+      outputIsTTY: false,
+      rawMode: false,
+      resizeSource: source,
+    });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    expect(source.listenerCount()).toBe(1);
+    expect(process.listenerCount("SIGWINCH")).toBe(processResizeListeners);
+    const resizeRead = handle.read();
+    source.emit();
+    await expect(resizeRead).resolves.toEqual({ outcome: "resize", columns: 132, rows: 44 });
+    expect(handle.dimensions).toEqual({ columns: 132, rows: 44 });
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    expect(source.listenerCount()).toBe(0);
+  });
+
+  it("coalesces a resize storm without overflowing or dropping keyboard input", async () => {
+    const input = new FakeInput();
+    const target = new FakeOutput();
+    const output = new Proxy(target, {
+      get: (value, property, receiver): unknown => Reflect.get(value, property, receiver),
+    });
+    const handle = createStdioTerminalHandle({ input, output, rawMode: false });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    for (let index = 0; index < 1024; index += 1) {
+      target.columns = 81 + index;
+      target.rows = 25 + (index % 100);
+      output.emit("resize");
+    }
+    input.emit("data", Uint8Array.of(0x6b));
+
+    await expect(handle.read()).resolves.toEqual({ outcome: "resize", columns: 1104, rows: 48 });
+    await expect(handle.read()).resolves.toEqual({ outcome: "input", input: Uint8Array.of(0x6b) });
+    expect(handle.dimensions).toEqual({ columns: 1104, rows: 48 });
     expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
   });
 

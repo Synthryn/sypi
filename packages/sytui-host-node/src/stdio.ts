@@ -80,6 +80,14 @@ export interface StdioOutputStream {
   write(bytes: Uint8Array): boolean;
 }
 
+/** Explicit owner for POSIX resize notifications such as process SIGWINCH. */
+export interface StdioResizeSource {
+  readonly columns?: number;
+  readonly rows?: number;
+  on(event: "SIGWINCH", listener: (...arguments_: unknown[]) => void): unknown;
+  removeListener(event: "SIGWINCH", listener: (...arguments_: unknown[]) => void): unknown;
+}
+
 interface StdioSignalSource {
   on(event: "SIGINT", listener: () => void): unknown;
   removeListener(event: "SIGINT", listener: () => void): unknown;
@@ -101,6 +109,12 @@ export interface StdioTerminalOptions {
   /** Override stream TTY detection when the host has already validated it. */
   readonly outputIsTTY?: boolean;
   readonly rawMode?: boolean;
+  /**
+   * Optional controlling-terminal resize source. The host owns the source and
+   * must provide a SIGWINCH-compatible event; no process listener is installed
+   * unless this boundary is explicitly supplied.
+   */
+  readonly resizeSource?: StdioResizeSource;
   /**
    * Opt into a low-level process signal boundary. The high-level facade does
    * not pass this option because `runApp` owns process signals and `createApp`
@@ -141,6 +155,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   readonly #output: StdioOutputStream;
   readonly #outputIsTTY: boolean;
   readonly #rawMode: boolean;
+  readonly #resizeSource: StdioResizeSource | null;
   readonly #signalSource: StdioSignalSource | null;
   readonly #sink: WriterSink;
   readonly #queuedReads: QueuedRead[] = [];
@@ -154,7 +169,11 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   #openRawMode = false;
   #priorRaw = false;
   #queuedInputBytes = 0;
+  #queuedLosslessReads = 0;
+  #queuedResizeIndex = -1;
   #dimensions: TerminalDimensions;
+  #outputResizeAttached = false;
+  #resizeSourceAttached = false;
   #signalAttached = false;
   #state: StdioHandleState = "new";
 
@@ -204,16 +223,16 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   };
 
   readonly #onResize = (...arguments_: unknown[]): void => {
-    if (!this.#outputIsTTY) return;
     const dimensions = resizeDimensions(
       arguments_,
       this.#output,
       this.#input,
+      this.#resizeSource,
       this.#outputIsTTY,
       this.#inputIsTTY,
       this.#dimensions,
     );
-    if (dimensions === null) return;
+    if (dimensions === null || sameDimensions(this.#dimensions, dimensions)) return;
     this.#dimensions = dimensions;
     this.enqueue({ outcome: "resize", ...dimensions });
   };
@@ -229,6 +248,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
     this.#modes = enabledModes(options.modes, interactive);
     this.#rawMode = interactive && providedBoolean(options.rawMode, true);
     this.#signalSource = options.signalSource ?? null;
+    this.#resizeSource = options.resizeSource ?? null;
     this.#dimensions =
       parseTerminalDimensions(options.dimensions) ??
       (outputIsTTY ? readStreamDimensions(this.#output) : null) ??
@@ -266,7 +286,14 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
       this.#input.on("end", this.#onEnd);
       this.#input.on("error", this.#onError);
       this.#input.on("close", this.#onClose);
-      if (this.#outputIsTTY) this.#output.on("resize", this.#onResize);
+      if (this.#outputIsTTY) {
+        this.#output.on("resize", this.#onResize);
+        this.#outputResizeAttached = true;
+      }
+      if (this.#resizeSource !== null) {
+        this.#resizeSource.on("SIGWINCH", this.#onResize);
+        this.#resizeSourceAttached = true;
+      }
       if (this.#openRawMode && typeof this.#input.setRawMode === "function") {
         this.#openedRaw = true;
         this.#input.setRawMode(true);
@@ -305,6 +332,9 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
     }
     const queued = this.#queuedReads.shift();
     if (queued !== undefined) {
+      if (this.#queuedResizeIndex >= 0) this.#queuedResizeIndex -= 1;
+      if (queued.outcome === "resize") this.#queuedResizeIndex = -1;
+      if (queued.outcome !== "resize") this.#queuedLosslessReads -= 1;
       if (queued.outcome !== "input") return Promise.resolve(queued);
       this.#queuedInputBytes -= queued.retainedBytes;
       if (!isInputRemainderEmpty(queued.remainder)) {
@@ -315,6 +345,8 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
         if (continuation !== null) {
           this.#queuedReads.unshift(continuation);
           this.#queuedInputBytes += continuation.retainedBytes;
+          this.#queuedLosslessReads += 1;
+          if (this.#queuedResizeIndex >= 0) this.#queuedResizeIndex += 1;
         }
       }
       return Promise.resolve({ outcome: "input", input: queued.input });
@@ -354,6 +386,8 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
     this.resolvePending({ outcome: "unavailable", reason: "stdio terminal handle is closed" });
     this.#queuedReads.length = 0;
     this.#queuedInputBytes = 0;
+    this.#queuedLosslessReads = 0;
+    this.#queuedResizeIndex = -1;
     return result;
   }
 
@@ -375,6 +409,18 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
     ] as const) {
       try {
         stream.removeListener(event, listener);
+        if (stream === this.#output && event === "resize" && this.#outputResizeAttached) {
+          this.#outputResizeAttached = false;
+        }
+      } catch (cause: unknown) {
+        failures.push({ cause, stage: "detach" });
+      }
+    }
+    const resizeSource = this.#resizeSource;
+    if (this.#resizeSourceAttached && resizeSource !== null) {
+      try {
+        resizeSource.removeListener("SIGWINCH", this.#onResize);
+        this.#resizeSourceAttached = false;
       } catch (cause: unknown) {
         failures.push({ cause, stage: "detach" });
       }
@@ -433,24 +479,48 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
       this.#enqueueInput(toInputRemainder(result.input));
       return;
     }
+    if (result.outcome === "resize") {
+      this.#enqueueResize(result);
+      return;
+    }
     const normalized = Object.freeze(result);
     const pending = this.#pendingReads.shift();
     if (pending !== undefined) {
       pending(normalized);
       return;
     }
-    if (this.#queuedReads.length >= MAX_QUEUED_READS) {
+    if (this.#queuedLosslessReads >= MAX_QUEUED_READS) {
       this.#queuedReads.length = 0;
       this.#queuedInputBytes = 0;
+      this.#queuedLosslessReads = 0;
+      this.#queuedResizeIndex = -1;
       this.#queueFailure = INPUT_QUEUE_OVERFLOW_REASON;
       return;
     }
+    this.#queuedReads.push(normalized);
+    this.#queuedLosslessReads += 1;
+  }
+
+  #enqueueResize(
+    result: Extract<NodeTerminalHandleReadResult, { readonly outcome: "resize" }>,
+  ): void {
+    const normalized = Object.freeze(result);
+    if (this.#queuedResizeIndex >= 0) {
+      this.#queuedReads[this.#queuedResizeIndex] = normalized;
+      return;
+    }
+    const pending = this.#pendingReads.shift();
+    if (pending !== undefined) {
+      pending(normalized);
+      return;
+    }
+    this.#queuedResizeIndex = this.#queuedReads.length;
     this.#queuedReads.push(normalized);
   }
 
   #enqueueQueuedInput(input: QueuedInput): void {
     if (
-      this.#queuedReads.length >= MAX_QUEUED_READS ||
+      this.#queuedLosslessReads >= MAX_QUEUED_READS ||
       this.#queuedInputBytes + input.retainedBytes > MAX_QUEUED_INPUT_BYTES
     ) {
       this.#fail(INPUT_QUEUE_OVERFLOW_REASON);
@@ -458,6 +528,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
     }
     this.#queuedReads.push(input);
     this.#queuedInputBytes += input.retainedBytes;
+    this.#queuedLosslessReads += 1;
   }
 
   #enqueueInput(input: InputRemainder): void {
@@ -496,6 +567,9 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
     this.#queueFailure = reason;
     this.#queuedReads.length = 0;
     this.resolvePending({ outcome: "unavailable", reason });
+    this.#queuedInputBytes = 0;
+    this.#queuedLosslessReads = 0;
+    this.#queuedResizeIndex = -1;
   }
 
   resolvePending(result: NodeTerminalHandleReadResult): void {
@@ -635,6 +709,7 @@ function resizeDimensions(
   arguments_: readonly unknown[],
   output: StdioOutputStream,
   input: StdioInputStream,
+  resizeSource: StdioResizeSource | null,
   outputIsTTY: boolean,
   inputIsTTY: boolean,
   lastValid: TerminalDimensions,
@@ -645,8 +720,13 @@ function resizeDimensions(
   return (
     (outputIsTTY ? readStreamDimensions(output) : null) ??
     (inputIsTTY ? readStreamDimensions(input) : null) ??
+    (resizeSource === null ? null : readStreamDimensions(resizeSource)) ??
     lastValid
   );
+}
+
+function sameDimensions(first: TerminalDimensions, second: TerminalDimensions): boolean {
+  return first.columns === second.columns && first.rows === second.rows;
 }
 
 function providedBoolean(value: unknown, fallback: boolean): boolean {
