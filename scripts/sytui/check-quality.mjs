@@ -54,8 +54,8 @@ export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
     nextSplit: "inventory collection from policy checks and report writers",
   }),
   "scripts/sytui/check-quality-p4-04-budgets.mjs": Object.freeze({
-    maxLines: 17,
-    maxComplexity: 1,
+    maxLines: 27,
+    maxComplexity: 2,
     nextSplit: "release budget tables from the quality inventory",
   }),
   "scripts/sytui/check-quality-policy.mjs": Object.freeze({

@@ -267,6 +267,36 @@ export type {
   TraceViewerRow,
   TraceViewerSnapshot,
 } from "./diagnostics.ts";
+
+export {
+  assertSoakGate,
+  createDeterministicSoakClock,
+  createDeterministicSoakResourceSampler,
+  createSoakReceipt,
+  runSoakBenchmarks,
+  SOAK_BENCHMARK_REVISION,
+  SOAK_BENCHMARK_SCHEMA_VERSION,
+  SOAK_THRESHOLDS,
+  SOAK_WORKLOAD_CARDINALITY,
+  SOAK_WORKLOADS,
+  SoakBenchmarkFailure,
+} from "./soak-benchmarks.ts";
+export type {
+  SoakClockSource,
+  SoakExecution,
+  SoakMeasurement,
+  SoakMeasurementOutcome,
+  SoakMetrics,
+  SoakOptions,
+  SoakProvenance,
+  SoakReceipt,
+  SoakReport,
+  SoakReportStatus,
+  SoakResourceSample,
+  SoakResourceSource,
+  SoakThreshold,
+  SoakWorkload,
+} from "./soak-benchmarks.ts";
 export type {
   RenderDiagnostic,
   RenderDiagnosticAccessibilitySummary,

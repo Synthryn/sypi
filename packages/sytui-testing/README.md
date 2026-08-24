@@ -189,3 +189,32 @@ await renderer.user.idle();
 renderer.dispose();
 renderer.dispose(); // safe and idempotent
 ```
+
+## R1-06 bounded soak evidence
+
+`runSoakBenchmarks` is the bounded-memory stress harness for the takeover
+surface. It exercises 32k streamed entries, million-row virtual scrolling,
+rapid pointer activation, 256 resize events, repeated frame rendering, and a
+million-line virtual document. Every workload uses public SyTUI core or
+controller APIs and reports logical work, retained items, source calls, peak
+RSS/heap, latency samples, and an optional GC pause sample. A caller must
+provide explicit artifact, route, runtime, clock, and resource provenance.
+
+Injected clocks and resource samplers are useful for deterministic tests, but
+they never produce a trusted timing claim. `createSoakReceipt` accepts only a
+passing report from a dedicated monotonic-clock host with process resource
+sampling, no unresolved limitations, and all thresholds enforced. The local
+runner is intentionally diagnostic until that host and its independently
+authenticated provenance are provisioned:
+
+```sh
+npm run sytui:build
+node scripts/sytui/r1-06-soak.mjs -- --deterministic
+```
+
+The command prints `diagnostic` evidence and refuses `--enforce` without the
+dedicated host. It never writes a receipt for an unavailable or undedicated
+machine. Use `--output /absolute/path/report.json` to save a bounded report;
+the output is mode `0600` and replaced atomically.
+
+P3-08 adds bounded diagnostics without adding terminal ownership. `minimizeScenario`

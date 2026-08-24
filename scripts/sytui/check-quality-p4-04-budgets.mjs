@@ -14,4 +14,14 @@ export const P4_04_ORCHESTRATION_BUDGETS = Object.freeze({
     maxComplexity: 15,
     nextSplit: "path validation from environment selection",
   }),
+  "scripts/sytui/r1-06-soak.mjs": Object.freeze({
+    maxLines: 175,
+    maxComplexity: 110,
+    nextSplit: "argument parsing from bounded report ownership",
+  }),
+  "scripts/sytui/r1-06-soak-args.mjs": Object.freeze({
+    maxLines: 38,
+    maxComplexity: 12,
+    nextSplit: "argument validation from path normalization",
+  }),
 });
