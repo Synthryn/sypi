@@ -334,13 +334,19 @@ export class TerminalApp {
     if (!preserveFailureState) this.#state = "closing";
     this.#lifecycleAbort.abort();
     this.rejectDeferredInputRender(this.lifecycleCancellation("requestRender"));
+    const interactionClose =
+      reason === "requested"
+        ? this.#interaction.close()
+        : this.#interaction.cancelPendingDispatches();
     // Close the host immediately so pending reads can be cancelled, then wait
-    // for the app queue to settle before reporting teardown complete. Without
-    // this join, a source-triggered repaint can outlive the terminal handle
-    // and reject after callers have already observed a closed app.
+    // for the app and interaction queues to settle before reporting teardown
+    // complete. Without these joins, a source-triggered repaint or queued
+    // input dispatch can outlive the terminal handle and commit after callers
+    // have already observed a closed app.
     const hostClose = Promise.resolve().then(() => this.#host.close());
     const operation = Promise.all([
       hostClose,
+      interactionClose,
       this.#stepTail.catch(() => undefined),
       this.#renderTail.catch(() => undefined),
     ]).then(([report]) => {

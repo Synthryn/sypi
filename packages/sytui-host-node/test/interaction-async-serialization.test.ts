@@ -167,6 +167,45 @@ describe("SyTUI async interaction serialization", () => {
     expect(focus.state.focusedNodeId).toBe(2n);
   });
 
+  it("cancels queued dispatch admission when the interaction host closes", async () => {
+    const started = deferred<void>();
+    const release = deferred<void>();
+    const phases: string[] = [];
+    const { host } = fixture(compositionHandler(started, release, phases));
+
+    const first = host.dispatchAsync(text("start"));
+    await started.promise;
+    const second = host.dispatchAsync(text("update"));
+    const close = host.close();
+    expect(host.close()).toBe(close);
+
+    await expect(close).resolves.toBeUndefined();
+    await expect(second).resolves.toMatchObject({
+      ok: true,
+      value: { route: "ignored", handled: false },
+    });
+    expect(phases).toEqual(["start"]);
+
+    release.resolve(undefined);
+    await expect(first).resolves.toMatchObject({
+      ok: true,
+      value: { route: "text", handled: true },
+    });
+    expect(phases).toEqual(["start"]);
+    expect(
+      host.dispatch({
+        type: "control",
+        kind: "c0",
+        command: "late",
+        recognized: false,
+        routeGeneration: "0",
+      }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: "interaction-event-failed", redacted: true },
+    });
+  });
+
   it("serializes composition and pointer focus across an awaited handler", async () => {
     const started = deferred<void>();
     const release = deferred<void>();

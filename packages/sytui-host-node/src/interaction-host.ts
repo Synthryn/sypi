@@ -25,34 +25,19 @@ import type {
   InputTextEvent,
 } from "./index.ts";
 import {
-  artifactError,
-  createArtifactPreparation,
-  freezeArtifactSnapshot,
-  isCompleteArtifactSnapshot,
-  rootScopeIdFor,
-  validateArtifactSnapshot,
-  type InputInteractionArtifactLimits,
   type InputInteractionArtifactPreparation,
   type InputInteractionArtifactSnapshot,
   type InputInteractionArtifacts,
 } from "./interaction-artifacts.ts";
 import {
-  invokeInputAsync,
-  invokeInputSync,
   type InputInteractionCallbackContext,
   type InputInteractionAsyncHandler,
   type InputInteractionLifecycle,
 } from "./interaction-handlers.ts";
-import {
-  InputInteractionPublicationLeaseManager,
-  type InputInteractionPublicationLease,
-} from "./interaction-lease.ts";
+import type { InputInteractionPublicationLease } from "./interaction-lease.ts";
 import { isPointerTargetAllowed } from "./interaction-pointer-authorization.ts";
-import {
-  applyArtifactRegistries,
-  failClosed,
-  type InputInteractionRegistries,
-} from "./interaction-publication.ts";
+import { type InputInteractionRegistries } from "./interaction-publication.ts";
+import { InputInteractionPublicationState } from "./interaction-publication-state.ts";
 import { type ActivePointerState } from "./interaction-pointer-state.ts";
 import {
   dispatchMouseEvent,
@@ -66,7 +51,7 @@ import {
   dispatchPasteAsync as dispatchPasteInputAsync,
   pasteReceipt,
 } from "./interaction-keyboard.ts";
-import { createInteractionReceipt, failure, success } from "./interaction-dispatch-support.ts";
+import { createInteractionReceipt, failure } from "./interaction-dispatch-support.ts";
 import {
   dispatchInteractionFocus,
   dispatchInteractionFocusAsync,
@@ -91,6 +76,11 @@ import {
   pointerTargetEnabled,
   type WheelAuthorization,
 } from "./interaction-wheel.ts";
+import {
+  createAsyncInteractionDispatchQueue,
+  type AsyncInteractionDispatchQueue,
+} from "./interaction-dispatch-queue.ts";
+import { repeatWheelReceipt, repeatWheelReceiptAsync } from "./interaction-wheel-receipts.ts";
 export type {
   InputInteractionArtifactLimits,
   InputInteractionArtifactPreparation,
@@ -107,6 +97,16 @@ const SYNCHRONOUS_DISPATCH_BUSY_ERROR: InteractionError = Object.freeze({
   expected: Object.freeze(["no asynchronous interaction dispatch in progress"]),
   received: Object.freeze(["an asynchronous interaction dispatch is in progress"]),
   remedy: "await pending asynchronous interaction dispatches before dispatching synchronously",
+  severity: "error",
+  redacted: true,
+});
+
+const CLOSED_DISPATCH_ERROR: InteractionError = Object.freeze({
+  code: "interaction-event-failed",
+  operation: "interaction.dispatch",
+  expected: Object.freeze(["an open interaction host"]),
+  received: Object.freeze(["the interaction host is closed"]),
+  remedy: "create a new interaction host before dispatching input",
   severity: "error",
   redacted: true,
 });
@@ -240,13 +240,11 @@ export class InputInteractionHost {
   readonly #onSignalAsync: ((event: InputSignalEvent) => void | Promise<void>) | undefined;
   readonly #onText: InputInteractionTextHandler | undefined;
   readonly #onTextAsync: InputInteractionAsyncTextHandler | undefined;
-  readonly #lifecycle: InputInteractionLifecycle | undefined;
+  readonly #lifecycle: InputInteractionLifecycle;
+  readonly #dispatchAbort = new AbortController();
+  readonly #dispatchQueue: AsyncInteractionDispatchQueue;
   readonly #pointer: PointerRouter;
-  readonly #artifactLimits: InputInteractionArtifactLimits;
-  #artifactSnapshot: InputInteractionArtifactSnapshot | null = null;
-  #artifactGeneration = 0;
-  readonly #publicationLeases = new InputInteractionPublicationLeaseManager();
-  readonly #preparations = new WeakSet<InputInteractionArtifactPreparation>();
+  readonly #publication: InputInteractionPublicationState;
   #terminalFocused = true;
   #viewport: InputInteractionViewport | null = null;
   #routeGeneration: string | null = null;
@@ -259,28 +257,16 @@ export class InputInteractionHost {
    * dispatches so a later route, focus, composition, or pointer event cannot
    * commit through that await and invalidate the earlier receipt.
    */
-  #asyncDispatchTail: Promise<void> | null = null;
-  #asyncDispatchPending = 0;
-  #syncDispatchActive = false;
   readonly #receipt = createInteractionReceipt(() => ({
     terminalFocused: this.#terminalFocused,
     viewport: this.#viewport,
   }));
 
-  get #registries(): InputInteractionRegistries {
-    return {
-      commands: this.#commands,
-      dispatcher: this.#dispatcher,
-      focus: this.#focus,
-      hitTester: this.#hitTester,
-    };
-  }
-
   private lifecycleContext(): LifecycleContext {
     return {
       keyboard: this.#keyboard,
       focus: this.#focus,
-      artifactSnapshot: this.#artifactSnapshot,
+      artifactSnapshot: this.#publication.artifacts,
       onCommand: this.#onCommand,
       onCommandAsync: this.#onCommandAsync,
       onKey: this.#onKey,
@@ -344,11 +330,27 @@ export class InputInteractionHost {
     this.#onSignalAsync = options.onSignalAsync;
     this.#onText = options.onText;
     this.#onTextAsync = options.onTextAsync;
-    this.#lifecycle = options.lifecycle;
+    this.#dispatchQueue = createAsyncInteractionDispatchQueue(this.#dispatchAbort.signal);
+    const inheritedLifecycle = options.lifecycle;
+    const relayAbort = (): void => {
+      if (!this.#dispatchAbort.signal.aborted) this.#dispatchAbort.abort();
+      void this.cancelPendingDispatches();
+    };
+    if (inheritedLifecycle !== undefined) {
+      if (inheritedLifecycle.signal.aborted) relayAbort();
+      else inheritedLifecycle.signal.addEventListener("abort", relayAbort, { once: true });
+    }
+    this.#lifecycle = {
+      signal: this.#dispatchAbort.signal,
+      beginCallback: () => {
+        const release = inheritedLifecycle?.beginCallback();
+        return () => release?.();
+      },
+    };
     this.#pointer = new PointerRouter(options.hitTester, options.dispatcher, {
       isTargetAllowed: (targetId, ownerId) => this.pointerTargetAllowed(targetId, ownerId),
     });
-    this.#artifactLimits = Object.freeze({
+    const artifactLimits = Object.freeze({
       maxBindings: options.commands.limits.maxBindings,
       maxCommands: options.commands.limits.maxCommands,
       maxRegions: options.hitTester.limits.maxRegions,
@@ -356,6 +358,13 @@ export class InputInteractionHost {
       maxTargets: options.dispatcher.limits.maxTargets,
       rootScopeId: options.focus.limits.rootScopeId,
     });
+    const registries: InputInteractionRegistries = {
+      commands: this.#commands,
+      dispatcher: this.#dispatcher,
+      focus: this.#focus,
+      hitTester: this.#hitTester,
+    };
+    this.#publication = new InputInteractionPublicationState(registries, artifactLimits);
   }
 
   get snapshot(): InputInteractionHostSnapshot {
@@ -368,15 +377,26 @@ export class InputInteractionHost {
 
   /** The last complete renderer publication accepted by this host. */
   get artifacts(): InputInteractionArtifactSnapshot | null {
-    return this.#artifactSnapshot;
+    return this.#publication.artifacts;
   }
 
   acquirePublicationLease(): InteractionResult<InputInteractionPublicationLease> {
-    return this.#publicationLeases.acquire();
+    return this.#publication.acquirePublicationLease();
   }
 
   releasePublicationLease(lease: InputInteractionPublicationLease): InteractionResult<boolean> {
-    return this.#publicationLeases.release(lease);
+    return this.#publication.releasePublicationLease(lease);
+  }
+
+  /** Abort new input admission and settle queued dispatches before teardown. */
+  close(): Promise<void> {
+    this.#dispatchAbort.abort();
+    return this.#dispatchQueue.close();
+  }
+
+  /** Cancel queued input without retiring low-level registries. */
+  cancelPendingDispatches(): Promise<void> {
+    return this.#dispatchQueue.cancelPending();
   }
 
   /** Validate and stage a complete artifact publication for the rendered frame. */
@@ -384,27 +404,7 @@ export class InputInteractionHost {
     artifacts: InputInteractionArtifactSnapshot,
     lease?: InputInteractionPublicationLease,
   ): InteractionResult<InputInteractionArtifactPreparation> {
-    const leaseCheck = this.#publicationLeases.check(lease?.token, "prepare");
-    if (!leaseCheck.ok) return leaseCheck;
-    let frozen: InputInteractionArtifactSnapshot;
-    try {
-      frozen = freezeArtifactSnapshot(artifacts);
-    } catch (cause: unknown) {
-      return failure(
-        artifactError(
-          "interaction-target-invalid",
-          "interaction.artifacts.validate",
-          ["a complete interaction artifact snapshot"],
-          [cause instanceof Error ? "invalid artifact value" : "unknown artifact value"],
-          "derive a complete artifact snapshot from one committed scene",
-        ),
-      );
-    }
-    const validated = validateArtifactSnapshot(frozen, this.#artifactLimits);
-    if (!validated.ok) return validated;
-    const preparation = createArtifactPreparation(frozen, this.#artifactGeneration, lease?.token);
-    this.#preparations.add(preparation);
-    return success(preparation);
+    return this.#publication.prepareArtifacts(artifacts, lease);
   }
 
   /**
@@ -414,47 +414,7 @@ export class InputInteractionHost {
    * unexpectedly rejects after preparation.
    */
   commitArtifacts(preparation: InputInteractionArtifactPreparation): InteractionResult<boolean> {
-    const leaseCheck = this.#publicationLeases.check(preparation.leaseToken, "commit");
-    if (!leaseCheck.ok) return leaseCheck;
-    if (
-      !this.#preparations.has(preparation) ||
-      preparation.generation !== this.#artifactGeneration
-    ) {
-      return failure(
-        artifactError(
-          "interaction-target-invalid",
-          "interaction.artifacts.commit",
-          ["a current validated artifact preparation"],
-          ["stale or unknown preparation"],
-          "prepare the complete artifact snapshot again before committing",
-        ),
-      );
-    }
-    const previous = this.#artifactSnapshot;
-    const applied = applyArtifactRegistries(this.#registries, preparation.artifacts);
-    if (!applied.ok) {
-      const restored =
-        previous === null
-          ? failClosed(this.#registries, rootScopeIdFor(preparation.artifacts.focusScopes))
-          : applyArtifactRegistries(this.#registries, previous);
-      if (!restored.ok) {
-        this.#artifactSnapshot = null;
-        this.#artifactGeneration += 1;
-        return failure(
-          artifactError(
-            "interaction-target-invalid",
-            "interaction.artifacts.rollback",
-            ["a restorable interaction publication"],
-            ["registry rollback failed"],
-            "recreate the interaction host after a failed publication",
-          ),
-        );
-      }
-      return applied;
-    }
-    this.#artifactSnapshot = preparation.artifacts;
-    this.#artifactGeneration += 1;
-    return success(true);
+    return this.#publication.commitArtifacts(preparation);
   }
 
   private authorizeWheel(event: InputMouseEvent): WheelAuthorization | null {
@@ -469,11 +429,14 @@ export class InputInteractionHost {
   }
 
   private pointerTargetAllowed(targetId: bigint, ownerId: bigint): boolean {
-    const scopes = this.#artifactSnapshot ?? undefined;
+    const scopes = this.#publication.artifacts ?? undefined;
     return isPointerTargetAllowed(this.#focus, this.#dispatcher, targetId, ownerId, scopes);
   }
 
   dispatch(event: InputParserEvent): InteractionResult<InputInteractionReceipt> {
+    if (this.#dispatchQueue.closed || this.#lifecycle.signal.aborted) {
+      return failure(CLOSED_DISPATCH_ERROR);
+    }
     if (!this.beginSynchronousDispatch()) return failure(SYNCHRONOUS_DISPATCH_BUSY_ERROR);
     try {
       return this.dispatchUnlocked(event);
@@ -515,25 +478,10 @@ export class InputInteractionHost {
   async dispatchAsync(
     event: InputParserEvent,
   ): Promise<InteractionResult<InputInteractionReceipt>> {
-    return this.enqueueAsyncDispatch(() => this.dispatchAsyncUnlocked(event));
-  }
-
-  private async enqueueAsyncDispatch<Value>(operation: () => Promise<Value>): Promise<Value> {
-    const previous = this.#asyncDispatchTail;
-    let release: (() => void) | undefined;
-    const current = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    this.#asyncDispatchTail = current;
-    this.#asyncDispatchPending += 1;
-    if (previous !== null) await previous;
-    try {
-      return await operation();
-    } finally {
-      this.#asyncDispatchPending -= 1;
-      release?.();
-      if (this.#asyncDispatchTail === current) this.#asyncDispatchTail = null;
-    }
+    return this.#dispatchQueue.enqueue(
+      () => this.dispatchAsyncUnlocked(event),
+      () => this.ignoredReceipt(event),
+    );
   }
 
   private async dispatchAsyncUnlocked(
@@ -604,7 +552,15 @@ export class InputInteractionHost {
         ...dispatchWheelBurst(
           burst,
           (event, delta, deltaColumn) => this.dispatchMouse(event, delta, deltaColumn),
-          (event, value) => this.repeatWheelReceipt(event, value),
+          (event, value) =>
+            repeatWheelReceipt(
+              event,
+              value,
+              this.#onMouse,
+              this.#onMouseAsync !== undefined,
+              (wheelEvent, handled, targetId) =>
+                this.#receipt(wheelEvent, "pointer", handled, targetId, null, null),
+            ),
         ),
       );
       index += burst.events.length;
@@ -615,15 +571,28 @@ export class InputInteractionHost {
   async dispatchBatchAsync(
     events: readonly InputParserEvent[],
   ): Promise<readonly InteractionResult<InputInteractionReceipt>[]> {
-    return this.enqueueAsyncDispatch(() => this.dispatchBatchAsyncUnlocked(events));
+    const queueGeneration = this.#dispatchQueue.generation;
+    return this.#dispatchQueue.enqueue(
+      () => this.dispatchBatchAsyncUnlocked(events, queueGeneration),
+      () => Object.freeze(events.map((event) => this.ignoredReceipt(event))),
+    );
   }
 
   private async dispatchBatchAsyncUnlocked(
     events: readonly InputParserEvent[],
+    queueGeneration: number,
   ): Promise<readonly InteractionResult<InputInteractionReceipt>[]> {
     const results: InteractionResult<InputInteractionReceipt>[] = [];
     let index = 0;
     while (index < events.length) {
+      if (
+        this.#dispatchQueue.closed ||
+        this.#lifecycle.signal.aborted ||
+        this.#dispatchQueue.generation !== queueGeneration
+      ) {
+        results.push(...events.slice(index).map((event) => this.ignoredReceipt(event)));
+        break;
+      }
       const burst = createWheelBurst(events, index, (event) => this.authorizeWheel(event));
       if (burst === null) {
         const event = events[index];
@@ -636,7 +605,16 @@ export class InputInteractionHost {
         ...(await dispatchWheelBurstAsync(
           burst,
           (event, delta, deltaColumn) => this.dispatchMouseAsync(event, delta, deltaColumn),
-          (event, value) => this.repeatWheelReceiptAsync(event, value),
+          (event, value) =>
+            repeatWheelReceiptAsync(
+              event,
+              value,
+              this.#onMouse,
+              this.#onMouseAsync,
+              this.#lifecycle,
+              (wheelEvent, handled, targetId) =>
+                this.#receipt(wheelEvent, "pointer", handled, targetId, null, null),
+            ),
         )),
       );
       index += burst.events.length;
@@ -645,13 +623,15 @@ export class InputInteractionHost {
   }
 
   private beginSynchronousDispatch(): boolean {
-    if (this.#syncDispatchActive || this.#asyncDispatchPending > 0) return false;
-    this.#syncDispatchActive = true;
-    return true;
+    return this.#dispatchQueue.beginSynchronous(this.#lifecycle.signal.aborted);
   }
 
   private endSynchronousDispatch(): void {
-    this.#syncDispatchActive = false;
+    this.#dispatchQueue.endSynchronous();
+  }
+
+  private ignoredReceipt(event: InputParserEvent): InteractionResult<InputInteractionReceipt> {
+    return this.#receipt(event, "ignored", false, null, null, null);
   }
 
   capturePointer(targetId: bigint): InteractionResult<boolean> {
@@ -692,34 +672,7 @@ export class InputInteractionHost {
   replaceArtifacts(
     artifacts: InputInteractionArtifacts | InputInteractionArtifactSnapshot,
   ): InteractionResult<boolean> {
-    if (this.#publicationLeases.active) {
-      return failure(
-        artifactError(
-          "interaction-target-invalid",
-          "interaction.artifacts.replace",
-          ["no active renderer publication lease"],
-          ["renderer publication is in progress"],
-          "wait for the active renderer publication to finish before replacing artifacts",
-        ),
-      );
-    }
-    if (isCompleteArtifactSnapshot(artifacts)) {
-      const preparation = this.prepareArtifacts(artifacts);
-      if (!preparation.ok) return preparation;
-      return this.commitArtifacts(preparation.value);
-    }
-    // Partial updates are retained for low-level callers that only own a hit
-    // map. Complete renderer publications must use prepare/commit above.
-    const replaced = this.#hitTester.replace(artifacts.hitRegions);
-    if (!replaced.ok) return replaced;
-    if (this.#artifactSnapshot !== null) {
-      this.#artifactSnapshot = freezeArtifactSnapshot({
-        ...this.#artifactSnapshot,
-        hitRegions: artifacts.hitRegions,
-      });
-    }
-    this.#artifactGeneration += 1;
-    return replaced;
+    return this.#publication.replaceArtifacts(artifacts);
   }
 
   private dispatchKey(event: InputKeyEvent): InteractionResult<InputInteractionReceipt> {
@@ -751,48 +704,6 @@ export class InputInteractionHost {
       wheelDelta,
       wheelDeltaColumn,
     );
-  }
-
-  private repeatWheelReceipt(
-    event: InputMouseEvent,
-    first: InputInteractionReceipt,
-  ): InteractionResult<InputInteractionReceipt> {
-    if (first.command !== null) {
-      return this.#receipt(event, "pointer", first.handled, first.targetId, null, null);
-    }
-    const fallback = invokeInputSync(
-      "mouse",
-      this.#onMouse,
-      event,
-      this.#onMouseAsync !== undefined,
-    );
-    if (!fallback.ok) return failure(fallback.error);
-    const handled =
-      this.#onMouse === undefined && this.#onMouseAsync === undefined
-        ? first.handled
-        : fallback.value;
-    return this.#receipt(event, "pointer", handled, first.targetId, null, null);
-  }
-
-  private async repeatWheelReceiptAsync(
-    event: InputMouseEvent,
-    first: InputInteractionReceipt,
-  ): Promise<InteractionResult<InputInteractionReceipt>> {
-    if (first.command !== null) {
-      return this.#receipt(event, "pointer", first.handled, first.targetId, null, null);
-    }
-    const fallback = await invokeInputAsync(
-      "mouse",
-      this.#onMouseAsync ?? this.#onMouse,
-      event,
-      this.#lifecycle,
-    );
-    if (!fallback.ok) return failure(fallback.error);
-    const handled =
-      this.#onMouse === undefined && this.#onMouseAsync === undefined
-        ? first.handled
-        : fallback.value;
-    return this.#receipt(event, "pointer", handled, first.targetId, null, null);
   }
 
   private mouseDispatchOptions(): MouseDispatchOptions<InputInteractionReceipt> {

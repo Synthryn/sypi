@@ -1055,6 +1055,30 @@ describe("SyTUI terminal app runner", () => {
     expect(app.snapshot).toMatchObject({ state: "closed" });
   });
 
+  it("does not admit the next input after a concurrent app close", async () => {
+    const handlerStarted = Promise.withResolvers<void>();
+    const handlerGate = Promise.withResolvers<void>();
+    const invocations: CommandInvocation[] = [];
+    const fixtureState = fixture({
+      reads: [{ outcome: "input", input: "\r\r" }],
+      onCommandAsync: async (invocation) => {
+        invocations.push(invocation);
+        handlerStarted.resolve();
+        await handlerGate.promise;
+      },
+    });
+
+    const step = fixtureState.app.step();
+    await handlerStarted.promise;
+    const close = fixtureState.app.close();
+
+    await expect(close).resolves.toMatchObject({ outcome: "closed" });
+    expect(invocations).toHaveLength(1);
+    handlerGate.resolve();
+    await expect(step).rejects.toMatchObject({ code: "SYTUI_APP_INVALID_STATE" });
+    expect(invocations).toHaveLength(1);
+  });
+
   it("mounts a source and invalidates the terminal app when state changes", async () => {
     const fixtureState = fixture();
     const listeners = new Set<() => void>();
