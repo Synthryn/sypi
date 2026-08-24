@@ -26,6 +26,14 @@ keyboard and accessibility friendly without colour, mouse, or Unicode glyphs.
 unless explicitly shown, and switches to stacked properties below forty
 columns so values remain visible on narrow terminals.
 
+`LogViewer` keeps a bounded tail and exposes a focusable scroll surface by
+default. Its `ArrowUp`/`ArrowDown`, `k`/`j`, PageUp/PageDown, Home/End, and
+wheel routes dispatch `log.previous`, `log.next`, `log.page-previous`,
+`log.page-next`, `log.first`, `log.last`, and `log.scroll`; set `navigation:
+false` when an application owns those routes. Loading, failure, and empty logs
+retain visible lifecycle states and disable scrolling until records are
+available.
+
 The public primitives return immutable authoring values and need no framework
 or terminal handle:
 

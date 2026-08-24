@@ -6,7 +6,8 @@ import {
   type UIKey,
   type UISemantics,
 } from "@sytui/jsx";
-import { fraction, mergeLayout } from "./component-helpers.ts";
+import { createActionBinding } from "./actions.ts";
+import { disableBindings, fraction, mergeInteraction, mergeLayout } from "./component-helpers.ts";
 import { cleanProps, scopedView } from "./component-utils.ts";
 import { Text, type TextProps } from "./controls.ts";
 import { EmptyState, FailureState, LoadingState } from "./states.ts";
@@ -59,6 +60,8 @@ export interface LogViewerProps extends UICommonProps {
   readonly emptyLabel?: string;
   readonly loadingLabel?: string;
   readonly errorLabel?: string;
+  /** Adds keyboard and wheel routes for a caller-controlled scroll offset. */
+  readonly navigation?: boolean;
 }
 
 /** A bounded semantic log that keeps metadata readable at wide widths. */
@@ -82,6 +85,8 @@ export const LogViewer: CatalogueComponent<LogViewerProps> = (props: LogViewerPr
     emptyLabel = "no log entries",
     loadingLabel = "loading log...",
     errorLabel = "log unavailable",
+    navigation = true,
+    bindings,
     ...rest
   } = props;
   const label = boundedText(sourceLabel, MAX_LOG_VIEWER_LABEL_LENGTH, "log");
@@ -105,17 +110,16 @@ export const LogViewer: CatalogueComponent<LogViewerProps> = (props: LogViewerPr
   );
   const loading = boundedText(loadingLabel, MAX_LOG_VIEWER_LINE_LENGTH, "loading log...");
   const failure = boundedText(errorLabel, MAX_LOG_VIEWER_LINE_LENGTH, "log unavailable");
-  const stateChild =
-    status === "loading"
-      ? LoadingState({ message: loading })
-      : status === "error"
-        ? FailureState({ message: failure })
-        : status === "ready" && physicalLines.length === 0
-          ? EmptyState({ message: empty })
-          : undefined;
+  const stateChild = logState(status, physicalLines.length, empty, loading, failure);
   const mode = responsiveMode(boundedColumns(columns));
   const rowChildren = window.map((line, index) => logRow(line, mode, rest.id, index));
   const receipt = overflowed ? truncationReceipt(bounded.omitted) : undefined;
+  const unavailable = isLogUnavailable(
+    physicalLines.length,
+    status,
+    rest.style?.interaction?.disabled === true,
+  );
+  const routedBindings = unavailable ? disableBindings(bindings) : bindings;
   const content =
     stateChild === undefined
       ? receipt === undefined
@@ -130,11 +134,15 @@ export const LogViewer: CatalogueComponent<LogViewerProps> = (props: LogViewerPr
       ...rest,
       children: children === undefined ? content : [...content, children],
       label,
-      style: mergeLayout(rest.style, {
-        direction: "column",
-        width: fraction(1),
-        overflow: rest.style?.layout?.overflow ?? "clip",
-      }),
+      style: mergeInteraction(
+        mergeLayout(rest.style, {
+          direction: "column",
+          width: fraction(1),
+          overflow: rest.style?.layout?.overflow ?? "clip",
+        }),
+        { disabled: unavailable, focusable: navigation && !unavailable },
+      ),
+      bindings: logBindings(navigation, label, unavailable, routedBindings),
       semantics: logSemantics(
         rest.semantics,
         label,
@@ -144,6 +152,7 @@ export const LogViewer: CatalogueComponent<LogViewerProps> = (props: LogViewerPr
         followTail,
         overflowed,
         searchSpec,
+        unavailable,
       ),
     }),
   );
@@ -224,6 +233,18 @@ function truncationReceipt(omitted: number): UIElement {
       live: "polite",
     },
   });
+}
+
+function logState(
+  status: LogViewerStatus,
+  lineCount: number,
+  empty: string,
+  loading: string,
+  failure: string,
+): UIElement | undefined {
+  if (status === "loading") return LoadingState({ message: loading });
+  if (status === "error") return FailureState({ message: failure });
+  return lineCount === 0 ? EmptyState({ message: empty }) : undefined;
 }
 
 function formatWideLine(line: PhysicalLogLine): string {
@@ -385,6 +406,7 @@ function logSemantics(
   followTail: boolean,
   overflowed: boolean,
   search: LogSearchSpec,
+  disabled: boolean,
 ): UISemantics {
   const value =
     search.value.length === 0
@@ -399,6 +421,7 @@ function logSemantics(
     role: "log",
     name: boundedText(source?.name, MAX_LOG_VIEWER_LABEL_LENGTH, label),
     value: boundedText(source?.value, MAX_LOG_VIEWER_SEMANTIC_PREVIEW_LENGTH, value),
+    ...(disabled ? { state: { ...source?.state, disabled: true } } : {}),
     live: source?.live ?? (status === "error" ? "assertive" : "polite"),
     description:
       source?.description ??
@@ -408,6 +431,82 @@ function logSemantics(
         ...(overflowed ? ["older entries omitted"] : []),
       ].join("; "),
   };
+}
+
+function logNavigationBindings(
+  label: string,
+  disabled: boolean,
+): readonly ReturnType<typeof createActionBinding>[] {
+  return Object.freeze([
+    createActionBinding({
+      commandId: "log.previous",
+      title: `previous ${label}`,
+      disabled,
+      keyboardRoutes: [{ keys: ["ArrowUp"] }, { keys: ["k"] }],
+      pointerRoutes: [],
+    }),
+    createActionBinding({
+      commandId: "log.next",
+      title: `next ${label}`,
+      disabled,
+      keyboardRoutes: [{ keys: ["ArrowDown"] }, { keys: ["j"] }],
+      pointerRoutes: [],
+    }),
+    createActionBinding({
+      commandId: "log.page-previous",
+      title: `page up ${label}`,
+      disabled,
+      keyboardRoutes: [{ keys: ["PageUp"] }],
+      pointerRoutes: [],
+    }),
+    createActionBinding({
+      commandId: "log.page-next",
+      title: `page down ${label}`,
+      disabled,
+      keyboardRoutes: [{ keys: ["PageDown"] }],
+      pointerRoutes: [],
+    }),
+    createActionBinding({
+      commandId: "log.first",
+      title: `first ${label}`,
+      disabled,
+      keyboardRoutes: [{ keys: ["Home"] }],
+      pointerRoutes: [],
+    }),
+    createActionBinding({
+      commandId: "log.last",
+      title: `last ${label}`,
+      disabled,
+      keyboardRoutes: [{ keys: ["End"] }],
+      pointerRoutes: [],
+    }),
+    createActionBinding({
+      commandId: "log.scroll",
+      title: `scroll ${label}`,
+      disabled,
+      keyboardRoutes: [],
+      pointerRoutes: [{ gesture: "scroll", button: null }],
+    }),
+  ]);
+}
+
+function logBindings(
+  navigation: boolean,
+  label: string,
+  disabled: boolean,
+  source: UICommonProps["bindings"],
+): UICommonProps["bindings"] {
+  const navigationBindings = navigation ? logNavigationBindings(label, disabled) : [];
+  if (source === undefined && navigationBindings.length === 0) return undefined;
+  return [...(source ?? []), ...navigationBindings];
+}
+
+function isLogUnavailable(
+  lineCount: number,
+  status: LogViewerStatus,
+  styleDisabled: boolean,
+): boolean {
+  return lineCount === 0 || status !== "ready" || styleDisabled;
 }
 
 function boundedCount(value: number): number {

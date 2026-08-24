@@ -144,6 +144,51 @@ describe("SyTUI progress and log content surfaces", () => {
     });
   });
 
+  it("keeps log scrolling reachable through keyboard and wheel routes", () => {
+    const surface = LogViewer({
+      label: "events",
+      entries: [{ id: "entry", message: "ready" }],
+      bindings: [{ commandId: "events.refresh", keyboardRoutes: [{ keys: ["r"] }] }],
+    });
+
+    expect(surface.props).toMatchObject({
+      style: { interaction: { disabled: false, focusable: true } },
+      semantics: { role: "log", name: "events" },
+    });
+    expect(surface.props.bindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ commandId: "events.refresh" }),
+        expect.objectContaining({
+          commandId: "log.previous",
+          keyboardRoutes: [{ keys: ["ArrowUp"] }, { keys: ["k"] }],
+        }),
+        expect.objectContaining({
+          commandId: "log.scroll",
+          pointerRoutes: [{ gesture: "scroll", button: null }],
+        }),
+      ]),
+    );
+  });
+
+  it("disables log navigation while loading without dropping the key legend", () => {
+    const surface = LogViewer({
+      label: "events",
+      entries: [{ id: "entry", message: "waiting" }],
+      status: "loading",
+    });
+
+    expect(surface.props).toMatchObject({
+      style: { interaction: { disabled: true, focusable: false } },
+      semantics: { role: "log", state: { disabled: true } },
+    });
+    expect(surface.props.bindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ commandId: "log.previous", disabled: true }),
+        expect.objectContaining({ commandId: "log.scroll", disabled: true }),
+      ]),
+    );
+  });
+
   it("filters before materializing the bounded tail", () => {
     const entries: LogViewerEntry[] = Array.from({ length: 8_192 }, (_, index) => ({
       id: index,
