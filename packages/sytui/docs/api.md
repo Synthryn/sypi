@@ -1,9 +1,10 @@
 # SyTUI public API
 
-This guide describes the application-facing package surface. It intentionally
-uses only the public `sytui` and `sytui/ui` entrypoints. The `@sytui/*`
-packages are implementation packages in the private checkout and are not a
-consumer integration contract.
+This guide describes the application-facing package surface. Runtime
+application code enters through the public `sytui` and `sytui/ui` entrypoints;
+the separate `@sytui/controllers` and `@sytui/testing` package roots are
+available for headless controller and development-test use. Implementation
+subpaths are not a consumer integration contract.
 
 SyTUI is private incubation software. Package versions are `0.0.0`, the
 packages are not published to a registry, and the support matrix is not a
@@ -20,11 +21,20 @@ current product gate.
 | `sytui/starter`         | The private deterministic starter generator                             |
 | `sytui/jsx-runtime`     | JSX compiler target selected automatically by TypeScript                |
 | `sytui/jsx-dev-runtime` | Development JSX compiler target selected automatically                  |
+| `@sytui/controllers`    | Headless controllers for adapter and advanced integration code          |
+| `@sytui/testing`        | Deterministic component and interaction tests (development only)        |
 
-Application code should import from `sytui`, not from `@sytui/host-node`,
-`@sytui/jsx`, or another internal package. The local packed install in the
-[quickstart](./quickstart.md) supplies those implementation dependencies
-without making them part of the application API.
+Application code should import lifecycle, source, action-handler, and theme
+contracts from `sytui`, and components, action bindings, and catalogue
+controllers from `sytui/ui`. Import the testing harness from the
+`@sytui/testing` package root in development or test files. Do not import
+`@sytui/host-node`, `@sytui/jsx`, `@sytui/ui`, or another implementation
+package directly for runtime application code. The local packed install in the
+[quickstart](./quickstart.md) supplies those dependencies without making
+implementation modules part of the application API.
+
+There are no `sytui/controllers`, `sytui/actions`, `sytui/themes`, or
+`sytui/testing` subpaths. Use the owning public root shown in the table above.
 
 ## Application lifecycle
 
@@ -189,8 +199,11 @@ and responsive contracts:
 Every exported catalogue component has a corresponding props type. Controllers
 are optional for static surfaces and provide retained selection, editing,
 transcript, palette, dialog, or virtualization state when an app needs it.
-The public `sytui` root exports the controller and action helpers; application
-code should not import the implementation packages that power the catalogue.
+The `sytui` root exports `createControllerSource`, action-handler types, and
+theme helpers. The `sytui/ui` subpath exports catalogue controllers and action
+helpers such as `ListController`, `TextInputController`,
+`createActionBinding`, and `dispatchControllerAction`. The controller classes
+are caller-owned; the facade does not create a second controller lifecycle.
 
 Components accept normal JSX children plus their documented props. Prefer
 semantic props such as `label`, `tone`, `selected`, `disabled`, and `items`
@@ -241,6 +254,52 @@ deduplicated, keyboard- and pointer-dismissable notifications; queue overflow
 is reported as state instead of retaining unbounded application memory.
 `VirtualizedList` renders a bounded viewport from a keyed data source; use
 `createVirtualizedList` when the list needs retained scroll or resize state.
+
+### Controllers, actions, and tests
+
+Keep stateful interaction in a headless controller and route keyboard and
+pointer input through one action binding. The catalogue re-exports the
+controllers needed by ordinary applications, while the root facade bridges
+their notifications to an `AppSource`:
+
+```tsx
+/** @jsxImportSource sytui */
+
+import { createAppSource, createControllerSource } from "sytui";
+import { createActionBinding, ListController, Text } from "sytui/ui";
+
+const list = new ListController({
+  items: [{ id: "ready", label: "ready" }],
+});
+const source = createControllerSource({
+  source: createAppSource({
+    initialState: null,
+    render: () => <Text text="ready" />,
+  }),
+  controllers: { list },
+});
+const binding = createActionBinding({
+  commandId: "list.activate",
+  title: "activate list item",
+});
+
+void binding;
+void source;
+```
+
+For a headless test, import the separate testing package root. It does not add
+terminal ownership or a runtime dependency to the application:
+
+```tsx
+/** @jsxImportSource sytui */
+
+import { testRender } from "@sytui/testing";
+import { Text } from "sytui/ui";
+
+const renderer = testRender(() => <Text text="ready" />);
+await renderer.user.keyboard("Enter");
+renderer.dispose();
+```
 
 ## Tailwind-like className utilities
 
