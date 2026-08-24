@@ -64,17 +64,6 @@ function lockSnapshot(path, expectedOutput) {
   }
 }
 
-function lockIsAlive(snapshot) {
-  const { pid } = snapshot.payload;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ESRCH") return false;
-    return true;
-  }
-}
-
 function sameLock(snapshot, expected) {
   return (
     statIdentity(snapshot.stats) === statIdentity(expected.stats) &&
@@ -158,43 +147,6 @@ function openOwnedLock(path, output, token) {
   }
 }
 
-function takeOverStaleLock(path, output, stale, token) {
-  const quarantine = quarantinePath(path, token, "stale");
-  let moved = false;
-  try {
-    const latest = lockSnapshot(path, output);
-    if (!sameLock(latest, stale)) return null;
-    renameSync(path, quarantine);
-    moved = true;
-    const quarantined = lockSnapshot(quarantine, output);
-    if (!sameLock(quarantined, stale)) {
-      restoreQuarantinedLock(quarantine, path);
-      return null;
-    }
-    let owned;
-    try {
-      owned = openOwnedLock(path, output, token);
-    } catch (error) {
-      if (!(error instanceof Error) || !("code" in error) || error.code !== "EEXIST") throw error;
-      unlinkOwnedLock(quarantine, quarantined);
-      return null;
-    }
-    unlinkOwnedLock(quarantine, quarantined);
-    return owned;
-  } catch (error) {
-    if (moved) {
-      try {
-        const quarantined = lockSnapshot(quarantine);
-        if (sameLock(quarantined, stale)) unlinkOwnedLock(quarantine, quarantined);
-        else restoreQuarantinedLock(quarantine, path);
-      } catch {
-        restoreQuarantinedLock(quarantine, path);
-      }
-    }
-    throw error;
-  }
-}
-
 function releaseOwnedLock(path, output, descriptor, token) {
   let descriptorStats;
   try {
@@ -246,9 +198,8 @@ export function acquireLock(path, output) {
       };
     } catch (error) {
       if (!(error instanceof Error) || !("code" in error) || error.code !== "EEXIST") throw error;
-      let existing;
       try {
-        existing = lockSnapshot(path, output);
+        lockSnapshot(path, output);
       } catch (snapshotError) {
         if (
           snapshotError instanceof Error &&
@@ -259,26 +210,13 @@ export function acquireLock(path, output) {
         }
         throw snapshotError;
       }
-      if (lockIsAlive(existing)) {
-        throw new Error(`release candidate output is already being published: ${output}`, {
-          cause: error,
-        });
-      }
-      const takeover = takeOverStaleLock(path, output, existing, token);
-      if (takeover === null) continue;
-      let released = false;
-      return () => {
-        if (released) return;
-        released = true;
-        try {
-          releaseOwnedLock(path, output, takeover.descriptor, token);
-        } finally {
-          closeSync(takeover.descriptor);
-        }
-      };
+      throw new Error(
+        `release candidate output has an existing publication lock; remove it only after verifying no publisher is active: ${output}`,
+        { cause: error },
+      );
     }
   }
-  throw new Error("release candidate publication lock changed during stale takeover");
+  throw new Error("release candidate publication lock changed during acquisition");
 }
 
 export function recoverPublication(journalFile, journal, output, io) {

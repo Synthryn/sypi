@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -10,9 +11,10 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, resolve as resolvePath } from "node:path";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 
 import {
   buildArtifactManifest,
@@ -69,6 +71,29 @@ const SPEC_MANIFEST = Object.freeze({
   semanticHash: "a".repeat(64),
   manifestDigest: "b".repeat(64),
 });
+const LOCK_RECOVERY_MODULE = pathToFileURL(
+  resolvePath(import.meta.dirname, "release-candidate-pack-publication-lock-recovery.mjs"),
+).href;
+const LOCK_CONTENDER_PROGRAM = `
+import { existsSync, writeFileSync } from "node:fs";
+import { acquireLock } from ${JSON.stringify(LOCK_RECOVERY_MODULE)};
+
+const [lockPath, output, readyPath, goPath, resultPath] = process.argv.slice(1);
+const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+writeFileSync(readyPath, String(process.pid) + "\\n", { mode: 0o600 });
+for (let attempt = 0; attempt < 500 && !existsSync(goPath); attempt += 1) await sleep(2);
+if (!existsSync(goPath)) throw new Error("lock contender barrier timed out");
+let outcome = "rejected";
+let detail = "";
+try {
+  const release = acquireLock(lockPath, output);
+  release();
+  outcome = "entered";
+} catch (error) {
+  detail = error instanceof Error ? error.message : "unknown lock rejection";
+}
+writeFileSync(resultPath, JSON.stringify({ detail, outcome }));
+`;
 
 function candidate() {
   const metadata = { ...PACKAGE_MANIFEST };
@@ -103,6 +128,49 @@ function publicationFixture(root) {
     receipt: { receiptHash: "r".repeat(64), status: "passed" },
     tarballs: new Map([[PACKAGE_NAME, tarball]]),
   };
+}
+
+function startLockContender(lockFile, output, readyPath, goPath, resultPath) {
+  const environment = { ...process.env };
+  delete environment.OPENROUTER_API_KEY;
+  const child = spawn(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      LOCK_CONTENDER_PROGRAM,
+      lockFile,
+      output,
+      readyPath,
+      goPath,
+      resultPath,
+    ],
+    { env: environment, stdio: ["ignore", "ignore", "pipe"] },
+  );
+  let stderr = "";
+  child.stderr?.setEncoding("utf8");
+  child.stderr?.on("data", (chunk) => {
+    stderr += chunk;
+  });
+  const completion = new Promise((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", (code, signal) => {
+      if (code === 0) {
+        resolve();
+        return;
+      }
+      reject(new Error(`lock contender exited with ${String(code ?? signal)}: ${stderr}`));
+    });
+  });
+  return Object.freeze({ child, completion });
+}
+
+async function waitForFiles(paths) {
+  for (let attempt = 0; attempt < 500; attempt += 1) {
+    if (paths.every((path) => existsSync(path))) return;
+    await new Promise((resolve) => setTimeout(resolve, 2));
+  }
+  throw new Error("lock contender barrier timed out");
 }
 
 test("validates a lockstep private package set and exact spec identity", () => {
@@ -165,7 +233,7 @@ test("resolves an accepted tarball filename beneath the tarballs directory", () 
   try {
     assert.equal(
       resolveTarballDestination(tarballs, "sytui-0.0.0.tgz"),
-      join(resolve(tarballs), "sytui-0.0.0.tgz"),
+      join(resolvePath(tarballs), "sytui-0.0.0.tgz"),
     );
     for (const filename of ["../outside.tgz", "nested/outside.tgz", "/tmp/outside.tgz"]) {
       assert.throws(
@@ -314,17 +382,6 @@ test("keeps a replaced lock owner intact when the original owner releases", () =
   const output = join(root, "candidate");
   const path = lockPath(root, "candidate");
   try {
-    writeFileSync(
-      path,
-      `${JSON.stringify({
-        kind: "sytui-release-candidate-lock",
-        output,
-        ownerToken: "a".repeat(64),
-        pid: 2_147_483_647,
-        schemaVersion: 1,
-      })}\n`,
-      { mode: 0o600 },
-    );
     const release = acquireLock(path, output);
     const replacementToken = "b".repeat(64);
     rmSync(path, { force: true });
@@ -346,18 +403,80 @@ test("keeps a replaced lock owner intact when the original owner releases", () =
   }
 });
 
-test("atomically rejects a concurrent takeover of an active stale-lock replacement", () => {
+test("rejects a stale lock without taking it over", () => {
+  const root = mkdtempSync(join(tmpdir(), "sytui-release-lock-stale-"));
+  const output = join(root, "candidate");
+  const path = lockPath(root, "candidate");
+  const staleToken = "a".repeat(64);
+  try {
+    writeFileSync(
+      path,
+      `${JSON.stringify({
+        kind: "sytui-release-candidate-lock",
+        output,
+        ownerToken: staleToken,
+        pid: 2_147_483_647,
+        schemaVersion: 1,
+      })}\n`,
+      { mode: 0o600 },
+    );
+    assert.throws(
+      () => acquireLock(path, output),
+      /existing publication lock; remove it only after verifying no publisher is active/u,
+    );
+    assert.equal(JSON.parse(readFileSync(path, "utf8")).ownerToken, staleToken);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("synchronizes three stale-lock contenders and admits none", async () => {
   const root = mkdtempSync(join(tmpdir(), "sytui-release-lock-concurrent-"));
   const output = join(root, "candidate");
   const path = lockPath(root, "candidate");
+  const goPath = join(root, "go");
+  const staleToken = "c".repeat(64);
+  const contenders = [0, 1, 2].map((index) => ({
+    readyPath: join(root, `ready-${String(index)}`),
+    resultPath: join(root, `result-${String(index)}.json`),
+  }));
+  const started = [];
   try {
-    const release = acquireLock(path, output);
-    assert.throws(() => acquireLock(path, output), /already being published/u);
-    release();
-    const takeover = acquireLock(path, output);
-    assert.doesNotThrow(() => takeover());
-    assert.equal(existsSync(path), false);
+    writeFileSync(
+      path,
+      `${JSON.stringify({
+        kind: "sytui-release-candidate-lock",
+        output,
+        ownerToken: staleToken,
+        pid: 2_147_483_647,
+        schemaVersion: 1,
+      })}\n`,
+      { mode: 0o600 },
+    );
+    for (const contender of contenders) {
+      started.push(
+        startLockContender(path, output, contender.readyPath, goPath, contender.resultPath),
+      );
+    }
+    await waitForFiles(contenders.map((contender) => contender.readyPath));
+    writeFileSync(goPath, "go\n", { mode: 0o600 });
+    await Promise.all(started.map(({ completion }) => completion));
+    const results = contenders.map((contender) =>
+      JSON.parse(readFileSync(contender.resultPath, "utf8")),
+    );
+    assert.equal(results.filter((result) => result.outcome === "entered").length, 0);
+    assert.ok(
+      results.every(
+        (result) =>
+          result.outcome === "rejected" &&
+          /existing publication lock; remove it only after verifying no publisher is active/u.test(
+            result.detail,
+          ),
+      ),
+    );
+    assert.equal(JSON.parse(readFileSync(path, "utf8")).ownerToken, staleToken);
   } finally {
+    for (const { child } of started) child.kill();
     rmSync(root, { force: true, recursive: true });
   }
 });
