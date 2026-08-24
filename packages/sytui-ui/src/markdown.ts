@@ -1,4 +1,5 @@
 import type { CatalogueComponent } from "./component-types.ts";
+import { isSafeHyperlinkUri } from "@sytui/core";
 import {
   jsx,
   Text as NativeText,
@@ -7,8 +8,8 @@ import {
   type UIElement,
   type UIStyle,
 } from "@sytui/jsx";
-import { fraction, mergeLayout } from "./component-helpers.ts";
-import { cleanProps } from "./component-utils.ts";
+import { fraction, mergeInteraction, mergeLayout } from "./component-helpers.ts";
+import { actionBindings, cleanProps } from "./component-utils.ts";
 import { CodeBlock as CanonicalCodeBlock, type CodeHighlighter } from "./code-block.ts";
 import { Text } from "./controls.ts";
 import {
@@ -294,12 +295,13 @@ function renderInline(tokens: readonly InlineToken[]): readonly UIElement[] {
     if (token.kind === "link") {
       return NativeText({
         text: token.text,
-        style: linkStyle(),
+        style: mergeInteraction(linkStyle(), { disabled: false, focusable: true }),
         semantics: {
           role: "link",
           name: token.text,
           value: token.href,
         },
+        bindings: actionBindings("markdown.open-link", `open ${token.text}`, false, ["Enter", " "]),
       });
     }
     if (token.kind === "emphasis") {
@@ -350,20 +352,30 @@ function linkAt(
   source: string,
   from: number,
 ): { readonly end: number; readonly start: number; readonly token: InlineToken } | null {
-  const start = source.indexOf("[", from);
-  if (start < 0) return null;
-  const labelEnd = source.indexOf("](", start + 1);
-  if (labelEnd <= start + 1) return null;
-  const end = source.indexOf(")", labelEnd + 2);
-  if (end <= labelEnd + 2) return null;
-  const text = source.slice(start + 1, labelEnd);
-  const href = source.slice(labelEnd + 2, end).trim();
-  if (!safeHref(href)) return null;
-  return {
-    end: end + 1,
-    start,
-    token: { kind: "link", href, text },
-  };
+  let start = source.indexOf("[", from);
+  while (start >= 0) {
+    const labelEnd = source.indexOf("](", start + 1);
+    if (labelEnd <= start + 1) {
+      start = source.indexOf("[", start + 1);
+      continue;
+    }
+    const end = source.indexOf(")", labelEnd + 2);
+    if (end <= labelEnd + 2) {
+      start = source.indexOf("[", start + 1);
+      continue;
+    }
+    const text = boundedText(source.slice(start + 1, labelEnd), MAX_MARKDOWN_LABEL_LENGTH);
+    const href = source.slice(labelEnd + 2, end).trim();
+    if (safeHref(href)) {
+      return {
+        end: end + 1,
+        start,
+        token: { kind: "link", href, text },
+      };
+    }
+    start = source.indexOf("[", start + 1);
+  }
+  return null;
 }
 
 function emphasisAt(
@@ -558,12 +570,7 @@ function plainInlineText(tokens: readonly InlineToken[]): string {
 }
 
 function safeHref(value: string): boolean {
-  if (value.length === 0 || value.length > 4_096) return false;
-  for (const character of value) {
-    const codePoint = character.codePointAt(0) ?? 0;
-    if (codePoint <= 0x1f || codePoint === 0x7f) return false;
-  }
-  return /^(?:https?:|mailto:)/iu.test(value);
+  return isSafeHyperlinkUri(value);
 }
 
 function emphasisStyle(strong: boolean): UIStyle {

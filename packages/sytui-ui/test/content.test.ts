@@ -17,7 +17,11 @@ import {
   TRANSCRIPT_TRUNCATION_MARKER,
   type UIElement,
 } from "../src/index.ts";
-import { MAX_MARKDOWN_SOURCE_LENGTH, MarkdownController } from "../src/markdown.ts";
+import {
+  MAX_MARKDOWN_LABEL_LENGTH,
+  MAX_MARKDOWN_SOURCE_LENGTH,
+  MarkdownController,
+} from "../src/markdown.ts";
 import { MAX_TRANSCRIPT_SEMANTIC_PREVIEW_LENGTH } from "../src/transcript.ts";
 import { childAt, semanticRole, semanticValue } from "./helpers.ts";
 
@@ -75,6 +79,75 @@ function renderAt(element: UIElement, columns: number) {
 }
 
 describe("SyTUI content surfaces", () => {
+  it("exposes safe Markdown links as bounded, focusable keyboard and pointer actions", () => {
+    const label = "read the docs";
+    const surface = Markdown({ source: `[${label}](https://example.com/docs)` });
+    const link = surface.children
+      .flatMap((block) => block.children)
+      .find((child) => semanticRole(child) === "link");
+
+    expect(link?.props).toMatchObject({
+      semantics: { name: label, role: "link", value: "https://example.com/docs" },
+      style: { interaction: { disabled: false, focusable: true } },
+      bindings: [
+        {
+          commandId: "markdown.open-link",
+          keyboardRoutes: [{ keys: ["Enter"] }, { keys: [" "] }],
+          pointerRoutes: [{ button: "primary", gesture: "activate" }],
+        },
+      ],
+    });
+
+    const rendered = renderAt(surface, 80);
+    const renderedLink = rendered.scene.nodes.find((node) => node.semantics?.role === "link");
+    expect(renderedLink).toMatchObject({
+      bindings: [
+        {
+          commandId: "markdown.open-link",
+          keyboardRoutes: [{ keys: ["Enter"] }, { keys: [" "] }],
+          pointerRoutes: [{ button: "primary", gesture: "activate" }],
+        },
+      ],
+      semantics: { role: "link", value: "https://example.com/docs" },
+      style: { interaction: { focusable: true } },
+    });
+  });
+
+  it("keeps unsafe Markdown schemes inert instead of creating link actions", () => {
+    const surface = Markdown({
+      source:
+        "[script](javascript:alert(1)) [file](file:///tmp/readme) [space](https://example.test/a b) [mail](mailto:docs@example.test)",
+    });
+    const inlineChildren = surface.children.flatMap((block) => block.children);
+    const links = inlineChildren.filter((child) => semanticRole(child) === "link");
+
+    expect(links).toHaveLength(1);
+    expect(links[0]?.props).toMatchObject({
+      semantics: { role: "link", value: "mailto:docs@example.test" },
+    });
+    expect(textOf(surface)).toContain("[script](javascript:alert(1))");
+    expect(textOf(surface)).toContain("[file](file:///tmp/readme)");
+    expect(textOf(surface)).toContain("[space](https://example.test/a b)");
+  });
+
+  it("bounds link labels and rejects oversized link URLs", () => {
+    const label = "x".repeat(MAX_MARKDOWN_LABEL_LENGTH + 32);
+    const bounded = Markdown({ source: `[${label}](https://example.test/docs)` });
+    const boundedLink = bounded.children
+      .flatMap((block) => block.children)
+      .find((child) => semanticRole(child) === "link");
+    expect(boundedLink?.props.text).toHaveLength(MAX_MARKDOWN_LABEL_LENGTH);
+
+    const oversized = Markdown({
+      source: `[docs](https://example.test/${"x".repeat(20_000)})`,
+    });
+    expect(
+      oversized.children
+        .flatMap((block) => block.children)
+        .some((child) => semanticRole(child) === "link"),
+    ).toBe(false);
+  });
+
   it("renders one-byte and burst Markdown chunks without duplicating content", () => {
     const source = "# title\n\nA **bold** and *soft* [link](https://example.com).";
     const oneByte = Markdown({ chunks: source.split("") });
