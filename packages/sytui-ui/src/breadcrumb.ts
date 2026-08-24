@@ -7,7 +7,7 @@ import {
 } from "@sytui/jsx";
 import { Button, Text } from "./controls.ts";
 import { mergeLayout, withRole } from "./component-helpers.ts";
-import { boundedComponentId, cleanProps } from "./component-utils.ts";
+import { cleanProps, scopedElement } from "./component-utils.ts";
 import type { CatalogueComponent } from "./component-types.ts";
 
 export const MAX_BREADCRUMB_ITEMS = 64;
@@ -54,32 +54,42 @@ export const Breadcrumb: CatalogueComponent<BreadcrumbProps> = (
     const current = item.current === true || sameKey(item.id, currentId);
     if (current) {
       childrenForPath.push(
-        Text({
-          id: suffixedId(id, item.id, index),
-          text: safeLabel,
-          label: safeLabel,
-          semantics: withRole(
-            {
-              state: { selected: true },
-              value: "current",
-            },
-            "link",
-            safeLabel,
-          ),
-          style: { paint: { foreground: "accent", emphasis: ["bold"] } },
-        }),
+        scopedElement(
+          Text({
+            text: safeLabel,
+            label: safeLabel,
+            semantics: withRole(
+              {
+                state: { selected: true },
+                value: "current",
+              },
+              "link",
+              safeLabel,
+            ),
+            style: { paint: { foreground: "accent", emphasis: ["bold"] } },
+          }),
+          id,
+          "breadcrumb-item",
+          item.id,
+          index,
+        ),
       );
       continue;
     }
     childrenForPath.push(
-      Button({
-        id: suffixedId(id, item.id, index),
-        label: safeLabel,
-        children: Text({ text: safeLabel }),
-        commandId: item.commandId ?? "breadcrumb.navigate",
-        disabled: item.disabled,
-        style: { layout: { padding: 0 } },
-      }),
+      scopedElement(
+        Button({
+          label: safeLabel,
+          children: Text({ text: safeLabel }),
+          commandId: item.commandId ?? "breadcrumb.navigate",
+          disabled: item.disabled,
+          style: { layout: { padding: 0 } },
+        }),
+        id,
+        "breadcrumb-item",
+        item.id,
+        index,
+      ),
     );
   }
   if (children !== undefined) childrenForPath.push(children);
@@ -108,12 +118,6 @@ export const Breadcrumb: CatalogueComponent<BreadcrumbProps> = (
 
 function sameKey(left: UIKey, right: UIKey | undefined): boolean {
   return right !== undefined && String(left) === String(right);
-}
-
-function suffixedId(parent: UIKey | undefined, item: UIKey, index: number): UIKey | undefined {
-  return parent === undefined
-    ? undefined
-    : boundedComponentId(`${String(parent)}:item:${String(item)}:${String(index)}`);
 }
 
 function boundedText(value: string, maximum: number, fallback: string): string {

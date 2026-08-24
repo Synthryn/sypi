@@ -97,7 +97,25 @@ export function scopedNodeKey(
   itemId: UIKey | undefined,
   index: number,
 ): string {
-  return `sytui:${collection}:${String(index)}:${stableIdentity(String(itemId))}`;
+  const identity = itemId === undefined ? String(index) : canonicalItemKey(itemId);
+  return boundedComponentId(`sytui:${collection}:${identity}:${stableIdentity(identity)}`);
+}
+
+/** Apply the same collection identity policy to an already-built primitive. */
+export function scopedElement(
+  element: UIElement,
+  ownerId: UIKey | undefined,
+  collection: string,
+  itemId: UIKey | undefined,
+  index: number,
+): UIElement {
+  const id = scopedNodeId(ownerId, collection, itemId, index);
+  return createElement(
+    element.kind,
+    id === undefined ? element.props : { ...element.props, id },
+    element.children,
+    id === undefined ? scopedNodeKey(collection, itemId, index) : null,
+  );
 }
 
 /** Create a collection child with an owner-scoped ID or a path-scoped key. */
@@ -108,13 +126,7 @@ export function scopedView(
   itemId: UIKey | undefined,
   index: number,
 ): UIElement {
-  const id = scopedNodeId(ownerId, collection, itemId, index);
-  return createElement(
-    "view",
-    id === undefined ? props : { ...props, id },
-    undefined,
-    id === undefined ? scopedNodeKey(collection, itemId, index) : null,
-  );
+  return scopedElement(createElement("view", props), ownerId, collection, itemId, index);
 }
 
 function canonicalItemKey(itemId: UIKey): string {

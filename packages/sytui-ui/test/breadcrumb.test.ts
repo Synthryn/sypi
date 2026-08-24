@@ -49,4 +49,24 @@ describe("@sytui/ui Breadcrumb", () => {
     expect(rendered.cellFrame.columns).toBeGreaterThan(0);
     expect(rendered.cellFrame.columns).toBeLessThanOrEqual(20);
   });
+
+  it("keeps item identity when the path is reordered", () => {
+    const first = Breadcrumb({
+      id: "path",
+      items: [
+        { id: "workspace", label: "workspace" },
+        { id: "src", label: "src" },
+      ],
+    });
+    const reordered = Breadcrumb({
+      id: "path",
+      items: [
+        { id: "src", label: "src" },
+        { id: "workspace", label: "workspace" },
+      ],
+    });
+
+    expect(first.children[0]?.props.id).toBe("path:breadcrumb-item:key-workspace");
+    expect(reordered.children[2]?.props.id).toBe("path:breadcrumb-item:key-workspace");
+  });
 });

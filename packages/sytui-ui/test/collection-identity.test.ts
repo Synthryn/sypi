@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { DataGrid, List, Table, Tree } from "../src/index.ts";
-import type { UIElement } from "@sytui/jsx";
+import { Breadcrumb, DataGrid, List, Stack, Table, Tree } from "../src/index.ts";
+import { renderElement, type RenderedElement, type UIElement } from "@sytui/jsx";
 
 function childIds(element: UIElement, offset: number): readonly string[] {
   return element.children.slice(offset).map((child) => {
@@ -15,6 +15,36 @@ function childAt(element: UIElement, index: number): UIElement {
   const child = element.children[index];
   if (child === undefined) throw new Error(`missing child ${String(index)}`);
   return child;
+}
+
+function render(element: UIElement): RenderedElement {
+  const result = renderElement(element, {
+    sessionGeneration: 1n,
+    revision: 1n,
+    baseRevision: null,
+    viewport: { columns: 80, rows: 24 },
+  });
+  if (!result.ok) throw new Error(result.error.code);
+  return result.value;
+}
+
+function descendantIds(element: UIElement): readonly string[] {
+  const ids: string[] = [];
+  const visit = (current: UIElement): void => {
+    const id = current.props.id;
+    if (typeof id === "string") ids.push(id);
+    for (const child of current.children) visit(child);
+  };
+  visit(element);
+  return ids;
+}
+
+function isBreadcrumbItem(node: RenderedElement["scene"]["nodes"][number]): boolean {
+  return node.semantics?.role === "button" || node.semantics?.role === "link";
+}
+
+function isAlphaListItem(node: RenderedElement["scene"]["nodes"][number]): boolean {
+  return node.semantics?.role === "listitem" && node.semantics.name === "alpha";
 }
 
 function table(
@@ -40,6 +70,34 @@ function grid(
 }
 
 describe("@sytui/ui collection identity", () => {
+  it("admits separate breadcrumb instances that reuse item IDs", () => {
+    const items = [
+      { id: "shared", label: "shared" },
+      { id: "other", label: "other" },
+    ];
+    const rendered = render(
+      Stack({
+        children: [
+          Breadcrumb({ id: "left-breadcrumb", items }),
+          Breadcrumb({ id: "right-breadcrumb", items }),
+        ],
+      }),
+    );
+    const rows = rendered.scene.nodes.filter(isBreadcrumbItem);
+
+    expect(rows).toHaveLength(4);
+    expect(new Set(rows.map((row) => row.id)).size).toBe(rows.length);
+  });
+
+  it("bounds long collection owner and item IDs before scene admission", () => {
+    const ownerId = "o".repeat(128);
+    const itemId = "i".repeat(128);
+    const element = List({ id: ownerId, items: [{ id: itemId, label: "bounded" }] });
+
+    expect(descendantIds(element).every((id) => id.length <= 128)).toBe(true);
+    expect(() => render(element)).not.toThrow();
+  });
+
   it("keeps list descendants keyed when filtering or reordering", () => {
     const first = List({
       id: "stable-list",
@@ -66,6 +124,26 @@ describe("@sytui/ui collection identity", () => {
       "stable-list:list-item:key-gamma",
       "stable-list:list-item:key-alpha",
     ]);
+  });
+
+  it("keeps unlabelled keyed list descendants stable when rows reorder", () => {
+    const first = List({
+      items: [
+        { id: "alpha", label: "alpha" },
+        { id: "beta", label: "beta" },
+      ],
+    });
+    const reordered = List({
+      items: [
+        { id: "beta", label: "beta" },
+        { id: "alpha", label: "alpha" },
+      ],
+    });
+
+    expect(first.children[0]?.key).toBe(reordered.children[1]?.key);
+    const firstAlpha = render(first).scene.nodes.find(isAlphaListItem);
+    const reorderedAlpha = render(reordered).scene.nodes.find(isAlphaListItem);
+    expect(firstAlpha?.id).toBe(reorderedAlpha?.id);
   });
 
   it("keeps table descendants keyed when rows reorder", () => {
