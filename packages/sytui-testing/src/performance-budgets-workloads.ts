@@ -5,9 +5,27 @@ import {
   type WriterSink,
 } from "@sytui/host-node";
 import { createRetainedHost } from "@sytui/core";
-import { SYTUI_CORE_REVISION, type SceneSnapshot } from "@sytui/spec";
+import { TextInputController } from "@sytui/controllers";
+import { renderElement } from "@sytui/jsx";
+import {
+  SYTUI_CORE_REVISION,
+  serializeCanonicalJson,
+  sha256Text,
+  type JsonValue,
+  type SceneSnapshot,
+} from "@sytui/spec";
+import { Markdown, MarkdownController } from "@sytui/ui";
+import { runPublicContentBenchmark } from "./content-benchmark.ts";
+import { runRenderBudgetDiagnostics } from "./render-budgets.ts";
 
-import { type NamedPerformanceExecution, type PerformanceClock } from "./performance-budgets.ts";
+import {
+  NamedPerformanceFailure,
+  type NamedPerformanceExecution,
+  type NamedPerformanceSchedulerSnapshot,
+  type NamedPerformanceWriterSnapshot,
+  type NamedPerformanceWorkload,
+  type PerformanceClock,
+} from "./performance-budgets.ts";
 
 const PARSER_FLOOD_BYTES = 16_384;
 const PARSER_FEED_BYTES = 1_024;
@@ -15,6 +33,170 @@ const WRITER_BYTES = 1_024;
 const IDLE_TICKS_PER_INTERVAL = 8;
 const PARTIAL_WRITE_BYTES = 17;
 const SECOND_WRITER_TRANSACTION_BYTES = 128;
+
+const STREAM_CHUNKS = Object.freeze([
+  "# answer\n\n",
+  "A **bounded** ",
+  "stream with Unicode: cafe\u0301, 界, and 👨‍👩‍👧‍👦.\n",
+  "\nThe final line arrives in a later revision.",
+]);
+
+export async function runNamedWorkload(
+  workloadId: NamedPerformanceWorkload,
+  nowMicros: PerformanceClock,
+): Promise<NamedPerformanceExecution> {
+  switch (workloadId) {
+    case "no-op":
+      return runRenderWorkload("no-op", nowMicros, "no-op-public-renderer");
+    case "rows-1k":
+      return runRenderWorkload("rows-1k", nowMicros, "1k-rows-public-renderer");
+    case "rows-10k":
+    case "virtualized-10k":
+      return runRenderWorkload("rows-10k", nowMicros, "10k-rows-public-virtual-list");
+    case "long-editor":
+      return runRenderWorkload("long-editor", nowMicros, "long-editor-public-renderer");
+    case "stream-append":
+      return runPublicContentStream(nowMicros);
+    case "markdown-stream":
+    case "stream":
+      return runStream();
+    case "idle":
+      return runIdle(nowMicros);
+    case "one-cell":
+      return runRenderWorkload("one-cell", nowMicros, "one-cell-public-renderer");
+    case "editor":
+      return runEditor();
+    case "parser-flood":
+      return runParserFlood();
+    case "partial-writer":
+      return runPartialWriter();
+  }
+}
+
+function runRenderWorkload(
+  workloadId: "no-op" | "one-cell" | "rows-1k" | "rows-10k" | "long-editor",
+  nowMicros: PerformanceClock,
+  variant: string,
+): NamedPerformanceExecution {
+  const report = runRenderBudgetDiagnostics({
+    nowMicros,
+    samples: 1,
+    warmup: 0,
+    workloads: [workloadId],
+  });
+  const measurement = report.measurements[0];
+  if (measurement === undefined) {
+    throw new NamedPerformanceFailure(`${workloadId} had no render result`);
+  }
+  return {
+    correctness: {
+      coverage: measurement.coverage,
+      renderHash: measurement.correctnessHash,
+    },
+    metrics: {
+      bytes: 0,
+      frameCells: measurement.metrics?.frameCells ?? 0,
+      operations: measurement.metrics?.renderPasses ?? 1,
+      renderPasses: measurement.metrics?.renderPasses ?? 1,
+      queuePeak: measurement.metrics?.queuePeak,
+    },
+    variant,
+  };
+}
+
+function runEditor(): NamedPerformanceExecution {
+  const controller = new TextInputController({
+    value: "line with cafe\u0301, 界, and 👨‍👩‍👧‍👦\nnext line",
+  });
+  const commands = [
+    { kind: "command" as const, commandId: "input.focus" },
+    { kind: "keyboard" as const, key: "Home" },
+    { kind: "keyboard" as const, key: "ArrowRight" },
+    { kind: "command" as const, commandId: "input.insert", text: "x" },
+    { kind: "keyboard" as const, key: "End" },
+    { kind: "command" as const, commandId: "input.undo" },
+    { kind: "command" as const, commandId: "input.redo" },
+  ];
+  for (const command of commands) {
+    const result = controller.dispatch(command);
+    if (!result.ok) throw new NamedPerformanceFailure(`editor returned ${result.error.code}`);
+  }
+  const snapshot = controller.snapshot;
+  const disposed = controller.dispose();
+  if (!disposed.ok)
+    throw new NamedPerformanceFailure(`editor dispose returned ${disposed.error.code}`);
+  return {
+    correctness: {
+      cursor: snapshot.cursor,
+      revision: snapshot.revision.toString(),
+      selection: [snapshot.selectionStart, snapshot.selectionEnd],
+      valueHash: hashJson(snapshot.value),
+    },
+    metrics: {
+      bytes: snapshot.value.length,
+      editorCommands: commands.length,
+      operations: commands.length + 1,
+    },
+    variant: "text-input-grapheme-history",
+  };
+}
+
+function runPublicContentStream(nowMicros: PerformanceClock): NamedPerformanceExecution {
+  const execution = runPublicContentBenchmark(nowMicros);
+  return {
+    correctness: execution.correctness,
+    metrics: {
+      acceptedBytes: execution.metrics.acceptedInputBytes,
+      bytes: execution.metrics.inputBytes,
+      frameCells: execution.metrics.frameCells,
+      operations: execution.metrics.renderPasses,
+      renderPasses: execution.metrics.renderPasses,
+    },
+    variant: execution.variant,
+  };
+}
+
+function runStream(): NamedPerformanceExecution {
+  const controller = new MarkdownController();
+  let frameHash = "";
+  let frameCells = 0;
+  let bytes = 0;
+  for (const chunk of STREAM_CHUNKS) {
+    bytes += chunk.length;
+    controller.append(chunk);
+    const rendered = renderElement(
+      Markdown({ controller, label: "named stream", streaming: true }),
+      {
+        baseRevision: null,
+        revision: BigInt(controller.snapshot.revision),
+        sessionGeneration: 1n,
+        viewport: { columns: 80, rows: 24 },
+      },
+    );
+    if (!rendered.ok) throw new NamedPerformanceFailure(`stream returned ${rendered.error.code}`);
+    frameHash = rendered.value.cellFrame.frameHash;
+    frameCells += rendered.value.cellFrame.cells.length;
+  }
+  return {
+    correctness: {
+      frameHash,
+      parsedChunks: controller.snapshot.metrics.parsedChunks,
+      revisions: controller.snapshot.revision,
+      sourceHash: hashJson(controller.snapshot.source),
+    },
+    metrics: {
+      bytes,
+      frameCells,
+      operations: STREAM_CHUNKS.length,
+      renderPasses: STREAM_CHUNKS.length,
+    },
+    variant: "markdown-controller-stream-revisions",
+  };
+}
+
+function hashJson(value: JsonValue): string {
+  return sha256Text(serializeCanonicalJson(value));
+}
 
 const IDLE_SCENE: SceneSnapshot = Object.freeze({
   baseRevision: null,
@@ -77,6 +259,9 @@ export function runIdle(nowMicros: PerformanceClock): NamedPerformanceExecution 
   }
   const idleEpoch = scheduler.state.invalidationEpoch;
   const idleBuildId = scheduler.state.scheduler.lastCompletedBuildId;
+  const idleSchedulerSnapshots: NamedPerformanceSchedulerSnapshot[] = [
+    { lastCompletedBuildId: idleBuildId },
+  ];
   const started = nowMicros();
   let idleTicks = 0;
   let idleFrames = 0;
@@ -91,6 +276,7 @@ export function runIdle(nowMicros: PerformanceClock): NamedPerformanceExecution 
     ) {
       idleFrames += 1;
     }
+    idleSchedulerSnapshots.push({ lastCompletedBuildId: after.lastCompletedBuildId });
     idleTicks += 1;
   }
   const disposed = scheduler.dispose();
@@ -112,6 +298,7 @@ export function runIdle(nowMicros: PerformanceClock): NamedPerformanceExecution 
       finalBuildId,
     },
     metrics: { bytes: sceneBytes, idleFrames, operations: idleTicks },
+    metricEvidence: { idleSchedulerSnapshots },
     variant: "retained-scheduler-idle-window",
   };
 }
@@ -134,6 +321,7 @@ export function runParserFlood(): NamedPerformanceExecution {
   let errorCount = 0;
   let parserChunks = 0;
   let queuePeak = pending.length;
+  const parserQueueSamples: number[] = [pending.length];
   let timestamp = 0;
   while (pending.length > 0) {
     const pendingChunk = pending.shift();
@@ -162,6 +350,7 @@ export function runParserFlood(): NamedPerformanceExecution {
       });
     }
     queuePeak = Math.max(queuePeak, pending.length);
+    parserQueueSamples.push(pending.length);
     if (parserChunks > PARSER_FLOOD_BYTES) {
       throw new Error("parser flood did not drain its bounded remainder");
     }
@@ -185,6 +374,7 @@ export function runParserFlood(): NamedPerformanceExecution {
       queuePeak,
       remainderBytes: 0,
     },
+    metricEvidence: { parserQueueSamples },
     variant: "bounded-input-parser-flood-replay",
   };
 }
@@ -278,6 +468,11 @@ export async function runPartialWriter(): Promise<NamedPerformanceExecution> {
       operations: transactions.length,
       queuePeak,
       writerCalls: writes,
+    },
+    metricEvidence: {
+      writerSnapshots: queueSnapshots.map(
+        (queuedTransactions): NamedPerformanceWriterSnapshot => ({ queuedTransactions }),
+      ),
     },
     variant: "serialized-writer-short-write-queue",
   };

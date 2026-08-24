@@ -1,9 +1,6 @@
-import { TextInputController } from "@sytui/controllers";
-import { renderElement } from "@sytui/jsx";
 import { performance } from "node:perf_hooks";
 
 import { sha256Text, serializeCanonicalJson, type JsonValue } from "@sytui/spec";
-import { Markdown, MarkdownController } from "@sytui/ui";
 
 import {
   NamedPerformanceFailure,
@@ -28,9 +25,7 @@ import {
   MIN_TIMING_SAMPLES,
   type DedicatedEnvironmentManifest,
 } from "./dedicated-benchmarks-types.ts";
-import { runIdle, runParserFlood, runPartialWriter } from "./performance-budgets-workloads.ts";
-import { runPublicContentBenchmark } from "./content-benchmark.ts";
-import { runRenderBudgetDiagnostics } from "./render-budgets.ts";
+import { runNamedWorkload } from "./performance-budgets-workloads.ts";
 
 export { NamedPerformanceFailure } from "./performance-budgets-gate.ts";
 
@@ -52,18 +47,9 @@ export const NAMED_PERFORMANCE_WORKLOADS = Object.freeze([
 
 export type NamedPerformanceWorkload = (typeof NAMED_PERFORMANCE_WORKLOADS)[number];
 
-/**
- * The smallest release matrix that exercises each measurement path. The
- * diagnostic matrix remains broader, but a timing gate cannot silently omit
- * editor, parser, writer, idle, or both virtualized row scales.
- */
+/** Every named path is release-required; dedicated runs cannot omit a surface. */
 export const NAMED_PERFORMANCE_REQUIRED_WORKLOADS = Object.freeze([
-  "editor",
-  "parser-flood",
-  "partial-writer",
-  "idle",
-  "rows-1k",
-  "rows-10k",
+  ...NAMED_PERFORMANCE_WORKLOADS,
 ] as const);
 
 export type NamedPerformanceRequiredWorkload =
@@ -151,6 +137,17 @@ export interface NamedPerformanceMetrics {
   readonly writerCalls?: number;
 }
 
+/**
+ * Raw observations emitted by a real workload. Required release counters are
+ * derived from these observations instead of trusting a summary field from a
+ * runner. Injected diagnostic runners may continue to provide summaries only.
+ */
+export interface NamedPerformanceMetricEvidence {
+  readonly idleSchedulerSnapshots?: readonly NamedPerformanceSchedulerSnapshot[];
+  readonly parserQueueSamples?: readonly number[];
+  readonly writerSnapshots?: readonly NamedPerformanceWriterSnapshot[];
+}
+
 /** The scheduler state needed to count completed frames during an idle window. */
 export interface NamedPerformanceSchedulerSnapshot {
   readonly lastCompletedBuildId: string | null;
@@ -188,9 +185,11 @@ export function countIdleFramesFromSchedulerSnapshots(
         "named performance scheduler snapshot has an invalid build id",
       );
     }
-    if (index === 0 && buildId === null) {
+    if (buildId === null && (index === 0 || previous !== undefined)) {
       throw new NamedPerformanceFailure(
-        "named performance scheduler snapshot must include a completed baseline",
+        index === 0
+          ? "named performance scheduler snapshot must include a completed baseline"
+          : "named performance scheduler snapshot lost its completed baseline",
       );
     }
     if (previous !== undefined && buildId !== null && buildId !== previous) {
@@ -228,7 +227,7 @@ export function peakQueueFromWriterSnapshots(
 
 function validateSnapshotCollection(
   snapshots: readonly unknown[],
-  source: "scheduler" | "writer",
+  source: "parser" | "scheduler" | "writer",
   minimum: number,
 ): void {
   if (
@@ -246,6 +245,7 @@ export interface NamedPerformanceExecution {
   readonly variant: string;
   readonly correctness: JsonValue;
   readonly metrics: NamedPerformanceMetrics;
+  readonly metricEvidence?: NamedPerformanceMetricEvidence;
 }
 
 export interface NamedPerformanceOptions {
@@ -342,12 +342,6 @@ export function assertNamedPerformanceGate(report: NamedPerformanceReport): void
   );
 }
 
-const STREAM_CHUNKS = Object.freeze([
-  "# answer\n\n",
-  "A **bounded** ",
-  "stream with Unicode: cafe\u0301, 界, and 👨‍👩‍👧‍👦.\n",
-  "\nThe final line arrives in a later revision.",
-]);
 export type PerformanceClock = () => number;
 
 export async function runNamedPerformanceBenchmarks(
@@ -476,7 +470,7 @@ async function measureWorkload(
   threshold: NamedPerformanceThreshold,
 ): Promise<NamedPerformanceMeasurement> {
   for (let index = 0; index < warmup; index += 1) {
-    await runWorkload(workloadId, runner, nowMicros);
+    await runWorkload(workloadId, runner, nowMicros, requiredMetrics, runner === runNamedWorkload);
   }
   const samplesMicros: number[] = [];
   const cpuSamplesMicros: number[] = [];
@@ -498,7 +492,13 @@ async function measureWorkload(
       ? readNamedPerformanceResourceSample(workloadId, readResources)
       : null;
     const started = nowMicros();
-    const execution = await runWorkload(workloadId, runner, nowMicros);
+    const execution = await runWorkload(
+      workloadId,
+      runner,
+      nowMicros,
+      requiredMetrics,
+      runner === runNamedWorkload,
+    );
     const elapsed = nowMicros() - started;
     if (!Number.isFinite(elapsed) || elapsed < 0) {
       throw new NamedPerformanceFailure(`${workloadId} returned an invalid sample duration`);
@@ -582,9 +582,16 @@ async function runWorkload(
   workloadId: NamedPerformanceWorkload,
   runner: NamedPerformanceRunner,
   nowMicros: PerformanceClock,
+  requiredMetrics: readonly NamedPerformanceMetricName[],
+  requireMetricEvidence: boolean,
 ): Promise<NamedPerformanceExecution> {
   try {
-    const execution = await runner(workloadId, nowMicros);
+    const execution = normalizeExecutionMetricEvidence(
+      workloadId,
+      await runner(workloadId, nowMicros),
+      requiredMetrics,
+      requireMetricEvidence,
+    );
     if (execution.variant.length === 0) throw new Error("runner returned an empty variant");
     if (
       execution.metrics.queuePeak !== undefined &&
@@ -601,161 +608,70 @@ async function runWorkload(
   }
 }
 
-async function runNamedWorkload(
+function normalizeExecutionMetricEvidence(
   workloadId: NamedPerformanceWorkload,
-  nowMicros: PerformanceClock,
-): Promise<NamedPerformanceExecution> {
-  switch (workloadId) {
-    case "no-op":
-      return runRenderWorkload("no-op", nowMicros, "no-op-public-renderer");
-    case "rows-1k":
-      return runRenderWorkload("rows-1k", nowMicros, "1k-rows-public-renderer");
-    case "rows-10k":
-    case "virtualized-10k":
-      return runRenderWorkload("rows-10k", nowMicros, "10k-rows-public-virtual-list");
-    case "long-editor":
-      return runRenderWorkload("long-editor", nowMicros, "long-editor-public-renderer");
-    case "stream-append":
-      return runPublicContentStream(nowMicros);
-    case "markdown-stream":
-    case "stream":
-      return runStream();
-    case "idle":
-      return runIdle(nowMicros);
-    case "one-cell":
-      return runOneCell(nowMicros);
-    case "editor":
-      return runEditor();
-    case "parser-flood":
-      return runParserFlood();
-    case "partial-writer":
-      return runPartialWriter();
-  }
-}
-
-function runRenderWorkload(
-  workloadId: "no-op" | "one-cell" | "rows-1k" | "rows-10k" | "long-editor",
-  nowMicros: PerformanceClock,
-  variant: string,
+  execution: NamedPerformanceExecution,
+  requiredMetrics: readonly NamedPerformanceMetricName[],
+  requireMetricEvidence: boolean,
 ): NamedPerformanceExecution {
-  const report = runRenderBudgetDiagnostics({
-    nowMicros,
-    samples: 1,
-    warmup: 0,
-    workloads: [workloadId],
-  });
-  const measurement = report.measurements[0];
-  if (measurement === undefined) {
-    throw new NamedPerformanceFailure(`${workloadId} had no render result`);
+  const evidence = execution.metricEvidence;
+  const metrics = { ...execution.metrics };
+  if (evidence?.idleSchedulerSnapshots !== undefined) {
+    const idleFrames = countIdleFramesFromSchedulerSnapshots(evidence.idleSchedulerSnapshots);
+    if (metrics.idleFrames !== undefined && metrics.idleFrames !== idleFrames) {
+      throw new NamedPerformanceFailure(
+        `${workloadId} reported idleFrames that differ from snapshots`,
+      );
+    }
+    metrics.idleFrames = idleFrames;
   }
-  return {
-    correctness: {
-      coverage: measurement.coverage,
-      renderHash: measurement.correctnessHash,
-    },
-    metrics: {
-      bytes: 0,
-      frameCells: measurement.metrics?.frameCells ?? 0,
-      operations: measurement.metrics?.renderPasses ?? 1,
-      renderPasses: measurement.metrics?.renderPasses ?? 1,
-      queuePeak: measurement.metrics?.queuePeak,
-    },
-    variant,
-  };
-}
-
-function runOneCell(nowMicros: PerformanceClock): NamedPerformanceExecution {
-  return runRenderWorkload("one-cell", nowMicros, "one-cell-public-renderer");
-}
-
-function runEditor(): NamedPerformanceExecution {
-  const controller = new TextInputController({
-    value: "line with cafe\u0301, 界, and 👨‍👩‍👧‍👦\nnext line",
-  });
-  const commands = [
-    { kind: "command" as const, commandId: "input.focus" },
-    { kind: "keyboard" as const, key: "Home" },
-    { kind: "keyboard" as const, key: "ArrowRight" },
-    { kind: "command" as const, commandId: "input.insert", text: "x" },
-    { kind: "keyboard" as const, key: "End" },
-    { kind: "command" as const, commandId: "input.undo" },
-    { kind: "command" as const, commandId: "input.redo" },
-  ];
-  for (const command of commands) {
-    const result = controller.dispatch(command);
-    if (!result.ok) throw new NamedPerformanceFailure(`editor returned ${result.error.code}`);
-  }
-  const snapshot = controller.snapshot;
-  const disposed = controller.dispose();
-  if (!disposed.ok)
-    throw new NamedPerformanceFailure(`editor dispose returned ${disposed.error.code}`);
-  return {
-    correctness: {
-      cursor: snapshot.cursor,
-      revision: snapshot.revision.toString(),
-      selection: [snapshot.selectionStart, snapshot.selectionEnd],
-      valueHash: hashJson(snapshot.value),
-    },
-    metrics: {
-      bytes: snapshot.value.length,
-      editorCommands: commands.length,
-      operations: commands.length + 1,
-    },
-    variant: "text-input-grapheme-history",
-  };
-}
-
-function runPublicContentStream(nowMicros: PerformanceClock): NamedPerformanceExecution {
-  const execution = runPublicContentBenchmark(nowMicros);
-  return {
-    correctness: execution.correctness,
-    metrics: {
-      acceptedBytes: execution.metrics.acceptedInputBytes,
-      bytes: execution.metrics.inputBytes,
-      frameCells: execution.metrics.frameCells,
-      operations: execution.metrics.renderPasses,
-      renderPasses: execution.metrics.renderPasses,
-    },
-    variant: execution.variant,
-  };
-}
-
-function runStream(): NamedPerformanceExecution {
-  const controller = new MarkdownController();
-  let frameHash = "";
-  let frameCells = 0;
-  let bytes = 0;
-  for (const chunk of STREAM_CHUNKS) {
-    bytes += chunk.length;
-    controller.append(chunk);
-    const rendered = renderElement(
-      Markdown({ controller, label: "named stream", streaming: true }),
-      {
-        baseRevision: null,
-        revision: BigInt(controller.snapshot.revision),
-        sessionGeneration: 1n,
-        viewport: { columns: 80, rows: 24 },
-      },
+  if (evidence?.parserQueueSamples !== undefined) {
+    const queuePeak = peakQueueFromWriterSnapshots(
+      evidence.parserQueueSamples.map((queuedTransactions) => ({ queuedTransactions })),
     );
-    if (!rendered.ok) throw new NamedPerformanceFailure(`stream returned ${rendered.error.code}`);
-    frameHash = rendered.value.cellFrame.frameHash;
-    frameCells += rendered.value.cellFrame.cells.length;
+    if (metrics.queuePeak !== undefined && metrics.queuePeak !== queuePeak) {
+      throw new NamedPerformanceFailure(
+        `${workloadId} reported queuePeak that differs from samples`,
+      );
+    }
+    metrics.queuePeak = queuePeak;
   }
-  return {
-    correctness: {
-      frameHash,
-      parsedChunks: controller.snapshot.metrics.parsedChunks,
-      revisions: controller.snapshot.revision,
-      sourceHash: hashJson(controller.snapshot.source),
-    },
-    metrics: {
-      bytes,
-      frameCells,
-      operations: STREAM_CHUNKS.length,
-      renderPasses: STREAM_CHUNKS.length,
-    },
-    variant: "markdown-controller-stream-revisions",
-  };
+  if (evidence?.writerSnapshots !== undefined) {
+    const queuePeak = peakQueueFromWriterSnapshots(evidence.writerSnapshots);
+    if (metrics.queuePeak !== undefined && metrics.queuePeak !== queuePeak) {
+      throw new NamedPerformanceFailure(
+        `${workloadId} reported queuePeak that differs from snapshots`,
+      );
+    }
+    metrics.queuePeak = queuePeak;
+  }
+  for (const metric of requiredMetrics) {
+    if (!isDefaultEvidenceMetric(workloadId, metric)) continue;
+    const measured = metric === "idleFrames" ? metrics.idleFrames : metrics.queuePeak;
+    const hasEvidence =
+      metric === "idleFrames"
+        ? evidence?.idleSchedulerSnapshots !== undefined
+        : evidence?.parserQueueSamples !== undefined || evidence?.writerSnapshots !== undefined;
+    if (requireMetricEvidence && (!hasEvidence || measured === undefined)) {
+      throw new NamedPerformanceFailure(
+        `${workloadId} did not provide raw observations for required ${metric}`,
+      );
+    }
+  }
+  return Object.freeze({
+    ...execution,
+    metrics: Object.freeze(metrics),
+  });
+}
+
+function isDefaultEvidenceMetric(
+  workloadId: NamedPerformanceWorkload,
+  metric: NamedPerformanceMetricName,
+): boolean {
+  return (
+    (workloadId === "idle" && metric === "idleFrames") ||
+    ((workloadId === "parser-flood" || workloadId === "partial-writer") && metric === "queuePeak")
+  );
 }
 
 function normalizeWorkloads(

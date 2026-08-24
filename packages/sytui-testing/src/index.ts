@@ -121,6 +121,7 @@ export type {
   NamedPerformanceDedicatedEvidence,
   DedicatedPerformanceWorkload,
   NamedPerformanceExecution,
+  NamedPerformanceMetricEvidence,
   NamedPerformanceGateOutcome,
   NamedPerformanceMeasurement,
   NamedPerformanceMetrics,

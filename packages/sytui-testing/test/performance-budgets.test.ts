@@ -19,6 +19,7 @@ import {
   createDedicatedEnvironmentManifest,
   DEDICATED_PERFORMANCE_WORKLOADS,
   MIN_TIMING_SAMPLES,
+  NAMED_PERFORMANCE_REQUIRED_WORKLOADS,
   NAMED_PERFORMANCE_WORKLOADS,
   runNamedPerformanceBenchmarks,
 } from "../src/index.ts";
@@ -78,6 +79,9 @@ const NAMED_PERFORMANCE_ARTIFACT_INPUTS = [
   "scripts/sytui/p4-04-performance-paths.mjs",
   "scripts/sytui/p4-04-performance-receipt.mjs",
   "scripts/sytui/p4-04-artifacts.mjs",
+  "scripts/sytui/p4-04-performance.test.mjs",
+  "scripts/sytui/p4-04-artifacts.test.mjs",
+  "scripts/sytui/check-quality-p4-04-budgets.mjs",
   "scripts/sytui/release-evidence-admission.mjs",
   "scripts/sytui/release-evidence-gate-support.mjs",
   "scripts/sytui/release-evidence-gate.mjs",
@@ -335,6 +339,9 @@ describe("named TypeScript performance measurements", () => {
       ...DEDICATED_PERFORMANCE_WORKLOADS,
     ]);
     expect(DEDICATED_PERFORMANCE_WORKLOADS).toEqual(NAMED_PERFORMANCE_WORKLOADS);
+    expect(report.measurements.map((measurement) => measurement.workloadId)).toEqual([
+      ...NAMED_PERFORMANCE_REQUIRED_WORKLOADS,
+    ]);
     expect(
       report.measurements.find((measurement) => measurement.workloadId === "idle"),
     ).toMatchObject({ idleFrames: 0 });
@@ -605,6 +612,35 @@ describe("named TypeScript performance measurements", () => {
     expect(() => peakQueueFromWriterSnapshots([{ queuedTransactions: 0 }])).toThrow(
       "writer snapshots need 2 through",
     );
+    expect(() =>
+      countIdleFramesFromSchedulerSnapshots([
+        { lastCompletedBuildId: "build-1" },
+        { lastCompletedBuildId: null },
+      ]),
+    ).toThrow("scheduler snapshot lost its completed baseline");
+  });
+
+  it("rejects a summary counter that disagrees with raw workload observations", async () => {
+    await expect(
+      runNamedPerformanceBenchmarks({
+        nowMicros: stepClock(),
+        runner: () => ({
+          correctness: { stable: true },
+          metrics: { bytes: 0, idleFrames: 0, operations: 1 },
+          metricEvidence: {
+            idleSchedulerSnapshots: [
+              { lastCompletedBuildId: "build-1" },
+              { lastCompletedBuildId: "build-2" },
+            ],
+          },
+          variant: "mismatched-evidence",
+        }),
+        sampleResources: false,
+        samples: 1,
+        warmup: 0,
+        workloads: ["idle"],
+      }),
+    ).rejects.toThrow("idleFrames that differ from snapshots");
   });
 
   it("clears a metric after an injected sample omits its observation", () => {
@@ -731,7 +767,7 @@ describe("named TypeScript performance measurements", () => {
         warmup: 0,
         workloads: ["idle"],
       }),
-    ).rejects.toThrow("required workload editor is not selected");
+    ).rejects.toThrow("required workload no-op is not selected");
   });
 
   it("does not admit self-authored dedicated-host trust", async () => {
