@@ -15,6 +15,16 @@ prove that SyPi can switch without an adapter, and it does not authorize a
 stable release. Run `npm --prefix packages/sytui run pack:check` separately for
 the clean tarball install proof.
 
+The packed check is a production-shaped consumer, not an export-list smoke
+test. It installs the local tarballs into a clean offline consumer and drives
+auth, settings, external-editor, rollback, media, transcript, approvals,
+questions, notifications, and editor state through rendering, input, failure,
+teardown, and recovery. Adapter-required rows must expose a callable bridge and
+return a redacted failure when the application-owned capability is unavailable;
+deferred rows must not invent a facade export. The check also verifies that the
+consumer resolves only its installed package graph rather than workspace
+sources.
+
 ## Inventory
 
 `covered` means that the public facade exposes a typed runtime surface and the
