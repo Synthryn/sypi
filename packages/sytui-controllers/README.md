@@ -18,6 +18,41 @@ neighborhood when a ZWJ, combining, regional-indicator, or Indic sequence
 requires more context. The returned text is still rebuilt as a string, so
 callers should keep `maxLength` appropriate for their editor surface.
 
+## Clipboard integration
+
+Clipboard access is injected; controllers never spawn a process or inspect a
+terminal handle. `ClipboardCapability` accepts synchronous or asynchronous
+text callbacks, caps every operation at one MiB by default (four MiB hard
+maximum), preserves tabs and line breaks, and removes NUL/C0/C1/DEL controls.
+Failures are redacted, deterministic receipts rather than thrown adapter
+errors:
+
+```ts
+import {
+  ClipboardCapability,
+  copyTextInputToClipboard,
+  cutTextInputToClipboard,
+  pasteTextInputFromClipboard,
+  TextInputController,
+} from "@sytui/controllers";
+
+const clipboard = new ClipboardCapability({
+  readText: async () => hostClipboard.readText(),
+  writeText: (text) => hostClipboard.writeText(text),
+});
+const input = new TextInputController({ value: "draft" });
+
+await pasteTextInputFromClipboard(input, clipboard);
+await copyTextInputToClipboard(input, clipboard);
+await cutTextInputToClipboard(input, clipboard);
+```
+
+The `paste*FromClipboard` and `cut*ToClipboard` helpers verify the editor
+revision after an asynchronous host operation, so a concurrent edit cannot be
+overwritten.
+Native clipboard protocols such as OSC 52 remain host adapters and are not
+required by the controllers package.
+
 ## Packed consumer check
 
 Run `npm run pack:check` to build this package and its local runtime closure,

@@ -168,6 +168,16 @@ export type {
 } from "./controller-actions.ts";
 export {
   AgentStreamController,
+  ClipboardCapability,
+  createClipboardCapability,
+  copyDocumentInputToClipboard,
+  copyTextInputToClipboard,
+  cutDocumentInputToClipboard,
+  cutTextInputToClipboard,
+  DEFAULT_CLIPBOARD_MAX_BYTES,
+  MAX_CLIPBOARD_BYTES,
+  pasteDocumentInputFromClipboard,
+  pasteTextInputFromClipboard,
   StructuredToolPartController,
   ApprovalQueueController,
   questionActionForId,

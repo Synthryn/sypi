@@ -53,6 +53,7 @@ const WIDGET_EXPORTS = Object.freeze([
 ]);
 
 const CONTROLLER_EXPORTS = Object.freeze([
+  "ClipboardCapability",
   "AgentStreamController",
   "StructuredToolPartController",
   "ApprovalQueueController",
@@ -71,6 +72,12 @@ const CONTROLLER_EXPORTS = Object.freeze([
   "TranscriptSearchController",
   "TreeController",
   "VirtualizationController",
+  "copyDocumentInputToClipboard",
+  "copyTextInputToClipboard",
+  "createClipboardCapability",
+  "cutDocumentInputToClipboard",
+  "pasteDocumentInputFromClipboard",
+  "pasteTextInputFromClipboard",
 ]);
 
 test("compiled ui entrypoint exposes operational widgets and controllers", () => {
@@ -84,6 +91,8 @@ test("compiled ui entrypoint exposes operational widgets and controllers", () =>
   assert.equal(typeof ui.cx, "function");
   assert.equal(ui.MAX_CLASS_NAME_TOKENS, 256);
   assert.equal(ui.MAX_TREE_DEPTH, 64);
+  assert.equal(ui.DEFAULT_CLIPBOARD_MAX_BYTES, 1_048_576);
+  assert.equal(ui.MAX_CLIPBOARD_BYTES, 4_194_304);
 });
 
 test("compiled ui entrypoint does not expose implementation helpers", () => {

@@ -30,6 +30,30 @@ export {
   type TextInputSnapshot,
 } from "./text-input.ts";
 export {
+  ClipboardCapability,
+  createClipboardCapability,
+  DEFAULT_CLIPBOARD_MAX_BYTES,
+  MAX_CLIPBOARD_BYTES,
+  type ClipboardCapabilityOptions,
+  type ClipboardError,
+  type ClipboardErrorCode,
+  type ClipboardReadReceipt,
+  type ClipboardResult,
+  type ClipboardTextAdapter,
+  type ClipboardTextReader,
+  type ClipboardTextSanitization,
+  type ClipboardTextWriter,
+  type ClipboardWriteReceipt,
+} from "./clipboard.ts";
+export {
+  copyDocumentInputToClipboard,
+  copyTextInputToClipboard,
+  cutDocumentInputToClipboard,
+  cutTextInputToClipboard,
+  pasteDocumentInputFromClipboard,
+  pasteTextInputFromClipboard,
+} from "./clipboard-integration.ts";
+export {
   EditorCommandRegistry,
   EditorCompletionController,
   EditorSearchController,
