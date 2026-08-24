@@ -25,6 +25,18 @@ import type { SceneRenderCacheState } from "./render-pipeline-cache.ts";
 import type { SceneRenderOptions } from "./render-pipeline.ts";
 
 const UINT64_MAX = 18_446_744_073_709_551_615n;
+// Clean-node identity is the proof that an immutable dirty hint is complete.
+// Keep that proof bounded; larger scenes use ordinary complete admission.
+const MAX_DIRTY_DELTA_SOURCE_NODES = 1_024;
+const SCENE_SNAPSHOT_WRAPPER_KEYS = new Set<string>([
+  "baseRevision",
+  "nodes",
+  "revision",
+  "roots",
+  "sessionGeneration",
+  "spec",
+  "surfaces",
+]);
 
 export type DirtySceneAdmissionAttempt =
   | Readonly<{ readonly kind: "none" }>
@@ -103,54 +115,60 @@ function resolveDirtyDeltaBase(
   options: SceneRenderOptions,
   state: SceneRenderCacheState,
 ): DirtyDeltaBase | null {
-  const dirtyNodeIds = normalizeDirtyNodeIds(options.dirtyNodeIds);
-  if (dirtyNodeIds === null || dirtyNodeIds === undefined) return null;
-  const dirtyBaseRevision = normalizeDirtyBaseRevision(options.dirtyBaseRevision);
-  if (options.dirtyBaseRevision !== undefined && dirtyBaseRevision === undefined) return null;
-  if (!isShallowFrozenScene(scene) || !isSafeRevision(scene.sessionGeneration)) return null;
-  const baseRevision =
-    options.dirtyBaseRevision === undefined
-      ? normalizeDirtyBaseRevision(scene.baseRevision)
-      : dirtyBaseRevision;
-  if (baseRevision === undefined || baseRevision === null) return null;
-  if (scene.baseRevision !== baseRevision || !isSafeRevision(scene.revision)) return null;
-  const identity = state.revisionIdentities.get(
-    revisionIdentityKey(scene.sessionGeneration, baseRevision),
-  );
-  if (identity === undefined || identity.sessionGeneration !== scene.sessionGeneration) return null;
-  const sourceScene = admittedSceneSnapshot(identity.normalized);
-  if (
-    identity.sourceRevision !== baseRevision ||
-    !sameSpec(identity.sourceSpec, scene.spec) ||
-    !sameTopology(identity, scene)
-  ) {
+  try {
+    const dirtyNodeIds = normalizeDirtyNodeIds(options.dirtyNodeIds);
+    if (dirtyNodeIds === null || dirtyNodeIds === undefined) return null;
+    const dirtyBaseRevision = normalizeDirtyBaseRevision(options.dirtyBaseRevision);
+    if (options.dirtyBaseRevision !== undefined && dirtyBaseRevision === undefined) return null;
+    if (!isFrozenSceneWrapper(scene) || !isSafeRevision(scene.sessionGeneration)) return null;
+    const baseRevision =
+      options.dirtyBaseRevision === undefined
+        ? normalizeDirtyBaseRevision(scene.baseRevision)
+        : dirtyBaseRevision;
+    if (baseRevision === undefined || baseRevision === null) return null;
+    if (scene.baseRevision !== baseRevision || !isSafeRevision(scene.revision)) return null;
+    const identity = state.revisionIdentities.get(
+      revisionIdentityKey(scene.sessionGeneration, baseRevision),
+    );
+    if (identity === undefined || identity.sessionGeneration !== scene.sessionGeneration)
+      return null;
+    const sourceScene = admittedSceneSnapshot(identity.normalized);
+    if (
+      identity.sourceRevision !== baseRevision ||
+      !sameSpec(identity.sourceSpec, scene.spec) ||
+      !sameTopology(identity, scene)
+    ) {
+      return null;
+    }
+    const sourceSnapshot = snapshotRenderOptions(options, sourceScene);
+    const sourceLayoutKey = sceneIdentityLayoutKey(identity, sourceSnapshot);
+    const context = state.reusableContexts.get(sourceLayoutKey);
+    const sourceNodes = context?.sourceNodes;
+    if (
+      context === undefined ||
+      sourceNodes === undefined ||
+      context.sourceNodeIndexById === undefined
+    ) {
+      return null;
+    }
+    if (scene.nodes.length !== sourceNodes.length) return null;
+    if (sourceNodes.length > MAX_DIRTY_DELTA_SOURCE_NODES) return null;
+    const dirtySet = new Set<string>(dirtyNodeIds);
+    for (let index = 0; index < sourceNodes.length; index += 1) {
+      const current = scene.nodes[index];
+      const previous = sourceNodes[index];
+      if (current === undefined || previous === undefined) return null;
+      if (current !== previous && !dirtySet.has(previous.id)) return null;
+    }
+    // The cache assigns the next identity immediately after this admission
+    // returns. Use that identity's key for the newly rendered context so the
+    // next delta can follow the same lineage without a full layout admission.
+    const nextIdentity = Object.freeze({ ...identity, id: state.nextIdentityId });
+    const layoutKey = sceneIdentityLayoutKey(nextIdentity, sourceSnapshot);
+    return { context, dirtyNodeIds, identity, layoutKey, sourceNodes };
+  } catch {
     return null;
   }
-  const sourceSnapshot = snapshotRenderOptions(options, sourceScene);
-  const sourceLayoutKey = sceneIdentityLayoutKey(identity, sourceSnapshot);
-  const context = state.reusableContexts.get(sourceLayoutKey);
-  const sourceNodes = context?.sourceNodes;
-  if (
-    context === undefined ||
-    sourceNodes === undefined ||
-    context.sourceNodeIndexById === undefined
-  ) {
-    return null;
-  }
-  if (scene.nodes.length !== sourceNodes.length) return null;
-  const dirtySet = new Set<string>(dirtyNodeIds);
-  for (let index = 0; index < sourceNodes.length; index += 1) {
-    const current = scene.nodes[index];
-    const previous = sourceNodes[index];
-    if (current === undefined || previous === undefined) return null;
-    if (current !== previous && !dirtySet.has(previous.id)) return null;
-  }
-  // The cache assigns the next identity immediately after this admission
-  // returns. Use that identity's key for the newly rendered context so the
-  // next delta can follow the same lineage without a full layout admission.
-  const nextIdentity = Object.freeze({ ...identity, id: state.nextIdentityId });
-  const layoutKey = sceneIdentityLayoutKey(nextIdentity, sourceSnapshot);
-  return { context, dirtyNodeIds, identity, layoutKey, sourceNodes };
 }
 
 function validateDirtyCandidates(
@@ -341,9 +359,29 @@ function isJsonObject(value: JsonValue): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isShallowFrozenScene(scene: SceneSnapshot): boolean {
+function isFrozenSceneWrapper(scene: SceneSnapshot): boolean {
+  if (!Object.isFrozen(scene)) return false;
+  const prototype: unknown = Object.getPrototypeOf(scene);
+  if (prototype !== Object.prototype && prototype !== null) return false;
+  const keys = Reflect.ownKeys(scene);
+  if (keys.length !== SCENE_SNAPSHOT_WRAPPER_KEYS.size) return false;
+  for (const key of keys) {
+    if (typeof key !== "string" || !SCENE_SNAPSHOT_WRAPPER_KEYS.has(key)) return false;
+    const descriptor = Object.getOwnPropertyDescriptor(scene, key);
+    if (
+      descriptor === undefined ||
+      !descriptor.enumerable ||
+      !("value" in descriptor) ||
+      descriptor.get !== undefined ||
+      descriptor.set !== undefined
+    ) {
+      return false;
+    }
+  }
   return (
-    Object.isFrozen(scene) &&
+    Array.isArray(scene.nodes) &&
+    Array.isArray(scene.roots) &&
+    Array.isArray(scene.surfaces) &&
     Object.isFrozen(scene.nodes) &&
     Object.isFrozen(scene.roots) &&
     Object.isFrozen(scene.surfaces)

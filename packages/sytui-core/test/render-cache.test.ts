@@ -194,10 +194,23 @@ function changedFixedTextScene(
 function indexedDeltaScene(): Readonly<{
   readonly base: SceneSnapshot;
   readonly next: SceneSnapshot;
+  readonly resetSourceNodeReads: () => void;
+  readonly sourceNodeReads: () => number;
 }> {
   const base = fixedTextScene("before", "1");
-  const sourceNodes = new IndexedSceneNodes(...base.nodes);
+  let sourceNodeReads = 0;
+  const sourceNodes = new Proxy(new IndexedSceneNodes(...base.nodes), {
+    get: (target, property, receiver) => {
+      if (typeof property === "string" && /^(?:0|[1-9][0-9]*)$/u.test(property)) {
+        sourceNodeReads += 1;
+        return target[Number(property)];
+      }
+      if (property === "length") return target.length;
+      return Reflect.get(target, property, receiver) as unknown;
+    },
+  });
   const frozenBase = freezeScene({ ...base, nodes: sourceNodes });
+  sourceNodeReads = 0;
   const root = requireViewRoot(frozenBase);
   const textNode = requireTextNode(frozenBase);
   const next = freezeScene({
@@ -212,7 +225,41 @@ function indexedDeltaScene(): Readonly<{
     ]),
     revision: "2",
   });
-  return { base: frozenBase, next };
+  sourceNodeReads = 0;
+  return {
+    base: frozenBase,
+    next,
+    resetSourceNodeReads: () => {
+      sourceNodeReads = 0;
+    },
+    sourceNodeReads: () => sourceNodeReads,
+  };
+}
+
+function largeDeltaScene(): Readonly<{
+  readonly base: SceneSnapshot;
+  readonly next: SceneSnapshot;
+}> {
+  const template = textScene("before");
+  const root = requireViewRoot(template);
+  const textNode = requireTextNode(template);
+  const childIds = Array.from({ length: 1_025 }, (_, index) => String(index + 2));
+  const nodes = childIds.map((id, index) => ({
+    ...textNode,
+    id,
+    props: { ...textNode.props, text: index === 0 ? "before" : `row ${id}` },
+  }));
+  const base = freezeScene({
+    ...template,
+    nodes: [{ ...root, children: childIds }, ...nodes],
+  });
+  const changedNodes = base.nodes.map((node) =>
+    node.id === "2" && node.props.kind === "text"
+      ? { ...node, props: { ...node.props, text: "after" } }
+      : node,
+  );
+  const next = freezeScene({ ...base, baseRevision: "1", nodes: changedNodes, revision: "2" });
+  return { base, next };
 }
 
 function requireRender(result: ReturnType<typeof renderScene>): SceneRenderResult {
@@ -256,6 +303,42 @@ const invalidWrapperCandidates = [
           throw new Error("scene wrapper proxy trap");
         },
       }),
+  ],
+] as const;
+
+const invalidDirtyWrapperCandidates = [
+  [
+    "extra wrapper properties",
+    (source: SceneSnapshot): SceneSnapshot =>
+      Object.freeze({ ...source, baseRevision: "1", futureField: true, revision: "2" }),
+  ],
+  [
+    "accessor-backed wrapper properties",
+    (source: SceneSnapshot): SceneSnapshot => {
+      const candidate = { ...source, baseRevision: "1", revision: "2" };
+      Object.defineProperty(candidate, "revision", {
+        configurable: true,
+        enumerable: true,
+        get: () => "2",
+      });
+      return Object.freeze(candidate);
+    },
+  ],
+  [
+    "malformed wrapper revisions",
+    (source: SceneSnapshot): SceneSnapshot =>
+      Object.freeze({ ...source, baseRevision: "1", revision: "01" }),
+  ],
+  [
+    "proxy wrapper traps",
+    (source: SceneSnapshot): SceneSnapshot => {
+      const target = Object.freeze({ ...source, baseRevision: "1", revision: "2" });
+      return new Proxy(target, {
+        ownKeys: () => {
+          throw new Error("scene wrapper proxy trap");
+        },
+      });
+    },
   ],
 ] as const;
 
@@ -311,6 +394,26 @@ describe("scene render cache", () => {
         operation: uncachedError.operation,
       });
       expect(cache.stats).toMatchObject({ hits: 0, misses: 2 });
+    },
+  );
+
+  it.each(invalidDirtyWrapperCandidates)(
+    "falls back to complete admission for dirty hints with %s",
+    (_variant, makeCandidate) => {
+      const cache = createSceneRenderCache();
+      const source = freezeScene(textScene("stable"));
+      const options = { viewport: { columns: 20, rows: 4 } };
+      requireRender(cache.render(source, options));
+
+      const candidate = makeCandidate(source);
+      const result = cache.render(candidate, {
+        ...options,
+        dirtyBaseRevision: "1",
+        dirtyNodeIds: ["2"],
+      });
+
+      expect(result.ok).toBe(false);
+      expect(cache.deltaStats).toEqual({ accepted: 0, rejected: 1 });
     },
   );
 
@@ -483,9 +586,29 @@ describe("scene render cache", () => {
     expect(cache.deltaStats).toEqual({ accepted: 0, rejected: 1 });
   });
 
-  it("uses indexed dirty-node admission without a linear source scan", () => {
+  it("uses indexed dirty-node admission with bounded source access", () => {
     const cache = createSceneRenderCache();
-    const { base, next } = indexedDeltaScene();
+    const { base, next, resetSourceNodeReads, sourceNodeReads } = indexedDeltaScene();
+    const options = { viewport: { columns: 20, rows: 4 } };
+
+    requireRender(cache.render(base, options));
+    resetSourceNodeReads();
+    const rendered = requireRender(
+      cache.render(next, {
+        ...options,
+        dirtyBaseRevision: "1",
+        dirtyNodeIds: ["2"],
+      }),
+    );
+
+    expect(rendered.frame.spans.map((span) => span.text).join("")).toContain("after");
+    expect(sourceNodeReads()).toBeLessThanOrEqual(7);
+    expect(cache.deltaStats).toEqual({ accepted: 1, rejected: 0 });
+  });
+
+  it("falls back to complete admission beyond the bounded source proof", () => {
+    const cache = createSceneRenderCache();
+    const { base, next } = largeDeltaScene();
     const options = { viewport: { columns: 20, rows: 4 } };
 
     requireRender(cache.render(base, options));
@@ -498,7 +621,7 @@ describe("scene render cache", () => {
     );
 
     expect(rendered.frame.spans.map((span) => span.text).join("")).toContain("after");
-    expect(cache.deltaStats).toEqual({ accepted: 1, rejected: 0 });
+    expect(cache.deltaStats).toEqual({ accepted: 0, rejected: 1 });
   });
 
   it("invalidates retained geometry on structural and viewport changes", () => {
