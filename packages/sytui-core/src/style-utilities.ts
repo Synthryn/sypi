@@ -451,10 +451,10 @@ function matchesUtilityVariants(
 ): boolean {
   validateUtilityVariantPrefixes(prefixes);
 
-  // Evaluate state and condition predicates before checking capabilities. An
-  // inactive composed utility is a fallback candidate, not a request to use
-  // every capability named by its prefixes.
-  if (!matchesUtilityPredicates(prefixes, state, capabilities, conditions)) return false;
+  // State is an outer gate: an inactive branch is a fallback candidate, not a
+  // request to admit every capability named by its prefixes.
+  if (!matchesUtilityStatePredicates(prefixes, state)) return false;
+  if (!matchesUtilityPredicates(prefixes, capabilities, conditions)) return false;
 
   return requireUtilityCapabilities(prefixes, capabilities);
 }
@@ -488,21 +488,19 @@ function validateUtilityVariantPrefixes(prefixes: readonly string[]): void {
   }
 }
 
+function matchesUtilityStatePredicates(prefixes: readonly string[], state: StyleState): boolean {
+  for (const prefix of prefixes) {
+    const stateKey = stateVariantKey(prefix);
+    if (stateKey !== undefined && !state[stateKey]) return false;
+  }
+  return true;
+}
+
 function matchesUtilityPredicates(
   prefixes: readonly string[],
-  state: StyleState,
   capabilities: StyleCapabilities,
   conditions: ReadonlySet<string>,
 ): boolean {
-  // Resolve state first, regardless of prefix order. A false state branch is
-  // an intentional fallback and must never reach unavailable capability
-  // checks that happen to appear before it in a composed class.
-  for (const prefix of prefixes) {
-    const stateKey = stateVariantKey(prefix);
-    if (stateKey !== undefined) {
-      if (!state[stateKey]) return false;
-    }
-  }
   for (const prefix of prefixes) {
     if (stateVariantKey(prefix) !== undefined) continue;
     if (prefix === "reduced-motion" && !capabilities.reducedMotion) return false;

@@ -523,6 +523,42 @@ describe("SyTUI StyleIR and utility compiler", () => {
     expect(requireCompilation(reverseOrder).ir.paint.background).toBe("dark-accent");
   });
 
+  it("gates composed capability aliases on state before admitting unsupported colors", () => {
+    const theme: StyleTheme = {
+      ...DARK_THEME,
+      id: "composed-state-capability-fallback-test",
+      tokens: { ...DARK_THEME.tokens, brand: "truecolor:ff0000" },
+      tokenAliases: { primary: "brand" },
+      utilityAliases: { card: "bg-primary border-primary" },
+    };
+    const variants = ["focus:ansi256:card", "ansi256:focus:card"] as const;
+
+    for (const variant of variants) {
+      const inactive = compileStyle({
+        theme,
+        utilities: `${variant} ansi16:bg-surface`,
+        state: { focus: false },
+        capabilities: { colorDepth: "ansi16" },
+      });
+      expect(inactive).toMatchObject({ ok: true });
+      expect(requireCompilation(inactive).ir.paint).toMatchObject({
+        background: "surface",
+        border: null,
+      });
+
+      const active = compileStyle({
+        theme,
+        utilities: variant,
+        state: { focus: true },
+        capabilities: { colorDepth: "ansi16" },
+      });
+      expect(active).toMatchObject({
+        ok: false,
+        error: { code: "SYTUI_REQUIRED_FEATURE_UNAVAILABLE" },
+      });
+    }
+  });
+
   it("still rejects an unavailable capability when a later composed variant is active", () => {
     const result = compileStyle({
       utilities: "focus:ansi256:bg-surface selected:ansi256:bg-accent",
