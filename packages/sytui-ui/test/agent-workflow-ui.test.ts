@@ -3,6 +3,7 @@ import {
   AgentStreamController,
   ApprovalQueueController,
   StructuredToolPartController,
+  structuredToolPartActions,
   type AgentStreamEntry,
 } from "@sytui/controllers";
 import type { UIElement } from "@sytui/jsx";
@@ -13,6 +14,11 @@ function textOf(element: UIElement): string {
   const own = element.props.text;
   const text = typeof own === "string" ? own : "";
   return text + element.children.map(textOf).join("");
+}
+
+function required<Value>(value: Value | undefined, message: string): Value {
+  if (value === undefined) throw new Error(message);
+  return value;
 }
 
 describe("agent workflow catalogue", () => {
@@ -167,6 +173,39 @@ describe("agent workflow catalogue", () => {
     expect(textOf(view)).toContain("error: command failed");
     expect(JSON.stringify(view)).toContain("tool-part.retry");
     expect(view.props.semantics).toMatchObject({ role: "log", value: "2 tool parts" });
+  });
+
+  it("replaces rendered retry and cancel identities after a failed attempt", () => {
+    const controller = new StructuredToolPartController({
+      parts: [
+        {
+          id: "retry-part",
+          messageId: "message-1",
+          callId: "call-1",
+          kind: "output",
+          status: "running",
+          output: "working",
+        },
+      ],
+    });
+    const initialPart = required(controller.partById("retry-part"), "missing initial part");
+    const initialAction = required(
+      structuredToolPartActions(initialPart)[0],
+      "missing initial action",
+    );
+    expect(JSON.stringify(StructuredToolParts({ controller }))).toContain(initialAction.id);
+
+    expect(controller.fail("retry-part", "failed")).toMatchObject({ ok: true });
+    expect(controller.retry("retry-part")).toMatchObject({ ok: true });
+    const retriedPart = required(controller.partById("retry-part"), "missing retried part");
+    const retriedAction = required(
+      structuredToolPartActions(retriedPart)[0],
+      "missing retried action",
+    );
+    const retriedView = JSON.stringify(StructuredToolParts({ controller }));
+    expect(retriedAction.id).not.toBe(initialAction.id);
+    expect(retriedView).not.toContain(initialAction.id);
+    expect(retriedView).toContain(retriedAction.id);
   });
 
   it("lazily projects only the visible AgentStream entry window", () => {

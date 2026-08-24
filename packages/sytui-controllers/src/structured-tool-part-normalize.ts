@@ -11,6 +11,7 @@ import type { StructuredToolPart, StructuredToolPartStatus } from "./structured-
 export interface StructuredToolPartNormalizationLimits {
   readonly maxParts: number;
   readonly maxIdLength: number;
+  readonly maxAttemptTokenLength: number;
   readonly maxTextLength: number;
 }
 
@@ -19,6 +20,7 @@ interface NormalizedCommon {
   readonly messageId: string;
   readonly callId: string;
   readonly status: StructuredToolPartStatus;
+  readonly attemptToken?: string;
   readonly title?: string;
   readonly toolName?: string;
   readonly parentCallId?: string;
@@ -75,6 +77,7 @@ export function normalizeStructuredToolPart(
     const callId = part.callId;
     const status = part.status;
     const kind = part.kind;
+    const attemptToken = part.attemptToken;
     const title = part.title;
     const toolName = part.toolName;
     const parentCallId = part.parentCallId;
@@ -86,6 +89,7 @@ export function normalizeStructuredToolPart(
       !isIdentifier(messageId, limits.maxIdLength) ||
       !isIdentifier(callId, limits.maxIdLength) ||
       !isStatus(status) ||
+      !optionalIdentifier(attemptToken, limits.maxAttemptTokenLength) ||
       !optionalText(title, limits.maxTextLength) ||
       !optionalText(toolName, limits.maxTextLength) ||
       !optionalIdentifier(parentCallId, limits.maxIdLength) ||
@@ -101,6 +105,7 @@ export function normalizeStructuredToolPart(
       messageId,
       callId,
       status,
+      ...(attemptToken === undefined ? {} : { attemptToken }),
       ...(title === undefined ? {} : { title }),
       ...(toolName === undefined ? {} : { toolName }),
       ...(parentCallId === undefined ? {} : { parentCallId }),

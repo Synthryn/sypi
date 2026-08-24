@@ -193,6 +193,58 @@ describe("StructuredToolPartController", () => {
     expect(structuredToolPartActionForId(controller.snapshot, "forged")).toBeUndefined();
   });
 
+  it("mints per-attempt identities, clears failures, and rejects delayed actions", () => {
+    const controller = new StructuredToolPartController({ parts: [output("attempt")] });
+    const initial = defined(controller.partById("attempt"));
+    const delayedCancel = defined(
+      structuredToolPartActions(initial).find((candidate) => candidate.kind === "cancel"),
+    );
+    expect(initial.attemptToken).toBe("initial");
+
+    expect(controller.fail("attempt", "first attempt failed")).toMatchObject({ ok: true });
+    const failed = defined(controller.partById("attempt"));
+    const delayedRetry = defined(
+      structuredToolPartActions(failed).find((candidate) => candidate.kind === "retry"),
+    );
+    expect(failed.error).toBe("first attempt failed");
+
+    expect(controller.retry("attempt")).toMatchObject({ ok: true });
+    const retried = defined(controller.partById("attempt"));
+    expect(retried.status).toBe("queued");
+    expect(retried.attemptToken).not.toBe(initial.attemptToken);
+    expect(retried.error).toBeUndefined();
+    expect(structuredToolPartActionForId(controller.snapshot, delayedCancel.id)).toBeUndefined();
+    expect(structuredToolPartActionForId(controller.snapshot, delayedRetry.id)).toBeUndefined();
+    expect(
+      controller.dispatch({
+        kind: "command",
+        commandId: "tool-part.cancel",
+        text: "attempt",
+        instanceToken: delayedCancel.attemptToken,
+      }),
+    ).toMatchObject({ ok: false, error: { code: "controller-invalid-input" } });
+
+    expect(controller.update("attempt", { status: "running" })).toMatchObject({ ok: true });
+    expect(controller.complete("attempt", { output: "completed" })).toMatchObject({ ok: true });
+    expect(controller.partById("attempt")).toMatchObject({
+      status: "completed",
+      output: "completed",
+    });
+    expect(controller.partById("attempt")?.error).toBeUndefined();
+    expect(structuredToolPartActions(defined(controller.partById("attempt")))).toEqual([]);
+    expect(structuredToolPartActionForId(controller.snapshot, delayedCancel.id)).toBeUndefined();
+  });
+
+  it("preserves a hydrated attempt token until the first retry mints a replacement", () => {
+    const controller = new StructuredToolPartController({
+      parts: [{ ...output("hydrated"), attemptToken: "persisted-attempt" }],
+    });
+    expect(controller.partById("hydrated")?.attemptToken).toBe("persisted-attempt");
+    expect(controller.fail("hydrated", "failed after restart")).toMatchObject({ ok: true });
+    expect(controller.retry("hydrated")).toMatchObject({ ok: true });
+    expect(controller.partById("hydrated")?.attemptToken).not.toBe("persisted-attempt");
+  });
+
   it("rejects malformed, null, accessor-throwing, and oversized initial parts before traversal", () => {
     expect(() => new StructuredToolPartController({ parts: null })).toThrow(
       "structured tool parts are malformed",

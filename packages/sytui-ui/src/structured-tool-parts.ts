@@ -109,7 +109,11 @@ function toolPartRow(
       commandId: expanded ? "tool-part.collapse" : "tool-part.expand",
       bindings: [
         createActionBinding({
-          actionId: structuredToolPartActionId(part.id, expanded ? "collapse" : "expand"),
+          actionId: structuredToolPartActionId(
+            part.id,
+            expanded ? "collapse" : "expand",
+            part.attemptToken,
+          ),
           commandId: expanded ? "tool-part.collapse" : "tool-part.expand",
           title: expanded ? `collapse ${title}` : `expand ${title}`,
           keyboardRoutes: [{ keys: ["Enter"] }],

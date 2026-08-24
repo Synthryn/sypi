@@ -39,6 +39,8 @@ interface StructuredToolPartBase {
   readonly messageId: string;
   readonly callId: string;
   readonly status: StructuredToolPartStatus;
+  /** Identity of the current execution attempt; retries always replace it. */
+  readonly attemptToken?: string;
   readonly title?: string;
   readonly toolName?: string;
   readonly parentCallId?: string;
@@ -78,6 +80,7 @@ export interface StructuredToolPartAction {
   readonly kind: StructuredToolPartActionKind;
   readonly commandId: StructuredToolPartCommandId;
   readonly partId: string;
+  readonly attemptToken: string;
   readonly messageId: string;
   readonly callId: string;
   readonly enabled: boolean;
@@ -87,8 +90,9 @@ export interface StructuredToolPartAction {
 export function structuredToolPartActionId(
   partId: string,
   kind: StructuredToolPartActionKind | "expand" | "collapse",
+  attemptToken = INITIAL_ATTEMPT_TOKEN,
 ): string {
-  const suffix = `:${kind}:${stablePartHash(partId)}`;
+  const suffix = `:${kind}:${actionToken(attemptToken)}:${stablePartHash(partId)}`;
   return `${partId.slice(0, Math.max(1, 128 - suffix.length))}${suffix}`;
 }
 
@@ -114,14 +118,18 @@ export interface StructuredToolPartSnapshot extends ControllerSnapshot {
 export const MAX_STRUCTURED_TOOL_PARTS = 65_536;
 export const MAX_STRUCTURED_TOOL_PART_BYTES = 16 * 1024 * 1024;
 export const MAX_STRUCTURED_TOOL_PART_ID_LENGTH = 256;
+export const MAX_STRUCTURED_TOOL_PART_ATTEMPT_TOKEN_LENGTH = 64;
 export const MAX_STRUCTURED_TOOL_PART_TEXT_LENGTH = 1_000_000;
 export const MAX_STRUCTURED_TOOL_PART_EXPANDED = 1_024;
 
 const PART_NORMALIZATION_LIMITS: StructuredToolPartNormalizationLimits = Object.freeze({
   maxParts: MAX_STRUCTURED_TOOL_PARTS,
   maxIdLength: MAX_STRUCTURED_TOOL_PART_ID_LENGTH,
+  maxAttemptTokenLength: MAX_STRUCTURED_TOOL_PART_ATTEMPT_TOKEN_LENGTH,
   maxTextLength: MAX_STRUCTURED_TOOL_PART_TEXT_LENGTH,
 });
+
+const INITIAL_ATTEMPT_TOKEN = "initial";
 /**
  * Turn an existing agent stream row into one structured part without changing
  * the AgentStreamEntry contract. IDs are derived only from the row's stable ID.
@@ -178,11 +186,13 @@ function action(
   kind: StructuredToolPartActionKind,
   commandId: StructuredToolPartCommandId,
 ): StructuredToolPartAction {
+  const attemptToken = effectiveAttemptToken(part);
   return Object.freeze({
-    id: structuredToolPartActionId(part.id, kind),
+    id: structuredToolPartActionId(part.id, kind, attemptToken),
     kind,
     commandId,
     partId: part.id,
+    attemptToken,
     messageId: part.messageId,
     callId: part.callId,
     enabled: true,
@@ -205,7 +215,8 @@ export function structuredToolPartActionForId(
       const part = parts[index];
       if (part === undefined) return undefined;
       for (const kind of ["retry", "cancel", "expand", "collapse"] as const) {
-        if (structuredToolPartActionId(part.id, kind) !== actionId) continue;
+        if (structuredToolPartActionId(part.id, kind, effectiveAttemptToken(part)) !== actionId)
+          continue;
         const candidate =
           kind === "expand" || kind === "collapse"
             ? action(part, kind, `tool-part.${kind}`)
@@ -229,6 +240,21 @@ function stablePartHash(value: string): string {
     hash = Math.imul(hash, 0x01000193);
   }
   return (hash >>> 0).toString(36);
+}
+
+function effectiveAttemptToken(part: StructuredToolPart): string {
+  return part.attemptToken ?? INITIAL_ATTEMPT_TOKEN;
+}
+
+function actionToken(value: string): string {
+  if (
+    value.length > 0 &&
+    value.length <= MAX_STRUCTURED_TOOL_PART_ATTEMPT_TOKEN_LENGTH &&
+    !/\p{C}/u.test(value)
+  ) {
+    return value;
+  }
+  return stablePartHash(value);
 }
 
 /** Bounded structured parts with lifecycle-safe updates and declarative actions. */
@@ -256,7 +282,7 @@ export class StructuredToolPartController extends ControllerBase<StructuredToolP
     const normalized = normalizeInitialStructuredToolParts(readInitialParts(options), {
       ...PART_NORMALIZATION_LIMITS,
       maxParts,
-    });
+    }).map(withInitialAttemptToken);
     const retained = retainParts(normalized, maxParts, maxBytes, maxExpanded);
     const store = PartStore.from(retained.parts);
     super(
@@ -290,14 +316,15 @@ export class StructuredToolPartController extends ControllerBase<StructuredToolP
   append(part: StructuredToolPart): ControllerResult<StructuredToolPartSnapshot> {
     const normalized = normalizeStructuredToolPart(part, PART_NORMALIZATION_LIMITS);
     if (!normalized.ok) return normalized;
-    if (this.#partBytes.has(normalized.value.id)) {
-      return failure(invalidInput("toolPart.append", normalized.value.id, "a new part ID"));
+    const nextPart = withInitialAttemptToken(normalized.value);
+    if (this.#partBytes.has(nextPart.id)) {
+      return failure(invalidInput("toolPart.append", nextPart.id, "a new part ID"));
     }
-    const size = partByteLength(normalized.value);
+    const size = partByteLength(nextPart);
     if (size > this.snapshot.maxBytes) {
       return failure(invalidInput("toolPart.append", String(size), "a part within the byte bound"));
     }
-    let store = this.#store.append(this.#nextSlot, normalized.value);
+    let store = this.#store.append(this.#nextSlot, nextPart);
     let bytes = this.snapshot.bytes + size;
     let trimmed = this.snapshot.trimmed;
     const removedIds: string[] = [];
@@ -309,12 +336,12 @@ export class StructuredToolPartController extends ControllerBase<StructuredToolP
       removedIds.push(removal.removed.part.id);
       trimmed += 1;
     }
-    const expandedOrder = this.nextExpandedOrder(normalized.value, removedIds);
+    const expandedOrder = this.nextExpandedOrder(nextPart, removedIds);
     return this.commitParts(
       store,
       bytes,
       trimmed,
-      normalized.value,
+      nextPart,
       this.#nextSlot,
       expandedOrder,
       removedIds,
@@ -322,6 +349,14 @@ export class StructuredToolPartController extends ControllerBase<StructuredToolP
   }
 
   update(id: string, patch: StructuredToolPartPatch): ControllerResult<StructuredToolPartSnapshot> {
+    return this.updatePart(id, patch);
+  }
+
+  private updatePart(
+    id: string,
+    patch: StructuredToolPartPatch,
+    options: PartUpdateOptions = {},
+  ): ControllerResult<StructuredToolPartSnapshot> {
     const slot = this.#partSlots.get(id);
     const blockKey = this.#partBlockKeys.get(id);
     if (slot === undefined || blockKey === undefined)
@@ -329,7 +364,7 @@ export class StructuredToolPartController extends ControllerBase<StructuredToolP
     const current = this.#store.get(slot, blockKey);
     if (current === undefined)
       return failure(invalidInput("toolPart.update", id, "an existing part"));
-    const merged = mergePart(current, patch);
+    const merged = mergePart(current, patch, options);
     const normalized = normalizeStructuredToolPart(merged, PART_NORMALIZATION_LIMITS);
     if (!normalized.ok) return normalized;
     if (!isLegalPartTransition(current.status, normalized.value.status)) {
@@ -397,7 +432,11 @@ export class StructuredToolPartController extends ControllerBase<StructuredToolP
     if (current === undefined || (current.status !== "failed" && current.status !== "cancelled")) {
       return failure(invalidInput("toolPart.retry", id, "a failed or cancelled part"));
     }
-    return this.update(id, { status: "queued" });
+    return this.updatePart(
+      id,
+      { status: "queued" },
+      { attemptToken: this.nextAttemptToken(id), clearError: true },
+    );
   }
 
   setExpanded(id: string, expanded: boolean): ControllerResult<StructuredToolPartSnapshot> {
@@ -450,6 +489,14 @@ export class StructuredToolPartController extends ControllerBase<StructuredToolP
     const id = input.text;
     if (id === undefined || id.length === 0 || id.length > MAX_STRUCTURED_TOOL_PART_ID_LENGTH)
       return failure(invalidInput("toolPart.dispatch", id ?? "missing", "a bounded part ID"));
+    if (input.instanceToken !== undefined) {
+      const current = this.partById(id);
+      if (current === undefined || input.instanceToken !== effectiveAttemptToken(current)) {
+        return failure(
+          invalidInput("toolPart.dispatch", input.instanceToken, "the current part attempt token"),
+        );
+      }
+    }
     const result =
       input.commandId === "tool-part.retry"
         ? this.retry(id)
@@ -473,6 +520,10 @@ export class StructuredToolPartController extends ControllerBase<StructuredToolP
       activated: true,
       snapshot: result.value,
     });
+  }
+
+  private nextAttemptToken(partId: string): string {
+    return `attempt-${this.nextRevision().toString(36)}-${stablePartHash(partId)}`;
   }
 
   private nextExpandedOrder(
@@ -551,15 +602,32 @@ function readInitialParts(options: StructuredToolPartControllerOptions): unknown
   }
 }
 
+function withInitialAttemptToken(part: StructuredToolPart): StructuredToolPart {
+  return part.attemptToken === undefined
+    ? Object.freeze({ ...part, attemptToken: INITIAL_ATTEMPT_TOKEN })
+    : part;
+}
+
+interface PartUpdateOptions {
+  readonly attemptToken?: string;
+  readonly clearError?: boolean;
+}
+
 function mergePart(
   current: StructuredToolPart,
   patch: StructuredToolPartPatch,
+  options: PartUpdateOptions = {},
 ): StructuredToolPart {
   const base = {
     id: current.id,
     messageId: current.messageId,
     callId: current.callId,
     status: patch.status ?? current.status,
+    ...(options.attemptToken === undefined
+      ? current.attemptToken === undefined
+        ? {}
+        : { attemptToken: current.attemptToken }
+      : { attemptToken: options.attemptToken }),
     ...(patch.title === undefined
       ? current.title === undefined
         ? {}
@@ -585,11 +653,13 @@ function mergePart(
         ? {}
         : { expanded: current.expanded }
       : { expanded: patch.expanded }),
-    ...(patch.error === undefined
-      ? current.error === undefined
-        ? {}
-        : { error: current.error }
-      : { error: patch.error }),
+    ...(options.clearError
+      ? {}
+      : patch.error === undefined
+        ? current.error === undefined
+          ? {}
+          : { error: current.error }
+        : { error: patch.error }),
   };
   switch (current.kind) {
     case "input":
@@ -638,6 +708,7 @@ function partByteLength(part: StructuredToolPart): number {
     part.id,
     part.messageId,
     part.callId,
+    part.attemptToken,
     part.title,
     part.toolName,
     part.parentCallId,
