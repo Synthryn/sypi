@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { validateRouteAdmission } from "./release-evidence-admission.mjs";
 import {
@@ -17,6 +19,20 @@ import {
 
 export const RELEASE_EVIDENCE_OUTPUT_SCHEMA = RELEASE_EVIDENCE_SCHEMA;
 export const RELEASE_EVIDENCE_WORKLOADS = REQUIRED_PERFORMANCE_WORKLOADS;
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const COMMIT_PATTERN = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
+
+/** Resolve the checked-out commit from Git, never from caller-controlled env. */
+export function resolveCurrentCommit(cwd = ROOT) {
+  const result = spawnSync("git", ["rev-parse", "--verify", "HEAD^{commit}"], {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  if (result.error !== undefined || result.status !== 0) return null;
+  const commit = result.stdout.trim();
+  return COMMIT_PATTERN.test(commit) ? commit : null;
+}
 
 function readJson(path, label) {
   if (!existsSync(path)) return null;
@@ -75,7 +91,7 @@ function validateRouteCase(caseValue, index, specRevision) {
   return id;
 }
 
-export function validateRouteEvidenceReport(value, admission = null) {
+export function validateRouteEvidenceReport(value, admission = null, currentCommit = null) {
   const report = requireRecord(value, "route evidence report");
   if (report.schemaVersion !== 1 || report.failClosed !== true) {
     throw new Error("route evidence report is not a fail-closed schema 1 report");
@@ -125,6 +141,7 @@ export function validateRouteEvidenceReport(value, admission = null) {
       admission,
       report,
       report.cases.filter((item) => routeClaimed(item, specRevision)),
+      currentCommit,
     );
   }
   return Object.freeze({
@@ -155,6 +172,7 @@ export function buildReleaseEvidenceDiagnostic({
   performanceEvidence = null,
   routeAdmission = null,
   performanceAdmission = null,
+  currentCommit = null,
   requirePhysical = false,
   requireDedicated = false,
 } = {}) {
@@ -169,7 +187,7 @@ export function buildReleaseEvidenceDiagnostic({
             "physical route",
             "provide the authenticated route worker receipt and release admission",
           )
-        : validateRouteEvidenceReport(routeReport, routeAdmission);
+        : validateRouteEvidenceReport(routeReport, routeAdmission, currentCommit);
   const performance =
     performanceEvidence === null
       ? blockedEvidence("dedicated performance", "provision the trusted dedicated host and signer")
@@ -178,7 +196,7 @@ export function buildReleaseEvidenceDiagnostic({
             "dedicated performance",
             "provide the trusted dedicated host receipt and release admission",
           )
-        : validatePerformanceReport(performanceEvidence, performanceAdmission);
+        : validatePerformanceReport(performanceEvidence, performanceAdmission, currentCommit);
   const blockers = [];
   if (route.status !== "passed" || route.physicalRouteClaims === 0) {
     blockers.push("physical route evidence remains conditional");
@@ -247,6 +265,8 @@ export async function main(args = process.argv.slice(2)) {
   const parsed = parseArguments(args);
   let diagnostic;
   try {
+    const hasAdmission =
+      parsed.routeAdmissionPath !== null || parsed.performanceAdmissionPath !== null;
     diagnostic = buildReleaseEvidenceDiagnostic({
       performanceEvidence:
         parsed.performanceEvidencePath === null
@@ -266,6 +286,7 @@ export async function main(args = process.argv.slice(2)) {
         parsed.routeAdmissionPath === null
           ? null
           : readJson(parsed.routeAdmissionPath, "route admission"),
+      currentCommit: hasAdmission ? resolveCurrentCommit(ROOT) : null,
     });
   } catch (error) {
     diagnostic = {

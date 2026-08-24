@@ -184,6 +184,21 @@ test("rejects a report that counts a forged or stale physical claim", () => {
 });
 
 test("requires every named workload and a bound evidence hash", () => {
+  assert.deepEqual(RELEASE_EVIDENCE_WORKLOADS, [
+    "no-op",
+    "one-cell",
+    "rows-1k",
+    "rows-10k",
+    "long-editor",
+    "stream-append",
+    "markdown-stream",
+    "editor",
+    "virtualized-10k",
+    "idle",
+    "stream",
+    "parser-flood",
+    "partial-writer",
+  ]);
   const evidence = performanceEvidence();
   const diagnostic = buildReleaseEvidenceDiagnostic({
     performanceEvidence: evidence,
@@ -266,7 +281,12 @@ test("rejects forged admission envelopes and exact-matrix mismatches", () => {
     signature: "a".repeat(64),
   };
   assert.throws(
-    () => buildReleaseEvidenceDiagnostic({ routeReport: report, routeAdmission }),
+    () =>
+      buildReleaseEvidenceDiagnostic({
+        routeReport: report,
+        routeAdmission,
+        currentCommit: "a".repeat(64),
+      }),
     /exact physical cases/u,
   );
 
@@ -292,8 +312,85 @@ test("rejects forged admission envelopes and exact-matrix mismatches", () => {
       buildReleaseEvidenceDiagnostic({
         performanceEvidence: evidence,
         performanceAdmission,
+        currentCommit: "a".repeat(64),
       }),
     /signature is invalid/u,
+  );
+});
+
+test("rejects authenticated evidence replayed after the checkout commit changes", () => {
+  const claimedCase = passedPhysicalRouteCase();
+  const route = routeReport([claimedCase], {
+    status: "passed",
+    claims: { physicalRouteClaims: 1 },
+    blockers: [],
+  });
+  const routeAdmission = {
+    schemaVersion: 1,
+    ticket: "P4-02",
+    kind: "physical-route",
+    algorithm: "ed25519",
+    issuer: "sytui-controlled-release-admission",
+    keyId: "sytui-control-plane-root-01",
+    commit: "a".repeat(64),
+    fixtureDigest: DIGEST,
+    specRevision: SPEC_REVISION,
+    testDate: "2026-08-20",
+    reportDigest: canonicalHash(route),
+    cases: [
+      {
+        id: claimedCase.id,
+        platform: "linux",
+        architecture: "x64",
+        route: "posix-pty",
+        evidenceDigest: DIGEST,
+      },
+    ],
+    signature: "a".repeat(64),
+  };
+  assert.throws(
+    () =>
+      buildReleaseEvidenceDiagnostic({
+        routeReport: route,
+        routeAdmission,
+        currentCommit: "b".repeat(64),
+      }),
+    /commit is stale for the current checkout/u,
+  );
+
+  const evidence = performanceEvidence();
+  const performanceAdmission = {
+    schemaVersion: 1,
+    ticket: "P4-04",
+    kind: "dedicated-performance",
+    algorithm: "ed25519",
+    issuer: "sytui-controlled-release-admission",
+    keyId: "sytui-control-plane-root-01",
+    commit: "a".repeat(64),
+    environmentId: evidence.environment.environmentId,
+    manifestHash: evidence.manifestHash,
+    artifactHash: evidence.artifactHash,
+    evidenceDigest: canonicalHash(evidence),
+    reportDigest: canonicalHash(evidence.report),
+    workloads: [...RELEASE_EVIDENCE_WORKLOADS],
+    signature: "a".repeat(64),
+  };
+  assert.throws(
+    () =>
+      buildReleaseEvidenceDiagnostic({
+        performanceEvidence: evidence,
+        performanceAdmission,
+        currentCommit: "b".repeat(64),
+      }),
+    /commit is stale for the current checkout/u,
+  );
+  assert.throws(
+    () =>
+      buildReleaseEvidenceDiagnostic({
+        performanceEvidence: evidence,
+        performanceAdmission,
+      }),
+    /requires a trusted current commit binding/u,
   );
 });
 

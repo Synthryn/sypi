@@ -61,6 +61,32 @@ function requireDigest(value, label) {
   return digest;
 }
 
+function requireCommit(value, label) {
+  const commit = requireString(value, label);
+  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(commit)) {
+    throw new Error(`${label} is malformed`);
+  }
+  return commit;
+}
+
+function validateCurrentCommit(admissionCommit, currentCommit, label) {
+  if (currentCommit === null) {
+    throw new Error(`${label} requires a trusted current commit binding`);
+  }
+  const expectedCommit = requireCommit(currentCommit, "trusted current commit");
+  if (admissionCommit !== expectedCommit) {
+    throw new Error(`${label}.commit is stale for the current checkout`);
+  }
+}
+
+function validateOptionalReportCommit(report, admissionCommit, label) {
+  if (report.commit === undefined) return;
+  const reportCommit = requireCommit(report.commit, `${label}.commit`);
+  if (reportCommit !== admissionCommit) {
+    throw new Error(`${label}.commit is not bound to the admission commit`);
+  }
+}
+
 function canonicalize(value) {
   if (Array.isArray(value)) return `[${value.map(canonicalize).join(",")}]`;
   if (isRecord(value)) {
@@ -131,14 +157,11 @@ function validateAdmissionHeader(admission, fields, ticket, kind, label) {
   ) {
     throw new Error(`${label} schema, kind, issuer, or key is not approved`);
   }
-  const commit = requireString(value.commit, `${label}.commit`);
-  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(commit)) {
-    throw new Error(`${label}.commit is malformed`);
-  }
+  requireCommit(value.commit, `${label}.commit`);
   return value;
 }
 
-export function validateRouteAdmission(admission, report, physicalCases) {
+export function validateRouteAdmission(admission, report, physicalCases, currentCommit = null) {
   const value = validateAdmissionHeader(
     admission,
     ROUTE_ADMISSION_FIELDS,
@@ -152,6 +175,8 @@ export function validateRouteAdmission(admission, report, physicalCases) {
   if (value.fixtureDigest !== report.fixtureDigest) {
     throw new Error("route admission fixture digest is stale");
   }
+  validateCurrentCommit(value.commit, currentCommit, "route admission");
+  validateOptionalReportCommit(report, value.commit, "route evidence report");
   if (value.reportDigest !== canonicalHash(report)) {
     throw new Error("route admission report digest does not match the report");
   }
@@ -191,6 +216,7 @@ export function validatePerformanceAdmission(
   environment,
   report,
   requiredWorkloads,
+  currentCommit = null,
 ) {
   const value = validateAdmissionHeader(
     admission,
@@ -202,6 +228,9 @@ export function validatePerformanceAdmission(
   if (value.environmentId !== environment.environmentId) {
     throw new Error("performance admission environment binding is stale");
   }
+  validateCurrentCommit(value.commit, currentCommit, "performance admission");
+  validateOptionalReportCommit(receipt, value.commit, "dedicated performance evidence");
+  validateOptionalReportCommit(report, value.commit, "dedicated performance report");
   if (value.manifestHash !== receipt.manifestHash || value.artifactHash !== receipt.artifactHash) {
     throw new Error("performance admission artifact binding is stale");
   }

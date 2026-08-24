@@ -8,12 +8,19 @@ export const SPEC_REVISION_PATTERN =
 export const RELEASE_EVIDENCE_SCHEMA = 1;
 export const ROUTE_STATUSES = new Set(["conditional", "failed", "passed", "unavailable"]);
 export const REQUIRED_PERFORMANCE_WORKLOADS = Object.freeze([
-  "editor",
-  "parser-flood",
-  "partial-writer",
-  "idle",
+  "no-op",
+  "one-cell",
   "rows-1k",
   "rows-10k",
+  "long-editor",
+  "stream-append",
+  "markdown-stream",
+  "editor",
+  "virtualized-10k",
+  "idle",
+  "stream",
+  "parser-flood",
+  "partial-writer",
 ]);
 
 export function isRecord(value) {
@@ -42,7 +49,7 @@ export function hashJson(value) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
-export function validatePerformanceReport(value, admission = null) {
+export function validatePerformanceReport(value, admission = null, currentCommit = null) {
   const receipt = requireRecord(value, "dedicated performance evidence");
   if (receipt.schemaVersion !== 1 || receipt.ticket !== "P4-04") {
     throw new Error("dedicated performance evidence schema or ticket is unsupported");
@@ -129,6 +136,7 @@ export function validatePerformanceReport(value, admission = null) {
     environment,
     report,
     REQUIRED_PERFORMANCE_WORKLOADS,
+    currentCommit,
   );
   return Object.freeze({ status: "passed", environmentId: environment.environmentId });
 }
