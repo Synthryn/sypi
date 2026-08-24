@@ -11,70 +11,107 @@ import {
   RELEASE_EVIDENCE_WORKLOADS,
   validateRouteEvidenceReport,
 } from "./release-evidence-gate.mjs";
+import {
+  RELEASE_EVIDENCE_FIXTURE_DIGEST,
+  RELEASE_EVIDENCE_NODE_RUNTIMES,
+  RELEASE_EVIDENCE_PHYSICAL_CASES,
+  RELEASE_EVIDENCE_ROSTER,
+  RELEASE_EVIDENCE_ROSTER_CASES,
+  RELEASE_EVIDENCE_ROSTER_COVERAGE,
+  RELEASE_EVIDENCE_ROSTER_DIGEST,
+  RELEASE_EVIDENCE_ROSTER_VERSION,
+} from "./release-evidence-roster.generated-data.mjs";
+import { validateMandatoryRoster } from "./release-evidence-roster-validation.mjs";
 
 const SPEC_REVISION = "sytui.core:0.5";
 const DIGEST = "a".repeat(64);
+const COMMIT = "a".repeat(64);
 
-function routeCase(overrides = {}) {
+function coverage(enabled = false) {
+  return Object.fromEntries(
+    Object.entries(RELEASE_EVIDENCE_ROSTER_COVERAGE).map(([name, caseIds]) => [
+      name,
+      {
+        status: enabled ? "enabled" : "disabled",
+        caseIds: [...caseIds],
+        reason: enabled ? "all mandatory cases passed" : "trusted worker evidence is unavailable",
+      },
+    ]),
+  );
+}
+
+function physicalObservation(admitted = false) {
   return {
-    id: "terminal-linux-x64-pty",
-    matrix: "terminal",
-    status: "conditional",
+    routeObserved: admitted,
+    ptyObserved: admitted,
+    physicalClaim: admitted,
+    coverageObserved: admitted,
+    capabilityDisabled: !admitted,
+    receipt: {
+      status: admitted ? "observed" : "skipped",
+      state: admitted ? "observed" : "unknown",
+      physicalRouteClaim: admitted,
+      specRevision: SPEC_REVISION,
+    },
+  };
+}
+
+function caseFor(expected, complete = false) {
+  const isPhysical = expected.matrix === "terminal";
+  const isNative = expected.matrix === "accessibility" && expected.kind === "native-bridge";
+  const observed = isPhysical
+    ? physicalObservation(complete)
+    : {
+        status: complete ? "passed" : "conditional",
+        nativeClaim: isNative && complete,
+        coverage: expected.coverage,
+        coverageObserved: complete,
+        capabilityDisabled: !complete,
+      };
+  return {
+    id: expected.id,
+    matrix: expected.matrix,
+    kind: expected.kind,
+    coverage: expected.coverage,
+    ...(isPhysical
+      ? {
+          platform: expected.platform,
+          architecture: expected.architecture,
+          route: expected.route,
+        }
+      : {}),
+    status: complete ? "passed" : "conditional",
     match: true,
     evidenceDigest: DIGEST,
-    nextCommand: "run authenticated route worker",
-    blocker: { nextCommand: "run authenticated route worker" },
-    observed: {
-      routeObserved: false,
-      ptyObserved: false,
-      physicalClaim: false,
-      coverageObserved: false,
-      capabilityDisabled: true,
-      receipt: {
-        status: "skipped",
-        state: "unknown",
-        physicalRouteClaim: false,
-        specRevision: SPEC_REVISION,
-      },
-    },
-    ...overrides,
+    nextCommand: complete ? "none" : "run authenticated release worker",
+    blocker: complete ? null : { nextCommand: "run authenticated release worker" },
+    observed,
   };
 }
 
-function routeReport(cases = [routeCase()], overrides = {}) {
-  return {
+function routeReport(overrides = {}) {
+  const complete = overrides.complete === true;
+  const cases = RELEASE_EVIDENCE_ROSTER_CASES.map((expected) => caseFor(expected, complete));
+  const report = {
     schemaVersion: 1,
-    fixtureDigest: DIGEST,
+    rosterVersion: RELEASE_EVIDENCE_ROSTER_VERSION,
+    rosterDigest: RELEASE_EVIDENCE_ROSTER_DIGEST,
+    fixtureDigest: RELEASE_EVIDENCE_FIXTURE_DIGEST,
     testDate: "2026-08-20",
     specRevision: SPEC_REVISION,
-    status: "conditional",
+    status: complete ? "passed" : "conditional",
     failClosed: true,
     cases,
-    claims: { physicalRouteClaims: 0 },
-    blockers: [{ id: "route", nextCommand: "run authenticated route worker" }],
-    ...overrides,
-  };
-}
-
-function passedPhysicalRouteCase() {
-  return routeCase({
-    status: "passed",
-    blocker: null,
-    nextCommand: "none",
-    observed: {
-      routeObserved: true,
-      ptyObserved: true,
-      physicalClaim: true,
-      coverageObserved: true,
-      capabilityDisabled: false,
-      receipt: {
-        status: "observed",
-        state: "observed",
-        physicalRouteClaim: true,
-        specRevision: SPEC_REVISION,
-      },
+    coverage: coverage(complete),
+    claims: {
+      physicalRouteClaims: complete ? RELEASE_EVIDENCE_PHYSICAL_CASES.length : 0,
+      nativeAccessibilityClaims: complete ? 2 : 0,
     },
-  });
+    blockers: complete ? [] : [{ id: "route", nextCommand: "run authenticated release worker" }],
+  };
+  if (overrides.caseMutator !== undefined) overrides.caseMutator(report.cases);
+  const { complete: _complete, caseMutator: _caseMutator, ...rest } = overrides;
+  return { ...report, ...rest };
 }
 
 function performanceEvidence(overrides = {}) {
@@ -121,7 +158,7 @@ function performanceAdmissionFor(evidence, overrides = {}) {
     algorithm: "ed25519",
     issuer: "sytui-controlled-release-admission",
     keyId: "sytui-control-plane-root-01",
-    commit: "a".repeat(64),
+    commit: COMMIT,
     environmentId: evidence.environment.environmentId,
     manifestHash: evidence.manifestHash,
     artifactHash: evidence.artifactHash,
@@ -163,43 +200,88 @@ test("blocks absent physical and dedicated evidence without making claims", () =
   assert.equal(diagnostic.blockers.length, 2);
 });
 
-test("accepts only a receipt-backed physical route claim", () => {
-  const report = routeReport();
+test("accepts a complete versioned roster with Node 22 and 24 coverage", () => {
+  const report = routeReport({ complete: true });
+  const binding = validateMandatoryRoster(report);
+  assert.deepEqual(RELEASE_EVIDENCE_NODE_RUNTIMES, ["node-22", "node-24"]);
+  assert.equal(Object.isFrozen(RELEASE_EVIDENCE_ROSTER), true);
+  assert.equal(Object.isFrozen(RELEASE_EVIDENCE_ROSTER.cases), true);
+  assert.equal(binding.rosterVersion, RELEASE_EVIDENCE_ROSTER_VERSION);
+  assert.equal(binding.rosterDigest, RELEASE_EVIDENCE_ROSTER_DIGEST);
   const validated = validateRouteEvidenceReport(report);
   assert.equal(validated.physicalRouteClaims, 0);
-
-  const claimedCase = passedPhysicalRouteCase();
-  const claimed = validateRouteEvidenceReport(
-    routeReport([claimedCase], {
-      status: "passed",
-      claims: { physicalRouteClaims: 1 },
-      blockers: [],
-    }),
-  );
-  assert.equal(claimed.physicalRouteClaims, 0);
-  const diagnostic = buildReleaseEvidenceDiagnostic({
-    routeReport: routeReport([claimedCase], {
-      status: "passed",
-      claims: { physicalRouteClaims: 1 },
-      blockers: [],
-    }),
-    performanceEvidence: performanceEvidence(),
-  });
-  assert.equal(diagnostic.status, "blocked");
-  assert.equal(diagnostic.claims.physicalRouteClaims, 0);
-  assert.equal(diagnostic.claims.dedicatedPerformance, false);
+  assert.equal(validated.caseCount, RELEASE_EVIDENCE_ROSTER_CASES.length);
 });
 
-test("rejects a report that counts a forged or stale physical claim", () => {
+test("preserves a local conditional report without physical or native claims", () => {
+  const validated = validateRouteEvidenceReport(routeReport());
+  assert.equal(validated.physicalRouteClaims, 0);
+  assert.equal(validated.nativeAccessibilityClaims, 0);
+});
+
+test("rejects a signed subset, an extra case, and stale roster or fixture digests", () => {
   assert.throws(
     () =>
-      validateRouteEvidenceReport(routeReport([routeCase({ observed: { physicalClaim: true } })])),
-    /unadmitted physical route claim/u,
+      validateRouteEvidenceReport(
+        routeReport({
+          caseMutator: (cases) => cases.splice(0, 1),
+        }),
+      ),
+    /exact mandatory roster/u,
   );
   assert.throws(
     () =>
-      validateRouteEvidenceReport(routeReport([routeCase()], { status: "passed", blockers: [] })),
-    /passed while a case was not passed/u,
+      validateRouteEvidenceReport(
+        routeReport({
+          caseMutator: (cases) => cases.push({ ...cases[0], id: "unadmitted-extra" }),
+        }),
+      ),
+    /exact mandatory roster/u,
+  );
+  assert.throws(
+    () => validateRouteEvidenceReport(routeReport({ rosterDigest: "b".repeat(64) })),
+    /roster digest is stale/u,
+  );
+  assert.throws(
+    () => validateRouteEvidenceReport(routeReport({ fixtureDigest: "b".repeat(64) })),
+    /fixture digest is stale/u,
+  );
+});
+
+test("rejects zero native claims and incomplete full-matrix coverage", () => {
+  assert.throws(
+    () =>
+      validateRouteEvidenceReport(
+        routeReport({
+          complete: true,
+          caseMutator: (cases) => {
+            const native = cases.find((item) => item.id === "accessibility-native-bridge");
+            if (native !== undefined) native.observed.nativeClaim = false;
+          },
+          claims: {
+            physicalRouteClaims: RELEASE_EVIDENCE_PHYSICAL_CASES.length,
+            nativeAccessibilityClaims: 0,
+          },
+        }),
+      ),
+    /native accessibility claim count is not derived/u,
+  );
+  assert.throws(
+    () =>
+      validateRouteEvidenceReport(
+        routeReport({
+          complete: true,
+          caseMutator: (cases) => {
+            const target = cases.find((item) => item.id === "install-packed-install");
+            if (target !== undefined) {
+              target.status = "conditional";
+              target.blocker = { nextCommand: "run authenticated release worker" };
+              target.nextCommand = "run authenticated release worker";
+            }
+          },
+        }),
+      ),
+    /passed without full mandatory coverage/u,
   );
 });
 
@@ -262,7 +344,7 @@ test("rejects unknown workloads and stale receipt bindings", () => {
 
   const staleReceipt = {
     ...evidence,
-    commit: "a".repeat(64),
+    commit: COMMIT,
     evidenceHash: undefined,
   };
   staleReceipt.evidenceHash = hashJson(staleReceipt);
@@ -297,22 +379,16 @@ test("rejects unknown workloads and stale receipt bindings", () => {
         performanceAdmission: performanceAdmissionFor(staleArtifactEvidence, {
           artifactHash: evidence.artifactHash,
         }),
-        currentCommit: "a".repeat(64),
+        currentCommit: COMMIT,
       }),
     /performance admission artifact binding is stale/u,
   );
 });
 
 test("required evidence refuses self-hashed receipts without an admission", () => {
-  const routeReportValue = routeReport([passedPhysicalRouteCase()], {
-    status: "passed",
-    claims: { physicalRouteClaims: 1 },
-    blockers: [],
-  });
   const evidence = performanceEvidence();
-
   const physical = buildReleaseEvidenceDiagnostic({
-    routeReport: routeReportValue,
+    routeReport: routeReport({ complete: true }),
     performanceEvidence: evidence,
     requirePhysical: true,
   });
@@ -324,7 +400,7 @@ test("required evidence refuses self-hashed receipts without an admission", () =
   assert.match(physical.route.reason, /authenticated release admission is configured/u);
 
   const dedicated = buildReleaseEvidenceDiagnostic({
-    routeReport: routeReportValue,
+    routeReport: routeReport({ complete: true }),
     performanceEvidence: evidence,
     requireDedicated: true,
   });
@@ -336,13 +412,8 @@ test("required evidence refuses self-hashed receipts without an admission", () =
   assert.match(dedicated.performance.reason, /authenticated release admission is configured/u);
 });
 
-test("rejects forged admission envelopes and exact-matrix mismatches", () => {
-  const claimedCase = passedPhysicalRouteCase();
-  const report = routeReport([claimedCase], {
-    status: "passed",
-    claims: { physicalRouteClaims: 1 },
-    blockers: [],
-  });
+test("rejects forged admissions and exact-matrix mismatches", () => {
+  const report = routeReport({ complete: true });
   const routeAdmission = {
     schemaVersion: 1,
     ticket: "P4-02",
@@ -350,10 +421,13 @@ test("rejects forged admission envelopes and exact-matrix mismatches", () => {
     algorithm: "ed25519",
     issuer: "sytui-controlled-release-admission",
     keyId: "sytui-control-plane-root-01",
-    commit: "a".repeat(64),
-    fixtureDigest: DIGEST,
+    commit: COMMIT,
+    fixtureDigest: RELEASE_EVIDENCE_FIXTURE_DIGEST,
+    rosterVersion: RELEASE_EVIDENCE_ROSTER_VERSION,
+    rosterDigest: RELEASE_EVIDENCE_ROSTER_DIGEST,
     specRevision: SPEC_REVISION,
     testDate: "2026-08-20",
+    nativeAccessibilityClaims: 2,
     reportDigest: canonicalHash(report),
     cases: [
       {
@@ -371,46 +445,26 @@ test("rejects forged admission envelopes and exact-matrix mismatches", () => {
       buildReleaseEvidenceDiagnostic({
         routeReport: report,
         routeAdmission,
-        currentCommit: "a".repeat(64),
+        currentCommit: COMMIT,
       }),
-    /exact physical cases/u,
+    /exact physical roster/u,
   );
 
   const evidence = performanceEvidence();
-  const performanceAdmission = {
-    schemaVersion: 1,
-    ticket: "P4-04",
-    kind: "dedicated-performance",
-    algorithm: "ed25519",
-    issuer: "sytui-controlled-release-admission",
-    keyId: "sytui-control-plane-root-01",
-    commit: "a".repeat(64),
-    environmentId: evidence.environment.environmentId,
-    manifestHash: evidence.manifestHash,
-    artifactHash: evidence.artifactHash,
-    evidenceDigest: canonicalHash(evidence),
-    reportDigest: canonicalHash(evidence.report),
-    workloads: [...RELEASE_EVIDENCE_WORKLOADS],
-    signature: "a".repeat(64),
-  };
+  const performanceAdmission = performanceAdmissionFor(evidence);
   assert.throws(
     () =>
       buildReleaseEvidenceDiagnostic({
         performanceEvidence: evidence,
         performanceAdmission,
-        currentCommit: "a".repeat(64),
+        currentCommit: COMMIT,
       }),
     /signature is invalid/u,
   );
 });
 
 test("rejects authenticated evidence replayed after the checkout commit changes", () => {
-  const claimedCase = passedPhysicalRouteCase();
-  const route = routeReport([claimedCase], {
-    status: "passed",
-    claims: { physicalRouteClaims: 1 },
-    blockers: [],
-  });
+  const report = routeReport({ complete: true });
   const routeAdmission = {
     schemaVersion: 1,
     ticket: "P4-02",
@@ -418,49 +472,34 @@ test("rejects authenticated evidence replayed after the checkout commit changes"
     algorithm: "ed25519",
     issuer: "sytui-controlled-release-admission",
     keyId: "sytui-control-plane-root-01",
-    commit: "a".repeat(64),
-    fixtureDigest: DIGEST,
+    commit: COMMIT,
+    fixtureDigest: RELEASE_EVIDENCE_FIXTURE_DIGEST,
+    rosterVersion: RELEASE_EVIDENCE_ROSTER_VERSION,
+    rosterDigest: RELEASE_EVIDENCE_ROSTER_DIGEST,
     specRevision: SPEC_REVISION,
     testDate: "2026-08-20",
-    reportDigest: canonicalHash(route),
-    cases: [
-      {
-        id: claimedCase.id,
-        platform: "linux",
-        architecture: "x64",
-        route: "posix-pty",
-        evidenceDigest: DIGEST,
-      },
-    ],
+    nativeAccessibilityClaims: 2,
+    reportDigest: canonicalHash(report),
+    cases: RELEASE_EVIDENCE_PHYSICAL_CASES.map((expected) => ({
+      id: expected.id,
+      platform: expected.platform,
+      architecture: expected.architecture,
+      route: expected.route,
+      evidenceDigest: DIGEST,
+    })),
     signature: "a".repeat(64),
   };
   assert.throws(
     () =>
       buildReleaseEvidenceDiagnostic({
-        routeReport: route,
+        routeReport: report,
         routeAdmission,
         currentCommit: "b".repeat(64),
       }),
     /commit is stale for the current checkout/u,
   );
-
   const evidence = performanceEvidence();
-  const performanceAdmission = {
-    schemaVersion: 1,
-    ticket: "P4-04",
-    kind: "dedicated-performance",
-    algorithm: "ed25519",
-    issuer: "sytui-controlled-release-admission",
-    keyId: "sytui-control-plane-root-01",
-    commit: "a".repeat(64),
-    environmentId: evidence.environment.environmentId,
-    manifestHash: evidence.manifestHash,
-    artifactHash: evidence.artifactHash,
-    evidenceDigest: canonicalHash(evidence),
-    reportDigest: canonicalHash(evidence.report),
-    workloads: [...RELEASE_EVIDENCE_WORKLOADS],
-    signature: "a".repeat(64),
-  };
+  const performanceAdmission = performanceAdmissionFor(evidence);
   assert.throws(
     () =>
       buildReleaseEvidenceDiagnostic({

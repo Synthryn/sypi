@@ -16,6 +16,7 @@ import {
   requireString,
   validatePerformanceReport,
 } from "./release-evidence-gate-support.mjs";
+import { validateMandatoryRoster } from "./release-evidence-roster-validation.mjs";
 
 export const RELEASE_EVIDENCE_OUTPUT_SCHEMA = RELEASE_EVIDENCE_SCHEMA;
 export const RELEASE_EVIDENCE_WORKLOADS = REQUIRED_PERFORMANCE_WORKLOADS;
@@ -106,6 +107,7 @@ export function validateRouteEvidenceReport(value, admission = null, currentComm
   if (!Array.isArray(report.cases) || report.cases.length === 0) {
     throw new Error("route evidence report has no cases");
   }
+  const roster = validateMandatoryRoster(report);
   const ids = new Set();
   for (const [index, caseValue] of report.cases.entries()) {
     const id = validateRouteCase(caseValue, index, specRevision);
@@ -122,8 +124,12 @@ export function validateRouteEvidenceReport(value, admission = null, currentComm
   if (claims.physicalRouteClaims !== physicalRouteClaims) {
     throw new Error("route evidence report physical claim count is not derived from receipts");
   }
+  const nativeAccessibilityClaims = roster.nativeAccessibilityClaims;
   if (report.status === "passed" && report.cases.some((item) => item.status !== "passed")) {
     throw new Error("route evidence report passed while a case was not passed");
+  }
+  if (physicalRouteClaims > 0 && (report.status !== "passed" || nativeAccessibilityClaims === 0)) {
+    throw new Error("route evidence report physical claim lacks complete mandatory coverage");
   }
   if (report.status === "passed" && report.blockers?.length !== 0) {
     throw new Error("route evidence report passed with blockers");
@@ -147,6 +153,7 @@ export function validateRouteEvidenceReport(value, admission = null, currentComm
   return Object.freeze({
     status: report.status,
     physicalRouteClaims,
+    nativeAccessibilityClaims,
     caseCount: report.cases.length,
   });
 }

@@ -200,9 +200,10 @@ export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
     nextSplit: "split release matrix rendering from report assembly",
   }),
   "scripts/sytui/release-evidence-admission.mjs": splitBudget(225, 38),
-  "scripts/sytui/release-evidence-admission-shared.mjs": splitBudget(165, 30),
+  "scripts/sytui/release-evidence-admission-shared.mjs": splitBudget(168, 30),
   "scripts/sytui/release-evidence-gate-support.mjs": splitBudget(150, 40),
   "scripts/sytui/release-evidence-gate.mjs": splitBudget(407, 105),
+  "scripts/sytui/release-evidence-roster-validation.mjs": splitBudget(160, 55),
   "scripts/sytui/security-fuzz-case.mjs": Object.freeze({
     maxLines: 1028,
     maxComplexity: 247,

@@ -12,6 +12,12 @@ import {
   validateOptionalReportCommit,
   verifyAdmissionSignature,
 } from "./release-evidence-admission-shared.mjs";
+import {
+  RELEASE_EVIDENCE_FIXTURE_DIGEST,
+  RELEASE_EVIDENCE_PHYSICAL_CASES,
+  RELEASE_EVIDENCE_ROSTER_DIGEST,
+  RELEASE_EVIDENCE_ROSTER_VERSION,
+} from "./release-evidence-roster.generated-data.mjs";
 
 function requireCondition(condition, message) {
   if (!condition) throw new Error(message);
@@ -33,6 +39,23 @@ export function validateRouteAdmission(admission, report, physicalCases, current
     value.fixtureDigest === report.fixtureDigest,
     "route admission fixture digest is stale",
   );
+  requireCondition(
+    value.fixtureDigest === RELEASE_EVIDENCE_FIXTURE_DIGEST,
+    "route admission fixture digest is not the approved roster fixture",
+  );
+  requireCondition(
+    value.rosterVersion === RELEASE_EVIDENCE_ROSTER_VERSION &&
+      value.rosterDigest === RELEASE_EVIDENCE_ROSTER_DIGEST &&
+      report.rosterVersion === RELEASE_EVIDENCE_ROSTER_VERSION &&
+      report.rosterDigest === RELEASE_EVIDENCE_ROSTER_DIGEST,
+    "route admission roster binding is stale",
+  );
+  requireCondition(
+    Number.isSafeInteger(value.nativeAccessibilityClaims) &&
+      value.nativeAccessibilityClaims > 0 &&
+      value.nativeAccessibilityClaims === report.claims?.nativeAccessibilityClaims,
+    "route admission has no complete native accessibility claim",
+  );
   validateCurrentCommit(value.commit, currentCommit, "route admission");
   validateOptionalReportCommit(report, value.commit, "route evidence report");
   requireCondition(
@@ -40,8 +63,8 @@ export function validateRouteAdmission(admission, report, physicalCases, current
     "route admission report digest does not match the report",
   );
   requireCondition(
-    Array.isArray(value.cases) && value.cases.length === physicalCases.length,
-    "route admission matrix does not cover exactly the claimed cases",
+    Array.isArray(value.cases) && value.cases.length === RELEASE_EVIDENCE_PHYSICAL_CASES.length,
+    "route admission matrix does not cover the exact physical roster",
   );
   const admittedCases = value.cases.map((candidate, index) => {
     const item = requireRecord(candidate, `route admission cases[${index}]`);
@@ -57,13 +80,17 @@ export function validateRouteAdmission(admission, report, physicalCases, current
     requireDigest(item.evidenceDigest, `route admission cases[${index}].evidenceDigest`);
     return item;
   });
-  const expectedCases = physicalCases.map((item) => ({
-    id: item.id,
-    platform: item.platform,
-    architecture: item.architecture,
-    route: item.route,
-    evidenceDigest: item.evidenceDigest,
-  }));
+  const expectedCases = RELEASE_EVIDENCE_PHYSICAL_CASES.map((expected) => {
+    const item = report.cases.find((candidate) => candidate.id === expected.id);
+    requireCondition(item !== undefined, `route admission is missing roster case ${expected.id}`);
+    return {
+      id: item.id,
+      platform: item.platform,
+      architecture: item.architecture,
+      route: item.route,
+      evidenceDigest: item.evidenceDigest,
+    };
+  });
   requireCondition(
     canonicalize(admittedCases) === canonicalize(expectedCases),
     "route admission matrix does not bind the exact physical cases",
