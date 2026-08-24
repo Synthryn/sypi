@@ -364,6 +364,17 @@ describe("SyTUI Diff surface", () => {
     expect(surface.children.at(-1)?.children).toHaveLength(1);
   });
 
+  it("falls back before materializing oversized explicit span text", () => {
+    const spans = Array.from({ length: MAX_DIFF_SPANS_PER_LINE }, () => ({
+      kind: "equal" as const,
+      text: "x".repeat(MAX_DIFF_LINE_LENGTH),
+    }));
+    const surface = Diff({ lines: [{ kind: "context", spans }], intraline: false });
+
+    expect(surface.children).toHaveLength(1);
+    expect(textOf(surface)).toContain("diff intraline spans truncated");
+  });
+
   it("bounds structured line sanitization before materializing the row", () => {
     const source = `${"x".repeat(MAX_DIFF_LINE_LENGTH * 2)}\u001bhidden`;
     const surface = Diff({

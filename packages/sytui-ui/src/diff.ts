@@ -1,5 +1,4 @@
 import type { CatalogueComponent } from "./component-types.ts";
-import { segmentUnicode } from "@sytui/core";
 import {
   View as NativeView,
   type StyleClassName,
@@ -17,11 +16,15 @@ import {
   boundedLine,
   DIFF_SPANS_TRUNCATION_MARKER,
   MAX_DIFF_LINE_LENGTH,
-  MAX_DIFF_SPANS_PER_LINE,
-  normalizeSpans,
   requireSpansContent,
   spansText,
 } from "./diff-spans.ts";
+import {
+  admitExplicitSpans,
+  createIntralineBudget,
+  withIntralineSpans,
+  type IntralineBudget,
+} from "./diff-intraline.ts";
 
 export const DEFAULT_DIFF_MAX_LINES = 512;
 export const MAX_DIFF_LINES = 8_192;
@@ -29,12 +32,7 @@ export const MAX_DIFF_MATERIALIZED = 2_048;
 export const MAX_DIFF_SOURCE_LENGTH = 4 * 1024 * 1024;
 export const MAX_DIFF_LABEL_LENGTH = 4_096;
 export const MAX_DIFF_SEMANTIC_PREVIEW_LENGTH = 4_096;
-export const MAX_DIFF_INTRA_LINE_GRAPHEMES = 2_048;
-/** Aggregate grapheme segmentation and dynamic-programming work per Diff surface. */
-export const MAX_DIFF_INTRA_LINE_WORK = 4_000_000;
-const MAX_DIFF_INTRA_LINE_OPERATIONS = 32_768;
-/** Maximum dynamic-programming cells admitted for one intraline pair. */
-const MAX_DIFF_INTRA_LINE_MATRIX_CELLS = 1_048_576;
+export { MAX_DIFF_INTRA_LINE_GRAPHEMES, MAX_DIFF_INTRA_LINE_WORK } from "./diff-intraline.ts";
 export { MAX_DIFF_LINE_LENGTH, MAX_DIFF_SPANS_PER_LINE } from "./diff-spans.ts";
 
 export type DiffLineKind = "added" | "removed" | "context" | "hunk" | "meta";
@@ -214,16 +212,20 @@ function resolveInput(input: DiffInput): DiffInput {
 }
 
 function normalizeRows(input: DiffInput, intraline: boolean): readonly NormalizedDiffLine[] {
+  const budget = createIntralineBudget();
   if (input.rows !== undefined)
-    return withIntralineSpans(normalizeStructuredRows(input.rows), intraline);
-  if (input.source !== undefined) return normalizePatch(input.source, intraline);
+    return withIntralineSpans(normalizeStructuredRows(input.rows, budget), intraline, budget);
+  if (input.source !== undefined) return normalizePatch(input.source, intraline, budget);
   if (input.before !== undefined || input.after !== undefined) {
-    return compareSources(input.before ?? "", input.after ?? "", intraline);
+    return compareSources(input.before ?? "", input.after ?? "", intraline, budget);
   }
   return [];
 }
 
-function normalizeStructuredRows(rows: readonly DiffLineInput[]): readonly NormalizedDiffLine[] {
+function normalizeStructuredRows(
+  rows: readonly DiffLineInput[],
+  budget: IntralineBudget,
+): readonly NormalizedDiffLine[] {
   const normalized: NormalizedDiffLine[] = [];
   let oldLine = 1;
   let newLine = 1;
@@ -231,7 +233,7 @@ function normalizeStructuredRows(rows: readonly DiffLineInput[]): readonly Norma
   for (let index = 0; index < limit; index += 1) {
     const source = rows[index];
     if (source === undefined) continue;
-    const row = normalizeStructuredRow(source, index, oldLine, newLine);
+    const row = normalizeStructuredRow(source, index, oldLine, newLine, budget);
     normalized.push(row);
     if (row.oldLine !== undefined) oldLine = row.oldLine + 1;
     else if (row.kind === "removed" || row.kind === "context") oldLine += 1;
@@ -247,6 +249,7 @@ function normalizeStructuredRow(
   index: number,
   oldLine: number,
   newLine: number,
+  budget: IntralineBudget,
 ): NormalizedDiffLine {
   if (typeof source === "string") {
     return {
@@ -259,24 +262,23 @@ function normalizeStructuredRow(
   }
   const kind = normalizeKind(source.kind ?? source.type);
   const sourceContent = source.content ?? source.text;
-  const spansOverflowed =
-    source.spans !== undefined && source.spans.length > MAX_DIFF_SPANS_PER_LINE;
-  const providedSpans =
-    source.spans === undefined || spansOverflowed ? undefined : normalizeSpans(source.spans);
+  const spanAdmission = admitExplicitSpans(source.spans, sourceContent, budget);
   const fallbackSpansText =
-    spansOverflowed && sourceContent === undefined
-      ? boundedSpansText(source.spans ?? [])
+    spanAdmission.fallback && sourceContent === undefined
+      ? boundedSpansText(Array.isArray(source.spans) ? source.spans : [])
       : undefined;
   const content = boundedLine(
     sourceContent ??
-      (providedSpans === undefined
+      (spanAdmission.spans === undefined
         ? fallbackSpansText === undefined
           ? ""
           : `${fallbackSpansText} ${DIFF_SPANS_TRUNCATION_MARKER}`
-        : spansText(providedSpans)),
+        : spansText(spanAdmission.spans)),
   );
   const spans =
-    providedSpans === undefined ? undefined : requireSpansContent(providedSpans, content);
+    spanAdmission.spans === undefined
+      ? undefined
+      : requireSpansContent(spanAdmission.spans, content);
   const explicitOld = safeLineNumber(source.oldLine ?? source.oldLineNumber);
   const explicitNew = safeLineNumber(source.newLine ?? source.newLineNumber);
   return {
@@ -297,7 +299,11 @@ function normalizeStructuredRow(
   };
 }
 
-function normalizePatch(source: string, intraline: boolean): readonly NormalizedDiffLine[] {
+function normalizePatch(
+  source: string,
+  intraline: boolean,
+  budget: IntralineBudget,
+): readonly NormalizedDiffLine[] {
   const bounded = boundedText(source, MAX_DIFF_SOURCE_LENGTH);
   const lines = splitSourceLines(bounded);
   const normalized: NormalizedDiffLine[] = [];
@@ -360,13 +366,14 @@ function normalizePatch(source: string, intraline: boolean): readonly Normalized
   }
   if (lines.length > MAX_DIFF_LINES - 1 || bounded.length < source.length) truncated = true;
   if (truncated) normalized.push(truncationRow(normalized.length));
-  return withIntralineSpans(normalized, intraline);
+  return withIntralineSpans(normalized, intraline, budget);
 }
 
 function compareSources(
   before: DiffSource,
   after: DiffSource,
   intraline: boolean,
+  budget: IntralineBudget,
 ): readonly NormalizedDiffLine[] {
   const oldLines = sourceLines(before);
   const newLines = sourceLines(after);
@@ -421,7 +428,7 @@ function compareSources(
   ) {
     result.push(truncationRow(result.length));
   }
-  return withIntralineSpans(result, intraline);
+  return withIntralineSpans(result, intraline, budget);
 }
 
 const MAX_DIFF_COMPARISON_LINES = 512;
@@ -605,210 +612,6 @@ const DIFF_SPAN_CLASS_NAMES: Readonly<Record<DiffSpanKind, StyleClassName>> = Ob
 
 function spanClassName(kind: DiffSpanKind): StyleClassName {
   return DIFF_SPAN_CLASS_NAMES[kind];
-}
-
-function withIntralineSpans(
-  rows: readonly NormalizedDiffLine[],
-  enabled: boolean,
-): readonly NormalizedDiffLine[] {
-  const result = [...rows];
-  const budget: IntralineBudget = {
-    workRemaining: MAX_DIFF_INTRA_LINE_WORK,
-    operationsRemaining: MAX_DIFF_INTRA_LINE_OPERATIONS,
-    spansRemaining: MAX_DIFF_INTRA_LINE_OPERATIONS,
-  };
-  for (let index = 0; index < result.length; index += 1) {
-    const row = result[index];
-    if (row?.spans === undefined) continue;
-    if (row.spans.length > budget.spansRemaining) {
-      result[index] = { ...row, spans: undefined };
-      continue;
-    }
-    budget.spansRemaining -= row.spans.length;
-  }
-  if (!enabled || rows.length < 2 || budget.spansRemaining <= 0) return Object.freeze(result);
-  for (let index = 0; index + 1 < result.length; index += 1) {
-    if (budget.workRemaining <= 0 || budget.operationsRemaining <= 0) break;
-    const removed = result[index];
-    const added = result[index + 1];
-    if (
-      removed === undefined ||
-      added === undefined ||
-      removed.kind !== "removed" ||
-      added.kind !== "added" ||
-      removed.spans !== undefined ||
-      added.spans !== undefined
-    ) {
-      continue;
-    }
-    const pair = intralinePair(removed.content, added.content, budget);
-    if (pair === null) continue;
-    const pairSpanCount = pair.value.removed.length + pair.value.added.length;
-    if (pairSpanCount > budget.spansRemaining) break;
-    budget.spansRemaining -= pairSpanCount;
-    result[index] = { ...removed, spans: pair.value.removed };
-    result[index + 1] = { ...added, spans: pair.value.added };
-  }
-  return Object.freeze(result);
-}
-
-interface IntralinePair {
-  readonly removed: readonly DiffSpan[];
-  readonly added: readonly DiffSpan[];
-}
-
-interface IntralinePairResult {
-  readonly value: IntralinePair;
-}
-
-interface IntralineBudget {
-  workRemaining: number;
-  operationsRemaining: number;
-  spansRemaining: number;
-}
-
-interface IntralineOperation {
-  readonly kind: DiffSpanKind;
-  readonly text: string;
-}
-
-function intralinePair(
-  before: string,
-  after: string,
-  budget: IntralineBudget,
-): IntralinePairResult | null {
-  if (before.length + after.length > budget.operationsRemaining) budget.operationsRemaining = 0;
-  if (budget.operationsRemaining === 0) return null;
-  const estimatedWork = intralineWorkEstimate(before.length, after.length);
-  if (estimatedWork > budget.workRemaining) budget.workRemaining = 0;
-  if (budget.workRemaining === 0) return null;
-  budget.workRemaining -= estimatedWork;
-  let oldClusters: readonly string[] | null;
-  let newClusters: readonly string[] | null;
-  try {
-    oldClusters = graphemeParts(before);
-    newClusters = graphemeParts(after);
-  } catch (cause: unknown) {
-    // Segmentation is an optional paint enhancement. If a platform Unicode
-    // boundary rejects a pathological row, retain the line-level diff.
-    if (cause instanceof RangeError || cause instanceof TypeError) return null;
-    throw cause;
-  }
-  if (
-    oldClusters === null ||
-    newClusters === null ||
-    oldClusters.length > MAX_DIFF_INTRA_LINE_GRAPHEMES ||
-    newClusters.length > MAX_DIFF_INTRA_LINE_GRAPHEMES
-  ) {
-    return null;
-  }
-  const work = (oldClusters.length + 1) * (newClusters.length + 1);
-  const operationEstimate = oldClusters.length + newClusters.length;
-  if (work > estimatedWork || work > MAX_DIFF_INTRA_LINE_MATRIX_CELLS) return null;
-  if (operationEstimate > budget.operationsRemaining) budget.operationsRemaining = 0;
-  if (budget.operationsRemaining === 0) return null;
-  const operations = alignGraphemes(oldClusters, newClusters, budget);
-  if (operations === null) return null;
-  return {
-    value: {
-      removed: Object.freeze(
-        operations
-          .filter((operation) => operation.kind !== "added")
-          .map((operation) => ({ kind: operation.kind, text: operation.text })),
-      ),
-      added: Object.freeze(
-        operations
-          .filter((operation) => operation.kind !== "removed")
-          .map((operation) => ({ kind: operation.kind, text: operation.text })),
-      ),
-    },
-  };
-}
-
-function intralineWorkEstimate(beforeLength: number, afterLength: number): number {
-  return (beforeLength + 1) * (afterLength + 1) + beforeLength + afterLength;
-}
-
-function graphemeParts(value: string): readonly string[] | null {
-  const result = segmentUnicode({ text: value });
-  if (!result.ok) return null;
-  const clusters = result.value.clusters;
-  if (clusters.some((cluster) => cluster.kind === "hard-break" || cluster.text.length === 0)) {
-    return null;
-  }
-  const parts = clusters.map((cluster) => cluster.text);
-  return parts.join("") === value ? parts : null;
-}
-
-function alignGraphemes(
-  oldClusters: readonly string[],
-  newClusters: readonly string[],
-  budget: IntralineBudget,
-): readonly IntralineOperation[] | null {
-  const columns = newClusters.length + 1;
-  let matrix: Uint16Array;
-  try {
-    matrix = new Uint16Array((oldClusters.length + 1) * columns);
-  } catch (error: unknown) {
-    if (error instanceof RangeError) return null;
-    throw error;
-  }
-  for (let oldIndex = oldClusters.length - 1; oldIndex >= 0; oldIndex -= 1) {
-    for (let newIndex = newClusters.length - 1; newIndex >= 0; newIndex -= 1) {
-      const index = oldIndex * columns + newIndex;
-      const nextOld = (oldIndex + 1) * columns + newIndex;
-      const nextNew = oldIndex * columns + newIndex + 1;
-      matrix[index] =
-        oldClusters[oldIndex] === newClusters[newIndex]
-          ? (matrix[nextOld + 1] ?? 0) + 1
-          : Math.max(matrix[nextOld] ?? 0, matrix[nextNew] ?? 0);
-    }
-  }
-  const operations: IntralineOperation[] = [];
-  let oldIndex = 0;
-  let newIndex = 0;
-  while (oldIndex < oldClusters.length || newIndex < newClusters.length) {
-    const oldValue = oldClusters[oldIndex];
-    const newValue = newClusters[newIndex];
-    if (oldValue !== undefined && newValue !== undefined && oldValue === newValue) {
-      if (!appendOperation(operations, { kind: "equal", text: oldValue }, budget)) return null;
-      oldIndex += 1;
-      newIndex += 1;
-      continue;
-    }
-    const canRemove = oldValue !== undefined;
-    const canAdd = newValue !== undefined;
-    const removeScore = canRemove ? (matrix[(oldIndex + 1) * columns + newIndex] ?? 0) : -1;
-    const addScore = canAdd ? (matrix[oldIndex * columns + newIndex + 1] ?? 0) : -1;
-    if (canRemove && (!canAdd || removeScore >= addScore)) {
-      if (!appendOperation(operations, { kind: "removed", text: oldValue }, budget)) return null;
-      oldIndex += 1;
-    } else if (canAdd) {
-      if (!appendOperation(operations, { kind: "added", text: newValue }, budget)) return null;
-      newIndex += 1;
-    }
-  }
-  return Object.freeze(operations);
-}
-
-function appendOperation(
-  operations: IntralineOperation[],
-  operation: IntralineOperation,
-  budget: IntralineBudget,
-): boolean {
-  if (budget.operationsRemaining <= 0) return false;
-  budget.operationsRemaining -= 1;
-  const previous = operations[operations.length - 1];
-  if (previous?.kind === operation.kind) {
-    operations[operations.length - 1] = {
-      kind: previous.kind,
-      text: previous.text + operation.text,
-    };
-    return true;
-  }
-  if (operations.length >= MAX_DIFF_SPANS_PER_LINE) return false;
-  operations.push(operation);
-  return true;
 }
 
 function parseHunkHeader(

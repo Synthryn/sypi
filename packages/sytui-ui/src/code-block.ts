@@ -270,7 +270,7 @@ function plainCodeTokens(line: string): readonly CodeToken[] {
       ),
     );
   } catch (cause: unknown) {
-    if (!(cause instanceof RangeError)) throw cause;
+    if (!(cause instanceof RangeError) && !(cause instanceof TypeError)) throw cause;
     // A single pathological grapheme can be larger than the token bound. The
     // budget receipt is already visible, so retain a safe prefix rather than
     // allowing fallback admission to rethrow the same limit error.
