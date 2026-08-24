@@ -7,7 +7,63 @@ import {
   MAX_DOCUMENT_READ_CHUNK,
   MAX_DOCUMENT_WINDOW_LENGTH,
   type DocumentRange,
+  type DocumentLineRange,
 } from "../src/index.ts";
+
+interface VirtualLineScenario {
+  readonly name: string;
+  readonly lines: readonly string[];
+  readonly mutate: (controller: DocumentEditorController) => unknown;
+  readonly range: DocumentLineRange;
+  readonly expected: readonly { readonly index: number; readonly text: string }[];
+}
+
+function virtualLineSource(lines: readonly string[]): DocumentSource {
+  const text = lines.join("\n");
+  return new DocumentSource({
+    length: text.length,
+    lineCount: lines.length,
+    maxWindowLength: 2,
+    read: (range) => " ".repeat(range.end - range.start),
+    readLines: (range) => lines.slice(range.start, range.end),
+    countNewlines: (range) => text.slice(range.start, range.end).split("\n").length - 1,
+  });
+}
+
+const virtualLineScenarios: readonly VirtualLineScenario[] = [
+  {
+    name: "inserted line break",
+    lines: ["ab", "c"],
+    mutate: (controller) => controller.insert(1, "\n"),
+    range: { start: 1, end: 3 },
+    expected: [
+      { index: 1, text: "b" },
+      { index: 2, text: "c" },
+    ],
+  },
+  {
+    name: "deleted line break",
+    lines: ["a", "b", "c"],
+    mutate: (controller) => controller.delete({ start: 1, end: 2 }),
+    range: { start: 0, end: 2 },
+    expected: [
+      { index: 0, text: "ab" },
+      { index: 1, text: "c" },
+    ],
+  },
+  {
+    name: "replaced line break",
+    lines: ["a", "b", "c"],
+    mutate: (controller) => controller.replace({ start: 1, end: 2 }, "\n\n"),
+    range: { start: 0, end: 4 },
+    expected: [
+      { index: 0, text: "a" },
+      { index: 1, text: "" },
+      { index: 2, text: "b" },
+      { index: 3, text: "c" },
+    ],
+  },
+];
 
 describe("DocumentSource", () => {
   it("reads bounded range windows from a large lazy source", () => {
@@ -129,6 +185,16 @@ describe("DocumentSource", () => {
       },
     });
     expect(calls).toEqual([{ start: 4_000_000, end: 4_000_002 }]);
+  });
+
+  it.each(virtualLineScenarios)("reconstructs $name", ({ lines, mutate, range, expected }) => {
+    const controller = new DocumentEditorController(virtualLineSource(lines));
+
+    expect(mutate(controller)).toMatchObject({ ok: true });
+    expect(controller.readLineWindow(range.start, range.end - range.start)).toMatchObject({
+      ok: true,
+      value: { lines: expected },
+    });
   });
 });
 

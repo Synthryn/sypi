@@ -31,9 +31,7 @@ import {
   readDocumentGraphemeWindow,
   normalizeExpectation,
   normalizeEdits,
-  mapLineRangeToSource,
   rejectOverlappingEdits,
-  splitWindowLines,
   utf8ByteLength,
   validateEditBoundaries,
   type DocumentExpectation,
@@ -41,10 +39,10 @@ import {
   type NormalizedDocumentEdit,
   type DocumentPiece,
 } from "./document-editor-helpers.ts";
+import { readEditedLineWindow as readEditedLineWindowFromPieces } from "./document-editor-line-window.ts";
 import {
   applyDocumentLineMapEdit,
   createDocumentLineMap,
-  readDocumentLineMapWindow,
   type DocumentLineMapSegment,
 } from "./document-editor-lines.ts";
 
@@ -704,55 +702,19 @@ export class DocumentEditorController {
   }
 
   private readEditedLineWindow(range: DocumentLineRange): DocumentResult<DocumentLineWindow> {
-    const mappedByCheckpoint = readDocumentLineMapWindow(
-      this.#lineMap,
+    return readEditedLineWindowFromPieces({
+      lineMap: this.#lineMap,
+      lineHistory: this.#lineHistory,
+      lineHistoryIncomplete: this.#lineHistoryIncomplete,
+      source: this.#source,
+      pieces: this.#pieces,
       range,
-      this.#source,
-      this.#generation,
-      this.#revision,
-      this.#lineCount,
-    );
-    if (mappedByCheckpoint !== undefined) return mappedByCheckpoint;
-    const mapped =
-      this.#lineMap === null && !this.#lineHistoryIncomplete
-        ? mapLineRangeToSource(range, this.#lineHistory)
-        : undefined;
-    if (mapped !== undefined) {
-      const source = this.#source.lineWindow(mapped);
-      if (source.ok) {
-        return success(
-          Object.freeze({
-            ...source.value,
-            generation: this.#generation,
-            revision: this.#revision,
-            start: range.start,
-            end: range.end,
-            lines: Object.freeze(
-              source.value.lines.map((line, index) =>
-                Object.freeze({ ...line, index: range.start + index, range: null }),
-              ),
-            ),
-            totalLines: this.#lineCount,
-          }),
-        );
-      }
-    }
-    const scanLimit = Math.min(this.#length, MAX_DOCUMENT_WINDOW_LENGTH);
-    const read = this.readCurrentRange({ start: 0, end: scanLimit });
-    if (!read.ok) return read;
-    const lines = splitWindowLines(read.value, range, scanLimit === this.#length);
-    if (!lines.ok) return lines;
-    return success(
-      Object.freeze({
-        kind: "lines" as const,
-        generation: this.#generation,
-        revision: this.#revision,
-        start: range.start,
-        end: range.end,
-        lines: Object.freeze(lines.value),
-        totalLines: this.#lineCount,
-      }),
-    );
+      generation: this.#generation,
+      revision: this.#revision,
+      lineCount: this.#lineCount,
+      length: this.#length,
+      readRange: (readRange) => this.readCurrentRange(readRange),
+    });
   }
 
   private makeSnapshot(): DocumentEditorSnapshot {
