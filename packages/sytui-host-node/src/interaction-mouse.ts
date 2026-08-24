@@ -87,6 +87,7 @@ export interface MouseDispatchOptions<Receipt> {
 }
 
 interface PreparedMouseEvent {
+  readonly activePointer: ActivePointerState | null;
   readonly button: PointerButton;
   readonly event: InputMouseEvent;
   readonly input: Parameters<typeof dispatchPointerLifecycle>[1];
@@ -235,7 +236,7 @@ function prepareMouseEvent<Receipt>(
   );
   const input = pointerInput(event, pointer, options.activePointer?.button);
   const button = input.kind === "wheel" ? null : input.button;
-  if (event.action === "move" && input.kind === "pointer") {
+  if ((event.action === "move" || event.action === "release") && input.kind === "pointer") {
     const captured = captureDragPointer(options, button, event);
     if (!captured.ok) return captured;
   }
@@ -270,7 +271,14 @@ function prepareMouseEvent<Receipt>(
       }),
     );
   }
-  return success({ event, pointer, input, button, outcome: outcome.value });
+  return success({
+    activePointer: options.activePointer,
+    event,
+    pointer,
+    input,
+    button,
+    outcome: outcome.value,
+  });
 }
 
 function focusMouseTarget<Receipt>(
@@ -312,15 +320,16 @@ function dispatchMouseCommand<Receipt>(
   options: MouseDispatchOptions<Receipt>,
   prepared: PreparedMouseEvent,
 ): InteractionResult<CommandInvocation | null> {
-  const { outcome, pointer, button } = prepared;
+  const { pointer, button } = prepared;
   const gesture = pointerCommandGesture(options, prepared);
   if (gesture === null) return success(null);
+  const ownerId = pointerCommandOwner(prepared);
   const command = dispatchPointerCommand(
     options.commands,
     options.focus,
     gesture,
     button,
-    outcome.ownerId,
+    ownerId,
     pointer,
   );
   if (!command.ok) return command;
@@ -337,15 +346,16 @@ async function dispatchMouseCommandAsync<Receipt>(
   options: MouseDispatchOptions<Receipt>,
   prepared: PreparedMouseEvent,
 ): Promise<InteractionResult<CommandInvocation | null>> {
-  const { outcome, pointer, button } = prepared;
+  const { pointer, button } = prepared;
   const gesture = pointerCommandGesture(options, prepared);
   if (gesture === null) return success(null);
+  const ownerId = pointerCommandOwner(prepared);
   const command = dispatchPointerCommand(
     options.commands,
     options.focus,
     gesture,
     button,
-    outcome.ownerId,
+    ownerId,
     pointer,
   );
   if (!command.ok) return command;
@@ -362,14 +372,15 @@ function pointerCommandGesture<Receipt>(
   prepared: PreparedMouseEvent,
 ): "activate" | "context" | "drag" | "scroll" | null {
   const { event, outcome, button } = prepared;
+  const ownerId = pointerCommandOwner(prepared);
   if (
-    (event.action === "press" || event.action === "release") &&
+    (event.action === "press" || event.action === "move" || event.action === "release") &&
     button !== null &&
-    outcome.ownerId !== null &&
+    ownerId !== null &&
     options.commands.hasPointerRoute(
       "drag",
       button,
-      outcome.ownerId,
+      ownerId,
       createCommandContext(options.focus, "pointer"),
     )
   ) {
@@ -377,6 +388,16 @@ function pointerCommandGesture<Receipt>(
   }
   if (!needsPointerCommand(event, outcome)) return null;
   return normalizedPointerCommandGesture(event, inputMouseButton(button));
+}
+
+function pointerCommandOwner(prepared: PreparedMouseEvent): bigint | null {
+  if (
+    prepared.activePointer !== null &&
+    (prepared.event.action === "move" || prepared.event.action === "release")
+  ) {
+    return prepared.activePointer.ownerId;
+  }
+  return prepared.outcome.ownerId;
 }
 
 /** Cancel one active drag and emit its final semantic command when registered. */

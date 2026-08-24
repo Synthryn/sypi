@@ -204,6 +204,7 @@ export class InputInteractionHost {
   #routeGeneration: string | null = null;
   #activePointer: ActivePointerState | null = null;
   #lastPointerMetadata: PointerEventMetadata | null = null;
+  #pendingPointerCancellation: Promise<InteractionResult<PointerOutcome>> | null = null;
   readonly #receipt = createInteractionReceipt(() => ({
     terminalFocused: this.#terminalFocused,
     viewport: this.#viewport,
@@ -400,6 +401,10 @@ export class InputInteractionHost {
   async dispatchAsync(
     event: InputParserEvent,
   ): Promise<InteractionResult<InputInteractionReceipt>> {
+    if (event.type === "mouse" && this.#pendingPointerCancellation !== null) {
+      const cancellation = await this.#pendingPointerCancellation;
+      if (!cancellation.ok) return failure(cancellation.error);
+    }
     const route = await this.synchronizeRouteAsync(event.routeGeneration);
     if (!route.ok) return failure(route.error);
     switch (event.type) {
@@ -494,7 +499,18 @@ export class InputInteractionHost {
   }
 
   async cancelPointerAsync(): Promise<InteractionResult<PointerOutcome>> {
-    return dispatchPointerCancellationAsync(this.mouseDispatchOptions(), this.#lastPointerMetadata);
+    if (this.#pendingPointerCancellation !== null) {
+      return dispatchPointerCancellationAsync(
+        this.mouseDispatchOptions(),
+        this.#lastPointerMetadata,
+      );
+    }
+    const operation = dispatchPointerCancellationAsync(
+      this.mouseDispatchOptions(),
+      this.#lastPointerMetadata,
+    );
+    this.#pendingPointerCancellation = operation;
+    return operation.finally(() => (this.#pendingPointerCancellation = null));
   }
 
   private synchronizeRoute(routeGeneration: string): InteractionResult<boolean> {

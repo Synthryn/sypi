@@ -196,6 +196,140 @@ describe("SyTUI pointer lifecycle host bridge", () => {
     }
   });
 
+  it("does not let a new pointer press overtake an async drag cancellation", async () => {
+    const calls: Parameters<InputInteractionCommandHandler>[0][] = [];
+    let cancelStarted: (() => void) | undefined;
+    let releaseCancel: (() => void) | undefined;
+    const started = new Promise<void>((resolve) => {
+      cancelStarted = resolve;
+    });
+    const finish = new Promise<void>((resolve) => {
+      releaseCancel = resolve;
+    });
+    const host = fixture(
+      undefined,
+      asyncCancellationHandler(
+        calls,
+        new Map<string, () => void>([["cancel", () => cancelStarted?.()]]),
+        new Map<string, Promise<void>>([["cancel", finish]]),
+      ),
+    );
+
+    await expect(host.dispatchAsync(mouse("press", 3, 1))).resolves.toMatchObject({ ok: true });
+    const focusLoss = host.dispatchAsync({
+      type: "focus",
+      focused: false,
+      routeGeneration: "0",
+    });
+    await started;
+
+    const nextPress = host.dispatchAsync(mouse("press", 4, 1));
+    await expect(Promise.race([nextPress.then(() => true), Promise.resolve(false)])).resolves.toBe(
+      false,
+    );
+    expect(calls.map((call) => call.pointer?.phase)).toEqual(["press", "cancel"]);
+
+    releaseCancel?.();
+    await expect(focusLoss).resolves.toMatchObject({ ok: true });
+    await expect(nextPress).resolves.toMatchObject({ ok: true });
+    expect(calls.map((call) => call.pointer?.phase)).toEqual(["press", "cancel", "press"]);
+  });
+
+  it("keeps drag ownership for a release that arrives outside the hit region", () => {
+    const invocations: Parameters<InputInteractionCommandHandler>[0][] = [];
+    const host = fixture((invocation) => {
+      invocations.push(invocation);
+    });
+
+    expect(host.dispatch(mouse("press", 3, 1))).toMatchObject({ ok: true });
+    expect(host.dispatch(mouse("release", 20, 1))).toMatchObject({
+      ok: true,
+      value: {
+        command: {
+          commandId: "canvas.drag",
+          pointer: { phase: "release", column: 20, row: 1 },
+        },
+        pointer: { captured: true, cancelled: true, ownerId: 2n, targetId: 2n },
+      },
+    });
+    expect(invocations.map((invocation) => invocation.pointer?.phase)).toEqual([
+      "press",
+      "release",
+    ]);
+  });
+
+  it("does not start a drag on the target entered during an existing press", () => {
+    const commands = new CommandRegistry();
+    const dispatcher = new EventDispatcher();
+    const focus = new FocusManager();
+    const hitTester = new HitTester();
+    for (const nodeId of [2n, 3n]) {
+      expect(
+        dispatcher.registerTarget({
+          nodeId,
+          parentId: null,
+          layer: "content",
+          visible: true,
+          pointerEvents: "auto",
+          focusable: true,
+          disabled: false,
+        }),
+      ).toMatchObject({ ok: true });
+    }
+    expect(focus.registerScope({ id: "main", nodeIds: [2n, 3n] })).toMatchObject({ ok: true });
+    expect(
+      hitTester.replace([
+        {
+          targetId: 2n,
+          ownerId: 2n,
+          rect: { column: 2, row: 1, width: 4, height: 3 },
+          layer: "content",
+          paintOrder: 0,
+          visible: true,
+          pointerEvents: "auto",
+        },
+        {
+          targetId: 3n,
+          ownerId: 3n,
+          rect: { column: 8, row: 1, width: 4, height: 3 },
+          layer: "content",
+          paintOrder: 0,
+          visible: true,
+          pointerEvents: "auto",
+        },
+      ]),
+    ).toMatchObject({ ok: true });
+    expect(
+      commands.register({
+        id: "other.drag",
+        title: "drag other target",
+        source: "focused-component",
+        targetId: 3n,
+        pointerRoutes: [{ gesture: "drag", button: "primary" }],
+      }),
+    ).toMatchObject({ ok: true });
+    const invocations: Parameters<InputInteractionCommandHandler>[0][] = [];
+    const host = new InputInteractionHost({
+      commands,
+      dispatcher,
+      focus,
+      hitTester,
+      onCommand: (invocation) => {
+        invocations.push(invocation);
+      },
+    });
+
+    expect(host.dispatch(mouse("press", 3, 1))).toMatchObject({ ok: true });
+    expect(host.dispatch(mouse("move", 9, 1))).toMatchObject({
+      ok: true,
+      value: {
+        command: null,
+        pointer: { ownerId: 3n, targetId: 3n },
+      },
+    });
+    expect(invocations).toEqual([]);
+  });
+
   it("keeps wheel sign, aggregate delta, coordinates, and modifiers on semantic commands", () => {
     const invocations: Parameters<InputInteractionCommandHandler>[0][] = [];
     const host = fixture((invocation) => {
