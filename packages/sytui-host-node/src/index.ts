@@ -163,7 +163,7 @@ export type {
   InputInteractionTextHandler,
   InputInteractionViewport,
 } from "./interaction-host.ts";
-export { TerminalApp, TerminalAppError } from "./app.ts";
+export { isOwnedTerminalAppError, TerminalApp, TerminalAppError } from "./app.ts";
 export type {
   TerminalAppErrorCode,
   TerminalAppOptions,

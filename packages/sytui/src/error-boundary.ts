@@ -1,5 +1,5 @@
 import type { SytuiApp } from "./index.ts";
-import { TerminalAppError } from "@sytui/host-node";
+import { isOwnedTerminalAppError, type TerminalAppError } from "@sytui/host-node";
 import { isOwnedSytuiAppError, SytuiAppError } from "./errors.ts";
 import {
   adaptAppSnapshot,
@@ -19,15 +19,6 @@ const MAX_PUBLIC_AGGREGATE_ERRORS = 16;
 const MAX_PUBLIC_ERROR_DEPTH = 8;
 const MAX_PUBLIC_AGGREGATE_NODES = 128;
 const PUBLIC_AGGREGATE_OMISSION_MESSAGE = "additional aggregate failures omitted";
-const TERMINAL_ERROR_OWN_FIELDS = Object.freeze([
-  "stack",
-  "message",
-  "name",
-  "code",
-  "expected",
-  "received",
-  "remedy",
-] as const);
 
 interface FailureTraversalState {
   readonly aggregates: WeakSet<object>;
@@ -379,44 +370,14 @@ function isError(value: unknown): value is Error {
 }
 
 function isTrustedTerminalAppError(value: unknown): value is TerminalAppError {
-  if (!isError(value)) return false;
   try {
-    if (
-      value instanceof TerminalAppError &&
-      value.constructor === TerminalAppError &&
-      Object.getPrototypeOf(value) === TerminalAppError.prototype
-    ) {
-      // The prototype check excludes ordinary structural lookalikes, while
-      // these own fields exclude objects manufactured with
-      // `Object.create(TerminalAppError.prototype)`. The host class creates
-      // this exact shape before a failure can cross the facade.
-      return hasTerminalErrorShape(value);
-    }
-    return false;
+    // Prototype and own-field checks are forgeable. The host owns this
+    // module-private WeakSet and records errors at construction time, so a
+    // caller cannot promote a structural lookalike into a trusted summary.
+    return isError(value) && isOwnedTerminalAppError(value);
   } catch {
     return false;
   }
-}
-
-function hasTerminalErrorShape(value: object): boolean {
-  const ownFields = Object.getOwnPropertyNames(value);
-  if (
-    ownFields.length !== TERMINAL_ERROR_OWN_FIELDS.length ||
-    ownFields.some((field) => !TERMINAL_ERROR_OWN_FIELDS.some((known) => known === field))
-  ) {
-    return false;
-  }
-  for (const field of TERMINAL_ERROR_OWN_FIELDS) {
-    const descriptor = Object.getOwnPropertyDescriptor(value, field);
-    if (
-      descriptor === undefined ||
-      (field !== "stack" && !Object.hasOwn(descriptor, "value")) ||
-      (field !== "stack" && descriptor.value === undefined)
-    ) {
-      return false;
-    }
-  }
-  return true;
 }
 
 function isAggregateError(value: unknown): value is AggregateError {

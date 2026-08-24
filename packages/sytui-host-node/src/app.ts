@@ -92,6 +92,7 @@ class DeferredInputRenderState implements DeferredInputRender {
 }
 
 const APP_ERROR_CAUSES = new WeakMap<TerminalAppError, unknown>();
+const OWNED_TERMINAL_APP_ERRORS = new WeakSet<object>();
 const REQUESTED_CLOSE_CANCELLATIONS = new WeakSet<TerminalAppError>();
 
 export type TerminalAppErrorCode =
@@ -115,7 +116,13 @@ export class TerminalAppError extends Error {
     this.expected = expected;
     this.received = received;
     this.remedy = remedy;
+    OWNED_TERMINAL_APP_ERRORS.add(this);
   }
+}
+
+/** Identify errors constructed by this host module, not prototype lookalikes. */
+export function isOwnedTerminalAppError(value: unknown): value is TerminalAppError {
+  return typeof value === "object" && value !== null && OWNED_TERMINAL_APP_ERRORS.has(value);
 }
 
 export class TerminalApp {

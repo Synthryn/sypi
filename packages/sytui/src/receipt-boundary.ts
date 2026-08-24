@@ -10,10 +10,15 @@ import type {
   SytuiInteractionDispatchResult,
 } from "./index.ts";
 import { adaptPublicFailure } from "./error-boundary.ts";
+import { SytuiAppError } from "./errors.ts";
 
 const MAX_PUBLIC_RECEIPT_ITEMS = 65_536;
 const MAX_PUBLIC_ARGUMENTS = 1_024;
 const MAX_PUBLIC_STRING_LENGTH = 1_048_576;
+const MAX_PUBLIC_ERROR_ITEMS = 256;
+const PUBLIC_ERROR_CODE_FALLBACK = "SYTUI_APP_FAILURE";
+const PUBLIC_ERROR_TEXT_FALLBACK = "unknown interaction diagnostic";
+const PUBLIC_ERROR_REMEDY_FALLBACK = "review the interaction error and try again";
 
 type PublicInputEvent = SytuiStepReceipt["input"]["events"][number];
 type PublicInputKeyEvent = Extract<PublicInputEvent, { readonly type: "key" }>;
@@ -74,15 +79,17 @@ export function adaptInteractionDispatchResult(value: unknown): SytuiInteraction
 
 function adaptInteractionError(value: unknown): PublicInteractionError {
   const error = readRecord(value, "interaction error");
-  const redacted = requiredBoolean(requiredField(error, "redacted"), "interaction redaction");
-  if (!redacted) throw new TypeError("invalid interaction redaction");
   return Object.freeze({
-    code: requiredString(requiredField(error, "code"), "interaction error code"),
-    operation: requiredString(requiredField(error, "operation"), "interaction error operation"),
-    expected: adaptStringArray(requiredField(error, "expected"), "interaction expectations"),
-    received: adaptStringArray(requiredField(error, "received"), "interaction values"),
-    remedy: requiredString(requiredField(error, "remedy"), "interaction remedy"),
-    severity: requiredEnum(requiredField(error, "severity"), ["error"] as const, "severity"),
+    code: canonicalErrorCode(requiredField(error, "code")),
+    operation: canonicalErrorText(
+      requiredField(error, "operation"),
+      PUBLIC_ERROR_TEXT_FALLBACK,
+      "interaction operation",
+    ),
+    expected: adaptErrorTextArray(requiredField(error, "expected"), "interaction expectations"),
+    received: adaptErrorTextArray(requiredField(error, "received"), "interaction values"),
+    remedy: canonicalErrorRemedy(requiredField(error, "remedy")),
+    severity: "error",
     redacted: true,
   });
 }
@@ -507,9 +514,9 @@ function adaptInputErrorEvent(
       ["after-correction", "never"] as const,
       "input retryability",
     ),
-    expected: adaptStringArray(requiredField(event, "expected"), "input expectations"),
-    received: adaptStringArray(requiredField(event, "received"), "input values"),
-    remedy: requiredString(requiredField(event, "remedy"), "input remedy"),
+    expected: adaptErrorTextArray(requiredField(event, "expected"), "input expectations"),
+    received: adaptErrorTextArray(requiredField(event, "received"), "input values"),
+    remedy: canonicalErrorRemedy(requiredField(event, "remedy")),
   });
 }
 
@@ -566,8 +573,49 @@ export function adaptPublicArray<Value>(
   return Object.freeze(output);
 }
 
-function adaptStringArray(value: unknown, label: string): readonly string[] {
-  return adaptPublicArray(value, (entry) => requiredString(entry, label), label);
+function adaptErrorTextArray(value: unknown, label: string): readonly string[] {
+  const array = readArray(value, label);
+  if (array.length > MAX_PUBLIC_ERROR_ITEMS) throw new TypeError(`too many ${label}`);
+  const output: string[] = [];
+  for (const entry of array) {
+    output.push(canonicalErrorText(entry, PUBLIC_ERROR_TEXT_FALLBACK, label));
+  }
+  return Object.freeze(output);
+}
+
+/**
+ * Reuse SytuiAppError's bounded diagnostic sanitizer for nested host errors.
+ * The input's redacted marker is deliberately ignored: this adapter owns the
+ * marker on the returned snapshot and never treats caller data as trusted.
+ */
+function canonicalErrorCode(value: unknown): string {
+  return new SytuiAppError({
+    code: typeof value === "string" ? value : "",
+    message: PUBLIC_ERROR_TEXT_FALLBACK,
+    remedy: PUBLIC_ERROR_REMEDY_FALLBACK,
+  }).code;
+}
+
+function canonicalErrorText(value: unknown, fallback: string, label: string): string {
+  const error = new SytuiAppError({
+    code: PUBLIC_ERROR_CODE_FALLBACK,
+    message: typeof value === "string" ? value : "",
+    remedy: PUBLIC_ERROR_REMEDY_FALLBACK,
+  });
+  return error.message === "unexpected application failure" && value !== error.message
+    ? fallback
+    : error.message || `${label} unavailable`;
+}
+
+function canonicalErrorRemedy(value: unknown): string {
+  const error = new SytuiAppError({
+    code: PUBLIC_ERROR_CODE_FALLBACK,
+    message: PUBLIC_ERROR_TEXT_FALLBACK,
+    remedy: typeof value === "string" ? value : "",
+  });
+  return error.remedy === "review the application error and try again" && value !== error.remedy
+    ? PUBLIC_ERROR_REMEDY_FALLBACK
+    : error.remedy || PUBLIC_ERROR_REMEDY_FALLBACK;
 }
 
 function adaptNodeIdArray(value: unknown, label: string): readonly bigint[] {
