@@ -12,6 +12,8 @@ import {
   questionActionForId,
   questionActionId,
   questionCustomActionId,
+  questionCustomInputActionId,
+  questionCustomInputCancelActionId,
   questionOptionActionId,
   type QuestionAnswer,
   type QuestionAction,
@@ -261,31 +263,51 @@ function questionCustomInput(
   for (const request of snapshot.pending) {
     for (let questionIndex = 0; questionIndex < request.questions.length; questionIndex += 1) {
       const actionId = questionCustomActionId(request, questionIndex);
+      const inputActionId = questionCustomInputActionId(request, questionIndex);
+      const cancelInputActionId = questionCustomInputCancelActionId(request, questionIndex);
       const rawActionId = `question:${request.id}:custom:${request.instanceToken}:${String(questionIndex)}`;
-      if (
-        !matchesActionId(context.actionId, actionId) &&
-        !matchesActionId(context.actionId, rawActionId)
-      )
-        continue;
+      const rawInputActionId = `question:${request.id}:custom-input:${request.instanceToken}:${String(questionIndex)}`;
+      const rawCancelInputActionId = `question:${request.id}:custom-input-cancel:${request.instanceToken}:${String(questionIndex)}`;
+      const isCustomAction =
+        matchesActionId(context.actionId, actionId) ||
+        matchesActionId(context.actionId, rawActionId) ||
+        matchesActionId(context.actionId, inputActionId) ||
+        matchesActionId(context.actionId, rawInputActionId);
+      const isCancelAction =
+        matchesActionId(context.actionId, cancelInputActionId) ||
+        matchesActionId(context.actionId, rawCancelInputActionId);
+      if (!isCustomAction && !isCancelAction) continue;
+      if (isCancelAction) {
+        if (options.answers !== undefined || options.text !== undefined) {
+          return questionPayloadFailure("custom cancel payload", "no question payload");
+        }
+        return {
+          kind: "command",
+          commandId: "question.cancel",
+          text: request.id,
+          instanceToken: request.instanceToken,
+        };
+      }
       if (options.answers !== undefined) {
         return questionPayloadFailure("custom action answers", "text for the selected prompt");
       }
-      if (options.text === undefined) {
+      const draft = snapshot.drafts.find(
+        (candidate) =>
+          candidate.id === request.id && candidate.instanceToken === request.instanceToken,
+      );
+      const text = options.text ?? draft?.answers[questionIndex]?.[0];
+      if (text === undefined) {
         return questionPayloadFailure("missing custom answer", "text for the selected prompt");
       }
-      if (!boundedQuestionText(options.text)) {
+      if (!boundedQuestionText(text)) {
         return questionPayloadFailure("question text", "a non-empty bounded text answer");
       }
       const prompt = request.questions[questionIndex];
       if (prompt === undefined || !prompt.custom) {
         return questionPayloadFailure("custom prompt", "a prompt accepting custom text");
       }
-      const draft = snapshot.drafts.find(
-        (candidate) =>
-          candidate.id === request.id && candidate.instanceToken === request.instanceToken,
-      );
       const answers = draftQuestionAnswers(request.questions.length, draft?.answers);
-      answers[questionIndex] = [options.text];
+      answers[questionIndex] = [text];
       return questionReplyInput(request.id, request.instanceToken, answers);
     }
   }

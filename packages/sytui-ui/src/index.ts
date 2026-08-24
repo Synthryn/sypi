@@ -187,6 +187,8 @@ export {
   ApprovalQueueController,
   questionActionForId,
   questionActionId,
+  questionCustomInputActionId,
+  questionCustomInputCancelActionId,
   questionOptionActionId,
   ComboboxController,
   ContextMenuController,

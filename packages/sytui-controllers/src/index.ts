@@ -290,6 +290,8 @@ export {
   questionActionForId,
   questionActionId,
   questionCustomActionId,
+  questionCustomInputActionId,
+  questionCustomInputCancelActionId,
   questionOptionActionId,
   type QuestionAction,
   type QuestionActionKind,

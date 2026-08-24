@@ -379,8 +379,8 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
       () => resolvedStyleEnvironment,
     );
     const renderRoot: SytuiRenderRoot = (root, context) => {
-      inputAttachmentManager.discover(root);
-      const renderedOutput = canonicalRenderRoot(root, context);
+      const attachedRoot = inputAttachmentManager.discover(root);
+      const renderedOutput = canonicalRenderRoot(attachedRoot, context);
       const artifacts = renderedOutput.artifacts ?? null;
       const inputBindings = inputAttachmentManager.bindings();
       validateInputBindings(inputBindings, artifacts);

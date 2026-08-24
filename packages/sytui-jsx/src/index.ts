@@ -31,6 +31,8 @@ export { projectElement } from "./scene.ts";
 export type { SceneProjectionOptions } from "./scene.ts";
 export { renderElement, renderScene } from "./render.ts";
 export type { RenderedElement, SceneRenderOptions } from "./render.ts";
+export { inputControllerMetadataFor, retainInputController } from "./input-controller.ts";
+export type { UIInputControllerMetadata } from "./input-controller.ts";
 export type { InputCursorSelection } from "@sytui/core";
 export { createActionRegistry, UIActionRegistry } from "./actions.ts";
 export { cx, MAX_CLASS_NAME_LENGTH, MAX_CLASS_NAME_TOKENS } from "./class-names.ts";

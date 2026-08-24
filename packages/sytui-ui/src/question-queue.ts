@@ -1,6 +1,8 @@
 import {
   questionActionId,
   questionCustomActionId,
+  questionCustomInputActionId,
+  questionCustomInputCancelActionId,
   questionOptionActionId,
   type QuestionAnswer,
   type QuestionHistoryEntry,
@@ -8,6 +10,7 @@ import {
   type QuestionQueueController,
   type QuestionRequest,
   type QuestionRequestSnapshot,
+  type TextInputController,
 } from "@sytui/controllers";
 import {
   View as NativeView,
@@ -100,6 +103,7 @@ export const QuestionQueue: CatalogueComponent<QuestionQueueProps> = (
   const body = queueBody({
     cancelCommandId,
     columns: safeColumns,
+    controller,
     customCommandId,
     emptyLabel,
     error,
@@ -146,6 +150,7 @@ export const QuestionQueue: CatalogueComponent<QuestionQueueProps> = (
 interface QueueBodyOptions {
   readonly cancelCommandId: string;
   readonly columns: number;
+  readonly controller: QuestionQueueController | undefined;
   readonly customCommandId: string;
   readonly emptyLabel: string;
   readonly error: string | undefined;
@@ -194,6 +199,7 @@ function queueBody(options: QueueBodyOptions): UIElement[] {
         draftAnswers: options.drafts.find(
           (draft) => draft.id === request.id && draft.instanceToken === request.instanceToken,
         )?.answers,
+        questionInputs: questionInputsForRequest(options.controller, request),
         selectCommandId: options.selectCommandId,
       }),
     );
@@ -233,6 +239,7 @@ interface RequestRowOptions {
   readonly replyCommandId: string;
   readonly request: QuestionRequest | QuestionRequestSnapshot;
   readonly draftAnswers: readonly QuestionAnswer[] | undefined;
+  readonly questionInputs: readonly (TextInputController | undefined)[];
   readonly selectCommandId: string;
 }
 
@@ -252,6 +259,7 @@ function requestRow(options: RequestRowOptions): UIElement {
         customCommandId: options.customCommandId,
         ownerId: options.ownerId,
         prompt,
+        customInput: options.questionInputs[questionIndex],
         selectedAnswers: options.draftAnswers?.[questionIndex] ?? [],
         questionIndex,
         request,
@@ -319,6 +327,7 @@ interface PromptViewOptions {
   readonly customCommandId: string;
   readonly ownerId: UIKey | undefined;
   readonly prompt: QuestionPromptSnapshot;
+  readonly customInput: TextInputController | undefined;
   readonly questionIndex: number;
   readonly request: QuestionRequestSnapshot;
   readonly selectedAnswers: QuestionAnswer;
@@ -381,7 +390,16 @@ function promptView(options: PromptViewOptions): UIElement {
         ),
         children: Text({ text: "type a custom answer", tone: "muted" }),
       }),
-      Input({ label: "custom answer", placeholder: "type your own answer" }),
+      Input({
+        label: `custom answer for ${prompt.header}`,
+        placeholder: "type your own answer",
+        controller: options.customInput,
+        bindings: customInputBindings(
+          options.request,
+          options.questionIndex,
+          options.customCommandId,
+        ),
+      }),
     );
   }
   return NativeView(
@@ -392,6 +410,50 @@ function promptView(options: PromptViewOptions): UIElement {
       semantics: { role: "region", name: prompt.header, value: prompt.question },
     }),
   );
+}
+
+function questionInputsForRequest(
+  controller: QuestionQueueController | undefined,
+  request: QuestionRequest | QuestionRequestSnapshot,
+): readonly (TextInputController | undefined)[] {
+  const snapshot = snapshotRequest(request);
+  if (controller === undefined || request.instanceToken === undefined) {
+    return Object.freeze(snapshot.questions.map(() => undefined));
+  }
+  return Object.freeze(
+    snapshot.questions.map((_prompt, questionIndex) =>
+      controller.customInput(snapshot.id, snapshot.instanceToken, questionIndex),
+    ),
+  );
+}
+
+function customInputBindings(
+  request: QuestionRequestSnapshot,
+  questionIndex: number,
+  customCommandId: string,
+): readonly UIActionBinding[] {
+  return Object.freeze([
+    createActionBinding({
+      commandId: "input.focus",
+      title: "focus custom answer",
+      keyboardRoutes: Object.freeze([]),
+      pointerRoutes: Object.freeze([{ gesture: "drag", button: "primary" }]),
+    }),
+    createActionBinding({
+      actionId: boundedActionId(questionCustomInputActionId(request, questionIndex)),
+      commandId: customCommandId,
+      title: "submit custom answer",
+      keyboardRoutes: Object.freeze([{ keys: Object.freeze(["Enter"]) }]),
+      pointerRoutes: Object.freeze([]),
+    }),
+    createActionBinding({
+      actionId: boundedActionId(questionCustomInputCancelActionId(request, questionIndex)),
+      commandId: "question.cancel",
+      title: "cancel custom answer",
+      keyboardRoutes: Object.freeze([{ keys: Object.freeze(["Escape"]) }]),
+      pointerRoutes: Object.freeze([]),
+    }),
+  ]);
 }
 
 function historyRow(

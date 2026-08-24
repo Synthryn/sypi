@@ -1,4 +1,5 @@
-import type { AppSource, UIElement } from "./public-types.ts";
+import { inputControllerMetadataFor, type UIElement } from "@sytui/jsx";
+import type { AppSource } from "./public-types.ts";
 import {
   normalizeInputBindings,
   type SytuiInputBinding,
@@ -261,7 +262,8 @@ function visit(
  */
 export interface SytuiInputAttachmentManager {
   readonly bindings: () => readonly SytuiInputBinding[];
-  readonly discover: (root: UIElement) => void;
+  /** Materialize automatically retained inputs before scene projection. */
+  readonly discover: (root: UIElement) => UIElement;
   readonly subscribe: (listener: () => void) => () => void;
   readonly dispose: () => void;
 }
@@ -272,14 +274,16 @@ export function createInputAttachmentManager(
   let currentBindings = explicitBindings;
   let currentAttachments = new Map<SytuiInputAttachment, DiscoveredAttachment>();
   const controllerUnsubscribers = new Map<SytuiInputAttachment, () => void>();
+  const automaticAttachments = new WeakMap<object, SytuiInputAttachment>();
   const listeners = new Set<() => void>();
   let disposed = false;
 
   const manager: SytuiInputAttachmentManager = {
     bindings: (): readonly SytuiInputBinding[] => currentBindings,
-    discover: (root): void => {
-      if (disposed) return;
-      const nextRecords = recordsForRoot(root);
+    discover: (root): UIElement => {
+      if (disposed) return root;
+      const materialized = materializeRoot(root, explicitBindings, automaticAttachments);
+      const nextRecords = recordsForRoot(materialized);
       const nextBindings = normalizeInputBindings(
         undefined,
         Object.freeze([
@@ -317,6 +321,7 @@ export function createInputAttachmentManager(
       currentAttachments = nextRecords;
       currentBindings = nextBindings;
       if (cleanupFailure !== undefined) throw cleanupFailure;
+      return materialized;
     },
     subscribe: (listener): (() => void) => {
       if (disposed) return () => undefined;
@@ -347,6 +352,87 @@ export function createInputAttachmentManager(
   }
 
   return Object.freeze(manager);
+}
+
+function materializeRoot(
+  root: UIElement,
+  explicitBindings: readonly SytuiInputBinding[],
+  automaticAttachments: WeakMap<object, SytuiInputAttachment>,
+): UIElement {
+  const explicitControllers = new Set<object>(
+    explicitBindings.map((binding) => binding.controller),
+  );
+  const visited = new Set<UIElement>();
+  return materializeElement(root, explicitControllers, automaticAttachments, visited, 0);
+}
+
+function materializeElement(
+  element: UIElement,
+  explicitControllers: ReadonlySet<object>,
+  automaticAttachments: WeakMap<object, SytuiInputAttachment>,
+  visited: Set<UIElement>,
+  depth: number,
+): UIElement {
+  if (depth > 256 || visited.has(element)) return element;
+  visited.add(element);
+  let current = element;
+  if (element.kind === "input" && attachmentByElement.get(element) === undefined) {
+    const metadata = inputControllerMetadataFor(element);
+    if (metadata !== undefined && !explicitControllers.has(metadata.controller)) {
+      const attachment = automaticAttachmentFor(metadata, automaticAttachments);
+      current = attachment.attach(element);
+    }
+  }
+  if (element.children.length === 0) return current;
+  let changed = false;
+  const children = element.children.map((child) => {
+    const next = materializeElement(
+      child,
+      explicitControllers,
+      automaticAttachments,
+      visited,
+      depth + 1,
+    );
+    changed ||= next !== child;
+    return next;
+  });
+  if (!changed) return current;
+  return Object.freeze({ ...current, children: Object.freeze(children) });
+}
+
+function automaticAttachmentFor(
+  metadata: { readonly controller: object; readonly multiline?: boolean },
+  automaticAttachments: WeakMap<object, SytuiInputAttachment>,
+): SytuiInputAttachment {
+  const existing = automaticAttachments.get(metadata.controller);
+  if (existing !== undefined) return existing;
+  const controller = asInputAttachmentController(metadata.controller);
+  const attachment = createInputAttachment(
+    controller,
+    metadata.multiline === undefined ? {} : { multiline: metadata.multiline },
+  );
+  automaticAttachments.set(metadata.controller, attachment);
+  return attachment;
+}
+
+function asInputAttachmentController(value: object): SytuiInputAttachmentController {
+  if (!isInputAttachmentController(value)) {
+    throw new TypeError("retained input controller must expose snapshot, dispatch, and subscribe");
+  }
+  return value;
+}
+
+function isInputAttachmentController(value: object): value is SytuiInputAttachmentController {
+  try {
+    return (
+      typeof Reflect.get(value, "dispatch") === "function" &&
+      typeof Reflect.get(value, "subscribe") === "function" &&
+      typeof Reflect.get(value, "snapshot") === "object" &&
+      Reflect.get(value, "snapshot") !== null
+    );
+  } catch {
+    return false;
+  }
 }
 
 function recordsForRoot(root: UIElement): Map<SytuiInputAttachment, DiscoveredAttachment> {

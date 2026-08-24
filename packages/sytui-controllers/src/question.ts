@@ -18,6 +18,20 @@ import {
   normalizeQuestionPrompt,
   normalizeQuestionRequest,
 } from "./queue-validation.ts";
+import { TextInputController } from "./text-input.ts";
+import {
+  customInputKey,
+  defaultQuestionInstanceToken,
+  draftAnswersForRequest,
+  emptyQuestionAnswers,
+  freezeQuestionAnswers,
+  isBoundedQuestionText,
+  questionCustomActionId,
+  questionCustomInputActionId,
+  questionCustomInputCancelActionId,
+} from "./question-input.ts";
+
+export { questionCustomActionId, questionCustomInputActionId, questionCustomInputCancelActionId };
 
 /** A bounded option that can be selected for one question prompt. */
 export interface QuestionOption {
@@ -163,13 +177,20 @@ const QUESTION_COMMANDS: readonly QuestionCommandId[] = Object.freeze([
  */
 export class QuestionQueueController extends ControllerBase<QuestionQueueSnapshot> {
   #nextInstance = 0n;
-  #instanceTokenFactory: () => string = defaultInstanceToken;
+  #instanceTokenFactory: () => string = defaultQuestionInstanceToken;
   #tokenNamespace = "";
+  readonly #customInputs = new Map<
+    string,
+    {
+      readonly controller: TextInputController;
+      readonly unsubscribe: () => void;
+    }
+  >();
 
   constructor(options: QuestionQueueOptions = {}) {
     const maxPending = boundedMaximum(options.maxPending, MAX_QUESTION_PENDING);
     const maxHistory = boundedMaximum(options.maxHistory, MAX_QUESTION_HISTORY);
-    const tokenFactory = options.instanceTokenFactory ?? defaultInstanceToken;
+    const tokenFactory = options.instanceTokenFactory ?? defaultQuestionInstanceToken;
     const completeHistory = normalizeHistory(hydrationArray(options.history, "history"));
     const historyTokens = new Set<string>(completeHistory.map((entry) => entry.instanceToken));
     if (historyTokens.size !== completeHistory.length) {
@@ -324,7 +345,7 @@ export class QuestionQueueController extends ControllerBase<QuestionQueueSnapsho
     const draft: QuestionDraft = Object.freeze({
       id: request.value.id,
       instanceToken: request.value.instanceToken,
-      answers: freezeAnswers(answers),
+      answers: freezeQuestionAnswers(answers),
     });
     const revision = this.nextRevision();
     return this.commitSnapshot(
@@ -354,12 +375,55 @@ export class QuestionQueueController extends ControllerBase<QuestionQueueSnapsho
     )?.answers;
   }
 
+  /** Return the retained text controller for one custom prompt. */
+  customInput(
+    id: string,
+    instanceToken: string | undefined,
+    questionIndex: number,
+  ): TextInputController | undefined {
+    const request = this.pendingRequest(id, instanceToken, "question.custom-input");
+    if (!request.ok || !isBoundedIndex(questionIndex, request.value.questions.length)) {
+      return undefined;
+    }
+    const prompt = request.value.questions[questionIndex];
+    if (prompt === undefined || !prompt.custom) return undefined;
+    const key = customInputKey(request.value.id, request.value.instanceToken, questionIndex);
+    const retained = this.#customInputs.get(key);
+    if (retained !== undefined) return retained.controller;
+    const draft = this.draftAnswers(request.value.id, request.value.instanceToken);
+    const initial = draft?.[questionIndex]?.[0] ?? "";
+    const input = new TextInputController({
+      value: isBoundedQuestionText(initial, MAX_QUESTION_TEXT_LENGTH) ? initial : "",
+      maxLength: MAX_QUESTION_TEXT_LENGTH,
+    });
+    const unsubscribe = input.subscribe((snapshot) => {
+      this.updateCustomDraft(
+        request.value.id,
+        request.value.instanceToken,
+        questionIndex,
+        snapshot.value,
+      );
+    });
+    this.#customInputs.set(key, Object.freeze({ controller: input, unsubscribe }));
+    return input;
+  }
+
+  override dispose(): ControllerResult<null> {
+    const result = super.dispose();
+    for (const [key, retained] of this.#customInputs) {
+      retained.unsubscribe();
+      retained.controller.dispose();
+      this.#customInputs.delete(key);
+    }
+    return result;
+  }
+
   cancel(id: string, instanceToken: string | undefined): ControllerResult<QuestionQueueSnapshot> {
     const request = this.pendingRequest(id, instanceToken, "question.cancel");
     if (!request.ok) return request;
     return this.commitResolution(
       request.value,
-      emptyAnswers(request.value),
+      emptyQuestionAnswers(request.value),
       "cancelled",
       "question.cancel",
     );
@@ -374,7 +438,7 @@ export class QuestionQueueController extends ControllerBase<QuestionQueueSnapsho
     if (!request.ok) return request;
     return this.commitResolution(
       request.value,
-      emptyAnswers(request.value),
+      emptyQuestionAnswers(request.value),
       "expired",
       "question.expire",
     );
@@ -484,11 +548,11 @@ export class QuestionQueueController extends ControllerBase<QuestionQueueSnapsho
     const revision = this.nextRevision();
     const record: QuestionHistoryEntry = Object.freeze({
       ...request,
-      answers: freezeAnswers(answers),
+      answers: freezeQuestionAnswers(answers),
       resolution,
       revision,
     });
-    return this.commitSnapshot(
+    const result = this.commitSnapshot(
       operation,
       Object.freeze({
         ...this.snapshot,
@@ -505,6 +569,85 @@ export class QuestionQueueController extends ControllerBase<QuestionQueueSnapsho
         ),
       }),
     );
+    if (result.ok) this.releaseCustomInputs(request.id, request.instanceToken);
+    return result;
+  }
+
+  private updateCustomDraft(
+    id: string,
+    instanceToken: string,
+    questionIndex: number,
+    text: string,
+  ): void {
+    const active = this.active("question.custom-input");
+    if (!active.ok || !isBoundedQuestionText(text, MAX_QUESTION_TEXT_LENGTH)) {
+      if (text.trim().length === 0) this.clearCustomDraft(id, instanceToken, questionIndex);
+      return;
+    }
+    const request = this.snapshot.pending.find(
+      (candidate) => candidate.id === id && candidate.instanceToken === instanceToken,
+    );
+    if (request === undefined || !request.questions[questionIndex]?.custom) return;
+    const existing = this.snapshot.drafts.find(
+      (candidate) => candidate.id === id && candidate.instanceToken === instanceToken,
+    );
+    const answers = draftAnswersForRequest(request, existing?.answers);
+    const current = answers[questionIndex] ?? [];
+    if (current.length === 1 && current[0] === text) return;
+    answers[questionIndex] = [text];
+    this.commitSnapshot(
+      "question.custom-input",
+      Object.freeze({
+        ...this.snapshot,
+        revision: this.nextRevision(),
+        drafts: Object.freeze([
+          ...this.snapshot.drafts.filter(
+            (candidate) => candidate.id !== id || candidate.instanceToken !== instanceToken,
+          ),
+          Object.freeze({ id, instanceToken, answers: freezeQuestionAnswers(answers) }),
+        ]),
+      }),
+    );
+  }
+
+  private clearCustomDraft(id: string, instanceToken: string, questionIndex: number): void {
+    const request = this.snapshot.pending.find(
+      (candidate) => candidate.id === id && candidate.instanceToken === instanceToken,
+    );
+    if (request === undefined || questionIndex < 0 || questionIndex >= request.questions.length)
+      return;
+    const existing = this.snapshot.drafts.find(
+      (candidate) => candidate.id === id && candidate.instanceToken === instanceToken,
+    );
+    if (existing === undefined || existing.answers[questionIndex]?.length !== 1) return;
+    const answers = draftAnswersForRequest(request, existing.answers);
+    if ((answers[questionIndex] ?? []).length === 0) return;
+    answers[questionIndex] = [];
+    const hasAnswer = answers.some((answer) => answer.length > 0);
+    const drafts = this.snapshot.drafts.filter(
+      (candidate) => candidate.id !== id || candidate.instanceToken !== instanceToken,
+    );
+    if (hasAnswer) {
+      drafts.push(Object.freeze({ id, instanceToken, answers: freezeQuestionAnswers(answers) }));
+    }
+    this.commitSnapshot(
+      "question.custom-input",
+      Object.freeze({
+        ...this.snapshot,
+        revision: this.nextRevision(),
+        drafts: Object.freeze(drafts),
+      }),
+    );
+  }
+
+  private releaseCustomInputs(id: string, instanceToken: string): void {
+    const prefix = `${id}\u0000${instanceToken}\u0000`;
+    for (const [key, retained] of this.#customInputs) {
+      if (!key.startsWith(prefix)) continue;
+      retained.unsubscribe();
+      retained.controller.dispose();
+      this.#customInputs.delete(key);
+    }
   }
 
   private commitSnapshot(
@@ -557,14 +700,6 @@ export function questionOptionActionId(
   optionIndex: number,
 ): string {
   return `question:${request.id}:select:${request.instanceToken}:${String(questionIndex)}:${String(optionIndex)}`;
-}
-
-/** Canonical action identity for the optional free-form answer affordance. */
-export function questionCustomActionId(
-  request: QuestionRequestSnapshot,
-  questionIndex: number,
-): string {
-  return `question:${request.id}:custom:${request.instanceToken}:${String(questionIndex)}`;
 }
 
 export function questionActionForId(
@@ -644,7 +779,7 @@ function normalizeHistory(history: readonly QuestionHistoryEntry[]): QuestionHis
       if (!answers.ok) throw new ControllerInputError("invalid answers");
       return Object.freeze({
         ...snapshot,
-        answers: freezeAnswers(answers.value),
+        answers: freezeQuestionAnswers(answers.value),
         resolution: entry.resolution,
         revision: entry.revision,
       });
@@ -730,30 +865,11 @@ function isResolution(value: string): value is QuestionResolution {
   return value === "replied" || value === "cancelled" || value === "expired";
 }
 
-function isQuestionCommand(value: string): value is QuestionCommandId {
-  return QUESTION_COMMANDS.some((command) => command === value);
-}
-
 function isQuestionCommandInput(input: QuestionControllerInput): input is QuestionCommandInput {
   return (
     isRecord(input) &&
     input.kind === "command" &&
     typeof input.commandId === "string" &&
-    isQuestionCommand(input.commandId)
+    QUESTION_COMMANDS.some((command) => command === input.commandId)
   );
-}
-
-function freezeAnswers(answers: readonly QuestionAnswer[]): readonly QuestionAnswer[] {
-  return Object.freeze(answers.map((answer) => Object.freeze([...answer])));
-}
-
-function emptyAnswers(request: QuestionRequestSnapshot): readonly QuestionAnswer[] {
-  return Object.freeze(request.questions.map(() => Object.freeze([])));
-}
-
-function defaultInstanceToken(): string {
-  if (typeof globalThis.crypto?.randomUUID === "function") {
-    return `question-${globalThis.crypto.randomUUID()}`;
-  }
-  return `question-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }

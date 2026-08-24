@@ -2,6 +2,7 @@ import {
   Input as NativeInput,
   Text as NativeText,
   View as NativeView,
+  retainInputController,
   type UICommonProps,
   type UIElement,
 } from "@sytui/jsx";
@@ -98,7 +99,7 @@ export const Input: CatalogueComponent<InputProps> = (props: InputProps): UIElem
     rest.style?.recipe === undefined ? UI_THEME_CLASS_NAMES["ui-input"] : undefined,
     disabled ? "dim fg-muted" : undefined,
   );
-  return NativeInput(
+  const element = NativeInput(
     cleanProps({
       ...rest,
       className: mergeUIClassName(visualClassName, sourceClassName),
@@ -127,6 +128,7 @@ export const Input: CatalogueComponent<InputProps> = (props: InputProps): UIElem
             : rest.bindings,
     }),
   );
+  return controller === undefined ? element : retainInputController(element, controller, multiline);
 };
 
 export interface RadioProps extends UICommonProps {

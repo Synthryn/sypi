@@ -101,6 +101,14 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
   #history: TextInputHistory;
   #viewport: TextInputViewport;
   #composition: ActiveTextInputComposition | null = null;
+  #historySnapshot = (): TextHistory =>
+    textHistoryState(
+      this.snapshot.value,
+      this.snapshot.cursor,
+      this.#anchor,
+      this.snapshot.focused,
+      this.#viewport,
+    );
 
   constructor(options: TextInputControllerOptions = {}) {
     const maxLength = options.maxLength ?? MAX_TEXT_LENGTH;
@@ -180,7 +188,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
       );
     }
     if (value === this.snapshot.value) return success(this.snapshot);
-    this.#history.pushUndo(this.historyState());
+    this.#history.pushUndo(this.#historySnapshot());
     this.#anchor = value.length;
     this.#preferredColumn = undefined;
     return this.commitState(
@@ -200,7 +208,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
       );
     }
     const value = this.snapshot.value;
-    const boundaries = this.boundariesFor(value);
+    const boundaries = this.#metrics.get(value).boundaries;
     if (
       !isFiniteInteger(start) ||
       !isFiniteInteger(end) ||
@@ -264,16 +272,16 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     return this.deleteRange(this.snapshot.selectionStart, this.snapshot.selectionEnd);
   }
   startComposition(text?: string, cursor?: number): ControllerResult<TextInputSnapshot> {
-    return this.compositionCommand("input.composition-start", "composition-start", text, cursor);
+    return this.composition("composition-start", text, cursor, "input.composition-start");
   }
   updateComposition(text: string, cursor = text.length): ControllerResult<TextInputSnapshot> {
-    return this.compositionCommand("input.composition-update", "composition-update", text, cursor);
+    return this.composition("composition-update", text, cursor, "input.composition-update");
   }
   endComposition(text?: string, cursor?: number): ControllerResult<TextInputSnapshot> {
-    return this.compositionCommand("input.composition-end", "composition-end", text, cursor);
+    return this.composition("composition-end", text, cursor, "input.composition-end");
   }
   cancelComposition(): ControllerResult<TextInputSnapshot> {
-    return this.compositionCommand("input.composition-cancel", "composition-cancel");
+    return this.composition("composition-cancel", undefined, undefined, "input.composition-cancel");
   }
   resizeViewport(width: number, height: number): ControllerResult<TextInputSnapshot> {
     const active = this.active("input.resize-viewport");
@@ -411,16 +419,6 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     return textInputDispatchResult(command.value.commandId, before, next.value);
   }
 
-  private compositionCommand(
-    operation: string,
-    kind: "composition-start" | "composition-update" | "composition-end" | "composition-cancel",
-    text?: string,
-    cursor?: number,
-  ): ControllerResult<TextInputSnapshot> {
-    const active = this.active(operation);
-    return active.ok ? this.composition(kind, text, cursor) : active;
-  }
-
   private insert(text: string, operation = "input.insert"): ControllerResult<TextInputSnapshot> {
     if (text.length === 0) return success(this.snapshot);
     if (!isWellFormedUtf16(text)) {
@@ -433,7 +431,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
         invalidInput(operation, String(retainedLength + text.length), "text within maxLength"),
       );
     }
-    this.#history.pushUndo(this.historyState());
+    this.#history.pushUndo(this.#historySnapshot());
     const before = value.slice(0, selectionStart);
     const after = value.slice(selectionEnd);
     const nextValue = `${before}${text}${after}`;
@@ -466,7 +464,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
       return this.commitState(this.textState(value, target, target, true));
     }
 
-    const boundaries = this.boundariesFor(value);
+    const boundaries = this.#metrics.get(value).boundaries;
     if (kind !== "up" && kind !== "down") this.#preferredColumn = undefined;
     let target = cursor;
     if (kind === "left") target = previousBoundary(boundaries, cursor);
@@ -510,7 +508,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     const { cursor, selectionStart, selectionEnd, value } = this.snapshot;
     let start = selectionStart;
     let end = selectionEnd;
-    const boundaries = this.boundariesFor(value);
+    const boundaries = this.#metrics.get(value).boundaries;
     if (start === end) {
       if (kind === "delete-backward") start = previousBoundary(boundaries, cursor);
       else if (kind === "delete-forward") end = nextBoundary(boundaries, cursor);
@@ -538,7 +536,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
 
   private deleteRange(start: number, end: number): ControllerResult<TextInputSnapshot> {
     const { value } = this.snapshot;
-    this.#history.pushUndo(this.historyState());
+    this.#history.pushUndo(this.#historySnapshot());
     const nextValue = `${value.slice(0, start)}${value.slice(end)}`;
     const nextMetrics = this.#metrics.edit(value, nextValue, start, end, "");
     this.#anchor = start;
@@ -561,6 +559,8 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     compositionCursor: number | undefined,
     operation = `input.${kind}`,
   ): ControllerResult<TextInputSnapshot> {
+    const active = this.active(operation);
+    if (!active.ok) return active;
     if (kind === "composition-start") {
       if (this.#composition !== null) {
         return failure(invalidInput(operation, "active composition", "no active composition"));
@@ -597,8 +597,8 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
       return this.compositionUpdate(text, compositionCursor, operation);
     }
 
-    const active = this.#composition;
-    if (active === null) {
+    const composition = this.#composition;
+    if (composition === null) {
       if (kind === "composition-end" && text !== undefined) {
         const cursor = compositionCursor ?? text.length;
         const valid = validateCompositionCursor(text, cursor, "input.composition-end");
@@ -613,16 +613,16 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     }
     if (kind === "composition-cancel") {
       this.#composition = null;
-      this.#anchor = active.baseAnchor;
+      this.#anchor = composition.baseAnchor;
       this.#preferredColumn = undefined;
-      this.#viewport = active.baseViewport;
-      const boundaries = this.boundariesFor(active.baseValue);
+      this.#viewport = composition.baseViewport;
+      const boundaries = this.#metrics.get(composition.baseValue).boundaries;
       return this.commitState(
         this.textState(
-          active.baseValue,
-          active.baseCursor,
-          active.baseAnchor,
-          active.baseFocused,
+          composition.baseValue,
+          composition.baseCursor,
+          composition.baseAnchor,
+          composition.baseFocused,
           boundaries,
           null,
           false,
@@ -630,14 +630,14 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
       );
     }
 
-    if (active.baseValue !== this.snapshot.value) {
+    if (composition.baseValue !== this.snapshot.value) {
       this.#history.pushUndo(
         textHistoryState(
-          active.baseValue,
-          active.baseCursor,
-          active.baseAnchor,
-          active.baseFocused,
-          active.baseViewport,
+          composition.baseValue,
+          composition.baseCursor,
+          composition.baseAnchor,
+          composition.baseFocused,
+          composition.baseViewport,
         ),
       );
     }
@@ -648,7 +648,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
         this.snapshot.cursor,
         this.#anchor,
         this.snapshot.focused,
-        this.boundariesFor(this.snapshot.value),
+        this.#metrics.get(this.snapshot.value).boundaries,
         null,
       ),
     );
@@ -675,12 +675,19 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     if (text.length === 0) {
       this.#preferredColumn = undefined;
       return this.commitState(
-        this.textState(value, baseCursor, this.#anchor, true, this.boundariesFor(value), null),
+        this.textState(
+          value,
+          baseCursor,
+          this.#anchor,
+          true,
+          this.#metrics.get(value).boundaries,
+          null,
+        ),
       );
     }
 
     const nextValue = `${value.slice(0, selectionStart)}${text}${value.slice(selectionEnd)}`;
-    if (nextValue !== value) this.#history.pushUndo(this.historyState());
+    if (nextValue !== value) this.#history.pushUndo(this.#historySnapshot());
     const metrics = this.#metrics.edit(value, nextValue, selectionStart, selectionEnd, text);
     const requestedCursor = selectionStart + cursor;
     const nextCursor = cursorBoundary(metrics.boundaries, requestedCursor);
@@ -730,13 +737,13 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
   }
 
   private undo(): ControllerResult<TextInputSnapshot> {
-    return this.#history.undo(this.historyState(), this.snapshot, (state) =>
+    return this.#history.undo(this.#historySnapshot(), this.snapshot, (state) =>
       this.restoreHistory(state),
     );
   }
 
   private redo(): ControllerResult<TextInputSnapshot> {
-    return this.#history.redo(this.historyState(), this.snapshot, (state) =>
+    return this.#history.redo(this.#historySnapshot(), this.snapshot, (state) =>
       this.restoreHistory(state),
     );
   }
@@ -744,7 +751,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
   private restoreHistory(state: TextHistory): ControllerResult<TextInputSnapshot> {
     this.#preferredColumn = undefined;
     this.#viewport = state.viewport;
-    const boundaries = this.boundariesFor(state.value);
+    const boundaries = this.#metrics.get(state.value).boundaries;
     return this.commitState(
       this.textState(
         state.value,
@@ -758,22 +765,12 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     );
   }
 
-  private historyState(): TextHistory {
-    return textHistoryState(
-      this.snapshot.value,
-      this.snapshot.cursor,
-      this.#anchor,
-      this.snapshot.focused,
-      this.#viewport,
-    );
-  }
-
   private textState(
     value: string,
     cursor: number,
     anchor: number,
     focused: boolean,
-    boundaries = this.boundariesFor(value),
+    boundaries = this.#metrics.get(value).boundaries,
     composition: TextInputComposition | null = snapshotComposition(this.#composition),
     revealCaret = true,
   ): TextInputSnapshot {
@@ -815,25 +812,20 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
   }
 
   private commitState(next: TextInputSnapshot): ControllerResult<TextInputSnapshot> {
-    const current = this.snapshot;
     if (
-      current.value === next.value &&
-      current.cursor === next.cursor &&
-      current.selectionStart === next.selectionStart &&
-      current.selectionEnd === next.selectionEnd &&
-      current.focused === next.focused &&
-      sameTextInputCaret(current.caret, next.caret) &&
-      sameTextInputViewport(current.viewport, next.viewport) &&
-      current.canUndo === next.canUndo &&
-      current.canRedo === next.canRedo &&
-      sameComposition(current.composition, next.composition)
+      this.snapshot.value === next.value &&
+      this.snapshot.cursor === next.cursor &&
+      this.snapshot.selectionStart === next.selectionStart &&
+      this.snapshot.selectionEnd === next.selectionEnd &&
+      this.snapshot.focused === next.focused &&
+      sameTextInputCaret(this.snapshot.caret, next.caret) &&
+      sameTextInputViewport(this.snapshot.viewport, next.viewport) &&
+      this.snapshot.canUndo === next.canUndo &&
+      this.snapshot.canRedo === next.canRedo &&
+      sameComposition(this.snapshot.composition, next.composition)
     ) {
-      return success(current);
+      return success(this.snapshot);
     }
     return this.commit(next);
-  }
-
-  private boundariesFor(value: string): readonly number[] {
-    return this.#metrics.get(value).boundaries;
   }
 }
