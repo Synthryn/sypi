@@ -108,6 +108,16 @@ export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
     maxComplexity: 85,
     nextSplit: "package inventory from peer-tree copying and packed metadata validation",
   }),
+  "scripts/sytui/r1-06-integrated-soak-args.mjs": Object.freeze({
+    maxLines: 21,
+    maxComplexity: 7,
+    nextSplit: "argument parsing from packed soak execution",
+  }),
+  "scripts/sytui/r1-06-integrated-soak.mjs": Object.freeze({
+    maxLines: 431,
+    maxComplexity: 19,
+    nextSplit: "workload execution from packed fixture lifecycle",
+  }),
   "scripts/sytui/p1-08-focused.mjs": Object.freeze({
     maxLines: 22,
     maxComplexity: 5,
