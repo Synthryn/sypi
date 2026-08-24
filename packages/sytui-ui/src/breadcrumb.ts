@@ -7,7 +7,7 @@ import {
 } from "@sytui/jsx";
 import { Button, Text } from "./controls.ts";
 import { mergeLayout, withRole } from "./component-helpers.ts";
-import { cleanProps } from "./component-utils.ts";
+import { boundedComponentId, cleanProps } from "./component-utils.ts";
 import type { CatalogueComponent } from "./component-types.ts";
 
 export const MAX_BREADCRUMB_ITEMS = 64;
@@ -113,7 +113,7 @@ function sameKey(left: UIKey, right: UIKey | undefined): boolean {
 function suffixedId(parent: UIKey | undefined, item: UIKey, index: number): UIKey | undefined {
   return parent === undefined
     ? undefined
-    : `${String(parent)}:item:${String(item)}:${String(index)}`;
+    : boundedComponentId(`${String(parent)}:item:${String(item)}:${String(index)}`);
 }
 
 function boundedText(value: string, maximum: number, fallback: string): string {

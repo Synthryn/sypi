@@ -32,11 +32,12 @@ export function createViewportElement(
   factory: ViewportElementFactory,
   children?: UIChild,
   key?: UIKey | null,
+  fallback?: UIElement,
 ): UIElement {
   if (typeof factory !== "function") {
     throw new UIInputError("viewport element factory must be a function");
   }
-  const element = createElement("fragment", {}, children, key);
+  const element = fallback ?? createElement("fragment", {}, children, key);
   viewportFactories.set(element, factory);
   return element;
 }

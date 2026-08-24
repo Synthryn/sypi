@@ -13,6 +13,7 @@ import { Text } from "./controls.ts";
 import { selectionMarker } from "./selection.ts";
 import type { CatalogueComponent } from "./component-types.ts";
 import { mergeUIClassName, UI_THEME_CLASS_NAMES } from "./theme.ts";
+import { withResponsiveColumns } from "./responsive.ts";
 
 export const DEFAULT_WHICH_KEY_COLUMNS = 80;
 export const MAX_WHICH_KEY_COLUMNS = 32_768;
@@ -48,6 +49,9 @@ export interface WhichKeyProps extends UICommonProps {
  * same command the keymap advertises.
  */
 export const WhichKey: CatalogueComponent<WhichKeyProps> = (props: WhichKeyProps): UIElement => {
+  if (props.columns === undefined) {
+    return withResponsiveColumns(props, (resolvedProps) => WhichKey(resolvedProps));
+  }
   const {
     children,
     inspection,

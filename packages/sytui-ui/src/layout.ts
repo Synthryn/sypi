@@ -19,6 +19,7 @@ import type {
   StackProps,
 } from "./component-types.ts";
 import { boundedColumns, responsiveMode } from "./catalogue/shell-policy.ts";
+import { withResponsiveColumns } from "./responsive.ts";
 
 export const Stack: CatalogueComponent<StackProps> = (props: StackProps): UIElement => {
   const { children, direction = "column", gap, ...rest } = props;
@@ -51,6 +52,9 @@ export const Sidebar: CatalogueComponent<SidebarProps> = (props: SidebarProps): 
 };
 
 export const Navbar: CatalogueComponent<NavbarProps> = (props: NavbarProps): UIElement => {
+  if (props.columns === undefined) {
+    return withResponsiveColumns(props, (resolvedProps) => Navbar(resolvedProps));
+  }
   const { children, columns, label = "navigation", ...rest } = props;
   const narrow = responsiveMode(boundedColumns(columns)) === "narrow";
   return NativeView(

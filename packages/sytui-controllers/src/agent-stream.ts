@@ -99,13 +99,22 @@ export class AgentStreamController extends ControllerBase<AgentStreamSnapshot> {
     const entries = [...this.snapshot.entries, normalized.value];
     let bytes = this.snapshot.bytes + size;
     let trimmed = this.snapshot.trimmed;
+    const removedIds: string[] = [];
     while (entries.length > this.snapshot.maxEntries || bytes > this.snapshot.maxBytes) {
       const removed = entries.shift();
       if (removed === undefined) break;
       bytes -= this.#entryBytes.get(removed.id) ?? byteLength(removed);
+      removedIds.push(removed.id);
       trimmed += 1;
     }
-    return this.commitEntries("agentStream.append", entries, bytes, trimmed);
+    return this.commitEntries(
+      "agentStream.append",
+      entries,
+      bytes,
+      trimmed,
+      normalized.value,
+      removedIds,
+    );
   }
 
   update(id: string, patch: AgentStreamPatch): ControllerResult<AgentStreamSnapshot> {
@@ -117,6 +126,15 @@ export class AgentStreamController extends ControllerBase<AgentStreamSnapshot> {
       return failure(invalidInput("agentStream.update", id, "an existing entry"));
     const normalized = normalizeEntry({ ...current, ...patch, id });
     if (!normalized.ok) return normalized;
+    if (!isLegalStatusTransition(current.status, normalized.value.status)) {
+      return failure(
+        invalidInput(
+          "agentStream.update",
+          `${current.status}->${normalized.value.status}`,
+          "a monotonic stream lifecycle transition",
+        ),
+      );
+    }
     const size = byteLength(normalized.value);
     if (size > this.snapshot.maxBytes) {
       return failure(
@@ -127,7 +145,30 @@ export class AgentStreamController extends ControllerBase<AgentStreamSnapshot> {
         ),
       );
     }
-    const bytes = this.snapshot.bytes - (this.#entryBytes.get(id) ?? byteLength(current)) + size;
+    if (size > this.snapshot.maxBytes) {
+      return failure(
+        invalidInput("agentStream.update", String(size), "an updated entry within the byte bound"),
+      );
+    }
+    const entries = this.snapshot.entries.slice();
+    entries[index] = normalized.value;
+    let bytes = this.snapshot.bytes - (this.#entryBytes.get(id) ?? byteLength(current)) + size;
+    let trimmed = this.snapshot.trimmed;
+    const removedIds: string[] = [];
+    let targetIndex = index;
+    while (bytes > this.snapshot.maxBytes) {
+      const removeIndex = entries.findIndex(
+        (_entry, candidateIndex) => candidateIndex !== targetIndex,
+      );
+      if (removeIndex < 0) break;
+      const removed = entries[removeIndex];
+      if (removed === undefined) break;
+      entries.splice(removeIndex, 1);
+      bytes -= this.#entryBytes.get(removed.id) ?? byteLength(removed);
+      removedIds.push(removed.id);
+      trimmed += 1;
+      if (removeIndex < targetIndex) targetIndex -= 1;
+    }
     if (bytes > this.snapshot.maxBytes) {
       return failure(
         invalidInput(
@@ -137,9 +178,14 @@ export class AgentStreamController extends ControllerBase<AgentStreamSnapshot> {
         ),
       );
     }
-    const entries = this.snapshot.entries.slice();
-    entries[index] = normalized.value;
-    return this.commitEntries("agentStream.update", entries, bytes, this.snapshot.trimmed);
+    return this.commitEntries(
+      "agentStream.update",
+      entries,
+      bytes,
+      trimmed,
+      normalized.value,
+      removedIds,
+    );
   }
 
   complete(id: string, content?: string): ControllerResult<AgentStreamSnapshot> {
@@ -188,6 +234,8 @@ export class AgentStreamController extends ControllerBase<AgentStreamSnapshot> {
     entries: readonly AgentStreamEntry[],
     bytes: number,
     trimmed: number,
+    changedEntry: AgentStreamEntry,
+    removedIds: readonly string[],
   ): ControllerResult<AgentStreamSnapshot> {
     const next = Object.freeze({
       ...this.snapshot,
@@ -199,9 +247,8 @@ export class AgentStreamController extends ControllerBase<AgentStreamSnapshot> {
     });
     const committed = this.commit(next);
     if (!committed.ok) return failure({ ...committed.error, operation });
-    this.#entryBytes = new Map<string, number>(
-      entries.map((entry) => [entry.id, byteLength(entry)]),
-    );
+    for (const removedId of removedIds) this.#entryBytes.delete(removedId);
+    this.#entryBytes.set(changedEntry.id, byteLength(changedEntry));
     return committed;
   }
 }
@@ -286,8 +333,10 @@ function retain(
   };
 }
 
+const STREAM_TEXT_ENCODER = new TextEncoder();
+
 function byteLength(entry: AgentStreamEntry): number {
-  return new TextEncoder().encode(
+  return STREAM_TEXT_ENCODER.encode(
     `${entry.id}\u0000${entry.title ?? ""}\u0000${entry.content}\u0000${entry.tool ?? ""}\u0000${entry.error ?? ""}`,
   ).byteLength;
 }
@@ -314,4 +363,16 @@ function isStatus(value: string): value is AgentStreamEntryStatus {
     value === "failed" ||
     value === "cancelled"
   );
+}
+
+function isLegalStatusTransition(
+  current: AgentStreamEntryStatus,
+  next: AgentStreamEntryStatus,
+): boolean {
+  if (current === next) return true;
+  if (current === "queued") return true;
+  if (current === "running") {
+    return next === "completed" || next === "failed" || next === "cancelled";
+  }
+  return false;
 }

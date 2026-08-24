@@ -10,6 +10,7 @@ import {
 } from "./component-helpers.ts";
 import { actionBindings, cleanProps } from "./component-utils.ts";
 import { Text } from "./controls.ts";
+import { withResponsiveColumns } from "./responsive.ts";
 
 const DEFAULT_COLUMNS = 80;
 const MAX_COLUMNS = 32_768;
@@ -33,6 +34,9 @@ export interface CheckboxProps extends UICommonProps {
 
 /** A controlled, text-first checkbox with paired keyboard and pointer activation. */
 export const Checkbox: CatalogueComponent<CheckboxProps> = (props: CheckboxProps): UIElement => {
+  if (props.columns === undefined) {
+    return withResponsiveColumns(props, (resolvedProps) => Checkbox(resolvedProps));
+  }
   const {
     children,
     label: sourceLabel = "checkbox",

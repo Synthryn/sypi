@@ -13,6 +13,7 @@ import { Button, Text } from "./controls.ts";
 import { EmptyState } from "./states.ts";
 import { Toast } from "./feedback.ts";
 import { boundedColumns, responsiveMode, suffixedId } from "./catalogue/shell-policy.ts";
+import { withResponsiveColumns } from "./responsive.ts";
 import type { CatalogueComponent } from "./component-types.ts";
 
 export const MAX_TOAST_STACK_ITEMS = 64;
@@ -38,6 +39,9 @@ export interface ToastStackProps extends UICommonProps {
 export const ToastStack: CatalogueComponent<ToastStackProps> = (
   props: ToastStackProps,
 ): UIElement => {
+  if (props.columns === undefined) {
+    return withResponsiveColumns(props, (resolvedProps) => ToastStack(resolvedProps));
+  }
   const {
     children,
     items: sourceItems,

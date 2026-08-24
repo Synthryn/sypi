@@ -15,6 +15,7 @@ import { Button, Text } from "./controls.ts";
 import type { CatalogueComponent } from "./component-types.ts";
 import { boundedColumns } from "./catalogue/shell-policy.ts";
 import { mergeUIClassName, UI_THEME_CLASS_NAMES } from "./theme.ts";
+import { withResponsiveColumns } from "./responsive.ts";
 
 const DEFAULT_LABEL = "secret input";
 const DEFAULT_PLACEHOLDER = "enter secret";
@@ -78,7 +79,12 @@ export interface SecretInputProps extends UICommonProps {
  */
 export const SecretInput: CatalogueComponent<SecretInputProps> = (
   props: SecretInputProps,
-): UIElement => renderSecretInput(normalizeSecretInputProps(props));
+): UIElement => {
+  if (props.columns === undefined) {
+    return withResponsiveColumns(props, (resolvedProps) => SecretInput(resolvedProps));
+  }
+  return renderSecretInput(normalizeSecretInputProps(props));
+};
 
 interface SecretInputModel {
   readonly children: UICommonProps["children"];

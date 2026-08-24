@@ -1,5 +1,6 @@
 import {
   formatCommandConflict,
+  MAX_INTERACTION_BINDINGS,
   type CommandContext,
   type CommandKeymapInspection,
   type CommandConflictDiagnostic,
@@ -117,16 +118,34 @@ export function commandPaletteItemsFromInspection(
   inspection: CommandPaletteInspection,
 ): readonly CommandPaletteItem[] {
   const layerByCommand = new Map<string, { readonly id: string; readonly disabled: boolean }>();
-  for (const layer of (inspection.layers ?? []).slice(0, MAX_COMMAND_PALETTE_ITEMS)) {
-    for (const commandId of layer.commandIds.slice(0, MAX_COMMAND_PALETTE_ITEMS)) {
+  const layers = inspection.layers ?? [];
+  let remainingBindings = MAX_INTERACTION_BINDINGS;
+  let remainingCommands = MAX_COMMAND_PALETTE_ITEMS;
+  for (let layerIndex = 0; layerIndex < layers.length; layerIndex += 1) {
+    if (layerIndex >= MAX_COMMAND_PALETTE_ITEMS || remainingCommands === 0) break;
+    const layer = layers[layerIndex];
+    if (layer === undefined) continue;
+
+    // Build the disabled lookup once per layer. The previous per-command
+    // scan made a large inspection quadratic in command/binding count.
+    const disabledCommandIds = new Set<string>();
+    const bindingLimit = Math.min(layer.bindings.length, remainingBindings);
+    for (let bindingIndex = 0; bindingIndex < bindingLimit; bindingIndex += 1) {
+      const binding = layer.bindings[bindingIndex];
+      if (binding?.disabled) disabledCommandIds.add(binding.commandId);
+    }
+    remainingBindings -= bindingLimit;
+
+    const commandLimit = Math.min(layer.commandIds.length, remainingCommands);
+    for (let commandIndex = 0; commandIndex < commandLimit; commandIndex += 1) {
+      const commandId = layer.commandIds[commandIndex];
+      if (commandId === undefined) continue;
       const key = boundedText(commandId, MAX_COMMAND_PALETTE_TEXT_LENGTH, "command");
       if (!layerByCommand.has(key)) {
-        const disabled = layer.bindings.some(
-          (binding) => binding.commandId === commandId && binding.disabled,
-        );
-        layerByCommand.set(key, { id: layer.id, disabled });
+        layerByCommand.set(key, { id: layer.id, disabled: disabledCommandIds.has(commandId) });
       }
     }
+    remainingCommands -= commandLimit;
   }
   const conflicts = conflictDescriptions(inspection.diagnostics ?? []);
   const items: CommandPaletteItem[] = [];
@@ -452,7 +471,9 @@ function itemScore(item: CommandPaletteItem, tokens: readonly string[]): number 
     item.description,
     item.commandId,
     ...(item.keywords ?? []).slice(0, MAX_COMMAND_PALETTE_KEYWORDS),
-  ].filter((field): field is string => field !== undefined);
+  ]
+    .filter((field): field is string => field !== undefined)
+    .map(normalizeSearchText);
   let total = 0;
   for (const token of tokens) {
     let best: number | undefined;
@@ -467,7 +488,7 @@ function itemScore(item: CommandPaletteItem, tokens: readonly string[]): number 
 }
 
 function fuzzyTokenScore(token: string, source: string): number | undefined {
-  const candidate = normalizeSearchText(source);
+  const candidate = source;
   if (token.length === 0 || candidate.length === 0) return undefined;
   if (candidate === token) return -100_000;
   const directIndex = candidate.indexOf(token);

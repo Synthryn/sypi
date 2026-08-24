@@ -20,6 +20,7 @@ import {
 import { cleanProps, dismissBindings } from "./component-utils.ts";
 import { mergeUIClassName, UI_THEME_CLASS_NAMES } from "./theme.ts";
 import { boundedColumns, responsiveMode, suffixedId } from "./catalogue/shell-policy.ts";
+import { withResponsiveColumns } from "./responsive.ts";
 
 /** Semantic tones shared by transient and persistent feedback surfaces. */
 export type FeedbackTone = "info" | "success" | "warning" | "danger";
@@ -86,6 +87,9 @@ const MAX_FEEDBACK_LABEL = 4_096;
 
 /** A bounded, live status surface with optional keyboard and pointer dismissal. */
 export const Alert: CatalogueComponent<AlertProps> = (props: AlertProps): UIElement => {
+  if (props.columns === undefined) {
+    return withResponsiveColumns(props, (resolvedProps) => Alert(resolvedProps));
+  }
   const {
     children,
     className: sourceClassName,
@@ -158,6 +162,9 @@ export const Alert: CatalogueComponent<AlertProps> = (props: AlertProps): UIElem
 
 /** A transient status overlay with the same bounded semantics as Alert. */
 export const Toast: CatalogueComponent<ToastProps> = (props: ToastProps): UIElement => {
+  if (props.columns === undefined) {
+    return withResponsiveColumns(props, (resolvedProps) => Toast(resolvedProps));
+  }
   const {
     children,
     className: sourceClassName,
@@ -244,6 +251,9 @@ export const Toast: CatalogueComponent<ToastProps> = (props: ToastProps): UIElem
 export const ConfirmDialog: CatalogueComponent<ConfirmDialogProps> = (
   props: ConfirmDialogProps,
 ): UIElement => {
+  if (props.columns === undefined) {
+    return withResponsiveColumns(props, (resolvedProps) => ConfirmDialog(resolvedProps));
+  }
   const {
     children,
     label: sourceLabel,

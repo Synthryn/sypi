@@ -38,11 +38,13 @@ export const AgentStream: CatalogueComponent<AgentStreamProps> = (
 };
 
 function toTranscriptEntry(entry: AgentStreamEntry) {
+  const status = statusLabel(entry.status);
+  const content = entry.error === undefined ? entry.content : `${entry.content}\n${entry.error}`;
   return {
     id: entry.id,
-    content: entry.error === undefined ? entry.content : `${entry.content}\n${entry.error}`,
+    content: `${status}: ${content}`,
     kind: entry.kind === "tool" ? ("plain" as const) : ("markdown" as const),
-    label: entry.title ?? entry.tool ?? entry.kind,
+    label: `${status} · ${entry.title ?? entry.tool ?? entry.kind}`,
     role:
       entry.kind === "assistant"
         ? ("assistant" as const)
@@ -50,4 +52,16 @@ function toTranscriptEntry(entry: AgentStreamEntry) {
           ? ("tool" as const)
           : ("system" as const),
   };
+}
+
+function statusLabel(status: AgentStreamEntry["status"]): string {
+  return status === "queued"
+    ? "queued"
+    : status === "running"
+      ? "running"
+      : status === "completed"
+        ? "completed"
+        : status === "failed"
+          ? "failed"
+          : "cancelled";
 }

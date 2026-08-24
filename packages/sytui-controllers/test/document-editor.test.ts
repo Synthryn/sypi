@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DocumentEditorController,
+  DocumentEditorInputController,
   DocumentSource,
   MAX_DOCUMENT_READ_CHUNK,
   MAX_DOCUMENT_WINDOW_LENGTH,
@@ -280,6 +281,74 @@ describe("DocumentEditorController", () => {
     expect(controller.readLineWindow(4_000_000, 0)).toMatchObject({
       ok: true,
       value: { start: 4_000_000, end: 4_000_000, lines: [] },
+    });
+  });
+});
+
+describe("DocumentEditorInputController", () => {
+  it("dispatches keyboard edits with selection and bounded undo/redo", () => {
+    const editor = new DocumentEditorController("abc\ndef");
+    const input = new DocumentEditorInputController({ editor, cursor: 3 });
+
+    expect(input.dispatch({ kind: "keyboard", key: "ArrowLeft" })).toMatchObject({
+      ok: true,
+      value: { snapshot: { cursor: 2 } },
+    });
+    expect(input.dispatch({ kind: "keyboard", key: "x" })).toMatchObject({
+      ok: true,
+      value: { snapshot: { cursor: 3, canUndo: true } },
+    });
+    expect(editor.readText({ start: 0, end: 8 })).toMatchObject({ ok: true, value: "abxc\ndef" });
+
+    expect(input.dispatch({ kind: "keyboard", key: "Backspace" })).toMatchObject({
+      ok: true,
+      value: { snapshot: { cursor: 2 } },
+    });
+    expect(editor.readText({ start: 0, end: 7 })).toMatchObject({ ok: true, value: "abc\ndef" });
+    expect(input.dispatch({ kind: "keyboard", key: "z", modifiers: ["control"] })).toMatchObject({
+      ok: true,
+      value: { snapshot: { canRedo: true } },
+    });
+    expect(editor.readText({ start: 0, end: 8 })).toMatchObject({ ok: true, value: "abxc\ndef" });
+    expect(input.dispatch({ kind: "keyboard", key: "y", modifiers: ["control"] })).toMatchObject({
+      ok: true,
+      value: { snapshot: { canUndo: true } },
+    });
+    expect(editor.readText({ start: 0, end: 7 })).toMatchObject({ ok: true, value: "abc\ndef" });
+  });
+
+  it("supports reversed selections and rejects undo after an unrelated edit", () => {
+    const editor = new DocumentEditorController("hello world");
+    const input = new DocumentEditorInputController(editor);
+
+    expect(input.setSelection(11, 6)).toMatchObject({
+      ok: true,
+      value: { selectionStart: 6, selectionEnd: 11, selectedLength: 5 },
+    });
+    expect(input.dispatch({ kind: "keyboard", key: "!" })).toMatchObject({
+      ok: true,
+      value: { snapshot: { cursor: 7, selectionStart: 7, selectionEnd: 7 } },
+    });
+    expect(editor.readText({ start: 0, end: 7 })).toMatchObject({ ok: true, value: "hello !" });
+
+    expect(editor.insert(0, "x")).toMatchObject({ ok: true });
+    expect(input.dispatch({ kind: "keyboard", key: "z", modifiers: ["control"] })).toMatchObject({
+      ok: false,
+      error: { code: "stale-revision" },
+    });
+  });
+
+  it("keeps navigation bounded for a very large virtual line", () => {
+    const editor = new DocumentEditorController({
+      length: MAX_DOCUMENT_WINDOW_LENGTH * 2,
+      readRange: ({ start, end }) => "x".repeat(end - start),
+      maxWindowLength: 128,
+    });
+    const input = new DocumentEditorInputController({ editor, cursor: 256 });
+
+    expect(input.dispatch({ kind: "command", commandId: "input.line-home" })).toMatchObject({
+      ok: false,
+      error: { code: "limit-exceeded" },
     });
   });
 });

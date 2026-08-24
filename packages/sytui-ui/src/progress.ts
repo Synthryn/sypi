@@ -10,6 +10,7 @@ import { cleanProps } from "./component-utils.ts";
 import { Text } from "./controls.ts";
 import { mergeUIClassName, UI_THEME_CLASS_NAMES } from "./theme.ts";
 import { boundedColumns, responsiveMode } from "./catalogue/shell-policy.ts";
+import { withResponsiveColumns } from "./responsive.ts";
 
 export const DEFAULT_PROGRESS_WIDTH = 32;
 export const MAX_PROGRESS_WIDTH = 128;
@@ -31,6 +32,9 @@ export interface ProgressProps extends UICommonProps {
 
 /** A bounded text-first progress surface with a progressbar semantic role. */
 export const Progress: CatalogueComponent<ProgressProps> = (props: ProgressProps): UIElement => {
+  if (props.columns === undefined) {
+    return withResponsiveColumns(props, (resolvedProps) => Progress(resolvedProps));
+  }
   const {
     children,
     className: sourceClassName,

@@ -22,11 +22,12 @@ import {
   withRole,
   withValue,
 } from "./component-helpers.ts";
-import { actionBindings, cleanProps } from "./component-utils.ts";
+import { actionBindings, boundedComponentId, cleanProps } from "./component-utils.ts";
 import { Button, Text } from "./controls.ts";
 import { Editor } from "./overlays.ts";
 import { boundedColumns, responsiveMode } from "./catalogue/shell-policy.ts";
 import { FailureState, LoadingState } from "./states.ts";
+import { withResponsiveColumns } from "./responsive.ts";
 
 export const DEFAULT_COMPOSER_COLUMNS = 80;
 export const DEFAULT_COMPOSER_HEIGHT = 4;
@@ -82,6 +83,9 @@ export interface ComposerProps extends UICommonProps {
  * cancellation state through their action registry.
  */
 export const Composer: CatalogueComponent<ComposerProps> = (props: ComposerProps): UIElement => {
+  if (props.columns === undefined) {
+    return withResponsiveColumns(props, (resolvedProps) => Composer(resolvedProps));
+  }
   const {
     children,
     label: sourceLabel = "composer",
@@ -534,7 +538,7 @@ function toolStatusLabel(status: ComposerToolStatus): string {
 }
 
 function suffixedId(id: UIKey | undefined, suffix: string): UIKey | undefined {
-  return id === undefined ? undefined : `${String(id)}:${suffix}`;
+  return id === undefined ? undefined : boundedComponentId(`${String(id)}:${suffix}`);
 }
 
 function flattenChildren(children: UIChild): UIChild[] {

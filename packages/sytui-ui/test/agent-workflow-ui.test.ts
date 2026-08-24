@@ -17,6 +17,28 @@ describe("agent workflow catalogue", () => {
     expect(view.children[0]?.children).toHaveLength(4);
   });
 
+  it("keeps Tab available for focus traversal instead of deferring an approval", () => {
+    const view = ApprovalQueue({
+      id: "approvals",
+      requests: [{ id: "shell-1", title: "run tests", risk: "medium" }],
+    });
+    const serialized = JSON.stringify(view);
+    expect(serialized).toContain('"d"');
+    expect(serialized).not.toContain('"Tab"');
+  });
+
+  it("makes hidden pending approvals explicit", () => {
+    const view = ApprovalQueue({
+      id: "approvals",
+      maxVisible: 1,
+      requests: [
+        { id: "shell-1", title: "run tests" },
+        { id: "file-1", title: "write file" },
+      ],
+    });
+    expect(JSON.stringify(view)).toContain("+1 more approvals");
+  });
+
   it("maps stream lifecycle rows into the existing bounded transcript surface", () => {
     const controller = new AgentStreamController();
     expect(
@@ -30,5 +52,6 @@ describe("agent workflow catalogue", () => {
     const view = AgentStream({ id: "stream", controller });
     expect(view.props.semantics).toMatchObject({ role: "log", name: "agent stream" });
     expect(view.children).toHaveLength(1);
+    expect(JSON.stringify(view)).toContain("running");
   });
 });

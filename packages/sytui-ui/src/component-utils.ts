@@ -9,6 +9,8 @@ import {
 import { createActionBinding } from "./actions.ts";
 import { fraction } from "./component-helpers.ts";
 
+export const MAX_COMPONENT_ID_LENGTH = 128;
+
 export function activeTabIndex(
   items: readonly {
     readonly id: UIKey;
@@ -54,8 +56,14 @@ export function scopedNodeId(
   if (ownerId === undefined) return undefined;
   const prefix = `${String(ownerId)}:${collection}:`;
   const source = `${prefix}${String(index)}:${String(itemId)}`;
-  if (source.length <= 128) return source;
-  return `${prefix}${String(index)}:${stableIdentity(source)}`;
+  return boundedComponentId(source);
+}
+
+/** Keep relationship/node IDs within the spec bound without losing determinism. */
+export function boundedComponentId(value: string): string {
+  if (value.length <= MAX_COMPONENT_ID_LENGTH) return value;
+  const suffix = `:${stableIdentity(value)}`;
+  return `${value.slice(0, MAX_COMPONENT_ID_LENGTH - suffix.length)}${suffix}`;
 }
 
 /** Stable keys let the JSX projector derive a path-scoped ID for unlabelled roots. */

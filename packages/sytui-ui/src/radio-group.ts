@@ -19,6 +19,7 @@ import { actionBindings, activeTabIndex, cleanProps, scopedNodeId } from "./comp
 import { boundedColumns, responsiveMode } from "./catalogue/shell-policy.ts";
 import { Radio, Text } from "./controls.ts";
 import type { CatalogueComponent } from "./component-types.ts";
+import { withResponsiveColumns } from "./responsive.ts";
 
 const MAX_RADIO_GROUP_LABEL_LENGTH = 4_096;
 const MAX_RADIO_GROUP_DESCRIPTION_LENGTH = 16_384;
@@ -60,6 +61,9 @@ export interface RadioGroupProps extends UICommonProps {
 export const RadioGroup: CatalogueComponent<RadioGroupProps> = (
   props: RadioGroupProps,
 ): UIElement => {
+  if (props.columns === undefined) {
+    return withResponsiveColumns(props, (resolvedProps) => RadioGroup(resolvedProps));
+  }
   const {
     children,
     items,

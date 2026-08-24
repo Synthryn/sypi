@@ -15,6 +15,7 @@ import {
 import { cleanProps } from "./component-utils.ts";
 import { Text } from "./controls.ts";
 import { mergeUIClassName, UI_THEME_CLASS_NAMES } from "./theme.ts";
+import { withResponsiveColumns } from "./responsive.ts";
 
 /** Maximum terminal dimension accepted by a split pane's cell calculations. */
 export const MAX_SPLIT_PANE_DIMENSION = 32_768;
@@ -86,6 +87,9 @@ export interface SplitPaneProps extends UICommonProps {
 
 /** A bounded two-pane layout that leaves resize state in the caller. */
 export const SplitPane: CatalogueComponent<SplitPaneProps> = (props: SplitPaneProps): UIElement => {
+  if (props.columns === undefined) {
+    return withResponsiveColumns(props, (resolvedProps) => SplitPane(resolvedProps));
+  }
   const {
     children,
     className: sourceClassName,

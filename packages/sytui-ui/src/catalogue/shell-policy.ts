@@ -1,4 +1,5 @@
 import type { UIKey, UISemantics } from "@sytui/jsx";
+import { boundedComponentId } from "../component-utils.ts";
 
 /** Shared UI-owned breakpoint and bounds for catalogue and responsive shells. */
 export const NARROW_COLUMNS = 40;
@@ -114,7 +115,7 @@ export function narrowDrawerWidth(columns: number, sidebarWidth: number): number
 }
 
 export function suffixedId(id: UIKey | undefined, suffix: string): UIKey | undefined {
-  return id === undefined ? undefined : `${String(id)}:${suffix}`;
+  return id === undefined ? undefined : boundedComponentId(`${String(id)}:${suffix}`);
 }
 
 export function shellSemantics(source: UISemantics | undefined, label: string): UISemantics {

@@ -15,6 +15,7 @@ import {
 } from "@sytui/jsx";
 import { mergeLayout } from "./component-helpers.ts";
 import { cleanProps } from "./component-utils.ts";
+import { withResponsiveColumns } from "./responsive.ts";
 
 export const DEFAULT_KEYBOARD_LEGEND_COLUMNS = 80;
 export const MAX_KEYBOARD_LEGEND_COLUMNS = 32_768;
@@ -66,6 +67,9 @@ export interface KeyboardLegendProps extends UICommonProps {
 export const KeyboardLegend: CatalogueComponent<KeyboardLegendProps> = (
   props: KeyboardLegendProps,
 ): UIElement => {
+  if (props.columns === undefined) {
+    return withResponsiveColumns(props, (resolvedProps) => KeyboardLegend(resolvedProps));
+  }
   const {
     children,
     items,

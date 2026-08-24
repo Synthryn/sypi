@@ -19,6 +19,12 @@ import {
 
 const VIEWPORTS = [20, 40, 80, 120] as const;
 const ROWS = 16;
+const EXPECTED_NAVIGATION_LAYOUT = new Map([
+  [20, { direction: "column", width: { kind: "percent", basisPoints: 10_000 } }],
+  [40, { direction: "row", width: { kind: "auto" } }],
+  [80, { direction: "row", width: { kind: "auto" } }],
+  [120, { direction: "row", width: { kind: "auto" } }],
+] as const);
 
 function renderAt(element: UIElement, columns: number): RenderedElement {
   const rendered = renderElement(element, {
@@ -47,6 +53,39 @@ function boundedSurface(rendered: RenderedElement, columns: number): void {
 }
 
 describe("@sytui/ui responsive component matrix", () => {
+  it.each(VIEWPORTS)(
+    "passes the live shell width to nested responsive children at %i columns",
+    (columns) => {
+      const shell = AppShell({
+        columns: "auto",
+        rows: "auto",
+        children: Stack({
+          children: [
+            Navbar({
+              label: "nested navigation",
+              children: Text({ text: "nested actions" }),
+            }),
+            Panel({
+              label: "nested panel",
+              children: Text({ text: "nested content" }),
+            }),
+          ],
+        }),
+      });
+
+      const rendered = renderAt(shell, columns);
+      boundedSurface(rendered, columns);
+      const navigation = rendered.scene.nodes.find(
+        (node) => node.semantics?.name === "nested navigation",
+      );
+      const expected = EXPECTED_NAVIGATION_LAYOUT.get(columns);
+      expect(navigation).toBeDefined();
+      expect(expected).toBeDefined();
+      expect(navigation?.style.layout.direction).toBe(expected?.direction);
+      expect(navigation?.style.layout.width).toEqual(expected?.width);
+    },
+  );
+
   it.each(VIEWPORTS)("keeps panel, table, list, and forms bounded at %i columns", (columns) => {
     const surface = Stack({
       children: [

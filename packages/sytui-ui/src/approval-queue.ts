@@ -41,12 +41,21 @@ export const ApprovalQueue: CatalogueComponent<ApprovalQueueProps> = (
   } = props;
   const requests = controller?.snapshot.pending ?? suppliedRequests ?? [];
   const visible = requests.slice(0, boundedMaximum(maxVisible));
+  const omitted = Math.max(0, requests.length - visible.length);
   const content =
     visible.length === 0
       ? [EmptyState({ label: emptyLabel })]
       : visible.map((request, index) =>
           approvalRow(request, rest.id, index, approveCommandId, rejectCommandId, deferCommandId),
         );
+  if (omitted > 0) {
+    content.push(
+      Text({
+        text: `+${String(omitted)} more approvals; increase maxVisible to review them`,
+        tone: "muted",
+      }),
+    );
+  }
   return NativeView(
     cleanProps({
       ...rest,
@@ -90,10 +99,9 @@ function approvalRow(
       commandId: approveCommandId,
       bindings: [
         createActionBinding({
-          actionId:
-            "instanceToken" in request
-              ? approvalActionId(request, "approved")
-              : `${request.id}:approve`,
+          actionId: isApprovalSnapshot(request)
+            ? approvalActionId(request, "approved")
+            : `${request.id}:approve`,
           commandId: approveCommandId,
           title: `approve ${title}`,
           keyboardRoutes: [{ keys: ["Enter"] }],
@@ -107,10 +115,9 @@ function approvalRow(
       commandId: rejectCommandId,
       bindings: [
         createActionBinding({
-          actionId:
-            "instanceToken" in request
-              ? approvalActionId(request, "rejected")
-              : `${request.id}:reject`,
+          actionId: isApprovalSnapshot(request)
+            ? approvalActionId(request, "rejected")
+            : `${request.id}:reject`,
           commandId: rejectCommandId,
           title: `reject ${title}`,
           keyboardRoutes: [{ keys: ["Escape"] }],
@@ -124,13 +131,12 @@ function approvalRow(
       commandId: deferCommandId,
       bindings: [
         createActionBinding({
-          actionId:
-            "instanceToken" in request
-              ? approvalActionId(request, "deferred")
-              : `${request.id}:defer`,
+          actionId: isApprovalSnapshot(request)
+            ? approvalActionId(request, "deferred")
+            : `${request.id}:defer`,
           commandId: deferCommandId,
           title: `defer ${title}`,
-          keyboardRoutes: [{ keys: ["Tab"] }],
+          keyboardRoutes: [{ keys: ["d"] }],
         }),
       ],
       children: Text({ text: "defer", tone: "muted" }),
@@ -156,6 +162,12 @@ function approvalRow(
 
 function boundedMaximum(value: number): number {
   return Number.isSafeInteger(value) ? Math.max(1, Math.min(256, value)) : 64;
+}
+
+function isApprovalSnapshot(
+  request: ApprovalRequest | ApprovalRequestSnapshot,
+): request is ApprovalRequestSnapshot {
+  return typeof request.instanceToken === "string";
 }
 
 function boundedText(value: string, fallback: string): string {

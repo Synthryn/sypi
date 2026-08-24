@@ -109,6 +109,13 @@ export {
   type DocumentEditorSnapshot,
 } from "./document-editor.ts";
 export {
+  DocumentEditorInputController,
+  MAX_DOCUMENT_INPUT_HISTORY,
+  type DocumentEditorInputControllerOptions,
+  type DocumentEditorInputDispatch,
+  type DocumentEditorInputSnapshot,
+} from "./document-editor-input.ts";
+export {
   DocumentInputError,
   DocumentSource,
   MAX_DOCUMENT_LENGTH,

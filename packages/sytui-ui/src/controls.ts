@@ -19,6 +19,7 @@ import {
 import { actionBindings, appendPointerRoutes, cleanProps } from "./component-utils.ts";
 import type { CatalogueComponent, ButtonProps, InputProps, TextProps } from "./component-types.ts";
 import { mergeUIClassName, UI_THEME_CLASS_NAMES } from "./theme.ts";
+import { withResponsiveColumns } from "./responsive.ts";
 
 const DEFAULT_CONTROL_COLUMNS = 80;
 const MAX_CONTROL_COLUMNS = 32_768;
@@ -148,6 +149,9 @@ export interface RadioProps extends UICommonProps {
 
 /** A controlled single-choice control with paired keyboard and pointer routes. */
 export const Radio: CatalogueComponent<RadioProps> = (props: RadioProps): UIElement => {
+  if (props.columns === undefined) {
+    return withResponsiveColumns(props, (resolvedProps) => Radio(resolvedProps));
+  }
   const {
     children,
     className: sourceClassName,
@@ -237,6 +241,9 @@ export interface SwitchProps extends UICommonProps {
 
 /** A controlled on/off switch with a text fallback that survives no-colour hosts. */
 export const Switch: CatalogueComponent<SwitchProps> = (props: SwitchProps): UIElement => {
+  if (props.columns === undefined) {
+    return withResponsiveColumns(props, (resolvedProps) => Switch(resolvedProps));
+  }
   const {
     children,
     className: sourceClassName,

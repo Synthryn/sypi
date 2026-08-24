@@ -11,6 +11,7 @@ import { cleanProps, scopedView } from "./component-utils.ts";
 import { Text, type TextProps } from "./controls.ts";
 import { EmptyState, FailureState, LoadingState } from "./states.ts";
 import { boundedColumns, responsiveMode } from "./catalogue/shell-policy.ts";
+import { withResponsiveColumns } from "./responsive.ts";
 
 export const DEFAULT_LOG_VIEWER_MATERIALIZED = 128;
 export const MAX_LOG_VIEWER_ENTRIES = 8_192;
@@ -62,6 +63,9 @@ export interface LogViewerProps extends UICommonProps {
 
 /** A bounded semantic log that keeps metadata readable at wide widths. */
 export const LogViewer: CatalogueComponent<LogViewerProps> = (props: LogViewerProps): UIElement => {
+  if (props.columns === undefined) {
+    return withResponsiveColumns(props, (resolvedProps) => LogViewer(resolvedProps));
+  }
   const {
     children,
     entries,

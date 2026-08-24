@@ -20,6 +20,8 @@ export interface ApprovalRequest {
   readonly risk?: ApprovalRisk;
   readonly tool?: string;
   readonly details?: string;
+  /** Caller-owned identity for persisted/replayed requests. */
+  readonly instanceToken?: string;
 }
 
 export interface ApprovalRequestSnapshot extends ApprovalRequest {
@@ -36,6 +38,8 @@ export interface ApprovalQueueOptions {
   readonly history?: readonly ApprovalRecord[];
   readonly maxPending?: number;
   readonly maxHistory?: number;
+  /** Deterministic token source for tests or a persisted workflow boundary. */
+  readonly instanceTokenFactory?: () => string;
 }
 
 export interface ApprovalQueueSnapshot extends ControllerSnapshot {
@@ -86,6 +90,7 @@ type ApprovalCommand = "approval.approve" | "approval.reject" | "approval.defer"
  */
 export class ApprovalQueueController extends ControllerBase<ApprovalQueueSnapshot> {
   #nextInstance = 0n;
+  #instanceTokenFactory: () => string = defaultInstanceToken;
 
   constructor(options: ApprovalQueueOptions = {}) {
     const maxPending = boundedMaximum(
@@ -96,15 +101,24 @@ export class ApprovalQueueController extends ControllerBase<ApprovalQueueSnapsho
       options.maxHistory ?? MAX_APPROVAL_HISTORY,
       MAX_APPROVAL_HISTORY,
     );
-    const pending = normalizeRequests(options.pending ?? [])
-      .slice(0, maxPending)
-      .map((request, index) =>
-        withInstanceToken(request, `approval-${String(index)}-${request.id}`),
+    const tokenFactory = options.instanceTokenFactory ?? defaultInstanceToken;
+    const normalizedPending = normalizeRequests(options.pending ?? []);
+    if (normalizedPending.length > maxPending) {
+      throw new ControllerInputError(
+        `approval queue admits at most ${String(maxPending)} pending requests`,
       );
+    }
+    const pending = normalizedPending.map((request) =>
+      withInstanceToken(request, request.instanceToken ?? tokenFactory()),
+    );
     const pendingIds = new Set<string>();
+    const pendingTokens = new Set<string>();
     for (const request of pending) {
       if (pendingIds.has(request.id)) throw new ControllerInputError("approval IDs must be unique");
+      if (pendingTokens.has(request.instanceToken))
+        throw new ControllerInputError("approval instance tokens must be unique");
       pendingIds.add(request.id);
+      pendingTokens.add(request.instanceToken);
     }
     const history = normalizeHistory(options.history ?? []).slice(-maxHistory);
     super(
@@ -118,6 +132,7 @@ export class ApprovalQueueController extends ControllerBase<ApprovalQueueSnapsho
         maxHistory,
       }),
     );
+    this.#instanceTokenFactory = tokenFactory;
     this.#nextInstance = BigInt(pending.length);
   }
 
@@ -138,10 +153,7 @@ export class ApprovalQueueController extends ControllerBase<ApprovalQueueSnapsho
         ),
       );
     }
-    const nextRequest = withInstanceToken(
-      normalized.value,
-      this.nextInstanceToken(normalized.value.id),
-    );
+    const nextRequest = withInstanceToken(normalized.value, this.nextInstanceToken());
     return this.commitSnapshot(
       "approval.enqueue",
       Object.freeze({
@@ -254,8 +266,14 @@ export class ApprovalQueueController extends ControllerBase<ApprovalQueueSnapsho
     return result.ok ? result : failure({ ...result.error, operation });
   }
 
-  private nextInstanceToken(id: string): string {
-    const token = `approval-${String(this.#nextInstance)}-${id}`;
+  private nextInstanceToken(): string {
+    const generated = this.#instanceTokenFactory();
+    let token = isBoundedToken(generated) ? generated : `approval-${String(this.#nextInstance)}`;
+    const used = new Set<string>([
+      ...this.snapshot.pending.map((request) => request.instanceToken),
+      ...this.snapshot.history.map((record) => record.instanceToken),
+    ]);
+    if (used.has(token)) token = `approval-${String(this.#nextInstance)}-${token}`.slice(0, 256);
     this.#nextInstance += 1n;
     return token;
   }
@@ -273,6 +291,9 @@ function withInstanceToken(
   request: ApprovalRequest,
   instanceToken: string,
 ): ApprovalRequestSnapshot {
+  if (!isBoundedToken(instanceToken)) {
+    throw new ControllerInputError("approval instance tokens must be bounded");
+  }
   return Object.freeze({ ...request, instanceToken });
 }
 
@@ -304,6 +325,7 @@ function normalizeRequest(request: ApprovalRequest): ControllerResult<ApprovalRe
     (request.description !== undefined && request.description.length > MAX_APPROVAL_TEXT_LENGTH) ||
     (request.tool !== undefined && request.tool.length > MAX_APPROVAL_TEXT_LENGTH) ||
     (request.details !== undefined && request.details.length > MAX_APPROVAL_TEXT_LENGTH) ||
+    (request.instanceToken !== undefined && !isBoundedToken(request.instanceToken)) ||
     (request.risk !== undefined && !isRisk(request.risk))
   ) {
     return failure(
@@ -318,6 +340,7 @@ function normalizeRequest(request: ApprovalRequest): ControllerResult<ApprovalRe
       ...(request.risk === undefined ? {} : { risk: request.risk }),
       ...(request.tool === undefined ? {} : { tool: request.tool }),
       ...(request.details === undefined ? {} : { details: request.details }),
+      ...(request.instanceToken === undefined ? {} : { instanceToken: request.instanceToken }),
     }),
   );
 }
@@ -338,6 +361,13 @@ function isDecision(value: string): value is ApprovalDecision {
 
 function isBoundedToken(value: string | undefined): value is string {
   return value !== undefined && value.length > 0 && value.length <= MAX_APPROVAL_ID_LENGTH;
+}
+
+function defaultInstanceToken(): string {
+  if (typeof globalThis.crypto?.randomUUID === "function") {
+    return `approval-${globalThis.crypto.randomUUID()}`;
+  }
+  return `approval-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
 function isApprovalCommand(value: string): value is ApprovalCommand {

@@ -69,6 +69,21 @@ describe("@sytui/ui responsive table", () => {
     expect(row.children[0]?.props).toMatchObject({ semantics: { role: "cell", name: "name" } });
   });
 
+  it("bounds descendants when the owner ID is already at the relationship limit", () => {
+    const ownerId = "o".repeat(128);
+    const rendered = renderAt(
+      Table({
+        id: ownerId,
+        label: "bounded",
+        columns: [{ id: "name", label: "name" }],
+        rows: [{ id: "row", cells: ["value"] }],
+      }),
+      80,
+    );
+    expect(rendered.result.layout.placements.length).toBeGreaterThan(0);
+    expect(rendered.scene.nodes.every((node) => node.id.length <= 128)).toBe(true);
+  });
+
   it.each(VIEWPORTS)("keeps every table surface bounded at %i columns", (columns) => {
     const element = tableAt(columns);
     const rendered = renderAt(element, columns);

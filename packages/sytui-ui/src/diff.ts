@@ -11,6 +11,7 @@ import { fraction, mergeLayout } from "./component-helpers.ts";
 import { cleanProps, scopedView } from "./component-utils.ts";
 import { Text, type TextProps } from "./controls.ts";
 import { boundedColumns } from "./catalogue/shell-policy.ts";
+import { withResponsiveColumns } from "./responsive.ts";
 import {
   boundedSpansText,
   boundedLine,
@@ -122,6 +123,9 @@ type DiffWidthMode = "minimal" | "compact" | "standard" | "wide";
  * work inside explicit limits.
  */
 export const Diff: CatalogueComponent<DiffProps> = (props: DiffProps): UIElement => {
+  if (props.columns === undefined) {
+    return withResponsiveColumns(props, (resolvedProps) => Diff(resolvedProps));
+  }
   const {
     children,
     lines,

@@ -14,6 +14,7 @@ import type { CatalogueComponent } from "./component-types.ts";
 import { Text } from "./controls.ts";
 import { mergeUIClassName, UI_THEME_CLASS_NAMES } from "./theme.ts";
 import { boundedColumns, responsiveMode } from "./catalogue/shell-policy.ts";
+import { withResponsiveColumns } from "./responsive.ts";
 import {
   badgeClassName,
   boundedCount,
@@ -84,6 +85,9 @@ export interface DividerProps extends UICommonProps {
 }
 
 export const Divider: CatalogueComponent<DividerProps> = (props: DividerProps): UIElement => {
+  if (props.columns === undefined) {
+    return withResponsiveColumns(props, (resolvedProps) => Divider(resolvedProps));
+  }
   const {
     children,
     className: sourceClassName,
@@ -178,6 +182,9 @@ export interface MeterProps extends UICommonProps {
 
 /** A bounded quantitative meter with a text fallback and progress semantics. */
 export const Meter: CatalogueComponent<MeterProps> = (props: MeterProps): UIElement => {
+  if (props.columns === undefined) {
+    return withResponsiveColumns(props, (resolvedProps) => Meter(resolvedProps));
+  }
   const {
     children,
     className: sourceClassName,
@@ -239,6 +246,9 @@ export interface PaginationProps extends UICommonProps {
 export const Pagination: CatalogueComponent<PaginationProps> = (
   props: PaginationProps,
 ): UIElement => {
+  if (props.columns === undefined) {
+    return withResponsiveColumns(props, (resolvedProps) => Pagination(resolvedProps));
+  }
   const {
     children,
     page,

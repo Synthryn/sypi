@@ -1,5 +1,5 @@
 import { ListController, TextInputController } from "@sytui/controllers";
-import { CommandRegistry } from "@sytui/core";
+import { CommandRegistry, type CommandKeymapBinding } from "@sytui/core";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -96,6 +96,63 @@ describe("@sytui/ui command palette", () => {
     expect(build?.conflicts).toHaveLength(1);
     expect(publish?.conflicts).toEqual(build?.conflicts);
     expect(disabled).toMatchObject({ disabled: true, layer: "admin" });
+  });
+
+  it("indexes disabled bindings once for a maximal inspection", () => {
+    let commandIdReads = 0;
+    const commandIds = Array.from(
+      { length: MAX_COMMAND_PALETTE_ITEMS },
+      (_, index) => `command-${index}`,
+    );
+    const lastCommandId = `command-${MAX_COMMAND_PALETTE_ITEMS - 1}`;
+
+    const bindings = commandIds.map(
+      (_, index): CommandKeymapBinding => ({
+        get commandId(): string {
+          commandIdReads += 1;
+          return lastCommandId;
+        },
+        source: "application",
+        layer: "application",
+        signature: `key-${index}`,
+        sequence: [{ key: `key-${index}` }],
+        disabled: index === commandIds.length - 1,
+      }),
+    );
+    const inspection = {
+      revision: 1,
+      truncated: false,
+      legend: commandIds.map((commandId) => ({
+        commandId,
+        label: commandId,
+        source: "application" as const,
+        layer: "application",
+        targetId: undefined,
+        disabled: false,
+        routes: [],
+      })),
+      layers: [
+        {
+          id: "application",
+          source: "application" as const,
+          precedence: 1,
+          active: true,
+          commandIds,
+          bindings,
+        },
+      ],
+      diagnostics: [],
+    };
+
+    const result = commandPaletteItemsFromInspection(inspection);
+
+    expect(result).toHaveLength(MAX_COMMAND_PALETTE_ITEMS);
+    expect(result[0]).toMatchObject({ commandId: "command-0", disabled: false });
+    expect(result[result.length - 1]).toMatchObject({
+      commandId: lastCommandId,
+      disabled: true,
+    });
+    expect(commandIdReads).toBeLessThanOrEqual(MAX_COMMAND_PALETTE_ITEMS);
   });
 
   it("uses one registry snapshot while retaining caller-owned items and labels", () => {

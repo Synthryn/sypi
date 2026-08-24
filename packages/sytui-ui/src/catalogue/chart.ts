@@ -10,6 +10,7 @@ import { mergeLayout, withRelationships, withRole } from "../component-helpers.t
 import { cleanProps, scopedNodeId, scopedView } from "../component-utils.ts";
 import { Text } from "../controls.ts";
 import { boundedColumns, NARROW_COLUMNS } from "./shell-policy.ts";
+import { withResponsiveColumns } from "../responsive.ts";
 
 export interface ChartPoint {
   readonly id: UIKey;
@@ -31,6 +32,9 @@ export interface ChartProps extends UICommonProps {
 
 /** A text-first bar chart that switches to a linear value summary when narrow. */
 export const Chart: CatalogueComponent<ChartProps> = (props: ChartProps): UIElement => {
+  if (props.columns === undefined) {
+    return withResponsiveColumns(props, (resolvedProps) => Chart(resolvedProps));
+  }
   const {
     children,
     points,

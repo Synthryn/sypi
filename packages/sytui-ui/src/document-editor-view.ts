@@ -7,6 +7,7 @@ import {
 import {
   MAX_DOCUMENT_WINDOW_LENGTH,
   MAX_DOCUMENT_WINDOW_LINES,
+  DocumentEditorInputController,
   type DocumentEditorController,
   type DocumentError,
   type DocumentEditorSnapshot,
@@ -68,7 +69,8 @@ export interface DocumentEditorSelection {
 }
 
 export interface DocumentEditorViewProps extends UICommonProps {
-  readonly controller: DocumentEditorController;
+  /** Document source controller or its keyboard/selection interaction adapter. */
+  readonly controller: DocumentEditorController | DocumentEditorInputController;
   readonly label?: string;
   readonly placeholder?: string;
   readonly disabled?: boolean;
@@ -114,18 +116,27 @@ export const DocumentEditor: CatalogueComponent<DocumentEditorViewProps> = (
     bindings,
     ...rest
   } = props;
+  const interactionController = inputControllerFor(controller);
+  const documentController = documentControllerFor(controller);
+  const interactionSnapshot = interactionController?.snapshot;
   const viewport = resolveViewport(viewportInput);
-  const viewportError = validateViewport(viewport, controller);
+  const viewportError = validateViewport(viewport, documentController);
   if (viewportError !== undefined) return errorSurface(rest, sourceClassName, label, viewportError);
 
-  const snapshot = controller.snapshot;
-  const window = readWindow(controller, snapshot, viewport);
+  const snapshot = documentController.snapshot;
+  const window = readWindow(documentController, snapshot, viewport);
   if (!window.ok) return errorSurface(rest, sourceClassName, label, window.error);
 
   const content = joinLines(window.value.lines);
   if (!content.ok) return errorSurface(rest, sourceClassName, label, content.error);
 
-  const positions = resolvePositions(window.value, content.value, snapshot, caret, selection);
+  const positions = resolvePositions(
+    window.value,
+    content.value,
+    snapshot,
+    resolveCaret(caret, interactionSnapshot?.cursor, window.value, content.value),
+    resolveSelection(selection, interactionSnapshot, window.value, content.value),
+  );
   if (!positions.ok) return errorSurface(rest, sourceClassName, label, positions.error);
 
   const visualClassName = mergeUIClassName(
@@ -213,6 +224,70 @@ interface DocumentEditorCommands {
 interface VisualPositions {
   readonly cursor: number | undefined;
   readonly selection: Readonly<{ readonly start: number; readonly end: number }> | undefined;
+}
+
+function inputControllerFor(
+  controller: DocumentEditorViewProps["controller"],
+): DocumentEditorInputController | undefined {
+  return controller instanceof DocumentEditorInputController ? controller : undefined;
+}
+
+function documentControllerFor(
+  controller: DocumentEditorViewProps["controller"],
+): DocumentEditorController {
+  if (controller instanceof DocumentEditorInputController) return controller.editor;
+  return controller;
+}
+
+function resolveCaret(
+  explicit: DocumentEditorPosition | undefined,
+  offset: number | undefined,
+  window: DocumentLineWindow,
+  content: string,
+): DocumentEditorPosition | undefined {
+  return explicit === undefined ? positionFromOffset(offset, window, content) : explicit;
+}
+
+function resolveSelection(
+  explicit: DocumentEditorSelection | undefined,
+  snapshot: { readonly selectionStart: number; readonly selectionEnd: number } | undefined,
+  window: DocumentLineWindow,
+  content: string,
+): DocumentEditorSelection | undefined {
+  return explicit === undefined ? selectionFromOffsets(snapshot, window, content) : explicit;
+}
+
+function positionFromOffset(
+  offset: number | undefined,
+  window: DocumentLineWindow,
+  content: string,
+): DocumentEditorPosition | undefined {
+  if (offset === undefined) return undefined;
+  const first = window.lines[0];
+  const base = first?.range?.start ?? (window.start === 0 ? 0 : undefined);
+  if (base === undefined) return undefined;
+  const local = offset - base;
+  if (!boundedInteger(local, 0, content.length)) return undefined;
+  let cursor = 0;
+  for (const [index, line] of window.lines.entries()) {
+    const end = cursor + line.text.length;
+    if (local <= end) return { line: window.start + index, column: local - cursor };
+    cursor = end + 1;
+  }
+  return window.end === window.start + window.lines.length
+    ? { line: window.end, column: 0 }
+    : undefined;
+}
+
+function selectionFromOffsets(
+  snapshot: { readonly selectionStart: number; readonly selectionEnd: number } | undefined,
+  window: DocumentLineWindow,
+  content: string,
+): DocumentEditorSelection | undefined {
+  if (snapshot === undefined) return undefined;
+  const start = positionFromOffset(snapshot.selectionStart, window, content);
+  const end = positionFromOffset(snapshot.selectionEnd, window, content);
+  return start === undefined || end === undefined ? undefined : { start, end };
 }
 
 function readWindow(

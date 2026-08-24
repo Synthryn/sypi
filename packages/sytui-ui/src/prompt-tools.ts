@@ -26,6 +26,7 @@ import {
 import { actionBindings, cleanProps, scopedView } from "./component-utils.ts";
 import { Text } from "./controls.ts";
 import type { CatalogueComponent } from "./component-types.ts";
+import { withResponsiveColumns } from "./responsive.ts";
 
 export const DEFAULT_PROMPT_TOOLS_COLUMNS = 80;
 export const MAX_PROMPT_TOOLS_COLUMNS = 32_768;
@@ -69,6 +70,9 @@ export interface PromptToolsProps extends UICommonProps {
 export const PromptCompletion: CatalogueComponent<PromptCompletionProps> = (
   props: PromptCompletionProps,
 ): UIElement => {
+  if (props.columns === undefined) {
+    return withResponsiveColumns(props, (resolvedProps) => PromptCompletion(resolvedProps));
+  }
   const {
     children,
     className,
@@ -157,6 +161,9 @@ export const PromptCompletion: CatalogueComponent<PromptCompletionProps> = (
 export const PromptHistory: CatalogueComponent<PromptHistoryProps> = (
   props: PromptHistoryProps,
 ): UIElement => {
+  if (props.columns === undefined) {
+    return withResponsiveColumns(props, (resolvedProps) => PromptHistory(resolvedProps));
+  }
   const {
     children,
     className,

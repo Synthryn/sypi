@@ -12,6 +12,7 @@ import { cleanProps, scopedView, selectionNavigationBindings } from "./component
 import { Text } from "./controls.ts";
 import type { CatalogueComponent } from "./component-types.ts";
 import { mergeUIClassName, UI_THEME_CLASS_NAMES } from "./theme.ts";
+import { withResponsiveColumns } from "./responsive.ts";
 
 export const DEFAULT_THEME_PICKER_COLUMNS = 80;
 export const MAX_THEME_PICKER_COLUMNS = 32_768;
@@ -124,6 +125,9 @@ export const ThemePreview: CatalogueComponent<ThemePreviewProps> = (
 export const ThemePicker: CatalogueComponent<ThemePickerProps> = (
   props: ThemePickerProps,
 ): UIElement => {
+  if (props.columns === undefined) {
+    return withResponsiveColumns(props, (resolvedProps) => ThemePicker(resolvedProps));
+  }
   const {
     children,
     themes,

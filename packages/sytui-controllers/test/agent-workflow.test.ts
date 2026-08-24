@@ -61,6 +61,48 @@ describe("agent workflow controllers", () => {
     expect(controller.approve("tool-1", replacementToken)).toMatchObject({ ok: true });
   });
 
+  it("does not reuse an instance token when a pending request is reconstructed", () => {
+    let tokenNumber = 0;
+    const tokenFactory = () => `test-token-${String(++tokenNumber)}`;
+    const first = new ApprovalQueueController({
+      pending: [approval],
+      instanceTokenFactory: tokenFactory,
+    });
+    const oldToken = first.snapshot.pending[0]?.instanceToken;
+    const restarted = new ApprovalQueueController({
+      pending: [approval],
+      instanceTokenFactory: tokenFactory,
+    });
+    const newToken = restarted.snapshot.pending[0]?.instanceToken;
+    expect(newToken).not.toBe(oldToken);
+    expect(restarted.approve(approval.id, oldToken)).toMatchObject({
+      ok: false,
+      error: { code: "controller-invalid-input" },
+    });
+    expect(restarted.approve(approval.id, newToken)).toMatchObject({ ok: true });
+  });
+
+  it("keeps generated tokens bounded for maximum-length request IDs", () => {
+    const id = "x".repeat(256);
+    const controller = new ApprovalQueueController({
+      pending: [{ ...approval, id }],
+      instanceTokenFactory: () => "bounded-token",
+    });
+    const token = controller.snapshot.pending[0]?.instanceToken;
+    expect(token?.length).toBeLessThanOrEqual(256);
+    expect(controller.approve(id, token)).toMatchObject({ ok: true });
+  });
+
+  it("rejects pending input beyond the admitted bound instead of dropping requests", () => {
+    expect(
+      () =>
+        new ApprovalQueueController({
+          maxPending: 1,
+          pending: [approval, { ...approval, id: "tool-2", title: "write a file" }],
+        }),
+    ).toThrow(/at most 1 pending requests/);
+  });
+
   it("keeps stream entries keyed, bounded, and lifecycle-safe", () => {
     const controller = new AgentStreamController({ maxEntries: 2, maxBytes: 256 });
     expect(
@@ -90,5 +132,37 @@ describe("agent workflow controllers", () => {
     ).toMatchObject({ ok: false, error: { code: "controller-invalid-input" } });
     expect(controller.snapshot.bytes).toBeLessThanOrEqual(1);
     expect(controller.snapshot.entries).toEqual([]);
+  });
+
+  it("evicts older rows when an active stream entry grows", () => {
+    const controller = new AgentStreamController({ maxEntries: 4, maxBytes: 30 });
+    expect(
+      controller.append({ id: "old", kind: "tool", status: "completed", content: "old" }),
+    ).toMatchObject({ ok: true });
+    expect(
+      controller.append({ id: "live", kind: "assistant", status: "running", content: "a" }),
+    ).toMatchObject({ ok: true });
+    expect(controller.update("live", { content: "a growing response" })).toMatchObject({
+      ok: true,
+    });
+    expect(controller.snapshot.entries.at(-1)).toMatchObject({
+      id: "live",
+      content: "a growing response",
+      status: "running",
+    });
+    expect(controller.snapshot.bytes).toBeLessThanOrEqual(30);
+    expect(controller.snapshot.entries.some((entry) => entry.id === "old")).toBe(false);
+  });
+
+  it("rejects stale lifecycle updates after completion", () => {
+    const controller = new AgentStreamController();
+    expect(
+      controller.append({ id: "live", kind: "assistant", status: "running", content: "a" }),
+    ).toMatchObject({ ok: true });
+    expect(controller.complete("live")).toMatchObject({ ok: true });
+    expect(controller.update("live", { status: "running", content: "stale" })).toMatchObject({
+      ok: false,
+      error: { code: "controller-invalid-input" },
+    });
   });
 });

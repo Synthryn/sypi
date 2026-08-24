@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { DocumentEditorController, MAX_DOCUMENT_WINDOW_LENGTH } from "@sytui/controllers";
+import {
+  DocumentEditorController,
+  DocumentEditorInputController,
+  MAX_DOCUMENT_WINDOW_LENGTH,
+} from "@sytui/controllers";
 import type { UIElement } from "@sytui/jsx";
 import { DocumentEditor, DocumentEditorView } from "../src/index.ts";
 
@@ -70,6 +74,24 @@ describe("@sytui/ui document editor view", () => {
         expect.objectContaining({ commandId: "file.cancel" }),
       ]),
     );
+  });
+
+  it("projects the keyboard adapter caret into the visible window", () => {
+    const input = new DocumentEditorInputController({
+      editor: new DocumentEditorController("alpha\nbeta"),
+      cursor: 7,
+    });
+    const view = DocumentEditor({ controller: input, viewport: { height: 2 } });
+
+    expect(view).toMatchObject({
+      kind: "input",
+      props: {
+        value: "alpha\nbeta",
+        cursor: 7,
+        selectionStart: 7,
+        selectionEnd: 7,
+      },
+    });
   });
 
   it("does not read the complete document for a virtual source", () => {

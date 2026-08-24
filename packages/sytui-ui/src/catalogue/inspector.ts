@@ -11,6 +11,7 @@ import { cells, fraction, mergeLayout } from "../component-helpers.ts";
 import { cleanProps, scopedNodeId, scopedView } from "../component-utils.ts";
 import { Text } from "../controls.ts";
 import { boundedColumns, responsiveMode } from "./shell-policy.ts";
+import { withResponsiveColumns } from "../responsive.ts";
 
 const MAX_ITEMS = 2_048;
 const MAX_SECTIONS = 256;
@@ -65,6 +66,9 @@ export interface InspectorProps extends UICommonProps {
 
 /** A read-only property inspector with safe values and structural narrow mode. */
 export const Inspector: CatalogueComponent<InspectorProps> = (props: InspectorProps): UIElement => {
+  if (props.columns === undefined) {
+    return withResponsiveColumns(props, (resolvedProps) => Inspector(resolvedProps));
+  }
   const {
     children,
     items = [],

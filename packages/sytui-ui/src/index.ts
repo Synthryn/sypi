@@ -77,6 +77,7 @@ import {
   shellSemantics,
   suffixedId,
 } from "./catalogue/shell-policy.ts";
+import { withResponsiveColumns } from "./responsive.ts";
 export type * from "./authoring-types.ts";
 export { DocumentEditor, DocumentEditorView } from "./document-editor-view.ts";
 export type * from "./document-editor-view.ts";
@@ -525,6 +526,9 @@ export const Row: CatalogueComponent<RowProps> = (props: RowProps): UIElement =>
  * commands for their own dialog lifecycle.
  */
 export const Dialog: CatalogueComponent<DialogProps> = (props: DialogProps): UIElement => {
+  if (props.columns === undefined) {
+    return withResponsiveColumns(props, (resolvedProps) => Dialog(resolvedProps));
+  }
   const {
     children,
     label = "dialog",
@@ -664,6 +668,7 @@ export interface ResponsiveShellProps extends UICommonProps {
 }
 
 export { boundedColumns, responsiveMode } from "./catalogue/shell-policy.ts";
+export { withResponsiveColumns } from "./responsive.ts";
 
 /**
  * Composes a browser-familiar application shell without coupling it to an app
