@@ -37,25 +37,24 @@ export const List: CatalogueComponent<ListProps> = (props: ListProps): UIElement
     bindings,
     ...rest
   } = props;
-  const selection =
-    controller === undefined
-      ? undefined
-      : matchingSelectionSnapshot(
-          controller.snapshot,
-          items.map((item) => item.id),
-        );
-  const activeIndex = activeTabIndex(items, selectedId, selection?.activeIndex);
-  const selectedLabel = selectedItemLabel(items, selection, selectedId);
-  const enabledCount = items.reduce((count, item) => count + (item.disabled === true ? 0 : 1), 0);
+  // Keep the first repeated key so scene admission cannot create duplicate actions.
+  const uniqueItems = uniqueListItems(items);
+  const selection = matchingListSelection(controller, uniqueItems);
+  const activeIndex = activeTabIndex(uniqueItems, selectedId, selection?.activeIndex);
+  const selectedLabel = selectedItemLabel(uniqueItems, selection, selectedId);
+  const enabledCount = uniqueItems.reduce(
+    (count, item) => count + (item.disabled === true ? 0 : 1),
+    0,
+  );
   const surfaceDisabled = enabledCount === 0 || rest.style?.interaction?.disabled === true;
   const routedBindings = surfaceDisabled ? disableBindings(bindings) : bindings;
   const viewportBindings = listViewportBindings(scrollCommandId, label, surfaceDisabled);
   const range = compositeWindowRange(
-    items.length,
+    uniqueItems.length,
     activeIndex,
     boundedCompositeCount(maxVisibleItems),
   );
-  const itemChildren = items.slice(range.start, range.end).map((item, offset) => {
+  const itemChildren = uniqueItems.slice(range.start, range.end).map((item, offset) => {
     const index = range.start + offset;
     const disabled = surfaceDisabled || item.disabled === true;
     const selected =
@@ -111,7 +110,7 @@ export const List: CatalogueComponent<ListProps> = (props: ListProps): UIElement
   const visibleChildren =
     itemChildren.length === 0 ? [Text({ text: emptyLabel, tone: "muted" })] : itemChildren;
   const scrollOffset = listActiveScrollOffset(
-    items,
+    uniqueItems,
     range.start,
     range.end,
     activeIndex,
@@ -134,7 +133,7 @@ export const List: CatalogueComponent<ListProps> = (props: ListProps): UIElement
       semantics: withRole(
         withRelationships(
           { ...rest.semantics, value: rest.semantics?.value ?? selectedLabel ?? emptyLabel },
-          items.slice(range.start, range.end).map((item) => item.id),
+          uniqueItems.slice(range.start, range.end).map((item) => item.id),
         ),
         "list",
         label,
@@ -144,6 +143,30 @@ export const List: CatalogueComponent<ListProps> = (props: ListProps): UIElement
 };
 
 export type { ListProps };
+
+function uniqueListItems(items: ListProps["items"]): ListProps["items"] {
+  const seen = new Set<string>();
+  const unique: ListProps["items"][number][] = [];
+  for (const item of items) {
+    const key = String(item.id);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(item);
+  }
+  return unique;
+}
+
+function matchingListSelection(
+  controller: ListProps["controller"],
+  items: ListProps["items"],
+): ReturnType<typeof matchingSelectionSnapshot> {
+  return controller === undefined
+    ? undefined
+    : matchingSelectionSnapshot(
+        controller.snapshot,
+        items.map((item) => item.id),
+      );
+}
 
 function scrollBinding(commandId: string, label: string) {
   return createActionBinding({

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { renderElement, type UIElement } from "@sytui/jsx";
-import { Table } from "../src/index.ts";
+import { List, Table } from "../src/index.ts";
 import { projectUi } from "./helpers.ts";
 
 const VIEWPORTS = [20, 40, 80, 120] as const;
@@ -36,6 +36,10 @@ function childAt(element: UIElement, index: number): UIElement {
   const child = element.children[index];
   if (child === undefined) throw new Error(`missing table child ${index}`);
   return child;
+}
+
+function isBodyRow(node: ReturnType<typeof projectUi>["nodes"][number]): boolean {
+  return node.semantics?.role === "row" && (node.semantics.name?.startsWith("row ") ?? false);
 }
 
 function assertBounded(rendered: ReturnType<typeof renderAt>, columns: number): void {
@@ -202,4 +206,43 @@ describe("@sytui/ui responsive table", () => {
       rendered.scene.nodes.filter((node) => node.semantics?.role === "columnheader"),
     ).toHaveLength(256);
   });
+
+  it.each(VIEWPORTS)(
+    "keeps duplicate list and row keys from creating focus collisions at %i columns",
+    (columns) => {
+      const list = renderAt(
+        List({
+          selectedId: "duplicate",
+          maxVisibleItems: 4,
+          items: [
+            { id: "duplicate", label: "first" },
+            { id: "duplicate", label: "second" },
+            { id: "other", label: "other" },
+          ],
+        }),
+        columns,
+      );
+      const listItems = list.scene.nodes.filter((node) => node.semantics?.role === "listitem");
+      expect(listItems.map((node) => node.semantics?.name)).toEqual(["first", "other"]);
+      expect(listItems.filter((node) => node.style.interaction.focusable)).toHaveLength(1);
+
+      const table = renderAt(
+        Table({
+          selectedId: "duplicate",
+          maxVisibleItems: 4,
+          viewportColumns: columns,
+          columns: [{ id: "name", label: "name" }],
+          rows: [
+            { id: "duplicate", cells: ["first"] },
+            { id: "duplicate", cells: ["second"] },
+            { id: "other", cells: ["other"] },
+          ],
+        }),
+        columns,
+      );
+      const tableRows = table.scene.nodes.filter(isBodyRow);
+      expect(tableRows.map((node) => node.semantics?.name)).toEqual(["row duplicate", "row other"]);
+      expect(tableRows.filter((node) => node.style.interaction.focusable)).toHaveLength(1);
+    },
+  );
 });

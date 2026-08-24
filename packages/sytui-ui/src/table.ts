@@ -54,6 +54,9 @@ export const Table: CatalogueComponent<TableProps> = (props: TableProps): UIElem
     bindings,
     ...rest
   } = props;
+  // A repeated row key would make the row and its cells collide during scene
+  // admission. Keep the first occurrence so every action target is unique.
+  const uniqueRows = uniqueTableRows(rows);
   const tableColumnsSource = columns.slice(0, MAX_TABLE_COLUMNS);
   const compact = tableNeedsStacking(boundedColumns(viewportColumns), tableColumnsSource.length);
   const viewportWidth = boundedColumns(viewportColumns);
@@ -62,20 +65,23 @@ export const Table: CatalogueComponent<TableProps> = (props: TableProps): UIElem
       ? undefined
       : matchingSelectionSnapshot(
           controller.snapshot,
-          rows.map((row) => row.id),
+          uniqueRows.map((row) => row.id),
         );
-  const activeIndex = activeTabIndex(rows, selectedId, selection?.activeIndex);
+  const activeIndex = activeTabIndex(uniqueRows, selectedId, selection?.activeIndex);
   const headerId = suffixedId(rest.id, "header");
   const header = tableHeader(label, tableColumnsSource, compact, headerId);
-  const enabledCount = rows.reduce((count, row) => count + (row.disabled === true ? 0 : 1), 0);
+  const enabledCount = uniqueRows.reduce(
+    (count, row) => count + (row.disabled === true ? 0 : 1),
+    0,
+  );
   const surfaceDisabled = enabledCount === 0 || rest.style?.interaction?.disabled === true;
   const routedBindings = surfaceDisabled ? disableBindings(bindings) : bindings;
   const range = compositeWindowRange(
-    rows.length,
+    uniqueRows.length,
     activeIndex,
     boundedTableCount(maxVisibleItems, tableColumnsSource.length),
   );
-  const visibleRows = rows.slice(range.start, range.end);
+  const visibleRows = uniqueRows.slice(range.start, range.end);
   const rowChildren = tableRows({
     activeIndex,
     columns: tableColumnsSource,
@@ -85,16 +91,16 @@ export const Table: CatalogueComponent<TableProps> = (props: TableProps): UIElem
     navigation,
     range,
     rowCommandId,
-    rows,
+    rows: uniqueRows,
     routedBindings,
     selectedId,
     selection,
     surfaceDisabled,
     viewportWidth,
   });
-  const selectedRowLabel = selectedTableRowLabel(rows, selection, selectedId);
+  const selectedRowLabel = selectedTableRowLabel(uniqueRows, selection, selectedId);
   const scrollOffset = tableActiveScrollOffset(
-    rows.length,
+    uniqueRows.length,
     range.start,
     range.end,
     activeIndex,
@@ -132,6 +138,18 @@ export const Table: CatalogueComponent<TableProps> = (props: TableProps): UIElem
 };
 
 export type { TableProps };
+
+function uniqueTableRows(rows: TableProps["rows"]): TableProps["rows"] {
+  const seen = new Set<string>();
+  const unique: TableProps["rows"][number][] = [];
+  for (const row of rows) {
+    const key = String(row.id);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(row);
+  }
+  return unique;
+}
 
 interface TableRowsOptions {
   readonly activeIndex: number;
