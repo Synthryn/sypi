@@ -462,7 +462,9 @@ export const Accordion: CatalogueComponent<AccordionProps> = (props: AccordionPr
   const expandedKeys =
     expandedIds === undefined
       ? undefined
-      : new Set(expandedIds.slice(0, MAX_ACCORDION_ITEMS).map((candidate) => String(candidate)));
+      : new Set<string>(
+          expandedIds.slice(0, MAX_ACCORDION_ITEMS).map((candidate) => String(candidate)),
+        );
   let firstExpanded = false;
   const rows: UIElement[] = admittedItems.map((item, index) => {
     const itemLabel = boundedText(item.label, MAX_PHASE2_LABEL_LENGTH, "section");
