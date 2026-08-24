@@ -225,7 +225,7 @@ export function createPhysicalRouteReceiptBinding(
     implementationCommit: input.implementationCommit,
     fixtureDigest: input.fixtureDigest,
     observedAt: input.testDate,
-    capabilities: Object.freeze([...new Set(capabilities)].toSorted()),
+    capabilities: Object.freeze([...new Set<string>(capabilities)].toSorted()),
   });
 }
 
@@ -451,7 +451,7 @@ function hasExactKeys(
   value: Readonly<Record<string, unknown>>,
   fields: readonly string[],
 ): boolean {
-  const expected = new Set(fields);
+  const expected = new Set<string>(fields);
   const actual = Object.keys(value);
   return actual.length === fields.length && actual.every((field) => expected.has(field));
 }
@@ -473,7 +473,7 @@ function validateBindingInput(
   }
   if (
     capabilities.length === 0 ||
-    new Set(capabilities).size !== capabilities.length ||
+    new Set<string>(capabilities).size !== capabilities.length ||
     capabilities.some((capability) => capability.trim().length === 0)
   ) {
     throw new Error("physical route receipt binding has invalid capabilities");
@@ -491,7 +491,7 @@ function validateBindingShape(binding: PhysicalRouteReceiptBinding): void {
     !DATE_PATTERN.test(binding.observedAt) ||
     !Array.isArray(binding.capabilities) ||
     binding.capabilities.length === 0 ||
-    new Set(binding.capabilities).size !== binding.capabilities.length ||
+    new Set<string>(binding.capabilities).size !== binding.capabilities.length ||
     binding.capabilities.some(
       (capability) => typeof capability !== "string" || capability.trim().length === 0,
     )

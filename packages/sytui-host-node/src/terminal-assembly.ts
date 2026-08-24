@@ -317,7 +317,7 @@ function isEnabledOverride(value: unknown): boolean {
   return value === undefined || value === true;
 }
 
-const POSIX_RESIZE_PLATFORMS: ReadonlySet<string> = new Set([
+const POSIX_RESIZE_PLATFORMS: ReadonlySet<string> = new Set<string>([
   "aix",
   "android",
   "darwin",
