@@ -16,6 +16,7 @@ import {
   requireString,
   validatePerformanceReport,
 } from "./release-evidence-gate-support.mjs";
+import { RELEASE_EVIDENCE_PHYSICAL_CASES } from "./release-evidence-roster.generated-data.mjs";
 import { validateMandatoryRoster } from "./release-evidence-roster-validation.mjs";
 
 export const RELEASE_EVIDENCE_OUTPUT_SCHEMA = RELEASE_EVIDENCE_SCHEMA;
@@ -125,6 +126,14 @@ export function validateRouteEvidenceReport(value, admission = null, currentComm
     throw new Error("route evidence report physical claim count is not derived from receipts");
   }
   const nativeAccessibilityClaims = roster.nativeAccessibilityClaims;
+  const completePhysicalCoverage = physicalRouteClaims === RELEASE_EVIDENCE_PHYSICAL_CASES.length;
+  if ((report.status === "passed" || admission !== null) && !completePhysicalCoverage) {
+    throw new Error(
+      admission === null
+        ? "route evidence report passed without complete physical route coverage"
+        : "route admission requires complete physical route coverage",
+    );
+  }
   if (report.status === "passed" && report.cases.some((item) => item.status !== "passed")) {
     throw new Error("route evidence report passed while a case was not passed");
   }

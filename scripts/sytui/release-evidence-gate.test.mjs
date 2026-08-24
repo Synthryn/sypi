@@ -114,6 +114,34 @@ function routeReport(overrides = {}) {
   return { ...report, ...rest };
 }
 
+function routeAdmissionFor(report, overrides = {}) {
+  return {
+    schemaVersion: 1,
+    ticket: "P4-02",
+    kind: "physical-route",
+    algorithm: "ed25519",
+    issuer: "sytui-controlled-release-admission",
+    keyId: "sytui-control-plane-root-01",
+    commit: COMMIT,
+    fixtureDigest: RELEASE_EVIDENCE_FIXTURE_DIGEST,
+    rosterVersion: RELEASE_EVIDENCE_ROSTER_VERSION,
+    rosterDigest: RELEASE_EVIDENCE_ROSTER_DIGEST,
+    specRevision: SPEC_REVISION,
+    testDate: report.testDate,
+    nativeAccessibilityClaims: 2,
+    reportDigest: canonicalHash(report),
+    cases: RELEASE_EVIDENCE_PHYSICAL_CASES.map((expected) => ({
+      id: expected.id,
+      platform: expected.platform,
+      architecture: expected.architecture,
+      route: expected.route,
+      evidenceDigest: DIGEST,
+    })),
+    signature: "a".repeat(64),
+    ...overrides,
+  };
+}
+
 function performanceEvidence(overrides = {}) {
   const environment = {
     environmentId: "linux-x64-dedicated",
@@ -208,9 +236,35 @@ test("accepts a complete versioned roster with Node 22 and 24 coverage", () => {
   assert.equal(Object.isFrozen(RELEASE_EVIDENCE_ROSTER.cases), true);
   assert.equal(binding.rosterVersion, RELEASE_EVIDENCE_ROSTER_VERSION);
   assert.equal(binding.rosterDigest, RELEASE_EVIDENCE_ROSTER_DIGEST);
+  assert.equal(binding.physicalCases.length, RELEASE_EVIDENCE_PHYSICAL_CASES.length);
+  assert.equal(report.claims.physicalRouteClaims, RELEASE_EVIDENCE_PHYSICAL_CASES.length);
+  assert.equal(report.coverage["node-22"].status, "enabled");
+  assert.equal(report.coverage["node-24"].status, "enabled");
   const validated = validateRouteEvidenceReport(report);
   assert.equal(validated.physicalRouteClaims, 0);
   assert.equal(validated.caseCount, RELEASE_EVIDENCE_ROSTER_CASES.length);
+});
+
+test("rejects a passed partial physical claim even with a signed admission", () => {
+  const report = routeReport({ complete: true });
+  const target = report.cases.find((item) => item.id === RELEASE_EVIDENCE_PHYSICAL_CASES[0].id);
+  assert.ok(target);
+  target.observed = physicalObservation(false);
+  report.claims.physicalRouteClaims = RELEASE_EVIDENCE_PHYSICAL_CASES.length - 1;
+  assert.throws(
+    () => validateRouteEvidenceReport(report, routeAdmissionFor(report), COMMIT),
+    /complete physical route coverage/u,
+  );
+});
+
+test("rejects a single-runtime false-green physical admission", () => {
+  const report = routeReport({ complete: true });
+  report.coverage["node-24"].status = "disabled";
+  report.coverage["node-24"].reason = "runtime worker evidence is unavailable";
+  assert.throws(
+    () => validateRouteEvidenceReport(report, routeAdmissionFor(report), COMMIT),
+    /passed without full mandatory coverage/u,
+  );
 });
 
 test("preserves a local conditional report without physical or native claims", () => {

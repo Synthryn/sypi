@@ -14,13 +14,90 @@ import {
 } from "./release-evidence-admission-shared.mjs";
 import {
   RELEASE_EVIDENCE_FIXTURE_DIGEST,
+  RELEASE_EVIDENCE_NODE_RUNTIMES,
   RELEASE_EVIDENCE_PHYSICAL_CASES,
+  RELEASE_EVIDENCE_ROSTER_COVERAGE,
   RELEASE_EVIDENCE_ROSTER_DIGEST,
   RELEASE_EVIDENCE_ROSTER_VERSION,
 } from "./release-evidence-roster.generated-data.mjs";
 
 function requireCondition(condition, message) {
   if (!condition) throw new Error(message);
+}
+
+function hasReceiptBackedPhysicalClaim(caseValue, specRevision) {
+  if (
+    caseValue.matrix !== "terminal" ||
+    caseValue.status !== "passed" ||
+    caseValue.match !== true
+  ) {
+    return false;
+  }
+  const observed = requireRecord(caseValue.observed, `route case ${caseValue.id}.observed`);
+  const receipt = requireRecord(observed.receipt, `route case ${caseValue.id}.observed.receipt`);
+  return (
+    observed.routeObserved === true &&
+    observed.ptyObserved === true &&
+    observed.physicalClaim === true &&
+    observed.coverageObserved === true &&
+    observed.capabilityDisabled === false &&
+    receipt.status === "observed" &&
+    receipt.state === "observed" &&
+    receipt.physicalRouteClaim === true &&
+    receipt.specRevision === specRevision
+  );
+}
+
+function requireCompletePhysicalCoverage(report, physicalCases) {
+  requireCondition(report.status === "passed", "route admission requires a passed route report");
+  const claims = requireRecord(report.claims, "route evidence report.claims");
+  requireCondition(
+    claims.physicalRouteClaims === RELEASE_EVIDENCE_PHYSICAL_CASES.length,
+    "route admission physical claim count is incomplete",
+  );
+  requireCondition(
+    Array.isArray(physicalCases) && physicalCases.length === RELEASE_EVIDENCE_PHYSICAL_CASES.length,
+    "route admission physical observations do not cover the exact physical roster",
+  );
+  const claimedIds = new Set();
+  for (const [index, candidate] of physicalCases.entries()) {
+    const item = requireRecord(candidate, `route admission physical case ${index}`);
+    requireCondition(
+      hasReceiptBackedPhysicalClaim(item, report.specRevision),
+      `route admission physical case ${item.id} has no receipt-backed observation`,
+    );
+    requireCondition(!claimedIds.has(item.id), `route admission repeats physical case ${item.id}`);
+    claimedIds.add(item.id);
+  }
+  for (const expected of RELEASE_EVIDENCE_PHYSICAL_CASES) {
+    const item = report.cases.find((candidate) => candidate.id === expected.id);
+    requireCondition(item !== undefined, `route admission is missing roster case ${expected.id}`);
+    requireCondition(
+      hasReceiptBackedPhysicalClaim(item, report.specRevision),
+      `route admission physical case ${expected.id} has no receipt-backed observation`,
+    );
+    requireCondition(
+      claimedIds.has(expected.id),
+      `route admission physical observations are missing ${expected.id}`,
+    );
+  }
+  for (const runtime of RELEASE_EVIDENCE_NODE_RUNTIMES) {
+    const entry = requireRecord(
+      report.coverage?.[runtime],
+      `route evidence report.coverage.${runtime}`,
+    );
+    const expectedIds = RELEASE_EVIDENCE_ROSTER_COVERAGE[runtime];
+    requireCondition(
+      entry.status === "enabled",
+      `route admission runtime coverage ${runtime} is disabled`,
+    );
+    requireCondition(
+      Array.isArray(entry.caseIds) &&
+        canonicalize([...entry.caseIds].toSorted((left, right) => left.localeCompare(right))) ===
+          canonicalize([...expectedIds].toSorted((left, right) => left.localeCompare(right))),
+      `route admission runtime coverage ${runtime} is incomplete`,
+    );
+  }
 }
 
 export function validateRouteAdmission(admission, report, physicalCases, currentCommit = null) {
@@ -62,6 +139,7 @@ export function validateRouteAdmission(admission, report, physicalCases, current
     value.reportDigest === canonicalHash(report),
     "route admission report digest does not match the report",
   );
+  requireCompletePhysicalCoverage(report, physicalCases);
   requireCondition(
     Array.isArray(value.cases) && value.cases.length === RELEASE_EVIDENCE_PHYSICAL_CASES.length,
     "route admission matrix does not cover the exact physical roster",

@@ -1,5 +1,6 @@
 import {
   RELEASE_EVIDENCE_FIXTURE_DIGEST,
+  RELEASE_EVIDENCE_NODE_RUNTIMES,
   RELEASE_EVIDENCE_PHYSICAL_CASES,
   RELEASE_EVIDENCE_ROSTER_CASES,
   RELEASE_EVIDENCE_ROSTER_COVERAGE,
@@ -106,6 +107,9 @@ export function validateMandatoryRoster(report) {
     }
     requireString(entry.reason, `route evidence report.coverage.${name}.reason`);
   }
+  const runtimeCoverageComplete = RELEASE_EVIDENCE_NODE_RUNTIMES.every(
+    (runtime) => coverage[runtime].status === "enabled",
+  );
   const claims = requireRecord(value.claims, "route evidence report.claims");
   const nativeAccessibilityClaims = value.cases.filter(
     (item) =>
@@ -132,7 +136,8 @@ export function validateMandatoryRoster(report) {
     }
     if (
       value.cases.some((item) => item.status !== "passed" || item.match !== true) ||
-      expectedCoverageNames.some((name) => coverage[name].status !== "enabled")
+      expectedCoverageNames.some((name) => coverage[name].status !== "enabled") ||
+      !runtimeCoverageComplete
     ) {
       throw new Error("route evidence report passed without full mandatory coverage");
     }
