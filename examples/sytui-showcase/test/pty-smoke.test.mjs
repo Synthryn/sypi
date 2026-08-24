@@ -86,7 +86,9 @@ function collectTerminalOutput(terminal) {
         terminal.resize(40, 16);
       } else if (resized && !sentExit && visible.includes("40 columns")) {
         sentExit = true;
-        terminal.write("q");
+        // Ctrl-C is the terminal-native interrupt route. A printable `q`
+        // would be delivered to whichever input currently owns focus.
+        terminal.write("\u0003");
       }
     });
     terminal.onExit(({ exitCode, signal }) => {

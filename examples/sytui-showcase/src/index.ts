@@ -537,10 +537,10 @@ function renderNavbar(columns: number): UIElement {
   });
   return Navbar({
     label: "showcase navigation",
-    className: cx("row", "gap-1", "p-1", "bg-raised"),
+    className: cx("row", "gap-1", "bg-raised"),
     children:
       columns < 40
-        ? [Text({ text: "SyTUI", className: "fg-accent bold" }), paletteButton]
+        ? [Text({ text: "SyTUI showcase", className: "fg-accent bold" }), paletteButton]
         : [
             Text({ text: "SyTUI showcase", className: "fg-accent bold" }),
             Text({ text: `${columns} columns`, className: "fg-muted" }),
