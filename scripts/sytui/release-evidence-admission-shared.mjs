@@ -22,7 +22,7 @@ export const ROUTE_ADMISSION_FIELDS = Object.freeze([
   "testDate",
   "nativeAccessibilityClaims",
   "reportDigest",
-  "cases",
+  ..."cases runtimeReceipts".split(" "),
   "signature",
 ]);
 export const PERFORMANCE_ADMISSION_FIELDS = Object.freeze([

@@ -7,6 +7,7 @@ import {
   RELEASE_EVIDENCE_ROSTER_DIGEST,
   RELEASE_EVIDENCE_ROSTER_VERSION,
 } from "./release-evidence-roster.generated-data.mjs";
+import { validateRuntimeReceiptUniqueness } from "./release-evidence-runtime.generated-data.mjs";
 
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -93,7 +94,9 @@ export function validateMandatoryRoster(report) {
     const entry = requireRecord(coverage[name], `route evidence report.coverage.${name}`);
     requireExactKeys(
       entry,
-      ["status", "caseIds", "reason"],
+      RELEASE_EVIDENCE_NODE_RUNTIMES.includes(name)
+        ? ["status", "caseIds", "reason", "receiptDigests"]
+        : ["status", "caseIds", "reason"],
       `route evidence report.coverage.${name}`,
     );
     if (!(entry.status === "enabled" || entry.status === "disabled")) {
@@ -107,6 +110,7 @@ export function validateMandatoryRoster(report) {
     }
     requireString(entry.reason, `route evidence report.coverage.${name}.reason`);
   }
+  validateRuntimeReceiptUniqueness(coverage);
   const runtimeCoverageComplete = RELEASE_EVIDENCE_NODE_RUNTIMES.every(
     (runtime) => coverage[runtime].status === "enabled",
   );

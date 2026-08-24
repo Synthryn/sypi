@@ -20,6 +20,7 @@ import {
   RELEASE_EVIDENCE_ROSTER_DIGEST,
   RELEASE_EVIDENCE_ROSTER_VERSION,
 } from "./release-evidence-roster.generated-data.mjs";
+import { validateRuntimeReceiptAdmission } from "./release-evidence-runtime.generated-data.mjs";
 
 function requireCondition(condition, message) {
   if (!condition) throw new Error(message);
@@ -173,6 +174,7 @@ export function validateRouteAdmission(admission, report, physicalCases, current
     canonicalize(admittedCases) === canonicalize(expectedCases),
     "route admission matrix does not bind the exact physical cases",
   );
+  validateRuntimeReceiptAdmission(value, report);
   verifyAdmissionSignature(value);
 }
 
@@ -220,5 +222,4 @@ export function validatePerformanceAdmission(
   );
   verifyAdmissionSignature(value);
 }
-
 export { canonicalHash };

@@ -34,6 +34,20 @@ function coverage(enabled = false) {
       {
         status: enabled ? "enabled" : "disabled",
         caseIds: [...caseIds],
+        ...(RELEASE_EVIDENCE_NODE_RUNTIMES.includes(name)
+          ? {
+              receiptDigests: enabled
+                ? Object.fromEntries(
+                    caseIds.map((caseId) => [
+                      caseId,
+                      createHash("sha256")
+                        .update(`sytui-runtime-receipt:${name}:${caseId}`)
+                        .digest("hex"),
+                    ]),
+                  )
+                : {},
+            }
+          : {}),
         reason: enabled ? "all mandatory cases passed" : "trusted worker evidence is unavailable",
       },
     ]),
@@ -137,6 +151,13 @@ function routeAdmissionFor(report, overrides = {}) {
       route: expected.route,
       evidenceDigest: DIGEST,
     })),
+    runtimeReceipts: RELEASE_EVIDENCE_NODE_RUNTIMES.flatMap((runtime) =>
+      Object.entries(report.coverage[runtime].receiptDigests).map(([caseId, receiptDigest]) => ({
+        runtime,
+        caseId,
+        receiptDigest,
+      })),
+    ),
     signature: "a".repeat(64),
     ...overrides,
   };
@@ -260,10 +281,47 @@ test("rejects a passed partial physical claim even with a signed admission", () 
 test("rejects a single-runtime false-green physical admission", () => {
   const report = routeReport({ complete: true });
   report.coverage["node-24"].status = "disabled";
+  report.coverage["node-24"].receiptDigests = {};
   report.coverage["node-24"].reason = "runtime worker evidence is unavailable";
   assert.throws(
     () => validateRouteEvidenceReport(report, routeAdmissionFor(report), COMMIT),
     /passed without full mandatory coverage/u,
+  );
+});
+
+test("rejects runtime receipt reuse across Node 22 and Node 24", () => {
+  const report = routeReport({ complete: true });
+  const caseId = RELEASE_EVIDENCE_ROSTER_CASES[0].id;
+  report.coverage["node-24"].receiptDigests[caseId] =
+    report.coverage["node-22"].receiptDigests[caseId];
+  assert.throws(
+    () => validateRouteEvidenceReport(report, routeAdmissionFor(report), COMMIT),
+    /runtime receipt digest is reused/u,
+  );
+});
+
+test("rejects a runtime admission that replays a receipt under another runtime", () => {
+  const report = routeReport({ complete: true });
+  const admission = routeAdmissionFor(report);
+  const first = admission.runtimeReceipts[0];
+  const second = admission.runtimeReceipts[RELEASE_EVIDENCE_ROSTER_CASES.length];
+  assert.ok(first);
+  assert.ok(second);
+  second.runtime = first.runtime;
+  second.caseId = first.caseId;
+  assert.throws(
+    () => validateRouteEvidenceReport(report, admission, COMMIT),
+    /repeats runtime receipt/u,
+  );
+});
+
+test("rejects an enabled runtime with a self-declared case but no receipt digest", () => {
+  const report = routeReport({ complete: true });
+  const caseId = RELEASE_EVIDENCE_ROSTER_CASES[0].id;
+  Reflect.deleteProperty(report.coverage["node-24"].receiptDigests, caseId);
+  assert.throws(
+    () => validateRouteEvidenceReport(report),
+    /node-24 receipt digests do not cover the exact runtime roster/u,
   );
 });
 
@@ -492,6 +550,7 @@ test("rejects forged admissions and exact-matrix mismatches", () => {
         evidenceDigest: DIGEST,
       },
     ],
+    runtimeReceipts: routeAdmissionFor(report).runtimeReceipts,
     signature: "a".repeat(64),
   };
   assert.throws(
@@ -541,6 +600,7 @@ test("rejects authenticated evidence replayed after the checkout commit changes"
       route: expected.route,
       evidenceDigest: DIGEST,
     })),
+    runtimeReceipts: routeAdmissionFor(report).runtimeReceipts,
     signature: "a".repeat(64),
   };
   assert.throws(
