@@ -434,6 +434,17 @@ function matchesUtilityVariants(
   capabilities: StyleCapabilities,
   conditions: ReadonlySet<string>,
 ): boolean {
+  validateUtilityVariantPrefixes(prefixes);
+
+  // Evaluate state and condition predicates before checking capabilities. An
+  // inactive composed utility is a fallback candidate, not a request to use
+  // every capability named by its prefixes.
+  if (!matchesUtilityPredicates(prefixes, state, capabilities, conditions)) return false;
+
+  return requireUtilityCapabilities(prefixes, capabilities);
+}
+
+function validateUtilityVariantPrefixes(prefixes: readonly string[]): void {
   // Validate every prefix before evaluating predicates so a misspelled variant
   // cannot disappear behind an inactive state or condition.
   for (const prefix of prefixes) {
@@ -460,13 +471,6 @@ function matchesUtilityVariants(
     }
     invalid("a recognized utility variant", prefix);
   }
-
-  // State and condition predicates determine whether capability requirements
-  // are applicable. Do not report an unavailable feature for an inactive
-  // fallback utility.
-  if (!matchesUtilityPredicates(prefixes, state, capabilities, conditions)) return false;
-
-  return requireUtilityCapabilities(prefixes, capabilities);
 }
 
 function matchesUtilityPredicates(

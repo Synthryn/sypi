@@ -414,6 +414,35 @@ describe("SyTUI StyleIR and utility compiler", () => {
     });
   });
 
+  it("keeps an inactive capability variant from blocking a later fallback", () => {
+    const fallback = compileStyle({
+      utilities: "focus:ansi256:bg-surface ansi16:bg-accent",
+      state: { focus: false },
+      capabilities: { colorDepth: "ansi16" },
+    });
+    const reverseOrder = compileStyle({
+      utilities: "ansi256:focus:bg-surface ansi16:bg-accent",
+      state: { focus: false },
+      capabilities: { colorDepth: "ansi16" },
+    });
+
+    expect(requireCompilation(fallback).ir.paint.background).toBe("dark-accent");
+    expect(requireCompilation(reverseOrder).ir.paint.background).toBe("dark-accent");
+  });
+
+  it("still rejects an unavailable capability when a later composed variant is active", () => {
+    const result = compileStyle({
+      utilities: "focus:ansi256:bg-surface selected:ansi256:bg-accent",
+      state: { focus: false, selected: true },
+      capabilities: { colorDepth: "ansi16" },
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_REQUIRED_FEATURE_UNAVAILABLE" },
+    });
+  });
+
   it("applies a composed capability variant when its state predicate matches", () => {
     const result = compileStyle({
       utilities: "focus:ansi256:bg-surface",
