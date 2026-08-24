@@ -28,6 +28,8 @@ export interface TerminalAppRenderContext {
   readonly interaction: InputInteractionHostSnapshot;
   readonly previousFrame: CellFrame | null;
   readonly reason: TerminalAppRenderReason;
+  /** Aborts when the app begins teardown; renderers may use it for cooperative cancellation. */
+  readonly signal?: AbortSignal;
 }
 
 export interface TerminalAppRenderOutput {
@@ -97,6 +99,7 @@ class DeferredInputRenderState implements DeferredInputRender {
 
 const APP_ERROR_CAUSES = new WeakMap<TerminalAppError, unknown>();
 const OWNED_TERMINAL_APP_ERRORS = new WeakSet<object>();
+const LIFECYCLE_CANCELLATIONS = new WeakSet<TerminalAppError>();
 const REQUESTED_CLOSE_CANCELLATIONS = new WeakSet<TerminalAppError>();
 
 export type TerminalAppErrorCode =
@@ -538,11 +541,14 @@ export class TerminalApp {
       interaction: this.#interaction.snapshot,
       previousFrame: this.#frame,
       reason,
+      signal: this.#lifecycleAbort.signal,
     };
     let rendered: TerminalAppRenderResult;
     try {
-      rendered = await this.#render(context);
+      rendered = await this.renderWithLifecycleCancellation(context, reason, lifecycleGeneration);
     } catch (cause: unknown) {
+      const cancellation = this.renderCancellation(cause, reason, lifecycleGeneration);
+      if (cancellation !== null) throw cancellation;
       throw new TerminalAppError(
         "SYTUI_APP_RENDER_FAILURE",
         "a renderer that returns a CellFrame",
@@ -677,6 +683,34 @@ export class TerminalApp {
     return output;
   }
 
+  private renderWithLifecycleCancellation(
+    context: TerminalAppRenderContext,
+    reason: TerminalAppRenderReason,
+    lifecycleGeneration: number,
+  ): Promise<TerminalAppRenderResult> {
+    return rejectInteractionOnAbort(
+      Promise.resolve(this.#render(context)),
+      this.#lifecycleAbort.signal,
+      () => this.lifecycleCancellation(this.renderOperation(reason), lifecycleGeneration),
+    );
+  }
+
+  private renderCancellation(
+    cause: unknown,
+    reason: TerminalAppRenderReason,
+    lifecycleGeneration: number,
+  ): TerminalAppError | null {
+    if (isLifecycleCancellation(cause)) return cause;
+    if (
+      this.#closeReason !== "requested" ||
+      this.#state !== "closing" ||
+      lifecycleGeneration === this.#lifecycleGeneration
+    ) {
+      return null;
+    }
+    return this.lifecycleCancellation(this.renderOperation(reason), lifecycleGeneration);
+  }
+
   private async writeFrame(transaction: TerminalTransaction): Promise<NodeHostWriteReceipt> {
     try {
       return await this.#host.write(transaction);
@@ -727,6 +761,12 @@ export class TerminalApp {
 
   private lifecycleCancellation(operation: string, lifecycleGeneration?: number): TerminalAppError {
     const error = this.invalidState(operation, this.#state);
+    if (
+      this.#state === "closing" &&
+      (lifecycleGeneration === undefined || lifecycleGeneration !== this.#lifecycleGeneration)
+    ) {
+      LIFECYCLE_CANCELLATIONS.add(error);
+    }
     if (
       this.#closeReason === "requested" &&
       this.#state === "closing" &&
@@ -794,6 +834,10 @@ function isRequestedCloseCancellation(cause: unknown): boolean {
   if (REQUESTED_CLOSE_CANCELLATIONS.has(cause)) return true;
   const nested = APP_ERROR_CAUSES.get(cause);
   return nested !== undefined && isRequestedCloseCancellation(nested);
+}
+
+function isLifecycleCancellation(cause: unknown): cause is TerminalAppError {
+  return cause instanceof TerminalAppError && LIFECYCLE_CANCELLATIONS.has(cause);
 }
 
 function isTerminalAppRenderOutput(

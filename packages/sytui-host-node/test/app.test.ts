@@ -42,6 +42,7 @@ import {
 
 const HASH = "a".repeat(64);
 const NEVER = new Promise<void>(() => undefined);
+const NEVER_RENDER = new Promise<TerminalAppRenderResult>(() => undefined);
 
 function consumeDelay(queue: Promise<void>[]): Promise<void> {
   const next = queue.shift();
@@ -685,6 +686,33 @@ describe("SyTUI terminal app runner", () => {
     });
     await expect(run).resolves.toMatchObject({ outcome: "closed", close: { outcome: "closed" } });
     expect(fixtureState.app.snapshot.state).toBe("closed");
+  });
+
+  it("closes and reports a run when a renderer never settles", async () => {
+    const renderStarted = Promise.withResolvers<void>();
+    const fixtureState = fixture({ reads: [] });
+    const app = createTerminalApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      render: () => {
+        renderStarted.resolve();
+        return NEVER_RENDER;
+      },
+    });
+
+    const run = app.run();
+    await renderStarted.promise;
+
+    await expect(awaitWithTimeout(app.close(), () => undefined)).resolves.toMatchObject({
+      outcome: "closed",
+    });
+    await expect(awaitWithTimeout(run, () => undefined)).resolves.toMatchObject({
+      outcome: "closed",
+      close: { outcome: "closed" },
+    });
+    expect(app.snapshot.state).toBe("closed");
   });
 
   it("refreshes an active app for external state without input", async () => {

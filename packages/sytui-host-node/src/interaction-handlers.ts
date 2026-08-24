@@ -44,15 +44,12 @@ export function rejectInteractionOnAbort<Value>(
       }, 0);
     };
 
-    if (signal.aborted) {
-      abort();
-      return;
-    }
-    signal.addEventListener("abort", abort, { once: true });
     void operation.then(
       (value) => settle({ kind: "resolve", value }),
       (cause: unknown) => settle({ kind: "reject", value: cause }),
     );
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort, { once: true });
   });
 }
 
