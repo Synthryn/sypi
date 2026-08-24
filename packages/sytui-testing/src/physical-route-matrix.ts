@@ -26,7 +26,9 @@ const ROUTE_NAMES = new Set<PhysicalRoute>(PHYSICAL_ROUTE_TARGETS.map((item) => 
 const ROUTE_CLASS_NAMES = new Set<PhysicalRouteClass>(
   PHYSICAL_ROUTE_TARGETS.map((item) => item.routeClass),
 );
-const TARGET_IDS = new Set<string>(PHYSICAL_ROUTE_TARGETS.map((item) => item.id));
+const APPROVED_TARGETS = new Map<string, PhysicalRouteTarget>(
+  PHYSICAL_ROUTE_TARGETS.map((item) => [item.id, item]),
+);
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 const COMMIT_PATTERN = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/u;
@@ -461,7 +463,7 @@ function validateBindingInput(
   input: Pick<PhysicalRouteMatrixInput, "testDate" | "implementationCommit" | "fixtureDigest">,
   capabilities: readonly string[],
 ): void {
-  if (!TARGET_IDS.has(target.id) || !ROUTE_NAMES.has(target.route)) {
+  if (!isApprovedTarget(target)) {
     throw new Error("physical route receipt target is not approved");
   }
   if (
@@ -483,9 +485,7 @@ function validateBindingInput(
 function validateBindingShape(binding: PhysicalRouteReceiptBinding): void {
   if (
     !isRecord(binding) ||
-    typeof binding.targetId !== "string" ||
-    !ROUTE_NAMES.has(binding.route) ||
-    typeof binding.routeClass !== "string" ||
+    !isApprovedBinding(binding) ||
     !COMMIT_PATTERN.test(binding.implementationCommit) ||
     !SHA256_PATTERN.test(binding.fixtureDigest) ||
     !DATE_PATTERN.test(binding.observedAt) ||
@@ -681,7 +681,7 @@ function validateTargets(targets: readonly PhysicalRouteTarget[]): void {
   }
   const ids = new Set<string>();
   for (const item of targets) {
-    if (ids.has(item.id) || !TARGET_IDS.has(item.id)) {
+    if (ids.has(item.id) || !isApprovedTarget(item)) {
       throw new Error(`physical route matrix target ${item.id} is duplicated or not approved`);
     }
     ids.add(item.id);
@@ -691,6 +691,49 @@ function validateTargets(targets: readonly PhysicalRouteTarget[]): void {
       throw new Error(`physical route target ${item.id} is below the supported 20x8 viewport`);
     }
   }
+}
+
+function isApprovedBinding(
+  value: Readonly<Partial<PhysicalRouteReceiptBinding>>,
+): value is PhysicalRouteReceiptBinding {
+  if (typeof value.targetId !== "string") return false;
+  const approved = APPROVED_TARGETS.get(value.targetId);
+  return (
+    approved !== undefined &&
+    value.route === approved.route &&
+    value.routeClass === approved.routeClass
+  );
+}
+
+function isApprovedTarget(target: PhysicalRouteTarget): boolean {
+  const approved = APPROVED_TARGETS.get(target.id);
+  if (approved === undefined) return false;
+  if (
+    target.matrix !== approved.matrix ||
+    target.platform !== approved.platform ||
+    target.architecture !== approved.architecture ||
+    target.route !== approved.route ||
+    target.routeClass !== approved.routeClass ||
+    target.nextCommand !== approved.nextCommand
+  ) {
+    return false;
+  }
+  if (!sameViewport(target.viewport, approved.viewport)) return false;
+  return (
+    target.capabilityRequirements.length === approved.capabilityRequirements.length &&
+    target.capabilityRequirements.every(
+      (capability, index) => capability === approved.capabilityRequirements[index],
+    )
+  );
+}
+
+function sameViewport(
+  left: PhysicalRouteViewport | null,
+  right: PhysicalRouteViewport | null,
+): boolean {
+  return left === null || right === null
+    ? left === right
+    : left.columns === right.columns && left.rows === right.rows;
 }
 
 function validateObservation(

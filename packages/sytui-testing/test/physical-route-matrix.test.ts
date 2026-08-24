@@ -227,6 +227,21 @@ describe("physical route matrix", () => {
     expect(report.cases[0]?.reason).toContain("externally verified release receipt");
   });
 
+  it("rejects approved target ids with altered route metadata", () => {
+    const selected = targetFor("termux");
+    const altered = { ...selected, routeClass: "posix-pty" as const };
+    expect(() => runPhysicalRouteMatrix(matrixInput({}, [altered]))).toThrow(
+      /physical route matrix target .* is duplicated or not approved/u,
+    );
+    expect(() =>
+      createPhysicalRouteReceiptBinding(
+        altered,
+        { testDate: "2026-08-24", implementationCommit, fixtureDigest },
+        selected.capabilityRequirements,
+      ),
+    ).toThrow(/physical route receipt target is not approved/u);
+  });
+
   it("does not retain the opaque admission brand when a receipt is copied", () => {
     const selected = targetFor("posix-pty");
     const trusted = observationFor(selected).receipt;
