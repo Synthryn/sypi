@@ -208,6 +208,8 @@ export type {
   WrappedLine,
 } from "./line-break.ts";
 export { getUnicodeProfile, renderUnicode, segmentUnicode, UNICODE_PROFILES } from "./unicode.ts";
+export { cellWidth, truncateGraphemes, truncateToCells, wrapToCells } from "./cell-text.ts";
+export type { CellTextOptions } from "./cell-text.ts";
 export type {
   UnicodeCell,
   UnicodeCluster,

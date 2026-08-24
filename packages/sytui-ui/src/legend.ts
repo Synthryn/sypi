@@ -1,5 +1,10 @@
 import type { CatalogueComponent } from "./component-types.ts";
-import type { CommandKeymapInspection } from "@sytui/core";
+import {
+  truncateGraphemes,
+  wrapToCells,
+  type CommandKeymapInspection,
+  type UnicodeProfileId,
+} from "@sytui/core";
 import {
   Text as NativeText,
   View as NativeView,
@@ -43,6 +48,8 @@ export interface KeyboardLegendProps extends UICommonProps {
   readonly label?: string;
   /** Terminal width used for deterministic text wrapping. */
   readonly columns?: number;
+  /** Unicode width profile used for deterministic text wrapping. */
+  readonly unicodeProfile?: UnicodeProfileId;
   /** Maximum entries materialized from either input source. */
   readonly maxItems?: number;
   /** Controlled expansion state, normally derived from the focused surface. */
@@ -65,6 +72,7 @@ export const KeyboardLegend: CatalogueComponent<KeyboardLegendProps> = (
     inspection,
     label: sourceLabel = "keyboard shortcuts",
     columns,
+    unicodeProfile,
     maxItems,
     expanded,
     focused,
@@ -88,7 +96,14 @@ export const KeyboardLegend: CatalogueComponent<KeyboardLegendProps> = (
             text: boundedText(emptyLabel, MAX_KEYBOARD_LEGEND_LABEL_LENGTH, "no shortcuts"),
           }),
         ]
-      : renderLegendEntries(visibleItems, source.layerOrder, isExpanded, safeColumns, showLayers);
+      : renderLegendEntries(
+          visibleItems,
+          source.layerOrder,
+          isExpanded,
+          safeColumns,
+          showLayers,
+          unicodeProfile,
+        );
   if (truncated) {
     entries.push(
       NativeText({
@@ -185,8 +200,9 @@ function renderLegendEntries(
   expanded: boolean,
   columns: number,
   showLayers: boolean,
+  profile: UnicodeProfileId | undefined,
 ): UIElement[] {
-  if (!showLayers) return items.map((item) => legendItem(item, expanded, columns));
+  if (!showLayers) return items.map((item) => legendItem(item, expanded, columns, profile));
   const grouped = new Map<string, KeyboardLegendItem[]>();
   for (const item of items) {
     const layer = item.layer ?? "default";
@@ -205,15 +221,20 @@ function renderLegendEntries(
   for (const layer of order) {
     const group = grouped.get(layer);
     if (group === undefined) continue;
-    entries.push(layerHeading(layer, group.length, columns));
-    entries.push(...group.map((item) => legendItem(item, expanded, columns)));
+    entries.push(layerHeading(layer, group.length, columns, profile));
+    entries.push(...group.map((item) => legendItem(item, expanded, columns, profile)));
   }
   return entries;
 }
 
-function layerHeading(layer: string, count: number, columns: number): UIElement {
+function layerHeading(
+  layer: string,
+  count: number,
+  columns: number,
+  profile: UnicodeProfileId | undefined,
+): UIElement {
   const label = boundedText(layer, MAX_KEYBOARD_LEGEND_LABEL_LENGTH, "default");
-  const text = wrapText(`${label} (${String(count)})`, columns);
+  const text = wrapToCells(`${label} (${String(count)})`, columns, { profile });
   return NativeText({
     text,
     style: { paint: { emphasis: ["bold"] } },
@@ -225,10 +246,17 @@ function layerHeading(layer: string, count: number, columns: number): UIElement 
   });
 }
 
-function legendItem(item: KeyboardLegendItem, expanded: boolean, columns: number): UIElement {
+function legendItem(
+  item: KeyboardLegendItem,
+  expanded: boolean,
+  columns: number,
+  profile: UnicodeProfileId | undefined,
+): UIElement {
   const keys = item.keys.length === 0 ? "unbound" : item.keys.join(" / ");
   const label = boundedText(item.label, MAX_KEYBOARD_LEGEND_LABEL_LENGTH, "shortcut");
-  const visual = wrapText(expanded ? `${keys}  ${label}` : `${keys} ${label}`, columns);
+  const visual = wrapToCells(expanded ? `${keys}  ${label}` : `${keys} ${label}`, columns, {
+    profile,
+  });
   const disabled = item.disabled === true;
   const active = item.active === true;
   const state = {
@@ -305,32 +333,5 @@ function boundedText(value: string, maximum: number, fallback: string): string {
   const normalized = value.replace(/[\r\n]+/gu, " ").trim();
   if (normalized.length === 0) return fallback;
   if (normalized.length <= maximum) return normalized;
-  return Array.from(normalized).slice(0, maximum).join("");
-}
-
-function wrapText(value: string, columns: number): string {
-  if (Array.from(value).length <= columns) return value;
-  const words = value.split(" ");
-  const lines: string[] = [];
-  let line = "";
-  for (const word of words) {
-    if (word.length === 0) continue;
-    if (line.length > 0 && line.length + word.length + 1 > columns) {
-      lines.push(line);
-      line = "";
-    }
-    if (word.length > columns) {
-      if (line.length > 0) {
-        lines.push(line);
-        line = "";
-      }
-      const chunks = Array.from(word);
-      while (chunks.length > columns) lines.push(chunks.splice(0, columns).join(""));
-      line = chunks.join("");
-      continue;
-    }
-    line = line.length === 0 ? word : `${line} ${word}`;
-  }
-  if (line.length > 0) lines.push(line);
-  return lines.join("\n");
+  return truncateGraphemes(normalized, maximum);
 }

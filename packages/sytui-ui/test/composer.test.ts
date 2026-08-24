@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { cellWidth } from "@sytui/core";
 import {
   createActionRegistry,
   renderElement,
@@ -26,6 +27,11 @@ function renderAt(element: UIElement, columns: number): RenderedElement {
 function textOf(element: UIElement): string {
   const text = typeof element.props.text === "string" ? element.props.text : "";
   return text + element.children.map(textOf).join("");
+}
+
+function requireText(value: unknown): string {
+  expect(typeof value).toBe("string");
+  return String(value);
 }
 
 function bounded(rendered: RenderedElement, columns: number): void {
@@ -268,6 +274,28 @@ describe("@sytui/ui composer", () => {
     });
     expect(success.children[2]?.children[0]?.props).toMatchObject({ text: "sent" });
   });
+
+  it.each(["界", "a\u0301", "👩‍💻", "क्ष", "กำ"])(
+    "keeps %s tool rows cell-safe from 1 to 20 columns",
+    (sample) => {
+      for (let columns = 1; columns <= 20; columns += 1) {
+        const composer = Composer({
+          columns,
+          tools: [
+            {
+              id: "unicode",
+              label: `${sample} tool label`,
+              status: "running",
+              detail: `${sample} detail`,
+            },
+          ],
+        });
+        const tools = composer.children[2];
+        const row = requireText(tools?.children[0]?.children[0]?.props.text);
+        expect(cellWidth(row)).toBeLessThanOrEqual(columns);
+      }
+    },
+  );
 
   it.each(VIEWPORTS)("keeps the composer bounded at %i columns", (columns) => {
     const rendered = renderAt(

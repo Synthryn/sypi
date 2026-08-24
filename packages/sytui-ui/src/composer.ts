@@ -10,6 +10,7 @@ import {
   type UISemantics,
   type UIStyle,
 } from "@sytui/jsx";
+import { truncateGraphemes, truncateToCells, type UnicodeProfileId } from "@sytui/core";
 import type { TextInputController } from "@sytui/controllers";
 import { createActionBinding } from "./actions.ts";
 import {
@@ -61,6 +62,8 @@ export interface ComposerProps extends UICommonProps {
   readonly message?: string;
   readonly error?: string;
   readonly columns?: number;
+  /** Unicode width profile used for text-first tool rows. */
+  readonly unicodeProfile?: UnicodeProfileId;
   readonly height?: number;
   readonly submitLabel?: string;
   readonly cancelLabel?: string;
@@ -92,6 +95,7 @@ export const Composer: CatalogueComponent<ComposerProps> = (props: ComposerProps
     message,
     error: sourceError,
     columns,
+    unicodeProfile,
     height = DEFAULT_COMPOSER_HEIGHT,
     submitLabel = "send",
     cancelLabel = "cancel",
@@ -147,7 +151,9 @@ export const Composer: CatalogueComponent<ComposerProps> = (props: ComposerProps
   });
   const statusSurface = renderStatus(safeStatus, statusMessage, error, label);
   const toolSurface =
-    safeTools.length === 0 ? undefined : renderTools(safeTools, toolLabel, safeColumns);
+    safeTools.length === 0
+      ? undefined
+      : renderTools(safeTools, toolLabel, safeColumns, unicodeProfile);
   const content: UIChild[] = [editor, controls];
   if (statusSurface !== undefined) content.push(statusSurface);
   if (toolSurface !== undefined) content.push(toolSurface);
@@ -334,10 +340,15 @@ function renderStatus(
   });
 }
 
-function renderTools(tools: readonly ComposerTool[], label: string, columns: number): UIElement {
+function renderTools(
+  tools: readonly ComposerTool[],
+  label: string,
+  columns: number,
+  profile: UnicodeProfileId | undefined,
+): UIElement {
   const safeLabel = boundedText(label, MAX_COMPOSER_LABEL_LENGTH, "tools");
   return NativeView({
-    children: tools.map((tool) => renderTool(tool, columns)),
+    children: tools.map((tool) => renderTool(tool, columns, profile)),
     label: safeLabel,
     style: {
       layout: {
@@ -354,12 +365,16 @@ function renderTools(tools: readonly ComposerTool[], label: string, columns: num
   });
 }
 
-function renderTool(tool: ComposerTool, columns: number): UIElement {
+function renderTool(
+  tool: ComposerTool,
+  columns: number,
+  profile: UnicodeProfileId | undefined,
+): UIElement {
   const label = boundedText(tool.label, MAX_COMPOSER_LABEL_LENGTH, "tool");
   const detail = boundedOptional(tool.detail, MAX_COMPOSER_TOOL_DETAIL_LENGTH);
   const state = toolStatusLabel(tool.status);
   const suffix = detail === undefined ? ` ${state}` : ` ${state}: ${detail}`;
-  const text = fitColumns(`${toolMarker(tool.status)} ${label}${suffix}`, columns);
+  const text = fitColumns(`${toolMarker(tool.status)} ${label}${suffix}`, columns, profile);
   return NativeView({
     id: tool.id,
     children: Text({ text }),
@@ -481,16 +496,11 @@ function boundedText(value: string | undefined, maximum: number, fallback: strin
   const source = value === undefined ? fallback : value.replace(/[\r\n]+/gu, " ").trim();
   if (source.length === 0) return fallback;
   if (source.length <= maximum) return source;
-  const bounded = source.slice(0, maximum);
-  const code = bounded.charCodeAt(bounded.length - 1);
-  return code >= 0xd800 && code <= 0xdbff ? bounded.slice(0, -1) : bounded;
+  return truncateGraphemes(source, maximum);
 }
 
-function fitColumns(value: string, columns: number): string {
-  const characters = Array.from(value);
-  if (characters.length <= columns) return value;
-  if (columns <= 3) return characters.slice(0, columns).join("");
-  return `${characters.slice(0, columns - 3).join("")}...`;
+function fitColumns(value: string, columns: number, profile: UnicodeProfileId | undefined): string {
+  return truncateToCells(value, columns, "...", { profile });
 }
 
 function toolMarker(status: ComposerToolStatus): string {

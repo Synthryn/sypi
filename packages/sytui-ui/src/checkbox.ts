@@ -1,5 +1,6 @@
 import type { CatalogueComponent } from "./component-types.ts";
 import { View as NativeView, type UICommonProps, type UIElement } from "@sytui/jsx";
+import { truncateGraphemes, truncateToCells, type UnicodeProfileId } from "@sytui/core";
 import {
   disableBindings,
   fraction,
@@ -25,6 +26,8 @@ export interface CheckboxProps extends UICommonProps {
   readonly error?: string;
   /** Terminal columns used to keep the text-first representation bounded. */
   readonly columns?: number;
+  /** Unicode width profile used for the text-first representation. */
+  readonly unicodeProfile?: UnicodeProfileId;
   readonly commandId?: string;
 }
 
@@ -38,6 +41,7 @@ export const Checkbox: CatalogueComponent<CheckboxProps> = (props: CheckboxProps
     loading = false,
     error: sourceError,
     columns,
+    unicodeProfile,
     commandId = "checkbox.toggle",
     ...rest
   } = props;
@@ -46,7 +50,7 @@ export const Checkbox: CatalogueComponent<CheckboxProps> = (props: CheckboxProps
   const unavailable = disabled || loading;
   const marker = loading ? "[~]" : checked ? "[x]" : "[ ]";
   const suffix = loading ? " loading" : error === undefined ? "" : ` error: ${error}`;
-  const text = fitColumns(`${marker} ${label}${suffix}`, boundedColumns(columns));
+  const text = fitColumns(`${marker} ${label}${suffix}`, boundedColumns(columns), unicodeProfile);
   const description = descriptionFor(rest.semantics?.description, loading, error);
 
   return NativeView(
@@ -91,7 +95,7 @@ function boundedText(value: string, maximum: number, fallback: string): string {
   const normalized = value.replace(/[\r\n]+/gu, " ").trim();
   if (normalized.length === 0) return fallback;
   if (normalized.length <= maximum) return normalized;
-  return Array.from(normalized).slice(0, maximum).join("");
+  return truncateGraphemes(normalized, maximum);
 }
 
 function normalizeMessage(value: string | undefined, maximum: number): string | undefined {
@@ -100,11 +104,8 @@ function normalizeMessage(value: string | undefined, maximum: number): string | 
   return normalized.length === 0 ? undefined : normalized;
 }
 
-function fitColumns(value: string, columns: number): string {
-  const characters = Array.from(value);
-  if (characters.length <= columns) return value;
-  if (columns <= 3) return characters.slice(0, columns).join("");
-  return `${characters.slice(0, columns - 3).join("")}...`;
+function fitColumns(value: string, columns: number, profile: UnicodeProfileId | undefined): string {
+  return truncateToCells(value, columns, "...", { profile });
 }
 
 function descriptionFor(

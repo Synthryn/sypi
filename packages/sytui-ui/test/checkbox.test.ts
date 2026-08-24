@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
 
+import { cellWidth } from "@sytui/core";
 import { createActionRegistry, renderElement } from "@sytui/jsx";
 import { Checkbox } from "../src/checkbox.ts";
 import { dispatchPair, nodeForCommand, projectUi, requireRender } from "./helpers.ts";
+
+function requireText(value: unknown): string {
+  expect(typeof value).toBe("string");
+  return String(value);
+}
 
 describe("@sytui/ui checkbox", () => {
   it("renders checked state and pairs keyboard and pointer activation", async () => {
@@ -98,5 +104,13 @@ describe("@sytui/ui checkbox", () => {
     expect(rendered.cellFrame.columns).toBe(columns);
     expect(rendered.cellFrame.cells).toHaveLength(columns * 2);
     expect(JSON.stringify(rendered.cellFrame)).not.toContain("\u001b[");
+  });
+
+  it.each(["界", "a\u0301", "👩‍💻", "क्ष", "กำ"])("keeps %s atomic in the text fallback", (sample) => {
+    for (let columns = 1; columns <= 20; columns += 1) {
+      const checkbox = Checkbox({ label: `${sample} long label`, columns });
+      const text = requireText(checkbox.children[0]?.props.text);
+      expect(cellWidth(text)).toBeLessThanOrEqual(columns);
+    }
   });
 });

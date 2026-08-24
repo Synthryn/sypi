@@ -5,6 +5,7 @@ import {
   type UICommonProps,
   type UIElement,
 } from "@sytui/jsx";
+import { truncateGraphemes, truncateToCells, type UnicodeProfileId } from "@sytui/core";
 import {
   appendEmphasis,
   disableBindings,
@@ -136,6 +137,8 @@ export interface RadioProps extends UICommonProps {
   readonly error?: string;
   /** Terminal columns used to keep the text-first representation bounded. */
   readonly columns?: number;
+  /** Unicode width profile used for the text-first representation. */
+  readonly unicodeProfile?: UnicodeProfileId;
   readonly commandId?: string;
   readonly value?: string;
 }
@@ -152,6 +155,7 @@ export const Radio: CatalogueComponent<RadioProps> = (props: RadioProps): UIElem
     loading = false,
     error: sourceError,
     columns,
+    unicodeProfile,
     commandId = "radio.select",
     value,
     ...rest
@@ -166,7 +170,11 @@ export const Radio: CatalogueComponent<RadioProps> = (props: RadioProps): UIElem
   );
   const marker = loading ? "(~)" : isSelected ? "(*)" : "( )";
   const suffix = loading ? " loading" : error === undefined ? "" : ` error: ${error}`;
-  const text = fitColumns(`${marker} ${safeLabel}${suffix}`, boundedColumns(columns));
+  const text = fitColumns(
+    `${marker} ${safeLabel}${suffix}`,
+    boundedColumns(columns),
+    unicodeProfile,
+  );
   const description = descriptionFor(rest.semantics?.description, loading, error);
   return NativeView(
     cleanProps({
@@ -219,6 +227,8 @@ export interface SwitchProps extends UICommonProps {
   readonly error?: string;
   /** Terminal columns used to keep the text-first representation bounded. */
   readonly columns?: number;
+  /** Unicode width profile used for the text-first representation. */
+  readonly unicodeProfile?: UnicodeProfileId;
   readonly commandId?: string;
 }
 
@@ -233,6 +243,7 @@ export const Switch: CatalogueComponent<SwitchProps> = (props: SwitchProps): UIE
     loading = false,
     error: sourceError,
     columns,
+    unicodeProfile,
     commandId = "switch.toggle",
     ...rest
   } = props;
@@ -246,7 +257,11 @@ export const Switch: CatalogueComponent<SwitchProps> = (props: SwitchProps): UIE
   const state = loading ? "loading" : checked ? "on" : "off";
   const description = descriptionFor(rest.semantics?.description, loading, error);
   const suffix = loading ? "" : error === undefined ? "" : ` error: ${error}`;
-  const text = fitColumns(`[${state}] ${safeLabel}${suffix}`, boundedColumns(columns));
+  const text = fitColumns(
+    `[${state}] ${safeLabel}${suffix}`,
+    boundedColumns(columns),
+    unicodeProfile,
+  );
   return NativeView(
     cleanProps({
       ...rest,
@@ -291,7 +306,7 @@ function boundedText(value: string, maximum: number, fallback: string): string {
   const normalized = value.replace(/[\r\n]+/gu, " ").trim();
   if (normalized.length === 0) return fallback;
   if (normalized.length <= maximum) return normalized;
-  return Array.from(normalized).slice(0, maximum).join("");
+  return truncateGraphemes(normalized, maximum);
 }
 
 function normalizeMessage(value: string | undefined, maximum: number): string | undefined {
@@ -300,11 +315,8 @@ function normalizeMessage(value: string | undefined, maximum: number): string | 
   return normalized.length === 0 ? undefined : normalized;
 }
 
-function fitColumns(value: string, columns: number): string {
-  const characters = Array.from(value);
-  if (characters.length <= columns) return value;
-  if (columns <= 3) return characters.slice(0, columns).join("");
-  return `${characters.slice(0, columns - 3).join("")}...`;
+function fitColumns(value: string, columns: number, profile: UnicodeProfileId | undefined): string {
+  return truncateToCells(value, columns, "...", { profile });
 }
 
 function descriptionFor(
