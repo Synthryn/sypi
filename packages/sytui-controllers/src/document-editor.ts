@@ -659,18 +659,9 @@ export class DocumentEditorController {
   }
 
   private readEditedLineWindow(range: DocumentLineRange): DocumentResult<DocumentLineWindow> {
-    if (this.#lineHistoryIncomplete) {
-      return failure(
-        documentError(
-          "limit-exceeded",
-          "editor.lineWindow",
-          ["a line window with retained source-line history"],
-          ["source-line history is incomplete"],
-          "refresh the editor from a new source generation before requesting deep lines",
-        ),
-      );
-    }
-    const mapped = mapLineRangeToSource(range, this.#lineHistory);
+    const mapped = this.#lineHistoryIncomplete
+      ? undefined
+      : mapLineRangeToSource(range, this.#lineHistory);
     if (mapped !== undefined) {
       const source = this.#source.lineWindow(mapped);
       if (source.ok) {

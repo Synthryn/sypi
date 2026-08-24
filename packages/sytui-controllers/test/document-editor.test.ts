@@ -204,12 +204,16 @@ describe("DocumentEditorController", () => {
   });
 
   it("fails closed when deep-line history exceeds its bound", () => {
-    const controller = new DocumentEditorController("seed");
+    const controller = new DocumentEditorController("seed\n".repeat(300_000));
     for (let index = 0; index < 4_097; index += 1) {
       expect(controller.insert(0, "x")).toMatchObject({ ok: true });
     }
 
     expect(controller.readLineWindow(0, 1)).toMatchObject({
+      ok: true,
+      value: { start: 0, end: 1 },
+    });
+    expect(controller.readLineWindow(300_000, 1)).toMatchObject({
       ok: false,
       error: { code: "limit-exceeded" },
     });
