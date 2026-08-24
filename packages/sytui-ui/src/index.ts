@@ -184,6 +184,7 @@ export {
   TableController,
   TabsController,
   TranscriptController,
+  TranscriptSearchController,
   TextInputController,
   TreeController,
   VirtualizationController,

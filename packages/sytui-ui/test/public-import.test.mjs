@@ -68,6 +68,7 @@ const CONTROLLER_EXPORTS = Object.freeze([
   "TabsController",
   "TextInputController",
   "TranscriptController",
+  "TranscriptSearchController",
   "TreeController",
   "VirtualizationController",
 ]);

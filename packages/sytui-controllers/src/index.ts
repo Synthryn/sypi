@@ -166,6 +166,24 @@ export {
   type TranscriptWindow,
 } from "./transcript.ts";
 export {
+  MAX_TRANSCRIPT_SEARCH_MATCHES,
+  MAX_TRANSCRIPT_SEARCH_QUERY_BYTES,
+  MAX_TRANSCRIPT_SEARCH_QUERY_LENGTH,
+  MAX_TRANSCRIPT_SEARCH_SCAN_BYTES,
+  MAX_TRANSCRIPT_SEARCH_WINDOW,
+  TranscriptSearchController,
+  findTranscriptMatches,
+  type TranscriptActionDescriptor,
+  type TranscriptActionId,
+  type TranscriptSearchControllerOptions,
+  type TranscriptSearchLimitReason,
+  type TranscriptSearchMatch,
+  type TranscriptSearchOptions,
+  type TranscriptSearchOptionsPatch,
+  type TranscriptSearchResult,
+  type TranscriptSearchSnapshot,
+} from "./transcript-search.ts";
+export {
   DEFAULT_TOAST_QUEUE_ITEMS,
   MAX_TOAST_QUEUE_DESCRIPTION_LENGTH,
   MAX_TOAST_QUEUE_ID_LENGTH,
