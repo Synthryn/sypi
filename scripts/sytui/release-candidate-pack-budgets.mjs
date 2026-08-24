@@ -1,3 +1,4 @@
+import { RELEASE_CANDIDATE_PACK_CONSUMER_BUDGETS } from "./release-candidate-pack-budget-consumer.mjs";
 import { RELEASE_CANDIDATE_PACK_PUBLICATION_BUDGETS } from "./release-candidate-pack-budget-publication.mjs";
 
 const budget = (maxLines, maxComplexity, nextSplit) =>
@@ -63,20 +64,5 @@ export const RELEASE_CANDIDATE_PACK_BUDGETS = Object.freeze({
     maxComplexity: 44,
     nextSplit: "receipt construction from receipt admission",
   }),
-  "scripts/sytui/release-candidate-pack-consumer.mjs": Object.freeze({
-    maxLines: 257,
-    maxComplexity: 20,
-    nextSplit: "consumer fixture source from tarball staging",
-  }),
-  "scripts/sytui/release-candidate-pack-consumer-harness.mjs": budget(239, 20, "split"),
-  "scripts/sytui/release-candidate-pack-consumer-semantics.mjs": budget(
-    174,
-    1,
-    "semantic fixture execution from packed consumer workload setup",
-  ),
-  "scripts/sytui/release-candidate-pack-consumer-semantics-validation.mjs": budget(
-    73,
-    28,
-    "semantic receipt admission from bounded evidence validation",
-  ),
+  ...RELEASE_CANDIDATE_PACK_CONSUMER_BUDGETS,
 });
