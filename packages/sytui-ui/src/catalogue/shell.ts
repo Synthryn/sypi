@@ -165,16 +165,22 @@ function renderAppShell(props: AppShellProps & { readonly columns: number }): UI
     statusBar === undefined
       ? undefined
       : StatusBar({ id: suffixedId(id, "status"), label: statusBarLabel, children: statusBar });
+  const chromeAdmission = resolveShellChromeAdmission(
+    compact,
+    safeRows,
+    commandBarElement,
+    chrome,
+    legendElement,
+    footer,
+  );
   const rootChildren = shellChildren(
     compact,
-    actionBar === undefined,
+    chromeAdmission,
     commandBarElement,
     chrome,
     body,
     legendElement,
     footer,
-    safeRows,
-    actionBar !== undefined,
   );
   return Stack({
     ...rest,
@@ -186,17 +192,7 @@ function renderAppShell(props: AppShellProps & { readonly columns: number }): UI
       ...shellSemantics(sourceSemantics, label),
       ...withRelationships(
         undefined,
-        shellRelationships(
-          id,
-          actionBar,
-          navbar,
-          navigation,
-          narrow,
-          sidebarNarrowMode,
-          sidebarOpen,
-          statusBar,
-          legend,
-        ),
+        shellRelationships(id, chromeAdmission, navigation, narrow, sidebarNarrowMode, sidebarOpen),
       ),
     },
   });
@@ -296,54 +292,80 @@ function createShellBody(options: {
 
 function shellChildren(
   compact: boolean,
-  hasNoActionBar: boolean,
+  admission: ShellChromeAdmission,
   commandBar: UIElement | undefined,
   navbar: UIElement | undefined,
   body: UIElement,
   legend: UIElement | undefined,
   footer: UIElement | undefined,
-  rows: number,
-  hasActionBar: boolean,
 ): readonly UIElement[] {
   if (!compact) return [commandBar, navbar, body, legend, footer].filter(isElement);
+  return [
+    admission.commandBar ? commandBar : undefined,
+    !admission.commandBar && admission.navbar ? navbar : undefined,
+    body,
+    admission.commandBar && admission.navbar ? navbar : undefined,
+    admission.legend ? legend : undefined,
+    admission.status ? footer : undefined,
+  ].filter(isElement);
+}
+
+interface ShellChromeAdmission {
+  readonly commandBar: boolean;
+  readonly navbar: boolean;
+  readonly legend: boolean;
+  readonly status: boolean;
+}
+
+function resolveShellChromeAdmission(
+  compact: boolean,
+  rows: number,
+  commandBar: UIElement | undefined,
+  navbar: UIElement | undefined,
+  legend: UIElement | undefined,
+  footer: UIElement | undefined,
+): ShellChromeAdmission {
+  if (!compact) {
+    return {
+      commandBar: commandBar !== undefined,
+      navbar: navbar !== undefined,
+      legend: legend !== undefined,
+      status: footer !== undefined,
+    };
+  }
   const rowBudget = resolveShellRowBudget(rows, {
-    commandBar: hasActionBar,
+    commandBar: commandBar !== undefined,
     navbar: navbar !== undefined,
     legend: legend !== undefined,
     status: footer !== undefined,
   });
-  return [
-    ...(hasNoActionBar ? [navbar] : []),
-    hasActionBar && rowBudget.commandBar > 0 ? commandBar : undefined,
-    body,
-    hasActionBar ? navbar : undefined,
-    rowBudget.legend > 0 ? legend : undefined,
-    rowBudget.status > 0 ? footer : undefined,
-  ].filter(isElement);
+  return {
+    commandBar: rowBudget.commandBar > 0,
+    navbar: rowBudget.navbar > 0,
+    legend: rowBudget.legend > 0,
+    status: rowBudget.status > 0,
+  };
 }
 
 function shellRelationships(
   id: UIKey | undefined,
-  actionBar: UIChild | undefined,
-  navbar: UIChild | undefined,
+  admission: ShellChromeAdmission,
   navigation: UIElement | undefined,
   narrow: boolean,
   sidebarNarrowMode: "drawer" | "stack",
   sidebarOpen: boolean,
-  statusBar: UIChild | undefined,
-  legend: UIChild | undefined,
 ): readonly UIKey[] {
   const navigationRelationship =
     navigation === undefined || (narrow && sidebarNarrowMode === "drawer" && !sidebarOpen)
       ? []
       : [suffixedId(id, "sidebar")];
   return [
-    ...(actionBar === undefined ? [] : [suffixedId(id, "soft-command-bar")]),
-    ...(navbar === undefined ? [] : [suffixedId(id, "navbar")]),
+    ...(admission.commandBar ? [suffixedId(id, "soft-command-bar")] : []),
+    ...(admission.navbar ? [suffixedId(id, "navbar")] : []),
     ...navigationRelationship,
     suffixedId(id, "content"),
-    ...(legend === undefined ? [] : [suffixedId(id, "legend")]),
-    ...(statusBar === undefined ? [] : [suffixedId(id, "status")]),
+    ...(admission.legend ? [suffixedId(id, "legend")] : []),
+    ...(admission.status ? [suffixedId(id, "status")] : []),
   ].filter(isDefined);
 }
 

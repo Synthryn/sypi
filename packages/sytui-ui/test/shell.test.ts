@@ -142,6 +142,51 @@ describe("@sytui/ui responsive shell", () => {
     expect(runBinding.pointerRoutes).toEqual([{ gesture: "activate", button: "primary" }]);
   });
 
+  it("admits only budgeted chrome at compact heights", () => {
+    const noActionAtOneRow = AppShell({
+      id: "one-row-shell",
+      columns: 20,
+      rows: 1,
+      navbar: Text({ text: "workspace" }),
+      legend: Text({ text: "shortcuts" }),
+      statusBar: Text({ text: "ready" }),
+      children: Text({ text: "content" }),
+    });
+    expect(noActionAtOneRow.children).toHaveLength(1);
+    expect(noActionAtOneRow.props).toMatchObject({
+      semantics: {
+        relationships: ["one-row-shell:content"],
+      },
+    });
+
+    const allChromeAtTwoRows = AppShell({
+      id: "two-row-shell",
+      columns: 20,
+      rows: 2,
+      softCommandBar: Text({ text: "commands" }),
+      navbar: Text({ text: "workspace" }),
+      legend: Text({ text: "shortcuts" }),
+      statusBar: Text({ text: "ready" }),
+      sidebar: Text({ text: "files" }),
+      children: Text({ text: "content" }),
+    });
+    expect(allChromeAtTwoRows.props).toMatchObject({
+      semantics: {
+        relationships: ["two-row-shell:soft-command-bar", "two-row-shell:content"],
+      },
+    });
+    expect(
+      requireRender(
+        renderElement(allChromeAtTwoRows, {
+          sessionGeneration: 1n,
+          revision: 1n,
+          baseRevision: null,
+          viewport: { columns: 20, rows: 2 },
+        }),
+      ).scene.nodes.length,
+    ).toBeGreaterThan(0);
+  });
+
   it("applies one narrow policy to stack and drawer shell layouts", async () => {
     expect(responsiveMode(20)).toBe("narrow");
     expect(responsiveMode(39)).toBe("narrow");
