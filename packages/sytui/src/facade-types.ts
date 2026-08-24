@@ -13,6 +13,8 @@ export interface SytuiTerminalDimensions {
 export interface SytuiInputStream {
   readonly columns?: number;
   readonly isRaw?: boolean;
+  /** Return whether the stream is paused when the host exposes flow state. */
+  readonly isPaused?: () => boolean;
   readonly isTTY?: boolean;
   readonly rows?: number;
   on(event: string, listener: (...arguments_: unknown[]) => void): unknown;
@@ -76,6 +78,9 @@ export type SytuiJobControlSignal = "SIGCONT" | "SIGTSTP";
 
 /** Process failures that require terminal restoration before default handling. */
 export type SytuiProcessFailureEvent = "uncaughtException" | "unhandledRejection";
+
+/** Controls whether a high-level app may change stdin flow state. */
+export type StdioInputOwnership = "borrowed" | "owned";
 
 /** Signal source recorded on a completed public run receipt. */
 export type SytuiRunSignal = SytuiProcessSignal | "interrupt" | "terminate";
@@ -256,6 +261,8 @@ export interface SytuiTerminalEnvironment {
 export interface SytuiAdvancedAppOptions {
   readonly environment?: SytuiTerminalEnvironment;
   readonly input?: SytuiInputStream;
+  /** `borrowed` leaves caller-managed stdin flow untouched; `owned` is the default. */
+  readonly inputOwnership?: StdioInputOwnership;
   readonly output?: SytuiOutputStream;
   readonly rawMode?: boolean;
   readonly surfaceId?: string;

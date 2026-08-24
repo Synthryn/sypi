@@ -38,6 +38,7 @@ import {
   createStdioTerminal,
   type StdioJobControlSignalSource,
   type StdioInputStream,
+  type StdioInputOwnership,
   type StdioOutputStream,
   type StdioResizeSource,
   type StdioSignalSource,
@@ -120,6 +121,8 @@ export interface NodeTerminalAppFactoryOptions<State, Root> extends Omit<
   /** @deprecated use `advanced` for low-level assembly overrides. */
   readonly initialModes?: readonly TerminalMode[];
   readonly input?: StdioInputStream;
+  /** Leave stdin flow with the caller instead of owning pause/resume calls. */
+  readonly inputOwnership?: StdioInputOwnership;
   /** @deprecated use `advanced` for low-level assembly overrides. */
   readonly interaction?: InputInteractionHost;
   readonly interactionOptions?: InputInteractionHostOptions;
@@ -211,6 +214,7 @@ export function assembleNodeTerminalApp<State, Root>(
   const stdio = createStdioTerminal({
     dimensions,
     ...(options.input === undefined ? {} : { input: options.input }),
+    ...(options.inputOwnership === undefined ? {} : { inputOwnership: options.inputOwnership }),
     inputIsTTY: environment.inputIsTTY,
     modes: selection.modes,
     ...(options.output === undefined ? {} : { output: options.output }),

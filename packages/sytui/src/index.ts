@@ -462,6 +462,7 @@ function createSytuiAppInternal<State>(
       dimensions,
       environment,
       input,
+      inputOwnership: options.advanced?.inputOwnership,
       interaction: publicInteraction,
       jobControl,
       jobControlResume: () => resumeFromJobControl?.(),
@@ -530,6 +531,7 @@ interface PublicNodeAssemblyRequest<State> {
   readonly dimensions: TerminalDimensions;
   readonly environment: SytuiAdvancedAppOptions["environment"];
   readonly input: StdioInputStream | undefined;
+  readonly inputOwnership: SytuiAdvancedAppOptions["inputOwnership"];
   readonly interaction: ReturnType<typeof createFacadeInteractionHost>;
   readonly jobControl: boolean;
   readonly jobControlResume: () => void;
@@ -553,6 +555,7 @@ function assemblePublicNodeApp<State>(
     ...(request.environment === undefined ? {} : { environment: request.environment }),
     dimensions: request.dimensions,
     ...(request.input === undefined ? {} : { input: request.input }),
+    ...(request.inputOwnership === undefined ? {} : { inputOwnership: request.inputOwnership }),
     ...(request.onRead === undefined ? {} : { onRead: request.onRead }),
     ...(request.output === undefined ? {} : { output: request.output }),
     ...(request.rawMode === undefined ? {} : { rawMode: request.rawMode }),
