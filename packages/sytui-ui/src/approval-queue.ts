@@ -120,7 +120,7 @@ function approvalRow(
             : `${request.id}:reject`,
           commandId: rejectCommandId,
           title: `reject ${title}`,
-          keyboardRoutes: [{ keys: ["Escape"] }],
+          keyboardRoutes: [{ keys: ["r"] }],
         }),
       ],
       children: Text({ text: "reject", tone: "danger" }),

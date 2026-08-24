@@ -25,6 +25,8 @@ describe("agent workflow catalogue", () => {
     const serialized = JSON.stringify(view);
     expect(serialized).toContain('"d"');
     expect(serialized).not.toContain('"Tab"');
+    expect(serialized).toContain('"r"');
+    expect(serialized).not.toContain('"Escape"');
   });
 
   it("makes hidden pending approvals explicit", () => {
