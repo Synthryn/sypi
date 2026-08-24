@@ -1,6 +1,7 @@
 import {
   AgentStreamController,
   StructuredToolPartController,
+  structuredToolPartActionForId,
   approvalActionId,
   approvalActionForId,
   ApprovalQueueController,
@@ -43,6 +44,7 @@ import {
   type StructuredToolPart,
   type StructuredToolPartAction,
   type StructuredToolPartActionKind,
+  type StructuredToolPartCommandId,
   type StructuredToolPartControllerOptions,
   type StructuredToolPartPatch,
   type StructuredToolPartSnapshot,
@@ -106,6 +108,7 @@ interface PointerActionMetadata {
 export {
   AgentStreamController,
   StructuredToolPartController,
+  structuredToolPartActionForId,
   ApprovalQueueController,
   questionActionForId,
   questionActionId,
@@ -138,6 +141,7 @@ export type {
   StructuredToolPart,
   StructuredToolPartAction,
   StructuredToolPartActionKind,
+  StructuredToolPartCommandId,
   StructuredToolPartControllerOptions,
   StructuredToolPartPatch,
   StructuredToolPartSnapshot,
@@ -217,7 +221,26 @@ export function dispatchControllerAction<State extends ControllerSnapshot>(
   context: UIActionContext,
   options: ControllerActionOptions = {},
 ): ControllerResult<ControllerDispatch<State>> {
-  return controller.dispatch(controllerInput(controller.snapshot, context, options));
+  const structuredToolPartInput = structuredToolPartActionInput(controller.snapshot, context);
+  return controller.dispatch(
+    structuredToolPartInput ?? controllerInput(controller.snapshot, context, options),
+  );
+}
+
+function structuredToolPartActionInput(
+  snapshot: ControllerSnapshot,
+  context: UIActionContext,
+): ControllerInput | undefined {
+  if (!isStructuredToolPartSnapshot(snapshot)) return undefined;
+  const action = structuredToolPartActionForId(snapshot, context.actionId);
+  if (action === undefined || action.commandId !== context.commandId) return undefined;
+  return { kind: "command", commandId: action.commandId, text: action.partId };
+}
+
+function isStructuredToolPartSnapshot(
+  snapshot: ControllerSnapshot,
+): snapshot is StructuredToolPartSnapshot {
+  return "kind" in snapshot && snapshot.kind === "structured-tool-parts";
 }
 
 /** Finds the selection index represented by an action's stable item ID. */

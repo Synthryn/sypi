@@ -150,6 +150,7 @@ export {
   dispatchControllerAction,
   matchingSelectionSnapshot,
   selectionIndexForAction,
+  structuredToolPartActionForId,
   toastQueueIndexForAction,
 } from "./controllers.ts";
 export type { ControllerActionOptions } from "./controllers.ts";

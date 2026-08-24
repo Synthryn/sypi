@@ -171,18 +171,23 @@ function toolPartRow(
 }
 
 function payloadText(part: StructuredToolPart): string {
-  switch (part.kind) {
-    case "input":
-      return `input: ${part.input}`;
-    case "output":
-      return `output: ${part.output}`;
-    case "error":
-      return `error: ${part.error}`;
-    case "progress":
-      return `progress: ${String(Math.round(part.progress * 100))}%${part.detail === undefined ? "" : ` · ${part.detail}`}`;
-    case "tool-hint":
-      return `hint: ${part.hint}`;
-  }
+  const payload = (() => {
+    switch (part.kind) {
+      case "input":
+        return `input: ${part.input}`;
+      case "output":
+        return `output: ${part.output}`;
+      case "error":
+        return `error: ${part.error}`;
+      case "progress":
+        return `progress: ${String(Math.round(part.progress * 100))}%${part.detail === undefined ? "" : ` · ${part.detail}`}`;
+      case "tool-hint":
+        return `hint: ${part.hint}`;
+    }
+  })();
+  return part.kind === "error" || part.error === undefined
+    ? payload
+    : `error: ${part.error} · ${payload}`;
 }
 
 function statusTone(

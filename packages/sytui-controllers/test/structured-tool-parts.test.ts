@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_STRUCTURED_TOOL_PART_EXPANDED,
   StructuredToolPartController,
+  structuredToolPartActionForId,
+  structuredToolPartActionId,
   structuredToolPartActions,
   structuredToolPartsFromAgentStream,
   type StructuredToolPart,
@@ -130,5 +132,107 @@ describe("StructuredToolPartController", () => {
       ok: false,
       error: { code: "controller-invalid-input" },
     });
+  });
+
+  it("keeps supplied failure details alongside every payload kind", () => {
+    const inputPart: StructuredToolPart = { ...output("input-part"), kind: "input", input: "ls" };
+    const outputPart = output("output-part");
+    const errorPart: StructuredToolPart = {
+      ...output("error-part"),
+      kind: "error",
+      error: "old error",
+    };
+    const progressPart: StructuredToolPart = {
+      ...output("progress-part"),
+      kind: "progress",
+      progress: 0.25,
+      detail: "working",
+    };
+    const hintPart: StructuredToolPart = {
+      ...output("hint-part"),
+      kind: "tool-hint",
+      hint: "waiting",
+    };
+    const parts: readonly StructuredToolPart[] = [
+      inputPart,
+      outputPart,
+      errorPart,
+      progressPart,
+      hintPart,
+    ];
+    const controller = new StructuredToolPartController({ parts });
+
+    const expected = [
+      { part: inputPart, value: { kind: "input", input: "ls" } },
+      { part: outputPart, value: { kind: "output", output: "output-part" } },
+      { part: errorPart, value: { kind: "error", error: "new failure" } },
+      { part: progressPart, value: { kind: "progress", detail: "working" } },
+      { part: hintPart, value: { kind: "tool-hint", hint: "waiting" } },
+    ];
+    for (const candidate of expected) {
+      expect(controller.fail(candidate.part.id, "new failure")).toMatchObject({ ok: true });
+      const failed = controller.partById(candidate.part.id);
+      expect(failed?.error).toBe("new failure");
+      expect(failed).toMatchObject(candidate.value);
+    }
+  });
+
+  it("resolves current lifecycle and expansion action IDs without trusting caller text", () => {
+    const controller = new StructuredToolPartController({ parts: [output("part", "running")] });
+    const cancelId = structuredToolPartActionId("part", "cancel");
+    const expandId = structuredToolPartActionId("part", "expand");
+
+    expect(structuredToolPartActionForId(controller.snapshot, cancelId)).toMatchObject({
+      partId: "part",
+      commandId: "tool-part.cancel",
+    });
+    expect(structuredToolPartActionForId(controller.snapshot, expandId)).toMatchObject({
+      partId: "part",
+      commandId: "tool-part.expand",
+    });
+    expect(structuredToolPartActionForId(controller.snapshot, "forged")).toBeUndefined();
+  });
+
+  it("rejects malformed, null, accessor-throwing, and oversized initial parts before traversal", () => {
+    expect(() => new StructuredToolPartController({ parts: null })).toThrow(
+      "structured tool parts are malformed",
+    );
+    const malformedParts: StructuredToolPart[] = [];
+    Object.defineProperty(malformedParts, 0, { value: null, enumerable: true });
+    malformedParts.length = 1;
+    expect(() => new StructuredToolPartController({ parts: malformedParts })).toThrow(
+      "structured tool parts must be bounded records",
+    );
+
+    let accessed = false;
+    const throwingPart: StructuredToolPart = {
+      get id(): string {
+        accessed = true;
+        throw new Error("access denied");
+      },
+      messageId: "message-1",
+      callId: "call-1",
+      kind: "output",
+      status: "running",
+      output: "working",
+    };
+    expect(() => new StructuredToolPartController({ parts: [throwingPart] })).toThrow(
+      "structured tool parts must be bounded records",
+    );
+    expect(accessed).toBe(true);
+
+    let traversed = false;
+    const oversized: StructuredToolPart[] = [];
+    oversized.length = 2;
+    Object.defineProperty(oversized, 0, {
+      get(): StructuredToolPart {
+        traversed = true;
+        throw new Error("must not traverse");
+      },
+    });
+    expect(() => new StructuredToolPartController({ maxParts: 1, parts: oversized })).toThrow(
+      "at most 1 structured tool parts are supported",
+    );
+    expect(traversed).toBe(false);
   });
 });

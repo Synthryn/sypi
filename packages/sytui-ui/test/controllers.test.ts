@@ -7,6 +7,7 @@ import {
   Input,
   List,
   ListController,
+  StructuredToolPartController,
   Popover,
   Tabs,
   TabsController,
@@ -21,6 +22,7 @@ import {
   selectionIndexForAction,
 } from "../src/index.ts";
 import type { UIPointerActionMetadata, UIActionContext } from "@sytui/jsx";
+import { structuredToolPartActionId } from "@sytui/controllers";
 import { childAt, nodeForCommand, projectUi, scrollDelta } from "./helpers.ts";
 
 function pointerContext(
@@ -448,5 +450,52 @@ describe("@sytui/ui headless controllers", () => {
       error: { code: "controller-invalid-input" },
     });
     expect(controller.snapshot.offset).toBe(3);
+  });
+
+  it("routes structured tool keyboard and pointer actions through the part ID adapter", () => {
+    const keyboardController = new StructuredToolPartController({
+      parts: [
+        {
+          id: "keyboard-part",
+          messageId: "message-1",
+          callId: "call-1",
+          kind: "output",
+          status: "running",
+          output: "working",
+        },
+      ],
+    });
+    const pointerController = new StructuredToolPartController({
+      parts: [
+        {
+          id: "pointer-part",
+          messageId: "message-1",
+          callId: "call-1",
+          kind: "output",
+          status: "running",
+          output: "working",
+        },
+      ],
+    });
+
+    expect(
+      dispatchControllerAction(keyboardController, {
+        nodeId: "tool-part-cancel",
+        actionId: structuredToolPartActionId("keyboard-part", "cancel"),
+        commandId: "tool-part.cancel",
+        inputRoute: "keyboard",
+        key: "Escape",
+      }),
+    ).toMatchObject({ ok: true, value: { snapshot: { parts: [{ status: "cancelled" }] } } });
+    expect(
+      dispatchControllerAction(pointerController, {
+        nodeId: "tool-part-expand",
+        actionId: structuredToolPartActionId("pointer-part", "expand"),
+        commandId: "tool-part.expand",
+        inputRoute: "pointer",
+        gesture: "activate",
+        button: "primary",
+      }),
+    ).toMatchObject({ ok: true, value: { snapshot: { parts: [{ expanded: true }] } } });
   });
 });

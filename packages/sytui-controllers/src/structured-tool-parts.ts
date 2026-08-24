@@ -1,5 +1,7 @@
 import {
   ControllerBase,
+  ControllerInputError,
+  describeCause,
   failure,
   invalidInput,
   success,
@@ -10,6 +12,11 @@ import {
 } from "./shared.ts";
 import type { AgentStreamEntry } from "./agent-stream.ts";
 import { PartStore, createPartsView } from "./structured-tool-part-store.ts";
+import {
+  normalizeInitialStructuredToolParts,
+  normalizeStructuredToolPart,
+  type StructuredToolPartNormalizationLimits,
+} from "./structured-tool-part-normalize.ts";
 
 /** Lifecycle states shared by a structured tool call and its individual parts. */
 export type StructuredToolPartStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
@@ -37,6 +44,8 @@ interface StructuredToolPartBase {
   readonly parentCallId?: string;
   readonly background?: boolean;
   readonly expanded?: boolean;
+  /** Failure details may accompany any payload kind without discarding it. */
+  readonly error?: string;
 }
 
 /** Fields that may change while a part is streamed; identity and kind stay stable. */
@@ -55,13 +64,19 @@ export interface StructuredToolPartPatch {
   readonly hint?: string;
 }
 
-export type StructuredToolPartActionKind = "retry" | "cancel";
+export type StructuredToolPartActionKind = "retry" | "cancel" | "expand" | "collapse";
+
+export type StructuredToolPartCommandId =
+  | "tool-part.retry"
+  | "tool-part.cancel"
+  | "tool-part.expand"
+  | "tool-part.collapse";
 
 /** Declarative actions are safe to pass through scene props and action registries. */
 export interface StructuredToolPartAction {
   readonly id: string;
   readonly kind: StructuredToolPartActionKind;
-  readonly commandId: "tool-part.retry" | "tool-part.cancel";
+  readonly commandId: StructuredToolPartCommandId;
   readonly partId: string;
   readonly messageId: string;
   readonly callId: string;
@@ -78,7 +93,7 @@ export function structuredToolPartActionId(
 }
 
 export interface StructuredToolPartControllerOptions {
-  readonly parts?: readonly StructuredToolPart[];
+  readonly parts?: readonly StructuredToolPart[] | null;
   readonly maxParts?: number;
   readonly maxBytes?: number;
   /** Maximum expanded rows retained at once. */
@@ -101,6 +116,12 @@ export const MAX_STRUCTURED_TOOL_PART_BYTES = 16 * 1024 * 1024;
 export const MAX_STRUCTURED_TOOL_PART_ID_LENGTH = 256;
 export const MAX_STRUCTURED_TOOL_PART_TEXT_LENGTH = 1_000_000;
 export const MAX_STRUCTURED_TOOL_PART_EXPANDED = 1_024;
+
+const PART_NORMALIZATION_LIMITS: StructuredToolPartNormalizationLimits = Object.freeze({
+  maxParts: MAX_STRUCTURED_TOOL_PARTS,
+  maxIdLength: MAX_STRUCTURED_TOOL_PART_ID_LENGTH,
+  maxTextLength: MAX_STRUCTURED_TOOL_PART_TEXT_LENGTH,
+});
 /**
  * Turn an existing agent stream row into one structured part without changing
  * the AgentStreamEntry contract. IDs are derived only from the row's stable ID.
@@ -155,7 +176,7 @@ export function structuredToolPartActions(
 function action(
   part: StructuredToolPart,
   kind: StructuredToolPartActionKind,
-  commandId: StructuredToolPartAction["commandId"],
+  commandId: StructuredToolPartCommandId,
 ): StructuredToolPartAction {
   return Object.freeze({
     id: structuredToolPartActionId(part.id, kind),
@@ -166,6 +187,39 @@ function action(
     callId: part.callId,
     enabled: true,
   });
+}
+
+/** Resolve a rendered action ID to the current part and command safely. */
+export function structuredToolPartActionForId(
+  snapshot: StructuredToolPartSnapshot,
+  actionId: string,
+): StructuredToolPartAction | undefined {
+  if (typeof actionId !== "string" || actionId.length === 0 || actionId.length > 128) {
+    return undefined;
+  }
+  try {
+    const parts = snapshot.parts;
+    if (parts.length > MAX_STRUCTURED_TOOL_PARTS) return undefined;
+    let match: StructuredToolPartAction | undefined;
+    for (let index = 0; index < parts.length; index += 1) {
+      const part = parts[index];
+      if (part === undefined) return undefined;
+      for (const kind of ["retry", "cancel", "expand", "collapse"] as const) {
+        if (structuredToolPartActionId(part.id, kind) !== actionId) continue;
+        const candidate =
+          kind === "expand" || kind === "collapse"
+            ? action(part, kind, `tool-part.${kind}`)
+            : structuredToolPartActions(part).find((item) => item.kind === kind);
+        if (candidate === undefined) continue;
+        if (match !== undefined && match.partId !== part.id) return undefined;
+        match = candidate;
+      }
+    }
+    return match;
+  } catch (cause: unknown) {
+    void describeCause(cause);
+    return undefined;
+  }
 }
 
 function stablePartHash(value: string): string {
@@ -199,7 +253,10 @@ export class StructuredToolPartController extends ControllerBase<StructuredToolP
       options.maxExpanded ?? MAX_STRUCTURED_TOOL_PART_EXPANDED,
       maxParts,
     );
-    const normalized = normalizeParts(options.parts ?? []);
+    const normalized = normalizeInitialStructuredToolParts(readInitialParts(options), {
+      ...PART_NORMALIZATION_LIMITS,
+      maxParts,
+    });
     const retained = retainParts(normalized, maxParts, maxBytes, maxExpanded);
     const store = PartStore.from(retained.parts);
     super(
@@ -231,7 +288,7 @@ export class StructuredToolPartController extends ControllerBase<StructuredToolP
   }
 
   append(part: StructuredToolPart): ControllerResult<StructuredToolPartSnapshot> {
-    const normalized = normalizePart(part);
+    const normalized = normalizeStructuredToolPart(part, PART_NORMALIZATION_LIMITS);
     if (!normalized.ok) return normalized;
     if (this.#partBytes.has(normalized.value.id)) {
       return failure(invalidInput("toolPart.append", normalized.value.id, "a new part ID"));
@@ -273,7 +330,7 @@ export class StructuredToolPartController extends ControllerBase<StructuredToolP
     if (current === undefined)
       return failure(invalidInput("toolPart.update", id, "an existing part"));
     const merged = mergePart(current, patch);
-    const normalized = normalizePart(merged);
+    const normalized = normalizeStructuredToolPart(merged, PART_NORMALIZATION_LIMITS);
     if (!normalized.ok) return normalized;
     if (!isLegalPartTransition(current.status, normalized.value.status)) {
       return failure(
@@ -486,64 +543,12 @@ export class StructuredToolPartController extends ControllerBase<StructuredToolP
   }
 }
 
-function normalizeParts(parts: readonly StructuredToolPart[]): StructuredToolPart[] {
-  const result: StructuredToolPart[] = [];
-  const ids = new Set<string>();
-  for (const part of parts) {
-    const normalized = normalizePart(part);
-    if (!normalized.ok) throw new Error(normalized.error.received.join(" "));
-    if (ids.has(normalized.value.id))
-      throw new Error(`duplicate structured tool part ${normalized.value.id}`);
-    ids.add(normalized.value.id);
-    result.push(normalized.value);
+function readInitialParts(options: StructuredToolPartControllerOptions): unknown {
+  try {
+    return options.parts;
+  } catch (cause: unknown) {
+    throw new ControllerInputError(`structured tool parts are malformed (${describeCause(cause)})`);
   }
-  return result;
-}
-
-function normalizePart(part: StructuredToolPart): ControllerResult<StructuredToolPart> {
-  const commonValid =
-    isIdentifier(part.id) &&
-    isIdentifier(part.messageId) &&
-    isIdentifier(part.callId) &&
-    isStatus(part.status) &&
-    (part.title === undefined || boundedText(part.title)) &&
-    (part.toolName === undefined || boundedText(part.toolName)) &&
-    (part.parentCallId === undefined || isIdentifier(part.parentCallId)) &&
-    (part.background === undefined || typeof part.background === "boolean") &&
-    (part.expanded === undefined || typeof part.expanded === "boolean");
-  let payloadValid = false;
-  switch (part.kind) {
-    case "input":
-      payloadValid = boundedText(part.input);
-      break;
-    case "output":
-      payloadValid = boundedText(part.output);
-      break;
-    case "error":
-      payloadValid = boundedText(part.error);
-      break;
-    case "progress":
-      payloadValid =
-        Number.isFinite(part.progress) &&
-        part.progress >= 0 &&
-        part.progress <= 1 &&
-        (part.detail === undefined || boundedText(part.detail));
-      break;
-    case "tool-hint":
-      payloadValid = boundedText(part.hint);
-      break;
-    default:
-      payloadValid = false;
-  }
-  if (!commonValid || !payloadValid)
-    return failure(
-      invalidInput(
-        "toolPart.part",
-        "unbounded or malformed part",
-        "bounded structured tool-part fields",
-      ),
-    );
-  return success(Object.freeze({ ...part }));
 }
 
 function mergePart(
@@ -580,6 +585,11 @@ function mergePart(
         ? {}
         : { expanded: current.expanded }
       : { expanded: patch.expanded }),
+    ...(patch.error === undefined
+      ? current.error === undefined
+        ? {}
+        : { error: current.error }
+      : { error: patch.error }),
   };
   switch (current.kind) {
     case "input":
@@ -617,35 +627,6 @@ function isLegalPartTransition(
   );
 }
 
-function isStatus(value: string): value is StructuredToolPartStatus {
-  return (
-    value === "queued" ||
-    value === "running" ||
-    value === "completed" ||
-    value === "failed" ||
-    value === "cancelled"
-  );
-}
-
-function isIdentifier(value: string): boolean {
-  if (
-    typeof value !== "string" ||
-    value.length === 0 ||
-    value.length > MAX_STRUCTURED_TOOL_PART_ID_LENGTH
-  ) {
-    return false;
-  }
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    if (code <= 0x1f || code === 0x7f) return false;
-  }
-  return true;
-}
-
-function boundedText(value: string): boolean {
-  return typeof value === "string" && value.length <= MAX_STRUCTURED_TOOL_PART_TEXT_LENGTH;
-}
-
 function boundedMaximum(value: number, maximum: number): number {
   if (!Number.isSafeInteger(value) || value < 1)
     throw new Error("structured tool-part bounds must be positive integers");
@@ -660,6 +641,7 @@ function partByteLength(part: StructuredToolPart): number {
     part.title,
     part.toolName,
     part.parentCallId,
+    part.error,
   ];
   if (part.kind === "input") values.push(part.input);
   if (part.kind === "output") values.push(part.output);
