@@ -647,13 +647,20 @@ describe("terminal app factory", () => {
 
     expect(runtime.selection.kind).toBe("posix-tty");
     await expect(runtime.host.open()).resolves.toMatchObject({ state: "active" });
+    expect(runtime.stdio?.modes).toBe(runtime.session.modes);
     expect(runtime.host.snapshot.session.mode.leases.map(({ mode }) => mode)).toEqual([
-      "raw",
       "alternate-screen",
-      "bracketed-paste",
       "cursor",
       "mouse",
+      "bracketed-paste",
+      "raw",
     ]);
+    const modeBytesBeforeSuspend = output.bytes.length;
+    await expect(runtime.session.suspend()).resolves.toMatchObject({ errors: [] });
+    expect(input.isRaw).toBe(false);
+    await expect(runtime.session.resume()).resolves.toMatchObject({ errors: [] });
+    expect(input.isRaw).toBe(true);
+    expect(output.bytes.length).toBeGreaterThan(modeBytesBeforeSuspend);
     const pendingRead = runtime.host.read();
     input.emit("data", "a");
     await expect(pendingRead).resolves.toMatchObject({
@@ -685,11 +692,12 @@ describe("terminal app factory", () => {
     });
 
     await expect(runtime.host.open()).resolves.toMatchObject({ state: "active" });
+    expect(runtime.stdio?.modes).toBe(runtime.session.modes);
     expect(runtime.host.snapshot.session.mode.leases.map(({ mode }) => mode)).toEqual([
       "alternate-screen",
-      "bracketed-paste",
       "cursor",
       "mouse",
+      "bracketed-paste",
     ]);
     expect(input.isRaw).toBe(false);
     await expect(runtime.host.close()).resolves.toMatchObject({ outcome: "closed" });
@@ -713,11 +721,12 @@ describe("terminal app factory", () => {
     const runtime = createNodeTerminalApp(options);
 
     await expect(runtime.host.open()).resolves.toMatchObject({ state: "active" });
+    expect(runtime.stdio?.modes).toBe(runtime.session.modes);
     expect(runtime.host.snapshot.session.mode.leases.map(({ mode }) => mode)).toEqual([
       "alternate-screen",
-      "bracketed-paste",
       "cursor",
       "mouse",
+      "bracketed-paste",
     ]);
     expect(runtime.host.snapshot.session.mode.leases).not.toContainEqual(
       expect.objectContaining({ mode: "raw" }),

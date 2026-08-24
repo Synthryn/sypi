@@ -177,6 +177,24 @@ class FakeResizeSource {
   }
 }
 
+class FakeJobControlSource {
+  readonly #listeners = new Map<string, Set<() => void>>();
+
+  on(event: string, listener: () => void): void {
+    const listeners = this.#listeners.get(event) ?? new Set<() => void>();
+    listeners.add(listener);
+    this.#listeners.set(event, listeners);
+  }
+
+  removeListener(event: string, listener: () => void): void {
+    this.#listeners.get(event)?.delete(listener);
+  }
+
+  emit(event: string): void {
+    for (const listener of this.#listeners.get(event) ?? []) listener();
+  }
+}
+
 function textBytes(value: string): Uint8Array {
   return new TextEncoder().encode(value);
 }
@@ -512,10 +530,70 @@ describe("SyTUI stdio terminal boundary", () => {
     expect(output.writes).toHaveLength(1);
 
     expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
-    expect(output.writes).toEqual([
-      textBytes("\u001b[?1002h\u001b[?1006h\u001b[?2004h"),
+    expect(output.writes[0]).toEqual(textBytes("\u001b[?1002h\u001b[?1006h\u001b[?2004h"));
+    expect(concatTestBytes(output.writes.slice(1))).toEqual(
       textBytes("\u001b[?2004l\u001b[?1006l\u001b[?1002l"),
+    );
+  });
+
+  it("suspends and resumes physical stdio modes through the shared lease manager", async () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const handle = createStdioTerminalHandle({
+      input,
+      output,
+      modes: { mouse: true },
+    });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    expect(handle.modes.snapshot).toMatchObject({
+      suspended: false,
+      leases: [
+        { mode: "mouse", surfaceId: "stdio-terminal", count: 1, state: "acquired" },
+        { mode: "raw", surfaceId: "stdio-terminal", count: 1, state: "acquired" },
+      ],
+    });
+
+    await expect(handle.modes.suspend()).resolves.toMatchObject({ errors: [] });
+    expect(handle.modes.snapshot.suspended).toBe(true);
+    expect(input.isRaw).toBe(false);
+    expect(output.writes.slice(1).map((bytes) => new TextDecoder().decode(bytes))).toEqual([
+      "\u001b[?1006l\u001b[?1002l",
     ]);
+
+    await expect(handle.modes.resume()).resolves.toMatchObject({ errors: [] });
+    expect(handle.modes.snapshot.suspended).toBe(false);
+    expect(input.isRaw).toBe(true);
+    expect(output.writes.slice(2).map((bytes) => new TextDecoder().decode(bytes))).toEqual([
+      "\u001b[?1002h\u001b[?1006h",
+    ]);
+
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    expect(input.isRaw).toBe(false);
+  });
+
+  it("restores physical modes around opt-in job-control signals", () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const signals = new FakeJobControlSource();
+    const handle = createStdioTerminalHandle({
+      input,
+      output,
+      modes: { mouse: true },
+      jobControl: true,
+      signalSource: signals,
+    });
+
+    expect(handle.jobControlCapability).toBe("restore-only");
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    signals.emit("SIGTSTP");
+    expect(handle.modes.snapshot.suspended).toBe(true);
+    expect(input.isRaw).toBe(false);
+
+    signals.emit("SIGCONT");
+    expect(handle.modes.snapshot.suspended).toBe(false);
+    expect(input.isRaw).toBe(true);
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
   });
 
   it("pairs alternate-screen and cursor ownership on a TTY", () => {
@@ -532,10 +610,12 @@ describe("SyTUI stdio terminal boundary", () => {
       textBytes("\u001b[?1049h\u001b[?25l\u001b[?1002h\u001b[?1006h\u001b[?2004h"),
     ]);
     expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
-    expect(output.writes).toEqual([
+    expect(output.writes[0]).toEqual(
       textBytes("\u001b[?1049h\u001b[?25l\u001b[?1002h\u001b[?1006h\u001b[?2004h"),
+    );
+    expect(concatTestBytes(output.writes.slice(1))).toEqual(
       textBytes("\u001b[?2004l\u001b[?1006l\u001b[?1002l\u001b[?25h\u001b[?1049l"),
-    ]);
+    );
   });
 
   it("fails closed for redirected output even when modes are requested", () => {
@@ -823,10 +903,12 @@ describe("SyTUI stdio terminal boundary", () => {
     await expect(pendingRead).resolves.toEqual({ outcome: "eof" });
     expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
     expect(input.rawCalls).toEqual([true, false]);
-    expect(output.writes).toEqual([
+    expect(output.writes[0]).toEqual(
       textBytes("\u001b[?1049h\u001b[?25l\u001b[?1002h\u001b[?1006h\u001b[?2004h"),
+    );
+    expect(concatTestBytes(output.writes.slice(1))).toEqual(
       textBytes("\u001b[?2004l\u001b[?1006l\u001b[?1002l\u001b[?25h\u001b[?1049l"),
-    ]);
+    );
   });
 
   it("drops injected reads after cleanup has started", async () => {

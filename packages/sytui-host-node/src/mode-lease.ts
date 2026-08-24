@@ -1,87 +1,42 @@
-export type TerminalMode =
-  | "alternate-screen"
-  | "bracketed-paste"
-  | "cursor"
-  | "focus"
-  | "mouse"
-  | "raw";
+import {
+  ModeLeaseError,
+  NOOP_MODE_CONTROLLER,
+  type ModeController,
+  type ModeLeaseRecord,
+  type ModeLeaseRequest,
+  type ModeLeaseResult,
+  type ModeLeaseSnapshot,
+  type ModeLeaseState,
+  type ModeLeaseToken,
+  type ModePriorState,
+  type ModeRestoreReport,
+  type ModeSurfaceKind,
+  type TerminalMode,
+} from "./mode-lease-types.ts";
+import {
+  closedModeError,
+  isPromiseLike,
+  pendingModeOperationError,
+  toModeError,
+  validateRequest,
+} from "./mode-lease-helpers.ts";
 
-export type ModeSurfaceKind = "fullscreen" | "inline" | "fixed";
-export type ModePriorState = "disabled" | "enabled" | "unknown";
-export type ModeLeaseState = "acquired" | "released" | "restoring";
-
-export interface ModeController {
-  read(mode: TerminalMode): ModePriorState | Promise<ModePriorState>;
-  set(mode: TerminalMode, enabled: boolean): void | Promise<void>;
-}
-
-export const NOOP_MODE_CONTROLLER: ModeController = Object.freeze({
-  read: () => "unknown" as const,
-  set: () => undefined,
-});
-
-export type ModeLeaseErrorCode =
-  | "SYTUI_MODE_INVALID_SURFACE"
-  | "SYTUI_MODE_CONTROLLER_FAILURE"
-  | "SYTUI_MODE_LIMIT_EXCEEDED"
-  | "SYTUI_MODE_CLOSED";
-
-export class ModeLeaseError extends Error {
-  readonly code: ModeLeaseErrorCode;
-  readonly expected: string;
-  readonly received: string;
-  readonly remedy: string;
-
-  constructor(code: ModeLeaseErrorCode, expected: string, received: string, remedy: string) {
-    super(`${code}: ${received}`);
-    this.name = "ModeLeaseError";
-    this.code = code;
-    this.expected = expected;
-    this.received = received;
-    this.remedy = remedy;
-  }
-}
-
-export interface ModeLeaseRequest {
-  readonly surfaceId: string;
-  readonly surfaceKind: ModeSurfaceKind;
-}
-
-export interface ModeLeaseRecord {
-  readonly mode: TerminalMode;
-  readonly surfaceId: string;
-  readonly surfaceKind: ModeSurfaceKind;
-  readonly count: number;
-  readonly priorState: ModePriorState;
-  readonly targetState: "enabled";
-  readonly state: ModeLeaseState;
-}
-
-export interface ModeLeaseResult {
-  readonly mode: TerminalMode;
-  readonly surfaceId: string;
-  readonly restored: boolean;
-  readonly record: ModeLeaseRecord;
-  readonly error: ModeLeaseError | null;
-}
-
-export interface ModeRestoreReport {
-  readonly restored: readonly ModeLeaseRecord[];
-  readonly errors: readonly ModeLeaseError[];
-}
-
-export interface ModeLeaseToken {
-  readonly mode: TerminalMode;
-  readonly surfaceId: string;
-  readonly surfaceKind: ModeSurfaceKind;
-  release(): Promise<ModeLeaseResult>;
-}
-
-export interface ModeLeaseSnapshot {
-  readonly epoch: string;
-  readonly suspended: boolean;
-  readonly leases: readonly ModeLeaseRecord[];
-}
+export {
+  ModeLeaseError,
+  NOOP_MODE_CONTROLLER,
+  type ModeController,
+  type ModeLeaseErrorCode,
+  type ModeLeaseRecord,
+  type ModeLeaseRequest,
+  type ModeLeaseResult,
+  type ModeLeaseSnapshot,
+  type ModeLeaseState,
+  type ModeLeaseToken,
+  type ModePriorState,
+  type ModeRestoreReport,
+  type ModeSurfaceKind,
+  type TerminalMode,
+} from "./mode-lease-types.ts";
 
 interface ModeEntry {
   readonly mode: TerminalMode;
@@ -117,6 +72,7 @@ export class ModeLeaseManager {
   #suspended = false;
   #closed = false;
   #closing = false;
+  #activeOperations = 0;
   #operationTail: Promise<void> = Promise.resolve();
   #closeOperation: Promise<ModeRestoreReport> | null = null;
 
@@ -160,6 +116,21 @@ export class ModeLeaseManager {
     this.assertAcceptingAcquire();
     validateRequest(mode, request);
     return this.enqueue(() => this.acquireExclusive(mode, request));
+  }
+
+  /**
+   * Acquire a lease without yielding to the microtask queue.
+   *
+   * Node's stdio boundary has synchronous open/close methods for compatibility
+   * with stream handles.  Its controller is synchronous, so keeping this
+   * narrow path here lets that boundary use the same physical lease manager as
+   * the asynchronous session without opening a second mode owner.
+   */
+  acquireSync(mode: TerminalMode, request: ModeLeaseRequest): ModeLeaseToken {
+    this.assertAcceptingAcquire();
+    validateRequest(mode, request);
+    this.assertSynchronous();
+    return this.acquireExclusiveSync(mode, request);
   }
 
   private async acquireExclusive(
@@ -242,11 +213,94 @@ export class ModeLeaseManager {
     });
   }
 
+  private acquireExclusiveSync(mode: TerminalMode, request: ModeLeaseRequest): ModeLeaseToken {
+    this.assertNotClosed();
+    if (this.#suspended) {
+      const report = this.resumeExclusiveSync();
+      const error = report.errors[0];
+      if (error !== undefined) throw error;
+    }
+    let modeEntry = this.findMode(mode);
+    let entry = this.findEntry(modeEntry, request.surfaceId);
+    if (entry === undefined) {
+      if (this.#entries.length >= this.#maxSurfaceEntries) {
+        throw new ModeLeaseError(
+          "SYTUI_MODE_LIMIT_EXCEEDED",
+          `at most ${this.#maxSurfaceEntries} logical surface entries`,
+          "surface-entry capacity",
+          "release an existing surface mode lease before acquiring another",
+        );
+      }
+      if (modeEntry === undefined && this.#modes.size >= this.#maxLeases) {
+        throw new ModeLeaseError(
+          "SYTUI_MODE_LIMIT_EXCEEDED",
+          `at most ${this.#maxLeases} active physical mode leases`,
+          "mode lease capacity",
+          "release an existing mode lease before acquiring another",
+        );
+      }
+      if (modeEntry === undefined) {
+        const priorState = this.readModeSync(mode);
+        modeEntry = {
+          mode,
+          priorState,
+          order: this.#nextOrder,
+          count: 0,
+          suspended: false,
+        };
+        this.#nextOrder += 1;
+        this.#modes.set(mode, modeEntry);
+      }
+      entry = {
+        modeEntry,
+        surfaceId: request.surfaceId,
+        surfaceKind: request.surfaceKind,
+        order: this.#nextOrder,
+        count: 0,
+        state: "released",
+        suspended: modeEntry.suspended,
+      };
+      this.#nextOrder += 1;
+      this.#entries.push(entry);
+    }
+    if (modeEntry === undefined) {
+      throw new ModeLeaseError(
+        "SYTUI_MODE_CONTROLLER_FAILURE",
+        "a tracked terminal mode",
+        mode,
+        "restore the mode manager through a fresh terminal route",
+      );
+    }
+    if (modeEntry.count === 0 && !modeEntry.suspended) {
+      this.setModeSync(modeEntry.mode, true);
+    }
+    entry.count += 1;
+    modeEntry.count += 1;
+    entry.suspended = modeEntry.suspended;
+    entry.state = "acquired";
+    this.#suspended = false;
+    this.#epoch += 1n;
+    const tokenState: TokenState = { result: null, operation: null };
+    return Object.freeze({
+      mode,
+      surfaceId: request.surfaceId,
+      surfaceKind: request.surfaceKind,
+      release: () => this.release(entry, modeEntry, tokenState, request.surfaceId),
+    });
+  }
+
   suspend(): Promise<ModeRestoreReport> {
     return this.enqueue(async () => {
       this.assertOpen();
       return this.suspendExclusive();
     });
+  }
+
+  /** Restore all active physical modes synchronously for a signal boundary. */
+  suspendSync(): ModeRestoreReport {
+    this.assertOpen();
+    this.assertSynchronous();
+    return this.suspendExclusiveSync();
   }
 
   private async suspendExclusive(): Promise<ModeRestoreReport> {
@@ -283,11 +337,52 @@ export class ModeLeaseManager {
     return Object.freeze({ restored: Object.freeze(restored), errors: Object.freeze(errors) });
   }
 
+  private suspendExclusiveSync(): ModeRestoreReport {
+    if (!this.hasUnsuspendedLeases()) return Object.freeze({ restored: [], errors: [] });
+    const restored: ModeLeaseRecord[] = [];
+    const errors: ModeLeaseError[] = [];
+    const modes = [...this.#modes.values()];
+    for (let index = modes.length - 1; index >= 0; index -= 1) {
+      const modeEntry = modes[index];
+      if (modeEntry === undefined || modeEntry.count === 0 || modeEntry.suspended) continue;
+      const entries = this.entriesFor(modeEntry);
+      for (const entry of entries) {
+        if (entry.count > 0) entry.state = "restoring";
+      }
+      try {
+        this.restoreModeSyncPhysical(modeEntry);
+        modeEntry.suspended = true;
+        for (let entryIndex = entries.length - 1; entryIndex >= 0; entryIndex -= 1) {
+          const entry = entries[entryIndex];
+          if (entry === undefined || entry.count === 0) continue;
+          entry.suspended = true;
+          entry.state = "released";
+          restored.push(this.record(entry));
+        }
+      } catch (cause: unknown) {
+        for (const entry of entries) {
+          if (entry.count > 0) entry.state = "acquired";
+        }
+        errors.push(toModeError(cause, "suspend", modeEntry.mode));
+      }
+    }
+    this.#suspended = this.hasSuspendedLeases();
+    this.#epoch += 1n;
+    return Object.freeze({ restored: Object.freeze(restored), errors: Object.freeze(errors) });
+  }
+
   resume(): Promise<ModeRestoreReport> {
     return this.enqueue(async () => {
       this.assertOpen();
       return this.resumeExclusive();
     });
+  }
+
+  /** Re-enable suspended physical modes synchronously for a signal boundary. */
+  resumeSync(): ModeRestoreReport {
+    this.assertOpen();
+    this.assertSynchronous();
+    return this.resumeExclusiveSync();
   }
 
   private async resumeExclusive(): Promise<ModeRestoreReport> {
@@ -324,8 +419,125 @@ export class ModeLeaseManager {
     return Object.freeze({ restored: Object.freeze(restored), errors: Object.freeze(errors) });
   }
 
+  private resumeExclusiveSync(): ModeRestoreReport {
+    if (!this.hasSuspendedLeases()) return Object.freeze({ restored: [], errors: [] });
+    const restored: ModeLeaseRecord[] = [];
+    const errors: ModeLeaseError[] = [];
+    for (const modeEntry of this.#modes.values()) {
+      if (modeEntry.count === 0 || !modeEntry.suspended) continue;
+      const entries = this.entriesFor(modeEntry);
+      for (const entry of entries) {
+        if (entry.count > 0) entry.state = "restoring";
+      }
+      try {
+        this.setModeSync(modeEntry.mode, true);
+        modeEntry.suspended = false;
+        for (const entry of entries) {
+          if (entry.count === 0) continue;
+          entry.suspended = false;
+          entry.state = "acquired";
+          restored.push(this.record(entry));
+        }
+      } catch (cause: unknown) {
+        for (const entry of entries) {
+          if (entry.count > 0) {
+            entry.suspended = true;
+            entry.state = "released";
+          }
+        }
+        errors.push(toModeError(cause, "resume", modeEntry.mode));
+      }
+    }
+    this.#suspended = this.hasSuspendedLeases();
+    this.#epoch += 1n;
+    return Object.freeze({ restored: Object.freeze(restored), errors: Object.freeze(errors) });
+  }
+
   restoreAll(): Promise<ModeRestoreReport> {
     return this.enqueue(() => this.restoreAllExclusive());
+  }
+
+  /**
+   * Restore one physical mode and release every logical lease for it.
+   *
+   * This is intentionally separate from `restoreAll`: a synchronous stream
+   * close needs to keep raw-mode failures distinguishable from output-mode
+   * failures while still using this manager as the sole owner.
+   */
+  restoreModeSync(mode: TerminalMode): ModeRestoreReport {
+    if (this.#closed) return Object.freeze({ restored: [], errors: [] });
+    this.assertSynchronous();
+    return this.restoreModeExclusiveSync(mode);
+  }
+
+  /** Complete a manager close without yielding for synchronous stream APIs. */
+  closeSync(): ModeRestoreReport {
+    if (this.#closed) return Object.freeze({ restored: [], errors: [] });
+    this.assertSynchronous();
+    this.#closing = true;
+    const report = this.restoreAllSync();
+    if (report.errors.length === 0) this.#closed = true;
+    return report;
+  }
+
+  private restoreAllSync(): ModeRestoreReport {
+    const restored: ModeLeaseRecord[] = [];
+    const errors: ModeLeaseError[] = [];
+    const modes = [...this.#modes.values()];
+    for (let index = modes.length - 1; index >= 0; index -= 1) {
+      const modeEntry = modes[index];
+      if (modeEntry === undefined) continue;
+      const report = this.restoreModeEntrySync(modeEntry, "restore");
+      restored.push(...report.restored);
+      errors.push(...report.errors);
+    }
+    this.#suspended = this.hasSuspendedLeases();
+    if (restored.length > 0) this.#epoch += 1n;
+    this.pruneReleased();
+    return Object.freeze({ restored: Object.freeze(restored), errors: Object.freeze(errors) });
+  }
+
+  private restoreModeExclusiveSync(mode: TerminalMode): ModeRestoreReport {
+    const modeEntry = this.findMode(mode);
+    if (modeEntry === undefined) return Object.freeze({ restored: [], errors: [] });
+    const report = this.restoreModeEntrySync(modeEntry, "restore");
+    this.#suspended = this.hasSuspendedLeases();
+    if (report.restored.length > 0) this.#epoch += 1n;
+    this.pruneReleased();
+    return report;
+  }
+
+  private restoreModeEntrySync(modeEntry: ModeEntry, operation: "restore"): ModeRestoreReport {
+    const entries = this.entriesFor(modeEntry);
+    const needsRestore =
+      modeEntry.count > 0 || entries.some((entry) => entry.state === "restoring");
+    if (!needsRestore) return Object.freeze({ restored: [], errors: [] });
+    for (const entry of entries) {
+      if (entry.count > 0 || entry.state === "restoring") entry.state = "restoring";
+    }
+    try {
+      if (!modeEntry.suspended) this.restoreModeSyncPhysical(modeEntry);
+      modeEntry.count = 0;
+      modeEntry.suspended = false;
+      const restored: ModeLeaseRecord[] = [];
+      for (let index = entries.length - 1; index >= 0; index -= 1) {
+        const entry = entries[index];
+        if (entry === undefined) continue;
+        entry.count = 0;
+        entry.suspended = false;
+        entry.state = "released";
+        restored.push(this.record(entry));
+      }
+      return Object.freeze({ restored: Object.freeze(restored), errors: [] });
+    } catch (cause: unknown) {
+      for (const entry of entries) {
+        if (entry.count > 0 || entry.state === "restoring") entry.state = "restoring";
+      }
+      return Object.freeze({
+        restored: [],
+        errors: Object.freeze([toModeError(cause, operation, modeEntry.mode)]),
+      });
+    }
   }
 
   private async restoreAllExclusive(): Promise<ModeRestoreReport> {
@@ -509,12 +721,59 @@ export class ModeLeaseManager {
     }
   }
 
+  private readModeSync(mode: TerminalMode): ModePriorState {
+    try {
+      const state = this.#controller.read(mode);
+      if (isPromiseLike(state)) {
+        throw new ModeLeaseError(
+          "SYTUI_MODE_CONTROLLER_FAILURE",
+          "a synchronous mode controller",
+          `${mode} controller returned a promise`,
+          "use acquire() for asynchronous mode controllers",
+        );
+      }
+      if (state === "disabled" || state === "enabled" || state === "unknown") return state;
+      throw new ModeLeaseError(
+        "SYTUI_MODE_CONTROLLER_FAILURE",
+        "disabled, enabled, or unknown mode state",
+        String(state),
+        "return a normalized mode state",
+      );
+    } catch (cause: unknown) {
+      throw toModeError(cause, "read", mode);
+    }
+  }
+
   private async setMode(mode: TerminalMode, enabled: boolean): Promise<void> {
     try {
       await this.#controller.set(mode, enabled);
     } catch (cause: unknown) {
       throw toModeError(cause, enabled ? "acquire" : "restore", mode);
     }
+  }
+
+  private setModeSync(mode: TerminalMode, enabled: boolean): void {
+    try {
+      const result = this.#controller.set(mode, enabled);
+      if (isPromiseLike(result)) {
+        throw new ModeLeaseError(
+          "SYTUI_MODE_CONTROLLER_FAILURE",
+          "a synchronous mode controller",
+          `${mode} controller returned a promise`,
+          "use acquire() for asynchronous mode controllers",
+        );
+      }
+    } catch (cause: unknown) {
+      throw toModeError(cause, enabled ? "acquire" : "restore", mode);
+    }
+  }
+
+  private restoreModeSyncPhysical(modeEntry: ModeEntry): void {
+    if (modeEntry.priorState === "enabled") {
+      this.setModeSync(modeEntry.mode, true);
+      return;
+    }
+    this.setModeSync(modeEntry.mode, false);
   }
 
   private findEntry(modeEntry: ModeEntry | undefined, surfaceId: string): LeaseEntry | undefined {
@@ -541,10 +800,17 @@ export class ModeLeaseManager {
   }
 
   private enqueue<Value>(operation: () => Value | PromiseLike<Value>): Promise<Value> {
+    this.#activeOperations += 1;
     const run = this.#operationTail.then(operation, operation);
     this.#operationTail = run.then(
-      () => undefined,
-      () => undefined,
+      () => {
+        this.#activeOperations -= 1;
+        return undefined;
+      },
+      () => {
+        this.#activeOperations -= 1;
+        return undefined;
+      },
     );
     return run;
   }
@@ -579,64 +845,20 @@ export class ModeLeaseManager {
   }
 
   private assertAcceptingAcquire(): void {
-    if (this.#closed || this.#closing) {
-      throw new ModeLeaseError(
-        "SYTUI_MODE_CLOSED",
-        "an open mode manager",
-        this.#closed ? "closed mode manager" : "closing mode manager",
-        "create a new terminal session",
-      );
-    }
+    if (this.#closed || this.#closing)
+      throw closedModeError(this.#closed ? "closed mode manager" : "closing mode manager");
   }
 
   private assertNotClosed(): void {
-    if (this.#closed) {
-      throw new ModeLeaseError(
-        "SYTUI_MODE_CLOSED",
-        "an open mode manager",
-        "closed mode manager",
-        "create a new terminal session",
-      );
-    }
+    if (this.#closed) throw closedModeError("closed mode manager");
   }
 
   private assertOpen(): void {
-    if (this.#closed || this.#closing) {
-      throw new ModeLeaseError(
-        "SYTUI_MODE_CLOSED",
-        "an open mode manager",
-        this.#closed ? "closed mode manager" : "closing mode manager",
-        "create a new terminal session",
-      );
-    }
+    if (this.#closed || this.#closing)
+      throw closedModeError(this.#closed ? "closed mode manager" : "closing mode manager");
   }
-}
 
-function validateRequest(mode: TerminalMode, request: ModeLeaseRequest): void {
-  if (request.surfaceId.length === 0 || request.surfaceId.length > 128) {
-    throw new ModeLeaseError(
-      "SYTUI_MODE_INVALID_SURFACE",
-      "a bounded non-empty surface ID",
-      "invalid surface ID",
-      "provide a surface ID of at most 128 characters",
-    );
+  private assertSynchronous(): void {
+    if (this.#activeOperations > 0) throw pendingModeOperationError();
   }
-  if (mode === "alternate-screen" && request.surfaceKind !== "fullscreen") {
-    throw new ModeLeaseError(
-      "SYTUI_MODE_INVALID_SURFACE",
-      "alternate screen owned by a fullscreen surface",
-      request.surfaceKind,
-      "use a fullscreen surface or keep the surface inline",
-    );
-  }
-}
-
-function toModeError(cause: unknown, operation: string, mode: TerminalMode): ModeLeaseError {
-  if (cause instanceof ModeLeaseError) return cause;
-  return new ModeLeaseError(
-    "SYTUI_MODE_CONTROLLER_FAILURE",
-    `a successful mode ${operation}`,
-    cause instanceof Error ? `${mode}: ${cause.message}` : `${mode}: unknown controller failure`,
-    "report the mode failure and restore through a fresh terminal route",
-  );
 }

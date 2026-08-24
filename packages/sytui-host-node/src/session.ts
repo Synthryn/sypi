@@ -157,6 +157,11 @@ export class TerminalSession {
     return this.#writer;
   }
 
+  /** The mode manager shared by the terminal session and its host boundary. */
+  get modes(): ModeLeaseManager {
+    return this.#modes;
+  }
+
   get snapshot(): TerminalSessionSnapshot {
     return Object.freeze({
       state: this.#state,

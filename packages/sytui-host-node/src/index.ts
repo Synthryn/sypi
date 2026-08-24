@@ -292,7 +292,10 @@ export {
 } from "./stdio.ts";
 export type {
   StdioInputStream,
+  StdioJobControlCapability,
   StdioOutputStream,
+  StdioResizeSource,
+  StdioSignalSource,
   StdioTerminal,
   StdioTerminalOptions,
 } from "./stdio.ts";

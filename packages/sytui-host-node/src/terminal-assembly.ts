@@ -14,7 +14,7 @@ import {
 } from "./host-node.ts";
 import type { EncoderProfile } from "./encoder.ts";
 import { InputParser } from "./input-parser.ts";
-import { ModeLeaseManager, type TerminalMode } from "./mode-lease.ts";
+import type { TerminalMode } from "./mode-lease.ts";
 import {
   PLAIN_ADAPTER,
   POSIX_TTY_ADAPTER,
@@ -194,6 +194,7 @@ export function assembleNodeTerminalApp<State, Root>(
     ...(options.output === undefined ? {} : { output: options.output }),
     outputIsTTY: environment.outputIsTTY,
     rawMode,
+    surfaceId: options.surfaceId ?? "sytui-node-terminal",
   });
   const adapter = selection.adapter ?? fallbackAdapter(selection);
   const routeConfiguration = requirePlatformRouteConfiguration(
@@ -209,7 +210,7 @@ export function assembleNodeTerminalApp<State, Root>(
   const writer = new SerializedWriter(stdio.sink);
   const session = new TerminalSession({
     initialModes: defaultInitialModes(selection, rawMode),
-    modes: new ModeLeaseManager(),
+    modes: stdio.modes,
     parser,
     routeGeneration: route.routeGeneration,
     surfaceId: options.surfaceId ?? "sytui-node-terminal",

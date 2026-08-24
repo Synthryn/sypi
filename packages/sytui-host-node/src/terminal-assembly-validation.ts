@@ -3,6 +3,7 @@ import { validateContractValue } from "@sytui/spec";
 import { TerminalAppError } from "./app.ts";
 import { CapabilityLedger } from "./capability.ts";
 import { InputInteractionHost } from "./interaction-host.ts";
+import { ModeLeaseManager } from "./mode-lease.ts";
 import { NodeTerminalHost } from "./host-node.ts";
 import type { EncoderProfile } from "./encoder.ts";
 import {
@@ -147,6 +148,12 @@ export function validateAdvancedAssembly<State, Root>(
       "stdio and handle identity mismatch",
     );
   }
+  if (advanced.stdio !== null && advanced.stdio.modes !== advanced.session.modes) {
+    throw factoryError(
+      "an advanced stdio terminal sharing the supplied session mode manager",
+      "stdio and session mode-manager identity mismatch",
+    );
+  }
 }
 
 function isAdvancedAssemblyShape(value: unknown): value is NodeTerminalAppAdvancedAssembly {
@@ -170,7 +177,12 @@ function isAdvancedAssemblyShape(value: unknown): value is NodeTerminalAppAdvanc
 
   const stdio = value.stdio;
   if (stdio === null) return true;
-  if (!isRecord(stdio) || !isTerminalHandle(stdio.handle) || !isRecord(stdio.sink)) {
+  if (
+    !isRecord(stdio) ||
+    !isTerminalHandle(stdio.handle) ||
+    !(stdio.modes instanceof ModeLeaseManager) ||
+    !isRecord(stdio.sink)
+  ) {
     return false;
   }
   return typeof stdio.sink.write === "function";
