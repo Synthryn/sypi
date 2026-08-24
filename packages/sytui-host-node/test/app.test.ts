@@ -713,6 +713,116 @@ describe("SyTUI terminal app runner", () => {
     expect(reasons).toEqual(["initial", "input"]);
   });
 
+  it("makes external idle await an input-deferred repaint after a handler acknowledgement", async () => {
+    const handlerStarted = Promise.withResolvers<void>();
+    const renderStarted = Promise.withResolvers<void>();
+    const renderGate = Promise.withResolvers<void>();
+    const listeners = new Set<() => void>();
+    let value = "before";
+    let facade: TerminalAppFacade<string, string> | undefined;
+    const fixtureState = fixture({
+      reads: [{ outcome: "input", input: "\r" }, { outcome: "eof" }],
+      onCommandAsync: async () => {
+        value = "after";
+        handlerStarted.resolve();
+        for (const listener of listeners) listener();
+        await facade?.invalidate();
+        await facade?.whenIdle();
+      },
+    });
+    const source: TerminalAppSource<string, string> = {
+      getSnapshot: () => value,
+      render: (state) => state,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    let renderCount = 0;
+    const renders: readonly (() => TerminalAppRenderResult | Promise<TerminalAppRenderResult>)[] = [
+      () => frame("1", "before"),
+      () => {
+        renderStarted.resolve();
+        return renderGate.promise.then(() => frame("2", "after"));
+      },
+    ];
+    facade = createApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      source,
+      renderRoot: () => invokeRender(renders, renderCount++),
+    });
+
+    await facade.start();
+    const run = facade.run();
+    await handlerStarted.promise;
+    let idleSettled = false;
+    const idle = facade.whenIdle().then(() => {
+      idleSettled = true;
+      return undefined;
+    });
+    await renderStarted.promise;
+    expect(idleSettled).toBe(false);
+
+    renderGate.resolve();
+    await idle;
+    await expect(run).resolves.toMatchObject({ outcome: "eof", framesWritten: 2 });
+  });
+
+  it("makes external idle observe an input-deferred repaint failure", async () => {
+    const handlerStarted = Promise.withResolvers<void>();
+    const listeners = new Set<() => void>();
+    let value = "before";
+    let facade: TerminalAppFacade<string, string> | undefined;
+    const fixtureState = fixture({
+      reads: [{ outcome: "input", input: "\r" }],
+      onCommandAsync: async () => {
+        value = "after";
+        handlerStarted.resolve();
+        for (const listener of listeners) listener();
+        await facade?.invalidate();
+        await facade?.whenIdle();
+      },
+    });
+    const source: TerminalAppSource<string, string> = {
+      getSnapshot: () => value,
+      render: (state) => state,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    let renderCount = 0;
+    const renders: readonly (() => TerminalAppRenderResult)[] = [
+      () => frame("1", "ready"),
+      () => {
+        throw new Error("input repaint failed");
+      },
+    ];
+    facade = createApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      source,
+      renderRoot: () => invokeRender(renders, renderCount++),
+    });
+
+    await facade.start();
+    const run = facade.run();
+    await handlerStarted.promise;
+    await expect(facade.whenIdle()).rejects.toMatchObject({
+      code: "SYTUI_APP_RENDER_FAILURE",
+      received: "input repaint failed",
+    });
+    await expect(run).rejects.toMatchObject({
+      code: "SYTUI_APP_RENDER_FAILURE",
+      received: "input repaint failed",
+    });
+  });
+
   it("closes and reports a run when an async command never settles", async () => {
     const commandStarted = Promise.withResolvers<void>();
     const fixtureState = fixture({

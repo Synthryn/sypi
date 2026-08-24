@@ -201,13 +201,21 @@ export class TerminalAppFacade<State, Root> {
   /** Mark source state dirty and render once the app is active. */
   invalidate(): Promise<NodeHostWriteReceipt | null> {
     this.assertOpen();
-    this.#pending = true;
+    const inInputHandler = this.#app.isInputHandlerContext();
+    if (!(inInputHandler && this.#scheduled !== null)) this.#pending = true;
     const state = this.#app.snapshot.state;
     if (state === "new" || state === "opening") {
       return Promise.resolve(null);
     }
     if (state !== "active") return this.failWithCleanup(this.#app.requestRender());
-    return this.failWithCleanup(this.scheduleRender());
+    const operation = this.scheduleRender();
+    if (inInputHandler) {
+      void this.failWithCleanup(operation).catch((cause: unknown) => {
+        this.#lastError = cause;
+      });
+      return Promise.resolve(null);
+    }
+    return this.failWithCleanup(operation);
   }
 
   /** Mark the next post-resume render as a complete terminal recovery frame. */
@@ -226,6 +234,7 @@ export class TerminalAppFacade<State, Root> {
 
   /** Wait for a source-triggered render already queued by the facade. */
   async whenIdle(): Promise<void> {
+    if (this.#app.isInputHandlerContext()) return;
     while (this.#scheduled !== null) await this.#scheduled;
   }
 
@@ -247,7 +256,9 @@ export class TerminalAppFacade<State, Root> {
       operation = Promise.resolve(null);
     } else {
       this.#pending = false;
-      operation = this.#app.requestRender({ settleDuringInput: "acknowledge" });
+      const request = this.#app.requestRender({ settleDuringInput: "acknowledge" });
+      const idle = this.#app.whenIdle();
+      operation = Promise.all([request, idle]).then(([output]) => output);
     }
     const tracked = operation.then(
       (output) => {

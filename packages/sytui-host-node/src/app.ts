@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { describeCause, isTerminalAppRenderOutput } from "./app-support.ts";
 import { encodeTerminalTransaction, type EncoderProfile } from "./encoder.ts";
 import type {
   NodeHostCloseReport,
@@ -159,6 +161,8 @@ export class TerminalApp {
   #startOperation: Promise<TerminalAppSnapshot> | null = null;
   #failure: TerminalAppError | null = null;
   #deferredInputRender: DeferredInputRender | null = null;
+  readonly #inputDispatchContext = new AsyncLocalStorage<symbol>();
+  readonly #inputDispatchToken = Symbol("sytui-terminal-app-input-dispatch");
   #inputDispatching = false;
   #lifecycleAbort = new AbortController();
   #lifecycleGeneration = 0;
@@ -181,6 +185,17 @@ export class TerminalApp {
       inputEvents: this.#inputEvents,
       state: this.#state,
     });
+  }
+
+  isInputHandlerContext(): boolean {
+    return this.#inputDispatchContext.getStore() === this.#inputDispatchToken;
+  }
+
+  async whenIdle(): Promise<void> {
+    const deferredInputRender = this.#deferredInputRender;
+    return deferredInputRender === null
+      ? this.#renderTail
+      : Promise.all([deferredInputRender.promise, this.#renderTail]).then(() => undefined);
   }
 
   start(): Promise<TerminalAppSnapshot> {
@@ -432,7 +447,9 @@ export class TerminalApp {
     this.#inputDispatching = true;
     let routed: readonly InputInteractionReceipt[];
     try {
-      routed = await this.routeInput(input.events, lifecycleGeneration);
+      routed = await this.#inputDispatchContext.run(this.#inputDispatchToken, () =>
+        this.routeInput(input.events, lifecycleGeneration),
+      );
     } catch (cause: unknown) {
       this.#inputDispatching = false;
       this.rejectDeferredInputRender(cause);
@@ -832,25 +849,6 @@ function toAppError(operation: string, cause: unknown): TerminalAppError {
   );
 }
 
-function describeCause(cause: unknown): string {
-  if (cause instanceof Error) {
-    const details = cause as Error & {
-      readonly code?: unknown;
-      readonly expected?: unknown;
-      readonly received?: unknown;
-    };
-    if (
-      typeof details.code === "string" &&
-      typeof details.expected === "string" &&
-      typeof details.received === "string"
-    ) {
-      return `${details.code}: expected ${details.expected}; received ${details.received}`;
-    }
-    return cause.message;
-  }
-  return "terminal app boundary failed without an Error cause";
-}
-
 function isRequestedCloseCancellation(cause: unknown): boolean {
   if (!(cause instanceof TerminalAppError)) return false;
   if (REQUESTED_CLOSE_CANCELLATIONS.has(cause)) return true;
@@ -860,10 +858,4 @@ function isRequestedCloseCancellation(cause: unknown): boolean {
 
 function isLifecycleCancellation(cause: unknown): cause is TerminalAppError {
   return cause instanceof TerminalAppError && LIFECYCLE_CANCELLATIONS.has(cause);
-}
-
-function isTerminalAppRenderOutput(
-  rendered: TerminalAppRenderResult,
-): rendered is TerminalAppRenderOutput {
-  return typeof rendered === "object" && rendered !== null && "frame" in rendered;
 }
