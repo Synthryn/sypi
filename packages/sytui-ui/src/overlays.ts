@@ -154,10 +154,11 @@ export const Editor = (props: EditorProps): UIElement => {
   const controllerCursor = snapshot?.cursor;
   const controllerSelectionStart = snapshot?.selectionStart;
   const controllerSelectionEnd = snapshot?.selectionEnd;
-  const controllerViewport = snapshot?.viewport;
-  const editorHeight = height ?? controllerViewport?.height;
-  const narrow = responsiveMode(boundedColumns(columns ?? controllerViewport?.width)) === "narrow";
-  const editorWidth = resolveEditorWidth(rest.style?.layout?.width, controllerViewport, narrow);
+  const snapshotViewport = snapshot?.viewport;
+  const editorHeight = height ?? snapshotViewport?.height;
+  const controllerViewport = projectEditorViewport(snapshotViewport, height, snapshot?.caret.line);
+  const narrow = responsiveMode(boundedColumns(columns ?? snapshotViewport?.width)) === "narrow";
+  const editorWidth = resolveEditorWidth(rest.style?.layout?.width, snapshotViewport, narrow);
   const controllerSelection =
     snapshot === undefined
       ? undefined
@@ -213,6 +214,30 @@ function resolveEditorWidth(
   if (explicitWidth !== undefined) return explicitWidth;
   if (controllerViewport !== undefined) return cells(controllerViewport.width);
   return narrow ? { kind: "percent", basisPoints: 10_000 } : undefined;
+}
+
+function projectEditorViewport(
+  viewport: EditorViewport | undefined,
+  height: number | undefined,
+  caretLine: number | undefined,
+): EditorViewport | undefined {
+  if (
+    viewport === undefined ||
+    height === undefined ||
+    !Number.isSafeInteger(height) ||
+    height < 1 ||
+    viewport.height === height ||
+    caretLine === undefined
+  ) {
+    return viewport;
+  }
+  const topLine =
+    caretLine < viewport.topLine
+      ? caretLine
+      : caretLine >= viewport.topLine + height
+        ? caretLine - height + 1
+        : viewport.topLine;
+  return Object.freeze({ ...viewport, height, topLine });
 }
 
 function multilineEditorBindings(

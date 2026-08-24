@@ -286,6 +286,34 @@ describe("@sytui/ui overlays and editing", () => {
     });
   });
 
+  it("re-reveals the controller caret when an editor height override narrows the viewport", () => {
+    const controller = new TextInputController({
+      value: Array.from({ length: 10 }, (_, index) => `line${index}`).join("\n"),
+      viewport: { height: 4, width: 20 },
+    });
+    const editor = Editor({ controller, height: 2, label: "message" });
+
+    expect(editor.props).toMatchObject({ viewport: { height: 2, topLine: 8, leftColumn: 0 } });
+    const renderOptions = {
+      baseRevision: null,
+      revision: 1n,
+      sessionGeneration: 1n,
+      viewport: { columns: 20, rows: 2 },
+    } as const;
+    const input = requireInputNode(requireProjectedScene(projectElement(editor, renderOptions)));
+    const rendered = requireRender(
+      renderElement(editor, { ...renderOptions, focusedNodeId: BigInt(input.id) }),
+    );
+
+    expect(
+      rendered.result.frame.spans
+        .filter((span) => span.sourceStart !== null)
+        .map((span) => span.text)
+        .join(""),
+    ).toBe("line8line9");
+    expect(rendered.result.frame.cursor).toMatchObject({ column: 5, row: 1, visible: true });
+  });
+
   it("keeps a wide controller-backed caret inside the editor cell viewport", () => {
     const controller = new TextInputController({
       value: "界界界界",
