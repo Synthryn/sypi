@@ -34,9 +34,8 @@ export const MAX_SECRET_INPUT_LABEL_LENGTH = MAX_LABEL_LENGTH;
 export const MAX_SECRET_INPUT_ERROR_LENGTH = MAX_ERROR_LENGTH;
 
 /**
- * `hold` is retained as a source-compatible alias for `toggle`. The action
- * registry has no release/cancel phase, so treating it as a real hold would
- * leave plaintext visible after a pointer gesture or key repeat.
+ * `toggle` is the fail-closed default. `hold` remains a source-compatible
+ * alias until the public action contract can carry release/cancel phases.
  */
 export type SecretInputRevealMode = "hold" | "toggle";
 
@@ -50,7 +49,7 @@ export interface SecretInputProps extends UICommonProps {
   readonly controller?: TextInputController;
   /** Controlled visibility state. The default keeps the value masked. */
   readonly revealed?: boolean;
-  /** `hold` is a fail-closed alias for toggle until release events are public. */
+  /** `toggle` is the default; `hold` is a fail-closed compatibility alias. */
   readonly revealMode?: SecretInputRevealMode;
   readonly revealCommandId?: string;
   /** Clipboard routes stay absent unless the caller opts in explicitly. */
@@ -125,7 +124,7 @@ function normalizeSecretInputProps(props: SecretInputProps): SecretInputModel {
     error: sourceError,
     controller,
     revealed = false,
-    revealMode = "hold",
+    revealMode = "toggle",
     revealCommandId = DEFAULT_REVEAL_COMMAND_ID,
     allowCopy = false,
     allowCut = false,

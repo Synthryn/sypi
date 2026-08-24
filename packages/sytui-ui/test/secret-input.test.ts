@@ -7,7 +7,7 @@ import {
   SecretInput,
   type SecretInputProps,
 } from "../src/secret-input.ts";
-import { childAt, dispatchPair, projectUi } from "./helpers.ts";
+import { childAt, dispatchPair, nodeForCommand, projectUi } from "./helpers.ts";
 
 describe("@sytui/ui SecretInput", () => {
   it("masks the visual value and redacts the semantic value", () => {
@@ -92,8 +92,8 @@ describe("@sytui/ui SecretInput", () => {
     await dispatchPair(registry, scene, "secret-input.reveal", "Enter", "activate", "primary");
   });
 
-  it("fails closed for the legacy hold mode instead of leaving reveal sticky", () => {
-    const hidden = SecretInput({ value: "s3cr3t-value", revealMode: "hold" });
+  it("defaults to fail-closed toggle and keeps hold as a safe compatibility alias", () => {
+    const hidden = SecretInput({ value: "s3cr3t-value" });
     const hiddenReveal = childAt(hidden, 1);
     expect(hiddenReveal.props).toMatchObject({
       label: "show secret",
@@ -106,11 +106,68 @@ describe("@sytui/ui SecretInput", () => {
       ],
     });
 
-    const shown = SecretInput({ value: "s3cr3t-value", revealMode: "hold", revealed: true });
+    const legacy = SecretInput({ value: "s3cr3t-value", revealMode: "hold" });
+    expect(childAt(legacy, 1).props).toMatchObject({ label: "show secret" });
+
+    const shown = SecretInput({ value: "s3cr3t-value", revealed: true });
     expect(childAt(shown, 1).props).toMatchObject({ label: "hide secret" });
     expect(childAt(shown, 0).props.value).toBe("s3cr3t-value");
     expect(childAt(shown, 0).props).not.toHaveProperty("semantics.value");
   });
+
+  it("does not expose keyboard or pointer release/cancel reveal routes", async () => {
+    const input = SecretInput({ id: "token", value: "s3cr3t-value" });
+    const scene = projectUi(input);
+    const revealNode = nodeForCommand(scene, "secret-input.reveal");
+    const registry = createActionRegistry();
+    let activations = 0;
+    expect(
+      registry.register("secret-input.reveal", () => {
+        activations += 1;
+      }),
+    ).toMatchObject({ ok: true });
+
+    await expect(
+      registry.dispatch(scene, revealNode.id, { kind: "keyboard", key: "Enter" }),
+    ).resolves.toMatchObject({ ok: true, value: { inputRoute: "keyboard" } });
+    await expect(
+      registry.dispatch(scene, revealNode.id, {
+        kind: "pointer",
+        gesture: "activate",
+        button: "primary",
+        pointer: {
+          phase: "press",
+          x: 0,
+          y: 0,
+          dx: 0,
+          dy: 0,
+          modifiers: [],
+        },
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { inputRoute: "pointer" } });
+    expect(activations).toBe(2);
+
+    for (const phase of ["release", "cancel"] as const) {
+      await expect(
+        registry.dispatch(scene, revealNode.id, {
+          kind: "pointer",
+          gesture: "drag",
+          button: "primary",
+          pointer: { phase, x: 0, y: 0, dx: 0, dy: 0, modifiers: [] },
+        }),
+      ).resolves.toMatchObject({ ok: false, error: { code: "action-not-found" } });
+    }
+    expect(activations).toBe(2);
+  });
+
+  it.each(["keyboard release", "pointer release", "pointer cancel", "focus loss"])(
+    "keeps the secret masked after %s without a controlled reveal state",
+    () => {
+      const input = SecretInput({ id: "token", value: "s3cr3t-value", revealed: false });
+      expect(childAt(input, 0).props.value).toBe("*".repeat("s3cr3t-value".length));
+      expect(JSON.stringify(input)).not.toContain("s3cr3t-value");
+    },
+  );
 
   it.each([20, 40, 80, 120])("keeps the error surface bounded at %i columns", (columns) => {
     const input = SecretInput({
