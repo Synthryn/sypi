@@ -302,10 +302,18 @@ function paneDimensions(
   const paneMaximum =
     maximum === undefined ? available - paneMinimum : Math.min(available - paneMinimum, maximum);
   if (collapsed === "primary") {
-    return { primary: 0, secondary: maximum === undefined ? available : paneMaximum, divider: 1 };
+    return {
+      primary: 0,
+      secondary: maximum === undefined ? available : Math.min(available, maximum),
+      divider: 1,
+    };
   }
   if (collapsed === "secondary") {
-    return { primary: maximum === undefined ? available : paneMaximum, secondary: 0, divider: 1 };
+    return {
+      primary: maximum === undefined ? available : Math.min(available, maximum),
+      secondary: 0,
+      divider: 1,
+    };
   }
 
   // A capped pair may leave deliberate trailing slack. Solving the ratio

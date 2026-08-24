@@ -193,6 +193,21 @@ describe("@sytui/ui split pane", () => {
       style: { layout: { height: { kind: "cells", value: 20 } } },
     });
     expect(split.props.semantics).toMatchObject({ value: "20:20" });
+
+    const divider = childAt(split, 1);
+    expect(propArrayItem(divider, "bindings", 0)).toMatchObject({
+      commandId: "split-pane.resize-decrease",
+      keyboardRoutes: [{ keys: ["ArrowUp"] }],
+    });
+    expect(propArrayItem(divider, "bindings", 1)).toMatchObject({
+      commandId: "split-pane.resize-increase",
+      keyboardRoutes: [{ keys: ["ArrowDown"] }],
+    });
+    expect(propArrayItem(divider, "bindings", 3)).toMatchObject({
+      commandId: "split-pane.resize",
+      keyboardRoutes: [{ keys: ["Enter"] }],
+      pointerRoutes: [{ gesture: "drag", button: "primary" }],
+    });
   });
 
   it("relaxes an infeasible minimum so the maximum remains authoritative", () => {
@@ -230,6 +245,39 @@ describe("@sytui/ui split pane", () => {
       style: { layout: { height: { kind: "cells", value: 20 } } },
     });
     expect(split.props.semantics).toMatchObject({ value: "primary collapsed" });
+  });
+
+  it("fills a collapsed horizontal pane when its maximum exceeds the available axis", () => {
+    const split = SplitPane({
+      panes: paneChildren(),
+      columns: 80,
+      maxPaneSize: 200,
+      collapsed: "primary",
+    });
+
+    expect(childAt(split, 0).props).toMatchObject({
+      style: { layout: { width: { kind: "cells", value: 0 } } },
+    });
+    expect(childAt(split, 2).props).toMatchObject({
+      style: { layout: { width: { kind: "cells", value: 79 } } },
+    });
+  });
+
+  it("fills a collapsed vertical pane when its maximum exceeds the available axis", () => {
+    const split = SplitPane({
+      panes: paneChildren(),
+      orientation: "vertical",
+      rows: 80,
+      maxPaneSize: 200,
+      collapsed: "secondary",
+    });
+
+    expect(childAt(split, 0).props).toMatchObject({
+      style: { layout: { height: { kind: "cells", value: 79 } } },
+    });
+    expect(childAt(split, 2).props).toMatchObject({
+      style: { layout: { height: { kind: "cells", value: 0 } } },
+    });
   });
 
   it("collapses one pane without leaving hidden focus targets", () => {
