@@ -61,6 +61,39 @@ describe("DocumentSource", () => {
     });
     expect(calls).toEqual([{ start: 4_000_000, end: 4_000_003 }]);
   });
+
+  it("keeps deep line windows source-backed after an edit", () => {
+    const calls: Array<{ readonly start: number; readonly end: number }> = [];
+    const source = new DocumentSource({
+      length: 10 * 1024 * 1024,
+      lineCount: 5_000_000,
+      read: () => {
+        throw new Error("deep line access must not scan source ranges");
+      },
+      readLines: (range) => {
+        calls.push(range);
+        return Array.from(
+          { length: range.end - range.start },
+          (_, index) => `line-${range.start + index}`,
+        );
+      },
+    });
+    const controller = new DocumentEditorController(source);
+    expect(controller.insert(0, "prefix")).toMatchObject({ ok: true });
+
+    const result = controller.readLineWindow(4_000_000, 2);
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        lines: [
+          { index: 4_000_000, text: "line-4000000", range: null },
+          { index: 4_000_001, text: "line-4000001", range: null },
+        ],
+      },
+    });
+    expect(calls).toEqual([{ start: 4_000_000, end: 4_000_002 }]);
+  });
 });
 
 describe("DocumentEditorController", () => {
@@ -132,4 +165,53 @@ describe("DocumentEditorController", () => {
       },
     });
   });
+
+  it("bounds inserted text by UTF-8 bytes and rejects broken Unicode boundaries", () => {
+    const emojiController = new DocumentEditorController({
+      source: "",
+      maxInsertedBytes: 4,
+    });
+    expect(emojiController.insert(0, "😀")).toMatchObject({
+      ok: true,
+      value: { insertedBytes: 4 },
+    });
+    expect(emojiController.insert(2, "x")).toMatchObject({
+      ok: false,
+      error: { code: "limit-exceeded" },
+    });
+    expect(emojiController.snapshot).toMatchObject({ revision: 1n, insertedBytes: 4 });
+
+    const cjkController = new DocumentEditorController({
+      source: "",
+      maxInsertedBytes: 3,
+    });
+    expect(cjkController.insert(0, "界")).toMatchObject({
+      ok: true,
+      value: { insertedBytes: 3 },
+    });
+    const invalidReplacement = cjkController.insert(1, String.fromCharCode(0xd800));
+    expect(invalidReplacement).toMatchObject({ ok: false, error: { code: "invalid-input" } });
+
+    const pair = new DocumentEditorController("😀");
+    expect(pair.replace({ start: 0, end: 1 }, "x")).toMatchObject({
+      ok: false,
+      error: { code: "invalid-input" },
+    });
+    expect(pair.replace({ start: 1, end: 2 }, "x")).toMatchObject({
+      ok: false,
+      error: { code: "invalid-input" },
+    });
+  });
+
+  it("fails closed when deep-line history exceeds its bound", () => {
+    const controller = new DocumentEditorController("seed");
+    for (let index = 0; index < 4_097; index += 1) {
+      expect(controller.insert(0, "x")).toMatchObject({ ok: true });
+    }
+
+    expect(controller.readLineWindow(0, 1)).toMatchObject({
+      ok: false,
+      error: { code: "limit-exceeded" },
+    });
+  }, 15_000);
 });

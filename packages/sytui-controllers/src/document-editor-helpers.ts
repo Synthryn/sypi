@@ -12,6 +12,8 @@ import {
 } from "./document-source.ts";
 import type { DocumentEdit, DocumentEditBatch } from "./document-editor.ts";
 
+const TEXT_ENCODER = new TextEncoder();
+
 export type DocumentExpectation =
   | DocumentReadOptions
   | Partial<DocumentVersion>
@@ -21,6 +23,12 @@ export type DocumentExpectation =
 export type DocumentPiece =
   | Readonly<{ readonly kind: "base"; readonly start: number; readonly end: number }>
   | Readonly<{ readonly kind: "inserted"; readonly text: string }>;
+
+export interface DocumentLineEdit {
+  readonly afterStartLine: number;
+  readonly afterEndLine: number;
+  readonly delta: number;
+}
 
 export interface NormalizedDocumentEdit extends DocumentEdit {
   readonly text: string;
@@ -63,6 +71,17 @@ export function normalizeEdits(
       );
     }
     const text = supplied[0] ?? "";
+    if (!isWellFormedText(text)) {
+      return failure(
+        documentError(
+          "invalid-input",
+          "editor.applyEdits",
+          ["replacement text without lone UTF-16 surrogates"],
+          ["unpaired surrogate"],
+          "encode a complete Unicode scalar value in the replacement",
+        ),
+      );
+    }
     if (text.length > maxReplacementLength) {
       return failure(
         documentError(
@@ -74,13 +93,13 @@ export function normalizeEdits(
         ),
       );
     }
-    insertedBytes += text.length;
+    insertedBytes += utf8ByteLength(text);
     if (insertedBytes > maxInsertedBytes) {
       return failure(
         documentError(
           "limit-exceeded",
           "editor.applyEdits",
-          [`at most ${maxInsertedBytes} inserted UTF-16 code units`],
+          [`at most ${maxInsertedBytes} inserted UTF-8 bytes`],
           [String(insertedBytes)],
           "split the edit batch into bounded transactions",
         ),
@@ -134,6 +153,116 @@ export function countNewlines(text: string, start = 0, end = text.length): numbe
     if (text.charCodeAt(index) === 10) count += 1;
   }
   return count;
+}
+
+export function utf8ByteLength(text: string): number {
+  return TEXT_ENCODER.encode(text).byteLength;
+}
+
+export function mapLineRangeToSource(
+  range: DocumentLineRange,
+  history: readonly (readonly DocumentLineEdit[] | null)[],
+): DocumentLineRange | undefined {
+  let start = range.start;
+  let end = range.end;
+  for (let transactionIndex = history.length - 1; transactionIndex >= 0; transactionIndex -= 1) {
+    const transaction = history[transactionIndex];
+    if (transaction === null || transaction === undefined) return undefined;
+    for (let editIndex = transaction.length - 1; editIndex >= 0; editIndex -= 1) {
+      const edit = transaction[editIndex];
+      if (edit === undefined) continue;
+      if (start > edit.afterEndLine) {
+        start -= edit.delta;
+        end -= edit.delta;
+      } else if (end <= edit.afterStartLine) {
+        continue;
+      } else {
+        return undefined;
+      }
+    }
+  }
+  return { start, end };
+}
+
+export function rejectOverlappingEdits(
+  edits: readonly NormalizedDocumentEdit[],
+): DocumentResult<readonly NormalizedDocumentEdit[]> {
+  for (let index = 1; index < edits.length; index += 1) {
+    const previous = edits[index - 1];
+    const current = edits[index];
+    if (previous === undefined || current === undefined) continue;
+    if (current.range.start < previous.range.end) {
+      return failure(
+        documentError(
+          "invalid-input",
+          "editor.applyEdits",
+          ["non-overlapping edit ranges"],
+          [
+            `${String(previous.range.start)}..${String(previous.range.end)} overlaps ${String(current.range.start)}..${String(current.range.end)}`,
+          ],
+          "sort and merge overlapping edits before dispatching one transaction",
+        ),
+      );
+    }
+  }
+  return success(edits);
+}
+
+export function validateEditBoundaries(
+  edits: readonly NormalizedDocumentEdit[],
+  length: number,
+  readRange: (range: DocumentRange) => DocumentResult<string>,
+): DocumentResult<true> {
+  const checked = new Set<number>();
+  for (const edit of edits) {
+    for (const offset of [edit.range.start, edit.range.end]) {
+      if (offset === 0 || offset === length || checked.has(offset)) continue;
+      checked.add(offset);
+      const pair = readRange({ start: offset - 1, end: offset + 1 });
+      if (!pair.ok) return failure(pair.error);
+      const before = pair.value.charCodeAt(0);
+      const after = pair.value.charCodeAt(1);
+      if (before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff) {
+        return failure(
+          documentError(
+            "invalid-input",
+            "editor.applyEdits",
+            ["edit endpoints aligned to Unicode scalar boundaries"],
+            [String(offset)],
+            "move the range endpoint before or after the complete surrogate pair",
+          ),
+        );
+      }
+    }
+  }
+  return success(true);
+}
+
+export function buildLineEdits(
+  edits: readonly NormalizedDocumentEdit[],
+  deletedNewlines: readonly (number | undefined)[],
+  lineCount: number | undefined,
+  countCurrentNewlines: (range: DocumentRange) => DocumentResult<number>,
+): readonly DocumentLineEdit[] | null {
+  if (lineCount === undefined) return null;
+  const lineEdits: DocumentLineEdit[] = [];
+  let cumulativeDelta = 0;
+  for (let index = 0; index < edits.length; index += 1) {
+    const edit = edits[index];
+    const deleted = deletedNewlines[index];
+    if (edit === undefined || deleted === undefined) return null;
+    const start = countCurrentNewlines({ start: 0, end: edit.range.start });
+    const end = countCurrentNewlines({ start: 0, end: edit.range.end });
+    if (!start.ok || !end.ok) return null;
+    const inserted = countNewlines(edit.text);
+    lineEdits.push({
+      afterStartLine: start.value + cumulativeDelta,
+      afterEndLine: end.value + cumulativeDelta - deleted + inserted,
+      delta: inserted - deleted,
+    });
+    cumulativeDelta += inserted - deleted;
+  }
+  return Object.freeze(lineEdits);
 }
 
 export function compactPieces(pieces: readonly DocumentPiece[]): DocumentPiece[] {
@@ -311,4 +440,18 @@ function isBoundedInteger(value: number, minimum: number, maximum: number): bool
 
 function isNonNegativeBigint(value: bigint): boolean {
   return value >= 0n;
+}
+
+function isWellFormedText(text: string): boolean {
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = text.charCodeAt(index + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return false;
+      index += 1;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return false;
+    }
+  }
+  return true;
 }

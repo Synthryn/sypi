@@ -24,13 +24,19 @@ import {
 import {
   checkedLineRange,
   checkedRange,
+  buildLineEdits,
   countNewlines,
   compactPieces,
   expectationFromOptions,
   normalizeExpectation,
   normalizeEdits,
+  mapLineRangeToSource,
+  rejectOverlappingEdits,
   splitWindowLines,
+  utf8ByteLength,
+  validateEditBoundaries,
   type DocumentExpectation,
+  type DocumentLineEdit,
   type NormalizedDocumentEdit,
   type DocumentPiece,
 } from "./document-editor-helpers.ts";
@@ -70,6 +76,7 @@ export interface DocumentEditorSnapshot {
   readonly length: number;
   readonly lineCount: number | undefined;
   readonly pieceCount: number;
+  /** UTF-8 bytes retained by inserted pieces. */
   readonly insertedBytes: number;
 }
 
@@ -84,7 +91,10 @@ interface EditTransaction {
   readonly length: number;
   readonly lineCount: number | undefined;
   readonly insertedBytes: number;
+  readonly lineEdits: readonly LineEdit[] | null;
 }
+
+type LineEdit = DocumentLineEdit;
 
 export class DocumentEditorController {
   readonly #source: DocumentSource;
@@ -97,6 +107,8 @@ export class DocumentEditorController {
   #generation: bigint;
   #revision: bigint;
   #lineCount: number | undefined;
+  #lineHistory: Array<readonly LineEdit[] | null> = [];
+  #lineHistoryIncomplete = false;
   #insertedBytes = 0;
   #snapshot: DocumentEditorSnapshot;
   #listeners: Array<(snapshot: DocumentEditorSnapshot) => void> = [];
@@ -334,6 +346,12 @@ export class DocumentEditorController {
     this.#length = transaction.value.length;
     this.#lineCount = transaction.value.lineCount;
     this.#insertedBytes = transaction.value.insertedBytes;
+    this.#lineHistory.push(transaction.value.lineEdits);
+    if (transaction.value.lineEdits === null) this.#lineHistoryIncomplete = true;
+    if (this.#lineHistory.length > MAX_DOCUMENT_EDITS) {
+      this.#lineHistory.shift();
+      this.#lineHistoryIncomplete = true;
+    }
     this.#revision += 1n;
     this.#snapshot = this.makeSnapshot();
     this.notify();
@@ -458,33 +476,14 @@ export class DocumentEditorController {
       this.#maxInsertedBytes,
       MAX_DOCUMENT_INSERT_LENGTH,
     );
-    if (!normalized.ok || normalized.value.length < 2) return normalized;
+    if (!normalized.ok) return normalized;
     const sorted = normalized.value.toSorted((left, right) => left.range.start - right.range.start);
-    return this.rejectOverlaps(sorted);
-  }
-
-  private rejectOverlaps(
-    edits: readonly NormalizedDocumentEdit[],
-  ): DocumentResult<readonly NormalizedDocumentEdit[]> {
-    for (let index = 1; index < edits.length; index += 1) {
-      const previous = edits[index - 1];
-      const current = edits[index];
-      if (previous === undefined || current === undefined) continue;
-      if (current.range.start < previous.range.end) {
-        return failure(
-          documentError(
-            "invalid-input",
-            "editor.applyEdits",
-            ["non-overlapping edit ranges"],
-            [
-              `${String(previous.range.start)}..${String(previous.range.end)} overlaps ${String(current.range.start)}..${String(current.range.end)}`,
-            ],
-            "sort and merge overlapping edits before dispatching one transaction",
-          ),
-        );
-      }
-    }
-    return success(edits);
+    const boundaries = validateEditBoundaries(sorted, this.#length, (range) =>
+      this.readCurrentRange(range),
+    );
+    if (!boundaries.ok) return boundaries;
+    if (sorted.length < 2) return success(sorted);
+    return rejectOverlappingEdits(sorted);
   }
 
   private buildTransaction(
@@ -513,12 +512,26 @@ export class DocumentEditorController {
       );
     }
     const lineCount = this.nextLineCount(edits, deletedNewlines, nextLength);
+    const lineEdits = buildLineEdits(edits, deletedNewlines, this.#lineCount, (range) =>
+      this.countCurrentNewlines(range),
+    );
     const pieces = Object.freeze(compactPieces(nextPieces));
     const insertedBytes = pieces.reduce(
-      (sum, piece) => (piece.kind === "inserted" ? sum + piece.text.length : sum),
+      (sum, piece) => (piece.kind === "inserted" ? sum + utf8ByteLength(piece.text) : sum),
       0,
     );
-    return success({ pieces, length: nextLength, lineCount, insertedBytes });
+    if (insertedBytes > this.#maxInsertedBytes) {
+      return failure(
+        documentError(
+          "limit-exceeded",
+          "editor.applyEdits",
+          [`at most ${this.#maxInsertedBytes} inserted UTF-8 bytes`],
+          [String(insertedBytes)],
+          "reduce retained inserted text or raise maxInsertedBytes",
+        ),
+      );
+    }
+    return success({ pieces, length: nextLength, lineCount, insertedBytes, lineEdits });
   }
 
   private isNoOp(edits: readonly NormalizedDocumentEdit[]): boolean {
@@ -646,6 +659,38 @@ export class DocumentEditorController {
   }
 
   private readEditedLineWindow(range: DocumentLineRange): DocumentResult<DocumentLineWindow> {
+    if (this.#lineHistoryIncomplete) {
+      return failure(
+        documentError(
+          "limit-exceeded",
+          "editor.lineWindow",
+          ["a line window with retained source-line history"],
+          ["source-line history is incomplete"],
+          "refresh the editor from a new source generation before requesting deep lines",
+        ),
+      );
+    }
+    const mapped = mapLineRangeToSource(range, this.#lineHistory);
+    if (mapped !== undefined) {
+      const source = this.#source.lineWindow(mapped);
+      if (source.ok) {
+        return success(
+          Object.freeze({
+            ...source.value,
+            generation: this.#generation,
+            revision: this.#revision,
+            start: range.start,
+            end: range.end,
+            lines: Object.freeze(
+              source.value.lines.map((line, index) =>
+                Object.freeze({ ...line, index: range.start + index, range: null }),
+              ),
+            ),
+            totalLines: this.#lineCount,
+          }),
+        );
+      }
+    }
     const scanLimit = Math.min(this.#length, MAX_DOCUMENT_WINDOW_LENGTH);
     const read = this.readCurrentRange({ start: 0, end: scanLimit });
     if (!read.ok) return read;
