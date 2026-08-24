@@ -1805,6 +1805,62 @@ describe("SyTUI scene render pipeline", () => {
     expect(result.frame.cursor).toMatchObject({ column: 1, row: 0, visible: true });
   });
 
+  it("keeps visible selection paint when the active caret is outside the editor window", () => {
+    const value = "first\nsecond\nthird";
+    const result = requireResult(
+      renderScene(withFixedMultilineInput(value, 8, 1), {
+        focusedNodeId: "14",
+        inputSelection: {
+          cursor: 0,
+          selectionEnd: value.length,
+          selectionStart: 0,
+          viewport: { leftColumn: 0, topLine: 1 },
+        },
+        viewport: { columns: 8, rows: 1 },
+      }),
+    );
+
+    const source = sourceSpans(result);
+    expect(source.map((span) => span.text).join("")).toBe("second");
+    expect(new Set(source.map((span) => span.styleId))).toHaveLength(1);
+    expect(result.frame.styles.find((style) => style.id === source[0]?.styleId)).toMatchObject({
+      background: "blue",
+    });
+    expect(result.frame.cursor).toBeNull();
+  });
+
+  it.each([
+    ["\r\n", 2],
+    ["\r", 1],
+    ["\u0085", 1],
+    ["\u2028", 1],
+    ["\u2029", 1],
+    ["\u000b", 1],
+    ["\u000c", 1],
+  ] as const)("keeps multiline selection offsets aligned after %j", (lineBreak, length) => {
+    const value = `one${lineBreak}two`;
+    const result = requireResult(
+      renderScene(withFixedMultilineInput(value, 8, 2), {
+        focusedNodeId: "14",
+        inputSelection: {
+          cursor: 3 + length,
+          selectionEnd: 3 + length,
+          selectionStart: 0,
+          viewport: { leftColumn: 0, topLine: 0 },
+        },
+        viewport: { columns: 8, rows: 2 },
+      }),
+    );
+
+    const source = sourceSpans(result);
+    expect(source.map((span) => span.text).join("")).toBe("onetwo");
+    expect(source.slice(0, 3).every((span) => span.styleId === source[0]?.styleId)).toBe(true);
+    expect(result.frame.styles.find((style) => style.id === source[0]?.styleId)).toMatchObject({
+      background: "blue",
+    });
+    expect(result.frame.cursor).toMatchObject({ column: 0, row: 1, visible: true });
+  });
+
   it("paints a reverse multiline selection in the explicit editor viewport", () => {
     const value = "one\nsecond\nthird";
     const selectionStart = "one\n".length;

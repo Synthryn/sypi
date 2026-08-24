@@ -336,6 +336,43 @@ describe("@sytui/ui overlays and editing", () => {
     expect(rendered.result.frame.cursor).toMatchObject({ column: 2, row: 0, visible: true });
   });
 
+  it("reprojects a controller viewport when a fixed editor width changes", () => {
+    const controller = new TextInputController({
+      value: "abcdef",
+      viewport: { height: 1, width: 20 },
+    });
+    const editor = Editor({
+      controller,
+      label: "message",
+      style: { layout: { width: { kind: "cells", value: 4 } } },
+    });
+
+    expect(editor.props).toMatchObject({ viewport: { leftColumn: 3, width: 4 } });
+    const renderOptions = {
+      baseRevision: null,
+      revision: 1n,
+      sessionGeneration: 1n,
+      viewport: { columns: 4, rows: 1 },
+    } as const;
+    const input = requireInputNode(requireProjectedScene(projectElement(editor, renderOptions)));
+    const rendered = requireRender(
+      renderElement(editor, { ...renderOptions, focusedNodeId: BigInt(input.id) }),
+    );
+
+    expect(rendered.result.frame.spans.map((span) => span.text).join("")).toBe("def");
+    expect(rendered.result.frame.cursor).toMatchObject({ column: 3, row: 0, visible: true });
+  });
+
+  it("clamps a controller viewport when a height override grows past the document", () => {
+    const controller = new TextInputController({
+      value: "first\nsecond\nthird",
+      viewport: { height: 1, width: 20 },
+    });
+    const editor = Editor({ controller, height: 8, label: "message" });
+
+    expect(editor.props).toMatchObject({ viewport: { height: 8, topLine: 0 } });
+  });
+
   it("preserves an explicit editor width while applying editor defaults", () => {
     const editor = Editor({
       label: "message",

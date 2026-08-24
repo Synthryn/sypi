@@ -7,6 +7,7 @@ import {
   type UIKey,
   type UILength,
 } from "@sytui/jsx";
+import { inputLineRanges } from "@sytui/core";
 import {
   cells,
   closedOverlayStyle,
@@ -156,9 +157,9 @@ export const Editor = (props: EditorProps): UIElement => {
   const controllerSelectionEnd = snapshot?.selectionEnd;
   const snapshotViewport = snapshot?.viewport;
   const editorHeight = height ?? snapshotViewport?.height;
-  const controllerViewport = projectEditorViewport(snapshotViewport, height, snapshot?.caret.line);
   const narrow = responsiveMode(boundedColumns(columns ?? snapshotViewport?.width)) === "narrow";
   const editorWidth = resolveEditorWidth(rest.style?.layout?.width, snapshotViewport, narrow);
+  const controllerViewport = projectEditorViewport(snapshotViewport, height, snapshot, editorWidth);
   const controllerSelection =
     snapshot === undefined
       ? undefined
@@ -205,6 +206,7 @@ export const Editor = (props: EditorProps): UIElement => {
 export type { EditorProps, PopoverProps };
 
 type EditorViewport = NonNullable<EditorProps["controller"]>["snapshot"]["viewport"];
+type EditorSnapshot = NonNullable<EditorProps["controller"]>["snapshot"];
 
 function resolveEditorWidth(
   explicitWidth: UILength | undefined,
@@ -219,25 +221,52 @@ function resolveEditorWidth(
 function projectEditorViewport(
   viewport: EditorViewport | undefined,
   height: number | undefined,
-  caretLine: number | undefined,
+  snapshot: EditorSnapshot | undefined,
+  editorWidth: UILength | undefined,
 ): EditorViewport | undefined {
-  if (
-    viewport === undefined ||
-    height === undefined ||
-    !Number.isSafeInteger(height) ||
-    height < 1 ||
-    viewport.height === height ||
-    caretLine === undefined
-  ) {
-    return viewport;
+  if (viewport === undefined) return undefined;
+  const caretLine = snapshot?.caret.line;
+  const caretColumn = snapshot?.caret.column;
+  const value = snapshot?.value;
+  const nextHeight =
+    height !== undefined && Number.isSafeInteger(height) && height >= 1 ? height : viewport.height;
+  const fixedWidth = fixedEditorWidth(editorWidth);
+  const nextWidth = fixedWidth ?? viewport.width;
+  const heightChanged = nextHeight !== viewport.height;
+  const widthChanged = nextWidth !== viewport.width;
+  if (!heightChanged && !widthChanged) return viewport;
+
+  const maxTopLine =
+    value === undefined
+      ? Number.MAX_SAFE_INTEGER
+      : Math.max(0, inputLineRanges(value).length - nextHeight);
+  let topLine = Math.min(Math.max(0, viewport.topLine), maxTopLine);
+  if (caretLine !== undefined) {
+    topLine =
+      caretLine < topLine
+        ? caretLine
+        : caretLine >= topLine + nextHeight
+          ? caretLine - nextHeight + 1
+          : topLine;
+    topLine = Math.min(Math.max(0, topLine), maxTopLine);
   }
-  const topLine =
-    caretLine < viewport.topLine
-      ? caretLine
-      : caretLine >= viewport.topLine + height
-        ? caretLine - height + 1
-        : viewport.topLine;
-  return Object.freeze({ ...viewport, height, topLine });
+
+  const leftColumn =
+    widthChanged && caretColumn !== undefined
+      ? revealEditorColumn(viewport.leftColumn, fixedWidth ?? viewport.width, caretColumn)
+      : viewport.leftColumn;
+  return Object.freeze({ ...viewport, height: nextHeight, leftColumn, topLine, width: nextWidth });
+}
+
+function fixedEditorWidth(value: UILength | undefined): number | undefined {
+  if (value?.kind !== "cells" || !Number.isSafeInteger(value.value) || value.value < 1) {
+    return undefined;
+  }
+  return value.value;
+}
+
+function revealEditorColumn(current: number, width: number, caret: number): number {
+  return caret < current ? caret : caret >= current + width ? caret - width + 1 : current;
 }
 
 function multilineEditorBindings(
