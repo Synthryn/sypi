@@ -44,6 +44,7 @@ export interface SytuiStylePredicate {
   readonly state?: Readonly<{
     readonly focus?: boolean;
     readonly focusWithin?: boolean;
+    readonly hover?: boolean;
     readonly selected?: boolean;
     readonly active?: boolean;
     readonly disabled?: boolean;
@@ -109,6 +110,7 @@ export type SytuiStyleTokenName =
 type SytuiStyleVariantPrefix =
   | "focus"
   | "focus-within"
+  | "hover"
   | "selected"
   | "active"
   | "disabled"

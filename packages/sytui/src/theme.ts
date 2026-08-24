@@ -66,6 +66,7 @@ export interface ThemeProviderCompileInput<Theme extends SytuiTheme = SytuiTheme
 export interface ThemeStyleState {
   readonly focus: boolean;
   readonly focusWithin: boolean;
+  readonly hover: boolean;
   readonly selected: boolean;
   readonly active: boolean;
   readonly disabled: boolean;

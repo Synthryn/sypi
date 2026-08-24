@@ -5,7 +5,7 @@ import type { TerminalAppRenderContext } from "@sytui/host-node";
 import { cx } from "@sytui/jsx";
 import { describe, expect, it } from "vitest";
 
-import { createSytuiRenderRoot } from "../src/index.ts";
+import { createSytuiRenderRoot, type SytuiInteractionReceipt } from "../src/index.ts";
 
 const theme: StyleTheme = {
   ...DEFAULT_THEME,
@@ -125,6 +125,71 @@ const hoverElement = (
     style={{ recipe: "hover-child", interaction: { focusable: true } }}
   />
 );
+
+const hoverUtilityElement = (
+  <view id={30n} semantics={{ role: "region" }}>
+    <text id={31n} text="first" className={cx("fg-text", "hover:fg-danger")} />
+    <text id={32n} text="second" className={cx("fg-text", "hover:fg-success")} />
+  </view>
+);
+
+function pointerMoveReceipt(ownerId: bigint | null, column: number): SytuiInteractionReceipt {
+  return {
+    command: null,
+    event: {
+      action: "move",
+      button: "none",
+      column,
+      delta: 0,
+      modifiers: [],
+      row: 0,
+      routeGeneration: "1",
+      type: "mouse",
+    },
+    handled: true,
+    keyboard: null,
+    pointer: {
+      activated: false,
+      cancelled: false,
+      captured: false,
+      event: null,
+      ownerId,
+      targetId: ownerId,
+    },
+    route: "pointer",
+    targetId: ownerId,
+    terminalFocused: true,
+    viewport: { columns: 32, rows: 4 },
+  };
+}
+
+function focusLossReceipt(): SytuiInteractionReceipt {
+  return {
+    command: null,
+    event: { focused: false, routeGeneration: "1", type: "focus" },
+    handled: true,
+    keyboard: null,
+    pointer: null,
+    route: "focus",
+    targetId: null,
+    terminalFocused: false,
+    viewport: { columns: 32, rows: 4 },
+  };
+}
+
+function resizeReceipt(): SytuiInteractionReceipt {
+  return {
+    command: null,
+    event: { columns: 40, rows: 6, routeGeneration: "1", type: "resize" },
+    handled: true,
+    keyboard: null,
+    pointer: null,
+    route: "resize",
+    targetId: null,
+    terminalFocused: true,
+    viewport: { columns: 40, rows: 6 },
+  };
+}
 
 describe("public style-state projection", () => {
   it("projects utility state variants from the committed public interaction graph", () => {
@@ -364,5 +429,72 @@ describe("public style-state projection", () => {
       ],
     });
     expect(leave.frame.styles).not.toContainEqual(expect.objectContaining({ foreground: "red" }));
+  });
+
+  it("moves public utility hover between owners and clears it on leave, focus loss, and resize", () => {
+    const renderRoot = createSytuiRenderRoot();
+    const initial = renderRoot(hoverUtilityElement, baseContext);
+    initial.onCommit?.();
+
+    const entered = renderRoot(hoverUtilityElement, {
+      ...baseContext,
+      events: [pointerMoveReceipt(31n, 0)],
+    });
+    expect(entered.frame.styles).toContainEqual(expect.objectContaining({ foreground: "red" }));
+    expect(entered.frame.styles).not.toContainEqual(
+      expect.objectContaining({ foreground: "green" }),
+    );
+    entered.onCommit?.();
+
+    const moved = renderRoot(hoverUtilityElement, {
+      ...baseContext,
+      events: [pointerMoveReceipt(32n, 1)],
+    });
+    expect(moved.frame.styles).toContainEqual(expect.objectContaining({ foreground: "green" }));
+    expect(moved.frame.styles).not.toContainEqual(expect.objectContaining({ foreground: "red" }));
+    moved.onCommit?.();
+
+    const left = renderRoot(hoverUtilityElement, {
+      ...baseContext,
+      events: [pointerMoveReceipt(null, 20)],
+    });
+    expect(left.frame.styles).not.toContainEqual(expect.objectContaining({ foreground: "green" }));
+    left.onCommit?.();
+
+    const reentered = renderRoot(hoverUtilityElement, {
+      ...baseContext,
+      events: [pointerMoveReceipt(31n, 0)],
+    });
+    expect(reentered.frame.styles).toContainEqual(expect.objectContaining({ foreground: "red" }));
+    reentered.onCommit?.();
+
+    const unfocused = renderRoot(hoverUtilityElement, {
+      ...baseContext,
+      interaction: { ...baseContext.interaction, terminalFocused: false },
+      events: [focusLossReceipt()],
+    });
+    expect(unfocused.frame.styles).not.toContainEqual(
+      expect.objectContaining({ foreground: "red" }),
+    );
+    unfocused.onCommit?.();
+
+    const focusedAgain = renderRoot(hoverUtilityElement, {
+      ...baseContext,
+      events: [pointerMoveReceipt(31n, 0)],
+    });
+    expect(focusedAgain.frame.styles).toContainEqual(
+      expect.objectContaining({ foreground: "red" }),
+    );
+    focusedAgain.onCommit?.();
+
+    const resized = renderRoot(hoverUtilityElement, {
+      ...baseContext,
+      interaction: {
+        ...baseContext.interaction,
+        viewport: { columns: 40, rows: 6 },
+      },
+      events: [resizeReceipt()],
+    });
+    expect(resized.frame.styles).not.toContainEqual(expect.objectContaining({ foreground: "red" }));
   });
 });

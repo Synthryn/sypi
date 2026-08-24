@@ -10,6 +10,7 @@ import {
   type ThemeResult,
   type ThemeProvider,
   type ThemeProviderCompileInput,
+  type SytuiStyleClassName,
   type ThemeTokenName,
   type ThemeUtilityAliasName,
 } from "../src/index.ts";
@@ -36,6 +37,11 @@ const theme = defineTheme({
           when: { state: { focus: true } },
           style: { paint: { emphasis: ["bold"] } },
         },
+        {
+          name: "hover",
+          when: { state: { hover: true } },
+          style: { paint: { background: "canvas" } },
+        },
       ],
     },
   },
@@ -48,7 +54,10 @@ function resultValue<Value>(result: ThemeResult<Value>): Value {
 
 describe("public theme authoring", () => {
   it("composes Tailwind-like class values through the facade", () => {
-    expect(cx("col", false, ["gap-1", null, "bg-surface"])).toBe("col gap-1 bg-surface");
+    const hoverClassName: SytuiStyleClassName = "hover:bg-accent";
+    expect(cx("col", false, ["gap-1", null, "bg-surface", hoverClassName])).toBe(
+      "col gap-1 bg-surface hover:bg-accent",
+    );
   });
 
   it("freezes a literal theme and preserves typed references", () => {
@@ -74,12 +83,13 @@ describe("public theme authoring", () => {
     const compiled = provider.compile({
       ...compileInput,
       utilities: utilityAlias,
-      state: { focus: true },
+      state: { focus: true, hover: true },
     });
 
     expect(compiled).toMatchObject({ ok: true });
     expect(resultValue(compiled).style.paint.foreground).toBe("cyan");
     expect(resultValue(compiled).style.paint.emphasis).toEqual(["bold"]);
+    expect(resultValue(compiled).style.paint.background).toBe("black");
   });
 
   it("delegates compilation and resolution to the canonical compiler", () => {
