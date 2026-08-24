@@ -299,7 +299,7 @@ interface RevealButtonOptions {
 
 function buildInputBindings(options: InputBindingOptions): readonly UIActionBinding[] {
   const focus = appendPointerRoutes(
-    actionBindings("secret-input.focus", `focus ${options.label}`, options.disabled, ["Enter"]),
+    actionBindings("input.focus", `focus ${options.label}`, options.disabled, ["Enter"]),
     [{ gesture: "drag", button: "primary" }],
   );
   const source = options.bindings === undefined ? (focus ?? []) : options.bindings;

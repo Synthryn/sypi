@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 
 import { describe, expect, it } from "vitest";
 import { TextInputController } from "@sytui/controllers";
-import { Editor, Input } from "@sytui/ui";
+import { Editor, Input, SecretInput } from "@sytui/ui";
 
 import {
   attachInput,
@@ -201,6 +201,50 @@ describe("facade input attachments", () => {
       }),
     ).resolves.toMatchObject({ ok: true, value: { handled: true } });
     expect(controller.snapshot.value).toBe("\n");
+    await app.close();
+  });
+
+  it("attaches a SecretInput composite to its one native input", async () => {
+    const secret = "controller-secret";
+    const controller = new TextInputController({ value: secret });
+    const ref = createInputRef(controller);
+    const source: AppSource<null> = {
+      getSnapshot: (): null => null,
+      render: (): ReturnType<typeof SecretInput> =>
+        ref.attach(<SecretInput controller={controller} label="token" />),
+      subscribe: (): (() => void) => (): void => undefined,
+      dispose: (): void => undefined,
+    };
+    const app = createApp({
+      source,
+      advanced: {
+        environment: {
+          inputIsTTY: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
+        input: new TestInput(),
+        output: new TestOutput(),
+      },
+    });
+
+    await app.start();
+    expect(controller.snapshot.focused).toBe(true);
+    expect(app.interaction.artifacts?.bindings).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: "input.focus" })]),
+    );
+    expect(JSON.stringify(app.interaction.artifacts?.accessibility)).not.toContain(secret);
+
+    await expect(
+      app.interaction.dispatchAsync({
+        key: "Enter",
+        modifiers: [],
+        routeGeneration: "1",
+        type: "key",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { handled: true } });
     await app.close();
   });
 

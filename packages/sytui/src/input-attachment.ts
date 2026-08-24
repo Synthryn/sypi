@@ -53,7 +53,7 @@ const attachmentByElement = new WeakMap<UIElement, AttachmentRecord>();
 const recordByAttachment = new WeakMap<SytuiInputAttachment, AttachmentRecord>();
 let nextAttachmentNodeId = ATTACHMENT_NODE_ID_START;
 
-/** Create a facade-owned reference for one controlled Input or Editor. */
+/** Create a facade-owned reference for one controlled Input, Editor, or composite input. */
 export function createInputAttachment(
   controller: SytuiInputAttachmentController,
   options: SytuiInputAttachmentOptions = {},
@@ -103,8 +103,10 @@ export function attachInput(
     throw new TypeError("input attachment must be created by createInputAttachment");
   }
   const element = firstRecord === undefined ? first : second;
-  if (!isInputElement(element)) {
-    throw new TypeError("input attachments can only be attached to Input or Editor elements");
+  if (!isUIElement(element) || findInputTarget(element) === undefined) {
+    throw new TypeError(
+      "input attachments can only be attached to an Input, Editor, or one-input composite",
+    );
   }
   return attachElement(element, record);
 }
@@ -125,30 +127,92 @@ function isInputAttachment(value: UIElement | SytuiInputAttachment): value is Sy
   );
 }
 
-function isInputElement(value: UIElement | SytuiInputAttachment): value is UIElement {
+function isUIElement(value: UIElement | SytuiInputAttachment): value is UIElement {
   return (
     typeof value === "object" &&
     value !== null &&
     "kind" in value &&
-    value.kind === "input" &&
     "props" in value &&
     "children" in value
   );
 }
 
 function attachElement(element: UIElement, record: AttachmentRecord): UIElement {
-  if (element.kind !== "input") {
-    throw new TypeError("input attachments can only be attached to Input or Editor elements");
+  const target = findInputTarget(element);
+  if (target === undefined) {
+    throw new TypeError(
+      "input attachments can only be attached to an Input, Editor, or one-input composite",
+    );
   }
-  if (element.props.id !== undefined) {
+  if (target.element.props.id !== undefined) {
     throw new TypeError("input attachments own the scene ID; remove id from the input element");
   }
-  const attached = Object.freeze({
-    ...element,
-    props: Object.freeze({ ...element.props, id: record.nodeId }),
+  const attachedTarget = Object.freeze({
+    ...target.element,
+    props: Object.freeze({ ...target.element.props, id: record.nodeId }),
   });
+  const attached = replaceInputTarget(element, target.path, attachedTarget);
   attachmentByElement.set(attached, record);
   return attached;
+}
+
+interface InputTarget {
+  readonly element: UIElement;
+  readonly path: readonly number[];
+}
+
+/**
+ * Composite controls such as SecretInput own a wrapper around their native
+ * input. Attach only when that wrapper contains exactly one input, so a ref
+ * can never silently bind the wrong field in a multi-input surface.
+ */
+function findInputTarget(root: UIElement): InputTarget | undefined {
+  const matches: InputTarget[] = [];
+  const visited = new Set<UIElement>();
+  visitInputTargets(root, [], matches, visited, 0);
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+function visitInputTargets(
+  element: UIElement,
+  path: readonly number[],
+  matches: InputTarget[],
+  visited: Set<UIElement>,
+  depth: number,
+): void {
+  if (depth > 256 || visited.has(element) || matches.length > 1) return;
+  visited.add(element);
+  if (element.kind === "input") {
+    matches.push({ element, path });
+    return;
+  }
+  for (const [index, child] of element.children.entries()) {
+    visitInputTargets(child, [...path, index], matches, visited, depth + 1);
+    if (matches.length > 1) return;
+  }
+}
+
+function replaceInputTarget(
+  element: UIElement,
+  path: readonly number[],
+  target: UIElement,
+  depth = 0,
+): UIElement {
+  if (depth > 256) {
+    throw new RangeError("input attachment nesting exceeds the supported depth");
+  }
+  if (path.length === 0) return target;
+  const [childIndex, ...remaining] = path;
+  const child = element.children[childIndex];
+  if (child === undefined) {
+    throw new TypeError("input attachment target disappeared while attaching");
+  }
+  const children = [...element.children];
+  children[childIndex] = replaceInputTarget(child, remaining, target, depth + 1);
+  return Object.freeze({
+    ...element,
+    children: Object.freeze(children),
+  });
 }
 
 function allocateAttachmentNodeId(): bigint {
@@ -315,7 +379,8 @@ function duplicateAttachmentError(): TypeError {
 }
 
 function bindingForRecord(record: AttachmentRecord, element: UIElement): SytuiInputBinding {
-  const multiline = record.multiline ?? (element.props.multiline === true ? true : undefined);
+  const target = findInputTarget(element)?.element;
+  const multiline = record.multiline ?? (target?.props.multiline === true ? true : undefined);
   return {
     nodeId: record.nodeId,
     controller: record.controller,

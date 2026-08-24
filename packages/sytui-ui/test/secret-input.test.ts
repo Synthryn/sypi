@@ -39,7 +39,7 @@ describe("@sytui/ui SecretInput", () => {
 
     expect(field.props.value).toBe("*".repeat(secret.length));
     expect(field.props.bindings).toEqual(
-      expect.arrayContaining([expect.objectContaining({ commandId: "secret-input.focus" })]),
+      expect.arrayContaining([expect.objectContaining({ commandId: "input.focus" })]),
     );
     expect(field.props.bindings).not.toEqual(
       expect.arrayContaining([
