@@ -173,7 +173,11 @@ test("resolves an accepted tarball filename beneath the tarballs directory", () 
 });
 
 test("keeps release candidate command offline and hook-free", () => {
-  const source = ["release-candidate-pack.mjs", "release-candidate-pack-validation.mjs"]
+  const source = [
+    "release-candidate-pack.mjs",
+    "release-candidate-pack-process.mjs",
+    "release-candidate-pack-validation.mjs",
+  ]
     .map((name) => readFileSync(new URL(`./${name}`, import.meta.url), "utf8"))
     .join("\n");
   assert.match(source, /--ignore-scripts/u);
