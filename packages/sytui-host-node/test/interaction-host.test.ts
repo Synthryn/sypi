@@ -978,12 +978,10 @@ describe("SyTUI input interaction host", () => {
     });
     expect(invocations.map((invocation) => invocation.commandId)).toEqual([
       "canvas.drag",
-      "canvas.drag",
-      "canvas.drag",
+      "button.activate",
       "canvas.scroll",
     ]);
-    expect(invocations.slice(0, 3).map((invocation) => invocation.pointer?.phase)).toEqual([
-      "press",
+    expect(invocations.slice(0, 2).map((invocation) => invocation.pointer?.phase)).toEqual([
       "move",
       "release",
     ]);
@@ -1049,13 +1047,12 @@ describe("SyTUI input interaction host", () => {
     ).toMatchObject({
       ok: true,
       value: {
-        command: { commandId: "canvas.drag", button: "primary", gesture: "drag" },
+        command: { commandId: "button.activate", button: "primary", gesture: "activate" },
       },
     });
     expect(invocations.map((invocation) => invocation.commandId)).toEqual([
       "canvas.drag",
-      "canvas.drag",
-      "canvas.drag",
+      "button.activate",
     ]);
 
     expect(
@@ -1098,8 +1095,7 @@ describe("SyTUI input interaction host", () => {
     });
     expect(invocations.map((invocation) => invocation.commandId)).toEqual([
       "canvas.drag",
-      "canvas.drag",
-      "canvas.drag",
+      "button.activate",
       "button.context",
     ]);
   });
@@ -1146,7 +1142,6 @@ describe("SyTUI input interaction host", () => {
       },
     });
     expect(invocations.map((invocation) => invocation.commandId)).toEqual([
-      "split-pane.resize",
       "split-pane.resize",
       "split-pane.resize",
     ]);
@@ -1318,10 +1313,7 @@ describe("SyTUI input interaction host", () => {
         pointer: { ownerId: 2n, targetId: 2n },
       },
     });
-    expect(invocations.map((invocation) => invocation.commandId)).toEqual([
-      "canvas.drag",
-      "canvas.drag",
-    ]);
+    expect(invocations.map((invocation) => invocation.commandId)).toEqual(["button.activate"]);
 
     expect(host.dispatch(firstEvent(parse(`${escape}[<0;3;2M`)))).toMatchObject({ ok: true });
     expect(host.dispatch({ type: "focus", focused: false, routeGeneration: "0" })).toMatchObject({
@@ -1338,9 +1330,7 @@ describe("SyTUI input interaction host", () => {
       },
     });
     expect(invocations.map((invocation) => invocation.commandId)).toEqual([
-      "canvas.drag",
-      "canvas.drag",
-      "canvas.drag",
+      "button.activate",
       "canvas.drag",
     ]);
   });
@@ -1386,7 +1376,7 @@ describe("SyTUI input interaction host", () => {
         pointer: { ownerId: 2n, targetId: 2n },
       },
     });
-    expect(invocations.map((invocation) => invocation.pointer?.phase)).toEqual(["press", "cancel"]);
+    expect(invocations.map((invocation) => invocation.pointer?.phase)).toEqual(["cancel"]);
   });
 
   it("coalesces equivalent wheel runs without reordering keyboard input", async () => {

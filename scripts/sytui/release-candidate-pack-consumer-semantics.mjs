@@ -36,6 +36,8 @@ export function consumerSemanticHarnessSource() {
   assert.ok(pointerStep.events.some((receipt) => receipt.event.type === "mouse" && receipt.event.action === "move"), "packed drag input was not observed");
   assert.ok(pointerStep.events.some((receipt) => receipt.event.type === "mouse" && receipt.event.action === "release"), "packed click release was not observed");
   assert.ok(pointerStep.events.some((receipt) => receipt.event.type === "mouse" && receipt.event.action === "wheel"), "packed wheel input was not observed");
+  const semanticCommandStart = current.commandInvocations.length;
+  const semanticActionStart = current.actionContexts.length;
 
   const clickPress = await current.app.interaction.dispatchAsync(
     pointerEvent("press", buttonColumn, buttonRow, 11),
@@ -56,10 +58,10 @@ export function consumerSemanticHarnessSource() {
   assert.equal(clickRelease.value.command?.pointer?.phase, "release", "packed click pointer phase was not preserved");
   assert.equal(clickRelease.value.command?.pointer?.device, "mouse", "packed click pointer device was not preserved");
   assert.equal(clickRelease.value.command?.pointer?.pointerId, 11, "packed click pointer identity was not preserved");
-  const activationCommands = current.commandInvocations.filter(
+  const activationCommands = current.commandInvocations.slice(semanticCommandStart).filter(
     (invocation) => invocation.commandId === "activate" && invocation.gesture === "activate",
   );
-  const activationContexts = current.actionContexts.filter(
+  const activationContexts = current.actionContexts.slice(semanticActionStart).filter(
     (context) => context.commandId === "activate" && context.gesture === "activate",
   );
   assert.equal(activationCommands.length, 1, "packed click command callback count changed");
@@ -88,10 +90,10 @@ export function consumerSemanticHarnessSource() {
   );
   assert.equal(dragRelease.ok, true, "packed drag release dispatch failed");
   assert.equal(dragRelease.value.pointer?.captured, true, "packed drag release lost pointer capture");
-  const dragCommands = current.commandInvocations.filter(
+  const dragCommands = current.commandInvocations.slice(semanticCommandStart).filter(
     (invocation) => invocation.commandId === "activate" && invocation.gesture === "drag",
   );
-  const dragContexts = current.actionContexts.filter(
+  const dragContexts = current.actionContexts.slice(semanticActionStart).filter(
     (context) => context.commandId === "activate" && context.gesture === "drag",
   );
   assert.ok(dragCommands.length >= 1, "packed drag command callback was not observed");

@@ -705,18 +705,26 @@ function pointerCommandGesture<Receipt>(
 ): "activate" | "context" | "drag" | "scroll" | null {
   const { event, outcome, button } = prepared;
   const ownerId = pointerCommandOwner(prepared);
-  if (
-    (event.action === "press" || event.action === "move" || event.action === "release") &&
+  const context = createCommandContext(options.focus, "pointer");
+  const releaseGesture = normalizedPointerCommandGesture(event, inputMouseButton(button));
+  const hasPointerRoute = (gesture: "activate" | "context" | "drag"): boolean =>
     button !== null &&
     ownerId !== null &&
-    options.commands.hasPointerRoute(
-      "drag",
-      button,
-      ownerId,
-      createCommandContext(options.focus, "pointer"),
-    )
-  ) {
-    return "drag";
+    options.commands.hasPointerRoute(gesture, button, ownerId, context);
+  const hasDragRoute = hasPointerRoute("drag");
+  const hasReleaseRoute =
+    releaseGesture === "activate" || releaseGesture === "context"
+      ? hasPointerRoute(releaseGesture)
+      : false;
+
+  // A target may expose both click and drag routes. Keep drag-only press
+  // callbacks, but let an un-captured release resolve the click route.
+  if (event.action === "move" && hasDragRoute) return "drag";
+  if (event.action === "press" && hasDragRoute && !hasReleaseRoute) return "drag";
+  if (event.action === "release") {
+    if (outcome.captured && hasDragRoute) return "drag";
+    if (outcome.activated && hasReleaseRoute) return releaseGesture;
+    if (hasDragRoute) return "drag";
   }
   if (!needsPointerCommand(event, outcome)) return null;
   return normalizedPointerCommandGesture(event, inputMouseButton(button));
