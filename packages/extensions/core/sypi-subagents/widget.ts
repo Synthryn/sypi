@@ -116,6 +116,7 @@ const STATUS_GLYPH: Record<AgentStatus, string> = {
   "needs-approval": "", // nf-fa-exclamation-triangle — needs you
   done: "", // nf-fa-check
   failed: "", // nf-fa-times
+  canceled: "", // nf-fa-ban
 };
 
 /** Status → maple theme token (peach for needs-you keeps it distinct from red failure). */
@@ -124,6 +125,7 @@ const STATUS_COLOR: Record<AgentStatus, ThemeColor> = {
   "needs-approval": "syntaxType", // maple peach
   done: "success", // maple green
   failed: "error", // maple red
+  canceled: "dim", // canceled before completion
 };
 
 /** Short human status label. */
@@ -132,6 +134,7 @@ const STATUS_LABEL: Record<AgentStatus, string> = {
   "needs-approval": "needs you",
   done: "done",
   failed: "failed",
+  canceled: "canceled",
 };
 
 /** nf-fa wrench (U+F0AD) — the tool-call throughput glyph next to elapsed. */

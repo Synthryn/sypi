@@ -130,7 +130,7 @@ remain useful for packages resolved through an existing local resource path.
 {
   "name": "my-package",
   "sypi": {
-    "extensionApi": ">=0.4 <0.5",
+    "extensionApi": ">=0.5 <0.6",
     "extensions": ["./extensions"],
     "skills": ["./skills"],
     "prompts": ["./prompts"],
@@ -169,7 +169,7 @@ Example:
   },
   "bundledDependencies": ["shitty-extensions"],
   "sypi": {
-    "extensionApi": ">=0.4 <0.5",
+    "extensionApi": ">=0.5 <0.6",
     "extensions": ["extensions", "node_modules/shitty-extensions/extensions"],
     "skills": ["skills", "node_modules/shitty-extensions/skills"]
   }

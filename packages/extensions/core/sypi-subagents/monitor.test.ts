@@ -50,6 +50,16 @@ describe("renderSubagentMonitorDetail", () => {
     expect(body).not.toContain("step 0"); // capped to the last 8
   });
 
+  it("keeps canceled distinct from failed in the detail header", () => {
+    const lines = renderSubagentMonitorDetail(
+      rec({ status: "canceled", finishedAt: 5_000, tail: [] }),
+      6_000,
+      fg,
+    );
+    expect(lines[0]).toContain("«dim:");
+    expect(untag(lines[0] ?? "")).toContain("canceled");
+  });
+
   it("shows a settings summary row between the task and the tail when given one", () => {
     const summary = "model anthropic/claude-sonnet-5 · effort high · 3 tools · built-in";
     const lines = renderSubagentMonitorDetail(rec({ tail: ["step 0"] }), 0, fg, summary).map(untag);

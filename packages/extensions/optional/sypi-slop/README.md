@@ -32,7 +32,7 @@ and non-source assets.
 
 ## Requirements
 
-- SyPi extension API `>=0.4 <0.5`
+- SyPi extension API `>=0.5 <0.6`
 - `git` on `PATH`
 - npm for catalog installation
 

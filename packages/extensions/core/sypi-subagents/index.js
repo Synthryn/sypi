@@ -132,6 +132,9 @@ function toolsForAgent(api, def, profile) {
 export const ACTIVE_ENTRY = "sypi.subagents.active";
 /** Default/neutral persona: a plain main session (no prompt injection). */
 export const DEFAULT_AGENT = "generalist";
+function isSettledSubagentStatus(status) {
+  return status === "done" || status === "failed" || status === "canceled";
+}
 /**
  * Resolve one def's settings inputs from the live seams: effective tool
  * allowlist, any tools absent from the live registry, prompt source, and
@@ -340,16 +343,16 @@ export function registerSubagents(api, wiring) {
     // Carries the full result so the transcript card can expand it inline;
     // collapsed cards show their first line.
     onFinish: (record, outcome) => {
-      emitCard({
-        kind: "done",
+      const settledFields = {
         id: record.id,
         name: record.name,
-        ok: outcome.ok,
-        elapsedMs: Math.max(0, Date.now() - record.startedAt),
+        elapsedMs: Math.max(0, (record.finishedAt ?? Date.now()) - record.startedAt),
         ...(outcome.result === undefined ? {} : { result: outcome.result }),
         ...(outcome.tokens === undefined ? {} : { tokens: outcome.tokens }),
-        ...(record.isolated === true ? { isolated: true } : {}),
-      });
+        ...(record.status !== "canceled" && record.isolated === true ? { isolated: true } : {}),
+      };
+      if (record.status === "canceled") emitCard({ kind: "canceled", ...settledFields });
+      else emitCard({ kind: "done", ok: outcome.ok, ...settledFields });
       settledNotices.push({ id: record.id, text: subagentSettledNotice(record, outcome) });
     },
   };
@@ -685,7 +688,7 @@ export function registerSubagents(api, wiring) {
         const records = manager.list();
         // A finished agent's line hints at where its answer lives.
         const lines = records.map((record) =>
-          record.result !== undefined && (record.status === "done" || record.status === "failed")
+          record.result !== undefined && isSettledSubagentStatus(record.status)
             ? `${renderSubagentRecord(record)}  (op:status ${record.id} for result)`
             : renderSubagentRecord(record),
         );
@@ -706,7 +709,7 @@ export function registerSubagents(api, wiring) {
         const record = manager.status(params.id);
         if (record === undefined) return fail(`no agent ${params.id}`);
         // A settled status just delivered the outcome — its push notice is moot.
-        if (record.status === "done" || record.status === "failed") dropSettledNotice(record.id);
+        if (isSettledSubagentStatus(record.status)) dropSettledNotice(record.id);
         return ok(subagentStatusText(record), { op: "status", id: record.id });
       }
       if (params.op === "wait") {
@@ -736,12 +739,12 @@ export function registerSubagents(api, wiring) {
         if (params.id === undefined || params.id === "") return fail("op:cancel requires an id");
         const record = manager.status(params.id);
         if (record === undefined) return fail(`no agent ${params.id} — nothing to cancel`);
-        if (record.status === "done" || record.status === "failed") {
+        if (isSettledSubagentStatus(record.status)) {
           return fail(`${params.id} already settled (${record.status}) — nothing to cancel`);
         }
         manager.cancel(params.id);
         const discard = record.isolated === true ? "; its worktree is discarded" : "";
-        return ok(`cancelling ${params.id} (${record.name}) — it settles as failed${discard}`, {
+        return ok(`cancelling ${params.id} (${record.name}) — it settles as canceled${discard}`, {
           op: "cancel",
           id: params.id,
         });
@@ -752,7 +755,7 @@ export function registerSubagents(api, wiring) {
         if (text === "") return fail("op:send requires a message");
         const record = manager.status(params.id);
         if (record === undefined) return fail(`no agent ${params.id} — nothing to send to`);
-        if (record.status === "done" || record.status === "failed") {
+        if (isSettledSubagentStatus(record.status)) {
           return fail(
             `${params.id} already settled (${record.status}) — message not delivered; ` +
               `op:status ${params.id} for its result`,

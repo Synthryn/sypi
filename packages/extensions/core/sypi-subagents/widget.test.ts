@@ -44,7 +44,13 @@ describe("formatElapsed", () => {
 describe("renderWidget", () => {
   it("is empty when nothing is active", () => {
     expect(renderWidget([], 0, fg)).toEqual([]);
-    expect(renderWidget([rec({ status: "done" }), rec({ status: "failed" })], 0, fg)).toEqual([]);
+    expect(
+      renderWidget(
+        [rec({ status: "done" }), rec({ status: "failed" }), rec({ status: "canceled" })],
+        0,
+        fg,
+      ),
+    ).toEqual([]);
   });
 
   it("renders one row per active agent with glyph, name, label, elapsed, summary", () => {
@@ -84,6 +90,7 @@ describe("renderWidget", () => {
         rec({ id: "b", name: "bravo", status: "done" }),
         rec({ id: "c", name: "charlie", status: "needs-approval" }),
         rec({ id: "d", name: "delta", status: "failed" }),
+        rec({ id: "e", name: "echo", status: "canceled" }),
       ],
       0,
       fg,
@@ -94,6 +101,7 @@ describe("renderWidget", () => {
     expect(body).toContain("charlie");
     expect(body).not.toContain("bravo");
     expect(body).not.toContain("delta");
+    expect(body).not.toContain("echo");
   });
 
   it("paints needs-approval peach with the triangle glyph, running blue with the spinner", () => {
@@ -168,11 +176,25 @@ describe("hasActive", () => {
   });
   it("false when every agent is done/failed or the list is empty", () => {
     expect(hasActive([])).toBe(false);
-    expect(hasActive([rec({ status: "done" }), rec({ status: "failed" })])).toBe(false);
+    expect(
+      hasActive([rec({ status: "done" }), rec({ status: "failed" }), rec({ status: "canceled" })]),
+    ).toBe(false);
   });
 });
 
 describe("renderWidget — recently-finished agents", () => {
+  it("renders canceled with a dim ban status instead of failure", () => {
+    const lines = renderWidget(
+      [rec({ status: "canceled", startedAt: 0, finishedAt: 10_000 })],
+      12_000,
+      fg,
+    );
+    const line = lines[0] ?? "";
+    expect(line).toContain("«dim:");
+    expect(untag(line)).toContain("canceled");
+    expect(untag(line)).toContain("");
+  });
+
   it("keeps a just-finished agent visible with its frozen run duration", () => {
     const now = 100_000;
     const lines = renderWidget(

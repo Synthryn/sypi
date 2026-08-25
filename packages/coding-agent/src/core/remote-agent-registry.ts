@@ -1,4 +1,5 @@
-import type { SubagentAgentRecord, SubagentMergeResult } from "./subagent-facade.ts";
+import type { SubagentMergeResult } from "./subagent-facade.ts";
+import type { SubagentAgentSnapshot } from "./subagent-snapshots.ts";
 
 export type RemoteAgentCommand =
   | {
@@ -21,7 +22,7 @@ export interface RemoteAgentSnapshot {
   readonly cwd: string;
   readonly activeAgent?: string;
   readonly availableAgents: readonly string[];
-  readonly records: readonly SubagentAgentRecord[];
+  readonly records: readonly SubagentAgentSnapshot[];
 }
 
 export interface RemoteAgentProvider {

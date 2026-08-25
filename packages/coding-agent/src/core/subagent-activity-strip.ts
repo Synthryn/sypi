@@ -68,6 +68,7 @@ function displayPriority(status: SubagentActivityStatus): number {
       return 1;
     case "done":
     case "failed":
+    case "canceled":
       return 2;
   }
 }
@@ -151,6 +152,8 @@ export function statusColor(status: SubagentActivityStatus): SubagentActivityCol
       return "success";
     case "failed":
       return "error";
+    case "canceled":
+      return "dim";
     default:
       return "accent";
   }
@@ -164,6 +167,8 @@ export function statusGlyph(status: SubagentActivityStatus): string {
       return "";
     case "failed":
       return "";
+    case "canceled":
+      return "";
     default:
       return "";
   }

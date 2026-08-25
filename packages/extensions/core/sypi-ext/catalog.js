@@ -1,16 +1,8 @@
-/**
- * sypi-ext/catalog — the extension index and the install list it writes to.
- *
- * Two install paths, both first class: a name resolved through the index we
- * publish, and a source spec typed straight through. The index schema, the
- * v1→v2 migration, the search hook, and the layered read are the product
- * catalog's (`readCatalog`, `migrateIndex`, `searchIndex`, `readCatalogFile`);
- * this module owns the install list in the product settings file, the seed
- * write, the profile gate recording, and the manifest refusals.
- */
+/** The extension index, install list, seed migration, and profile gates. */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import * as ExtensionApi from "@synthryn/sypi-coding-agent/extension-api";
+import { isRetiredSeed } from "./catalog-seed.js";
 const {
   EXTENSION_API_VERSION,
   gateAllows,
@@ -67,6 +59,13 @@ export function seedIndex() {
   if (existsSync(target)) {
     const onDisk = readLegacyIndexFile(target);
     if (onDisk !== undefined) {
+      const defaults = readProductSeedCatalog();
+      if (isRetiredSeed(target)) {
+        if (defaults.extensions.length > 0) {
+          writeFileSync(target, `${JSON.stringify(installableIndex(defaults), null, 2)}\n`);
+        }
+        return;
+      }
       const migrated = migrateIndex(onDisk);
       if (migrated !== undefined) {
         writeFileSync(target, `${JSON.stringify(installableIndex(migrated), null, 2)}\n`);

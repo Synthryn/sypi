@@ -185,13 +185,13 @@ A package declares the range of extension API versions it was built against in i
 ```json
 {
   "sypi": {
-    "extensionApi": ">=0.4 <0.5",
+    "extensionApi": ">=0.5 <0.6",
     "extensions": ["index.ts"]
   }
 }
 ```
 
-The running version is `0.4`, exported as `EXTENSION_API_VERSION`. A range is one or more space-separated comparators over a `major.minor` version: `=`, `>=`, `>`, `<=`, `<`. A bare `major.minor` means `=`.
+The running version is `0.5`, exported as `EXTENSION_API_VERSION`. A range is one or more space-separated comparators over a `major.minor` version: `=`, `>=`, `>`, `<=`, `<`. A bare `major.minor` means `=`.
 
 The host checks the range before it imports the module, on every load. A package whose range excludes the build is refused with the remedy stated. The gate fails closed: a missing, malformed, unreadable, or incompatible declaration stops the load. The declaration comes from the nearest package manifest at or above the entry module, and lookup stops there.
 

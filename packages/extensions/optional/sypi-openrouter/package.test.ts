@@ -116,7 +116,7 @@ describe("sypi-openrouter package", () => {
     const record = catalog.extensions.find((entry) => entry["name"] === "openrouter");
     expect(record).toMatchObject({
       extension: "@synthryn/sypi-openrouter",
-      extensionApi: ">=0.4 <0.5",
+      extensionApi: ">=0.5 <0.6",
       source: {
         kind: "remote",
         spec: "npm:@synthryn/sypi-openrouter@0.5.0",

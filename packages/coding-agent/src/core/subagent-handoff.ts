@@ -52,6 +52,23 @@ export const HandoffV1Schema = Type.Object({
 export type HandoffArtifact = Static<typeof HandoffArtifactSchema>;
 export type HandoffV1 = Static<typeof HandoffV1Schema>;
 
+/** Read-only handoff view accepted by presentation code and public snapshots. */
+export type ReadonlyHandoffArtifact =
+  | { readonly type: "file"; readonly path: string }
+  | { readonly type: "branch"; readonly name: string }
+  | { readonly type: "url"; readonly url: string }
+  | { readonly type: "note"; readonly text: string };
+
+export interface ReadonlyHandoffV1 {
+  readonly version: 1;
+  readonly status: HandoffV1["status"];
+  readonly summary: string;
+  readonly findings: readonly string[];
+  readonly nextSteps: readonly string[];
+  readonly confidence: HandoffV1["confidence"];
+  readonly artifacts: readonly ReadonlyHandoffArtifact[];
+}
+
 /** The instruction appended to a child prompt so it emits a parseable handoff. */
 export const HANDOFF_INSTRUCTION: string =
   "REQUIRED RESULT: do not end your run without ONE fenced ```json block matching " +
@@ -98,7 +115,7 @@ export function parseHandoff(finalText: string): HandoffV1 | undefined {
 }
 
 /** One readable line per artifact for the op:status / op:wait render. */
-function artifactLine(artifact: HandoffArtifact): string {
+function artifactLine(artifact: ReadonlyHandoffArtifact): string {
   switch (artifact.type) {
     case "file":
       return `  file: ${artifact.path}`;
@@ -116,7 +133,7 @@ function artifactLine(artifact: HandoffArtifact): string {
  * `mergeTarget` (the child's worktree branch, when isolated) is appended to a
  * `branch` artifact so the orchestrator knows what to merge.
  */
-export function renderHandoff(handoff: HandoffV1, mergeTarget?: string): string {
+export function renderHandoff(handoff: ReadonlyHandoffV1, mergeTarget?: string): string {
   const lines = [`status: ${handoff.status} (confidence: ${handoff.confidence})`, handoff.summary];
   if (handoff.findings.length > 0) {
     lines.push("findings:", ...handoff.findings.map((f) => `  - ${f}`));

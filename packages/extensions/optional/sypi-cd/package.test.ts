@@ -50,7 +50,7 @@ describe("sypi-cd package", () => {
     ]);
     expect(record).toMatchObject({
       extension: "@synthryn/sypi-cd",
-      extensionApi: ">=0.4 <0.5",
+      extensionApi: ">=0.5 <0.6",
       source: {
         kind: "remote",
         spec: "npm:@synthryn/sypi-cd@0.5.0",

@@ -116,7 +116,7 @@ describe("sypi-netpeek package", () => {
     const record = catalog.extensions.find((entry) => entry["name"] === "netpeek");
     expect(record).toMatchObject({
       extension: "@synthryn/sypi-netpeek",
-      extensionApi: ">=0.4 <0.5",
+      extensionApi: ">=0.5 <0.6",
       source: {
         kind: "remote",
         spec: "npm:@synthryn/sypi-netpeek@0.5.0",

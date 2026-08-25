@@ -6,6 +6,7 @@ const STATUS_ORDER = new Map([
   ["idle", 2],
   ["done", 3],
   ["failed", 4],
+  ["canceled", 5],
 ]);
 const controllers = new WeakMap();
 
@@ -50,8 +51,8 @@ function normalizeStatus(value) {
   if (["needs-approval", "blocked", "waiting", "approval"].includes(status))
     return "needs-approval";
   if (["done", "complete", "completed", "success", "succeeded"].includes(status)) return "done";
-  if (["failed", "failure", "error", "cancelled", "canceled", "aborted"].includes(status))
-    return "failed";
+  if (["failed", "failure", "error"].includes(status)) return "failed";
+  if (["cancelled", "canceled", "aborted"].includes(status)) return "canceled";
   return "idle";
 }
 
@@ -61,6 +62,7 @@ export function statusLabel(value) {
     "needs-approval": "Needs approval",
     done: "Done",
     failed: "Failed",
+    canceled: "Canceled",
     idle: "Idle",
   };
   return labels[normalizeStatus(value)];
@@ -252,7 +254,7 @@ export function renderRunsMarkup(model, options = {}) {
   const filtered = model.records.filter((run) => {
     if (filter === "active" && !["running", "needs-approval"].includes(run.status)) return false;
     if (filter === "attention" && run.status !== "needs-approval") return false;
-    if (filter === "finished" && !["done", "failed"].includes(run.status)) return false;
+    if (filter === "finished" && !["done", "failed", "canceled"].includes(run.status)) return false;
     if (!normalizedSearch) return true;
     return [run.name, run.task, run.summary, run.model].some((value) =>
       value.toLocaleLowerCase().includes(normalizedSearch),

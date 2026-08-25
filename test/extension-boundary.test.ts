@@ -102,8 +102,8 @@ const DOCUMENTATION_EXAMPLE_SOURCE_DIRECTORIES = new Set([
   join(ROOT, "site/docs/extend/extension-examples"),
 ]);
 
-const BUNDLED_EXTENSION_API_RANGE = ">=0.4 <0.5";
-const NEXT_EXTENSION_API_REVISION = "0.5";
+const BUNDLED_EXTENSION_API_RANGE = ">=0.5 <0.6";
+const NEXT_EXTENSION_API_REVISION = "0.6";
 
 /**
  * Optional commands the documentation may name. Each pair is a proof
@@ -300,7 +300,7 @@ describe("optional example manifests", () => {
       const packageJson = parsed as { pi?: unknown; sypi?: unknown };
       expect(packageJson.pi, relativePath).toBeUndefined();
       expect(packageJson.sypi, relativePath).toEqual({
-        extensionApi: ">=0.4 <0.5",
+        extensionApi: ">=0.5 <0.6",
         extensions: ["./index.ts"],
       });
     }
@@ -363,7 +363,7 @@ describe("the extension index", () => {
 
 describe("the extension-api range gate", () => {
   it("exports the active version from the stable package SDK", () => {
-    expect(EXTENSION_API_VERSION).toBe("0.4");
+    expect(EXTENSION_API_VERSION).toBe("0.5");
   });
 
   it("gives the bundled kit root a range that admits the build staging it", () => {

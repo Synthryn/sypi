@@ -54,7 +54,7 @@ describe("DefaultResourceLoader", () => {
         JSON.stringify({
           name: "provider-package",
           sypi: {
-            extensionApi: ">=0.4 <0.5",
+            extensionApi: ">=0.5 <0.6",
             providerAuth: [
               {
                 provider: "package-example",
@@ -1182,7 +1182,7 @@ export default function(api: ExtensionAPI) {
           JSON.stringify({
             name: `@synthryn/${name}`,
             version: "0.3.0",
-            sypi: { extensionApi: ">=0.4 <0.5", extensions: ["index.ts"] },
+            sypi: { extensionApi: ">=0.5 <0.6", extensions: ["index.ts"] },
           }),
         );
       }
@@ -1191,7 +1191,7 @@ export default function(api: ExtensionAPI) {
         JSON.stringify({
           name: "@synthryn/sypi-doctor",
           version: "0.3.0",
-          sypi: { extensionApi: ">=0.4 <0.5", extensions: ["runtime/index.ts"] },
+          sypi: { extensionApi: ">=0.5 <0.6", extensions: ["runtime/index.ts"] },
         }),
       );
       writeFileSync(
@@ -1200,7 +1200,7 @@ export default function(api: ExtensionAPI) {
           name: "sypi-bundled-core",
           version: "0.0.0",
           sypi: {
-            extensionApi: ">=0.4 <0.5",
+            extensionApi: ">=0.5 <0.6",
             extensions: [
               "sypi-ask/index.ts",
               "sypi-doctor/runtime/index.ts",
@@ -1236,7 +1236,7 @@ export default function(api: ExtensionAPI) {
         join(cliExtDir, "sypi-ask", "package.json"),
         JSON.stringify({
           name: "@synthryn/sypi-ask",
-          sypi: { extensionApi: ">=0.4 <0.5", extensions: ["index.ts"] },
+          sypi: { extensionApi: ">=0.5 <0.6", extensions: ["index.ts"] },
         }),
       );
       writeFileSync(
@@ -1244,7 +1244,7 @@ export default function(api: ExtensionAPI) {
         JSON.stringify({
           name: "cli-ext",
           sypi: {
-            extensionApi: ">=0.4 <0.5",
+            extensionApi: ">=0.5 <0.6",
             extensions: ["sypi-ask/index.ts"],
           },
         }),
@@ -1274,7 +1274,7 @@ export default function(api: ExtensionAPI) {
         join(verifyDir, "package.json"),
         JSON.stringify({
           name: "@synthryn/sypi-verify",
-          sypi: { extensionApi: ">=0.4 <0.5", extensions: ["runtime/index.ts"] },
+          sypi: { extensionApi: ">=0.5 <0.6", extensions: ["runtime/index.ts"] },
         }),
       );
       const loader = new DefaultResourceLoader({

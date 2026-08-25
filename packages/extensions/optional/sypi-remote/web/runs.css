@@ -201,6 +201,10 @@
   background: var(--sypi-danger);
 }
 
+.status-canceled .runs-status-mark {
+  background: var(--sypi-muted);
+}
+
 .status-done .runs-status-mark {
   background: var(--sypi-muted);
 }
@@ -249,6 +253,11 @@
 .runs-unread {
   border-color: var(--sypi-coral);
   color: var(--sypi-coral-dark);
+}
+
+.status-canceled .runs-status {
+  border-color: var(--sypi-muted);
+  color: var(--sypi-muted);
 }
 
 .runs-summary {

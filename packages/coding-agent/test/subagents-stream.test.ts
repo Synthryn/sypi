@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { PERM_REQUEST, type PermDecision } from "../src/core/subagent-channel.ts";
+import {
+  PARENT_CANCEL,
+  PERM_REQUEST,
+  type ParentCancelMetadata,
+  type PermDecision,
+} from "../src/core/subagent-channel.ts";
 import type { SubagentAgentDef } from "../src/core/subagent-facade.ts";
 import { AgentManager, type ManagerDeps } from "../src/core/subagent-manager.ts";
 import { extractTailLines } from "../src/core/subagent-stream.ts";
@@ -154,7 +159,7 @@ describe("AgentManager — abort + tail", () => {
     expect(mgr.historyEntry(r.id)?.result).toBe("final answer"); // result reachable
   });
 
-  it("cancel kills the child, which then settles the agent as failed", async () => {
+  it("cancel requests before killing and settles the agent as canceled", async () => {
     let settle: ((v: { ok: boolean }) => void) | undefined;
     let killed = false;
     const mgr = new AgentManager(
@@ -176,7 +181,143 @@ describe("AgentManager — abort + tail", () => {
     expect(killed).toBe(true);
     await Promise.resolve();
     await Promise.resolve();
-    expect(mgr.status(r.id)?.status).toBe("failed");
+    expect(mgr.status(r.id)?.status).toBe("canceled");
+    await expect(mgr.waitFor(r.id)).resolves.toMatchObject({ status: "canceled" });
+  });
+
+  it("writes typed cancellation metadata before graceful signal cancellation", async () => {
+    let metadata: ParentCancelMetadata | undefined;
+    let forced = false;
+    const mgr = new AgentManager(
+      managerDeps({
+        launch: () => ({
+          wait: new Promise<{ ok: boolean }>(() => {}),
+          cancel: () => {
+            forced = true;
+          },
+          cancelWithMetadata: (next) => {
+            metadata = next;
+          },
+        }),
+      }),
+    );
+    const record = await mgr.spawn(DEF, "t");
+    mgr.cancel(record.id);
+    expect(metadata).toMatchObject({ type: PARENT_CANCEL });
+    expect(metadata?.id).toMatch(/^cancel-/u);
+    expect(forced).toBe(false);
+  });
+
+  it("retries cancellation when a custom handle throws", async () => {
+    let settle: ((value: { ok: boolean }) => void) | undefined;
+    let attempts = 0;
+    const mgr = new AgentManager(
+      managerDeps({
+        launch: () => ({
+          wait: new Promise<{ ok: boolean }>((resolve) => {
+            settle = resolve;
+          }),
+          cancel: () => {},
+          cancelWithMetadata: () => {
+            attempts += 1;
+            if (attempts === 1) throw new Error("transient cancel failure");
+            settle?.({ ok: false });
+          },
+        }),
+      }),
+    );
+    const record = await mgr.spawn(DEF, "t");
+
+    mgr.cancel(record.id);
+    expect(attempts).toBe(1);
+    expect(mgr.status(record.id)?.status).toBe("running");
+
+    mgr.cancel(record.id);
+    expect(attempts).toBe(2);
+    await expect(mgr.waitFor(record.id)).resolves.toMatchObject({ status: "canceled" });
+  });
+
+  it("publishes sequenced lifecycle events and replays them per run", async () => {
+    let feed: ((lines: readonly string[]) => void) | undefined;
+    let settle: ((v: { ok: boolean; result?: string }) => void) | undefined;
+    const mgr = new AgentManager(
+      managerDeps({
+        launch: (_r, _d, onTail) => {
+          feed = onTail;
+          return {
+            wait: new Promise<{ ok: boolean; result?: string }>((resolve) => {
+              settle = resolve;
+            }),
+            cancel: () => {},
+          };
+        },
+      }),
+    );
+    const record = await mgr.spawn(DEF, "inspect task");
+    const buffer = mgr.events(record.id);
+    if (buffer === undefined) throw new Error("event buffer missing");
+    const received: number[] = [];
+    const subscription = buffer.subscribe((event) => received.push(event.sequence), { after: 1 });
+    expect(subscription.replay.status).toBe("synced");
+    expect(subscription.replay.events.map((event) => event.event.type)).toEqual(["status-changed"]);
+
+    feed?.(["reading manager"]);
+    settle?.({ ok: true, result: "finished" });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(received).toEqual([2, 3, 4, 5]);
+    expect(buffer.snapshot().map((event) => event.event.type)).toEqual([
+      "started",
+      "status-changed",
+      "progress",
+      "status-changed",
+      "finished",
+    ]);
+    expect(buffer.replay(2).events.map((event) => event.event.type)).toEqual([
+      "progress",
+      "status-changed",
+      "finished",
+    ]);
+    subscription.unsubscribe();
+  });
+
+  it("exposes a read-only manager stream and reports subscriber failures", async () => {
+    let settle: ((v: { ok: boolean; result?: string }) => void) | undefined;
+    const failures: Array<{ sequence: number; phase: "replay" | "live"; error: unknown }> = [];
+    const mgr = new AgentManager(
+      managerDeps({
+        onDeliveryError: (failure) =>
+          failures.push({ sequence: failure.sequence, phase: failure.phase, error: failure.error }),
+        launch: () => ({
+          wait: new Promise<{ ok: boolean; result?: string }>((resolve) => {
+            settle = resolve;
+          }),
+          cancel: () => {},
+        }),
+      }),
+    );
+    const record = await mgr.spawn(DEF, "settle task");
+    const stream = mgr.events(record.id);
+    if (stream === undefined) throw new Error("event stream missing");
+
+    expect("publish" in stream).toBe(false);
+    stream.subscribe(
+      () => {
+        throw new Error("stream subscriber failed");
+      },
+      { after: 0 },
+    );
+
+    settle?.({ ok: true, result: "finished" });
+    await expect(mgr.waitFor(record.id)).resolves.toMatchObject({ status: "done" });
+    expect(failures.map(({ sequence, phase }) => ({ sequence, phase }))).toEqual([
+      { sequence: 1, phase: "replay" },
+      { sequence: 2, phase: "replay" },
+      { sequence: 3, phase: "live" },
+      { sequence: 4, phase: "live" },
+    ]);
+    expect(failures[0]?.error).toEqual(new Error("stream subscriber failed"));
   });
 
   it("does not resurrect a record that settled while its permission dialog was open", async () => {
@@ -278,7 +419,7 @@ describe("AgentManager — abort + tail", () => {
     expect(pruned).toEqual([]);
     settle?.({ ok: false });
     await shuttingDown;
-    expect(mgr.status("agent-1")?.status).toBe("failed");
+    expect(mgr.status("agent-1")?.status).toBe("canceled");
     expect(pruned).toEqual([]);
   });
 

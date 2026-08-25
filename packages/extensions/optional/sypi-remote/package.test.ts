@@ -91,7 +91,7 @@ describe("sypi-remote package", () => {
     if (record === undefined) throw new Error("sypi-remote is absent from the catalog");
     expect(record).toMatchObject({
       extension: "@synthryn/sypi-remote",
-      extensionApi: ">=0.4 <0.5",
+      extensionApi: ">=0.5 <0.6",
       official: true,
       core: false,
       requirements: [{ kind: "system-tool", name: "npm" }],

@@ -116,7 +116,7 @@ describe("sypi-swagger package", () => {
     const record = catalog.extensions.find((entry) => entry["name"] === "swagger");
     expect(record).toMatchObject({
       extension: "@synthryn/sypi-swagger",
-      extensionApi: ">=0.4 <0.5",
+      extensionApi: ">=0.5 <0.6",
       source: {
         kind: "remote",
         spec: "npm:@synthryn/sypi-swagger@0.5.0",

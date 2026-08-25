@@ -94,7 +94,7 @@ const description =
   "isolates it for parallel or risky edits; ticket:<id> binds it so a clean merge " +
   "closes that ticket. list shows active agents. status id reports a running agent, " +
   "and returns its full answer once done. wait id blocks for the result — prefer it " +
-  "over polling status. cancel id aborts one (settles failed, worktree discarded). " +
+  "over polling status. cancel id aborts one (settles canceled, worktree discarded). " +
   "send id message delivers a note it reads next turn. merge id folds a finished " +
   "worktree back and prunes it. collisions tickets previews which of a batch touch " +
   "the same files, so you serialize instead of colliding. ask (subagents only) routes " +

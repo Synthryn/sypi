@@ -15,7 +15,7 @@ command (`/{{command}}`) and one model-facing tool (`{{command}}_greet`).
 ## Declared contract
 
 - Entry: `sypi.extensions` lists `index.ts`, relative to this package.
-- Compatibility: `sypi.extensionApi` is `>=0.4 <0.5`. The running build
+- Compatibility: `sypi.extensionApi` is `>=0.5 <0.6`. The running build
   refuses the package before import if that range excludes
   `EXTENSION_API_VERSION`.
 - Imports: only the public `@synthryn/sypi-coding-agent/extension-api`,

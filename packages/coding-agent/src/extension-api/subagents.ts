@@ -323,7 +323,29 @@ export { isActiveAgent } from "../core/subagent-manager.ts";
 /** The footer pill rolling the live agent count up. */
 export { renderPill } from "../core/subagent-manager.ts";
 /** Manager types. */
-export type { AgentActivitySnapshot, AgentHandle, ManagerDeps } from "../core/subagent-manager.ts";
+export type {
+  AgentActivitySnapshot,
+  AgentHandle,
+  ManagerDeps,
+  SubagentAgentSnapshot,
+} from "../core/subagent-manager.ts";
+/** Sequenced lifecycle events for one bounded subagent run. */
+export {
+  createSubagentEventBuffer,
+  type SubagentEvent,
+  type SubagentEventArtifact,
+  type SubagentEventBuffer,
+  type SubagentEventBufferOptions,
+  type SubagentEventDeliveryError,
+  type SubagentEventCursor,
+  type SubagentEventEnvelope,
+  type SubagentEventReplay,
+  type SubagentEventStream,
+  type SubagentEventSubscribeOptions,
+  type SubagentEventSubscription,
+  type SubagentInputRequest,
+  type SubagentRunStatus,
+} from "../core/subagent-events.ts";
 /** Shared multi-agent activity and decision seam for optional operator surfaces. */
 export { RemoteAgentRegistry, remoteAgentRegistry } from "../core/remote-agent-registry.ts";
 /** Remote multi-agent provider, command, snapshot, event, and decision contracts. */
@@ -363,14 +385,19 @@ export {
   CHILD_MESSAGE,
   CHILD_MESSAGE_REPLY,
   NOTE_FILE_PREFIX,
+  PARENT_CANCEL,
   PARENT_NOTE,
   PERM_REPLY,
   PERM_REQUEST,
   describeQuery,
   messageReply,
+  parentCancelMetadata,
+  parentCancel,
   parentNote,
   parseChildControl,
   parseMessageReply,
+  parseParentCancelMetadata,
+  parseParentCancel,
   parseParentNote,
   permReply,
 } from "../core/subagent-channel.ts";
@@ -380,6 +407,8 @@ export type {
   ChildMessage,
   ChildMessageKind,
   MessageReply,
+  ParentCancelMetadata,
+  ParentCancelRequest,
   ParentNote,
   PermDecision,
   PermQuery,

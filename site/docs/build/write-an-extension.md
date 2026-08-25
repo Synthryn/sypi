@@ -47,7 +47,7 @@ Four files make the package. Copy them if you are not working from a checkout.
     "typebox": "^1"
   },
   "sypi": {
-    "extensionApi": ">=0.4 <0.5",
+    "extensionApi": ">=0.5 <0.6",
     "extensions": ["index.ts"]
   }
 }
@@ -490,7 +490,7 @@ The `sypi` object in the package manifest owns extension metadata. It declares t
 ```json
 {
   "sypi": {
-    "extensionApi": ">=0.4 <0.5",
+    "extensionApi": ">=0.5 <0.6",
     "extensions": ["index.ts"]
   }
 }
@@ -500,11 +500,11 @@ A range is one or more space-separated comparators over a `major.minor` version.
 
 | Range        | Means                           |
 | ------------ | ------------------------------- |
-| `0.4`        | exactly the `0.4` extension API |
-| `>=0.4`      | `0.4` or any later line         |
-| `>=0.4 <0.5` | `0.4` up to but excluding `0.5` |
+| `0.5`        | exactly the `0.5` extension API |
+| `>=0.5`      | `0.5` or any later line         |
+| `>=0.5 <0.6` | `0.5` up to but excluding `0.6` |
 
-The running extension API version is `0.4`, exported as `EXTENSION_API_VERSION`. While the API is provisional, SyPi's own packages declare `>=0.4 <0.5`. The upper bound refuses the next minor line, because a `0.x` minor revision may break the contract.
+The running extension API version is `0.5`, exported as `EXTENSION_API_VERSION`. While the API is provisional, SyPi's own packages declare `>=0.5 <0.6`. The upper bound refuses the next minor line, because a `0.x` minor revision may break the contract.
 
 The declaration comes from the nearest package manifest at or above the entry module. Lookup stops there. A package never inherits a range from a parent workspace or from the product manifest.
 
@@ -611,7 +611,7 @@ tally uses a legacy manifest namespace - remove pi, piConfig, or sypiConfig and 
 Delete the old manifest object and declare `sypi`.
 
 ```
-tally needs extension api >=0.3 <0.4 but this build is 0.4 - update the extension, or run a build in its range
+tally needs extension api >=0.4 <0.5 but this build is 0.5 - update the extension, or run a build in its range
 ```
 
 Widen the declared range, or run a build inside it. Refusing to load is deliberate. An extension checked against an API it never ran on fails later and less legibly.

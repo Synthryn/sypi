@@ -69,13 +69,16 @@ import {
   mergeSubagentWorktree as mergeWorktreeReal,
   NOTE_FILE_PREFIX,
   noteSubagentExhaustion as noteExhaustion,
+  PARENT_CANCEL,
   openrouterBackstop,
   PARENT_NOTE,
   parentNote,
+  parentCancelMetadata,
   parseSubagentDefinition as parseAgentDef,
   parseChildControl,
   parseSubagentFallbackRef as parseFallbackRef,
   parseMessageReply,
+  parseParentCancelMetadata,
   parseParentNote,
   parseUsageLine,
   PERM_REPLY,
@@ -4986,6 +4989,111 @@ describe("subagents launchChild reply dir", () => {
   );
 });
 
+describe("subagents launchChild cancellation", () => {
+  it("writes typed cancellation metadata before graceful SIGTERM", { timeout: 60000 }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sypi-subagent-cancel-grace-"));
+    const out = join(dir, "cancel.json");
+    const ready = join(dir, "ready");
+    const script = join(dir, "graceful.cjs");
+    writeFileSync(
+      script,
+      `#!/usr/bin/env node
+const fs = require("node:fs");
+const path = require("node:path");
+process.stdin.resume();
+fs.writeFileSync(${JSON.stringify(ready)}, "ready");
+process.on("SIGTERM", () => {
+  const request = path.join(process.env.SYPI_SUBAGENT_REPLY_DIR, "cancel-test.json");
+  fs.writeFileSync(${JSON.stringify(out)}, fs.readFileSync(request, "utf8"));
+  process.exit(0);
+});
+setInterval(() => {}, 1000);
+`,
+      { mode: 0o755 },
+    );
+    const previous = process.env["SYPI_SUBAGENT_CMD"];
+    process.env["SYPI_SUBAGENT_CMD"] = script;
+    try {
+      const handle = launchChild(
+        {
+          id: "a",
+          name: "reviewer",
+          task: "t",
+          worktree: dir,
+          status: "running",
+          summary: "s",
+          startedAt: 0,
+        },
+        CTRL_DEF,
+      );
+      for (let attempt = 0; attempt < 100 && !existsSync(ready); attempt += 1)
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(existsSync(ready)).toBe(true);
+      // The fixture reads metadata from its SIGTERM handler to assert
+      // ordering; production children are not expected to acknowledge it.
+      handle.cancelWithMetadata?.(parentCancelMetadata("cancel-test"));
+      const outcome = await handle.wait;
+      expect(outcome.ok).toBe(true);
+      expect(JSON.parse(readFileSync(out, "utf8"))).toEqual({
+        type: PARENT_CANCEL,
+        id: "cancel-test",
+      });
+    } finally {
+      if (previous === undefined) delete process.env["SYPI_SUBAGENT_CMD"];
+      else process.env["SYPI_SUBAGENT_CMD"] = previous;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it(
+    "force-kills a child that ignores SIGTERM after the bounded grace period",
+    { timeout: 60000 },
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), "sypi-subagent-cancel-force-"));
+      const ready = join(dir, "ready");
+      const script = join(dir, "stubborn.cjs");
+      writeFileSync(
+        script,
+        `#!/usr/bin/env node
+const fs = require("node:fs");
+process.stdin.resume();
+fs.writeFileSync(${JSON.stringify(ready)}, "ready");
+process.on("SIGTERM", () => {});
+setInterval(() => {}, 1000);
+`,
+        { mode: 0o755 },
+      );
+      const previous = process.env["SYPI_SUBAGENT_CMD"];
+      process.env["SYPI_SUBAGENT_CMD"] = script;
+      try {
+        const handle = launchChild(
+          {
+            id: "a",
+            name: "reviewer",
+            task: "t",
+            worktree: dir,
+            status: "running",
+            summary: "s",
+            startedAt: 0,
+          },
+          CTRL_DEF,
+        );
+        for (let attempt = 0; attempt < 100 && !existsSync(ready); attempt += 1)
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(existsSync(ready)).toBe(true);
+        handle.cancelWithMetadata?.(parentCancelMetadata("cancel-test"));
+        const outcome = await handle.wait;
+        expect(outcome.ok).toBe(false);
+        expect(outcome.result).toContain("killed (SIGKILL)");
+      } finally {
+        if (previous === undefined) delete process.env["SYPI_SUBAGENT_CMD"];
+        else process.env["SYPI_SUBAGENT_CMD"] = previous;
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+});
+
 describe("subagents launchChild crash guard", () => {
   // A child that exits before draining stdin breaks the write pipe (EPIPE). The
   // parent's stdin 'error' listener must swallow it — WITHOUT the guard the
@@ -5107,7 +5215,7 @@ describe("subagents worktree lifecycle", () => {
     const isoM = new AgentManager(iso.deps);
     await isoM.spawn(parseAgentDef(DEF_MD, "reviewer"), "t", { worktree: true });
     isoM.cancel("agent-1");
-    iso.finish(false); // the killed child settles as failed
+    iso.finish(false); // the canceled child settles as canceled
     await tick();
     expect(iso.prunes).toEqual(["agent-1"]);
 
@@ -5742,7 +5850,7 @@ function cardWiring(outcome: { ok: boolean; result?: string; tokens?: number }):
           const wait = Promise.resolve(outcome);
           const finished = hooks?.onFinish;
           if (finished !== undefined) {
-            void wait.then((o) => finished(record, o));
+            void wait.then((o) => queueMicrotask(() => finished(record, o)));
           }
           return { wait, cancel: () => {} };
         },
@@ -5800,6 +5908,33 @@ describe("subagents lifecycle cards", () => {
       kind: "done",
       ok: false,
     });
+  });
+
+  it("emits canceled cards and notices after the manager commits cancellation", async () => {
+    const h = createHarness();
+    const w = waitWiring();
+    registerSubagents(h.pi, w.wiring);
+    await h.callTool("agent", { op: "spawn", name: "reviewer", task: "cancel me", worktree: true });
+
+    const canceled = await h.callTool("agent", { op: "cancel", id: "agent-1" });
+    expect(canceled.isError).toBeFalsy();
+    w.finish({ ok: false, result: "stopped by the parent", tokens: 17 });
+    await tick();
+
+    expect(cardsOf(h).find((card) => card.kind === "canceled")).toMatchObject({
+      kind: "canceled",
+      id: "agent-1",
+      result: "stopped by the parent",
+      tokens: 17,
+    });
+    const canceledCard = cardsOf(h).find((card) => card.kind === "canceled");
+    if (canceledCard === undefined) throw new Error("canceled card missing");
+    expect(canceledCard).not.toHaveProperty("isolated");
+    expect(renderCard(canceledCard, 80, plainFg).join("\n")).not.toContain("op:merge");
+    const injected = (await h.emit("before_agent_start", AGENT_START))[0] as
+      | { systemPrompt: string }
+      | undefined;
+    expect(injected?.systemPrompt).toContain("agent-1 (reviewer) canceled — stopped by the parent");
   });
 
   it("emits a blocked card when a child's ask escalates to the owner", async () => {
@@ -5969,6 +6104,39 @@ describe("subagents card rendering", () => {
     expect(noop).toContain("nothing to merge");
   });
 
+  it("labels canceled cards independently from failed cards", () => {
+    const canceled = renderCard(
+      {
+        kind: "canceled",
+        id: "agent-4",
+        name: "execution",
+        elapsedMs: 3_000,
+        result: "stopped by the parent",
+      },
+      60,
+      plainFg,
+    ).join("\n");
+    expect(canceled).toContain("subagent execution (agent-4) · canceled in 3s");
+    expect(canceled).toContain("stopped by the parent");
+    expect(canceled).not.toContain("failed");
+  });
+
+  it("does not hint merge for canceled isolated cards", () => {
+    const canceled = renderCard(
+      {
+        kind: "canceled",
+        id: "agent-5",
+        name: "execution",
+        elapsedMs: 3_000,
+        result: "stopped by the parent",
+        isolated: true,
+      },
+      60,
+      plainFg,
+    ).join("\n");
+    expect(canceled).not.toContain("op:merge agent-5 — fold in");
+  });
+
   it("formats token counts compactly", () => {
     expect(formatTokens(614)).toBe("614 tok");
     expect(formatTokens(8_100)).toBe("8.1k tok");
@@ -5981,6 +6149,7 @@ describe("subagents card rendering", () => {
     // persisted spawn entry simply stops rendering.
     expect(validateCard({ kind: "spawned", id: "a", name: "n", task: "t" })).toBeUndefined();
     expect(validateCard({ kind: "done", id: "a" })).toBeUndefined();
+    expect(validateCard({ kind: "canceled", id: "a", name: "n", elapsedMs: 1_000 })).toBeDefined();
     expect(validateCard("junk")).toBeUndefined();
   });
 });
@@ -6127,9 +6296,10 @@ describe("subagents child failure reason", () => {
  *  onFinish card the way realWiring does (for the blocking op:wait path). */
 function waitWiring(): {
   wiring: SubagentWiring;
-  finish: (outcome: { ok: boolean; result?: string }) => void;
+  finish: (outcome: { ok: boolean; result?: string; tokens?: number }) => void;
 } {
-  let resolveWait: (outcome: { ok: boolean; result?: string }) => void = noopResolve;
+  let resolveWait: (outcome: { ok: boolean; result?: string; tokens?: number }) => void =
+    noopResolve;
   const wiring: SubagentWiring = {
     loadDefs: () => new Map([["reviewer", parseAgentDef(DEF_MD, "reviewer")]]),
     managerFor: (cwd, onPill, _report, hooks) =>
@@ -6138,12 +6308,12 @@ function waitWiring(): {
         worktreeRoot: `${cwd}/.wt`,
         git: async () => {},
         launch: (record) => {
-          const wait = new Promise<{ ok: boolean; result?: string }>((resolve) => {
+          const wait = new Promise<{ ok: boolean; result?: string; tokens?: number }>((resolve) => {
             resolveWait = resolve;
           });
           const finished = hooks?.onFinish;
           if (finished !== undefined) {
-            void wait.then((outcome) => finished(record, outcome));
+            void wait.then((outcome) => queueMicrotask(() => finished(record, outcome)));
           }
           return { wait, cancel: () => {} };
         },
@@ -6585,6 +6755,18 @@ describe("subagents parent-note channel (op:send wire)", () => {
   });
 });
 
+describe("subagents parent-cancel channel", () => {
+  it("round-trips typed cancellation metadata and fails closed on other wire shapes", () => {
+    const metadata = parentCancelMetadata("cancel-1");
+    expect(metadata).toEqual({ type: PARENT_CANCEL, id: "cancel-1" });
+    expect(parseParentCancelMetadata(JSON.stringify(metadata))).toEqual(metadata);
+    expect(
+      parseParentCancelMetadata(JSON.stringify({ type: PARENT_NOTE, id: "n" })),
+    ).toBeUndefined();
+    expect(parseParentCancelMetadata("not json")).toBeUndefined();
+  });
+});
+
 describe("subagents question-channel drain (child-side pickup)", () => {
   it("consumes note-*.json oldest-first, drops garbage, and never touches ask replies", () => {
     const dir = mkdtempSync(join(tmpdir(), "sypi-chan-"));
@@ -6824,6 +7006,12 @@ describe("subagents completion push (model-visible settle notice)", () => {
       "agent-9 (coder) done — fixed it",
     );
     expect(settledNoticeText(record, { ok: false })).toBe("agent-9 (coder) failed");
+    expect(
+      settledNoticeText(
+        { ...record, status: "canceled" },
+        { ok: false, result: "stopped by the parent" },
+      ),
+    ).toBe("agent-9 (coder) canceled — stopped by the parent");
     const long = settledNoticeText(record, { ok: true, result: "x".repeat(400) });
     expect(long.length).toBeLessThan(200);
   });

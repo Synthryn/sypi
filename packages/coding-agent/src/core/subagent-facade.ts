@@ -69,7 +69,7 @@ export interface SubagentAgentDefDiagnostic {
   readonly reason: string;
 }
 
-export type SubagentStatus = "running" | "needs-approval" | "done" | "failed";
+export type SubagentStatus = "running" | "needs-approval" | "done" | "failed" | "canceled";
 
 /** Keep a settled agent visible long enough for its result to be noticed. */
 export const SUBAGENT_FINISHED_TTL_MS = 60_000;
