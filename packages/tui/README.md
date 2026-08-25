@@ -16,7 +16,15 @@ Minimal terminal UI framework with differential rendering and synchronized outpu
 ## Quick Start
 
 ```typescript
-import { TUI, Text, Editor, ProcessTerminal, matchesKey } from "@synthryn/sypi-tui";
+import { styleText } from "node:util";
+import {
+  TUI,
+  Text,
+  Editor,
+  ProcessTerminal,
+  matchesKey,
+  type EditorTheme,
+} from "@synthryn/sypi-tui";
 
 // Create terminal
 const terminal = new ProcessTerminal();
@@ -27,10 +35,18 @@ const tui = new TUI(terminal);
 // Add components
 tui.addChild(new Text("Welcome to my app!"));
 
-import { defaultEditorTheme as editorTheme } from './test/test-themes.ts';
+const editorTheme: EditorTheme = {
+  borderColor: (str) => styleText("blue", str),
+  selectList: {
+    selectedPrefix: (str) => styleText("green", `> ${str}`),
+    selectedText: (str) => styleText("bold", str),
+    description: (str) => styleText("gray", str),
+    scrollInfo: (str) => styleText("gray", str),
+    noMatch: (str) => styleText("red", str),
+  },
+};
 const editor = new Editor(tui, editorTheme);
 editor.onSubmit = (text) => {
-  console.log("Submitted:", text);
   tui.addChild(new Text(`You said: ${text}`));
 };
 tui.addChild(editor);
@@ -38,11 +54,32 @@ tui.addChild(editor);
 // Focus the editor so it receives keyboard input
 tui.setFocus(editor);
 
-// In raw mode Ctrl+C doesn't send SIGINT — intercept it here to allow exit
+function reportShutdownError(error: unknown): void {
+  const message = error instanceof Error ? error.message : "shutdown failed";
+  process.stderr.write(`tui: ${message}\n`);
+}
+
+let shuttingDown = false;
+async function shutdown(): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  try {
+    await terminal.drainInput();
+  } catch (error: unknown) {
+    reportShutdownError(error);
+  } finally {
+    try {
+      tui.stop();
+    } catch (error: unknown) {
+      reportShutdownError(error);
+    }
+  }
+}
+
+// Raw mode does not send SIGINT for Ctrl+C. Intercept it to allow exit.
 tui.addInputListener((data) => {
-  if (matchesKey(data, 'ctrl+c')) {
-    tui.stop();
-    process.exit(0);
+  if (matchesKey(data, "ctrl+c")) {
+    void shutdown();
   }
 });
 
@@ -65,7 +102,7 @@ tui.stop();
 tui.requestRender(); // Request a re-render
 
 // Global debug key handler (Shift+Ctrl+D)
-tui.onDebug = () => console.log("Debug triggered");
+tui.onDebug = () => tui.requestRender();
 ```
 
 ### Overlays
@@ -141,6 +178,7 @@ tui.hasOverlay();
 **Anchor values**: `'center'`, `'top-left'`, `'top-right'`, `'bottom-left'`, `'bottom-right'`, `'top-center'`, `'bottom-center'`, `'left-center'`, `'right-center'`
 
 **Resolution order**:
+
 1. `minWidth` is applied as a floor after width calculation
 2. For position: absolute `row`/`col` > percentage `row`/`col` > `anchor`
 3. `margin` clamps final position to stay within terminal bounds
@@ -158,11 +196,11 @@ interface Component {
 }
 ```
 
-| Method | Description |
-|--------|-------------|
-| `render(width)` | Returns an array of strings, one per line. Each line **must not exceed `width`** or the TUI will error. Use `truncateToWidth()` or manual wrapping to ensure this. |
-| `handleInput?(data)` | Called when the component has focus and receives keyboard input. The `data` string contains raw terminal input (may include ANSI escape sequences). |
-| `invalidate?()` | Called to clear any cached render state. Components should re-render from scratch on the next `render()` call. |
+| Method               | Description                                                                                                                                                        |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `render(width)`      | Returns an array of strings, one per line. Each line **must not exceed `width`** or the TUI will error. Use `truncateToWidth()` or manual wrapping to ensure this. |
+| `handleInput?(data)` | Called when the component has focus and receives keyboard input. The `data` string contains raw terminal input (may include ANSI escape sequences).                |
+| `invalidate?()`      | Called to clear any cached render state. Components should re-render from scratch on the next `render()` call.                                                     |
 
 The TUI appends a full SGR reset and OSC 8 reset at the end of each rendered line. Styles do not carry across lines. If you emit multi-line text with styling, reapply styles per line or use `wrapTextWithAnsi()` so styles are preserved for each wrapped line.
 
@@ -174,8 +212,8 @@ Components that display a text cursor and need IME (Input Method Editor) support
 import { CURSOR_MARKER, type Component, type Focusable } from "@synthryn/sypi-tui";
 
 class MyInput implements Component, Focusable {
-  focused: boolean = false;  // Set by TUI when focus changes
-  
+  focused: boolean = false; // Set by TUI when focus changes
+
   render(width: number): string[] {
     const marker = this.focused ? CURSOR_MARKER : "";
     // Emit marker right before the fake cursor
@@ -185,12 +223,18 @@ class MyInput implements Component, Focusable {
 ```
 
 When a `Focusable` component has focus, TUI:
+
 1. Sets `focused = true` on the component
 2. Scans rendered output for `CURSOR_MARKER` (a zero-width APC escape sequence)
 3. Positions the hardware terminal cursor at that location
 4. Shows the hardware cursor only when `showHardwareCursor` is enabled
 
-The cursor remains hidden by default. This keeps the fake cursor rendering, while still positioning the hardware cursor for terminals that track IME candidate windows with hidden cursors. Some terminals require a visible hardware cursor for IME positioning; enable it with the `TUI` constructor option, `setShowHardwareCursor(true)`, or `SYPI_HARDWARE_CURSOR=1`. The `Editor` and `Input` built-in components already implement this interface.
+The cursor remains hidden by default. The fake cursor remains visible while the
+hardware cursor is positioned for terminals that track IME candidate windows.
+Some terminals require a visible hardware cursor for IME positioning. Enable it
+with the `TUI` constructor option, `setShowHardwareCursor(true)`, or
+`SYPI_HARDWARE_CURSOR=1`. The built-in `Editor` and `Input` components already
+implement this interface.
 
 **Container components with embedded inputs:** When a container component (dialog, selector, etc.) contains an `Input` or `Editor` child, the container must implement `Focusable` and propagate the focus state to the child:
 
@@ -202,7 +246,9 @@ class SearchDialog extends Container implements Focusable {
 
   // Propagate focus to child input for IME cursor positioning
   private _focused = false;
-  get focused(): boolean { return this._focused; }
+  get focused(): boolean {
+    return this._focused;
+  }
   set focused(value: boolean) {
     this._focused = value;
     this.searchInput.focused = value;
@@ -235,13 +281,15 @@ container.removeChild(component);
 Container that applies padding and background color to all children.
 
 ```typescript
+import { styleText } from "node:util";
+
 const box = new Box(
-  1,                              // paddingX (default: 1)
-  1,                              // paddingY (default: 1)
-  (text) => chalk.bgGray(text)   // optional background function
+  1, // paddingX (default: 1)
+  1, // paddingY (default: 1)
+  (text) => styleText("bgGray", text), // optional background function
 );
 box.addChild(new Text("Content"));
-box.setBgFn((text) => chalk.bgBlue(text));  // Change background dynamically
+box.setBgFn((text) => styleText("bgBlue", text)); // Change background dynamically
 ```
 
 ### Text
@@ -249,14 +297,16 @@ box.setBgFn((text) => chalk.bgBlue(text));  // Change background dynamically
 Displays multi-line text with word wrapping and padding.
 
 ```typescript
+import { styleText } from "node:util";
+
 const text = new Text(
-  "Hello World",                  // text content
-  1,                              // paddingX (default: 1)
-  1,                              // paddingY (default: 1)
-  (text) => chalk.bgGray(text)   // optional background function
+  "Hello World", // text content
+  1, // paddingX (default: 1)
+  1, // paddingY (default: 1)
+  (text) => styleText("bgGray", text), // optional background function
 );
 text.setText("Updated text");
-text.setCustomBgFn((text) => chalk.bgBlue(text));
+text.setCustomBgFn((text) => styleText("bgBlue", text));
 ```
 
 ### TruncatedText
@@ -266,8 +316,8 @@ Single-line text that truncates to fit viewport width. Useful for status lines a
 ```typescript
 const truncated = new TruncatedText(
   "This is a very long line that will be truncated...",
-  0,  // paddingX (default: 0)
-  0   // paddingY (default: 0)
+  0, // paddingX (default: 0)
+  0, // paddingY (default: 0)
 );
 ```
 
@@ -277,12 +327,13 @@ Single-line text input with horizontal scrolling.
 
 ```typescript
 const input = new Input();
-input.onSubmit = (value) => console.log(value);
+input.onSubmit = (value) => saveValue(value);
 input.setValue("initial");
 input.getValue();
 ```
 
 **Key Bindings:**
+
 - `Enter` - Submit
 - `Ctrl+A` / `Ctrl+E` - Line start/end
 - `Ctrl+W` or `Alt+Backspace` - Delete word backwards
@@ -297,6 +348,8 @@ input.getValue();
 Multi-line text editor with autocomplete, file completion, paste handling, and vertical scrolling when content exceeds terminal height.
 
 ```typescript
+import { styleText } from "node:util";
+
 interface EditorTheme {
   borderColor: (str: string) => string;
   selectList: SelectListTheme;
@@ -307,16 +360,17 @@ interface EditorOptions {
 }
 
 const editor = new Editor(tui, theme, options?);  // tui is required for height-aware scrolling
-editor.onSubmit = (text) => console.log(text);
-editor.onChange = (text) => console.log("Changed:", text);
+editor.onSubmit = (text) => submitText(text);
+editor.onChange = (text) => previewText(text);
 editor.disableSubmit = true; // Disable submit temporarily
 editor.setAutocompleteProvider(provider);
-editor.borderColor = (s) => chalk.blue(s); // Change border dynamically
+editor.borderColor = (s) => styleText("blue", s); // Change border dynamically
 editor.setPaddingX(1); // Update horizontal padding dynamically
 editor.getPaddingX();  // Get current padding
 ```
 
 **Features:**
+
 - Multi-line editing with word wrap
 - Slash command autocomplete (type `/`)
 - File path autocomplete (press `Tab`)
@@ -325,6 +379,7 @@ editor.getPaddingX();  // Get current padding
 - Fake cursor rendering (hidden real cursor)
 
 **Key Bindings:**
+
 - `Enter` - Submit
 - `Shift+Enter`, `Ctrl+Enter`, or `Alt+Enter` - New line (terminal-dependent, Alt+Enter most reliable)
 - `Tab` - Autocomplete
@@ -371,15 +426,16 @@ interface DefaultTextStyle {
 
 const md = new Markdown(
   "# Hello\n\nSome **bold** text",
-  1,              // paddingX
-  1,              // paddingY
-  theme,          // MarkdownTheme
-  defaultStyle    // optional DefaultTextStyle
+  1, // paddingX
+  1, // paddingY
+  theme, // MarkdownTheme
+  defaultStyle, // optional DefaultTextStyle
 );
 md.setText("Updated markdown");
 ```
 
 **Features:**
+
 - Headings, bold, italic, code blocks, lists, links, blockquotes
 - HTML tags rendered as plain text
 - Optional syntax highlighting via `highlightCode`
@@ -391,15 +447,17 @@ md.setText("Updated markdown");
 Animated loading spinner.
 
 ```typescript
+import { styleText } from "node:util";
+
 const loader = new Loader(
-  tui,                              // TUI instance for render updates
-  (s) => chalk.cyan(s),            // spinner color function
-  (s) => chalk.gray(s),            // message color function
-  "Loading..."                      // message (default: "Loading...")
+  tui, // TUI instance for render updates
+  (s) => styleText("cyan", s), // spinner color function
+  (s) => styleText("gray", s), // message color function
+  "loading...", // message (default: "loading...")
 );
 loader.start();
-loader.setMessage("Still loading...");
-loader.stop();
+loader.setMessage("still loading...");
+loader.dispose();
 ```
 
 ### CancellableLoader
@@ -407,17 +465,20 @@ loader.stop();
 Extends Loader with Escape key handling and an AbortSignal for cancelling async operations.
 
 ```typescript
+import { styleText } from "node:util";
+
 const loader = new CancellableLoader(
-  tui,                              // TUI instance for render updates
-  (s) => chalk.cyan(s),            // spinner color function
-  (s) => chalk.gray(s),            // message color function
-  "Working..."                      // message
+  tui, // TUI instance for render updates
+  (s) => styleText("cyan", s), // spinner color function
+  (s) => styleText("gray", s), // message color function
+  "Working...", // message
 );
 loader.onAbort = () => done(null); // Called when user presses Escape
 doAsyncWork(loader.signal).then(done);
 ```
 
 **Properties:**
+
 - `signal: AbortSignal` - Aborted when user presses Escape
 - `aborted: boolean` - Whether the loader was aborted
 - `onAbort?: () => void` - Callback when user presses Escape
@@ -446,17 +507,18 @@ const list = new SelectList(
     { value: "opt1", label: "Option 1", description: "First option" },
     { value: "opt2", label: "Option 2", description: "Second option" },
   ],
-  5,      // maxVisible
-  theme   // SelectListTheme
+  5, // maxVisible
+  theme, // SelectListTheme
 );
 
-list.onSelect = (item) => console.log("Selected:", item);
-list.onCancel = () => console.log("Cancelled");
-list.onSelectionChange = (item) => console.log("Highlighted:", item);
+list.onSelect = (item) => selectItem(item);
+list.onCancel = () => closeList();
+list.onSelectionChange = (item) => previewItem(item);
 list.setFilter("opt"); // Filter items
 ```
 
 **Controls:**
+
 - Arrow keys: Navigate
 - Enter: Select
 - Escape: Cancel
@@ -471,7 +533,7 @@ interface SettingItem {
   label: string;
   description?: string;
   currentValue: string;
-  values?: string[];  // If provided, Enter/Space cycles through these
+  values?: string[]; // If provided, Enter/Space cycles through these
   submenu?: (currentValue: string, done: (selectedValue?: string) => void) => Component;
 }
 
@@ -488,15 +550,16 @@ const settings = new SettingsList(
     { id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] },
     { id: "model", label: "Model", currentValue: "gpt-4", submenu: (val, done) => modelSelector },
   ],
-  10,      // maxVisible
-  theme,   // SettingsListTheme
-  (id, newValue) => console.log(`${id} changed to ${newValue}`),
-  () => console.log("Cancelled")
+  10, // maxVisible
+  theme, // SettingsListTheme
+  (id, newValue) => saveSetting(id, newValue),
+  () => closeSettings(),
 );
 settings.updateValue("theme", "light");
 ```
 
 **Controls:**
+
 - Arrow keys: Navigate
 - Enter/Space: Activate (cycle value or open submenu)
 - Escape: Cancel
@@ -525,10 +588,10 @@ interface ImageOptions {
 }
 
 const image = new Image(
-  base64Data,       // base64-encoded image data
-  "image/png",      // MIME type
-  theme,            // ImageTheme
-  options           // optional ImageOptions
+  base64Data, // base64-encoded image data
+  "image/png", // MIME type
+  theme, // ImageTheme
+  options, // optional ImageOptions
 );
 tui.addChild(image);
 ```
@@ -550,13 +613,14 @@ const provider = new CombinedAutocompleteProvider(
     { name: "clear", description: "Clear screen" },
     { name: "delete", description: "Delete last message" },
   ],
-  process.cwd() // base path for file completion
+  process.cwd(), // base path for file completion
 );
 
 editor.setAutocompleteProvider(provider);
 ```
 
 **Features:**
+
 - Type `/` to see slash commands
 - Press `Tab` for file path completion
 - Works with `~/`, `./`, `../`, and `@` prefix
@@ -564,13 +628,13 @@ editor.setAutocompleteProvider(provider);
 
 ## Key Detection
 
-Use `matchesKey()` with the `Key` helper for detecting keyboard input (supports Kitty keyboard protocol):
+Use `matchesKey()` with the `Key` helper for detecting keyboard input (supports Kitty keyboard protocol). The `shutdown()` call below refers to the guarded, input-draining helper from the Quick Start:
 
 ```typescript
 import { matchesKey, Key } from "@synthryn/sypi-tui";
 
 if (matchesKey(data, Key.ctrl("c"))) {
-  process.exit(0);
+  void shutdown();
 }
 
 if (matchesKey(data, Key.enter)) {
@@ -583,6 +647,7 @@ if (matchesKey(data, Key.enter)) {
 ```
 
 **Key identifiers** (use `Key.*` for autocomplete, or string literals):
+
 - Basic keys: `Key.enter`, `Key.escape`, `Key.tab`, `Key.space`, `Key.backspace`, `Key.delete`, `Key.home`, `Key.end`
 - Arrow keys: `Key.up`, `Key.down`, `Key.left`, `Key.right`
 - With modifiers: `Key.ctrl("c")`, `Key.shift("tab")`, `Key.alt("left")`, `Key.ctrlShift("p")`
@@ -619,6 +684,7 @@ interface Terminal {
 ```
 
 **Built-in implementations:**
+
 - `ProcessTerminal` - Uses `process.stdin/stdout`
 - `VirtualTerminal` - For testing (uses `@xterm/headless`)
 
@@ -656,7 +722,7 @@ import type { Component } from "@synthryn/sypi-tui";
 class MyInteractiveComponent implements Component {
   private selectedIndex = 0;
   private items = ["Option 1", "Option 2", "Option 3"];
-  
+
   public onSelect?: (index: number) => void;
   public onCancel?: () => void;
 
@@ -720,9 +786,9 @@ Both `visibleWidth()` and `truncateToWidth()` correctly handle ANSI escape codes
 - `truncateToWidth()` preserves ANSI codes and properly closes them when truncating
 
 ```typescript
-import chalk from "chalk";
+import { styleText } from "node:util";
 
-const styled = chalk.red("Hello") + " " + chalk.blue("World");
+const styled = styleText("red", "Hello") + " " + styleText("blue", "World");
 const width = visibleWidth(styled); // 11 (not counting ANSI codes)
 const truncated = truncateToWidth(styled, 8); // Red "Hello" + " W..." with proper reset
 ```
@@ -758,16 +824,78 @@ class CachedComponent implements Component {
 
 ## Example
 
-See `test/chat-simple.ts` for a complete chat interface example with:
-- Markdown messages with custom background colors
-- Loading spinner during responses
-- Editor with autocomplete and slash commands
-- Spacers between messages
+A minimal runnable chat interface from the public API uses the same parts as the
+Quick Start: an editor, a response line, and a Ctrl+C exit.
 
-Run it:
-```bash
-npx tsx test/chat-simple.ts
+```typescript
+import { styleText } from "node:util";
+import {
+  TUI,
+  Text,
+  Editor,
+  ProcessTerminal,
+  matchesKey,
+  type EditorTheme,
+} from "@synthryn/sypi-tui";
+
+const terminal = new ProcessTerminal();
+const tui = new TUI(terminal);
+const theme: EditorTheme = {
+  borderColor: (str) => styleText("blue", str),
+  selectList: {
+    selectedPrefix: (str) => styleText("green", `> ${str}`),
+    selectedText: (str) => styleText("bold", str),
+    description: (str) => styleText("gray", str),
+    scrollInfo: (str) => styleText("gray", str),
+    noMatch: (str) => styleText("red", str),
+  },
+};
+const editor = new Editor(tui, theme);
+editor.onSubmit = (text) => {
+  tui.addChild(new Text(`You said: ${text}`));
+  tui.requestRender();
+};
+tui.addChild(editor);
+tui.setFocus(editor);
+
+function reportShutdownError(error: unknown): void {
+  const message = error instanceof Error ? error.message : "shutdown failed";
+  process.stderr.write(`tui: ${message}\n`);
+}
+
+let shuttingDown = false;
+async function shutdown(): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  try {
+    await terminal.drainInput();
+  } catch (error: unknown) {
+    reportShutdownError(error);
+  } finally {
+    try {
+      tui.stop();
+    } catch (error: unknown) {
+      reportShutdownError(error);
+    }
+  }
+}
+
+tui.addInputListener((data) => {
+  if (matchesKey(data, "ctrl+c")) {
+    void shutdown();
+  }
+});
+tui.start();
 ```
+
+Save it as `chat.ts` and run it from this package:
+
+```bash
+npx tsx chat.ts
+```
+
+The Markdown, Loader, and Spacer components use the same rendering path. Add
+any component with `addChild` and the TUI draws it.
 
 ## Development
 
@@ -779,7 +907,7 @@ npm install
 npm run check
 
 # Run the demo
-npx tsx test/chat-simple.ts
+npx tsx chat.ts
 ```
 
 ### Debug logging
@@ -787,5 +915,5 @@ npx tsx test/chat-simple.ts
 Set `SYPI_TUI_WRITE_LOG` to capture the raw ANSI stream written to stdout.
 
 ```bash
-SYPI_TUI_WRITE_LOG=/tmp/tui-ansi.log npx tsx test/chat-simple.ts
+SYPI_TUI_WRITE_LOG=/tmp/tui-ansi.log npx tsx chat.ts
 ```

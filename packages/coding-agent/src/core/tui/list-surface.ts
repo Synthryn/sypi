@@ -14,7 +14,7 @@
  */
 import { type Density, densityMetrics, effectiveDensity } from "./density.ts";
 import type { ThemeColor } from "../../modes/interactive/theme/theme.ts";
-import { truncateToWidth, visibleWidth } from "./width.ts";
+import { fitLine } from "./layout.ts";
 import { card } from "./card.ts";
 import {
   type Binding,
@@ -27,7 +27,14 @@ import {
 import { FocusCursor, type FocusLayer, type PointerPolicy } from "./list-surface-focus.ts";
 import type { LineBuilder } from "./component.ts";
 import { legendText } from "./list-surface-legend.ts";
-import { adaptLegacyStyledText, renderStyledText, span, type Foreground, type LegacyStyledText, type StyledText } from "./span.ts";
+import {
+  adaptLegacyStyledText,
+  renderStyledText,
+  span,
+  type Foreground,
+  type LegacyStyledText,
+  type StyledText,
+} from "./span.ts";
 
 // Nerd Font caret glyphs (FontAwesome private use) — geometric triangles are
 // banned by the glyph gate, so the expansion mark is a caret.
@@ -80,7 +87,10 @@ export function adaptLegacySurfaceItem(item: LegacySurfaceItem): SurfaceItem {
     ...(item.summary === undefined ? {} : { summary: item.summary.map(adaptLegacyStyledText) }),
     ...(item.detail === undefined
       ? {}
-      : { detail: (width: number): readonly StyledText[] => item.detail?.(width).map(adaptLegacyStyledText) ?? [] }),
+      : {
+          detail: (width: number): readonly StyledText[] =>
+            item.detail?.(width).map(adaptLegacyStyledText) ?? [],
+        }),
     ...(item.hint === undefined ? {} : { hint: item.hint }),
   };
 }
@@ -102,12 +112,6 @@ export interface ListSurfaceOptions {
   readonly showLegend?: boolean;
   readonly onActivate?: (index: number) => void;
   readonly onCancel?: () => void;
-}
-
-/** Fit one painted line to at most `width` columns (ANSI and wide-glyph aware). */
-function fit(line: string, width: number): string {
-  if (width <= 0) return "";
-  return visibleWidth(line) <= width ? line : truncateToWidth(line, width, "…");
 }
 
 /** Clamp a scroll offset so a stored one survives the list shrinking. */
@@ -138,7 +142,14 @@ export class ListSurface {
   private items: readonly SurfaceItem[] = [];
   private readonly options: ListSurfaceOptions;
   private readonly bindings: readonly Binding[];
+  private readonly advertisedBindings: readonly Binding[];
+  private legendCache: { readonly width: number; readonly text: string } | undefined;
   private offset = 0;
+  /** Bumped on every {@link setItems}. The render memo keys on
+   *  {@link stateHash}, and swapping the entries for a different list of the
+   *  same length changes nothing else in that key — the memo would then serve
+   *  the previous list's painted rows. */
+  private generation = 0;
   /** Row map of the last render, windowed exactly as the caller saw it. */
   private rows: readonly RowOwner[] = [];
 
@@ -148,15 +159,27 @@ export class ListSurface {
     this.table = new BindingTable(this.bindings);
     this.layer = { id: options.id, pointer: options.pointer };
     this.cursor = options.cursor ?? new FocusCursor(0);
+    this.advertisedBindings = this.advertised();
   }
 
   get count(): number {
     return this.items.length;
   }
 
+  get canCancel(): boolean {
+    return this.options.onCancel !== undefined;
+  }
+
+  cancel(): boolean {
+    if (this.options.onCancel === undefined) return false;
+    this.options.onCancel();
+    return true;
+  }
+
   /** Replace the entries, keeping the cursor inside the new list. */
   setItems(items: readonly SurfaceItem[]): void {
     this.items = items;
+    this.generation += 1;
     this.cursor.setCount(items.length);
   }
 
@@ -200,7 +223,10 @@ export class ListSurface {
    * policy drops pointer input must not advertise a wheel it will ignore.
    */
   legend(width: number): string {
-    return legendText(this.advertised(), width);
+    if (this.legendCache?.width === width) return this.legendCache.text;
+    const text = legendText(this.advertisedBindings, width);
+    this.legendCache = { width, text };
+    return text;
   }
 
   /**
@@ -217,9 +243,9 @@ export class ListSurface {
     return (width) => this.render(width);
   }
 
-  /** Cheap fingerprint for a render memo: cursor, pins, offset, entry count. */
+  /** Cheap fingerprint for a render memo: cursor, pins, offset, entry generation. */
   stateHash(): string {
-    return `${this.cursor.index}:${this.cursor.pins().join(",")}:${this.offset}:${this.items.length}`;
+    return `${this.cursor.index}:${this.cursor.pins().join(",")}:${this.offset}:${this.generation}`;
   }
 
   render(width: number): string[] {
@@ -261,7 +287,13 @@ export class ListSurface {
 
   /** The empty state, or no row at all when a caller deliberately supplied none. */
   private emptyRows(width: number): string[] {
-    const text = fit(renderStyledText(this.options.emptyState, { fg: this.options.fg, bg: (_role, value) => value }), width);
+    const text = fitLine(
+      renderStyledText(this.options.emptyState, {
+        fg: this.options.fg,
+        bg: (_role, value) => value,
+      }),
+      width,
+    );
     return text === "" ? [] : [text];
   }
 
@@ -315,10 +347,15 @@ export class ListSurface {
     const { fg } = this.options;
     const inner = Math.max(1, width - inset);
     const lead = " ".repeat(inset);
-    const head = fit(renderStyledText([this.caret(index), item.header], { fg, bg: (_role, value) => value }), width);
+    const head = fitLine(
+      renderStyledText([this.caret(index), item.header], { fg, bg: (_role, value) => value }),
+      width,
+    );
     return [
       head,
-      ...this.body(item, index, inner).map((row) => fit(lead + renderStyledText(row, { fg, bg: (_role, value) => value }), width)),
+      ...this.body(item, index, inner).map((row) =>
+        fitLine(lead + renderStyledText(row, { fg, bg: (_role, value) => value }), width),
+      ),
     ];
   }
 }

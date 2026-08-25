@@ -1,4 +1,4 @@
-> SyPi can create themes. Ask it to build one for your setup.
+> SyPi can create themes for a specific setup.
 
 # Themes
 
@@ -7,6 +7,7 @@ Themes are JSON files that define colors for the TUI.
 ## Table of Contents
 
 - [Locations](#locations)
+- [Installing External Theme Packages](#installing-external-theme-packages)
 - [Selecting a Theme](#selecting-a-theme)
 - [Creating a Custom Theme](#creating-a-custom-theme)
 - [Theme Format](#theme-format)
@@ -18,7 +19,7 @@ Themes are JSON files that define colors for the TUI.
 
 SyPi loads themes from:
 
-- Built-in: SyPi palette identities, with `synthryn` as default
+- Built-in: a dark catalog, with `synthryn` as default
 - Global: `~/.sypi/themes/*.json`
 - Project: `.sypi/themes/*.json` (only after the project is trusted)
 - Packages: declared `themes` entries or extension theme paths
@@ -26,6 +27,34 @@ SyPi loads themes from:
 - CLI: `--theme <path>` (repeatable)
 
 Disable discovery with `--no-themes`.
+
+## Installing External Theme Packages
+
+Install a package from the settings board so the package is persisted and its
+themes are available immediately:
+
+1. Open `/settings`.
+2. Choose `appearance` and then `theme packages`.
+3. Choose `install package`.
+4. Enter an `npm:`, `git:`, HTTPS/SSH URL, or local package source.
+5. Review the third-party code warning and confirm the install.
+
+Settings installs are user-scoped and reload the resource registry after a
+successful install. Remote npm and Git packages may run package installation
+scripts and dependencies, even when the theme files themselves are JSON.
+
+Theme packages should declare their theme files in `package.json`:
+
+```json
+{
+  "name": "@example/sypi-themes",
+  "sypi": {
+    "themes": ["themes/*.json"]
+  }
+}
+```
+
+The installed themes then appear in the regular theme gallery.
 
 ## Selecting a Theme
 
@@ -37,10 +66,14 @@ Select a theme via `/settings` or in `settings.json`:
 }
 ```
 
-On first run, SyPi detects terminal background and selects the matching Synthryn
-appearance. Settings separates a theme identity from light, dark, or system
-appearance; color-depth variants are selected automatically and are not picker
-choices.
+On first run, SyPi always selects a dark Synthryn palette. Color-depth variants are
+selected automatically and are not picker choices.
+
+The dark catalog keeps these identities stable:
+
+`synthryn`, `maple`, `slate`, `dracula`, `one-dark`,
+`gruvbox-dark`, `nord`, `tokyo-night`, `catppuccin-mocha`, `rose-pine`,
+`solarized-dark`, `monokai`, `github-dark`, and `ayu-mirage`.
 
 ## Creating a Custom Theme
 
@@ -55,8 +88,9 @@ vim ~/.sypi/themes/my-theme.json
 
 ```json
 {
-	"$schema": "./theme-schema.json",
+  "$schema": "./theme-schema.json",
   "name": "my-theme",
+  "canvas": "dark",
   "vars": {
     "primary": "#00aaff",
     "secondary": 242
@@ -120,7 +154,7 @@ vim ~/.sypi/themes/my-theme.json
 
 3. Select the theme via `/settings`.
 
-**Hot reload:** When you edit the currently active custom theme file, SyPi reloads it automatically for immediate visual feedback.
+**Hot reload:** SyPi reloads the active custom theme file after an edit.
 
 ## Theme Format
 
@@ -155,96 +189,96 @@ Every theme must define all 51 required color tokens. `thinkingMax` is optional 
 
 ### Core UI (11 colors)
 
-| Token | Purpose |
-|-------|---------|
-| `accent` | Primary accent (logo, selected items, cursor) |
-| `border` | Normal borders |
-| `borderAccent` | Highlighted borders |
-| `borderMuted` | Subtle borders (editor) |
-| `success` | Success states |
-| `error` | Error states |
-| `warning` | Warning states |
-| `muted` | Secondary text |
-| `dim` | Tertiary text |
-| `text` | Default text (usually `""`) |
-| `thinkingText` | Thinking block text |
+| Token          | Purpose                                       |
+| -------------- | --------------------------------------------- |
+| `accent`       | Primary accent (logo, selected items, cursor) |
+| `border`       | Normal borders                                |
+| `borderAccent` | Highlighted borders                           |
+| `borderMuted`  | Subtle borders (editor)                       |
+| `success`      | Success states                                |
+| `error`        | Error states                                  |
+| `warning`      | Warning states                                |
+| `muted`        | Secondary text                                |
+| `dim`          | Tertiary text                                 |
+| `text`         | Default text (usually `""`)                   |
+| `thinkingText` | Thinking block text                           |
 
 ### Backgrounds & Content (11 colors)
 
-| Token | Purpose |
-|-------|---------|
-| `selectedBg` | Selected line background |
-| `userMessageBg` | User message background |
-| `userMessageText` | User message text |
-| `customMessageBg` | Extension message background |
-| `customMessageText` | Extension message text |
-| `customMessageLabel` | Extension message label |
-| `toolPendingBg` | Tool box (pending) |
-| `toolSuccessBg` | Tool box (success) |
-| `toolErrorBg` | Tool box (error) |
-| `toolTitle` | Tool title |
-| `toolOutput` | Tool output text |
+| Token                | Purpose                      |
+| -------------------- | ---------------------------- |
+| `selectedBg`         | Selected line background     |
+| `userMessageBg`      | User message background      |
+| `userMessageText`    | User message text            |
+| `customMessageBg`    | Extension message background |
+| `customMessageText`  | Extension message text       |
+| `customMessageLabel` | Extension message label      |
+| `toolPendingBg`      | Tool box (pending)           |
+| `toolSuccessBg`      | Tool box (success)           |
+| `toolErrorBg`        | Tool box (error)             |
+| `toolTitle`          | Tool title                   |
+| `toolOutput`         | Tool output text             |
 
 ### Markdown (10 colors)
 
-| Token | Purpose |
-|-------|---------|
-| `mdHeading` | Headings |
-| `mdLink` | Link text |
-| `mdLinkUrl` | Link URL |
-| `mdCode` | Inline code |
-| `mdCodeBlock` | Code block content |
-| `mdCodeBlockBorder` | Code block fences |
-| `mdQuote` | Blockquote text |
-| `mdQuoteBorder` | Blockquote border |
-| `mdHr` | Horizontal rule |
-| `mdListBullet` | List bullets |
+| Token               | Purpose            |
+| ------------------- | ------------------ |
+| `mdHeading`         | Headings           |
+| `mdLink`            | Link text          |
+| `mdLinkUrl`         | Link URL           |
+| `mdCode`            | Inline code        |
+| `mdCodeBlock`       | Code block content |
+| `mdCodeBlockBorder` | Code block fences  |
+| `mdQuote`           | Blockquote text    |
+| `mdQuoteBorder`     | Blockquote border  |
+| `mdHr`              | Horizontal rule    |
+| `mdListBullet`      | List bullets       |
 
 ### Tool Diffs (3 colors)
 
-| Token | Purpose |
-|-------|---------|
-| `toolDiffAdded` | Added lines |
+| Token             | Purpose       |
+| ----------------- | ------------- |
+| `toolDiffAdded`   | Added lines   |
 | `toolDiffRemoved` | Removed lines |
 | `toolDiffContext` | Context lines |
 
 ### Syntax Highlighting (9 colors)
 
-| Token | Purpose |
-|-------|---------|
-| `syntaxComment` | Comments |
-| `syntaxKeyword` | Keywords |
-| `syntaxFunction` | Function names |
-| `syntaxVariable` | Variables |
-| `syntaxString` | Strings |
-| `syntaxNumber` | Numbers |
-| `syntaxType` | Types |
-| `syntaxOperator` | Operators |
-| `syntaxPunctuation` | Punctuation |
+| Token               | Purpose        |
+| ------------------- | -------------- |
+| `syntaxComment`     | Comments       |
+| `syntaxKeyword`     | Keywords       |
+| `syntaxFunction`    | Function names |
+| `syntaxVariable`    | Variables      |
+| `syntaxString`      | Strings        |
+| `syntaxNumber`      | Numbers        |
+| `syntaxType`        | Types          |
+| `syntaxOperator`    | Operators      |
+| `syntaxPunctuation` | Punctuation    |
 
 ### Thinking Level Borders (6 required, 1 optional)
 
 Editor border colors indicating thinking level (visual hierarchy from subtle to prominent):
 
-| Token | Purpose |
-|-------|---------|
-| `thinkingOff` | Thinking off |
-| `thinkingMinimal` | Minimal thinking |
-| `thinkingLow` | Low thinking |
-| `thinkingMedium` | Medium thinking |
-| `thinkingHigh` | High thinking |
-| `thinkingXhigh` | Extra high thinking |
-| `thinkingMax` | Maximum thinking; optional, falls back to `thinkingXhigh` |
+| Token             | Purpose                                                   |
+| ----------------- | --------------------------------------------------------- |
+| `thinkingOff`     | Thinking off                                              |
+| `thinkingMinimal` | Minimal thinking                                          |
+| `thinkingLow`     | Low thinking                                              |
+| `thinkingMedium`  | Medium thinking                                           |
+| `thinkingHigh`    | High thinking                                             |
+| `thinkingXhigh`   | Extra high thinking                                       |
+| `thinkingMax`     | Maximum thinking; optional, falls back to `thinkingXhigh` |
 
 ### Bash Mode (1 color)
 
-| Token | Purpose |
-|-------|---------|
+| Token      | Purpose                                 |
+| ---------- | --------------------------------------- |
 | `bashMode` | Editor border in bash mode (`!` prefix) |
 
 ### HTML Export (optional)
 
-The `export` section controls colors for `/export` HTML output. If omitted, colors are derived from `userMessageBg`.
+The `export` section controls colors for the `/session` board's HTML export. If omitted, colors are derived from `userMessageBg`.
 
 ```json
 {
@@ -260,12 +294,12 @@ The `export` section controls colors for `/export` HTML output. If omitted, colo
 
 Four formats are supported:
 
-| Format | Example | Description |
-|--------|---------|-------------|
-| Hex | `"#ff0000"` | 6-digit hex RGB |
-| 256-color | `39` | xterm 256-color palette index (0-255) |
-| Variable | `"primary"` | Reference to a `vars` entry |
-| Default | `""` | Terminal's default color |
+| Format    | Example     | Description                           |
+| --------- | ----------- | ------------------------------------- |
+| Hex       | `"#ff0000"` | 6-digit hex RGB                       |
+| 256-color | `39`        | xterm 256-color palette index (0-255) |
+| Variable  | `"primary"` | Reference to a `vars` entry           |
+| Default   | `""`        | Terminal's default color              |
 
 ### 256-Color Palette
 
@@ -293,9 +327,8 @@ echo $COLORTERM  # Should output "truecolor" or "24bit"
 
 ## Tips
 
-**Dark terminals:** Use bright, saturated colors with higher contrast.
-
-**Light terminals:** Use darker, muted colors with lower contrast.
+**Dark canvas:** Use bright, saturated colors with higher contrast. The canvas is
+owned by SyPi, so terminal background hints never switch the interface to white.
 
 **Color harmony:** Start with an original palette, define it in `vars`, and reference consistently.
 
@@ -306,5 +339,5 @@ echo $COLORTERM  # Should output "truecolor" or "24bit"
 ## Examples
 
 See the built-in themes:
+
 - [synthryn.json](../src/modes/interactive/theme/synthryn.json)
-- [synthryn-light.json](../src/modes/interactive/theme/synthryn-light.json)

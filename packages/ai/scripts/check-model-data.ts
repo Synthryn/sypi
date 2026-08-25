@@ -7,10 +7,12 @@ import { validateGeneratedModelData } from "./model-data.ts";
 const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 try {
-	validateGeneratedModelData(packageRoot);
-	console.log("Generated model data is valid.");
+  validateGeneratedModelData(packageRoot);
+  process.stdout.write("Generated model data is valid.\n");
 } catch (error) {
-	console.error(error instanceof Error ? error.message : String(error));
-	console.error("\nModel data is missing or stale. Run `npm run model-data -- --refresh` from the repository root.");
-	process.exitCode = 1;
+  process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+  process.stderr.write(
+    "\nModel data is missing or stale. Run `npm run model-data -- --refresh` from the repository root.\n",
+  );
+  process.exitCode = 1;
 }

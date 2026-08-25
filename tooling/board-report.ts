@@ -6,8 +6,10 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { parseYamlBlock, type YamlValue } from "../packages/extensions/sypi-tasks/yaml.ts";
+import {
+  parseYamlBlock,
+  type YamlValue,
+} from "../packages/extensions/core/sypi-plan/tasks/yaml.ts";
 
 const TASK_FILE = /^T-\d+\.md$/;
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/;
@@ -142,7 +144,7 @@ export function buildBoardStatusReport(tasksDir: string): BoardStatusReport {
 }
 
 function usage(): string {
-  return "usage: tsx tooling/tasks/board-report.ts --tasks-dir <dir> [--output <report.json>]";
+  return "usage: tsx tooling/board-report.ts [--tasks-dir <dir>] [--output <report.json>] (default tasks dir: .ordna/tasks)";
 }
 
 function argument(argv: readonly string[], name: string): string | undefined {
@@ -151,9 +153,9 @@ function argument(argv: readonly string[], name: string): string | undefined {
 }
 
 export function run(argv: readonly string[]): void {
-  const tasksDir = argument(argv, "--tasks-dir");
+  const tasksDir = argument(argv, "--tasks-dir") ?? ".ordna/tasks";
   const output = argument(argv, "--output");
-  if (tasksDir === undefined || tasksDir === "" || (output !== undefined && output === "")) {
+  if (output !== undefined && output === "") {
     throw new Error(usage());
   }
   const report = buildBoardStatusReport(tasksDir);
@@ -162,10 +164,7 @@ export function run(argv: readonly string[]): void {
   else writeFileSync(resolve(output), rendered);
 }
 
-const isEntrypoint =
-  process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-
-if (isEntrypoint) {
+if (import.meta.main) {
   try {
     run(process.argv.slice(2));
   } catch (error: unknown) {

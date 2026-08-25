@@ -4,7 +4,6 @@ import type { SqliteDatabase } from "./types.ts";
 
 export interface SqliteMigration {
   id: string;
-  order: number;
   sql: string;
 }
 
@@ -37,11 +36,11 @@ async function loadMigrationSql(relativePath: string): Promise<string> {
   }
 }
 
+/** Applied in the order returned; nothing else orders them. */
 export async function loadMigrations(): Promise<SqliteMigration[]> {
   return [
     {
       id: "001_initial.sql",
-      order: 1,
       sql: await loadMigrationSql("./migrations/001_initial.sql"),
     },
   ];
@@ -68,8 +67,11 @@ export async function applyMigrations(db: SqliteDatabase): Promise<void> {
     if (applied.has(migration.id)) continue;
     await db.transaction(async () => {
       await db.exec(migration.sql);
+      // OR IGNORE: two cold starts can both find this migration unapplied and race to
+      // record it. The migration body above is itself idempotent (CREATE TABLE/INDEX IF
+      // NOT EXISTS), so the loser recording a no-op here is correct, not a lost write.
       await db
-        .prepare("INSERT INTO migrations (id, applied_at) VALUES (?, ?)")
+        .prepare("INSERT OR IGNORE INTO migrations (id, applied_at) VALUES (?, ?)")
         .run(migration.id, new Date().toISOString());
     });
     applied.add(migration.id);

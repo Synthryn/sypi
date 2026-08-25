@@ -1,4 +1,4 @@
-> sypi can create TUI components. Ask it to build one for your use case.
+> SyPi can create TUI components for a specific workflow.
 
 # TUI Components
 
@@ -19,12 +19,12 @@ interface Component {
 }
 ```
 
-| Method | Description |
-|--------|-------------|
-| `render(width)` | Return array of strings (one per line). Each line **must not exceed `width`**. |
-| `handleInput?(data)` | Receive keyboard input when component has focus. |
-| `wantsKeyRelease?` | If true, component receives key release events (Kitty protocol). Default: false. |
-| `invalidate()` | Clear cached render state. Called on theme changes. |
+| Method               | Description                                                                      |
+| -------------------- | -------------------------------------------------------------------------------- |
+| `render(width)`      | Return array of strings (one per line). Each line **must not exceed `width`**.   |
+| `handleInput?(data)` | Receive keyboard input when component has focus.                                 |
+| `wantsKeyRelease?`   | If true, component receives key release events (Kitty protocol). Default: false. |
+| `invalidate()`       | Clear cached render state. Called on theme changes.                              |
 
 The TUI appends a full SGR reset and OSC 8 reset at the end of each rendered line. Styles do not carry across lines. If you emit multi-line text with styling, reapply styles per line or use `wrapTextWithAnsi()` so styles are preserved for each wrapped line.
 
@@ -36,8 +36,8 @@ Components that display a text cursor and need IME (Input Method Editor) support
 import { CURSOR_MARKER, type Component, type Focusable } from "@synthryn/sypi-tui";
 
 class MyInput implements Component, Focusable {
-  focused: boolean = false;  // Set by TUI when focus changes
-  
+  focused: boolean = false; // Set by TUI when focus changes
+
   render(width: number): string[] {
     const marker = this.focused ? CURSOR_MARKER : "";
     // Emit marker right before the fake cursor
@@ -47,6 +47,7 @@ class MyInput implements Component, Focusable {
 ```
 
 When a `Focusable` component has focus, TUI:
+
 1. Sets `focused = true` on the component
 2. Scans rendered output for `CURSOR_MARKER` (a zero-width APC escape sequence)
 3. Positions the hardware terminal cursor at that location
@@ -90,14 +91,15 @@ Without this propagation, typing with an IME (Chinese, Japanese, Korean, etc.) w
 
 ```typescript
 sypi.on("session_start", async (_event, ctx) => {
-  const result = await ctx.ui.custom<string | null>((tui, theme, keybindings, done) =>
-    new MyComponent({
-      theme,
-      keybindings,
-      onChange: () => tui.requestRender(),
-      onSelect: (value) => done(value),
-      onCancel: () => done(null),
-    })
+  const result = await ctx.ui.custom<string | null>(
+    (tui, theme, keybindings, done) =>
+      new MyComponent({
+        theme,
+        keybindings,
+        onChange: () => tui.requestRender(),
+        onSelect: (value) => done(value),
+        onCancel: () => done(null),
+      }),
   );
 });
 ```
@@ -126,7 +128,7 @@ Overlays render components on top of existing content without clearing the scree
 ```typescript
 const result = await ctx.ui.custom<string | null>(
   (tui, theme, keybindings, done) => new MyDialog({ onClose: done }),
-  { overlay: true }
+  { overlay: true },
 );
 ```
 
@@ -139,21 +141,21 @@ const result = await ctx.ui.custom<string | null>(
     overlay: true,
     overlayOptions: {
       // Size: number or percentage string
-      width: "50%",          // 50% of terminal width
-      minWidth: 40,          // minimum 40 columns
-      maxHeight: "80%",      // max 80% of terminal height
+      width: "50%", // 50% of terminal width
+      minWidth: 40, // minimum 40 columns
+      maxHeight: "80%", // max 80% of terminal height
 
       // Position: anchor-based (default: "center")
       anchor: "right-center", // 9 positions: center, top-left, top-center, etc.
-      offsetX: -2,            // offset from anchor
+      offsetX: -2, // offset from anchor
       offsetY: 0,
 
       // Or percentage/absolute positioning
-      row: "25%",            // 25% from top
-      col: 10,               // column 10
+      row: "25%", // 25% from top
+      col: 10, // column 10
 
       // Margins
-      margin: 2,             // all sides, or { top, right, bottom, left }
+      margin: 2, // all sides, or { top, right, bottom, left }
 
       // Responsive: hide on narrow terminals
       visible: (termWidth, termHeight) => termWidth >= 80,
@@ -166,7 +168,7 @@ const result = await ctx.ui.custom<string | null>(
       // handle.setHidden(true/false) - toggle visibility
       // handle.hide() - permanently remove
     },
-  }
+  },
 );
 ```
 
@@ -183,21 +185,24 @@ Overlay components are disposed when closed. Don't reuse references - create fre
 ```typescript
 // Wrong - stale reference
 let menu: MenuComponent;
-await ctx.ui.custom((_, __, ___, done) => {
-  menu = new MenuComponent(done);
-  return menu;
-}, { overlay: true });
-setActiveComponent(menu);  // Disposed
+await ctx.ui.custom(
+  (_, __, ___, done) => {
+    menu = new MenuComponent(done);
+    return menu;
+  },
+  { overlay: true },
+);
+setActiveComponent(menu); // Disposed
 
 // Correct - re-call to re-show
-const showMenu = () => ctx.ui.custom((_, __, ___, done) => 
-  new MenuComponent(done), { overlay: true });
+const showMenu = () =>
+  ctx.ui.custom((_, __, ___, done) => new MenuComponent(done), { overlay: true });
 
-await showMenu();  // First show
-await showMenu();  // "Back" = just call again
+await showMenu(); // First show
+await showMenu(); // "Back" = just call again
 ```
 
-See [overlay-qa-tests.ts](../examples/extensions/overlay-qa-tests.ts) for comprehensive examples covering anchors, margins, stacking, responsive visibility, and animation.
+See [overlay-qa-tests.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/overlay-qa-tests.ts) for worked examples of anchors, margins, stacking, responsive visibility, and animation.
 
 ## Built-in Components
 
@@ -213,10 +218,10 @@ Multi-line text with word wrapping.
 
 ```typescript
 const text = new Text(
-  "Hello World",    // content
-  1,                // paddingX (default: 1)
-  1,                // paddingY (default: 1)
-  (s) => bgGray(s)  // optional background function
+  "Hello World", // content
+  1, // paddingX (default: 1)
+  1, // paddingY (default: 1)
+  (s) => bgGray(s), // optional background function
 );
 text.setText("Updated");
 ```
@@ -227,9 +232,9 @@ Container with padding and background color.
 
 ```typescript
 const box = new Box(
-  1,                // paddingX
-  1,                // paddingY
-  (s) => bgGray(s)  // background function
+  1, // paddingX
+  1, // paddingY
+  (s) => bgGray(s), // background function
 );
 box.addChild(new Text("Content", 0, 0));
 box.setBgFn((s) => bgBlue(s));
@@ -251,7 +256,7 @@ container.removeChild(component1);
 Empty vertical space.
 
 ```typescript
-const spacer = new Spacer(2);  // 2 empty lines
+const spacer = new Spacer(2); // 2 empty lines
 ```
 
 ### Markdown
@@ -261,9 +266,9 @@ Renders markdown with syntax highlighting.
 ```typescript
 const md = new Markdown(
   "# Title\n\nSome **bold** text",
-  1,        // paddingX
-  1,        // paddingY
-  theme     // MarkdownTheme (see below)
+  1, // paddingX
+  1, // paddingY
+  theme, // MarkdownTheme (see below)
 );
 md.setText("Updated markdown");
 ```
@@ -274,10 +279,10 @@ Renders images in supported terminals (Kitty, iTerm2, Ghostty, WezTerm, Warp).
 
 ```typescript
 const image = new Image(
-  base64Data,   // base64-encoded image
-  "image/png",  // MIME type
-  theme,        // ImageTheme
-  { maxWidthCells: 80, maxHeightCells: 24 }
+  base64Data, // base64-encoded image
+  "image/png", // MIME type
+  theme, // ImageTheme
+  { maxWidthCells: 80, maxHeightCells: 24 },
 );
 ```
 
@@ -302,6 +307,7 @@ handleInput(data: string) {
 ```
 
 **Key identifiers** (use `Key.*` for autocomplete, or string literals):
+
 - Basic keys: `Key.enter`, `Key.escape`, `Key.tab`, `Key.space`, `Key.backspace`, `Key.delete`, `Key.home`, `Key.end`
 - Arrow keys: `Key.up`, `Key.down`, `Key.left`, `Key.right`
 - With modifiers: `Key.ctrl("c")`, `Key.shift("tab")`, `Key.alt("left")`, `Key.ctrlShift("p")`
@@ -321,6 +327,7 @@ render(width: number): string[] {
 ```
 
 Utilities:
+
 - `visibleWidth(str)` - Get display width (ignores ANSI codes)
 - `truncateToWidth(str, width, ellipsis?)` - Truncate with optional ellipsis
 - `wrapTextWithAnsi(str, width)` - Word wrap preserving ANSI codes
@@ -330,17 +337,14 @@ Utilities:
 Example: Interactive selector
 
 ```typescript
-import {
-  matchesKey, Key,
-  truncateToWidth, visibleWidth
-} from "@synthryn/sypi-tui";
+import { matchesKey, Key, truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
 
 class MySelector {
   private items: string[];
   private selected = 0;
   private cachedWidth?: number;
   private cachedLines?: string[];
-  
+
   public onSelect?: (item: string) => void;
   public onCancel?: () => void;
 
@@ -407,7 +411,7 @@ sypi.registerCommand("pick", {
     if (selected !== null) {
       ctx.ui.notify(`Selected: ${selected}`, "info");
     }
-  }
+  },
 });
 ```
 
@@ -421,7 +425,7 @@ Components accept theme objects for styling.
 renderResult(result, options, theme, context) {
   // Use theme.fg() for foreground colors
   return new Text(theme.fg("success", "Done!"), 0, 0);
-  
+
   // Use theme.bg() for background colors
   const styled = theme.bg("toolPendingBg", theme.fg("accent", "text"));
 }
@@ -429,18 +433,18 @@ renderResult(result, options, theme, context) {
 
 **Foreground colors** (`theme.fg(color, text)`):
 
-| Category | Colors |
-|----------|--------|
-| General | `text`, `accent`, `muted`, `dim` |
-| Status | `success`, `error`, `warning` |
-| Borders | `border`, `borderAccent`, `borderMuted` |
-| Messages | `userMessageText`, `customMessageText`, `customMessageLabel` |
-| Tools | `toolTitle`, `toolOutput` |
-| Diffs | `toolDiffAdded`, `toolDiffRemoved`, `toolDiffContext` |
-| Markdown | `mdHeading`, `mdLink`, `mdLinkUrl`, `mdCode`, `mdCodeBlock`, `mdCodeBlockBorder`, `mdQuote`, `mdQuoteBorder`, `mdHr`, `mdListBullet` |
-| Syntax | `syntaxComment`, `syntaxKeyword`, `syntaxFunction`, `syntaxVariable`, `syntaxString`, `syntaxNumber`, `syntaxType`, `syntaxOperator`, `syntaxPunctuation` |
-| Thinking | `thinkingOff`, `thinkingMinimal`, `thinkingLow`, `thinkingMedium`, `thinkingHigh`, `thinkingXhigh`, `thinkingMax` |
-| Modes | `bashMode` |
+| Category | Colors                                                                                                                                                    |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| General  | `text`, `accent`, `muted`, `dim`                                                                                                                          |
+| Status   | `success`, `error`, `warning`                                                                                                                             |
+| Borders  | `border`, `borderAccent`, `borderMuted`                                                                                                                   |
+| Messages | `userMessageText`, `customMessageText`, `customMessageLabel`                                                                                              |
+| Tools    | `toolTitle`, `toolOutput`                                                                                                                                 |
+| Diffs    | `toolDiffAdded`, `toolDiffRemoved`, `toolDiffContext`                                                                                                     |
+| Markdown | `mdHeading`, `mdLink`, `mdLinkUrl`, `mdCode`, `mdCodeBlock`, `mdCodeBlockBorder`, `mdQuote`, `mdQuoteBorder`, `mdHr`, `mdListBullet`                      |
+| Syntax   | `syntaxComment`, `syntaxKeyword`, `syntaxFunction`, `syntaxVariable`, `syntaxString`, `syntaxNumber`, `syntaxType`, `syntaxOperator`, `syntaxPunctuation` |
+| Thinking | `thinkingOff`, `thinkingMinimal`, `thinkingLow`, `thinkingMedium`, `thinkingHigh`, `thinkingXhigh`, `thinkingMax`                                         |
+| Modes    | `bashMode`                                                                                                                                                |
 
 **Background colors** (`theme.bg(color, text)`):
 
@@ -470,10 +474,6 @@ interface MyTheme {
 ## Debug logging
 
 Set `SYPI_TUI_WRITE_LOG` to capture the raw ANSI stream written to stdout.
-
-```bash
-SYPI_TUI_WRITE_LOG=/tmp/tui-ansi.log npx tsx packages/tui/test/chat-simple.ts
-```
 
 ## Performance
 
@@ -551,7 +551,7 @@ class GoodComponent extends Container {
   }
 
   override invalidate(): void {
-    super.invalidate();  // Clear child caches
+    super.invalidate(); // Clear child caches
     this.updateDisplay(); // Rebuild with new theme
   }
 }
@@ -572,7 +572,7 @@ class ComplexComponent extends Container {
   }
 
   private rebuild(): void {
-    this.clear();  // Remove all children
+    this.clear(); // Remove all children
 
     // Build UI with current theme
     this.addChild(new Text(theme.fg("accent", theme.bold("Title")), 1, 0));
@@ -623,7 +623,7 @@ sypi.registerCommand("pick", {
     const items: SelectItem[] = [
       { value: "opt1", label: "Option 1", description: "First option" },
       { value: "opt2", label: "Option 2", description: "Second option" },
-      { value: "opt3", label: "Option 3" },  // description is optional
+      { value: "opt3", label: "Option 3" }, // description is optional
     ];
 
     const result = await ctx.ui.custom<string | null>((tui, theme, _kb, done) => {
@@ -648,7 +648,9 @@ sypi.registerCommand("pick", {
       container.addChild(selectList);
 
       // Help text
-      container.addChild(new Text(theme.fg("dim", "↑↓ navigate • enter select • esc cancel"), 1, 0));
+      container.addChild(
+        new Text(theme.fg("dim", "↑↓ navigate • enter select • esc cancel"), 1, 0),
+      );
 
       // Bottom border
       container.addChild(new DynamicBorder((s: string) => theme.fg("accent", s)));
@@ -656,7 +658,10 @@ sypi.registerCommand("pick", {
       return {
         render: (w) => container.render(w),
         invalidate: () => container.invalidate(),
-        handleInput: (data) => { selectList.handleInput(data); tui.requestRender(); },
+        handleInput: (data) => {
+          selectList.handleInput(data);
+          tui.requestRender();
+        },
       };
     });
 
@@ -667,7 +672,7 @@ sypi.registerCommand("pick", {
 });
 ```
 
-**Examples:** [preset.ts](../examples/extensions/preset.ts), [tools.ts](../examples/extensions/tools.ts)
+**Examples:** [preset.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/preset.ts), [tools.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/tools.ts)
 
 ### Pattern 2: Async Operation with Cancel (BorderedLoader)
 
@@ -699,7 +704,7 @@ sypi.registerCommand("fetch", {
 });
 ```
 
-**Examples:** [qna.ts](../examples/extensions/qna.ts), [handoff.ts](../examples/extensions/handoff.ts)
+**Examples:** [qna.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/qna.ts), [handoff.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/handoff.ts)
 
 ### Pattern 3: Settings/Toggles (SettingsList)
 
@@ -728,7 +733,7 @@ sypi.registerCommand("settings", {
           // Handle value change
           ctx.ui.notify(`${id} = ${newValue}`, "info");
         },
-        () => done(undefined),  // On close
+        () => done(undefined), // On close
         { enableSearch: true }, // Optional: enable fuzzy search by label
       );
       container.addChild(settingsList);
@@ -743,7 +748,7 @@ sypi.registerCommand("settings", {
 });
 ```
 
-**Examples:** [tools.ts](../examples/extensions/tools.ts)
+**Examples:** [tools.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/tools.ts)
 
 ### Pattern 4: Persistent Status Indicator
 
@@ -757,7 +762,7 @@ ctx.ui.setStatus("my-ext", ctx.ui.theme.fg("accent", "● active"));
 ctx.ui.setStatus("my-ext", undefined);
 ```
 
-**Examples:** [status-line.ts](../examples/extensions/status-line.ts), [plan-mode/index.ts](../examples/extensions/plan-mode/index.ts), [preset.ts](../examples/extensions/preset.ts)
+**Examples:** [status-line.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/status-line.ts), [plan-mode/index.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/plan-mode/index.ts), [preset.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/preset.ts)
 
 ### Pattern 4b: Working Indicator Customization
 
@@ -787,7 +792,7 @@ ctx.ui.setWorkingIndicator();
 
 This only affects the normal streaming working indicator. Compaction and retry loaders keep their built-in styling. Custom frames are rendered verbatim, so extensions must add their own colors when needed.
 
-**Examples:** [working-indicator.ts](../examples/extensions/working-indicator.ts)
+**Examples:** [working-indicator.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/working-indicator.ts)
 
 ### Pattern 5: Widgets Above/Below Editor
 
@@ -805,7 +810,7 @@ ctx.ui.setWidget("my-widget", (_tui, theme) => {
   const lines = items.map((item, i) =>
     item.done
       ? theme.fg("success", "✓ ") + theme.fg("muted", item.text)
-      : theme.fg("dim", "○ ") + item.text
+      : theme.fg("dim", "○ ") + item.text,
   );
   return {
     render: () => lines,
@@ -817,11 +822,11 @@ ctx.ui.setWidget("my-widget", (_tui, theme) => {
 ctx.ui.setWidget("my-widget", undefined);
 ```
 
-**Examples:** [plan-mode/index.ts](../examples/extensions/plan-mode/index.ts)
+**Examples:** [plan-mode/index.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/plan-mode/index.ts)
 
 ### Pattern 6: Custom Footer
 
-Replace the footer. `footerData` exposes data not otherwise accessible to extensions.
+Replace the footer. There is one footer row and the built-in statusline claims it at session start, so a custom footer takes the statusline's place for as long as it is installed. `footerData` exposes data not otherwise accessible to extensions.
 
 ```typescript
 ctx.ui.setFooter((tui, theme, footerData) => ({
@@ -834,12 +839,12 @@ ctx.ui.setFooter((tui, theme, footerData) => ({
   dispose: footerData.onBranchChange(() => tui.requestRender()), // reactive
 }));
 
-ctx.ui.setFooter(undefined); // restore default
+ctx.ui.setFooter(undefined); // hand the row back to the statusline
 ```
 
 Token stats available via `ctx.sessionManager.getBranch()` and `ctx.model`.
 
-**Examples:** [custom-footer.ts](../examples/extensions/custom-footer.ts)
+**Examples:** [custom-footer.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/custom-footer.ts)
 
 ### Pattern 7: Custom Editor (vim mode, etc.)
 
@@ -874,11 +879,21 @@ class VimEditor extends CustomEditor {
 
     // Normal mode: vim-style navigation
     switch (data) {
-      case "i": this.mode = "insert"; return;
-      case "h": super.handleInput("\x1b[D"); return; // Left
-      case "j": super.handleInput("\x1b[B"); return; // Down
-      case "k": super.handleInput("\x1b[A"); return; // Up
-      case "l": super.handleInput("\x1b[C"); return; // Right
+      case "i":
+        this.mode = "insert";
+        return;
+      case "h":
+        super.handleInput("\x1b[D");
+        return; // Left
+      case "j":
+        super.handleInput("\x1b[B");
+        return; // Down
+      case "k":
+        super.handleInput("\x1b[A");
+        return; // Up
+      case "l":
+        super.handleInput("\x1b[C");
+        return; // Right
     }
     // Pass unhandled keys to super (ctrl+c, etc.), but filter printable chars
     if (data.length === 1 && data.charCodeAt(0) >= 32) return;
@@ -901,9 +916,7 @@ class VimEditor extends CustomEditor {
 export default function (sypi: ExtensionAPI) {
   sypi.on("session_start", (_event, ctx) => {
     // Factory receives the TUI, theme, and keybindings from the app
-    ctx.ui.setEditorComponent((tui, theme, keybindings) =>
-      new VimEditor(tui, theme, keybindings)
-    );
+    ctx.ui.setEditorComponent((tui, theme, keybindings) => new VimEditor(tui, theme, keybindings));
   });
 }
 ```
@@ -915,7 +928,7 @@ export default function (sypi: ExtensionAPI) {
 - **Factory pattern**: `setEditorComponent` receives a factory function that gets `tui`, `theme`, and `keybindings`
 - **Pass `undefined`** to restore the default editor: `ctx.ui.setEditorComponent(undefined)`
 
-**Examples:** [modal-editor.ts](../examples/extensions/modal-editor.ts)
+**Examples:** [modal-editor.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/modal-editor.ts)
 
 ## Key Rules
 
@@ -931,11 +944,11 @@ export default function (sypi: ExtensionAPI) {
 
 ## Examples
 
-- **Selection UI**: [examples/extensions/preset.ts](../examples/extensions/preset.ts) - SelectList with DynamicBorder framing
-- **Async with cancel**: [examples/extensions/qna.ts](../examples/extensions/qna.ts) - BorderedLoader for LLM calls
-- **Settings toggles**: [examples/extensions/tools.ts](../examples/extensions/tools.ts) - SettingsList for tool enable/disable
-- **Status indicators**: [examples/extensions/plan-mode/index.ts](../examples/extensions/plan-mode/index.ts) - setStatus and setWidget
-- **Working indicator**: [examples/extensions/working-indicator.ts](../examples/extensions/working-indicator.ts) - setWorkingIndicator
-- **Custom footer**: [examples/extensions/custom-footer.ts](../examples/extensions/custom-footer.ts) - setFooter with stats
-- **Custom editor**: [examples/extensions/modal-editor.ts](../examples/extensions/modal-editor.ts) - Vim-like modal editing
-- **Custom tool rendering**: [examples/extensions/todo.ts](../examples/extensions/todo.ts) - renderCall and renderResult
+- **Selection UI**: [preset.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/preset.ts) - SelectList with DynamicBorder framing
+- **Async with cancel**: [qna.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/qna.ts) - BorderedLoader for LLM calls
+- **Settings toggles**: [tools.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/tools.ts) - SettingsList for tool enable/disable
+- **Status indicators**: [plan-mode/index.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/plan-mode/index.ts) - setStatus and setWidget
+- **Working indicator**: [working-indicator.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/working-indicator.ts) - setWorkingIndicator
+- **Custom footer**: [custom-footer.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/custom-footer.ts) - setFooter with stats
+- **Custom editor**: [modal-editor.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/modal-editor.ts) - Vim-like modal editing
+- **Custom tool rendering**: [todo.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/todo.ts) - renderCall and renderResult

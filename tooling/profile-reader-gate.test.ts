@@ -49,7 +49,8 @@ describe("profile reader gate", () => {
       {
         path: "providers.xai.clientId",
         message:
-          "profile reader gate: providers.xai.clientId is declared but no typed reader uses it",
+          "profile reader gate: providers.xai.clientId is declared but no typed reader uses it" +
+          " — remove it from the schema or read it through a typed reader (typed access or readExtConfig<T>)",
       },
     ]);
   });

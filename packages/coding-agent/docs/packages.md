@@ -1,8 +1,10 @@
-> sypi can help you create sypi packages. Ask it to bundle your extensions, skills, prompt templates, or themes.
+> SyPi can create packages that bundle extensions, skills, prompt templates, or themes.
 
 # SyPi Packages
 
-SyPi packages bundle extensions, skills, prompt templates, and themes so you can share them through npm or git. A package can declare resources in `package.json` under the `sypi` key, or use conventional directories.
+SyPi packages bundle extensions, skills, prompt templates, and themes for
+distribution through npm or git. A package can declare resources in
+`package.json` under the `sypi` key or use conventional directories.
 
 ## Table of Contents
 
@@ -41,6 +43,8 @@ sypi update --extension npm:@foo/bar
 These commands manage sypi packages and `sypi update` can update the sypi CLI installation. To uninstall sypi itself, see [Quickstart](quickstart.md#uninstall).
 
 By default, `install` and `remove` write to user settings (`~/.sypi/settings.json`). Use `-l` to write to project settings (`.sypi/settings.json`) instead. Project settings can be shared with your team, and sypi installs any missing packages automatically on startup after the project is trusted.
+
+Interactive users can install a theme package from `/settings`, `appearance`, `theme packages`, then `install package`. The settings flow accepts the same npm, Git, URL, and local sources, shows the third-party code warning, persists the user-scoped source, and reloads themes after installation.
 
 To try a package without installing it, use `--extension` or `-e`. This installs to a temporary directory for the current run only:
 
@@ -93,6 +97,7 @@ ssh://git@github.com/user/repo@v1
 - When reconciliation changes the checkout, sypi resets and cleans the clone, then runs `npm install` if `package.json` exists.
 
 **SSH examples:**
+
 ```bash
 # git@host:path shorthand (requires git: prefix)
 sypi install git:git@github.com:user/repo
@@ -117,11 +122,15 @@ Local paths point to files or directories on disk and are added to settings with
 
 Add a `sypi` manifest to `package.json` or use conventional directories.
 
+Persisted installs from the settings board require a `sypi` resource manifest so
+the package declares exactly which files it contributes. Convention directories
+remain useful for packages resolved through an existing local resource path.
+
 ```json
 {
   "name": "my-package",
   "sypi": {
-    "extensionApi": "0.2",
+    "extensionApi": ">=0.4 <0.5",
     "extensions": ["./extensions"],
     "skills": ["./skills"],
     "prompts": ["./prompts"],
@@ -160,7 +169,7 @@ Example:
   },
   "bundledDependencies": ["shitty-extensions"],
   "sypi": {
-    "extensionApi": "0.2",
+    "extensionApi": ">=0.4 <0.5",
     "extensions": ["extensions", "node_modules/shitty-extensions/extensions"],
     "skills": ["skills", "node_modules/shitty-extensions/skills"]
   }

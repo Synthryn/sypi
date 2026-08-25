@@ -9,8 +9,8 @@
  * length/count bounds, and any parse or validation failure falls back to the
  * existing rolling-summary behaviour (never throws).
  */
-import { Type } from "typebox";
-import type { Static } from "typebox";
+import { Type, type Static } from "typebox";
+
 import { Check } from "typebox/value";
 
 // Bounds keep an untrusted child from bloating the parent's context via a huge
@@ -54,14 +54,15 @@ export type HandoffV1 = Static<typeof HandoffV1Schema>;
 
 /** The instruction appended to a child prompt so it emits a parseable handoff. */
 export const HANDOFF_INSTRUCTION: string =
-  "HANDOFF: end your run with your result as ONE fenced ```json block matching " +
+  "REQUIRED RESULT: do not end your run without ONE fenced ```json block matching " +
   "this exact shape (the parent PARSES it — no prose inside the block):\n" +
   '```json\n{"version":1,"status":"done|failed|blocked","summary":"one line",' +
   '"findings":["..."],"nextSteps":["..."],"confidence":"low|medium|high",' +
   '"artifacts":[{"type":"file","path":"..."},{"type":"branch","name":"..."},' +
   '{"type":"url","url":"..."},{"type":"note","text":"..."}]}\n```\n' +
   "artifacts is optional-empty ([]); use type:branch for a worktree branch the " +
-  "parent should merge. Keep prose (if any) BEFORE the block.";
+  "parent should merge. Keep prose (if any) BEFORE the block. A missing or invalid " +
+  "block is a failed handoff, not a successful completion.";
 
 /** Match every fenced ```json (or bare ```) block; the LAST one wins. */
 const FENCE_RE = /```(?:json)?\s*\n([\s\S]*?)\n```/g;

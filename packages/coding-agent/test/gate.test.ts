@@ -223,7 +223,9 @@ describe("core/gate — parseGateOutput", () => {
 
   it("exposes a stable fingerprint helper decoupled from line/column", () => {
     const base = { file: "a.ts", severity: "error" as const, ruleId: "TS1", message: "boom" };
-    expect(findingFingerprint(base)).toBe(findingFingerprint(base));
+    // Pinned sha256("a.ts error TS1 boom") prefix: fingerprints outlive a process
+    // (baselines), so the value itself is the contract.
+    expect(findingFingerprint(base)).toBe("ddf25e4c5aeed89e");
     expect(findingFingerprint(base)).not.toBe(findingFingerprint({ ...base, message: "other" }));
   });
 });

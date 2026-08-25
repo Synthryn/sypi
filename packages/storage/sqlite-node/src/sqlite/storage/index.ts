@@ -1,10 +1,11 @@
-import type {
-  LeafEntry,
-  SessionEntryCursorOptions,
-  SessionStorage,
-  SessionTreeEntry,
+import {
+  type LeafEntry,
+  type SessionEntryCursorOptions,
+  type SessionStorage,
+  type SessionTreeEntry,
+  SessionError,
 } from "@synthryn/sypi-agent-core";
-import { SessionError } from "@synthryn/sypi-agent-core";
+
 import { uuidv7 } from "@synthryn/sypi-ai";
 import type { SqliteDatabase, SqliteSessionMetadata } from "../types.ts";
 import { getMaterializedBranchPathOrCompaction } from "./branch-entries.ts";
@@ -25,22 +26,23 @@ import { advanceSequence, getNextSequence } from "./session-sequences.ts";
 import { rowToMetadata, type SessionRow } from "./sessions.ts";
 import { generateEntryId, invalidSession, leafIdAfterEntry } from "./shared.ts";
 
-async function decodeEntryRows(entryRows: SessionEntryRow[]): Promise<{
-  entries: SessionTreeEntry[];
-  leafId: string | null;
-}> {
-  const entries: SessionTreeEntry[] = [];
-  let leafId: string | null = null;
-  for (const entryRow of entryRows) {
-    try {
-      const entry = decodeEntry(entryRow);
-      entries.push(entry);
-      leafId = leafIdAfterEntry(entry);
-    } catch {
-      // Keep JSONL-like permissive resume behavior: skip malformed entries.
+function decodeSessionEntry(row: SessionEntryRow): SessionTreeEntry {
+  try {
+    return decodeEntry(row);
+  } catch (error) {
+    if (error instanceof SessionError && error.code === "invalid_entry") {
+      throw new SessionError(
+        "invalid_entry",
+        `Invalid SQLite session ${row.session_id}: corrupt entry ${row.id}: ${error.message}`,
+        error,
+      );
     }
+    throw error;
   }
-  return { entries, leafId };
+}
+
+function decodeEntryRows(entryRows: SessionEntryRow[]): SessionTreeEntry[] {
+  return entryRows.map(decodeSessionEntry);
 }
 
 async function loadEntryRowsByIds(
@@ -131,6 +133,11 @@ export class SqliteSessionStorage implements SessionStorage<SqliteSessionMetadat
   private currentLeafId: string | null;
   private activeBranchId: string | null;
   private materializedState: SessionMaterializedState;
+  // Serializes appendEntry calls: each append snapshots pre-mutation state and restores it
+  // on failure, so two appends must never overlap. Otherwise a later-failing append's
+  // rollback would stomp an earlier-succeeding append's already-committed in-memory state
+  // (the DB row would stay, but byId/currentLeafId/materializedState would regress).
+  private appendQueue: Promise<void> = Promise.resolve();
 
   private async getPathToRootOrCompactionEntries(
     leafId: string | null,
@@ -312,20 +319,31 @@ export class SqliteSessionStorage implements SessionStorage<SqliteSessionMetadat
   }
 
   async appendEntry(entry: SessionTreeEntry): Promise<void> {
+    const queued = this.appendQueue.then(() => this.appendEntryLocked(entry));
+    this.appendQueue = queued.then(
+      () => undefined,
+      () => undefined,
+    );
+    return queued;
+  }
+
+  private async appendEntryLocked(entry: SessionTreeEntry): Promise<void> {
     const encoded = encodeEntry(entry);
-    const previousMaterializedState: SessionMaterializedState = {
+    const previousMaterializedState = this.materializedState;
+    const nextMaterializedState: SessionMaterializedState = {
       ...this.materializedState,
-      labelsById: new Map(this.materializedState.labelsById),
-      modelThinkingConfigs: [...this.materializedState.modelThinkingConfigs],
-      currentModel: this.materializedState.currentModel
-        ? { ...this.materializedState.currentModel }
-        : null,
+      labelsById:
+        entry.type === "label"
+          ? new Map(this.materializedState.labelsById)
+          : this.materializedState.labelsById,
     };
-    const previousById = new Map(this.byId);
+    applyEntryToMaterializedState(nextMaterializedState, entry);
+    this.materializedState = nextMaterializedState;
+    this.labelsById = nextMaterializedState.labelsById;
+    const previousEntry = this.byId.get(entry.id);
     const previousLeafId = this.currentLeafId;
     const previousActiveBranchId = this.activeBranchId;
     try {
-      applyEntryToMaterializedState(this.materializedState, entry);
       await this.db.transaction(async () => {
         const parentHadExistingChild = await hasExistingChild(
           this.db,
@@ -376,11 +394,16 @@ export class SqliteSessionStorage implements SessionStorage<SqliteSessionMetadat
     } catch (error) {
       this.materializedState = previousMaterializedState;
       this.labelsById = previousMaterializedState.labelsById;
-      this.byId = previousById;
+      if (previousEntry === undefined) this.byId.delete(entry.id);
+      else this.byId.set(entry.id, previousEntry);
       this.currentLeafId = previousLeafId;
       this.activeBranchId = previousActiveBranchId;
       if (error instanceof SessionError) throw error;
-      throw new SessionError("storage", `Failed to append SQLite session entry ${entry.id}`);
+      throw new SessionError(
+        "storage",
+        `Failed to append SQLite session entry ${entry.id}`,
+        error instanceof Error ? error : undefined,
+      );
     }
   }
 
@@ -393,13 +416,9 @@ export class SqliteSessionStorage implements SessionStorage<SqliteSessionMetadat
       )
       .get<SessionEntryRow>(this.metadata.id, id);
     if (!row) return undefined;
-    try {
-      const entry = decodeEntry(row);
-      this.byId.set(entry.id, entry);
-      return entry;
-    } catch {
-      return undefined;
-    }
+    const entry = decodeSessionEntry(row);
+    this.byId.set(entry.id, entry);
+    return entry;
   }
 
   async findEntries<TType extends SessionTreeEntry["type"]>(
@@ -410,16 +429,10 @@ export class SqliteSessionStorage implements SessionStorage<SqliteSessionMetadat
         "SELECT session_id, id, entry_seq, parent_id, type, timestamp, payload FROM session_entries WHERE session_id = ? AND type = ? ORDER BY entry_seq",
       )
       .all<SessionEntryRow>(this.metadata.id, type);
-    const entries: Array<Extract<SessionTreeEntry, { type: TType }>> = [];
-    for (const row of rows) {
-      try {
-        const entry = decodeEntry(row) as Extract<SessionTreeEntry, { type: TType }>;
-        this.byId.set(entry.id, entry);
-        entries.push(entry);
-      } catch {
-        // Keep JSONL-like permissive resume behavior: skip malformed entries.
-      }
-    }
+    const entries = rows.map(
+      (row) => decodeSessionEntry(row) as Extract<SessionTreeEntry, { type: TType }>,
+    );
+    for (const entry of entries) this.byId.set(entry.id, entry);
     return entries;
   }
 
@@ -456,28 +469,16 @@ export class SqliteSessionStorage implements SessionStorage<SqliteSessionMetadat
   async getEntries(options?: SessionEntryCursorOptions): Promise<SessionTreeEntry[]> {
     const limit = options?.limit;
     if (limit !== undefined) {
-      const beforeOrAtEntrySeq =
-        options?.afterEntrySeq ??
-        (
-          await this.db
-            .prepare(
-              "SELECT entry_seq FROM session_entries WHERE session_id = ? ORDER BY entry_seq DESC LIMIT 1",
-            )
-            .get<{ entry_seq: number }>(this.metadata.id)
-        )?.entry_seq;
-      if (beforeOrAtEntrySeq === undefined) {
-        return [];
-      }
+      const afterEntrySeq = options?.afterEntrySeq ?? 0;
       const rows = await this.db
         .prepare(
-          "SELECT session_id, id, entry_seq, parent_id, type, timestamp, payload FROM session_entries WHERE session_id = ? AND entry_seq <= ? ORDER BY entry_seq DESC LIMIT ?",
+          "SELECT session_id, id, entry_seq, parent_id, type, timestamp, payload FROM session_entries WHERE session_id = ? AND entry_seq > ? ORDER BY entry_seq ASC LIMIT ?",
         )
-        .all<SessionEntryRow>(this.metadata.id, beforeOrAtEntrySeq, limit);
-      const entries = (await decodeEntryRows(rows)).entries;
+        .all<SessionEntryRow>(this.metadata.id, afterEntrySeq, limit);
+      const entries = decodeEntryRows(rows);
       for (const entry of entries) {
         this.byId.set(entry.id, entry);
       }
-      entries.reverse();
       return entries;
     }
     const rows = await this.db
@@ -485,7 +486,7 @@ export class SqliteSessionStorage implements SessionStorage<SqliteSessionMetadat
         "SELECT session_id, id, entry_seq, parent_id, type, timestamp, payload FROM session_entries WHERE session_id = ? ORDER BY entry_seq",
       )
       .all<SessionEntryRow>(this.metadata.id);
-    const entries = (await decodeEntryRows(rows)).entries;
+    const entries = decodeEntryRows(rows);
     for (const entry of entries) {
       this.byId.set(entry.id, entry);
     }

@@ -60,25 +60,29 @@ interface Release {
 
 /** Serve one release, optionally with a checksum that does not match. */
 function startRelease(
-  options: { binary?: string | Buffer; corrupt?: boolean; version?: string } = {},
+  options: { binary?: string | Buffer; corrupt?: boolean; delayMs?: number; version?: string } = {},
 ): Promise<Release> {
   const binary = options.binary ?? FAKE_BINARY;
   const version = options.version ?? VERSION;
   const digest = createHash("sha256").update(binary).digest("hex");
   const recorded = options.corrupt === true ? "0".repeat(64) : digest;
   const server: Server = createServer((req, res) => {
-    if (req.url === `/${version}/sypi-${target}`) {
-      res.writeHead(200, { "content-type": "application/octet-stream" });
-      res.end(binary);
-      return;
-    }
-    if (req.url === `/${version}/checksums.txt`) {
-      res.writeHead(200, { "content-type": "text/plain" });
-      res.end(`${recorded}  sypi-${target}\n`);
-      return;
-    }
-    res.writeHead(404);
-    res.end();
+    const respond = (): void => {
+      if (req.url === `/${version}/sypi-${target}`) {
+        res.writeHead(200, { "content-type": "application/octet-stream" });
+        res.end(binary);
+        return;
+      }
+      if (req.url === `/${version}/checksums.txt`) {
+        res.writeHead(200, { "content-type": "text/plain" });
+        res.end(`${recorded}  sypi-${target}\n`);
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    };
+    if (options.delayMs === undefined) respond();
+    else setTimeout(respond, options.delayMs);
   });
   return new Promise((resolve) => {
     server.listen(0, "127.0.0.1", () => {
@@ -123,25 +127,27 @@ function install(base: string, installDir: string, version = VERSION): Promise<R
   });
 }
 
-function installWithoutVersion(base: string, installDir: string): Promise<Run> {
-  const child = spawn("sh", [INSTALLER], {
-    env: {
-      ...process.env,
-      SYPI_VERSION: "",
-      SYPI_INSTALL_DIR: installDir,
-      SYPI_RELEASE_BASE: base,
-      TMPDIR: installDir,
-    },
-  });
-  let stdout = "";
-  let stderr = "";
-  child.stdout.setEncoding("utf8");
-  child.stderr.setEncoding("utf8");
-  child.stdout.on("data", (chunk: string) => (stdout += chunk));
-  child.stderr.on("data", (chunk: string) => (stderr += chunk));
-  return new Promise((resolve, reject) => {
-    child.on("error", reject);
-    child.on("close", (status) => resolve({ status, stdout, stderr }));
+function terminalInstall(base: string, installDir: string): Promise<TerminalSession> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (typeof value === "string") env[key] = value;
+  }
+  env["SYPI_VERSION"] = VERSION;
+  env["SYPI_INSTALL_DIR"] = installDir;
+  env["SYPI_RELEASE_BASE"] = base;
+  env["TMPDIR"] = installDir;
+  env["TERM"] = "xterm-256color";
+  delete env["COLORTERM"];
+  delete env["NO_COLOR"];
+  delete env["SYPI_NO_ANIMATION"];
+  return TerminalSession.start({
+    command: "/bin/sh",
+    args: [INSTALLER],
+    cwd: dirname(INSTALLER),
+    env,
+    cols: 60,
+    rows: 40,
+    terminalName: "xterm",
   });
 }
 
@@ -243,7 +249,7 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
   });
 
   it("requires an explicit version for a custom release base", async () => {
-    const run = await installWithoutVersion("http://127.0.0.1:1", installDir);
+    const run = await install("http://127.0.0.1:1", installDir, "");
 
     expect(run.status).toBe(1);
     expect(run.stderr).toContain("SYPI_VERSION is required when SYPI_RELEASE_BASE is set");
@@ -260,8 +266,36 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
       expect(readFileSync(installed, "utf8")).toBe(FAKE_BINARY);
       expect(spawnSync(installed, [], { encoding: "utf8" }).stdout.trim()).toBe("9.9.9");
       expect(run.stdout).toContain("installed sypi 9.9.9");
+      expect(run.stdout).not.toContain("\u001B");
     } finally {
       await release.close();
+    }
+  });
+
+  it("renders branded progress in place for terminal installs", async () => {
+    const clean = mkdtempSync(join(tmpdir(), "sypi-install-terminal-"));
+    const release = await startRelease({ delayMs: 350 });
+    let terminal: TerminalSession | undefined;
+    try {
+      terminal = await terminalInstall(release.url, clean);
+      await terminal.waitForText("installed sypi 9.9.9");
+      expect(await terminal.exited).toBe(0);
+      expect(terminal.screen()).toContain("SyPi installer");
+      expect(
+        terminal
+          .screen()
+          .split("\n")
+          .filter((line) => /[█▄▀]/u.test(line)),
+      ).toHaveLength(16);
+      for (const color of ["35", "91", "34", "95"]) {
+        expect(terminal.bytes()).toContain(`\u001B[${color}m`);
+      }
+      expect(terminal.screen()).not.toMatch(/\[(?:-|\\|\||\/)\] install: downloading/u);
+      expect(terminal.bytes().match(/install: downloading sypi/g)?.length).toBeGreaterThan(1);
+    } finally {
+      await terminal?.dispose();
+      await release.close();
+      rmSync(clean, { recursive: true, force: true });
     }
   });
 

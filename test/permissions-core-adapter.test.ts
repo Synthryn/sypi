@@ -7,7 +7,7 @@ import {
   runWithToolAuthority,
   ToolAuthority,
 } from "../packages/coding-agent/src/core/tool-authority.ts";
-import { registerPermissions } from "../extensions/sypi-permissions/index.ts";
+import { registerPermissions } from "../packages/extensions/core/sypi-permissions/index.ts";
 import { createHarness, type Harness } from "./harness.ts";
 
 describe("permissions core quarantine adapter", () => {
@@ -39,15 +39,13 @@ describe("permissions core quarantine adapter", () => {
     expect(harness.entries.filter((entry) => entry.customType === "sypi.taint")).toEqual([]);
 
     expect(service.armToolResult("web", false, true)).toBe(true);
-    const command = harness.commands.get("permissions");
-    if (command === undefined) throw new Error("expected permissions command");
+    // The /permissions slash is retired; rearm lives on the core service for
+    // the settings Permissions tab (session_start also resets the quarantine).
+    expect(harness.commands.get("permissions")).toBeUndefined();
     await runWithToolAuthority(authority, async () => {
-      await command.handler("rearm", harness?.ctx as never);
+      expect(service.rearm()).toBe(true);
     });
     expect(service.quarantineState()).toEqual({ tainted: false });
-    expect(
-      harness.entries.filter((entry) => entry.customType === "sypi.taint").at(-1)?.data,
-    ).toEqual({ tainted: false });
   });
 
   it("does not let the registered fallback decider re-decide a core approval", async () => {

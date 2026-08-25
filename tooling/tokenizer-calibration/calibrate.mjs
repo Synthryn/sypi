@@ -9,7 +9,7 @@
  *   npx --yes --package=gpt-tokenizer --package=@anthropic-ai/tokenizer \
  *     node tooling/tokenizer-calibration/calibrate.mjs
  *
- * Pass --write to rewrite packages/extensions/sypi-budget/fixtures.ts in place;
+ * Pass --write to rewrite packages/extensions/core/sypi-budget/fixtures.ts in place;
  * without it the script only reports.
  *
  * Coverage note: `@anthropic-ai/tokenizer` is Anthropic's PUBLISHED tokenizer
@@ -25,7 +25,7 @@ import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const FIXTURES = join(ROOT, "packages", "extensions", "sypi-budget", "fixtures.ts");
+const FIXTURES = join(ROOT, "packages", "extensions", "core", "sypi-budget", "fixtures.ts");
 
 let o200k;
 let cl100k;
@@ -52,13 +52,13 @@ const count = (text) => ({
  * Read the checked-in corpus without importing TypeScript. Fields are matched
  * one at a time rather than as one entry-shaped pattern, because the formatter
  * is free to rewrap the file and a whole-entry pattern silently drops the
- * samples it stops matching — which loses corpus with no error.
+ * samples it stops matching. That behavior loses corpus with no error.
  */
 function fieldPattern(name) {
   return new RegExp(`\\n\\s*${name}:\\s*('(?:[^'\\\\]|\\\\.)*'|"(?:[^"\\\\]|\\\\.)*"),`, "gu");
 }
 
-/** Decode either quote style — the formatter re-quotes strings containing `"`. */
+/** Decode either quote style. The formatter re-quotes strings containing `"`. */
 function decodeLiteral(literal) {
   if (literal.startsWith('"')) return JSON.parse(literal);
   const body = literal.slice(1, -1);
@@ -161,5 +161,5 @@ if (process.argv.includes("--write")) {
   console.log(`calibrate: ${samples.length} samples, recorded counts are current`);
 }
 console.log(
-  "calibrate: run `npx vitest run packages/extensions/sypi-budget` to re-measure the bound against these counts",
+  "calibrate: run `npx vitest run packages/extensions/core/sypi-budget` to re-measure the bound against these counts",
 );

@@ -1,0 +1,201 @@
+.onboarding-root {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: max(28px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+    max(28px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  background: var(--paper, #f7f5f0);
+  color: var(--ink, #1b1840);
+}
+
+.onboarding-shell {
+  width: min(100%, 620px);
+}
+
+.onboarding-shell h1,
+.onboarding-shell h2,
+.onboarding-shell p {
+  margin-top: 0;
+}
+
+.onboarding-shell h1,
+.onboarding-shell h2 {
+  font-family: var(--font-display, Georgia, serif);
+  font-weight: 400;
+  letter-spacing: -0.018em;
+}
+
+.onboarding-shell h1 {
+  max-width: 13ch;
+  margin-bottom: 16px;
+  font-size: clamp(2.25rem, 1.7rem + 2.8vw, 3.65rem);
+  line-height: 1.02;
+}
+
+.onboarding-shell h2 {
+  margin-bottom: 8px;
+  font-size: clamp(1.35rem, 1.15rem + 0.8vw, 1.75rem);
+  line-height: 1.14;
+}
+
+.onboarding-lede,
+.onboarding-section-heading p,
+.onboarding-help,
+.onboarding-status,
+.onboarding-install-status {
+  color: var(--quiet, #625e7f);
+  line-height: 1.55;
+}
+
+.onboarding-lede {
+  max-width: 52ch;
+  margin-bottom: 38px;
+  font-size: 1rem;
+}
+
+.onboarding-pairing,
+.onboarding-install {
+  padding: 26px 0;
+  border-top: 1px solid var(--hairline, #e6e1d6);
+}
+
+.onboarding-form {
+  display: grid;
+  gap: 10px;
+  max-width: 480px;
+}
+
+.onboarding-form label {
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.onboarding-form input {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 13px;
+  border: 1px solid var(--quiet, #625e7f);
+  border-radius: 7px;
+  background: var(--paper, #f7f5f0);
+  color: inherit;
+}
+
+.onboarding-help {
+  margin: -2px 0 7px;
+  font-size: 0.78rem;
+}
+
+.onboarding-primary,
+.onboarding-install-button {
+  min-height: 48px;
+  padding: 10px 18px;
+  border: 1px solid var(--coral-deep, #c24f2e);
+  border-radius: 7px;
+  background: var(--coral, #e8623d);
+  color: #fff;
+  font-weight: 700;
+}
+
+.onboarding-primary:hover,
+.onboarding-install-button:hover {
+  background: var(--coral-deep, #c24f2e);
+}
+
+.onboarding-primary:focus-visible,
+.onboarding-install-button:focus-visible,
+.onboarding-form input:focus-visible,
+.onboarding-guidance summary:focus-visible {
+  outline: 2px solid var(--indigo, #4a4499);
+  outline-offset: 3px;
+}
+
+.onboarding-status,
+.onboarding-error,
+.onboarding-install-status {
+  min-height: 1.4em;
+  margin: 5px 0 0;
+  font-size: 0.8rem;
+}
+
+.onboarding-error {
+  color: var(--danger, #a23e2c);
+}
+
+.onboarding-section-heading p {
+  margin-bottom: 18px;
+  font-size: 0.88rem;
+}
+
+.onboarding-install-button {
+  min-width: 160px;
+}
+
+.onboarding-guidance {
+  margin-top: 18px;
+  border-bottom: 1px solid var(--hairline, #e6e1d6);
+}
+
+.onboarding-guidance details {
+  border-top: 1px solid var(--hairline, #e6e1d6);
+}
+
+.onboarding-guidance summary {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 0;
+  cursor: pointer;
+  font-size: 0.86rem;
+  font-weight: 700;
+  list-style: none;
+}
+
+.onboarding-guidance summary::-webkit-details-marker {
+  display: none;
+}
+
+.onboarding-guidance summary::after {
+  content: "+";
+  color: var(--indigo, #4a4499);
+  font-size: 1.2rem;
+  font-weight: 400;
+}
+
+.onboarding-guidance details[open] summary::after {
+  content: "−";
+}
+
+.onboarding-guidance ol {
+  margin: 0 0 18px 1.25rem;
+  padding: 0;
+  color: var(--quiet, #625e7f);
+  font-size: 0.82rem;
+  line-height: 1.7;
+}
+
+@media (max-width: 560px) {
+  .onboarding-root {
+    display: block;
+    padding-top: max(24px, env(safe-area-inset-top));
+  }
+
+  .onboarding-shell h1 {
+    max-width: 11ch;
+  }
+
+  .onboarding-lede {
+    margin-bottom: 28px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .onboarding-root *,
+  .onboarding-root *::before,
+  .onboarding-root *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

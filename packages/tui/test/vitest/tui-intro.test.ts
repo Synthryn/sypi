@@ -3,27 +3,18 @@
  * to its own last frame when it is not.
  */
 import { describe, expect, it } from "vitest";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { Fg } from "../../../coding-agent/src/core/card.ts";
-import { visibleWidth } from "../../../../core/width.ts";
+import { visibleWidth } from "../../../coding-agent/src/core/tui/width.ts";
 import { Intro } from "../../../coding-agent/src/core/tui/intro.ts";
 import { ONBOARDING_MOTION } from "../../../coding-agent/src/core/tui/motion.ts";
 
 const fg: Fg = (_role, text) => text;
-const ROOT = fileURLToPath(new URL("../../../..", import.meta.url));
 
 function intro(level: "full" | "reduced" | "none", clock: { now: number }): Intro {
   return new Intro({ level, foreground: fg, now: () => clock.now });
 }
 
 describe("Intro", () => {
-  it("uses the package intro owner without a root duplicate", () => {
-    expect(existsSync(join(ROOT, "core/tui/intro.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/intro.ts"))).toBe(true);
-  });
-
   it("assembles the wordmark a character at a time", () => {
     const clock = { now: 0 };
     const reveal = intro("full", clock);
@@ -36,7 +27,7 @@ describe("Intro", () => {
     expect(first.trim()).toBe("s");
     expect(middle.trim().length).toBeGreaterThan(first.trim().length);
     expect(middle).not.toBe(last);
-    expect(last.trim()).toBe(ONBOARDING_MOTION.still);
+    expect(last.trim().toLowerCase()).toBe(ONBOARDING_MOTION.still);
   });
 
   it("grows its rule as the wordmark arrives", () => {
@@ -49,6 +40,47 @@ describe("Intro", () => {
     const settled = reveal.render(60)[1] ?? "";
     expect(early.trim().length).toBeLessThan(settled.trim().length);
     expect(settled.trim().length).toBe(ONBOARDING_MOTION.still.length);
+  });
+
+  it("keeps the intro to its compact signature on wide and narrow terminals", () => {
+    const clock = { now: 0 };
+    const reveal = intro("full", clock);
+    reveal.start();
+    const first = reveal.render(60);
+    clock.now = ONBOARDING_MOTION.periodMs * 2;
+    const next = reveal.render(60);
+
+    expect(first).toHaveLength(2);
+    expect(next).toHaveLength(2);
+    expect(first.join("\n")).not.toBe(next.join("\n"));
+    expect(reveal.render(20)).toHaveLength(2);
+  });
+
+  it("settles the wordmark after its finite reveal", () => {
+    const clock = { now: 0 };
+    const reveal = intro("full", clock);
+    reveal.start();
+    clock.now = ONBOARDING_MOTION.durationMs === "sustained" ? 0 : ONBOARDING_MOTION.durationMs;
+    const afterReveal = reveal.render(60);
+    clock.now += ONBOARDING_MOTION.periodMs;
+    const next = reveal.render(60);
+
+    expect(afterReveal).toEqual(next);
+    expect(reveal.periodMs).toBe(0);
+  });
+
+  it("holds the settled wordmark still in a narrow terminal", () => {
+    const clock = { now: 0 };
+    const reveal = intro("full", clock);
+    reveal.start();
+    clock.now = 2_000;
+    const first = reveal.render(20)[0] ?? "";
+    clock.now += ONBOARDING_MOTION.periodMs;
+    const next = reveal.render(20)[0] ?? "";
+
+    expect(first).toBe(next);
+    expect(first.toLowerCase().trim()).toBe(ONBOARDING_MOTION.still);
+    expect(next.toLowerCase().trim()).toBe(ONBOARDING_MOTION.still);
   });
 
   it("shows the settled frame immediately when motion is reduced or off", () => {
@@ -96,6 +128,6 @@ describe("Intro", () => {
     const clock = { now: 0 };
     const reveal = intro("full", clock);
     expect(reveal.done).toBe(true);
-    expect(reveal.stateKey()).toBe("9");
+    expect(reveal.stateKey()).toBe("9:0");
   });
 });

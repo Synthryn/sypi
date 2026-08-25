@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { PERM_REQUEST, type PermDecision } from "../src/core/subagent-channel.ts";
 import type { SubagentAgentDef } from "../src/core/subagent-facade.ts";
 import { AgentManager, type ManagerDeps } from "../src/core/subagent-manager.ts";
 import { extractTailLines } from "../src/core/subagent-stream.ts";
@@ -86,20 +87,20 @@ describe("extractTailLines", () => {
 });
 
 describe("AgentManager — abort + tail", () => {
-	it("renames and reorders live runs without changing their role task", async () => {
-		const mgr = new AgentManager(managerDeps({}));
-		const first = await mgr.spawn(DEF, "first task");
-		const second = await mgr.spawn({ ...DEF, name: "reviewer" }, "second task");
-		expect(mgr.rename(second.id, "  final reviewer  ")).toEqual({ ok: true });
-		expect(mgr.reorder(second.id, -1)).toEqual({ ok: true });
-		expect(mgr.list().map((record) => [record.name, record.task])).toEqual([
-			["final reviewer", "second task"],
-			["coder", "first task"],
-		]);
-		expect(mgr.rename(first.id, " ")).toEqual({ ok: false, reason: "name is required" });
-	});
+  it("renames and reorders live runs without changing their role task", async () => {
+    const mgr = new AgentManager(managerDeps({}));
+    const first = await mgr.spawn(DEF, "first task");
+    const second = await mgr.spawn({ ...DEF, name: "reviewer" }, "second task");
+    expect(mgr.rename(second.id, "  final reviewer  ")).toEqual({ ok: true });
+    expect(mgr.reorder(second.id, -1)).toEqual({ ok: true });
+    expect(mgr.list().map((record) => [record.name, record.task])).toEqual([
+      ["final reviewer", "second task"],
+      ["coder", "first task"],
+    ]);
+    expect(mgr.rename(first.id, " ")).toEqual({ ok: false, reason: "name is required" });
+  });
 
-	it("appendTail accumulates lines and caps the buffer", async () => {
+  it("appendTail accumulates lines and caps the buffer", async () => {
     const mgr = new AgentManager(managerDeps({}));
     const r = await mgr.spawn(DEF, "task");
     mgr.appendTail(r.id, ["a", "b"]);
@@ -176,5 +177,162 @@ describe("AgentManager — abort + tail", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(mgr.status(r.id)?.status).toBe("failed");
+  });
+
+  it("does not resurrect a record that settled while its permission dialog was open", async () => {
+    let receive: ((message: { type: string; id: string; query: unknown }) => void) | undefined;
+    let settleChild: ((v: { ok: boolean }) => void) | undefined;
+    let resolveDialog: ((decision: PermDecision) => void) | undefined;
+    const mgr = new AgentManager(
+      managerDeps({
+        launch: (_r, _d, _onTail, onControl) => {
+          receive = onControl as typeof receive;
+          return {
+            wait: new Promise<{ ok: boolean }>((res) => {
+              settleChild = res;
+            }),
+            cancel: () => {},
+          };
+        },
+        onPermissionRequest: () =>
+          new Promise((res) => {
+            resolveDialog = res;
+          }),
+      }),
+    );
+    const r = await mgr.spawn(DEF, "t");
+    receive?.({ type: PERM_REQUEST, id: "p1", query: { tool: "bash" } });
+    await Promise.resolve();
+    expect(mgr.status(r.id)?.status).toBe("needs-approval");
+
+    // The child is killed (or exits on its own) while the owner's permission
+    // dialog is still open.
+    settleChild?.({ ok: false });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mgr.status(r.id)?.status).toBe("failed");
+
+    // The dialog now resolves — this must not flip the settled record back
+    // to "running".
+    resolveDialog?.("deny");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mgr.status(r.id)?.status).toBe("failed");
+  });
+
+  it("bounds active children and reserves a ticket exclusively", async () => {
+    const limited = new AgentManager(managerDeps({ maxConcurrent: 1 }));
+    await limited.spawn(DEF, "first");
+    await expect(limited.spawn(DEF, "second")).rejects.toThrow(/concurrency limit/);
+
+    const ticketed = new AgentManager(managerDeps({ maxConcurrent: 2 }));
+    await ticketed.spawn(DEF, "first", { ticket: "release-42" });
+    await expect(ticketed.spawn(DEF, "second", { ticket: " RELEASE-42 " })).rejects.toThrow(
+      /already owned/,
+    );
+  });
+
+  it("records launch failure and cleans up an isolated worktree", async () => {
+    const pruned: string[] = [];
+    const mgr = new AgentManager(
+      managerDeps({
+        launch: () => {
+          throw new Error("child executable missing");
+        },
+        pruneWorktree: async (record) => {
+          pruned.push(record.id);
+        },
+      }),
+    );
+    await expect(mgr.spawn(DEF, "task", { worktree: true })).rejects.toThrow(
+      "child executable missing",
+    );
+    expect(mgr.status("agent-1")?.status).toBe("failed");
+    expect(mgr.status("agent-1")?.result).toContain("launch failed");
+    expect(pruned).toEqual(["agent-1"]);
+  });
+
+  it("cancels on shutdown without deleting an isolated worktree", async () => {
+    let settle: ((value: { ok: boolean }) => void) | undefined;
+    let cancelled = false;
+    const pruned: string[] = [];
+    const mgr = new AgentManager(
+      managerDeps({
+        launch: () => ({
+          wait: new Promise<{ ok: boolean }>((resolve) => {
+            settle = resolve;
+          }),
+          cancel: () => {
+            cancelled = true;
+          },
+        }),
+        pruneWorktree: async (record) => {
+          pruned.push(record.id);
+        },
+        shutdownWaitMs: 100,
+      }),
+    );
+    await mgr.spawn(DEF, "task", { worktree: true });
+    const shuttingDown = mgr.shutdown();
+    expect(cancelled).toBe(true);
+    expect(pruned).toEqual([]);
+    settle?.({ ok: false });
+    await shuttingDown;
+    expect(mgr.status("agent-1")?.status).toBe("failed");
+    expect(pruned).toEqual([]);
+  });
+
+  it("releases an aborted waiter before the child settles", async () => {
+    let settle: ((value: { ok: boolean }) => void) | undefined;
+    const mgr = new AgentManager(
+      managerDeps({
+        launch: () => ({
+          wait: new Promise<{ ok: boolean }>((resolve) => {
+            settle = resolve;
+          }),
+          cancel: () => {},
+        }),
+      }),
+    );
+    await mgr.spawn(DEF, "task");
+    const abort = new AbortController();
+    const pending = mgr.waitFor("agent-1", abort.signal);
+    abort.abort();
+    expect(await pending).toBeUndefined();
+    settle?.({ ok: true });
+    await Promise.resolve();
+    expect(mgr.status("agent-1")?.status).toBe("done");
+  });
+
+  it("serializes merge and prune for one finished agent", async () => {
+    let settle: ((value: { ok: boolean }) => void) | undefined;
+    let releaseMerge: ((value: { ok: boolean }) => void) | undefined;
+    const mgr = new AgentManager(
+      managerDeps({
+        launch: () => ({
+          wait: new Promise<{ ok: boolean }>((resolve) => {
+            settle = resolve;
+          }),
+          cancel: () => {},
+        }),
+        mergeWorktree: () =>
+          new Promise<{ ok: boolean }>((resolve) => {
+            releaseMerge = resolve;
+          }),
+        pruneWorktree: async () => {},
+      }),
+    );
+    await mgr.spawn(DEF, "task", { worktree: true });
+    settle?.({ ok: true });
+    await Promise.resolve();
+    await Promise.resolve();
+    const merging = mgr.merge("agent-1");
+    await Promise.resolve();
+    expect(await mgr.prune("agent-1")).toEqual({
+      ok: false,
+      reason: "agent finalization already in progress",
+    });
+    releaseMerge?.({ ok: true });
+    expect((await merging).ok).toBe(true);
   });
 });

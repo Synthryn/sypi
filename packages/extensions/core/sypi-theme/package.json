@@ -1,0 +1,64 @@
+{
+  "name": "@synthryn/sypi-theme",
+  "version": "0.5.0",
+  "description": "Browse and apply SyPi's shipped terminal themes from /theme. Use it when you want a consistent color system or need to inspect the available theme library. Primary capability: the /theme picker and theme installation location.",
+  "keywords": [
+    "extension",
+    "sypi",
+    "theme"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
+  "license": "MIT",
+  "files": [
+    "README.md",
+    "THIRD-PARTY-NOTICES",
+    "audit.ts",
+    "audit.js",
+    "brand.json",
+    "color.ts",
+    "color.js",
+    "derive.ts",
+    "derive.js",
+    "gallery.json",
+    "index.ts",
+    "index.js",
+    "library.json",
+    "library.ts",
+    "library.js",
+    "literals.ts",
+    "literals.js",
+    "recipes.ts",
+    "recipes.js",
+    "recipe-palette-seeds.ts",
+    "recipe-palette-seeds.js",
+    "roles.ts",
+    "roles.js",
+    "schema.ts",
+    "schema.js",
+    "theme-file.ts",
+    "theme-file.js",
+    "theme.schema.json",
+    "themes/*.json"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./index.js",
+  "scripts": {
+    "build": "tsgo -p tsconfig.build.json && oxfmt --write *.js"
+  },
+  "peerDependencies": {
+    "@synthryn/sypi-coding-agent": "0.5.0"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "sypi": {
+    "extensionApi": ">=0.4 <0.5",
+    "extensions": [
+      "index.js"
+    ]
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "name": "@synthryn/sypi-remote",
+  "version": "0.5.0",
+  "description": "Optional authenticated remote host and official PWA for SyPi",
+  "keywords": [
+    "extension",
+    "multi-agent",
+    "pwa",
+    "remote",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
+  "license": "MIT",
+  "files": [
+    "LICENSE",
+    "README.md",
+    "THIRD-PARTY-NOTICES",
+    "runtime",
+    "web"
+  ],
+  "type": "module",
+  "sideEffects": true,
+  "main": "./runtime/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && oxfmt runtime web",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": {
+    "web-push": "3.6.7"
+  },
+  "devDependencies": {
+    "@types/web-push": "3.6.4"
+  },
+  "peerDependencies": {
+    "@synthryn/sypi-coding-agent": "0.5.0",
+    "typebox": "^1"
+  },
+  "optionalDependencies": {
+    "node-pty": "^1.1.0"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "sypi": {
+    "extensionApi": ">=0.4 <0.5",
+    "extensions": [
+      "runtime/index.js"
+    ]
+  }
+}

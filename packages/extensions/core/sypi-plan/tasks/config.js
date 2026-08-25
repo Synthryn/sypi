@@ -1,0 +1,83 @@
+/**
+ * `.ordna/config.yaml` reader — all keys optional, defaults match ordna's.
+ * Only the `file` storage backend is supported (git-ref/hybrid out of scope).
+ */
+import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
+import { parseYamlBlock } from "./yaml.js";
+export const DEFAULT_CONFIG = {
+  storage: "file",
+  tasksDir: "tasks",
+  statuses: ["todo", "doing", "done"],
+  idPrefix: "T",
+  zeroPaddedIds: 3,
+};
+/** Walk up from `startDir` to the nearest dir containing `.ordna/config.yaml`. */
+export function findOrdnaRoot(startDir) {
+  let dir = resolve(startDir);
+  for (;;) {
+    if (existsSync(join(dir, ".ordna", "config.yaml"))) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) return undefined;
+    dir = parent;
+  }
+}
+function pickString(record, key) {
+  const value = record[key];
+  return typeof value === "string" ? value : undefined;
+}
+function pickNumber(record, key) {
+  const value = record[key];
+  return typeof value === "number" ? value : undefined;
+}
+function pickStringList(record, key) {
+  const value = record[key];
+  if (!Array.isArray(value)) return undefined;
+  return value.map((item) => String(item));
+}
+/** Resolve a task directory only when every existing segment is a real directory. */
+export function resolveTasksDir(root, tasksDir) {
+  const resolved = resolve(root, tasksDir);
+  const relativePath = relative(root, resolved);
+  if (
+    tasksDir === "" ||
+    isAbsolute(tasksDir) ||
+    win32.isAbsolute(tasksDir) ||
+    tasksDir.split(/[\\/]+/).includes("..") ||
+    relativePath === "" ||
+    relativePath === ".." ||
+    relativePath.startsWith("../") ||
+    relativePath.startsWith("..\\") ||
+    isAbsolute(relativePath)
+  ) {
+    throw new Error("ordna tasksDir must be a nonempty relative path below the project root");
+  }
+  let current = root;
+  for (const segment of relativePath.split(sep)) {
+    current = join(current, segment);
+    if (!existsSync(current)) break;
+    if (lstatSync(current).isSymbolicLink()) {
+      throw new Error("ordna tasksDir must be a nonempty relative path below the project root");
+    }
+  }
+  return resolved;
+}
+export function readConfig(root) {
+  const record = parseYamlBlock(readFileSync(join(root, ".ordna", "config.yaml"), "utf8"));
+  const configuredTasksDir = record["tasksDir"];
+  if (configuredTasksDir !== undefined && typeof configuredTasksDir !== "string") {
+    throw new Error("ordna tasksDir must be a nonempty relative path below the project root");
+  }
+  const config = {
+    storage: pickString(record, "storage") ?? DEFAULT_CONFIG.storage,
+    tasksDir: configuredTasksDir ?? DEFAULT_CONFIG.tasksDir,
+    statuses: pickStringList(record, "statuses") ?? DEFAULT_CONFIG.statuses,
+    idPrefix: pickString(record, "idPrefix") ?? DEFAULT_CONFIG.idPrefix,
+    zeroPaddedIds: pickNumber(record, "zeroPaddedIds") ?? DEFAULT_CONFIG.zeroPaddedIds,
+  };
+  if (config.storage !== "file") {
+    throw new Error(`ordna storage "${config.storage}" not supported (file backend only)`);
+  }
+  resolveTasksDir(root, config.tasksDir);
+  return config;
+}

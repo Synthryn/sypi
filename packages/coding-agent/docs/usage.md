@@ -10,55 +10,74 @@ The interface has four main areas:
 
 - **Startup header** - shortcuts, loaded context files, prompt templates, skills, and extensions
 - **Messages** - user messages, assistant responses, tool calls, tool results, notifications, errors, and extension UI
-- **Editor** - where you type; border color indicates the current thinking level
+- **Editor** - input area; border color indicates the current thinking level
 - **Footer** - working directory, session name, token/cache usage, cost, context usage, and current model. Totals include assistant responses, usage reported by tools, and summary generation.
 
 The editor can be replaced temporarily by built-in UI such as `/settings` or by custom extension UI.
 
 ### Editor Features
 
-| Feature | How |
-|---------|-----|
-| File reference | Type `@` to fuzzy-search project files |
-| Path completion | Press Tab to complete paths |
-| Multi-line input | Shift+Enter, or Ctrl+Enter on Windows Terminal |
-| Copy response | Ctrl+X copies the last assistant message; in `/tree`, it copies the selected message |
-| Images | Paste with Ctrl+V, Alt+V on Windows, or drag into the terminal |
-| Shell command | `!command` runs and sends output to the model |
-| Hidden shell command | `!!command` runs without sending output to the model |
-| External editor | Ctrl+G opens `externalEditor`, `$VISUAL`, `$EDITOR`, Notepad on Windows, or `nano` elsewhere |
+| Feature              | How                                                                                          |
+| -------------------- | -------------------------------------------------------------------------------------------- |
+| Context reference    | Type `@` for files, diff, diagnostics, clipboard, latest output, or indexed symbols          |
+| Path completion      | Press Tab to complete paths                                                                  |
+| Multi-line input     | Shift+Enter, or Ctrl+Enter on Windows Terminal                                               |
+| Copy response        | Ctrl+X copies the last assistant message; in `/tree`, it copies the selected message         |
+| Images               | Paste with Ctrl+V, Alt+V on Windows, or drag into the terminal                               |
+| Skills               | Type `$` to fuzzy-search installed skills                                                    |
+| SyPi commands        | Type `/` to fuzzy-search built-in, installed extension, and prompt-template commands         |
+| Inherited commands   | Type `>` to fuzzy-search commands imported from supported external agent configurations      |
+| Shell command        | Type `!` for recent commands and package scripts; output is sent to the model                |
+| Hidden shell command | Type `!!` for the same launcher without sending output to the model                          |
+| Settings deep links  | Type `:` to fuzzy-search a settings category or row                                          |
+| Contextual help      | Type `?` on empty input                                                                      |
+| Quick controls       | Type `=` on empty input                                                                      |
+| History search       | Ctrl+R fuzzy-searches sent prompts, or shell history when the draft starts with `!`          |
+| External editor      | Ctrl+G opens `externalEditor`, `$VISUAL`, `$EDITOR`, Notepad on Windows, or `nano` elsewhere |
 
 See [Keybindings](keybindings.md) for all shortcuts and customization.
 
+Virtual context references are resolved only when a prompt is sent:
+
+- `@diff` attaches the current Git status and diff.
+- `@diagnostics` attaches active startup diagnostics.
+- `@clipboard` attaches clipboard text or an image.
+- `@last-output` attaches the latest shell or tool result.
+- `@symbol:Name` asks CodeGraph for an indexed symbol when CodeGraph is available in the project.
+
+Click model, effort, profile, plan, context, or usage in the footer to open its live control. The
+model, effort, plan, and project-trust controls also have immediate actions in `=` quick controls.
+
 ## Slash Commands
 
-Type `/` in the editor to open command completion. Extensions can register custom commands, skills are available as `/skill:name`, and prompt templates expand via `/templatename`.
+Type `/` in the editor to search built-in commands, installed SyPi extension commands, and native
+prompt templates. Official, optional, and third-party SyPi extensions all use this palette. Type
+`>` to search commands inherited from supported external agent configurations; choosing one invokes
+its `/name` command. Type `:` to search settings categories and rows; choosing one inserts
+`/settings` at that location. Skills are available as `$name`.
 
-| Command | Description |
-|---------|-------------|
-| `/login`, `/logout` | Manage OAuth or API-key credentials |
-| [`/llama`](llama-cpp.md) | Download, load, and unload llama.cpp router models |
-| `/model` | Switch models |
-| `/settings` | Thinking level, theme, message delivery, transport |
-| `/resume` | Pick from previous sessions |
-| `/new` | Start a new session |
-| `/name <name>` | Set session display name |
-| `/session` | Show session file, ID, messages, tokens, and cost |
-| `/tree` | Jump to any point in the session and continue from there |
-| `/trust` | Save project trust decision for future sessions |
-| `/fork` | Create a new session from a previous user message |
-| `/clone` | Duplicate the current active branch into a new session |
-| `/compact [prompt]` | Manually compact context, optionally with custom instructions |
-| `/export [file]` | Export session to HTML or JSONL |
-| `/import <file>` | Import and resume a session from a JSONL file |
-| `/share` | Upload as private GitHub gist with shareable HTML link |
-| `/reload` | Reload keybindings, extensions, skills, prompts, themes, and context files |
-| `/changelog` | Display version history |
-| `/exit` | Exit SyPi (`/quit` is a compatibility alias) |
+| Command                  | Description                                                                |
+| ------------------------ | -------------------------------------------------------------------------- |
+| `/login`, `/logout`      | Manage OAuth or API-key credentials                                        |
+| [`/llama`](llama-cpp.md) | Download, load, and unload llama.cpp router models                         |
+| `/model`                 | Switch models                                                              |
+| `/settings`              | Thinking level, theme, message delivery, transport                         |
+| `/resume`                | Pick from previous sessions                                                |
+| `/new`                   | Start a new session                                                        |
+| `/name <name>`           | Set session display name                                                   |
+| `/session`               | Show session stats and choose import or export                             |
+| `/history`               | Browse recent turns; navigate, fork, or restore files                      |
+| `/tree`                  | Open history with navigation as the default                                |
+| `/trust`                 | Save project trust decision for future sessions                            |
+| `/fork`                  | Create a new session from a previous user message                          |
+| `/clone`                 | Duplicate the current active branch into a new session                     |
+| `/compact [prompt]`      | Manually compact context, optionally with custom instructions              |
+| `/reload`                | Reload keybindings, extensions, skills, prompts, themes, and context files |
+| `/exit`                  | Exit SyPi (`/quit` is a compatibility alias)                               |
 
 ## Message Queue
 
-You can submit messages while the agent is still working:
+Messages can be submitted while the agent is still working:
 
 - **Enter** queues a steering message, delivered after the current assistant turn finishes executing its tool calls.
 - **Alt+Enter** queues a follow-up message, delivered after the agent finishes all work.
@@ -85,8 +104,8 @@ sypi --fork <path|id>    # Fork a session into a new session file
 Useful session commands:
 
 - `/session` shows the current session file and ID.
-- `/tree` navigates the in-file session tree and can summarize abandoned branches.
-- `/fork` creates a new session from an earlier user message.
+- `/history` shows a flat recent-turn list; use `t` to navigate, `f` to fork, or `r` to restore files.
+- `/tree` and `/fork` open that same list with navigation or forking as the default.
 - `/clone` duplicates the current active branch into a new session file.
 - `/compact` summarizes older messages to free context.
 
@@ -125,12 +144,9 @@ If no extension or saved decision applies, `defaultProjectTrust` controls the fa
 
 Use `/trust` in interactive mode to save a project trust decision for future sessions, including trust for the immediate parent folder. It writes `~/.sypi/trust.json` only; the current session is not reloaded, so restart sypi for changes to take effect.
 
+## Exporting Sessions
 
-## Exporting and Sharing Sessions
-
-Use `/export [file]` to write a session to HTML.
-
-Use `/share` to upload a private GitHub gist with a shareable HTML link.
+Use `/session`, choose **export**, then enter an optional destination to write a session to HTML.
 
 ## CLI Reference
 
@@ -160,13 +176,13 @@ See [SyPi Packages](packages.md) for package sources and security notes.
 
 ### Modes
 
-| Flag | Description |
-|------|-------------|
-| default | Interactive mode |
-| `-p`, `--print` | Print response and exit |
-| `--mode json` | Output all events as JSON lines; see [JSON mode](json.md) |
-| `--mode rpc` | RPC mode over stdin/stdout; see [RPC mode](rpc.md) |
-| `--export <in> [out]` | Export a session to HTML |
+| Flag                  | Description                                               |
+| --------------------- | --------------------------------------------------------- |
+| default               | Interactive mode                                          |
+| `-p`, `--print`       | Print response and exit                                   |
+| `--mode json`         | Output all events as JSON lines; see [JSON mode](json.md) |
+| `--mode rpc`          | RPC mode over stdin/stdout; see [RPC mode](rpc.md)        |
+| `--export <in> [out]` | Export a session to HTML                                  |
 
 In print mode, sypi also reads piped stdin and merges it into the initial prompt:
 
@@ -176,50 +192,50 @@ cat README.md | sypi -p "Summarize this text"
 
 ### Model Options
 
-| Option | Description |
-|--------|-------------|
-| `--provider <name>` | Provider, such as `anthropic`, `openai`, or `google` |
-| `--model <pattern>` | Model pattern or ID; supports `provider/id` and optional `:<thinking>` |
-| `--api-key <key>` | API key, overriding environment variables |
-| `--thinking <level>` | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` |
-| `--list-models [search]` | List available models |
+| Option                   | Description                                                            |
+| ------------------------ | ---------------------------------------------------------------------- |
+| `--provider <name>`      | Provider, such as `anthropic`, `openai`, or `google`                   |
+| `--model <pattern>`      | Model pattern or ID; supports `provider/id` and optional `:<thinking>` |
+| `--api-key <key>`        | API key, overriding environment variables                              |
+| `--thinking <level>`     | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`              |
+| `--list-models [search]` | List available models                                                  |
 
 ### Session Options
 
-| Option | Description |
-|--------|-------------|
-| `-c`, `--continue` | Continue the most recent session |
-| `-r`, `--resume` | Browse and select a session |
-| `--session <path\|id>` | Use a specific session file or partial UUID |
-| `--fork <path\|id>` | Fork a session file or partial UUID into a new session |
-| `--session-dir <dir>` | Custom session storage directory |
-| `--no-session` | Ephemeral mode; do not save |
-| `--name <name>`, `-n <name>` | Set session display name at startup |
+| Option                       | Description                                            |
+| ---------------------------- | ------------------------------------------------------ |
+| `-c`, `--continue`           | Continue the most recent session                       |
+| `-r`, `--resume`             | Browse and select a session                            |
+| `--session <path\|id>`       | Use a specific session file or partial UUID            |
+| `--fork <path\|id>`          | Fork a session file or partial UUID into a new session |
+| `--session-dir <dir>`        | Custom session storage directory                       |
+| `--no-session`               | Ephemeral mode; do not save                            |
+| `--name <name>`, `-n <name>` | Set session display name at startup                    |
 
 ### Tool Options
 
-| Option | Description |
-|--------|-------------|
-| `--tools <list>`, `-t <list>` | Allowlist specific built-in, extension, and custom tools |
-| `--exclude-tools <list>`, `-xt <list>` | Disable specific built-in, extension, and custom tools |
-| `--no-builtin-tools`, `-nbt` | Disable built-in tools but keep extension/custom tools enabled |
-| `--no-tools`, `-nt` | Disable all tools |
+| Option                                 | Description                                                    |
+| -------------------------------------- | -------------------------------------------------------------- |
+| `--tools <list>`, `-t <list>`          | Allowlist specific built-in, extension, and custom tools       |
+| `--exclude-tools <list>`, `-xt <list>` | Disable specific built-in, extension, and custom tools         |
+| `--no-builtin-tools`, `-nbt`           | Disable built-in tools but keep extension/custom tools enabled |
+| `--no-tools`, `-nt`                    | Disable all tools                                              |
 
 Built-in tools: `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`.
 
 ### Resource Options
 
-| Option | Description |
-|--------|-------------|
+| Option                       | Description                                          |
+| ---------------------------- | ---------------------------------------------------- |
 | `-e`, `--extension <source>` | Load an extension from path, npm, or git; repeatable |
-| `--no-extensions` | Disable extension discovery |
-| `--skill <path>` | Load a skill; repeatable |
-| `--no-skills` | Disable skill discovery |
-| `--prompt-template <path>` | Load a prompt template; repeatable |
-| `--no-prompt-templates` | Disable prompt template discovery |
-| `--theme <path>` | Load a theme; repeatable |
-| `--no-themes` | Disable theme discovery |
-| `--no-context-files`, `-nc` | Disable `AGENTS.md` and `CLAUDE.md` discovery |
+| `--no-extensions`            | Disable extension discovery                          |
+| `--skill <path>`             | Load a skill; repeatable                             |
+| `--no-skills`                | Disable skill discovery                              |
+| `--prompt-template <path>`   | Load a prompt template; repeatable                   |
+| `--no-prompt-templates`      | Disable prompt template discovery                    |
+| `--theme <path>`             | Load a theme; repeatable                             |
+| `--no-themes`                | Disable theme discovery                              |
+| `--no-context-files`, `-nc`  | Disable `AGENTS.md` and `CLAUDE.md` discovery        |
 
 Combine `--no-*` with explicit flags to load exactly what you need, ignoring settings. Example:
 
@@ -229,15 +245,15 @@ sypi --no-extensions -e ./my-extension.ts
 
 ### Other Options
 
-| Option | Description |
-|--------|-------------|
-| `--system-prompt <text>` | Replace default prompt; context files and skills are still appended |
-| `--append-system-prompt <text>` | Append to system prompt |
-| `--verbose` | Force verbose startup |
-| `-a`, `--approve` | Trust project-local files for this run |
-| `-na`, `--no-approve` | Ignore project-local files for this run |
-| `-h`, `--help` | Show help |
-| `-v`, `--version` | Show version |
+| Option                          | Description                                                         |
+| ------------------------------- | ------------------------------------------------------------------- |
+| `--system-prompt <text>`        | Replace default prompt; context files and skills are still appended |
+| `--append-system-prompt <text>` | Append to system prompt                                             |
+| `--verbose`                     | Force verbose startup                                               |
+| `-a`, `--approve`               | Trust project-local files for this run                              |
+| `-na`, `--no-approve`           | Ignore project-local files for this run                             |
+| `-h`, `--help`                  | Show help                                                           |
+| `-v`, `--version`               | Show version                                                        |
 
 ### File Arguments
 

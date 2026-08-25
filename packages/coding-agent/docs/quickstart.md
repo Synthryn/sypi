@@ -1,6 +1,6 @@
 # Quickstart
 
-This page gets you from install to a useful first sypi session.
+This page covers installation, authentication, and a first SyPi session.
 
 ## Install
 
@@ -32,7 +32,7 @@ bun uninstall -g @synthryn/sypi-coding-agent
 
 Uninstalling sypi leaves settings, credentials, sessions, and installed sypi packages in `~/.sypi/`.
 
-Then start sypi in the project directory you want it to work on:
+Start sypi in the target project directory:
 
 ```bash
 cd /path/to/project

@@ -6,71 +6,63 @@ body:
     id: extension
     attributes:
       label: Extension
-      description: Which extension (or core) is affected? See docs/extensions-map.md.
+      description: Which extension (or core) is affected? See site/docs/build/extension-architecture.md.
       options:
         - core
-        - anthropic-billing
-        - applypatch
         - ask
         - ast-edit
         - atlassian
-        - authnote
-        - bash-timeout
-        - cacheaudit
-        - cc-seed
+        - budget
+        - caffeinate
+        - cd
         - checkpoint
         - code-intel
         - codegraph
         - compaction
         - context
-        - debug
         - digest
+        - discovery
         - doctor
         - drift
-        - effort
+        - editor
+        - ext
         - goal
+        - google-oauth
         - hashline
-        - inclean
-        - jsonheal
-        - kimi-oauth
+        - lazygit
         - loopguard
         - mcp
         - memory
-        - minimax-oauth
         - mysql
         - netpeek
         - notify
         - openrouter
         - osc
-        - outclean
         - permissions
         - plan
         - playbook
         - plumber
-        - profile
-        - prompt
-        - queue
         - redact
+        - refine
+        - remote
         - report
         - rtk
+        - sandbox
+        - scheduler
         - scope
         - scratch
         - sessions
         - skills
         - slashguard
         - slop
-        - statusline
-        - stdin
         - subagents
+        - survey
         - swagger
-        - tasks
-        - tool-pair-guard
-        - toolresult
-        - tools
+        - theme
+        - tracker
         - verify
         - view
         - web
-        - sandbox
         - other / not sure
     validations:
       required: true

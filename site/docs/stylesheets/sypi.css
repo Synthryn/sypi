@@ -1,26 +1,36 @@
-/* Synthryn tokens applied through Material's documented color variables. */
-[data-md-color-scheme="default"] {
-  --md-primary-fg-color: #1b1840;
-  --md-primary-fg-color--light: #4a4499;
-  --md-primary-fg-color--dark: #2e2a6b;
-  --md-accent-fg-color: #c24f2e;
-  --md-default-bg-color: #f7f5f0;
-  --md-default-fg-color: #1b1840;
-  --md-default-fg-color--light: #6b6b76;
-  --md-code-bg-color: #ece9e1;
-  --md-code-fg-color: #1b1840;
+/* SyPi keeps every rendered site surface on one dark canvas. */
+:root,
+[data-md-color-scheme="default"],
+[data-md-color-scheme="slate"] {
+  color-scheme: dark;
+  --sypi-canvas: #0f0820;
+  --sypi-panel: #151225;
+  --sypi-panel-raised: #1d1731;
+  --sypi-line: #393052;
+  --sypi-violet: #a78bfa;
+  --sypi-cyan: #6ee7f9;
+  --sypi-coral: #ff7a8a;
+  --sypi-amber: #ffd166;
+  --sypi-mint: #79f2c0;
+  --sypi-ink: #f8f5ff;
+  --sypi-muted: #b8aecb;
+  --md-primary-fg-color: var(--sypi-violet);
+  --md-primary-fg-color--light: #c4b5fd;
+  --md-primary-fg-color--dark: #7c5ed8;
+  --md-accent-fg-color: var(--sypi-cyan);
+  --md-default-bg-color: var(--sypi-canvas);
+  --md-default-fg-color: var(--sypi-ink);
+  --md-default-fg-color--light: var(--sypi-muted);
+  --md-code-bg-color: var(--sypi-panel);
+  --md-code-fg-color: var(--sypi-ink);
+  --md-typeset-a-color: var(--sypi-cyan);
+  --md-footer-bg-color: #09080e;
+  --md-footer-bg-color--dark: #07060b;
 }
 
-[data-md-color-scheme="slate"] {
-  --md-primary-fg-color: #1b1840;
-  --md-primary-fg-color--light: #4a4499;
-  --md-primary-fg-color--dark: #0f0d29;
-  --md-accent-fg-color: #e8623d;
-  --md-default-bg-color: #1b1840;
-  --md-default-fg-color: #f7f5f0;
-  --md-default-fg-color--light: #c3c0e3;
-  --md-code-bg-color: #2e2a6b;
-  --md-code-fg-color: #f7f5f0;
+html,
+body {
+  background: var(--sypi-canvas);
 }
 
 :root {
@@ -41,14 +51,58 @@
 }
 
 .md-typeset table:not([class]) {
-  border: 1px solid #e6e1d6;
+  border: 1px solid var(--sypi-line);
   border-radius: 8px;
 }
 
 .md-typeset table:not([class]) th {
-  background: color-mix(in srgb, #4a4499 10%, transparent);
+  background: color-mix(in srgb, var(--sypi-violet) 18%, transparent);
 }
 
-[data-md-color-scheme="slate"] .md-typeset table:not([class]) {
-  border-color: #4a4499;
+.md-typeset table:not([class]) tr:nth-child(2n) {
+  background: color-mix(in srgb, var(--sypi-panel) 70%, transparent);
+}
+
+.md-header,
+.md-tabs {
+  background: var(--sypi-panel);
+}
+
+.md-tabs__link--active,
+.md-nav__link--active,
+.md-typeset h1,
+.md-typeset h2,
+.md-typeset h3 {
+  color: var(--sypi-violet);
+}
+
+.md-typeset a:hover,
+.md-nav__link:hover,
+.md-tabs__link:hover {
+  color: var(--sypi-coral);
+}
+
+.md-typeset code {
+  border-color: var(--sypi-line);
+  background: var(--sypi-panel);
+}
+
+.md-typeset blockquote {
+  border-left-color: var(--sypi-cyan);
+}
+
+.md-typeset .admonition,
+.md-typeset details {
+  border-color: var(--sypi-line);
+  background: var(--sypi-panel);
+}
+
+.md-typeset .admonition-title,
+.md-typeset summary {
+  background: var(--sypi-panel-raised);
+}
+
+.md-typeset .admonition-title::before,
+.md-typeset summary::before {
+  color: var(--sypi-amber);
 }

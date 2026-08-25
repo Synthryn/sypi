@@ -1,7 +1,7 @@
 /**
  * Release-boundary checks: version arithmetic, the both-directions comparison
  * of a spec set against the previous release, and package lockstep. Pure over
- * its inputs — the caller supplies the previous manifest, so the git read and
+ * its inputs. The caller supplies the previous manifest, so the git read and
  * the "no previous release" degradation both live in the CLI.
  */
 import type { Problem, SpecManifest } from "./manifest.ts";
@@ -223,7 +223,9 @@ export function compareRelease(
     if (change.to < change.from) {
       problems.push({
         scope,
-        message: `spec/${change.file} revision went backwards r${change.from}->r${change.to} - revisions only increase`,
+        message:
+          `spec/${change.file} revision went backwards r${change.from}->r${change.to} - revisions only increase` +
+          ` — raise it above r${change.from} in spec/manifest.json`,
       });
     }
   }
@@ -296,7 +298,9 @@ function auditSilentChange(next: SpecManifest, change: SilentHashChange): Proble
     return [
       {
         scope,
-        message: `spec/${change.file} has an editorial chain that does not span the released hash to the current one — the byte change is unaccounted for`,
+        message:
+          `spec/${change.file} has an editorial chain that does not span the released hash to the current one — the byte change is unaccounted for` +
+          " — record re-locks spanning the released hash to the current one, or bump the revision",
       },
     ];
   }
@@ -343,7 +347,14 @@ function setProblems(
     ...(expected.length !== expectedSet.size ? ["duplicate release inventory entry"] : []),
     ...(actual.length !== actualSet.size ? [`duplicate ${label} entry`] : []),
   ];
-  return [{ scope, message: `${label} disagrees with release inventory: ${detail.join("; ")}` }];
+  return [
+    {
+      scope,
+      message:
+        `${label} disagrees with release inventory: ${detail.join("; ")}` +
+        " — align them in tooling/release/published-packages.ts",
+    },
+  ];
 }
 
 /**
@@ -377,17 +388,23 @@ export function checkPublishedPackageContract(
     if (pkg === undefined) {
       problems.push({
         scope,
-        message: `release inventory path ${released.path} is not a workspace package`,
+        message:
+          `release inventory path ${released.path} is not a workspace package` +
+          " — remove it from tooling/release/published-packages.ts or add the workspace package",
       });
     } else if (pkg.name !== released.name) {
       problems.push({
         scope,
-        message: `release inventory names ${released.path} as ${released.name}, manifest names it ${pkg.name}`,
+        message:
+          `release inventory names ${released.path} as ${released.name}, manifest names it ${pkg.name}` +
+          " — align the names",
       });
     } else if (pkg.isPrivate) {
       problems.push({
         scope,
-        message: `release inventory includes private package ${released.name}`,
+        message:
+          `release inventory includes private package ${released.name}` +
+          " — remove it from tooling/release/published-packages.ts",
       });
     }
   }
@@ -396,8 +413,9 @@ export function checkPublishedPackageContract(
 
 /**
  * Lockstep: every publishable package carries the product version, and every
- * internal dependency is pinned exactly. A range operator would let a resolver
- * assemble a set spanning two spec sets, which is what lockstep prevents.
+ * dependency on a publishable package is pinned exactly. Private incubator
+ * packages may pin other private packages at 0.0.0 because they are not yet
+ * installable or publishable.
  */
 export function checkLockstep(
   productVersion: string,
@@ -405,7 +423,7 @@ export function checkLockstep(
 ): Problem[] {
   const problems: Problem[] = [];
   const scope = "lockstep";
-  const internal = new Set(packages.map((p) => p.name));
+  const internal = new Map(packages.map((p) => [p.name, p]));
 
   for (const pkg of packages) {
     if (pkg.isPrivate) {
@@ -423,7 +441,9 @@ export function checkLockstep(
     }
 
     for (const [dep, range] of Object.entries(pkg.deps)) {
-      if (!internal.has(dep)) continue;
+      const dependency = internal.get(dep);
+      if (dependency === undefined) continue;
+      if (pkg.isPrivate && dependency.isPrivate && range === "0.0.0") continue;
       if (range !== productVersion) {
         problems.push({
           scope,

@@ -1,5 +1,5 @@
 /**
- * sypi-core/catalog — resolving a model reference against more than one
+ * SyPi catalog resolution. Resolves a model reference against more than one
  * catalog, in a declared order, so a miss can say where it looked.
  *
  * Static sources are read from disk, so default resolution never waits on the
@@ -13,15 +13,8 @@ import { Type, type Static, type TSchema } from "typebox";
 import { Value } from "typebox/value";
 import { getAgentDir } from "../config.ts";
 import { MODELS_DEV_LABEL, readModelsDevIndex } from "./models-dev.ts";
-import {
-  discoverProviderModels,
-  type ProviderDiscoveryOptions,
-} from "./provider-discovery.ts";
-import {
-  readExtConfig,
-  type ConfigCoercer,
-  type ReadExtConfigOptions,
-} from "./profile-config.ts";
+import { discoverProviderModels, type ProviderDiscoveryOptions } from "./provider-discovery.ts";
+import { readExtConfig, type ConfigCoercer, type ReadExtConfigOptions } from "./profile-config.ts";
 import { resolveEffectiveProfile } from "./profile.ts";
 
 export type CatalogSourceId = "provider" | "bundled" | "index" | "models-dev" | "custom";
@@ -118,7 +111,7 @@ export interface CatalogHit {
   readonly found: true;
   readonly provider: string;
   readonly id: string;
-  /** The source that answered — the last one in the order that held the id. */
+  /** The last consulted source that contained the requested id. */
   readonly source: CatalogSourceId;
   readonly consulted: readonly ConsultedSource[];
 }

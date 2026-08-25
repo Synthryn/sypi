@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { piSessionEnvironment } from "./fixtures.ts";
+import { sypiSessionEnvironment } from "./fixtures.ts";
 
 describe("bench harness session environment", () => {
   it("passes only runtime variables and blocks inherited credentials", () => {
@@ -10,7 +10,7 @@ describe("bench harness session environment", () => {
       SERVICE_TOKEN: "must-not-reach-child",
     };
 
-    expect(piSessionEnvironment("/tmp/agent", true, environment)).toEqual({
+    expect(sypiSessionEnvironment("/tmp/agent", true, environment)).toEqual({
       PATH: "/safe/bin",
       LANG: "C",
       SYPI_CODING_AGENT_DIR: "/tmp/agent",

@@ -1,17 +1,12 @@
-import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { describe, expect, it } from "vitest";
 import { auditLogPath, readAuditLog, redactArg, redactUrl } from "@synthryn/sypi-coding-agent";
 import { createHarness } from "../../../test/harness.ts";
 
-const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
-
 describe("core/audit", () => {
-  it("keeps the canonical path and reader in package core", () => {
+  it("keeps the canonical audit log path under the agent state dir", () => {
     createHarness();
-    expect(existsSync(join(repoRoot, "core/audit.ts"))).toBe(false);
-    expect(existsSync(join(repoRoot, "packages/coding-agent/src/core/audit-log.ts"))).toBe(true);
     expect(auditLogPath()).toContain("/audit/audit.jsonl");
   });
 

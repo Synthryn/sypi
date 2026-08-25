@@ -1,10 +1,10 @@
-/**
- * Declarative profile field registry. Every profile key starts here.
- */
-import { type Static, Type } from "typebox";
+/** Declarative profile field registry. */
+import { Type } from "typebox";
+import { PROFILE_MEMORY_FIELD } from "./profile-registry-memory.ts";
 import { PROFILE_TAIL_FIELDS } from "./profile-registry-tail.ts";
+import { PROFILE_SUBAGENT_TOOLS_FIELD, PROFILE_TOOLS_FIELD } from "./profile-registry-tools.ts";
+export { STRICT_FIELDS } from "./profile-registry-strict.ts";
 
-// Fresh Typebox nodes per call (never a shared reference across many properties).
 const optBool = (description: string) => Type.Optional(Type.Boolean({ description }));
 const optNum = (description: string) => Type.Optional(Type.Number({ description }));
 const optStr = (description: string) => Type.Optional(Type.String({ description }));
@@ -28,8 +28,6 @@ const gateSchema = (description: string) =>
     },
     { description },
   );
-
-export type ToggleGate = Static<ReturnType<typeof gateSchema>>;
 
 const THRESHOLD_PAIR_SCHEMA = Type.Object({
   warn: optNum("fraction that turns the meter amber"),
@@ -56,15 +54,24 @@ const userHookSchema = () =>
 
 const userHookList = () => Type.Optional(Type.Array(userHookSchema()));
 
-/**
- * Every field a profile file may set, keyed by name — the one source of truth
- * both profile schemas and the {@link Profile} type derive from. A field
- * declared here is documented, editor-completed, and typed by that single act.
- */
+/** Every editable profile field, keyed by name. */
 export const PROFILE_FIELDS = {
   description: optStr(
     "one line saying who this profile is for; shown beside its name in the picker",
   ),
+  prompt: Type.Optional(
+    Type.Object(
+      {
+        custom: optStr(
+          "replace sypi's generated base instructions; project context, skills, tools, and the working directory are still appended",
+        ),
+        append: optStr("append these instructions after the selected base prompt"),
+      },
+      { description: "system prompt customization" },
+    ),
+  ),
+  tools: PROFILE_TOOLS_FIELD,
+  subagentTools: PROFILE_SUBAGENT_TOOLS_FIELD,
   extensions: Type.Optional(gateSchema("which extensions load")),
   permissions: optStr("permission ruleset name (sypi/permissions/<name>.jsonl)"),
   mcp: Type.Optional(
@@ -113,37 +120,26 @@ export const PROFILE_FIELDS = {
         promote: optBool("try an authenticated larger-context model before automatic compaction"),
         truncateToolResults: optBool("smart-prune stale or oversized tool output"),
         threshold: optNum("context fraction that triggers compaction"),
+        protectedRecentTokens: optNum(
+          "recent tokens protected from compaction when a profile cut is applied",
+        ),
         maxToolResultChars: optNum("per-tool-result character cap before truncation"),
         segments: optBool("segments recovery mode: per-segment markdown + summary pointers"),
       },
       { description: "compaction tunables" },
     ),
   ),
-  memory: Type.Optional(
+  read: Type.Optional(
     Type.Object(
       {
-        reSearch: optBool("re-run memory search after a compaction"),
-        autoCapture: optBool("grow the store from transcript facts"),
-        dream: optBool("gated consolidation pass over the store"),
-        localEmbedder: Type.Optional(
-          Type.Union(
-            [
-              Type.Boolean(),
-              Type.Object({
-                module: optStr("module id of the embedder to import"),
-                footprintMb: optNum("resident footprint to budget for, in MiB"),
-              }),
-            ],
-            {
-              description:
-                "offline local embedder: true for the defaults, or the module and footprint to use; absent or too large for free memory falls back to fastembed",
-            },
-          ),
+        structuralSummaryThreshold: optNum(
+          "line count at which a file read requests a structural summary",
         ),
       },
-      { description: "memory tunables (sypi-memory)" },
+      { description: "read-tool structural summary threshold (coding-agent)" },
     ),
   ),
+  memory: PROFILE_MEMORY_FIELD,
   rtk: Type.Optional(
     Type.Object(
       {
@@ -162,6 +158,38 @@ export const PROFILE_FIELDS = {
         contextMeter: optBool("context-window meter"),
         follow: optBool("follow the active file"),
         egress: optBool("outbound-request counter"),
+        order: Type.Optional(
+          Type.Array(
+            Type.Union([
+              Type.Literal("blocked"),
+              Type.Literal("model"),
+              Type.Literal("context"),
+              Type.Literal("usageLimit"),
+              Type.Literal("tps"),
+              Type.Literal("follow"),
+              Type.Literal("branch"),
+              Type.Literal("profile"),
+              Type.Literal("agent"),
+              Type.Literal("agentsPill"),
+              Type.Literal("cost"),
+              Type.Literal("cache"),
+              Type.Literal("tokens"),
+              Type.Literal("latency"),
+              Type.Literal("egress"),
+              Type.Literal("usage"),
+              Type.Literal("elapsed"),
+              Type.Literal("tempo"),
+              Type.Literal("goal"),
+              Type.Literal("dir"),
+              Type.Literal("plan"),
+              Type.Literal("none"),
+            ]),
+            {
+              description:
+                "statusline segment order (whitelist; unlisted segments hide, absent = built-in order); keep in sync with hud-render STATUSLINE_SEGMENT_IDS",
+            },
+          ),
+        ),
         thresholds: Type.Optional(
           Type.Object(
             {
@@ -195,12 +223,12 @@ export const PROFILE_FIELDS = {
   style: Type.Optional(
     Type.Object(
       {
-        terseOutput: optBool("terse-prose rule in the system prompt (default on)"),
-        minimalSolution: optBool("smallest-change rule in the system prompt (default on)"),
+        terseOutput: optBool("direct-response rule in the system prompt (default on)"),
+        minimalSolution: optBool("minimum-correct-change rule in the system prompt (default on)"),
       },
       {
         description:
-          "standing style rules appended to every system prompt, subagents included; each is independent and on unless set to false",
+          "standing response and change rules appended to every system prompt, subagents included; each is independent and on unless set to false",
       },
     ),
   ),
@@ -243,21 +271,6 @@ export const PROFILE_FIELDS = {
     Type.Object(
       { ttlDays: optNum("days a session's scratch dir survives (default 7)") },
       { description: "scratch workspace (sypi-scratch)" },
-    ),
-  ),
-  notepad: Type.Optional(
-    Type.Object(
-      {
-        enabled: optBool("persist a session-local work note near the usage threshold (default on)"),
-        threshold: Type.Optional(
-          Type.Number({
-            minimum: 0,
-            maximum: 1,
-            description: "remaining-token fraction that triggers the work note (default 0.1)",
-          }),
-        ),
-      },
-      { description: "low-usage session work note (sypi core)" },
     ),
   ),
   ext: Type.Optional(
@@ -373,7 +386,6 @@ export const PROFILE_FIELDS = {
         searchBackend: optStr("pin search to one backend name"),
         searchChain: optStrArr("ordered search backends; first with results wins"),
         searxngUrl: optStr("SearXNG instance URL"),
-        cookieReuse: optBool("reuse browser cookies for fetches"),
       },
       { description: "web access backends (sypi-web); by name, never credentials" },
     ),
@@ -406,8 +418,6 @@ export const PROFILE_FIELDS = {
   providers: Type.Optional(
     Type.Object(
       {
-        minimax: Type.Optional(Type.Object({ host: optStr("API host") })),
-        kimi: Type.Optional(Type.Object({ home: optStr("API home") })),
         google: Type.Optional(
           Type.Object({
             geminiCliVersion: optStr("pin the CLI version reported in the identity headers"),
@@ -539,6 +549,9 @@ export const PROFILE_FIELDS = {
         mcpTailLines: optNum(
           "trailing lines kept when non-JSON MCP output is collapsed (default 5)",
         ),
+        virtualRead: optBool(
+          "allow trusted sessions to re-read spilled tool results through sypi://toolresult paths",
+        ),
         hardResultBytes: optNum("hard byte ceiling on one tool result's text (default 131072)"),
         hardDetailsBytes: optNum(
           "hard byte ceiling on one result's structured details (default 16384)",
@@ -581,19 +594,3 @@ export const PROFILE_FIELDS = {
   ),
   ...PROFILE_TAIL_FIELDS,
 } as const;
-
-export const STRICT_FIELDS = [
-  "extensions",
-  "permissions",
-  "mcp",
-  "model",
-  "theme",
-  "skills",
-  "subagentPreset",
-  "effort",
-  "bashTimeout",
-  "compaction",
-  "memory",
-  "rtk",
-  "inclean",
-] as const;

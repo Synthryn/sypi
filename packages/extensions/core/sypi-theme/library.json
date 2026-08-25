@@ -1,0 +1,168 @@
+{
+  "$comment": [
+    "The shipped theme library is dark-only.",
+    "Every identity has its own semantic palette on a dark canvas.",
+    "Depth variants are runtime fallbacks, not additional picker identities.",
+    "default names the theme applied when a profile does not pin one."
+  ],
+  "default": "synthryn",
+  "themes": [
+    {
+      "name": "synthryn",
+      "file": "themes/synthryn.json",
+      "family": "dark",
+      "depth": "truecolor",
+      "backgrounds": ["#1B1C22", "#1B1C22"],
+      "label": "Synthryn",
+      "summary": "canonical Synthryn coral, indigo, mist, and mint"
+    },
+    {
+      "name": "maple",
+      "file": "themes/maple.json",
+      "family": "dark",
+      "depth": "truecolor",
+      "backgrounds": ["#1E1E1F", "#1E1E1F"],
+      "label": "Maple",
+      "summary": "low-saturation slate, blue, green, and peach on a dark canvas",
+      "waives": ["separation"],
+      "waiver": "authored before the separation rule and kept for its warm direction - its added/removed and attention/danger pairs need the +/- glyph and labels as non-colour cues"
+    },
+    {
+      "name": "slate",
+      "file": "themes/slate.json",
+      "family": "dark",
+      "depth": "truecolor",
+      "backgrounds": ["#20232D", "#20232D"],
+      "label": "Slate",
+      "summary": "cool blue-violet slate with mint status signals"
+    },
+    {
+      "name": "dracula",
+      "file": "themes/dracula.json",
+      "family": "dark",
+      "depth": "truecolor",
+      "backgrounds": ["#282A36", "#282A36"],
+      "label": "Dracula",
+      "summary": "purple, cyan, pink, and green on Dracula charcoal"
+    },
+    {
+      "name": "one-dark",
+      "file": "themes/one-dark.json",
+      "family": "dark",
+      "depth": "truecolor",
+      "backgrounds": ["#282C34", "#282C34"],
+      "label": "One Dark",
+      "summary": "editorial blue, cyan, purple, and green"
+    },
+    {
+      "name": "gruvbox-dark",
+      "file": "themes/gruvbox-dark.json",
+      "family": "dark",
+      "depth": "truecolor",
+      "backgrounds": ["#282828", "#282828"],
+      "label": "Gruvbox Dark",
+      "summary": "earthy orange, aqua, yellow, and red"
+    },
+    {
+      "name": "nord",
+      "file": "themes/nord.json",
+      "family": "dark",
+      "depth": "truecolor",
+      "backgrounds": ["#2E3440", "#2E3440"],
+      "label": "Nord",
+      "summary": "arctic frost blue with restrained status tones"
+    },
+    {
+      "name": "tokyo-night",
+      "file": "themes/tokyo-night.json",
+      "family": "dark",
+      "depth": "truecolor",
+      "backgrounds": ["#1A1B26", "#1A1B26"],
+      "label": "Tokyo Night",
+      "summary": "electric blue, purple, teal, and rose"
+    },
+    {
+      "name": "catppuccin-mocha",
+      "file": "themes/catppuccin-mocha.json",
+      "family": "dark",
+      "depth": "truecolor",
+      "backgrounds": ["#1E1E2E", "#1E1E2E"],
+      "label": "Catppuccin Mocha",
+      "summary": "soft mauve, blue, peach, and green pastels"
+    },
+    {
+      "name": "rose-pine",
+      "file": "themes/rose-pine.json",
+      "family": "dark",
+      "depth": "truecolor",
+      "backgrounds": ["#191724", "#191724"],
+      "label": "Rose Pine",
+      "summary": "muted rose, pine, foam, and iris"
+    },
+    {
+      "name": "solarized-dark",
+      "file": "themes/solarized-dark.json",
+      "family": "dark",
+      "depth": "truecolor",
+      "backgrounds": ["#002B36", "#002B36"],
+      "label": "Solarized Dark",
+      "summary": "Solarized blue-green ground with precise accents"
+    },
+    {
+      "name": "monokai",
+      "file": "themes/monokai.json",
+      "family": "dark",
+      "depth": "truecolor",
+      "backgrounds": ["#272822", "#272822"],
+      "label": "Monokai",
+      "summary": "neon pink, cyan, green, and orange"
+    },
+    {
+      "name": "github-dark",
+      "file": "themes/github-dark.json",
+      "family": "dark",
+      "depth": "truecolor",
+      "backgrounds": ["#0D1117", "#0D1117"],
+      "label": "GitHub Dark",
+      "summary": "neutral charcoal with blue links and clear status colors"
+    },
+    {
+      "name": "ayu-mirage",
+      "file": "themes/ayu-mirage.json",
+      "family": "dark",
+      "depth": "truecolor",
+      "backgrounds": ["#1F2430", "#1F2430"],
+      "label": "Ayu Mirage",
+      "summary": "warm orange, cyan, mint, and violet"
+    },
+    {
+      "name": "synthryn-256",
+      "file": "themes/synthryn-256.json",
+      "family": "dark",
+      "depth": "palette",
+      "backgrounds": ["#1B1C22", "#1B1C22"],
+      "label": "Synthryn 256",
+      "summary": "Synthryn palette for 256-color terminals"
+    },
+    {
+      "name": "maple-256",
+      "file": "themes/maple-256.json",
+      "family": "dark",
+      "depth": "palette",
+      "backgrounds": ["#1E1E1F", "#1E1E1F"],
+      "label": "Maple 256",
+      "summary": "Maple palette for 256-color terminals",
+      "waives": ["separation"],
+      "waiver": "the palette-index fallback carries Maple's warm direction; added/removed and attention/danger retain labels and +/- glyphs when colour is compressed"
+    },
+    {
+      "name": "synthryn-16",
+      "file": "themes/synthryn-16.json",
+      "family": "dark",
+      "depth": "ansi16",
+      "backgrounds": ["#1B1C22", "#1B1C22"],
+      "label": "Synthryn 16",
+      "summary": "Synthryn semantic slots for 16-color terminals"
+    }
+  ]
+}

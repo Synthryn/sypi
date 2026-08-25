@@ -1,6 +1,8 @@
 import {
   type Component,
   getKeybindings,
+  type PointerIntent,
+  type RenderContext,
   truncateToWidth,
   wrapTextWithAnsi,
 } from "@synthryn/sypi-tui";
@@ -72,8 +74,16 @@ export class StartupDiagnosticsInboxComponent implements Component {
   }
 
   setDiagnostics(diagnostics: readonly StartupDiagnostic[]): void {
+    const selectedId = this.diagnostics[this.selectedIndex]?.id;
     this.diagnostics = diagnostics;
-    this.selectedIndex = Math.min(this.selectedIndex, Math.max(0, diagnostics.length - 1));
+    const preservedIndex =
+      selectedId === undefined
+        ? -1
+        : diagnostics.findIndex((diagnostic) => diagnostic.id === selectedId);
+    this.selectedIndex =
+      preservedIndex >= 0
+        ? preservedIndex
+        : Math.min(this.selectedIndex, Math.max(0, diagnostics.length - 1));
     if (diagnostics.length === 0) this.expanded = false;
   }
 
@@ -113,13 +123,54 @@ export class StartupDiagnosticsInboxComponent implements Component {
     }
   }
 
-  render(width: number): string[] {
+  private handlePointer(index: number | undefined, intent: PointerIntent): void {
+    if (intent.kind === "dismiss") {
+      if (this.expanded) {
+        this.expanded = false;
+        this.options.onDismiss?.();
+      }
+      return;
+    }
+    if (intent.kind === "scroll") {
+      if (!this.expanded || this.diagnostics.length === 0) return;
+      this.selectedIndex = Math.min(
+        this.diagnostics.length - 1,
+        Math.max(0, this.selectedIndex + intent.delta),
+      );
+      return;
+    }
+    if (intent.kind === "hover") {
+      if (!this.expanded || index === undefined) return;
+      this.selectedIndex = Math.min(this.diagnostics.length - 1, Math.max(0, index));
+      return;
+    }
+    if (intent.kind !== "activate") return;
+    if (!this.expanded) {
+      this.expanded = true;
+      return;
+    }
+    if (index === undefined) return;
+    this.selectedIndex = index;
+    const selected = this.diagnostics[index];
+    if (selected !== undefined) this.options.onAction?.(selected);
+  }
+
+  render(width: number, context?: RenderContext): string[] {
     const columns = columnsFor(width);
     if (this.diagnostics.length === 0) return [];
     if (!this.expanded) {
       const first = this.diagnostics[0];
       if (!first) return [];
       const line = `${compactSummary(this.diagnostics)} — ${first.summary} · ${actionHint(first.action)}`;
+      context?.publish({
+        id: "startup-diagnostics",
+        column: 0,
+        row: 0,
+        width: columns,
+        height: 1,
+        clickOnly: true,
+        handlePointer: (intent) => this.handlePointer(undefined, intent),
+      });
       return [
         theme.surface(
           "panelBg",
@@ -132,9 +183,11 @@ export class StartupDiagnosticsInboxComponent implements Component {
     const lines = [
       theme.bold(theme.fg("accent", `diagnostics · ${compactSummary(this.diagnostics)}`)),
     ];
+    const pointerSpans: Array<{ id: string; index: number; row: number; height: number }> = [];
     for (let index = 0; index < this.diagnostics.length; index += 1) {
       const diagnostic = this.diagnostics[index];
       if (!diagnostic) continue;
+      const start = lines.length;
       const selected = index === this.selectedIndex;
       const marker = selected ? ">" : " ";
       const summary = `${marker} ${diagnostic.summary}`;
@@ -149,9 +202,48 @@ export class StartupDiagnosticsInboxComponent implements Component {
         const action = `  ${diagnostic.action.label}`;
         lines.push(theme.fg("accent", truncateToWidth(action, columns, "…")));
       }
+      pointerSpans.push({ id: diagnostic.id, index, row: start, height: lines.length - start });
     }
-    const legend = `${keyHint("tui.select.up", "select")} · ${keyHint("tui.select.confirm", "open remedy")} · ${keyHint("tui.select.cancel", "close")}`;
+    const legend = `${keyHint("tui.select.up", "select")} · wheel select · ${keyHint("tui.select.confirm", "open remedy")} · click open remedy · ${keyHint("tui.select.cancel", "close")}`;
     lines.push(truncateToWidth(legend, columns, "…"));
+    context?.publish({
+      id: "startup-diagnostics-surface",
+      column: 0,
+      row: 0,
+      width: columns,
+      height: lines.length,
+      handlePointer: (intent) => this.handlePointer(undefined, intent),
+    });
+    context?.publish({
+      id: "startup-diagnostics-wheel",
+      column: 0,
+      row: 0,
+      width: columns,
+      height: lines.length,
+      wheelOnly: true,
+      handlePointer: (intent) => this.handlePointer(undefined, intent),
+    });
+    for (const span of pointerSpans) {
+      context?.publish({
+        id: `startup-diagnostic-${span.index}`,
+        column: 0,
+        row: span.row,
+        width: columns,
+        height: Math.max(1, span.height),
+        clickOnly: true,
+        activateOnRelease: true,
+        captureKey: `startup-diagnostic:${span.id}`,
+        handlePointer: (intent) => this.handlePointer(span.index, intent),
+      });
+      context?.publish({
+        id: `startup-diagnostic-${span.index}-hover`,
+        column: 0,
+        row: span.row,
+        width: columns,
+        height: Math.max(1, span.height),
+        handlePointer: (intent) => this.handlePointer(span.index, intent),
+      });
+    }
     return lines.map((line) => theme.surface("panelBg", line, columns));
   }
 }

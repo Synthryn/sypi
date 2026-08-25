@@ -6,6 +6,7 @@
  * point of the file.
  */
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -15,7 +16,12 @@ import {
   satisfiesExtensionApi,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import { afterEach, describe, expect, it } from "vitest";
-import { reachableReleaseTags, selectPreviousReleaseTag } from "../scripts/check-spec.ts";
+import {
+  checkReleaseBaseline,
+  reachableReleaseTags,
+  selectPreviousReleaseTag,
+} from "../scripts/check-spec.ts";
+import { PUBLISHED_PACKAGES } from "../tooling/release/published-packages.ts";
 import {
   bumpBetween,
   checkPublishedPackageContract,
@@ -346,6 +352,25 @@ describe("previous release selection", () => {
     );
   });
 
+  it("fails when a recorded release cannot be compared against", () => {
+    const problems = checkReleaseBaseline({ kind: "absent", reason: "shallow checkout" }, true);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]?.scope).toBe("release-boundary");
+    expect(problems[0]?.message).toMatch(/fetch the tags/u);
+  });
+
+  it("fails when a release tag exists but the baseline still says none", () => {
+    const problems = checkReleaseBaseline({ kind: "found", tag: "v0.4.0" }, false);
+    expect(problems.map((problem) => problem.message).join()).toMatch(
+      /set RELEASE_TAGGED to true/u,
+    );
+  });
+
+  it("skips the comparison only for a recorded first release", () => {
+    expect(checkReleaseBaseline({ kind: "absent", reason: "no tag" }, false)).toEqual([]);
+    expect(checkReleaseBaseline({ kind: "found", tag: "v0.4.0" }, true)).toEqual([]);
+  });
+
   it("discards release tags that are not ancestors of the build", () => {
     const reachable = reachableReleaseTags(
       "v0.1.0\nv0.2.0\nv9.0.0\nnot-a-release\n",
@@ -400,6 +425,32 @@ describe("package lockstep", () => {
     const out = checkLockstep("0.1.0", [pkg({ isPrivate: true })]);
     expect(out.map((p) => p.message).join()).toMatch(/stay at 0\.0\.0/u);
   });
+
+  it("allows private incubator packages to pin private dependencies at 0.0.0", () => {
+    const set = [
+      pkg({ name: "@scope/a", path: "packages/a/package.json", isPrivate: true, version: "0.0.0" }),
+      pkg({
+        name: "@scope/b",
+        path: "packages/b/package.json",
+        isPrivate: true,
+        version: "0.0.0",
+        deps: { "@scope/a": "0.0.0" },
+      }),
+    ];
+    expect(checkLockstep("0.1.0", set)).toEqual([]);
+  });
+
+  it("keeps publishable packages from pinning private dependencies", () => {
+    const set = [
+      pkg({ name: "@scope/a", path: "packages/a/package.json", isPrivate: true, version: "0.0.0" }),
+      pkg({
+        name: "@scope/b",
+        path: "packages/b/package.json",
+        deps: { "@scope/a": "0.0.0" },
+      }),
+    ];
+    expect(checkLockstep("0.1.0", set)).toHaveLength(1);
+  });
 });
 
 describe("published package contract", () => {
@@ -451,7 +502,44 @@ describe("published package contract", () => {
 
   it("makes release publishing use the verified inventory", () => {
     const workflow = readFileSync(join(ROOT, ".github", "workflows", "release.yml"), "utf8");
-    expect(workflow).toContain("npx tsx scripts/publish-packages.ts");
+    expect(workflow).toContain("npx tsx scripts/release/publish-packages.ts");
+  });
+
+  it("binds public export maps to the normative package spec", () => {
+    const entries: Array<readonly [string, readonly string[]]> = [];
+    for (const publishedPackage of PUBLISHED_PACKAGES) {
+      const packageManifest: unknown = JSON.parse(
+        readFileSync(join(ROOT, publishedPackage.path, "package.json"), "utf8"),
+      );
+      if (
+        typeof packageManifest !== "object" ||
+        packageManifest === null ||
+        Array.isArray(packageManifest)
+      ) {
+        throw new Error(`${publishedPackage.path}/package.json is not an object`);
+      }
+      const exportsValue: unknown = Reflect.get(packageManifest, "exports");
+      const subpaths =
+        typeof exportsValue === "object" && exportsValue !== null && !Array.isArray(exportsValue)
+          ? Object.keys(exportsValue)
+              .filter((key) => key === "." || key.startsWith("./"))
+              .toSorted()
+          : [];
+      entries.push([publishedPackage.name, subpaths.length > 0 ? subpaths : ["."]]);
+    }
+    const contract = JSON.stringify(
+      Object.fromEntries(entries.toSorted(([left], [right]) => left.localeCompare(right))),
+    );
+    const digest = createHash("sha256").update(contract).digest("hex");
+    const packagesSpec = readFileSync(join(ROOT, "spec", "packages.md"), "utf8");
+
+    expect(
+      packagesSpec,
+      "package exports changed without updating spec/packages.md and its manifest revision",
+    ).toContain(`Public export-map SHA-256: \`sha256:${digest}\``);
+    expect(packagesSpec).toMatch(
+      /^\| `@synthryn\/sypi-tui`\s+\| `\.`, `\.\/components\/\*`\s+\|/mu,
+    );
   });
 });
 

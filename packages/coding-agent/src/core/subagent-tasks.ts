@@ -2,13 +2,13 @@
  * sypi-coding-agent/subagent-tasks — batch orchestration helpers over the task board
  * (collision preview, ticket↔worktree binding + auto-close).
  *
- * This extension may NOT import sypi-tasks. The on-disk task board is a
+ * This module may NOT import sypi-tasks. The on-disk task board is a
  * documented markdown-with-frontmatter contract (ordna-compatible), so this
- * reads and writes it directly through its package state paths — never a cross-extension
- * import. Source detection mirrors sypi-tasks/store.ts (`.ordna/config.yaml`
- * → bare `tasks/` → product per-project store) so both see the
- * same board, but the two share no code. Everything here is deterministic and
- * zero-LLM.
+ * reads and writes it directly through its package state paths — never an
+ * extension import. Source detection mirrors sypi-tasks/store.ts
+ * (`.ordna/config.yaml` → bare `tasks/` → product per-project store) so both
+ * see the same board, but the two share no code. Everything here is
+ * deterministic and zero-LLM.
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -214,21 +214,35 @@ function findTaskFile(dir: string, id: string): string | undefined {
   return undefined;
 }
 
-/** Read + parse every task file in `dir` (id from frontmatter, filename fallback). */
-export function listTasks(dir: string): RawTask[] {
+/** Tasks parsed from a board directory, plus any non-fatal read failures. */
+export interface ListTasksResult {
+  tasks: RawTask[];
+  /** Directory- or file-level read failures; empty on a genuinely empty board. */
+  errors: string[];
+}
+
+/** Read + parse every task file in `dir` (id from frontmatter, filename fallback).
+ *  A directory or per-file read failure is reported in `errors`, not swallowed
+ *  into an indistinguishable empty board. */
+export function listTasks(dir: string): ListTasksResult {
+  const errors: string[] = [];
   let names: string[];
   try {
     names = readdirSync(dir);
-  } catch {
-    return [];
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "failed to read task directory";
+    errors.push(`tasks: ${message}`);
+    return { tasks: [], errors };
   }
   const tasks: RawTask[] = [];
-  for (const name of [...names].sort()) {
+  for (const name of [...names].toSorted()) {
     if (!TASK_FILE.test(name)) continue;
     let text: string;
     try {
       text = readFileSync(join(dir, name), "utf8");
-    } catch {
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "failed to read task file";
+      errors.push(`tasks: ${name}: ${message}`);
       continue;
     }
     const { fm, body } = splitFrontmatter(text);
@@ -240,7 +254,7 @@ export function listTasks(dir: string): RawTask[] {
     });
   }
   tasks.sort((a, b) => compareIds(a.id, b.id));
-  return tasks;
+  return { tasks, errors };
 }
 
 // ── file-scope derivation + collision analysis ──────────────────────────────────
@@ -377,6 +391,8 @@ export interface CollisionReport {
   serialize: string[][];
   /** Unknown-scope tickets — cannot be proven disjoint, so serialize to be safe. */
   unknown: string[];
+  /** Board read failures (directory or per-file); empty on a genuinely empty board. */
+  errors: string[];
 }
 
 /**
@@ -389,7 +405,7 @@ export function analyzeCollisions(scopes: readonly TicketScope[]): CollisionRepo
   const unknown = scopes
     .filter((s) => s.source === "none" || s.files.length === 0)
     .map((s) => s.id)
-    .sort(compareIds);
+    .toSorted(compareIds);
 
   const adj = new Map<string, Set<string>>();
   for (const scope of known) adj.set(scope.id, new Set());
@@ -426,18 +442,18 @@ export function analyzeCollisions(scopes: readonly TicketScope[]): CollisionRepo
       }
     }
     if (component.length === 1 && component[0] !== undefined) parallel.push(component[0]);
-    else serialize.push(component.sort(compareIds));
+    else serialize.push(component.toSorted(compareIds));
   }
   parallel.sort(compareIds);
   serialize.sort((x, y) => compareIds(x[0] ?? "", y[0] ?? ""));
 
-  return { scopes: [...scopes], pairs, parallel, serialize, unknown };
+  return { scopes: [...scopes], pairs, parallel, serialize, unknown, errors: [] };
 }
 
 /** Build the collision preview for a cwd's board, optionally scoped to `ids`. */
 export function collisionReport(cwd: string, ids?: readonly string[]): CollisionReport {
   const source = resolveTaskSource(cwd);
-  const tasks = listTasks(source.dir);
+  const { tasks, errors } = listTasks(source.dir);
   const byKey = new Map<string, RawTask>();
   for (const task of tasks) {
     const key = idKey(task.id);
@@ -454,13 +470,16 @@ export function collisionReport(cwd: string, ids?: readonly string[]): Collision
             : ticketScope(task.id, task.fm, task.body);
         })
       : tasks.map((task) => ticketScope(task.id, task.fm, task.body));
-  return analyzeCollisions(selected);
+  return { ...analyzeCollisions(selected), errors };
 }
 
 /** Render the collision preview as terminal text for the tool result. */
 export function renderCollisionReport(report: CollisionReport): string {
-  if (report.scopes.length === 0) return "no tasks found to analyze";
+  if (report.scopes.length === 0) {
+    return report.errors.length > 0 ? report.errors.join("\n") : "no tasks found to analyze";
+  }
   const lines: string[] = [`collision preview — ${report.scopes.length} ticket(s)`];
+  if (report.errors.length > 0) lines.push(...report.errors);
   if (report.parallel.length > 0) {
     lines.push(`parallel (disjoint, fire together): ${report.parallel.join(", ")}`);
   }
@@ -532,11 +551,13 @@ export function closeTicket(cwd: string, ticketId: string): CloseResult {
   const displayId = yamlScalar(fm, "id") ?? ticketId;
   const current = yamlScalar(fm, "status");
   if (current === terminal) return { ok: true, note: `ticket ${displayId} already ${terminal}` };
-  const stamped = rewriteFrontmatterScalar(
-    rewriteFrontmatterScalar(text, "status", terminal),
-    "updated_at",
-    utcToday(),
-  );
+  const closed = rewriteFrontmatterScalar(text, "status", terminal);
+  // rewriteFrontmatterScalar no-ops on a missing key; claiming success then
+  // would leave the board stale while reporting the ticket closed.
+  if (closed === text) {
+    return { ok: false, note: `ticket ${displayId} has no status field to rewrite` };
+  }
+  const stamped = rewriteFrontmatterScalar(closed, "updated_at", utcToday());
   try {
     writeFileSync(file, stamped);
   } catch {

@@ -18,6 +18,7 @@ import {
   projectDir,
   projectOverrideDir,
   projectSlug,
+  scratchDir,
   sessionSummaryCachePath,
   stateDir,
 } from "../src/core/paths.ts";
@@ -105,6 +106,16 @@ describe("core/paths", () => {
     expect(() => stateDir(join("..", "outside"))).toThrow(
       "state directory must stay below product state root",
     );
+  });
+
+  it("creates and repairs per-session scratch directories", () => {
+    const home = useTempProductHome();
+    const existing = join(home, "scratch", "session-a");
+    mkdirSync(existing, { recursive: true, mode: 0o755 });
+    chmodSync(existing, 0o755);
+
+    expect(scratchDir("session-a")).toBe(existing);
+    expect(statSync(existing).mode & 0o777).toBe(0o700);
   });
 
   it("uses package-owned state paths and repairs directory permissions", () => {

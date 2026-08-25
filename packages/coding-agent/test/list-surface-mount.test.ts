@@ -19,10 +19,7 @@ function surface(): ListSurface {
     density: "dense",
     showLegend: false,
   });
-  result.setItems([
-    { header: { foreground: "accent", content: ["first"] } },
-    { header: "second" },
-  ]);
+  result.setItems([{ header: { foreground: "accent", content: ["first"] } }, { header: "second" }]);
   return result;
 }
 

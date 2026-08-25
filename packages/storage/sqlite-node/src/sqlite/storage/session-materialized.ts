@@ -13,12 +13,6 @@ export interface EntryMaterializedRow {
   payload: string;
 }
 
-export interface ModelThinkingConfig {
-  provider: string;
-  modelId: string;
-  thinkingLevel: ThinkingLevel;
-}
-
 export interface SessionMaterializedState {
   name: string | undefined;
   messageCount: number;
@@ -27,7 +21,6 @@ export interface SessionMaterializedState {
   totalTokens: number;
   costTotal: number;
   labelsById: Map<string, string>;
-  modelThinkingConfigs: ModelThinkingConfig[];
   currentModel: { provider: string; modelId: string } | null;
   currentThinkingLevel: ThinkingLevel | null;
 }
@@ -41,38 +34,6 @@ interface SessionMaterializedSummary {
   costTotal: number;
   currentModel?: { provider: string; modelId: string } | null;
   currentThinkingLevel?: ThinkingLevel | null;
-}
-
-function compareModelThinkingConfig(left: ModelThinkingConfig, right: ModelThinkingConfig): number {
-  return (
-    left.provider.localeCompare(right.provider) ||
-    left.modelId.localeCompare(right.modelId) ||
-    left.thinkingLevel.localeCompare(right.thinkingLevel)
-  );
-}
-
-function normalizeModelThinkingConfigs(
-  configs: readonly ModelThinkingConfig[],
-): ModelThinkingConfig[] {
-  const unique = new Map<string, ModelThinkingConfig>();
-  for (const config of configs) {
-    unique.set(`${config.provider}\u0000${config.modelId}\u0000${config.thinkingLevel}`, config);
-  }
-  const normalized = [...unique.values()];
-  normalized.sort(compareModelThinkingConfig);
-  return normalized;
-}
-
-function addModelThinkingConfig(
-  state: SessionMaterializedState,
-  provider: string,
-  modelId: string,
-  thinkingLevel: ThinkingLevel,
-): void {
-  state.modelThinkingConfigs = normalizeModelThinkingConfigs([
-    ...state.modelThinkingConfigs,
-    { provider, modelId, thinkingLevel },
-  ]);
 }
 
 export function isThinkingLevel(value: unknown): value is ThinkingLevel {
@@ -131,7 +92,6 @@ export function createEmptyMaterializedState(): SessionMaterializedState {
     totalTokens: 0,
     costTotal: 0,
     labelsById: new Map<string, string>(),
-    modelThinkingConfigs: [],
     currentModel: null,
     currentThinkingLevel: null,
   };
@@ -156,21 +116,10 @@ export function applyEntryToMaterializedState(
     }
     case "model_change":
       state.currentModel = { provider: entry.provider, modelId: entry.modelId };
-      if (state.currentThinkingLevel) {
-        addModelThinkingConfig(state, entry.provider, entry.modelId, state.currentThinkingLevel);
-      }
       break;
     case "thinking_level_change":
       if (!isThinkingLevel(entry.thinkingLevel)) break;
       state.currentThinkingLevel = entry.thinkingLevel;
-      if (state.currentModel) {
-        addModelThinkingConfig(
-          state,
-          state.currentModel.provider,
-          state.currentModel.modelId,
-          entry.thinkingLevel,
-        );
-      }
       break;
     case "message": {
       state.messageCount += 1;
@@ -181,9 +130,6 @@ export function applyEntryToMaterializedState(
       state.totalTokens += usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
       state.costTotal += usage.costTotal;
       state.currentModel = { provider: usage.provider, modelId: usage.modelId };
-      if (state.currentThinkingLevel) {
-        addModelThinkingConfig(state, usage.provider, usage.modelId, state.currentThinkingLevel);
-      }
       break;
     }
     case "compaction":
@@ -243,7 +189,7 @@ function parseSummary(json: string): SessionMaterializedSummary {
       error instanceof Error ? error : undefined,
     );
   }
-  if (!isRecord(parsed) || Array.isArray(parsed)) {
+  if (!isRecord(parsed)) {
     throw invalidSession("materialized session summary is not an object");
   }
   const currentModel = parsed.currentModel;
@@ -305,7 +251,6 @@ export function materializedStateFromRows(
     totalTokens: summary.totalTokens,
     costTotal: summary.costTotal,
     labelsById: new Map<string, string>(),
-    modelThinkingConfigs: [],
     currentModel: summary.currentModel ?? null,
     currentThinkingLevel: summary.currentThinkingLevel ?? null,
   };
@@ -330,9 +275,6 @@ export function materializedStateFromRows(
       } else {
         state.labelsById.delete(payload.targetId);
       }
-      continue;
-    }
-    if (row.type !== "label") {
     }
   }
   return state;
@@ -366,17 +308,16 @@ export function entryMaterializedValues(
           payload: JSON.stringify({ targetId: entry.targetId, label: entry.label ?? null }),
         },
       ];
-    case "model_change":
-    case "thinking_level_change":
-    case "message":
-      return [];
     case "active_tools_change":
     case "branch_summary":
     case "compaction":
     case "custom":
     case "custom_message":
     case "leaf":
+    case "message":
+    case "model_change":
     case "session_info":
+    case "thinking_level_change":
       return [];
     default: {
       const exhaustive: never = entry;

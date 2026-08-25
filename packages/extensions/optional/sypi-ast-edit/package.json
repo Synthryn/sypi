@@ -1,0 +1,41 @@
+{
+  "name": "@synthryn/sypi-ast-edit",
+  "version": "0.5.0",
+  "description": "Optional extension: Search code structurally and preview or apply project-authorized rewrites through ast-grep. Use it when text search is too loose for a syntax-aware change. Primary capability: the ast_edit tool; ast-grep must be available on PATH before use.",
+  "keywords": [
+    "ast-edit",
+    "extension",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
+  "license": "MIT",
+  "files": [
+    "README.md",
+    "THIRD-PARTY-NOTICES",
+    "index.d.ts",
+    "index.js",
+    "optional-tool.js"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "dependencies": {
+    "typebox": "1.1.38"
+  },
+  "peerDependencies": {
+    "@synthryn/sypi-coding-agent": "0.5.0"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "sypi": {
+    "extensionApi": ">=0.4 <0.5",
+    "extensions": [
+      "index.js"
+    ]
+  }
+}

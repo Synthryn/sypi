@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
-import type { Column, LineBuilder } from "../src/core/tui/layout.ts";
-import { box, hstack, padTo, vstack } from "../src/core/tui/layout.ts";
+import {
+  type Column,
+  type LineBuilder,
+  box,
+  hstack,
+  padTo,
+  vstack,
+} from "../src/core/tui/layout.ts";
+
 import { visibleWidth } from "../src/core/tui/width.ts";
 
 const RED = "\x1b[31m";
