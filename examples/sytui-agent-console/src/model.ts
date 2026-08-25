@@ -18,6 +18,7 @@ import {
   ControllerSet,
   DialogController,
   ListController,
+  TableController,
   TextInputController,
   TranscriptController,
   VirtualizationController,
@@ -41,6 +42,7 @@ export interface AgentConsoleControllers {
   readonly palette: ListController;
   readonly paletteQuery: TextInputController;
   readonly paletteQueryRef: SytuiInputAttachment;
+  readonly table: TableController;
   readonly transcript: TranscriptController;
   readonly activity: VirtualizationController;
 }
@@ -99,6 +101,7 @@ export function createAgentConsoleModel(): AgentConsoleModel {
     editor: controllers.editor,
     palette: controllers.palette,
     paletteQuery: controllers.paletteQuery,
+    table: controllers.table,
     transcript: controllers.transcript,
     activity: controllers.activity,
   });
@@ -156,6 +159,14 @@ function createControllers(): AgentConsoleControllers {
     }),
     paletteQuery,
     paletteQueryRef: createInputRef(paletteQuery),
+    table: new TableController({
+      items: [
+        { id: "101", label: "compile" },
+        { id: "102", label: "tests" },
+        { id: "103", label: "release" },
+        { id: "104", label: "docs" },
+      ],
+    }),
     transcript: new TranscriptController({
       entries: INITIAL_TRANSCRIPT,
       maxEntries: TRANSCRIPT_MAX_ENTRIES,
@@ -229,8 +240,12 @@ function createActions(
     "selection.scroll": (context) =>
       scrollActivity(controllers.activity, update, scrollDelta(context)),
     "table.select": (context) => {
-      const selected = tableSelectionOffset(context.actionId, controllers.activity.snapshot.offset);
-      scrollActivityTo(controllers.activity, update, selected);
+      const selected = requireController(dispatchControllerAction(controllers.table, context));
+      const item = selected.snapshot.items[selected.snapshot.activeIndex];
+      const rowId = item === undefined ? undefined : Number(item.id);
+      if (rowId !== undefined && Number.isSafeInteger(rowId)) {
+        update((state) => ({ ...state, selectedActivity: rowId }));
+      }
     },
   });
 }
@@ -267,11 +282,6 @@ function updateActivityOffset(offset: number, update: StateUpdater): void {
   update((state) =>
     state.selectedActivity === offset ? state : { ...state, selectedActivity: offset },
   );
-}
-
-function tableSelectionOffset(actionId: string, currentOffset: number): number {
-  const parsed = Number(actionId);
-  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : currentOffset;
 }
 
 interface StreamHandlers {
@@ -459,6 +469,7 @@ function disposeModel(
     controllers.editor,
     controllers.palette,
     controllers.paletteQuery,
+    controllers.table,
     controllers.transcript,
     controllers.activity,
   ] as const;

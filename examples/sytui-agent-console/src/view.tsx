@@ -114,6 +114,7 @@ function renderOutputPanel(
                 label: "run jobs",
                 columns: TABLE_COLUMNS,
                 rows: TABLE_ROWS,
+                controller: controllers.table,
                 viewportColumns: Math.max(1, Math.floor(viewport.columns / 2)),
                 navigation: true,
               }),

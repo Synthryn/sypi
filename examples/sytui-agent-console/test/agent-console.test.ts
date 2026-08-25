@@ -400,8 +400,12 @@ describe("agent console consumer", () => {
     const model = createAgentConsoleModel();
     const renderer = testRender(model.source, rendererOptions(model, { columns: 80, rows: 32 }));
 
+    const rowNode = renderer.screen.getByRole("row", { name: "row 101" });
+    const rowNodeId = BigInt(requireValue(rowNode.nodeId, "active run jobs row was not rendered"));
     const table = requireValue(
-      renderer.output.interaction.hitRegions.find((region) => region.targetId === 101n),
+      renderer.output.interaction.hitRegions.find((region) =>
+        matchesNodeId(region.ownerId, region.targetId, rowNodeId),
+      ),
       "active run jobs row was not hit-testable",
     );
     await renderer.user.click(table.rect.column, table.rect.row);
@@ -444,8 +448,12 @@ describe("agent console consumer", () => {
     const model = createAgentConsoleModel();
     const renderer = testRender(model.source, rendererOptions(model, { columns: 80, rows: 32 }));
 
+    const rowNode = renderer.screen.getByRole("row", { name: "row 102" });
+    const rowNodeId = BigInt(requireValue(rowNode.nodeId, "tests job row was not rendered"));
     const row = requireValue(
-      renderer.output.interaction.hitRegions.find((region) => region.targetId === 102n),
+      renderer.output.interaction.hitRegions.find((region) =>
+        matchesNodeId(region.ownerId, region.targetId, rowNodeId),
+      ),
       "tests job row was not hit-testable",
     );
     const beforeRowSelect = captureFrameText(renderer.frame);
