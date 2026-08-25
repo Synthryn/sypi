@@ -31,6 +31,7 @@ import {
   buildReleaseCandidateReceipt,
   validateReleaseCandidateReceipt,
 } from "./release-candidate-pack-receipt.mjs";
+import { REQUIRED_CONSUMER_ADAPTER_COVERAGE } from "./release-candidate-pack-consumer-adapters.mjs";
 import { writeConsumer } from "./release-candidate-pack-consumer.mjs";
 import {
   createChildEnvironment,
@@ -914,6 +915,36 @@ test("binds comprehensive consumer evidence to the exact packed artifact", () =>
           pointerId: 21,
         },
       },
+      adapterCoverage: REQUIRED_CONSUMER_ADAPTER_COVERAGE,
+      adapters: {
+        auth: {
+          events: [
+            "malformed-rejected",
+            "handler-unavailable",
+            "cancelled",
+            "disposed",
+            "redacted-failure",
+          ],
+        },
+        settings: {
+          events: ["malformed-rejected", "submit-unavailable", "disposed", "redacted-failure"],
+        },
+        extensions: {
+          events: ["malformed-rejected", "capability-unavailable", "closed", "redacted-failure"],
+        },
+        "external-editor": {
+          events: [
+            "malformed-rejected",
+            "failed-bridge",
+            "cancelled",
+            "disposed",
+            "redacted-failure",
+          ],
+        },
+        rollback: {
+          events: ["malformed-rejected", "rollback-unavailable", "settled", "redacted-failure"],
+        },
+      },
       writes: 2,
     },
   };
@@ -971,6 +1002,19 @@ test("binds comprehensive consumer evidence to the exact packed artifact", () =>
     () => validateReleaseCandidateReceipt(forgedSemantic, artifact),
     /activation evidence is incomplete/u,
   );
+  const incompleteAdapters = structuredClone(receipt);
+  incompleteAdapters.consumer.takeover.adapterCoverage.pop();
+  incompleteAdapters.receiptHash = digestText(
+    canonicalJson(
+      Object.fromEntries(
+        Object.entries(incompleteAdapters).filter(([key]) => key !== "receiptHash"),
+      ),
+    ),
+  );
+  assert.throws(
+    () => validateReleaseCandidateReceipt(incompleteAdapters, artifact),
+    /adapter coverage is incomplete/u,
+  );
 });
 
 test("writes a digest-bound consumer harness instead of an unbound registry probe", () => {
@@ -1005,6 +1049,9 @@ test("writes a digest-bound consumer harness instead of an unbound registry prob
     assert.match(source, /touchCancel/u);
     assert.match(source, /multiContact/u);
     assert.match(source, /pointerId/u);
+    assert.match(source, /adapterCoverage/u);
+    assert.match(source, /SYTUI_AUTH_HANDLER_UNAVAILABLE/u);
+    assert.match(source, /SYTUI_COMPONENT_CAPABILITY_DENIED/u);
     assert.match(source, /focusStep/u);
     assert.match(source, /accessibility/u);
     assert.match(source, /process\.memoryUsage\(\)/u);

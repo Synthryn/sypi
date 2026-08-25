@@ -1,4 +1,8 @@
 import { sameJson } from "./release-candidate-pack-support.mjs";
+import {
+  consumerAdapterHarnessSource,
+  validateAdapterTakeoverEvidence,
+} from "./release-candidate-pack-consumer-adapters.mjs";
 import { consumerSemanticHarnessSource } from "./release-candidate-pack-consumer-semantics.mjs";
 import * as semanticValidation from "./release-candidate-pack-consumer-semantics-validation.mjs";
 
@@ -23,12 +27,14 @@ export function validateConsumerTakeoverCoverage(takeover) {
     throw new Error("release candidate consumer takeover interaction coverage is incomplete");
   }
   semanticValidation.validateSemanticTakeoverEvidence(takeover);
+  validateAdapterTakeoverEvidence(takeover);
 }
 
 export function consumerHarnessSource(artifact) {
   return `const REQUIRED_TAKEOVER_COVERAGE = ${JSON.stringify(REQUIRED_CONSUMER_TAKEOVER_COVERAGE)};
 const REQUIRED_TAKEOVER_SEMANTICS = ${JSON.stringify(semanticValidation.REQUIRED_CONSUMER_TAKEOVER_SEMANTICS)};
 let takeoverInteractionCoverage = [], takeoverSemanticCoverage = [], takeoverSemanticEvidence = null;
+let takeoverAdapterCoverage = [], takeoverAdapterEvidence = null;
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const packageDigests = Object.fromEntries(
   Object.entries(expected.packageDigests).map(([name, expectedDigest]) => {
@@ -154,6 +160,7 @@ async function createAppWorkload() {
   assert.ok(artifacts.accessibility.nodes.some((node) => node.role === "button"), "packed button accessibility state is missing");
 
   ${consumerSemanticHarnessSource()}
+  ${consumerAdapterHarnessSource()}
 
   current.input.emitData("\\u001b[A");
   const keyStep = await current.app.step();

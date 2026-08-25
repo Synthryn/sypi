@@ -3,7 +3,7 @@ const budget = (maxLines, maxComplexity, nextSplit) =>
 
 export const RELEASE_CANDIDATE_PACK_CONSUMER_BUDGETS = Object.freeze({
   "scripts/sytui/release-candidate-pack-budget-consumer.mjs": budget(
-    26,
+    36,
     4,
     "consumer budget table",
   ),
@@ -12,7 +12,12 @@ export const RELEASE_CANDIDATE_PACK_CONSUMER_BUDGETS = Object.freeze({
     maxComplexity: 20,
     nextSplit: "consumer fixture source from tarball staging",
   }),
-  "scripts/sytui/release-candidate-pack-consumer-harness.mjs": budget(239, 20, "split"),
+  "scripts/sytui/release-candidate-pack-consumer-harness.mjs": budget(245, 20, "split"),
+  "scripts/sytui/release-candidate-pack-consumer-adapters.mjs": budget(
+    190,
+    32,
+    "adapter evidence from packed consumer execution",
+  ),
   "scripts/sytui/release-candidate-pack-consumer-semantics.mjs": budget(
     174,
     1,
