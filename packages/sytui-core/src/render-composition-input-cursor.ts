@@ -44,6 +44,16 @@ export function resolveInputCursorCoordinates(input: {
 }): InputCursorCoordinates | null {
   const base = locateInputCursorBase(input);
   if (!isCaretVisibleInExplicitViewport(input, base.column)) return null;
+  // A narrow single-line window can omit a wide tail while still retaining a
+  // preceding span. Do not place the caret after that span: it would visually
+  // report an insertion point before content that is actually still hidden.
+  if (
+    !input.multiline &&
+    input.spans.length > 0 &&
+    !hasInputCaretBoundary(input.spans, input.offset)
+  ) {
+    return null;
+  }
   if (!isInputCursorWithinVisibleRect(base.row, base.column, input.visible)) return null;
 
   const hardBreaksBeforeCaret = inputHardBreaksBeforeCaret(
@@ -345,4 +355,8 @@ function hasCaretSpan(
   offset: number,
 ): boolean {
   return spans.some((span) => span.sourceStart <= offset && span.sourceEnd >= offset);
+}
+
+function hasInputCaretBoundary(spans: readonly InputRenderedSpan[], offset: number): boolean {
+  return spans.some((span) => span.sourceStart === offset || span.sourceEnd === offset);
 }

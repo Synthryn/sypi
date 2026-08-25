@@ -1638,6 +1638,20 @@ describe("SyTUI scene render pipeline", () => {
     expect(result.frame.spans.map((span) => span.text).join("")).toBe("f");
   });
 
+  it("does not place a single-line caret before an omitted wide tail", () => {
+    const value = "a👩‍💻";
+    const result = requireResult(
+      renderScene(withInput(value, 2), {
+        focusedNodeId: "14",
+        inputSelection: { cursor: value.length },
+        viewport: { columns: 2, rows: 2 },
+      }),
+    );
+
+    expect(result.frame.spans.map((span) => span.text)).toEqual(["a"]);
+    expect(result.frame.cursor).toBeNull();
+  });
+
   it.each([20, 40, 80, 120])(
     "renders multiline input text and caret inside the %d-column frame",
     (columns) => {
