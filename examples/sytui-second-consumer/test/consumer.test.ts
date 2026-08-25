@@ -6,6 +6,7 @@ import {
   createApp,
   type AppSource,
   type RenderContext,
+  type SytuiProcessFailureEvent,
   type SytuiProcessHooks,
   type SytuiProcessSignal,
   type UIActionContext,
@@ -102,6 +103,25 @@ class TestProcessHooks implements SytuiProcessHooks {
     this.#listeners.get(signal)?.delete(listener);
     if (this.removeFailures.has(signal)) throw new Error(`signal cleanup failed: ${signal}`);
     return this;
+  }
+
+  raise(_signal: SytuiProcessSignal): void {
+    return;
+  }
+
+  onFailure(_event: SytuiProcessFailureEvent, _listener: (cause: unknown) => void): this {
+    return this;
+  }
+
+  removeFailureListener(
+    _event: SytuiProcessFailureEvent,
+    _listener: (cause: unknown) => void,
+  ): this {
+    return this;
+  }
+
+  rethrow(cause: unknown): never {
+    throw cause;
   }
 }
 
