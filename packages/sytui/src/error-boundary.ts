@@ -1,4 +1,5 @@
 import type { SytuiApp } from "./index.ts";
+import { adaptInteractionArtifacts } from "./artifact-boundary.ts";
 import { isOwnedTerminalAppError, type TerminalAppError } from "@sytui/host-node";
 import { isOwnedSytuiAppError, SytuiAppError } from "./errors.ts";
 import {
@@ -157,10 +158,17 @@ function unwrapSingleSourceCleanup(value: unknown): unknown {
 
 /** Wrap one assembled app without exposing the host implementation classes. */
 export function adaptPublicApp<State>(app: SytuiApp<State>): SytuiApp<State> {
+  const artifactCache = new WeakMap<object, SytuiApp<State>["interaction"]["artifacts"]>();
   const interaction = Object.freeze({
     get artifacts(): SytuiApp<State>["interaction"]["artifacts"] {
       try {
-        return app.interaction.artifacts;
+        const artifacts = app.interaction.artifacts;
+        if (artifacts === null) return null;
+        const cached = artifactCache.get(artifacts);
+        if (cached !== undefined) return cached;
+        const detached = adaptInteractionArtifacts(artifacts);
+        artifactCache.set(artifacts, detached);
+        return detached;
       } catch (cause: unknown) {
         throw adaptThrownFailure(cause);
       }
