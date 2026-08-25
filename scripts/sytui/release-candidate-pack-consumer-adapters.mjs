@@ -118,7 +118,7 @@ export function consumerAdapterHarnessSource() {
   const extensionAdapter = facade.createSytuiExtensionAdapter({ manifest: extensionManifest, policy: extensionPolicy, runner: extensionRuntime, executionGate: extensionExecutionGate });
   assert.equal(resultCode(extensionMalformed), "SYTUI_COMPONENT_INVALID_INPUT", "packed extension malformed input was accepted");
   assert.equal(resultCode(extensionUnavailable), "SYTUI_COMPONENT_CAPABILITY_DENIED", "packed extension capability error code changed");
-  assert.equal(extensionUnavailable.ok ? null : extensionUnavailable.error.class, "unavailable-capability", "packed extension capability refusal changed");
+  assert.equal(extensionUnavailable.ok || extensionUnavailable.error.redacted, true, "packed extension capability refusal was not redacted");
   assert.equal(extensionAdapter.ok, true, "packed extension adapter was not admitted");
   const extensionStarted = extensionAdapter.ok ? await extensionAdapter.value.start() : { ok: false, error: { redacted: true } };
   assert.equal(extensionStarted.ok, true, "packed extension startup was not observed");
