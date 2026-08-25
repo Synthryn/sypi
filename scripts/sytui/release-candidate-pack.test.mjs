@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -26,7 +28,13 @@ import {
   resolveTarballDestination,
   validateReleaseCandidate,
 } from "./release-candidate-pack-validation.mjs";
-import { acquireLock, lockPath } from "./release-candidate-pack-publication-safety.mjs";
+import {
+  acquireLock,
+  createPublicationParentGuard,
+  lockPath,
+  writeJournal,
+} from "./release-candidate-pack-publication-safety.mjs";
+import { statIdentity } from "./release-candidate-pack-publication-ownership.mjs";
 import {
   buildReleaseCandidateReceipt,
   validateReleaseCandidateReceipt,
@@ -172,6 +180,31 @@ async function waitForFiles(paths) {
     await new Promise((resolve) => setTimeout(resolve, 2));
   }
   throw new Error("lock contender barrier timed out");
+}
+
+function mappedPublicationParent(logicalParent, boundParent) {
+  const boundPath = (path) => join(boundParent, path.slice(logicalParent.length + 1));
+  return {
+    assertCurrent() {},
+    bindPath(path) {
+      return boundPath(path);
+    },
+    createFile(path, payload, mode) {
+      const target = boundPath(path);
+      writeFileSync(target, payload, { flag: "wx", mode });
+      return "1:1";
+    },
+    readFile(path) {
+      return { identity: "1:1", payload: readFileSync(boundPath(path), "utf8") };
+    },
+    removePath(path) {
+      rmSync(boundPath(path), { force: true, recursive: true });
+    },
+    renamePath(source, target) {
+      renameSync(boundPath(source), boundPath(target));
+    },
+    sync() {},
+  };
 }
 
 function assertCauseMessage(error, pattern) {
@@ -731,6 +764,123 @@ test("synchronizes three stale-lock contenders and admits none", async () => {
   } finally {
     for (const { child } of started) child.kill();
     rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("binds journal and lock mutations to the admitted parent", () => {
+  const root = mkdtempSync(join(tmpdir(), "sytui-release-publication-binding-"));
+  const bound = mkdtempSync(join(tmpdir(), "sytui-release-publication-bound-"));
+  const logicalLock = join(root, "candidate.lock");
+  const logicalJournal = join(root, "candidate.journal");
+  const output = join(root, "candidate");
+  const parentGuard = mappedPublicationParent(root, bound);
+  try {
+    const release = acquireLock(logicalLock, output, parentGuard);
+    assert.equal(existsSync(logicalLock), false);
+    assert.equal(existsSync(join(bound, "candidate.lock")), true);
+    release();
+    assert.equal(existsSync(join(bound, "candidate.lock")), false);
+
+    writeJournal(
+      logicalJournal,
+      { backup: null, output, phase: "prepared", temporary: join(root, "temporary") },
+      parentGuard,
+    );
+    assert.equal(existsSync(logicalJournal), false);
+    assert.equal(existsSync(join(bound, "candidate.journal")), true);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+    rmSync(bound, { force: true, recursive: true });
+  }
+});
+
+test("keeps descriptor-bound lock release away from a swapped parent", () => {
+  const root = mkdtempSync(join(tmpdir(), "sytui-release-lock-parent-swap-"));
+  const movedRoot = mkdtempSync(join(tmpdir(), "sytui-release-lock-parent-moved-"));
+  const moved = join(movedRoot, "original");
+  const attackerRoot = mkdtempSync(join(tmpdir(), "sytui-release-lock-parent-attacker-"));
+  const attackerTarget = join(attackerRoot, "target");
+  mkdirSync(attackerTarget);
+  const sentinel = join(attackerTarget, "sentinel.txt");
+  writeFileSync(sentinel, "attacker sentinel\n");
+  const rootStats = lstatSync(root);
+  const baseGuard = createPublicationParentGuard(root, realpathSync(root), statIdentity(rootStats));
+  let swapped = false;
+  const parentGuard = {
+    ...baseGuard,
+    renamePath(source, target, replace) {
+      baseGuard.renamePath(source, target, replace);
+      if (!swapped) {
+        swapped = true;
+        renameSync(root, moved);
+        symlinkSync(attackerTarget, root, "dir");
+      }
+    },
+  };
+  const path = lockPath(root, "candidate");
+  try {
+    const release = acquireLock(path, join(root, "candidate"), parentGuard);
+    assert.doesNotThrow(() => release());
+    assert.equal(swapped, true);
+    assert.equal(readFileSync(sentinel, "utf8"), "attacker sentinel\n");
+    assert.deepEqual(readdirSync(attackerTarget), ["sentinel.txt"]);
+  } finally {
+    baseGuard.close();
+    rmSync(root, { force: true, recursive: true });
+    rmSync(movedRoot, { force: true, recursive: true });
+    rmSync(attackerRoot, { force: true, recursive: true });
+  }
+});
+
+test("keeps descriptor-bound journal replacement away from a swapped parent", () => {
+  const root = mkdtempSync(join(tmpdir(), "sytui-release-journal-parent-swap-"));
+  const movedRoot = mkdtempSync(join(tmpdir(), "sytui-release-journal-parent-moved-"));
+  const moved = join(movedRoot, "original");
+  const attackerRoot = mkdtempSync(join(tmpdir(), "sytui-release-journal-parent-attacker-"));
+  const attackerTarget = join(attackerRoot, "target");
+  mkdirSync(attackerTarget);
+  const sentinel = join(attackerTarget, "sentinel.txt");
+  writeFileSync(sentinel, "attacker sentinel\n");
+  const baseGuard = createPublicationParentGuard(
+    root,
+    realpathSync(root),
+    statIdentity(lstatSync(root)),
+  );
+  let swapped = false;
+  const parentGuard = {
+    ...baseGuard,
+    renamePath(source, target, replace) {
+      baseGuard.renamePath(source, target, replace);
+      if (!swapped) {
+        swapped = true;
+        renameSync(root, moved);
+        symlinkSync(attackerTarget, root, "dir");
+      }
+    },
+  };
+  try {
+    assert.throws(
+      () =>
+        writeJournal(
+          join(root, "candidate.journal"),
+          {
+            backup: null,
+            output: join(root, "candidate"),
+            phase: "prepared",
+            temporary: join(root, "temporary"),
+          },
+          parentGuard,
+        ),
+      /release candidate publication parent changed/u,
+    );
+    assert.equal(swapped, true);
+    assert.equal(readFileSync(sentinel, "utf8"), "attacker sentinel\n");
+    assert.deepEqual(readdirSync(attackerTarget), ["sentinel.txt"]);
+  } finally {
+    baseGuard.close();
+    rmSync(root, { force: true, recursive: true });
+    rmSync(movedRoot, { force: true, recursive: true });
+    rmSync(attackerRoot, { force: true, recursive: true });
   }
 });
 

@@ -3,7 +3,7 @@ const budget = (maxLines, maxComplexity, nextSplit) =>
 
 export const RELEASE_CANDIDATE_PACK_PUBLICATION_BUDGETS = Object.freeze({
   "scripts/sytui/release-candidate-pack-budget-publication.mjs": budget(
-    32,
+    50,
     4,
     "publication budget table",
   ),
@@ -16,6 +16,26 @@ export const RELEASE_CANDIDATE_PACK_PUBLICATION_BUDGETS = Object.freeze({
     100,
     16,
     "descriptor-bound publication mutations",
+  ),
+  "scripts/sytui/release-candidate-pack-publication-rename.mjs": budget(
+    56,
+    16,
+    "descriptor-bound rename operations",
+  ),
+  "scripts/sytui/release-candidate-pack-publication-create.mjs": budget(
+    100,
+    24,
+    "descriptor-bound file creation and reads",
+  ),
+  "scripts/sytui/release-candidate-pack-publication-stat.mjs": budget(
+    56,
+    16,
+    "descriptor-bound path inspection",
+  ),
+  "scripts/sytui/release-candidate-pack-publication-lock-create.mjs": budget(
+    48,
+    12,
+    "lock admission from publication file creation",
   ),
   "scripts/sytui/release-candidate-pack-publication-remove.mjs": budget(
     64,

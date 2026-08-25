@@ -1,35 +1,12 @@
-import { spawnSync } from "node:child_process";
 import { basename, isAbsolute, relative, resolve, sep } from "node:path";
 
+import {
+  createPublicationFile,
+  readPublicationFile,
+} from "./release-candidate-pack-publication-create.mjs";
 import { removePublicationEntry } from "./release-candidate-pack-publication-remove.mjs";
-
-const PYTHON_RENAME = String.raw`
-import ctypes
-import os
-import sys
-
-def rename_exclusive(parent, source, target):
-    libc = ctypes.CDLL(None, use_errno=True)
-    if sys.platform == "darwin":
-        operation = getattr(libc, "renameatx_np", None)
-        if operation is None:
-            raise OSError("atomic exclusive rename is unavailable")
-        operation.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
-        operation.restype = ctypes.c_int
-        result = operation(parent, source.encode(), parent, target.encode(), 4)
-    else:
-        operation = getattr(libc, "renameat2", None)
-        if operation is None:
-            raise OSError("atomic exclusive rename is unavailable")
-        operation.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
-        operation.restype = ctypes.c_int
-        result = operation(parent, source.encode(), parent, target.encode(), 1)
-    if result != 0:
-        error = ctypes.get_errno()
-        raise OSError(error, os.strerror(error))
-
-rename_exclusive(3, sys.argv[1], sys.argv[2])
-`;
+import { renamePublicationEntry } from "./release-candidate-pack-publication-rename.mjs";
+import { statPublicationEntry } from "./release-candidate-pack-publication-stat.mjs";
 
 function directChild(parent, path) {
   const relativePath = relative(resolve(parent), resolve(path));
@@ -65,30 +42,53 @@ export function createPublicationParentBinding(parent, descriptor, assertCurrent
     removePublicationEntry(descriptor, directChild(parent, path), expectedIdentity);
     assertCurrent();
   };
-  const renamePath = (source, target) => {
+  const createFile = (path, payload, mode) => {
+    if (descriptor === null) {
+      throw new Error(
+        "release candidate publication parent changed: directory descriptor binding is unavailable for file creation",
+      );
+    }
+    assertCurrent();
+    const identity = createPublicationFile(descriptor, directChild(parent, path), payload, mode);
+    assertCurrent();
+    return identity;
+  };
+  const readFile = (path) => {
+    if (descriptor === null) {
+      throw new Error(
+        "release candidate publication parent changed: directory descriptor binding is unavailable for file reading",
+      );
+    }
+    assertCurrent();
+    const result = readPublicationFile(descriptor, directChild(parent, path));
+    assertCurrent();
+    return result;
+  };
+  const statPath = (path) => {
+    if (descriptor === null) {
+      throw new Error(
+        "release candidate publication parent changed: directory descriptor binding is unavailable for path inspection",
+      );
+    }
+    assertCurrent();
+    const result = statPublicationEntry(descriptor, directChild(parent, path));
+    assertCurrent();
+    return result;
+  };
+  const renamePath = (source, target, replace = false) => {
     if (descriptor === null) {
       throw new Error(
         "release candidate publication parent changed: directory descriptor binding is unavailable for rename",
       );
     }
     assertCurrent();
-    const result = spawnSync(
-      "python3",
-      ["-c", PYTHON_RENAME, directChild(parent, source), directChild(parent, target)],
-      {
-        env: { PATH: process.env.PATH ?? "/usr/bin:/bin" },
-        stdio: ["ignore", "ignore", "pipe", descriptor],
-      },
+    renamePublicationEntry(
+      descriptor,
+      directChild(parent, source),
+      directChild(parent, target),
+      replace,
     );
-    if (result.error !== undefined) {
-      throw new Error("release candidate publication exclusive rename requires python3", {
-        cause: result.error,
-      });
-    }
-    if (result.status !== 0) {
-      throw new Error("release candidate publication exclusive rename failed");
-    }
     assertCurrent();
   };
-  return Object.freeze({ bindPath, removePath, renamePath });
+  return Object.freeze({ bindPath, createFile, readFile, removePath, renamePath, statPath });
 }

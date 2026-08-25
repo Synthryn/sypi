@@ -1,4 +1,5 @@
-import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { renameSync, rmSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import {
   cleanupPath,
@@ -11,27 +12,30 @@ export const JOURNAL_KIND = "sytui-release-candidate-publication";
 
 export function writeJournal(path, state, parentGuard) {
   parentGuard?.assertCurrent();
-  const staging = mkdtempSync(join(dirname(path), `.${basename(path)}-`));
-  parentGuard?.sync();
+  const stagedPath = join(
+    dirname(path),
+    `.${basename(path)}-${randomBytes(16).toString("hex")}.tmp`,
+  );
   let failure = null;
   try {
+    parentGuard?.sync();
     parentGuard?.assertCurrent();
-    const stagedPath = join(staging, basename(path));
-    writeFileSync(
-      stagedPath,
-      `${JSON.stringify({
-        ...state,
-        kind: JOURNAL_KIND,
-        schemaVersion: RELEASE_CANDIDATE_PUBLICATION_SCHEMA_VERSION,
-      })}\n`,
-      { mode: 0o600 },
-    );
-    syncFile(stagedPath);
-    syncDirectory(staging);
+    const contents = `${JSON.stringify({
+      ...state,
+      kind: JOURNAL_KIND,
+      schemaVersion: RELEASE_CANDIDATE_PUBLICATION_SCHEMA_VERSION,
+    })}\n`;
+    if (parentGuard === undefined) {
+      writeFileSync(stagedPath, contents, { flag: "wx", mode: 0o600 });
+      syncFile(stagedPath);
+    } else parentGuard.createFile(stagedPath, contents, 0o600);
+    if (parentGuard === undefined) syncDirectory(dirname(path));
+    else parentGuard.sync();
     parentGuard?.assertCurrent();
     const source = stagedPath;
     const destination = path;
-    renameSync(source, destination);
+    if (parentGuard === undefined) renameSync(source, destination);
+    else parentGuard.renamePath(source, destination, true);
     if (parentGuard === undefined) syncDirectory(dirname(path));
     else parentGuard.sync();
     parentGuard?.assertCurrent();
@@ -52,7 +56,7 @@ export function writeJournal(path, state, parentGuard) {
     }
   }
   if (cleanup) {
-    const cleanupError = cleanupPath(staging, { remove: rmSync }, parentGuard);
+    const cleanupError = cleanupPath(stagedPath, { remove: rmSync }, parentGuard);
     if (cleanupError !== null && failure === null) failure = cleanupError;
   }
   if (failure !== null) throw failure;

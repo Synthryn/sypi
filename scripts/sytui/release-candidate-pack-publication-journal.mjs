@@ -39,21 +39,26 @@ function validJournalPath(path, parent, name, kind) {
 
 export function readJournal(path, output, parent, name, parentGuard) {
   parentGuard?.assertCurrent();
-  let stats;
+  let journal;
   try {
-    stats = lstatSync(path);
+    const contents =
+      parentGuard === undefined
+        ? (() => {
+            const stats = lstatSync(path);
+            if (stats.isSymbolicLink() || !stats.isFile()) {
+              throw new Error("release candidate journal is not a regular file");
+            }
+            return readFileSync(path, "utf8");
+          })()
+        : parentGuard.readFile(path).payload;
+    journal = JSON.parse(contents);
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
-    throw error;
-  }
-  if (stats.isSymbolicLink() || !stats.isFile()) {
-    throw new Error("release candidate journal is not a regular file");
-  }
-  let journal;
-  parentGuard?.assertCurrent();
-  try {
-    journal = JSON.parse(readFileSync(path, "utf8"));
-  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message === "release candidate journal is not a regular file"
+    )
+      throw error;
     throw new Error("release candidate publication journal is malformed", { cause: error });
   }
   if (
