@@ -4,7 +4,7 @@
   "artifactDigest": "36e08cacaa3e91505acc945ab47bf504897a63e994503d23283f727f17a67e44",
   "artifactVersion": "0.1.0",
   "contractId": "sytui.core",
-  "contractRevision": "0.7",
+  "contractRevision": "0.8",
   "fixtureIds": ["adapter-shell-activate"],
   "keyboardPointerParity": true,
   "licenseExpression": "MIT",
@@ -14,5 +14,5 @@
   "peerRange": null,
   "publicImports": ["@sytui/testing", "sytui", "sytui/ui"],
   "supportLabel": "supported",
-  "manifestDigest": "139c3da1653a99222705467ee4fd8c8e9eb0f85d5afe005f109d033c5bc51401"
+  "manifestDigest": "ce0fd174c7e8e9a1e6ead47e569b5fa84a51c91ba41dbdcc444c848c7ba6c8b2"
 }

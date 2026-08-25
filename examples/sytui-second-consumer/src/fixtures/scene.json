@@ -1,7 +1,7 @@
 {
   "spec": {
     "contractId": "sytui.core",
-    "revision": "0.3"
+    "revision": "0.8"
   },
   "sessionGeneration": "1",
   "baseRevision": null,
