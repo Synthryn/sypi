@@ -13,11 +13,11 @@ export function consumerSemanticHarnessSource() {
   const outsideRow = Math.min(24, buttonRegion.rect.row + buttonRegion.rect.height + 3);
   const pointerEvent = (action, column, row, pointerId, extra = {}) => ({
     action,
-    button: action === "cancel" ? "none" : "primary",
+    button: action === "cancel" || action === "wheel" ? "none" : "primary",
     column,
     contactCount: 1,
     contactPolicy: "single-primary",
-    delta: 0,
+    delta: action === "wheel" ? -1 : 0,
     device: "mouse",
     isPrimary: true,
     modifiers: [],
@@ -98,6 +98,13 @@ export function consumerSemanticHarnessSource() {
   assert.ok(dragContexts.length >= 1, "packed drag action callback was not observed");
   assert.equal(dragContexts[0].pointer?.pointerId, 12, "packed drag action pointer identity was not preserved");
   assert.equal(dragContexts[0].pointer?.phase, "move", "packed drag action pointer phase was not preserved");
+
+  const wheelDispatch = await current.app.interaction.dispatchAsync(
+    pointerEvent("wheel", buttonColumn, buttonRow, 13),
+  );
+  assert.equal(wheelDispatch.ok, true, "packed public wheel dispatch failed");
+  assert.equal(wheelDispatch.value.event.action, "wheel", "packed public wheel action was not preserved");
+  assert.equal(wheelDispatch.value.event.device, "mouse", "packed public wheel device was not preserved");
 
   const touchPress = await current.app.interaction.dispatchAsync(
     pointerEvent("press", buttonColumn, buttonRow, 21, { device: "touch" }),

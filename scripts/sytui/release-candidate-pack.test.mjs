@@ -40,6 +40,10 @@ import {
   validateReleaseCandidateReceipt,
 } from "./release-candidate-pack-receipt.mjs";
 import { REQUIRED_CONSUMER_ADAPTER_COVERAGE } from "./release-candidate-pack-consumer-adapters.mjs";
+import {
+  REQUIRED_CONSUMER_TAKEOVER_COVERAGE,
+  validateConsumerTakeoverCoverage,
+} from "./release-candidate-pack-consumer-harness.mjs";
 import { writeConsumer } from "./release-candidate-pack-consumer.mjs";
 import {
   createChildEnvironment,
@@ -1017,14 +1021,7 @@ test("binds comprehensive consumer evidence to the exact packed artifact", () =>
     status: "passed",
     takeover: {
       interactionCoverage: [
-        "accessibility",
-        "click",
-        "drag",
-        "focus",
-        "keyboard",
-        "no-color",
-        "resize-20-columns",
-        "wheel",
+        ...REQUIRED_CONSUMER_TAKEOVER_COVERAGE,
       ],
       lifecycle: "passed",
       semanticCoverage: [
@@ -1152,6 +1149,20 @@ test("binds comprehensive consumer evidence to the exact packed artifact", () =>
     () => validateReleaseCandidateReceipt(forgedSemantic, artifact),
     /activation evidence is incomplete/u,
   );
+  const parserOnly = structuredClone(receipt);
+  parserOnly.consumer.takeover.semantic.activation.activated = false;
+  parserOnly.consumer.takeover.semantic.activation.hitDispatched = false;
+  parserOnly.consumer.takeover.semantic.activation.targetMatched = false;
+  parserOnly.consumer.takeover.semantic.drag.captured = false;
+  parserOnly.consumer.takeover.semantic.drag.hitDispatched = false;
+  parserOnly.consumer.takeover.semantic.drag.targetMatched = false;
+  parserOnly.consumer.takeover.semantic.touch.identityPreserved = false;
+  parserOnly.consumer.takeover.semantic.touch.cancelled = false;
+  parserOnly.consumer.takeover.semantic.touch.multiContactRejected = false;
+  assert.throws(
+    () => validateConsumerTakeoverCoverage(parserOnly.consumer.takeover),
+    /activation evidence is incomplete/u,
+  );
   const incompleteAdapters = structuredClone(receipt);
   incompleteAdapters.consumer.takeover.adapterCoverage.pop();
   incompleteAdapters.receiptHash = digestText(
@@ -1195,6 +1206,11 @@ test("writes a digest-bound consumer harness instead of an unbound registry prob
     assert.match(source, /noColor/u);
     assert.match(source, /resize-20-columns/u);
     assert.match(source, /pointerStep/u);
+    assert.match(source, /clickRelease\.value\.pointer\?\.activated === true/u);
+    assert.match(source, /dragMove\.value\.pointer\?\.captured === true/u);
+    assert.match(source, /wheelDispatch\.value\.event\.action === "wheel"/u);
+    assert.match(source, /touchPress\.value\.event\.contactPolicy === "single-primary"/u);
+    assert.match(source, /touchCancel\.value\.pointer\?\.cancelled === true/u);
     assert.match(source, /semanticCoverage/u);
     assert.match(source, /touchCancel/u);
     assert.match(source, /multiContact/u);

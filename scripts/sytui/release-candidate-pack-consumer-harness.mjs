@@ -14,6 +14,7 @@ export const REQUIRED_CONSUMER_TAKEOVER_COVERAGE = Object.freeze([
   "keyboard",
   "no-color",
   "resize-20-columns",
+  "touch",
   "wheel",
 ]);
 
@@ -179,13 +180,14 @@ async function createAppWorkload() {
   assert.equal(current.app.interaction.snapshot.viewport?.columns, 20, "packed viewport did not reach 20 columns");
   const observedCoverage = [
     "accessibility",
-    pointerStep.events.some((receipt) => receipt.event.type === "mouse" && receipt.event.action === "press") && pointerStep.events.some((receipt) => receipt.event.type === "mouse" && receipt.event.action === "release") ? "click" : null,
-    pointerStep.events.some((receipt) => receipt.event.type === "mouse" && receipt.event.action === "move") ? "drag" : null,
+    clickRelease.ok && clickRelease.value.pointer?.activated === true && clickRelease.value.command?.commandId === "activate" && activationCommands.length === 1 && activationContexts.length === 1 && clickRelease.value.command?.pointer?.phase === "release" ? "click" : null,
+    dragMove.ok && dragMove.value.pointer?.captured === true && dragMove.value.command?.gesture === "drag" && dragCommands.length >= 1 && dragContexts.length >= 1 && dragMove.value.command?.pointer?.phase === "move" ? "drag" : null,
     focusStep.events.some((receipt) => receipt.event.type === "focus") ? "focus" : null,
     keyStep.events.some((receipt) => receipt.event.type === "key") ? "keyboard" : null,
     current.app.styleEnvironment.noColor === true ? "no-color" : null,
     resizeStep.events.some((receipt) => receipt.event.type === "resize" && receipt.event.columns === 20) ? "resize-20-columns" : null,
-    pointerStep.events.some((receipt) => receipt.event.type === "mouse" && receipt.event.action === "wheel") ? "wheel" : null,
+    touchPress.ok && touchPress.value.event.device === "touch" && touchPress.value.event.pointerId === 21 && touchPress.value.event.contactPolicy === "single-primary" && touchCancel.ok && touchCancel.value.pointer?.cancelled === true && multiContact.ok === false ? "touch" : null,
+    wheelDispatch.ok && wheelDispatch.value.event.action === "wheel" && wheelDispatch.value.event.device === "mouse" ? "wheel" : null,
   ].filter((value) => value !== null);
   assert.deepEqual(observedCoverage, REQUIRED_TAKEOVER_COVERAGE, "packed takeover interaction coverage is incomplete");
   takeoverInteractionCoverage = observedCoverage;
