@@ -8,6 +8,7 @@ import {
   configuredControlRoot,
   assertExistingPath,
 } from "./p4-04-performance-paths.mjs";
+import { assertTrustedPerformanceReport } from "./p4-04-performance-admission.mjs";
 import { sha256Json, writeEvidence } from "./p4-04-performance-receipt.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -26,6 +27,7 @@ const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 const {
   DEDICATED_PERFORMANCE_WORKLOADS,
   MIN_TIMING_SAMPLES,
+  NAMED_PERFORMANCE_THRESHOLDS,
   NAMED_PERFORMANCE_REQUIRED_WORKLOADS,
   runNamedPerformanceBenchmarks,
   validateDedicatedEnvironmentManifest,
@@ -118,6 +120,13 @@ export function createEvidenceReceipt(report, environment) {
   if (!PERFORMANCE_EVIDENCE_ADMISSION.enabled) {
     throw new Error(PERFORMANCE_EVIDENCE_ADMISSION.reason);
   }
+  assertTrustedPerformanceReport(report, environment, {
+    architecture: process.arch,
+    minSamples: MIN_TIMING_SAMPLES,
+    runtime: `Node ${process.versions.node}`,
+    thresholds: NAMED_PERFORMANCE_THRESHOLDS,
+    workloads: NAMED_PERFORMANCE_REQUIRED_WORKLOADS,
+  });
   if (
     report.gate.outcome !== "passed" ||
     report.thresholdsEnforced !== true ||

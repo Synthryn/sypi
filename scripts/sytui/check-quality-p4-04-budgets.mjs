@@ -1,4 +1,9 @@
 export const P4_04_ORCHESTRATION_BUDGETS = Object.freeze({
+  "scripts/sytui/p4-04-performance-admission.mjs": Object.freeze({
+    maxLines: 350,
+    maxComplexity: 110,
+    nextSplit: "metric provenance from report-shape admission",
+  }),
   "scripts/sytui/p4-04-performance.mjs": Object.freeze({
     maxLines: 237,
     maxComplexity: 47,
