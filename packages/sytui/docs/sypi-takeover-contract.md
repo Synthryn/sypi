@@ -53,8 +53,14 @@ that gap explicit rather than treating an unrelated component as equivalent.
 | failure              | loader/error UI and terminal failure handling              | `SytuiAppError`, `FailureState`, run/close receipts           | covered          |
 | rollback             | caller-specific state rollback after a failed action       | `runSytuiTransaction`; caller-owned rollback callback         | adapter-required |
 | physical-routes      | POSIX PTY, ConPTY, multiplexers, SSH, and proxied stdio    | route evidence and host adapters                              | deferred         |
-| mobile-accessibility | Termux/iPhone-sized layouts and native accessibility hosts | responsive semantics and accessibility projections            | deferred         |
+| mobile-accessibility | Termux/iPhone-sized layouts and native accessibility hosts | responsive semantics and accessibility projections            | evidence-gated   |
 | trusted-performance  | streaming, resize-storm, and stability-soak budgets        | bounded diagnostics and release evidence tooling              | deferred         |
+
+## Mobile and accessibility evidence
+
+The public contract has deterministic coverage for compact 20-column frames, no-color output, and semantic focus metadata. The takeover contract test exercises that projection through the packed facade and bounds every rendered span to the compact viewport.
+
+Native accessibility bridges, a Termux session, and an iPhone-sized physical terminal are separate evidence cells. SyTUI must not infer those claims from headless rendering or a host label. The release lab remains fail-closed until a cooperating native host and authenticated physical route worker provide receipts bound to the current commit and contract revision. Run `npm run sytui:release:evidence`; a blocked result is expected until those receipts exist.
 
 ## Takeover rule
 

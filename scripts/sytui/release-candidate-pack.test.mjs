@@ -1020,9 +1020,7 @@ test("binds comprehensive consumer evidence to the exact packed artifact", () =>
     spec: artifact.spec,
     status: "passed",
     takeover: {
-      interactionCoverage: [
-        ...REQUIRED_CONSUMER_TAKEOVER_COVERAGE,
-      ],
+      interactionCoverage: [...REQUIRED_CONSUMER_TAKEOVER_COVERAGE],
       lifecycle: "passed",
       semanticCoverage: [
         "activation",

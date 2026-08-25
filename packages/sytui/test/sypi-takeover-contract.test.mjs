@@ -97,7 +97,7 @@ const CONTRACT = Object.freeze([
   }),
   Object.freeze({
     id: "mobile-accessibility",
-    status: "deferred",
+    status: "evidence-gated",
     exports: Object.freeze([]),
   }),
   Object.freeze({
@@ -177,6 +177,24 @@ class FakeOutput {
     this.writes += 1;
     return true;
   }
+}
+
+function isCompactSpan(span) {
+  return (
+    span.row >= 0 && span.row < 8 && span.startColumn >= 0 && span.startColumn + span.width <= 20
+  );
+}
+
+function isDefaultStyle(style) {
+  return style.foreground === "default" && style.background === "default";
+}
+
+function hasNamedRole(role, name) {
+  return (node) => node.role === role && node.name === name;
+}
+
+function accessibilityNodes(rendered) {
+  return rendered.artifacts?.accessibility.nodes ?? [];
 }
 
 test("keeps every SyPi takeover row documented with an explicit status", () => {
@@ -268,6 +286,36 @@ test("keeps deferred rows fail-closed instead of inventing an equivalent API", (
     assert.deepEqual(row.exports, [], `${row.id}: deferred row must not claim an export`);
   }
   assert.equal("Terminal" in facade, false, "terminal ownership must remain a lifecycle contract");
+});
+
+test("keeps compact mobile semantics deterministic while native evidence stays gated", () => {
+  const renderRoot = facade.createSytuiRenderRoot({
+    defaultViewport: { columns: 20, rows: 8 },
+    styleEnvironment: { ascii: true, colorDepth: "monochrome", noColor: true },
+  });
+  const rendered = renderRoot(
+    ui.Panel({
+      label: "mobile shell",
+      children: [ui.Button({ label: "open menu" }), ui.Input({ label: "search", value: "abc" })],
+    }),
+    {
+      events: [],
+      interaction: {
+        focusedNodeId: null,
+        terminalFocused: true,
+        viewport: { columns: 20, rows: 8 },
+      },
+      previousFrame: null,
+      reason: "initial",
+    },
+  );
+  assert.equal(rendered.frame.columns, 20);
+  assert.equal(rendered.frame.rows, 8);
+  assert.ok(rendered.frame.spans.every(isCompactSpan));
+  assert.ok(rendered.frame.styles.every(isDefaultStyle));
+  const nodes = accessibilityNodes(rendered);
+  assert.ok(nodes.some(hasNamedRole("button", "open menu")));
+  assert.ok(nodes.some(hasNamedRole("textbox", "search")));
 });
 
 test("composes the covered agent workflow surfaces through the public facade", () => {
