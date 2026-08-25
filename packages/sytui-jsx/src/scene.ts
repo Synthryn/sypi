@@ -668,9 +668,12 @@ function pointerRoutesValue(value: UIPropValue | undefined): readonly {
   readonly button: "auxiliary" | "primary" | "secondary" | null;
 }[] {
   const routes = arrayValue(value);
-  if (routes === null || routes.length === 0) {
+  // An omitted route list keeps the browser-familiar primary activation
+  // affordance. An explicit empty list is a deliberate pointer-inert binding.
+  if (value === undefined || routes === null) {
     return Object.freeze([{ gesture: "activate", button: "primary" }]);
   }
+  if (routes.length === 0) return Object.freeze([]);
   return Object.freeze(
     routes.map((route) => {
       const source = recordValue(route);

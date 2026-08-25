@@ -80,7 +80,9 @@ function fixture(onCommand: InputInteractionCommandHandler) {
 describe("SyTUI pointer route selection", () => {
   it("uses activation for a click and drag after capture", () => {
     const invocations: CommandInvocation[] = [];
-    const host = fixture((invocation) => invocations.push(invocation));
+    const host = fixture((invocation) => {
+      invocations.push(invocation);
+    });
 
     expect(host.dispatch(mouse("press", 3, 1))).toMatchObject({
       ok: true,

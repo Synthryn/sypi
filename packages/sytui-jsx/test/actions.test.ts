@@ -49,6 +49,23 @@ function actionScene(
 }
 
 describe("SyTUI action registry", () => {
+  it("preserves an explicit empty pointer route list", () => {
+    const scene = actionScene([
+      {
+        commandId: "keyboard-only",
+        keyboardRoutes: [{ keys: ["Enter"] }],
+        pointerRoutes: [],
+      },
+    ]);
+    const node = requireButton(scene);
+    expect(node.bindings).toEqual([
+      expect.objectContaining({
+        commandId: "keyboard-only",
+        pointerRoutes: [],
+      }),
+    ]);
+  });
+
   it("carries immutable validated link metadata to the app-owned handler", async () => {
     const display = "read the docs";
     const scene = requireScene(

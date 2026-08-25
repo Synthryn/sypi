@@ -81,7 +81,7 @@ const ACTION_BINDING = object({
       gesture: enumeration("activate", "context", "drag", "scroll"),
       button: nullable(enumeration("auxiliary", "primary", "secondary")),
     }),
-    { minItems: 1, maxItems: 64 },
+    { minItems: 0, maxItems: 64 },
   ),
 });
 
