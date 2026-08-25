@@ -22,9 +22,12 @@ function selectedModelId(rendered: string): string | undefined {
 
 describe("model selector filter resets selection to top", () => {
   const harnesses: Harness[] = [];
+  let previousOpenRouterApiKey: string | undefined;
 
   beforeAll(() => {
     initTheme("dark");
+    previousOpenRouterApiKey = process.env["OPENROUTER_API_KEY"];
+    delete process.env["OPENROUTER_API_KEY"];
   });
 
   beforeEach(() => {
@@ -34,6 +37,11 @@ describe("model selector filter resets selection to top", () => {
   afterAll(() => {
     while (harnesses.length > 0) {
       harnesses.pop()?.cleanup();
+    }
+    if (previousOpenRouterApiKey === undefined) {
+      delete process.env["OPENROUTER_API_KEY"];
+    } else {
+      process.env["OPENROUTER_API_KEY"] = previousOpenRouterApiKey;
     }
   });
 
