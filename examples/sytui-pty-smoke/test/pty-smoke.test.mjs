@@ -36,6 +36,13 @@ const SCENARIOS = Object.freeze([
   Object.freeze({ name: "Ctrl-Z teardown", input: "\u001a", mode: "suspend" }),
   Object.freeze({ name: "job-control suspend/resume", input: "\u0003", mode: "job-control" }),
 ]);
+const AMBIENT_ROUTE = readAmbientRoute();
+const MOUSE_SETUP = "\u001b[?1002h";
+const MOUSE_EXTENDED_SETUP = "\u001b[?1006h";
+const MOUSE_TEARDOWN = "\u001b[?1002l";
+const MOUSE_EXTENDED_TEARDOWN = "\u001b[?1006l";
+const BRACKETED_PASTE_SETUP = "\u001b[?2004h";
+const BRACKETED_PASTE_TEARDOWN = "\u001b[?2004l";
 
 const nodePty = await loadNodePty();
 const primitive = nodePty === null ? detectPtyPrimitive() : "node-pty";
@@ -182,17 +189,33 @@ function assertPtyResult(scenario, result) {
   assert.match(visible, /resize 40x8/u);
   assert.ok((visible.match(/enter/gu)?.length ?? 0) >= 2, "input action did not reach the app");
   assert.ok(output.includes(ALT_SCREEN_SETUP), "missing alternate-screen setup");
-  for (const sequence of ["\u001b[?25l", "\u001b[?1002h", "\u001b[?1006h", "\u001b[?2004h"]) {
+  const setupSequences = ["\u001b[?25l"];
+  const teardownSequences = ["\u001b[?25h", "\u001b[?1049l"];
+  if (AMBIENT_ROUTE === null) {
+    setupSequences.push(MOUSE_SETUP, MOUSE_EXTENDED_SETUP, BRACKETED_PASTE_SETUP);
+    teardownSequences.push(BRACKETED_PASTE_TEARDOWN, MOUSE_EXTENDED_TEARDOWN, MOUSE_TEARDOWN);
+  }
+  for (const sequence of setupSequences) {
     assert.ok(output.includes(sequence), `missing setup sequence ${JSON.stringify(sequence)}`);
   }
-  for (const sequence of [
-    "\u001b[?2004l",
-    "\u001b[?1006l",
-    "\u001b[?1002l",
-    "\u001b[?25h",
-    "\u001b[?1049l",
-  ]) {
+  for (const sequence of teardownSequences) {
     assert.ok(output.includes(sequence), `missing teardown sequence ${JSON.stringify(sequence)}`);
+  }
+  if (AMBIENT_ROUTE !== null) {
+    for (const sequence of [
+      MOUSE_SETUP,
+      MOUSE_EXTENDED_SETUP,
+      MOUSE_TEARDOWN,
+      MOUSE_EXTENDED_TEARDOWN,
+      BRACKETED_PASTE_SETUP,
+      BRACKETED_PASTE_TEARDOWN,
+    ]) {
+      assert.equal(
+        output.includes(sequence),
+        false,
+        `route ${AMBIENT_ROUTE} unexpectedly enabled mouse capture`,
+      );
+    }
   }
   assert.ok(
     output.indexOf(ALT_SCREEN_SETUP) < output.lastIndexOf(ALT_SCREEN_TEARDOWN),
@@ -208,6 +231,14 @@ function assertPtyResult(scenario, result) {
 
 function errorMessage(result) {
   return result.error?.message ?? "PTY process failed";
+}
+
+function readAmbientRoute() {
+  if (typeof process.env.TMUX === "string" && process.env.TMUX.length > 0) return "tmux";
+  if (typeof process.env.ZELLIJ === "string" && process.env.ZELLIJ.length > 0) return "zellij";
+  if (typeof process.env.STY === "string" && process.env.STY.length > 0) return "screen";
+  if (typeof process.env.SSH_TTY === "string" && process.env.SSH_TTY.length > 0) return "ssh";
+  return null;
 }
 
 async function loadNodePty() {
