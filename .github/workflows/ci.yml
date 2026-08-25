@@ -163,36 +163,6 @@ jobs:
         env:
           SYPI_CODING_AGENT_DIR: ${{ runner.temp }}/sypi-state
 
-  sytui:
-    name: sytui check (Node ${{ matrix.node-version }})
-    needs: scope
-    if: needs.scope.outputs.model_catalog_only != 'true'
-    runs-on: ubuntu-latest
-    # The bounded developer gate runs on every PR and protected-branch push.
-    # The exhaustive SyTUI release lab remains in its scheduled workflow.
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        node-version: ["22.x", "24.x"]
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: ${{ matrix.node-version }}
-          cache: npm
-      # SyTUI runs credentialless and networkless after dependency setup; skip
-      # lifecycle hooks so installation cannot execute repository code first.
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm run sytui:check:fast
-        env:
-          SYPI_CODING_AGENT_DIR: ${{ runner.temp }}/sypi-state
-          SYPI_NETWORK_DISABLED: "1"
-          SYPI_CREDENTIALS_DISABLED: "1"
-
   model_catalog:
     name: model catalog check
     needs: scope
@@ -214,7 +184,7 @@ jobs:
 
   gate:
     name: green gate
-    needs: [scope, check, sytui, model_catalog]
+    needs: [scope, check, model_catalog]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -236,8 +206,3 @@ jobs:
         env:
           CHECK_RESULT: ${{ needs.check.result }}
         run: test "$CHECK_RESULT" = success
-      - name: require successful SyTUI receipt
-        if: needs.scope.outputs.model_catalog_only != 'true'
-        env:
-          SYTUI_RESULT: ${{ needs.sytui.result }}
-        run: test "$SYTUI_RESULT" = success

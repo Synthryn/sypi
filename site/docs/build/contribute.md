@@ -7,9 +7,9 @@ npm ci
 npm run check:fast
 ```
 
-Use `npm run check:fast` while iterating. It checks only changed non-SyTUI
-files and runs changed test files. Use `npm run check` before opening a pull
-request: it is the whole gate, and green means done.
+Use `npm run check:fast` while iterating. It checks only changed files and runs
+changed test files. Use `npm run check` before opening a pull request: it is
+the whole gate, and green means done.
 
 ## What you need before you start
 
@@ -43,9 +43,8 @@ npm start -- --model provider/model
 
 `npm run check:fast` is intentionally narrower than the release gate. It runs
 oxlint and oxfmt on changed files, then runs changed test files under the
-nearest package configuration. SyTUI paths are left to the SyTUI gates. When a
-source change has no changed test file, the command says so rather than
-pretending that a full suite ran:
+nearest package configuration. When a source change has no changed test file,
+the command says so rather than pretending that a full suite ran:
 
 ```bash
 npm run check:fast

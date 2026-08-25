@@ -2,7 +2,6 @@ import assert from "node:assert";
 import { spawnSync } from "node:child_process";
 import {
   cpSync,
-  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -47,17 +46,6 @@ function packFilename(output: string): string {
     throw new Error("package exports: npm pack reported an invalid artifact");
   }
   return entry.filename;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function packedDependencies(value: unknown): Record<string, unknown> {
-  if (!isRecord(value) || !isRecord(value.dependencies)) {
-    throw new Error("package exports: packed metadata has invalid dependencies");
-  }
-  return value.dependencies;
 }
 
 function copyTuiPackageMetadata(stage: string): void {
@@ -136,10 +124,6 @@ function assertIsolatedPackage(root: string): void {
       !source.includes(REPOSITORY_ROOT),
       `package exports: packed file leaks a workspace path: ${path}`,
     );
-    assert.ok(
-      !source.includes("@sytui/jsx"),
-      `package exports: packed file retains a private package reference: ${path}`,
-    );
   }
 }
 
@@ -179,17 +163,6 @@ void describe("published package exports", () => {
         installPackedTarball(tuiTarball, tuiTarget, join(workspace, "tui-extracted"));
         assertIsolatedPackage(tuiTarget);
         installRuntimeDependencies(join(installRoot, "node_modules"));
-        assert.ok(
-          !existsSync(join(installRoot, "node_modules", "@sytui")),
-          "package exports: packed consumer unexpectedly has a private SyTUI package",
-        );
-        const packedMetadata: unknown = JSON.parse(
-          readFileSync(join(tuiTarget, "package.json"), "utf8"),
-        );
-        assert.ok(
-          !Object.hasOwn(packedDependencies(packedMetadata), "@sytui/jsx"),
-          "package exports: packed metadata retains a private package dependency",
-        );
 
         const imported = spawnSync(
           process.execPath,
@@ -201,15 +174,6 @@ void describe("published package exports", () => {
               'const component = await import("@synthryn/sypi-tui/components/text");',
               'if (typeof root.TUI !== "function") throw new Error("missing TUI export");',
               'if (typeof component.Text !== "function") throw new Error("missing Text export");',
-              'if (typeof root.SyTuiSettingsSurface !== "function") throw new Error("missing SyTUI surface export");',
-              'if (typeof root.createSyPiSettingsSurface !== "function") throw new Error("missing SyTUI factory export");',
-              'if (typeof root.SyTuiSettingsSurfaceError !== "function") throw new Error("missing SyTUI error export");',
-              'const theme = { label: (text) => text, value: (text) => text, description: (text) => text, cursor: "> ", hint: (text) => text };',
-              'const items = [{ id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] }];',
-              "const settings = { items, maxVisible: 1, theme, onChange: () => {}, onCancel: () => {}, reload: () => ({ items }) };",
-              "const surface = root.createSyPiSettingsSurface({ useSyTui: true, legacy: { render: () => [], invalidate: () => {} }, settings });",
-              'if (!(surface instanceof root.SyTuiSettingsSurface)) throw new Error("SyTUI factory did not create public surface");',
-              'if (!surface.render(20).some((line) => line.includes("Theme"))) throw new Error("SyTUI public surface did not render");',
               'process.stdout.write("exports-ok\\n");',
             ].join("\n"),
           ],

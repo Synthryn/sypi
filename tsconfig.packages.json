@@ -36,9 +36,7 @@
     "packages/storage/*/test/**/*"
   ],
   "exclude": [
-    "packages/sytui/**",
     "**/dist/**",
-    "packages/sytui-*/**",
     // Scaffold material, not repo code: the create-extension skill's template
     // is copied into user projects, where its relative harness import resolves
     // against the destination tree — never against this checkout.

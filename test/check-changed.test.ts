@@ -23,18 +23,6 @@ describe("fast changed-file check", () => {
     expect(readFileSync(SCRIPT, "utf8")).not.toContain("npm run check");
   });
 
-  it("leaves SyTUI-only paths to the SyTUI gate", () => {
-    const result = runCheck("packages/sytui-core/src/index.ts");
-    expect(result.status).toBe(0);
-    expect(`${result.stdout}${result.stderr}`).toContain("no non-SyTUI changed files");
-  });
-
-  it("keeps the SyTUI umbrella package out of the fast gate", () => {
-    const script = readFileSync(SCRIPT, "utf8");
-    expect(script).toContain('path.startsWith("packages/sytui/")');
-    expect(script).not.toContain("shell: true");
-  });
-
   it("runs root tooling tests instead of reporting no changed tests", () => {
     const result = runCheck("tooling/board-report.test.ts");
     expect(result.status).toBe(0);

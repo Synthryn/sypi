@@ -90,21 +90,6 @@ function normalizePath(path) {
   return relativePath;
 }
 
-function isSyTuiPath(path) {
-  return (
-    path === "packages/sytui" ||
-    path.startsWith("packages/sytui/") ||
-    path.startsWith("packages/sytui-") ||
-    path.startsWith("scripts/sytui/") ||
-    path.startsWith("test/sytui-") ||
-    path.startsWith("benchmarks/sytui/") ||
-    path.startsWith("examples/sytui-") ||
-    path.startsWith("spec/sytui/") ||
-    path === "tsconfig.sytui.json" ||
-    path.startsWith(".github/workflows/sytui-")
-  );
-}
-
 function run(command, args, cwd = ROOT) {
   const workingDirectory = resolve(ROOT, cwd);
   if (command === "node") {
@@ -191,12 +176,11 @@ function testCommand(path) {
 
 const options = parseArguments(process.argv.slice(2));
 const paths = [...new Set(changedPaths(options).map(normalizePath))]
-  .filter((path) => !isSyTuiPath(path))
   .filter((path) => existsSync(join(ROOT, path)) && statSync(join(ROOT, path)).isFile())
   .toSorted((left, right) => left.localeCompare(right));
 
 if (paths.length === 0) {
-  console.log("check:fast: no non-SyTUI changed files");
+  console.log("check:fast: no changed files");
   process.exit(0);
 }
 
