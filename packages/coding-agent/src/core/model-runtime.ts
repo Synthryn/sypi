@@ -5,6 +5,7 @@ import {
   type AssistantMessage,
   type AssistantMessageEventStream,
   type AuthCheck,
+  type AuthContext,
   type AuthInteraction,
   type AuthResult,
   type AuthType,
@@ -68,6 +69,8 @@ interface ModelRuntimeSnapshot {
 export interface CreateModelRuntimeOptions {
   /** Credential storage. Defaults to SyPi's protected local store. */
   credentials?: CredentialStore;
+  /** Environment and filesystem access used while resolving provider auth. */
+  authContext?: AuthContext;
   authPath?: string;
   modelsPath?: string | null;
   modelsStore?: ModelsStore;
@@ -299,6 +302,7 @@ export class ModelRuntime implements Models {
     modelsStore: ModelsStore,
     providers: readonly Provider[],
     modelNetworkEnabled: boolean,
+    authContext: AuthContext | undefined,
   ) {
     this.credentials = credentials;
     this.config = config;
@@ -307,7 +311,11 @@ export class ModelRuntime implements Models {
     this.defaultBuiltins = new Map(providers.map((provider) => [provider.id, provider]));
     for (const [providerId, provider] of this.defaultBuiltins)
       this.builtins.set(providerId, provider);
-    this.models = createModels({ credentials, modelsStore });
+    this.models = createModels({
+      credentials,
+      modelsStore,
+      ...(authContext === undefined ? {} : { authContext }),
+    });
     this.rebuildProviders();
   }
 
@@ -335,6 +343,7 @@ export class ModelRuntime implements Models {
       modelsStore,
       providers,
       process.env["SYPI_OFFLINE"] === undefined,
+      options.authContext,
     );
     runtime.configureRadiusProviders();
     runtime.rebuildProviders();

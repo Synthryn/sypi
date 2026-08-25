@@ -25,6 +25,7 @@ import { type Settings, SettingsManager } from "../../src/core/settings-manager.
 
 import type { InlineExtension, ResourceLoader } from "../../src/index.ts";
 import {
+  credentiallessAuthContext,
   createInMemoryModelRegistry,
   createModelRegistry,
   getModelRuntime,
@@ -136,8 +137,8 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
   const modelsPath = options.modelsJson === undefined ? undefined : join(tempDir, "models.json");
   if (modelsPath) writeFileSync(modelsPath, JSON.stringify(options.modelsJson));
   const modelRegistry = modelsPath
-    ? await createModelRegistry(authStorage, modelsPath)
-    : await createInMemoryModelRegistry(authStorage);
+    ? await createModelRegistry(authStorage, modelsPath, credentiallessAuthContext)
+    : await createInMemoryModelRegistry(authStorage, credentiallessAuthContext);
   if (withConfiguredAuth) {
     modelRegistry.registerProvider(model.provider, {
       baseUrl: model.baseUrl,
