@@ -39,7 +39,6 @@ import { join } from "node:path";
 import * as facade from "sytui";
 import * as ui from "sytui/ui";
 import * as controllers from "@sytui/controllers";
-import * as extensionHost from "@sytui/extension-host";
 import * as extensionSdk from "@sytui/extension-sdk";
 import { SYTUI_CORE_REVISION } from "@sytui/spec";
 import * as testing from "@sytui/testing";

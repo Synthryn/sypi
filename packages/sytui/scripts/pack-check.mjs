@@ -327,9 +327,113 @@ for (const [surface, name] of [
   ["mobile-accessibility", "createSytuiAccessibilityHost"],
   ["trusted-performance", "createSytuiPerformanceReceipt"],
 ]) {
-  assert.equal(name in takeoverFacade, false, surface + ": deferred row invented a facade export");
+  if (surface === "extensions") {
+    assert.equal(typeof takeoverFacade[name], "function", surface + ": missing adapter bridge " + name);
+  } else {
+    assert.equal(name in takeoverFacade, false, surface + ": deferred row invented a facade export");
+  }
 }
 assert.equal("Terminal" in takeoverFacade, false, "terminal ownership leaked as a singleton");
+
+const extensionProfile = {
+  profileId: "packed.component:0.1",
+  revision: "0.1",
+  memoryBytes: 4096,
+  stackBytes: 1024,
+  executionMicros: 1000,
+  hostCallMicros: 500,
+  messageBytes: 4096,
+  sceneNodes: 8,
+  sceneDepth: 8,
+  pendingTasks: 2,
+  eventsPerSecond: 8,
+  outputBytes: 100000,
+  terminalOperations: 0,
+  writeBoundaries: 0,
+  persistentStateBytes: 0,
+  restartsPerMinute: 2,
+};
+const extensionManifest = {
+  manifestRevision: "0.1",
+  packageId: "packed.component",
+  artifactVersion: "1.0.0",
+  artifactDigest: "a".repeat(64),
+  contractId: "sytui.core",
+  contractRevision: "0.8",
+  semanticHash: "b".repeat(64),
+  extensionApi: ">=0.4 <0.5",
+  contributionId: "packed.surface",
+  installationId: "packed.install",
+  instanceId: "packed.instance",
+  displayName: "Packed component",
+  extensionClass: "component",
+  imports: [],
+  capabilityRequests: [],
+  resourceProfile: extensionProfile,
+  stateSchemaRevision: "0",
+  platforms: ["universal"],
+  licenseExpression: "MIT",
+  publisher: { name: "Packed", source: "https://example.test" },
+  provenanceDigest: null,
+};
+const extensionPolicy = {
+  importAllowlist: [],
+  supportedCapabilities: [],
+  applicationCapabilities: [],
+  userCapabilities: [],
+  resourceLimits: extensionProfile,
+  extensionApiVersion: "0.4",
+};
+const extensionRunner = {
+  start: () => Promise.resolve({ kind: "ready", memoryBytes: 1, imports: [] }),
+  turn: () => Promise.resolve({ kind: "trap", trapCode: "unused" }),
+  stop: () => Promise.resolve(undefined),
+  forceDispose: () => undefined,
+};
+const extensionExecutionGate = {
+  run: async (_limitMicros, operation) => ({ kind: "completed", value: await operation() }),
+};
+const extensionMalformed = takeoverFacade.createSytuiExtensionAdapter({
+  manifest: null,
+  policy: null,
+  runner: extensionRunner,
+  executionGate: extensionExecutionGate,
+});
+packedFailure(extensionMalformed, "extension malformed admission");
+const extensionUnavailable = takeoverFacade.createSytuiExtensionAdapter({
+  manifest: {
+    ...extensionManifest,
+    capabilityRequests: [{ capability: "task.timer", required: true, scope: "instance" }],
+  },
+  policy: extensionPolicy,
+  runner: extensionRunner,
+  executionGate: extensionExecutionGate,
+});
+const extensionUnavailableError = packedFailure(
+  extensionUnavailable,
+  "extension unavailable capability",
+);
+assert.equal(extensionUnavailableError.code, "SYTUI_COMPONENT_CAPABILITY_DENIED");
+const extension = packedValue(
+  takeoverFacade.createSytuiExtensionAdapter({
+    manifest: extensionManifest,
+    policy: extensionPolicy,
+    runner: extensionRunner,
+    executionGate: extensionExecutionGate,
+  }),
+  "extension admission",
+);
+assert.equal(packedValue(await extension.start(), "extension start").generation, "1");
+assert.equal(packedValue(await extension.close(), "extension close").alreadyClosed, false);
+packedFailure(
+  await extension.dispatch({
+    instanceId: "packed.instance",
+    generation: "1",
+    expectedRevision: null,
+    payload: { command: "late" },
+  }),
+  "extension after close",
+);
 
 const unavailableAuth = takeoverFacade.createSytuiAuthAdapter();
 packedFailure(

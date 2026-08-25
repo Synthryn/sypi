@@ -214,6 +214,11 @@ path, use the network, or install process handlers.
   replacement before notifying subscribers, and provides immutable revisions.
   `createSytuiSettingsForm` adds bounded typed fields, reset, and an optional
   submit callback without owning persistence.
+- `createSytuiExtensionAdapter` admits one caller-owned Component through the
+  supervised extension host. It refuses malformed manifests, incompatible
+  extension API ranges, unavailable required capabilities, and invalid host
+  policy before startup. The caller supplies the isolated runner and execution
+  gate; SyTUI does not load extension code or grant terminal authority.
 - `createSytuiExternalEditorAdapter` validates a bounded UTF-8 request and
   returns a bounded completion receipt. Its required callback is an explicit
   caller-owned handoff; SyTUI never invokes a shell or editor binary.

@@ -142,9 +142,13 @@ assembly remains private to the facade. After building, run
 
 Takeover integrations can use `createSytuiAuthAdapter`,
 `createSytuiSettingsSource`, `createSytuiSettingsForm`,
+`createSytuiExtensionAdapter`,
 `createSytuiExternalEditorAdapter`, and `runSytuiTransaction` for typed
-application-owned auth, settings, editor, and rollback receipts. These bridges
-are inert until the caller invokes its callbacks: SyTUI does not read secrets,
+application-owned auth, settings, extension lifecycle, editor, and rollback
+receipts. The extension bridge admits a caller-owned manifest through the
+supervised host, checks its compatibility range and required capabilities, and
+keeps lifecycle and protocol failures redacted. These bridges are inert until
+the caller invokes its callbacks: SyTUI does not read secrets,
 spawn processes, open paths, use the network, or install signal handlers for
 them. Invalid or stale data fails closed. See the [adapter contracts](./docs/api.md#application-takeover-adapters)
 for the handoff rules.

@@ -20,22 +20,22 @@ called a stable public release. Every package currently reports version
 
 ## Package status
 
-| Package                 | Level                  | Intended use                                                   | Boundary                                                                         |
-| ----------------------- | ---------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `sytui`                 | Supported (incubation) | Preferred application facade                                   | Import the package root; use `createApp` or `runApp`.                            |
-| `@sytui/spec`           | Supported (incubation) | Versioned schemas, revisions, and conformance values           | Framework-, terminal-, and runtime-neutral contract.                             |
-| `@sytui/core`           | Supported (incubation) | Scene admission, layout/render values, lifecycle, and recovery | Headless; it does not own a TTY or terminal bytes.                               |
-| `@sytui/controllers`    | Supported (incubation) | Framework-neutral state and interaction controllers            | Headless; keyboard and pointer routes converge on semantic commands.             |
-| `@sytui/jsx`            | Supported (incubation) | Internal JSX runtime used by the facade                        | Use `sytui` and `sytui/jsx-runtime`; direct imports are not a consumer contract. |
-| `@sytui/primitives`     | Deferred               | Internal responsive-layout prototype                           | Conformance-only; not part of the application authoring path.                    |
-| `@sytui/ui`             | Supported (incubation) | Internal component catalogue used by the facade                | Use `sytui/ui`; direct imports are not a consumer contract.                      |
-| `@sytui/host-node`      | Supported (incubation) | Node input, terminal routing, writer, and teardown host        | Low-level host; ordinary applications should enter through `sytui`.              |
-| `@sytui/testing`        | Supported (incubation) | Deterministic component, frame, and user-event tests           | Development/test dependency; it does not replace a physical PTY test.            |
-| `@sytui/vue`            | Experimental           | Vue custom-renderer evaluation                                 | Vue `3.5.x`; promote only after lifecycle and semantic equality gates.           |
-| `@sytui/react`          | Experimental           | React custom-renderer evaluation                               | React `19.2.8` with `react-reconciler` `0.33.0`; no DOM shim.                    |
-| `@sytui/solid`          | Experimental           | Solid universal-renderer evaluation                            | Solid `1.9.x`; use the reactive client condition, not the server condition.      |
-| `@sytui/extension-sdk`  | Deferred               | Future third-party extension authoring                         | No external consumer contract has been accepted yet.                             |
-| `@sytui/extension-host` | Deferred               | Future extension loading and isolation                         | Do not make it a SyPi runtime dependency yet.                                    |
+| Package                 | Level                  | Intended use                                                   | Boundary                                                                                      |
+| ----------------------- | ---------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `sytui`                 | Supported (incubation) | Preferred application facade                                   | Import the package root; use `createApp` or `runApp`.                                         |
+| `@sytui/spec`           | Supported (incubation) | Versioned schemas, revisions, and conformance values           | Framework-, terminal-, and runtime-neutral contract.                                          |
+| `@sytui/core`           | Supported (incubation) | Scene admission, layout/render values, lifecycle, and recovery | Headless; it does not own a TTY or terminal bytes.                                            |
+| `@sytui/controllers`    | Supported (incubation) | Framework-neutral state and interaction controllers            | Headless; keyboard and pointer routes converge on semantic commands.                          |
+| `@sytui/jsx`            | Supported (incubation) | Internal JSX runtime used by the facade                        | Use `sytui` and `sytui/jsx-runtime`; direct imports are not a consumer contract.              |
+| `@sytui/primitives`     | Deferred               | Internal responsive-layout prototype                           | Conformance-only; not part of the application authoring path.                                 |
+| `@sytui/ui`             | Supported (incubation) | Internal component catalogue used by the facade                | Use `sytui/ui`; direct imports are not a consumer contract.                                   |
+| `@sytui/host-node`      | Supported (incubation) | Node input, terminal routing, writer, and teardown host        | Low-level host; ordinary applications should enter through `sytui`.                           |
+| `@sytui/testing`        | Supported (incubation) | Deterministic component, frame, and user-event tests           | Development/test dependency; it does not replace a physical PTY test.                         |
+| `@sytui/vue`            | Experimental           | Vue custom-renderer evaluation                                 | Vue `3.5.x`; promote only after lifecycle and semantic equality gates.                        |
+| `@sytui/react`          | Experimental           | React custom-renderer evaluation                               | React `19.2.8` with `react-reconciler` `0.33.0`; no DOM shim.                                 |
+| `@sytui/solid`          | Experimental           | Solid universal-renderer evaluation                            | Solid `1.9.x`; use the reactive client condition, not the server condition.                   |
+| `@sytui/extension-sdk`  | Supported (incubation) | Declarative extension manifests and compatibility checks       | Use through `createSytuiExtensionAdapter`; package values remain bounded and value-only.      |
+| `@sytui/extension-host` | Experimental           | Supervised extension lifecycle behind the public facade        | The caller must provide an isolated runner and execution gate; this is not a process sandbox. |
 
 The supported list is a controlled-use list, not a claim that the packages
 are semver-stable or ready for an unpinned public install.
@@ -219,7 +219,8 @@ The following are intentionally not hidden by the supported package label:
 - render metrics and diagnostics exist, but measured workload budgets are not
   yet a stable release gate;
 - React, Solid, and Vue adapters have not established cross-adapter lifecycle
-  and semantic equality; extensions remain deferred.
+  and semantic equality; extension registration still requires a SyPi-owned
+  manifest policy and isolated runner.
 
 Until these gaps are closed and a clean release audit passes, describe SyTUI
 as **private incubation alpha**, not stable production software.

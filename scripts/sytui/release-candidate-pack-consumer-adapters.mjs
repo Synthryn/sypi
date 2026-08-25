@@ -111,15 +111,21 @@ export function consumerAdapterHarnessSource() {
   const extensionProfile = { profileId: "packed.component:0.1", revision: "0.1", memoryBytes: 4096, stackBytes: 1024, executionMicros: 1000, hostCallMicros: 500, messageBytes: 4096, sceneNodes: 8, sceneDepth: 8, pendingTasks: 2, eventsPerSecond: 8, outputBytes: 100000, terminalOperations: 0, writeBoundaries: 0, persistentStateBytes: 0, restartsPerMinute: 2 };
   const extensionManifest = { manifestRevision: "0.1", packageId: "packed.component", artifactVersion: "1.0.0", artifactDigest: "a".repeat(64), contractId: "sytui.core", contractRevision: SYTUI_CORE_REVISION, semanticHash: "b".repeat(64), extensionApi: extensionSdk.SYTUI_EXTENSION_API_RANGE, contributionId: "packed.surface", installationId: "packed.install", instanceId: "packed.instance", displayName: "Packed component", extensionClass: "component", imports: [], capabilityRequests: [], resourceProfile: extensionProfile, stateSchemaRevision: "0", platforms: ["universal"], licenseExpression: "MIT", publisher: { name: "Packed", source: "https://example.test" }, provenanceDigest: null };
   const extensionPolicy = { importAllowlist: [], supportedCapabilities: [], applicationCapabilities: [], userCapabilities: [], resourceLimits: extensionProfile, extensionApiVersion: extensionSdk.SYTUI_EXTENSION_API_VERSION };
-  const extensionMalformed = extensionHost.admitComponentHost(null, null);
-  const extensionUnavailable = extensionHost.admitComponentHost({ ...extensionManifest, capabilityRequests: [{ capability: "task.timer", required: true, scope: "instance" }] }, extensionPolicy);
-  const extensionSupervisor = extensionHost.createComponentSupervisor(extensionManifest, extensionPolicy, { start: async () => ({ kind: "ready", memoryBytes: 1, imports: [] }), turn: async () => ({ kind: "trap", trapCode: "unused" }), stop: async () => undefined, forceDispose: () => undefined }, { run: async (_limit, operation) => ({ kind: "completed", value: await operation() }) });
+  const extensionRuntime = { start: () => Promise.resolve({ kind: "ready", memoryBytes: 1, imports: [] }), turn: () => Promise.resolve({ kind: "trap", trapCode: "unused" }), stop: () => Promise.resolve(undefined), forceDispose: () => undefined };
+  const extensionExecutionGate = { run: async (_limit, operation) => ({ kind: "completed", value: await operation() }) };
+  const extensionMalformed = facade.createSytuiExtensionAdapter({ manifest: null, policy: null, runner: extensionRuntime, executionGate: extensionExecutionGate });
+  const extensionUnavailable = facade.createSytuiExtensionAdapter({ manifest: { ...extensionManifest, capabilityRequests: [{ capability: "task.timer", required: true, scope: "instance" }] }, policy: extensionPolicy, runner: extensionRuntime, executionGate: extensionExecutionGate });
+  const extensionAdapter = facade.createSytuiExtensionAdapter({ manifest: extensionManifest, policy: extensionPolicy, runner: extensionRuntime, executionGate: extensionExecutionGate });
   assert.equal(resultCode(extensionMalformed), "SYTUI_COMPONENT_INVALID_INPUT", "packed extension malformed input was accepted");
   assert.equal(resultCode(extensionUnavailable), "SYTUI_COMPONENT_CAPABILITY_DENIED", "packed extension capability error code changed");
   assert.equal(extensionUnavailable.ok ? null : extensionUnavailable.error.class, "unavailable-capability", "packed extension capability refusal changed");
-  assert.equal(extensionSupervisor.ok, true, "packed extension supervisor was not admitted");
-  const extensionClosed = extensionSupervisor.ok ? await extensionSupervisor.value.close() : { ok: false, error: { redacted: true } };
-  assert.equal(extensionClosed.ok && extensionSupervisor.ok && extensionSupervisor.value.snapshot.phase, "closed", "packed extension teardown was not observed");
+  assert.equal(extensionAdapter.ok, true, "packed extension adapter was not admitted");
+  const extensionStarted = extensionAdapter.ok ? await extensionAdapter.value.start() : { ok: false, error: { redacted: true } };
+  assert.equal(extensionStarted.ok, true, "packed extension startup was not observed");
+  const extensionClosed = extensionAdapter.ok ? await extensionAdapter.value.close() : { ok: false, error: { redacted: true } };
+  assert.equal(extensionClosed.ok && extensionAdapter.ok && extensionAdapter.value.snapshot.phase, "closed", "packed extension teardown was not observed");
+  const extensionLateDispatch = extensionAdapter.ok ? await extensionAdapter.value.dispatch({ instanceId: "packed.instance", generation: "1", expectedRevision: null, payload: { command: "late" } }) : { ok: false, error: { redacted: true } };
+  assert.equal(extensionLateDispatch.ok ? null : extensionLateDispatch.error.code, "SYTUI_EXTENSION_ADAPTER_CLOSED", "packed extension close did not refuse late dispatch");
   assert.equal(extensionUnavailable.ok || extensionUnavailable.error.redacted, true, "packed extension refusal was not redacted");
 
   const editor = facade.createSytuiExternalEditorAdapter(async (_request, context) => {

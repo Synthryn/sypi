@@ -57,6 +57,7 @@
   "dependencies": {
     "@sytui/controllers": "0.0.0",
     "@sytui/core": "0.0.0",
+    "@sytui/extension-host": "0.0.0",
     "@sytui/host-node": "0.0.0",
     "@sytui/jsx": "0.0.0",
     "@sytui/ui": "0.0.0"

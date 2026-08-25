@@ -54,7 +54,11 @@ const CONTRACT = Object.freeze([
     status: "adapter-required",
     exports: Object.freeze(["createSytuiSettingsSource"]),
   }),
-  Object.freeze({ id: "extensions", status: "adapter-required", exports: Object.freeze([]) }),
+  Object.freeze({
+    id: "extensions",
+    status: "adapter-required",
+    exports: Object.freeze(["createSytuiExtensionAdapter"]),
+  }),
   Object.freeze({
     id: "notifications",
     status: "covered",

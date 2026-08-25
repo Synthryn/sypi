@@ -33,28 +33,28 @@ application must translate SyPi-owned state or an external resource into that
 surface. `deferred` means no public takeover surface exists yet; the test keeps
 that gap explicit rather than treating an unrelated component as equivalent.
 
-| Surface              | SyPi integration point to replace                          | SyTUI public surface                                          | Status           |
-| -------------------- | ---------------------------------------------------------- | ------------------------------------------------------------- | ---------------- |
-| startup              | `TUI.start()` and the interactive entrypoint               | `runApp`, `createApp`, `start`                                | covered          |
-| auth                 | provider/login state owned by the application              | `createSytuiAuthAdapter` plus application-owned auth controls | adapter-required |
-| model                | SyPi state and subscriptions                               | `createAppSource`, `AppSource`, `setState`, `updateState`     | covered          |
-| session              | `TUI` and `ProcessTerminal` lifetime                       | `SytuiApp.run`, `step`, `close`, `dispose`                    | covered          |
-| transcript           | transcript state and Markdown renderer                     | `Transcript`, `Markdown`, `AgentStream`                       | covered          |
-| tools                | tool-call rows and expandable payloads                     | `StructuredToolParts`                                         | covered          |
-| approvals            | permission blocker and decision actions                    | `ApprovalQueue`, `ApprovalQueueController`                    | covered          |
-| questions            | question blocker and answer actions                        | `QuestionQueue`, `QuestionQueueController`                    | covered          |
-| settings             | `SettingsList` and settings persistence                    | `createSytuiSettingsSource`, `List`, `Form`                   | adapter-required |
-| extensions           | extension registration and isolation                       | `@sytui/extension-sdk`, `@sytui/extension-host`               | adapter-required |
-| notifications        | transient status and notification messages                 | `Toast`, `ToastStack`, `StatusState`                          | covered          |
-| images               | Kitty/iTerm2/Sixel image protocol                          | `Image`, `Media`, capability handoff                          | covered          |
-| editor               | `Editor`, `Input`, autocomplete, clipboard                 | `Editor`, `DocumentEditor`, `Input`, `Composer`               | covered          |
-| external-editor      | application-spawned editor process                         | `createSytuiExternalEditorAdapter`; caller-owned handoff      | adapter-required |
-| terminal-owner       | raw mode, alternate screen, input and restoration          | `createApp` caller-owned lifecycle or `runApp` owner          | covered          |
-| failure              | loader/error UI and terminal failure handling              | `SytuiAppError`, `FailureState`, run/close receipts           | covered          |
-| rollback             | caller-specific state rollback after a failed action       | `runSytuiTransaction`; caller-owned rollback callback         | adapter-required |
-| physical-routes      | POSIX PTY, ConPTY, multiplexers, SSH, and proxied stdio    | route evidence and host adapters                              | deferred         |
-| mobile-accessibility | Termux/iPhone-sized layouts and native accessibility hosts | responsive semantics and accessibility projections            | evidence-gated   |
-| trusted-performance  | streaming, resize-storm, and stability-soak budgets        | bounded diagnostics and release evidence tooling              | deferred         |
+| Surface              | SyPi integration point to replace                          | SyTUI public surface                                                           | Status           |
+| -------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------- |
+| startup              | `TUI.start()` and the interactive entrypoint               | `runApp`, `createApp`, `start`                                                 | covered          |
+| auth                 | provider/login state owned by the application              | `createSytuiAuthAdapter` plus application-owned auth controls                  | adapter-required |
+| model                | SyPi state and subscriptions                               | `createAppSource`, `AppSource`, `setState`, `updateState`                      | covered          |
+| session              | `TUI` and `ProcessTerminal` lifetime                       | `SytuiApp.run`, `step`, `close`, `dispose`                                     | covered          |
+| transcript           | transcript state and Markdown renderer                     | `Transcript`, `Markdown`, `AgentStream`                                        | covered          |
+| tools                | tool-call rows and expandable payloads                     | `StructuredToolParts`                                                          | covered          |
+| approvals            | permission blocker and decision actions                    | `ApprovalQueue`, `ApprovalQueueController`                                     | covered          |
+| questions            | question blocker and answer actions                        | `QuestionQueue`, `QuestionQueueController`                                     | covered          |
+| settings             | `SettingsList` and settings persistence                    | `createSytuiSettingsSource`, `List`, `Form`                                    | adapter-required |
+| extensions           | extension registration and isolation                       | `createSytuiExtensionAdapter`, `@sytui/extension-sdk`, `@sytui/extension-host` | adapter-required |
+| notifications        | transient status and notification messages                 | `Toast`, `ToastStack`, `StatusState`                                           | covered          |
+| images               | Kitty/iTerm2/Sixel image protocol                          | `Image`, `Media`, capability handoff                                           | covered          |
+| editor               | `Editor`, `Input`, autocomplete, clipboard                 | `Editor`, `DocumentEditor`, `Input`, `Composer`                                | covered          |
+| external-editor      | application-spawned editor process                         | `createSytuiExternalEditorAdapter`; caller-owned handoff                       | adapter-required |
+| terminal-owner       | raw mode, alternate screen, input and restoration          | `createApp` caller-owned lifecycle or `runApp` owner                           | covered          |
+| failure              | loader/error UI and terminal failure handling              | `SytuiAppError`, `FailureState`, run/close receipts                            | covered          |
+| rollback             | caller-specific state rollback after a failed action       | `runSytuiTransaction`; caller-owned rollback callback                          | adapter-required |
+| physical-routes      | POSIX PTY, ConPTY, multiplexers, SSH, and proxied stdio    | route evidence and host adapters                                               | deferred         |
+| mobile-accessibility | Termux/iPhone-sized layouts and native accessibility hosts | responsive semantics and accessibility projections                             | evidence-gated   |
+| trusted-performance  | streaming, resize-storm, and stability-soak budgets        | bounded diagnostics and release evidence tooling                               | deferred         |
 
 ## Mobile and accessibility evidence
 
@@ -71,7 +71,8 @@ not evidence that SyPi has already switched. Images, extension loading, and
 physical terminal-route evidence remain separate release gates.
 
 The extension and media framework surfaces are now implemented and covered at
-their package boundaries. SyPi still needs an owned adapter for extension
-registration, capability negotiation, and provider-specific media delivery;
-those application integrations are intentionally not inferred from the public
-component exports.
+their package boundaries. `createSytuiExtensionAdapter` is the public bridge
+for extension admission, compatibility, capability negotiation, and supervised
+lifecycle. SyPi still owns registration policy, the isolated runner, and
+provider-specific media delivery; those application integrations are
+intentionally not inferred from public component exports.

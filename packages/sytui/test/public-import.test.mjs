@@ -48,6 +48,7 @@ test("compiled facade entrypoint exposes the application lifecycle", () => {
     "createInputRef",
     "createSytuiApp",
     "createSytuiAuthAdapter",
+    "createSytuiExtensionAdapter",
     "createSytuiExternalEditorAdapter",
     "createSytuiRenderRoot",
     "createSytuiSettingsForm",

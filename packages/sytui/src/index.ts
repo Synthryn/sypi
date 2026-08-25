@@ -78,6 +78,7 @@ import { createApplicationRenderRoot } from "./render-root.ts";
 
 export type * from "./public-types.ts";
 export * from "./adapters.ts";
+export * from "./extension-adapter.ts";
 
 export {
   compileKeymap,
