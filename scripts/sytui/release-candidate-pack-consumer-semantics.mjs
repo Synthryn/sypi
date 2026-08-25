@@ -27,7 +27,6 @@ export function consumerSemanticHarnessSource() {
     type: "mouse",
     ...extra,
   });
-
   current.input.emitData(
     "\\u001b[<0;2;2M\\u001b[<32;4;2M\\u001b[<0;4;2m\\u001b[<64;5;2M\\u001b[<65;5;2M",
   );
@@ -38,7 +37,6 @@ export function consumerSemanticHarnessSource() {
   assert.ok(pointerStep.events.some((receipt) => receipt.event.type === "mouse" && receipt.event.action === "wheel"), "packed wheel input was not observed");
   const semanticCommandStart = current.commandInvocations.length;
   const semanticActionStart = current.actionContexts.length;
-
   const clickPress = await current.app.interaction.dispatchAsync(
     pointerEvent("press", buttonColumn, buttonRow, 11),
   );
