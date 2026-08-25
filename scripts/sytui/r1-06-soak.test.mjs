@@ -46,6 +46,31 @@ test("writes only bounded diagnostic evidence and marks trusted hardware unavail
   }
 });
 
+test("keeps deterministic workloads stable across a bounded diagnostic window", async () => {
+  const reports = [];
+  for (let iteration = 0; iteration < 3; iteration += 1) {
+    const result = await runSoakEvidence({
+      deterministic: true,
+      enforce: false,
+      manifest: null,
+      output: null,
+    });
+    reports.push(result.report);
+  }
+  assert.ok(reports.every((report) => report.status === "diagnostic"));
+  assert.ok(
+    reports.every((report) =>
+      report.measurements.every(
+        (measurement) => measurement.thresholdOutcome === "within-threshold",
+      ),
+    ),
+  );
+  const fingerprints = reports.map((report) =>
+    JSON.stringify({ measurements: report.measurements, workloads: report.workloads }),
+  );
+  assert.deepEqual(new Set(fingerprints).size, 1);
+});
+
 test("refuses an enforcement run and manifest without trusted admission", async () => {
   await assert.rejects(
     () => runSoakEvidence({ deterministic: true, enforce: true, manifest: null, output: null }),

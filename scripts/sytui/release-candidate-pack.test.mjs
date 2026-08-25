@@ -31,6 +31,7 @@ import {
 import {
   acquireLock,
   createPublicationParentGuard,
+  journalPath,
   lockPath,
   writeJournal,
 } from "./release-candidate-pack-publication-safety.mjs";
@@ -387,6 +388,61 @@ test("publishes a complete release candidate and removes its temporary sibling",
       "packed release candidate fixture\n",
     );
     assert.deepEqual(readdirSync(root).toSorted(), ["candidate", "sytui-0.0.0.tgz"]);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("upgrades an owned candidate without retaining rollback or journal siblings", () => {
+  const root = mkdtempSync(join(tmpdir(), "sytui-release-publication-upgrade-"));
+  const output = join(root, "candidate");
+  try {
+    const first = publicationFixture(root);
+    publishReleaseCandidate(output, first.artifact, first.receipt, first.tarballs);
+    const second = publicationFixture(root);
+    second.receipt = { receiptHash: "s".repeat(64), status: "passed" };
+    publishReleaseCandidate(output, second.artifact, second.receipt, second.tarballs);
+
+    assert.equal(
+      JSON.parse(readFileSync(join(output, "release-candidate-receipt.json"), "utf8")).receiptHash,
+      second.receipt.receiptHash,
+    );
+    assert.deepEqual(readdirSync(root).toSorted(), ["candidate", "sytui-0.0.0.tgz"]);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("recovers an interrupted backup before publishing the next candidate", () => {
+  const root = mkdtempSync(join(tmpdir(), "sytui-release-publication-recovery-"));
+  const output = join(root, "candidate");
+  const backup = join(root, ".candidate.sytui-release-candidate-backup-crash");
+  let temporary;
+  try {
+    const first = publicationFixture(root);
+    publishReleaseCandidate(output, first.artifact, first.receipt, first.tarballs);
+    renameSync(output, backup);
+    temporary = mkdtempSync(join(root, ".candidate.sytui-release-candidate-crash-"));
+    writeJournal(journalPath(root, "candidate"), {
+      backup,
+      output,
+      phase: "backup-moved",
+      temporary,
+    });
+    const second = publicationFixture(root);
+    const renamed = [];
+    publishReleaseCandidate(output, second.artifact, second.receipt, second.tarballs, {
+      rename(source, target) {
+        renamed.push([source, target]);
+        renameSync(source, target);
+      },
+    });
+
+    assert.deepEqual(renamed[0], [backup, output]);
+    assert.equal(existsSync(journalPath(root, "candidate")), false);
+    assert.equal(existsSync(backup), false);
+    assert.equal(existsSync(temporary), false);
+    assert.equal(existsSync(output), true);
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
