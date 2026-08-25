@@ -59,7 +59,7 @@ void test("validates terminal, accessibility, and install release matrices", () 
 
   assert.equal(validated.ticket, "P4-02");
   assert.equal(validated.contractRevision, "sytui.release-lab:0.2");
-  assert.equal(validated.specRevision, "sytui.core:0.7");
+  assert.equal(validated.specRevision, "sytui.core:0.8");
   assert.equal(validated.cases.length, 16);
   assert.equal(validated.cases.filter((item) => item.matrix === "terminal").length, 9);
   assert.equal(validated.cases.filter((item) => item.matrix === "accessibility").length, 3);
@@ -135,7 +135,7 @@ void test("executes a deterministic fail-closed release matrix with per-case evi
   const commit = spawnSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
   assert.equal(report.status, "conditional");
   assert.equal(report.contractRevision, "sytui.release-lab:0.2");
-  assert.equal(report.specRevision, "sytui.core:0.7");
+  assert.equal(report.specRevision, "sytui.core:0.8");
   assert.equal(report.claims.physicalRouteClaims, 0);
   assert.equal(report.claims.nativeAccessibilityClaims, 0);
   assert.equal(report.implementationCommit, commit);

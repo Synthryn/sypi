@@ -76,7 +76,7 @@ const METADATA = Object.freeze({
 });
 const SPEC_MANIFEST = Object.freeze({
   contractId: "sytui.core",
-  revision: "0.7",
+  revision: "0.8",
   semanticHash: "a".repeat(64),
   manifestDigest: "b".repeat(64),
 });
