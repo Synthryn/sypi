@@ -8,6 +8,8 @@ import type {
   SqliteRunResult,
   SqliteStatement,
 } from "./sqlite/types.ts";
+import { SqliteTransactionError, toSafeSqliteInteger } from "./runtime-adapter.ts";
+import { StatementCache } from "./statement-cache.ts";
 
 export * from "./runtime-adapter.ts";
 
@@ -25,31 +27,33 @@ class NodeSqliteStatement implements SqliteStatement {
   }
 
   async run(...params: unknown[]): Promise<SqliteRunResult> {
-    const [first, ...rest] = params;
+    const first = params[0];
     const result = isNamedParameters(first)
-      ? this.statement.run(first, ...(rest as SQLInputValue[]))
+      ? this.statement.run(first, ...(params.slice(1) as SQLInputValue[]))
       : this.statement.run(...(params as SQLInputValue[]));
     return {
-      changes: Number(result.changes),
+      changes: toSafeSqliteInteger(result.changes, "changes"),
       lastInsertRowid:
-        result.lastInsertRowid === undefined ? undefined : Number(result.lastInsertRowid),
+        result.lastInsertRowid === undefined
+          ? undefined
+          : toSafeSqliteInteger(result.lastInsertRowid, "lastInsertRowid"),
     };
   }
 
   async get<TRow extends object>(...params: unknown[]): Promise<TRow | undefined> {
-    const [first, ...rest] = params;
+    const first = params[0];
     return (
       isNamedParameters(first)
-        ? this.statement.get(first, ...(rest as SQLInputValue[]))
+        ? this.statement.get(first, ...(params.slice(1) as SQLInputValue[]))
         : this.statement.get(...(params as SQLInputValue[]))
     ) as TRow | undefined;
   }
 
   async all<TRow extends object>(...params: unknown[]): Promise<TRow[]> {
-    const [first, ...rest] = params;
+    const first = params[0];
     return (
       isNamedParameters(first)
-        ? this.statement.all(first, ...(rest as SQLInputValue[]))
+        ? this.statement.all(first, ...(params.slice(1) as SQLInputValue[]))
         : this.statement.all(...(params as SQLInputValue[]))
     ) as TRow[];
   }
@@ -57,6 +61,7 @@ class NodeSqliteStatement implements SqliteStatement {
 
 class NodeSqliteDatabase implements SqliteDatabase {
   private readonly db: DatabaseSync;
+  private readonly statements = new StatementCache<SqliteStatement>();
 
   constructor(db: DatabaseSync) {
     this.db = db;
@@ -67,11 +72,16 @@ class NodeSqliteDatabase implements SqliteDatabase {
   }
 
   prepare(sql: string): SqliteStatement {
-    return new NodeSqliteStatement(this.db.prepare(sql));
+    return this.statements.get(sql, () => new NodeSqliteStatement(this.db.prepare(sql)));
   }
 
   async transaction<T>(fn: () => Promise<T>): Promise<T> {
-    this.db.exec("BEGIN");
+    // IMMEDIATE, not deferred: a deferred BEGIN lets two connections both read
+    // pre-write state (e.g. session_sequences.next_seq) on the same snapshot, then
+    // race to write it. IMMEDIATE takes the write lock up front, so a second writer
+    // blocks (per busy_timeout) until the first commits and only then reads current
+    // state, instead of writing a stale read and failing on commit.
+    this.db.exec("BEGIN IMMEDIATE");
     try {
       const result = await fn();
       this.db.exec("COMMIT");
@@ -79,20 +89,22 @@ class NodeSqliteDatabase implements SqliteDatabase {
     } catch (error) {
       try {
         this.db.exec("ROLLBACK");
-      } catch {
-        // Ignore rollback errors to rethrow original error.
+      } catch (rollbackError) {
+        // A failed ROLLBACK may leave the transaction open, so the caller must
+        // not be told the work merely failed and the connection is reusable.
+        throw new SqliteTransactionError("SQLite transaction rollback failed", {
+          cause: rollbackError,
+          transactionError: error,
+        });
       }
       throw error;
     }
   }
 
   async close(): Promise<void> {
+    this.statements.clear();
     this.db.close();
   }
-}
-
-export function wrapNodeSqliteDatabase(db: DatabaseSync): SqliteDatabase {
-  return new NodeSqliteDatabase(db);
 }
 
 export function createNodeSqliteFactory(): SqliteDatabaseFactory {

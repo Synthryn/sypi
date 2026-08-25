@@ -47,6 +47,7 @@ await agent.prompt("Hello!");
 ### AgentMessage vs LLM Message
 
 The agent works with `AgentMessage`, a flexible type that can include:
+
 - Standard LLM messages (`user`, `assistant`, `toolResult`)
 - Custom app-specific message types via declaration merging
 
@@ -64,7 +65,7 @@ AgentMessage[] → transformContext() → AgentMessage[] → convertToLlm() → 
 
 ## Event Flow
 
-The agent emits events for UI updates. Understanding the event sequence helps build responsive interfaces.
+The agent emits events for UI updates. The event sequence defines the update points for an interface.
 
 ### prompt() Event Sequence
 
@@ -74,7 +75,7 @@ When you call `prompt("Hello")`:
 prompt("Hello")
 ├─ agent_start
 ├─ turn_start
-├─ message_start   { message: userMessage }      // Your prompt
+├─ message_start   { message: userMessage }      // User prompt
 ├─ message_end     { message: userMessage }
 ├─ message_start   { message: assistantMessage } // LLM starts responding
 ├─ message_update  { message: partial... }       // Streaming chunks
@@ -112,12 +113,10 @@ prompt("Read config.json")
 
 Tool execution mode is configurable:
 
-- `parallel` (default): preflight tool calls sequentially, execute allowed tools concurrently, emit `tool_execution_end` as soon as each tool is finalized, then emit toolResult messages and `turn_end.toolResults` in assistant source order
+- `parallel` (default): preflight tool calls sequentially, execute allowed tool bodies through a bounded rolling pool, then finalize and emit events and results in assistant source order
 - `sequential`: execute tool calls one by one, matching the historical behavior
 
-In parallel mode, tool completion events follow tool completion order, but persisted toolResult messages still follow assistant source order.
-
-The mode can be set globally via `toolExecution` in the agent config, or per-tool via `executionMode` on `AgentTool`. If any tool call in a batch targets a tool with `executionMode: "sequential"`, the entire batch executes sequentially regardless of the global setting.
+The mode can be set globally via `toolExecution` in the agent config, and `maxParallelToolCalls` sets the parallel body limit. The default limit is exported as `DEFAULT_MAX_PARALLEL_TOOL_CALLS`. A per-tool `executionMode: "sequential"` makes the entire batch sequential regardless of the global setting.
 
 The `beforeToolCall` hook runs after `tool_execution_start` and validated argument parsing. It can block execution. The `afterToolCall` hook runs after tool execution finishes and before `tool_execution_end` and final tool result message events are emitted.
 
@@ -158,18 +157,18 @@ The last message in context must be `user` or `toolResult` (not `assistant`).
 
 ### Event Types
 
-| Event | Description |
-|-------|-------------|
-| `agent_start` | Agent begins processing |
-| `agent_end` | Final event for the run. Awaited subscribers for this event still count toward settlement |
-| `turn_start` | New turn begins (one LLM call + tool executions) |
-| `turn_end` | Turn completes with assistant message and tool results |
-| `message_start` | Any message begins (user, assistant, toolResult) |
-| `message_update` | **Assistant only.** Includes `assistantMessageEvent` with delta |
-| `message_end` | Message completes |
-| `tool_execution_start` | Tool begins |
-| `tool_execution_update` | Tool streams progress |
-| `tool_execution_end` | Tool completes |
+| Event                   | Description                                                                               |
+| ----------------------- | ----------------------------------------------------------------------------------------- |
+| `agent_start`           | Agent begins processing                                                                   |
+| `agent_end`             | Final event for the run. Awaited subscribers for this event still count toward settlement |
+| `turn_start`            | New turn begins (one LLM call + tool executions)                                          |
+| `turn_end`              | Turn completes with assistant message and tool results                                    |
+| `message_start`         | Any message begins (user, assistant, toolResult)                                          |
+| `message_update`        | **Assistant only.** Includes `assistantMessageEvent` with delta                           |
+| `message_end`           | Message completes                                                                         |
+| `tool_execution_start`  | Tool begins                                                                               |
+| `tool_execution_update` | Tool streams progress                                                                     |
+| `tool_execution_end`    | Tool completes                                                                            |
 
 `Agent.subscribe()` listeners are awaited in registration order. `agent_end` means no more loop events will be emitted, but `await agent.waitForIdle()` and `await agent.prompt(...)` only settle after awaited `agent_end` listeners finish.
 
@@ -271,7 +270,7 @@ await agent.prompt("Hello");
 
 // With images
 await agent.prompt("What's in this image?", [
-  { type: "image", data: base64Data, mimeType: "image/jpeg" }
+  { type: "image", data: base64Data, mimeType: "image/jpeg" },
 ]);
 
 // AgentMessage directly
@@ -289,6 +288,7 @@ agent.state.model = getModel("openai", "gpt-4o");
 agent.state.thinkingLevel = "medium";
 agent.state.tools = [myTool];
 agent.toolExecution = "sequential";
+agent.maxParallelToolCalls = 4;
 agent.beforeToolCall = async ({ toolCall }) => undefined;
 agent.afterToolCall = async ({ toolCall, result }) => undefined;
 agent.state.messages = newMessages; // top-level array is copied
@@ -312,9 +312,11 @@ agent.thinkingBudgets = {
 ### Control
 
 ```typescript
-agent.abort();           // Cancel current operation
+agent.abort({ queuedWork: "discard" }); // Cancel and discard currently queued messages
 await agent.waitForIdle(); // Wait for completion
 ```
+
+Omitting `queuedWork` preserves queued messages. `abort()` returns the effective disposition and the number of messages synchronously cleared from each queue.
 
 ### Events
 
@@ -361,6 +363,7 @@ agent.clearAllQueues();
 Use clearSteeringQueue, clearFollowUpQueue, or clearAllQueues to drop queued messages.
 
 When steering messages are detected after a turn completes:
+
 1. All tool calls from the current assistant message have already finished
 2. Steering messages are injected
 3. The LLM responds on the next turn
@@ -387,10 +390,11 @@ Handle custom types in `convertToLlm`:
 ```typescript
 const agent = new Agent({
   streamFn: models.streamSimple.bind(models),
-  convertToLlm: (messages) => messages.flatMap(m => {
-    if (m.role === "notification") return []; // Filter out
-    return [m];
-  }),
+  convertToLlm: (messages) =>
+    messages.flatMap((m) => {
+      if (m.role === "notification") return []; // Filter out
+      return [m];
+    }),
 });
 ```
 
@@ -403,7 +407,7 @@ import { Type } from "typebox";
 
 const readFileTool: AgentTool = {
   name: "read_file",
-  label: "Read File",  // For UI display
+  label: "Read File", // For UI display
   description: "Read a file's contents",
   parameters: Type.Object({
     path: Type.String({ description: "File path" }),
@@ -413,6 +417,8 @@ const readFileTool: AgentTool = {
   // "parallel" allows concurrent execution with other tool calls.
   // If omitted, the global toolExecution config applies.
   executionMode: "sequential",
+  // Optional cooperative deadline. Execution settles only after the tool honors the signal.
+  timeoutMs: 30_000,
   execute: async (toolCallId, params, signal, onUpdate) => {
     const content = await fs.readFile(params.path, "utf-8");
 
@@ -442,7 +448,7 @@ execute: async (toolCallId, params, signal, onUpdate) => {
   }
   // Return content only on success
   return { content: [{ type: "text", text: "..." }] };
-}
+};
 ```
 
 Thrown errors are caught by the agent and reported to the LLM as tool errors with `isError: true`.
@@ -481,8 +487,9 @@ const context: AgentContext = {
 
 const config: AgentLoopConfig = {
   model: getModel("openai", "gpt-4o"),
-  convertToLlm: (msgs) => msgs.filter(m => ["user", "assistant", "toolResult"].includes(m.role)),
-  toolExecution: "parallel",  // overridden by per-tool executionMode if set
+  convertToLlm: (msgs) => msgs.filter((m) => ["user", "assistant", "toolResult"].includes(m.role)),
+  toolExecution: "parallel", // overridden by per-tool executionMode if set
+  maxParallelToolCalls: 4,
   beforeToolCall: async ({ toolCall, args, context }) => undefined,
   afterToolCall: async ({ toolCall, result, isError, context }) => undefined,
 };

@@ -1,6 +1,6 @@
 <!-- Read CONTRIBUTING.md before opening a PR. -->
 <!-- Base this on `dev`. `master` is the default branch but receives releases
-     only, so GitHub will have preselected the wrong base. -->
+     only, so select `dev` as the base when opening the pull request. -->
 
 ## What changed
 

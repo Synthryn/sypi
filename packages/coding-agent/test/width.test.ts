@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampLines, visibleWidth } from "../../../core/width.ts";
+import { clampLines, visibleWidth } from "@synthryn/sypi-tui";
 
 const RED = "\x1b[31m";
 const RESET = "\x1b[0m";
@@ -16,8 +16,7 @@ describe("clampLines", () => {
   });
 
   it("counts a wide character as two columns (the off-by-one crash class)", () => {
-    // Each 漢 is width 2; three of them = 6 columns > 5. A CJK ideograph rather
-    // than an emoji: same width-2 property, and the repo bans emoji outright.
+    // Each 漢 is width 2; three of them = 6 columns > 5.
     const [line] = clampLines(["漢漢漢"], 5);
     expect(visibleWidth(line ?? "")).toBeLessThanOrEqual(5);
   });

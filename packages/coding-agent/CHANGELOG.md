@@ -4,11 +4,126 @@
 
 ### Changed
 
+- The `economy` seeded ruleset now refuses the `web` tool outright and refuses
+  `write`/`edit` calls on dotfile or system paths (`**/.gitconfig`,
+  `**/.git-credentials`, shell rc files, `/etc/**`). Previously the `web` tool
+  rode the read-only ask collapse to an interactive auto-allow and every write
+  path was allowed, so this is a real tightening; the `frontier` ruleset is
+  unchanged. Credential files (`~/.ssh/**`, `~/.aws/credentials`, `~/.netrc`,
+  `~/.npmrc`, …) are deliberately not covered: core classifies them as secret
+  files and every profile passes them through to sypi-redact. The
+  `frontier`/`economy` profile descriptions no longer describe a model tier.
+  they state the permission stance in plain words. Unedited installs adopt the
+  new rulesets automatically through the seed-hash sidecar (the prior bundle
+  hashes are registered); edited rulesets are never overwritten. `personal`
+  and `work` are unchanged. Model-cost preferences (effort, budget,
+  compaction, token caps) still live in the profile files; they are profile
+  personality, not permission stances.
+
+- The four seeded profiles now carry distinct permission stances, each
+  answering "what may the agent do to my machine" differently. `personal`
+  stays a blanket allow (trust; the safety floor is the only refusal) and
+  `work` stays a guard (denies git history mutation and database CLIs, allows
+  everything else). `frontier` gained a `permissions` key pointing at a new
+  `frontier` ruleset: local read/build commands, edits, and the local git
+  verbs run with no prompt. Network commands and unrecognized binaries are
+  asked about and fail closed when
+  headless). `economy` gained a `permissions` key pointing at a new `economy`
+  ruleset: reads, edits, local read/build/test commands, and read-only git run
+  with no prompt. A trailing deny refuses network commands and git history
+  changes without asking. Profile descriptions were
+  rewritten to say what each allows and refuses. Existing installs keep their
+  saved profile files byte-for-byte, so the new stances apply only to
+  profiles seeded after this change; an existing `frontier`/`economy` user who
+  wants the new stance can delete the profile file (it re-seeds fresh) or add
+  the `permissions` key themselves. No migration is performed on edited
+  rulesets.
+
+- Renamed the extension factory parameter from `pi` to `api`. Out-of-tree
+  extensions whose entry module is `export default function (pi: ExtensionAPI)`
+  must rename the parameter (and any `pi.*` references) to `api`. This is a
+  breaking change for extension sources; the `ExtensionFactory` type and every
+  bundled extension, example, and fixture now use `api`.
 - Renamed product-owned `PI_*` environment variables to `SYPI_*`. This is a
   compatibility break for scripts using the inherited names; no legacy mirror
   is exported.
+- Changed `canAutoApprovePermission` to take a required fifth `quarantine`
+  argument, `QuarantineState`, after `cwd`. A tainted session is never
+  auto-approved, so the answer cannot be computed without it. Callers that
+  track taint pass their session's state; callers that do not must pass
+  `{ tainted: true }` and take the permission prompt.
+- Removed `FooterComponent` from the package barrel. Its bottom row split in
+  two: the HUD statusline draws the model, path, and usage segments, and
+  `NoticesComponent` draws the notices row. `NoticesComponent` takes the same
+  `ReadonlyFooterDataProvider` and is the closest drop-in, but it renders only
+  notices — the segment half is no longer a mountable component.
+- Removed `ThinkingSelectorComponent` from the package barrel and deleted it.
+  Thinking level is chosen through `/effort`, the `app.thinking.cycle` binding,
+  and Settings; extensions that mounted the selector should route users there.
+- Removed the `renderMarkdown` renderer and its `core/markdown.ts` module
+  (`MdBlock`, `MdSpan`, `MdStyle`, `plainText`, `plainFallback`, `wrapSpans`)
+  from the package barrel. Chat markdown renders through the `Markdown`
+  component in `@synthryn/sypi-tui`, which is what consumers should mount.
+- Removed the `core/tui/diff.ts` view (`diffBody`, `parseDiffLine`, `tokenize`,
+  `langFromPath`, `SPLIT_MIN_WIDTH`) from the package barrel. Tool diffs render
+  through `renderDiff`, which stays exported.
+- Removed `legendLine` from the tui legend surface. Build the row from
+  `legendText(bindings, width)` and paint it at the call site; the collapse
+  ladder is unchanged.
+- Removed `measureText` from `@synthryn/sypi-ai` (recorded here because that
+  package ships no changelog of its own). Use `countTokens`, whose result
+  carries both `tokens` and `worstCase`.
+- Removed the `notepad` profile block (`notepad.enabled`, `notepad.threshold`)
+  and the low-usage work note behind it. Nothing read or wrote the note, so the
+  block never changed a session. The profile schema allows additional
+  properties, so an existing `notepad` block still loads and no migration is
+  needed; it is now an unknown key and can be deleted.
+- Collapsed the subagent subsystem's duplicate names onto one each. Every
+  removed export has a surviving equivalent with the same shape, so migration
+  is a rename:
+  - `AgentRecord` → `SubagentAgentRecord`, `AgentStatus` → `SubagentStatus`,
+    `MergeResult` → `SubagentMergeResult`,
+    `SubagentMonitorActionResult` → `SubagentMergeResult`.
+  - `SubagentChildMessage` → `ChildMessage`, `SubagentPermQuery` → `PermQuery`,
+    `SubagentPermDecision` → `PermDecision`,
+    `SubagentChildOutcome` → `ChildOutcome`,
+    `SubagentQuestionChannel` → `QuestionChannel`.
+  - `UsageAccountant` → `SubagentUsageAccountant`,
+    `USAGE_ENTRY` → `SUBAGENT_USAGE_ENTRY`,
+    `COMPLETION_ENTRY` → `SUBAGENT_COMPLETION_ENTRY`,
+    `ChildUsage` → `SubagentChildUsage`, `ChildAccount` → `SubagentUsageAccount`,
+    `UsageReporter` → `SubagentUsageReporter`,
+    `CompletionEntry` → `SubagentCompletionEntry`,
+    `UsageHeartbeat` → `SubagentUsageHeartbeat`,
+    `AccountantDeps` → `SubagentUsageAccountantOptions`. Both accountants wrote
+    the same two session-entry types; the surviving one is the type the product
+    already read.
+  - `resolveRoleOverrides` → `resolveSubagentRoleOverrides`, which now also
+    warns on a structurally malformed override value.
+  - `seedRoster` → `seedSubagentRoster`, whose options gained `agentDir`;
+    `seedSubagentRoster(dir)` becomes `seedSubagentRoster({ agentDir: dir })`.
+  - Removed `RENAMED_ROLE_SEEDS` and its migration pass — the table was empty,
+    so the pass never ran.
+  - Removed `createSubagentRuntime`, the `SubagentRuntime` alias, and the empty
+    `SubagentAdapterRoster` marker. Use `createSubagentAdapterHost` with a
+    `resolveRoster` seam; the roster generic is now unconstrained.
+  - Removed `createSubagentMockLoop`, `SubagentMockLoop`,
+    `SubagentMockLoopOptions`, `SubagentMockRecord`, and `SubagentMockStatus`
+    from the package entry. The mock is an in-repo test double, not a supported
+    testing utility.
+  - `parseSubagentModelKey` now returns `SubagentModelRef` (always both parts)
+    rather than a `SubagentFallbackStep` whose `effort` was always absent.
 
 ### Fixed
+
+- Fixed a roster file write reporting failure after it had already succeeded:
+  an unreadable or non-object `.seed-hashes.json` sidecar turned a completed
+  save into `false`, so a caller retrying on failure wrote twice and the user
+  was told an applied edit had not been saved.
+- Fixed the roster tools editor writing roster files without the seed lock that
+  every other writer of that directory takes. Two concurrent edits could
+  silently lose each other; the write now runs under the same lock and reports
+  failure when it cannot take it.
 
 - Added a status line when the tool output expansion is toggled ([#7180](https://github.com/earendil-works/pi/issues/7180)).
 
@@ -16,9 +131,9 @@
 
 ### New Features
 
-- **Claude Opus 5** — Available on Anthropic and Amazon Bedrock with adaptive thinking (including `xhigh`), inference profiles, and prompt caching. See [Providers](docs/providers.md#api-keys).
-- **Anthropic gateway bearer auth** — `ANTHROPIC_AUTH_TOKEN` authenticates against Anthropic-compatible gateways that require `Authorization: Bearer`, including compaction and branch summaries. See [Environment Variables or Auth File](docs/providers.md#environment-variables-or-auth-file).
-- **Faster, more resilient model catalogs** — pi.dev catalogs revalidate with `If-None-Match` so unchanged providers answer with an empty `304`, and llama.cpp models stay listed across restarts. See [llama.cpp](docs/llama-cpp.md).
+- **Claude Opus 5:** Available on Anthropic and Amazon Bedrock with adaptive thinking (including `xhigh`), inference profiles, and prompt caching. See [Providers](docs/providers.md#api-keys).
+- **Anthropic gateway bearer auth:** `ANTHROPIC_AUTH_TOKEN` authenticates against Anthropic-compatible gateways that require `Authorization: Bearer`, including compaction and branch summaries. See [Environment Variables or Auth File](docs/providers.md#environment-variables-or-auth-file).
+- **Faster, more resilient model catalogs:** pi.dev catalogs revalidate with `If-None-Match` so unchanged providers answer with an empty `304`, and llama.cpp models stay listed across restarts. See [llama.cpp](docs/llama-cpp.md).
 
 ### Added
 
@@ -43,9 +158,9 @@
 
 ### New Features
 
-- **Constrained tool sampling** — Tools can prefer or require strict JSON Schema sampling or use OpenAI Lark/regex grammars, with model capability metadata preventing unsupported requests. See [Constrained Sampling for Tools](../ai/README.md#constrained-sampling-for-tools).
-- **OpenRouter and Kimi Code sign-in** — Use `/login` to authorize OpenRouter or a Kimi Code subscription without manually configuring API keys. See [OpenRouter](docs/providers.md#openrouter).
-- **Session-aware, streaming bash integrations** — Bash tools receive current session/model metadata, while direct RPC bash commands stream correlated output. See [Bash Tool Session Environment](docs/environment-variables.md#bash-tool-session-environment) and [RPC bash events](docs/rpc.md#bash_execution_update).
+- **Constrained tool sampling:** Tools can prefer or require strict JSON Schema sampling or use OpenAI Lark/regex grammars, with model capability metadata preventing unsupported requests. See [Constrained Sampling for Tools](../ai/README.md#constrained-sampling-for-tools).
+- **OpenRouter and Kimi Code sign-in:** Use `/login` to authorize OpenRouter or a Kimi Code subscription without manually configuring API keys. See [OpenRouter](docs/providers.md#openrouter).
+- **Session-aware, streaming bash integrations:** Bash tools receive current session/model metadata, while direct RPC bash commands stream correlated output. See [Bash Tool Session Environment](docs/environment-variables.md#bash-tool-session-environment) and [RPC bash events](docs/rpc.md#bash_execution_update).
 
 ### Added
 
@@ -84,8 +199,8 @@
 
 ### New Features
 
-- **Verifiable release source archives** — GitHub releases now include deterministic, checksummed source archives with instructions for rebuilding standalone binaries. See [Building standalone binaries from release source](../../README.md#building-standalone-binaries-from-release-source).
-- **Resilient compaction and branch summaries** — Transient provider failures now follow the configured retry policy, with retry lifecycle events available to interactive, JSON, RPC, and SDK consumers. See [Compaction & Branch Summarization](docs/compaction.md) and [RPC retry events](docs/rpc.md#summarization_retry_scheduled--summarization_retry_attempt_start--summarization_retry_finished).
+- **Verifiable release source archives:** GitHub releases now include deterministic, checksummed source archives with instructions for rebuilding standalone binaries. See [Building standalone binaries from release source](../../README.md#building-standalone-binaries-from-release-source).
+- **Resilient compaction and branch summaries:** Transient provider failures now follow the configured retry policy, with retry lifecycle events available to interactive, JSON, RPC, and SDK consumers. See [Compaction & Branch Summarization](docs/compaction.md) and [RPC retry events](docs/rpc.md#summarization_retry_scheduled--summarization_retry_attempt_start--summarization_retry_finished).
 
 ### Added
 
@@ -102,10 +217,10 @@
 
 ### New Features
 
-- **Local llama.cpp model management** — Connect to a llama.cpp router, search and download Hugging Face models, and explicitly load or unload models with live progress. See [llama.cpp](docs/llama-cpp.md).
-- **Full provider extensions** — Extensions can register complete pi-ai providers with authentication, model refresh, filtering, and custom streaming. See [Register New Provider](docs/custom-provider.md#register-new-provider).
-- **Qwen Token Plan providers** — Use the built-in international and China subscription providers with regional endpoints and API-key authentication. See [API Keys](docs/providers.md#api-keys).
-- **Expanded usage accounting** — Tool, compaction, and branch-summary usage is persisted and included in session totals. See [Compaction & Branch Summarization](docs/compaction.md).
+- **Local llama.cpp model management:** Connect to a llama.cpp router, search and download Hugging Face models, and explicitly load or unload models with live progress. See [llama.cpp](docs/llama-cpp.md).
+- **Full provider extensions:** Extensions can register complete pi-ai providers with authentication, model refresh, filtering, and custom streaming. See [Register New Provider](docs/custom-provider.md#register-new-provider).
+- **Qwen Token Plan providers:** Use the built-in international and China subscription providers with regional endpoints and API-key authentication. See [API Keys](docs/providers.md#api-keys).
+- **Expanded usage accounting:** Tool, compaction, and branch-summary usage is persisted and included in session totals. See [Compaction & Branch Summarization](docs/compaction.md).
 
 ### Added
 
@@ -157,12 +272,12 @@
 
 ### New Features
 
-- **Kimi K3 and deferred tool loading** — Use Kimi K3 across built-in providers, including progressive extension tool activation through Kimi’s native protocol. See [Dynamic Tool Loading](docs/extensions.md#dynamic-tool-loading), [OpenAI Compatibility](docs/models.md#openai-compatibility), and the [`kimi-deferred-tools.ts`](examples/extensions/kimi-deferred-tools.ts) example.
+- **Kimi K3 and deferred tool loading** — Use Kimi K3 across built-in providers, including progressive extension tool activation through Kimi’s native protocol. See [Dynamic Tool Loading](docs/extensions.md#dynamic-tool-loading), [OpenAI Compatibility](docs/models.md#openai-compatibility), and the [`kimi-deferred-tools.ts`](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/kimi-deferred-tools.ts) example.
 
 ### Added
 
 - Added inherited Kimi K3 support for Kimi Coding, Moonshot AI, Moonshot AI China, OpenRouter, and Vercel AI Gateway.
-- Added Kimi deferred tool loading for extension-driven tool activation. See [Dynamic Tool Loading](docs/extensions.md#dynamic-tool-loading), [OpenAI Compatibility](docs/models.md#openai-compatibility), and the [`kimi-deferred-tools.ts`](examples/extensions/kimi-deferred-tools.ts) example.
+- Added Kimi deferred tool loading for extension-driven tool activation. See [Dynamic Tool Loading](docs/extensions.md#dynamic-tool-loading), [OpenAI Compatibility](docs/models.md#openai-compatibility), and the [`kimi-deferred-tools.ts`](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/kimi-deferred-tools.ts) example.
 
 ### Changed
 
@@ -1216,7 +1331,7 @@
 - `pi update` can now update pi itself in addition to installed pi packages. See [docs/packages.md](docs/packages.md). ([#3680](https://github.com/badlogic/pi-mono/pull/3680) by [@mitsuhiko](https://github.com/mitsuhiko))
 - Azure Cognitive Services endpoint support for Azure OpenAI Responses deployments. See [docs/providers.md#api-keys](docs/providers.md#api-keys). ([#3799](https://github.com/badlogic/pi-mono/pull/3799) by [@marcbloech](https://github.com/marcbloech))
 - Suppressible Anthropic extra-usage billing warning via `warnings.anthropicExtraUsage` in `/settings`. See [docs/settings.md](docs/settings.md). ([#3808](https://github.com/badlogic/pi-mono/issues/3808))
-- Extension-controlled working row visibility via `ctx.ui.setWorkingVisible()`, allowing extensions to hide the built-in loader row and render custom working state. See [docs/extensions.md](docs/extensions.md) and [examples/extensions/border-status-editor.ts](examples/extensions/border-status-editor.ts). ([#3674](https://github.com/badlogic/pi-mono/issues/3674))
+- Extension-controlled working row visibility via `ctx.ui.setWorkingVisible()`, allowing extensions to hide the built-in loader row and render custom working state. See [docs/extensions.md](docs/extensions.md) and [border-status-editor.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/border-status-editor.ts). ([#3674](https://github.com/badlogic/pi-mono/issues/3674))
 
 ### Added
 
@@ -1332,8 +1447,8 @@
 ### New Features
 
 - TypeBox 1.x migration for extensions and SDK integrations, including TypeBox-native tool argument validation that now works in eval-restricted runtimes such as Cloudflare Workers. See [docs/extensions.md](docs/extensions.md) and [docs/sdk.md](docs/sdk.md).
-- Stacked extension autocomplete providers via `ctx.ui.addAutocompleteProvider(...)`, allowing extensions to layer custom completion logic on top of built-in slash and path completion. See [docs/extensions.md#autocomplete-providers](docs/extensions.md#autocomplete-providers) and [examples/extensions/github-issue-autocomplete.ts](examples/extensions/github-issue-autocomplete.ts).
-- Terminating tool results via `terminate: true`, allowing custom tools to end on a final tool call without paying for an automatic follow-up LLM turn. See [docs/extensions.md](docs/extensions.md) and [examples/extensions/structured-output.ts](examples/extensions/structured-output.ts).
+- Stacked extension autocomplete providers via `ctx.ui.addAutocompleteProvider(...)`, allowing extensions to layer custom completion logic on top of built-in slash and path completion. See [docs/extensions.md#autocomplete-providers](docs/extensions.md#autocomplete-providers) and [github-issue-autocomplete.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/github-issue-autocomplete.ts).
+- Terminating tool results via `terminate: true`, allowing custom tools to end on a final tool call without paying for an automatic follow-up LLM turn. See [docs/extensions.md](docs/extensions.md) and [structured-output.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/structured-output.ts).
 - OSC 9;4 terminal progress indicators during agent streaming and compaction for supporting terminals.
 
 ### Breaking Changes
@@ -1382,8 +1497,8 @@
 
 ### New Features
 
-- Configurable streaming working indicator for extensions via `ctx.ui.setWorkingIndicator()`, including animated, static, and hidden indicators. See [docs/tui.md#working-indicator](docs/tui.md#working-indicator), [docs/extensions.md](docs/extensions.md), and [examples/extensions/working-indicator.ts](examples/extensions/working-indicator.ts).
-- `before_agent_start` now exposes `systemPromptOptions` (`BuildSystemPromptOptions`) so extensions can inspect the structured system-prompt inputs without re-discovering resources. See [docs/extensions.md#before_agent_start](docs/extensions.md#before_agent_start) and [examples/extensions/prompt-customizer.ts](examples/extensions/prompt-customizer.ts).
+- Configurable streaming working indicator for extensions via `ctx.ui.setWorkingIndicator()`, including animated, static, and hidden indicators. See [docs/tui.md#working-indicator](docs/tui.md#working-indicator), [docs/extensions.md](docs/extensions.md), and [working-indicator.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/working-indicator.ts).
+- `before_agent_start` now exposes `systemPromptOptions` (`BuildSystemPromptOptions`) so extensions can inspect the structured system-prompt inputs without re-discovering resources. See [docs/extensions.md#before_agent_start](docs/extensions.md#before_agent_start) and [prompt-customizer.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/prompt-customizer.ts).
 - Configurable keybindings for scoped model selector actions and session-tree filter actions. See [docs/keybindings.md](docs/keybindings.md).
 - `/clone` duplicates the current active branch into a new session, while extensions can choose whether to fork `before` or `at` an entry via `ctx.fork(..., { position })`. See [README.md](README.md), [docs/extensions.md](docs/extensions.md), and [docs/session.md](docs/session.md).
 
@@ -1583,10 +1698,12 @@
 Interactive mode now sends a lightweight anonymous install/update telemetry ping to `https://pi.dev/install?version=x.y.z` after it writes `lastChangelogVersion` in `settings.json`.
 
 Why this exists:
+
 - Pi needs a reliable per-version usage signal to understand whether releases are being adopted and to help justify funding continued development.
 - npm download counts are not a reliable proxy for actual Pi usage.
 
 How it works:
+
 - It only runs in interactive mode.
 - It does not run in RPC mode, print mode, JSON mode, or SDK mode.
 - On a fresh interactive install, Pi writes `lastChangelogVersion`, then sends the ping.
@@ -1594,11 +1711,13 @@ How it works:
 - The request is fire-and-forget. Startup does not wait for it, and any errors are ignored.
 
 What data is collected:
+
 - Only the Pi version in the request path, for example `https://pi.dev/install?version=0.67.1`.
 - The server stores only aggregate per-version counters such as `{ "0.67.1": 3 }`.
 - It does not store IP addresses, client identifiers, prompts, paths, models, auth state, or any other per-user data. It literally only increments a counter for that version.
 
 How to disable it:
+
 - `/settings` → disable `Install telemetry`
 - `settings.json` → set `enableInstallTelemetry` to `false`
 - `PI_OFFLINE=1`
@@ -1611,6 +1730,7 @@ How to disable it:
 - Updated `antigravity-image-gen.ts` example extension to use User-Agent version `1.21.9` ([#2901](https://github.com/badlogic/pi-mono/pull/2901) by [@aadishv](https://github.com/aadishv))
 - Fixed `--list-models` silently swallowing `models.json` load errors; errors are now printed to stderr ([#3072](https://github.com/badlogic/pi-mono/issues/3072))
 - Fixed custom models for built-in providers (e.g. `openrouter`) being silently dropped from `--list-models` by inheriting `api`/`baseUrl` from built-in model definitions and no longer requiring `apiKey` for providers with existing auth ([#2921](https://github.com/badlogic/pi-mono/issues/2921) and [#3072](https://github.com/badlogic/pi-mono/issues/3072))
+
 ### Added
 
 - Added full `openRouterRouting` field support in `models.json`, including fallbacks, parameter requirements, data collection, ZDR, ignore lists, quantizations, provider sorting, max price, and preferred throughput and latency constraints ([#2904](https://github.com/badlogic/pi-mono/pull/2904) by [@zmberber](https://github.com/zmberber))
@@ -1674,7 +1794,7 @@ See [0.67.1]. Version 0.67.0 shipped with a changelog formatting error that caus
 
 ### New Features
 
-- **Session runtime API**: `createAgentSessionRuntime()` and `AgentSessionRuntime` provide a closure-based runtime that recreates cwd-bound services and session config on every session switch. Startup, `/new`, `/resume`, `/fork`, and import all use the same creation path. See [docs/sdk.md](docs/sdk.md) and [examples/sdk/13-session-runtime.ts](examples/sdk/13-session-runtime.ts).
+- **Session runtime API**: `createAgentSessionRuntime()` and `AgentSessionRuntime` provide a closure-based runtime that recreates cwd-bound services and session config on every session switch. Startup, `/new`, `/resume`, `/fork`, and import all use the same creation path. See [docs/sdk.md](docs/sdk.md) and [13-session-runtime.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/build/sdk-examples/13-session-runtime.ts).
 - **Label timestamps in `/tree`**: Toggle timestamps on tree entries with `Shift+T`, with smart date formatting and timestamp preservation through branching ([#2691](https://github.com/badlogic/pi-mono/pull/2691) by [@w-winter](https://github.com/w-winter))
 - **`defineTool()` helper**: Create standalone custom tool definitions with full TypeScript parameter type inference, no manual casts needed ([#2746](https://github.com/badlogic/pi-mono/issues/2746)). See [docs/extensions.md](docs/extensions.md).
 - **Unified diagnostics**: Arg parsing, service creation, session option resolution, and resource loading all return structured diagnostics (`info`/`warning`/`error`) instead of logging or exiting. The app layer decides presentation and exit behavior.
@@ -1725,7 +1845,11 @@ import {
   SessionManager,
 } from "@mariozechner/pi-coding-agent";
 
-const createRuntime: CreateAgentSessionRuntimeFactory = async ({ cwd, sessionManager, sessionStartEvent }) => {
+const createRuntime: CreateAgentSessionRuntimeFactory = async ({
+  cwd,
+  sessionManager,
+  sessionStartEvent,
+}) => {
   const services = await createAgentSessionServices({ cwd });
   return {
     ...(await createAgentSessionFromServices({ services, sessionManager, sessionStartEvent })),
@@ -1771,7 +1895,7 @@ await runtime.fork("entry-id");
 ### New Features
 
 - Extensions and SDK callers can attach a `prepareArguments` hook to any tool definition, letting them normalize or migrate raw model arguments before schema validation. The built-in `edit` tool uses this to transparently support sessions created with the old single-edit schema. See [docs/extensions.md](docs/extensions.md)
-- Extensions can customize the collapsed thinking block label via `ctx.ui.setHiddenThinkingLabel()`. See [examples/extensions/hidden-thinking-label.ts](examples/extensions/hidden-thinking-label.ts) ([#2673](https://github.com/badlogic/pi-mono/issues/2673))
+- Extensions can customize the collapsed thinking block label via `ctx.ui.setHiddenThinkingLabel()`. See [hidden-thinking-label.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/hidden-thinking-label.ts) ([#2673](https://github.com/badlogic/pi-mono/issues/2673))
 
 ### Breaking Changes
 
@@ -1781,7 +1905,7 @@ await runtime.fork("entry-id");
 
 - Added `ToolDefinition.prepareArguments` hook to prepare raw tool call arguments before schema validation, enabling compatibility shims for resumed sessions with outdated tool schemas
 - Built-in `edit` tool now uses `prepareArguments` to silently fold legacy top-level `oldText`/`newText` into `edits[]` when resuming old sessions
-- Added `ctx.ui.setHiddenThinkingLabel()` so extensions can customize the collapsed thinking label in interactive mode, with a no-op in RPC mode and a runnable example extension in `examples/extensions/hidden-thinking-label.ts` ([#2673](https://github.com/badlogic/pi-mono/issues/2673))
+- Added `ctx.ui.setHiddenThinkingLabel()` so extensions can customize the collapsed thinking label in interactive mode, with a no-op in RPC mode and a runnable [example extension](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/hidden-thinking-label.ts) ([#2673](https://github.com/badlogic/pi-mono/issues/2673))
 
 ### Fixed
 
@@ -1899,6 +2023,7 @@ return streamSimple(model, messages, {
 Resource, command, and tool provenance now use `sourceInfo` consistently.
 
 Common updates:
+
 - RPC `get_commands`: replace `path` and `location` with `sourceInfo.path`, `sourceInfo.scope`, and `sourceInfo.source`
 - `SlashCommandInfo`: replace `command.path` and `command.location` with `command.sourceInfo`
 - `Skill` and `PromptTemplate`: replace `.source` with `.sourceInfo.source`
@@ -1906,6 +2031,7 @@ Common updates:
 - Custom `ResourceLoader` implementations: remove `getPathMetadata()` and read provenance from loaded resources directly
 
 Examples:
+
 - `command.path` -> `command.sourceInfo.path`
 - `command.location === "user"` -> `command.sourceInfo.scope === "user"`
 - `skill.source` -> `skill.sourceInfo.source`
@@ -2140,16 +2266,19 @@ Examples:
 ## [0.57.1] - 2026-03-07
 
 ### New Features
+
 - Tree branch folding and segment-jump navigation in `/tree`, with `Ctrl+←`/`Ctrl+→` and `Alt+←`/`Alt+→` shortcuts while `←`/`→` and `Page Up`/`Page Down` remain available for paging. See [docs/tree.md](docs/tree.md) and [docs/keybindings.md](docs/keybindings.md).
 - `session_directory` extension event for customizing session directory paths before session manager creation. See [docs/extensions.md](docs/extensions.md).
 - Digit keybindings (`0-9`) in the TUI keybinding system, including modified combos like `ctrl+1`. See [docs/keybindings.md](docs/keybindings.md).
 
 ### Added
+
 - Added `/tree` branch folding and segment-jump navigation with `Ctrl+←`/`Ctrl+→` and `Alt+←`/`Alt+→`, while keeping `←`/`→` and `Page Up`/`Page Down` for paging ([#1724](https://github.com/badlogic/pi-mono/pull/1724) by [@Perlence](https://github.com/Perlence))
 - Added `session_directory` extension event that fires before session manager creation, allowing extensions to customize the session directory path based on cwd and other factors. CLI `--session-dir` flag takes precedence over extension-provided paths ([#1730](https://github.com/badlogic/pi-mono/pull/1730) by [@hjanuschka](https://github.com/hjanuschka)).
 - Added digit keys (`0-9`) to the keybinding system, including Kitty CSI-u and xterm `modifyOtherKeys` support for bindings like `ctrl+1` ([#1905](https://github.com/badlogic/pi-mono/issues/1905))
 
 ### Fixed
+
 - Fixed custom tool collapsed/expanded rendering in HTML exports. Custom tools that define different collapsed vs expanded displays now render correctly in exported HTML, with expandable sections when both states differ and direct display when only expanded exists ([#1934](https://github.com/badlogic/pi-mono/pull/1934) by [@aliou](https://github.com/aliou))
 - Fixed tmux startup guidance and keyboard setup warnings for modified key handling, including Ghostty `shift+enter=text:\n` remap guidance and tmux `extended-keys-format` detection ([#1872](https://github.com/badlogic/pi-mono/issues/1872))
 - Fixed z.ai context overflow recovery so `model_context_window_exceeded` errors trigger auto-compaction instead of surfacing as unhandled stop reason failures ([#1937](https://github.com/badlogic/pi-mono/issues/1937))
@@ -2172,7 +2301,7 @@ Examples:
 
 ### Added
 
-- Added `before_provider_request` extension hook so extensions can inspect or replace provider payloads before requests are sent, with an example in `examples/extensions/provider-payload.ts`
+- Added `before_provider_request` extension hook so extensions can inspect or replace provider payloads before requests are sent, with an example in [provider-payload.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/provider-payload.ts)
 - Added non-capturing overlay focus control for extension UIs via `OverlayOptions.nonCapturing` and `OverlayHandle.focus()` / `unfocus()` / `isFocused()` ([#1916](https://github.com/badlogic/pi-mono/pull/1916) by [@nicobailon](https://github.com/nicobailon))
 
 ### Changed
@@ -2292,11 +2421,12 @@ Examples:
 - Fixed Bedrock `AWS_PROFILE` region resolution by honoring profile `region` values ([#1800](https://github.com/badlogic/pi-mono/issues/1800)).
 - Fixed Gemini 3.1 thinking-level detection for `google` and `google-vertex` providers ([#1785](https://github.com/badlogic/pi-mono/issues/1785)).
 - Fixed browser bundling compatibility for `@mariozechner/pi-ai` by removing Node-only side effects from default browser import paths ([#1814](https://github.com/badlogic/pi-mono/issues/1814)).
+
 ## [0.55.4] - 2026-03-02
 
 ### New Features
 
-- Runtime tool registration now applies immediately in active sessions. Tools registered via `pi.registerTool()` after startup are available to `pi.getAllTools()` and the LLM without `/reload` ([docs/extensions.md](docs/extensions.md), [examples/extensions/dynamic-tools.ts](examples/extensions/dynamic-tools.ts), [#1720](https://github.com/badlogic/pi-mono/issues/1720)).
+- Runtime tool registration now applies immediately in active sessions. Tools registered via `pi.registerTool()` after startup are available to `pi.getAllTools()` and the LLM without `/reload` ([docs/extensions.md](docs/extensions.md), [dynamic-tools.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/dynamic-tools.ts), [#1720](https://github.com/badlogic/pi-mono/issues/1720)).
 - Tool definitions can customize the default system prompt with `promptSnippet` (`Available tools`) and `promptGuidelines` (`Guidelines`) while the tool is active ([docs/extensions.md](docs/extensions.md), [#1720](https://github.com/badlogic/pi-mono/issues/1720)).
 - Custom tool renderers can suppress transcript output without leaving extra spacing or empty transcript footprint in interactive rendering ([docs/extensions.md](docs/extensions.md), [#1719](https://github.com/badlogic/pi-mono/pull/1719)).
 
@@ -2471,7 +2601,7 @@ Examples:
 
 ### New Features
 
-- Extensions can trigger a full runtime reload via `ctx.reload()`, useful for hot-reloading configuration or restarting the agent. See [docs/extensions.md](docs/extensions.md) and the [`reload-runtime` example](examples/extensions/reload-runtime.ts) ([#1371](https://github.com/badlogic/pi-mono/issues/1371))
+- Extensions can trigger a full runtime reload via `ctx.reload()`, useful for hot-reloading configuration or restarting the agent. See [docs/extensions.md](docs/extensions.md) and the [`reload-runtime` example](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/reload-runtime.ts) ([#1371](https://github.com/badlogic/pi-mono/issues/1371))
 - Short CLI disable aliases: `-ne` (`--no-extensions`), `-ns` (`--no-skills`), and `-np` (`--no-prompt-templates`) for faster interactive usage and scripting.
 - `/export` HTML now includes collapsible tool input schemas (parameter names, types, and descriptions), improving session review and sharing workflows ([#1416](https://github.com/badlogic/pi-mono/pull/1416) by [@marchellodev](https://github.com/marchellodev)).
 - `pi.getAllTools()` now exposes tool parameters in addition to name and description, enabling richer extension integrations ([#1416](https://github.com/badlogic/pi-mono/pull/1416) by [@marchellodev](https://github.com/marchellodev)).
@@ -2677,7 +2807,7 @@ Examples:
 
 ### New Features
 
-- Command discovery for extensions via `ExtensionAPI.getCommands()`, with `commands.ts` example for invocation patterns. See [docs/extensions.md#pigetcommands](docs/extensions.md#pigetcommands) and [examples/extensions/commands.ts](examples/extensions/commands.ts).
+- Command discovery for extensions via `ExtensionAPI.getCommands()`, with `commands.ts` example for invocation patterns. See [docs/extensions.md#pigetcommands](docs/extensions.md#pigetcommands) and [commands.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/commands.ts).
 - Local path support for `pi install` and `pi remove`, with relative path resolution against the settings file. See [docs/packages.md#local-paths](docs/packages.md#local-paths).
 
 ### Breaking Changes
@@ -2947,7 +3077,7 @@ Read the fully revamped docs in `README.md`, or have your clanker read them for 
 
 ### SDK Migration Guide
 
-There are multiple SDK breaking changes since v0.49.3. For the quickest migration, point your agent at `packages/coding-agent/docs/sdk.md`, the SDK examples in `packages/coding-agent/examples/sdk`, and the SDK source in `packages/coding-agent/src/core/sdk.ts` and related modules.
+There are multiple SDK breaking changes since v0.49.3. For the quickest migration, point your agent at `packages/coding-agent/docs/sdk.md`, the [SDK examples](https://synthryn.com/sypi/build/sdk-examples/), and the SDK source in `packages/coding-agent/src/core/sdk.ts` and related modules.
 
 ### Breaking Changes
 
@@ -3067,6 +3197,7 @@ There are multiple SDK breaking changes since v0.49.3. For the quickest migratio
 - Improved error message for OAuth authentication failures (expired credentials, offline) instead of generic 'No API key found' ([#849](https://github.com/badlogic/pi-mono/pull/849) by [@zedrdave](https://github.com/zedrdave))
 
 ### Fixed
+
 - Fixed `/model` selector scope toggle so you can switch between all and scoped models when scoped models are saved ([#844](https://github.com/badlogic/pi-mono/issues/844))
 - Fixed OpenAI Responses 400 error "reasoning without following item" when replaying aborted turns ([#838](https://github.com/badlogic/pi-mono/pull/838))
 - Fixed pi exiting with code 0 when cancelling resume session selection
@@ -3314,6 +3445,7 @@ There are multiple SDK breaking changes since v0.49.3. For the quickest migratio
 - `SessionManager.list()` and `SessionManager.listAll()` are now async, returning `Promise<SessionInfo[]>`. Callers must await them. ([#620](https://github.com/badlogic/pi-mono/pull/620) by [@tmustier](https://github.com/tmustier))
 
 ### Added
+
 - `/resume` selector now toggles between current-folder and all sessions with Tab, showing the session cwd in the All view and loading progress. ([#620](https://github.com/badlogic/pi-mono/pull/620) by [@tmustier](https://github.com/tmustier))
 - `SessionManager.list()` and `SessionManager.listAll()` accept optional `onProgress` callback for progress updates
 - `SessionInfo.cwd` field containing the session's working directory (empty string for old sessions)
@@ -3458,7 +3590,7 @@ There are multiple SDK breaking changes since v0.49.3. For the quickest migratio
 - `PI_SKIP_VERSION_CHECK` environment variable to disable new version notifications at startup ([#549](https://github.com/badlogic/pi-mono/pull/549) by [@aos](https://github.com/aos))
 - `thinkingBudgets` setting to customize token budgets per thinking level for token-based providers ([#529](https://github.com/badlogic/pi-mono/pull/529) by [@melihmucuk](https://github.com/melihmucuk))
 - Extension UI dialogs (`ctx.ui.select()`, `ctx.ui.confirm()`, `ctx.ui.input()`) now support a `timeout` option with live countdown display ([#522](https://github.com/badlogic/pi-mono/pull/522) by [@nicobailon](https://github.com/nicobailon))
-- Extensions can now provide custom editor components via `ctx.ui.setEditorComponent()`. See `examples/extensions/modal-editor.ts` and `docs/tui.md` Pattern 7.
+- Extensions can now provide custom editor components via `ctx.ui.setEditorComponent()`. See [modal-editor.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/modal-editor.ts) and `docs/tui.md` Pattern 7.
 - Extension factories can now be async, enabling dynamic imports and lazy-loaded dependencies ([#513](https://github.com/badlogic/pi-mono/pull/513) by [@austinm911](https://github.com/austinm911))
 - `ctx.shutdown()` is now available in extension contexts for requesting a graceful shutdown. In interactive mode, shutdown is deferred until the agent becomes idle (after processing all queued steering and follow-up messages). In RPC mode, shutdown is deferred until after completing the current command response. In print mode, shutdown is a no-op as the process exits automatically when prompts complete. ([#542](https://github.com/badlogic/pi-mono/pull/542) by [@kaofelix](https://github.com/kaofelix))
 
@@ -3480,7 +3612,7 @@ There are multiple SDK breaking changes since v0.49.3. For the quickest migratio
 
 ### Added
 
-- Extension UI dialogs (`ctx.ui.select()`, `ctx.ui.confirm()`, `ctx.ui.input()`) now accept an optional `AbortSignal` to programmatically dismiss dialogs. Useful for implementing timeouts. See `examples/extensions/timed-confirm.ts`. ([#474](https://github.com/badlogic/pi-mono/issues/474))
+- Extension UI dialogs (`ctx.ui.select()`, `ctx.ui.confirm()`, `ctx.ui.input()`) now accept an optional `AbortSignal` to programmatically dismiss dialogs. Useful for implementing timeouts. See [timed-confirm.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/timed-confirm.ts). ([#474](https://github.com/badlogic/pi-mono/issues/474))
 - HTML export now shows bridge prompts in model change messages for Codex sessions ([#510](https://github.com/badlogic/pi-mono/pull/510) by [@mitsuhiko](https://github.com/mitsuhiko))
 
 ## [0.37.5] - 2026-01-06
@@ -3503,7 +3635,7 @@ There are multiple SDK breaking changes since v0.49.3. For the quickest migratio
 ### Added
 
 - Session picker (`pi -r`) and `--session` flag now support searching/resuming by session ID (UUID prefix) ([#495](https://github.com/badlogic/pi-mono/issues/495) by [@arunsathiya](https://github.com/arunsathiya))
-- Extensions can now replace the startup header with `ctx.ui.setHeader()`, see `examples/extensions/custom-header.ts` ([#500](https://github.com/badlogic/pi-mono/pull/500) by [@tudoroancea](https://github.com/tudoroancea))
+- Extensions can now replace the startup header with `ctx.ui.setHeader()`, see [custom-header.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/custom-header.ts) ([#500](https://github.com/badlogic/pi-mono/pull/500) by [@tudoroancea](https://github.com/tudoroancea))
 
 ### Changed
 
@@ -3519,7 +3651,7 @@ There are multiple SDK breaking changes since v0.49.3. For the quickest migratio
 
 ### Added
 
-- Extensions can now replace the footer with `ctx.ui.setFooter()`, see `examples/extensions/custom-footer.ts` ([#481](https://github.com/badlogic/pi-mono/issues/481))
+- Extensions can now replace the footer with `ctx.ui.setFooter()`, see [custom-footer.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/extend/extension-examples/custom-footer.ts) ([#481](https://github.com/badlogic/pi-mono/issues/481))
 - Session ID is now forwarded to LLM providers for session-based caching (used by OpenAI Codex for prompt caching).
 - Added `blockImages` setting to prevent images from being sent to LLM providers ([#492](https://github.com/badlogic/pi-mono/pull/492) by [@jsinge97](https://github.com/jsinge97))
 - Extensions can now send user messages via `pi.sendUserMessage()` ([#483](https://github.com/badlogic/pi-mono/issues/483))
@@ -3565,7 +3697,7 @@ There are multiple SDK breaking changes since v0.49.3. For the quickest migratio
 - Extensions defined in `settings.json` were not loaded ([#463](https://github.com/badlogic/pi-mono/pull/463) by [@melihmucuk](https://github.com/melihmucuk))
 - OAuth refresh no longer logs users out when multiple pi instances are running ([#466](https://github.com/badlogic/pi-mono/pull/466) by [@Cursivez](https://github.com/Cursivez))
 - Migration warnings now ignore `fd.exe` and `rg.exe` in `tools/` on Windows ([#458](https://github.com/badlogic/pi-mono/pull/458) by [@carlosgtrz](https://github.com/carlosgtrz))
-- CI: add `examples/extensions/with-deps` to workspaces to fix typecheck ([#467](https://github.com/badlogic/pi-mono/pull/467) by [@aliou](https://github.com/aliou))
+- CI: add `packages/coding-agent/test/fixtures/extensions/with-deps` to workspaces to fix typecheck ([#467](https://github.com/badlogic/pi-mono/pull/467) by [@aliou](https://github.com/aliou))
 - SDK: passing `extensions: []` now disables extension discovery as documented ([#465](https://github.com/badlogic/pi-mono/pull/465) by [@aliou](https://github.com/aliou))
 
 ## [0.36.0] - 2026-01-05
@@ -3582,7 +3714,7 @@ This release unifies hooks and custom tools into a single "extensions" system an
 
 - [docs/extensions.md](docs/extensions.md) - Full API reference
 - [README.md](README.md) - Extensions section with examples
-- [examples/extensions/](examples/extensions/) - Working examples
+- [Extension examples](https://synthryn.com/sypi/extend/extension-examples/) - Working examples
 
 ### Extensions Migration
 
@@ -3787,7 +3919,7 @@ pi --extension ./safety.ts -e ./todo.ts
 
 - Extensions can have their own `package.json` with dependencies (resolved via jiti)
 - Documentation: `docs/hooks.md` and `docs/custom-tools.md` merged into `docs/extensions.md`
-- Examples: `examples/hooks/` and `examples/custom-tools/` merged into `examples/extensions/`
+- Examples: hooks and custom tools merged into the extension example catalog
 - README: Extensions section expanded with custom tools, commands, events, state persistence, shortcuts, flags, and UI examples
 - SDK: `customTools` option now accepts `ToolDefinition[]` directly (simplified from `Array<{ path?, tool }>`)
 - SDK: `extensions` option accepts `ExtensionFactory[]` for inline extensions
@@ -4014,7 +4146,7 @@ These methods are only on `HookCommandContext` (not `HookContext`) because they 
 - `hookTimeout` setting (hooks no longer have timeouts; use Ctrl+C to abort)
 - `resolveApiKey` parameter (use `ctx.modelRegistry.getApiKey(model)`)
 
-See [docs/hooks.md](docs/hooks.md) and [examples/hooks/](examples/hooks/) for the current API.
+See [docs/hooks.md](docs/hooks.md) and the [extension examples](https://synthryn.com/sypi/extend/extension-examples/) for the current API.
 
 ### Custom Tools Migration
 
@@ -4050,7 +4182,7 @@ The new `ctx: CustomToolContext` provides `sessionManager`, `modelRegistry`, `mo
 - Reasons: `"start" | "switch" | "branch" | "tree" | "shutdown"` (no separate `"new"` reason; `/new` triggers `"switch"`)
 - `dispose()` method removed. Use `onSession` with `reason: "shutdown"` for cleanup
 
-See [docs/custom-tools.md](docs/custom-tools.md) and [examples/custom-tools/](examples/custom-tools/) for the current API.
+See [docs/custom-tools.md](docs/custom-tools.md) and the [extension examples](https://synthryn.com/sypi/extend/extension-examples/) for the current API.
 
 ### SDK Migration
 
@@ -4093,10 +4225,7 @@ See [docs/custom-tools.md](docs/custom-tools.md) and [examples/custom-tools/](ex
 `ModelRegistry` is a new class that manages model discovery and API key resolution. It combines built-in models with custom models from `models.json` and resolves API keys via `AuthStorage`.
 
 ```typescript
-import {
-  discoverAuthStorage,
-  discoverModels,
-} from "@mariozechner/pi-coding-agent";
+import { discoverAuthStorage, discoverModels } from "@mariozechner/pi-coding-agent";
 
 const authStorage = discoverAuthStorage(); // ~/.pi/agent/auth.json
 const modelRegistry = discoverModels(authStorage); // + ~/.pi/agent/models.json
@@ -4121,7 +4250,7 @@ This replaces the old `resolveApiKey` callback pattern. Hooks and custom tools a
 - `messageTransformer` → `convertToLlm`
 - `SessionContext` alias `LoadedSession` removed
 
-See [docs/sdk.md](docs/sdk.md) and [examples/sdk/](examples/sdk/) for the current API.
+See [docs/sdk.md](docs/sdk.md) and the [SDK examples](https://synthryn.com/sypi/build/sdk-examples/) for the current API.
 
 ### RPC Migration
 
@@ -4196,7 +4325,7 @@ Total color count increased from 46 to 50. See [docs/themes.md](docs/themes.md) 
 - HTML export supports keyboard shortcuts: Ctrl+T to toggle thinking blocks, Ctrl+O to toggle tool outputs
 - HTML export supports theme-configurable background colors via optional `export` section in theme JSON ([#387](https://github.com/badlogic/pi-mono/pull/387) by [@mitsuhiko](https://github.com/mitsuhiko))
 - HTML export syntax highlighting now uses theme colors and matches TUI rendering
-- **Snake game example hook**: Demonstrates `ui.custom()`, `registerCommand()`, and session persistence. See [examples/hooks/snake.ts](examples/hooks/snake.ts).
+- **Snake game example hook**: Demonstrates `ui.custom()`, `registerCommand()`, and session persistence. See the [extension examples](https://synthryn.com/sypi/extend/extension-examples/).
 - **`thinkingText` theme token**: Configurable color for thinking block text. ([#366](https://github.com/badlogic/pi-mono/pull/366) by [@paulbettner](https://github.com/paulbettner))
 
 ### Changed
@@ -4620,9 +4749,9 @@ Total color count increased from 46 to 50. See [docs/themes.md](docs/themes.md) 
 
 ### Added
 
-- **Custom tools**: Extend pi with custom tools written in TypeScript. Tools can provide custom TUI rendering, interact with users via `pi.ui` (select, confirm, input, notify), and maintain state across sessions via `onSession` callback. See [docs/custom-tools.md](docs/custom-tools.md) and [examples/custom-tools/](examples/custom-tools/). ([#190](https://github.com/badlogic/pi-mono/issues/190))
+- **Custom tools**: Extend pi with custom tools written in TypeScript. Tools can provide custom TUI rendering, interact with users via `pi.ui` (select, confirm, input, notify), and maintain state across sessions via `onSession` callback. See [docs/custom-tools.md](docs/custom-tools.md) and the [extension examples](https://synthryn.com/sypi/extend/extension-examples/). ([#190](https://github.com/badlogic/pi-mono/issues/190))
 
-- **Hook and tool examples**: Added `examples/hooks/` and `examples/custom-tools/` with working examples. Examples are now bundled in npm and binary releases.
+- **Hook and tool examples**: Added working hook and tool examples, later consolidated into the extension example catalog.
 
 ### Breaking Changes
 

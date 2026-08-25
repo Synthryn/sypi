@@ -11,41 +11,50 @@ export const CONTEXT_PRUNE_PROTECT_TURNS = 2;
 const PRUNE_TAG = "pruned to save context";
 const protectedTool = /skill|memory|goal|recall|unfold/i;
 
-function textBlocks(content: unknown): readonly string[] {
-	if (typeof content === "string") return [content];
-	if (!Array.isArray(content)) return [];
-	return content.flatMap((block) =>
-		typeof block === "object" && block !== null &&
-		(block as { type?: unknown }).type === "text" &&
-		typeof (block as { text?: unknown }).text === "string"
-			? [(block as { text: string }).text]
-			: [],
-	);
+interface PruneCandidate {
+  readonly content: readonly (TextContent | ImageContent)[];
+  readonly size: number;
 }
 
-function textSize(content: unknown): number {
-	return textBlocks(content).reduce((size, text) => size + text.length, 0);
-}
+function summarizeTextContent(content: unknown): {
+  readonly size: number;
+  readonly pruned: boolean;
+} {
+  if (typeof content === "string") {
+    return {
+      size: content.length,
+      pruned: content.startsWith("[sypi:") && content.includes(PRUNE_TAG),
+    };
+  }
+  if (!Array.isArray(content)) return { size: 0, pruned: false };
 
-function isPruned(content: unknown): boolean {
-	return textBlocks(content).some(
-		(text) => text.startsWith("[sypi:") && text.includes(PRUNE_TAG),
-	);
+  let size = 0;
+  let pruned = false;
+  for (const block of content) {
+    if (typeof block !== "object" || block === null) continue;
+    const record = block as { type?: unknown; text?: unknown };
+    if (record.type !== "text") continue;
+    const text = record.text;
+    if (typeof text !== "string") continue;
+    size += text.length;
+    if (!pruned && text.startsWith("[sypi:") && text.includes(PRUNE_TAG)) pruned = true;
+  }
+  return { size, pruned };
 }
 
 function prunedContent(
-	content: readonly (TextContent | ImageContent)[],
-	toolName: string,
-	removedChars: number,
+  content: readonly (TextContent | ImageContent)[],
+  toolName: string,
+  removedChars: number,
 ): (TextContent | ImageContent)[] {
-	const nonText = content.filter((block): block is ImageContent => block.type !== "text");
-	return [
-		{
-			type: "text",
-			text: `[sypi: ${removedChars} chars of earlier \`${toolName}\` output ${PRUNE_TAG} — re-run the tool if you need that detail again.]`,
-		},
-		...nonText,
-	];
+  const nonText = content.filter((block): block is ImageContent => block.type !== "text");
+  return [
+    {
+      type: "text",
+      text: `[sypi: ${removedChars} chars of earlier \`${toolName}\` output ${PRUNE_TAG} — re-run the tool if you need that detail again.]`,
+    },
+    ...nonText,
+  ];
 }
 
 /**
@@ -54,41 +63,47 @@ function prunedContent(
  * output after the package applies its session policy.
  */
 export function pruneStaleToolOutput(messages: readonly AgentMessage[]): AgentMessage[] {
-	const userIndices = messages.flatMap((message, index) => (message.role === "user" ? [index] : []));
-	const protectedFrom =
-		userIndices.length >= CONTEXT_PRUNE_PROTECT_TURNS
-			? (userIndices[userIndices.length - CONTEXT_PRUNE_PROTECT_TURNS] ?? 0)
-			: 0;
-	let aggregate = 0;
-	let prunable = 0;
-	const eligible = new Set<number>();
+  let protectedFrom = 0;
+  let userTurns = 0;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index]?.role !== "user") continue;
+    userTurns += 1;
+    if (userTurns === CONTEXT_PRUNE_PROTECT_TURNS) {
+      protectedFrom = index;
+      break;
+    }
+  }
+  let aggregate = 0;
+  let prunable = 0;
+  const eligible: Array<PruneCandidate | undefined> = [];
 
-	for (const [index, message] of messages.entries()) {
-		if (message.role !== "toolResult") continue;
-		const size = textSize(message.content);
-		aggregate += size;
-		if (
-			index >= protectedFrom ||
-			size === 0 ||
-			isPruned(message.content) ||
-			protectedTool.test(message.toolName)
-		) {
-			continue;
-		}
-		eligible.add(index);
-		prunable += size;
-	}
+  for (const [index, message] of messages.entries()) {
+    if (message.role !== "toolResult") continue;
+    const summary = summarizeTextContent(message.content);
+    const size = summary.size;
+    aggregate += size;
+    if (
+      index >= protectedFrom ||
+      size === 0 ||
+      summary.pruned ||
+      protectedTool.test(message.toolName)
+    ) {
+      continue;
+    }
+    eligible[index] = { content: message.content, size };
+    prunable += size;
+  }
 
-	if (aggregate <= CONTEXT_PRUNE_AGGREGATE_CHARS || prunable < CONTEXT_PRUNE_MIN_CHARS) {
-		return [...messages];
-	}
+  if (aggregate <= CONTEXT_PRUNE_AGGREGATE_CHARS || prunable < CONTEXT_PRUNE_MIN_CHARS) {
+    return [...messages];
+  }
 
-	return messages.map((message, index) => {
-		if (message.role !== "toolResult" || !eligible.has(index)) return message;
-		const removedChars = textSize(message.content);
-		return {
-			...message,
-			content: prunedContent(message.content, message.toolName, removedChars),
-		};
-	});
+  return messages.map((message, index) => {
+    const candidate = eligible[index];
+    if (message.role !== "toolResult" || candidate === undefined) return message;
+    return {
+      ...message,
+      content: prunedContent(candidate.content, message.toolName, candidate.size),
+    };
+  });
 }

@@ -9,6 +9,7 @@ import {
   type Intent,
   KEY_DOWN,
   type PointerHit,
+  type SgrMouseEvent,
 } from "../../../coding-agent/src/core/tui/list-surface-event.ts";
 import {
   FocusCursor,
@@ -16,14 +17,15 @@ import {
   FocusStack,
   TRANSCRIPT_LAYER,
 } from "../../../coding-agent/src/core/tui/list-surface-focus.ts";
-import { parseSgrMouse, type SgrMouseEvent } from "../../../../core/tui/mouse.ts";
+
+import { parseMouse } from "../../../coding-agent/src/core/tui/list-surface-mount.ts";
 
 const BOARD: FocusLayer = { id: "board", pointer: "full" };
 const CENTERED: FocusLayer = { id: "centered", pointer: "click" };
 
 function mouse(data: string): SgrMouseEvent {
-  const event = parseSgrMouse(data);
-  if (event === null) throw new Error(`not a mouse report: ${JSON.stringify(data)}`);
+  const event = parseMouse(data);
+  if (event === undefined) throw new Error(`not a mouse report: ${JSON.stringify(data)}`);
   return event;
 }
 

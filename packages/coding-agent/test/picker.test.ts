@@ -1,13 +1,7 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import type { Component, SelectListTheme } from "@synthryn/sypi-tui";
-import {
-  BOARD_LAYOUT,
-  BOARD_MAX_VISIBLE,
-  openBoardCount,
-  pickValue,
-  resetOpenBoards,
-} from "../../../core/tui/board.ts";
+import { pickValue } from "../src/core/tui/selection.ts";
 
 /** Identity SelectListTheme so the picker builds without an initialized theme. */
 const FAKE_LIST_THEME: SelectListTheme = {
@@ -22,6 +16,11 @@ const ITEMS = [
   { value: "high", label: "!! high" },
   { value: "low", label: "low" },
 ];
+
+const MANY_ITEMS = Array.from({ length: 20 }, (_, index) => ({
+  value: `v${index}`,
+  label: `label ${index}`,
+}));
 
 /**
  * A ctx whose `ui.custom` mounts the factory's component (stub tui/theme/
@@ -47,10 +46,6 @@ function pickerCtx(drive: (component: Component) => void): Pick<ExtensionContext
 }
 
 describe("core/picker pickValue", () => {
-  afterEach(() => {
-    resetOpenBoards();
-  });
-
   it("resolves the hovered item's value on enter", async () => {
     const ctx = pickerCtx((component) => component.handleInput?.("\r"));
     await expect(pickValue(ctx, ITEMS, FAKE_LIST_THEME)).resolves.toBe("high");
@@ -61,17 +56,21 @@ describe("core/picker pickValue", () => {
     await expect(pickValue(ctx, ITEMS, FAKE_LIST_THEME)).resolves.toBeUndefined();
   });
 
-  it("mounts through boardWithSeparator: trailing blank row + open-board signal", async () => {
+  it("mounts through mountBoard's anchored layout with no overlay", async () => {
     const ctx = pickerCtx((component) => {
-      expect(component.render(80).at(-1)).toBe("");
-      expect(openBoardCount()).toBe(1);
+      expect(component.render(80)).toHaveLength(2); // two items, no extra chrome
       component.handleInput?.("\r");
     });
     await pickValue(ctx, ITEMS, FAKE_LIST_THEME);
   });
 
-  it("exports the standard anchored-list geometry", () => {
-    expect(BOARD_MAX_VISIBLE).toBe(12);
-    expect(BOARD_LAYOUT).toEqual({ minPrimaryColumnWidth: 12, maxPrimaryColumnWidth: 48 });
+  it("caps the anchored list at twelve visible rows", async () => {
+    const ctx = pickerCtx((component) => {
+      // 12 visible rows plus the scroll indicator — the standard picker geometry.
+      expect(component.render(80)).toHaveLength(13);
+      expect(component.render(80)[0]).toContain("label 0");
+      component.handleInput?.("\r");
+    });
+    await expect(pickValue(ctx, MANY_ITEMS, FAKE_LIST_THEME)).resolves.toBe("v0");
   });
 });

@@ -99,6 +99,9 @@ export interface PointerHit {
   readonly zone: "item" | "chrome" | "outside";
 }
 
+/** A hit retained between a left-button press and its matching release. */
+export type PointerCapture = PointerHit;
+
 function intent(
   kind: IntentKind,
   source: InputSource,
@@ -237,12 +240,16 @@ export class BindingTable {
   readonly rows: readonly Binding[];
 
   private readonly byKey = new Map<string, { readonly binding: Binding; readonly delta: number }>();
+  private readonly byPointer = new Map<PointerForm, Binding>();
 
   constructor(rows: readonly Binding[] = STANDARD_BINDINGS) {
     this.rows = rows;
     for (const binding of rows) {
       for (const [data, delta] of binding.keys) {
         if (!this.byKey.has(data)) this.byKey.set(data, { binding, delta });
+      }
+      for (const form of binding.pointers) {
+        if (!this.byPointer.has(form)) this.byPointer.set(form, binding);
       }
     }
   }
@@ -259,10 +266,16 @@ export class BindingTable {
 
   /**
    * Decode a mouse report against a hit-test result, or `undefined` when no
-   * binding claims it. A release report never activates: the press already did.
+   * binding claims it. Mounted surfaces pass the retained press hit for a
+   * release, so a drag away from an item cannot activate it on button-up.
    */
-  pointer(event: SgrMouseEvent, hit: PointerHit): Intent | undefined {
-    if (event.release) return undefined;
+  pointer(event: SgrMouseEvent, hit: PointerHit, capture?: PointerCapture): Intent | undefined {
+    if (event.release) {
+      if (capture === undefined || !sameHit(capture, hit)) return undefined;
+      if (capture.zone === "outside") return this.emit("outside", "pointer", 0, undefined);
+      if (capture.index === undefined) return undefined;
+      return this.emit(capture.zone === "chrome" ? "chrome" : "click", "pointer", 0, capture.index);
+    }
     if (event.wheel !== null) {
       // A wheel notch outside the surface belongs to whatever is under it.
       if (hit.zone === "outside") return undefined;
@@ -277,7 +290,17 @@ export class BindingTable {
     if (!event.leftClick) return undefined;
     if (hit.zone === "outside") return this.emit("outside", "pointer", 0, undefined);
     if (hit.index === undefined) return undefined;
+    // The mounted bridge deliberately defers this form until release so a
+    // drag-away cannot activate a row. Direct table consumers retain the
+    // original immediate decoder contract.
     return this.emit(hit.zone === "chrome" ? "chrome" : "click", "pointer", 0, hit.index);
+  }
+
+  /** Whether a left-button press on `hit` can own its matching release. */
+  canCapture(hit: PointerHit): boolean {
+    if (hit.zone === "outside") return this.claims("outside");
+    if (hit.index === undefined) return false;
+    return this.claims(hit.zone === "chrome" ? "chrome" : "click");
   }
 
   /** Capabilities this table leaves reachable by one device only. */
@@ -294,7 +317,7 @@ export class BindingTable {
   }
 
   private withPointer(form: PointerForm): Binding | undefined {
-    return this.rows.find((binding) => binding.pointers.includes(form));
+    return this.byPointer.get(form);
   }
 
   /** The intent for the first binding carrying `form`, or undefined when none does. */
@@ -307,4 +330,8 @@ export class BindingTable {
     const binding = this.withPointer(form);
     return binding === undefined ? undefined : intent(binding.kind, source, delta, index, "");
   }
+}
+
+function sameHit(left: PointerHit, right: PointerHit): boolean {
+  return left.index === right.index && left.zone === right.zone;
 }

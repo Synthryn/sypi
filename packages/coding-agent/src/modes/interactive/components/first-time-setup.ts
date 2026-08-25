@@ -1,845 +1,591 @@
-import type { AuthEvent, AuthInteraction, AuthPrompt } from "@synthryn/sypi-ai";
 import {
-	type Component,
-	getKeybindings,
-	type TuiInputEvent,
-	type TuiInputLayer,
-	truncateToWidth,
-	wrapTextWithAnsi,
+  type Component,
+  getKeybindings,
+  type PointerIntent,
+  type TuiInputEvent,
+  type TuiInputLayer,
 } from "@synthryn/sypi-tui";
-import { APP_NAME } from "../../../config.ts";
-import type { FirstRunModelSelection } from "../../../core/settings-manager.ts";
-import { Intro, type MotionLevel } from "../../../core/tui/index.ts";
-import { type TerminalTheme, theme } from "../theme/theme.ts";
+import {
+  firstRunProviderAuthorizations,
+  type FirstRunProvider,
+  type FirstRunProviderModel,
+} from "../../../core/first-run-provider-route.ts";
+import { authorizationFailedNotice, authorizedNotice, conciseError } from "./first-run-notices.ts";
+import {
+  ANALYTICS_OPTIONS,
+  EXIT_OPTIONS,
+  THEME_OPTIONS,
+  type SetupScene,
+} from "./first-time-setup-constants.ts";
+import {
+  filterFirstRunExtensions,
+  filterFirstRunModels,
+  filterFirstRunProviders,
+  searchableSetupScene,
+  type SearchScene,
+} from "./first-time-setup-search.ts";
+import { FirstTimeSetupView } from "./first-time-setup-view.ts";
 
-export type FirstTimeSetupResult =
-	| {
-			readonly kind: "completed";
-			readonly theme: TerminalTheme;
-			readonly shareAnalytics: boolean;
-			readonly modelSelection?: FirstRunModelSelection;
-	  }
-	| { readonly kind: "skipped" };
+export type { FirstTimeSetupOptions, FirstTimeSetupResult } from "./first-time-setup-types.ts";
 
-export type MotionSchedule = (periodMs: number, callback: () => void) => () => void;
-
-export type FirstRunAuthorization = "oauth" | "api_key";
-
-export interface FirstRunProviderModel {
-	readonly provider: string;
-	readonly model: string;
-}
-
-export interface FirstRunProvider {
-	readonly id: string;
-	readonly name: string;
-	readonly configured: boolean;
-	readonly authorization?: FirstRunAuthorization;
-	readonly models: readonly FirstRunProviderModel[];
-}
-
-export interface FirstRunProviderCatalog {
-	readonly providers: readonly FirstRunProvider[];
-}
-
-/** Provider catalog and login boundary used by first-run setup. */
-export interface FirstRunProviderRoute {
-	catalog(allowNetwork: boolean): Promise<FirstRunProviderCatalog>;
-	authorize(provider: string, interaction: AuthInteraction): Promise<void>;
-}
-
-export interface FirstTimeSetupOptions {
-	readonly detectedTheme: TerminalTheme;
-	readonly motionLevel?: MotionLevel;
-	readonly now?: () => number;
-	readonly schedule?: MotionSchedule;
-	readonly providerRoute?: FirstRunProviderRoute;
-	readonly copyText?: (text: string) => Promise<void>;
-	readonly openUrl?: (url: string) => Promise<void>;
-	readonly onThemePreview: (themeName: TerminalTheme) => void;
-	readonly onRequestRender?: () => void;
-	readonly onSubmit: (result: FirstTimeSetupResult) => void;
-	readonly onCancel: () => void;
-}
-
-const THEME_OPTIONS: ReadonlyArray<{ value: TerminalTheme; label: string }> = [
-	{ value: "dark", label: "dark terminal palette" },
-	{ value: "light", label: "light terminal palette" },
-];
-
-const ANALYTICS_OPTIONS: ReadonlyArray<{ value: boolean; label: string }> = [
-	{ value: false, label: "keep diagnostics local" },
-	{ value: true, label: "share anonymous diagnostics" },
-];
-
-const PROVIDER_OPTIONS = [
-	"use configured provider",
-	"connect a provider",
-	"choose a known model",
-	"continue offline",
-] as const;
-
-const EXIT_OPTIONS = ["resume setup", "skip future setup", "leave setup pending"] as const;
-
-type SetupScene =
-	| "intro"
-	| "theme"
-	| "analytics"
-	| "provider"
-	| "providers"
-	| "models"
-	| "auth"
-	| "exit";
-type ProviderListKind = "available" | "authorization";
-
-interface RenderEntry {
-	readonly text: string;
-	readonly option?: number;
-}
-
-interface PendingAuthPrompt {
-	readonly prompt: AuthPrompt;
-	resolve(value: string): void;
-	reject(error: Error): void;
-}
-
-function scheduleInterval(periodMs: number, callback: () => void): () => void {
-	const interval = setInterval(callback, periodMs);
-	interval.unref();
-	return () => clearInterval(interval);
-}
-
-function unavailableRoute(): FirstRunProviderRoute {
-	return {
-		catalog: async () => ({ providers: [] }),
-		authorize: async () => Promise.reject(new Error("provider: authorization is unavailable")),
-	};
-}
-
-function conciseError(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
+export type { FirstRunExtension } from "./first-time-setup-search.ts";
+export type { MotionSchedule } from "./first-time-setup-motion.ts";
+export type {
+  FirstRunAuthorization,
+  FirstRunProvider,
+  FirstRunProviderCatalog,
+  FirstRunProviderModel,
+  FirstRunProviderRoute,
+} from "../../../core/first-run-provider-route.ts";
 
 /** Package-owned first-run flow with a credentialless provider and model route. */
-export class FirstTimeSetupComponent implements Component {
-	private readonly options: FirstTimeSetupOptions;
-	private readonly providerRoute: FirstRunProviderRoute;
-	private readonly providerRouteEnabled: boolean;
-	private scene: SetupScene = "intro";
-	private sceneBeforeExit: Exclude<SetupScene, "exit"> = "intro";
-	private themeIndex: number;
-	private analyticsIndex = 0;
-	private selectionIndex = 0;
-	private exitIndex = 0;
-	private readonly intro: Intro;
-	private stopMotion: (() => void) | undefined;
-	private disposed = false;
-	private catalog: FirstRunProviderCatalog = { providers: [] };
-	private catalogLoaded = false;
-	private providerListKind: ProviderListKind = "available";
-	private providerCandidates: readonly FirstRunProvider[] = [];
-	private modelCandidates: readonly FirstRunProviderModel[] = [];
-	private activeProvider: FirstRunProvider | undefined;
-	private notice: string | undefined;
-	private authUrl: string | undefined;
-	private authDeviceCode: string | undefined;
-	private authInput = "";
-	private pendingAuthPrompt: PendingAuthPrompt | undefined;
-	private authAbort: AbortController | undefined;
-	private readonly pointerRows = new Map<number, number>();
+export class FirstTimeSetupComponent extends FirstTimeSetupView implements Component {
+  readonly inputLayer: TuiInputLayer = {
+    pointerPolicy: "full",
+    handleInput: (event) => this.handleTuiInput(event),
+  };
 
-	readonly inputLayer: TuiInputLayer = {
-		pointerPolicy: "click-only",
-		handleInput: (event) => this.handleTuiInput(event),
-	};
+  invalidate(): void {}
 
-	constructor(options: FirstTimeSetupOptions) {
-		this.options = options;
-		this.providerRoute = options.providerRoute ?? unavailableRoute();
-		this.providerRouteEnabled = options.providerRoute !== undefined;
-		this.themeIndex = Math.max(
-			0,
-			THEME_OPTIONS.findIndex((option) => option.value === options.detectedTheme),
-		);
-		this.intro = new Intro({
-			level: options.motionLevel ?? "full",
-			foreground: (color, text) => theme.fg(color, text),
-			...(options.now === undefined ? {} : { now: options.now }),
-		});
-		this.intro.start();
-		const periodMs = this.intro.periodMs;
-		if (periodMs > 0) {
-			this.stopMotion = (options.schedule ?? scheduleInterval)(periodMs, () => {
-				if (this.disposed) return;
-				if (this.intro.done) this.stopIntroMotion();
-				this.requestRender();
-			});
-		}
-	}
+  protected handleIntroPointer(intent: PointerIntent): void {
+    if (this.scene !== "intro") return;
+    if (intent.kind === "dismiss") {
+      this.dismissPointer();
+      return;
+    }
+    if (intent.kind !== "activate") return;
+    if (!this.isReady()) {
+      this.requestRender();
+      return;
+    }
+    this.motion.settleIntro();
+    this.enterScene("theme");
+    this.selectionIndex = this.themeIndex;
+    this.requestRender();
+  }
 
-	invalidate(): void {}
+  protected handleOptionPointer(scene: SetupScene, option: number, intent: PointerIntent): void {
+    if (scene !== this.scene) return;
+    if (intent.kind === "dismiss") {
+      this.dismissPointer();
+      return;
+    }
+    if (intent.kind === "scroll") {
+      this.setSelection(this.currentSelection() + intent.delta);
+      return;
+    }
+    if (intent.kind === "hover") {
+      this.setSelection(option);
+      return;
+    }
+    if (intent.kind !== "activate") return;
+    this.setSelection(option);
+    if (this.scene === "exit") {
+      this.exitIndex = option;
+      this.handleExitInput("\n", false);
+      return;
+    }
+    if (this.scene === "extensions") {
+      this.toggleExtension();
+      return;
+    }
+    this.confirmSelection();
+  }
 
-	render(width: number): string[] {
-		const columns = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
-		const innerWidth = Math.max(1, columns - 2);
-		const border = theme.fg("border", "-".repeat(columns));
-		const body = this.renderBody(innerWidth);
-		const framed: string[] = [];
-		this.pointerRows.clear();
-		let row = 1;
-		for (const entry of body) {
-			const wrapped = entry.text === "" ? [""] : wrapTextWithAnsi(entry.text, innerWidth);
-			for (const line of wrapped) {
-				framed.push(truncateToWidth(` ${line}`, columns, ""));
-				if (entry.option !== undefined) this.pointerRows.set(row, entry.option);
-				row += 1;
-			}
-		}
-		return [border, ...framed, border];
-	}
+  private dismissPointer(): void {
+    if (this.scene === "auth") {
+      this.authorization.handleInput("\u001b");
+      return;
+    }
+    if (this.scene === "exit") {
+      this.handleExitInput("\u001b", true);
+      return;
+    }
+    this.goBack();
+  }
 
-	handleInput(keyData: string): void {
-		if (this.disposed) return;
-		if (this.scene === "auth") {
-			this.handleAuthInput(keyData);
-			return;
-		}
-		const keybindings = getKeybindings();
-		const cancel = keybindings.matches(keyData, "tui.select.cancel");
-		if (this.scene === "exit") {
-			this.handleExitInput(keyData, cancel);
-			return;
-		}
-		if (cancel) {
-			this.sceneBeforeExit = this.scene;
-			this.scene = "exit";
-			this.exitIndex = 0;
-			this.requestRender();
-			return;
-		}
-		if (this.scene === "intro") {
-			const wasMoving = !this.intro.done;
-			if (wasMoving) {
-				this.intro.settle();
-				this.stopIntroMotion();
-			}
-			if (keybindings.matches(keyData, "tui.select.confirm") || keyData === "\n") {
-				this.scene = "theme";
-				this.selectionIndex = this.themeIndex;
-				this.requestRender();
-			} else if (wasMoving) {
-				this.requestRender();
-			}
-			return;
-		}
-		if (this.scene === "provider" && keyData.toLowerCase() === "r") {
-			void this.loadCatalog(true);
-			return;
-		}
-		if (this.scene === "provider" && keyData.toLowerCase() === "o") {
-			this.complete(undefined);
-			return;
-		}
-		const delta = this.selectionDelta(keyData);
-		if (delta !== 0) {
-			this.moveSelection(delta);
-			return;
-		}
-		if (!keybindings.matches(keyData, "tui.select.confirm") && keyData !== "\n") return;
-		this.confirmSelection();
-	}
+  handleInput(keyData: string): void {
+    if (this.disposed) return;
+    const keybindings = getKeybindings();
+    const cancel = keybindings.matches(keyData, "tui.select.cancel");
+    if (!this.isReady() && !cancel) {
+      this.requestRender();
+      return;
+    }
+    if (this.scene === "auth") {
+      this.authorization.handleInput(keyData);
+      return;
+    }
+    if (this.scene === "exit") {
+      this.handleExitInput(keyData, cancel);
+      return;
+    }
+    if (this.handleSearchInput(keyData, cancel)) return;
+    if (this.scene === "extensions" && keyData === " ") {
+      this.toggleExtension();
+      return;
+    }
+    if (keyData.toLowerCase() === "q" || keyData === "\u0003") {
+      this.openExitMenu();
+      return;
+    }
+    if (cancel) {
+      this.goBack();
+      return;
+    }
+    if (this.scene === "intro") {
+      const wasMoving = !this.motion.intro.done;
+      if (wasMoving) this.motion.settleIntro();
+      if (keybindings.matches(keyData, "tui.select.confirm") || keyData === "\n") {
+        this.enterScene("theme");
+        this.selectionIndex = this.themeIndex;
+        this.requestRender();
+      } else if (wasMoving) {
+        this.requestRender();
+      }
+      return;
+    }
+    if (this.scene === "provider" && keyData.toLowerCase() === "r") {
+      void this.loadCatalog(true);
+      return;
+    }
+    if (this.scene === "provider" && keyData.toLowerCase() === "o") {
+      this.complete(undefined);
+      return;
+    }
+    const delta = this.selectionDelta(keyData);
+    if (delta !== 0) {
+      this.moveSelection(delta);
+      return;
+    }
+    if (!keybindings.matches(keyData, "tui.select.confirm") && keyData !== "\n") return;
+    this.confirmSelection();
+  }
 
-	dispose(): void {
-		if (this.disposed) return;
-		this.disposed = true;
-		this.stopIntroMotion();
-		this.cancelAuthorization();
-	}
+  private handleSearchInput(keyData: string, cancel: boolean): boolean {
+    return this.search.handleInput(
+      keyData,
+      cancel,
+      searchableSetupScene(this.scene),
+      (scene) => this.applySearch(scene),
+      () => this.requestRender(),
+    );
+  }
 
-	private handleTuiInput(event: TuiInputEvent): void {
-		if (event.type === "key") {
-			this.handleInput(event.data);
-			return;
-		}
-		if (event.action !== "press" || event.button !== 0) return;
-		if (this.scene === "intro") {
-			this.intro.settle();
-			this.stopIntroMotion();
-			this.scene = "theme";
-			this.selectionIndex = this.themeIndex;
-			this.requestRender();
-			return;
-		}
-		const option = this.pointerRows.get(event.row);
-		if (option === undefined) return;
-		this.setSelection(option);
-		if (this.scene === "exit") {
-			this.exitIndex = option;
-			this.handleExitInput("\n", false);
-			return;
-		}
-		this.confirmSelection();
-	}
+  private goBack(): void {
+    switch (this.scene) {
+      case "intro":
+        this.openExitMenu();
+        return;
+      case "theme":
+        this.enterScene("intro");
+        this.selectionIndex = 0;
+        this.requestRender();
+        return;
+      case "analytics":
+        this.enterScene("theme");
+        this.selectionIndex = this.themeIndex;
+        this.requestRender();
+        return;
+      case "provider":
+        this.enterScene("analytics");
+        this.selectionIndex = this.analyticsIndex;
+        this.notice = undefined;
+        this.requestRender();
+        return;
+      case "providers":
+        this.enterScene("provider");
+        this.selectionIndex = 0;
+        this.notice = undefined;
+        this.requestRender();
+        return;
+      case "models":
+        this.enterScene(this.modelReturnScene);
+        this.selectionIndex = this.modelReturnSelection;
+        this.notice = undefined;
+        if (this.modelReturnScene === "providers") {
+          this.search.reset("providers");
+          this.applySearch("providers");
+        }
+        this.requestRender();
+        return;
+      case "extensions":
+        this.search.reset("extensions");
+        this.enterScene(this.selectedModel === undefined ? "provider" : "models");
+        this.selectionIndex = 0;
+        this.requestRender();
+        return;
+      case "auth":
+      case "exit":
+        return;
+    }
+  }
 
-	private renderBody(width: number): RenderEntry[] {
-		if (this.scene === "intro") {
-			return [
-				...this.intro.render(width).map((text) => ({ text })),
-				{ text: width >= 28 ? theme.fg("muted", "your code stays yours; choices stay reversible") : "" },
-				{
-					text:
-						width >= 44
-							? theme.fg("muted", "/settings changes choices; sypi setup repeats this")
-							: "",
-				},
-				{ text: "" },
-				{ text: theme.fg("text", `welcome to ${APP_NAME}`) },
-				{ text: theme.fg("muted", "enter begin  esc setup options") },
-			];
-		}
-		if (this.scene === "theme") {
-			return this.choiceBody(
-				"appearance",
-				`start with ${this.options.detectedTheme}; change it later in /settings`,
-				THEME_OPTIONS.map((option) => option.label),
-				"up/down move  enter continue  esc setup options",
-			);
-		}
-		if (this.scene === "analytics") {
-			return this.choiceBody(
-				"diagnostics",
-				"optional and off by default; change it later in /settings",
-				ANALYTICS_OPTIONS.map((option) => option.label),
-				"up/down move  enter continue  esc setup options",
-			);
-		}
-		if (this.scene === "provider") {
-			return this.choiceBody(
-				"model access",
-				this.notice ??
-					"choose a provider, a known model, or an offline start; /model and /login stay available",
-				PROVIDER_OPTIONS,
-				"up/down move  enter choose  r retry catalog  o offline  esc setup options",
-			);
-		}
-		if (this.scene === "providers") {
-			const title =
-				this.providerListKind === "available" ? "configured providers" : "connect a provider";
-			const detail =
-				this.providerListKind === "available"
-					? "select access already configured for this machine"
-					: "credentials use the provider's configured credential store";
-			return this.choiceBody(
-				title,
-				detail,
-				this.providerCandidates.map((provider) => provider.name),
-				"up/down move  enter choose  esc back",
-			);
-		}
-		if (this.scene === "models") {
-			return this.choiceBody(
-				"known models",
-				this.notice ?? "select a model to save as the default for new sessions",
-				this.modelCandidates.map((model) => `${model.provider}/${model.model}`),
-				"up/down move  enter choose  esc back",
-			);
-		}
-		if (this.scene === "auth") return this.authBody();
-		return this.choiceBody(
-			"setup options",
-			"skip records this choice; leave asks again on the next start",
-			EXIT_OPTIONS,
-			"up/down move  enter choose  esc back",
-		);
-	}
+  private openExitMenu(): void {
+    if (this.scene === "exit") return;
+    this.sceneBeforeExit = this.scene;
+    this.selectionBeforeExit = this.selectionIndex;
+    this.enterScene("exit");
+    this.exitIndex = 0;
+    this.selectionIndex = 0;
+    this.requestRender();
+  }
 
-	private choiceBody(
-		title: string,
-		detail: string,
-		labels: readonly string[],
-		hint: string,
-	): RenderEntry[] {
-		return [
-			{ text: theme.fg("accent", title) },
-			{ text: theme.fg("muted", detail) },
-			{ text: "" },
-			...labels.map((label, index) => ({ text: this.optionLine(label, index), option: index })),
-			{ text: "" },
-			{ text: theme.fg("muted", hint) },
-		];
-	}
+  private applySearch(scene: SearchScene): void {
+    switch (scene) {
+      case "providers":
+        this.providerCandidates = filterFirstRunProviders(
+          this.providerSourceCandidates,
+          this.search.query("providers"),
+        );
+        break;
+      case "models":
+        this.modelCandidates = filterFirstRunModels(
+          this.modelSourceCandidates,
+          this.search.query("models"),
+        );
+        break;
+      case "extensions":
+        this.extensionCandidates = filterFirstRunExtensions(
+          this.extensionOptions,
+          this.search.query("extensions"),
+        );
+        break;
+    }
+    const count =
+      scene === "providers"
+        ? this.providerCandidates.length
+        : scene === "models"
+          ? this.modelCandidates.length
+          : this.extensionCandidates.length;
+    this.selectionIndex = count === 0 ? 0 : Math.min(this.selectionIndex, count - 1);
+  }
 
-	private authBody(): RenderEntry[] {
-		const prompt = this.pendingAuthPrompt?.prompt;
-		const entries: RenderEntry[] = [
-			{ text: theme.fg("accent", `connect ${this.activeProvider?.name ?? "provider"}`) },
-			{ text: theme.fg("muted", this.notice ?? "waiting for provider authorization") },
-		];
-		if (this.authUrl !== undefined) entries.push({ text: theme.fg("text", this.authUrl) });
-		if (this.authDeviceCode !== undefined)
-			entries.push({ text: theme.fg("warning", `code: ${this.authDeviceCode}`) });
-		if (prompt?.type === "select") {
-			entries.push({ text: "" });
-			entries.push(
-				...prompt.options.map((option, index) => ({
-					text: this.optionLine(option.label, index),
-					option: index,
-				})),
-			);
-			entries.push({ text: "" });
-			entries.push({ text: theme.fg("muted", "up/down move  enter choose  esc cancel") });
-			return entries;
-		}
-		if (prompt !== undefined) {
-			entries.push({ text: "" });
-			entries.push({ text: theme.fg("text", prompt.message) });
-			if (prompt.placeholder) entries.push({ text: theme.fg("muted", prompt.placeholder) });
-			entries.push({ text: theme.fg("accent", `> ${this.authInput}`) });
-			entries.push({ text: theme.fg("muted", "ctrl+c copy URL  enter submit  esc cancel") });
-			return entries;
-		}
-		entries.push({ text: "" });
-		entries.push({
-			text: theme.fg("muted", "b open browser  c copy URL  m manual code  esc cancel"),
-		});
-		return entries;
-	}
+  private toggleExtension(): void {
+    const extension = this.extensionCandidates[this.selectionIndex];
+    if (extension === undefined) return;
+    if (this.selectedExtensions.has(extension.source)) {
+      this.selectedExtensions.delete(extension.source);
+    } else {
+      this.selectedExtensions.add(extension.source);
+    }
+    this.requestRender();
+  }
 
-	private optionLine(label: string, index: number): string {
-		const marker = index === this.selectionIndex ? "> " : "  ";
-		return index === this.selectionIndex
-			? theme.fg("accent", `${marker}${label}`)
-			: theme.fg("text", `${marker}${label}`);
-	}
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.motion.dispose();
+    this.authorization.dispose();
+  }
 
-	private selectionDelta(keyData: string): -1 | 0 | 1 {
-		const keybindings = getKeybindings();
-		if (keybindings.matches(keyData, "tui.select.up") || keyData === "k") return -1;
-		if (keybindings.matches(keyData, "tui.select.down") || keyData === "j") return 1;
-		return 0;
-	}
+  private handleTuiInput(event: TuiInputEvent): void {
+    if (event.type === "key") {
+      this.handleInput(event.data);
+      return;
+    }
+    if (event.action !== "press" || event.button !== 0) return;
+    const intent: PointerIntent = { kind: "activate", column: event.column, row: event.row };
+    if (this.scene === "intro") {
+      this.handleIntroPointer(intent);
+      return;
+    }
+    const option = this.pointerRows.get(event.row);
+    if (option === undefined) return;
+    this.handleOptionPointer(this.scene, option, intent);
+  }
 
-	private selectionCount(): number {
-		switch (this.scene) {
-			case "theme":
-				return THEME_OPTIONS.length;
-			case "analytics":
-				return ANALYTICS_OPTIONS.length;
-			case "provider":
-				return PROVIDER_OPTIONS.length;
-			case "providers":
-				return this.providerCandidates.length;
-			case "models":
-				return this.modelCandidates.length;
-			case "exit":
-				return EXIT_OPTIONS.length;
-			case "auth":
-				return this.pendingAuthPrompt?.prompt.type === "select"
-					? this.pendingAuthPrompt.prompt.options.length
-					: 0;
-			default:
-				return 0;
-		}
-	}
+  private confirmSelection(): void {
+    if (this.scene === "theme") {
+      this.themeIndex = this.selectionIndex;
+      this.enterScene("analytics");
+      this.selectionIndex = this.analyticsIndex;
+      this.requestRender();
+      return;
+    }
+    if (this.scene === "analytics") {
+      this.analyticsIndex = this.selectionIndex;
+      if (!this.providerRouteEnabled) {
+        this.complete(undefined);
+        return;
+      }
+      this.enterScene("provider");
+      this.selectionIndex = 0;
+      this.notice = undefined;
+      void this.loadCatalog(false);
+      this.requestRender();
+      return;
+    }
+    if (this.scene === "provider") {
+      this.confirmProviderRoute();
+      return;
+    }
+    if (this.scene === "providers") {
+      const provider = this.providerCandidates[this.selectionIndex];
+      if (provider === undefined) return;
+      if (this.providerListKind === "authorization") {
+        this.startAuthorization(provider);
+      } else {
+        this.showModels(
+          provider.models,
+          `using ${provider.name}`,
+          "providers",
+          this.selectionIndex,
+        );
+      }
+      return;
+    }
+    if (this.scene === "models") {
+      const selection = this.modelCandidates[this.selectionIndex];
+      if (selection !== undefined && this.isKnownModel(selection)) this.complete(selection);
+      return;
+    }
+    if (this.scene === "extensions") {
+      this.submitCompletion();
+      return;
+    }
+    if (this.scene === "auth") this.authorization.confirmSelection();
+  }
 
-	private setSelection(index: number): void {
-		const count = this.selectionCount();
-		if (count === 0) return;
-		this.selectionIndex = Math.max(0, Math.min(count - 1, index));
-		if (this.scene === "theme") {
-			const selectedTheme = THEME_OPTIONS[this.selectionIndex];
-			if (selectedTheme !== undefined) this.options.onThemePreview(selectedTheme.value);
-		}
-		this.requestRender();
-	}
+  private confirmProviderRoute(): void {
+    switch (this.selectionIndex) {
+      case 0:
+        this.providerListKind = "available";
+        this.prepareProviderCandidates(
+          this.catalog.providers.filter(
+            (provider) => provider.configured && provider.models.length > 0,
+          ),
+        );
+        if (this.providerCandidates.length === 0) {
+          this.notice =
+            "provider: no configured providers; authorize one, choose a known model, or continue offline";
+          this.requestRender();
+          return;
+        }
+        this.enterScene("providers");
+        this.selectionIndex = 0;
+        this.requestRender();
+        return;
+      case 1:
+        this.providerListKind = "authorization";
+        this.prepareProviderCandidates(
+          this.catalog.providers.flatMap((provider) =>
+            provider.models.length === 0
+              ? []
+              : firstRunProviderAuthorizations(provider).map((authorization) => ({
+                  ...provider,
+                  authorization,
+                })),
+          ),
+        );
+        if (this.providerCandidates.length === 0) {
+          this.notice =
+            "provider: no supported authorization is available; choose a known model or continue offline";
+          this.requestRender();
+          return;
+        }
+        this.enterScene("providers");
+        this.selectionIndex = 0;
+        this.requestRender();
+        return;
+      case 2:
+        this.showModels(
+          this.catalog.providers.flatMap((provider) => provider.models),
+          "bundled catalog; no credential written",
+          "provider",
+          this.selectionIndex,
+        );
+        return;
+      case 3:
+        this.complete(undefined);
+        return;
+    }
+  }
 
-	private moveSelection(delta: -1 | 1): void {
-		this.setSelection(this.selectionIndex + delta);
-	}
+  private showModels(
+    models: readonly FirstRunProviderModel[],
+    notice: string,
+    returnScene: "provider" | "providers" = "provider",
+    returnSelection = 0,
+  ): void {
+    this.modelSourceCandidates = models.filter((model) => this.isKnownModel(model));
+    this.modelReturnScene = returnScene;
+    this.modelReturnSelection = returnSelection;
+    this.search.reset("models");
+    this.applySearch("models");
+    if (this.modelCandidates.length === 0) {
+      this.enterScene("provider");
+      this.selectionIndex = 0;
+      this.notice =
+        "provider: no bundled models for this choice; retry catalog or continue offline";
+      this.requestRender();
+      return;
+    }
+    this.enterScene("models");
+    this.selectionIndex = 0;
+    this.notice = notice;
+    this.requestRender();
+  }
 
-	private confirmSelection(): void {
-		if (this.scene === "theme") {
-			this.themeIndex = this.selectionIndex;
-			this.scene = "analytics";
-			this.selectionIndex = this.analyticsIndex;
-			this.requestRender();
-			return;
-		}
-		if (this.scene === "analytics") {
-			this.analyticsIndex = this.selectionIndex;
-			if (!this.providerRouteEnabled) {
-				this.complete(undefined);
-				return;
-			}
-			this.scene = "provider";
-			this.selectionIndex = 0;
-			this.notice = undefined;
-			void this.loadCatalog(false);
-			this.requestRender();
-			return;
-		}
-		if (this.scene === "provider") {
-			this.confirmProviderRoute();
-			return;
-		}
-		if (this.scene === "providers") {
-			const provider = this.providerCandidates[this.selectionIndex];
-			if (provider === undefined) return;
-			if (this.providerListKind === "authorization") {
-				this.startAuthorization(provider);
-			} else {
-				this.showModels(provider.models, `using ${provider.name}`);
-			}
-			return;
-		}
-		if (this.scene === "models") {
-			const selection = this.modelCandidates[this.selectionIndex];
-			if (selection !== undefined && this.isKnownModel(selection)) this.complete(selection);
-			return;
-		}
-		if (this.scene === "auth" && this.pendingAuthPrompt?.prompt.type === "select") {
-			const option = this.pendingAuthPrompt.prompt.options[this.selectionIndex];
-			if (option !== undefined) this.resolveAuthPrompt(option.id);
-		}
-	}
+  private prepareProviderCandidates(providers: readonly FirstRunProvider[]): void {
+    this.providerSourceCandidates = [...providers];
+    this.search.reset("providers");
+    this.applySearch("providers");
+  }
 
-	private confirmProviderRoute(): void {
-		switch (this.selectionIndex) {
-			case 0:
-				this.providerListKind = "available";
-				this.providerCandidates = this.catalog.providers.filter(
-					(provider) => provider.configured && provider.models.length > 0,
-				);
-				if (this.providerCandidates.length === 0) {
-					this.notice =
-						"provider: no configured providers; authorize one, choose a known model, or continue offline";
-					this.requestRender();
-					return;
-				}
-				this.scene = "providers";
-				this.selectionIndex = 0;
-				this.requestRender();
-				return;
-			case 1:
-				this.providerListKind = "authorization";
-				this.providerCandidates = this.catalog.providers.filter(
-					(provider) => provider.authorization !== undefined && provider.models.length > 0,
-				);
-				if (this.providerCandidates.length === 0) {
-					this.notice =
-						"provider: no supported authorization is available; choose a known model or continue offline";
-					this.requestRender();
-					return;
-				}
-				this.scene = "providers";
-				this.selectionIndex = 0;
-				this.requestRender();
-				return;
-			case 2:
-				this.showModels(
-					this.catalog.providers.flatMap((provider) => provider.models),
-					"bundled catalog; no credential written",
-				);
-				return;
-			case 3:
-				this.complete(undefined);
-				return;
-		}
-	}
+  private isKnownModel(selection: FirstRunProviderModel): boolean {
+    return this.catalog.providers.some(
+      (provider) =>
+        provider.id === selection.provider &&
+        provider.models.some((model) => model.model === selection.model),
+    );
+  }
 
-	private showModels(models: readonly FirstRunProviderModel[], notice: string): void {
-		this.modelCandidates = models.filter((model) => this.isKnownModel(model));
-		if (this.modelCandidates.length === 0) {
-			this.scene = "provider";
-			this.selectionIndex = 0;
-			this.notice =
-				"provider: no bundled models for this choice; retry catalog or continue offline";
-			this.requestRender();
-			return;
-		}
-		this.scene = "models";
-		this.selectionIndex = 0;
-		this.notice = notice;
-		this.requestRender();
-	}
+  private async loadCatalog(allowNetwork: boolean): Promise<void> {
+    this.catalogLoading = true;
+    this.motion.setActivity(true);
+    this.requestRender();
+    try {
+      const catalog = await this.providerRoute.catalog(allowNetwork);
+      if (this.disposed) return;
+      this.catalog = catalog;
+      this.catalogLoaded = true;
+      if (allowNetwork) this.notice = "provider: catalog refreshed";
+    } catch (error) {
+      if (this.disposed) return;
+      const action = this.catalogLoaded ? "retry or continue offline" : "continue offline";
+      this.notice = `provider: catalog refresh failed: ${conciseError(error)}; ${action}`;
+    } finally {
+      this.catalogLoading = false;
+      this.motion.setActivity(false);
+    }
+    this.requestRender();
+  }
 
-	private isKnownModel(selection: FirstRunProviderModel): boolean {
-		return this.catalog.providers.some(
-			(provider) =>
-				provider.id === selection.provider &&
-				provider.models.some((model) => model.model === selection.model),
-		);
-	}
+  private startAuthorization(provider: FirstRunProvider): void {
+    this.modelReturnScene = "providers";
+    this.modelReturnSelection = this.selectionIndex;
+    this.enterScene("auth");
+    this.authorization.start(provider, provider.authorization);
+  }
 
-	private async loadCatalog(allowNetwork: boolean): Promise<void> {
-		try {
-			const catalog = await this.providerRoute.catalog(allowNetwork);
-			if (this.disposed) return;
-			this.catalog = catalog;
-			this.catalogLoaded = true;
-			if (allowNetwork) this.notice = "provider: catalog refreshed";
-		} catch (error) {
-			if (this.disposed) return;
-			const action = this.catalogLoaded ? "retry or continue offline" : "continue offline";
-			this.notice = `provider: catalog refresh failed: ${conciseError(error)}; ${action}`;
-		}
-		this.requestRender();
-	}
+  protected async finishAuthorization(provider: FirstRunProvider): Promise<void> {
+    if (this.disposed || this.scene !== "auth") return;
+    await this.loadCatalog(false);
+    const updatedBase =
+      this.catalog.providers.find((candidate) => candidate.id === provider.id) ?? provider;
+    const updated = { ...updatedBase, authorization: provider.authorization };
+    this.showModels(
+      updated.models,
+      authorizedNotice(updated),
+      "providers",
+      this.modelReturnSelection,
+    );
+  }
 
-	private startAuthorization(provider: FirstRunProvider): void {
-		this.activeProvider = provider;
-		this.authUrl = undefined;
-		this.authDeviceCode = undefined;
-		this.authInput = "";
-		this.pendingAuthPrompt = undefined;
-		this.authAbort = new AbortController();
-		this.scene = "auth";
-		this.selectionIndex = 0;
-		this.notice = "starting provider authorization";
-		this.requestRender();
-		const interaction: AuthInteraction = {
-			signal: this.authAbort.signal,
-			prompt: (prompt) => this.waitForAuthPrompt(prompt),
-			notify: (event) => this.handleAuthEvent(event),
-		};
-		void this.providerRoute.authorize(provider.id, interaction).then(
-			() => void this.finishAuthorization(provider),
-			(error: unknown) => this.failAuthorization(error),
-		);
-	}
+  protected failAuthorization(error: unknown): void {
+    if (this.disposed || this.scene !== "auth") return;
+    this.enterScene("provider");
+    this.selectionIndex = 0;
+    this.notice = authorizationFailedNotice(error);
+    this.requestRender();
+  }
 
-	private async finishAuthorization(provider: FirstRunProvider): Promise<void> {
-		if (this.disposed || this.scene !== "auth") return;
-		this.pendingAuthPrompt = undefined;
-		this.authAbort = undefined;
-		try {
-			await this.loadCatalog(false);
-			const updated =
-				this.catalog.providers.find((candidate) => candidate.id === provider.id) ?? provider;
-			this.showModels(updated.models, `provider: ${updated.name} connected; select a model`);
-		} catch (error) {
-			this.failAuthorization(error);
-		}
-	}
+  protected cancelAuthorization(notice: string): void {
+    if (this.disposed) return;
+    if (
+      notice.includes("authorization cancelled") &&
+      this.modelReturnScene === "providers" &&
+      this.providerCandidates.length > 0
+    ) {
+      this.enterScene("providers");
+      this.selectionIndex = Math.min(this.modelReturnSelection, this.providerCandidates.length - 1);
+      this.notice = undefined;
+      this.requestRender();
+      return;
+    }
+    this.enterScene("provider");
+    this.selectionIndex = 0;
+    this.notice = notice;
+    this.requestRender();
+  }
 
-	private failAuthorization(error: unknown): void {
-		if (this.disposed || this.scene !== "auth") return;
-		this.rejectAuthPrompt(new Error("provider: authorization cancelled"));
-		this.authAbort = undefined;
-		this.scene = "provider";
-		this.selectionIndex = 0;
-		this.notice = `provider: authorization returned without a default model: ${conciseError(error)}; choose another route`;
-		this.requestRender();
-	}
+  private handleExitInput(keyData: string, cancel: boolean): void {
+    if (cancel) {
+      this.enterScene(this.sceneBeforeExit);
+      this.selectionIndex = this.selectionBeforeExit;
+      this.requestRender();
+      return;
+    }
+    const delta = this.selectionDelta(keyData);
+    if (delta !== 0) {
+      this.exitIndex = Math.max(0, Math.min(EXIT_OPTIONS.length - 1, this.exitIndex + delta));
+      this.selectionIndex = this.exitIndex;
+      this.requestRender();
+      return;
+    }
+    const keybindings = getKeybindings();
+    if (!keybindings.matches(keyData, "tui.select.confirm") && keyData !== "\n") return;
+    if (this.exitIndex === 0) {
+      this.enterScene(this.sceneBeforeExit);
+      this.selectionIndex = this.selectionBeforeExit;
+      this.requestRender();
+    } else if (this.exitIndex === 1) {
+      this.options.onSubmit({ kind: "skipped" });
+    } else {
+      this.options.onCancel();
+    }
+  }
 
-	private handleAuthEvent(event: AuthEvent): void {
-		if (this.disposed || this.scene !== "auth") return;
-		switch (event.type) {
-			case "auth_url":
-				this.authUrl = event.url;
-				this.notice =
-					event.instructions ?? "open or copy this full URL, then use manual code if needed";
-				break;
-			case "device_code":
-				this.authUrl = event.verificationUri;
-				this.authDeviceCode = event.userCode;
-				this.notice = "open or copy this full URL, then enter the displayed code";
-				break;
-			case "info":
-				this.notice = event.message;
-				break;
-			case "progress":
-				this.notice = event.message;
-				break;
-		}
-		this.requestRender();
-	}
+  private complete(selection: FirstRunProviderModel | undefined): void {
+    const selectedTheme = THEME_OPTIONS[this.themeIndex];
+    const selectedAnalytics = ANALYTICS_OPTIONS[this.analyticsIndex];
+    if (selectedTheme === undefined || selectedAnalytics === undefined) return;
+    this.selectedModel = selection;
+    if (this.extensionOptions.length > 0) {
+      this.extensionCandidates = [...this.extensionOptions];
+      this.search.reset("extensions");
+      this.enterScene("extensions");
+      this.selectionIndex = 0;
+      this.requestRender();
+      return;
+    }
+    this.submitCompletion();
+  }
 
-	private waitForAuthPrompt(prompt: AuthPrompt): Promise<string> {
-		return new Promise((resolve, reject) => {
-			if (this.disposed || this.scene !== "auth") {
-				reject(new Error("provider: authorization cancelled"));
-				return;
-			}
-			const rejectCancelled = (): void => reject(new Error("provider: authorization cancelled"));
-			if (prompt.signal?.aborted) {
-				rejectCancelled();
-				return;
-			}
-			const signal = prompt.signal;
-			const onAbort = (): void => rejectCancelled();
-			signal?.addEventListener("abort", onAbort, { once: true });
-			this.pendingAuthPrompt = {
-				prompt,
-				resolve: (value) => {
-					signal?.removeEventListener("abort", onAbort);
-					resolve(value);
-				},
-				reject: (error) => {
-					signal?.removeEventListener("abort", onAbort);
-					reject(error);
-				},
-			};
-			this.selectionIndex = 0;
-			this.authInput = "";
-			this.requestRender();
-		});
-	}
+  private submitCompletion(): void {
+    const selectedTheme = THEME_OPTIONS[this.themeIndex];
+    const selectedAnalytics = ANALYTICS_OPTIONS[this.analyticsIndex];
+    if (selectedTheme === undefined || selectedAnalytics === undefined) return;
+    const extensionSources = this.extensionOptions
+      .filter((extension) => this.selectedExtensions.has(extension.source))
+      .map((extension) => extension.source);
+    this.options.onSubmit({
+      kind: "completed",
+      theme: selectedTheme.value,
+      shareAnalytics: selectedAnalytics.value,
+      ...(this.selectedModel === undefined
+        ? {}
+        : {
+            modelSelection: {
+              provider: this.selectedModel.provider,
+              model: this.selectedModel.model,
+            },
+          }),
+      ...(extensionSources.length === 0 ? {} : { extensionSources }),
+    });
+  }
 
-	private handleAuthInput(keyData: string): void {
-		const keybindings = getKeybindings();
-		if (keybindings.matches(keyData, "tui.select.cancel")) {
-			this.cancelAuthorization();
-			this.scene = "provider";
-			this.selectionIndex = 0;
-			this.notice = "provider: authorization cancelled; choose another route";
-			this.requestRender();
-			return;
-		}
-		const prompt = this.pendingAuthPrompt?.prompt;
-		if (prompt?.type === "select") {
-			const delta = this.selectionDelta(keyData);
-			if (delta !== 0) {
-				this.moveSelection(delta);
-				return;
-			}
-			if (keybindings.matches(keyData, "tui.select.confirm") || keyData === "\n")
-				this.confirmSelection();
-			return;
-		}
-		if (prompt !== undefined) {
-			if (keyData === "\u0003") {
-				void this.copyAuthorizationUrl();
-				return;
-			}
-			if (keybindings.matches(keyData, "tui.select.confirm") || keyData === "\n") {
-				this.resolveAuthPrompt(this.authInput);
-				return;
-			}
-			if (keyData === "\u007f" || keyData === "\b") {
-				this.authInput = this.authInput.slice(0, -1);
-				this.requestRender();
-				return;
-			}
-			if (/^[^\u0000-\u001f\u007f]+$/u.test(keyData)) {
-				this.authInput += keyData;
-				this.requestRender();
-			}
-			return;
-		}
-		if (keyData.toLowerCase() === "b") {
-			void this.openAuthorizationBrowser();
-			return;
-		}
-		if (keyData.toLowerCase() === "c") {
-			void this.copyAuthorizationUrl();
-			return;
-		}
-		if (keyData.toLowerCase() === "m") {
-			this.notice = "provider: manual code becomes available when this provider requests it";
-			this.requestRender();
-		}
-	}
+  private enterScene(scene: SetupScene): void {
+    this.scene = scene;
+    this.motion.enterScene(scene === "intro");
+  }
 
-	private async openAuthorizationBrowser(): Promise<void> {
-		if (this.authUrl === undefined || this.options.openUrl === undefined) {
-			this.notice = "provider: browser unavailable; copy the URL or use manual code";
-			this.requestRender();
-			return;
-		}
-		try {
-			await this.options.openUrl(this.authUrl);
-			this.notice = "provider: browser opened; return here to finish authorization";
-		} catch (error) {
-			this.cancelAuthorization();
-			this.scene = "provider";
-			this.selectionIndex = 0;
-			this.notice = `provider: browser unavailable: ${conciseError(error)}; copy the URL or use manual code`;
-		}
-		this.requestRender();
-	}
+  protected requestRender(): void {
+    this.options.onRequestRender?.();
+  }
 
-	private async copyAuthorizationUrl(): Promise<void> {
-		if (this.authUrl === undefined || this.options.copyText === undefined) {
-			this.notice = "provider: copy unavailable; URL remains visible for manual use";
-			this.requestRender();
-			return;
-		}
-		try {
-			await this.options.copyText(this.authUrl);
-			this.notice = "provider: URL copied; complete authorization, then return here";
-		} catch (error) {
-			this.notice = `provider: copy failed: ${conciseError(error)}; URL remains visible for manual use`;
-		}
-		this.requestRender();
-	}
-
-	private resolveAuthPrompt(value: string): void {
-		const pending = this.pendingAuthPrompt;
-		this.pendingAuthPrompt = undefined;
-		this.authInput = "";
-		pending?.resolve(value);
-		this.requestRender();
-	}
-
-	private rejectAuthPrompt(error: Error): void {
-		const pending = this.pendingAuthPrompt;
-		this.pendingAuthPrompt = undefined;
-		pending?.reject(error);
-	}
-
-	private cancelAuthorization(): void {
-		this.rejectAuthPrompt(new Error("provider: authorization cancelled"));
-		this.authAbort?.abort();
-		this.authAbort = undefined;
-	}
-
-	private handleExitInput(keyData: string, cancel: boolean): void {
-		if (cancel) {
-			this.scene = this.sceneBeforeExit;
-			this.requestRender();
-			return;
-		}
-		const delta = this.selectionDelta(keyData);
-		if (delta !== 0) {
-			this.exitIndex = Math.max(0, Math.min(EXIT_OPTIONS.length - 1, this.exitIndex + delta));
-			this.selectionIndex = this.exitIndex;
-			this.requestRender();
-			return;
-		}
-		const keybindings = getKeybindings();
-		if (!keybindings.matches(keyData, "tui.select.confirm") && keyData !== "\n") return;
-		if (this.exitIndex === 0) {
-			this.scene = this.sceneBeforeExit;
-			this.requestRender();
-		} else if (this.exitIndex === 1) {
-			this.options.onSubmit({ kind: "skipped" });
-		} else {
-			this.options.onCancel();
-		}
-	}
-
-	private complete(selection: FirstRunProviderModel | undefined): void {
-		const selectedTheme = THEME_OPTIONS[this.themeIndex];
-		const selectedAnalytics = ANALYTICS_OPTIONS[this.analyticsIndex];
-		if (selectedTheme === undefined || selectedAnalytics === undefined) return;
-		this.options.onSubmit({
-			kind: "completed",
-			theme: selectedTheme.value,
-			shareAnalytics: selectedAnalytics.value,
-			...(selection === undefined
-				? {}
-				: { modelSelection: { provider: selection.provider, model: selection.model } }),
-		});
-	}
-
-	private requestRender(): void {
-		this.options.onRequestRender?.();
-	}
-
-	private stopIntroMotion(): void {
-		const stop = this.stopMotion;
-		this.stopMotion = undefined;
-		stop?.();
-	}
+  private isReady(): boolean {
+    return this.options.isReady?.() ?? true;
+  }
 }

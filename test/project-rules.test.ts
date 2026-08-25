@@ -1,7 +1,7 @@
 /**
  * Project rules discovery: every rules file a directory holds is inlined, not
  * just the first one, and a rules directory expands to its files. This is the
- * host's job — no extension re-injects rules as a message.
+ * host's job: no extension re-injects rules as a message.
  */
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

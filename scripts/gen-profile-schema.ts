@@ -1,11 +1,12 @@
 /**
  * Regenerate the committed `profile.schema.json` from `PROFILE_DOC_SCHEMA`
- * (core/profile.ts). A vitest drift guard fails if it falls out of sync.
+ * (packages/coding-agent/src/core/profile-schema.ts). A vitest drift guard
+ * fails if it falls out of sync.
  */
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PROFILE_DOC_SCHEMA } from "../core/profile.ts";
+import { PROFILE_DOC_SCHEMA } from "../packages/coding-agent/src/core/profile-schema.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(root, "profile.schema.json");

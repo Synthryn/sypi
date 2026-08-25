@@ -1,23 +1,29 @@
 # task-ids
 
-Checks the gitignored tracker for id ambiguity. Run it on demand:
+Checks the gitignored ticket tracker for id ambiguity. There is no npm script;
+run the CLI on demand:
 
 ```sh
-npm run task-ids              # the tracker in this checkout
-npm run task-ids -- --root …  # a tracker in another checkout
+npx tsx tooling/task-ids/cli.ts                 # the tracker in this checkout
+npx tsx tooling/task-ids/cli.ts --root <dir>    # a tracker in another checkout
 ```
 
-It prints the counts and the next safe id, then exits non-zero on any problem.
+It prints the counts and the next safe id, then exits non-zero on any problem:
+
+```console
+$ npx tsx tooling/task-ids/cli.ts
+task-ids: 0 live, 405 archived, next safe id T-564
+```
+
+With no tracker at the path it names the remedy and exits 1.
 
 ## Why cross-directory overlap is not a problem
 
 `tasks/` and `tasks/archive/` are two independently numbered generations, not a
-current tracker and its archive. 237 ids exist in both, no live/archive pair is
-byte-identical, and the pairs describe unrelated work — the lowest shared id
-names a fork-and-foundation epic in one generation and a repo-scaffolding task
-in the other, with different statuses. Overlap is the steady state, so the
-scanner never reports it. A check that reported 237 expected findings would only
-teach people to ignore it.
+current tracker and its archive. Hundreds of ids exist in both. No live/archive
+pair is byte-identical, and a shared id names unrelated work on each side.
+Overlap is the steady state, so the scanner never reports it. A check that
+reported hundreds of expected findings would only teach people to ignore it.
 
 ## What it does check
 
@@ -30,10 +36,10 @@ teach people to ignore it.
   safe while the live maximum leads the archive's, so the scanner asserts it and
   names the remedy when it stops holding.
 
-A ticket-shaped file below either namespace root is advice, never a failure — no
+A ticket-shaped file below either namespace root is advice, never a failure. No
 id resolves to it, because a lookup only ever joins a name onto `tasks/` or
-`tasks/archive/`. The tracker currently holds four such files under
-`archive/nested/`, each a stray note fragment with no front matter.
+`tasks/archive/`. The scanner prints one `note:` line per such file so a stray
+note fragment is visible without failing the run.
 
 ## Why it is not in the gate
 

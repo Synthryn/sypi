@@ -21,5 +21,18 @@ export function loadTempoCache(): Map<string, number> {
 
 /** Persist learned caps through package-owned atomic state. */
 export function saveTempoCache(caps: Map<string, number>): void {
-  updateAtomicStateObject(tempoCachePath(), () => Object.fromEntries(caps));
+  updateAtomicStateObject(tempoCachePath(), (current) => {
+    // Merge onto the value the lock just re-read, not this session's stale
+    // snapshot — two sessions save independently, and only merging (rather
+    // than overwriting) keeps a concurrent session's learned caps from
+    // being clobbered.
+    const merged: Record<string, number> = {};
+    for (const [key, value] of Object.entries(current ?? {})) {
+      if (typeof value === "number" && Number.isFinite(value) && value > 0) merged[key] = value;
+    }
+    for (const [id, cap] of caps) {
+      merged[id] = Math.max(merged[id] ?? 0, cap);
+    }
+    return merged;
+  });
 }

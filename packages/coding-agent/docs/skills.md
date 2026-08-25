@@ -1,10 +1,13 @@
-> sypi can create skills. Ask it to build one for your use case.
+> SyPi can create skills for a specific workflow.
 
 # Skills
 
 Skills are self-contained capability packages that the agent loads on-demand. A skill provides specialized workflows, setup instructions, helper scripts, and reference documentation for specific tasks.
 
-SyPi implements the [Agent Skills standard](https://agentskills.io/specification), warning about most violations but remaining lenient. SyPi allows skill names to differ from their parent directory even though the standard disallows it; that rule is suboptimal for shared skill directories used across multiple agent harnesses.
+SyPi implements the [Agent Skills standard](https://agentskills.io/specification),
+warning about most violations while remaining lenient. SyPi allows skill names
+to differ from their parent directory. The standard disallows this, but shared
+skill directories can use different names across agent harnesses.
 
 ## Table of Contents
 
@@ -34,6 +37,7 @@ SyPi loads skills from:
 - CLI: `--skill <path>` (repeatable, additive even with `--no-skills`)
 
 Discovery rules:
+
 - In `~/.sypi/skills/` and `.sypi/skills/`, direct root `.md` files are discovered as individual skills
 - In all skill locations, directories containing `SKILL.md` are discovered recursively
 - In `~/.agents/skills/` and project `.agents/skills/`, root `.md` files are ignored
@@ -46,10 +50,7 @@ To use skills from Claude Code or OpenAI Codex, add their directories to setting
 
 ```json
 {
-  "skills": [
-    "~/.claude/skills",
-    "~/.codex/skills"
-  ]
+  "skills": ["~/.claude/skills", "~/.codex/skills"]
 }
 ```
 
@@ -65,18 +66,18 @@ For project-level Claude Code skills, add to `.sypi/settings.json`:
 
 1. At startup, sypi scans skill locations and extracts names and descriptions
 2. The system prompt includes available skills in XML format per the [specification](https://agentskills.io/integrate-skills)
-3. When a task matches, the agent uses `read` to load the full SKILL.md (models don't always do this; use prompting or `/skill:name` to force it)
+3. When a task matches, the agent uses `read` to load the full SKILL.md (models don't always do this; use prompting or `$name` to force it)
 4. The agent follows the instructions, using relative paths to reference scripts and assets
 
 This is progressive disclosure: only descriptions are always in context, full instructions load on-demand.
 
 ## Skill Commands
 
-Skills register as `/skill:name` commands:
+Skills use the `$name` launcher:
 
 ```bash
-/skill:brave-search           # Load and execute the skill
-/skill:pdf-tools extract      # Load skill with arguments
+$brave-search           # Load and execute the skill
+$pdf-tools extract      # Load skill with arguments
 ```
 
 Arguments after the command are appended to the skill content as `User: <args>`.
@@ -117,6 +118,7 @@ description: What this skill does and when to use it. Be specific.
 ## Setup
 
 Run once before first use:
+
 ```bash
 cd /path/to/skill && npm install
 ```
@@ -138,15 +140,15 @@ See [the reference guide](references/REFERENCE.md) for details.
 
 Per the [Agent Skills specification](https://agentskills.io/specification#frontmatter-required):
 
-| Field | Required | Description |
-|-------|----------|-------------|
-| `name` | Yes | Max 64 chars. Lowercase a-z, 0-9, hyphens. Unlike the standard, SyPi does not require this to match the parent directory because that standard requirement is suboptimal for shared skill directories. |
-| `description` | Yes | Max 1024 chars. What the skill does and when to use it. |
-| `license` | No | License name or reference to bundled file. |
-| `compatibility` | No | Max 500 chars. Environment requirements. |
-| `metadata` | No | Arbitrary key-value mapping. |
-| `allowed-tools` | No | Space-delimited list of pre-approved tools (experimental). |
-| `disable-model-invocation` | No | When `true`, skill is hidden from system prompt. Users must use `/skill:name`. |
+| Field                      | Required | Description                                                                                          |
+| -------------------------- | -------- | ---------------------------------------------------------------------------------------------------- |
+| `name`                     | Yes      | Max 64 chars. Lowercase a-z, 0-9, hyphens. SyPi does not require this to match the parent directory. |
+| `description`              | Yes      | Max 1024 chars. What the skill does and when to use it.                                              |
+| `license`                  | No       | License name or reference to bundled file.                                                           |
+| `compatibility`            | No       | Max 500 chars. Environment requirements.                                                             |
+| `metadata`                 | No       | Arbitrary key-value mapping.                                                                         |
+| `allowed-tools`            | No       | Space-delimited list of pre-approved tools (experimental).                                           |
+| `disable-model-invocation` | No       | When `true`, skill is hidden from system prompt. Users must use `$name`.                             |
 
 ### Name Rules
 
@@ -154,7 +156,9 @@ Per the [Agent Skills specification](https://agentskills.io/specification#frontm
 - Lowercase letters, numbers, hyphens only
 - No leading/trailing hyphens
 - No consecutive hyphens
-SyPi does not require the name to match the parent directory. The Agent Skills standard does, but that requirement is suboptimal for shared skill directories used by multiple tools.
+  SyPi does not require the name to match the parent directory. The Agent
+  Skills standard requires a match, while shared skill directories can use
+  different names across tools.
 
 Valid: `pdf-processing`, `data-analysis`, `code-review`
 Invalid: `PDF-Processing`, `-pdf`, `pdf--processing`
@@ -164,11 +168,13 @@ Invalid: `PDF-Processing`, `-pdf`, `pdf--processing`
 The description determines when the agent loads the skill. Be specific.
 
 Good:
+
 ```yaml
 description: Extracts text and tables from PDF files, fills PDF forms, and merges multiple PDFs. Use when working with PDF documents.
 ```
 
 Poor:
+
 ```yaml
 description: Helps with PDFs.
 ```
@@ -197,6 +203,7 @@ brave-search/
 ```
 
 **SKILL.md:**
+
 ````markdown
 ---
 name: brave-search

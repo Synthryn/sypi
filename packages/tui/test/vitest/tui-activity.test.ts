@@ -1,27 +1,20 @@
 /**
  * The live indicator says what a tool declared it is doing, never what a
- * renderer guessed, and never nothing-shaped-like-something.
+ * renderer guessed, and never nothing-shaped-like-something. ActivityService
+ * owns it: declare -> phrase -> begin/update/end over an injected clock.
  */
 import { describe, expect, it } from "vitest";
-import type { Fg } from "../../../coding-agent/src/core/card.ts";
 import {
-  ACTIVITY_STILL_MARK,
-  ActivityRegistry,
-  ActivityTracker,
-  activityLine,
+  ACTIVITY_SUBJECT_MAX_COLUMNS,
+  ActivityService,
   activityMessage,
-  activityPhrase,
   activitySubject,
-  PLAIN_ACTIVITY,
-  SUBJECT_MAX_COLUMNS,
-} from "../../../../core/tui/activity.ts";
-import { SPINNER_FRAMES } from "../../../coding-agent/src/core/tui/progress.ts";
-import { visibleWidth } from "../../../../core/width.ts";
+  DEFAULT_ACTIVITY,
+} from "../../../coding-agent/src/core/tui/activity.ts";
+import { visibleWidth } from "../../../coding-agent/src/core/tui/width.ts";
 
-const fg: Fg = (role, text) => `«${role}:${text}»`;
-
-function registry(): ActivityRegistry {
-  const reg = new ActivityRegistry();
+function service(): ActivityService {
+  const reg = new ActivityService(() => 0);
   reg.declare("read", {
     verb: "reading",
     subject: (args) => String((args as never)["path"] ?? ""),
@@ -49,7 +42,7 @@ describe("activitySubject", () => {
 
   it("caps a long subject rather than handing the ladder something unusable", () => {
     const cut = activitySubject("x".repeat(80));
-    expect(visibleWidth(cut)).toBeLessThanOrEqual(SUBJECT_MAX_COLUMNS);
+    expect(visibleWidth(cut)).toBeLessThanOrEqual(ACTIVITY_SUBJECT_MAX_COLUMNS);
   });
 
   it("has nothing to say about empty arguments", () => {
@@ -58,42 +51,41 @@ describe("activitySubject", () => {
   });
 });
 
-describe("ActivityRegistry", () => {
+describe("ActivityService declarations", () => {
   it("returns nothing for a tool that declared nothing", () => {
-    expect(registry().get("mystery")).toBeUndefined();
-    expect(activityPhrase(registry(), "mystery", {})).toBeUndefined();
+    expect(service().phrase("mystery", {})).toBeUndefined();
   });
 
   it("refuses a blank verb rather than declaring an empty phrase", () => {
-    const reg = new ActivityRegistry();
+    const reg = new ActivityService(() => 0);
     reg.declare("hollow", { verb: "  " });
-    expect(reg.size).toBe(0);
+    expect(reg.phrase("hollow", {})).toBeUndefined();
   });
 
   it("composes a phrase from the declaration and the call arguments", () => {
-    expect(activityPhrase(registry(), "read", { path: "/x/manager.ts" })).toEqual({
+    expect(service().phrase("read", { path: "/x/manager.ts" })).toEqual({
       verb: "reading",
       subject: "manager.ts",
     });
-    expect(activityPhrase(registry(), "think", {})).toEqual({ verb: "thinking", subject: "" });
+    expect(service().phrase("think", {})).toEqual({ verb: "thinking", subject: "" });
   });
 
-  it("clears for a reload", () => {
-    const reg = registry();
-    reg.clear();
-    expect(reg.size).toBe(0);
+  it("clears declarations for a reload", () => {
+    const reg = service();
+    reg.reset();
+    expect(reg.phrase("read", { path: "a.ts" })).toBeUndefined();
   });
 });
 
-describe("ActivityTracker", () => {
+describe("ActivityService tracker", () => {
   it("reports nothing for an undeclared tool", () => {
-    const tracker = new ActivityTracker(registry(), () => 0);
+    const tracker = new ActivityService(() => 0);
     expect(tracker.begin("1", "mystery", {})).toBe(false);
     expect(tracker.current()).toBeUndefined();
   });
 
   it("follows the turn from one activity to the next", () => {
-    const tracker = new ActivityTracker(registry(), () => 0);
+    const tracker = service();
     tracker.begin("read", "read", { path: "a/one.ts" });
     expect(tracker.current()?.verb).toBe("reading");
     tracker.begin("bash", "bash", { command: "npm test" });
@@ -105,7 +97,7 @@ describe("ActivityTracker", () => {
   });
 
   it("names the subject only once arguments have resolved", () => {
-    const tracker = new ActivityTracker(registry(), () => 0);
+    const tracker = service();
     tracker.begin("read", "read", {});
     expect(tracker.current()?.subject).toBe("");
     tracker.update("read", { path: "/x/late.ts" });
@@ -115,14 +107,15 @@ describe("ActivityTracker", () => {
     expect(tracker.current()?.subject).toBe("late.ts");
   });
 
-  it("stamps the start from the injected clock and clears wholesale", () => {
+  it("stamps the start from the injected clock and clears live wholesale", () => {
     let now = 1_000;
-    const tracker = new ActivityTracker(registry(), () => now);
-    tracker.begin("read", "read", { path: "a.ts" });
+    const tracker = new ActivityService(() => now);
+    tracker.declare("read", { verb: "reading" });
+    tracker.begin("read", "read", {});
     now = 5_000;
     expect(tracker.current()?.startedAt).toBe(1_000);
-    tracker.clear();
-    expect(tracker.size).toBe(0);
+    tracker.clearLive();
+    expect(tracker.current()).toBeUndefined();
   });
 });
 
@@ -134,7 +127,7 @@ describe("activityMessage", () => {
   });
 
   it("falls back to a plain indicator when nothing true is known", () => {
-    expect(activityMessage(undefined, 60)).toBe(PLAIN_ACTIVITY);
+    expect(activityMessage(undefined, 60)).toBe(DEFAULT_ACTIVITY);
   });
 
   it("drops the elapsed cell, then the subject, as width runs out", () => {
@@ -146,47 +139,5 @@ describe("activityMessage", () => {
   it("truncates rather than overflowing when even the verb will not fit", () => {
     const line = activityMessage(phrase, 4, 12_000);
     expect(visibleWidth(line)).toBeLessThanOrEqual(4);
-  });
-});
-
-describe("activityLine", () => {
-  const activity = {
-    id: "read",
-    tool: "read",
-    verb: "reading",
-    subject: "motion.ts",
-    startedAt: 0,
-  };
-
-  it("turns the mark while motion is allowed", () => {
-    const painted = activityLine({ activity, fg, level: "full", now: 12_000 })(60);
-    expect(painted).toHaveLength(1);
-    const mark = SPINNER_FRAMES.some((frame) => painted[0]?.includes(frame));
-    expect(mark).toBe(true);
-    expect(painted[0]).toContain("reading motion.ts");
-  });
-
-  it("holds a still mark when motion is off, losing no information", () => {
-    const painted = activityLine({ activity, fg, level: "none", now: 12_000 })(60);
-    expect(painted[0]).toContain(ACTIVITY_STILL_MARK);
-    expect(painted[0]).toContain("reading motion.ts");
-    for (const frame of SPINNER_FRAMES) expect(painted[0]).not.toContain(frame);
-  });
-
-  it("stays inside its width at 20 columns and at one", () => {
-    for (const width of [1, 2, 20]) {
-      const painted = activityLine({ activity, fg, level: "full", now: 12_000 })(width);
-      for (const line of painted) {
-        expect(
-          visibleWidth(line.replace(/«[a-zA-Z]+:|»/g, "")),
-          `width ${width}`,
-        ).toBeLessThanOrEqual(width);
-      }
-    }
-  });
-
-  it("shows the plain indicator when no tool has declared anything", () => {
-    const painted = activityLine({ activity: undefined, fg, level: "full", now: 0 })(40);
-    expect(painted[0]).toContain(PLAIN_ACTIVITY);
   });
 });

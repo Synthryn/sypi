@@ -3,6 +3,7 @@ import {
   createSessionFold,
   createTpsTracker,
   foldSessionUsage,
+  readActiveGoal,
   sessionCost,
   sessionTotals,
 } from "../src/core/session-usage.ts";
@@ -71,7 +72,7 @@ describe("core/session-usage foldSessionUsage (single-pass)", () => {
     { type: "custom", customType: "sypi.goal", data: { goal: { text: "ship v1" } } },
     { type: "custom", customType: "sypi.goal", data: { goal: { text: "ship v2" } } },
     { type: "custom", customType: "sypi.subagents.active", data: { name: "codegraph" } },
-    { type: "custom", customType: "sypi.fuckit", data: { bypass: true } },
+    { type: "custom", customType: "sypi.bypass", data: { bypass: true } },
     { type: "custom", customType: "sypi.ultracode", data: { on: true } },
     {
       type: "custom",
@@ -88,9 +89,19 @@ describe("core/session-usage foldSessionUsage (single-pass)", () => {
     // latest-writer standing state
     expect(fold.activeGoal).toBe("ship v2");
     expect(fold.activeAgent).toBe("codegraph");
-    expect(fold.fuckit).toBe(true);
+    expect(fold.bypass).toBe(true);
     expect(fold.ultracode).toBe(true);
     expect(fold.subagentTps).toBe(50); // 500 / 10s window
+  });
+
+  it("reads the latest goal entry and treats a clear entry as inactive", () => {
+    expect(readActiveGoal(entries)).toBe("ship v2");
+    expect(
+      readActiveGoal([
+        ...entries,
+        { type: "custom", customType: "sypi.goal", data: { goal: null } },
+      ]),
+    ).toBeUndefined();
   });
 
   it("honors OAuth (subscription) turns and empty transcripts", () => {
@@ -102,9 +113,33 @@ describe("core/session-usage foldSessionUsage (single-pass)", () => {
       activeGoal: undefined,
       activeAgent: undefined,
       subagentTps: undefined,
-      fuckit: false,
+      bypass: false,
       ultracode: false,
     });
+  });
+
+  it("adds completed and running subagent cost without summing old heartbeats", () => {
+    const costEntries = [
+      ...entries,
+      {
+        type: "custom",
+        customType: "sypi.subagents.usage",
+        data: { active: 2, activeCostUsd: 9, at: 2_000 },
+      },
+      {
+        type: "custom",
+        customType: "sypi.subagents.complete",
+        data: { agent: "reviewer", costUsd: 0.1 },
+      },
+      {
+        type: "custom",
+        customType: "sypi.subagents.usage",
+        data: { active: 1, activeCostUsd: 0.2, at: 3_000 },
+      },
+    ];
+
+    expect(foldSessionUsage(costEntries, 3_000, neverOAuth).cost).toBeCloseTo(0.6);
+    expect(foldSessionUsage(costEntries, 99_000, neverOAuth).cost).toBeCloseTo(0.6);
   });
 
   it("drops a stale subagent heartbeat but keeps the now-independent fields", () => {
@@ -125,8 +160,10 @@ describe("core/session-usage foldSessionUsage (single-pass)", () => {
     // a grown transcript busts the cache
     const grown = [
       ...entries,
+      // Pre-rename wire name: a session recorded before `sypi.bypass` must
+      // still fold, so the reader keeps accepting it.
       { type: "custom", customType: "sypi.fuckit", data: { bypass: false } },
     ];
-    expect(reader.read(grown, 1_000, neverOAuth).fuckit).toBe(false);
+    expect(reader.read(grown, 1_000, neverOAuth).bypass).toBe(false);
   });
 });

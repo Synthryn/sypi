@@ -6,26 +6,28 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { DefaultPackageManager } from "../packages/coding-agent/src/core/package-manager.ts";
-import { SettingsManager } from "../packages/coding-agent/src/core/settings-manager.ts";
-import { loadExtensions } from "../packages/coding-agent/src/core/extensions/loader.ts";
+import {
+  DefaultPackageManager,
+  loadExtensions,
+  SettingsManager,
+} from "@synthryn/sypi-coding-agent";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OPTIONAL_NAME = "@synthryn/sypi-goal";
-const EXTENSION_LOADER = join(
+const EXTENSION_JITI = join(
   ROOT,
   "packages",
   "coding-agent",
   "src",
   "core",
   "extensions",
-  "loader.ts",
+  "jiti.ts",
 );
 
 interface CatalogEntry {
@@ -42,7 +44,10 @@ interface Registry {
 
 function officialOptional(): CatalogEntry {
   const catalog: unknown = JSON.parse(
-    readFileSync(join(ROOT, "extensions", "sypi-ext", "index.json"), "utf8"),
+    readFileSync(
+      join(ROOT, "packages", "coding-agent", "src", "core", "catalog", "index.json"),
+      "utf8",
+    ),
   );
   if (typeof catalog !== "object" || catalog === null || !("extensions" in catalog)) {
     throw new Error("official optional catalog is invalid");
@@ -63,7 +68,7 @@ function officialOptional(): CatalogEntry {
 }
 
 function packOptional(destination: string): { archive: Buffer; version: string } {
-  const packageDir = join(ROOT, "packages", "extensions", "sypi-goal");
+  const packageDir = join(ROOT, "packages", "extensions", "core", "sypi-goal");
   const packed = spawnSync(
     "npm",
     ["pack", "--ignore-scripts", "--json", "--pack-destination", destination],
@@ -140,59 +145,72 @@ describe("release optional installation", () => {
   });
 
   it("resolves optional host aliases through declared package imports only", () => {
-    const loader = readFileSync(EXTENSION_LOADER, "utf8");
-    expect(loader).not.toContain("resolveWorkspaceOrImport");
-    expect(loader).not.toContain("packagesRoot");
-    expect(loader).toContain('import.meta.resolve("@synthryn/sypi-agent-core")');
-    expect(loader).toContain('import.meta.resolve("@synthryn/sypi-ai/compat")');
-    expect(loader).toContain('import.meta.resolve("@synthryn/sypi-tui")');
+    const jiti = readFileSync(EXTENSION_JITI, "utf8");
+    expect(jiti).not.toContain("resolveWorkspaceOrImport");
+    expect(jiti).not.toContain("packagesRoot");
+    expect(jiti).toContain('import.meta.resolve("@synthryn/sypi-agent-core")');
+    expect(jiti).toContain('import.meta.resolve("@synthryn/sypi-ai/compat")');
+    expect(jiti).toContain('import.meta.resolve("@synthryn/sypi-tui")');
   });
 
   it("selects, installs, and loads an official optional from its exact registry channel", async () => {
     root = mkdtempSync(join(tmpdir(), "sypi-release-optional-"));
+    // A developer's ~/.npmrc can pin a scoped registry that overrides the
+    // mock registry flag, so the install runs against an empty userconfig.
+    const emptyUserconfig = join(root, "empty-userconfig");
+    writeFileSync(emptyUserconfig, "", "utf8");
     const entry = officialOptional();
     expect(entry.official).toBe(true);
     expect(entry.source.kind).toBe("remote");
-    expect(entry.source.spec).toBe(`npm:${OPTIONAL_NAME}@0.3.0`);
+    expect(entry.source.spec).toBe(`npm:${OPTIONAL_NAME}@0.5.0`);
 
     const packed = packOptional(root);
-    expect(packed.version).toBe("0.3.0");
+    expect(packed.version).toBe("0.5.0");
     registry = await startRegistry(packed.archive, packed.version);
 
     const agentDir = join(root, "state");
-    const manager = new DefaultPackageManager({
-      cwd: root,
-      agentDir,
-      settingsManager: SettingsManager.inMemory({
-        npmCommand: [
-          "npm",
-          "--registry",
-          registry.url,
-          "--cache",
-          join(root, "npm-cache"),
-          "--no-audit",
-          "--no-fund",
-        ],
-      }),
-    });
-    await manager.installAndPersist(entry.source.spec);
+    const previousAgentDir = process.env["SYPI_CODING_AGENT_DIR"];
+    process.env["SYPI_CODING_AGENT_DIR"] = agentDir;
+    try {
+      const manager = new DefaultPackageManager({
+        cwd: root,
+        agentDir,
+        settingsManager: SettingsManager.inMemory({
+          npmCommand: [
+            "npm",
+            "--registry",
+            registry.url,
+            "--userconfig",
+            emptyUserconfig,
+            "--cache",
+            join(root, "npm-cache"),
+            "--no-audit",
+            "--no-fund",
+          ],
+        }),
+      });
+      await manager.installAndPersist(entry.source.spec);
 
-    const installed = manager.getInstalledPath(entry.source.spec, "user");
-    if (installed === undefined)
-      throw new Error("optional package was not installed in user state");
-    expect(installed).toBe(join(agentDir, "npm", "node_modules", "@synthryn", "sypi-goal"));
-    expect(readFileSync(join(installed, "package.json"), "utf8")).toContain('"version": "0.3.0"');
+      const installed = manager.getInstalledPath(entry.source.spec, "user");
+      if (installed === undefined)
+        throw new Error("optional package was not installed in user state");
+      expect(installed).toBe(join(agentDir, "npm", "node_modules", "@synthryn", "sypi-goal"));
+      expect(readFileSync(join(installed, "package.json"), "utf8")).toContain('"version": "0.5.0"');
 
-    const resolved = await manager.resolve();
-    expect(resolved.extensions.map((resource) => resource.path)).toEqual([
-      join(installed, "index.js"),
-    ]);
-    const loaded = await loadExtensions(
-      resolved.extensions.filter((resource) => resource.enabled).map((resource) => resource.path),
-      root,
-    );
-    expect(loaded.errors).toEqual([]);
-    expect(loaded.extensions).toHaveLength(1);
-    expect(loaded.extensions[0]?.commands.has("goal")).toBe(true);
+      const resolved = await manager.resolve();
+      expect(resolved.extensions.map((resource) => resource.path)).toEqual([
+        join(installed, "index.js"),
+      ]);
+      const loaded = await loadExtensions(
+        resolved.extensions.filter((resource) => resource.enabled).map((resource) => resource.path),
+        root,
+      );
+      expect(loaded.errors).toEqual([]);
+      expect(loaded.extensions).toHaveLength(1);
+      expect(loaded.extensions[0]?.commands.has("goal")).toBe(true);
+    } finally {
+      if (previousAgentDir === undefined) delete process.env["SYPI_CODING_AGENT_DIR"];
+      else process.env["SYPI_CODING_AGENT_DIR"] = previousAgentDir;
+    }
   });
 });

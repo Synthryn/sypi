@@ -38,31 +38,31 @@ afterEach(() => {
 });
 
 describe("benchmark run tooling", () => {
-	it("records bounded, classified evidence for a rejected edit call", () => {
-		const receipt = editCallFailureReceipt({
-			tool: "edit",
-			args: { edits: "not-an-array", body: "x".repeat(2000) },
-			error: "schema validation: edits must be an array",
-			context: Array.from({ length: 15 }, (_, index) => `reasoning ${index + 1}`).join("\n"),
-		});
+  it("records bounded, classified evidence for a rejected edit call", () => {
+    const receipt = editCallFailureReceipt({
+      tool: "edit",
+      args: { edits: "not-an-array", body: "x".repeat(2000) },
+      error: "schema validation: edits must be an array",
+      context: Array.from({ length: 15 }, (_, index) => `reasoning ${index + 1}`).join("\n"),
+    });
 
-		expect(receipt).toMatchObject({
-			tool: "edit",
-			classification: "argument-rejected",
-			error: "schema validation: edits must be an array",
-		});
-		expect(receipt.args).toMatch(/… \d+ more$/u);
-		expect(receipt.context).toContain("3 earlier line(s)");
-		expect(receipt.context).toContain("reasoning 15");
-		expect(receipt.context).not.toContain("reasoning 1\n");
-	});
+    expect(receipt).toMatchObject({
+      tool: "edit",
+      classification: "argument-rejected",
+      error: "schema validation: edits must be an array",
+    });
+    expect(receipt.args).toMatch(/… \d+ more$/u);
+    expect(receipt.context).toContain("3 earlier line(s)");
+    expect(receipt.context).toContain("reasoning 15");
+    expect(receipt.context).not.toContain("reasoning 1\n");
+  });
 
-	it("distinguishes harness, policy, transport, and execution failures", () => {
-		expect(classifyEditCallFailure("unknown tool edit")).toBe("tool-unavailable");
-		expect(classifyEditCallFailure("operation blocked by policy")).toBe("policy-rejected");
-		expect(classifyEditCallFailure("network timeout")).toBe("transport-failed");
-		expect(classifyEditCallFailure("replace target was ambiguous")).toBe("execution-failed");
-	});
+  it("distinguishes harness, policy, transport, and execution failures", () => {
+    expect(classifyEditCallFailure("unknown tool edit")).toBe("tool-unavailable");
+    expect(classifyEditCallFailure("operation blocked by policy")).toBe("policy-rejected");
+    expect(classifyEditCallFailure("network timeout")).toBe("transport-failed");
+    expect(classifyEditCallFailure("replace target was ambiguous")).toBe("execution-failed");
+  });
 
   it("projects only the durable session ledger into raw benchmark evidence", () => {
     const entries: readonly SessionLedgerEntry[] = [

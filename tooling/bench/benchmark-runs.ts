@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { Type, type Static } from "typebox";
 import { Check } from "typebox/value";
 import type { SessionLedgerEntry } from "@synthryn/sypi-coding-agent";
-import { benchmarkRunsDir } from "../../core/paths.ts";
+import { benchmarkRunsDir } from "../../packages/coding-agent/src/core/paths.ts";
 
 const RUN_VERSION = 1;
 const SAFE_RUN_ID = /^[a-z0-9][a-z0-9._-]*$/u;

@@ -1,0 +1,174 @@
+.sypi-upload {
+  min-width: 0;
+  color: var(--sypi-ink, #26262a);
+}
+
+.sypi-upload-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sypi-upload button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--sypi-line, #d8d1c7);
+  border-radius: 3px;
+  background: var(--sypi-paper, #f7f5f0);
+  color: inherit;
+  font: 600 0.76rem/1.1 var(--font-mono, ui-monospace, monospace);
+  cursor: pointer;
+}
+
+.sypi-upload button:hover:not(:disabled) {
+  border-color: var(--sypi-ink, #26262a);
+  background: var(--sypi-wash, #ece7df);
+}
+
+.sypi-upload button:focus-visible {
+  outline: 2px solid var(--sypi-coral, #d35e45);
+  outline-offset: 2px;
+}
+
+.sypi-upload button:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.sypi-upload-status {
+  min-height: 1.25rem;
+  margin: 8px 0 4px;
+  color: var(--sypi-muted, #6a6862);
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.sypi-upload-status[data-kind="warning"],
+.sypi-upload-status[data-kind="error"] {
+  color: var(--sypi-danger, #a44134);
+}
+
+.sypi-upload-list {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sypi-upload-item {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 6px;
+  border: 1px solid var(--sypi-line, #d8d1c7);
+  background: var(--sypi-wash, #ece7df);
+}
+
+.sypi-upload-media,
+.sypi-upload-thumb,
+.sypi-upload-mark {
+  width: 44px;
+  height: 44px;
+}
+
+.sypi-upload-media {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.sypi-upload-thumb {
+  display: block;
+  object-fit: cover;
+}
+
+.sypi-upload-mark {
+  display: grid;
+  place-items: center;
+  background: var(--sypi-indigo, #393553);
+  color: var(--sypi-paper, #f7f5f0);
+  font: 700 0.56rem/1 var(--font-mono, ui-monospace, monospace);
+}
+
+.sypi-upload-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.sypi-upload-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.78rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sypi-upload-meta,
+.sypi-upload-error {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--sypi-muted, #6a6862);
+  font: 0.68rem/1.25 var(--font-mono, ui-monospace, monospace);
+}
+
+.sypi-upload-error {
+  color: var(--sypi-danger, #a44134);
+}
+
+.sypi-upload-progress {
+  width: min(100%, 280px);
+  height: 5px;
+  accent-color: var(--sypi-coral, #d35e45);
+}
+
+.sypi-upload-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.sypi-upload-remove,
+.sypi-upload-retry {
+  min-width: 44px;
+  padding-inline: 8px;
+  background: transparent;
+}
+
+.sypi-upload-remove {
+  color: var(--sypi-danger, #a44134);
+}
+
+@media (max-width: 520px) {
+  .sypi-upload-toolbar {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .sypi-upload-toolbar button {
+    width: 100%;
+    padding-inline: 6px;
+  }
+
+  .sypi-upload-item {
+    grid-template-columns: 48px minmax(0, 1fr);
+  }
+
+  .sypi-upload-item-actions {
+    grid-column: 2;
+    justify-content: flex-start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sypi-upload * {
+    scroll-behavior: auto;
+  }
+}

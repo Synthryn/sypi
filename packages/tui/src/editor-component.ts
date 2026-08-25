@@ -2,94 +2,79 @@ import type { AutocompleteProvider } from "./autocomplete.ts";
 import type { Component } from "./tui.ts";
 
 export interface EditorPasteReference {
-	readonly id: number;
-	readonly content: string;
+  readonly id: number;
+  readonly content: string;
 }
 
 export interface EditorDraftSnapshot {
-	readonly text: string;
-	readonly expandedText: string;
-	readonly cursor: Readonly<{ line: number; col: number }>;
-	readonly pasteReferences: readonly EditorPasteReference[];
+  readonly text: string;
+  readonly expandedText: string;
+  readonly cursor: Readonly<{ line: number; col: number }>;
+  readonly pasteReferences: readonly EditorPasteReference[];
 }
 
 /**
  * Interface for custom editor components.
  *
- * This allows extensions to provide their own editor implementation
- * (e.g., vim mode, emacs mode, custom keybindings) while maintaining
- * compatibility with the core application.
+ * Extensions can provide custom editor implementations, such as vim mode,
+ * emacs mode, or custom keybindings, while retaining core compatibility.
  */
 export interface EditorComponent extends Component {
-	// =========================================================================
-	// Core text access (required)
-	// =========================================================================
+  getText(): string;
 
-	/** Get the current text content */
-	getText(): string;
+  setText(text: string): void;
 
-	/** Set the text content */
-	setText(text: string): void;
+  /** Handle raw terminal input (key presses, paste sequences, etc.) */
+  handleInput(data: string): void;
 
-	/** Handle raw terminal input (key presses, paste sequences, etc.) */
-	handleInput(data: string): void;
+  /** Called when user submits (e.g., Enter key) */
+  onSubmit?: (text: string) => void;
 
-	// =========================================================================
-	// Callbacks (required)
-	// =========================================================================
+  onChange?: (text: string) => void;
 
-	/** Called when user submits (e.g., Enter key) */
-	onSubmit?: (text: string) => void;
+  /** Update the optional persistent goal decoration shown by the composer. */
+  setGoal?(goal: string | undefined): void;
 
-	/** Called when text changes */
-	onChange?: (text: string) => void;
+  /** Add text to history for up/down navigation */
+  addToHistory?(text: string): void;
 
-	// =========================================================================
-	// History support (optional)
-	// =========================================================================
+  /** Bound in-memory prompt recall; zero disables it. */
+  setHistoryLimit?(limit: number): void;
 
-	/** Add text to history for up/down navigation */
-	addToHistory?(text: string): void;
+  getHistoryLimit?(): number;
 
-	// =========================================================================
-	// Advanced text manipulation (optional)
-	// =========================================================================
+  insertTextAtCursor?(text: string): void;
 
-	/** Insert text at current cursor position */
-	insertTextAtCursor?(text: string): void;
+  /**
+   * Get text with any markers expanded (e.g., paste markers).
+   * Falls back to getText() if not implemented.
+   */
+  getExpandedText?(): string;
 
-	/**
-	 * Get text with any markers expanded (e.g., paste markers).
-	 * Falls back to getText() if not implemented.
-	 */
-	getExpandedText?(): string;
+  /** Capture a typed draft for a transactional editor replacement. */
+  captureDraftSnapshot?(): EditorDraftSnapshot;
 
-	/** Capture a typed draft for a transactional editor replacement. */
-	captureDraftSnapshot?(): EditorDraftSnapshot;
+  /** Restore a draft captured from another editor. */
+  restoreDraftSnapshot?(snapshot: EditorDraftSnapshot): void;
 
-	/** Restore a draft captured from another editor. */
-	restoreDraftSnapshot?(snapshot: EditorDraftSnapshot): void;
+  setAutocompleteProvider?(provider: AutocompleteProvider): void;
 
-	// =========================================================================
-	// Autocomplete support (optional)
-	// =========================================================================
+  /** Whether an autocomplete surface (e.g. the slash palette) is open. */
+  isShowingAutocomplete?(): boolean;
 
-	/** Set the autocomplete provider */
-	setAutocompleteProvider?(provider: AutocompleteProvider): void;
+  /**
+   * Re-run the autocomplete request for the current text context after a
+   * transactional editor replacement, so an open palette survives the swap.
+   */
+  retriggerAutocomplete?(): void;
 
-	// =========================================================================
-	// Appearance (optional)
-	// =========================================================================
+  borderColor?: (str: string) => string;
 
-	/** Border color function */
-	borderColor?: (str: string) => string;
+  setPaddingX?(padding: number): void;
 
-	/** Set horizontal padding */
-	setPaddingX?(padding: number): void;
+  /** Set max visible items in the autocomplete dropdown */
+  setAutocompleteMaxVisible?(maxVisible: number): void;
 
-	/** Set max visible items in autocomplete dropdown */
-	setAutocompleteMaxVisible?(maxVisible: number): void;
-
-	/** Stop pending work before a replaced editor leaves the active surface. */
-	dispose?(): void;
+  /** Stop pending work before a replaced editor leaves the active surface. */
+  dispose?(): void;
 }

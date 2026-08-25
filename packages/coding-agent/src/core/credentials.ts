@@ -6,9 +6,9 @@
 
 /** Storage for one secret, keyed by (service, account). */
 export type CredentialStore = {
-	get(service: string, account: string): Promise<string | undefined>;
-	set(service: string, account: string, secret: string): Promise<void>;
-	delete(service: string, account: string): Promise<boolean>;
+  get(service: string, account: string): Promise<string | undefined>;
+  set(service: string, account: string, secret: string): Promise<void>;
+  delete(service: string, account: string): Promise<boolean>;
 };
 
 /**
@@ -17,75 +17,75 @@ export type CredentialStore = {
  * cron, headless). Must never be misreported as a wrong password.
  */
 export class CredentialStoreUnavailableError extends Error {
-	override name = "CredentialStoreUnavailableError";
+  override name = "CredentialStoreUnavailableError";
 
-	constructor(cause: string) {
-		super(
-			`credential store unavailable in this context (${cause}). ` +
-				`This usually means there is no interactive login session — run from an interactive SyPi session.`,
-		);
-	}
+  constructor(cause: string) {
+    super(
+      `credential store unavailable in this context (${cause}). ` +
+        `This usually means there is no interactive login session — run from an interactive SyPi session.`,
+    );
+  }
 }
 
 function isUnavailable(message: string): boolean {
-	return /user interaction is not allowed|no such keychain|keychain.*locked|platform secure storage failure|secret service|no storage/i.test(
-		message,
-	);
+  return /user interaction is not allowed|no such keychain|keychain.*locked|platform secure storage failure|secret service|no storage/i.test(
+    message,
+  );
 }
 
 type KeyringModule = {
-	AsyncEntry: new (
-		service: string,
-		username: string,
-	) => {
-		getPassword(): Promise<string | undefined>;
-		setPassword(password: string): Promise<void>;
-		deleteCredential(): Promise<boolean>;
-	};
+  AsyncEntry: new (
+    service: string,
+    username: string,
+  ) => {
+    getPassword(): Promise<string | undefined>;
+    setPassword(password: string): Promise<void>;
+    deleteCredential(): Promise<boolean>;
+  };
 };
 
 async function loadKeyring(): Promise<KeyringModule> {
-	try {
-		return (await import("@napi-rs/keyring")) as unknown as KeyringModule;
-	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		throw new CredentialStoreUnavailableError(`@napi-rs/keyring failed to load: ${message}`);
-	}
+  try {
+    return (await import("@napi-rs/keyring")) as unknown as KeyringModule;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new CredentialStoreUnavailableError(`@napi-rs/keyring failed to load: ${message}`);
+  }
 }
 
 export function keyringStore(): CredentialStore {
-	return {
-		async get(service, account) {
-			const { AsyncEntry } = await loadKeyring();
-			try {
-				return await new AsyncEntry(service, account).getPassword();
-			} catch (error) {
-				const message = error instanceof Error ? error.message : String(error);
-				if (isUnavailable(message)) throw new CredentialStoreUnavailableError(message);
-				return undefined;
-			}
-		},
-		async set(service, account, secret) {
-			const { AsyncEntry } = await loadKeyring();
-			try {
-				await new AsyncEntry(service, account).setPassword(secret);
-			} catch (error) {
-				const message = error instanceof Error ? error.message : String(error);
-				if (isUnavailable(message)) throw new CredentialStoreUnavailableError(message);
-				throw new Error(`could not store credential for '${account}': ${message}`, {
-					cause: error,
-				});
-			}
-		},
-		async delete(service, account) {
-			const { AsyncEntry } = await loadKeyring();
-			try {
-				return await new AsyncEntry(service, account).deleteCredential();
-			} catch (error) {
-				const message = error instanceof Error ? error.message : String(error);
-				if (isUnavailable(message)) throw new CredentialStoreUnavailableError(message);
-				return false;
-			}
-		},
-	};
+  return {
+    async get(service, account) {
+      const { AsyncEntry } = await loadKeyring();
+      try {
+        return await new AsyncEntry(service, account).getPassword();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (isUnavailable(message)) throw new CredentialStoreUnavailableError(message);
+        return undefined;
+      }
+    },
+    async set(service, account, secret) {
+      const { AsyncEntry } = await loadKeyring();
+      try {
+        await new AsyncEntry(service, account).setPassword(secret);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (isUnavailable(message)) throw new CredentialStoreUnavailableError(message);
+        throw new Error(`could not store credential for '${account}': ${message}`, {
+          cause: error,
+        });
+      }
+    },
+    async delete(service, account) {
+      const { AsyncEntry } = await loadKeyring();
+      try {
+        return await new AsyncEntry(service, account).deleteCredential();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (isUnavailable(message)) throw new CredentialStoreUnavailableError(message);
+        return false;
+      }
+    },
+  };
 }

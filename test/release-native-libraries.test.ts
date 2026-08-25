@@ -1,9 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { optionalLibrariesForTarget } from "../scripts/build-binaries.ts";
 
-const workflow = readFileSync(join(process.cwd(), ".github/workflows/release.yml"), "utf8");
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+
+const workflow = readFileSync(join(ROOT, ".github/workflows/release.yml"), "utf8");
 
 describe("release native libraries", () => {
   it("embeds the vanilla SQLite library only in macOS payloads", () => {

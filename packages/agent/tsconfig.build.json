@@ -1,13 +1,13 @@
 {
-	"extends": "../../tsconfig.base.json",
-	"compilerOptions": {
-		"outDir": "./dist",
-		"paths": {
-			"@synthryn/sypi-ai": ["../ai/dist/index.d.ts"],
-			"@synthryn/sypi-ai/*": ["../ai/dist/*.d.ts", "../ai/dist/providers/*.d.ts"]
-		},
-		"rootDir": "./src"
-	},
-	"include": ["src/**/*.ts"],
-	"exclude": ["node_modules", "dist", "**/*.d.ts", "src/**/*.d.ts"]
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "./dist",
+    "paths": {
+      "@synthryn/sypi-ai": ["../ai/dist/index.d.ts"],
+      "@synthryn/sypi-ai/*": ["../ai/dist/*.d.ts", "../ai/dist/providers/*.d.ts"]
+    },
+    "rootDir": "./src"
+  },
+  "include": ["src/**/*.ts"],
+  "exclude": ["node_modules", "dist", "**/*.d.ts", "src/**/*.d.ts"]
 }

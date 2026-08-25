@@ -5,27 +5,28 @@ export * from "./agent.ts";
 export * from "./agent-loop.ts";
 export * from "./harness/agent-harness.ts";
 export {
-	type BranchPreparation,
-	type BranchSummaryDetails,
-	type CollectEntriesResult,
-	collectEntriesForBranchSummary,
-	generateBranchSummary,
-	prepareBranchEntries,
+  type BranchPreparation,
+  type BranchSummaryDetails,
+  type CollectEntriesResult,
+  collectEntriesForBranchSummary,
+  generateBranchSummary,
+  type GenerateBranchSummaryOptions,
+  prepareBranchEntries,
 } from "./harness/compaction/branch-summarization.ts";
 export {
-	calculateContextTokens,
-	compact,
-	DEFAULT_COMPACTION_SETTINGS,
-	estimateContextTokens,
-	estimateTokens,
-	findCutPoint,
-	findTurnStartIndex,
-	generateSummary,
-	generateSummaryWithUsage,
-	getLastAssistantUsage,
-	prepareCompaction,
-	serializeConversation,
-	shouldCompact,
+  calculateContextTokens,
+  compact,
+  DEFAULT_COMPACTION_SETTINGS,
+  estimateContextTokens,
+  estimateTokens,
+  findCutPoint,
+  findTurnStartIndex,
+  generateSummary,
+  generateSummaryWithUsage,
+  getLastAssistantUsage,
+  prepareCompaction,
+  serializeConversation,
+  shouldCompact,
 } from "./harness/compaction/compaction.ts";
 export * from "./harness/messages.ts";
 export * from "./harness/prompt-templates.ts";
@@ -46,5 +47,6 @@ export * from "./harness/utils/truncate.ts";
 export * from "./proxy.ts";
 // Stream defaults
 export { setDefaultStreamFn } from "./stream-fn.ts";
+export { DEFAULT_MAX_PARALLEL_TOOL_CALLS } from "./tool-execution-policy.ts";
 // Types
 export * from "./types.ts";

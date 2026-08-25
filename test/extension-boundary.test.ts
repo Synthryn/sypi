@@ -23,8 +23,13 @@ import {
   satisfiesExtensionApi,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import { afterEach, describe, expect, it } from "vitest";
+import { declaredEntries, kitRootExtensionApiRange } from "../scripts/bundle-extensions.ts";
 import { parseArgs } from "../packages/coding-agent/src/cli/args.ts";
-import { BUILTIN_SLASH_COMMANDS } from "../packages/coding-agent/src/core/slash-commands.ts";
+import { getBuiltinSlashCommandNames } from "../packages/coding-agent/src/core/command-manifest.ts";
+import {
+  BUILTIN_SLASH_COMMAND_ALIASES,
+  findUnknownSlashCommand,
+} from "../packages/coding-agent/src/core/slash-commands.ts";
 import { loadRegistry } from "../tooling/commands/scan.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -73,10 +78,9 @@ function isOptionalManifest(
 const productManifest = readSypi(join(ROOT, "package.json"));
 
 const exampleOptionalManifests = [
-  "packages/coding-agent/examples/extensions/custom-provider-anthropic/package.json",
-  "packages/coding-agent/examples/extensions/custom-provider-gitlab-duo/package.json",
-  "packages/coding-agent/examples/extensions/gondolin/package.json",
-  "packages/coding-agent/examples/extensions/sandbox/package.json",
+  "site/docs/extend/extension-examples/custom-provider-anthropic/package.json",
+  "site/docs/extend/extension-examples/custom-provider-gitlab-duo/package.json",
+  "site/docs/extend/extension-examples/sandbox/package.json",
 ] as const;
 
 interface IndexEntry {
@@ -86,25 +90,54 @@ interface IndexEntry {
   source: { kind: string; path?: string; spec?: string };
 }
 
-const index = JSON.parse(readFileSync(join(ROOT, "extensions/sypi-ext/index.json"), "utf8")) as {
+const index = JSON.parse(
+  readFileSync(join(ROOT, "packages/coding-agent/src/core/catalog/index.json"), "utf8"),
+) as {
   version: number;
   extensions: IndexEntry[];
 };
 
-const BUNDLED_EXTENSION_API_RANGE = ">=0.2 <0.3";
-const NEXT_EXTENSION_API_REVISION = "0.2";
+const DOCUMENTATION_EXAMPLE_SOURCE_DIRECTORIES = new Set([
+  join(ROOT, "site/docs/build/sdk-examples"),
+  join(ROOT, "site/docs/extend/extension-examples"),
+]);
 
+const BUNDLED_EXTENSION_API_RANGE = ">=0.4 <0.5";
+const NEXT_EXTENSION_API_REVISION = "0.5";
+
+/**
+ * Optional commands the documentation may name. Each pair is a proof
+ * obligation: the suite below loads the owning package and fails unless the
+ * command registers, so a name reaches the docs only with a working route.
+ */
 const PUBLIC_OPTIONAL_COMMANDS = [
   ["atlassian", "atlassian"],
   ["budget", "budget"],
+  ["caffeinate", "caffeinate"],
+  ["cd", "cd"],
+  ["context", "context"],
+  ["discovery", "discovery"],
+  ["goal", "goal"],
+  ["lazygit", "lazygit"],
+  ["git", "lazygit"],
   ["mcp", "mcp"],
+  ["md", "view"],
   ["memory", "memory"],
+  ["mysql", "mysql"],
   ["plan", "plan"],
+  ["prompt", "scheduler"],
+  ["refine", "refine"],
+  ["remote", "remote"],
   ["skills", "skills"],
+  ["slop", "slop"],
   ["tasks", "tasks"],
+  ["tokens", "context"],
+  ["history", "checkpoint"],
+  ["undo", "checkpoint"],
 ] as const;
 
 function markdownFiles(dir: string): string[] {
+  if (DOCUMENTATION_EXAMPLE_SOURCE_DIRECTORIES.has(dir)) return [];
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) return markdownFiles(path);
@@ -122,17 +155,34 @@ function documentedSlashCommands(): string[] {
         fenced = !fenced;
         continue;
       }
+      // A command name carries no `/`, so a token that keeps going into one is
+      // an absolute path (`/etc/passwd`), not an advertised command.
       if (fenced) {
-        const command = /^\s*\/([a-z][a-z0-9-]*)\b/u.exec(line)?.[1];
+        const command = /^\s*\/([a-z][a-z0-9-]*)\b(?!\/)/u.exec(line)?.[1];
         if (command !== undefined) commands.add(command);
       }
-      for (const match of line.matchAll(/`\/([a-z][a-z0-9-]*)\b/gu)) {
+      for (const match of line.matchAll(/`\/([a-z][a-z0-9-]*)\b(?!\/)/gu)) {
         const command = match[1];
         if (command !== undefined) commands.add(command);
       }
     }
   }
   return [...commands].toSorted();
+}
+
+function slashReferenceNames(section: "Every command" | "Aliases"): string[] {
+  const source = readFileSync(join(ROOT, "site/docs/reference/slash-commands.md"), "utf8");
+  const heading = `## ${section}`;
+  const start = source.indexOf(heading);
+  if (start < 0) return [];
+  const next = source.indexOf("\n## ", start + heading.length);
+  const body = source.slice(start, next < 0 ? undefined : next);
+  const names: string[] = [];
+  for (const match of body.matchAll(/^\| `\/([a-z][a-z0-9-]*)\b/gmu)) {
+    const name = match[1];
+    if (name !== undefined) names.push(name);
+  }
+  return names.toSorted();
 }
 
 const temporary: string[] = [];
@@ -152,7 +202,7 @@ function packageDeclaring(range: unknown, marker: string): string {
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: basename(dir), sypi }));
   writeFileSync(
     join(dir, "index.ts"),
-    `export default function (pi) { pi.registerCommand("${marker}", {}); }\n`,
+    `export default function (api) { api.registerCommand("${marker}", {}); }\n`,
   );
   return dir;
 }
@@ -183,12 +233,30 @@ describe("advertised command contracts", () => {
   const registry = loadRegistry(ROOT);
 
   it("keeps the built-in slash table aligned with the command registry", () => {
-    const registered = BUILTIN_SLASH_COMMANDS.map((command) => command.name).toSorted();
+    const registered = getBuiltinSlashCommandNames().toSorted();
     const declared = registry.commands
-      .filter((command) => command.surface === "builtin" && command.kind !== "rejected")
+      .filter((command) => command.surface === "builtin" && command.kind === "command")
       .map((command) => command.name)
       .toSorted();
     expect(registered).toEqual(declared);
+  });
+
+  it("documents every registered slash command and alias", () => {
+    const commands = registry.commands
+      .filter((command) => command.kind === "command")
+      .map((command) => command.name)
+      .toSorted();
+    const aliases = registry.commands
+      .filter((command) => command.kind === "alias")
+      .map((command) => command.name)
+      .toSorted();
+    const reference = readFileSync(join(ROOT, "site/docs/reference/slash-commands.md"), "utf8");
+
+    expect(slashReferenceNames("Every command")).toEqual(commands);
+    expect(slashReferenceNames("Aliases")).toEqual(aliases);
+    expect(reference).toContain(
+      `SyPi registers ${commands.length} commands and ${aliases.length} aliases.`,
+    );
   });
 
   it("parses documented CLI examples", () => {
@@ -198,12 +266,19 @@ describe("advertised command contracts", () => {
   });
 
   it("does not advertise a slash command without a shipped or optional route", () => {
+    // `/skill:<name>` is registered per discovered skill, so the route is the
+    // prefix rather than a fixed name; the unknown-command guard proves it.
+    expect(findUnknownSlashCommand("/skill:release-notes", [])).toBeUndefined();
     const available = new Set([
-      ...BUILTIN_SLASH_COMMANDS.map((command) => command.name),
+      "skill",
+      // Hidden builtins dispatch, so the guard's name list is the route set.
+      ...getBuiltinSlashCommandNames(),
+      ...BUILTIN_SLASH_COMMAND_ALIASES.map((alias) => alias.name),
       ...registry.commands
         .filter(
           (command) =>
-            command.surface.startsWith("extensions/") &&
+            (command.surface.startsWith("extensions/") ||
+              command.surface.startsWith("packages/extensions/")) &&
             command.optional !== true &&
             command.kind !== "rejected",
         )
@@ -225,7 +300,7 @@ describe("optional example manifests", () => {
       const packageJson = parsed as { pi?: unknown; sypi?: unknown };
       expect(packageJson.pi, relativePath).toBeUndefined();
       expect(packageJson.sypi, relativePath).toEqual({
-        extensionApi: "0.1",
+        extensionApi: ">=0.4 <0.5",
         extensions: ["./index.ts"],
       });
     }
@@ -236,7 +311,6 @@ describe("the extension index", () => {
   it("keeps every materialized bundled manifest aligned with its index range", () => {
     for (const entry of index.extensions) {
       if (entry.source.kind !== "bundled") continue;
-      expect(entry.source.kind).toBe("bundled");
       const path = entry.source.path;
       expect(path).toBeDefined();
       const manifest = readSypi(join(ROOT, path ?? "", "package.json"));
@@ -249,6 +323,7 @@ describe("the extension index", () => {
 
   it("bounds every bundled declaration to the active provisional family", () => {
     for (const entry of index.extensions) {
+      if (entry.name === "remote") continue;
       expect(entry.extensionApi, entry.name).toBe(BUNDLED_EXTENSION_API_RANGE);
       expect(satisfiesExtensionApi(EXTENSION_API_VERSION, entry.extensionApi), entry.name).toBe(
         true,
@@ -260,6 +335,15 @@ describe("the extension index", () => {
     }
   });
 
+  it("keeps the remote entry on the active API range", () => {
+    const remote = index.extensions.find((entry) => entry.name === "remote");
+    expect(remote).toBeDefined();
+    if (remote === undefined) return;
+    expect(remote.extensionApi).toBe(BUNDLED_EXTENSION_API_RANGE);
+    expect(satisfiesExtensionApi(EXTENSION_API_VERSION, remote.extensionApi)).toBe(true);
+    expect(satisfiesExtensionApi(NEXT_EXTENSION_API_REVISION, remote.extensionApi)).toBe(false);
+  });
+
   it("names each entry's own directory", () => {
     for (const entry of index.extensions) {
       if (entry.source.kind !== "bundled") continue;
@@ -268,18 +352,57 @@ describe("the extension index", () => {
   });
 
   it("keeps remote entries out of checkout loading", () => {
-    const ember = index.extensions.find((entry) => entry.name === "ember");
-    expect(ember).toBeDefined();
-    if (ember === undefined) return;
-    expect(ember.source.kind).toBe("remote");
-    expect(ember.source.path).toBeUndefined();
-    expect(ember.source.spec).toBe("npm:@synthryn/sypi-theme-pack-ember@0.2.0");
+    const swagger = index.extensions.find((entry) => entry.name === "swagger");
+    expect(swagger).toBeDefined();
+    if (swagger === undefined) return;
+    expect(swagger.source.kind).toBe("remote");
+    expect(swagger.source.path).toBeUndefined();
+    expect(swagger.source.spec).toBe("npm:@synthryn/sypi-swagger@0.5.0");
   });
 });
 
 describe("the extension-api range gate", () => {
   it("exports the active version from the stable package SDK", () => {
-    expect(EXTENSION_API_VERSION).toBe("0.2");
+    expect(EXTENSION_API_VERSION).toBe("0.4");
+  });
+
+  it("gives the bundled kit root a range that admits the build staging it", () => {
+    const range = kitRootExtensionApiRange();
+    expect(range).toBe(BUNDLED_EXTENSION_API_RANGE);
+    expect(satisfiesExtensionApi(EXTENSION_API_VERSION, range)).toBe(true);
+    expect(satisfiesExtensionApi(NEXT_EXTENSION_API_REVISION, range)).toBe(false);
+  });
+
+  it("stages every declared entry of a tier member", () => {
+    const dir = join(tempDir(), "pkg");
+    mkdirSync(join(dir, "tasks"), { recursive: true });
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ name: "x", sypi: { extensions: ["index.js", "tasks/index.js"] } }),
+    );
+    writeFileSync(join(dir, "index.js"), "");
+    writeFileSync(join(dir, "tasks", "index.js"), "");
+    expect(declaredEntries(dir)).toEqual(["index.js", "tasks/index.js"]);
+  });
+
+  it.each([
+    ["an entry that is not on disk", { extensions: ["index.js", "gone.js"] }, /gone\.js/u],
+    ["no declared entry", { extensions: [] }, /declares no sypi\.extensions/u],
+    ["no sypi block", undefined, /declares no sypi\.extensions/u],
+    ["a non-string entry", { extensions: [1] }, /non-string/u],
+  ])("refuses to stage a tier member with %s", (_name, sypi, message) => {
+    const dir = join(tempDir(), "pkg");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "x", sypi }));
+    writeFileSync(join(dir, "index.js"), "");
+    expect(() => declaredEntries(dir)).toThrow(message);
+  });
+
+  it("refuses to stage a tier member whose manifest cannot be read", () => {
+    const dir = join(tempDir(), "pkg");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "package.json"), "{ not json");
+    expect(() => declaredEntries(dir)).toThrow(/is unreadable/u);
   });
 
   it("resolves the stable SDK through the extension loader", async () => {
@@ -287,8 +410,8 @@ describe("the extension-api range gate", () => {
     writeFileSync(
       join(dir, "index.ts"),
       `import { EXTENSION_API_VERSION } from "@synthryn/sypi-coding-agent/extension-api";
-export default function (pi) {
-  pi.registerCommand("sdk-version", { description: EXTENSION_API_VERSION, handler: async () => {} });
+export default function (api) {
+  api.registerCommand("sdk-version", { description: EXTENSION_API_VERSION, handler: async () => {} });
 }
 `,
     );
@@ -330,7 +453,7 @@ export default function (pi) {
     writeFileSync(join(dir, "package.json"), JSON.stringify({ name: basename(dir) }));
     writeFileSync(
       join(dir, "index.ts"),
-      'export default function (pi) { pi.registerCommand("undeclared", {}); }\n',
+      'export default function (api) { api.registerCommand("undeclared", {}); }\n',
     );
     const result = await discoverAndLoadExtensions([dir], dir, tempDir());
     expect(result.extensions).toEqual([]);
@@ -351,7 +474,7 @@ export default function (pi) {
     writeFileSync(join(dir, "package.json"), "not json");
     writeFileSync(
       join(dir, "index.ts"),
-      'export default function (pi) { pi.registerCommand("bad-manifest", {}); }\n',
+      'export default function (api) { api.registerCommand("bad-manifest", {}); }\n',
     );
     const result = await discoverAndLoadExtensions([dir], dir, tempDir());
     expect(result.extensions).toEqual([]);
@@ -374,7 +497,7 @@ export default function (pi) {
     );
     writeFileSync(
       join(child, "index.ts"),
-      'export default function (pi) { pi.registerCommand("child", {}); }\n',
+      'export default function (api) { api.registerCommand("child", {}); }\n',
     );
     const result = await discoverAndLoadExtensions([child], child, tempDir());
     expect(result.extensions).toEqual([]);
@@ -424,10 +547,14 @@ describe("an optional extension installed by path", () => {
 
   it.each(PUBLIC_OPTIONAL_COMMANDS)(
     "registers public /%s after optional package %s loads",
-    async (command, packageName) => {
-      const entry = index.extensions.find((candidate) => candidate.name === packageName);
-      expect(entry?.source.kind).toBe("bundled");
-      const dir = join(ROOT, entry?.source.path ?? "");
+    async (command, _packageName) => {
+      // The registry records where each optional command's package lives; the
+      // index catalogs installable copies rather than checkout-relative paths.
+      const registry = loadRegistry(ROOT);
+      const entry = registry.commands.find((candidate) => candidate.name === command);
+      expect(entry, `${command} has no registry entry`).toBeDefined();
+      if (entry === undefined) return;
+      const dir = join(ROOT, entry.surface);
       const result = await discoverAndLoadExtensions([dir], ROOT, tempDir());
       expect(result.errors).toEqual([]);
       const registered = result.extensions.flatMap((extension) => [...extension.commands.keys()]);
@@ -436,171 +563,27 @@ describe("an optional extension installed by path", () => {
   );
 });
 
-const EXPECTED_COMMAND_COUNT = 11;
-const EXPECTED_TOOL_COUNT = 7;
+const EXPECTED_COMMAND_COUNT = 17;
+const EXPECTED_TOOL_COUNT = 11;
 
 describe("absorbed core ownership", () => {
-  it("keeps context-fill policy only in package core", () => {
-    expect(existsSync(join(ROOT, "core/context-fill.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/context-fill.ts"))).toBe(true);
+  // Absorption moved every module out of the root `core/` and `extensions/`
+  // trees into a package. Either tree reappearing means a second copy of code
+  // a package already owns, and the root build would prefer it.
+  it("keeps no root core or extensions tree beside the packages", () => {
+    expect(existsSync(join(ROOT, "core"))).toBe(false);
+    expect(existsSync(join(ROOT, "extensions"))).toBe(false);
+  });
+
+  it("resolves context-fill policy through the package", () => {
     expect(contextFillPercent({ tokens: 50, contextWindow: 100, percent: null })).toBe(50);
   });
 
-  it("keeps gate discovery only in package core", () => {
-    expect(existsSync(join(ROOT, "core/gate.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/gate.ts"))).toBe(true);
+  it("resolves gate discovery through the package", () => {
     expect(discoverGate(ROOT).commands[0]?.label).toBe("npm run check");
   });
 
-  it("keeps session usage only in package core", () => {
-    expect(existsSync(join(ROOT, "core/session-usage.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/session-usage.ts"))).toBe(true);
-  });
-
-  it("keeps tool-card rendering only in package core", () => {
-    expect(existsSync(join(ROOT, "core/toolcard.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/tool-card.ts"))).toBe(true);
-    expect(existsSync(join(ROOT, "packages/tui/test/vitest/toolcard.test.ts"))).toBe(false);
-  });
-
-  it("keeps subagent authentication policy only in package core", () => {
-    expect(existsSync(join(ROOT, "core/subagents/auth.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/subagent-auth-policy.ts"))).toBe(
-      true,
-    );
-  });
-
-  it("keeps motion policy only in package core", () => {
-    expect(existsSync(join(ROOT, "core/tui/motion.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/motion.ts"))).toBe(true);
-  });
-
-  it("keeps Escape policy only in package core", () => {
-    expect(existsSync(join(ROOT, "core/tui/escape.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/escape.ts"))).toBe(true);
-  });
-
-  it("keeps tabs only in package core", () => {
-    expect(existsSync(join(ROOT, "core/tui/tabs.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/tabs.ts"))).toBe(true);
-  });
-
-  it("keeps transcript density policy only in package core", () => {
-    expect(existsSync(join(ROOT, "core/tui/density.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/density.ts"))).toBe(true);
-  });
-
-  it("keeps scroll-window policy only in package core", () => {
-    expect(existsSync(join(ROOT, "core/tui/scroll.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/scroll.ts"))).toBe(true);
-  });
-
-  it("keeps legend policy only in package core", () => {
-    expect(existsSync(join(ROOT, "core/tui/legend.ts"))).toBe(false);
-    expect(
-      existsSync(join(ROOT, "packages/coding-agent/src/core/tui/list-surface-legend.ts")),
-    ).toBe(true);
-  });
-
-  it("keeps styled-text wrapping only in package core", () => {
-    expect(existsSync(join(ROOT, "core/tui/wrap.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/wrap.ts"))).toBe(true);
-  });
-
-  it("keeps list-surface input binding only in package core", () => {
-    expect(existsSync(join(ROOT, "core/tui/event.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/list-surface-event.ts"))).toBe(
-      true,
-    );
-  });
-
-  it("keeps list-surface focus ownership only in package core", () => {
-    expect(existsSync(join(ROOT, "core/tui/focus.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/list-surface-focus.ts"))).toBe(
-      true,
-    );
-  });
-
-  it("keeps list-surface input routing only in package core", () => {
-    expect(existsSync(join(ROOT, "core/tui/shell/router.ts"))).toBe(false);
-    expect(
-      existsSync(join(ROOT, "packages/coding-agent/src/core/tui/list-surface-router.ts")),
-    ).toBe(true);
-  });
-
-  it("keeps rtk command policy only in package core", () => {
-    expect(existsSync(join(ROOT, "core/rtk.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/rtk.ts"))).toBe(true);
-  });
-
-  it("keeps the key-value pane only in package core", () => {
-    expect(existsSync(join(ROOT, "core/tui/keyvalue.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/key-value.ts"))).toBe(true);
-  });
-
-  it("keeps the models.dev index only in package core", () => {
-    expect(existsSync(join(ROOT, "core/models-dev.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/models-dev.ts"))).toBe(true);
-  });
-
-  it("keeps provider model discovery only in package core", () => {
-    expect(existsSync(join(ROOT, "core/provider-discovery.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/provider-discovery.ts"))).toBe(
-      true,
-    );
-  });
-
-  it("keeps model catalog resolution only in package core", () => {
-    expect(existsSync(join(ROOT, "core/catalog.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/catalog.ts"))).toBe(true);
-  });
-
-  it("keeps SQLite runtime ownership only in package core", () => {
-    expect(existsSync(join(ROOT, "core/sqlite.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/sqlite.ts"))).toBe(true);
-  });
-
-  it("keeps OS credential storage only in package core", () => {
-    expect(existsSync(join(ROOT, "core/credentials.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/credentials.ts"))).toBe(true);
-  });
-
-  it("keeps profile config coercion only in package core", () => {
-    expect(existsSync(join(ROOT, "core/profile-config.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/profile-config.ts"))).toBe(true);
-  });
-
-  it("keeps profile registry tail fields only in package core", () => {
-    expect(existsSync(join(ROOT, "core/profile-registry-tail.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/profile-registry-tail.ts"))).toBe(
-      true,
-    );
-  });
-
-  it("keeps the profile field registry only in package core", () => {
-    expect(existsSync(join(ROOT, "core/profile-registry.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/profile-registry.ts"))).toBe(true);
-  });
-
-  it("keeps the profile document schema only in package core", () => {
-    expect(existsSync(join(ROOT, "core/profile-schema.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/profile-schema.ts"))).toBe(true);
-  });
-
-  it("keeps the profile field catalog only in package core", () => {
-    expect(existsSync(join(ROOT, "core/profile-catalog.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/profile-catalog.ts"))).toBe(true);
-  });
-
-  it("keeps structured report state and workspace only in the product package", () => {
-    expect(existsSync(join(ROOT, "extensions/sypi-report/model.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "extensions/sypi-report/workspace.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/report-model.ts"))).toBe(true);
-    expect(
-      existsSync(
-        join(ROOT, "packages/coding-agent/src/modes/interactive/components/report-workspace.ts"),
-      ),
-    ).toBe(true);
+  it("resolves structured report state through the package", () => {
     expect(
       isStructuredReportRecord({
         version: 2,
@@ -615,64 +598,31 @@ describe("absorbed core ownership", () => {
       }),
     ).toBe(true);
   });
-
-  it("refuses retired board compatibility facades", () => {
-    expect(existsSync(join(ROOT, "core/board.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "core/picker.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "core/tui/board.ts"))).toBe(true);
-  });
 });
 
-describe("the compatibility extension manifest", () => {
-  const compatibilityManifest = readSypi(join(ROOT, "extensions/package.json"));
+describe("the bundled core tier", () => {
+  const coreTierDir = join(ROOT, "packages/extensions/core");
   const registry = loadRegistry(ROOT);
+  const kitNames = readdirSync(coreTierDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .toSorted();
 
   it.each([
-    ["sypi-budget/index.ts", "sypi-budget"],
-    ["sypi-plumber/index.ts", "sypi-plumber"],
-    ["sypi-survey/index.ts", "sypi-survey"],
-  ] as const)("routes %s only through its package owner", (entry, domain) => {
-    if (!isOptionalManifest(compatibilityManifest)) return;
-    expect(compatibilityManifest.extensions).not.toContain(entry);
-    expect(existsSync(join(ROOT, "extensions", domain))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/extensions", domain))).toBe(true);
-  });
-
-  it("refuses the retired built-in card override carrier", () => {
-    if (!isOptionalManifest(compatibilityManifest)) return;
-    expect(compatibilityManifest.extensions).not.toContain("sypi-tools/index.ts");
-    expect(existsSync(join(ROOT, "extensions/sypi-tools"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/built-in-tool-card.ts"))).toBe(
-      true,
-    );
+    ["sypi-budget", "core"],
+    ["sypi-plumber", "optional"],
+    ["sypi-survey", "optional"],
+  ] as const)("routes %s only through its package owner", (domain, tier) => {
+    expect(existsSync(join(ROOT, "packages/extensions", tier, domain))).toBe(true);
   });
 
   it("loads the declared feature surface with its live command and tool totals", async () => {
-    expect(isOptionalManifest(compatibilityManifest)).toBe(true);
-    if (!isOptionalManifest(compatibilityManifest)) return;
-    expect(compatibilityManifest.extensionApi).toBe(BUNDLED_EXTENSION_API_RANGE);
-    expect(Array.isArray(compatibilityManifest.extensions)).toBe(true);
-    expect(compatibilityManifest.extensions).toHaveLength(14);
-    const entries = compatibilityManifest.extensions as string[];
-    expect(entries).toEqual(entries.toSorted());
-    expect(entries).not.toContain("sypi-tool-pair-guard/index.ts");
-    expect(existsSync(join(ROOT, "extensions/sypi-tool-pair-guard"))).toBe(false);
-    expect(entries).not.toContain("sypi-applypatch/index.ts");
-    expect(existsSync(join(ROOT, "extensions/sypi-applypatch"))).toBe(false);
-    expect(entries).not.toContain("sypi-loopguard/index.ts");
-    expect(existsSync(join(ROOT, "extensions/sypi-loopguard"))).toBe(false);
-    expect(entries).not.toContain("sypi-checkpoint/index.ts");
-    expect(existsSync(join(ROOT, "extensions/sypi-checkpoint"))).toBe(false);
-    expect(entries).not.toContain("sypi-statusline/index.ts");
-    expect(existsSync(join(ROOT, "extensions/sypi-statusline"))).toBe(false);
-    expect(entries).not.toContain("sypi-profile/index.ts");
-    expect(existsSync(join(ROOT, "extensions/sypi-profile"))).toBe(false);
-    expect(entries).not.toContain("sypi-osc/index.ts");
-    expect(existsSync(join(ROOT, "extensions/sypi-osc/index.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/extensions/sypi-osc/index.js"))).toBe(true);
-    const result = await discoverAndLoadExtensions([join(ROOT, "extensions")], ROOT, tempDir());
+    const result = await discoverAndLoadExtensions(
+      kitNames.map((name) => join(coreTierDir, name)),
+      ROOT,
+      tempDir(),
+    );
     expect(result.errors).toEqual([]);
-    expect(result.extensions).toHaveLength(14);
     const commandTotal = result.extensions.reduce((sum, ext) => sum + ext.commands.size, 0);
     const toolTotal = result.extensions.reduce((sum, ext) => sum + ext.tools.size, 0);
     expect(toolTotal).toBe(EXPECTED_TOOL_COUNT);
@@ -680,11 +630,14 @@ describe("the compatibility extension manifest", () => {
     const registeredCommands = result.extensions
       .flatMap((extension) => [...extension.commands.keys()])
       .toSorted();
+    // The core tier IS the set: every registry command whose package the tier
+    // stages must be covered by loading the tier (the legacy kit was the
+    // subset; the tier now is the whole bundled set).
     const declaredCommands = registry.commands
       .filter(
         (command) =>
-          command.surface.startsWith("extensions/") &&
-          command.optional !== true &&
+          command.surface.startsWith("packages/extensions/core/") &&
+          kitNames.includes(command.surface.split("/").at(-1) ?? "") &&
           command.kind !== "rejected",
       )
       .map((command) => command.name)

@@ -5,6 +5,36 @@
       "type": "string",
       "description": "one line saying who this profile is for; shown beside its name in the picker"
     },
+    "prompt": {
+      "type": "object",
+      "properties": {
+        "custom": {
+          "type": "string",
+          "description": "replace sypi's generated base instructions; project context, skills, tools, and the working directory are still appended"
+        },
+        "append": {
+          "type": "string",
+          "description": "append these instructions after the selected base prompt"
+        }
+      },
+      "description": "system prompt customization"
+    },
+    "tools": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "tool names active for this profile; absent uses the session default tool set"
+    },
+    "subagentTools": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "maximum child tools; absent uses role tools under the agent ceiling"
+    },
     "extensions": {
       "type": "object",
       "properties": {
@@ -125,6 +155,10 @@
           "type": "number",
           "description": "context fraction that triggers compaction"
         },
+        "protectedRecentTokens": {
+          "type": "number",
+          "description": "recent tokens protected from compaction when a profile cut is applied"
+        },
         "maxToolResultChars": {
           "type": "number",
           "description": "per-tool-result character cap before truncation"
@@ -136,9 +170,40 @@
       },
       "description": "compaction tunables"
     },
+    "read": {
+      "type": "object",
+      "properties": {
+        "structuralSummaryThreshold": {
+          "type": "number",
+          "description": "line count at which a file read requests a structural summary"
+        }
+      },
+      "description": "read-tool structural summary threshold (coding-agent)"
+    },
     "memory": {
       "type": "object",
       "properties": {
+        "aggressiveness": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "low"
+            },
+            {
+              "type": "string",
+              "const": "default"
+            },
+            {
+              "type": "string",
+              "const": "high"
+            },
+            {
+              "type": "string",
+              "const": "max"
+            }
+          ],
+          "description": "memory policy: low, default, high, or max; explicit memory switches override the selected level"
+        },
         "reSearch": {
           "type": "boolean",
           "description": "re-run memory search after a compaction"
@@ -216,6 +281,102 @@
           "type": "boolean",
           "description": "outbound-request counter"
         },
+        "order": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "blocked"
+              },
+              {
+                "type": "string",
+                "const": "model"
+              },
+              {
+                "type": "string",
+                "const": "context"
+              },
+              {
+                "type": "string",
+                "const": "usageLimit"
+              },
+              {
+                "type": "string",
+                "const": "tps"
+              },
+              {
+                "type": "string",
+                "const": "follow"
+              },
+              {
+                "type": "string",
+                "const": "branch"
+              },
+              {
+                "type": "string",
+                "const": "profile"
+              },
+              {
+                "type": "string",
+                "const": "agent"
+              },
+              {
+                "type": "string",
+                "const": "agentsPill"
+              },
+              {
+                "type": "string",
+                "const": "cost"
+              },
+              {
+                "type": "string",
+                "const": "cache"
+              },
+              {
+                "type": "string",
+                "const": "tokens"
+              },
+              {
+                "type": "string",
+                "const": "latency"
+              },
+              {
+                "type": "string",
+                "const": "egress"
+              },
+              {
+                "type": "string",
+                "const": "usage"
+              },
+              {
+                "type": "string",
+                "const": "elapsed"
+              },
+              {
+                "type": "string",
+                "const": "tempo"
+              },
+              {
+                "type": "string",
+                "const": "goal"
+              },
+              {
+                "type": "string",
+                "const": "dir"
+              },
+              {
+                "type": "string",
+                "const": "plan"
+              },
+              {
+                "type": "string",
+                "const": "none"
+              }
+            ]
+          },
+          "description": "statusline segment order (whitelist; unlisted segments hide, absent = built-in order); keep in sync with hud-render STATUSLINE_SEGMENT_IDS"
+        },
         "thresholds": {
           "type": "object",
           "properties": {
@@ -291,14 +452,14 @@
       "properties": {
         "terseOutput": {
           "type": "boolean",
-          "description": "terse-prose rule in the system prompt (default on)"
+          "description": "direct-response rule in the system prompt (default on)"
         },
         "minimalSolution": {
           "type": "boolean",
-          "description": "smallest-change rule in the system prompt (default on)"
+          "description": "minimum-correct-change rule in the system prompt (default on)"
         }
       },
-      "description": "standing style rules appended to every system prompt, subagents included; each is independent and on unless set to false"
+      "description": "standing response and change rules appended to every system prompt, subagents included; each is independent and on unless set to false"
     },
     "hooks": {
       "type": "object",
@@ -307,7 +468,9 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["command"],
+            "required": [
+              "command"
+            ],
             "properties": {
               "command": {
                 "type": "string",
@@ -343,7 +506,9 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["command"],
+            "required": [
+              "command"
+            ],
             "properties": {
               "command": {
                 "type": "string",
@@ -379,7 +544,9 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["command"],
+            "required": [
+              "command"
+            ],
             "properties": {
               "command": {
                 "type": "string",
@@ -415,7 +582,9 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["command"],
+            "required": [
+              "command"
+            ],
             "properties": {
               "command": {
                 "type": "string",
@@ -451,7 +620,9 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["command"],
+            "required": [
+              "command"
+            ],
             "properties": {
               "command": {
                 "type": "string",
@@ -487,7 +658,9 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["command"],
+            "required": [
+              "command"
+            ],
             "properties": {
               "command": {
                 "type": "string",
@@ -523,7 +696,9 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["command"],
+            "required": [
+              "command"
+            ],
             "properties": {
               "command": {
                 "type": "string",
@@ -559,7 +734,9 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["command"],
+            "required": [
+              "command"
+            ],
             "properties": {
               "command": {
                 "type": "string",
@@ -668,22 +845,6 @@
         }
       },
       "description": "scratch workspace (sypi-scratch)"
-    },
-    "notepad": {
-      "type": "object",
-      "properties": {
-        "enabled": {
-          "type": "boolean",
-          "description": "persist a session-local work note near the usage threshold (default on)"
-        },
-        "threshold": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1,
-          "description": "remaining-token fraction that triggers the work note (default 0.1)"
-        }
-      },
-      "description": "low-usage session work note (sypi core)"
     },
     "ext": {
       "type": "object",
@@ -934,10 +1095,6 @@
         "searxngUrl": {
           "type": "string",
           "description": "SearXNG instance URL"
-        },
-        "cookieReuse": {
-          "type": "boolean",
-          "description": "reuse browser cookies for fetches"
         }
       },
       "description": "web access backends (sypi-web); by name, never credentials"
@@ -987,24 +1144,6 @@
     "providers": {
       "type": "object",
       "properties": {
-        "minimax": {
-          "type": "object",
-          "properties": {
-            "host": {
-              "type": "string",
-              "description": "API host"
-            }
-          }
-        },
-        "kimi": {
-          "type": "object",
-          "properties": {
-            "home": {
-              "type": "string",
-              "description": "API home"
-            }
-          }
-        },
         "google": {
           "type": "object",
           "properties": {
@@ -1243,6 +1382,10 @@
           "type": "number",
           "description": "trailing lines kept when non-JSON MCP output is collapsed (default 5)"
         },
+        "virtualRead": {
+          "type": "boolean",
+          "description": "allow trusted sessions to re-read spilled tool results through sypi://toolresult paths"
+        },
         "hardResultBytes": {
           "type": "number",
           "description": "hard byte ceiling on one tool result's text (default 131072)"
@@ -1361,8 +1504,26 @@
       "description": "inline markdown rendering (sypi-view)"
     },
     "promptGuidelines": {
-      "type": "boolean",
-      "description": "append the standing prompt guidelines (default on)"
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "description": "guideline text injected into the prompt"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "include this guideline (default true)"
+          }
+        },
+        "description": "one custom prompt guideline"
+      },
+      "description": "custom prompt guidelines; when present (even empty) they replace the built-in set; absent = the built-in guidelines"
     },
     "promptDocs": {
       "type": "boolean",
@@ -1370,7 +1531,7 @@
     }
   },
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://raw.githubusercontent.com/jardo5/sypi/master/profile.schema.json",
+  "$id": "https://synthryn.com/sypi/profile.schema.json",
   "title": "sypi profile",
   "description": "A sypi profile (sypi/profiles/<name>.json). Permissive: unknown keys are allowed; this schema drives editor autocomplete and value-type hints, not enforcement.",
   "additionalProperties": true

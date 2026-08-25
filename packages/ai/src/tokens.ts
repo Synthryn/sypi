@@ -1,20 +1,17 @@
 /**
  * Shared token accounting for every SyPi package.
  *
- * Three tiers, best first. A provider-reported count is exact but arrives with
- * the response, so it can reconcile and report and never gate an injection. A
- * per-model tokenizer is the enforcement tier: calibrated per family, with a
- * measured error bound admission inflates by. A model matching no family falls
- * through to the third tier, which is the same walk under the most conservative
- * family and a deliberately wide bound — and which says so, because a count
- * nobody can tell apart from a calibrated one is worse than no count.
+ * The estimator uses three tiers. A provider-reported count is exact but arrives
+ * with the response. It can reconcile and report usage, but cannot gate an
+ * injection. A per-model tokenizer is the enforcement tier. It is calibrated
+ * per family and has a measured error bound. A model with no matching family
+ * uses the same walk with the most conservative family and a wide bound.
  *
  * A budget has to be enforced BEFORE a request is sent, and provider-reported
- * usage only arrives afterwards, so counting has to be local. No provider
- * publishes a tokenizer for its current models, so an exact local count is not
- * available at any price — what is available is a calibrated estimate with a
- * measured error bound, which is enough to enforce a budget as long as
- * admission spends the WORST case rather than the point estimate.
+ * usage only arrives afterwards, so counting has to be local. Providers do not
+ * publish tokenizers for their current models. The local count is therefore a
+ * calibrated estimate with a measured error bound. Admission enforces the
+ * budget by spending the WORST case rather than the point estimate.
  *
  * The estimator walks the text once, classifying maximal runs (identifier,
  * digits, punctuation, indentation, CJK, other non-ASCII) and charging each run
@@ -23,7 +20,8 @@
  * into a couple of whitespace tokens, and non-Latin scripts cost by UTF-8 byte.
  *
  * Bounds live in `TOKEN_ERROR_BOUND` and are measured on the holdout half of
- * `fixtures.ts`, never on the half the rates were fitted to.
+ * `packages/extensions/core/sypi-budget/fixtures.ts`, never on the half the
+ * rates were fitted to.
  */
 
 /** Tokenizer families this estimator is calibrated against. */
@@ -39,7 +37,7 @@ export interface FamilyRates {
   readonly punct: number;
   /** Interior run of spaces, beyond the first (which merges into the next word). */
   readonly space: number;
-  /** Run of spaces at the start of a line — BPE has dedicated indent tokens. */
+  /** Run of spaces at the start of a line. BPE has dedicated indent tokens. */
   readonly indent: number;
   readonly newline: number;
   /** Tokens charged per `_` inside an identifier. */
@@ -105,7 +103,8 @@ export const FAMILY_RATES: Readonly<Record<TokenizerFamily, FamilyRates>> = {
 /**
  * Worst per-sample relative error measured on the holdout corpus, rounded up.
  * This is the number admission control inflates by; widening it is safe and
- * narrowing it is a claim that has to be re-measured against `fixtures.ts`.
+ * narrowing it is a claim that has to be re-measured against
+ * `packages/extensions/core/sypi-budget/fixtures.ts`.
  */
 export const TOKEN_ERROR_BOUND: Readonly<Record<TokenizerFamily, number>> = {
   claude: 0.35,
@@ -136,6 +135,7 @@ export const UNKNOWN_MODEL_BOUND = 0.5;
  * conservative of the three; it is a proxy, never a claim of calibration.
  */
 const UNCALIBRATED_PROXY: TokenizerFamily = "cl100k";
+const EMPTY_FAMILY_OVERRIDES: Readonly<Record<string, TokenizerFamily>> = {};
 
 /** Model-id substrings that pin a family, in precedence order. */
 const FAMILY_RULES: readonly {
@@ -162,12 +162,16 @@ export interface TokenizerChoice {
  */
 export function resolveTokenizer(
   modelId: string | undefined,
-  overrides: Readonly<Record<string, TokenizerFamily>> = {},
+  overrides: Readonly<Record<string, TokenizerFamily>> = EMPTY_FAMILY_OVERRIDES,
 ): TokenizerChoice {
   if (modelId === undefined) return { family: DEFAULT_FAMILY, calibrated: true };
   const id = modelId.toLowerCase();
-  for (const [needle, family] of Object.entries(overrides)) {
-    if (needle !== "" && id.includes(needle.toLowerCase())) return { family, calibrated: true };
+  for (const needle in overrides) {
+    if (!Object.hasOwn(overrides, needle) || needle === "") continue;
+    const family = overrides[needle];
+    if (family !== undefined && id.includes(needle.toLowerCase())) {
+      return { family, calibrated: true };
+    }
   }
   for (const rule of FAMILY_RULES) {
     if (rule.match.some((needle) => id.includes(needle))) {
@@ -234,8 +238,9 @@ function utf8Bytes(code: number): number {
 
 /**
  * Fraction of adjacent characters that switch class (case, or letter/digit).
- * Prose and identifiers sit low, hex/base64/uuid sit high — the cheapest
- * signal that separates "merges into words" from "barely merges at all".
+ * Prose and identifiers have low opacity. Hex, base64, and UUID text has high
+ * opacity. The signal separates text that merges into words from text that
+ * barely merges at all.
  */
 function opacity(text: string, start: number, end: number): number {
   if (end - start < 2) return 0;
@@ -391,25 +396,28 @@ export function estimateTokens(text: string, family: TokenizerFamily = DEFAULT_F
 }
 
 /**
+ * The relative error a count may carry: the family's measured bound, or the
+ * wider `UNKNOWN_MODEL_BOUND` when the family is only the uncalibrated proxy.
+ * Every entry point spends this one number, so a model cannot be admitted under
+ * two different ceilings depending on which one was called. A bare family is an
+ * assertion that the model was matched to it; pass the {@link TokenizerChoice}
+ * from {@link resolveTokenizer} to carry the uncalibrated case through.
+ */
+export function tokenErrorBound(family: TokenizerFamily | TokenizerChoice): number {
+  if (typeof family === "string") return TOKEN_ERROR_BOUND[family];
+  return family.calibrated ? TOKEN_ERROR_BOUND[family.family] : UNKNOWN_MODEL_BOUND;
+}
+
+/**
  * The token count admission control must spend for a source: the point estimate
- * inflated by the family's measured bound. Budgeting on this rather than on the
+ * inflated by {@link tokenErrorBound}. Budgeting on this rather than on the
  * estimate is what makes overrun impossible while the estimator stays honest.
  */
 export function worstCaseTokens(
   estimate: number,
-  family: TokenizerFamily = DEFAULT_FAMILY,
+  family: TokenizerFamily | TokenizerChoice = DEFAULT_FAMILY,
 ): number {
-  const bound = TOKEN_ERROR_BOUND[family];
-  return Math.ceil(estimate * (1 + bound));
-}
-
-/** Estimate and worst case for one string in a single call. */
-export function measureText(
-  text: string,
-  family: TokenizerFamily = DEFAULT_FAMILY,
-): { estimate: number; worstCase: number } {
-  const estimate = estimateTokens(text, family);
-  return { estimate, worstCase: worstCaseTokens(estimate, family) };
+  return Math.ceil(estimate * (1 + tokenErrorBound(family)));
 }
 
 /** Which tier of the chain produced a count. */
@@ -422,7 +430,7 @@ export interface TokenCount {
   readonly family: TokenizerFamily;
   /** Relative error the count may carry. Zero only for a provider count. */
   readonly bound: number;
-  /** `tokens` inflated by `bound` — what admission control spends. */
+  /** `tokens` inflated by `bound`, which is what admission control spends. */
   readonly worstCase: number;
 }
 
@@ -433,7 +441,7 @@ export interface CountOptions {
    * response, which is why it can reconcile a budget but never enforce one.
    */
   readonly reported?: number | undefined;
-  /** Per-model family overrides — see {@link resolveTokenizer}. */
+  /** Per-model family overrides. See {@link resolveTokenizer}. */
   readonly families?: Readonly<Record<string, TokenizerFamily>> | undefined;
   /**
    * Systematic-bias correction from reconciliation: the estimate is multiplied
@@ -443,21 +451,33 @@ export interface CountOptions {
 }
 
 /**
- * Count `text` through the chain: a provider count when one was reported, the
- * model's calibrated tokenizer when the model maps to one, and the conservative
- * walk when it does not. The tier is always reported, never inferred.
+ * A reported count is exact only if the provider counted the same text. Zero
+ * tokens for text that has characters, a negative count, and a non-finite count
+ * are all provider bugs, and spending them would admit an unbounded prefix, so
+ * they are rejected and the estimator answers instead.
+ */
+function isCredibleReportedCount(reported: number | undefined, text: string): reported is number {
+  if (typeof reported !== "number" || !Number.isFinite(reported) || reported < 0) return false;
+  return reported > 0 || text.length === 0;
+}
+
+/**
+ * Count `text` through the chain: a provider count when one was credibly
+ * reported, the model's calibrated tokenizer when the model maps to one, and the
+ * conservative walk when it does not. The tier is always reported, never
+ * inferred.
  */
 export function countTokens(text: string, options: CountOptions = {}): TokenCount {
-  const choice = resolveTokenizer(options.model, options.families ?? {});
+  const choice = resolveTokenizer(options.model, options.families);
   const reported = options.reported;
-  if (typeof reported === "number" && reported > 0 && Number.isFinite(reported)) {
+  if (isCredibleReportedCount(reported, text)) {
     const tokens = Math.ceil(reported);
     return { tokens, source: "provider", family: choice.family, bound: 0, worstCase: tokens };
   }
   const correction =
     typeof options.correction === "number" && options.correction > 0 ? options.correction : 1;
   const tokens = Math.round(estimateTokens(text, choice.family) * correction);
-  const bound = choice.calibrated ? TOKEN_ERROR_BOUND[choice.family] : UNKNOWN_MODEL_BOUND;
+  const bound = tokenErrorBound(choice);
   return {
     tokens,
     source: choice.calibrated ? "tokenizer" : "estimate",

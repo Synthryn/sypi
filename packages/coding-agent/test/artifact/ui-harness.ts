@@ -265,7 +265,9 @@ export class UiArtifactHarness {
       this.assertFixture(proof, fixture, observation);
       return proof;
     } catch (error: unknown) {
-      throw new Error(this.failure(artifact, fixture, viewport, motion, session, trace, error));
+      throw new Error(this.failure(artifact, fixture, viewport, motion, session, trace, error), {
+        cause: error,
+      });
     } finally {
       if (session !== undefined && fixture.requiresTeardown !== true) await session.dispose();
       await workspace.cleanup();
@@ -338,7 +340,7 @@ export class UiArtifactHarness {
     fixture: UiArtifactFixture,
     observation: UiArtifactObservation,
   ): void {
-    if (fixture.requiresCancel === true && observation.cancelled !== true) {
+    if (fixture.requiresCancel && !observation.cancelled) {
       throw new Error("fixture did not reach a safe cancel state");
     }
     for (const legend of fixture.legend) {

@@ -1,16 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
-	canOpenSubagentActivity,
+  canOpenSubagentActivity,
   createSubagentActivitySnapshot,
   createSubagentActivityStrip,
   isSubagentActivityShortcut,
   renderSubagentActivityStrip,
   type SubagentActivityRecord,
-	type SubagentActivitySnapshot,
-	type SubagentActivitySourceRecord,
+  type SubagentActivitySnapshot,
+  type SubagentActivitySourceRecord,
 } from "../src/index.ts";
-import { visibleWidth } from "@synthryn/sypi-tui";
-import type { RenderedRegion } from "@synthryn/sypi-tui";
+import { visibleWidth, type RenderedRegion } from "@synthryn/sypi-tui";
 
 const fg = (_color: string, text: string): string => text;
 
@@ -40,66 +39,71 @@ function source(over: Partial<SubagentActivitySourceRecord> = {}): SubagentActiv
 }
 
 describe("subagent activity strip", () => {
-	it("builds truthful current-persona activity with deterministic urgency and recency ordering", () => {
-		const result = createSubagentActivitySnapshot({
-			currentPersona: "planner",
-			records: [
-				source({ id: "settled", status: "done", finishedAt: 9_000 }),
-				source({ id: "older", lastActivityAt: 4_000 }),
-				source({ id: "approval", status: "needs-approval", lastActivityAt: 2_000 }),
-				source({ id: "recent", lastActivityAt: 8_000, tool: "read", toolCalls: 3 }),
-			],
-		});
+  it("builds truthful current-persona activity with deterministic urgency and recency ordering", () => {
+    const result = createSubagentActivitySnapshot({
+      currentPersona: "planner",
+      records: [
+        source({ id: "settled", status: "done", finishedAt: 9_000 }),
+        source({ id: "older", lastActivityAt: 4_000 }),
+        source({ id: "approval", status: "needs-approval", lastActivityAt: 2_000 }),
+        source({ id: "recent", lastActivityAt: 8_000, tool: "read", toolCalls: 3 }),
+      ],
+    });
 
-		expect(result.currentPersona).toBe("planner");
-		expect(result.timeline?.map((item) => item.id)).toEqual(["approval", "recent", "older", "settled"]);
-		expect(result.active.map((item) => item.id)).toEqual(["approval", "recent", "older"]);
-		expect(result.active[1]).toMatchObject({ tool: "read", toolCalls: 3 });
-	});
+    expect(result.currentPersona).toBe("planner");
+    expect(result.timeline?.map((item) => item.id)).toEqual([
+      "approval",
+      "recent",
+      "older",
+      "settled",
+    ]);
+    expect(result.active.map((item) => item.id)).toEqual(["approval", "recent", "older"]);
+    expect(result.active[1]).toMatchObject({ tool: "read", toolCalls: 3 });
+  });
 
-	it("does not fabricate persona, tool, activity, or calls", () => {
-		const result = createSubagentActivitySnapshot({
-			currentPersona: "   ",
-			records: [source({ id: "a" })],
-		});
+  it("does not fabricate persona, tool, activity, or calls", () => {
+    const result = createSubagentActivitySnapshot({
+      currentPersona: "   ",
+      records: [source({ id: "a" })],
+    });
 
-		expect(result.currentPersona).toBeUndefined();
-		expect(result.active[0]).not.toHaveProperty("tool");
-		expect(result.active[0]).not.toHaveProperty("latestActivity");
-		expect(result.active[0]).not.toHaveProperty("toolCalls");
-	});
+    expect(result.currentPersona).toBeUndefined();
+    expect(result.active[0]).not.toHaveProperty("tool");
+    expect(result.active[0]).not.toHaveProperty("latestActivity");
+    expect(result.active[0]).not.toHaveProperty("toolCalls");
+  });
 
-	it("keeps ties stable by start time then child id", () => {
-		const result = createSubagentActivitySnapshot({
-			records: [
-				source({ id: "z", startedAt: 1_000 }),
-				source({ id: "a", startedAt: 1_000 }),
-				source({ id: "later", startedAt: 2_000 }),
-			],
-		});
+  it("keeps ties stable by start time then child id", () => {
+    const result = createSubagentActivitySnapshot({
+      records: [
+        source({ id: "z", startedAt: 1_000 }),
+        source({ id: "a", startedAt: 1_000 }),
+        source({ id: "later", startedAt: 2_000 }),
+      ],
+    });
 
-		expect(result.timeline?.map((item) => item.id)).toEqual(["later", "a", "z"]);
-	});
+    expect(result.timeline?.map((item) => item.id)).toEqual(["later", "a", "z"]);
+  });
 
-	it("uses stable task intent instead of volatile lifecycle metadata", () => {
-		const lines = renderSubagentActivityStrip(snapshot([record()]), 6_000, fg, 80);
-		const body = lines.join("\n");
-		expect(body).toContain("review authentication boundaries");
-		expect(body).toContain("running · review authentication boundaries · 5s");
+  it("uses stable task intent instead of volatile lifecycle metadata", () => {
+    const lines = renderSubagentActivityStrip(snapshot([record()]), 6_000, fg, 80);
+    const body = lines.join("\n");
+    expect(body).toContain("review authentication boundaries");
+    expect(body).toContain("running · review authentication boundaries · 5s");
     expect(body).toContain("alt+a details");
-	});
+  });
 
-	it("puts current activity and status ahead of the original task intent", () => {
-		const lines = renderSubagentActivityStrip(
-			snapshot([record({ latestActivity: "editing statusline state" })]),
-			6_000,
-			fg,
-			80,
-		);
-		const body = lines.join("\n");
-		expect(body).toContain("running · editing statusline state");
-		expect(body).not.toContain("review authentication boundaries");
-	});
+  it("puts current activity and status ahead of the original task intent", () => {
+    const lines = renderSubagentActivityStrip(
+      snapshot([record({ latestActivity: "editing statusline state" })]),
+      6_000,
+      fg,
+      80,
+    );
+    const body = lines.join("\n");
+    expect(body).toContain("running · editing statusline state");
+    expect(body).not.toContain("review authentication boundaries");
+  });
 
   it("puts the foreground persona before active child activity", () => {
     const lines = renderSubagentActivityStrip(
@@ -117,9 +121,7 @@ describe("subagent activity strip", () => {
   });
 
   it("stays bounded and preserves an inline drill-in hint at narrow widths", () => {
-    const active = Array.from({ length: 5 }, (_, index) =>
-      record({ name: `worker-${index}` }),
-    );
+    const active = Array.from({ length: 5 }, (_, index) => record({ name: `worker-${index}` }));
     const lines = renderSubagentActivityStrip(snapshot(active), 2_000, fg, 20);
     expect(lines).toHaveLength(4);
     expect(lines[0]).toContain("alt+a open");
@@ -129,7 +131,12 @@ describe("subagent activity strip", () => {
 
   it("reads a fresh service snapshot on every render", () => {
     let active: readonly SubagentActivityRecord[] = [record()];
-    const strip = createSubagentActivityStrip({ snapshot: () => snapshot(active), now: () => 2_000, fg, onOpen: () => {} });
+    const strip = createSubagentActivityStrip({
+      snapshot: () => snapshot(active),
+      now: () => 2_000,
+      fg,
+      onOpen: () => {},
+    });
     expect(strip.render(80).join("\n")).toContain("reviewer");
     active = [];
     expect(strip.render(80)).toEqual([]);
@@ -152,11 +159,36 @@ describe("subagent activity strip", () => {
     };
 
     strip.render(20, context);
+    expect(published[0]).toEqual(expect.objectContaining({ clickOnly: true }));
     strip.handleInput?.("\x1ba");
-		published[0]?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    published[0]?.handlePointer({ kind: "activate", column: 0, row: 0 });
 
     expect(isSubagentActivityShortcut("\x1ba")).toBe(true);
     expect(opened).toEqual(["details", "details"]);
+  });
+
+  it("ignores a stale details click after active work finishes", () => {
+    let active: readonly SubagentActivityRecord[] = [record()];
+    const opened: string[] = [];
+    const published: RenderedRegion[] = [];
+    const strip = createSubagentActivityStrip({
+      snapshot: () => snapshot(active),
+      now: () => 2_000,
+      fg,
+      onOpen: () => opened.push("details"),
+    });
+    const context = {
+      publish: (region: RenderedRegion): void => {
+        published.push(region);
+      },
+      offset: () => context,
+    };
+
+    strip.render(80, context);
+    active = [];
+    published[0]?.handlePointer({ kind: "activate", column: 0, row: 0 });
+
+    expect(opened).toEqual([]);
   });
 
   it("does not expose a keyboard-only details action when no pointer region renders", () => {

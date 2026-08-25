@@ -1,5 +1,5 @@
 /**
- * sypi-core/abort — the cancellation tree a global abort walks.
+ * SyPi core abort handling. A global abort walks the cancellation tree.
  *
  * Every cancellable operation lives in a scope, and a scope's `signal` is the
  * only signal handed out: work started through this seam is in the tree, so
@@ -7,7 +7,7 @@
  * aborted is born aborted, which closes the race where a tool registers just
  * as the abort fires.
  *
- * Teardown runs deepest-first — a tool stops before the request that owns it —
+ * Teardown runs deepest-first. A tool stops before the request that owns it.
  * and returns a receipt of what actually stopped. A partial abort reported as
  * success is worse than no abort at all, because the user believes it worked,
  * so a disposer that throws lands in `failures` instead of being swallowed.
@@ -169,7 +169,7 @@ export class AbortScope {
   }
 
   /**
-   * Open a child scope that tears `target` down on abort — a spawned process,
+   * Open a child scope that tears `target` down on abort. The target can be a spawned process,
    * a stream, a subagent handle. Throws when `target` exposes no teardown
    * method, because silently adopting an untearable object is the exact bug
    * this module exists to prevent.
@@ -220,7 +220,7 @@ export class AbortScope {
     }
   }
 
-  /** Live descendants, depth-first, deepest first — the order abort visits them. */
+  /** Live descendants in the order visited by abort. */
   liveScopes(): readonly ScopeInfo[] {
     const out: ScopeInfo[] = [];
     for (const child of this.children) {
@@ -254,7 +254,7 @@ export class AbortScope {
 
   /**
    * Normal completion: leave the tree without running any disposer. The work
-   * finished, so its teardown — destroying a stream, killing a process — would
+   * finished, so its teardown would be incorrect. Teardown can destroy a stream or kill a process.
    * be wrong to run.
    */
   close(): void {

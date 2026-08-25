@@ -19,9 +19,11 @@ function configuredPages(config: string): string[] {
 }
 
 describe("public documentation surface", () => {
-  it("offers the authentication reference from the site navigation", () => {
-    expect(CONFIG).toContain('{ "Authentication" = "reference/authentication.md" }');
-    expect(existsSync(resolve(SITE, "reference/authentication.md"))).toBe(true);
+  it("offers the provider sign-in reference from the site navigation", () => {
+    expect(CONFIG).toContain('{ "Connect a model provider" = "start/connect-a-model.md" }');
+    const page = readFileSync(resolve(SITE, "start/connect-a-model.md"), "utf8");
+    expect(page).toContain("/login");
+    expect(page).toContain("~/.sypi/credentials.sqlite");
   });
 
   it("keeps every configured page and local documentation link resolvable", () => {
@@ -36,9 +38,31 @@ describe("public documentation surface", () => {
     }
   });
 
+  it("keeps runnable examples with their documentation and test fixtures isolated", () => {
+    expect(existsSync(resolve(ROOT, "packages/coding-agent/examples"))).toBe(false);
+    expect(existsSync(resolve(SITE, "build/sdk-examples/01-minimal.ts"))).toBe(true);
+    expect(existsSync(resolve(SITE, "extend/extension-examples/hello.ts"))).toBe(true);
+    expect(
+      existsSync(resolve(SITE, "extend/extension-examples/ext-template/THIRD-PARTY-NOTICES")),
+    ).toBe(true);
+    expect(
+      existsSync(
+        resolve(ROOT, "packages/coding-agent/test/fixtures/extensions/with-deps/package.json"),
+      ),
+    ).toBe(true);
+    expect(readFileSync(resolve(SITE, "build/sdk-examples.md"), "utf8")).not.toContain(
+      "packages/coding-agent/examples",
+    );
+    expect(readFileSync(resolve(SITE, "extend/extension-examples.md"), "utf8")).not.toContain(
+      "packages/coding-agent/examples",
+    );
+  });
+
   it("keeps the README's public entry points local and truthful", () => {
-    expect(README).toContain("standalone terminal coding agent");
-    expect(README).toMatch(/There is no documented npm, Homebrew, or installer\s+path yet\./u);
+    expect(README).toContain("A focused terminal coding agent");
+    expect(README).toContain("`master` is production and releases come from `master`;");
+    expect(README).toContain("publishes the packages");
+    expect(README).toContain("updates the Homebrew formula");
     expect(README).not.toMatch(/\bjardopi\b/iu);
     for (const link of localMarkdownLinks(README))
       expect(existsSync(resolve(dirname(resolve(ROOT, "README.md")), link))).toBe(true);

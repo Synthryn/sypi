@@ -1,896 +1,541 @@
-import type { ThinkingLevel } from "@synthryn/sypi-agent-core";
-import type { Transport } from "@synthryn/sypi-ai";
 import {
-	Container,
-	getCapabilities,
-	type RenderContext,
-	type SelectItem,
-	SelectList,
-	type SelectListLayoutOptions,
-	type SettingItem,
-	SettingsList,
-	Spacer,
-	Text,
-	type TuiInputEvent,
-	type TuiInputLayer,
-	truncateToWidth,
-	visibleWidth,
+  Container,
+  getKeybindings,
+  type RenderContext,
+  type SettingItem,
+  type TuiInputEvent,
+  type TuiInputLayer,
 } from "@synthryn/sypi-tui";
-import type { AppearanceMode } from "../../../core/appearance.ts";
+import type { SettingsPanel } from "../../../core/tui/index.ts";
+import { ProfileWorkspaceComponent } from "./profile-workspace.ts";
+import { profileSettingRows } from "./profile-setting-rows.ts";
+import { SettingsSearchComponent } from "./settings-search.ts";
 import {
-	type SettingsContribution,
-	validateSettingsContributions,
-} from "../../../core/tui/settings-contributions.ts";
-import { formatHttpIdleTimeoutMs, HTTP_IDLE_TIMEOUT_CHOICES } from "../../../core/http-dispatcher.ts";
-import type { DefaultProjectTrust, WarningSettings } from "../../../core/settings-manager.ts";
-import {
-	getSelectListTheme,
-	getSettingsListTheme,
-	getAvailableThemesWithPaths,
-	parseAutoThemeSetting,
-	resolveThemeAppearance,
-	themeIdentityName,
-	type TerminalTheme,
-	theme,
-} from "../theme/theme.ts";
-import {
-  SettingsModelsComponent,
-  type SettingsModelFact,
-  type SettingsModelsSource,
-} from "./settings-models.ts";
-import { SettingsUsageComponent, type SettingsUsageSource } from "./settings-usage.ts";
-import { keyDisplayText } from "./keybinding-hints.ts";
-import { ThemeGalleryComponent } from "./theme-gallery.ts";
-import { ProfileWorkspaceComponent, type ProfileWorkspaceOptions } from "./profile-workspace.ts";
-import type { PresentationProfileSelectorComponent } from "./presentation-profile-selector.ts";
-import {
-	categorizeSetting,
-	orderSettingsWithCategories,
-	resolveSettingsDeepLink,
-	settingsCategories,
-	settingsCategoryLabel,
+  categorizeSetting,
+  resolveSettingsDeepLink,
+  settingsCategories,
+  settingsCategoryLabel,
+  type SettingsCategory,
 } from "./settings-catalog.ts";
-import type { SettingsCategory } from "./settings-catalog.ts";
+import type { SettingsCallbacks, SettingsConfig } from "./settings-config.ts";
+import type { SettingsTabContribution } from "../../../core/tui/settings-contributions.ts";
+import { buildSettingsRowCatalog } from "./settings-rows.ts";
+import { applySettingChange } from "./settings-apply.ts";
+import { categoryIconSet } from "./settings-selector-presentation.ts";
+import {
+  createCategorySettingsPanel,
+  createSettingsCategoryPanel,
+  SettingsDirectContentController,
+} from "./settings-direct-content.ts";
+import { settingsWorkspaceInspectorLines } from "./settings-selector-inspector.ts";
+import type { SettingsFocus } from "./settings-selector-layout.ts";
+import { renderNarrowPane, renderProfileFocusPane } from "./settings-selector-responsive.ts";
+import { renderSettingsTwoPane } from "./settings-selector-two-pane.ts";
+import { renderSettingsThreePane } from "./settings-selector-three-pane.ts";
+import { withDebugModeRefresh } from "./settings-debug.ts";
+import {
+  renderSettingsSearch,
+  SETTINGS_SIDEBAR_MIN_COLUMNS,
+  SETTINGS_THREE_PANE_MIN_COLUMNS,
+} from "./settings-selector-search-layout.ts";
 
-const SETTINGS_SUBMENU_SELECT_LIST_LAYOUT: SelectListLayoutOptions = {
-	minPrimaryColumnWidth: 12,
-	maxPrimaryColumnWidth: 32,
-};
+export type { SettingsCallbacks, SettingsConfig } from "./settings-config.ts";
 
-const SETTINGS_SIDEBAR_MIN_COLUMNS = 56;
-const SETTINGS_SIDEBAR_COLUMNS = 24;
-
-type SettingsFocus = "categories" | "settings";
-
-const THINKING_DESCRIPTIONS: Record<ThinkingLevel, string> = {
-	off: "No reasoning",
-	minimal: "Very brief reasoning (~1k tokens)",
-	low: "Light reasoning (~2k tokens)",
-	medium: "Moderate reasoning (~8k tokens)",
-	high: "Deep reasoning (~16k tokens)",
-	xhigh: "Extra-high reasoning (~32k tokens)",
-	max: "Maximum reasoning",
-};
-
-const DEFAULT_PROJECT_TRUST_LABELS: Record<DefaultProjectTrust, string> = {
-	ask: "Ask",
-	always: "Always trust",
-	never: "Never trust",
-};
-
-const DEFAULT_PROJECT_TRUST_BY_LABEL = new Map(
-	Object.entries(DEFAULT_PROJECT_TRUST_LABELS).map(([value, label]) => [label, value as DefaultProjectTrust]),
-);
-
-export interface SettingsConfig {
-	/** Optional command route, such as `appearance/theme` or `models`. */
-	settingsDeepLink?: string;
-	autoCompact: boolean;
-	showImages: boolean;
-	imageWidthCells: number;
-	autoResizeImages: boolean;
-	blockImages: boolean;
-	enableSkillCommands: boolean;
-	steeringMode: "all" | "one-at-a-time";
-	followUpMode: "all" | "one-at-a-time";
-	transport: Transport;
-	httpIdleTimeoutMs: number;
-	thinkingLevel: ThinkingLevel;
-	availableThinkingLevels: ThinkingLevel[];
-	currentTheme: string;
-	appearance: AppearanceMode;
-	terminalTheme: TerminalTheme;
-	availableThemes: string[];
-	hideThinkingBlock: boolean;
-	showCacheMissNotices: boolean;
-	collapseChangelog: boolean;
-	enableInstallTelemetry: boolean;
-	treeFilterMode: "default" | "no-tools" | "user-only" | "labeled-only" | "all";
-	showHardwareCursor: boolean;
-	editorPaddingX: number;
-	outputPad: 0 | 1;
-	autocompleteMaxVisible: number;
-	quietStartup: boolean;
-	defaultProjectTrust: DefaultProjectTrust;
-	clearOnShrink: boolean;
-	showTerminalProgress: boolean;
-	warnings: WarningSettings;
-	models?: {
-		readonly source: SettingsModelsSource;
-		readonly active?: { readonly provider: string; readonly id: string };
-		select(model: SettingsModelFact): Promise<void>;
-	};
-	usage?: SettingsUsageSource;
-	presentation?: {
-		readonly currentValue: string;
-		open(done: () => void): PresentationProfileSelectorComponent;
-	};
-	/** Host-owned route content for persistent profile state. */
-	profiles?: Omit<ProfileWorkspaceOptions, "onClose">;
-	/**
-	 * Private host seam for original extension routes. This is intentionally not
-	 * part of the extension SDK; adapters stay in the interactive host.
-	 */
-	contributions?: readonly SettingsContribution[];
-}
-
-export interface SettingsCallbacks {
-	onProfilesOpen: () => void;
-	onAutoCompactChange: (enabled: boolean) => void;
-	onShowImagesChange: (enabled: boolean) => void;
-	onImageWidthCellsChange: (width: number) => void;
-	onAutoResizeImagesChange: (enabled: boolean) => void;
-	onBlockImagesChange: (blocked: boolean) => void;
-	onEnableSkillCommandsChange: (enabled: boolean) => void;
-	onSteeringModeChange: (mode: "all" | "one-at-a-time") => void;
-	onFollowUpModeChange: (mode: "all" | "one-at-a-time") => void;
-	onTransportChange: (transport: Transport) => void;
-	onHttpIdleTimeoutMsChange: (timeoutMs: number) => void;
-	onThinkingLevelChange: (level: ThinkingLevel) => void;
-	onThemeChange: (theme: string) => void;
-	onAppearanceChange: (appearance: AppearanceMode) => void;
-	onThemePreview?: (theme: string) => void;
-	onHideThinkingBlockChange: (hidden: boolean) => void;
-	onShowCacheMissNoticesChange: (shown: boolean) => void;
-	onCollapseChangelogChange: (collapsed: boolean) => void;
-	onEnableInstallTelemetryChange: (enabled: boolean) => void;
-	onTreeFilterModeChange: (mode: "default" | "no-tools" | "user-only" | "labeled-only" | "all") => void;
-	onShowHardwareCursorChange: (enabled: boolean) => void;
-	onEditorPaddingXChange: (padding: number) => void;
-	onOutputPadChange: (padding: 0 | 1) => void;
-	onAutocompleteMaxVisibleChange: (maxVisible: number) => void;
-	onQuietStartupChange: (enabled: boolean) => void;
-	onDefaultProjectTrustChange: (defaultProjectTrust: DefaultProjectTrust) => void;
-	onClearOnShrinkChange: (enabled: boolean) => void;
-	onShowTerminalProgressChange: (enabled: boolean) => void;
-	onWarningsChange: (warnings: WarningSettings) => void;
-	onCancel: () => void;
-}
-
-/**
- * A submenu component for selecting from a list of options.
- */
-class WarningSettingsSubmenu extends Container {
-	private settingsList: SettingsList;
-	private state: WarningSettings;
-
-	constructor(warnings: WarningSettings, onChange: (warnings: WarningSettings) => void, onCancel: () => void) {
-		super();
-
-		this.state = { ...warnings };
-
-		const items: SettingItem[] = [
-			{
-				id: "anthropic-extra-usage",
-				label: "Anthropic extra usage",
-				description: "Warn when Anthropic subscription auth may use paid extra usage",
-				currentValue: (this.state.anthropicExtraUsage ?? true) ? "true" : "false",
-				values: ["true", "false"],
-			},
-		];
-
-		this.settingsList = new SettingsList(
-			items,
-			Math.min(items.length, 10),
-			getSettingsListTheme(),
-			(id, newValue) => {
-				switch (id) {
-					case "anthropic-extra-usage":
-						this.state = { ...this.state, anthropicExtraUsage: newValue === "true" };
-						onChange({ ...this.state });
-						break;
-				}
-			},
-			onCancel,
-		);
-
-		this.addChild(this.settingsList);
-	}
-
-	handleInput(data: string): void {
-		this.settingsList.handleInput(data);
-	}
-}
-
-class SelectSubmenu extends Container {
-	private selectList: SelectList;
-
-	constructor(
-		title: string,
-		description: string,
-		options: SelectItem[],
-		currentValue: string,
-		onSelect: (value: string) => void,
-		onCancel: () => void,
-		onSelectionChange?: (value: string) => void,
-	) {
-		super();
-
-		// Title
-		this.addChild(new Text(theme.bold(theme.fg("accent", title)), 0, 0));
-
-		// Description
-		if (description) {
-			this.addChild(new Spacer(1));
-			this.addChild(new Text(theme.fg("muted", description), 0, 0));
-		}
-
-		// Spacer
-		this.addChild(new Spacer(1));
-
-		// Select list
-		this.selectList = new SelectList(
-			options,
-			Math.min(options.length, 10),
-			getSelectListTheme(),
-			SETTINGS_SUBMENU_SELECT_LIST_LAYOUT,
-		);
-
-		// Pre-select current value
-		const currentIndex = options.findIndex((o) => o.value === currentValue);
-		if (currentIndex !== -1) {
-			this.selectList.setSelectedIndex(currentIndex);
-		}
-
-		this.selectList.onSelect = (item) => {
-			onSelect(item.value);
-		};
-
-		this.selectList.onCancel = onCancel;
-
-		if (onSelectionChange) {
-			this.selectList.onSelectionChange = (item) => {
-				onSelectionChange(item.value);
-			};
-		}
-
-		this.addChild(this.selectList);
-
-		// Hint
-		this.addChild(new Spacer(1));
-		this.addChild(new Text(theme.fg("dim", "  Enter to select · Esc to go back"), 0, 0));
-	}
-
-	handleInput(data: string): void {
-		this.selectList.handleInput(data);
-	}
-}
-
-class ThemeSubmenu extends Container {
-	private readonly gallery: ThemeGalleryComponent;
-
-	constructor(
-		currentThemeSetting: string,
-		appearance: AppearanceMode,
-		terminalTheme: TerminalTheme,
-		availableThemes: string[],
-		callbacks: SettingsCallbacks,
-		onDone: (selectedValue?: string) => void,
-	) {
-		super();
-		const autoTheme = parseAutoThemeSetting(currentThemeSetting);
-		const currentTheme = autoTheme
-			? terminalTheme === "light"
-				? autoTheme.lightTheme
-				: autoTheme.darkTheme
-			: currentThemeSetting;
-		const pathsByName = new Map(getAvailableThemesWithPaths().map((themeInfo) => [themeInfo.name, themeInfo]));
-		this.gallery = new ThemeGalleryComponent({
-			currentTheme: themeIdentityName(currentTheme),
-			appearance,
-			availableThemes: availableThemes.map(
-				(name) => pathsByName.get(name) ?? { name, path: undefined },
-			),
-			onSelect: (value, selectedAppearance) => {
-				callbacks.onAppearanceChange(selectedAppearance);
-				onDone(value);
-			},
-			onCancel: () => {
-				callbacks.onThemePreview?.(currentThemeSetting);
-				onDone();
-			},
-			onPreview: (value, selectedAppearance) =>
-				callbacks.onThemePreview?.(
-					resolveThemeAppearance(value, selectedAppearance, terminalTheme, availableThemes) ?? value,
-				),
-		});
-		this.addChild(this.gallery);
-	}
-
-	handleInput(data: string): void {
-		this.gallery.handleInput(data);
-	}
-}
-
-/**
- * Main settings selector component.
- */
 export class SettingsSelectorComponent extends Container {
-	private readonly allItems: SettingItem[];
-	private categoryList: SelectList;
-	private settingsList: SettingsList;
-	private activeCategory: SettingsCategory;
-	private focus: SettingsFocus;
-	private readonly changeSetting: (id: string, newValue: string) => void;
-	private profiles: ProfileWorkspaceComponent | undefined;
-	readonly inputLayer: TuiInputLayer = {
-		pointerPolicy: "full",
-		handleInput: (event) => this.handleTuiInput(event),
-	};
+  private allItems: SettingItem[] = [];
+  private readonly rebuildAllItems: () => void;
+  private categoryList: SettingsPanel;
+  private settingsList: SettingsPanel;
+  private activeCategory: SettingsCategory;
+  private focus: SettingsFocus;
+  private categories: readonly SettingsCategory[];
+  private readonly settingsTabMap: ReadonlyMap<string, SettingsTabContribution>;
+  private readonly categoryById: Map<string, SettingsCategory>;
+  private readonly directContent: SettingsDirectContentController;
+  private readonly changeSetting: (id: string, newValue: string) => void;
+  private readonly cancelSettings: () => void;
+  private readonly categoryIcons: Readonly<Record<string, string>>;
+  private profilesWorkspace: ProfileWorkspaceComponent | undefined;
+  private searchPalette: SettingsSearchComponent | undefined;
+  readonly inputLayer: TuiInputLayer = {
+    pointerPolicy: "full",
+    handleInput: (event) => this.handleTuiInput(event),
+  };
 
-	constructor(config: SettingsConfig, callbacks: SettingsCallbacks) {
-		super();
+  constructor(config: SettingsConfig, callbacks: SettingsCallbacks) {
+    super();
+    const debug = config.debug;
+    const liveDebug = withDebugModeRefresh(debug, (enabled) => this.refreshDebugMode(enabled));
+    const catalog = buildSettingsRowCatalog(
+      liveDebug === undefined ? config : { ...config, debug: liveDebug },
+      callbacks,
+    );
+    this.categories = settingsCategories(catalog.tabs).filter(
+      (category) => category !== "debug" || debug?.isEnabled() === true,
+    );
+    this.settingsTabMap = new Map(catalog.tabs.map((tab) => [tab.id, tab]));
+    this.categoryById = new Map(catalog.categoryById);
+    this.directContent = new SettingsDirectContentController(
+      catalog.contentByCategory,
+      () => config.extensions?.tui.requestRender(),
+      () => {
+        this.focus = "categories";
+      },
+    );
+    const deepLink = resolveSettingsDeepLink(config.settingsDeepLink, new Set(this.categories));
+    this.categoryIcons = categoryIconSet(catalog.tabs);
+    this.rebuildAllItems = () => {
+      const rows = catalog.build(() => this.refreshSettingsList());
+      const profileRows =
+        config.profiles === undefined
+          ? []
+          : profileSettingRows(config.profiles).map(({ item }) => item);
+      for (const row of profileRows) this.categoryById.set(row.id, "profiles");
+      this.allItems = [...rows, ...profileRows];
+      const debugMode = this.allItems.find((item) => item.id === "debug-mode");
+      if (debugMode !== undefined && liveDebug !== undefined) {
+        debugMode.currentValue = liveDebug.isEnabled() ? "true" : "false";
+      }
+    };
+    this.rebuildAllItems();
+    this.changeSetting = (id, newValue) =>
+      applySettingChange(id, newValue, callbacks, catalog.contributions);
+    this.cancelSettings = callbacks.onCancel;
+    this.activeCategory = deepLink?.category ?? "profiles";
+    this.focus = deepLink === undefined ? "categories" : "settings";
+    this.profilesWorkspace =
+      config.profiles === undefined
+        ? undefined
+        : new ProfileWorkspaceComponent({
+            ...config.profiles,
+            onClose: () => {
+              this.focus = "categories";
+            },
+            onFocusCategories: () => {
+              this.focus = "categories";
+            },
+            onSearch: () => this.openSearchPalette(),
+          });
+    if (deepLink?.category === "profiles" && deepLink.settingId?.startsWith("profile:")) {
+      this.profilesWorkspace?.openField(deepLink.settingId.slice("profile:".length));
+    }
+    this.categoryList = this.createCategoryList();
+    const initialItemId = deepLink?.settingId ?? this.itemsForCategory(this.activeCategory)[0]?.id;
+    this.settingsList = this.createSettingsList(initialItemId);
+  }
 
-		const supportsImages = getCapabilities().images;
-		const followUpKey = keyDisplayText("app.message.followUp");
-		let currentWarnings = { ...config.warnings };
-		const pairedTheme = parseAutoThemeSetting(config.currentTheme);
-		const models = config.models;
-		const usage = config.usage;
-		const presentation = config.presentation;
-		const deepLink = resolveSettingsDeepLink(config.settingsDeepLink);
-		const currentThemeIdentity = themeIdentityName(
-			pairedTheme
-				? config.terminalTheme === "light"
-					? pairedTheme.lightTheme
-					: pairedTheme.darkTheme
-				: config.currentTheme,
-		);
+  getSettingsList(): SettingsPanel {
+    return this.settingsList;
+  }
 
-		const items: SettingItem[] = [
-			...(usage === undefined
-				? []
-				: [{
-					id: "usage",
-					label: "Usage",
-					description: "Subscription windows and provider limits from the package-owned usage ledger",
-					currentValue: "open",
-					submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
-						new SettingsUsageComponent({ source: usage, close: () => done() }),
-				}]),
-			...(models === undefined
-				? []
-				: [{
-					id: "models",
-					label: "Models",
-					description: "Current model, provider readiness, and runtime-managed fallbacks",
-					currentValue: models.active === undefined ? "unset" : `${models.active.provider}/${models.active.id}`,
-					submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
-						new SettingsModelsComponent({ ...models, close: () => done() }),
-					}]),
-			{
-				id: "profiles",
-				label: "Profiles",
-				description: "Switchable context policy; global appearance and interaction stay in Settings",
-				currentValue: "open",
-				values: ["open"],
-			},
-			{
-				id: "autocompact",
-				label: "Auto-compact",
-				description: "Automatically compact context when it gets too large",
-				currentValue: config.autoCompact ? "true" : "false",
-				values: ["true", "false"],
-			},
-			{
-				id: "steering-mode",
-				label: "Steering mode",
-				description:
-					"Enter while streaming queues steering messages. 'one-at-a-time': deliver one, wait for response. 'all': deliver all at once.",
-				currentValue: config.steeringMode,
-				values: ["one-at-a-time", "all"],
-			},
-			{
-				id: "follow-up-mode",
-				label: "Follow-up mode",
-				description: `${followUpKey} queues follow-up messages until agent stops. 'one-at-a-time': deliver one, wait for response. 'all': deliver all at once.`,
-				currentValue: config.followUpMode,
-				values: ["one-at-a-time", "all"],
-			},
-			{
-				id: "transport",
-				label: "Transport",
-				description: "Preferred transport for providers that support multiple transports",
-				currentValue: config.transport,
-				values: ["sse", "websocket", "websocket-cached", "auto"],
-			},
-			{
-				id: "http-idle-timeout",
-				label: "HTTP idle timeout",
-				description:
-					"Maximum idle gap while waiting for HTTP headers or body chunks. Disable for local models that pause longer than five minutes.",
-				currentValue: formatHttpIdleTimeoutMs(config.httpIdleTimeoutMs),
-				values: HTTP_IDLE_TIMEOUT_CHOICES.map((choice) => choice.label),
-			},
-			{
-				id: "hide-thinking",
-				label: "Hide thinking",
-				description: "Hide thinking blocks in assistant responses",
-				currentValue: config.hideThinkingBlock ? "true" : "false",
-				values: ["true", "false"],
-			},
-			{
-				id: "cache-miss-notices",
-				label: "Cache miss notices",
-				description: "Show transcript notices for significant prompt-cache misses",
-				currentValue: config.showCacheMissNotices ? "true" : "false",
-				values: ["true", "false"],
-			},
-			{
-				id: "collapse-changelog",
-				label: "Collapse changelog",
-				description: "Show condensed changelog after updates",
-				currentValue: config.collapseChangelog ? "true" : "false",
-				values: ["true", "false"],
-			},
-			{
-				id: "quiet-startup",
-				label: "Quiet startup",
-				description: "Disable verbose printing at startup",
-				currentValue: config.quietStartup ? "true" : "false",
-				values: ["true", "false"],
-			},
-			{
-				id: "install-telemetry",
-				label: "Provider attribution",
-				description: "Add attribution headers identifying this agent to OpenRouter, Cloudflare, and NVIDIA NIM",
-				currentValue: config.enableInstallTelemetry ? "true" : "false",
-				values: ["true", "false"],
-			},
-			{
-				id: "default-project-trust",
-				label: "Default project trust",
-				description: "Fallback behavior when no extension or saved trust decision decides project trust",
-				currentValue: DEFAULT_PROJECT_TRUST_LABELS[config.defaultProjectTrust],
-				values: Object.values(DEFAULT_PROJECT_TRUST_LABELS),
-			},
-			{
-				id: "tree-filter-mode",
-				label: "Tree filter mode",
-				description: "Default filter when opening /tree",
-				currentValue: config.treeFilterMode,
-				values: ["default", "no-tools", "user-only", "labeled-only", "all"],
-			},
-			{
-				id: "warnings",
-				label: "Warnings",
-				description: "Enable or disable individual warnings",
-				currentValue: "configure",
-				submenu: (_currentValue, done) =>
-					new WarningSettingsSubmenu(
-						currentWarnings,
-						(warnings) => {
-							currentWarnings = warnings;
-							callbacks.onWarningsChange(warnings);
-						},
-						() => done(),
-					),
-			},
-			{
-				id: "thinking",
-				label: "Thinking level",
-				description: "Reasoning depth for thinking-capable models",
-				currentValue: config.thinkingLevel,
-				submenu: (currentValue, done) =>
-					new SelectSubmenu(
-						"Thinking Level",
-						"Select reasoning depth for thinking-capable models",
-						config.availableThinkingLevels.map((level) => ({
-							value: level,
-							label: level,
-							description: THINKING_DESCRIPTIONS[level],
-						})),
-						currentValue,
-						(value) => {
-							callbacks.onThinkingLevelChange(value as ThinkingLevel);
-							done(value);
-						},
-						() => done(),
-					),
-			},
-			{
-				id: "theme",
-				label: "Appearance",
-				description: "Theme identity and whole-interface system, dark, or light mode",
-				currentValue: currentThemeIdentity,
-				submenu: (currentValue, done) =>
-					new ThemeSubmenu(
-						currentValue,
-						config.appearance,
-						config.terminalTheme,
-						config.availableThemes,
-						callbacks,
-						done,
-					),
-			},
-			...(presentation === undefined
-				? []
-				: [{
-					id: "presentation",
-					label: "Terminal presentation",
-					description: "Glyphs, color depth, motion, contrast, and color-vision cues",
-					currentValue: presentation.currentValue,
-					submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
-						presentation.open(() => done()),
-				}]),
-		];
+  override invalidate(): void {
+    super.invalidate();
+    this.categoryList.invalidate();
+    this.settingsList.invalidate();
+    this.directContent.invalidate();
+  }
 
-		// Only show image toggle if terminal supports it
-		if (supportsImages) {
-			// Insert after autocompact
-			items.splice(1, 0, {
-				id: "show-images",
-				label: "Show images",
-				description: "Render images inline in terminal",
-				currentValue: config.showImages ? "true" : "false",
-				values: ["true", "false"],
-			});
-			items.splice(2, 0, {
-				id: "image-width-cells",
-				label: "Image width",
-				description: "Preferred inline image width in terminal cells",
-				currentValue: String(config.imageWidthCells),
-				values: ["60", "80", "120"],
-			});
-		}
+  dispose(): void {
+    this.categoryList.dispose();
+    this.settingsList.dispose();
+    this.directContent.dispose();
+  }
 
-		// Image auto-resize toggle (always available, affects both attached and read images)
-		items.splice(supportsImages ? 3 : 1, 0, {
-			id: "auto-resize-images",
-			label: "Auto-resize images",
-			description: "Resize large images to 2000x2000 max for better model compatibility",
-			currentValue: config.autoResizeImages ? "true" : "false",
-			values: ["true", "false"],
-		});
+  override render(width: number, context?: RenderContext): string[] {
+    this.syncPanelFocus();
+    if (this.searchPalette !== undefined) return this.renderSearch(width, context);
+    if (
+      width < SETTINGS_THREE_PANE_MIN_COLUMNS &&
+      this.activeCategory === "profiles" &&
+      this.profilesWorkspace !== undefined &&
+      this.focus === "settings"
+    ) {
+      return this.renderProfileFocus(width, context);
+    }
+    return width < SETTINGS_SIDEBAR_MIN_COLUMNS
+      ? this.renderNarrow(width, context)
+      : width < SETTINGS_THREE_PANE_MIN_COLUMNS
+        ? this.renderTwoPane(width, context)
+        : this.renderThreePane(width, context);
+  }
 
-		// Block images toggle (always available, insert after auto-resize-images)
-		const autoResizeIndex = items.findIndex((item) => item.id === "auto-resize-images");
-		items.splice(autoResizeIndex + 1, 0, {
-			id: "block-images",
-			label: "Block images",
-			description: "Prevent images from being sent to LLM providers",
-			currentValue: config.blockImages ? "true" : "false",
-			values: ["true", "false"],
-		});
+  handleInput(data: string): void {
+    this.syncPanelFocus();
+    if (this.searchPalette !== undefined) {
+      this.searchPalette.handleInput(data);
+      return;
+    }
+    if (
+      this.focus === "settings" &&
+      this.activeCategory === "profiles" &&
+      this.profilesWorkspace !== undefined
+    ) {
+      this.profilesWorkspace.handleInput(data);
+      return;
+    }
+    if (this.focus === "settings" && this.directContent.has(this.activeCategory)) {
+      if (data === "\u001b") {
+        this.directContent.cancelOrDismiss(this.activeCategory, data);
+        return;
+      }
+      this.directContent.handleInput(this.activeCategory, data);
+      return;
+    }
+    if (!this.contentCapturesInput() && data === "/") {
+      this.openSearchPalette();
+      return;
+    }
+    if (!this.contentCapturesInput()) {
+      if (data === "\t" || data === "\u001b[Z") {
+        this.focus = this.focus === "categories" ? "settings" : "categories";
+        return;
+      }
+      if (data === "\u001b[D") {
+        this.focus = "categories";
+        return;
+      }
+      if (data === "\u001b[C") {
+        this.focus = "settings";
+        return;
+      }
+    }
+    if (this.focus === "categories") {
+      const confirm = getKeybindings().matches(data, "tui.select.confirm");
+      this.categoryList.handleInput(data);
+      this.syncCategorySelection(confirm);
+    } else {
+      this.settingsList.handleInput(data);
+    }
+    this.syncPanelFocus();
+  }
 
-		// Skill commands toggle (insert after block-images)
-		const blockImagesIndex = items.findIndex((item) => item.id === "block-images");
-		items.splice(blockImagesIndex + 1, 0, {
-			id: "skill-commands",
-			label: "Skill commands",
-			description: "Register skills as /skill:name commands",
-			currentValue: config.enableSkillCommands ? "true" : "false",
-			values: ["true", "false"],
-		});
+  private contentCapturesInput(): boolean {
+    if (this.focus !== "settings") return false;
+    if (this.directContent.has(this.activeCategory)) return true;
+    if (this.activeCategory === "profiles" && this.profilesWorkspace !== undefined) {
+      return this.profilesWorkspace.isCapturingInput();
+    }
+    return this.settingsList.isSubmenuOpen();
+  }
 
-		// Hardware cursor toggle (insert after skill-commands)
-		const skillCommandsIndex = items.findIndex((item) => item.id === "skill-commands");
-		items.splice(skillCommandsIndex + 1, 0, {
-			id: "show-hardware-cursor",
-			label: "Show hardware cursor",
-			description: "Show the terminal cursor while still positioning it for IME support",
-			currentValue: config.showHardwareCursor ? "true" : "false",
-			values: ["true", "false"],
-		});
+  private openSearchPalette(): void {
+    this.searchPalette = new SettingsSearchComponent({
+      items: this.allItems.filter((item) =>
+        this.categories.includes(this.categoryById.get(item.id) ?? categorizeSetting(item.id)),
+      ),
+      categoryLabel: (id) => {
+        const category = this.categoryById.get(id) ?? categorizeSetting(id);
+        return `${this.categoryIcons[category] ?? "?"} ${settingsCategoryLabel(category, this.settingsTabMap)}`;
+      },
+      onSelect: (id) => this.jumpToSetting(id),
+      onClose: () => {
+        this.searchPalette = undefined;
+        this.replaceCategoryList();
+      },
+    });
+  }
 
-		// Editor padding toggle (insert after show-hardware-cursor)
-		const hardwareCursorIndex = items.findIndex((item) => item.id === "show-hardware-cursor");
-		items.splice(hardwareCursorIndex + 1, 0, {
-			id: "editor-padding",
-			label: "Editor padding",
-			description: "Horizontal padding for input editor (0-3)",
-			currentValue: String(config.editorPaddingX),
-			values: ["0", "1", "2", "3"],
-		});
+  private jumpToSetting(id: string): void {
+    const category = this.categoryById.get(id) ?? categorizeSetting(id);
+    if (!this.categories.includes(category)) return;
+    this.searchPalette = undefined;
+    this.activeCategory = category;
+    this.replaceCategoryList();
+    if (
+      category === "profiles" &&
+      id.startsWith("profile:") &&
+      this.profilesWorkspace !== undefined
+    ) {
+      this.profilesWorkspace.openField(id.slice("profile:".length));
+      this.focus = "settings";
+      return;
+    }
+    this.replaceSettingsList(id);
+    this.focus = "settings";
+    this.syncPanelFocus();
+  }
 
-		// Output padding toggle (insert after editor-padding)
-		const editorPaddingIndex = items.findIndex((item) => item.id === "editor-padding");
-		items.splice(editorPaddingIndex + 1, 0, {
-			id: "output-padding",
-			label: "Output padding",
-			description: "Horizontal padding for user messages, assistant messages, and thinking",
-			currentValue: String(config.outputPad),
-			values: ["0", "1"],
-		});
+  private handleTuiInput(event: TuiInputEvent): void {
+    if (event.type === "key") this.handleInput(event.data);
+  }
 
-		// Autocomplete max visible toggle (insert after output-padding)
-		const outputPaddingIndex = items.findIndex((item) => item.id === "output-padding");
-		items.splice(outputPaddingIndex + 1, 0, {
-			id: "autocomplete-max-visible",
-			label: "Autocomplete max items",
-			description: "Max visible items in autocomplete dropdown (3-20)",
-			currentValue: String(config.autocompleteMaxVisible),
-			values: ["3", "5", "7", "10", "15", "20"],
-		});
+  private paneContext(context: RenderContext, focus: SettingsFocus): RenderContext {
+    return {
+      publish: (region) =>
+        context.publish({
+          ...region,
+          handlePointer: (intent) => {
+            this.focus = focus;
+            region.handlePointer(intent);
+            if (focus === "categories") {
+              this.syncCategorySelection(intent.kind === "activate");
+            }
+            this.syncPanelFocus();
+          },
+        }),
+      offset: (rows, columns = 0) => this.paneContext(context.offset(rows, columns), focus),
+    };
+  }
 
-		// Clear on shrink toggle (insert after autocomplete-max-visible)
-		const autocompleteIndex = items.findIndex((item) => item.id === "autocomplete-max-visible");
-		items.splice(autocompleteIndex + 1, 0, {
-			id: "clear-on-shrink",
-			label: "Clear on shrink",
-			description: "Clear empty rows when content shrinks (may cause flicker)",
-			currentValue: config.clearOnShrink ? "true" : "false",
-			values: ["true", "false"],
-		});
+  private createCategoryList(): SettingsPanel {
+    return createSettingsCategoryPanel({
+      categories: this.categories,
+      selected: this.activeCategory,
+      label: (category) => this.categoryDisplayLabel(category),
+      description: (category) =>
+        category === "profiles" && this.profilesWorkspace !== undefined
+          ? "profile workspace"
+          : (this.directContent.description(category) ??
+            `${this.itemsForCategory(category).length} settings`),
+      cancel: this.cancelSettings,
+    });
+  }
 
-		// Terminal progress toggle (insert after clear-on-shrink)
-		const clearOnShrinkIndex = items.findIndex((item) => item.id === "clear-on-shrink");
-		items.splice(clearOnShrinkIndex + 1, 0, {
-			id: "terminal-progress",
-			label: "Terminal progress",
-			description: "Show OSC 9;4 progress indicators in the terminal tab bar",
-			currentValue: config.showTerminalProgress ? "true" : "false",
-			values: ["true", "false"],
-		});
+  private createSettingsList(initialItemId: string | undefined): SettingsPanel {
+    const categoryLabel = settingsCategoryLabel(this.activeCategory, this.settingsTabMap);
+    return createCategorySettingsPanel({
+      items: this.itemsForCategory(this.activeCategory),
+      categoryLabel,
+      changeSetting: this.changeSetting,
+      close: () => {
+        this.focus = "categories";
+      },
+      ...(initialItemId === undefined ? {} : { initialItemId }),
+    });
+  }
 
-		const contributions = validateSettingsContributions(
-			config.contributions ?? [],
-			new Set(items.map((item) => item.id)),
-		);
-		const contributionCategories = new Map<string, SettingsCategory>(
-			[...contributions.values()].map((contribution) => [contribution.id, contribution.category]),
-		);
-		for (const contribution of contributions.values()) {
-			items.push({
-				id: contribution.id,
-				label: contribution.label,
-				description: contribution.description,
-				currentValue: contribution.currentValue,
-				values: [contribution.currentValue],
-			});
-		}
-		this.allItems = orderSettingsWithCategories(items, contributionCategories);
-		this.changeSetting = (id, newValue) => {
-				switch (id) {
-					case "profiles":
-						this.showProfiles(config.profiles, callbacks);
-						break;
-					case "autocompact":
-						callbacks.onAutoCompactChange(newValue === "true");
-						break;
-					case "show-images":
-						callbacks.onShowImagesChange(newValue === "true");
-						break;
-					case "image-width-cells":
-						callbacks.onImageWidthCellsChange(parseInt(newValue, 10));
-						break;
-					case "auto-resize-images":
-						callbacks.onAutoResizeImagesChange(newValue === "true");
-						break;
-					case "block-images":
-						callbacks.onBlockImagesChange(newValue === "true");
-						break;
-					case "skill-commands":
-						callbacks.onEnableSkillCommandsChange(newValue === "true");
-						break;
-					case "steering-mode":
-						callbacks.onSteeringModeChange(newValue as "all" | "one-at-a-time");
-						break;
-					case "follow-up-mode":
-						callbacks.onFollowUpModeChange(newValue as "all" | "one-at-a-time");
-						break;
-					case "transport":
-						callbacks.onTransportChange(newValue as Transport);
-						break;
-					case "http-idle-timeout": {
-						const choice = HTTP_IDLE_TIMEOUT_CHOICES.find((item) => item.label === newValue);
-						if (choice) {
-							callbacks.onHttpIdleTimeoutMsChange(choice.timeoutMs);
-						}
-						break;
-					}
-					case "hide-thinking":
-						callbacks.onHideThinkingBlockChange(newValue === "true");
-						break;
-					case "cache-miss-notices":
-						callbacks.onShowCacheMissNoticesChange(newValue === "true");
-						break;
-					case "collapse-changelog":
-						callbacks.onCollapseChangelogChange(newValue === "true");
-						break;
-					case "quiet-startup":
-						callbacks.onQuietStartupChange(newValue === "true");
-						break;
-					case "install-telemetry":
-						callbacks.onEnableInstallTelemetryChange(newValue === "true");
-						break;
-					case "default-project-trust": {
-						const defaultProjectTrust = DEFAULT_PROJECT_TRUST_BY_LABEL.get(newValue);
-						if (defaultProjectTrust) {
-							callbacks.onDefaultProjectTrustChange(defaultProjectTrust);
-						}
-						break;
-					}
-					case "tree-filter-mode":
-						callbacks.onTreeFilterModeChange(
-							newValue as "default" | "no-tools" | "user-only" | "labeled-only" | "all",
-						);
-						break;
-					case "show-hardware-cursor":
-						callbacks.onShowHardwareCursorChange(newValue === "true");
-						break;
-					case "editor-padding":
-						callbacks.onEditorPaddingXChange(parseInt(newValue, 10));
-						break;
-					case "output-padding":
-						callbacks.onOutputPadChange(newValue === "0" ? 0 : 1);
-						break;
-					case "autocomplete-max-visible":
-						callbacks.onAutocompleteMaxVisibleChange(parseInt(newValue, 10));
-						break;
-					case "clear-on-shrink":
-						callbacks.onClearOnShrinkChange(newValue === "true");
-						break;
-					case "terminal-progress":
-						callbacks.onShowTerminalProgressChange(newValue === "true");
-						break;
-					case "theme":
-						callbacks.onThemeChange(newValue);
-						break;
-					default:
-						contributions.get(id)?.open();
-						break;
-				}
-		};
-		this.activeCategory = deepLink?.category ?? "profiles";
-		this.focus = deepLink === undefined ? "categories" : "settings";
-		this.categoryList = this.createCategoryList(callbacks);
-		const initialItemId = deepLink?.settingId
-			?? this.itemsForCategory(this.activeCategory)[0]?.id;
-		this.settingsList = this.createSettingsList(initialItemId);
-	}
+  private replaceCategoryList(): void {
+    const previous = this.categoryList;
+    this.categoryList = this.createCategoryList();
+    previous.dispose();
+    this.syncPanelFocus();
+  }
 
-	getSettingsList(): SettingsList {
-		return this.settingsList;
-	}
+  private replaceSettingsList(initialItemId: string | undefined): void {
+    const previous = this.settingsList;
+    this.settingsList = this.createSettingsList(initialItemId);
+    previous.dispose();
+    this.syncPanelFocus();
+  }
 
-	override render(width: number, context?: RenderContext): string[] {
-		if (this.profiles !== undefined) return this.profiles.render(width, context);
-		return width < SETTINGS_SIDEBAR_MIN_COLUMNS
-			? this.renderNarrow(width, context)
-			: this.renderWide(width, context);
-	}
+  private syncCategorySelection(open: boolean): void {
+    const selectedId = this.categoryList.selectedItemId();
+    const category = this.categories.find((candidate) => `category:${candidate}` === selectedId);
+    if (category !== undefined) this.selectCategory(category, open);
+  }
 
-	handleInput(data: string): void {
-		if (this.profiles !== undefined) {
-			this.profiles.handleInput(data);
-			return;
-		}
-		if (data === "\t" || data === "\u001b[Z") {
-			this.focus = this.focus === "categories" ? "settings" : "categories";
-			return;
-		}
-		if (data === "\u001b[D") {
-			this.focus = "categories";
-			return;
-		}
-		if (data === "\u001b[C") {
-			this.focus = "settings";
-			return;
-		}
-		(this.focus === "categories" ? this.categoryList : this.settingsList).handleInput(data);
-	}
+  private syncPanelFocus(): void {
+    const searching = this.searchPalette !== undefined;
+    this.categoryList.focused = !searching && this.focus === "categories";
+    this.settingsList.focused = !searching && this.focus === "settings";
+  }
 
-	private handleTuiInput(event: TuiInputEvent): void {
-		if (event.type === "key") this.handleInput(event.data);
-	}
+  private selectCategory(category: SettingsCategory, open: boolean): void {
+    if (category !== this.activeCategory) {
+      if (this.settingsList.isSubmenuOpen()) {
+        // An open submenu may hold unsaved edits (JSON editors, add-rule
+        // input); keep the pane and snap the category highlight back.
+        this.replaceCategoryList();
+        return;
+      }
+      this.activeCategory = category;
+      this.replaceSettingsList(undefined);
+    }
+    if (open) {
+      this.focus = "settings";
+      this.syncPanelFocus();
+    }
+  }
 
-	private showProfiles(
-		profiles: Omit<ProfileWorkspaceOptions, "onClose"> | undefined,
-		callbacks: SettingsCallbacks,
-	): void {
-		if (profiles === undefined) {
-			callbacks.onProfilesOpen();
-			return;
-		}
-		this.profiles = new ProfileWorkspaceComponent({
-			...profiles,
-			onClose: () => this.hideProfiles(),
-		});
-	}
+  private refreshSettingsList(): void {
+    const selectedItemId = this.settingsList.selectedItemId();
+    this.rebuildAllItems();
+    this.replaceSettingsList(selectedItemId);
+  }
 
-	private hideProfiles(): void {
-		this.profiles = undefined;
-		this.focus = "settings";
-	}
+  private refreshDebugMode(enabled: boolean): void {
+    this.settingsList.updateValue("debug-mode", enabled ? "true" : "false");
+    this.categories = settingsCategories([...this.settingsTabMap.values()]).filter(
+      (category) => category !== "debug" || enabled,
+    );
+    this.replaceCategoryList();
+  }
 
-	private createCategoryList(callbacks: SettingsCallbacks): SelectList {
-		const list = new SelectList(
-			settingsCategories().map((category) => ({
-				value: category,
-				label: settingsCategoryLabel(category),
-				description: `${this.itemsForCategory(category).length} settings`,
-			})),
-			settingsCategories().length,
-			getSelectListTheme(),
-			SETTINGS_SUBMENU_SELECT_LIST_LAYOUT,
-		);
-		list.setSelectedIndex(settingsCategories().indexOf(this.activeCategory));
-		list.onSelectionChange = (item) => this.selectCategory(item.value as SettingsCategory, false);
-		list.onSelect = (item) => this.selectCategory(item.value as SettingsCategory, true);
-		list.onCancel = callbacks.onCancel;
-		return list;
-	}
+  private itemsForCategory(category: SettingsCategory): SettingItem[] {
+    return this.allItems.filter(
+      (item) => (this.categoryById.get(item.id) ?? categorizeSetting(item.id)) === category,
+    );
+  }
 
-	private createSettingsList(initialItemId: string | undefined): SettingsList {
-		return new SettingsList(
-			this.itemsForCategory(this.activeCategory),
-			10,
-			getSettingsListTheme(),
-			this.changeSetting,
-			() => {
-				this.focus = "categories";
-			},
-			{ enableSearch: true, ...(initialItemId === undefined ? {} : { initialItemId }) },
-		);
-	}
+  private settingsContent(
+    width: number,
+    context?: RenderContext,
+    includeInspector = true,
+  ): string[] {
+    if (this.activeCategory === "profiles" && this.profilesWorkspace !== undefined) {
+      return this.profilesWorkspace.render(width, context);
+    }
+    if (this.directContent.has(this.activeCategory)) {
+      return this.directContent.render(
+        this.activeCategory,
+        width,
+        this.focus === "settings",
+        context,
+      );
+    }
+    const lines = this.settingsList.render(width, context);
+    return includeInspector && this.shouldRenderInlineInspector()
+      ? [...lines, ...this.inspectorLines(width)]
+      : lines;
+  }
 
-	private selectCategory(category: SettingsCategory, open: boolean): void {
-		if (category !== this.activeCategory) {
-			this.activeCategory = category;
-			this.settingsList = this.createSettingsList(undefined);
-		}
-		if (open) this.focus = "settings";
-	}
+  private shouldRenderInlineInspector(): boolean {
+    return (
+      !(this.activeCategory === "profiles" && this.profilesWorkspace !== undefined) &&
+      !this.directContent.has(this.activeCategory) &&
+      !this.settingsList.isSubmenuOpen()
+    );
+  }
 
-	private itemsForCategory(category: SettingsCategory): SettingItem[] {
-		return this.allItems.filter((item) => categorizeSetting(item.id) === category || item.group === settingsCategoryLabel(category));
-	}
+  private inspectorLines(width: number): string[] {
+    return settingsWorkspaceInspectorLines({
+      width,
+      focus: this.focus,
+      submenuOpen: this.settingsList.isSubmenuOpen(),
+      selectedId: this.settingsList.selectedItemId(),
+      items: this.allItems,
+      categoryIcon: this.categoryIcons[this.activeCategory] ?? "?",
+      count: this.itemsForCategory(this.activeCategory).length,
+      label: this.categoryDisplayLabel(this.activeCategory),
+      category: this.activeCategory,
+      settingsTabMap: this.settingsTabMap,
+    });
+  }
 
-	private renderWide(width: number, context?: RenderContext): string[] {
-		const sidebarWidth = Math.min(SETTINGS_SIDEBAR_COLUMNS, Math.max(20, Math.floor(width * 0.28)));
-		const contentWidth = Math.max(20, width - sidebarWidth - 3);
-		const header = [
-			theme.bold(theme.fg("accent", truncateToWidth(`settings · ${settingsCategoryLabel(this.activeCategory)}`, width, ""))),
-			theme.fg("muted", truncateToWidth("tab or left/right switch panes · enter/click opens · esc backs out", width, "")),
-		];
-		const categories = this.categoryList.render(sidebarWidth, context?.offset(0, header.length));
-		const settings = this.settingsList.render(contentWidth, context?.offset(sidebarWidth + 3, header.length));
-		const rows = Math.max(categories.length, settings.length);
-		const body: string[] = [];
-		for (let index = 0; index < rows; index += 1) {
-			const left = categories[index] ?? "";
-			const right = settings[index] ?? "";
-			body.push(`${padVisible(left, sidebarWidth)} │ ${right}`);
-		}
-		return [...header, ...body];
-	}
+  private setSettingsViewport(bodyRows: number, width: number, reserveInspector: boolean): void {
+    const inspectorRows = reserveInspector ? this.inspectorLines(width).length : 0;
+    const visibleRows = Math.max(1, bodyRows - inspectorRows);
+    if (this.activeCategory === "profiles" && this.profilesWorkspace !== undefined) {
+      this.profilesWorkspace.setMaxVisible(visibleRows);
+    } else if (this.directContent.has(this.activeCategory)) {
+      this.directContent.setViewportRows(
+        this.activeCategory,
+        visibleRows,
+        this.focus === "settings",
+      );
+    } else {
+      this.settingsList.setMaxVisible(visibleRows);
+    }
+  }
 
-	private renderNarrow(width: number, context?: RenderContext): string[] {
-		const inCategories = this.focus === "categories";
-		const title = inCategories ? "settings · categories" : `settings · ${settingsCategoryLabel(this.activeCategory)}`;
-		const hint = inCategories
-			? "enter/right opens · esc closes"
-			: "tab/left categories · esc back";
-		const content = inCategories ? this.categoryList : this.settingsList;
-		return [
-			theme.bold(theme.fg("accent", truncateToWidth(title, width, ""))),
-			theme.fg("muted", truncateToWidth(hint, width, "")),
-			...content.render(width, context?.offset(0, 2)),
-		];
-	}
-}
+  private renderSearch(width: number, context?: RenderContext): string[] {
+    const search = this.searchPalette;
+    if (search === undefined) return [];
+    return renderSettingsSearch({
+      width,
+      ...(context === undefined ? {} : { context }),
+      search,
+      categoryList: this.categoryList,
+      categoryById: this.categoryById,
+      categoryIcons: this.categoryIcons,
+      close: () => {
+        this.searchPalette = undefined;
+        this.focus = "categories";
+        this.replaceCategoryList();
+      },
+      focus: () => {
+        this.focus = "settings";
+      },
+    });
+  }
 
-function padVisible(value: string, width: number): string {
-	return value + " ".repeat(Math.max(0, width - visibleWidth(value)));
+  private renderProfileFocus(width: number, context?: RenderContext): string[] {
+    return renderProfileFocusPane({
+      width,
+      context,
+      focus: this.focus,
+      activeCategory: this.activeCategory,
+      hasProfileWorkspace: this.profilesWorkspace !== undefined,
+      workspace: this.profilesWorkspace,
+    });
+  }
+
+  private renderTwoPane(width: number, context?: RenderContext): string[] {
+    return renderSettingsTwoPane({
+      width,
+      context,
+      focus: this.focus,
+      activeCategory: this.activeCategory,
+      categoryLabel: this.categoryDisplayLabel(this.activeCategory),
+      hasProfileWorkspace: this.profilesWorkspace !== undefined,
+      submenuOpen: this.settingsList.isSubmenuOpen(),
+      contentOwnsFooter: this.focus === "settings" && this.directContent.has(this.activeCategory),
+      categoryList: this.categoryList,
+      focusPane: (focus) => {
+        this.focus = focus;
+      },
+      setSettingsViewport: (bodyRows, contentWidth) =>
+        this.setSettingsViewport(bodyRows, contentWidth, this.shouldRenderInlineInspector()),
+      settingsContent: (contentWidth, contentContext) =>
+        this.settingsContent(contentWidth, contentContext),
+      paneContext: (paneContext, focus) => this.paneContext(paneContext, focus),
+    });
+  }
+
+  private renderThreePane(width: number, context?: RenderContext): string[] {
+    const submenuOpen = this.settingsList.isSubmenuOpen();
+    const hasProfileWorkspace = this.profilesWorkspace !== undefined;
+    return renderSettingsThreePane({
+      width,
+      context,
+      focus: this.focus,
+      activeCategory: this.activeCategory,
+      categoryLabel: this.categoryDisplayLabel(this.activeCategory),
+      hasProfileWorkspace,
+      submenuOpen,
+      contentOwnsFooter: this.focus === "settings" && this.directContent.has(this.activeCategory),
+      fullMainPane:
+        submenuOpen ||
+        this.directContent.has(this.activeCategory) ||
+        (this.activeCategory === "profiles" && hasProfileWorkspace),
+      categoryList: this.categoryList,
+      settingsList: this.settingsList,
+      settingsContent: (contentWidth, contentContext, includeInspector) =>
+        this.settingsContent(contentWidth, contentContext, includeInspector),
+      inspectorLines: (contentWidth) => this.inspectorLines(contentWidth),
+      setSettingsViewport: (bodyRows, contentWidth, reserveInspector) =>
+        this.setSettingsViewport(bodyRows, contentWidth, reserveInspector),
+      paneContext: (paneContext, focus) => this.paneContext(paneContext, focus),
+      setFocus: (focus) => {
+        this.focus = focus;
+      },
+      invalidateDirectContent: () => this.directContent.invalidate(),
+    });
+  }
+
+  private renderNarrow(width: number, context?: RenderContext): string[] {
+    return renderNarrowPane({
+      width,
+      context,
+      focus: this.focus,
+      activeCategory: this.activeCategory,
+      categoryLabel: settingsCategoryLabel(this.activeCategory, this.settingsTabMap),
+      hasProfileWorkspace: this.profilesWorkspace !== undefined,
+      submenuOpen: this.settingsList.isSubmenuOpen(),
+      contentOwnsFooter: this.focus === "settings" && this.directContent.has(this.activeCategory),
+      categoryList: this.categoryList,
+      setSettingsViewport: (bodyRows, paneWidth, reserveInspector) =>
+        this.setSettingsViewport(
+          bodyRows,
+          paneWidth,
+          reserveInspector && this.shouldRenderInlineInspector(),
+        ),
+      settingsContent: (paneWidth, paneContext) => this.settingsContent(paneWidth, paneContext),
+      paneContext: (paneContext, focus) => this.paneContext(paneContext, focus),
+    });
+  }
+
+  private categoryDisplayLabel(category: SettingsCategory): string {
+    return `${this.categoryIcons[category] ?? "?"} ${settingsCategoryLabel(category, this.settingsTabMap)}`;
+  }
 }

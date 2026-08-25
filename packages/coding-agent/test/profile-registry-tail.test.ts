@@ -24,7 +24,10 @@ describe("profile registry tail fields", () => {
         goal: { maxContinuations: 50, maxOutputTokens: 400_000 },
         astEdit: { sgTimeoutMs: 120_000 },
         view: { maxMdFiles: 500 },
-        promptGuidelines: true,
+        promptGuidelines: [
+          { text: "Answer in haiku.", enabled: false },
+          { text: "Cite file:line." },
+        ],
         promptDocs: false,
       }),
     ).toBe(true);
@@ -33,5 +36,8 @@ describe("profile registry tail fields", () => {
   it("rejects invalid tail field types", () => {
     expect(Value.Check(TAIL_SCHEMA, { digest: { maxShown: "ten" } })).toBe(false);
     expect(Value.Check(TAIL_SCHEMA, { promptDocs: "yes" })).toBe(false);
+    // The profile field is a guideline list, never the legacy boolean switch.
+    expect(Value.Check(TAIL_SCHEMA, { promptGuidelines: true })).toBe(false);
+    expect(Value.Check(TAIL_SCHEMA, { promptGuidelines: [{ text: "" }] })).toBe(false);
   });
 });

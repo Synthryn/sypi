@@ -16,8 +16,11 @@ describe("core/secrets", () => {
     expect(isSecretFile("/certs/server.pem")).toBe(true);
     expect(isSecretFile("/home/u/.aws/credentials")).toBe(true);
     expect(isSecretFile("/repo/gcp-service-account-prod.json")).toBe(true);
+    // A remote url in .git/config routinely carries a token.
+    expect(isSecretFile("/repo/.git/config")).toBe(true);
     expect(isSecretFile("/repo/src/index.ts")).toBe(false);
     expect(isSecretFile("/repo/README.md")).toBe(false);
+    expect(isSecretFile("/repo/config")).toBe(false);
   });
 
   it("masks values shape-preserving, deterministic, never identity", () => {

@@ -11,7 +11,7 @@ declare const toolContext: ExecutionToolContext;
 
 const readTool = createReadTool();
 
-new AgentHarness({ models, model, session, tools: [readTool], toolContext });
+void new AgentHarness({ models, model, session, tools: [readTool], toolContext });
 
 // @ts-expect-error Context-requiring tools must be paired with toolContext.
-new AgentHarness({ models, model, session, tools: [readTool] });
+void new AgentHarness({ models, model, session, tools: [readTool] });

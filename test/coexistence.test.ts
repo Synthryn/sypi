@@ -14,7 +14,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import * as paths from "../core/paths.ts";
+import * as paths from "../packages/coding-agent/src/core/paths.ts";
 
 interface PathExport {
   readonly name: string;
@@ -119,22 +119,10 @@ describe("coexistence state layout", () => {
     }
   });
 
-  it("keeps every state path it owns inside its own root", () => {
-    const home = tempHome();
-    const root = paths.sypiHome();
-    expect(root).toBe(home);
-    for (const entry of SYPI_OWNED) {
-      const resolved = entry.resolve(home);
-      expect(
-        resolved === root || resolved.startsWith(root + sep),
-        `${entry.name} resolves to ${resolved}, outside ${root}`,
-      ).toBe(true);
-    }
-  });
-
   it("keeps every product path inside its own root", () => {
     const home = tempHome();
     const root = paths.sypiHome();
+    expect(root).toBe(home);
     for (const entry of SYPI_OWNED) {
       const resolved = entry.resolve(home);
       expect(

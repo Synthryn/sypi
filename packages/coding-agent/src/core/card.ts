@@ -1,6 +1,6 @@
 /**
  * Package-owned bordered-card adapter for shared tool-result surfaces.
- * renders through: collapsed header + footer, full payload behind ctrl+o.
+ * renders through: collapsed header + footer, full payload behind a click.
  */
 import { clampLines, type Component } from "@synthryn/sypi-tui";
 import type { ThemeColor } from "../modes/interactive/theme/theme.ts";
@@ -8,7 +8,7 @@ import type { ThemeColor } from "../modes/interactive/theme/theme.ts";
 /** A theme colouring function — `theme.fg`, or a test double. */
 export type Fg = (color: ThemeColor, text: string) => string;
 
-export const EXPAND_HINT = "ctrl+o for full output";
+export const EXPAND_HINT = "click to expand";
 
 export { frameCard } from "./tui/card.ts";
 

@@ -1,7 +1,7 @@
 /**
  * Exercise the session storage backend end to end on whatever runtime is
  * executing it: open through core's factory, migrate, create a session, write
- * and read an entry, list and delete. The report carries counts, not verdicts —
+ * and read an entry, list and delete. The report carries counts, not verdicts.
  * the runner decides what they must be.
  */
 import { existsSync, mkdirSync } from "node:fs";

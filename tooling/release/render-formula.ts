@@ -2,7 +2,7 @@
  * Render the Homebrew formula for a release from its checksum manifest.
  *
  * A formula is data, not code: version, four URLs, four digests. Generating it
- * from `checksums.txt` is the only way the digests can be right — a formula
+ * from `checksums.txt` is the only way to produce correct digests. A formula
  * edited by hand is a formula that installs the previous release's bytes.
  *
  * Emitted to stdout, or to the path given as the second argument.
@@ -11,7 +11,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 
-const REPO = "jardo5/sypi";
+const REPO = "Synthryn/sypi";
 
 /** Homebrew's platform vocabulary, mapped onto the release asset names. */
 const SLOTS = [
@@ -90,4 +90,4 @@ function main(): void {
 }
 
 // Importable for its tests; only the direct invocation reads stdin.
-if (process.argv[1]?.endsWith("render-formula.ts") === true) main();
+if (import.meta.main) main();

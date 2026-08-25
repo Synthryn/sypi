@@ -96,5 +96,11 @@ const result = await ctx.providerAuth({
 The result reports only configuration status and method. It never returns a
 token, API key, credential path, endpoint, or transport. Use `catalog` first
 to discover host-declared providers; do not invent an ID that is absent from
-that catalog. See [Authoring extensions](authoring-extensions.md) for package
+that catalog. See [Write an extension](../build/write-an-extension.md) for package
 manifest, compatibility, state, and test requirements.
+
+## Next
+
+- [Write an extension](../build/write-an-extension.md) — the package contract every optional extension follows
+- [Contribute to SyPi](../build/contribute.md) — the gate a change has to pass before it lands
+- [Connect a model provider](../start/connect-a-model.md) — what a user does with the provider you add

@@ -2,6 +2,12 @@ node_modules
 *.log
 .DS_Store
 dist/
+# credentials and env files are never committed
+.env*
+key.env
+# tsc incremental build info and tool caches (oxfmt/oxlint do not support
+# caching in the pinned versions; this stays reserved for future use)
+.cache/
 # fetched release binaries, pinned and checksummed by vendor/manifest.json
 packages/coding-agent/vendor/bin/
 # built and copied native libraries, produced by scripts/vendor-sqlite-library.ts
@@ -11,9 +17,14 @@ site/site/
 
 # Local tool files. Backstop only; do not create these in repository work.
 tasks/
+# sypi-plan's task-board runtime is a shipped package dir named tasks/; its
+# compiled outputs must stay trackable (the pattern above is the local-dir
+# backstop, this negation is the one real exception).
+!packages/extensions/core/sypi-plan/tasks/
 # Local planning ledger; kept task-local rather than shipped documentation.
 tasks/core-absorption-ledger.md
 .ordna/
+.sypi/
 QUESTIONS.md
 QUESTIONS-NOW.md
 PLAN.md
@@ -36,12 +47,16 @@ CLAUDE.local.md
 .ai/
 scratchpad/
 *.session.json
+*-last-session-*-socket.txt
 __pycache__/
 
 # reference material and docs about it are never committed
 docs/reference-material.md
 
 AGENTS.md
+.codegraph/
+.mcp.json
+opencode.jsonc
 
 # Benchmarks and performance measurement are internal-only: they name competing
 # harnesses in order to run them, and their results are not a shipped artifact.
@@ -51,5 +66,25 @@ AGENTS.md
 # live runs require explicit owner inputs and retain results outside this tree.
 test/bench/*
 !test/bench/harness/
+!test/bench/parity.ts
+# Token-overhead reports are generated measurement output; keep them local.
+packages/coding-agent/test/bench/token-overhead/results/
+# The tracked edit-benchmark gate (test/edit-benchmark.test.ts) imports this
+# deterministic six-module chain, so it ships; the corpus fixtures, recorded
+# results, and live-run drivers beside it stay internal per the policy above.
+!test/bench/edit/
+test/bench/edit/*
+!test/bench/edit/candidates.ts
+!test/bench/edit/schema.ts
+!test/bench/edit/caps.ts
+!test/bench/edit/corpus.ts
+!test/bench/edit/failures.ts
+!test/bench/edit/score.ts
 vitest.bench.config.ts
 Dockerfile.bench
+
+# Magic Context plugin working dir
+.cortexkit/
+
+# Private benchmark harness, corpus, and results (never committed)
+benchmarks/

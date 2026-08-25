@@ -13,43 +13,43 @@ type SessionsLoader = (onProgress?: SessionListProgress) => Promise<SessionInfo[
 
 /** Show TUI session selector and return selected session path or null if cancelled */
 export async function selectSession(
-	currentSessionsLoader: SessionsLoader,
-	allSessionsLoader: SessionsLoader,
-	settingsManager: SettingsManager,
+  currentSessionsLoader: SessionsLoader,
+  allSessionsLoader: SessionsLoader,
+  settingsManager: SettingsManager,
 ): Promise<string | null> {
-	const ui = await createStartupTui(settingsManager);
-	return new Promise((resolve) => {
-		const keybindings = KeybindingsManager.create();
-		setKeybindings(keybindings);
-		let resolved = false;
+  const ui = await createStartupTui(settingsManager);
+  return new Promise((resolve) => {
+    const keybindings = KeybindingsManager.create();
+    setKeybindings(keybindings);
+    let resolved = false;
 
-		const selector = new SessionSelectorComponent(
-			currentSessionsLoader,
-			allSessionsLoader,
-			(path: string) => {
-				if (!resolved) {
-					resolved = true;
-					ui.stop();
-					resolve(path);
-				}
-			},
-			() => {
-				if (!resolved) {
-					resolved = true;
-					ui.stop();
-					resolve(null);
-				}
-			},
-			() => {
-				ui.stop();
-				process.exit(0);
-			},
-			() => ui.requestRender(),
-			{ showRenameHint: false, keybindings },
-		);
+    const selector = new SessionSelectorComponent(
+      currentSessionsLoader,
+      allSessionsLoader,
+      (path: string) => {
+        if (!resolved) {
+          resolved = true;
+          ui.stop();
+          resolve(path);
+        }
+      },
+      () => {
+        if (!resolved) {
+          resolved = true;
+          ui.stop();
+          resolve(null);
+        }
+      },
+      () => {
+        ui.stop();
+        process.exit(0);
+      },
+      () => ui.requestRender(),
+      { showRenameHint: false, keybindings },
+    );
 
-		ui.addChild(selector);
-		ui.setFocus(selector.getSessionList());
-		startStartupTui(ui, settingsManager);
-	});
+    ui.addChild(selector);
+    ui.setFocus(selector.getSessionList());
+    startStartupTui(ui, settingsManager);
+  });
 }

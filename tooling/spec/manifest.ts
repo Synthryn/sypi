@@ -1,10 +1,10 @@
 /**
- * spec/manifest.json — schema, parsing, and the tree-local checks (coverage,
+ * spec/manifest.json contains the schema, parsing, and tree-local checks (coverage,
  * hash freshness, editorial-relock chains). Pure: no git, no process exit, no
  * output. `scripts/check-spec.ts` drives it and owns every side effect.
  */
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** File in `spec/` that documents the directory rather than stating a contract. */
@@ -37,9 +37,9 @@ export interface SpecFileRecord {
 }
 
 export interface SpecManifest {
-  /** `major.minor` — the immutable spec set this manifest describes. */
+  /** `major.minor` identifies the immutable spec set this manifest describes. */
   readonly specSet: string;
-  /** `major.minor` — the extension API's own line, coupled one way to the product. */
+  /** `major.minor` identifies the extension API line coupled to the product. */
   readonly extensionApi: string;
   readonly files: Readonly<Record<string, SpecFileRecord>>;
 }
@@ -66,9 +66,31 @@ export function hashSpecFile(root: string, name: string): string {
 
 /** Normative spec files on disk, sorted; the README is documentation, not a contract. */
 export function listSpecFiles(root: string): string[] {
-  return readdirSync(join(root, "spec"))
+  const specRoot = join(root, "spec");
+  const markdown = readdirSync(specRoot)
     .filter((n) => n.endsWith(".md") && n !== SPEC_README)
-    .toSorted();
+    .map((n) => n);
+  const contracts = listContractManifests(specRoot);
+  return [...new Set([...markdown, ...contracts])].toSorted();
+}
+
+function listContractManifests(specRoot: string, relative = ""): string[] {
+  const directory = join(specRoot, relative);
+  const entries = readdirSync(directory, { withFileTypes: true });
+  const manifests: string[] = [];
+  for (const entry of entries) {
+    if (entry.name.startsWith(".")) continue;
+    const child = relative === "" ? entry.name : `${relative}/${entry.name}`;
+    if (relative === "" && entry.name === "manifest.json") continue;
+    if (entry.isDirectory()) {
+      if (entry.name !== "schemas") manifests.push(...listContractManifests(specRoot, child));
+      continue;
+    }
+    if (entry.name === "manifest.json" && existsSync(join(specRoot, child))) {
+      manifests.push(child);
+    }
+  }
+  return manifests;
 }
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -233,13 +255,17 @@ export function checkEditorialChains(manifest: SpecManifest): Problem[] {
       if (entry.revision > record.revision) {
         problems.push({
           scope,
-          message: `spec/${name}: re-lock recorded against revision ${entry.revision}, past the current revision ${record.revision}`,
+          message:
+            `spec/${name}: re-lock recorded against revision ${entry.revision}, past the current revision ${record.revision}` +
+            " — move the re-lock into the current revision or bump the revision",
         });
       }
       if (entry.from === entry.to) {
         problems.push({
           scope,
-          message: `spec/${name}: re-lock at revision ${entry.revision} records no byte change`,
+          message:
+            `spec/${name}: re-lock at revision ${entry.revision} records no byte change` +
+            " — remove the entry or record the actual hashes",
         });
       }
     }
@@ -252,7 +278,9 @@ export function checkEditorialChains(manifest: SpecManifest): Problem[] {
       if (here.from !== prev.to) {
         problems.push({
           scope,
-          message: `spec/${name}: re-lock chain broken at entry ${i} — "from" does not continue the previous "to"`,
+          message:
+            `spec/${name}: re-lock chain broken at entry ${i} — "from" does not continue the previous "to"` +
+            ` — set "from" to the previous entry's "to"`,
         });
       }
     }

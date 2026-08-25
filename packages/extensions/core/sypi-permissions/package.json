@@ -1,0 +1,50 @@
+{
+  "name": "@synthryn/sypi-permissions",
+  "version": "0.5.0",
+  "description": "Define approval policy and quarantine untrusted content before tool calls reach host authority. Use it when you need explicit allow, deny, or ask rules for paths and commands. Primary capability: the permissions policy source; it has no separate command or model tool.",
+  "keywords": [
+    "extension",
+    "permissions",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
+  "license": "MIT",
+  "files": [
+    "README.md",
+    "channel.ts",
+    "channel.js",
+    "config.ts",
+    "config.js",
+    "guard.ts",
+    "guard.js",
+    "index.ts",
+    "index.js",
+    "policy.ts",
+    "policy.js",
+    "seeds.ts",
+    "seeds.js",
+    "THIRD-PARTY-NOTICES"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./index.js",
+  "scripts": {
+    "build": "tsgo -p tsconfig.build.json && oxfmt --write *.js"
+  },
+  "peerDependencies": {
+    "@synthryn/sypi-coding-agent": "0.5.0",
+    "typebox": "^1"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "sypi": {
+    "extensionApi": ">=0.4 <0.5",
+    "extensions": [
+      "index.js"
+    ]
+  }
+}
