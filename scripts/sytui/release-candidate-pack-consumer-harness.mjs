@@ -162,7 +162,6 @@ async function createAppWorkload() {
 
   ${consumerSemanticHarnessSource()}
   ${consumerAdapterHarnessSource()}
-
   current.input.emitData("\\u001b[A");
   const keyStep = await current.app.step();
   assert.ok(keyStep.events.some((receipt) => receipt.event.type === "key"), "packed key input was not observed");

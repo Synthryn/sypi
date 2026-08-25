@@ -13,6 +13,11 @@ export const RELEASE_CANDIDATE_PACK_CONSUMER_BUDGETS = Object.freeze({
     nextSplit: "consumer fixture source from tarball staging",
   }),
   "scripts/sytui/release-candidate-pack-consumer-harness.mjs": budget(245, 20, "split"),
+  "scripts/sytui/release-candidate-pack-consumer-pointer.mjs": budget(
+    132,
+    1,
+    "pointer fixture execution from packed consumer workload setup",
+  ),
   "scripts/sytui/release-candidate-pack-consumer-adapters.mjs": budget(
     190,
     32,
