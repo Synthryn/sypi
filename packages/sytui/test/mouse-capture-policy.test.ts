@@ -70,6 +70,37 @@ describe("SyTUI public mouse capture policy", () => {
     await expect(app.dispose()).resolves.toMatchObject({ outcome: "closed" });
   });
 
+  it("rejects an explicit false style when the host negotiated capture", () => {
+    expect(() =>
+      createSytuiApp({
+        source: createAppSource({
+          initialState: null,
+          render: () => Text({ text: "hello" }),
+        }),
+        styleEnvironment: { mouse: false },
+        advanced: {
+          environment: {
+            capabilities: { mouse: true, route: "direct" },
+            inputIsTTY: true,
+            outputIsTTY: true,
+            platform: "linux",
+            rawModeAvailable: true,
+            route: "direct",
+            term: "xterm-256color",
+          },
+          input: new TestInput(),
+          mouseCapture: "auto",
+          output: new TestOutput(),
+        },
+      }),
+    ).toThrowError(
+      expect.objectContaining({
+        code: "SYTUI_APP_INVALID_STATE",
+        message: "style mouse interaction must match negotiated terminal mouse capture",
+      }),
+    );
+  });
+
   it.each([
     {
       label: "tmux without evidence in auto mode",

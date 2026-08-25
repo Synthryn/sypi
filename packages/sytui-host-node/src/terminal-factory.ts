@@ -119,6 +119,7 @@ function resolveNodeEnvironment<State, Root>(
   const route = readRouteHint(hostEnvironment);
   const inputIsTTY = hostEnvironment.inputIsTTY ?? false;
   const outputIsTTY = hostEnvironment.outputIsTTY ?? false;
+  const mouseCapture = options.mouseCapture ?? options.environment?.mouseCapture;
   const resizeSource = options.resizeSource ?? options.environment?.resizeSource;
   const dimensions =
     parseTerminalDimensions(options.dimensions) ??
@@ -146,9 +147,7 @@ function resolveNodeEnvironment<State, Root>(
     ...(hostEnvironment.capabilities === undefined
       ? {}
       : { capabilities: hostEnvironment.capabilities }),
-    ...(options.environment?.mouseCapture === undefined
-      ? {}
-      : { mouseCapture: options.environment.mouseCapture }),
+    ...(mouseCapture === undefined ? {} : { mouseCapture }),
     ...(hostEnvironment.term === undefined ? {} : { term: hostEnvironment.term }),
     ...(route === undefined ? {} : { route }),
   });

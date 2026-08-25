@@ -53,7 +53,7 @@ export interface TerminalAppFacadeOptions<State, Root> extends Omit<TerminalAppO
   /** Host evidence used to derive conservative style defaults. */
   readonly environment?: TerminalAppHostEnvironment;
   readonly source: TerminalAppSource<State, Root>;
-  /** Optional style overrides validated against the owning terminal route. */
+  /** Optional style overrides; mouse must match the host-owned route selection. */
   readonly styleEnvironment?: StyleEnvironment;
   /** Optional physical mouse-reporting policy retained by the host selection. */
   readonly mouseCapture?: PlatformMouseCapturePolicy;
@@ -468,8 +468,12 @@ function validateStyleOverride(
   if (override.noColor === false && override.colorDepth === "monochrome") {
     throw incoherentStyleOverride("noColor=false cannot use a monochrome color depth");
   }
-  if (override.mouse === true && !mouseCapability) {
-    throw incoherentStyleOverride("mouse=true requires negotiated terminal mouse capture");
+  if (override.mouse !== undefined && override.mouse !== mouseCapability) {
+    throw incoherentStyleOverride(
+      mouseCapability
+        ? "mouse=false cannot override negotiated terminal mouse capture"
+        : "mouse=true requires negotiated terminal mouse capture",
+    );
   }
   if (override.ascii === false && defaults.ascii === true) {
     throw incoherentStyleOverride("ascii=false cannot override a conservative ASCII terminal");

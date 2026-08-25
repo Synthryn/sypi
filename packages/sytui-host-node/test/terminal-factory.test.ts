@@ -636,6 +636,106 @@ describe("terminal app factory", () => {
     );
   });
 
+  it.each([
+    {
+      label: "direct route with automatic capture",
+      environment: {
+        inputIsTTY: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+      mouseCapture: "auto" as const,
+    },
+    {
+      label: "direct route with requested capture",
+      environment: {
+        inputIsTTY: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+      mouseCapture: "capture" as const,
+    },
+    {
+      label: "tmux route with matching witness",
+      environment: {
+        capabilities: { mouse: true, route: "tmux" as const },
+        inputIsTTY: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        route: "tmux" as const,
+        term: "xterm-256color",
+      },
+      mouseCapture: "auto" as const,
+    },
+    {
+      label: "SSH route with matching witness",
+      environment: {
+        capabilities: { mouse: true, route: "ssh" as const },
+        inputIsTTY: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        route: "ssh" as const,
+        term: "xterm-256color",
+      },
+      mouseCapture: "capture" as const,
+    },
+    {
+      label: "ConPTY route with matching witness",
+      environment: {
+        capabilities: { mouse: true },
+        conptyBuild: { major: 10, minor: 0, build: 17_763 },
+        inputIsTTY: true,
+        outputIsTTY: true,
+        platform: "win32",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+      mouseCapture: "capture" as const,
+    },
+  ])(
+    "rejects a false style override for host-owned capture on $label",
+    ({ environment, mouseCapture }) => {
+      expect(() =>
+        createNodeTerminalApp({
+          ...factoryOptions(new FactoryInput(), new FactoryOutput()),
+          environment,
+          mouseCapture,
+          styleEnvironment: { mouse: false },
+        }),
+      ).toThrowError(
+        expect.objectContaining({
+          code: "SYTUI_APP_INVALID_STATE",
+          received: "mouse=false cannot override negotiated terminal mouse capture",
+        }),
+      );
+    },
+  );
+
+  it("accepts an explicit false style override when passthrough owns the route", () => {
+    const runtime = createNodeTerminalApp({
+      ...factoryOptions(new FactoryInput(), new FactoryOutput()),
+      environment: {
+        inputIsTTY: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+      mouseCapture: "passthrough",
+      styleEnvironment: { mouse: false },
+    });
+
+    expect(runtime.selection.modes.mouse).toBe(false);
+    expect(runtime.app.styleEnvironment.mouse).toBe(false);
+    runtime.app.dispose();
+  });
+
   it("restores terminal selection passthrough without acquiring mouse mode", async () => {
     const input = new FactoryInput();
     const output = new FactoryOutput();

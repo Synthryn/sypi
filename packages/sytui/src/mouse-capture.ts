@@ -24,15 +24,21 @@ export function applyMouseCaptureStyle(
 ): PublicTypes.StyleEnvironment | undefined {
   const policy = advanced?.mouseCapture ?? advanced?.environment?.mouseCapture;
   const capability = routeMouseCapability(advanced);
-  const passthrough = policy === "passthrough" || capability === false;
-  if (!passthrough) return styleEnvironment;
-  if (styleEnvironment?.mouse === true) {
+  const negotiatedCapability = policy === "passthrough" ? false : capability;
+  if (
+    negotiatedCapability !== undefined &&
+    styleEnvironment?.mouse !== undefined &&
+    styleEnvironment.mouse !== negotiatedCapability
+  ) {
     throw new SytuiAppError({
       code: "SYTUI_APP_INVALID_STATE",
-      message: "style mouse interaction requires negotiated terminal mouse capture",
-      remedy: "remove styleEnvironment.mouse or request mouseCapture: capture",
+      message: negotiatedCapability
+        ? "style mouse interaction must match negotiated terminal mouse capture"
+        : "style mouse interaction requires negotiated terminal mouse capture",
+      remedy: "remove styleEnvironment.mouse or align it with host-negotiated mouse capture",
     });
   }
+  if (negotiatedCapability !== false) return styleEnvironment;
   return Object.freeze({ ...styleEnvironment, mouse: false });
 }
 
