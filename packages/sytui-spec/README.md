@@ -11,7 +11,7 @@ Unknown critical features refuse with a stable code and remedy; unavailable
 optional features remain explicit. Stale capability observations become typed
 unknown evidence tied to their route generation.
 
-The `sytui.core:0.7` boundary has seven closed JSON Schema 2020-12 documents
+The `sytui.core:0.8` boundary has seven closed JSON Schema 2020-12 documents
 and explicit entrypoints for scene, semantic, cell, terminal, capability,
 accessibility, extension, scenario, trace, and benchmark records. Every object
 schema denies additional properties. Abstract 64-bit values use bounded
@@ -24,9 +24,9 @@ Both validate the complete candidate before producing RFC 8785 bytes or a
 SHA-256 hash. Rejected candidates are never mutated.
 
 The structural schema catalog and canonical vectors are immutable artifacts
-under `spec/sytui`. Revision `0.7` admits pointer-only action bindings while
-preserving the explicit keyboard-route default at projection boundaries; the
-exact `0.1` through `0.6` manifests and all trusted-ledger entries
+under `spec/sytui`. Revision `0.8` admits explicitly pointer-inert action
+bindings while preserving the projection default for omitted pointer routes;
+the exact `0.1` through `0.7` manifests and all trusted-ledger entries
 remain available for audit
 and refusal checks. This package does not infer a contract revision from a
 package version, adapter, profile, or observed terminal capability.

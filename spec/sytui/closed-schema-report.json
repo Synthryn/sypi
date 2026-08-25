@@ -1,16 +1,16 @@
 {
-  "reportRevision": "0.7",
-  "contractRevision": "sytui.core:0.7",
+  "reportRevision": "0.8",
+  "contractRevision": "sytui.core:0.8",
   "schemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "canonicalization": "RFC8785",
   "closure": "additionalProperties-false-on-every-object-schema",
-  "manifestDigest": "32159b17ba8efb0337794f9305eb4f83b0c4fa4393b3aa87eb8dc0eab987c7b0",
+  "manifestDigest": "ce03953d55e5a3e270c256e9cba84a335c4c6f4f43ea8bac6b1b233d7af4ce01",
   "identityDecision": {
     "kind": "new-minor-revision",
-    "from": "sytui.core:0.6",
-    "to": "sytui.core:0.7",
-    "previousManifestDigest": "279b09fcb891039cc4c74096941242fe97f88673d81a8b4c3557982b4021bb89",
-    "reason": "pointer-only action bindings extend the immutable 0.6 scene schema"
+    "from": "sytui.core:0.7",
+    "to": "sytui.core:0.8",
+    "previousManifestDigest": "32159b17ba8efb0337794f9305eb4f83b0c4fa4393b3aa87eb8dc0eab987c7b0",
+    "reason": "explicitly empty pointer routes extend the immutable 0.7 scene schema"
   },
   "documents": [
     {
@@ -55,9 +55,9 @@
     },
     {
       "contractId": "sytui.core",
-      "revision": "0.7",
+      "revision": "0.8",
       "path": "schemas/sytui.core.schema.json",
-      "canonicalSha256": "7c95c690d08404153461c423fbcbba8e2fba2e0240ecfbc837a36bd83b24b6f1",
+      "canonicalSha256": "0cb36db6c8e05aea2282c201bceee383bbaa60e6fd1ceb4119d9e23416d1a3cf",
       "closedObjectSchemas": 42,
       "entrypoints": [
         "CapabilityRequest",
@@ -81,5 +81,5 @@
       "entrypoints": ["BenchmarkEnvironment", "BenchmarkResult", "TraceGap", "TraceRecord"]
     }
   ],
-  "catalogDigest": "7bbaeae372ca537a775980a7ae76e2d8e48071270f671706ce2e89c43d3aa09b"
+  "catalogDigest": "a8eb3470dee9ab1427180705a9f09518ed0710365de08496811bc847d4424ba9"
 }

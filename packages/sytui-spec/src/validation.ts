@@ -55,7 +55,7 @@ export function validateSceneNode(value: unknown): ContractResult<JsonValue> {
       remedy: schemaIssue.remedy,
       context: contractErrorContext({
         contractId: "sytui.core",
-        contractRevision: "0.7",
+        contractRevision: "0.8",
       }),
     });
   }
@@ -160,10 +160,12 @@ function validationContext(schemaId: ContractSchemaId, candidate: JsonValue) {
   });
 }
 
-function schemaRevision(schemaId: ContractSchemaId): "0.2" | "0.3" | "0.4" | "0.5" | "0.6" | "0.7" {
+function schemaRevision(
+  schemaId: ContractSchemaId,
+): "0.2" | "0.3" | "0.4" | "0.5" | "0.6" | "0.7" | "0.8" {
   switch (schemaContractId(schemaId)) {
     case "sytui.core":
-      return "0.7";
+      return "0.8";
     case "events":
     case "accessibility":
       return "0.4";

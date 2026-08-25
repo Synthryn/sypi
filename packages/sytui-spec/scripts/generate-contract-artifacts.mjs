@@ -114,7 +114,7 @@ function semantic(role, name, relationships = [], checked = null) {
 
 function sceneSnapshot() {
   return {
-    spec: { contractId: "sytui.core", revision: "0.7" },
+    spec: { contractId: "sytui.core", revision: "0.8" },
     sessionGeneration: "1",
     baseRevision: null,
     revision: "1",
@@ -350,7 +350,7 @@ function failureRecord() {
     remedy: "retry the task after checking the extension state",
     terminalOutcome: "failed",
     contractId: "sytui.core",
-    contractRevision: "0.7",
+    contractRevision: "0.8",
     instanceId: "1",
     correlationId: "1",
     generation: "1",
@@ -368,7 +368,7 @@ function extensionManifest() {
     artifactVersion: "1.0.0",
     artifactDigest: shaA,
     contractId: "sytui.core",
-    contractRevision: "0.7",
+    contractRevision: "0.8",
     semanticHash: shaB,
     contributionId: "example.extension",
     displayName: "Example extension",
@@ -497,6 +497,15 @@ const validInputs = [
       return input;
     })(),
   ],
+  [
+    "scene-keyboard-only",
+    "SceneSnapshot",
+    (() => {
+      const input = sceneSnapshot();
+      input.nodes[1].bindings[0].pointerRoutes = [];
+      return input;
+    })(),
+  ],
   ["semantic", "SemanticSnapshot", semanticSnapshot()],
   ["cell-frame", "CellFrame", cellFrame()],
   ["terminal-transaction", "TerminalTransaction", terminalTransaction()],
@@ -601,12 +610,12 @@ const invalidInputs = [
     expectedCode: "SYTUI_ID_OUT_OF_RANGE",
   },
   {
-    id: "keyboard-without-pointer-parity",
+    id: "pointer-routes-omitted",
     schemaId: "SceneSnapshot",
     kind: "value",
     value: (() => {
       const input = sceneSnapshot();
-      input.nodes[1].bindings[0].pointerRoutes = [];
+      delete input.nodes[1].bindings[0].pointerRoutes;
       return input;
     })(),
     expectedCode: "SYTUI_SCHEMA_VALIDATION_FAILED",
@@ -907,7 +916,7 @@ for (const [contractId, schemaDocument] of Object.entries(SCHEMA_DOCUMENTS)) {
     contractId,
     revision:
       contractId === "sytui.core"
-        ? "0.7"
+        ? "0.8"
         : contractId === "events" || contractId === "accessibility"
           ? "0.4"
           : "0.2",
@@ -931,18 +940,18 @@ for (const documentReport of sortedDocumentReports) {
   }
 }
 const reportPayload = {
-  reportRevision: "0.7",
-  contractRevision: "sytui.core:0.7",
+  reportRevision: "0.8",
+  contractRevision: "sytui.core:0.8",
   schemaDialect: "https://json-schema.org/draft/2020-12/schema",
   canonicalization: "RFC8785",
   closure: "additionalProperties-false-on-every-object-schema",
   manifestDigest: manifest.manifestDigest,
   identityDecision: {
     kind: "new-minor-revision",
-    from: "sytui.core:0.6",
-    to: "sytui.core:0.7",
-    previousManifestDigest: "279b09fcb891039cc4c74096941242fe97f88673d81a8b4c3557982b4021bb89",
-    reason: "pointer-only action bindings extend the immutable 0.6 scene schema",
+    from: "sytui.core:0.7",
+    to: "sytui.core:0.8",
+    previousManifestDigest: "32159b17ba8efb0337794f9305eb4f83b0c4fa4393b3aa87eb8dc0eab987c7b0",
+    reason: "explicitly empty pointer routes extend the immutable 0.7 scene schema",
   },
   documents: sortedDocumentReports,
 };
@@ -973,8 +982,8 @@ const cases = validInputs.map(([id, schemaId, value]) => {
   };
 });
 const canonicalValuesArtifact = {
-  fixtureRevision: "0.7",
-  contractRevision: "sytui.core:0.7",
+  fixtureRevision: "0.8",
+  contractRevision: "sytui.core:0.8",
   canonicalization: "RFC8785-after-closed-schema-validation",
   schemaCatalogDigest: report.catalogDigest,
   cases,
@@ -988,7 +997,7 @@ const invalidLines = invalidInputs.map(
 );
 const invalidReport = `# SyTUI malformed boundary fixtures
 
-Contract: \`sytui.core:0.7\`
+Contract: \`sytui.core:0.8\`
 
 These vectors are rejected before canonical hashing. Diagnostics contain only
 stable codes, bounded structural paths, and actionable remedies; fixture

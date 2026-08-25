@@ -1,6 +1,6 @@
 # SyTUI malformed boundary fixtures
 
-Contract: `sytui.core:0.7`
+Contract: `sytui.core:0.8`
 
 These vectors are rejected before canonical hashing. Diagnostics contain only
 stable codes, bounded structural paths, and actionable remedies; fixture
@@ -15,7 +15,7 @@ by the package test and do not have a JSON representation.
 | `unknown-scene-field`                   | `SceneSnapshot`         | `SYTUI_SCHEMA_VALIDATION_FAILED` | value         |
 | `missing-required-scene-field`          | `SceneSnapshot`         | `SYTUI_SCHEMA_VALIDATION_FAILED` | value         |
 | `uint64-out-of-range`                   | `SceneSnapshot`         | `SYTUI_ID_OUT_OF_RANGE`          | value         |
-| `keyboard-without-pointer-parity`       | `SceneSnapshot`         | `SYTUI_SCHEMA_VALIDATION_FAILED` | value         |
+| `pointer-routes-omitted`                | `SceneSnapshot`         | `SYTUI_SCHEMA_VALIDATION_FAILED` | value         |
 | `keyboard-routes-omitted`               | `SceneSnapshot`         | `SYTUI_SCHEMA_VALIDATION_FAILED` | value         |
 | `dangling-scene-child`                  | `SceneSnapshot`         | `SYTUI_CROSS_REFERENCE_INVALID`  | value         |
 | `scene-ownership-cycle`                 | `SceneSnapshot`         | `SYTUI_GRAPH_CYCLE`              | value         |

@@ -66,7 +66,9 @@ function canonicalizeValidated(
   }
 }
 
-function schemaRevision(schemaId: ContractSchemaId): "0.2" | "0.3" | "0.4" | "0.5" | "0.6" | "0.7" {
+function schemaRevision(
+  schemaId: ContractSchemaId,
+): "0.2" | "0.3" | "0.4" | "0.5" | "0.6" | "0.7" | "0.8" {
   if (
     [
       "CapabilityRequest",
@@ -81,7 +83,7 @@ function schemaRevision(schemaId: ContractSchemaId): "0.2" | "0.3" | "0.4" | "0.
       "TaskOutcome",
     ].some((coreId) => coreId === schemaId)
   ) {
-    return "0.7";
+    return "0.8";
   }
   if (
     schemaId === "SemanticSnapshot" ||

@@ -30,7 +30,7 @@ const CORE_COMMON_DEFINITIONS = {
   ...COMMON_DEFINITIONS,
   ContractIdentity: object({
     contractId: literal("sytui.core"),
-    revision: literal("0.7"),
+    revision: literal("0.8"),
   }),
 };
 
@@ -142,7 +142,7 @@ const EXTENSION_MANIFEST = object({
   artifactVersion: string({ minLength: 1, maxLength: 128 }),
   artifactDigest: reference("Sha256"),
   contractId: literal("sytui.core"),
-  contractRevision: literal("0.7"),
+  contractRevision: literal("0.8"),
   semanticHash: reference("Sha256"),
   contributionId: reference("Identifier"),
   displayName: string({ minLength: 1, maxLength: 256 }),
@@ -225,5 +225,5 @@ export const CORE_SCHEMA: JsonSchemaDocument = document(
     FailureRecord: FAILURE_RECORD,
     TaskOutcome: TASK_OUTCOME,
   },
-  "0.7",
+  "0.8",
 );
