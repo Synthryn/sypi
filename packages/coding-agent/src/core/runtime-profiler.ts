@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import type { Profiler, Session as InspectorSession } from "node:inspector";
-import { monitorEventLoopDelay, type IntervalHistogram } from "node:perf_hooks";
+import { monitorEventLoopDelay } from "node:perf_hooks";
 import { join } from "node:path";
 import { stateDir } from "./paths.ts";
 
@@ -69,6 +69,7 @@ export function isRuntimeProfileEnabled(
 }
 
 type EventLoopMetrics = RuntimeProfileReport["eventLoop"];
+type EventLoopHistogram = ReturnType<typeof monitorEventLoopDelay>;
 
 let profileSequence = 0;
 
@@ -145,7 +146,7 @@ function millisecondsFromNanoseconds(value: number): number {
   return Number.isFinite(value) && value >= 0 ? value / 1_000_000 : 0;
 }
 
-function readEventLoopMetrics(histogram: IntervalHistogram): EventLoopMetrics {
+function readEventLoopMetrics(histogram: EventLoopHistogram): EventLoopMetrics {
   return {
     samples: histogram.count,
     meanMs: millisecondsFromNanoseconds(histogram.mean),
@@ -260,7 +261,7 @@ export class RuntimeProfiler {
   private readonly processId: number;
   private state: "idle" | "running" | "stopping" = "idle";
   private session: InspectorSession | undefined;
-  private eventLoop: IntervalHistogram | undefined;
+  private eventLoop: EventLoopHistogram | undefined;
   private startedAt = 0;
   private stopPromise: Promise<RuntimeProfileResult> | undefined;
 
@@ -328,7 +329,7 @@ export class RuntimeProfiler {
 
   private async finish(
     session: InspectorSession,
-    eventLoop: IntervalHistogram,
+    eventLoop: EventLoopHistogram,
   ): Promise<RuntimeProfileResult> {
     let profile: Profiler.Profile | undefined;
     let failed = false;
