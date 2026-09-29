@@ -102,9 +102,31 @@ it("client and plugin peers retain distinct contract identities", () => {
     execution,
     admit,
   );
+  const nestedPeerGrant = admitHandshakeFrame(
+    frame(
+      handshake("plugin.handshake", "plugin", {
+        peer: { kind: "plugin", id: "plugin:primary", grantedCapabilities: ["installer.manage"] },
+      }),
+    ),
+    1,
+    execution,
+    admit,
+  );
+  const nestedProtocolGrant = admitHandshakeFrame(
+    frame(
+      handshake("client.handshake", "client", {
+        protocol: { major: 1, minor: 4, grantedCapabilities: ["installer.manage"] },
+      }),
+    ),
+    1,
+    execution,
+    admit,
+  );
   expect(rejectedCode(unsupported)).toBe("unsupported-major");
   expect(rejectedCode(malformed)).toBe("invalid-handshake");
   expect(rejectedCode(wrongExecution)).toBe("execution-mismatch");
+  expect(rejectedCode(nestedPeerGrant)).toBe("invalid-handshake");
+  expect(rejectedCode(nestedProtocolGrant)).toBe("invalid-handshake");
   expect(admitted).toHaveLength(2);
 
   const target: CancellationTarget = { execution, requestId: largeId, sequenceId: largeId };

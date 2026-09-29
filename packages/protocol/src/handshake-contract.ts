@@ -170,12 +170,14 @@ function handshakeRequest(root: ControlObject): HandshakeRequest | undefined {
   if (
     sequenceId === undefined ||
     !protocol ||
+    !exactKeys(protocol, ["major", "minor"]) ||
     !Number.isSafeInteger(protocolMajor) ||
     !Number.isSafeInteger(protocolMinor) ||
     (protocolMajor as number) < 0 ||
     (protocolMinor as number) < 0 ||
     execution === undefined ||
     !peer ||
+    !exactKeys(peer, ["kind", "id"]) ||
     peerId === undefined ||
     requestedCapabilities === undefined ||
     (hasAgentRunClaim && typeof agentRunClaim !== "boolean")
