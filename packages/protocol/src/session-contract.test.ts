@@ -12,6 +12,13 @@ function line(json: string): Uint8Array {
   return new TextEncoder().encode(`${json}\n`);
 }
 
+function jsonFrameOfBytes(byteLength: number): Uint8Array {
+  const prefix = '{"payload":"';
+  const suffix = '"}\n';
+  const valueLength = byteLength - prefix.length - suffix.length;
+  return new TextEncoder().encode(`${prefix}${"x".repeat(valueLength)}${suffix}`);
+}
+
 function isControlArray(value: ControlValue): value is readonly ControlValue[] {
   return Array.isArray(value);
 }
@@ -37,13 +44,18 @@ it("ambiguous control values fail before dispatch with identical logical identit
   };
 
   const tooDeep = `${"[".repeat(MAX_CONTROL_NESTING + 1)}null${"]".repeat(MAX_CONTROL_NESTING + 1)}`;
+  const withinLimitFrame = jsonFrameOfBytes(MAX_CONTROL_FRAME_BYTES);
+  const oversizedValidFrame = jsonFrameOfBytes(MAX_CONTROL_FRAME_BYTES + 1);
+  expect(withinLimitFrame.byteLength).toBe(MAX_CONTROL_FRAME_BYTES);
+  expect(oversizedValidFrame.byteLength).toBe(MAX_CONTROL_FRAME_BYTES + 1);
+  expect(oversizedValidFrame[oversizedValidFrame.length - 1]).toBe(0x0a);
   const invalidFrames = [
     line('{"params":{"name":"first","na\\u006de":"second"}}'),
     line('{"id":9007199254740993}'),
     line('{"text":"\\uD800"}'),
     line('{"text":"bad\u0001control"}'),
     Uint8Array.from([0x7b, 0x22, 0x76, 0x22, 0x3a, 0xff, 0x7d, 0x0a]),
-    new Uint8Array(MAX_CONTROL_FRAME_BYTES + 1),
+    oversizedValidFrame,
     line(tooDeep),
     new TextEncoder().encode("{}\n{}\n"),
     new TextEncoder().encode("{}"),
@@ -53,6 +65,8 @@ it("ambiguous control values fail before dispatch with identical logical identit
     expect(() => dispatchControlFrame(frame, dispatch)).toThrow(SyntaxError);
   }
   expect(dispatched).toHaveLength(0);
+  expect(typeof dispatchControlFrame(withinLimitFrame, dispatch)).toBe("string");
+  expect(dispatched).toHaveLength(1);
 
   const firstBytes = line(
     '{"jsonrpc":"2.0","method":"probe","params":{"sequence":"9007199254740993","payload":{"a":1,"b":2}}}',
@@ -79,8 +93,8 @@ it("ambiguous control values fail before dispatch with identical logical identit
   expect(absent.logicalIdentity).not.toBe(explicitNull.logicalIdentity);
 
   expect(dispatchControlFrame(firstBytes, dispatch)).toBe(first.logicalIdentity);
-  expect(dispatched).toHaveLength(1);
-  expect(dispatched[0]?.logicalIdentity).toBe(first.logicalIdentity);
+  expect(dispatched).toHaveLength(2);
+  expect(dispatched[1]?.logicalIdentity).toBe(first.logicalIdentity);
 
   const fetch = vi.fn<() => void>();
   vi.stubGlobal("fetch", fetch);
