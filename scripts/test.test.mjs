@@ -106,7 +106,7 @@ async function selfReleasingChild() {
   };
 }
 
-test("runs only the literal selected file and case; lifecycle code stays out", async (t) => {
+void test("runs only the literal selected file and case; lifecycle code stays out", async (t) => {
   const dir = fixtureDirectory();
   const bin = join(dir, "bin");
   const marker = join(dir, "selected.marker");
@@ -165,7 +165,7 @@ test("runs only the literal selected file and case; lifecycle code stays out", a
   }
 });
 
-test("rejects missing, empty, glob, directory, and outside-root selections before running", async () => {
+void test("rejects missing, empty, glob, directory, and outside-root selections before running", async () => {
   const dir = fixtureDirectory();
   try {
     const invalid = [
@@ -188,7 +188,7 @@ test("rejects missing, empty, glob, directory, and outside-root selections befor
   }
 });
 
-test("unmatched and required skipped cases are failures", async () => {
+void test("unmatched and required skipped cases are failures", async () => {
   const dir = fixtureDirectory();
   const file = join(dir, "cases.test.ts");
   try {
@@ -228,7 +228,7 @@ test("unmatched and required skipped cases are failures", async () => {
   }
 });
 
-test("invalidates the result when imported production input changes", async () => {
+void test("invalidates the result when imported production input changes", async () => {
   const dir = fixtureDirectory();
   const file = join(dir, "changes.test.ts");
   const imported = join(dir, "production-input.ts");
@@ -249,7 +249,7 @@ test("invalidates the result when imported production input changes", async () =
   }
 });
 
-test("requires reviewed external closure and fingerprints inner CommonJS inputs", async (t) => {
+void test("requires reviewed external closure and fingerprints inner CommonJS inputs", async (t) => {
   const dir = fixtureDirectory();
   const file = join(dir, "external.test.ts");
   const packageDir = join(dir, "node_modules", "sypi-selected-input");
@@ -338,7 +338,7 @@ test("requires reviewed external closure and fingerprints inner CommonJS inputs"
   }
 });
 
-test(
+void test(
   "timeout refuses detached pipe-holding escape and preserves unrelated sentinel",
   { skip: process.platform === "win32" },
   async () => {
@@ -378,7 +378,7 @@ test(
   },
 );
 
-test(
+void test(
   "refuses group signaling after owner exit; permits live-owner timeout cleanup",
   { skip: process.platform === "win32" },
   async () => {
@@ -424,7 +424,7 @@ test(
   },
 );
 
-test("refuses coding-agent artifact setup", async () => {
+void test("refuses coding-agent artifact setup", async () => {
   const dir = fixtureDirectory();
   try {
     const alias = join(dir, "safe-name.test.ts");
@@ -442,7 +442,7 @@ test("refuses coding-agent artifact setup", async () => {
   }
 });
 
-test("shared setup cleans lazy harness consumers in root and coding-agent lanes", async (t) => {
+void test("shared setup cleans lazy harness consumers in root and coding-agent lanes", async (t) => {
   const rootDir = fixtureDirectory();
   const packageDir = mkdtempSync(join(ROOT, "packages/coding-agent/test/.selected-supervisor-"));
   const registry = join(ROOT, "packages/coding-agent/test/harness-cleanup.ts");
@@ -588,7 +588,7 @@ void test("extensions lane preserves supervisor state and cleans harness roots o
   }
 });
 
-test("ordinary package setup isolates state and removes only its owned root", async () => {
+void test("ordinary package setup isolates state and removes only its owned root", async () => {
   const dir = fixtureDirectory();
   const file = join(dir, "ordinary-setup.test.ts");
   const suppliedRoot = join(dir, "caller-state");
@@ -633,7 +633,7 @@ test("ordinary package setup isolates state and removes only its owned root", as
   }
 });
 
-test("refuses an index/worktree split without running the staged selection", async () => {
+void test("refuses an index/worktree split without running the staged selection", async () => {
   const dir = fixtureDirectory();
   const selected = join(dir, "staged.test.ts");
   const marker = join(dir, "unexpected.marker");
