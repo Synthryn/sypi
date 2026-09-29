@@ -1,29 +1,3 @@
-#!/usr/bin/env node
-import { spawnSync } from "node:child_process";
-
-function git(args) {
-  return spawnSync("git", args, { encoding: "utf8", maxBuffer: 1_000_000, timeout: 14_000 });
-}
-
-const staged = git(["diff", "--cached", "--name-only", "--diff-filter=ACMRT", "-z"]);
-if (staged.error || staged.status !== 0) {
-  console.error(`pre-commit: could not inspect staged paths: ${staged.error?.message ?? staged.stderr}`);
-  process.exit(1);
-}
-
-const privateGuides = staged.stdout
-  .split("\0")
-  .filter((path) => /(^|\/)(AGENTS|CLAUDE)\.md$/u.test(path));
-if (privateGuides.length > 0) {
-  console.error(`pre-commit: local agent guides cannot be committed: ${privateGuides.join(", ")}`);
-  process.exit(1);
-}
-
-// Markdown hard breaks use trailing spaces, so check staged non-Markdown files only.
-const check = git(["diff", "--cached", "--check", "--", ".", ":(exclude,glob)**/*.md"]);
-if (check.error || check.status !== 0) {
-  process.stderr.write(check.stdout ?? "");
-  process.stderr.write(check.stderr ?? "");
-  console.error(`pre-commit: staged whitespace check failed: ${check.error?.message ?? ""}`);
-  process.exit(1);
-}
+#!/bin/sh
+SCRIPT_DIR=$(CDPATH= cd "$(dirname "$0")" && pwd)
+exec node "$SCRIPT_DIR/pre-commit.mjs"

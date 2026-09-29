@@ -3,11 +3,7 @@
  * stay executable, and the commit gate remains narrower than repository CI.
  */
 import { execFileSync } from "node:child_process";
-import {
-  accessSync,
-  constants,
-  readFileSync,
-} from "node:fs";
+import { accessSync, constants, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -46,10 +42,15 @@ describe("git hooks", () => {
     }
   });
 
-  it("passes Node syntax checking", () => {
+  it("passes hook syntax checking", () => {
     for (const hook of HOOKS) {
       expect(
-        () => execFileSync(process.execPath, ["--check", join(ROOT, HOOKS_PATH, hook)], { stdio: "ignore" }),
+        () =>
+          hook === "pre-commit"
+            ? execFileSync("sh", ["-n", join(ROOT, HOOKS_PATH, hook)], { stdio: "ignore" })
+            : execFileSync(process.execPath, ["--check", join(ROOT, HOOKS_PATH, hook)], {
+                stdio: "ignore",
+              }),
         hook,
       ).not.toThrow();
     }

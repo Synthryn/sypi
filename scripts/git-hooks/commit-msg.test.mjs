@@ -1,12 +1,28 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
+const COMMON_DIR = execFileSync(
+  "git",
+  ["-C", ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+  {
+    encoding: "utf8",
+  },
+).trim();
+const NODE_MODULES = join(dirname(COMMON_DIR), "node_modules");
 const COMMIT_MSG = join(ROOT, "scripts/git-hooks/commit-msg");
 const PRE_COMMIT = join(ROOT, "scripts/git-hooks/pre-commit");
 
@@ -25,8 +41,28 @@ function git(cwd, args) {
   execFileSync("git", ["-C", cwd, ...args], { stdio: "ignore" });
 }
 
+function initHookRepo(dir) {
+  git(dir, ["init", "-q"]);
+  git(dir, ["config", "user.email", "test@example.invalid"]);
+  git(dir, ["config", "user.name", "Hook test"]);
+  for (const config of [".gitignore", ".oxlintrc.json", ".oxfmtrc.json"]) {
+    copyFileSync(join(ROOT, config), join(dir, config));
+  }
+  writeFileSync(join(dir, "package.json"), '{\n  "type": "module"\n}\n');
+  mkdirSync(join(dir, "src"));
+  writeFileSync(join(dir, "src", "index.mjs"), "export const value = 1;\n");
+  writeFileSync(join(dir, "README.md"), "A Markdown hard break.  \nNext line.\n");
+  git(dir, ["add", "."]);
+  git(dir, ["commit", "-m", "base"]);
+  symlinkSync(
+    NODE_MODULES,
+    join(dir, "node_modules"),
+    process.platform === "win32" ? "junction" : "dir",
+  );
+}
+
 function preCommit(cwd) {
-  return spawnSync(process.execPath, [PRE_COMMIT], { cwd, encoding: "utf8", timeout: 35_000 });
+  return spawnSync("sh", [PRE_COMMIT], { cwd, encoding: "utf8", timeout: 35_000 });
 }
 
 test("commit-msg accepts a real project ticket and checks only its subject", () => {
@@ -60,30 +96,26 @@ test("commit-msg rejects missing, draft, empty, generated and overlong subjects"
 test("pre-commit checks staged content without rewriting unstaged work", () => {
   const dir = mkdtempSync(join(tmpdir(), "sypi-pre-commit-"));
   try {
-    git(dir, ["init", "-q"]);
-    git(dir, ["config", "user.email", "test@example.invalid"]);
-    git(dir, ["config", "user.name", "Hook test"]);
-    const file = join(dir, "tracked.txt");
-    writeFileSync(file, "base\n");
-    git(dir, ["add", "tracked.txt"]);
-    git(dir, ["commit", "-m", "base"]);
+    initHookRepo(dir);
 
-    writeFileSync(file, "staged clean\n");
-    git(dir, ["add", "tracked.txt"]);
-    writeFileSync(join(dir, "README.md"), "A Markdown hard break.  \nNext line.\n");
-    git(dir, ["add", "README.md"]);
-    const unstaged = "unstaged trailing space \n";
+    const file = join(dir, "src", "index.mjs");
+    writeFileSync(file, "export const value = 2;\n");
+    git(dir, ["add", "src/index.mjs"]);
+    const unstaged = "export const value=  2\n";
     writeFileSync(file, unstaged);
+    writeFileSync(join(dir, "README.md"), "A staged Markdown hard break.  \nNext line.\n");
+    git(dir, ["add", "README.md"]);
 
     const result = preCommit(dir);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(readFileSync(file, "utf8"), unstaged);
 
-    writeFileSync(file, "staged trailing space \n");
-    git(dir, ["add", "tracked.txt"]);
+    writeFileSync(join(dir, "src", "bad.mjs"), "const unused = 1;\n");
+    git(dir, ["add", "src/bad.mjs"]);
     const rejected = preCommit(dir);
     assert.notEqual(rejected.status, 0);
-    assert.equal(readFileSync(file, "utf8"), "staged trailing space \n");
+    assert.match(`${rejected.stdout}${rejected.stderr}`, /no-unused-vars/u);
+    assert.equal(readFileSync(file, "utf8"), unstaged);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

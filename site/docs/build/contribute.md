@@ -9,8 +9,9 @@ npm run check:fast
 ```
 
 Hook installation is opt-in because it changes local Git configuration. The
-pre-commit hook checks staged non-Markdown whitespace and excludes local agent guides; the
-commit-message hook requires a concise SyPi ticket subject.
+pre-commit hook runs bounded lint and format checks on staged files without
+rewriting unstaged work; Markdown hard breaks pass. It excludes local agent
+guides, and the commit-message hook requires a concise SyPi ticket subject.
 
 Use `npm run check:fast` while iterating. It checks only changed files and runs
 changed test files. Use `npm run check` before opening a pull request: it is
