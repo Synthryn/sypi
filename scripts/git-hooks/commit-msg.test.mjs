@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -61,8 +62,8 @@ function initHookRepo(dir) {
   );
 }
 
-function preCommit(cwd) {
-  return spawnSync("sh", [PRE_COMMIT], { cwd, encoding: "utf8", timeout: 35_000 });
+function preCommit(cwd, env = process.env) {
+  return spawnSync("sh", [PRE_COMMIT], { cwd, encoding: "utf8", env, timeout: 35_000 });
 }
 
 test("commit-msg accepts a real project ticket and checks only its subject", () => {
@@ -135,6 +136,49 @@ test("pre-commit refuses local agent guides", () => {
     assert.equal(readFileSync(join(dir, "nested", "AGENTS.md"), "utf8"), "private instructions\n");
     assert.equal(readFileSync(join(dir, "CLAUDE.md"), "utf8"), "private instructions\n");
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("pre-commit fails and reports a residual snapshot when cleanup times out", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sypi-cleanup-timeout-"));
+  let residual;
+  try {
+    initHookRepo(dir);
+    writeFileSync(join(dir, "src", "index.mjs"), "export const value = 2;\n");
+    git(dir, ["add", "src/index.mjs"]);
+    const preload = join(dir, "stall-cleanup.cjs");
+    writeFileSync(
+      preload,
+      [
+        'const fs = require("node:fs");',
+        'const { basename, dirname } = require("node:path");',
+        'const { tmpdir } = require("node:os");',
+        "const remove = fs.rmSync;",
+        "fs.rmSync = function (path, ...args) {",
+        '  if (process.env.SYPI_TEST_CLEANUP_STALL === "1" && dirname(String(path)) === tmpdir() && basename(String(path)).startsWith("sypi-pre-commit-")) {',
+        "    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10_000);",
+        "  }",
+        "  return remove.call(fs, path, ...args);",
+        "};",
+      ].join("\n"),
+    );
+
+    const nodeOptions = [process.env.NODE_OPTIONS, `--require=${JSON.stringify(preload)}`]
+      .filter(Boolean)
+      .join(" ");
+    const result = preCommit(dir, {
+      ...process.env,
+      NODE_OPTIONS: nodeOptions,
+      SYPI_TEST_CLEANUP_STALL: "1",
+    });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /snapshot cleanup incomplete \(ETIMEDOUT\)/u);
+    residual = result.stderr.match(/residual path: ([^\r\n]+)/u)?.[1];
+    assert.ok(residual);
+    assert.equal(existsSync(residual), true);
+  } finally {
+    if (residual) rmSync(residual, { recursive: true, force: true });
     rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdtempSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-const deadline = Date.now() + 28_000;
+const deadline = performance.now() + 25_000;
+const CLEANUP_TIMEOUT_MS = 3_000;
 let snapshot;
 
 function run(command, args, options = {}) {
-  const timeout = deadline - Date.now();
+  const timeout = Math.floor(deadline - performance.now());
   if (timeout <= 0) throw new Error("30-second hook budget exhausted");
   return spawnSync(command, args, {
     cwd: options.cwd,
@@ -119,5 +120,22 @@ try {
   console.error(`pre-commit: ${error instanceof Error ? error.message : error}`);
   process.exitCode = 1;
 } finally {
-  if (snapshot) rmSync(snapshot, { recursive: true, force: true });
+  if (snapshot) {
+    const cleanup = spawnSync(
+      process.execPath,
+      [
+        "-e",
+        "require('node:fs').rmSync(process.argv[1], { recursive: true, force: true })",
+        snapshot,
+      ],
+      { encoding: "utf8", maxBuffer: 100_000, timeout: CLEANUP_TIMEOUT_MS },
+    );
+    if (cleanup.error || cleanup.status !== 0 || existsSync(snapshot)) {
+      const reason = cleanup.error?.code ?? `exit ${cleanup.status}`;
+      console.error(
+        `pre-commit: snapshot cleanup incomplete (${reason}); residual path: ${snapshot}`,
+      );
+      process.exitCode = 1;
+    }
+  }
 }
