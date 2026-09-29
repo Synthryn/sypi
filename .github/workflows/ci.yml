@@ -46,6 +46,29 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: github.event_name == 'pull_request'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: validate actual pull request history
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GIT_NO_LAZY_FETCH: "1"
+        run: |
+          set -euo pipefail
+          oid='^([0-9a-f]{40}|[0-9a-f]{64})$'
+          [[ "$BASE_SHA" =~ $oid && "$HEAD_SHA" =~ $oid ]] || {
+            echo "pull request base/head must be full object IDs" >&2
+            exit 1
+          }
+          merge_base=$(git --no-replace-objects merge-base --all "$BASE_SHA" "$HEAD_SHA")
+          [[ "$merge_base" =~ $oid ]] || {
+            echo "pull request must have one complete merge base" >&2
+            exit 1
+          }
+          node scripts/git-hooks/history.mjs --range "$merge_base" "$HEAD_SHA"
       - name: identify model-catalog-only changes
         id: scope
         env:
