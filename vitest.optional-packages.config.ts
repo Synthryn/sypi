@@ -8,7 +8,10 @@ export default mergeConfig(
   defineConfig({
     test: {
       include: ["packages/extensions/**/*.test.ts", "packages/extensions/**/test.ts"],
-      setupFiles: ["./test/harness.setup.ts"],
+      setupFiles: [
+        "./packages/coding-agent/test/package-harness.setup.ts",
+        "./test/harness.setup.ts",
+      ],
       // Scaffold material, not suites: the create-extension skill's template
       // test.ts is copied into user projects and imports a harness path that
       // only resolves from inside the checkout.

@@ -582,6 +582,62 @@ void test("extensions lane preserves supervisor state and cleans harness roots o
       assert.deepEqual(readFileSync(callerState), callerBytes, `${mode}: caller state changed`);
       assert.equal(process.env["SYPI_CODING_AGENT_DIR"], callerAgentDir);
     }
+
+    const ordinaryFile = join(fixtureDir, "ordinary.test.ts");
+    const ordinaryHome = join(callerRoot, "home");
+    const ordinaryTemp = join(callerRoot, "tmp");
+    await mkdir(ordinaryHome);
+    await mkdir(ordinaryTemp);
+    for (const [index, supplied] of [callerRoot, "", " "].entries()) {
+      const receipt = join(fixtureDir, `ordinary-${index}.txt`);
+      writeFileSync(
+        ordinaryFile,
+        `import assert from "node:assert/strict";
+         import { mkdirSync, writeFileSync } from "node:fs";
+         import { join } from "node:path";
+         import { it } from "vitest";
+         import { getAgentDir } from ${JSON.stringify(join(ROOT, "packages/coding-agent/src/config.ts"))};
+         const agentDir = getAgentDir();
+         mkdirSync(agentDir, { recursive: true });
+         writeFileSync(join(agentDir, "import-time-seed"), "owned worker data");
+         writeFileSync(${JSON.stringify(receipt)}, agentDir);
+         it("isolates import-time writes", () => {
+           assert.notEqual(agentDir, ${JSON.stringify(callerRoot)});
+           assert.notEqual(agentDir, join(${JSON.stringify(ordinaryHome)}, ".sypi"));
+         });`,
+      );
+      const env = {
+        ...process.env,
+        HOME: ordinaryHome,
+        TMPDIR: ordinaryTemp,
+        SYPI_CODING_AGENT_DIR: supplied,
+        SYPI_OFFLINE: "1",
+        SYPI_CREDENTIAL_STORE: "file",
+      };
+      for (const key of Object.keys(env)) {
+        if (key.startsWith("SYPI_SELECTED_")) Reflect.deleteProperty(env, key);
+      }
+      const result = spawnSync(
+        process.execPath,
+        [
+          join(ROOT, "node_modules/vitest/vitest.mjs"),
+          "run",
+          "--config",
+          join(ROOT, "vitest.optional-packages.config.ts"),
+          ordinaryFile,
+          "--no-file-parallelism",
+          "--maxWorkers=1",
+        ],
+        { cwd: ROOT, env, encoding: "utf8", timeout: 20_000, maxBuffer: 1_000_000 },
+      );
+      assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+      const agentDir = readFileSync(receipt, "utf8");
+      assert.equal(existsSync(agentDir), false, "ordinary extension worker root survived");
+      assert.equal(existsSync(join(callerRoot, "import-time-seed")), false);
+      assert.equal(existsSync(join(ordinaryHome, ".sypi")), false);
+      assert.deepEqual(readFileSync(callerState), callerBytes);
+      assert.equal(process.env["SYPI_CODING_AGENT_DIR"], callerAgentDir);
+    }
   } finally {
     rmSync(fixtureDir, { recursive: true, force: true });
     rmSync(callerRoot, { recursive: true, force: true });
