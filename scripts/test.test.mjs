@@ -501,6 +501,93 @@ test("shared setup cleans lazy harness consumers in root and coding-agent lanes"
   }
 });
 
+void test("extensions lane preserves supervisor state and cleans harness roots on success and failure", async (t) => {
+  const fixtureDir = mkdtempSync(
+    join(ROOT, "packages/extensions/optional/sypi-scheduler", "selected-supervisor-"),
+  );
+  const callerRoot = mkdtempSync(join(tmpdir(), "sypi-supervisor-caller-"));
+  const callerState = join(callerRoot, "caller-state");
+  const callerBytes = Buffer.from([0, 1, 127, 128, 255]);
+  const callerAgentDir = process.env["SYPI_CODING_AGENT_DIR"];
+  const cleanupRegistry = join(ROOT, "packages/coding-agent/test/harness-cleanup.ts");
+  const caseName = "records supervisor and harness roots";
+  writeFileSync(callerState, callerBytes);
+
+  const fixtureSource = (receipt, shouldFail) => `
+    import assert from "node:assert/strict";
+    import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+    import { tmpdir } from "node:os";
+    import { join } from "node:path";
+    import { it } from "vitest";
+    import { activeHarnesses } from ${JSON.stringify(cleanupRegistry)};
+
+    it(${JSON.stringify(caseName)}, () => {
+      const supervisorRoot = process.env["SYPI_CODING_AGENT_DIR"];
+      const expectedRoot = join(process.env["SYPI_SELECTED_TEMP"], "agent");
+      assert.ok(supervisorRoot);
+      mkdirSync(supervisorRoot, { recursive: true });
+      const ownedState = join(supervisorRoot, "owner-state");
+      writeFileSync(ownedState, "supervisor-owned");
+
+      const harnessRoot = mkdtempSync(join(tmpdir(), "sypi-test-"));
+      writeFileSync(join(harnessRoot, "harness-state"), "harness-owned");
+      activeHarnesses.push({
+        home: harnessRoot,
+        cleanup() {
+          rmSync(harnessRoot, { recursive: true, force: true });
+          process.env["SYPI_CODING_AGENT_DIR"] = supervisorRoot;
+          writeFileSync(${JSON.stringify(receipt)}, JSON.stringify({
+            supervisorRoot,
+            expectedRoot,
+            harnessRoot,
+            supervisorStatePreserved: existsSync(ownedState) && readFileSync(ownedState, "utf8") === "supervisor-owned",
+            supervisorEnvRestored: process.env["SYPI_CODING_AGENT_DIR"] === supervisorRoot,
+            harnessRootRemoved: !existsSync(harnessRoot),
+          }));
+        },
+      });
+      process.env["SYPI_CODING_AGENT_DIR"] = harnessRoot;
+
+      assert.equal(supervisorRoot, expectedRoot, "extension config replaced supervisor state");
+      assert.equal(process.env["SYPI_CODING_AGENT_DIR"], harnessRoot);
+      ${shouldFail ? 'throw new Error("intentional extension lane test failure");' : ""}
+    });
+  `;
+
+  try {
+    for (const mode of ["success", "failure"]) {
+      const receipt = join(fixtureDir, `${mode}.json`);
+      const file = join(fixtureDir, `${mode}.test.ts`);
+      writeFileSync(file, fixtureSource(receipt, mode === "failure"));
+      const result = await runHelper(
+        ["--files", file, "--case", caseName, "--deadline-ms", "20000", ...preparedExternalArgs()],
+        { env: { SYPI_CODING_AGENT_DIR: callerRoot } },
+      );
+      if (result.timedOut) t.diagnostic(`${mode}: ${result.stdout}\n${result.stderr}`);
+      assert.equal(result.timedOut, false, `${mode}: ${result.stderr}`);
+      if (mode === "success") {
+        assert.equal(result.code, 0, `${result.stdout}\n${result.stderr}`);
+      } else {
+        assert.notEqual(result.code, 0, "intentional failure control unexpectedly passed");
+        assert.ok(result.stdout.includes("intentional extension lane test failure"), result.stdout);
+      }
+
+      const observed = JSON.parse(readFileSync(receipt, "utf8"));
+      assert.equal(observed.supervisorRoot, observed.expectedRoot);
+      assert.equal(observed.supervisorStatePreserved, true);
+      assert.equal(observed.supervisorEnvRestored, true);
+      assert.equal(observed.harnessRootRemoved, true);
+      assert.equal(existsSync(observed.supervisorRoot), false, `${mode}: supervisor root leaked`);
+      assert.equal(existsSync(observed.harnessRoot), false, `${mode}: harness root leaked`);
+      assert.deepEqual(readFileSync(callerState), callerBytes, `${mode}: caller state changed`);
+      assert.equal(process.env["SYPI_CODING_AGENT_DIR"], callerAgentDir);
+    }
+  } finally {
+    rmSync(fixtureDir, { recursive: true, force: true });
+    rmSync(callerRoot, { recursive: true, force: true });
+  }
+});
+
 test("ordinary package setup isolates state and removes only its owned root", async () => {
   const dir = fixtureDirectory();
   const file = join(dir, "ordinary-setup.test.ts");
