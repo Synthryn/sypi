@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -33,6 +33,7 @@ function parseArgs(args) {
   const files = [];
   let caseName;
   let processScope;
+  let externalInputsFile;
   let deadlineMs = MAX_DEADLINE_MS;
   for (let i = 0; i < args.length; i++) {
     const option = args[i];
@@ -47,6 +48,11 @@ function parseArgs(args) {
     } else if (option === "--process-scope") {
       if (processScope !== undefined) fail("--process-scope may be supplied only once");
       processScope = args[++i];
+    } else if (option === "--external-inputs") {
+      if (externalInputsFile !== undefined) fail("--external-inputs may be supplied only once");
+      externalInputsFile = args[++i];
+      if (!externalInputsFile || externalInputsFile.startsWith("--"))
+        fail("--external-inputs requires a reviewed prepared closure file");
     } else if (option === "--deadline-ms") {
       const raw = args[++i];
       if (!/^[1-9]\d*$/u.test(raw ?? "")) fail("--deadline-ms must be a positive integer");
@@ -61,7 +67,7 @@ function parseArgs(args) {
   if (processScope !== "group")
     fail("--process-scope group is required; other process boundaries are unsupported");
   if (files.length === 0) fail("at least one --files selection is required");
-  return { files, caseName, deadlineMs, processScope };
+  return { files, caseName, deadlineMs, processScope, externalInputsFile };
 }
 
 function isWithin(root, path) {
@@ -90,12 +96,11 @@ function configFor(pathFromRoot) {
   const packageMatch = /^packages\/(ai|agent|coding-agent|tui)\//u.exec(pathFromRoot);
   if (packageMatch) {
     const packageRoot = join(ROOT, "packages", packageMatch[1]);
-    const localRunner = join(packageRoot, "node_modules", "vitest", "vitest.mjs");
     return {
       id: packageMatch[1],
       root: packageRoot,
       config: join(packageRoot, "vitest.config.ts"),
-      runner: existsSync(localRunner) ? localRunner : VITEST,
+      runner: VITEST,
     };
   }
   const sqlitePath = "packages/storage/sqlite-node/";
@@ -162,6 +167,7 @@ function fingerprints(selected, lane) {
   const paths = new Set([
     ...selected.map((entry) => entry.path),
     lane.config,
+    lane.runner,
     join(dirname(lane.runner), "package.json"),
     HELPER,
     join(ROOT, "package.json"),
@@ -242,16 +248,35 @@ function inputCandidateStates(paths) {
   return states;
 }
 
-function nearestDependencyPackage(path) {
-  if (!isAbsolute(path) || !path.includes(sep + "node_modules" + sep)) return undefined;
-  let directory = dirname(path);
-  while (directory !== dirname(directory)) {
-    const packageFile = join(directory, "package.json");
-    if (existsSync(packageFile)) return { directory, packageFile };
-    if (basename(directory) === "node_modules") break;
-    directory = dirname(directory);
-  }
-  return undefined;
+function readPreparedInputs(path) {
+  if (path === undefined) return [];
+  if (!existsSync(path) || !statSync(path).isFile())
+    fail("reviewed prepared closure file is unavailable");
+  if (statSync(path).size > MAX_INPUT_RECEIPT_BYTES)
+    fail(`prepared closure exceeded ${MAX_INPUT_RECEIPT_BYTES} bytes`);
+  const inputs = JSON.parse(readFileSync(path, "utf8"));
+  if (!Array.isArray(inputs) || inputs.length === 0 || inputs.length > 5000)
+    fail("prepared closure must contain between 1 and 5000 file identities");
+  const seen = new Set();
+  return inputs.map((item) => {
+    if (
+      !item ||
+      typeof item.id !== "string" ||
+      !isAbsolute(item.id) ||
+      typeof item.sha256 !== "string" ||
+      !/^[a-f0-9]{64}$/u.test(item.sha256)
+    ) {
+      fail("prepared closure requires absolute file paths and SHA-256 identities");
+    }
+    if (!existsSync(item.id) || !statSync(item.id).isFile() || realpathSync(item.id) !== item.id)
+      fail(`prepared input is unavailable or not canonical: ${item.id}`);
+    if (seen.has(item.id)) fail(`prepared input is duplicated: ${item.id}`);
+    seen.add(item.id);
+    if (item.id.endsWith(".node"))
+      fail(`native artifact requires a named direct runner: ${item.id}`);
+    if (hash(item.id) !== item.sha256) fail(`prepared input identity differs: ${item.id}`);
+    return { id: item.id, sha256: item.sha256, kind: "file", preparedExternal: true };
+  });
 }
 
 function readInputReceipt(path, baseline) {
@@ -267,33 +292,10 @@ function readInputReceipt(path, baseline) {
     }
     const prior = inputs.get(item.id);
     if (prior && prior.sha256 !== item.sha256) fail(`input changed during collection: ${item.id}`);
-    inputs.set(item.id, item);
+    inputs.set(item.id, { ...prior, ...item });
   }
   for (const [id, sha256] of baseline) {
     if (!inputs.has(id)) inputs.set(id, { id, sha256, kind: "file" });
-  }
-  for (const input of inputs.values()) {
-    if (input.kind !== "file" || !isAbsolute(input.id)) continue;
-    const dependency = nearestDependencyPackage(input.id);
-    if (!dependency) continue;
-    const manifest = JSON.parse(readFileSync(dependency.packageFile, "utf8"));
-    const hasNativeBoundary =
-      manifest["binary"] !== undefined ||
-      manifest["napi"] !== undefined ||
-      existsSync(join(dependency.directory, "binding.gyp"));
-    if (hasNativeBoundary) {
-      fail(
-        `native dependency requires a named direct runner: ${manifest["name"] ?? dependency.directory}`,
-      );
-    }
-    if (!inputs.has(dependency.packageFile)) {
-      const packageManifest = {
-        id: dependency.packageFile,
-        sha256: hash(dependency.packageFile),
-        kind: "package-manifest",
-      };
-      inputs.set(packageManifest.id, packageManifest);
-    }
   }
   const inputPaths = [...inputs.keys()].filter(isAbsolute);
   const candidateStates = inputCandidateStates(inputPaths);
@@ -393,64 +395,25 @@ function listDescendants(rootPid, timeoutMs = 750) {
   return descendants;
 }
 
-function signalPid(pid, signal) {
-  try {
-    process.kill(pid, signal);
-  } catch (error) {
-    if (error?.code !== "ESRCH") throw error;
-  }
-}
-
-function pidExists(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    if (error?.code === "ESRCH") return false;
-    if (error?.code === "EPERM") return true;
-    throw error;
-  }
-}
-
 async function stopProcessTree(child, graceMs) {
   if (!child.pid) return { verified: true, method: "not-started" };
   const cleanupUntil = performance.now() + Math.max(0, graceMs);
   const remaining = () => Math.max(0, cleanupUntil - performance.now());
-  if (process.platform === "win32") {
-    // ponytail: without Windows Job Objects, terminate the visible process tree and report cleanup unverified.
-    const killer = spawn("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], {
-      stdio: "ignore",
-      windowsHide: true,
-    });
-    const timeoutController = new AbortController();
-    const killerExit = await Promise.race([
-      new Promise((resolveExit) => {
-        killer.once("error", () => resolveExit(null));
-        killer.once("close", (code) => resolveExit(code));
-      }),
-      delay(remaining(), undefined, { signal: timeoutController.signal })
-        .then(() => {
-          killer.kill();
-          return null;
-        })
-        .catch(() => null),
-    ]);
-    timeoutController.abort();
+  const ownerLive = () => child.exitCode === null && child.signalCode === null;
+  if (!ownerLive()) {
     return {
       verified: false,
       unsupportedEscape: false,
-      method: "taskkill /T; descendants unverified",
-      taskkillExit: killerExit,
+      method: "process-group identity unavailable after owner exit; no signal sent",
     };
   }
-
   let descendants;
   try {
     descendants = listDescendants(child.pid, Math.min(500, remaining()));
   } catch (error) {
-    signalGroup(child.pid, "SIGTERM");
+    if (ownerLive()) signalGroup(child.pid, "SIGTERM");
     while (remaining() > 50 && groupExists(child.pid)) await delay(Math.min(25, remaining()));
-    if (groupExists(child.pid)) signalGroup(child.pid, "SIGKILL");
+    if (ownerLive() && groupExists(child.pid)) signalGroup(child.pid, "SIGKILL");
     return {
       verified: false,
       unsupportedEscape: false,
@@ -462,11 +425,10 @@ async function stopProcessTree(child, graceMs) {
     descendants.filter((entry) => entry.pgid !== child.pid).map((entry) => entry.pid),
   );
   let censusComplete = true;
-  for (const pid of escaped) signalPid(pid, "SIGTERM");
-  signalGroup(child.pid, "SIGTERM");
+  if (ownerLive()) signalGroup(child.pid, "SIGTERM");
   const termUntil = Math.min(cleanupUntil, performance.now() + 300);
   while (performance.now() < termUntil) {
-    if (!groupExists(child.pid) && [...escaped].every((pid) => !pidExists(pid))) break;
+    if (!groupExists(child.pid)) break;
     await delay(Math.min(25, Math.max(1, termUntil - performance.now())));
   }
 
@@ -479,17 +441,16 @@ async function stopProcessTree(child, graceMs) {
       censusComplete = false;
     }
   }
-  signalGroup(child.pid, "SIGKILL");
-  for (const pid of escaped) signalPid(pid, "SIGKILL");
+  if (ownerLive() && groupExists(child.pid)) signalGroup(child.pid, "SIGKILL");
   while (remaining() > 0) {
-    if (!groupExists(child.pid) && [...escaped].every((pid) => !pidExists(pid))) break;
+    if (!groupExists(child.pid)) break;
     await delay(Math.min(25, remaining()));
   }
   return {
-    verified:
-      censusComplete && !groupExists(child.pid) && [...escaped].every((pid) => !pidExists(pid)),
+    // A sampled escaped PID is not a stable identity and must never be signaled.
+    verified: censusComplete && !groupExists(child.pid) && escaped.size === 0,
     unsupportedEscape: escaped.size > 0,
-    method: escaped.size > 0 ? "process group plus observed escaped descendants" : "process group",
+    method: escaped.size > 0 ? "process group; escaped identities unverified" : "process group",
     escapedPids: [...escaped],
   };
 }
@@ -663,14 +624,39 @@ function summarizeReport(report, selected, caseName, lane) {
 
 async function main() {
   const started = performance.now();
-  const { files, caseName, deadlineMs, processScope } = parseArgs(process.argv.slice(2));
+  const { files, caseName, deadlineMs, processScope, externalInputsFile } = parseArgs(
+    process.argv.slice(2),
+  );
+  if (process.platform === "win32")
+    fail("reviewed process-group scope is unavailable on Windows; use a named direct runner");
   const { selected, lane } = resolveSelection(files);
   const before = fingerprints(selected, lane);
-  inputCandidateStates(selected.map((entry) => entry.path));
+  const preparedInputs = readPreparedInputs(externalInputsFile);
+  if (externalInputsFile) {
+    const closurePath = realpathSync(externalInputsFile);
+    before.set(closurePath, hash(closurePath));
+  }
+  inputCandidateStates([
+    ...selected.map((entry) => entry.path),
+    ...preparedInputs.map((item) => item.id),
+  ]);
+  const nodeVersion = process.version;
+  const vitestPackage = JSON.parse(
+    readFileSync(join(dirname(lane.runner), "package.json"), "utf8"),
+  );
+  const pinnedVitestVersion = JSON.parse(readFileSync(join(ROOT, "package-lock.json"), "utf8"))
+    .packages?.["node_modules/vitest"]?.version;
+  if (!pinnedVitestVersion || vitestPackage.version !== pinnedVitestVersion)
+    fail("canonical root Vitest does not match the prepared lockfile pin");
   const tempDir = mkdtempSync(join(tmpdir(), "sypi-selected-test-"));
   const reportFile = join(tempDir, "vitest.json");
   const inputReceiptFile = join(tempDir, "inputs.jsonl");
-  writeFileSync(inputReceiptFile, "");
+  const preparedInputsFile = join(tempDir, "external-inputs.json");
+  writeFileSync(preparedInputsFile, JSON.stringify(preparedInputs));
+  writeFileSync(
+    inputReceiptFile,
+    preparedInputs.map((item) => JSON.stringify(item)).join("\n") + "\n",
+  );
   const selectedFiles = selected.map((entry) =>
     relative(lane.root, entry.path).split(sep).join("/"),
   );
@@ -682,10 +668,6 @@ async function main() {
         .join("\n"),
     )
     .digest("hex");
-  const nodeVersion = process.version;
-  const vitestPackage = JSON.parse(
-    readFileSync(join(dirname(lane.runner), "package.json"), "utf8"),
-  );
   const deadlineAt = started + deadlineMs;
 
   console.log(
@@ -715,12 +697,14 @@ async function main() {
         env: {
           ...process.env,
           SYPI_SELECTED_CONFIG: lane.config,
+          SYPI_SELECTED_RUNNER: lane.runner,
           SYPI_SELECTED_ROOT: lane.root,
           SYPI_SELECTED_FILES: JSON.stringify(selectedFiles),
           SYPI_SELECTED_CASE: caseName ?? "",
           SYPI_SELECTED_PROCESS_SCOPE: processScope,
           SYPI_SELECTED_REPORT: reportFile,
           SYPI_SELECTED_INPUTS: inputReceiptFile,
+          SYPI_SELECTED_EXTERNAL_INPUTS: preparedInputsFile,
           SYPI_SELECTED_TEMP: tempDir,
           SYPI_CODING_AGENT_DIR: join(tempDir, "agent"),
           SYPI_OFFLINE: "1",
@@ -743,7 +727,7 @@ async function main() {
       );
     if (child.unexpectedDescendants)
       fail(
-        `runner exited with owned descendants; cleanup=${child.cleanup.method}/${child.cleanup.verified ? "observed descendants stopped" : "incomplete"}`,
+        `process group remains after runner exit; ownership unverified; cleanup=${child.cleanup.method}/incomplete`,
       );
     if (child.spawnError) fail(`runner spawn failed: ${child.spawnError.message}`);
     if (!child.stdioClosed) fail("runner stdout/stderr did not close before the deadline");
@@ -769,6 +753,10 @@ async function main() {
     console.log(
       `selected-test: report files=${JSON.stringify(actualFiles)} cases=${JSON.stringify(reportedCases)} success=${report.success === true}`,
     );
+    for (const suite of report.testResults ?? []) {
+      if (suite.message)
+        console.error(`selected-test: collection failure: ${String(suite.message).slice(0, 4096)}`);
+    }
     let validationError;
     try {
       summarizeReport(report, selected, caseName, lane);
@@ -789,7 +777,7 @@ async function main() {
       `selected-test: passed files=${selected.map((entry) => entry.pathFromRoot).join(", ")} cases=${cases.filter((item) => caseName === undefined || item.fullName === caseName).length} cleanup=${child.cleanup.method}/process-group-only detached-escape=not-certified elapsed=${Math.round(performance.now() - started)}ms input=${sourceDigest}`,
     );
     console.log(
-      `selected-test: input-closure scope=${processScope} count=${inputReceipt.receipt.length} sha256=${inputReceipt.digest} inputs=${JSON.stringify(inputReceipt.receipt)}`,
+      `selected-test: input-closure scope=${processScope} external=reviewed-prepared/${preparedInputs.length} count=${inputReceipt.receipt.length} sha256=${inputReceipt.digest} inputs=${JSON.stringify(inputReceipt.receipt)}`,
     );
   } finally {
     rmSync(tempDir, { recursive: true, force: true });

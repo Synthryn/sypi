@@ -17,6 +17,9 @@ import {
   resetToolAuthority,
 } from "@synthryn/sypi-coding-agent";
 import { getAgentDir } from "@synthryn/sypi-coding-agent/extension-api";
+import { activeHarnesses } from "./harness-cleanup.ts";
+
+export { cleanupActiveHarnesses } from "./harness-cleanup.ts";
 
 export interface TestToggleGate {
   readonly enabled?: readonly string[];
@@ -153,12 +156,6 @@ export interface BlockResult {
 type Handler = (event: unknown, ctx: unknown) => unknown;
 
 let initialAgentDir: string | undefined;
-const activeHarnesses: Harness[] = [];
-
-/** Cleans every harness left active by a test, newest first. */
-export function cleanupActiveHarnesses(): void {
-  for (const harness of activeHarnesses.toReversed()) harness.cleanup();
-}
 
 /** Pi's stale-ctx guard message (mirrors ExtensionRunner.invalidate's default). */
 const STALE_CTX_MESSAGE =

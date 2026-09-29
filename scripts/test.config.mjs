@@ -1,19 +1,10 @@
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { isBuiltin } from "node:module";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export function selectedSetupFiles(setupFiles, rootReal, files) {
-  const sharedHarnessSetup = resolve(
-    fileURLToPath(new URL("../test/harness.setup.ts", import.meta.url)),
-  );
-  const requiresSharedHarnessCleanup = files.some((file) =>
-    ["test/harness.test.ts", "test/profile-config-trust.test.ts"].includes(file),
-  );
-  return setupFiles.filter(
-    (setup) => resolve(rootReal, setup) !== sharedHarnessSetup || requiresSharedHarnessCleanup,
-  );
-}
+const REPOSITORY_ROOT = realpathSync(fileURLToPath(new URL("..", import.meta.url)));
 
 async function createSelectedConfig() {
   const configPath = process.env["SYPI_SELECTED_CONFIG"];
@@ -66,21 +57,50 @@ async function createSelectedConfig() {
 
   const caseName = process.env["SYPI_SELECTED_CASE"];
   const test = base.test ?? {};
+  const runnerDirectory = dirname(realpathSync(process.env["SYPI_SELECTED_RUNNER"]));
+  const preparedInputs = new Set(
+    JSON.parse(readFileSync(process.env["SYPI_SELECTED_EXTERNAL_INPUTS"], "utf8")).map(
+      (item) => item.id,
+    ),
+  );
+  const baseAliases = base.resolve?.alias ?? [];
+  const aliases = Array.isArray(baseAliases)
+    ? baseAliases
+    : Object.entries(baseAliases).map(([find, replacement]) => ({ find, replacement }));
   const observedInputs = new Map();
-  function recordModule(id, source) {
+  function recordModule(id, source, external = false) {
     let identity = id;
     let kind = "virtual";
     let bytes = Buffer.from(source ?? id);
-    const candidate = id.split("?", 1)[0];
-    if (isAbsolute(candidate) && existsSync(candidate) && statSync(candidate).isFile()) {
+    const candidate = id.startsWith("file:") ? fileURLToPath(id) : id.split("?", 1)[0];
+    if (isAbsolute(candidate)) {
+      if (!existsSync(candidate) || !statSync(candidate).isFile())
+        throw new Error(`selected input is not an available file: ${candidate}`);
       identity = realpathSync(candidate);
       kind = "file";
       bytes = readFileSync(identity);
-    } else if (id.startsWith("node:")) {
+      const fromRunner = relative(runnerDirectory, identity);
+      const runnerInput =
+        fromRunner !== ".." && !fromRunner.startsWith(`..${sep}`) && !isAbsolute(fromRunner);
+      if (
+        (external ||
+          identity.endsWith(".cjs") ||
+          identity.includes(`${sep}node_modules${sep}`) ||
+          relative(REPOSITORY_ROOT, identity).startsWith(`..${sep}`)) &&
+        !runnerInput &&
+        !preparedInputs.has(identity)
+      ) {
+        throw new Error(`external input lacks reviewed prepared closure: ${identity}`);
+      }
+    } else if (isBuiltin(id)) {
+      identity = id.startsWith("node:") ? id : `node:${id}`;
       kind = "runtime-module";
       bytes = Buffer.from(
-        `${id}\n${process.version}\n${process.versions.modules}\n${process.versions.napi}`,
+        `${identity}\n${process.version}\n${process.versions.modules}\n${process.versions.napi}`,
       );
+    } else if (source === undefined) {
+      // Virtual source identity is available only at transformation, not resolution.
+      return;
     }
     const sha256 = createHash("sha256").update(bytes).digest("hex");
     const prior = observedInputs.get(identity);
@@ -100,12 +120,15 @@ async function createSelectedConfig() {
     enforce: "pre",
     async resolveId(source, importer) {
       if (importer) {
-        try {
-          const resolved = await this.resolve(source, importer, { skipSelf: true });
-          if (resolved?.id) recordModule(resolved.id);
-        } catch {
-          // Failed optional resolutions have no executed module to fingerprint.
-        }
+        const resolved = await this.resolve(source, importer, { skipSelf: true });
+        if (
+          resolved?.external &&
+          !isBuiltin(resolved.id) &&
+          !isAbsolute(resolved.id) &&
+          !resolved.id.startsWith("file:")
+        )
+          throw new Error(`external input has no prepared file identity: ${resolved.id}`);
+        if (resolved?.id) recordModule(resolved.id, undefined, Boolean(resolved.external));
       }
       return null;
     },
@@ -120,12 +143,18 @@ async function createSelectedConfig() {
   return {
     ...base,
     plugins: [...(base.plugins ?? []), inputPlugin],
+    resolve: {
+      ...base.resolve,
+      alias: [
+        { find: /^vitest$/u, replacement: resolve(runnerDirectory, "dist/index.js") },
+        ...aliases,
+      ],
+    },
     root: rootReal,
     cacheDir: resolve(temp, "vite-cache"),
     test: {
       ...test,
       include: includes,
-      setupFiles: selectedSetupFiles(test.setupFiles ?? [], rootReal, files),
       fileParallelism: false,
       maxWorkers: 1,
       minWorkers: 1,

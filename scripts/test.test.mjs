@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { chmod, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { createServer } from "node:net";
 import { delimiter, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
-import { selectedSetupFiles } from "./test.config.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const HELPER = join(ROOT, "scripts", "test.mjs");
@@ -47,12 +49,61 @@ function testSource(body, extraImports = "") {
   return `import { it } from "vitest";\nimport { readFileSync, writeFileSync } from "node:fs";\nimport { spawn } from "node:child_process";\n${extraImports}\n${body}\n`;
 }
 
+function preparedExternalArgs() {
+  const closure = process.env["SYPI_SUPERVISOR_TEST_EXTERNAL_INPUTS"];
+  assert.ok(
+    closure && existsSync(closure),
+    "bootstrap product setup requires reviewed external input preparation",
+  );
+  return ["--external-inputs", closure];
+}
+
 function git(args, env = {}) {
   const result = spawnSync("git", ["-C", ROOT, ...args], {
     encoding: "utf8",
     env: { ...process.env, ...env },
   });
   assert.equal(result.status, 0, result.stderr);
+}
+
+async function selfReleasingChild() {
+  const server = createServer();
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  let socket;
+  let exitObserved = false;
+  const closed = new Promise((resolve) =>
+    server.once("connection", (connection) => {
+      socket = connection;
+      connection.once("close", () => {
+        exitObserved = true;
+        resolve();
+      });
+      connection.resume();
+    }),
+  );
+  return {
+    program: `const socket = require("node:net").connect(${address.port}, "127.0.0.1"); socket.on("error", () => process.exit(1)); socket.on("connect", () => setTimeout(() => process.exit(0), 5500));`,
+    async cleanup(expectedChild) {
+      if (expectedChild) {
+        const controller = new AbortController();
+        await Promise.race([
+          closed,
+          delay(10_000, undefined, { signal: controller.signal }).catch(() => {}),
+        ]);
+        controller.abort();
+      }
+      const naturallyClosed = exitObserved;
+      socket?.destroy();
+      await new Promise((resolve) => server.close(resolve));
+      if (expectedChild)
+        assert.equal(naturallyClosed, true, "self-releasing fixture cleanup incomplete");
+    },
+  };
 }
 
 test("runs only the literal selected file and case; lifecycle code stays out", async (t) => {
@@ -83,7 +134,15 @@ test("runs only the literal selected file and case; lifecycle code stays out", a
     await chmod(npm, 0o755);
 
     const result = await runHelper(
-      ["--files", selected, "--case", caseName, "--deadline-ms", "20000"],
+      [
+        "--files",
+        selected,
+        "--case",
+        caseName,
+        "--deadline-ms",
+        "20000",
+        ...preparedExternalArgs(),
+      ],
       { env: { PATH: `${bin}${delimiter}${process.env.PATH}` } },
     );
     if (result.code !== 0) t.diagnostic(`${result.stdout}\n${result.stderr}`);
@@ -190,6 +249,95 @@ test("invalidates the result when imported production input changes", async () =
   }
 });
 
+test("requires reviewed external closure and fingerprints inner CommonJS inputs", async (t) => {
+  const dir = fixtureDirectory();
+  const file = join(dir, "external.test.ts");
+  const packageDir = join(dir, "node_modules", "sypi-selected-input");
+  const entry = join(packageDir, "index.cjs");
+  const inner = join(packageDir, "inner.cjs");
+  const manifest = join(packageDir, "package.json");
+  const closure = join(dir, "external-inputs.json");
+  const marker = join(dir, "executed.marker");
+  try {
+    await mkdir(packageDir, { recursive: true });
+    writeFileSync(manifest, '{"name":"sypi-selected-input","main":"index.cjs"}\n');
+    writeFileSync(entry, 'module.exports = require("./inner.cjs");\n');
+    writeFileSync(inner, 'module.exports = "before";\n');
+    writeFileSync(
+      closure,
+      JSON.stringify(
+        [manifest, entry, inner].map((id) => ({
+          id,
+          sha256: createHash("sha256").update(readFileSync(id)).digest("hex"),
+        })),
+      ),
+    );
+    const imports = 'import value from "sypi-selected-input";';
+    writeFileSync(
+      file,
+      testSource(
+        `it("reads external inner module", () => { if (value !== "before") throw new Error("wrong external input"); writeFileSync(${JSON.stringify(marker)}, "ran"); });`,
+        imports,
+      ),
+    );
+    const missing = await runHelper(["--files", file, "--deadline-ms", "20000"]);
+    assert.notEqual(missing.code, 0);
+    assert.match(
+      missing.stdout + missing.stderr,
+      /external input lacks reviewed prepared closure/u,
+    );
+    assert.equal(existsSync(marker), false, "identity refusal was swallowed before execution");
+
+    const permitted = await runHelper([
+      "--files",
+      file,
+      "--external-inputs",
+      closure,
+      "--deadline-ms",
+      "20000",
+    ]);
+    assert.equal(permitted.code, 0, `${permitted.stdout}\n${permitted.stderr}`);
+    assert.equal(readFileSync(marker, "utf8"), "ran");
+    const receiptLine = permitted.stdout
+      .split("\n")
+      .find((line) => line.startsWith("selected-test: input-closure "));
+    assert.ok(receiptLine?.includes(inner), permitted.stdout);
+    t.diagnostic(receiptLine);
+
+    writeFileSync(
+      file,
+      testSource(
+        `it("changes external inner module", () => { if (value !== "before") throw new Error("wrong external input"); writeFileSync(${JSON.stringify(inner)}, 'module.exports = "after";\\n'); });`,
+        imports,
+      ),
+    );
+    const changed = await runHelper([
+      "--files",
+      file,
+      "--external-inputs",
+      closure,
+      "--deadline-ms",
+      "20000",
+    ]);
+    assert.notEqual(changed.code, 0);
+    assert.match(changed.stderr, /imported input changed or vanished during execution/u);
+
+    const native = join(packageDir, "unsupported.node");
+    writeFileSync(native, "not an admitted native artifact");
+    writeFileSync(
+      closure,
+      JSON.stringify([
+        { id: native, sha256: createHash("sha256").update(readFileSync(native)).digest("hex") },
+      ]),
+    );
+    const unsupported = await runHelper(["--files", file, "--external-inputs", closure]);
+    assert.notEqual(unsupported.code, 0);
+    assert.match(unsupported.stderr, /native artifact requires a named direct runner/u);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test(
   "timeout refuses detached pipe-holding escape and preserves unrelated sentinel",
   { skip: process.platform === "win32" },
@@ -197,6 +345,7 @@ test(
     const dir = fixtureDirectory();
     const file = join(dir, "hangs.test.ts");
     const childPidFile = join(dir, "descendant.pid");
+    const peer = await selfReleasingChild();
     const unrelated = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
       detached: true,
       stdio: "ignore",
@@ -205,7 +354,7 @@ test(
       writeFileSync(
         file,
         testSource(
-          `it("never settles", async () => { const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { detached: true, stdio: "inherit" }); writeFileSync(${JSON.stringify(childPidFile)}, String(child.pid)); await new Promise(() => {}); });`,
+          `it("never settles", async () => { const child = spawn(process.execPath, ["-e", ${JSON.stringify(peer.program)}], { detached: true, stdio: "inherit" }); writeFileSync(${JSON.stringify(childPidFile)}, String(child.pid)); await new Promise(() => {}); });`,
         ),
       );
       const result = await runHelper(["--files", file, "--deadline-ms", "3500"], {
@@ -216,34 +365,66 @@ test(
       assert.match(result.stderr, /unsupported process escape observed/u);
       assert.match(result.stderr, /timeout=yes/u);
       assert.match(result.stderr, /stdio=(?:naturally-closed|forced-closed)/u);
-      assert.match(result.stderr, /observed descendants stopped/u);
+      assert.match(result.stderr, /escaped identities unverified\/incomplete/u);
       const descendant = Number(readFileSync(childPidFile, "utf8"));
-      assert.equal(isAlive(descendant), false, `owned descendant ${descendant} survived`);
+      assert.equal(isAlive(descendant), true, "unverifiable escaped PID was signaled");
       assert.equal(isAlive(unrelated.pid), true, "unrelated sentinel was killed");
     } finally {
-      if (unrelated.pid) {
-        try {
-          process.kill(-unrelated.pid, "SIGKILL");
-        } catch {}
-      }
-      if (existsSync(childPidFile)) {
-        try {
-          process.kill(Number(readFileSync(childPidFile, "utf8")), "SIGKILL");
-        } catch {}
-      }
+      unrelated.kill("SIGKILL");
+      await new Promise((resolve) => unrelated.once("close", resolve));
+      await peer.cleanup(existsSync(childPidFile));
       rmSync(dir, { recursive: true, force: true });
     }
   },
 );
 
-test("preserves required harness cleanup and refuses coding-agent artifact setup", async () => {
-  const rootSetup = "./test/harness.setup.ts";
-  assert.deepEqual(selectedSetupFiles([rootSetup], ROOT, ["test/harness.test.ts"]), [rootSetup]);
-  assert.deepEqual(selectedSetupFiles([rootSetup], ROOT, ["test/profile-config-trust.test.ts"]), [
-    rootSetup,
-  ]);
-  assert.deepEqual(selectedSetupFiles([rootSetup], ROOT, ["test/ordinary.test.ts"]), []);
+test(
+  "refuses group signaling after owner exit; permits live-owner timeout cleanup",
+  { skip: process.platform === "win32" },
+  async () => {
+    for (const ownerExits of [true, false]) {
+      const dir = fixtureDirectory();
+      const file = join(dir, "owner-lifetime.test.ts");
+      const childPidFile = join(dir, "descendant.pid");
+      const peer = await selfReleasingChild();
+      try {
+        writeFileSync(
+          file,
+          testSource(
+            `it("owns a contained descendant", async () => { const child = spawn(process.execPath, ["-e", ${JSON.stringify(peer.program)}], { stdio: "ignore" }); child.unref(); writeFileSync(${JSON.stringify(childPidFile)}, String(child.pid)); ${ownerExits ? "" : "await new Promise(() => {});"} });`,
+          ),
+        );
+        const result = await runHelper([
+          "--files",
+          file,
+          "--deadline-ms",
+          ownerExits ? "20000" : "3500",
+        ]);
+        assert.equal(result.timedOut, false, result.stderr);
+        assert.notEqual(result.code, 0);
+        const descendant = Number(readFileSync(childPidFile, "utf8"));
+        if (ownerExits) {
+          assert.match(
+            result.stderr,
+            /identity unavailable after owner exit; no signal sent\/incomplete/u,
+          );
+          assert.equal(isAlive(descendant), true, "stale process-group identity was signaled");
+        } else {
+          assert.match(
+            result.stderr,
+            /timed out.*cleanup=process group\/group-and-observed-descendants-stopped/u,
+          );
+          assert.equal(isAlive(descendant), false, "live-owner contained child survived cleanup");
+        }
+      } finally {
+        await peer.cleanup(existsSync(childPidFile));
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  },
+);
 
+test("refuses coding-agent artifact setup", async () => {
   const dir = fixtureDirectory();
   try {
     const alias = join(dir, "safe-name.test.ts");
@@ -256,6 +437,110 @@ test("preserves required harness cleanup and refuses coding-agent artifact setup
       assert.notEqual(unadmitted.code, 0);
       assert.match(unadmitted.stderr, /artifact setup may invoke npm pack/u);
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("shared setup cleans lazy harness consumers in root and coding-agent lanes", async (t) => {
+  const rootDir = fixtureDirectory();
+  const packageDir = mkdtempSync(join(ROOT, "packages/coding-agent/test/.selected-supervisor-"));
+  const registry = join(ROOT, "packages/coding-agent/test/harness-cleanup.ts");
+  try {
+    for (const dir of [rootDir, packageDir]) {
+      const file = join(dir, "cleanup-registry.test.ts");
+      const first = join(dir, "first-owned-home");
+      const last = join(dir, "last-owned-home");
+      const marker = join(dir, "cleanup.marker");
+      const agentReceipt = join(dir, "agent-root.txt");
+      writeFileSync(
+        file,
+        testSource(
+          `it("leaves owned harness roots for shared cleanup", () => {
+          const supplied = process.env["SYPI_CODING_AGENT_DIR"];
+          if (supplied !== join(process.env["SYPI_SELECTED_TEMP"], "agent")) throw new Error("package setup replaced supervisor state");
+          mkdirSync(supplied, { recursive: true }); writeFileSync(${JSON.stringify(agentReceipt)}, supplied);
+          for (const home of [${JSON.stringify(first)}, ${JSON.stringify(last)}]) {
+            mkdirSync(home);
+            activeHarnesses.push({ home, cleanup() { appendFileSync(${JSON.stringify(marker)}, home + "\\n"); rmSync(home, { recursive: true, force: true }); } });
+          }
+        });
+        it("observes cleanup before the next consumer", () => {
+          if (existsSync(${JSON.stringify(first)}) || existsSync(${JSON.stringify(last)}) || activeHarnesses.length !== 0) throw new Error("harness roots survived shared cleanup");
+          if (readFileSync(${JSON.stringify(marker)}, "utf8") !== ${JSON.stringify(`${last}\n${first}\n`)}) throw new Error("harness cleanup was not newest first");
+        });`,
+          `import { appendFileSync, existsSync, mkdirSync, rmSync } from "node:fs"; import { join } from "node:path"; import { activeHarnesses } from ${JSON.stringify(registry)};`,
+        ),
+      );
+      const result = await runHelper([
+        "--files",
+        file,
+        "--deadline-ms",
+        "20000",
+        ...(dir === packageDir ? preparedExternalArgs() : []),
+      ]);
+      assert.equal(result.code, 0, `${result.stdout}\n${result.stderr}`);
+      assert.equal(existsSync(first), false);
+      assert.equal(existsSync(last), false);
+      assert.equal(
+        existsSync(readFileSync(agentReceipt, "utf8")),
+        false,
+        "supervisor state survived teardown",
+      );
+      const receiptLine = result.stdout
+        .split("\n")
+        .find((line) => line.startsWith("selected-test: input-closure "));
+      assert.ok(receiptLine?.includes(registry), result.stdout);
+      assert.ok(receiptLine?.includes(join(ROOT, "test/harness.setup.ts")), result.stdout);
+      assert.equal(receiptLine?.includes("packages/coding-agent/src/index.ts"), false);
+      t.diagnostic(receiptLine);
+    }
+  } finally {
+    rmSync(rootDir, { recursive: true, force: true });
+    rmSync(packageDir, { recursive: true, force: true });
+  }
+});
+
+test("ordinary package setup isolates state and removes only its owned root", async () => {
+  const dir = fixtureDirectory();
+  const file = join(dir, "ordinary-setup.test.ts");
+  const suppliedRoot = join(dir, "caller-state");
+  const marker = join(dir, "owned-root.txt");
+  const setup = join(ROOT, "packages/coding-agent/test/package-harness.setup.ts");
+  try {
+    await mkdir(suppliedRoot);
+    writeFileSync(join(suppliedRoot, "preserved"), "caller state");
+    writeFileSync(
+      file,
+      testSource(
+        `const scope = process.env["SYPI_SELECTED_PROCESS_SCOPE"];
+       delete process.env["SYPI_SELECTED_PROCESS_SCOPE"];
+       process.env["SYPI_CODING_AGENT_DIR"] = ${JSON.stringify(suppliedRoot)};
+       await import(${JSON.stringify(setup)});
+       process.env["SYPI_SELECTED_PROCESS_SCOPE"] = scope;
+       it("uses an isolated ordinary worker state root", () => {
+         const home = process.env["SYPI_CODING_AGENT_DIR"];
+         if (!home || home === ${JSON.stringify(suppliedRoot)}) throw new Error("ordinary setup reused caller state");
+         writeFileSync(${JSON.stringify(marker)}, home);
+         writeFileSync(join(home, "owned"), "worker state");
+       });`,
+        'import { join } from "node:path";',
+      ),
+    );
+    const result = await runHelper([
+      "--files",
+      file,
+      "--deadline-ms",
+      "20000",
+      ...preparedExternalArgs(),
+    ]);
+    assert.equal(result.code, 0, `${result.stdout}\n${result.stderr}`);
+    assert.equal(
+      existsSync(readFileSync(marker, "utf8")),
+      false,
+      "ordinary package state survived teardown",
+    );
+    assert.equal(readFileSync(join(suppliedRoot, "preserved"), "utf8"), "caller state");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
