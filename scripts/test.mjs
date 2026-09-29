@@ -1,9 +1,17 @@
 #!/usr/bin/env node
 import { createHash } from "node:crypto";
-import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -15,6 +23,7 @@ const HELPER = fileURLToPath(import.meta.url);
 const MAX_DEADLINE_MS = 120_000;
 const DIAGNOSTIC_LIMIT = 16 * 1024;
 const MAX_REPORT_BYTES = 4 * 1024 * 1024;
+const MAX_INPUT_RECEIPT_BYTES = 4 * 1024 * 1024;
 
 function fail(message) {
   throw new Error(`selected-test: ${message}`);
@@ -23,6 +32,7 @@ function fail(message) {
 function parseArgs(args) {
   const files = [];
   let caseName;
+  let processScope;
   let deadlineMs = MAX_DEADLINE_MS;
   for (let i = 0; i < args.length; i++) {
     const option = args[i];
@@ -34,6 +44,9 @@ function parseArgs(args) {
       if (caseName !== undefined) fail("--case may be supplied only once");
       caseName = args[++i];
       if (!caseName?.trim()) fail("--case must be a non-empty full test name");
+    } else if (option === "--process-scope") {
+      if (processScope !== undefined) fail("--process-scope may be supplied only once");
+      processScope = args[++i];
     } else if (option === "--deadline-ms") {
       const raw = args[++i];
       if (!/^[1-9]\d*$/u.test(raw ?? "")) fail("--deadline-ms must be a positive integer");
@@ -45,8 +58,10 @@ function parseArgs(args) {
       fail(`unsupported option ${option}`);
     }
   }
+  if (processScope !== "group")
+    fail("--process-scope group is required; other process boundaries are unsupported");
   if (files.length === 0) fail("at least one --files selection is required");
-  return { files, caseName, deadlineMs };
+  return { files, caseName, deadlineMs, processScope };
 }
 
 function isWithin(root, path) {
@@ -102,6 +117,13 @@ function resolveSelection(files) {
   for (const input of files) {
     const path = resolve(ROOT, input);
     if (!isWithin(ROOT, path)) fail(`path is outside the repository: ${input}`);
+    const lexicalPathFromRoot = relative(ROOT, path).split(sep).join("/");
+    if (
+      lexicalPathFromRoot.startsWith("packages/coding-agent/") &&
+      lexicalPathFromRoot.includes("artifact")
+    ) {
+      fail("coding-agent artifact setup may invoke npm pack; use coordinator preparation");
+    }
     if (!existsSync(path)) {
       if (/[*?{}]/u.test(input)) fail(`glob selectors are not allowed: ${input}`);
       fail(`selected file does not exist: ${input}`);
@@ -110,14 +132,14 @@ function resolveSelection(files) {
     const realPath = realpathSync(path);
     if (!isWithin(ROOT, realPath)) fail(`selected file resolves outside the repository: ${input}`);
     const pathFromRoot = relative(ROOT, realPath).split(sep).join("/");
+    if (pathFromRoot.startsWith("packages/coding-agent/") && pathFromRoot.includes("artifact")) {
+      fail("coding-agent artifact setup may invoke npm pack; use coordinator preparation");
+    }
     if (!pathFromRoot.endsWith(".test.ts")) {
       fail(`only Vitest .test.ts files are supported: ${pathFromRoot}`);
     }
     if (/(?:^|\/)(?:fixtures?|node_modules|\.worktrees)(?:\/|$)/u.test(pathFromRoot)) {
       fail(`fixtures and dependency/worktree copies are not selectable: ${pathFromRoot}`);
-    }
-    if (pathFromRoot.startsWith("packages/coding-agent/test/artifact/")) {
-      fail("packed-artifact suites require coordinator preparation and are not worker selections");
     }
     const lane = configFor(pathFromRoot);
     if (!existsSync(lane.config)) fail(`configured runner is unavailable: ${lane.config}`);
@@ -148,6 +170,162 @@ function fingerprints(selected, lane) {
     TEST_CONFIG,
   ]);
   return new Map([...paths].filter(existsSync).map((path) => [path, hash(path)]));
+}
+
+function gitOutput(args, input) {
+  const result = spawnSync("git", ["-C", ROOT, ...args], {
+    encoding: "utf8",
+    input,
+    maxBuffer: 4 * 1024 * 1024,
+    timeout: 1000,
+    env: process.env,
+  });
+  if (result.error || result.status !== 0) {
+    fail(`candidate reconciliation unavailable: ${result.error?.message ?? result.stderr.trim()}`);
+  }
+  return result.stdout;
+}
+
+function isDependencyPath(path) {
+  return isWithin(ROOT, path) && /(?:^|\/)node_modules(?:\/|$)/u.test(relative(ROOT, path));
+}
+
+function inputCandidateStates(paths) {
+  const repoPaths = [
+    ...new Set(
+      paths
+        .filter((path) => isWithin(ROOT, path) && !isDependencyPath(path))
+        .map((path) => relative(ROOT, path)),
+    ),
+  ]
+    .filter(Boolean)
+    .toSorted();
+  if (repoPaths.length > 512) fail("candidate input closure exceeded 512 repository files");
+  if (repoPaths.length === 0) return new Map();
+  const pathspecs = repoPaths.map((path) => `:(literal)${path}`);
+  const attributes = gitOutput(
+    ["check-attr", "-z", "--stdin", "filter"],
+    `${repoPaths.join("\0")}\0`,
+  )
+    .split("\0")
+    .filter(Boolean);
+  for (let i = 2; i < attributes.length; i += 3) {
+    if (attributes[i] !== "unspecified" && attributes[i] !== "unset") {
+      fail(`input has an unreviewed Git filter: ${attributes[i - 2]}`);
+    }
+  }
+  const tracked = new Set(gitOutput(["ls-files", "-z"]).split("\0").filter(Boolean));
+  const staged = new Set(
+    gitOutput(["diff", "--cached", "--name-only", "-z", "--", ...pathspecs])
+      .split("\0")
+      .filter(Boolean),
+  );
+  const unstaged = new Set(
+    gitOutput(["diff", "--name-only", "-z", "--", ...pathspecs])
+      .split("\0")
+      .filter(Boolean),
+  );
+  const states = new Map();
+  for (const path of repoPaths) {
+    if (!tracked.has(path)) {
+      states.set(join(ROOT, path), "untracked");
+      continue;
+    }
+    if (staged.has(path) && unstaged.has(path)) {
+      fail(`staged candidate differs from worktree input: ${path}`);
+    }
+    states.set(
+      join(ROOT, path),
+      staged.has(path) ? "staged" : unstaged.has(path) ? "worktree" : "head",
+    );
+  }
+  return states;
+}
+
+function nearestDependencyPackage(path) {
+  if (!isAbsolute(path) || !path.includes(sep + "node_modules" + sep)) return undefined;
+  let directory = dirname(path);
+  while (directory !== dirname(directory)) {
+    const packageFile = join(directory, "package.json");
+    if (existsSync(packageFile)) return { directory, packageFile };
+    if (basename(directory) === "node_modules") break;
+    directory = dirname(directory);
+  }
+  return undefined;
+}
+
+function readInputReceipt(path, baseline) {
+  if (!existsSync(path) || statSync(path).size === 0)
+    fail("runner produced no import/setup receipt");
+  if (statSync(path).size > MAX_INPUT_RECEIPT_BYTES)
+    fail(`import/setup receipt exceeded ${MAX_INPUT_RECEIPT_BYTES} bytes`);
+  const inputs = new Map();
+  for (const line of readFileSync(path, "utf8").split("\n").filter(Boolean)) {
+    const item = JSON.parse(line);
+    if (typeof item.id !== "string" || !/^[a-f0-9]{64}$/u.test(item.sha256)) {
+      fail("runner produced an invalid import/setup identity");
+    }
+    const prior = inputs.get(item.id);
+    if (prior && prior.sha256 !== item.sha256) fail(`input changed during collection: ${item.id}`);
+    inputs.set(item.id, item);
+  }
+  for (const [id, sha256] of baseline) {
+    if (!inputs.has(id)) inputs.set(id, { id, sha256, kind: "file" });
+  }
+  for (const input of inputs.values()) {
+    if (input.kind !== "file" || !isAbsolute(input.id)) continue;
+    const dependency = nearestDependencyPackage(input.id);
+    if (!dependency) continue;
+    const manifest = JSON.parse(readFileSync(dependency.packageFile, "utf8"));
+    const hasNativeBoundary =
+      manifest["binary"] !== undefined ||
+      manifest["napi"] !== undefined ||
+      existsSync(join(dependency.directory, "binding.gyp"));
+    if (hasNativeBoundary) {
+      fail(
+        `native dependency requires a named direct runner: ${manifest["name"] ?? dependency.directory}`,
+      );
+    }
+    if (!inputs.has(dependency.packageFile)) {
+      const packageManifest = {
+        id: dependency.packageFile,
+        sha256: hash(dependency.packageFile),
+        kind: "package-manifest",
+      };
+      inputs.set(packageManifest.id, packageManifest);
+    }
+  }
+  const inputPaths = [...inputs.keys()].filter(isAbsolute);
+  const candidateStates = inputCandidateStates(inputPaths);
+  const receipt = [...inputs.values()].map((item) => {
+    if (item.kind === "file") {
+      if (!existsSync(item.id) || hash(item.id) !== item.sha256) {
+        fail(`imported input changed or vanished during execution: ${item.id}`);
+      }
+      if (item.id.endsWith(".node")) item.nativeArtifact = true;
+      if (item.nativeArtifact) fail(`native artifact requires a named direct runner: ${item.id}`);
+      const relativePath = relative(ROOT, item.id);
+      if (
+        isWithin(ROOT, item.id) &&
+        !isDependencyPath(item.id) &&
+        /(?:^|\/)(?:dist|build|out|coverage)(?:\/|$)/u.test(relativePath)
+      ) {
+        fail(`generated output lacks prepared provenance: ${relativePath}`);
+      }
+    }
+    return {
+      ...item,
+      candidate:
+        candidateStates.get(item.id) ??
+        (isDependencyPath(item.id)
+          ? "dependency"
+          : isWithin(ROOT, item.id)
+            ? "generated"
+            : "external"),
+    };
+  });
+  const digest = createHash("sha256").update(JSON.stringify(receipt)).digest("hex");
+  return { receipt, digest };
 }
 
 function compareFingerprints(before) {
@@ -182,17 +360,62 @@ function signalGroup(pid, signal) {
   }
 }
 
-async function waitForGroupExit(pid, milliseconds) {
-  const stopAt = Date.now() + milliseconds;
-  while (Date.now() < stopAt) {
-    if (!groupExists(pid)) return true;
-    await delay(50);
+function listDescendants(rootPid, timeoutMs = 750) {
+  const ps = spawnSync(
+    process.platform === "darwin" ? "/bin/ps" : "/usr/bin/ps",
+    ["-A", "-o", "pid=,ppid=,pgid="],
+    { encoding: "utf8", timeout: Math.floor(Math.max(1, timeoutMs)), maxBuffer: 1_000_000 },
+  );
+  if (ps.error || ps.status !== 0) {
+    throw new Error(`process census unavailable: ${ps.error?.message ?? ps.stderr.trim()}`);
   }
-  return !groupExists(pid);
+  const byParent = new Map();
+  for (const line of ps.stdout.split("\n")) {
+    const [pid, ppid, pgid] = line.trim().split(/\s+/u).map(Number);
+    if (!Number.isSafeInteger(pid) || !Number.isSafeInteger(ppid) || !Number.isSafeInteger(pgid)) {
+      continue;
+    }
+    const siblings = byParent.get(ppid) ?? [];
+    siblings.push({ pid, pgid });
+    byParent.set(ppid, siblings);
+  }
+  const descendants = [];
+  const visited = new Set([rootPid]);
+  const queue = [rootPid];
+  while (queue.length > 0) {
+    for (const child of byParent.get(queue.shift()) ?? []) {
+      if (visited.has(child.pid)) continue;
+      visited.add(child.pid);
+      descendants.push(child);
+      queue.push(child.pid);
+    }
+  }
+  return descendants;
+}
+
+function signalPid(pid, signal) {
+  try {
+    process.kill(pid, signal);
+  } catch (error) {
+    if (error?.code !== "ESRCH") throw error;
+  }
+}
+
+function pidExists(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if (error?.code === "ESRCH") return false;
+    if (error?.code === "EPERM") return true;
+    throw error;
+  }
 }
 
 async function stopProcessTree(child, graceMs) {
   if (!child.pid) return { verified: true, method: "not-started" };
+  const cleanupUntil = performance.now() + Math.max(0, graceMs);
+  const remaining = () => Math.max(0, cleanupUntil - performance.now());
   if (process.platform === "win32") {
     // ponytail: without Windows Job Objects, terminate the visible process tree and report cleanup unverified.
     const killer = spawn("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], {
@@ -205,7 +428,7 @@ async function stopProcessTree(child, graceMs) {
         killer.once("error", () => resolveExit(null));
         killer.once("close", (code) => resolveExit(code));
       }),
-      delay(graceMs, undefined, { signal: timeoutController.signal })
+      delay(remaining(), undefined, { signal: timeoutController.signal })
         .then(() => {
           killer.kill();
           return null;
@@ -213,17 +436,61 @@ async function stopProcessTree(child, graceMs) {
         .catch(() => null),
     ]);
     timeoutController.abort();
-    return { verified: false, method: "taskkill /T", taskkillExit: killerExit };
+    return {
+      verified: false,
+      unsupportedEscape: false,
+      method: "taskkill /T; descendants unverified",
+      taskkillExit: killerExit,
+    };
   }
 
+  let descendants;
+  try {
+    descendants = listDescendants(child.pid, Math.min(500, remaining()));
+  } catch (error) {
+    signalGroup(child.pid, "SIGTERM");
+    while (remaining() > 50 && groupExists(child.pid)) await delay(Math.min(25, remaining()));
+    if (groupExists(child.pid)) signalGroup(child.pid, "SIGKILL");
+    return {
+      verified: false,
+      unsupportedEscape: false,
+      method: `process census unavailable: ${error instanceof Error ? error.message : error}`,
+    };
+  }
+
+  const escaped = new Set(
+    descendants.filter((entry) => entry.pgid !== child.pid).map((entry) => entry.pid),
+  );
+  let censusComplete = true;
+  for (const pid of escaped) signalPid(pid, "SIGTERM");
   signalGroup(child.pid, "SIGTERM");
-  if (await waitForGroupExit(child.pid, Math.min(300, graceMs))) {
-    return { verified: true, method: "process-group SIGTERM" };
+  const termUntil = Math.min(cleanupUntil, performance.now() + 300);
+  while (performance.now() < termUntil) {
+    if (!groupExists(child.pid) && [...escaped].every((pid) => !pidExists(pid))) break;
+    await delay(Math.min(25, Math.max(1, termUntil - performance.now())));
+  }
+
+  if (remaining() > 25) {
+    try {
+      for (const entry of listDescendants(child.pid, Math.min(250, remaining() - 25))) {
+        if (entry.pgid !== child.pid) escaped.add(entry.pid);
+      }
+    } catch {
+      censusComplete = false;
+    }
   }
   signalGroup(child.pid, "SIGKILL");
+  for (const pid of escaped) signalPid(pid, "SIGKILL");
+  while (remaining() > 0) {
+    if (!groupExists(child.pid) && [...escaped].every((pid) => !pidExists(pid))) break;
+    await delay(Math.min(25, remaining()));
+  }
   return {
-    verified: await waitForGroupExit(child.pid, Math.max(0, graceMs - 300)),
-    method: "process-group SIGKILL",
+    verified:
+      censusComplete && !groupExists(child.pid) && [...escaped].every((pid) => !pidExists(pid)),
+    unsupportedEscape: escaped.size > 0,
+    method: escaped.size > 0 ? "process group plus observed escaped descendants" : "process group",
+    escapedPids: [...escaped],
   };
 }
 
@@ -255,7 +522,7 @@ async function runChild(command, args, { cwd, env, deadlineAt }) {
     child.once("close", (code, signal) => resolveClose({ code, signal }));
   });
 
-  const reserve = Math.min(5000, Math.max(500, Math.floor((deadlineAt - Date.now()) / 10)));
+  const reserve = Math.min(5000, Math.max(500, Math.floor((deadlineAt - performance.now()) / 3)));
   const runUntil = deadlineAt - reserve;
   const timeoutController = new AbortController();
   let resolveSignal;
@@ -272,7 +539,9 @@ async function runChild(command, args, { cwd, env, deadlineAt }) {
     completed = await Promise.race([
       closed.then((result) => ({ kind: "closed", result })),
       signalReceived.then((signal) => ({ kind: "signal", signal })),
-      delay(Math.max(1, runUntil - Date.now()), undefined, { signal: timeoutController.signal })
+      delay(Math.max(1, runUntil - performance.now()), undefined, {
+        signal: timeoutController.signal,
+      })
         .then(() => ({ kind: "timeout" }))
         .catch(() => ({ kind: "cancelled" })),
     ]);
@@ -286,8 +555,9 @@ async function runChild(command, args, { cwd, env, deadlineAt }) {
   let closeResult = completed.kind === "closed" ? completed.result : undefined;
   let cleanup;
   let unexpectedDescendants = false;
+  let forcedPipeClose = false;
   if (timedOut || interrupted) {
-    const remaining = deadlineAt - Date.now() - 250;
+    const remaining = deadlineAt - performance.now() - 250;
     cleanup = await stopProcessTree(
       child,
       interrupted ? Math.max(0, Math.min(2000, remaining)) : Math.max(0, remaining),
@@ -295,32 +565,43 @@ async function runChild(command, args, { cwd, env, deadlineAt }) {
     const closeController = new AbortController();
     closeResult = await Promise.race([
       closed,
-      delay(Math.max(0, deadlineAt - Date.now() - 100), undefined, {
+      delay(Math.max(0, deadlineAt - performance.now() - 100), undefined, {
         signal: closeController.signal,
       })
         .then(() => undefined)
         .catch(() => undefined),
     ]);
     closeController.abort();
+    if (!closeResult) {
+      forcedPipeClose = true;
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+    }
   } else if (child.pid && process.platform !== "win32" && groupExists(child.pid)) {
     unexpectedDescendants = true;
-    cleanup = await stopProcessTree(child, Math.max(0, deadlineAt - Date.now() - 250));
+    cleanup = await stopProcessTree(child, Math.max(0, deadlineAt - performance.now() - 250));
   } else {
     cleanup = {
       verified: process.platform !== "win32",
-      method: process.platform === "win32" ? "unverified on Windows" : "empty process group",
+      unsupportedEscape: false,
+      method:
+        process.platform === "win32"
+          ? "process tree unverified on Windows"
+          : "process group empty; detached ancestry not certified",
     };
   }
   return {
     code: closeResult?.code ?? (timedOut ? null : 1),
     signal: closeResult?.signal ?? directExit?.signal,
     directExit,
-    stdioClosed: closeResult !== undefined,
+    stdioClosed: closeResult !== undefined && !forcedPipeClose,
+    pipeHandlesClosed: forcedPipeClose || (child.stdout?.destroyed && child.stderr?.destroyed),
     spawnError,
     timedOut,
     interrupted,
     interruptSignal: completed.kind === "signal" ? completed.signal : undefined,
     unexpectedDescendants,
+    unsupportedEscape: cleanup.unsupportedEscape === true,
     cleanup,
     stdout: stdout.toString("utf8"),
     stderr: stderr.toString("utf8"),
@@ -381,12 +662,15 @@ function summarizeReport(report, selected, caseName, lane) {
 }
 
 async function main() {
-  const started = Date.now();
-  const { files, caseName, deadlineMs } = parseArgs(process.argv.slice(2));
+  const started = performance.now();
+  const { files, caseName, deadlineMs, processScope } = parseArgs(process.argv.slice(2));
   const { selected, lane } = resolveSelection(files);
   const before = fingerprints(selected, lane);
+  inputCandidateStates(selected.map((entry) => entry.path));
   const tempDir = mkdtempSync(join(tmpdir(), "sypi-selected-test-"));
   const reportFile = join(tempDir, "vitest.json");
+  const inputReceiptFile = join(tempDir, "inputs.jsonl");
+  writeFileSync(inputReceiptFile, "");
   const selectedFiles = selected.map((entry) =>
     relative(lane.root, entry.path).split(sep).join("/"),
   );
@@ -408,11 +692,11 @@ async function main() {
     `selected-test: repo=${ROOT} config=${relative(ROOT, lane.config)} runner=Vitest@${vitestPackage.version} node=${nodeVersion} native=${process.platform}/${process.arch};modules=${process.versions.modules};napi=${process.versions.napi};v8=${process.versions.v8}`,
   );
   console.log(
-    `selected-test: files=${selected.map((entry) => entry.pathFromRoot).join(", ")} case=${caseName ?? "all required cases"} workers=1 deadline=${deadlineMs}ms input=${sourceDigest}`,
+    `selected-test: files=${selected.map((entry) => entry.pathFromRoot).join(", ")} case=${caseName ?? "all required cases"} workers=1 process-scope=${processScope} deadline=${deadlineMs}ms input=${sourceDigest}`,
   );
 
   try {
-    if (Date.now() >= deadlineAt) fail("deadline elapsed before runner setup completed");
+    if (performance.now() >= deadlineAt) fail("deadline elapsed before runner setup completed");
     const child = await runChild(
       process.execPath,
       [
@@ -434,7 +718,9 @@ async function main() {
           SYPI_SELECTED_ROOT: lane.root,
           SYPI_SELECTED_FILES: JSON.stringify(selectedFiles),
           SYPI_SELECTED_CASE: caseName ?? "",
+          SYPI_SELECTED_PROCESS_SCOPE: processScope,
           SYPI_SELECTED_REPORT: reportFile,
+          SYPI_SELECTED_INPUTS: inputReceiptFile,
           SYPI_SELECTED_TEMP: tempDir,
           SYPI_CODING_AGENT_DIR: join(tempDir, "agent"),
           SYPI_OFFLINE: "1",
@@ -443,20 +729,25 @@ async function main() {
         deadlineAt,
       },
     );
+    if (child.unsupportedEscape)
+      fail(
+        `unsupported process escape observed; timeout=${child.timedOut ? "yes" : "no"}; stdio=${child.stdioClosed ? "naturally-closed" : child.pipeHandlesClosed ? "forced-closed" : "open"}; cleanup=${child.cleanup.method}/${child.cleanup.verified ? "observed descendants stopped" : "incomplete"}; pids=${child.cleanup.escapedPids?.join(",") ?? "unknown"}`,
+      );
     if (child.timedOut)
       fail(
-        `timed out after ${deadlineMs}ms; direct-exit=${child.directExit ? "yes" : "no"}; stdio=${child.stdioClosed ? "closed" : "open"}; report=${existsSync(reportFile) ? "present" : "missing"}; cleanup=${child.cleanup.method}/${child.cleanup.verified ? "verified" : "incomplete"}`,
+        `timed out after ${deadlineMs}ms; direct-exit=${child.directExit ? "yes" : "no"}; stdio=${child.stdioClosed ? "naturally-closed" : child.pipeHandlesClosed ? "forced-closed" : "open"}; report=${existsSync(reportFile) ? "present" : "missing"}; cleanup=${child.cleanup.method}/${child.cleanup.verified ? "group-and-observed-descendants-stopped" : "incomplete"}`,
       );
     if (child.interrupted)
       fail(
-        `interrupted by ${child.interruptSignal}; cleanup=${child.cleanup.method}/${child.cleanup.verified ? "verified" : "incomplete"}`,
+        `interrupted by ${child.interruptSignal}; cleanup=${child.cleanup.method}/${child.cleanup.verified ? "group-and-observed-descendants-stopped" : "incomplete"}`,
       );
     if (child.unexpectedDescendants)
       fail(
-        `runner exited with owned descendants; cleanup=${child.cleanup.method}/${child.cleanup.verified ? "verified" : "incomplete"}`,
+        `runner exited with owned descendants; cleanup=${child.cleanup.method}/${child.cleanup.verified ? "observed descendants stopped" : "incomplete"}`,
       );
     if (child.spawnError) fail(`runner spawn failed: ${child.spawnError.message}`);
     if (!child.stdioClosed) fail("runner stdout/stderr did not close before the deadline");
+    if (!child.pipeHandlesClosed) fail("runner pipe handles were not closed");
     if (!child.cleanup.verified)
       fail(`owned process cleanup is unverified: ${child.cleanup.method}`);
     if (!existsSync(reportFile)) {
@@ -484,6 +775,7 @@ async function main() {
     } catch (error) {
       validationError = error;
     }
+    const inputReceipt = readInputReceipt(inputReceiptFile, before);
     const changed = compareFingerprints(before);
     if (changed.length > 0)
       fail(`validated inputs changed during execution: ${changed.join(", ")}`);
@@ -494,11 +786,15 @@ async function main() {
       fail(`runner exited ${child.code ?? child.signal ?? "without a status"}`);
     }
     console.log(
-      `selected-test: passed files=${selected.map((entry) => entry.pathFromRoot).join(", ")} cases=${cases.filter((item) => caseName === undefined || item.fullName === caseName).length} cleanup=${child.cleanup.method}/verified elapsed=${Date.now() - started}ms input=${sourceDigest}`,
+      `selected-test: passed files=${selected.map((entry) => entry.pathFromRoot).join(", ")} cases=${cases.filter((item) => caseName === undefined || item.fullName === caseName).length} cleanup=${child.cleanup.method}/process-group-only detached-escape=not-certified elapsed=${Math.round(performance.now() - started)}ms input=${sourceDigest}`,
+    );
+    console.log(
+      `selected-test: input-closure scope=${processScope} count=${inputReceipt.receipt.length} sha256=${inputReceipt.digest} inputs=${JSON.stringify(inputReceipt.receipt)}`,
     );
   } finally {
     rmSync(tempDir, { recursive: true, force: true });
-    if (Date.now() > deadlineAt) fail(`report or teardown exceeded ${deadlineMs}ms deadline`);
+    if (performance.now() > deadlineAt)
+      fail(`report or teardown exceeded ${deadlineMs}ms deadline`);
   }
 }
 
