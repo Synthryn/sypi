@@ -6,7 +6,13 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const COMMIT_MSG = fileURLToPath(new URL("./commit-msg", import.meta.url));
-const ROUTING_ENV = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_REPLACE_REF_BASE"];
+const ROUTING_ENV = [
+  "GIT_DIR",
+  "GIT_WORK_TREE",
+  "GIT_COMMON_DIR",
+  "GIT_INDEX_FILE",
+  "GIT_REPLACE_REF_BASE",
+];
 
 function fail(message) {
   throw new Error(`history: ${message}`);

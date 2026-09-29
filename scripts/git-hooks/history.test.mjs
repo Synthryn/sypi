@@ -54,16 +54,16 @@ function fixture() {
   return repo;
 }
 
-function git(repo, args) {
-  const result = gitResult(repo, args);
+function git(repo, args, env = repo.env) {
+  const result = gitResult(repo, args, env);
   assert.equal(result.status, 0, result.stderr);
   return result.stdout.trim();
 }
 
-function gitResult(repo, args) {
+function gitResult(repo, args, env = repo.env) {
   const result = spawnSync("git", ["-C", repo.directory, ...args], {
     encoding: "utf8",
-    env: repo.env,
+    env,
     maxBuffer: 1_000_000,
     timeout: 10_000,
   });
@@ -82,11 +82,11 @@ function head(repo) {
   return git(repo, ["rev-parse", "--verify", "HEAD"]);
 }
 
-function history(repo, args) {
+function history(repo, args, env = repo.env) {
   return spawnSync(process.execPath, [HISTORY, ...args], {
     cwd: repo.directory,
     encoding: "utf8",
-    env: repo.env,
+    env,
     maxBuffer: 100_000,
     timeout: 10_000,
   });
@@ -293,6 +293,68 @@ test("stale fast forward refuses without modifying either ticket or accepted his
     assert.equal(git(repo, ["rev-parse", "refs/heads/ticket"]), candidate);
     assert.equal(head(repo), intermediate);
     assert.equal(git(repo, ["status", "--porcelain"]), "");
+  } finally {
+    cleanup(repo);
+  }
+});
+
+test("rejects an alternate common directory without changing either repository", () => {
+  const repo = fixture();
+  try {
+    git(repo, ["checkout", "--quiet", "-b", "ticket", repo.base]);
+    const intermediate = commitFile(
+      repo,
+      "step-one.txt",
+      "one\n",
+      "SYPI-310: Add intermediate change",
+    );
+    const candidate = commitFile(repo, "step-two.txt", "two\n", "SYPI-310: Add final change");
+
+    const permitted = history(repo, ["--expect-target", "refs/heads/main", repo.base, candidate]);
+    assert.equal(permitted.status, 0, permitted.stderr);
+
+    const alternateDirectory = join(repo.tempDirectory, "alternate");
+    git(repo, [
+      "clone",
+      "--quiet",
+      "--shared",
+      "--branch",
+      "main",
+      repo.directory,
+      alternateDirectory,
+    ]);
+    const alternate = { ...repo, directory: alternateDirectory };
+    git(repo, ["checkout", "--quiet", "main"]);
+    git(repo, ["merge", "--quiet", "--ff-only", intermediate]);
+
+    const actualTip = git(repo, ["rev-parse", "refs/heads/main"]);
+    assert.equal(actualTip, intermediate);
+    assert.equal(git(alternate, ["rev-parse", "refs/heads/main"]), repo.base);
+    const alternateCommonDir = git(alternate, [
+      "rev-parse",
+      "--path-format=absolute",
+      "--git-common-dir",
+    ]);
+    const redirectedEnv = { ...repo.env, GIT_COMMON_DIR: alternateCommonDir };
+    assert.equal(
+      git(repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"], redirectedEnv),
+      alternateCommonDir,
+    );
+
+    const redirected = history(
+      repo,
+      ["--expect-target", "refs/heads/main", repo.base, candidate],
+      redirectedEnv,
+    );
+    assert.notEqual(redirected.status, 0);
+    assert.match(redirected.stderr, /GIT_COMMON_DIR redirects/u);
+
+    assert.equal(git(repo, ["rev-parse", "refs/heads/main"]), actualTip);
+    assert.equal(git(repo, ["rev-parse", "refs/heads/ticket"]), candidate);
+    assert.equal(git(alternate, ["rev-parse", "refs/heads/main"]), repo.base);
+    assert.equal(readFileSync(join(repo.directory, "step-one.txt"), "utf8"), "one\n");
+    assert.equal(git(repo, ["status", "--porcelain"]), "");
+    assert.equal(git(alternate, ["status", "--porcelain"]), "");
   } finally {
     cleanup(repo);
   }
