@@ -1,0 +1,82 @@
+import { realpathSync } from "node:fs";
+import { isAbsolute, relative, resolve, sep } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const configPath = process.env["SYPI_SELECTED_CONFIG"];
+const root = process.env["SYPI_SELECTED_ROOT"];
+const filesValue = process.env["SYPI_SELECTED_FILES"];
+const reportFile = process.env["SYPI_SELECTED_REPORT"];
+const temp = process.env["SYPI_SELECTED_TEMP"];
+if (!configPath || !root || !filesValue || !reportFile || !temp) {
+  throw new Error("selected-test config requires supervisor-provided paths");
+}
+
+const configModule = await import(pathToFileURL(realpathSync(configPath)).href);
+const base =
+  typeof configModule.default === "function"
+    ? await configModule.default({
+        command: "serve",
+        mode: "test",
+        isSsrBuild: false,
+        isPreview: false,
+      })
+    : configModule.default;
+if (!base || typeof base !== "object") throw new Error("selected-test config source is invalid");
+
+const files = JSON.parse(filesValue);
+if (!Array.isArray(files) || files.length === 0 || files.some((file) => typeof file !== "string")) {
+  throw new Error("selected-test config received an empty or invalid file set");
+}
+const rootReal = realpathSync(root);
+const includes = files.map((file) => {
+  const selected = resolve(rootReal, file);
+  const fromRoot = relative(rootReal, selected);
+  if (
+    fromRoot === "" ||
+    fromRoot.startsWith(`..${sep}`) ||
+    fromRoot === ".." ||
+    isAbsolute(fromRoot)
+  ) {
+    throw new Error("selected-test config file is outside its runner root");
+  }
+  return file.replace(/[\\*?[\]{}!]/gu, "\\$&");
+});
+
+const caseName = process.env["SYPI_SELECTED_CASE"];
+const test = base.test ?? {};
+const sharedHarnessSetup = resolve(
+  fileURLToPath(new URL("../test/harness.setup.ts", import.meta.url)),
+);
+export default {
+  ...base,
+  root: rootReal,
+  cacheDir: resolve(temp, "vite-cache"),
+  test: {
+    ...test,
+    include: includes,
+    // One selected file owns process teardown; root-wide harness imports can load unrelated packages.
+    setupFiles: (test.setupFiles ?? []).filter(
+      (setup) => resolve(rootReal, setup) !== sharedHarnessSetup,
+    ),
+    fileParallelism: false,
+    maxWorkers: 1,
+    minWorkers: 1,
+    maxConcurrency: 1,
+    testTimeout: 5000,
+    hookTimeout: 10000,
+    teardownTimeout: 10000,
+    retry: 0,
+    watch: false,
+    allowOnly: false,
+    passWithNoTests: false,
+    cache: false,
+    reporters: [["json", { outputFile: reportFile }]],
+    silent: "passed-only",
+    ...(caseName
+      ? {
+          testNamePattern: new RegExp(`^${caseName.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}$`, "u"),
+        }
+      : {}),
+    env: { ...test.env, SYPI_OFFLINE: "1", SYPI_CREDENTIAL_STORE: "file" },
+  },
+};
