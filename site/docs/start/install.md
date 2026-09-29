@@ -7,10 +7,11 @@ this repository. A release binary, Homebrew, or a source checkout can provide th
 git clone https://github.com/Synthryn/sypi.git
 cd sypi
 npm ci
+npm run build
 npm start -- --version
 ```
 
-`npm` prints its own build lines first. The last line is the version:
+The last line is the version:
 
 ```
 0.4.0
@@ -36,17 +37,18 @@ Clone the repository and install its locked dependencies:
 git clone https://github.com/Synthryn/sypi.git
 cd sypi
 npm ci
+npm run build
 ```
 
 `npm ci` needs network access. It installs from `package-lock.json` and does not update it.
 
-Start a session from the checkout:
+Build, then start a session from the checkout:
 
 ```bash
 npm start
 ```
 
-`npm start` runs `npm run build:packages`, then launches
+`npm run build` prepares the workspace. `npm start` launches the already-built
 `packages/coding-agent/dist/cli.js`. The core extensions are compiled into the
 product. No additional extension install is required.
 
@@ -59,7 +61,7 @@ npm start -- --model openai/gpt-5.5
 A source checkout does not put `sypi` on your `PATH`. To work in another project, build once and then run the built entry point from that project:
 
 ```bash
-npm run build:packages
+npm run build
 cd ~/code/my-project
 node ~/code/sypi/packages/coding-agent/dist/cli.js
 ```

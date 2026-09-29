@@ -1,6 +1,5 @@
-// npm `prepare` script: arm the versioned hooks in scripts/git-hooks on every
-// dependency install. Plain node with no imports beyond the standard library,
-// because `prepare` also runs for installs that omit devDependencies.
+// Explicit contributor command: arm the versioned hooks in scripts/git-hooks.
+// Keep this out of npm lifecycle hooks, which can run during installs.
 import { execFileSync } from "node:child_process";
 import { chmodSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";

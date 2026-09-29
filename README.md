@@ -39,6 +39,7 @@ Requirements: Node.js 22.19.0 or newer, Git, and npm.
 git clone https://github.com/Synthryn/sypi.git
 cd sypi
 npm ci
+npm run build
 npm start
 ```
 

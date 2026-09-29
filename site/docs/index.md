@@ -9,6 +9,7 @@ commands — with your approval where you want it.
 git clone https://github.com/Synthryn/sypi.git
 cd sypi
 npm ci
+npm run build
 npm start
 ```
 

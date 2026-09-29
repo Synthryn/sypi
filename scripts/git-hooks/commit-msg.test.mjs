@@ -1,0 +1,108 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
+const COMMIT_MSG = join(ROOT, "scripts/git-hooks/commit-msg");
+const PRE_COMMIT = join(ROOT, "scripts/git-hooks/pre-commit");
+
+function runCommitMessage(message) {
+  const dir = mkdtempSync(join(tmpdir(), "sypi-commit-msg-"));
+  try {
+    const file = join(dir, "MESSAGE");
+    writeFileSync(file, message);
+    return spawnSync(process.execPath, [COMMIT_MSG, file], { encoding: "utf8", timeout: 10_000 });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function git(cwd, args) {
+  execFileSync("git", ["-C", cwd, ...args], { stdio: "ignore" });
+}
+
+function preCommit(cwd) {
+  return spawnSync(process.execPath, [PRE_COMMIT], { cwd, encoding: "utf8", timeout: 35_000 });
+}
+
+test("commit-msg accepts a real project ticket and checks only its subject", () => {
+  const result = runCommitMessage("SYPI-1: Establish TS workspace\n\nBody may describe context.\n");
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test("commit-msg accepts a 72-character subject", () => {
+  const result = runCommitMessage(`SYPI-1: ${"x".repeat(64)}\n`);
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test("commit-msg rejects missing, draft, empty, generated and overlong subjects", () => {
+  const invalid = [
+    "feat: add a workspace",
+    "D00-01: add a workspace",
+    "SYPI-0: add a workspace",
+    "SYPI-1: ",
+    "Merge branch 'main'",
+    'Revert "fix something"',
+    "fixup! SYPI-1: add a workspace",
+    `SYPI-1: ${"x".repeat(65)}`,
+  ];
+
+  for (const subject of invalid) {
+    const result = runCommitMessage(`${subject}\n`);
+    assert.notEqual(result.status, 0, `accepted: ${subject}`);
+  }
+});
+
+test("pre-commit checks staged content without rewriting unstaged work", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sypi-pre-commit-"));
+  try {
+    git(dir, ["init", "-q"]);
+    git(dir, ["config", "user.email", "test@example.invalid"]);
+    git(dir, ["config", "user.name", "Hook test"]);
+    const file = join(dir, "tracked.txt");
+    writeFileSync(file, "base\n");
+    git(dir, ["add", "tracked.txt"]);
+    git(dir, ["commit", "-m", "base"]);
+
+    writeFileSync(file, "staged clean\n");
+    git(dir, ["add", "tracked.txt"]);
+    writeFileSync(join(dir, "README.md"), "A Markdown hard break.  \nNext line.\n");
+    git(dir, ["add", "README.md"]);
+    const unstaged = "unstaged trailing space \n";
+    writeFileSync(file, unstaged);
+
+    const result = preCommit(dir);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(file, "utf8"), unstaged);
+
+    writeFileSync(file, "staged trailing space \n");
+    git(dir, ["add", "tracked.txt"]);
+    const rejected = preCommit(dir);
+    assert.notEqual(rejected.status, 0);
+    assert.equal(readFileSync(file, "utf8"), "staged trailing space \n");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("pre-commit refuses local agent guides", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sypi-private-guide-"));
+  try {
+    git(dir, ["init", "-q"]);
+    mkdirSync(join(dir, "nested"));
+    writeFileSync(join(dir, "nested", "AGENTS.md"), "private instructions\n");
+    writeFileSync(join(dir, "CLAUDE.md"), "private instructions\n");
+    git(dir, ["add", "-f", "nested/AGENTS.md", "CLAUDE.md"]);
+
+    const result = preCommit(dir);
+    assert.notEqual(result.status, 0);
+    assert.equal(readFileSync(join(dir, "nested", "AGENTS.md"), "utf8"), "private instructions\n");
+    assert.equal(readFileSync(join(dir, "CLAUDE.md"), "utf8"), "private instructions\n");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

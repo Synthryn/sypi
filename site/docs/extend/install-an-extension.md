@@ -43,8 +43,8 @@ The pane names one selected entry:
 When running the checkout with `npm start`, an indexed extension whose package
 exists in the current SyPi checkout uses that local package. Choose `local
 checkout` in the install pane to test uncommitted extension changes without
-publishing or pushing the branch. The `npm start` build refreshes the extension
-runtime before launch.
+publishing or pushing the branch. Run `npm run build` after changing local
+extension code; `npm start` launches the last build.
 
 In a checkout, the browse footer also exposes `A install all (debug)`. Confirm
 it to queue every available local extension, which is useful when changing

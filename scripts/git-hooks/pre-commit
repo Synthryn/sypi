@@ -1,36 +1,29 @@
-#!/usr/bin/env sh
-# Lint and format gate. Repository-wide rather than staged-only: the ignore
-# rules live in .oxlintrc.json/.oxfmtrc.json, and passing them a path they
-# exclude makes oxlint exit non-zero with nothing to lint. Typecheck,
-# boundaries and tests stay out so this stays under a second; `npm run check`
-# is the full gate. Armed by scripts/install-git-hooks.mjs.
-set -e
+#!/usr/bin/env node
+import { spawnSync } from "node:child_process";
 
-# core.hooksPath is shared, absolute, git-wide state - every worktree resolves
-# this same script file, so $0 is always the main checkout's path regardless of
-# which worktree is committing. git still invokes the hook with the committing
-# worktree as cwd, so ask git for that tree instead of deriving it from $0.
-ROOT="$(git rev-parse --show-toplevel)"
-OXLINT="$ROOT/node_modules/.bin/oxlint"
-OXFMT="$ROOT/node_modules/.bin/oxfmt"
-
-fail() {
-  echo "pre-commit: $1" >&2
-  exit 1
+function git(args) {
+  return spawnSync("git", args, { encoding: "utf8", maxBuffer: 1_000_000, timeout: 14_000 });
 }
 
-for BIN in "$OXLINT" "$OXFMT"; do
-  if [ ! -x "$BIN" ]; then
-    fail "$(basename "$BIN") not found at $BIN - run npm install"
-  fi
-done
+const staged = git(["diff", "--cached", "--name-only", "--diff-filter=ACMRT", "-z"]);
+if (staged.error || staged.status !== 0) {
+  console.error(`pre-commit: could not inspect staged paths: ${staged.error?.message ?? staged.stderr}`);
+  process.exit(1);
+}
 
-cd "$ROOT"
+const privateGuides = staged.stdout
+  .split("\0")
+  .filter((path) => /(^|\/)(AGENTS|CLAUDE)\.md$/u.test(path));
+if (privateGuides.length > 0) {
+  console.error(`pre-commit: local agent guides cannot be committed: ${privateGuides.join(", ")}`);
+  process.exit(1);
+}
 
-if ! "$OXLINT" --deny-warnings; then
-  fail "lint failed - fix the findings above"
-fi
-
-if ! "$OXFMT" --check .; then
-  fail "format check failed - run npm run format"
-fi
+// Markdown hard breaks use trailing spaces, so check staged non-Markdown files only.
+const check = git(["diff", "--cached", "--check", "--", ".", ":(exclude,glob)**/*.md"]);
+if (check.error || check.status !== 0) {
+  process.stderr.write(check.stdout ?? "");
+  process.stderr.write(check.stderr ?? "");
+  console.error(`pre-commit: staged whitespace check failed: ${check.error?.message ?? ""}`);
+  process.exit(1);
+}

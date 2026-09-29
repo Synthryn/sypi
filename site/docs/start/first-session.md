@@ -6,7 +6,7 @@ Build the checkout once, then start SyPi from the project you want to work on:
 
 ```bash
 cd ~/code/sypi
-npm run build:packages
+npm run build
 cd ~/code/my-project
 node ~/code/sypi/packages/coding-agent/dist/cli.js
 ```

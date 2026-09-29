@@ -4,8 +4,13 @@ Set up a source checkout, run the gate that decides whether a change is finished
 
 ```bash
 npm ci
+npm run hooks:install # optional; configures this checkout's local Git hooks
 npm run check:fast
 ```
+
+Hook installation is opt-in because it changes local Git configuration. The
+pre-commit hook checks staged non-Markdown whitespace and excludes local agent guides; the
+commit-message hook requires a concise SyPi ticket subject.
 
 Use `npm run check:fast` while iterating. It checks only changed files and runs
 changed test files. Use `npm run check` before opening a pull request: it is
@@ -26,12 +31,13 @@ CI also installs `fd` and `ripgrep` on the runner. Those are coverage, not prere
 git clone https://github.com/Synthryn/sypi.git
 cd sypi
 npm ci
+npm run build
 npm start
 ```
 
-`npm ci` runs the `prepare` script, which points the local `core.hooksPath` at `scripts/git-hooks`. If a different hooks path is already set, the script asks first and leaves it alone when you decline.
-
-`npm start` refreshes extension runtimes, builds the workspace packages, and launches the checkout with its core extensions loaded. Pass arguments after `--`:
+`npm run build` refreshes extension runtimes and builds the workspace packages.
+`npm start` only launches the last build with its core extensions loaded. Pass
+arguments after `--`:
 
 ```bash
 npm start -- --model provider/model

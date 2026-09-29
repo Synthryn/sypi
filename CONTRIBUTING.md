@@ -9,8 +9,13 @@ You need Node.js 22.19.0 or later.
 
 ```bash
 npm ci
+npm run hooks:install
 npm run check:fast
 ```
+
+Hook installation is opt-in because it changes this checkout's local Git
+configuration. `npm start` only launches the last built CLI; run `npm run
+build` explicitly after a clean checkout or source change.
 
 `npm run check:fast` is the short iteration loop: changed-file lint and format,
 plus changed tests. It deliberately does not claim full typecheck or suite

@@ -1,31 +1,19 @@
-#!/usr/bin/env sh
-# Enforce Conventional Commits on the subject line.
-# Installed as a git commit-msg hook; see CONTRIBUTING.md for one-line setup.
-set -e
+#!/usr/bin/env node
+import { readFileSync } from "node:fs";
 
-MSG_FILE="$1"
-SUBJECT="$(head -n1 "$MSG_FILE")"
+const messagePath = process.argv[2];
+if (!messagePath) {
+  console.error("commit-msg: Git did not provide a message file");
+  process.exit(1);
+}
 
-# Ticket ids are internal tracker state, never part of the shipped history.
-if printf '%s\n' "$SUBJECT" | grep -Eq '(^|[^A-Za-z0-9])T-[0-9]{3,}([^0-9]|$)'; then
-  echo "commit-msg: subject line references a tracker id:" >&2
-  echo "  $SUBJECT" >&2
-  echo "say what changed and why in your own words instead" >&2
-  exit 1
-fi
+const subject = readFileSync(messagePath, "utf8").split(/\r?\n/u, 1)[0] ?? "";
+if (!/^SYPI-[1-9][0-9]*: \S/u.test(subject)) {
+  console.error("commit-msg: subject must start with SYPI-<number>: <imperative summary>");
+  process.exit(1);
+}
 
-# Merge/revert/fixup/squash commits don't follow the format -- let them through.
-case "$SUBJECT" in
-  "Merge "* | "Revert \""* | fixup!* | squash!*)
-    exit 0
-    ;;
-esac
-
-PATTERN='^(feat|fix|docs|style|refactor|perf|test|chore|build|ci|revert)(\([a-z0-9_-]+\))?!?: .+'
-if ! printf '%s\n' "$SUBJECT" | grep -Eq "$PATTERN"; then
-  echo "commit-msg: subject line is not Conventional Commits format:" >&2
-  echo "  $SUBJECT" >&2
-  echo "expected: <type>(<scope>)?: <description>, e.g. feat(hashline): add board" >&2
-  echo "  types: feat fix docs style refactor perf test chore build ci revert" >&2
-  exit 1
-fi
+if ([...subject].length > 72) {
+  console.error("commit-msg: subject must be 72 characters or fewer");
+  process.exit(1);
+}

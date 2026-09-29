@@ -8,7 +8,7 @@ Update a source checkout:
 cd ~/code/sypi
 git pull
 npm ci
-npm run build:packages
+npm run build
 ```
 
 Check the version you now have:
@@ -23,9 +23,7 @@ npm start -- --version
 
 ## Why each step is there
 
-`git pull` brings the new code. `npm ci` reinstalls from the updated `package-lock.json`, so a changed dependency is picked up. `npm run build:packages` rebuilds `packages/coding-agent/dist/`, which is what `npm start` runs.
-
-`npm start` runs the build itself, so `npm start` after `npm ci` is enough. Run the build on its own when you start SyPi from another project directory.
+`git pull` brings the new code. `npm ci` reinstalls from the updated `package-lock.json`, so a changed dependency is picked up. `npm run build` refreshes the extension runtimes and workspace packages; `npm start` launches the built CLI without changing the checkout.
 
 Read the incoming changes before you pull a checkout that holds your own work:
 
@@ -41,7 +39,7 @@ Build a specific commit instead of the branch tip:
 ```bash
 git checkout <commit>
 npm ci
-npm run build:packages
+npm run build
 ```
 
 Go back to the branch when you are done:
@@ -49,7 +47,7 @@ Go back to the branch when you are done:
 ```bash
 git checkout master
 npm ci
-npm run build:packages
+npm run build
 ```
 
 Release tags live on GitHub and are not fetched by a plain clone. `git fetch --tags` brings them in, `git tag -l` then lists them, and `git checkout v0.4.0` pins one.

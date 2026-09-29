@@ -8,10 +8,10 @@ See [AGENTS.md](../../../AGENTS.md) for additional guidelines.
 git clone ../../..
 cd repository
 npm install
-npm run build:packages
+npm run build
 ```
 
-Run from source:
+Run the last build from source:
 
 ```bash
 npm start

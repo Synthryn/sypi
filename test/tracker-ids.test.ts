@@ -1,7 +1,6 @@
 /**
- * Tracker-id hygiene, enforced: ticket ids are internal working state and
- * never belong in tracked file content or a commit subject: the tracker
- * is not part of the shipped artifact.
+ * Tracker-id hygiene, enforced: tracked source and documentation do not
+ * contain internal work-item references.
  *
  * The task-store code and its callers are the one substantive exemption: they
  * implement and test the generic `PREFIX-NUMBER` task-id format as their own
@@ -9,8 +8,7 @@
  * feature that works on any prefix, not a reference to one of our own tickets.
  */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -27,12 +25,7 @@ const EXEMPT = [
   "tooling/task-ids/",
 ];
 
-/**
- * This file states the rule and feeds the hook a rejectable subject, so it
- * cannot describe what it forbids without containing it. Exempting itself is
- * the honest resolution; spelling the ids in pieces to slip the regex would
- * hide the fixtures from the reader to satisfy the scanner.
- */
+/** This file describes the rule, so it is excluded from its own scan. */
 const SELF = "test/tracker-ids.test.ts";
 
 function trackedFiles(): string[] {
@@ -75,33 +68,4 @@ describe("tracker-id hygiene", () => {
     ).toEqual([]);
   });
 
-  it("the commit-msg hook rejects a subject that references a tracker id", () => {
-    const dir = mkdtempSync(join(tmpdir(), "sypi-commit-msg-"));
-    try {
-      const msgFile = join(dir, "MSG");
-      writeFileSync(msgFile, "fix(hashline): patch the anchor resolver for T-404\n");
-      expect(() =>
-        execFileSync("sh", [join(ROOT, "scripts/git-hooks/commit-msg"), msgFile], {
-          stdio: ["ignore", "ignore", "pipe"],
-        }),
-      ).toThrow(/Command failed/);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("the commit-msg hook accepts a clean Conventional Commits subject", () => {
-    const dir = mkdtempSync(join(tmpdir(), "sypi-commit-msg-"));
-    try {
-      const msgFile = join(dir, "MSG");
-      writeFileSync(msgFile, "fix(hashline): patch the anchor resolver\n");
-      expect(() =>
-        execFileSync("sh", [join(ROOT, "scripts/git-hooks/commit-msg"), msgFile], {
-          stdio: "ignore",
-        }),
-      ).not.toThrow();
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
 });

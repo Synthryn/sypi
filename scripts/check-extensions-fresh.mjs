@@ -5,7 +5,7 @@
  * The extension workspaces commit their compiled `.js` beside the `.ts`
  * source: tests import the source, while the bundled kit and npm tarballs
  * ship the compiled files. The development build mode below refreshes them
- * before `npm start`; the check mode reruns every extension build and fails
+ * before `npm run build`; the check mode reruns every extension build and fails
  * when any tracked runtime file (`.js`, plus build-copied `.json` data) comes
  * out different from the tree as it stood (not from HEAD, so
  * uncommitted-but-consistent local work still passes).

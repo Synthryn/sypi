@@ -15,10 +15,11 @@ v26.6.0
 Then start it from the checkout:
 
 ```bash
+npm run build
 npm start
 ```
 
-`npm start` builds the packages and launches SyPi with the core extensions loaded.
+`npm run build` prepares the checkout. `npm start` launches the last build with the core extensions loaded.
 
 ## If node is older than 22.19.0
 
@@ -38,10 +39,11 @@ One line, the version, nothing else. If the command is not found, SyPi is not on
 
 ## If the build fails
 
-`npm start` runs the package build before it launches anything. A build error means no SyPi starts at all. Reinstall the dependencies from the lockfile and try again:
+`npm run build` compiles the workspace before startup. If it fails, resolve that error before launching SyPi:
 
 ```bash
 npm ci
+npm run build
 npm start
 ```
 

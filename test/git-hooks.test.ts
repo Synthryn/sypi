@@ -1,21 +1,13 @@
 /**
- * Wiring parity for the local commit hooks: `prepare` arms them on
- * every install, they stay executable, and the gate they run stays a strict
- * subset of `npm run check` so a passing hook never contradicts CI.
+ * Wiring parity for the local commit hooks: installation is explicit, hooks
+ * stay executable, and the commit gate remains narrower than repository CI.
  */
 import { execFileSync } from "node:child_process";
 import {
   accessSync,
-  chmodSync,
   constants,
-  mkdirSync,
-  mkdtempSync,
   readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -32,36 +24,17 @@ const scripts =
 
 const hookSource = (name: string): string => readFileSync(join(ROOT, HOOKS_PATH, name), "utf8");
 
-function git(cwd: string, args: readonly string[], env?: NodeJS.ProcessEnv): void {
-  execFileSync("git", ["-C", cwd, ...args], { env, stdio: "ignore" });
-}
-
-function writeHookBinary(root: string, name: string): void {
-  const path = join(root, "node_modules", ".bin", name);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, '#!/usr/bin/env sh\nprintf \'%s\\n\' "$PWD" >> "$HOOK_CWD"\n');
-  chmodSync(path, 0o755);
-}
-
 describe("git hooks", () => {
-  it("installs itself on dependency install", () => {
-    expect(scripts["prepare"]).toBe("node scripts/install-git-hooks.mjs");
-    const installer = readFileSync(join(ROOT, "scripts/install-git-hooks.mjs"), "utf8");
-    expect(installer).toContain(`const HOOKS_PATH = "${HOOKS_PATH}"`);
+  it("installs hooks only on explicit request and never builds during startup", () => {
+    expect(scripts["prepare"]).toBeUndefined();
+    expect(scripts["hooks:install"]).toBe("node scripts/install-git-hooks.mjs");
+    expect(scripts["start"]).toBe("node packages/coding-agent/dist/cli.js");
+    expect(scripts["build"]).toBe("npm run build:extensions && npm run build:packages");
   });
 
   it("keeps every hook executable", () => {
     for (const hook of HOOKS) {
       expect(() => accessSync(join(ROOT, HOOKS_PATH, hook), constants.X_OK), hook).not.toThrow();
-    }
-  });
-
-  it("runs lint and format, and no slower check, in pre-commit", () => {
-    const source = hookSource("pre-commit");
-    expect(source).toContain("oxlint");
-    expect(source).toContain("oxfmt");
-    for (const slow of ["tsc", "vitest", "check-boundaries"]) {
-      expect(source, `pre-commit must stay fast: ${slow}`).not.toContain(slow);
     }
   });
 
@@ -73,47 +46,12 @@ describe("git hooks", () => {
     }
   });
 
-  it("passes shell syntax checking", () => {
+  it("passes Node syntax checking", () => {
     for (const hook of HOOKS) {
       expect(
-        () => execFileSync("sh", ["-n", join(ROOT, HOOKS_PATH, hook)], { stdio: "ignore" }),
+        () => execFileSync(process.execPath, ["--check", join(ROOT, HOOKS_PATH, hook)], { stdio: "ignore" }),
         hook,
       ).not.toThrow();
-    }
-  });
-
-  it("runs the shared hook from the committing worktree", () => {
-    const sandbox = mkdtempSync(join(tmpdir(), "sypi-hook-worktree-"));
-    const primary = join(sandbox, "primary");
-    const worker = join(sandbox, "worker");
-    const hooks = join(sandbox, "hooks");
-    const captured = join(sandbox, "cwd.log");
-    try {
-      mkdirSync(primary);
-      git(primary, ["init"]);
-      git(primary, ["config", "user.email", "test@example.invalid"]);
-      git(primary, ["config", "user.name", "hook test"]);
-      writeFileSync(join(primary, "tracked.txt"), "base\n");
-      git(primary, ["add", "tracked.txt"]);
-      git(primary, ["commit", "-m", "base"]);
-
-      mkdirSync(hooks);
-      writeFileSync(join(hooks, "pre-commit"), hookSource("pre-commit"));
-      chmodSync(join(hooks, "pre-commit"), 0o755);
-      git(primary, ["config", "core.hooksPath", hooks]);
-      git(primary, ["worktree", "add", "-b", "worker", worker]);
-      writeHookBinary(worker, "oxlint");
-      writeHookBinary(worker, "oxfmt");
-      writeFileSync(join(worker, "worker.txt"), "worker\n");
-      git(worker, ["add", "worker.txt"]);
-      git(worker, ["commit", "-m", "worker"], { ...process.env, HOOK_CWD: captured });
-
-      expect(readFileSync(captured, "utf8").trim().split("\n")).toEqual([
-        realpathSync(worker),
-        realpathSync(worker),
-      ]);
-    } finally {
-      rmSync(sandbox, { recursive: true, force: true });
     }
   });
 });

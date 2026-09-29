@@ -54,6 +54,7 @@ __pycache__/
 docs/reference-material.md
 
 AGENTS.md
+CLAUDE.md
 .codegraph/
 .mcp.json
 opencode.jsonc
