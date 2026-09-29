@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { chmod, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createServer } from "node:net";
@@ -13,11 +21,14 @@ import test from "node:test";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const HELPER = join(ROOT, "scripts", "test.mjs");
 
-function runHelper(args, { env = {}, timeoutMs = 20_000, processScope = true } = {}) {
+function runHelper(
+  args,
+  { env = {}, timeoutMs = 20_000, processScope = true, helper = HELPER, cwd = ROOT } = {},
+) {
   return new Promise((resolve, reject) => {
     const scopeArgs = processScope ? ["--process-scope", "group"] : [];
-    const child = spawn(process.execPath, [HELPER, ...scopeArgs, ...args], {
-      cwd: ROOT,
+    const child = spawn(process.execPath, [helper, ...scopeArgs, ...args], {
+      cwd,
       env: { ...process.env, ...env },
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -64,6 +75,50 @@ function git(args, env = {}) {
     env: { ...process.env, ...env },
   });
   assert.equal(result.status, 0, result.stderr);
+}
+
+function gitIn(root, args) {
+  const result = spawnSync("git", ["-C", root, ...args], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+}
+
+async function s00Fixture() {
+  const root = mkdtempSync(join(tmpdir(), "sypi-s00-lanes-"));
+  try {
+    for (const path of [
+      "scripts",
+      "packages/protocol/src",
+      "tests/consumer",
+      "tests/platform",
+      "bench",
+    ]) {
+      await mkdir(join(root, path), { recursive: true });
+    }
+    for (const path of [
+      "scripts/test.mjs",
+      "scripts/test.config.mjs",
+      "vitest.base.ts",
+      "package.json",
+      "package-lock.json",
+    ]) {
+      copyFileSync(join(ROOT, path), join(root, path));
+    }
+    symlinkSync(join(ROOT, "node_modules"), join(root, "node_modules"), "dir");
+    gitIn(root, ["init", "--quiet"]);
+    gitIn(root, [
+      "add",
+      "--",
+      "scripts/test.mjs",
+      "scripts/test.config.mjs",
+      "vitest.base.ts",
+      "package.json",
+      "package-lock.json",
+    ]);
+    return root;
+  } catch (error) {
+    rmSync(root, { recursive: true, force: true });
+    throw error;
+  }
 }
 
 async function selfReleasingChild() {
@@ -162,6 +217,104 @@ void test("runs only the literal selected file and case; lifecycle code stays ou
     t.diagnostic(closureLine);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+void test("explicit S00 lanes preserve exact selection", async () => {
+  const root = await s00Fixture();
+  const helper = join(root, "scripts/test.mjs");
+  const lanes = ["packages/protocol/src", "tests/consumer", "tests/platform", "bench"];
+  const selections = lanes.map((lane) => {
+    const file = `${lane}/selected.test.ts`;
+    const sibling = `${lane}/unrequested.test.ts`;
+    const name = `admits ${lane} [S00]`;
+    const marker = join(root, `${lane}/selected.marker`);
+    const siblingMarker = join(root, `${lane}/sibling.marker`);
+    writeFileSync(
+      join(root, file),
+      `import { writeFileSync } from "node:fs";\nit(${JSON.stringify(name)}, () => { writeFileSync(${JSON.stringify(marker)}, "ran"); });\n`,
+    );
+    writeFileSync(
+      join(root, sibling),
+      `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(siblingMarker)}, "imported"); throw new Error("unrequested sibling imported");\n`,
+    );
+    return { file, siblingMarker, marker, name };
+  });
+
+  try {
+    for (const selected of selections) {
+      const result = await runHelper(
+        ["--files", selected.file, "--case", selected.name, "--deadline-ms", "20000"],
+        { helper, cwd: root, timeoutMs: 30_000 },
+      );
+      assert.equal(result.timedOut, false, result.stderr);
+      assert.equal(result.code, 0, `${result.stdout}\n${result.stderr}`);
+      assert.ok(result.stdout.includes("config=vitest.base.ts"), result.stdout);
+      assert.ok(
+        result.stdout.includes("workers=1 process-scope=group deadline=20000ms"),
+        result.stdout,
+      );
+      assert.ok(result.stdout.includes("runner=Vitest@4.1.10"), result.stdout);
+      assert.ok(
+        result.stdout.includes(
+          `cases=[${JSON.stringify({ name: selected.name, status: "passed" })}]`,
+        ),
+        result.stdout,
+      );
+      assert.match(
+        result.stdout,
+        /selected-test: passed files=.* cases=1 cleanup=.*process-group-only detached-escape=not-certified elapsed=\d+ms input=[a-f0-9]{64}/u,
+      );
+      const summary = result.stdout.match(/^selected-test: files=.* input=([a-f0-9]{64})$/mu);
+      const passed = result.stdout.match(/selected-test: passed .* input=([a-f0-9]{64})/u);
+      assert.equal(passed?.[1], summary?.[1], result.stdout);
+      const receipt = result.stdout
+        .split("\n")
+        .find((line) => line.startsWith("selected-test: input-closure "));
+      assert.ok(receipt?.includes(join(root, selected.file)), result.stdout);
+      assert.match(receipt ?? "", /scope=group external=reviewed-prepared\/0 count=/u);
+      assert.equal(readFileSync(selected.marker, "utf8"), "ran");
+      assert.equal(existsSync(selected.siblingMarker), false);
+    }
+
+    const unknown = join(root, "future/runtime.test.ts");
+    await mkdir(join(root, "future"), { recursive: true });
+    writeFileSync(unknown, testSource('it("unapproved", () => {});'));
+    const unapproved = await runHelper(["--files", "future/runtime.test.ts"], {
+      helper,
+      cwd: root,
+    });
+    assert.notEqual(unapproved.code, 0);
+    assert.match(unapproved.stderr, /test root is not approved/u);
+
+    const missing = await runHelper(["--files", "packages/protocol/src/missing.test.ts"], {
+      helper,
+      cwd: root,
+    });
+    assert.notEqual(missing.code, 0);
+    assert.match(missing.stderr, /selected file does not exist/u);
+
+    const unmatchedMarker = join(root, "tests/platform/unmatched.marker");
+    writeFileSync(
+      join(root, "tests/platform/unmatched.test.ts"),
+      `import { writeFileSync } from "node:fs";\nit("available case", () => { writeFileSync(${JSON.stringify(unmatchedMarker)}, "ran"); });\n`,
+    );
+    const unmatched = await runHelper(
+      [
+        "--files",
+        "tests/platform/unmatched.test.ts",
+        "--case",
+        "not the case",
+        "--deadline-ms",
+        "20000",
+      ],
+      { helper, cwd: root, timeoutMs: 30_000 },
+    );
+    assert.notEqual(unmatched.code, 0);
+    assert.match(unmatched.stderr, /case did not match exactly/u);
+    assert.equal(existsSync(unmatchedMarker), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });
 

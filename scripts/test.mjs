@@ -79,6 +79,13 @@ function configFor(pathFromRoot) {
   if (pathFromRoot.startsWith("test/") || pathFromRoot.startsWith("tooling/")) {
     return { id: "root", root: ROOT, config: join(ROOT, "vitest.config.ts"), runner: VITEST };
   }
+  if (
+    ["packages/protocol/src/", "tests/consumer/", "tests/platform/", "bench/"].some((root) =>
+      pathFromRoot.startsWith(root),
+    )
+  ) {
+    return { id: "s00", root: ROOT, config: join(ROOT, "vitest.base.ts"), runner: VITEST };
+  }
   if (pathFromRoot.startsWith("packages/extensions/")) {
     return {
       id: "extensions",
