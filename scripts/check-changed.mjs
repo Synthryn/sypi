@@ -11,13 +11,18 @@ const ROOT = execFileSync("git", ["rev-parse", "--show-toplevel"], {
 const SOURCE_EXTENSIONS = /\.(?:c|m)?js$|\.jsx?$|\.tsx?$/u;
 const FORMAT_EXTENSIONS = /\.(?:c|m)?js$|\.jsx?$|\.tsx?$|\.jsonc?$|\.md$|\.ya?ml$|\.toml$/u;
 const TEST_FILE = /\.(?:test|spec)\.(?:c|m)?js$|\.(?:test|spec)\.tsx?$/u;
-const EXTENSION_TEST_FILE =
-  /(?:\/test|\.(?:test|spec))\.(?:c|m)?js$|(?:\/test|\.(?:test|spec))\.tsx?$/u;
+const TEST_ROOTS = [
+  "test/",
+  "packages/protocol/src/",
+  "packages/runtime/src/",
+  "apps/tui/src/",
+  "tests/platform/",
+  "bench/",
+];
 
 const LOCAL_COMMANDS = {
   oxlint: join(ROOT, "node_modules", "oxlint", "bin", "oxlint"),
   oxfmt: join(ROOT, "node_modules", "oxfmt", "bin", "oxfmt"),
-  vitest: join(ROOT, "node_modules", "vitest", "vitest.mjs"),
 };
 
 function fail(message) {
@@ -112,66 +117,29 @@ function run(command, args, cwd = ROOT) {
 }
 
 function testCommand(path) {
-  if (path === "test/natives-smoke.test.ts") {
-    return {
-      key: "native",
-      command: "vitest",
-      args: ["run", "--config", "vitest.natives.config.ts", path],
-    };
+  const testPath = TEST_FILE.test(path)
+    ? path
+    : TEST_ROOTS.some((root) => path.startsWith(root)) && /\.tsx?$/u.test(path)
+      ? path.replace(/\.tsx?$/u, ".test.ts")
+      : undefined;
+  if (testPath === undefined || !TEST_FILE.test(testPath) || !existsSync(join(ROOT, testPath))) {
+    return undefined;
   }
-  if (path === "test/edit-benchmark.test.ts") {
-    return {
-      key: "benchmark",
-      command: "vitest",
-      args: ["run", "--config", "vitest.benchmark.config.ts", path],
-    };
-  }
-  if (!path.startsWith("packages/") && !path.startsWith("benchmarks/") && TEST_FILE.test(path)) {
-    return { key: "root", command: "vitest", args: ["run", "--config", "vitest.config.ts", path] };
-  }
-
-  if (path.startsWith("packages/extensions/") && EXTENSION_TEST_FILE.test(path)) {
-    return {
-      key: "extensions",
-      command: "vitest",
-      args: ["run", "--config", "vitest.optional-packages.config.ts", path],
-    };
-  }
-  const packageMatch =
-    /^(packages\/(?:ai|coding-agent|agent|tui|storage\/sqlite-node))\/(.+)$/u.exec(path);
-  if (packageMatch === null || !TEST_FILE.test(path)) return undefined;
-  const packagePath = packageMatch[1];
-  const packageRelative = packageMatch[2];
-  if (packagePath === undefined || packageRelative === undefined) return undefined;
-  if (packagePath === "packages/tui") {
-    if (packageRelative.startsWith("test/vitest/")) {
-      return {
-        key: "packages/tui:vitest",
-        command: "vitest",
-        cwd: packagePath,
-        args: ["run", packageRelative],
-      };
-    }
-    return {
-      key: "packages/tui:node",
-      command: "node",
-      cwd: packagePath,
-      args: [
-        "--test",
-        "--test-reporter=dot",
-        "--test-reporter-destination=stdout",
-        packageRelative,
-      ],
-    };
-  }
-  const config =
-    packagePath === "packages/storage/sqlite-node" ? "../../../vitest.base.ts" : undefined;
+  if (!TEST_ROOTS.some((root) => testPath.startsWith(root))) return undefined;
   return {
-    key: packagePath,
-    command: "vitest",
-    cwd: packagePath,
-    args: ["run", ...(config === undefined ? [] : ["--config", config]), packageRelative],
+    key: testPath.startsWith("test/") ? "root" : "foundation",
+    command: "node",
+    args: [join(ROOT, "scripts/test.mjs"), "--files", testPath],
   };
+}
+
+function isCoreLintPath(path) {
+  return (
+    !path.startsWith("scripts/git-hooks/") &&
+    ["packages/", "apps/tui/src/", "bench/", "scripts/", "test/", "tests/helpers/"].some((root) =>
+      path.startsWith(root),
+    )
+  );
 }
 
 const options = parseArguments(process.argv.slice(2));
@@ -184,7 +152,7 @@ if (paths.length === 0) {
   process.exit(0);
 }
 
-const lintPaths = paths.filter((path) => SOURCE_EXTENSIONS.test(path));
+const lintPaths = paths.filter((path) => SOURCE_EXTENSIONS.test(path) && isCoreLintPath(path));
 const formatPaths = paths.filter((path) => FORMAT_EXTENSIONS.test(path));
 let passed = true;
 
@@ -206,12 +174,17 @@ for (const path of paths) {
     if (existing === undefined) tests.set(command.key, command);
     else {
       const pathArgument = command.args.at(-1);
-      if (pathArgument !== undefined) existing.args.push(pathArgument);
+      if (pathArgument !== undefined && !existing.args.includes(pathArgument)) {
+        existing.args.push("--files", pathArgument);
+      }
     }
   }
 }
 
 for (const { command, cwd, args } of tests.values()) {
+  args.push("--process-scope", "group", "--deadline-ms", "120000");
+  const externalInputs = process.env["SYPI_TEST_EXTERNAL_INPUTS"];
+  if (externalInputs !== undefined) args.push("--external-inputs", externalInputs);
   console.log(`check:fast: running ${command} ${args.join(" ")}`);
   if (!run(command, args, cwd)) process.exit(1);
 }

@@ -1,23 +1,3 @@
 {
-  "$schema": "./node_modules/oxfmt/configuration_schema.json",
-  "ignorePatterns": [
-    // Mustache-wire template: {{THEME_VARS}} placeholders are not parseable CSS
-    "packages/coding-agent/src/core/export-html/template.css",
-    // Mustache-wire template: {{JS}}/{{MARKED_JS}}/{{HIGHLIGHT_JS}} placeholders
-    // are load-bearing contract bytes; the formatter mangles them to multiline
-    "packages/coding-agent/src/core/export-html/template.html",
-    // Vendored minified libs: bytes must stay identical to the upstream drops
-    // for byte-comparison; pretty-printing bloats every exported HTML
-    "packages/coding-agent/src/core/export-html/vendor",
-    // Generated model data: bytes must match the generator output (hash-checked)
-    "packages/ai/src/providers/data",
-    // Generated profile schema: bytes must match `npm run gen:schema` output
-    // (drift-gated by test/profile-schema-freshness.test.ts)
-    "profile.schema.json",
-    // Benchmark fixtures are scored input trees, not project source
-    "test/bench/edit/corpus",
-    // Recorded benchmark results are artifacts of a run, not source; their
-    // bytes are the record and the formatter must not rewrite a record
-    "test/bench/isolated-harness/results"
-  ]
+  "$schema": "./node_modules/oxfmt/configuration_schema.json"
 }

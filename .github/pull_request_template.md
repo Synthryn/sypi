@@ -1,27 +1,15 @@
-<!-- Read CONTRIBUTING.md before opening a PR. -->
-<!-- Base this on `dev`. `master` is the default branch but receives releases
-     only, so select `dev` as the base when opening the pull request. -->
-
 ## What changed
 
-<!-- What this PR does and why. Link the issue it addresses, if any. -->
+<!-- State the implemented behavior and its current consumer. -->
 
-## How it was verified
+## Validation
 
-<!-- Tests added or updated, and any manual steps taken. -->
+<!-- List exact commands, selected tests, and unavailable platform evidence. -->
 
 ## Checklist
 
-- [ ] This PR is based on `dev`, not `master`
-- [ ] `npm run check` is green locally -- CI runs the same gate on this PR
-- [ ] Change is surgical: no refactors, renames, or reformatting beyond what
-      the task requires
-- [ ] Scoped to one extension or core where possible; commit subjects follow
-      Conventional Commits
-- [ ] New or changed behavior is covered by tests that use `test/harness.ts`
-      and a temporary state directory, never real user state
-- [ ] Vendored tree under `packages/` is untouched unless the task targets it;
-      if it is touched, its copyright notices are intact
-- [ ] Any code here that I did not write myself is identified above, with
-      where it came from and under what licence
-- [ ] Docs updated where user-visible behavior changed
+- [ ] The change stays within the implemented source graph.
+- [ ] Tests exercise observable behavior through the maintained runner.
+- [ ] `npm run check` passes, or its unavailable checks are stated.
+- [ ] No private guides, planning files, credentials, or generated state are committed.
+- [ ] Documentation makes no claims beyond implemented behavior.

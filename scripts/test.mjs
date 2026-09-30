@@ -76,13 +76,18 @@ function isWithin(root, path) {
 }
 
 function configFor(pathFromRoot) {
-  if (pathFromRoot.startsWith("test/") || pathFromRoot.startsWith("tooling/")) {
+  if (pathFromRoot.startsWith("test/")) {
     return { id: "root", root: ROOT, config: join(ROOT, "vitest.config.ts"), runner: VITEST };
   }
   if (
-    ["packages/protocol/src/", "tests/consumer/", "tests/platform/", "bench/"].some((root) =>
-      pathFromRoot.startsWith(root),
-    )
+    [
+      "packages/protocol/src/",
+      "packages/runtime/src/",
+      "apps/tui/src/",
+      "tests/consumer/",
+      "tests/platform/",
+      "bench/",
+    ].some((root) => pathFromRoot.startsWith(root))
   ) {
     return { id: "s00", root: ROOT, config: join(ROOT, "vitest.base.ts"), runner: VITEST };
   }
@@ -168,7 +173,11 @@ function inputCandidateStates(paths) {
     ),
   ]
     .filter(Boolean)
-    .toSorted();
+    .toSorted((left, right) => {
+      if (left < right) return -1;
+      if (left > right) return 1;
+      return 0;
+    });
   if (repoPaths.length > 512) fail("candidate input closure exceeded 512 repository files");
   if (repoPaths.length === 0) return new Map();
   const pathspecs = repoPaths.map((path) => `:(literal)${path}`);
@@ -377,10 +386,11 @@ async function stopProcessTree(child, graceMs) {
     if (ownerLive()) signalGroup(child.pid, "SIGTERM");
     while (remaining() > 50 && groupExists(child.pid)) await delay(Math.min(25, remaining()));
     if (ownerLive() && groupExists(child.pid)) signalGroup(child.pid, "SIGKILL");
+    const detail = error instanceof Error ? error.message : String(error);
     return {
       verified: false,
       unsupportedEscape: false,
-      method: `process census unavailable: ${error instanceof Error ? error.message : error}`,
+      method: `process census unavailable: ${detail}`,
     };
   }
 

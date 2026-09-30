@@ -1,69 +1,12 @@
 name: Bug report
-description: Something in sypi is broken
+description: Something in the maintained protocol or tooling is broken
 labels: ["bug"]
 body:
-  - type: dropdown
-    id: extension
+  - type: input
+    id: revision
     attributes:
-      label: Extension
-      description: Which extension (or core) is affected? See site/docs/build/extension-architecture.md.
-      options:
-        - core
-        - ask
-        - ast-edit
-        - atlassian
-        - budget
-        - caffeinate
-        - cd
-        - checkpoint
-        - code-intel
-        - codegraph
-        - compaction
-        - context
-        - digest
-        - discovery
-        - doctor
-        - drift
-        - editor
-        - ext
-        - goal
-        - google-oauth
-        - hashline
-        - lazygit
-        - loopguard
-        - mcp
-        - memory
-        - mysql
-        - netpeek
-        - notify
-        - openrouter
-        - osc
-        - permissions
-        - plan
-        - playbook
-        - plumber
-        - redact
-        - refine
-        - remote
-        - report
-        - rtk
-        - sandbox
-        - scheduler
-        - scope
-        - scratch
-        - sessions
-        - skills
-        - slashguard
-        - slop
-        - subagents
-        - survey
-        - swagger
-        - theme
-        - tracker
-        - verify
-        - view
-        - web
-        - other / not sure
+      label: Repository revision
+      description: Full commit SHA or branch name.
     validations:
       required: true
   - type: textarea
@@ -82,13 +25,13 @@ body:
     id: repro
     attributes:
       label: Steps to reproduce
-      description: Minimal steps, redacted config, or profile settings needed to trigger it. Never include credentials, tokens, or other secrets.
+      description: Minimal steps and inputs needed to trigger it. Never include credentials, tokens, or other secrets.
     validations:
       required: true
   - type: input
-    id: version
+    id: source
     attributes:
-      label: sypi version
-      description: Output of `sypi --version` and the sypi ref you're on.
+      label: Affected source or contract
+      description: Which maintained path or protocol contract is affected?
     validations:
       required: false

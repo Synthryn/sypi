@@ -1,79 +1,54 @@
 # Contributing
 
-A change is ready when `npm run check` is green and the change is focused on
-one domain.
+This checkout contains the maintained protocol foundation, not a complete
+application. Keep changes within the implemented source graph; do not restore
+removed package trees or describe planned runtime behavior as available.
 
-## Set up a checkout
+## Set up
 
-You need Node.js 22.19.0 or later.
+Use Node.js 22.23.2 or newer. Install the repository's development tools without
+running dependency lifecycle scripts:
 
-```bash
-npm ci
-npm run hooks:install
-npm run check:fast
+```sh
+npm ci --ignore-scripts --no-audit --no-fund
+npm run check
 ```
 
-Hook installation is opt-in because it changes this checkout's local Git
-configuration. `npm start` only launches the last built CLI; run `npm run
-build` explicitly after a clean checkout or source change.
+`npm run check` type-checks retained TypeScript, lints the core source graph,
+and checks formatting. `npm run check:fast` checks changed core files and runs
+tests only for a changed supported test/source pair. Pass `--staged` or
+`--base <revision>` to scope its input. If it selects tests, provide the
+prepared Vitest input closure through `SYPI_TEST_EXTERNAL_INPUTS`.
 
-`npm run check:fast` is the short iteration loop: changed-file lint and format,
-plus changed tests. It deliberately does not claim full typecheck or suite
-coverage. `npm run check` builds the packages, then runs the whole gate:
-typecheck, lint, format check, import-boundary check, command-budget check,
-spec check, and the test suites. GitHub Actions runs the same full gate. The [full contributor
-guide](https://synthryn.com/sypi/build/contribute/) has the phase breakdown and
-single-suite commands.
+Use the maintained test runner directly for worker or focused test runs. Select
+one literal `.test.ts` file, optionally one full test name, and a reviewed
+external-input closure:
 
-## Send a change
-
-Work on a feature or fix branch and open a pull request into `dev`; `dev` is
-where work lands first. A green PR merges to `dev`, and releases flow
-`dev` → `master`. `master` is production — releases come from master, and
-nothing is committed there directly. One release is one version bump and one
-workflow dispatch; see [README.md](README.md) for the exact steps.
-
-## Run the CI gate on Linux before you push
-
-Run the CI `check` job in a Linux container instead of pushing and waiting for
-the result:
-
-```bash
-npm run ci:local
+```sh
+node scripts/test.mjs \
+  --files packages/protocol/src/session-contract.test.ts \
+  --process-scope group \
+  --deadline-ms 120000 \
+  --external-inputs /path/to/prepared-inputs.json
 ```
 
-The full [contributor guide](https://synthryn.com/sypi/build/contribute/)
-covers Docker and [act](https://nektosact.com) setup, architecture choices,
-resource requirements, and failure modes. Repo-level defaults live in
-[.actrc](.actrc), and the command builds
-[scripts/local-ci-runner.Dockerfile](scripts/local-ci-runner.Dockerfile).
+The runner rejects missing or ambiguous selections and does not invoke npm
+lifecycle commands. Do not substitute `npm test` or a broad Vitest command for a
+worker's literal selection.
 
-## What a change must satisfy
+`npm run hooks:install` is optional and updates this checkout's local Git hook
+setting. The pre-commit hook checks only staged files and does not modify them.
+Commit subjects use `SYPI-<number>: <imperative summary>`.
 
-- Keep the change focused. Do not reformat, rename, or refactor code the change
-  does not target.
-- Add deterministic tests for changed behavior. A test must not touch real
-  state, credentials, the network, or the clock.
-- Keep credentials, personal configuration, generated state, and benchmark
-  results out of commits.
-- Put required behavior in the package that owns it. An optional package
-  imports the documented public SDK only. It must not reach into
-  repository-root internals or into a sibling optional package.
-- Preserve the MIT attribution in [LICENSE](LICENSE) and
-  [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES).
+## Evidence boundaries
 
-`npm run check` enforces the import boundary and the attribution check. A human
-reviewer judges focus and test quality.
+- `tests/consumer/` requires a separately prepared public SyTUI package and
+  matching native artifact; it is not a core build or default test.
+- `tests/platform/` is retained outside the default lint/test selection. A
+  skipped or unavailable platform check is not a pass.
+- There is no application build, startup command, installer, release workflow,
+  or product security boundary in this checkout.
 
-## Next
-
-- [Full contributor guide](https://synthryn.com/sypi/build/contribute/) — the
-  detailed checkout, gate, test, CI, and pull-request workflow.
-- [Design principles](site/docs/about/philosophy.md) — the values behind the
-  product and its boundaries.
-- [spec/README.md](spec/README.md) — what counts as a contract, and how to
-  change one.
-- [Command and tool design](site/docs/build/command-bar.md) — the bar a new command or tool
-  must clear.
-- [Extension architecture](site/docs/build/extension-architecture.md) — the
-  package tiers, catalog, and install chain.
+Record the exact command, environment, selected cases, and unavailable evidence
+when reporting validation. See [README.md](README.md) for the current source
+inventory.

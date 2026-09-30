@@ -1,5 +1,5 @@
 name: Feature request
-description: Propose a new extension or a change to an existing one
+description: Propose a change to the maintained source foundation
 labels: ["feature"]
 body:
   - type: textarea
@@ -13,7 +13,7 @@ body:
     id: proposal
     attributes:
       label: Proposal
-      description: What would you like sypi to do? Note which extension this belongs to, or for a new extension, describe its user-facing behavior, dependencies, and tests.
+      description: Describe the observable behavior or protocol contract you want changed.
     validations:
       required: true
   - type: textarea
