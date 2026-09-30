@@ -1,0 +1,671 @@
+import { createHash, randomUUID } from "node:crypto";
+import { constants } from "node:fs";
+import { lstat, open, realpath, rename, unlink } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import type { ControlValue } from "../../../protocol/src/session-contract.ts";
+import { JournalConflictError, type Journal, type JournalScope } from "../storage/journal.ts";
+import { MAX_FILE_READ_BYTES, readFileRange } from "./file-read.ts";
+
+export interface ManagedFileExecution {
+  readonly profileId: string;
+  readonly runId: string;
+  readonly generation: string;
+  readonly configRevision: string;
+}
+
+export interface ManagedFileUserPolicy {
+  readonly grants: readonly {
+    readonly id: string;
+    readonly directory: string;
+    readonly operations: readonly ("read" | "edit")[];
+  }[];
+}
+
+export interface ManagedFileApprovalRequest {
+  readonly approvalBinding: string;
+  readonly callId: string;
+  readonly execution: ManagedFileExecution;
+  readonly grantId: string;
+  readonly path: string;
+  readonly expectedRevision: string;
+  readonly replacement: string;
+}
+
+/** Retained by trusted runtime bootstrap; never expose this port to a model or plugin. */
+export interface ManagedFileOwnerPort {
+  requestEdit(
+    request: ManagedFileApprovalRequest,
+  ): Promise<{ readonly approvalId: string } | undefined>;
+  isRevoked(grantId: string): boolean | Promise<boolean>;
+}
+
+export interface ManagedFileToolPort {
+  read(input: { readonly callId: string; readonly path: string }): Promise<ManagedFileToolResult>;
+  edit(input: {
+    readonly callId: string;
+    readonly path: string;
+    readonly expectedRevision: string;
+    readonly replacement: string;
+  }): Promise<ManagedFileToolResult>;
+}
+
+export type ManagedFileToolResult =
+  | {
+      readonly status: "completed";
+      readonly operation: "read";
+      readonly text: string;
+      readonly revision: string;
+    }
+  | { readonly status: "completed"; readonly operation: "edit"; readonly revision: string }
+  | { readonly status: "denied"; readonly reason: "policy" | "revoked" | "approval" }
+  | { readonly status: "stale"; readonly revision: string }
+  | {
+      readonly status: "reconcile";
+      readonly reason: "result-unavailable" | "prior-effect" | "outcome-unknown";
+      readonly recovery?: string;
+    };
+
+// Internal runtime checks are not an OS boundary against arbitrary same-account software.
+
+interface PermissionGrant {
+  readonly id: string;
+  readonly directory: string;
+  readonly operations: ReadonlySet<"read" | "edit">;
+}
+
+interface FileSnapshot {
+  readonly bytes: Buffer;
+  readonly revision: string;
+  readonly mode: number;
+}
+
+const REVISION = /^sha256:[0-9a-f]{64}$/u;
+// ponytail: per-path in-process locks; cross-process fencing needs an OS-supported primitive.
+const WRITE_TAILS = new Map<string, Promise<void>>();
+
+class RevokedManagedFileError extends Error {}
+
+class StaleManagedFileError extends Error {
+  readonly revision: string;
+
+  constructor(revision: string) {
+    super("managed file changed before replacement");
+    this.revision = revision;
+  }
+}
+
+function nonEmptyText(value: unknown, label: string): string {
+  if (
+    typeof value !== "string" ||
+    value.length === 0 ||
+    value.length > 256 ||
+    value.includes("\0")
+  ) {
+    throw new TypeError(`${label} must be a non-empty string up to 256 characters`);
+  }
+  return value;
+}
+
+function hasOnlyKeys(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    Object.keys(value).every((key) => keys.includes(key)) &&
+    keys.every((key) => Object.hasOwn(value, key))
+  );
+}
+
+function relativeParts(value: unknown, label: string, allowRoot = false): readonly string[] {
+  if (
+    typeof value !== "string" ||
+    value.length === 0 ||
+    value.includes("\0") ||
+    isAbsolute(value)
+  ) {
+    throw new TypeError(`${label} must be a relative path`);
+  }
+  if (allowRoot && (value === "." || value === "./")) return [];
+  const parts = value.split(/[\\/]/u);
+  if (parts.some((part) => part === "" || part === "." || part === "..")) {
+    throw new TypeError(`${label} must not contain empty, dot, or parent segments`);
+  }
+  return parts;
+}
+
+function inside(parent: string, child: string): boolean {
+  const childRelative = relative(parent, child);
+  return (
+    childRelative === "" ||
+    (childRelative !== ".." && !childRelative.startsWith(`..${sep}`) && !isAbsolute(childRelative))
+  );
+}
+
+function digest(bytes: Uint8Array): string {
+  return `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+}
+
+function executionSnapshot(value: ManagedFileExecution): ManagedFileExecution {
+  return Object.freeze({
+    profileId: nonEmptyText(value.profileId, "profile id"),
+    runId: nonEmptyText(value.runId, "run id"),
+    generation: nonEmptyText(value.generation, "generation"),
+    configRevision: nonEmptyText(value.configRevision, "configuration revision"),
+  });
+}
+
+function journalScopeSnapshot(value: JournalScope): JournalScope {
+  return Object.freeze({
+    identity: Object.freeze({
+      runtimeId: nonEmptyText(value.identity.runtimeId, "runtime id"),
+      historyId: nonEmptyText(value.identity.historyId, "history id"),
+      sessionId: nonEmptyText(value.identity.sessionId, "session id"),
+    }),
+    clientId: nonEmptyText(value.clientId, "client id"),
+    submissionId: nonEmptyText(value.submissionId, "submission id"),
+  });
+}
+
+function filePath(
+  root: string,
+  value: unknown,
+): { readonly path: string; readonly relativePath: string } {
+  const parts = relativeParts(value, "file path");
+  const path = resolve(root, ...parts);
+  if (!inside(root, path) || path === root)
+    throw new TypeError("file path must stay inside the managed root");
+  return { path, relativePath: parts.join("/") };
+}
+
+function validateCall(input: unknown, keys: readonly string[]): Record<string, unknown> {
+  if (!hasOnlyKeys(input, keys)) {
+    throw new TypeError("file tool arguments contain missing or unsupported fields");
+  }
+  return input;
+}
+
+async function checkPathComponents(root: string, target: string): Promise<void> {
+  const parts = relative(root, target).split(sep);
+  let current = root;
+  for (const [index, part] of parts.entries()) {
+    current = join(current, part);
+    const info = await lstat(current);
+    if (info.isSymbolicLink()) throw new TypeError("managed file tools do not follow symlinks");
+    if (index < parts.length - 1 && !info.isDirectory()) {
+      throw new TypeError("managed file path parent is not a directory");
+    }
+  }
+}
+
+async function readSnapshot(root: string, path: string): Promise<FileSnapshot> {
+  await checkPathComponents(root, path);
+  const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    const before = await handle.stat({ bigint: true });
+    if (!before.isFile()) throw new TypeError("managed file tools support regular files only");
+    if (before.size > BigInt(MAX_FILE_READ_BYTES)) {
+      throw new RangeError(`managed file must not exceed ${MAX_FILE_READ_BYTES} bytes`);
+    }
+    if (before.size > BigInt(Number.MAX_SAFE_INTEGER))
+      throw new RangeError("managed file is too large");
+    const result = await readFileRange(handle, { offset: 0, length: Number(before.size) });
+    const after = await handle.stat({ bigint: true });
+    if (
+      result.encoding !== "utf-8" ||
+      result.bytesRead !== Number(before.size) ||
+      before.size !== after.size ||
+      before.dev !== after.dev ||
+      before.ino !== after.ino ||
+      before.mtimeNs !== after.mtimeNs ||
+      before.ctimeNs !== after.ctimeNs
+    ) {
+      throw new Error("managed file changed during read or is not valid UTF-8");
+    }
+    return {
+      bytes: result.bytes,
+      revision: digest(result.bytes),
+      mode: Number(before.mode & 0o777n),
+    };
+  } finally {
+    await handle.close();
+  }
+}
+
+function checkText(value: unknown): { readonly text: string; readonly bytes: Buffer } {
+  if (typeof value !== "string" || value.includes("\0")) {
+    throw new TypeError("replacement must be NUL-free UTF-8 text");
+  }
+  const bytes = Buffer.from(value, "utf8");
+  if (bytes.length > MAX_FILE_READ_BYTES) {
+    throw new RangeError(`replacement must not exceed ${MAX_FILE_READ_BYTES} bytes`);
+  }
+  if (new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes) !== value) {
+    throw new TypeError("replacement must be well-formed UTF-8 text");
+  }
+  return { text: value, bytes };
+}
+
+function priorEffect(
+  result: Awaited<ReturnType<Journal["recordIntent"]>>,
+): ManagedFileToolResult | undefined {
+  if (result.created) return undefined;
+  const effect = result.effect;
+  if (!effect) return { status: "reconcile", reason: "prior-effect" };
+  return {
+    status: "reconcile",
+    reason: effect.recovery === "outcome-unknown" ? "outcome-unknown" : "prior-effect",
+    recovery: effect.recovery,
+  };
+}
+
+async function cleanup(path: string | undefined): Promise<void> {
+  if (path) await unlink(path).catch(() => undefined);
+}
+
+export async function createManagedFileTools(input: {
+  readonly root: string;
+  readonly execution: ManagedFileExecution;
+  readonly scope: JournalScope;
+  readonly policy: ManagedFileUserPolicy;
+  readonly owner: ManagedFileOwnerPort;
+  readonly journal: Journal;
+}): Promise<ManagedFileToolPort> {
+  const options = input;
+  const root = await realpath(options.root);
+  const rootInfo = await lstat(root);
+  if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) {
+    throw new TypeError("managed file root must be a real directory");
+  }
+  const execution = executionSnapshot(options.execution);
+  const scope = journalScopeSnapshot(options.scope);
+  const grants: readonly PermissionGrant[] = Object.freeze(
+    options.policy.grants.map((grant) => {
+      const id = nonEmptyText(grant.id, "permission grant id");
+      const directoryParts = relativeParts(grant.directory, "permission directory", true);
+      const directory = resolve(root, ...directoryParts);
+      if (!inside(root, directory))
+        throw new TypeError("permission directory must stay inside the managed root");
+      const operations = new Set(grant.operations);
+      if (operations.size === 0 || [...operations].some((op) => op !== "read" && op !== "edit")) {
+        throw new TypeError("permission grant must name read or edit operations");
+      }
+      return Object.freeze({ id, directory, operations });
+    }),
+  );
+  const activeCalls = new Map<
+    string,
+    { readonly signature: string; readonly promise: Promise<ManagedFileToolResult> }
+  >();
+  const grantFor = (operation: "read" | "edit", path: string): PermissionGrant | undefined =>
+    grants.find((grant) => grant.operations.has(operation) && inside(grant.directory, path));
+
+  const revoked = async (...ids: readonly string[]): Promise<boolean> => {
+    try {
+      for (const id of ids) if (await options.owner.isRevoked(id)) return true;
+      return false;
+    } catch {
+      return true;
+    }
+  };
+
+  const withCall = (
+    callId: string,
+    signature: string,
+    action: () => Promise<ManagedFileToolResult>,
+  ): Promise<ManagedFileToolResult> => {
+    const key = JSON.stringify([
+      scope.identity.runtimeId,
+      scope.identity.historyId,
+      scope.identity.sessionId,
+      scope.clientId,
+      scope.submissionId,
+      callId,
+    ]);
+    const current = activeCalls.get(key);
+    if (current) {
+      if (current.signature !== signature)
+        throw new JournalConflictError("file call identity conflicts with active operation");
+      return current.promise;
+    }
+    const promise = Promise.resolve()
+      .then(action)
+      .finally(() => {
+        if (activeCalls.get(key)?.promise === promise) activeCalls.delete(key);
+      });
+    activeCalls.set(key, { signature, promise });
+    return promise;
+  };
+
+  const withWriteLock = async <T>(path: string, action: () => Promise<T>): Promise<T> => {
+    const previous = WRITE_TAILS.get(path) ?? Promise.resolve();
+    let release!: () => void;
+    const gate = new Promise<void>((resolveGate) => {
+      release = resolveGate;
+    });
+    const tail = previous.then(() => gate);
+    WRITE_TAILS.set(path, tail);
+    await previous;
+    try {
+      return await action();
+    } finally {
+      release();
+      if (WRITE_TAILS.get(path) === tail) WRITE_TAILS.delete(path);
+    }
+  };
+
+  const replace = async (
+    path: string,
+    snapshot: FileSnapshot,
+    bytes: Buffer,
+    stillAllowed: () => Promise<boolean>,
+  ): Promise<{ readonly revision: string; readonly revokedAfterCommit: boolean }> => {
+    // Same-directory rename is atomic where supported; Node has no conditional replace primitive, so an external writer can race the final check.
+    const temporary = join(dirname(path), `.${basename(path)}.${randomUUID()}.tmp`);
+    let created = false;
+    try {
+      await checkPathComponents(root, path);
+      if (!(await stillAllowed())) throw new RevokedManagedFileError();
+      const handle = await open(
+        temporary,
+        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
+        snapshot.mode,
+      );
+      created = true;
+      try {
+        if (!(await stillAllowed())) throw new RevokedManagedFileError();
+        await handle.writeFile(bytes);
+      } finally {
+        await handle.close();
+      }
+      if (!(await stillAllowed())) throw new RevokedManagedFileError();
+      const latest = await readSnapshot(root, path);
+      if (!(await stillAllowed())) throw new RevokedManagedFileError();
+      if (latest.revision !== snapshot.revision) throw new StaleManagedFileError(latest.revision);
+      if (!(await stillAllowed())) throw new RevokedManagedFileError();
+      await rename(temporary, path);
+      created = false;
+      return { revision: digest(bytes), revokedAfterCommit: !(await stillAllowed()) };
+    } finally {
+      if (created) await cleanup(temporary);
+    }
+  };
+
+  return Object.freeze({
+    read: async (untrustedInput: { readonly callId: string; readonly path: string }) => {
+      const args = validateCall(untrustedInput, ["callId", "path"]);
+      const callId = nonEmptyText(args["callId"], "tool call id");
+      const resource = filePath(root, args["path"]);
+      const grant = grantFor("read", resource.path);
+      if (!grant) return { status: "denied", reason: "policy" } as const;
+      if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
+      const operation = {
+        kind: "managed-file-read",
+        path: resource.relativePath,
+        profileId: execution.profileId,
+        runId: execution.runId,
+        generation: execution.generation,
+        configRevision: execution.configRevision,
+        grantId: grant.id,
+      };
+      const signature = digest(Buffer.from(JSON.stringify({ callId, operation })));
+      return withCall(callId, signature, async () => {
+        const intent = await inputJournalIntent(options.journal, scope, callId, operation);
+        const prior = priorEffect(intent);
+        if (prior) return prior;
+        if (await revoked(grant.id)) {
+          return (
+            (await cancelIntent(options.journal, scope, callId)) ?? {
+              status: "denied",
+              reason: "revoked",
+            }
+          );
+        }
+        let snapshot: FileSnapshot;
+        try {
+          snapshot = await readSnapshot(root, resource.path);
+        } catch (error) {
+          if (!(await finish(options.journal, scope, callId, "failed"))) {
+            return { status: "reconcile", reason: "result-unavailable" };
+          }
+          throw error;
+        }
+        if (await revoked(grant.id)) {
+          return (
+            (await cancelIntent(options.journal, scope, callId)) ?? {
+              status: "denied",
+              reason: "revoked",
+            }
+          );
+        }
+        if (!(await finish(options.journal, scope, callId, "completed"))) {
+          return { status: "reconcile", reason: "result-unavailable" };
+        }
+        if (await revoked(grant.id)) return { status: "reconcile", reason: "prior-effect" };
+        return {
+          status: "completed",
+          operation: "read",
+          text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(snapshot.bytes),
+          revision: snapshot.revision,
+        } as const;
+      });
+    },
+    edit: async (untrustedInput: {
+      readonly callId: string;
+      readonly path: string;
+      readonly expectedRevision: string;
+      readonly replacement: string;
+    }) => {
+      const args = validateCall(untrustedInput, [
+        "callId",
+        "path",
+        "expectedRevision",
+        "replacement",
+      ]);
+      const callId = nonEmptyText(args["callId"], "tool call id");
+      const resource = filePath(root, args["path"]);
+      const expectedRevision = args["expectedRevision"];
+      if (typeof expectedRevision !== "string" || !REVISION.test(expectedRevision)) {
+        throw new TypeError("expected revision must be a SHA-256 file revision");
+      }
+      const replacement = checkText(args["replacement"]);
+      const grant = grantFor("edit", resource.path);
+      if (!grant) return { status: "denied", reason: "policy" } as const;
+      if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
+      const operation = {
+        kind: "managed-file-edit",
+        path: resource.relativePath,
+        expectedRevision,
+        replacementDigest: digest(replacement.bytes),
+        profileId: execution.profileId,
+        runId: execution.runId,
+        generation: execution.generation,
+        configRevision: execution.configRevision,
+        grantId: grant.id,
+      };
+      const signature = digest(Buffer.from(JSON.stringify({ callId, operation })));
+      return withCall(callId, signature, () =>
+        withWriteLock(resource.path, async () => {
+          const intent = await inputJournalIntent(options.journal, scope, callId, operation);
+          const prior = priorEffect(intent);
+          if (prior) return prior;
+          if (await revoked(grant.id)) {
+            return (
+              (await cancelIntent(options.journal, scope, callId)) ?? {
+                status: "denied",
+                reason: "revoked",
+              }
+            );
+          }
+          let snapshot: FileSnapshot;
+          try {
+            snapshot = await readSnapshot(root, resource.path);
+          } catch (error) {
+            if (!(await finish(options.journal, scope, callId, "failed"))) {
+              return { status: "reconcile", reason: "result-unavailable" };
+            }
+            throw error;
+          }
+          if (await revoked(grant.id)) {
+            return (
+              (await cancelIntent(options.journal, scope, callId)) ?? {
+                status: "denied",
+                reason: "revoked",
+              }
+            );
+          }
+          if (snapshot.revision !== expectedRevision) {
+            return (
+              (await cancelIntent(options.journal, scope, callId)) ?? {
+                status: "stale",
+                revision: snapshot.revision,
+              }
+            );
+          }
+          if (await revoked(grant.id)) {
+            return (
+              (await cancelIntent(options.journal, scope, callId)) ?? {
+                status: "denied",
+                reason: "revoked",
+              }
+            );
+          }
+          const approvalRequest: ManagedFileApprovalRequest = Object.freeze({
+            approvalBinding: signature,
+            callId,
+            execution,
+            grantId: grant.id,
+            path: resource.relativePath,
+            expectedRevision,
+            replacement: replacement.text,
+          });
+          let approval: { readonly approvalId: string } | undefined;
+          try {
+            approval = await options.owner.requestEdit(approvalRequest);
+          } catch {
+            return (
+              (await cancelIntent(options.journal, scope, callId)) ?? {
+                status: "denied",
+                reason: "approval",
+              }
+            );
+          }
+          if (
+            !approval ||
+            typeof approval.approvalId !== "string" ||
+            approval.approvalId.length === 0
+          ) {
+            return (
+              (await cancelIntent(options.journal, scope, callId)) ?? {
+                status: "denied",
+                reason: "approval",
+              }
+            );
+          }
+          try {
+            nonEmptyText(approval.approvalId, "approval id");
+          } catch {
+            return (
+              (await cancelIntent(options.journal, scope, callId)) ?? {
+                status: "denied",
+                reason: "approval",
+              }
+            );
+          }
+          if (await revoked(grant.id, approval.approvalId)) {
+            return (
+              (await cancelIntent(options.journal, scope, callId)) ?? {
+                status: "denied",
+                reason: "revoked",
+              }
+            );
+          }
+          try {
+            const latest = await readSnapshot(root, resource.path);
+            if (await revoked(grant.id, approval.approvalId)) {
+              return (
+                (await cancelIntent(options.journal, scope, callId)) ?? {
+                  status: "denied",
+                  reason: "revoked",
+                }
+              );
+            }
+            if (latest.revision !== expectedRevision) {
+              return (
+                (await cancelIntent(options.journal, scope, callId)) ?? {
+                  status: "stale",
+                  revision: latest.revision,
+                }
+              );
+            }
+            const active = async () => !(await revoked(grant.id, approval.approvalId));
+            const replaced = await replace(resource.path, latest, replacement.bytes, active);
+            if (!(await finish(options.journal, scope, callId, "completed"))) {
+              return { status: "reconcile", reason: "result-unavailable" };
+            }
+            if (replaced.revokedAfterCommit || !(await active())) {
+              return { status: "reconcile", reason: "prior-effect" };
+            }
+            return { status: "completed", operation: "edit", revision: replaced.revision } as const;
+          } catch (error) {
+            if (error instanceof StaleManagedFileError) {
+              return (
+                (await cancelIntent(options.journal, scope, callId)) ?? {
+                  status: "stale",
+                  revision: error.revision,
+                }
+              );
+            }
+            if (
+              error instanceof RevokedManagedFileError ||
+              (await revoked(grant.id, approval.approvalId))
+            ) {
+              return (
+                (await cancelIntent(options.journal, scope, callId)) ?? {
+                  status: "denied",
+                  reason: "revoked",
+                }
+              );
+            }
+            if (!(await finish(options.journal, scope, callId, "failed"))) {
+              return { status: "reconcile", reason: "result-unavailable" };
+            }
+            throw error;
+          }
+        }),
+      );
+    },
+  });
+}
+
+async function inputJournalIntent(
+  journal: Journal,
+  scope: JournalScope,
+  callId: string,
+  operation: ControlValue,
+): ReturnType<Journal["recordIntent"]> {
+  return journal.recordIntent(scope, callId, operation);
+}
+
+async function finish(
+  journal: Journal,
+  scope: JournalScope,
+  callId: string,
+  outcome: "completed" | "failed" | "cancelled",
+): Promise<boolean> {
+  try {
+    await journal.recordResult(scope, callId, outcome);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function cancelIntent(
+  journal: Journal,
+  scope: JournalScope,
+  callId: string,
+): Promise<ManagedFileToolResult | undefined> {
+  return (await finish(journal, scope, callId, "cancelled"))
+    ? undefined
+    : { status: "reconcile", reason: "result-unavailable" };
+}
