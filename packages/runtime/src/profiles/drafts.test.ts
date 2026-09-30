@@ -18,7 +18,17 @@ const schemas: SectionSchemas = {
   appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
   permissionRequests: {
     kind: "object",
-    fields: { deniedDirectories: { kind: "array", item: { kind: "string" } } },
+    fields: {
+      deniedDirectories: { kind: "array", item: { kind: "string" } },
+      rules: {
+        kind: "collection",
+        fields: {
+          id: { kind: "string", required: true },
+          enabled: { kind: "boolean", required: true },
+          directory: { kind: "string", required: true },
+        },
+      },
+    },
   },
   pluginConfiguration: { kind: "namespaces" },
 };
@@ -69,7 +79,15 @@ it("concurrent drafts preserve revision cuts and admitted profiles", () => {
     [
       "policy",
       available("policy", "Policy", "policy-1", {
-        permissionRequests: { local: { deniedDirectories: ["/parent-denied"] } },
+        permissionRequests: {
+          local: {
+            deniedDirectories: ["/parent-denied"],
+            rules: [
+              { id: "deprecated", enabled: true, directory: "/old" },
+              { id: "read", enabled: true, directory: "/work" },
+            ],
+          },
+        },
       }),
     ],
     [
@@ -77,7 +95,10 @@ it("concurrent drafts preserve revision cuts and admitted profiles", () => {
       available("child", "Child", "child-1", {
         appearance: { source: followTheme },
         authReferences: { source: followIdentity },
-        permissionRequests: { source: followPolicy },
+        permissionRequests: {
+          source: followPolicy,
+          local: { rules: { operations: [{ kind: "remove", id: "deprecated" }] } },
+        },
       }),
     ],
     [
@@ -100,7 +121,7 @@ it("concurrent drafts preserve revision cuts and admitted profiles", () => {
           modelReference: "default-model",
         },
         appearance: { theme: "day" },
-        permissionRequests: { deniedDirectories: [] },
+        permissionRequests: { deniedDirectories: [], rules: [] },
         pluginConfiguration: {},
       },
     },
@@ -110,6 +131,24 @@ it("concurrent drafts preserve revision cuts and admitted profiles", () => {
     },
   };
   const catalog = new ProfileDraftCatalog(input);
+
+  catalog.openDraft("no-op-client", "child");
+  const unchangedPreview = catalog.resolve("no-op-client", "child");
+  expect(unchangedPreview.draftError).toBeUndefined();
+  expect(unchangedPreview.sections.permissionRequests.values["rules"]).toEqual([
+    { id: "read", enabled: true, directory: "/work" },
+  ]);
+  const unchangedAdmission = catalog.admit("no-op-client", "child");
+  expect(unchangedAdmission.status).toBe("admitted");
+  if (unchangedAdmission.status !== "admitted")
+    throw new Error("unchanged collection override was not admitted");
+  expect(unchangedAdmission.snapshot.profile.sections.permissionRequests.values["rules"]).toEqual(
+    unchangedPreview.sections.permissionRequests.values["rules"],
+  );
+  expect(catalog.saveDraft("no-op-client", "child").status).toBe("saved");
+  expect(catalog.resolve("observer", "child").sections.permissionRequests.values["rules"]).toEqual(
+    unchangedPreview.sections.permissionRequests.values["rules"],
+  );
 
   const localizedCatalog = new ProfileDraftCatalog({
     ...input,
@@ -156,6 +195,24 @@ it("concurrent drafts preserve revision cuts and admitted profiles", () => {
   expect(
     localizedCatalog.resolve("localized-client", "localized").sections.authReferences.values,
   ).toEqual(localizedPreview.sections.authReferences.values);
+  localizedCatalog.openDraft("localized-client", "localized");
+  localizedCatalog.updateDraft("localized-client", "localized", {
+    authReferences: { local: {} },
+  });
+  const removedOverride = localizedCatalog.resolve("localized-client", "localized");
+  expect(removedOverride.draftError).toBeDefined();
+  expect(removedOverride.sections.authReferences.values).toEqual({
+    credentialReference: "saved-credential",
+    modelReference: "saved-model",
+  });
+  expect(localizedCatalog.admit("localized-client", "localized").status).toBe("invalid");
+  expect(localizedCatalog.saveDraft("localized-client", "localized").status).toBe("invalid");
+  expect(
+    localizedCatalog.getDraft("localized-client", "localized")?.sections.authReferences?.local,
+  ).toEqual({});
+  expect(localizedCatalog.resolve("observer", "localized").sections.authReferences.values).toEqual(
+    localizedPreview.sections.authReferences.values,
+  );
 
   const beforeChanges = catalog.admit("reader", "watcher");
   expect(beforeChanges.status).toBe("admitted");
@@ -177,6 +234,15 @@ it("concurrent drafts preserve revision cuts and admitted profiles", () => {
   catalog.updateDraft("second-client", "child", {
     appearance: { source: followTheme, local: { theme: "second draft" } },
   });
+  const firstDraftRevision = catalog.getDraft("first-client", "child")?.revision;
+  expect(catalog.resolve("first-client", "child").sections.appearance.provenance["/theme"]).toEqual(
+    {
+      kind: "draft",
+      profileId: "child",
+      revision: firstDraftRevision,
+      state: "value",
+    },
+  );
 
   catalog.openDraft("parent-client", "theme");
   catalog.updateDraft("parent-client", "theme", {

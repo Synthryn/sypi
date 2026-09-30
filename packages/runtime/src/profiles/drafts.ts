@@ -5,8 +5,10 @@ import {
   type ProfileDraft,
   type ProfileEntry,
   type ProfileSection,
+  type FieldProvenance,
   type ResolutionInput,
   type ResolvedProfile,
+  type ResolvedSection,
   type SectionDefinition,
 } from "./resolve.ts";
 
@@ -80,6 +82,38 @@ function compareIds(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
+function markDraftProvenance(
+  profile: ResolvedProfile,
+  profileId: string,
+  revision: string,
+): ResolvedProfile {
+  let changed = false;
+  const sections = Object.fromEntries(
+    Object.entries(profile.sections).map(([section, resolved]) => {
+      const provenance: Record<string, FieldProvenance> = Object.create(null);
+      let sectionChanged = false;
+      for (const [path, source] of Object.entries(resolved.provenance)) {
+        const draftSource: FieldProvenance =
+          source.kind === "saved" && source.profileId === profileId && source.revision === revision
+            ? Object.freeze({ ...source, kind: "draft" })
+            : source;
+        sectionChanged ||= draftSource !== source;
+        provenance[path] = draftSource;
+      }
+      if (!sectionChanged) return [section, resolved] as const;
+      changed = true;
+      return [
+        section,
+        Object.freeze({
+          values: resolved.values,
+          provenance: Object.freeze(provenance),
+        }) satisfies ResolvedSection,
+      ] as const;
+    }),
+  ) as ResolvedProfile["sections"];
+  return changed ? Object.freeze({ ...profile, sections: Object.freeze(sections) }) : profile;
+}
+
 /** In-memory profile drafts. Persistence and plugin effects belong to other boundaries. */
 export class ProfileDraftCatalog {
   readonly #schemas: ResolutionInput["schemas"];
@@ -100,8 +134,16 @@ export class ProfileDraftCatalog {
       model: new Set(input.bindings.model),
     };
     this.#profiles = new Map([...input.profiles].map(([id, entry]) => [id, frozenCopy(entry)]));
-    for (const entry of this.#profiles.values())
-      if (entry.status === "available") this.#issuedRevisions.add(entry.definition.revision);
+    for (const entry of this.#profiles.values()) {
+      if (entry.status !== "available") continue;
+      this.#issuedRevisions.add(entry.definition.revision);
+      for (const section of Object.values(entry.definition.sections)) {
+        const source = section?.source;
+        if (source?.kind === "snapshot")
+          for (const provenance of Object.values(source.section.provenance))
+            this.#issuedRevisions.add(provenance.revision);
+      }
+    }
   }
 
   openDraft(clientId: string, profileId: string): ProfileDraft {
@@ -225,15 +267,36 @@ export class ProfileDraftCatalog {
   }
 
   #resolve(profileId: string, draft?: ProfileDraft, profiles = this.#profiles): ResolvedProfile {
-    return resolveProfile({
+    const input: Omit<ResolutionInput, "draft"> = {
       profileId,
       profiles,
       schemas: this.#schemas,
       builtin: this.#builtin,
       bindings: this.#bindings,
       ...(this.#configured === undefined ? {} : { configured: this.#configured }),
-      ...(draft === undefined ? {} : { draft }),
+    };
+    if (!draft) return resolveProfile(input);
+    const entry = profiles.get(profileId);
+    if (entry?.status !== "available") return resolveProfile({ ...input, draft });
+
+    const candidate = frozenCopy({
+      ...entry.definition,
+      revision: draft.revision,
+      sections: draft.sections,
     });
+    const candidateProfiles = new Map(profiles);
+    candidateProfiles.set(profileId, { status: "available", definition: candidate });
+    try {
+      return markDraftProvenance(
+        resolveProfile({ ...input, profiles: candidateProfiles }),
+        profileId,
+        draft.revision,
+      );
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+      const saved = resolveProfile(input);
+      return Object.freeze({ ...saved, draftError: error.message });
+    }
   }
 
   #makeDraft(sections: ProfileDefinition["sections"]): ProfileDraft {
