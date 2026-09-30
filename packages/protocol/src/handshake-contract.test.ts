@@ -15,6 +15,11 @@ const execution: ExecutionIdentity = {
   generation: "9007199254740994",
   configRevision: "9007199254740995",
 };
+const supported = {
+  protocol: { major: 1, minor: 4 },
+  featureCapabilities: ["session.events"],
+  uiInteractionTypes: ["text"],
+};
 
 function frame(value: unknown): Uint8Array {
   return new TextEncoder().encode(`${JSON.stringify(value)}\n`);
@@ -32,9 +37,13 @@ function handshake(
     params: {
       sequenceId: largeId,
       protocol: { major: 1, minor: 4 },
+      applicationVersion: { major: 0, minor: 1, patch: 0 },
       execution,
       peer: { kind: peerKind, id: `${peerKind}:primary` },
       requestedCapabilities: ["installer.manage"],
+      offeredFeatureCapabilities: ["session.events"],
+      supportedUiInteractionTypes: ["text"],
+      authenticationContext: { reference: "auth-context:peer", claims: ["installer.manage"] },
       ...(peerKind === "client" ? { agentRunClaim: true } : {}),
       ...overrides,
     },
@@ -53,13 +62,13 @@ it("client and plugin peers retain distinct contract identities", () => {
   };
   const client = admitHandshakeFrame(
     frame(handshake("client.handshake", "client")),
-    1,
+    supported,
     execution,
     admit,
   );
   const plugin = admitHandshakeFrame(
     frame(handshake("plugin.handshake", "plugin")),
-    1,
+    supported,
     execution,
     admit,
   );
@@ -71,6 +80,7 @@ it("client and plugin peers retain distinct contract identities", () => {
   expect(client.request.id).toBe(largeId);
   expect(client.request.params.sequenceId).toBe(largeId);
   expect(client.request.params.execution).toEqual(execution);
+  expect(client.request.params.applicationVersion).toEqual({ major: 0, minor: 1, patch: 0 });
   expect(client.request.method).toBe("client.handshake");
   expect(client.request.params.peer).toEqual({ kind: "client", id: "client:primary" });
   expect(plugin.request.method).toBe("plugin.handshake");
@@ -80,17 +90,29 @@ it("client and plugin peers retain distinct contract identities", () => {
   // A peer may request a capability and claim to be an agent run; neither is a grant.
   expect(client.request.params.requestedCapabilities).toEqual(["installer.manage"]);
   expect(client.request.params.agentRunClaim).toBe(true);
+  expect(client.request.params.offeredFeatureCapabilities).toEqual(["session.events"]);
+  expect(client.request.params.supportedUiInteractionTypes).toEqual(["text"]);
+  expect(client.request.params.authenticationContext).toEqual({
+    reference: "auth-context:peer",
+    claims: ["installer.manage"],
+  });
   expect("grantedCapabilities" in client.request.params).toBe(false);
 
   const unsupported = admitHandshakeFrame(
     frame(handshake("client.handshake", "client", { protocol: { major: 2, minor: 0 } })),
-    1,
+    supported,
+    execution,
+    admit,
+  );
+  const unsupportedMinor = admitHandshakeFrame(
+    frame(handshake("client.handshake", "client", { protocol: { major: 1, minor: 5 } })),
+    supported,
     execution,
     admit,
   );
   const malformed = admitHandshakeFrame(
     frame(handshake("plugin.handshake", "plugin", { execution: { ...execution, runId: 42 } })),
-    1,
+    supported,
     execution,
     admit,
   );
@@ -98,7 +120,7 @@ it("client and plugin peers retain distinct contract identities", () => {
     frame(
       handshake("client.handshake", "client", { execution: { ...execution, runId: "run:other" } }),
     ),
-    1,
+    supported,
     execution,
     admit,
   );
@@ -108,7 +130,7 @@ it("client and plugin peers retain distinct contract identities", () => {
         peer: { kind: "plugin", id: "plugin:primary", grantedCapabilities: ["installer.manage"] },
       }),
     ),
-    1,
+    supported,
     execution,
     admit,
   );
@@ -118,11 +140,12 @@ it("client and plugin peers retain distinct contract identities", () => {
         protocol: { major: 1, minor: 4, grantedCapabilities: ["installer.manage"] },
       }),
     ),
-    1,
+    supported,
     execution,
     admit,
   );
   expect(rejectedCode(unsupported)).toBe("unsupported-major");
+  expect(rejectedCode(unsupportedMinor)).toBe("unsupported-minor");
   expect(rejectedCode(malformed)).toBe("invalid-handshake");
   expect(rejectedCode(wrongExecution)).toBe("execution-mismatch");
   expect(rejectedCode(nestedPeerGrant)).toBe("invalid-handshake");
@@ -187,4 +210,80 @@ it("client and plugin peers retain distinct contract identities", () => {
   expect(rejectedCode(wrongRunApproval)).toBe("execution-mismatch");
   expect(rejectedCode(wrongNonceApproval)).toBe("approval-nonce-mismatch");
   expect(decisions).toBe(1);
+});
+
+it("unsupported interaction capabilities never imply approval", () => {
+  let admissions = 0;
+  const admit = () => ++admissions;
+  const unsupportedApproval = admitHandshakeFrame(
+    frame(
+      handshake("client.handshake", "client", {
+        supportedUiInteractionTypes: ["approval"],
+      }),
+    ),
+    supported,
+    execution,
+    admit,
+  );
+  const unsupportedFeature = admitHandshakeFrame(
+    frame(
+      handshake("plugin.handshake", "plugin", {
+        offeredFeatureCapabilities: ["session.events", "feature.future"],
+      }),
+    ),
+    supported,
+    execution,
+    admit,
+  );
+  const malformed = [
+    { applicationVersion: { major: 1, minor: 0, patch: "0" } },
+    { applicationVersion: undefined },
+    { offeredFeatureCapabilities: null },
+    { offeredFeatureCapabilities: undefined },
+    { supportedUiInteractionTypes: ["approval", 1] },
+    { authenticationContext: { reference: "auth-context:peer" } },
+    { authenticationContext: null },
+    {
+      authenticationContext: {
+        reference: "auth-context:peer",
+        claims: [],
+        grantedCapabilities: ["installer.manage"],
+      },
+    },
+  ];
+  const malformedResults = malformed.map((overrides) =>
+    admitHandshakeFrame(
+      frame(handshake("client.handshake", "client", overrides)),
+      supported,
+      execution,
+      admit,
+    ),
+  );
+
+  expect(rejectedCode(unsupportedApproval)).toBe("unsupported-interaction");
+  expect(rejectedCode(unsupportedFeature)).toBe("unsupported-capability");
+  expect(malformedResults.map(rejectedCode)).toEqual([
+    "invalid-handshake",
+    "invalid-handshake",
+    "invalid-handshake",
+    "invalid-handshake",
+    "invalid-handshake",
+    "invalid-handshake",
+    "invalid-handshake",
+    "invalid-handshake",
+  ]);
+  expect(admissions).toBe(0);
+
+  const supportedControl = admitHandshakeFrame(
+    frame(handshake("client.handshake", "client")),
+    supported,
+    execution,
+    admit,
+  );
+  expect(supportedControl.status).toBe("admitted");
+  if (supportedControl.status !== "admitted") throw new Error("supported client rejected");
+  expect(supportedControl.request.params.requestedCapabilities).toEqual(["installer.manage"]);
+  expect(supportedControl.request.params.agentRunClaim).toBe(true);
+  expect("grantedCapabilities" in supportedControl.request.params).toBe(false);
+  expect(admissions).toBe(1);
 });

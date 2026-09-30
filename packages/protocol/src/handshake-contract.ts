@@ -11,9 +11,27 @@ export interface ExecutionIdentity {
 interface HandshakeParams {
   readonly sequenceId: string;
   readonly protocol: { readonly major: number; readonly minor: number };
+  readonly applicationVersion: {
+    readonly major: number;
+    readonly minor: number;
+    readonly patch: number;
+  };
   readonly execution: ExecutionIdentity;
   readonly requestedCapabilities: readonly string[];
+  readonly offeredFeatureCapabilities: readonly string[];
+  readonly supportedUiInteractionTypes: readonly string[];
+  /** Peer assertions only; neither this reference nor these claims authenticate or grant access. */
+  readonly authenticationContext: {
+    readonly reference: string;
+    readonly claims: readonly string[];
+  };
   readonly agentRunClaim?: boolean;
+}
+
+interface HandshakeSupport {
+  readonly protocol: { readonly major: number; readonly minor: number };
+  readonly featureCapabilities: readonly string[];
+  readonly uiInteractionTypes: readonly string[];
 }
 
 export type HandshakeRequest =
@@ -62,6 +80,9 @@ export type ContractError =
   | { readonly code: "invalid-frame" }
   | { readonly code: "invalid-handshake" }
   | { readonly code: "unsupported-major"; readonly offered: number; readonly supported: number }
+  | { readonly code: "unsupported-minor"; readonly offered: number; readonly supported: number }
+  | { readonly code: "unsupported-capability"; readonly capability: string }
+  | { readonly code: "unsupported-interaction"; readonly interactionType: string }
   | { readonly code: "execution-mismatch" }
   | { readonly code: "invalid-cancellation" }
   | { readonly code: "cancellation-target-mismatch" }
@@ -96,6 +117,10 @@ function exactKeys(
 
 function nonEmptyString(value: ControlValue | undefined): string | undefined {
   return typeof value === "string" && value.trim().length > 0 ? value : undefined;
+}
+
+function nonNegativeSafeInteger(value: ControlValue | undefined): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
 function executionIdentity(value: ControlValue | undefined): ExecutionIdentity | undefined {
@@ -139,6 +164,34 @@ function readStringArray(value: ControlValue | undefined): readonly string[] | u
   return result;
 }
 
+function applicationVersion(
+  value: ControlValue | undefined,
+): { readonly major: number; readonly minor: number; readonly patch: number } | undefined {
+  const fields = asObject(value);
+  if (!fields || !exactKeys(fields, ["major", "minor", "patch"])) return undefined;
+  const major = fields["major"];
+  const minor = fields["minor"];
+  const patch = fields["patch"];
+  if (
+    !nonNegativeSafeInteger(major) ||
+    !nonNegativeSafeInteger(minor) ||
+    !nonNegativeSafeInteger(patch)
+  ) {
+    return undefined;
+  }
+  return { major, minor, patch };
+}
+
+function authenticationContext(
+  value: ControlValue | undefined,
+): { readonly reference: string; readonly claims: readonly string[] } | undefined {
+  const fields = asObject(value);
+  if (!fields || !exactKeys(fields, ["reference", "claims"])) return undefined;
+  const reference = nonEmptyString(fields["reference"]);
+  const claims = readStringArray(fields["claims"]);
+  return reference === undefined || claims === undefined ? undefined : { reference, claims };
+}
+
 function handshakeRequest(root: ControlObject): HandshakeRequest | undefined {
   if (!root || !exactKeys(root, ["jsonrpc", "id", "method", "params"])) return undefined;
   const id = nonEmptyString(root["id"]);
@@ -148,7 +201,17 @@ function handshakeRequest(root: ControlObject): HandshakeRequest | undefined {
   if (
     !exactKeys(
       params,
-      ["sequenceId", "protocol", "execution", "peer", "requestedCapabilities"],
+      [
+        "sequenceId",
+        "protocol",
+        "applicationVersion",
+        "execution",
+        "peer",
+        "requestedCapabilities",
+        "offeredFeatureCapabilities",
+        "supportedUiInteractionTypes",
+        "authenticationContext",
+      ],
       ["agentRunClaim"],
     )
   ) {
@@ -157,9 +220,13 @@ function handshakeRequest(root: ControlObject): HandshakeRequest | undefined {
 
   const sequenceId = nonEmptyString(params["sequenceId"]);
   const protocol = asObject(params["protocol"]);
+  const appVersion = applicationVersion(params["applicationVersion"]);
   const execution = executionIdentity(params["execution"]);
   const peer = asObject(params["peer"]);
   const requestedCapabilities = readStringArray(params["requestedCapabilities"]);
+  const offeredFeatureCapabilities = readStringArray(params["offeredFeatureCapabilities"]);
+  const supportedUiInteractionTypes = readStringArray(params["supportedUiInteractionTypes"]);
+  const authContext = authenticationContext(params["authenticationContext"]);
   const protocolMajor = protocol?.["major"];
   const protocolMinor = protocol?.["minor"];
   const peerKind = peer?.["kind"];
@@ -171,26 +238,32 @@ function handshakeRequest(root: ControlObject): HandshakeRequest | undefined {
     sequenceId === undefined ||
     !protocol ||
     !exactKeys(protocol, ["major", "minor"]) ||
-    !Number.isSafeInteger(protocolMajor) ||
-    !Number.isSafeInteger(protocolMinor) ||
-    (protocolMajor as number) < 0 ||
-    (protocolMinor as number) < 0 ||
+    !nonNegativeSafeInteger(protocolMajor) ||
+    !nonNegativeSafeInteger(protocolMinor) ||
+    appVersion === undefined ||
     execution === undefined ||
     !peer ||
     !exactKeys(peer, ["kind", "id"]) ||
     peerId === undefined ||
     requestedCapabilities === undefined ||
+    offeredFeatureCapabilities === undefined ||
+    supportedUiInteractionTypes === undefined ||
+    authContext === undefined ||
     (hasAgentRunClaim && typeof agentRunClaim !== "boolean")
   ) {
     return undefined;
   }
 
-  const protocolVersion = { major: protocolMajor as number, minor: protocolMinor as number };
+  const protocolVersion = { major: protocolMajor, minor: protocolMinor };
   const commonParams = {
     sequenceId,
     protocol: protocolVersion,
+    applicationVersion: appVersion,
     execution,
     requestedCapabilities,
+    offeredFeatureCapabilities,
+    supportedUiInteractionTypes,
+    authenticationContext: authContext,
     ...(hasAgentRunClaim ? { agentRunClaim: agentRunClaim as boolean } : {}),
   };
   if (method === "client.handshake" && peerKind === "client") {
@@ -215,7 +288,7 @@ function handshakeRequest(root: ControlObject): HandshakeRequest | undefined {
 /** Validates a probe handshake before invoking the caller's admission callback. */
 export function admitHandshakeFrame<T>(
   frame: Uint8Array,
-  supportedMajor: number,
+  supported: HandshakeSupport,
   expectedExecution: ExecutionIdentity,
   admit: (request: HandshakeRequest) => T,
 ): Outcome<HandshakeRequest, T> {
@@ -223,15 +296,48 @@ export function admitHandshakeFrame<T>(
   if (parsed === undefined) return { status: "rejected", error: { code: "invalid-frame" } };
   const request = handshakeRequest(parsed);
   if (request === undefined) return { status: "rejected", error: { code: "invalid-handshake" } };
-  const offered = request.params.protocol.major;
-  if (offered !== supportedMajor) {
+  const offeredMajor = request.params.protocol.major;
+  if (offeredMajor !== supported.protocol.major) {
     return {
       status: "rejected",
-      error: { code: "unsupported-major", offered, supported: supportedMajor },
+      error: {
+        code: "unsupported-major",
+        offered: offeredMajor,
+        supported: supported.protocol.major,
+      },
+    };
+  }
+  const offeredMinor = request.params.protocol.minor;
+  if (offeredMinor > supported.protocol.minor) {
+    return {
+      status: "rejected",
+      error: {
+        code: "unsupported-minor",
+        offered: offeredMinor,
+        supported: supported.protocol.minor,
+      },
     };
   }
   if (!sameExecution(request.params.execution, expectedExecution)) {
     return { status: "rejected", error: { code: "execution-mismatch" } };
+  }
+  const unsupportedCapability = request.params.offeredFeatureCapabilities.find(
+    (capability) => !supported.featureCapabilities.includes(capability),
+  );
+  if (unsupportedCapability !== undefined) {
+    return {
+      status: "rejected",
+      error: { code: "unsupported-capability", capability: unsupportedCapability },
+    };
+  }
+  const unsupportedInteraction = request.params.supportedUiInteractionTypes.find(
+    (interactionType) => !supported.uiInteractionTypes.includes(interactionType),
+  );
+  if (unsupportedInteraction !== undefined) {
+    return {
+      status: "rejected",
+      error: { code: "unsupported-interaction", interactionType: unsupportedInteraction },
+    };
   }
   return { status: "admitted", request, value: admit(request) };
 }
