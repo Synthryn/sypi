@@ -8,6 +8,12 @@ import {
   receiveRpcResponse,
   type RpcCallEnvelope,
 } from "./rpc-envelope.ts";
+import {
+  MAX_CONTROL_FRAME_BYTES,
+  MAX_CONTROL_NESTING,
+  type ControlObject,
+  type ControlValue,
+} from "./session-contract.ts";
 
 function line(json: string): Uint8Array {
   return new TextEncoder().encode(`${json}\n`);
@@ -27,6 +33,89 @@ it("standard envelopes preserve correlation and notification identity", () => {
     }),
   ).toBe("accepted");
   expect(requestCalls[0]).toMatchObject({ kind: "request", id: largeId });
+
+  const frameSeed = encodeRpcRequest("client.boundary", "boundary", { payload: "" });
+  const frameFiller = "x".repeat(MAX_CONTROL_FRAME_BYTES - frameSeed.byteLength);
+  const boundaryFrame = encodeRpcRequest("client.boundary", "boundary", {
+    payload: frameFiller,
+  });
+  expect(boundaryFrame.byteLength).toBe(MAX_CONTROL_FRAME_BYTES);
+  expect(() =>
+    encodeRpcRequest("client.boundary", "boundary", { payload: `${frameFiller}x` }),
+  ).toThrow(SyntaxError);
+
+  let allowedDepth: ControlValue = null;
+  for (let depth = 0; depth < MAX_CONTROL_NESTING - 2; depth++) allowedDepth = [allowedDepth];
+  expect(
+    parseRpcEnvelope(encodeRpcRequest("client.depth", "depth", { payload: allowedDepth })).kind,
+  ).toBe("request");
+  expect(() => encodeRpcRequest("client.depth", "depth", { payload: [allowedDepth] })).toThrow(
+    SyntaxError,
+  );
+
+  let getterEffects = 0;
+  let toJsonEffects = 0;
+  let proxyEffects = 0;
+  let responseGetterEffects = 0;
+  let responseProxyEffects = 0;
+  const accessor = Object.defineProperty({}, "value", {
+    enumerable: true,
+    get() {
+      getterEffects++;
+      return "must not run";
+    },
+  }) as ControlObject;
+  const hooked = Object.defineProperty({ value: "keep" }, "toJSON", {
+    enumerable: true,
+    value() {
+      toJsonEffects++;
+      return { value: "dropped" };
+    },
+  }) as ControlObject;
+  const hidden = Object.defineProperty({ value: "keep" }, "hidden", { value: "dropped" });
+  const symbolized = { value: "keep", [Symbol("hidden")]: "dropped" };
+  const customPrototype = Object.assign(Object.create({ inherited: "dropped" }), { value: "keep" });
+  const sparseArray: ControlValue[] = [];
+  sparseArray.length = 1;
+  const arrayWithField: ControlValue[] & { label?: ControlValue } = ["keep"];
+  Object.defineProperty(arrayWithField, "label", { value: "dropped" });
+  const proxied = new Proxy(
+    { value: "keep" },
+    {
+      ownKeys(target) {
+        proxyEffects++;
+        return Reflect.ownKeys(target);
+      },
+    },
+  ) as ControlObject;
+  const accessorResponse = Object.defineProperty({}, "result", {
+    enumerable: true,
+    get() {
+      responseGetterEffects++;
+      return "must not run";
+    },
+  }) as Parameters<typeof encodeRpcResponse>[1];
+  const proxiedResponse = new Proxy(
+    { result: "keep" },
+    {
+      ownKeys(target) {
+        responseProxyEffects++;
+        return Reflect.ownKeys(target);
+      },
+    },
+  ) as Parameters<typeof encodeRpcResponse>[1];
+  for (const invalid of [accessor, hooked, hidden, symbolized, customPrototype, proxied]) {
+    expect(() => encodeRpcNotification("runtime.event", invalid)).toThrow(SyntaxError);
+  }
+  expect(() => encodeRpcNotification("runtime.event", sparseArray)).toThrow(SyntaxError);
+  expect(() => encodeRpcNotification("runtime.event", arrayWithField)).toThrow(SyntaxError);
+  expect(() => encodeRpcResponse("request:1", accessorResponse)).toThrow(SyntaxError);
+  expect(() => encodeRpcResponse("request:1", proxiedResponse)).toThrow(SyntaxError);
+  expect(getterEffects).toBe(0);
+  expect(toJsonEffects).toBe(0);
+  expect(proxyEffects).toBe(0);
+  expect(responseGetterEffects).toBe(0);
+  expect(responseProxyEffects).toBe(0);
 
   const pluginId = "plugin:request:9007199254740993";
   const pluginRequest = encodeRpcRequest("plugin.invoke", pluginId, { arguments: ["value"] });
@@ -54,6 +143,7 @@ it("standard envelopes preserve correlation and notification identity", () => {
   const eventParams = {
     identity: { runtimeId: "runtime:1", historyId: "history:1", sessionId: "session:1" },
     cursor: largeId,
+    summary: 'quote " slash \\ newline\n control\u0001 emoji 😀',
     event: {
       kind: "submission.accepted",
       submissionId: "submission:1",

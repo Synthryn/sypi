@@ -1,5 +1,8 @@
+import { types as runtimeTypes } from "node:util";
 import {
   dispatchControlFrame,
+  MAX_CONTROL_FRAME_BYTES,
+  MAX_CONTROL_NESTING,
   parseControlFrame,
   type ControlObject,
   type ControlValue,
@@ -63,6 +66,174 @@ type RpcResponseBody =
 
 function invalidEnvelope(): never {
   throw new SyntaxError("invalid JSON-RPC envelope");
+}
+
+function addBytes(current: number, addition: number, limit: number): number {
+  const total = current + addition;
+  if (addition < 0 || total > limit) return invalidEnvelope();
+  return total;
+}
+
+function jsonStringByteLength(value: string, limit: number): number {
+  let bytes = 2;
+  if (bytes > limit) return invalidEnvelope();
+  for (let index = 0; index < value.length; index++) {
+    const unit = value.charCodeAt(index);
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const low = value.charCodeAt(index + 1);
+      if (!(low >= 0xdc00 && low <= 0xdfff)) return invalidEnvelope();
+      index++;
+      bytes = addBytes(bytes, 4, limit);
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+      return invalidEnvelope();
+    } else if (
+      unit === 0x22 ||
+      unit === 0x5c ||
+      unit === 0x08 ||
+      unit === 0x09 ||
+      unit === 0x0a ||
+      unit === 0x0c ||
+      unit === 0x0d
+    ) {
+      bytes = addBytes(bytes, 2, limit);
+    } else if (unit < 0x20) {
+      bytes = addBytes(bytes, 6, limit);
+    } else if (unit < 0x80) {
+      bytes = addBytes(bytes, 1, limit);
+    } else if (unit < 0x800) {
+      bytes = addBytes(bytes, 2, limit);
+    } else {
+      bytes = addBytes(bytes, 3, limit);
+    }
+  }
+  return bytes;
+}
+
+function dataObjectKeys(value: object, limit: number): readonly string[] {
+  // Proxies can execute traps during reflection; rejecting them is not a sandbox for in-process code.
+  if (runtimeTypes.isProxy(value)) return invalidEnvelope();
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== null && prototype !== Object.prototype) return invalidEnvelope();
+  if (Object.hasOwn(Object.prototype, "toJSON")) return invalidEnvelope();
+  const keys = Reflect.ownKeys(value);
+  if (keys.length > Math.floor(limit / 4)) return invalidEnvelope();
+  for (const key of keys) {
+    if (typeof key !== "string") return invalidEnvelope();
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
+      return invalidEnvelope();
+    }
+  }
+  return keys as string[];
+}
+
+interface JsonArrayInfo {
+  readonly length: number;
+}
+
+function arrayInfo(value: readonly unknown[], limit: number): JsonArrayInfo {
+  const array = value as object;
+  if (
+    runtimeTypes.isProxy(array) ||
+    Object.getPrototypeOf(array) !== Array.prototype ||
+    Object.hasOwn(Object.prototype, "toJSON") ||
+    Object.hasOwn(Array.prototype, "toJSON")
+  ) {
+    return invalidEnvelope();
+  }
+  const lengthDescriptor = Object.getOwnPropertyDescriptor(array, "length");
+  const length = lengthDescriptor?.value;
+  if (
+    !lengthDescriptor ||
+    !Object.hasOwn(lengthDescriptor, "value") ||
+    typeof length !== "number" ||
+    !Number.isSafeInteger(length) ||
+    length < 0 ||
+    length > MAX_CONTROL_FRAME_BYTES
+  ) {
+    return invalidEnvelope();
+  }
+  if ((length === 0 ? 2 : length * 2 + 1) > limit) return invalidEnvelope();
+
+  const keys = Reflect.ownKeys(array);
+  if (keys.length !== length + 1) return invalidEnvelope();
+  const maximumIndexDigits = String(Math.max(0, length - 1)).length;
+  for (const key of keys) {
+    if (key === "length") continue;
+    if (
+      typeof key !== "string" ||
+      key.length > maximumIndexDigits ||
+      !/^(?:0|[1-9]\d*)$/u.test(key)
+    ) {
+      return invalidEnvelope();
+    }
+    const index = Number(key);
+    const descriptor = Object.getOwnPropertyDescriptor(array, key);
+    if (
+      !Number.isSafeInteger(index) ||
+      index >= length ||
+      String(index) !== key ||
+      !descriptor ||
+      !Object.hasOwn(descriptor, "value")
+    ) {
+      return invalidEnvelope();
+    }
+  }
+  return { length };
+}
+
+function measureJsonValue(value: unknown, depth: number, limit: number): number {
+  if (value === null) return addBytes(0, 4, limit);
+  if (typeof value === "string") return jsonStringByteLength(value, limit);
+  if (typeof value === "boolean") return addBytes(0, value ? 4 : 5, limit);
+  if (typeof value === "number") {
+    if (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value))) {
+      return invalidEnvelope();
+    }
+    const encoded = JSON.stringify(value);
+    return encoded === undefined ? invalidEnvelope() : addBytes(0, encoded.length, limit);
+  }
+  if (typeof value !== "object" || runtimeTypes.isProxy(value)) return invalidEnvelope();
+  if (depth >= MAX_CONTROL_NESTING) return invalidEnvelope();
+
+  if (Array.isArray(value)) {
+    const { length } = arrayInfo(value, limit);
+    let bytes = addBytes(0, 2, limit);
+    for (let index = 0; index < length; index++) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+      if (!descriptor || !Object.hasOwn(descriptor, "value")) return invalidEnvelope();
+      if (index > 0) bytes = addBytes(bytes, 1, limit);
+      bytes = addBytes(bytes, measureJsonValue(descriptor.value, depth + 1, limit - bytes), limit);
+    }
+    return addBytes(bytes, 0, limit);
+  }
+
+  const keys = dataObjectKeys(value, limit);
+  let bytes = addBytes(0, 2, limit);
+  for (let index = 0; index < keys.length; index++) {
+    const key = keys[index];
+    if (key === undefined) return invalidEnvelope();
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
+      return invalidEnvelope();
+    }
+    if (index > 0) bytes = addBytes(bytes, 1, limit);
+    bytes = addBytes(bytes, jsonStringByteLength(key, limit - bytes), limit);
+    bytes = addBytes(bytes, 1, limit);
+    bytes = addBytes(bytes, measureJsonValue(descriptor.value, depth + 1, limit - bytes), limit);
+  }
+  return addBytes(bytes, 0, limit);
+}
+
+function encodeBoundedJsonFrame(value: ControlValue): Uint8Array {
+  const jsonBytes = measureJsonValue(value, 0, MAX_CONTROL_FRAME_BYTES - 1);
+  const json = JSON.stringify(value);
+  if (json === undefined) return invalidEnvelope();
+  const frame = new TextEncoder().encode(`${json}\n`);
+  if (frame.byteLength !== jsonBytes + 1 || frame.byteLength > MAX_CONTROL_FRAME_BYTES) {
+    return invalidEnvelope();
+  }
+  return frame;
 }
 
 function asObject(value: ControlValue): ControlObject | undefined {
@@ -192,21 +363,7 @@ export function parseRpcEnvelope(frame: Uint8Array): RpcEnvelope {
 }
 
 function encodeEnvelope(value: ControlObject): Uint8Array {
-  const json = JSON.stringify(value, (_key, entry: unknown) => {
-    if (
-      entry === undefined ||
-      typeof entry === "bigint" ||
-      typeof entry === "function" ||
-      typeof entry === "symbol" ||
-      (typeof entry === "number" &&
-        (!Number.isFinite(entry) || (Number.isInteger(entry) && !Number.isSafeInteger(entry))))
-    ) {
-      return invalidEnvelope();
-    }
-    return entry;
-  });
-  if (json === undefined) return invalidEnvelope();
-  const frame = new TextEncoder().encode(`${json}\n`);
+  const frame = encodeBoundedJsonFrame(value);
   readEnvelope(parseControlFrame(frame).value);
   return frame;
 }
@@ -236,7 +393,15 @@ export function encodeRpcNotification(method: string, params?: RpcParams): Uint8
 
 /** Encode either a correlated result/error or an explicit unknown-ID error response. */
 export function encodeRpcResponse(id: RpcId | null, body: RpcResponseBody): Uint8Array {
-  if (body === null || typeof body !== "object" || Array.isArray(body)) return invalidEnvelope();
+  if (
+    body === null ||
+    typeof body !== "object" ||
+    runtimeTypes.isProxy(body) ||
+    Array.isArray(body)
+  ) {
+    return invalidEnvelope();
+  }
+  measureJsonValue(body, 0, MAX_CONTROL_FRAME_BYTES - 1);
   const response = body as ControlObject;
   const hasResult = Object.hasOwn(response, "result");
   const hasError = Object.hasOwn(response, "error");
