@@ -1,0 +1,377 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { testRender } from "@sytui/testing";
+import {
+  replayEventProjection,
+  type EventProjection,
+  type LifecycleEvent,
+} from "../../../../packages/protocol/src/event-contract.ts";
+import {
+  parseRpcEnvelope,
+  type RpcCallEnvelope,
+} from "../../../../packages/protocol/src/rpc-envelope.ts";
+import type { ExecutionIdentity } from "../../../../packages/protocol/src/handshake-contract.ts";
+import {
+  createRuntimeClientShell,
+  type RuntimeClientSnapshot,
+  type RuntimeTranscriptEntry,
+} from "./shell.tsx";
+
+const history = { runtimeId: "runtime-1", historyId: "history-1", sessionId: "session-1" };
+const firstExecution: ExecutionIdentity = {
+  profileId: "profile-1",
+  runId: "run-1",
+  generation: "generation-1",
+  configRevision: "revision-1",
+};
+const secondExecution: ExecutionIdentity = {
+  profileId: "profile-2",
+  runId: "run-2",
+  generation: "generation-2",
+  configRevision: "revision-2",
+};
+
+function projection(events: readonly LifecycleEvent[]): EventProjection {
+  const encoder = new TextEncoder();
+  const snapshot = encoder.encode(
+    `${JSON.stringify({
+      kind: "snapshot",
+      version: { major: 1, minor: 0 },
+      identity: history,
+      cursor: "0",
+      state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "unknown" },
+      recent: [],
+    })}\n`,
+  );
+  const frames = events.map((event, index) =>
+    encoder.encode(
+      `${JSON.stringify({
+        kind: "event",
+        version: { major: 1, minor: 0 },
+        identity: history,
+        cursor: String(index + 1),
+        event,
+      })}\n`,
+    ),
+  );
+  const result = replayEventProjection(snapshot, frames);
+  if (result.status !== "applied") throw new Error(`projection rejected: ${result.status}`);
+  return result.projection;
+}
+
+function runtimeProjection(
+  execution: ExecutionIdentity,
+  includeApproval: boolean,
+): EventProjection {
+  const events: LifecycleEvent[] = [
+    {
+      kind: "submission.accepted",
+      submissionId: `submission-${execution.runId}`,
+      disposition: "started",
+      execution,
+    },
+  ];
+  if (includeApproval) {
+    events.push({
+      kind: "approval.waiting",
+      approvalId: "approval-1",
+      submissionId: `submission-${execution.runId}`,
+      execution,
+    });
+  }
+  events.push({ kind: "runtime.quiescence", state: "active" });
+  return projection(events);
+}
+
+function requestFrom(frame: Uint8Array): RpcCallEnvelope {
+  const request = parseRpcEnvelope(frame);
+  assert.equal(request.kind, "request");
+  return request;
+}
+
+function objectRecord(value: unknown): Record<string, unknown> {
+  assert.ok(value !== null && typeof value === "object" && !Array.isArray(value));
+  return value as Record<string, unknown>;
+}
+
+function assertCapturedExecution(
+  frame: Uint8Array,
+  expected: ExecutionIdentity,
+  expectedText: string,
+): void {
+  const request = requestFrom(frame);
+  assert.equal(request.method, "client.session.submit");
+  const params = objectRecord(request.params);
+  const execution = objectRecord(params["execution"]);
+  const payload = objectRecord(params["payload"]);
+  assert.equal(payload["text"], expectedText);
+  assert.deepEqual(
+    {
+      profileId: execution["profileId"],
+      runId: execution["runId"],
+      generation: execution["generation"],
+      configRevision: execution["configRevision"],
+    },
+    expected,
+  );
+}
+
+function assertVisibleContext(frame: string, label: string, value: string): void {
+  const lines = frame
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const start = lines.findIndex((line) => line.includes(label));
+  assert.notEqual(start, -1, `missing visible ${label} label`);
+  assert.ok(
+    lines.slice(start, start + 4).some((line) => line.includes(value)),
+    `missing visible ${value} beside ${label}`,
+  );
+}
+
+function visibleColumn(frame: string, text: string): number {
+  const line = frame.split(/\r?\n/u).find((row) => row.includes(text));
+  assert.ok(line, `missing visible cell text: ${text}`);
+  return line.indexOf(text);
+}
+
+function normalizedFrame(frame: string): string {
+  return frame.replace(/\s+/gu, " ");
+}
+
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((accept) => {
+    resolve = accept;
+  });
+  return { promise, resolve };
+}
+
+void test("client draft survives runtime events and disconnection", async (testContext) => {
+  const draftText = "draft";
+  const initialTranscript: readonly RuntimeTranscriptEntry[] = [
+    {
+      id: "assistant-1",
+      kind: "assistant",
+      status: "running",
+      title: "assistant",
+      content: "Runtime-owned answer",
+    },
+  ];
+  const initial: RuntimeClientSnapshot = {
+    connection: "connected",
+    profile: { id: "profile-1", label: "Work" },
+    projection: runtimeProjection(firstExecution, true),
+    transcript: initialTranscript,
+  };
+  const requests: Uint8Array[] = [];
+  const pending: ReturnType<typeof deferred>[] = [];
+  const shell = createRuntimeClientShell(initial, (frame) => {
+    requests.push(frame.slice());
+    const wait = deferred();
+    pending.push(wait);
+    return wait.promise;
+  });
+  const renderer = testRender(shell.source, {
+    viewport: { columns: 40, rows: 32 },
+    actions: { "message.submit": () => shell.submit() },
+  });
+
+  try {
+    assert.equal(renderer.native.acknowledgement.accepted, true);
+    assert.equal(renderer.native.applied.columns, 40);
+    const wideFrame = renderer.screen.captureText();
+    assert.ok(
+      normalizedFrame(wideFrame).includes("Runtime-owned answer"),
+      `40-column native cell frame:\n${wideFrame}`,
+    );
+    assertVisibleContext(wideFrame, "profile", "Work");
+    assertVisibleContext(wideFrame, "profile", "profile-1");
+    assertVisibleContext(wideFrame, "active run", "run-1");
+    assertVisibleContext(wideFrame, "generation", "generation-1");
+    assertVisibleContext(wideFrame, "1 pending", "approval-1");
+    assertVisibleContext(wideFrame, "1 pending", "run run-1");
+    assert.ok(visibleColumn(wideFrame, "Work") < 40);
+    assert.ok(visibleColumn(wideFrame, "Runtime-owned") < 40);
+    assert.equal(renderer.screen.queryByRole("button", { name: /approve|install|grant/iu }), null);
+
+    const editor = renderer.screen.getByRole("textbox", { name: "Message input" });
+    const editorNodeId = editor.nodeId;
+    assert.ok(editorNodeId);
+    const click = await renderer.user.clickTarget(editor);
+    const clickDiagnostic = click.ok
+      ? undefined
+      : JSON.stringify(
+          {
+            clickError: click.error,
+            editor: {
+              nodeId: editorNodeId,
+              bounds: editor.node?.bounds ?? null,
+            },
+            frame: renderer.screen.captureText(),
+            placements: renderer.output.rendered.layout.placements,
+            editorPlacements: renderer.output.rendered.layout.placements.filter(
+              ({ id }) => id === editorNodeId,
+            ),
+            hitRegions: renderer.output.rendered.hitRegions,
+            editorHitRegions: renderer.output.rendered.hitRegions.filter(
+              ({ ownerId, targetId }) =>
+                ownerId.toString() === editorNodeId || targetId.toString() === editorNodeId,
+            ),
+            nativeGeometry: renderer.native.applied.geometry ?? renderer.native.geometry ?? null,
+          },
+          (_key, value: unknown) => (typeof value === "bigint" ? value.toString() : value),
+          2,
+        );
+    assert.equal(click.ok, true, clickDiagnostic ?? "composer pointer target unavailable");
+    assert.equal((await renderer.user.text(draftText)).ok, true);
+    assert.equal(shell.draft.snapshot.value, draftText);
+    assert.equal(renderer.screen.captureText().split(draftText).length - 1, 1);
+
+    assert.equal((await renderer.user.keyboard({ key: "Enter", modifiers: ["ctrl"] })).ok, true);
+    assert.equal(requests.length, 1);
+    const firstRequest = requests[0];
+    assert.ok(firstRequest);
+    assertCapturedExecution(firstRequest, firstExecution, draftText);
+    assert.equal(renderer.screen.captureText().split(draftText).length - 1, 1);
+
+    const runtimeTranscript: readonly RuntimeTranscriptEntry[] = [
+      ...initialTranscript,
+      {
+        id: "user-1",
+        kind: "system",
+        status: "completed",
+        title: "user",
+        content: draftText,
+      },
+    ];
+    const changedProjection = projection([
+      {
+        kind: "submission.accepted",
+        submissionId: "submission-run-1",
+        disposition: "started",
+        execution: firstExecution,
+      },
+      {
+        kind: "approval.waiting",
+        approvalId: "approval-1",
+        submissionId: "submission-run-1",
+        execution: firstExecution,
+      },
+      {
+        kind: "runtime.quiescence",
+        state: "active",
+      },
+      {
+        kind: "submission.accepted",
+        submissionId: "submission-run-2",
+        disposition: "started",
+        execution: secondExecution,
+      },
+    ]);
+    shell.updateSnapshot({
+      connection: "disconnected",
+      profile: { id: "profile-2", label: "Research" },
+      projection: changedProjection,
+      transcript: runtimeTranscript,
+    });
+    await shell.source.whenIdle();
+    assert.equal(shell.draft.snapshot.value, draftText);
+    assert.match(renderer.screen.captureText(), /Disconnected/u);
+    assert.match(renderer.screen.captureText(), /Research/u);
+    assert.match(renderer.screen.captureText(), /profile-2/u);
+    assert.equal(renderer.screen.captureText().split(draftText).length - 1, 2);
+
+    const firstPending = pending[0];
+    assert.ok(firstPending);
+    firstPending.resolve();
+    await shell.source.whenIdle();
+    await renderer.user.idle();
+    assert.equal(shell.draft.snapshot.value, draftText);
+
+    shell.updateSnapshot({
+      connection: "connected",
+      profile: { id: "profile-2", label: "Research" },
+      projection: changedProjection,
+      transcript: runtimeTranscript,
+    });
+    await shell.source.whenIdle();
+
+    const send = renderer.screen.getByRole("button", { name: "send" });
+    assert.equal((await renderer.user.clickTarget(send)).ok, true);
+    assert.equal(requests.length, 2);
+    const secondRequest = requests[1];
+    const secondPending = pending[1];
+    assert.ok(secondRequest);
+    assert.ok(secondPending);
+    assertCapturedExecution(secondRequest, secondExecution, draftText);
+
+    assert.equal((await renderer.user.resize({ columns: 20, rows: 32 })).ok, true);
+    assert.equal(renderer.frame.columns, 20);
+    assert.equal(renderer.native.applied.columns, 20);
+    const compactFrame = renderer.screen.captureText();
+    assert.match(compactFrame, /connected/u);
+    assertVisibleContext(compactFrame, "1 pending", "approval-1");
+    assertVisibleContext(compactFrame, "1 pending", "run run-1");
+    const visibleDrafts = compactFrame.split(draftText).length - 1;
+    assert.equal(
+      visibleDrafts,
+      2,
+      `20-column frame; visible draft copies=${visibleDrafts}:\n${compactFrame}`,
+    );
+    assertVisibleContext(compactFrame, "profile", "Research");
+    assertVisibleContext(compactFrame, "profile", "profile-2");
+    assertVisibleContext(compactFrame, "active run", "run-2");
+    assertVisibleContext(compactFrame, "generation", "generation-2");
+    assert.equal(shell.draft.snapshot.value, draftText);
+    secondPending.resolve();
+    await shell.source.whenIdle();
+    await renderer.user.idle();
+    assert.equal(shell.draft.snapshot.value, "");
+  } catch (cause) {
+    const composer = renderer.screen.queryByRole("textbox", { name: "Message input" });
+    const transcript = renderer.screen.queryByRole("region", { name: "runtime transcript" });
+    const nodeIds = [composer?.nodeId, transcript?.nodeId].filter(
+      (id): id is string => id !== null && id !== undefined,
+    );
+    const rendered = renderer.output.rendered;
+    const editorPlacements = rendered.layout.placements.filter(({ id }) => nodeIds.includes(id));
+    const editorHitRegions = rendered.hitRegions.filter(
+      ({ ownerId, targetId }) =>
+        nodeIds.includes(ownerId.toString()) || nodeIds.includes(targetId.toString()),
+    );
+    testContext.diagnostic(
+      JSON.stringify(
+        {
+          failure: cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
+          viewport: { columns: renderer.frame.columns, rows: renderer.frame.rows },
+          frame: renderer.screen.captureText(),
+          composer: {
+            nodeId: composer?.nodeId ?? null,
+            name: composer?.node?.name ?? null,
+            bounds: composer?.node?.bounds ?? null,
+          },
+          transcript: {
+            nodeId: transcript?.nodeId ?? null,
+            name: transcript?.node?.name ?? null,
+            bounds: transcript?.node?.bounds ?? null,
+          },
+          layout: rendered.layout,
+          editorPlacements,
+          hitRegions: rendered.hitRegions,
+          editorHitRegions,
+          nativeGeometry: renderer.native.applied.geometry ?? renderer.native.geometry ?? null,
+        },
+        (_key, value: unknown) => (typeof value === "bigint" ? value.toString() : value),
+        2,
+      ),
+    );
+    throw cause;
+  } finally {
+    assert.equal(renderer.dispose().ok, true);
+    shell.dispose();
+  }
+
+  assert.equal(renderer.snapshot.status, "disposed");
+});

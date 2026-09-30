@@ -1,0 +1,311 @@
+/** @jsxImportSource sytui */
+
+import { createAppSource, createControllerSource } from "sytui";
+import {
+  AgentStream,
+  AppShell,
+  Composer,
+  Panel,
+  Stack,
+  StatusBar,
+  Text,
+  TextInputController,
+  cx,
+  type AgentStreamProps,
+} from "sytui/ui";
+import type { EventProjection } from "../../../../packages/protocol/src/event-contract.ts";
+import { encodeRpcRequest } from "../../../../packages/protocol/src/rpc-envelope.ts";
+import type { ExecutionIdentity } from "../../../../packages/protocol/src/handshake-contract.ts";
+
+export type RuntimeTranscriptEntry = NonNullable<AgentStreamProps["entries"]>[number];
+
+export interface RuntimeClientSnapshot {
+  readonly connection: "connected" | "disconnected";
+  readonly profile: { readonly id: string; readonly label: string };
+  readonly projection: EventProjection;
+  readonly transcript: readonly RuntimeTranscriptEntry[];
+}
+
+export type RuntimeClientPeer = (frame: Uint8Array) => Promise<void>;
+
+function sameExecution(left: ExecutionIdentity | null, right: ExecutionIdentity | null): boolean {
+  return left === null
+    ? right === null
+    : right !== null &&
+        left.profileId === right.profileId &&
+        left.runId === right.runId &&
+        left.generation === right.generation &&
+        left.configRevision === right.configRevision;
+}
+
+function activeExecution(projection: EventProjection): ExecutionIdentity | null {
+  if (projection.runtime !== "active") return null;
+  return (
+    projection.submissions
+      .toReversed()
+      .find(
+        ({ execution, terminal }) =>
+          execution !== null &&
+          terminal === null &&
+          !projection.completedStreams.some((completed) => sameExecution(execution, completed)),
+      )?.execution ?? null
+  );
+}
+
+export function createRuntimeClientShell(
+  initial: RuntimeClientSnapshot,
+  sendFrame: RuntimeClientPeer,
+) {
+  const draft = new TextInputController({ multiline: true, maxLength: 4_096 });
+  let snapshot = initial;
+  let contextRevision = 0;
+  let sequence = 0;
+  let sendError = false;
+
+  const appSource = createAppSource({
+    initialState: null,
+    render: (_state, context) => {
+      const current = snapshot;
+      const columns = context?.viewport.columns ?? 80;
+      const rows = context?.viewport.rows ?? 24;
+      const sidebarVisible = columns >= 60;
+      const compact = columns < 40;
+      const contentColumns = sidebarVisible ? columns - 20 : columns;
+      const execution = activeExecution(current.projection);
+      const canSubmit =
+        current.connection === "connected" &&
+        execution !== null &&
+        current.profile.id === execution.profileId;
+      const pending = current.projection.waitingApprovals;
+      const firstPending = pending[0];
+      const infoPanelClass = sidebarVisible
+        ? cx("col", "gap-1", "p-1", "bg-raised", "border-border")
+        : compact
+          ? cx("col", "px-1", "bg-raised", "border-border")
+          : cx("col", "p-1", "bg-raised", "border-border");
+      const composerMessage =
+        current.connection === "disconnected"
+          ? "Disconnected · draft kept"
+          : execution === null
+            ? "No active run"
+            : current.profile.id !== execution.profileId
+              ? "Select the active run profile to send"
+              : sendError
+                ? "Send failed · draft kept"
+                : undefined;
+
+      const runtimePanel = (
+        <Panel className={infoPanelClass} label="runtime context">
+          <Text className="fg-muted" text="profile" tone="muted" />
+          <Text className="fg-accent bold" text={current.profile.label} tone="accent" />
+          <Text className="fg-muted" text={current.profile.id} tone="muted" />
+          <Text className="fg-muted" text="active run" tone="muted" />
+          <Text text={execution?.runId ?? "none"} tone={execution ? "default" : "muted"} />
+          <Text className="fg-muted" text="generation" tone="muted" />
+          <Text text={execution?.generation ?? "none"} tone={execution ? "default" : "muted"} />
+        </Panel>
+      );
+      const approvalsPanel = (
+        <Panel className={infoPanelClass} label="approvals">
+          <Text
+            text={pending.length === 0 ? "No pending approvals" : `${pending.length} pending`}
+            tone={pending.length === 0 ? "muted" : "accent"}
+          />
+          {firstPending ? (
+            <Text
+              text={
+                columns <= 40
+                  ? firstPending.approvalId
+                  : `${firstPending.approvalId} · ${firstPending.execution.runId}`
+              }
+              tone="accent"
+            />
+          ) : null}
+          {firstPending && columns <= 40 ? (
+            <Text text={`run ${firstPending.execution.runId}`} tone="accent" />
+          ) : null}
+          {pending.length > 1 ? <Text text={`+${pending.length - 1} more`} tone="muted" /> : null}
+          <Text className="fg-muted" text="Info only" tone="muted" />
+        </Panel>
+      );
+
+      return (
+        <AppShell
+          className={cx("col", "gap-1", "bg-canvas")}
+          columns={columns}
+          rows={rows}
+          label="SyPi runtime client"
+          navbar={
+            <Stack className={cx("row", "gap-1", "bg-raised")} direction="row" gap={1}>
+              <Text className="fg-accent bold" text="SyPi" tone="accent" />
+              {columns > 20 ? (
+                <Text className="fg-muted" text="runtime session" tone="muted" />
+              ) : null}
+            </Stack>
+          }
+          navbarLabel="runtime client header"
+          {...(sidebarVisible
+            ? {
+                sidebar: (
+                  <Stack className={cx("col", "gap-1", "bg-surface")} direction="column" gap={1}>
+                    {runtimePanel}
+                    {approvalsPanel}
+                  </Stack>
+                ),
+              }
+            : {})}
+          sidebarLabel="session details"
+          sidebarOpen={sidebarVisible}
+          sidebarWidth={20}
+          sidebarNarrowMode="drawer"
+          contentLabel="runtime session content"
+          statusBar={
+            <StatusBar
+              columns={columns}
+              label="runtime status"
+              items={[
+                {
+                  id: "connection",
+                  label: "runtime",
+                  value: current.connection,
+                  tone: current.connection === "connected" ? "success" : "danger",
+                  required: true,
+                },
+                { id: "profile", label: "profile", value: current.profile.label, tone: "accent" },
+                { id: "run", label: "run", value: execution?.runId ?? "none", tone: "muted" },
+              ]}
+            />
+          }
+          statusBarLabel="session status"
+        >
+          <Stack
+            className={cx("col", "gap-1", "h-full", "overflow-clip")}
+            direction="column"
+            gap={1}
+          >
+            {!sidebarVisible ? (
+              <Stack className={cx("col", "gap-1")} direction="column" gap={1}>
+                {runtimePanel}
+                {approvalsPanel}
+              </Stack>
+            ) : null}
+            <Panel
+              className={cx(
+                "col",
+                "gap-1",
+                "p-1",
+                "bg-surface",
+                "border-border",
+                "grow",
+                "overflow-clip",
+              )}
+              label="conversation"
+            >
+              <AgentStream
+                columns={contentColumns}
+                entries={current.transcript}
+                {...(compact
+                  ? {
+                      maxMaterialized: 1,
+                      offset: Math.max(0, current.transcript.length - 1),
+                      followTail: false,
+                    }
+                  : {})}
+                label="runtime transcript"
+                emptyLabel="No runtime messages yet"
+              />
+            </Panel>
+            <Panel
+              className={cx("col", "gap-1", "p-1", "bg-surface", "border-border")}
+              label="message composer"
+            >
+              <Composer
+                columns={contentColumns}
+                controller={draft}
+                disabled={!canSubmit}
+                label="Message"
+                placeholder="Message this run"
+                status={sendError ? "error" : "idle"}
+                {...(composerMessage === undefined ? {} : { statusMessage: composerMessage })}
+                submitCommandId="message.submit"
+                submitLabel="send"
+              />
+            </Panel>
+          </Stack>
+        </AppShell>
+      );
+    },
+  });
+  const source = createControllerSource({ controllers: { draft }, source: appSource });
+
+  const submit = (): void => {
+    const captured = snapshot;
+    const execution = activeExecution(captured.projection);
+    const text = draft.snapshot.value;
+    if (
+      captured.connection !== "connected" ||
+      !execution ||
+      captured.profile.id !== execution.profileId ||
+      text.trim().length === 0
+    ) {
+      return;
+    }
+
+    const requestId = `sypi-${++sequence}`;
+    const contextAtSubmit = contextRevision;
+    const frame = encodeRpcRequest("client.session.submit", requestId, {
+      sequenceId: requestId,
+      payload: { text },
+      execution: {
+        profileId: execution.profileId,
+        runId: execution.runId,
+        generation: execution.generation,
+        configRevision: execution.configRevision,
+      },
+    });
+    sendError = false;
+    source.invalidate();
+    void sendFrame(frame).then(
+      () => {
+        const latestExecution = activeExecution(snapshot.projection);
+        if (
+          contextRevision === contextAtSubmit &&
+          snapshot.connection === "connected" &&
+          snapshot.profile.id === execution.profileId &&
+          sameExecution(latestExecution, execution) &&
+          draft.snapshot.value === text
+        ) {
+          draft.setValue("");
+        }
+        return null;
+      },
+      () => {
+        sendError = true;
+        source.invalidate();
+        return null;
+      },
+    );
+  };
+
+  return {
+    draft,
+    source,
+    submit,
+    updateSnapshot(next: RuntimeClientSnapshot): void {
+      if (
+        snapshot.connection !== next.connection ||
+        snapshot.profile.id !== next.profile.id ||
+        !sameExecution(activeExecution(snapshot.projection), activeExecution(next.projection))
+      ) {
+        contextRevision++;
+      }
+      snapshot = next;
+      sendError = false;
+      source.invalidate();
+    },
+    dispose(): void {
+      source.dispose();
+      draft.dispose();
+    },
+  };
+}
