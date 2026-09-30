@@ -1,6 +1,7 @@
 import {
   deleteProfileDefinition,
   resolveProfile,
+  snapshotSection,
   type ProfileDefinition,
   type ProfileDraft,
   type ProfileEntry,
@@ -31,6 +32,11 @@ export type ProfileAdmissionResult =
 
 export type ProfileDraftSaveResult =
   | { readonly status: "saved"; readonly profile: ProfileDefinition }
+  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
+  | { readonly status: "invalid"; readonly error: string };
+
+export type ProfileDraftCopyResult =
+  | { readonly status: "copied"; readonly profile: ProfileDefinition }
   | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
   | { readonly status: "invalid"; readonly error: string };
 
@@ -259,6 +265,67 @@ export class ProfileDraftCatalog {
     this.#profiles = profiles;
     this.discardDraft(clientId, profileId);
     return Object.freeze({ status: "saved", profile: saved });
+  }
+
+  saveDraftAsCopy(
+    clientId: string,
+    sourceProfileId: string,
+    copyProfileId: string,
+    displayName: string,
+  ): ProfileDraftCopyResult {
+    this.#checkId(clientId, "client");
+    this.#checkId(sourceProfileId, "profile");
+    this.#checkId(copyProfileId, "profile");
+    if (typeof displayName !== "string" || displayName.length === 0)
+      return { status: "invalid", error: "profile name is required" };
+    if (this.#profiles.has(copyProfileId))
+      return {
+        status: "invalid",
+        error: `profile identity ${copyProfileId} has already been used`,
+      };
+
+    const record = this.#draftRecord(clientId, sourceProfileId);
+    if (record) {
+      const changedProfileIds = this.#changedRevisions(record.revisions);
+      if (changedProfileIds.length > 0)
+        return Object.freeze({
+          status: "conflict",
+          changedProfileIds: Object.freeze(changedProfileIds),
+        });
+    }
+
+    let effective: ResolvedProfile;
+    try {
+      this.#editableDefinition(sourceProfileId);
+      effective = this.#resolve(sourceProfileId, record?.draft);
+    } catch (error) {
+      if (error instanceof TypeError) return { status: "invalid", error: error.message };
+      throw error;
+    }
+    if (effective.draftError) return { status: "invalid", error: effective.draftError };
+
+    const sections = Object.fromEntries(
+      (Object.keys(this.#schemas) as ProfileSection[]).map((section) => [
+        section,
+        { source: { kind: "snapshot", section: snapshotSection(effective.sections[section]) } },
+      ]),
+    ) as ProfileDefinition["sections"];
+    const copied = frozenCopy({
+      id: copyProfileId,
+      displayName,
+      revision: this.#nextRevision("saved"),
+      sections,
+    });
+    const profiles = new Map(this.#profiles);
+    profiles.set(copyProfileId, { status: "available", definition: copied });
+    try {
+      this.#resolve(copyProfileId, undefined, profiles);
+    } catch (error) {
+      if (error instanceof TypeError) return { status: "invalid", error: error.message };
+      throw error;
+    }
+    this.#profiles = profiles;
+    return Object.freeze({ status: "copied", profile: copied });
   }
 
   deleteProfile(profileId: string): void {

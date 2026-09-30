@@ -343,3 +343,161 @@ it("concurrent drafts preserve revision cuts and admitted profiles", () => {
   expect(originalProfiles.get("child")).toEqual(originalChild);
   expect(originalProfiles.get("theme")).toEqual(originalTheme);
 });
+
+it("profile copies preserve sources and reject reused identities", () => {
+  const originalProfiles = new Map<string, ProfileEntry>([
+    [
+      "theme",
+      available("theme", "Shared name", "theme-1", {
+        appearance: { local: { theme: "parent theme" } },
+      }),
+    ],
+    [
+      "identity",
+      available("identity", "Identity", "identity-1", {
+        authReferences: {
+          local: { credentialReference: "saved-credential", modelReference: "saved-model" },
+        },
+      }),
+    ],
+    [
+      "policy",
+      available("policy", "Policy", "policy-1", {
+        permissionRequests: {
+          local: {
+            deniedDirectories: ["/initial-denied"],
+            rules: [{ id: "read", enabled: true, directory: "/initial" }],
+          },
+        },
+      }),
+    ],
+    [
+      "source",
+      available("source", "Shared name", "source-1", {
+        appearance: { source: followTheme },
+        authReferences: { source: followIdentity },
+        permissionRequests: { source: followPolicy },
+        pluginConfiguration: { local: { "sample-plugin": { enabled: true } } },
+      }),
+    ],
+    ["retired-id", available("retired-id", "Shared name", "retired-1", {})],
+  ]);
+  const sourceBefore = structuredClone(originalProfiles.get("source"));
+  const input: Omit<ResolutionInput, "profileId" | "draft"> = {
+    profiles: originalProfiles,
+    schemas,
+    builtin: {
+      revision: "builtin-1",
+      sections: {
+        authReferences: {
+          credentialReference: "default-credential",
+          modelReference: "default-model",
+        },
+        appearance: { theme: "day" },
+        permissionRequests: { deniedDirectories: [], rules: [] },
+        pluginConfiguration: {},
+      },
+    },
+    bindings: {
+      credential: new Set(["default-credential", "saved-credential"]),
+      model: new Set(["default-model", "saved-model"]),
+    },
+  };
+  const catalog = new ProfileDraftCatalog(input);
+  const sourceDraft = catalog.openDraft("editor", "source");
+  const chosenDraft = catalog.updateDraft("editor", "source", {
+    ...sourceDraft.sections,
+    appearance: { source: followTheme, local: { theme: "draft theme" } },
+  });
+  const chosen = catalog.resolve("editor", "source");
+  expect(chosen.draftError).toBeUndefined();
+
+  const result = catalog.saveDraftAsCopy("editor", "source", "copy", "Shared name");
+  expect(result.status).toBe("copied");
+  if (result.status !== "copied") throw new Error("valid profile draft was not copied");
+  const copy = result.profile;
+  expect(copy.id).toBe("copy");
+  expect(copy.displayName).toBe("Shared name");
+  expect(copy.revision).not.toBe("source-1");
+  for (const section of Object.keys(schemas) as (keyof typeof schemas)[])
+    expect(copy.sections[section]?.source?.kind).toBe("snapshot");
+  expect(catalog.resolve("reader", "copy").sections).toEqual(chosen.sections);
+  expect(catalog.getDraft("editor", "source")).toBe(chosenDraft);
+  expect(originalProfiles.get("source")).toEqual(sourceBefore);
+
+  const saveSections = (
+    clientId: string,
+    profileId: string,
+    sections: ProfileDefinition["sections"],
+  ) => {
+    catalog.openDraft(clientId, profileId);
+    catalog.updateDraft(clientId, profileId, sections);
+    return catalog.saveDraft(clientId, profileId);
+  };
+  expect(
+    saveSections("theme-editor", "theme", {
+      appearance: { local: { theme: "new parent theme" } },
+    }).status,
+  ).toBe("saved");
+  expect(
+    saveSections("policy-editor", "policy", {
+      permissionRequests: {
+        local: {
+          deniedDirectories: ["/changed-denied"],
+          rules: [{ id: "write", enabled: true, directory: "/changed" }],
+        },
+      },
+    }).status,
+  ).toBe("saved");
+  expect(catalog.resolve("reader", "source").sections.appearance.values["theme"]).toBe(
+    "new parent theme",
+  );
+  expect(
+    catalog.resolve("reader", "source").sections.permissionRequests.values["deniedDirectories"],
+  ).toEqual(["/changed-denied"]);
+  expect(catalog.resolve("reader", "copy").sections.appearance.values["theme"]).toBe("draft theme");
+  expect(
+    catalog.resolve("reader", "copy").sections.permissionRequests.values["deniedDirectories"],
+  ).toEqual(["/initial-denied"]);
+
+  const staleDraft = catalog.openDraft("stale-editor", "source");
+  const staleSource = catalog.updateDraft("stale-editor", "source", {
+    ...staleDraft.sections,
+    appearance: { source: followTheme, local: { theme: "stale draft" } },
+  });
+  expect(
+    saveSections("theme-editor-2", "theme", {
+      appearance: { local: { theme: "latest parent theme" } },
+    }).status,
+  ).toBe("saved");
+  expect(catalog.saveDraftAsCopy("stale-editor", "source", "conflict-copy", "Conflict")).toEqual({
+    status: "conflict",
+    changedProfileIds: ["theme"],
+  });
+  expect(catalog.getDraft("stale-editor", "source")).toBe(staleSource);
+  expect(() => catalog.resolve("reader", "conflict-copy")).toThrow(
+    "profile conflict-copy is missing",
+  );
+
+  const invalidDraft = catalog.openDraft("invalid-editor", "source");
+  const invalidSource = catalog.updateDraft("invalid-editor", "source", {
+    ...invalidDraft.sections,
+    appearance: { source: followTheme, local: { theme: undefined } },
+  });
+  expect(
+    catalog.saveDraftAsCopy("invalid-editor", "source", "invalid-copy", "Invalid").status,
+  ).toBe("invalid");
+  expect(catalog.getDraft("invalid-editor", "source")).toBe(invalidSource);
+  expect(() => catalog.resolve("reader", "invalid-copy")).toThrow(
+    "profile invalid-copy is missing",
+  );
+
+  catalog.deleteProfile("retired-id");
+  expect(catalog.saveDraftAsCopy("reader", "source", "retired-id", "Reused").status).toBe(
+    "invalid",
+  );
+  expect(catalog.saveDraftAsCopy("reader", "source", "source", "Reused").status).toBe("invalid");
+  const retired = catalog.resolve("reader", "retired-id");
+  expect(retired.warnings).toHaveLength(4);
+  expect(retired.sections.appearance.values["theme"]).toBe("day");
+});
