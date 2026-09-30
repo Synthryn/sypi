@@ -80,6 +80,12 @@ function runtimeProjection(
       execution,
     });
   }
+  events.push({
+    kind: "submission.accepted",
+    submissionId: `queued-${execution.profileId}`,
+    disposition: "queued",
+    execution: { ...execution, runId: `queued-${execution.profileId}` },
+  });
   events.push({ kind: "runtime.quiescence", state: "active" });
   return projection(events);
 }
@@ -268,6 +274,12 @@ void test("client draft survives runtime events and disconnection", async (testC
         submissionId: "submission-run-2",
         disposition: "started",
         execution: secondExecution,
+      },
+      {
+        kind: "submission.accepted",
+        submissionId: "queued-profile-2",
+        disposition: "queued",
+        execution: { ...secondExecution, runId: "queued-profile-2" },
       },
     ]);
     shell.updateSnapshot({

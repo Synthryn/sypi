@@ -44,7 +44,8 @@ function activeExecution(projection: EventProjection): ExecutionIdentity | null 
     projection.submissions
       .toReversed()
       .find(
-        ({ execution, terminal }) =>
+        ({ disposition, execution, terminal }) =>
+          disposition === "started" &&
           execution !== null &&
           terminal === null &&
           !projection.completedStreams.some((completed) => sameExecution(execution, completed)),
