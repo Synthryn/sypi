@@ -2,12 +2,16 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach } from "vitest";
-import { cleanupActiveHarnesses } from "../packages/coding-agent/test/harness-cleanup.ts";
+import { cleanupActiveHarnesses } from "../tests/helpers/harness-cleanup.ts";
 
-const previousAgentDir = process.env["SYPI_CODING_AGENT_DIR"];
-const suiteRoot =
-  previousAgentDir === undefined ? mkdtempSync(join(tmpdir(), "sypi-vitest-root-")) : undefined;
-if (suiteRoot !== undefined) process.env["SYPI_CODING_AGENT_DIR"] = join(suiteRoot, "state");
+const previousStateDir = process.env["SYPI_TEST_STATE_DIR"];
+const supervised = process.env["SYPI_SELECTED_PROCESS_SCOPE"] === "group";
+const selectedTemp = process.env["SYPI_SELECTED_TEMP"];
+if (supervised && (!selectedTemp || previousStateDir !== join(selectedTemp, "state"))) {
+  throw new Error("selected root setup requires the supervisor's owned state directory");
+}
+const suiteRoot = supervised ? undefined : mkdtempSync(join(tmpdir(), "sypi-vitest-root-"));
+if (suiteRoot !== undefined) process.env["SYPI_TEST_STATE_DIR"] = join(suiteRoot, "state");
 
 afterEach(() => {
   cleanupActiveHarnesses();
@@ -17,6 +21,7 @@ afterAll(() => {
   cleanupActiveHarnesses();
   if (suiteRoot !== undefined) {
     rmSync(suiteRoot, { recursive: true, force: true });
-    delete process.env["SYPI_CODING_AGENT_DIR"];
+    if (previousStateDir === undefined) delete process.env["SYPI_TEST_STATE_DIR"];
+    else process.env["SYPI_TEST_STATE_DIR"] = previousStateDir;
   }
 });

@@ -1,11 +1,5 @@
-/**
- * Shared vitest base for the vendored packages/ tree. Each package's
- * vitest.config.ts extends this so cross-package imports resolve to
- * workspace sources rather than to built dist/ output, and so the suites
- * share one set of runner defaults.
- */
+/** Shared Vitest base for the retained foundation test lanes. */
 import { availableParallelism } from "node:os";
-import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 /**
@@ -38,55 +32,8 @@ export function gateWorkerBudget(share = 3): number {
   return configuredVitestWorkers(Math.max(2, Math.floor(availableParallelism() / share)));
 }
 
-export const workspaceSourcePaths = {
-  aiIndex: fileURLToPath(new URL("./packages/ai/src/index.ts", import.meta.url)),
-  aiCompat: fileURLToPath(new URL("./packages/ai/src/compat.ts", import.meta.url)),
-  aiOAuth: fileURLToPath(new URL("./packages/ai/src/oauth.ts", import.meta.url)),
-  aiProviders: fileURLToPath(new URL("./packages/ai/src/providers", import.meta.url)),
-  agentIndex: fileURLToPath(new URL("./packages/agent/src/index.ts", import.meta.url)),
-  agentNode: fileURLToPath(new URL("./packages/agent/src/node.ts", import.meta.url)),
-  codingAgentIndex: fileURLToPath(new URL("./packages/coding-agent/src/index.ts", import.meta.url)),
-  codingAgentExtensionApi: fileURLToPath(
-    new URL("./packages/coding-agent/src/extension-api.ts", import.meta.url),
-  ),
-  codingAgentCredentialStore: fileURLToPath(
-    new URL("./packages/coding-agent/src/core/credentials.ts", import.meta.url),
-  ),
-  codingAgentDiscovery: fileURLToPath(
-    new URL("./packages/coding-agent/src/core/discovery/external.ts", import.meta.url),
-  ),
-  tuiIndex: fileURLToPath(new URL("./packages/tui/src/index.ts", import.meta.url)),
-} as const;
-
 export function workspaceSourceAliases(): Array<{ find: RegExp; replacement: string }> {
-  return [
-    { find: /^@synthryn\/sypi-ai$/, replacement: workspaceSourcePaths.aiIndex },
-    { find: /^@synthryn\/sypi-ai\/compat$/, replacement: workspaceSourcePaths.aiCompat },
-    { find: /^@synthryn\/sypi-ai\/oauth$/, replacement: workspaceSourcePaths.aiOAuth },
-    {
-      find: /^@synthryn\/sypi-ai\/providers\/(.+)$/,
-      replacement: `${workspaceSourcePaths.aiProviders}/$1.ts`,
-    },
-    { find: /^@synthryn\/sypi-agent-core$/, replacement: workspaceSourcePaths.agentIndex },
-    { find: /^@synthryn\/sypi-agent-core\/node$/, replacement: workspaceSourcePaths.agentNode },
-    {
-      find: /^@synthryn\/sypi-coding-agent$/,
-      replacement: workspaceSourcePaths.codingAgentIndex,
-    },
-    {
-      find: /^@synthryn\/sypi-coding-agent\/extension-api$/,
-      replacement: workspaceSourcePaths.codingAgentExtensionApi,
-    },
-    {
-      find: /^@synthryn\/sypi-coding-agent\/discovery$/,
-      replacement: workspaceSourcePaths.codingAgentDiscovery,
-    },
-    {
-      find: /^#sypi\/credential-store$/,
-      replacement: workspaceSourcePaths.codingAgentCredentialStore,
-    },
-    { find: /^@synthryn\/sypi-tui$/, replacement: workspaceSourcePaths.tuiIndex },
-  ];
+  return [];
 }
 
 export default defineConfig({

@@ -86,40 +86,6 @@ function configFor(pathFromRoot) {
   ) {
     return { id: "s00", root: ROOT, config: join(ROOT, "vitest.base.ts"), runner: VITEST };
   }
-  if (pathFromRoot.startsWith("packages/extensions/")) {
-    return {
-      id: "extensions",
-      root: ROOT,
-      config: join(ROOT, "vitest.optional-packages.config.ts"),
-      runner: VITEST,
-    };
-  }
-  if (
-    pathFromRoot.startsWith("packages/tui/test/") &&
-    !pathFromRoot.startsWith("packages/tui/test/vitest/")
-  ) {
-    fail(`Node built-in test file needs its named direct runner: ${pathFromRoot}`);
-  }
-  const packageMatch = /^packages\/(ai|agent|coding-agent|tui)\//u.exec(pathFromRoot);
-  if (packageMatch) {
-    const packageRoot = join(ROOT, "packages", packageMatch[1]);
-    return {
-      id: packageMatch[1],
-      root: packageRoot,
-      config: join(packageRoot, "vitest.config.ts"),
-      runner: VITEST,
-    };
-  }
-  const sqlitePath = "packages/storage/sqlite-node/";
-  if (pathFromRoot.startsWith(sqlitePath)) {
-    const packageRoot = join(ROOT, "packages/storage/sqlite-node");
-    return {
-      id: "storage-sqlite-node",
-      root: packageRoot,
-      config: join(ROOT, "vitest.base.ts"),
-      runner: VITEST,
-    };
-  }
   fail(`test root is not approved: ${pathFromRoot}`);
 }
 
@@ -129,13 +95,6 @@ function resolveSelection(files) {
   for (const input of files) {
     const path = resolve(ROOT, input);
     if (!isWithin(ROOT, path)) fail(`path is outside the repository: ${input}`);
-    const lexicalPathFromRoot = relative(ROOT, path).split(sep).join("/");
-    if (
-      lexicalPathFromRoot.startsWith("packages/coding-agent/") &&
-      lexicalPathFromRoot.includes("artifact")
-    ) {
-      fail("coding-agent artifact setup may invoke npm pack; use coordinator preparation");
-    }
     if (!existsSync(path)) {
       if (/[*?{}]/u.test(input)) fail(`glob selectors are not allowed: ${input}`);
       fail(`selected file does not exist: ${input}`);
@@ -144,9 +103,6 @@ function resolveSelection(files) {
     const realPath = realpathSync(path);
     if (!isWithin(ROOT, realPath)) fail(`selected file resolves outside the repository: ${input}`);
     const pathFromRoot = relative(ROOT, realPath).split(sep).join("/");
-    if (pathFromRoot.startsWith("packages/coding-agent/") && pathFromRoot.includes("artifact")) {
-      fail("coding-agent artifact setup may invoke npm pack; use coordinator preparation");
-    }
     if (!pathFromRoot.endsWith(".test.ts")) {
       fail(`only Vitest .test.ts files are supported: ${pathFromRoot}`);
     }
@@ -713,7 +669,7 @@ async function main() {
           SYPI_SELECTED_INPUTS: inputReceiptFile,
           SYPI_SELECTED_EXTERNAL_INPUTS: preparedInputsFile,
           SYPI_SELECTED_TEMP: tempDir,
-          SYPI_CODING_AGENT_DIR: join(tempDir, "agent"),
+          SYPI_TEST_STATE_DIR: join(tempDir, "state"),
           SYPI_OFFLINE: "1",
           SYPI_CREDENTIAL_STORE: "file",
         },
