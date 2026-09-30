@@ -83,6 +83,7 @@ function configFor(pathFromRoot) {
     [
       "packages/protocol/src/",
       "packages/runtime/src/",
+      "packages/client/src/",
       "apps/tui/src/",
       "tests/consumer/",
       "tests/platform/",

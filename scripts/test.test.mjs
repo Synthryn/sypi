@@ -88,6 +88,7 @@ async function s00Fixture() {
     for (const path of [
       "scripts",
       "packages/protocol/src",
+      "packages/client/src",
       "tests/consumer",
       "tests/platform",
       "bench",
@@ -223,7 +224,13 @@ void test("runs only the literal selected file and case; lifecycle code stays ou
 void test("explicit S00 lanes preserve exact selection", async () => {
   const root = await s00Fixture();
   const helper = join(root, "scripts/test.mjs");
-  const lanes = ["packages/protocol/src", "tests/consumer", "tests/platform", "bench"];
+  const lanes = [
+    "packages/protocol/src",
+    "packages/client/src",
+    "tests/consumer",
+    "tests/platform",
+    "bench",
+  ];
   const selections = lanes.map((lane) => {
     const file = `${lane}/selected.test.ts`;
     const sibling = `${lane}/unrequested.test.ts`;
