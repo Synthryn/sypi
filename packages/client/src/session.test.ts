@@ -1,0 +1,173 @@
+import { expect, it } from "vitest";
+import { replayEventProjection } from "../../protocol/src/event-contract.ts";
+import { createClientSession } from "./session.ts";
+
+const encoder = new TextEncoder();
+
+function wireFrame(value: unknown): Uint8Array {
+  return encoder.encode(`${JSON.stringify(value)}\n`);
+}
+
+function snapshotFrame(historyId = "history-1") {
+  return wireFrame({
+    kind: "snapshot",
+    version: { major: 1, minor: 0 },
+    identity: { runtimeId: "runtime-1", historyId, sessionId: "session-1" },
+    cursor: "0",
+    state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "unknown" },
+    recent: [],
+  });
+}
+
+function eventFrame(cursor: string, event: unknown, historyId = "history-1"): Uint8Array {
+  return wireFrame({
+    kind: "event",
+    version: { major: 1, minor: 0 },
+    identity: { runtimeId: "runtime-1", historyId, sessionId: "session-1" },
+    cursor,
+    event,
+  });
+}
+
+function runtimeSnapshot(frame: Uint8Array, label: string, content: string) {
+  const result = replayEventProjection(frame, []);
+  if (result.status !== "applied") throw new Error("test snapshot must be valid");
+  return {
+    connection: "connected" as const,
+    profile: { id: "profile-1", label },
+    projection: result.projection,
+    transcript: [
+      {
+        id: "message-1",
+        kind: "assistant" as const,
+        status: "completed" as const,
+        title: "assistant",
+        content,
+      },
+    ],
+  };
+}
+
+it("client reconnect projects events without resubmitting", () => {
+  const accepted = eventFrame("1", {
+    kind: "submission.accepted",
+    submissionId: "submission-1",
+    disposition: "started",
+    execution: {
+      profileId: "profile-1",
+      runId: "run-1",
+      generation: "generation-1",
+      configRevision: "revision-1",
+    },
+  });
+  const active = eventFrame("2", { kind: "runtime.quiescence", state: "active" });
+  const resyncs: string[] = [];
+  const updates: unknown[] = [];
+
+  const session = createClientSession(
+    (snapshot) => updates.push(snapshot),
+    (reason) => resyncs.push(reason),
+  );
+  const base = snapshotFrame();
+  session.setConnection("connected");
+  expect(session.replaceSnapshot(base, runtimeSnapshot(base, "Work", "Original answer"))).toEqual({
+    status: "applied",
+    duplicates: 0,
+  });
+  expect(session.receiveEventFrames([accepted, active])).toEqual({
+    status: "applied",
+    duplicates: 0,
+  });
+
+  const known = session.snapshot;
+  expect(known?.projection.submissions).toHaveLength(1);
+  expect(known?.projection.submissions[0]?.submissionId).toBe("submission-1");
+  const updateCount = updates.length;
+  session.setConnection("disconnected");
+  session.setConnection("connected");
+  expect(updates).toHaveLength(updateCount + 2);
+  expect(session.snapshot?.projection).toBe(known?.projection);
+  expect(session.snapshot?.profile).toBe(known?.profile);
+  expect(session.snapshot?.transcript).toBe(known?.transcript);
+  expect(session.snapshot?.projection.submissions).toHaveLength(1);
+
+  const duplicateCount = updates.length;
+  expect(session.receiveEventFrames([active])).toEqual({ status: "applied", duplicates: 1 });
+  expect(updates).toHaveLength(duplicateCount);
+
+  const current = session.snapshot;
+  if (!current) throw new Error("accepted snapshot must be available");
+  const nextRuntime = {
+    ...current,
+    profile: { id: "profile-1", label: "Renamed" },
+    transcript: [
+      {
+        id: "message-2",
+        kind: "assistant" as const,
+        status: "completed" as const,
+        title: "assistant",
+        content: "Updated answer",
+      },
+    ],
+  };
+  expect(session.updateRuntimeSnapshot(nextRuntime)).toEqual({ status: "applied", duplicates: 0 });
+  expect(session.snapshot?.profile.label).toBe("Renamed");
+  expect(session.snapshot?.transcript[0]?.content).toBe("Updated answer");
+
+  const beforeInvalid = session.snapshot;
+  const wrongHistory = {
+    ...nextRuntime,
+    profile: { id: "profile-2", label: "Other history" },
+    projection: {
+      ...nextRuntime.projection,
+      identity: { ...nextRuntime.projection.identity, historyId: "history-2" },
+    },
+  };
+  expect(session.updateRuntimeSnapshot(wrongHistory)).toEqual({
+    status: "resync-required",
+    reason: "snapshot-identity-mismatch",
+  });
+  expect(session.receiveEventFrames([encoder.encode("{not-json\n")])).toEqual({
+    status: "resync-required",
+    reason: "invalid-frame",
+  });
+  expect(
+    session.receiveEventFrames([
+      eventFrame("3", { kind: "runtime.quiescence", state: "quiescent" }, "history-2"),
+    ]),
+  ).toEqual({ status: "resync-required", reason: "history-mismatch" });
+  expect(
+    session.receiveEventFrames([
+      eventFrame("4", { kind: "runtime.quiescence", state: "quiescent" }),
+    ]),
+  ).toEqual({ status: "resync-required", reason: "cursor-gap" });
+  expect(session.replaceSnapshot(encoder.encode("{not-json\n"), nextRuntime)).toEqual({
+    status: "resync-required",
+    reason: "invalid-frame",
+  });
+  expect(session.snapshot).toBe(beforeInvalid);
+  expect(session.snapshot?.profile.label).toBe("Renamed");
+  expect(session.snapshot?.projection.cursor).toBe("2");
+
+  const replacement = snapshotFrame("history-2");
+  const replacementRuntime = {
+    ...runtimeSnapshot(replacement, "Research", "Replacement history"),
+    connection: "disconnected" as const,
+  };
+  expect(session.replaceSnapshot(replacement, replacementRuntime)).toEqual({
+    status: "applied",
+    duplicates: 0,
+  });
+  expect(session.snapshot?.connection).toBe("connected");
+  expect(session.snapshot?.projection.identity.historyId).toBe("history-2");
+  expect(session.snapshot?.projection.submissions).toEqual([]);
+  expect(session.snapshot?.profile.label).toBe("Research");
+  expect(session.snapshot?.transcript[0]?.content).toBe("Replacement history");
+  expect(resyncs).toEqual([
+    "snapshot-identity-mismatch",
+    "invalid-frame",
+    "history-mismatch",
+    "cursor-gap",
+    "invalid-frame",
+  ]);
+});
