@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import {
   deleteProfileDefinition,
   resolveProfile,
@@ -46,6 +48,7 @@ export type ProfileDraftCopyResult =
 
 interface DraftRecord {
   readonly draft: ProfileDraft;
+  readonly savedSections: ProfileDefinition["sections"];
   readonly revisions: ReadonlyMap<string, ProfileRevision>;
 }
 
@@ -166,6 +169,7 @@ export class ProfileDraftCatalog {
     const draft = this.#makeDraft(definition.sections);
     this.#setDraft(clientId, profileId, {
       draft,
+      savedSections: definition.sections,
       revisions: this.#captureRevisions(profileId, draft.sections),
     });
     return draft;
@@ -175,6 +179,13 @@ export class ProfileDraftCatalog {
     this.#checkId(clientId, "client");
     this.#checkId(profileId, "profile");
     return this.#draftRecord(clientId, profileId)?.draft;
+  }
+
+  hasUnsavedChanges(clientId: string, profileId: string): boolean {
+    this.#checkId(clientId, "client");
+    this.#checkId(profileId, "profile");
+    const record = this.#draftRecord(clientId, profileId);
+    return record !== undefined && !isDeepStrictEqual(record.draft.sections, record.savedSections);
   }
 
   updateDraft(
@@ -188,6 +199,7 @@ export class ProfileDraftCatalog {
     const draft = this.#makeDraft(this.#retainSources(profileId, current.draft.sections, sections));
     this.#setDraft(clientId, profileId, {
       draft,
+      savedSections: current.savedSections,
       revisions: this.#captureRevisions(profileId, draft.sections, current.revisions),
     });
     return draft;

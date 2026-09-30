@@ -125,6 +125,7 @@ void test("profile edits remain temporary and save conflicts retain drafts", asy
       catalog.openDraft(editorClient, profileId);
     },
     resolveDraft: (profileId) => catalog.resolve(editorClient, profileId),
+    hasUnsavedChanges: (profileId) => catalog.hasUnsavedChanges(editorClient, profileId),
     setAppearanceTheme: (profileId, value) => updateTheme(catalog, editorClient, profileId, value),
     discardDraft: (profileId) => catalog.discardDraft(editorClient, profileId),
     saveDraft(profileId) {
@@ -144,7 +145,7 @@ void test("profile edits remain temporary and save conflicts retain drafts", asy
     saveDraftAsCopy: (sourceProfileId, displayName) =>
       catalog.saveDraftAsCopy(editorClient, sourceProfileId, "profile-copy", displayName),
   };
-  const editor = createProfileEditor({ id: "profile-work", label: "Work" }, peer);
+  const editor = createProfileEditor({ id: "profile-work", label: "Work" }, peer, () => {});
   let renderer: ReturnType<typeof testRender>;
   try {
     renderer = testRender(editor.source, {
@@ -390,6 +391,7 @@ void test("create and copy preserve the original profile draft", async (context)
       catalog.openDraft(editorClient, profileId);
     },
     resolveDraft: (profileId) => catalog.resolve(editorClient, profileId),
+    hasUnsavedChanges: (profileId) => catalog.hasUnsavedChanges(editorClient, profileId),
     setAppearanceTheme: (profileId, value) => updateTheme(catalog, editorClient, profileId, value),
     discardDraft: (profileId) => catalog.discardDraft(editorClient, profileId),
     saveDraft: (profileId) => catalog.saveDraft(editorClient, profileId),
@@ -410,7 +412,7 @@ void test("create and copy preserve the original profile draft", async (context)
       );
     },
   };
-  const editor = createProfileEditor({ id: "profile-work", label: "Work" }, peer);
+  const editor = createProfileEditor({ id: "profile-work", label: "Work" }, peer, () => {});
   let renderer: ReturnType<typeof testRender>;
   try {
     renderer = testRender(editor.source, {
@@ -619,4 +621,424 @@ void test("create and copy preserve the original profile draft", async (context)
   }
 
   assert.equal(renderer.snapshot.status, "disposed");
+});
+
+void test("unsaved profile close preserves drafts and rejects stale completion", async (context) => {
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map<string, ProfileEntry>([
+      [
+        "theme-base",
+        available("theme-base", "Shared appearance", "theme-1", {
+          appearance: { local: { theme: "light" } },
+        }),
+      ],
+      [
+        "profile-work",
+        available("profile-work", "Work", "work-1", {
+          appearance: {
+            source: { kind: "follow", profileId: "theme-base", section: "appearance" },
+          },
+        }),
+      ],
+      [
+        "profile-personal",
+        available("profile-personal", "Personal", "personal-1", {
+          appearance: { local: { theme: "light" } },
+        }),
+      ],
+    ]),
+    schemas,
+    builtin: {
+      revision: "builtin-1",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "light" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    } satisfies ResolutionInput["builtin"],
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  const editorClient = "close-editor-client";
+  const concurrentClient = "close-concurrent-client";
+  let closeCount = 0;
+  const onClose = (): void => {
+    closeCount++;
+  };
+  let delayNextSave = false;
+  let rejectNextSave = false;
+  let invalidateNextSave = false;
+  let failNextDiscard = false;
+  let releaseDelayedSave: (() => void) | undefined;
+  let delayedDelivery: Promise<void> | undefined;
+  const peer: ProfileEditorPeer = {
+    openDraft: (profileId) => {
+      catalog.openDraft(editorClient, profileId);
+    },
+    resolveDraft: (profileId) => catalog.resolve(editorClient, profileId),
+    hasUnsavedChanges: (profileId) => catalog.hasUnsavedChanges(editorClient, profileId),
+    setAppearanceTheme: (profileId, value) => updateTheme(catalog, editorClient, profileId, value),
+    discardDraft(profileId) {
+      if (failNextDiscard) {
+        failNextDiscard = false;
+        return false;
+      }
+      return catalog.discardDraft(editorClient, profileId);
+    },
+    saveDraft(profileId) {
+      if (rejectNextSave) {
+        rejectNextSave = false;
+        return Promise.reject(new Error("save transport failed"));
+      }
+      if (invalidateNextSave) {
+        invalidateNextSave = false;
+        return { status: "invalid", error: "draft rejected" };
+      }
+      const result = catalog.saveDraft(editorClient, profileId);
+      if (!delayNextSave) return result;
+      delayNextSave = false;
+      const response = deferred<ProfileDraftSaveResult>();
+      const delivered = deferred<void>();
+      delayedDelivery = delivered.promise;
+      releaseDelayedSave = () => {
+        response.resolve(result);
+        delivered.resolve();
+      };
+      return response.promise;
+    },
+    createProfile: (displayName) => catalog.createProfile("profile-created", displayName),
+    saveDraftAsCopy: (sourceProfileId, displayName) =>
+      catalog.saveDraftAsCopy(editorClient, sourceProfileId, "profile-copy", displayName),
+  };
+
+  let disposeEditor: (() => void) | undefined;
+  let activeRenderer: { current: ReturnType<typeof testRender> } | undefined;
+  let creationFailure: unknown;
+  let actionError: unknown;
+  let publicBounds: unknown;
+  function mount(
+    nextEditor: ReturnType<typeof createProfileEditor>,
+  ): ReturnType<typeof testRender> {
+    creationFailure = undefined;
+    try {
+      return testRender(nextEditor.source, {
+        viewport: { columns: 40, rows: 28 },
+        actions: {
+          "profile.close.request": () => nextEditor.requestClose(),
+          "profile.close.save": () => nextEditor.saveAndClose(),
+          "profile.close.discard": () => nextEditor.discardAndClose(),
+          "profile.close.cancel": () => nextEditor.cancelClose(),
+          "profile.close.dismiss": () => nextEditor.cancelClose(),
+          "profile.theme.toggle": () => nextEditor.toggleTheme(),
+        },
+      });
+    } catch (cause) {
+      creationFailure =
+        cause instanceof ComponentTestRendererException
+          ? { name: cause.name, error: cause.error }
+          : {
+              name: cause instanceof Error ? cause.name : typeof cause,
+              message: cause instanceof Error ? cause.message : null,
+            };
+      throw cause;
+    }
+  }
+  function verifyAction(
+    result: Parameters<typeof assertAction>[0],
+    route: "keyboard" | "pointer",
+    commandId: string,
+  ): void {
+    actionError = result.ok
+      ? { route: result.value.route, commandId: result.value.command?.commandId }
+      : { code: result.error.code, message: result.error.cause?.message ?? null };
+    assertAction(result, route, commandId);
+    actionError = null;
+  }
+
+  try {
+    const cleanEditor = createProfileEditor({ id: "profile-work", label: "Work" }, peer, onClose);
+    disposeEditor = () => cleanEditor.dispose();
+    const cleanRenderer = mount(cleanEditor);
+    activeRenderer = { current: cleanRenderer };
+    assert.equal(cleanRenderer.native.acknowledgement.accepted, true);
+    assert.equal(cleanRenderer.native.applied.columns, 40);
+    const cleanClose = await cleanRenderer.user.clickTarget(
+      cleanRenderer.screen.getByRole("button", { name: "Close editor" }),
+    );
+    verifyAction(cleanClose, "pointer", "profile.close.request");
+    await cleanRenderer.user.idle();
+    await cleanEditor.source.whenIdle();
+    assert.equal(closeCount, 1);
+    assert.ok(!cleanRenderer.screen.captureText().includes("Save changes before closing?"));
+    assert.ok(catalog.getDraft(editorClient, "profile-work"));
+    assert.equal(catalog.hasUnsavedChanges(editorClient, "profile-work"), false);
+    assert.equal(cleanRenderer.dispose().ok, true);
+    assert.equal(cleanRenderer.snapshot.status, "disposed");
+    activeRenderer = undefined;
+    cleanEditor.dispose();
+    disposeEditor = undefined;
+
+    catalog.openDraft(concurrentClient, "profile-work");
+    const workingDraft = catalog.getDraft(editorClient, "profile-work");
+    assert.ok(workingDraft);
+    catalog.updateDraft(editorClient, "profile-work", {
+      ...workingDraft.sections,
+      appearance: {
+        ...workingDraft.sections.appearance,
+        local: { theme: "light" },
+      },
+    });
+    assert.equal(theme(catalog, editorClient, "profile-work"), "light");
+    assert.equal(catalog.hasUnsavedChanges(editorClient, "profile-work"), true);
+
+    const editor = createProfileEditor({ id: "profile-work", label: "Work" }, peer, onClose);
+    disposeEditor = () => editor.dispose();
+    const renderer = mount(editor);
+    activeRenderer = { current: renderer };
+    const changed = await renderer.user.clickTarget(
+      renderer.screen.getByRole("switch", { name: "Dark appearance" }),
+    );
+    verifyAction(changed, "pointer", "profile.theme.toggle");
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    assert.equal(theme(catalog, editorClient, "profile-work"), "dark");
+    assert.equal(catalog.hasUnsavedChanges(editorClient, "profile-work"), true);
+
+    updateTheme(catalog, concurrentClient, "profile-work", "solarized");
+    assert.equal(catalog.saveDraft(concurrentClient, "profile-work").status, "saved");
+
+    const close = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Close editor" }),
+    );
+    verifyAction(close, "pointer", "profile.close.request");
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    const promptFrame = renderer.screen.captureText();
+    assert.ok(promptFrame.includes("Save changes before closing?"), promptFrame);
+    assert.ok(promptFrame.includes("Save and close"), promptFrame);
+    assert.ok(promptFrame.includes("Discard changes"), promptFrame);
+    assert.ok(promptFrame.includes("Cancel"), promptFrame);
+    const dialog = renderer.screen.getByRole("dialog", { name: "Unsaved profile changes" });
+    assert.ok(dialog.node?.bounds);
+    assert.ok(dialog.node.bounds.width > 0);
+    assert.ok(dialog.node.bounds.column + dialog.node.bounds.width <= 40);
+    publicBounds = { dialog: dialog.node.bounds };
+    assert.equal(renderer.output.rendered.layout.viewport.columns, 40);
+    const dialogGeometry = renderer.native.applied.geometry ?? renderer.native.geometry;
+    assert.ok(dialogGeometry);
+    assert.ok(
+      dialogGeometry.placements.some(
+        ({ rect, visible }) => visible && rect.column >= 0 && rect.column + rect.width <= 40,
+      ),
+    );
+
+    const escapeCancel = await renderer.user.keyboard({ key: "Escape" });
+    verifyAction(escapeCancel, "keyboard", "profile.close.dismiss");
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    assert.ok(renderer.screen.captureText().includes("Close canceled · draft kept"));
+    assert.equal(catalog.hasUnsavedChanges(editorClient, "profile-work"), true);
+
+    const reopenByKeyboard = await renderer.user.keyboard({ key: "Enter" });
+    verifyAction(reopenByKeyboard, "keyboard", "profile.close.request");
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    assert.ok(renderer.screen.captureText().includes("Save changes before closing?"));
+
+    const conflictSave = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Save and close" }),
+    );
+    verifyAction(conflictSave, "pointer", "profile.close.save");
+    await renderer.screen.waitForText(/Save conflict · draft kept/u);
+    await editor.source.whenIdle();
+    const conflictFrame = renderer.screen.captureText();
+    assert.ok(conflictFrame.includes("Save changes before closing?"), conflictFrame);
+    assert.ok(conflictFrame.includes("Save conflict · draft kept"), conflictFrame);
+    assert.equal(catalog.hasUnsavedChanges(editorClient, "profile-work"), true);
+
+    rejectNextSave = true;
+    const failedSave = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Save and close" }),
+    );
+    verifyAction(failedSave, "pointer", "profile.close.save");
+    await renderer.screen.waitForText(/Save failed · draft kept/u);
+    await editor.source.whenIdle();
+    const failedFrame = renderer.screen.captureText();
+    assert.ok(failedFrame.includes("Save changes before closing?"), failedFrame);
+    assert.ok(failedFrame.includes("Save failed · draft kept"), failedFrame);
+    assert.equal(catalog.hasUnsavedChanges(editorClient, "profile-work"), true);
+
+    invalidateNextSave = true;
+    const invalidSave = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Save and close" }),
+    );
+    verifyAction(invalidSave, "pointer", "profile.close.save");
+    await renderer.screen.waitForText(/Draft invalid · saved value kept/u);
+    await editor.source.whenIdle();
+    const invalidFrame = renderer.screen.captureText();
+    assert.ok(invalidFrame.includes("Save changes before closing?"), invalidFrame);
+    assert.ok(invalidFrame.includes("Draft invalid · saved value kept"), invalidFrame);
+    assert.equal(catalog.hasUnsavedChanges(editorClient, "profile-work"), true);
+
+    const cancelButton = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Cancel" }),
+    );
+    verifyAction(cancelButton, "pointer", "profile.close.cancel");
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    assert.ok(renderer.screen.captureText().includes("Profile: Work"));
+
+    editor.updateSelectedProfile({ id: "profile-personal", label: "Personal" });
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    assert.ok(renderer.screen.captureText().includes("Profile: Personal"));
+    const personalEdit = await renderer.user.clickTarget(
+      renderer.screen.getByRole("switch", { name: "Dark appearance" }),
+    );
+    verifyAction(personalEdit, "pointer", "profile.theme.toggle");
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    assert.equal(catalog.hasUnsavedChanges(editorClient, "profile-personal"), true);
+
+    const personalClose = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Close editor" }),
+    );
+    verifyAction(personalClose, "pointer", "profile.close.request");
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    delayNextSave = true;
+    const savePersonal = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Save and close" }),
+    );
+    verifyAction(savePersonal, "pointer", "profile.close.save");
+    assert.ok(releaseDelayedSave);
+    assert.ok(delayedDelivery);
+    assert.equal(catalog.hasUnsavedChanges(editorClient, "profile-personal"), false);
+
+    editor.updateSelectedProfile({ id: "profile-work", label: "Work" });
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    releaseDelayedSave();
+    await delayedDelivery;
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    const staleFrame = renderer.screen.captureText();
+    assert.ok(staleFrame.includes("Profile: Work"), staleFrame);
+    assert.ok(staleFrame.includes("Appearance: dark"), staleFrame);
+    assert.equal(closeCount, 1);
+    assert.equal(catalog.hasUnsavedChanges(editorClient, "profile-work"), true);
+
+    const workClose = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Close editor" }),
+    );
+    verifyAction(workClose, "pointer", "profile.close.request");
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    failNextDiscard = true;
+    const discardClose = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Discard changes" }),
+    );
+    verifyAction(discardClose, "pointer", "profile.close.discard");
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    assert.ok(renderer.screen.captureText().includes("Discard failed · draft kept"));
+    assert.equal(catalog.hasUnsavedChanges(editorClient, "profile-work"), true);
+    const successfulDiscard = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Discard changes" }),
+    );
+    verifyAction(successfulDiscard, "pointer", "profile.close.discard");
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    assert.equal(closeCount, 2);
+    assert.equal(catalog.getDraft(editorClient, "profile-work"), undefined);
+    assert.equal(catalog.hasUnsavedChanges(editorClient, "profile-work"), false);
+    assert.equal(theme(catalog, "observer", "profile-work"), "solarized");
+
+    assert.equal(renderer.dispose().ok, true);
+    assert.equal(renderer.snapshot.status, "disposed");
+    activeRenderer = undefined;
+    editor.dispose();
+    disposeEditor = undefined;
+
+    const saveEditor = createProfileEditor(
+      { id: "profile-personal", label: "Personal" },
+      peer,
+      onClose,
+    );
+    disposeEditor = () => saveEditor.dispose();
+    const saveRenderer = mount(saveEditor);
+    activeRenderer = { current: saveRenderer };
+    const personalTheme = await saveRenderer.user.clickTarget(
+      saveRenderer.screen.getByRole("switch", { name: "Dark appearance" }),
+    );
+    verifyAction(personalTheme, "pointer", "profile.theme.toggle");
+    await saveRenderer.user.idle();
+    await saveEditor.source.whenIdle();
+    assert.equal(theme(catalog, editorClient, "profile-personal"), "light");
+    const saveClose = await saveRenderer.user.clickTarget(
+      saveRenderer.screen.getByRole("button", { name: "Close editor" }),
+    );
+    verifyAction(saveClose, "pointer", "profile.close.request");
+    await saveRenderer.user.idle();
+    await saveEditor.source.whenIdle();
+    const saveAndClose = await saveRenderer.user.clickTarget(
+      saveRenderer.screen.getByRole("button", { name: "Save and close" }),
+    );
+    verifyAction(saveAndClose, "pointer", "profile.close.save");
+    await saveRenderer.user.idle();
+    await saveEditor.source.whenIdle();
+    assert.equal(closeCount, 3);
+    assert.equal(catalog.getDraft(editorClient, "profile-personal"), undefined);
+    assert.equal(catalog.hasUnsavedChanges(editorClient, "profile-personal"), false);
+    assert.equal(theme(catalog, "observer", "profile-personal"), "light");
+  } catch (cause) {
+    const failure = cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause);
+    if (creationFailure !== undefined) {
+      context.diagnostic(
+        JSON.stringify({
+          failure: creationFailure,
+          viewport: { columns: 40, rows: 28 },
+          frame: null,
+          publicBounds: null,
+          nativeGeometry: null,
+        }),
+      );
+    } else if (activeRenderer) {
+      const renderer = activeRenderer.current;
+      context.diagnostic(
+        JSON.stringify(
+          {
+            failure,
+            actionError,
+            viewport: { columns: renderer.frame.columns, rows: renderer.frame.rows },
+            frame: renderer.screen.captureText(),
+            publicBounds,
+            layout: renderer.output.rendered.layout,
+            hitRegions: renderer.output.rendered.hitRegions,
+            nativeGeometry: renderer.native.applied.geometry ?? renderer.native.geometry ?? null,
+          },
+          (_key, value: unknown) => (typeof value === "bigint" ? value.toString() : value),
+          2,
+        ),
+      );
+    } else {
+      context.diagnostic(
+        JSON.stringify({
+          failure,
+          actionError,
+          viewport: { columns: 40, rows: 28 },
+          frame: null,
+          publicBounds,
+          nativeGeometry: null,
+        }),
+      );
+    }
+    throw cause;
+  } finally {
+    if (activeRenderer) {
+      assert.equal(activeRenderer.current.dispose().ok, true);
+      assert.equal(activeRenderer.current.snapshot.status, "disposed");
+    }
+    disposeEditor?.();
+  }
 });

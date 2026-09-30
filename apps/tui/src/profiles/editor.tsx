@@ -4,6 +4,7 @@ import { createAppSource, createControllerSource } from "sytui";
 import {
   AppShell,
   Button,
+  ConfirmDialog,
   Input,
   Panel,
   Stack,
@@ -31,6 +32,7 @@ export interface ProfileEditorIdentity {
 export interface ProfileEditorPeer {
   openDraft(profileId: string): void;
   resolveDraft(profileId: string): ResolvedProfile;
+  hasUnsavedChanges(profileId: string): boolean;
   setAppearanceTheme(profileId: string, theme: "light" | "dark"): void;
   discardDraft(profileId: string): boolean;
   saveDraft(profileId: string): ProfileDraftSaveResult | Promise<ProfileDraftSaveResult>;
@@ -53,13 +55,20 @@ function sourceLabel(identity: ProfileEditorIdentity, source: FieldProvenance | 
   return source.kind === "draft" ? "temporary draft" : "saved here";
 }
 
-export function createProfileEditor(initial: ProfileEditorIdentity, peer: ProfileEditorPeer) {
+export function createProfileEditor(
+  initial: ProfileEditorIdentity,
+  peer: ProfileEditorPeer,
+  onClose: () => void,
+) {
   let identity = initial;
   let resolved: ResolvedProfile | null = null;
   let status = "Temporary preview · Save to publish";
   let selectionRevision = 0;
   let saving = false;
   let disposed = false;
+  let closed = false;
+  let closePromptOpen = false;
+  let closeStatus = "";
   const profileName = new TextInputController({ maxLength: 120 });
 
   const appSource = createAppSource({
@@ -85,6 +94,15 @@ export function createProfileEditor(initial: ProfileEditorIdentity, peer: Profil
             <Stack className={cx("row", "gap-1", "bg-raised")} direction="row" gap={1}>
               <Text className="fg-accent bold" text="SyPi" tone="accent" />
               <Text className="fg-muted" text="profile settings" tone="muted" />
+              <Button
+                id="profile-editor-close"
+                label="Close editor"
+                commandId="profile.close.request"
+                disabled={saving}
+                className="bg-surface"
+              >
+                Close
+              </Button>
             </Stack>
           }
           navbarLabel="profile editor header"
@@ -187,6 +205,31 @@ export function createProfileEditor(initial: ProfileEditorIdentity, peer: Profil
               tone={failed ? "danger" : "muted"}
             />
           </Panel>
+          <ConfirmDialog
+            columns={columns}
+            label="Unsaved profile changes"
+            title="Save changes before closing?"
+            message="Your profile draft has unsaved changes."
+            description={closeStatus}
+            open={closePromptOpen}
+            invokerId="profile-editor-close"
+            confirmLabel="Save and close"
+            cancelLabel="Cancel"
+            confirmCommandId="profile.close.save"
+            cancelCommandId="profile.close.cancel"
+            closeCommandId="profile.close.dismiss"
+            defaultAction="cancel"
+            loading={saving}
+          >
+            <Button
+              label="Discard changes"
+              commandId="profile.close.discard"
+              disabled={saving}
+              className="bg-raised"
+            >
+              Discard changes
+            </Button>
+          </ConfirmDialog>
         </AppShell>
       );
     },
@@ -206,6 +249,16 @@ export function createProfileEditor(initial: ProfileEditorIdentity, peer: Profil
     appSource.invalidate();
   }
 
+  function closePresentation(): void {
+    closed = true;
+    closePromptOpen = false;
+    closeStatus = "";
+    saving = false;
+    selectionRevision++;
+    refresh();
+    onClose();
+  }
+
   function createOrCopy(
     profileId: string,
     revision: number,
@@ -216,7 +269,7 @@ export function createProfileEditor(initial: ProfileEditorIdentity, peer: Profil
       | Promise<ProfileDraftCreateResult>
       | Promise<ProfileDraftCopyResult>,
   ): void {
-    if (saving || disposed) return;
+    if (saving || disposed || closed) return;
     saving = true;
     status = operation === "create" ? "Creating profile" : "Saving as copy";
     refresh();
@@ -270,8 +323,101 @@ export function createProfileEditor(initial: ProfileEditorIdentity, peer: Profil
 
   return {
     source,
+    requestClose(): void {
+      if (disposed || closed || saving || closePromptOpen) return;
+      try {
+        if (peer.hasUnsavedChanges(identity.id)) {
+          closeStatus = "";
+          closePromptOpen = true;
+          status = "Unsaved profile changes";
+          refresh();
+          return;
+        }
+        closePresentation();
+      } catch {
+        status = "Close check failed · draft kept";
+        refresh();
+      }
+    },
+    saveAndClose(): void {
+      if (disposed || closed || saving || !closePromptOpen) return;
+      const profileId = identity.id;
+      const revision = selectionRevision;
+      const stillSelected = (): boolean =>
+        !disposed && !closed && revision === selectionRevision && identity.id === profileId;
+      const fail = (message: string): void => {
+        if (!stillSelected()) return;
+        saving = false;
+        status = message;
+        closeStatus = message;
+        refresh();
+      };
+      saving = true;
+      status = "Saving profile before close";
+      closeStatus = "Saving profile";
+      refresh();
+      let response: ProfileDraftSaveResult | Promise<ProfileDraftSaveResult>;
+      try {
+        response = peer.saveDraft(profileId);
+      } catch {
+        fail("Save failed · draft kept");
+        return;
+      }
+      void Promise.resolve(response).then(
+        (result) => {
+          if (!stillSelected()) return null;
+          if (result.status === "saved") {
+            closePresentation();
+            return null;
+          }
+          fail(
+            result.status === "conflict"
+              ? "Save conflict · draft kept"
+              : "Draft invalid · saved value kept",
+          );
+          return null;
+        },
+        () => {
+          fail("Save failed · draft kept");
+          return null;
+        },
+      );
+    },
+    discardAndClose(): void {
+      if (disposed || closed || saving || !closePromptOpen) return;
+      const profileId = identity.id;
+      const revision = selectionRevision;
+      try {
+        if (!peer.discardDraft(profileId)) {
+          closeStatus = "Discard failed · draft kept";
+          status = closeStatus;
+          refresh();
+          return;
+        }
+      } catch {
+        closeStatus = "Discard failed · draft kept";
+        status = closeStatus;
+        refresh();
+        return;
+      }
+      if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
+      closePresentation();
+    },
+    cancelClose(): void {
+      if (disposed || closed || saving || !closePromptOpen) return;
+      closePromptOpen = false;
+      closeStatus = "";
+      status = "Close canceled · draft kept";
+      refresh();
+    },
     toggleTheme(): void {
-      if (resolved === null || resolved.profileId !== identity.id || resolved.draftError || saving)
+      if (
+        closed ||
+        resolved === null ||
+        resolved.profileId !== identity.id ||
+        resolved.draftError ||
+        saving
+      )
         return;
       peer.setAppearanceTheme(identity.id, themeValue(resolved) === "dark" ? "light" : "dark");
       resolved = peer.resolveDraft(identity.id);
@@ -281,7 +427,7 @@ export function createProfileEditor(initial: ProfileEditorIdentity, peer: Profil
       refresh();
     },
     discard(): void {
-      if (resolved === null || resolved.profileId !== identity.id || saving) return;
+      if (closed || resolved === null || resolved.profileId !== identity.id || saving) return;
       const profileId = identity.id;
       peer.discardDraft(profileId);
       peer.openDraft(profileId);
@@ -290,7 +436,7 @@ export function createProfileEditor(initial: ProfileEditorIdentity, peer: Profil
       refresh();
     },
     save(): void {
-      if (resolved === null || resolved.profileId !== identity.id || saving) return;
+      if (closed || resolved === null || resolved.profileId !== identity.id || saving) return;
       const profileId = identity.id;
       const revision = selectionRevision;
       saving = true;
@@ -334,22 +480,25 @@ export function createProfileEditor(initial: ProfileEditorIdentity, peer: Profil
       );
     },
     create(): void {
+      if (closed || disposed) return;
       const profileId = identity.id;
       const revision = selectionRevision;
       const displayName = profileName.snapshot.value;
       createOrCopy(profileId, revision, "create", () => peer.createProfile(displayName));
     },
     saveAsCopy(): void {
-      if (resolved === null || resolved.profileId !== identity.id) return;
+      if (closed || disposed || resolved === null || resolved.profileId !== identity.id) return;
       const profileId = identity.id;
       const revision = selectionRevision;
       const displayName = profileName.snapshot.value;
       createOrCopy(profileId, revision, "copy", () => peer.saveDraftAsCopy(profileId, displayName));
     },
     updateSelectedProfile(next: ProfileEditorIdentity): void {
-      if (disposed) return;
+      if (disposed || closed) return;
       selectionRevision++;
       saving = false;
+      closePromptOpen = false;
+      closeStatus = "";
       identity = next;
       status = "Temporary preview · Save to publish";
       loadProfile();
