@@ -1,0 +1,361 @@
+import {
+  deleteProfileDefinition,
+  resolveProfile,
+  type ProfileDefinition,
+  type ProfileDraft,
+  type ProfileEntry,
+  type ProfileSection,
+  type ResolutionInput,
+  type ResolvedProfile,
+} from "./resolve.ts";
+
+type CatalogInput = Omit<ResolutionInput, "profileId" | "draft">;
+type RevisionStatus = ProfileEntry["status"] | "missing";
+
+export type ProfileRevision =
+  | { readonly profileId: string; readonly status: "available"; readonly revision: string }
+  | { readonly profileId: string; readonly status: Exclude<RevisionStatus, "available"> };
+
+export interface ProfileAdmissionSnapshot {
+  readonly profile: ResolvedProfile;
+  readonly revisions: readonly ProfileRevision[];
+}
+
+export type ProfileAdmissionResult =
+  | { readonly status: "admitted"; readonly snapshot: ProfileAdmissionSnapshot }
+  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
+  | { readonly status: "invalid"; readonly error: string };
+
+export type ProfileDraftSaveResult =
+  | { readonly status: "saved"; readonly profile: ProfileDefinition }
+  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
+  | { readonly status: "invalid"; readonly error: string };
+
+interface DraftRecord {
+  readonly draft: ProfileDraft;
+  readonly revisions: ReadonlyMap<string, ProfileRevision>;
+}
+
+function clone<T>(value: T, active = new Set<object>()): T {
+  if (Array.isArray(value)) {
+    if (active.has(value)) throw new TypeError("cyclic profile data");
+    active.add(value);
+    const result = value.map((item: unknown) => clone(item, active));
+    active.delete(value);
+    return result as T;
+  }
+  if (value === null || typeof value !== "object") return value;
+  if (active.has(value)) throw new TypeError("cyclic profile data");
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null)
+    throw new TypeError("profile data must use plain objects");
+  active.add(value);
+  const result: Record<string, unknown> = Object.create(null);
+  for (const [key, item] of Object.entries(value)) result[key] = clone(item, active);
+  active.delete(value);
+  return result as T;
+}
+
+function freeze<T>(value: T, seen = new Set<object>()): T {
+  if (value === null || typeof value !== "object" || seen.has(value)) return value;
+  seen.add(value);
+  for (const child of Object.values(value)) freeze(child, seen);
+  return Object.freeze(value);
+}
+
+function frozenCopy<T>(value: T): T {
+  return freeze(clone(value));
+}
+
+function sameRevision(left: ProfileRevision, right: ProfileRevision): boolean {
+  if (left.status !== right.status) return false;
+  return (
+    left.status !== "available" ||
+    (right.status === "available" && left.revision === right.revision)
+  );
+}
+
+function compareIds(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+/** In-memory profile drafts. Persistence and plugin effects belong to other boundaries. */
+export class ProfileDraftCatalog {
+  readonly #schemas: ResolutionInput["schemas"];
+  readonly #builtin: ResolutionInput["builtin"];
+  readonly #configured: ResolutionInput["configured"];
+  readonly #bindings: ResolutionInput["bindings"];
+  #profiles: Map<string, ProfileEntry>;
+  readonly #drafts = new Map<string, Map<string, DraftRecord>>();
+  readonly #issuedRevisions = new Set<string>();
+  #revisionSerial = 0;
+
+  constructor(input: CatalogInput) {
+    this.#schemas = clone(input.schemas);
+    this.#builtin = frozenCopy(input.builtin);
+    this.#configured = input.configured === undefined ? undefined : frozenCopy(input.configured);
+    this.#bindings = {
+      credential: new Set(input.bindings.credential),
+      model: new Set(input.bindings.model),
+    };
+    this.#profiles = new Map([...input.profiles].map(([id, entry]) => [id, frozenCopy(entry)]));
+    for (const entry of this.#profiles.values())
+      if (entry.status === "available") this.#issuedRevisions.add(entry.definition.revision);
+  }
+
+  openDraft(clientId: string, profileId: string): ProfileDraft {
+    this.#checkId(clientId, "client");
+    this.#checkId(profileId, "profile");
+    const existing = this.#draftRecord(clientId, profileId);
+    if (existing) return existing.draft;
+    const definition = this.#editableDefinition(profileId);
+    this.#resolve(profileId);
+    const draft = this.#makeDraft(definition.sections);
+    this.#setDraft(clientId, profileId, {
+      draft,
+      revisions: this.#captureRevisions(profileId, draft.sections),
+    });
+    return draft;
+  }
+
+  getDraft(clientId: string, profileId: string): ProfileDraft | undefined {
+    this.#checkId(clientId, "client");
+    this.#checkId(profileId, "profile");
+    return this.#draftRecord(clientId, profileId)?.draft;
+  }
+
+  updateDraft(
+    clientId: string,
+    profileId: string,
+    sections: ProfileDefinition["sections"],
+  ): ProfileDraft {
+    this.#checkId(clientId, "client");
+    this.#checkId(profileId, "profile");
+    const current = this.#requiredDraft(clientId, profileId);
+    const draft = this.#makeDraft(sections);
+    this.#setDraft(clientId, profileId, {
+      draft,
+      revisions: this.#captureRevisions(profileId, draft.sections, current.revisions),
+    });
+    return draft;
+  }
+
+  discardDraft(clientId: string, profileId: string): boolean {
+    this.#checkId(clientId, "client");
+    this.#checkId(profileId, "profile");
+    const clientDrafts = this.#drafts.get(clientId);
+    if (!clientDrafts?.delete(profileId)) return false;
+    if (clientDrafts.size === 0) this.#drafts.delete(clientId);
+    return true;
+  }
+
+  resolve(clientId: string, profileId: string): ResolvedProfile {
+    this.#checkId(clientId, "client");
+    this.#checkId(profileId, "profile");
+    return this.#resolve(profileId, this.#draftRecord(clientId, profileId)?.draft);
+  }
+
+  admit(clientId: string, profileId: string): ProfileAdmissionResult {
+    this.#checkId(clientId, "client");
+    this.#checkId(profileId, "profile");
+    const record = this.#draftRecord(clientId, profileId);
+    if (record) {
+      const changedProfileIds = this.#changedRevisions(record.revisions);
+      if (changedProfileIds.length > 0)
+        return Object.freeze({
+          status: "conflict",
+          changedProfileIds: Object.freeze(changedProfileIds),
+        });
+    }
+    try {
+      const profile = this.#resolve(profileId, record?.draft);
+      if (profile.draftError) return { status: "invalid", error: profile.draftError };
+      const entry = this.#profiles.get(profileId);
+      const root =
+        record?.draft.sections ?? (entry?.status === "available" ? entry.definition.sections : {});
+      const revisions = this.#revisionList(
+        this.#captureRevisions(profileId, root, record?.revisions),
+      );
+      return Object.freeze({
+        status: "admitted",
+        snapshot: Object.freeze({ profile, revisions }),
+      });
+    } catch (error) {
+      if (error instanceof TypeError) return { status: "invalid", error: error.message };
+      throw error;
+    }
+  }
+
+  saveDraft(clientId: string, profileId: string): ProfileDraftSaveResult {
+    this.#checkId(clientId, "client");
+    this.#checkId(profileId, "profile");
+    const record = this.#requiredDraft(clientId, profileId);
+    const changedProfileIds = this.#changedRevisions(record.revisions);
+    if (changedProfileIds.length > 0)
+      return Object.freeze({
+        status: "conflict",
+        changedProfileIds: Object.freeze(changedProfileIds),
+      });
+    const current = this.#editableDefinition(profileId);
+    const candidate = frozenCopy({
+      id: current.id,
+      displayName: current.displayName,
+      revision: record.draft.revision,
+      sections: record.draft.sections,
+    });
+    const profiles = new Map(this.#profiles);
+    profiles.set(profileId, { status: "available", definition: candidate });
+    try {
+      this.#resolve(profileId, undefined, profiles);
+    } catch (error) {
+      if (error instanceof TypeError) return { status: "invalid", error: error.message };
+      throw error;
+    }
+    const saved = frozenCopy({ ...candidate, revision: this.#nextRevision("saved") });
+    profiles.set(profileId, { status: "available", definition: saved });
+    this.#profiles = profiles;
+    this.discardDraft(clientId, profileId);
+    return Object.freeze({ status: "saved", profile: saved });
+  }
+
+  deleteProfile(profileId: string): void {
+    this.#checkId(profileId, "profile");
+    this.#profiles = new Map(deleteProfileDefinition(this.#profiles, profileId));
+  }
+
+  #resolve(profileId: string, draft?: ProfileDraft, profiles = this.#profiles): ResolvedProfile {
+    const input: Omit<ResolutionInput, "draft"> = {
+      profileId,
+      profiles,
+      schemas: this.#schemas,
+      builtin: this.#builtin,
+      bindings: this.#bindings,
+      ...(this.#configured === undefined ? {} : { configured: this.#configured }),
+    };
+    if (!draft) return resolveProfile(input);
+
+    const entry = profiles.get(profileId);
+    if (entry?.status !== "available") return resolveProfile({ ...input, draft });
+
+    // Draft sections are a complete editable leaf; keep inherited sources but apply its local
+    // overrides once instead of layering the original saved local overrides underneath them.
+    const savedSources = Object.fromEntries(
+      Object.entries(entry.definition.sections).map(([section, definition]) => [
+        section,
+        definition?.source === undefined ? {} : { source: definition.source },
+      ]),
+    ) as ProfileDefinition["sections"];
+    const draftProfiles = new Map(profiles);
+    draftProfiles.set(profileId, {
+      status: "available",
+      definition: frozenCopy({ ...entry.definition, sections: savedSources }),
+    });
+    const candidate = resolveProfile({ ...input, draft, profiles: draftProfiles });
+    if (!candidate.draftError) return candidate;
+    const saved = resolveProfile(input);
+    return Object.freeze({ ...saved, draftError: candidate.draftError });
+  }
+
+  #makeDraft(sections: ProfileDefinition["sections"]): ProfileDraft {
+    return Object.freeze({
+      revision: this.#nextRevision("draft"),
+      sections: frozenCopy(sections),
+    });
+  }
+
+  #captureRevisions(
+    rootProfileId: string,
+    rootSections: ProfileDefinition["sections"],
+    previous?: ReadonlyMap<string, ProfileRevision>,
+  ): ReadonlyMap<string, ProfileRevision> {
+    const revisions = new Map<string, ProfileRevision>();
+    const visited = new Set<string>();
+    const observe = (profileId: string): ProfileRevision => {
+      const existing = revisions.get(profileId);
+      if (existing) return existing;
+      const revision = previous?.get(profileId) ?? this.#currentRevision(profileId);
+      revisions.set(profileId, revision);
+      return revision;
+    };
+    const visit = (profileId: string, section: ProfileSection): void => {
+      const edge = JSON.stringify([profileId, section]);
+      if (visited.has(edge)) return;
+      visited.add(edge);
+      const revision = observe(profileId);
+      if (revision.status !== "available") return;
+      const entry = this.#profiles.get(profileId);
+      if (entry?.status !== "available") return;
+      const definition = entry.definition;
+      const saved = definition.sections[section];
+      const root = profileId === rootProfileId ? rootSections[section] : undefined;
+      const source = root?.source ?? saved?.source;
+      if (source?.kind === "follow") visit(source.profileId, source.section);
+    };
+    for (const section of Object.keys(this.#schemas) as ProfileSection[])
+      visit(rootProfileId, section);
+    return revisions;
+  }
+
+  #currentRevision(profileId: string): ProfileRevision {
+    const entry = this.#profiles.get(profileId);
+    if (!entry) return { profileId, status: "missing" };
+    if (entry.status !== "available") return { profileId, status: entry.status };
+    return { profileId, status: "available", revision: entry.definition.revision };
+  }
+
+  #revisionList(revisions: ReadonlyMap<string, ProfileRevision>): readonly ProfileRevision[] {
+    return Object.freeze(
+      [...revisions.values()]
+        .toSorted((left, right) => compareIds(left.profileId, right.profileId))
+        .map((revision) => Object.freeze({ ...revision })),
+    );
+  }
+
+  #changedRevisions(revisions: ReadonlyMap<string, ProfileRevision>): string[] {
+    return [...revisions]
+      .filter(([profileId, revision]) => !sameRevision(revision, this.#currentRevision(profileId)))
+      .map(([profileId]) => profileId)
+      .toSorted(compareIds);
+  }
+
+  #editableDefinition(profileId: string): ProfileDefinition {
+    const entry = this.#profiles.get(profileId);
+    if (entry?.status !== "available")
+      throw new TypeError(`profile ${profileId} is ${entry?.status ?? "missing"}`);
+    if (entry.definition.id !== profileId)
+      throw new TypeError(`profile identity mismatch for ${profileId}`);
+    return entry.definition;
+  }
+
+  #draftRecord(clientId: string, profileId: string): DraftRecord | undefined {
+    return this.#drafts.get(clientId)?.get(profileId);
+  }
+
+  #requiredDraft(clientId: string, profileId: string): DraftRecord {
+    const draft = this.#draftRecord(clientId, profileId);
+    if (!draft) throw new TypeError(`client ${clientId} has no draft for ${profileId}`);
+    return draft;
+  }
+
+  #setDraft(clientId: string, profileId: string, draft: DraftRecord): void {
+    let clientDrafts = this.#drafts.get(clientId);
+    if (!clientDrafts) {
+      clientDrafts = new Map();
+      this.#drafts.set(clientId, clientDrafts);
+    }
+    clientDrafts.set(profileId, draft);
+  }
+
+  #nextRevision(kind: "draft" | "saved"): string {
+    let revision: string;
+    do {
+      revision = `${kind}:${++this.#revisionSerial}`;
+    } while (this.#issuedRevisions.has(revision));
+    this.#issuedRevisions.add(revision);
+    return revision;
+  }
+
+  #checkId(id: string, kind: "client" | "profile"): void {
+    if (typeof id !== "string" || id.length === 0) throw new TypeError(`${kind} id is required`);
+  }
+}
