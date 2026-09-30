@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { openJournal, type JournalScope } from "../storage/journal.ts";
+import { JournalConflictError, openJournal, type JournalScope } from "../storage/journal.ts";
 import {
   createManagedFileTools,
   type ManagedFileApprovalRequest,
@@ -14,6 +14,7 @@ it("runtime file tools enforce user grants and preserve stale edits", async () =
   const workspace = join(root, "workspace");
   const filePath = join(workspace, "notes.txt");
   const databasePath = join(root, "journal.sqlite");
+  let secondaryJournal: Awaited<ReturnType<typeof openJournal>> | undefined;
   const scope: JournalScope = {
     identity: { runtimeId: "runtime-1", historyId: "history-1", sessionId: "session-1" },
     clientId: "client-1",
@@ -44,6 +45,15 @@ it("runtime file tools enforce user grants and preserve stale edits", async () =
   const serialDecision = new Promise<{ readonly approvalId: string }>((resolve) => {
     releaseSerial = resolve;
   });
+  let releaseFinalApprovalCheck!: (isRevoked: boolean) => void;
+  let signalFinalApprovalCheck!: () => void;
+  let finalApprovalCheckCount = 0;
+  const finalApprovalCheckEntered = new Promise<void>((resolve) => {
+    signalFinalApprovalCheck = resolve;
+  });
+  const finalApprovalCheckDecision = new Promise<boolean>((resolve) => {
+    releaseFinalApprovalCheck = resolve;
+  });
   const owner: ManagedFileOwnerPort = {
     requestEdit: async (request) => {
       approvals.push(request);
@@ -61,16 +71,23 @@ it("runtime file tools enforce user grants and preserve stale edits", async () =
       }
       return { approvalId: `approval-${request.callId}` };
     },
-    isRevoked: (grantId) => revoked.has(grantId),
+    isRevoked: async (grantId) => {
+      if (grantId === "approval-edit-final-check" && ++finalApprovalCheckCount === 7) {
+        signalFinalApprovalCheck();
+        return finalApprovalCheckDecision;
+      }
+      return revoked.has(grantId);
+    },
+    isRevokedNow: (...grantIds) => grantIds.some((grantId) => revoked.has(grantId)),
   };
 
   try {
     mkdirSync(workspace);
     writeFileSync(filePath, "owner text\n");
     await journal.admit({ scope, payload: { message: "read and edit workspace file" } });
-    const makeTools = (toolScope = scope) =>
+    const makeToolsAt = (toolRoot: string, toolScope = scope, toolJournal = journal) =>
       createManagedFileTools({
-        root: workspace,
+        root: toolRoot,
         execution,
         scope: toolScope,
         policy: {
@@ -80,8 +97,9 @@ it("runtime file tools enforce user grants and preserve stale edits", async () =
           ],
         },
         owner,
-        journal,
+        journal: toolJournal,
       });
+    const makeTools = (toolScope = scope) => makeToolsAt(workspace, toolScope, journal);
     const tools = await makeTools();
 
     const noGrants = await createManagedFileTools({
@@ -103,6 +121,13 @@ it("runtime file tools enforce user grants and preserve stale edits", async () =
     expect(initial).toMatchObject({ status: "completed", operation: "read", text: "owner text\n" });
     if (initial.status !== "completed" || initial.operation !== "read")
       throw new Error("read control failed");
+    await expect(tools.read({ callId: "read-original", path: "notes.txt" })).resolves.toMatchObject(
+      {
+        status: "reconcile",
+        reason: "prior-effect",
+        recovery: "completed",
+      },
+    );
 
     const forgedInput: unknown = {
       callId: "edit-self-grant",
@@ -135,12 +160,8 @@ it("runtime file tools enforce user grants and preserve stale edits", async () =
       expectedRevision: initial.revision,
       replacement: "approved edit\n",
     });
-    await expect(tools.read({ callId: "read-original", path: "notes.txt" })).resolves.toMatchObject(
-      {
-        status: "reconcile",
-        reason: "prior-effect",
-        recovery: "completed",
-      },
+    await expect(tools.read({ callId: "read-original", path: "notes.txt" })).rejects.toBeInstanceOf(
+      JournalConflictError,
     );
 
     const current = await tools.read({ callId: "read-before-cases", path: "notes.txt" });
@@ -206,6 +227,81 @@ it("runtime file tools enforce user grants and preserve stale edits", async () =
     expect(readFileSync(filePath, "utf8")).toBe("external writer\n");
     expect(approvals).toHaveLength(approvalsBeforeStale);
 
+    const copiedWorkspace = join(root, "workspace-copy");
+    const copiedFilePath = join(copiedWorkspace, "notes.txt");
+    mkdirSync(copiedWorkspace);
+    writeFileSync(filePath, "same root baseline\n");
+    writeFileSync(copiedFilePath, "same root baseline\n");
+    const rootScope = { ...scope, submissionId: "submission-root-binding" };
+    const rootPayload = { message: "bind tools to exact workspace resource" };
+    await journal.admit({ scope: rootScope, payload: rootPayload });
+    secondaryJournal = await openJournal(join(root, "journal-copy.sqlite"));
+    await secondaryJournal.admit({ scope: rootScope, payload: rootPayload });
+    const rootTools = await makeToolsAt(workspace, rootScope, journal);
+    const copiedTools = await makeToolsAt(copiedWorkspace, rootScope, secondaryJournal);
+    const [rootRead, copiedRead] = await Promise.all([
+      rootTools.read({ callId: "read-root-binding", path: "notes.txt" }),
+      copiedTools.read({ callId: "read-root-binding", path: "notes.txt" }),
+    ]);
+    if (
+      rootRead.status !== "completed" ||
+      rootRead.operation !== "read" ||
+      copiedRead.status !== "completed" ||
+      copiedRead.operation !== "read"
+    ) {
+      throw new Error("two-root read control failed");
+    }
+    expect(copiedRead.revision).toBe(rootRead.revision);
+    const sameArguments = {
+      callId: "edit-root-binding",
+      path: "notes.txt",
+      expectedRevision: rootRead.revision,
+      replacement: "same root edit\n",
+    };
+    await expect(rootTools.edit(sameArguments)).resolves.toMatchObject({ status: "completed" });
+    await expect(
+      copiedTools.edit({ ...sameArguments, expectedRevision: copiedRead.revision }),
+    ).resolves.toMatchObject({ status: "completed" });
+    const rootApprovals = approvals.filter((request) => request.callId === sameArguments.callId);
+    expect(rootApprovals).toHaveLength(2);
+    expect(rootApprovals[0]?.approvalBinding).not.toBe(rootApprovals[1]?.approvalBinding);
+    expect(rootApprovals[0]?.workspaceRoot).not.toBe(rootApprovals[1]?.workspaceRoot);
+    expect(rootApprovals[0]?.resourceIdentity).not.toEqual(rootApprovals[1]?.resourceIdentity);
+    expect(rootApprovals[0]?.journalScope).toEqual(rootScope);
+    expect(rootApprovals[1]?.journalScope).toEqual(rootScope);
+    const changedResourceReplay = await makeToolsAt(copiedWorkspace, rootScope, journal);
+    const approvalsBeforeConflict = approvals.length;
+    await expect(
+      changedResourceReplay.edit({ ...sameArguments, expectedRevision: copiedRead.revision }),
+    ).rejects.toBeInstanceOf(JournalConflictError);
+    expect(approvals).toHaveLength(approvalsBeforeConflict);
+    expect(readFileSync(copiedFilePath, "utf8")).toBe("same root edit\n");
+
+    writeFileSync(filePath, "before final revocation check\n");
+    const beforeFinalCheck = await tools.read({
+      callId: "read-before-final-revocation-check",
+      path: "notes.txt",
+    });
+    if (beforeFinalCheck.status !== "completed" || beforeFinalCheck.operation !== "read") {
+      throw new Error("final revocation read control failed");
+    }
+    const finalCheckFileBefore = readFileSync(filePath, "utf8");
+    const revokedDuringFinalCheck = tools.edit({
+      callId: "edit-final-check",
+      path: "notes.txt",
+      expectedRevision: beforeFinalCheck.revision,
+      replacement: "must not pass final revocation check\n",
+    });
+    await finalApprovalCheckEntered;
+    revoked.add("workspace-edit");
+    releaseFinalApprovalCheck(false);
+    await expect(revokedDuringFinalCheck).resolves.toEqual({
+      status: "denied",
+      reason: "revoked",
+    });
+    expect(readFileSync(filePath, "utf8")).toBe(finalCheckFileBefore);
+    revoked.delete("workspace-edit");
+
     const receipts = await journal.readSubmission(scope);
     expect(receipts?.effects).toEqual(
       expect.arrayContaining([
@@ -216,6 +312,7 @@ it("runtime file tools enforce user grants and preserve stale edits", async () =
         expect.objectContaining({ effectId: "edit-serial-first", outcome: "completed" }),
         expect.objectContaining({ effectId: "edit-serial-second", outcome: "cancelled" }),
         expect.objectContaining({ effectId: "edit-stale", outcome: "cancelled" }),
+        expect.objectContaining({ effectId: "edit-final-check", outcome: "cancelled" }),
       ]),
     );
 
@@ -259,11 +356,9 @@ it("runtime file tools enforce user grants and preserve stale edits", async () =
     const approvalsForReplay = approvals.filter(
       (request) => request.callId === receiptFailureInput.callId,
     ).length;
-    await expect(replayTools.edit(receiptFailureInput)).resolves.toMatchObject({
-      status: "reconcile",
-      reason: "outcome-unknown",
-      recovery: "outcome-unknown",
-    });
+    await expect(replayTools.edit(receiptFailureInput)).rejects.toBeInstanceOf(
+      JournalConflictError,
+    );
     expect(
       approvals.filter((request) => request.callId === receiptFailureInput.callId),
     ).toHaveLength(approvalsForReplay);
@@ -281,6 +376,7 @@ it("runtime file tools enforce user grants and preserve stale edits", async () =
     ).rejects.toThrow("journal worker is not open");
     expect(readFileSync(filePath, "utf8")).toBe("effect happened, receipt missing\n");
   } finally {
+    await secondaryJournal?.close().catch(() => undefined);
     await journal.close().catch(() => undefined);
     rmSync(root, { recursive: true, force: true });
   }
