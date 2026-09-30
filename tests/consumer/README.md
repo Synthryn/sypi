@@ -29,12 +29,14 @@ restore the matching identity and require the same closure to be admitted.
 Never mutate accepted artifacts for this negative control. This is an identity
 check, not qualification of a second ABI release.
 
-Run only the emitted native consumer case:
+The `.native-test.ts` filename keeps this Node-only prepared-native fixture out
+of ordinary Vitest discovery and the changed-test Vitest route. Run only the
+emitted native consumer case:
 
 ```sh
 node --test --test-concurrency=1 \
   --test-name-pattern='^public consumer survives input resize and disposal$' \
-  "$EMITTED_CONSUMER/sytui-consumer.test.js"
+  "$EMITTED_CONSUMER/sytui-consumer.native-test.js"
 ```
 
 The caller enforces a 180-second outer deadline, isolates HOME/TMPDIR, and binds
