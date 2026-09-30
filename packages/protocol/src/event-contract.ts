@@ -1,0 +1,622 @@
+/** Local replay projection contract; it does not grant authority or durability. */
+import { parseControlFrame, type ControlObject, type ControlValue } from "./session-contract.ts";
+import type { ExecutionIdentity } from "./handshake-contract.ts";
+
+const PROTOCOL_MAJOR = 1;
+const MAX_CURSOR_DIGITS = 128;
+const MAX_IDENTIFIER_LENGTH = 256;
+const MAX_PROJECTION_ENTRIES = 128;
+const MAX_REPLAY_EVENTS = 128;
+const MAX_EVENT_RECEIPTS = 64;
+const MAX_REPLAY_BYTES = 4 * 1_048_576;
+
+export interface EventHistoryIdentity {
+  readonly runtimeId: string;
+  readonly historyId: string;
+  readonly sessionId: string;
+}
+
+export interface EventProtocolVersion {
+  readonly major: number;
+  readonly minor: number;
+}
+
+export type SubmissionDisposition = "started" | "queued" | "handled";
+export type SubmissionTerminal = "completed" | "failed" | "cancelled";
+
+export type LifecycleEvent =
+  | {
+      readonly kind: "submission.accepted";
+      readonly submissionId: string;
+      readonly disposition: SubmissionDisposition;
+      readonly execution: ExecutionIdentity | null;
+    }
+  | {
+      readonly kind: "submission.terminal";
+      readonly submissionId: string;
+      readonly outcome: SubmissionTerminal;
+    }
+  | { readonly kind: "stream.completed"; readonly execution: ExecutionIdentity }
+  | {
+      readonly kind: "approval.waiting";
+      readonly approvalId: string;
+      readonly submissionId: string;
+      readonly execution: ExecutionIdentity;
+    }
+  | { readonly kind: "runtime.quiescence"; readonly state: "active" | "quiescent" };
+
+export interface EventEnvelope {
+  readonly kind: "event";
+  readonly version: EventProtocolVersion;
+  readonly identity: EventHistoryIdentity;
+  readonly cursor: string;
+  readonly event: LifecycleEvent;
+}
+
+export interface ProjectedSubmission {
+  readonly submissionId: string;
+  readonly disposition: SubmissionDisposition;
+  readonly execution: ExecutionIdentity | null;
+  /** Null means no terminal event is present; the field itself is required. */
+  readonly terminal: SubmissionTerminal | null;
+}
+
+export interface ProjectedApproval {
+  readonly approvalId: string;
+  readonly submissionId: string;
+  readonly execution: ExecutionIdentity;
+}
+
+export interface EventProjectionState {
+  readonly submissions: readonly ProjectedSubmission[];
+  readonly completedStreams: readonly ExecutionIdentity[];
+  readonly waitingApprovals: readonly ProjectedApproval[];
+  readonly runtime: "unknown" | "active" | "quiescent";
+}
+
+export interface EventProjectionSnapshot {
+  readonly kind: "snapshot";
+  readonly version: EventProtocolVersion;
+  readonly identity: EventHistoryIdentity;
+  readonly cursor: string;
+  readonly state: EventProjectionState;
+  /** Bounded cursor receipts let reconnects recognize recent identical frames. */
+  readonly recent: readonly EventEnvelope[];
+}
+
+export interface EventProjection extends EventProjectionState {
+  readonly version: EventProtocolVersion;
+  readonly identity: EventHistoryIdentity;
+  readonly cursor: string;
+  readonly recent: readonly EventEnvelope[];
+}
+
+export type ReplayResult =
+  | {
+      readonly status: "applied";
+      readonly projection: EventProjection;
+      readonly duplicates: number;
+    }
+  | {
+      readonly status: "repair-required";
+      readonly reason:
+        | "cursor-gap"
+        | "stale-cursor"
+        | "runtime-mismatch"
+        | "history-mismatch"
+        | "session-mismatch"
+        | "unsupported-major";
+    }
+  | {
+      readonly status: "conflict";
+      readonly reason: "cursor-payload-mismatch" | "lifecycle-conflict";
+    }
+  | {
+      readonly status: "rejected";
+      readonly reason: "invalid-frame" | "invalid-snapshot" | "invalid-event" | "limit-exceeded";
+    };
+
+interface Receipt {
+  readonly frame: EventEnvelope;
+  readonly logicalIdentity: string;
+}
+
+interface ParsedSnapshot extends EventProjectionSnapshot {
+  readonly receipts: readonly Receipt[];
+}
+
+interface MutableState {
+  readonly submissions: Map<string, ProjectedSubmission>;
+  readonly completedStreams: Map<string, ExecutionIdentity>;
+  readonly approvals: Map<string, ProjectedApproval>;
+  runtime: EventProjectionState["runtime"];
+}
+
+function arrayValues(value: ControlValue | undefined): readonly ControlValue[] | undefined {
+  return Array.isArray(value) ? value : undefined;
+}
+
+function asObject(value: ControlValue | undefined): ControlObject | undefined {
+  if (value === undefined || value === null || typeof value !== "object" || Array.isArray(value))
+    return undefined;
+  // ControlValue has only ControlObject or readonly arrays in its object branch.
+  return value as ControlObject;
+}
+
+function exactKeys(value: ControlObject, keys: readonly string[]): boolean {
+  return (
+    Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key))
+  );
+}
+
+function text(value: ControlValue | undefined): string | undefined {
+  return typeof value === "string" &&
+    value.trim().length > 0 &&
+    value.length <= MAX_IDENTIFIER_LENGTH
+    ? value
+    : undefined;
+}
+
+function oneOf<const T extends readonly string[]>(
+  value: ControlValue | undefined,
+  values: T,
+): T[number] | undefined {
+  return typeof value === "string" && values.some((candidate) => candidate === value)
+    ? value
+    : undefined;
+}
+
+function decimalCursor(value: ControlValue | undefined): string | undefined {
+  return typeof value === "string" &&
+    value.length <= MAX_CURSOR_DIGITS &&
+    /^(?:0|[1-9]\d*)$/u.test(value)
+    ? value
+    : undefined;
+}
+
+function version(value: ControlValue | undefined): EventProtocolVersion | undefined {
+  const fields = asObject(value);
+  if (!fields || !exactKeys(fields, ["major", "minor"])) return undefined;
+  const { major, minor } = fields;
+  if (
+    typeof major !== "number" ||
+    !Number.isSafeInteger(major) ||
+    major < 0 ||
+    typeof minor !== "number" ||
+    !Number.isSafeInteger(minor) ||
+    minor < 0
+  )
+    return undefined;
+  return { major, minor };
+}
+
+function historyIdentity(value: ControlValue | undefined): EventHistoryIdentity | undefined {
+  const fields = asObject(value);
+  if (!fields || !exactKeys(fields, ["runtimeId", "historyId", "sessionId"])) return undefined;
+  const runtimeId = text(fields["runtimeId"]);
+  const historyId = text(fields["historyId"]);
+  const sessionId = text(fields["sessionId"]);
+  return runtimeId && historyId && sessionId ? { runtimeId, historyId, sessionId } : undefined;
+}
+
+function executionIdentity(value: ControlValue | undefined): ExecutionIdentity | undefined {
+  const fields = asObject(value);
+  if (!fields || !exactKeys(fields, ["profileId", "runId", "generation", "configRevision"]))
+    return undefined;
+  const profileId = text(fields["profileId"]);
+  const runId = text(fields["runId"]);
+  const generation = text(fields["generation"]);
+  const configRevision = text(fields["configRevision"]);
+  return profileId && runId && generation && configRevision
+    ? { profileId, runId, generation, configRevision }
+    : undefined;
+}
+
+function sameIdentity(left: EventHistoryIdentity, right: EventHistoryIdentity): boolean {
+  return (
+    left.runtimeId === right.runtimeId &&
+    left.historyId === right.historyId &&
+    left.sessionId === right.sessionId
+  );
+}
+
+function identityMismatch(
+  left: EventHistoryIdentity,
+  right: EventHistoryIdentity,
+): Extract<ReplayResult, { status: "repair-required" }>["reason"] | undefined {
+  if (left.runtimeId !== right.runtimeId) return "runtime-mismatch";
+  if (left.historyId !== right.historyId) return "history-mismatch";
+  if (left.sessionId !== right.sessionId) return "session-mismatch";
+  return undefined;
+}
+
+function sameExecution(left: ExecutionIdentity, right: ExecutionIdentity): boolean {
+  return (
+    left.profileId === right.profileId &&
+    left.runId === right.runId &&
+    left.generation === right.generation &&
+    left.configRevision === right.configRevision
+  );
+}
+
+function executionKey(value: ExecutionIdentity): string {
+  return JSON.stringify([value.profileId, value.runId, value.generation, value.configRevision]);
+}
+
+function lifecycleEvent(value: ControlValue | undefined): LifecycleEvent | undefined {
+  const fields = asObject(value);
+  if (!fields) return undefined;
+  const kind = fields["kind"];
+  if (
+    kind === "submission.accepted" &&
+    exactKeys(fields, ["kind", "submissionId", "disposition", "execution"])
+  ) {
+    const submissionId = text(fields["submissionId"]);
+    const disposition = oneOf(fields["disposition"], ["started", "queued", "handled"] as const);
+    const execution = fields["execution"] === null ? null : executionIdentity(fields["execution"]);
+    if (!submissionId || !disposition || execution === undefined) return undefined;
+    if ((disposition === "handled") !== (execution === null)) return undefined;
+    return { kind, submissionId, disposition, execution };
+  }
+  if (kind === "submission.terminal" && exactKeys(fields, ["kind", "submissionId", "outcome"])) {
+    const submissionId = text(fields["submissionId"]);
+    const outcome = oneOf(fields["outcome"], ["completed", "failed", "cancelled"] as const);
+    return submissionId && outcome ? { kind, submissionId, outcome } : undefined;
+  }
+  if (kind === "stream.completed" && exactKeys(fields, ["kind", "execution"])) {
+    const execution = executionIdentity(fields["execution"]);
+    return execution ? { kind, execution } : undefined;
+  }
+  if (
+    kind === "approval.waiting" &&
+    exactKeys(fields, ["kind", "approvalId", "submissionId", "execution"])
+  ) {
+    const approvalId = text(fields["approvalId"]);
+    const submissionId = text(fields["submissionId"]);
+    const execution = executionIdentity(fields["execution"]);
+    return approvalId && submissionId && execution
+      ? { kind, approvalId, submissionId, execution }
+      : undefined;
+  }
+  if (kind === "runtime.quiescence" && exactKeys(fields, ["kind", "state"])) {
+    const state = oneOf(fields["state"], ["active", "quiescent"] as const);
+    return state ? { kind, state } : undefined;
+  }
+  return undefined;
+}
+
+function eventEnvelope(value: ControlValue | undefined): EventEnvelope | undefined {
+  const fields = asObject(value);
+  if (!fields || !exactKeys(fields, ["kind", "version", "identity", "cursor", "event"]))
+    return undefined;
+  const frameKind = fields["kind"];
+  const frameVersion = version(fields["version"]);
+  const identity = historyIdentity(fields["identity"]);
+  const cursor = decimalCursor(fields["cursor"]);
+  const event = lifecycleEvent(fields["event"]);
+  return frameKind === "event" && frameVersion && identity && cursor && event
+    ? { kind: "event", version: frameVersion, identity, cursor, event }
+    : undefined;
+}
+
+function projectedSubmission(value: ControlValue | undefined): ProjectedSubmission | undefined {
+  const fields = asObject(value);
+  if (!fields || !exactKeys(fields, ["submissionId", "disposition", "execution", "terminal"]))
+    return undefined;
+  const submissionId = text(fields["submissionId"]);
+  const disposition = oneOf(fields["disposition"], ["started", "queued", "handled"] as const);
+  const execution = fields["execution"] === null ? null : executionIdentity(fields["execution"]);
+  const terminal =
+    fields["terminal"] === null
+      ? null
+      : oneOf(fields["terminal"], ["completed", "failed", "cancelled"] as const);
+  if (!submissionId || !disposition || execution === undefined || terminal === undefined)
+    return undefined;
+  if ((disposition === "handled") !== (execution === null)) return undefined;
+  return { submissionId, disposition, execution, terminal };
+}
+
+function projectionState(value: ControlValue | undefined): EventProjectionState | undefined {
+  const fields = asObject(value);
+  if (
+    !fields ||
+    !exactKeys(fields, ["submissions", "completedStreams", "waitingApprovals", "runtime"])
+  )
+    return undefined;
+  const rawSubmissions = fields["submissions"];
+  const rawStreams = fields["completedStreams"];
+  const rawApprovals = fields["waitingApprovals"];
+  const submissionValues = arrayValues(rawSubmissions);
+  const streamValues = arrayValues(rawStreams);
+  const approvalValues = arrayValues(rawApprovals);
+  if (!submissionValues || !streamValues || !approvalValues) return undefined;
+  if (
+    [submissionValues.length, streamValues.length, approvalValues.length].some(
+      (count) => count > MAX_PROJECTION_ENTRIES,
+    )
+  )
+    return undefined;
+
+  const submissionList: ProjectedSubmission[] = [];
+  for (const raw of submissionValues) {
+    const item = projectedSubmission(raw);
+    if (!item) return undefined;
+    submissionList.push(item);
+  }
+  if (new Set(submissionList.map((item) => item.submissionId)).size !== submissionList.length)
+    return undefined;
+
+  const streamList: ExecutionIdentity[] = [];
+  for (const raw of streamValues) {
+    const item = executionIdentity(raw);
+    if (!item) return undefined;
+    streamList.push(item);
+  }
+  if (new Set(streamList.map(executionKey)).size !== streamList.length) return undefined;
+  // ponytail: projection cross-checks scan at most 128 entries; index if that cap grows.
+  if (
+    streamList.some(
+      (stream) =>
+        !submissionList.some(
+          (item) =>
+            item.disposition === "started" &&
+            item.execution &&
+            sameExecution(item.execution, stream),
+        ),
+    )
+  )
+    return undefined;
+
+  const approvalList: ProjectedApproval[] = [];
+  for (const rawApproval of approvalValues) {
+    const item = asObject(rawApproval);
+    if (!item || !exactKeys(item, ["approvalId", "submissionId", "execution"])) return undefined;
+    const approvalId = text(item["approvalId"]);
+    const submissionId = text(item["submissionId"]);
+    const execution = executionIdentity(item["execution"]);
+    if (!approvalId || !submissionId || !execution) return undefined;
+    approvalList.push({ approvalId, submissionId, execution });
+  }
+  if (new Set(approvalList.map((item) => item.approvalId)).size !== approvalList.length)
+    return undefined;
+  if (
+    approvalList.some((item) => {
+      const submission = submissionList.find(
+        (candidate) => candidate.submissionId === item.submissionId,
+      );
+      return !submission?.execution || !sameExecution(submission.execution, item.execution);
+    })
+  )
+    return undefined;
+
+  const runtime = oneOf(fields["runtime"], ["unknown", "active", "quiescent"] as const);
+  return runtime
+    ? {
+        submissions: submissionList,
+        completedStreams: streamList,
+        waitingApprovals: approvalList,
+        runtime,
+      }
+    : undefined;
+}
+
+function canonicalEventIdentity(frame: EventEnvelope): string | undefined {
+  // Parsed frames are rebuilt in fixed key order, so transport key order is immaterial.
+  return JSON.stringify(frame);
+}
+
+function snapshot(value: ControlValue | undefined): ParsedSnapshot | undefined {
+  const fields = asObject(value);
+  if (!fields || !exactKeys(fields, ["kind", "version", "identity", "cursor", "state", "recent"]))
+    return undefined;
+  const kind = fields["kind"];
+  const frameVersion = version(fields["version"]);
+  const identity = historyIdentity(fields["identity"]);
+  const cursor = decimalCursor(fields["cursor"]);
+  const state = projectionState(fields["state"]);
+  const rawRecent = arrayValues(fields["recent"]);
+  if (kind !== "snapshot" || !frameVersion || !identity || !cursor || !state || !rawRecent)
+    return undefined;
+  if (rawRecent.length > MAX_EVENT_RECEIPTS) return undefined;
+
+  const receipts: Receipt[] = [];
+  for (const raw of rawRecent) {
+    const frame = eventEnvelope(raw);
+    const frameIdentity = frame && canonicalEventIdentity(frame);
+    if (
+      !frame ||
+      frameIdentity === undefined ||
+      frame.version.major !== frameVersion.major ||
+      !sameIdentity(frame.identity, identity)
+    )
+      return undefined;
+    receipts.push({ frame, logicalIdentity: frameIdentity });
+  }
+  if (receipts.length > 0) {
+    for (let index = 1; index < receipts.length; index++) {
+      const current = receipts[index];
+      const previous = receipts[index - 1];
+      if (
+        !current ||
+        !previous ||
+        BigInt(current.frame.cursor) !== BigInt(previous.frame.cursor) + 1n
+      )
+        return undefined;
+    }
+    if (receipts.at(-1)?.frame.cursor !== cursor) return undefined;
+  }
+  if (cursor === "0" && receipts.length > 0) return undefined;
+  return {
+    kind: "snapshot",
+    version: frameVersion,
+    identity,
+    cursor,
+    state,
+    recent: receipts.map((item) => item.frame),
+    receipts,
+  };
+}
+
+function mutableState(state: EventProjectionState): MutableState {
+  return {
+    submissions: new Map(state.submissions.map((item) => [item.submissionId, item])),
+    completedStreams: new Map(state.completedStreams.map((item) => [executionKey(item), item])),
+    approvals: new Map(state.waitingApprovals.map((item) => [item.approvalId, item])),
+    runtime: state.runtime,
+  };
+}
+
+function applyEvent(state: MutableState, event: LifecycleEvent): boolean {
+  if (event.kind === "submission.accepted") {
+    if (
+      state.submissions.has(event.submissionId) ||
+      state.submissions.size >= MAX_PROJECTION_ENTRIES
+    )
+      return false;
+    state.submissions.set(event.submissionId, {
+      submissionId: event.submissionId,
+      disposition: event.disposition,
+      execution: event.execution,
+      terminal: null,
+    });
+    return true;
+  }
+  if (event.kind === "submission.terminal") {
+    const prior = state.submissions.get(event.submissionId);
+    if (!prior || prior.terminal !== null) return false;
+    state.submissions.set(event.submissionId, { ...prior, terminal: event.outcome });
+    return true;
+  }
+  if (event.kind === "stream.completed") {
+    const key = executionKey(event.execution);
+    // ponytail: each stream checks at most 128 submissions; index by execution if that cap grows.
+    if (
+      state.completedStreams.has(key) ||
+      ![...state.submissions.values()].some(
+        (item) =>
+          item.disposition === "started" &&
+          item.execution &&
+          sameExecution(item.execution, event.execution),
+      )
+    )
+      return false;
+    if (state.completedStreams.size >= MAX_PROJECTION_ENTRIES) return false;
+    state.completedStreams.set(key, event.execution);
+    return true;
+  }
+  if (event.kind === "approval.waiting") {
+    const submission = state.submissions.get(event.submissionId);
+    if (
+      state.approvals.has(event.approvalId) ||
+      state.approvals.size >= MAX_PROJECTION_ENTRIES ||
+      !submission?.execution ||
+      submission.terminal !== null ||
+      !sameExecution(submission.execution, event.execution)
+    )
+      return false;
+    state.approvals.set(event.approvalId, {
+      approvalId: event.approvalId,
+      submissionId: event.submissionId,
+      execution: event.execution,
+    });
+    return true;
+  }
+  state.runtime = event.state;
+  return true;
+}
+
+function repair(
+  reason: Extract<ReplayResult, { status: "repair-required" }>["reason"],
+): ReplayResult {
+  return { status: "repair-required", reason };
+}
+
+/** Reconstruct a bounded view from a snapshot and raw event frames; never submits or resumes work. */
+export function replayEventProjection(
+  snapshotFrame: Uint8Array,
+  eventFrames: readonly Uint8Array[],
+): ReplayResult {
+  if (eventFrames.length > MAX_REPLAY_EVENTS)
+    return { status: "rejected", reason: "limit-exceeded" };
+  let byteCount = snapshotFrame.byteLength;
+  for (const frame of eventFrames) {
+    byteCount += frame.byteLength;
+    if (byteCount > MAX_REPLAY_BYTES) return { status: "rejected", reason: "limit-exceeded" };
+  }
+
+  let parsedSnapshot: ControlValue;
+  try {
+    parsedSnapshot = parseControlFrame(snapshotFrame).value;
+  } catch {
+    return { status: "rejected", reason: "invalid-frame" };
+  }
+  const snapshotFields = asObject(parsedSnapshot);
+  const snapshotVersion = snapshotFields && version(snapshotFields["version"]);
+  if (!snapshotVersion) return { status: "rejected", reason: "invalid-snapshot" };
+  if (snapshotVersion.major !== PROTOCOL_MAJOR) return repair("unsupported-major");
+  const initial = snapshot(parsedSnapshot);
+  if (!initial) return { status: "rejected", reason: "invalid-snapshot" };
+
+  const state = mutableState(initial.state);
+  const receipts = [...initial.receipts];
+  const seen = new Map(receipts.map((item) => [item.frame.cursor, item.logicalIdentity]));
+  let highWater = initial.cursor;
+  let duplicates = 0;
+
+  for (const frameBytes of eventFrames) {
+    let parsed: ReturnType<typeof parseControlFrame>;
+    try {
+      parsed = parseControlFrame(frameBytes);
+    } catch {
+      return { status: "rejected", reason: "invalid-frame" };
+    }
+    const fields = asObject(parsed.value);
+    const frameVersion = fields && version(fields["version"]);
+    if (!frameVersion) return { status: "rejected", reason: "invalid-event" };
+    if (frameVersion.major !== PROTOCOL_MAJOR || frameVersion.major !== initial.version.major)
+      return repair("unsupported-major");
+    const event = eventEnvelope(parsed.value);
+    if (!event) return { status: "rejected", reason: "invalid-event" };
+    const eventIdentity = canonicalEventIdentity(event);
+    if (eventIdentity === undefined) return { status: "rejected", reason: "invalid-event" };
+    const mismatch = identityMismatch(initial.identity, event.identity);
+    if (mismatch) return repair(mismatch);
+
+    const eventCursor = BigInt(event.cursor);
+    const highWaterValue = BigInt(highWater);
+    if (eventCursor <= highWaterValue) {
+      const prior = seen.get(event.cursor);
+      if (prior === undefined) return repair("stale-cursor");
+      if (prior !== eventIdentity) return { status: "conflict", reason: "cursor-payload-mismatch" };
+      duplicates++;
+      continue;
+    }
+    const expected = highWaterValue + 1n;
+    if (eventCursor !== expected) return repair("cursor-gap");
+    if (!applyEvent(state, event.event))
+      return { status: "conflict", reason: "lifecycle-conflict" };
+
+    highWater = event.cursor;
+    receipts.push({ frame: event, logicalIdentity: eventIdentity });
+    seen.set(event.cursor, eventIdentity);
+    if (receipts.length > MAX_EVENT_RECEIPTS) {
+      const expired = receipts.shift();
+      if (expired) seen.delete(expired.frame.cursor);
+    }
+  }
+
+  return {
+    status: "applied",
+    duplicates,
+    projection: {
+      version: initial.version,
+      identity: initial.identity,
+      cursor: highWater,
+      submissions: [...state.submissions.values()],
+      completedStreams: [...state.completedStreams.values()],
+      waitingApprovals: [...state.approvals.values()],
+      runtime: state.runtime,
+      recent: receipts.map((item) => item.frame),
+    },
+  };
+}

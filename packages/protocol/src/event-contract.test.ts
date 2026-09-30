@@ -1,0 +1,224 @@
+import { expect, it } from "vitest";
+import { replayEventProjection } from "./event-contract.ts";
+
+const encoder = new TextEncoder();
+const snapshotFrame = encoder.encode(
+  '{"kind":"snapshot","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740992","state":{"submissions":[],"completedStreams":[],"waitingApprovals":[],"runtime":"unknown"},"recent":[]}\n',
+);
+
+const started = encoder.encode(
+  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740993","event":{"kind":"submission.accepted","submissionId":"s-started","disposition":"started","execution":{"profileId":"profile-1","runId":"run-1","generation":"generation-1","configRevision":"revision-1"}}}\n',
+);
+const startedReordered = encoder.encode(
+  '{"event":{"execution":{"configRevision":"revision-1","generation":"generation-1","runId":"run-1","profileId":"profile-1"},"disposition":"started","submissionId":"s-started","kind":"submission.accepted"},"cursor":"9007199254740993","identity":{"sessionId":"session-1","historyId":"history-1","runtimeId":"runtime-1"},"version":{"minor":0,"major":1},"kind":"event"}\n',
+);
+const queued = encoder.encode(
+  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740994","event":{"kind":"submission.accepted","submissionId":"s-queued","disposition":"queued","execution":{"profileId":"profile-1","runId":"run-2","generation":"generation-1","configRevision":"revision-1"}}}\n',
+);
+const handled = encoder.encode(
+  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740995","event":{"kind":"submission.accepted","submissionId":"s-handled","disposition":"handled","execution":null}}\n',
+);
+const approval = encoder.encode(
+  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740996","event":{"kind":"approval.waiting","approvalId":"approval-1","submissionId":"s-started","execution":{"profileId":"profile-1","runId":"run-1","generation":"generation-1","configRevision":"revision-1"}}}\n',
+);
+const active = encoder.encode(
+  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740997","event":{"kind":"runtime.quiescence","state":"active"}}\n',
+);
+const streamComplete = encoder.encode(
+  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740998","event":{"kind":"stream.completed","execution":{"profileId":"profile-1","runId":"run-1","generation":"generation-1","configRevision":"revision-1"}}}\n',
+);
+const handledTerminal = encoder.encode(
+  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740999","event":{"kind":"submission.terminal","submissionId":"s-handled","outcome":"completed"}}\n',
+);
+
+function requireApplied(result: ReturnType<typeof replayEventProjection>) {
+  if (result.status !== "applied")
+    throw new Error(`expected applied projection, got ${result.status}`);
+  return result;
+}
+
+it("replay reconstructs dispositions without resubmitting work", () => {
+  const accepted = requireApplied(
+    replayEventProjection(snapshotFrame, [started, startedReordered, queued, handled]),
+  );
+  expect(accepted.duplicates).toBe(1);
+  expect(accepted.projection.cursor).toBe("9007199254740995");
+  expect(
+    accepted.projection.submissions.map(({ submissionId, disposition, execution, terminal }) => ({
+      submissionId,
+      disposition,
+      execution,
+      terminal,
+    })),
+  ).toEqual([
+    {
+      submissionId: "s-started",
+      disposition: "started",
+      execution: {
+        profileId: "profile-1",
+        runId: "run-1",
+        generation: "generation-1",
+        configRevision: "revision-1",
+      },
+      terminal: null,
+    },
+    {
+      submissionId: "s-queued",
+      disposition: "queued",
+      execution: {
+        profileId: "profile-1",
+        runId: "run-2",
+        generation: "generation-1",
+        configRevision: "revision-1",
+      },
+      terminal: null,
+    },
+    { submissionId: "s-handled", disposition: "handled", execution: null, terminal: null },
+  ]);
+  expect(accepted.projection.completedStreams).toEqual([]);
+  expect(accepted.projection.waitingApprovals).toEqual([]);
+  expect(accepted.projection.runtime).toBe("unknown");
+
+  const reconstructed = requireApplied(
+    replayEventProjection(snapshotFrame, [
+      started,
+      queued,
+      handled,
+      approval,
+      active,
+      streamComplete,
+      handledTerminal,
+    ]),
+  );
+  const projection = reconstructed.projection;
+  expect(projection.cursor).toBe("9007199254740999");
+  expect(
+    projection.submissions.find(({ submissionId }) => submissionId === "s-started")?.terminal,
+  ).toBeNull();
+  expect(
+    projection.submissions.find(({ submissionId }) => submissionId === "s-queued")?.terminal,
+  ).toBeNull();
+  expect(
+    projection.submissions.find(({ submissionId }) => submissionId === "s-handled")?.terminal,
+  ).toBe("completed");
+  expect(projection.completedStreams).toEqual([
+    {
+      profileId: "profile-1",
+      runId: "run-1",
+      generation: "generation-1",
+      configRevision: "revision-1",
+    },
+  ]);
+  expect(projection.waitingApprovals).toEqual([
+    {
+      approvalId: "approval-1",
+      submissionId: "s-started",
+      execution: {
+        profileId: "profile-1",
+        runId: "run-1",
+        generation: "generation-1",
+        configRevision: "revision-1",
+      },
+    },
+  ]);
+  expect(projection.runtime).toBe("active");
+
+  const quiescentOnly = requireApplied(
+    replayEventProjection(snapshotFrame, [
+      encoder.encode(
+        '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740993","event":{"kind":"runtime.quiescence","state":"quiescent"}}\n',
+      ),
+    ]),
+  );
+  expect(quiescentOnly.projection.runtime).toBe("quiescent");
+  expect(quiescentOnly.projection.submissions).toEqual([]);
+  expect(quiescentOnly.projection.completedStreams).toEqual([]);
+
+  const changedDuplicate = encoder.encode(
+    '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740993","event":{"kind":"submission.accepted","submissionId":"s-started","disposition":"queued","execution":{"profileId":"profile-1","runId":"run-1","generation":"generation-1","configRevision":"revision-1"}}}\n',
+  );
+  expect(replayEventProjection(snapshotFrame, [started, changedDuplicate])).toEqual({
+    status: "conflict",
+    reason: "cursor-payload-mismatch",
+  });
+
+  const staleCursor = encoder.encode(
+    '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740992","event":{"kind":"runtime.quiescence","state":"active"}}\n',
+  );
+  expect(replayEventProjection(snapshotFrame, [staleCursor])).toEqual({
+    status: "repair-required",
+    reason: "stale-cursor",
+  });
+
+  const staleHistory = encoder.encode(
+    '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-restored","sessionId":"session-1"},"cursor":"9007199254740993","event":{"kind":"runtime.quiescence","state":"active"}}\n',
+  );
+  expect(replayEventProjection(snapshotFrame, [staleHistory])).toEqual({
+    status: "repair-required",
+    reason: "history-mismatch",
+  });
+
+  const staleRuntime = encoder.encode(
+    '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-replaced","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740993","event":{"kind":"runtime.quiescence","state":"active"}}\n',
+  );
+  expect(replayEventProjection(snapshotFrame, [staleRuntime])).toEqual({
+    status: "repair-required",
+    reason: "runtime-mismatch",
+  });
+
+  const staleSession = encoder.encode(
+    '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-replaced"},"cursor":"9007199254740993","event":{"kind":"runtime.quiescence","state":"active"}}\n',
+  );
+  expect(replayEventProjection(snapshotFrame, [staleSession])).toEqual({
+    status: "repair-required",
+    reason: "session-mismatch",
+  });
+
+  const gap = encoder.encode(
+    '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740994","event":{"kind":"runtime.quiescence","state":"active"}}\n',
+  );
+  expect(replayEventProjection(snapshotFrame, [gap])).toEqual({
+    status: "repair-required",
+    reason: "cursor-gap",
+  });
+
+  const unsupportedMajor = encoder.encode(
+    '{"kind":"event","version":{"major":2,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740993","event":{"kind":"runtime.quiescence","state":"active"}}\n',
+  );
+  expect(replayEventProjection(snapshotFrame, [unsupportedMajor])).toEqual({
+    status: "repair-required",
+    reason: "unsupported-major",
+  });
+
+  const unknownAuthorityField = encoder.encode(
+    '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740993","event":{"kind":"runtime.quiescence","state":"active","permission":"admin"}}\n',
+  );
+  expect(replayEventProjection(snapshotFrame, [unknownAuthorityField])).toEqual({
+    status: "rejected",
+    reason: "invalid-event",
+  });
+
+  const missingExecution = encoder.encode(
+    '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740993","event":{"kind":"submission.accepted","submissionId":"s-handled","disposition":"handled"}}\n',
+  );
+  expect(replayEventProjection(snapshotFrame, [missingExecution])).toEqual({
+    status: "rejected",
+    reason: "invalid-event",
+  });
+
+  expect(replayEventProjection(snapshotFrame, Array(129).fill(active))).toEqual({
+    status: "rejected",
+    reason: "limit-exceeded",
+  });
+
+  for (const result of [
+    replayEventProjection(snapshotFrame, [staleCursor]),
+    replayEventProjection(snapshotFrame, [staleHistory]),
+    replayEventProjection(snapshotFrame, [staleRuntime]),
+    replayEventProjection(snapshotFrame, [staleSession]),
+    replayEventProjection(snapshotFrame, [gap]),
+  ]) {
+    expect(result.status).toBe("repair-required");
+    expect(result).not.toHaveProperty("projection");
+  }
+});
