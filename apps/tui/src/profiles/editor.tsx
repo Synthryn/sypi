@@ -112,7 +112,7 @@ export function createProfileEditor(initial: ProfileEditorIdentity, peer: Profil
               <Button
                 label="Discard"
                 commandId="profile.discard"
-                disabled={!canEdit || saving}
+                disabled={resolved === null || resolved.profileId !== identity.id || saving}
                 className="bg-raised"
               >
                 Discard

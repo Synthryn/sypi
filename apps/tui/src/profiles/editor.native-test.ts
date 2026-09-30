@@ -270,6 +270,38 @@ void test("profile edits remain temporary and save conflicts retain drafts", asy
     assert.ok(renderer.screen.captureText().includes("Appearance: solarized"));
     assert.equal(theme(catalog, "observer", "profile-work"), "solarized");
 
+    const workDraft = catalog.getDraft(editorClient, "profile-work");
+    assert.ok(workDraft);
+    catalog.updateDraft(editorClient, "profile-work", {
+      ...workDraft.sections,
+      appearance: {
+        ...workDraft.sections.appearance,
+        source: { kind: "follow", profileId: "profile-work", section: "appearance" },
+      },
+    });
+    const rejected = catalog.resolve(editorClient, "profile-work");
+    assert.ok(rejected.draftError);
+    assert.equal(theme(catalog, editorClient, "profile-work"), "solarized");
+    editor.updateSelectedProfile({ id: "profile-work", label: "Work" });
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    const rejectedFrame = renderer.screen.captureText();
+    assert.ok(rejectedFrame.includes("Preview rejected"), rejectedFrame);
+    assert.ok(rejectedFrame.includes("Appearance: solarized"), rejectedFrame);
+    assert.ok(rejectedFrame.includes("Source: saved here"), rejectedFrame);
+
+    const recover = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Discard" }),
+    );
+    assertAction(recover, "pointer", "profile.discard");
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    const recoveredFrame = renderer.screen.captureText();
+    assert.ok(recoveredFrame.includes("Appearance: solarized"), recoveredFrame);
+    assert.ok(!recoveredFrame.includes("Preview rejected"), recoveredFrame);
+    assert.equal(catalog.resolve(editorClient, "profile-work").draftError, undefined);
+    assert.equal(theme(catalog, editorClient, "profile-work"), "solarized");
+
     const darkSwitch = renderer.screen.getByRole("switch", { name: "Dark appearance" });
     const bounds = darkSwitch.node?.bounds;
     assert.ok(bounds);
