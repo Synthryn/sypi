@@ -1,8 +1,23 @@
 /** @jsxImportSource sytui */
 
-import { createAppSource } from "sytui";
-import { AppShell, Button, Panel, Stack, StatusBar, Switch, Text, cx } from "sytui/ui";
-import type { ProfileDraftSaveResult } from "../../../../packages/runtime/src/profiles/drafts.ts";
+import { createAppSource, createControllerSource } from "sytui";
+import {
+  AppShell,
+  Button,
+  Input,
+  Panel,
+  Stack,
+  StatusBar,
+  Switch,
+  Text,
+  TextInputController,
+  cx,
+} from "sytui/ui";
+import type {
+  ProfileDraftCopyResult,
+  ProfileDraftCreateResult,
+  ProfileDraftSaveResult,
+} from "../../../../packages/runtime/src/profiles/drafts.ts";
 import type {
   FieldProvenance,
   ResolvedProfile,
@@ -19,6 +34,11 @@ export interface ProfileEditorPeer {
   setAppearanceTheme(profileId: string, theme: "light" | "dark"): void;
   discardDraft(profileId: string): boolean;
   saveDraft(profileId: string): ProfileDraftSaveResult | Promise<ProfileDraftSaveResult>;
+  createProfile(displayName: string): ProfileDraftCreateResult | Promise<ProfileDraftCreateResult>;
+  saveDraftAsCopy(
+    sourceProfileId: string,
+    displayName: string,
+  ): ProfileDraftCopyResult | Promise<ProfileDraftCopyResult>;
 }
 
 function themeValue(profile: ResolvedProfile | null): string {
@@ -40,20 +60,24 @@ export function createProfileEditor(initial: ProfileEditorIdentity, peer: Profil
   let selectionRevision = 0;
   let saving = false;
   let disposed = false;
+  const profileName = new TextInputController({ maxLength: 120 });
 
   const appSource = createAppSource({
     initialState: null,
     render: (_state, context) => {
       const columns = context?.viewport.columns ?? 80;
       const rows = context?.viewport.rows ?? 24;
+      const compact = columns <= 40 || rows <= 24;
       const theme = themeValue(resolved);
       const provenance = resolved?.sections.appearance.provenance["/theme"];
       const canEdit =
         resolved !== null && resolved.profileId === identity.id && !resolved.draftError;
+      const canUseCurrent = resolved !== null && resolved.profileId === identity.id;
+      const failed = /conflict|failed|invalid|required/u.test(status);
 
       return (
         <AppShell
-          className={cx("col", "gap-1", "bg-canvas")}
+          className={cx("col", compact ? undefined : "gap-1", "bg-canvas")}
           columns={columns}
           rows={rows}
           label="SyPi profile editor"
@@ -82,7 +106,14 @@ export function createProfileEditor(initial: ProfileEditorIdentity, peer: Profil
           statusBarLabel="profile editor status"
         >
           <Panel
-            className={cx("col", "gap-1", "p-1", "bg-surface", "border-border", "grow")}
+            className={cx(
+              "col",
+              compact ? undefined : "gap-1",
+              "p-1",
+              "bg-surface",
+              "border-border",
+              "grow",
+            )}
             label="profile settings"
           >
             <Text className="fg-accent bold" text={`Profile: ${identity.label}`} tone="accent" />
@@ -126,10 +157,34 @@ export function createProfileEditor(initial: ProfileEditorIdentity, peer: Profil
                 Save
               </Button>
             </Stack>
+            <Input
+              controller={profileName}
+              disabled={saving}
+              label="New profile name"
+              placeholder="Profile name"
+            />
+            <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+              <Button
+                label="Create profile"
+                commandId="profile.create"
+                disabled={saving}
+                className="bg-raised"
+              >
+                Create profile
+              </Button>
+              <Button
+                label="Save as copy"
+                commandId="profile.copy"
+                disabled={!canUseCurrent || saving}
+                className="bg-raised"
+              >
+                Save as copy
+              </Button>
+            </Stack>
             <Text
-              className={status.includes("conflict") ? "fg-danger" : "fg-muted"}
+              className={failed ? "fg-danger" : "fg-muted"}
               text={status}
-              tone={status.includes("conflict") ? "danger" : "muted"}
+              tone={failed ? "danger" : "muted"}
             />
           </Panel>
         </AppShell>
@@ -151,10 +206,70 @@ export function createProfileEditor(initial: ProfileEditorIdentity, peer: Profil
     appSource.invalidate();
   }
 
+  function createOrCopy(
+    profileId: string,
+    revision: number,
+    operation: "create" | "copy",
+    request: () =>
+      | ProfileDraftCreateResult
+      | ProfileDraftCopyResult
+      | Promise<ProfileDraftCreateResult>
+      | Promise<ProfileDraftCopyResult>,
+  ): void {
+    if (saving || disposed) return;
+    saving = true;
+    status = operation === "create" ? "Creating profile" : "Saving as copy";
+    refresh();
+    const stillSelected = (): boolean =>
+      !disposed && revision === selectionRevision && identity.id === profileId;
+    const fail = (message: string): void => {
+      if (!stillSelected()) return;
+      saving = false;
+      status = message;
+      refresh();
+    };
+    let response:
+      | ProfileDraftCreateResult
+      | ProfileDraftCopyResult
+      | Promise<ProfileDraftCreateResult>
+      | Promise<ProfileDraftCopyResult>;
+    try {
+      response = request();
+    } catch {
+      fail(`${operation === "create" ? "Create" : "Copy"} failed · draft kept`);
+      return;
+    }
+    void Promise.resolve(response).then(
+      (result) => {
+        if (!stillSelected()) return;
+        saving = false;
+        if (result.status === "created" || result.status === "copied") {
+          identity = { id: result.profile.id, label: result.profile.displayName };
+          selectionRevision++;
+          profileName.setValue("");
+          status = operation === "create" ? "Profile created" : "Saved as copy";
+          loadProfile();
+        } else if (result.status === "conflict") {
+          status = "Copy conflict · draft kept";
+        } else {
+          status = `${operation === "create" ? "Create" : "Copy"} invalid · draft kept`;
+        }
+        refresh();
+        return null;
+      },
+      () => {
+        fail(`${operation === "create" ? "Create" : "Copy"} failed · draft kept`);
+        return null;
+      },
+    );
+  }
+
   loadProfile();
 
+  const source = createControllerSource({ controllers: { profileName }, source: appSource });
+
   return {
-    source: appSource,
+    source,
     toggleTheme(): void {
       if (resolved === null || resolved.profileId !== identity.id || resolved.draftError || saving)
         return;
@@ -218,6 +333,19 @@ export function createProfileEditor(initial: ProfileEditorIdentity, peer: Profil
         },
       );
     },
+    create(): void {
+      const profileId = identity.id;
+      const revision = selectionRevision;
+      const displayName = profileName.snapshot.value;
+      createOrCopy(profileId, revision, "create", () => peer.createProfile(displayName));
+    },
+    saveAsCopy(): void {
+      if (resolved === null || resolved.profileId !== identity.id) return;
+      const profileId = identity.id;
+      const revision = selectionRevision;
+      const displayName = profileName.snapshot.value;
+      createOrCopy(profileId, revision, "copy", () => peer.saveDraftAsCopy(profileId, displayName));
+    },
     updateSelectedProfile(next: ProfileEditorIdentity): void {
       if (disposed) return;
       selectionRevision++;
@@ -230,7 +358,8 @@ export function createProfileEditor(initial: ProfileEditorIdentity, peer: Profil
     dispose(): void {
       disposed = true;
       selectionRevision++;
-      appSource.dispose();
+      source.dispose();
+      profileName.dispose();
     },
   };
 }

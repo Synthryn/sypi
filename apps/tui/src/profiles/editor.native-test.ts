@@ -140,6 +140,9 @@ void test("profile edits remain temporary and save conflicts retain drafts", asy
       };
       return response.promise;
     },
+    createProfile: (displayName) => catalog.createProfile("profile-created", displayName),
+    saveDraftAsCopy: (sourceProfileId, displayName) =>
+      catalog.saveDraftAsCopy(editorClient, sourceProfileId, "profile-copy", displayName),
   };
   const editor = createProfileEditor({ id: "profile-work", label: "Work" }, peer);
   let renderer: ReturnType<typeof testRender>;
@@ -323,6 +326,284 @@ void test("profile edits remain temporary and save conflicts retain drafts", asy
           viewport: { columns: renderer.frame.columns, rows: renderer.frame.rows },
           frame: renderer.screen.captureText(),
           switch: renderer.screen.queryByRole("switch", { name: "Dark appearance" }),
+          layout: renderer.output.rendered.layout,
+          hitRegions: renderer.output.rendered.hitRegions,
+          nativeGeometry: renderer.native.applied.geometry ?? renderer.native.geometry ?? null,
+        },
+        (_key, value: unknown) => (typeof value === "bigint" ? value.toString() : value),
+        2,
+      ),
+    );
+    throw cause;
+  } finally {
+    assert.equal(renderer.dispose().ok, true);
+    editor.dispose();
+  }
+
+  assert.equal(renderer.snapshot.status, "disposed");
+});
+
+void test("create and copy preserve the original profile draft", async (context) => {
+  const profiles = new Map<string, ProfileEntry>([
+    [
+      "appearance-base",
+      available("appearance-base", "Shared appearance", "base-1", {
+        appearance: { local: { theme: "light" } },
+      }),
+    ],
+    [
+      "profile-work",
+      available("profile-work", "Work", "work-1", {
+        appearance: {
+          source: { kind: "follow", profileId: "appearance-base", section: "appearance" },
+        },
+      }),
+    ],
+    [
+      "profile-personal",
+      available("profile-personal", "Personal", "personal-1", {
+        appearance: { local: { theme: "light" } },
+      }),
+    ],
+  ]);
+  const catalog = new ProfileDraftCatalog({
+    profiles,
+    schemas,
+    builtin: {
+      revision: "builtin-1",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "light" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    } satisfies ResolutionInput["builtin"],
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  const editorClient = "create-copy-editor";
+  const concurrentClient = "create-copy-concurrent";
+  let identitySequence = 0;
+  let delayNextCreate = false;
+  let deliverLateCreate: (() => void) | undefined;
+  const peer: ProfileEditorPeer = {
+    openDraft: (profileId) => {
+      catalog.openDraft(editorClient, profileId);
+    },
+    resolveDraft: (profileId) => catalog.resolve(editorClient, profileId),
+    setAppearanceTheme: (profileId, value) => updateTheme(catalog, editorClient, profileId, value),
+    discardDraft: (profileId) => catalog.discardDraft(editorClient, profileId),
+    saveDraft: (profileId) => catalog.saveDraft(editorClient, profileId),
+    createProfile(displayName) {
+      const result = catalog.createProfile(`generated-${++identitySequence}`, displayName);
+      if (!delayNextCreate) return result;
+      delayNextCreate = false;
+      const response = deferred<ReturnType<typeof catalog.createProfile>>();
+      deliverLateCreate = () => response.resolve(result);
+      return response.promise;
+    },
+    saveDraftAsCopy(sourceProfileId, displayName) {
+      return catalog.saveDraftAsCopy(
+        editorClient,
+        sourceProfileId,
+        `generated-${++identitySequence}`,
+        displayName,
+      );
+    },
+  };
+  const editor = createProfileEditor({ id: "profile-work", label: "Work" }, peer);
+  let renderer: ReturnType<typeof testRender>;
+  try {
+    renderer = testRender(editor.source, {
+      viewport: { columns: 40, rows: 28 },
+      actions: {
+        "profile.theme.toggle": () => editor.toggleTheme(),
+        "profile.discard": () => editor.discard(),
+        "profile.save": () => editor.save(),
+        "profile.create": () => editor.create(),
+        "profile.copy": () => editor.saveAsCopy(),
+      },
+    });
+  } catch (cause) {
+    context.diagnostic(
+      JSON.stringify({
+        failure:
+          cause instanceof ComponentTestRendererException
+            ? { name: cause.name, error: cause.error }
+            : {
+                name: cause instanceof Error ? cause.name : typeof cause,
+                message: cause instanceof Error ? cause.message : null,
+              },
+        viewport: { columns: 40, rows: 28 },
+        frame: null,
+        publicBounds: null,
+        nativeGeometry: null,
+      }),
+    );
+    editor.dispose();
+    throw cause;
+  }
+
+  async function enterName(value: string): Promise<void> {
+    const input = renderer.screen.getByRole("textbox", { name: "New profile name" });
+    const focused = await renderer.user.clickTarget(input);
+    if (!focused.ok) throw new Error(focused.error.code);
+    const filled = await renderer.user.fill(value);
+    if (!filled.ok) throw new Error(filled.error.code);
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+  }
+
+  try {
+    assert.equal(renderer.native.acknowledgement.accepted, true);
+    assert.equal(renderer.native.applied.columns, 40);
+    assert.ok(renderer.screen.captureText().includes("Profile: Work"));
+    assert.ok(renderer.screen.queryByRole("textbox", { name: "New profile name" }));
+
+    const darkSwitch = renderer.screen.getByRole("switch", { name: "Dark appearance" });
+    const mouseEdit = await renderer.user.clickTarget(darkSwitch);
+    assertAction(mouseEdit, "pointer", "profile.theme.toggle");
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    assert.equal(theme(catalog, editorClient, "profile-work"), "dark");
+    assert.equal(theme(catalog, "observer", "profile-work"), "light");
+
+    const keyboardEdit = await renderer.user.keyboard({ key: "Enter" });
+    assertAction(keyboardEdit, "keyboard", "profile.theme.toggle");
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    assert.equal(theme(catalog, editorClient, "profile-work"), "light");
+    const secondKeyboardEdit = await renderer.user.keyboard({ key: "Enter" });
+    assertAction(secondKeyboardEdit, "keyboard", "profile.theme.toggle");
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    assert.equal(theme(catalog, editorClient, "profile-work"), "dark");
+
+    await enterName("Fresh");
+    const create = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Create profile" }),
+    );
+    assertAction(create, "pointer", "profile.create");
+    await renderer.screen.waitForText(/Profile created/u);
+    await editor.source.whenIdle();
+    const freshFrame = renderer.screen.captureText();
+    assert.ok(freshFrame.includes("Profile: Fresh"), freshFrame);
+    assert.ok(freshFrame.includes("ID: generated-1"), freshFrame);
+    assert.ok(freshFrame.includes("Appearance: light"), freshFrame);
+    assert.equal(theme(catalog, "observer", "profile-work"), "light");
+    assert.equal(theme(catalog, editorClient, "profile-work"), "dark");
+
+    editor.updateSelectedProfile({ id: "profile-work", label: "Work" });
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    assert.ok(renderer.screen.captureText().includes("Appearance: dark"));
+    await enterName("Working copy");
+    const copy = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Save as copy" }),
+    );
+    assertAction(copy, "pointer", "profile.copy");
+    await renderer.screen.waitForText(/Saved as copy/u);
+    await editor.source.whenIdle();
+    const copyFrame = renderer.screen.captureText();
+    assert.ok(copyFrame.includes("Profile: Working copy"), copyFrame);
+    assert.ok(copyFrame.includes("ID: generated-2"), copyFrame);
+    assert.ok(copyFrame.includes("Appearance: dark"), copyFrame);
+    assert.equal(theme(catalog, "observer", "profile-work"), "light");
+    assert.equal(theme(catalog, "observer", "generated-2"), "dark");
+    assert.equal(theme(catalog, editorClient, "profile-work"), "dark");
+
+    catalog.openDraft(concurrentClient, "profile-work");
+    updateTheme(catalog, concurrentClient, "profile-work", "solarized");
+    assert.equal(catalog.saveDraft(concurrentClient, "profile-work").status, "saved");
+    editor.updateSelectedProfile({ id: "profile-work", label: "Work" });
+    await editor.source.whenIdle();
+    await enterName("Conflicted copy");
+    const conflict = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Save as copy" }),
+    );
+    assertAction(conflict, "pointer", "profile.copy");
+    await renderer.screen.waitForText(/Copy conflict/u);
+    await editor.source.whenIdle();
+    const conflictFrame = renderer.screen.captureText();
+    assert.ok(conflictFrame.includes("Profile: Work"), conflictFrame);
+    assert.ok(conflictFrame.includes("ID: profile-work"), conflictFrame);
+    assert.ok(conflictFrame.includes("Copy conflict"), conflictFrame);
+    assert.equal(theme(catalog, editorClient, "profile-work"), "dark");
+    assert.equal(theme(catalog, "observer", "profile-work"), "solarized");
+
+    await enterName("");
+    const invalid = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Save as copy" }),
+    );
+    assertAction(invalid, "pointer", "profile.copy");
+    await renderer.screen.waitForText(/Copy invalid/u);
+    await editor.source.whenIdle();
+    const invalidFrame = renderer.screen.captureText();
+    assert.ok(invalidFrame.includes("Profile: Work"), invalidFrame);
+    assert.ok(invalidFrame.includes("Copy invalid"), invalidFrame);
+    assert.equal(theme(catalog, editorClient, "profile-work"), "dark");
+
+    delayNextCreate = true;
+    await enterName("Late profile");
+    const lateCreate = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Create profile" }),
+    );
+    assertAction(lateCreate, "pointer", "profile.create");
+    assert.ok(deliverLateCreate);
+    editor.updateSelectedProfile({ id: "profile-personal", label: "Personal" });
+    await editor.source.whenIdle();
+    deliverLateCreate();
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    const lateFrame = renderer.screen.captureText();
+    assert.ok(lateFrame.includes("Profile: Personal"), lateFrame);
+    assert.ok(lateFrame.includes("ID: profile-personal"), lateFrame);
+    assert.ok(!lateFrame.includes("Profile: Late profile"), lateFrame);
+    assert.ok(!lateFrame.includes("ID: generated-5"), lateFrame);
+    assert.equal(theme(catalog, editorClient, "profile-work"), "dark");
+
+    const workDraft = catalog.getDraft(editorClient, "profile-work");
+    assert.ok(workDraft);
+    catalog.updateDraft(editorClient, "profile-work", {
+      ...workDraft.sections,
+      appearance: {
+        ...workDraft.sections.appearance,
+        source: { kind: "follow", profileId: "profile-work", section: "appearance" },
+      },
+    });
+    editor.updateSelectedProfile({ id: "profile-work", label: "Work" });
+    await editor.source.whenIdle();
+    assert.ok(renderer.screen.captureText().includes("Preview rejected"));
+    const discard = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Discard" }),
+    );
+    assertAction(discard, "pointer", "profile.discard");
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    const discardedFrame = renderer.screen.captureText();
+    assert.ok(discardedFrame.includes("Appearance: solarized"), discardedFrame);
+    assert.ok(!discardedFrame.includes("Preview rejected"), discardedFrame);
+    assert.equal(theme(catalog, editorClient, "profile-work"), "solarized");
+
+    const input = renderer.screen.getByRole("textbox", { name: "New profile name" });
+    assert.ok(input.node?.bounds);
+    assert.ok(input.node.bounds.width > 0);
+    assert.ok(input.node.bounds.column + input.node.bounds.width <= 40);
+    assert.equal(renderer.output.rendered.layout.viewport.columns, 40);
+    const geometry = renderer.native.applied.geometry ?? renderer.native.geometry;
+    assert.ok(geometry);
+    assert.ok(
+      geometry.placements.some(
+        ({ rect, visible }) => visible && rect.column >= 0 && rect.column + rect.width <= 40,
+      ),
+    );
+  } catch (cause) {
+    context.diagnostic(
+      JSON.stringify(
+        {
+          failure: cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
+          viewport: { columns: renderer.frame.columns, rows: renderer.frame.rows },
+          frame: renderer.screen.captureText(),
+          input: renderer.screen.queryByRole("textbox", { name: "New profile name" }),
           layout: renderer.output.rendered.layout,
           hitRegions: renderer.output.rendered.hitRegions,
           nativeGeometry: renderer.native.applied.geometry ?? renderer.native.geometry ?? null,
