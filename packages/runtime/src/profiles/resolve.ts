@@ -1,0 +1,468 @@
+import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
+
+// Internal resolution DTOs, not an editable or persisted profile format.
+export type ProfileSection =
+  | "authReferences"
+  | "appearance"
+  | "permissionRequests"
+  | "pluginConfiguration";
+export type FieldSchema = (
+  | { readonly kind: "string" | "number" | "boolean"; readonly binding?: "credential" | "model" }
+  | { readonly kind: "object"; readonly fields: Readonly<Record<string, FieldSchema>> }
+  | { readonly kind: "array"; readonly item: FieldSchema }
+  | { readonly kind: "collection"; readonly fields: Readonly<Record<string, FieldSchema>> }
+  | { readonly kind: "namespaces" }
+) & { readonly nullable?: boolean; readonly required?: boolean };
+export type SectionSchemas = Readonly<
+  Record<ProfileSection, FieldSchema & { readonly kind: "object" | "namespaces" }>
+>;
+export const REMOVE = Symbol("remove profile field");
+export interface PatchObject {
+  readonly [field: string]: PatchValue | undefined;
+}
+export type PatchValue = ControlValue | PatchObject | typeof REMOVE | CollectionUpdate;
+export type CollectionOperation =
+  | { readonly kind: "remove"; readonly id: string }
+  | { readonly kind: "enable"; readonly id: string; readonly enabled: boolean }
+  | { readonly kind: "override"; readonly id: string; readonly values: PatchObject };
+export interface CollectionUpdate {
+  readonly operations: readonly CollectionOperation[];
+}
+export interface FieldProvenance {
+  readonly kind: "builtin" | "configured" | "saved" | "draft";
+  readonly profileId: string | null;
+  readonly revision: string;
+  readonly state: "value" | "removed";
+}
+export interface ResolvedSection {
+  readonly values: ControlObject;
+  readonly provenance: Readonly<Record<string, FieldProvenance>>;
+}
+export type SectionSource =
+  | { readonly kind: "follow"; readonly profileId: string; readonly section: ProfileSection }
+  | { readonly kind: "snapshot"; readonly section: ResolvedSection }
+  | { readonly kind: "none" };
+export interface SectionDefinition {
+  readonly source?: SectionSource;
+  readonly local?: PatchObject;
+}
+export interface ProfileDefinition {
+  readonly id: string;
+  readonly displayName: string;
+  readonly revision: string;
+  readonly sections: Readonly<Partial<Record<ProfileSection, SectionDefinition>>>;
+}
+export type ProfileEntry =
+  | { readonly status: "available"; readonly definition: ProfileDefinition }
+  | { readonly status: "deleted" }
+  | { readonly status: "corrupt" }
+  | { readonly status: "unreadable" };
+export interface ProfileDraft {
+  readonly revision: string;
+  readonly sections: Readonly<Partial<Record<ProfileSection, SectionDefinition>>>;
+}
+export interface ResolutionInput {
+  readonly profileId: string;
+  readonly profiles: ReadonlyMap<string, ProfileEntry>;
+  readonly schemas: SectionSchemas;
+  readonly builtin: {
+    readonly revision: string;
+    readonly sections: Readonly<Record<ProfileSection, ControlObject>>;
+  };
+  readonly configured?: {
+    readonly revision: string;
+    readonly sections: Readonly<Partial<Record<ProfileSection, PatchObject>>>;
+  };
+  readonly bindings: Readonly<Record<"credential" | "model", ReadonlySet<string>>>;
+  readonly draft?: ProfileDraft;
+}
+export interface ProfileWarning {
+  readonly profileId: string;
+  readonly section: ProfileSection;
+  readonly reason: "deleted-source";
+}
+export interface ResolvedProfile {
+  readonly profileId: string;
+  readonly sections: Readonly<Record<ProfileSection, ResolvedSection>>;
+  readonly warnings: readonly ProfileWarning[];
+  readonly draftError?: string;
+}
+
+const SECTIONS: readonly ProfileSection[] = [
+  "authReferences",
+  "appearance",
+  "permissionRequests",
+  "pluginConfiguration",
+];
+
+function object(value: unknown): Record<string, unknown> {
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    ![Object.prototype, null].includes(Object.getPrototypeOf(value))
+  ) {
+    throw new TypeError("expected a configuration object");
+  }
+  return value as Record<string, unknown>;
+}
+
+function copyJson(value: unknown, depth = 0): ControlValue {
+  if (depth > 64) throw new TypeError("configuration nesting exceeds 64");
+  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (Array.isArray(value)) return value.map((item: unknown) => copyJson(item, depth + 1));
+  const result: Record<string, ControlValue> = Object.create(null);
+  for (const [key, item] of Object.entries(object(value))) result[key] = copyJson(item, depth + 1);
+  return result;
+}
+
+function freeze<T>(value: T): T {
+  if (value !== null && typeof value === "object") {
+    for (const child of Object.values(value)) freeze(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+function pointer(path: string, field: string): string {
+  return `${path}/${field.replace(/~/gu, "~0").replace(/\//gu, "~1")}`;
+}
+function clearProvenance(provenance: Record<string, FieldProvenance>, path: string): void {
+  for (const key of Object.keys(provenance))
+    if (key === path || key.startsWith(`${path}/`)) Reflect.deleteProperty(provenance, key);
+}
+
+function merge(
+  schema: FieldSchema,
+  previous: ControlValue | undefined,
+  patch: unknown,
+  path: string,
+  provenance: Record<string, FieldProvenance>,
+  source: FieldProvenance,
+): ControlValue | undefined {
+  if (patch === REMOVE) {
+    clearProvenance(provenance, path);
+    provenance[path] = { ...source, state: "removed" };
+    return undefined;
+  }
+  if (patch === null) {
+    if (!schema.nullable) throw new TypeError(`null is not permitted at ${path}`);
+    clearProvenance(provenance, path);
+    provenance[path] = source;
+    return null;
+  }
+  if (schema.kind === "object" || schema.kind === "namespaces") {
+    const fields = object(patch);
+    const result = Object.assign(
+      Object.create(null),
+      previous === null || previous === undefined ? {} : object(previous),
+    ) as Record<string, ControlValue>;
+    if (previous === null) clearProvenance(provenance, path);
+    for (const [key, item] of Object.entries(fields)) {
+      if (item === undefined) throw new TypeError(`explicit undefined at ${pointer(path, key)}`);
+      const childPath = pointer(path, key);
+      if (schema.kind === "namespaces") {
+        clearProvenance(provenance, childPath);
+        if (item === REMOVE) {
+          Reflect.deleteProperty(result, key);
+          provenance[childPath] = { ...source, state: "removed" };
+        } else {
+          result[key] = copyJson(item);
+          provenance[childPath] = source;
+        }
+      } else {
+        if (!Object.hasOwn(schema.fields, key))
+          throw new TypeError(`unknown core field ${childPath}`);
+        const childSchema = schema.fields[key];
+        if (!childSchema) throw new TypeError(`missing declared schema ${childPath}`);
+        const merged = merge(childSchema, result[key], item, childPath, provenance, source);
+        if (merged === undefined) Reflect.deleteProperty(result, key);
+        else result[key] = merged;
+      }
+    }
+    if (Object.keys(fields).length === 0 && Object.keys(result).length === 0)
+      provenance[path] = source;
+    else Reflect.deleteProperty(provenance, path);
+    return result;
+  }
+  if (schema.kind === "collection" && !Array.isArray(patch)) {
+    Reflect.deleteProperty(provenance, path);
+    const operations = object(patch);
+    if (Object.keys(operations).length !== 1 || !Array.isArray(operations["operations"]))
+      throw new TypeError(`expected collection operations at ${path}`);
+    const items = (
+      previous === undefined || previous === null ? [] : copyJson(previous)
+    ) as ControlObject[];
+    if (!Array.isArray(items)) throw new TypeError(`expected collection at ${path}`);
+    const itemSchema: FieldSchema = { kind: "object", fields: schema.fields };
+    for (const raw of operations["operations"]) {
+      const operation = object(raw);
+      const id = operation["id"];
+      if (typeof id !== "string" || id.length === 0)
+        throw new TypeError(`invalid collection id at ${path}`);
+      const index = items.findIndex((item) => item["id"] === id);
+      const itemPath = pointer(path, id);
+      if (operation["kind"] === "remove") {
+        if (index < 0 || Object.keys(operation).length !== 2)
+          throw new TypeError(`invalid removal at ${itemPath}`);
+        items.splice(index, 1);
+        clearProvenance(provenance, itemPath);
+        provenance[itemPath] = { ...source, state: "removed" };
+      } else if (operation["kind"] === "enable") {
+        if (
+          index < 0 ||
+          Object.keys(operation).length !== 3 ||
+          typeof operation["enabled"] !== "boolean"
+        )
+          throw new TypeError(`invalid enable at ${itemPath}`);
+        items[index] = merge(
+          itemSchema,
+          items[index],
+          { enabled: operation["enabled"] },
+          itemPath,
+          provenance,
+          source,
+        ) as ControlObject;
+      } else if (operation["kind"] === "override") {
+        if (index < 0 || Object.keys(operation).length !== 3)
+          throw new TypeError(`invalid override at ${itemPath}`);
+        const values = object(operation["values"]);
+        if (Object.hasOwn(values, "id") || Object.hasOwn(values, "enabled"))
+          throw new TypeError(`identity or enable override at ${itemPath}`);
+        const updated = merge(
+          itemSchema,
+          items[index],
+          values,
+          itemPath,
+          provenance,
+          source,
+        ) as ControlObject;
+        items[index] = updated;
+      } else throw new TypeError(`unknown collection operation at ${itemPath}`);
+    }
+    return items;
+  }
+  const copied = copyJson(patch);
+  clearProvenance(provenance, path);
+  // Collection provenance uses stable IDs, never shifting array offsets.
+  if (schema.kind === "collection" && Array.isArray(copied)) {
+    for (const item of copied) {
+      const fields = object(item);
+      if (typeof fields["id"] !== "string") throw new TypeError(`invalid collection id at ${path}`);
+      merge(
+        { kind: "object", fields: schema.fields },
+        undefined,
+        item,
+        pointer(path, fields["id"]),
+        provenance,
+        source,
+      );
+    }
+  } else provenance[path] = source;
+  return copied;
+}
+
+function validate(
+  schema: FieldSchema,
+  value: ControlValue | undefined,
+  path: string,
+  bindings: ResolutionInput["bindings"],
+  complete = true,
+): void {
+  if (value === undefined) {
+    if (complete && schema.required) throw new TypeError(`required field missing at ${path}`);
+    return;
+  }
+  if (value === null) {
+    if (!schema.nullable) throw new TypeError(`null is not permitted at ${path}`);
+    return;
+  }
+  if (schema.kind === "object") {
+    const fields = object(value);
+    for (const key of Object.keys(fields))
+      if (!Object.hasOwn(schema.fields, key))
+        throw new TypeError(`unknown core field ${pointer(path, key)}`);
+    for (const [key, childSchema] of Object.entries(schema.fields))
+      validate(
+        childSchema,
+        fields[key] as ControlValue | undefined,
+        pointer(path, key),
+        bindings,
+        complete,
+      );
+  } else if (schema.kind === "namespaces") copyJson(object(value));
+  else if (schema.kind === "array" || schema.kind === "collection") {
+    if (!Array.isArray(value)) throw new TypeError(`expected array at ${path}`);
+    const ids = new Set<string>();
+    for (const [index, item] of value.entries()) {
+      if (schema.kind === "array")
+        validate(schema.item, item, pointer(path, String(index)), bindings, complete);
+      else {
+        const id = object(item)["id"];
+        if (typeof id !== "string" || id.length === 0 || ids.has(id))
+          throw new TypeError(`invalid or duplicate collection id at ${path}`);
+        ids.add(id);
+        validate(
+          { kind: "object", fields: schema.fields },
+          item,
+          pointer(path, id),
+          bindings,
+          complete,
+        );
+      }
+    }
+  } else {
+    if (typeof value !== schema.kind) throw new TypeError(`expected ${schema.kind} at ${path}`);
+    if (
+      complete &&
+      schema.binding &&
+      (typeof value !== "string" || !bindings[schema.binding].has(value))
+    )
+      throw new TypeError(`unavailable ${schema.binding} binding at ${path}`);
+  }
+}
+
+function removeValue(values: ControlObject, path: string): void {
+  const fields = path
+    .slice(1)
+    .split("/")
+    .map((field) => field.replace(/~1/gu, "/").replace(/~0/gu, "~"));
+  let parent: unknown = values;
+  for (const field of fields.slice(0, -1)) {
+    parent = Array.isArray(parent)
+      ? parent.find((item: unknown) => object(item)["id"] === field)
+      : object(parent)[field];
+    if (parent === undefined || parent === null) return;
+  }
+  const last = fields.at(-1);
+  if (last === undefined) return;
+  if (Array.isArray(parent)) {
+    const index = parent.findIndex((item: unknown) => object(item)["id"] === last);
+    if (index >= 0) parent.splice(index, 1);
+  } else Reflect.deleteProperty(object(parent), last);
+}
+
+function checkSections(sections: ProfileDefinition["sections"]): void {
+  for (const key of Object.keys(sections))
+    if (!SECTIONS.includes(key as ProfileSection))
+      throw new TypeError(`unknown core section ${key}`);
+}
+
+function resolveCandidate(input: ResolutionInput, draft?: ProfileDraft): ResolvedProfile {
+  const warnings: ProfileWarning[] = [];
+  const active = new Set<string>();
+  if (draft) checkSections(draft.sections);
+  const resolveSection = (profileId: string, section: ProfileSection): ResolvedSection => {
+    const edge = JSON.stringify([profileId, section]);
+    if (active.has(edge))
+      throw new TypeError(`section inheritance cycle at ${profileId}/${section}`);
+    active.add(edge);
+    try {
+      const entry = input.profiles.get(profileId);
+      if (!entry || entry.status === "corrupt" || entry.status === "unreadable")
+        throw new TypeError(`profile ${profileId} is ${entry?.status ?? "missing"}`);
+      const profile = entry.status === "available" ? entry.definition : undefined;
+      if (profile) {
+        if (profile.id !== profileId)
+          throw new TypeError(`profile identity mismatch for ${profileId}`);
+        checkSections(profile.sections);
+      }
+      const saved = profile?.sections[section];
+      const currentDraft =
+        profile && profileId === input.profileId ? draft?.sections[section] : undefined;
+      const source = currentDraft?.source ?? saved?.source;
+      const snapshot = source?.kind === "snapshot" ? source.section : undefined;
+      const schema = input.schemas[section];
+      const provenance: Record<string, FieldProvenance> = Object.create(null);
+      let values = snapshot
+        ? (copyJson(snapshot.values) as ControlObject)
+        : (merge(schema, undefined, input.builtin.sections[section], "", provenance, {
+            kind: "builtin",
+            profileId: null,
+            revision: input.builtin.revision,
+            state: "value",
+          }) as ControlObject);
+      if (snapshot) Object.assign(provenance, structuredClone(snapshot.provenance));
+      const apply = (
+        patch: PatchObject | undefined,
+        kind: FieldProvenance["kind"],
+        revision: string,
+        owner: string | null,
+      ) => {
+        if (patch)
+          values = merge(schema, values, patch, "", provenance, {
+            kind,
+            profileId: owner,
+            revision,
+            state: "value",
+          }) as ControlObject;
+      };
+      if (!snapshot)
+        apply(
+          input.configured?.sections[section],
+          "configured",
+          input.configured?.revision ?? "",
+          null,
+        );
+      if (entry.status === "deleted")
+        warnings.push({ profileId, section, reason: "deleted-source" });
+      else {
+        if (source?.kind === "follow") {
+          const inherited = resolveSection(source.profileId, source.section);
+          validate(schema, inherited.values, "", input.bindings, false);
+          values = merge(schema, values, inherited.values, "", provenance, {
+            kind: "builtin",
+            profileId: null,
+            revision: input.builtin.revision,
+            state: "value",
+          }) as ControlObject;
+          for (const [path, inheritedSource] of Object.entries(inherited.provenance)) {
+            if (inheritedSource.state === "removed") removeValue(values, path);
+            clearProvenance(provenance, path);
+            provenance[path] = structuredClone(inheritedSource);
+          }
+        }
+        apply(saved?.local, "saved", profile?.revision ?? "", profileId);
+        apply(currentDraft?.local, "draft", draft?.revision ?? "", profileId);
+      }
+      validate(schema, values, "", input.bindings, false);
+      return freeze({ values, provenance });
+    } finally {
+      active.delete(edge);
+    }
+  };
+  const sections = Object.fromEntries(
+    SECTIONS.map((section) => [section, resolveSection(input.profileId, section)]),
+  ) as Record<ProfileSection, ResolvedSection>;
+  for (const section of SECTIONS)
+    validate(input.schemas[section], sections[section].values, "", input.bindings);
+  return freeze({ profileId: input.profileId, sections, warnings });
+}
+
+export function resolveProfile(input: ResolutionInput): ResolvedProfile {
+  if (!input.draft) return resolveCandidate(input);
+  // A rejected draft never replaces or mutates the last usable saved configuration.
+  const saved = resolveCandidate(input);
+  try {
+    return resolveCandidate(input, input.draft);
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    return freeze({ ...saved, draftError: error.message });
+  }
+}
+
+export function snapshotSection(section: ResolvedSection): ResolvedSection {
+  return freeze(structuredClone(section));
+}
+
+/** Removes only the editable definition; admitted snapshots and authority live elsewhere. */
+export function deleteProfileDefinition(
+  profiles: ReadonlyMap<string, ProfileEntry>,
+  profileId: string,
+): ReadonlyMap<string, ProfileEntry> {
+  if (!profiles.has(profileId)) throw new TypeError(`profile ${profileId} is missing`);
+  const next = new Map(profiles);
+  next.set(profileId, { status: "deleted" });
+  return next;
+}
