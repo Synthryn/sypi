@@ -4,14 +4,18 @@ import { createAppSource, type AppSource } from "sytui";
 import { Button, Stack, cx } from "sytui/ui";
 import { createClientSession } from "../../../../packages/client/src/session.ts";
 import { createProfileEditor, type ProfileEditorPeer } from "../profiles/editor.tsx";
-import { createRuntimeClientShell, type RuntimeClientSnapshot } from "../shell/shell.tsx";
+import {
+  createRuntimeClientShell,
+  type RuntimeClientPeer,
+  type RuntimeClientSnapshot,
+} from "../shell/shell.tsx";
 
 export interface ClientWorkspaceOptions {
   readonly initialSnapshot: RuntimeClientSnapshot;
   readonly initialSnapshotFrame: Uint8Array;
   readonly profilePeer: ProfileEditorPeer;
   readonly requestResync: (reason: string) => void;
-  readonly sendFrame: (frame: Uint8Array) => Promise<void>;
+  readonly sendFrame: RuntimeClientPeer;
 }
 
 type WorkspaceView = "session" | "profiles";
