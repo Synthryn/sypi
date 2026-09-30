@@ -1,9 +1,0 @@
-{
-  "extends": "../../tsconfig.base.json",
-  "compilerOptions": {
-    "allowImportingTsExtensions": true,
-    "declaration": false,
-    "noEmit": false,
-    "rewriteRelativeImportExtensions": true
-  }
-}
