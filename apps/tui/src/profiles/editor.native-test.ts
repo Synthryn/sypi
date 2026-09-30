@@ -12,6 +12,7 @@ import type {
   ResolutionInput,
   SectionSchemas,
 } from "../../../../packages/runtime/src/profiles/resolve.ts";
+import { createProfileEditorPeer } from "./catalog-peer.ts";
 import { createProfileEditor, type ProfileEditorPeer } from "./editor.tsx";
 
 const schemas: SectionSchemas = {
@@ -1040,5 +1041,249 @@ void test("unsaved profile close preserves drafts and rejects stale completion",
       assert.equal(activeRenderer.current.snapshot.status, "disposed");
     }
     disposeEditor?.();
+  }
+});
+
+void test("catalog peer publishes native profile edits without crossing clients", async (context) => {
+  const profileId = "profile-source";
+  const profileName = "Same display name";
+  const editorClient = "editor-client";
+  const otherClient = "other-client";
+  const observerClient = "saved-observer";
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map([
+      [
+        profileId,
+        available(profileId, profileName, "source-1", {
+          appearance: { local: { theme: "light" } },
+          pluginConfiguration: { local: { example: { mode: "saved" } } },
+        }),
+      ],
+    ]),
+    schemas,
+    builtin: {
+      revision: "builtin-1",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "light" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    } satisfies ResolutionInput["builtin"],
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  const peer = createProfileEditorPeer(catalog, editorClient);
+  const otherPeer = createProfileEditorPeer(catalog, otherClient);
+  otherPeer.openDraft(profileId);
+  updateTheme(catalog, otherClient, profileId, "solarized");
+  const otherDraft = catalog.getDraft(otherClient, profileId);
+  assert.ok(otherDraft);
+  const editorDraft = catalog.openDraft(editorClient, profileId);
+  catalog.updateDraft(editorClient, profileId, {
+    ...editorDraft.sections,
+    pluginConfiguration: {
+      ...editorDraft.sections.pluginConfiguration,
+      local: {
+        ...editorDraft.sections.pluginConfiguration?.local,
+        example: { mode: "temporary" },
+      },
+    },
+  });
+
+  function assertPluginMode(clientId: string, targetProfileId: string, expected: string): void {
+    const value = catalog.resolve(clientId, targetProfileId).sections.pluginConfiguration.values[
+      "example"
+    ];
+    assert.ok(value && typeof value === "object" && !Array.isArray(value));
+    assert.equal(Reflect.get(value, "mode"), expected);
+  }
+
+  const editor = createProfileEditor({ id: profileId, label: profileName }, peer, () => {});
+  let renderer: ReturnType<typeof testRender>;
+  try {
+    renderer = testRender(editor.source, {
+      viewport: { columns: 80, rows: 28 },
+      actions: {
+        "profile.theme.toggle": () => editor.toggleTheme(),
+        "profile.save": () => editor.save(),
+        "profile.create": () => editor.create(),
+        "profile.copy": () => editor.saveAsCopy(),
+      },
+    });
+  } catch (cause) {
+    context.diagnostic(
+      JSON.stringify({
+        failure:
+          cause instanceof ComponentTestRendererException
+            ? { name: cause.name, error: cause.error }
+            : {
+                name: cause instanceof Error ? cause.name : typeof cause,
+                message: cause instanceof Error ? cause.message : null,
+              },
+        viewport: { columns: 80, rows: 28 },
+        frame: null,
+        publicBounds: null,
+        idleFailure: null,
+        nativeGeometry: null,
+      }),
+    );
+    editor.dispose();
+    throw cause;
+  }
+
+  let currentAction = "initial native render";
+  let actionError: unknown = null;
+  let idleFailure: string | null = null;
+  let publicBounds: unknown = null;
+  async function settle(): Promise<void> {
+    try {
+      await renderer.user.idle();
+      await editor.source.whenIdle();
+    } catch (cause) {
+      idleFailure = cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause);
+      throw cause;
+    }
+  }
+  function verifyAction(
+    result: Parameters<typeof assertAction>[0],
+    route: "keyboard" | "pointer",
+    commandId: string,
+  ): void {
+    actionError = result.ok
+      ? { route: result.value.route, commandId: result.value.command?.commandId }
+      : { code: result.error.code, message: result.error.cause?.message ?? null };
+    assertAction(result, route, commandId);
+    actionError = null;
+  }
+
+  try {
+    assert.equal(renderer.native.acknowledgement.accepted, true);
+    assert.equal(renderer.native.applied.columns, 80);
+    assert.ok(renderer.screen.captureText().includes(`Profile: ${profileName}`));
+    assert.equal(theme(catalog, observerClient, profileId), "light");
+    assertPluginMode(editorClient, profileId, "temporary");
+
+    currentAction = "pointer theme preview";
+    publicBounds = renderer.screen.getByRole("switch", { name: "Dark appearance" }).node?.bounds;
+    const pointerEdit = await renderer.user.clickTarget(
+      renderer.screen.getByRole("switch", { name: "Dark appearance" }),
+    );
+    verifyAction(pointerEdit, "pointer", "profile.theme.toggle");
+    await settle();
+    assert.equal(theme(catalog, editorClient, profileId), "dark");
+    assert.equal(theme(catalog, observerClient, profileId), "light");
+    assert.equal(theme(catalog, otherClient, profileId), "solarized");
+    assert.equal(catalog.getDraft(otherClient, profileId), otherDraft);
+    assertPluginMode(editorClient, profileId, "temporary");
+
+    currentAction = "keyboard theme preview";
+    const keyboardEdit = await renderer.user.keyboard({ key: "Enter" });
+    verifyAction(keyboardEdit, "keyboard", "profile.theme.toggle");
+    await settle();
+    assert.equal(theme(catalog, editorClient, profileId), "light");
+    const finalPreview = await renderer.user.keyboard({ key: "Enter" });
+    verifyAction(finalPreview, "keyboard", "profile.theme.toggle");
+    await settle();
+    assert.equal(theme(catalog, editorClient, profileId), "dark");
+    assert.equal(theme(catalog, observerClient, profileId), "light");
+    assertPluginMode(editorClient, profileId, "temporary");
+
+    currentAction = "save editor client draft";
+    publicBounds = renderer.screen.getByRole("button", { name: "Save" }).node?.bounds;
+    const save = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Save" }),
+    );
+    verifyAction(save, "pointer", "profile.save");
+    await settle();
+    assert.equal(catalog.getDraft(editorClient, profileId), undefined);
+    assert.ok(renderer.screen.captureText().includes("Appearance: dark"));
+    assert.equal(theme(catalog, observerClient, profileId), "dark");
+    assert.equal(theme(catalog, otherClient, profileId), "solarized");
+    assert.equal(catalog.hasUnsavedChanges(otherClient, profileId), true);
+    assert.equal(catalog.getDraft(otherClient, profileId), otherDraft);
+    assertPluginMode(observerClient, profileId, "temporary");
+    assertPluginMode(otherClient, profileId, "saved");
+
+    async function enterName(value: string): Promise<void> {
+      currentAction = `enter ${value}`;
+      const input = renderer.screen.getByRole("textbox", { name: "New profile name" });
+      publicBounds = input.node?.bounds;
+      const focused = await renderer.user.clickTarget(input);
+      if (!focused.ok) throw new Error(focused.error.code);
+      const filled = await renderer.user.fill(value);
+      if (!filled.ok) throw new Error(filled.error.code);
+      await settle();
+    }
+
+    await enterName(profileName);
+    currentAction = "create profile with an existing display name";
+    publicBounds = renderer.screen.getByRole("button", { name: "Create profile" }).node?.bounds;
+    const create = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Create profile" }),
+    );
+    verifyAction(create, "pointer", "profile.create");
+    await settle();
+    const createdFrame = renderer.screen.captureText();
+    assert.ok(createdFrame.includes(`Profile: ${profileName}`), createdFrame);
+    assert.ok(createdFrame.includes("Appearance: light"), createdFrame);
+    const createdId = /ID: (\S+)/u.exec(createdFrame)?.[1];
+    assert.ok(createdId, createdFrame);
+    assert.notEqual(createdId, profileId);
+    assert.notEqual(createdId, profileName);
+    assert.equal(theme(catalog, observerClient, profileId), "dark");
+    assert.equal(theme(catalog, otherClient, profileId), "solarized");
+    assert.equal(catalog.getDraft(otherClient, profileId), otherDraft);
+    assert.equal(theme(catalog, observerClient, createdId), "light");
+
+    editor.updateSelectedProfile({ id: profileId, label: profileName });
+    await settle();
+    await enterName(profileName);
+    currentAction = "copy source using the same display name";
+    publicBounds = renderer.screen.getByRole("button", { name: "Save as copy" }).node?.bounds;
+    const copy = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Save as copy" }),
+    );
+    verifyAction(copy, "pointer", "profile.copy");
+    await settle();
+    const copyFrame = renderer.screen.captureText();
+    assert.ok(copyFrame.includes(`Profile: ${profileName}`), copyFrame);
+    assert.ok(copyFrame.includes("Appearance: dark"), copyFrame);
+    const copyId = /ID: (\S+)/u.exec(copyFrame)?.[1];
+    assert.ok(copyId, copyFrame);
+    assert.notEqual(copyId, profileId);
+    assert.notEqual(copyId, createdId);
+    assert.notEqual(copyId, profileName);
+    assert.equal(theme(catalog, observerClient, profileId), "dark");
+    assert.equal(theme(catalog, otherClient, profileId), "solarized");
+    assert.equal(catalog.hasUnsavedChanges(otherClient, profileId), true);
+    assert.equal(catalog.getDraft(otherClient, profileId), otherDraft);
+    assert.equal(theme(catalog, observerClient, copyId), "dark");
+    assertPluginMode(observerClient, profileId, "temporary");
+    assertPluginMode(observerClient, copyId, "temporary");
+    assertPluginMode(otherClient, profileId, "saved");
+  } catch (cause) {
+    context.diagnostic(
+      JSON.stringify(
+        {
+          failure: cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
+          action: currentAction,
+          actionError,
+          idleFailure,
+          viewport: { columns: renderer.frame.columns, rows: renderer.frame.rows },
+          frame: renderer.screen.captureText(),
+          publicBounds,
+          layout: renderer.output.rendered.layout,
+          hitRegions: renderer.output.rendered.hitRegions,
+          nativeGeometry: renderer.native.applied.geometry ?? renderer.native.geometry ?? null,
+        },
+        (_key, value: unknown) => (typeof value === "bigint" ? value.toString() : value),
+        2,
+      ),
+    );
+    throw cause;
+  } finally {
+    assert.equal(renderer.dispose().ok, true);
+    assert.equal(renderer.snapshot.status, "disposed");
+    editor.dispose();
   }
 });
