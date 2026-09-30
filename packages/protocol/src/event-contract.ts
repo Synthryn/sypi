@@ -462,23 +462,33 @@ function snapshot(value: ControlValue | undefined): ParsedSnapshot | undefined {
 
 function receiptsMatchState(receipts: readonly Receipt[], state: EventProjectionState): boolean {
   // ponytail: at most 64 receipts x 128 projection entries; index if either cap grows.
+  const submissions = new Map(state.submissions.map((item) => [item.submissionId, item]));
+  const terminals = new Map<
+    string,
+    { readonly index: number; readonly outcome: SubmissionTerminal }
+  >();
+  for (const [index, { frame }] of receipts.entries()) {
+    if (frame.event.kind !== "submission.terminal") continue;
+    if (terminals.has(frame.event.submissionId)) return false;
+    terminals.set(frame.event.submissionId, { index, outcome: frame.event.outcome });
+  }
+
   let latestRuntime: "active" | "quiescent" | undefined;
-  for (const { frame } of receipts) {
+  for (const [index, { frame }] of receipts.entries()) {
     const event = frame.event;
     if (event.kind === "submission.accepted") {
-      const submission = state.submissions.find((item) => item.submissionId === event.submissionId);
+      const submission = submissions.get(event.submissionId);
+      const terminal = terminals.get(event.submissionId);
+      const expectedTerminal = terminal && terminal.index > index ? terminal.outcome : null;
       if (
         !submission ||
         submission.disposition !== event.disposition ||
-        !sameOptionalExecution(submission.execution, event.execution)
+        !sameOptionalExecution(submission.execution, event.execution) ||
+        submission.terminal !== expectedTerminal
       )
         return false;
     } else if (event.kind === "submission.terminal") {
-      if (
-        state.submissions.find((item) => item.submissionId === event.submissionId)?.terminal !==
-        event.outcome
-      )
-        return false;
+      if (submissions.get(event.submissionId)?.terminal !== event.outcome) return false;
     } else if (event.kind === "stream.completed") {
       if (!state.completedStreams.some((item) => sameExecution(item, event.execution)))
         return false;

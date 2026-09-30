@@ -51,6 +51,17 @@ const queuedStreamSnapshot = encoder.encode(
   `{"kind":"snapshot","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"2","state":{"submissions":[{"submissionId":"s-queued-receipt","disposition":"queued","execution":{"profileId":"profile-1","runId":"run-queued-receipt","generation":"generation-1","configRevision":"revision-1"},"terminal":null}],"completedStreams":[{"profileId":"profile-1","runId":"run-queued-receipt","generation":"generation-1","configRevision":"revision-1"}],"waitingApprovals":[],"runtime":"unknown"},"recent":[${queuedReceiptAccepted},${queuedReceiptComplete}]}\n`,
 );
 const queuedReceiptDuplicate = encoder.encode(`${queuedReceiptComplete}\n`);
+const terminalReceiptAccepted =
+  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"1","event":{"kind":"submission.accepted","submissionId":"s-terminal-receipt","disposition":"started","execution":{"profileId":"profile-1","runId":"run-terminal-receipt","generation":"generation-1","configRevision":"revision-1"}}}';
+const terminalReceiptCompleted =
+  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"2","event":{"kind":"submission.terminal","submissionId":"s-terminal-receipt","outcome":"completed"}}';
+const invalidTerminalSnapshot = encoder.encode(
+  `{"kind":"snapshot","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"1","state":{"submissions":[{"submissionId":"s-terminal-receipt","disposition":"started","execution":{"profileId":"profile-1","runId":"run-terminal-receipt","generation":"generation-1","configRevision":"revision-1"},"terminal":"completed"}],"completedStreams":[],"waitingApprovals":[],"runtime":"unknown"},"recent":[${terminalReceiptAccepted}]}\n`,
+);
+const validTerminalSnapshot = encoder.encode(
+  `{"kind":"snapshot","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"2","state":{"submissions":[{"submissionId":"s-terminal-receipt","disposition":"started","execution":{"profileId":"profile-1","runId":"run-terminal-receipt","generation":"generation-1","configRevision":"revision-1"},"terminal":"completed"}],"completedStreams":[],"waitingApprovals":[],"runtime":"unknown"},"recent":[${terminalReceiptAccepted},${terminalReceiptCompleted}]}\n`,
+);
+const terminalReceiptDuplicate = encoder.encode(`${terminalReceiptCompleted}\n`);
 
 function requireApplied(result: ReturnType<typeof replayEventProjection>) {
   if (result.status !== "applied")
@@ -188,6 +199,19 @@ it("replay reconstructs dispositions without resubmitting work", () => {
       configRevision: "revision-1",
     },
   ]);
+  expect(
+    replayEventProjection(invalidTerminalSnapshot, [
+      encoder.encode(`${terminalReceiptAccepted}\n`),
+    ]),
+  ).toEqual({
+    status: "rejected",
+    reason: "invalid-snapshot",
+  });
+  const terminalSnapshotReplay = requireApplied(
+    replayEventProjection(validTerminalSnapshot, [terminalReceiptDuplicate]),
+  );
+  expect(terminalSnapshotReplay.duplicates).toBe(1);
+  expect(terminalSnapshotReplay.projection.submissions[0]?.terminal).toBe("completed");
 
   const quiescentOnly = requireApplied(
     replayEventProjection(snapshotFrame, [
