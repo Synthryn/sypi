@@ -1,0 +1,260 @@
+import { createHash } from "node:crypto";
+import { parseControlFrame, type ControlValue } from "../../../protocol/src/session-contract.ts";
+import {
+  JournalConflictError,
+  type Journal,
+  type JournalScope,
+  type JournalSubmission,
+} from "../storage/journal.ts";
+import type { ProfileAdmissionSnapshot, ProfileDraftCatalog } from "../profiles/drafts.ts";
+
+export interface RuntimeSubmissionInput {
+  readonly scope: JournalScope;
+  readonly profileId: string;
+  readonly message: ControlValue;
+}
+
+export interface AcceptedRuntimeSubmission {
+  readonly scope: JournalScope;
+  readonly profileId: string;
+  readonly message: ControlValue;
+  readonly profile: ProfileAdmissionSnapshot;
+  readonly receipt: JournalSubmission;
+  readonly sequence: string;
+}
+
+export type RuntimeSubmissionAdmissionResult =
+  | { readonly status: "admitted"; readonly admission: AcceptedRuntimeSubmission }
+  | {
+      readonly status: "reconciliation-required";
+      readonly reason: "snapshot-unavailable";
+      readonly receipt: JournalSubmission;
+      readonly sequence: string;
+    }
+  | { readonly status: "conflict"; readonly reason: "payload-mismatch" }
+  | {
+      readonly status: "conflict";
+      readonly reason: "profile-revision";
+      readonly changedProfileIds: readonly string[];
+    }
+  | { readonly status: "invalid"; readonly error: string };
+
+interface Entry {
+  readonly fingerprint: string;
+  readonly scope: JournalScope;
+  readonly profileId: string;
+  readonly message: ControlValue;
+  readonly payload: ControlValue;
+  readonly profile?: ProfileAdmissionSnapshot;
+  pending: Promise<RuntimeSubmissionAdmissionResult> | undefined;
+  result: RuntimeSubmissionAdmissionResult | undefined;
+}
+
+type JournalAdmission = Awaited<ReturnType<Journal["admit"]>>;
+
+function freezeTree<T>(value: T): T {
+  if (value === null || typeof value !== "object" || Object.isFrozen(value)) return value;
+  for (const child of Object.values(value)) freezeTree(child);
+  return Object.freeze(value);
+}
+
+function freezeValue(value: ControlValue): ControlValue {
+  let json: string | undefined;
+  try {
+    json = JSON.stringify(value, (_key, item: unknown) => {
+      if (typeof item === "number" && !Number.isFinite(item))
+        throw new TypeError("journal payload numbers must be finite");
+      return item;
+    });
+  } catch {
+    throw new TypeError("journal payload must be JSON-compatible");
+  }
+  if (json === undefined) throw new TypeError("journal payload must be JSON-compatible");
+  return freezeTree(parseControlFrame(new TextEncoder().encode(`${json}\n`)).value);
+}
+
+function fingerprint(value: ControlValue): string {
+  const json = JSON.stringify(value);
+  if (json === undefined) throw new TypeError("journal payload must be JSON-compatible");
+  const { logicalIdentity } = parseControlFrame(new TextEncoder().encode(`${json}\n`));
+  return createHash("sha256").update(logicalIdentity).digest("hex");
+}
+
+function freezeScope(scope: JournalScope): JournalScope {
+  const values = [
+    scope.identity.runtimeId,
+    scope.identity.historyId,
+    scope.identity.sessionId,
+    scope.clientId,
+    scope.submissionId,
+  ];
+  if (
+    values.some((value) => typeof value !== "string" || value.length === 0 || value.length > 256)
+  ) {
+    throw new TypeError("journal identity fields must be non-empty strings up to 256 characters");
+  }
+  return Object.freeze({
+    identity: Object.freeze({ ...scope.identity }),
+    clientId: scope.clientId,
+    submissionId: scope.submissionId,
+  });
+}
+
+function entryKey(scope: JournalScope): string {
+  return JSON.stringify([
+    scope.identity.runtimeId,
+    scope.identity.historyId,
+    scope.identity.sessionId,
+    scope.clientId,
+    scope.submissionId,
+  ]);
+}
+
+function conflict(): RuntimeSubmissionAdmissionResult {
+  return Object.freeze({ status: "conflict", reason: "payload-mismatch" });
+}
+
+function reconciliation(transition: JournalAdmission): RuntimeSubmissionAdmissionResult {
+  return Object.freeze({
+    status: "reconciliation-required",
+    reason: "snapshot-unavailable",
+    receipt: freezeTree(transition.submission),
+    sequence: transition.sequence,
+  });
+}
+
+/** Internal admission seam; it does not authorize or execute effects. */
+export class RuntimeSubmissionAdmission {
+  readonly #profiles: ProfileDraftCatalog;
+  readonly #journal: Journal;
+  // ponytail: entries live for this runtime instance; bound them when snapshot-owner release exists.
+  readonly #entries = new Map<string, Entry>();
+
+  constructor(input: { readonly profiles: ProfileDraftCatalog; readonly journal: Journal }) {
+    this.#profiles = input.profiles;
+    this.#journal = input.journal;
+  }
+
+  admit(input: RuntimeSubmissionInput): Promise<RuntimeSubmissionAdmissionResult> {
+    const scope = freezeScope(input.scope);
+    if (typeof input.profileId !== "string" || input.profileId.length === 0)
+      throw new TypeError("profile id is required");
+    const message = freezeValue(input.message);
+    const payload = freezeValue({ profileId: input.profileId, message });
+    const requestFingerprint = fingerprint(payload);
+    const key = entryKey(scope);
+    const previous = this.#entries.get(key);
+    if (previous) {
+      if (previous.fingerprint !== requestFingerprint) return Promise.resolve(conflict());
+      if (previous.result) return Promise.resolve(previous.result);
+      if (previous.pending) return previous.pending;
+      return this.#persist(previous);
+    }
+
+    const profileAdmission = this.#profiles.admit(scope.clientId, input.profileId);
+    if (profileAdmission.status !== "admitted") {
+      const rejected: RuntimeSubmissionAdmissionResult =
+        profileAdmission.status === "conflict"
+          ? Object.freeze({
+              status: "conflict",
+              reason: "profile-revision",
+              changedProfileIds: profileAdmission.changedProfileIds,
+            })
+          : Object.freeze({ status: "invalid", error: profileAdmission.error });
+      const entry: Entry = {
+        fingerprint: requestFingerprint,
+        scope,
+        profileId: input.profileId,
+        message,
+        payload,
+        pending: undefined,
+        result: undefined,
+      };
+      this.#entries.set(key, entry);
+      return this.#checkPriorReceipt(key, entry, rejected);
+    }
+
+    const entry: Entry = {
+      fingerprint: requestFingerprint,
+      scope,
+      profileId: input.profileId,
+      message,
+      payload,
+      profile: profileAdmission.snapshot,
+      pending: undefined,
+      result: undefined,
+    };
+    this.#entries.set(key, entry);
+    return this.#persist(entry);
+  }
+
+  #persist(entry: Entry): Promise<RuntimeSubmissionAdmissionResult> {
+    const pending = Promise.resolve()
+      .then(() => this.#journal.admit({ scope: entry.scope, payload: entry.payload }))
+      .then((transition): RuntimeSubmissionAdmissionResult => {
+        const result =
+          transition.created && entry.profile
+            ? Object.freeze({
+                status: "admitted" as const,
+                admission: freezeTree({
+                  scope: entry.scope,
+                  profileId: entry.profileId,
+                  message: entry.message,
+                  profile: entry.profile,
+                  receipt: transition.submission,
+                  sequence: transition.sequence,
+                }),
+              })
+            : reconciliation(transition);
+        entry.result = result;
+        entry.pending = undefined;
+        return result;
+      })
+      .catch((error: unknown) => {
+        entry.pending = undefined;
+        if (error instanceof JournalConflictError) {
+          const result = conflict();
+          entry.result = result;
+          return result;
+        }
+        throw error;
+      });
+    entry.pending = pending;
+    return pending;
+  }
+
+  #checkPriorReceipt(
+    key: string,
+    entry: Entry,
+    rejected: RuntimeSubmissionAdmissionResult,
+  ): Promise<RuntimeSubmissionAdmissionResult> {
+    const pending = Promise.resolve()
+      .then(() => this.#journal.readSubmission(entry.scope))
+      .then(async (existing) => {
+        if (!existing) {
+          this.#entries.delete(key);
+          return rejected;
+        }
+        const transition = await this.#journal.admit({
+          scope: entry.scope,
+          payload: entry.payload,
+        });
+        const result = reconciliation(transition);
+        entry.result = result;
+        entry.pending = undefined;
+        return result;
+      })
+      .catch((error: unknown) => {
+        entry.pending = undefined;
+        if (error instanceof JournalConflictError) {
+          const result = conflict();
+          entry.result = result;
+          return result;
+        }
+        this.#entries.delete(key);
+        throw error;
+      });
+    entry.pending = pending;
+    return pending;
+  }
+}
