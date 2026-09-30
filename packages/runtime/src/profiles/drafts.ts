@@ -7,6 +7,7 @@ import {
   type ProfileSection,
   type ResolutionInput,
   type ResolvedProfile,
+  type SectionDefinition,
 } from "./resolve.ts";
 
 type CatalogInput = Omit<ResolutionInput, "profileId" | "draft">;
@@ -132,7 +133,7 @@ export class ProfileDraftCatalog {
     this.#checkId(clientId, "client");
     this.#checkId(profileId, "profile");
     const current = this.#requiredDraft(clientId, profileId);
-    const draft = this.#makeDraft(sections);
+    const draft = this.#makeDraft(this.#retainSources(profileId, current.draft.sections, sections));
     this.#setDraft(clientId, profileId, {
       draft,
       revisions: this.#captureRevisions(profileId, draft.sections, current.revisions),
@@ -224,36 +225,15 @@ export class ProfileDraftCatalog {
   }
 
   #resolve(profileId: string, draft?: ProfileDraft, profiles = this.#profiles): ResolvedProfile {
-    const input: Omit<ResolutionInput, "draft"> = {
+    return resolveProfile({
       profileId,
       profiles,
       schemas: this.#schemas,
       builtin: this.#builtin,
       bindings: this.#bindings,
       ...(this.#configured === undefined ? {} : { configured: this.#configured }),
-    };
-    if (!draft) return resolveProfile(input);
-
-    const entry = profiles.get(profileId);
-    if (entry?.status !== "available") return resolveProfile({ ...input, draft });
-
-    // Draft sections are a complete editable leaf; keep inherited sources but apply its local
-    // overrides once instead of layering the original saved local overrides underneath them.
-    const savedSources = Object.fromEntries(
-      Object.entries(entry.definition.sections).map(([section, definition]) => [
-        section,
-        definition?.source === undefined ? {} : { source: definition.source },
-      ]),
-    ) as ProfileDefinition["sections"];
-    const draftProfiles = new Map(profiles);
-    draftProfiles.set(profileId, {
-      status: "available",
-      definition: frozenCopy({ ...entry.definition, sections: savedSources }),
+      ...(draft === undefined ? {} : { draft }),
     });
-    const candidate = resolveProfile({ ...input, draft, profiles: draftProfiles });
-    if (!candidate.draftError) return candidate;
-    const saved = resolveProfile(input);
-    return Object.freeze({ ...saved, draftError: candidate.draftError });
   }
 
   #makeDraft(sections: ProfileDefinition["sections"]): ProfileDraft {
@@ -286,14 +266,30 @@ export class ProfileDraftCatalog {
       const entry = this.#profiles.get(profileId);
       if (entry?.status !== "available") return;
       const definition = entry.definition;
-      const saved = definition.sections[section];
-      const root = profileId === rootProfileId ? rootSections[section] : undefined;
-      const source = root?.source ?? saved?.source;
+      const current =
+        profileId === rootProfileId ? rootSections[section] : definition.sections[section];
+      const source = current?.source;
       if (source?.kind === "follow") visit(source.profileId, source.section);
     };
     for (const section of Object.keys(this.#schemas) as ProfileSection[])
       visit(rootProfileId, section);
     return revisions;
+  }
+
+  #retainSources(
+    profileId: string,
+    previous: ProfileDefinition["sections"],
+    updated: ProfileDefinition["sections"],
+  ): ProfileDefinition["sections"] {
+    const saved = this.#editableDefinition(profileId).sections;
+    const sections = clone(updated) as Partial<Record<ProfileSection, SectionDefinition>>;
+    for (const section of Object.keys(this.#schemas) as ProfileSection[]) {
+      const current = sections[section];
+      if (current?.source !== undefined) continue;
+      const source = previous[section]?.source ?? saved[section]?.source;
+      if (source !== undefined) sections[section] = { ...current, source };
+    }
+    return sections;
   }
 
   #currentRevision(profileId: string): ProfileRevision {

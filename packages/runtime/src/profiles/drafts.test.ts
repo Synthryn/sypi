@@ -33,6 +33,16 @@ function available(
 }
 
 const followTheme = { kind: "follow", profileId: "theme", section: "appearance" } as const;
+const followIdentity = {
+  kind: "follow",
+  profileId: "identity",
+  section: "authReferences",
+} as const;
+const followPolicy = {
+  kind: "follow",
+  profileId: "policy",
+  section: "permissionRequests",
+} as const;
 
 it("concurrent drafts preserve revision cuts and admitted profiles", () => {
   const originalProfiles = new Map<string, ProfileEntry>([
@@ -49,9 +59,25 @@ it("concurrent drafts preserve revision cuts and admitted profiles", () => {
       }),
     ],
     [
+      "identity",
+      available("identity", "Identity", "identity-1", {
+        authReferences: {
+          local: { credentialReference: "inherited-credential", modelReference: "inherited-model" },
+        },
+      }),
+    ],
+    [
+      "policy",
+      available("policy", "Policy", "policy-1", {
+        permissionRequests: { local: { deniedDirectories: ["/parent-denied"] } },
+      }),
+    ],
+    [
       "child",
       available("child", "Child", "child-1", {
         appearance: { source: followTheme },
+        authReferences: { source: followIdentity },
+        permissionRequests: { source: followPolicy },
       }),
     ],
     [
@@ -79,11 +105,57 @@ it("concurrent drafts preserve revision cuts and admitted profiles", () => {
       },
     },
     bindings: {
-      credential: new Set(["default-credential"]),
-      model: new Set(["default-model"]),
+      credential: new Set(["default-credential", "inherited-credential", "saved-credential"]),
+      model: new Set(["default-model", "inherited-model", "saved-model"]),
     },
   };
   const catalog = new ProfileDraftCatalog(input);
+
+  const localizedCatalog = new ProfileDraftCatalog({
+    ...input,
+    profiles: new Map([
+      [
+        "localized",
+        available("localized", "Localized", "local-1", {
+          authReferences: {
+            local: { credentialReference: "saved-credential", modelReference: "saved-model" },
+          },
+        }),
+      ],
+    ]),
+    builtin: {
+      ...input.builtin,
+      sections: {
+        ...input.builtin.sections,
+        authReferences: {
+          credentialReference: "unavailable-default-credential",
+          modelReference: "unavailable-default-model",
+        },
+      },
+    },
+    bindings: {
+      credential: new Set(["saved-credential"]),
+      model: new Set(["saved-model"]),
+    },
+  });
+  localizedCatalog.openDraft("localized-client", "localized");
+  const localizedPreview = localizedCatalog.resolve("localized-client", "localized");
+  expect(localizedPreview.draftError).toBeUndefined();
+  expect(localizedPreview.sections.authReferences.values).toEqual({
+    credentialReference: "saved-credential",
+    modelReference: "saved-model",
+  });
+  const localizedAdmission = localizedCatalog.admit("localized-client", "localized");
+  expect(localizedAdmission.status).toBe("admitted");
+  if (localizedAdmission.status !== "admitted")
+    throw new Error("saved local bindings were not admitted");
+  expect(localizedAdmission.snapshot.profile.sections.authReferences.values).toEqual(
+    localizedPreview.sections.authReferences.values,
+  );
+  expect(localizedCatalog.saveDraft("localized-client", "localized").status).toBe("saved");
+  expect(
+    localizedCatalog.resolve("localized-client", "localized").sections.authReferences.values,
+  ).toEqual(localizedPreview.sections.authReferences.values);
 
   const beforeChanges = catalog.admit("reader", "watcher");
   expect(beforeChanges.status).toBe("admitted");
@@ -129,6 +201,17 @@ it("concurrent drafts preserve revision cuts and admitted profiles", () => {
     appearance: { source: followTheme, local: { theme: "saved winner" } },
     pluginConfiguration: { local: { "optional-workflow": { enabled: true } } },
   });
+  const freshPreview = catalog.resolve("fresh-client", "child");
+  const freshAdmission = catalog.admit("fresh-client", "child");
+  expect(freshAdmission.status).toBe("admitted");
+  if (freshAdmission.status !== "admitted")
+    throw new Error("source-retaining draft was not admitted");
+  expect(freshPreview.sections.authReferences.values).toEqual(
+    freshAdmission.snapshot.profile.sections.authReferences.values,
+  );
+  expect(freshPreview.sections.permissionRequests.values).toEqual(
+    freshAdmission.snapshot.profile.sections.permissionRequests.values,
+  );
   expect(catalog.saveDraft("fresh-client", "child").status).toBe("saved");
   expect(catalog.saveDraft("second-client", "child")).toEqual({
     status: "conflict",
@@ -166,6 +249,12 @@ it("concurrent drafts preserve revision cuts and admitted profiles", () => {
   expect(winnerAdmission.status).toBe("admitted");
   if (winnerAdmission.status !== "admitted") throw new Error("saved profile was not admitted");
   const winnerSnapshot = winnerAdmission.snapshot;
+  expect(winnerSnapshot.profile.sections.authReferences.values).toEqual(
+    freshPreview.sections.authReferences.values,
+  );
+  expect(winnerSnapshot.profile.sections.permissionRequests.values).toEqual(
+    freshPreview.sections.permissionRequests.values,
+  );
   expect(winnerSnapshot.profile.sections.pluginConfiguration.values["optional-workflow"]).toEqual({
     enabled: true,
   });
