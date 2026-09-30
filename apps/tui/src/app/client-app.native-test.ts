@@ -462,11 +462,30 @@ void test("client workspace preserves drafts across runtime and profile navigati
     throw cause;
   } finally {
     const updatesAtDispose = workspaceUpdates;
-    assert.equal(renderer.dispose().ok, true);
-    unsubscribe();
-    workspace.session.setConnection("disconnected");
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    assert.equal(workspaceUpdates, updatesAtDispose);
+    try {
+      assert.equal(renderer.dispose().ok, true);
+      const lateSnapshot = workspace.session.snapshot;
+      assert.ok(lateSnapshot);
+      assert.equal(
+        workspace.session.updateRuntimeSnapshot({
+          ...lateSnapshot,
+          profile: { id: "profile-late", label: "Late update" },
+        }).status,
+        "applied",
+      );
+      assert.deepEqual(
+        workspace.session.receiveEventFrames([new TextEncoder().encode("{not-json\n")]),
+        { status: "resync-required", reason: "invalid-frame" },
+      );
+      workspace.actions["message.submit"]();
+      workspace.session.setConnection("disconnected");
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(resyncs.length, 0);
+      assert.equal(sentFrames.length, 1);
+      assert.equal(workspaceUpdates, updatesAtDispose);
+    } finally {
+      unsubscribe();
+    }
   }
   assert.equal(renderer.snapshot.status, "disposed");
 });

@@ -26,10 +26,16 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let view: WorkspaceView = "session";
   let runtimeSnapshot = options.initialSnapshot;
   const shell = createRuntimeClientShell(options.initialSnapshot, options.sendFrame);
-  const session = createClientSession((snapshot) => {
-    runtimeSnapshot = snapshot;
-    shell.updateSnapshot(snapshot);
-  }, options.requestResync);
+  const session = createClientSession(
+    (snapshot) => {
+      if (disposed) return;
+      runtimeSnapshot = snapshot;
+      shell.updateSnapshot(snapshot);
+    },
+    (reason) => {
+      if (!disposed) options.requestResync(reason);
+    },
+  );
   session.setConnection(options.initialSnapshot.connection);
   const seeded = session.replaceSnapshot(options.initialSnapshotFrame, options.initialSnapshot);
   if (seeded.status !== "applied") {
