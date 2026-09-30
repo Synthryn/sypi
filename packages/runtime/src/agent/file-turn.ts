@@ -11,7 +11,11 @@ import {
 } from "../providers/responses.ts";
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
 import type { Journal } from "../storage/journal.ts";
-import type { ManagedFileToolResult } from "../tools/managed-files.ts";
+import {
+  validateManagedFileRelativePath,
+  validateManagedFileReplacement,
+  type ManagedFileToolResult,
+} from "../tools/managed-files.ts";
 
 type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
 
@@ -158,10 +162,13 @@ function toolCallBatch(calls: readonly ResponsesToolCall[]):
     }
     if (!isObject(value)) return { status: "invalid", reason: "malformed-call" };
     const path = value["path"];
-    if (typeof path !== "string" || path.length === 0 || path.includes("\0")) {
-      return { status: "invalid", reason: "malformed-call" };
-    }
+    if (typeof path !== "string") return { status: "invalid", reason: "malformed-call" };
     if (call.name === "read" && hasExactKeys(value, ["path"])) {
+      try {
+        validateManagedFileRelativePath(path, "file path");
+      } catch {
+        return { status: "invalid", reason: "malformed-call" };
+      }
       parsed.push(Object.freeze({ kind: "read", callId: call.callId, path }));
       continue;
     }
@@ -171,9 +178,14 @@ function toolCallBatch(calls: readonly ResponsesToolCall[]):
       if (
         typeof expectedRevision !== "string" ||
         !REVISION.test(expectedRevision) ||
-        typeof replacement !== "string" ||
-        replacement.includes("\0")
+        typeof replacement !== "string"
       ) {
+        return { status: "invalid", reason: "malformed-call" };
+      }
+      try {
+        validateManagedFileRelativePath(path, "file path");
+        validateManagedFileReplacement(replacement);
+      } catch {
         return { status: "invalid", reason: "malformed-call" };
       }
       parsed.push(

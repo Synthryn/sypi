@@ -779,3 +779,8 @@ async function cancelIntent(
     ? undefined
     : { status: "reconcile", reason: "result-unavailable" };
 }
+
+export {
+  relativeParts as validateManagedFileRelativePath,
+  checkText as validateManagedFileReplacement,
+};

@@ -9,6 +9,7 @@ import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
 import type { ManagedFileApprovalRequest, ManagedFileOwnerPort } from "../tools/managed-files.ts";
+import { MAX_FILE_READ_BYTES } from "../tools/file-read.ts";
 import { createClientSubmitHandler } from "../sessions/client-submit.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import { openJournal, type Journal, type JournalScope } from "../storage/journal.ts";
@@ -165,7 +166,8 @@ it("admitted Responses turns execute approved file calls without replay", async 
     mkdirSync(allowed, { recursive: true });
     writeFileSync(file, "before\n");
     writeFileSync(join(workspace, "private.txt"), "private\n");
-    journal = await openJournal(join(temporary, "journal.sqlite"));
+    const openedJournal = await openJournal(join(temporary, "journal.sqlite"));
+    journal = openedJournal;
 
     const approvals: ManagedFileApprovalRequest[] = [];
     const owner: ManagedFileOwnerPort = {
@@ -355,36 +357,66 @@ it("admitted Responses turns execute approved file calls without replay", async 
     expect(deniedReceipt?.effects.map((effect) => effect.effectId)).toContain("call-control");
     expect(deniedReceipt?.effects.map((effect) => effect.effectId)).not.toContain("call-denied");
 
-    const malformedAdmission = await admit("submission-malformed", "reject the malformed batch");
-    const malformedCalls = [
-      functionCall(
-        "item-control-malformed",
-        "call-control-malformed",
-        "read",
-        '{"path":"allowed/notes.txt"}',
-      ),
-      functionCall(
-        "item-malformed",
-        "call-malformed",
+    const unchangedFile = readFileSync(file, "utf8");
+    const approvalsBeforeInvalidBatches = approvals.length;
+    const rejectBatchBeforeEffects = async (
+      sequenceId: string,
+      responseId: string,
+      invalidCall: ControlObject,
+    ) => {
+      const invalidAdmission = await admit(sequenceId, "reject the invalid batch before effects");
+      const validEdit = functionCall(
+        `item-valid-${sequenceId}`,
+        `call-valid-${sequenceId}`,
         "edit",
         JSON.stringify({
           path: "allowed/notes.txt",
-          expectedRevision: "bad",
-          replacement: "never",
+          expectedRevision: revision(unchangedFile),
+          replacement: "must not be written\n",
+        }),
+      );
+      const invalidTurn = await runAdmittedResponsesFileTurn({
+        admitted: invalidAdmission,
+        selection: providerSelection,
+        journal: openedJournal,
+        fetcher: async () => syntheticResponse(responseId, [validEdit, invalidCall]),
+      });
+      expect(invalidTurn).toMatchObject({
+        status: "invalid-tool-batch",
+        reason: "malformed-call",
+      });
+      expect(approvals).toHaveLength(approvalsBeforeInvalidBatches);
+      expect(readFileSync(file, "utf8")).toBe(unchangedFile);
+      expect(
+        (await openedJournal.readSubmission(invalidAdmission.admission.scope))?.effects.map(
+          (effect) => effect.effectId,
+        ),
+      ).toEqual(["__sypi_file_turn_provider_initial__"]);
+    };
+    await rejectBatchBeforeEffects(
+      "submission-malformed-path",
+      "response-malformed-path",
+      functionCall(
+        "item-malformed-path",
+        "call-malformed-path",
+        "read",
+        '{"path":"../private.txt"}',
+      ),
+    );
+    await rejectBatchBeforeEffects(
+      "submission-malformed-replacement",
+      "response-malformed-replacement",
+      functionCall(
+        "item-malformed-replacement",
+        "call-malformed-replacement",
+        "edit",
+        JSON.stringify({
+          path: "allowed/notes.txt",
+          expectedRevision: revision(unchangedFile),
+          replacement: "x".repeat(MAX_FILE_READ_BYTES + 1),
         }),
       ),
-    ];
-    const malformedTurn = await runAdmittedResponsesFileTurn({
-      admitted: malformedAdmission,
-      selection: providerSelection,
-      journal,
-      fetcher: async () => syntheticResponse("response-malformed", malformedCalls),
-    });
-    expect(malformedTurn).toMatchObject({ status: "invalid-tool-batch", reason: "malformed-call" });
-    const malformedReceipt = await journal.readSubmission(malformedAdmission.admission.scope);
-    expect(malformedReceipt?.effects.map((effect) => effect.effectId)).toEqual([
-      "__sypi_file_turn_provider_initial__",
-    ]);
+    );
 
     const moreAdmission = await admit("submission-more", "stop after one continuation");
     const moreTurn = await runAdmittedResponsesFileTurn({
