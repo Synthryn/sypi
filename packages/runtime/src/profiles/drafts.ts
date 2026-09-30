@@ -35,6 +35,10 @@ export type ProfileDraftSaveResult =
   | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
   | { readonly status: "invalid"; readonly error: string };
 
+export type ProfileDraftCreateResult =
+  | { readonly status: "created"; readonly profile: ProfileDefinition }
+  | { readonly status: "invalid"; readonly error: string };
+
 export type ProfileDraftCopyResult =
   | { readonly status: "copied"; readonly profile: ProfileDefinition }
   | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
@@ -265,6 +269,34 @@ export class ProfileDraftCatalog {
     this.#profiles = profiles;
     this.discardDraft(clientId, profileId);
     return Object.freeze({ status: "saved", profile: saved });
+  }
+
+  createProfile(
+    profileId: string,
+    displayName: string,
+    sections: ProfileDefinition["sections"] = {},
+  ): ProfileDraftCreateResult {
+    this.#checkId(profileId, "profile");
+    if (typeof displayName !== "string" || displayName.length === 0)
+      return { status: "invalid", error: "profile name is required" };
+    if (this.#profiles.has(profileId))
+      return { status: "invalid", error: `profile identity ${profileId} has already been used` };
+
+    let candidate: ProfileDefinition;
+    const profiles = new Map(this.#profiles);
+    try {
+      candidate = frozenCopy({ id: profileId, displayName, revision: "", sections });
+      profiles.set(profileId, { status: "available", definition: candidate });
+      this.#resolve(profileId, undefined, profiles);
+    } catch (error) {
+      if (error instanceof TypeError) return { status: "invalid", error: error.message };
+      throw error;
+    }
+
+    const created = frozenCopy({ ...candidate, revision: this.#nextRevision("saved") });
+    profiles.set(profileId, { status: "available", definition: created });
+    this.#profiles = profiles;
+    return Object.freeze({ status: "created", profile: created });
   }
 
   saveDraftAsCopy(

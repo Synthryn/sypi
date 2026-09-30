@@ -404,6 +404,36 @@ it("profile copies preserve sources and reject reused identities", () => {
     },
   };
   const catalog = new ProfileDraftCatalog(input);
+  const blankCreation = catalog.createProfile("blank", "Blank profile");
+  expect(blankCreation.status).toBe("created");
+  if (blankCreation.status !== "created") throw new Error("blank profile was not created");
+  expect(blankCreation.profile.sections).toEqual({});
+  const blank = catalog.resolve("reader", "blank");
+  expect(blank.sections.appearance.values["theme"]).toBe("day");
+  expect(blank.sections.authReferences.values).toEqual({
+    credentialReference: "default-credential",
+    modelReference: "default-model",
+  });
+
+  const configuredCreation = catalog.createProfile("configured", "Configured profile", {
+    appearance: { local: { theme: "custom theme" } },
+  });
+  expect(configuredCreation.status).toBe("created");
+  if (configuredCreation.status !== "created")
+    throw new Error("valid configured profile was not created");
+  expect(catalog.resolve("reader", "configured").sections.appearance.values["theme"]).toBe(
+    "custom theme",
+  );
+
+  expect(
+    catalog.createProfile("invalid-create", "Invalid", {
+      appearance: { local: { unknownCoreField: true } },
+    }).status,
+  ).toBe("invalid");
+  expect(() => catalog.resolve("reader", "invalid-create")).toThrow(
+    "profile invalid-create is missing",
+  );
+
   const sourceDraft = catalog.openDraft("editor", "source");
   const chosenDraft = catalog.updateDraft("editor", "source", {
     ...sourceDraft.sections,
@@ -493,6 +523,8 @@ it("profile copies preserve sources and reject reused identities", () => {
   );
 
   catalog.deleteProfile("retired-id");
+  expect(catalog.createProfile("source", "Reused").status).toBe("invalid");
+  expect(catalog.createProfile("retired-id", "Reused").status).toBe("invalid");
   expect(catalog.saveDraftAsCopy("reader", "source", "retired-id", "Reused").status).toBe(
     "invalid",
   );
