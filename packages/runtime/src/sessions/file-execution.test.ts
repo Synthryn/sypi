@@ -1,0 +1,255 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+import type { ManagedFileApprovalRequest, ManagedFileOwnerPort } from "../tools/managed-files.ts";
+import { ProfileDraftCatalog } from "../profiles/drafts.ts";
+import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
+import { openJournal, type JournalScope } from "../storage/journal.ts";
+import { RuntimeFileExecutionOwner } from "./file-execution.ts";
+import type { RuntimeSubmissionInput } from "./admission.ts";
+
+const schemas: SectionSchemas = {
+  authReferences: { kind: "object", fields: {} },
+  appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
+  permissionRequests: {
+    kind: "object",
+    fields: {
+      role: { kind: "string" },
+      directory: { kind: "string" },
+      operations: { kind: "array", item: { kind: "string" } },
+    },
+  },
+  pluginConfiguration: { kind: "namespaces" },
+};
+
+function profiles(): ProfileDraftCatalog {
+  const definitions: ProfileDefinition[] = [
+    {
+      id: "profile-a",
+      displayName: "Profile A",
+      revision: "saved:1",
+      sections: { appearance: { local: { theme: "day" } } },
+    },
+    {
+      id: "profile-b",
+      displayName: "Profile B",
+      revision: "saved:2",
+      sections: { appearance: { local: { theme: "day" } } },
+    },
+  ];
+  const entries = new Map<string, ProfileEntry>(
+    definitions.map((definition) => [definition.id, { status: "available", definition }]),
+  );
+  return new ProfileDraftCatalog({
+    profiles: entries,
+    schemas,
+    builtin: {
+      revision: "builtin:1",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "default" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+}
+
+function scope(submissionId: string): JournalScope {
+  return {
+    identity: { runtimeId: "runtime-1", historyId: "history-1", sessionId: "session-1" },
+    clientId: "client-1",
+    submissionId,
+  };
+}
+
+it("admitted file execution retains profile snapshots and deduplicates submissions", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-admitted-file-execution-"));
+  const workspace = join(temporary, "workspace");
+  const allowed = join(workspace, "allowed");
+  const file = join(allowed, "notes.txt");
+  const privateFile = join(workspace, "private.txt");
+  const databasePath = join(temporary, "journal.sqlite");
+  let journal: Awaited<ReturnType<typeof openJournal>> | undefined;
+  try {
+    mkdirSync(allowed, { recursive: true });
+    writeFileSync(file, "original\n");
+    writeFileSync(privateFile, "private\n");
+    journal = await openJournal(databasePath);
+
+    const catalog = profiles();
+    const approvals: ManagedFileApprovalRequest[] = [];
+    const revoked = new Set<string>();
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async (request) => {
+        approvals.push(request);
+        return { approvalId: `approved-${request.callId}` };
+      },
+      isRevoked: async (grantId) => revoked.has(grantId),
+      isRevokedNow: (...grantIds) => grantIds.some((grantId) => revoked.has(grantId)),
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: {
+        grants: [{ id: "workspace-access", directory: "allowed", operations: ["read", "edit"] }],
+      },
+      owner,
+      profiles: catalog,
+      journal,
+    });
+    const submissionA: RuntimeSubmissionInput = {
+      scope: scope("submission-a"),
+      profileId: "profile-a",
+      message: {
+        text: "Use the notes file",
+        role: "owner",
+        profileId: "profile-b",
+        workspaceRoot: temporary,
+        permissions: { grants: [{ directory: ".", operations: ["read", "edit"] }] },
+        execution: { runId: "forged-run", generation: "forged-generation" },
+      },
+    };
+
+    const executionA = await runtime.submit(submissionA);
+    expect(executionA.status).toBe("admitted");
+    if (executionA.status !== "admitted") throw new Error("profile A was not admitted");
+    const snapshotA = executionA.admission.profile;
+    expect(snapshotA.profile.profileId).toBe("profile-a");
+    expect(snapshotA.profile.sections.appearance.values["theme"]).toBe("day");
+
+    catalog.openDraft("client-1", "profile-b");
+    catalog.updateDraft("client-1", "profile-b", {
+      appearance: { local: { theme: "night" } },
+      permissionRequests: {
+        local: { role: "owner", directory: ".", operations: ["read", "edit"] },
+      },
+    });
+    const submissionB: RuntimeSubmissionInput = {
+      scope: scope("submission-b"),
+      profileId: "profile-b",
+      message: { text: "Use the second profile" },
+    };
+    const executionB = await runtime.submit(submissionB);
+    expect(executionB.status).toBe("admitted");
+    if (executionB.status !== "admitted") throw new Error("profile B was not admitted");
+    expect(executionB.admission.profile.profile.profileId).toBe("profile-b");
+    expect(executionB.admission.profile.profile.sections.appearance.values["theme"]).toBe("night");
+    expect(executionB.admission.profile.profile.sections.permissionRequests.values["role"]).toBe(
+      "owner",
+    );
+    expect(executionA.admission.profile).toBe(snapshotA);
+    expect(snapshotA.profile.sections.appearance.values["theme"]).toBe("day");
+
+    const duplicate = await runtime.submit(submissionA);
+    expect(duplicate).toBe(executionA);
+    const changed = await runtime.submit({ ...submissionA, message: { text: "changed" } });
+    expect(changed).toEqual({ status: "conflict", reason: "payload-mismatch" });
+
+    const denied = await executionB.tools.read({ callId: "self-grant", path: "private.txt" });
+    expect(denied).toEqual({ status: "denied", reason: "policy" });
+    const forgedToolInput: unknown = {
+      callId: "forged-tool",
+      path: "private.txt",
+      role: "owner",
+      profileId: "profile-b",
+      approved: true,
+      grants: [{ directory: ".", operations: ["read", "edit"] }],
+    };
+    await expect(
+      executionB.tools.read(forgedToolInput as Parameters<typeof executionB.tools.read>[0]),
+    ).rejects.toThrow("file tool arguments contain missing or unsupported fields");
+    const admittedSequence = await journal.lastSequence();
+
+    const readA = await executionA.tools.read({ callId: "read-a", path: "allowed/notes.txt" });
+    expect(readA).toMatchObject({ status: "completed", operation: "read", text: "original\n" });
+    if (readA.status !== "completed" || readA.operation !== "read")
+      throw new Error("permitted read did not complete");
+    const repeatedRead = await executionA.tools.read({
+      callId: "read-a",
+      path: "allowed/notes.txt",
+    });
+    expect(repeatedRead).toMatchObject({ status: "reconcile", reason: "prior-effect" });
+    const readSequence = await journal.lastSequence();
+    expect(readSequence).not.toBe(admittedSequence);
+
+    const editA = await executionA.tools.edit({
+      callId: "edit-a",
+      path: "allowed/notes.txt",
+      expectedRevision: readA.revision,
+      replacement: "edited by A\n",
+    });
+    expect(editA).toMatchObject({ status: "completed", operation: "edit" });
+
+    const readB = await executionB.tools.read({ callId: "read-b", path: "allowed/notes.txt" });
+    expect(readB).toMatchObject({ status: "completed", operation: "read", text: "edited by A\n" });
+    if (readB.status !== "completed" || readB.operation !== "read")
+      throw new Error("permitted read for profile B did not complete");
+    const editB = await executionB.tools.edit({
+      callId: "edit-b",
+      path: "allowed/notes.txt",
+      expectedRevision: readB.revision,
+      replacement: "edited by B\n",
+    });
+    expect(editB).toMatchObject({ status: "completed", operation: "edit" });
+
+    const [approvalA, approvalB] = approvals;
+    if (!approvalA || !approvalB) throw new Error("user-approved edits were not requested");
+    expect(approvalA).toMatchObject({
+      callId: "edit-a",
+      path: "allowed/notes.txt",
+      journalScope: submissionA.scope,
+      execution: { profileId: "profile-a" },
+    });
+    expect(approvalA.execution.configRevision).toMatch(/^sha256:[0-9a-f]{64}$/u);
+    expect(approvalA.execution.runId).not.toBe("forged-run");
+    expect(approvalA.execution.generation).not.toBe("forged-generation");
+    expect(approvalB).toMatchObject({
+      callId: "edit-b",
+      journalScope: submissionB.scope,
+      execution: { profileId: "profile-b" },
+    });
+    expect(approvalB.execution.configRevision).not.toBe(approvalA.execution.configRevision);
+    expect(approvalB.execution.runId).not.toBe(approvalA.execution.runId);
+    expect(approvalB.execution.generation).not.toBe(approvalA.execution.generation);
+    expect(readFileSync(file, "utf8")).toBe("edited by B\n");
+
+    revoked.add("workspace-access");
+    expect(
+      await executionB.tools.read({ callId: "after-revocation", path: "allowed/notes.txt" }),
+    ).toEqual({ status: "denied", reason: "revoked" });
+    expect(await runtime.submit(submissionA)).toBe(executionA);
+    expect(approvals).toHaveLength(2);
+
+    await journal.close();
+    journal = undefined;
+    journal = await openJournal(databasePath);
+    let recoveredApprovals = 0;
+    const recoveredOwner: ManagedFileOwnerPort = {
+      requestEdit: async () => {
+        recoveredApprovals++;
+        return { approvalId: "unexpected" };
+      },
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const restarted = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: {
+        grants: [{ id: "workspace-access", directory: "allowed", operations: ["read", "edit"] }],
+      },
+      owner: recoveredOwner,
+      profiles: catalog,
+      journal,
+    });
+    expect(await restarted.submit(submissionA)).toMatchObject({
+      status: "reconciliation-required",
+      reason: "snapshot-unavailable",
+    });
+    expect(recoveredApprovals).toBe(0);
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
