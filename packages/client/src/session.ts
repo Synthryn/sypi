@@ -21,7 +21,9 @@ function sameIdentity(left: EventHistoryIdentity, right: EventHistoryIdentity): 
   );
 }
 
-function failure(result: Exclude<ReplayResult, { status: "applied" }>): ClientSessionResult {
+function failure(
+  result: Exclude<ReplayResult, { status: "applied" }>,
+): Extract<ClientSessionResult, { status: "resync-required" }> {
   return { status: "resync-required", reason: result.reason };
 }
 
