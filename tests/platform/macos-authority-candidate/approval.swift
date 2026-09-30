@@ -5,7 +5,7 @@ import LocalAuthentication
 import Security
 
 private let operationScope = "synthetic-counter.increment-once.v1"
-private let operationImpact = "If approved, requests local authentication and signs this exact one-use nonce with a nonpersistent Secure Enclave key, then atomically replaces /private/tmp/SYPI-169-authority/counter from 0 to 1 once. The secure-key signature may cause a separate system authentication prompt for this same operation. The operator-started trial creates one root-owned UNIX socket at /private/tmp/SYPI-169-authority/authority.sock for at most 80 seconds and removes only that exact socket on exit. No app-controlled file, command, provider, credential, grant, account, or network action is part of the consent. macOS authentication-subsystem side effects are OS-managed and not characterized."
+private let operationImpact = "If approved, requests local authentication and signs this exact one-use nonce with a nonpersistent Secure Enclave key, then atomically replaces /private/tmp/SYPI-169-authority/counter from 0 to 1 once. The secure-key signature may cause a separate system authentication prompt for this same operation. The operator-started trial creates one root-owned UNIX socket at /private/tmp/SYPI-169-authority/authority.sock for at most 85 seconds and removes only that exact socket on exit. No app-controlled file, command, provider, credential, grant, account, or network action is part of the consent. macOS authentication-subsystem side effects are OS-managed and not characterized."
 
 private struct PeerIdentity: Codable, Equatable {
   let auditSession: Int32

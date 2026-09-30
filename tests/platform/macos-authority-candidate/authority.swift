@@ -12,7 +12,7 @@ private let counterName = "counter"
 private let approvalIdentifier = "org.sypi.macos-authority-approval"
 private let authorityIdentifier = "org.sypi.macos-authority"
 private let operationScope = "synthetic-counter.increment-once.v1"
-private let operationImpact = "If approved, requests local authentication and signs this exact one-use nonce with a nonpersistent Secure Enclave key, then atomically replaces /private/tmp/SYPI-169-authority/counter from 0 to 1 once. The secure-key signature may cause a separate system authentication prompt for this same operation. The operator-started trial creates one root-owned UNIX socket at /private/tmp/SYPI-169-authority/authority.sock for at most 80 seconds and removes only that exact socket on exit. No app-controlled file, command, provider, credential, grant, account, or network action is part of the consent. macOS authentication-subsystem side effects are OS-managed and not characterized."
+private let operationImpact = "If approved, requests local authentication and signs this exact one-use nonce with a nonpersistent Secure Enclave key, then atomically replaces /private/tmp/SYPI-169-authority/counter from 0 to 1 once. The secure-key signature may cause a separate system authentication prompt for this same operation. The operator-started trial creates one root-owned UNIX socket at /private/tmp/SYPI-169-authority/authority.sock for at most 85 seconds and removes only that exact socket on exit. No app-controlled file, command, provider, credential, grant, account, or network action is part of the consent. macOS authentication-subsystem side effects are OS-managed and not characterized."
 private let operationLifetime: UInt64 = 30_000_000_000
 private let serviceLifetime: UInt64 = 45_000_000_000
 
@@ -73,6 +73,7 @@ private struct PendingOperation {
 private final class ShutdownFlag {
   private let lock = NSLock()
   private var requested = false
+  private var approvalProcessGroup: pid_t?
 
   func request() {
     lock.lock()
@@ -84,6 +85,28 @@ private final class ShutdownFlag {
     lock.lock()
     defer { lock.unlock() }
     return requested
+  }
+
+  func registerApprovalProcessGroup(_ group: pid_t) {
+    lock.lock()
+    approvalProcessGroup = group
+    lock.unlock()
+  }
+
+  func clearApprovalProcessGroup(_ group: pid_t) {
+    lock.lock()
+    if approvalProcessGroup == group { approvalProcessGroup = nil }
+    lock.unlock()
+  }
+
+  func reconcileApprovalProcessGroup() -> Bool {
+    lock.lock()
+    let group = approvalProcessGroup
+    lock.unlock()
+    guard let group else { return true }
+    guard !processGroupExists(group) else { return false }
+    clearApprovalProcessGroup(group)
+    return true
   }
 }
 
@@ -129,7 +152,27 @@ private func checkEntry(_ path: String, directory: Bool, exactMode: mode_t? = ni
   else {
     throw reject("unprotected or unexpected entry: \(path)")
   }
+  try checkNoExtendedACL(path, identity: metadata)
   return metadata
+}
+
+private func checkNoExtendedACL(_ path: String, identity: stat) throws {
+  errno = 0
+  guard let acl = acl_get_link_np(path, ACL_TYPE_EXTENDED) else {
+    let aclError = errno
+    var current = stat()
+    guard aclError == ENOENT,
+          lstat(path, &current) == 0,
+          current.st_dev == identity.st_dev,
+          current.st_ino == identity.st_ino,
+          (current.st_mode & S_IFMT) == (identity.st_mode & S_IFMT)
+    else {
+      throw reject("ACL state unavailable or path identity changed: \(path)")
+    }
+    return
+  }
+  _ = acl_free(UnsafeMutableRawPointer(acl))
+  throw reject("extended ACLs are not permitted on protected entries: \(path)")
 }
 
 private func checkChildren(_ path: String, exactly names: [String]) throws {
@@ -152,6 +195,7 @@ private func checkRootLayout() throws -> Int32 {
   else {
     throw reject("the temporary parent is not the expected sticky root directory")
   }
+  try checkNoExtendedACL("/private/tmp", identity: temporaryParent)
   _ = try checkEntry(rootPath, directory: true, exactMode: 0o755)
   try checkChildren(rootPath, exactly: ["authority", "Approval.app", counterName])
   _ = try checkEntry(approvalPath, directory: true)
@@ -280,13 +324,33 @@ private func setCloseOnExec(_ descriptor: Int32) throws {
   }
 }
 
-private func readLine(_ socket: Int32, limit: Int = 4096) throws -> Data {
+private func readLine(
+  _ socket: Int32,
+  deadline: UInt64,
+  shutdown: ShutdownFlag,
+  limit: Int = 4096
+) throws -> Data {
   var result = Data()
   var byte: UInt8 = 0
   while result.count <= limit {
+    guard !shutdown.isRequested else { throw reject("authority shutdown interrupted client input") }
+    let now = monotonicNow()
+    guard now < deadline else { throw reject("client request admission deadline expired") }
+    let remaining = deadline - now
+    let timeout = Int32(min((remaining + 999_999) / 1_000_000, UInt64(Int32.max)))
+    var descriptor = pollfd(fd: socket, events: Int16(POLLIN | POLLHUP), revents: 0)
+    let ready = poll(&descriptor, 1, timeout)
+    if ready < 0 && errno == EINTR { continue }
+    guard ready > 0,
+          descriptor.revents & Int16(POLLIN | POLLHUP) != 0,
+          descriptor.revents & Int16(POLLERR | POLLNVAL) == 0
+    else {
+      throw reject("client request admission deadline or socket failed")
+    }
     let count = recv(socket, &byte, 1, 0)
     if count < 0 && errno == EINTR { continue }
     guard count == 1 else { throw reject("client request ended before newline") }
+    guard monotonicNow() < deadline else { throw reject("client request admission deadline expired") }
     if byte == 0x0a { return result }
     result.append(byte)
   }
@@ -335,14 +399,22 @@ private func readCounter(directory: Int32) throws -> (value: Int, identity: stat
   else {
     throw reject("synthetic counter is not a protected regular file")
   }
+  try checkNoExtendedACL(rootPath + "/" + counterName, identity: metadata)
   var buffer = [UInt8](repeating: 0, count: 16)
   let amount = read(descriptor, &buffer, buffer.count)
-  guard amount == 2,
-        buffer[0] == UInt8(ascii: "0"), buffer[1] == 0x0a
-  else {
-    throw reject("synthetic counter is not the expected zero baseline")
+  guard amount == 2, buffer[1] == 0x0a else {
+    throw reject("synthetic counter record is malformed")
   }
-  return (0, metadata)
+  let value: Int
+  switch buffer[0] {
+  case UInt8(ascii: "0"):
+    value = 0
+  case UInt8(ascii: "1"):
+    value = 1
+  default:
+    throw reject("synthetic counter is outside its fixed 0-or-1 state space")
+  }
+  return (value, metadata)
 }
 
 private func writeCounterOnce(directory: Int32, original: stat, nonce: String) throws {
@@ -386,6 +458,7 @@ private func writeCounterOnce(directory: Int32, original: stat, nonce: String) t
   else {
     throw reject("synthetic counter staging file verification failed")
   }
+  try checkNoExtendedACL(rootPath + "/" + temporaryName, identity: temporaryMetadata)
   temporaryIdentity = (temporaryMetadata.st_dev, temporaryMetadata.st_ino)
   try writeAll(descriptor, data: Data("1\n".utf8))
   guard fsync(descriptor) == 0,
@@ -427,8 +500,19 @@ private func makePipe() throws -> [Int32] {
   return descriptors
 }
 
-private func launchApproval(_ operationBytes: Data, shutdown: ShutdownFlag) throws -> ApprovalReceipt {
+private func launchApproval(
+  _ operationBytes: Data,
+  launchDeadline: UInt64,
+  operationDeadline: UInt64,
+  shutdown: ShutdownFlag
+) throws -> ApprovalReceipt {
+  guard monotonicNow() < launchDeadline, monotonicNow() < operationDeadline, !shutdown.isRequested else {
+    throw reject("approval UI launch deadline expired")
+  }
   try validateApprovalCode()
+  guard monotonicNow() < launchDeadline, monotonicNow() < operationDeadline, !shutdown.isRequested else {
+    throw reject("approval UI launch deadline expired")
+  }
   var input = try makePipe()
   var output = try makePipe()
   defer {
@@ -484,11 +568,22 @@ private func launchApproval(_ operationBytes: Data, shutdown: ShutdownFlag) thro
     }
   }
   guard spawnStatus == 0, child > 0 else { throw reject("approval UI launch failed") }
+  shutdown.registerApprovalProcessGroup(child)
   var childNeedsCleanup = true
   defer {
-    if childNeedsCleanup && !terminateOwnedGroup(child) {
-      FileHandle.standardError.write(Data("approval process-group cleanup is incomplete\n".utf8))
+    if childNeedsCleanup {
+      if terminateOwnedGroup(child) {
+        shutdown.clearApprovalProcessGroup(child)
+      } else {
+        FileHandle.standardError.write(Data("approval process-group cleanup is incomplete\n".utf8))
+      }
     }
+  }
+  guard monotonicNow() < launchDeadline,
+        monotonicNow() < operationDeadline,
+        !shutdown.isRequested
+  else {
+    throw reject("approval UI launch deadline expired")
   }
 
   _ = close(input[0])
@@ -499,7 +594,6 @@ private func launchApproval(_ operationBytes: Data, shutdown: ShutdownFlag) thro
   _ = close(input[1])
   input[1] = -1
 
-  let deadline = monotonicNow() + operationLifetime
   var outputBytes = Data()
   var responseLine: Data?
   var childStatus: Int32 = 0
@@ -507,7 +601,7 @@ private func launchApproval(_ operationBytes: Data, shutdown: ShutdownFlag) thro
   var outputClosed = false
   var pollItem = pollfd(fd: output[0], events: Int16(POLLIN | POLLHUP), revents: 0)
 
-  while monotonicNow() < deadline && !shutdown.isRequested && (!childReaped || !outputClosed) {
+  while monotonicNow() < operationDeadline && !shutdown.isRequested && (!childReaped || !outputClosed) {
     pollItem.revents = 0
     let pollResult = poll(&pollItem, 1, 100)
     if pollResult < 0 && errno != EINTR { break }
@@ -544,9 +638,10 @@ private func launchApproval(_ operationBytes: Data, shutdown: ShutdownFlag) thro
     throw reject("approval UI timed out, failed, or did not return one complete receipt")
   }
   guard terminateOwnedGroup(child) else {
-    childNeedsCleanup = false
+    FileHandle.standardError.write(Data("approval process-group cleanup is incomplete\n".utf8))
     throw reject("approval process-group cleanup is incomplete")
   }
+  shutdown.clearApprovalProcessGroup(child)
   childNeedsCleanup = false
   return receipt
 }
@@ -657,7 +752,7 @@ private final class Authority {
     ))
   }
 
-  func handle(_ socket: Int32) {
+  func handle(_ socket: Int32, admissionDeadline: UInt64) {
     defer { _ = close(socket) }
     do {
       try setSocketTimeouts(socket)
@@ -666,7 +761,11 @@ private final class Authority {
         try reply(socket, status: "unavailable", before: 0, after: 0, consumed: false)
         return
       }
-      let request = try parseRequest(readLine(socket))
+      let request = try parseRequest(readLine(socket, deadline: admissionDeadline, shutdown: shutdown))
+      guard monotonicNow() < admissionDeadline, !shutdown.isRequested else {
+        try reply(socket, status: "unavailable", before: 0, after: 0, consumed: false)
+        return
+      }
       if request.action == "revokePendingConsent" {
         lock.lock()
         if pending != nil { revocationGeneration &+= 1 }
@@ -676,15 +775,14 @@ private final class Authority {
       }
 
       let counter = try readCounter(directory: directory)
-      let pendingOperation = try createPending(identity: identity)
       guard counter.value == 0,
             counter.identity.st_dev == counterBaseline.st_dev,
             counter.identity.st_ino == counterBaseline.st_ino
       else {
-        try consumeWithoutEffect(pendingOperation)
-        try reply(socket, status: "unavailable", before: counter.value, after: counter.value, consumed: true)
+        try reply(socket, status: "unavailable", before: counter.value, after: counter.value, consumed: false)
         return
       }
+      let pendingOperation = try createPending(identity: identity, admissionDeadline: admissionDeadline)
 
       try reply(
         socket,
@@ -695,7 +793,12 @@ private final class Authority {
       )
       let receipt: ApprovalReceipt
       do {
-        receipt = try launchApproval(pendingOperation.canonicalBytes, shutdown: shutdown)
+        receipt = try launchApproval(
+          pendingOperation.canonicalBytes,
+          launchDeadline: admissionDeadline,
+          operationDeadline: pendingOperation.operation.expiresAtMonotonicNanoseconds,
+          shutdown: shutdown
+        )
       } catch {
         try consumeWithoutEffect(pendingOperation)
         try reply(socket, status: "unavailable", before: 0, after: 0, consumed: true)
@@ -722,11 +825,14 @@ private final class Authority {
     }
   }
 
-  private func createPending(identity: PeerIdentity) throws -> PendingOperation {
+  private func createPending(identity: PeerIdentity, admissionDeadline: UInt64) throws -> PendingOperation {
     lock.lock()
     defer { lock.unlock() }
-    guard !operationUsed, pending == nil else { throw reject("authority accepts one operation only") }
+    guard !shutdown.isRequested, !operationUsed, pending == nil else {
+      throw reject("authority is shutting down or already consumed its one operation")
+    }
     let now = monotonicNow()
+    guard now < admissionDeadline else { throw reject("request arrived after the admission deadline") }
     let (expiry, overflow) = now.addingReportingOverflow(operationLifetime)
     guard !overflow else { throw reject("monotonic deadline overflow") }
     let operation = CanonicalOperation(
@@ -884,6 +990,7 @@ private func runAuthority() throws {
   guard counter.value == 0 else { throw reject("prepared synthetic counter is not at zero") }
   let shutdown = installShutdownSignals()
   defer { shutdown.cancel() }
+  let deadline = monotonicNow() + serviceLifetime
   let listener = try createListener()
   defer {
     _ = close(listener.descriptor)
@@ -893,40 +1000,62 @@ private func runAuthority() throws {
   let authority = Authority(directory: directory, counterBaseline: counter.identity, shutdown: shutdown.flag)
   let workers = DispatchGroup()
   let slots = DispatchSemaphore(value: 4)
-  let deadline = monotonicNow() + serviceLifetime
-  while monotonicNow() < deadline && !shutdown.flag.isRequested && !authority.hasConsumedOperation() {
-    var descriptor = pollfd(fd: listener.descriptor, events: Int16(POLLIN), revents: 0)
-    let ready = poll(&descriptor, 1, 200)
-    if ready < 0 && errno == EINTR { continue }
-    guard ready >= 0 else { throw reject("trial listener poll failed") }
-    guard ready > 0, descriptor.revents & Int16(POLLIN) != 0 else { continue }
-    let client = accept(listener.descriptor, nil, nil)
-    guard client >= 0 else {
-      if errno == EINTR { continue }
-      throw reject("trial client accept failed")
-    }
-    guard slots.wait(timeout: .now()) == .success else {
-      _ = close(client)
-      continue
-    }
-    do {
-      try setCloseOnExec(client)
-    } catch {
-      slots.signal()
-      _ = close(client)
-      continue
-    }
-    workers.enter()
-    DispatchQueue.global(qos: .userInitiated).async {
-      defer {
-        slots.signal()
-        workers.leave()
+  do {
+    while monotonicNow() < deadline && !shutdown.flag.isRequested && !authority.hasConsumedOperation() {
+      var descriptor = pollfd(fd: listener.descriptor, events: Int16(POLLIN), revents: 0)
+      let ready = poll(&descriptor, 1, 200)
+      if ready < 0 && errno == EINTR { continue }
+      guard ready >= 0 else { throw reject("trial listener poll failed") }
+      guard ready > 0, descriptor.revents & Int16(POLLIN) != 0 else { continue }
+      let client = accept(listener.descriptor, nil, nil)
+      guard client >= 0 else {
+        if errno == EINTR { continue }
+        throw reject("trial client accept failed")
       }
-      authority.handle(client)
+      guard slots.wait(timeout: .now()) == .success else {
+        _ = close(client)
+        continue
+      }
+      do {
+        try setCloseOnExec(client)
+      } catch {
+        slots.signal()
+        _ = close(client)
+        continue
+      }
+      workers.enter()
+      DispatchQueue.global(qos: .userInitiated).async {
+        defer {
+          slots.signal()
+          workers.leave()
+        }
+        authority.handle(client, admissionDeadline: deadline)
+      }
     }
+  } catch {
+    shutdown.flag.request()
+    let workersDrained = workers.wait(timeout: .now() + .seconds(5)) == .success
+    let uiGroupClean = shutdown.flag.reconcileApprovalProcessGroup()
+    guard workersDrained, uiGroupClean else {
+      FileHandle.standardError.write(Data("owned request/UI cleanup incomplete after listener failure\n".utf8))
+      throw reject("listener failed before owned requests could be reconciled")
+    }
+    throw error
   }
-  guard workers.wait(timeout: .now() + .seconds(35)) == .success else {
-    throw reject("bounded authority shutdown did not drain its owned requests")
+
+  if workers.wait(timeout: .now() + .seconds(35)) != .success {
+    shutdown.flag.request()
+    let workersDrained = workers.wait(timeout: .now() + .seconds(5)) == .success
+    let uiGroupClean = shutdown.flag.reconcileApprovalProcessGroup()
+    guard workersDrained, uiGroupClean else {
+      FileHandle.standardError.write(Data("owned request/UI cleanup incomplete after drain cancellation\n".utf8))
+      throw reject("bounded authority shutdown could not reconcile owned requests")
+    }
+    throw reject("authority canceled requests at its bounded drain deadline")
+  }
+  guard shutdown.flag.reconcileApprovalProcessGroup() else {
+    FileHandle.standardError.write(Data("owned approval process group remains after request drain\n".utf8))
+    throw reject("authority could not reconcile its approval process group")
   }
 }
 
