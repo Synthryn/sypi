@@ -170,17 +170,65 @@ function text(value: unknown, label: string, max = 256): string {
   return value;
 }
 
-function snapshotJson(value: unknown, depth = 0, active = new Set<object>()): ControlValue {
-  if (value === null || typeof value === "boolean") return value;
-  if (typeof value === "string") {
-    if (value.length > MAX_CONTROL_FRAME_BYTES)
+interface JsonSnapshotBudget {
+  bytes: number;
+}
+
+function reserveJson(budget: JsonSnapshotBudget, size: number): void {
+  if (budget.bytes + size > MAX_CONTROL_FRAME_BYTES - 1) {
+    throw new TypeError("request exceeds the JSON size limit");
+  }
+  budget.bytes += size;
+}
+
+function jsonStringBytes(value: string): number {
+  let serializedBytes = 2;
+  for (let index = 0; index < value.length; index++) {
+    const code = value.charCodeAt(index);
+    if (code === 0x22 || code === 0x5c) serializedBytes += 2;
+    else if (code < 0x20) {
+      serializedBytes +=
+        code === 0x08 || code === 0x09 || code === 0x0a || code === 0x0c || code === 0x0d ? 2 : 6;
+    } else if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff))
+        throw new TypeError("request strings must be valid Unicode");
+      serializedBytes += 4;
+      index++;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      throw new TypeError("request strings must be valid Unicode");
+    } else serializedBytes += code < 0x80 ? 1 : code < 0x800 ? 2 : 3;
+    if (serializedBytes > MAX_CONTROL_FRAME_BYTES - 1)
       throw new TypeError("request exceeds the JSON size limit");
+  }
+  return serializedBytes;
+}
+
+function snapshotJson(
+  value: unknown,
+  depth = 0,
+  active = new Set<object>(),
+  budget: JsonSnapshotBudget = { bytes: 0 },
+): ControlValue {
+  if (value === null) {
+    reserveJson(budget, 4);
+    return value;
+  }
+  if (typeof value === "boolean") {
+    reserveJson(budget, value ? 4 : 5);
+    return value;
+  }
+  if (typeof value === "string") {
+    reserveJson(budget, jsonStringBytes(value));
     return value;
   }
   if (typeof value === "number") {
     if (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value))) {
       throw new TypeError("request must contain only finite safe JSON numbers");
     }
+    const encoded = JSON.stringify(value);
+    if (encoded === undefined) throw new TypeError("request must contain only JSON numbers");
+    reserveJson(budget, encoded.length);
     return value;
   }
   if (typeof value !== "object" || depth >= MAX_CONTROL_NESTING || active.has(value)) {
@@ -197,13 +245,14 @@ function snapshotJson(value: unknown, depth = 0, active = new Set<object>()): Co
       ) {
         throw new TypeError("request arrays must be dense JSON arrays");
       }
+      reserveJson(budget, 2 + Math.max(0, value.length - 1));
       const result: ControlValue[] = [];
       for (let index = 0; index < value.length; index++) {
         const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
         if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
           throw new TypeError("request arrays must be dense JSON arrays");
         }
-        result.push(snapshotJson(descriptor.value, depth + 1, active));
+        result.push(snapshotJson(descriptor.value, depth + 1, active, budget));
       }
       return result;
     }
@@ -217,14 +266,16 @@ function snapshotJson(value: unknown, depth = 0, active = new Set<object>()): Co
     if (keys.length > MAX_CONTROL_FRAME_BYTES) {
       throw new TypeError("request exceeds the JSON size limit");
     }
+    reserveJson(budget, 2 + Math.max(0, keys.length - 1));
     for (const key of keys) {
-      if (typeof key !== "string" || key.length > MAX_CONTROL_FRAME_BYTES)
+      if (typeof key !== "string")
         throw new TypeError("request object keys must be bounded strings");
+      reserveJson(budget, jsonStringBytes(key) + 1);
       const descriptor = Object.getOwnPropertyDescriptor(value, key);
       if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
         throw new TypeError("request objects must contain enumerable JSON data only");
       }
-      result[key] = snapshotJson(descriptor.value, depth + 1, active);
+      result[key] = snapshotJson(descriptor.value, depth + 1, active, budget);
     }
     return result;
   } finally {
@@ -701,10 +752,13 @@ class SseParser {
     if (this.#pendingCR) {
       this.#pendingCR = false;
       this.#processLine("\r");
-    } else if (this.#line.length > 0) {
-      this.#processLine("");
     }
-    if (!this.#stopped && this.#data.length > 0) this.#dispatch();
+    this.#line = "";
+    this.#frame = "";
+    this.#frameBytes = 0;
+    this.#data = [];
+    this.#event = null;
+    this.#id = null;
   }
 
   #processLine(delimiter: string): void {

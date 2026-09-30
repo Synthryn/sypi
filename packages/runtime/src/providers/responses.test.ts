@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import type { ControlObject } from "../../../protocol/src/session-contract.ts";
+import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import { requestResponses } from "./responses.ts";
 
 const selection = {
@@ -492,4 +492,53 @@ it("responses requests preserve fragmented output and explicit account identity"
     ),
   ).rejects.toThrow("plain JSON objects");
   expect(unsupportedCalls).toBe(0);
+
+  let sharedInput: ControlValue = { text: "x".repeat(4096) };
+  for (let depth = 0; depth < 10; depth++) sharedInput = [sharedInput, sharedInput];
+  let oversizedCalls = 0;
+  await expect(
+    requestResponses(
+      {
+        selection: {
+          accountId: "account-synthetic-1",
+          apiKey: "synthetic-key",
+          model: "synthetic-model",
+        },
+        body: { input: sharedInput },
+      },
+      async () => {
+        oversizedCalls++;
+        return fixture.response;
+      },
+    ),
+  ).rejects.toThrow("JSON size limit");
+  expect(oversizedCalls).toBe(0);
+
+  const terminalFrame = wireEvents.at(-1);
+  if (!terminalFrame?.endsWith("\r\n\r\n")) throw new Error("terminal fixture framing is invalid");
+  const truncatedFixture = responseFrom(
+    wireEvents.slice(0, -1).join("") + terminalFrame.slice(0, -2),
+  );
+  let truncatedCalls = 0;
+  const truncated = await requestResponses(
+    {
+      selection: {
+        accountId: "account-synthetic-1",
+        apiKey: "synthetic-key",
+        model: "synthetic-model",
+      },
+      body,
+    },
+    async () => {
+      truncatedCalls++;
+      return truncatedFixture.response;
+    },
+  );
+  expect(truncated).toMatchObject({
+    status: "unknown",
+    toolCalls: [],
+    error: { kind: "transport", phase: "stream" },
+  });
+  expect(truncated.events.some((item) => item.type === "response.completed")).toBe(false);
+  expect(truncatedCalls).toBe(1);
 });
