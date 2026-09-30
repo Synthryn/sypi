@@ -1,54 +1,63 @@
 # Contributing
 
-This checkout contains the maintained protocol foundation, not a complete
-application. Keep changes within the implemented source graph; do not restore
-removed package trees or describe planned runtime behavior as available.
+This checkout contains runtime and client modules plus a SyTUI-backed workspace,
+not an end-user application. Candidate implementations and focused fixtures
+prove only their selected boundary; do not infer release, existing-user-data,
+protected-service, or full-security support from them.
 
-## Set up
+## Set up and checks
 
-Use Node.js 22.23.2 or newer. Install the repository's development tools without
-running dependency lifecycle scripts:
+Use Node.js 22.23.2 or newer. Install repository development dependencies
+without running dependency lifecycle scripts:
 
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund
-npm run check
 ```
 
-`npm run check` type-checks retained TypeScript, lints the core source graph,
-and checks formatting. `npm run check:fast` checks changed core files and runs
-tests only for a changed supported test/source pair. Pass `--staged` or
-`--base <revision>` to scope its input. If it selects tests, provide the
-prepared Vitest input closure through `SYPI_TEST_EXTERNAL_INPUTS`.
+`npm run check` runs the root TypeScript, lint, and format checks. The root
+typecheck can lack the public SyTUI SDK/JSX prerequisites used by TUI sources;
+an unavailable prerequisite is not a pass or an application qualification.
+`npm run check:fast -- --staged` scopes lint/format to staged files and selects
+the supported test file for changed source/test pairs. Use
+`npm run check:fast -- --base <revision>` instead to scope to a revision range.
+If a selected case imports externally prepared compiled inputs, set
+`SYPI_TEST_EXTERNAL_INPUTS` to its reviewed closure manifest; ordinary
+in-repository TypeScript selections need no external-inputs manifest.
+For direct `scripts/test.mjs` calls, supply the same file with
+`--external-inputs <manifest>`.
 
-Use the maintained test runner directly for worker or focused test runs. Select
-one literal `.test.ts` file, optionally one full test name, and a reviewed
-external-input closure:
+For a direct worker or focused TypeScript test selection, use the maintained
+runner with one or more literal `.test.ts` files:
 
 ```sh
 node scripts/test.mjs \
-  --files packages/protocol/src/session-contract.test.ts \
+  --files packages/runtime/src/profiles/drafts.test.ts \
   --process-scope group \
-  --deadline-ms 120000 \
-  --external-inputs /path/to/prepared-inputs.json
+  --deadline-ms 120000
 ```
 
-The runner rejects missing or ambiguous selections and does not invoke npm
-lifecycle commands. Do not substitute `npm test` or a broad Vitest command for a
-worker's literal selection.
+Add `--case "<exact fully qualified test name>"` to select one test case. The
+runner rejects empty, globby, or unsupported selections, supervises one
+Vitest process, and does not invoke npm lifecycle commands. Group process scope
+is unavailable on Windows. External closures verify reviewed input identities,
+not closure completeness. Do not substitute `npm test` or broad Vitest for a
+literal selection or broaden a failed/unavailable selection into a suite run.
 
-`npm run hooks:install` is optional and updates this checkout's local Git hook
-setting. The pre-commit hook checks only staged files and does not modify them.
-Commit subjects use `SYPI-<number>: <imperative summary>`.
+## Native and platform evidence
 
-## Evidence boundaries
+`apps/tui/src/**/*.native-test.ts` uses Node's built-in `node:test`, not the
+Vitest runner. Emit only the selected TypeScript/TSX as ESM outside this
+checkout against a prepared public SyTUI SDK, then run one emitted case with
+Node's built-in `node --test --test-concurrency=1 --test-name-pattern` route
+selecting one exact test name. Do not use Vitest's `--import node` path. See
+[`tests/consumer/README.md`](tests/consumer/README.md) for the public consumer
+fixture's exact route and artifact limits.
 
-- `tests/consumer/` requires a separately prepared public SyTUI package and
-  matching native artifact; it is not a core build or default test.
-- `tests/platform/` is retained outside the default lint/test selection. A
-  skipped or unavailable platform check is not a pass.
-- There is no application build, startup command, installer, release workflow,
-  or product security boundary in this checkout.
+`tests/platform/` contains host- and artifact-specific synthetic probes. Use
+the selected case with its prepared host and reviewed input closure; an
+unavailable host or probe is not a pass. These proofs do not establish a
+general OS security boundary. Headless TUI fixtures do not establish physical
+terminal behavior.
 
-Record the exact command, environment, selected cases, and unavailable evidence
-when reporting validation. See [README.md](README.md) for the current source
-inventory.
+`npm run hooks:install` is optional and changes this checkout's local Git hook
+setting. Commit subjects use `SYPI-<number>: <imperative summary>`.

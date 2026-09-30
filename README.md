@@ -1,35 +1,38 @@
 # SyPi
 
-This repository is being rebuilt. The current checkout contains TypeScript
-protocol contracts and selected validation fixtures; it is **not** a runnable
-application, installer, or release package. No application startup or user-data
-behavior is implemented here.
+SyPi is under development. This checkout contains runtime, client, and TUI
+foundations, but no runnable application, installer, or release package. It
+does not yet adopt existing user data, provide protected-service operation, or
+offer full security support.
 
 ## Current source
 
-- `packages/protocol/src/` contains event, handshake, RPC-envelope, and session
-  contract code with focused tests.
-- `bench/measurement.ts` summarizes task and attempt costs without running a
-  benchmark workload.
-- `tests/consumer/` and `tests/platform/` retain prepared consumer and
-  platform-specific proofs. They are not part of the default protocol test
-  selection; see [CONTRIBUTING.md](CONTRIBUTING.md) for their evidence limits.
+- `packages/runtime/src/` contains profile resolution and an in-memory draft
+  catalog with create/copy/save, submission admission, a candidate SQLite
+  journal, and bounded file read/search helpers.
+- `packages/client/src/` projects runtime event history into client snapshots.
+- `apps/tui/src/` contains the SyTUI client workspace, session shell, and
+  profile editor; it is not an application entry point.
+- `packages/protocol/src/` defines event, handshake, RPC-envelope, and session
+  contracts.
+- `apps/tui/src/**/*.native-test.ts` contains native-backed TUI cases;
+  `tests/platform/` contains narrow synthetic OS probes. Neither is broad
+  platform or security support.
 
 ## Development checks
 
-Use Node.js 22.23.2 or newer. `npm run check` performs the scoped TypeScript,
-lint, and format checks. Run a literal test selection through the maintained
-runner; it supervises one Vitest process and requires a prepared external-input
-closure:
+Use Node.js 22.23.2 or newer. `npm run check` runs the root typecheck, lint, and
+format checks; it is not an application build. Run a literal TypeScript test
+selection through the maintained runner:
 
 ```sh
 node scripts/test.mjs \
-  --files packages/protocol/src/session-contract.test.ts \
-  --case "ambiguous control values fail before dispatch with identical logical identities" \
+  --files packages/runtime/src/profiles/drafts.test.ts \
   --process-scope group \
-  --deadline-ms 120000 \
-  --external-inputs /path/to/prepared-inputs.json
+  --deadline-ms 120000
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, changed-file checks, and the
-retained native/platform evidence boundaries.
+`--case` optionally selects one exact, fully qualified test name. Ordinary
+in-repository TypeScript tests do not need `--external-inputs`; prepared
+external compiled inputs need a reviewed closure. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for selected tests and native evidence.
