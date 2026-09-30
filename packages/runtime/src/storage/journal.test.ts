@@ -17,7 +17,11 @@ it("recovery preserves one admitted submission and unknown effects", async () =>
     clientId: "client-1",
     submissionId: "submission-1",
   };
-  const payload = { message: "write once", options: { mode: "safe", label: "original" } };
+  const payload = {
+    message: "write once",
+    options: { mode: "safe", label: "original" },
+    details: { value: null },
+  };
   const workerModule = fileURLToPath(new URL("./journal.ts", import.meta.url));
   writeFileSync(
     childPath,
@@ -27,7 +31,7 @@ const journal = await openJournal(${JSON.stringify(databasePath)});
 try {
   const scope = ${JSON.stringify(scope)};
   const admission = await journal.admit({ scope, payload: ${JSON.stringify(payload)} });
-  const intent = await journal.recordIntent(scope, "marker-write", { kind: "write-marker" });
+  const intent = await journal.recordIntent(scope, "marker-write", { kind: "write-marker", details: { value: null } });
   if (!admission.created || !intent.created) throw new Error("fixture did not create a fresh intent");
   appendFileSync(${JSON.stringify(markerPath)}, "effect\\n");
   process.stdout.write(JSON.stringify({ kind: "effect-applied", admissionSequence: admission.sequence, intentSequence: intent.sequence, build: journal.build }) + "\\n");
@@ -99,6 +103,7 @@ try {
     const duplicatePayload = {
       options: { label: "original", mode: "safe" },
       message: "write once",
+      details: { value: null },
     };
     const duplicate = await journal.admit({ scope, payload: duplicatePayload });
     expect(duplicate).toMatchObject({
@@ -109,6 +114,27 @@ try {
     await expect(journal.admit({ scope, payload: { message: "changed" } })).rejects.toBeInstanceOf(
       JournalConflictError,
     );
+    await expect(
+      journal.admit({
+        scope,
+        payload: {
+          options: { label: "original", mode: "safe" },
+          message: "write once",
+          details: { value: Number.NaN },
+        },
+      }),
+    ).rejects.toThrow("journal payload must be JSON-compatible");
+    const duplicateIntent = await journal.recordIntent(scope, "marker-write", {
+      kind: "write-marker",
+      details: { value: null },
+    });
+    expect(duplicateIntent).toMatchObject({ created: false, sequence: "2" });
+    await expect(
+      journal.recordIntent(scope, "marker-write", {
+        kind: "write-marker",
+        details: { value: Number.POSITIVE_INFINITY },
+      }),
+    ).rejects.toThrow("journal payload must be JSON-compatible");
     expect(await journal.lastSequence()).toBe("2");
     expect(readFileSync(markerPath, "utf8")).toBe("effect\n");
 
@@ -148,6 +174,35 @@ try {
     expect(producerRuns).toBe(1);
     expect(await journal.lastSequence()).toBe("5");
     expect(readFileSync(markerPath, "utf8")).toBe("effect\n");
+
+    const { DatabaseSync } = await import("node:sqlite");
+    const blocker = new DatabaseSync(databasePath);
+    let lockHeld = false;
+    try {
+      blocker.exec("BEGIN IMMEDIATE");
+      lockHeld = true;
+      let blockedFailure: unknown;
+      const blockedIntent = journal
+        .recordIntent(completedScope, "blocked-by-writer", { kind: "lock-control" })
+        .catch((error: unknown) => {
+          blockedFailure = error;
+        });
+      await expect(journal.close()).rejects.toMatchObject({
+        message:
+          "journal worker close acknowledgement timed out; journal worker termination timed out",
+      });
+      journal = undefined;
+      await blockedIntent;
+      expect(blockedFailure).toMatchObject({
+        message: "journal worker close acknowledgement timed out",
+      });
+    } finally {
+      try {
+        if (lockHeld) blocker.exec("ROLLBACK");
+      } finally {
+        blocker.close();
+      }
+    }
   } finally {
     try {
       await journal?.close();

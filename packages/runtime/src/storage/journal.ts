@@ -49,6 +49,20 @@ export class JournalConflictError extends Error {
   }
 }
 
+const CLOSE_ACK_TIMEOUT_MS = 250;
+const WORKER_EXIT_TIMEOUT_MS = 500;
+const WORKER_TERMINATION_TIMEOUT_MS = 1500;
+
+function bounded<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+  });
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
+  });
+}
+
 function checkedScope(scope: JournalScope): JournalScope {
   const fields = [
     scope.identity.runtimeId,
@@ -68,7 +82,12 @@ function checkedScope(scope: JournalScope): JournalScope {
 function digest(value: ControlValue): string {
   let json: string | undefined;
   try {
-    json = JSON.stringify(value);
+    json = JSON.stringify(value, (_key, item: unknown) => {
+      if (typeof item === "number" && !Number.isFinite(item)) {
+        throw new TypeError("journal payload numbers must be finite");
+      }
+      return item;
+    });
   } catch {
     throw new TypeError("journal payload must be JSON-compatible");
   }
@@ -100,6 +119,9 @@ export async function openJournal(databasePath: string): Promise<Journal> {
   let phase: "starting" | "open" | "closing" | "closed" | "failed" = "starting";
   let failure: Error | undefined;
   let nextId = 0;
+  let closeRequestId: number | undefined;
+  let closeAcknowledged = false;
+  let exitCode: number | undefined;
   let readyResolve!: (build: JournalBuild) => void;
   let readyReject!: (error: Error) => void;
   const ready = new Promise<JournalBuild>((resolveReady, rejectReady) => {
@@ -136,13 +158,17 @@ export async function openJournal(databasePath: string): Promise<Journal> {
     if (!request) return;
     pending.delete(message.id);
     if (message.error) request.reject(responseError(message.error.name, message.error.message));
-    else request.resolve(message.value);
+    else {
+      if (message.id === closeRequestId) closeAcknowledged = true;
+      request.resolve(message.value);
+    }
   });
   worker.on("error", (error) => fail(error instanceof Error ? error : new Error(String(error))));
   worker.on("exit", (code) => {
-    if (phase !== "closing" && phase !== "closed" && phase !== "failed") {
+    exitCode = code;
+    if (phase === "closing" && closeAcknowledged && code === 0) phase = "closed";
+    else if (phase !== "closed")
       fail(new Error(`journal worker exited unexpectedly with code ${code}`));
-    }
   });
 
   const request = <T>(command: JournalCommand): Promise<T> => {
@@ -151,6 +177,10 @@ export async function openJournal(databasePath: string): Promise<Journal> {
       return Promise.reject(new Error("journal worker is not open"));
     }
     const id = ++nextId;
+    if (command.type === "close") {
+      closeRequestId = id;
+      closeAcknowledged = false;
+    }
     return new Promise<T>((resolveRequest, rejectRequest) => {
       pending.set(id, { resolve: (value) => resolveRequest(value as T), reject: rejectRequest });
       try {
@@ -160,6 +190,20 @@ export async function openJournal(databasePath: string): Promise<Journal> {
         rejectRequest(error instanceof Error ? error : new Error(String(error)));
       }
     });
+  };
+
+  const terminateOwnedWorker = async () => {
+    if (exitCode !== undefined) return;
+    try {
+      await bounded(
+        worker.terminate(),
+        WORKER_TERMINATION_TIMEOUT_MS,
+        "journal worker termination timed out",
+      );
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ERR_WORKER_NOT_RUNNING") throw error;
+      await bounded(exited, WORKER_TERMINATION_TIMEOUT_MS, "journal worker exit was not observed");
+    }
   };
 
   const build = await ready;
@@ -201,12 +245,35 @@ export async function openJournal(databasePath: string): Promise<Journal> {
       if (phase !== "open")
         return Promise.reject(failure ?? new Error("journal worker is not open"));
       phase = "closing";
-      closePromise = request<void>({ type: "close" }).then(async () => {
-        const code = await exited;
-        if (code !== 0) throw new Error(`journal worker exited with code ${code}`);
-        phase = "closed";
-        return undefined;
-      });
+      closePromise = (async () => {
+        try {
+          await bounded(
+            request<void>({ type: "close" }),
+            CLOSE_ACK_TIMEOUT_MS,
+            "journal worker close acknowledgement timed out",
+          );
+          const code = await bounded(
+            exited,
+            WORKER_EXIT_TIMEOUT_MS,
+            "journal worker exit timed out after close acknowledgement",
+          );
+          if (code !== 0) throw new Error(`journal worker exited with code ${code}`);
+          phase = "closed";
+        } catch (reason) {
+          const error = reason instanceof Error ? reason : new Error(String(reason));
+          fail(error);
+          try {
+            await terminateOwnedWorker();
+          } catch (terminationError) {
+            const detail =
+              terminationError instanceof Error
+                ? terminationError.message
+                : String(terminationError);
+            throw new Error(`${error.message}; ${detail}`, { cause: terminationError });
+          }
+          throw error;
+        }
+      })();
       return closePromise;
     },
   };
