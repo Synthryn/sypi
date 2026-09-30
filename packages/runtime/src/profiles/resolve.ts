@@ -140,6 +140,7 @@ function merge(
   path: string,
   provenance: Record<string, FieldProvenance>,
   source: FieldProvenance,
+  orphaned?: Set<string>,
 ): ControlValue | undefined {
   if (patch === REMOVE) {
     clearProvenance(provenance, path);
@@ -176,7 +177,15 @@ function merge(
           throw new TypeError(`unknown core field ${childPath}`);
         const childSchema = schema.fields[key];
         if (!childSchema) throw new TypeError(`missing declared schema ${childPath}`);
-        const merged = merge(childSchema, result[key], item, childPath, provenance, source);
+        const merged = merge(
+          childSchema,
+          result[key],
+          item,
+          childPath,
+          provenance,
+          source,
+          orphaned,
+        );
         if (merged === undefined) Reflect.deleteProperty(result, key);
         else result[key] = merged;
       }
@@ -187,7 +196,6 @@ function merge(
     return result;
   }
   if (schema.kind === "collection" && !Array.isArray(patch)) {
-    Reflect.deleteProperty(provenance, path);
     const operations = object(patch);
     if (Object.keys(operations).length !== 1 || !Array.isArray(operations["operations"]))
       throw new TypeError(`expected collection operations at ${path}`);
@@ -196,6 +204,7 @@ function merge(
     ) as ControlObject[];
     if (!Array.isArray(items)) throw new TypeError(`expected collection at ${path}`);
     const itemSchema: FieldSchema = { kind: "object", fields: schema.fields };
+    const initialIds = new Set(items.map((item) => item["id"]));
     for (const raw of operations["operations"]) {
       const operation = object(raw);
       const id = operation["id"];
@@ -203,43 +212,52 @@ function merge(
         throw new TypeError(`invalid collection id at ${path}`);
       const index = items.findIndex((item) => item["id"] === id);
       const itemPath = pointer(path, id);
-      if (operation["kind"] === "remove") {
-        if (index < 0 || Object.keys(operation).length !== 2)
-          throw new TypeError(`invalid removal at ${itemPath}`);
+      const kind = operation["kind"];
+      if (kind !== "remove" && kind !== "enable" && kind !== "override")
+        throw new TypeError(`unknown collection operation at ${itemPath}`);
+      if (Object.keys(operation).length !== (kind === "remove" ? 2 : 3))
+        throw new TypeError(`invalid ${kind} at ${itemPath}`);
+      if (kind === "enable" && typeof operation["enabled"] !== "boolean")
+        throw new TypeError(`invalid enable at ${itemPath}`);
+      const values = kind === "override" ? object(operation["values"]) : undefined;
+      if (values && (Object.hasOwn(values, "id") || Object.hasOwn(values, "enabled")))
+        throw new TypeError(`identity or enable override at ${itemPath}`);
+      if (index < 0) {
+        // Saved operations can lose their targets only along the explicit deletion fallback.
+        // A draft may retain those targets, but cannot introduce unrelated missing IDs.
+        if (!orphaned || initialIds.has(id) || (source.kind !== "saved" && !orphaned.has(itemPath)))
+          throw new TypeError(`invalid ${kind} at ${itemPath}`);
+        if (values) {
+          const checked = merge(
+            itemSchema,
+            undefined,
+            values,
+            itemPath,
+            Object.create(null),
+            source,
+          );
+          validate(itemSchema, checked, itemPath, undefined, false);
+        }
+        orphaned.add(itemPath);
+        if (kind === "remove") provenance[itemPath] = { ...source, state: "removed" };
+        continue;
+      }
+      Reflect.deleteProperty(provenance, path);
+      if (kind === "remove") {
         items.splice(index, 1);
         clearProvenance(provenance, itemPath);
         provenance[itemPath] = { ...source, state: "removed" };
-      } else if (operation["kind"] === "enable") {
-        if (
-          index < 0 ||
-          Object.keys(operation).length !== 3 ||
-          typeof operation["enabled"] !== "boolean"
-        )
-          throw new TypeError(`invalid enable at ${itemPath}`);
+      } else {
         items[index] = merge(
           itemSchema,
           items[index],
-          { enabled: operation["enabled"] },
+          kind === "enable" ? { enabled: operation["enabled"] } : values,
           itemPath,
           provenance,
           source,
+          orphaned,
         ) as ControlObject;
-      } else if (operation["kind"] === "override") {
-        if (index < 0 || Object.keys(operation).length !== 3)
-          throw new TypeError(`invalid override at ${itemPath}`);
-        const values = object(operation["values"]);
-        if (Object.hasOwn(values, "id") || Object.hasOwn(values, "enabled"))
-          throw new TypeError(`identity or enable override at ${itemPath}`);
-        const updated = merge(
-          itemSchema,
-          items[index],
-          values,
-          itemPath,
-          provenance,
-          source,
-        ) as ControlObject;
-        items[index] = updated;
-      } else throw new TypeError(`unknown collection operation at ${itemPath}`);
+      }
     }
     return items;
   }
@@ -247,6 +265,7 @@ function merge(
   clearProvenance(provenance, path);
   // Collection provenance uses stable IDs, never shifting array offsets.
   if (schema.kind === "collection" && Array.isArray(copied)) {
+    if (copied.length === 0) provenance[path] = source;
     for (const item of copied) {
       const fields = object(item);
       if (typeof fields["id"] !== "string") throw new TypeError(`invalid collection id at ${path}`);
@@ -267,7 +286,7 @@ function validate(
   schema: FieldSchema,
   value: ControlValue | undefined,
   path: string,
-  bindings: ResolutionInput["bindings"],
+  bindings: ResolutionInput["bindings"] | undefined,
   complete = true,
 ): void {
   if (value === undefined) {
@@ -317,7 +336,7 @@ function validate(
     if (
       complete &&
       schema.binding &&
-      (typeof value !== "string" || !bindings[schema.binding].has(value))
+      (typeof value !== "string" || !bindings?.[schema.binding].has(value))
     )
       throw new TypeError(`unavailable ${schema.binding} binding at ${path}`);
   }
@@ -384,6 +403,7 @@ function resolveCandidate(input: ResolutionInput, draft?: ProfileDraft): Resolve
             state: "value",
           }) as ControlObject);
       if (snapshot) Object.assign(provenance, structuredClone(snapshot.provenance));
+      let orphaned: Set<string> | undefined;
       const apply = (
         patch: PatchObject | undefined,
         kind: FieldProvenance["kind"],
@@ -391,12 +411,20 @@ function resolveCandidate(input: ResolutionInput, draft?: ProfileDraft): Resolve
         owner: string | null,
       ) => {
         if (patch)
-          values = merge(schema, values, patch, "", provenance, {
-            kind,
-            profileId: owner,
-            revision,
-            state: "value",
-          }) as ControlObject;
+          values = merge(
+            schema,
+            values,
+            patch,
+            "",
+            provenance,
+            {
+              kind,
+              profileId: owner,
+              revision,
+              state: "value",
+            },
+            orphaned,
+          ) as ControlObject;
       };
       if (!snapshot)
         apply(
@@ -409,7 +437,9 @@ function resolveCandidate(input: ResolutionInput, draft?: ProfileDraft): Resolve
         warnings.push({ profileId, section, reason: "deleted-source" });
       else {
         if (source?.kind === "follow") {
+          const warningCount = warnings.length;
           const inherited = resolveSection(source.profileId, source.section);
+          if (warnings.length > warningCount) orphaned = new Set();
           validate(schema, inherited.values, "", input.bindings, false);
           values = merge(schema, values, inherited.values, "", provenance, {
             kind: "builtin",

@@ -276,6 +276,138 @@ it("section follow and snapshots preserve provenance across deletion", () => {
     resolveProfile({ ...input, profiles: deleteProfileDefinition(reusedName, "child") }).warnings,
   ).toHaveLength(4);
 
+  const deletedPermissions = deleteProfileDefinition(profiles, "permission-source");
+  const permissionFallback = resolveProfile({ ...input, profiles: deletedPermissions });
+  expect(permissionFallback.sections.permissionRequests.values).toEqual({
+    deniedDirectories: ["/system"],
+    rules: [],
+  });
+  expect(permissionFallback.sections.permissionRequests.provenance["/rules"]).toEqual({
+    kind: "builtin",
+    profileId: null,
+    revision: "builtin-1",
+    state: "value",
+  });
+  expect(permissionFallback.warnings).toEqual([
+    { profileId: "permission-source", section: "permissionRequests", reason: "deleted-source" },
+  ]);
+  expect(permissionFallback.sections.appearance).toEqual(resolveProfile(input).sections.appearance);
+  expect(permissionFallback.sections.pluginConfiguration).toEqual(
+    admitted.sections.pluginConfiguration,
+  );
+  expect(admitted.sections.permissionRequests.values["rules"]).toEqual([
+    { id: "read", enabled: false, directory: "/child" },
+  ]);
+  const preservedDraft = resolveProfile({
+    ...input,
+    profiles: deletedPermissions,
+    draft: {
+      revision: "after-deletion",
+      sections: {
+        ...input.draft?.sections,
+        permissionRequests: {
+          local: {
+            deniedDirectories: ["/draft-denied"],
+            rules: {
+              operations: [
+                { kind: "override", id: "read", values: { directory: "/draft" } },
+                { kind: "enable", id: "read", enabled: true },
+              ],
+            },
+          },
+        },
+      },
+    },
+  });
+  expect(preservedDraft.draftError).toBeUndefined();
+  expect(preservedDraft.sections.permissionRequests.values).toEqual({
+    deniedDirectories: ["/draft-denied"],
+    rules: [],
+  });
+  expect(preservedDraft.sections.appearance.values).toEqual(
+    permissionFallback.sections.appearance.values,
+  );
+  expect(preservedDraft.sections.appearance.provenance["/layout/scale"]?.revision).toBe(
+    "after-deletion",
+  );
+  expect(preservedDraft.warnings).toEqual(permissionFallback.warnings);
+  const replacedDraft = resolveProfile({
+    ...input,
+    profiles: deletedPermissions,
+    draft: {
+      revision: "replacement",
+      sections: {
+        permissionRequests: {
+          local: { rules: [{ id: "chosen", enabled: false, directory: "/chosen" }] },
+        },
+      },
+    },
+  });
+  expect(replacedDraft.draftError).toBeUndefined();
+  expect(replacedDraft.sections.permissionRequests.values["rules"]).toEqual([
+    { id: "chosen", enabled: false, directory: "/chosen" },
+  ]);
+  const unrelatedDraft = resolveProfile({
+    ...input,
+    profiles: deletedPermissions,
+    draft: {
+      revision: "unrelated",
+      sections: {
+        permissionRequests: {
+          local: { rules: { operations: [{ kind: "enable", id: "unrelated", enabled: true }] } },
+        },
+      },
+    },
+  });
+  expect(unrelatedDraft.draftError).toContain("invalid enable at /rules/unrelated");
+  expect(unrelatedDraft.sections.permissionRequests.values["rules"]).toEqual([]);
+  const malformedOrphan = resolveProfile({
+    ...input,
+    profiles: deletedPermissions,
+    draft: {
+      revision: "malformed",
+      sections: {
+        permissionRequests: {
+          local: {
+            rules: {
+              operations: [{ kind: "override", id: "read", values: { deniedDirectores: [] } }],
+            },
+          },
+        },
+      },
+    },
+  });
+  expect(malformedOrphan.draftError).toContain("unknown core field /rules/read/deniedDirectores");
+  const ordinaryMissing = new Map(profiles);
+  ordinaryMissing.set(
+    "permission-source",
+    available("permission-source", { permissionRequests: { local: { rules: [] } } }),
+  );
+  expect(() => resolveProfile({ ...input, profiles: ordinaryMissing })).toThrow(
+    "invalid enable at /rules/read",
+  );
+  const transitiveDeletion = new Map(deletedPermissions);
+  transitiveDeletion.set(
+    "downstream",
+    available("downstream", {
+      permissionRequests: {
+        source: { kind: "follow", profileId: "child", section: "permissionRequests" },
+        local: { rules: { operations: [{ kind: "enable", id: "read", enabled: true }] } },
+      },
+    }),
+  );
+  expect(
+    resolveProfile({ ...savedOnly, profiles: transitiveDeletion, profileId: "downstream" }).sections
+      .permissionRequests.values["rules"],
+  ).toEqual([]);
+  for (const status of ["corrupt", "unreadable"] as const) {
+    const unavailable = new Map(deletedPermissions);
+    unavailable.set("permission-source", { status });
+    expect(() => resolveProfile({ ...input, profiles: unavailable })).toThrow(
+      `profile permission-source is ${status}`,
+    );
+  }
+
   // Absent inherits, null stays a value, and removal remains distinct through a snapshot.
   const saved = resolveProfile(savedOnly);
   expect(saved.sections.appearance.values["font"]).toBe("system");
