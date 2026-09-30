@@ -30,6 +30,27 @@ const streamComplete = encoder.encode(
 const handledTerminal = encoder.encode(
   '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740999","event":{"kind":"submission.terminal","submissionId":"s-handled","outcome":"completed"}}\n',
 );
+const queuedStreamComplete = encoder.encode(
+  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254741000","event":{"kind":"stream.completed","execution":{"profileId":"profile-1","runId":"run-2","generation":"generation-1","configRevision":"revision-1"}}}\n',
+);
+
+const receiptEvent =
+  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"1","event":{"kind":"submission.accepted","submissionId":"s-receipt","disposition":"started","execution":{"profileId":"profile-1","runId":"run-receipt","generation":"generation-1","configRevision":"revision-1"}}}';
+const invalidReceiptSnapshot = encoder.encode(
+  `{"kind":"snapshot","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"1","state":{"submissions":[],"completedStreams":[],"waitingApprovals":[],"runtime":"unknown"},"recent":[${receiptEvent}]}\n`,
+);
+const validReceiptSnapshot = encoder.encode(
+  `{"kind":"snapshot","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"1","state":{"submissions":[{"submissionId":"s-receipt","disposition":"started","execution":{"profileId":"profile-1","runId":"run-receipt","generation":"generation-1","configRevision":"revision-1"},"terminal":null}],"completedStreams":[],"waitingApprovals":[],"runtime":"unknown"},"recent":[${receiptEvent}]}\n`,
+);
+const receiptDuplicate = encoder.encode(`${receiptEvent}\n`);
+const queuedReceiptAccepted =
+  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"1","event":{"kind":"submission.accepted","submissionId":"s-queued-receipt","disposition":"queued","execution":{"profileId":"profile-1","runId":"run-queued-receipt","generation":"generation-1","configRevision":"revision-1"}}}';
+const queuedReceiptComplete =
+  '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"2","event":{"kind":"stream.completed","execution":{"profileId":"profile-1","runId":"run-queued-receipt","generation":"generation-1","configRevision":"revision-1"}}}';
+const queuedStreamSnapshot = encoder.encode(
+  `{"kind":"snapshot","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"2","state":{"submissions":[{"submissionId":"s-queued-receipt","disposition":"queued","execution":{"profileId":"profile-1","runId":"run-queued-receipt","generation":"generation-1","configRevision":"revision-1"},"terminal":null}],"completedStreams":[{"profileId":"profile-1","runId":"run-queued-receipt","generation":"generation-1","configRevision":"revision-1"}],"waitingApprovals":[],"runtime":"unknown"},"recent":[${queuedReceiptAccepted},${queuedReceiptComplete}]}\n`,
+);
+const queuedReceiptDuplicate = encoder.encode(`${queuedReceiptComplete}\n`);
 
 function requireApplied(result: ReturnType<typeof replayEventProjection>) {
   if (result.status !== "applied")
@@ -88,10 +109,11 @@ it("replay reconstructs dispositions without resubmitting work", () => {
       active,
       streamComplete,
       handledTerminal,
+      queuedStreamComplete,
     ]),
   );
   const projection = reconstructed.projection;
-  expect(projection.cursor).toBe("9007199254740999");
+  expect(projection.cursor).toBe("9007199254741000");
   expect(
     projection.submissions.find(({ submissionId }) => submissionId === "s-started")?.terminal,
   ).toBeNull();
@@ -99,12 +121,21 @@ it("replay reconstructs dispositions without resubmitting work", () => {
     projection.submissions.find(({ submissionId }) => submissionId === "s-queued")?.terminal,
   ).toBeNull();
   expect(
+    projection.submissions.find(({ submissionId }) => submissionId === "s-queued")?.disposition,
+  ).toBe("queued");
+  expect(
     projection.submissions.find(({ submissionId }) => submissionId === "s-handled")?.terminal,
   ).toBe("completed");
   expect(projection.completedStreams).toEqual([
     {
       profileId: "profile-1",
       runId: "run-1",
+      generation: "generation-1",
+      configRevision: "revision-1",
+    },
+    {
+      profileId: "profile-1",
+      runId: "run-2",
       generation: "generation-1",
       configRevision: "revision-1",
     },
@@ -123,6 +154,41 @@ it("replay reconstructs dispositions without resubmitting work", () => {
   ]);
   expect(projection.runtime).toBe("active");
 
+  expect(replayEventProjection(invalidReceiptSnapshot, [receiptDuplicate])).toEqual({
+    status: "rejected",
+    reason: "invalid-snapshot",
+  });
+  const receiptReplay = requireApplied(
+    replayEventProjection(validReceiptSnapshot, [receiptDuplicate]),
+  );
+  expect(receiptReplay.duplicates).toBe(1);
+  expect(receiptReplay.projection.submissions).toEqual([
+    {
+      submissionId: "s-receipt",
+      disposition: "started",
+      execution: {
+        profileId: "profile-1",
+        runId: "run-receipt",
+        generation: "generation-1",
+        configRevision: "revision-1",
+      },
+      terminal: null,
+    },
+  ]);
+  const queuedSnapshotReplay = requireApplied(
+    replayEventProjection(queuedStreamSnapshot, [queuedReceiptDuplicate]),
+  );
+  expect(queuedSnapshotReplay.duplicates).toBe(1);
+  expect(queuedSnapshotReplay.projection.submissions[0]?.disposition).toBe("queued");
+  expect(queuedSnapshotReplay.projection.completedStreams).toEqual([
+    {
+      profileId: "profile-1",
+      runId: "run-queued-receipt",
+      generation: "generation-1",
+      configRevision: "revision-1",
+    },
+  ]);
+
   const quiescentOnly = requireApplied(
     replayEventProjection(snapshotFrame, [
       encoder.encode(
@@ -140,6 +206,14 @@ it("replay reconstructs dispositions without resubmitting work", () => {
   expect(replayEventProjection(snapshotFrame, [started, changedDuplicate])).toEqual({
     status: "conflict",
     reason: "cursor-payload-mismatch",
+  });
+
+  const unmatchedStream = encoder.encode(
+    '{"kind":"event","version":{"major":1,"minor":0},"identity":{"runtimeId":"runtime-1","historyId":"history-1","sessionId":"session-1"},"cursor":"9007199254740993","event":{"kind":"stream.completed","execution":{"profileId":"profile-1","runId":"run-unmatched","generation":"generation-1","configRevision":"revision-1"}}}\n',
+  );
+  expect(replayEventProjection(snapshotFrame, [unmatchedStream])).toEqual({
+    status: "conflict",
+    reason: "lifecycle-conflict",
   });
 
   const staleCursor = encoder.encode(

@@ -239,6 +239,13 @@ function sameExecution(left: ExecutionIdentity, right: ExecutionIdentity): boole
   );
 }
 
+function sameOptionalExecution(
+  left: ExecutionIdentity | null,
+  right: ExecutionIdentity | null,
+): boolean {
+  return left === null ? right === null : right !== null && sameExecution(left, right);
+}
+
 function executionKey(value: ExecutionIdentity): string {
   return JSON.stringify([value.profileId, value.runId, value.generation, value.configRevision]);
 }
@@ -357,12 +364,7 @@ function projectionState(value: ControlValue | undefined): EventProjectionState 
   if (
     streamList.some(
       (stream) =>
-        !submissionList.some(
-          (item) =>
-            item.disposition === "started" &&
-            item.execution &&
-            sameExecution(item.execution, stream),
-        ),
+        !submissionList.some((item) => item.execution && sameExecution(item.execution, stream)),
     )
   )
     return undefined;
@@ -446,6 +448,7 @@ function snapshot(value: ControlValue | undefined): ParsedSnapshot | undefined {
     if (receipts.at(-1)?.frame.cursor !== cursor) return undefined;
   }
   if (cursor === "0" && receipts.length > 0) return undefined;
+  if (!receiptsMatchState(receipts, state)) return undefined;
   return {
     kind: "snapshot",
     version: frameVersion,
@@ -455,6 +458,46 @@ function snapshot(value: ControlValue | undefined): ParsedSnapshot | undefined {
     recent: receipts.map((item) => item.frame),
     receipts,
   };
+}
+
+function receiptsMatchState(receipts: readonly Receipt[], state: EventProjectionState): boolean {
+  // ponytail: at most 64 receipts x 128 projection entries; index if either cap grows.
+  let latestRuntime: "active" | "quiescent" | undefined;
+  for (const { frame } of receipts) {
+    const event = frame.event;
+    if (event.kind === "submission.accepted") {
+      const submission = state.submissions.find((item) => item.submissionId === event.submissionId);
+      if (
+        !submission ||
+        submission.disposition !== event.disposition ||
+        !sameOptionalExecution(submission.execution, event.execution)
+      )
+        return false;
+    } else if (event.kind === "submission.terminal") {
+      if (
+        state.submissions.find((item) => item.submissionId === event.submissionId)?.terminal !==
+        event.outcome
+      )
+        return false;
+    } else if (event.kind === "stream.completed") {
+      if (!state.completedStreams.some((item) => sameExecution(item, event.execution)))
+        return false;
+    } else if (event.kind === "approval.waiting") {
+      if (
+        !state.waitingApprovals.some(
+          (item) =>
+            item.approvalId === event.approvalId &&
+            item.submissionId === event.submissionId &&
+            sameExecution(item.execution, event.execution),
+        )
+      )
+        return false;
+    } else {
+      latestRuntime = event.state;
+    }
+  }
+  // Events outside the receipt window are unknown; only verify the retained runtime tail.
+  return latestRuntime === undefined || latestRuntime === state.runtime;
 }
 
 function mutableState(state: EventProjectionState): MutableState {
@@ -493,10 +536,7 @@ function applyEvent(state: MutableState, event: LifecycleEvent): boolean {
     if (
       state.completedStreams.has(key) ||
       ![...state.submissions.values()].some(
-        (item) =>
-          item.disposition === "started" &&
-          item.execution &&
-          sameExecution(item.execution, event.execution),
+        (item) => item.execution && sameExecution(item.execution, event.execution),
       )
     )
       return false;
