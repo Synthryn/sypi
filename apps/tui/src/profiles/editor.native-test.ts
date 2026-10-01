@@ -2462,6 +2462,36 @@ void test("appearance source choice previews identity and rejects cycles", async
     );
     assert.equal(admittedAppearance.values["theme"], "light");
 
+    await chooseSource("appearance-shared");
+    const secondPreview = catalog.resolve(editorClient, "profile-work");
+    assert.equal(secondPreview.sections.appearance.values["theme"], "light");
+    assert.equal(
+      secondPreview.sections.appearance.provenance["/theme"]?.profileId,
+      "appearance-shared",
+    );
+    assert.equal(
+      catalog.getAppearanceFollowSourceId(editorClient, "profile-work"),
+      "appearance-shared",
+    );
+    assert.equal(theme(catalog, "saved-reader", "profile-work"), "dark");
+    assert.equal(admittedAppearance.values["theme"], "light");
+    const secondSave = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Save" }),
+    );
+    assertAction(secondSave, "pointer", "profile.save");
+    await renderer.screen.waitForText(/Saved/u);
+    await renderer.user.idle();
+    const savedAgain = catalog.resolve("saved-reader", "profile-work");
+    assert.equal(catalog.getDraft(editorClient, "profile-work"), undefined);
+    assert.equal(savedAgain.sections.appearance.values["theme"], "light");
+    assert.equal(savedAgain.sections.appearance.values["contrast"], "normal");
+    assert.equal(
+      savedAgain.sections.appearance.provenance["/theme"]?.profileId,
+      "appearance-shared",
+    );
+    assert.equal(savedAgain.sections.appearance.provenance["/theme"]?.revision, "shared-1");
+    assert.equal(admittedAppearance.values["theme"], "light");
+
     const staleClient = "appearance-choice-stale-editor";
     catalog.openDraft(staleClient, "profile-stale");
     assert.equal(
