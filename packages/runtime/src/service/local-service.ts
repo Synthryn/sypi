@@ -259,7 +259,9 @@ export async function startPrivateLocalService(input: {
     plugin: resolve(statePath, TOKEN_NAMES.plugin),
   });
   const credentials: OwnedCredential[] = [];
+  const activeDispatches = new Set<Promise<Uint8Array | undefined>>();
   let server: Server | undefined;
+  let stopping = false;
   let ownedSocket:
     | { readonly path: string; readonly device: number; readonly inode: number }
     | undefined;
@@ -285,12 +287,17 @@ export async function startPrivateLocalService(input: {
 
     const socketPath = resolve(statePath, SOCKET_NAME);
     const activeServer = createServer((socket) => {
+      if (stopping) {
+        socket.destroy();
+        return;
+      }
       sockets.add(socket);
       socket.once("close", () => sockets.delete(socket));
 
       let principal: PrivateLocalPrincipal | undefined;
       let closed = false;
       const reader = createPrivateStreamReader(async (frame) => {
+        if (stopping) throw new Error("private runtime is stopping");
         const call = parseRpcEnvelope(frame);
         if (call.kind !== "request" && call.kind !== "notification") {
           throw new Error("private runtime accepts only RPC calls");
@@ -310,9 +317,14 @@ export async function startPrivateLocalService(input: {
         if (call.kind === "request" && call.method === AUTH_METHOD) {
           throw new Error("private runtime authentication cannot be repeated");
         }
+        const authenticatedPrincipal = principal;
+        if (authenticatedPrincipal === undefined) {
+          throw new Error("private runtime principal was not bound");
+        }
 
+        let dispatchActive = true;
         const sendFrame = (outgoing: Uint8Array) => {
-          if (socket.destroyed || !socket.writable) return false;
+          if (!dispatchActive || socket.destroyed || !socket.writable) return false;
           const envelope = parseRpcEnvelope(outgoing);
           if (envelope.kind !== "notification") {
             socket.destroy();
@@ -320,7 +332,17 @@ export async function startPrivateLocalService(input: {
           }
           return writeBounded(socket, outgoing);
         };
-        const response = await input.dispatch(frame, principal, sendFrame);
+        const operation = Promise.resolve().then(() =>
+          input.dispatch(frame, authenticatedPrincipal, sendFrame),
+        );
+        activeDispatches.add(operation);
+        let response: Uint8Array | undefined;
+        try {
+          response = await operation;
+        } finally {
+          dispatchActive = false;
+          activeDispatches.delete(operation);
+        }
         if (call.kind === "request") {
           if (response === undefined || !isMatchingResponse(response, call.id)) {
             throw new Error("private runtime handler returned an invalid response");
@@ -334,7 +356,7 @@ export async function startPrivateLocalService(input: {
       socket.on("data", (chunk) => {
         socket.pause();
         void reader.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk).then(
-          () => (!closed && !socket.destroyed ? socket.resume() : undefined),
+          () => (stopping || closed || socket.destroyed ? socket.destroy() : socket.resume()),
           () => socket.destroy(),
         );
       });
@@ -366,6 +388,14 @@ export async function startPrivateLocalService(input: {
       socketPath,
       credentialPaths,
       close(): Promise<void> {
+        stopping = true;
+        if (activeDispatches.size > 0) {
+          return Promise.reject(
+            new Error(
+              "private runtime shutdown is incomplete; active dispatches remain and ownership is retained; retry after they settle",
+            ),
+          );
+        }
         closePromise ??= (async () => {
           for (const socket of sockets) socket.destroy();
           const errors: unknown[] = [];

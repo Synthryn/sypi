@@ -20,7 +20,7 @@ import {
 } from "../../../protocol/src/rpc-envelope.ts";
 import { createPrivateStreamReader } from "../../../protocol/src/private-stream.ts";
 import { connectPrivateLocalService } from "../../../client/src/local-connection.ts";
-import { startPrivateLocalService } from "./local-service.ts";
+import { startPrivateLocalService, type PrivateLocalDispatcher } from "./local-service.ts";
 
 function nextFrame(socket: Socket): Promise<Uint8Array> {
   return new Promise((resolveFrame, rejectFrame) => {
@@ -67,31 +67,59 @@ it("private local runtime binds clients and prevents a second owner", async () =
   writeFileSync(unrelated, "preserve\n");
 
   const effects: string[] = [];
+  let signalDeferredStart!: () => void;
+  let releaseDeferred!: () => void;
+  const deferredStarted = new Promise<void>((resolveStarted) => {
+    signalDeferredStart = resolveStarted;
+  });
+  const deferredGate = new Promise<void>((resolveDeferred) => {
+    releaseDeferred = resolveDeferred;
+  });
   let service: Awaited<ReturnType<typeof startPrivateLocalService>> | undefined;
   let userClient: Awaited<ReturnType<typeof connectPrivateLocalService>> | undefined;
   let raw: Socket | undefined;
+  let deferredDispatchStarted = false;
+  let deferredProgress: Promise<Uint8Array> | undefined;
 
   try {
+    const dispatch: PrivateLocalDispatcher = async (frame, principal, sendFrame) => {
+      const call = parseRpcEnvelope(frame);
+      if (call.kind !== "request") return undefined;
+      if (call.method !== "client.approval.decide") {
+        return encodeRpcResponse(call.id, {
+          error: { code: -32601, message: "method not found" },
+        });
+      }
+      if (principal !== "user") {
+        return encodeRpcResponse(call.id, {
+          error: { code: -32601, message: "method not found" },
+        });
+      }
+      const decision =
+        call.params !== undefined &&
+        !Array.isArray(call.params) &&
+        typeof call.params === "object" &&
+        call.params !== null
+          ? Reflect.get(call.params, "decision")
+          : undefined;
+      if (decision === "defer") {
+        deferredDispatchStarted = true;
+        signalDeferredStart();
+        await deferredGate;
+      }
+      effects.push(principal);
+      sendFrame(
+        encodeRpcNotification("runtime.progress", {
+          phase: decision === "defer" ? "deferred-complete" : "approval-waiting",
+        }),
+      );
+      return encodeRpcResponse(call.id, { result: { status: "approved" } });
+    };
+
     service = await startPrivateLocalService({
       stateDirectory,
       workspaceDirectory,
-      dispatch: async (frame, principal, sendFrame) => {
-        const call = parseRpcEnvelope(frame);
-        if (call.kind !== "request") return undefined;
-        if (call.method !== "client.approval.decide") {
-          return encodeRpcResponse(call.id, {
-            error: { code: -32601, message: "method not found" },
-          });
-        }
-        if (principal !== "user") {
-          return encodeRpcResponse(call.id, {
-            error: { code: -32601, message: "method not found" },
-          });
-        }
-        effects.push(principal);
-        sendFrame(encodeRpcNotification("runtime.progress", { phase: "approval-waiting" }));
-        return encodeRpcResponse(call.id, { result: { status: "approved" } });
-      },
+      dispatch,
     });
     expect(relative(workspaceDirectory, service.socketPath).startsWith("..")).toBe(true);
     for (const path of Object.values(service.credentialPaths)) {
@@ -157,22 +185,86 @@ it("private local runtime binds clients and prevents a second owner", async () =
     }
     expect(effects).toEqual(["user"]);
 
-    raw = createConnection({ path: service.socketPath });
     const token = readFileSync(service.credentialPaths.user, "utf8").slice(0, -1);
-    expect(await authenticate(raw, token)).toMatchObject({
+    const drainingSocket = createConnection({ path: service.socketPath });
+    raw = drainingSocket;
+    expect(await authenticate(drainingSocket, token)).toMatchObject({
       kind: "response",
       id: "private-auth",
       result: { authenticated: true },
     });
-    const priorEffects = effects.length;
-    const closed = once(raw, "close");
+    deferredProgress = nextFrame(drainingSocket);
+    void deferredProgress.catch(() => undefined);
+    const drainingClosed = once(drainingSocket, "close");
+    void drainingClosed.catch(() => undefined);
+    drainingSocket.write(
+      Buffer.concat([
+        encodeRpcRequest("client.approval.decide", "deferred-approval", {
+          decision: "defer",
+        }),
+        encodeRpcRequest("client.approval.decide", "buffered-approval", {
+          decision: "approve",
+        }),
+      ]),
+    );
+    await deferredStarted;
+    await expect(service.close()).rejects.toThrow(
+      /active dispatches remain and ownership is retained/u,
+    );
+    expect(existsSync(service.socketPath)).toBe(true);
+    expect(Object.values(service.credentialPaths).every((path) => existsSync(path))).toBe(true);
+    await expect(
+      startPrivateLocalService({ stateDirectory, workspaceDirectory, dispatch }),
+    ).rejects.toThrow(/inspect the current owner/u);
+
+    releaseDeferred();
+    expect(parseRpcEnvelope(await deferredProgress)).toMatchObject({
+      kind: "notification",
+      method: "runtime.progress",
+      params: { phase: "deferred-complete" },
+    });
+    expect(effects).toEqual(["user", "user"]);
+    await service.close();
+    await drainingClosed;
+    raw = undefined;
+    await userClient.close();
+    userClient = undefined;
+
+    service = await startPrivateLocalService({ stateDirectory, workspaceDirectory, dispatch });
+    userClient = await connectPrivateLocalService({
+      socketPath: service.socketPath,
+      credentialPath: service.credentialPaths.user,
+    });
+    expect(
+      parseRpcEnvelope(
+        await userClient.sendFrame(
+          encodeRpcRequest("client.approval.decide", "restarted-approval", {
+            decision: "approve",
+          }),
+        ),
+      ),
+    ).toMatchObject({
+      kind: "response",
+      id: "restarted-approval",
+      result: { status: "approved" },
+    });
+    expect(effects).toEqual(["user", "user", "user"]);
+
+    const replacementToken = readFileSync(service.credentialPaths.user, "utf8").slice(0, -1);
+    raw = createConnection({ path: service.socketPath });
+    expect(await authenticate(raw, replacementToken)).toMatchObject({
+      kind: "response",
+      id: "private-auth",
+      result: { authenticated: true },
+    });
+    const partialClosed = once(raw, "close");
     raw.write(Buffer.from('{"jsonrpc":"2.0","method":"client.approval.decide","id":"partial"'));
     raw.end();
-    await closed;
-    expect(effects).toHaveLength(priorEffects);
+    await partialClosed;
+    expect(effects).toHaveLength(3);
 
     raw = createConnection({ path: service.socketPath });
-    expect(await authenticate(raw, token)).toMatchObject({
+    expect(await authenticate(raw, replacementToken)).toMatchObject({
       kind: "response",
       id: "private-auth",
       result: { authenticated: true },
@@ -181,10 +273,15 @@ it("private local runtime binds clients and prevents a second owner", async () =
     raw.write(Buffer.alloc(MAX_CONTROL_FRAME_BYTES + 1, 0x61));
     raw.end();
     await oversizedClosed;
-    expect(effects).toHaveLength(priorEffects);
+    expect(effects).toHaveLength(3);
   } finally {
-    raw?.destroy();
     try {
+      if (deferredDispatchStarted) {
+        await service?.close().catch(() => undefined);
+        releaseDeferred();
+      }
+      await deferredProgress?.catch(() => undefined);
+      raw?.destroy();
       await userClient?.close();
       if (service) await service.close();
       expect(readFileSync(unrelated, "utf8")).toBe("preserve\n");
