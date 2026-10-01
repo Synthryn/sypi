@@ -191,8 +191,19 @@ it("admitted Responses turns execute approved file calls without replay", async 
       runtime,
       trusted: { identity, clientId: "client-1", execution },
     });
-    const admit = async (sequenceId: string, text: string) => {
-      const result = await submit(submitFrame(sequenceId, text));
+    const admit = async (sequenceId: string, text: string, sessionId = identity.sessionId) => {
+      const result = await (
+        sessionId === identity.sessionId
+          ? submit
+          : createClientSubmitHandler({
+              runtime,
+              trusted: {
+                identity: { ...identity, sessionId },
+                clientId: "client-1",
+                execution,
+              },
+            })
+      )(submitFrame(sequenceId, text));
       expect(submissionStatus(result.response)).toBe("admitted");
       if (!result.admitted) throw new Error("client handler did not retain admission");
       return result.admitted;
@@ -454,6 +465,7 @@ it("admitted Responses turns execute approved file calls without replay", async 
     const unknownAdmission = await admit(
       "submission-unknown",
       "reconcile ambiguous provider delivery",
+      "session-bounded-unknown",
     );
     let unknownFetches = 0;
     const unknownFetcher: typeof fetch = async () => {
@@ -630,8 +642,19 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
       runtime,
       trusted: { identity, clientId: "client-loop", execution },
     });
-    const admit = async (sequenceId: string, text: string) => {
-      const submitted = await submit(submitFrame(sequenceId, text));
+    const admit = async (sequenceId: string, text: string, sessionId = identity.sessionId) => {
+      const submitted = await (
+        sessionId === identity.sessionId
+          ? submit
+          : createClientSubmitHandler({
+              runtime,
+              trusted: {
+                identity: { ...identity, sessionId },
+                clientId: "client-loop",
+                execution,
+              },
+            })
+      )(submitFrame(sequenceId, text));
       expect(submissionStatus(submitted.response)).toBe("admitted");
       if (!submitted.admitted) throw new Error("client handler did not retain admission");
       return submitted.admitted;
@@ -919,7 +942,11 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
     });
     expect(ceiling.requests()).toBe(1);
 
-    const unknownAdmission = await admit("loop-unknown", "keep prior reads after uncertainty");
+    const unknownAdmission = await admit(
+      "loop-unknown",
+      "keep prior reads after uncertainty",
+      "session-loop-unknown",
+    );
     const unknown = scriptedLoop(unknownAdmission, [
       [
         functionCall(
@@ -944,7 +971,11 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
     expect(await unknown.promise).toBe(unknownResult);
     expect(unknown.requests()).toBe(2);
 
-    const failureAdmission = await admit("loop-failed", "keep prior reads after provider failure");
+    const failureAdmission = await admit(
+      "loop-failed",
+      "keep prior reads after provider failure",
+      "session-loop-failed",
+    );
     const failed = scriptedLoop(failureAdmission, [
       [
         functionCall(
@@ -964,7 +995,11 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
     expect(await failed.promise).toBe(failedResult);
     expect(failed.requests()).toBe(2);
 
-    const duplicateCallAdmission = await admit("loop-duplicate-call", "reject a reused call id");
+    const duplicateCallAdmission = await admit(
+      "loop-duplicate-call",
+      "reject a reused call id",
+      "session-loop-duplicate-call",
+    );
     const duplicateCall = scriptedLoop(duplicateCallAdmission, [
       [
         functionCall(
@@ -997,7 +1032,11 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
     expect(approvals).toHaveLength(1);
     expect(readFileSync(file, "utf8")).toBe("after-loop\n");
 
-    const unsupportedAdmission = await admit("loop-unsupported", "reject unsupported aliases");
+    const unsupportedAdmission = await admit(
+      "loop-unsupported",
+      "reject unsupported aliases",
+      "session-loop-unsupported",
+    );
     const unsupported = scriptedLoop(unsupportedAdmission, [
       [
         functionCall(
@@ -1034,7 +1073,11 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
     expect(approvals).toHaveLength(1);
     expect(readFileSync(file, "utf8")).toBe("after-loop\n");
 
-    const malformedAdmission = await admit("loop-malformed", "reject invalid final arguments");
+    const malformedAdmission = await admit(
+      "loop-malformed",
+      "reject invalid final arguments",
+      "session-loop-malformed",
+    );
     const malformed = scriptedLoop(malformedAdmission, [
       [
         functionCall(
@@ -1071,7 +1114,11 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
     expect(approvals).toHaveLength(1);
     expect(readFileSync(file, "utf8")).toBe("after-loop\n");
 
-    const reservedAdmission = await admit("loop-reserved", "reject reserved model round ids");
+    const reservedAdmission = await admit(
+      "loop-reserved",
+      "reject reserved model round ids",
+      "session-loop-reserved",
+    );
     const reserved = scriptedLoop(reservedAdmission, [
       [
         functionCall(
