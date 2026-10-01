@@ -26,7 +26,14 @@ export interface RuntimeClientSnapshot {
   readonly transcript: readonly RuntimeTranscriptEntry[];
 }
 
-export type RuntimeClientPeer = (frame: Uint8Array) => Promise<void>;
+export interface RuntimeClientAdmissionUncertain {
+  readonly status: "reconciliation-required";
+  readonly sequenceId: string;
+}
+
+export type RuntimeClientPeer = (
+  frame: Uint8Array,
+) => Promise<void | RuntimeClientAdmissionUncertain>;
 
 function sameExecution(left: ExecutionIdentity | null, right: ExecutionIdentity | null): boolean {
   return left === null
@@ -62,6 +69,9 @@ export function createRuntimeClientShell(
   let contextRevision = 0;
   let sequence = 0;
   let sendError = false;
+  let pendingAdmission:
+    | { readonly sequenceId: string; readonly frame: Uint8Array; readonly text: string }
+    | undefined;
 
   const appSource = createAppSource({
     initialState: null,
@@ -74,6 +84,7 @@ export function createRuntimeClientShell(
       const contentColumns = sidebarVisible ? columns - 20 : columns;
       const execution = activeExecution(current.projection);
       const canSubmit =
+        pendingAdmission === undefined &&
         current.connection === "connected" &&
         execution !== null &&
         current.profile.id === execution.profileId;
@@ -85,15 +96,17 @@ export function createRuntimeClientShell(
           ? cx("col", "px-1", "bg-raised", "border-border")
           : cx("col", "p-1", "bg-raised", "border-border");
       const composerMessage =
-        current.connection === "disconnected"
-          ? "Disconnected · draft kept"
-          : execution === null
-            ? "No active run"
-            : current.profile.id !== execution.profileId
-              ? "Select the active run profile to send"
-              : sendError
-                ? "Send failed · draft kept"
-                : undefined;
+        pendingAdmission !== undefined
+          ? "Admission uncertain · reconcile"
+          : current.connection === "disconnected"
+            ? "Disconnected · draft kept"
+            : execution === null
+              ? "No active run"
+              : current.profile.id !== execution.profileId
+                ? "Select the active run profile to send"
+                : sendError
+                  ? "Send failed · draft kept"
+                  : undefined;
 
       const runtimePanel = (
         <Panel className={infoPanelClass} label="runtime context">
@@ -226,7 +239,7 @@ export function createRuntimeClientShell(
                 disabled={!canSubmit}
                 label="Message"
                 placeholder="Message this run"
-                status={sendError ? "error" : "idle"}
+                status={sendError || pendingAdmission ? "error" : "idle"}
                 {...(composerMessage === undefined ? {} : { statusMessage: composerMessage })}
                 submitCommandId="message.submit"
                 submitLabel="send"
@@ -240,6 +253,7 @@ export function createRuntimeClientShell(
   const source = createControllerSource({ controllers: { draft }, source: appSource });
 
   const submit = (): void => {
+    if (pendingAdmission !== undefined) return;
     const captured = snapshot;
     const execution = activeExecution(captured.projection);
     const text = draft.snapshot.value;
@@ -267,7 +281,25 @@ export function createRuntimeClientShell(
     sendError = false;
     source.invalidate();
     void sendFrame(frame).then(
-      () => {
+      (acknowledgment) => {
+        if (acknowledgment !== undefined) {
+          if (
+            acknowledgment.status === "reconciliation-required" &&
+            acknowledgment.sequenceId === requestId
+          ) {
+            pendingAdmission = Object.freeze({
+              sequenceId: requestId,
+              frame: frame.slice(),
+              text,
+            });
+            sendError = false;
+          } else {
+            sendError = true;
+          }
+          source.invalidate();
+          return null;
+        }
+
         const latestExecution = activeExecution(snapshot.projection);
         if (
           contextRevision === contextAtSubmit &&

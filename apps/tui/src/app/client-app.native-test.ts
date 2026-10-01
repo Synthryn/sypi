@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -33,6 +33,10 @@ import {
 import { openJournal, type Journal } from "../../../../packages/runtime/src/storage/journal.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import { createClientWorkspace } from "./client-app.tsx";
+
+type RuntimeClientSendResult = Awaited<
+  ReturnType<ReturnType<typeof createRuntimeClientPeer>["sendFrame"]>
+>;
 
 const history = { runtimeId: "runtime-1", historyId: "history-1", sessionId: "session-1" };
 const firstExecution: ExecutionIdentity = {
@@ -586,12 +590,13 @@ void test("native client sends publish admitted runtime turn results", async (co
   let unsubscribeLate: (() => void) | undefined;
   let renderer!: ReturnType<typeof testRender>;
   let rendererCreated = false;
-  let primarySend: Promise<void> | undefined;
-  let lateDuplicate: Promise<void> | undefined;
+  let primarySend: Promise<RuntimeClientSendResult> | undefined;
+  let lateDuplicate: Promise<RuntimeClientSendResult> | undefined;
   let lateDuplicateOutcome: Promise<unknown> | undefined;
   let workspaceDisposed = false;
   let lateWorkspaceUpdates = 0;
   let lateNotifications = 0;
+  let uncertainPublications = 0;
   let lateUpdatesAtDispose = 0;
   let publicationStatus: string | undefined;
   let currentAction = "prepare trusted runtime and temporary workspace";
@@ -700,9 +705,12 @@ void test("native client sends publish admitted runtime turn results", async (co
       ],
     };
     const published: ClientTurnDisplayResult[] = [];
-    const peerFactory = (onPublish: (result: ClientTurnDisplayResult) => boolean) =>
+    const peerFactory = (
+      onPublish: (result: ClientTurnDisplayResult) => boolean,
+      submissionHandler: ReturnType<typeof createClientSubmitHandler> = submit,
+    ) =>
       createRuntimeClientPeer({
-        submit,
+        submit: submissionHandler,
         selection: boundSelection,
         journal: openedJournal,
         fetcher,
@@ -1039,6 +1047,103 @@ void test("native client sends publish admitted runtime turn results", async (co
     assert.equal(providerRequests.length, 3);
     assert.equal(approvals.length, 1);
     assert.equal(published.length, 2);
+
+    currentAction = "preserve a journaled admission whose runtime setup failed";
+    const missingWorkspaceRoot = join(temporary, "missing-workspace");
+    assert.equal(existsSync(missingWorkspaceRoot), false);
+    const uncertainRuntime = new RuntimeFileExecutionOwner({
+      workspaceRoot: missingWorkspaceRoot,
+      policy: {
+        grants: [{ id: "workspace-access", directory: "allowed", operations: ["read", "edit"] }],
+      },
+      owner,
+      profiles: catalog,
+      journal: openedJournal,
+    });
+    const uncertainSubmit = createClientSubmitHandler({
+      runtime: uncertainRuntime,
+      trusted: { identity: history, clientId: "native-workspace", execution: secondExecution },
+    });
+    peer?.dispose();
+    peer = peerFactory(() => {
+      uncertainPublications++;
+      return false;
+    }, uncertainSubmit);
+
+    const uncertainComposer = renderer.screen.getByRole("textbox", { name: "Message input" });
+    assert.equal((await renderer.user.clickTarget(uncertainComposer)).ok, true);
+    assert.equal((await renderer.user.keyboard({ key: "Enter", modifiers: ["ctrl"] })).ok, true);
+    assert.ok(primarySend);
+    const admissionAcknowledgment = await primarySend;
+    assert.ok(admissionAcknowledgment);
+    assert.equal(admissionAcknowledgment.status, "reconciliation-required");
+    assert.deepEqual(admissionAcknowledgment, {
+      status: "reconciliation-required",
+      sequenceId: "sypi-4",
+    });
+    await renderer.user.idle();
+    assert.equal(sentFrames.length, 4);
+    const uncertainFrame = sentFrames[3];
+    assert.ok(uncertainFrame);
+    const uncertainRequest = parseRpcEnvelope(uncertainFrame);
+    assert.equal(uncertainRequest.kind, "request");
+    if (uncertainRequest.kind !== "request") throw new Error("uncertain send was not a request");
+    const uncertainParameters = uncertainRequest.params as Record<string, unknown>;
+    assert.equal(uncertainParameters["sequenceId"], admissionAcknowledgment.sequenceId);
+    const uncertainExecution = uncertainParameters["execution"] as Record<string, unknown>;
+    assert.deepEqual(
+      {
+        profileId: uncertainExecution["profileId"],
+        runId: uncertainExecution["runId"],
+        generation: uncertainExecution["generation"],
+        configRevision: uncertainExecution["configRevision"],
+      },
+      secondExecution,
+    );
+    assert.equal((uncertainParameters["payload"] as Record<string, unknown>)["text"], refusedDraft);
+    const recordedAdmission = await openedJournal.readSubmission({
+      identity: history,
+      clientId: "native-workspace",
+      submissionId: admissionAcknowledgment.sequenceId,
+    });
+    assert.ok(recordedAdmission);
+    assert.equal(recordedAdmission.scope.submissionId, "sypi-4");
+    assert.equal(recordedAdmission.recovery, "pending");
+    assert.equal(recordedAdmission.effects.length, 0);
+    const sequenceAfterUncertainAdmission = await openedJournal.lastSequence();
+    assert.ok(hasVisibleText(refusedDraft));
+    assert.ok(hasVisibleText("Admission uncertain · reconcile"));
+
+    currentAction = "retain the uncertain key and draft through profile navigation and reconnect";
+    assert.equal(
+      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Profiles" })))
+        .ok,
+      true,
+    );
+    await renderer.user.idle();
+    assert.equal(
+      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Session" })))
+        .ok,
+      true,
+    );
+    await renderer.user.idle();
+    workspace.session.setConnection("disconnected");
+    workspace.session.setConnection("connected");
+    await renderer.user.idle();
+    assert.ok(hasVisibleText(refusedDraft));
+    assert.ok(hasVisibleText("Admission uncertain · reconcile"));
+
+    currentAction = "block a second ordinary Send without allocating another admission key";
+    workspace.actions["message.submit"]();
+    await renderer.user.idle();
+    assert.equal(sentFrames.length, 4);
+    assert.equal(await openedJournal.lastSequence(), sequenceAfterUncertainAdmission);
+    assert.equal(providerRequests.length, 3);
+    assert.equal(approvals.length, 1);
+    assert.equal(published.length, 2);
+    assert.equal(uncertainPublications, 0);
+    assert.ok(hasVisibleText(refusedDraft));
+    assert.ok(hasVisibleText("Admission uncertain · reconcile"));
   } catch (cause) {
     context.diagnostic(
       JSON.stringify(
@@ -1062,7 +1167,7 @@ void test("native client sends publish admitted runtime turn results", async (co
     releaseEdit();
     await Promise.allSettled(
       [primarySend, lateDuplicate].filter(
-        (pending): pending is Promise<void> => pending !== undefined,
+        (pending): pending is Promise<RuntimeClientSendResult> => pending !== undefined,
       ),
     );
     if (unsubscribeLate) unsubscribeLate();

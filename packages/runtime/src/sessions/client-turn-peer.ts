@@ -22,6 +22,11 @@ export type ClientTurnDisplayResult =
       readonly status: Exclude<AdmittedResponsesFileTurnResult["status"], "completed">;
     });
 
+export interface ClientAdmissionUncertainAcknowledgment {
+  readonly status: "reconciliation-required";
+  readonly sequenceId: string;
+}
+
 type ClientSubmitter = (frame: Uint8Array) => Promise<ClientSubmitResult>;
 
 // Duplicate peers share the admitted object, so its display result is published only once.
@@ -31,6 +36,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+function requestSequenceId(params: unknown): string | undefined {
+  if (!isRecord(params)) return undefined;
+  const sequenceId = params["sequenceId"];
+  return typeof sequenceId === "string" &&
+    sequenceId.length > 0 &&
+    sequenceId.length <= 256 &&
+    !sequenceId.includes("\0")
+    ? sequenceId
+    : undefined;
+}
+
 /** Binds client submit frames to an already-trusted runtime handler and provider selection. */
 export function createRuntimeClientPeer(input: {
   readonly submit: ClientSubmitter;
@@ -38,7 +54,10 @@ export function createRuntimeClientPeer(input: {
   readonly journal: Journal;
   readonly publish: (result: ClientTurnDisplayResult) => boolean;
   readonly fetcher?: typeof fetch;
-}): { readonly sendFrame: (frame: Uint8Array) => Promise<void>; dispose(): void } {
+}): {
+  readonly sendFrame: (frame: Uint8Array) => Promise<void | ClientAdmissionUncertainAcknowledgment>;
+  dispose(): void;
+} {
   const submit = input.submit;
   const journal = input.journal;
   const selection = Object.freeze({ ...input.selection });
@@ -46,7 +65,9 @@ export function createRuntimeClientPeer(input: {
   const fetcher = input.fetcher;
   let disposed = false;
 
-  const sendFrame = async (frame: Uint8Array): Promise<void> => {
+  const sendFrame = async (
+    frame: Uint8Array,
+  ): Promise<void | ClientAdmissionUncertainAcknowledgment> => {
     if (disposed) throw new Error("runtime client peer is disposed");
     const request = parseRpcEnvelope(frame);
     if (request.kind !== "request" || request.method !== "client.session.submit") {
@@ -60,10 +81,18 @@ export function createRuntimeClientPeer(input: {
       response.kind !== "response" ||
       response.id !== request.id ||
       "error" in response ||
-      !isRecord(response.result) ||
-      response.result["status"] !== "admitted" ||
-      !submission.admitted
+      !isRecord(response.result)
     ) {
+      throw new Error("runtime did not admit client submission");
+    }
+
+    const status = response.result["status"];
+    if (status === "reconciliation-required" && !submission.admitted) {
+      const sequenceId = requestSequenceId(request.params);
+      if (!sequenceId) throw new Error("runtime reconciliation omitted a valid submission key");
+      return Object.freeze({ status, sequenceId });
+    }
+    if (status !== "admitted" || !submission.admitted) {
       throw new Error("runtime did not admit client submission");
     }
 
