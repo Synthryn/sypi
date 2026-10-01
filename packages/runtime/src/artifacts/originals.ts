@@ -1,0 +1,356 @@
+import { createHash, randomUUID } from "node:crypto";
+import { link, mkdir, open, unlink } from "node:fs/promises";
+import { isAbsolute, join, resolve } from "node:path";
+import {
+  MAX_CONTROL_FRAME_BYTES,
+  parseControlFrame,
+  type ControlObject,
+  type ControlValue,
+} from "../../../protocol/src/session-contract.ts";
+import type { Journal, JournalEffect, JournalScope } from "../storage/journal.ts";
+
+const ORIGINAL_FORMAT = "sypi-original-candidate-v1";
+const SHA256 = /^[a-f0-9]{64}$/u;
+const SEQUENCE = /^(?:0|[1-9]\d{0,127})$/u;
+
+export interface OriginalStore {
+  /** Writes one immutable result for an existing, unfinished effect; does not complete it. */
+  capture(effect: JournalEffect, result: ControlValue): Promise<void>;
+  /** Returns an original only after the same journal effect has a completed receipt. */
+  read(effect: JournalEffect): Promise<ControlValue | undefined>;
+}
+
+function checkedScope(value: JournalScope): JournalScope {
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    value.identity === null ||
+    typeof value.identity !== "object"
+  ) {
+    throw new TypeError("original store requires a journal scope");
+  }
+  const fields = [
+    value.identity.runtimeId,
+    value.identity.historyId,
+    value.identity.sessionId,
+    value.clientId,
+    value.submissionId,
+  ];
+  if (
+    fields.some((field) => typeof field !== "string" || field.length === 0 || field.length > 256)
+  ) {
+    throw new TypeError("journal identity fields must be non-empty strings up to 256 characters");
+  }
+  return Object.freeze({
+    identity: Object.freeze({
+      runtimeId: value.identity.runtimeId,
+      historyId: value.identity.historyId,
+      sessionId: value.identity.sessionId,
+    }),
+    clientId: value.clientId,
+    submissionId: value.submissionId,
+  });
+}
+
+function checkedEffect(
+  value: JournalEffect,
+): Pick<JournalEffect, "effectId" | "operationDigest" | "intentSequence"> {
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    typeof value.effectId !== "string" ||
+    value.effectId.length === 0 ||
+    value.effectId.length > 256 ||
+    typeof value.operationDigest !== "string" ||
+    !SHA256.test(value.operationDigest) ||
+    typeof value.intentSequence !== "string" ||
+    !SEQUENCE.test(value.intentSequence)
+  ) {
+    throw new TypeError("original result requires a journal effect receipt");
+  }
+  return {
+    effectId: value.effectId,
+    operationDigest: value.operationDigest,
+    intentSequence: value.intentSequence,
+  };
+}
+
+function digest(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+function encode(value: ControlValue): { readonly value: ControlValue; readonly bytes: Buffer } {
+  let json: string | undefined;
+  try {
+    json = JSON.stringify(value, (_key, item: unknown) => {
+      if (typeof item === "number" && !Number.isFinite(item)) {
+        throw new TypeError("control numbers must be finite");
+      }
+      if (item === undefined || typeof item === "function" || typeof item === "symbol") {
+        throw new TypeError("control values must be JSON-compatible");
+      }
+      return item;
+    });
+  } catch (error) {
+    throw new TypeError("original result must be JSON-compatible", { cause: error });
+  }
+  if (json === undefined) throw new TypeError("original result must be JSON-compatible");
+
+  let parsed: ReturnType<typeof parseControlFrame>;
+  try {
+    parsed = parseControlFrame(Buffer.from(`${json}\n`));
+  } catch (error) {
+    throw new TypeError("original result exceeds the supported control format", { cause: error });
+  }
+  const bytes = Buffer.from(`${parsed.logicalIdentity}\n`);
+  if (bytes.byteLength > MAX_CONTROL_FRAME_BYTES) {
+    throw new RangeError(`original result must not exceed ${MAX_CONTROL_FRAME_BYTES} bytes`);
+  }
+  return { value: parsed.value, bytes };
+}
+
+function controlObject(value: ControlValue | undefined): ControlObject | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as ControlObject)
+    : undefined;
+}
+
+function exactKeys(value: ControlObject, keys: readonly string[]): boolean {
+  return Object.keys(value).toSorted().join("\0") === keys.toSorted().join("\0");
+}
+
+function sameScope(left: JournalScope, right: JournalScope): boolean {
+  return (
+    left.identity.runtimeId === right.identity.runtimeId &&
+    left.identity.historyId === right.identity.historyId &&
+    left.identity.sessionId === right.identity.sessionId &&
+    left.clientId === right.clientId &&
+    left.submissionId === right.submissionId
+  );
+}
+
+function scopeValue(value: ControlValue | undefined): JournalScope | undefined {
+  const scope = controlObject(value);
+  const identity = controlObject(scope?.["identity"]);
+  if (
+    !scope ||
+    !identity ||
+    !exactKeys(scope, ["identity", "clientId", "submissionId"]) ||
+    !exactKeys(identity, ["runtimeId", "historyId", "sessionId"]) ||
+    typeof identity["runtimeId"] !== "string" ||
+    typeof identity["historyId"] !== "string" ||
+    typeof identity["sessionId"] !== "string" ||
+    typeof scope["clientId"] !== "string" ||
+    typeof scope["submissionId"] !== "string"
+  ) {
+    return undefined;
+  }
+  try {
+    return checkedScope({
+      identity: {
+        runtimeId: identity["runtimeId"],
+        historyId: identity["historyId"],
+        sessionId: identity["sessionId"],
+      },
+      clientId: scope["clientId"],
+      submissionId: scope["submissionId"],
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+async function readBounded(path: string): Promise<Buffer | undefined> {
+  let handle: Awaited<ReturnType<typeof open>> | undefined;
+  try {
+    handle = await open(path, "r");
+    const before = await handle.stat({ bigint: true });
+    if (!before.isFile() || before.size < 1n || before.size > BigInt(MAX_CONTROL_FRAME_BYTES)) {
+      return undefined;
+    }
+    const bytes = Buffer.alloc(Number(before.size));
+    let offset = 0;
+    while (offset < bytes.length) {
+      const { bytesRead } = await handle.read(bytes, offset, bytes.length - offset, offset);
+      if (bytesRead === 0) return undefined;
+      offset += bytesRead;
+    }
+    const after = await handle.stat({ bigint: true });
+    return after.size === before.size ? bytes : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    await handle?.close().catch(() => undefined);
+  }
+}
+
+async function syncDirectory(directory: string): Promise<void> {
+  const handle = await open(directory, "r");
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+
+async function publish(directory: string, path: string, bytes: Buffer): Promise<void> {
+  const temporary = join(directory, `.original-${randomUUID()}.tmp`);
+  let handle: Awaited<ReturnType<typeof open>> | undefined;
+  try {
+    handle = await open(temporary, "wx", 0o600);
+    await handle.writeFile(bytes);
+    await handle.sync();
+    await handle.close();
+    handle = undefined;
+    await link(temporary, path);
+    await unlink(temporary);
+    // Candidate ordering: sync the immutable bytes and published name before callers record success.
+    await syncDirectory(directory);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+      throw new Error("original result is immutable and already exists", { cause: error });
+    }
+    throw error;
+  } finally {
+    await handle?.close().catch(() => undefined);
+    await unlink(temporary).catch(() => undefined);
+  }
+}
+
+export function createOriginalStore(input: {
+  readonly directory: string;
+  readonly scope: JournalScope;
+  readonly journal: Journal;
+}): OriginalStore {
+  if (
+    typeof input.directory !== "string" ||
+    !isAbsolute(input.directory) ||
+    input.directory.includes("\0")
+  ) {
+    throw new TypeError("original store directory must be an explicit absolute path");
+  }
+  const directory = resolve(input.directory);
+  const scope = checkedScope(input.scope);
+
+  const pathFor = (effectId: string): string => {
+    const key = JSON.stringify([
+      scope.identity.runtimeId,
+      scope.identity.historyId,
+      scope.identity.sessionId,
+      scope.clientId,
+      scope.submissionId,
+      effectId,
+    ]);
+    return join(directory, `original-${digest(Buffer.from(key))}.json`);
+  };
+
+  const receiptFor = async (effect: ReturnType<typeof checkedEffect>) => {
+    const submission = await input.journal.readSubmission(scope);
+    if (!submission || !sameScope(submission.scope, scope)) return undefined;
+    const receipt = submission.effects.find((item) => item.effectId === effect.effectId);
+    if (
+      !receipt ||
+      receipt.operationDigest !== effect.operationDigest ||
+      receipt.intentSequence !== effect.intentSequence
+    ) {
+      return undefined;
+    }
+    return { submission, receipt };
+  };
+
+  return {
+    capture: async (unverifiedEffect, result) => {
+      const effect = checkedEffect(unverifiedEffect);
+      const encodedResult = encode(result);
+      const current = await receiptFor(effect);
+      if (
+        !current ||
+        !SHA256.test(current.submission.payloadDigest) ||
+        current.receipt.outcome !== null ||
+        current.receipt.resultSequence !== null
+      ) {
+        throw new Error("original capture requires the matching unfinished journal effect");
+      }
+
+      const record: ControlObject = {
+        format: ORIGINAL_FORMAT,
+        scope: {
+          identity: {
+            runtimeId: scope.identity.runtimeId,
+            historyId: scope.identity.historyId,
+            sessionId: scope.identity.sessionId,
+          },
+          clientId: scope.clientId,
+          submissionId: scope.submissionId,
+        },
+        requestDigest: current.submission.payloadDigest,
+        effectId: effect.effectId,
+        operationDigest: effect.operationDigest,
+        intentSequence: effect.intentSequence,
+        resultDigest: digest(encodedResult.bytes),
+        result: encodedResult.value,
+      };
+      const bytes = encode(record).bytes;
+      await mkdir(directory, { recursive: true, mode: 0o700 });
+      await publish(directory, pathFor(effect.effectId), bytes);
+    },
+    read: async (unverifiedEffect) => {
+      const effect = checkedEffect(unverifiedEffect);
+      const current = await receiptFor(effect);
+      if (
+        !current ||
+        current.receipt.outcome !== "completed" ||
+        current.receipt.resultSequence === null ||
+        !SHA256.test(current.submission.payloadDigest)
+      ) {
+        return undefined;
+      }
+      const bytes = await readBounded(pathFor(effect.effectId));
+      if (!bytes) return undefined;
+
+      let parsed: ReturnType<typeof parseControlFrame>;
+      try {
+        parsed = parseControlFrame(bytes);
+      } catch {
+        return undefined;
+      }
+      const record = controlObject(parsed.value);
+      const storedScope = scopeValue(record?.["scope"]);
+      if (
+        !record ||
+        !exactKeys(record, [
+          "format",
+          "scope",
+          "requestDigest",
+          "effectId",
+          "operationDigest",
+          "intentSequence",
+          "resultDigest",
+          "result",
+        ]) ||
+        record["format"] !== ORIGINAL_FORMAT ||
+        record["requestDigest"] !== current.submission.payloadDigest ||
+        record["effectId"] !== effect.effectId ||
+        record["operationDigest"] !== effect.operationDigest ||
+        record["intentSequence"] !== effect.intentSequence ||
+        typeof record["resultDigest"] !== "string" ||
+        !SHA256.test(record["resultDigest"]) ||
+        !storedScope ||
+        !sameScope(storedScope, scope)
+      ) {
+        return undefined;
+      }
+      const storedResult = record["result"];
+      if (storedResult === undefined) return undefined;
+      let encodedResult: ReturnType<typeof encode>;
+      try {
+        encodedResult = encode(storedResult);
+      } catch {
+        return undefined;
+      }
+      return digest(encodedResult.bytes) === record["resultDigest"]
+        ? encodedResult.value
+        : undefined;
+    },
+  };
+}
