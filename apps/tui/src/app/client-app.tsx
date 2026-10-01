@@ -183,6 +183,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "profile.appearance.freeze": () => {
       if (!disposed) editor.freezeAppearance();
     },
+    "profile.appearance.follow": () => {
+      if (!disposed) editor.followAppearanceSource();
+    },
     "profile.discard": () => {
       if (!disposed) editor.discard();
     },

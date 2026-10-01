@@ -2198,3 +2198,298 @@ void test("appearance source snapshots stay independent until saved", async (con
     workspace.source.dispose();
   }
 });
+
+void test("appearance source choice previews identity and rejects cycles", async (context) => {
+  const editorClient = "appearance-choice-editor";
+  const sourceClient = "appearance-choice-source-editor";
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map<string, ProfileEntry>([
+      [
+        "appearance-shared",
+        available("appearance-shared", "Shared appearance", "shared-1", {
+          appearance: { local: { theme: "light", contrast: "high" } },
+        }),
+      ],
+      [
+        "appearance-next",
+        available("appearance-next", "Shared appearance", "next-1", {
+          appearance: { local: { theme: "dark", contrast: "high" } },
+        }),
+      ],
+      [
+        "appearance-cycle",
+        available("appearance-cycle", "Cycle source", "cycle-1", {
+          appearance: {
+            source: { kind: "follow", profileId: "profile-work", section: "appearance" },
+          },
+        }),
+      ],
+      [
+        "appearance-gone",
+        available("appearance-gone", "Deleted source", "gone-1", {
+          appearance: { local: { theme: "solarized" } },
+        }),
+      ],
+      [
+        "profile-work",
+        available("profile-work", "Work", "work-1", {
+          appearance: {
+            source: {
+              kind: "follow",
+              profileId: "appearance-shared",
+              section: "appearance",
+            },
+            local: { contrast: "normal" },
+          },
+          pluginConfiguration: {
+            local: { "unavailable.plugin": { payload: ["preserve", 7] } },
+          },
+        }),
+      ],
+      [
+        "profile-stale",
+        available("profile-stale", "Stale", "stale-1", {
+          appearance: {
+            source: {
+              kind: "follow",
+              profileId: "appearance-shared",
+              section: "appearance",
+            },
+          },
+        }),
+      ],
+    ]),
+    schemas: {
+      ...schemas,
+      appearance: {
+        kind: "object",
+        fields: {
+          theme: { kind: "string", required: true },
+          contrast: { kind: "string" },
+        },
+      },
+    },
+    builtin: {
+      revision: "builtin-1",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "builtin", contrast: "builtin" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    } satisfies ResolutionInput["builtin"],
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  catalog.deleteProfile("appearance-gone");
+  updateTheme(catalog, sourceClient, "appearance-next", "solarized");
+  const admitted = catalog.admit("appearance-choice-admitted", "profile-work");
+  assert.equal(admitted.status, "admitted");
+  if (admitted.status !== "admitted") throw new Error("profile was not admitted");
+  const admittedAppearance = admitted.snapshot.profile.sections.appearance;
+
+  const frame = new TextEncoder().encode(
+    `${JSON.stringify({
+      kind: "snapshot",
+      version: { major: 1, minor: 0 },
+      identity: {
+        runtimeId: "appearance-choice-runtime",
+        historyId: "appearance-choice-history",
+        sessionId: "appearance-choice-session",
+      },
+      cursor: "0",
+      state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "active" },
+      recent: [],
+    })}\n`,
+  );
+  const replay = replayEventProjection(frame, []);
+  assert.equal(replay.status, "applied");
+  if (replay.status !== "applied") throw new Error("initial runtime snapshot was rejected");
+  const workspace = createClientWorkspace({
+    initialSnapshotFrame: frame,
+    initialSnapshot: {
+      connection: "connected",
+      profile: { id: "profile-work", label: "Work" },
+      projection: replay.projection,
+      transcript: [],
+    },
+    profilePeer: createProfileEditorPeer(catalog, editorClient),
+    requestResync: (reason) => {
+      throw new Error(`unexpected resync request: ${reason}`);
+    },
+    sendFrame: async () => {},
+  });
+  let renderer: ReturnType<typeof testRender>;
+  try {
+    renderer = testRender(workspace.source, {
+      viewport: { columns: 40, rows: 28 },
+      actions: workspace.actions,
+    });
+  } catch (cause) {
+    workspace.source.dispose();
+    throw cause;
+  }
+
+  async function chooseSource(sourceProfileId: string): Promise<void> {
+    const input = renderer.screen.getByRole("textbox", { name: "Appearance follow source ID" });
+    const focused = await renderer.user.clickTarget(input);
+    if (!focused.ok) throw new Error(focused.error.code);
+    const filled = await renderer.user.fill(sourceProfileId);
+    if (!filled.ok) throw new Error(filled.error.code);
+    const followButton = renderer.screen.getByRole("button", { name: "Follow appearance source" });
+    assert.ok((input.node?.bounds?.width ?? 0) > 0);
+    assert.ok((followButton.node?.bounds?.width ?? 0) > 0);
+    assert.equal(followButton.node?.state.disabled, false);
+    const follow = await renderer.user.clickTarget(followButton);
+    assertAction(follow, "pointer", "profile.appearance.follow");
+    await renderer.user.idle();
+    await workspace.source.whenIdle?.();
+  }
+
+  try {
+    assert.equal(renderer.native.acknowledgement.accepted, true);
+    assert.equal(renderer.native.applied.columns, 40);
+    assert.equal(renderer.native.applied.rows, 28);
+    const openProfiles = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Profiles" }),
+    );
+    assertAction(openProfiles, "pointer", "workspace.profiles");
+    await renderer.user.idle();
+    const initialFrame = renderer.screen.captureText();
+    assert.ok(initialFrame.includes("Appearance: light"), initialFrame);
+    assert.ok(initialFrame.includes("Source: from appearance-shared"), initialFrame);
+    for (const control of [
+      renderer.screen.getByRole("button", { name: "Close editor" }),
+      renderer.screen.getByRole("button", { name: "Revert theme" }),
+      renderer.screen.getByRole("button", { name: "Freeze appearance" }),
+      renderer.screen.getByRole("button", { name: "Save" }),
+      renderer.screen.getByRole("button", { name: "Delete profile" }),
+      renderer.screen.getByRole("textbox", { name: "New profile name" }),
+      renderer.screen.getByRole("button", { name: "Create profile" }),
+    ])
+      assert.ok(control.node?.bounds?.height, initialFrame);
+
+    await chooseSource("appearance-next");
+    const preview = catalog.resolve(editorClient, "profile-work");
+    assert.equal(preview.sections.appearance.values["theme"], "dark");
+    assert.equal(preview.sections.appearance.values["contrast"], "normal");
+    assert.equal(preview.sections.appearance.provenance["/theme"]?.profileId, "appearance-next");
+    assert.equal(preview.sections.appearance.provenance["/theme"]?.revision, "next-1");
+    assert.equal(preview.sections.appearance.provenance["/contrast"]?.profileId, "profile-work");
+    assert.equal(preview.sections.appearance.provenance["/contrast"]?.kind, "draft");
+    assert.ok(renderer.screen.captureText().includes("Appearance: dark"));
+    assert.ok(renderer.screen.captureText().includes("Source: inherited from appearance-next"));
+    assert.equal(theme(catalog, sourceClient, "appearance-next"), "solarized");
+    assert.equal(theme(catalog, "saved-reader", "profile-work"), "light");
+    assert.equal(admittedAppearance.values["theme"], "light");
+
+    const draftBeforeDeletedChoice = catalog.getDraft(editorClient, "profile-work");
+    assert.ok(draftBeforeDeletedChoice);
+    await chooseSource("appearance-gone");
+    assert.ok(renderer.screen.captureText().includes("Source deleted · draft kept"));
+    assert.deepEqual(
+      catalog.setAppearanceFollowSource(editorClient, "profile-work", "appearance-gone"),
+      {
+        status: "invalid",
+        reason: "deleted-source",
+        error: "appearance source profile appearance-gone is deleted",
+      },
+    );
+    assert.equal(catalog.getDraft(editorClient, "profile-work"), draftBeforeDeletedChoice);
+    assert.equal(
+      catalog.getAppearanceFollowSourceId(editorClient, "profile-work"),
+      "appearance-next",
+    );
+    const saveAfterDeletedChoice = renderer.screen.getByRole("button", { name: "Save" });
+    assert.equal(saveAfterDeletedChoice.node?.state.disabled, true);
+    const blockedDeletedSave = await renderer.user.clickTarget(saveAfterDeletedChoice);
+    assert.ok(blockedDeletedSave.ok);
+    assert.equal(blockedDeletedSave.value.command, null);
+    assert.equal(catalog.getDraft(editorClient, "profile-work"), draftBeforeDeletedChoice);
+    assert.equal(theme(catalog, "saved-reader", "profile-work"), "light");
+
+    await chooseSource("appearance-cycle");
+    const invalidFrame = renderer.screen.captureText();
+    assert.ok(invalidFrame.includes("Source cycle rejected · draft kept"));
+    assert.ok(invalidFrame.includes("Preview rejected · saved value kept"));
+    assert.equal(
+      catalog.resolve(editorClient, "profile-work").draftError,
+      "section inheritance cycle at profile-work/appearance",
+    );
+    const invalidDraft = catalog.getDraft(editorClient, "profile-work");
+    assert.ok(invalidDraft);
+    assert.equal(
+      catalog.getAppearanceFollowSourceId(editorClient, "profile-work"),
+      "appearance-cycle",
+    );
+    assert.equal(
+      JSON.parse(JSON.stringify(invalidDraft.sections.pluginConfiguration?.local) ?? "null")[
+        "unavailable.plugin"
+      ].payload[0],
+      "preserve",
+    );
+    assert.equal(catalog.saveDraft(editorClient, "profile-work").status, "invalid");
+    assert.equal(catalog.getDraft(editorClient, "profile-work"), invalidDraft);
+    const disabledSave = renderer.screen.getByRole("button", { name: "Save" });
+    assert.equal(disabledSave.node?.state.disabled, true);
+    const blockedSave = await renderer.user.clickTarget(disabledSave);
+    assert.ok(blockedSave.ok);
+    assert.equal(blockedSave.value.command, null);
+    assert.equal(theme(catalog, "saved-reader", "profile-work"), "light");
+    assert.equal(admittedAppearance.values["theme"], "light");
+
+    await chooseSource("appearance-next");
+    assert.equal(catalog.resolve(editorClient, "profile-work").draftError, undefined);
+    assert.equal(theme(catalog, "saved-reader", "profile-work"), "light");
+    assert.equal(admittedAppearance.values["theme"], "light");
+    const save = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Save" }),
+    );
+    assertAction(save, "pointer", "profile.save");
+    await renderer.screen.waitForText(/Saved/u);
+    await renderer.user.idle();
+    const saved = catalog.resolve("saved-reader", "profile-work");
+    assert.equal(catalog.getDraft(editorClient, "profile-work"), undefined);
+    assert.equal(saved.sections.appearance.values["theme"], "dark");
+    assert.equal(saved.sections.appearance.values["contrast"], "normal");
+    assert.equal(saved.sections.appearance.provenance["/theme"]?.profileId, "appearance-next");
+    assert.equal(saved.sections.appearance.provenance["/theme"]?.revision, "next-1");
+    assert.equal(saved.sections.appearance.provenance["/contrast"]?.profileId, "profile-work");
+    assert.deepEqual(
+      JSON.parse(
+        JSON.stringify(saved.sections.pluginConfiguration.values["unavailable.plugin"]) ?? "null",
+      ),
+      { payload: ["preserve", 7] },
+    );
+    assert.equal(admittedAppearance.values["theme"], "light");
+
+    const staleClient = "appearance-choice-stale-editor";
+    catalog.openDraft(staleClient, "profile-stale");
+    assert.equal(
+      catalog.setAppearanceFollowSource(staleClient, "profile-stale", "appearance-next").status,
+      "updated",
+    );
+    assert.equal(catalog.saveDraft(sourceClient, "appearance-next").status, "saved");
+    const staleDraft = catalog.getDraft(staleClient, "profile-stale");
+    assert.ok(staleDraft);
+    assert.equal(catalog.saveDraft(staleClient, "profile-stale").status, "conflict");
+    assert.equal(catalog.getDraft(staleClient, "profile-stale"), staleDraft);
+    assert.equal(
+      catalog.resolve("saved-reader", "profile-stale").sections.appearance.values["theme"],
+      "light",
+    );
+  } catch (cause) {
+    context.diagnostic(
+      JSON.stringify({
+        failure: cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
+        viewport: { columns: renderer.frame.columns, rows: renderer.frame.rows },
+        frame: renderer.screen.captureText(),
+        layout: renderer.output.rendered.layout,
+        nativeGeometry: renderer.native.applied.geometry ?? renderer.native.geometry ?? null,
+      }),
+    );
+    throw cause;
+  } finally {
+    assert.equal(renderer.dispose().ok, true);
+    workspace.source.dispose();
+  }
+});

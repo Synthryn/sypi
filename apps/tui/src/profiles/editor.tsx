@@ -16,6 +16,7 @@ import {
 } from "sytui/ui";
 import type {
   ProfileDraftAppearanceFreezeResult,
+  ProfileDraftAppearanceFollowResult,
   ProfileDraftCopyResult,
   ProfileDraftCreateResult,
   ProfileDraftSaveResult,
@@ -36,6 +37,11 @@ export interface ProfileEditorPeer {
   hasUnsavedChanges(profileId: string): boolean;
   setAppearanceTheme(profileId: string, theme: "light" | "dark"): void;
   getAppearanceSourceKind?(profileId: string): "follow" | "snapshot" | "none" | undefined;
+  getAppearanceFollowSourceId?(profileId: string): string | undefined;
+  setAppearanceFollowSource?(
+    profileId: string,
+    sourceProfileId: string,
+  ): ProfileDraftAppearanceFollowResult;
   freezeFollowedAppearance?(profileId: string): ProfileDraftAppearanceFreezeResult;
   revertAppearanceTheme?(profileId: string): boolean;
   discardDraft(profileId: string): boolean;
@@ -58,6 +64,39 @@ function sourceLabel(identity: ProfileEditorIdentity, source: FieldProvenance | 
   if (source.profileId === null) return source.kind === "configured" ? "configured" : "built-in";
   if (source.profileId !== identity.id) return `inherited from ${source.profileId}`;
   return source.kind === "draft" ? "temporary draft" : "saved here";
+}
+
+function sourceText(
+  identity: ProfileEditorIdentity,
+  source: FieldProvenance | undefined,
+  columns: number,
+  compact: boolean,
+): string {
+  const label = sourceLabel(identity, source);
+  if (!compact || label.length + "Source: ".length <= columns - 2) return `Source: ${label}`;
+  if (!source || source.profileId === null || source.profileId === identity.id)
+    return `Source: ${label}`;
+  const short = `Source: from ${source.profileId}`;
+  return short.length <= columns - 2 ? short : `Source: from\n${source.profileId}`;
+}
+
+function appearanceFollowRejection(
+  reason: Extract<ProfileDraftAppearanceFollowResult, { status: "invalid" }>["reason"],
+): string {
+  switch (reason) {
+    case "missing-source":
+      return "Source missing";
+    case "deleted-source":
+      return "Source deleted";
+    case "unavailable-source":
+      return "Source unavailable";
+    case "identity-mismatch":
+      return "Source identity mismatch";
+    case "cycle":
+      return "Source cycle rejected";
+    case "invalid-draft":
+      return "Source rejected";
+  }
 }
 
 function hasLocalThemeOverride(
@@ -86,8 +125,10 @@ export function createProfileEditor(
   let deletePromptProfileId: string | null = null;
   let deletePromptRevision = -1;
   let profileState: "available" | "pending" | "deleted" | "unknown" = "available";
+  let appearanceSourceError: string | undefined;
   const profileDeletionStates = new Map<string, "pending" | "deleted" | "unknown">();
   const profileName = new TextInputController({ maxLength: 120 });
+  const appearanceSourceId = new TextInputController();
 
   const appSource = createAppSource({
     initialState: null,
@@ -95,6 +136,7 @@ export function createProfileEditor(
       const columns = context?.viewport.columns ?? 80;
       const rows = context?.viewport.rows ?? 24;
       const compact = columns <= 40 || rows <= 24;
+      const appearanceSourceInputWidth = Math.min(48, Math.max(10, columns - 22));
       const theme = themeValue(resolved);
       const provenance = resolved?.sections.appearance.provenance["/theme"];
       const deleteAvailable = typeof peer.deleteProfile === "function";
@@ -102,13 +144,23 @@ export function createProfileEditor(
         profileState === "available" &&
         resolved !== null &&
         resolved.profileId === identity.id &&
-        !resolved.draftError;
+        !resolved.draftError &&
+        !appearanceSourceError;
       const canUseCurrent =
         profileState === "available" && resolved !== null && resolved.profileId === identity.id;
       const appearanceSourceKind = peer.getAppearanceSourceKind?.(identity.id);
       const hasAppearanceFreeze = typeof peer.freezeFollowedAppearance === "function";
+      const hasAppearanceFollow = typeof peer.setAppearanceFollowSource === "function";
       const canFreezeAppearance =
         canEdit && !saving && hasAppearanceFreeze && appearanceSourceKind === "follow";
+      const canChooseAppearanceSource =
+        profileState === "available" &&
+        resolved !== null &&
+        resolved.profileId === identity.id &&
+        !saving &&
+        !closePromptOpen &&
+        !deletePromptOpen &&
+        hasAppearanceFollow;
       const appearanceFreezeLabel = !hasAppearanceFreeze
         ? "Snapshot unsupported"
         : appearanceSourceKind === "follow"
@@ -173,12 +225,14 @@ export function createProfileEditor(
             )}
             label="profile settings"
           >
-            <Text className="fg-accent bold" text={`Profile: ${identity.label}`} tone="accent" />
-            <Text className="fg-muted" text={`ID: ${identity.id}`} tone="muted" />
+            <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+              <Text className="fg-accent bold" text={`Profile: ${identity.label}`} tone="accent" />
+              <Text className="fg-muted" text={`ID: ${identity.id}`} tone="muted" />
+            </Stack>
             <Text text={`Appearance: ${theme}`} />
             <Text
               className="fg-muted"
-              text={`Source: ${sourceLabel(identity, provenance)}`}
+              text={sourceText(identity, provenance, columns, compact)}
               tone="muted"
             />
             {resolved?.draftError ? (
@@ -213,7 +267,27 @@ export function createProfileEditor(
                 {appearanceFreezeLabel}
               </Button>
             </Stack>
-            <Text className="fg-muted" text="Preview stays temporary until Save." tone="muted" />
+            <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+              <Text className="fg-muted" text="Follow ID:" tone="muted" />
+              <Input
+                controller={appearanceSourceId}
+                disabled={!canChooseAppearanceSource}
+                label="Appearance follow source ID"
+                placeholder="Saved profile ID"
+                style={{ layout: { width: { kind: "cells", value: appearanceSourceInputWidth } } }}
+              />
+              <Button
+                label={
+                  hasAppearanceFollow ? "Follow appearance source" : "Source choice unsupported"
+                }
+                commandId="profile.appearance.follow"
+                disabled={!canChooseAppearanceSource}
+                className="bg-raised"
+                style={{ layout: { width: { kind: "cells", value: 8 } } }}
+              >
+                Set
+              </Button>
+            </Stack>
             <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
               <Button
                 label="Discard"
@@ -319,6 +393,7 @@ export function createProfileEditor(
   });
 
   function loadProfile(): void {
+    appearanceSourceError = undefined;
     if (profileState !== "available") {
       resolved = null;
       return;
@@ -354,6 +429,7 @@ export function createProfileEditor(
       return;
     }
     resolved = current;
+    appearanceSourceId.setValue(peer.getAppearanceFollowSourceId?.(identity.id) ?? "");
   }
 
   function refresh(): void {
@@ -433,7 +509,10 @@ export function createProfileEditor(
 
   loadProfile();
 
-  const source = createControllerSource({ controllers: { profileName }, source: appSource });
+  const source = createControllerSource({
+    controllers: { profileName, appearanceSourceId },
+    source: appSource,
+  });
 
   return {
     source,
@@ -460,6 +539,12 @@ export function createProfileEditor(
     },
     saveAndClose(): void {
       if (disposed || closed || saving || !closePromptOpen) return;
+      if (appearanceSourceError || resolved?.draftError) {
+        closeStatus = "Draft invalid · correct the appearance source before saving";
+        status = closeStatus;
+        refresh();
+        return;
+      }
       const profileId = identity.id;
       const revision = selectionRevision;
       const stillSelected = (): boolean =>
@@ -624,6 +709,7 @@ export function createProfileEditor(
         resolved === null ||
         resolved.profileId !== identity.id ||
         resolved.draftError ||
+        appearanceSourceError ||
         saving
       )
         return;
@@ -642,6 +728,7 @@ export function createProfileEditor(
         resolved === null ||
         resolved.profileId !== identity.id ||
         resolved.draftError ||
+        appearanceSourceError ||
         saving
       )
         return;
@@ -673,7 +760,8 @@ export function createProfileEditor(
         profileState !== "available" ||
         resolved === null ||
         resolved.profileId !== identity.id ||
-        resolved.draftError
+        resolved.draftError ||
+        appearanceSourceError
       )
         return;
       if (!peer.freezeFollowedAppearance || !peer.getAppearanceSourceKind) {
@@ -713,17 +801,86 @@ export function createProfileEditor(
       }
       refresh();
     },
+    followAppearanceSource(): void {
+      if (
+        disposed ||
+        closed ||
+        saving ||
+        profileState !== "available" ||
+        resolved === null ||
+        resolved.profileId !== identity.id ||
+        closePromptOpen ||
+        deletePromptOpen
+      )
+        return;
+      if (!peer.setAppearanceFollowSource) {
+        appearanceSourceError = "source choice unsupported";
+        status = "Appearance source choice unsupported";
+        refresh();
+        return;
+      }
+      const sourceProfileId = appearanceSourceId.snapshot.value;
+      if (!sourceProfileId.trim()) {
+        appearanceSourceError = "source ID required";
+        status = "Appearance source ID required";
+        refresh();
+        return;
+      }
+      const profileId = identity.id;
+      let result: ProfileDraftAppearanceFollowResult;
+      try {
+        result = peer.setAppearanceFollowSource(profileId, sourceProfileId);
+      } catch {
+        appearanceSourceError = "source update failed";
+        status = "Appearance source update failed · draft kept";
+        refresh();
+        return;
+      }
+      if (result.status === "conflict") {
+        appearanceSourceError = "source changed since the draft opened";
+        status = "Appearance source conflict · draft kept";
+        refresh();
+        return;
+      }
+      try {
+        resolved = peer.resolveDraft(profileId);
+      } catch {
+        appearanceSourceError = "preview unavailable";
+        status = "Appearance preview unavailable · draft kept";
+        refresh();
+        return;
+      }
+      appearanceSourceError =
+        result.status === "invalid" ? result.error : (resolved.draftError ?? undefined);
+      status =
+        result.status === "invalid"
+          ? `${appearanceFollowRejection(result.reason)} · draft kept`
+          : resolved.draftError
+            ? "Appearance source rejected · draft kept"
+            : `Following ${sourceProfileId} · ${themeValue(resolved)} · ${sourceLabel(identity, resolved.sections.appearance.provenance["/theme"])}`;
+      refresh();
+    },
     discard(): void {
       if (closed || resolved === null || resolved.profileId !== identity.id || saving) return;
       const profileId = identity.id;
       peer.discardDraft(profileId);
       peer.openDraft(profileId);
       resolved = peer.resolveDraft(profileId);
+      appearanceSourceError = undefined;
+      appearanceSourceId.setValue(peer.getAppearanceFollowSourceId?.(profileId) ?? "");
       status = "Changes discarded";
       refresh();
     },
     save(): void {
-      if (closed || resolved === null || resolved.profileId !== identity.id || saving) return;
+      if (
+        closed ||
+        resolved === null ||
+        resolved.profileId !== identity.id ||
+        resolved.draftError ||
+        appearanceSourceError ||
+        saving
+      )
+        return;
       const profileId = identity.id;
       const revision = selectionRevision;
       saving = true;
@@ -774,7 +931,14 @@ export function createProfileEditor(
       createOrCopy(profileId, revision, "create", () => peer.createProfile(displayName));
     },
     saveAsCopy(): void {
-      if (closed || disposed || resolved === null || resolved.profileId !== identity.id) return;
+      if (
+        closed ||
+        disposed ||
+        resolved === null ||
+        resolved.profileId !== identity.id ||
+        appearanceSourceError
+      )
+        return;
       const profileId = identity.id;
       const revision = selectionRevision;
       const displayName = profileName.snapshot.value;
@@ -806,6 +970,7 @@ export function createProfileEditor(
       selectionRevision++;
       source.dispose();
       profileName.dispose();
+      appearanceSourceId.dispose();
     },
   };
 }

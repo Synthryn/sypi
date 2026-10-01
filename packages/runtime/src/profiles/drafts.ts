@@ -53,6 +53,21 @@ export type ProfileDraftAppearanceFreezeResult =
   | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
   | { readonly status: "invalid"; readonly error: string };
 
+export type ProfileDraftAppearanceFollowResult =
+  | { readonly status: "updated" }
+  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
+  | {
+      readonly status: "invalid";
+      readonly reason:
+        | "missing-source"
+        | "deleted-source"
+        | "unavailable-source"
+        | "identity-mismatch"
+        | "cycle"
+        | "invalid-draft";
+      readonly error: string;
+    };
+
 interface DraftRecord {
   readonly draft: ProfileDraft;
   readonly savedSections: ProfileDefinition["sections"];
@@ -193,6 +208,80 @@ export class ProfileDraftCatalog {
     this.#checkId(profileId, "profile");
     const draft = this.#draftRecord(clientId, profileId)?.draft;
     return draft ? (draft.sections.appearance?.source?.kind ?? "none") : undefined;
+  }
+
+  getAppearanceFollowSourceId(clientId: string, profileId: string): string | undefined {
+    this.#checkId(clientId, "client");
+    this.#checkId(profileId, "profile");
+    const source = this.#draftRecord(clientId, profileId)?.draft.sections.appearance?.source;
+    return source?.kind === "follow" ? source.profileId : undefined;
+  }
+
+  setAppearanceFollowSource(
+    clientId: string,
+    profileId: string,
+    sourceProfileId: string,
+  ): ProfileDraftAppearanceFollowResult {
+    this.#checkId(clientId, "client");
+    this.#checkId(profileId, "profile");
+    this.#checkId(sourceProfileId, "profile");
+    const record = this.#draftRecord(clientId, profileId);
+    if (!record)
+      return {
+        status: "invalid",
+        reason: "invalid-draft",
+        error: `client ${clientId} has no draft for ${profileId}`,
+      };
+
+    const changedProfileIds = this.#changedRevisions(record.revisions);
+    if (changedProfileIds.length > 0)
+      return Object.freeze({
+        status: "conflict",
+        changedProfileIds: Object.freeze(changedProfileIds),
+      });
+
+    const source = this.#profiles.get(sourceProfileId);
+    if (source?.status !== "available")
+      return {
+        status: "invalid",
+        reason:
+          source === undefined
+            ? "missing-source"
+            : source.status === "deleted"
+              ? "deleted-source"
+              : "unavailable-source",
+        error: `appearance source profile ${sourceProfileId} is ${source?.status ?? "missing"}`,
+      };
+    if (source.definition.id !== sourceProfileId)
+      return {
+        status: "invalid",
+        reason: "identity-mismatch",
+        error: `profile identity mismatch for ${sourceProfileId}`,
+      };
+
+    try {
+      const draft = this.updateDraft(clientId, profileId, {
+        ...record.draft.sections,
+        appearance: {
+          ...record.draft.sections.appearance,
+          source: { kind: "follow", profileId: sourceProfileId, section: "appearance" },
+        },
+      });
+      const resolved = this.#resolve(profileId, draft);
+      return resolved.draftError
+        ? {
+            status: "invalid",
+            reason: resolved.draftError.startsWith("section inheritance cycle at ")
+              ? "cycle"
+              : "invalid-draft",
+            error: resolved.draftError,
+          }
+        : { status: "updated" };
+    } catch (error) {
+      if (error instanceof TypeError)
+        return { status: "invalid", reason: "invalid-draft", error: error.message };
+      throw error;
+    }
   }
 
   freezeFollowedAppearance(

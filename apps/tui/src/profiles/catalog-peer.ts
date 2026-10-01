@@ -25,6 +25,10 @@ export function createProfileEditorPeer(
       });
     },
     getAppearanceSourceKind: (profileId) => catalog.getAppearanceSourceKind(clientId, profileId),
+    getAppearanceFollowSourceId: (profileId) =>
+      catalog.getAppearanceFollowSourceId(clientId, profileId),
+    setAppearanceFollowSource: (profileId, sourceProfileId) =>
+      catalog.setAppearanceFollowSource(clientId, profileId, sourceProfileId),
     freezeFollowedAppearance: (profileId) => catalog.freezeFollowedAppearance(clientId, profileId),
     revertAppearanceTheme(profileId): boolean {
       const draft = catalog.getDraft(clientId, profileId) ?? catalog.openDraft(clientId, profileId);
