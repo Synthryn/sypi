@@ -87,6 +87,44 @@
         "vitest/expect-expect": "error",
         "vitest/no-standalone-expect": "error"
       }
+    },
+    {
+      // Authority belongs to the headless runtime; presentation belongs to clients.
+      "files": ["**/packages/runtime/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "(^|/)apps/tui(/|$)",
+                "message": "The headless runtime must not import the TUI or SyTUI packages."
+              },
+              {
+                "regex": "(^|/)(?:@?sytui)(?:/|$)",
+                "message": "The headless runtime must not import the TUI or SyTUI packages."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      // Clients use public package entries, never private or built-file paths.
+      "files": ["**/apps/tui/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "(^|/)(?:@sytui/[^/]+|sytui)(?:/[^/]+)*/(?:_private|_internal|src|dist)(?:/|$)",
+                "message": "Clients must use public SyTUI package exports, not private or built-file paths."
+              }
+            ]
+          }
+        ]
+      }
     }
   ],
   "ignorePatterns": ["node_modules", "dist"]
