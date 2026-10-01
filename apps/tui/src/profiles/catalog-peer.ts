@@ -32,6 +32,7 @@ export function createProfileEditorPeer(
       return catalog.setAppearanceFollowSource(clientId, profileId, sourceProfileId);
     },
     freezeFollowedAppearance: (profileId) => catalog.freezeFollowedAppearance(clientId, profileId),
+    detachAppearanceSource: (profileId) => catalog.detachAppearanceSource(clientId, profileId),
     revertAppearanceTheme(profileId): boolean {
       const draft = catalog.getDraft(clientId, profileId) ?? catalog.openDraft(clientId, profileId);
       const appearance = draft?.sections.appearance;

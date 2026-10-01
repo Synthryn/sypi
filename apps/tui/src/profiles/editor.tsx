@@ -16,6 +16,7 @@ import {
 } from "sytui/ui";
 import type {
   ProfileDraftAppearanceFreezeResult,
+  ProfileDraftAppearanceDetachResult,
   ProfileDraftAppearanceFollowResult,
   ProfileDraftCopyResult,
   ProfileDraftCreateResult,
@@ -43,6 +44,7 @@ export interface ProfileEditorPeer {
     sourceProfileId: string,
   ): ProfileDraftAppearanceFollowResult;
   freezeFollowedAppearance?(profileId: string): ProfileDraftAppearanceFreezeResult;
+  detachAppearanceSource?(profileId: string): ProfileDraftAppearanceDetachResult;
   revertAppearanceTheme?(profileId: string): boolean;
   discardDraft(profileId: string): boolean;
   saveDraft(profileId: string): ProfileDraftSaveResult | Promise<ProfileDraftSaveResult>;
@@ -153,6 +155,23 @@ export function createProfileEditor(
       const hasAppearanceFollow = typeof peer.setAppearanceFollowSource === "function";
       const canFreezeAppearance =
         canEdit && !saving && hasAppearanceFreeze && appearanceSourceKind === "follow";
+      const hasAppearanceDetach = typeof peer.detachAppearanceSource === "function";
+      const canDetachAppearance =
+        profileState === "available" &&
+        resolved !== null &&
+        resolved.profileId === identity.id &&
+        !saving &&
+        !closePromptOpen &&
+        !deletePromptOpen &&
+        hasAppearanceDetach &&
+        (appearanceSourceKind === "follow" || appearanceSourceKind === "snapshot");
+      const appearanceDetachLabel = !hasAppearanceDetach
+        ? "Detach unsupported"
+        : appearanceSourceKind === "follow" || appearanceSourceKind === "snapshot"
+          ? "Detach appearance"
+          : appearanceSourceKind === "none"
+            ? "Already detached"
+            : "Appearance source unavailable";
       const canChooseAppearanceSource =
         profileState === "available" &&
         resolved !== null &&
@@ -170,6 +189,26 @@ export function createProfileEditor(
             : appearanceSourceKind === "none"
               ? "No followed appearance"
               : "Appearance source unavailable";
+      const appearanceFreezeText = compact
+        ? appearanceSourceKind === "follow"
+          ? "Freeze"
+          : appearanceSourceKind === "snapshot"
+            ? "Snapshot"
+            : appearanceSourceKind === "none"
+              ? "No follow"
+              : hasAppearanceFreeze
+                ? "Unavailable"
+                : "Unsupported"
+        : appearanceFreezeLabel;
+      const appearanceDetachText = compact
+        ? appearanceSourceKind === "follow" || appearanceSourceKind === "snapshot"
+          ? "Detach"
+          : appearanceSourceKind === "none"
+            ? "Detached"
+            : hasAppearanceDetach
+              ? "Unavailable"
+              : "Unsupported"
+        : appearanceDetachLabel;
       const hasThemeRevert = typeof peer.revertAppearanceTheme === "function";
       const canRevertTheme =
         canEdit && !saving && hasLocalThemeOverride(identity, resolved) && hasThemeRevert;
@@ -264,7 +303,15 @@ export function createProfileEditor(
                 disabled={!canFreezeAppearance}
                 className="bg-raised"
               >
-                {appearanceFreezeLabel}
+                {appearanceFreezeText}
+              </Button>
+              <Button
+                label={appearanceDetachLabel}
+                commandId="profile.appearance.detach"
+                disabled={!canDetachAppearance}
+                className="bg-raised"
+              >
+                {appearanceDetachText}
               </Button>
             </Stack>
             <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
@@ -801,6 +848,56 @@ export function createProfileEditor(
       }
       refresh();
     },
+    detachAppearance(): void {
+      if (
+        disposed ||
+        closed ||
+        saving ||
+        profileState !== "available" ||
+        resolved === null ||
+        resolved.profileId !== identity.id ||
+        closePromptOpen ||
+        deletePromptOpen
+      )
+        return;
+      if (!peer.detachAppearanceSource || !peer.getAppearanceSourceKind) {
+        status = "Appearance detach unsupported";
+        refresh();
+        return;
+      }
+      const profileId = identity.id;
+      const sourceKind = peer.getAppearanceSourceKind(profileId);
+      if (sourceKind !== "follow" && sourceKind !== "snapshot") {
+        status =
+          sourceKind === "none" ? "Appearance already detached" : "Appearance source unavailable";
+        refresh();
+        return;
+      }
+      let result: ProfileDraftAppearanceDetachResult;
+      try {
+        result = peer.detachAppearanceSource(profileId);
+      } catch {
+        status = "Appearance detach failed · draft kept";
+        refresh();
+        return;
+      }
+      if (result.status === "detached") {
+        appearanceSourceError = undefined;
+        appearanceSourceId.setValue("");
+        resolved = peer.resolveDraft(profileId);
+        status = resolved.draftError
+          ? "Appearance detached · correct remaining draft error before saving"
+          : "Appearance detached in draft · Save to publish";
+      } else if (result.status === "conflict") {
+        status = "Detach conflict · draft kept";
+      } else if (result.status === "invalid") {
+        appearanceSourceError = result.error;
+        status = "Appearance detach invalid · draft kept";
+      } else {
+        status = "Appearance already detached";
+      }
+      refresh();
+    },
     followAppearanceSource(): void {
       if (
         disposed ||
@@ -902,8 +999,8 @@ export function createProfileEditor(
           if (disposed || revision !== selectionRevision || identity.id !== profileId) return null;
           saving = false;
           if (result.status === "saved") {
-            resolved = peer.resolveDraft(profileId);
-            status = "Saved";
+            loadProfile();
+            if (profileState === "available" && resolved) status = "Saved";
           } else if (result.status === "conflict") {
             resolved = peer.resolveDraft(profileId);
             status = "Save conflict · draft kept";

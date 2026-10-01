@@ -53,6 +53,12 @@ export type ProfileDraftAppearanceFreezeResult =
   | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
   | { readonly status: "invalid"; readonly error: string };
 
+export type ProfileDraftAppearanceDetachResult =
+  | { readonly status: "detached" }
+  | { readonly status: "not-attached" }
+  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
+  | { readonly status: "invalid"; readonly error: string };
+
 export type ProfileDraftAppearanceFollowResult =
   | { readonly status: "updated" }
   | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
@@ -320,6 +326,36 @@ export class ProfileDraftCatalog {
         },
       });
       return { status: "frozen" };
+    } catch (error) {
+      if (error instanceof TypeError) return { status: "invalid", error: error.message };
+      throw error;
+    }
+  }
+
+  detachAppearanceSource(clientId: string, profileId: string): ProfileDraftAppearanceDetachResult {
+    this.#checkId(clientId, "client");
+    this.#checkId(profileId, "profile");
+    const record = this.#draftRecord(clientId, profileId);
+    if (!record)
+      return { status: "invalid", error: `client ${clientId} has no draft for ${profileId}` };
+
+    const changedProfileIds = this.#changedRevisions(record.revisions);
+    if (changedProfileIds.length > 0)
+      return Object.freeze({
+        status: "conflict",
+        changedProfileIds: Object.freeze(changedProfileIds),
+      });
+
+    try {
+      this.#editableDefinition(profileId);
+      const appearance = record.draft.sections.appearance;
+      if (!appearance?.source || appearance.source.kind === "none")
+        return { status: "not-attached" };
+      this.updateDraft(clientId, profileId, {
+        ...record.draft.sections,
+        appearance: { ...appearance, source: { kind: "none" } },
+      });
+      return { status: "detached" };
     } catch (error) {
       if (error instanceof TypeError) return { status: "invalid", error: error.message };
       throw error;
