@@ -214,6 +214,26 @@ it("messages requests preserve tool blocks and explicit account identity", async
     releaseFetch = resolve;
   });
   const selected = selection();
+  const credentialBody = body();
+  const credentialPrompt = credentialBody.messages[0]?.content[0] as
+    | { readonly type: "text"; text: string }
+    | undefined;
+  if (!credentialPrompt) throw new Error("synthetic credential prompt is missing");
+  credentialPrompt.text = selected.apiKey;
+  let credentialCalls = 0;
+  let credentialDiagnostic = "";
+  try {
+    await requestMessages({ selection: selected, body: credentialBody }, async () => {
+      credentialCalls++;
+      return fixture.response;
+    });
+  } catch (error) {
+    credentialDiagnostic = error instanceof Error ? error.message : String(error);
+  }
+  expect(credentialCalls).toBe(0);
+  expect(credentialDiagnostic).toBe("Messages request must not contain the selected credential");
+  expect(credentialDiagnostic).not.toContain(selected.apiKey);
+
   const pending = requestMessages({ selection: selected, body: input }, async (url, init) => {
     calls++;
     observedUrl = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;

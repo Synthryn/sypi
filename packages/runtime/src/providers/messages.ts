@@ -207,7 +207,7 @@ function pinSelection(selection: MessagesSelection): PinnedSelection {
   return Object.freeze({ accountId, apiKey, model });
 }
 
-function requestBody(body: ControlObject, model: string): string {
+function requestBody(body: ControlObject, model: string, apiKey: string): string {
   const original = parseRpcEnvelope(encodeRpcNotification("provider.messages.snapshot", body));
   if (original.kind !== "notification" || !object(original.params)) {
     throw new TypeError("Messages request body must be a bounded JSON object");
@@ -235,6 +235,9 @@ function requestBody(body: ControlObject, model: string): string {
     throw new TypeError(
       "model, stream, and credential identity are selected outside the request body",
     );
+  }
+  if (payloadReflectsCredential(fields, apiKey)) {
+    throw new TypeError("Messages request must not contain the selected credential");
   }
   const payload = Object.assign(Object.create(null), fields, {
     model,
@@ -700,7 +703,7 @@ export async function requestMessages(
   fetcher: typeof fetch = fetch,
 ): Promise<MessagesResult> {
   const selection = pinSelection(request.selection);
-  const body = requestBody(request.body, selection.model);
+  const body = requestBody(request.body, selection.model, selection.apiKey);
   const signal = request.signal;
   const state: StreamState = {
     selection,
