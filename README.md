@@ -1,9 +1,10 @@
 # SyPi
 
 SyPi is under development. This checkout contains runtime, client, and TUI
-foundations, but no runnable application, installer, or release package. It
-does not yet adopt existing user data, provide protected-service operation, or
-offer full security support.
+foundations, plus a private compiled package artifact. It has no runnable
+application entry point, installer, or release package, and does not yet adopt
+existing user data, provide protected-service operation, or offer full
+security support.
 
 ## Current source
 
@@ -21,9 +22,28 @@ offer full security support.
 
 ## Development checks
 
-Use Node.js 22.23.2 or newer. `npm run check` runs the root typecheck, lint, and
-format checks; it is not an application build. Run a literal TypeScript test
-selection through the maintained runner:
+Use Node.js 22.23.2 or newer in the Node 22 line, with SQLite 3.51.3. Prepare
+the qualified SyTUI bundle supplied by the project owner, install the locked
+dependencies, compile, and create the private package archive:
+
+```sh
+npm run setup -- --sytui-bundle /path/to/qualified-sytui-bundle
+npm ci
+npm run build
+```
+
+`setup` verifies the bundle and copies only the pinned runtime and consumer-test
+archives into ignored `.cache/`; it does not install or build anything. `build`
+emits production JavaScript and creates `.cache/package/sypi-0.5.0.tgz`. The
+archive includes the compiled client, protocol, runtime, TUI UI, and their
+required private runtime dependency closure, including license notices. Tests,
+benchmarks, and the component-testing package are not part of that closure.
+This is a private code artifact, not a runnable app or release package. Startup
+never builds, installs, or runs checks.
+
+`npm run check` runs the root typecheck, lint, and format checks; it is not an
+application build. Run a literal TypeScript test selection through the
+maintained runner:
 
 ```sh
 node scripts/test.mjs \

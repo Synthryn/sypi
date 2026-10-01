@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    "outDir": "./dist",
+    "rootDir": "."
+  },
+  "include": [
+    "packages/protocol/src/**/*.ts",
+    "packages/runtime/src/**/*.ts",
+    "packages/client/src/**/*.ts",
+    "apps/tui/src/**/*.ts",
+    "apps/tui/src/**/*.tsx"
+  ],
+  "exclude": ["**/*.test.ts", "**/*.native-test.ts", "bench/**", "test/**", "tests/**"]
+}

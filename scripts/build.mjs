@@ -1,0 +1,62 @@
+#!/usr/bin/env node
+
+import { spawnSync } from "node:child_process";
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const DIST = join(ROOT, "dist");
+const PACKAGE_DESTINATION = join(ROOT, ".cache", "package");
+
+function run(command, args) {
+  const result = spawnSync(command, args, { cwd: ROOT, stdio: "inherit" });
+  if (result.error) throw result.error;
+  if (result.status !== 0) process.exit(result.status ?? 1);
+}
+
+function rewriteWorkerUrl() {
+  const journal = join(DIST, "packages/runtime/src/storage/journal.js");
+  const sourceUrl = 'new URL("./journal-worker.ts", import.meta.url)';
+  const emittedUrl = 'new URL("./journal-worker.js", import.meta.url)';
+  const output = readFileSync(journal, "utf8");
+  const sourceCount = output.split(sourceUrl).length - 1;
+  const emittedCount = output.split(emittedUrl).length - 1;
+
+  // TypeScript rewrites imports, but leaves this worker URL string unchanged.
+  if (sourceCount === 1 && emittedCount === 0) {
+    writeFileSync(journal, output.replace(sourceUrl, emittedUrl));
+  } else if (sourceCount !== 0 || emittedCount !== 1) {
+    throw new Error("unexpected emitted journal worker URL; refusing to pack invalid output");
+  }
+}
+
+function packPath() {
+  const { name, version } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+  return join(PACKAGE_DESTINATION, `${name}-${version}.tgz`);
+}
+
+function pack() {
+  const args = ["pack", "--pack-destination", ".cache/package", "--ignore-scripts"];
+  const npmCli = process.env["npm_execpath"];
+  if (npmCli) run(process.execPath, [npmCli, ...args]);
+  else run("npm", args);
+}
+
+try {
+  if (existsSync(DIST)) {
+    if (!lstatSync(DIST).isDirectory())
+      throw new Error("dist must be a generated directory, not a file or symlink");
+    rmSync(DIST, { recursive: true });
+  }
+  mkdirSync(PACKAGE_DESTINATION, { recursive: true });
+  run("tsc", ["-p", "tsconfig.build.json"]);
+  rewriteWorkerUrl();
+  pack();
+  const archive = packPath();
+  if (!existsSync(archive)) throw new Error(`npm pack did not create ${archive}`);
+  console.log(`build: ${resolve(archive)}`);
+} catch (error) {
+  console.error(`build: ${error instanceof Error ? error.message : String(error)}`);
+  process.exitCode = 1;
+}

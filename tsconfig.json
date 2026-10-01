@@ -8,6 +8,8 @@
     "noEmit": true,
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
+    "jsx": "react-jsx",
+    "jsxImportSource": "sytui",
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
@@ -25,7 +27,9 @@
   "include": [
     "packages/protocol/src/**/*.ts",
     "packages/runtime/src/**/*.ts",
+    "packages/client/src/**/*.ts",
     "apps/tui/src/**/*.ts",
+    "apps/tui/src/**/*.tsx",
     "bench/**/*.ts",
     "test/harness.setup.ts",
     "tests/helpers/**/*.ts",
