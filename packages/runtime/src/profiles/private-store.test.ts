@@ -12,7 +12,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 
-import { REMOVE, snapshotSection, type ProfileEntry, type SectionSchemas } from "./resolve.ts";
+import {
+  REMOVE,
+  snapshotSection,
+  type ProfileDefinition,
+  type ProfileEntry,
+  type SectionSchemas,
+} from "./resolve.ts";
 import { openPrivateProfileCatalog, openPrivateProfileStore } from "./private-store.ts";
 import { openSessionViewStore } from "../storage/session-views.ts";
 import { openJournal, type JournalScope } from "../storage/journal.ts";
@@ -77,6 +83,19 @@ function editPlugin(
       ...(current?.source === undefined ? {} : { source: current.source }),
       local: { removed: REMOVE, writer },
     },
+  });
+}
+
+function editAppearance(
+  catalog: ReturnType<typeof openPrivateProfileCatalog>,
+  clientId: string,
+  profileId: string,
+  theme: string,
+) {
+  const draft = catalog.openDraft(clientId, profileId);
+  catalog.updateDraft(clientId, profileId, {
+    ...draft.sections,
+    appearance: { local: { theme } },
   });
 }
 
@@ -287,6 +306,54 @@ it("private state reopens profiles and session views without replay", async () =
       recovery: "outcome-unknown",
     });
     expect(await journal.lastSequence()).toBe(journalSequence);
+
+    const revisionStateDirectory = join(temporary, "revision-state");
+    const revisionStore = openPrivateProfileStore({
+      stateDirectory: revisionStateDirectory,
+      workspaceDirectory,
+    });
+    for (const revision of [1, 2, 3, 4]) {
+      const legacyProfile: ProfileDefinition = {
+        id: `legacy-${revision}`,
+        displayName: `Legacy ${revision}`,
+        revision: `saved:${revision}`,
+        sections: {},
+      };
+      if (revisionStore.create(legacyProfile, []).length > 0)
+        throw new Error("legacy profile seed conflicted");
+    }
+    const staleLegacy = openPrivateProfileCatalog({
+      ...input(),
+      stateDirectory: revisionStateDirectory,
+      workspaceDirectory,
+    });
+    editAppearance(staleLegacy, "stale-legacy", "legacy-4", "stale");
+    for (const [index, theme] of ["reopen-one", "reopen-two"].entries()) {
+      const writer = openPrivateProfileCatalog({
+        ...input(),
+        stateDirectory: revisionStateDirectory,
+        workspaceDirectory,
+      });
+      const clientId = `writer-${index}`;
+      editAppearance(writer, clientId, "legacy-4", theme);
+      expect(writer.saveDraft(clientId, "legacy-4").status).toBe("saved");
+    }
+    expect(staleLegacy.saveDraft("stale-legacy", "legacy-4")).toEqual({
+      status: "conflict",
+      changedProfileIds: ["legacy-4"],
+    });
+    expect(staleLegacy.hasUnsavedChanges("stale-legacy", "legacy-4")).toBe(true);
+    const currentLegacy = openPrivateProfileCatalog({
+      ...input(),
+      stateDirectory: revisionStateDirectory,
+      workspaceDirectory,
+    });
+    editAppearance(currentLegacy, "current-control", "legacy-4", "current-control");
+    expect(currentLegacy.saveDraft("current-control", "legacy-4").status).toBe("saved");
+    expect(currentLegacy.resolve("reader", "legacy-4").sections.appearance.values["theme"]).toBe(
+      "current-control",
+    );
+
     const recovered = await new RuntimeSubmissionAdmission({ profiles: reopened, journal }).admit({
       scope,
       profileId: "profile-b",

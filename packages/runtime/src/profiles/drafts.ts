@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
 import {
@@ -739,7 +740,10 @@ export class ProfileDraftCatalog {
   #nextRevision(kind: "draft" | "saved"): string {
     let revision: string;
     do {
-      revision = `${kind}:${++this.#revisionSerial}`;
+      revision =
+        kind === "saved" && this.#persistence
+          ? `saved:${randomUUID()}`
+          : `${kind}:${++this.#revisionSerial}`;
     } while (this.#issuedRevisions.has(revision));
     this.#issuedRevisions.add(revision);
     return revision;
