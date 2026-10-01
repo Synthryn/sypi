@@ -8,6 +8,7 @@ import {
   type ProfileDraft,
   type ProfileEntry,
   type ProfileSection,
+  type SectionSource,
   type FieldProvenance,
   type ResolutionInput,
   type ResolvedProfile,
@@ -43,6 +44,12 @@ export type ProfileDraftCreateResult =
 
 export type ProfileDraftCopyResult =
   | { readonly status: "copied"; readonly profile: ProfileDefinition }
+  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
+  | { readonly status: "invalid"; readonly error: string };
+
+export type ProfileDraftAppearanceFreezeResult =
+  | { readonly status: "frozen" }
+  | { readonly status: "not-followed" }
   | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
   | { readonly status: "invalid"; readonly error: string };
 
@@ -179,6 +186,55 @@ export class ProfileDraftCatalog {
     this.#checkId(clientId, "client");
     this.#checkId(profileId, "profile");
     return this.#draftRecord(clientId, profileId)?.draft;
+  }
+
+  getAppearanceSourceKind(clientId: string, profileId: string): SectionSource["kind"] | undefined {
+    this.#checkId(clientId, "client");
+    this.#checkId(profileId, "profile");
+    const draft = this.#draftRecord(clientId, profileId)?.draft;
+    return draft ? (draft.sections.appearance?.source?.kind ?? "none") : undefined;
+  }
+
+  freezeFollowedAppearance(
+    clientId: string,
+    profileId: string,
+  ): ProfileDraftAppearanceFreezeResult {
+    this.#checkId(clientId, "client");
+    this.#checkId(profileId, "profile");
+    const record = this.#draftRecord(clientId, profileId);
+    if (!record)
+      return { status: "invalid", error: `client ${clientId} has no draft for ${profileId}` };
+
+    const changedProfileIds = this.#changedRevisions(record.revisions);
+    if (changedProfileIds.length > 0)
+      return Object.freeze({
+        status: "conflict",
+        changedProfileIds: Object.freeze(changedProfileIds),
+      });
+
+    try {
+      this.#editableDefinition(profileId);
+      if (this.#resolve(profileId, record.draft).draftError)
+        return { status: "invalid", error: "profile draft is invalid" };
+
+      const appearance = record.draft.sections.appearance;
+      const source = appearance?.source;
+      if (source?.kind !== "follow") return { status: "not-followed" };
+
+      this.#editableDefinition(source.profileId);
+      const followed = this.#resolve(source.profileId);
+      this.updateDraft(clientId, profileId, {
+        ...record.draft.sections,
+        appearance: {
+          ...appearance,
+          source: { kind: "snapshot", section: snapshotSection(followed.sections[source.section]) },
+        },
+      });
+      return { status: "frozen" };
+    } catch (error) {
+      if (error instanceof TypeError) return { status: "invalid", error: error.message };
+      throw error;
+    }
   }
 
   hasUnsavedChanges(clientId: string, profileId: string): boolean {

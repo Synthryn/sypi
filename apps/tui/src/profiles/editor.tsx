@@ -15,6 +15,7 @@ import {
   cx,
 } from "sytui/ui";
 import type {
+  ProfileDraftAppearanceFreezeResult,
   ProfileDraftCopyResult,
   ProfileDraftCreateResult,
   ProfileDraftSaveResult,
@@ -34,6 +35,8 @@ export interface ProfileEditorPeer {
   resolveDraft(profileId: string): ResolvedProfile;
   hasUnsavedChanges(profileId: string): boolean;
   setAppearanceTheme(profileId: string, theme: "light" | "dark"): void;
+  getAppearanceSourceKind?(profileId: string): "follow" | "snapshot" | "none" | undefined;
+  freezeFollowedAppearance?(profileId: string): ProfileDraftAppearanceFreezeResult;
   revertAppearanceTheme?(profileId: string): boolean;
   discardDraft(profileId: string): boolean;
   saveDraft(profileId: string): ProfileDraftSaveResult | Promise<ProfileDraftSaveResult>;
@@ -102,6 +105,19 @@ export function createProfileEditor(
         !resolved.draftError;
       const canUseCurrent =
         profileState === "available" && resolved !== null && resolved.profileId === identity.id;
+      const appearanceSourceKind = peer.getAppearanceSourceKind?.(identity.id);
+      const hasAppearanceFreeze = typeof peer.freezeFollowedAppearance === "function";
+      const canFreezeAppearance =
+        canEdit && !saving && hasAppearanceFreeze && appearanceSourceKind === "follow";
+      const appearanceFreezeLabel = !hasAppearanceFreeze
+        ? "Snapshot unsupported"
+        : appearanceSourceKind === "follow"
+          ? "Freeze appearance"
+          : appearanceSourceKind === "snapshot"
+            ? "Already a snapshot"
+            : appearanceSourceKind === "none"
+              ? "No followed appearance"
+              : "Appearance source unavailable";
       const hasThemeRevert = typeof peer.revertAppearanceTheme === "function";
       const canRevertTheme =
         canEdit && !saving && hasLocalThemeOverride(identity, resolved) && hasThemeRevert;
@@ -179,14 +195,24 @@ export function createProfileEditor(
               disabled={!canEdit || saving}
               commandId="profile.theme.toggle"
             />
-            <Button
-              label={hasThemeRevert ? "Revert theme" : "Theme revert unsupported"}
-              commandId="profile.theme.revert"
-              disabled={!canRevertTheme}
-              className="bg-raised"
-            >
-              {hasThemeRevert ? "Revert theme" : "Revert unsupported"}
-            </Button>
+            <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+              <Button
+                label={hasThemeRevert ? "Revert theme" : "Theme revert unsupported"}
+                commandId="profile.theme.revert"
+                disabled={!canRevertTheme}
+                className="bg-raised"
+              >
+                {hasThemeRevert ? "Revert theme" : "Revert unsupported"}
+              </Button>
+              <Button
+                label={appearanceFreezeLabel}
+                commandId="profile.appearance.freeze"
+                disabled={!canFreezeAppearance}
+                className="bg-raised"
+              >
+                {appearanceFreezeLabel}
+              </Button>
+            </Stack>
             <Text className="fg-muted" text="Preview stays temporary until Save." tone="muted" />
             <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
               <Button
@@ -637,6 +663,54 @@ export function createProfileEditor(
       status = resolved.draftError
         ? "Preview rejected · saved value kept"
         : "Temporary preview · Save to publish";
+      refresh();
+    },
+    freezeAppearance(): void {
+      if (
+        disposed ||
+        closed ||
+        saving ||
+        profileState !== "available" ||
+        resolved === null ||
+        resolved.profileId !== identity.id ||
+        resolved.draftError
+      )
+        return;
+      if (!peer.freezeFollowedAppearance || !peer.getAppearanceSourceKind) {
+        status = "Appearance snapshot unsupported";
+        refresh();
+        return;
+      }
+      const profileId = identity.id;
+      const sourceKind = peer.getAppearanceSourceKind(profileId);
+      if (sourceKind !== "follow") {
+        status =
+          sourceKind === "snapshot"
+            ? "Appearance is already a snapshot"
+            : sourceKind === "none"
+              ? "No followed appearance to freeze"
+              : "Appearance source unavailable";
+        refresh();
+        return;
+      }
+      let result: ProfileDraftAppearanceFreezeResult;
+      try {
+        result = peer.freezeFollowedAppearance(profileId);
+      } catch {
+        status = "Appearance snapshot failed · draft kept";
+        refresh();
+        return;
+      }
+      if (result.status === "frozen") {
+        resolved = peer.resolveDraft(profileId);
+        status = "Appearance frozen in draft · Save to publish";
+      } else if (result.status === "conflict") {
+        status = "Freeze conflict · draft kept";
+      } else if (result.status === "invalid") {
+        status = "Appearance snapshot invalid · draft kept";
+      } else {
+        status = "No followed appearance to freeze";
+      }
       refresh();
     },
     discard(): void {

@@ -180,6 +180,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "profile.theme.revert": () => {
       if (!disposed) editor.revertTheme();
     },
+    "profile.appearance.freeze": () => {
+      if (!disposed) editor.freezeAppearance();
+    },
     "profile.discard": () => {
       if (!disposed) editor.discard();
     },

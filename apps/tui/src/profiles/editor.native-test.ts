@@ -1825,3 +1825,376 @@ void test("profile theme revert preserves inherited sources until save", async (
     workspace.source.dispose();
   }
 });
+
+void test("appearance source snapshots stay independent until saved", async (context) => {
+  const editorClient = "appearance-freeze-editor";
+  const sourceClient = "appearance-freeze-source-editor";
+  const staleClient = "appearance-freeze-stale-editor";
+  const sourceSection = {
+    values: { theme: "light", contrast: "normal" },
+    provenance: {},
+  };
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map<string, ProfileEntry>([
+      [
+        "theme-base",
+        available("theme-base", "Shared appearance", "base-1", {
+          appearance: { local: { theme: "light", contrast: "normal" } },
+        }),
+      ],
+      [
+        "profile-work",
+        available("profile-work", "Work", "work-1", {
+          appearance: {
+            source: { kind: "follow", profileId: "theme-base", section: "appearance" },
+            local: { contrast: "high" },
+          },
+          pluginConfiguration: {
+            local: { "unavailable.plugin": { mode: "opaque", payload: ["preserve", 7] } },
+          },
+        }),
+      ],
+      [
+        "profile-stale",
+        available("profile-stale", "Stale", "stale-1", {
+          appearance: {
+            source: { kind: "follow", profileId: "theme-base", section: "appearance" },
+          },
+        }),
+      ],
+      [
+        "profile-delete-source",
+        available("profile-delete-source", "Delete source", "delete-source-1", {
+          appearance: {
+            source: { kind: "follow", profileId: "theme-base", section: "appearance" },
+          },
+        }),
+      ],
+      [
+        "profile-snapshot",
+        available("profile-snapshot", "Snapshot", "snapshot-1", {
+          appearance: {
+            source: { kind: "snapshot", section: sourceSection },
+          },
+        }),
+      ],
+      ["profile-none", available("profile-none", "None", "none-1", {})],
+      [
+        "profile-unknown-source",
+        available("profile-unknown-source", "Unknown source", "unknown-source-1", {
+          appearance: {
+            source: { kind: "follow", profileId: "missing-base", section: "appearance" },
+          },
+        }),
+      ],
+    ]),
+    schemas: {
+      ...schemas,
+      appearance: {
+        kind: "object",
+        fields: {
+          theme: { kind: "string", required: true },
+          contrast: { kind: "string" },
+        },
+      },
+    },
+    builtin: {
+      revision: "builtin-1",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "builtin", contrast: "builtin" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    } satisfies ResolutionInput["builtin"],
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  const admitted = catalog.admit("admitted-run", "profile-work");
+  assert.equal(admitted.status, "admitted");
+  if (admitted.status !== "admitted") throw new Error("profile was not admitted");
+  const admittedAppearance = admitted.snapshot.profile.sections.appearance;
+
+  catalog.openDraft(sourceClient, "theme-base");
+  updateTheme(catalog, sourceClient, "theme-base", "dark");
+  assert.equal(theme(catalog, "saved-reader", "theme-base"), "light");
+  const staleDraft = catalog.openDraft(staleClient, "profile-stale");
+
+  const frame = new TextEncoder().encode(
+    `${JSON.stringify({
+      kind: "snapshot",
+      version: { major: 1, minor: 0 },
+      identity: {
+        runtimeId: "appearance-runtime",
+        historyId: "appearance-history",
+        sessionId: "appearance-session",
+      },
+      cursor: "0",
+      state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "active" },
+      recent: [],
+    })}\n`,
+  );
+  const replay = replayEventProjection(frame, []);
+  assert.equal(replay.status, "applied");
+  if (replay.status !== "applied") throw new Error("initial runtime snapshot was rejected");
+  const workspace = createClientWorkspace({
+    initialSnapshotFrame: frame,
+    initialSnapshot: {
+      connection: "connected",
+      profile: { id: "profile-work", label: "Work" },
+      projection: replay.projection,
+      transcript: [],
+    },
+    profilePeer: createProfileEditorPeer(catalog, editorClient),
+    requestResync: (reason) => {
+      throw new Error(`unexpected resync request: ${reason}`);
+    },
+    sendFrame: async () => {},
+  });
+  let freezeActionCalls = 0;
+  const actions = {
+    ...workspace.actions,
+    "profile.appearance.freeze": () => {
+      freezeActionCalls++;
+      workspace.actions["profile.appearance.freeze"]();
+    },
+  };
+  let renderer: ReturnType<typeof testRender>;
+  try {
+    renderer = testRender(workspace.source, {
+      viewport: { columns: 40, rows: 28 },
+      actions,
+    });
+  } catch (cause) {
+    workspace.source.dispose();
+    throw cause;
+  }
+
+  try {
+    assert.equal(renderer.native.acknowledgement.accepted, true);
+    assert.equal(renderer.native.applied.columns, 40);
+    assert.equal(renderer.native.applied.rows, 28);
+    const openProfiles = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Profiles" }),
+    );
+    assertAction(openProfiles, "pointer", "workspace.profiles");
+    await renderer.user.idle();
+    const initialFrame = renderer.screen.captureText();
+    assert.ok(initialFrame.includes("Appearance: light"), initialFrame);
+    assert.ok(initialFrame.includes("Source: inherited from theme-base"), initialFrame);
+    assert.equal(catalog.hasUnsavedChanges(editorClient, "profile-work"), false);
+    assert.equal(catalog.getAppearanceSourceKind(editorClient, "profile-work"), "follow");
+
+    const freeze = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Freeze appearance" }),
+    );
+    assertAction(freeze, "pointer", "profile.appearance.freeze");
+    assert.equal(freezeActionCalls, 1);
+    await renderer.screen.waitForText(/Appearance frozen in draft/u);
+    await renderer.user.idle();
+    await workspace.source.whenIdle?.();
+
+    const draft = catalog.getDraft(editorClient, "profile-work");
+    assert.ok(draft);
+    const appearance = draft.sections.appearance;
+    assert.ok(appearance);
+    assert.equal(appearance.source?.kind, "snapshot");
+    if (appearance.source?.kind !== "snapshot") throw new Error("appearance was not frozen");
+    assert.deepEqual(JSON.parse(JSON.stringify(appearance.source.section) ?? "null"), {
+      values: { theme: "light", contrast: "normal" },
+      provenance: {
+        "/theme": {
+          kind: "saved",
+          profileId: "theme-base",
+          revision: "base-1",
+          state: "value",
+        },
+        "/contrast": {
+          kind: "saved",
+          profileId: "theme-base",
+          revision: "base-1",
+          state: "value",
+        },
+      },
+    });
+    assert.deepEqual(JSON.parse(JSON.stringify(appearance.local) ?? "null"), {
+      contrast: "high",
+    });
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(draft.sections.pluginConfiguration?.local) ?? "null"),
+      { "unavailable.plugin": { mode: "opaque", payload: ["preserve", 7] } },
+    );
+    assert.equal(theme(catalog, "saved-reader", "profile-work"), "light");
+    assert.equal(admittedAppearance.values["theme"], "light");
+    assert.equal(admittedAppearance.provenance["/theme"]?.revision, "base-1");
+
+    assert.equal(catalog.saveDraft(sourceClient, "theme-base").status, "saved");
+    assert.equal(theme(catalog, "saved-reader", "profile-work"), "dark");
+    assert.equal(theme(catalog, editorClient, "profile-work"), "light");
+    assert.equal(admittedAppearance.values["theme"], "light");
+    assert.equal(catalog.freezeFollowedAppearance(staleClient, "profile-stale").status, "conflict");
+    assert.equal(catalog.getDraft(staleClient, "profile-stale"), staleDraft);
+    assert.equal(catalog.getAppearanceSourceKind(staleClient, "profile-stale"), "follow");
+
+    const repeatedFreeze = renderer.screen.getByRole("button", { name: "Already a snapshot" });
+    assert.equal(repeatedFreeze.node?.state.disabled, true);
+    const repeated = await renderer.user.clickTarget(repeatedFreeze);
+    assert.ok(repeated.ok);
+    assert.equal(repeated.value.command, null);
+    assert.equal(freezeActionCalls, 1);
+    assert.equal(catalog.getDraft(editorClient, "profile-work"), draft);
+    workspace.actions["profile.appearance.freeze"]();
+    assert.equal(catalog.getDraft(editorClient, "profile-work"), draft);
+
+    const save = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Save" }),
+    );
+    assertAction(save, "pointer", "profile.save");
+    await renderer.screen.waitForText(/Saved/u);
+    await renderer.user.idle();
+    const saved = catalog.resolve("saved-reader", "profile-work");
+    assert.equal(catalog.getDraft(editorClient, "profile-work"), undefined);
+    assert.equal(saved.sections.appearance.values["theme"], "light");
+    assert.equal(saved.sections.appearance.values["contrast"], "high");
+    assert.equal(saved.sections.appearance.provenance["/theme"]?.profileId, "theme-base");
+    assert.equal(saved.sections.appearance.provenance["/theme"]?.revision, "base-1");
+    assert.deepEqual(
+      JSON.parse(
+        JSON.stringify(saved.sections.pluginConfiguration.values["unavailable.plugin"]) ?? "null",
+      ),
+      { mode: "opaque", payload: ["preserve", 7] },
+    );
+    assert.equal(admittedAppearance.values["theme"], "light");
+
+    catalog.openDraft("none-client", "profile-none");
+    const noneDraft = catalog.getDraft("none-client", "profile-none");
+    assert.ok(noneDraft);
+    assert.equal(catalog.getAppearanceSourceKind("none-client", "profile-none"), "none");
+    assert.equal(
+      catalog.freezeFollowedAppearance("none-client", "profile-none").status,
+      "not-followed",
+    );
+    assert.equal(catalog.getDraft("none-client", "profile-none"), noneDraft);
+    catalog.openDraft("snapshot-client", "profile-snapshot");
+    const snapshotDraft = catalog.getDraft("snapshot-client", "profile-snapshot");
+    assert.ok(snapshotDraft);
+    assert.equal(
+      catalog.getAppearanceSourceKind("snapshot-client", "profile-snapshot"),
+      "snapshot",
+    );
+    assert.equal(
+      catalog.freezeFollowedAppearance("snapshot-client", "profile-snapshot").status,
+      "not-followed",
+    );
+    assert.equal(catalog.getDraft("snapshot-client", "profile-snapshot"), snapshotDraft);
+    assert.throws(() => catalog.openDraft("unknown-source-client", "profile-unknown-source"));
+    assert.equal(
+      catalog.freezeFollowedAppearance("unknown-source-client", "profile-unknown-source").status,
+      "invalid",
+    );
+    assert.equal(catalog.getDraft("unknown-source-client", "profile-unknown-source"), undefined);
+
+    const closedEditor = createProfileEditor(
+      { id: "profile-stale", label: "Stale" },
+      createProfileEditorPeer(catalog, "closed-editor"),
+      () => {},
+    );
+    const closedDraft = catalog.getDraft("closed-editor", "profile-stale");
+    assert.ok(closedDraft);
+    closedEditor.requestClose();
+    closedEditor.freezeAppearance();
+    assert.equal(catalog.getDraft("closed-editor", "profile-stale"), closedDraft);
+    closedEditor.dispose();
+
+    const disposedEditor = createProfileEditor(
+      { id: "profile-stale", label: "Stale" },
+      createProfileEditorPeer(catalog, "disposed-editor"),
+      () => {},
+    );
+    const disposedDraft = catalog.getDraft("disposed-editor", "profile-stale");
+    assert.ok(disposedDraft);
+    disposedEditor.dispose();
+    disposedEditor.freezeAppearance();
+    assert.equal(catalog.getDraft("disposed-editor", "profile-stale"), disposedDraft);
+
+    const pendingDelete = deferred<void>();
+    const pendingPeer: ProfileEditorPeer = {
+      ...createProfileEditorPeer(catalog, "pending-editor"),
+      deleteProfile: () => pendingDelete.promise,
+    };
+    const pendingEditor = createProfileEditor(
+      { id: "profile-stale", label: "Stale" },
+      pendingPeer,
+      () => {},
+    );
+    const pendingDraft = catalog.getDraft("pending-editor", "profile-stale");
+    assert.ok(pendingDraft);
+    pendingEditor.requestDelete();
+    pendingEditor.confirmDelete();
+    pendingEditor.freezeAppearance();
+    assert.equal(catalog.getDraft("pending-editor", "profile-stale"), pendingDraft);
+    pendingDelete.resolve();
+    await pendingDelete.promise;
+    await Promise.resolve();
+    pendingEditor.freezeAppearance();
+    assert.equal(catalog.getDraft("pending-editor", "profile-stale"), pendingDraft);
+    pendingEditor.dispose();
+
+    const unknownDeletePeer: ProfileEditorPeer = {
+      ...createProfileEditorPeer(catalog, "unknown-delete-editor"),
+      deleteProfile: () => Promise.reject(new Error("delete outcome unknown")),
+    };
+    const unknownDeleteEditor = createProfileEditor(
+      { id: "profile-stale", label: "Stale" },
+      unknownDeletePeer,
+      () => {},
+    );
+    const unknownDeleteDraft = catalog.getDraft("unknown-delete-editor", "profile-stale");
+    assert.ok(unknownDeleteDraft);
+    unknownDeleteEditor.requestDelete();
+    unknownDeleteEditor.confirmDelete();
+    unknownDeleteEditor.freezeAppearance();
+    assert.equal(catalog.getDraft("unknown-delete-editor", "profile-stale"), unknownDeleteDraft);
+    await Promise.resolve();
+    unknownDeleteEditor.freezeAppearance();
+    assert.equal(catalog.getDraft("unknown-delete-editor", "profile-stale"), unknownDeleteDraft);
+    unknownDeleteEditor.dispose();
+
+    const deletedTargetEditor = createProfileEditor(
+      { id: "profile-stale", label: "Stale" },
+      createProfileEditorPeer(catalog, "deleted-target-editor"),
+      () => {},
+    );
+    const deletedTargetDraft = catalog.getDraft("deleted-target-editor", "profile-stale");
+    assert.ok(deletedTargetDraft);
+    catalog.deleteProfile("profile-stale");
+    deletedTargetEditor.updateSelectedProfile({ id: "profile-stale", label: "Stale" });
+    deletedTargetEditor.freezeAppearance();
+    assert.equal(catalog.getDraft("deleted-target-editor", "profile-stale"), deletedTargetDraft);
+    deletedTargetEditor.dispose();
+
+    const deletedSourceDraft = catalog.openDraft("deleted-source-client", "profile-delete-source");
+    catalog.deleteProfile("theme-base");
+    assert.equal(
+      catalog.freezeFollowedAppearance("deleted-source-client", "profile-delete-source").status,
+      "conflict",
+    );
+    assert.equal(
+      catalog.getDraft("deleted-source-client", "profile-delete-source"),
+      deletedSourceDraft,
+    );
+  } catch (cause) {
+    context.diagnostic(
+      JSON.stringify({
+        failure: cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
+        viewport: { columns: renderer.frame.columns, rows: renderer.frame.rows },
+        frame: renderer.screen.captureText(),
+        layout: renderer.output.rendered.layout,
+        nativeGeometry: renderer.native.applied.geometry ?? renderer.native.geometry ?? null,
+      }),
+    );
+    throw cause;
+  } finally {
+    assert.equal(renderer.dispose().ok, true);
+    workspace.source.dispose();
+  }
+});
