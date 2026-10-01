@@ -59,7 +59,11 @@ export type AdmittedResponsesFileTurnResult =
     }
   | {
       readonly status: "reconciliation-required";
-      readonly reason: "provider-intent" | "provider-outcome" | "tool-outcome";
+      readonly reason:
+        | "provider-intent"
+        | "provider-outcome"
+        | "tool-outcome"
+        | "session-suspended";
       readonly responses: readonly ResponsesResult[];
       readonly toolResults: readonly FileTurnToolResult[];
     };
@@ -116,7 +120,14 @@ interface ActiveTurn {
   readonly promise: Promise<AdmittedResponsesFileTurnResult>;
 }
 
+interface SessionTurns {
+  tail: Promise<void>;
+  suspended: boolean;
+}
+
 const activeTurns = new WeakMap<AdmittedSubmission["admission"], ActiveTurn>();
+// ponytail: process-local FIFO only; cross-process ownership needs a durable admission owner.
+const sessionTurns = new WeakMap<Journal, Map<string, SessionTurns>>();
 
 function isObject(value: ControlValue): value is ControlObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -251,6 +262,22 @@ function snapshotScope(scope: JournalScope): JournalScope {
   });
 }
 
+function sessionKey(scope: JournalScope): string {
+  return JSON.stringify([
+    scope.identity.runtimeId,
+    scope.identity.historyId,
+    scope.identity.sessionId,
+  ]);
+}
+
+function suspendedResult(): AdmittedResponsesFileTurnResult {
+  return result("reconciliation-required", {
+    reason: "session-suspended",
+    responses: Object.freeze([]),
+    toolResults: Object.freeze([]),
+  });
+}
+
 /** Runs one admitted message, one complete file-tool batch and one provider continuation. */
 export function runAdmittedResponsesFileTurn(input: {
   readonly admitted: AdmittedSubmission;
@@ -313,9 +340,46 @@ function runFileTurn(
     );
   }
 
-  const promise = Promise.resolve().then(() =>
-    executeTurn(admitted, selection, journal, fetcher, mode, maxModelRequests),
+  let sessions = sessionTurns.get(journal);
+  if (!sessions) {
+    sessions = new Map();
+    sessionTurns.set(journal, sessions);
+  }
+  const key = sessionKey(admitted.admission.scope);
+  let session = sessions.get(key);
+  if (!session) {
+    session = { tail: Promise.resolve(), suspended: false };
+    sessions.set(key, session);
+  }
+
+  const promise = session.suspended
+    ? Promise.resolve(suspendedResult())
+    : session.tail.then(async () => {
+        if (session.suspended) return suspendedResult();
+        const turn = await executeTurn(
+          admitted,
+          selection,
+          journal,
+          fetcher,
+          mode,
+          maxModelRequests,
+        );
+        if (turn.status === "continuation-required" || turn.status === "reconciliation-required") {
+          session.suspended = true;
+        }
+        return turn;
+      });
+  const tail = promise.then(
+    () => {
+      if (session.tail === tail && !session.suspended) sessions.delete(key);
+      return undefined;
+    },
+    () => {
+      session.suspended = true;
+      return undefined;
+    },
   );
+  session.tail = tail;
   activeTurns.set(admitted.admission, {
     journal,
     selection,

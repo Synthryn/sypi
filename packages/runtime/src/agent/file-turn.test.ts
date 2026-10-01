@@ -1094,6 +1094,317 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
   }
 });
 
+it("foreground file loops queue captured profiles per session", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-file-loop-session-queue-"));
+  const workspace = join(temporary, "workspace");
+  const file = join(workspace, "allowed", "notes.txt");
+  let journal: Journal | undefined;
+  try {
+    mkdirSync(join(workspace, "allowed"), { recursive: true });
+    writeFileSync(file, "queued\n");
+    const openedJournal = await openJournal(join(temporary, "journal.sqlite"));
+    const providerIntents: {
+      readonly scope: JournalScope;
+      readonly effectId: string;
+      readonly operation: ControlValue;
+    }[] = [];
+    journal = {
+      build: openedJournal.build,
+      admit: (input) => openedJournal.admit(input),
+      recordIntent: (scope, effectId, operation) => {
+        if (effectId.startsWith("__sypi_file_loop_provider_round_")) {
+          providerIntents.push({ scope, effectId, operation });
+        }
+        return openedJournal.recordIntent(scope, effectId, operation);
+      },
+      recordResult: (scope, effectId, outcome) =>
+        openedJournal.recordResult(scope, effectId, outcome),
+      readSubmission: (scope) => openedJournal.readSubmission(scope),
+      lastSequence: () => openedJournal.lastSequence(),
+      close: () => openedJournal.close(),
+    };
+
+    const profileCatalog = profiles();
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async (request) => ({ approvalId: `approval-${request.callId}` }),
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: {
+        grants: [{ id: "workspace-access", directory: "allowed", operations: ["read"] }],
+      },
+      owner,
+      profiles: profileCatalog,
+      journal,
+    });
+    const submitFor = (sessionId: string, clientId: string) =>
+      createClientSubmitHandler({
+        runtime,
+        trusted: {
+          identity: { ...identity, sessionId },
+          clientId,
+          execution,
+        },
+      });
+    const admit = async (
+      submit: ReturnType<typeof createClientSubmitHandler>,
+      sequenceId: string,
+      text: string,
+    ) => {
+      const submitted = await submit(submitFrame(sequenceId, text));
+      expect(submissionStatus(submitted.response)).toBe("admitted");
+      if (!submitted.admitted) throw new Error("client handler did not retain admission");
+      return submitted.admitted;
+    };
+
+    let releaseFirst!: () => void;
+    let markFirstEntered!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const firstEntered = new Promise<void>((resolve) => {
+      markFirstEntered = resolve;
+    });
+    const callOrder: string[] = [];
+    const startScripted = (
+      label: string,
+      admitted: Awaited<ReturnType<typeof admit>>,
+      selection: { accountId: string; apiKey: string; model: string },
+      holdFirst?: () => Promise<void>,
+    ) => {
+      let requests = 0;
+      const fetcher: typeof fetch = async (url, init) => {
+        requests++;
+        callOrder.push(`${label}-${requests}`);
+        expect(url).toBe("https://api.openai.com/v1/responses");
+        expect(new Headers(init?.headers).get("authorization")).toBe(`Bearer ${selection.apiKey}`);
+        expect(requestBody(init)["model"]).toBe(selection.model);
+        const requestId = `__sypi_file_loop_provider_round_${requests}__`;
+        const intent = providerIntents.find(
+          (candidate) =>
+            candidate.effectId === requestId &&
+            candidate.scope.submissionId === admitted.admission.scope.submissionId,
+        );
+        expect(intent?.scope).toEqual(admitted.admission.scope);
+        expect(intent?.operation).toMatchObject({
+          kind: "responses-file-turn",
+          phase: "loop-round",
+          accountId: selection.accountId,
+          model: selection.model,
+        });
+        if (requests === 1) {
+          if (holdFirst) await holdFirst();
+          return syntheticResponse(`${label}-read`, [
+            functionCall(
+              `item-${label}-read`,
+              `call-${label}-read`,
+              "read",
+              '{"path":"allowed/notes.txt"}',
+            ),
+          ]);
+        }
+        if (requests === 2) {
+          return syntheticResponse(`${label}-final`, [
+            messageItem(`message-${label}-final`, `${label} complete`),
+          ]);
+        }
+        throw new Error(`${label} sent an unexpected third request`);
+      };
+      return {
+        fetcher,
+        requests: () => requests,
+      };
+    };
+
+    const sameSession = submitFor("session-queue", "client-first");
+    const firstAdmission = await admit(sameSession, "queue-first", "first queued turn");
+    const secondAdmission = await admit(
+      submitFor("session-queue", "client-second"),
+      "queue-second",
+      "second queued turn",
+    );
+    expect(secondAdmission.admission.profile.profile.sections.appearance.values["theme"]).toBe(
+      "day",
+    );
+    const firstSelection = {
+      accountId: "account-first",
+      apiKey: "key-first",
+      model: "model-first",
+    };
+    const secondSelection = {
+      accountId: "account-second",
+      apiKey: "key-second",
+      model: "model-second",
+    };
+    const firstScript = startScripted("first", firstAdmission, firstSelection, async () => {
+      markFirstEntered();
+      await firstGate;
+    });
+    const secondScript = startScripted("second", secondAdmission, { ...secondSelection });
+    const firstPromise = runAdmittedResponsesFileLoop({
+      admitted: firstAdmission,
+      selection: firstSelection,
+      journal,
+      maxModelRequests: 3,
+      fetcher: firstScript.fetcher,
+    });
+    await firstEntered;
+
+    const secondLoopInput = {
+      admitted: secondAdmission,
+      selection: secondSelection,
+      journal,
+      maxModelRequests: 3,
+      fetcher: secondScript.fetcher,
+    };
+    const secondPromise = runAdmittedResponsesFileLoop(secondLoopInput);
+    expect(runAdmittedResponsesFileLoop({ ...secondLoopInput })).toBe(secondPromise);
+    secondSelection.accountId = "account-changed";
+    secondSelection.apiKey = "key-changed";
+    secondSelection.model = "model-changed";
+    secondLoopInput.maxModelRequests = 1;
+
+    profileCatalog.openDraft("client-second", "profile-a");
+    profileCatalog.updateDraft("client-second", "profile-a", {
+      appearance: { local: { theme: "night" } },
+    });
+    expect(profileCatalog.saveDraft("client-second", "profile-a").status).toBe("saved");
+    expect(
+      profileCatalog.resolve("client-second", "profile-a").sections.appearance.values["theme"],
+    ).toBe("night");
+    expect(secondAdmission.admission.profile.profile.sections.appearance.values["theme"]).toBe(
+      "day",
+    );
+
+    const independentAdmission = await admit(
+      submitFor("session-independent", "client-independent"),
+      "queue-independent",
+      "independent session turn",
+    );
+    const independentSelection = {
+      accountId: "account-independent",
+      apiKey: "key-independent",
+      model: "model-independent",
+    };
+    const independentScript = startScripted(
+      "independent",
+      independentAdmission,
+      independentSelection,
+    );
+    const independentResult = await runAdmittedResponsesFileLoop({
+      admitted: independentAdmission,
+      selection: independentSelection,
+      journal,
+      maxModelRequests: 3,
+      fetcher: independentScript.fetcher,
+    });
+    expect(independentResult).toMatchObject({ status: "completed", text: "independent complete" });
+    expect(independentScript.requests()).toBe(2);
+    expect(secondScript.requests()).toBe(0);
+
+    releaseFirst();
+    const [firstResult, secondResult] = await Promise.all([firstPromise, secondPromise]);
+    expect(firstResult).toMatchObject({ status: "completed", text: "first complete" });
+    expect(secondResult).toMatchObject({ status: "completed", text: "second complete" });
+    expect(firstResult.toolResults).toMatchObject([
+      { callId: "call-first-read", result: { status: "completed", text: "queued\n" } },
+    ]);
+    expect(secondResult.toolResults).toMatchObject([
+      { callId: "call-second-read", result: { status: "completed", text: "queued\n" } },
+    ]);
+    expect(callOrder).toEqual([
+      "first-1",
+      "independent-1",
+      "independent-2",
+      "first-2",
+      "second-1",
+      "second-2",
+    ]);
+    expect(secondScript.requests()).toBe(2);
+    for (const [admitted, callId] of [
+      [firstAdmission, "call-first-read"],
+      [secondAdmission, "call-second-read"],
+      [independentAdmission, "call-independent-read"],
+    ] as const) {
+      const receipt = await journal.readSubmission(admitted.admission.scope);
+      expect(receipt?.scope).toEqual(admitted.admission.scope);
+      expect(receipt?.effects.map((effect) => effect.effectId)).toContain(callId);
+      expect(receipt?.effects.map((effect) => effect.effectId)).toContain(
+        "__sypi_file_loop_provider_round_2__",
+      );
+    }
+
+    const unknownAdmission = await admit(
+      submitFor("session-unknown", "client-unknown"),
+      "queue-unknown",
+      "unknown provider outcome",
+    );
+    let unknownFetches = 0;
+    const unknownResult = await runAdmittedResponsesFileLoop({
+      admitted: unknownAdmission,
+      selection: { accountId: "account-unknown", apiKey: "key-unknown", model: "model-unknown" },
+      journal,
+      maxModelRequests: 3,
+      fetcher: async () => {
+        unknownFetches++;
+        throw new Error("synthetic provider outcome is unknown");
+      },
+    });
+    expect(unknownResult).toMatchObject({
+      status: "reconciliation-required",
+      reason: "provider-outcome",
+    });
+    const suppressedAdmission = await admit(
+      submitFor("session-unknown", "client-unknown"),
+      "queue-suppressed",
+      "do not run before reconciliation",
+    );
+    let suppressedFetches = 0;
+    const suppressed = await runAdmittedResponsesFileLoop({
+      admitted: suppressedAdmission,
+      selection: { accountId: "account-suppressed", apiKey: "key-suppressed", model: "model" },
+      journal,
+      maxModelRequests: 3,
+      fetcher: async () => {
+        suppressedFetches++;
+        return syntheticResponse("must-not-run", [messageItem("must-not-run", "wrong")]);
+      },
+    });
+    expect(suppressed).toMatchObject({
+      status: "reconciliation-required",
+      reason: "session-suspended",
+    });
+    expect(unknownFetches).toBe(1);
+    expect(suppressedFetches).toBe(0);
+
+    const controlAdmission = await admit(
+      submitFor("session-after-unknown", "client-after-unknown"),
+      "queue-after-unknown",
+      "independent control after unknown",
+    );
+    const controlSelection = {
+      accountId: "account-control",
+      apiKey: "key-control",
+      model: "model-control",
+    };
+    const controlScript = startScripted("control", controlAdmission, controlSelection);
+    const controlResult = await runAdmittedResponsesFileLoop({
+      admitted: controlAdmission,
+      selection: controlSelection,
+      journal,
+      maxModelRequests: 3,
+      fetcher: controlScript.fetcher,
+    });
+    expect(controlResult).toMatchObject({ status: "completed", text: "control complete" });
+    expect(controlScript.requests()).toBe(2);
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
 async function admitWithJournal(
   frame: (sequenceId: string, text: string) => Uint8Array,
   sequenceId: string,
