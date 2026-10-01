@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
-import { testRender } from "@sytui/testing";
+import { ComponentTestRendererException, testRender } from "@sytui/testing";
+import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import type {
   ProfileDefinition,
@@ -15,6 +20,18 @@ import {
 } from "../../../../packages/protocol/src/event-contract.ts";
 import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { ExecutionIdentity } from "../../../../packages/protocol/src/handshake-contract.ts";
+import type {
+  ManagedFileApprovalRequest,
+  ManagedFileOwnerPort,
+} from "../../../../packages/runtime/src/tools/managed-files.ts";
+import { createClientSubmitHandler } from "../../../../packages/runtime/src/sessions/client-submit.ts";
+import { RuntimeFileExecutionOwner } from "../../../../packages/runtime/src/sessions/file-execution.ts";
+import {
+  createRuntimeClientPeer,
+  type ClientTurnDisplayResult,
+} from "../../../../packages/runtime/src/sessions/client-turn-peer.ts";
+import { openJournal, type Journal } from "../../../../packages/runtime/src/storage/journal.ts";
+import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import { createClientWorkspace } from "./client-app.tsx";
 
 const history = { runtimeId: "runtime-1", historyId: "history-1", sessionId: "session-1" };
@@ -72,6 +89,70 @@ function eventFrame(cursor: string, event: LifecycleEvent): Uint8Array {
     cursor,
     event,
   });
+}
+
+function syntheticFunctionCall(
+  itemId: string,
+  callId: string,
+  name: string,
+  args: string,
+): ControlObject {
+  return { id: itemId, type: "function_call", call_id: callId, name, arguments: args };
+}
+
+function syntheticAssistantMessage(itemId: string, text: string): ControlObject {
+  return {
+    id: itemId,
+    type: "message",
+    status: "completed",
+    role: "assistant",
+    content: [{ type: "output_text", text }],
+  };
+}
+
+function syntheticResponse(responseId: string, output: readonly ControlObject[]): Response {
+  const events: ControlObject[] = [];
+  for (const [outputIndex, item] of output.entries()) {
+    events.push({
+      type: "response.output_item.added",
+      response_id: responseId,
+      output_index: outputIndex,
+      item,
+    });
+    if (item["type"] === "function_call") {
+      const itemId = item["id"];
+      const args = item["arguments"];
+      if (typeof itemId !== "string" || typeof args !== "string") {
+        throw new Error("synthetic function call is incomplete");
+      }
+      events.push({
+        type: "response.function_call_arguments.done",
+        response_id: responseId,
+        output_index: outputIndex,
+        item_id: itemId,
+        arguments: args,
+      });
+    }
+    events.push({
+      type: "response.output_item.done",
+      response_id: responseId,
+      output_index: outputIndex,
+      item,
+    });
+  }
+  events.push({
+    type: "response.completed",
+    response_id: responseId,
+    response: { id: responseId, status: "completed", output },
+  });
+  const body = events
+    .map((event) => {
+      const type = event["type"];
+      if (typeof type !== "string") throw new Error("synthetic provider event has no type");
+      return `event: ${type}\ndata: ${JSON.stringify(event)}\n\n`;
+    })
+    .join("");
+  return new Response(body, { headers: { "content-type": "text/event-stream" } });
 }
 
 function available(
@@ -485,6 +566,516 @@ void test("client workspace preserves drafts across runtime and profile navigati
       assert.equal(workspaceUpdates, updatesAtDispose);
     } finally {
       unsubscribe();
+    }
+  }
+  assert.equal(renderer.snapshot.status, "disposed");
+});
+
+void test("native client sends publish admitted runtime turn results", async (context) => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-native-runtime-peer-"));
+  const workspaceRoot = join(temporary, "workspace");
+  const allowed = join(workspaceRoot, "allowed");
+  const file = join(allowed, "notes.txt");
+  let journal: Journal | undefined;
+  let peer: ReturnType<typeof createRuntimeClientPeer> | undefined;
+  let workspace!: ReturnType<typeof createClientWorkspace>;
+  let workspaceCreated = false;
+  let latePeer: ReturnType<typeof createRuntimeClientPeer> | undefined;
+  let lateWorkspace!: ReturnType<typeof createClientWorkspace>;
+  let lateWorkspaceCreated = false;
+  let unsubscribeLate: (() => void) | undefined;
+  let renderer!: ReturnType<typeof testRender>;
+  let rendererCreated = false;
+  let primarySend: Promise<void> | undefined;
+  let lateDuplicate: Promise<void> | undefined;
+  let lateDuplicateOutcome: Promise<unknown> | undefined;
+  let workspaceDisposed = false;
+  let lateWorkspaceUpdates = 0;
+  let lateNotifications = 0;
+  let lateUpdatesAtDispose = 0;
+  let publicationStatus: string | undefined;
+  let currentAction = "prepare trusted runtime and temporary workspace";
+  let releaseEdit!: () => void;
+  let signalApproval!: () => void;
+  const approvalGate = new Promise<void>((resolve) => {
+    releaseEdit = resolve;
+  });
+  const approvalRequested = new Promise<void>((resolve) => {
+    signalApproval = resolve;
+  });
+
+  try {
+    mkdirSync(allowed, { recursive: true });
+    writeFileSync(file, "before\n");
+    const openedJournal = await openJournal(join(temporary, "journal.sqlite"));
+    journal = openedJournal;
+
+    const catalog = createCatalog();
+    const approvals: ManagedFileApprovalRequest[] = [];
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async (request) => {
+        approvals.push(request);
+        signalApproval();
+        await approvalGate;
+        return { approvalId: `approved-${request.callId}` };
+      },
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot,
+      policy: {
+        grants: [{ id: "workspace-access", directory: "allowed", operations: ["read", "edit"] }],
+      },
+      owner,
+      profiles: catalog,
+      journal,
+    });
+    const submit = createClientSubmitHandler({
+      runtime,
+      trusted: { identity: history, clientId: "native-workspace", execution: firstExecution },
+    });
+
+    const fileRevision = `sha256:${createHash("sha256").update("before\n").digest("hex")}`;
+    const providerRequests: {
+      readonly body: Record<string, unknown>;
+      readonly authorization: string | null;
+    }[] = [];
+    const fetcher: typeof fetch = async (_input, init) => {
+      if (typeof init?.body !== "string") throw new Error("provider request body is missing");
+      const body = JSON.parse(init.body) as Record<string, unknown>;
+      providerRequests.push({
+        body,
+        authorization: new Headers(init.headers).get("authorization"),
+      });
+      if (providerRequests.length === 3) return new Response(null, { status: 503 });
+      if (providerRequests.length > 3) throw new Error("unexpected provider request count");
+      return syntheticResponse(
+        providerRequests.length === 1 ? "response-initial" : "response-final",
+        providerRequests.length === 1
+          ? [
+              syntheticFunctionCall(
+                "item-read",
+                "call-read",
+                "read",
+                '{"path":"allowed/notes.txt"}',
+              ),
+              syntheticFunctionCall(
+                "item-edit",
+                "call-edit",
+                "edit",
+                JSON.stringify({
+                  path: "allowed/notes.txt",
+                  expectedRevision: fileRevision,
+                  replacement: "after\n",
+                }),
+              ),
+            ]
+          : [syntheticAssistantMessage("message-final", "Approved file update completed.")],
+      );
+    };
+
+    const mutableSelection = {
+      accountId: "synthetic-account",
+      apiKey: "synthetic-runtime-key",
+      model: "synthetic-model",
+    };
+    const boundSelection = { ...mutableSelection };
+    const frame = initialSnapshotFrame();
+    const replay = replayEventProjection(frame, []);
+    assert.equal(replay.status, "applied");
+    if (replay.status !== "applied") throw new Error("initial runtime snapshot is invalid");
+    const initialSnapshot = {
+      connection: "connected" as const,
+      profile: { id: "profile-work", label: "Work" },
+      projection: replay.projection,
+      transcript: [
+        {
+          id: "assistant-work",
+          kind: "assistant" as const,
+          status: "running" as const,
+          title: "assistant",
+          content: "Work is still running",
+        },
+      ],
+    };
+    const published: ClientTurnDisplayResult[] = [];
+    const peerFactory = (onPublish: (result: ClientTurnDisplayResult) => boolean) =>
+      createRuntimeClientPeer({
+        submit,
+        selection: boundSelection,
+        journal: openedJournal,
+        fetcher,
+        publish: onPublish,
+      });
+
+    peer = peerFactory((result) => {
+      published.push(result);
+      if (workspaceDisposed || !workspaceCreated) return false;
+      const current = workspace.session.snapshot;
+      if (
+        !current ||
+        current.projection.identity.runtimeId !== result.identity.runtimeId ||
+        current.projection.identity.historyId !== result.identity.historyId ||
+        current.projection.identity.sessionId !== result.identity.sessionId
+      ) {
+        return false;
+      }
+      const completed = result.status === "completed";
+      const content =
+        result.status === "completed"
+          ? result.text
+          : result.status === "provider-failed"
+            ? "Request accepted; assistant response failed."
+            : result.status === "reconciliation-required"
+              ? "Request accepted; run needs reconciliation."
+              : result.status === "continuation-required"
+                ? "Request accepted; assistant continuation is required."
+                : "Request accepted; assistant tool batch was invalid.";
+      const entry = {
+        id: `assistant-${result.sequence}`,
+        kind: "assistant" as const,
+        status: completed ? ("completed" as const) : ("failed" as const),
+        title: "assistant",
+        content,
+      };
+      publicationStatus = workspace.session.updateRuntimeSnapshot({
+        ...current,
+        transcript: [...current.transcript, entry],
+      }).status;
+      return publicationStatus === "applied";
+    });
+    mutableSelection.apiKey = "mutated-after-peer-binding";
+
+    const sentFrames: Uint8Array[] = [];
+    workspace = createClientWorkspace({
+      initialSnapshotFrame: frame,
+      initialSnapshot,
+      profilePeer: createProfileEditorPeer(catalog, "native-workspace"),
+      requestResync: () => {
+        throw new Error("native runtime client requested an unexpected resync");
+      },
+      sendFrame: (outgoing) => {
+        sentFrames.push(outgoing.slice());
+        primarySend = peer?.sendFrame(outgoing) ?? Promise.reject(new Error("peer unavailable"));
+        return primarySend;
+      },
+    });
+    workspaceCreated = true;
+    renderer = testRender(workspace.source, {
+      viewport: { columns: 40, rows: 32 },
+      actions: workspace.actions,
+    });
+    rendererCreated = true;
+    assert.equal(renderer.native.acknowledgement.accepted, true);
+    assert.equal(renderer.frame.columns, 40);
+    assert.equal(renderer.frame.rows, 32);
+    const hasVisibleText = (expected: string): boolean =>
+      renderer.screen.captureText().replace(/\s+/gu, "").includes(expected.replace(/\s+/gu, ""));
+
+    currentAction = "type a message and pointer-send it through the runtime peer";
+    const message = "Read notes and apply the approved edit.";
+    const composer = renderer.screen.getByRole("textbox", { name: "Message input" });
+    assert.equal((await renderer.user.clickTarget(composer)).ok, true);
+    assert.equal((await renderer.user.text(message)).ok, true);
+    assert.equal(
+      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "send" }))).ok,
+      true,
+    );
+    await renderer.user.idle();
+    assert.equal(sentFrames.length, 1);
+    const sentFrame = sentFrames[0];
+    assert.ok(sentFrame);
+    const sentRequest = parseRpcEnvelope(sentFrame);
+    assert.equal(sentRequest.kind, "request");
+    if (sentRequest.kind !== "request") throw new Error("native send was not a request");
+    assert.equal(sentRequest.method, "client.session.submit");
+    assert.equal(JSON.stringify(sentRequest.params).includes("synthetic-runtime-key"), false);
+    const sentParameters = sentRequest.params as Record<string, unknown>;
+    assert.deepEqual(Object.keys(sentParameters).toSorted(), [
+      "execution",
+      "payload",
+      "sequenceId",
+    ]);
+    assert.equal(sentParameters["sequenceId"], "sypi-1");
+    const sentExecution = sentParameters["execution"] as Record<string, unknown>;
+    assert.deepEqual(
+      {
+        profileId: sentExecution["profileId"],
+        runId: sentExecution["runId"],
+        generation: sentExecution["generation"],
+        configRevision: sentExecution["configRevision"],
+      },
+      firstExecution,
+    );
+    assert.equal((sentParameters["payload"] as Record<string, unknown>)["text"], message);
+
+    currentAction = "hold for the explicit edit approval and preserve the composer draft";
+    await approvalRequested;
+    await renderer.user.idle();
+    assert.ok(hasVisibleText("Read notes and apply the approved edit."));
+    assert.equal(approvals.length, 1);
+
+    currentAction = "edit an unsaved profile draft while runtime work is admitted";
+    assert.equal(
+      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Profiles" })))
+        .ok,
+      true,
+    );
+    await renderer.user.idle();
+    const profileName = renderer.screen.getByRole("textbox", { name: "New profile name" });
+    assert.equal((await renderer.user.clickTarget(profileName)).ok, true);
+    assert.equal((await renderer.user.text("Persona draft")).ok, true);
+    assert.equal(
+      (
+        await renderer.user.clickTarget(
+          renderer.screen.getByRole("switch", { name: "Dark appearance" }),
+        )
+      ).ok,
+      true,
+    );
+    await renderer.user.idle();
+    assert.equal(catalog.hasUnsavedChanges("native-workspace", "profile-work"), true);
+    assert.equal(
+      catalog.resolve("native-workspace", "profile-work").sections.appearance.values["theme"],
+      "dark",
+    );
+
+    currentAction = "verify pending draft then return to Profiles before completion";
+    assert.equal(
+      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Session" })))
+        .ok,
+      true,
+    );
+    await renderer.user.idle();
+    assert.ok(hasVisibleText("Read notes and apply the approved edit."));
+    assert.equal(
+      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Profiles" })))
+        .ok,
+      true,
+    );
+    await renderer.user.idle();
+
+    currentAction = "start a duplicate on a peer and dispose its workspace before completion";
+    latePeer = peerFactory(() => {
+      lateNotifications++;
+      return false;
+    });
+    lateWorkspace = createClientWorkspace({
+      initialSnapshotFrame: frame,
+      initialSnapshot,
+      profilePeer: createProfileEditorPeer(createCatalog(), "native-workspace"),
+      requestResync: () => {
+        throw new Error("disposed workspace requested an unexpected resync");
+      },
+      sendFrame: latePeer.sendFrame,
+    });
+    lateWorkspaceCreated = true;
+    unsubscribeLate = lateWorkspace.source.subscribe(() => lateWorkspaceUpdates++);
+    lateDuplicate = latePeer.sendFrame(sentFrame);
+    lateDuplicateOutcome = lateDuplicate.then(
+      () => undefined,
+      (cause: unknown) => cause,
+    );
+    lateWorkspace.source.dispose();
+    latePeer.dispose();
+    lateUpdatesAtDispose = lateWorkspaceUpdates;
+
+    currentAction = "complete the approved read/edit turn while Profiles remains open";
+    releaseEdit();
+    assert.ok(primarySend);
+    await primarySend;
+    assert.ok(lateDuplicateOutcome);
+    assert.equal(await lateDuplicateOutcome, undefined);
+    await renderer.user.idle();
+    assert.equal(readFileSync(file, "utf8"), "after\n");
+    assert.equal(approvals.length, 1);
+    assert.equal(approvals[0]?.callId, "call-edit");
+    assert.equal(approvals[0]?.journalScope.clientId, "native-workspace");
+    assert.equal(approvals[0]?.journalScope.submissionId, "sypi-1");
+    assert.equal(approvals[0]?.execution.profileId, "profile-work");
+    assert.equal(providerRequests.length, 2);
+    assert.deepEqual(
+      providerRequests.map(({ authorization }) => authorization),
+      ["Bearer synthetic-runtime-key", "Bearer synthetic-runtime-key"],
+    );
+    const continuation = providerRequests[1]?.body["input"];
+    assert.ok(Array.isArray(continuation));
+    assert.match(JSON.stringify(continuation), /before/u);
+    assert.equal(published.length, 1);
+    const display = published[0];
+    assert.ok(display);
+    assert.deepEqual(display.identity, history);
+    assert.equal(display.clientId, "native-workspace");
+    assert.equal(display.submissionId, "sypi-1");
+    assert.equal(display.profileId, "profile-work");
+    assert.equal(display.status, "completed");
+    assert.deepEqual(Object.keys(display).toSorted(), [
+      "clientId",
+      "identity",
+      "profileId",
+      "sequence",
+      "status",
+      "submissionId",
+      "text",
+    ]);
+    assert.equal(display.text, "Approved file update completed.");
+    assert.ok(display.sequence.length > 0);
+    assert.equal(JSON.stringify(display).includes("synthetic-runtime-key"), false);
+    assert.equal(JSON.stringify(display).includes("workspace-access"), false);
+    assert.equal(publicationStatus, "applied");
+    assert.equal(lateNotifications, 0);
+    assert.equal(lateWorkspaceUpdates, lateUpdatesAtDispose);
+    assert.equal(catalog.hasUnsavedChanges("native-workspace", "profile-work"), true);
+    assert.equal(
+      catalog.resolve("native-workspace", "profile-work").sections.appearance.values["theme"],
+      "dark",
+    );
+    assert.ok(hasVisibleText("Persona draft"));
+
+    currentAction = "replay the duplicate frame without repeating effects or publication";
+    await peer.sendFrame(sentFrame);
+    assert.equal(providerRequests.length, 2);
+    assert.equal(approvals.length, 1);
+    assert.equal(published.length, 1);
+
+    currentAction =
+      "show the result in the current workspace and verify accepted send clears draft";
+    assert.equal(
+      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Session" })))
+        .ok,
+      true,
+    );
+    await renderer.user.idle();
+    assert.ok(hasVisibleText("Approved file update completed."));
+    assert.ok(!hasVisibleText("Read notes and apply the approved edit."));
+
+    currentAction = "acknowledge an admitted provider failure without retaining a retryable draft";
+    const failedMessage = "Keep this accepted turn out of the retry draft.";
+    const failedComposer = renderer.screen.getByRole("textbox", { name: "Message input" });
+    assert.equal((await renderer.user.clickTarget(failedComposer)).ok, true);
+    assert.equal((await renderer.user.text(failedMessage)).ok, true);
+    assert.equal((await renderer.user.keyboard({ key: "Enter", modifiers: ["ctrl"] })).ok, true);
+    assert.ok(primarySend);
+    await primarySend;
+    await renderer.user.idle();
+    assert.equal(providerRequests.length, 3);
+    assert.equal(approvals.length, 1);
+    assert.equal(readFileSync(file, "utf8"), "after\n");
+    assert.deepEqual(
+      providerRequests.map(({ authorization }) => authorization),
+      [
+        "Bearer synthetic-runtime-key",
+        "Bearer synthetic-runtime-key",
+        "Bearer synthetic-runtime-key",
+      ],
+    );
+    assert.equal(published.length, 2);
+    const failedTurn = published[1];
+    assert.ok(failedTurn);
+    assert.equal(failedTurn.submissionId, "sypi-2");
+    assert.equal(failedTurn.status, "reconciliation-required");
+    assert.equal("text" in failedTurn, false);
+    assert.deepEqual(Object.keys(failedTurn).toSorted(), [
+      "clientId",
+      "identity",
+      "profileId",
+      "sequence",
+      "status",
+      "submissionId",
+    ]);
+    assert.equal(JSON.stringify(failedTurn).includes("synthetic-runtime-key"), false);
+    assert.ok(hasVisibleText("Request accepted; run needs reconciliation."));
+    assert.ok(!hasVisibleText("Keep this accepted turn out of the retry draft."));
+
+    currentAction = "refuse a stale execution claim and preserve its composer draft";
+    assert.deepEqual(
+      workspace.session.receiveEventFrames([
+        eventFrame("1", {
+          kind: "submission.terminal",
+          submissionId: "submission-work",
+          outcome: "completed",
+        }),
+        eventFrame("2", {
+          kind: "submission.accepted",
+          submissionId: "sypi-1",
+          disposition: "started",
+          execution: firstExecution,
+        }),
+        eventFrame("3", {
+          kind: "submission.terminal",
+          submissionId: "sypi-1",
+          outcome: "completed",
+        }),
+        eventFrame("4", {
+          kind: "submission.accepted",
+          submissionId: "submission-research",
+          disposition: "started",
+          execution: secondExecution,
+        }),
+        eventFrame("5", { kind: "runtime.quiescence", state: "active" }),
+      ]),
+      { status: "applied", duplicates: 0 },
+    );
+    const current = workspace.session.snapshot;
+    assert.ok(current);
+    assert.equal(
+      workspace.session.updateRuntimeSnapshot({
+        ...current,
+        profile: { id: "profile-research", label: "Research" },
+      }).status,
+      "applied",
+    );
+    await renderer.user.idle();
+    const refusedDraft = "keep this draft after refusal";
+    const refusedComposer = renderer.screen.getByRole("textbox", { name: "Message input" });
+    assert.equal((await renderer.user.clickTarget(refusedComposer)).ok, true);
+    assert.equal((await renderer.user.text(refusedDraft)).ok, true);
+    assert.equal((await renderer.user.keyboard({ key: "Enter", modifiers: ["ctrl"] })).ok, true);
+    assert.ok(primarySend);
+    await assert.rejects(primarySend, /runtime did not admit client submission/u);
+    await renderer.user.idle();
+    assert.ok(hasVisibleText("keep this draft after refusal"));
+    assert.equal(providerRequests.length, 3);
+    assert.equal(approvals.length, 1);
+    assert.equal(published.length, 2);
+  } catch (cause) {
+    context.diagnostic(
+      JSON.stringify(
+        {
+          action: currentAction,
+          failure: cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
+          componentRendererError:
+            cause instanceof ComponentTestRendererException ? cause.error : null,
+          viewport: rendererCreated
+            ? { columns: renderer.frame.columns, rows: renderer.frame.rows }
+            : null,
+          frame: rendererCreated ? renderer.screen.captureText() : null,
+          nativeAcknowledgement: rendererCreated ? renderer.native.acknowledgement : null,
+        },
+        (_key, value: unknown) => (typeof value === "bigint" ? value.toString() : value),
+        2,
+      ),
+    );
+    throw cause;
+  } finally {
+    releaseEdit();
+    await Promise.allSettled(
+      [primarySend, lateDuplicate].filter(
+        (pending): pending is Promise<void> => pending !== undefined,
+      ),
+    );
+    if (unsubscribeLate) unsubscribeLate();
+    if (rendererCreated) assert.equal(renderer.dispose().ok, true);
+    workspaceDisposed = true;
+    if (workspaceCreated) workspace.source.dispose();
+    peer?.dispose();
+    if (lateWorkspaceCreated) lateWorkspace.source.dispose();
+    latePeer?.dispose();
+    try {
+      await journal?.close();
+    } finally {
+      rmSync(temporary, { recursive: true, force: true });
     }
   }
   assert.equal(renderer.snapshot.status, "disposed");

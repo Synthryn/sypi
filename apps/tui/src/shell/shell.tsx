@@ -81,7 +81,7 @@ export function createRuntimeClientShell(
       const firstPending = pending[0];
       const infoPanelClass = sidebarVisible
         ? cx("col", "gap-1", "p-1", "bg-raised", "border-border")
-        : compact
+        : columns <= 40
           ? cx("col", "px-1", "bg-raised", "border-border")
           : cx("col", "p-1", "bg-raised", "border-border");
       const composerMessage =
@@ -194,7 +194,7 @@ export function createRuntimeClientShell(
               className={cx(
                 "col",
                 "gap-1",
-                "p-1",
+                "py-1",
                 "bg-surface",
                 "border-border",
                 "grow",
@@ -217,7 +217,7 @@ export function createRuntimeClientShell(
               />
             </Panel>
             <Panel
-              className={cx("col", "gap-1", "p-1", "bg-surface", "border-border")}
+              className={cx("col", "gap-1", "py-1", "bg-surface", "border-border")}
               label="message composer"
             >
               <Composer
