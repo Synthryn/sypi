@@ -117,6 +117,7 @@ interface MutableBlock {
   name?: string;
   partialJson: string;
   partialJsonSeen: boolean;
+  signatureDeltaSeen: boolean;
   stopped: boolean;
 }
 
@@ -253,6 +254,18 @@ function reflectsCredential(value: string | undefined, apiKey: string): boolean 
   if (value.includes(apiKey)) return true;
   const escapedKey = JSON.stringify(apiKey).slice(1, -1);
   return escapedKey !== apiKey && value.includes(escapedKey);
+}
+
+function payloadReflectsCredential(value: ControlValue, apiKey: string): boolean {
+  if (typeof value === "string") return value.includes(apiKey);
+  if (Array.isArray(value)) return value.some((entry) => payloadReflectsCredential(entry, apiKey));
+  if (value !== null && typeof value === "object") {
+    return Object.entries(value).some(
+      ([key, entry]) =>
+        key.includes(apiKey) || (entry !== undefined && payloadReflectsCredential(entry, apiKey)),
+    );
+  }
+  return false;
 }
 
 function freezeTree<T>(value: T): T {
@@ -411,6 +424,7 @@ function validateBlock(
     native,
     partialJson: "",
     partialJsonSeen: false,
+    signatureDeltaSeen: false,
     stopped: false,
   };
   if (type === "text") {
@@ -486,6 +500,14 @@ function processEvent(
   },
 ): MessagesResult | undefined {
   if (
+    bytes(event.data) +
+      (event.event === undefined ? 0 : bytes(event.event)) +
+      (event.id === undefined ? 0 : bytes(event.id)) >
+    MAX_EVENT_BYTES
+  ) {
+    protocolError("event-limit-exceeded");
+  }
+  if (
     reflectsCredential(event.data, state.selection.apiKey) ||
     reflectsCredential(event.event, state.selection.apiKey) ||
     reflectsCredential(event.id, state.selection.apiKey)
@@ -510,6 +532,9 @@ function processEvent(
       }),
     );
     return undefined;
+  }
+  if (payloadReflectsCredential(payload, state.selection.apiKey)) {
+    protocolError("credential-reflected-in-response");
   }
   const type = requiredText(payload["type"], "malformed-event-type");
   if (
@@ -609,7 +634,11 @@ function processEvent(
       if (block.type !== "thinking" || typeof delta["signature"] !== "string") {
         protocolError("content-delta-identity-mismatch");
       }
-      if (Object.hasOwn(block.native, "signature")) protocolError("duplicate-thinking-signature");
+      const initialSignature = block.native["signature"];
+      if (block.signatureDeltaSeen || (initialSignature !== undefined && initialSignature !== "")) {
+        protocolError("duplicate-thinking-signature");
+      }
+      block.signatureDeltaSeen = true;
       block.native["signature"] = delta["signature"];
     } else if (deltaType === "input_json_delta") {
       if (block.type !== "tool_use" || typeof delta["partial_json"] !== "string") {

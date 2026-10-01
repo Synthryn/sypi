@@ -57,11 +57,20 @@ function event(value: ControlObject): string {
 
 function responseFrom(
   value: string,
-  options: { readonly close?: boolean; readonly splitUtf8?: string } = {},
+  options: {
+    readonly chunkBytes?: number;
+    readonly close?: boolean;
+    readonly splitUtf8?: string;
+  } = {},
 ): { readonly response: Response; readonly cancelled: () => boolean } {
   const encoded = new TextEncoder().encode(value);
   let chunks = [encoded];
-  if (options.splitUtf8) {
+  if (options.chunkBytes !== undefined) {
+    chunks = [];
+    for (let offset = 0; offset < encoded.length; offset += options.chunkBytes) {
+      chunks.push(encoded.slice(offset, offset + options.chunkBytes));
+    }
+  } else if (options.splitUtf8) {
     const needle = new TextEncoder().encode(options.splitUtf8);
     let index = -1;
     for (let offset = 0; offset <= encoded.length - needle.length; offset++) {
@@ -134,7 +143,12 @@ function successEvents(): readonly ControlObject[] {
     {
       type: "content_block_start",
       index: 1,
-      content_block: { type: "thinking", thinking: "", provider_thinking_extension: "kept" },
+      content_block: {
+        type: "thinking",
+        thinking: "",
+        signature: "",
+        provider_thinking_extension: "kept",
+      },
     },
     {
       type: "content_block_delta",
@@ -364,13 +378,7 @@ it("messages requests preserve tool blocks and explicit account identity", async
   expect(truncatedCalls).toBe(1);
 
   const providerError = responseFrom(
-    event({
-      type: "error",
-      error: {
-        type: "authentication_error",
-        message: "credential synthetic-key-must-not-escape echoed by controlled provider fixture",
-      },
-    }),
+    'event: error\r\ndata: {"type":"error","error":{"type":"authentication_error","message":"\\u0073ynthetic-key-must-not-escape"}}\r\n\r\n',
   );
   let providerErrorCalls = 0;
   const failed = await requestMessages({ selection: selection(), body: body() }, async () => {
@@ -386,6 +394,25 @@ it("messages requests preserve tool blocks and explicit account identity", async
   expect(failed.events).toHaveLength(0);
   expect(JSON.stringify(failed)).not.toContain("synthetic-key-must-not-escape");
   expect(providerErrorCalls).toBe(1);
+
+  const oversizedEvent = `event: future_opaque\r\ndata: ${"é".repeat(524_289)}\r\n\r\n`;
+  for (const oversizedFixture of [
+    responseFrom(oversizedEvent),
+    responseFrom(oversizedEvent, { chunkBytes: 65_535 }),
+  ]) {
+    let oversizedCalls = 0;
+    const oversized = await requestMessages({ selection: selection(), body: body() }, async () => {
+      oversizedCalls++;
+      return oversizedFixture.response;
+    });
+    expect(oversized).toMatchObject({
+      status: "unknown",
+      toolCalls: [],
+      events: [],
+      error: { kind: "protocol", reason: "event-limit-exceeded" },
+    });
+    expect(oversizedCalls).toBe(1);
+  }
 
   const partialTool = responseFrom(
     event({
