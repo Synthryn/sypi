@@ -283,27 +283,28 @@ function requestBody(body: ControlObject, apiKey: string): RequestSnapshot {
   if (payloadReflectsCredential(fields, apiKey)) {
     throw new TypeError("request body must not contain the selected API key");
   }
-  const generationConfig = fields["generationConfig"];
-  if (generationConfig !== undefined && !isObject(generationConfig)) {
-    throw new TypeError("generationConfig must be a native object");
+  const configuredCandidateCounts: number[] = [];
+  for (const configName of ["generationConfig", "generation_config"] as const) {
+    const config = fields[configName];
+    if (config === undefined) continue;
+    if (!isObject(config)) throw new TypeError(`${configName} must be a native object`);
+    for (const countName of ["candidateCount", "candidate_count"] as const) {
+      const count = config[countName];
+      if (count === undefined) continue;
+      if (
+        typeof count !== "number" ||
+        !Number.isSafeInteger(count) ||
+        count < 1 ||
+        count > MAX_CANDIDATES
+      ) {
+        throw new TypeError("generationConfig candidate count must be a bounded positive integer");
+      }
+      configuredCandidateCounts.push(count);
+    }
   }
-  const camelCandidateCount = generationConfig?.["candidateCount"];
-  const snakeCandidateCount = generationConfig?.["candidate_count"];
-  if (
-    camelCandidateCount !== undefined &&
-    snakeCandidateCount !== undefined &&
-    camelCandidateCount !== snakeCandidateCount
-  ) {
-    throw new TypeError("generationConfig candidate count is ambiguous");
-  }
-  const candidateCount = camelCandidateCount ?? snakeCandidateCount ?? 1;
-  if (
-    typeof candidateCount !== "number" ||
-    !Number.isSafeInteger(candidateCount) ||
-    candidateCount < 1 ||
-    candidateCount > MAX_CANDIDATES
-  ) {
-    throw new TypeError("generationConfig candidate count must be a bounded positive integer");
+  const candidateCount = configuredCandidateCounts[0] ?? 1;
+  if (configuredCandidateCounts.some((count) => count !== candidateCount)) {
+    throw new TypeError("generationConfig candidate count aliases conflict");
   }
   const encoded = parseRpcEnvelope(
     encodeRpcNotification(
@@ -464,6 +465,7 @@ function updateCandidates(state: StreamState, payload: ControlObject): void {
     }
     const texts = candidateTexts(raw);
     if (
+      reflectsCredential((current?.text ?? "") + texts.text, state.selection.apiKey) ||
       reflectsCredential(
         (current?.reflectionText ?? "") + texts.reflectionText,
         state.selection.apiKey,
@@ -799,6 +801,9 @@ export async function requestGenerateContent(
           streamTail = (streamTail + trailing).slice(-4);
           parser.feed(trailing);
         }
+        if (parserError) protocolError(parserError);
+        // eventsource-parser defers a terminal CR until the next chunk disambiguates CRLF.
+        if (streamTail.endsWith("\r")) parser.feed("\n");
         if (parserError) protocolError(parserError);
         if (!hasCompleteSseFrame(streamTail)) {
           return failure(state, "unknown", { kind: "protocol", reason: "truncated-sse-frame" });

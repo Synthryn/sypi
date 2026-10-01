@@ -236,6 +236,53 @@ it("GenerateContent streams retain candidate and signature ownership", async () 
   expect(omittedSingleIndex.status).toBe("completed");
   expect(omittedSingleIndex.candidates.map(({ index }) => index)).toEqual([0]);
 
+  const nativeSnakeCaseBody: ControlObject = {
+    contents: [{ role: "user", parts: [{ text: "native ProtoJSON input" }] }],
+    generation_config: { candidate_count: 1 },
+  };
+  let nativeSnakeCaseBodySent: string | undefined;
+  const omittedSnakeCaseIndex = await requestGenerateContent(
+    { selection: selected, body: nativeSnakeCaseBody },
+    async (_url, init) => {
+      nativeSnakeCaseBodySent = typeof init?.body === "string" ? init.body : undefined;
+      return responseFrom(
+        sse(
+          {
+            candidates: [
+              {
+                content: { role: "model", parts: [{ text: "snake case candidate" }] },
+                finishReason: "STOP",
+              },
+            ],
+          },
+          "snake-index-omitted",
+        ),
+      );
+    },
+  );
+  expect(omittedSnakeCaseIndex.status).toBe("completed");
+  expect(omittedSnakeCaseIndex.candidates.map(({ index }) => index)).toEqual([0]);
+  expect(JSON.parse(nativeSnakeCaseBodySent ?? "null")).toEqual(nativeSnakeCaseBody);
+
+  let conflictingAliasFetches = 0;
+  await expect(
+    requestGenerateContent(
+      {
+        selection: selected,
+        body: {
+          contents: [{ role: "user", parts: [{ text: "conflicting candidate count" }] }],
+          generationConfig: { candidateCount: 1 },
+          generation_config: { candidate_count: 2 },
+        },
+      },
+      async () => {
+        conflictingAliasFetches++;
+        return new Response(null);
+      },
+    ),
+  ).rejects.toThrow("generationConfig candidate count aliases conflict");
+  expect(conflictingAliasFetches).toBe(0);
+
   const omittedMultiIndex = await requestGenerateContent(
     { selection: selected, body: body(2) },
     async () =>
@@ -318,6 +365,20 @@ it("GenerateContent streams retain candidate and signature ownership", async () 
   });
   expect(truncatedAfterCall.events).toHaveLength(1);
   expect(truncatedAfterCall.candidates.map(({ functionCalls }) => functionCalls)).toEqual([[]]);
+
+  const trailingError = `data: ${JSON.stringify({
+    error: { code: 503, status: "UNAVAILABLE", message: "synthetic trailing provider error" },
+  })}\r\r`;
+  const bareCrErrorAfterCall = await requestGenerateContent(
+    { selection: selected, body: body(1) },
+    async () => responseFrom(completedCall + trailingError, 17),
+  );
+  expect(bareCrErrorAfterCall).toMatchObject({
+    status: "failed",
+    error: { kind: "provider", code: 503, status: "UNAVAILABLE" },
+  });
+  expect(bareCrErrorAfterCall.events).toHaveLength(2);
+  expect(bareCrErrorAfterCall.candidates.map(({ functionCalls }) => functionCalls)).toEqual([[]]);
 
   const blocked = await requestGenerateContent({ selection: selected, body: body() }, async () =>
     responseFrom(sse({ promptFeedback: { blockReason: "SAFETY" } }, "blocked")),
@@ -434,7 +495,11 @@ it("GenerateContent streams retain candidate and signature ownership", async () 
                 0,
                 {
                   role: "model",
-                  parts: [{ text: reflectedPrefix }, { text: reflectedSuffix }],
+                  parts: [
+                    { text: reflectedPrefix },
+                    { text: "thought separator", thought: true },
+                    { text: reflectedSuffix },
+                  ],
                 },
                 "STOP",
               ),
@@ -451,6 +516,35 @@ it("GenerateContent streams retain candidate and signature ownership", async () 
   expect(splitPartReflection.events).toEqual([]);
   expect(splitPartReflection.candidates).toEqual([]);
   expect(JSON.stringify(splitPartReflection)).not.toContain(selected.apiKey);
+
+  const splitThoughtReflection = await requestGenerateContent(
+    { selection: selected, body: body(1) },
+    async () =>
+      responseFrom(
+        sse(
+          {
+            candidates: [
+              chunk(
+                0,
+                {
+                  role: "model",
+                  parts: [{ text: reflectedPrefix }, { text: reflectedSuffix, thought: true }],
+                },
+                "STOP",
+              ),
+            ],
+          },
+          "split-key-thought",
+        ),
+      ),
+  );
+  expect(splitThoughtReflection).toMatchObject({
+    status: "unknown",
+    error: { kind: "protocol", reason: "credential-reflected-in-response" },
+  });
+  expect(splitThoughtReflection.events).toEqual([]);
+  expect(splitThoughtReflection.candidates).toEqual([]);
+  expect(JSON.stringify(splitThoughtReflection)).not.toContain(selected.apiKey);
 
   let invalidRequestCalls = 0;
   await expect(
