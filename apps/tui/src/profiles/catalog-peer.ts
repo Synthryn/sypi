@@ -24,6 +24,21 @@ export function createProfileEditorPeer(
         },
       });
     },
+    revertAppearanceTheme(profileId): boolean {
+      const draft = catalog.getDraft(clientId, profileId) ?? catalog.openDraft(clientId, profileId);
+      const appearance = draft?.sections.appearance;
+      const local = appearance?.local;
+      if (!draft || !appearance || !local || !Object.hasOwn(local, "theme")) return false;
+      const remainingLocal = { ...local };
+      Reflect.deleteProperty(remainingLocal, "theme");
+      const nextAppearance = { ...appearance, local: remainingLocal };
+      if (Object.keys(remainingLocal).length === 0) Reflect.deleteProperty(nextAppearance, "local");
+      catalog.updateDraft(clientId, profileId, {
+        ...draft.sections,
+        appearance: nextAppearance,
+      });
+      return true;
+    },
     discardDraft: (profileId) => catalog.discardDraft(clientId, profileId),
     saveDraft: (profileId) => catalog.saveDraft(clientId, profileId),
     createProfile: (displayName) => catalog.createProfile(randomUUID(), displayName),

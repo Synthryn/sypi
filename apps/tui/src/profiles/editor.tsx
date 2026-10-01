@@ -34,6 +34,7 @@ export interface ProfileEditorPeer {
   resolveDraft(profileId: string): ResolvedProfile;
   hasUnsavedChanges(profileId: string): boolean;
   setAppearanceTheme(profileId: string, theme: "light" | "dark"): void;
+  revertAppearanceTheme?(profileId: string): boolean;
   discardDraft(profileId: string): boolean;
   saveDraft(profileId: string): ProfileDraftSaveResult | Promise<ProfileDraftSaveResult>;
   createProfile(displayName: string): ProfileDraftCreateResult | Promise<ProfileDraftCreateResult>;
@@ -54,6 +55,14 @@ function sourceLabel(identity: ProfileEditorIdentity, source: FieldProvenance | 
   if (source.profileId === null) return source.kind === "configured" ? "configured" : "built-in";
   if (source.profileId !== identity.id) return `inherited from ${source.profileId}`;
   return source.kind === "draft" ? "temporary draft" : "saved here";
+}
+
+function hasLocalThemeOverride(
+  identity: ProfileEditorIdentity,
+  profile: ResolvedProfile | null,
+): boolean {
+  const source = profile?.sections.appearance.provenance["/theme"];
+  return source?.profileId === identity.id && (source.kind === "saved" || source.kind === "draft");
 }
 
 export function createProfileEditor(
@@ -93,6 +102,9 @@ export function createProfileEditor(
         !resolved.draftError;
       const canUseCurrent =
         profileState === "available" && resolved !== null && resolved.profileId === identity.id;
+      const hasThemeRevert = typeof peer.revertAppearanceTheme === "function";
+      const canRevertTheme =
+        canEdit && !saving && hasLocalThemeOverride(identity, resolved) && hasThemeRevert;
       const failed = /conflict|failed|invalid|required/u.test(status);
 
       return (
@@ -167,6 +179,14 @@ export function createProfileEditor(
               disabled={!canEdit || saving}
               commandId="profile.theme.toggle"
             />
+            <Button
+              label={hasThemeRevert ? "Revert theme" : "Theme revert unsupported"}
+              commandId="profile.theme.revert"
+              disabled={!canRevertTheme}
+              className="bg-raised"
+            >
+              {hasThemeRevert ? "Revert theme" : "Revert unsupported"}
+            </Button>
             <Text className="fg-muted" text="Preview stays temporary until Save." tone="muted" />
             <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
               <Button
@@ -583,6 +603,37 @@ export function createProfileEditor(
         return;
       peer.setAppearanceTheme(identity.id, themeValue(resolved) === "dark" ? "light" : "dark");
       resolved = peer.resolveDraft(identity.id);
+      status = resolved.draftError
+        ? "Preview rejected · saved value kept"
+        : "Temporary preview · Save to publish";
+      refresh();
+    },
+    revertTheme(): void {
+      if (
+        disposed ||
+        closed ||
+        profileState !== "available" ||
+        resolved === null ||
+        resolved.profileId !== identity.id ||
+        resolved.draftError ||
+        saving
+      )
+        return;
+      if (!peer.revertAppearanceTheme) {
+        status = "This client cannot revert";
+        refresh();
+        return;
+      }
+      if (!hasLocalThemeOverride(identity, resolved)) return;
+      const profileId = identity.id;
+      try {
+        if (!peer.revertAppearanceTheme(profileId)) return;
+        resolved = peer.resolveDraft(profileId);
+      } catch {
+        status = "Theme revert failed · draft kept";
+        refresh();
+        return;
+      }
       status = resolved.draftError
         ? "Preview rejected · saved value kept"
         : "Temporary preview · Save to publish";

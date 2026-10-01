@@ -1555,3 +1555,273 @@ void test("profile deletion keeps admitted settings and future defaults", async 
     workspace.source.dispose();
   }
 });
+
+void test("profile theme revert preserves inherited sources until save", async (context) => {
+  const editorClient = "theme-revert-editor";
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map<string, ProfileEntry>([
+      [
+        "theme-base",
+        available("theme-base", "Shared appearance", "theme-base-1", {
+          appearance: { local: { theme: "light", contrast: "normal" } },
+        }),
+      ],
+      [
+        "profile-work",
+        available("profile-work", "Work", "work-1", {
+          appearance: {
+            source: { kind: "follow", profileId: "theme-base", section: "appearance" },
+            local: { theme: "dark", contrast: "high" },
+          },
+          pluginConfiguration: {
+            local: { "unavailable.plugin": { mode: "opaque", payload: ["preserve", 7] } },
+          },
+        }),
+      ],
+    ]),
+    schemas: {
+      ...schemas,
+      appearance: {
+        kind: "object",
+        fields: {
+          theme: { kind: "string", required: true },
+          contrast: { kind: "string" },
+        },
+      },
+    },
+    builtin: {
+      revision: "builtin-1",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "builtin", contrast: "builtin" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    } satisfies ResolutionInput["builtin"],
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  const admitted = catalog.admit("admitted-run", "profile-work");
+  assert.equal(admitted.status, "admitted");
+  if (admitted.status !== "admitted") throw new Error("profile was not admitted");
+  const admittedAppearance = admitted.snapshot.profile.sections.appearance;
+  assert.equal(admittedAppearance.values["theme"], "dark");
+
+  const unsupportedClient = "theme-revert-unsupported";
+  const unsupportedPeer = createProfileEditorPeer(catalog, unsupportedClient);
+  Reflect.deleteProperty(unsupportedPeer, "revertAppearanceTheme");
+  const unsupportedEditor = createProfileEditor(
+    { id: "profile-work", label: "Work" },
+    unsupportedPeer,
+    () => {},
+  );
+  let unsupportedRenderer: ReturnType<typeof testRender>;
+  try {
+    unsupportedRenderer = testRender(unsupportedEditor.source, {
+      viewport: { columns: 40, rows: 28 },
+      actions: { "profile.theme.revert": () => unsupportedEditor.revertTheme() },
+    });
+  } catch (cause) {
+    unsupportedEditor.dispose();
+    catalog.discardDraft(unsupportedClient, "profile-work");
+    throw cause;
+  }
+  try {
+    const unsupportedControl = unsupportedRenderer.screen.getByRole("button", {
+      name: "Theme revert unsupported",
+    });
+    assert.equal(unsupportedControl.node?.state.disabled, true);
+    unsupportedEditor.revertTheme();
+    await unsupportedRenderer.user.idle();
+    await unsupportedEditor.source.whenIdle();
+    const unsupportedFrame = unsupportedRenderer.screen.captureText();
+    if (!unsupportedFrame.includes("This client cannot revert")) {
+      context.diagnostic(
+        JSON.stringify({
+          unsupportedFrame,
+          viewport: { columns: 40, rows: 28 },
+        }),
+      );
+    }
+    assert.ok(unsupportedFrame.includes("This client cannot revert"), unsupportedFrame);
+    assert.equal(theme(catalog, "saved-reader", "profile-work"), "dark");
+    assert.equal(catalog.hasUnsavedChanges(unsupportedClient, "profile-work"), false);
+  } finally {
+    assert.equal(unsupportedRenderer.dispose().ok, true);
+    unsupportedEditor.dispose();
+    catalog.discardDraft(unsupportedClient, "profile-work");
+  }
+
+  const frame = new TextEncoder().encode(
+    `${JSON.stringify({
+      kind: "snapshot",
+      version: { major: 1, minor: 0 },
+      identity: {
+        runtimeId: "theme-runtime",
+        historyId: "theme-history",
+        sessionId: "theme-session",
+      },
+      cursor: "0",
+      state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "active" },
+      recent: [],
+    })}\n`,
+  );
+  const replay = replayEventProjection(frame, []);
+  assert.equal(replay.status, "applied");
+  if (replay.status !== "applied") throw new Error("initial runtime snapshot was rejected");
+  const workspace = createClientWorkspace({
+    initialSnapshotFrame: frame,
+    initialSnapshot: {
+      connection: "connected",
+      profile: { id: "profile-work", label: "Work" },
+      projection: replay.projection,
+      transcript: [],
+    },
+    profilePeer: createProfileEditorPeer(catalog, editorClient),
+    requestResync: (reason) => {
+      throw new Error(`unexpected resync request: ${reason}`);
+    },
+    sendFrame: async () => {},
+  });
+  let revertActionCalls = 0;
+  const workspaceActions = {
+    ...workspace.actions,
+    "profile.theme.revert": () => {
+      revertActionCalls++;
+      workspace.actions["profile.theme.revert"]();
+    },
+  };
+  let renderer: ReturnType<typeof testRender>;
+  try {
+    renderer = testRender(workspace.source, {
+      viewport: { columns: 40, rows: 28 },
+      actions: workspaceActions,
+    });
+  } catch (cause) {
+    workspace.source.dispose();
+    throw cause;
+  }
+
+  try {
+    assert.equal(renderer.native.acknowledgement.accepted, true);
+    assert.equal(renderer.native.applied.columns, 40);
+    assert.equal(renderer.native.applied.rows, 28);
+    const openProfiles = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Profiles" }),
+    );
+    assertAction(openProfiles, "pointer", "workspace.profiles");
+    await renderer.user.idle();
+    const initialFrame = renderer.screen.captureText();
+    assert.ok(initialFrame.includes("Appearance: dark"), initialFrame);
+    assert.ok(initialFrame.includes("Source: temporary draft"), initialFrame);
+    assert.equal(catalog.hasUnsavedChanges(editorClient, "profile-work"), false);
+
+    const revert = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Revert theme" }),
+    );
+    assertAction(revert, "pointer", "profile.theme.revert");
+    assert.equal(revertActionCalls, 1);
+    await renderer.user.idle();
+    await workspace.source.whenIdle?.();
+    const previewFrame = renderer.screen.captureText();
+    assert.ok(previewFrame.includes("Appearance: light"), previewFrame);
+    assert.ok(previewFrame.includes("Source: inherited from theme-base"), previewFrame);
+
+    const draft = catalog.getDraft(editorClient, "profile-work");
+    assert.ok(draft);
+    assert.ok(draft.sections.appearance);
+    assert.deepEqual(JSON.parse(JSON.stringify(draft.sections.appearance) ?? "null"), {
+      source: { kind: "follow", profileId: "theme-base", section: "appearance" },
+      local: { contrast: "high" },
+    });
+    assert.ok(draft.sections.pluginConfiguration?.local);
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(draft.sections.pluginConfiguration.local) ?? "null"),
+      { "unavailable.plugin": { mode: "opaque", payload: ["preserve", 7] } },
+    );
+    assert.equal(
+      catalog.resolve("saved-reader", "profile-work").sections.appearance.values["theme"],
+      "dark",
+    );
+    assert.equal(admittedAppearance.values["theme"], "dark");
+    assert.equal(admittedAppearance.provenance["/theme"]?.profileId, "profile-work");
+
+    const revertedDraft = draft;
+    const revertCallsBeforeDisabledClick = revertActionCalls;
+    const disabledRevert = renderer.screen.getByRole("button", { name: "Revert theme" });
+    assert.equal(disabledRevert.node?.state.disabled, true);
+    const blockedRevert = await renderer.user.clickTarget(disabledRevert);
+    const draftAfterPointer = catalog.getDraft(editorClient, "profile-work");
+    if (
+      !blockedRevert.ok ||
+      blockedRevert.value.command !== null ||
+      revertActionCalls !== revertCallsBeforeDisabledClick ||
+      draftAfterPointer !== revertedDraft
+    ) {
+      context.diagnostic(
+        JSON.stringify(
+          {
+            workspaceSourceWhenIdleAvailable: typeof workspace.source.whenIdle === "function",
+            target: {
+              nodeId: disabledRevert.nodeId,
+              role: disabledRevert.role,
+              name: disabledRevert.name,
+              node: disabledRevert.node,
+            },
+            pointerReceipt: blockedRevert.ok
+              ? blockedRevert.value
+              : { errorCode: blockedRevert.error.code },
+            revertActionCalls,
+            draftUnchanged: draftAfterPointer === revertedDraft,
+            nativeAcknowledgement: renderer.native.acknowledgement,
+            nativeGeometry: renderer.native.applied.geometry ?? renderer.native.geometry ?? null,
+            frame: renderer.screen.captureText(),
+          },
+          (_key, value: unknown) => (typeof value === "bigint" ? value.toString() : value),
+          2,
+        ),
+      );
+    }
+    assert.ok(blockedRevert.ok);
+    assert.equal(blockedRevert.value.command, null);
+    assert.equal(blockedRevert.value.route, "pointer");
+    assert.equal(revertActionCalls, revertCallsBeforeDisabledClick);
+    assert.equal(draftAfterPointer, revertedDraft);
+    workspace.actions["profile.theme.revert"]();
+    assert.equal(revertActionCalls, 1);
+    assert.equal(catalog.getDraft(editorClient, "profile-work"), revertedDraft);
+
+    const save = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Save" }),
+    );
+    assertAction(save, "pointer", "profile.save");
+    await renderer.screen.waitForText(/Saved/u);
+    await renderer.user.idle();
+    assert.equal(catalog.getDraft(editorClient, "profile-work"), undefined);
+    const saved = catalog.resolve("saved-reader", "profile-work");
+    assert.equal(saved.sections.appearance.values["theme"], "light");
+    assert.equal(saved.sections.appearance.provenance["/theme"]?.profileId, "theme-base");
+    assert.equal(saved.sections.appearance.values["contrast"], "high");
+    const savedPlugin = saved.sections.pluginConfiguration.values["unavailable.plugin"];
+    assert.ok(savedPlugin && typeof savedPlugin === "object" && !Array.isArray(savedPlugin));
+    assert.deepEqual(JSON.parse(JSON.stringify(savedPlugin) ?? "null"), {
+      mode: "opaque",
+      payload: ["preserve", 7],
+    });
+    assert.equal(admittedAppearance.values["theme"], "dark");
+    assert.equal(admittedAppearance.provenance["/theme"]?.profileId, "profile-work");
+  } catch (cause) {
+    context.diagnostic(
+      JSON.stringify({
+        failure: cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
+        viewport: { columns: renderer.frame.columns, rows: renderer.frame.rows },
+        frame: renderer.screen.captureText(),
+        layout: renderer.output.rendered.layout,
+        nativeGeometry: renderer.native.applied.geometry ?? renderer.native.geometry ?? null,
+      }),
+    );
+    throw cause;
+  } finally {
+    assert.equal(renderer.dispose().ok, true);
+    workspace.source.dispose();
+  }
+});

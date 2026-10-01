@@ -177,6 +177,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "profile.theme.toggle": () => {
       if (!disposed) editor.toggleTheme();
     },
+    "profile.theme.revert": () => {
+      if (!disposed) editor.revertTheme();
+    },
     "profile.discard": () => {
       if (!disposed) editor.discard();
     },
