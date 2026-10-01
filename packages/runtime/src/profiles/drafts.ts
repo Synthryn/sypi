@@ -80,6 +80,12 @@ interface DraftRecord {
   readonly revisions: ReadonlyMap<string, ProfileRevision>;
 }
 
+type CatalogPersistence = {
+  create(profile: ProfileDefinition, revisions: readonly ProfileRevision[]): readonly string[];
+  save(profile: ProfileDefinition, revisions: readonly ProfileRevision[]): readonly string[];
+  delete(profileId: string): boolean;
+};
+
 function clone<T>(value: T, active = new Set<object>()): T {
   if (Array.isArray(value)) {
     if (active.has(value)) throw new TypeError("cyclic profile data");
@@ -161,15 +167,17 @@ export class ProfileDraftCatalog {
   readonly #builtin: ResolutionInput["builtin"];
   readonly #configured: ResolutionInput["configured"];
   readonly #bindings: ResolutionInput["bindings"];
+  readonly #persistence: CatalogPersistence | undefined;
   #profiles: Map<string, ProfileEntry>;
   readonly #drafts = new Map<string, Map<string, DraftRecord>>();
   readonly #issuedRevisions = new Set<string>();
   #revisionSerial = 0;
 
-  constructor(input: CatalogInput) {
+  constructor(input: CatalogInput, persistence?: CatalogPersistence) {
     this.#schemas = clone(input.schemas);
     this.#builtin = frozenCopy(input.builtin);
     this.#configured = input.configured === undefined ? undefined : frozenCopy(input.configured);
+    this.#persistence = persistence;
     this.#bindings = {
       credential: new Set(input.bindings.credential),
       model: new Set(input.bindings.model),
@@ -458,6 +466,12 @@ export class ProfileDraftCatalog {
       throw error;
     }
     const saved = frozenCopy({ ...candidate, revision: this.#nextRevision("saved") });
+    const persistedConflicts = this.#persistence?.save(saved, this.#revisionList(record.revisions));
+    if (persistedConflicts && persistedConflicts.length > 0)
+      return Object.freeze({
+        status: "conflict",
+        changedProfileIds: Object.freeze([...persistedConflicts].toSorted(compareIds)),
+      });
     profiles.set(profileId, { status: "available", definition: saved });
     this.#profiles = profiles;
     this.discardDraft(clientId, profileId);
@@ -488,6 +502,15 @@ export class ProfileDraftCatalog {
 
     const created = frozenCopy({ ...candidate, revision: this.#nextRevision("saved") });
     profiles.set(profileId, { status: "available", definition: created });
+    const persistedConflicts = this.#persistence?.create(
+      created,
+      this.#revisionList(this.#captureRevisions(profileId, created.sections, undefined, profiles)),
+    );
+    if (persistedConflicts && persistedConflicts.length > 0)
+      return {
+        status: "invalid",
+        error: `profile changed on disk: ${persistedConflicts.join(", ")}`,
+      };
     this.#profiles = profiles;
     return Object.freeze({ status: "created", profile: created });
   }
@@ -549,12 +572,27 @@ export class ProfileDraftCatalog {
       if (error instanceof TypeError) return { status: "invalid", error: error.message };
       throw error;
     }
+    const sourceRevisions =
+      record?.revisions ??
+      this.#captureRevisions(sourceProfileId, this.#editableDefinition(sourceProfileId).sections);
+    const persistedConflicts = this.#persistence?.create(
+      copied,
+      this.#revisionList(sourceRevisions),
+    );
+    if (persistedConflicts && persistedConflicts.length > 0)
+      return {
+        status: "invalid",
+        error: `profile changed on disk: ${persistedConflicts.join(", ")}`,
+      };
     this.#profiles = profiles;
     return Object.freeze({ status: "copied", profile: copied });
   }
 
   deleteProfile(profileId: string): void {
     this.#checkId(profileId, "profile");
+    if (!this.#profiles.has(profileId)) throw new TypeError(`profile ${profileId} is missing`);
+    if (this.#persistence && !this.#persistence.delete(profileId))
+      throw new TypeError(`profile ${profileId} changed on disk`);
     this.#profiles = new Map(deleteProfileDefinition(this.#profiles, profileId));
   }
 
@@ -602,13 +640,14 @@ export class ProfileDraftCatalog {
     rootProfileId: string,
     rootSections: ProfileDefinition["sections"],
     previous?: ReadonlyMap<string, ProfileRevision>,
+    profiles = this.#profiles,
   ): ReadonlyMap<string, ProfileRevision> {
     const revisions = new Map<string, ProfileRevision>();
     const visited = new Set<string>();
     const observe = (profileId: string): ProfileRevision => {
       const existing = revisions.get(profileId);
       if (existing) return existing;
-      const revision = previous?.get(profileId) ?? this.#currentRevision(profileId);
+      const revision = previous?.get(profileId) ?? this.#currentRevision(profileId, profiles);
       revisions.set(profileId, revision);
       return revision;
     };
@@ -618,7 +657,7 @@ export class ProfileDraftCatalog {
       visited.add(edge);
       const revision = observe(profileId);
       if (revision.status !== "available") return;
-      const entry = this.#profiles.get(profileId);
+      const entry = profiles.get(profileId);
       if (entry?.status !== "available") return;
       const definition = entry.definition;
       const current =
@@ -647,8 +686,8 @@ export class ProfileDraftCatalog {
     return sections;
   }
 
-  #currentRevision(profileId: string): ProfileRevision {
-    const entry = this.#profiles.get(profileId);
+  #currentRevision(profileId: string, profiles = this.#profiles): ProfileRevision {
+    const entry = profiles.get(profileId);
     if (!entry) return { profileId, status: "missing" };
     if (entry.status !== "available") return { profileId, status: entry.status };
     return { profileId, status: "available", revision: entry.definition.revision };

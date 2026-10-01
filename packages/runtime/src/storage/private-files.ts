@@ -1,0 +1,293 @@
+import { randomBytes } from "node:crypto";
+import {
+  chmodSync,
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  realpathSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+
+const FILE_MODE = 0o600;
+const DIRECTORY_MODE = 0o700;
+
+export class PrivateFileBusyError extends Error {
+  constructor() {
+    super("private state file is being updated");
+    this.name = "PrivateFileBusyError";
+  }
+}
+
+function errno(error: unknown): string | undefined {
+  return typeof error === "object" && error !== null && "code" in error
+    ? String((error as { code: unknown }).code)
+    : undefined;
+}
+
+function absolute(value: string, name: string): string {
+  if (!isAbsolute(value) || value.includes("\0"))
+    throw new TypeError(`${name} must be an absolute path`);
+  return resolve(value);
+}
+
+function inside(root: string, path: string): boolean {
+  const pathFromRoot = relative(root, path);
+  return (
+    pathFromRoot === "" ||
+    (!isAbsolute(pathFromRoot) && pathFromRoot !== ".." && !pathFromRoot.startsWith(`..${sep}`))
+  );
+}
+
+function ownerId(): number {
+  if (typeof process.getuid !== "function")
+    throw new Error("private state requires a platform with user-owned file checks");
+  return process.getuid();
+}
+
+function privateDirectory(path: string): void {
+  const stat = lstatSync(path);
+  if (!stat.isDirectory() || stat.isSymbolicLink())
+    throw new TypeError(`private state path is not a directory: ${path}`);
+  if (stat.uid !== ownerId() || (stat.mode & 0o077) !== 0)
+    throw new TypeError(`private state directory must be owner-owned and mode 0700: ${path}`);
+}
+
+function ensureDirectories(path: string): void {
+  const resolved = absolute(path, "private state directory");
+  const parts = resolved.slice(1).split(sep).filter(Boolean);
+  let current: string = sep;
+  for (const part of parts) {
+    current = join(current, part);
+    try {
+      lstatSync(current);
+    } catch (error) {
+      if (errno(error) !== "ENOENT") throw error;
+      mkdirSync(current, DIRECTORY_MODE);
+    }
+    const stat = lstatSync(current);
+    if (!stat.isDirectory() || stat.isSymbolicLink())
+      throw new TypeError(`private state path traverses a non-directory: ${current}`);
+  }
+  privateDirectory(resolved);
+}
+
+export function openPrivateSubdirectory(
+  stateDirectory: string,
+  workspaceDirectory: string,
+  name: string,
+): string {
+  const state = absolute(stateDirectory, "state directory");
+  const workspace = realpathSync(absolute(workspaceDirectory, "workspace directory"));
+  if (inside(workspace, state))
+    throw new TypeError("private state directory must be outside the workspace");
+  if (!/^[a-z][a-z0-9-]*$/u.test(name)) throw new TypeError("invalid private state area");
+  ensureDirectories(state);
+  const area = join(state, name);
+  try {
+    mkdirSync(area, DIRECTORY_MODE);
+  } catch (error) {
+    if (errno(error) !== "EEXIST") throw error;
+  }
+  privateDirectory(area);
+  return area;
+}
+
+function privateRegularFile(path: string, fd: number): void {
+  const stat = fstatSync(fd);
+  if (!stat.isFile() || stat.uid !== ownerId() || stat.nlink !== 1 || (stat.mode & 0o077) !== 0)
+    throw new TypeError(`private state file must be owner-owned regular mode 0600: ${path}`);
+}
+
+function readPrivateBytes(path: string, maxBytes: number): Buffer | undefined {
+  privateDirectory(dirname(path));
+  let fd: number;
+  try {
+    fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  } catch (error) {
+    if (errno(error) === "ENOENT") return undefined;
+    throw error;
+  }
+  try {
+    privateRegularFile(path, fd);
+    const stat = fstatSync(fd);
+    if (stat.size > maxBytes) throw new RangeError(`private state file exceeds ${maxBytes} bytes`);
+    const bytes = readFileSync(fd);
+    if (bytes.length > maxBytes)
+      throw new RangeError(`private state file exceeds ${maxBytes} bytes`);
+    return bytes;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+export function readPrivateJson(path: string, maxBytes: number): unknown {
+  const bytes = readPrivateBytes(path, maxBytes);
+  if (bytes === undefined) return undefined;
+  const text = bytes.toString("utf8");
+  if (!Buffer.from(text, "utf8").equals(bytes))
+    throw new TypeError("private state is not valid UTF-8");
+  return JSON.parse(text) as unknown;
+}
+
+function existingPrivateTarget(path: string): void {
+  privateDirectory(dirname(path));
+  try {
+    const stat = lstatSync(path);
+    if (!stat.isFile() || stat.isSymbolicLink())
+      throw new TypeError(`private state target is not a regular file: ${path}`);
+    const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    try {
+      privateRegularFile(path, fd);
+    } finally {
+      closeSync(fd);
+    }
+  } catch (error) {
+    if (errno(error) !== "ENOENT") throw error;
+  }
+}
+
+export function writePrivateJsonAtomic(path: string, value: unknown, maxBytes: number): void {
+  privateDirectory(dirname(path));
+  const serialized = JSON.stringify(value);
+  if (serialized === undefined) throw new TypeError("private state must be JSON-compatible");
+  const bytes = Buffer.from(`${serialized}\n`, "utf8");
+  if (bytes.length > maxBytes) throw new RangeError(`private state file exceeds ${maxBytes} bytes`);
+  const temporary = `${path}.tmp-${randomBytes(12).toString("hex")}`;
+  let fd: number | undefined;
+  let operationError: unknown;
+  let operationFailed = false;
+  try {
+    fd = openSync(
+      temporary,
+      constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0),
+      FILE_MODE,
+    );
+    chmodSync(temporary, FILE_MODE);
+    writeFileSync(fd, bytes);
+    closeSync(fd);
+    fd = undefined;
+    existingPrivateTarget(path);
+    // Atomic rename publishes complete JSON; power-loss durability is not promised.
+    renameSync(temporary, path);
+  } catch (error) {
+    operationFailed = true;
+    operationError = error;
+  }
+
+  let cleanupError: unknown;
+  let cleanupFailed = false;
+  if (fd !== undefined) {
+    try {
+      closeSync(fd);
+    } catch (error) {
+      cleanupFailed = true;
+      cleanupError = error;
+    }
+  }
+  try {
+    unlinkSync(temporary);
+  } catch (error) {
+    if (errno(error) !== "ENOENT" && !cleanupFailed) {
+      cleanupFailed = true;
+      cleanupError = error;
+    }
+  }
+  if (operationFailed) throw operationError;
+  if (cleanupFailed) throw cleanupError;
+}
+
+export function withPrivateFileLock<T>(path: string, action: () => T): T {
+  privateDirectory(dirname(path));
+  const lock = `${path}.lock`;
+  const token = randomBytes(16).toString("hex");
+  let fd: number;
+  try {
+    fd = openSync(
+      lock,
+      constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0),
+      FILE_MODE,
+    );
+  } catch (error) {
+    if (errno(error) === "EEXIST") throw new PrivateFileBusyError();
+    throw error;
+  }
+  let failure: unknown;
+  try {
+    chmodSync(lock, FILE_MODE);
+    writeFileSync(fd, token, "utf8");
+  } catch (error) {
+    failure = error;
+    throw error;
+  } finally {
+    closeSync(fd);
+    if (failure !== undefined) {
+      try {
+        unlinkSync(lock);
+      } catch {
+        // Preserve the lock initialization failure.
+      }
+    }
+  }
+
+  let result!: T;
+  let actionError: unknown;
+  let actionFailed = false;
+  try {
+    result = action();
+  } catch (error) {
+    actionFailed = true;
+    actionError = error;
+  }
+
+  let cleanupError: unknown;
+  try {
+    const bytes = readPrivateBytes(lock, 64);
+    if (bytes?.toString("utf8") === token) unlinkSync(lock);
+  } catch (error) {
+    cleanupError = error;
+  }
+  if (actionFailed) throw actionError;
+  if (cleanupError !== undefined) throw cleanupError;
+  return result;
+}
+
+export function listPrivateJsonFiles(directory: string): readonly string[] {
+  privateDirectory(directory);
+  const files: string[] = [];
+  for (const name of readdirSync(directory)) {
+    const path = join(directory, name);
+    const stat = lstatSync(path);
+    if (stat.isSymbolicLink())
+      throw new TypeError(`private state cannot contain symlinks: ${path}`);
+    if (!stat.isFile()) throw new TypeError(`private state contains an unsupported entry: ${path}`);
+    if (name.endsWith(".json")) {
+      const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+      try {
+        privateRegularFile(path, fd);
+      } finally {
+        closeSync(fd);
+      }
+      files.push(path);
+      continue;
+    }
+    if (name.endsWith(".json.lock") || /\.json\.tmp-[a-f0-9]{24}$/u.test(name)) {
+      const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+      try {
+        privateRegularFile(path, fd);
+      } finally {
+        closeSync(fd);
+      }
+      continue;
+    }
+    throw new TypeError(`private state contains an unsupported entry: ${path}`);
+  }
+  return files.toSorted();
+}

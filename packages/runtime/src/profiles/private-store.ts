@@ -1,0 +1,449 @@
+import { createHash, randomUUID } from "node:crypto";
+import { dirname, join } from "node:path";
+
+import {
+  PrivateFileBusyError,
+  listPrivateJsonFiles,
+  openPrivateSubdirectory,
+  readPrivateJson,
+  withPrivateFileLock,
+  writePrivateJsonAtomic,
+} from "../storage/private-files.ts";
+import { ProfileDraftCatalog, type ProfileRevision } from "./drafts.ts";
+import {
+  REMOVE,
+  type ProfileDefinition,
+  type ProfileEntry,
+  type ProfileSection,
+  type SectionSource,
+} from "./resolve.ts";
+
+const PROFILE_FILE_LIMIT = 1_048_576;
+const VALUE_TAG = "__sypi_private_profile_value_v1__";
+const SECTIONS = new Set<ProfileSection>([
+  "authReferences",
+  "appearance",
+  "permissionRequests",
+  "pluginConfiguration",
+]);
+
+type StoredProfile =
+  | {
+      readonly schemaVersion: 1;
+      readonly id: string;
+      readonly status: "available";
+      readonly definition: unknown;
+    }
+  | {
+      readonly schemaVersion: 1;
+      readonly id: string;
+      readonly status: "deleted";
+      readonly revision: string;
+    };
+
+type StoredProfileState =
+  | { readonly status: "missing" }
+  | { readonly status: "available"; readonly revision: string }
+  | { readonly status: "deleted"; readonly revision: string };
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    [Object.prototype, null].includes(Object.getPrototypeOf(value))
+  );
+}
+
+function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
+  const actual = Object.keys(value);
+  return actual.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+}
+
+function validId(value: unknown): value is string {
+  return (
+    typeof value === "string" && value.length > 0 && value.length <= 256 && !value.includes("\0")
+  );
+}
+
+function profilePath(directory: string, id: string): string {
+  const name = createHash("sha256").update(id).digest("hex");
+  return join(directory, `${name}.json`);
+}
+
+function encodeProfileValue(value: unknown, depth = 0, active = new Set<object>()): unknown {
+  if (depth > 64) throw new TypeError("profile nesting exceeds 64");
+  if (value === REMOVE) return { [VALUE_TAG]: "remove" };
+  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (Array.isArray(value)) {
+    if (active.has(value)) throw new TypeError("cyclic profile data");
+    active.add(value);
+    const encoded = value.map((item: unknown) => encodeProfileValue(item, depth + 1, active));
+    active.delete(value);
+    return encoded;
+  }
+  if (!isObject(value)) throw new TypeError("profile data must be JSON-compatible");
+  if (active.has(value)) throw new TypeError("cyclic profile data");
+  active.add(value);
+  const entries = Object.entries(value).map(([key, item]) => [
+    key,
+    encodeProfileValue(item, depth + 1, active),
+  ]);
+  active.delete(value);
+  if (Object.hasOwn(value, VALUE_TAG)) return { [VALUE_TAG]: "object", entries };
+  return Object.fromEntries(entries);
+}
+
+function decodeProfileValue(value: unknown, depth = 0): unknown {
+  if (depth > 64) throw new TypeError("profile nesting exceeds 64");
+  if (Array.isArray(value))
+    return value.map((item: unknown) => decodeProfileValue(item, depth + 1));
+  if (!isObject(value)) return value;
+  if (Object.hasOwn(value, VALUE_TAG)) {
+    if (exactKeys(value, [VALUE_TAG]) && value[VALUE_TAG] === "remove") return REMOVE;
+    if (
+      exactKeys(value, [VALUE_TAG, "entries"]) &&
+      value[VALUE_TAG] === "object" &&
+      Array.isArray(value["entries"])
+    ) {
+      const decoded: Record<string, unknown> = Object.create(null);
+      for (const pair of value["entries"]) {
+        if (!Array.isArray(pair) || pair.length !== 2 || typeof pair[0] !== "string")
+          throw new TypeError("profile object escape is malformed");
+        if (Object.hasOwn(decoded, pair[0])) throw new TypeError("duplicate profile object key");
+        decoded[pair[0]] = decodeProfileValue(pair[1], depth + 1);
+      }
+      return decoded;
+    }
+    throw new TypeError("unsupported private profile value tag");
+  }
+  const decoded: Record<string, unknown> = Object.create(null);
+  for (const [key, item] of Object.entries(value))
+    decoded[key] = decodeProfileValue(item, depth + 1);
+  return decoded;
+}
+
+function validSource(value: unknown): value is SectionSource {
+  if (!isObject(value) || typeof value["kind"] !== "string") return false;
+  if (value["kind"] === "none") return exactKeys(value, ["kind"]);
+  if (value["kind"] === "follow")
+    return (
+      exactKeys(value, ["kind", "profileId", "section"]) &&
+      validId(value["profileId"]) &&
+      typeof value["section"] === "string" &&
+      SECTIONS.has(value["section"] as ProfileSection)
+    );
+  if (value["kind"] === "snapshot")
+    return (
+      exactKeys(value, ["kind", "section"]) &&
+      isObject(value["section"]) &&
+      exactKeys(value["section"], ["values", "provenance"]) &&
+      isObject(value["section"]["values"]) &&
+      isObject(value["section"]["provenance"])
+    );
+  return false;
+}
+
+function validateDefinition(value: unknown, id: string): ProfileDefinition {
+  if (
+    !isObject(value) ||
+    !exactKeys(value, ["id", "displayName", "revision", "sections"]) ||
+    value["id"] !== id ||
+    typeof value["displayName"] !== "string" ||
+    value["displayName"].length === 0 ||
+    typeof value["revision"] !== "string" ||
+    value["revision"].length === 0 ||
+    !isObject(value["sections"])
+  ) {
+    throw new TypeError(`private profile ${id} has an invalid definition`);
+  }
+  for (const [section, raw] of Object.entries(value["sections"])) {
+    if (!SECTIONS.has(section as ProfileSection) || !isObject(raw))
+      throw new TypeError(`private profile ${id} has an unsupported section`);
+    if (Object.keys(raw).some((key) => key !== "source" && key !== "local"))
+      throw new TypeError(`private profile ${id} has an unsupported section field`);
+    if (Object.hasOwn(raw, "source") && !validSource(raw["source"]))
+      throw new TypeError(`private profile ${id} has an invalid section source`);
+    if (Object.hasOwn(raw, "local") && !isObject(raw["local"]))
+      throw new TypeError(`private profile ${id} has an invalid local section`);
+  }
+  return value as unknown as ProfileDefinition;
+}
+
+function freezeTree<T>(value: T, seen = new Set<object>()): T {
+  if (value === null || typeof value !== "object" || seen.has(value)) return value;
+  seen.add(value);
+  for (const child of Object.values(value)) freezeTree(child, seen);
+  return Object.freeze(value);
+}
+
+function validateRecord(
+  path: string,
+  raw: unknown,
+): { readonly id: string; readonly entry: ProfileEntry; readonly state: StoredProfileState } {
+  if (
+    !isObject(raw) ||
+    raw["schemaVersion"] !== 1 ||
+    !validId(raw["id"]) ||
+    typeof raw["status"] !== "string"
+  ) {
+    throw new TypeError(`private profile file is malformed: ${path}`);
+  }
+  const id = raw["id"];
+  if (path !== profilePath(dirname(path), id))
+    throw new TypeError(`private profile file identity does not match its name: ${path}`);
+  if (
+    raw["status"] === "available" &&
+    exactKeys(raw, ["schemaVersion", "id", "status", "definition"])
+  ) {
+    const definition = validateDefinition(decodeProfileValue(raw["definition"]), id);
+    return {
+      id,
+      entry: freezeTree({ status: "available" as const, definition }),
+      state: { status: "available", revision: definition.revision },
+    };
+  }
+  if (
+    raw["status"] === "deleted" &&
+    exactKeys(raw, ["schemaVersion", "id", "status", "revision"]) &&
+    typeof raw["revision"] === "string" &&
+    raw["revision"].length > 0
+  ) {
+    return {
+      id,
+      entry: Object.freeze({ status: "deleted" }),
+      state: { status: "deleted", revision: raw["revision"] },
+    };
+  }
+  throw new TypeError(`private profile file has unsupported state: ${path}`);
+}
+
+function sameState(left: StoredProfileState, right: StoredProfileState): boolean {
+  if (left.status !== right.status) return false;
+  if (left.status === "missing" || right.status === "missing") return true;
+  return left.revision === right.revision;
+}
+
+function stateOf(record: StoredProfile | undefined): StoredProfileState {
+  if (!record) return { status: "missing" };
+  return record.status === "available"
+    ? {
+        status: "available",
+        revision: String((record.definition as Record<string, unknown>)["revision"]),
+      }
+    : { status: "deleted", revision: record.revision };
+}
+
+function sortedIds(ids: Iterable<string>): readonly string[] {
+  return [...new Set(ids)].toSorted();
+}
+
+export interface PrivateProfileStoreOptions {
+  readonly stateDirectory: string;
+  readonly workspaceDirectory: string;
+}
+
+export class PrivateProfileStore {
+  readonly #directory: string;
+  #observed: Map<string, StoredProfile> | undefined;
+
+  constructor(options: PrivateProfileStoreOptions) {
+    this.#directory = openPrivateSubdirectory(
+      options.stateDirectory,
+      options.workspaceDirectory,
+      "profiles",
+    );
+  }
+
+  listProfiles(): readonly ProfileDefinition[] {
+    return Object.freeze(
+      [...this.loadProfiles().values()]
+        .filter(
+          (entry): entry is Extract<ProfileEntry, { status: "available" }> =>
+            entry.status === "available",
+        )
+        .map((entry) => entry.definition),
+    );
+  }
+
+  loadProfile(profileId: string): ProfileEntry | undefined {
+    if (!validId(profileId)) throw new TypeError("profile id is invalid");
+    return this.loadProfiles().get(profileId);
+  }
+
+  loadProfiles(): ReadonlyMap<string, ProfileEntry> {
+    const records = this.#readAll();
+    if (!this.#observed) this.#observed = records;
+    return new Map([...records].map(([id, record]) => [id, this.#entry(record)]));
+  }
+
+  create(profile: ProfileDefinition, revisions: readonly ProfileRevision[]): readonly string[] {
+    if (!this.#observed) this.loadProfiles();
+    const path = profilePath(this.#directory, profile.id);
+    try {
+      // ponytail: one catalog lock; per-profile locks only if write throughput warrants it.
+      return withPrivateFileLock(join(this.#directory, ".catalog.json"), () => {
+        const current = this.#readAll();
+        const changed = this.#changedIds(current, revisions);
+        if (!sameState(this.#observedState(profile.id), stateOf(current.get(profile.id))))
+          return sortedIds([...changed, profile.id]);
+        if (current.has(profile.id)) return sortedIds([...changed, profile.id]);
+        if (changed.length > 0) return changed;
+        const record = this.#availableRecord(profile);
+        writePrivateJsonAtomic(path, record, PROFILE_FILE_LIMIT);
+        this.#observed?.set(profile.id, record);
+        return [];
+      });
+    } catch (error) {
+      if (error instanceof PrivateFileBusyError) return [profile.id];
+      throw error;
+    }
+  }
+
+  save(profile: ProfileDefinition, revisions: readonly ProfileRevision[]): readonly string[] {
+    if (!this.#observed) this.loadProfiles();
+    const path = profilePath(this.#directory, profile.id);
+    try {
+      return withPrivateFileLock(join(this.#directory, ".catalog.json"), () => {
+        const current = this.#readAll();
+        const changed = this.#changedIds(current, revisions);
+        if (!sameState(this.#observedState(profile.id), stateOf(current.get(profile.id))))
+          return sortedIds([...changed, profile.id]);
+        if (changed.length > 0) return changed;
+        const record = this.#availableRecord(profile);
+        writePrivateJsonAtomic(path, record, PROFILE_FILE_LIMIT);
+        this.#observed?.set(profile.id, record);
+        return [];
+      });
+    } catch (error) {
+      if (error instanceof PrivateFileBusyError) return [profile.id];
+      throw error;
+    }
+  }
+
+  delete(profileId: string): boolean {
+    if (!validId(profileId)) throw new TypeError("profile id is invalid");
+    if (!this.#observed) this.loadProfiles();
+    const path = profilePath(this.#directory, profileId);
+    try {
+      return withPrivateFileLock(join(this.#directory, ".catalog.json"), () => {
+        const current = this.#readAll();
+        if (!sameState(this.#observedState(profileId), stateOf(current.get(profileId))))
+          return false;
+        const prior = current.get(profileId);
+        if (prior?.status === "deleted") return true;
+        const priorState = stateOf(prior);
+        const record: StoredProfile = {
+          schemaVersion: 1,
+          id: profileId,
+          status: "deleted",
+          revision: priorState.status === "available" ? priorState.revision : randomUUID(),
+        };
+        writePrivateJsonAtomic(path, record, PROFILE_FILE_LIMIT);
+        this.#observed?.set(profileId, record);
+        return true;
+      });
+    } catch (error) {
+      if (error instanceof PrivateFileBusyError) return false;
+      throw error;
+    }
+  }
+
+  #readAll(): Map<string, StoredProfile> {
+    const records = new Map<string, StoredProfile>();
+    for (const path of listPrivateJsonFiles(this.#directory)) {
+      const name = path.split(/[\\/]/u).at(-1);
+      if (!name || !/^[a-f0-9]{64}\.json$/u.test(name))
+        throw new TypeError(`private profile file name is invalid: ${path}`);
+      const parsed = readPrivateJson(path, PROFILE_FILE_LIMIT);
+      const validated = validateRecord(path, parsed);
+      const { id, state } = validated;
+      const record: StoredProfile =
+        state.status === "deleted"
+          ? {
+              schemaVersion: 1,
+              id,
+              status: "deleted",
+              revision: state.revision,
+            }
+          : {
+              schemaVersion: 1,
+              id,
+              status: "available",
+              definition: (validated.entry as Extract<ProfileEntry, { status: "available" }>)
+                .definition,
+            };
+      if (records.has(id)) throw new TypeError(`duplicate private profile identity: ${id}`);
+      records.set(id, record);
+    }
+    return records;
+  }
+
+  #entry(record: StoredProfile): ProfileEntry {
+    if (record.status === "deleted") return Object.freeze({ status: "deleted" });
+    const definition = validateDefinition(record.definition, record.id);
+    return freezeTree({ status: "available" as const, definition });
+  }
+
+  #availableRecord(profile: ProfileDefinition): StoredProfile {
+    if (!validId(profile.id)) throw new TypeError("profile id is invalid");
+    validateDefinition(profile, profile.id);
+    return {
+      schemaVersion: 1,
+      id: profile.id,
+      status: "available",
+      definition: encodeProfileValue(profile),
+    };
+  }
+
+  #observedState(profileId: string): StoredProfileState {
+    return stateOf(this.#observed?.get(profileId));
+  }
+
+  #changedIds(
+    current: ReadonlyMap<string, StoredProfile>,
+    revisions: readonly ProfileRevision[],
+  ): readonly string[] {
+    const changed: string[] = [];
+    for (const { profileId } of revisions) {
+      if (!sameState(this.#observedState(profileId), stateOf(current.get(profileId))))
+        changed.push(profileId);
+    }
+    return sortedIds(changed);
+  }
+}
+
+export class PrivateProfileCatalog extends ProfileDraftCatalog {
+  readonly #store: PrivateProfileStore;
+
+  constructor(
+    input: ConstructorParameters<typeof ProfileDraftCatalog>[0],
+    store: PrivateProfileStore,
+  ) {
+    const profiles = new Map(input.profiles);
+    for (const [id, entry] of store.loadProfiles()) profiles.set(id, entry);
+    super({ ...input, profiles }, store);
+    this.#store = store;
+  }
+
+  listProfiles(): readonly ProfileDefinition[] {
+    return this.#store.listProfiles();
+  }
+
+  loadProfile(profileId: string): ProfileEntry | undefined {
+    return this.#store.loadProfile(profileId);
+  }
+}
+
+export function openPrivateProfileStore(options: PrivateProfileStoreOptions): PrivateProfileStore {
+  return new PrivateProfileStore(options);
+}
+
+export function openPrivateProfileCatalog(
+  input: ConstructorParameters<typeof ProfileDraftCatalog>[0] & PrivateProfileStoreOptions,
+): PrivateProfileCatalog {
+  const { stateDirectory, workspaceDirectory, ...catalogInput } = input;
+  const store = openPrivateProfileStore({ stateDirectory, workspaceDirectory });
+  return new PrivateProfileCatalog(catalogInput, store);
+}
