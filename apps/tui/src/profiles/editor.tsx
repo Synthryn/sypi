@@ -73,8 +73,8 @@ export function createProfileEditor(
   let deletePromptOpen = false;
   let deletePromptProfileId: string | null = null;
   let deletePromptRevision = -1;
-  let profileState: "available" | "deleted" | "unknown" = "available";
-  const profileDeletionStates = new Map<string, "deleted" | "unknown">();
+  let profileState: "available" | "pending" | "deleted" | "unknown" = "available";
+  const profileDeletionStates = new Map<string, "pending" | "deleted" | "unknown">();
   const profileName = new TextInputController({ maxLength: 120 });
 
   const appSource = createAppSource({
@@ -109,7 +109,7 @@ export function createProfileEditor(
                 id="profile-editor-close"
                 label="Close editor"
                 commandId="profile.close.request"
-                disabled={saving}
+                disabled={saving || profileState === "pending"}
                 className="bg-surface"
               >
                 Close
@@ -126,7 +126,7 @@ export function createProfileEditor(
                 {
                   id: "draft",
                   label: "profile",
-                  value: saving ? "saving" : "temporary",
+                  value: saving || profileState === "pending" ? "saving" : "temporary",
                   tone: "accent",
                 },
               ]}
@@ -197,7 +197,7 @@ export function createProfileEditor(
             </Stack>
             <Input
               controller={profileName}
-              disabled={saving}
+              disabled={saving || profileState === "pending"}
               label="New profile name"
               placeholder="Profile name"
             />
@@ -205,7 +205,7 @@ export function createProfileEditor(
               <Button
                 label="Create profile"
                 commandId="profile.create"
-                disabled={saving}
+                disabled={saving || profileState === "pending"}
                 className="bg-raised"
               >
                 Create profile
@@ -393,6 +393,7 @@ export function createProfileEditor(
     source,
     requestClose(): void {
       if (disposed || closed || saving || closePromptOpen || deletePromptOpen) return;
+      if (profileState === "pending") return;
       if (profileState !== "available") {
         closePresentation();
         return;
@@ -515,8 +516,6 @@ export function createProfileEditor(
         identity.id !== profileId
       )
         return;
-      const stillSelected = (): boolean =>
-        !disposed && !closed && revision === selectionRevision && identity.id === profileId;
       if (!peer.deleteProfile) {
         deletePromptOpen = false;
         deletePromptProfileId = null;
@@ -525,13 +524,17 @@ export function createProfileEditor(
         return;
       }
       saving = true;
+      profileState = "pending";
+      profileDeletionStates.set(profileId, "pending");
+      resolved = null;
       status = "Deleting profile";
       deletePromptOpen = false;
       deletePromptProfileId = null;
       refresh();
       const settle = (state: "deleted" | "unknown"): void => {
+        if (profileDeletionStates.get(profileId) !== "pending") return;
         profileDeletionStates.set(profileId, state);
-        if (!stillSelected()) return;
+        if (disposed || closed || identity.id !== profileId) return;
         saving = false;
         profileState = state;
         resolved = null;
@@ -639,7 +642,7 @@ export function createProfileEditor(
       );
     },
     create(): void {
-      if (closed || disposed) return;
+      if (closed || disposed || profileState === "pending") return;
       const profileId = identity.id;
       const revision = selectionRevision;
       const displayName = profileName.snapshot.value;
@@ -663,11 +666,13 @@ export function createProfileEditor(
       identity = next;
       profileState = profileDeletionStates.get(next.id) ?? "available";
       status =
-        profileState === "deleted"
-          ? "Profile deleted · future defaults"
-          : profileState === "unknown"
-            ? "Delete failed · outcome unknown; profile may have changed"
-            : "Temporary preview · Save to publish";
+        profileState === "pending"
+          ? "Deletion in progress"
+          : profileState === "deleted"
+            ? "Profile deleted · future defaults"
+            : profileState === "unknown"
+              ? "Delete failed · outcome unknown; profile may have changed"
+              : "Temporary preview · Save to publish";
       loadProfile();
       refresh();
     },

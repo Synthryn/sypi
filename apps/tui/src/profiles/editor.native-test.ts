@@ -1331,12 +1331,19 @@ void test("profile deletion keeps admitted settings and future defaults", async 
   assert.equal(admittedSnapshot.profile.sections.appearance.values["theme"], "dark");
 
   const boundPeer = createProfileEditorPeer(catalog, "profile-delete-editor");
-  let deleteCalls = 0;
+  const deleteCalls = new Map<string, number>();
+  let delayNextDelete = false;
+  let releaseDelete: (() => void) | undefined;
   const peer: ProfileEditorPeer = {
     ...boundPeer,
     deleteProfile(profileId) {
-      deleteCalls++;
-      return boundPeer.deleteProfile?.(profileId);
+      deleteCalls.set(profileId, (deleteCalls.get(profileId) ?? 0) + 1);
+      const result = boundPeer.deleteProfile?.(profileId);
+      if (!delayNextDelete) return result;
+      delayNextDelete = false;
+      const acknowledgment = deferred<void>();
+      releaseDelete = () => acknowledgment.resolve(undefined);
+      return acknowledgment.promise;
     },
   };
   const frame = new TextEncoder().encode(
@@ -1356,6 +1363,81 @@ void test("profile deletion keeps admitted settings and future defaults", async 
   const replay = replayEventProjection(frame, []);
   assert.equal(replay.status, "applied");
   if (replay.status !== "applied") throw new Error("initial runtime snapshot was rejected");
+
+  const raceEditor = createProfileEditor(
+    { id: "profile-personal", label: "Personal" },
+    peer,
+    () => {},
+  );
+  let raceRenderer: ReturnType<typeof testRender>;
+  try {
+    raceRenderer = testRender(raceEditor.source, {
+      viewport: { columns: 40, rows: 28 },
+      actions: {
+        "profile.delete.request": () => raceEditor.requestDelete(),
+        "profile.delete.confirm": () => raceEditor.confirmDelete(),
+        "profile.delete.cancel": () => raceEditor.cancelDelete(),
+        "profile.create": () => raceEditor.create(),
+        "profile.close.request": () => raceEditor.requestClose(),
+      },
+    });
+  } catch (cause) {
+    raceEditor.dispose();
+    throw cause;
+  }
+  try {
+    assert.equal(raceRenderer.native.acknowledgement.accepted, true);
+    const request = await raceRenderer.user.clickTarget(
+      raceRenderer.screen.getByRole("button", { name: "Delete profile" }),
+    );
+    assertAction(request, "pointer", "profile.delete.request");
+    await raceRenderer.user.idle();
+    delayNextDelete = true;
+    const confirm = await raceRenderer.user.clickTarget(
+      raceRenderer.screen.getByRole("button", { name: "Confirm delete" }),
+    );
+    assertAction(confirm, "pointer", "profile.delete.confirm");
+    await raceRenderer.user.idle();
+    assert.ok(raceRenderer.screen.captureText().includes("Deleting profile"));
+    assert.equal(deleteCalls.get("profile-personal"), 1);
+    assert.ok(releaseDelete);
+
+    raceEditor.updateSelectedProfile({ id: "profile-next", label: "Next" });
+    await raceRenderer.user.idle();
+    assert.ok(raceRenderer.screen.captureText().includes("Profile: Next"));
+    raceEditor.updateSelectedProfile({ id: "profile-personal", label: "Personal" });
+    await raceRenderer.user.idle();
+    const pendingFrame = raceRenderer.screen.captureText();
+    assert.ok(pendingFrame.includes("Profile: Personal"), pendingFrame);
+    assert.ok(pendingFrame.includes("Deletion in progress"), pendingFrame);
+    const deleteControl = raceRenderer.screen.getByRole("button", { name: "Delete profile" });
+    assert.equal(deleteControl.node?.state.disabled, true);
+    const blockedDelete = await raceRenderer.user.clickTarget(deleteControl);
+    assert.ok(blockedDelete.ok);
+    assert.equal(blockedDelete.value.pointer?.activated, false);
+    raceEditor.requestDelete();
+    raceEditor.confirmDelete();
+    assert.equal(deleteCalls.get("profile-personal"), 1);
+
+    releaseDelete();
+    await raceRenderer.user.idle();
+    await raceEditor.source.whenIdle();
+    const terminalFrame = raceRenderer.screen.captureText();
+    assert.ok(terminalFrame.includes("Profile: Personal"), terminalFrame);
+    assert.ok(terminalFrame.includes("Profile deleted · future defaults"), terminalFrame);
+    assert.equal(deleteCalls.get("profile-personal"), 1);
+    assert.equal(theme(catalog, "future-client", "profile-next"), "light");
+    const futurePersonal = catalog.resolve("future-client", "profile-personal");
+    assert.ok(
+      futurePersonal.warnings.some(
+        ({ profileId, reason }) => profileId === "profile-personal" && reason === "deleted-source",
+      ),
+    );
+  } finally {
+    assert.equal(raceRenderer.dispose().ok, true);
+    raceEditor.dispose();
+  }
+
   const workspace = createClientWorkspace({
     initialSnapshotFrame: frame,
     initialSnapshot: {
@@ -1408,22 +1490,9 @@ void test("profile deletion keeps admitted settings and future defaults", async 
     );
     assertAction(cancel, "pointer", "profile.delete.cancel");
     await renderer.user.idle();
-    assert.equal(deleteCalls, 0);
+    assert.equal(deleteCalls.get("profile-work") ?? 0, 0);
     assert.equal(theme(catalog, "future-client", "profile-work"), "dark");
     assert.deepEqual(catalog.resolve("future-client", "profile-work").warnings, []);
-
-    const staleEditor = createProfileEditor(
-      { id: "profile-personal", label: "Personal" },
-      peer,
-      () => {},
-    );
-    staleEditor.requestDelete();
-    staleEditor.updateSelectedProfile({ id: "profile-next", label: "Next" });
-    staleEditor.confirmDelete();
-    assert.equal(deleteCalls, 0);
-    assert.equal(theme(catalog, "future-client", "profile-personal"), "light");
-    assert.equal(theme(catalog, "future-client", "profile-next"), "light");
-    staleEditor.dispose();
 
     await requestDelete();
     const confirm = await renderer.user.clickTarget(
@@ -1432,7 +1501,7 @@ void test("profile deletion keeps admitted settings and future defaults", async 
     assertAction(confirm, "pointer", "profile.delete.confirm");
     await renderer.screen.waitForText(/Profile deleted/u);
     await renderer.user.idle();
-    assert.equal(deleteCalls, 1);
+    assert.equal(deleteCalls.get("profile-work"), 1);
     const deletedFrame = renderer.screen.captureText();
     assert.ok(deletedFrame.includes("Profile deleted"), deletedFrame);
     assert.ok(deletedFrame.includes("future defaults"), deletedFrame);
@@ -1446,7 +1515,7 @@ void test("profile deletion keeps admitted settings and future defaults", async 
     assert.equal(admittedSnapshot.profile.sections.appearance.values["theme"], "dark");
 
     workspace.actions["profile.delete.request"]();
-    assert.equal(deleteCalls, 1);
+    assert.equal(deleteCalls.get("profile-work"), 1);
     const profileName = renderer.screen.getByRole("textbox", { name: "New profile name" });
     assert.equal((await renderer.user.clickTarget(profileName)).ok, true);
     assert.equal((await renderer.user.fill("Fresh")).ok, true);
@@ -1473,14 +1542,14 @@ void test("profile deletion keeps admitted settings and future defaults", async 
     assert.ok(reopenedFrame.includes("Profile: Work"), reopenedFrame);
     assert.ok(reopenedFrame.includes("Profile deleted"), reopenedFrame);
     workspace.actions["profile.delete.request"]();
-    assert.equal(deleteCalls, 1);
+    assert.equal(deleteCalls.get("profile-work"), 1);
     const closeDeleted = await renderer.user.clickTarget(
       renderer.screen.getByRole("button", { name: "Close editor" }),
     );
     assertAction(closeDeleted, "pointer", "profile.close.request");
     await renderer.user.idle();
     workspace.actions["profile.delete.confirm"]();
-    assert.equal(deleteCalls, 1);
+    assert.equal(deleteCalls.get("profile-work"), 1);
   } finally {
     assert.equal(renderer.dispose().ok, true);
     workspace.source.dispose();
