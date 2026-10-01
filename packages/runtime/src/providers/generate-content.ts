@@ -28,6 +28,11 @@ export interface GenerateContentRequest {
   readonly signal?: AbortSignal;
 }
 
+interface RequestSnapshot {
+  readonly body: string;
+  readonly candidateCount: number;
+}
+
 export interface GenerateContentRawEvent {
   readonly type: string;
   readonly sseEvent: string | null;
@@ -131,12 +136,15 @@ interface PinnedSelection {
 interface MutableCandidate {
   readonly index: number;
   readonly chunks: ControlObject[];
+  text: string;
+  reflectionText: string;
   finishReason?: string;
   finishMessage?: string;
 }
 
 interface StreamState {
   readonly selection: PinnedSelection;
+  readonly candidateCount: number;
   readonly events: GenerateContentRawEvent[];
   readonly candidates: Map<number, MutableCandidate>;
   textBytes: number;
@@ -246,7 +254,7 @@ function payloadReflectsCredential(value: ControlValue, apiKey: string): boolean
   return false;
 }
 
-function requestBody(body: ControlObject, apiKey: string): string {
+function requestBody(body: ControlObject, apiKey: string): RequestSnapshot {
   const original = parseRpcEnvelope(
     encodeRpcNotification("provider.generate-content.snapshot", body),
   );
@@ -275,6 +283,28 @@ function requestBody(body: ControlObject, apiKey: string): string {
   if (payloadReflectsCredential(fields, apiKey)) {
     throw new TypeError("request body must not contain the selected API key");
   }
+  const generationConfig = fields["generationConfig"];
+  if (generationConfig !== undefined && !isObject(generationConfig)) {
+    throw new TypeError("generationConfig must be a native object");
+  }
+  const camelCandidateCount = generationConfig?.["candidateCount"];
+  const snakeCandidateCount = generationConfig?.["candidate_count"];
+  if (
+    camelCandidateCount !== undefined &&
+    snakeCandidateCount !== undefined &&
+    camelCandidateCount !== snakeCandidateCount
+  ) {
+    throw new TypeError("generationConfig candidate count is ambiguous");
+  }
+  const candidateCount = camelCandidateCount ?? snakeCandidateCount ?? 1;
+  if (
+    typeof candidateCount !== "number" ||
+    !Number.isSafeInteger(candidateCount) ||
+    candidateCount < 1 ||
+    candidateCount > MAX_CANDIDATES
+  ) {
+    throw new TypeError("generationConfig candidate count must be a bounded positive integer");
+  }
   const encoded = parseRpcEnvelope(
     encodeRpcNotification(
       "provider.generate-content.snapshot",
@@ -286,7 +316,7 @@ function requestBody(body: ControlObject, apiKey: string): string {
   }
   const result = JSON.stringify(encoded.params);
   if (result === undefined) throw new TypeError("GenerateContent request body must be JSON data");
-  return result;
+  return Object.freeze({ body: result, candidateCount });
 }
 
 function bytes(value: string): number {
@@ -351,6 +381,31 @@ function boundedIndex(value: ControlValue | undefined): number {
   return value;
 }
 
+function candidateIndex(value: ControlValue | undefined, candidateCount: number): number {
+  if (value === undefined) {
+    if (candidateCount === 1) return 0;
+    protocolError("candidate-index-required");
+  }
+  const index = boundedIndex(value);
+  if (index >= candidateCount) protocolError("candidate-index-out-of-range");
+  return index;
+}
+
+function candidateTexts(candidate: ControlObject): { text: string; reflectionText: string } {
+  const content = candidate["content"];
+  if (!isObject(content) || !Array.isArray(content["parts"])) {
+    return { text: "", reflectionText: "" };
+  }
+  let visibleText = "";
+  let reflectionText = "";
+  for (const part of content["parts"]) {
+    if (!isObject(part) || typeof part["text"] !== "string") continue;
+    reflectionText += part["text"];
+    if (part["thought"] !== true) visibleText += part["text"];
+  }
+  return { text: visibleText, reflectionText };
+}
+
 function validateFunctionCalls(state: StreamState, candidate: ControlObject): void {
   const content = candidate["content"];
   if (content === undefined) return;
@@ -394,7 +449,7 @@ function updateCandidates(state: StreamState, payload: ControlObject): void {
   const seen = new Set<number>();
   for (const raw of rawCandidates) {
     if (!isObject(raw)) protocolError("malformed-candidate");
-    const index = boundedIndex(raw["index"]);
+    const index = candidateIndex(raw["index"], state.candidateCount);
     if (seen.has(index)) protocolError("duplicate-candidate-index");
     seen.add(index);
     const current = state.candidates.get(index);
@@ -407,13 +462,24 @@ function updateCandidates(state: StreamState, payload: ControlObject): void {
     if (finishMessage !== undefined) {
       requiredText(finishMessage, "malformed-finish-message", 4096);
     }
+    const texts = candidateTexts(raw);
+    if (
+      reflectsCredential(
+        (current?.reflectionText ?? "") + texts.reflectionText,
+        state.selection.apiKey,
+      )
+    ) {
+      protocolError("credential-reflected-in-response");
+    }
     validateFunctionCalls(state, raw);
     let candidate = current;
     if (candidate === undefined) {
       if (state.candidates.size >= MAX_CANDIDATES) protocolError("candidate-limit-exceeded");
-      candidate = { index, chunks: [] };
+      candidate = { index, chunks: [], text: "", reflectionText: "" };
       state.candidates.set(index, candidate);
     }
+    candidate.text += texts.text;
+    candidate.reflectionText += texts.reflectionText;
     candidate.chunks.push(raw);
     if (typeof finishReason === "string") candidate.finishReason = finishReason;
     if (typeof finishMessage === "string") candidate.finishMessage = finishMessage;
@@ -467,8 +533,6 @@ function processEvent(
     data: event.data,
     payload,
   });
-  state.events.push(raw);
-
   const rawUsage = payload["usageMetadata"];
   if (rawUsage !== undefined) {
     if (!isObject(rawUsage)) protocolError("malformed-usage-metadata");
@@ -487,9 +551,11 @@ function processEvent(
   const rawError = payload["error"];
   if (rawError !== undefined) {
     if (!isObject(rawError)) protocolError("malformed-provider-error");
+    state.events.push(raw);
     return providerError(rawError);
   }
   updateCandidates(state, payload);
+  state.events.push(raw);
   return undefined;
 }
 
@@ -526,20 +592,10 @@ function candidateResults(
     [...state.candidates.values()]
       .toSorted((left, right) => left.index - right.index)
       .map((candidate) => {
-        let textValue = "";
-        for (const chunk of candidate.chunks) {
-          const content = chunk["content"];
-          if (!isObject(content) || !Array.isArray(content["parts"])) continue;
-          for (const part of content["parts"]) {
-            if (isObject(part) && typeof part["text"] === "string" && part["thought"] !== true) {
-              textValue += part["text"];
-            }
-          }
-        }
         return Object.freeze({
           index: candidate.index,
           chunks: Object.freeze([...candidate.chunks]),
-          text: textValue,
+          text: candidate.text,
           functionCalls: exposeCalls ? functionCalls(candidate) : Object.freeze([]),
           finishReason: candidate.finishReason ?? null,
           finishMessage: candidate.finishMessage ?? null,
@@ -623,7 +679,21 @@ async function cancelBody(response: Response): Promise<void> {
 }
 
 function hasCompleteSseFrame(tail: string): boolean {
-  return /(?:\r\n|\r|\n){2}$/u.test(tail);
+  let lineEndings = 0;
+  for (let index = tail.length - 1; index >= 0;) {
+    const code = tail.charCodeAt(index);
+    if (code === 0x0a) {
+      lineEndings++;
+      index -= index > 0 && tail.charCodeAt(index - 1) === 0x0d ? 2 : 1;
+    } else if (code === 0x0d) {
+      lineEndings++;
+      index--;
+    } else {
+      break;
+    }
+    if (lineEndings === 2) return true;
+  }
+  return false;
 }
 
 /** Internal Gemini Developer API boundary; it never executes calls, persists, retries, or falls back. */
@@ -632,10 +702,11 @@ export async function requestGenerateContent(
   fetcher: typeof fetch = fetch,
 ): Promise<GenerateContentResult> {
   const selection = pinSelection(request.selection);
-  const body = requestBody(request.body, selection.apiKey);
+  const snapshot = requestBody(request.body, selection.apiKey);
   const signal = request.signal;
   const state: StreamState = {
     selection,
+    candidateCount: snapshot.candidateCount,
     events: [],
     candidates: new Map(),
     textBytes: 0,
@@ -655,7 +726,7 @@ export async function requestGenerateContent(
         accept: "text/event-stream",
         "x-goog-api-key": selection.apiKey,
       },
-      body,
+      body: snapshot.body,
       redirect: "manual",
       ...(signal === undefined ? {} : { signal }),
     });

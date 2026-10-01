@@ -11,7 +11,7 @@ const selected = {
   model: "gemini-3.8-flash",
 };
 
-function body() {
+function body(candidateCount = 2) {
   return {
     contents: [
       { role: "user", parts: [{ text: "Check Oslo weather 🌍" }] },
@@ -36,7 +36,7 @@ function body() {
         ],
       },
     ],
-    generationConfig: { candidateCount: 2, temperature: 0.2 },
+    generationConfig: { candidateCount, temperature: 0.2 },
     providerOpaqueRequest: { retained: true, revision: 7 },
   };
 }
@@ -216,6 +216,49 @@ it("GenerateContent streams retain candidate and signature ownership", async () 
   });
   expect(JSON.stringify(result)).not.toContain(selected.apiKey);
 
+  const omittedSingleIndex = await requestGenerateContent(
+    { selection: selected, body: body(1) },
+    async () =>
+      responseFrom(
+        sse(
+          {
+            candidates: [
+              {
+                content: { role: "model", parts: [{ text: "single candidate" }] },
+                finishReason: "STOP",
+              },
+            ],
+          },
+          "single-index-omitted",
+        ),
+      ),
+  );
+  expect(omittedSingleIndex.status).toBe("completed");
+  expect(omittedSingleIndex.candidates.map(({ index }) => index)).toEqual([0]);
+
+  const omittedMultiIndex = await requestGenerateContent(
+    { selection: selected, body: body(2) },
+    async () =>
+      responseFrom(
+        sse(
+          {
+            candidates: [
+              {
+                content: { role: "model", parts: [{ text: "ambiguous candidate" }] },
+                finishReason: "STOP",
+              },
+            ],
+          },
+          "multi-index-omitted",
+        ),
+      ),
+  );
+  expect(omittedMultiIndex).toMatchObject({
+    status: "unknown",
+    error: { kind: "protocol", reason: "candidate-index-required" },
+  });
+  expect(omittedMultiIndex.events).toEqual([]);
+
   let requests = 0;
   for (const [status, expected] of [
     [401, "unauthorized"],
@@ -248,6 +291,33 @@ it("GenerateContent streams retain candidate and signature ownership", async () 
   );
   expect(incomplete.status).toBe("incomplete");
   expect(incomplete.candidates.map(({ functionCalls }) => functionCalls)).toEqual([[]]);
+
+  const completedCall = sse(
+    {
+      candidates: [
+        chunk(
+          0,
+          {
+            role: "model",
+            parts: [{ functionCall: { name: "lookup_weather", args: { city: "Oslo" } } }],
+          },
+          "STOP",
+        ),
+      ],
+    },
+    "completed-call",
+  );
+  const truncatedAfterCall = await requestGenerateContent(
+    { selection: selected, body: body(1) },
+    async () =>
+      responseFrom(completedCall + 'data: {"usageMetadata":{"totalTokenCount":16}}\r\n', 17),
+  );
+  expect(truncatedAfterCall).toMatchObject({
+    status: "unknown",
+    error: { kind: "protocol", reason: "truncated-sse-frame" },
+  });
+  expect(truncatedAfterCall.events).toHaveLength(1);
+  expect(truncatedAfterCall.candidates.map(({ functionCalls }) => functionCalls)).toEqual([[]]);
 
   const blocked = await requestGenerateContent({ selection: selected, body: body() }, async () =>
     responseFrom(sse({ promptFeedback: { blockReason: "SAFETY" } }, "blocked")),
@@ -323,6 +393,64 @@ it("GenerateContent streams retain candidate and signature ownership", async () 
   );
   expect(decodedReflection.status).toBe("unknown");
   expect(decodedReflection.events).toEqual([]);
+
+  const reflectedPrefix = selected.apiKey.slice(0, 10);
+  const reflectedSuffix = selected.apiKey.slice(10);
+  const splitFrameReflection = await requestGenerateContent(
+    { selection: selected, body: body(1) },
+    async () =>
+      responseFrom(
+        sse(
+          { candidates: [chunk(0, { role: "model", parts: [{ text: reflectedPrefix }] })] },
+          "key-prefix",
+        ) +
+          sse(
+            {
+              candidates: [chunk(0, { role: "model", parts: [{ text: reflectedSuffix }] }, "STOP")],
+            },
+            "key-suffix",
+          ),
+        31,
+      ),
+  );
+  expect(splitFrameReflection).toMatchObject({
+    status: "unknown",
+    error: { kind: "protocol", reason: "credential-reflected-in-response" },
+  });
+  expect(splitFrameReflection.events).toHaveLength(1);
+  expect(
+    splitFrameReflection.candidates.map(({ text, functionCalls }) => [text, functionCalls]),
+  ).toEqual([[reflectedPrefix, []]]);
+  expect(JSON.stringify(splitFrameReflection)).not.toContain(selected.apiKey);
+
+  const splitPartReflection = await requestGenerateContent(
+    { selection: selected, body: body(1) },
+    async () =>
+      responseFrom(
+        sse(
+          {
+            candidates: [
+              chunk(
+                0,
+                {
+                  role: "model",
+                  parts: [{ text: reflectedPrefix }, { text: reflectedSuffix }],
+                },
+                "STOP",
+              ),
+            ],
+          },
+          "split-key-parts",
+        ),
+      ),
+  );
+  expect(splitPartReflection).toMatchObject({
+    status: "unknown",
+    error: { kind: "protocol", reason: "credential-reflected-in-response" },
+  });
+  expect(splitPartReflection.events).toEqual([]);
+  expect(splitPartReflection.candidates).toEqual([]);
+  expect(JSON.stringify(splitPartReflection)).not.toContain(selected.apiKey);
 
   let invalidRequestCalls = 0;
   await expect(
