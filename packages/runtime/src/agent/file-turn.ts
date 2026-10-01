@@ -139,6 +139,7 @@ export function runAdmittedResponsesFileLoop(input: {
   readonly journal: Journal;
   readonly maxModelRequests: number;
   readonly fetcher?: typeof fetch;
+  readonly onProgress?: (text: string) => void;
 }): Promise<AdmittedResponsesFileTurnResult> {
   const maxModelRequests = input.maxModelRequests;
   if (!Number.isSafeInteger(maxModelRequests) || maxModelRequests < 1) {
@@ -153,6 +154,7 @@ function runFileTurn(
     readonly selection: ResponsesSelection;
     readonly journal: Journal;
     readonly fetcher?: typeof fetch;
+    readonly onProgress?: (text: string) => void;
   },
   mode: FileTurnMode,
   maxModelRequests: number,
@@ -160,6 +162,7 @@ function runFileTurn(
   const admitted = input.admitted;
   const journal = input.journal;
   const fetcher = input.fetcher;
+  const onProgress = input.onProgress;
   const selection = Object.freeze({
     accountId: input.selection.accountId,
     apiKey: input.selection.apiKey,
@@ -171,7 +174,7 @@ function runFileTurn(
     provider: "responses",
     signature: [selection.accountId, selection.apiKey, selection.model, mode, maxModelRequests],
     execute: (scope) =>
-      executeTurn(admitted, selection, journal, fetcher, mode, maxModelRequests, scope),
+      executeTurn(admitted, selection, journal, fetcher, mode, maxModelRequests, scope, onProgress),
     shouldSuspend: (turn) =>
       turn.status === "continuation-required" || turn.status === "reconciliation-required",
     suspendedResult,
@@ -194,6 +197,7 @@ async function executeTurn(
   mode: FileTurnMode,
   maxModelRequests: number,
   scope: JournalScope,
+  onProgress: ((text: string) => void) | undefined,
 ): Promise<AdmittedResponsesFileTurnResult> {
   const admission = admitted.admission;
   const message = admission.message;
@@ -232,6 +236,7 @@ async function executeTurn(
       phase: bounded ? (roundNumber === 1 ? "initial" : "continuation") : "loop-round",
       selection,
       body: freezeFileTurnValue({ input: currentInput, tools: TOOL_DEFINITIONS }),
+      ...(onProgress === undefined ? {} : { onProgress }),
       ...(fetcher === undefined ? {} : { fetcher }),
     });
     if (round.status === "reconcile") {
@@ -324,6 +329,7 @@ async function requestRound(input: {
   readonly selection: ResponsesSelection;
   readonly body: ControlObject;
   readonly fetcher?: typeof fetch;
+  readonly onProgress?: (text: string) => void;
 }): Promise<
   | { readonly status: "response"; readonly response: ResponsesResult }
   | {
@@ -347,9 +353,14 @@ async function requestRound(input: {
 
   let response: ResponsesResult;
   try {
+    const request = {
+      selection: input.selection,
+      body: input.body,
+      ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
+    };
     response = input.fetcher
-      ? await requestResponses({ selection: input.selection, body: input.body }, input.fetcher)
-      : await requestResponses({ selection: input.selection, body: input.body });
+      ? await requestResponses(request, input.fetcher)
+      : await requestResponses(request);
   } catch {
     return { status: "reconcile", reason: "provider-outcome" };
   }

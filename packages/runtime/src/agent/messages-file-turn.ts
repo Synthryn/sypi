@@ -120,6 +120,7 @@ export function runAdmittedMessagesFileLoop(input: {
   readonly maxModelRequests: number;
   readonly maxOutputTokens: number;
   readonly fetcher?: typeof fetch;
+  readonly onProgress?: (text: string) => void;
 }): Promise<AdmittedMessagesFileTurnResult> {
   const maxModelRequests = input.maxModelRequests;
   const maxOutputTokens = input.maxOutputTokens;
@@ -133,6 +134,7 @@ export function runAdmittedMessagesFileLoop(input: {
   const admitted = input.admitted;
   const journal = input.journal;
   const fetcher = input.fetcher;
+  const onProgress = input.onProgress;
   const selection = Object.freeze({
     accountId: input.selection.accountId,
     apiKey: input.selection.apiKey,
@@ -159,6 +161,7 @@ export function runAdmittedMessagesFileLoop(input: {
         fetcher,
         maxModelRequests,
         maxOutputTokens,
+        onProgress,
       ),
     shouldSuspend: (turn) =>
       turn.status === "continuation-required" || turn.status === "reconciliation-required",
@@ -182,6 +185,7 @@ async function executeMessagesFileLoop(
   fetcher: typeof fetch | undefined,
   maxModelRequests: number,
   maxOutputTokens: number,
+  onProgress: ((text: string) => void) | undefined,
 ): Promise<AdmittedMessagesFileTurnResult> {
   const admission = admitted.admission;
   const message = admission.message;
@@ -218,6 +222,7 @@ async function executeMessagesFileLoop(
       phase: "loop-round",
       selection,
       body,
+      ...(onProgress === undefined ? {} : { onProgress }),
       ...(fetcher === undefined ? {} : { fetcher }),
     });
     if (round.status === "reconcile") {
@@ -335,6 +340,7 @@ async function requestRound(input: {
   readonly selection: MessagesSelection;
   readonly body: ControlObject;
   readonly fetcher?: typeof fetch;
+  readonly onProgress?: (text: string) => void;
 }): Promise<
   | { readonly status: "response"; readonly response: MessagesResult }
   | {
@@ -358,9 +364,14 @@ async function requestRound(input: {
 
   let response: MessagesResult;
   try {
+    const request = {
+      selection: input.selection,
+      body: input.body,
+      ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
+    };
     response = input.fetcher
-      ? await requestMessages({ selection: input.selection, body: input.body }, input.fetcher)
-      : await requestMessages({ selection: input.selection, body: input.body });
+      ? await requestMessages(request, input.fetcher)
+      : await requestMessages(request);
   } catch {
     return { status: "reconcile", reason: "provider-outcome" };
   }

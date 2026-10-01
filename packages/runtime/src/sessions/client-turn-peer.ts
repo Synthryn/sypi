@@ -4,9 +4,12 @@ import {
   runAdmittedResponsesFileLoop,
   type AdmittedResponsesFileTurnResult,
 } from "../agent/file-turn.ts";
+import { runAdmittedMessagesFileLoop } from "../agent/messages-file-turn.ts";
 import type { ResponsesSelection } from "../providers/responses.ts";
+import type { MessagesSelection } from "../providers/messages.ts";
 import type { ClientSubmitResult } from "./client-submit.ts";
 import type { Journal } from "../storage/journal.ts";
+import type { ManagedFileExecution } from "../tools/managed-files.ts";
 
 interface ClientTurnDisplayIdentity {
   readonly identity: EventHistoryIdentity;
@@ -22,6 +25,12 @@ export type ClientTurnDisplayResult =
       readonly status: Exclude<AdmittedResponsesFileTurnResult["status"], "completed">;
     });
 
+export type ClientTurnProgress = ClientTurnDisplayIdentity & {
+  readonly actualExecution: ManagedFileExecution;
+  readonly status: "progress";
+  readonly text: string;
+};
+
 export interface ClientAdmissionUncertainAcknowledgment {
   readonly status: "reconciliation-required";
   readonly sequenceId: string;
@@ -29,7 +38,15 @@ export interface ClientAdmissionUncertainAcknowledgment {
 
 type ClientSubmitter = (frame: Uint8Array) => Promise<ClientSubmitResult>;
 
-// Duplicate peers share the admitted object, so its display result is published only once.
+type ClientTurnProvider =
+  | { readonly provider?: "responses"; readonly selection: ResponsesSelection }
+  | {
+      readonly provider: "messages";
+      readonly selection: MessagesSelection;
+      readonly maxOutputTokens: number;
+    };
+
+// A terminal display is attempted once per admitted object, even if its callback fails.
 const publishedTurns = new WeakSet<object>();
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -48,25 +65,39 @@ function requestSequenceId(params: unknown): string | undefined {
 }
 
 /** Binds client submit frames to an already-trusted runtime handler and provider selection. */
-export function createRuntimeClientPeer(input: {
-  readonly submit: ClientSubmitter;
-  readonly selection: ResponsesSelection;
-  readonly journal: Journal;
-  readonly maxModelRequests: number;
-  readonly publish: (result: ClientTurnDisplayResult) => boolean;
-  readonly fetcher?: typeof fetch;
-}): {
+export function createRuntimeClientPeer(
+  input: {
+    readonly submit: ClientSubmitter;
+    readonly journal: Journal;
+    readonly maxModelRequests: number;
+    readonly publish: (result: ClientTurnDisplayResult) => boolean;
+    readonly publishProgress?: (progress: ClientTurnProgress) => boolean;
+    readonly fetcher?: typeof fetch;
+  } & ClientTurnProvider,
+): {
   readonly sendFrame: (frame: Uint8Array) => Promise<void | ClientAdmissionUncertainAcknowledgment>;
   dispose(): void;
 } {
   const submit = input.submit;
   const journal = input.journal;
+  const provider = input.provider ?? "responses";
   const selection = Object.freeze({ ...input.selection });
   const maxModelRequests = input.maxModelRequests;
+  const maxOutputTokens = input.provider === "messages" ? input.maxOutputTokens : undefined;
+  if (provider !== "responses" && provider !== "messages") {
+    throw new TypeError("runtime client peer provider is unsupported");
+  }
   if (!Number.isSafeInteger(maxModelRequests) || maxModelRequests < 1) {
     throw new TypeError("maximum model requests must be a positive safe integer");
   }
+  if (
+    provider === "messages" &&
+    (maxOutputTokens === undefined || !Number.isSafeInteger(maxOutputTokens) || maxOutputTokens < 1)
+  ) {
+    throw new TypeError("maximum output tokens must be a positive safe integer");
+  }
   const publish = input.publish;
+  const publishProgress = input.publishProgress;
   const fetcher = input.fetcher;
   let disposed = false;
 
@@ -102,37 +133,72 @@ export function createRuntimeClientPeer(input: {
     }
 
     const admitted = submission.admitted;
-    let outcome:
-      | { readonly status: "completed"; readonly text: string }
-      | { readonly status: Exclude<AdmittedResponsesFileTurnResult["status"], "completed"> };
-    try {
-      const turn = await runAdmittedResponsesFileLoop({
-        admitted,
-        selection,
-        journal,
-        maxModelRequests,
-        ...(fetcher === undefined ? {} : { fetcher }),
-      });
-      outcome =
-        turn.status === "completed"
-          ? { status: "completed", text: turn.text }
-          : { status: turn.status };
-    } catch {
-      outcome = { status: "reconciliation-required" };
-    }
-    if (disposed || publishedTurns.has(admitted.admission)) return;
-
     const { scope } = admitted.admission;
-    const displayResult: ClientTurnDisplayResult = Object.freeze({
+    const displayIdentity = Object.freeze({
       identity: Object.freeze({ ...scope.identity }),
       clientId: scope.clientId,
       submissionId: scope.submissionId,
       profileId: admitted.admission.profileId,
       sequence: admitted.admission.sequence,
+    });
+    const actualExecution = Object.freeze({ ...admitted.execution });
+    const onProgress = (text: string): void => {
+      if (disposed || publishedTurns.has(admitted.admission) || !publishProgress) return;
+      try {
+        publishProgress(
+          Object.freeze({ ...displayIdentity, actualExecution, status: "progress", text }),
+        );
+      } catch {
+        // Presentation failure does not change or replay admitted provider work.
+      }
+    };
+    let outcome:
+      | { readonly status: "completed"; readonly text: string }
+      | { readonly status: Exclude<AdmittedResponsesFileTurnResult["status"], "completed"> };
+    try {
+      if (provider === "messages") {
+        if (maxOutputTokens === undefined) {
+          throw new TypeError("Messages peer requires a maximum output token count");
+        }
+        const turn = await runAdmittedMessagesFileLoop({
+          admitted,
+          selection,
+          journal,
+          maxModelRequests,
+          maxOutputTokens,
+          onProgress,
+          ...(fetcher === undefined ? {} : { fetcher }),
+        });
+        outcome =
+          turn.status === "completed"
+            ? { status: "completed", text: turn.text }
+            : { status: turn.status };
+      } else {
+        const turn = await runAdmittedResponsesFileLoop({
+          admitted,
+          selection,
+          journal,
+          maxModelRequests,
+          onProgress,
+          ...(fetcher === undefined ? {} : { fetcher }),
+        });
+        outcome =
+          turn.status === "completed"
+            ? { status: "completed", text: turn.text }
+            : { status: turn.status };
+      }
+    } catch {
+      outcome = { status: "reconciliation-required" };
+    }
+    if (disposed || publishedTurns.has(admitted.admission)) return;
+
+    const displayResult: ClientTurnDisplayResult = Object.freeze({
+      ...displayIdentity,
       ...outcome,
     });
+    publishedTurns.add(admitted.admission);
     try {
-      if (publish(displayResult)) publishedTurns.add(admitted.admission);
+      publish(displayResult);
     } catch {
       // Runtime admission already succeeded; display failure must not invite resubmission.
     }

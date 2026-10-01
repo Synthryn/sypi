@@ -3,6 +3,7 @@ import { isAbsolute } from "node:path";
 import type { Journal } from "../storage/journal.ts";
 import {
   createManagedFileTools,
+  type ManagedFileExecution,
   type ManagedFileOwnerPort,
   type ManagedFileToolPort,
   type ManagedFileUserPolicy,
@@ -20,6 +21,7 @@ export type RuntimeFileExecutionResult =
       readonly status: "admitted";
       readonly admission: AcceptedRuntimeSubmission;
       readonly tools: ManagedFileToolPort;
+      readonly execution: ManagedFileExecution;
     }
   | Exclude<RuntimeSubmissionAdmissionResult, { readonly status: "admitted" }>;
 
@@ -92,20 +94,21 @@ export class RuntimeFileExecutionOwner {
         if (profileId !== admission.profileId) {
           throw new TypeError("admitted profile identity does not match its snapshot");
         }
+        const execution = Object.freeze({
+          profileId,
+          runId: randomUUID(),
+          generation: randomUUID(),
+          configRevision: configRevision(admission.profile),
+        });
         const tools = await createManagedFileTools({
           root: this.#workspaceRoot,
-          execution: {
-            profileId,
-            runId: randomUUID(),
-            generation: randomUUID(),
-            configRevision: configRevision(admission.profile),
-          },
+          execution,
           scope: admission.scope,
           policy: this.#policy,
           owner: this.#owner,
           journal: this.#journal,
         });
-        return Object.freeze({ status: "admitted" as const, admission, tools });
+        return Object.freeze({ status: "admitted" as const, admission, tools, execution });
       });
       this.#executions.set(result.admission, created);
       return created;

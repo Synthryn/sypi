@@ -5,6 +5,7 @@ import {
   type ControlObject,
   type ControlValue,
 } from "../../../protocol/src/session-contract.ts";
+import { createSafeProgress } from "./safe-progress.ts";
 
 const ENDPOINT = "https://api.openai.com/v1/responses";
 const MAX_STREAM_BYTES = 4 * 1_048_576;
@@ -25,6 +26,7 @@ export interface ResponsesRequest {
   readonly selection: ResponsesSelection;
   readonly body: ControlObject;
   readonly signal?: AbortSignal;
+  readonly onProgress?: (text: string) => void;
 }
 
 export interface ResponsesRawEvent {
@@ -455,6 +457,7 @@ function sameIdentity(left: ItemIdentity, right: ItemIdentity): boolean {
 
 interface StreamState {
   readonly selection: PinnedSelection;
+  readonly projectProgress: (text: string, complete?: boolean) => boolean;
   readonly events: ResponsesRawEvent[];
   readonly items: Map<number, ItemIdentity>;
   readonly doneItems: Set<number>;
@@ -676,6 +679,9 @@ function processEvent(state: StreamState, raw: ResponsesRawEvent): ResponsesResu
       protocolError("output-text-identity-mismatch");
     }
     appendText(state, contentKey(index, contentIndex), delta);
+    if (!state.projectProgress(partialText(state))) {
+      protocolError("credential-reflected-in-response");
+    }
   } else if (type === "response.output_text.done") {
     const index = boundedIndex(value["output_index"]);
     const contentIndex = boundedIndex(value["content_index"]);
@@ -694,6 +700,9 @@ function processEvent(state: StreamState, raw: ResponsesRawEvent): ResponsesResu
     state.textDone.set(key, final);
   } else if (type === "response.completed") {
     const completed = validateCompletion(state, value);
+    if (!state.projectProgress(completed.text, true)) {
+      protocolError("credential-reflected-in-response");
+    }
     const base = resultBase(state.selection, state.events, completed.text, completed.usage);
     return Object.freeze({ ...base, toolCalls: completed.calls, status: "completed" });
   } else if (type === "response.failed" || type === "error") {
@@ -836,6 +845,7 @@ export async function requestResponses(
   const signal = request.signal;
   const state: StreamState = {
     selection,
+    projectProgress: createSafeProgress(selection.apiKey, request.onProgress),
     events: [],
     items: new Map(),
     doneItems: new Set(),

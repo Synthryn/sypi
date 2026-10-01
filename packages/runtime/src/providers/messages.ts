@@ -6,6 +6,7 @@ import {
   type ControlObject,
   type ControlValue,
 } from "../../../protocol/src/session-contract.ts";
+import { createSafeProgress, reflectsSelectedCredential } from "./safe-progress.ts";
 
 const ENDPOINT = "https://api.anthropic.com/v1/messages";
 const API_VERSION = "2023-06-01";
@@ -37,6 +38,7 @@ export interface MessagesRequest {
   readonly selection: MessagesSelection;
   readonly body: ControlObject;
   readonly signal?: AbortSignal;
+  readonly onProgress?: (text: string) => void;
 }
 
 export interface MessagesRawEvent {
@@ -123,6 +125,7 @@ interface MutableBlock {
 
 interface StreamState {
   readonly selection: PinnedSelection;
+  readonly projectProgress: (text: string, complete?: boolean) => boolean;
   readonly events: MessagesRawEvent[];
   readonly blocks: Map<number, MutableBlock>;
   messageStart?: ControlObject;
@@ -252,20 +255,14 @@ function requestBody(body: ControlObject, model: string, apiKey: string): string
   return result;
 }
 
-function reflectsCredential(value: string | undefined, apiKey: string): boolean {
-  if (value === undefined) return false;
-  if (value.includes(apiKey)) return true;
-  const escapedKey = JSON.stringify(apiKey).slice(1, -1);
-  return escapedKey !== apiKey && value.includes(escapedKey);
-}
-
 function payloadReflectsCredential(value: ControlValue, apiKey: string): boolean {
-  if (typeof value === "string") return value.includes(apiKey);
+  if (typeof value === "string") return reflectsSelectedCredential(value, apiKey);
   if (Array.isArray(value)) return value.some((entry) => payloadReflectsCredential(entry, apiKey));
   if (value !== null && typeof value === "object") {
     return Object.entries(value).some(
       ([key, entry]) =>
-        key.includes(apiKey) || (entry !== undefined && payloadReflectsCredential(entry, apiKey)),
+        reflectsSelectedCredential(key, apiKey) ||
+        (entry !== undefined && payloadReflectsCredential(entry, apiKey)),
     );
   }
   return false;
@@ -511,9 +508,9 @@ function processEvent(
     protocolError("event-limit-exceeded");
   }
   if (
-    reflectsCredential(event.data, state.selection.apiKey) ||
-    reflectsCredential(event.event, state.selection.apiKey) ||
-    reflectsCredential(event.id, state.selection.apiKey)
+    reflectsSelectedCredential(event.data, state.selection.apiKey) ||
+    reflectsSelectedCredential(event.event, state.selection.apiKey) ||
+    reflectsSelectedCredential(event.id, state.selection.apiKey)
   ) {
     protocolError("credential-reflected-in-response");
   }
@@ -687,8 +684,17 @@ function processEvent(
     }
     state.messageStopped = true;
     const calls = completedToolCalls(state);
-    const result = resultBase(state, partialText(state), calls);
+    const finalText = partialText(state);
+    if (!state.projectProgress(finalText, true)) {
+      protocolError("credential-reflected-in-response");
+    }
+    const result = resultBase(state, finalText, calls);
     return Object.freeze({ ...result, status: "completed" });
+  }
+  if (type === "content_block_start" || type === "content_block_delta") {
+    if (!state.projectProgress(partialText(state))) {
+      protocolError("credential-reflected-in-response");
+    }
   }
   return undefined;
 }
@@ -707,6 +713,7 @@ export async function requestMessages(
   const signal = request.signal;
   const state: StreamState = {
     selection,
+    projectProgress: createSafeProgress(selection.apiKey, request.onProgress),
     events: [],
     blocks: new Map(),
     textBytes: 0,
