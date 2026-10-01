@@ -162,6 +162,18 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "profile.close.dismiss": () => {
       if (!disposed) editor.cancelClose();
     },
+    "profile.delete.request": () => {
+      if (!disposed) editor.requestDelete();
+    },
+    "profile.delete.confirm": () => {
+      if (!disposed) editor.confirmDelete();
+    },
+    "profile.delete.cancel": () => {
+      if (!disposed) editor.cancelDelete();
+    },
+    "profile.delete.dismiss": () => {
+      if (!disposed) editor.cancelDelete();
+    },
     "profile.theme.toggle": () => {
       if (!disposed) editor.toggleTheme();
     },

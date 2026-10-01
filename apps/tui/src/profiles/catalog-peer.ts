@@ -27,6 +27,7 @@ export function createProfileEditorPeer(
     discardDraft: (profileId) => catalog.discardDraft(clientId, profileId),
     saveDraft: (profileId) => catalog.saveDraft(clientId, profileId),
     createProfile: (displayName) => catalog.createProfile(randomUUID(), displayName),
+    deleteProfile: (profileId) => catalog.deleteProfile(profileId),
     saveDraftAsCopy: (sourceProfileId, displayName) =>
       catalog.saveDraftAsCopy(clientId, sourceProfileId, randomUUID(), displayName),
   };

@@ -37,6 +37,7 @@ export interface ProfileEditorPeer {
   discardDraft(profileId: string): boolean;
   saveDraft(profileId: string): ProfileDraftSaveResult | Promise<ProfileDraftSaveResult>;
   createProfile(displayName: string): ProfileDraftCreateResult | Promise<ProfileDraftCreateResult>;
+  deleteProfile?(profileId: string): void | Promise<void>;
   saveDraftAsCopy(
     sourceProfileId: string,
     displayName: string,
@@ -69,6 +70,11 @@ export function createProfileEditor(
   let closed = false;
   let closePromptOpen = false;
   let closeStatus = "";
+  let deletePromptOpen = false;
+  let deletePromptProfileId: string | null = null;
+  let deletePromptRevision = -1;
+  let profileState: "available" | "deleted" | "unknown" = "available";
+  const profileDeletionStates = new Map<string, "deleted" | "unknown">();
   const profileName = new TextInputController({ maxLength: 120 });
 
   const appSource = createAppSource({
@@ -79,9 +85,14 @@ export function createProfileEditor(
       const compact = columns <= 40 || rows <= 24;
       const theme = themeValue(resolved);
       const provenance = resolved?.sections.appearance.provenance["/theme"];
+      const deleteAvailable = typeof peer.deleteProfile === "function";
       const canEdit =
-        resolved !== null && resolved.profileId === identity.id && !resolved.draftError;
-      const canUseCurrent = resolved !== null && resolved.profileId === identity.id;
+        profileState === "available" &&
+        resolved !== null &&
+        resolved.profileId === identity.id &&
+        !resolved.draftError;
+      const canUseCurrent =
+        profileState === "available" && resolved !== null && resolved.profileId === identity.id;
       const failed = /conflict|failed|invalid|required/u.test(status);
 
       return (
@@ -174,6 +185,15 @@ export function createProfileEditor(
               >
                 Save
               </Button>
+              <Button
+                id="profile-editor-delete"
+                label={deleteAvailable ? "Delete profile" : "Delete unsupported"}
+                commandId="profile.delete.request"
+                disabled={!deleteAvailable || profileState !== "available" || saving}
+                className="bg-raised"
+              >
+                {deleteAvailable ? "Delete" : "Delete unsupported"}
+              </Button>
             </Stack>
             <Input
               controller={profileName}
@@ -230,19 +250,64 @@ export function createProfileEditor(
               Discard changes
             </Button>
           </ConfirmDialog>
+          <ConfirmDialog
+            columns={columns}
+            label="Delete profile"
+            title={`Delete ${identity.id}?`}
+            message="Future uses defaults."
+            description="Admitted settings stay unchanged."
+            open={deletePromptOpen}
+            invokerId="profile-editor-delete"
+            severity="destructive"
+            confirmLabel="Confirm delete"
+            cancelLabel="Keep profile"
+            confirmCommandId="profile.delete.confirm"
+            cancelCommandId="profile.delete.cancel"
+            closeCommandId="profile.delete.dismiss"
+            defaultAction="cancel"
+            loading={saving}
+          />
         </AppShell>
       );
     },
   });
 
   function loadProfile(): void {
+    if (profileState !== "available") {
+      resolved = null;
+      return;
+    }
+    let opened = true;
     try {
       peer.openDraft(identity.id);
-      resolved = peer.resolveDraft(identity.id);
+    } catch {
+      opened = false;
+    }
+    let current: ResolvedProfile;
+    try {
+      current = peer.resolveDraft(identity.id);
     } catch {
       resolved = null;
       status = "Profile preview unavailable";
+      return;
     }
+    if (
+      current.warnings.some(
+        ({ profileId, reason }) => profileId === identity.id && reason === "deleted-source",
+      )
+    ) {
+      profileState = "deleted";
+      profileDeletionStates.set(identity.id, "deleted");
+      resolved = null;
+      status = "Profile deleted · future defaults";
+      return;
+    }
+    if (!opened) {
+      resolved = null;
+      status = "Profile preview unavailable";
+      return;
+    }
+    resolved = current;
   }
 
   function refresh(): void {
@@ -252,6 +317,8 @@ export function createProfileEditor(
   function closePresentation(): void {
     closed = true;
     closePromptOpen = false;
+    deletePromptOpen = false;
+    deletePromptProfileId = null;
     closeStatus = "";
     saving = false;
     selectionRevision++;
@@ -299,6 +366,7 @@ export function createProfileEditor(
         if (result.status === "created" || result.status === "copied") {
           identity = { id: result.profile.id, label: result.profile.displayName };
           selectionRevision++;
+          profileState = profileDeletionStates.get(identity.id) ?? "available";
           profileName.setValue("");
           status = operation === "create" ? "Profile created" : "Saved as copy";
           loadProfile();
@@ -324,7 +392,11 @@ export function createProfileEditor(
   return {
     source,
     requestClose(): void {
-      if (disposed || closed || saving || closePromptOpen) return;
+      if (disposed || closed || saving || closePromptOpen || deletePromptOpen) return;
+      if (profileState !== "available") {
+        closePresentation();
+        return;
+      }
       try {
         if (peer.hasUnsavedChanges(identity.id)) {
           closeStatus = "";
@@ -408,6 +480,93 @@ export function createProfileEditor(
       closePromptOpen = false;
       closeStatus = "";
       status = "Close canceled · draft kept";
+      refresh();
+    },
+    requestDelete(): void {
+      if (
+        disposed ||
+        closed ||
+        saving ||
+        closePromptOpen ||
+        deletePromptOpen ||
+        profileState !== "available"
+      )
+        return;
+      if (!peer.deleteProfile) {
+        status = "Deletion unsupported by this client";
+        refresh();
+        return;
+      }
+      deletePromptProfileId = identity.id;
+      deletePromptRevision = selectionRevision;
+      deletePromptOpen = true;
+      status = "Delete confirmation required";
+      refresh();
+    },
+    confirmDelete(): void {
+      if (disposed || closed || saving || !deletePromptOpen) return;
+      const profileId = deletePromptProfileId;
+      const revision = deletePromptRevision;
+      if (
+        profileId === null ||
+        disposed ||
+        closed ||
+        revision !== selectionRevision ||
+        identity.id !== profileId
+      )
+        return;
+      const stillSelected = (): boolean =>
+        !disposed && !closed && revision === selectionRevision && identity.id === profileId;
+      if (!peer.deleteProfile) {
+        deletePromptOpen = false;
+        deletePromptProfileId = null;
+        status = "Deletion unsupported by this client";
+        refresh();
+        return;
+      }
+      saving = true;
+      status = "Deleting profile";
+      deletePromptOpen = false;
+      deletePromptProfileId = null;
+      refresh();
+      const settle = (state: "deleted" | "unknown"): void => {
+        profileDeletionStates.set(profileId, state);
+        if (!stillSelected()) return;
+        saving = false;
+        profileState = state;
+        resolved = null;
+        status =
+          state === "deleted"
+            ? "Profile deleted · future defaults"
+            : "Delete failed · outcome unknown; profile may have changed";
+        refresh();
+      };
+      let response: void | Promise<void>;
+      try {
+        response = peer.deleteProfile(profileId);
+      } catch {
+        settle("unknown");
+        return;
+      }
+      void Promise.resolve(response).then(
+        () => {
+          settle("deleted");
+          return null;
+        },
+        () => {
+          settle("unknown");
+          return null;
+        },
+      );
+    },
+    cancelDelete(): void {
+      if (disposed || closed || saving || !deletePromptOpen) return;
+      const profileId = deletePromptProfileId;
+      const revision = deletePromptRevision;
+      deletePromptOpen = false;
+      deletePromptProfileId = null;
+      if (revision !== selectionRevision || profileId !== identity.id) return;
+      status = "Deletion canceled · profile kept";
       refresh();
     },
     toggleTheme(): void {
@@ -498,9 +657,17 @@ export function createProfileEditor(
       selectionRevision++;
       saving = false;
       closePromptOpen = false;
+      deletePromptOpen = false;
+      deletePromptProfileId = null;
       closeStatus = "";
       identity = next;
-      status = "Temporary preview · Save to publish";
+      profileState = profileDeletionStates.get(next.id) ?? "available";
+      status =
+        profileState === "deleted"
+          ? "Profile deleted · future defaults"
+          : profileState === "unknown"
+            ? "Delete failed · outcome unknown; profile may have changed"
+            : "Temporary preview · Save to publish";
       loadProfile();
       refresh();
     },

@@ -6,6 +6,7 @@ import {
   ProfileDraftCatalog,
   type ProfileDraftSaveResult,
 } from "../../../../packages/runtime/src/profiles/drafts.ts";
+import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import type {
   ProfileDefinition,
   ProfileEntry,
@@ -14,6 +15,7 @@ import type {
 } from "../../../../packages/runtime/src/profiles/resolve.ts";
 import { createProfileEditorPeer } from "./catalog-peer.ts";
 import { createProfileEditor, type ProfileEditorPeer } from "./editor.tsx";
+import { createClientWorkspace } from "../app/client-app.tsx";
 
 const schemas: SectionSchemas = {
   authReferences: { kind: "object", fields: {} },
@@ -1285,5 +1287,202 @@ void test("catalog peer publishes native profile edits without crossing clients"
     assert.equal(renderer.dispose().ok, true);
     assert.equal(renderer.snapshot.status, "disposed");
     editor.dispose();
+  }
+});
+
+void test("profile deletion keeps admitted settings and future defaults", async () => {
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map<string, ProfileEntry>([
+      [
+        "profile-work",
+        available("profile-work", "Work", "work-1", {
+          appearance: { local: { theme: "dark" } },
+        }),
+      ],
+      [
+        "profile-personal",
+        available("profile-personal", "Personal", "personal-1", {
+          appearance: { local: { theme: "light" } },
+        }),
+      ],
+      [
+        "profile-next",
+        available("profile-next", "Next", "next-1", {
+          appearance: { local: { theme: "light" } },
+        }),
+      ],
+    ]),
+    schemas,
+    builtin: {
+      revision: "builtin-1",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "light" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    } satisfies ResolutionInput["builtin"],
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  const admitted = catalog.admit("admitted-run", "profile-work");
+  assert.equal(admitted.status, "admitted");
+  if (admitted.status !== "admitted") throw new Error("profile was not admitted");
+  const admittedSnapshot = admitted.snapshot;
+  assert.equal(admittedSnapshot.profile.sections.appearance.values["theme"], "dark");
+
+  const boundPeer = createProfileEditorPeer(catalog, "profile-delete-editor");
+  let deleteCalls = 0;
+  const peer: ProfileEditorPeer = {
+    ...boundPeer,
+    deleteProfile(profileId) {
+      deleteCalls++;
+      return boundPeer.deleteProfile?.(profileId);
+    },
+  };
+  const frame = new TextEncoder().encode(
+    `${JSON.stringify({
+      kind: "snapshot",
+      version: { major: 1, minor: 0 },
+      identity: {
+        runtimeId: "delete-runtime",
+        historyId: "delete-history",
+        sessionId: "delete-session",
+      },
+      cursor: "0",
+      state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "active" },
+      recent: [],
+    })}\n`,
+  );
+  const replay = replayEventProjection(frame, []);
+  assert.equal(replay.status, "applied");
+  if (replay.status !== "applied") throw new Error("initial runtime snapshot was rejected");
+  const workspace = createClientWorkspace({
+    initialSnapshotFrame: frame,
+    initialSnapshot: {
+      connection: "connected",
+      profile: { id: "profile-work", label: "Work" },
+      projection: replay.projection,
+      transcript: [],
+    },
+    profilePeer: peer,
+    requestResync: (reason) => {
+      throw new Error(`unexpected resync request: ${reason}`);
+    },
+    sendFrame: async () => {},
+  });
+  let renderer: ReturnType<typeof testRender>;
+  try {
+    renderer = testRender(workspace.source, {
+      viewport: { columns: 40, rows: 28 },
+      actions: workspace.actions,
+    });
+  } catch (cause) {
+    workspace.source.dispose();
+    throw cause;
+  }
+
+  try {
+    assert.equal(renderer.native.acknowledgement.accepted, true);
+    assert.equal(renderer.native.applied.columns, 40);
+    const profiles = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Profiles" }),
+    );
+    assertAction(profiles, "pointer", "workspace.profiles");
+    await renderer.user.idle();
+    assert.ok(renderer.screen.captureText().includes("Profile: Work"));
+
+    const requestDelete = async (): Promise<void> => {
+      const result = await renderer.user.clickTarget(
+        renderer.screen.getByRole("button", { name: "Delete profile" }),
+      );
+      assertAction(result, "pointer", "profile.delete.request");
+      await renderer.user.idle();
+    };
+    await requestDelete();
+    const confirmation = renderer.screen.captureText().replace(/\s+/gu, " ");
+    assert.ok(confirmation.includes("Delete profile-work?"), confirmation);
+    assert.ok(confirmation.includes("Future uses defaults."), confirmation);
+    assert.ok(confirmation.includes("Admitted settings stay unchanged."), confirmation);
+    const cancel = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Keep profile" }),
+    );
+    assertAction(cancel, "pointer", "profile.delete.cancel");
+    await renderer.user.idle();
+    assert.equal(deleteCalls, 0);
+    assert.equal(theme(catalog, "future-client", "profile-work"), "dark");
+    assert.deepEqual(catalog.resolve("future-client", "profile-work").warnings, []);
+
+    const staleEditor = createProfileEditor(
+      { id: "profile-personal", label: "Personal" },
+      peer,
+      () => {},
+    );
+    staleEditor.requestDelete();
+    staleEditor.updateSelectedProfile({ id: "profile-next", label: "Next" });
+    staleEditor.confirmDelete();
+    assert.equal(deleteCalls, 0);
+    assert.equal(theme(catalog, "future-client", "profile-personal"), "light");
+    assert.equal(theme(catalog, "future-client", "profile-next"), "light");
+    staleEditor.dispose();
+
+    await requestDelete();
+    const confirm = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Confirm delete" }),
+    );
+    assertAction(confirm, "pointer", "profile.delete.confirm");
+    await renderer.screen.waitForText(/Profile deleted/u);
+    await renderer.user.idle();
+    assert.equal(deleteCalls, 1);
+    const deletedFrame = renderer.screen.captureText();
+    assert.ok(deletedFrame.includes("Profile deleted"), deletedFrame);
+    assert.ok(deletedFrame.includes("future defaults"), deletedFrame);
+    const future = catalog.resolve("future-client", "profile-work");
+    assert.equal(future.sections.appearance.values["theme"], "light");
+    assert.ok(
+      future.warnings.some(
+        ({ profileId, reason }) => profileId === "profile-work" && reason === "deleted-source",
+      ),
+    );
+    assert.equal(admittedSnapshot.profile.sections.appearance.values["theme"], "dark");
+
+    workspace.actions["profile.delete.request"]();
+    assert.equal(deleteCalls, 1);
+    const profileName = renderer.screen.getByRole("textbox", { name: "New profile name" });
+    assert.equal((await renderer.user.clickTarget(profileName)).ok, true);
+    assert.equal((await renderer.user.fill("Fresh")).ok, true);
+    await renderer.user.idle();
+    const create = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Create profile" }),
+    );
+    assertAction(create, "pointer", "profile.create");
+    await renderer.screen.waitForText(/Profile created/u);
+    await renderer.user.idle();
+    assert.ok(renderer.screen.captureText().includes("Profile: Fresh"));
+    const close = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Close editor" }),
+    );
+    assertAction(close, "pointer", "profile.close.request");
+    await renderer.user.idle();
+    assert.ok(renderer.screen.queryByRole("textbox", { name: "Message input" }));
+    const reopen = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Profiles" }),
+    );
+    assertAction(reopen, "pointer", "workspace.profiles");
+    await renderer.user.idle();
+    const reopenedFrame = renderer.screen.captureText();
+    assert.ok(reopenedFrame.includes("Profile: Work"), reopenedFrame);
+    assert.ok(reopenedFrame.includes("Profile deleted"), reopenedFrame);
+    workspace.actions["profile.delete.request"]();
+    assert.equal(deleteCalls, 1);
+    const closeDeleted = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Close editor" }),
+    );
+    assertAction(closeDeleted, "pointer", "profile.close.request");
+    await renderer.user.idle();
+    workspace.actions["profile.delete.confirm"]();
+    assert.equal(deleteCalls, 1);
+  } finally {
+    assert.equal(renderer.dispose().ok, true);
+    workspace.source.dispose();
   }
 });
