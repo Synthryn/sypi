@@ -1,3 +1,5 @@
+import { MAX_FILE_READ_BYTES } from "../tools/file-read.ts";
+import { MAX_FILE_SEARCH_QUERY_BYTES, MAX_FILE_SEARCH_RESULTS } from "../tools/file-search.ts";
 import { type ControlObject, type ControlValue } from "../../../protocol/src/session-contract.ts";
 import {
   requestResponses,
@@ -101,6 +103,40 @@ const TOOL_DEFINITIONS = freezeFileTurnValue([
         replacement: { type: "string" },
       },
       required: ["path", "expectedRevision", "replacement"],
+      additionalProperties: false,
+    },
+    strict: true,
+  },
+  {
+    type: "function",
+    name: "search",
+    description: "Search a bounded byte range of an authorized UTF-8 file for a literal query.",
+    parameters: {
+      type: "object",
+      properties: {
+        path: { type: "string", minLength: 1 },
+        query: {
+          type: "string",
+          description: `Non-empty literal UTF-8 query up to ${MAX_FILE_SEARCH_QUERY_BYTES} bytes.`,
+          minLength: 1,
+          maxLength: MAX_FILE_SEARCH_QUERY_BYTES,
+        },
+        range: {
+          type: "object",
+          properties: {
+            offset: { type: "integer", minimum: 0 },
+            length: { type: "integer", minimum: 0, maximum: MAX_FILE_READ_BYTES },
+          },
+          required: ["offset", "length"],
+          additionalProperties: false,
+        },
+        maxResults: {
+          type: "integer",
+          minimum: 1,
+          maximum: MAX_FILE_SEARCH_RESULTS,
+        },
+      },
+      required: ["path", "query", "range", "maxResults"],
       additionalProperties: false,
     },
     strict: true,

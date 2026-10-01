@@ -4,7 +4,13 @@ import { lstat, open, realpath, rename, unlink } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import { JournalConflictError, type Journal, type JournalScope } from "../storage/journal.ts";
-import { MAX_FILE_READ_BYTES, readFileRange } from "./file-read.ts";
+import { MAX_FILE_READ_BYTES, readFileRange, type FileReadRange } from "./file-read.ts";
+import {
+  searchFileRange,
+  validateFileSearchQuery,
+  validateFileSearchRange,
+  validateFileSearchResultLimit,
+} from "./file-search.ts";
 
 export interface ManagedFileExecution {
   readonly profileId: string;
@@ -52,6 +58,13 @@ export interface ManagedFileOwnerPort {
 
 export interface ManagedFileToolPort {
   read(input: { readonly callId: string; readonly path: string }): Promise<ManagedFileToolResult>;
+  search(input: {
+    readonly callId: string;
+    readonly path: string;
+    readonly query: string;
+    readonly range: FileReadRange;
+    readonly maxResults: number;
+  }): Promise<ManagedFileToolResult>;
   edit(input: {
     readonly callId: string;
     readonly path: string;
@@ -66,6 +79,15 @@ export type ManagedFileToolResult =
       readonly operation: "read";
       readonly text: string;
       readonly revision: string;
+    }
+  | {
+      readonly status: "completed";
+      readonly operation: "search";
+      readonly offset: number;
+      readonly requestedBytes: number;
+      readonly bytesRead: number;
+      readonly matches: readonly number[];
+      readonly truncated: boolean;
     }
   | { readonly status: "completed"; readonly operation: "edit"; readonly revision: string }
   | { readonly status: "denied"; readonly reason: "policy" | "revoked" | "approval" }
@@ -530,6 +552,118 @@ export async function createManagedFileTools(input: {
           text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(snapshot.bytes),
           revision: snapshot.revision,
         } as const;
+      });
+    },
+    search: async (untrustedInput: {
+      readonly callId: string;
+      readonly path: string;
+      readonly query: string;
+      readonly range: FileReadRange;
+      readonly maxResults: number;
+    }) => {
+      const args = validateCall(untrustedInput, ["callId", "path", "query", "range", "maxResults"]);
+      const callId = nonEmptyText(args["callId"], "tool call id");
+      const resource = filePath(root, args["path"]);
+      const query = args["query"];
+      validateFileSearchQuery(query);
+      const rangeValue = args["range"];
+      if (!hasOnlyKeys(rangeValue, ["offset", "length"])) {
+        throw new TypeError("file search range contains missing or unsupported fields");
+      }
+      const range = validateFileSearchRange(rangeValue);
+      if (range.length > MAX_FILE_READ_BYTES) {
+        throw new RangeError(`file search range must not exceed ${MAX_FILE_READ_BYTES} bytes`);
+      }
+      const maxResults = validateFileSearchResultLimit(args["maxResults"]);
+      if (typeof query !== "string") throw new TypeError("file search query must be a string");
+
+      const grant = grantFor("read", resource.path);
+      if (!grant) return { status: "denied", reason: "policy" } as const;
+      if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
+      const identity = await identifyResource(root, resource.path);
+      if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
+      const operation = {
+        kind: "managed-file-search",
+        ...operationIdentity({ root, resource, identity, execution, scope, grantId: grant.id }),
+        query,
+        offset: range.offset,
+        length: range.length,
+        maxResults,
+      };
+      const signature = digest(Buffer.from(JSON.stringify({ callId, operation })));
+      return withCall(callId, signature, async () => {
+        const intent = await inputJournalIntent(options.journal, scope, callId, operation);
+        const prior = priorEffect(intent);
+        if (prior) return prior;
+        if (await revoked(grant.id)) {
+          return (
+            (await cancelIntent(options.journal, scope, callId)) ?? {
+              status: "denied",
+              reason: "revoked",
+            }
+          );
+        }
+
+        let handle: Awaited<ReturnType<typeof open>> | undefined;
+        try {
+          await checkPathComponents(root, resource.path);
+          handle = await open(resource.path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+          const before = await handle.stat({ bigint: true });
+          if (!before.isFile())
+            throw new TypeError("managed file tools support regular files only");
+          if (!sameResource(resourceIdentity(before), identity)) {
+            throw new Error("managed file changed before search");
+          }
+          if (await revoked(grant.id)) {
+            return (
+              (await cancelIntent(options.journal, scope, callId)) ?? {
+                status: "denied",
+                reason: "revoked",
+              }
+            );
+          }
+
+          const searched = await searchFileRange(handle, query, range, maxResults);
+          const after = await handle.stat({ bigint: true });
+          if (
+            !sameResource(resourceIdentity(after), identity) ||
+            before.size !== after.size ||
+            before.mtimeNs !== after.mtimeNs ||
+            before.ctimeNs !== after.ctimeNs
+          ) {
+            throw new Error("managed file changed during search");
+          }
+          if (await revoked(grant.id)) {
+            return (
+              (await cancelIntent(options.journal, scope, callId)) ?? {
+                status: "denied",
+                reason: "revoked",
+              }
+            );
+          }
+          if (!(await finish(options.journal, scope, callId, "completed"))) {
+            return { status: "reconcile", reason: "result-unavailable" } as const;
+          }
+          if ((await revoked(grant.id)) || !hasCurrentAuthority(grant.id)) {
+            return { status: "reconcile", reason: "prior-effect" } as const;
+          }
+          return {
+            status: "completed",
+            operation: "search",
+            offset: searched.offset,
+            requestedBytes: searched.requestedBytes,
+            bytesRead: searched.bytesRead,
+            matches: Object.freeze([...searched.matches]),
+            truncated: searched.truncated,
+          } as const;
+        } catch (error) {
+          if (!(await finish(options.journal, scope, callId, "failed"))) {
+            return { status: "reconcile", reason: "result-unavailable" } as const;
+          }
+          throw error;
+        } finally {
+          await handle?.close();
+        }
       });
     },
     edit: async (untrustedInput: {

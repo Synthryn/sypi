@@ -47,15 +47,42 @@ function checkedRange(range: FileReadRange): FileReadRange {
     throw new TypeError("file search requires an explicit byte range");
   }
   const { offset, length } = range;
-  if (typeof offset !== "number" || !Number.isSafeInteger(length) || length < 0) {
-    throw new RangeError(
-      "file search range requires a numeric offset and non-negative safe length",
-    );
+  if (!Number.isSafeInteger(offset) || offset < 0) {
+    throw new RangeError("file search offset must be a non-negative safe integer");
+  }
+  if (!Number.isSafeInteger(length) || length < 0) {
+    throw new RangeError("file search length must be a non-negative safe integer");
   }
   if (!Number.isSafeInteger(offset + length)) {
     throw new RangeError("file search range exceeds safe integer bounds");
   }
   return { offset, length };
+}
+
+function checkedMaxResults(value: unknown): number {
+  if (
+    typeof value !== "number" ||
+    !Number.isSafeInteger(value) ||
+    value < 1 ||
+    value > MAX_FILE_SEARCH_RESULTS
+  ) {
+    throw new RangeError(
+      "file search result limit must be between 1 and " + MAX_FILE_SEARCH_RESULTS,
+    );
+  }
+  return value;
+}
+
+export function validateFileSearchQuery(value: unknown): void {
+  checkedQuery(value);
+}
+
+export function validateFileSearchRange(value: unknown): FileReadRange {
+  return checkedRange(value as FileReadRange);
+}
+
+export function validateFileSearchResultLimit(value: unknown): number {
+  return checkedMaxResults(value);
 }
 
 function appendMatches(
@@ -88,11 +115,7 @@ export async function searchFileRange(
 ): Promise<FileSearchResult> {
   const queryBytes = checkedQuery(query);
   const { offset, length } = checkedRange(range);
-  if (!Number.isSafeInteger(maxResults) || maxResults < 1 || maxResults > MAX_FILE_SEARCH_RESULTS) {
-    throw new RangeError(
-      "file search result limit must be between 1 and " + MAX_FILE_SEARCH_RESULTS,
-    );
-  }
+  checkedMaxResults(maxResults);
 
   const matches: number[] = [];
   let bytesRead = 0;

@@ -14,6 +14,7 @@ import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
 import type { ManagedFileApprovalRequest, ManagedFileOwnerPort } from "../tools/managed-files.ts";
 import { MAX_FILE_READ_BYTES } from "../tools/file-read.ts";
+import { MAX_FILE_SEARCH_RESULTS } from "../tools/file-search.ts";
 import { createClientSubmitHandler } from "../sessions/client-submit.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import {
@@ -301,7 +302,7 @@ it("admitted Responses turns execute approved file calls without replay", async 
       );
       expect(body["input"]).toEqual(initialRequest ? initialInput : continuationInput);
       const tools = body["tools"] as readonly Record<string, unknown>[];
-      expect(tools.map((tool) => tool["name"])).toEqual(["read", "edit"]);
+      expect(tools.map((tool) => tool["name"])).toEqual(["read", "edit", "search"]);
       expect(tools.every((tool) => tool["strict"] === true)).toBe(true);
       return syntheticResponse(
         initialRequest ? "response-first-1" : "response-second-1",
@@ -779,7 +780,7 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
         expectedInput.map(parseResponsesToolOutput),
       );
       const tools = body["tools"] as readonly Record<string, unknown>[];
-      expect(tools.map((tool) => tool["name"])).toEqual(["read", "edit"]);
+      expect(tools.map((tool) => tool["name"])).toEqual(["read", "edit", "search"]);
       expect(tools.every((tool) => tool["strict"] === true)).toBe(true);
       expect(await intentOf(openedJournal, admitted.admission.scope, requestId)).toMatchObject({
         outcome: null,
@@ -1162,6 +1163,339 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
     });
     expect(reserved.requests()).toBe(1);
     expect(readFileSync(file, "utf8")).toBe("after-loop\n");
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("admitted file loops search authorized bounded ranges", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-admitted-file-search-loop-"));
+  const workspace = join(temporary, "workspace");
+  const allowed = join(workspace, "allowed");
+  const file = join(allowed, "notes.txt");
+  const privateFile = join(workspace, "private.txt");
+  const prefix = Buffer.from("header🙂:", "utf8");
+  const rangeBytes = Buffer.from("🦊/λ/🦊", "utf8");
+  const originalBytes = Buffer.concat([prefix, rangeBytes, Buffer.from(":tail", "utf8")]);
+  const originalText = originalBytes.toString("utf8");
+  const range = { offset: prefix.length, length: rangeBytes.length };
+  const searchArguments = {
+    path: "allowed/notes.txt",
+    query: "🦊",
+    range,
+    maxResults: 1,
+  };
+  let journal: Journal | undefined;
+  try {
+    mkdirSync(allowed, { recursive: true });
+    writeFileSync(file, originalBytes);
+    writeFileSync(privateFile, "private sentinel\n");
+    const openedJournal = await openJournal(join(temporary, "journal.sqlite"));
+    journal = openedJournal;
+
+    const approvals: ManagedFileApprovalRequest[] = [];
+    const revokedGrants = new Set<string>();
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async (request) => {
+        approvals.push(request);
+        return { approvalId: `approval-${request.callId}` };
+      },
+      isRevoked: (grantId) => revokedGrants.has(grantId),
+      isRevokedNow: (...grantIds) => grantIds.some((grantId) => revokedGrants.has(grantId)),
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: {
+        grants: [{ id: "workspace-access", directory: "allowed", operations: ["read", "edit"] }],
+      },
+      owner,
+      profiles: profiles(),
+      journal: openedJournal,
+    });
+    const admit = async (sequenceId: string) => {
+      const submit = createClientSubmitHandler({
+        runtime,
+        trusted: {
+          identity: { ...identity, sessionId: sequenceId },
+          clientId: `client-${sequenceId}`,
+          execution,
+        },
+      });
+      const submitted = submitFrame(sequenceId, "search the allowed file");
+      const result = await submit(submitted);
+      expect(submissionStatus(result.response)).toBe("admitted");
+      if (!result.admitted) throw new Error("client handler did not retain admission");
+      return result.admitted;
+    };
+    const selection = {
+      accountId: "account-search-loop",
+      apiKey: "synthetic-search-key",
+      model: "synthetic-search-model",
+    };
+    const runScripted = async (
+      sequenceId: string,
+      calls: readonly ControlObject[],
+      options: {
+        readonly beforeInitial?: () => void;
+        readonly onRequest?: (count: number, body: Record<string, unknown>) => void;
+      } = {},
+    ) => {
+      const admitted = await admit(sequenceId);
+      let requests = 0;
+      const turn = await runAdmittedResponsesFileLoop({
+        admitted,
+        selection,
+        journal: openedJournal,
+        maxModelRequests: 3,
+        fetcher: async (_url, init) => {
+          requests += 1;
+          options.onRequest?.(requests, requestBody(init));
+          if (requests === 1) {
+            options.beforeInitial?.();
+            return syntheticResponse(`${sequenceId}-initial`, calls);
+          }
+          return syntheticResponse(`${sequenceId}-final`, [
+            messageItem(`${sequenceId}-message`, "Search complete."),
+          ]);
+        },
+      });
+      return { admitted, requests, turn };
+    };
+    const makeSearchCall = (
+      itemId: string,
+      callId: string,
+      args: Record<string, unknown>,
+    ): ControlObject => functionCall(itemId, callId, "search", JSON.stringify(args));
+
+    const mainAdmission = await admit("search-main");
+    const mainCall = makeSearchCall("item-search", "call-search", searchArguments);
+    const searchResult = {
+      status: "completed",
+      operation: "search",
+      offset: range.offset,
+      requestedBytes: range.length,
+      bytesRead: range.length,
+      matches: [range.offset],
+      truncated: true,
+    };
+    const expectedInput = [
+      { role: "user", content: "search the allowed file" },
+      mainCall,
+      {
+        type: "function_call_output",
+        call_id: "call-search",
+        output: JSON.stringify(searchResult),
+      },
+    ];
+    const mainBodies: Record<string, unknown>[] = [];
+    let mainRequests = 0;
+    const mainTurnPromise = runAdmittedResponsesFileLoop({
+      admitted: mainAdmission,
+      selection,
+      journal: openedJournal,
+      maxModelRequests: 3,
+      fetcher: async (_url, init) => {
+        mainRequests += 1;
+        const body = requestBody(init);
+        mainBodies.push(body);
+        const tools = body["tools"] as readonly Record<string, unknown>[];
+        expect(tools.map((tool) => tool["name"])).toEqual(["read", "edit", "search"]);
+        expect(tools.every((tool) => tool["strict"] === true)).toBe(true);
+        expect(body["input"]).toEqual(
+          mainRequests === 1 ? expectedInput.slice(0, 1) : expectedInput,
+        );
+        if (mainRequests === 1) return syntheticResponse("search-round-one", [mainCall]);
+        return syntheticResponse("search-round-two", [messageItem("search-final", "Found it.")]);
+      },
+    });
+    const mainTurn = await mainTurnPromise;
+    expect(mainTurn).toMatchObject({ status: "completed", text: "Found it." });
+    expect(mainTurn.toolResults).toMatchObject([
+      {
+        callId: "call-search",
+        result: searchResult,
+      },
+    ]);
+    expect(mainRequests).toBe(2);
+    expect(mainBodies).toHaveLength(2);
+    expect(approvals).toHaveLength(0);
+    expect(readFileSync(file)).toEqual(originalBytes);
+    const mainReceipt = await openedJournal.readSubmission(mainAdmission.admission.scope);
+    expect(mainReceipt?.effects.map((effect) => effect.effectId).toSorted()).toEqual(
+      [
+        "__sypi_file_loop_provider_round_1__",
+        "call-search",
+        "__sypi_file_loop_provider_round_2__",
+      ].toSorted(),
+    );
+    expect(mainReceipt?.effects.find((effect) => effect.effectId === "call-search")).toMatchObject({
+      outcome: "completed",
+      recovery: "completed",
+    });
+    expect(
+      mainReceipt?.effects.find(
+        (effect) => effect.effectId === "__sypi_file_loop_provider_round_2__",
+      ),
+    ).toMatchObject({ outcome: "completed", recovery: "completed" });
+
+    const denied = await runScripted("search-denied", [
+      makeSearchCall("item-denied-search", "call-denied-search", {
+        ...searchArguments,
+        path: "private.txt",
+        range: { offset: 0, length: 7 },
+      }),
+    ]);
+    expect(denied.turn).toMatchObject({ status: "completed" });
+    expect(denied.turn.toolResults).toMatchObject([
+      { callId: "call-denied-search", result: { status: "denied", reason: "policy" } },
+    ]);
+    expect(denied.requests).toBe(2);
+    expect(
+      (await openedJournal.readSubmission(denied.admitted.admission.scope))?.effects.map(
+        (effect) => effect.effectId,
+      ),
+    ).not.toContain("call-denied-search");
+    expect(readFileSync(privateFile, "utf8")).toBe("private sentinel\n");
+    expect(readFileSync(file)).toEqual(originalBytes);
+
+    const revokedTurn = await runScripted(
+      "search-revoked",
+      [makeSearchCall("item-revoked-search", "call-revoked-search", searchArguments)],
+      { beforeInitial: () => revokedGrants.add("workspace-access") },
+    );
+    expect(revokedTurn.turn).toMatchObject({ status: "completed" });
+    expect(revokedTurn.turn.toolResults).toMatchObject([
+      { callId: "call-revoked-search", result: { status: "denied", reason: "revoked" } },
+    ]);
+    expect(
+      (await openedJournal.readSubmission(revokedTurn.admitted.admission.scope))?.effects.map(
+        (effect) => effect.effectId,
+      ),
+    ).not.toContain("call-revoked-search");
+    expect(readFileSync(file)).toEqual(originalBytes);
+    revokedGrants.clear();
+
+    const validEdit = (sequenceId: string) =>
+      functionCall(
+        `item-edit-${sequenceId}`,
+        `call-edit-${sequenceId}`,
+        "edit",
+        JSON.stringify({
+          path: "allowed/notes.txt",
+          expectedRevision: revision(originalText),
+          replacement: "must-not-be-written\n",
+        }),
+      );
+    const invalidSearches = [
+      {
+        label: "range",
+        args: { ...searchArguments, range: { offset: 0, length: MAX_FILE_READ_BYTES + 1 } },
+      },
+      { label: "query", args: { ...searchArguments, query: "" } },
+      { label: "limit", args: { ...searchArguments, maxResults: MAX_FILE_SEARCH_RESULTS + 1 } },
+    ];
+    for (const { label, args } of invalidSearches) {
+      const sequenceId = `search-invalid-${label}`;
+      const invalid = await runScripted(sequenceId, [
+        validEdit(sequenceId),
+        makeSearchCall(`item-invalid-${label}`, `call-invalid-${label}`, args),
+      ]);
+      expect(invalid.turn).toMatchObject({
+        status: "invalid-tool-batch",
+        reason: "malformed-call",
+      });
+      expect(invalid.requests).toBe(1);
+      expect(approvals).toHaveLength(0);
+      expect(readFileSync(file)).toEqual(originalBytes);
+      expect(
+        (await openedJournal.readSubmission(invalid.admitted.admission.scope))?.effects.map(
+          (effect) => effect.effectId,
+        ),
+      ).toEqual(["__sypi_file_loop_provider_round_1__"]);
+    }
+
+    const beforeDuplicate = await openedJournal.lastSequence();
+    writeFileSync(file, "x");
+    await expect(
+      mainAdmission.tools.search({
+        callId: "call-search",
+        ...searchArguments,
+      }),
+    ).resolves.toMatchObject({ status: "reconcile", reason: "prior-effect" });
+    expect(await openedJournal.lastSequence()).toBe(beforeDuplicate);
+    await expect(
+      mainAdmission.tools.search({
+        callId: "call-search",
+        ...searchArguments,
+        query: "different query",
+      }),
+    ).rejects.toThrow("effect identity was already recorded with different content");
+    expect(await openedJournal.lastSequence()).toBe(beforeDuplicate);
+    writeFileSync(file, originalBytes);
+
+    const uncertainJournal: Journal = {
+      build: openedJournal.build,
+      admit: (input) => openedJournal.admit(input),
+      recordIntent: (scope, effectId, operation) =>
+        openedJournal.recordIntent(scope, effectId, operation),
+      recordResult: (scope, effectId, outcome) => {
+        if (effectId === "call-search-unknown" && outcome === "completed") {
+          return Promise.reject(new Error("synthetic missing search receipt"));
+        }
+        return openedJournal.recordResult(scope, effectId, outcome);
+      },
+      readSubmission: (scope) => openedJournal.readSubmission(scope),
+      lastSequence: () => openedJournal.lastSequence(),
+      close: () => openedJournal.close(),
+    };
+    const uncertainAdmission = await admitWithJournal(
+      submitFrame,
+      "search-unknown",
+      "retain unknown search outcome",
+      uncertainJournal,
+      owner,
+      workspace,
+    );
+    let uncertainRequests = 0;
+    const uncertainTurn = await runAdmittedResponsesFileLoop({
+      admitted: uncertainAdmission,
+      selection,
+      journal: uncertainJournal,
+      maxModelRequests: 3,
+      fetcher: async () => {
+        uncertainRequests += 1;
+        return syntheticResponse("search-unknown-response", [
+          makeSearchCall("item-search-unknown", "call-search-unknown", searchArguments),
+        ]);
+      },
+    });
+    expect(uncertainTurn).toMatchObject({
+      status: "reconciliation-required",
+      reason: "tool-outcome",
+      toolResults: [
+        {
+          callId: "call-search-unknown",
+          result: { status: "reconcile", reason: "result-unavailable" },
+        },
+      ],
+    });
+    expect(uncertainRequests).toBe(1);
+    expect(
+      await intentOf(uncertainJournal, uncertainAdmission.admission.scope, "call-search-unknown"),
+    ).toMatchObject({ outcome: null, recovery: "outcome-unknown" });
+    const beforeUnknownDuplicate = await openedJournal.lastSequence();
+    writeFileSync(file, "x");
+    await expect(
+      uncertainAdmission.tools.search({
+        callId: "call-search-unknown",
+        ...searchArguments,
+      }),
+    ).resolves.toMatchObject({ status: "reconcile", reason: "outcome-unknown" });
+    expect(await openedJournal.lastSequence()).toBe(beforeUnknownDuplicate);
+    writeFileSync(file, originalBytes);
+    expect(readFileSync(file)).toEqual(originalBytes);
+    expect(approvals).toHaveLength(0);
   } finally {
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });
