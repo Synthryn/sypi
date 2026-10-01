@@ -10,7 +10,7 @@ import {
   type ResponsesToolCall,
 } from "../providers/responses.ts";
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
-import type { Journal } from "../storage/journal.ts";
+import type { Journal, JournalScope } from "../storage/journal.ts";
 import {
   validateManagedFileRelativePath,
   validateManagedFileReplacement,
@@ -66,6 +66,7 @@ export type AdmittedResponsesFileTurnResult =
 
 const INITIAL_REQUEST_ID = "__sypi_file_turn_provider_initial__";
 const CONTINUATION_REQUEST_ID = "__sypi_file_turn_provider_continuation__";
+const LOOP_REQUEST_PREFIX = "__sypi_file_loop_provider_round_";
 const REVISION = /^sha256:[0-9a-f]{64}$/u;
 
 function freezeTree<T>(value: T): T {
@@ -105,14 +106,17 @@ const TOOL_DEFINITIONS = freezeTree([
   },
 ] satisfies ControlValue[]);
 
-const activeTurns = new WeakMap<
-  AdmittedSubmission["admission"],
-  {
-    readonly journal: Journal;
-    readonly selection: ResponsesSelection;
-    readonly promise: Promise<AdmittedResponsesFileTurnResult>;
-  }
->();
+type FileTurnMode = "bounded" | "loop";
+
+interface ActiveTurn {
+  readonly journal: Journal;
+  readonly selection: ResponsesSelection;
+  readonly mode: FileTurnMode;
+  readonly maxModelRequests: number;
+  readonly promise: Promise<AdmittedResponsesFileTurnResult>;
+}
+
+const activeTurns = new WeakMap<AdmittedSubmission["admission"], ActiveTurn>();
 
 function isObject(value: ControlValue): value is ControlObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -123,7 +127,10 @@ function hasExactKeys(value: ControlObject, keys: readonly string[]): boolean {
   return actual.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 }
 
-function toolCallBatch(calls: readonly ResponsesToolCall[]):
+function toolCallBatch(
+  calls: readonly ResponsesToolCall[],
+  completedCallIds: ReadonlySet<string> = new Set(),
+):
   | { readonly status: "valid"; readonly calls: readonly FileToolCall[] }
   | {
       readonly status: "invalid";
@@ -146,8 +153,10 @@ function toolCallBatch(calls: readonly ResponsesToolCall[]):
     if (
       ids.has(call.callId) ||
       items.has(call.itemId) ||
+      completedCallIds.has(call.callId) ||
       call.callId === INITIAL_REQUEST_ID ||
-      call.callId === CONTINUATION_REQUEST_ID
+      call.callId === CONTINUATION_REQUEST_ID ||
+      call.callId.startsWith(LOOP_REQUEST_PREFIX)
     ) {
       return { status: "invalid", reason: "duplicate-call" };
     }
@@ -234,6 +243,14 @@ function sameSelection(left: ResponsesSelection, right: ResponsesSelection): boo
   );
 }
 
+function snapshotScope(scope: JournalScope): JournalScope {
+  return Object.freeze({
+    identity: Object.freeze({ ...scope.identity }),
+    clientId: scope.clientId,
+    submissionId: scope.submissionId,
+  });
+}
+
 /** Runs one admitted message, one complete file-tool batch and one provider continuation. */
 export function runAdmittedResponsesFileTurn(input: {
   readonly admitted: AdmittedSubmission;
@@ -241,30 +258,71 @@ export function runAdmittedResponsesFileTurn(input: {
   readonly journal: Journal;
   readonly fetcher?: typeof fetch;
 }): Promise<AdmittedResponsesFileTurnResult> {
-  const admission = input.admitted.admission;
+  return runFileTurn(input, "bounded", 2);
+}
+
+/** Runs admitted file-tool batches until a final reply or the trusted request ceiling. */
+export function runAdmittedResponsesFileLoop(input: {
+  readonly admitted: AdmittedSubmission;
+  readonly selection: ResponsesSelection;
+  readonly journal: Journal;
+  readonly maxModelRequests: number;
+  readonly fetcher?: typeof fetch;
+}): Promise<AdmittedResponsesFileTurnResult> {
+  const maxModelRequests = input.maxModelRequests;
+  if (!Number.isSafeInteger(maxModelRequests) || maxModelRequests < 1) {
+    throw new TypeError("maximum model requests must be a positive safe integer");
+  }
+  return runFileTurn(input, "loop", maxModelRequests);
+}
+
+function runFileTurn(
+  input: {
+    readonly admitted: AdmittedSubmission;
+    readonly selection: ResponsesSelection;
+    readonly journal: Journal;
+    readonly fetcher?: typeof fetch;
+  },
+  mode: FileTurnMode,
+  maxModelRequests: number,
+): Promise<AdmittedResponsesFileTurnResult> {
+  const admitted = input.admitted;
+  const journal = input.journal;
+  const fetcher = input.fetcher;
   const selection = Object.freeze({
     accountId: input.selection.accountId,
     apiKey: input.selection.apiKey,
     model: input.selection.model,
   });
-  const existing = activeTurns.get(admission);
+  const existing = activeTurns.get(admitted.admission);
   if (existing) {
-    if (existing.journal === input.journal && sameSelection(existing.selection, selection)) {
+    if (
+      existing.journal === journal &&
+      existing.mode === mode &&
+      existing.maxModelRequests === maxModelRequests &&
+      sameSelection(existing.selection, selection)
+    ) {
       return existing.promise;
     }
-    return Promise.resolve(
+    return existing.promise.then((previous) =>
       result("reconciliation-required", {
         reason: "provider-intent",
-        responses: Object.freeze([]),
-        toolResults: Object.freeze([]),
+        responses: previous.responses,
+        toolResults: previous.toolResults,
       }),
     );
   }
 
   const promise = Promise.resolve().then(() =>
-    executeTurn(input.admitted, selection, input.journal, input.fetcher),
+    executeTurn(admitted, selection, journal, fetcher, mode, maxModelRequests),
   );
-  activeTurns.set(admission, { journal: input.journal, selection, promise });
+  activeTurns.set(admitted.admission, {
+    journal,
+    selection,
+    mode,
+    maxModelRequests,
+    promise,
+  });
   return promise;
 }
 
@@ -273,8 +331,11 @@ async function executeTurn(
   selection: ResponsesSelection,
   journal: Journal,
   fetcher: typeof fetch | undefined,
+  mode: FileTurnMode,
+  maxModelRequests: number,
 ): Promise<AdmittedResponsesFileTurnResult> {
   const admission = admitted.admission;
+  const scope = snapshotScope(admission.scope);
   const message = admission.message;
   if (
     admission.profile.profile.profileId !== admission.profileId ||
@@ -292,136 +353,125 @@ async function executeTurn(
   const canonicalInput = freezeTree([
     { role: "user", content: message["text"] },
   ] satisfies ControlValue[]);
-  const requestBody: ControlObject = freezeTree({
-    input: canonicalInput,
-    tools: TOOL_DEFINITIONS,
-  });
-  const initial = await requestRound({
-    journal,
-    scope: admission.scope,
-    requestId: INITIAL_REQUEST_ID,
-    phase: "initial",
-    selection,
-    body: requestBody,
-    ...(fetcher === undefined ? {} : { fetcher }),
-  });
-  if (initial.status === "reconcile") {
-    return result("reconciliation-required", {
-      reason: initial.reason,
-      responses: initial.response ? Object.freeze([initial.response]) : Object.freeze([]),
-      toolResults: Object.freeze([]),
-    });
-  }
-  const first = initial.response;
-  if (first.status !== "completed") {
-    return result("provider-failed", {
-      responses: Object.freeze([first]),
-      toolResults: Object.freeze([]),
-    });
-  }
-  if (first.toolCalls.length === 0) {
-    return result("completed", {
-      text: first.text,
-      responses: Object.freeze([first]),
-      toolResults: Object.freeze([]),
-    });
-  }
-
-  const batch = toolCallBatch(first.toolCalls);
-  if (batch.status !== "valid") {
-    return result("invalid-tool-batch", {
-      reason: batch.reason,
-      responses: Object.freeze([first]),
-      toolResults: Object.freeze([]),
-    });
-  }
-  const providerOutput = responseOutput(first);
-  if (!providerOutput) {
-    return result("reconciliation-required", {
-      reason: "provider-outcome",
-      responses: Object.freeze([first]),
-      toolResults: Object.freeze([]),
-    });
-  }
-
   const toolResults: FileTurnToolResult[] = [];
-  const outputs: ControlValue[] = [];
-  for (const call of batch.calls) {
-    let toolResult: ManagedFileToolResult;
-    try {
-      toolResult =
-        call.kind === "read"
-          ? await admitted.tools.read({ callId: call.callId, path: call.path })
-          : await admitted.tools.edit({
-              callId: call.callId,
-              path: call.path,
-              expectedRevision: call.expectedRevision,
-              replacement: call.replacement,
-            });
-    } catch {
+  const responses: ResponsesResult[] = [];
+  const completedCallIds = new Set<string>();
+  let currentInput: ControlValue[] = canonicalInput;
+
+  for (let roundNumber = 1; roundNumber <= maxModelRequests; roundNumber++) {
+    const bounded = mode === "bounded";
+    const requestId = bounded
+      ? roundNumber === 1
+        ? INITIAL_REQUEST_ID
+        : CONTINUATION_REQUEST_ID
+      : `${LOOP_REQUEST_PREFIX}${roundNumber}__`;
+    const round = await requestRound({
+      journal,
+      scope,
+      requestId,
+      phase: bounded ? (roundNumber === 1 ? "initial" : "continuation") : "loop-round",
+      selection,
+      body: freezeTree({ input: currentInput, tools: TOOL_DEFINITIONS }),
+      ...(fetcher === undefined ? {} : { fetcher }),
+    });
+    if (round.status === "reconcile") {
+      if (round.response) responses.push(round.response);
       return result("reconciliation-required", {
-        reason: "tool-outcome",
-        responses: Object.freeze([first]),
+        reason: round.reason,
+        responses: Object.freeze(responses),
         toolResults: Object.freeze(toolResults),
       });
     }
-    const completed = Object.freeze({ callId: call.callId, result: toolResult });
-    toolResults.push(completed);
-    if (toolResult.status === "reconcile") {
-      return result("reconciliation-required", {
-        reason: "tool-outcome",
-        responses: Object.freeze([first]),
+
+    const response = round.response;
+    responses.push(response);
+    if (response.status !== "completed") {
+      return result("provider-failed", {
+        responses: Object.freeze(responses),
         toolResults: Object.freeze(toolResults),
       });
     }
-    outputs.push(
-      Object.freeze({
-        type: "function_call_output",
-        call_id: call.callId,
-        output: toolOutput(toolResult),
-      }),
-    );
+    if (response.toolCalls.length === 0) {
+      return result("completed", {
+        text: response.text,
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+    // The legacy bounded API leaves a second tool batch for an explicit continuation.
+    if (bounded && roundNumber === maxModelRequests) {
+      return result("continuation-required", {
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+
+    const batch = toolCallBatch(response.toolCalls, completedCallIds);
+    if (batch.status !== "valid") {
+      return result("invalid-tool-batch", {
+        reason: batch.reason,
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+    const providerOutput = responseOutput(response);
+    if (!providerOutput) {
+      return result("reconciliation-required", {
+        reason: "provider-outcome",
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+    for (const call of batch.calls) completedCallIds.add(call.callId);
+
+    const outputs: ControlValue[] = [];
+    for (const call of batch.calls) {
+      let toolResult: ManagedFileToolResult;
+      try {
+        toolResult =
+          call.kind === "read"
+            ? await admitted.tools.read({ callId: call.callId, path: call.path })
+            : await admitted.tools.edit({
+                callId: call.callId,
+                path: call.path,
+                expectedRevision: call.expectedRevision,
+                replacement: call.replacement,
+              });
+      } catch {
+        return result("reconciliation-required", {
+          reason: "tool-outcome",
+          responses: Object.freeze(responses),
+          toolResults: Object.freeze(toolResults),
+        });
+      }
+      toolResults.push(Object.freeze({ callId: call.callId, result: toolResult }));
+      if (toolResult.status === "reconcile") {
+        return result("reconciliation-required", {
+          reason: "tool-outcome",
+          responses: Object.freeze(responses),
+          toolResults: Object.freeze(toolResults),
+        });
+      }
+      outputs.push(
+        Object.freeze({
+          type: "function_call_output",
+          call_id: call.callId,
+          output: toolOutput(toolResult),
+        }),
+      );
+    }
+
+    currentInput = freezeTree([...currentInput, ...providerOutput, ...outputs]);
+    if (roundNumber === maxModelRequests) {
+      return result("continuation-required", {
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
   }
 
-  const continuationInput = freezeTree([...canonicalInput, ...providerOutput, ...outputs]);
-  const continuationBody: ControlObject = freezeTree({
-    input: continuationInput,
-    tools: TOOL_DEFINITIONS,
-  });
-  const continuation = await requestRound({
-    journal,
-    scope: admission.scope,
-    requestId: CONTINUATION_REQUEST_ID,
-    phase: "continuation",
-    selection,
-    body: continuationBody,
-    ...(fetcher === undefined ? {} : { fetcher }),
-  });
-  if (continuation.status === "reconcile") {
-    return result("reconciliation-required", {
-      reason: continuation.reason,
-      responses: continuation.response
-        ? Object.freeze([first, continuation.response])
-        : Object.freeze([first]),
-      toolResults: Object.freeze(toolResults),
-    });
-  }
-  const second = continuation.response;
-  if (second.status !== "completed") {
-    return result("provider-failed", {
-      responses: Object.freeze([first, second]),
-      toolResults: Object.freeze(toolResults),
-    });
-  }
-  if (second.toolCalls.length > 0) {
-    return result("continuation-required", {
-      responses: Object.freeze([first, second]),
-      toolResults: Object.freeze(toolResults),
-    });
-  }
-  return result("completed", {
-    text: second.text,
-    responses: Object.freeze([first, second]),
+  return result("continuation-required", {
+    responses: Object.freeze(responses),
     toolResults: Object.freeze(toolResults),
   });
 }
@@ -430,7 +480,7 @@ async function requestRound(input: {
   readonly journal: Journal;
   readonly scope: AdmittedSubmission["admission"]["scope"];
   readonly requestId: string;
-  readonly phase: "initial" | "continuation";
+  readonly phase: "initial" | "continuation" | "loop-round";
   readonly selection: ResponsesSelection;
   readonly body: ControlObject;
   readonly fetcher?: typeof fetch;

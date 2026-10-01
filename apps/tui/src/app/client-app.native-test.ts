@@ -713,6 +713,7 @@ void test("native client sends publish admitted runtime turn results", async (co
         submit: submissionHandler,
         selection: boundSelection,
         journal: openedJournal,
+        maxModelRequests: 3,
         fetcher,
         publish: onPublish,
       });

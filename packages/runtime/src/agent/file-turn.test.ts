@@ -13,7 +13,7 @@ import { MAX_FILE_READ_BYTES } from "../tools/file-read.ts";
 import { createClientSubmitHandler } from "../sessions/client-submit.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import { openJournal, type Journal, type JournalScope } from "../storage/journal.ts";
-import { runAdmittedResponsesFileTurn } from "./file-turn.ts";
+import { runAdmittedResponsesFileLoop, runAdmittedResponsesFileTurn } from "./file-turn.ts";
 
 const identity = { runtimeId: "runtime-1", historyId: "history-1", sessionId: "session-1" };
 const execution: ExecutionIdentity = {
@@ -571,6 +571,523 @@ it("admitted Responses turns execute approved file calls without replay", async 
     await repeatedUncertain;
     expect(uncertainFetches).toBe(1);
     expect(readFileSync(file, "utf8")).toBe("uncertain effect\n");
+  } finally {
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("admitted Responses loops preserve tool pairs across multiple rounds", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-admitted-responses-loop-"));
+  const workspace = join(temporary, "workspace");
+  const allowed = join(workspace, "allowed");
+  const file = join(allowed, "notes.txt");
+  let journal: Journal | undefined;
+  try {
+    mkdirSync(allowed, { recursive: true });
+    writeFileSync(file, "before\n");
+    const openedJournal = await openJournal(join(temporary, "journal.sqlite"));
+    journal = openedJournal;
+
+    const capturedProviderIntents: {
+      readonly effectId: string;
+      readonly operation: ControlValue;
+    }[] = [];
+    const observedJournal: Journal = {
+      build: openedJournal.build,
+      admit: (input) => openedJournal.admit(input),
+      recordIntent: (scope, effectId, operation) => {
+        if (effectId.startsWith("__sypi_file_loop_provider_round_")) {
+          capturedProviderIntents.push({ effectId, operation });
+        }
+        return openedJournal.recordIntent(scope, effectId, operation);
+      },
+      recordResult: (scope, effectId, outcome) =>
+        openedJournal.recordResult(scope, effectId, outcome),
+      readSubmission: (scope) => openedJournal.readSubmission(scope),
+      lastSequence: () => openedJournal.lastSequence(),
+      close: () => openedJournal.close(),
+    };
+    const approvals: ManagedFileApprovalRequest[] = [];
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async (request) => {
+        approvals.push(request);
+        return { approvalId: `approval-${request.callId}` };
+      },
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: {
+        grants: [{ id: "workspace-access", directory: "allowed", operations: ["read", "edit"] }],
+      },
+      owner,
+      profiles: profiles(),
+      journal: observedJournal,
+    });
+    const submit = createClientSubmitHandler({
+      runtime,
+      trusted: { identity, clientId: "client-loop", execution },
+    });
+    const admit = async (sequenceId: string, text: string) => {
+      const submitted = await submit(submitFrame(sequenceId, text));
+      expect(submissionStatus(submitted.response)).toBe("admitted");
+      if (!submitted.admitted) throw new Error("client handler did not retain admission");
+      return submitted.admitted;
+    };
+    const selection = {
+      accountId: "account-loop-1",
+      apiKey: "synthetic-loop-key",
+      model: "synthetic-loop-model",
+    };
+
+    const admitted = await admit("loop-main", "read then edit the approved file");
+    const expectedRevision = revision("before\n");
+    const nextRevision = revision("after-loop\n");
+    const originalInput: ControlValue[] = [
+      { role: "user", content: "read then edit the approved file" },
+    ];
+    const firstOutput = [
+      {
+        id: "reasoning-loop-1",
+        type: "reasoning",
+        encrypted_content: "opaque-round-one",
+        provider_extension: { nested: ["preserve", 41] },
+      },
+      functionCall("item-loop-read", "call-loop-read", "read", '{"path":"allowed/notes.txt"}'),
+    ];
+    const secondOutput = [
+      {
+        id: "reasoning-loop-2",
+        type: "reasoning",
+        encrypted_content: "opaque-round-two",
+        provider_extension: { nested: ["also-preserve", 42] },
+      },
+      functionCall(
+        "item-loop-edit",
+        "call-loop-edit",
+        "edit",
+        JSON.stringify({
+          path: "allowed/notes.txt",
+          expectedRevision,
+          replacement: "after-loop\n",
+        }),
+      ),
+    ];
+    const thirdOutput = [messageItem("message-loop-final", "The approved edit is complete.")];
+    const readOutput = {
+      type: "function_call_output",
+      call_id: "call-loop-read",
+      output: JSON.stringify({
+        status: "completed",
+        operation: "read",
+        text: "before\n",
+        revision: expectedRevision,
+      }),
+    };
+    const editOutput = {
+      type: "function_call_output",
+      call_id: "call-loop-edit",
+      output: JSON.stringify({
+        status: "completed",
+        operation: "edit",
+        revision: nextRevision,
+      }),
+    };
+    const roundInputs = [
+      originalInput,
+      [...originalInput, ...firstOutput, readOutput],
+      [...originalInput, ...firstOutput, readOutput, ...secondOutput, editOutput],
+    ];
+    const roundIds = [
+      "__sypi_file_loop_provider_round_1__",
+      "__sypi_file_loop_provider_round_2__",
+      "__sypi_file_loop_provider_round_3__",
+    ];
+    const outputs = [firstOutput, secondOutput, thirdOutput];
+    const providerRequests: {
+      readonly body: Record<string, unknown>;
+      readonly authorization: string | null;
+    }[] = [];
+    const mutableSelection = { ...selection };
+    const fetcher: typeof fetch = async (url, init) => {
+      const roundIndex = providerRequests.length;
+      const expectedInput = roundInputs[roundIndex];
+      const requestId = roundIds[roundIndex];
+      const output = outputs[roundIndex];
+      if (!expectedInput || !requestId || !output) {
+        throw new Error("synthetic provider loop exceeded its three responses");
+      }
+      expect(url).toBe("https://api.openai.com/v1/responses");
+      expect(new Headers(init?.headers).get("authorization")).toBe("Bearer synthetic-loop-key");
+      const body = requestBody(init);
+      providerRequests.push({
+        body,
+        authorization: new Headers(init?.headers).get("authorization"),
+      });
+      expect(body["model"]).toBe("synthetic-loop-model");
+      expect(body["input"]).toEqual(expectedInput);
+      const tools = body["tools"] as readonly Record<string, unknown>[];
+      expect(tools.map((tool) => tool["name"])).toEqual(["read", "edit"]);
+      expect(tools.every((tool) => tool["strict"] === true)).toBe(true);
+      expect(await intentOf(openedJournal, admitted.admission.scope, requestId)).toMatchObject({
+        outcome: null,
+        recovery: "outcome-unknown",
+      });
+      return syntheticResponse(`response-loop-${roundIndex + 1}`, output);
+    };
+    const loopInput = {
+      admitted,
+      selection: mutableSelection,
+      journal: observedJournal,
+      maxModelRequests: 3,
+      fetcher,
+    };
+    const turnPromise = runAdmittedResponsesFileLoop(loopInput);
+    mutableSelection.accountId = "changed-account";
+    mutableSelection.apiKey = "changed-key";
+    mutableSelection.model = "changed-model";
+    loopInput.maxModelRequests = 1;
+
+    const turn = await turnPromise;
+    expect(turn).toMatchObject({ status: "completed", text: "The approved edit is complete." });
+    if (turn.status !== "completed") throw new Error("synthetic model loop did not complete");
+    expect(turn.responses).toHaveLength(3);
+    expect(turn.toolResults).toMatchObject([
+      { callId: "call-loop-read", result: { status: "completed", operation: "read" } },
+      { callId: "call-loop-edit", result: { status: "completed", operation: "edit" } },
+    ]);
+    expect(turn.responses[0]?.events.at(-1)?.payload["response"]).toMatchObject({
+      output: firstOutput,
+    });
+    expect(turn.responses[1]?.events.at(-1)?.payload["response"]).toMatchObject({
+      output: secondOutput,
+    });
+    expect(providerRequests).toHaveLength(3);
+    expect(providerRequests.map(({ authorization }) => authorization)).toEqual([
+      "Bearer synthetic-loop-key",
+      "Bearer synthetic-loop-key",
+      "Bearer synthetic-loop-key",
+    ]);
+    expect(readFileSync(file, "utf8")).toBe("after-loop\n");
+    expect(approvals).toHaveLength(1);
+    expect(approvals[0]).toMatchObject({
+      callId: "call-loop-edit",
+      journalScope: admitted.admission.scope,
+    });
+    expect(admitted.admission.message).toEqual({ text: "read then edit the approved file" });
+    const mainReceipt = await openedJournal.readSubmission(admitted.admission.scope);
+    expect(
+      mainReceipt?.effects
+        .map((effect) => effect.effectId)
+        .toSorted((left, right) => left.localeCompare(right)),
+    ).toEqual(
+      [
+        "__sypi_file_loop_provider_round_1__",
+        "call-loop-read",
+        "__sypi_file_loop_provider_round_2__",
+        "call-loop-edit",
+        "__sypi_file_loop_provider_round_3__",
+      ].toSorted((left, right) => left.localeCompare(right)),
+    );
+    for (const [index, roundId] of roundIds.entries()) {
+      const intent = capturedProviderIntents.find((candidate) => candidate.effectId === roundId);
+      expect(intent?.operation).toMatchObject({
+        kind: "responses-file-turn",
+        phase: "loop-round",
+        accountId: selection.accountId,
+        model: selection.model,
+      });
+      expect(providerRequests[index]?.body["tools"]).toEqual(providerRequests[0]?.body["tools"]);
+    }
+
+    const beforeDuplicate = await openedJournal.lastSequence();
+    expect(
+      runAdmittedResponsesFileLoop({
+        admitted,
+        selection,
+        journal: observedJournal,
+        maxModelRequests: 3,
+        fetcher,
+      }),
+    ).toBe(turnPromise);
+    expect(await openedJournal.lastSequence()).toBe(beforeDuplicate);
+    expect(providerRequests).toHaveLength(3);
+    const changedSelection = await runAdmittedResponsesFileLoop({
+      admitted,
+      selection: { ...selection, model: "different-model" },
+      journal: observedJournal,
+      maxModelRequests: 3,
+      fetcher,
+    });
+    expect(changedSelection).toMatchObject({
+      status: "reconciliation-required",
+      responses: turn.responses,
+      toolResults: turn.toolResults,
+    });
+    const changedMode = await runAdmittedResponsesFileTurn({
+      admitted,
+      selection,
+      journal: observedJournal,
+      fetcher,
+    });
+    expect(changedMode).toMatchObject({ status: "reconciliation-required" });
+    const changedCeiling = await runAdmittedResponsesFileLoop({
+      admitted,
+      selection,
+      journal: observedJournal,
+      maxModelRequests: 1,
+      fetcher,
+    });
+    expect(changedCeiling).toMatchObject({ status: "reconciliation-required" });
+    expect(providerRequests).toHaveLength(3);
+    expect(approvals).toHaveLength(1);
+
+    type ScriptedReply = readonly ControlObject[] | (() => Response | Promise<Response>);
+    const scriptedLoop = (
+      scriptedAdmission: NonNullable<Awaited<ReturnType<typeof admit>>>,
+      replies: readonly ScriptedReply[],
+      maxModelRequests = 4,
+    ) => {
+      let requests = 0;
+      const scriptedFetcher: typeof fetch = async () => {
+        const reply = replies[requests++];
+        if (reply === undefined) throw new Error("synthetic provider script was exhausted");
+        if (typeof reply === "function") return reply();
+        return syntheticResponse(
+          `response-${scriptedAdmission.admission.sequence}-${requests}`,
+          reply,
+        );
+      };
+      const promise = runAdmittedResponsesFileLoop({
+        admitted: scriptedAdmission,
+        selection,
+        journal: observedJournal,
+        maxModelRequests,
+        fetcher: scriptedFetcher,
+      });
+      return { promise, requests: () => requests };
+    };
+
+    const ceilingAdmission = await admit("loop-ceiling", "stop at the trusted request ceiling");
+    const ceiling = scriptedLoop(
+      ceilingAdmission,
+      [
+        [
+          functionCall(
+            "item-ceiling-read",
+            "call-ceiling-read",
+            "read",
+            '{"path":"allowed/notes.txt"}',
+          ),
+        ],
+      ],
+      1,
+    );
+    const ceilingPromise = ceiling.promise;
+    const ceilingResult = await ceilingPromise;
+    expect(ceilingResult).toMatchObject({ status: "continuation-required" });
+    expect(ceilingResult.toolResults).toMatchObject([
+      { callId: "call-ceiling-read", result: { status: "completed", operation: "read" } },
+    ]);
+    expect(ceiling.requests()).toBe(1);
+    expect(
+      runAdmittedResponsesFileLoop({
+        admitted: ceilingAdmission,
+        selection,
+        journal: observedJournal,
+        maxModelRequests: 1,
+        fetcher: async () => {
+          throw new Error("completed ceiling duplicate must not send another request");
+        },
+      }),
+    ).toBe(ceilingPromise);
+    const raisedCeiling = await runAdmittedResponsesFileLoop({
+      admitted: ceilingAdmission,
+      selection,
+      journal: observedJournal,
+      maxModelRequests: 2,
+      fetcher: async () => {
+        throw new Error("changing a ceiling must not replay an admitted turn");
+      },
+    });
+    expect(raisedCeiling).toMatchObject({
+      status: "reconciliation-required",
+      responses: ceilingResult.responses,
+      toolResults: ceilingResult.toolResults,
+    });
+    expect(ceiling.requests()).toBe(1);
+
+    const unknownAdmission = await admit("loop-unknown", "keep prior reads after uncertainty");
+    const unknown = scriptedLoop(unknownAdmission, [
+      [
+        functionCall(
+          "item-unknown-read",
+          "call-unknown-read",
+          "read",
+          '{"path":"allowed/notes.txt"}',
+        ),
+      ],
+      async () => {
+        throw new Error("synthetic response delivery uncertainty");
+      },
+    ]);
+    const unknownResult = await unknown.promise;
+    expect(unknownResult).toMatchObject({
+      status: "reconciliation-required",
+      reason: "provider-outcome",
+    });
+    expect(unknownResult.toolResults).toMatchObject([
+      { callId: "call-unknown-read", result: { status: "completed", operation: "read" } },
+    ]);
+    expect(await unknown.promise).toBe(unknownResult);
+    expect(unknown.requests()).toBe(2);
+
+    const failureAdmission = await admit("loop-failed", "keep prior reads after provider failure");
+    const failed = scriptedLoop(failureAdmission, [
+      [
+        functionCall(
+          "item-failure-read",
+          "call-failure-read",
+          "read",
+          '{"path":"allowed/notes.txt"}',
+        ),
+      ],
+      async () => new Response("{}", { status: 400 }),
+    ]);
+    const failedResult = await failed.promise;
+    expect(failedResult).toMatchObject({ status: "provider-failed" });
+    expect(failedResult.toolResults).toMatchObject([
+      { callId: "call-failure-read", result: { status: "completed", operation: "read" } },
+    ]);
+    expect(await failed.promise).toBe(failedResult);
+    expect(failed.requests()).toBe(2);
+
+    const duplicateCallAdmission = await admit("loop-duplicate-call", "reject a reused call id");
+    const duplicateCall = scriptedLoop(duplicateCallAdmission, [
+      [
+        functionCall(
+          "item-duplicate-read",
+          "call-reused-across-rounds",
+          "read",
+          '{"path":"allowed/notes.txt"}',
+        ),
+      ],
+      [
+        functionCall(
+          "item-duplicate-edit",
+          "call-reused-across-rounds",
+          "edit",
+          JSON.stringify({
+            path: "allowed/notes.txt",
+            expectedRevision: revision("after-loop\n"),
+            replacement: "must-not-be-applied\n",
+          }),
+        ),
+      ],
+    ]);
+    const duplicateCallResult = await duplicateCall.promise;
+    expect(duplicateCallResult).toMatchObject({
+      status: "invalid-tool-batch",
+      reason: "duplicate-call",
+    });
+    expect(duplicateCallResult.toolResults).toHaveLength(1);
+    expect(duplicateCall.requests()).toBe(2);
+    expect(approvals).toHaveLength(1);
+    expect(readFileSync(file, "utf8")).toBe("after-loop\n");
+
+    const unsupportedAdmission = await admit("loop-unsupported", "reject unsupported aliases");
+    const unsupported = scriptedLoop(unsupportedAdmission, [
+      [
+        functionCall(
+          "item-unsupported-read",
+          "call-unsupported-read",
+          "read",
+          '{"path":"allowed/notes.txt"}',
+        ),
+      ],
+      [
+        functionCall(
+          "item-valid-but-blocked-edit",
+          "call-valid-but-blocked-edit",
+          "edit",
+          JSON.stringify({
+            path: "allowed/notes.txt",
+            expectedRevision: revision("after-loop\n"),
+            replacement: "must-not-be-applied\n",
+          }),
+        ),
+        functionCall(
+          "item-unsupported-alias",
+          "call-unsupported-alias",
+          "read_file",
+          '{"path":"allowed/notes.txt"}',
+        ),
+      ],
+    ]);
+    expect(await unsupported.promise).toMatchObject({
+      status: "invalid-tool-batch",
+      reason: "unsupported-tool",
+    });
+    expect(unsupported.requests()).toBe(2);
+    expect(approvals).toHaveLength(1);
+    expect(readFileSync(file, "utf8")).toBe("after-loop\n");
+
+    const malformedAdmission = await admit("loop-malformed", "reject invalid final arguments");
+    const malformed = scriptedLoop(malformedAdmission, [
+      [
+        functionCall(
+          "item-malformed-read",
+          "call-malformed-read",
+          "read",
+          '{"path":"allowed/notes.txt"}',
+        ),
+      ],
+      [
+        functionCall(
+          "item-valid-before-malformed",
+          "call-valid-before-malformed",
+          "edit",
+          JSON.stringify({
+            path: "allowed/notes.txt",
+            expectedRevision: revision("after-loop\n"),
+            replacement: "must-not-be-applied\n",
+          }),
+        ),
+        functionCall(
+          "item-malformed-edit",
+          "call-malformed-edit",
+          "edit",
+          '{"path":"allowed/notes.txt","replacement":"incomplete"}',
+        ),
+      ],
+    ]);
+    expect(await malformed.promise).toMatchObject({
+      status: "invalid-tool-batch",
+      reason: "malformed-call",
+    });
+    expect(malformed.requests()).toBe(2);
+    expect(approvals).toHaveLength(1);
+    expect(readFileSync(file, "utf8")).toBe("after-loop\n");
+
+    const reservedAdmission = await admit("loop-reserved", "reject reserved model round ids");
+    const reserved = scriptedLoop(reservedAdmission, [
+      [
+        functionCall(
+          "item-reserved-read",
+          "__sypi_file_loop_provider_round_2__",
+          "read",
+          '{"path":"allowed/notes.txt"}',
+        ),
+      ],
+    ]);
+    expect(await reserved.promise).toMatchObject({
+      status: "invalid-tool-batch",
+      reason: "duplicate-call",
+    });
+    expect(reserved.requests()).toBe(1);
+    expect(readFileSync(file, "utf8")).toBe("after-loop\n");
   } finally {
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });

@@ -1,7 +1,7 @@
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import { parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import {
-  runAdmittedResponsesFileTurn,
+  runAdmittedResponsesFileLoop,
   type AdmittedResponsesFileTurnResult,
 } from "../agent/file-turn.ts";
 import type { ResponsesSelection } from "../providers/responses.ts";
@@ -52,6 +52,7 @@ export function createRuntimeClientPeer(input: {
   readonly submit: ClientSubmitter;
   readonly selection: ResponsesSelection;
   readonly journal: Journal;
+  readonly maxModelRequests: number;
   readonly publish: (result: ClientTurnDisplayResult) => boolean;
   readonly fetcher?: typeof fetch;
 }): {
@@ -61,6 +62,10 @@ export function createRuntimeClientPeer(input: {
   const submit = input.submit;
   const journal = input.journal;
   const selection = Object.freeze({ ...input.selection });
+  const maxModelRequests = input.maxModelRequests;
+  if (!Number.isSafeInteger(maxModelRequests) || maxModelRequests < 1) {
+    throw new TypeError("maximum model requests must be a positive safe integer");
+  }
   const publish = input.publish;
   const fetcher = input.fetcher;
   let disposed = false;
@@ -101,10 +106,11 @@ export function createRuntimeClientPeer(input: {
       | { readonly status: "completed"; readonly text: string }
       | { readonly status: Exclude<AdmittedResponsesFileTurnResult["status"], "completed"> };
     try {
-      const turn = await runAdmittedResponsesFileTurn({
+      const turn = await runAdmittedResponsesFileLoop({
         admitted,
         selection,
         journal,
+        maxModelRequests,
         ...(fetcher === undefined ? {} : { fetcher }),
       });
       outcome =
