@@ -15,6 +15,9 @@
     "check:fast": "node scripts/check-changed.mjs",
     "check": "npm run typecheck && npm run lint && npm run format:check"
   },
+  "dependencies": {
+    "eventsource-parser": "3.1.0"
+  },
   "devDependencies": {
     "@types/node": "^26.1.1",
     "oxfmt": "^0.59.0",
