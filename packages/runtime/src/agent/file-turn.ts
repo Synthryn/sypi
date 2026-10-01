@@ -1,38 +1,23 @@
-import {
-  parseControlFrame,
-  type ControlObject,
-  type ControlValue,
-} from "../../../protocol/src/session-contract.ts";
+import { type ControlObject, type ControlValue } from "../../../protocol/src/session-contract.ts";
 import {
   requestResponses,
   type ResponsesResult,
   type ResponsesSelection,
-  type ResponsesToolCall,
 } from "../providers/responses.ts";
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
 import type { Journal, JournalScope } from "../storage/journal.ts";
 import {
-  validateManagedFileRelativePath,
-  validateManagedFileReplacement,
-  type ManagedFileToolResult,
-} from "../tools/managed-files.ts";
+  executeFileToolBatch,
+  freezeFileTurnValue,
+  prepareFileToolBatch,
+  runSharedFileTurn,
+  serializeFileToolResult,
+  type FileTurnToolResult,
+} from "./file-turn-core.ts";
+
+export type { FileTurnToolResult } from "./file-turn-core.ts";
 
 type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
-
-type FileToolCall =
-  | { readonly kind: "read"; readonly callId: string; readonly path: string }
-  | {
-      readonly kind: "edit";
-      readonly callId: string;
-      readonly path: string;
-      readonly expectedRevision: string;
-      readonly replacement: string;
-    };
-
-export interface FileTurnToolResult {
-  readonly callId: string;
-  readonly result: ManagedFileToolResult;
-}
 
 export type AdmittedResponsesFileTurnResult =
   | {
@@ -71,15 +56,8 @@ export type AdmittedResponsesFileTurnResult =
 const INITIAL_REQUEST_ID = "__sypi_file_turn_provider_initial__";
 const CONTINUATION_REQUEST_ID = "__sypi_file_turn_provider_continuation__";
 const LOOP_REQUEST_PREFIX = "__sypi_file_loop_provider_round_";
-const REVISION = /^sha256:[0-9a-f]{64}$/u;
 
-function freezeTree<T>(value: T): T {
-  if (value === null || typeof value !== "object" || Object.isFrozen(value)) return value;
-  for (const child of Object.values(value)) freezeTree(child);
-  return Object.freeze(value);
-}
-
-const TOOL_DEFINITIONS = freezeTree([
+const TOOL_DEFINITIONS = freezeFileTurnValue([
   {
     type: "function",
     name: "read",
@@ -112,23 +90,6 @@ const TOOL_DEFINITIONS = freezeTree([
 
 type FileTurnMode = "bounded" | "loop";
 
-interface ActiveTurn {
-  readonly journal: Journal;
-  readonly selection: ResponsesSelection;
-  readonly mode: FileTurnMode;
-  readonly maxModelRequests: number;
-  readonly promise: Promise<AdmittedResponsesFileTurnResult>;
-}
-
-interface SessionTurns {
-  tail: Promise<void>;
-  suspended: boolean;
-}
-
-const activeTurns = new WeakMap<AdmittedSubmission["admission"], ActiveTurn>();
-// ponytail: process-local FIFO only; cross-process ownership needs a durable admission owner.
-const sessionTurns = new WeakMap<Journal, Map<string, SessionTurns>>();
-
 function isObject(value: ControlValue): value is ControlObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -136,95 +97,6 @@ function isObject(value: ControlValue): value is ControlObject {
 function hasExactKeys(value: ControlObject, keys: readonly string[]): boolean {
   const actual = Object.keys(value);
   return actual.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
-}
-
-function toolCallBatch(
-  calls: readonly ResponsesToolCall[],
-  completedCallIds: ReadonlySet<string> = new Set(),
-):
-  | { readonly status: "valid"; readonly calls: readonly FileToolCall[] }
-  | {
-      readonly status: "invalid";
-      readonly reason: "malformed-call" | "duplicate-call" | "unsupported-tool";
-    } {
-  const ids = new Set<string>();
-  const items = new Set<string>();
-  const parsed: FileToolCall[] = [];
-  for (const call of calls) {
-    if (
-      call.callId.length === 0 ||
-      call.callId.length > 256 ||
-      call.callId.includes("\0") ||
-      call.itemId.length === 0 ||
-      call.itemId.length > 256 ||
-      call.itemId.includes("\0")
-    ) {
-      return { status: "invalid", reason: "malformed-call" };
-    }
-    if (
-      ids.has(call.callId) ||
-      items.has(call.itemId) ||
-      completedCallIds.has(call.callId) ||
-      call.callId === INITIAL_REQUEST_ID ||
-      call.callId === CONTINUATION_REQUEST_ID ||
-      call.callId.startsWith(LOOP_REQUEST_PREFIX)
-    ) {
-      return { status: "invalid", reason: "duplicate-call" };
-    }
-    ids.add(call.callId);
-    items.add(call.itemId);
-
-    let value: ControlValue;
-    try {
-      value = parseControlFrame(new TextEncoder().encode(`${call.arguments}\n`)).value;
-    } catch {
-      return { status: "invalid", reason: "malformed-call" };
-    }
-    if (!isObject(value)) return { status: "invalid", reason: "malformed-call" };
-    const path = value["path"];
-    if (typeof path !== "string") return { status: "invalid", reason: "malformed-call" };
-    if (call.name === "read" && hasExactKeys(value, ["path"])) {
-      try {
-        validateManagedFileRelativePath(path, "file path");
-      } catch {
-        return { status: "invalid", reason: "malformed-call" };
-      }
-      parsed.push(Object.freeze({ kind: "read", callId: call.callId, path }));
-      continue;
-    }
-    if (call.name === "edit" && hasExactKeys(value, ["path", "expectedRevision", "replacement"])) {
-      const expectedRevision = value["expectedRevision"];
-      const replacement = value["replacement"];
-      if (
-        typeof expectedRevision !== "string" ||
-        !REVISION.test(expectedRevision) ||
-        typeof replacement !== "string"
-      ) {
-        return { status: "invalid", reason: "malformed-call" };
-      }
-      try {
-        validateManagedFileRelativePath(path, "file path");
-        validateManagedFileReplacement(replacement);
-      } catch {
-        return { status: "invalid", reason: "malformed-call" };
-      }
-      parsed.push(
-        Object.freeze({
-          kind: "edit",
-          callId: call.callId,
-          path,
-          expectedRevision,
-          replacement,
-        }),
-      );
-      continue;
-    }
-    if (call.name !== "read" && call.name !== "edit") {
-      return { status: "invalid", reason: "unsupported-tool" };
-    }
-    return { status: "invalid", reason: "malformed-call" };
-  }
-  return { status: "valid", calls: Object.freeze(parsed) };
 }
 
 function responseOutput(response: ResponsesResult): readonly ControlValue[] | undefined {
@@ -235,39 +107,11 @@ function responseOutput(response: ResponsesResult): readonly ControlValue[] | un
   return Array.isArray(output) ? output : undefined;
 }
 
-function toolOutput(toolResult: ManagedFileToolResult): string {
-  const output = JSON.stringify(toolResult);
-  if (output === undefined) throw new TypeError("file tool result is not JSON-compatible");
-  return output;
-}
-
 function result(
   status: AdmittedResponsesFileTurnResult["status"],
   details: Record<string, unknown>,
 ): AdmittedResponsesFileTurnResult {
   return Object.freeze({ status, ...details }) as AdmittedResponsesFileTurnResult;
-}
-
-function sameSelection(left: ResponsesSelection, right: ResponsesSelection): boolean {
-  return (
-    left.accountId === right.accountId && left.apiKey === right.apiKey && left.model === right.model
-  );
-}
-
-function snapshotScope(scope: JournalScope): JournalScope {
-  return Object.freeze({
-    identity: Object.freeze({ ...scope.identity }),
-    clientId: scope.clientId,
-    submissionId: scope.submissionId,
-  });
-}
-
-function sessionKey(scope: JournalScope): string {
-  return JSON.stringify([
-    scope.identity.runtimeId,
-    scope.identity.historyId,
-    scope.identity.sessionId,
-  ]);
 }
 
 function suspendedResult(): AdmittedResponsesFileTurnResult {
@@ -321,73 +165,25 @@ function runFileTurn(
     apiKey: input.selection.apiKey,
     model: input.selection.model,
   });
-  const existing = activeTurns.get(admitted.admission);
-  if (existing) {
-    if (
-      existing.journal === journal &&
-      existing.mode === mode &&
-      existing.maxModelRequests === maxModelRequests &&
-      sameSelection(existing.selection, selection)
-    ) {
-      return existing.promise;
-    }
-    return existing.promise.then((previous) =>
-      result("reconciliation-required", {
-        reason: "provider-intent",
-        responses: previous.responses,
-        toolResults: previous.toolResults,
-      }),
-    );
-  }
-
-  let sessions = sessionTurns.get(journal);
-  if (!sessions) {
-    sessions = new Map();
-    sessionTurns.set(journal, sessions);
-  }
-  const key = sessionKey(admitted.admission.scope);
-  let session = sessions.get(key);
-  if (!session) {
-    session = { tail: Promise.resolve(), suspended: false };
-    sessions.set(key, session);
-  }
-
-  const promise = session.suspended
-    ? Promise.resolve(suspendedResult())
-    : session.tail.then(async () => {
-        if (session.suspended) return suspendedResult();
-        const turn = await executeTurn(
-          admitted,
-          selection,
-          journal,
-          fetcher,
-          mode,
-          maxModelRequests,
-        );
-        if (turn.status === "continuation-required" || turn.status === "reconciliation-required") {
-          session.suspended = true;
-        }
-        return turn;
-      });
-  const tail = promise.then(
-    () => {
-      if (session.tail === tail && !session.suspended) sessions.delete(key);
-      return undefined;
-    },
-    () => {
-      session.suspended = true;
-      return undefined;
-    },
-  );
-  session.tail = tail;
-  activeTurns.set(admitted.admission, {
+  return runSharedFileTurn({
+    admitted,
     journal,
-    selection,
-    mode,
-    maxModelRequests,
-    promise,
+    provider: "responses",
+    signature: [selection.accountId, selection.apiKey, selection.model, mode, maxModelRequests],
+    execute: (scope) =>
+      executeTurn(admitted, selection, journal, fetcher, mode, maxModelRequests, scope),
+    shouldSuspend: (turn) =>
+      turn.status === "continuation-required" || turn.status === "reconciliation-required",
+    suspendedResult,
+    conflictResult: ({ sameProvider, previous }) => {
+      const prior = sameProvider ? (previous as AdmittedResponsesFileTurnResult) : undefined;
+      return result("reconciliation-required", {
+        reason: "provider-intent",
+        responses: prior?.responses ?? Object.freeze([]),
+        toolResults: prior?.toolResults ?? Object.freeze([]),
+      });
+    },
   });
-  return promise;
 }
 
 async function executeTurn(
@@ -397,9 +193,9 @@ async function executeTurn(
   fetcher: typeof fetch | undefined,
   mode: FileTurnMode,
   maxModelRequests: number,
+  scope: JournalScope,
 ): Promise<AdmittedResponsesFileTurnResult> {
   const admission = admitted.admission;
-  const scope = snapshotScope(admission.scope);
   const message = admission.message;
   if (
     admission.profile.profile.profileId !== admission.profileId ||
@@ -414,7 +210,7 @@ async function executeTurn(
     });
   }
 
-  const canonicalInput = freezeTree([
+  const canonicalInput = freezeFileTurnValue([
     { role: "user", content: message["text"] },
   ] satisfies ControlValue[]);
   const toolResults: FileTurnToolResult[] = [];
@@ -435,7 +231,7 @@ async function executeTurn(
       requestId,
       phase: bounded ? (roundNumber === 1 ? "initial" : "continuation") : "loop-round",
       selection,
-      body: freezeTree({ input: currentInput, tools: TOOL_DEFINITIONS }),
+      body: freezeFileTurnValue({ input: currentInput, tools: TOOL_DEFINITIONS }),
       ...(fetcher === undefined ? {} : { fetcher }),
     });
     if (round.status === "reconcile") {
@@ -470,7 +266,7 @@ async function executeTurn(
       });
     }
 
-    const batch = toolCallBatch(response.toolCalls, completedCallIds);
+    const batch = prepareFileToolBatch(response.toolCalls, completedCallIds);
     if (batch.status !== "valid") {
       return result("invalid-tool-batch", {
         reason: batch.reason,
@@ -488,44 +284,24 @@ async function executeTurn(
     }
     for (const call of batch.calls) completedCallIds.add(call.callId);
 
-    const outputs: ControlValue[] = [];
-    for (const call of batch.calls) {
-      let toolResult: ManagedFileToolResult;
-      try {
-        toolResult =
-          call.kind === "read"
-            ? await admitted.tools.read({ callId: call.callId, path: call.path })
-            : await admitted.tools.edit({
-                callId: call.callId,
-                path: call.path,
-                expectedRevision: call.expectedRevision,
-                replacement: call.replacement,
-              });
-      } catch {
-        return result("reconciliation-required", {
-          reason: "tool-outcome",
-          responses: Object.freeze(responses),
-          toolResults: Object.freeze(toolResults),
-        });
-      }
-      toolResults.push(Object.freeze({ callId: call.callId, result: toolResult }));
-      if (toolResult.status === "reconcile") {
-        return result("reconciliation-required", {
-          reason: "tool-outcome",
-          responses: Object.freeze(responses),
-          toolResults: Object.freeze(toolResults),
-        });
-      }
-      outputs.push(
-        Object.freeze({
-          type: "function_call_output",
-          call_id: call.callId,
-          output: toolOutput(toolResult),
-        }),
-      );
+    const execution = await executeFileToolBatch(admitted, batch.calls);
+    toolResults.push(...execution.toolResults);
+    if (execution.status === "reconcile") {
+      return result("reconciliation-required", {
+        reason: "tool-outcome",
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
     }
 
-    currentInput = freezeTree([...currentInput, ...providerOutput, ...outputs]);
+    const outputs: ControlValue[] = execution.toolResults.map(({ callId, result: toolResult }) =>
+      Object.freeze({
+        type: "function_call_output",
+        call_id: callId,
+        output: serializeFileToolResult(toolResult),
+      }),
+    );
+    currentInput = freezeFileTurnValue([...currentInput, ...providerOutput, ...outputs]);
     if (roundNumber === maxModelRequests) {
       return result("continuation-required", {
         responses: Object.freeze(responses),

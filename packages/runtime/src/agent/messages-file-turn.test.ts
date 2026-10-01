@@ -1,0 +1,533 @@
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
+import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
+import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
+import { ProfileDraftCatalog } from "../profiles/drafts.ts";
+import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
+import type { ManagedFileApprovalRequest, ManagedFileOwnerPort } from "../tools/managed-files.ts";
+import { createClientSubmitHandler } from "../sessions/client-submit.ts";
+import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
+import { openJournal, type Journal } from "../storage/journal.ts";
+import { runAdmittedResponsesFileLoop } from "./file-turn.ts";
+import { runAdmittedMessagesFileLoop } from "./messages-file-turn.ts";
+
+const identity = { runtimeId: "runtime-messages", historyId: "history-messages" };
+const execution: ExecutionIdentity = {
+  profileId: "profile-messages",
+  runId: "run-messages",
+  generation: "generation-messages",
+  configRevision: "revision-messages",
+};
+const schemas: SectionSchemas = {
+  authReferences: { kind: "object", fields: {} },
+  appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
+  permissionRequests: { kind: "object", fields: {} },
+  pluginConfiguration: { kind: "namespaces" },
+};
+
+function profiles(): ProfileDraftCatalog {
+  const definition: ProfileDefinition = {
+    id: execution.profileId,
+    displayName: "Messages Profile",
+    revision: "saved:1",
+    sections: { appearance: { local: { theme: "day" } } },
+  };
+  return new ProfileDraftCatalog({
+    profiles: new Map<string, ProfileEntry>([
+      [execution.profileId, { status: "available", definition }],
+    ]),
+    schemas,
+    builtin: {
+      revision: "builtin:1",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "default" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+}
+
+function submitFrame(sequenceId: string, text: string): Uint8Array {
+  return encodeRpcRequest("client.session.submit", `rpc-${sequenceId}`, {
+    sequenceId,
+    payload: { text },
+    execution: { ...execution },
+  });
+}
+
+function isControlObject(value: ControlValue | undefined): value is ControlObject {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function submissionStatus(response: Uint8Array | undefined): string {
+  if (!response) throw new Error("client submit handler omitted its response");
+  const envelope = parseRpcEnvelope(response);
+  if (envelope.kind !== "response" || "error" in envelope) {
+    throw new Error("client submit did not return a successful response");
+  }
+  if (!isControlObject(envelope.result)) throw new Error("client submit status was malformed");
+  const status = envelope.result["status"];
+  if (typeof status !== "string") throw new Error("client submit status was missing");
+  return status;
+}
+
+function requestBody(init: RequestInit | undefined): Record<string, unknown> {
+  if (typeof init?.body !== "string") throw new Error("provider request body was not serialized");
+  return JSON.parse(init.body) as Record<string, unknown>;
+}
+
+function revision(text: string): string {
+  return `sha256:${createHash("sha256").update(text).digest("hex")}`;
+}
+
+function syntheticMessagesResponse(
+  responseId: string,
+  content: readonly ControlObject[],
+): Response {
+  const hasToolUse = content.some((block) => block["type"] === "tool_use");
+  const events: ControlObject[] = [
+    {
+      type: "message_start",
+      message: {
+        type: "message",
+        id: responseId,
+        model: "messages-model",
+        role: "assistant",
+        content: [],
+        usage: { input_tokens: 13 },
+      },
+    },
+    ...content.flatMap((block, index) => [
+      { type: "content_block_start", index, content_block: block },
+      { type: "content_block_stop", index },
+    ]),
+    {
+      type: "message_delta",
+      delta: { stop_reason: hasToolUse ? "tool_use" : "end_turn", stop_sequence: null },
+      usage: { output_tokens: 9 },
+    },
+    { type: "message_stop" },
+  ];
+  const body = events
+    .map((value) => {
+      const type = value["type"];
+      if (typeof type !== "string") throw new Error("synthetic event omitted its type");
+      return `event: ${type}\ndata: ${JSON.stringify(value)}\n\n`;
+    })
+    .join("");
+  return new Response(body, { headers: { "content-type": "text/event-stream" } });
+}
+
+function thinkingBlock(signature: string): ControlObject {
+  return {
+    type: "thinking",
+    thinking: "opaque provider reasoning",
+    signature,
+    provider_extension: { opaque: ["preserve", 23] },
+  };
+}
+
+function toolUse(id: string, name: string, input: ControlObject): ControlObject {
+  return {
+    type: "tool_use",
+    id,
+    name,
+    input,
+    provider_extension: { keep: true },
+  };
+}
+
+function record(value: ControlValue | undefined): Record<string, unknown> {
+  if (!isControlObject(value)) throw new Error("provider message was not an object");
+  return value;
+}
+
+it("admitted Messages loops preserve native tool pairs", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-admitted-messages-loop-"));
+  const workspace = join(temporary, "workspace");
+  const file = join(workspace, "allowed", "notes.txt");
+  let journal: Journal | undefined;
+  let releaseFirst: (() => void) | undefined;
+  const outstanding: Promise<unknown>[] = [];
+  try {
+    mkdirSync(join(workspace, "allowed"), { recursive: true });
+    writeFileSync(file, "before\n");
+    const openedJournal = await openJournal(join(temporary, "journal.sqlite"));
+    journal = openedJournal;
+
+    const approvals: ManagedFileApprovalRequest[] = [];
+    const owner: ManagedFileOwnerPort = {
+      requestEdit: async (request) => {
+        approvals.push(request);
+        return { approvalId: `approval-${request.callId}` };
+      },
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    };
+    const runtime = new RuntimeFileExecutionOwner({
+      workspaceRoot: workspace,
+      policy: {
+        grants: [{ id: "workspace-access", directory: "allowed", operations: ["read", "edit"] }],
+      },
+      owner,
+      profiles: profiles(),
+      journal: openedJournal,
+    });
+    const admit = async (sequenceId: string, text: string, sessionId: string) => {
+      const submit = createClientSubmitHandler({
+        runtime,
+        trusted: {
+          identity: { ...identity, sessionId },
+          clientId: "client-messages",
+          execution,
+        },
+      });
+      const submitted = await submit(submitFrame(sequenceId, text));
+      expect(submissionStatus(submitted.response)).toBe("admitted");
+      if (!submitted.admitted) throw new Error("client handler did not retain admission");
+      return submitted.admitted;
+    };
+
+    const messageAdmission = await admit(
+      "messages-loop-main",
+      "read and update notes",
+      "session-cross-provider-queue",
+    );
+    const expectedSelection = {
+      accountId: "messages-account",
+      apiKey: "messages-test-key",
+      model: "messages-model",
+    };
+    let firstEntered!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      firstEntered = resolve;
+    });
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const requestOrder: string[] = [];
+    const requests: Record<string, unknown>[] = [];
+    const headers: Headers[] = [];
+    let messageRequests = 0;
+    const messagesFetcher: typeof fetch = async (_url, init) => {
+      messageRequests++;
+      requestOrder.push(`messages-${messageRequests}`);
+      requests.push(requestBody(init));
+      headers.push(new Headers(init?.headers));
+      if (messageRequests === 1) {
+        firstEntered();
+        await firstGate;
+        return syntheticMessagesResponse("message-read", [
+          thinkingBlock("signed-thinking-1"),
+          toolUse("call-messages-read", "read", { path: "allowed/notes.txt" }),
+        ]);
+      }
+      if (messageRequests === 2) {
+        return syntheticMessagesResponse("message-edit", [
+          thinkingBlock("signed-thinking-2"),
+          toolUse("call-messages-edit", "edit", {
+            path: "allowed/notes.txt",
+            expectedRevision: revision("before\n"),
+            replacement: "after\n",
+          }),
+        ]);
+      }
+      if (messageRequests === 3) {
+        return syntheticMessagesResponse("message-final", [
+          { type: "text", text: "Updated the notes." },
+        ]);
+      }
+      throw new Error("Messages loop exceeded its captured request ceiling");
+    };
+    const messagesInput = {
+      admitted: messageAdmission,
+      selection: { ...expectedSelection },
+      journal: openedJournal,
+      maxModelRequests: 3,
+      maxOutputTokens: 37,
+      fetcher: messagesFetcher,
+    };
+    const messagesPromise = runAdmittedMessagesFileLoop(messagesInput);
+    outstanding.push(messagesPromise);
+    expect(runAdmittedMessagesFileLoop(messagesInput)).toBe(messagesPromise);
+    await entered;
+
+    const queuedAdmission = await admit(
+      "responses-loop-queued",
+      "wait for the active provider turn",
+      "session-cross-provider-queue",
+    );
+    let responseRequests = 0;
+    const responsePromise = runAdmittedResponsesFileLoop({
+      admitted: queuedAdmission,
+      selection: {
+        accountId: "responses-account",
+        apiKey: "responses-test-key",
+        model: "responses-model",
+      },
+      journal: openedJournal,
+      maxModelRequests: 2,
+      fetcher: async () => {
+        responseRequests++;
+        requestOrder.push(`responses-${responseRequests}`);
+        throw new Error("synthetic Responses delivery uncertainty");
+      },
+    });
+    outstanding.push(responsePromise);
+    await Promise.resolve();
+    expect(responseRequests).toBe(0);
+    messagesInput.selection.apiKey = "mutated-api-key";
+    messagesInput.selection.model = "mutated-model";
+    messagesInput.maxModelRequests = 1;
+    messagesInput.maxOutputTokens = 1;
+    releaseFirst?.();
+
+    const [messagesResult, queuedResult] = await Promise.all([messagesPromise, responsePromise]);
+    expect(messagesResult).toMatchObject({ status: "completed", text: "Updated the notes." });
+    expect(queuedResult).toMatchObject({
+      status: "reconciliation-required",
+      reason: "provider-outcome",
+    });
+    expect(requestOrder).toEqual(["messages-1", "messages-2", "messages-3", "responses-1"]);
+    expect(responseRequests).toBe(1);
+    expect(readFileSync(file).equals(Buffer.from("after\n"))).toBe(true);
+    expect(approvals).toHaveLength(1);
+    expect(approvals[0]).toMatchObject({ callId: "call-messages-edit", path: "allowed/notes.txt" });
+
+    expect(requests).toHaveLength(3);
+    for (const body of requests) {
+      expect(body["model"]).toBe(expectedSelection.model);
+      expect(body["max_tokens"]).toBe(37);
+    }
+    expect(headers.map((header) => header.get("x-api-key"))).toEqual([
+      expectedSelection.apiKey,
+      expectedSelection.apiKey,
+      expectedSelection.apiKey,
+    ]);
+
+    const firstMessages = requests[0]?.["messages"] as ControlValue[] | undefined;
+    const secondMessages = requests[1]?.["messages"] as ControlValue[] | undefined;
+    const thirdMessages = requests[2]?.["messages"] as ControlValue[] | undefined;
+    expect(firstMessages).toEqual([{ role: "user", content: "read and update notes" }]);
+    expect(secondMessages).toHaveLength(3);
+    expect(record(secondMessages?.[1])).toEqual({
+      role: "assistant",
+      content: [
+        thinkingBlock("signed-thinking-1"),
+        toolUse("call-messages-read", "read", { path: "allowed/notes.txt" }),
+      ],
+    });
+    const readResults = record(secondMessages?.[2])["content"] as ControlValue[];
+    expect(readResults).toHaveLength(1);
+    expect(record(readResults[0])).toMatchObject({
+      type: "tool_result",
+      tool_use_id: "call-messages-read",
+      content: expect.any(String),
+    });
+    expect(JSON.parse(record(readResults[0])["content"] as string)).toMatchObject({
+      status: "completed",
+      operation: "read",
+      text: "before\n",
+      revision: revision("before\n"),
+    });
+
+    expect(thirdMessages).toHaveLength(5);
+    expect(thirdMessages?.slice(0, 3)).toEqual(secondMessages);
+    expect(record(thirdMessages?.[3])).toEqual({
+      role: "assistant",
+      content: [
+        thinkingBlock("signed-thinking-2"),
+        toolUse("call-messages-edit", "edit", {
+          path: "allowed/notes.txt",
+          expectedRevision: revision("before\n"),
+          replacement: "after\n",
+        }),
+      ],
+    });
+    const editResults = record(thirdMessages?.[4])["content"] as ControlValue[];
+    expect(editResults).toMatchObject([
+      {
+        type: "tool_result",
+        tool_use_id: "call-messages-edit",
+        content: expect.any(String),
+      },
+    ]);
+    expect(JSON.parse(record(editResults[0])["content"] as string)).toMatchObject({
+      status: "completed",
+      operation: "edit",
+      revision: revision("after\n"),
+    });
+
+    const messageReceipt = await openedJournal.readSubmission(messageAdmission.admission.scope);
+    const messageEffects = new Map(
+      messageReceipt?.effects.map((effect) => [effect.effectId, effect]),
+    );
+    for (const effectId of [
+      "__sypi_messages_file_loop_round_1__",
+      "call-messages-read",
+      "__sypi_messages_file_loop_round_2__",
+      "call-messages-edit",
+      "__sypi_messages_file_loop_round_3__",
+    ]) {
+      expect(messageEffects.get(effectId)).toMatchObject({
+        outcome: "completed",
+        recovery: "completed",
+        resultSequence: expect.any(String),
+      });
+    }
+    const queuedReceipt = await openedJournal.readSubmission(queuedAdmission.admission.scope);
+    expect(queuedReceipt?.effects).toMatchObject([
+      {
+        effectId: "__sypi_file_loop_provider_round_1__",
+        outcome: null,
+        resultSequence: null,
+        recovery: "outcome-unknown",
+      },
+    ]);
+
+    const changedSelection = await runAdmittedMessagesFileLoop({
+      ...messagesInput,
+      selection: { ...expectedSelection, model: "different-model" },
+      fetcher: async () => {
+        throw new Error("changed selection must not start another request");
+      },
+    });
+    expect(changedSelection).toMatchObject({
+      status: "reconciliation-required",
+      reason: "provider-intent",
+      messages: messagesResult.messages,
+      toolResults: messagesResult.toolResults,
+    });
+    const changedLimits = await runAdmittedMessagesFileLoop({
+      ...messagesInput,
+      maxModelRequests: 4,
+      maxOutputTokens: 38,
+      fetcher: async () => {
+        throw new Error("changed limits must not start another request");
+      },
+    });
+    expect(changedLimits).toMatchObject({
+      status: "reconciliation-required",
+      reason: "provider-intent",
+    });
+    let crossProviderRequests = 0;
+    const changedProvider = await runAdmittedResponsesFileLoop({
+      admitted: messageAdmission,
+      selection: {
+        accountId: "responses-other-account",
+        apiKey: "responses-other-key",
+        model: "responses-model",
+      },
+      journal: openedJournal,
+      maxModelRequests: 3,
+      fetcher: async () => {
+        crossProviderRequests++;
+        throw new Error("changed provider must not start another request");
+      },
+    });
+    expect(changedProvider).toMatchObject({
+      status: "reconciliation-required",
+      reason: "provider-intent",
+    });
+    expect(crossProviderRequests).toBe(0);
+    expect(messageRequests).toBe(3);
+
+    const fileBeforeInvalid = readFileSync(file);
+    const approvalsBeforeInvalid = approvals.length;
+    const invalidAdmission = await admit(
+      "messages-invalid-batch",
+      "reject unsupported file tool before any effect",
+      "session-invalid-batch",
+    );
+    const invalidResult = await runAdmittedMessagesFileLoop({
+      admitted: invalidAdmission,
+      selection: expectedSelection,
+      journal: openedJournal,
+      maxModelRequests: 3,
+      maxOutputTokens: 37,
+      fetcher: async () =>
+        syntheticMessagesResponse("message-invalid", [
+          thinkingBlock("signed-invalid"),
+          toolUse("call-invalid-edit", "edit", {
+            path: "allowed/notes.txt",
+            expectedRevision: revision("after\n"),
+            replacement: "must not change\n",
+          }),
+          toolUse("call-unsupported", "read_file", { path: "allowed/notes.txt" }),
+        ]),
+    });
+    expect(invalidResult).toMatchObject({
+      status: "invalid-tool-batch",
+      reason: "unsupported-tool",
+    });
+    expect(approvals).toHaveLength(approvalsBeforeInvalid);
+    expect(readFileSync(file).equals(fileBeforeInvalid)).toBe(true);
+    expect(
+      (await openedJournal.readSubmission(invalidAdmission.admission.scope))?.effects.map(
+        (effect) => effect.effectId,
+      ),
+    ).toEqual(["__sypi_messages_file_loop_round_1__"]);
+
+    const unknownAdmission = await admit(
+      "messages-unknown-outcome",
+      "preserve the read after transport uncertainty",
+      "session-unknown-outcome",
+    );
+    let unknownRequests = 0;
+    const unknownInput = {
+      admitted: unknownAdmission,
+      selection: expectedSelection,
+      journal: openedJournal,
+      maxModelRequests: 3,
+      maxOutputTokens: 37,
+      fetcher: async (): Promise<Response> => {
+        unknownRequests++;
+        if (unknownRequests === 1) {
+          return syntheticMessagesResponse("message-unknown-read", [
+            thinkingBlock("signed-unknown"),
+            toolUse("call-unknown-read", "read", { path: "allowed/notes.txt" }),
+          ]);
+        }
+        throw new Error("synthetic Messages delivery uncertainty");
+      },
+    };
+    const unknownPromise = runAdmittedMessagesFileLoop(unknownInput);
+    const unknownResult = await unknownPromise;
+    expect(unknownResult).toMatchObject({
+      status: "reconciliation-required",
+      reason: "provider-outcome",
+      toolResults: [
+        { callId: "call-unknown-read", result: { status: "completed", text: "after\n" } },
+      ],
+    });
+    expect(runAdmittedMessagesFileLoop(unknownInput)).toBe(unknownPromise);
+    expect(unknownRequests).toBe(2);
+    const unknownReceipt = await openedJournal.readSubmission(unknownAdmission.admission.scope);
+    const unknownEffects = new Map(
+      unknownReceipt?.effects.map((effect) => [effect.effectId, effect]),
+    );
+    expect(unknownEffects.get("call-unknown-read")).toMatchObject({
+      outcome: "completed",
+      recovery: "completed",
+      resultSequence: expect.any(String),
+    });
+    expect(unknownEffects.get("__sypi_messages_file_loop_round_2__")).toMatchObject({
+      outcome: null,
+      resultSequence: null,
+      recovery: "outcome-unknown",
+    });
+    expect(readFileSync(file).equals(Buffer.from("after\n"))).toBe(true);
+  } finally {
+    releaseFirst?.();
+    await Promise.allSettled(outstanding);
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
