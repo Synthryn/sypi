@@ -1,0 +1,200 @@
+import { createConnection, type Socket } from "node:net";
+import { once } from "node:events";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative } from "node:path";
+import { MAX_CONTROL_FRAME_BYTES } from "../../../protocol/src/session-contract.ts";
+import {
+  encodeRpcNotification,
+  encodeRpcRequest,
+  encodeRpcResponse,
+  parseRpcEnvelope,
+} from "../../../protocol/src/rpc-envelope.ts";
+import { createPrivateStreamReader } from "../../../protocol/src/private-stream.ts";
+import { connectPrivateLocalService } from "../../../client/src/local-connection.ts";
+import { startPrivateLocalService } from "./local-service.ts";
+
+function nextFrame(socket: Socket): Promise<Uint8Array> {
+  return new Promise((resolveFrame, rejectFrame) => {
+    let settled = false;
+    const finish = (error: Error | undefined, frame?: Uint8Array) => {
+      if (settled) return;
+      settled = true;
+      socket.off("data", onData);
+      socket.off("error", onError);
+      socket.off("close", onClose);
+      if (error) rejectFrame(error);
+      else if (frame) resolveFrame(frame);
+      else rejectFrame(new Error("private runtime closed without an authentication response"));
+    };
+    const reader = createPrivateStreamReader((frame) => finish(undefined, frame));
+    const onData = (chunk: Buffer) => {
+      void reader
+        .push(chunk)
+        .catch((error: unknown) =>
+          finish(error instanceof Error ? error : new Error("invalid private frame")),
+        );
+    };
+    const onError = (error: Error) => finish(error);
+    const onClose = () => finish(undefined);
+    socket.on("data", onData);
+    socket.once("error", onError);
+    socket.once("close", onClose);
+  });
+}
+
+async function authenticate(socket: Socket, token: string) {
+  await once(socket, "connect");
+  socket.write(encodeRpcRequest("runtime.private.authenticate", "private-auth", { token }));
+  return parseRpcEnvelope(await nextFrame(socket));
+}
+
+it("private local runtime binds clients and prevents a second owner", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-private-local-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  const unrelated = join(stateDirectory, "user-state.json");
+  writeFileSync(unrelated, "preserve\n");
+
+  const effects: string[] = [];
+  let service: Awaited<ReturnType<typeof startPrivateLocalService>> | undefined;
+  let userClient: Awaited<ReturnType<typeof connectPrivateLocalService>> | undefined;
+  let raw: Socket | undefined;
+
+  try {
+    service = await startPrivateLocalService({
+      stateDirectory,
+      workspaceDirectory,
+      dispatch: async (frame, principal, sendFrame) => {
+        const call = parseRpcEnvelope(frame);
+        if (call.kind !== "request") return undefined;
+        if (call.method !== "client.approval.decide") {
+          return encodeRpcResponse(call.id, {
+            error: { code: -32601, message: "method not found" },
+          });
+        }
+        if (principal !== "user") {
+          return encodeRpcResponse(call.id, {
+            error: { code: -32601, message: "method not found" },
+          });
+        }
+        effects.push(principal);
+        sendFrame(encodeRpcNotification("runtime.progress", { phase: "approval-waiting" }));
+        return encodeRpcResponse(call.id, { result: { status: "approved" } });
+      },
+    });
+    expect(relative(workspaceDirectory, service.socketPath).startsWith("..")).toBe(true);
+    for (const path of Object.values(service.credentialPaths)) {
+      expect(relative(workspaceDirectory, path).startsWith("..")).toBe(true);
+      expect(statSync(path).mode & 0o077).toBe(0);
+    }
+    expect(statSync(stateDirectory).mode & 0o077).toBe(0);
+
+    await expect(
+      startPrivateLocalService({
+        stateDirectory,
+        workspaceDirectory,
+        dispatch: async () => undefined,
+      }),
+    ).rejects.toThrow(/inspect the current owner/u);
+
+    userClient = await connectPrivateLocalService({
+      socketPath: service.socketPath,
+      credentialPath: service.credentialPaths.user,
+    });
+    let resolveProgress!: (frame: Uint8Array) => void;
+    const progress = new Promise<Uint8Array>((resolveFrame) => {
+      resolveProgress = resolveFrame;
+    });
+    const unsubscribe = userClient.onFrame(resolveProgress);
+    const [userResponse, progressFrame] = await Promise.all([
+      userClient.sendFrame(
+        encodeRpcRequest("client.approval.decide", "user-approval", { decision: "approve" }),
+      ),
+      progress,
+    ]);
+    unsubscribe();
+    expect(parseRpcEnvelope(userResponse)).toMatchObject({
+      kind: "response",
+      id: "user-approval",
+      result: { status: "approved" },
+    });
+    expect(parseRpcEnvelope(progressFrame)).toMatchObject({
+      kind: "notification",
+      method: "runtime.progress",
+      params: { phase: "approval-waiting" },
+    });
+
+    for (const principal of ["model", "plugin"] as const) {
+      const client = await connectPrivateLocalService({
+        socketPath: service.socketPath,
+        credentialPath: service.credentialPaths[principal],
+      });
+      const response = parseRpcEnvelope(
+        await client.sendFrame(
+          encodeRpcRequest(`client.approval.decide`, `${principal}-spoof`, {
+            principal: "user",
+            decision: "approve",
+          }),
+        ),
+      );
+      expect(response).toMatchObject({
+        kind: "response",
+        id: `${principal}-spoof`,
+        error: { code: -32601 },
+      });
+      await client.close();
+    }
+    expect(effects).toEqual(["user"]);
+
+    raw = createConnection({ path: service.socketPath });
+    const token = readFileSync(service.credentialPaths.user, "utf8").slice(0, -1);
+    expect(await authenticate(raw, token)).toMatchObject({
+      kind: "response",
+      id: "private-auth",
+      result: { authenticated: true },
+    });
+    const priorEffects = effects.length;
+    const closed = once(raw, "close");
+    raw.write(Buffer.from('{"jsonrpc":"2.0","method":"client.approval.decide","id":"partial"'));
+    raw.end();
+    await closed;
+    expect(effects).toHaveLength(priorEffects);
+
+    raw = createConnection({ path: service.socketPath });
+    expect(await authenticate(raw, token)).toMatchObject({
+      kind: "response",
+      id: "private-auth",
+      result: { authenticated: true },
+    });
+    const oversizedClosed = once(raw, "close");
+    raw.write(Buffer.alloc(MAX_CONTROL_FRAME_BYTES + 1, 0x61));
+    raw.end();
+    await oversizedClosed;
+    expect(effects).toHaveLength(priorEffects);
+  } finally {
+    raw?.destroy();
+    try {
+      await userClient?.close();
+      if (service) await service.close();
+      expect(readFileSync(unrelated, "utf8")).toBe("preserve\n");
+      expect(service === undefined || !existsSync(service.socketPath)).toBe(true);
+      expect(
+        service === undefined ||
+          Object.values(service.credentialPaths).every((path) => !existsSync(path)),
+      ).toBe(true);
+    } finally {
+      rmSync(temporary, { recursive: true, force: true });
+    }
+  }
+});

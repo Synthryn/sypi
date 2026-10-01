@@ -1,0 +1,426 @@
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { constants } from "node:fs";
+import { chmod, lstat, open, readFile, realpath, unlink } from "node:fs/promises";
+import { createServer, type Server, type Socket } from "node:net";
+import { isAbsolute, relative, resolve, sep } from "node:path";
+import { promisify } from "node:util";
+import { MAX_CONTROL_FRAME_BYTES } from "../../../protocol/src/session-contract.ts";
+import {
+  encodeRpcResponse,
+  parseRpcEnvelope,
+  type RpcCallEnvelope,
+  type RpcId,
+} from "../../../protocol/src/rpc-envelope.ts";
+import { createPrivateStreamReader } from "../../../protocol/src/private-stream.ts";
+
+const AUTH_METHOD = "runtime.private.authenticate";
+const SOCKET_NAME = "runtime.sock";
+const TOKEN_NAMES = {
+  user: "runtime-user.token",
+  model: "runtime-model.token",
+  plugin: "runtime-plugin.token",
+} as const;
+const MAX_WRITABLE_BYTES = MAX_CONTROL_FRAME_BYTES;
+
+export type PrivateLocalPrincipal = keyof typeof TOKEN_NAMES;
+
+export type PrivateLocalDispatcher = (
+  frame: Uint8Array,
+  principal: PrivateLocalPrincipal,
+  sendFrame: (frame: Uint8Array) => boolean,
+) => Promise<Uint8Array | undefined>;
+
+export interface PrivateLocalService {
+  readonly socketPath: string;
+  /** Trusted host paths only; never send these to clients, models, or workspace data. */
+  readonly credentialPaths: Readonly<Record<PrivateLocalPrincipal, string>>;
+  close(): Promise<void>;
+}
+
+interface OwnedCredential {
+  readonly path: string;
+  readonly token: string;
+  readonly principal: PrivateLocalPrincipal;
+  readonly device: number;
+  readonly inode: number;
+}
+
+function ownsPath(root: string, path: string): boolean {
+  const pathFromRoot = relative(root, path);
+  return (
+    pathFromRoot === "" ||
+    (!pathFromRoot.startsWith(`..${sep}`) && pathFromRoot !== ".." && !isAbsolute(pathFromRoot))
+  );
+}
+
+function userId(): number {
+  if (process.platform === "win32" || process.getuid === undefined) {
+    throw new Error("private local transport requires POSIX user ownership");
+  }
+  return process.getuid();
+}
+
+async function resolveDirectories(stateDirectory: string, workspaceDirectory: string) {
+  const uid = userId();
+  const canonicalWorkspace = await realpath(resolve(workspaceDirectory));
+  const workspaceInfo = await lstat(canonicalWorkspace);
+  if (!workspaceInfo.isDirectory()) throw new Error("model workspace must be a directory");
+
+  const statePath = await realpath(resolve(stateDirectory));
+  const stateInfo = await lstat(statePath);
+  if (
+    !stateInfo.isDirectory() ||
+    stateInfo.uid !== uid ||
+    (stateInfo.mode & 0o077) !== 0 ||
+    (stateInfo.mode & 0o700) !== 0o700
+  ) {
+    throw new Error("private runtime state directory must be user-owned and owner-only");
+  }
+  if (ownsPath(canonicalWorkspace, statePath)) {
+    throw new Error("private runtime state directory must be outside the model workspace");
+  }
+  return { statePath, uid };
+}
+
+async function createCredential(
+  path: string,
+  principal: PrivateLocalPrincipal,
+  uid: number,
+): Promise<OwnedCredential> {
+  const token = randomBytes(32).toString("base64url");
+  let handle;
+  try {
+    handle = await open(path, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o600);
+  } catch (error) {
+    if (isNodeError(error) && error.code === "EEXIST") {
+      throw new Error(
+        "private runtime credentials already exist; inspect the current owner before retrying",
+        { cause: error },
+      );
+    }
+    throw new Error("could not create private runtime credentials", { cause: error });
+  }
+  try {
+    await handle.writeFile(`${token}\n`, "utf8");
+    const info = await handle.stat();
+    if (
+      !info.isFile() ||
+      info.uid !== uid ||
+      (info.mode & 0o077) !== 0 ||
+      (info.mode & 0o600) !== 0o600
+    ) {
+      throw new Error("private runtime credential permissions are not owner-only");
+    }
+    return { path, token, principal, device: info.dev, inode: info.ino };
+  } catch (error) {
+    const info = await handle.stat().catch(() => undefined);
+    if (info?.isFile()) await unlinkIfSameInode(path, info.dev, info.ino);
+    throw error;
+  } finally {
+    await handle.close();
+  }
+}
+
+function isNodeError(error: unknown): error is NodeJS.ErrnoException {
+  return error instanceof Error && "code" in error;
+}
+
+async function unlinkIfSameInode(path: string, device: number, inode: number): Promise<void> {
+  try {
+    const info = await lstat(path);
+    if (info.dev === device && info.ino === inode) await unlink(path);
+  } catch (error) {
+    if (!isNodeError(error) || error.code !== "ENOENT") throw error;
+  }
+}
+
+async function unlinkOwnedSocket(path: string, device: number, inode: number): Promise<void> {
+  try {
+    const info = await lstat(path);
+    if (info.isSocket() && info.dev === device && info.ino === inode) await unlink(path);
+  } catch (error) {
+    if (!isNodeError(error) || error.code !== "ENOENT") throw error;
+  }
+}
+
+async function removeCredential(credential: OwnedCredential): Promise<void> {
+  try {
+    const [info, contents] = await Promise.all([
+      lstat(credential.path),
+      readFile(credential.path, "utf8"),
+    ]);
+    if (
+      info.isFile() &&
+      info.dev === credential.device &&
+      info.ino === credential.inode &&
+      contents === `${credential.token}\n`
+    ) {
+      await unlink(credential.path);
+    }
+  } catch (error) {
+    if (!isNodeError(error) || error.code !== "ENOENT") throw error;
+  }
+}
+
+function exactTokenParameter(call: RpcCallEnvelope): string | undefined {
+  if (call.kind !== "request" || call.method !== AUTH_METHOD) return undefined;
+  const params = call.params;
+  if (
+    params === undefined ||
+    Array.isArray(params) ||
+    params === null ||
+    typeof params !== "object"
+  ) {
+    return undefined;
+  }
+  const keys = Reflect.ownKeys(params);
+  if (keys.length !== 1 || keys[0] !== "token") return undefined;
+  const token = Reflect.get(params, "token");
+  return typeof token === "string" ? token : undefined;
+}
+
+function sameToken(offered: string, expected: string): boolean {
+  if (offered.length !== expected.length) return false;
+  const left = Buffer.from(offered, "utf8");
+  const right = Buffer.from(expected, "utf8");
+  return left.byteLength === right.byteLength && timingSafeEqual(left, right);
+}
+
+function responseFor(id: RpcId, result: { readonly authenticated: true }): Uint8Array {
+  return encodeRpcResponse(id, { result });
+}
+
+function isMatchingResponse(frame: Uint8Array, id: RpcId): boolean {
+  const response = parseRpcEnvelope(frame);
+  return response.kind === "response" && response.id === id;
+}
+
+function writeBounded(socket: Socket, frame: Uint8Array): boolean {
+  try {
+    parseRpcEnvelope(frame);
+  } catch {
+    socket.destroy();
+    return false;
+  }
+  if (
+    frame.byteLength > MAX_WRITABLE_BYTES ||
+    socket.writableLength + frame.byteLength > MAX_WRITABLE_BYTES
+  ) {
+    socket.destroy();
+    return false;
+  }
+  if (socket.destroyed || !socket.writable) return false;
+  socket.write(Buffer.from(frame), (error) => {
+    if (error) socket.destroy();
+  });
+  return true;
+}
+
+function listen(server: Server, socketPath: string): Promise<void> {
+  return new Promise((resolveListen, rejectListen) => {
+    const onError = (error: Error) => {
+      server.removeListener("listening", onListening);
+      rejectListen(
+        isNodeError(error) && error.code === "EADDRINUSE"
+          ? new Error(
+              "a private runtime endpoint already exists; inspect the current owner before retrying",
+            )
+          : new Error("could not bind the private runtime endpoint"),
+      );
+    };
+    const onListening = () => {
+      server.removeListener("error", onError);
+      resolveListen();
+    };
+    server.once("error", onError);
+    server.once("listening", onListening);
+    server.listen({ path: socketPath });
+  });
+}
+
+async function closeServer(server: Server): Promise<void> {
+  if (!server.listening) return;
+  await promisify(server.close.bind(server))();
+}
+
+/** Bind one private POSIX runtime and dispatch only after server-derived principal authentication. */
+export async function startPrivateLocalService(input: {
+  readonly stateDirectory: string;
+  readonly workspaceDirectory: string;
+  readonly dispatch: PrivateLocalDispatcher;
+}): Promise<PrivateLocalService> {
+  const { statePath, uid } = await resolveDirectories(
+    input.stateDirectory,
+    input.workspaceDirectory,
+  );
+  const credentialPaths = Object.freeze({
+    user: resolve(statePath, TOKEN_NAMES.user),
+    model: resolve(statePath, TOKEN_NAMES.model),
+    plugin: resolve(statePath, TOKEN_NAMES.plugin),
+  });
+  const credentials: OwnedCredential[] = [];
+  let server: Server | undefined;
+  let ownedSocket:
+    | { readonly path: string; readonly device: number; readonly inode: number }
+    | undefined;
+  const sockets = new Set<Socket>();
+
+  const cleanupCredentials = async () => {
+    const errors: unknown[] = [];
+    for (const credential of credentials) {
+      try {
+        await removeCredential(credential);
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+    if (errors.length > 0)
+      throw new AggregateError(errors, "could not release owned runtime credentials");
+  };
+
+  try {
+    for (const principal of ["user", "model", "plugin"] as const) {
+      credentials.push(await createCredential(credentialPaths[principal], principal, uid));
+    }
+
+    const socketPath = resolve(statePath, SOCKET_NAME);
+    const activeServer = createServer((socket) => {
+      sockets.add(socket);
+      socket.once("close", () => sockets.delete(socket));
+
+      let principal: PrivateLocalPrincipal | undefined;
+      let closed = false;
+      const reader = createPrivateStreamReader(async (frame) => {
+        const call = parseRpcEnvelope(frame);
+        if (call.kind !== "request" && call.kind !== "notification") {
+          throw new Error("private runtime accepts only RPC calls");
+        }
+        if (principal === undefined) {
+          const offered = exactTokenParameter(call);
+          if (offered === undefined || call.kind !== "request")
+            throw new Error("private runtime authentication failed");
+          const authenticated = credentials.find((credential) =>
+            sameToken(offered, credential.token),
+          );
+          if (!authenticated) throw new Error("private runtime authentication failed");
+          principal = authenticated.principal;
+          writeBounded(socket, responseFor(call.id, { authenticated: true }));
+          return;
+        }
+        if (call.kind === "request" && call.method === AUTH_METHOD) {
+          throw new Error("private runtime authentication cannot be repeated");
+        }
+
+        const sendFrame = (outgoing: Uint8Array) => {
+          if (socket.destroyed || !socket.writable) return false;
+          const envelope = parseRpcEnvelope(outgoing);
+          if (envelope.kind !== "notification") {
+            socket.destroy();
+            return false;
+          }
+          return writeBounded(socket, outgoing);
+        };
+        const response = await input.dispatch(frame, principal, sendFrame);
+        if (call.kind === "request") {
+          if (response === undefined || !isMatchingResponse(response, call.id)) {
+            throw new Error("private runtime handler returned an invalid response");
+          }
+          writeBounded(socket, response);
+        } else if (response !== undefined) {
+          throw new Error("private runtime notification handlers cannot return responses");
+        }
+      });
+
+      socket.on("data", (chunk) => {
+        socket.pause();
+        void reader.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk).then(
+          () => (!closed && !socket.destroyed ? socket.resume() : undefined),
+          () => socket.destroy(),
+        );
+      });
+      const finish = () => {
+        if (closed) return;
+        closed = true;
+        void reader.finish().catch(() => socket.destroy());
+      };
+      socket.once("end", finish);
+      socket.once("close", finish);
+      socket.once("error", () => socket.destroy());
+    });
+    server = activeServer;
+
+    await listen(activeServer, socketPath);
+    const createdSocket = await lstat(socketPath);
+    if (!createdSocket.isSocket() || createdSocket.uid !== uid) {
+      throw new Error("private runtime endpoint ownership could not be verified");
+    }
+    ownedSocket = { path: socketPath, device: createdSocket.dev, inode: createdSocket.ino };
+    await chmod(socketPath, 0o600);
+    const socketInfo = await lstat(socketPath);
+    if (!socketInfo.isSocket() || socketInfo.uid !== uid || (socketInfo.mode & 0o077) !== 0) {
+      throw new Error("private runtime socket permissions are not owner-only");
+    }
+
+    let closePromise: Promise<void> | undefined;
+    return {
+      socketPath,
+      credentialPaths,
+      close(): Promise<void> {
+        closePromise ??= (async () => {
+          for (const socket of sockets) socket.destroy();
+          const errors: unknown[] = [];
+          try {
+            await closeServer(activeServer);
+          } catch (error) {
+            errors.push(error);
+          }
+          if (ownedSocket !== undefined) {
+            try {
+              await unlinkOwnedSocket(ownedSocket.path, ownedSocket.device, ownedSocket.inode);
+            } catch (error) {
+              errors.push(error);
+            }
+          }
+          try {
+            await cleanupCredentials();
+          } catch (error) {
+            errors.push(error);
+          }
+          if (errors.length > 0) {
+            throw new AggregateError(errors, "could not cleanly stop the private runtime");
+          }
+        })();
+        return closePromise;
+      },
+    };
+  } catch (error) {
+    const cleanupErrors: unknown[] = [];
+    for (const socket of sockets) socket.destroy();
+    if (server !== undefined) {
+      try {
+        await closeServer(server);
+      } catch (cleanupError) {
+        cleanupErrors.push(cleanupError);
+      }
+    }
+    if (ownedSocket !== undefined) {
+      try {
+        await unlinkOwnedSocket(ownedSocket.path, ownedSocket.device, ownedSocket.inode);
+      } catch (cleanupError) {
+        cleanupErrors.push(cleanupError);
+      }
+    }
+    try {
+      await cleanupCredentials();
+    } catch (cleanupError) {
+      cleanupErrors.push(cleanupError);
+    }
+    if (cleanupErrors.length > 0) {
+      throw new Error(
+        `private runtime startup failed; ${cleanupErrors.length} owned cleanup operation(s) failed`,
+        { cause: error },
+      );
+    }
+    throw error;
+  }
+}

@@ -1,0 +1,254 @@
+import { lstat, readFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { createConnection, type Socket } from "node:net";
+import { MAX_CONTROL_FRAME_BYTES } from "../../protocol/src/session-contract.ts";
+import { encodeRpcRequest, parseRpcEnvelope, type RpcId } from "../../protocol/src/rpc-envelope.ts";
+import { createPrivateStreamReader } from "../../protocol/src/private-stream.ts";
+
+const AUTH_METHOD = "runtime.private.authenticate";
+const AUTH_ID = "private-auth";
+const MAX_WRITABLE_BYTES = MAX_CONTROL_FRAME_BYTES;
+const MAX_PENDING_REQUESTS = 64;
+
+function disconnected(): Error {
+  return new Error("private runtime connection closed");
+}
+
+export interface PrivateLocalConnection {
+  sendFrame(frame: Uint8Array): Promise<Uint8Array>;
+  onFrame(listener: (frame: Uint8Array) => void): () => void;
+  close(): Promise<void>;
+}
+
+interface PendingResponse {
+  resolve(frame: Uint8Array): void;
+  reject(error: Error): void;
+}
+
+function userId(): number {
+  if (process.platform === "win32" || process.getuid === undefined) {
+    throw new Error("private local transport requires POSIX user ownership");
+  }
+  return process.getuid();
+}
+
+async function readCredential(path: string): Promise<string> {
+  try {
+    const info = await lstat(path);
+    const directory = await lstat(dirname(path));
+    if (
+      !info.isFile() ||
+      info.size !== 44 ||
+      info.uid !== userId() ||
+      (info.mode & 0o077) !== 0 ||
+      (info.mode & 0o400) !== 0o400 ||
+      !directory.isDirectory() ||
+      directory.uid !== userId() ||
+      (directory.mode & 0o077) !== 0 ||
+      (directory.mode & 0o700) !== 0o700
+    ) {
+      throw new Error("private runtime credential is not owner-only");
+    }
+    const contents = await readFile(path, "utf8");
+    if (!contents.endsWith("\n") || contents.slice(0, -1).includes("\n")) {
+      throw new Error("private runtime credential is invalid");
+    }
+    const token = contents.slice(0, -1);
+    if (!/^[A-Za-z0-9_-]{43}$/u.test(token))
+      throw new Error("private runtime credential is invalid");
+    return token;
+  } catch {
+    throw new Error("private runtime credential is unavailable or insecure");
+  }
+}
+
+function writeBounded(socket: Socket, frame: Uint8Array): boolean {
+  try {
+    parseRpcEnvelope(frame);
+  } catch {
+    socket.destroy();
+    return false;
+  }
+  if (
+    frame.byteLength > MAX_WRITABLE_BYTES ||
+    socket.writableLength + frame.byteLength > MAX_WRITABLE_BYTES
+  ) {
+    socket.destroy();
+    return false;
+  }
+  if (socket.destroyed || !socket.writable) return false;
+  socket.write(Buffer.from(frame), (error) => {
+    if (error) socket.destroy();
+  });
+  return true;
+}
+
+function exactAuthResponse(frame: Uint8Array): boolean {
+  const response = parseRpcEnvelope(frame);
+  return (
+    response.kind === "response" &&
+    response.id === AUTH_ID &&
+    "result" in response &&
+    response.result !== null &&
+    typeof response.result === "object" &&
+    !Array.isArray(response.result) &&
+    Reflect.ownKeys(response.result).length === 1 &&
+    Reflect.get(response.result, "authenticated") === true
+  );
+}
+
+function settlePending(
+  pending: Map<RpcId, PendingResponse>,
+  id: RpcId,
+  frame: Uint8Array,
+): boolean {
+  const response = parseRpcEnvelope(frame);
+  if (response.kind !== "response" || response.id !== id) return false;
+  const pendingResponse = pending.get(id);
+  if (!pendingResponse) return false;
+  pending.delete(id);
+  pendingResponse.resolve(frame);
+  return true;
+}
+
+/** Authenticate one local RPC connection before making its request path available. */
+export async function connectPrivateLocalService(input: {
+  readonly socketPath: string;
+  readonly credentialPath: string;
+}): Promise<PrivateLocalConnection> {
+  if (process.platform === "win32") {
+    throw new Error("private local transport requires POSIX Unix sockets");
+  }
+  const credential = await readCredential(input.credentialPath);
+  if (resolve(dirname(input.socketPath)) !== resolve(dirname(input.credentialPath))) {
+    throw new Error("private runtime socket and credential must share the trusted state directory");
+  }
+  const endpoint = await lstat(input.socketPath).catch(() => undefined);
+  if (!endpoint?.isSocket() || endpoint.uid !== userId() || (endpoint.mode & 0o077) !== 0) {
+    throw new Error("private runtime endpoint is unavailable or insecure");
+  }
+  const socket = createConnection({ path: input.socketPath });
+  await new Promise<void>((resolveConnect, rejectConnect) => {
+    const onError = (error: Error) => rejectConnect(error);
+    socket.once("error", onError);
+    socket.once("connect", () => {
+      socket.removeListener("error", onError);
+      resolveConnect();
+    });
+  }).catch(() => {
+    socket.destroy();
+    throw new Error("could not connect to the private runtime endpoint");
+  });
+
+  const pending = new Map<RpcId, PendingResponse>();
+  const listeners = new Set<(frame: Uint8Array) => void>();
+  let authenticated = false;
+  let closed = false;
+  let authResolve!: () => void;
+  let authReject!: (error: Error) => void;
+  const authReady = new Promise<void>((resolveAuth, rejectAuth) => {
+    authResolve = resolveAuth;
+    authReject = rejectAuth;
+  });
+  const fail = (error: Error) => {
+    if (closed) return;
+    closed = true;
+    authReject(error);
+    for (const request of pending.values()) request.reject(error);
+    pending.clear();
+    listeners.clear();
+    socket.destroy();
+  };
+
+  const reader = createPrivateStreamReader((frame) => {
+    const envelope = parseRpcEnvelope(frame);
+    if (!authenticated) {
+      if (!exactAuthResponse(frame)) throw new Error("private runtime authentication failed");
+      authenticated = true;
+      authResolve();
+      return;
+    }
+    if (envelope.kind === "response") {
+      if (!settlePending(pending, envelope.id, frame)) {
+        throw new Error("private runtime returned an unknown response");
+      }
+      return;
+    }
+    if (envelope.kind !== "notification")
+      throw new Error("private runtime sent an unsupported RPC message");
+    for (const listener of listeners) {
+      try {
+        listener(frame);
+      } catch {
+        throw new Error("private runtime notification listener failed");
+      }
+    }
+  });
+
+  socket.on("data", (chunk) => {
+    socket.pause();
+    void reader.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk).then(
+      () => (!closed && !socket.destroyed ? socket.resume() : undefined),
+      () => fail(new Error("private runtime sent an invalid frame")),
+    );
+  });
+  socket.once("end", () => {
+    void reader.finish().catch(() => fail(new Error("private runtime ended with a partial frame")));
+  });
+  socket.once("close", () => {
+    void reader.finish().catch(() => undefined);
+    if (!closed) fail(disconnected());
+  });
+  socket.on("error", () => fail(disconnected()));
+
+  const auth = encodeRpcRequest(AUTH_METHOD, AUTH_ID, { token: credential });
+  if (!writeBounded(socket, auth)) fail(disconnected());
+  try {
+    await authReady;
+  } catch {
+    socket.destroy();
+    throw new Error("private runtime authentication failed");
+  }
+  if (closed) throw disconnected();
+
+  let closePromise: Promise<void> | undefined;
+  return {
+    sendFrame(frame: Uint8Array): Promise<Uint8Array> {
+      if (closed) return Promise.reject(disconnected());
+      let id: RpcId;
+      try {
+        const call = parseRpcEnvelope(frame);
+        if (call.kind !== "request") throw new Error("private local client accepts requests only");
+        id = call.id;
+      } catch {
+        return Promise.reject(new Error("private local client accepts valid RPC requests only"));
+      }
+      if (pending.has(id))
+        return Promise.reject(new Error("private RPC request ID is already pending"));
+      if (pending.size >= MAX_PENDING_REQUESTS) {
+        return Promise.reject(new Error("private RPC request limit reached"));
+      }
+      return new Promise<Uint8Array>((resolveResponse, rejectResponse) => {
+        pending.set(id, { resolve: resolveResponse, reject: rejectResponse });
+        if (!writeBounded(socket, frame)) {
+          pending.delete(id);
+          rejectResponse(disconnected());
+        }
+      });
+    },
+    onFrame(listener): () => void {
+      if (closed) throw disconnected();
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    close(): Promise<void> {
+      closePromise ??= socket.closed
+        ? Promise.resolve()
+        : new Promise((resolveClose) => {
+            socket.once("close", resolveClose);
+            fail(disconnected());
+          });
+      return closePromise;
+    },
+  };
+}
