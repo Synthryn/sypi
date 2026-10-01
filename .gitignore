@@ -50,6 +50,8 @@ CLAUDE.md
 opencode.jsonc
 
 /test/bench/
+vitest.bench.config.ts
+Dockerfile.bench
 
 # Magic Context plugin working dir
 .cortexkit/
