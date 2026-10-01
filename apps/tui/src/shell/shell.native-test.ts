@@ -303,7 +303,7 @@ void test("client draft survives runtime events and disconnection", async (testC
       renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
       draftText,
     );
-    assert.equal(renderer.screen.getByText(draftText).text, draftText);
+    assert.match(renderer.screen.captureText(), /^\s*completed: draft\s*$/mu);
 
     const firstPending = pending[0];
     assert.ok(firstPending);
@@ -315,7 +315,7 @@ void test("client draft survives runtime events and disconnection", async (testC
       renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
       draftText,
     );
-    assert.equal(renderer.screen.getByText(draftText).text, draftText);
+    assert.match(renderer.screen.captureText(), /^\s*completed: draft\s*$/mu);
 
     shell.updateSnapshot({
       connection: "connected",
@@ -345,7 +345,7 @@ void test("client draft survives runtime events and disconnection", async (testC
       renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
       draftText,
     );
-    assert.equal(renderer.screen.getByText(draftText).text, draftText);
+    assert.match(compactFrame, /^\s*hint: draft\s*$/mu);
     assertVisibleContext(compactFrame, "profile", "Research");
     assertVisibleContext(compactFrame, "profile", "profile-2");
     assertVisibleContext(compactFrame, "active run", "run-2");
@@ -356,7 +356,7 @@ void test("client draft survives runtime events and disconnection", async (testC
     await renderer.user.idle();
     assert.equal(shell.draft.snapshot.value, "");
     assert.equal(renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value, "");
-    assert.equal(renderer.screen.getByText(draftText).text, draftText);
+    assert.match(renderer.screen.captureText(), /^\s*hint: draft\s*$/mu);
   } catch (cause) {
     const composer = renderer.screen.queryByRole("textbox", { name: "Message input" });
     const transcript = renderer.screen.queryByRole("region", { name: "runtime transcript" });
