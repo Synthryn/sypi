@@ -1,0 +1,454 @@
+import { type ControlObject, type ControlValue } from "../../../protocol/src/session-contract.ts";
+import {
+  requestGenerateContent,
+  type GenerateContentCandidate,
+  type GenerateContentFunctionCall,
+  type GenerateContentResult,
+  type GenerateContentSelection,
+} from "../providers/generate-content.ts";
+import type { ClientSubmitResult } from "../sessions/client-submit.ts";
+import type { Journal, JournalScope } from "../storage/journal.ts";
+import {
+  executeFileToolBatch,
+  freezeFileTurnValue,
+  prepareFileToolBatch,
+  runSharedFileTurn,
+  type FileTurnToolResult,
+} from "./file-turn-core.ts";
+
+type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
+
+export type AdmittedGenerateContentFileTurnResult =
+  | {
+      readonly status: "completed";
+      readonly text: string;
+      readonly responses: readonly GenerateContentResult[];
+      readonly toolResults: readonly FileTurnToolResult[];
+    }
+  | {
+      readonly status: "provider-failed";
+      readonly responses: readonly GenerateContentResult[];
+      readonly toolResults: readonly FileTurnToolResult[];
+    }
+  | {
+      readonly status: "invalid-tool-batch";
+      readonly reason: "malformed-call" | "duplicate-call" | "unsupported-tool";
+      readonly responses: readonly GenerateContentResult[];
+      readonly toolResults: readonly FileTurnToolResult[];
+    }
+  | {
+      readonly status: "continuation-required";
+      readonly responses: readonly GenerateContentResult[];
+      readonly toolResults: readonly FileTurnToolResult[];
+    }
+  | {
+      readonly status: "reconciliation-required";
+      readonly reason:
+        | "provider-intent"
+        | "provider-outcome"
+        | "tool-outcome"
+        | "session-suspended";
+      readonly responses: readonly GenerateContentResult[];
+      readonly toolResults: readonly FileTurnToolResult[];
+    };
+
+const LOOP_REQUEST_PREFIX = "__sypi_generate_content_file_loop_round_";
+const INTERNAL_CALL_PREFIX = "generate-content-internal-call-";
+
+const TOOL_DEFINITIONS = freezeFileTurnValue([
+  {
+    functionDeclarations: [
+      {
+        name: "read",
+        description: "Read an authorized UTF-8 text file in the admitted workspace.",
+        parametersJsonSchema: {
+          type: "object",
+          properties: { path: { type: "string", minLength: 1 } },
+          required: ["path"],
+          additionalProperties: false,
+        },
+      },
+      {
+        name: "edit",
+        description: "Replace an authorized text file after user approval and revision checking.",
+        parametersJsonSchema: {
+          type: "object",
+          properties: {
+            path: { type: "string", minLength: 1 },
+            expectedRevision: { type: "string", pattern: "^sha256:[0-9a-f]{64}$" },
+            replacement: { type: "string" },
+          },
+          required: ["path", "expectedRevision", "replacement"],
+          additionalProperties: false,
+        },
+      },
+    ],
+  },
+] satisfies ControlValue[]);
+
+function isObject(value: ControlValue | undefined): value is ControlObject {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function result(
+  status: AdmittedGenerateContentFileTurnResult["status"],
+  details: Record<string, unknown>,
+): AdmittedGenerateContentFileTurnResult {
+  return Object.freeze({ status, ...details }) as AdmittedGenerateContentFileTurnResult;
+}
+
+function emptyResponses(): readonly GenerateContentResult[] {
+  return Object.freeze([]);
+}
+
+function emptyToolResults(): readonly FileTurnToolResult[] {
+  return Object.freeze([]);
+}
+
+function suspendedResult(): AdmittedGenerateContentFileTurnResult {
+  return result("reconciliation-required", {
+    reason: "session-suspended",
+    responses: emptyResponses(),
+    toolResults: emptyToolResults(),
+  });
+}
+
+/** Runs admitted GenerateContent file-tool batches through the provider's native REST conversation. */
+export function runAdmittedGenerateContentFileLoop(input: {
+  readonly admitted: AdmittedSubmission;
+  readonly selection: GenerateContentSelection;
+  readonly journal: Journal;
+  readonly maxModelRequests: number;
+  readonly maxOutputTokens: number;
+  readonly fetcher?: typeof fetch;
+}): Promise<AdmittedGenerateContentFileTurnResult> {
+  const maxModelRequests = input.maxModelRequests;
+  const maxOutputTokens = input.maxOutputTokens;
+  if (!Number.isSafeInteger(maxModelRequests) || maxModelRequests < 1) {
+    throw new TypeError("maximum model requests must be a positive safe integer");
+  }
+  if (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens < 1) {
+    throw new TypeError("maximum output tokens must be a positive safe integer");
+  }
+
+  const admitted = input.admitted;
+  const journal = input.journal;
+  const selection = Object.freeze({
+    accountId: input.selection.accountId,
+    apiKey: input.selection.apiKey,
+    model: input.selection.model,
+  });
+  const fetcher = input.fetcher;
+
+  return runSharedFileTurn({
+    admitted,
+    journal,
+    provider: "generate-content",
+    signature: [
+      selection.accountId,
+      selection.apiKey,
+      selection.model,
+      maxModelRequests,
+      maxOutputTokens,
+    ],
+    execute: (scope) =>
+      executeGenerateContentFileLoop(
+        admitted,
+        selection,
+        journal,
+        scope,
+        fetcher,
+        maxModelRequests,
+        maxOutputTokens,
+      ),
+    shouldSuspend: (turn) =>
+      turn.status === "continuation-required" || turn.status === "reconciliation-required",
+    suspendedResult,
+    conflictResult: ({ sameProvider, previous }) => {
+      const prior = sameProvider ? (previous as AdmittedGenerateContentFileTurnResult) : undefined;
+      return result("reconciliation-required", {
+        reason: "provider-intent",
+        responses: prior?.responses ?? emptyResponses(),
+        toolResults: prior?.toolResults ?? emptyToolResults(),
+      });
+    },
+  });
+}
+
+async function executeGenerateContentFileLoop(
+  admitted: AdmittedSubmission,
+  selection: GenerateContentSelection,
+  journal: Journal,
+  scope: JournalScope,
+  fetcher: typeof fetch | undefined,
+  maxModelRequests: number,
+  maxOutputTokens: number,
+): Promise<AdmittedGenerateContentFileTurnResult> {
+  const admission = admitted.admission;
+  const message = admission.message;
+  if (
+    admission.profile.profile.profileId !== admission.profileId ||
+    !isObject(message) ||
+    Object.keys(message).length !== 1 ||
+    !Object.hasOwn(message, "text") ||
+    typeof message["text"] !== "string" ||
+    message["text"].length === 0
+  ) {
+    return result("provider-failed", {
+      responses: emptyResponses(),
+      toolResults: emptyToolResults(),
+    });
+  }
+
+  let currentContents: ControlValue[] = freezeFileTurnValue([
+    { role: "user", parts: [{ text: message["text"] }] },
+  ] satisfies ControlValue[]);
+  const toolResults: FileTurnToolResult[] = [];
+  const responses: GenerateContentResult[] = [];
+  const completedCallIds = new Set<string>();
+
+  for (let roundNumber = 1; roundNumber <= maxModelRequests; roundNumber++) {
+    const requestId = `${LOOP_REQUEST_PREFIX}${roundNumber}__`;
+    const body = freezeFileTurnValue({
+      contents: currentContents,
+      generationConfig: { candidateCount: 1, maxOutputTokens },
+      tools: TOOL_DEFINITIONS,
+    });
+    const round = await requestRound({
+      journal,
+      scope,
+      requestId,
+      selection,
+      body,
+      ...(fetcher === undefined ? {} : { fetcher }),
+    });
+    if (round.status === "reconcile") {
+      if (round.response) responses.push(round.response);
+      return result("reconciliation-required", {
+        reason: round.reason,
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+
+    const response = round.response;
+    responses.push(response);
+    if (response.status !== "completed") {
+      return result("provider-failed", {
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+    if (response.candidates.length !== 1 || response.candidates[0]?.index !== 0) {
+      return result("provider-failed", {
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+
+    const candidate = response.candidates[0];
+    if (!candidate) {
+      return result("provider-failed", {
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+    if (candidate.functionCalls.length === 0) {
+      return result("completed", {
+        text: candidate.text,
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+
+    const nativeTurn = nativeAssistantTurn(candidate);
+    if (!nativeTurn) {
+      return result("reconciliation-required", {
+        reason: "provider-outcome",
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+    const providerCalls: {
+      readonly callId: string;
+      readonly itemId: string;
+      readonly name: string;
+      readonly arguments: string | ControlObject;
+    }[] = [];
+    const nativeCallsById = new Map<string, GenerateContentFunctionCall>();
+    for (const call of nativeTurn.calls) {
+      const callId =
+        call.id ??
+        `${INTERNAL_CALL_PREFIX}${roundNumber}-${candidate.index}-${call.chunkIndex}-${call.partIndex}`;
+      providerCalls.push({
+        callId,
+        itemId: `${candidate.index}:${call.chunkIndex}:${call.partIndex}`,
+        name: call.name,
+        arguments: call.args ?? "",
+      });
+      nativeCallsById.set(callId, call);
+    }
+
+    const batch = prepareFileToolBatch(providerCalls, completedCallIds);
+    if (batch.status !== "valid") {
+      return result("invalid-tool-batch", {
+        reason: batch.reason,
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+    if (batch.calls.some(({ callId }) => !nativeCallsById.has(callId))) {
+      return result("reconciliation-required", {
+        reason: "provider-outcome",
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+    for (const call of batch.calls) completedCallIds.add(call.callId);
+
+    const execution = await executeFileToolBatch(admitted, batch.calls);
+    toolResults.push(...execution.toolResults);
+    if (execution.status === "reconcile") {
+      return result("reconciliation-required", {
+        reason: "tool-outcome",
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+
+    const functionResponses: ControlValue[] = execution.toolResults.map(
+      ({ callId, result: output }) => {
+        const call = nativeCallsById.get(callId);
+        if (!call) throw new Error("validated GenerateContent call pairing was lost");
+        return Object.freeze({
+          functionResponse: Object.freeze({
+            ...(call.id === undefined ? {} : { id: call.id }),
+            name: call.name,
+            response: output as unknown as ControlObject,
+          }),
+        });
+      },
+    );
+    currentContents = freezeFileTurnValue([
+      ...currentContents,
+      nativeTurn.content,
+      Object.freeze({ role: "user", parts: functionResponses }),
+    ]);
+    if (roundNumber === maxModelRequests) {
+      return result("continuation-required", {
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+  }
+
+  return result("continuation-required", {
+    responses: Object.freeze(responses),
+    toolResults: Object.freeze(toolResults),
+  });
+}
+
+function nativeAssistantTurn(
+  candidate: GenerateContentCandidate,
+):
+  | { readonly content: ControlObject; readonly calls: readonly GenerateContentFunctionCall[] }
+  | undefined {
+  const callsByPosition = new Map(
+    candidate.functionCalls.map((call) => [`${call.chunkIndex}:${call.partIndex}`, call]),
+  );
+  const parts: ControlValue[] = [];
+  const calls: GenerateContentFunctionCall[] = [];
+  for (let chunkIndex = 0; chunkIndex < candidate.chunks.length; chunkIndex++) {
+    const content = candidate.chunks[chunkIndex]?.["content"];
+    if (content === undefined) continue;
+    if (!isObject(content) || !Array.isArray(content["parts"])) return undefined;
+    if (content["role"] !== undefined && content["role"] !== "model") return undefined;
+    for (let partIndex = 0; partIndex < content["parts"].length; partIndex++) {
+      const part = content["parts"][partIndex];
+      if (!isObject(part)) return undefined;
+      parts.push(part);
+      if (part["functionCall"] === undefined) continue;
+      const call = callsByPosition.get(`${chunkIndex}:${partIndex}`);
+      if (!call || call.part !== part) return undefined;
+      calls.push(call);
+    }
+  }
+  if (calls.length !== candidate.functionCalls.length) return undefined;
+  return {
+    content: freezeFileTurnValue({ role: "model", parts }),
+    calls: Object.freeze(calls),
+  };
+}
+
+async function requestRound(input: {
+  readonly journal: Journal;
+  readonly scope: JournalScope;
+  readonly requestId: string;
+  readonly selection: GenerateContentSelection;
+  readonly body: ControlObject;
+  readonly fetcher?: typeof fetch;
+}): Promise<
+  | { readonly status: "response"; readonly response: GenerateContentResult }
+  | {
+      readonly status: "reconcile";
+      readonly reason: "provider-intent" | "provider-outcome";
+      readonly response?: GenerateContentResult;
+    }
+> {
+  let serializedBody: string | undefined;
+  try {
+    serializedBody = JSON.stringify(input.body);
+  } catch {
+    return { status: "reconcile", reason: "provider-intent" };
+  }
+  const escapedKey = JSON.stringify(input.selection.apiKey).slice(1, -1);
+  if (
+    serializedBody === undefined ||
+    serializedBody.includes(input.selection.apiKey) ||
+    serializedBody.includes(escapedKey)
+  ) {
+    return { status: "reconcile", reason: "provider-intent" };
+  }
+
+  try {
+    const intent = await input.journal.recordIntent(input.scope, input.requestId, {
+      kind: "generate-content-file-turn",
+      phase: "loop-round",
+      accountId: input.selection.accountId,
+      model: input.selection.model,
+      body: input.body,
+    });
+    if (!intent.created) return { status: "reconcile", reason: "provider-intent" };
+  } catch {
+    return { status: "reconcile", reason: "provider-intent" };
+  }
+
+  let response: GenerateContentResult;
+  try {
+    response = await requestGenerateContent(
+      { selection: input.selection, body: input.body },
+      input.fetcher,
+    );
+  } catch {
+    return { status: "reconcile", reason: "provider-outcome" };
+  }
+  if (response.status === "unknown") {
+    return { status: "reconcile", reason: "provider-outcome", response };
+  }
+
+  try {
+    const receipt = await input.journal.recordResult(
+      input.scope,
+      input.requestId,
+      response.status === "completed"
+        ? "completed"
+        : response.status === "cancelled"
+          ? "cancelled"
+          : "failed",
+    );
+    if (!receipt.created) return { status: "reconcile", reason: "provider-outcome", response };
+  } catch {
+    return { status: "reconcile", reason: "provider-outcome", response };
+  }
+  return { status: "response", response };
+}
