@@ -887,12 +887,15 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
     const streams: ControlledStream[] = [];
     let stopStream: ControlledStream | undefined;
     let independentStream: ControlledStream | undefined;
+    let drainStream: ControlledStream | undefined;
     let releaseStopStream!: () => void;
     let releaseIndependentStream!: () => void;
+    let releaseDrainStream!: () => void;
     const stopStreamCreated = new Promise<void>((resolve) => (releaseStopStream = resolve));
     const independentStreamCreated = new Promise<void>(
       (resolve) => (releaseIndependentStream = resolve),
     );
+    const drainStreamCreated = new Promise<void>((resolve) => (releaseDrainStream = resolve));
     const stopStreamChunk = providerEvents(format, "read")[0];
     if (stopStreamChunk === undefined)
       throw new Error("provider stop fixture omitted its first chunk");
@@ -921,6 +924,15 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
         streams.push(independentStream);
         releaseIndependentStream();
         return independentStream.response;
+      }
+      if (requests.length === 5) {
+        drainStream = holdForStop(stopStreamChunk);
+        const signal = init?.signal;
+        if (!signal) throw new Error("drain request omitted its abort signal");
+        drainStream.bind(signal);
+        streams.push(drainStream);
+        releaseDrainStream();
+        return drainStream.response;
       }
       throw new Error("provider request limit was exceeded after Stop");
     };
@@ -1133,6 +1145,7 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
       activeApproval = object((await controlNotifications.wait("runtime.approval.pending")).params);
       expect(activeApproval).toMatchObject({ path: pendingPath, replacement: after });
       const secondStoppingState = controlNotifications.wait("runtime.session.stop.state");
+      const secondCallerStopState = notifications.wait("runtime.session.stop.state");
       expect(result(await rpc(client, "client.session.stop", secondTarget))).toEqual({
         status: "pending",
         ...secondTarget,
@@ -1141,6 +1154,9 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
         ...secondTarget,
         status: "stopping",
       });
+      expect(
+        object(object((await secondCallerStopState).params)["snapshot"])["activeStop"],
+      ).toEqual({ ...secondTarget, status: "stopping" });
       expect(object(result(await rpc(client, "client.runtime.open", {})))).not.toHaveProperty(
         "pendingApproval",
       );
@@ -1223,16 +1239,84 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
         executionOf(object(result(await rpc(controlClient, "client.runtime.open", {})))),
       ).toEqual(nextExecution);
 
+      const stopDuringDrain = async (): Promise<void> => {
+        if (!client || !controlClient || !notifications || !controlNotifications)
+          throw new Error("runtime drain test connections are missing");
+        const stopClient = client;
+        const submitClient = controlClient;
+        const stopNotifications = notifications;
+        const submitNotifications = controlNotifications;
+        const drainId = `stop-${format}-runtime-drain`;
+        const drainTerminal = submitNotifications.wait("runtime.session.terminal");
+        const drainActiveState = submitNotifications.wait("runtime.session.stop.state");
+        const drainAccepted = waitForAdmittedTarget(submitNotifications, drainId);
+        const drainSubmit = submitClient.sendFrame(
+          encodeRpcRequest("client.session.submit", `${drainId}-rpc`, {
+            sequenceId: drainId,
+            payload: { text: "stop this request while draining" },
+            execution: nextExecution,
+          }),
+        );
+        submissions.push(drainSubmit);
+        const drainTarget = await drainAccepted;
+        stopTargets.push(drainTarget);
+        expect(object(object((await drainActiveState).params)["snapshot"])["activeStop"]).toEqual({
+          ...drainTarget,
+          status: "active",
+        });
+        await drainStreamCreated;
+        await drainStream?.ready;
+        if (!drainStream) throw new Error("drain provider stream was not created");
+
+        const runtime = application;
+        if (!runtime) throw new Error("private runtime is unavailable");
+        const draining = runtime.waitForActiveDispatches();
+        const drainOwnerStopState = submitNotifications.wait("runtime.session.stop.state");
+        const drainCallerStopState = stopNotifications.wait("runtime.session.stop.state");
+        expect(result(await rpc(stopClient, "client.session.stop", drainTarget))).toEqual({
+          status: "pending",
+          ...drainTarget,
+        });
+        expect(
+          object(object((await drainOwnerStopState).params)["snapshot"])["activeStop"],
+        ).toEqual({ ...drainTarget, status: "stopping" });
+        expect(
+          object(object((await drainCallerStopState).params)["snapshot"])["activeStop"],
+        ).toEqual({ ...drainTarget, status: "stopping" });
+        await drainStream.aborted;
+        drainStream.finishAbort();
+        const [drainResponse, drainTerminalNotice] = await Promise.all([
+          drainSubmit,
+          drainTerminal,
+          draining,
+        ]);
+        expect(result(parseRpcEnvelope(drainResponse))).toMatchObject({ status: "admitted" });
+        expect(drainTerminalNotice.params).toMatchObject({
+          identity: drainTarget["identity"],
+          submissionId: drainId,
+          execution: drainTarget["execution"],
+          status: "stopped",
+        });
+        expect(object(object(drainTerminalNotice.params)["snapshot"])).not.toHaveProperty(
+          "activeStop",
+        );
+        expect(requests).toHaveLength(5);
+      };
+      if (format === "responses") await stopDuringDrain();
+      const finalRequestCount = format === "responses" ? 5 : 4;
+
       notifications.close();
       controlNotifications.close();
       await Promise.all([
         client.close(),
         controlClient.close(),
+        profileClient.close(),
         modelClient.close(),
         pluginClient.close(),
       ]);
       client = undefined;
       controlClient = undefined;
+      profileClient = undefined;
       modelClient = undefined;
       pluginClient = undefined;
       notifications = undefined;
@@ -1253,7 +1337,7 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
       });
       const reopened = object(result(await rpc(client, "client.runtime.open", {})));
       expect(reopened).not.toHaveProperty("activeStop");
-      expect(requests).toHaveLength(4);
+      expect(requests).toHaveLength(finalRequestCount);
       expect(await rpc(client, "client.session.stop", secondTarget)).toMatchObject({
         kind: "response",
         error: { code: -32008 },
@@ -1270,7 +1354,7 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
       expect(transcript(reopenedIndependent)).toContainEqual(
         expect.objectContaining({ status: "completed", content: finalText }),
       );
-      expect(requests).toHaveLength(4);
+      expect(requests).toHaveLength(finalRequestCount);
     } finally {
       for (const stream of streams) stream.finishAbort();
       if (profileClient) {

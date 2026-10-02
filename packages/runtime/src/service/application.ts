@@ -793,7 +793,11 @@ export async function startPrivateRuntimeApplication(
       return undefined;
     }
     if (call.kind !== "request") return undefined;
-    if (closing && call.method !== "client.approval.decide")
+    if (
+      closing &&
+      call.method !== "client.approval.decide" &&
+      call.method !== "client.session.stop"
+    )
       return rpcError(call, -32011, "runtime is draining admitted work");
     const userOnly = new Set([
       "client.runtime.open",
