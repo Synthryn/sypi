@@ -14,9 +14,11 @@ import {
   type RuntimeClientSnapshot,
 } from "../shell/shell.tsx";
 import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application.ts";
-import type {
-  RemoteProfilePeer,
-  RemoteWorkspaceSnapshot,
+import {
+  privateRuntimeActiveStop,
+  type RemoteActiveStopTarget,
+  type RemoteProfilePeer,
+  type RemoteWorkspaceSnapshot,
 } from "../../../../packages/client/src/remote-profile-peer.ts";
 
 export interface ClientWorkspaceOptions {
@@ -27,6 +29,7 @@ export interface ClientWorkspaceOptions {
   readonly sendFrame: RuntimeClientPeer;
   readonly providerLabel?: string;
   readonly initialApproval?: PrivateRuntimeApproval;
+  readonly initialStopTarget?: RemoteActiveStopTarget;
   readonly approvalPeer?: Pick<RemoteProfilePeer, "decideApproval" | "stopSession">;
 }
 
@@ -66,30 +69,13 @@ function sameStopTarget(left: StopTarget, right: StopTarget): boolean {
   );
 }
 
-function activeStopTarget(snapshot: RuntimeClientSnapshot): StopTarget | undefined {
-  if (snapshot.projection.runtime !== "active") return undefined;
-  const submission = snapshot.projection.submissions.toReversed().find((item) => {
-    const execution = item.execution;
-    return (
-      item.disposition === "started" &&
-      execution !== null &&
-      item.terminal === null &&
-      !snapshot.projection.completedStreams.some((completed) => sameExecution(execution, completed))
-    );
-  });
-  if (!submission?.execution) return undefined;
-  return {
-    identity: snapshot.projection.identity,
-    submissionId: submission.submissionId,
-    execution: submission.execution,
-  };
-}
-
-function stoppedTarget(value: Record<string, unknown>): StopTarget | undefined {
+function terminalTarget(value: Record<string, unknown>): StopTarget | undefined {
   const identity = value["identity"];
   const execution = value["execution"];
   if (
-    value["status"] !== "stopped" ||
+    (value["status"] !== "completed" &&
+      value["status"] !== "failed" &&
+      value["status"] !== "stopped") ||
     typeof value["submissionId"] !== "string" ||
     !record(value["snapshot"]) ||
     !record(identity) ||
@@ -166,6 +152,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let approval: PrivateRuntimeApproval | null = options.initialApproval ?? null;
   let approvalStatus = approval ? "User decision required" : "";
   let approvalPending = false;
+  let activeStop = options.initialStopTarget;
   let stopRequest: StopRequest | undefined;
   const shell = createRuntimeClientShell(options.initialSnapshot, options.sendFrame);
   const session = createClientSession(
@@ -248,6 +235,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     }
     runtimeSnapshot = selected.runtime;
     providerLabel = snapshot.providerLabel;
+    activeStop = snapshot.activeStop;
     shell.updateSnapshot(runtimeSnapshot);
     if (snapshot.pendingApproval) {
       view = "approval";
@@ -278,10 +266,21 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   }
 
   function requestStop(): void {
-    const target = activeStopTarget(runtimeSnapshot);
+    const target = activeStop;
     const peer = options.approvalPeer;
-    if (disposed || !target || runtimeSnapshot.connection !== "connected" || !peer) return;
-    if (stopRequest && sameStopTarget(stopRequest.target, target)) return;
+    if (
+      disposed ||
+      !target ||
+      target.status !== "active" ||
+      runtimeSnapshot.connection !== "connected" ||
+      !peer
+    )
+      return;
+    if (
+      stopRequest &&
+      (sameStopTarget(stopRequest.target, target) || stopRequest.status !== "stopped")
+    )
+      return;
     stopRequest = { target, status: "sending" };
     invalidate();
     void peer.stopSession(target.identity, target.submissionId, target.execution).then(
@@ -347,31 +346,32 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       const rows = context?.viewport.rows ?? 24;
       // The public workspace controls occupy four rows in the native layout.
       const childContext = { viewport: { columns, rows: Math.max(1, rows - 4) } };
-      const stopTarget = activeStopTarget(runtimeSnapshot);
-      const targetStopRequest =
-        stopTarget && stopRequest && sameStopTarget(stopRequest.target, stopTarget)
-          ? stopRequest
-          : undefined;
-      const stopStatus = targetStopRequest
-        ? runtimeSnapshot.connection !== "connected"
-          ? "Offline · stop unconfirmed"
-          : targetStopRequest.status === "sending"
-            ? "Requesting stop"
-            : targetStopRequest.status === "pending"
-              ? "Stop pending"
-              : targetStopRequest.status === "unknown"
+      const stopStatus =
+        runtimeSnapshot.connection !== "connected"
+          ? stopRequest && stopRequest.status !== "stopped"
+            ? "Offline · stop unconfirmed"
+            : activeStop
+              ? "Offline · stop unavailable"
+              : ""
+          : activeStop?.status === "stopping" || stopRequest?.status === "pending"
+            ? "Stop pending"
+            : stopRequest?.status === "sending"
+              ? "Requesting stop"
+              : stopRequest?.status === "unknown"
                 ? "Stop unconfirmed"
-                : "Stopped · reconcile"
-        : stopTarget && runtimeSnapshot.connection !== "connected"
-          ? "Offline · stop unavailable"
-          : stopTarget && !options.approvalPeer
-            ? "Stop unavailable"
-            : "";
+                : stopRequest?.status === "stopped" &&
+                    (!activeStop || sameStopTarget(stopRequest.target, activeStop))
+                  ? "Stopped · reconcile"
+                  : activeStop && !options.approvalPeer
+                    ? "Stop unavailable"
+                    : "";
       const stopDisabled =
-        !stopTarget ||
+        !activeStop ||
+        activeStop.status !== "active" ||
         runtimeSnapshot.connection !== "connected" ||
         !options.approvalPeer ||
-        targetStopRequest !== undefined;
+        (stopRequest !== undefined &&
+          (stopRequest.status !== "stopped" || sameStopTarget(stopRequest.target, activeStop)));
       const child =
         view === "session"
           ? shell.source.render(shell.source.getSnapshot(), childContext)
@@ -418,7 +418,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               <Text
                 className="fg-muted"
                 text={stopStatus}
-                tone={targetStopRequest?.status === "unknown" ? "danger" : "muted"}
+                tone={stopRequest?.status === "unknown" ? "danger" : "muted"}
               />
             ) : null}
             <Text className="fg-muted" text={providerLabel} tone="muted" />
@@ -577,11 +577,43 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           ],
         };
         shell.updateSnapshot(runtimeSnapshot);
+      } else if (envelope.method === "runtime.session.stop.state") {
+        if (!record(params["snapshot"])) {
+          options.requestResync("invalid-runtime-stop-state-notification");
+          return;
+        }
+        let nextStop: RemoteActiveStopTarget | undefined;
+        try {
+          nextStop = privateRuntimeActiveStop(params["snapshot"]["activeStop"]);
+        } catch {
+          options.requestResync("invalid-runtime-stop-target");
+          return;
+        }
+        if (!nextStop) {
+          options.requestResync("runtime-stop-state-target-missing");
+          return;
+        }
+        if (stopRequest?.status === "stopped" && sameStopTarget(stopRequest.target, nextStop))
+          return;
+        activeStop = nextStop;
+        if (
+          nextStop.status === "stopping" &&
+          stopRequest &&
+          sameStopTarget(stopRequest.target, nextStop)
+        ) {
+          stopRequest = { target: nextStop, status: "pending" };
+        }
       } else if (envelope.method === "runtime.session.terminal") {
         if (typeof params["submissionId"] !== "string") return;
-        const settledTarget = stoppedTarget(params);
-        if (settledTarget && stopRequest && sameStopTarget(stopRequest.target, settledTarget)) {
-          stopRequest = { target: settledTarget, status: "stopped" };
+        const settledTarget = terminalTarget(params);
+        if (settledTarget) {
+          if (activeStop && sameStopTarget(activeStop, settledTarget)) activeStop = undefined;
+          if (stopRequest && sameStopTarget(stopRequest.target, settledTarget)) {
+            stopRequest =
+              params["status"] === "stopped"
+                ? { target: settledTarget, status: "stopped" }
+                : undefined;
+          }
         }
         const id = `assistant-${params["submissionId"]}`;
         const existing = runtimeSnapshot.transcript.find((entry) => entry.id === id);
@@ -618,6 +650,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       next: RuntimeClientSnapshot,
       frame: Uint8Array,
       pendingApproval: PrivateRuntimeApproval | undefined,
+      nextStop: RemoteActiveStopTarget | undefined,
     ): void {
       if (disposed) return;
       const result = session.replaceSnapshot(frame, next);
@@ -626,6 +659,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         return;
       }
       runtimeSnapshot = next;
+      activeStop = nextStop;
       shell.updateSnapshot(next);
       if (pendingApproval) {
         view = "approval";

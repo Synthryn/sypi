@@ -1225,7 +1225,26 @@ void test("native client sends publish admitted runtime turn results", async (co
 });
 
 void test("workspace Stop targets current request and waits for terminal", async () => {
-  const frame = initialSnapshotFrame();
+  const frame = wireFrame({
+    kind: "snapshot",
+    version: { major: 1, minor: 0 },
+    identity: history,
+    cursor: "0",
+    state: {
+      submissions: [
+        {
+          submissionId: "ready-placeholder",
+          disposition: "started",
+          execution: firstExecution,
+          terminal: null,
+        },
+      ],
+      completedStreams: [],
+      waitingApprovals: [],
+      runtime: "active",
+    },
+    recent: [],
+  });
   const replay = replayEventProjection(frame, []);
   assert.equal(replay.status, "applied");
   if (replay.status !== "applied") throw new Error("initial runtime snapshot is invalid");
@@ -1274,15 +1293,7 @@ void test("workspace Stop targets current request and waits for terminal", async
       connection: "connected",
       profile: { id: "profile-work", label: "Work" },
       projection: replay.projection,
-      transcript: [
-        {
-          id: "assistant-submission-work",
-          kind: "assistant",
-          status: "running",
-          title: "assistant",
-          content: "Work is still running",
-        },
-      ],
+      transcript: [],
     },
     profilePeer: profilePeer(createCatalog()),
     requestResync: (reason) => {
@@ -1298,6 +1309,35 @@ void test("workspace Stop targets current request and waits for terminal", async
     actions: workspace.actions,
   });
   const workspaceHeader = (): string => renderer.screen.captureText().split("\n", 1)[0] ?? "";
+  function receiveStopState(
+    submissionId: string,
+    execution: ExecutionIdentity,
+    status: "active" | "stopping",
+  ): void {
+    workspace.receiveNotification(
+      encodeRpcNotification("runtime.session.stop.state", {
+        snapshot: {
+          activeStop: {
+            identity: { ...history },
+            submissionId,
+            execution: { ...execution },
+            status,
+          },
+        },
+      }),
+    );
+  }
+  function receiveStoppedTerminal(submissionId: string, execution: ExecutionIdentity): void {
+    workspace.receiveNotification(
+      encodeRpcNotification("runtime.session.terminal", {
+        identity: { ...history },
+        submissionId,
+        execution: { ...execution },
+        status: "stopped",
+        snapshot: {},
+      }),
+    );
+  }
   async function focusStopButton(): Promise<void> {
     const stopButton = renderer.screen.getByRole("button", { name: "Stop" });
     assert.ok(stopButton.nodeId);
@@ -1314,10 +1354,29 @@ void test("workspace Stop targets current request and waits for terminal", async
 
   try {
     assert.equal(renderer.native.acknowledgement.accepted, true);
+    assert.equal(renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled, true);
     const composer = renderer.screen.getByRole("textbox", { name: "Message input" });
     assert.equal((await renderer.user.clickTarget(composer)).ok, true);
     assert.equal((await renderer.user.text("keep this draft")).ok, true);
     await renderer.user.idle();
+
+    assert.deepEqual(
+      workspace.session.receiveEventFrames([
+        eventFrame("1", {
+          kind: "submission.accepted",
+          submissionId: "submission-work",
+          disposition: "started",
+          execution: firstExecution,
+        }),
+        eventFrame("2", { kind: "runtime.quiescence", state: "active" }),
+      ]),
+      { status: "applied", duplicates: 0 },
+    );
+    await renderer.user.idle();
+    assert.equal(renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled, true);
+    receiveStopState("submission-work", firstExecution, "active");
+    await renderer.user.idle();
+    assert.equal(renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled, false);
 
     assert.equal(
       (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Stop" }))).ok,
@@ -1329,28 +1388,56 @@ void test("workspace Stop targets current request and waits for terminal", async
     ]);
     assert.match(renderer.screen.captureText(), /Requesting stop/u);
     assert.doesNotMatch(renderer.screen.captureText(), /Stopped · reconcile/u);
+    receiveStopState("submission-work", firstExecution, "stopping");
+    await renderer.user.idle();
+    assert.match(workspaceHeader(), /Stop pending/u);
 
     assert.deepEqual(
       workspace.session.receiveEventFrames([
-        eventFrame("1", {
+        eventFrame("3", {
           kind: "submission.terminal",
           submissionId: "submission-work",
           outcome: "cancelled",
         }),
-        eventFrame("2", { kind: "stream.completed", execution: firstExecution }),
-        eventFrame("3", {
+        eventFrame("4", { kind: "stream.completed", execution: firstExecution }),
+        eventFrame("5", {
           kind: "submission.accepted",
-          submissionId: "submission-research",
+          submissionId: "ready-after-work",
           disposition: "started",
           execution: secondExecution,
         }),
-        eventFrame("4", { kind: "runtime.quiescence", state: "active" }),
+        eventFrame("6", { kind: "runtime.quiescence", state: "active" }),
       ]),
       { status: "applied", duplicates: 0 },
     );
     await renderer.user.idle();
     acknowledgeFirst();
     await renderer.user.idle();
+    assert.match(workspaceHeader(), /Stop pending/u);
+    assert.equal(renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled, true);
+
+    receiveStoppedTerminal("submission-work", firstExecution);
+    await renderer.user.idle();
+    assert.match(workspaceHeader(), /Stopped · reconcile/u);
+    assert.equal(renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled, true);
+
+    assert.deepEqual(
+      workspace.session.receiveEventFrames([
+        eventFrame("7", {
+          kind: "submission.accepted",
+          submissionId: "submission-research",
+          disposition: "started",
+          execution: secondExecution,
+        }),
+        eventFrame("8", { kind: "runtime.quiescence", state: "active" }),
+      ]),
+      { status: "applied", duplicates: 0 },
+    );
+    await renderer.user.idle();
+    assert.equal(renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled, true);
+    receiveStopState("submission-research", secondExecution, "active");
+    await renderer.user.idle();
+    assert.equal(renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled, false);
 
     await focusStopButton();
     const keyboardStop = await renderer.user.keyboard({ key: "Enter" });
@@ -1362,29 +1449,16 @@ void test("workspace Stop targets current request and waits for terminal", async
     ]);
     assert.match(workspaceHeader(), /Stop pending/u);
     assert.doesNotMatch(workspaceHeader(), /Stopped · reconcile/u);
+    receiveStopState("submission-research", secondExecution, "stopping");
+    await renderer.user.idle();
+    assert.match(workspaceHeader(), /Stop pending/u);
 
-    workspace.receiveNotification(
-      encodeRpcNotification("runtime.session.terminal", {
-        identity: history,
-        submissionId: "submission-work",
-        execution: { ...firstExecution },
-        status: "stopped",
-        snapshot: {},
-      }),
-    );
+    receiveStoppedTerminal("submission-work", firstExecution);
     await renderer.user.idle();
     assert.match(workspaceHeader(), /Stop pending/u);
     assert.doesNotMatch(workspaceHeader(), /Stopped · reconcile/u);
 
-    workspace.receiveNotification(
-      encodeRpcNotification("runtime.session.terminal", {
-        identity: history,
-        submissionId: "submission-research",
-        execution: { ...secondExecution },
-        status: "stopped",
-        snapshot: {},
-      }),
-    );
+    receiveStoppedTerminal("submission-research", secondExecution);
     await renderer.user.idle();
     assert.match(workspaceHeader(), /Stopped · reconcile/u);
     assert.match(renderer.screen.captureText(), /failed: Stopped · reconcile status/u);

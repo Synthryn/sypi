@@ -330,6 +330,7 @@ export async function runPrivateNativeApplication(
       initialSnapshot: initial.runtime,
       profilePeer,
       providerLabel: initial.providerLabel,
+      ...(initial.activeStop === undefined ? {} : { initialStopTarget: initial.activeStop }),
       requestResync: (reason) => {
         if (resyncing) return;
         resyncing = true;
@@ -341,6 +342,7 @@ export async function runPrivateNativeApplication(
                 snapshot.runtime,
                 snapshot.snapshotFrame,
                 snapshot.pendingApproval,
+                snapshot.activeStop,
               );
               return null;
             },

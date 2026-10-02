@@ -27,7 +27,15 @@ export interface RemoteWorkspaceSnapshot {
   readonly runtime: RuntimeClientSnapshot;
   readonly profiles: readonly PrivateRuntimeProfileSummary[];
   readonly providerLabel: string;
+  readonly activeStop?: RemoteActiveStopTarget;
   readonly pendingApproval?: PrivateRuntimeApproval;
+}
+
+export interface RemoteActiveStopTarget {
+  readonly identity: EventHistoryIdentity;
+  readonly submissionId: string;
+  readonly execution: ExecutionIdentity;
+  readonly status: "active" | "stopping";
 }
 
 interface CachedProfileView {
@@ -75,6 +83,57 @@ function record(value: unknown): value is Record<string, unknown> {
 
 function text(value: unknown): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= 1_048_576;
+}
+
+function stopIdentifier(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.trim().length > 0 &&
+    value.length <= 256 &&
+    !value.includes("\0")
+  );
+}
+
+export function privateRuntimeActiveStop(value: unknown): RemoteActiveStopTarget | undefined {
+  if (value === undefined) return undefined;
+  if (
+    !record(value) ||
+    Object.keys(value).length !== 4 ||
+    (value["status"] !== "active" && value["status"] !== "stopping") ||
+    !stopIdentifier(value["submissionId"]) ||
+    !record(value["identity"]) ||
+    Object.keys(value["identity"]).length !== 3 ||
+    !record(value["execution"]) ||
+    Object.keys(value["execution"]).length !== 4
+  )
+    throw new Error("private runtime returned an invalid active stop target");
+  const identity = value["identity"];
+  const execution = value["execution"];
+  if (
+    !stopIdentifier(identity["runtimeId"]) ||
+    !stopIdentifier(identity["historyId"]) ||
+    !stopIdentifier(identity["sessionId"]) ||
+    !stopIdentifier(execution["profileId"]) ||
+    !stopIdentifier(execution["runId"]) ||
+    !stopIdentifier(execution["generation"]) ||
+    !stopIdentifier(execution["configRevision"])
+  )
+    throw new Error("private runtime returned an invalid active stop target");
+  return {
+    identity: {
+      runtimeId: identity["runtimeId"],
+      historyId: identity["historyId"],
+      sessionId: identity["sessionId"],
+    },
+    submissionId: value["submissionId"],
+    execution: {
+      profileId: execution["profileId"],
+      runId: execution["runId"],
+      generation: execution["generation"],
+      configRevision: execution["configRevision"],
+    },
+    status: value["status"],
+  };
 }
 
 function profileSummary(value: unknown): PrivateRuntimeProfileSummary {
@@ -292,12 +351,14 @@ export function createRemoteProfilePeer(connection: PrivateLocalConnection): Rem
       transcript: transcriptEntries(snapshot["transcript"]),
     };
     const pendingApproval = privateRuntimeApproval(snapshot["pendingApproval"]);
+    const activeStop = privateRuntimeActiveStop(snapshot["activeStop"]);
     updateProfiles(snapshot["profiles"]);
     return {
       snapshotFrame,
       runtime,
       profiles,
       providerLabel: snapshot["providerLabel"],
+      ...(activeStop === undefined ? {} : { activeStop }),
       ...(pendingApproval === undefined ? {} : { pendingApproval }),
     };
   }
