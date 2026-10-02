@@ -633,6 +633,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     },
     "approval.approve": () => decideApproval("approve"),
     "approval.deny": () => decideApproval("deny"),
+    "approval.scroll": approvalView.actions["approval.scroll"],
   });
 
   const unsubscribeShell = shell.source.subscribe(invalidate);
