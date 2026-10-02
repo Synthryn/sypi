@@ -1,4 +1,4 @@
-import type { UIElement } from "sytui";
+import type { UIElement, UIViewport } from "sytui";
 import { renderFullPresentation } from "./full.tsx";
 import { renderMinimalPresentation } from "./minimal.tsx";
 
@@ -6,8 +6,9 @@ export type PresentationMode = "full" | "minimal";
 export type WorkspaceView = "session" | "profiles" | "approval";
 
 export interface WorkspacePresentationFrame {
+  readonly viewport: UIViewport;
   readonly renderToolbar: (mode: PresentationMode) => UIElement;
-  readonly content: UIElement;
+  readonly renderContent: (viewport: UIViewport) => UIElement;
 }
 
 export type WorkspacePresentation = (frame: WorkspacePresentationFrame) => UIElement;

@@ -349,10 +349,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   const appSource = createAppSource({
     initialState: 0,
     render: (_revision, context) => {
-      const columns = context?.viewport.columns ?? 80;
-      const rows = context?.viewport.rows ?? 24;
-      // The public workspace controls occupy four rows in the native layout.
-      const childContext = { viewport: { columns, rows: Math.max(1, rows - 4) } };
+      const viewport = context?.viewport ?? { columns: 80, rows: 24 };
       const stopStatus =
         runtimeSnapshot.connection !== "connected"
           ? stopRequest && stopRequest.status !== "stopped"
@@ -379,15 +376,16 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         !options.approvalPeer ||
         (stopRequest !== undefined &&
           (stopRequest.status !== "stopped" || sameStopTarget(stopRequest.target, activeStop)));
-      const child =
-        view === "session"
-          ? shell.source.render(shell.source.getSnapshot(), childContext)
-          : view === "profiles"
-            ? editor.source.render(editor.source.getSnapshot(), childContext)
-            : approvalView.source.render(approvalView.source.getSnapshot(), childContext);
-
       const frame: WorkspacePresentationFrame = {
-        content: child,
+        viewport,
+        renderContent: (childViewport) => {
+          const childContext = { viewport: childViewport };
+          return view === "session"
+            ? shell.source.render(shell.source.getSnapshot(), childContext)
+            : view === "profiles"
+              ? editor.source.render(editor.source.getSnapshot(), childContext)
+              : approvalView.source.render(approvalView.source.getSnapshot(), childContext);
+        },
         renderToolbar: (mode: PresentationMode) => {
           const buttonClass = (active: boolean): string =>
             mode === "full" ? "bg-surface" : active ? "fg-accent bold" : "fg-muted";
