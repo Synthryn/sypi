@@ -51,12 +51,15 @@ import { createClientSubmitHandler } from "../sessions/client-submit.ts";
 import {
   createRuntimeClientPeer,
   type ClientTurnDisplayResult,
+  type ClientTurnProgress,
 } from "../sessions/client-turn-peer.ts";
 import {
   type ManagedFileApprovalRequest,
   type ManagedFileOwnerPort,
   type ManagedFileUserPolicy,
 } from "../tools/managed-files.ts";
+import type { GenerateContentSelection } from "../providers/generate-content.ts";
+import type { MessagesSelection } from "../providers/messages.ts";
 import type { ResponsesSelection } from "../providers/responses.ts";
 
 const CLIENT_ID = "private-user";
@@ -66,13 +69,41 @@ const MAX_HISTORY_TEXT = 4_096;
 // ponytail: one active local turn; add per-profile queues only when concurrency is needed.
 const MAX_ACTIVE_SESSIONS = 1;
 
-export interface PrivateRuntimeProvider {
+interface PrivateRuntimeProviderBase {
   readonly label: string;
   readonly credentialReference: string;
   readonly modelReference: string;
-  readonly selection: ResponsesSelection;
   readonly fetcher: typeof fetch;
 }
+
+export type PrivateRuntimeProvider =
+  | (PrivateRuntimeProviderBase & {
+      readonly kind?: "responses";
+      readonly selection: ResponsesSelection;
+    })
+  | (PrivateRuntimeProviderBase & {
+      readonly kind: "messages";
+      readonly selection: MessagesSelection;
+      readonly maxOutputTokens: number;
+    })
+  | (PrivateRuntimeProviderBase & {
+      readonly kind: "generate-content";
+      readonly selection: GenerateContentSelection;
+      readonly maxOutputTokens: number;
+    });
+
+type RuntimePeerSelection =
+  | { readonly provider: "responses"; readonly selection: ResponsesSelection }
+  | {
+      readonly provider: "messages";
+      readonly selection: MessagesSelection;
+      readonly maxOutputTokens: number;
+    }
+  | {
+      readonly provider: "generate-content";
+      readonly selection: GenerateContentSelection;
+      readonly maxOutputTokens: number;
+    };
 
 export interface PrivateRuntimeApplicationOptions {
   readonly stateDirectory: string;
@@ -150,6 +181,33 @@ function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boo
   return (
     Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key))
   );
+}
+
+function captureProvider(provider: PrivateRuntimeProvider | undefined) {
+  if (provider === undefined) return undefined;
+
+  const base = {
+    label: provider.label,
+    credentialReference: provider.credentialReference,
+    modelReference: provider.modelReference,
+    selection: Object.freeze({ ...provider.selection }),
+    fetcher: provider.fetcher,
+  };
+  const kind: unknown = Reflect.get(provider, "kind");
+  if (kind === undefined) return Object.freeze(base);
+  if (kind === "responses") return Object.freeze({ ...base, kind });
+  if (kind === "messages" || kind === "generate-content") {
+    const maxOutputTokens: unknown = Reflect.get(provider, "maxOutputTokens");
+    if (
+      typeof maxOutputTokens !== "number" ||
+      !Number.isSafeInteger(maxOutputTokens) ||
+      maxOutputTokens < 1
+    ) {
+      throw new TypeError("native provider requires a positive safe output token limit");
+    }
+    return Object.freeze({ ...base, kind, maxOutputTokens });
+  }
+  throw new TypeError("private runtime provider kind is unsupported");
 }
 
 function identifier(value: unknown): value is string {
@@ -523,27 +581,46 @@ function executionOf(admitted: { readonly execution: SessionContext["execution"]
 function selectionFor(
   profile: ResolvedProfile,
   provider: PrivateRuntimeProvider | undefined,
-): ResponsesSelection | undefined {
+): RuntimePeerSelection | undefined {
   if (!provider || profile.draftError) return undefined;
   const references = profile.sections.authReferences.values;
-  return references["credentialReference"] === provider.credentialReference &&
-    references["modelReference"] === provider.modelReference
-    ? Object.freeze({ ...provider.selection })
-    : undefined;
+  if (
+    references["credentialReference"] !== provider.credentialReference ||
+    references["modelReference"] !== provider.modelReference
+  ) {
+    return undefined;
+  }
+  switch (provider.kind) {
+    case "messages":
+      return {
+        provider: "messages",
+        selection: provider.selection,
+        maxOutputTokens: provider.maxOutputTokens,
+      };
+    case "generate-content":
+      return {
+        provider: "generate-content",
+        selection: provider.selection,
+        maxOutputTokens: provider.maxOutputTokens,
+      };
+    default:
+      return { provider: "responses", selection: provider.selection };
+  }
 }
 
 /** Opens the existing private stores and socket without resuming any saved producer work. */
 export async function startPrivateRuntimeApplication(
   options: PrivateRuntimeApplicationOptions,
 ): Promise<PrivateRuntimeApplication> {
+  const provider = captureProvider(options.provider);
   privateStatePrecondition(options.stateDirectory);
   const stateDirectory = resolve(options.stateDirectory);
   const workspaceDirectory = resolve(options.workspaceDirectory);
-  const refs = defaultBindings(options.provider);
+  const refs = defaultBindings(provider);
   const profileCatalog = openPrivateProfileCatalog({
     profiles: new Map(),
     schemas,
-    builtin: builtIn(options.provider),
+    builtin: builtIn(provider),
     bindings: refs,
     stateDirectory,
     workspaceDirectory,
@@ -552,7 +629,7 @@ export async function startPrivateRuntimeApplication(
     const initial = profileCatalog.createProfile(
       randomUUID(),
       "Default",
-      defaultSections(options.provider),
+      defaultSections(provider),
     );
     if (initial.status !== "created")
       throw new Error("could not create the initial private profile");
@@ -581,11 +658,7 @@ export async function startPrivateRuntimeApplication(
   const selectedEntry = profileCatalog.loadProfile(selectedId);
   if (selectedEntry?.status !== "available")
     throw new Error("selected private profile is unavailable");
-  let session = initialSession(
-    stateDirectory,
-    selectedEntry.definition,
-    options.provider !== undefined,
-  );
+  let session = initialSession(stateDirectory, selectedEntry.definition, provider !== undefined);
   const runtime = new RuntimeFileExecutionOwner({
     workspaceRoot: workspaceDirectory,
     policy: { grants: options.grants ?? [] },
@@ -661,13 +734,7 @@ export async function startPrivateRuntimeApplication(
           if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
           return response(
             call,
-            snapshotFor(
-              session,
-              profileCatalog,
-              views,
-              options.provider,
-              pendingApprovalSnapshot(),
-            ),
+            snapshotFor(session, profileCatalog, views, provider, pendingApprovalSnapshot()),
           );
         case "client.profile.open": {
           const params = objectParams(call.params, ["profileId"]);
@@ -825,7 +892,7 @@ export async function startPrivateRuntimeApplication(
               const result = profileCatalog.createProfile(
                 randomUUID(),
                 "Default",
-                defaultSections(options.provider),
+                defaultSections(provider),
               );
               if (result.status !== "created")
                 return rpcError(call, -32005, "default profile could not be created");
@@ -834,11 +901,7 @@ export async function startPrivateRuntimeApplication(
             const entry = profileCatalog.loadProfile(selectedId);
             if (entry?.status !== "available")
               return rpcError(call, -32004, "fallback profile unavailable");
-            session = initialSession(
-              stateDirectory,
-              entry.definition,
-              options.provider !== undefined,
-            );
+            session = initialSession(stateDirectory, entry.definition, provider !== undefined);
           }
           return response(call, {
             deleted: true,
@@ -847,7 +910,7 @@ export async function startPrivateRuntimeApplication(
               session,
               profileCatalog,
               views,
-              options.provider,
+              provider,
               pendingApprovalSnapshot(),
             ),
           });
@@ -863,20 +926,10 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32004, "profile is unavailable");
           selectedId = params["profileId"];
           profileCatalog.openDraft(CLIENT_ID, selectedId);
-          session = initialSession(
-            stateDirectory,
-            entry.definition,
-            options.provider !== undefined,
-          );
+          session = initialSession(stateDirectory, entry.definition, provider !== undefined);
           return response(
             call,
-            snapshotFor(
-              session,
-              profileCatalog,
-              views,
-              options.provider,
-              pendingApprovalSnapshot(),
-            ),
+            snapshotFor(session, profileCatalog, views, provider, pendingApprovalSnapshot()),
           );
         }
         case "client.approval.decide": {
@@ -898,7 +951,7 @@ export async function startPrivateRuntimeApplication(
           return response(call, { decision, approvalId: supplied.approvalId });
         }
         case "client.session.submit": {
-          if (!options.provider)
+          if (!provider)
             return rpcError(
               call,
               -32012,
@@ -940,7 +993,7 @@ export async function startPrivateRuntimeApplication(
               },
               sendFrame,
             );
-            const selection = selectionFor(admitted.admission.profile.profile, options.provider);
+            const selection = selectionFor(admitted.admission.profile.profile, provider);
             if (!selection) {
               await storeView(current, admitted, "provider-failed", undefined, journal, views);
               finishTurn(current, admitted, actualExecution, "failed", undefined, sendFrame);
@@ -948,16 +1001,15 @@ export async function startPrivateRuntimeApplication(
             }
             approvalChannels.set(actualExecution.runId, sendFrame);
             let outcome: ClientTurnDisplayResult | undefined;
-            const turnPeer = createRuntimeClientPeer({
+            const peerOptions = {
               submit,
               journal,
-              selection,
               maxModelRequests: 3,
-              publish: (result) => {
+              publish: (result: ClientTurnDisplayResult) => {
                 outcome = result;
                 return true;
               },
-              publishProgress: (progress) =>
+              publishProgress: (progress: ClientTurnProgress) =>
                 notify(sendFrame, "runtime.session.progress", {
                   identity: progress.identity,
                   submissionId: progress.submissionId,
@@ -965,8 +1017,9 @@ export async function startPrivateRuntimeApplication(
                   execution: progress.actualExecution,
                   text: progress.text,
                 }),
-              fetcher: options.provider.fetcher,
-            });
+              fetcher: provider.fetcher,
+            };
+            const turnPeer = createRuntimeClientPeer({ ...peerOptions, ...selection });
             try {
               await turnPeer.sendFrame(frame);
             } catch {
@@ -1112,13 +1165,7 @@ export async function startPrivateRuntimeApplication(
       submissionId,
       status: outcome,
       ...(text === undefined ? {} : { text }),
-      snapshot: snapshotFor(
-        current,
-        profileCatalog,
-        views,
-        options.provider,
-        pendingApprovalSnapshot(),
-      ),
+      snapshot: snapshotFor(current, profileCatalog, views, provider, pendingApprovalSnapshot()),
     });
   }
 

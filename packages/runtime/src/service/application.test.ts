@@ -1,0 +1,680 @@
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+import {
+  connectPrivateLocalService,
+  type PrivateLocalConnection,
+} from "../../../client/src/local-connection.ts";
+import {
+  encodeRpcRequest,
+  parseRpcEnvelope,
+  type RpcEnvelope,
+} from "../../../protocol/src/rpc-envelope.ts";
+import {
+  parseControlFrame,
+  type ControlObject,
+  type ControlValue,
+} from "../../../protocol/src/session-contract.ts";
+import {
+  startPrivateRuntimeApplication,
+  type PrivateRuntimeApplication,
+  type PrivateRuntimeProvider,
+} from "./application.ts";
+
+const filePath = "allowed/notes.txt";
+const before = "before\n";
+const after = "after\n";
+const progress = "Checking the selected file.";
+const finalText = "Updated the approved file.";
+const maxOutputTokens = 41;
+type Format = "responses" | "messages" | "generate-content";
+type Turn = "read" | "edit" | "final";
+type Notification = Extract<RpcEnvelope, { readonly kind: "notification" }>;
+
+interface HeldResponse {
+  readonly response: Response;
+  readonly released: boolean;
+  release(): void;
+}
+
+interface CapturedRequest {
+  readonly url: string;
+  readonly method: string | undefined;
+  readonly headers: Headers;
+  readonly body: ControlObject;
+}
+
+function object(value: unknown): ControlObject {
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    throw new Error("expected an object");
+  return value as ControlObject;
+}
+
+function event(type: string, fields: ControlObject): string {
+  return `event: ${type}\ndata: ${JSON.stringify({ type, ...fields })}\n\n`;
+}
+
+function data(value: ControlObject): string {
+  return `data: ${JSON.stringify(value)}\n\n`;
+}
+
+function response(body: string | ReadableStream<Uint8Array>): Response {
+  return new Response(body, { headers: { "content-type": "text/event-stream" } });
+}
+
+function hold(first: string, rest: string): HeldResponse {
+  let open!: () => void;
+  let released = false;
+  let finished = false;
+  const gate = new Promise<void>((resolve) => (open = resolve));
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(encoder.encode(first));
+    },
+    async pull(controller) {
+      if (finished) return;
+      await gate;
+      if (finished) return;
+      finished = true;
+      controller.enqueue(encoder.encode(rest));
+      controller.close();
+    },
+    cancel() {
+      finished = true;
+      open();
+    },
+  });
+  return {
+    response: response(body),
+    get released() {
+      return released;
+    },
+    release() {
+      released = true;
+      open();
+    },
+  };
+}
+
+function textItem(id: string, text: string): ControlObject {
+  return {
+    id,
+    type: "message",
+    status: "completed",
+    role: "assistant",
+    content: [{ type: "output_text", text }],
+  };
+}
+
+function functionItem(
+  id: string,
+  callId: string,
+  name: string,
+  args: ControlObject,
+): ControlObject {
+  return { id, type: "function_call", call_id: callId, name, arguments: JSON.stringify(args) };
+}
+
+function responsesText(id: string, index: number, itemId: string, text: string): string {
+  const item = textItem(itemId, text);
+  return (
+    event("response.output_item.added", {
+      response_id: id,
+      output_index: index,
+      item: { id: itemId, type: "message", role: "assistant", content: [] },
+    }) +
+    event("response.output_text.delta", {
+      response_id: id,
+      output_index: index,
+      content_index: 0,
+      item_id: itemId,
+      delta: text,
+    }) +
+    event("response.output_text.done", {
+      response_id: id,
+      output_index: index,
+      content_index: 0,
+      item_id: itemId,
+      text,
+    }) +
+    event("response.output_item.done", { response_id: id, output_index: index, item })
+  );
+}
+
+function responsesCall(id: string, index: number, item: ControlObject): string {
+  const itemId = item["id"];
+  const args = item["arguments"];
+  if (typeof itemId !== "string" || typeof args !== "string")
+    throw new Error("synthetic function call omitted its identity or arguments");
+  return (
+    event("response.output_item.added", {
+      response_id: id,
+      output_index: index,
+      item: { ...item, arguments: "" },
+    }) +
+    event("response.function_call_arguments.delta", {
+      response_id: id,
+      output_index: index,
+      item_id: itemId,
+      delta: args,
+    }) +
+    event("response.function_call_arguments.done", {
+      response_id: id,
+      output_index: index,
+      item_id: itemId,
+      arguments: args,
+    }) +
+    event("response.output_item.done", { response_id: id, output_index: index, item })
+  );
+}
+
+function responsesDone(id: string, output: readonly ControlObject[]): string {
+  return event("response.completed", {
+    response_id: id,
+    response: { id, status: "completed", output },
+  });
+}
+
+function messagesStart(id: string): string {
+  return event("message_start", {
+    message: {
+      type: "message",
+      id,
+      model: "synthetic-model",
+      role: "assistant",
+      content: [],
+      usage: { input_tokens: 1, output_tokens: 0 },
+    },
+  });
+}
+
+function messagesBlock(index: number, contentBlock: ControlObject): string {
+  return (
+    event("content_block_start", { index, content_block: contentBlock }) +
+    event("content_block_stop", { index })
+  );
+}
+
+function messagesEnd(hasTool: boolean): string {
+  return (
+    event("message_delta", {
+      delta: { stop_reason: hasTool ? "tool_use" : "end_turn", stop_sequence: null },
+      usage: { output_tokens: 2 },
+    }) + event("message_stop", {})
+  );
+}
+
+function messagesResponse(id: string, block: ControlObject): string {
+  return messagesStart(id) + messagesBlock(0, block) + messagesEnd(block["type"] === "tool_use");
+}
+
+function generateEvent(parts: readonly ControlObject[], finish = true): string {
+  return data({
+    candidates: [
+      {
+        index: 0,
+        content: { role: "model", parts },
+        ...(finish ? { finishReason: "STOP" } : {}),
+      },
+    ],
+  });
+}
+
+function toolArgs(turn: Turn): ControlObject {
+  return turn === "read"
+    ? { path: filePath }
+    : {
+        path: filePath,
+        expectedRevision: `sha256:${createHash("sha256").update(before).digest("hex")}`,
+        replacement: after,
+      };
+}
+
+function providerEvents(format: Format, turn: Turn): readonly string[] {
+  const id = `${format}-${turn}`;
+  if (format === "responses") {
+    if (turn === "read") {
+      const text = textItem(`${id}-text`, progress);
+      const call = functionItem(`${id}-item`, "read-call", "read", toolArgs(turn));
+      return [
+        event("response.output_item.added", {
+          response_id: id,
+          output_index: 0,
+          item: { id: `${id}-text`, type: "message", role: "assistant", content: [] },
+        }) +
+          event("response.output_text.delta", {
+            response_id: id,
+            output_index: 0,
+            content_index: 0,
+            item_id: `${id}-text`,
+            delta: progress,
+          }),
+        event("response.output_text.done", {
+          response_id: id,
+          output_index: 0,
+          content_index: 0,
+          item_id: `${id}-text`,
+          text: progress,
+        }) +
+          event("response.output_item.done", { response_id: id, output_index: 0, item: text }) +
+          responsesCall(id, 1, call) +
+          responsesDone(id, [text, call]),
+      ];
+    }
+    if (turn === "edit") {
+      const call = functionItem(`${id}-item`, "edit-call", "edit", toolArgs(turn));
+      return [responsesCall(id, 0, call) + responsesDone(id, [call])];
+    }
+    return [
+      responsesText(id, 0, `${id}-text`, finalText) +
+        responsesDone(id, [textItem(`${id}-text`, finalText)]),
+    ];
+  }
+  if (format === "messages") {
+    const block: ControlObject =
+      turn === "final"
+        ? { type: "text", text: finalText }
+        : { type: "tool_use", id: `${id}-call`, name: turn, input: toolArgs(turn) };
+    if (turn === "read") {
+      return [
+        messagesStart(id) +
+          event("content_block_start", { index: 0, content_block: { type: "text", text: "" } }) +
+          event("content_block_delta", {
+            index: 0,
+            delta: { type: "text_delta", text: progress },
+          }),
+        event("content_block_stop", { index: 0 }) + messagesBlock(1, block) + messagesEnd(true),
+      ];
+    }
+    return [messagesResponse(id, block)];
+  }
+  if (turn === "read") {
+    return [
+      generateEvent([{ text: progress }], false),
+      generateEvent([{ functionCall: { id: `${id}-call`, name: "read", args: toolArgs(turn) } }]),
+    ];
+  }
+  return [
+    generateEvent([
+      turn === "final"
+        ? { text: finalText }
+        : { functionCall: { name: "edit", args: toolArgs(turn) } },
+    ]),
+  ];
+}
+
+function createProvider(format: Format, selectedFetcher: typeof fetch): PrivateRuntimeProvider {
+  const base = {
+    label: `Synthetic ${format}`,
+    credentialReference: `credential-${format}`,
+    modelReference: `model-${format}`,
+    selection: {
+      accountId: `account-${format}`,
+      apiKey: `synthetic-key-${format}`,
+      model: `model-${format}`,
+    },
+    fetcher: selectedFetcher,
+  };
+  if (format === "messages") return { ...base, kind: format, maxOutputTokens };
+  if (format === "generate-content") return { ...base, kind: format, maxOutputTokens };
+  return base;
+}
+
+function requestUrl(input: Parameters<typeof fetch>[0]): string {
+  return typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+}
+
+function captureRequest(
+  input: Parameters<typeof fetch>[0],
+  init: Parameters<typeof fetch>[1],
+): CapturedRequest {
+  if (typeof init?.body !== "string") throw new Error("provider request body was not serialized");
+  const parsed: unknown = JSON.parse(init.body);
+  return {
+    url: requestUrl(input),
+    method: init.method,
+    headers: new Headers(init.headers),
+    body: object(parsed),
+  };
+}
+
+function fetcher(format: Format, first: HeldResponse, requests: CapturedRequest[]): typeof fetch {
+  return async (input, init) => {
+    requests.push(captureRequest(input, init));
+    if (requests.length === 1) return first.response;
+    const turn = requests.length === 2 ? "edit" : "final";
+    if (requests.length > 3) throw new Error("provider request limit was exceeded");
+    return response(providerEvents(format, turn).join(""));
+  };
+}
+
+function notificationReader(client: PrivateLocalConnection) {
+  const queue: Notification[] = [];
+  const waiting: {
+    method: string;
+    resolve: (value: Notification) => void;
+    timer: ReturnType<typeof setTimeout>;
+  }[] = [];
+  const unsubscribe = client.onFrame((frame) => {
+    const parsed = parseRpcEnvelope(frame);
+    if (parsed.kind !== "notification") return;
+    const index = waiting.findIndex((item) => item.method === parsed.method);
+    if (index < 0) queue.push(parsed);
+    else {
+      const [item] = waiting.splice(index, 1);
+      if (item) {
+        clearTimeout(item.timer);
+        item.resolve(parsed);
+      }
+    }
+  });
+  return {
+    wait(method: string): Promise<Notification> {
+      const index = queue.findIndex((item) => item.method === method);
+      if (index >= 0) return Promise.resolve(queue.splice(index, 1)[0] as Notification);
+      return new Promise((resolve, reject) => {
+        const entry = {
+          method,
+          resolve,
+          timer: setTimeout(() => {
+            const waitingIndex = waiting.findIndex((item) => item.resolve === resolve);
+            if (waitingIndex >= 0) waiting.splice(waitingIndex, 1);
+            reject(new Error(`timed out waiting for ${method}`));
+          }, 4_000),
+        };
+        waiting.push(entry);
+      });
+    },
+    close(): void {
+      unsubscribe();
+      for (const item of waiting) clearTimeout(item.timer);
+      waiting.splice(0);
+      queue.splice(0);
+    },
+  };
+}
+
+let requestId = 0;
+
+async function rpc(client: PrivateLocalConnection, method: string, params: ControlObject) {
+  return parseRpcEnvelope(
+    await client.sendFrame(encodeRpcRequest(method, `application-test-${++requestId}`, params)),
+  );
+}
+
+function result(envelope: RpcEnvelope): ControlValue {
+  if (envelope.kind !== "response" || "error" in envelope)
+    throw new Error(`private runtime request failed: ${JSON.stringify(envelope)}`);
+  return envelope.result;
+}
+
+function executionOf(snapshot: ControlObject): ControlObject {
+  const frame = snapshot["frame"];
+  if (typeof frame !== "string") throw new Error("runtime snapshot omitted its frame");
+  const projection = parseControlFrame(new TextEncoder().encode(frame)).value;
+  const submissions = object(object(projection)["state"])["submissions"];
+  if (!Array.isArray(submissions) || submissions.length === 0)
+    throw new Error("runtime snapshot omitted the active execution");
+  return object(object(submissions[0])["execution"]);
+}
+
+const forbiddenFetcher: typeof fetch = async () => {
+  throw new Error("mutated bootstrap fetcher must not be used");
+};
+
+function mutate(provider: PrivateRuntimeProvider, kind: Format): void {
+  Reflect.set(provider, "kind", kind);
+  Reflect.set(provider, "credentialReference", "mutated-credential");
+  Reflect.set(provider, "modelReference", "mutated-model-reference");
+  Reflect.set(provider, "maxOutputTokens", 1);
+  Reflect.set(provider, "fetcher", forbiddenFetcher);
+  Reflect.set(provider.selection, "accountId", "mutated-account");
+  Reflect.set(provider.selection, "apiKey", "mutated-key");
+  Reflect.set(provider.selection, "model", "mutated-model");
+}
+
+function assertRequests(format: Format, requests: readonly CapturedRequest[]): void {
+  expect(requests).toHaveLength(3);
+  const key = `synthetic-key-${format}`;
+  const model = `model-${format}`;
+  const endpoint =
+    format === "responses"
+      ? "https://api.openai.com/v1/responses"
+      : format === "messages"
+        ? "https://api.anthropic.com/v1/messages"
+        : `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`;
+  const header =
+    format === "responses"
+      ? "authorization"
+      : format === "messages"
+        ? "x-api-key"
+        : "x-goog-api-key";
+  const headerValue = format === "responses" ? `Bearer ${key}` : key;
+  const limitField = format === "messages" ? "max_tokens" : "generationConfig";
+  const limit = format === "messages" ? maxOutputTokens : { candidateCount: 1, maxOutputTokens };
+  expect(requests.map((item) => item.url)).toEqual(Array.from({ length: 3 }, () => endpoint));
+  expect(requests.map((item) => item.headers.get(header))).toEqual(
+    Array.from({ length: 3 }, () => headerValue),
+  );
+  expect(requests.map((item) => item.method)).toEqual(Array.from({ length: 3 }, () => "POST"));
+  expect(requests.map((item) => item.body["model"])).toEqual(
+    Array.from({ length: 3 }, () => (format === "generate-content" ? undefined : model)),
+  );
+  expect(requests.map((item) => item.body[limitField])).toEqual(
+    Array.from({ length: 3 }, () => (format === "responses" ? undefined : limit)),
+  );
+  for (const item of requests) {
+    expect(item.body).not.toHaveProperty("provider");
+    expect(item.body).not.toHaveProperty("accountId");
+  }
+}
+
+function transcript(snapshot: ControlObject): readonly ControlValue[] {
+  const value = snapshot["transcript"];
+  if (!Array.isArray(value)) throw new Error("runtime view omitted its transcript");
+  return value;
+}
+
+function uncheckedProvider(value: unknown): PrivateRuntimeProvider {
+  return value as PrivateRuntimeProvider;
+}
+
+async function closeRuntime(
+  client: PrivateLocalConnection | undefined,
+  approvalClient: PrivateLocalConnection | undefined,
+  notifications: ReturnType<typeof notificationReader> | undefined,
+  application: PrivateRuntimeApplication | undefined,
+): Promise<void> {
+  notifications?.close();
+  await client?.close().catch(() => undefined);
+  await approvalClient?.close().catch(() => undefined);
+  if (application) {
+    await application.waitForActiveDispatches();
+    await application.close();
+  }
+}
+
+it("private runtime binds selected native provider and approved file continuation", async () => {
+  for (const format of ["responses", "messages", "generate-content"] as const) {
+    const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-private-provider-"));
+    const stateDirectory = join(temporary, "state");
+    const workspaceDirectory = join(temporary, "workspace");
+    const file = join(workspaceDirectory, filePath);
+    mkdirSync(stateDirectory, { mode: 0o700 });
+    mkdirSync(join(workspaceDirectory, "allowed"), { recursive: true, mode: 0o700 });
+    writeFileSync(file, before);
+
+    const requests: CapturedRequest[] = [];
+    const read = providerEvents(format, "read");
+    const [firstChunk, rest] = read;
+    if (firstChunk === undefined || rest === undefined)
+      throw new Error("native read fixture must include a gated continuation");
+    const held = hold(firstChunk, rest);
+    const selectedFetcher = fetcher(format, held, requests);
+    const provider = createProvider(format, selectedFetcher);
+    let application: PrivateRuntimeApplication | undefined;
+    let client: PrivateLocalConnection | undefined;
+    let approvalClient: PrivateLocalConnection | undefined;
+    let notifications: ReturnType<typeof notificationReader> | undefined;
+    let submit: Promise<Uint8Array> | undefined;
+    let settled = false;
+    let approval: ControlObject | undefined;
+
+    try {
+      application = await startPrivateRuntimeApplication({
+        stateDirectory,
+        workspaceDirectory,
+        provider,
+        grants: [{ id: "workspace", directory: "allowed", operations: ["read", "edit"] }],
+      });
+      client = await connectPrivateLocalService({
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths.user,
+      });
+      approvalClient = await connectPrivateLocalService({
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths.user,
+      });
+      notifications = notificationReader(client);
+      const opened = object(result(await rpc(client, "client.runtime.open", {})));
+      const profileId = object(opened["profile"])["id"];
+      if (typeof profileId !== "string") throw new Error("runtime profile id was missing");
+      const execution = executionOf(opened);
+
+      const override = await rpc(client, "client.session.submit", {
+        sequenceId: `override-${format}`,
+        payload: { text: "attempt provider override" },
+        execution,
+        provider: "messages",
+        accountId: "untrusted-account",
+      });
+      expect(override).toMatchObject({ kind: "response", error: { code: -32602 } });
+      expect(requests).toHaveLength(0);
+
+      mutate(provider, format === "messages" ? "generate-content" : "messages");
+      const progressPromise = notifications.wait("runtime.session.progress");
+      void progressPromise.catch(() => undefined);
+      submit = client.sendFrame(
+        encodeRpcRequest("client.session.submit", `submit-${format}`, {
+          sequenceId: `submission-${format}`,
+          payload: { text: "Read and update the selected file." },
+          execution,
+        }),
+      );
+      void submit.then(
+        () => (settled = true),
+        () => (settled = true),
+      );
+      const progressNotice = await progressPromise;
+      const progressText = object(progressNotice.params)["text"];
+      expect(progressText).toContain(progress);
+      expect(progressText).not.toContain(`synthetic-key-${format}`);
+      expect(held.released).toBe(false);
+      expect(settled).toBe(false);
+
+      mutate(provider, format === "messages" ? "responses" : "messages");
+      held.release();
+      approval = object((await notifications.wait("runtime.approval.pending")).params);
+      expect(approval).toMatchObject({
+        path: filePath,
+        expectedRevision: `sha256:${createHash("sha256").update(before).digest("hex")}`,
+        replacement: after,
+      });
+      expect(
+        await rpc(approvalClient, "client.approval.decide", {
+          approval: { ...approval, path: "allowed/other.txt" },
+          decision: "approve",
+        }),
+      ).toMatchObject({ kind: "response", error: { code: -32007 } });
+      expect(
+        object(result(await rpc(approvalClient, "client.runtime.open", {})))["pendingApproval"],
+      ).toMatchObject({ path: filePath });
+      expect(
+        await rpc(approvalClient, "client.approval.decide", { approval, decision: "approve" }),
+      ).toMatchObject({ kind: "response", result: { decision: "approve" } });
+
+      const terminal = object((await notifications.wait("runtime.session.terminal")).params);
+      expect(terminal).toMatchObject({ status: "completed", text: finalText });
+      expect(transcript(object(terminal["snapshot"]))).toMatchObject([
+        { status: "completed", content: finalText },
+      ]);
+      expect(readFileSync(file, "utf8")).toBe(after);
+      expect(result(parseRpcEnvelope(await submit))).toMatchObject({ status: "admitted" });
+      assertRequests(format, requests);
+
+      expect(
+        result(await rpc(approvalClient, "client.profile.open", { profileId })),
+      ).toHaveProperty("profile");
+      expect(
+        transcript(object(result(await rpc(approvalClient, "client.runtime.open", {})))),
+      ).toMatchObject([{ status: "completed", content: finalText }]);
+      expect(requests).toHaveLength(3);
+    } finally {
+      held.release();
+      if (submit && !settled && approvalClient) {
+        try {
+          const pending =
+            approval ??
+            object(
+              object(result(await rpc(approvalClient, "client.runtime.open", {})))[
+                "pendingApproval"
+              ],
+            );
+          await rpc(approvalClient, "client.approval.decide", {
+            approval: pending,
+            decision: "deny",
+          });
+        } catch {
+          // Keep cleanup bounded after a failed provider or approval wait.
+        }
+        await Promise.race([
+          submit.then(
+            () => undefined,
+            () => undefined,
+          ),
+          new Promise<void>((resolve) => setTimeout(resolve, 4_000)),
+        ]);
+      }
+      await closeRuntime(client, approvalClient, notifications, application);
+      rmSync(temporary, { recursive: true, force: true });
+    }
+  }
+
+  const temp = mkdtempSync(join(realpathSync(tmpdir()), "sypi-invalid-provider-"));
+  const paths = {
+    stateDirectory: join(temp, "state-not-created"),
+    workspaceDirectory: join(temp, "workspace-not-created"),
+  };
+  const base = {
+    label: "Synthetic invalid",
+    credentialReference: "credential-invalid",
+    modelReference: "model-invalid",
+    selection: { accountId: "account-invalid", apiKey: "key-invalid", model: "model-invalid" },
+    fetcher: forbiddenFetcher,
+  };
+  try {
+    await expect(
+      startPrivateRuntimeApplication({
+        ...paths,
+        provider: uncheckedProvider({ ...base, kind: "unknown" }),
+      }),
+    ).rejects.toThrow("private runtime provider kind is unsupported");
+    for (const limit of [undefined, 0, 1.5]) {
+      await expect(
+        startPrivateRuntimeApplication({
+          ...paths,
+          provider: uncheckedProvider({
+            ...base,
+            kind: "messages",
+            ...(limit === undefined ? {} : { maxOutputTokens: limit }),
+          }),
+        }),
+      ).rejects.toThrow("native provider requires a positive safe output token limit");
+    }
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+}, 15_000);
