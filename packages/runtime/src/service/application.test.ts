@@ -20,6 +20,7 @@ import {
   parseRpcEnvelope,
   type RpcEnvelope,
 } from "../../../protocol/src/rpc-envelope.ts";
+import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import {
   parseControlFrame,
   type ControlObject,
@@ -27,6 +28,7 @@ import {
 } from "../../../protocol/src/session-contract.ts";
 import { openPrivateProfileStore } from "../profiles/private-store.ts";
 import type { ProfileDefinition } from "../profiles/resolve.ts";
+import { openJournal } from "../storage/journal.ts";
 import type { FileToolDescriptions } from "../context/tool-descriptions.ts";
 import {
   startPrivateRuntimeApplication,
@@ -55,6 +57,16 @@ interface CapturedRequest {
   readonly method: string | undefined;
   readonly headers: Headers;
   readonly body: ControlObject;
+}
+
+interface ControlledStream {
+  readonly response: Response;
+  readonly ready: Promise<void>;
+  readonly aborted: Promise<void>;
+  readonly signalAborted: boolean;
+  bind(signal: AbortSignal): void;
+  finishAbort(): void;
+  finish(rest: string): void;
 }
 
 function object(value: unknown): ControlObject {
@@ -106,6 +118,68 @@ function hold(first: string, rest: string): HeldResponse {
     release() {
       released = true;
       open();
+    },
+  };
+}
+
+function holdForStop(first: string): ControlledStream {
+  let ready!: () => void;
+  let aborted!: () => void;
+  let release!: () => void;
+  let signalAborted = false;
+  let pulling = false;
+  let finished = false;
+  let ending: "abort" | "complete" | undefined;
+  let rest = "";
+  const readyPromise = new Promise<void>((resolve) => (ready = resolve));
+  const abortedPromise = new Promise<void>((resolve) => (aborted = resolve));
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(encoder.encode(first));
+    },
+    async pull(controller) {
+      if (pulling || finished) return;
+      pulling = true;
+      ready();
+      await gate;
+      if (finished) return;
+      finished = true;
+      if (ending === "abort") controller.error(new Error("controlled provider stream stopped"));
+      else {
+        if (rest !== "") controller.enqueue(encoder.encode(rest));
+        controller.close();
+      }
+    },
+    cancel() {
+      finished = true;
+      release();
+    },
+  });
+  return {
+    response: response(body),
+    ready: readyPromise,
+    aborted: abortedPromise,
+    get signalAborted() {
+      return signalAborted;
+    },
+    bind(signal) {
+      const markAborted = () => {
+        signalAborted = true;
+        aborted();
+      };
+      if (signal.aborted) markAborted();
+      else signal.addEventListener("abort", markAborted, { once: true });
+    },
+    finishAbort() {
+      ending = "abort";
+      release();
+    },
+    finish(value) {
+      ending = "complete";
+      rest = value;
+      release();
     },
   };
 }
@@ -234,22 +308,22 @@ function generateEvent(parts: readonly ControlObject[], finish = true): string {
   });
 }
 
-function toolArgs(turn: Turn): ControlObject {
+function toolArgs(turn: Turn, path = filePath): ControlObject {
   return turn === "read"
-    ? { path: filePath }
+    ? { path }
     : {
-        path: filePath,
+        path,
         expectedRevision: `sha256:${createHash("sha256").update(before).digest("hex")}`,
         replacement: after,
       };
 }
 
-function providerEvents(format: Format, turn: Turn): readonly string[] {
+function providerEvents(format: Format, turn: Turn, path = filePath): readonly string[] {
   const id = `${format}-${turn}`;
   if (format === "responses") {
     if (turn === "read") {
       const text = textItem(`${id}-text`, progress);
-      const call = functionItem(`${id}-item`, "read-call", "read", toolArgs(turn));
+      const call = functionItem(`${id}-item`, "read-call", "read", toolArgs(turn, path));
       return [
         event("response.output_item.added", {
           response_id: id,
@@ -276,7 +350,7 @@ function providerEvents(format: Format, turn: Turn): readonly string[] {
       ];
     }
     if (turn === "edit") {
-      const call = functionItem(`${id}-item`, "edit-call", "edit", toolArgs(turn));
+      const call = functionItem(`${id}-item`, "edit-call", "edit", toolArgs(turn, path));
       return [responsesCall(id, 0, call) + responsesDone(id, [call])];
     }
     return [
@@ -288,7 +362,7 @@ function providerEvents(format: Format, turn: Turn): readonly string[] {
     const block: ControlObject =
       turn === "final"
         ? { type: "text", text: finalText }
-        : { type: "tool_use", id: `${id}-call`, name: turn, input: toolArgs(turn) };
+        : { type: "tool_use", id: `${id}-call`, name: turn, input: toolArgs(turn, path) };
     if (turn === "read") {
       return [
         messagesStart(id) +
@@ -305,14 +379,16 @@ function providerEvents(format: Format, turn: Turn): readonly string[] {
   if (turn === "read") {
     return [
       generateEvent([{ text: progress }], false),
-      generateEvent([{ functionCall: { id: `${id}-call`, name: "read", args: toolArgs(turn) } }]),
+      generateEvent([
+        { functionCall: { id: `${id}-call`, name: "read", args: toolArgs(turn, path) } },
+      ]),
     ];
   }
   return [
     generateEvent([
       turn === "final"
         ? { text: finalText }
-        : { functionCall: { name: "edit", args: toolArgs(turn) } },
+        : { functionCall: { name: "edit", args: toolArgs(turn, path) } },
     ]),
   ];
 }
@@ -470,6 +546,31 @@ function executionOf(snapshot: ControlObject): ControlObject {
   if (execution["profileId"] !== object(snapshot["profile"])["id"])
     throw new Error("runtime execution does not match its selected profile");
   return execution;
+}
+
+async function waitForAdmittedTarget(
+  notifications: ReturnType<typeof notificationReader>,
+  submissionId: string,
+): Promise<ControlObject> {
+  for (;;) {
+    const notice = await notifications.wait("runtime.session.event");
+    const frame = object(notice.params)["frame"];
+    if (typeof frame !== "string") throw new Error("runtime event omitted its frame");
+    const envelope = object(parseControlFrame(new TextEncoder().encode(frame)).value);
+    const lifecycle = object(envelope["event"]);
+    if (lifecycle["kind"] !== "submission.accepted" || lifecycle["submissionId"] !== submissionId)
+      continue;
+    const execution = lifecycle["execution"];
+    if (
+      lifecycle["disposition"] !== "started" ||
+      execution === null ||
+      typeof execution !== "object" ||
+      Array.isArray(execution)
+    ) {
+      throw new Error("accepted submission omitted its execution identity");
+    }
+    return { identity: object(envelope["identity"]), submissionId, execution };
+  }
 }
 
 const forbiddenFetcher: typeof fetch = async () => {
@@ -770,6 +871,445 @@ it("private runtime binds selected native provider and approved file continuatio
     rmSync(temp, { recursive: true, force: true });
   }
 }, 15_000);
+
+it("targeted Stop halts native turns and preserves completed effects", async () => {
+  const pendingPath = "allowed/pending.txt";
+  for (const format of ["responses", "messages", "generate-content"] as const) {
+    const temporary = mkdtempSync(join(realpathSync(tmpdir()), `sypi-stop-${format}-`));
+    const stateDirectory = join(temporary, "state");
+    const workspaceDirectory = join(temporary, "workspace");
+    mkdirSync(stateDirectory, { mode: 0o700 });
+    mkdirSync(join(workspaceDirectory, "allowed"), { recursive: true, mode: 0o700 });
+    writeFileSync(join(workspaceDirectory, filePath), before);
+    writeFileSync(join(workspaceDirectory, pendingPath), before);
+
+    const requests: CapturedRequest[] = [];
+    const streams: ControlledStream[] = [];
+    let stopStream: ControlledStream | undefined;
+    let independentStream: ControlledStream | undefined;
+    let releaseStopStream!: () => void;
+    let releaseIndependentStream!: () => void;
+    const stopStreamCreated = new Promise<void>((resolve) => (releaseStopStream = resolve));
+    const independentStreamCreated = new Promise<void>(
+      (resolve) => (releaseIndependentStream = resolve),
+    );
+    const stopStreamChunk = providerEvents(format, "read")[0];
+    if (stopStreamChunk === undefined)
+      throw new Error("provider stop fixture omitted its first chunk");
+    const selectedFetcher: typeof fetch = async (input, init) => {
+      requests.push(captureRequest(input, init));
+      if (requests.length === 1) return response(providerEvents(format, "edit").join(""));
+      if (requests.length === 2) {
+        stopStream = holdForStop(stopStreamChunk);
+        const signal = init?.signal;
+        if (!signal) throw new Error("provider stop request omitted its abort signal");
+        stopStream.bind(signal);
+        streams.push(stopStream);
+        releaseStopStream();
+        return stopStream.response;
+      }
+      if (requests.length === 3) {
+        return response(providerEvents(format, "edit", pendingPath).join(""));
+      }
+      if (requests.length === 4) {
+        const body = providerEvents(format, "final").join("");
+        const split = Math.max(1, Math.floor(body.length / 2));
+        independentStream = holdForStop(body.slice(0, split));
+        const signal = init?.signal;
+        if (!signal) throw new Error("independent request omitted its abort signal");
+        independentStream.bind(signal);
+        streams.push(independentStream);
+        releaseIndependentStream();
+        return independentStream.response;
+      }
+      throw new Error("provider request limit was exceeded after Stop");
+    };
+    const provider = createProvider(format, selectedFetcher, {});
+    let application: PrivateRuntimeApplication | undefined;
+    let client: PrivateLocalConnection | undefined;
+    let controlClient: PrivateLocalConnection | undefined;
+    let profileClient: PrivateLocalConnection | undefined;
+    let modelClient: PrivateLocalConnection | undefined;
+    let pluginClient: PrivateLocalConnection | undefined;
+    let notifications: ReturnType<typeof notificationReader> | undefined;
+    let controlNotifications: ReturnType<typeof notificationReader> | undefined;
+    let activeApproval: ControlObject | undefined;
+    const submissions: Promise<Uint8Array>[] = [];
+    const stopTargets: ControlObject[] = [];
+
+    const journalSubmission = async (target: ControlObject, submissionId: string) => {
+      const identity = target["identity"] as unknown as EventHistoryIdentity;
+      const journal = await openJournal(join(stateDirectory, "journal.sqlite"));
+      try {
+        return await journal.readSubmission({
+          identity,
+          clientId: "private-user",
+          submissionId,
+        });
+      } finally {
+        await journal.close();
+      }
+    };
+
+    try {
+      application = await startPrivateRuntimeApplication({
+        stateDirectory,
+        workspaceDirectory,
+        provider,
+        grants: [{ id: "workspace", directory: "allowed", operations: ["read", "edit"] }],
+      });
+      client = await connectPrivateLocalService({
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths.user,
+      });
+      controlClient = await connectPrivateLocalService({
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths.user,
+      });
+      profileClient = await connectPrivateLocalService({
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths.user,
+      });
+      modelClient = await connectPrivateLocalService({
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths.model,
+      });
+      pluginClient = await connectPrivateLocalService({
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths.plugin,
+      });
+      if (!client || !profileClient) throw new Error("private runtime user connection is missing");
+      const profileConnection = profileClient;
+      notifications = notificationReader(client);
+      controlNotifications = notificationReader(controlClient);
+
+      const opened = object(result(await rpc(client, "client.runtime.open", {})));
+      expect(opened).not.toHaveProperty("activeStop");
+      const initialExecution = executionOf(opened);
+      const createProfile = async (displayName: string): Promise<string> => {
+        const created = object(
+          object(result(await rpc(profileConnection, "client.profile.create", { displayName })))[
+            "result"
+          ],
+        );
+        const id = object(created["profile"])["id"];
+        if (created["status"] !== "created" || typeof id !== "string")
+          throw new Error("runtime did not create the stop test profile");
+        return id;
+      };
+      const pendingProfileId = await createProfile("Pending Stop");
+      const independentProfileId = await createProfile("Independent Stop Control");
+
+      const firstId = `stop-${format}-committed`;
+      const firstTerminal = notifications.wait("runtime.session.terminal");
+      const firstActiveState = notifications.wait("runtime.session.stop.state");
+      const firstAccepted = waitForAdmittedTarget(notifications, firstId);
+      let firstSettled = false;
+      const firstSubmit = client.sendFrame(
+        encodeRpcRequest("client.session.submit", `${firstId}-rpc`, {
+          sequenceId: firstId,
+          payload: { text: "edit before the stopped provider request" },
+          execution: initialExecution,
+        }),
+      );
+      submissions.push(firstSubmit);
+      const firstTarget = await firstAccepted;
+      stopTargets.push(firstTarget);
+      void firstSubmit.then(() => (firstSettled = true));
+      let firstTerminalSeen = false;
+      void firstTerminal.then(
+        () => (firstTerminalSeen = true),
+        () => undefined,
+      );
+      const firstLiveSnapshot = object(object((await firstActiveState).params)["snapshot"]);
+      expect(firstLiveSnapshot["activeStop"]).toEqual({ ...firstTarget, status: "active" });
+      expect(
+        object(result(await rpc(controlClient, "client.runtime.open", {})))["activeStop"],
+      ).toEqual({ ...firstTarget, status: "active" });
+      activeApproval = object((await notifications.wait("runtime.approval.pending")).params);
+      expect(activeApproval).toMatchObject({ path: filePath, replacement: after });
+      expect(
+        await rpc(controlClient, "client.approval.decide", {
+          approval: activeApproval,
+          decision: "approve",
+        }),
+      ).toMatchObject({ kind: "response", result: { decision: "approve" } });
+
+      await stopStreamCreated;
+      await stopStream?.ready;
+      if (!stopStream) throw new Error("provider stop stream was not created");
+
+      expect(
+        await rpc(controlClient, "client.session.stop", {
+          ...firstTarget,
+          identity: { ...object(firstTarget["identity"]), sessionId: "wrong-session" },
+        }),
+      ).toMatchObject({ kind: "response", error: { code: -32008 } });
+      expect(
+        await rpc(controlClient, "client.session.stop", {
+          ...firstTarget,
+          execution: {
+            ...object(firstTarget["execution"]),
+            generation: "stale-generation",
+          },
+        }),
+      ).toMatchObject({ kind: "response", error: { code: -32008 } });
+      expect(await rpc(modelClient, "client.session.stop", firstTarget)).toMatchObject({
+        kind: "response",
+        error: { code: -32001 },
+      });
+      expect(await rpc(pluginClient, "client.session.stop", firstTarget)).toMatchObject({
+        kind: "response",
+        error: { code: -32001 },
+      });
+
+      const stoppingState = notifications.wait("runtime.session.stop.state");
+      const stoppingControlState = controlNotifications.wait("runtime.session.stop.state");
+      const firstStopped = object(
+        result(await rpc(controlClient, "client.session.stop", firstTarget)),
+      );
+      expect(firstStopped).toEqual({ status: "pending", ...firstTarget });
+      expect(object(object((await stoppingControlState).params)["snapshot"])["activeStop"]).toEqual(
+        { ...firstTarget, status: "stopping" },
+      );
+      expect(result(await rpc(controlClient, "client.session.stop", firstTarget))).toEqual(
+        firstStopped,
+      );
+      const stoppingSnapshot = object(object((await stoppingState).params)["snapshot"]);
+      expect(stoppingSnapshot["activeStop"]).toEqual({ ...firstTarget, status: "stopping" });
+      await stopStream.aborted;
+      expect(stopStream.signalAborted).toBe(true);
+      expect(firstSettled).toBe(false);
+      expect(firstTerminalSeen).toBe(false);
+      stopStream.finishAbort();
+      const [firstResponse, firstTerminalNotice] = await Promise.all([firstSubmit, firstTerminal]);
+      expect(result(parseRpcEnvelope(firstResponse))).toMatchObject({ status: "admitted" });
+      expect(firstTerminalNotice.params).toMatchObject({
+        identity: firstTarget["identity"],
+        submissionId: firstId,
+        execution: firstTarget["execution"],
+        status: "stopped",
+      });
+      expect(object(object(firstTerminalNotice.params)["snapshot"])).not.toHaveProperty(
+        "activeStop",
+      );
+      expect(readFileSync(join(workspaceDirectory, filePath), "utf8")).toBe(after);
+      expect(requests).toHaveLength(2);
+
+      const firstJournal = await journalSubmission(firstTarget, firstId);
+      expect(firstJournal?.recovery).toBe("outcome-unknown");
+      expect(firstJournal?.effects.some((effect) => effect.outcome === "completed")).toBe(true);
+      expect(firstJournal?.effects.some((effect) => effect.outcome === null)).toBe(true);
+      expect(
+        transcript(object(firstTerminalNotice.params)["snapshot"] as ControlObject),
+      ).toContainEqual(
+        expect.objectContaining({
+          status: "failed",
+          content: "Operation outcome unknown. No automatic replay was attempted.",
+        }),
+      );
+
+      const pendingSelection = object(
+        result(await rpc(controlClient, "client.profile.select", { profileId: pendingProfileId })),
+      );
+      const secondId = `stop-${format}-pending-approval`;
+      const secondTerminal = controlNotifications.wait("runtime.session.terminal");
+      const secondActiveState = controlNotifications.wait("runtime.session.stop.state");
+      const secondAccepted = waitForAdmittedTarget(controlNotifications, secondId);
+      const secondSubmit = controlClient.sendFrame(
+        encodeRpcRequest("client.session.submit", `${secondId}-rpc`, {
+          sequenceId: secondId,
+          payload: { text: "hold the unrelated approval until Stop" },
+          execution: executionOf(pendingSelection),
+        }),
+      );
+      submissions.push(secondSubmit);
+      const secondTarget = await secondAccepted;
+      stopTargets.push(secondTarget);
+      expect(object(object((await secondActiveState).params)["snapshot"])["activeStop"]).toEqual({
+        ...secondTarget,
+        status: "active",
+      });
+      activeApproval = object((await controlNotifications.wait("runtime.approval.pending")).params);
+      expect(activeApproval).toMatchObject({ path: pendingPath, replacement: after });
+      const secondStoppingState = controlNotifications.wait("runtime.session.stop.state");
+      expect(result(await rpc(client, "client.session.stop", secondTarget))).toEqual({
+        status: "pending",
+        ...secondTarget,
+      });
+      expect(object(object((await secondStoppingState).params)["snapshot"])["activeStop"]).toEqual({
+        ...secondTarget,
+        status: "stopping",
+      });
+      expect(object(result(await rpc(client, "client.runtime.open", {})))).not.toHaveProperty(
+        "pendingApproval",
+      );
+      const [secondResponse, secondTerminalNotice] = await Promise.all([
+        secondSubmit,
+        secondTerminal,
+      ]);
+      expect(result(parseRpcEnvelope(secondResponse))).toMatchObject({ status: "admitted" });
+      expect(secondTerminalNotice.params).toMatchObject({
+        identity: secondTarget["identity"],
+        submissionId: secondId,
+        execution: secondTarget["execution"],
+        status: "stopped",
+      });
+      expect(readFileSync(join(workspaceDirectory, pendingPath), "utf8")).toBe(before);
+      expect(
+        await rpc(client, "client.approval.decide", {
+          approval: activeApproval,
+          decision: "approve",
+        }),
+      ).toMatchObject({ kind: "response", error: { code: -32004 } });
+      expect(requests).toHaveLength(3);
+      const secondJournal = await journalSubmission(secondTarget, secondId);
+      expect(secondJournal?.effects.some((effect) => effect.outcome === "cancelled")).toBe(true);
+
+      const independentSelection = object(
+        result(
+          await rpc(controlClient, "client.profile.select", { profileId: independentProfileId }),
+        ),
+      );
+      const independentId = `stop-${format}-independent`;
+      const independentTerminal = controlNotifications.wait("runtime.session.terminal");
+      const independentActiveState = controlNotifications.wait("runtime.session.stop.state");
+      const independentAccepted = waitForAdmittedTarget(controlNotifications, independentId);
+      const independentSubmit = controlClient.sendFrame(
+        encodeRpcRequest("client.session.submit", `${independentId}-rpc`, {
+          sequenceId: independentId,
+          payload: { text: "complete an independent session" },
+          execution: executionOf(independentSelection),
+        }),
+      );
+      submissions.push(independentSubmit);
+      const independentTarget = await independentAccepted;
+      stopTargets.push(independentTarget);
+      expect(
+        object(object((await independentActiveState).params)["snapshot"])["activeStop"],
+      ).toEqual({ ...independentTarget, status: "active" });
+      await independentStreamCreated;
+      await independentStream?.ready;
+      if (!independentStream) throw new Error("independent provider stream was not created");
+      expect(await rpc(client, "client.session.stop", secondTarget)).toMatchObject({
+        kind: "response",
+        error: { code: -32008 },
+      });
+      expect(independentStream.signalAborted).toBe(false);
+      const independentBody = providerEvents(format, "final").join("");
+      const independentSplit = Math.max(1, Math.floor(independentBody.length / 2));
+      independentStream.finish(independentBody.slice(independentSplit));
+      const [independentResponse, independentTerminalNotice] = await Promise.all([
+        independentSubmit,
+        independentTerminal,
+      ]);
+      expect(result(parseRpcEnvelope(independentResponse))).toMatchObject({ status: "admitted" });
+      expect(independentTerminalNotice.params).toMatchObject({
+        submissionId: independentId,
+        status: "completed",
+        text: finalText,
+      });
+      expect(requests).toHaveLength(4);
+
+      const nextReady = object(result(await rpc(client, "client.runtime.open", {})));
+      const nextExecution = executionOf(nextReady);
+      const completedRunId = object(independentTarget["execution"])["runId"];
+      expect(nextExecution["runId"]).not.toBe(completedRunId);
+      expect(await rpc(client, "client.session.stop", independentTarget)).toMatchObject({
+        kind: "response",
+        error: { code: -32008 },
+      });
+      expect(
+        executionOf(object(result(await rpc(controlClient, "client.runtime.open", {})))),
+      ).toEqual(nextExecution);
+
+      notifications.close();
+      controlNotifications.close();
+      await Promise.all([
+        client.close(),
+        controlClient.close(),
+        modelClient.close(),
+        pluginClient.close(),
+      ]);
+      client = undefined;
+      controlClient = undefined;
+      modelClient = undefined;
+      pluginClient = undefined;
+      notifications = undefined;
+      controlNotifications = undefined;
+      await application.waitForActiveDispatches();
+      await application.close();
+      application = undefined;
+
+      application = await startPrivateRuntimeApplication({
+        stateDirectory,
+        workspaceDirectory,
+        provider,
+        grants: [{ id: "workspace", directory: "allowed", operations: ["read", "edit"] }],
+      });
+      client = await connectPrivateLocalService({
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths.user,
+      });
+      const reopened = object(result(await rpc(client, "client.runtime.open", {})));
+      expect(reopened).not.toHaveProperty("activeStop");
+      expect(requests).toHaveLength(4);
+      expect(await rpc(client, "client.session.stop", secondTarget)).toMatchObject({
+        kind: "response",
+        error: { code: -32008 },
+      });
+      const reopenedPending = object(
+        result(await rpc(client, "client.profile.select", { profileId: pendingProfileId })),
+      );
+      expect(transcript(reopenedPending)).toContainEqual(
+        expect.objectContaining({ content: "reconciliation-required" }),
+      );
+      const reopenedIndependent = object(
+        result(await rpc(client, "client.profile.select", { profileId: independentProfileId })),
+      );
+      expect(transcript(reopenedIndependent)).toContainEqual(
+        expect.objectContaining({ status: "completed", content: finalText }),
+      );
+      expect(requests).toHaveLength(4);
+    } finally {
+      for (const stream of streams) stream.finishAbort();
+      if (profileClient) {
+        for (const target of stopTargets) {
+          await rpc(profileClient, "client.session.stop", target).catch(() => undefined);
+        }
+        if (activeApproval) {
+          await rpc(profileClient, "client.approval.decide", {
+            approval: activeApproval,
+            decision: "deny",
+          }).catch(() => undefined);
+        }
+      }
+      await Promise.all(
+        submissions.map((submission) =>
+          Promise.race([
+            submission.then(
+              () => undefined,
+              () => undefined,
+            ),
+            new Promise<void>((resolve) => setTimeout(resolve, 4_000)),
+          ]),
+        ),
+      );
+      notifications?.close();
+      controlNotifications?.close();
+      await Promise.all(
+        [client, controlClient, profileClient, modelClient, pluginClient]
+          .filter((connection): connection is PrivateLocalConnection => connection !== undefined)
+          .map((connection) => connection.close().catch(() => undefined)),
+      );
+      if (application) {
+        await application.waitForActiveDispatches();
+        await application.close();
+      }
+      rmSync(temporary, { recursive: true, force: true });
+    }
+  }
+}, 20_000);
 
 it("private profile copies and save conflicts survive runtime reopen", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-copy-"));

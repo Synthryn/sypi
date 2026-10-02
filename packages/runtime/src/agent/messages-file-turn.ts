@@ -143,6 +143,7 @@ export function runAdmittedMessagesFileLoop(input: {
   readonly toolDescriptions?: FileToolDescriptions;
   readonly fetcher?: typeof fetch;
   readonly onProgress?: (text: string) => void;
+  readonly signal?: AbortSignal;
 }): Promise<AdmittedMessagesFileTurnResult> {
   const maxModelRequests = input.maxModelRequests;
   const maxOutputTokens = input.maxOutputTokens;
@@ -157,6 +158,7 @@ export function runAdmittedMessagesFileLoop(input: {
   const journal = input.journal;
   const fetcher = input.fetcher;
   const onProgress = input.onProgress;
+  const signal = input.signal;
   const selection = Object.freeze({
     accountId: input.selection.accountId,
     apiKey: input.selection.apiKey,
@@ -189,6 +191,7 @@ export function runAdmittedMessagesFileLoop(input: {
         maxOutputTokens,
         onProgress,
         toolDefinitions,
+        signal,
       ),
     shouldSuspend: (turn) =>
       turn.status === "continuation-required" || turn.status === "reconciliation-required",
@@ -214,6 +217,7 @@ async function executeMessagesFileLoop(
   maxOutputTokens: number,
   onProgress: ((text: string) => void) | undefined,
   toolDefinitions: readonly ControlValue[],
+  signal: AbortSignal | undefined,
 ): Promise<AdmittedMessagesFileTurnResult> {
   const admission = admitted.admission;
   const message = admission.message;
@@ -237,6 +241,13 @@ async function executeMessagesFileLoop(
   let currentMessages: ControlValue[] = freezeFileTurnValue(messages);
 
   for (let roundNumber = 1; roundNumber <= maxModelRequests; roundNumber++) {
+    if (signal?.aborted) {
+      return result("reconciliation-required", {
+        reason: "provider-outcome",
+        messages: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
     const requestId = `${LOOP_REQUEST_PREFIX}${roundNumber}__`;
     const body = freezeFileTurnValue({
       max_tokens: maxOutputTokens,
@@ -252,7 +263,16 @@ async function executeMessagesFileLoop(
       body,
       ...(onProgress === undefined ? {} : { onProgress }),
       ...(fetcher === undefined ? {} : { fetcher }),
+      ...(signal === undefined ? {} : { signal }),
     });
+    if (signal?.aborted) {
+      if (round.status === "response") responses.push(round.response);
+      return result("reconciliation-required", {
+        reason: "provider-outcome",
+        messages: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
     if (round.status === "reconcile") {
       if (round.response) responses.push(round.response);
       return result("reconciliation-required", {
@@ -304,7 +324,7 @@ async function executeMessagesFileLoop(
     }
     for (const call of batch.calls) completedCallIds.add(call.callId);
 
-    const execution = await executeFileToolBatch(admitted, batch.calls);
+    const execution = await executeFileToolBatch(admitted, batch.calls, signal);
     toolResults.push(...execution.toolResults);
     if (execution.status === "reconcile") {
       return result("reconciliation-required", {
@@ -369,6 +389,7 @@ async function requestRound(input: {
   readonly body: ControlObject;
   readonly fetcher?: typeof fetch;
   readonly onProgress?: (text: string) => void;
+  readonly signal?: AbortSignal;
 }): Promise<
   | { readonly status: "response"; readonly response: MessagesResult }
   | {
@@ -396,6 +417,7 @@ async function requestRound(input: {
       selection: input.selection,
       body: input.body,
       ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
     };
     response = input.fetcher
       ? await requestMessages(request, input.fetcher)

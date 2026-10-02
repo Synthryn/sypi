@@ -27,6 +27,7 @@ interface ClientTurnDisplayIdentity {
 
 export type ClientTurnDisplayResult =
   | (ClientTurnDisplayIdentity & { readonly status: "completed"; readonly text: string })
+  | (ClientTurnDisplayIdentity & { readonly status: "stopped" })
   | (ClientTurnDisplayIdentity & {
       readonly status: Exclude<AdmittedResponsesFileTurnResult["status"], "completed">;
     });
@@ -85,6 +86,7 @@ export function createRuntimeClientPeer(
     readonly publishProgress?: (progress: ClientTurnProgress) => boolean;
     readonly fetcher?: typeof fetch;
     readonly toolDescriptions?: FileToolDescriptions;
+    readonly signal?: AbortSignal;
   } & ClientTurnProvider,
 ): {
   readonly sendFrame: (frame: Uint8Array) => Promise<void | ClientAdmissionUncertainAcknowledgment>;
@@ -115,6 +117,7 @@ export function createRuntimeClientPeer(
   const publish = input.publish;
   const publishProgress = input.publishProgress;
   const fetcher = input.fetcher;
+  const signal = input.signal;
   let disposed = false;
 
   const sendFrame = async (
@@ -170,6 +173,7 @@ export function createRuntimeClientPeer(
     };
     let outcome:
       | { readonly status: "completed"; readonly text: string }
+      | { readonly status: "stopped" }
       | { readonly status: Exclude<AdmittedResponsesFileTurnResult["status"], "completed"> };
     try {
       if (provider === "messages") {
@@ -185,9 +189,11 @@ export function createRuntimeClientPeer(
           toolDescriptions,
           onProgress,
           ...(fetcher === undefined ? {} : { fetcher }),
+          ...(signal === undefined ? {} : { signal }),
         });
-        outcome =
-          turn.status === "completed"
+        outcome = signal?.aborted
+          ? { status: "stopped" }
+          : turn.status === "completed"
             ? { status: "completed", text: turn.text }
             : { status: turn.status };
       } else {
@@ -204,9 +210,11 @@ export function createRuntimeClientPeer(
             toolDescriptions,
             onProgress,
             ...(fetcher === undefined ? {} : { fetcher }),
+            ...(signal === undefined ? {} : { signal }),
           });
-          outcome =
-            turn.status === "completed"
+          outcome = signal?.aborted
+            ? { status: "stopped" }
+            : turn.status === "completed"
               ? { status: "completed", text: turn.text }
               : { status: turn.status };
         } else {
@@ -218,15 +226,17 @@ export function createRuntimeClientPeer(
             toolDescriptions,
             onProgress,
             ...(fetcher === undefined ? {} : { fetcher }),
+            ...(signal === undefined ? {} : { signal }),
           });
-          outcome =
-            turn.status === "completed"
+          outcome = signal?.aborted
+            ? { status: "stopped" }
+            : turn.status === "completed"
               ? { status: "completed", text: turn.text }
               : { status: turn.status };
         }
       }
     } catch {
-      outcome = { status: "reconciliation-required" };
+      outcome = signal?.aborted ? { status: "stopped" } : { status: "reconciliation-required" };
     }
     if (disposed || publishedTurns.has(admitted.admission)) return;
 

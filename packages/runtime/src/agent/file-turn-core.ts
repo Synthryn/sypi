@@ -179,9 +179,11 @@ export function prepareFileToolBatch(
 export async function executeFileToolBatch(
   admitted: AdmittedSubmission,
   calls: readonly FileToolCall[],
+  signal?: AbortSignal,
 ): Promise<FileToolBatchExecution> {
   const toolResults: FileTurnToolResult[] = [];
   for (const call of calls) {
+    if (signal?.aborted) return { status: "reconcile", toolResults: Object.freeze(toolResults) };
     let toolResult: ManagedFileToolResult;
     try {
       toolResult =

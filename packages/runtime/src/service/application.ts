@@ -136,6 +136,12 @@ export interface PrivateRuntimeSnapshot {
   }[];
   readonly providerLabel: string;
   readonly pendingApproval?: PrivateRuntimeApproval;
+  readonly activeStop?: {
+    readonly identity: EventHistoryIdentity;
+    readonly submissionId: string;
+    readonly execution: SessionContext["execution"];
+    readonly status: "active" | "stopping";
+  };
 }
 
 export interface PrivateRuntimeApplication {
@@ -164,6 +170,19 @@ interface PendingApproval {
   readonly request: ManagedFileApprovalRequest;
   readonly replacementDigest: string;
   readonly resolve: (value: { readonly approvalId: string } | undefined) => void;
+}
+
+interface PrivateRuntimeStopTarget {
+  readonly identity: EventHistoryIdentity;
+  readonly submissionId: string;
+  readonly execution: SessionContext["execution"];
+}
+
+interface ActiveTurn extends PrivateRuntimeStopTarget {
+  readonly controller: AbortController;
+  readonly connectionId: string;
+  readonly sendFrame: (frame: Uint8Array) => boolean;
+  readonly session: SessionContext;
 }
 
 export interface PrivateRuntimeApproval {
@@ -229,6 +248,43 @@ function objectParams(
 ): Record<string, unknown> | undefined {
   if (!isRecord(value) || !exactKeys(value, keys)) return undefined;
   return value;
+}
+
+function stopTarget(value: RpcParams | undefined): PrivateRuntimeStopTarget | undefined {
+  const params = objectParams(value, ["identity", "submissionId", "execution"]);
+  const identity = params?.["identity"];
+  const execution = params?.["execution"];
+  if (
+    !params ||
+    !identifier(params["submissionId"]) ||
+    !isRecord(identity) ||
+    !exactKeys(identity, ["runtimeId", "historyId", "sessionId"]) ||
+    !identifier(identity["runtimeId"]) ||
+    !identifier(identity["historyId"]) ||
+    !identifier(identity["sessionId"]) ||
+    !isRecord(execution) ||
+    !exactKeys(execution, ["profileId", "runId", "generation", "configRevision"]) ||
+    !identifier(execution["profileId"]) ||
+    !identifier(execution["runId"]) ||
+    !identifier(execution["generation"]) ||
+    !identifier(execution["configRevision"])
+  ) {
+    return undefined;
+  }
+  return Object.freeze({
+    identity: Object.freeze({
+      runtimeId: identity["runtimeId"],
+      historyId: identity["historyId"],
+      sessionId: identity["sessionId"],
+    }),
+    submissionId: params["submissionId"],
+    execution: Object.freeze({
+      profileId: execution["profileId"],
+      runId: execution["runId"],
+      generation: execution["generation"],
+      configRevision: execution["configRevision"],
+    }),
+  });
 }
 
 function controlValue(value: unknown): ControlValue {
@@ -558,6 +614,7 @@ function snapshotFor(
   views: SessionViewStore,
   provider: PrivateRuntimeProvider | undefined,
   pendingApproval?: PrivateRuntimeApproval,
+  activeStop?: PrivateRuntimeSnapshot["activeStop"],
 ): PrivateRuntimeSnapshot {
   const persisted = views.loadSessionView(session.identity);
   const currentFrame = savedProjectionFrame(session.identity, session.projection);
@@ -568,6 +625,7 @@ function snapshotFor(
     transcript: transcript(persisted),
     providerLabel: provider?.label ?? "No provider binding configured",
     ...(pendingApproval === undefined ? {} : { pendingApproval }),
+    ...(activeStop === undefined ? {} : { activeStop }),
   };
 }
 
@@ -578,6 +636,14 @@ function sameExecution(left: SessionContext["execution"], right: unknown): boole
     left.runId === right["runId"] &&
     left.generation === right["generation"] &&
     left.configRevision === right["configRevision"]
+  );
+}
+
+function sameHistoryIdentity(left: EventHistoryIdentity, right: EventHistoryIdentity): boolean {
+  return (
+    left.runtimeId === right.runtimeId &&
+    left.historyId === right.historyId &&
+    left.sessionId === right.sessionId
   );
 }
 
@@ -651,11 +717,26 @@ export async function startPrivateRuntimeApplication(
   }
   const activeSessions = new Set<string>();
   const activeDispatches = new Set<Promise<void>>();
+  const activeTurns = new Map<string, ActiveTurn>();
   const pendingApprovals = new Map<string, PendingApproval>();
-  const approvalChannels = new Map<string, (frame: Uint8Array) => boolean>();
+  const approvalChannels = new Map<
+    string,
+    { readonly sendFrame: (frame: Uint8Array) => boolean; readonly signal: AbortSignal }
+  >();
   const pendingApprovalSnapshot = (): PrivateRuntimeApproval | undefined => {
     for (const [approvalId, pending] of pendingApprovals) {
       return publicApproval(approvalId, pending.request);
+    }
+    return undefined;
+  };
+  const activeStopSnapshot = (): PrivateRuntimeSnapshot["activeStop"] => {
+    for (const active of activeTurns.values()) {
+      return {
+        identity: active.identity,
+        submissionId: active.submissionId,
+        execution: active.execution,
+        status: active.controller.signal.aborted ? "stopping" : "active",
+      };
     }
     return undefined;
   };
@@ -674,8 +755,8 @@ export async function startPrivateRuntimeApplication(
     owner: {
       requestEdit: (request) =>
         new Promise((resolveApproval) => {
-          const sendFrame = approvalChannels.get(request.execution.runId);
-          if (!sendFrame) {
+          const channel = approvalChannels.get(request.execution.runId);
+          if (!channel || channel.signal.aborted) {
             resolveApproval(undefined);
             return;
           }
@@ -686,7 +767,7 @@ export async function startPrivateRuntimeApplication(
             replacementDigest: projected.replacementDigest,
             resolve: resolveApproval,
           });
-          if (!notify(sendFrame, "runtime.approval.pending", projected)) {
+          if (!notify(channel.sendFrame, "runtime.approval.pending", projected)) {
             pendingApprovals.delete(approvalId);
             resolveApproval(undefined);
           }
@@ -730,6 +811,7 @@ export async function startPrivateRuntimeApplication(
       "client.profile.delete",
       "client.profile.select",
       "client.session.submit",
+      "client.session.stop",
       "client.approval.decide",
     ]);
     if (userOnly.has(call.method) && principal !== "user")
@@ -742,7 +824,14 @@ export async function startPrivateRuntimeApplication(
           if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
           return response(
             call,
-            snapshotFor(session, profileCatalog, views, provider, pendingApprovalSnapshot()),
+            snapshotFor(
+              session,
+              profileCatalog,
+              views,
+              provider,
+              pendingApprovalSnapshot(),
+              activeStopSnapshot(),
+            ),
           );
         case "client.profile.open": {
           const params = objectParams(call.params, ["profileId"]);
@@ -935,6 +1024,7 @@ export async function startPrivateRuntimeApplication(
               views,
               provider,
               pendingApprovalSnapshot(),
+              activeStopSnapshot(),
             ),
           });
         }
@@ -952,7 +1042,14 @@ export async function startPrivateRuntimeApplication(
           session = initialSession(stateDirectory, entry.definition, provider !== undefined);
           return response(
             call,
-            snapshotFor(session, profileCatalog, views, provider, pendingApprovalSnapshot()),
+            snapshotFor(
+              session,
+              profileCatalog,
+              views,
+              provider,
+              pendingApprovalSnapshot(),
+              activeStopSnapshot(),
+            ),
           );
         }
         case "client.approval.decide": {
@@ -972,6 +1069,47 @@ export async function startPrivateRuntimeApplication(
           pendingApprovals.delete(supplied.approvalId);
           pending.resolve(decision === "approve" ? { approvalId: supplied.approvalId } : undefined);
           return response(call, { decision, approvalId: supplied.approvalId });
+        }
+        case "client.session.stop": {
+          const target = stopTarget(call.params);
+          if (!target) return rpcError(call, -32602, "invalid stop target");
+          const active = activeTurns.get(target.submissionId);
+          if (
+            !active ||
+            !sameHistoryIdentity(active.identity, target.identity) ||
+            !sameExecution(active.execution, target.execution)
+          ) {
+            return rpcError(call, -32008, "stale runtime execution");
+          }
+          const startedStopping = !active.controller.signal.aborted;
+          if (startedStopping) {
+            active.controller.abort();
+          }
+          for (const [approvalId, pending] of pendingApprovals) {
+            if (
+              pending.request.journalScope.submissionId !== target.submissionId ||
+              !sameHistoryIdentity(pending.request.journalScope.identity, target.identity) ||
+              !sameExecution(pending.request.execution, target.execution)
+            ) {
+              continue;
+            }
+            pendingApprovals.delete(approvalId);
+            pending.resolve(undefined);
+          }
+          const snapshot = snapshotFor(
+            active.session,
+            profileCatalog,
+            views,
+            provider,
+            pendingApprovalSnapshot(),
+            activeStopSnapshot(),
+          );
+          if (startedStopping) {
+            notify(active.sendFrame, "runtime.session.stop.state", { snapshot });
+            if (active.connectionId !== connectionId)
+              notify(sendFrame, "runtime.session.stop.state", { snapshot });
+          }
+          return response(call, { status: "pending", ...target });
         }
         case "client.session.submit": {
           if (!provider)
@@ -1023,7 +1161,30 @@ export async function startPrivateRuntimeApplication(
               finishTurn(current, admitted, actualExecution, "failed", undefined, sendFrame);
               return admittedResult.response;
             }
-            approvalChannels.set(actualExecution.runId, sendFrame);
+            const activeTurn: ActiveTurn = {
+              identity: current.identity,
+              submissionId: admitted.admission.scope.submissionId,
+              execution: actualExecution,
+              controller: new AbortController(),
+              connectionId,
+              sendFrame,
+              session: current,
+            };
+            activeTurns.set(activeTurn.submissionId, activeTurn);
+            approvalChannels.set(actualExecution.runId, {
+              sendFrame,
+              signal: activeTurn.controller.signal,
+            });
+            notify(sendFrame, "runtime.session.stop.state", {
+              snapshot: snapshotFor(
+                current,
+                profileCatalog,
+                views,
+                provider,
+                pendingApprovalSnapshot(),
+                activeStopSnapshot(),
+              ),
+            });
             let outcome: ClientTurnDisplayResult | undefined;
             const peerOptions = {
               submit,
@@ -1043,6 +1204,7 @@ export async function startPrivateRuntimeApplication(
                 }),
               fetcher: provider.fetcher,
               toolDescriptions: provider.toolDescriptions,
+              signal: activeTurn.controller.signal,
             };
             const turnPeer = createRuntimeClientPeer({ ...peerOptions, ...selection });
             try {
@@ -1059,9 +1221,14 @@ export async function startPrivateRuntimeApplication(
             } finally {
               turnPeer.dispose();
               approvalChannels.delete(actualExecution.runId);
+              if (activeTurns.get(activeTurn.submissionId) === activeTurn)
+                activeTurns.delete(activeTurn.submissionId);
             }
             const result = outcome;
-            const status = result?.status ?? "reconciliation-required";
+            const stopped = activeTurn.controller.signal.aborted || result?.status === "stopped";
+            const status = stopped
+              ? "reconciliation-required"
+              : (result?.status ?? "reconciliation-required");
             const text = result?.status === "completed" ? result.text : undefined;
             const saved = await storeView(
               current,
@@ -1072,14 +1239,21 @@ export async function startPrivateRuntimeApplication(
               views,
             );
             if (!saved) {
-              finishTurn(current, admitted, actualExecution, "failed", undefined, sendFrame);
+              finishTurn(
+                current,
+                admitted,
+                actualExecution,
+                stopped ? "cancelled" : "failed",
+                undefined,
+                sendFrame,
+              );
               return admittedResult.response;
             }
             finishTurn(
               current,
               admitted,
               actualExecution,
-              status === "completed" ? "completed" : "failed",
+              stopped ? "cancelled" : status === "completed" ? "completed" : "failed",
               status === "completed" ? text : undefined,
               sendFrame,
             );
@@ -1161,7 +1335,7 @@ export async function startPrivateRuntimeApplication(
       Awaited<ReturnType<ReturnType<typeof createClientSubmitHandler>>>["admitted"]
     >,
     execution: SessionContext["execution"],
-    outcome: "completed" | "failed",
+    outcome: "completed" | "failed" | "cancelled",
     text: string | undefined,
     sendFrame: (frame: Uint8Array) => boolean,
   ): void {
@@ -1188,10 +1362,19 @@ export async function startPrivateRuntimeApplication(
     Object.defineProperty(current, "execution", { value: nextExecution });
     Object.defineProperty(current, "readyId", { value: nextReadyId });
     notify(sendFrame, "runtime.session.terminal", {
+      identity: current.identity,
       submissionId,
-      status: outcome,
+      execution,
+      status: outcome === "cancelled" ? "stopped" : outcome,
       ...(text === undefined ? {} : { text }),
-      snapshot: snapshotFor(current, profileCatalog, views, provider, pendingApprovalSnapshot()),
+      snapshot: snapshotFor(
+        current,
+        profileCatalog,
+        views,
+        provider,
+        pendingApprovalSnapshot(),
+        activeStopSnapshot(),
+      ),
     });
   }
 
