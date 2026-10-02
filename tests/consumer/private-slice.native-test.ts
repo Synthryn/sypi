@@ -473,7 +473,9 @@ test("private native slice saves profiles streams approved file work and reopens
   writeFileSync(file, "before\n", { mode: 0o600 });
   const provider = createPrivateProviderFixture({ holdFirstResponse: true });
   let selectedProfileId = "";
+  let selectedProfileLabel = "";
   let defaultProfileId = "";
+  let defaultProfileLabel = "";
   let historyIdentity:
     | { readonly runtimeId: string; readonly historyId: string; readonly sessionId: string }
     | undefined;
@@ -504,11 +506,13 @@ test("private native slice saves profiles streams approved file work and reopens
           const defaultProfile = workspace.session.snapshot?.profile;
           assert.ok(defaultProfile);
           defaultProfileId = defaultProfile.id;
+          defaultProfileLabel = defaultProfile.label;
 
           await createProfile(renderer, "Launch profile", actions);
           const launchProfile = workspace.session.snapshot?.profile;
           assert.ok(launchProfile);
           selectedProfileId = launchProfile.id;
+          selectedProfileLabel = launchProfile.label;
           assert.notEqual(selectedProfileId, defaultProfile.id);
           await selectProfile(
             renderer,
@@ -833,25 +837,31 @@ test("private native slice saves profiles streams approved file work and reopens
         });
         try {
           await click(renderer, "button", "Profiles");
-          const defaultProfile = workspace.session.snapshot?.profile;
-          assert.ok(defaultProfile);
-          assert.equal(workspace.session.snapshot?.profile.id, defaultProfile.id);
+          const reopenedProfile = workspace.session.snapshot?.profile;
+          assert.ok(reopenedProfile);
+          assert.ok(
+            (reopenedProfile.id === defaultProfileId &&
+              reopenedProfile.label === defaultProfileLabel) ||
+              (reopenedProfile.id === selectedProfileId &&
+                reopenedProfile.label === selectedProfileLabel),
+            "reopened runtime must select one of its persisted profile identities",
+          );
           assert.ok(
             renderer.screen
               .captureText()
-              .includes(`Profile: ${defaultProfile.label} ID: ${defaultProfile.id}`),
-            "reopened native editor must show the selected default profile identity",
+              .includes(`Profile: ${reopenedProfile.label} ID: ${reopenedProfile.id}`),
+            "reopened native editor must show the selected profile identity",
           );
           await selectProfile(
             renderer,
-            defaultProfile.label,
-            defaultProfile.id,
+            defaultProfileLabel,
+            defaultProfileId,
             actions,
             () => workspace.session.snapshot?.profile.id ?? null,
           );
           await selectProfile(
             renderer,
-            "Launch profile",
+            selectedProfileLabel,
             selectedProfileId,
             actions,
             () => workspace.session.snapshot?.profile.id ?? null,
@@ -924,7 +934,7 @@ test("private native slice saves profiles streams approved file work and reopens
           await waitForDeletedProfileProjection(
             workspace,
             renderer,
-            { id: defaultProfileId, label: defaultProfile.label },
+            { id: defaultProfileId, label: defaultProfileLabel },
             provider.requests,
           );
           assert.equal(workspace.session.snapshot?.profile.id, defaultProfileId);
