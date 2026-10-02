@@ -43,57 +43,71 @@ benchmarks, and the component-testing package are not part of that closure.
 This is a private code artifact, not a release package. Startup never builds,
 installs, or runs checks.
 
-## Run the compiled private app
+## Run an isolated private demo
 
-The app requires a pre-created owner-only state directory outside the workspace.
-It stores profiles and session views there and creates the SQLite journal on
-first launch; it does not migrate or resume prior producer work. Create a new
-directory with mode `0700`, then build the compiled package using the commands
-above. For example:
+After the build above, create a fresh demo folder outside the checkout. Its
+owner-only state and workspace directories are siblings, and the fixture's
+expected starting file is created only inside that new workspace:
 
 ```sh
-mkdir -p "$HOME/.local/state"
-mkdir -m 700 "$HOME/.local/state/sypi"
+umask 077
+demo_root=$(mktemp -d /tmp/sypi-demo.XXXXXX)
+demo_root=$(cd "$demo_root" && pwd -P)
+mkdir -m 700 "$demo_root/state" "$demo_root/workspace"
+mkdir -m 700 "$demo_root/workspace/allowed"
+printf 'before\n' > "$demo_root/workspace/allowed/notes.txt"
+printf 'Demo folder: %s\n' "$demo_root"
+```
+
+Resolving the new folder with `pwd -P` matters because `/tmp` may be a
+symlink: the runtime requires physical paths for its private state checks. Keep
+the printed path if you want to reopen this demo later; use the same state and
+workspace paths to revisit saved profiles and session views. A restart does not
+automatically resume or replay prior producer work.
+
+Choose either launch mode. For a single-process native TUI launch:
+
+```sh
 node dist/apps/tui/src/main.js \
-  --state-directory "$HOME/.local/state/sypi" \
-  --workspace "$PWD" \
+  --state-directory "$demo_root/state" \
+  --workspace "$demo_root/workspace" \
   --allow-files allowed \
   --fixture-provider
 ```
 
-The state directory must remain outside the workspace and must already exist.
-`--fixture-provider` explicitly loads the contributor fixture from this
-checkout, labels it `Deterministic private fixture · no network`, and injects
-its fetch boundary; it never calls a live or paid provider. The fixture uses
-Node's built-in TypeScript stripping and is not included in the default runtime
-artifact or packed consumer. Without that flag, the session composer stays
-unavailable because no live provider is configured.
-
-The runtime can also run separately without a terminal UI. Start it in one
-terminal, then attach the compiled client in another:
+Or run the headless runtime in one terminal, then attach the compiled TUI from
+another. In the second terminal, set `demo_root` to the printed physical path
+before running the attach command:
 
 ```sh
 node dist/packages/runtime/src/main.js \
-  --state-directory "$HOME/.local/state/sypi" \
-  --workspace "$PWD" \
+  --state-directory "$demo_root/state" \
+  --workspace "$demo_root/workspace" \
   --allow-files allowed \
   --fixture-provider
-
-node dist/apps/tui/src/main.js \
-  --socket-path "$HOME/.local/state/sypi/runtime.sock" \
-  --user-credential "$HOME/.local/state/sypi/runtime-user.token"
 ```
 
-The headless runtime prints its socket and user-token paths, never token
-contents. On shutdown it waits for admitted work to settle before releasing
-socket and journal ownership; pending approval is not automatically accepted.
+```sh
+node dist/apps/tui/src/main.js \
+  --socket-path "$demo_root/state/runtime.sock" \
+  --user-credential "$demo_root/state/runtime-user.token"
+```
 
-To grant model reads and edits for one workspace-relative directory, pass
-`--allow-files <relative-dir>`. This does not approve edits: each requested file
-change still requires an explicit user decision in the terminal UI. The private
-socket separates user, model, and plugin principals, but it is not a boundary
-against malicious software running as the same OS account. Native local sockets
-currently require POSIX support.
+`--fixture-provider` loads the explicitly labelled `Deterministic private
+fixture · no network` from this checkout. It always runs a fixed script that
+reads `allowed/notes.txt` and requests a scripted edit, regardless of the text
+you enter; restarting resets that script. This is a local fixture, not a live
+or free-form model conversation, and it is not included in the default runtime
+artifact or packed consumer. Without the flag, the composer is unavailable
+because no live provider is configured. Reads and edits are limited to the
+workspace-relative `allowed` directory, and each requested file change still
+requires your explicit approval in the TUI. The headless runtime prints its
+socket and user-token paths, never token contents. On shutdown it waits for
+admitted work to settle before releasing socket and journal ownership; pending
+approval is not automatically accepted. The private socket separates user,
+model, and plugin principals, but is not a boundary against malicious software
+running as the same OS account. Native local sockets currently require POSIX
+support.
 
 `npm run check` runs the root typecheck, lint, and format checks; it is not an
 application build. Run a literal TypeScript test selection through the
