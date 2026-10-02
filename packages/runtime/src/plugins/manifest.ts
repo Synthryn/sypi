@@ -1,0 +1,698 @@
+import { open, realpath, stat } from "node:fs/promises";
+import { isAbsolute, join, relative, sep } from "node:path";
+import {
+  parseControlFrame,
+  MAX_CONTROL_FRAME_BYTES,
+  type ControlValue,
+} from "../../../protocol/src/session-contract.ts";
+import type {
+  PluginManifest,
+  PluginManifestContributionDeclaration,
+  PluginManifestIdentity,
+} from "../../../protocol/src/schemas/plugin-manifest.ts";
+import {
+  projectStaticPluginImpact,
+  type PluginIdentity,
+  type PluginImpactManifest,
+  type PluginImpactRejectionReason,
+  type StaticPluginImpact,
+} from "./impact.ts";
+
+const MAX_MANIFESTS = 256;
+const MAX_TOTAL_METADATA_BYTES = 16 * 1024 * 1024;
+const MAX_TEXT_LENGTH = 4_096;
+const MAX_SHORT_TEXT_LENGTH = 256;
+const MAX_ARRAY_ITEMS = 4_096;
+const MAX_MANIFEST_BYTES = MAX_CONTROL_FRAME_BYTES;
+
+export interface PluginManifestQualificationInput {
+  /** Caller-supplied compatibility values; the reader never probes or invents a host. */
+  readonly hostProtocol?: string;
+  readonly platform?: string;
+  readonly runtimes?: Readonly<Record<string, string>>;
+}
+
+export type PluginManifestQualification =
+  | { readonly status: "matched-supplied-inputs" }
+  | { readonly status: "unqualified"; readonly missing: readonly string[] };
+
+export type PluginManifestRejectionReason =
+  | PluginImpactRejectionReason
+  | "unsafe-path"
+  | "duplicate-manifest-file"
+  | "unsupported-manifest-version"
+  | "unsupported-host-compatibility"
+  | "unsupported-platform"
+  | "unsupported-runtime";
+
+export type PluginManifestDisclosure =
+  | {
+      readonly status: "disclosed";
+      readonly manifests: readonly PluginManifest[];
+      readonly impact: StaticPluginImpact;
+      readonly qualification: PluginManifestQualification;
+    }
+  | { readonly status: "rejected"; readonly reason: PluginManifestRejectionReason };
+
+export interface ReadPluginManifestImpactInput {
+  readonly rootDirectory: string;
+  /** Relative metadata paths supplied by the caller; paths from manifests are never followed. */
+  readonly manifestPaths: readonly string[];
+  readonly requested: readonly PluginManifestIdentity[];
+  readonly qualification?: PluginManifestQualificationInput;
+}
+
+class ManifestRejection extends Error {
+  readonly reason: PluginManifestRejectionReason;
+
+  constructor(reason: PluginManifestRejectionReason) {
+    super(reason);
+    this.reason = reason;
+  }
+}
+
+function reject(reason: PluginManifestRejectionReason): never {
+  throw new ManifestRejection(reason);
+}
+
+function object(value: unknown): Record<string, unknown> | undefined {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
+  return value as Record<string, unknown>;
+}
+
+function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
+  return (
+    keys.every((key) => Object.hasOwn(value, key)) &&
+    Object.keys(value).every((key) => keys.includes(key))
+  );
+}
+
+function text(value: unknown, maxLength = MAX_SHORT_TEXT_LENGTH): string | undefined {
+  if (
+    typeof value !== "string" ||
+    value.length === 0 ||
+    value.length > maxLength ||
+    value.trim() !== value
+  ) {
+    return undefined;
+  }
+  for (const character of value) {
+    const code = character.codePointAt(0) ?? 0;
+    if (code <= 0x1f || code === 0x7f) return undefined;
+  }
+  return value;
+}
+
+function stringArray(value: unknown, maxItems = MAX_ARRAY_ITEMS): readonly string[] | undefined {
+  if (!Array.isArray(value) || value.length > maxItems) return undefined;
+  const result: string[] = [];
+  for (const item of value) {
+    const parsed = text(item, MAX_TEXT_LENGTH);
+    if (parsed === undefined) return undefined;
+    result.push(parsed);
+  }
+  return result;
+}
+
+function parseVersion(value: string): readonly [number, number, number] | undefined {
+  const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u.exec(value);
+  if (match === null) return undefined;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  const patch = Number(match[3]);
+  if (![major, minor, patch].every(Number.isSafeInteger)) return undefined;
+  return [major, minor, patch];
+}
+
+function validPinnedVersion(value: string): boolean {
+  const match =
+    /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u.exec(
+      value,
+    );
+  return match !== null && parseVersion(`${match[1]}.${match[2]}.${match[3]}`) !== undefined;
+}
+
+// ponytail: accept exact/caret/x ranges only; extend when a private manifest needs more.
+function supportedRange(value: string): boolean {
+  return (
+    parseVersion(value) !== undefined ||
+    /^\^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u.test(value) ||
+    /^(?:0|[1-9]\d*)\.x$/u.test(value) ||
+    /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.x$/u.test(value)
+  );
+}
+
+function versionSatisfies(range: string, version: string): boolean {
+  const actual = parseVersion(version);
+  if (actual === undefined) return false;
+
+  const exact = parseVersion(range);
+  if (exact !== undefined) return actual.every((part, index) => part === exact[index]);
+
+  const caret = /^\^((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/u.exec(range);
+  if (caret !== null) {
+    const minimum = parseVersion(caret[1] ?? "");
+    if (minimum === undefined) return false;
+    if (minimum[0] > 0) {
+      return actual[0] === minimum[0] && compareVersion(actual, minimum) >= 0;
+    }
+    if (minimum[1] > 0) {
+      return actual[0] === 0 && actual[1] === minimum[1] && compareVersion(actual, minimum) >= 0;
+    }
+    return actual[0] === 0 && actual[1] === 0 && actual[2] === minimum[2];
+  }
+
+  const major = /^(0|[1-9]\d*)\.x$/u.exec(range);
+  if (major !== null) return actual[0] === Number(major[1]);
+
+  const minor = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.x$/u.exec(range);
+  return minor !== null && actual[0] === Number(minor[1]) && actual[1] === Number(minor[2]);
+}
+
+function compareVersion(left: readonly number[], right: readonly number[]): number {
+  for (let index = 0; index < 3; index++) {
+    const leftPart = left[index] ?? 0;
+    const rightPart = right[index] ?? 0;
+    if (leftPart !== rightPart) return leftPart < rightPart ? -1 : 1;
+  }
+  return 0;
+}
+
+function parseIdentity(value: unknown): PluginManifestIdentity | undefined {
+  const fields = object(value);
+  if (!fields || !exactKeys(fields, ["origin", "id", "version", "digest"])) return undefined;
+  const origin = text(fields["origin"], 2_048);
+  const id = text(fields["id"]);
+  const version = text(fields["version"], 128);
+  const digest = text(fields["digest"], 80);
+  if (
+    origin === undefined ||
+    id === undefined ||
+    version === undefined ||
+    !validPinnedVersion(version) ||
+    digest === undefined ||
+    !/^sha256:[a-f0-9]{64}$/u.test(digest)
+  ) {
+    return undefined;
+  }
+  return { origin, id, version, digest };
+}
+
+function parseContribution(value: unknown): PluginManifestContributionDeclaration | undefined {
+  const fields = object(value);
+  if (!fields) return undefined;
+  const status = fields["status"];
+  if (status === "unknown") {
+    return exactKeys(fields, ["status"]) ? { status } : undefined;
+  }
+  if (status !== "measured" && status !== "estimated") return undefined;
+  const amount = fields["value"];
+  if (
+    !exactKeys(fields, ["status", "value"]) ||
+    typeof amount !== "number" ||
+    !Number.isSafeInteger(amount) ||
+    amount < 0
+  ) {
+    return undefined;
+  }
+  return { status, value: amount };
+}
+
+function parseCommand(value: unknown): PluginManifest["commands"][number] | undefined {
+  const fields = object(value);
+  if (!fields || !exactKeys(fields, ["id", "name", "description"])) return undefined;
+  const id = text(fields["id"]);
+  const name = text(fields["name"]);
+  const description = text(fields["description"], MAX_TEXT_LENGTH);
+  return id === undefined || name === undefined || description === undefined
+    ? undefined
+    : { id, name, description };
+}
+
+function commandArray(value: unknown): PluginManifest["commands"] | undefined {
+  if (!Array.isArray(value) || value.length > MAX_ARRAY_ITEMS) return undefined;
+  const result: PluginManifest["commands"][number][] = [];
+  for (const item of value) {
+    const parsed = parseCommand(item);
+    if (parsed === undefined) return undefined;
+    result.push(parsed);
+  }
+  return result;
+}
+
+function parseHook(value: unknown): PluginManifest["hooks"][number] | undefined {
+  const fields = object(value);
+  if (!fields || !exactKeys(fields, ["event", "activation"])) return undefined;
+  const event = text(fields["event"]);
+  const activation = text(fields["activation"]);
+  return event === undefined || activation === undefined ? undefined : { event, activation };
+}
+
+function hookArray(value: unknown): PluginManifest["hooks"] | undefined {
+  if (!Array.isArray(value) || value.length > MAX_ARRAY_ITEMS) return undefined;
+  const result: PluginManifest["hooks"][number][] = [];
+  for (const item of value) {
+    const parsed = parseHook(item);
+    if (parsed === undefined) return undefined;
+    result.push(parsed);
+  }
+  return result;
+}
+
+function parseRuntime(value: unknown): PluginManifest["runtimes"][number] | undefined {
+  const fields = object(value);
+  if (!fields || !exactKeys(fields, ["kind", "range", "managed"])) return undefined;
+  const kind = text(fields["kind"]);
+  const range = text(fields["range"], 128);
+  const managed = fields["managed"];
+  if (
+    kind === undefined ||
+    range === undefined ||
+    !supportedRange(range) ||
+    typeof managed !== "boolean"
+  ) {
+    return undefined;
+  }
+  return { kind, range, managed };
+}
+
+function runtimeArray(value: unknown): PluginManifest["runtimes"] | undefined {
+  if (!Array.isArray(value) || value.length > 64) return undefined;
+  const result: PluginManifest["runtimes"][number][] = [];
+  for (const item of value) {
+    const parsed = parseRuntime(item);
+    if (parsed === undefined) return undefined;
+    result.push(parsed);
+  }
+  return result;
+}
+
+function parseConditionalPrompt(
+  value: unknown,
+): PluginManifest["impact"]["conditionalPrompt"] | undefined {
+  if (!Array.isArray(value) || value.length > 256) return undefined;
+  const result: PluginManifest["impact"]["conditionalPrompt"][number][] = [];
+  for (const item of value) {
+    const fields = object(item);
+    if (!fields || !exactKeys(fields, ["trigger", "measurement"])) return undefined;
+    const trigger = text(fields["trigger"], MAX_TEXT_LENGTH);
+    const measurement = text(fields["measurement"], MAX_TEXT_LENGTH);
+    if (trigger === undefined || measurement === undefined) return undefined;
+    result.push({ trigger, measurement });
+  }
+  return result;
+}
+
+function parseManifest(value: ControlValue): PluginManifest {
+  const fields = object(value);
+  const rootKeys = [
+    "manifestVersion",
+    "identity",
+    "hostProtocol",
+    "platforms",
+    "dependencies",
+    "entry",
+    "runtimes",
+    "commands",
+    "tools",
+    "hooks",
+    "ui",
+    "state",
+    "requestedCapabilities",
+    "impact",
+  ] as const;
+  if (!fields || !exactKeys(fields, rootKeys)) reject("invalid-metadata");
+  if (fields["manifestVersion"] !== 1) reject("unsupported-manifest-version");
+
+  const identity = parseIdentity(fields["identity"]);
+  const hostProtocol = text(fields["hostProtocol"], 128);
+  const platforms = stringArray(fields["platforms"], 64);
+  const rawDependencies = fields["dependencies"];
+  const rawEntry = object(fields["entry"]);
+  const runtimes = runtimeArray(fields["runtimes"]);
+  const commands = commandArray(fields["commands"]);
+  const tools = commandArray(fields["tools"]);
+  const hooks = hookArray(fields["hooks"]);
+  const ui = object(fields["ui"]);
+  const state = object(fields["state"]);
+  const requestedCapabilities = stringArray(fields["requestedCapabilities"], 256);
+  const impact = object(fields["impact"]);
+
+  if (
+    identity === undefined ||
+    hostProtocol === undefined ||
+    !supportedRange(hostProtocol) ||
+    platforms === undefined ||
+    platforms.length === 0 ||
+    !Array.isArray(rawDependencies) ||
+    rawDependencies.length > 1_024 ||
+    !rawEntry ||
+    runtimes === undefined ||
+    commands === undefined ||
+    tools === undefined ||
+    hooks === undefined ||
+    !ui ||
+    !state ||
+    requestedCapabilities === undefined ||
+    !impact
+  ) {
+    reject("invalid-metadata");
+  }
+
+  const dependencies: PluginManifestIdentity[] = [];
+  for (const dependency of rawDependencies) {
+    const parsed = parseIdentity(dependency);
+    if (parsed === undefined) reject("invalid-metadata");
+    dependencies.push(parsed);
+  }
+
+  let entry: PluginManifest["entry"];
+  if (rawEntry["kind"] === "declarative" && exactKeys(rawEntry, ["kind"])) {
+    entry = { kind: "declarative" };
+  } else if (rawEntry["kind"] === "process" && exactKeys(rawEntry, ["kind", "command", "args"])) {
+    const command = text(rawEntry["command"], 1_024);
+    const args = stringArray(rawEntry["args"], 256);
+    if (command === undefined || args === undefined) reject("invalid-metadata");
+    entry = { kind: "process", command, args };
+  } else {
+    reject("invalid-metadata");
+  }
+
+  if (
+    !exactKeys(ui, ["portable", "surfaces"]) ||
+    typeof ui["portable"] !== "boolean" ||
+    !exactKeys(state, ["schema", "concurrentGenerationWrites"]) ||
+    typeof state["schema"] !== "number" ||
+    !Number.isSafeInteger(state["schema"]) ||
+    state["schema"] < 0 ||
+    typeof state["concurrentGenerationWrites"] !== "boolean" ||
+    !exactKeys(impact, [
+      "staticPrompt",
+      "conditionalPrompt",
+      "modelCalls",
+      "contextBytes",
+      "tokens",
+    ])
+  ) {
+    reject("invalid-metadata");
+  }
+
+  const surfaces = stringArray(ui["surfaces"], 256);
+  const staticPrompt = stringArray(impact["staticPrompt"], 256);
+  const conditionalPrompt = parseConditionalPrompt(impact["conditionalPrompt"]);
+  const modelCalls = object(impact["modelCalls"]);
+  const beforeInvocation = modelCalls && text(modelCalls["beforeInvocation"]);
+  const afterInvocation = modelCalls && text(modelCalls["afterInvocation"]);
+  const contextBytes = parseContribution(impact["contextBytes"]);
+  const tokens = parseContribution(impact["tokens"]);
+  if (
+    surfaces === undefined ||
+    staticPrompt === undefined ||
+    conditionalPrompt === undefined ||
+    !modelCalls ||
+    !exactKeys(modelCalls, ["beforeInvocation", "afterInvocation"]) ||
+    beforeInvocation === undefined ||
+    afterInvocation === undefined ||
+    contextBytes === undefined ||
+    tokens === undefined
+  ) {
+    reject("invalid-metadata");
+  }
+
+  return {
+    manifestVersion: 1,
+    identity,
+    hostProtocol,
+    platforms,
+    dependencies,
+    entry,
+    runtimes,
+    commands,
+    tools,
+    hooks,
+    ui: { portable: ui["portable"], surfaces },
+    state: {
+      schema: state["schema"],
+      concurrentGenerationWrites: state["concurrentGenerationWrites"],
+    },
+    requestedCapabilities,
+    impact: {
+      staticPrompt,
+      conditionalPrompt,
+      modelCalls: { beforeInvocation, afterInvocation },
+      contextBytes,
+      tokens,
+    },
+  };
+}
+
+function pluginIdentity(identity: PluginManifestIdentity): PluginIdentity {
+  return {
+    namespace: identity.origin,
+    id: identity.id,
+    version: identity.version,
+    digest: identity.digest,
+  };
+}
+
+function impactManifest(manifest: PluginManifest): PluginImpactManifest {
+  return {
+    identity: pluginIdentity(manifest.identity),
+    dependencies: manifest.dependencies.map(pluginIdentity),
+    commands: manifest.commands.map(({ id }) => id),
+    contextBytes: impactContribution(manifest.impact.contextBytes),
+    tokens: impactContribution(manifest.impact.tokens),
+  };
+}
+
+function impactContribution(
+  declaration: PluginManifestContributionDeclaration,
+): PluginImpactManifest["contextBytes"] {
+  // Untrusted metadata cannot establish that a contribution was measured.
+  return declaration.status === "measured"
+    ? { status: "estimated", value: declaration.value }
+    : declaration;
+}
+
+function within(root: string, path: string): boolean {
+  const pathFromRoot = relative(root, path);
+  return (
+    pathFromRoot === "" ||
+    (pathFromRoot !== ".." && !pathFromRoot.startsWith(`..${sep}`) && !isAbsolute(pathFromRoot))
+  );
+}
+
+function safeRelativePath(value: unknown): value is string {
+  if (
+    typeof value !== "string" ||
+    value.length === 0 ||
+    value.length > 1_024 ||
+    value.includes("\\") ||
+    value.startsWith("/") ||
+    /^[A-Za-z]:/u.test(value) ||
+    value.includes("\0")
+  ) {
+    return false;
+  }
+  return value.split("/").every((part) => part.length > 0 && part !== "." && part !== "..");
+}
+
+async function readBoundedManifest(path: string): Promise<Uint8Array> {
+  const file = await open(path, "r");
+  try {
+    const info = await file.stat();
+    if (!info.isFile() || info.size > MAX_MANIFEST_BYTES) reject("limit-exceeded");
+
+    const buffer = new Uint8Array(MAX_MANIFEST_BYTES + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const { bytesRead } = await file.read(buffer, length, buffer.length - length, length);
+      if (bytesRead === 0) break;
+      length += bytesRead;
+    }
+    if (length > MAX_MANIFEST_BYTES || length !== info.size) reject("limit-exceeded");
+    return buffer.slice(0, length);
+  } finally {
+    await file.close();
+  }
+}
+
+function controlFrame(bytes: Uint8Array): Uint8Array {
+  if (bytes.length > MAX_CONTROL_FRAME_BYTES) reject("limit-exceeded");
+  if (bytes.at(-1) === 0x0a) return bytes;
+  if (bytes.length === MAX_CONTROL_FRAME_BYTES) reject("limit-exceeded");
+  const frame = new Uint8Array(bytes.length + 1);
+  frame.set(bytes);
+  frame[bytes.length] = 0x0a;
+  return frame;
+}
+
+async function readManifests(
+  input: ReadPluginManifestImpactInput,
+): Promise<readonly PluginManifest[]> {
+  if (
+    typeof input.rootDirectory !== "string" ||
+    input.rootDirectory.length === 0 ||
+    !Array.isArray(input.manifestPaths) ||
+    input.manifestPaths.length > MAX_MANIFESTS
+  ) {
+    reject("invalid-metadata");
+  }
+
+  const root = await realpath(input.rootDirectory);
+  if (!(await stat(root)).isDirectory()) reject("invalid-metadata");
+
+  const paths: string[] = [];
+  const uniquePaths = new Set<string>();
+  for (const manifestPath of input.manifestPaths) {
+    if (!safeRelativePath(manifestPath)) reject("unsafe-path");
+    const target = await realpath(join(root, ...manifestPath.split("/")));
+    if (!within(root, target)) reject("unsafe-path");
+    if (uniquePaths.has(target)) reject("duplicate-manifest-file");
+    uniquePaths.add(target);
+    paths.push(target);
+  }
+
+  let totalBytes = 0;
+  const manifests: PluginManifest[] = [];
+  for (const path of paths) {
+    const bytes = await readBoundedManifest(path);
+    totalBytes += bytes.length;
+    if (totalBytes > MAX_TOTAL_METADATA_BYTES) reject("limit-exceeded");
+    let value: ControlValue;
+    try {
+      value = parseControlFrame(controlFrame(bytes)).value;
+    } catch {
+      reject("invalid-metadata");
+    }
+    manifests.push(parseManifest(value));
+  }
+  return manifests;
+}
+
+function qualificationInput(value: unknown): PluginManifestQualificationInput | undefined {
+  const fields = object(value);
+  if (!fields) return undefined;
+  const allowed = ["hostProtocol", "platform", "runtimes"];
+  if (Object.keys(fields).some((key) => !allowed.includes(key))) return undefined;
+
+  const hostProtocol = fields["hostProtocol"];
+  const platform = fields["platform"];
+  const runtimes = fields["runtimes"];
+  const parsedHostProtocol = hostProtocol === undefined ? undefined : text(hostProtocol, 128);
+  const parsedPlatform = platform === undefined ? undefined : text(platform);
+  if (hostProtocol !== undefined && parsedHostProtocol === undefined) return undefined;
+  if (platform !== undefined && parsedPlatform === undefined) return undefined;
+  let parsedRuntimes: Readonly<Record<string, string>> | undefined;
+  if (runtimes !== undefined) {
+    const runtimeValues = object(runtimes);
+    if (!runtimeValues || Object.keys(runtimeValues).length > 64) return undefined;
+    const entries: [string, string][] = [];
+    for (const [kind, version] of Object.entries(runtimeValues)) {
+      const parsedKind = text(kind);
+      const parsedVersion = text(version, 128);
+      if (parsedKind === undefined || parsedVersion === undefined) return undefined;
+      entries.push([parsedKind, parsedVersion]);
+    }
+    parsedRuntimes = Object.fromEntries(entries);
+  }
+  return {
+    ...(parsedHostProtocol === undefined ? {} : { hostProtocol: parsedHostProtocol }),
+    ...(parsedPlatform === undefined ? {} : { platform: parsedPlatform }),
+    ...(parsedRuntimes === undefined ? {} : { runtimes: parsedRuntimes }),
+  };
+}
+
+function qualify(
+  manifests: readonly PluginManifest[],
+  input: PluginManifestQualificationInput | undefined,
+): PluginManifestQualification {
+  const missing = new Set<string>();
+  for (const manifest of manifests) {
+    if (input?.hostProtocol === undefined) missing.add("hostProtocol");
+    else if (!versionSatisfies(manifest.hostProtocol, input.hostProtocol)) {
+      reject("unsupported-host-compatibility");
+    }
+
+    if (input?.platform === undefined) missing.add("platform");
+    else if (!manifest.platforms.includes(input.platform)) reject("unsupported-platform");
+
+    for (const runtime of manifest.runtimes) {
+      const version =
+        input?.runtimes !== undefined && Object.hasOwn(input.runtimes, runtime.kind)
+          ? input.runtimes[runtime.kind]
+          : undefined;
+      if (version === undefined) missing.add(`runtime:${runtime.kind}`);
+      else if (!versionSatisfies(runtime.range, version)) reject("unsupported-runtime");
+    }
+  }
+
+  const missingFields = [...missing].toSorted();
+  return missingFields.length === 0
+    ? { status: "matched-supplied-inputs" }
+    : { status: "unqualified", missing: missingFields };
+}
+
+function immutable<T>(value: T): T {
+  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const child of Object.values(value)) immutable(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+/** Read declarative metadata and disclose impact only; nothing is authorized or executed. */
+export async function readPluginManifestImpact(
+  input: ReadPluginManifestImpactInput,
+): Promise<PluginManifestDisclosure> {
+  try {
+    if (input === null || typeof input !== "object") reject("invalid-metadata");
+    const qualification =
+      input.qualification === undefined ? undefined : qualificationInput(input.qualification);
+    if (input.qualification !== undefined && qualification === undefined) {
+      reject("invalid-metadata");
+    }
+    const manifests = await readManifests(input);
+    if (!Array.isArray(input.requested) || input.requested.length > MAX_MANIFESTS) {
+      reject("invalid-metadata");
+    }
+    const requested = input.requested.map((identity) => {
+      const parsed = parseIdentity(identity);
+      if (parsed === undefined) reject("invalid-metadata");
+      return parsed;
+    });
+
+    const projection = projectStaticPluginImpact({
+      manifests: manifests.map(impactManifest),
+      requested: requested.map(pluginIdentity),
+    });
+    if (projection.status === "rejected") return projection;
+
+    const byIdentity = new Map(
+      manifests.map((manifest) => [
+        JSON.stringify([manifest.identity.origin, manifest.identity.id]),
+        manifest,
+      ]),
+    );
+    const closure = projection.impact.plugins.map((plugin) => {
+      const manifest = byIdentity.get(
+        JSON.stringify([plugin.identity.namespace, plugin.identity.id]),
+      );
+      if (manifest === undefined) reject("invalid-metadata");
+      return manifest;
+    });
+    const matchedQualification = qualify(closure, qualification);
+
+    return immutable({
+      status: "disclosed" as const,
+      manifests: closure,
+      impact: projection.impact,
+      qualification: matchedQualification,
+    });
+  } catch (error) {
+    return {
+      status: "rejected",
+      reason: error instanceof ManifestRejection ? error.reason : "invalid-metadata",
+    };
+  }
+}

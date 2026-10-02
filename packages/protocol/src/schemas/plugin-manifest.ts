@@ -1,0 +1,59 @@
+/** Private declarative metadata; this is not a stabilized public plugin contract. */
+export interface PluginManifestIdentity {
+  readonly origin: string;
+  readonly id: string;
+  readonly version: string;
+  readonly digest: string;
+}
+
+/** Self-reported values; `measured` is not independent runtime measurement evidence. */
+export type PluginManifestContributionDeclaration =
+  | { readonly status: "measured" | "estimated"; readonly value: number }
+  | { readonly status: "unknown" };
+
+export type PluginManifestEntry =
+  | { readonly kind: "declarative" }
+  | { readonly kind: "process"; readonly command: string; readonly args: readonly string[] };
+
+export interface PluginManifestRuntime {
+  readonly kind: string;
+  readonly range: string;
+  readonly managed: boolean;
+}
+
+export interface PluginManifestCommand {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+}
+
+export interface PluginManifestHook {
+  readonly event: string;
+  readonly activation: string;
+}
+
+export interface PluginManifest {
+  readonly manifestVersion: 1;
+  readonly identity: PluginManifestIdentity;
+  readonly hostProtocol: string;
+  readonly platforms: readonly string[];
+  readonly dependencies: readonly PluginManifestIdentity[];
+  readonly entry: PluginManifestEntry;
+  readonly runtimes: readonly PluginManifestRuntime[];
+  readonly commands: readonly PluginManifestCommand[];
+  readonly tools: readonly PluginManifestCommand[];
+  readonly hooks: readonly PluginManifestHook[];
+  readonly ui: { readonly portable: boolean; readonly surfaces: readonly string[] };
+  readonly state: { readonly schema: number; readonly concurrentGenerationWrites: boolean };
+  readonly requestedCapabilities: readonly string[];
+  readonly impact: {
+    readonly staticPrompt: readonly string[];
+    readonly conditionalPrompt: readonly {
+      readonly trigger: string;
+      readonly measurement: string;
+    }[];
+    readonly modelCalls: { readonly beforeInvocation: string; readonly afterInvocation: string };
+    readonly contextBytes: PluginManifestContributionDeclaration;
+    readonly tokens: PluginManifestContributionDeclaration;
+  };
+}
