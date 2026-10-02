@@ -1,5 +1,13 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -17,6 +25,7 @@ import {
   type ControlObject,
   type ControlValue,
 } from "../../../protocol/src/session-contract.ts";
+import type { FileToolDescriptions } from "../context/tool-descriptions.ts";
 import {
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplication,
@@ -306,7 +315,11 @@ function providerEvents(format: Format, turn: Turn): readonly string[] {
   ];
 }
 
-function createProvider(format: Format, selectedFetcher: typeof fetch): PrivateRuntimeProvider {
+function createProvider(
+  format: Format,
+  selectedFetcher: typeof fetch,
+  toolDescriptions: FileToolDescriptions,
+): PrivateRuntimeProvider {
   const base = {
     label: `Synthetic ${format}`,
     credentialReference: `credential-${format}`,
@@ -317,6 +330,7 @@ function createProvider(format: Format, selectedFetcher: typeof fetch): PrivateR
       model: `model-${format}`,
     },
     fetcher: selectedFetcher,
+    toolDescriptions,
   };
   if (format === "messages") return { ...base, kind: format, maxOutputTokens };
   if (format === "generate-content") return { ...base, kind: format, maxOutputTokens };
@@ -470,6 +484,27 @@ function assertRequests(format: Format, requests: readonly CapturedRequest[]): v
     expect(item.body).not.toHaveProperty("provider");
     expect(item.body).not.toHaveProperty("accountId");
   }
+  const nativeDescriptions = requests.map(({ body }) => {
+    const tools = body["tools"];
+    if (!Array.isArray(tools)) throw new Error("native request omitted its file tools");
+    const definitions =
+      format === "generate-content" ? object(tools[0])["functionDeclarations"] : tools;
+    if (!Array.isArray(definitions))
+      throw new Error("native request omitted its tool declarations");
+    return definitions.map((definition) => {
+      const tool = object(definition);
+      return { name: tool["name"], description: tool["description"] };
+    });
+  });
+  expect(nativeDescriptions).toEqual(
+    Array.from({ length: 3 }, () => [
+      { name: "read", description: "Read only the permitted project file." },
+      {
+        name: "edit",
+        description: "Replace an authorized text file after user approval and revision checking.",
+      },
+    ]),
+  );
 }
 
 function transcript(snapshot: ControlObject): readonly ControlValue[] {
@@ -514,7 +549,8 @@ it("private runtime binds selected native provider and approved file continuatio
       throw new Error("native read fixture must include a gated continuation");
     const held = hold(firstChunk, rest);
     const selectedFetcher = fetcher(format, held, requests);
-    const provider = createProvider(format, selectedFetcher);
+    const toolDescriptions = { read: "Read only the permitted project file." };
+    const provider = createProvider(format, selectedFetcher, toolDescriptions);
     let application: PrivateRuntimeApplication | undefined;
     let client: PrivateLocalConnection | undefined;
     let approvalClient: PrivateLocalConnection | undefined;
@@ -530,6 +566,7 @@ it("private runtime binds selected native provider and approved file continuatio
         provider,
         grants: [{ id: "workspace", directory: "allowed", operations: ["read", "edit"] }],
       });
+      toolDescriptions.read = "Late bootstrap mutation must not affect an admitted request.";
       client = await connectPrivateLocalService({
         socketPath: application.socketPath,
         credentialPath: application.credentialPaths.user,
@@ -673,6 +710,24 @@ it("private runtime binds selected native provider and approved file continuatio
           }),
         }),
       ).rejects.toThrow("native provider requires a positive safe output token limit");
+    }
+    for (const toolDescriptions of [
+      { remove: "not an executable tool" },
+      { read: 42 },
+      { read: base.selection.apiKey },
+    ]) {
+      let error: unknown;
+      try {
+        await startPrivateRuntimeApplication({
+          ...paths,
+          provider: uncheckedProvider({ ...base, toolDescriptions }),
+        });
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toBeInstanceOf(TypeError);
+      expect(String(error)).not.toContain(base.selection.apiKey);
+      expect(existsSync(paths.stateDirectory)).toBe(false);
     }
   } finally {
     rmSync(temp, { recursive: true, force: true });

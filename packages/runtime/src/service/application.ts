@@ -49,6 +49,10 @@ import {
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import { createClientSubmitHandler } from "../sessions/client-submit.ts";
 import {
+  captureFileToolDescriptions,
+  type FileToolDescriptions,
+} from "../context/tool-descriptions.ts";
+import {
   createRuntimeClientPeer,
   type ClientTurnDisplayResult,
   type ClientTurnProgress,
@@ -74,6 +78,7 @@ interface PrivateRuntimeProviderBase {
   readonly credentialReference: string;
   readonly modelReference: string;
   readonly fetcher: typeof fetch;
+  readonly toolDescriptions?: FileToolDescriptions;
 }
 
 export type PrivateRuntimeProvider =
@@ -186,12 +191,14 @@ function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boo
 function captureProvider(provider: PrivateRuntimeProvider | undefined) {
   if (provider === undefined) return undefined;
 
+  const selection = Object.freeze({ ...provider.selection });
   const base = {
     label: provider.label,
     credentialReference: provider.credentialReference,
     modelReference: provider.modelReference,
-    selection: Object.freeze({ ...provider.selection }),
+    selection,
     fetcher: provider.fetcher,
+    toolDescriptions: captureFileToolDescriptions(provider.toolDescriptions, selection.apiKey),
   };
   const kind: unknown = Reflect.get(provider, "kind");
   if (kind === undefined) return Object.freeze(base);
@@ -1018,6 +1025,7 @@ export async function startPrivateRuntimeApplication(
                   text: progress.text,
                 }),
               fetcher: provider.fetcher,
+              toolDescriptions: provider.toolDescriptions,
             };
             const turnPeer = createRuntimeClientPeer({ ...peerOptions, ...selection });
             try {
