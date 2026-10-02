@@ -18,7 +18,11 @@ import {
   replayEventProjection,
   type LifecycleEvent,
 } from "../../../../packages/protocol/src/event-contract.ts";
-import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
+import {
+  encodeRpcNotification,
+  encodeRpcResponse,
+  parseRpcEnvelope,
+} from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { ExecutionIdentity } from "../../../../packages/protocol/src/handshake-contract.ts";
 import type {
   ManagedFileApprovalRequest,
@@ -32,6 +36,7 @@ import {
 } from "../../../../packages/runtime/src/sessions/client-turn-peer.ts";
 import { openJournal, type Journal } from "../../../../packages/runtime/src/storage/journal.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
+import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { createClientWorkspace } from "./client-app.tsx";
 
 type RuntimeClientSendResult = Awaited<
@@ -71,6 +76,12 @@ function submissionIdFromFrame(frame: Uint8Array): string {
   if (typeof submissionId !== "string" || submissionId.length === 0)
     throw new Error("session submission omitted its intent key");
   return submissionId;
+}
+
+function plainControlObject(value: unknown): ControlObject {
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    throw new Error("captured RPC value is not an object");
+  return { ...(value as ControlObject) };
 }
 
 function initialSnapshotFrame(): Uint8Array {
@@ -1211,4 +1222,175 @@ void test("native client sends publish admitted runtime turn results", async (co
     }
   }
   assert.equal(renderer.snapshot.status, "disposed");
+});
+
+void test("workspace Stop targets current request and waits for terminal", async () => {
+  const frame = initialSnapshotFrame();
+  const replay = replayEventProjection(frame, []);
+  assert.equal(replay.status, "applied");
+  if (replay.status !== "applied") throw new Error("initial runtime snapshot is invalid");
+
+  const stopCalls: ControlObject[] = [];
+  let acknowledgeFirst!: () => void;
+  const approvalPeer = createRemoteProfilePeer({
+    sendFrame(outgoing) {
+      const call = parseRpcEnvelope(outgoing);
+      if (
+        call.kind !== "request" ||
+        call.method !== "client.session.stop" ||
+        !call.params ||
+        Array.isArray(call.params)
+      )
+        throw new Error("control connection received a non-stop request");
+      const params = call.params as ControlObject;
+      if (!params["identity"] || typeof params["submissionId"] !== "string" || !params["execution"])
+        throw new Error("stop request omitted its target identity");
+      stopCalls.push({
+        identity: plainControlObject(params["identity"]),
+        submissionId: params["submissionId"],
+        execution: plainControlObject(params["execution"]),
+      });
+      const response = encodeRpcResponse(call.id, {
+        result: {
+          status: "pending",
+          identity: params["identity"],
+          submissionId: params["submissionId"],
+          execution: params["execution"],
+        },
+      });
+      if (stopCalls.length === 1) {
+        return new Promise<Uint8Array>((resolve) => {
+          acknowledgeFirst = () => resolve(response);
+        });
+      }
+      return Promise.resolve(response);
+    },
+    onFrame: () => () => {},
+    close: async () => {},
+  });
+  const workspace = createClientWorkspace({
+    initialSnapshotFrame: frame,
+    initialSnapshot: {
+      connection: "connected",
+      profile: { id: "profile-work", label: "Work" },
+      projection: replay.projection,
+      transcript: [
+        {
+          id: "assistant-submission-work",
+          kind: "assistant",
+          status: "running",
+          title: "assistant",
+          content: "Work is still running",
+        },
+      ],
+    },
+    profilePeer: profilePeer(createCatalog()),
+    requestResync: (reason) => {
+      throw new Error(`unexpected runtime resync: ${reason}`);
+    },
+    sendFrame: async () => {
+      throw new Error("Stop must not submit a message");
+    },
+    approvalPeer,
+  });
+  const renderer = testRender(workspace.source, {
+    viewport: { columns: 60, rows: 36 },
+    actions: workspace.actions,
+  });
+  const workspaceHeader = (): string => renderer.screen.captureText().split("\n", 1)[0] ?? "";
+  async function focusStopButton(): Promise<void> {
+    const stopButton = renderer.screen.getByRole("button", { name: "Stop" });
+    assert.ok(stopButton.nodeId);
+    for (
+      let attempts = 0;
+      attempts < 8 && renderer.screen.queryFocused() !== stopButton.nodeId;
+      attempts++
+    ) {
+      assert.equal((await renderer.user.keyboard({ key: "Tab" })).ok, true);
+      await renderer.user.idle();
+    }
+    assert.equal(renderer.screen.queryFocused(), stopButton.nodeId);
+  }
+
+  try {
+    assert.equal(renderer.native.acknowledgement.accepted, true);
+    const composer = renderer.screen.getByRole("textbox", { name: "Message input" });
+    assert.equal((await renderer.user.clickTarget(composer)).ok, true);
+    assert.equal((await renderer.user.text("keep this draft")).ok, true);
+    await renderer.user.idle();
+
+    assert.equal(
+      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Stop" }))).ok,
+      true,
+    );
+    await renderer.user.idle();
+    assert.deepEqual(stopCalls, [
+      { identity: history, submissionId: "submission-work", execution: firstExecution },
+    ]);
+    assert.match(renderer.screen.captureText(), /Requesting stop/u);
+    assert.doesNotMatch(renderer.screen.captureText(), /Stopped · reconcile/u);
+
+    assert.deepEqual(
+      workspace.session.receiveEventFrames([
+        eventFrame("1", {
+          kind: "submission.terminal",
+          submissionId: "submission-work",
+          outcome: "cancelled",
+        }),
+        eventFrame("2", { kind: "stream.completed", execution: firstExecution }),
+        eventFrame("3", {
+          kind: "submission.accepted",
+          submissionId: "submission-research",
+          disposition: "started",
+          execution: secondExecution,
+        }),
+        eventFrame("4", { kind: "runtime.quiescence", state: "active" }),
+      ]),
+      { status: "applied", duplicates: 0 },
+    );
+    await renderer.user.idle();
+    acknowledgeFirst();
+    await renderer.user.idle();
+
+    await focusStopButton();
+    const keyboardStop = await renderer.user.keyboard({ key: "Enter" });
+    assert.equal(keyboardStop.ok, true);
+    await renderer.user.idle();
+    assert.deepEqual(stopCalls, [
+      { identity: history, submissionId: "submission-work", execution: firstExecution },
+      { identity: history, submissionId: "submission-research", execution: secondExecution },
+    ]);
+    assert.match(workspaceHeader(), /Stop pending/u);
+    assert.doesNotMatch(workspaceHeader(), /Stopped · reconcile/u);
+
+    workspace.receiveNotification(
+      encodeRpcNotification("runtime.session.terminal", {
+        identity: history,
+        submissionId: "submission-work",
+        execution: { ...firstExecution },
+        status: "stopped",
+        snapshot: {},
+      }),
+    );
+    await renderer.user.idle();
+    assert.match(workspaceHeader(), /Stop pending/u);
+    assert.doesNotMatch(workspaceHeader(), /Stopped · reconcile/u);
+
+    workspace.receiveNotification(
+      encodeRpcNotification("runtime.session.terminal", {
+        identity: history,
+        submissionId: "submission-research",
+        execution: { ...secondExecution },
+        status: "stopped",
+        snapshot: {},
+      }),
+    );
+    await renderer.user.idle();
+    assert.match(workspaceHeader(), /Stopped · reconcile/u);
+    assert.match(renderer.screen.captureText(), /failed: Stopped · reconcile status/u);
+    assert.match(renderer.screen.captureText(), /keep this draft/u);
+  } finally {
+    assert.equal(renderer.dispose().ok, true);
+    workspace.source.dispose();
+  }
 });

@@ -1,11 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../protocol/src/rpc-envelope.ts";
-import { replayEventProjection } from "../../protocol/src/event-contract.ts";
+import {
+  replayEventProjection,
+  type EventHistoryIdentity,
+} from "../../protocol/src/event-contract.ts";
 import { parseControlFrame, type ControlObject } from "../../protocol/src/session-contract.ts";
 import type {
   PrivateRuntimeApproval,
   PrivateRuntimeProfileSummary,
 } from "../../runtime/src/service/application.ts";
+import type { ExecutionIdentity } from "../../protocol/src/handshake-contract.ts";
 import type {
   ProfileDraftAppearanceDetachResult,
   ProfileDraftAppearanceFreezeResult,
@@ -58,6 +62,11 @@ export interface RemoteProfilePeer {
   deleteProfile(profileId: string): Promise<RemoteWorkspaceSnapshot>;
   saveDraftAsCopy(sourceProfileId: string, displayName: string): Promise<ProfileDraftCopyResult>;
   decideApproval(approval: PrivateRuntimeApproval, decision: "approve" | "deny"): Promise<void>;
+  stopSession(
+    identity: EventHistoryIdentity,
+    submissionId: string,
+    execution: ExecutionIdentity,
+  ): Promise<void>;
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -188,6 +197,36 @@ function wireParams(value: unknown): ControlObject {
   if (!record(parsed) || Array.isArray(parsed))
     throw new Error("private runtime request must be an object");
   return parsed;
+}
+
+function stopAcknowledged(
+  value: unknown,
+  identity: EventHistoryIdentity,
+  submissionId: string,
+  execution: ExecutionIdentity,
+): boolean {
+  if (
+    !record(value) ||
+    Object.keys(value).length !== 4 ||
+    value["status"] !== "pending" ||
+    value["submissionId"] !== submissionId ||
+    !record(value["identity"]) ||
+    Object.keys(value["identity"]).length !== 3 ||
+    !record(value["execution"]) ||
+    Object.keys(value["execution"]).length !== 4
+  )
+    return false;
+  const receivedIdentity = value["identity"];
+  const receivedExecution = value["execution"];
+  return (
+    receivedIdentity["runtimeId"] === identity.runtimeId &&
+    receivedIdentity["historyId"] === identity.historyId &&
+    receivedIdentity["sessionId"] === identity.sessionId &&
+    receivedExecution["profileId"] === execution.profileId &&
+    receivedExecution["runId"] === execution.runId &&
+    receivedExecution["generation"] === execution.generation &&
+    receivedExecution["configRevision"] === execution.configRevision
+  );
 }
 
 export function createRemoteProfilePeer(connection: PrivateLocalConnection): RemoteProfilePeer {
@@ -376,6 +415,15 @@ export function createRemoteProfilePeer(connection: PrivateLocalConnection): Rem
       decision: "approve" | "deny",
     ): Promise<void> {
       await call("client.approval.decide", { approval, decision });
+    },
+    async stopSession(
+      identity: EventHistoryIdentity,
+      submissionId: string,
+      execution: ExecutionIdentity,
+    ): Promise<void> {
+      const result = await call("client.session.stop", { identity, submissionId, execution });
+      if (!stopAcknowledged(result, identity, submissionId, execution))
+        throw new Error("private runtime returned an invalid stop acknowledgement");
     },
   };
 }

@@ -6,13 +6,18 @@ import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope
 import { createClientSession } from "../../../../packages/client/src/session.ts";
 import { createFileApprovalView } from "../approvals/approval.tsx";
 import { createProfileEditor, type ProfileEditorPeer } from "../profiles/editor.tsx";
+import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
+import type { ExecutionIdentity } from "../../../../packages/protocol/src/handshake-contract.ts";
 import {
   createRuntimeClientShell,
   type RuntimeClientPeer,
   type RuntimeClientSnapshot,
 } from "../shell/shell.tsx";
 import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application.ts";
-import type { RemoteWorkspaceSnapshot } from "../../../../packages/client/src/remote-profile-peer.ts";
+import type {
+  RemoteProfilePeer,
+  RemoteWorkspaceSnapshot,
+} from "../../../../packages/client/src/remote-profile-peer.ts";
 
 export interface ClientWorkspaceOptions {
   readonly initialSnapshot: RuntimeClientSnapshot;
@@ -22,15 +27,96 @@ export interface ClientWorkspaceOptions {
   readonly sendFrame: RuntimeClientPeer;
   readonly providerLabel?: string;
   readonly initialApproval?: PrivateRuntimeApproval;
-  readonly approvalPeer?: {
-    decideApproval(approval: PrivateRuntimeApproval, decision: "approve" | "deny"): Promise<void>;
-  };
+  readonly approvalPeer?: Pick<RemoteProfilePeer, "decideApproval" | "stopSession">;
 }
 
 type WorkspaceView = "session" | "profiles" | "approval";
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+interface StopTarget {
+  readonly identity: EventHistoryIdentity;
+  readonly submissionId: string;
+  readonly execution: ExecutionIdentity;
+}
+
+interface StopRequest {
+  readonly target: StopTarget;
+  readonly status: "sending" | "pending" | "unknown" | "stopped";
+}
+
+function sameExecution(left: ExecutionIdentity, right: ExecutionIdentity): boolean {
+  return (
+    left.profileId === right.profileId &&
+    left.runId === right.runId &&
+    left.generation === right.generation &&
+    left.configRevision === right.configRevision
+  );
+}
+
+function sameStopTarget(left: StopTarget, right: StopTarget): boolean {
+  return (
+    left.identity.runtimeId === right.identity.runtimeId &&
+    left.identity.historyId === right.identity.historyId &&
+    left.identity.sessionId === right.identity.sessionId &&
+    left.submissionId === right.submissionId &&
+    sameExecution(left.execution, right.execution)
+  );
+}
+
+function activeStopTarget(snapshot: RuntimeClientSnapshot): StopTarget | undefined {
+  if (snapshot.projection.runtime !== "active") return undefined;
+  const submission = snapshot.projection.submissions.toReversed().find((item) => {
+    const execution = item.execution;
+    return (
+      item.disposition === "started" &&
+      execution !== null &&
+      item.terminal === null &&
+      !snapshot.projection.completedStreams.some((completed) => sameExecution(execution, completed))
+    );
+  });
+  if (!submission?.execution) return undefined;
+  return {
+    identity: snapshot.projection.identity,
+    submissionId: submission.submissionId,
+    execution: submission.execution,
+  };
+}
+
+function stoppedTarget(value: Record<string, unknown>): StopTarget | undefined {
+  const identity = value["identity"];
+  const execution = value["execution"];
+  if (
+    value["status"] !== "stopped" ||
+    typeof value["submissionId"] !== "string" ||
+    !record(value["snapshot"]) ||
+    !record(identity) ||
+    !record(execution) ||
+    typeof identity["runtimeId"] !== "string" ||
+    typeof identity["historyId"] !== "string" ||
+    typeof identity["sessionId"] !== "string" ||
+    typeof execution["profileId"] !== "string" ||
+    typeof execution["runId"] !== "string" ||
+    typeof execution["generation"] !== "string" ||
+    typeof execution["configRevision"] !== "string"
+  )
+    return undefined;
+  return {
+    identity: {
+      runtimeId: identity["runtimeId"],
+      historyId: identity["historyId"],
+      sessionId: identity["sessionId"],
+    },
+    submissionId: value["submissionId"],
+    execution: {
+      profileId: execution["profileId"],
+      runId: execution["runId"],
+      generation: execution["generation"],
+      configRevision: execution["configRevision"],
+    },
+  };
 }
 
 function approvalProjection(value: unknown): PrivateRuntimeApproval | undefined {
@@ -80,6 +166,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let approval: PrivateRuntimeApproval | null = options.initialApproval ?? null;
   let approvalStatus = approval ? "User decision required" : "";
   let approvalPending = false;
+  let stopRequest: StopRequest | undefined;
   const shell = createRuntimeClientShell(options.initialSnapshot, options.sendFrame);
   const session = createClientSession(
     (snapshot) => {
@@ -190,6 +277,41 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     invalidate();
   }
 
+  function requestStop(): void {
+    const target = activeStopTarget(runtimeSnapshot);
+    const peer = options.approvalPeer;
+    if (disposed || !target || runtimeSnapshot.connection !== "connected" || !peer) return;
+    if (stopRequest && sameStopTarget(stopRequest.target, target)) return;
+    stopRequest = { target, status: "sending" };
+    invalidate();
+    void peer.stopSession(target.identity, target.submissionId, target.execution).then(
+      () => {
+        if (
+          disposed ||
+          !stopRequest ||
+          stopRequest.status !== "sending" ||
+          !sameStopTarget(stopRequest.target, target)
+        )
+          return;
+        stopRequest = { target, status: "pending" };
+        invalidate();
+        return null;
+      },
+      () => {
+        if (
+          disposed ||
+          !stopRequest ||
+          stopRequest.status !== "sending" ||
+          !sameStopTarget(stopRequest.target, target)
+        )
+          return;
+        stopRequest = { target, status: "unknown" };
+        invalidate();
+        return null;
+      },
+    );
+  }
+
   function decideApproval(decision: "approve" | "deny"): void {
     const target = approval;
     if (disposed || !target || approvalPending || !options.approvalPeer) return;
@@ -223,8 +345,33 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     render: (_revision, context) => {
       const columns = context?.viewport.columns ?? 80;
       const rows = context?.viewport.rows ?? 24;
-      // The public navigation buttons occupy three rows in the native layout.
-      const childContext = { viewport: { columns, rows: Math.max(1, rows - 3) } };
+      // The public workspace controls occupy four rows in the native layout.
+      const childContext = { viewport: { columns, rows: Math.max(1, rows - 4) } };
+      const stopTarget = activeStopTarget(runtimeSnapshot);
+      const targetStopRequest =
+        stopTarget && stopRequest && sameStopTarget(stopRequest.target, stopTarget)
+          ? stopRequest
+          : undefined;
+      const stopStatus = targetStopRequest
+        ? runtimeSnapshot.connection !== "connected"
+          ? "Offline · stop unconfirmed"
+          : targetStopRequest.status === "sending"
+            ? "Requesting stop"
+            : targetStopRequest.status === "pending"
+              ? "Stop pending"
+              : targetStopRequest.status === "unknown"
+                ? "Stop unconfirmed"
+                : "Stopped · reconcile"
+        : stopTarget && runtimeSnapshot.connection !== "connected"
+          ? "Offline · stop unavailable"
+          : stopTarget && !options.approvalPeer
+            ? "Stop unavailable"
+            : "";
+      const stopDisabled =
+        !stopTarget ||
+        runtimeSnapshot.connection !== "connected" ||
+        !options.approvalPeer ||
+        targetStopRequest !== undefined;
       const child =
         view === "session"
           ? shell.source.render(shell.source.getSnapshot(), childContext)
@@ -259,6 +406,21 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             >
               Approvals
             </Button>
+            <Button
+              label="Stop"
+              commandId="workspace.stop"
+              disabled={stopDisabled}
+              className="bg-surface"
+            >
+              Stop
+            </Button>
+            {stopStatus ? (
+              <Text
+                className="fg-muted"
+                text={stopStatus}
+                tone={targetStopRequest?.status === "unknown" ? "danger" : "muted"}
+              />
+            ) : null}
             <Text className="fg-muted" text={providerLabel} tone="muted" />
           </Stack>
           <Stack className={cx("col", "grow", "overflow-clip")} direction="column">
@@ -308,6 +470,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "workspace.session": showSession,
     "workspace.profiles": showProfiles,
     "workspace.approvals": showApprovals,
+    "workspace.stop": requestStop,
     "message.submit": () => {
       if (!disposed) shell.submit();
     },
@@ -416,12 +579,18 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         shell.updateSnapshot(runtimeSnapshot);
       } else if (envelope.method === "runtime.session.terminal") {
         if (typeof params["submissionId"] !== "string") return;
+        const settledTarget = stoppedTarget(params);
+        if (settledTarget && stopRequest && sameStopTarget(stopRequest.target, settledTarget)) {
+          stopRequest = { target: settledTarget, status: "stopped" };
+        }
         const id = `assistant-${params["submissionId"]}`;
         const existing = runtimeSnapshot.transcript.find((entry) => entry.id === id);
         const content =
           typeof params["text"] === "string"
             ? params["text"]
-            : (existing?.content ?? "Run finished without a saved reply");
+            : params["status"] === "stopped"
+              ? "Stopped · reconcile status"
+              : (existing?.content ?? "Run finished without a saved reply");
         runtimeSnapshot = {
           ...runtimeSnapshot,
           transcript: [
