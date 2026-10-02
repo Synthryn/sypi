@@ -7,6 +7,7 @@ import {
   ConfirmDialog,
   Input,
   Panel,
+  Select,
   Stack,
   StatusBar,
   Switch,
@@ -26,6 +27,7 @@ import type {
   FieldProvenance,
   ResolvedProfile,
 } from "../../../../packages/runtime/src/profiles/resolve.ts";
+import type { RemoteWorkspaceSnapshot } from "../../../../packages/client/src/remote-profile-peer.ts";
 
 export interface ProfileEditorIdentity {
   readonly id: string;
@@ -34,22 +36,32 @@ export interface ProfileEditorIdentity {
 
 export interface ProfileEditorPeer {
   openDraft(profileId: string): void;
+  loadDraft?(profileId: string): Promise<ResolvedProfile>;
   resolveDraft(profileId: string): ResolvedProfile;
-  hasUnsavedChanges(profileId: string): boolean;
-  setAppearanceTheme(profileId: string, theme: "light" | "dark"): void;
+  hasUnsavedChanges(profileId: string): boolean | Promise<boolean>;
+  setAppearanceTheme(profileId: string, theme: "light" | "dark"): void | Promise<void>;
+  listProfiles?(): readonly ProfileEditorIdentity[];
+  profileCommandId?(profileId: string): string;
+  selectProfile?(profileId: string): Promise<RemoteWorkspaceSnapshot>;
   getAppearanceSourceKind?(profileId: string): "follow" | "snapshot" | "none" | undefined;
   getAppearanceFollowSourceId?(profileId: string): string | undefined;
   setAppearanceFollowSource?(
     profileId: string,
     sourceProfileId: string,
-  ): ProfileDraftAppearanceFollowResult;
-  freezeFollowedAppearance?(profileId: string): ProfileDraftAppearanceFreezeResult;
-  detachAppearanceSource?(profileId: string): ProfileDraftAppearanceDetachResult;
-  revertAppearanceTheme?(profileId: string): boolean;
-  discardDraft(profileId: string): boolean;
+  ): ProfileDraftAppearanceFollowResult | Promise<ProfileDraftAppearanceFollowResult>;
+  freezeFollowedAppearance?(
+    profileId: string,
+  ): ProfileDraftAppearanceFreezeResult | Promise<ProfileDraftAppearanceFreezeResult>;
+  detachAppearanceSource?(
+    profileId: string,
+  ): ProfileDraftAppearanceDetachResult | Promise<ProfileDraftAppearanceDetachResult>;
+  revertAppearanceTheme?(profileId: string): boolean | Promise<boolean>;
+  discardDraft(profileId: string): boolean | Promise<boolean>;
   saveDraft(profileId: string): ProfileDraftSaveResult | Promise<ProfileDraftSaveResult>;
   createProfile(displayName: string): ProfileDraftCreateResult | Promise<ProfileDraftCreateResult>;
-  deleteProfile?(profileId: string): void | Promise<void>;
+  deleteProfile?(
+    profileId: string,
+  ): void | RemoteWorkspaceSnapshot | Promise<void | RemoteWorkspaceSnapshot>;
   saveDraftAsCopy(
     sourceProfileId: string,
     displayName: string,
@@ -113,6 +125,8 @@ export function createProfileEditor(
   initial: ProfileEditorIdentity,
   peer: ProfileEditorPeer,
   onClose: () => void,
+  onProfileSelected?: (snapshot: RemoteWorkspaceSnapshot) => void,
+  onProfilesChanged?: (snapshot?: RemoteWorkspaceSnapshot) => void,
 ) {
   let identity = initial;
   let resolved: ResolvedProfile | null = null;
@@ -126,6 +140,7 @@ export function createProfileEditor(
   let deletePromptOpen = false;
   let deletePromptProfileId: string | null = null;
   let deletePromptRevision = -1;
+  let profilesOpen = false;
   let profileState: "available" | "pending" | "deleted" | "unknown" = "available";
   let appearanceSourceError: string | undefined;
   const profileDeletionStates = new Map<string, "pending" | "deleted" | "unknown">();
@@ -264,6 +279,27 @@ export function createProfileEditor(
             )}
             label="profile settings"
           >
+            {peer.listProfiles ? (
+              <Select
+                label="Saved profiles"
+                items={peer.listProfiles().map((profile) => {
+                  const commandId = peer.profileCommandId?.(profile.id);
+                  return {
+                    id: profile.id,
+                    label: profile.label,
+                    ...(commandId === undefined ? {} : { commandId }),
+                  };
+                })}
+                selectedId={identity.id}
+                disabled={saving || profileState !== "available"}
+                open={profilesOpen}
+                openCommandId="profile.select.open"
+                closeCommandId="profile.select.close"
+                typeahead
+                selectCommandId="profile.select"
+                className="bg-raised"
+              />
+            ) : null}
             <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
               <Text className="fg-accent bold" text={`Profile: ${identity.label}`} tone="accent" />
               <Text className="fg-muted" text={`ID: ${identity.id}`} tone="muted" />
@@ -439,10 +475,45 @@ export function createProfileEditor(
     },
   });
 
-  function loadProfile(): void {
+  async function loadProfile(statusAfterLoad?: string): Promise<void> {
     appearanceSourceError = undefined;
     if (profileState !== "available") {
       resolved = null;
+      return;
+    }
+    if (peer.loadDraft) {
+      const profileId = identity.id;
+      const revision = selectionRevision;
+      resolved = null;
+      status = "Loading profile";
+      refresh();
+      try {
+        const current = await peer.loadDraft(profileId);
+        if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
+        if (
+          current.warnings.some(
+            ({ profileId: warningProfileId, reason }) =>
+              warningProfileId === profileId && reason === "deleted-source",
+          )
+        ) {
+          profileState = "deleted";
+          profileDeletionStates.set(profileId, "deleted");
+          status = "Profile deleted · future defaults";
+          resolved = null;
+        } else {
+          resolved = current;
+          appearanceSourceId.setValue(peer.getAppearanceFollowSourceId?.(profileId) ?? "");
+          status = current.draftError
+            ? "Preview rejected · saved value kept"
+            : (statusAfterLoad ?? "Temporary preview · Save to publish");
+        }
+        refresh();
+      } catch {
+        if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
+        resolved = null;
+        status = "Profile preview unavailable";
+        refresh();
+      }
       return;
     }
     let opened = true;
@@ -495,7 +566,7 @@ export function createProfileEditor(
     onClose();
   }
 
-  function createOrCopy(
+  async function createOrCopy(
     profileId: string,
     revision: number,
     operation: "create" | "copy",
@@ -504,8 +575,8 @@ export function createProfileEditor(
       | ProfileDraftCopyResult
       | Promise<ProfileDraftCreateResult>
       | Promise<ProfileDraftCopyResult>,
-  ): void {
-    if (saving || disposed || closed) return;
+  ): Promise<void> {
+    if (saving || disposed || closed) return Promise.resolve();
     saving = true;
     status = operation === "create" ? "Creating profile" : "Saving as copy";
     refresh();
@@ -517,44 +588,51 @@ export function createProfileEditor(
       status = message;
       refresh();
     };
-    let response:
-      | ProfileDraftCreateResult
-      | ProfileDraftCopyResult
-      | Promise<ProfileDraftCreateResult>
-      | Promise<ProfileDraftCopyResult>;
     try {
-      response = request();
+      const result = await request();
+      if (!stillSelected()) return;
+      if (result.status === "created" || result.status === "copied") {
+        const next = { id: result.profile.id, label: result.profile.displayName };
+        onProfilesChanged?.();
+        let snapshot: RemoteWorkspaceSnapshot | undefined;
+        let selectionFailed = false;
+        if (peer.selectProfile) {
+          status = "Selecting new profile";
+          refresh();
+          try {
+            snapshot = await peer.selectProfile(next.id);
+          } catch {
+            selectionFailed = true;
+          }
+        }
+        if (!stillSelected()) return;
+        identity = next;
+        selectionRevision++;
+        profileState = profileDeletionStates.get(next.id) ?? "available";
+        profileName.setValue("");
+        saving = false;
+        status = selectionFailed
+          ? "Profile created · session selection failed"
+          : operation === "create"
+            ? "Profile created"
+            : "Saved as copy";
+        if (snapshot) onProfileSelected?.(snapshot);
+        await loadProfile();
+        refresh();
+        return;
+      }
+      saving = false;
+      status =
+        result.status === "conflict"
+          ? "Copy conflict · draft kept"
+          : `${operation === "create" ? "Create" : "Copy"} invalid · draft kept`;
+      refresh();
     } catch {
       fail(`${operation === "create" ? "Create" : "Copy"} failed · draft kept`);
-      return;
     }
-    void Promise.resolve(response).then(
-      (result) => {
-        if (!stillSelected()) return;
-        saving = false;
-        if (result.status === "created" || result.status === "copied") {
-          identity = { id: result.profile.id, label: result.profile.displayName };
-          selectionRevision++;
-          profileState = profileDeletionStates.get(identity.id) ?? "available";
-          profileName.setValue("");
-          status = operation === "create" ? "Profile created" : "Saved as copy";
-          loadProfile();
-        } else if (result.status === "conflict") {
-          status = "Copy conflict · draft kept";
-        } else {
-          status = `${operation === "create" ? "Create" : "Copy"} invalid · draft kept`;
-        }
-        refresh();
-        return null;
-      },
-      () => {
-        fail(`${operation === "create" ? "Create" : "Copy"} failed · draft kept`);
-        return null;
-      },
-    );
   }
 
-  loadProfile();
+  void loadProfile();
 
   const source = createControllerSource({
     controllers: { profileName, appearanceSourceId },
@@ -563,6 +641,58 @@ export function createProfileEditor(
 
   return {
     source,
+    openProfileOptions(): void {
+      if (disposed || closed || saving || !peer.listProfiles) return;
+      profilesOpen = true;
+      refresh();
+    },
+    closeProfileOptions(): void {
+      if (disposed || closed || saving) return;
+      profilesOpen = false;
+      refresh();
+    },
+    async selectProfile(profileId: string): Promise<void> {
+      if (disposed || closed || saving) return;
+      if (profileId === identity.id) {
+        if (profilesOpen) {
+          profilesOpen = false;
+          refresh();
+        }
+        return;
+      }
+      if (!peer.selectProfile) return;
+      const next = peer.listProfiles?.().find((profile) => profile.id === profileId);
+      if (!next) return;
+      const priorRevision = selectionRevision;
+      const priorProfileId = identity.id;
+      saving = true;
+      status = `Selecting ${next.label}`;
+      refresh();
+      try {
+        const snapshot = await peer.selectProfile(profileId);
+        if (
+          disposed ||
+          closed ||
+          priorRevision !== selectionRevision ||
+          identity.id !== priorProfileId
+        )
+          return;
+        identity = { id: next.id, label: next.label };
+        selectionRevision++;
+        profilesOpen = false;
+        profileState = profileDeletionStates.get(next.id) ?? "available";
+        saving = false;
+        status = "Temporary preview · Save to publish";
+        onProfileSelected?.(snapshot);
+        await loadProfile();
+        refresh();
+      } catch {
+        if (disposed || priorRevision !== selectionRevision) return;
+        saving = false;
+        status = "Profile selection failed · current profile kept";
+        refresh();
+      }
+    },
     requestClose(): void {
       if (disposed || closed || saving || closePromptOpen || deletePromptOpen) return;
       if (profileState === "pending") return;
@@ -570,19 +700,37 @@ export function createProfileEditor(
         closePresentation();
         return;
       }
-      try {
-        if (peer.hasUnsavedChanges(identity.id)) {
-          closeStatus = "";
-          closePromptOpen = true;
-          status = "Unsaved profile changes";
-          refresh();
-          return;
-        }
-        closePresentation();
-      } catch {
-        status = "Close check failed · draft kept";
-        refresh();
-      }
+      const profileId = identity.id;
+      const revision = selectionRevision;
+      saving = true;
+      status = "Checking profile changes";
+      refresh();
+      void Promise.resolve()
+        .then(() => peer.hasUnsavedChanges(profileId))
+        .then(
+          (changed) => {
+            if (disposed || closed || revision !== selectionRevision || identity.id !== profileId)
+              return null;
+            saving = false;
+            if (changed) {
+              closeStatus = "";
+              closePromptOpen = true;
+              status = "Unsaved profile changes";
+              refresh();
+            } else {
+              closePresentation();
+            }
+            return null;
+          },
+          () => {
+            if (disposed || revision !== selectionRevision || identity.id !== profileId)
+              return null;
+            saving = false;
+            status = "Close check failed · draft kept";
+            refresh();
+            return null;
+          },
+        );
     },
     saveAndClose(): void {
       if (disposed || closed || saving || !closePromptOpen) return;
@@ -638,21 +786,35 @@ export function createProfileEditor(
       if (disposed || closed || saving || !closePromptOpen) return;
       const profileId = identity.id;
       const revision = selectionRevision;
-      try {
-        if (!peer.discardDraft(profileId)) {
-          closeStatus = "Discard failed · draft kept";
-          status = closeStatus;
-          refresh();
-          return;
-        }
-      } catch {
-        closeStatus = "Discard failed · draft kept";
-        status = closeStatus;
-        refresh();
-        return;
-      }
-      if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
-      closePresentation();
+      saving = true;
+      status = "Discarding profile changes";
+      refresh();
+      void Promise.resolve()
+        .then(() => peer.discardDraft(profileId))
+        .then(
+          (discarded) => {
+            if (disposed || closed || revision !== selectionRevision || identity.id !== profileId)
+              return null;
+            saving = false;
+            if (!discarded) {
+              closeStatus = "Discard failed · draft kept";
+              status = closeStatus;
+              refresh();
+              return null;
+            }
+            closePresentation();
+            return null;
+          },
+          () => {
+            if (disposed || revision !== selectionRevision || identity.id !== profileId)
+              return null;
+            saving = false;
+            closeStatus = "Discard failed · draft kept";
+            status = closeStatus;
+            refresh();
+            return null;
+          },
+        );
     },
     cancelClose(): void {
       if (disposed || closed || saving || !closePromptOpen) return;
@@ -722,7 +884,7 @@ export function createProfileEditor(
             : "Delete failed · outcome unknown; profile may have changed";
         refresh();
       };
-      let response: void | Promise<void>;
+      let response: void | RemoteWorkspaceSnapshot | Promise<void | RemoteWorkspaceSnapshot>;
       try {
         response = peer.deleteProfile(profileId);
       } catch {
@@ -730,7 +892,11 @@ export function createProfileEditor(
         return;
       }
       void Promise.resolve(response).then(
-        () => {
+        (snapshot) => {
+          if (snapshot) {
+            onProfilesChanged?.(snapshot);
+            closePresentation();
+          }
           settle("deleted");
           return null;
         },
@@ -750,7 +916,7 @@ export function createProfileEditor(
       status = "Deletion canceled · profile kept";
       refresh();
     },
-    toggleTheme(): void {
+    async toggleTheme(): Promise<void> {
       if (
         closed ||
         resolved === null ||
@@ -760,11 +926,25 @@ export function createProfileEditor(
         saving
       )
         return;
-      peer.setAppearanceTheme(identity.id, themeValue(resolved) === "dark" ? "light" : "dark");
-      resolved = peer.resolveDraft(identity.id);
-      status = resolved.draftError
-        ? "Preview rejected · saved value kept"
-        : "Temporary preview · Save to publish";
+      const profileId = identity.id;
+      const revision = selectionRevision;
+      const nextTheme = themeValue(resolved) === "dark" ? "light" : "dark";
+      saving = true;
+      status = "Updating appearance preview";
+      refresh();
+      try {
+        await peer.setAppearanceTheme(profileId, nextTheme);
+        if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
+        resolved = peer.resolveDraft(profileId);
+        saving = false;
+        status = resolved.draftError
+          ? "Preview rejected · saved value kept"
+          : "Temporary preview · Save to publish";
+      } catch {
+        if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
+        saving = false;
+        status = "Appearance preview failed · draft kept";
+      }
       refresh();
     },
     revertTheme(): void {
@@ -786,18 +966,35 @@ export function createProfileEditor(
       }
       if (!hasLocalThemeOverride(identity, resolved)) return;
       const profileId = identity.id;
-      try {
-        if (!peer.revertAppearanceTheme(profileId)) return;
-        resolved = peer.resolveDraft(profileId);
-      } catch {
-        status = "Theme revert failed · draft kept";
-        refresh();
-        return;
-      }
-      status = resolved.draftError
-        ? "Preview rejected · saved value kept"
-        : "Temporary preview · Save to publish";
+      const revision = selectionRevision;
+      saving = true;
+      status = "Reverting theme preview";
       refresh();
+      void Promise.resolve()
+        .then(() => peer.revertAppearanceTheme?.(profileId) ?? false)
+        .then(
+          (changed) => {
+            if (disposed || revision !== selectionRevision || identity.id !== profileId)
+              return null;
+            if (changed) resolved = peer.resolveDraft(profileId);
+            saving = false;
+            status = changed
+              ? resolved?.draftError
+                ? "Preview rejected · saved value kept"
+                : "Temporary preview · Save to publish"
+              : "No saved theme override to revert";
+            refresh();
+            return null;
+          },
+          () => {
+            if (disposed || revision !== selectionRevision || identity.id !== profileId)
+              return null;
+            saving = false;
+            status = "Theme revert failed · draft kept";
+            refresh();
+            return null;
+          },
+        );
     },
     freezeAppearance(): void {
       if (
@@ -828,25 +1025,45 @@ export function createProfileEditor(
         refresh();
         return;
       }
-      let result: ProfileDraftAppearanceFreezeResult;
-      try {
-        result = peer.freezeFollowedAppearance(profileId);
-      } catch {
-        status = "Appearance snapshot failed · draft kept";
-        refresh();
-        return;
-      }
-      if (result.status === "frozen") {
-        resolved = peer.resolveDraft(profileId);
-        status = "Appearance frozen in draft · Save to publish";
-      } else if (result.status === "conflict") {
-        status = "Freeze conflict · draft kept";
-      } else if (result.status === "invalid") {
-        status = "Appearance snapshot invalid · draft kept";
-      } else {
-        status = "No followed appearance to freeze";
-      }
+      const revision = selectionRevision;
+      saving = true;
+      status = "Freezing followed appearance";
       refresh();
+      void Promise.resolve()
+        .then(
+          () =>
+            peer.freezeFollowedAppearance?.(profileId) ?? {
+              status: "invalid",
+              error: "unsupported",
+            },
+        )
+        .then(
+          (result) => {
+            if (disposed || revision !== selectionRevision || identity.id !== profileId)
+              return null;
+            saving = false;
+            if (result.status === "frozen") {
+              resolved = peer.resolveDraft(profileId);
+              status = "Appearance frozen in draft · Save to publish";
+            } else if (result.status === "conflict") {
+              status = "Freeze conflict · draft kept";
+            } else if (result.status === "invalid") {
+              status = "Appearance snapshot invalid · draft kept";
+            } else {
+              status = "No followed appearance to freeze";
+            }
+            refresh();
+            return null;
+          },
+          () => {
+            if (disposed || revision !== selectionRevision || identity.id !== profileId)
+              return null;
+            saving = false;
+            status = "Appearance snapshot failed · draft kept";
+            refresh();
+            return null;
+          },
+        );
     },
     detachAppearance(): void {
       if (
@@ -873,30 +1090,47 @@ export function createProfileEditor(
         refresh();
         return;
       }
-      let result: ProfileDraftAppearanceDetachResult;
-      try {
-        result = peer.detachAppearanceSource(profileId);
-      } catch {
-        status = "Appearance detach failed · draft kept";
-        refresh();
-        return;
-      }
-      if (result.status === "detached") {
-        appearanceSourceError = undefined;
-        appearanceSourceId.setValue("");
-        resolved = peer.resolveDraft(profileId);
-        status = resolved.draftError
-          ? "Appearance detached · correct remaining draft error before saving"
-          : "Appearance detached in draft · Save to publish";
-      } else if (result.status === "conflict") {
-        status = "Detach conflict · draft kept";
-      } else if (result.status === "invalid") {
-        appearanceSourceError = result.error;
-        status = "Appearance detach invalid · draft kept";
-      } else {
-        status = "Appearance already detached";
-      }
+      const revision = selectionRevision;
+      saving = true;
+      status = "Detaching appearance";
       refresh();
+      void Promise.resolve()
+        .then(
+          () =>
+            peer.detachAppearanceSource?.(profileId) ?? { status: "invalid", error: "unsupported" },
+        )
+        .then(
+          (result) => {
+            if (disposed || revision !== selectionRevision || identity.id !== profileId)
+              return null;
+            saving = false;
+            if (result.status === "detached") {
+              appearanceSourceError = undefined;
+              appearanceSourceId.setValue("");
+              resolved = peer.resolveDraft(profileId);
+              status = resolved.draftError
+                ? "Appearance detached · correct remaining draft error before saving"
+                : "Appearance detached in draft · Save to publish";
+            } else if (result.status === "conflict") {
+              status = "Detach conflict · draft kept";
+            } else if (result.status === "invalid") {
+              appearanceSourceError = result.error;
+              status = "Appearance detach invalid · draft kept";
+            } else {
+              status = "Appearance already detached";
+            }
+            refresh();
+            return null;
+          },
+          () => {
+            if (disposed || revision !== selectionRevision || identity.id !== profileId)
+              return null;
+            saving = false;
+            status = "Appearance detach failed · draft kept";
+            refresh();
+            return null;
+          },
+        );
     },
     followAppearanceSource(): void {
       if (
@@ -924,51 +1158,89 @@ export function createProfileEditor(
         return;
       }
       const profileId = identity.id;
-      let result: ProfileDraftAppearanceFollowResult;
-      try {
-        result = peer.setAppearanceFollowSource(profileId, sourceProfileId);
-      } catch {
-        appearanceSourceError = "source update failed";
-        status = "Appearance source update failed · draft kept";
-        refresh();
-        return;
-      }
-      if (result.status === "conflict") {
-        appearanceSourceError = "source changed since the draft opened";
-        status = "Appearance source conflict · draft kept";
-        refresh();
-        return;
-      }
-      try {
-        resolved = peer.resolveDraft(profileId);
-      } catch {
-        appearanceSourceError = "preview unavailable";
-        status = "Appearance preview unavailable · draft kept";
-        refresh();
-        return;
-      }
-      appearanceSourceError =
-        result.status === "invalid" ? result.error : (resolved.draftError ?? undefined);
-      status =
-        result.status === "invalid"
-          ? `${appearanceFollowRejection(result.reason)} · draft kept`
-          : resolved.draftError
-            ? "Appearance source rejected · draft kept"
-            : `Following ${sourceProfileId} · ${themeValue(resolved)} · ${sourceLabel(identity, resolved.sections.appearance.provenance["/theme"])}`;
+      const revision = selectionRevision;
+      saving = true;
+      status = "Updating appearance source";
       refresh();
+      void Promise.resolve()
+        .then(
+          () =>
+            peer.setAppearanceFollowSource?.(profileId, sourceProfileId) ??
+            ({
+              status: "invalid",
+              reason: "invalid-draft",
+              error: "source choice unsupported",
+            } as const),
+        )
+        .then(
+          (result) => {
+            if (disposed || revision !== selectionRevision || identity.id !== profileId)
+              return null;
+            saving = false;
+            if (result.status === "conflict") {
+              appearanceSourceError = "source changed since the draft opened";
+              status = "Appearance source conflict · draft kept";
+              refresh();
+              return null;
+            }
+            try {
+              resolved = peer.resolveDraft(profileId);
+            } catch {
+              appearanceSourceError = "preview unavailable";
+              status = "Appearance preview unavailable · draft kept";
+              refresh();
+              return null;
+            }
+            appearanceSourceError =
+              result.status === "invalid" ? result.error : (resolved.draftError ?? undefined);
+            status =
+              result.status === "invalid"
+                ? `${appearanceFollowRejection(result.reason)} · draft kept`
+                : resolved.draftError
+                  ? "Appearance source rejected · draft kept"
+                  : `Following ${sourceProfileId} · ${themeValue(resolved)} · ${sourceLabel(identity, resolved.sections.appearance.provenance["/theme"])}`;
+            refresh();
+            return null;
+          },
+          () => {
+            if (disposed || revision !== selectionRevision || identity.id !== profileId)
+              return null;
+            saving = false;
+            appearanceSourceError = "source update failed";
+            status = "Appearance source update failed · draft kept";
+            refresh();
+            return null;
+          },
+        );
     },
-    discard(): void {
+    async discard(): Promise<void> {
       if (closed || resolved === null || resolved.profileId !== identity.id || saving) return;
       const profileId = identity.id;
-      peer.discardDraft(profileId);
-      peer.openDraft(profileId);
-      resolved = peer.resolveDraft(profileId);
-      appearanceSourceError = undefined;
-      appearanceSourceId.setValue(peer.getAppearanceFollowSourceId?.(profileId) ?? "");
-      status = "Changes discarded";
+      const revision = selectionRevision;
+      saving = true;
+      status = "Discarding profile changes";
+      refresh();
+      try {
+        const discarded = await peer.discardDraft(profileId);
+        if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
+        if (!discarded) throw new Error("profile draft could not be discarded");
+        const restored = peer.loadDraft
+          ? await peer.loadDraft(profileId)
+          : (peer.openDraft(profileId), peer.resolveDraft(profileId));
+        if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
+        resolved = restored;
+        saving = false;
+        appearanceSourceError = undefined;
+        appearanceSourceId.setValue(peer.getAppearanceFollowSourceId?.(profileId) ?? "");
+        status = "Changes discarded";
+      } catch {
+        if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
+        saving = false;
+        status = "Discard failed · draft kept";
+      }
       refresh();
     },
-    save(): void {
+    async save(): Promise<void> {
       if (
         closed ||
         resolved === null ||
@@ -983,51 +1255,36 @@ export function createProfileEditor(
       saving = true;
       status = "Saving profile";
       refresh();
-      let response: ProfileDraftSaveResult | Promise<ProfileDraftSaveResult>;
       try {
-        response = peer.saveDraft(profileId);
-      } catch {
-        if (revision === selectionRevision && identity.id === profileId) {
-          saving = false;
-          status = "Save failed · draft kept";
-          refresh();
+        const result = await peer.saveDraft(profileId);
+        if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
+        saving = false;
+        if (result.status === "saved") {
+          status = "Saved";
+          await loadProfile("Saved");
+          if (profileState === "available" && resolved) status = "Saved";
+        } else if (result.status === "conflict") {
+          resolved = peer.resolveDraft(profileId);
+          status = "Save conflict · draft kept";
+        } else {
+          resolved = peer.resolveDraft(profileId);
+          status = "Draft invalid · saved value kept";
         }
-        return;
+      } catch {
+        if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
+        saving = false;
+        status = "Save failed · draft kept";
       }
-      void Promise.resolve(response).then(
-        (result) => {
-          if (disposed || revision !== selectionRevision || identity.id !== profileId) return null;
-          saving = false;
-          if (result.status === "saved") {
-            loadProfile();
-            if (profileState === "available" && resolved) status = "Saved";
-          } else if (result.status === "conflict") {
-            resolved = peer.resolveDraft(profileId);
-            status = "Save conflict · draft kept";
-          } else {
-            resolved = peer.resolveDraft(profileId);
-            status = "Draft invalid · saved value kept";
-          }
-          refresh();
-          return null;
-        },
-        () => {
-          if (disposed || revision !== selectionRevision || identity.id !== profileId) return null;
-          saving = false;
-          status = "Save failed · draft kept";
-          refresh();
-          return null;
-        },
-      );
+      refresh();
     },
-    create(): void {
-      if (closed || disposed || profileState === "pending") return;
+    create(): Promise<void> {
+      if (closed || disposed || profileState === "pending") return Promise.resolve();
       const profileId = identity.id;
       const revision = selectionRevision;
       const displayName = profileName.snapshot.value;
-      createOrCopy(profileId, revision, "create", () => peer.createProfile(displayName));
+      return createOrCopy(profileId, revision, "create", () => peer.createProfile(displayName));
     },
-    saveAsCopy(): void {
+    saveAsCopy(): Promise<void> {
       if (
         closed ||
         disposed ||
@@ -1035,11 +1292,13 @@ export function createProfileEditor(
         resolved.profileId !== identity.id ||
         appearanceSourceError
       )
-        return;
+        return Promise.resolve();
       const profileId = identity.id;
       const revision = selectionRevision;
       const displayName = profileName.snapshot.value;
-      createOrCopy(profileId, revision, "copy", () => peer.saveDraftAsCopy(profileId, displayName));
+      return createOrCopy(profileId, revision, "copy", () =>
+        peer.saveDraftAsCopy(profileId, displayName),
+      );
     },
     updateSelectedProfile(next: ProfileEditorIdentity): void {
       if (disposed || closed) return;
@@ -1059,7 +1318,7 @@ export function createProfileEditor(
             : profileState === "unknown"
               ? "Delete failed · outcome unknown; profile may have changed"
               : "Temporary preview · Save to publish";
-      loadProfile();
+      void loadProfile();
       refresh();
     },
     dispose(): void {

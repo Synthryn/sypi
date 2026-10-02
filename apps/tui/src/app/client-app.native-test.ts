@@ -62,6 +62,17 @@ function wireFrame(value: unknown): Uint8Array {
   return new TextEncoder().encode(`${JSON.stringify(value)}\n`);
 }
 
+function submissionIdFromFrame(frame: Uint8Array): string {
+  const request = parseRpcEnvelope(frame);
+  if (request.kind !== "request" || request.method !== "client.session.submit")
+    throw new Error("captured frame is not a session submission");
+  const params = request.params as Record<string, unknown> | undefined;
+  const submissionId = params?.["sequenceId"];
+  if (typeof submissionId !== "string" || submissionId.length === 0)
+    throw new Error("session submission omitted its intent key");
+  return submissionId;
+}
+
 function initialSnapshotFrame(): Uint8Array {
   return wireFrame({
     kind: "snapshot",
@@ -562,7 +573,9 @@ void test("client workspace preserves drafts across runtime and profile navigati
         workspace.session.receiveEventFrames([new TextEncoder().encode("{not-json\n")]),
         { status: "resync-required", reason: "invalid-frame" },
       );
-      workspace.actions["message.submit"]();
+      const submitAction = workspace.actions["message.submit"];
+      assert.ok(submitAction);
+      void submitAction();
       workspace.session.setConnection("disconnected");
       await new Promise<void>((resolve) => setImmediate(resolve));
       assert.equal(resyncs.length, 0);
@@ -806,7 +819,12 @@ void test("native client sends publish admitted runtime turn results", async (co
       "payload",
       "sequenceId",
     ]);
-    assert.equal(sentParameters["sequenceId"], "sypi-1");
+    const firstSubmissionId = submissionIdFromFrame(sentFrame);
+    assert.equal(sentParameters["sequenceId"], firstSubmissionId);
+    assert.match(
+      firstSubmissionId,
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
+    );
     const sentExecution = sentParameters["execution"] as Record<string, unknown>;
     assert.deepEqual(
       {
@@ -901,7 +919,7 @@ void test("native client sends publish admitted runtime turn results", async (co
     assert.equal(approvals.length, 1);
     assert.equal(approvals[0]?.callId, "call-edit");
     assert.equal(approvals[0]?.journalScope.clientId, "native-workspace");
-    assert.equal(approvals[0]?.journalScope.submissionId, "sypi-1");
+    assert.equal(approvals[0]?.journalScope.submissionId, firstSubmissionId);
     assert.equal(approvals[0]?.execution.profileId, "profile-work");
     assert.equal(providerRequests.length, 2);
     assert.deepEqual(
@@ -916,7 +934,7 @@ void test("native client sends publish admitted runtime turn results", async (co
     assert.ok(display);
     assert.deepEqual(display.identity, history);
     assert.equal(display.clientId, "native-workspace");
-    assert.equal(display.submissionId, "sypi-1");
+    assert.equal(display.submissionId, firstSubmissionId);
     assert.equal(display.profileId, "profile-work");
     assert.equal(display.status, "completed");
     assert.deepEqual(Object.keys(display).toSorted(), [
@@ -982,7 +1000,11 @@ void test("native client sends publish admitted runtime turn results", async (co
     assert.equal(published.length, 2);
     const failedTurn = published[1];
     assert.ok(failedTurn);
-    assert.equal(failedTurn.submissionId, "sypi-2");
+    const failedFrame = sentFrames[1];
+    assert.ok(failedFrame);
+    const failedSubmissionId = submissionIdFromFrame(failedFrame);
+    assert.notEqual(failedSubmissionId, firstSubmissionId);
+    assert.equal(failedTurn.submissionId, failedSubmissionId);
     assert.equal(failedTurn.status, "reconciliation-required");
     assert.equal("text" in failedTurn, false);
     assert.deepEqual(Object.keys(failedTurn).toSorted(), [
@@ -1007,13 +1029,13 @@ void test("native client sends publish admitted runtime turn results", async (co
         }),
         eventFrame("2", {
           kind: "submission.accepted",
-          submissionId: "sypi-1",
+          submissionId: firstSubmissionId,
           disposition: "started",
           execution: firstExecution,
         }),
         eventFrame("3", {
           kind: "submission.terminal",
-          submissionId: "sypi-1",
+          submissionId: firstSubmissionId,
           outcome: "completed",
         }),
         eventFrame("4", {
@@ -1075,22 +1097,24 @@ void test("native client sends publish admitted runtime turn results", async (co
     assert.equal((await renderer.user.clickTarget(uncertainComposer)).ok, true);
     assert.equal((await renderer.user.keyboard({ key: "Enter", modifiers: ["ctrl"] })).ok, true);
     assert.ok(primarySend);
+    assert.equal(sentFrames.length, 4);
+    const uncertainFrame = sentFrames[3];
+    assert.ok(uncertainFrame);
+    const uncertainSubmissionId = submissionIdFromFrame(uncertainFrame);
     const admissionAcknowledgment = await primarySend;
     assert.ok(admissionAcknowledgment);
     assert.equal(admissionAcknowledgment.status, "reconciliation-required");
     assert.deepEqual(admissionAcknowledgment, {
       status: "reconciliation-required",
-      sequenceId: "sypi-4",
+      sequenceId: uncertainSubmissionId,
     });
     await renderer.user.idle();
-    assert.equal(sentFrames.length, 4);
-    const uncertainFrame = sentFrames[3];
-    assert.ok(uncertainFrame);
     const uncertainRequest = parseRpcEnvelope(uncertainFrame);
     assert.equal(uncertainRequest.kind, "request");
     if (uncertainRequest.kind !== "request") throw new Error("uncertain send was not a request");
     const uncertainParameters = uncertainRequest.params as Record<string, unknown>;
-    assert.equal(uncertainParameters["sequenceId"], admissionAcknowledgment.sequenceId);
+    assert.equal(uncertainParameters["sequenceId"], uncertainSubmissionId);
+    assert.equal(admissionAcknowledgment.sequenceId, uncertainSubmissionId);
     const uncertainExecution = uncertainParameters["execution"] as Record<string, unknown>;
     assert.deepEqual(
       {
@@ -1108,7 +1132,7 @@ void test("native client sends publish admitted runtime turn results", async (co
       submissionId: admissionAcknowledgment.sequenceId,
     });
     assert.ok(recordedAdmission);
-    assert.equal(recordedAdmission.scope.submissionId, "sypi-4");
+    assert.equal(recordedAdmission.scope.submissionId, uncertainSubmissionId);
     assert.equal(recordedAdmission.recovery, "pending");
     assert.equal(recordedAdmission.effects.length, 0);
     const sequenceAfterUncertainAdmission = await openedJournal.lastSequence();
@@ -1135,7 +1159,9 @@ void test("native client sends publish admitted runtime turn results", async (co
     assert.ok(hasVisibleText("Admission uncertain · reconcile"));
 
     currentAction = "block a second ordinary Send without allocating another admission key";
-    workspace.actions["message.submit"]();
+    const submitAction = workspace.actions["message.submit"];
+    assert.ok(submitAction);
+    void submitAction();
     await renderer.user.idle();
     assert.equal(sentFrames.length, 4);
     assert.equal(await openedJournal.lastSequence(), sequenceAfterUncertainAdmission);

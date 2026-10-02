@@ -1,14 +1,18 @@
 /** @jsxImportSource sytui */
 
 import { createAppSource, type AppSource } from "sytui";
-import { Button, Stack, cx } from "sytui/ui";
+import { Button, Stack, Text, cx } from "sytui/ui";
+import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { createClientSession } from "../../../../packages/client/src/session.ts";
+import { createFileApprovalView } from "../approvals/approval.tsx";
 import { createProfileEditor, type ProfileEditorPeer } from "../profiles/editor.tsx";
 import {
   createRuntimeClientShell,
   type RuntimeClientPeer,
   type RuntimeClientSnapshot,
 } from "../shell/shell.tsx";
+import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application.ts";
+import type { RemoteWorkspaceSnapshot } from "../../../../packages/client/src/remote-profile-peer.ts";
 
 export interface ClientWorkspaceOptions {
   readonly initialSnapshot: RuntimeClientSnapshot;
@@ -16,15 +20,66 @@ export interface ClientWorkspaceOptions {
   readonly profilePeer: ProfileEditorPeer;
   readonly requestResync: (reason: string) => void;
   readonly sendFrame: RuntimeClientPeer;
+  readonly providerLabel?: string;
+  readonly initialApproval?: PrivateRuntimeApproval;
+  readonly approvalPeer?: {
+    decideApproval(approval: PrivateRuntimeApproval, decision: "approve" | "deny"): Promise<void>;
+  };
 }
 
-type WorkspaceView = "session" | "profiles";
+type WorkspaceView = "session" | "profiles" | "approval";
+
+function record(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function approvalProjection(value: unknown): PrivateRuntimeApproval | undefined {
+  if (!record(value) || !record(value["execution"])) return undefined;
+  const execution = value["execution"];
+  if (
+    ![
+      "approvalId",
+      "approvalBinding",
+      "grantId",
+      "path",
+      "resourcePath",
+      "expectedRevision",
+      "replacementDigest",
+      "replacement",
+    ].every((key) => Object.hasOwn(value, key)) ||
+    typeof value["approvalId"] !== "string" ||
+    typeof value["approvalBinding"] !== "string" ||
+    typeof value["grantId"] !== "string" ||
+    typeof value["path"] !== "string" ||
+    typeof value["resourcePath"] !== "string" ||
+    typeof value["expectedRevision"] !== "string" ||
+    typeof value["replacementDigest"] !== "string" ||
+    typeof value["replacement"] !== "string" ||
+    typeof execution["profileId"] !== "string" ||
+    typeof execution["runId"] !== "string" ||
+    typeof execution["generation"] !== "string" ||
+    typeof execution["configRevision"] !== "string"
+  )
+    return undefined;
+  return value as unknown as PrivateRuntimeApproval;
+}
+
+function selectedProfileSnapshot(snapshot: RemoteWorkspaceSnapshot): {
+  readonly snapshotFrame: Uint8Array;
+  readonly runtime: RuntimeClientSnapshot;
+} {
+  return { snapshotFrame: snapshot.snapshotFrame, runtime: snapshot.runtime };
+}
 
 /** Owns one runtime session and its persistent session/profile presentations. */
 export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let disposed = false;
-  let view: WorkspaceView = "session";
+  let view: WorkspaceView = options.initialApproval ? "approval" : "session";
   let runtimeSnapshot = options.initialSnapshot;
+  let providerLabel = options.providerLabel ?? "No provider binding configured";
+  let approval: PrivateRuntimeApproval | null = options.initialApproval ?? null;
+  let approvalStatus = approval ? "User decision required" : "";
+  let approvalPending = false;
   const shell = createRuntimeClientShell(options.initialSnapshot, options.sendFrame);
   const session = createClientSession(
     (snapshot) => {
@@ -47,6 +102,15 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let editorLive = true;
   let editor!: ReturnType<typeof createProfileEditor>;
   let unsubscribeEditor: (() => void) | undefined;
+  const actions: Record<string, () => void | Promise<void>> = {};
+  const approvalView = createFileApprovalView(
+    { approval, status: approvalStatus, pendingDecision: approvalPending },
+    {
+      approve: () => decideApproval("approve"),
+      deny: () => decideApproval("deny"),
+    },
+  );
+  const unsubscribeApproval = approvalView.source.subscribe(invalidate);
 
   function invalidate(): void {
     if (!disposed) appSource.updateState((revision) => revision + 1);
@@ -63,14 +127,95 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   function createEditor(): void {
     editorClosed = false;
     editorLive = true;
-    editor = createProfileEditor(runtimeSnapshot.profile, options.profilePeer, () => {
-      if (disposed || editorClosed) return;
-      editorClosed = true;
-      view = "session";
-      stopEditor();
-      invalidate();
-    });
+    editor = createProfileEditor(
+      runtimeSnapshot.profile,
+      options.profilePeer,
+      () => {
+        if (disposed || editorClosed) return;
+        editorClosed = true;
+        view = approval ? "approval" : "session";
+        stopEditor();
+        invalidate();
+      },
+      (snapshot) => applyProfileSnapshot(snapshot),
+      (snapshot) => {
+        refreshProfileActions();
+        if (snapshot) applyProfileSnapshot(snapshot);
+      },
+    );
     unsubscribeEditor = editor.source.subscribe(invalidate);
+    refreshProfileActions();
+  }
+
+  function refreshApprovalView(): void {
+    approvalView.update({ approval, status: approvalStatus, pendingDecision: approvalPending });
+  }
+
+  function applyProfileSnapshot(snapshot: RemoteWorkspaceSnapshot): void {
+    if (disposed) return;
+    const selected = selectedProfileSnapshot(snapshot);
+    const result = session.replaceSnapshot(selected.snapshotFrame, selected.runtime);
+    if (result.status !== "applied") {
+      options.requestResync("profile-session-snapshot-rejected");
+      return;
+    }
+    runtimeSnapshot = selected.runtime;
+    providerLabel = snapshot.providerLabel;
+    shell.updateSnapshot(runtimeSnapshot);
+    if (snapshot.pendingApproval) {
+      view = "approval";
+      setApproval(
+        snapshot.pendingApproval,
+        "User decision required · model output cannot authorize this edit",
+      );
+    } else if (approval) {
+      setApproval(null, "No pending file approval");
+    }
+    invalidate();
+  }
+
+  function refreshProfileActions(): void {
+    if (!options.profilePeer.listProfiles || !options.profilePeer.profileCommandId) return;
+    for (const profile of options.profilePeer.listProfiles()) {
+      const commandId = options.profilePeer.profileCommandId(profile.id);
+      actions[commandId] = () => (disposed ? undefined : editor.selectProfile(profile.id));
+    }
+  }
+
+  function setApproval(next: PrivateRuntimeApproval | null, status: string): void {
+    approval = next;
+    approvalPending = false;
+    approvalStatus = status;
+    refreshApprovalView();
+    invalidate();
+  }
+
+  function decideApproval(decision: "approve" | "deny"): void {
+    const target = approval;
+    if (disposed || !target || approvalPending || !options.approvalPeer) return;
+    approvalPending = true;
+    approvalStatus =
+      decision === "approve" ? "Sending approval to runtime" : "Sending denial to runtime";
+    refreshApprovalView();
+    void options.approvalPeer.decideApproval(target, decision).then(
+      () => {
+        if (disposed || approval?.approvalId !== target.approvalId) return null;
+        setApproval(
+          null,
+          decision === "approve"
+            ? "Runtime accepted this approval"
+            : "File edit denied; no edit authorized",
+        );
+        return null;
+      },
+      () => {
+        if (disposed || approval?.approvalId !== target.approvalId) return null;
+        approvalPending = false;
+        approvalStatus = "Decision rejected · review the unchanged request";
+        refreshApprovalView();
+        return null;
+      },
+    );
   }
 
   const appSource = createAppSource({
@@ -78,11 +223,14 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     render: (_revision, context) => {
       const columns = context?.viewport.columns ?? 80;
       const rows = context?.viewport.rows ?? 24;
-      const activeSource = view === "session" ? shell.source : editor.source;
-      const child = activeSource.render(activeSource.getSnapshot(), {
-        // The public navigation buttons occupy three rows in the native layout.
-        viewport: { columns, rows: Math.max(1, rows - 3) },
-      });
+      // The public navigation buttons occupy three rows in the native layout.
+      const childContext = { viewport: { columns, rows: Math.max(1, rows - 3) } };
+      const child =
+        view === "session"
+          ? shell.source.render(shell.source.getSnapshot(), childContext)
+          : view === "profiles"
+            ? editor.source.render(editor.source.getSnapshot(), childContext)
+            : approvalView.source.render(approvalView.source.getSnapshot(), childContext);
 
       return (
         <Stack className={cx("col", "h-full", "overflow-clip", "bg-canvas")} direction="column">
@@ -103,6 +251,15 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             >
               Profiles
             </Button>
+            <Button
+              label="Approvals"
+              commandId="workspace.approvals"
+              disabled={view === "approval"}
+              className="bg-surface"
+            >
+              Approvals
+            </Button>
+            <Text className="fg-muted" text={providerLabel} tone="muted" />
           </Stack>
           <Stack className={cx("col", "grow", "overflow-clip")} direction="column">
             {child}
@@ -111,8 +268,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       );
     },
   });
-
-  createEditor();
 
   const source: AppSource<number> = {
     getSnapshot: () => appSource.getSnapshot(),
@@ -125,6 +280,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       stopEditor();
       appSource.dispose();
       shell.dispose();
+      unsubscribeApproval();
+      approvalView.dispose();
     },
   };
 
@@ -141,9 +298,16 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     invalidate();
   }
 
-  const actions = {
+  function showApprovals(): void {
+    if (disposed) return;
+    view = "approval";
+    invalidate();
+  }
+
+  Object.assign(actions, {
     "workspace.session": showSession,
     "workspace.profiles": showProfiles,
+    "workspace.approvals": showApprovals,
     "message.submit": () => {
       if (!disposed) shell.submit();
     },
@@ -174,9 +338,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "profile.delete.dismiss": () => {
       if (!disposed) editor.cancelDelete();
     },
-    "profile.theme.toggle": () => {
-      if (!disposed) editor.toggleTheme();
-    },
+    "profile.theme.toggle": () => (disposed ? undefined : editor.toggleTheme()),
     "profile.theme.revert": () => {
       if (!disposed) editor.revertTheme();
     },
@@ -189,21 +351,123 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "profile.appearance.follow": () => {
       if (!disposed) editor.followAppearanceSource();
     },
-    "profile.discard": () => {
-      if (!disposed) editor.discard();
+    "profile.discard": () => (disposed ? undefined : editor.discard()),
+    "profile.save": () => (disposed ? undefined : editor.save()),
+    "profile.create": () => (disposed ? undefined : editor.create()),
+    "profile.copy": () => (disposed ? undefined : editor.saveAsCopy()),
+    "profile.select.open": () => {
+      if (!disposed) editor.openProfileOptions();
     },
-    "profile.save": () => {
-      if (!disposed) editor.save();
+    "profile.select.close": () => {
+      if (!disposed) editor.closeProfileOptions();
     },
-    "profile.create": () => {
-      if (!disposed) editor.create();
-    },
-    "profile.copy": () => {
-      if (!disposed) editor.saveAsCopy();
-    },
-  };
+    "approval.approve": () => decideApproval("approve"),
+    "approval.deny": () => decideApproval("deny"),
+  });
 
   const unsubscribeShell = shell.source.subscribe(invalidate);
+  createEditor();
 
-  return { actions, session, source };
+  return {
+    actions,
+    session,
+    source,
+    getPendingApproval: () => approval,
+    receiveNotification(frame: Uint8Array): void {
+      if (disposed) return;
+      let envelope;
+      try {
+        envelope = parseRpcEnvelope(frame);
+      } catch {
+        options.requestResync("invalid-runtime-notification");
+        return;
+      }
+      if (envelope.kind !== "notification" || !record(envelope.params)) return;
+      const params = envelope.params;
+      if (envelope.method === "runtime.session.event") {
+        if (typeof params["frame"] !== "string") {
+          options.requestResync("invalid-runtime-event-notification");
+          return;
+        }
+        const result = session.receiveEventFrames([new TextEncoder().encode(params["frame"])]);
+        if (result.status !== "applied") options.requestResync("runtime-event-replay-required");
+      } else if (envelope.method === "runtime.session.progress") {
+        if (
+          typeof params["submissionId"] !== "string" ||
+          params["profileId"] !== runtimeSnapshot.profile.id ||
+          typeof params["text"] !== "string"
+        )
+          return;
+        const id = `assistant-${params["submissionId"]}`;
+        const previous = runtimeSnapshot.transcript.filter((entry) => entry.id !== id);
+        runtimeSnapshot = {
+          ...runtimeSnapshot,
+          transcript: [
+            ...previous,
+            {
+              id,
+              kind: "assistant",
+              status: "running",
+              title: "assistant",
+              content: params["text"],
+            },
+          ],
+        };
+        shell.updateSnapshot(runtimeSnapshot);
+      } else if (envelope.method === "runtime.session.terminal") {
+        if (typeof params["submissionId"] !== "string") return;
+        const id = `assistant-${params["submissionId"]}`;
+        const existing = runtimeSnapshot.transcript.find((entry) => entry.id === id);
+        const content =
+          typeof params["text"] === "string"
+            ? params["text"]
+            : (existing?.content ?? "Run finished without a saved reply");
+        runtimeSnapshot = {
+          ...runtimeSnapshot,
+          transcript: [
+            ...runtimeSnapshot.transcript.filter((entry) => entry.id !== id),
+            {
+              id,
+              kind: "assistant",
+              status: params["status"] === "completed" ? "completed" : "failed",
+              title: "assistant",
+              content,
+            },
+          ],
+        };
+        shell.updateSnapshot(runtimeSnapshot);
+        if (approval?.execution.runId) setApproval(null, "File decision settled");
+      } else if (envelope.method === "runtime.approval.pending") {
+        const next = approvalProjection(params);
+        if (!next) return;
+        view = "approval";
+        setApproval(next, "User decision required · model output cannot authorize this edit");
+      }
+      invalidate();
+    },
+    updateSnapshot(
+      next: RuntimeClientSnapshot,
+      frame: Uint8Array,
+      pendingApproval: PrivateRuntimeApproval | undefined,
+    ): void {
+      if (disposed) return;
+      const result = session.replaceSnapshot(frame, next);
+      if (result.status !== "applied") {
+        options.requestResync("runtime-snapshot-rejected");
+        return;
+      }
+      runtimeSnapshot = next;
+      shell.updateSnapshot(next);
+      if (pendingApproval) {
+        view = "approval";
+        setApproval(
+          pendingApproval,
+          "User decision required · model output cannot authorize this edit",
+        );
+      } else if (approval) {
+        setApproval(null, "No pending file approval");
+      }
+      invalidate();
+    },
+  };
 }

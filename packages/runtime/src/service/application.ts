@@ -1,0 +1,1146 @@
+import { createHash, randomUUID } from "node:crypto";
+import { lstatSync, realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
+import {
+  replayEventProjection,
+  type EventHistoryIdentity,
+  type EventProjection,
+  type EventEnvelope,
+  type LifecycleEvent,
+} from "../../../protocol/src/event-contract.ts";
+import {
+  encodeRpcNotification,
+  encodeRpcResponse,
+  parseRpcEnvelope,
+  type RpcCallEnvelope,
+  type RpcParams,
+} from "../../../protocol/src/rpc-envelope.ts";
+import {
+  parseControlFrame,
+  type ControlObject,
+  type ControlValue,
+} from "../../../protocol/src/session-contract.ts";
+import {
+  type ProfileDraftCatalog,
+  type ProfileDraftAppearanceDetachResult,
+  type ProfileDraftAppearanceFreezeResult,
+  type ProfileDraftAppearanceFollowResult,
+  type ProfileDraftCopyResult,
+  type ProfileDraftCreateResult,
+  type ProfileDraftSaveResult,
+} from "../profiles/drafts.ts";
+import { openPrivateProfileCatalog } from "../profiles/private-store.ts";
+import {
+  type ProfileDefinition,
+  type ResolvedProfile,
+  type SectionSchemas,
+} from "../profiles/resolve.ts";
+import {
+  startPrivateLocalService,
+  type PrivateLocalPrincipal,
+  type PrivateLocalService,
+} from "./local-service.ts";
+import { openJournal, type Journal } from "../storage/journal.ts";
+import {
+  openSessionViewStore,
+  type SavedSessionView,
+  type SessionViewStore,
+} from "../storage/session-views.ts";
+import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
+import { createClientSubmitHandler } from "../sessions/client-submit.ts";
+import {
+  createRuntimeClientPeer,
+  type ClientTurnDisplayResult,
+} from "../sessions/client-turn-peer.ts";
+import {
+  type ManagedFileApprovalRequest,
+  type ManagedFileOwnerPort,
+  type ManagedFileUserPolicy,
+} from "../tools/managed-files.ts";
+import type { ResponsesSelection } from "../providers/responses.ts";
+
+const CLIENT_ID = "private-user";
+const HISTORY_ID = "private-history-v1";
+const MAX_HISTORY_ENTRIES = 32;
+const MAX_HISTORY_TEXT = 4_096;
+// ponytail: one active local turn; add per-profile queues only when concurrency is needed.
+const MAX_ACTIVE_SESSIONS = 1;
+
+export interface PrivateRuntimeProvider {
+  readonly label: string;
+  readonly credentialReference: string;
+  readonly modelReference: string;
+  readonly selection: ResponsesSelection;
+  readonly fetcher: typeof fetch;
+}
+
+export interface PrivateRuntimeApplicationOptions {
+  readonly stateDirectory: string;
+  readonly workspaceDirectory: string;
+  readonly provider?: PrivateRuntimeProvider;
+  readonly grants?: ManagedFileUserPolicy["grants"];
+}
+
+export interface PrivateRuntimeProfileSummary {
+  readonly id: string;
+  readonly label: string;
+  readonly revision: string;
+}
+
+export interface PrivateRuntimeSnapshot {
+  readonly frame: string;
+  readonly profile: { readonly id: string; readonly label: string };
+  readonly profiles: readonly PrivateRuntimeProfileSummary[];
+  readonly transcript: readonly {
+    readonly id: string;
+    readonly kind: "assistant";
+    readonly status: "completed" | "failed";
+    readonly title: string;
+    readonly content: string;
+  }[];
+  readonly providerLabel: string;
+  readonly pendingApproval?: PrivateRuntimeApproval;
+}
+
+export interface PrivateRuntimeApplication {
+  readonly socketPath: string;
+  readonly credentialPaths: PrivateLocalService["credentialPaths"];
+  waitForActiveDispatches(): Promise<void>;
+  close(): Promise<void>;
+}
+
+interface SessionContext {
+  profile: ProfileDefinition;
+  readonly identity: EventHistoryIdentity;
+  snapshotFrame: Uint8Array;
+  execution: {
+    readonly profileId: string;
+    readonly runId: string;
+    readonly generation: string;
+    readonly configRevision: string;
+  };
+  readyId: string;
+  readonly frames: Uint8Array[];
+  projection: EventProjection;
+}
+
+interface PendingApproval {
+  readonly request: ManagedFileApprovalRequest;
+  readonly replacementDigest: string;
+  readonly resolve: (value: { readonly approvalId: string } | undefined) => void;
+}
+
+export interface PrivateRuntimeApproval {
+  readonly approvalId: string;
+  readonly approvalBinding: string;
+  readonly execution: ManagedFileApprovalRequest["execution"];
+  readonly grantId: string;
+  readonly path: string;
+  readonly resourcePath: string;
+  readonly expectedRevision: string;
+  readonly replacementDigest: string;
+  readonly replacement: string;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
+  return (
+    Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key))
+  );
+}
+
+function identifier(value: unknown): value is string {
+  return (
+    typeof value === "string" && value.length > 0 && value.length <= 256 && !value.includes("\0")
+  );
+}
+
+function objectParams(
+  value: RpcParams | undefined,
+  keys: readonly string[],
+): Record<string, unknown> | undefined {
+  if (!isRecord(value) || !exactKeys(value, keys)) return undefined;
+  return value;
+}
+
+function controlValue(value: unknown): ControlValue {
+  const json = JSON.stringify(value);
+  if (json === undefined) throw new TypeError("runtime response is not JSON-compatible");
+  return parseControlFrame(new TextEncoder().encode(`${json}\n`)).value;
+}
+
+function response(
+  call: Extract<RpcCallEnvelope, { kind: "request" }>,
+  result: unknown,
+): Uint8Array {
+  return encodeRpcResponse(call.id, { result: controlValue(result) });
+}
+
+function rpcError(
+  call: Extract<RpcCallEnvelope, { kind: "request" }>,
+  code: number,
+  message: string,
+): Uint8Array {
+  return encodeRpcResponse(call.id, { error: { code, message } });
+}
+
+function notify(
+  sendFrame: (frame: Uint8Array) => boolean,
+  method: string,
+  params: unknown,
+): boolean {
+  return sendFrame(encodeRpcNotification(method, controlValue(params) as ControlObject));
+}
+
+function asJsonFrame(value: unknown): Uint8Array {
+  const json = JSON.stringify(value);
+  if (json === undefined) throw new TypeError("runtime view is not JSON-compatible");
+  return new TextEncoder().encode(`${json}\n`);
+}
+
+function savedProjectionFrame(
+  identity: EventHistoryIdentity,
+  projection: EventProjection,
+): Uint8Array {
+  return asJsonFrame({
+    kind: "snapshot",
+    version: projection.version,
+    identity,
+    cursor: projection.cursor,
+    state: {
+      submissions: projection.submissions,
+      completedStreams: projection.completedStreams,
+      waitingApprovals: projection.waitingApprovals,
+      runtime: projection.runtime,
+    },
+    recent: projection.recent,
+  });
+}
+
+function eventFrame(
+  identity: EventHistoryIdentity,
+  cursor: string,
+  event: LifecycleEvent,
+): Uint8Array {
+  const envelope: EventEnvelope = {
+    kind: "event",
+    version: { major: 1, minor: 0 },
+    identity,
+    cursor,
+    event,
+  };
+  return asJsonFrame(envelope);
+}
+
+function digest(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+function privateStatePrecondition(stateDirectory: string): void {
+  let stat;
+  try {
+    stat = lstatSync(resolve(stateDirectory));
+  } catch {
+    throw new Error("private runtime state directory must be pre-created");
+  }
+  if (!stat.isDirectory() || stat.isSymbolicLink())
+    throw new Error("private runtime state directory must be a real directory");
+}
+
+const schemas: SectionSchemas = {
+  authReferences: {
+    kind: "object",
+    fields: {
+      credentialReference: { kind: "string", binding: "credential" },
+      modelReference: { kind: "string", binding: "model" },
+    },
+  },
+  appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
+  permissionRequests: { kind: "object", fields: {} },
+  pluginConfiguration: { kind: "namespaces" },
+};
+
+function defaultSections(
+  provider: PrivateRuntimeProvider | undefined,
+): ProfileDefinition["sections"] {
+  return {
+    ...(provider === undefined
+      ? {}
+      : {
+          authReferences: {
+            local: {
+              credentialReference: provider.credentialReference,
+              modelReference: provider.modelReference,
+            },
+          },
+        }),
+    appearance: { local: { theme: "light" } },
+  };
+}
+
+function defaultBindings(provider: PrivateRuntimeProvider | undefined) {
+  const credential = new Set<string>();
+  const model = new Set<string>();
+  if (provider) {
+    credential.add(provider.credentialReference);
+    model.add(provider.modelReference);
+  }
+  return { credential, model };
+}
+
+function builtIn(provider: PrivateRuntimeProvider | undefined) {
+  return {
+    revision: "private-runtime-v1",
+    sections: {
+      authReferences: provider
+        ? {
+            credentialReference: provider.credentialReference,
+            modelReference: provider.modelReference,
+          }
+        : {},
+      appearance: { theme: "light" },
+      permissionRequests: {},
+      pluginConfiguration: {},
+    },
+  };
+}
+
+function profileSummary(profile: ProfileDefinition): PrivateRuntimeProfileSummary {
+  return { id: profile.id, label: profile.displayName, revision: profile.revision };
+}
+
+function resolvedView(catalog: ProfileDraftCatalog, profileId: string) {
+  return {
+    profile: catalog.resolve(CLIENT_ID, profileId),
+    appearanceSourceKind: catalog.getAppearanceSourceKind(CLIENT_ID, profileId) ?? "none",
+    appearanceFollowSourceId: catalog.getAppearanceFollowSourceId(CLIENT_ID, profileId) ?? null,
+    hasUnsavedChanges: catalog.hasUnsavedChanges(CLIENT_ID, profileId),
+  };
+}
+
+function publicApproval(
+  approvalId: string,
+  request: ManagedFileApprovalRequest,
+): PrivateRuntimeApproval {
+  return {
+    approvalId,
+    approvalBinding: request.approvalBinding,
+    execution: request.execution,
+    grantId: request.grantId,
+    path: request.path,
+    resourcePath: request.resourcePath,
+    expectedRevision: request.expectedRevision,
+    replacementDigest: `sha256:${digest(request.replacement)}`,
+    replacement: request.replacement,
+  };
+}
+
+function encodeApprovalBinding(value: unknown): PrivateRuntimeApproval | undefined {
+  if (
+    !isRecord(value) ||
+    !exactKeys(value, [
+      "approvalId",
+      "approvalBinding",
+      "execution",
+      "grantId",
+      "path",
+      "resourcePath",
+      "expectedRevision",
+      "replacementDigest",
+      "replacement",
+    ])
+  )
+    return undefined;
+  const execution = value["execution"];
+  if (
+    !identifier(value["approvalId"]) ||
+    !identifier(value["approvalBinding"]) ||
+    !identifier(value["grantId"]) ||
+    !identifier(value["path"]) ||
+    !identifier(value["resourcePath"]) ||
+    !identifier(value["expectedRevision"]) ||
+    !identifier(value["replacementDigest"]) ||
+    typeof value["replacement"] !== "string" ||
+    !isRecord(execution) ||
+    !exactKeys(execution, ["profileId", "runId", "generation", "configRevision"]) ||
+    !identifier(execution["profileId"]) ||
+    !identifier(execution["runId"]) ||
+    !identifier(execution["generation"]) ||
+    !identifier(execution["configRevision"])
+  ) {
+    return undefined;
+  }
+  return value as unknown as PrivateRuntimeApproval;
+}
+
+function sameApproval(left: PrivateRuntimeApproval, right: PrivateRuntimeApproval): boolean {
+  return (
+    left.approvalId === right.approvalId &&
+    left.approvalBinding === right.approvalBinding &&
+    left.grantId === right.grantId &&
+    left.path === right.path &&
+    left.resourcePath === right.resourcePath &&
+    left.expectedRevision === right.expectedRevision &&
+    left.replacementDigest === right.replacementDigest &&
+    left.replacement === right.replacement &&
+    left.execution.profileId === right.execution.profileId &&
+    left.execution.runId === right.execution.runId &&
+    left.execution.generation === right.execution.generation &&
+    left.execution.configRevision === right.execution.configRevision
+  );
+}
+
+function transcript(views: readonly SavedSessionView[]) {
+  return views.slice(-MAX_HISTORY_ENTRIES).map((view) => ({
+    id: `assistant-${view.submissionId}`,
+    kind: "assistant" as const,
+    status: view.status === "completed" ? ("completed" as const) : ("failed" as const),
+    title: view.status === "completed" ? "assistant" : "saved run status",
+    content:
+      view.text?.slice(0, MAX_HISTORY_TEXT) ??
+      (view.effectStatus === "outcome-unknown"
+        ? "Operation outcome unknown. No automatic replay was attempted."
+        : view.status),
+  }));
+}
+
+function initialSession(
+  stateDirectory: string,
+  profile: ProfileDefinition,
+  canSubmit: boolean,
+): SessionContext {
+  const identity: EventHistoryIdentity = Object.freeze({
+    runtimeId: `private-${digest(realpathSync(stateDirectory)).slice(0, 32)}`,
+    historyId: HISTORY_ID,
+    sessionId: profile.id,
+  });
+  const execution = Object.freeze({
+    profileId: profile.id,
+    runId: randomUUID(),
+    generation: randomUUID(),
+    configRevision: `sha256:${digest(profile.revision)}`,
+  });
+  const readyId = `ready-${randomUUID()}`;
+  const accepted: LifecycleEvent = {
+    kind: "submission.accepted",
+    submissionId: readyId,
+    disposition: "started",
+    execution,
+  };
+  const first = canSubmit ? eventFrame(identity, "1", accepted) : undefined;
+  const raw = {
+    kind: "snapshot",
+    version: { major: 1, minor: 0 },
+    identity,
+    cursor: canSubmit ? "1" : "0",
+    state: {
+      submissions: canSubmit
+        ? [{ submissionId: readyId, disposition: "started", execution, terminal: null }]
+        : [],
+      completedStreams: [],
+      waitingApprovals: [],
+      runtime: canSubmit ? "active" : "quiescent",
+    },
+    recent: first ? [parseControlFrame(first).value] : [],
+  };
+  const snapshotFrame = asJsonFrame(raw);
+  const replay = replayEventProjection(snapshotFrame, []);
+  if (replay.status !== "applied") throw new Error("private runtime initial snapshot is invalid");
+  return {
+    profile,
+    identity,
+    snapshotFrame,
+    execution,
+    readyId,
+    frames: [],
+    projection: replay.projection,
+  };
+}
+
+function appendEvent(
+  session: SessionContext,
+  event: LifecycleEvent,
+  sendFrame?: (frame: Uint8Array) => boolean,
+): boolean {
+  const cursor = (BigInt(session.projection.cursor) + 1n).toString();
+  const frame = eventFrame(session.identity, cursor, event);
+  const nextFrames = [...session.frames, frame];
+  const result = replayEventProjection(session.snapshotFrame, nextFrames);
+  if (result.status !== "applied")
+    throw new Error(`runtime lifecycle event rejected: ${result.reason}`);
+  session.frames.push(frame);
+  session.projection = result.projection;
+  if (session.frames.length >= 48) {
+    // Keep a small replay tail; the canonical view remains a snapshot, never a producer receipt.
+    const nextSnapshot = savedProjectionFrame(session.identity, session.projection);
+    const checked = replayEventProjection(nextSnapshot, []);
+    if (checked.status !== "applied") throw new Error("runtime replay snapshot is invalid");
+    session.frames.splice(0);
+    session.projection = checked.projection;
+    // The snapshot bytes are immutable per session context; rebase is only needed at cycle boundaries.
+    session.snapshotFrame = nextSnapshot;
+  }
+  if (!sendFrame) return true;
+  return notify(sendFrame, "runtime.session.event", { frame: new TextDecoder().decode(frame) });
+}
+
+function snapshotFor(
+  session: SessionContext,
+  catalog: ReturnType<typeof openPrivateProfileCatalog>,
+  views: SessionViewStore,
+  provider: PrivateRuntimeProvider | undefined,
+  pendingApproval?: PrivateRuntimeApproval,
+): PrivateRuntimeSnapshot {
+  const persisted = views.loadSessionView(session.identity);
+  const currentFrame = savedProjectionFrame(session.identity, session.projection);
+  return {
+    frame: new TextDecoder().decode(currentFrame),
+    profile: { id: session.profile.id, label: session.profile.displayName },
+    profiles: catalog.listProfiles().map(profileSummary),
+    transcript: transcript(persisted),
+    providerLabel: provider?.label ?? "No provider binding configured",
+    ...(pendingApproval === undefined ? {} : { pendingApproval }),
+  };
+}
+
+function sameExecution(left: SessionContext["execution"], right: unknown): boolean {
+  return (
+    isRecord(right) &&
+    left.profileId === right["profileId"] &&
+    left.runId === right["runId"] &&
+    left.generation === right["generation"] &&
+    left.configRevision === right["configRevision"]
+  );
+}
+
+function executionOf(admitted: { readonly execution: SessionContext["execution"] }) {
+  return Object.freeze({ ...admitted.execution });
+}
+
+function selectionFor(
+  profile: ResolvedProfile,
+  provider: PrivateRuntimeProvider | undefined,
+): ResponsesSelection | undefined {
+  if (!provider || profile.draftError) return undefined;
+  const references = profile.sections.authReferences.values;
+  return references["credentialReference"] === provider.credentialReference &&
+    references["modelReference"] === provider.modelReference
+    ? Object.freeze({ ...provider.selection })
+    : undefined;
+}
+
+/** Opens the existing private stores and socket without resuming any saved producer work. */
+export async function startPrivateRuntimeApplication(
+  options: PrivateRuntimeApplicationOptions,
+): Promise<PrivateRuntimeApplication> {
+  privateStatePrecondition(options.stateDirectory);
+  const stateDirectory = resolve(options.stateDirectory);
+  const workspaceDirectory = resolve(options.workspaceDirectory);
+  const refs = defaultBindings(options.provider);
+  const profileCatalog = openPrivateProfileCatalog({
+    profiles: new Map(),
+    schemas,
+    builtin: builtIn(options.provider),
+    bindings: refs,
+    stateDirectory,
+    workspaceDirectory,
+  });
+  if (profileCatalog.listProfiles().length === 0) {
+    const initial = profileCatalog.createProfile(
+      randomUUID(),
+      "Default",
+      defaultSections(options.provider),
+    );
+    if (initial.status !== "created")
+      throw new Error("could not create the initial private profile");
+  }
+
+  const views = openSessionViewStore({ stateDirectory, workspaceDirectory });
+  let journal: Journal;
+  try {
+    journal = await openJournal(join(stateDirectory, "journal.sqlite"));
+  } catch (error) {
+    throw new Error("could not open the private runtime journal", { cause: error });
+  }
+  const activeSessions = new Set<string>();
+  const activeDispatches = new Set<Promise<void>>();
+  const pendingApprovals = new Map<string, PendingApproval>();
+  const approvalChannels = new Map<string, (frame: Uint8Array) => boolean>();
+  const pendingApprovalSnapshot = (): PrivateRuntimeApproval | undefined => {
+    for (const [approvalId, pending] of pendingApprovals) {
+      return publicApproval(approvalId, pending.request);
+    }
+    return undefined;
+  };
+  let closing = false;
+  let selectedId = profileCatalog.listProfiles()[0]?.id;
+  if (!selectedId) throw new Error("private runtime has no available profile");
+  const selectedEntry = profileCatalog.loadProfile(selectedId);
+  if (selectedEntry?.status !== "available")
+    throw new Error("selected private profile is unavailable");
+  let session = initialSession(
+    stateDirectory,
+    selectedEntry.definition,
+    options.provider !== undefined,
+  );
+  const runtime = new RuntimeFileExecutionOwner({
+    workspaceRoot: workspaceDirectory,
+    policy: { grants: options.grants ?? [] },
+    profiles: profileCatalog,
+    journal,
+    owner: {
+      requestEdit: (request) =>
+        new Promise((resolveApproval) => {
+          const sendFrame = approvalChannels.get(request.execution.runId);
+          if (!sendFrame) {
+            resolveApproval(undefined);
+            return;
+          }
+          const approvalId = randomUUID();
+          const projected = publicApproval(approvalId, request);
+          pendingApprovals.set(approvalId, {
+            request,
+            replacementDigest: projected.replacementDigest,
+            resolve: resolveApproval,
+          });
+          if (!notify(sendFrame, "runtime.approval.pending", projected)) {
+            pendingApprovals.delete(approvalId);
+            resolveApproval(undefined);
+          }
+        }),
+      isRevoked: () => false,
+      isRevokedNow: () => false,
+    } satisfies ManagedFileOwnerPort,
+  });
+  let service: PrivateLocalService | undefined;
+
+  const dispatchCore = async (
+    frame: Uint8Array,
+    principal: PrivateLocalPrincipal,
+    sendFrame: (frame: Uint8Array) => boolean,
+  ): Promise<Uint8Array | undefined> => {
+    let call: RpcCallEnvelope;
+    try {
+      const parsed = parseRpcEnvelope(frame);
+      if (parsed.kind !== "request" && parsed.kind !== "notification") return undefined;
+      call = parsed;
+    } catch {
+      return undefined;
+    }
+    if (call.kind !== "request") return undefined;
+    if (closing && call.method !== "client.approval.decide")
+      return rpcError(call, -32011, "runtime is draining admitted work");
+    const userOnly = new Set([
+      "client.runtime.open",
+      "client.profile.list",
+      "client.profile.open",
+      "client.profile.theme.set",
+      "client.profile.appearance.follow",
+      "client.profile.appearance.freeze",
+      "client.profile.appearance.detach",
+      "client.profile.theme.revert",
+      "client.profile.discard",
+      "client.profile.save",
+      "client.profile.create",
+      "client.profile.copy",
+      "client.profile.delete",
+      "client.profile.select",
+      "client.session.submit",
+      "client.approval.decide",
+    ]);
+    if (userOnly.has(call.method) && principal !== "user")
+      return rpcError(call, -32001, "user principal required");
+
+    try {
+      switch (call.method) {
+        case "client.runtime.open":
+        case "client.profile.list":
+          if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
+          return response(
+            call,
+            snapshotFor(
+              session,
+              profileCatalog,
+              views,
+              options.provider,
+              pendingApprovalSnapshot(),
+            ),
+          );
+        case "client.profile.open": {
+          const params = objectParams(call.params, ["profileId"]);
+          if (!params || !identifier(params["profileId"]))
+            return rpcError(call, -32602, "invalid profile identity");
+          const profileId = params["profileId"];
+          const entry = profileCatalog.loadProfile(profileId);
+          if (entry?.status !== "available")
+            return rpcError(call, -32004, "profile is unavailable");
+          profileCatalog.openDraft(CLIENT_ID, profileId);
+          return response(call, resolvedView(profileCatalog, profileId));
+        }
+        case "client.profile.theme.set": {
+          const params = objectParams(call.params, ["profileId", "theme"]);
+          if (
+            !params ||
+            !identifier(params["profileId"]) ||
+            (params["theme"] !== "light" && params["theme"] !== "dark")
+          )
+            return rpcError(call, -32602, "invalid profile theme");
+          const profileId = params["profileId"];
+          profileCatalog.openDraft(CLIENT_ID, profileId);
+          const draft = profileCatalog.getDraft(CLIENT_ID, profileId);
+          if (!draft) return rpcError(call, -32004, "profile is unavailable");
+          const appearance = draft.sections.appearance ?? {};
+          profileCatalog.updateDraft(CLIENT_ID, profileId, {
+            ...draft.sections,
+            appearance: {
+              ...appearance,
+              local: { ...appearance.local, theme: params["theme"] },
+            },
+          });
+          return response(call, resolvedView(profileCatalog, profileId));
+        }
+        case "client.profile.appearance.follow": {
+          const params = objectParams(call.params, ["profileId", "sourceProfileId"]);
+          if (!params || !identifier(params["profileId"]) || !identifier(params["sourceProfileId"]))
+            return rpcError(call, -32602, "invalid appearance source");
+          const profileId = params["profileId"];
+          profileCatalog.openDraft(CLIENT_ID, profileId);
+          const result: ProfileDraftAppearanceFollowResult =
+            profileCatalog.setAppearanceFollowSource(
+              CLIENT_ID,
+              profileId,
+              params["sourceProfileId"],
+            );
+          return response(call, { result, ...resolvedView(profileCatalog, profileId) });
+        }
+        case "client.profile.appearance.freeze": {
+          const params = objectParams(call.params, ["profileId"]);
+          if (!params || !identifier(params["profileId"]))
+            return rpcError(call, -32602, "invalid profile identity");
+          const profileId = params["profileId"];
+          const result: ProfileDraftAppearanceFreezeResult =
+            profileCatalog.freezeFollowedAppearance(CLIENT_ID, profileId);
+          return response(call, { result, ...resolvedView(profileCatalog, profileId) });
+        }
+        case "client.profile.appearance.detach": {
+          const params = objectParams(call.params, ["profileId"]);
+          if (!params || !identifier(params["profileId"]))
+            return rpcError(call, -32602, "invalid profile identity");
+          const profileId = params["profileId"];
+          const result: ProfileDraftAppearanceDetachResult = profileCatalog.detachAppearanceSource(
+            CLIENT_ID,
+            profileId,
+          );
+          return response(call, { result, ...resolvedView(profileCatalog, profileId) });
+        }
+        case "client.profile.theme.revert": {
+          const params = objectParams(call.params, ["profileId"]);
+          if (!params || !identifier(params["profileId"]))
+            return rpcError(call, -32602, "invalid profile identity");
+          const profileId = params["profileId"];
+          const draft =
+            profileCatalog.getDraft(CLIENT_ID, profileId) ??
+            profileCatalog.openDraft(CLIENT_ID, profileId);
+          const appearance = draft.sections.appearance;
+          const local = appearance?.local;
+          let changed = false;
+          if (local && Object.hasOwn(local, "theme")) {
+            const nextLocal = { ...local };
+            Reflect.deleteProperty(nextLocal, "theme");
+            const next = { ...appearance, local: nextLocal };
+            if (Object.keys(nextLocal).length === 0) Reflect.deleteProperty(next, "local");
+            profileCatalog.updateDraft(CLIENT_ID, profileId, {
+              ...draft.sections,
+              appearance: next,
+            });
+            changed = true;
+          }
+          return response(call, { changed, ...resolvedView(profileCatalog, profileId) });
+        }
+        case "client.profile.discard": {
+          const params = objectParams(call.params, ["profileId"]);
+          if (!params || !identifier(params["profileId"]))
+            return rpcError(call, -32602, "invalid profile identity");
+          const profileId = params["profileId"];
+          const discarded = profileCatalog.discardDraft(CLIENT_ID, profileId);
+          if (discarded) profileCatalog.openDraft(CLIENT_ID, profileId);
+          return response(call, { discarded, ...resolvedView(profileCatalog, profileId) });
+        }
+        case "client.profile.save": {
+          const params = objectParams(call.params, ["profileId"]);
+          if (!params || !identifier(params["profileId"]))
+            return rpcError(call, -32602, "invalid profile identity");
+          const result: ProfileDraftSaveResult = profileCatalog.saveDraft(
+            CLIENT_ID,
+            params["profileId"],
+          );
+          return response(call, {
+            result,
+            profiles: profileCatalog.listProfiles().map(profileSummary),
+          });
+        }
+        case "client.profile.create": {
+          const params = objectParams(call.params, ["displayName"]);
+          if (!params || typeof params["displayName"] !== "string")
+            return rpcError(call, -32602, "invalid profile name");
+          const result: ProfileDraftCreateResult = profileCatalog.createProfile(
+            randomUUID(),
+            params["displayName"],
+          );
+          return response(call, {
+            result,
+            profiles: profileCatalog.listProfiles().map(profileSummary),
+          });
+        }
+        case "client.profile.copy": {
+          const params = objectParams(call.params, ["profileId", "displayName"]);
+          if (
+            !params ||
+            !identifier(params["profileId"]) ||
+            typeof params["displayName"] !== "string"
+          )
+            return rpcError(call, -32602, "invalid profile copy request");
+          const result: ProfileDraftCopyResult = profileCatalog.saveDraftAsCopy(
+            CLIENT_ID,
+            params["profileId"],
+            randomUUID(),
+            params["displayName"],
+          );
+          return response(call, {
+            result,
+            profiles: profileCatalog.listProfiles().map(profileSummary),
+          });
+        }
+        case "client.profile.delete": {
+          const params = objectParams(call.params, ["profileId"]);
+          if (!params || !identifier(params["profileId"]))
+            return rpcError(call, -32602, "invalid profile identity");
+          profileCatalog.deleteProfile(params["profileId"]);
+          if (selectedId === params["profileId"]) {
+            const fallback = profileCatalog.listProfiles()[0];
+            if (!fallback) {
+              const result = profileCatalog.createProfile(
+                randomUUID(),
+                "Default",
+                defaultSections(options.provider),
+              );
+              if (result.status !== "created")
+                return rpcError(call, -32005, "default profile could not be created");
+              selectedId = result.profile.id;
+            } else selectedId = fallback.id;
+            const entry = profileCatalog.loadProfile(selectedId);
+            if (entry?.status !== "available")
+              return rpcError(call, -32004, "fallback profile unavailable");
+            session = initialSession(
+              stateDirectory,
+              entry.definition,
+              options.provider !== undefined,
+            );
+          }
+          return response(call, {
+            deleted: true,
+            profiles: profileCatalog.listProfiles().map(profileSummary),
+            snapshot: snapshotFor(
+              session,
+              profileCatalog,
+              views,
+              options.provider,
+              pendingApprovalSnapshot(),
+            ),
+          });
+        }
+        case "client.profile.select": {
+          const params = objectParams(call.params, ["profileId"]);
+          if (!params || !identifier(params["profileId"]))
+            return rpcError(call, -32602, "invalid profile identity");
+          if (activeSessions.size > 0)
+            return rpcError(call, -32006, "profile selection waits for active work to settle");
+          const entry = profileCatalog.loadProfile(params["profileId"]);
+          if (entry?.status !== "available")
+            return rpcError(call, -32004, "profile is unavailable");
+          selectedId = params["profileId"];
+          profileCatalog.openDraft(CLIENT_ID, selectedId);
+          session = initialSession(
+            stateDirectory,
+            entry.definition,
+            options.provider !== undefined,
+          );
+          return response(
+            call,
+            snapshotFor(
+              session,
+              profileCatalog,
+              views,
+              options.provider,
+              pendingApprovalSnapshot(),
+            ),
+          );
+        }
+        case "client.approval.decide": {
+          const params = objectParams(call.params, ["approval", "decision"]);
+          const supplied = params && encodeApprovalBinding(params["approval"]);
+          const decision = params?.["decision"];
+          if (!params || !supplied || (decision !== "approve" && decision !== "deny"))
+            return rpcError(call, -32602, "invalid approval decision");
+          const pending = pendingApprovals.get(supplied.approvalId);
+          if (!pending) return rpcError(call, -32004, "approval is not pending");
+          const expected = publicApproval(supplied.approvalId, pending.request);
+          if (
+            !sameApproval(expected, supplied) ||
+            pending.replacementDigest !== supplied.replacementDigest
+          )
+            return rpcError(call, -32007, "approval target changed");
+          pendingApprovals.delete(supplied.approvalId);
+          pending.resolve(decision === "approve" ? { approvalId: supplied.approvalId } : undefined);
+          return response(call, { decision, approvalId: supplied.approvalId });
+        }
+        case "client.session.submit": {
+          if (!options.provider)
+            return rpcError(
+              call,
+              -32012,
+              "no model provider is configured; request was not admitted",
+            );
+          if (activeSessions.size >= MAX_ACTIVE_SESSIONS)
+            return rpcError(call, -32006, "session already has active work");
+          const current = session;
+          const params = isRecord(call.params) ? call.params : undefined;
+          if (!params || !sameExecution(current.execution, params["execution"]))
+            return rpcError(call, -32008, "stale runtime execution");
+          const selectionFrame = current.execution;
+          const scopeKey = current.identity.sessionId;
+          activeSessions.add(scopeKey);
+          try {
+            const submit = createClientSubmitHandler({
+              runtime,
+              trusted: {
+                identity: current.identity,
+                clientId: CLIENT_ID,
+                execution: selectionFrame,
+              },
+            });
+            const admittedResult = await submit(frame);
+            if (!admittedResult.response)
+              return rpcError(call, -32602, "invalid session submission");
+            const parsed = parseRpcEnvelope(admittedResult.response);
+            if (parsed.kind !== "response" || "error" in parsed || !admittedResult.admitted)
+              return admittedResult.response;
+            const admitted = admittedResult.admitted;
+            const actualExecution = executionOf(admitted);
+            appendEvent(
+              current,
+              {
+                kind: "submission.accepted",
+                submissionId: admitted.admission.scope.submissionId,
+                disposition: "started",
+                execution: actualExecution,
+              },
+              sendFrame,
+            );
+            const selection = selectionFor(admitted.admission.profile.profile, options.provider);
+            if (!selection) {
+              await storeView(current, admitted, "provider-failed", undefined, journal, views);
+              finishTurn(current, admitted, actualExecution, "failed", undefined, sendFrame);
+              return admittedResult.response;
+            }
+            approvalChannels.set(actualExecution.runId, sendFrame);
+            let outcome: ClientTurnDisplayResult | undefined;
+            const turnPeer = createRuntimeClientPeer({
+              submit,
+              journal,
+              selection,
+              maxModelRequests: 3,
+              publish: (result) => {
+                outcome = result;
+                return true;
+              },
+              publishProgress: (progress) =>
+                notify(sendFrame, "runtime.session.progress", {
+                  identity: progress.identity,
+                  submissionId: progress.submissionId,
+                  profileId: progress.profileId,
+                  execution: progress.actualExecution,
+                  text: progress.text,
+                }),
+              fetcher: options.provider.fetcher,
+            });
+            try {
+              await turnPeer.sendFrame(frame);
+            } catch {
+              outcome = {
+                identity: current.identity,
+                clientId: CLIENT_ID,
+                submissionId: admitted.admission.scope.submissionId,
+                profileId: admitted.admission.profileId,
+                sequence: admitted.admission.sequence,
+                status: "reconciliation-required",
+              };
+            } finally {
+              turnPeer.dispose();
+              approvalChannels.delete(actualExecution.runId);
+            }
+            const result = outcome;
+            const status = result?.status ?? "reconciliation-required";
+            const text = result?.status === "completed" ? result.text : undefined;
+            const saved = await storeView(
+              current,
+              admitted,
+              status,
+              status === "completed" ? text : undefined,
+              journal,
+              views,
+            );
+            if (!saved) {
+              finishTurn(current, admitted, actualExecution, "failed", undefined, sendFrame);
+              return admittedResult.response;
+            }
+            finishTurn(
+              current,
+              admitted,
+              actualExecution,
+              status === "completed" ? "completed" : "failed",
+              status === "completed" ? text : undefined,
+              sendFrame,
+            );
+            return admittedResult.response;
+          } catch {
+            return rpcError(
+              call,
+              -32009,
+              "runtime could not complete the admitted request; inspect saved status before retrying",
+            );
+          } finally {
+            activeSessions.delete(scopeKey);
+          }
+        }
+        default:
+          return rpcError(call, -32601, "method not found");
+      }
+    } catch {
+      return rpcError(
+        call,
+        -32010,
+        "private runtime request failed without changing caller authority",
+      );
+    }
+  };
+
+  const dispatch = (
+    frame: Uint8Array,
+    principal: PrivateLocalPrincipal,
+    sendFrame: (frame: Uint8Array) => boolean,
+  ): Promise<Uint8Array | undefined> => {
+    let release!: () => void;
+    const settled = new Promise<void>((resolveSettled) => {
+      release = resolveSettled;
+    });
+    activeDispatches.add(settled);
+    return dispatchCore(frame, principal, sendFrame).finally(() => {
+      activeDispatches.delete(settled);
+      release();
+    });
+  };
+
+  async function storeView(
+    current: SessionContext,
+    admitted: NonNullable<
+      Awaited<ReturnType<ReturnType<typeof createClientSubmitHandler>>>["admitted"]
+    >,
+    status:
+      | "completed"
+      | "provider-failed"
+      | "invalid-tool-batch"
+      | "continuation-required"
+      | "reconciliation-required",
+    text: string | undefined,
+    currentJournal: Journal,
+    viewStore: SessionViewStore,
+  ): Promise<boolean> {
+    const { scope } = admitted.admission;
+    const journalEntry = await currentJournal.readSubmission(scope);
+    if (!journalEntry) return false;
+    return (
+      viewStore.saveSessionView({
+        identity: current.identity,
+        clientId: CLIENT_ID,
+        submissionId: scope.submissionId,
+        profileId: admitted.admission.profileId,
+        sequence: admitted.admission.sequence,
+        status,
+        ...(text === undefined ? {} : { text }),
+        journal: journalEntry,
+      }) === "saved"
+    );
+  }
+
+  function finishTurn(
+    current: SessionContext,
+    admitted: NonNullable<
+      Awaited<ReturnType<ReturnType<typeof createClientSubmitHandler>>>["admitted"]
+    >,
+    execution: SessionContext["execution"],
+    outcome: "completed" | "failed",
+    text: string | undefined,
+    sendFrame: (frame: Uint8Array) => boolean,
+  ): void {
+    const submissionId = admitted.admission.scope.submissionId;
+    appendEvent(current, { kind: "submission.terminal", submissionId, outcome }, sendFrame);
+    appendEvent(current, { kind: "stream.completed", execution }, sendFrame);
+    const nextExecution = Object.freeze({
+      profileId: current.profile.id,
+      runId: randomUUID(),
+      generation: randomUUID(),
+      configRevision: `sha256:${digest(current.profile.revision)}`,
+    });
+    const nextReadyId = `ready-${randomUUID()}`;
+    appendEvent(
+      current,
+      {
+        kind: "submission.accepted",
+        submissionId: nextReadyId,
+        disposition: "started",
+        execution: nextExecution,
+      },
+      sendFrame,
+    );
+    Object.defineProperty(current, "execution", { value: nextExecution });
+    Object.defineProperty(current, "readyId", { value: nextReadyId });
+    notify(sendFrame, "runtime.session.terminal", {
+      submissionId,
+      status: outcome,
+      ...(text === undefined ? {} : { text }),
+      snapshot: snapshotFor(
+        current,
+        profileCatalog,
+        views,
+        options.provider,
+        pendingApprovalSnapshot(),
+      ),
+    });
+  }
+
+  try {
+    service = await startPrivateLocalService({ stateDirectory, workspaceDirectory, dispatch });
+  } catch (error) {
+    await journal.close().catch(() => undefined);
+    throw error;
+  }
+
+  return {
+    socketPath: service.socketPath,
+    credentialPaths: service.credentialPaths,
+    async waitForActiveDispatches(): Promise<void> {
+      closing = true;
+      while (activeDispatches.size > 0) await Promise.all(activeDispatches);
+    },
+    async close(): Promise<void> {
+      if (!service) return;
+      await service.close();
+      service = undefined;
+      await journal.close();
+    },
+  };
+}

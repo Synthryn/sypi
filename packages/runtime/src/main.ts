@@ -1,0 +1,196 @@
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import {
+  startPrivateRuntimeApplication,
+  type PrivateRuntimeApplicationOptions,
+  type PrivateRuntimeProvider,
+} from "./service/application.ts";
+
+export {
+  startPrivateRuntimeApplication,
+  type PrivateRuntimeApplication,
+  type PrivateRuntimeApplicationOptions,
+  type PrivateRuntimeApproval,
+  type PrivateRuntimeProfileSummary,
+  type PrivateRuntimeProvider,
+  type PrivateRuntimeSnapshot,
+} from "./service/application.ts";
+
+interface RuntimeCommandOptions {
+  readonly stateDirectory: string;
+  readonly workspaceDirectory: string;
+  readonly grantDirectory?: string;
+  readonly fixtureProvider: boolean;
+}
+
+function fixtureSourceUrl(): URL {
+  const moduleDirectory = dirname(fileURLToPath(import.meta.url));
+  for (const depth of [3, 4]) {
+    const root = resolve(moduleDirectory, ...Array.from({ length: depth }, () => ".."));
+    if (root.split(/[\\/]/u).includes("node_modules")) continue;
+    const manifestPath = join(root, "package.json");
+    const fixturePath = join(root, "tests", "fixtures", "private-provider.ts");
+    if (!existsSync(manifestPath) || !existsSync(fixturePath)) continue;
+    let manifest: unknown;
+    try {
+      manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as unknown;
+    } catch {
+      continue;
+    }
+    if (
+      manifest !== null &&
+      typeof manifest === "object" &&
+      "name" in manifest &&
+      manifest.name === "sypi"
+    ) {
+      return pathToFileURL(fixturePath);
+    }
+  }
+  throw new Error("deterministic fixture provider source is available only from a SyPi checkout");
+}
+
+function validGrantDirectory(value: string): boolean {
+  if (isAbsolute(value) || value.includes("\0")) return false;
+  return (
+    value === "." ||
+    value.split(/[\\/]/u).every((part) => part.length > 0 && part !== "." && part !== "..")
+  );
+}
+
+function parseArguments(args: readonly string[]): RuntimeCommandOptions {
+  let stateDirectory: string | undefined;
+  let workspaceDirectory = process.cwd();
+  let grantDirectory: string | undefined;
+  let fixtureProvider = false;
+  for (let index = 0; index < args.length; index++) {
+    const option = args[index];
+    const value = args[index + 1];
+    if (option === "--state-directory" && value) {
+      stateDirectory = resolve(value);
+      index++;
+    } else if (option === "--workspace" && value) {
+      workspaceDirectory = resolve(value);
+      index++;
+    } else if (option === "--allow-files" && value) {
+      if (!validGrantDirectory(value))
+        throw new Error("--allow-files must be a relative workspace directory");
+      grantDirectory = value;
+      index++;
+    } else if (option === "--fixture-provider") {
+      fixtureProvider = true;
+    } else {
+      throw new Error(
+        "usage: node dist/packages/runtime/src/main.js --state-directory <pre-created-private-dir> [--workspace <dir>] [--allow-files <relative-dir>] [--fixture-provider]",
+      );
+    }
+  }
+  if (!stateDirectory)
+    throw new Error(
+      "--state-directory is required; create it with mode 0700 outside the workspace",
+    );
+  return {
+    stateDirectory,
+    workspaceDirectory,
+    ...(grantDirectory === undefined ? {} : { grantDirectory }),
+    fixtureProvider,
+  };
+}
+
+/** Loads the contributor fixture only when explicitly requested from a checkout. */
+export async function loadPrivateFixtureProvider(): Promise<PrivateRuntimeProvider> {
+  let fixtureModule: unknown;
+  try {
+    fixtureModule = await import(fixtureSourceUrl().href);
+  } catch (cause) {
+    throw new Error(
+      "deterministic fixture provider source is available only from a SyPi checkout",
+      { cause },
+    );
+  }
+  if (
+    fixtureModule === null ||
+    typeof fixtureModule !== "object" ||
+    !("createPrivateProviderFixture" in fixtureModule) ||
+    typeof fixtureModule.createPrivateProviderFixture !== "function"
+  ) {
+    throw new Error(
+      "deterministic fixture provider source is unavailable; run from a SyPi checkout",
+    );
+  }
+  const provider: unknown = fixtureModule.createPrivateProviderFixture();
+  if (
+    provider === null ||
+    typeof provider !== "object" ||
+    !("label" in provider) ||
+    provider.label !== "Deterministic private fixture · no network" ||
+    !("credentialReference" in provider) ||
+    typeof provider.credentialReference !== "string" ||
+    !("modelReference" in provider) ||
+    typeof provider.modelReference !== "string" ||
+    !("selection" in provider) ||
+    provider.selection === null ||
+    typeof provider.selection !== "object" ||
+    !("accountId" in provider.selection) ||
+    typeof provider.selection.accountId !== "string" ||
+    !("apiKey" in provider.selection) ||
+    typeof provider.selection.apiKey !== "string" ||
+    !("model" in provider.selection) ||
+    typeof provider.selection.model !== "string" ||
+    !("fetcher" in provider) ||
+    typeof provider.fetcher !== "function"
+  ) {
+    throw new Error("deterministic fixture provider did not satisfy the private runtime contract");
+  }
+  return provider as unknown as PrivateRuntimeProvider;
+}
+
+/** Runs the separate headless runtime until shutdown, retaining ownership until work settles. */
+export async function runPrivateHeadlessRuntime(
+  options: PrivateRuntimeApplicationOptions,
+): Promise<void> {
+  const runtime = await startPrivateRuntimeApplication(options);
+  process.stdout.write(
+    `SyPi private runtime ready\nSocket: ${runtime.socketPath}\nUser credential: ${runtime.credentialPaths.user}\n`,
+  );
+  await new Promise<void>((resolveStop) => {
+    const stop = () => {
+      process.removeListener("SIGINT", stop);
+      process.removeListener("SIGTERM", stop);
+      resolveStop();
+    };
+    process.once("SIGINT", stop);
+    process.once("SIGTERM", stop);
+  });
+  process.stdout.write("Waiting for admitted work to settle before shutdown.\n");
+  await runtime.waitForActiveDispatches();
+  await runtime.close();
+}
+
+async function main(): Promise<void> {
+  const parsed = parseArguments(process.argv.slice(2));
+  const provider = parsed.fixtureProvider ? await loadPrivateFixtureProvider() : undefined;
+  await runPrivateHeadlessRuntime({
+    stateDirectory: parsed.stateDirectory,
+    workspaceDirectory: parsed.workspaceDirectory,
+    ...(provider === undefined ? {} : { provider }),
+    ...(parsed.grantDirectory === undefined
+      ? {}
+      : {
+          grants: [
+            {
+              id: "user-selected-workspace-files",
+              directory: parsed.grantDirectory,
+              operations: ["read", "edit"] as const,
+            },
+          ],
+        }),
+  });
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  void main().catch((error: unknown) => {
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    process.exitCode = 1;
+  });
+}

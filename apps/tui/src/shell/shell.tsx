@@ -1,6 +1,7 @@
 /** @jsxImportSource sytui */
 
 import { createAppSource, createControllerSource } from "sytui";
+import { randomUUID } from "node:crypto";
 import {
   AgentStream,
   AppShell,
@@ -267,9 +268,10 @@ export function createRuntimeClientShell(
     }
 
     const requestId = `sypi-${++sequence}`;
+    const submissionId = randomUUID();
     const contextAtSubmit = contextRevision;
     const frame = encodeRpcRequest("client.session.submit", requestId, {
-      sequenceId: requestId,
+      sequenceId: submissionId,
       payload: { text },
       execution: {
         profileId: execution.profileId,
@@ -285,10 +287,10 @@ export function createRuntimeClientShell(
         if (acknowledgment !== undefined) {
           if (
             acknowledgment.status === "reconciliation-required" &&
-            acknowledgment.sequenceId === requestId
+            acknowledgment.sequenceId === submissionId
           ) {
             pendingAdmission = Object.freeze({
-              sequenceId: requestId,
+              sequenceId: submissionId,
               frame: frame.slice(),
               text,
             });
