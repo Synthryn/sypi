@@ -63,7 +63,10 @@ Resolving the new folder with `pwd -P` matters because `/tmp` may be a
 symlink: the runtime requires physical paths for its private state checks. Keep
 the printed path if you want to reopen this demo later; use the same state and
 workspace paths to revisit saved profiles and session views. A restart does not
-automatically resume or replay prior producer work.
+automatically resume or replay prior producer work. To use a different state
+location, pre-create an owner-only directory with mode `0700` outside the
+selected workspace and replace `$demo_root/state` in the commands below with
+that path. Existing data is not migrated.
 
 Choose either launch mode. For a single-process native TUI launch:
 
@@ -94,9 +97,10 @@ node dist/apps/tui/src/main.js \
 ```
 
 `--fixture-provider` loads the explicitly labelled `Deterministic private
-fixture · no network` from this checkout. It always runs a fixed script that
-reads `allowed/notes.txt` and requests a scripted edit, regardless of the text
-you enter; restarting resets that script. This is a local fixture, not a live
+fixture · no network` from this checkout. The first submission follows a
+fixed script that reads `allowed/notes.txt` and requests a scripted edit,
+regardless of the text you enter; later fixture responses are scripted too.
+Restarting the runtime resets that script. This is a local fixture, not a live
 or free-form model conversation, and it is not included in the default runtime
 artifact or packed consumer. Without the flag, the composer is unavailable
 because no live provider is configured. Reads and edits are limited to the
