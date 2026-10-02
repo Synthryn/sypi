@@ -4,6 +4,10 @@ import {
   type ResponsesResult,
   type ResponsesSelection,
 } from "../providers/responses.ts";
+import {
+  captureFileToolDescriptions,
+  type FileToolDescriptions,
+} from "../context/tool-descriptions.ts";
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
 import type { Journal, JournalScope } from "../storage/journal.ts";
 import {
@@ -90,6 +94,23 @@ const TOOL_DEFINITIONS = freezeFileTurnValue([
 
 type FileTurnMode = "bounded" | "loop";
 
+function toolDefinitionsWithDescriptions(
+  descriptions: FileToolDescriptions,
+): readonly ControlValue[] {
+  if (descriptions.read === undefined && descriptions.edit === undefined) {
+    return TOOL_DEFINITIONS;
+  }
+  return freezeFileTurnValue(
+    TOOL_DEFINITIONS.map((tool) => {
+      if (!isObject(tool)) return tool;
+      const name = tool["name"];
+      const description =
+        name === "read" ? descriptions.read : name === "edit" ? descriptions.edit : undefined;
+      return description === undefined ? tool : { ...tool, description };
+    }),
+  );
+}
+
 function isObject(value: ControlValue): value is ControlObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -127,6 +148,7 @@ export function runAdmittedResponsesFileTurn(input: {
   readonly admitted: AdmittedSubmission;
   readonly selection: ResponsesSelection;
   readonly journal: Journal;
+  readonly toolDescriptions?: FileToolDescriptions;
   readonly fetcher?: typeof fetch;
 }): Promise<AdmittedResponsesFileTurnResult> {
   return runFileTurn(input, "bounded", 2);
@@ -138,6 +160,7 @@ export function runAdmittedResponsesFileLoop(input: {
   readonly selection: ResponsesSelection;
   readonly journal: Journal;
   readonly maxModelRequests: number;
+  readonly toolDescriptions?: FileToolDescriptions;
   readonly fetcher?: typeof fetch;
   readonly onProgress?: (text: string) => void;
 }): Promise<AdmittedResponsesFileTurnResult> {
@@ -153,6 +176,7 @@ function runFileTurn(
     readonly admitted: AdmittedSubmission;
     readonly selection: ResponsesSelection;
     readonly journal: Journal;
+    readonly toolDescriptions?: FileToolDescriptions;
     readonly fetcher?: typeof fetch;
     readonly onProgress?: (text: string) => void;
   },
@@ -168,13 +192,33 @@ function runFileTurn(
     apiKey: input.selection.apiKey,
     model: input.selection.model,
   });
+  const descriptions = captureFileToolDescriptions(input.toolDescriptions, selection.apiKey);
+  const toolDefinitions = toolDefinitionsWithDescriptions(descriptions);
   return runSharedFileTurn({
     admitted,
     journal,
     provider: "responses",
-    signature: [selection.accountId, selection.apiKey, selection.model, mode, maxModelRequests],
+    signature: [
+      selection.accountId,
+      selection.apiKey,
+      selection.model,
+      descriptions.read,
+      descriptions.edit,
+      mode,
+      maxModelRequests,
+    ],
     execute: (scope) =>
-      executeTurn(admitted, selection, journal, fetcher, mode, maxModelRequests, scope, onProgress),
+      executeTurn(
+        admitted,
+        selection,
+        journal,
+        fetcher,
+        mode,
+        maxModelRequests,
+        scope,
+        onProgress,
+        toolDefinitions,
+      ),
     shouldSuspend: (turn) =>
       turn.status === "continuation-required" || turn.status === "reconciliation-required",
     suspendedResult,
@@ -198,6 +242,7 @@ async function executeTurn(
   maxModelRequests: number,
   scope: JournalScope,
   onProgress: ((text: string) => void) | undefined,
+  toolDefinitions: readonly ControlValue[],
 ): Promise<AdmittedResponsesFileTurnResult> {
   const admission = admitted.admission;
   const message = admission.message;
@@ -235,7 +280,7 @@ async function executeTurn(
       requestId,
       phase: bounded ? (roundNumber === 1 ? "initial" : "continuation") : "loop-round",
       selection,
-      body: freezeFileTurnValue({ input: currentInput, tools: TOOL_DEFINITIONS }),
+      body: freezeFileTurnValue({ input: currentInput, tools: toolDefinitions }),
       ...(onProgress === undefined ? {} : { onProgress }),
       ...(fetcher === undefined ? {} : { fetcher }),
     });

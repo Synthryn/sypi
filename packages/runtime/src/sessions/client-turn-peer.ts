@@ -6,6 +6,10 @@ import {
 } from "../agent/file-turn.ts";
 import { runAdmittedMessagesFileLoop } from "../agent/messages-file-turn.ts";
 import { runAdmittedGenerateContentFileLoop } from "../agent/generate-content-file-turn.ts";
+import {
+  captureFileToolDescriptions,
+  type FileToolDescriptions,
+} from "../context/tool-descriptions.ts";
 import type { ResponsesSelection } from "../providers/responses.ts";
 import type { MessagesSelection } from "../providers/messages.ts";
 import type { GenerateContentSelection } from "../providers/generate-content.ts";
@@ -80,6 +84,7 @@ export function createRuntimeClientPeer(
     readonly publish: (result: ClientTurnDisplayResult) => boolean;
     readonly publishProgress?: (progress: ClientTurnProgress) => boolean;
     readonly fetcher?: typeof fetch;
+    readonly toolDescriptions?: FileToolDescriptions;
   } & ClientTurnProvider,
 ): {
   readonly sendFrame: (frame: Uint8Array) => Promise<void | ClientAdmissionUncertainAcknowledgment>;
@@ -89,6 +94,7 @@ export function createRuntimeClientPeer(
   const journal = input.journal;
   const provider = input.provider ?? "responses";
   const selection = Object.freeze({ ...input.selection });
+  const toolDescriptions = captureFileToolDescriptions(input.toolDescriptions, selection.apiKey);
   const maxModelRequests = input.maxModelRequests;
   const maxOutputTokens =
     input.provider === "messages" || input.provider === "generate-content"
@@ -176,6 +182,7 @@ export function createRuntimeClientPeer(
           journal,
           maxModelRequests,
           maxOutputTokens,
+          toolDescriptions,
           onProgress,
           ...(fetcher === undefined ? {} : { fetcher }),
         });
@@ -194,6 +201,7 @@ export function createRuntimeClientPeer(
             journal,
             maxModelRequests,
             maxOutputTokens,
+            toolDescriptions,
             onProgress,
             ...(fetcher === undefined ? {} : { fetcher }),
           });
@@ -207,6 +215,7 @@ export function createRuntimeClientPeer(
             selection,
             journal,
             maxModelRequests,
+            toolDescriptions,
             onProgress,
             ...(fetcher === undefined ? {} : { fetcher }),
           });

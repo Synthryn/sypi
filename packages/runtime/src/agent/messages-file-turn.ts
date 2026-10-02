@@ -7,6 +7,10 @@ import {
   type MessagesSelection,
 } from "../providers/messages.ts";
 import {
+  captureFileToolDescriptions,
+  type FileToolDescriptions,
+} from "../context/tool-descriptions.ts";
+import {
   executeFileToolBatch,
   freezeFileTurnValue,
   prepareFileToolBatch,
@@ -80,6 +84,23 @@ const TOOL_DEFINITIONS = freezeFileTurnValue([
   },
 ] satisfies ControlValue[]);
 
+function toolDefinitionsWithDescriptions(
+  descriptions: FileToolDescriptions,
+): readonly ControlValue[] {
+  if (descriptions.read === undefined && descriptions.edit === undefined) {
+    return TOOL_DEFINITIONS;
+  }
+  return freezeFileTurnValue(
+    TOOL_DEFINITIONS.map((tool) => {
+      if (!isObject(tool)) return tool;
+      const name = tool["name"];
+      const description =
+        name === "read" ? descriptions.read : name === "edit" ? descriptions.edit : undefined;
+      return description === undefined ? tool : { ...tool, description };
+    }),
+  );
+}
+
 function isObject(value: ControlValue | undefined): value is ControlObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -119,6 +140,7 @@ export function runAdmittedMessagesFileLoop(input: {
   readonly journal: Journal;
   readonly maxModelRequests: number;
   readonly maxOutputTokens: number;
+  readonly toolDescriptions?: FileToolDescriptions;
   readonly fetcher?: typeof fetch;
   readonly onProgress?: (text: string) => void;
 }): Promise<AdmittedMessagesFileTurnResult> {
@@ -140,6 +162,8 @@ export function runAdmittedMessagesFileLoop(input: {
     apiKey: input.selection.apiKey,
     model: input.selection.model,
   });
+  const descriptions = captureFileToolDescriptions(input.toolDescriptions, selection.apiKey);
+  const toolDefinitions = toolDefinitionsWithDescriptions(descriptions);
 
   return runSharedFileTurn({
     admitted,
@@ -149,6 +173,8 @@ export function runAdmittedMessagesFileLoop(input: {
       selection.accountId,
       selection.apiKey,
       selection.model,
+      descriptions.read,
+      descriptions.edit,
       maxModelRequests,
       maxOutputTokens,
     ],
@@ -162,6 +188,7 @@ export function runAdmittedMessagesFileLoop(input: {
         maxModelRequests,
         maxOutputTokens,
         onProgress,
+        toolDefinitions,
       ),
     shouldSuspend: (turn) =>
       turn.status === "continuation-required" || turn.status === "reconciliation-required",
@@ -186,6 +213,7 @@ async function executeMessagesFileLoop(
   maxModelRequests: number,
   maxOutputTokens: number,
   onProgress: ((text: string) => void) | undefined,
+  toolDefinitions: readonly ControlValue[],
 ): Promise<AdmittedMessagesFileTurnResult> {
   const admission = admitted.admission;
   const message = admission.message;
@@ -213,7 +241,7 @@ async function executeMessagesFileLoop(
     const body = freezeFileTurnValue({
       max_tokens: maxOutputTokens,
       messages: currentMessages,
-      tools: TOOL_DEFINITIONS,
+      tools: toolDefinitions,
     });
     const round = await requestRound({
       journal,

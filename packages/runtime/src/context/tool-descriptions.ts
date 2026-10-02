@@ -1,0 +1,45 @@
+import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
+
+export type FileToolDescriptions = Readonly<Partial<Record<"read" | "edit", string>>>;
+
+const MAX_DESCRIPTION_LENGTH = 4_096;
+
+function isPlainRecord(value: unknown): value is Record<PropertyKey, unknown> {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+export function captureFileToolDescriptions(value: unknown, apiKey: string): FileToolDescriptions {
+  if (value === undefined) {
+    return Object.freeze(Object.create(null)) as FileToolDescriptions;
+  }
+  if (!isPlainRecord(value))
+    throw new TypeError("runtime tool descriptions must be a plain object");
+
+  const descriptions = Object.create(null) as Partial<Record<"read" | "edit", string>>;
+  for (const key of Reflect.ownKeys(value)) {
+    if (key !== "read" && key !== "edit") {
+      throw new TypeError("runtime tool descriptions contain an unsupported file tool");
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) {
+      throw new TypeError("runtime tool descriptions must contain plain text values");
+    }
+    const description = descriptor.value;
+    if (
+      typeof description !== "string" ||
+      description.length === 0 ||
+      description.length > MAX_DESCRIPTION_LENGTH ||
+      description.trim().length === 0 ||
+      description.includes("\0")
+    ) {
+      throw new TypeError("runtime tool descriptions must be non-empty text within the size limit");
+    }
+    if (reflectsSelectedCredential(description, apiKey)) {
+      throw new TypeError("runtime tool descriptions must not contain the selected credential");
+    }
+    descriptions[key] = description;
+  }
+  return Object.freeze(descriptions);
+}

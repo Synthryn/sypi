@@ -6,6 +6,10 @@ import {
   type GenerateContentResult,
   type GenerateContentSelection,
 } from "../providers/generate-content.ts";
+import {
+  captureFileToolDescriptions,
+  type FileToolDescriptions,
+} from "../context/tool-descriptions.ts";
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
 import type { Journal, JournalScope } from "../storage/journal.ts";
 import {
@@ -86,6 +90,30 @@ const TOOL_DEFINITIONS = freezeFileTurnValue([
   },
 ] satisfies ControlValue[]);
 
+function toolDefinitionsWithDescriptions(
+  descriptions: FileToolDescriptions,
+): readonly ControlValue[] {
+  if (descriptions.read === undefined && descriptions.edit === undefined) {
+    return TOOL_DEFINITIONS;
+  }
+  const group = TOOL_DEFINITIONS[0];
+  if (!isObject(group) || !Array.isArray(group["functionDeclarations"])) {
+    return TOOL_DEFINITIONS;
+  }
+  return freezeFileTurnValue([
+    {
+      ...group,
+      functionDeclarations: group["functionDeclarations"].map((tool) => {
+        if (!isObject(tool)) return tool;
+        const name = tool["name"];
+        const description =
+          name === "read" ? descriptions.read : name === "edit" ? descriptions.edit : undefined;
+        return description === undefined ? tool : { ...tool, description };
+      }),
+    },
+  ]);
+}
+
 function isObject(value: ControlValue | undefined): value is ControlObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -120,6 +148,7 @@ export function runAdmittedGenerateContentFileLoop(input: {
   readonly journal: Journal;
   readonly maxModelRequests: number;
   readonly maxOutputTokens: number;
+  readonly toolDescriptions?: FileToolDescriptions;
   readonly fetcher?: typeof fetch;
   readonly onProgress?: (text: string) => void;
 }): Promise<AdmittedGenerateContentFileTurnResult> {
@@ -139,6 +168,8 @@ export function runAdmittedGenerateContentFileLoop(input: {
     apiKey: input.selection.apiKey,
     model: input.selection.model,
   });
+  const descriptions = captureFileToolDescriptions(input.toolDescriptions, selection.apiKey);
+  const toolDefinitions = toolDefinitionsWithDescriptions(descriptions);
   const fetcher = input.fetcher;
   const onProgress = input.onProgress;
 
@@ -150,6 +181,8 @@ export function runAdmittedGenerateContentFileLoop(input: {
       selection.accountId,
       selection.apiKey,
       selection.model,
+      descriptions.read,
+      descriptions.edit,
       maxModelRequests,
       maxOutputTokens,
     ],
@@ -163,6 +196,7 @@ export function runAdmittedGenerateContentFileLoop(input: {
         onProgress,
         maxModelRequests,
         maxOutputTokens,
+        toolDefinitions,
       ),
     shouldSuspend: (turn) =>
       turn.status === "continuation-required" || turn.status === "reconciliation-required",
@@ -187,6 +221,7 @@ async function executeGenerateContentFileLoop(
   onProgress: ((text: string) => void) | undefined,
   maxModelRequests: number,
   maxOutputTokens: number,
+  toolDefinitions: readonly ControlValue[],
 ): Promise<AdmittedGenerateContentFileTurnResult> {
   const admission = admitted.admission;
   const message = admission.message;
@@ -216,7 +251,7 @@ async function executeGenerateContentFileLoop(
     const body = freezeFileTurnValue({
       contents: currentContents,
       generationConfig: { candidateCount: 1, maxOutputTokens },
-      tools: TOOL_DEFINITIONS,
+      tools: toolDefinitions,
     });
     const round = await requestRound({
       journal,
