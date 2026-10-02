@@ -404,6 +404,11 @@ export class ProfileDraftCatalog {
     return true;
   }
 
+  releaseClientDrafts(clientId: string): boolean {
+    this.#checkId(clientId, "client");
+    return this.#drafts.delete(clientId);
+  }
+
   resolve(clientId: string, profileId: string): ResolvedProfile {
     this.#checkId(clientId, "client");
     this.#checkId(profileId, "profile");

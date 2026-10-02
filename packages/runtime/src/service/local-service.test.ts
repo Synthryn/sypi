@@ -12,7 +12,10 @@ import {
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { expect, it } from "vitest";
-import { MAX_CONTROL_FRAME_BYTES } from "../../../protocol/src/session-contract.ts";
+import {
+  MAX_CONTROL_FRAME_BYTES,
+  type ControlObject,
+} from "../../../protocol/src/session-contract.ts";
 import {
   encodeRpcNotification,
   encodeRpcRequest,
@@ -21,6 +24,8 @@ import {
 } from "../../../protocol/src/rpc-envelope.ts";
 import { createPrivateStreamReader } from "../../../protocol/src/private-stream.ts";
 import { connectPrivateLocalService } from "../../../client/src/local-connection.ts";
+import { ProfileDraftCatalog, type ProfileAdmissionSnapshot } from "../profiles/drafts.ts";
+import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
 import { startPrivateLocalService, type PrivateLocalDispatcher } from "./local-service.ts";
 
 function nextFrame(socket: Socket): Promise<Uint8Array> {
@@ -294,5 +299,175 @@ it("private local runtime binds clients and prevents a second owner", async () =
     } finally {
       rmSync(temporary, { recursive: true, force: true });
     }
+  }
+});
+
+it("disconnected clients release only settled private drafts", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-draft-release-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+
+  const profileId = "saved-profile";
+  const savedProfile: ProfileDefinition = {
+    id: profileId,
+    displayName: "Saved profile",
+    revision: "saved:1",
+    sections: { appearance: { local: { theme: "light" } } },
+  };
+  const schemas: SectionSchemas = {
+    authReferences: { kind: "object", fields: {} },
+    appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
+    permissionRequests: { kind: "object", fields: {} },
+    pluginConfiguration: { kind: "namespaces" },
+  };
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map<string, ProfileEntry>([
+      [profileId, { status: "available", definition: savedProfile }],
+    ]),
+    schemas,
+    builtin: {
+      revision: "builtin:1",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "light" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+
+  let signalHoldStarted!: () => void;
+  const holdStarted = new Promise<void>((resolveStarted) => {
+    signalHoldStarted = resolveStarted;
+  });
+  let releaseGate!: () => void;
+  const gate = new Promise<void>((resolveGate) => {
+    releaseGate = resolveGate;
+  });
+  let signalSettled!: (connectionId: string) => void;
+  const connectionSettled = new Promise<string>((resolveSettled) => {
+    signalSettled = resolveSettled;
+  });
+  const cleanupCalls: string[] = [];
+  const lifecycle: string[] = [];
+  let connectionA: string | undefined;
+  let connectionB: string | undefined;
+  let admittedSnapshot: ProfileAdmissionSnapshot | undefined;
+  let service: Awaited<ReturnType<typeof startPrivateLocalService>> | undefined;
+  let clientA: Socket | undefined;
+  let clientB: Socket | undefined;
+
+  try {
+    const dispatch: PrivateLocalDispatcher = async (frame, principal, _sendFrame, connectionId) => {
+      if (principal !== "user") throw new Error("test expected an authenticated user");
+      const call = parseRpcEnvelope(frame);
+      if (call.kind !== "request") return undefined;
+      if (call.method === "test.dispatch.hold") {
+        signalHoldStarted();
+        await gate;
+        return encodeRpcResponse(call.id, { result: { held: true } });
+      }
+      if (call.method !== "client.profile.theme.set")
+        return encodeRpcResponse(call.id, { error: { code: -32601, message: "method not found" } });
+      const params = call.params;
+      const theme =
+        params !== undefined && !Array.isArray(params) && params !== null
+          ? Reflect.get(params, "theme")
+          : undefined;
+      if (typeof theme !== "string") throw new Error("test request omitted its theme");
+      const draft = catalog.openDraft(connectionId, profileId);
+      catalog.updateDraft(connectionId, profileId, {
+        ...draft.sections,
+        appearance: {
+          ...draft.sections.appearance,
+          local: { ...draft.sections.appearance?.local, theme },
+        },
+      });
+      if (theme === "draft-a") {
+        connectionA = connectionId;
+        const admission = catalog.admit(connectionId, profileId);
+        if (admission.status !== "admitted") throw new Error("A draft was not admitted");
+        admittedSnapshot = admission.snapshot;
+      } else if (theme === "draft-b") {
+        connectionB = connectionId;
+      } else {
+        lifecycle.push("late-update");
+      }
+      return encodeRpcResponse(call.id, { result: { theme } });
+    };
+    service = await startPrivateLocalService({
+      stateDirectory,
+      workspaceDirectory,
+      dispatch,
+      onConnectionSettled(connectionId) {
+        cleanupCalls.push(connectionId);
+        lifecycle.push("release");
+        catalog.releaseClientDrafts(connectionId);
+        if (connectionId === connectionA) signalSettled(connectionId);
+      },
+    });
+
+    const token = readFileSync(service.credentialPaths.user, "utf8").slice(0, -1);
+    clientA = createConnection({ path: service.socketPath });
+    expect(await authenticate(clientA, token)).toMatchObject({ result: { authenticated: true } });
+    clientB = createConnection({ path: service.socketPath });
+    expect(await authenticate(clientB, token)).toMatchObject({ result: { authenticated: true } });
+
+    const request = async (socket: Socket, method: string, id: string, params: ControlObject) => {
+      const response = nextFrame(socket);
+      socket.write(encodeRpcRequest(method, id, params));
+      return parseRpcEnvelope(await response);
+    };
+    expect(
+      await request(clientA, "client.profile.theme.set", "edit-a", { theme: "draft-a" }),
+    ).toMatchObject({
+      kind: "response",
+      id: "edit-a",
+    });
+    expect(
+      await request(clientB, "client.profile.theme.set", "edit-b", { theme: "draft-b" }),
+    ).toMatchObject({
+      kind: "response",
+      id: "edit-b",
+    });
+
+    if (!connectionA || !connectionB || !admittedSnapshot)
+      throw new Error("authenticated dispatch identities were not captured");
+    const closedA = once(clientA, "close");
+    void closedA.catch(() => undefined);
+    clientA.end(
+      Buffer.concat([
+        encodeRpcRequest("test.dispatch.hold", "hold-a", {}),
+        encodeRpcRequest("client.profile.theme.set", "late-a", { theme: "late-a" }),
+      ]),
+    );
+    await holdStarted;
+    expect(cleanupCalls).toEqual([]);
+    expect(catalog.getDraft(connectionA, profileId)?.sections.appearance?.local?.["theme"]).toBe(
+      "draft-a",
+    );
+
+    releaseGate();
+    expect(await connectionSettled).toBe(connectionA);
+    await closedA;
+    expect(cleanupCalls.filter((id) => id === connectionA)).toHaveLength(1);
+    expect(lifecycle).toEqual(["late-update", "release"]);
+    expect(catalog.getDraft(connectionA, profileId)).toBeUndefined();
+    expect(catalog.getDraft(connectionB, profileId)?.sections.appearance?.local?.["theme"]).toBe(
+      "draft-b",
+    );
+    expect(admittedSnapshot.profile.sections.appearance.values["theme"]).toBe("draft-a");
+    expect(catalog.resolve("fresh-client", profileId).sections.appearance.values["theme"]).toBe(
+      savedProfile.sections.appearance?.local?.["theme"],
+    );
+  } finally {
+    releaseGate();
+    clientA?.destroy();
+    clientB?.destroy();
+    if (service) await service.close().catch(() => undefined);
+    rmSync(temporary, { recursive: true, force: true });
   }
 });

@@ -249,6 +249,7 @@ export async function startPrivateLocalService(input: {
   readonly stateDirectory: string;
   readonly workspaceDirectory: string;
   readonly dispatch: PrivateLocalDispatcher;
+  readonly onConnectionSettled?: (connectionId: string) => void;
 }): Promise<PrivateLocalService> {
   const { statePath, uid } = await resolveDirectories(
     input.stateDirectory,
@@ -365,7 +366,10 @@ export async function startPrivateLocalService(input: {
       const finish = () => {
         if (closed) return;
         closed = true;
-        void reader.finish().catch(() => socket.destroy());
+        void reader
+          .finish()
+          .finally(() => input.onConnectionSettled?.(connectionId))
+          .catch(() => socket.destroy());
       };
       socket.once("end", finish);
       socket.once("close", finish);

@@ -1383,7 +1383,12 @@ export async function startPrivateRuntimeApplication(
   }
 
   try {
-    service = await startPrivateLocalService({ stateDirectory, workspaceDirectory, dispatch });
+    service = await startPrivateLocalService({
+      stateDirectory,
+      workspaceDirectory,
+      dispatch,
+      onConnectionSettled: (connectionId) => profileCatalog.releaseClientDrafts(connectionId),
+    });
   } catch (error) {
     await journal.close().catch(() => undefined);
     throw error;
