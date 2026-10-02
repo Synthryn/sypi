@@ -1,4 +1,4 @@
-import { existsSync, type Mode, type PathLike } from "node:fs";
+import { existsSync, type BigIntStats, type Mode, type PathLike } from "node:fs";
 import { spawnSync } from "node:child_process";
 import {
   link,
@@ -24,7 +24,9 @@ import { readPluginManifestImpact, type PluginManifestQualificationInput } from 
 
 const openInterception = vi.hoisted(() => ({
   path: undefined as string | undefined,
+  rootPath: undefined as string | undefined,
   beforeOpen: undefined as (() => Promise<void>) | undefined,
+  beforeRootStat: undefined as (() => Promise<void>) | undefined,
   afterOpen: undefined as (() => Promise<void>) | undefined,
   reads: 0,
 }));
@@ -32,9 +34,21 @@ const openInterception = vi.hoisted(() => ({
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<{
     open: (path: PathLike, flags?: string | number, mode?: Mode) => Promise<FileHandle>;
+    lstat: (path: PathLike, options: { bigint: true }) => Promise<BigIntStats>;
   }>();
   return {
     ...actual,
+    lstat: async (path: PathLike, options: { bigint: true }) => {
+      const info = await actual.lstat(path, options);
+      if (typeof path === "string" && path === openInterception.rootPath) {
+        const beforeRootStat = openInterception.beforeRootStat;
+        if (beforeRootStat !== undefined) {
+          openInterception.beforeRootStat = undefined;
+          await beforeRootStat();
+        }
+      }
+      return info;
+    },
     open: async (path: PathLike, flags: string | number, mode?: Mode) => {
       const intercept =
         typeof path === "string" && path === openInterception.path && typeof flags === "number";
@@ -295,6 +309,62 @@ it("private manifests disclose pinned dependency impact without executing code",
       openInterception.path = undefined;
       if (symlinkPlaced) await unlink(guardedDirectory);
       if (directoryMoved) await rename(movedDirectory, guardedDirectory);
+    }
+
+    const selectedParent = join(root, "selected-parent");
+    const movedParent = join(root, "selected-parent-checked");
+    const outsideParent = join(root, "outside-parent");
+    const anchoredRoot = join(selectedParent, "manifest-root");
+    const outsideRoot = join(outsideParent, "manifest-root");
+    const anchoredManifest = manifest("anchored-root");
+    const anchoredManifestPath = "metadata/manifest.json";
+    await writeManifests(anchoredRoot, [{ path: anchoredManifestPath, value: anchoredManifest }]);
+    await mkdir(join(outsideRoot, dirname(anchoredManifestPath)), { recursive: true });
+    await link(join(anchoredRoot, anchoredManifestPath), join(outsideRoot, anchoredManifestPath));
+    const anchoredControl = await read(
+      anchoredRoot,
+      [anchoredManifestPath],
+      [anchoredManifest.identity],
+    );
+    expect(anchoredControl.status).toBe("disclosed");
+
+    const rootStatEntered = barrier();
+    const resumeRootStat = barrier();
+    openInterception.rootPath = await realpath(anchoredRoot);
+    openInterception.path = await realpath(join(anchoredRoot, anchoredManifestPath));
+    openInterception.reads = 0;
+    openInterception.beforeRootStat = async () => {
+      rootStatEntered.release();
+      await resumeRootStat.promise;
+    };
+    const replacedRootRead = read(
+      anchoredRoot,
+      [anchoredManifestPath],
+      [anchoredManifest.identity],
+    );
+    let parentMoved = false;
+    let rootSymlinkPlaced = false;
+    try {
+      const captured = await Promise.race([
+        rootStatEntered.promise.then(() => true),
+        replacedRootRead.then(() => false),
+      ]);
+      expect(captured).toBe(true);
+      await rename(selectedParent, movedParent);
+      parentMoved = true;
+      await symlink(outsideParent, selectedParent, "dir");
+      rootSymlinkPlaced = true;
+      resumeRootStat.release();
+      expect(await replacedRootRead).toEqual({ status: "rejected", reason: "unsafe-path" });
+      expect(openInterception.reads).toBe(0);
+    } finally {
+      resumeRootStat.release();
+      await replacedRootRead;
+      openInterception.beforeRootStat = undefined;
+      openInterception.rootPath = undefined;
+      openInterception.path = undefined;
+      if (rootSymlinkPlaced) await unlink(selectedParent);
+      if (parentMoved) await rename(movedParent, selectedParent);
     }
 
     const fifoRoot = join(root, "fifo-root");

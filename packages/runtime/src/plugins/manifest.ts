@@ -506,17 +506,34 @@ interface ManifestPathComponent {
   readonly kind: "directory" | "file";
 }
 
+interface ManifestRootIdentity {
+  readonly device: bigint;
+  readonly inode: bigint;
+}
+
 async function manifestPathComponents(
   root: string,
   target: string,
+  rootIdentity: ManifestRootIdentity,
 ): Promise<readonly ManifestPathComponent[]> {
   if (!within(root, target) || target === root) reject("unsafe-path");
   const parts = relative(root, target).split(sep);
-  const components: ManifestPathComponent[] = [];
+  const rootInfo = await lstat(root, { bigint: true });
+  if (
+    !rootInfo.isDirectory() ||
+    rootInfo.isSymbolicLink() ||
+    rootInfo.dev !== rootIdentity.device ||
+    rootInfo.ino !== rootIdentity.inode
+  ) {
+    reject("unsafe-path");
+  }
+  const components: ManifestPathComponent[] = [
+    { path: root, device: rootInfo.dev, inode: rootInfo.ino, kind: "directory" },
+  ];
   let current = root;
 
-  for (let index = -1; index < parts.length; index++) {
-    if (index >= 0) current = join(current, parts[index] ?? "");
+  for (const [index, part] of parts.entries()) {
+    current = join(current, part);
     const info = await lstat(current, { bigint: true });
     const final = index === parts.length - 1;
     if (info.isSymbolicLink() || (final ? !info.isFile() : !info.isDirectory())) {
@@ -564,8 +581,12 @@ function metadataOpenFlags(): number {
   return O_RDONLY | O_NOFOLLOW | O_NONBLOCK;
 }
 
-async function readBoundedManifest(root: string, path: string): Promise<Uint8Array> {
-  const components = await manifestPathComponents(root, path);
+async function readBoundedManifest(
+  root: string,
+  path: string,
+  rootIdentity: ManifestRootIdentity,
+): Promise<Uint8Array> {
+  const components = await manifestPathComponents(root, path, rootIdentity);
   const expectedFile = components.at(-1);
   if (expectedFile === undefined || expectedFile.kind !== "file") reject("unsafe-path");
 
@@ -589,7 +610,7 @@ async function readBoundedManifest(root: string, path: string): Promise<Uint8Arr
     ) {
       reject("unsafe-path");
     }
-    const checkedAgain = await manifestPathComponents(root, path);
+    const checkedAgain = await manifestPathComponents(root, path, rootIdentity);
     if (!samePathComponents(components, checkedAgain)) reject("unsafe-path");
     if (before.size > BigInt(MAX_MANIFEST_BYTES)) reject("limit-exceeded");
 
@@ -642,6 +663,7 @@ async function readManifests(
   const root = await realpath(input.rootDirectory);
   const rootInfo = await lstat(root, { bigint: true });
   if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) reject("invalid-metadata");
+  const rootIdentity = { device: rootInfo.dev, inode: rootInfo.ino };
 
   const paths: string[] = [];
   const uniquePaths = new Set<string>();
@@ -657,7 +679,7 @@ async function readManifests(
   let totalBytes = 0;
   const manifests: PluginManifest[] = [];
   for (const path of paths) {
-    const bytes = await readBoundedManifest(root, path);
+    const bytes = await readBoundedManifest(root, path, rootIdentity);
     totalBytes += bytes.length;
     if (totalBytes > MAX_TOTAL_METADATA_BYTES) reject("limit-exceeded");
     let value: ControlValue;
