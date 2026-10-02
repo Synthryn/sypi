@@ -227,6 +227,11 @@ export function createProfileEditor(
       const hasThemeRevert = typeof peer.revertAppearanceTheme === "function";
       const canRevertTheme =
         canEdit && !saving && hasLocalThemeOverride(identity, resolved) && hasThemeRevert;
+      // ponytail: compact labels are fixed ASCII; measure cell width if they become variable.
+      const compactButtonProps = (text: string) =>
+        compact
+          ? { style: { layout: { width: { kind: "cells" as const, value: text.length + 4 } } } }
+          : {};
       const failed = /conflict|failed|invalid|required/u.test(status);
 
       return (
@@ -330,6 +335,7 @@ export function createProfileEditor(
                 commandId="profile.theme.revert"
                 disabled={!canRevertTheme}
                 className="bg-raised"
+                {...compactButtonProps(hasThemeRevert ? "Revert theme" : "Revert unsupported")}
               >
                 {hasThemeRevert ? "Revert theme" : "Revert unsupported"}
               </Button>
@@ -338,6 +344,7 @@ export function createProfileEditor(
                 commandId="profile.appearance.freeze"
                 disabled={!canFreezeAppearance}
                 className="bg-raised"
+                {...compactButtonProps(appearanceFreezeText)}
               >
                 {appearanceFreezeText}
               </Button>
@@ -346,6 +353,7 @@ export function createProfileEditor(
                 commandId="profile.appearance.detach"
                 disabled={!canDetachAppearance}
                 className="bg-raised"
+                {...compactButtonProps(appearanceDetachText)}
               >
                 {appearanceDetachText}
               </Button>
@@ -377,6 +385,7 @@ export function createProfileEditor(
                 commandId="profile.discard"
                 disabled={resolved === null || resolved.profileId !== identity.id || saving}
                 className="bg-raised"
+                {...compactButtonProps("Discard")}
               >
                 Discard
               </Button>
@@ -385,6 +394,7 @@ export function createProfileEditor(
                 commandId="profile.save"
                 disabled={!canEdit || saving}
                 className="bg-accent fg-text"
+                {...compactButtonProps("Save")}
               >
                 Save
               </Button>
@@ -394,6 +404,7 @@ export function createProfileEditor(
                 commandId="profile.delete.request"
                 disabled={!deleteAvailable || profileState !== "available" || saving}
                 className="bg-raised"
+                {...compactButtonProps(deleteAvailable ? "Delete" : "Delete unsupported")}
               >
                 {deleteAvailable ? "Delete" : "Delete unsupported"}
               </Button>
