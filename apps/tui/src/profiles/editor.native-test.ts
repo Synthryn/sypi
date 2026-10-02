@@ -90,6 +90,216 @@ function requiredAction(
   return action;
 }
 
+void test("profile editor keeps create and save controls reachable in short viewports", async (context) => {
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map<string, ProfileEntry>([
+      [
+        "profile-work",
+        available("profile-work", "Work", "work-1", {
+          appearance: { local: { theme: "light" } },
+        }),
+      ],
+    ]),
+    schemas,
+    builtin: {
+      revision: "builtin-1",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "light" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    } satisfies ResolutionInput["builtin"],
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  const editorClient = "short-viewport-editor";
+  let copyId: string | undefined;
+  const peer: ProfileEditorPeer = {
+    ...createProfileEditorPeer(catalog, editorClient),
+    createProfile: (displayName) => catalog.createProfile("profile-created", displayName),
+    saveDraftAsCopy(sourceProfileId, displayName) {
+      const result = catalog.saveDraftAsCopy(
+        editorClient,
+        sourceProfileId,
+        "profile-copy",
+        displayName,
+      );
+      if (result.status === "copied") copyId = result.profile.id;
+      return result;
+    },
+  };
+  const editor = createProfileEditor({ id: "profile-work", label: "Work" }, peer, () => {});
+  let renderer: ReturnType<typeof testRender>;
+  try {
+    renderer = testRender(editor.source, {
+      viewport: { columns: 98, rows: 25 },
+      actions: {
+        "profile.theme.toggle": () => editor.toggleTheme(),
+        "profile.discard": () => editor.discard(),
+        "profile.save": () => editor.save(),
+        "profile.create": () => editor.create(),
+        "profile.copy": () => editor.saveAsCopy(),
+      },
+    });
+  } catch (cause) {
+    editor.dispose();
+    throw cause;
+  }
+
+  function assertReachable(
+    role: "button" | "textbox",
+    name: string,
+    columns: number,
+    rows: number,
+  ): void {
+    const bounds = renderer.screen.getByRole(role, { name }).node?.bounds;
+    assert.ok(bounds, `${name} has no native accessible bounds at ${columns}x${rows}`);
+    assert.ok(
+      bounds.column >= 0 &&
+        bounds.row >= 0 &&
+        bounds.width > 0 &&
+        bounds.height > 0 &&
+        bounds.column + bounds.width <= columns &&
+        bounds.row + bounds.height <= rows,
+      `${name} is outside the ${columns}x${rows} viewport`,
+    );
+  }
+
+  function assertPrimaryControls(columns: number, rows: number): void {
+    assertReachable("textbox", "New profile name", columns, rows);
+    assertReachable("button", "Create profile", columns, rows);
+    assertReachable("button", "Save", columns, rows);
+    assertReachable("button", "Discard", columns, rows);
+    assertReachable("button", "Save as copy", columns, rows);
+  }
+
+  async function enterName(value: string): Promise<void> {
+    const input = await renderer.user.clickTarget(
+      renderer.screen.getByRole("textbox", { name: "New profile name" }),
+    );
+    assert.ok(input.ok);
+    const filled = await renderer.user.fill(value);
+    assert.ok(filled.ok);
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+  }
+
+  try {
+    assert.equal(renderer.native.acknowledgement.accepted, true);
+    assert.equal(renderer.native.applied.columns, 98);
+    assert.equal(renderer.native.applied.rows, 25);
+    assertPrimaryControls(98, 25);
+
+    await enterName("Fresh profile");
+    const create = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Create profile" }),
+    );
+    assertAction(create, "pointer", "profile.create");
+    await renderer.screen.waitForText(/Profile created/u);
+    await editor.source.whenIdle();
+    assert.ok(renderer.screen.captureText().includes("Profile: Fresh profile"));
+    assert.equal(theme(catalog, "profile-observer", "profile-created"), "light");
+    assert.equal(theme(catalog, "profile-observer", "profile-work"), "light");
+
+    const toggle = await renderer.user.clickTarget(
+      renderer.screen.getByRole("switch", { name: "Dark appearance" }),
+    );
+    assertAction(toggle, "pointer", "profile.theme.toggle");
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    assert.equal(theme(catalog, editorClient, "profile-created"), "dark");
+    assert.equal(theme(catalog, "profile-observer", "profile-created"), "light");
+
+    const compactResize = await renderer.user.resize({ columns: 40, rows: 20 });
+    assert.ok(compactResize.ok);
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    assert.equal(renderer.native.applied.columns, 40);
+    assert.equal(renderer.native.applied.rows, 20);
+    assertPrimaryControls(40, 20);
+    assert.ok(renderer.screen.captureText().includes("Profile: Fresh profile"));
+    assert.ok(renderer.screen.captureText().includes("Appearance: dark"));
+
+    const save = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Save" }),
+    );
+    assertAction(save, "pointer", "profile.save");
+    await renderer.screen.waitForText(/Saved/u);
+    await editor.source.whenIdle();
+    assert.equal(theme(catalog, "profile-observer", "profile-created"), "dark");
+
+    const revertDraft = await renderer.user.clickTarget(
+      renderer.screen.getByRole("switch", { name: "Dark appearance" }),
+    );
+    assertAction(revertDraft, "pointer", "profile.theme.toggle");
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    assert.equal(theme(catalog, editorClient, "profile-created"), "light");
+    const discard = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Discard" }),
+    );
+    assertAction(discard, "pointer", "profile.discard");
+    await renderer.screen.waitForText(/Changes discarded/u);
+    await editor.source.whenIdle();
+    assert.equal(theme(catalog, editorClient, "profile-created"), "dark");
+
+    await enterName("Work copy");
+    const copy = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Save as copy" }),
+    );
+    assertAction(copy, "pointer", "profile.copy");
+    await renderer.screen.waitForText(/Saved as copy/u);
+    await editor.source.whenIdle();
+    assert.equal(renderer.screen.captureText().includes("Profile: Work copy"), true);
+    assert.equal(copyId, "profile-copy");
+    assert.equal(theme(catalog, "profile-observer", "profile-copy"), "dark");
+
+    const wideResize = await renderer.user.resize({ columns: 100, rows: 32 });
+    assert.ok(wideResize.ok);
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    assert.equal(renderer.native.applied.columns, 100);
+    assert.equal(renderer.native.applied.rows, 32);
+    assertPrimaryControls(100, 32);
+    assert.ok(renderer.screen.captureText().includes("Profile: Work copy"));
+
+    const wideEdit = await renderer.user.clickTarget(
+      renderer.screen.getByRole("switch", { name: "Dark appearance" }),
+    );
+    assertAction(wideEdit, "pointer", "profile.theme.toggle");
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    const wideSave = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Save" }),
+    );
+    assertAction(wideSave, "pointer", "profile.save");
+    await renderer.screen.waitForText(/Saved/u);
+    await editor.source.whenIdle();
+    assert.equal(theme(catalog, "profile-observer", "profile-copy"), "light");
+  } catch (cause) {
+    context.diagnostic(
+      JSON.stringify(
+        {
+          failure: cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
+          viewport: { columns: renderer.frame.columns, rows: renderer.frame.rows },
+          frame: renderer.screen.captureText(),
+          layout: renderer.output.rendered.layout,
+          hitRegions: renderer.output.rendered.hitRegions,
+          nativeGeometry: renderer.native.applied.geometry ?? renderer.native.geometry ?? null,
+        },
+        (_key, value: unknown) => (typeof value === "bigint" ? value.toString() : value),
+        2,
+      ),
+    );
+    throw cause;
+  } finally {
+    assert.equal(renderer.dispose().ok, true);
+    editor.dispose();
+  }
+
+  assert.equal(renderer.snapshot.status, "disposed");
+});
+
 void test("profile edits remain temporary and save conflicts retain drafts", async (context) => {
   const profiles = new Map<string, ProfileEntry>([
     [

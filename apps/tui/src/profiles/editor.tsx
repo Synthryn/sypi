@@ -152,7 +152,7 @@ export function createProfileEditor(
     render: (_state, context) => {
       const columns = context?.viewport.columns ?? 80;
       const rows = context?.viewport.rows ?? 24;
-      const compact = columns <= 40 || rows <= 24;
+      const compact = columns <= 40 || rows <= 25;
       const appearanceSourceInputWidth = Math.min(48, Math.max(10, columns - 22));
       const theme = themeValue(resolved);
       const provenance = resolved?.sections.appearance.provenance["/theme"];
@@ -230,8 +230,20 @@ export function createProfileEditor(
       // ponytail: compact labels are fixed ASCII; measure cell width if they become variable.
       const compactButtonProps = (text: string) =>
         compact
-          ? { style: { layout: { width: { kind: "cells" as const, value: text.length + 4 } } } }
+          ? {
+              style: {
+                layout: {
+                  width: { kind: "cells" as const, value: text.length + 4 },
+                  height: { kind: "cells" as const, value: 1 },
+                  padding: 0,
+                },
+              },
+            }
           : {};
+      const compactInputStyle = compact
+        ? { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } }
+        : undefined;
+      const compactInputProps = compactInputStyle === undefined ? {} : { style: compactInputStyle };
       const failed = /conflict|failed|invalid|required/u.test(status);
 
       return (
@@ -328,6 +340,7 @@ export function createProfileEditor(
               checked={theme === "dark"}
               disabled={!canEdit || saving}
               commandId="profile.theme.toggle"
+              {...compactInputProps}
             />
             <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
               <Button
@@ -365,7 +378,12 @@ export function createProfileEditor(
                 disabled={!canChooseAppearanceSource}
                 label="Appearance follow source ID"
                 placeholder="Saved profile ID"
-                style={{ layout: { width: { kind: "cells", value: appearanceSourceInputWidth } } }}
+                style={{
+                  layout: {
+                    width: { kind: "cells", value: appearanceSourceInputWidth },
+                    ...compactInputStyle?.layout,
+                  },
+                }}
               />
               <Button
                 label={
@@ -414,6 +432,7 @@ export function createProfileEditor(
               disabled={saving || profileState === "pending"}
               label="New profile name"
               placeholder="Profile name"
+              {...compactInputProps}
             />
             <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
               <Button
@@ -421,6 +440,7 @@ export function createProfileEditor(
                 commandId="profile.create"
                 disabled={saving || profileState === "pending"}
                 className="bg-raised"
+                {...compactButtonProps("Create profile")}
               >
                 Create profile
               </Button>
@@ -429,6 +449,7 @@ export function createProfileEditor(
                 commandId="profile.copy"
                 disabled={!canUseCurrent || saving}
                 className="bg-raised"
+                {...compactButtonProps("Save as copy")}
               >
                 Save as copy
               </Button>
