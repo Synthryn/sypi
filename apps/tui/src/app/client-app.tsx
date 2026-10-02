@@ -13,6 +13,13 @@ import {
   type RuntimeClientPeer,
   type RuntimeClientSnapshot,
 } from "../shell/shell.tsx";
+import {
+  selectPresentation,
+  type PresentationMode,
+  type WorkspacePresentation,
+  type WorkspacePresentationFrame,
+  type WorkspaceView,
+} from "../presentation/select.ts";
 import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application.ts";
 import {
   privateRuntimeActiveStop,
@@ -31,9 +38,8 @@ export interface ClientWorkspaceOptions {
   readonly initialApproval?: PrivateRuntimeApproval;
   readonly initialStopTarget?: RemoteActiveStopTarget;
   readonly approvalPeer?: Pick<RemoteProfilePeer, "decideApproval" | "stopSession">;
+  readonly presentation?: WorkspacePresentation;
 }
-
-type WorkspaceView = "session" | "profiles" | "approval";
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -145,6 +151,7 @@ function selectedProfileSnapshot(snapshot: RemoteWorkspaceSnapshot): {
 
 /** Owns one runtime session and its persistent session/profile presentations. */
 export function createClientWorkspace(options: ClientWorkspaceOptions) {
+  const presentation = options.presentation ?? selectPresentation("full");
   let disposed = false;
   let view: WorkspaceView = options.initialApproval ? "approval" : "session";
   let runtimeSnapshot = options.initialSnapshot;
@@ -379,55 +386,62 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             ? editor.source.render(editor.source.getSnapshot(), childContext)
             : approvalView.source.render(approvalView.source.getSnapshot(), childContext);
 
-      return (
-        <Stack className={cx("col", "h-full", "overflow-clip", "bg-canvas")} direction="column">
-          <Stack className={cx("row", "gap-1", "bg-raised")} direction="row" gap={1}>
-            <Button
-              label="Session"
-              commandId="workspace.session"
-              disabled={view === "session"}
-              className="bg-surface"
+      const frame: WorkspacePresentationFrame = {
+        content: child,
+        renderToolbar: (mode: PresentationMode) => {
+          const buttonClass = (active: boolean): string =>
+            mode === "full" ? "bg-surface" : active ? "fg-accent bold" : "fg-muted";
+          return (
+            <Stack
+              className={cx("row", "gap-1", mode === "full" ? "bg-raised" : undefined)}
+              direction="row"
+              gap={1}
             >
-              Session
-            </Button>
-            <Button
-              label="Profiles"
-              commandId="workspace.profiles"
-              disabled={view === "profiles"}
-              className="bg-surface"
-            >
-              Profiles
-            </Button>
-            <Button
-              label="Approvals"
-              commandId="workspace.approvals"
-              disabled={view === "approval"}
-              className="bg-surface"
-            >
-              Approvals
-            </Button>
-            <Button
-              label="Stop"
-              commandId="workspace.stop"
-              disabled={stopDisabled}
-              className="bg-surface"
-            >
-              Stop
-            </Button>
-            {stopStatus ? (
-              <Text
-                className="fg-muted"
-                text={stopStatus}
-                tone={stopRequest?.status === "unknown" ? "danger" : "muted"}
-              />
-            ) : null}
-            <Text className="fg-muted" text={providerLabel} tone="muted" />
-          </Stack>
-          <Stack className={cx("col", "grow", "overflow-clip")} direction="column">
-            {child}
-          </Stack>
-        </Stack>
-      );
+              <Button
+                label="Session"
+                commandId="workspace.session"
+                disabled={view === "session"}
+                className={buttonClass(view === "session")}
+              >
+                Session
+              </Button>
+              <Button
+                label="Profiles"
+                commandId="workspace.profiles"
+                disabled={view === "profiles"}
+                className={buttonClass(view === "profiles")}
+              >
+                Profiles
+              </Button>
+              <Button
+                label="Approvals"
+                commandId="workspace.approvals"
+                disabled={view === "approval"}
+                className={buttonClass(view === "approval")}
+              >
+                Approvals
+              </Button>
+              <Button
+                label="Stop"
+                commandId="workspace.stop"
+                disabled={stopDisabled}
+                className={mode === "full" ? "bg-surface" : "fg-muted"}
+              >
+                Stop
+              </Button>
+              {stopStatus ? (
+                <Text
+                  className="fg-muted"
+                  text={stopStatus}
+                  tone={stopRequest?.status === "unknown" ? "danger" : "muted"}
+                />
+              ) : null}
+              <Text className="fg-muted" text={providerLabel} tone="muted" />
+            </Stack>
+          );
+        },
+      };
+      return presentation(frame);
     },
   });
 

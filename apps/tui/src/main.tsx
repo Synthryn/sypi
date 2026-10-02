@@ -20,6 +20,11 @@ import {
 import type { PrivateRuntimeApproval } from "../../../packages/runtime/src/service/application.ts";
 import type { ManagedFileUserPolicy } from "../../../packages/runtime/src/tools/managed-files.ts";
 import { createClientWorkspace } from "./app/client-app.tsx";
+import {
+  parsePresentationArguments,
+  selectPresentation,
+  type PresentationMode,
+} from "./presentation/select.ts";
 
 function isControlObject(value: ControlValue): value is ControlObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -193,6 +198,7 @@ export interface PrivateNativeApplicationOptions {
   readonly provider?: PrivateRuntimeProvider;
   readonly grants?: ManagedFileUserPolicy["grants"];
   readonly attach?: { readonly socketPath: string; readonly userCredentialPath: string };
+  readonly presentation?: PresentationMode;
   /** Used by the compiled native consumer test; production uses the public SyTUI runner. */
   readonly runUi?: (
     workspace: PrivateNativeWorkspace,
@@ -201,6 +207,7 @@ export interface PrivateNativeApplicationOptions {
 }
 
 interface ParsedApplicationCommand {
+  readonly presentation: PresentationMode;
   readonly runtime:
     | {
         readonly stateDirectory: string;
@@ -217,7 +224,8 @@ function validGrantDirectory(value: string): boolean {
   return value.split(/[\\/]/u).every((part) => part.length > 0 && part !== "." && part !== "..");
 }
 
-function parseArguments(args: readonly string[]): ParsedApplicationCommand {
+export function parsePrivateNativeArguments(args: readonly string[]): ParsedApplicationCommand {
+  const presentation = parsePresentationArguments(args);
   let stateDirectory: string | undefined;
   let workspaceDirectory = process.cwd();
   let grantDirectory: string | undefined;
@@ -227,7 +235,9 @@ function parseArguments(args: readonly string[]): ParsedApplicationCommand {
   for (let index = 0; index < args.length; index++) {
     const option = args[index];
     const value = args[index + 1];
-    if (option === "--state-directory" && value) {
+    if (option === "--ui") {
+      index++;
+    } else if (option === "--state-directory" && value) {
       stateDirectory = resolve(value);
       index++;
     } else if (option === "--workspace" && value) {
@@ -248,7 +258,7 @@ function parseArguments(args: readonly string[]): ParsedApplicationCommand {
       fixtureProvider = true;
     } else {
       throw new Error(
-        "usage: node dist/apps/tui/src/main.js --state-directory <pre-created-private-dir> [--workspace <dir>] [--allow-files <relative-dir>] [--fixture-provider] OR --socket-path <runtime.sock> --user-credential <runtime-user.token>",
+        "usage: node dist/apps/tui/src/main.js --state-directory <pre-created-private-dir> [--ui full|minimal] [--workspace <dir>] [--allow-files <relative-dir>] [--fixture-provider] OR --socket-path <runtime.sock> --user-credential <runtime-user.token> [--ui full|minimal]",
       );
     }
   }
@@ -257,13 +267,14 @@ function parseArguments(args: readonly string[]): ParsedApplicationCommand {
       throw new Error(
         "attach mode requires both socket and user credential paths, without runtime options",
       );
-    return { runtime: { socketPath, userCredentialPath }, fixtureProvider: false };
+    return { presentation, runtime: { socketPath, userCredentialPath }, fixtureProvider: false };
   }
   if (!stateDirectory)
     throw new Error(
       "--state-directory is required; create it with mode 0700 outside the workspace",
     );
   return {
+    presentation,
     runtime: {
       stateDirectory,
       workspaceDirectory,
@@ -277,6 +288,7 @@ function parseArguments(args: readonly string[]): ParsedApplicationCommand {
 export async function runPrivateNativeApplication(
   options: PrivateNativeApplicationOptions,
 ): Promise<unknown> {
+  const presentation = selectPresentation(options.presentation ?? "full");
   let runtime: PrivateRuntimeApplication | undefined;
   let socketPath: string;
   let userCredentialPath: string;
@@ -392,6 +404,7 @@ export async function runPrivateNativeApplication(
         });
       },
       approvalPeer,
+      presentation,
       ...(initial.pendingApproval === undefined
         ? {}
         : { initialApproval: initial.pendingApproval }),
@@ -469,15 +482,19 @@ export async function runPrivateNativeApplication(
 }
 
 async function main(): Promise<void> {
-  const parsed = parseArguments(process.argv.slice(2));
+  const parsed = parsePrivateNativeArguments(process.argv.slice(2));
   if ("socketPath" in parsed.runtime) {
-    await runPrivateNativeApplication({ attach: parsed.runtime });
+    await runPrivateNativeApplication({
+      attach: parsed.runtime,
+      presentation: parsed.presentation,
+    });
     return;
   }
   const provider = parsed.fixtureProvider ? await loadPrivateFixtureProvider() : undefined;
   await runPrivateNativeApplication({
     stateDirectory: parsed.runtime.stateDirectory,
     workspaceDirectory: parsed.runtime.workspaceDirectory,
+    presentation: parsed.presentation,
     ...(provider === undefined ? {} : { provider }),
     ...(parsed.runtime.grantDirectory === undefined
       ? {}
