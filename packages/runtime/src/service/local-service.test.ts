@@ -361,12 +361,14 @@ it("disconnected clients release only settled private drafts", async () => {
   let clientB: Socket | undefined;
 
   try {
-    const dispatch: PrivateLocalDispatcher = async (frame, principal, _sendFrame, connectionId) => {
+    const dispatch: PrivateLocalDispatcher = async (frame, principal, sendFrame, connectionId) => {
       if (principal !== "user") throw new Error("test expected an authenticated user");
       const call = parseRpcEnvelope(frame);
       if (call.kind !== "request") return undefined;
       if (call.method === "test.dispatch.hold") {
         signalHoldStarted();
+        if (sendFrame(encodeRpcResponse(call.id, { result: { invalidChannel: true } })))
+          throw new Error("test response unexpectedly passed as a progress notification");
         await gate;
         return encodeRpcResponse(call.id, { result: { held: true } });
       }
@@ -438,21 +440,22 @@ it("disconnected clients release only settled private drafts", async () => {
       throw new Error("authenticated dispatch identities were not captured");
     const closedA = once(clientA, "close");
     void closedA.catch(() => undefined);
-    clientA.end(
+    clientA.write(
       Buffer.concat([
         encodeRpcRequest("test.dispatch.hold", "hold-a", {}),
         encodeRpcRequest("client.profile.theme.set", "late-a", { theme: "late-a" }),
       ]),
     );
     await holdStarted;
+    await closedA;
     expect(cleanupCalls).toEqual([]);
+    expect(lifecycle).toEqual([]);
     expect(catalog.getDraft(connectionA, profileId)?.sections.appearance?.local?.["theme"]).toBe(
       "draft-a",
     );
 
     releaseGate();
     expect(await connectionSettled).toBe(connectionA);
-    await closedA;
     expect(cleanupCalls.filter((id) => id === connectionA)).toHaveLength(1);
     expect(lifecycle).toEqual(["late-update", "release"]);
     expect(catalog.getDraft(connectionA, profileId)).toBeUndefined();
