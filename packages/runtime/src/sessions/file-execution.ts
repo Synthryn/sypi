@@ -81,8 +81,11 @@ export class RuntimeFileExecutionOwner {
     });
   }
 
-  submit(input: RuntimeSubmissionInput): Promise<RuntimeFileExecutionResult> {
-    return this.#admission.admit(input).then((result) => {
+  submit(
+    input: RuntimeSubmissionInput,
+    profileDraftClientId?: string,
+  ): Promise<RuntimeFileExecutionResult> {
+    return this.#admission.admit(input, profileDraftClientId).then((result) => {
       if (result.status !== "admitted") return result;
 
       const existing = this.#executions.get(result.admission);

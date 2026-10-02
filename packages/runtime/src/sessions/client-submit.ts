@@ -14,6 +14,7 @@ const MAX_TEXT_LENGTH = 4_096;
 export interface TrustedClientSubmitContext {
   readonly identity: EventHistoryIdentity;
   readonly clientId: string;
+  readonly profileDraftClientId?: string;
   readonly execution: ExecutionIdentity;
 }
 
@@ -52,6 +53,7 @@ function copyContext(context: TrustedClientSubmitContext): TrustedClientSubmitCo
     !identifier(identity.historyId) ||
     !identifier(identity.sessionId) ||
     !identifier(context.clientId) ||
+    (context.profileDraftClientId !== undefined && !identifier(context.profileDraftClientId)) ||
     !identifier(execution.profileId) ||
     !identifier(execution.runId) ||
     !identifier(execution.generation) ||
@@ -62,6 +64,9 @@ function copyContext(context: TrustedClientSubmitContext): TrustedClientSubmitCo
   return Object.freeze({
     identity: Object.freeze({ ...identity }),
     clientId: context.clientId,
+    ...(context.profileDraftClientId === undefined
+      ? {}
+      : { profileDraftClientId: context.profileDraftClientId }),
     execution: Object.freeze({ ...execution }),
   });
 }
@@ -141,11 +146,14 @@ export function createClientSubmitHandler(input: {
     };
     let result: RuntimeFileExecutionResult;
     try {
-      result = await input.runtime.submit({
-        scope,
-        profileId: trusted.execution.profileId,
-        message: submission.payload,
-      });
+      result = await input.runtime.submit(
+        {
+          scope,
+          profileId: trusted.execution.profileId,
+          message: submission.payload,
+        },
+        trusted.profileDraftClientId,
+      );
     } catch {
       // Admission may have committed before an acknowledgment/setup failure; reconcile by key.
       return statusResponse(request.id, "reconciliation-required");

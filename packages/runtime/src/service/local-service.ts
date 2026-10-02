@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { constants } from "node:fs";
 import { chmod, lstat, open, readFile, realpath, unlink } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
@@ -28,6 +28,7 @@ export type PrivateLocalDispatcher = (
   frame: Uint8Array,
   principal: PrivateLocalPrincipal,
   sendFrame: (frame: Uint8Array) => boolean,
+  connectionId: string,
 ) => Promise<Uint8Array | undefined>;
 
 export interface PrivateLocalService {
@@ -291,6 +292,7 @@ export async function startPrivateLocalService(input: {
         socket.destroy();
         return;
       }
+      const connectionId = randomUUID();
       sockets.add(socket);
       socket.once("close", () => sockets.delete(socket));
 
@@ -333,7 +335,7 @@ export async function startPrivateLocalService(input: {
           return writeBounded(socket, outgoing);
         };
         const operation = Promise.resolve().then(() =>
-          input.dispatch(frame, authenticatedPrincipal, sendFrame),
+          input.dispatch(frame, authenticatedPrincipal, sendFrame, connectionId),
         );
         activeDispatches.add(operation);
         let response: Uint8Array | undefined;

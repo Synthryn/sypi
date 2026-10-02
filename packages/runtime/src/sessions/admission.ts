@@ -135,7 +135,10 @@ export class RuntimeSubmissionAdmission {
     this.#journal = input.journal;
   }
 
-  admit(input: RuntimeSubmissionInput): Promise<RuntimeSubmissionAdmissionResult> {
+  admit(
+    input: RuntimeSubmissionInput,
+    profileDraftClientId = input.scope.clientId,
+  ): Promise<RuntimeSubmissionAdmissionResult> {
     const scope = freezeScope(input.scope);
     if (typeof input.profileId !== "string" || input.profileId.length === 0)
       throw new TypeError("profile id is required");
@@ -151,7 +154,15 @@ export class RuntimeSubmissionAdmission {
       return this.#persist(previous);
     }
 
-    const profileAdmission = this.#profiles.admit(scope.clientId, input.profileId);
+    if (
+      typeof profileDraftClientId !== "string" ||
+      profileDraftClientId.length === 0 ||
+      profileDraftClientId.length > 256 ||
+      profileDraftClientId.includes("\0")
+    ) {
+      throw new TypeError("profile draft client id is invalid");
+    }
+    const profileAdmission = this.#profiles.admit(profileDraftClientId, input.profileId);
     if (profileAdmission.status !== "admitted") {
       const rejected: RuntimeSubmissionAdmissionResult =
         profileAdmission.status === "conflict"

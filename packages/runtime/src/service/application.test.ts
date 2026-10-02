@@ -25,6 +25,8 @@ import {
   type ControlObject,
   type ControlValue,
 } from "../../../protocol/src/session-contract.ts";
+import { openPrivateProfileStore } from "../profiles/private-store.ts";
+import type { ProfileDefinition } from "../profiles/resolve.ts";
 import type { FileToolDescriptions } from "../context/tool-descriptions.ts";
 import {
   startPrivateRuntimeApplication,
@@ -429,10 +431,45 @@ function executionOf(snapshot: ControlObject): ControlObject {
   const frame = snapshot["frame"];
   if (typeof frame !== "string") throw new Error("runtime snapshot omitted its frame");
   const projection = parseControlFrame(new TextEncoder().encode(frame)).value;
-  const submissions = object(object(projection)["state"])["submissions"];
+  const snapshotProjection = object(projection);
+  const state = object(snapshotProjection["state"]);
+  const submissions = state["submissions"];
   if (!Array.isArray(submissions) || submissions.length === 0)
     throw new Error("runtime snapshot omitted the active execution");
-  return object(object(submissions[0])["execution"]);
+  const recent = snapshotProjection["recent"];
+  if (!Array.isArray(recent) || recent.length === 0)
+    throw new Error("runtime snapshot omitted its latest event");
+  const lastEvent = object(object(recent.at(-1))["event"]);
+  if (
+    lastEvent["kind"] !== "submission.accepted" ||
+    lastEvent["disposition"] !== "started" ||
+    lastEvent["execution"] === null
+  ) {
+    throw new Error("runtime snapshot did not end with a ready execution");
+  }
+  const submission = submissions
+    .map(object)
+    .find((item) => item["submissionId"] === lastEvent["submissionId"]);
+  if (
+    !submission ||
+    submission["disposition"] !== "started" ||
+    submission["terminal"] !== null ||
+    submission["execution"] === null
+  ) {
+    throw new Error("runtime snapshot omitted its latest ready submission");
+  }
+  const execution = object(submission["execution"]);
+  const offeredExecution = object(lastEvent["execution"]);
+  if (
+    !["profileId", "runId", "generation", "configRevision"].every(
+      (key) => execution[key] === offeredExecution[key],
+    )
+  ) {
+    throw new Error("runtime snapshot ready execution differs from its latest acceptance");
+  }
+  if (execution["profileId"] !== object(snapshot["profile"])["id"])
+    throw new Error("runtime execution does not match its selected profile");
+  return execution;
 }
 
 const forbiddenFetcher: typeof fetch = async () => {
@@ -733,3 +770,199 @@ it("private runtime binds selected native provider and approved file continuatio
     rmSync(temp, { recursive: true, force: true });
   }
 }, 15_000);
+
+it("private profile copies and save conflicts survive runtime reopen", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-copy-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  const initialProfile: ProfileDefinition = {
+    id: "profile-copy-source",
+    displayName: "Profile copy source",
+    revision: "saved:profile-copy-source",
+    sections: { appearance: { local: { theme: "sepia" } } },
+  };
+  expect(
+    openPrivateProfileStore({ stateDirectory, workspaceDirectory }).create(initialProfile, []),
+  ).toEqual([]);
+
+  const requests: CapturedRequest[] = [];
+  const selectedFetcher: typeof fetch = async (input, init) => {
+    requests.push(captureRequest(input, init));
+    return response(providerEvents("responses", "final").join(""));
+  };
+  const provider = createProvider("responses", selectedFetcher, {});
+  let application: PrivateRuntimeApplication | undefined;
+  let client: PrivateLocalConnection | undefined;
+  let secondClient: PrivateLocalConnection | undefined;
+  let notifications: ReturnType<typeof notificationReader> | undefined;
+  let secondNotifications: ReturnType<typeof notificationReader> | undefined;
+  let reopenedApplication: PrivateRuntimeApplication | undefined;
+  let reopenedClient: PrivateLocalConnection | undefined;
+
+  try {
+    application = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      provider,
+    });
+    client = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    secondClient = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    notifications = notificationReader(client);
+    secondNotifications = notificationReader(secondClient);
+
+    const opened = object(result(await rpc(client, "client.runtime.open", {})));
+    const profileId = object(opened["profile"])["id"];
+    if (typeof profileId !== "string") throw new Error("runtime profile id was missing");
+    result(await rpc(client, "client.profile.open", { profileId }));
+    result(await rpc(secondClient, "client.profile.open", { profileId }));
+    result(await rpc(client, "client.profile.theme.set", { profileId, theme: "dark" }));
+    result(await rpc(secondClient, "client.profile.theme.set", { profileId, theme: "light" }));
+
+    const submitDraft = async (
+      submitClient: PrivateLocalConnection,
+      clientNotifications: ReturnType<typeof notificationReader>,
+      sequenceId: string,
+    ): Promise<string> => {
+      const session = object(result(await rpc(submitClient, "client.runtime.open", {})));
+      const admitted = (async () => {
+        for (;;) {
+          const notice = await clientNotifications.wait("runtime.session.event");
+          const frame = object(notice.params)["frame"];
+          if (typeof frame !== "string") throw new Error("runtime event omitted its frame");
+          const envelope = object(parseControlFrame(new TextEncoder().encode(frame)).value);
+          const lifecycle = object(envelope["event"]);
+          if (
+            lifecycle["kind"] !== "submission.accepted" ||
+            lifecycle["submissionId"] !== sequenceId
+          ) {
+            continue;
+          }
+          const revision = object(lifecycle["execution"])["configRevision"];
+          if (typeof revision !== "string")
+            throw new Error("accepted submission omitted its configuration revision");
+          return revision;
+        }
+      })();
+      const terminal = clientNotifications.wait("runtime.session.terminal");
+      expect(
+        result(
+          await rpc(submitClient, "client.session.submit", {
+            sequenceId,
+            payload: { text: "record completed work" },
+            execution: executionOf(session),
+          }),
+        ),
+      ).toMatchObject({ status: "admitted" });
+      const [revision, completed] = await Promise.all([admitted, terminal]);
+      expect(completed).toMatchObject({
+        kind: "notification",
+        method: "runtime.session.terminal",
+        params: { status: "completed", submissionId: sequenceId, text: finalText },
+      });
+      return revision;
+    };
+    const firstDraftRevision = await submitDraft(client, notifications, "draft-client-one");
+    const secondDraftRevision = await submitDraft(
+      secondClient,
+      secondNotifications,
+      "draft-client-two",
+    );
+    expect(firstDraftRevision).not.toBe(secondDraftRevision);
+    expect(requests).toHaveLength(2);
+
+    const firstSave = object(result(await rpc(client, "client.profile.save", { profileId })));
+    expect(firstSave["result"]).toMatchObject({ status: "saved" });
+    const secondSave = object(
+      result(await rpc(secondClient, "client.profile.save", { profileId })),
+    );
+    expect(secondSave["result"]).toEqual({ status: "conflict", changedProfileIds: [profileId] });
+
+    const themeAt = (view: unknown): unknown => {
+      const profile = object(object(view)["profile"]);
+      const sections = object(profile["sections"]);
+      return object(object(sections["appearance"])["values"])["theme"];
+    };
+    const staleDraft = object(
+      result(await rpc(secondClient, "client.profile.open", { profileId })),
+    );
+    expect(staleDraft).toMatchObject({ hasUnsavedChanges: true });
+    expect(themeAt(staleDraft)).toBe("light");
+    expect(
+      object(
+        result(
+          await rpc(secondClient, "client.profile.copy", {
+            profileId,
+            displayName: "Stale copy",
+          }),
+        ),
+      )["result"],
+    ).toEqual({ status: "conflict", changedProfileIds: [profileId] });
+    expect(themeAt(result(await rpc(secondClient, "client.profile.open", { profileId })))).toBe(
+      "light",
+    );
+
+    expect(result(await rpc(secondClient, "client.profile.discard", { profileId }))).toMatchObject({
+      discarded: true,
+    });
+    result(await rpc(secondClient, "client.profile.theme.set", { profileId, theme: "light" }));
+    const copyResponse = object(
+      result(
+        await rpc(secondClient, "client.profile.copy", {
+          profileId,
+          displayName: "Private copy",
+        }),
+      ),
+    );
+    const copyResult = object(copyResponse["result"]);
+    expect(copyResult["status"]).toBe("copied");
+    const copiedProfile = object(copyResult["profile"]);
+    const copyId = copiedProfile["id"];
+    if (typeof copyId !== "string") throw new Error("copied profile id was missing");
+    expect(themeAt(result(await rpc(client, "client.profile.open", { profileId })))).toBe("dark");
+    expect(
+      themeAt(result(await rpc(secondClient, "client.profile.open", { profileId: copyId }))),
+    ).toBe("light");
+
+    await closeRuntime(client, secondClient, notifications, application);
+    client = undefined;
+    secondClient = undefined;
+    notifications = undefined;
+    secondNotifications = undefined;
+    application = undefined;
+
+    reopenedApplication = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      provider,
+    });
+    reopenedClient = await connectPrivateLocalService({
+      socketPath: reopenedApplication.socketPath,
+      credentialPath: reopenedApplication.credentialPaths.user,
+    });
+    const reopened = object(result(await rpc(reopenedClient, "client.runtime.open", {})));
+    const profiles = reopened["profiles"];
+    expect(Array.isArray(profiles)).toBe(true);
+    expect((profiles as ControlValue[]).map((value) => object(value)["id"])).toEqual(
+      expect.arrayContaining([profileId, copyId]),
+    );
+    expect(themeAt(result(await rpc(reopenedClient, "client.profile.open", { profileId })))).toBe(
+      "dark",
+    );
+    expect(
+      themeAt(result(await rpc(reopenedClient, "client.profile.open", { profileId: copyId }))),
+    ).toBe("light");
+    expect(requests).toHaveLength(2);
+  } finally {
+    await closeRuntime(client, secondClient, notifications, application);
+    await closeRuntime(reopenedClient, undefined, undefined, reopenedApplication);
+    rmSync(temporary, { recursive: true, force: true });
+  }
+}, 20_000);

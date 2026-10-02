@@ -377,12 +377,12 @@ function profileSummary(profile: ProfileDefinition): PrivateRuntimeProfileSummar
   return { id: profile.id, label: profile.displayName, revision: profile.revision };
 }
 
-function resolvedView(catalog: ProfileDraftCatalog, profileId: string) {
+function resolvedView(catalog: ProfileDraftCatalog, clientId: string, profileId: string) {
   return {
-    profile: catalog.resolve(CLIENT_ID, profileId),
-    appearanceSourceKind: catalog.getAppearanceSourceKind(CLIENT_ID, profileId) ?? "none",
-    appearanceFollowSourceId: catalog.getAppearanceFollowSourceId(CLIENT_ID, profileId) ?? null,
-    hasUnsavedChanges: catalog.hasUnsavedChanges(CLIENT_ID, profileId),
+    profile: catalog.resolve(clientId, profileId),
+    appearanceSourceKind: catalog.getAppearanceSourceKind(clientId, profileId) ?? "none",
+    appearanceFollowSourceId: catalog.getAppearanceFollowSourceId(clientId, profileId) ?? null,
+    hasUnsavedChanges: catalog.hasUnsavedChanges(clientId, profileId),
   };
 }
 
@@ -701,6 +701,7 @@ export async function startPrivateRuntimeApplication(
     frame: Uint8Array,
     principal: PrivateLocalPrincipal,
     sendFrame: (frame: Uint8Array) => boolean,
+    connectionId: string,
   ): Promise<Uint8Array | undefined> => {
     let call: RpcCallEnvelope;
     try {
@@ -751,8 +752,8 @@ export async function startPrivateRuntimeApplication(
           const entry = profileCatalog.loadProfile(profileId);
           if (entry?.status !== "available")
             return rpcError(call, -32004, "profile is unavailable");
-          profileCatalog.openDraft(CLIENT_ID, profileId);
-          return response(call, resolvedView(profileCatalog, profileId));
+          profileCatalog.openDraft(connectionId, profileId);
+          return response(call, resolvedView(profileCatalog, connectionId, profileId));
         }
         case "client.profile.theme.set": {
           const params = objectParams(call.params, ["profileId", "theme"]);
@@ -763,32 +764,35 @@ export async function startPrivateRuntimeApplication(
           )
             return rpcError(call, -32602, "invalid profile theme");
           const profileId = params["profileId"];
-          profileCatalog.openDraft(CLIENT_ID, profileId);
-          const draft = profileCatalog.getDraft(CLIENT_ID, profileId);
+          profileCatalog.openDraft(connectionId, profileId);
+          const draft = profileCatalog.getDraft(connectionId, profileId);
           if (!draft) return rpcError(call, -32004, "profile is unavailable");
           const appearance = draft.sections.appearance ?? {};
-          profileCatalog.updateDraft(CLIENT_ID, profileId, {
+          profileCatalog.updateDraft(connectionId, profileId, {
             ...draft.sections,
             appearance: {
               ...appearance,
               local: { ...appearance.local, theme: params["theme"] },
             },
           });
-          return response(call, resolvedView(profileCatalog, profileId));
+          return response(call, resolvedView(profileCatalog, connectionId, profileId));
         }
         case "client.profile.appearance.follow": {
           const params = objectParams(call.params, ["profileId", "sourceProfileId"]);
           if (!params || !identifier(params["profileId"]) || !identifier(params["sourceProfileId"]))
             return rpcError(call, -32602, "invalid appearance source");
           const profileId = params["profileId"];
-          profileCatalog.openDraft(CLIENT_ID, profileId);
+          profileCatalog.openDraft(connectionId, profileId);
           const result: ProfileDraftAppearanceFollowResult =
             profileCatalog.setAppearanceFollowSource(
-              CLIENT_ID,
+              connectionId,
               profileId,
               params["sourceProfileId"],
             );
-          return response(call, { result, ...resolvedView(profileCatalog, profileId) });
+          return response(call, {
+            result,
+            ...resolvedView(profileCatalog, connectionId, profileId),
+          });
         }
         case "client.profile.appearance.freeze": {
           const params = objectParams(call.params, ["profileId"]);
@@ -796,8 +800,11 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32602, "invalid profile identity");
           const profileId = params["profileId"];
           const result: ProfileDraftAppearanceFreezeResult =
-            profileCatalog.freezeFollowedAppearance(CLIENT_ID, profileId);
-          return response(call, { result, ...resolvedView(profileCatalog, profileId) });
+            profileCatalog.freezeFollowedAppearance(connectionId, profileId);
+          return response(call, {
+            result,
+            ...resolvedView(profileCatalog, connectionId, profileId),
+          });
         }
         case "client.profile.appearance.detach": {
           const params = objectParams(call.params, ["profileId"]);
@@ -805,10 +812,13 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32602, "invalid profile identity");
           const profileId = params["profileId"];
           const result: ProfileDraftAppearanceDetachResult = profileCatalog.detachAppearanceSource(
-            CLIENT_ID,
+            connectionId,
             profileId,
           );
-          return response(call, { result, ...resolvedView(profileCatalog, profileId) });
+          return response(call, {
+            result,
+            ...resolvedView(profileCatalog, connectionId, profileId),
+          });
         }
         case "client.profile.theme.revert": {
           const params = objectParams(call.params, ["profileId"]);
@@ -816,8 +826,8 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32602, "invalid profile identity");
           const profileId = params["profileId"];
           const draft =
-            profileCatalog.getDraft(CLIENT_ID, profileId) ??
-            profileCatalog.openDraft(CLIENT_ID, profileId);
+            profileCatalog.getDraft(connectionId, profileId) ??
+            profileCatalog.openDraft(connectionId, profileId);
           const appearance = draft.sections.appearance;
           const local = appearance?.local;
           let changed = false;
@@ -826,29 +836,35 @@ export async function startPrivateRuntimeApplication(
             Reflect.deleteProperty(nextLocal, "theme");
             const next = { ...appearance, local: nextLocal };
             if (Object.keys(nextLocal).length === 0) Reflect.deleteProperty(next, "local");
-            profileCatalog.updateDraft(CLIENT_ID, profileId, {
+            profileCatalog.updateDraft(connectionId, profileId, {
               ...draft.sections,
               appearance: next,
             });
             changed = true;
           }
-          return response(call, { changed, ...resolvedView(profileCatalog, profileId) });
+          return response(call, {
+            changed,
+            ...resolvedView(profileCatalog, connectionId, profileId),
+          });
         }
         case "client.profile.discard": {
           const params = objectParams(call.params, ["profileId"]);
           if (!params || !identifier(params["profileId"]))
             return rpcError(call, -32602, "invalid profile identity");
           const profileId = params["profileId"];
-          const discarded = profileCatalog.discardDraft(CLIENT_ID, profileId);
-          if (discarded) profileCatalog.openDraft(CLIENT_ID, profileId);
-          return response(call, { discarded, ...resolvedView(profileCatalog, profileId) });
+          const discarded = profileCatalog.discardDraft(connectionId, profileId);
+          if (discarded) profileCatalog.openDraft(connectionId, profileId);
+          return response(call, {
+            discarded,
+            ...resolvedView(profileCatalog, connectionId, profileId),
+          });
         }
         case "client.profile.save": {
           const params = objectParams(call.params, ["profileId"]);
           if (!params || !identifier(params["profileId"]))
             return rpcError(call, -32602, "invalid profile identity");
           const result: ProfileDraftSaveResult = profileCatalog.saveDraft(
-            CLIENT_ID,
+            connectionId,
             params["profileId"],
           );
           return response(call, {
@@ -878,7 +894,7 @@ export async function startPrivateRuntimeApplication(
           )
             return rpcError(call, -32602, "invalid profile copy request");
           const result: ProfileDraftCopyResult = profileCatalog.saveDraftAsCopy(
-            CLIENT_ID,
+            connectionId,
             params["profileId"],
             randomUUID(),
             params["displayName"],
@@ -932,7 +948,7 @@ export async function startPrivateRuntimeApplication(
           if (entry?.status !== "available")
             return rpcError(call, -32004, "profile is unavailable");
           selectedId = params["profileId"];
-          profileCatalog.openDraft(CLIENT_ID, selectedId);
+          profileCatalog.openDraft(connectionId, selectedId);
           session = initialSession(stateDirectory, entry.definition, provider !== undefined);
           return response(
             call,
@@ -979,6 +995,7 @@ export async function startPrivateRuntimeApplication(
               trusted: {
                 identity: current.identity,
                 clientId: CLIENT_ID,
+                profileDraftClientId: connectionId,
                 execution: selectionFrame,
               },
             });
@@ -1093,13 +1110,14 @@ export async function startPrivateRuntimeApplication(
     frame: Uint8Array,
     principal: PrivateLocalPrincipal,
     sendFrame: (frame: Uint8Array) => boolean,
+    connectionId: string,
   ): Promise<Uint8Array | undefined> => {
     let release!: () => void;
     const settled = new Promise<void>((resolveSettled) => {
       release = resolveSettled;
     });
     activeDispatches.add(settled);
-    return dispatchCore(frame, principal, sendFrame).finally(() => {
+    return dispatchCore(frame, principal, sendFrame, connectionId).finally(() => {
       activeDispatches.delete(settled);
       release();
     });
