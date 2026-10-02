@@ -1,5 +1,6 @@
-import { open, realpath, stat } from "node:fs/promises";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { constants } from "node:fs";
+import { lstat, open, realpath, type FileHandle } from "node:fs/promises";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   parseControlFrame,
   MAX_CONTROL_FRAME_BYTES,
@@ -40,6 +41,7 @@ export type PluginManifestRejectionReason =
   | PluginImpactRejectionReason
   | "unsafe-path"
   | "duplicate-manifest-file"
+  | "safe-open-unavailable"
   | "unsupported-manifest-version"
   | "unsupported-host-compatibility"
   | "unsupported-platform"
@@ -497,11 +499,99 @@ function safeRelativePath(value: unknown): value is string {
   return value.split("/").every((part) => part.length > 0 && part !== "." && part !== "..");
 }
 
-async function readBoundedManifest(path: string): Promise<Uint8Array> {
-  const file = await open(path, "r");
+interface ManifestPathComponent {
+  readonly path: string;
+  readonly device: bigint;
+  readonly inode: bigint;
+  readonly kind: "directory" | "file";
+}
+
+async function manifestPathComponents(
+  root: string,
+  target: string,
+): Promise<readonly ManifestPathComponent[]> {
+  if (!within(root, target) || target === root) reject("unsafe-path");
+  const parts = relative(root, target).split(sep);
+  const components: ManifestPathComponent[] = [];
+  let current = root;
+
+  for (let index = -1; index < parts.length; index++) {
+    if (index >= 0) current = join(current, parts[index] ?? "");
+    const info = await lstat(current, { bigint: true });
+    const final = index === parts.length - 1;
+    if (info.isSymbolicLink() || (final ? !info.isFile() : !info.isDirectory())) {
+      reject("unsafe-path");
+    }
+    components.push({
+      path: current,
+      device: info.dev,
+      inode: info.ino,
+      kind: final ? "file" : "directory",
+    });
+  }
+  return components;
+}
+
+function samePathComponents(
+  left: readonly ManifestPathComponent[],
+  right: readonly ManifestPathComponent[],
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every((component, index) => {
+      const other = right[index];
+      return (
+        other !== undefined &&
+        component.path === other.path &&
+        component.device === other.device &&
+        component.inode === other.inode &&
+        component.kind === other.kind
+      );
+    })
+  );
+}
+
+function metadataOpenFlags(): number {
+  const { O_NOFOLLOW, O_NONBLOCK, O_RDONLY } = constants;
+  if (
+    O_NOFOLLOW === undefined ||
+    O_NOFOLLOW === 0 ||
+    O_NONBLOCK === undefined ||
+    O_NONBLOCK === 0
+  ) {
+    reject("safe-open-unavailable");
+  }
+  return O_RDONLY | O_NOFOLLOW | O_NONBLOCK;
+}
+
+async function readBoundedManifest(root: string, path: string): Promise<Uint8Array> {
+  const components = await manifestPathComponents(root, path);
+  const expectedFile = components.at(-1);
+  if (expectedFile === undefined || expectedFile.kind !== "file") reject("unsafe-path");
+
+  let file: FileHandle;
   try {
-    const info = await file.stat();
-    if (!info.isFile() || info.size > MAX_MANIFEST_BYTES) reject("limit-exceeded");
+    file = await open(path, metadataOpenFlags());
+  } catch (error) {
+    const code = object(error)?.["code"];
+    if (code === "ELOOP") reject("unsafe-path");
+    if (code === "EINVAL" || code === "ENOTSUP" || code === "EOPNOTSUPP" || code === "ENOSYS") {
+      reject("safe-open-unavailable");
+    }
+    throw error;
+  }
+  try {
+    const before = await file.stat({ bigint: true });
+    if (
+      !before.isFile() ||
+      before.dev !== expectedFile.device ||
+      before.ino !== expectedFile.inode
+    ) {
+      reject("unsafe-path");
+    }
+    const checkedAgain = await manifestPathComponents(root, path);
+    if (!samePathComponents(components, checkedAgain)) reject("unsafe-path");
+    if (before.size > BigInt(MAX_MANIFEST_BYTES)) reject("limit-exceeded");
 
     const buffer = new Uint8Array(MAX_MANIFEST_BYTES + 1);
     let length = 0;
@@ -510,7 +600,17 @@ async function readBoundedManifest(path: string): Promise<Uint8Array> {
       if (bytesRead === 0) break;
       length += bytesRead;
     }
-    if (length > MAX_MANIFEST_BYTES || length !== info.size) reject("limit-exceeded");
+    const after = await file.stat({ bigint: true });
+    if (
+      after.dev !== before.dev ||
+      after.ino !== before.ino ||
+      after.size !== before.size ||
+      after.mtimeNs !== before.mtimeNs ||
+      after.ctimeNs !== before.ctimeNs
+    ) {
+      reject("invalid-metadata");
+    }
+    if (length > MAX_MANIFEST_BYTES || BigInt(length) !== before.size) reject("limit-exceeded");
     return buffer.slice(0, length);
   } finally {
     await file.close();
@@ -540,13 +640,14 @@ async function readManifests(
   }
 
   const root = await realpath(input.rootDirectory);
-  if (!(await stat(root)).isDirectory()) reject("invalid-metadata");
+  const rootInfo = await lstat(root, { bigint: true });
+  if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) reject("invalid-metadata");
 
   const paths: string[] = [];
   const uniquePaths = new Set<string>();
   for (const manifestPath of input.manifestPaths) {
     if (!safeRelativePath(manifestPath)) reject("unsafe-path");
-    const target = await realpath(join(root, ...manifestPath.split("/")));
+    const target = resolve(root, ...manifestPath.split("/"));
     if (!within(root, target)) reject("unsafe-path");
     if (uniquePaths.has(target)) reject("duplicate-manifest-file");
     uniquePaths.add(target);
@@ -556,7 +657,7 @@ async function readManifests(
   let totalBytes = 0;
   const manifests: PluginManifest[] = [];
   for (const path of paths) {
-    const bytes = await readBoundedManifest(path);
+    const bytes = await readBoundedManifest(root, path);
     totalBytes += bytes.length;
     if (totalBytes > MAX_TOTAL_METADATA_BYTES) reject("limit-exceeded");
     let value: ControlValue;

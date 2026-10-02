@@ -1,13 +1,70 @@
-import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { existsSync, type Mode, type PathLike } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  link,
+  mkdir,
+  mkdtemp,
+  open as openFile,
+  rename,
+  realpath,
+  rm,
+  symlink,
+  unlink,
+  writeFile,
+  type FileHandle,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type {
   PluginManifest,
   PluginManifestIdentity,
 } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import { readPluginManifestImpact, type PluginManifestQualificationInput } from "./manifest.ts";
+
+const openInterception = vi.hoisted(() => ({
+  path: undefined as string | undefined,
+  beforeOpen: undefined as (() => Promise<void>) | undefined,
+  afterOpen: undefined as (() => Promise<void>) | undefined,
+  reads: 0,
+}));
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<{
+    open: (path: PathLike, flags?: string | number, mode?: Mode) => Promise<FileHandle>;
+  }>();
+  return {
+    ...actual,
+    open: async (path: PathLike, flags: string | number, mode?: Mode) => {
+      const intercept =
+        typeof path === "string" && path === openInterception.path && typeof flags === "number";
+      if (intercept && openInterception.beforeOpen !== undefined) {
+        const beforeOpen = openInterception.beforeOpen;
+        openInterception.beforeOpen = undefined;
+        await beforeOpen();
+      }
+      const handle = await actual.open(path, flags, mode);
+      if (!intercept) return handle;
+      if (openInterception.afterOpen !== undefined) {
+        const afterOpen = openInterception.afterOpen;
+        openInterception.afterOpen = undefined;
+        await afterOpen();
+      }
+      return new Proxy(handle, {
+        get(target, property, receiver) {
+          if (property === "read") {
+            return (...args: Parameters<typeof target.read>) => {
+              openInterception.reads += 1;
+              return target.read(...args);
+            };
+          }
+          const value = Reflect.get(target, property, receiver);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+    },
+  };
+});
 
 function identity(id: string, digest = "a"): PluginManifestIdentity {
   return {
@@ -73,6 +130,14 @@ function read(
     requested,
     ...(qualification === undefined ? {} : { qualification }),
   });
+}
+
+function barrier(): { readonly promise: Promise<void>; readonly release: () => void } {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, release: () => resolve() };
 }
 
 it("private manifests disclose pinned dependency impact without executing code", async () => {
@@ -184,6 +249,116 @@ it("private manifests disclose pinned dependency impact without executing code",
     if (qualified.status !== "disclosed")
       throw new Error(`disclosure rejected: ${qualified.reason}`);
     expect(qualified.qualification).toEqual({ status: "matched-supplied-inputs" });
+
+    const guardedRoot = join(root, "guarded-root");
+    const guardedDirectory = join(guardedRoot, "plugins");
+    const movedDirectory = join(guardedRoot, "plugins-checked");
+    const outsideDirectory = join(root, "outside-root");
+    await mkdir(guardedDirectory, { recursive: true });
+    await mkdir(outsideDirectory, { recursive: true });
+    const guardedManifest = manifest("guarded");
+    await writeManifests(guardedRoot, [{ path: "plugins/manifest.json", value: guardedManifest }]);
+    await link(join(guardedDirectory, "manifest.json"), join(outsideDirectory, "manifest.json"));
+
+    const reachedOpen = barrier();
+    const resumeOpen = barrier();
+    openInterception.path = await realpath(join(guardedDirectory, "manifest.json"));
+    openInterception.reads = 0;
+    openInterception.beforeOpen = async () => {
+      reachedOpen.release();
+      await resumeOpen.promise;
+    };
+    const substitutedRead = read(
+      guardedRoot,
+      ["plugins/manifest.json"],
+      [guardedManifest.identity],
+    );
+    let directoryMoved = false;
+    let symlinkPlaced = false;
+    try {
+      const opened = await Promise.race([
+        reachedOpen.promise.then(() => true),
+        substitutedRead.then(() => false),
+      ]);
+      expect(opened).toBe(true);
+      await rename(guardedDirectory, movedDirectory);
+      directoryMoved = true;
+      await symlink(outsideDirectory, guardedDirectory, "dir");
+      symlinkPlaced = true;
+      resumeOpen.release();
+      expect(await substitutedRead).toEqual({ status: "rejected", reason: "unsafe-path" });
+      expect(openInterception.reads).toBe(0);
+    } finally {
+      resumeOpen.release();
+      await substitutedRead;
+      openInterception.beforeOpen = undefined;
+      openInterception.path = undefined;
+      if (symlinkPlaced) await unlink(guardedDirectory);
+      if (directoryMoved) await rename(movedDirectory, guardedDirectory);
+    }
+
+    const fifoRoot = join(root, "fifo-root");
+    const fifoManifest = manifest("fifo-control");
+    const regularManifestPath = "metadata/regular.json";
+    await writeManifests(fifoRoot, [{ path: regularManifestPath, value: fifoManifest }]);
+    const regularControl = await read(fifoRoot, [regularManifestPath], [fifoManifest.identity]);
+    expect(regularControl.status).toBe("disclosed");
+    const fifoPath = join(fifoRoot, "metadata/fifo.json");
+    const fifoCreation = spawnSync("/usr/bin/mkfifo", [fifoPath], {
+      encoding: "utf8",
+      timeout: 1_000,
+    });
+    expect(fifoCreation.error).toBeUndefined();
+    expect(fifoCreation.status).toBe(0);
+    openInterception.path = await realpath(fifoPath);
+    openInterception.reads = 0;
+    const enteringFifoOpen = barrier();
+    const resumeFifoOpen = barrier();
+    const openedFifo = barrier();
+    const resumeFifoHandle = barrier();
+    openInterception.beforeOpen = async () => {
+      enteringFifoOpen.release();
+      await resumeFifoOpen.promise;
+    };
+    openInterception.afterOpen = async () => {
+      openedFifo.release();
+      await resumeFifoHandle.promise;
+    };
+    const fifoRead = read(fifoRoot, ["metadata/fifo.json"], [fifoManifest.identity]);
+    let attemptedOpen = false;
+    let writer: Awaited<ReturnType<typeof openFile>> | undefined;
+    let writerPromise: Promise<Awaited<ReturnType<typeof openFile>>> | undefined;
+    try {
+      attemptedOpen = await Promise.race([
+        enteringFifoOpen.promise.then(() => true),
+        fifoRead.then(() => false),
+      ]);
+      if (attemptedOpen) {
+        writerPromise = openFile(fifoPath, "w");
+        resumeFifoOpen.release();
+        writer = await writerPromise;
+        await openedFifo.promise;
+        await writer.writeFile(JSON.stringify(fifoManifest));
+        await writer.close();
+        writer = undefined;
+        writerPromise = undefined;
+        resumeFifoHandle.release();
+      }
+      expect(await fifoRead).toEqual({ status: "rejected", reason: "unsafe-path" });
+      expect(attemptedOpen).toBe(false);
+      expect(openInterception.reads).toBe(0);
+    } finally {
+      resumeFifoOpen.release();
+      resumeFifoHandle.release();
+      openInterception.beforeOpen = undefined;
+      openInterception.afterOpen = undefined;
+      if (writerPromise !== undefined && writer === undefined && attemptedOpen) {
+        writer = await writerPromise;
+      }
+      if (writer !== undefined) await writer.close();
+      await fifoRead;
+      openInterception.path = undefined;
+    }
 
     expect(await read(root, ["../outside.json"], [rootManifest.identity])).toEqual({
       status: "rejected",
