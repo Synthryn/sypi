@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -6,7 +7,7 @@ import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.
 import { encodeRpcRequest } from "../../../protocol/src/rpc-envelope.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
-import type { ManagedFileOwnerPort } from "../tools/managed-files.ts";
+import type { ManagedFileApprovalRequest, ManagedFileOwnerPort } from "../tools/managed-files.ts";
 import { openJournal, type Journal } from "../storage/journal.ts";
 import { createClientSubmitHandler } from "./client-submit.ts";
 import { RuntimeFileExecutionOwner } from "./file-execution.ts";
@@ -75,7 +76,7 @@ interface GatedResponse {
   release(): void;
 }
 
-function gatedResponse(first: string, rest: string): GatedResponse {
+function gatedResponse(first: string, rest: string | readonly string[]): GatedResponse {
   let releaseGate!: () => void;
   const gate = new Promise<void>((resolve) => {
     releaseGate = resolve;
@@ -93,7 +94,9 @@ function gatedResponse(first: string, rest: string): GatedResponse {
       await gate;
       if (cancelled || finished) return;
       finished = true;
-      controller.enqueue(encoder.encode(rest));
+      for (const chunk of typeof rest === "string" ? [rest] : rest) {
+        controller.enqueue(encoder.encode(chunk));
+      }
       controller.close();
     },
     cancel() {
@@ -111,6 +114,39 @@ function gatedResponse(first: string, rest: string): GatedResponse {
       releaseGate();
     },
   };
+}
+
+function generateContentEvent(parts: readonly Record<string, unknown>[], finish = false): string {
+  return `data: ${JSON.stringify({
+    candidates: [
+      {
+        index: 0,
+        content: { role: "model", parts },
+        ...(finish ? { finishReason: "STOP" } : {}),
+      },
+    ],
+  })}\n\n`;
+}
+
+function fragmentedResponse(data: string): Response {
+  const bytes = new TextEncoder().encode(data);
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (let offset = 0; offset < bytes.length; offset += 7) {
+        controller.enqueue(bytes.slice(offset, offset + 7));
+      }
+      controller.close();
+    },
+  });
+  return new Response(body, { headers: { "content-type": "text/event-stream" } });
+}
+
+function stringFragments(data: string): readonly string[] {
+  const fragments: string[] = [];
+  for (let offset = 0; offset < data.length; offset += 7) {
+    fragments.push(data.slice(offset, offset + 7));
+  }
+  return fragments;
 }
 
 function responseFrames(text: string): { readonly first: string; readonly rest: string } {
@@ -207,12 +243,12 @@ function messagesFrames(
   };
 }
 
-function beforeDeadline<T>(promise: Promise<T>): Promise<T> {
+function beforeDeadline<T>(promise: Promise<T>, timeoutMessage: () => string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([
     promise,
     new Promise<T>((_resolve, reject) => {
-      timer = setTimeout(() => reject(new Error("provider progress did not arrive")), 4_000);
+      timer = setTimeout(() => reject(new Error(timeoutMessage())), 4_000);
     }),
   ]).finally(() => {
     if (timer !== undefined) clearTimeout(timer);
@@ -223,50 +259,73 @@ it("client turn progress precedes completion without leaking credentials", async
   const temporary = mkdtempSync(join(tmpdir(), "sypi-client-turn-peer-"));
   const workspace = join(temporary, "workspace");
   const allowed = join(workspace, "allowed");
+  const file = join(allowed, "notes.txt");
   mkdirSync(allowed, { recursive: true });
+  writeFileSync(file, "before\n");
   let journal: Journal | undefined;
   const gates: GatedResponse[] = [];
   const peers: Array<ReturnType<typeof createRuntimeClientPeer>> = [];
+  const approvals: ManagedFileApprovalRequest[] = [];
   try {
     const openedJournal = await openJournal(join(temporary, "journal.sqlite"));
     journal = openedJournal;
     const owner: ManagedFileOwnerPort = {
-      requestEdit: async () => undefined,
+      requestEdit: async (request) => {
+        approvals.push(request);
+        return { approvalId: `approved-${request.callId}` };
+      },
       isRevoked: () => false,
       isRevokedNow: () => false,
     };
     const runtime = new RuntimeFileExecutionOwner({
       workspaceRoot: workspace,
-      policy: { grants: [] },
+      policy: {
+        grants: [{ id: "workspace-access", directory: "allowed", operations: ["read", "edit"] }],
+      },
       owner,
       profiles: profiles(),
       journal: openedJournal,
     });
-    const baseSubmit = createClientSubmitHandler({
-      runtime,
-      trusted: { identity, clientId: "client-a", execution: viewExecution },
-    });
     const executions = new Map<string, unknown>();
-    const submit = async (request: Uint8Array) => {
-      const result = await baseSubmit(request);
-      if (result.admitted) {
-        executions.set(result.admitted.admission.scope.submissionId, result.admitted.execution);
-      }
-      return result;
+    const submitFor = (trustedIdentity: EventHistoryIdentity) => {
+      const baseSubmit = createClientSubmitHandler({
+        runtime,
+        trusted: { identity: trustedIdentity, clientId: "client-a", execution: viewExecution },
+      });
+      return async (request: Uint8Array) => {
+        const result = await baseSubmit(request);
+        if (result.admitted) {
+          executions.set(result.admitted.admission.scope.submissionId, result.admitted.execution);
+        }
+        return result;
+      };
     };
 
     const runScenario = async (input: {
-      readonly provider: "responses" | "messages";
+      readonly provider: "responses" | "messages" | "generate-content";
       readonly sequenceId: string;
+      readonly sessionId?: string;
       readonly apiKey: string;
       readonly first: string;
-      readonly rest: string;
+      readonly rest: string | readonly string[];
+      readonly additionalResponses?: readonly Response[];
       readonly duplicate?: boolean;
       readonly expectedFirstProgress: string;
       readonly expectedStatus: ClientTurnDisplayResult["status"];
       readonly expectedFinalText?: string;
       readonly fragmentedCredential?: string;
+      readonly maxModelRequests?: number;
+      readonly maxOutputTokens?: number;
+      readonly expectedFetchCount?: number;
+      readonly failProgressPublication?: boolean;
+      readonly failTerminalPublication?: boolean;
+      readonly resubmitAfterCompletion?: boolean;
     }) => {
+      const scenarioIdentity = {
+        ...identity,
+        ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
+      };
+      const submit = submitFor(scenarioIdentity);
       const finalResults: ClientTurnDisplayResult[] = [];
       const progressResults: ClientTurnProgress[] = [];
       let resolveProgress!: () => void;
@@ -275,59 +334,117 @@ it("client turn progress precedes completion without leaking credentials", async
       });
       const gate = gatedResponse(input.first, input.rest);
       gates.push(gate);
+      let providerStage = "peer-created";
       let fetchCount = 0;
       const selection = {
         accountId: "runtime-account",
         apiKey: input.apiKey,
         model: "synthetic-model",
       };
+      const requestBodies: Record<string, unknown>[] = [];
+      const requestUrls: string[] = [];
       const fetcher: typeof fetch = async (_url, init) => {
         fetchCount++;
+        providerStage = `request-${fetchCount}`;
         const headers = new Headers(init?.headers);
-        expect(headers.get(input.provider === "responses" ? "authorization" : "x-api-key")).toBe(
+        const header =
+          input.provider === "responses"
+            ? "authorization"
+            : input.provider === "messages"
+              ? "x-api-key"
+              : "x-goog-api-key";
+        expect(headers.get(header)).toBe(
           input.provider === "responses" ? `Bearer ${input.apiKey}` : input.apiKey,
         );
-        return gate.response;
+        const url = typeof _url === "string" ? _url : _url instanceof URL ? _url.href : _url.url;
+        requestUrls.push(url);
+        expect(url).toBe(
+          input.provider === "generate-content"
+            ? "https://generativelanguage.googleapis.com/v1beta/models/synthetic-model:streamGenerateContent?alt=sse"
+            : url,
+        );
+        if (typeof init?.body === "string") {
+          requestBodies.push(JSON.parse(init.body) as Record<string, unknown>);
+        }
+        if (fetchCount === 1 || input.provider !== "generate-content") return gate.response;
+        const response = input.additionalResponses?.[fetchCount - 2];
+        if (!response) throw new Error("GenerateContent fixture exceeded its request ceiling");
+        return response;
       };
+      const maxOutputTokens = input.maxOutputTokens ?? 128;
       const common = {
         submit,
         journal: openedJournal,
-        maxModelRequests: 1,
+        maxModelRequests: input.maxModelRequests ?? 1,
         fetcher,
         publish: (result: ClientTurnDisplayResult) => {
+          providerStage = `terminal-${result.status}`;
           finalResults.push(result);
+          if (input.failTerminalPublication) throw new Error("synthetic presentation failure");
           return true;
         },
         publishProgress: (progress: ClientTurnProgress) => {
+          providerStage = "progress-callback";
           progressResults.push(progress);
           resolveProgress();
+          if (input.failProgressPublication) {
+            throw new Error("synthetic progress presentation failure");
+          }
           return true;
         },
       };
       const peer =
         input.provider === "responses"
           ? createRuntimeClientPeer({ ...common, selection })
-          : createRuntimeClientPeer({
-              ...common,
-              provider: "messages",
-              selection,
-              maxOutputTokens: 128,
-            });
+          : input.provider === "messages"
+            ? createRuntimeClientPeer({
+                ...common,
+                provider: "messages",
+                selection,
+                maxOutputTokens,
+              })
+            : createRuntimeClientPeer({
+                ...common,
+                provider: "generate-content",
+                selection,
+                maxOutputTokens,
+              });
       peers.push(peer);
+      selection.accountId = "mutated-account";
       selection.apiKey = "mutated-after-peer-binding";
+      selection.model = "mutated-model";
 
       const sends = [peer.sendFrame(frame(`rpc-${input.sequenceId}`, input.sequenceId))];
       if (input.duplicate) {
         sends.push(peer.sendFrame(frame(`rpc-${input.sequenceId}-duplicate`, input.sequenceId)));
       }
       try {
-        await beforeDeadline(progressReady);
+        const terminalBeforeProgress = Promise.all(sends).then(
+          () => {
+            if (progressResults.length === 0) {
+              throw new Error(
+                `${input.provider} completed before progress: requests=${fetchCount}, terminal=${finalResults[0]?.status ?? "none"}`,
+              );
+            }
+            return undefined;
+          },
+          (error: unknown) => {
+            throw new Error(
+              `${input.provider} submission failed before progress: requests=${fetchCount}, terminal=${finalResults[0]?.status ?? "none"}, cause=${error instanceof Error ? error.name : typeof error}`,
+            );
+          },
+        );
+        await beforeDeadline(
+          Promise.race([progressReady, terminalBeforeProgress]),
+          () =>
+            `${input.provider} progress timed out: stage=${providerStage}, requests=${fetchCount}, terminal=${finalResults[0]?.status ?? "none"}`,
+        );
         const progress = progressResults[0];
         expect(progress).toBeDefined();
         expect(finalResults).toEqual([]);
         expect(gate.released).toBe(false);
         if (!progress) throw new Error("progress callback was not captured");
-        expect(progress.identity).toEqual(identity);
+        expect(progress.identity).toEqual(scenarioIdentity);
         expect(progress.clientId).toBe("client-a");
         expect(progress.submissionId).toBe(input.sequenceId);
         expect(progress.profileId).toBe("profile-a");
@@ -347,7 +464,7 @@ it("client turn progress precedes completion without leaking credentials", async
           ].toSorted(),
         );
         const receipt = await openedJournal.readSubmission({
-          identity,
+          identity: scenarioIdentity,
           clientId: "client-a",
           submissionId: input.sequenceId,
         });
@@ -356,7 +473,7 @@ it("client turn progress precedes completion without leaking credentials", async
 
         gate.release();
         await Promise.all(sends);
-        expect(fetchCount).toBe(1);
+        expect(fetchCount).toBe(input.expectedFetchCount ?? 1);
         expect(finalResults).toHaveLength(1);
         expect(finalResults[0]?.status).toBe(input.expectedStatus);
         const terminalText =
@@ -368,7 +485,13 @@ it("client turn progress precedes completion without leaking credentials", async
           ),
         ).toBe(false);
         expect(progressResults.some(({ text }) => text.includes("sk-test-"))).toBe(false);
-        return { finalResults, progressResults };
+        expect(fetchCount).toBe(input.expectedFetchCount ?? 1);
+        const fetchCountBeforeReplay = fetchCount;
+        if (input.resubmitAfterCompletion) {
+          await peer.sendFrame(frame(`rpc-${input.sequenceId}-replay`, input.sequenceId));
+        }
+        expect(fetchCount).toBe(fetchCountBeforeReplay);
+        return { finalResults, progressResults, requestBodies, requestUrls, fetchCount };
       } finally {
         gate.release();
         peer.dispose();
@@ -420,6 +543,153 @@ it("client turn progress precedes completion without leaking credentials", async
       ...fragmented,
       fragmentedCredential: apiKey,
     });
+
+    const readCallPart = {
+      functionCall: {
+        id: "native-read-call",
+        name: "read",
+        args: { path: "allowed/notes.txt" },
+      },
+      thoughtSignature: "opaque-read-signature",
+      partMetadata: { retain: "native metadata" },
+    };
+    const editCallPart = {
+      functionCall: {
+        name: "edit",
+        args: {
+          path: "allowed/notes.txt",
+          expectedRevision: `sha256:${createHash("sha256").update("before\n").digest("hex")}`,
+          replacement: "after\n",
+        },
+      },
+      thoughtSignature: "opaque-edit-signature",
+      partMetadata: { retain: "edit metadata" },
+    };
+    const generateContentText = "Approved file updated.";
+    const generated = await runScenario({
+      provider: "generate-content",
+      sequenceId: "generate-content-sequence",
+      sessionId: "generate-content-session",
+      apiKey: "synthetic-generate-content-key",
+      first: generateContentEvent([{ text: "GenerateContent " }]),
+      rest: stringFragments(
+        generateContentEvent(
+          [
+            { text: "visible before EOF " },
+            {
+              text: "private reasoning",
+              thought: true,
+              thoughtSignature: "private-thought-signature",
+            },
+            readCallPart,
+          ],
+          true,
+        ),
+      ),
+      additionalResponses: [
+        fragmentedResponse(generateContentEvent([editCallPart], true)),
+        fragmentedResponse(
+          generateContentEvent(
+            [
+              { text: generateContentText },
+              {
+                text: "private final thought",
+                thought: true,
+                thoughtSignature: "final-thought-signature",
+              },
+            ],
+            true,
+          ),
+        ),
+      ],
+      duplicate: true,
+      expectedFirstProgress: "GenerateContent ",
+      expectedStatus: "completed",
+      expectedFinalText: generateContentText,
+      maxModelRequests: 3,
+      maxOutputTokens: 64,
+      expectedFetchCount: 3,
+      failProgressPublication: true,
+      failTerminalPublication: true,
+      resubmitAfterCompletion: true,
+    });
+    expect(generated.finalResults).toHaveLength(1);
+    expect(generated.progressResults.map(({ text }) => text)).toEqual([
+      "GenerateContent ",
+      "GenerateContent visible before EOF ",
+      generateContentText,
+    ]);
+    expect(JSON.stringify(generated.progressResults)).not.toContain("private reasoning");
+    expect(JSON.stringify(generated.progressResults)).not.toContain("private final thought");
+    expect(JSON.stringify(generated.progressResults)).not.toContain("opaque-read-signature");
+    expect(JSON.stringify(generated.progressResults)).not.toContain("private-thought-signature");
+    expect(readFileSync(file, "utf8")).toBe("after\n");
+    expect(approvals).toHaveLength(1);
+    expect(approvals[0]).toMatchObject({
+      grantId: "workspace-access",
+      path: "allowed/notes.txt",
+      replacement: "after\n",
+      execution: generated.progressResults[0]?.actualExecution,
+    });
+    expect(generated.requestUrls).toHaveLength(3);
+    expect(generated.requestBodies).toHaveLength(3);
+    expect(generated.requestBodies.map(({ generationConfig }) => generationConfig)).toEqual([
+      { candidateCount: 1, maxOutputTokens: 64 },
+      { candidateCount: 1, maxOutputTokens: 64 },
+      { candidateCount: 1, maxOutputTokens: 64 },
+    ]);
+    expect(JSON.stringify(generated.requestBodies)).not.toContain("synthetic-generate-content-key");
+    const readContinuation = generated.requestBodies[1]?.["contents"] as
+      | Record<string, unknown>[]
+      | undefined;
+    expect(readContinuation).toHaveLength(3);
+    expect(readContinuation?.[1]?.["parts"]).toEqual([
+      { text: "GenerateContent " },
+      { text: "visible before EOF " },
+      { text: "private reasoning", thought: true, thoughtSignature: "private-thought-signature" },
+      readCallPart,
+    ]);
+    expect(readContinuation?.[2]?.["parts"]).toMatchObject([
+      {
+        functionResponse: {
+          id: "native-read-call",
+          name: "read",
+          response: { status: "completed", operation: "read", text: "before\n" },
+        },
+      },
+    ]);
+    const editContinuation = generated.requestBodies[2]?.["contents"] as
+      | Record<string, unknown>[]
+      | undefined;
+    expect(editContinuation).toHaveLength(5);
+    expect(editContinuation?.[3]?.["parts"]).toContainEqual(editCallPart);
+    expect(editContinuation?.[4]?.["parts"]).toMatchObject([
+      { functionResponse: { name: "edit", response: { status: "completed", operation: "edit" } } },
+    ]);
+    const editFunctionResponse = (
+      editContinuation?.[4]?.["parts"] as
+        | { readonly functionResponse?: Record<string, unknown> }[]
+        | undefined
+    )?.[0]?.functionResponse;
+    expect(editFunctionResponse !== undefined && Object.hasOwn(editFunctionResponse, "id")).toBe(
+      false,
+    );
+
+    const generatedKey = "sk-test-secret";
+    const generatedRefusal = await runScenario({
+      provider: "generate-content",
+      sequenceId: "generate-content-credential-sequence",
+      sessionId: "generate-content-credential-session",
+      apiKey: generatedKey,
+      first: generateContentEvent([{ text: "safe control sk-test-" }]),
+      rest: stringFragments(generateContentEvent([{ text: "secret" }], true)),
+      expectedFirstProgress: "safe control ",
+      expectedStatus: "reconciliation-required",
+      fragmentedCredential: generatedKey,
+      maxOutputTokens: 64,
+    });
+    expect(generatedRefusal.finalResults).toMatchObject([{ status: "reconciliation-required" }]);
+    expect(generatedRefusal.progressResults.map(({ text }) => text)).toEqual(["safe control "]);
   } finally {
     for (const gate of gates) gate.release();
     for (const peer of peers) peer.dispose();

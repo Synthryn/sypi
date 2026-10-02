@@ -121,6 +121,7 @@ export function runAdmittedGenerateContentFileLoop(input: {
   readonly maxModelRequests: number;
   readonly maxOutputTokens: number;
   readonly fetcher?: typeof fetch;
+  readonly onProgress?: (text: string) => void;
 }): Promise<AdmittedGenerateContentFileTurnResult> {
   const maxModelRequests = input.maxModelRequests;
   const maxOutputTokens = input.maxOutputTokens;
@@ -139,6 +140,7 @@ export function runAdmittedGenerateContentFileLoop(input: {
     model: input.selection.model,
   });
   const fetcher = input.fetcher;
+  const onProgress = input.onProgress;
 
   return runSharedFileTurn({
     admitted,
@@ -158,6 +160,7 @@ export function runAdmittedGenerateContentFileLoop(input: {
         journal,
         scope,
         fetcher,
+        onProgress,
         maxModelRequests,
         maxOutputTokens,
       ),
@@ -181,6 +184,7 @@ async function executeGenerateContentFileLoop(
   journal: Journal,
   scope: JournalScope,
   fetcher: typeof fetch | undefined,
+  onProgress: ((text: string) => void) | undefined,
   maxModelRequests: number,
   maxOutputTokens: number,
 ): Promise<AdmittedGenerateContentFileTurnResult> {
@@ -220,6 +224,7 @@ async function executeGenerateContentFileLoop(
       requestId,
       selection,
       body,
+      ...(onProgress === undefined ? {} : { onProgress }),
       ...(fetcher === undefined ? {} : { fetcher }),
     });
     if (round.status === "reconcile") {
@@ -386,6 +391,7 @@ async function requestRound(input: {
   readonly requestId: string;
   readonly selection: GenerateContentSelection;
   readonly body: ControlObject;
+  readonly onProgress?: (text: string) => void;
   readonly fetcher?: typeof fetch;
 }): Promise<
   | { readonly status: "response"; readonly response: GenerateContentResult }
@@ -426,7 +432,11 @@ async function requestRound(input: {
   let response: GenerateContentResult;
   try {
     response = await requestGenerateContent(
-      { selection: input.selection, body: input.body },
+      {
+        selection: input.selection,
+        body: input.body,
+        ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
+      },
       input.fetcher,
     );
   } catch {

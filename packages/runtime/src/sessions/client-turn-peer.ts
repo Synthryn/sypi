@@ -5,8 +5,10 @@ import {
   type AdmittedResponsesFileTurnResult,
 } from "../agent/file-turn.ts";
 import { runAdmittedMessagesFileLoop } from "../agent/messages-file-turn.ts";
+import { runAdmittedGenerateContentFileLoop } from "../agent/generate-content-file-turn.ts";
 import type { ResponsesSelection } from "../providers/responses.ts";
 import type { MessagesSelection } from "../providers/messages.ts";
+import type { GenerateContentSelection } from "../providers/generate-content.ts";
 import type { ClientSubmitResult } from "./client-submit.ts";
 import type { Journal } from "../storage/journal.ts";
 import type { ManagedFileExecution } from "../tools/managed-files.ts";
@@ -43,6 +45,11 @@ type ClientTurnProvider =
   | {
       readonly provider: "messages";
       readonly selection: MessagesSelection;
+      readonly maxOutputTokens: number;
+    }
+  | {
+      readonly provider: "generate-content";
+      readonly selection: GenerateContentSelection;
       readonly maxOutputTokens: number;
     };
 
@@ -83,15 +90,18 @@ export function createRuntimeClientPeer(
   const provider = input.provider ?? "responses";
   const selection = Object.freeze({ ...input.selection });
   const maxModelRequests = input.maxModelRequests;
-  const maxOutputTokens = input.provider === "messages" ? input.maxOutputTokens : undefined;
-  if (provider !== "responses" && provider !== "messages") {
+  const maxOutputTokens =
+    input.provider === "messages" || input.provider === "generate-content"
+      ? input.maxOutputTokens
+      : undefined;
+  if (provider !== "responses" && provider !== "messages" && provider !== "generate-content") {
     throw new TypeError("runtime client peer provider is unsupported");
   }
   if (!Number.isSafeInteger(maxModelRequests) || maxModelRequests < 1) {
     throw new TypeError("maximum model requests must be a positive safe integer");
   }
   if (
-    provider === "messages" &&
+    (provider === "messages" || provider === "generate-content") &&
     (maxOutputTokens === undefined || !Number.isSafeInteger(maxOutputTokens) || maxOutputTokens < 1)
   ) {
     throw new TypeError("maximum output tokens must be a positive safe integer");
@@ -174,18 +184,37 @@ export function createRuntimeClientPeer(
             ? { status: "completed", text: turn.text }
             : { status: turn.status };
       } else {
-        const turn = await runAdmittedResponsesFileLoop({
-          admitted,
-          selection,
-          journal,
-          maxModelRequests,
-          onProgress,
-          ...(fetcher === undefined ? {} : { fetcher }),
-        });
-        outcome =
-          turn.status === "completed"
-            ? { status: "completed", text: turn.text }
-            : { status: turn.status };
+        if (provider === "generate-content") {
+          if (maxOutputTokens === undefined) {
+            throw new TypeError("GenerateContent peer requires a maximum output token count");
+          }
+          const turn = await runAdmittedGenerateContentFileLoop({
+            admitted,
+            selection,
+            journal,
+            maxModelRequests,
+            maxOutputTokens,
+            onProgress,
+            ...(fetcher === undefined ? {} : { fetcher }),
+          });
+          outcome =
+            turn.status === "completed"
+              ? { status: "completed", text: turn.text }
+              : { status: turn.status };
+        } else {
+          const turn = await runAdmittedResponsesFileLoop({
+            admitted,
+            selection,
+            journal,
+            maxModelRequests,
+            onProgress,
+            ...(fetcher === undefined ? {} : { fetcher }),
+          });
+          outcome =
+            turn.status === "completed"
+              ? { status: "completed", text: turn.text }
+              : { status: turn.status };
+        }
       }
     } catch {
       outcome = { status: "reconciliation-required" };

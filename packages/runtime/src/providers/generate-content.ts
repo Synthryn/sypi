@@ -6,6 +6,7 @@ import {
   type ControlObject,
   type ControlValue,
 } from "../../../protocol/src/session-contract.ts";
+import { createSafeProgress } from "./safe-progress.ts";
 
 const ORIGIN = "https://generativelanguage.googleapis.com";
 const MAX_STREAM_BYTES = 4 * 1_048_576;
@@ -26,6 +27,7 @@ export interface GenerateContentRequest {
   readonly selection: GenerateContentSelection;
   readonly body: ControlObject;
   readonly signal?: AbortSignal;
+  readonly onProgress?: (text: string) => void;
 }
 
 interface RequestSnapshot {
@@ -145,6 +147,7 @@ interface MutableCandidate {
 interface StreamState {
   readonly selection: PinnedSelection;
   readonly candidateCount: number;
+  readonly projectProgress: (text: string, complete?: boolean) => boolean;
   readonly events: GenerateContentRawEvent[];
   readonly candidates: Map<number, MutableCandidate>;
   textBytes: number;
@@ -485,6 +488,13 @@ function updateCandidates(state: StreamState, payload: ControlObject): void {
     candidate.chunks.push(raw);
     if (typeof finishReason === "string") candidate.finishReason = finishReason;
     if (typeof finishMessage === "string") candidate.finishMessage = finishMessage;
+    if (
+      state.candidateCount === 1 &&
+      index === 0 &&
+      !state.projectProgress(candidate.text, typeof finishReason === "string")
+    ) {
+      protocolError("credential-reflected-in-response");
+    }
   }
 }
 
@@ -709,6 +719,10 @@ export async function requestGenerateContent(
   const state: StreamState = {
     selection,
     candidateCount: snapshot.candidateCount,
+    projectProgress: createSafeProgress(
+      selection.apiKey,
+      snapshot.candidateCount === 1 ? request.onProgress : undefined,
+    ),
     events: [],
     candidates: new Map(),
     textBytes: 0,
