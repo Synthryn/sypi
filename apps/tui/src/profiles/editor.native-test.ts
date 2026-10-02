@@ -81,6 +81,15 @@ function assertAction(
   );
 }
 
+function requiredAction(
+  actions: Readonly<Record<string, (() => void | Promise<void>) | undefined>>,
+  commandId: string,
+): () => void | Promise<void> {
+  const action = actions[commandId];
+  if (action === undefined) throw new Error(`missing workspace action: ${commandId}`);
+  return action;
+}
+
 void test("profile edits remain temporary and save conflicts retain drafts", async (context) => {
   const profiles = new Map<string, ProfileEntry>([
     [
@@ -1515,7 +1524,7 @@ void test("profile deletion keeps admitted settings and future defaults", async 
     );
     assert.equal(admittedSnapshot.profile.sections.appearance.values["theme"], "dark");
 
-    workspace.actions["profile.delete.request"]();
+    await requiredAction(workspace.actions, "profile.delete.request")();
     assert.equal(deleteCalls.get("profile-work"), 1);
     const profileName = renderer.screen.getByRole("textbox", { name: "New profile name" });
     assert.equal((await renderer.user.clickTarget(profileName)).ok, true);
@@ -1542,14 +1551,14 @@ void test("profile deletion keeps admitted settings and future defaults", async 
     const reopenedFrame = renderer.screen.captureText();
     assert.ok(reopenedFrame.includes("Profile: Work"), reopenedFrame);
     assert.ok(reopenedFrame.includes("Profile deleted"), reopenedFrame);
-    workspace.actions["profile.delete.request"]();
+    await requiredAction(workspace.actions, "profile.delete.request")();
     assert.equal(deleteCalls.get("profile-work"), 1);
     const closeDeleted = await renderer.user.clickTarget(
       renderer.screen.getByRole("button", { name: "Close editor" }),
     );
     assertAction(closeDeleted, "pointer", "profile.close.request");
     await renderer.user.idle();
-    workspace.actions["profile.delete.confirm"]();
+    await requiredAction(workspace.actions, "profile.delete.confirm")();
     assert.equal(deleteCalls.get("profile-work"), 1);
   } finally {
     assert.equal(renderer.dispose().ok, true);
@@ -1684,11 +1693,12 @@ void test("profile theme revert preserves inherited sources until save", async (
     sendFrame: async () => {},
   });
   let revertActionCalls = 0;
+  const revertAction = requiredAction(workspace.actions, "profile.theme.revert");
   const workspaceActions = {
     ...workspace.actions,
-    "profile.theme.revert": () => {
+    "profile.theme.revert": async () => {
       revertActionCalls++;
-      workspace.actions["profile.theme.revert"]();
+      await revertAction();
     },
   };
   let renderer: ReturnType<typeof testRender>;
@@ -1787,7 +1797,7 @@ void test("profile theme revert preserves inherited sources until save", async (
     assert.equal(blockedRevert.value.route, "pointer");
     assert.equal(revertActionCalls, revertCallsBeforeDisabledClick);
     assert.equal(draftAfterPointer, revertedDraft);
-    workspace.actions["profile.theme.revert"]();
+    await revertAction();
     assert.equal(revertActionCalls, 1);
     assert.equal(catalog.getDraft(editorClient, "profile-work"), revertedDraft);
 
@@ -1953,11 +1963,12 @@ void test("appearance source snapshots stay independent until saved", async (con
     sendFrame: async () => {},
   });
   let freezeActionCalls = 0;
+  const freezeAction = requiredAction(workspace.actions, "profile.appearance.freeze");
   const actions = {
     ...workspace.actions,
-    "profile.appearance.freeze": () => {
+    "profile.appearance.freeze": async () => {
       freezeActionCalls++;
-      workspace.actions["profile.appearance.freeze"]();
+      await freezeAction();
     },
   };
   let renderer: ReturnType<typeof testRender>;
@@ -2044,7 +2055,7 @@ void test("appearance source snapshots stay independent until saved", async (con
     assert.equal(repeated.value.command, null);
     assert.equal(freezeActionCalls, 1);
     assert.equal(catalog.getDraft(editorClient, "profile-work"), draft);
-    workspace.actions["profile.appearance.freeze"]();
+    await freezeAction();
     assert.equal(catalog.getDraft(editorClient, "profile-work"), draft);
 
     const save = await renderer.user.clickTarget(
@@ -2619,11 +2630,12 @@ void test("appearance detach preserves local values and admitted snapshots", asy
     sendFrame: async () => {},
   });
   let detachActionCalls = 0;
+  const detachAction = requiredAction(workspace.actions, "profile.appearance.detach");
   const actions = {
     ...workspace.actions,
-    "profile.appearance.detach": () => {
+    "profile.appearance.detach": async () => {
       detachActionCalls++;
-      workspace.actions["profile.appearance.detach"]();
+      await detachAction();
     },
   };
   let renderer: ReturnType<typeof testRender>;
