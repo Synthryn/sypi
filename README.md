@@ -96,6 +96,24 @@ node dist/apps/tui/src/main.js \
   --user-credential "$demo_root/state/runtime-user.token"
 ```
 
+### Choose the terminal presentation
+
+Launch mode and presentation are separate choices: the combined command starts
+the runtime and TUI together, while attach mode connects a TUI to a separately
+running runtime. Add `--ui full` or `--ui minimal` to the TUI command in either
+mode. Full is the default, so omitting `--ui` is equivalent to `--ui full`.
+Selection applies only to that invocation; SyPi does not save a presentation
+preference.
+
+Full and Minimal are native views in the same SyTUI-based installation. They use
+the same runtime behavior, profile and session state, and permission checks;
+choosing a presentation does not select a separate runtime or grant different
+permissions.
+
+Presentation polish is still in progress, and physical-terminal qualification
+is not complete. Approval layout and composer keyboard focus remain areas of
+work, so these selectable presentations should not be treated as finished UI.
+
 `--fixture-provider` loads the explicitly labelled `Deterministic private
 fixture · no network` from this checkout. The first submission follows a
 fixed script that reads `allowed/notes.txt` and requests a scripted edit,
