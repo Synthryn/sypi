@@ -399,7 +399,12 @@ export function createProfileEditor(
                 {
                   id: "draft",
                   label: "profile",
-                  value: saving || profileState === "pending" ? "saving" : "temporary",
+                  value:
+                    saving || profileState === "pending"
+                      ? "saving"
+                      : compact && status !== "Temporary preview · Save to publish"
+                        ? status
+                        : "temporary",
                   tone: "accent",
                 },
               ]}
