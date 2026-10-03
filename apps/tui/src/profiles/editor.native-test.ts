@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
 import { ComponentTestRendererException, testRender } from "@sytui/testing";
+import type { RemoteWorkspaceSnapshot } from "../../../../packages/client/src/remote-profile-peer.ts";
 import {
   ProfileDraftCatalog,
   type ProfileDraftSaveResult,
 } from "../../../../packages/runtime/src/profiles/drafts.ts";
+import { openPrivateProfileCatalog } from "../../../../packages/runtime/src/profiles/private-store.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import type {
   ProfileDefinition,
@@ -50,6 +56,48 @@ function theme(catalog: ProfileDraftCatalog, clientId: string, profileId: string
   return value;
 }
 
+function selectedProfileSnapshot(
+  profile: ProfileDefinition,
+  profiles: readonly ProfileDefinition[],
+): RemoteWorkspaceSnapshot {
+  const snapshotFrame = new TextEncoder().encode(
+    `${JSON.stringify({
+      kind: "snapshot",
+      version: { major: 1, minor: 0 },
+      identity: {
+        runtimeId: "profile-editor-native-test",
+        historyId: "profile-editor",
+        sessionId: profile.id,
+      },
+      cursor: "0",
+      state: {
+        submissions: [],
+        completedStreams: [],
+        waitingApprovals: [],
+        runtime: "quiescent",
+      },
+      recent: [],
+    })}\n`,
+  );
+  const replay = replayEventProjection(snapshotFrame, []);
+  if (replay.status !== "applied") throw new Error("profile selector snapshot was rejected");
+  return {
+    snapshotFrame,
+    runtime: {
+      connection: "connected",
+      profile: { id: profile.id, label: profile.displayName },
+      projection: replay.projection,
+      transcript: [],
+    },
+    profiles: profiles.map(({ id, displayName, revision }) => ({
+      id,
+      label: displayName,
+      revision,
+    })),
+    providerLabel: "test provider",
+  };
+}
+
 function updateTheme(
   catalog: ProfileDraftCatalog,
   clientId: string,
@@ -91,15 +139,14 @@ function requiredAction(
 }
 
 void test("profile editor keeps create and save controls reachable in short viewports", async (context) => {
-  const catalog = new ProfileDraftCatalog({
-    profiles: new Map<string, ProfileEntry>([
-      [
-        "profile-work",
-        available("profile-work", "Work", "work-1", {
-          appearance: { local: { theme: "light" } },
-        }),
-      ],
-    ]),
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-viewport-"));
+  context.after(() => rmSync(temporary, { recursive: true, force: true }));
+  const workspaceDirectory = join(temporary, "workspace");
+  const stateDirectory = join(temporary, "private-state");
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  const catalog = openPrivateProfileCatalog({
+    profiles: new Map(),
     schemas,
     builtin: {
       revision: "builtin-1",
@@ -111,35 +158,84 @@ void test("profile editor keeps create and save controls reachable in short view
       },
     } satisfies ResolutionInput["builtin"],
     bindings: { credential: new Set(), model: new Set() },
+    stateDirectory,
+    workspaceDirectory,
   });
+  const createdWork = catalog.createProfile(randomUUID(), "Work", {
+    appearance: { local: { theme: "light" } },
+  });
+  if (createdWork.status !== "created") throw new Error(createdWork.error);
+  const workProfile = createdWork.profile;
   const editorClient = "short-viewport-editor";
+  const profileCommandIds = new Map<string, string>();
+  const actions: Record<string, () => void | Promise<void>> = {};
+  let editor: ReturnType<typeof createProfileEditor>;
+  let createdProfileId: string | undefined;
   let copyId: string | undefined;
+  function addProfileSelection(profileId: string): string {
+    let commandId = profileCommandIds.get(profileId);
+    if (commandId === undefined) {
+      commandId = `profile.select.${randomUUID()}`;
+      profileCommandIds.set(profileId, commandId);
+    }
+    actions[commandId] = () => editor.selectProfile(profileId);
+    return commandId;
+  }
+
   const peer: ProfileEditorPeer = {
     ...createProfileEditorPeer(catalog, editorClient),
-    createProfile: (displayName) => catalog.createProfile("profile-created", displayName),
+    listProfiles: () =>
+      catalog.listProfiles().map(({ id, displayName }) => ({ id, label: displayName })),
+    profileCommandId: (profileId) => addProfileSelection(profileId),
+    async selectProfile(profileId) {
+      const entry = catalog.loadProfile(profileId);
+      if (entry?.status !== "available") throw new Error("selected profile is unavailable");
+      catalog.openDraft(editorClient, profileId);
+      return selectedProfileSnapshot(entry.definition, catalog.listProfiles());
+    },
+    createProfile(displayName) {
+      const result = catalog.createProfile(randomUUID(), displayName);
+      if (result.status === "created") {
+        createdProfileId = result.profile.id;
+        addProfileSelection(result.profile.id);
+      }
+      return result;
+    },
     saveDraftAsCopy(sourceProfileId, displayName) {
       const result = catalog.saveDraftAsCopy(
         editorClient,
         sourceProfileId,
-        "profile-copy",
+        randomUUID(),
         displayName,
       );
-      if (result.status === "copied") copyId = result.profile.id;
+      if (result.status === "copied") {
+        copyId = result.profile.id;
+        addProfileSelection(result.profile.id);
+      }
       return result;
     },
   };
-  const editor = createProfileEditor({ id: "profile-work", label: "Work" }, peer, () => {});
+  editor = createProfileEditor(
+    { id: workProfile.id, label: workProfile.displayName },
+    peer,
+    () => {},
+  );
+  catalog.listProfiles().forEach(({ id }) => addProfileSelection(id));
+  Object.assign(actions, {
+    "profile.select.open": () => editor.openProfileOptions(),
+    "profile.select.close": () => editor.closeProfileOptions(),
+    "profile.section.toggle": () => editor.toggleCompactSection(),
+    "profile.theme.toggle": () => editor.toggleTheme(),
+    "profile.discard": () => editor.discard(),
+    "profile.save": () => editor.save(),
+    "profile.create": () => editor.create(),
+    "profile.copy": () => editor.saveAsCopy(),
+  });
   let renderer: ReturnType<typeof testRender>;
   try {
     renderer = testRender(editor.source, {
       viewport: { columns: 98, rows: 25 },
-      actions: {
-        "profile.theme.toggle": () => editor.toggleTheme(),
-        "profile.discard": () => editor.discard(),
-        "profile.save": () => editor.save(),
-        "profile.create": () => editor.create(),
-        "profile.copy": () => editor.saveAsCopy(),
-      },
+      actions,
     });
   } catch (cause) {
     editor.dispose();
@@ -147,7 +243,7 @@ void test("profile editor keeps create and save controls reachable in short view
   }
 
   function assertReachable(
-    role: "button" | "textbox",
+    role: "button" | "textbox" | "switch",
     name: string,
     columns: number,
     rows: number,
@@ -190,6 +286,50 @@ void test("profile editor keeps create and save controls reachable in short view
     assert.equal(renderer.native.applied.rows, 25);
     assertPrimaryControls(98, 25);
 
+    const tallResize = await renderer.user.resize({ columns: 148, rows: 41 });
+    assert.ok(tallResize.ok);
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    assert.equal(renderer.native.applied.columns, 148);
+    assert.equal(renderer.native.applied.rows, 41);
+    assertPrimaryControls(148, 41);
+    assertReachable("button", "Saved profiles", 148, 41);
+    assertReachable("switch", "Dark appearance", 148, 41);
+
+    const openProfiles = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Saved profiles" }),
+    );
+    assertAction(openProfiles, "pointer", "profile.select.open");
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    const selectWork = await renderer.user.clickTarget(
+      renderer.screen.getByRole("option", { name: "Work" }),
+    );
+    const workCommandId = profileCommandIds.get(workProfile.id);
+    assert.ok(workCommandId);
+    assertAction(selectWork, "pointer", workCommandId);
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+
+    const showAuth = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Show authentication controls" }),
+    );
+    assertAction(showAuth, "pointer", "profile.section.toggle");
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    assertReachable("textbox", "Auth reference follow source ID", 148, 41);
+    assertReachable("button", "Follow auth references", 148, 41);
+    assertPrimaryControls(148, 41);
+
+    const showAppearance = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Show appearance controls" }),
+    );
+    assertAction(showAppearance, "pointer", "profile.section.toggle");
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    assertReachable("switch", "Dark appearance", 148, 41);
+    assertReachable("textbox", "Appearance follow source ID", 148, 41);
+
     await enterName("Fresh profile");
     const create = await renderer.user.clickTarget(
       renderer.screen.getByRole("button", { name: "Create profile" }),
@@ -197,9 +337,13 @@ void test("profile editor keeps create and save controls reachable in short view
     assertAction(create, "pointer", "profile.create");
     await renderer.screen.waitForText(/Profile created/u);
     await editor.source.whenIdle();
+    assert.ok(createdProfileId);
+    const createdId = createdProfileId;
+    assert.equal(createdId.length, 36);
+    assert.ok(catalog.listProfiles().some(({ id }) => id === createdId));
     assert.ok(renderer.screen.captureText().includes("Profile: Fresh profile"));
-    assert.equal(theme(catalog, "profile-observer", "profile-created"), "light");
-    assert.equal(theme(catalog, "profile-observer", "profile-work"), "light");
+    assert.equal(theme(catalog, "profile-observer", createdId), "light");
+    assert.equal(theme(catalog, "profile-observer", workProfile.id), "light");
 
     const toggle = await renderer.user.clickTarget(
       renderer.screen.getByRole("switch", { name: "Dark appearance" }),
@@ -207,8 +351,44 @@ void test("profile editor keeps create and save controls reachable in short view
     assertAction(toggle, "pointer", "profile.theme.toggle");
     await renderer.user.idle();
     await editor.source.whenIdle();
-    assert.equal(theme(catalog, editorClient, "profile-created"), "dark");
-    assert.equal(theme(catalog, "profile-observer", "profile-created"), "light");
+    assert.equal(theme(catalog, editorClient, createdId), "dark");
+    assert.equal(theme(catalog, "profile-observer", createdId), "light");
+
+    const tallSave = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Save" }),
+    );
+    assertAction(tallSave, "pointer", "profile.save");
+    await renderer.screen.waitForText(/Saved/u);
+    await editor.source.whenIdle();
+    assert.equal(theme(catalog, "profile-observer", createdId), "dark");
+
+    const revertTallDraft = await renderer.user.clickTarget(
+      renderer.screen.getByRole("switch", { name: "Dark appearance" }),
+    );
+    assertAction(revertTallDraft, "pointer", "profile.theme.toggle");
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    const discardTallDraft = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Discard" }),
+    );
+    assertAction(discardTallDraft, "pointer", "profile.discard");
+    await renderer.screen.waitForText(/Changes discarded/u);
+    await editor.source.whenIdle();
+    assert.equal(theme(catalog, editorClient, createdId), "dark");
+
+    await enterName("Work copy");
+    const tallCopy = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Save as copy" }),
+    );
+    assertAction(tallCopy, "pointer", "profile.copy");
+    await renderer.screen.waitForText(/Saved as copy/u);
+    await editor.source.whenIdle();
+    assert.ok(copyId);
+    const savedCopyId = copyId;
+    assert.equal(savedCopyId.length, 36);
+    assert.ok(catalog.listProfiles().some(({ id }) => id === savedCopyId));
+    assert.equal(renderer.screen.captureText().includes("Profile: Work copy"), true);
+    assert.equal(theme(catalog, "profile-observer", savedCopyId), "dark");
 
     const compactResize = await renderer.user.resize({ columns: 40, rows: 20 });
     assert.ok(compactResize.ok);
@@ -217,42 +397,8 @@ void test("profile editor keeps create and save controls reachable in short view
     assert.equal(renderer.native.applied.columns, 40);
     assert.equal(renderer.native.applied.rows, 20);
     assertPrimaryControls(40, 20);
-    assert.ok(renderer.screen.captureText().includes("Profile: Fresh profile"));
+    assert.ok(renderer.screen.captureText().includes("Profile: Work copy"));
     assert.ok(renderer.screen.captureText().includes("Appearance: dark"));
-
-    const save = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Save" }),
-    );
-    assertAction(save, "pointer", "profile.save");
-    await renderer.screen.waitForText(/Saved/u);
-    await editor.source.whenIdle();
-    assert.equal(theme(catalog, "profile-observer", "profile-created"), "dark");
-
-    const revertDraft = await renderer.user.clickTarget(
-      renderer.screen.getByRole("switch", { name: "Dark appearance" }),
-    );
-    assertAction(revertDraft, "pointer", "profile.theme.toggle");
-    await renderer.user.idle();
-    await editor.source.whenIdle();
-    assert.equal(theme(catalog, editorClient, "profile-created"), "light");
-    const discard = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Discard" }),
-    );
-    assertAction(discard, "pointer", "profile.discard");
-    await renderer.screen.waitForText(/Changes discarded/u);
-    await editor.source.whenIdle();
-    assert.equal(theme(catalog, editorClient, "profile-created"), "dark");
-
-    await enterName("Work copy");
-    const copy = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Save as copy" }),
-    );
-    assertAction(copy, "pointer", "profile.copy");
-    await renderer.screen.waitForText(/Saved as copy/u);
-    await editor.source.whenIdle();
-    assert.equal(renderer.screen.captureText().includes("Profile: Work copy"), true);
-    assert.equal(copyId, "profile-copy");
-    assert.equal(theme(catalog, "profile-observer", "profile-copy"), "dark");
 
     const wideResize = await renderer.user.resize({ columns: 100, rows: 32 });
     assert.ok(wideResize.ok);
@@ -275,7 +421,7 @@ void test("profile editor keeps create and save controls reachable in short view
     assertAction(wideSave, "pointer", "profile.save");
     await renderer.screen.waitForText(/Saved/u);
     await editor.source.whenIdle();
-    assert.equal(theme(catalog, "profile-observer", "profile-copy"), "light");
+    assert.equal(theme(catalog, "profile-observer", savedCopyId), "light");
   } catch (cause) {
     context.diagnostic(
       JSON.stringify(

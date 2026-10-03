@@ -215,7 +215,7 @@ export function createProfileEditor(
     render: (_state, context) => {
       const columns = context?.viewport.columns ?? 80;
       const rows = context?.viewport.rows ?? 24;
-      const compact = columns <= 40 || rows < 40;
+      const compact = columns <= 40 || rows < 42;
       const showAppearanceControls = !compact || compactSection === "appearance";
       const showAuthReferencesControls = !compact || compactSection === "authReferences";
       const appearanceSourceInputWidth = Math.min(48, Math.max(10, columns - 22));
