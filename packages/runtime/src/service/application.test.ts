@@ -6986,3 +6986,266 @@ it("private runtime reopen surfaces interrupted work without replay or approval 
   }
   expect(finalJournalSequence).toBe((BigInt(seededLastSequence) + 3n).toString());
 }, 20_000);
+function eventHistoryIdentity(value: unknown): EventHistoryIdentity {
+  const fields = object(value);
+  const runtimeId = fields["runtimeId"];
+  const historyId = fields["historyId"];
+  const sessionId = fields["sessionId"];
+  if (
+    typeof runtimeId !== "string" ||
+    typeof historyId !== "string" ||
+    typeof sessionId !== "string"
+  )
+    throw new Error("runtime event omitted its history identity");
+  return { runtimeId, historyId, sessionId };
+}
+it("profile switches preserve admitted work and approval targets", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-switch-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  const file = join(workspaceDirectory, filePath);
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(join(workspaceDirectory, "allowed"), { recursive: true, mode: 0o700 });
+  writeFileSync(file, before);
+
+  const requests: CapturedRequest[] = [];
+  let stopStream: ControlledStream | undefined;
+  let releaseStopStream!: () => void;
+  const stopStreamCreated = new Promise<void>((resolve) => (releaseStopStream = resolve));
+  const heldChunk = providerEvents("responses", "read")[0];
+  if (heldChunk === undefined) throw new Error("profile-switch fixture omitted its held chunk");
+  const selectedFetcher: typeof fetch = async (input, init) => {
+    requests.push(captureRequest(input, init));
+    if (requests.length === 1) return response(providerEvents("responses", "edit").join(""));
+    if (requests.length === 2) {
+      stopStream = holdForStop(heldChunk);
+      const signal = init?.signal;
+      if (!signal) throw new Error("held profile-switch request omitted its abort signal");
+      stopStream.bind(signal);
+      releaseStopStream();
+      return stopStream.response;
+    }
+    if (requests.length === 3) return response(providerEvents("responses", "final").join(""));
+    throw new Error("provider request limit was exceeded after profile switching");
+  };
+  const provider = createProvider("responses", selectedFetcher, {
+    read: "Read only the permitted project file.",
+    edit: "Replace an authorized text file after user approval and revision checking.",
+  });
+  let application: PrivateRuntimeApplication | undefined;
+  let client: PrivateLocalConnection | undefined;
+  let controlClient: PrivateLocalConnection | undefined;
+  let notifications: ReturnType<typeof notificationReader> | undefined;
+  let controlNotifications: ReturnType<typeof notificationReader> | undefined;
+  let approval: ControlObject | undefined;
+  let target: ControlObject | undefined;
+  const submissions: Promise<Uint8Array>[] = [];
+
+  try {
+    application = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      provider,
+      grants: [{ id: "workspace", directory: "allowed", operations: ["read", "edit"] }],
+    });
+    client = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    controlClient = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    notifications = notificationReader(client);
+    controlNotifications = notificationReader(controlClient);
+
+    const opened = object(result(await rpc(client, "client.runtime.open", {})));
+    const profileA = object(opened["profile"]);
+    const profileAId = profileA["id"];
+    if (typeof profileAId !== "string") throw new Error("initial profile identity was missing");
+    const readyExecutionA = executionOf(opened);
+    const created = object(
+      result(await rpc(controlClient, "client.profile.create", { displayName: "Profile B" })),
+    );
+    const createdResult = object(created["result"]);
+    const profileB = object(createdResult["profile"]);
+    const profileBId = profileB["id"];
+    if (createdResult["status"] !== "created" || typeof profileBId !== "string")
+      throw new Error("runtime did not create profile B");
+
+    const submissionId = "profile-switch-admitted-A";
+    const terminalPromise = notifications.wait("runtime.session.terminal");
+    const acceptedPromise = waitForAdmittedTarget(notifications, submissionId);
+    const submit = client.sendFrame(
+      encodeRpcRequest("client.session.submit", `${submissionId}-rpc`, {
+        sequenceId: submissionId,
+        payload: { text: "Update the selected file." },
+        execution: readyExecutionA,
+      }),
+    );
+    submissions.push(submit);
+    target = await acceptedPromise;
+    const targetIdentity = eventHistoryIdentity(target["identity"]);
+    const admittedExecutionA = object(target["execution"]);
+    expect(admittedExecutionA["profileId"]).toBe(profileAId);
+
+    approval = object((await notifications.wait("runtime.approval.pending")).params);
+    expect(approval).toMatchObject({
+      path: filePath,
+      expectedRevision: `sha256:${createHash("sha256").update(before).digest("hex")}`,
+      replacementDigest: `sha256:${createHash("sha256").update(after).digest("hex")}`,
+      replacement: after,
+      execution: admittedExecutionA,
+    });
+    const openedWhileAActive = object(result(await rpc(controlClient, "client.runtime.open", {})));
+    expect(object(openedWhileAActive["profile"])["id"]).toBe(profileAId);
+    expect(openedWhileAActive["activeStop"]).toEqual({ ...target, status: "active" });
+    expect(openedWhileAActive["pendingApproval"]).toEqual(approval);
+
+    const selectedB = object(
+      result(await rpc(client, "client.profile.select", { profileId: profileBId })),
+    );
+    expect(object(selectedB["profile"])).toMatchObject({ id: profileBId, label: "Profile B" });
+    expect(selectedB["activeStop"]).toEqual({ ...target, status: "active" });
+    expect(selectedB["pendingApproval"]).toEqual(approval);
+    const executionB = executionOf(selectedB);
+    expect(executionB["profileId"]).toBe(profileBId);
+
+    expect(
+      await rpc(controlClient, "client.session.submit", {
+        sequenceId: "profile-switch-capacity-check",
+        payload: { text: "Do not start while A owns the slot." },
+        execution: executionB,
+      }),
+    ).toMatchObject({ kind: "response", error: { code: -32006 } });
+    expect(requests).toHaveLength(1);
+
+    expect(
+      await rpc(controlClient, "client.approval.decide", {
+        approval: { ...approval, replacementDigest: "sha256:wrong-target" },
+        decision: "approve",
+      }),
+    ).toMatchObject({ kind: "response", error: { code: -32007 } });
+    expect(
+      object(result(await rpc(controlClient, "client.runtime.open", {})))["pendingApproval"],
+    ).toEqual(approval);
+    expect(
+      await rpc(controlClient, "client.approval.decide", { approval, decision: "approve" }),
+    ).toMatchObject({ kind: "response", result: { decision: "approve" } });
+
+    await stopStreamCreated;
+    await stopStream?.ready;
+    if (!stopStream) throw new Error("profile-switch provider stream was not created");
+    expect(readFileSync(file, "utf8")).toBe(after);
+    const activeSnapshotB = object(result(await rpc(controlClient, "client.runtime.open", {})));
+    expect(object(activeSnapshotB["profile"])["id"]).toBe(profileBId);
+    expect(activeSnapshotB["activeStop"]).toEqual({ ...target, status: "active" });
+    expect(activeSnapshotB).not.toHaveProperty("pendingApproval");
+
+    const stopState = controlNotifications.wait("runtime.session.stop.state");
+    expect(result(await rpc(controlClient, "client.session.stop", target))).toEqual({
+      status: "pending",
+      ...target,
+    });
+    await stopStream.aborted;
+    expect(stopStream.signalAborted).toBe(true);
+    stopStream.finishAbort();
+    const [submitResponse, terminalNotice] = await Promise.all([submit, terminalPromise]);
+    expect(result(parseRpcEnvelope(submitResponse))).toMatchObject({ status: "admitted" });
+    const terminalParams = object(terminalNotice.params);
+    expect(terminalParams).toMatchObject({
+      identity: targetIdentity,
+      submissionId,
+      execution: admittedExecutionA,
+      status: "stopped",
+    });
+    const terminalSnapshot = object(terminalParams["snapshot"]);
+    expect(object(terminalSnapshot["profile"])["id"]).toBe(profileAId);
+    expect(transcript(terminalSnapshot)).toContainEqual(
+      expect.objectContaining({
+        status: "failed",
+        content: "Operation outcome unknown. No automatic replay was attempted.",
+      }),
+    );
+    expect((await stopState).params).toMatchObject({
+      snapshot: { activeStop: { ...target, status: "stopping" } },
+    });
+
+    const stillSelectedB = object(result(await rpc(controlClient, "client.runtime.open", {})));
+    expect(object(stillSelectedB["profile"])["id"]).toBe(profileBId);
+    expect(transcript(stillSelectedB)).not.toContainEqual(
+      expect.objectContaining({ id: `assistant-${submissionId}` }),
+    );
+    const persistedA = openSessionViewStore({ stateDirectory, workspaceDirectory })
+      .loadSessionView(targetIdentity)
+      .find((view) => view.submissionId === submissionId);
+    expect(persistedA?.profileId).toBe(profileAId);
+    expect(persistedA?.status).toBe("reconciliation-required");
+    expect(persistedA?.effects.some((effect) => effect.outcome === "completed")).toBe(true);
+
+    const bId = "profile-switch-admitted-B";
+    const bTerminalPromise = controlNotifications.wait("runtime.session.terminal");
+    const bAcceptedPromise = waitForAdmittedTarget(controlNotifications, bId);
+    const bSubmit = controlClient.sendFrame(
+      encodeRpcRequest("client.session.submit", `${bId}-rpc`, {
+        sequenceId: bId,
+        payload: { text: "Submit under the selected profile after A settles." },
+        execution: executionOf(stillSelectedB),
+      }),
+    );
+    submissions.push(bSubmit);
+    const bTarget = await bAcceptedPromise;
+    expect(object(bTarget["execution"])["profileId"]).toBe(profileBId);
+    const [bResponse, bTerminal] = await Promise.all([bSubmit, bTerminalPromise]);
+    expect(result(parseRpcEnvelope(bResponse))).toMatchObject({ status: "admitted" });
+    expect(bTerminal.params).toMatchObject({
+      identity: bTarget["identity"],
+      submissionId: bId,
+      execution: bTarget["execution"],
+      status: "completed",
+    });
+    expect(requests).toHaveLength(3);
+    expect(requests[0]?.url).toBe(requests[1]?.url);
+    expect(requests[0]?.headers.get("authorization")).toBe(
+      requests[1]?.headers.get("authorization"),
+    );
+    expect(requests[0]?.body["model"]).toBe(requests[1]?.body["model"]);
+    const afterB = object(result(await rpc(controlClient, "client.runtime.open", {})));
+    expect(object(afterB["profile"])["id"]).toBe(profileBId);
+    expect(transcript(afterB)).toContainEqual(
+      expect.objectContaining({ status: "completed", content: finalText }),
+    );
+  } finally {
+    stopStream?.finishAbort();
+    if (target && controlClient) {
+      await rpc(controlClient, "client.session.stop", target).catch(() => undefined);
+    }
+    if (approval && controlClient) {
+      await rpc(controlClient, "client.approval.decide", { approval, decision: "deny" }).catch(
+        () => undefined,
+      );
+    }
+    await Promise.all(
+      submissions.map((submission) =>
+        Promise.race([
+          submission.then(
+            () => undefined,
+            () => undefined,
+          ),
+          new Promise<void>((resolve) => setTimeout(resolve, 4_000)),
+        ]),
+      ),
+    );
+    notifications?.close();
+    controlNotifications?.close();
+    await Promise.all([
+      client?.close().catch(() => undefined) ?? Promise.resolve(),
+      controlClient?.close().catch(() => undefined) ?? Promise.resolve(),
+    ]);
+    if (application) {
+      await application.waitForActiveDispatches();
+      await application.close();
+    }
+    rmSync(temporary, { recursive: true, force: true });
+  }
+}, 15_000);

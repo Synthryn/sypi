@@ -288,7 +288,7 @@ export async function startPrivateLocalService(input: {
     plugin: resolve(statePath, TOKEN_NAMES.plugin),
   });
   const credentials: OwnedCredential[] = [];
-  const activeDispatches = new Map<Promise<Uint8Array | undefined>, string>();
+  const activeDispatches = new Map<Promise<void>, string>();
   let server: Server | undefined;
   let stopping = false;
   let ownedSocket:
@@ -327,6 +327,7 @@ export async function startPrivateLocalService(input: {
       let closed = false;
       let pendingInputBytes = 0;
       let pendingInputChunks = 0;
+      const connectionDispatches = new Set<Promise<void>>();
       const reader = createPrivateStreamReader(async (frame) => {
         if (stopping) throw new Error("private runtime is stopping");
         if (closed || socket.destroyed) throw new Error("private runtime connection is closed");
@@ -389,25 +390,34 @@ export async function startPrivateLocalService(input: {
           }
           return writeBounded(socket, outgoing);
         };
-        const operation = Promise.resolve().then(() =>
-          input.dispatch(frame, authenticatedPrincipal, sendFrame, connectionId),
-        );
-        activeDispatches.set(operation, call.method);
-        let response: Uint8Array | undefined;
-        try {
-          response = await operation;
-        } finally {
-          dispatchActive = false;
-          activeDispatches.delete(operation);
+        // Run synchronous admission before the reader handles another frame.
+        const operation = (async () =>
+          input.dispatch(frame, authenticatedPrincipal, sendFrame, connectionId))();
+        let dispatch: Promise<void>;
+        dispatch = operation
+          .then((response) => {
+            if (call.kind === "request") {
+              if (response === undefined || !isMatchingResponse(response, call.id)) {
+                throw new Error("private runtime handler returned an invalid response");
+              }
+              writeBounded(socket, response);
+            } else if (response !== undefined) {
+              throw new Error("private runtime notification handlers cannot return responses");
+            }
+            return undefined;
+          })
+          .finally(() => {
+            dispatchActive = false;
+            activeDispatches.delete(dispatch);
+            connectionDispatches.delete(dispatch);
+          });
+        activeDispatches.set(dispatch, call.method);
+        connectionDispatches.add(dispatch);
+        if (call.kind === "request" && call.method === "client.session.submit") {
+          void dispatch.catch(() => socket.destroy());
+          return;
         }
-        if (call.kind === "request") {
-          if (response === undefined || !isMatchingResponse(response, call.id)) {
-            throw new Error("private runtime handler returned an invalid response");
-          }
-          writeBounded(socket, response);
-        } else if (response !== undefined) {
-          throw new Error("private runtime notification handlers cannot return responses");
-        }
+        await dispatch;
       });
 
       socket.on("data", (chunk) => {
@@ -444,7 +454,14 @@ export async function startPrivateLocalService(input: {
         input.onConnectionClosed?.(connectionId, principal);
         void reader
           .finish()
-          .finally(() => input.onConnectionSettled?.(connectionId))
+          .catch(() => {
+            socket.destroy();
+          })
+          .then(async () => {
+            await Promise.allSettled(connectionDispatches);
+            input.onConnectionSettled?.(connectionId);
+            return undefined;
+          })
           .catch(() => socket.destroy());
       };
       socket.once("end", finish);

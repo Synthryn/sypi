@@ -3267,14 +3267,13 @@ export async function startPrivateRuntimeApplication(
           const params = objectParams(call.params, ["profileId"]);
           if (!params || !identifier(params["profileId"]))
             return rpcError(call, -32602, "invalid profile identity");
-          if (activeSessions.size > 0)
-            return rpcError(call, -32006, "profile selection waits for active work to settle");
           const entry = profileCatalog.loadProfile(params["profileId"]);
           if (entry?.status !== "available")
             return rpcError(call, -32004, "profile is unavailable");
           selectedId = params["profileId"];
           skillSettingsGeneration++;
           profileCatalog.openDraft(connectionId, selectedId);
+          // Active turns retain their admitted session; only the displayed session changes.
           session = initialSession(stateDirectory, entry.definition, providers.length > 0);
           await refreshAssistantWindow(session);
           return response(

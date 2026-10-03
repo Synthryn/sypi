@@ -12,6 +12,7 @@ import { createModelBrowser, type ModelDraftState } from "../providers/model-bro
 import { createMcpSettingsEditor } from "../mcp/settings-editor.tsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
+import { parseControlFrame } from "../../../../packages/protocol/src/session-contract.ts";
 import { createClientSession } from "../../../../packages/client/src/session.ts";
 import { createFileApprovalView } from "../approvals/approval.tsx";
 import type { MultilineComposerOptions } from "../composer/composer.tsx";
@@ -132,6 +133,33 @@ function hasDialog(element: UIElement): boolean {
       semantics["role"] === "dialog") ||
     element.children.some(hasDialog)
   );
+}
+
+function matchesHistoryIdentity(value: unknown, expected: EventHistoryIdentity): boolean {
+  return (
+    record(value) &&
+    value["runtimeId"] === expected.runtimeId &&
+    value["historyId"] === expected.historyId &&
+    value["sessionId"] === expected.sessionId
+  );
+}
+
+function executionIdentity(value: unknown): ExecutionIdentity | undefined {
+  if (
+    !record(value) ||
+    Object.keys(value).length !== 4 ||
+    typeof value["profileId"] !== "string" ||
+    typeof value["runId"] !== "string" ||
+    typeof value["generation"] !== "string" ||
+    typeof value["configRevision"] !== "string"
+  )
+    return undefined;
+  return {
+    profileId: value["profileId"],
+    runId: value["runId"],
+    generation: value["generation"],
+    configRevision: value["configRevision"],
+  };
 }
 
 interface StopTarget {
@@ -713,6 +741,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let refreshingCommandView = false;
   let lastCommandApprovalViewKey: string | undefined;
   let activeStop = options.initialStopTarget;
+  let continuationNotice = activeStop ? continuationStatus(activeStop) : undefined;
   let stopRequest: StopRequest | undefined;
   let approvalTarget: StopTarget | undefined =
     approval && activeStop && sameExecution(approval.execution, activeStop.execution)
@@ -722,7 +751,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let approvalOwnerResyncRequested = false;
   let stopProjectionNeedsResync = false;
   let approvalProjectionNeedsResync = false;
-  let continuationNotice: string | undefined;
   const shell = createRuntimeClientShell(
     options.initialSnapshot,
     options.sendFrame,
@@ -2397,6 +2425,16 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     }
   }
 
+  function continuedProfileLabel(profileId: string): string {
+    const profile = options.profilePeer.listProfiles?.().find((item) => item.id === profileId);
+    return profile ? `${profile.label} (${profile.id})` : profileId;
+  }
+
+  function continuationStatus(target: RemoteActiveStopTarget): string | undefined {
+    if (sameHistoryIdentity(target.identity, runtimeSnapshot.projection.identity)) return undefined;
+    return `Work continues under ${continuedProfileLabel(target.execution.profileId)}`;
+  }
+
   function setCommandApproval(next: PrivateRuntimeCommandApproval | null, status: string): void {
     commandApproval = next;
     commandApprovalPending = false;
@@ -3727,15 +3765,39 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           options.requestResync("invalid-runtime-event-notification");
           return;
         }
-        const result = session.receiveEventFrames([new TextEncoder().encode(params["frame"])]);
+        const eventFrame = new TextEncoder().encode(params["frame"]);
+        let event: unknown;
+        try {
+          event = parseControlFrame(eventFrame).value;
+        } catch {
+          options.requestResync("invalid-runtime-event-notification");
+          return;
+        }
+        if (
+          !record(event) ||
+          !matchesHistoryIdentity(event["identity"], runtimeSnapshot.projection.identity)
+        )
+          return;
+        const result = session.receiveEventFrames([eventFrame]);
         if (result.status !== "applied") options.requestResync("runtime-event-replay-required");
       } else if (envelope.method === "runtime.session.progress") {
         if (
           typeof params["submissionId"] !== "string" ||
           params["profileId"] !== runtimeSnapshot.profile.id ||
+          !matchesHistoryIdentity(params["identity"], runtimeSnapshot.projection.identity) ||
           typeof params["text"] !== "string"
         )
           return;
+        const execution = executionIdentity(params["execution"]);
+        const activeSubmission = runtimeSnapshot.projection.submissions.find(
+          (submission) =>
+            submission.submissionId === params["submissionId"] &&
+            submission.terminal === null &&
+            submission.execution !== null &&
+            execution !== undefined &&
+            sameExecution(submission.execution, execution),
+        );
+        if (!activeSubmission) return;
         const id = `assistant-${params["submissionId"]}`;
         const previous = runtimeSnapshot.transcript.filter((entry) => entry.id !== id);
         const next: RuntimeClientSnapshot = {
@@ -3776,6 +3838,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           return;
         }
         activeStop = nextStop;
+        continuationNotice = continuationStatus(nextStop);
         if (
           nextStop.status === "stopping" &&
           stopRequest &&
@@ -3995,6 +4058,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         activeStop = nextStop ?? (approval ? activeStop : undefined);
       else if (nextStop) stopProjectionNeedsResync = true;
       nextDestination = destinationForProfile(currentDestination, runtime.profile.id);
+      continuationNotice = nextStop ? continuationStatus(nextStop) : undefined;
       shell.updateSnapshot(runtime);
       if (!ownerChanged) refreshSavedSidebar();
       if (pendingApproval) {
