@@ -25,6 +25,7 @@ import type {
   ProfileDraftAppearanceFollowResult,
   ProfileDraftCopyResult,
   ProfileDraftCreateResult,
+  ProfileDraftNameResult,
   ProfileDraftSaveResult,
 } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import type {
@@ -42,6 +43,11 @@ export interface ProfileEditorPeer {
   openDraft(profileId: string): void;
   loadDraft?(profileId: string): Promise<ResolvedProfile>;
   resolveDraft(profileId: string): ResolvedProfile;
+  getDraftName?(profileId: string): string | undefined;
+  updateDraftName?(
+    profileId: string,
+    displayName: string,
+  ): ProfileDraftNameResult | Promise<ProfileDraftNameResult>;
   hasUnsavedChanges(profileId: string): boolean | Promise<boolean>;
   setAppearanceTheme(profileId: string, theme: "light" | "dark"): void | Promise<void>;
   getAuthReferencesSourceKind?(profileId: string): "follow" | "snapshot" | "none" | undefined;
@@ -206,9 +212,77 @@ export function createProfileEditor(
   let compactSection: "appearance" | "authReferences" = "appearance";
   let compactAuthReferenceDetail: "credentialReference" | "modelReference" = "credentialReference";
   const profileDeletionStates = new Map<string, "pending" | "deleted" | "unknown">();
+  const draftName = new TextInputController({ maxLength: 120 });
   const profileName = new TextInputController({ maxLength: 120 });
   const appearanceSourceId = new TextInputController();
   const authReferencesSourceId = new TextInputController();
+  let suppressDraftNameUpdate = false;
+  let lastDraftName = initial.label;
+  let draftNameInvalid = false;
+  let draftNameUpdateFailed = false;
+  let draftNameUpdates = Promise.resolve();
+
+  function setDraftNameInput(value: string): void {
+    suppressDraftNameUpdate = true;
+    draftName.setValue(value);
+    suppressDraftNameUpdate = false;
+    lastDraftName = value;
+    draftNameInvalid = false;
+    draftNameUpdateFailed = false;
+  }
+
+  function updateDraftNameFromInput(): void {
+    const displayName = draftName.snapshot.value;
+    if (suppressDraftNameUpdate || displayName === lastDraftName) return;
+    lastDraftName = displayName;
+    draftNameInvalid = false;
+    if (!peer.updateDraftName) return;
+    const profileId = identity.id;
+    const revision = selectionRevision;
+    draftNameUpdates = draftNameUpdates.then(async () => {
+      try {
+        const result = await peer.updateDraftName?.(profileId, displayName);
+        if (!result || disposed || revision !== selectionRevision || identity.id !== profileId)
+          return undefined;
+        draftNameInvalid = result.status === "invalid";
+        draftNameUpdateFailed = false;
+        status = draftNameInvalid
+          ? "Profile name required · draft kept"
+          : "Temporary preview · Save to publish";
+      } catch {
+        if (disposed || revision !== selectionRevision || identity.id !== profileId)
+          return undefined;
+        draftNameUpdateFailed = true;
+        status = "Profile name update failed · draft kept";
+      }
+      refresh();
+      return undefined;
+    });
+  }
+
+  async function flushDraftName(profileId: string): Promise<boolean> {
+    await draftNameUpdates;
+    if (draftNameInvalid) {
+      status = "Profile name required · draft kept";
+      refresh();
+      return false;
+    }
+    if (!draftNameUpdateFailed || !peer.updateDraftName) return true;
+    try {
+      const result = await peer.updateDraftName(profileId, draftName.snapshot.value);
+      draftNameInvalid = result.status === "invalid";
+      draftNameUpdateFailed = false;
+      status = draftNameInvalid
+        ? "Profile name required · draft kept"
+        : "Temporary preview · Save to publish";
+    } catch {
+      status = "Profile name update failed · draft kept";
+    }
+    refresh();
+    return !draftNameInvalid && !draftNameUpdateFailed;
+  }
+
+  const unsubscribeDraftName = draftName.subscribe?.(updateDraftNameFromInput);
 
   const appSource = createAppSource({
     initialState: null,
@@ -477,9 +551,28 @@ export function createProfileEditor(
               />
             ) : null}
             <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-              <Text className="fg-accent bold" text={`Profile: ${identity.label}`} tone="accent" />
+              <Text
+                className="fg-accent bold"
+                text={`Profile: ${draftName.snapshot.value || identity.label}`}
+                tone="accent"
+              />
               <Text className="fg-muted" text={`ID: ${identity.id}`} tone="muted" />
             </Stack>
+            <Input
+              controller={draftName}
+              disabled={
+                saving ||
+                resolved === null ||
+                resolved.profileId !== identity.id ||
+                profileState !== "available" ||
+                closePromptOpen ||
+                deletePromptOpen ||
+                !peer.updateDraftName
+              }
+              label="Profile name"
+              placeholder="Profile name"
+              {...compactInputProps}
+            />
             {compact ? (
               <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
                 <Text className="fg-accent bold" text={compactSectionTitle} tone="accent" />
@@ -826,6 +919,7 @@ export function createProfileEditor(
           resolved = null;
         } else {
           resolved = current;
+          setDraftNameInput(peer.getDraftName?.(profileId) ?? identity.label);
           appearanceSourceId.setValue(peer.getAppearanceFollowSourceId?.(profileId) ?? "");
           authReferencesSourceId.setValue(peer.getAuthReferencesFollowSourceId?.(profileId) ?? "");
           status = current.draftError
@@ -872,6 +966,7 @@ export function createProfileEditor(
       return;
     }
     resolved = current;
+    setDraftNameInput(peer.getDraftName?.(identity.id) ?? identity.label);
     appearanceSourceId.setValue(peer.getAppearanceFollowSourceId?.(identity.id) ?? "");
     authReferencesSourceId.setValue(peer.getAuthReferencesFollowSourceId?.(identity.id) ?? "");
   }
@@ -915,6 +1010,11 @@ export function createProfileEditor(
       refresh();
     };
     try {
+      await draftNameUpdates;
+      if (draftNameUpdateFailed) {
+        fail("Profile name update failed · draft kept");
+        return;
+      }
       const result = await request();
       if (!stillSelected()) return;
       if (result.status === "created" || result.status === "copied") {
@@ -1025,6 +1125,11 @@ export function createProfileEditor(
       status = `Selecting ${next.label}`;
       refresh();
       try {
+        if (!(await flushDraftName(priorProfileId))) {
+          saving = false;
+          refresh();
+          return;
+        }
         const snapshot = await peer.selectProfile(profileId);
         if (
           disposed ||
@@ -1062,13 +1167,21 @@ export function createProfileEditor(
       status = "Checking profile changes";
       refresh();
       void Promise.resolve()
-        .then(() => peer.hasUnsavedChanges(profileId))
+        .then(() => draftNameUpdates)
+        .then(() => {
+          if (draftNameInvalid || draftNameUpdateFailed)
+            throw new TypeError("profile name is invalid or unavailable");
+          return peer.hasUnsavedChanges(profileId);
+        })
         .then(
           (changed) => {
             if (disposed || closed || revision !== selectionRevision || identity.id !== profileId)
               return null;
             saving = false;
-            if (changed) {
+            if (
+              changed ||
+              draftName.snapshot.value !== (peer.getDraftName?.(profileId) ?? identity.label)
+            ) {
               closeStatus = "";
               closePromptOpen = true;
               status = "Unsaved profile changes";
@@ -1082,13 +1195,17 @@ export function createProfileEditor(
             if (disposed || revision !== selectionRevision || identity.id !== profileId)
               return null;
             saving = false;
-            status = "Close check failed · draft kept";
+            status = draftNameInvalid
+              ? "Profile name required · draft kept"
+              : draftNameUpdateFailed
+                ? "Profile name update failed · draft kept"
+                : "Close check failed · draft kept";
             refresh();
             return null;
           },
         );
     },
-    saveAndClose(): void {
+    async saveAndClose(): Promise<void> {
       if (disposed || closed || saving || !closePromptOpen) return;
       if (appearanceSourceError || resolved?.draftError) {
         closeStatus = "Draft invalid · correct the appearance source before saving";
@@ -1111,32 +1228,31 @@ export function createProfileEditor(
       status = "Saving profile before close";
       closeStatus = "Saving profile";
       refresh();
-      let response: ProfileDraftSaveResult | Promise<ProfileDraftSaveResult>;
       try {
-        response = peer.saveDraft(profileId);
+        if (!(await flushDraftName(profileId))) {
+          fail(
+            draftNameInvalid
+              ? "Profile name required · draft kept"
+              : "Profile name update failed · draft kept",
+          );
+          return;
+        }
+        const result = await peer.saveDraft(profileId);
+        if (!stillSelected()) return;
+        if (result.status === "saved") {
+          identity = { id: profileId, label: result.profile.displayName };
+          onProfilesChanged?.();
+          closePresentation();
+          return;
+        }
+        fail(
+          result.status === "conflict"
+            ? "Save conflict · draft kept"
+            : "Draft invalid · saved value kept",
+        );
       } catch {
         fail("Save failed · draft kept");
-        return;
       }
-      void Promise.resolve(response).then(
-        (result) => {
-          if (!stillSelected()) return null;
-          if (result.status === "saved") {
-            closePresentation();
-            return null;
-          }
-          fail(
-            result.status === "conflict"
-              ? "Save conflict · draft kept"
-              : "Draft invalid · saved value kept",
-          );
-          return null;
-        },
-        () => {
-          fail("Save failed · draft kept");
-          return null;
-        },
-      );
     },
     discardAndClose(): void {
       if (disposed || closed || saving || !closePromptOpen) return;
@@ -1802,6 +1918,7 @@ export function createProfileEditor(
       status = "Discarding profile changes";
       refresh();
       try {
+        await draftNameUpdates;
         const discarded = await peer.discardDraft(profileId);
         if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
         if (!discarded) throw new Error("profile draft could not be discarded");
@@ -1810,6 +1927,12 @@ export function createProfileEditor(
           : (peer.openDraft(profileId), peer.resolveDraft(profileId));
         if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
         resolved = restored;
+        const savedName =
+          peer.listProfiles?.().find((profile) => profile.id === profileId)?.label ??
+          peer.getDraftName?.(profileId) ??
+          identity.label;
+        identity = { id: profileId, label: savedName };
+        setDraftNameInput(peer.getDraftName?.(profileId) ?? savedName);
         saving = false;
         appearanceSourceError = undefined;
         authReferencesSourceError = undefined;
@@ -1839,10 +1962,21 @@ export function createProfileEditor(
       status = "Saving profile";
       refresh();
       try {
+        if (!(await flushDraftName(profileId))) {
+          saving = false;
+          status = draftNameInvalid
+            ? "Profile name required · draft kept"
+            : "Profile name update failed · draft kept";
+          refresh();
+          return;
+        }
         const result = await peer.saveDraft(profileId);
         if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
         saving = false;
         if (result.status === "saved") {
+          identity = { id: profileId, label: result.profile.displayName };
+          setDraftNameInput(result.profile.displayName);
+          onProfilesChanged?.();
           status = "Saved";
           await loadProfile("Saved");
           if (profileState === "available" && resolved) status = "Saved";
@@ -1908,6 +2042,8 @@ export function createProfileEditor(
       disposed = true;
       selectionRevision++;
       source.dispose();
+      unsubscribeDraftName?.();
+      draftName.dispose();
       profileName.dispose();
       appearanceSourceId.dispose();
       authReferencesSourceId.dispose();

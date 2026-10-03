@@ -19,6 +19,7 @@ import type {
   ProfileDraftAppearanceFollowResult,
   ProfileDraftCopyResult,
   ProfileDraftCreateResult,
+  ProfileDraftNameResult,
   ProfileDraftSaveResult,
 } from "../../runtime/src/profiles/drafts.ts";
 import type { ProfileDefinition, ResolvedProfile } from "../../runtime/src/profiles/resolve.ts";
@@ -47,6 +48,7 @@ interface CachedProfileView {
   readonly authReferencesFollowSourceId: string | undefined;
   readonly sourceKind: "follow" | "snapshot" | "none";
   readonly followSourceId: string | undefined;
+  readonly draftName: string;
   readonly hasUnsavedChanges: boolean;
 }
 
@@ -58,6 +60,8 @@ export interface RemoteProfilePeer {
   loadDraft(profileId: string): Promise<ResolvedProfile>;
   openDraft(profileId: string): Promise<void>;
   resolveDraft(profileId: string): ResolvedProfile;
+  getDraftName(profileId: string): string | undefined;
+  updateDraftName(profileId: string, displayName: string): Promise<ProfileDraftNameResult>;
   hasUnsavedChanges(profileId: string): boolean;
   setAppearanceTheme(profileId: string, theme: "light" | "dark"): Promise<void>;
   getAuthReferencesSourceKind(
@@ -333,6 +337,7 @@ export function createRemoteProfilePeer(connection: PrivateLocalConnection): Rem
       (authReferencesSourceId !== null && typeof authReferencesSourceId !== "string") ||
       (sourceKind !== "follow" && sourceKind !== "snapshot" && sourceKind !== "none") ||
       (sourceId !== null && typeof sourceId !== "string") ||
+      !text(view["draftName"]) ||
       typeof view["hasUnsavedChanges"] !== "boolean"
     ) {
       throw new Error("private runtime returned an invalid profile editor projection");
@@ -344,6 +349,7 @@ export function createRemoteProfilePeer(connection: PrivateLocalConnection): Rem
         typeof authReferencesSourceId === "string" ? authReferencesSourceId : undefined,
       sourceKind,
       followSourceId: typeof sourceId === "string" ? sourceId : undefined,
+      draftName: view["draftName"],
       hasUnsavedChanges: view["hasUnsavedChanges"],
     });
     views.set(resolved.profileId, cached);
@@ -416,6 +422,16 @@ export function createRemoteProfilePeer(connection: PrivateLocalConnection): Rem
       await this.loadDraft(profileId);
     },
     resolveDraft: (profileId) => current(profileId).resolved,
+    getDraftName: (profileId) => views.get(profileId)?.draftName,
+    async updateDraftName(profileId, displayName): Promise<ProfileDraftNameResult> {
+      const value = resultObject(await call("client.profile.name.set", { profileId, displayName }));
+      cacheView(value);
+      const result = resultObject(value["result"]);
+      if (result["status"] === "updated") return { status: "updated" };
+      if (result["status"] === "invalid" && typeof result["error"] === "string")
+        return { status: "invalid", error: result["error"] };
+      throw new Error("private runtime returned an invalid profile name result");
+    },
     hasUnsavedChanges: (profileId) => current(profileId).hasUnsavedChanges,
     async setAppearanceTheme(profileId, theme): Promise<void> {
       cacheView(await call("client.profile.theme.set", { profileId, theme }));

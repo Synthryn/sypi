@@ -30,6 +30,7 @@ import {
   type ProfileDraftAppearanceFollowResult,
   type ProfileDraftCopyResult,
   type ProfileDraftCreateResult,
+  type ProfileDraftNameResult,
   type ProfileDraftSaveResult,
 } from "../profiles/drafts.ts";
 import { openPrivateProfileCatalog } from "../profiles/private-store.ts";
@@ -439,6 +440,7 @@ function profileSummary(profile: ProfileDefinition): PrivateRuntimeProfileSummar
 function resolvedView(catalog: ProfileDraftCatalog, clientId: string, profileId: string) {
   return {
     profile: catalog.resolve(clientId, profileId),
+    draftName: catalog.getDraftName(clientId, profileId),
     authReferencesSourceKind: catalog.getAuthReferencesSourceKind(clientId, profileId) ?? "none",
     authReferencesFollowSourceId:
       catalog.getAuthReferencesFollowSourceId(clientId, profileId) ?? null,
@@ -809,6 +811,7 @@ export async function startPrivateRuntimeApplication(
       "client.runtime.open",
       "client.profile.list",
       "client.profile.open",
+      "client.profile.name.set",
       "client.profile.theme.set",
       "client.profile.authReferences.follow",
       "client.profile.authReferences.freeze",
@@ -856,6 +859,28 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32004, "profile is unavailable");
           profileCatalog.openDraft(connectionId, profileId);
           return response(call, resolvedView(profileCatalog, connectionId, profileId));
+        }
+        case "client.profile.name.set": {
+          const params = objectParams(call.params, ["profileId", "displayName"]);
+          if (
+            !params ||
+            !identifier(params["profileId"]) ||
+            typeof params["displayName"] !== "string"
+          )
+            return rpcError(call, -32602, "invalid profile name");
+          const profileId = params["profileId"];
+          if (profileCatalog.loadProfile(profileId)?.status !== "available")
+            return rpcError(call, -32004, "profile is unavailable");
+          profileCatalog.openDraft(connectionId, profileId);
+          const result: ProfileDraftNameResult = profileCatalog.updateDraftName(
+            connectionId,
+            profileId,
+            params["displayName"],
+          );
+          return response(call, {
+            result,
+            ...resolvedView(profileCatalog, connectionId, profileId),
+          });
         }
         case "client.profile.theme.set": {
           const params = objectParams(call.params, ["profileId", "theme"]);

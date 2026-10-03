@@ -39,6 +39,10 @@ export type ProfileDraftSaveResult =
   | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
   | { readonly status: "invalid"; readonly error: string };
 
+export type ProfileDraftNameResult =
+  | { readonly status: "updated" }
+  | { readonly status: "invalid"; readonly error: string };
+
 export type ProfileDraftCreateResult =
   | { readonly status: "created"; readonly profile: ProfileDefinition }
   | { readonly status: "invalid"; readonly error: string };
@@ -105,6 +109,8 @@ export type ProfileDraftAuthReferencesFollowResult =
 interface DraftRecord {
   readonly draft: ProfileDraft;
   readonly savedSections: ProfileDefinition["sections"];
+  readonly draftName: string;
+  readonly savedName: string;
   readonly revisions: ReadonlyMap<string, ProfileRevision>;
 }
 
@@ -234,6 +240,8 @@ export class ProfileDraftCatalog {
     this.#setDraft(clientId, profileId, {
       draft,
       savedSections: definition.sections,
+      draftName: definition.displayName,
+      savedName: definition.displayName,
       revisions: this.#captureRevisions(profileId, draft.sections),
     });
     return draft;
@@ -243,6 +251,29 @@ export class ProfileDraftCatalog {
     this.#checkId(clientId, "client");
     this.#checkId(profileId, "profile");
     return this.#draftRecord(clientId, profileId)?.draft;
+  }
+
+  getDraftName(clientId: string, profileId: string): string | undefined {
+    this.#checkId(clientId, "client");
+    this.#checkId(profileId, "profile");
+    const draftName = this.#draftRecord(clientId, profileId)?.draftName;
+    if (draftName !== undefined) return draftName;
+    const entry = this.#profiles.get(profileId);
+    return entry?.status === "available" ? entry.definition.displayName : undefined;
+  }
+
+  updateDraftName(
+    clientId: string,
+    profileId: string,
+    displayName: string,
+  ): ProfileDraftNameResult {
+    this.#checkId(clientId, "client");
+    this.#checkId(profileId, "profile");
+    if (typeof displayName !== "string" || displayName.length === 0)
+      return { status: "invalid", error: "profile name is required" };
+    const record = this.#requiredDraft(clientId, profileId);
+    this.#setDraft(clientId, profileId, { ...record, draftName: displayName });
+    return { status: "updated" };
   }
 
   getAppearanceSourceKind(clientId: string, profileId: string): SectionSource["kind"] | undefined {
@@ -570,7 +601,11 @@ export class ProfileDraftCatalog {
     this.#checkId(clientId, "client");
     this.#checkId(profileId, "profile");
     const record = this.#draftRecord(clientId, profileId);
-    return record !== undefined && !isDeepStrictEqual(record.draft.sections, record.savedSections);
+    return (
+      record !== undefined &&
+      (record.draftName !== record.savedName ||
+        !isDeepStrictEqual(record.draft.sections, record.savedSections))
+    );
   }
 
   updateDraft(
@@ -585,6 +620,8 @@ export class ProfileDraftCatalog {
     this.#setDraft(clientId, profileId, {
       draft,
       savedSections: current.savedSections,
+      draftName: current.draftName,
+      savedName: current.savedName,
       revisions: this.#captureRevisions(profileId, draft.sections, current.revisions),
     });
     return draft;
@@ -654,7 +691,7 @@ export class ProfileDraftCatalog {
     const current = this.#editableDefinition(profileId);
     const candidate = frozenCopy({
       id: current.id,
-      displayName: current.displayName,
+      displayName: record.draftName,
       revision: record.draft.revision,
       sections: record.draft.sections,
     });

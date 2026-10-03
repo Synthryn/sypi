@@ -13,6 +13,9 @@ export function createProfileEditorPeer(
       catalog.openDraft(clientId, profileId);
     },
     resolveDraft: (profileId) => catalog.resolve(clientId, profileId),
+    getDraftName: (profileId) => catalog.getDraftName(clientId, profileId),
+    updateDraftName: (profileId, displayName) =>
+      catalog.updateDraftName(clientId, profileId, displayName),
     hasUnsavedChanges: (profileId) => catalog.hasUnsavedChanges(clientId, profileId),
     setAppearanceTheme(profileId, theme): void {
       const draft = catalog.getDraft(clientId, profileId) ?? catalog.openDraft(clientId, profileId);

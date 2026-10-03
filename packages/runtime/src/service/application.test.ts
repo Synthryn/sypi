@@ -1591,6 +1591,191 @@ it("private profile copies and save conflicts survive runtime reopen", async () 
   }
 }, 20_000);
 
+it("profile rename drafts preserve identity and concurrent edits", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-rename-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  const profileId = "profile-rename-work";
+  const sections: ProfileDefinition["sections"] = {
+    appearance: { local: { theme: "neutral" } },
+    pluginConfiguration: {
+      local: { "optional-workflow": { enabled: true, retained: "opaque setting" } },
+    },
+  };
+  const initialProfile: ProfileDefinition = {
+    id: profileId,
+    displayName: "Work",
+    revision: "saved:profile-rename-work",
+    sections,
+  };
+  expect(
+    openPrivateProfileStore({ stateDirectory, workspaceDirectory }).create(initialProfile, []),
+  ).toEqual([]);
+
+  let application: PrivateRuntimeApplication | undefined;
+  let reopenedApplication: PrivateRuntimeApplication | undefined;
+  let client: PrivateLocalConnection | undefined;
+  let secondClient: PrivateLocalConnection | undefined;
+  let modelClient: PrivateLocalConnection | undefined;
+  let pluginClient: PrivateLocalConnection | undefined;
+  let reopenedClient: PrivateLocalConnection | undefined;
+  try {
+    application = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
+    client = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    secondClient = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    modelClient = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.model,
+    });
+    pluginClient = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.plugin,
+    });
+
+    const sessionBefore = object(result(await rpc(client, "client.profile.select", { profileId })));
+    expect(object(sessionBefore["profile"])).toMatchObject({ id: profileId, label: "Work" });
+    result(await rpc(client, "client.profile.open", { profileId }));
+    result(await rpc(secondClient, "client.profile.open", { profileId }));
+
+    const firstName = object(
+      result(
+        await rpc(client, "client.profile.name.set", {
+          profileId,
+          displayName: "Work renamed",
+        }),
+      ),
+    );
+    expect(firstName).toMatchObject({
+      result: { status: "updated" },
+      draftName: "Work renamed",
+      hasUnsavedChanges: true,
+    });
+    const emptyName = object(
+      result(await rpc(client, "client.profile.name.set", { profileId, displayName: "" })),
+    );
+    expect(emptyName).toMatchObject({
+      result: { status: "invalid", error: "profile name is required" },
+      draftName: "Work renamed",
+      hasUnsavedChanges: true,
+    });
+    expect(
+      await rpc(modelClient, "client.profile.name.set", {
+        profileId,
+        displayName: "Model must not rename",
+      }),
+    ).toMatchObject({ kind: "response", error: { code: -32001 } });
+    expect(
+      await rpc(pluginClient, "client.profile.name.set", {
+        profileId,
+        displayName: "Plugin must not rename",
+      }),
+    ).toMatchObject({ kind: "response", error: { code: -32001 } });
+
+    result(await rpc(client, "client.profile.theme.set", { profileId, theme: "dark" }));
+    result(
+      await rpc(secondClient, "client.profile.name.set", {
+        profileId,
+        displayName: "Competing rename",
+      }),
+    );
+    result(await rpc(secondClient, "client.profile.theme.set", { profileId, theme: "light" }));
+
+    const saved = object(result(await rpc(client, "client.profile.save", { profileId })));
+    const savedResult = object(saved["result"]);
+    expect(savedResult["status"]).toBe("saved");
+    const savedProfile = object(savedResult["profile"]);
+    expect(savedProfile).toMatchObject({
+      id: profileId,
+      displayName: "Work renamed",
+      sections: {
+        appearance: { local: { theme: "dark" } },
+        pluginConfiguration: sections.pluginConfiguration,
+      },
+    });
+    expect(
+      object(object(result(await rpc(client, "client.runtime.open", {})))["profile"]),
+    ).toMatchObject({ id: profileId, label: "Work" });
+
+    const conflict = object(result(await rpc(secondClient, "client.profile.save", { profileId })));
+    expect(conflict["result"]).toEqual({ status: "conflict", changedProfileIds: [profileId] });
+    const competingDraft = object(
+      result(await rpc(secondClient, "client.profile.open", { profileId })),
+    );
+    expect(competingDraft).toMatchObject({
+      draftName: "Competing rename",
+      hasUnsavedChanges: true,
+    });
+    const competingProfile = object(competingDraft["profile"]);
+    const competingSections = object(competingProfile["sections"]);
+    expect(object(object(competingSections["appearance"])["values"])["theme"]).toBe("light");
+    expect(
+      object(object(competingSections["pluginConfiguration"])["values"])["optional-workflow"],
+    ).toEqual({ enabled: true, retained: "opaque setting" });
+
+    await Promise.all(
+      [client, secondClient, modelClient, pluginClient]
+        .filter((connection): connection is PrivateLocalConnection => connection !== undefined)
+        .map((connection) => connection.close()),
+    );
+    client = undefined;
+    secondClient = undefined;
+    modelClient = undefined;
+    pluginClient = undefined;
+    await application.waitForActiveDispatches();
+    await application.close();
+    application = undefined;
+
+    const stored = openPrivateProfileStore({ stateDirectory, workspaceDirectory }).loadProfile(
+      profileId,
+    );
+    expect(stored?.status).toBe("available");
+    if (stored?.status !== "available") throw new Error("renamed profile did not survive reopen");
+    expect(stored.definition).toMatchObject({
+      id: profileId,
+      displayName: "Work renamed",
+      sections: {
+        appearance: { local: { theme: "dark" } },
+        pluginConfiguration: sections.pluginConfiguration,
+      },
+    });
+
+    reopenedApplication = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+    });
+    reopenedClient = await connectPrivateLocalService({
+      socketPath: reopenedApplication.socketPath,
+      credentialPath: reopenedApplication.credentialPaths.user,
+    });
+    const reopened = object(
+      result(await rpc(reopenedClient, "client.profile.open", { profileId })),
+    );
+    expect(reopened).toMatchObject({ draftName: "Work renamed" });
+    expect(object(reopened["profile"])["profileId"]).toBe(profileId);
+  } finally {
+    await Promise.all(
+      [client, secondClient, modelClient, pluginClient, reopenedClient]
+        .filter((connection): connection is PrivateLocalConnection => connection !== undefined)
+        .map((connection) => connection.close().catch(() => undefined)),
+    );
+    for (const runtime of [application, reopenedApplication]) {
+      if (runtime) {
+        await runtime.waitForActiveDispatches();
+        await runtime.close();
+      }
+    }
+    rmSync(temporary, { recursive: true, force: true });
+  }
+}, 20_000);
+
 it("configured auth inheritance preserves binding authority and section isolation", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-auth-inheritance-"));
   const stateDirectory = join(temporary, "state");
