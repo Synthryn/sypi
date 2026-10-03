@@ -24,6 +24,18 @@ export function createProfileEditorPeer(
         },
       });
     },
+    getAuthReferencesSourceKind: (profileId) =>
+      catalog.getAuthReferencesSourceKind(clientId, profileId),
+    getAuthReferencesFollowSourceId: (profileId) =>
+      catalog.getAuthReferencesFollowSourceId(clientId, profileId),
+    setAuthReferencesFollowSource(profileId, sourceProfileId) {
+      catalog.openDraft(clientId, profileId);
+      return catalog.setAuthReferencesFollowSource(clientId, profileId, sourceProfileId);
+    },
+    freezeFollowedAuthReferences: (profileId) =>
+      catalog.freezeFollowedAuthReferences(clientId, profileId),
+    detachAuthReferencesSource: (profileId) =>
+      catalog.detachAuthReferencesSource(clientId, profileId),
     getAppearanceSourceKind: (profileId) => catalog.getAppearanceSourceKind(clientId, profileId),
     getAppearanceFollowSourceId: (profileId) =>
       catalog.getAppearanceFollowSourceId(clientId, profileId),

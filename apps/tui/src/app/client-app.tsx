@@ -526,6 +526,15 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "profile.appearance.follow": () => {
       if (!disposed) editor.followAppearanceSource();
     },
+    "profile.authReferences.freeze": () => {
+      if (!disposed) editor.freezeAuthReferences();
+    },
+    "profile.authReferences.detach": () => {
+      if (!disposed) editor.detachAuthReferences();
+    },
+    "profile.authReferences.follow": () => {
+      if (!disposed) editor.followAuthReferencesSource();
+    },
     "profile.discard": () => (disposed ? undefined : editor.discard()),
     "profile.save": () => (disposed ? undefined : editor.save()),
     "profile.create": () => (disposed ? undefined : editor.create()),

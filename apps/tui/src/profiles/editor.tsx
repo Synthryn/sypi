@@ -16,6 +16,9 @@ import {
   cx,
 } from "sytui/ui";
 import type {
+  ProfileDraftAuthReferencesDetachResult,
+  ProfileDraftAuthReferencesFollowResult,
+  ProfileDraftAuthReferencesFreezeResult,
   ProfileDraftAppearanceFreezeResult,
   ProfileDraftAppearanceDetachResult,
   ProfileDraftAppearanceFollowResult,
@@ -40,6 +43,18 @@ export interface ProfileEditorPeer {
   resolveDraft(profileId: string): ResolvedProfile;
   hasUnsavedChanges(profileId: string): boolean | Promise<boolean>;
   setAppearanceTheme(profileId: string, theme: "light" | "dark"): void | Promise<void>;
+  getAuthReferencesSourceKind?(profileId: string): "follow" | "snapshot" | "none" | undefined;
+  getAuthReferencesFollowSourceId?(profileId: string): string | undefined;
+  setAuthReferencesFollowSource?(
+    profileId: string,
+    sourceProfileId: string,
+  ): ProfileDraftAuthReferencesFollowResult | Promise<ProfileDraftAuthReferencesFollowResult>;
+  freezeFollowedAuthReferences?(
+    profileId: string,
+  ): ProfileDraftAuthReferencesFreezeResult | Promise<ProfileDraftAuthReferencesFreezeResult>;
+  detachAuthReferencesSource?(
+    profileId: string,
+  ): ProfileDraftAuthReferencesDetachResult | Promise<ProfileDraftAuthReferencesDetachResult>;
   listProfiles?(): readonly ProfileEditorIdentity[];
   profileCommandId?(profileId: string): string;
   selectProfile?(profileId: string): Promise<RemoteWorkspaceSnapshot>;
@@ -94,8 +109,44 @@ function sourceText(
   return short.length <= columns - 2 ? short : `Source: from\n${source.profileId}`;
 }
 
+function authReferencesSourceLabel(
+  kind: "follow" | "snapshot" | "none" | undefined,
+  profileId: string | undefined,
+): string {
+  if (kind === "follow")
+    return profileId === undefined ? "follow source unavailable" : `follow ${profileId}`;
+  if (kind === "snapshot") return "frozen snapshot";
+  return kind === "none" ? "local / configured" : "unavailable";
+}
+
+function authReferenceProvenanceText(label: string, source: FieldProvenance | undefined): string {
+  if (!source) return `${label}: unavailable`;
+  const owner = source.profileId ?? "configured";
+  const state = source.state === "removed" ? " · removed" : "";
+  return `${label}: ${source.kind} ${owner} @ ${source.revision}${state}`;
+}
+
 function appearanceFollowRejection(
   reason: Extract<ProfileDraftAppearanceFollowResult, { status: "invalid" }>["reason"],
+): string {
+  switch (reason) {
+    case "missing-source":
+      return "Source missing";
+    case "deleted-source":
+      return "Source deleted";
+    case "unavailable-source":
+      return "Source unavailable";
+    case "identity-mismatch":
+      return "Source identity mismatch";
+    case "cycle":
+      return "Source cycle rejected";
+    case "invalid-draft":
+      return "Source rejected";
+  }
+}
+
+function authReferencesFollowRejection(
+  reason: Extract<ProfileDraftAuthReferencesFollowResult, { status: "invalid" }>["reason"],
 ): string {
   switch (reason) {
     case "missing-source":
@@ -143,9 +194,11 @@ export function createProfileEditor(
   let profilesOpen = false;
   let profileState: "available" | "pending" | "deleted" | "unknown" = "available";
   let appearanceSourceError: string | undefined;
+  let authReferencesSourceError: string | undefined;
   const profileDeletionStates = new Map<string, "pending" | "deleted" | "unknown">();
   const profileName = new TextInputController({ maxLength: 120 });
   const appearanceSourceId = new TextInputController();
+  const authReferencesSourceId = new TextInputController();
 
   const appSource = createAppSource({
     initialState: null,
@@ -195,6 +248,43 @@ export function createProfileEditor(
         !closePromptOpen &&
         !deletePromptOpen &&
         hasAppearanceFollow;
+      const authReferencesSourceKind = peer.getAuthReferencesSourceKind?.(identity.id);
+      const authReferencesFollowSourceId = peer.getAuthReferencesFollowSourceId?.(identity.id);
+      const authReferencesSource = authReferencesSourceLabel(
+        authReferencesSourceKind,
+        authReferencesFollowSourceId,
+      );
+      const credentialReferenceSource =
+        resolved?.sections.authReferences.provenance["/credentialReference"];
+      const modelReferenceSource = resolved?.sections.authReferences.provenance["/modelReference"];
+      const hasAuthReferencesFollow = typeof peer.setAuthReferencesFollowSource === "function";
+      const hasAuthReferencesFreeze = typeof peer.freezeFollowedAuthReferences === "function";
+      const hasAuthReferencesDetach = typeof peer.detachAuthReferencesSource === "function";
+      const canChooseAuthReferencesSource =
+        profileState === "available" &&
+        resolved !== null &&
+        resolved.profileId === identity.id &&
+        !saving &&
+        !closePromptOpen &&
+        !deletePromptOpen &&
+        hasAuthReferencesFollow;
+      const canFreezeAuthReferences =
+        profileState === "available" &&
+        resolved !== null &&
+        resolved.profileId === identity.id &&
+        !resolved.draftError &&
+        !saving &&
+        hasAuthReferencesFreeze &&
+        authReferencesSourceKind === "follow";
+      const canDetachAuthReferences =
+        profileState === "available" &&
+        resolved !== null &&
+        resolved.profileId === identity.id &&
+        !saving &&
+        !closePromptOpen &&
+        !deletePromptOpen &&
+        hasAuthReferencesDetach &&
+        (authReferencesSourceKind === "follow" || authReferencesSourceKind === "snapshot");
       const appearanceFreezeLabel = !hasAppearanceFreeze
         ? "Snapshot unsupported"
         : appearanceSourceKind === "follow"
@@ -224,6 +314,38 @@ export function createProfileEditor(
               ? "Unavailable"
               : "Unsupported"
         : appearanceDetachLabel;
+      const authReferencesFreezeLabel = !hasAuthReferencesFreeze
+        ? "Auth snapshot unsupported"
+        : authReferencesSourceKind === "follow"
+          ? "Freeze auth references"
+          : authReferencesSourceKind === "snapshot"
+            ? "Auth references frozen"
+            : authReferencesSourceKind === "none"
+              ? "No followed auth references"
+              : "Auth source unavailable";
+      const authReferencesDetachLabel = !hasAuthReferencesDetach
+        ? "Auth detach unsupported"
+        : authReferencesSourceKind === "follow" || authReferencesSourceKind === "snapshot"
+          ? "Detach auth references"
+          : authReferencesSourceKind === "none"
+            ? "Auth references detached"
+            : "Auth source unavailable";
+      const authReferencesFreezeText = compact
+        ? authReferencesSourceKind === "follow"
+          ? "Freeze auth"
+          : authReferencesSourceKind === "snapshot"
+            ? "Frozen"
+            : authReferencesSourceKind === "none"
+              ? "No auth follow"
+              : "Unavailable"
+        : authReferencesFreezeLabel;
+      const authReferencesDetachText = compact
+        ? authReferencesSourceKind === "follow" || authReferencesSourceKind === "snapshot"
+          ? "Detach auth"
+          : authReferencesSourceKind === "none"
+            ? "Detached"
+            : "Unavailable"
+        : authReferencesDetachLabel;
       const hasThemeRevert = typeof peer.revertAppearanceTheme === "function";
       const canRevertTheme =
         canEdit && !saving && hasLocalThemeOverride(identity, resolved) && hasThemeRevert;
@@ -397,6 +519,75 @@ export function createProfileEditor(
                 Set
               </Button>
             </Stack>
+            <Text text={`Auth references: ${authReferencesSource}`} />
+            <Text
+              className="fg-muted"
+              text={authReferenceProvenanceText(
+                "Credential reference source",
+                credentialReferenceSource,
+              )}
+              tone="muted"
+            />
+            <Text
+              className="fg-muted"
+              text={authReferenceProvenanceText("Model reference source", modelReferenceSource)}
+              tone="muted"
+            />
+            {authReferencesSourceError ? (
+              <Text
+                className="fg-danger"
+                text="Auth reference source rejected · draft kept"
+                tone="danger"
+              />
+            ) : null}
+            <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+              <Button
+                label={authReferencesFreezeLabel}
+                commandId="profile.authReferences.freeze"
+                disabled={!canFreezeAuthReferences}
+                className="bg-raised"
+                {...compactButtonProps(authReferencesFreezeText)}
+              >
+                {authReferencesFreezeText}
+              </Button>
+              <Button
+                label={authReferencesDetachLabel}
+                commandId="profile.authReferences.detach"
+                disabled={!canDetachAuthReferences}
+                className="bg-raised"
+                {...compactButtonProps(authReferencesDetachText)}
+              >
+                {authReferencesDetachText}
+              </Button>
+            </Stack>
+            <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+              <Text className="fg-muted" text="Follow auth:" tone="muted" />
+              <Input
+                controller={authReferencesSourceId}
+                disabled={!canChooseAuthReferencesSource}
+                label="Auth reference follow source ID"
+                placeholder="Saved profile ID"
+                style={{
+                  layout: {
+                    width: { kind: "cells", value: appearanceSourceInputWidth },
+                    ...compactInputStyle?.layout,
+                  },
+                }}
+              />
+              <Button
+                label={
+                  hasAuthReferencesFollow
+                    ? "Follow auth references"
+                    : "Auth source choice unsupported"
+                }
+                commandId="profile.authReferences.follow"
+                disabled={!canChooseAuthReferencesSource}
+                className="bg-raised"
+                style={{ layout: { width: { kind: "cells", value: 8 } } }}
+              >
+                Set
+              </Button>
+            </Stack>
             <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
               <Button
                 label="Discard"
@@ -509,6 +700,7 @@ export function createProfileEditor(
 
   async function loadProfile(statusAfterLoad?: string): Promise<void> {
     appearanceSourceError = undefined;
+    authReferencesSourceError = undefined;
     if (profileState !== "available") {
       resolved = null;
       return;
@@ -535,6 +727,7 @@ export function createProfileEditor(
         } else {
           resolved = current;
           appearanceSourceId.setValue(peer.getAppearanceFollowSourceId?.(profileId) ?? "");
+          authReferencesSourceId.setValue(peer.getAuthReferencesFollowSourceId?.(profileId) ?? "");
           status = current.draftError
             ? "Preview rejected · saved value kept"
             : (statusAfterLoad ?? "Temporary preview · Save to publish");
@@ -580,6 +773,7 @@ export function createProfileEditor(
     }
     resolved = current;
     appearanceSourceId.setValue(peer.getAppearanceFollowSourceId?.(identity.id) ?? "");
+    authReferencesSourceId.setValue(peer.getAuthReferencesFollowSourceId?.(identity.id) ?? "");
   }
 
   function refresh(): void {
@@ -667,7 +861,7 @@ export function createProfileEditor(
   void loadProfile();
 
   const source = createControllerSource({
-    controllers: { profileName, appearanceSourceId },
+    controllers: { profileName, appearanceSourceId, authReferencesSourceId },
     source: appSource,
   });
 
@@ -1245,6 +1439,231 @@ export function createProfileEditor(
           },
         );
     },
+    freezeAuthReferences(): void {
+      if (
+        disposed ||
+        closed ||
+        saving ||
+        profileState !== "available" ||
+        resolved === null ||
+        resolved.profileId !== identity.id ||
+        resolved.draftError
+      )
+        return;
+      if (!peer.freezeFollowedAuthReferences || !peer.getAuthReferencesSourceKind) {
+        status = "Auth reference snapshot unsupported";
+        refresh();
+        return;
+      }
+      const profileId = identity.id;
+      const sourceKind = peer.getAuthReferencesSourceKind(profileId);
+      if (sourceKind !== "follow") {
+        status =
+          sourceKind === "snapshot"
+            ? "Auth references are already frozen"
+            : sourceKind === "none"
+              ? "No followed auth references to freeze"
+              : "Auth source unavailable";
+        refresh();
+        return;
+      }
+      const revision = selectionRevision;
+      saving = true;
+      status = "Freezing auth references";
+      refresh();
+      void Promise.resolve()
+        .then(
+          () =>
+            peer.freezeFollowedAuthReferences?.(profileId) ?? {
+              status: "invalid",
+              error: "unsupported",
+            },
+        )
+        .then(
+          (result) => {
+            if (disposed || revision !== selectionRevision || identity.id !== profileId)
+              return null;
+            saving = false;
+            if (result.status === "frozen") {
+              authReferencesSourceError = undefined;
+              authReferencesSourceId.setValue("");
+              resolved = peer.resolveDraft(profileId);
+              status = "Auth references frozen in draft · Save to publish";
+            } else if (result.status === "conflict") {
+              authReferencesSourceError = "source changed since the draft opened";
+              status = "Auth reference freeze conflict · draft kept";
+            } else if (result.status === "invalid") {
+              authReferencesSourceError = result.error;
+              status = "Auth reference snapshot invalid · draft kept";
+            } else {
+              status = "No followed auth references to freeze";
+            }
+            refresh();
+            return null;
+          },
+          () => {
+            if (disposed || revision !== selectionRevision || identity.id !== profileId)
+              return null;
+            saving = false;
+            status = "Auth reference snapshot failed · draft kept";
+            refresh();
+            return null;
+          },
+        );
+    },
+    detachAuthReferences(): void {
+      if (
+        disposed ||
+        closed ||
+        saving ||
+        profileState !== "available" ||
+        resolved === null ||
+        resolved.profileId !== identity.id ||
+        closePromptOpen ||
+        deletePromptOpen
+      )
+        return;
+      if (!peer.detachAuthReferencesSource || !peer.getAuthReferencesSourceKind) {
+        status = "Auth reference detach unsupported";
+        refresh();
+        return;
+      }
+      const profileId = identity.id;
+      const sourceKind = peer.getAuthReferencesSourceKind(profileId);
+      if (sourceKind !== "follow" && sourceKind !== "snapshot") {
+        status =
+          sourceKind === "none" ? "Auth references already detached" : "Auth source unavailable";
+        refresh();
+        return;
+      }
+      const revision = selectionRevision;
+      saving = true;
+      status = "Detaching auth references";
+      refresh();
+      void Promise.resolve()
+        .then(
+          () =>
+            peer.detachAuthReferencesSource?.(profileId) ?? {
+              status: "invalid",
+              error: "unsupported",
+            },
+        )
+        .then(
+          (result) => {
+            if (disposed || revision !== selectionRevision || identity.id !== profileId)
+              return null;
+            saving = false;
+            if (result.status === "detached") {
+              authReferencesSourceError = undefined;
+              authReferencesSourceId.setValue("");
+              resolved = peer.resolveDraft(profileId);
+              status = resolved.draftError
+                ? "Auth references detached · correct remaining draft error before saving"
+                : "Auth references detached in draft · Save to publish";
+            } else if (result.status === "conflict") {
+              authReferencesSourceError = "source changed since the draft opened";
+              status = "Auth reference detach conflict · draft kept";
+            } else if (result.status === "invalid") {
+              authReferencesSourceError = result.error;
+              status = "Auth reference detach invalid · draft kept";
+            } else {
+              status = "Auth references already detached";
+            }
+            refresh();
+            return null;
+          },
+          () => {
+            if (disposed || revision !== selectionRevision || identity.id !== profileId)
+              return null;
+            saving = false;
+            status = "Auth reference detach failed · draft kept";
+            refresh();
+            return null;
+          },
+        );
+    },
+    followAuthReferencesSource(): void {
+      if (
+        disposed ||
+        closed ||
+        saving ||
+        profileState !== "available" ||
+        resolved === null ||
+        resolved.profileId !== identity.id ||
+        closePromptOpen ||
+        deletePromptOpen
+      )
+        return;
+      if (!peer.setAuthReferencesFollowSource) {
+        authReferencesSourceError = "source choice unsupported";
+        status = "Auth reference source choice unsupported";
+        refresh();
+        return;
+      }
+      const sourceProfileId = authReferencesSourceId.snapshot.value;
+      if (!sourceProfileId.trim()) {
+        authReferencesSourceError = "source ID required";
+        status = "Auth reference source ID required";
+        refresh();
+        return;
+      }
+      const profileId = identity.id;
+      const revision = selectionRevision;
+      saving = true;
+      status = "Updating auth reference source";
+      refresh();
+      void Promise.resolve()
+        .then(
+          () =>
+            peer.setAuthReferencesFollowSource?.(profileId, sourceProfileId) ??
+            ({
+              status: "invalid",
+              reason: "invalid-draft",
+              error: "source choice unsupported",
+            } as const),
+        )
+        .then(
+          (result) => {
+            if (disposed || revision !== selectionRevision || identity.id !== profileId)
+              return null;
+            saving = false;
+            if (result.status === "conflict") {
+              authReferencesSourceError = "source changed since the draft opened";
+              status = "Auth reference source conflict · draft kept";
+              refresh();
+              return null;
+            }
+            try {
+              resolved = peer.resolveDraft(profileId);
+            } catch {
+              authReferencesSourceError = "preview unavailable";
+              status = "Auth reference preview unavailable · draft kept";
+              refresh();
+              return null;
+            }
+            authReferencesSourceError =
+              result.status === "invalid" ? result.error : (resolved.draftError ?? undefined);
+            if (result.status === "updated") authReferencesSourceId.setValue(sourceProfileId);
+            status =
+              result.status === "invalid"
+                ? `${authReferencesFollowRejection(result.reason)} · draft kept`
+                : resolved.draftError
+                  ? "Auth reference source rejected · draft kept"
+                  : `Following auth references from ${sourceProfileId}`;
+            refresh();
+            return null;
+          },
+          () => {
+            if (disposed || revision !== selectionRevision || identity.id !== profileId)
+              return null;
+            saving = false;
+            authReferencesSourceError = "source update failed";
+            status = "Auth reference source update failed · draft kept";
+            refresh();
+            return null;
+          },
+        );
+    },
     async discard(): Promise<void> {
       if (closed || resolved === null || resolved.profileId !== identity.id || saving) return;
       const profileId = identity.id;
@@ -1263,7 +1682,9 @@ export function createProfileEditor(
         resolved = restored;
         saving = false;
         appearanceSourceError = undefined;
+        authReferencesSourceError = undefined;
         appearanceSourceId.setValue(peer.getAppearanceFollowSourceId?.(profileId) ?? "");
+        authReferencesSourceId.setValue(peer.getAuthReferencesFollowSourceId?.(profileId) ?? "");
         status = "Changes discarded";
       } catch {
         if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
@@ -1359,6 +1780,7 @@ export function createProfileEditor(
       source.dispose();
       profileName.dispose();
       appearanceSourceId.dispose();
+      authReferencesSourceId.dispose();
     },
   };
 }

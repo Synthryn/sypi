@@ -1590,3 +1590,363 @@ it("private profile copies and save conflicts survive runtime reopen", async () 
     rmSync(temporary, { recursive: true, force: true });
   }
 }, 20_000);
+
+it("configured auth inheritance preserves binding authority and section isolation", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-auth-inheritance-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+
+  const profileId = "00-profile-work";
+  const authSourceId = "10-auth-source";
+  const authBaseId = "11-auth-base";
+  const appearanceSourceId = "20-appearance-source";
+  const foreignSourceId = "30-foreign-source";
+  const cycleSourceId = "40-cycle-source";
+  const deletedSourceId = "50-deleted-source";
+  const authReferences = {
+    local: {
+      credentialReference: "credential-responses",
+      modelReference: "model-responses",
+    },
+  };
+  const authBaseDefinition: ProfileDefinition = {
+    id: authBaseId,
+    displayName: "Authentication base",
+    revision: "auth-base-1",
+    sections: { authReferences, appearance: { local: { theme: "light" } } },
+  };
+  const definitions: ProfileDefinition[] = [
+    {
+      id: profileId,
+      displayName: "Work",
+      revision: "work-1",
+      sections: {
+        authReferences: { local: { modelReference: "model-responses" } },
+      },
+    },
+    {
+      id: authSourceId,
+      displayName: "Authentication source",
+      revision: "auth-source-1",
+      sections: { appearance: { local: { theme: "light" } } },
+    },
+    authBaseDefinition,
+    {
+      id: appearanceSourceId,
+      displayName: "Appearance source",
+      revision: "appearance-1",
+      sections: {
+        authReferences,
+        appearance: { local: { theme: "dark" } },
+      },
+    },
+    {
+      id: foreignSourceId,
+      displayName: "Foreign binding source",
+      revision: "foreign-1",
+      sections: {
+        authReferences: {
+          local: {
+            credentialReference: "credential-foreign",
+            modelReference: "model-responses",
+          },
+        },
+      },
+    },
+    {
+      id: cycleSourceId,
+      displayName: "Cycle source",
+      revision: "cycle-1",
+      sections: {
+        authReferences: {
+          source: { kind: "follow", profileId, section: "authReferences" },
+        },
+      },
+    },
+    {
+      id: deletedSourceId,
+      displayName: "Deleted source",
+      revision: "deleted-1",
+      sections: { authReferences },
+    },
+  ];
+  const store = openPrivateProfileStore({ stateDirectory, workspaceDirectory });
+  for (const definition of definitions) expect(store.create(definition, [])).toEqual([]);
+
+  const requests: CapturedRequest[] = [];
+  const selectedFetcher: typeof fetch = async (input, init) => {
+    requests.push(captureRequest(input, init));
+    return response(providerEvents("responses", "final").join(""));
+  };
+  const provider = createProvider("responses", selectedFetcher, {});
+  let application: PrivateRuntimeApplication | undefined;
+  let client: PrivateLocalConnection | undefined;
+  let secondClient: PrivateLocalConnection | undefined;
+  let modelClient: PrivateLocalConnection | undefined;
+  let notifications: ReturnType<typeof notificationReader> | undefined;
+  let reopenedApplication: PrivateRuntimeApplication | undefined;
+  let reopenedClient: PrivateLocalConnection | undefined;
+  let reopenedNotifications: ReturnType<typeof notificationReader> | undefined;
+
+  const profileAt = (view: unknown): ControlObject => object(object(view)["profile"]);
+  const sectionAt = (profile: ControlObject, section: string): ControlObject =>
+    object(object(profile["sections"])[section]);
+  const valuesAt = (profile: ControlObject, section: string): ControlObject =>
+    object(sectionAt(profile, section)["values"]);
+  const provenanceAt = (profile: ControlObject, section: string, path: string): ControlObject =>
+    object(object(sectionAt(profile, section)["provenance"])[path]);
+
+  try {
+    application = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      provider,
+    });
+    client = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    secondClient = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    modelClient = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.model,
+    });
+
+    result(await rpc(client, "client.profile.select", { profileId }));
+    result(await rpc(client, "client.profile.open", { profileId }));
+    result(await rpc(secondClient, "client.profile.open", { profileId: authSourceId }));
+    expect(
+      await rpc(modelClient, "client.profile.authReferences.follow", {
+        profileId,
+        sourceProfileId: authSourceId,
+      }),
+    ).toMatchObject({
+      kind: "response",
+      error: { code: -32001, message: "user principal required" },
+    });
+    expect(
+      await rpc(client, "client.profile.authReferences.follow", {
+        profileId,
+        sourceProfileId: authSourceId,
+        credentialReference: "credential-foreign",
+      }),
+    ).toMatchObject({ kind: "response", error: { code: -32602 } });
+
+    const initialFollow = object(
+      result(
+        await rpc(client, "client.profile.authReferences.follow", {
+          profileId,
+          sourceProfileId: authSourceId,
+        }),
+      ),
+    );
+    expect(initialFollow["result"]).toMatchObject({ status: "updated" });
+    expect(initialFollow["authReferencesSourceKind"]).toBe("follow");
+    expect(initialFollow["authReferencesFollowSourceId"]).toBe(authSourceId);
+    expect(initialFollow["appearanceSourceKind"]).toBe("none");
+    const initialProfile = profileAt(initialFollow);
+    expect(valuesAt(initialProfile, "authReferences")).toMatchObject({
+      credentialReference: "credential-responses",
+      modelReference: "model-responses",
+    });
+    expect(provenanceAt(initialProfile, "authReferences", "/credentialReference")).toMatchObject({
+      profileId: null,
+      revision: "private-runtime-v1",
+      kind: "builtin",
+    });
+
+    const appearanceFollow = object(
+      result(
+        await rpc(client, "client.profile.appearance.follow", {
+          profileId,
+          sourceProfileId: appearanceSourceId,
+        }),
+      ),
+    );
+    expect(appearanceFollow["result"]).toMatchObject({ status: "updated" });
+    expect(appearanceFollow["authReferencesFollowSourceId"]).toBe(authSourceId);
+    expect(valuesAt(profileAt(appearanceFollow), "appearance")["theme"]).toBe("dark");
+
+    for (const [sourceProfileId, reason] of [
+      [foreignSourceId, "invalid-draft"],
+      ["missing-auth-source", "missing-source"],
+      [cycleSourceId, "cycle"],
+    ] as const) {
+      const rejected = object(
+        result(
+          await rpc(client, "client.profile.authReferences.follow", {
+            profileId,
+            sourceProfileId,
+          }),
+        ),
+      );
+      expect(rejected["result"]).toMatchObject({ status: "invalid", reason });
+      expect(rejected["authReferencesFollowSourceId"]).toBe(authSourceId);
+      expect(valuesAt(profileAt(rejected), "appearance")["theme"]).toBe("dark");
+    }
+
+    result(await rpc(client, "client.profile.delete", { profileId: deletedSourceId }));
+    const deleted = object(
+      result(
+        await rpc(client, "client.profile.authReferences.follow", {
+          profileId,
+          sourceProfileId: deletedSourceId,
+        }),
+      ),
+    );
+    expect(deleted["result"]).toMatchObject({ status: "invalid", reason: "deleted-source" });
+    expect(deleted["authReferencesFollowSourceId"]).toBe(authSourceId);
+
+    const sourceUpdate = object(
+      result(
+        await rpc(secondClient, "client.profile.authReferences.follow", {
+          profileId: authSourceId,
+          sourceProfileId: authBaseId,
+        }),
+      ),
+    );
+    expect(sourceUpdate["result"]).toMatchObject({ status: "updated" });
+    expect(
+      object(result(await rpc(secondClient, "client.profile.save", { profileId: authSourceId })))[
+        "result"
+      ],
+    ).toMatchObject({ status: "saved" });
+
+    const conflict = object(result(await rpc(client, "client.profile.save", { profileId })));
+    expect(conflict["result"]).toMatchObject({
+      status: "conflict",
+      changedProfileIds: [authSourceId],
+    });
+    const preserved = object(result(await rpc(client, "client.profile.open", { profileId })));
+    expect(preserved["hasUnsavedChanges"]).toBe(true);
+    expect(preserved["authReferencesFollowSourceId"]).toBe(authSourceId);
+    expect(
+      provenanceAt(profileAt(preserved), "authReferences", "/credentialReference"),
+    ).toMatchObject({ profileId: authBaseId, revision: "auth-base-1", kind: "saved" });
+    expect(valuesAt(profileAt(preserved), "appearance")["theme"]).toBe("dark");
+
+    result(await rpc(client, "client.profile.discard", { profileId }));
+    const authFollow = object(
+      result(
+        await rpc(client, "client.profile.authReferences.follow", {
+          profileId,
+          sourceProfileId: authSourceId,
+        }),
+      ),
+    );
+    expect(authFollow["result"]).toMatchObject({ status: "updated" });
+    const appearanceFollowAgain = object(
+      result(
+        await rpc(client, "client.profile.appearance.follow", {
+          profileId,
+          sourceProfileId: appearanceSourceId,
+        }),
+      ),
+    );
+    expect(appearanceFollowAgain["result"]).toMatchObject({ status: "updated" });
+    expect(
+      object(result(await rpc(client, "client.profile.save", { profileId })))["result"],
+    ).toMatchObject({ status: "saved" });
+
+    await modelClient.close();
+    modelClient = undefined;
+    await closeRuntime(client, secondClient, notifications, application);
+    client = undefined;
+    secondClient = undefined;
+    notifications = undefined;
+    application = undefined;
+
+    expect(
+      store.save({ ...authBaseDefinition, revision: "auth-base-2" }, [
+        { profileId: authBaseId, status: "available", revision: "auth-base-1" },
+      ]),
+    ).toEqual([]);
+
+    reopenedApplication = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      provider,
+    });
+    reopenedClient = await connectPrivateLocalService({
+      socketPath: reopenedApplication.socketPath,
+      credentialPath: reopenedApplication.credentialPaths.user,
+    });
+    reopenedNotifications = notificationReader(reopenedClient);
+    result(await rpc(reopenedClient, "client.profile.select", { profileId }));
+    const reopened = object(
+      result(await rpc(reopenedClient, "client.profile.open", { profileId })),
+    );
+    expect(reopened["authReferencesSourceKind"]).toBe("follow");
+    expect(reopened["authReferencesFollowSourceId"]).toBe(authSourceId);
+    expect(reopened["appearanceFollowSourceId"]).toBe(appearanceSourceId);
+    const reopenedProfile = profileAt(reopened);
+    expect(provenanceAt(reopenedProfile, "authReferences", "/credentialReference")).toMatchObject({
+      profileId: authBaseId,
+      revision: "auth-base-2",
+      kind: "saved",
+    });
+    expect(valuesAt(reopenedProfile, "appearance")["theme"]).toBe("dark");
+    expect(requests).toHaveLength(0);
+
+    const session = object(result(await rpc(reopenedClient, "client.runtime.open", {})));
+    const terminal = reopenedNotifications.wait("runtime.session.terminal");
+    expect(
+      result(
+        await rpc(reopenedClient, "client.session.submit", {
+          sequenceId: "auth-inheritance-run",
+          payload: { text: "use the configured profile" },
+          execution: executionOf(session),
+        }),
+      ),
+    ).toMatchObject({ status: "admitted" });
+    expect(await terminal).toMatchObject({
+      method: "runtime.session.terminal",
+      params: { status: "completed", submissionId: "auth-inheritance-run" },
+    });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.headers.get("authorization")).toBe("Bearer synthetic-key-responses");
+    expect(requests[0]?.body["model"]).toBe("model-responses");
+
+    const frozen = object(
+      result(await rpc(reopenedClient, "client.profile.authReferences.freeze", { profileId })),
+    );
+    expect(frozen["result"]).toMatchObject({ status: "frozen" });
+    expect(frozen["authReferencesSourceKind"]).toBe("snapshot");
+    expect(frozen["authReferencesFollowSourceId"]).toBeNull();
+    expect(frozen["appearanceFollowSourceId"]).toBe(appearanceSourceId);
+    expect(valuesAt(profileAt(frozen), "appearance")["theme"]).toBe("dark");
+
+    const detached = object(
+      result(await rpc(reopenedClient, "client.profile.authReferences.detach", { profileId })),
+    );
+    expect(detached["result"]).toMatchObject({ status: "detached" });
+    expect(detached["authReferencesSourceKind"]).toBe("none");
+    expect(valuesAt(profileAt(detached), "authReferences")).toMatchObject({
+      credentialReference: "credential-responses",
+      modelReference: "model-responses",
+    });
+    expect(detached["appearanceFollowSourceId"]).toBe(appearanceSourceId);
+    expect(valuesAt(profileAt(detached), "appearance")["theme"]).toBe("dark");
+
+    const detachedSave = object(
+      result(await rpc(reopenedClient, "client.profile.save", { profileId })),
+    );
+    const saveResult = object(detachedSave["result"]);
+    expect(saveResult["status"]).toBe("saved");
+    const savedAuthReferences = object(
+      object(object(saveResult["profile"])["sections"])["authReferences"],
+    );
+    expect(object(savedAuthReferences["local"])["modelReference"]).toBe("model-responses");
+    expect(requests).toHaveLength(1);
+  } finally {
+    await modelClient?.close().catch(() => undefined);
+    await closeRuntime(client, secondClient, notifications, application);
+    await closeRuntime(reopenedClient, undefined, reopenedNotifications, reopenedApplication);
+    rmSync(temporary, { recursive: true, force: true });
+  }
+}, 20_000);

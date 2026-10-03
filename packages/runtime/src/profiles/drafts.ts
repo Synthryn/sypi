@@ -75,6 +75,33 @@ export type ProfileDraftAppearanceFollowResult =
       readonly error: string;
     };
 
+export type ProfileDraftAuthReferencesFreezeResult =
+  | { readonly status: "frozen" }
+  | { readonly status: "not-followed" }
+  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
+  | { readonly status: "invalid"; readonly error: string };
+
+export type ProfileDraftAuthReferencesDetachResult =
+  | { readonly status: "detached" }
+  | { readonly status: "not-attached" }
+  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
+  | { readonly status: "invalid"; readonly error: string };
+
+export type ProfileDraftAuthReferencesFollowResult =
+  | { readonly status: "updated" }
+  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
+  | {
+      readonly status: "invalid";
+      readonly reason:
+        | "missing-source"
+        | "deleted-source"
+        | "unavailable-source"
+        | "identity-mismatch"
+        | "cycle"
+        | "invalid-draft";
+      readonly error: string;
+    };
+
 interface DraftRecord {
   readonly draft: ProfileDraft;
   readonly savedSections: ProfileDefinition["sections"];
@@ -232,6 +259,23 @@ export class ProfileDraftCatalog {
     return source?.kind === "follow" ? source.profileId : undefined;
   }
 
+  getAuthReferencesSourceKind(
+    clientId: string,
+    profileId: string,
+  ): SectionSource["kind"] | undefined {
+    this.#checkId(clientId, "client");
+    this.#checkId(profileId, "profile");
+    const draft = this.#draftRecord(clientId, profileId)?.draft;
+    return draft ? (draft.sections.authReferences?.source?.kind ?? "none") : undefined;
+  }
+
+  getAuthReferencesFollowSourceId(clientId: string, profileId: string): string | undefined {
+    this.#checkId(clientId, "client");
+    this.#checkId(profileId, "profile");
+    const source = this.#draftRecord(clientId, profileId)?.draft.sections.authReferences?.source;
+    return source?.kind === "follow" ? source.profileId : undefined;
+  }
+
   setAppearanceFollowSource(
     clientId: string,
     profileId: string,
@@ -363,6 +407,157 @@ export class ProfileDraftCatalog {
       this.updateDraft(clientId, profileId, {
         ...record.draft.sections,
         appearance: { ...appearance, source: { kind: "none" } },
+      });
+      return { status: "detached" };
+    } catch (error) {
+      if (error instanceof TypeError) return { status: "invalid", error: error.message };
+      throw error;
+    }
+  }
+
+  setAuthReferencesFollowSource(
+    clientId: string,
+    profileId: string,
+    sourceProfileId: string,
+  ): ProfileDraftAuthReferencesFollowResult {
+    this.#checkId(clientId, "client");
+    this.#checkId(profileId, "profile");
+    this.#checkId(sourceProfileId, "profile");
+    const record = this.#draftRecord(clientId, profileId);
+    if (!record)
+      return {
+        status: "invalid",
+        reason: "invalid-draft",
+        error: `client ${clientId} has no draft for ${profileId}`,
+      };
+
+    const changedProfileIds = this.#changedRevisions(record.revisions);
+    if (changedProfileIds.length > 0)
+      return Object.freeze({
+        status: "conflict",
+        changedProfileIds: Object.freeze(changedProfileIds),
+      });
+
+    const source = this.#profiles.get(sourceProfileId);
+    if (source?.status !== "available")
+      return {
+        status: "invalid",
+        reason:
+          source === undefined
+            ? "missing-source"
+            : source.status === "deleted"
+              ? "deleted-source"
+              : "unavailable-source",
+        error: `auth reference source profile ${sourceProfileId} is ${source?.status ?? "missing"}`,
+      };
+    if (source.definition.id !== sourceProfileId)
+      return {
+        status: "invalid",
+        reason: "identity-mismatch",
+        error: `profile identity mismatch for ${sourceProfileId}`,
+      };
+
+    const sections = {
+      ...record.draft.sections,
+      authReferences: {
+        ...record.draft.sections.authReferences,
+        source: {
+          kind: "follow" as const,
+          profileId: sourceProfileId,
+          section: "authReferences" as const,
+        },
+      },
+    };
+    const candidate = this.#makeDraft(sections);
+    const resolved = this.#resolve(profileId, candidate);
+    if (resolved.draftError)
+      return {
+        status: "invalid",
+        reason: resolved.draftError.startsWith("section inheritance cycle at ")
+          ? "cycle"
+          : "invalid-draft",
+        error: resolved.draftError,
+      };
+
+    this.updateDraft(clientId, profileId, sections);
+    return { status: "updated" };
+  }
+
+  freezeFollowedAuthReferences(
+    clientId: string,
+    profileId: string,
+  ): ProfileDraftAuthReferencesFreezeResult {
+    this.#checkId(clientId, "client");
+    this.#checkId(profileId, "profile");
+    const record = this.#draftRecord(clientId, profileId);
+    if (!record)
+      return { status: "invalid", error: `client ${clientId} has no draft for ${profileId}` };
+
+    const changedProfileIds = this.#changedRevisions(record.revisions);
+    if (changedProfileIds.length > 0)
+      return Object.freeze({
+        status: "conflict",
+        changedProfileIds: Object.freeze(changedProfileIds),
+      });
+
+    try {
+      this.#editableDefinition(profileId);
+      if (this.#resolve(profileId, record.draft).draftError)
+        return { status: "invalid", error: "profile draft is invalid" };
+
+      const authReferences = record.draft.sections.authReferences;
+      const source = authReferences?.source;
+      if (source?.kind !== "follow") return { status: "not-followed" };
+
+      this.#editableDefinition(source.profileId);
+      const followed = this.#resolve(source.profileId);
+      const sections = {
+        ...record.draft.sections,
+        authReferences: {
+          ...authReferences,
+          source: {
+            kind: "snapshot" as const,
+            section: snapshotSection(followed.sections[source.section]),
+          },
+        },
+      };
+      const candidate = this.#makeDraft(sections);
+      if (this.#resolve(profileId, candidate).draftError)
+        return { status: "invalid", error: "profile draft is invalid" };
+
+      this.updateDraft(clientId, profileId, sections);
+      return { status: "frozen" };
+    } catch (error) {
+      if (error instanceof TypeError) return { status: "invalid", error: error.message };
+      throw error;
+    }
+  }
+
+  detachAuthReferencesSource(
+    clientId: string,
+    profileId: string,
+  ): ProfileDraftAuthReferencesDetachResult {
+    this.#checkId(clientId, "client");
+    this.#checkId(profileId, "profile");
+    const record = this.#draftRecord(clientId, profileId);
+    if (!record)
+      return { status: "invalid", error: `client ${clientId} has no draft for ${profileId}` };
+
+    const changedProfileIds = this.#changedRevisions(record.revisions);
+    if (changedProfileIds.length > 0)
+      return Object.freeze({
+        status: "conflict",
+        changedProfileIds: Object.freeze(changedProfileIds),
+      });
+
+    try {
+      this.#editableDefinition(profileId);
+      const authReferences = record.draft.sections.authReferences;
+      if (!authReferences?.source || authReferences.source.kind === "none")
+        return { status: "not-attached" };
+      this.updateDraft(clientId, profileId, {
+        ...record.draft.sections,
+        authReferences: { ...authReferences, source: { kind: "none" } },
       });
       return { status: "detached" };
     } catch (error) {

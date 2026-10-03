@@ -11,6 +11,9 @@ import type {
 } from "../../runtime/src/service/application.ts";
 import type { ExecutionIdentity } from "../../protocol/src/handshake-contract.ts";
 import type {
+  ProfileDraftAuthReferencesDetachResult,
+  ProfileDraftAuthReferencesFreezeResult,
+  ProfileDraftAuthReferencesFollowResult,
   ProfileDraftAppearanceDetachResult,
   ProfileDraftAppearanceFreezeResult,
   ProfileDraftAppearanceFollowResult,
@@ -40,6 +43,8 @@ export interface RemoteActiveStopTarget {
 
 interface CachedProfileView {
   readonly resolved: ResolvedProfile;
+  readonly authReferencesSourceKind: "follow" | "snapshot" | "none";
+  readonly authReferencesFollowSourceId: string | undefined;
   readonly sourceKind: "follow" | "snapshot" | "none";
   readonly followSourceId: string | undefined;
   readonly hasUnsavedChanges: boolean;
@@ -55,6 +60,16 @@ export interface RemoteProfilePeer {
   resolveDraft(profileId: string): ResolvedProfile;
   hasUnsavedChanges(profileId: string): boolean;
   setAppearanceTheme(profileId: string, theme: "light" | "dark"): Promise<void>;
+  getAuthReferencesSourceKind(
+    profileId: string,
+  ): CachedProfileView["authReferencesSourceKind"] | undefined;
+  getAuthReferencesFollowSourceId(profileId: string): string | undefined;
+  setAuthReferencesFollowSource(
+    profileId: string,
+    sourceProfileId: string,
+  ): Promise<ProfileDraftAuthReferencesFollowResult>;
+  freezeFollowedAuthReferences(profileId: string): Promise<ProfileDraftAuthReferencesFreezeResult>;
+  detachAuthReferencesSource(profileId: string): Promise<ProfileDraftAuthReferencesDetachResult>;
   getAppearanceSourceKind(profileId: string): CachedProfileView["sourceKind"] | undefined;
   getAppearanceFollowSourceId(profileId: string): string | undefined;
   setAppearanceFollowSource(
@@ -307,9 +322,15 @@ export function createRemoteProfilePeer(connection: PrivateLocalConnection): Rem
   function cacheView(value: unknown): CachedProfileView {
     const view = resultObject(value);
     const resolved = resolvedProfile(view["profile"]);
+    const authReferencesSourceKind = view["authReferencesSourceKind"];
+    const authReferencesSourceId = view["authReferencesFollowSourceId"];
     const sourceKind = view["appearanceSourceKind"];
     const sourceId = view["appearanceFollowSourceId"];
     if (
+      (authReferencesSourceKind !== "follow" &&
+        authReferencesSourceKind !== "snapshot" &&
+        authReferencesSourceKind !== "none") ||
+      (authReferencesSourceId !== null && typeof authReferencesSourceId !== "string") ||
       (sourceKind !== "follow" && sourceKind !== "snapshot" && sourceKind !== "none") ||
       (sourceId !== null && typeof sourceId !== "string") ||
       typeof view["hasUnsavedChanges"] !== "boolean"
@@ -318,6 +339,9 @@ export function createRemoteProfilePeer(connection: PrivateLocalConnection): Rem
     }
     const cached = Object.freeze({
       resolved,
+      authReferencesSourceKind,
+      authReferencesFollowSourceId:
+        typeof authReferencesSourceId === "string" ? authReferencesSourceId : undefined,
       sourceKind,
       followSourceId: typeof sourceId === "string" ? sourceId : undefined,
       hasUnsavedChanges: view["hasUnsavedChanges"],
@@ -395,6 +419,29 @@ export function createRemoteProfilePeer(connection: PrivateLocalConnection): Rem
     hasUnsavedChanges: (profileId) => current(profileId).hasUnsavedChanges,
     async setAppearanceTheme(profileId, theme): Promise<void> {
       cacheView(await call("client.profile.theme.set", { profileId, theme }));
+    },
+    getAuthReferencesSourceKind: (profileId) => views.get(profileId)?.authReferencesSourceKind,
+    getAuthReferencesFollowSourceId: (profileId) =>
+      views.get(profileId)?.authReferencesFollowSourceId,
+    async setAuthReferencesFollowSource(
+      profileId,
+      sourceProfileId,
+    ): Promise<ProfileDraftAuthReferencesFollowResult> {
+      const value = resultObject(
+        await call("client.profile.authReferences.follow", { profileId, sourceProfileId }),
+      );
+      cacheView(value);
+      return value["result"] as ProfileDraftAuthReferencesFollowResult;
+    },
+    async freezeFollowedAuthReferences(profileId): Promise<ProfileDraftAuthReferencesFreezeResult> {
+      const value = resultObject(await call("client.profile.authReferences.freeze", { profileId }));
+      cacheView(value);
+      return value["result"] as ProfileDraftAuthReferencesFreezeResult;
+    },
+    async detachAuthReferencesSource(profileId): Promise<ProfileDraftAuthReferencesDetachResult> {
+      const value = resultObject(await call("client.profile.authReferences.detach", { profileId }));
+      cacheView(value);
+      return value["result"] as ProfileDraftAuthReferencesDetachResult;
     },
     getAppearanceSourceKind: (profileId) => views.get(profileId)?.sourceKind,
     getAppearanceFollowSourceId: (profileId) => views.get(profileId)?.followSourceId,

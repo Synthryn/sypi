@@ -22,6 +22,9 @@ import {
 } from "../../../protocol/src/session-contract.ts";
 import {
   type ProfileDraftCatalog,
+  type ProfileDraftAuthReferencesDetachResult,
+  type ProfileDraftAuthReferencesFreezeResult,
+  type ProfileDraftAuthReferencesFollowResult,
   type ProfileDraftAppearanceDetachResult,
   type ProfileDraftAppearanceFreezeResult,
   type ProfileDraftAppearanceFollowResult,
@@ -436,6 +439,9 @@ function profileSummary(profile: ProfileDefinition): PrivateRuntimeProfileSummar
 function resolvedView(catalog: ProfileDraftCatalog, clientId: string, profileId: string) {
   return {
     profile: catalog.resolve(clientId, profileId),
+    authReferencesSourceKind: catalog.getAuthReferencesSourceKind(clientId, profileId) ?? "none",
+    authReferencesFollowSourceId:
+      catalog.getAuthReferencesFollowSourceId(clientId, profileId) ?? null,
     appearanceSourceKind: catalog.getAppearanceSourceKind(clientId, profileId) ?? "none",
     appearanceFollowSourceId: catalog.getAppearanceFollowSourceId(clientId, profileId) ?? null,
     hasUnsavedChanges: catalog.hasUnsavedChanges(clientId, profileId),
@@ -804,6 +810,9 @@ export async function startPrivateRuntimeApplication(
       "client.profile.list",
       "client.profile.open",
       "client.profile.theme.set",
+      "client.profile.authReferences.follow",
+      "client.profile.authReferences.freeze",
+      "client.profile.authReferences.detach",
       "client.profile.appearance.follow",
       "client.profile.appearance.freeze",
       "client.profile.appearance.detach",
@@ -869,6 +878,47 @@ export async function startPrivateRuntimeApplication(
             },
           });
           return response(call, resolvedView(profileCatalog, connectionId, profileId));
+        }
+        case "client.profile.authReferences.follow": {
+          const params = objectParams(call.params, ["profileId", "sourceProfileId"]);
+          if (!params || !identifier(params["profileId"]) || !identifier(params["sourceProfileId"]))
+            return rpcError(call, -32602, "invalid auth reference source");
+          const profileId = params["profileId"];
+          profileCatalog.openDraft(connectionId, profileId);
+          const result: ProfileDraftAuthReferencesFollowResult =
+            profileCatalog.setAuthReferencesFollowSource(
+              connectionId,
+              profileId,
+              params["sourceProfileId"],
+            );
+          return response(call, {
+            result,
+            ...resolvedView(profileCatalog, connectionId, profileId),
+          });
+        }
+        case "client.profile.authReferences.freeze": {
+          const params = objectParams(call.params, ["profileId"]);
+          if (!params || !identifier(params["profileId"]))
+            return rpcError(call, -32602, "invalid profile identity");
+          const profileId = params["profileId"];
+          const result: ProfileDraftAuthReferencesFreezeResult =
+            profileCatalog.freezeFollowedAuthReferences(connectionId, profileId);
+          return response(call, {
+            result,
+            ...resolvedView(profileCatalog, connectionId, profileId),
+          });
+        }
+        case "client.profile.authReferences.detach": {
+          const params = objectParams(call.params, ["profileId"]);
+          if (!params || !identifier(params["profileId"]))
+            return rpcError(call, -32602, "invalid profile identity");
+          const profileId = params["profileId"];
+          const result: ProfileDraftAuthReferencesDetachResult =
+            profileCatalog.detachAuthReferencesSource(connectionId, profileId);
+          return response(call, {
+            result,
+            ...resolvedView(profileCatalog, connectionId, profileId),
+          });
         }
         case "client.profile.appearance.follow": {
           const params = objectParams(call.params, ["profileId", "sourceProfileId"]);
