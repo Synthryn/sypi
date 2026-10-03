@@ -168,7 +168,8 @@ void test(
               assert.equal(stopReceipt.ok, true);
               if (!stopReceipt.ok) throw new Error("native Stop interaction failed");
               assert.equal(stopReceipt.value.handled, true);
-              assert.equal(stopReceipt.value.targetId?.toString(), stop.nodeId);
+              assert.equal(stopReceipt.value.route, "pointer");
+              assert.equal(stopReceipt.value.pointer?.activated, true);
               assert.equal(stopReceipt.value.command?.commandId, "workspace.stop");
 
               await waitForWorkspaceText(workspace, renderer, "Stop pending");
