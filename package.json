@@ -2,6 +2,10 @@
   "name": "sypi",
   "version": "0.5.0",
   "private": true,
+  "bin": {
+    "sypi": "./dist/apps/tui/src/main.js",
+    "sypi-runtime": "./dist/packages/runtime/src/main.js"
+  },
   "files": [
     "dist",
     "README.md"

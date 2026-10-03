@@ -40,8 +40,8 @@ emits production JavaScript and creates `.cache/package/sypi-0.5.0.tgz`. The
 archive includes the compiled client, protocol, runtime, TUI UI, and their
 required private runtime dependency closure, including license notices. Tests,
 benchmarks, and the component-testing package are not part of that closure.
-This is a private code artifact, not a release package. Startup never builds,
-installs, or runs checks.
+The private archive installs local `sypi` and `sypi-runtime` commands; it is not
+a public release package. Startup never builds, installs, or runs checks.
 
 ## Run an isolated private demo
 
@@ -67,6 +67,46 @@ automatically resume or replay prior producer work. To use a different state
 location, pre-create an owner-only directory with mode `0700` outside the
 selected workspace and replace `$demo_root/state` in the commands below with
 that path. Existing data is not migrated.
+
+To use the installed commands from the private archive, create an isolated
+prefix and install the local archive without registry access or lifecycle
+scripts. Run this from the repository root after the build above:
+
+```sh
+mkdir -m 700 "$demo_root/private-prefix"
+npm install --offline --ignore-scripts \
+  --prefix "$demo_root/private-prefix" \
+  "$PWD/.cache/package/sypi-0.5.0.tgz"
+```
+
+The installed `sypi` command starts the client and runtime together. For a
+separate runtime, start `sypi-runtime` in one terminal and attach `sypi` from
+another. Use the same state and workspace arguments as the checkout commands
+below, or these installed equivalents:
+
+```sh
+"$demo_root/private-prefix/node_modules/.bin/sypi" \
+  --state-directory "$demo_root/state" \
+  --workspace "$demo_root/workspace"
+```
+
+```sh
+"$demo_root/private-prefix/node_modules/.bin/sypi-runtime" \
+  --state-directory "$demo_root/state" \
+  --workspace "$demo_root/workspace"
+```
+
+```sh
+"$demo_root/private-prefix/node_modules/.bin/sypi" \
+  --socket-path "$demo_root/state/runtime.sock" \
+  --user-credential "$demo_root/state/runtime-user.token"
+```
+
+The packaged commands require Node.js 22.23.2 in the Node 22 line. Installed
+command verification currently covers macOS arm64 only, not every POSIX or
+Windows platform. The development fixture provider is checkout-only and is not
+included in the archive; without an explicitly configured provider, the
+composer is unavailable.
 
 Choose either launch mode. For a single-process native TUI launch:
 
