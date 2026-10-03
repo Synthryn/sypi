@@ -617,7 +617,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           return;
         const id = `assistant-${params["submissionId"]}`;
         const previous = runtimeSnapshot.transcript.filter((entry) => entry.id !== id);
-        runtimeSnapshot = {
+        const next: RuntimeClientSnapshot = {
           ...runtimeSnapshot,
           transcript: [
             ...previous,
@@ -630,7 +630,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             },
           ],
         };
-        shell.updateSnapshot(runtimeSnapshot);
+        session.updateRuntimeSnapshot(next);
       } else if (envelope.method === "runtime.session.stop.state") {
         if (!record(params["snapshot"])) {
           options.requestResync("invalid-runtime-stop-state-notification");
@@ -677,7 +677,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             : params["status"] === "stopped"
               ? "Stopped · reconcile status"
               : (existing?.content ?? "Run finished without a saved reply");
-        runtimeSnapshot = {
+        const next: RuntimeClientSnapshot = {
           ...runtimeSnapshot,
           transcript: [
             ...runtimeSnapshot.transcript.filter((entry) => entry.id !== id),
@@ -690,7 +690,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             },
           ],
         };
-        shell.updateSnapshot(runtimeSnapshot);
+        session.updateRuntimeSnapshot(next);
         if (approval?.execution.runId) setApproval(null, "File decision settled");
       } else if (envelope.method === "runtime.approval.pending") {
         const next = approvalProjection(params);

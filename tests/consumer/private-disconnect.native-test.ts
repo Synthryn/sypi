@@ -4,11 +4,38 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { testRender } from "@sytui/testing";
+import {
+  connectPrivateLocalService,
+  type PrivateLocalConnection,
+} from "../../packages/client/src/local-connection.ts";
+import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
+import {
+  replayEventProjection,
+  type EventHistoryIdentity,
+} from "../../packages/protocol/src/event-contract.ts";
+import {
+  encodeRpcNotification,
+  encodeRpcRequest,
+  encodeRpcResponse,
+  parseRpcEnvelope,
+} from "../../packages/protocol/src/rpc-envelope.ts";
+import type { ControlObject } from "../../packages/protocol/src/session-contract.ts";
+import { ProfileDraftCatalog } from "../../packages/runtime/src/profiles/drafts.ts";
+import type {
+  ProfileEntry,
+  ResolutionInput,
+  SectionSchemas,
+} from "../../packages/runtime/src/profiles/resolve.ts";
 import { openPrivateProfileStore } from "../../packages/runtime/src/profiles/private-store.ts";
+import { startPrivateLocalService } from "../../packages/runtime/src/service/local-service.ts";
+import type { PrivateRuntimeApproval } from "../../packages/runtime/src/service/application.ts";
+import type { ExecutionIdentity } from "../../packages/protocol/src/handshake-contract.ts";
+import { createClientWorkspace } from "../../apps/tui/src/app/client-app.tsx";
 import {
   runPrivateNativeApplication,
   type PrivateNativeWorkspace,
 } from "../../apps/tui/src/main.tsx";
+import { createProfileEditorPeer } from "../../apps/tui/src/profiles/catalog-peer.ts";
 import { createPrivateProviderFixture } from "../fixtures/private-provider.ts";
 
 async function waitForWorkspace(
@@ -57,6 +84,12 @@ async function waitForWorkspace(
     unsubscribe = workspace.source.subscribe(check);
     check();
   });
+}
+
+function controlObject(value: unknown): ControlObject {
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    throw new Error("private RPC parameters were not an object");
+  return value as ControlObject;
 }
 
 test("socket loss disables stale controls and keeps drafts", { timeout: 15_000 }, async () => {
@@ -187,6 +220,452 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 15_000 }
         }
       },
     });
+
+    const controlDirectory = join(temporary, "targeted-controls");
+    const controlWorkspaceDirectory = join(controlDirectory, "workspace");
+    const controlStateDirectory = join(controlDirectory, "private-state");
+    mkdirSync(controlDirectory, { mode: 0o700 });
+    mkdirSync(controlWorkspaceDirectory, { mode: 0o700 });
+    mkdirSync(controlStateDirectory, { mode: 0o700 });
+
+    const controlSchemas: SectionSchemas = {
+      authReferences: { kind: "object", fields: {} },
+      appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
+      permissionRequests: { kind: "object", fields: {} },
+      pluginConfiguration: { kind: "namespaces" },
+    };
+    const controlBuiltin = {
+      revision: "builtin-1",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "light" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    } satisfies ResolutionInput["builtin"];
+    const controlProfile: ProfileEntry = {
+      status: "available",
+      definition: {
+        id: "profile-work",
+        displayName: "Work",
+        revision: "work-1",
+        sections: { appearance: { local: { theme: "light" } } },
+      },
+    };
+    const controlCatalog = new ProfileDraftCatalog({
+      profiles: new Map([["profile-work", controlProfile]]),
+      schemas: controlSchemas,
+      builtin: controlBuiltin,
+      bindings: { credential: new Set(), model: new Set() },
+    });
+    const controlIdentity: EventHistoryIdentity = {
+      runtimeId: "runtime-controls",
+      historyId: "history-controls",
+      sessionId: "profile-work",
+    };
+    const controlExecution: ExecutionIdentity = {
+      profileId: "profile-work",
+      runId: "run-controls",
+      generation: "generation-controls",
+      configRevision: "revision-controls",
+    };
+    const readySubmissionId = "ready-controls";
+    const controlSnapshotFrame = new TextEncoder().encode(
+      `${JSON.stringify({
+        kind: "snapshot",
+        version: { major: 1, minor: 0 },
+        identity: controlIdentity,
+        cursor: "0",
+        state: {
+          submissions: [
+            {
+              submissionId: readySubmissionId,
+              disposition: "started",
+              execution: controlExecution,
+              terminal: null,
+            },
+          ],
+          completedStreams: [],
+          waitingApprovals: [],
+          runtime: "active",
+        },
+        recent: [],
+      })}\n`,
+    );
+    const controlProjection = replayEventProjection(controlSnapshotFrame, []);
+    assert.equal(controlProjection.status, "applied");
+    if (controlProjection.status !== "applied")
+      throw new Error("target-control snapshot was rejected");
+    const controlApproval: PrivateRuntimeApproval = {
+      approvalId: "approval-controls",
+      approvalBinding: "binding-controls",
+      grantId: "grant-controls",
+      path: "allowed/notes.txt",
+      resourcePath: "allowed/notes.txt",
+      expectedRevision: "sha256:before",
+      replacementDigest: "sha256:replacement",
+      replacement: "after\n",
+      execution: controlExecution,
+    };
+    const controlStop = {
+      identity: controlIdentity,
+      submissionId: readySubmissionId,
+      execution: controlExecution,
+      status: "active" as const,
+    };
+
+    let workspaceConnectionId: string | undefined;
+    let triggerConnectionId: string | undefined;
+    let workspaceSendFrame: ((frame: Uint8Array) => boolean) | undefined;
+    const workspaceMethods: string[] = [];
+    const effects: string[] = [];
+    const postLossRequests: string[] = [];
+    const streamedText = "Live response text before completion.";
+    const completedText = "Completed reply survives private socket loss.";
+    let releaseArm!: () => void;
+    const armGate = new Promise<void>((resolve) => {
+      releaseArm = resolve;
+    });
+    let startArm!: () => void;
+    const armStarted = new Promise<void>((resolve) => {
+      startArm = resolve;
+    });
+    let markWorkspaceSettled!: () => void;
+    const workspaceSettled = new Promise<void>((resolve) => {
+      markWorkspaceSettled = resolve;
+    });
+    let markTriggerSettled!: () => void;
+    const triggerSettled = new Promise<void>((resolve) => {
+      markTriggerSettled = resolve;
+    });
+    let controlService: Awaited<ReturnType<typeof startPrivateLocalService>> | undefined;
+    let rawWorkspaceConnection: Awaited<ReturnType<typeof connectPrivateLocalService>> | undefined;
+    let triggerConnection: Awaited<ReturnType<typeof connectPrivateLocalService>> | undefined;
+    let disconnectWorkspace: (() => void) | undefined;
+    let unsubscribeFrames: (() => void) | undefined;
+    let workspace: PrivateNativeWorkspace | undefined;
+    let renderer: ReturnType<typeof testRender> | undefined;
+    let armRequest: Promise<Uint8Array> | undefined;
+    let dropRequest: Promise<Uint8Array> | undefined;
+    let workspaceSubmit: Promise<void> | undefined;
+    let disconnected = false;
+    try {
+      controlService = await startPrivateLocalService({
+        stateDirectory: controlStateDirectory,
+        workspaceDirectory: controlWorkspaceDirectory,
+        onConnectionSettled: (connectionId) => {
+          if (connectionId === workspaceConnectionId) markWorkspaceSettled();
+          if (connectionId === triggerConnectionId) markTriggerSettled();
+        },
+        dispatch: async (frame, principal, sendFrame, connectionId) => {
+          const call = parseRpcEnvelope(frame);
+          if (principal !== "user" || call.kind !== "request")
+            throw new Error("target-control fixture received a non-user request");
+          if (call.method === "client.session.submit") {
+            if (workspaceConnectionId && workspaceConnectionId !== connectionId)
+              throw new Error("workspace submission changed its server-owned connection");
+            workspaceConnectionId = connectionId;
+            workspaceMethods.push(call.method);
+            const params = controlObject(call.params);
+            const submissionId = params["sequenceId"];
+            if (typeof submissionId !== "string")
+              throw new Error("workspace submission omitted its identity");
+            if (
+              !sendFrame(
+                encodeRpcNotification("runtime.session.progress", {
+                  submissionId,
+                  profileId: controlIdentity.sessionId,
+                  text: streamedText,
+                }),
+              )
+            )
+              throw new Error("workspace stream notification was not delivered");
+            if (
+              !sendFrame(
+                encodeRpcNotification("runtime.session.terminal", {
+                  submissionId,
+                  status: "completed",
+                  text: completedText,
+                }),
+              )
+            )
+              throw new Error("workspace completion notification was not delivered");
+            if (
+              !sendFrame(
+                encodeRpcNotification("runtime.approval.pending", {
+                  ...controlApproval,
+                  execution: { ...controlExecution },
+                }),
+              )
+            )
+              throw new Error("pending approval notification was not delivered");
+            return encodeRpcResponse(call.id, { result: { status: "admitted" } });
+          }
+          if (call.method === "test.arm-workspace-drop") {
+            if (connectionId !== workspaceConnectionId)
+              throw new Error("fault arm did not use the workspace-owned connection");
+            workspaceMethods.push(call.method);
+            workspaceSendFrame = sendFrame;
+            startArm();
+            await armGate;
+            return encodeRpcResponse(call.id, { result: { status: "armed" } });
+          }
+          if (call.method === "client.approval.decide") {
+            if (connectionId !== workspaceConnectionId)
+              throw new Error("approval did not use the workspace-owned connection");
+            workspaceMethods.push(call.method);
+            effects.push("approval");
+            return encodeRpcResponse(call.id, { result: { status: "approved" } });
+          }
+          if (call.method === "client.session.stop") {
+            if (connectionId !== workspaceConnectionId)
+              throw new Error("Stop did not use the workspace-owned connection");
+            workspaceMethods.push(call.method);
+            effects.push("stop");
+            const params = controlObject(call.params);
+            return encodeRpcResponse(call.id, {
+              result: {
+                status: "pending",
+                identity: params["identity"],
+                submissionId: params["submissionId"],
+                execution: params["execution"],
+              },
+            });
+          }
+          if (call.method === "test.drop-workspace") {
+            triggerConnectionId = connectionId;
+            const sendToWorkspace = workspaceSendFrame;
+            if (
+              !workspaceConnectionId ||
+              connectionId === workspaceConnectionId ||
+              !sendToWorkspace
+            )
+              throw new Error("selected workspace connection was not armed");
+            if (
+              sendToWorkspace(
+                encodeRpcResponse(call.id, { result: { invalidServerMessage: true } }),
+              )
+            )
+              throw new Error("workspace fault frame did not close its owned socket");
+            releaseArm();
+            await workspaceSettled;
+            return encodeRpcResponse(call.id, { result: { status: "dropped" } });
+          }
+          return encodeRpcResponse(call.id, {
+            error: { code: -32601, message: "method not found" },
+          });
+        },
+      });
+      const workspaceTransport = await connectPrivateLocalService({
+        socketPath: controlService.socketPath,
+        credentialPath: controlService.credentialPaths.user,
+      });
+      rawWorkspaceConnection = workspaceTransport;
+      const observedConnection: PrivateLocalConnection = {
+        sendFrame(frame) {
+          const call = parseRpcEnvelope(frame);
+          if (disconnected && call.kind === "request") postLossRequests.push(call.method);
+          return workspaceTransport.sendFrame(frame);
+        },
+        onFrame: (listener) => workspaceTransport.onFrame(listener),
+        onDisconnect: (listener) => workspaceTransport.onDisconnect?.(listener) ?? (() => {}),
+        close: () => workspaceTransport.close(),
+      };
+      triggerConnection = await connectPrivateLocalService({
+        socketPath: controlService.socketPath,
+        credentialPath: controlService.credentialPaths.user,
+      });
+      workspace = createClientWorkspace({
+        initialSnapshotFrame: controlSnapshotFrame,
+        initialSnapshot: {
+          connection: "connected",
+          profile: { id: "profile-work", label: "Work" },
+          projection: controlProjection.projection,
+          transcript: [],
+        },
+        profilePeer: createProfileEditorPeer(controlCatalog, "disconnect-controls"),
+        requestResync: (reason) => {
+          throw new Error(`unexpected target-control resync: ${reason}`);
+        },
+        sendFrame(frame) {
+          const request = parseRpcEnvelope(frame);
+          if (request.kind !== "request" || request.method !== "client.session.submit")
+            return Promise.reject(new Error("target-control composer sent an unexpected request"));
+          const response = observedConnection.sendFrame(frame).then((responseFrame) => {
+            const reply = parseRpcEnvelope(responseFrame);
+            if (reply.kind !== "response" || "error" in reply)
+              throw new Error("target-control submission was not acknowledged");
+            if (
+              !reply.result ||
+              typeof reply.result !== "object" ||
+              Array.isArray(reply.result) ||
+              Reflect.get(reply.result, "status") !== "admitted"
+            )
+              throw new Error("target-control submission returned an invalid outcome");
+            return undefined;
+          });
+          workspaceSubmit = response;
+          return response;
+        },
+        approvalPeer: createRemoteProfilePeer(observedConnection),
+        initialApproval: controlApproval,
+        initialStopTarget: controlStop,
+      });
+      unsubscribeFrames = observedConnection.onFrame((frame) =>
+        workspace?.receiveNotification(frame),
+      );
+      const onDisconnect = observedConnection.onDisconnect;
+      if (!onDisconnect) throw new Error("target-control client omitted its disconnect signal");
+      disconnectWorkspace = onDisconnect(() => {
+        disconnected = true;
+        workspace?.disconnect();
+      });
+      renderer = testRender(workspace.source, {
+        viewport: { columns: 100, rows: 42 },
+        actions: workspace.actions,
+      });
+      assert.equal(renderer.native.acknowledgement.accepted, true);
+      assert.equal(workspace.session.snapshot?.connection, "connected");
+      assert.equal(
+        renderer.screen.getByRole("button", { name: "Approve this file edit" }).node?.state
+          .disabled,
+        false,
+      );
+      assert.equal(
+        renderer.screen.getByRole("button", { name: "Deny this file edit" }).node?.state.disabled,
+        false,
+      );
+      assert.equal(
+        renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled,
+        false,
+      );
+
+      const sessionTab = renderer.screen.getByRole("button", { name: "Session" });
+      assert.equal((await renderer.user.clickTarget(sessionTab)).ok, true);
+      const composer = renderer.screen.getByRole("textbox", { name: "Message input" });
+      assert.equal((await renderer.user.clickTarget(composer)).ok, true);
+      assert.equal((await renderer.user.text("Request one controlled stream.")).ok, true);
+      const send = renderer.screen.getByRole("button", { name: "send" });
+      assert.equal(send.node?.state.disabled, false);
+      assert.equal((await renderer.user.clickTarget(send)).ok, true);
+      assert.ok(workspaceSubmit);
+      await workspaceSubmit;
+      await waitForWorkspace(
+        workspace,
+        renderer,
+        () =>
+          workspace?.session.snapshot?.transcript.some(
+            (entry) => entry.content === completedText && entry.status === "completed",
+          ) ?? false,
+        "private transport progress notification",
+      );
+      assert.ok(
+        workspace.session.snapshot?.transcript.some(
+          (entry) => entry.content === completedText && entry.status === "completed",
+        ),
+      );
+
+      const sessionAfterReply = renderer.screen.getByRole("button", { name: "Session" });
+      assert.equal((await renderer.user.clickTarget(sessionAfterReply)).ok, true);
+      await renderer.user.idle();
+      assert.match(
+        renderer.screen.captureText(),
+        /Completed reply survives private socket loss\./u,
+      );
+      const composerAfterReply = renderer.screen.getByRole("textbox", { name: "Message input" });
+      assert.equal((await renderer.user.clickTarget(composerAfterReply)).ok, true);
+      assert.equal((await renderer.user.text("Keep this draft after socket loss.")).ok, true);
+      const approvalTab = renderer.screen.getByRole("button", { name: "Approvals" });
+      assert.equal((await renderer.user.clickTarget(approvalTab)).ok, true);
+      assert.equal(
+        renderer.screen.getByRole("button", { name: "Approve this file edit" }).node?.state
+          .disabled,
+        false,
+      );
+      assert.equal(
+        renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled,
+        false,
+      );
+
+      armRequest = observedConnection.sendFrame(
+        encodeRpcRequest("test.arm-workspace-drop", "arm-workspace", {}),
+      );
+      const armRejected = assert.rejects(armRequest, /private runtime connection closed/u);
+      await armStarted;
+      if (!triggerConnection) throw new Error("target-control trigger peer is unavailable");
+      dropRequest = triggerConnection.sendFrame(
+        encodeRpcRequest("test.drop-workspace", "drop-workspace", {}),
+      );
+      assert.match(new TextDecoder().decode(await dropRequest), /dropped/u);
+      await armRejected;
+      await waitForWorkspace(
+        workspace,
+        renderer,
+        () => workspace?.session.snapshot?.connection === "disconnected",
+        "target-bearing private socket loss",
+      );
+      assert.equal(disconnected, true);
+      assert.equal(workspace.session.snapshot?.profile.id, "profile-work");
+      assert.ok(
+        workspace.session.snapshot?.transcript.some(
+          (entry) => entry.content === completedText && entry.status === "completed",
+        ),
+      );
+      assert.match(renderer.screen.captureText(), /Disconnected · approval unavailable/u);
+      assert.doesNotMatch(renderer.screen.captureText(), /Runtime accepted this approval/u);
+      assert.doesNotMatch(renderer.screen.captureText(), /Stop pending/u);
+      assert.equal(
+        renderer.screen.getByRole("button", { name: "Approve this file edit" }).node?.state
+          .disabled,
+        true,
+      );
+      assert.equal(
+        renderer.screen.getByRole("button", { name: "Deny this file edit" }).node?.state.disabled,
+        true,
+      );
+      assert.equal(
+        renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled,
+        true,
+      );
+
+      const methodsBeforeStaleActions = [...workspaceMethods];
+      await Promise.resolve(workspace.actions["approval.approve"]?.());
+      await Promise.resolve(workspace.actions["approval.deny"]?.());
+      await Promise.resolve(workspace.actions["workspace.stop"]?.());
+      await Promise.resolve(workspace.actions["message.submit"]?.());
+      assert.deepEqual(workspaceMethods, methodsBeforeStaleActions);
+      assert.deepEqual(postLossRequests, []);
+      assert.deepEqual(effects, []);
+
+      const disconnectedSessionTab = renderer.screen.getByRole("button", { name: "Session" });
+      assert.equal((await renderer.user.clickTarget(disconnectedSessionTab)).ok, true);
+      await renderer.user.idle();
+      assert.match(
+        renderer.screen.captureText(),
+        /Completed reply survives private socket loss\./u,
+      );
+      assert.match(renderer.screen.captureText(), /Keep this draft after socket loss\./u);
+      assert.equal(
+        renderer.screen.getByRole("button", { name: "send" }).node?.state.disabled,
+        true,
+      );
+    } finally {
+      releaseArm();
+      unsubscribeFrames?.();
+      disconnectWorkspace?.();
+      if (renderer) renderer.dispose();
+      workspace?.source.dispose();
+      await rawWorkspaceConnection?.close().catch(() => undefined);
+      await Promise.allSettled(
+        [armRequest, dropRequest].filter(
+          (request): request is Promise<Uint8Array> => request !== undefined,
+        ),
+      );
+      if (workspaceConnectionId) await workspaceSettled;
+      if (triggerConnection) await triggerConnection.close().catch(() => undefined);
+      if (triggerConnectionId) await triggerSettled;
+      await controlService?.close();
+    }
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }
