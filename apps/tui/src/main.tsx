@@ -36,10 +36,13 @@ function isControlObject(value: ControlValue): value is ControlObject {
 function trackPrivateRequests(
   connection: PrivateLocalConnection,
   pendingRequests: Set<Promise<Uint8Array>>,
-  pendingApprovalDecisions?: Set<Promise<Uint8Array>>,
+  pendingApprovalDecisions: Set<Promise<Uint8Array>> | undefined,
+  isConnected: () => boolean,
 ): PrivateLocalConnection {
   return {
     sendFrame(frame) {
+      if (!isConnected())
+        return Promise.reject(new Error("private runtime connection is disconnected"));
       let isApprovalDecision = false;
       try {
         const call = parseRpcEnvelope(frame);
@@ -57,6 +60,7 @@ function trackPrivateRequests(
       return request;
     },
     onFrame: (listener) => connection.onFrame(listener),
+    onDisconnect: (listener) => connection.onDisconnect?.(listener) ?? (() => {}),
     close: () => connection.close(),
   };
 }
@@ -315,26 +319,43 @@ export async function runPrivateNativeApplication(
   let approvalPeer: ReturnType<typeof createRemoteProfilePeer> | undefined;
   let workspace: PrivateNativeWorkspace | undefined;
   let unsubscribe: (() => void) | undefined;
+  let unsubscribeClientDisconnect: (() => void) | undefined;
+  let unsubscribeApprovalDisconnect: (() => void) | undefined;
+  let transportAvailable = true;
   const pendingRequests = new Set<Promise<Uint8Array>>();
   const pendingApprovalDecisions = new Set<Promise<Uint8Array>>();
   const approvalNotifications = createApprovalNotificationSignal();
   let result: unknown;
   let runFailure: unknown;
   let runFailed = false;
+  const markDisconnected = (): void => {
+    if (!transportAvailable) return;
+    transportAvailable = false;
+    workspace?.disconnect();
+  };
   try {
     clientConnection = await connectPrivateLocalService({
       socketPath,
       credentialPath: userCredentialPath,
     });
+    unsubscribeClientDisconnect = clientConnection.onDisconnect?.(markDisconnected) ?? (() => {});
     approvalConnection = await connectPrivateLocalService({
       socketPath,
       credentialPath: userCredentialPath,
     });
-    const trackedClientConnection = trackPrivateRequests(clientConnection, pendingRequests);
+    unsubscribeApprovalDisconnect =
+      approvalConnection.onDisconnect?.(markDisconnected) ?? (() => {});
+    const trackedClientConnection = trackPrivateRequests(
+      clientConnection,
+      pendingRequests,
+      undefined,
+      () => transportAvailable,
+    );
     const trackedApprovalConnection = trackPrivateRequests(
       approvalConnection,
       pendingRequests,
       pendingApprovalDecisions,
+      () => transportAvailable,
     );
     const profilePeer = createRemoteProfilePeer(trackedClientConnection);
     approvalPeer = createRemoteProfilePeer(trackedApprovalConnection);
@@ -347,7 +368,7 @@ export async function runPrivateNativeApplication(
       providerLabel: initial.providerLabel,
       ...(initial.activeStop === undefined ? {} : { initialStopTarget: initial.activeStop }),
       requestResync: (reason) => {
-        if (resyncing) return;
+        if (resyncing || !transportAvailable) return;
         resyncing = true;
         void profilePeer
           .openWorkspace()
@@ -412,11 +433,15 @@ export async function runPrivateNativeApplication(
         ? {}
         : { initialApproval: initial.pendingApproval }),
     });
-    unsubscribe = clientConnection.onFrame((frame) => {
-      const notice = approvalNotice(frame);
-      if (notice) approvalNotifications.notify(notice);
-      workspace?.receiveNotification(frame);
-    });
+    if (!transportAvailable) workspace.disconnect();
+    else {
+      unsubscribe = clientConnection.onFrame((frame) => {
+        if (!transportAvailable) return;
+        const notice = approvalNotice(frame);
+        if (notice) approvalNotifications.notify(notice);
+        workspace?.receiveNotification(frame);
+      });
+    }
     result = options.runUi
       ? await options.runUi(workspace, runtime)
       : await runApp({ source: workspace.source, actions: workspace.actions });
@@ -435,6 +460,8 @@ export async function runPrivateNativeApplication(
       approvalNotifications,
     );
     unsubscribe?.();
+    unsubscribeClientDisconnect?.();
+    unsubscribeApprovalDisconnect?.();
     while (pendingRequests.size > 0) {
       await Promise.allSettled(pendingRequests);
     }

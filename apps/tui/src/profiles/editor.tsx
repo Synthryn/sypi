@@ -192,6 +192,7 @@ export function createProfileEditor(
   onClose: () => void,
   onProfileSelected?: (snapshot: RemoteWorkspaceSnapshot) => void,
   onProfilesChanged?: (snapshot?: RemoteWorkspaceSnapshot) => void,
+  isConnected: () => boolean = () => true,
 ) {
   let identity = initial;
   let resolved: ResolvedProfile | null = null;
@@ -231,12 +232,22 @@ export function createProfileEditor(
     draftNameUpdateFailed = false;
   }
 
+  function mutationFailure(message: string): string {
+    return isConnected() ? message : "Connection lost · profile outcome unknown";
+  }
+
   function updateDraftNameFromInput(): void {
     const displayName = draftName.snapshot.value;
     if (suppressDraftNameUpdate || displayName === lastDraftName) return;
     lastDraftName = displayName;
     draftNameInvalid = false;
     if (!peer.updateDraftName) return;
+    if (!isConnected()) {
+      draftNameUpdateFailed = true;
+      status = "Disconnected · profile name outcome unknown";
+      refresh();
+      return;
+    }
     const profileId = identity.id;
     const revision = selectionRevision;
     draftNameUpdates = draftNameUpdates.then(async () => {
@@ -253,7 +264,7 @@ export function createProfileEditor(
         if (disposed || revision !== selectionRevision || identity.id !== profileId)
           return undefined;
         draftNameUpdateFailed = true;
-        status = "Profile name update failed · draft kept";
+        status = mutationFailure("Profile name update failed · draft kept");
       }
       refresh();
       return undefined;
@@ -262,6 +273,11 @@ export function createProfileEditor(
 
   async function flushDraftName(profileId: string): Promise<boolean> {
     await draftNameUpdates;
+    if (!isConnected()) {
+      status = "Disconnected · profile outcome unknown";
+      refresh();
+      return false;
+    }
     if (draftNameInvalid) {
       status = "Profile name required · draft kept";
       refresh();
@@ -276,7 +292,7 @@ export function createProfileEditor(
         ? "Profile name required · draft kept"
         : "Temporary preview · Save to publish";
     } catch {
-      status = "Profile name update failed · draft kept";
+      status = mutationFailure("Profile name update failed · draft kept");
     }
     refresh();
     return !draftNameInvalid && !draftNameUpdateFailed;
@@ -294,16 +310,22 @@ export function createProfileEditor(
       const showAuthReferencesControls = !compact || compactSection === "authReferences";
       const appearanceSourceInputWidth = Math.min(48, Math.max(10, columns - 22));
       const theme = themeValue(resolved);
+      const canWrite = isConnected();
+      const displayStatus = canWrite ? status : "Disconnected · profile controls unavailable";
       const provenance = resolved?.sections.appearance.provenance["/theme"];
       const deleteAvailable = typeof peer.deleteProfile === "function";
       const canEdit =
+        canWrite &&
         profileState === "available" &&
         resolved !== null &&
         resolved.profileId === identity.id &&
         !resolved.draftError &&
         !appearanceSourceError;
       const canUseCurrent =
-        profileState === "available" && resolved !== null && resolved.profileId === identity.id;
+        canWrite &&
+        profileState === "available" &&
+        resolved !== null &&
+        resolved.profileId === identity.id;
       const appearanceSourceKind = peer.getAppearanceSourceKind?.(identity.id);
       const hasAppearanceFreeze = typeof peer.freezeFollowedAppearance === "function";
       const hasAppearanceFollow = typeof peer.setAppearanceFollowSource === "function";
@@ -311,6 +333,7 @@ export function createProfileEditor(
         canEdit && !saving && hasAppearanceFreeze && appearanceSourceKind === "follow";
       const hasAppearanceDetach = typeof peer.detachAppearanceSource === "function";
       const canDetachAppearance =
+        canWrite &&
         profileState === "available" &&
         resolved !== null &&
         resolved.profileId === identity.id &&
@@ -327,6 +350,7 @@ export function createProfileEditor(
             ? "Already detached"
             : "Appearance source unavailable";
       const canChooseAppearanceSource =
+        canWrite &&
         profileState === "available" &&
         resolved !== null &&
         resolved.profileId === identity.id &&
@@ -347,6 +371,7 @@ export function createProfileEditor(
       const hasAuthReferencesFreeze = typeof peer.freezeFollowedAuthReferences === "function";
       const hasAuthReferencesDetach = typeof peer.detachAuthReferencesSource === "function";
       const canChooseAuthReferencesSource =
+        canWrite &&
         profileState === "available" &&
         resolved !== null &&
         resolved.profileId === identity.id &&
@@ -355,6 +380,7 @@ export function createProfileEditor(
         !deletePromptOpen &&
         hasAuthReferencesFollow;
       const canFreezeAuthReferences =
+        canWrite &&
         profileState === "available" &&
         resolved !== null &&
         resolved.profileId === identity.id &&
@@ -363,6 +389,7 @@ export function createProfileEditor(
         hasAuthReferencesFreeze &&
         authReferencesSourceKind === "follow";
       const canDetachAuthReferences =
+        canWrite &&
         profileState === "available" &&
         resolved !== null &&
         resolved.profileId === identity.id &&
@@ -488,7 +515,7 @@ export function createProfileEditor(
                 id="profile-editor-close"
                 label="Close editor"
                 commandId="profile.close.request"
-                disabled={saving || profileState === "pending"}
+                disabled={!canWrite || saving || profileState === "pending"}
                 className="bg-surface"
               >
                 Close
@@ -505,11 +532,12 @@ export function createProfileEditor(
                 {
                   id: "draft",
                   label: "profile",
-                  value:
-                    saving || profileState === "pending"
+                  value: !canWrite
+                    ? displayStatus
+                    : saving || profileState === "pending"
                       ? "saving"
-                      : compact && status !== "Temporary preview · Save to publish"
-                        ? status
+                      : compact && displayStatus !== "Temporary preview · Save to publish"
+                        ? displayStatus
                         : "temporary",
                   tone: "accent",
                 },
@@ -541,7 +569,7 @@ export function createProfileEditor(
                   };
                 })}
                 selectedId={identity.id}
-                disabled={saving || profileState !== "available"}
+                disabled={!canWrite || saving || profileState !== "available"}
                 open={profilesOpen}
                 openCommandId="profile.select.open"
                 closeCommandId="profile.select.close"
@@ -561,6 +589,7 @@ export function createProfileEditor(
             <Input
               controller={draftName}
               disabled={
+                !canWrite ||
                 saving ||
                 resolved === null ||
                 resolved.profileId !== identity.id ||
@@ -785,7 +814,9 @@ export function createProfileEditor(
               <Button
                 label="Discard"
                 commandId="profile.discard"
-                disabled={resolved === null || resolved.profileId !== identity.id || saving}
+                disabled={
+                  !canWrite || resolved === null || resolved.profileId !== identity.id || saving
+                }
                 className="bg-raised"
                 {...compactButtonProps("Discard")}
               >
@@ -804,7 +835,7 @@ export function createProfileEditor(
                 id="profile-editor-delete"
                 label={deleteAvailable ? "Delete profile" : "Delete unsupported"}
                 commandId="profile.delete.request"
-                disabled={!deleteAvailable || profileState !== "available" || saving}
+                disabled={!canWrite || !deleteAvailable || profileState !== "available" || saving}
                 className="bg-raised"
                 {...compactButtonProps(deleteAvailable ? "Delete" : "Delete unsupported")}
               >
@@ -813,7 +844,7 @@ export function createProfileEditor(
             </Stack>
             <Input
               controller={profileName}
-              disabled={saving || profileState === "pending"}
+              disabled={!canWrite || saving || profileState === "pending"}
               label="New profile name"
               placeholder="Profile name"
               {...compactInputProps}
@@ -822,7 +853,7 @@ export function createProfileEditor(
               <Button
                 label="Create profile"
                 commandId="profile.create"
-                disabled={saving || profileState === "pending"}
+                disabled={!canWrite || saving || profileState === "pending"}
                 className="bg-raised"
                 {...compactButtonProps("Create profile")}
               >
@@ -840,7 +871,7 @@ export function createProfileEditor(
             </Stack>
             <Text
               className={failed ? "fg-danger" : "fg-muted"}
-              text={status}
+              text={displayStatus}
               tone={failed ? "danger" : "muted"}
             />
           </Panel>
@@ -850,7 +881,7 @@ export function createProfileEditor(
             title="Save changes before closing?"
             message="Your profile draft has unsaved changes."
             description={closeStatus}
-            open={closePromptOpen}
+            open={closePromptOpen && canWrite}
             invokerId="profile-editor-close"
             confirmLabel="Save and close"
             cancelLabel="Cancel"
@@ -863,7 +894,7 @@ export function createProfileEditor(
             <Button
               label="Discard changes"
               commandId="profile.close.discard"
-              disabled={saving}
+              disabled={!canWrite || saving}
               className="bg-raised"
             >
               Discard changes
@@ -875,7 +906,7 @@ export function createProfileEditor(
             title={`Delete ${identity.id}?`}
             message="Future uses defaults."
             description="Admitted settings stay unchanged."
-            open={deletePromptOpen}
+            open={deletePromptOpen && canWrite}
             invokerId="profile-editor-delete"
             severity="destructive"
             confirmLabel="Confirm delete"
@@ -894,6 +925,12 @@ export function createProfileEditor(
   async function loadProfile(statusAfterLoad?: string): Promise<void> {
     appearanceSourceError = undefined;
     authReferencesSourceError = undefined;
+    if (!isConnected()) {
+      resolved = null;
+      status = "Disconnected · profile preview unavailable";
+      refresh();
+      return;
+    }
     if (profileState !== "available") {
       resolved = null;
       return;
@@ -997,7 +1034,7 @@ export function createProfileEditor(
       | Promise<ProfileDraftCreateResult>
       | Promise<ProfileDraftCopyResult>,
   ): Promise<void> {
-    if (saving || disposed || closed) return Promise.resolve();
+    if (saving || disposed || closed || !isConnected()) return Promise.resolve();
     saving = true;
     status = operation === "create" ? "Creating profile" : "Saving as copy";
     refresh();
@@ -1011,6 +1048,10 @@ export function createProfileEditor(
     };
     try {
       await draftNameUpdates;
+      if (!isConnected()) {
+        fail("Connection lost · profile outcome unknown");
+        return;
+      }
       if (draftNameUpdateFailed) {
         fail("Profile name update failed · draft kept");
         return;
@@ -1054,7 +1095,7 @@ export function createProfileEditor(
           : `${operation === "create" ? "Create" : "Copy"} invalid · draft kept`;
       refresh();
     } catch {
-      fail(`${operation === "create" ? "Create" : "Copy"} failed · draft kept`);
+      fail(mutationFailure(`${operation === "create" ? "Create" : "Copy"} failed · draft kept`));
     }
   }
 
@@ -1108,7 +1149,7 @@ export function createProfileEditor(
       refresh();
     },
     async selectProfile(profileId: string): Promise<void> {
-      if (disposed || closed || saving) return;
+      if (disposed || closed || saving || !isConnected()) return;
       if (profileId === identity.id) {
         if (profilesOpen) {
           profilesOpen = false;
@@ -1155,7 +1196,8 @@ export function createProfileEditor(
       }
     },
     requestClose(): void {
-      if (disposed || closed || saving || closePromptOpen || deletePromptOpen) return;
+      if (disposed || closed || saving || closePromptOpen || deletePromptOpen || !isConnected())
+        return;
       if (profileState === "pending") return;
       if (profileState !== "available") {
         closePresentation();
@@ -1206,7 +1248,7 @@ export function createProfileEditor(
         );
     },
     async saveAndClose(): Promise<void> {
-      if (disposed || closed || saving || !closePromptOpen) return;
+      if (disposed || closed || saving || !closePromptOpen || !isConnected()) return;
       if (appearanceSourceError || resolved?.draftError) {
         closeStatus = "Draft invalid · correct the appearance source before saving";
         status = closeStatus;
@@ -1251,11 +1293,13 @@ export function createProfileEditor(
             : "Draft invalid · saved value kept",
         );
       } catch {
-        fail("Save failed · draft kept");
+        fail(
+          isConnected() ? "Save failed · draft kept" : "Connection lost · profile outcome unknown",
+        );
       }
     },
     discardAndClose(): void {
-      if (disposed || closed || saving || !closePromptOpen) return;
+      if (disposed || closed || saving || !closePromptOpen || !isConnected()) return;
       const profileId = identity.id;
       const revision = selectionRevision;
       saving = true;
@@ -1281,7 +1325,9 @@ export function createProfileEditor(
             if (disposed || revision !== selectionRevision || identity.id !== profileId)
               return null;
             saving = false;
-            closeStatus = "Discard failed · draft kept";
+            closeStatus = isConnected()
+              ? "Discard failed · draft kept"
+              : "Connection lost · profile outcome unknown";
             status = closeStatus;
             refresh();
             return null;
@@ -1302,7 +1348,8 @@ export function createProfileEditor(
         saving ||
         closePromptOpen ||
         deletePromptOpen ||
-        profileState !== "available"
+        profileState !== "available" ||
+        !isConnected()
       )
         return;
       if (!peer.deleteProfile) {
@@ -1317,7 +1364,7 @@ export function createProfileEditor(
       refresh();
     },
     confirmDelete(): void {
-      if (disposed || closed || saving || !deletePromptOpen) return;
+      if (disposed || closed || saving || !deletePromptOpen || !isConnected()) return;
       const profileId = deletePromptProfileId;
       const revision = deletePromptRevision;
       if (
@@ -1390,6 +1437,7 @@ export function createProfileEditor(
     },
     async toggleTheme(): Promise<void> {
       if (
+        !isConnected() ||
         closed ||
         resolved === null ||
         resolved.profileId !== identity.id ||
@@ -1415,7 +1463,7 @@ export function createProfileEditor(
       } catch {
         if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
         saving = false;
-        status = "Appearance preview failed · draft kept";
+        status = mutationFailure("Appearance preview failed · draft kept");
       }
       refresh();
     },
@@ -1423,6 +1471,7 @@ export function createProfileEditor(
       if (
         disposed ||
         closed ||
+        !isConnected() ||
         profileState !== "available" ||
         resolved === null ||
         resolved.profileId !== identity.id ||
@@ -1462,7 +1511,7 @@ export function createProfileEditor(
             if (disposed || revision !== selectionRevision || identity.id !== profileId)
               return null;
             saving = false;
-            status = "Theme revert failed · draft kept";
+            status = mutationFailure("Theme revert failed · draft kept");
             refresh();
             return null;
           },
@@ -1472,6 +1521,7 @@ export function createProfileEditor(
       if (
         disposed ||
         closed ||
+        !isConnected() ||
         saving ||
         profileState !== "available" ||
         resolved === null ||
@@ -1531,7 +1581,7 @@ export function createProfileEditor(
             if (disposed || revision !== selectionRevision || identity.id !== profileId)
               return null;
             saving = false;
-            status = "Appearance snapshot failed · draft kept";
+            status = mutationFailure("Appearance snapshot failed · draft kept");
             refresh();
             return null;
           },
@@ -1541,6 +1591,7 @@ export function createProfileEditor(
       if (
         disposed ||
         closed ||
+        !isConnected() ||
         saving ||
         profileState !== "available" ||
         resolved === null ||
@@ -1598,7 +1649,7 @@ export function createProfileEditor(
             if (disposed || revision !== selectionRevision || identity.id !== profileId)
               return null;
             saving = false;
-            status = "Appearance detach failed · draft kept";
+            status = mutationFailure("Appearance detach failed · draft kept");
             refresh();
             return null;
           },
@@ -1608,6 +1659,7 @@ export function createProfileEditor(
       if (
         disposed ||
         closed ||
+        !isConnected() ||
         saving ||
         profileState !== "available" ||
         resolved === null ||
@@ -1679,7 +1731,7 @@ export function createProfileEditor(
               return null;
             saving = false;
             appearanceSourceError = "source update failed";
-            status = "Appearance source update failed · draft kept";
+            status = mutationFailure("Appearance source update failed · draft kept");
             refresh();
             return null;
           },
@@ -1689,6 +1741,7 @@ export function createProfileEditor(
       if (
         disposed ||
         closed ||
+        !isConnected() ||
         saving ||
         profileState !== "available" ||
         resolved === null ||
@@ -1751,7 +1804,7 @@ export function createProfileEditor(
             if (disposed || revision !== selectionRevision || identity.id !== profileId)
               return null;
             saving = false;
-            status = "Auth reference snapshot failed · draft kept";
+            status = mutationFailure("Auth reference snapshot failed · draft kept");
             refresh();
             return null;
           },
@@ -1761,6 +1814,7 @@ export function createProfileEditor(
       if (
         disposed ||
         closed ||
+        !isConnected() ||
         saving ||
         profileState !== "available" ||
         resolved === null ||
@@ -1822,7 +1876,7 @@ export function createProfileEditor(
             if (disposed || revision !== selectionRevision || identity.id !== profileId)
               return null;
             saving = false;
-            status = "Auth reference detach failed · draft kept";
+            status = mutationFailure("Auth reference detach failed · draft kept");
             refresh();
             return null;
           },
@@ -1832,6 +1886,7 @@ export function createProfileEditor(
       if (
         disposed ||
         closed ||
+        !isConnected() ||
         saving ||
         profileState !== "available" ||
         resolved === null ||
@@ -1904,14 +1959,21 @@ export function createProfileEditor(
               return null;
             saving = false;
             authReferencesSourceError = "source update failed";
-            status = "Auth reference source update failed · draft kept";
+            status = mutationFailure("Auth reference source update failed · draft kept");
             refresh();
             return null;
           },
         );
     },
     async discard(): Promise<void> {
-      if (closed || resolved === null || resolved.profileId !== identity.id || saving) return;
+      if (
+        closed ||
+        !isConnected() ||
+        resolved === null ||
+        resolved.profileId !== identity.id ||
+        saving
+      )
+        return;
       const profileId = identity.id;
       const revision = selectionRevision;
       saving = true;
@@ -1942,13 +2004,14 @@ export function createProfileEditor(
       } catch {
         if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
         saving = false;
-        status = "Discard failed · draft kept";
+        status = mutationFailure("Discard failed · draft kept");
       }
       refresh();
     },
     async save(): Promise<void> {
       if (
         closed ||
+        !isConnected() ||
         resolved === null ||
         resolved.profileId !== identity.id ||
         resolved.draftError ||
@@ -1990,12 +2053,13 @@ export function createProfileEditor(
       } catch {
         if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
         saving = false;
-        status = "Save failed · draft kept";
+        status = mutationFailure("Save failed · draft kept");
       }
       refresh();
     },
     create(): Promise<void> {
-      if (closed || disposed || profileState === "pending") return Promise.resolve();
+      if (closed || disposed || !isConnected() || profileState === "pending")
+        return Promise.resolve();
       const profileId = identity.id;
       const revision = selectionRevision;
       const displayName = profileName.snapshot.value;
@@ -2005,6 +2069,7 @@ export function createProfileEditor(
       if (
         closed ||
         disposed ||
+        !isConnected() ||
         resolved === null ||
         resolved.profileId !== identity.id ||
         appearanceSourceError

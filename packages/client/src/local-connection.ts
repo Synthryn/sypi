@@ -17,6 +17,7 @@ function disconnected(): Error {
 export interface PrivateLocalConnection {
   sendFrame(frame: Uint8Array): Promise<Uint8Array>;
   onFrame(listener: (frame: Uint8Array) => void): () => void;
+  onDisconnect?(this: void, listener: () => void): () => void;
   close(): Promise<void>;
 }
 
@@ -142,22 +143,34 @@ export async function connectPrivateLocalService(input: {
 
   const pending = new Map<RpcId, PendingResponse>();
   const listeners = new Set<(frame: Uint8Array) => void>();
+  const disconnectListeners = new Set<() => void>();
   let authenticated = false;
   let closed = false;
+  let disconnectError: Error | undefined;
   let authResolve!: () => void;
   let authReject!: (error: Error) => void;
   const authReady = new Promise<void>((resolveAuth, rejectAuth) => {
     authResolve = resolveAuth;
     authReject = rejectAuth;
   });
-  const fail = (error: Error) => {
+  const terminate = (error: Error, notifyDisconnect: boolean) => {
     if (closed) return;
     closed = true;
+    if (notifyDisconnect) disconnectError = error;
     authReject(error);
     for (const request of pending.values()) request.reject(error);
     pending.clear();
     listeners.clear();
+    const observers = notifyDisconnect ? [...disconnectListeners] : [];
+    disconnectListeners.clear();
     socket.destroy();
+    for (const listener of observers) {
+      try {
+        listener();
+      } catch {
+        // A lifecycle observer cannot change the transport's terminal state.
+      }
+    }
   };
 
   const reader = createPrivateStreamReader((frame) => {
@@ -189,20 +202,23 @@ export async function connectPrivateLocalService(input: {
     socket.pause();
     void reader.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk).then(
       () => (!closed && !socket.destroyed ? socket.resume() : undefined),
-      () => fail(new Error("private runtime sent an invalid frame")),
+      () => terminate(new Error("private runtime sent an invalid frame"), true),
     );
   });
   socket.once("end", () => {
-    void reader.finish().catch(() => fail(new Error("private runtime ended with a partial frame")));
+    void reader.finish().then(
+      () => terminate(disconnected(), true),
+      () => terminate(new Error("private runtime ended with a partial frame"), true),
+    );
   });
   socket.once("close", () => {
     void reader.finish().catch(() => undefined);
-    if (!closed) fail(disconnected());
+    terminate(disconnected(), true);
   });
-  socket.on("error", () => fail(disconnected()));
+  socket.on("error", () => terminate(disconnected(), true));
 
   const auth = encodeRpcRequest(AUTH_METHOD, AUTH_ID, { token: credential });
-  if (!writeBounded(socket, auth)) fail(disconnected());
+  if (!writeBounded(socket, auth)) terminate(disconnected(), true);
   try {
     await authReady;
   } catch {
@@ -230,10 +246,7 @@ export async function connectPrivateLocalService(input: {
       }
       return new Promise<Uint8Array>((resolveResponse, rejectResponse) => {
         pending.set(id, { resolve: resolveResponse, reject: rejectResponse });
-        if (!writeBounded(socket, frame)) {
-          pending.delete(id);
-          rejectResponse(disconnected());
-        }
+        if (!writeBounded(socket, frame)) terminate(disconnected(), true);
       });
     },
     onFrame(listener): () => void {
@@ -241,12 +254,25 @@ export async function connectPrivateLocalService(input: {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    onDisconnect(listener): () => void {
+      if (disconnectError) {
+        try {
+          listener();
+        } catch {
+          // A lifecycle observer cannot change the transport's terminal state.
+        }
+        return () => {};
+      }
+      if (closed) return () => {};
+      disconnectListeners.add(listener);
+      return () => disconnectListeners.delete(listener);
+    },
     close(): Promise<void> {
       closePromise ??= socket.closed
         ? Promise.resolve()
         : new Promise((resolveClose) => {
             socket.once("close", resolveClose);
-            fail(disconnected());
+            terminate(disconnected(), false);
           });
       return closePromise;
     },

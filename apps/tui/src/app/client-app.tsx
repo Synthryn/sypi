@@ -153,6 +153,7 @@ function selectedProfileSnapshot(snapshot: RemoteWorkspaceSnapshot): {
 export function createClientWorkspace(options: ClientWorkspaceOptions) {
   const presentation = options.presentation ?? selectPresentation("full");
   let disposed = false;
+  let transportAvailable = options.initialSnapshot.connection === "connected";
   let view: WorkspaceView = options.initialApproval ? "approval" : "session";
   let runtimeSnapshot = options.initialSnapshot;
   let providerLabel = options.providerLabel ?? "No provider binding configured";
@@ -223,24 +224,32 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         refreshProfileActions();
         if (snapshot) applyProfileSnapshot(snapshot);
       },
+      () => transportAvailable,
     );
     unsubscribeEditor = editor.source.subscribe(invalidate);
     refreshProfileActions();
   }
 
   function refreshApprovalView(): void {
-    approvalView.update({ approval, status: approvalStatus, pendingDecision: approvalPending });
+    approvalView.update({
+      approval,
+      status: approvalStatus,
+      pendingDecision: approvalPending || !transportAvailable,
+    });
   }
 
   function applyProfileSnapshot(snapshot: RemoteWorkspaceSnapshot): void {
     if (disposed) return;
     const selected = selectedProfileSnapshot(snapshot);
-    const result = session.replaceSnapshot(selected.snapshotFrame, selected.runtime);
+    const runtime = transportAvailable
+      ? selected.runtime
+      : { ...selected.runtime, connection: "disconnected" as const };
+    const result = session.replaceSnapshot(selected.snapshotFrame, runtime);
     if (result.status !== "applied") {
       options.requestResync("profile-session-snapshot-rejected");
       return;
     }
-    runtimeSnapshot = selected.runtime;
+    runtimeSnapshot = runtime;
     providerLabel = snapshot.providerLabel;
     activeStop = snapshot.activeStop;
     shell.updateSnapshot(runtimeSnapshot);
@@ -260,14 +269,15 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     if (!options.profilePeer.listProfiles || !options.profilePeer.profileCommandId) return;
     for (const profile of options.profilePeer.listProfiles()) {
       const commandId = options.profilePeer.profileCommandId(profile.id);
-      actions[commandId] = () => (disposed ? undefined : editor.selectProfile(profile.id));
+      actions[commandId] = () =>
+        disposed || !transportAvailable ? undefined : editor.selectProfile(profile.id);
     }
   }
 
   function setApproval(next: PrivateRuntimeApproval | null, status: string): void {
     approval = next;
     approvalPending = false;
-    approvalStatus = status;
+    approvalStatus = !transportAvailable && next ? "Disconnected · approval unavailable" : status;
     refreshApprovalView();
     invalidate();
   }
@@ -277,6 +287,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     const peer = options.approvalPeer;
     if (
       disposed ||
+      !transportAvailable ||
       !target ||
       target.status !== "active" ||
       runtimeSnapshot.connection !== "connected" ||
@@ -320,7 +331,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
 
   function decideApproval(decision: "approve" | "deny"): void {
     const target = approval;
-    if (disposed || !target || approvalPending || !options.approvalPeer) return;
+    if (disposed || !transportAvailable || !target || approvalPending || !options.approvalPeer)
+      return;
     approvalPending = true;
     approvalStatus =
       decision === "approve" ? "Sending approval to runtime" : "Sending denial to runtime";
@@ -339,7 +351,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       () => {
         if (disposed || approval?.approvalId !== target.approvalId) return null;
         approvalPending = false;
-        approvalStatus = "Decision rejected · review the unchanged request";
+        approvalStatus =
+          runtimeSnapshot.connection === "connected"
+            ? "Decision rejected · review the unchanged request"
+            : "Connection lost · approval outcome unknown";
         refreshApprovalView();
         return null;
       },
@@ -478,6 +493,19 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     invalidate();
   }
 
+  function disconnect(): void {
+    if (disposed || !transportAvailable) return;
+    transportAvailable = false;
+    session.setConnection("disconnected");
+    if (approval) {
+      approvalStatus = approvalPending
+        ? "Connection lost · approval outcome unknown"
+        : "Disconnected · approval unavailable";
+      approvalPending = false;
+    }
+    refreshApprovalView();
+  }
+
   Object.assign(actions, {
     "workspace.session": showSession,
     "workspace.profiles": showProfiles,
@@ -489,9 +517,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "profile.close.request": () => {
       if (!disposed) editor.requestClose();
     },
-    "profile.close.save": () => {
-      if (!disposed) editor.saveAndClose();
-    },
+    "profile.close.save": () => (disposed ? undefined : editor.saveAndClose()),
     "profile.close.discard": () => {
       if (!disposed) editor.discardAndClose();
     },
@@ -563,8 +589,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     session,
     source,
     getPendingApproval: () => approval,
+    disconnect,
     receiveNotification(frame: Uint8Array): void {
-      if (disposed) return;
+      if (disposed || !transportAvailable) return;
       let envelope;
       try {
         envelope = parseRpcEnvelope(frame);
@@ -680,14 +707,15 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       nextStop: RemoteActiveStopTarget | undefined,
     ): void {
       if (disposed) return;
-      const result = session.replaceSnapshot(frame, next);
+      const runtime = transportAvailable ? next : { ...next, connection: "disconnected" as const };
+      const result = session.replaceSnapshot(frame, runtime);
       if (result.status !== "applied") {
         options.requestResync("runtime-snapshot-rejected");
         return;
       }
-      runtimeSnapshot = next;
+      runtimeSnapshot = runtime;
       activeStop = nextStop;
-      shell.updateSnapshot(next);
+      shell.updateSnapshot(runtime);
       if (pendingApproval) {
         view = "approval";
         setApproval(
