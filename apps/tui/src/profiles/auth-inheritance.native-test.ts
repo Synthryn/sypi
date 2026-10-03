@@ -1,17 +1,23 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
 import { testRender } from "@sytui/testing";
-import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
+import type { RemoteWorkspaceSnapshot } from "../../../../packages/client/src/remote-profile-peer.ts";
+import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
+import type { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
+import { openPrivateProfileCatalog } from "../../../../packages/runtime/src/profiles/private-store.ts";
 import type {
   FieldProvenance,
   ProfileDefinition,
-  ProfileEntry,
   ResolutionInput,
   SectionSchemas,
 } from "../../../../packages/runtime/src/profiles/resolve.ts";
 import { createProfileEditorPeer } from "./catalog-peer.ts";
-import { createProfileEditor } from "./editor.tsx";
+import { createProfileEditor, type ProfileEditorPeer } from "./editor.tsx";
 
 const schemas: SectionSchemas = {
   authReferences: {
@@ -26,13 +32,53 @@ const schemas: SectionSchemas = {
   pluginConfiguration: { kind: "namespaces" },
 };
 
-function available(
-  id: string,
-  displayName: string,
-  revision: string,
-  sections: ProfileDefinition["sections"],
-): ProfileEntry {
-  return { status: "available", definition: { id, displayName, revision, sections } };
+function createdProfile(
+  result: ReturnType<ProfileDraftCatalog["createProfile"]>,
+): ProfileDefinition {
+  if (result.status !== "created") throw new Error(result.error);
+  return result.profile;
+}
+
+function selectedProfileSnapshot(
+  profile: ProfileDefinition,
+  profiles: readonly ProfileDefinition[],
+): RemoteWorkspaceSnapshot {
+  const snapshotFrame = new TextEncoder().encode(
+    `${JSON.stringify({
+      kind: "snapshot",
+      version: { major: 1, minor: 0 },
+      identity: {
+        runtimeId: "profile-editor-native-test",
+        historyId: "profile-editor",
+        sessionId: profile.id,
+      },
+      cursor: "0",
+      state: {
+        submissions: [],
+        completedStreams: [],
+        waitingApprovals: [],
+        runtime: "quiescent",
+      },
+      recent: [],
+    })}\n`,
+  );
+  const replay = replayEventProjection(snapshotFrame, []);
+  if (replay.status !== "applied") throw new Error("profile selector snapshot was rejected");
+  return {
+    snapshotFrame,
+    runtime: {
+      connection: "connected",
+      profile: { id: profile.id, label: profile.displayName },
+      projection: replay.projection,
+      transcript: [],
+    },
+    profiles: profiles.map(({ id, displayName, revision }) => ({
+      id,
+      label: displayName,
+      revision,
+    })),
+    providerLabel: "test provider",
+  };
 }
 
 function assertAction(
@@ -46,49 +92,37 @@ function assertAction(
   assert.equal(action.value.pointer?.activated, true);
 }
 
-function assertCompactProvenance(
+function assertVisibleProvenance(
   frame: string,
   label: string,
   source: FieldProvenance | undefined,
 ): void {
   assert.ok(source, `${label} provenance is unavailable`);
-  const heading = `${label}: ${source.kind}`;
-  const identity = `${source.profileId ?? "configured"} @ ${source.revision}`;
-  const headingIndex = frame.indexOf(heading);
-  const identityIndex = frame.indexOf(identity, headingIndex + heading.length);
-  assert.ok(headingIndex >= 0, frame);
-  assert.ok(identityIndex > headingIndex, frame);
-  assert.ok(frame.slice(headingIndex, identityIndex).includes("\n"), frame);
+  const visibleRows = frame
+    .split("\n")
+    .map((row) => row.trim())
+    .join("");
+  const owner = source.profileId ?? "configured";
+  const heading = visibleRows.indexOf(`${label}: ${source.kind}`);
+  const ownerIndex = visibleRows.indexOf(owner, heading + label.length + source.kind.length + 2);
+  const separatorIndex = visibleRows.indexOf("@", ownerIndex + owner.length);
+  const revisionIndex = visibleRows.indexOf(source.revision, separatorIndex + 1);
+  assert.ok(heading >= 0, frame);
+  assert.ok(ownerIndex > heading, frame);
+  assert.ok(separatorIndex > ownerIndex, frame);
+  assert.ok(revisionIndex > separatorIndex, frame);
 }
 
-void test("profile auth inheritance controls keep independent section sources", async () => {
-  const catalog = new ProfileDraftCatalog({
-    profiles: new Map<string, ProfileEntry>([
-      [
-        "profile-work",
-        available("profile-work", "Work", "work-1", {
-          authReferences: { local: { modelReference: "configured-model" } },
-        }),
-      ],
-      [
-        "auth-base",
-        available("auth-base", "Authentication source", "auth-base-1", {
-          authReferences: {
-            local: {
-              credentialReference: "configured-credential",
-              modelReference: "configured-model",
-            },
-          },
-          appearance: { local: { theme: "light" } },
-        }),
-      ],
-      [
-        "appearance-base",
-        available("appearance-base", "Appearance source", "appearance-base-1", {
-          appearance: { local: { theme: "dark" } },
-        }),
-      ],
-    ]),
+void test("profile auth inheritance controls keep independent section sources", async (t) => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-auth-inheritance-"));
+  t.after(() => rmSync(temporary, { recursive: true, force: true }));
+  const workspaceDirectory = join(temporary, "workspace");
+  const stateDirectory = join(temporary, "private-state");
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  mkdirSync(stateDirectory, { mode: 0o700 });
+
+  const catalog = openPrivateProfileCatalog({
+    profiles: new Map(),
     schemas,
     builtin: {
       revision: "configured-1",
@@ -106,20 +140,80 @@ void test("profile auth inheritance controls keep independent section sources", 
       credential: new Set(["configured-credential"]),
       model: new Set(["configured-model"]),
     },
+    stateDirectory,
+    workspaceDirectory,
   });
+
+  const workProfile = createdProfile(
+    catalog.createProfile(randomUUID(), "Work", {
+      authReferences: { local: { modelReference: "configured-model" } },
+    }),
+  );
+  let authSourceProfile = createdProfile(
+    catalog.createProfile(randomUUID(), "Authentication source", {
+      authReferences: {
+        local: {
+          credentialReference: "configured-credential",
+          modelReference: "configured-model",
+        },
+      },
+      appearance: { local: { theme: "light" } },
+    }),
+  );
+  const appearanceSourceProfile = createdProfile(
+    catalog.createProfile(randomUUID(), "Appearance source", {
+      appearance: { local: { theme: "dark" } },
+    }),
+  );
+  const initialAuthSourceRevision = authSourceProfile.revision;
+  assert.equal(workProfile.id.length, 36);
+  assert.equal(authSourceProfile.id.length, 36);
+  assert.equal(appearanceSourceProfile.id.length, 36);
+  assert.equal(authSourceProfile.revision.length, 42);
+  assert.ok(authSourceProfile.revision.startsWith("saved:"));
+  const profileCommandIds = new Map(
+    catalog.listProfiles().map(({ id }) => [id, `profile.select.${randomUUID()}`]),
+  );
   const clientId = "auth-editor";
   const sourceClientId = "auth-source-editor";
+  const catalogPeer = createProfileEditorPeer(catalog, clientId);
+  const peer: ProfileEditorPeer = {
+    ...catalogPeer,
+    listProfiles: () =>
+      catalog.listProfiles().map(({ id, displayName }) => ({ id, label: displayName })),
+    profileCommandId: (profileId) => {
+      const commandId = profileCommandIds.get(profileId);
+      if (!commandId) throw new Error("profile selector command is unavailable");
+      return commandId;
+    },
+    async selectProfile(profileId) {
+      const entry = catalog.loadProfile(profileId);
+      if (entry?.status !== "available") throw new Error("selected profile is unavailable");
+      catalog.openDraft(clientId, profileId);
+      return selectedProfileSnapshot(entry.definition, catalog.listProfiles());
+    },
+  };
   const editor = createProfileEditor(
-    { id: "profile-work", label: "Work" },
-    createProfileEditorPeer(catalog, clientId),
+    { id: authSourceProfile.id, label: authSourceProfile.displayName },
+    peer,
     () => {},
   );
+  const profileSelectionActions: Record<string, () => Promise<void>> = {};
+  for (const { id } of catalog.listProfiles()) {
+    const commandId = profileCommandIds.get(id);
+    if (!commandId) throw new Error("profile selector command is unavailable");
+    profileSelectionActions[commandId] = () => editor.selectProfile(id);
+  }
   let renderer: ReturnType<typeof testRender>;
   try {
     renderer = testRender(editor.source, {
       viewport: { columns: 100, rows: 40 },
       actions: {
+        ...profileSelectionActions,
+        "profile.select.open": () => editor.openProfileOptions(),
+        "profile.select.close": () => editor.closeProfileOptions(),
         "profile.section.toggle": () => editor.toggleCompactSection(),
+        "profile.authReferences.detail.toggle": () => editor.toggleCompactAuthReferenceDetail(),
         "profile.authReferences.follow": () => editor.followAuthReferencesSource(),
         "profile.authReferences.freeze": () => editor.freezeAuthReferences(),
         "profile.authReferences.detach": () => editor.detachAuthReferences(),
@@ -150,18 +244,41 @@ void test("profile auth inheritance controls keep independent section sources", 
     await editor.source.whenIdle();
   }
 
-  function assertCompactReachable(role: "button" | "textbox", name: string): void {
+  function assertReachable(
+    role: "button" | "textbox",
+    name: string,
+    columns: number,
+    rows: number,
+  ): void {
     const bounds = renderer.screen.getByRole(role, { name }).node?.bounds;
-    assert.ok(bounds, `${name} has no native accessible bounds at 40x20`);
+    assert.ok(bounds, `${name} has no native accessible bounds at ${columns}x${rows}`);
     assert.ok(
       bounds.column >= 0 &&
         bounds.row >= 0 &&
         bounds.width > 0 &&
         bounds.height > 0 &&
-        bounds.column + bounds.width <= 40 &&
-        bounds.row + bounds.height <= 20,
-      `${name} is outside the 40x20 viewport`,
+        bounds.column + bounds.width <= columns &&
+        bounds.row + bounds.height <= rows,
+      `${name} is outside the ${columns}x${rows} viewport`,
     );
+  }
+
+  function assertCompactAuthControls(
+    columns: number,
+    rows: number,
+    detailToggleName: string,
+  ): void {
+    assertReachable("button", "Saved profiles", columns, rows);
+    assertReachable("textbox", "Auth reference follow source ID", columns, rows);
+    assertReachable("button", "Follow auth references", columns, rows);
+    assertReachable("button", "Freeze auth references", columns, rows);
+    assertReachable("button", "Detach auth references", columns, rows);
+    assertReachable("button", "Save", columns, rows);
+    assertReachable("button", "Discard", columns, rows);
+    assertReachable("button", "Create profile", columns, rows);
+    assertReachable("button", "Save as copy", columns, rows);
+    assertReachable("textbox", "New profile name", columns, rows);
+    assertReachable("button", detailToggleName, columns, rows);
   }
 
   try {
@@ -169,11 +286,29 @@ void test("profile auth inheritance controls keep independent section sources", 
     assert.equal(renderer.native.applied.columns, 100);
     assert.equal(renderer.native.applied.rows, 40);
 
+    const profilesControl = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Saved profiles" }),
+    );
+    assertAction(profilesControl, "profile.select.open");
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    const workCommandId = profileCommandIds.get(workProfile.id);
+    assert.ok(workCommandId);
+    const selectWork = await renderer.user.clickTarget(
+      renderer.screen.getByRole("option", { name: "Work" }),
+    );
+    assertAction(selectWork, workCommandId);
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    assert.ok(renderer.screen.captureText().includes("Profile: Work"));
+
     const initial = renderer.screen.captureText();
     assert.ok(initial.includes("Auth references: local / configured"), initial);
-    assert.ok(
-      initial.includes("Credential reference source: builtin configured @ configured-1"),
+    const initialProfile = catalog.resolve(clientId, workProfile.id);
+    assertVisibleProvenance(
       initial,
+      "Credential reference source",
+      initialProfile.sections.authReferences.provenance["/credentialReference"],
     );
     assert.ok(!initial.includes("configured-credential"), initial);
     assert.ok(!initial.includes("configured-model"), initial);
@@ -181,48 +316,55 @@ void test("profile auth inheritance controls keep independent section sources", 
 
     await chooseSource(
       "Auth reference follow source ID",
-      "auth-base",
+      authSourceProfile.id,
       "Follow auth references",
       "profile.authReferences.follow",
     );
-    let profile = catalog.resolve(clientId, "profile-work");
+    let profile = catalog.resolve(clientId, workProfile.id);
     assert.equal(
       profile.sections.authReferences.values["credentialReference"],
       "configured-credential",
     );
     assert.equal(
       profile.sections.authReferences.provenance["/credentialReference"]?.profileId,
-      "auth-base",
+      authSourceProfile.id,
     );
     assert.equal(
       profile.sections.authReferences.provenance["/credentialReference"]?.revision,
-      "auth-base-1",
+      authSourceProfile.revision,
     );
     assert.equal(profile.sections.appearance.values["theme"], "light");
     let frame = renderer.screen.captureText();
-    assert.ok(frame.includes("Auth references: follow auth-base"), frame);
-    assert.ok(frame.includes("Credential reference source: saved auth-base @ auth-base-1"), frame);
+    assert.ok(frame.includes(`Auth references: follow ${authSourceProfile.id}`), frame);
+    assertVisibleProvenance(
+      frame,
+      "Credential reference source",
+      profile.sections.authReferences.provenance["/credentialReference"],
+    );
     assert.ok(!frame.includes("configured-credential"), frame);
     assert.ok(!frame.includes("configured-model"), frame);
 
     await chooseSource(
       "Appearance follow source ID",
-      "appearance-base",
+      appearanceSourceProfile.id,
       "Follow appearance source",
       "profile.appearance.follow",
     );
-    profile = catalog.resolve(clientId, "profile-work");
+    profile = catalog.resolve(clientId, workProfile.id);
     assert.equal(profile.sections.appearance.values["theme"], "dark");
-    assert.equal(profile.sections.appearance.provenance["/theme"]?.profileId, "appearance-base");
+    assert.equal(
+      profile.sections.appearance.provenance["/theme"]?.profileId,
+      appearanceSourceProfile.id,
+    );
     assert.equal(
       profile.sections.authReferences.provenance["/credentialReference"]?.profileId,
-      "auth-base",
+      authSourceProfile.id,
     );
 
-    const saved = catalog.saveDraft(clientId, "profile-work");
+    const saved = catalog.saveDraft(clientId, workProfile.id);
     assert.equal(saved.status, "saved");
-    const authSourceDraft = catalog.openDraft(sourceClientId, "auth-base");
-    catalog.updateDraft(sourceClientId, "auth-base", {
+    const authSourceDraft = catalog.openDraft(sourceClientId, authSourceProfile.id);
+    catalog.updateDraft(sourceClientId, authSourceProfile.id, {
       ...authSourceDraft.sections,
       authReferences: {
         local: {
@@ -231,35 +373,42 @@ void test("profile auth inheritance controls keep independent section sources", 
         },
       },
     });
-    assert.equal(catalog.saveDraft(sourceClientId, "auth-base").status, "saved");
-    const currentSourceRevision = catalog.resolve(clientId, "profile-work").sections.authReferences
+    const updatedAuthSource = catalog.saveDraft(sourceClientId, authSourceProfile.id);
+    assert.equal(updatedAuthSource.status, "saved");
+    if (updatedAuthSource.status !== "saved") throw new Error("auth source save failed");
+    authSourceProfile = updatedAuthSource.profile;
+    const currentSourceRevision = catalog.resolve(clientId, workProfile.id).sections.authReferences
       .provenance["/credentialReference"]?.revision;
-    assert.notEqual(currentSourceRevision, "auth-base-1");
-    editor.updateSelectedProfile({ id: "profile-work", label: "Work" });
+    assert.notEqual(currentSourceRevision, initialAuthSourceRevision);
+    assert.equal(currentSourceRevision, authSourceProfile.revision);
+    editor.updateSelectedProfile({ id: workProfile.id, label: workProfile.displayName });
     await editor.source.whenIdle();
     frame = renderer.screen.captureText();
-    assert.ok(
-      frame.includes(`Credential reference source: saved auth-base @ ${currentSourceRevision}`),
+    assertVisibleProvenance(
       frame,
+      "Credential reference source",
+      catalog.resolve(clientId, workProfile.id).sections.authReferences.provenance[
+        "/credentialReference"
+      ],
     );
-    assert.ok(frame.includes("Auth references: follow auth-base"), frame);
+    assert.ok(frame.includes(`Auth references: follow ${authSourceProfile.id}`), frame);
     assert.ok(frame.includes("Appearance: dark"), frame);
 
-    const appearanceBeforeFreeze = catalog.getDraft(clientId, "profile-work")?.sections.appearance;
+    const appearanceBeforeFreeze = catalog.getDraft(clientId, workProfile.id)?.sections.appearance;
     const freeze = await renderer.user.clickTarget(
       renderer.screen.getByRole("button", { name: "Freeze auth references" }),
     );
     assertAction(freeze, "profile.authReferences.freeze");
     await renderer.user.idle();
     await editor.source.whenIdle();
-    const frozenDraft = catalog.getDraft(clientId, "profile-work");
+    const frozenDraft = catalog.getDraft(clientId, workProfile.id);
     assert.equal(frozenDraft?.sections.authReferences?.source?.kind, "snapshot");
     assert.deepEqual(frozenDraft?.sections.appearance, appearanceBeforeFreeze);
-    profile = catalog.resolve(clientId, "profile-work");
+    profile = catalog.resolve(clientId, workProfile.id);
     assert.equal(profile.sections.appearance.values["theme"], "dark");
     assert.equal(
       profile.sections.authReferences.provenance["/credentialReference"]?.profileId,
-      "auth-base",
+      authSourceProfile.id,
     );
     assert.equal(
       profile.sections.authReferences.provenance["/credentialReference"]?.revision,
@@ -272,14 +421,14 @@ void test("profile auth inheritance controls keep independent section sources", 
     assertAction(detach, "profile.authReferences.detach");
     await renderer.user.idle();
     await editor.source.whenIdle();
-    const detachedDraft = catalog.getDraft(clientId, "profile-work");
+    const detachedDraft = catalog.getDraft(clientId, workProfile.id);
     assert.equal(detachedDraft?.sections.authReferences?.source?.kind, "none");
     assert.deepEqual(
       { ...detachedDraft?.sections.authReferences?.local },
       { modelReference: "configured-model" },
     );
     assert.deepEqual(detachedDraft?.sections.appearance, appearanceBeforeFreeze);
-    profile = catalog.resolve(clientId, "profile-work");
+    profile = catalog.resolve(clientId, workProfile.id);
     assert.equal(
       profile.sections.authReferences.values["credentialReference"],
       "configured-credential",
@@ -296,11 +445,12 @@ void test("profile auth inheritance controls keep independent section sources", 
     await editor.source.whenIdle();
     assert.equal(renderer.native.applied.columns, 40);
     assert.equal(renderer.native.applied.rows, 20);
-    assertCompactReachable("button", "Create profile");
-    assertCompactReachable("button", "Save");
-    assertCompactReachable("button", "Discard");
-    assertCompactReachable("button", "Save as copy");
-    assertCompactReachable("textbox", "New profile name");
+    assertReachable("button", "Saved profiles", 40, 20);
+    assertReachable("button", "Create profile", 40, 20);
+    assertReachable("button", "Save", 40, 20);
+    assertReachable("button", "Discard", 40, 20);
+    assertReachable("button", "Save as copy", 40, 20);
+    assertReachable("textbox", "New profile name", 40, 20);
     frame = renderer.screen.captureText();
     assert.ok(frame.includes("Appearance: dark"), frame);
 
@@ -311,53 +461,96 @@ void test("profile auth inheritance controls keep independent section sources", 
     await renderer.user.idle();
     await editor.source.whenIdle();
     frame = renderer.screen.captureText();
-    assert.ok(frame.includes("Auth: local / configured"), frame);
-    profile = catalog.resolve(clientId, "profile-work");
-    assertCompactProvenance(
+    assert.ok(frame.includes("Auth"), frame);
+    profile = catalog.resolve(clientId, workProfile.id);
+    assertVisibleProvenance(
       frame,
       "Credential reference source",
       profile.sections.authReferences.provenance["/credentialReference"],
-    );
-    assertCompactProvenance(
-      frame,
-      "Model reference source",
-      profile.sections.authReferences.provenance["/modelReference"],
     );
     assert.ok(!frame.includes("Appearance: dark"), frame);
     assert.ok(!frame.includes("configured-credential"), frame);
     assert.ok(!frame.includes("configured-model"), frame);
-    assertCompactReachable("textbox", "Auth reference follow source ID");
-    assertCompactReachable("button", "Follow auth references");
-    assertCompactReachable("button", "Create profile");
-    assertCompactReachable("button", "Save");
-    assertCompactReachable("button", "Discard");
-    assertCompactReachable("button", "Save as copy");
-    assertCompactReachable("textbox", "New profile name");
+    assertReachable("button", "Show model reference provenance", 40, 20);
+    assertReachable("textbox", "Auth reference follow source ID", 40, 20);
+    assertReachable("button", "Follow auth references", 40, 20);
+    assertReachable("button", "Create profile", 40, 20);
+    assertReachable("button", "Save", 40, 20);
+    assertReachable("button", "Discard", 40, 20);
+    assertReachable("button", "Save as copy", 40, 20);
+    assertReachable("textbox", "New profile name", 40, 20);
+
+    const showModelDetail = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Show model reference provenance" }),
+    );
+    assertAction(showModelDetail, "profile.authReferences.detail.toggle");
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    frame = renderer.screen.captureText();
+    assertVisibleProvenance(
+      frame,
+      "Model reference source",
+      profile.sections.authReferences.provenance["/modelReference"],
+    );
+    assertReachable("button", "Show credential reference provenance", 40, 20);
     await chooseSource(
       "Auth reference follow source ID",
-      "auth-base",
+      authSourceProfile.id,
       "Follow auth references",
       "profile.authReferences.follow",
     );
-    profile = catalog.resolve(clientId, "profile-work");
+    profile = catalog.resolve(clientId, workProfile.id);
     assert.equal(
       profile.sections.authReferences.provenance["/credentialReference"]?.profileId,
-      "auth-base",
+      authSourceProfile.id,
     );
     frame = renderer.screen.captureText();
-    assertCompactProvenance(
-      frame,
-      "Credential reference source",
-      profile.sections.authReferences.provenance["/credentialReference"],
-    );
-    assertCompactProvenance(
+    assertVisibleProvenance(
       frame,
       "Model reference source",
       profile.sections.authReferences.provenance["/modelReference"],
     );
     assert.equal(profile.sections.appearance.values["theme"], "dark");
-    assertCompactReachable("button", "Freeze auth references");
-    assertCompactReachable("button", "Detach auth references");
+    const showCredentialDetail = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Show credential reference provenance" }),
+    );
+    assertAction(showCredentialDetail, "profile.authReferences.detail.toggle");
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    frame = renderer.screen.captureText();
+    assertVisibleProvenance(
+      frame,
+      "Credential reference source",
+      profile.sections.authReferences.provenance["/credentialReference"],
+    );
+    assertCompactAuthControls(40, 20, "Show model reference provenance");
+
+    const compactWideResize = await renderer.user.resize({ columns: 100, rows: 32 });
+    assert.ok(compactWideResize.ok);
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    assert.equal(renderer.native.applied.columns, 100);
+    assert.equal(renderer.native.applied.rows, 32);
+    frame = renderer.screen.captureText();
+    assertVisibleProvenance(
+      frame,
+      "Credential reference source",
+      profile.sections.authReferences.provenance["/credentialReference"],
+    );
+    assertCompactAuthControls(100, 32, "Show model reference provenance");
+    const showModelAtShortWide = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Show model reference provenance" }),
+    );
+    assertAction(showModelAtShortWide, "profile.authReferences.detail.toggle");
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    frame = renderer.screen.captureText();
+    assertVisibleProvenance(
+      frame,
+      "Model reference source",
+      profile.sections.authReferences.provenance["/modelReference"],
+    );
+    assertCompactAuthControls(100, 32, "Show credential reference provenance");
 
     const showAppearance = await renderer.user.clickTarget(
       renderer.screen.getByRole("button", { name: "Show appearance controls" }),
@@ -367,14 +560,15 @@ void test("profile auth inheritance controls keep independent section sources", 
     await editor.source.whenIdle();
     frame = renderer.screen.captureText();
     assert.ok(frame.includes("Appearance: dark"), frame);
+    assert.ok(!frame.includes("Credential reference source"), frame);
     assert.equal(
-      catalog.resolve(clientId, "profile-work").sections.appearance.values["theme"],
+      catalog.resolve(clientId, workProfile.id).sections.appearance.values["theme"],
       "dark",
     );
   } finally {
     assert.equal(renderer.dispose().ok, true);
     editor.dispose();
-    catalog.discardDraft(clientId, "profile-work");
-    catalog.discardDraft(sourceClientId, "auth-base");
+    catalog.discardDraft(clientId, workProfile.id);
+    catalog.discardDraft(sourceClientId, authSourceProfile.id);
   }
 });

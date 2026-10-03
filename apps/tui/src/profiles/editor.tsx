@@ -7,6 +7,7 @@ import {
   ConfirmDialog,
   Input,
   Panel,
+  RichText,
   Select,
   Stack,
   StatusBar,
@@ -119,16 +120,18 @@ function authReferencesSourceLabel(
   return kind === "none" ? "local / configured" : "unavailable";
 }
 
-function authReferenceProvenanceText(
+function authReferenceProvenanceBlocks(
   label: string,
   source: FieldProvenance | undefined,
-  compact: boolean,
-): string {
-  if (!source) return `${label}: unavailable`;
+): readonly { readonly kind: "paragraph"; readonly text: string }[] {
+  if (!source) return [{ kind: "paragraph", text: `${label}: unavailable` }];
   const owner = source.profileId ?? "configured";
   const state = source.state === "removed" ? " · removed" : "";
   const identity = `${owner} @ ${source.revision}${state}`;
-  return compact ? `${label}: ${source.kind}\n${identity}` : `${label}: ${source.kind} ${identity}`;
+  return [
+    { kind: "paragraph", text: `${label}: ${source.kind}` },
+    { kind: "paragraph", text: identity },
+  ];
 }
 
 function appearanceFollowRejection(
@@ -201,6 +204,7 @@ export function createProfileEditor(
   let appearanceSourceError: string | undefined;
   let authReferencesSourceError: string | undefined;
   let compactSection: "appearance" | "authReferences" = "appearance";
+  let compactAuthReferenceDetail: "credentialReference" | "modelReference" = "credentialReference";
   const profileDeletionStates = new Map<string, "pending" | "deleted" | "unknown">();
   const profileName = new TextInputController({ maxLength: 120 });
   const appearanceSourceId = new TextInputController();
@@ -374,13 +378,26 @@ export function createProfileEditor(
         ? { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } }
         : undefined;
       const compactInputProps = compactInputStyle === undefined ? {} : { style: compactInputStyle };
-      const compactSectionTitle =
-        compactSection === "appearance" ? `Appearance: ${theme}` : `Auth: ${authReferencesSource}`;
+      const compactSectionTitle = compactSection === "appearance" ? `Appearance: ${theme}` : "Auth";
       const compactSectionButtonText = compactSection === "appearance" ? "Auth" : "Appearance";
       const compactSectionButtonLabel =
         compactSection === "appearance"
           ? "Show authentication controls"
           : "Show appearance controls";
+      const compactAuthReferenceSource =
+        compactAuthReferenceDetail === "credentialReference"
+          ? credentialReferenceSource
+          : modelReferenceSource;
+      const compactAuthReferenceLabel =
+        compactAuthReferenceDetail === "credentialReference"
+          ? "Credential reference source"
+          : "Model reference source";
+      const compactAuthReferenceToggleText =
+        compactAuthReferenceDetail === "credentialReference" ? "Model" : "Credential";
+      const compactAuthReferenceToggleLabel =
+        compactAuthReferenceDetail === "credentialReference"
+          ? "Show model reference provenance"
+          : "Show credential reference provenance";
       const failed = /conflict|failed|invalid|required/u.test(status);
 
       return (
@@ -466,6 +483,19 @@ export function createProfileEditor(
             {compact ? (
               <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
                 <Text className="fg-accent bold" text={compactSectionTitle} tone="accent" />
+                {compactSection === "authReferences" ? (
+                  <Button
+                    label={compactAuthReferenceToggleLabel}
+                    commandId="profile.authReferences.detail.toggle"
+                    disabled={
+                      saving || profileState !== "available" || closePromptOpen || deletePromptOpen
+                    }
+                    className="bg-raised"
+                    {...compactButtonProps(compactAuthReferenceToggleText)}
+                  >
+                    {compactAuthReferenceToggleText}
+                  </Button>
+                ) : null}
                 <Button
                   label={compactSectionButtonLabel}
                   commandId="profile.section.toggle"
@@ -563,24 +593,44 @@ export function createProfileEditor(
             {showAuthReferencesControls ? (
               <>
                 {!compact ? <Text text={`Auth references: ${authReferencesSource}`} /> : null}
-                <Text
-                  className="fg-muted"
-                  text={authReferenceProvenanceText(
-                    "Credential reference source",
-                    credentialReferenceSource,
-                    compact,
-                  )}
-                  tone="muted"
-                />
-                <Text
-                  className="fg-muted"
-                  text={authReferenceProvenanceText(
-                    "Model reference source",
-                    modelReferenceSource,
-                    compact,
-                  )}
-                  tone="muted"
-                />
+                {compact ? (
+                  <RichText
+                    className="fg-muted"
+                    label={compactAuthReferenceLabel}
+                    columns={Math.max(1, columns - 4)}
+                    wrap
+                    gap={0}
+                    blocks={authReferenceProvenanceBlocks(
+                      compactAuthReferenceLabel,
+                      compactAuthReferenceSource,
+                    )}
+                  />
+                ) : (
+                  <>
+                    <RichText
+                      className="fg-muted"
+                      label="Credential reference source"
+                      columns={Math.max(1, columns - 4)}
+                      wrap
+                      gap={0}
+                      blocks={authReferenceProvenanceBlocks(
+                        "Credential reference source",
+                        credentialReferenceSource,
+                      )}
+                    />
+                    <RichText
+                      className="fg-muted"
+                      label="Model reference source"
+                      columns={Math.max(1, columns - 4)}
+                      wrap
+                      gap={0}
+                      blocks={authReferenceProvenanceBlocks(
+                        "Model reference source",
+                        modelReferenceSource,
+                      )}
+                    />
+                  </>
+                )}
                 {authReferencesSourceError ? (
                   <Text
                     className="fg-danger"
@@ -928,6 +978,23 @@ export function createProfileEditor(
       )
         return;
       compactSection = compactSection === "appearance" ? "authReferences" : "appearance";
+      refresh();
+    },
+    toggleCompactAuthReferenceDetail(): void {
+      if (
+        disposed ||
+        closed ||
+        saving ||
+        profileState !== "available" ||
+        compactSection !== "authReferences" ||
+        closePromptOpen ||
+        deletePromptOpen
+      )
+        return;
+      compactAuthReferenceDetail =
+        compactAuthReferenceDetail === "credentialReference"
+          ? "modelReference"
+          : "credentialReference";
       refresh();
     },
     openProfileOptions(): void {
