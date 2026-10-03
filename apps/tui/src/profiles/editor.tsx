@@ -119,11 +119,16 @@ function authReferencesSourceLabel(
   return kind === "none" ? "local / configured" : "unavailable";
 }
 
-function authReferenceProvenanceText(label: string, source: FieldProvenance | undefined): string {
+function authReferenceProvenanceText(
+  label: string,
+  source: FieldProvenance | undefined,
+  compact: boolean,
+): string {
   if (!source) return `${label}: unavailable`;
   const owner = source.profileId ?? "configured";
   const state = source.state === "removed" ? " · removed" : "";
-  return `${label}: ${source.kind} ${owner} @ ${source.revision}${state}`;
+  const identity = `${owner} @ ${source.revision}${state}`;
+  return compact ? `${label}: ${source.kind}\n${identity}` : `${label}: ${source.kind} ${identity}`;
 }
 
 function appearanceFollowRejection(
@@ -195,6 +200,7 @@ export function createProfileEditor(
   let profileState: "available" | "pending" | "deleted" | "unknown" = "available";
   let appearanceSourceError: string | undefined;
   let authReferencesSourceError: string | undefined;
+  let compactSection: "appearance" | "authReferences" = "appearance";
   const profileDeletionStates = new Map<string, "pending" | "deleted" | "unknown">();
   const profileName = new TextInputController({ maxLength: 120 });
   const appearanceSourceId = new TextInputController();
@@ -205,7 +211,9 @@ export function createProfileEditor(
     render: (_state, context) => {
       const columns = context?.viewport.columns ?? 80;
       const rows = context?.viewport.rows ?? 24;
-      const compact = columns <= 40 || rows <= 25;
+      const compact = columns <= 40 || rows < 40;
+      const showAppearanceControls = !compact || compactSection === "appearance";
+      const showAuthReferencesControls = !compact || compactSection === "authReferences";
       const appearanceSourceInputWidth = Math.min(48, Math.max(10, columns - 22));
       const theme = themeValue(resolved);
       const provenance = resolved?.sections.appearance.provenance["/theme"];
@@ -366,6 +374,13 @@ export function createProfileEditor(
         ? { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } }
         : undefined;
       const compactInputProps = compactInputStyle === undefined ? {} : { style: compactInputStyle };
+      const compactSectionTitle =
+        compactSection === "appearance" ? `Appearance: ${theme}` : `Auth: ${authReferencesSource}`;
+      const compactSectionButtonText = compactSection === "appearance" ? "Auth" : "Appearance";
+      const compactSectionButtonLabel =
+        compactSection === "appearance"
+          ? "Show authentication controls"
+          : "Show appearance controls";
       const failed = /conflict|failed|invalid|required/u.test(status);
 
       return (
@@ -448,12 +463,24 @@ export function createProfileEditor(
               <Text className="fg-accent bold" text={`Profile: ${identity.label}`} tone="accent" />
               <Text className="fg-muted" text={`ID: ${identity.id}`} tone="muted" />
             </Stack>
-            <Text text={`Appearance: ${theme}`} />
-            <Text
-              className="fg-muted"
-              text={sourceText(identity, provenance, columns, compact)}
-              tone="muted"
-            />
+            {compact ? (
+              <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                <Text className="fg-accent bold" text={compactSectionTitle} tone="accent" />
+                <Button
+                  label={compactSectionButtonLabel}
+                  commandId="profile.section.toggle"
+                  disabled={
+                    saving || profileState !== "available" || closePromptOpen || deletePromptOpen
+                  }
+                  className="bg-raised"
+                  {...compactButtonProps(compactSectionButtonText)}
+                >
+                  {compactSectionButtonText}
+                </Button>
+              </Stack>
+            ) : (
+              <Text text={`Appearance: ${theme}`} />
+            )}
             {resolved?.draftError ? (
               <Text
                 className="fg-danger"
@@ -461,138 +488,156 @@ export function createProfileEditor(
                 tone="danger"
               />
             ) : null}
-            <Switch
-              columns={columns}
-              label="Dark appearance"
-              checked={theme === "dark"}
-              disabled={!canEdit || saving}
-              commandId="profile.theme.toggle"
-              {...compactInputProps}
-            />
-            <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-              <Button
-                label={hasThemeRevert ? "Revert theme" : "Theme revert unsupported"}
-                commandId="profile.theme.revert"
-                disabled={!canRevertTheme}
-                className="bg-raised"
-                {...compactButtonProps(hasThemeRevert ? "Revert theme" : "Revert unsupported")}
-              >
-                {hasThemeRevert ? "Revert theme" : "Revert unsupported"}
-              </Button>
-              <Button
-                label={appearanceFreezeLabel}
-                commandId="profile.appearance.freeze"
-                disabled={!canFreezeAppearance}
-                className="bg-raised"
-                {...compactButtonProps(appearanceFreezeText)}
-              >
-                {appearanceFreezeText}
-              </Button>
-              <Button
-                label={appearanceDetachLabel}
-                commandId="profile.appearance.detach"
-                disabled={!canDetachAppearance}
-                className="bg-raised"
-                {...compactButtonProps(appearanceDetachText)}
-              >
-                {appearanceDetachText}
-              </Button>
-            </Stack>
-            <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-              <Text className="fg-muted" text="Follow ID:" tone="muted" />
-              <Input
-                controller={appearanceSourceId}
-                disabled={!canChooseAppearanceSource}
-                label="Appearance follow source ID"
-                placeholder="Saved profile ID"
-                style={{
-                  layout: {
-                    width: { kind: "cells", value: appearanceSourceInputWidth },
-                    ...compactInputStyle?.layout,
-                  },
-                }}
-              />
-              <Button
-                label={
-                  hasAppearanceFollow ? "Follow appearance source" : "Source choice unsupported"
-                }
-                commandId="profile.appearance.follow"
-                disabled={!canChooseAppearanceSource}
-                className="bg-raised"
-                style={{ layout: { width: { kind: "cells", value: 8 } } }}
-              >
-                Set
-              </Button>
-            </Stack>
-            <Text text={`Auth references: ${authReferencesSource}`} />
-            <Text
-              className="fg-muted"
-              text={authReferenceProvenanceText(
-                "Credential reference source",
-                credentialReferenceSource,
-              )}
-              tone="muted"
-            />
-            <Text
-              className="fg-muted"
-              text={authReferenceProvenanceText("Model reference source", modelReferenceSource)}
-              tone="muted"
-            />
-            {authReferencesSourceError ? (
-              <Text
-                className="fg-danger"
-                text="Auth reference source rejected · draft kept"
-                tone="danger"
-              />
+            {showAppearanceControls ? (
+              <>
+                <Text
+                  className="fg-muted"
+                  text={sourceText(identity, provenance, columns, compact)}
+                  tone="muted"
+                />
+                <Switch
+                  columns={columns}
+                  label="Dark appearance"
+                  checked={theme === "dark"}
+                  disabled={!canEdit || saving}
+                  commandId="profile.theme.toggle"
+                  {...compactInputProps}
+                />
+                <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                  <Button
+                    label={hasThemeRevert ? "Revert theme" : "Theme revert unsupported"}
+                    commandId="profile.theme.revert"
+                    disabled={!canRevertTheme}
+                    className="bg-raised"
+                    {...compactButtonProps(hasThemeRevert ? "Revert theme" : "Revert unsupported")}
+                  >
+                    {hasThemeRevert ? "Revert theme" : "Revert unsupported"}
+                  </Button>
+                  <Button
+                    label={appearanceFreezeLabel}
+                    commandId="profile.appearance.freeze"
+                    disabled={!canFreezeAppearance}
+                    className="bg-raised"
+                    {...compactButtonProps(appearanceFreezeText)}
+                  >
+                    {appearanceFreezeText}
+                  </Button>
+                  <Button
+                    label={appearanceDetachLabel}
+                    commandId="profile.appearance.detach"
+                    disabled={!canDetachAppearance}
+                    className="bg-raised"
+                    {...compactButtonProps(appearanceDetachText)}
+                  >
+                    {appearanceDetachText}
+                  </Button>
+                </Stack>
+                <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                  <Text className="fg-muted" text="Follow ID:" tone="muted" />
+                  <Input
+                    controller={appearanceSourceId}
+                    disabled={!canChooseAppearanceSource}
+                    label="Appearance follow source ID"
+                    placeholder="Saved profile ID"
+                    style={{
+                      layout: {
+                        width: { kind: "cells", value: appearanceSourceInputWidth },
+                        ...compactInputStyle?.layout,
+                      },
+                    }}
+                  />
+                  <Button
+                    label={
+                      hasAppearanceFollow ? "Follow appearance source" : "Source choice unsupported"
+                    }
+                    commandId="profile.appearance.follow"
+                    disabled={!canChooseAppearanceSource}
+                    className="bg-raised"
+                    style={{ layout: { width: { kind: "cells", value: 8 } } }}
+                  >
+                    Set
+                  </Button>
+                </Stack>
+              </>
             ) : null}
-            <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-              <Button
-                label={authReferencesFreezeLabel}
-                commandId="profile.authReferences.freeze"
-                disabled={!canFreezeAuthReferences}
-                className="bg-raised"
-                {...compactButtonProps(authReferencesFreezeText)}
-              >
-                {authReferencesFreezeText}
-              </Button>
-              <Button
-                label={authReferencesDetachLabel}
-                commandId="profile.authReferences.detach"
-                disabled={!canDetachAuthReferences}
-                className="bg-raised"
-                {...compactButtonProps(authReferencesDetachText)}
-              >
-                {authReferencesDetachText}
-              </Button>
-            </Stack>
-            <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-              <Text className="fg-muted" text="Follow auth:" tone="muted" />
-              <Input
-                controller={authReferencesSourceId}
-                disabled={!canChooseAuthReferencesSource}
-                label="Auth reference follow source ID"
-                placeholder="Saved profile ID"
-                style={{
-                  layout: {
-                    width: { kind: "cells", value: appearanceSourceInputWidth },
-                    ...compactInputStyle?.layout,
-                  },
-                }}
-              />
-              <Button
-                label={
-                  hasAuthReferencesFollow
-                    ? "Follow auth references"
-                    : "Auth source choice unsupported"
-                }
-                commandId="profile.authReferences.follow"
-                disabled={!canChooseAuthReferencesSource}
-                className="bg-raised"
-                style={{ layout: { width: { kind: "cells", value: 8 } } }}
-              >
-                Set
-              </Button>
-            </Stack>
+            {showAuthReferencesControls ? (
+              <>
+                {!compact ? <Text text={`Auth references: ${authReferencesSource}`} /> : null}
+                <Text
+                  className="fg-muted"
+                  text={authReferenceProvenanceText(
+                    "Credential reference source",
+                    credentialReferenceSource,
+                    compact,
+                  )}
+                  tone="muted"
+                />
+                <Text
+                  className="fg-muted"
+                  text={authReferenceProvenanceText(
+                    "Model reference source",
+                    modelReferenceSource,
+                    compact,
+                  )}
+                  tone="muted"
+                />
+                {authReferencesSourceError ? (
+                  <Text
+                    className="fg-danger"
+                    text="Auth reference source rejected · draft kept"
+                    tone="danger"
+                  />
+                ) : null}
+                <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                  <Button
+                    label={authReferencesFreezeLabel}
+                    commandId="profile.authReferences.freeze"
+                    disabled={!canFreezeAuthReferences}
+                    className="bg-raised"
+                    {...compactButtonProps(authReferencesFreezeText)}
+                  >
+                    {authReferencesFreezeText}
+                  </Button>
+                  <Button
+                    label={authReferencesDetachLabel}
+                    commandId="profile.authReferences.detach"
+                    disabled={!canDetachAuthReferences}
+                    className="bg-raised"
+                    {...compactButtonProps(authReferencesDetachText)}
+                  >
+                    {authReferencesDetachText}
+                  </Button>
+                </Stack>
+                <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                  <Text className="fg-muted" text="Follow auth:" tone="muted" />
+                  <Input
+                    controller={authReferencesSourceId}
+                    disabled={!canChooseAuthReferencesSource}
+                    label="Auth reference follow source ID"
+                    placeholder="Saved profile ID"
+                    style={{
+                      layout: {
+                        width: { kind: "cells", value: appearanceSourceInputWidth },
+                        ...compactInputStyle?.layout,
+                      },
+                    }}
+                  />
+                  <Button
+                    label={
+                      hasAuthReferencesFollow
+                        ? "Follow auth references"
+                        : "Auth source choice unsupported"
+                    }
+                    commandId="profile.authReferences.follow"
+                    disabled={!canChooseAuthReferencesSource}
+                    className="bg-raised"
+                    style={{ layout: { width: { kind: "cells", value: 8 } } }}
+                  >
+                    Set
+                  </Button>
+                </Stack>
+              </>
+            ) : null}
             <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
               <Button
                 label="Discard"
@@ -872,6 +917,19 @@ export function createProfileEditor(
 
   return {
     source,
+    toggleCompactSection(): void {
+      if (
+        disposed ||
+        closed ||
+        saving ||
+        profileState !== "available" ||
+        closePromptOpen ||
+        deletePromptOpen
+      )
+        return;
+      compactSection = compactSection === "appearance" ? "authReferences" : "appearance";
+      refresh();
+    },
     openProfileOptions(): void {
       if (disposed || closed || saving || !peer.listProfiles) return;
       profilesOpen = true;

@@ -535,6 +535,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "profile.authReferences.follow": () => {
       if (!disposed) editor.followAuthReferencesSource();
     },
+    "profile.section.toggle": () => {
+      if (!disposed) editor.toggleCompactSection();
+    },
     "profile.discard": () => (disposed ? undefined : editor.discard()),
     "profile.save": () => (disposed ? undefined : editor.save()),
     "profile.create": () => (disposed ? undefined : editor.create()),

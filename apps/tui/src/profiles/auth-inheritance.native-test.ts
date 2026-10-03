@@ -4,6 +4,7 @@ import test from "node:test";
 import { testRender } from "@sytui/testing";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import type {
+  FieldProvenance,
   ProfileDefinition,
   ProfileEntry,
   ResolutionInput,
@@ -43,6 +44,21 @@ function assertAction(
   assert.equal(action.value.route, "pointer");
   assert.equal(action.value.command?.commandId, commandId);
   assert.equal(action.value.pointer?.activated, true);
+}
+
+function assertCompactProvenance(
+  frame: string,
+  label: string,
+  source: FieldProvenance | undefined,
+): void {
+  assert.ok(source, `${label} provenance is unavailable`);
+  const heading = `${label}: ${source.kind}`;
+  const identity = `${source.profileId ?? "configured"} @ ${source.revision}`;
+  const headingIndex = frame.indexOf(heading);
+  const identityIndex = frame.indexOf(identity, headingIndex + heading.length);
+  assert.ok(headingIndex >= 0, frame);
+  assert.ok(identityIndex > headingIndex, frame);
+  assert.ok(frame.slice(headingIndex, identityIndex).includes("\n"), frame);
 }
 
 void test("profile auth inheritance controls keep independent section sources", async () => {
@@ -103,6 +119,7 @@ void test("profile auth inheritance controls keep independent section sources", 
     renderer = testRender(editor.source, {
       viewport: { columns: 100, rows: 40 },
       actions: {
+        "profile.section.toggle": () => editor.toggleCompactSection(),
         "profile.authReferences.follow": () => editor.followAuthReferencesSource(),
         "profile.authReferences.freeze": () => editor.freezeAuthReferences(),
         "profile.authReferences.detach": () => editor.detachAuthReferences(),
@@ -131,6 +148,20 @@ void test("profile auth inheritance controls keep independent section sources", 
     assertAction(action, commandId);
     await renderer.user.idle();
     await editor.source.whenIdle();
+  }
+
+  function assertCompactReachable(role: "button" | "textbox", name: string): void {
+    const bounds = renderer.screen.getByRole(role, { name }).node?.bounds;
+    assert.ok(bounds, `${name} has no native accessible bounds at 40x20`);
+    assert.ok(
+      bounds.column >= 0 &&
+        bounds.row >= 0 &&
+        bounds.width > 0 &&
+        bounds.height > 0 &&
+        bounds.column + bounds.width <= 40 &&
+        bounds.row + bounds.height <= 20,
+      `${name} is outside the 40x20 viewport`,
+    );
   }
 
   try {
@@ -258,6 +289,88 @@ void test("profile auth inheritance controls keep independent section sources", 
     frame = renderer.screen.captureText();
     assert.ok(!frame.includes("configured-credential"), frame);
     assert.ok(!frame.includes("configured-model"), frame);
+
+    const compactResize = await renderer.user.resize({ columns: 40, rows: 20 });
+    assert.ok(compactResize.ok);
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    assert.equal(renderer.native.applied.columns, 40);
+    assert.equal(renderer.native.applied.rows, 20);
+    assertCompactReachable("button", "Create profile");
+    assertCompactReachable("button", "Save");
+    assertCompactReachable("button", "Discard");
+    assertCompactReachable("button", "Save as copy");
+    assertCompactReachable("textbox", "New profile name");
+    frame = renderer.screen.captureText();
+    assert.ok(frame.includes("Appearance: dark"), frame);
+
+    const openAuth = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Show authentication controls" }),
+    );
+    assertAction(openAuth, "profile.section.toggle");
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    frame = renderer.screen.captureText();
+    assert.ok(frame.includes("Auth: local / configured"), frame);
+    profile = catalog.resolve(clientId, "profile-work");
+    assertCompactProvenance(
+      frame,
+      "Credential reference source",
+      profile.sections.authReferences.provenance["/credentialReference"],
+    );
+    assertCompactProvenance(
+      frame,
+      "Model reference source",
+      profile.sections.authReferences.provenance["/modelReference"],
+    );
+    assert.ok(!frame.includes("Appearance: dark"), frame);
+    assert.ok(!frame.includes("configured-credential"), frame);
+    assert.ok(!frame.includes("configured-model"), frame);
+    assertCompactReachable("textbox", "Auth reference follow source ID");
+    assertCompactReachable("button", "Follow auth references");
+    assertCompactReachable("button", "Create profile");
+    assertCompactReachable("button", "Save");
+    assertCompactReachable("button", "Discard");
+    assertCompactReachable("button", "Save as copy");
+    assertCompactReachable("textbox", "New profile name");
+    await chooseSource(
+      "Auth reference follow source ID",
+      "auth-base",
+      "Follow auth references",
+      "profile.authReferences.follow",
+    );
+    profile = catalog.resolve(clientId, "profile-work");
+    assert.equal(
+      profile.sections.authReferences.provenance["/credentialReference"]?.profileId,
+      "auth-base",
+    );
+    frame = renderer.screen.captureText();
+    assertCompactProvenance(
+      frame,
+      "Credential reference source",
+      profile.sections.authReferences.provenance["/credentialReference"],
+    );
+    assertCompactProvenance(
+      frame,
+      "Model reference source",
+      profile.sections.authReferences.provenance["/modelReference"],
+    );
+    assert.equal(profile.sections.appearance.values["theme"], "dark");
+    assertCompactReachable("button", "Freeze auth references");
+    assertCompactReachable("button", "Detach auth references");
+
+    const showAppearance = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Show appearance controls" }),
+    );
+    assertAction(showAppearance, "profile.section.toggle");
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    frame = renderer.screen.captureText();
+    assert.ok(frame.includes("Appearance: dark"), frame);
+    assert.equal(
+      catalog.resolve(clientId, "profile-work").sections.appearance.values["theme"],
+      "dark",
+    );
   } finally {
     assert.equal(renderer.dispose().ok, true);
     editor.dispose();
