@@ -499,10 +499,7 @@ test("private native slice saves profiles streams approved file work and reopens
         });
         try {
           assert.equal(renderer.native.acknowledgement.accepted, true);
-          assert.match(
-            renderer.screen.captureText(),
-            /Deterministic private fixture · no network/u,
-          );
+          assert.match(renderer.screen.captureText(), /Next: Responses · private-fixture-model/u);
           const defaultProfile = workspace.session.snapshot?.profile;
           assert.ok(defaultProfile);
           defaultProfileId = defaultProfile.id;
