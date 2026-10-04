@@ -291,12 +291,9 @@ it("admitted Messages loops preserve native tool pairs", async () => {
 
     const [messagesResult, queuedResult] = await Promise.all([messagesPromise, responsePromise]);
     expect(messagesResult).toMatchObject({ status: "completed", text: "Updated the notes." });
-    expect(queuedResult).toMatchObject({
-      status: "reconciliation-required",
-      reason: "provider-outcome",
-    });
-    expect(requestOrder).toEqual(["messages-1", "messages-2", "messages-3", "responses-1"]);
-    expect(responseRequests).toBe(1);
+    expect(queuedResult).toMatchObject({ status: "context-unavailable" });
+    expect(requestOrder).toEqual(["messages-1", "messages-2", "messages-3"]);
+    expect(responseRequests).toBe(0);
     expect(readFileSync(file).equals(Buffer.from("after\n"))).toBe(true);
     expect(approvals).toHaveLength(1);
     expect(approvals[0]).toMatchObject({ callId: "call-messages-edit", path: "allowed/notes.txt" });
@@ -383,14 +380,7 @@ it("admitted Messages loops preserve native tool pairs", async () => {
       });
     }
     const queuedReceipt = await openedJournal.readSubmission(queuedAdmission.admission.scope);
-    expect(queuedReceipt?.effects).toMatchObject([
-      {
-        effectId: "__sypi_file_loop_provider_round_1__",
-        outcome: null,
-        resultSequence: null,
-        recovery: "outcome-unknown",
-      },
-    ]);
+    expect(queuedReceipt?.effects).toEqual([]);
 
     const changedSelection = await runAdmittedMessagesFileLoop({
       ...messagesInput,

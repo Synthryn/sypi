@@ -10,8 +10,19 @@ import {
   captureFileToolDescriptions,
   type FileToolDescriptions,
 } from "../context/tool-descriptions.ts";
+import {
+  appendAdmittedUserMessage,
+  appendAssistantMessage,
+  appendToolResults,
+  buildProviderRequestIntent,
+  captureProviderRequestContext,
+  completeRefusedConversationIfSafe,
+  completeConversationSubmission,
+  ProviderRequestContextError,
+  validateProviderRequestCapacity,
+} from "../context/request-context.ts";
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
-import type { Journal, JournalScope } from "../storage/journal.ts";
+import type { Journal, JournalScope, OpenJournal } from "../storage/journal.ts";
 import {
   executeFileToolBatch,
   freezeFileTurnValue,
@@ -42,6 +53,11 @@ export type AdmittedGenerateContentFileTurnResult =
     }
   | {
       readonly status: "continuation-required";
+      readonly responses: readonly GenerateContentResult[];
+      readonly toolResults: readonly FileTurnToolResult[];
+    }
+  | {
+      readonly status: "context-unavailable";
       readonly responses: readonly GenerateContentResult[];
       readonly toolResults: readonly FileTurnToolResult[];
     }
@@ -145,7 +161,7 @@ function suspendedResult(): AdmittedGenerateContentFileTurnResult {
 export function runAdmittedGenerateContentFileLoop(input: {
   readonly admitted: AdmittedSubmission;
   readonly selection: GenerateContentSelection;
-  readonly journal: Journal;
+  readonly journal: OpenJournal;
   readonly maxModelRequests: number;
   readonly maxOutputTokens: number;
   readonly toolDescriptions?: FileToolDescriptions;
@@ -179,6 +195,7 @@ export function runAdmittedGenerateContentFileLoop(input: {
     admitted,
     journal,
     provider: "generate-content",
+    prepare: () => appendAdmittedUserMessage(journal, admitted),
     signature: [
       selection.accountId,
       selection.apiKey,
@@ -218,7 +235,7 @@ export function runAdmittedGenerateContentFileLoop(input: {
 async function executeGenerateContentFileLoop(
   admitted: AdmittedSubmission,
   selection: GenerateContentSelection,
-  journal: Journal,
+  journal: OpenJournal,
   scope: JournalScope,
   fetcher: typeof fetch | undefined,
   onProgress: ((text: string) => void) | undefined,
@@ -229,6 +246,18 @@ async function executeGenerateContentFileLoop(
 ): Promise<AdmittedGenerateContentFileTurnResult> {
   const admission = admitted.admission;
   const message = admission.message;
+  const toolResults: FileTurnToolResult[] = [];
+  const responses: GenerateContentResult[] = [];
+  const completedCallIds = new Set<string>();
+  const refuseContext = async (): Promise<AdmittedGenerateContentFileTurnResult> => {
+    const details = {
+      responses: Object.freeze(responses),
+      toolResults: Object.freeze(toolResults),
+    };
+    return (await completeRefusedConversationIfSafe(journal, admitted))
+      ? result("context-unavailable", details)
+      : result("reconciliation-required", { reason: "provider-outcome", ...details });
+  };
   if (
     admission.profile.profile.profileId !== admission.profileId ||
     !isObject(message) ||
@@ -237,18 +266,8 @@ async function executeGenerateContentFileLoop(
     typeof message["text"] !== "string" ||
     message["text"].length === 0
   ) {
-    return result("provider-failed", {
-      responses: emptyResponses(),
-      toolResults: emptyToolResults(),
-    });
+    return refuseContext();
   }
-
-  let currentContents: ControlValue[] = freezeFileTurnValue([
-    { role: "user", parts: [{ text: message["text"] }] },
-  ] satisfies ControlValue[]);
-  const toolResults: FileTurnToolResult[] = [];
-  const responses: GenerateContentResult[] = [];
-  const completedCallIds = new Set<string>();
 
   for (let roundNumber = 1; roundNumber <= maxModelRequests; roundNumber++) {
     if (signal?.aborted) {
@@ -259,15 +278,44 @@ async function executeGenerateContentFileLoop(
       });
     }
     const requestId = `${LOOP_REQUEST_PREFIX}${roundNumber}__`;
-    const body = freezeFileTurnValue({
-      contents: currentContents,
-      generationConfig: { candidateCount: 1, maxOutputTokens },
-      tools: toolDefinitions,
-    });
+    let body: ControlObject;
+    let intent: ControlObject;
+    try {
+      const context = await captureProviderRequestContext({
+        journal,
+        admitted,
+        requestId,
+        provider: "generate-content",
+        accountBindingId: selection.accountId,
+        apiKey: selection.apiKey,
+      });
+      body = freezeFileTurnValue({
+        ...context.fields,
+        generationConfig: { candidateCount: 1, maxOutputTokens },
+        tools: toolDefinitions,
+      });
+      intent = buildProviderRequestIntent({
+        provider: "generate-content",
+        phase: "loop-round",
+        accountId: selection.accountId,
+        model: selection.model,
+        body,
+      });
+      validateProviderRequestCapacity({
+        provider: "generate-content",
+        body,
+        model: selection.model,
+        intent,
+      });
+    } catch (error) {
+      if (error instanceof ProviderRequestContextError) return refuseContext();
+      throw error;
+    }
     const round = await requestRound({
       journal,
       scope,
       requestId,
+      intent,
       selection,
       body,
       ...(onProgress === undefined ? {} : { onProgress }),
@@ -294,6 +342,7 @@ async function executeGenerateContentFileLoop(
     const response = round.response;
     responses.push(response);
     if (response.status !== "completed") {
+      await completeConversationSubmission(journal, admitted);
       return result("provider-failed", {
         responses: Object.freeze(responses),
         toolResults: Object.freeze(toolResults),
@@ -313,14 +362,6 @@ async function executeGenerateContentFileLoop(
         toolResults: Object.freeze(toolResults),
       });
     }
-    if (candidate.functionCalls.length === 0) {
-      return result("completed", {
-        text: candidate.text,
-        responses: Object.freeze(responses),
-        toolResults: Object.freeze(toolResults),
-      });
-    }
-
     const nativeTurn = nativeAssistantTurn(candidate);
     if (!nativeTurn) {
       return result("reconciliation-required", {
@@ -329,6 +370,30 @@ async function executeGenerateContentFileLoop(
         toolResults: Object.freeze(toolResults),
       });
     }
+    try {
+      await appendAssistantMessage({
+        journal,
+        admitted,
+        requestId,
+        provider: "generate-content",
+        accountBindingId: selection.accountId,
+        apiKey: selection.apiKey,
+        text: candidate.text,
+        opaque: nativeTurn.content,
+      });
+    } catch (error) {
+      if (error instanceof ProviderRequestContextError) return refuseContext();
+      throw error;
+    }
+    if (candidate.functionCalls.length === 0) {
+      await completeConversationSubmission(journal, admitted);
+      return result("completed", {
+        text: candidate.text,
+        responses: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+
     const providerCalls: {
       readonly callId: string;
       readonly itemId: string;
@@ -351,6 +416,7 @@ async function executeGenerateContentFileLoop(
 
     const batch = prepareFileToolBatch(providerCalls, completedCallIds);
     if (batch.status !== "valid") {
+      await completeConversationSubmission(journal, admitted);
       return result("invalid-tool-batch", {
         reason: batch.reason,
         responses: Object.freeze(responses),
@@ -368,6 +434,16 @@ async function executeGenerateContentFileLoop(
 
     const execution = await executeFileToolBatch(admitted, batch.calls, signal);
     toolResults.push(...execution.toolResults);
+    await appendToolResults({
+      journal,
+      admitted,
+      results: execution.toolResults,
+      provider: "generate-content",
+      accountBindingId: selection.accountId,
+      callOpaque: new Map(
+        [...nativeCallsById].map(([callId, call]) => [callId, call.part] as const),
+      ),
+    });
     if (execution.status === "reconcile") {
       return result("reconciliation-required", {
         reason: "tool-outcome",
@@ -376,24 +452,7 @@ async function executeGenerateContentFileLoop(
       });
     }
 
-    const functionResponses: ControlValue[] = execution.toolResults.map(
-      ({ callId, result: output }) => {
-        const call = nativeCallsById.get(callId);
-        if (!call) throw new Error("validated GenerateContent call pairing was lost");
-        return Object.freeze({
-          functionResponse: Object.freeze({
-            ...(call.id === undefined ? {} : { id: call.id }),
-            name: call.name,
-            response: output as unknown as ControlObject,
-          }),
-        });
-      },
-    );
-    currentContents = freezeFileTurnValue([
-      ...currentContents,
-      nativeTurn.content,
-      Object.freeze({ role: "user", parts: functionResponses }),
-    ]);
+    // The next request is rebuilt from its newly persisted causal cut.
     if (roundNumber === maxModelRequests) {
       return result("continuation-required", {
         responses: Object.freeze(responses),
@@ -444,6 +503,7 @@ async function requestRound(input: {
   readonly journal: Journal;
   readonly scope: JournalScope;
   readonly requestId: string;
+  readonly intent: ControlObject;
   readonly selection: GenerateContentSelection;
   readonly body: ControlObject;
   readonly onProgress?: (text: string) => void;
@@ -473,14 +533,8 @@ async function requestRound(input: {
   }
 
   try {
-    const intent = await input.journal.recordIntent(input.scope, input.requestId, {
-      kind: "generate-content-file-turn",
-      phase: "loop-round",
-      accountId: input.selection.accountId,
-      model: input.selection.model,
-      body: input.body,
-    });
-    if (!intent.created) return { status: "reconcile", reason: "provider-intent" };
+    const receipt = await input.journal.recordIntent(input.scope, input.requestId, input.intent);
+    if (!receipt.created) return { status: "reconcile", reason: "provider-intent" };
   } catch {
     return { status: "reconcile", reason: "provider-intent" };
   }

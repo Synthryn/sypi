@@ -10,11 +10,15 @@ import {
   captureFileToolDescriptions,
   type FileToolDescriptions,
 } from "../context/tool-descriptions.ts";
+import {
+  appendAdmittedUserMessage,
+  ProviderRequestContextError,
+} from "../context/request-context.ts";
 import type { ResponsesSelection } from "../providers/responses.ts";
 import type { MessagesSelection } from "../providers/messages.ts";
 import type { GenerateContentSelection } from "../providers/generate-content.ts";
 import type { ClientSubmitResult } from "./client-submit.ts";
-import type { Journal } from "../storage/journal.ts";
+import type { OpenJournal } from "../storage/journal.ts";
 import type { ManagedFileExecution } from "../tools/managed-files.ts";
 
 interface ClientTurnDisplayIdentity {
@@ -28,6 +32,7 @@ interface ClientTurnDisplayIdentity {
 export type ClientTurnDisplayResult =
   | (ClientTurnDisplayIdentity & { readonly status: "completed"; readonly text: string })
   | (ClientTurnDisplayIdentity & { readonly status: "stopped" })
+  | (ClientTurnDisplayIdentity & { readonly status: "context-unavailable" })
   | (ClientTurnDisplayIdentity & {
       readonly status: Exclude<AdmittedResponsesFileTurnResult["status"], "completed">;
     });
@@ -80,7 +85,7 @@ function requestSequenceId(params: unknown): string | undefined {
 export function createRuntimeClientPeer(
   input: {
     readonly submit: ClientSubmitter;
-    readonly journal: Journal;
+    readonly journal: OpenJournal;
     readonly maxModelRequests: number;
     readonly publish: (result: ClientTurnDisplayResult) => boolean;
     readonly publishProgress?: (progress: ClientTurnProgress) => boolean;
@@ -174,8 +179,10 @@ export function createRuntimeClientPeer(
     let outcome:
       | { readonly status: "completed"; readonly text: string }
       | { readonly status: "stopped" }
+      | { readonly status: "context-unavailable" }
       | { readonly status: Exclude<AdmittedResponsesFileTurnResult["status"], "completed"> };
     try {
+      await appendAdmittedUserMessage(journal, admitted);
       if (provider === "messages") {
         if (maxOutputTokens === undefined) {
           throw new TypeError("Messages peer requires a maximum output token count");
@@ -235,8 +242,13 @@ export function createRuntimeClientPeer(
               : { status: turn.status };
         }
       }
-    } catch {
-      outcome = signal?.aborted ? { status: "stopped" } : { status: "reconciliation-required" };
+    } catch (error) {
+      outcome =
+        error instanceof ProviderRequestContextError
+          ? { status: "context-unavailable" }
+          : signal?.aborted
+            ? { status: "stopped" }
+            : { status: "reconciliation-required" };
     }
     if (disposed || publishedTurns.has(admitted.admission)) return;
 

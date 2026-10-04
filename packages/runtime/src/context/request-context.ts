@@ -1,0 +1,539 @@
+import {
+  JournalConflictError,
+  type ConversationRecord,
+  type ConversationRequestCut,
+  type OpenJournal,
+} from "../storage/journal.ts";
+import type { ClientSubmitResult } from "../sessions/client-submit.ts";
+import type { FileTurnToolResult } from "../agent/file-turn-core.ts";
+import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
+import { encodeRpcNotification } from "../../../protocol/src/rpc-envelope.ts";
+import {
+  MAX_CONTROL_FRAME_BYTES,
+  parseControlFrame,
+  type ControlObject,
+  type ControlValue,
+} from "../../../protocol/src/session-contract.ts";
+
+type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
+export type NativeProviderFamily = "responses" | "messages" | "generate-content";
+type ProviderRequestPhase = "initial" | "continuation" | "loop-round";
+
+const PROVIDER_IDS: Readonly<Record<NativeProviderFamily, string>> = Object.freeze({
+  responses: "openai-responses",
+  messages: "anthropic-messages",
+  "generate-content": "google-generate-content",
+});
+
+const PROVIDER_INTENT_KINDS: Readonly<Record<NativeProviderFamily, string>> = Object.freeze({
+  responses: "responses-file-turn",
+  messages: "messages-file-turn",
+  "generate-content": "generate-content-file-turn",
+});
+
+const REQUEST_CUT_LIMIT_MESSAGES = new Set([
+  "conversation request cut exceeds its record limit",
+  "conversation request cut exceeds its byte limit",
+  "stored conversation request cut exceeds its byte limit",
+]);
+
+const USER_RECORD_ID = "admitted-user-message";
+
+export class ProviderRequestContextError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ProviderRequestContextError";
+  }
+}
+
+export function buildProviderRequestIntent(input: {
+  readonly provider: NativeProviderFamily;
+  readonly phase: ProviderRequestPhase;
+  readonly accountId: string;
+  readonly model: string;
+  readonly body: ControlObject;
+}): ControlObject {
+  return {
+    kind: PROVIDER_INTENT_KINDS[input.provider],
+    phase: input.phase,
+    accountId: input.accountId,
+    model: input.model,
+    body: input.body,
+  };
+}
+
+function isRequestCutLimitError(error: unknown): boolean {
+  const rangeError =
+    error instanceof RangeError || (error instanceof Error && error.name === "RangeError");
+  return rangeError && error instanceof Error && REQUEST_CUT_LIMIT_MESSAGES.has(error.message);
+}
+
+function isObject(value: ControlValue | undefined): value is ControlObject {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function scopeOf(admitted: AdmittedSubmission) {
+  const { admission } = admitted;
+  return {
+    ...admission.scope,
+    profileId: admission.profileId,
+  };
+}
+
+function instructionsOf(admitted: AdmittedSubmission): string {
+  const values = admitted.admission.profile.profile.sections.instructions.values;
+  const instructions = values["text"];
+  if (typeof instructions !== "string") {
+    throw new ProviderRequestContextError(
+      "Saved profile instructions are unavailable; review the profile before sending this message.",
+    );
+  }
+  return instructions;
+}
+
+function recordText(record: ConversationRecord): string {
+  if (!isObject(record.content) || typeof record.content["text"] !== "string") {
+    throw new ProviderRequestContextError(
+      "Saved conversation contains a message format this runtime cannot send safely; start a new session rather than dropping it.",
+    );
+  }
+  return record.content["text"];
+}
+
+function sameBinding(
+  record: ConversationRecord,
+  providerId: string,
+  accountBindingId: string,
+): boolean {
+  return (
+    record.provider?.providerId === providerId &&
+    record.provider.accountBindingId === accountBindingId
+  );
+}
+
+function contextUnavailable(): ProviderRequestContextError {
+  return new ProviderRequestContextError(
+    "Saved conversation includes provider-specific history from another provider or account. Continue with its original provider/account, or start a new session; no history was retagged or omitted.",
+  );
+}
+
+function checkCredential(value: ControlValue, apiKey: string): void {
+  if (reflectsSelectedCredential(JSON.stringify(value), apiKey)) {
+    throw new ProviderRequestContextError(
+      "Saved request context contains the selected provider credential and was not sent. Review the saved conversation or start a new session.",
+    );
+  }
+}
+
+function encodedToolResult(record: ConversationRecord): string {
+  let output: string | undefined;
+  try {
+    output = JSON.stringify(record.content);
+  } catch {
+    throw new ProviderRequestContextError(
+      "A saved tool result cannot be serialized for the provider; start a new session rather than omitting it.",
+    );
+  }
+  if (output === undefined) {
+    throw new ProviderRequestContextError(
+      "A saved tool result cannot be serialized for the provider; start a new session rather than omitting it.",
+    );
+  }
+  return output;
+}
+
+function nativeOpaque(
+  record: ConversationRecord,
+  providerId: string,
+  accountBindingId: string,
+): ControlValue | undefined {
+  if (record.provider?.opaque === undefined) return undefined;
+  if (!sameBinding(record, providerId, accountBindingId)) throw contextUnavailable();
+  return record.provider.opaque;
+}
+
+function responsesHistory(
+  records: readonly ConversationRecord[],
+  providerId: string,
+  accountBindingId: string,
+): ControlValue[] {
+  const input: ControlValue[] = [];
+  const pendingCalls = new Set<string>();
+  for (const record of records) {
+    if (record.kind === "user-message") {
+      input.push({ role: "user", content: recordText(record) });
+      continue;
+    }
+    if (record.kind === "assistant-message") {
+      const opaque = nativeOpaque(record, providerId, accountBindingId);
+      if (opaque === undefined) {
+        input.push({ role: "assistant", content: recordText(record) });
+        continue;
+      }
+      if (!Array.isArray(opaque)) throw contextUnavailable();
+      for (const item of opaque) {
+        if (!isObject(item)) throw contextUnavailable();
+        if (item["type"] === "function_call") {
+          const callId = item["call_id"];
+          if (typeof callId !== "string" || pendingCalls.has(callId)) throw contextUnavailable();
+          pendingCalls.add(callId);
+        }
+      }
+      input.push(...opaque);
+      continue;
+    }
+    const callId = record.effectId;
+    if (
+      !callId ||
+      !sameBinding(record, providerId, accountBindingId) ||
+      !pendingCalls.delete(callId)
+    ) {
+      throw contextUnavailable();
+    }
+    input.push({
+      type: "function_call_output",
+      call_id: callId,
+      output: encodedToolResult(record),
+    });
+  }
+  if (pendingCalls.size > 0) throw contextUnavailable();
+  return input;
+}
+
+function messagesHistory(
+  records: readonly ConversationRecord[],
+  providerId: string,
+  accountBindingId: string,
+): ControlValue[] {
+  const messages: ControlValue[] = [];
+  const pendingCalls = new Set<string>();
+  for (const record of records) {
+    if (record.kind === "user-message") {
+      messages.push({ role: "user", content: recordText(record) });
+      continue;
+    }
+    if (record.kind === "assistant-message") {
+      const opaque = nativeOpaque(record, providerId, accountBindingId);
+      if (opaque === undefined) {
+        messages.push({ role: "assistant", content: [{ type: "text", text: recordText(record) }] });
+        continue;
+      }
+      if (!Array.isArray(opaque)) throw contextUnavailable();
+      for (const block of opaque) {
+        if (!isObject(block) || block["type"] !== "tool_use") continue;
+        const callId = block["id"];
+        if (typeof callId !== "string" || pendingCalls.has(callId)) throw contextUnavailable();
+        pendingCalls.add(callId);
+      }
+      messages.push({ role: "assistant", content: opaque });
+      continue;
+    }
+    const callId = record.effectId;
+    if (
+      !callId ||
+      !sameBinding(record, providerId, accountBindingId) ||
+      !pendingCalls.delete(callId)
+    ) {
+      throw contextUnavailable();
+    }
+    const isError = isObject(record.content) && record.content["status"] !== "completed";
+    const resultBlock: ControlValue = {
+      type: "tool_result",
+      tool_use_id: callId,
+      content: encodedToolResult(record),
+      ...(isError ? { is_error: true } : {}),
+    };
+    const previous = messages.at(-1);
+    const previousContent =
+      isObject(previous) &&
+      previous["role"] === "user" &&
+      Object.keys(previous).length === 2 &&
+      Array.isArray(previous["content"])
+        ? previous["content"]
+        : undefined;
+    if (
+      previousContent !== undefined &&
+      previousContent.length > 0 &&
+      previousContent.every((block) => isObject(block) && block["type"] === "tool_result")
+    ) {
+      messages[messages.length - 1] = {
+        role: "user",
+        content: [...previousContent, resultBlock],
+      };
+    } else {
+      messages.push({ role: "user", content: [resultBlock] });
+    }
+  }
+  if (pendingCalls.size > 0) throw contextUnavailable();
+  return messages;
+}
+
+function generateContentHistory(
+  records: readonly ConversationRecord[],
+  providerId: string,
+  accountBindingId: string,
+): ControlValue[] {
+  const contents: ControlValue[] = [];
+  const pendingCalls = new Map<string, number>();
+  for (const record of records) {
+    if (record.kind === "user-message") {
+      contents.push({ role: "user", parts: [{ text: recordText(record) }] });
+      continue;
+    }
+    if (record.kind === "assistant-message") {
+      const opaque = nativeOpaque(record, providerId, accountBindingId);
+      if (opaque === undefined) {
+        contents.push({ role: "model", parts: [{ text: recordText(record) }] });
+        continue;
+      }
+      if (!isObject(opaque) || opaque["role"] !== "model" || !Array.isArray(opaque["parts"]))
+        throw contextUnavailable();
+      for (const part of opaque["parts"]) {
+        if (!isObject(part) || !isObject(part["functionCall"])) continue;
+        const key = JSON.stringify(part);
+        pendingCalls.set(key, (pendingCalls.get(key) ?? 0) + 1);
+      }
+      contents.push(opaque);
+      continue;
+    }
+    const callId = record.effectId;
+    const binding = record.provider;
+    const part = binding?.opaque;
+    const functionCall = isObject(part) ? part["functionCall"] : undefined;
+    const key = part === undefined ? undefined : JSON.stringify(part);
+    const pendingCount = key === undefined ? undefined : pendingCalls.get(key);
+    if (
+      !callId ||
+      !sameBinding(record, providerId, accountBindingId) ||
+      !isObject(functionCall) ||
+      typeof functionCall["name"] !== "string" ||
+      pendingCount === undefined
+    ) {
+      throw contextUnavailable();
+    }
+    if (key === undefined) throw contextUnavailable();
+    if (pendingCount === 1) pendingCalls.delete(key);
+    else pendingCalls.set(key, pendingCount - 1);
+    const responsePart: ControlValue = {
+      functionResponse: {
+        ...(typeof functionCall["id"] === "string" ? { id: functionCall["id"] } : {}),
+        name: functionCall["name"],
+        response: record.content,
+      },
+    };
+    const previous = contents.at(-1);
+    const previousParts =
+      isObject(previous) &&
+      previous["role"] === "user" &&
+      Object.keys(previous).length === 2 &&
+      Array.isArray(previous["parts"])
+        ? previous["parts"]
+        : undefined;
+    if (
+      previousParts !== undefined &&
+      previousParts.length > 0 &&
+      previousParts.every(
+        (candidate) =>
+          isObject(candidate) &&
+          Object.keys(candidate).length === 1 &&
+          isObject(candidate["functionResponse"]),
+      )
+    ) {
+      contents[contents.length - 1] = {
+        role: "user",
+        parts: [...previousParts, responsePart],
+      };
+    } else {
+      contents.push({ role: "user", parts: [responsePart] });
+    }
+  }
+  if (pendingCalls.size > 0) throw contextUnavailable();
+  return contents;
+}
+
+export async function appendAdmittedUserMessage(
+  journal: OpenJournal,
+  admitted: AdmittedSubmission,
+): Promise<void> {
+  await journal.conversation.appendRecord({
+    ...scopeOf(admitted),
+    recordId: USER_RECORD_ID,
+    kind: "user-message",
+    content: admitted.admission.message,
+  });
+}
+
+export async function captureProviderRequestContext(input: {
+  readonly journal: OpenJournal;
+  readonly admitted: AdmittedSubmission;
+  readonly requestId: string;
+  readonly provider: NativeProviderFamily;
+  readonly accountBindingId: string;
+  readonly apiKey: string;
+}): Promise<{
+  readonly providerId: string;
+  readonly fields: ControlObject;
+}> {
+  const providerId = PROVIDER_IDS[input.provider];
+  let cut: ConversationRequestCut;
+  try {
+    cut = await input.journal.conversation.captureRequestCut({
+      ...scopeOf(input.admitted),
+      requestId: input.requestId,
+      providerId,
+      accountBindingId: input.accountBindingId,
+    });
+  } catch (error) {
+    if (
+      error instanceof JournalConflictError &&
+      error.message.includes("every earlier submission completes")
+    ) {
+      throw new ProviderRequestContextError(
+        "Earlier accepted messages have no complete canonical conversation history. Start a new session rather than silently omitting display-only history.",
+      );
+    }
+    if (
+      error instanceof JournalConflictError &&
+      error.message.includes("another provider account")
+    ) {
+      throw contextUnavailable();
+    }
+    if (isRequestCutLimitError(error)) {
+      throw new ProviderRequestContextError(
+        "Saved conversation exceeds the bounded request-cut limit and was not sent. Start a new session; history was not truncated.",
+      );
+    }
+    throw error;
+  }
+  const instructions = instructionsOf(input.admitted);
+  const history =
+    input.provider === "responses"
+      ? responsesHistory(cut.records, providerId, input.accountBindingId)
+      : input.provider === "messages"
+        ? messagesHistory(cut.records, providerId, input.accountBindingId)
+        : generateContentHistory(cut.records, providerId, input.accountBindingId);
+  checkCredential({ instructions, history }, input.apiKey);
+  const fields: ControlObject =
+    input.provider === "responses"
+      ? {
+          ...(instructions.length === 0 ? {} : { instructions }),
+          input: history,
+        }
+      : input.provider === "messages"
+        ? {
+            ...(instructions.length === 0 ? {} : { system: instructions }),
+            messages: history,
+          }
+        : {
+            ...(instructions.length === 0
+              ? {}
+              : { systemInstruction: { parts: [{ text: instructions }] } }),
+            contents: history,
+          };
+  return Object.freeze({
+    providerId,
+    fields: Object.freeze(fields),
+  });
+}
+
+export function validateProviderRequestCapacity(input: {
+  readonly provider: NativeProviderFamily;
+  readonly body: ControlObject;
+  readonly model: string;
+  readonly intent: ControlObject;
+}): void {
+  try {
+    if (input.provider === "responses") {
+      const payload = { ...input.body, model: input.model, stream: true };
+      const json = JSON.stringify(payload);
+      if (json === undefined) throw new TypeError("request is not JSON-compatible");
+      parseControlFrame(new TextEncoder().encode(`${json}\n`));
+    } else if (input.provider === "messages") {
+      encodeRpcNotification("provider.messages.snapshot", input.body);
+      encodeRpcNotification("provider.messages.snapshot", {
+        ...input.body,
+        model: input.model,
+        stream: true,
+      });
+    } else {
+      encodeRpcNotification("provider.generate-content.snapshot", input.body);
+    }
+    const intentJson = JSON.stringify(input.intent);
+    if (intentJson === undefined) throw new TypeError("journal intent is not JSON-compatible");
+    parseControlFrame(new TextEncoder().encode(`${intentJson}\n`));
+  } catch {
+    throw new ProviderRequestContextError(
+      `Saved conversation context exceeds the ${MAX_CONTROL_FRAME_BYTES}-byte provider or journal request limit, or cannot be serialized; it was not sent. Start a new session or reduce history. History was not truncated.`,
+    );
+  }
+}
+
+export async function appendAssistantMessage(input: {
+  readonly journal: OpenJournal;
+  readonly admitted: AdmittedSubmission;
+  readonly requestId: string;
+  readonly provider: NativeProviderFamily;
+  readonly accountBindingId: string;
+  readonly apiKey: string;
+  readonly text: string;
+  readonly opaque: ControlValue;
+}): Promise<void> {
+  checkCredential(input.opaque, input.apiKey);
+  await input.journal.conversation.appendRecord({
+    ...scopeOf(input.admitted),
+    recordId: `assistant:${input.requestId}`,
+    kind: "assistant-message",
+    content: { text: input.text },
+    provider: {
+      providerId: PROVIDER_IDS[input.provider],
+      accountBindingId: input.accountBindingId,
+      opaque: input.opaque,
+    },
+  });
+}
+
+export async function appendToolResults(input: {
+  readonly journal: OpenJournal;
+  readonly admitted: AdmittedSubmission;
+  readonly results: readonly FileTurnToolResult[];
+  readonly provider: NativeProviderFamily;
+  readonly accountBindingId: string;
+  readonly callOpaque?: ReadonlyMap<string, ControlValue>;
+}): Promise<void> {
+  for (const { callId, result } of input.results) {
+    if (result.status === "reconcile") continue;
+    const opaque = input.callOpaque?.get(callId);
+    await input.journal.conversation.appendRecord({
+      ...scopeOf(input.admitted),
+      recordId: `tool-result:${callId}`,
+      kind: "tool-result",
+      effectId: callId,
+      content: result as unknown as ControlObject,
+      provider: {
+        providerId: PROVIDER_IDS[input.provider],
+        accountBindingId: input.accountBindingId,
+        ...(opaque === undefined ? {} : { opaque }),
+      },
+    });
+  }
+}
+
+export async function completeConversationSubmission(
+  journal: OpenJournal,
+  admitted: AdmittedSubmission,
+): Promise<void> {
+  const completed = await journal.conversation.completeSubmission(scopeOf(admitted));
+  if (!completed) return;
+}
+
+export async function completeRefusedConversationIfSafe(
+  journal: OpenJournal,
+  admitted: AdmittedSubmission,
+): Promise<boolean> {
+  try {
+    await journal.conversation.completeSubmission(scopeOf(admitted));
+    return true;
+  } catch {
+    return false;
+  }
+}

@@ -3,7 +3,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
+import {
+  parseControlFrame,
+  type ControlObject,
+  type ControlValue,
+} from "../../../protocol/src/session-contract.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
@@ -12,7 +16,12 @@ import type { ManagedFileApprovalRequest, ManagedFileOwnerPort } from "../tools/
 import { MAX_FILE_READ_BYTES } from "../tools/file-read.ts";
 import { createClientSubmitHandler } from "../sessions/client-submit.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
-import { openJournal, type Journal, type JournalScope } from "../storage/journal.ts";
+import {
+  openJournal,
+  type Journal,
+  type JournalScope,
+  type OpenJournal,
+} from "../storage/journal.ts";
 import { runAdmittedResponsesFileLoop, runAdmittedResponsesFileTurn } from "./file-turn.ts";
 
 const identity = { runtimeId: "runtime-1", historyId: "history-1", sessionId: "session-1" };
@@ -125,6 +134,17 @@ function requestBody(init: RequestInit | undefined): Record<string, unknown> {
   return JSON.parse(init.body) as Record<string, unknown>;
 }
 
+function parseResponsesToolOutput(record: ControlValue): ControlValue {
+  if (!isControlObject(record) || record["type"] !== "function_call_output") return record;
+  const output = record["output"];
+  expect(typeof output).toBe("string");
+  if (typeof output !== "string") throw new Error("Responses tool output was not serialized");
+  return {
+    ...record,
+    output: parseControlFrame(new TextEncoder().encode(`${output}\n`)).value,
+  };
+}
+
 function submissionStatus(response: Uint8Array | undefined): string {
   if (!response) throw new Error("client submit handler omitted its response");
   const envelope = parseRpcEnvelope(response);
@@ -161,7 +181,7 @@ it("admitted Responses turns execute approved file calls without replay", async 
   const workspace = join(temporary, "workspace");
   const allowed = join(workspace, "allowed");
   const file = join(allowed, "notes.txt");
-  let journal: Journal | undefined;
+  let journal: OpenJournal | undefined;
   try {
     mkdirSync(allowed, { recursive: true });
     writeFileSync(file, "before\n");
@@ -498,8 +518,9 @@ it("admitted Responses turns execute approved file calls without replay", async 
     });
 
     const beforeUnknownEdit = readFileSync(file, "utf8");
-    const uncertainJournal: Journal = {
+    const uncertainJournal: OpenJournal = {
       build: journal.build,
+      conversation: journal.conversation,
       admit: (input) => journal?.admit(input) as ReturnType<Journal["admit"]>,
       recordIntent: (scope, effectId, operation) =>
         journal?.recordIntent(scope, effectId, operation) as ReturnType<Journal["recordIntent"]>,
@@ -594,7 +615,7 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
   const workspace = join(temporary, "workspace");
   const allowed = join(workspace, "allowed");
   const file = join(allowed, "notes.txt");
-  let journal: Journal | undefined;
+  let journal: OpenJournal | undefined;
   try {
     mkdirSync(allowed, { recursive: true });
     writeFileSync(file, "before\n");
@@ -605,8 +626,9 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
       readonly effectId: string;
       readonly operation: ControlValue;
     }[] = [];
-    const observedJournal: Journal = {
+    const observedJournal: OpenJournal = {
       build: openedJournal.build,
+      conversation: openedJournal.conversation,
       admit: (input) => openedJournal.admit(input),
       recordIntent: (scope, effectId, operation) => {
         if (effectId.startsWith("__sypi_file_loop_provider_round_")) {
@@ -750,7 +772,12 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
         authorization: new Headers(init?.headers).get("authorization"),
       });
       expect(body["model"]).toBe("synthetic-loop-model");
-      expect(body["input"]).toEqual(expectedInput);
+      const actualInput = body["input"];
+      expect(Array.isArray(actualInput)).toBe(true);
+      if (!Array.isArray(actualInput)) throw new Error("Responses request omitted its input");
+      expect(actualInput.map(parseResponsesToolOutput)).toEqual(
+        expectedInput.map(parseResponsesToolOutput),
+      );
       const tools = body["tools"] as readonly Record<string, unknown>[];
       expect(tools.map((tool) => tool["name"])).toEqual(["read", "edit"]);
       expect(tools.every((tool) => tool["strict"] === true)).toBe(true);
@@ -1145,7 +1172,7 @@ it("foreground file loops queue captured profiles per session", async () => {
   const temporary = mkdtempSync(join(tmpdir(), "sypi-file-loop-session-queue-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
-  let journal: Journal | undefined;
+  let journal: OpenJournal | undefined;
   try {
     mkdirSync(join(workspace, "allowed"), { recursive: true });
     writeFileSync(file, "queued\n");
@@ -1157,6 +1184,7 @@ it("foreground file loops queue captured profiles per session", async () => {
     }[] = [];
     journal = {
       build: openedJournal.build,
+      conversation: openedJournal.conversation,
       admit: (input) => openedJournal.admit(input),
       recordIntent: (scope, effectId, operation) => {
         if (effectId.startsWith("__sypi_file_loop_provider_round_")) {
@@ -1456,7 +1484,7 @@ async function admitWithJournal(
   frame: (sequenceId: string, text: string) => Uint8Array,
   sequenceId: string,
   text: string,
-  journal: Journal,
+  journal: OpenJournal,
   owner: ManagedFileOwnerPort,
   workspaceRoot: string,
 ) {

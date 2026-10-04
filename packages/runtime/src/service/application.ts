@@ -54,7 +54,7 @@ import {
   type PrivateLocalPrincipal,
   type PrivateLocalService,
 } from "./local-service.ts";
-import { openJournal, type Journal } from "../storage/journal.ts";
+import { openJournal, type Journal, type OpenJournal } from "../storage/journal.ts";
 import {
   openSessionViewStore,
   type SavedSessionView,
@@ -66,6 +66,10 @@ import {
   captureFileToolDescriptions,
   type FileToolDescriptions,
 } from "../context/tool-descriptions.ts";
+import {
+  appendAdmittedUserMessage,
+  completeRefusedConversationIfSafe,
+} from "../context/request-context.ts";
 import {
   createRuntimeClientPeer,
   type ClientTurnDisplayResult,
@@ -555,7 +559,9 @@ function transcript(views: readonly SavedSessionView[]) {
       view.text?.slice(0, MAX_HISTORY_TEXT) ??
       (view.effectStatus === "outcome-unknown"
         ? "Operation outcome unknown. No automatic replay was attempted."
-        : view.status),
+        : view.status === "provider-failed"
+          ? "Provider request failed or saved context was incompatible. Check the provider/account, or start a new session before retrying."
+          : view.status),
   }));
 }
 
@@ -768,7 +774,7 @@ export async function startPrivateRuntimeApplication(
   }
 
   const views = openSessionViewStore({ stateDirectory, workspaceDirectory });
-  let journal: Journal;
+  let journal: OpenJournal;
   try {
     journal = await openJournal(join(stateDirectory, "journal.sqlite"));
   } catch (error) {
@@ -1410,7 +1416,16 @@ export async function startPrivateRuntimeApplication(
             );
             const selection = selectionFor(admitted.admission.profile.profile, provider);
             if (!selection) {
-              await storeView(current, admitted, "provider-failed", undefined, journal, views);
+              let status: "context-unavailable" | "reconciliation-required" = "context-unavailable";
+              try {
+                await appendAdmittedUserMessage(journal, admitted);
+                if (!(await completeRefusedConversationIfSafe(journal, admitted))) {
+                  status = "reconciliation-required";
+                }
+              } catch {
+                status = "reconciliation-required";
+              }
+              await storeView(current, admitted, status, undefined, journal, views);
               finishTurn(
                 current,
                 admitted,
@@ -1571,7 +1586,8 @@ export async function startPrivateRuntimeApplication(
       | "provider-failed"
       | "invalid-tool-batch"
       | "continuation-required"
-      | "reconciliation-required",
+      | "reconciliation-required"
+      | "context-unavailable",
     text: string | undefined,
     currentJournal: Journal,
     viewStore: SessionViewStore,
@@ -1579,6 +1595,7 @@ export async function startPrivateRuntimeApplication(
     const { scope } = admitted.admission;
     const journalEntry = await currentJournal.readSubmission(scope);
     if (!journalEntry) return false;
+    const savedStatus = status === "context-unavailable" ? "provider-failed" : status;
     return (
       viewStore.saveSessionView({
         identity: current.identity,
@@ -1586,7 +1603,7 @@ export async function startPrivateRuntimeApplication(
         submissionId: scope.submissionId,
         profileId: admitted.admission.profileId,
         sequence: admitted.admission.sequence,
-        status,
+        status: savedStatus,
         ...(text === undefined ? {} : { text }),
         journal: journalEntry,
       }) === "saved"

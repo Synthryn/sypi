@@ -11,7 +11,7 @@ import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profile
 import type { ManagedFileApprovalRequest, ManagedFileOwnerPort } from "../tools/managed-files.ts";
 import { createClientSubmitHandler } from "../sessions/client-submit.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
-import { openJournal, type Journal, type JournalScope } from "../storage/journal.ts";
+import { openJournal, type JournalScope, type OpenJournal } from "../storage/journal.ts";
 import { runAdmittedGenerateContentFileLoop } from "./generate-content-file-turn.ts";
 
 const identity = { runtimeId: "runtime-generate-content", historyId: "history-generate-content" };
@@ -134,7 +134,7 @@ it("admitted GenerateContent loops preserve native tool pairs", async () => {
   const temporary = mkdtempSync(join(tmpdir(), "sypi-admitted-generate-content-loop-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
-  let journal: Journal | undefined;
+  let journal: OpenJournal | undefined;
   let releaseFirst: (() => void) | undefined;
   const outstanding: Promise<unknown>[] = [];
   try {
@@ -146,8 +146,9 @@ it("admitted GenerateContent loops preserve native tool pairs", async () => {
       readonly effectId: string;
       readonly operation: ControlValue;
     }[] = [];
-    const monitoredJournal: Journal = {
+    const monitoredJournal: OpenJournal = {
       build: openedJournal.build,
+      conversation: openedJournal.conversation,
       admit: (input) => openedJournal.admit(input),
       recordIntent: (scope, effectId, operation) => {
         if (effectId.startsWith("__sypi_generate_content_file_loop_round_")) {

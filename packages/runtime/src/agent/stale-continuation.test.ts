@@ -10,7 +10,7 @@ import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profile
 import type { ManagedFileApprovalRequest, ManagedFileOwnerPort } from "../tools/managed-files.ts";
 import { createClientSubmitHandler } from "../sessions/client-submit.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
-import { openJournal, type Journal } from "../storage/journal.ts";
+import { openJournal, type Journal, type OpenJournal } from "../storage/journal.ts";
 import { runAdmittedResponsesFileLoop } from "./file-turn.ts";
 import { runAdmittedGenerateContentFileLoop } from "./generate-content-file-turn.ts";
 import { runAdmittedMessagesFileLoop } from "./messages-file-turn.ts";
@@ -362,7 +362,7 @@ async function qualifyStaleContinuation(provider: Provider): Promise<{
       : provider === "messages"
         ? "__sypi_messages_file_loop_round_"
         : "__sypi_generate_content_file_loop_round_";
-  let journal: Journal | undefined;
+  let journal: OpenJournal | undefined;
   let releaseApproval!: () => void;
   const approvalBarrier = new Promise<void>((resolve) => {
     releaseApproval = resolve;
@@ -378,8 +378,9 @@ async function qualifyStaleContinuation(provider: Provider): Promise<{
     mkdirSync(join(workspace, "allowed"), { recursive: true });
     writeFileSync(file, "before\n");
     const openedJournal = await openJournal(join(temporary, "journal.sqlite"));
-    const observedJournal: Journal = {
+    const observedJournal: OpenJournal = {
       build: openedJournal.build,
+      conversation: openedJournal.conversation,
       admit: (input) => openedJournal.admit(input),
       recordIntent: (scope, effectId, operation) => {
         if (toolEffects.has(effectId)) toolIntentAttempts.push(effectId);

@@ -4,7 +4,7 @@ import {
   type ControlValue,
 } from "../../../protocol/src/session-contract.ts";
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
-import type { Journal, JournalScope } from "../storage/journal.ts";
+import type { Journal, JournalScope, OpenJournal } from "../storage/journal.ts";
 import {
   validateManagedFileRelativePath,
   validateManagedFileReplacement,
@@ -242,9 +242,10 @@ function sameSignature(left: readonly unknown[], right: readonly unknown[]): boo
 
 export function runSharedFileTurn<Result>(input: {
   readonly admitted: AdmittedSubmission;
-  readonly journal: Journal;
+  readonly journal: OpenJournal;
   readonly provider: "responses" | "messages" | "generate-content";
   readonly signature: readonly unknown[];
+  readonly prepare: () => Promise<void>;
   readonly execute: (scope: JournalScope) => Promise<Result>;
   readonly shouldSuspend: (result: Result) => boolean;
   readonly suspendedResult: () => Result;
@@ -286,6 +287,7 @@ export function runSharedFileTurn<Result>(input: {
     ? Promise.resolve(input.suspendedResult())
     : session.tail.then(async () => {
         if (session.suspended) return input.suspendedResult();
+        await input.prepare();
         const turn = await input.execute(scope);
         if (input.shouldSuspend(turn)) session.suspended = true;
         return turn;

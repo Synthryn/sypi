@@ -1,6 +1,6 @@
 import { type ControlObject, type ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
-import type { Journal, JournalScope } from "../storage/journal.ts";
+import type { Journal, JournalScope, OpenJournal } from "../storage/journal.ts";
 import {
   requestMessages,
   type MessagesResult,
@@ -11,11 +11,21 @@ import {
   type FileToolDescriptions,
 } from "../context/tool-descriptions.ts";
 import {
+  appendAdmittedUserMessage,
+  appendAssistantMessage,
+  appendToolResults,
+  buildProviderRequestIntent,
+  captureProviderRequestContext,
+  completeRefusedConversationIfSafe,
+  completeConversationSubmission,
+  ProviderRequestContextError,
+  validateProviderRequestCapacity,
+} from "../context/request-context.ts";
+import {
   executeFileToolBatch,
   freezeFileTurnValue,
   prepareFileToolBatch,
   runSharedFileTurn,
-  serializeFileToolResult,
   type FileTurnToolResult,
 } from "./file-turn-core.ts";
 
@@ -41,6 +51,11 @@ export type AdmittedMessagesFileTurnResult =
     }
   | {
       readonly status: "continuation-required";
+      readonly messages: readonly MessagesResult[];
+      readonly toolResults: readonly FileTurnToolResult[];
+    }
+  | {
+      readonly status: "context-unavailable";
       readonly messages: readonly MessagesResult[];
       readonly toolResults: readonly FileTurnToolResult[];
     }
@@ -137,7 +152,7 @@ function suspendedResult(): AdmittedMessagesFileTurnResult {
 export function runAdmittedMessagesFileLoop(input: {
   readonly admitted: AdmittedSubmission;
   readonly selection: MessagesSelection;
-  readonly journal: Journal;
+  readonly journal: OpenJournal;
   readonly maxModelRequests: number;
   readonly maxOutputTokens: number;
   readonly toolDescriptions?: FileToolDescriptions;
@@ -171,6 +186,7 @@ export function runAdmittedMessagesFileLoop(input: {
     admitted,
     journal,
     provider: "messages",
+    prepare: () => appendAdmittedUserMessage(journal, admitted),
     signature: [
       selection.accountId,
       selection.apiKey,
@@ -210,7 +226,7 @@ export function runAdmittedMessagesFileLoop(input: {
 async function executeMessagesFileLoop(
   admitted: AdmittedSubmission,
   selection: MessagesSelection,
-  journal: Journal,
+  journal: OpenJournal,
   scope: JournalScope,
   fetcher: typeof fetch | undefined,
   maxModelRequests: number,
@@ -221,6 +237,18 @@ async function executeMessagesFileLoop(
 ): Promise<AdmittedMessagesFileTurnResult> {
   const admission = admitted.admission;
   const message = admission.message;
+  const toolResults: FileTurnToolResult[] = [];
+  const responses: MessagesResult[] = [];
+  const completedCallIds = new Set<string>();
+  const refuseContext = async (): Promise<AdmittedMessagesFileTurnResult> => {
+    const details = {
+      messages: Object.freeze(responses),
+      toolResults: Object.freeze(toolResults),
+    };
+    return (await completeRefusedConversationIfSafe(journal, admitted))
+      ? result("context-unavailable", details)
+      : result("reconciliation-required", { reason: "provider-outcome", ...details });
+  };
   if (
     admission.profile.profile.profileId !== admission.profileId ||
     !isObject(message) ||
@@ -228,17 +256,8 @@ async function executeMessagesFileLoop(
     typeof message["text"] !== "string" ||
     message["text"].length === 0
   ) {
-    return result("provider-failed", {
-      messages: emptyMessages(),
-      toolResults: emptyToolResults(),
-    });
+    return refuseContext();
   }
-
-  const messages: ControlValue[] = [Object.freeze({ role: "user", content: message["text"] })];
-  const toolResults: FileTurnToolResult[] = [];
-  const responses: MessagesResult[] = [];
-  const completedCallIds = new Set<string>();
-  let currentMessages: ControlValue[] = freezeFileTurnValue(messages);
 
   for (let roundNumber = 1; roundNumber <= maxModelRequests; roundNumber++) {
     if (signal?.aborted) {
@@ -249,16 +268,44 @@ async function executeMessagesFileLoop(
       });
     }
     const requestId = `${LOOP_REQUEST_PREFIX}${roundNumber}__`;
-    const body = freezeFileTurnValue({
-      max_tokens: maxOutputTokens,
-      messages: currentMessages,
-      tools: toolDefinitions,
-    });
+    let body: ControlObject;
+    let intent: ControlObject;
+    try {
+      const context = await captureProviderRequestContext({
+        journal,
+        admitted,
+        requestId,
+        provider: "messages",
+        accountBindingId: selection.accountId,
+        apiKey: selection.apiKey,
+      });
+      body = freezeFileTurnValue({
+        max_tokens: maxOutputTokens,
+        ...context.fields,
+        tools: toolDefinitions,
+      });
+      intent = buildProviderRequestIntent({
+        provider: "messages",
+        phase: "loop-round",
+        accountId: selection.accountId,
+        model: selection.model,
+        body,
+      });
+      validateProviderRequestCapacity({
+        provider: "messages",
+        body,
+        model: selection.model,
+        intent,
+      });
+    } catch (error) {
+      if (error instanceof ProviderRequestContextError) return refuseContext();
+      throw error;
+    }
     const round = await requestRound({
       journal,
       scope,
       requestId,
-      phase: "loop-round",
+      intent,
       selection,
       body,
       ...(onProgress === undefined ? {} : { onProgress }),
@@ -285,12 +332,37 @@ async function executeMessagesFileLoop(
     const response = round.response;
     responses.push(response);
     if (response.status !== "completed") {
+      await completeConversationSubmission(journal, admitted);
       return result("provider-failed", {
         messages: Object.freeze(responses),
         toolResults: Object.freeze(toolResults),
       });
     }
+    const responseContent = response.message?.["content"];
+    if (!Array.isArray(responseContent)) {
+      return result("reconciliation-required", {
+        reason: "provider-outcome",
+        messages: Object.freeze(responses),
+        toolResults: Object.freeze(toolResults),
+      });
+    }
+    try {
+      await appendAssistantMessage({
+        journal,
+        admitted,
+        requestId,
+        provider: "messages",
+        accountBindingId: selection.accountId,
+        apiKey: selection.apiKey,
+        text: response.text,
+        opaque: responseContent,
+      });
+    } catch (error) {
+      if (error instanceof ProviderRequestContextError) return refuseContext();
+      throw error;
+    }
     if (response.toolCalls.length === 0) {
+      await completeConversationSubmission(journal, admitted);
       return result("completed", {
         text: response.text,
         messages: Object.freeze(responses),
@@ -308,14 +380,14 @@ async function executeMessagesFileLoop(
       completedCallIds,
     );
     if (batch.status !== "valid") {
+      await completeConversationSubmission(journal, admitted);
       return result("invalid-tool-batch", {
         reason: batch.reason,
         messages: Object.freeze(responses),
         toolResults: Object.freeze(toolResults),
       });
     }
-    const assistantContent = nativeAssistantContent(response);
-    if (!assistantContent) {
+    if (!nativeAssistantContent(response)) {
       return result("reconciliation-required", {
         reason: "provider-outcome",
         messages: Object.freeze(responses),
@@ -326,6 +398,13 @@ async function executeMessagesFileLoop(
 
     const execution = await executeFileToolBatch(admitted, batch.calls, signal);
     toolResults.push(...execution.toolResults);
+    await appendToolResults({
+      journal,
+      admitted,
+      results: execution.toolResults,
+      provider: "messages",
+      accountBindingId: selection.accountId,
+    });
     if (execution.status === "reconcile") {
       return result("reconciliation-required", {
         reason: "tool-outcome",
@@ -334,17 +413,7 @@ async function executeMessagesFileLoop(
       });
     }
 
-    const resultBlocks = execution.toolResults.map(({ callId, result: toolResult }) => ({
-      type: "tool_result",
-      tool_use_id: callId,
-      content: serializeFileToolResult(toolResult),
-      ...(toolResult.status === "completed" ? {} : { is_error: true }),
-    })) satisfies ControlValue[];
-    currentMessages = freezeFileTurnValue([
-      ...currentMessages,
-      Object.freeze({ role: "assistant", content: assistantContent }),
-      Object.freeze({ role: "user", content: resultBlocks }),
-    ]);
+    // The next request is rebuilt from its newly persisted causal cut.
     if (roundNumber === maxModelRequests) {
       return result("continuation-required", {
         messages: Object.freeze(responses),
@@ -384,7 +453,7 @@ async function requestRound(input: {
   readonly journal: Journal;
   readonly scope: JournalScope;
   readonly requestId: string;
-  readonly phase: "loop-round";
+  readonly intent: ControlObject;
   readonly selection: MessagesSelection;
   readonly body: ControlObject;
   readonly fetcher?: typeof fetch;
@@ -399,14 +468,8 @@ async function requestRound(input: {
     }
 > {
   try {
-    const intent = await input.journal.recordIntent(input.scope, input.requestId, {
-      kind: "messages-file-turn",
-      phase: input.phase,
-      accountId: input.selection.accountId,
-      model: input.selection.model,
-      body: input.body,
-    });
-    if (!intent.created) return { status: "reconcile", reason: "provider-intent" };
+    const receipt = await input.journal.recordIntent(input.scope, input.requestId, input.intent);
+    if (!receipt.created) return { status: "reconcile", reason: "provider-intent" };
   } catch {
     return { status: "reconcile", reason: "provider-intent" };
   }
