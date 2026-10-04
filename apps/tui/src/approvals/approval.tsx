@@ -41,12 +41,35 @@ export function createFileApprovalView(
   let state = initial;
   let scrollColumn = 0;
   let scrollRow = 0;
+  let scrollNodeId: string | null = null;
+  let maxScrollColumn: number | null = null;
+  let maxScrollRow: number | null = null;
   const appSource = createAppSource({
     initialState: 0,
     render: (_revision, context) => {
       const columns = context?.viewport.columns ?? 80;
       const rows = context?.viewport.rows ?? 24;
       const approval = state.approval;
+      const measuredScroll = scrollNodeId ? context?.measuredScrollFor?.(scrollNodeId) : undefined;
+      const target = measuredScroll?.target;
+      const placement =
+        target && measuredScroll?.commit.columns === columns && measuredScroll.commit.rows === rows
+          ? measuredScroll.commit.geometry?.placements.find(
+              (candidate) =>
+                candidate.node === target.node &&
+                candidate.generation === target.generation &&
+                candidate.nativeNode === target.nativeNode,
+            )
+          : undefined;
+      if (placement) {
+        maxScrollColumn = Math.max(0, placement.scrollExtent.width - placement.contentRect.width);
+        maxScrollRow = Math.max(0, placement.scrollExtent.height - placement.contentRect.height);
+        scrollColumn = Math.min(scrollColumn, maxScrollColumn);
+        scrollRow = Math.min(scrollRow, maxScrollRow);
+      } else {
+        maxScrollColumn = null;
+        maxScrollRow = null;
+      }
       const textColumns = Math.max(1, columns - 4);
       return (
         <AppShell
@@ -236,6 +259,7 @@ export function createFileApprovalView(
   };
   function scroll(context?: UIActionContext): void {
     if (!state.approval || context === undefined) return;
+    scrollNodeId = context.nodeId;
 
     let columnDelta = 0;
     let rowDelta = 0;
@@ -248,8 +272,12 @@ export function createFileApprovalView(
     }
 
     if (columnDelta === 0 && rowDelta === 0) return;
+    if (maxScrollColumn !== null) scrollColumn = Math.min(scrollColumn, maxScrollColumn);
+    if (maxScrollRow !== null) scrollRow = Math.min(scrollRow, maxScrollRow);
     scrollColumn = Math.max(0, scrollColumn + columnDelta);
     scrollRow = Math.max(0, scrollRow + rowDelta);
+    if (maxScrollColumn !== null) scrollColumn = Math.min(scrollColumn, maxScrollColumn);
+    if (maxScrollRow !== null) scrollRow = Math.min(scrollRow, maxScrollRow);
     appSource.updateState((revision) => revision + 1);
   }
 
@@ -267,6 +295,8 @@ export function createFileApprovalView(
       ) {
         scrollColumn = 0;
         scrollRow = 0;
+        maxScrollColumn = null;
+        maxScrollRow = null;
       }
       state = next;
       appSource.updateState((revision) => revision + 1);

@@ -2,11 +2,37 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { testRender } from "@sytui/testing";
+import type { AppSource, SytuiMeasuredScroll, UIActionContext } from "sytui";
 import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application.ts";
 import { createFileApprovalView } from "./approval.tsx";
 
 type TestRenderer = ReturnType<typeof testRender>;
 type ClickResult = Awaited<ReturnType<TestRenderer["user"]["clickTarget"]>>;
+
+function summarizeMeasurement(measurement: SytuiMeasuredScroll | null | undefined) {
+  if (!measurement) return null;
+  const { target, commit } = measurement;
+  const placement = commit.geometry?.placements.find(
+    (candidate) =>
+      candidate.node === target.node &&
+      candidate.generation === target.generation &&
+      candidate.nativeNode === target.nativeNode,
+  );
+  return {
+    target,
+    commitViewport: { columns: commit.columns, rows: commit.rows },
+    placement: placement
+      ? {
+          node: placement.node,
+          generation: placement.generation,
+          nativeNode: placement.nativeNode,
+          contentRect: placement.contentRect,
+          scrollExtent: placement.scrollExtent,
+          scrollOffset: placement.scrollOffset,
+        }
+      : null,
+  };
+}
 
 function assertAction(result: ClickResult, commandId: string): void {
   if (!result.ok) throw new Error(`${result.error.code}: ${result.error.received.join(", ")}`);
@@ -80,9 +106,44 @@ void test("pending file approvals keep decisions and disclosure reachable", asyn
       deny: () => decisions.push(`deny:${currentApproval.approvalId}`),
     },
   );
-  const renderer = testRender(view.source, {
+  let detailsNodeId: string | null = null;
+  let lastScrollActionNodeId: string | null = null;
+  let probePhase: string | null = null;
+  const measuredSamples: unknown[] = [];
+  const scrollAction = view.actions["approval.scroll"];
+  const actions = {
+    ...view.actions,
+    "approval.scroll": (context: UIActionContext) => {
+      lastScrollActionNodeId = context.nodeId;
+      return scrollAction(context);
+    },
+  };
+  const source: AppSource<number> = {
+    getSnapshot: () => view.source.getSnapshot(),
+    subscribe: (listener) => view.source.subscribe(listener),
+    render: (revision, context) => {
+      if (probePhase !== null && lastScrollActionNodeId !== null) {
+        const phase = probePhase;
+        probePhase = null;
+        const actionMeasurement = context?.measuredScrollFor?.(lastScrollActionNodeId);
+        const detailsMeasurement =
+          detailsNodeId === null ? undefined : context?.measuredScrollFor?.(detailsNodeId);
+        measuredSamples.push({
+          phase,
+          actionNodeId: lastScrollActionNodeId,
+          detailsNodeId,
+          lookupAvailable: context?.measuredScrollFor !== undefined,
+          byActionNode: summarizeMeasurement(actionMeasurement),
+          byDetailsNode: summarizeMeasurement(detailsMeasurement),
+        });
+      }
+      return view.source.render(revision, context);
+    },
+    dispose: () => view.source.dispose(),
+  };
+  const renderer = testRender(source, {
     viewport: { columns: 100, rows: 28 },
-    actions: view.actions,
+    actions,
   });
 
   try {
@@ -91,7 +152,24 @@ void test("pending file approvals keep decisions and disclosure reachable", asyn
     assert.equal(renderer.native.applied.rows, 28);
 
     const details = renderer.screen.getByRole("region", { name: "approval details" });
-    assert.ok(details.nodeId);
+    detailsNodeId = details.nodeId;
+    assert.ok(detailsNodeId);
+    const detailsPlacement = () => {
+      const placement = renderer.native.applied.geometry?.placements.find(
+        (candidate) => candidate.node === detailsNodeId,
+      );
+      assert.ok(placement, "native applied geometry must include approval details");
+      return placement;
+    };
+    const captureCompactFrame = () => {
+      const placement = detailsPlacement();
+      return {
+        frame: renderer.screen.captureText(),
+        contentRect: placement.contentRect,
+        scrollExtent: placement.scrollExtent,
+        scrollOffset: placement.scrollOffset,
+      };
+    };
     for (
       let attempt = 0;
       attempt < 4 && renderer.screen.queryFocused() !== details.nodeId;
@@ -135,16 +213,78 @@ void test("pending file approvals keep decisions and disclosure reachable", asyn
     visibleButton(renderer, "Deny this file edit");
 
     for (let step = 0; step < 64; step += 1) await press(renderer, "ArrowUp");
-    const compactFrames = [renderer.screen.captureText()];
-    for (let step = 0; step < 64 && !compactFrames.at(-1)?.includes("approved18"); step += 1) {
+    const compactFrames = [captureCompactFrame()];
+    for (let step = 0; step < 64; step += 1) {
+      const current = compactFrames.at(-1);
+      assert.ok(current);
+      const maxRow = Math.max(0, current.scrollExtent.height - current.contentRect.height);
+      if (current.scrollOffset.rows >= maxRow) break;
       await press(renderer, "ArrowDown");
-      compactFrames.push(renderer.screen.captureText());
+      compactFrames.push(captureCompactFrame());
     }
-    const compactDisclosure = compactFrames.join("\n");
-    assert.ok(compactDisclosure.includes("pending-note.md"));
-    assert.ok(compactDisclosure.includes("profile-approval"));
-    assert.ok(compactDisclosure.includes("generation-2"));
-    const compactFirstLineFrame = compactFrames.find((frame) => frame.includes("approved01")) ?? "";
+    const compactBottom = compactFrames.at(-1);
+    assert.ok(compactBottom);
+    assert.equal(
+      compactBottom.scrollOffset.rows,
+      Math.max(0, compactBottom.scrollExtent.height - compactBottom.contentRect.height),
+      "compact disclosure scan must reach the measured bottom",
+    );
+    assert.ok(compactBottom.frame.includes("approved18"));
+    const compactDisclosure = compactFrames.map(({ frame }) => frame).join("\n");
+    const compactRows = new Map<number, string>();
+    for (const { frame, contentRect, scrollOffset } of compactFrames) {
+      const screenRows = frame.split(/\r?\n/u);
+      for (let row = 0; row < contentRect.height; row += 1) {
+        const absoluteRow = scrollOffset.rows + row;
+        const cells =
+          screenRows[contentRect.row + row]?.slice(
+            contentRect.column,
+            contentRect.column + contentRect.width,
+          ) ?? "";
+        const visibleCells = cells.trimEnd();
+        const previous = compactRows.get(absoluteRow);
+        if (previous !== undefined) assert.equal(previous, visibleCells);
+        else compactRows.set(absoluteRow, visibleCells);
+      }
+    }
+    const orderedCompactRows = [...compactRows.entries()].toSorted(
+      ([left], [right]) => left - right,
+    );
+    assert.equal(orderedCompactRows.length, compactBottom.scrollExtent.height);
+    for (let row = 0; row < compactBottom.scrollExtent.height; row += 1) {
+      assert.equal(orderedCompactRows[row]?.[0], row, `native row ${row} must be visible`);
+    }
+    const compactTextRows = orderedCompactRows.map(([, cells]) => cells);
+    for (const field of [
+      `File: ${approval.resourcePath}`,
+      `Workspace path: ${approval.path}`,
+      `Profile: ${approval.execution.profileId}`,
+      `Run: ${approval.execution.runId}`,
+      `Generation: ${approval.execution.generation}`,
+      `Current file revision: ${approval.expectedRevision}`,
+      `Replacement digest: ${approval.replacementDigest}`,
+    ]) {
+      const prefix = field.slice(0, Math.min(12, field.length));
+      const startRow = compactTextRows.findIndex((row) => row.includes(prefix));
+      assert.ok(startRow >= 0, `compact native cells must show ${prefix}`);
+      const startColumn = compactTextRows[startRow]?.indexOf(prefix) ?? -1;
+      assert.ok(startColumn >= 0);
+      let visibleField = compactTextRows[startRow]?.slice(startColumn) ?? "";
+      for (
+        let row = startRow + 1;
+        row < compactTextRows.length && visibleField.length < field.length;
+        row += 1
+      ) {
+        visibleField += compactTextRows[row];
+      }
+      assert.equal(
+        visibleField.slice(0, field.length),
+        field,
+        `compact native cells must preserve the complete field ${field}`,
+      );
+    }
+    const compactFirstLineFrame =
+      compactFrames.find(({ frame }) => frame.includes("approved01"))?.frame ?? "";
     const compactFirstLineRows = compactFirstLineFrame.split(/\r?\n/u);
     const firstLineRow = compactFirstLineRows.findIndex((row) => row.includes("approved01"));
     testContext.diagnostic(
@@ -159,7 +299,8 @@ void test("pending file approvals keep decisions and disclosure reachable", asyn
     );
     for (const line of replacementLines) {
       const marker = line.match(/approved\d{2}/u)?.[0] ?? line;
-      const frame = compactFrames.find((candidate) => candidate.includes(marker)) ?? "";
+      const frame =
+        compactFrames.find((candidate) => candidate.frame.includes(marker))?.frame ?? "";
       const rows = frame.split(/\r?\n/u);
       const markerRow = rows.findIndex((row) => row.includes(marker));
       const visibleRows =
@@ -169,6 +310,34 @@ void test("pending file approvals keep decisions and disclosure reachable", asyn
         JSON.stringify({ expectedReplacementLine: line, visibleRows }),
       );
     }
+
+    const beforeBottomDown = detailsPlacement();
+    probePhase = "bottom down";
+    await press(renderer, "ArrowDown");
+    const afterBottomDown = detailsPlacement();
+    assert.equal(detailsPlacement().scrollOffset.rows, compactBottom.scrollOffset.rows);
+    probePhase = "bottom up";
+    await press(renderer, "ArrowUp");
+    const afterBottomUp = detailsPlacement();
+    testContext.diagnostic(
+      JSON.stringify({
+        detailsNodeId,
+        nativeGeometry: [beforeBottomDown, afterBottomDown, afterBottomUp].map((placement) => ({
+          node: placement.node,
+          generation: placement.generation,
+          nativeNode: placement.nativeNode,
+          contentRect: placement.contentRect,
+          scrollExtent: placement.scrollExtent,
+          scrollOffset: placement.scrollOffset,
+        })),
+        measuredSamples,
+      }),
+    );
+    assert.equal(
+      detailsPlacement().scrollOffset.rows,
+      compactBottom.scrollOffset.rows - 1,
+      "one Up after a bottom overscroll attempt must move immediately",
+    );
 
     for (let step = 0; step < 64; step += 1) await press(renderer, "ArrowUp");
     let horizontalRoute: Awaited<ReturnType<typeof press>> = {
@@ -184,10 +353,6 @@ void test("pending file approvals keep decisions and disclosure reachable", asyn
       horizontalFrames.push(renderer.screen.captureText());
     }
     const compactSuffixes = horizontalFrames.join("\n");
-    const detailsNodeId = renderer.screen.getByRole("region", { name: "approval details" }).nodeId;
-    const detailsPlacement = renderer.native.applied.geometry?.placements.find(
-      (placement) => placement.node === detailsNodeId,
-    );
     const revisionSuffix = approval.expectedRevision.slice(-14);
     const digestSuffix = approval.replacementDigest.slice(-14);
     const horizontalCellRows = horizontalFrames
@@ -213,14 +378,12 @@ void test("pending file approvals keep decisions and disclosure reachable", asyn
     const horizontalDiagnostic = JSON.stringify({
       viewport: { columns: 40, rows: 20 },
       route: horizontalRoute,
-      appliedScroll: detailsPlacement
-        ? {
-            node: detailsPlacement.node,
-            offset: detailsPlacement.scrollOffset,
-            extent: detailsPlacement.scrollExtent,
-            content: detailsPlacement.contentRect,
-          }
-        : null,
+      appliedScroll: {
+        node: detailsPlacement().node,
+        offset: detailsPlacement().scrollOffset,
+        extent: detailsPlacement().scrollExtent,
+        content: detailsPlacement().contentRect,
+      },
       expectedRevision: approval.expectedRevision,
       expectedDigest: approval.replacementDigest,
       visibleDigestRows: horizontalCellRows,
