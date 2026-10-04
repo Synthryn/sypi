@@ -1,0 +1,579 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+
+import { testRender } from "@sytui/testing";
+import {
+  connectPrivateLocalService,
+  type PrivateLocalConnection,
+} from "../../../../packages/client/src/local-connection.ts";
+import {
+  createRemoteProfilePeer,
+  type RemoteProfilePeer,
+} from "../../../../packages/client/src/remote-profile-peer.ts";
+import {
+  startPrivateRuntimeApplication,
+  type PrivateRuntimeApplication,
+} from "../../../../packages/runtime/src/service/application.ts";
+import { createProfileEditor } from "./editor.tsx";
+
+void test(
+  "profile instructions edit inherit save and reopen",
+  { timeout: 20_000 },
+  async (context) => {
+    const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-instructions-native-"));
+    const stateDirectory = join(temporary, "state");
+    const workspaceDirectory = join(temporary, "workspace");
+    mkdirSync(stateDirectory, { mode: 0o700 });
+    mkdirSync(workspaceDirectory, { mode: 0o700 });
+    let application: PrivateRuntimeApplication | undefined;
+    let connection: PrivateLocalConnection | undefined;
+    let peer: RemoteProfilePeer | undefined;
+    let editor: ReturnType<typeof createProfileEditor> | undefined;
+    let renderer: ReturnType<typeof testRender> | undefined;
+    let loadedProfileDrafts = new Set<string>();
+    let failedProfileDraftLoads = new Map<string, unknown>();
+    let profileDraftWaiters = new Map<
+      string,
+      Array<{ readonly resolve: () => void; readonly reject: (cause: unknown) => void }>
+    >();
+    const actions: Record<string, () => void | Promise<void>> = {};
+
+    function waitForProfileDraft(profileId: string): Promise<void> {
+      if (loadedProfileDrafts.has(profileId)) return Promise.resolve();
+      if (failedProfileDraftLoads.has(profileId))
+        return Promise.reject(failedProfileDraftLoads.get(profileId));
+      return new Promise<void>((resolve, reject) => {
+        const waiters = profileDraftWaiters.get(profileId) ?? [];
+        waiters.push({ resolve, reject });
+        profileDraftWaiters.set(profileId, waiters);
+      });
+    }
+
+    function markProfileDraftLoaded(profileId: string): void {
+      loadedProfileDrafts.add(profileId);
+      failedProfileDraftLoads.delete(profileId);
+      for (const waiter of profileDraftWaiters.get(profileId) ?? []) waiter.resolve();
+      profileDraftWaiters.delete(profileId);
+    }
+
+    function markProfileDraftFailed(profileId: string, cause: unknown): void {
+      failedProfileDraftLoads.set(profileId, cause);
+      for (const waiter of profileDraftWaiters.get(profileId) ?? []) waiter.reject(cause);
+      profileDraftWaiters.delete(profileId);
+    }
+
+    function nativeInputEvidence(
+      name: string,
+      clickedAt?: { readonly column: number; readonly row: number },
+    ) {
+      if (!renderer) throw new Error("native profile editor is not rendered");
+      const target = renderer.screen.queryByRole("textbox", { name });
+      const targetId = target?.nodeId ?? null;
+      const layout = renderer.output.rendered.layout;
+      const placement =
+        targetId === null ? undefined : layout.placements.find(({ id }) => id === targetId);
+      const ancestors = [];
+      let ownerId = placement?.ownerId ?? null;
+      for (let depth = 0; ownerId !== null && depth < 8; depth++) {
+        const ancestor = layout.placements.find(({ id }) => id === ownerId);
+        if (!ancestor) break;
+        ancestors.push(ancestor);
+        ownerId = ancestor.ownerId;
+      }
+      const ids = new Set([targetId, ...ancestors.map(({ id }) => id)]);
+      const geometry = renderer.native.applied.geometry ?? renderer.native.geometry;
+      const nativePlacement =
+        targetId === null ? undefined : geometry?.placements.find(({ node }) => node === targetId);
+      const coversClick = (
+        rect:
+          | {
+              readonly column: number;
+              readonly row: number;
+              readonly width: number;
+              readonly height: number;
+            }
+          | null
+          | undefined,
+      ): boolean =>
+        clickedAt !== undefined &&
+        rect !== undefined &&
+        rect !== null &&
+        clickedAt.column >= rect.column &&
+        clickedAt.column < rect.column + rect.width &&
+        clickedAt.row >= rect.row &&
+        clickedAt.row < rect.row + rect.height;
+      const renderedHitRegions = clickedAt
+        ? renderer.output.rendered.hitRegions
+            .filter(({ rect }) => coversClick(rect))
+            .slice(0, 8)
+            .map(
+              ({
+                ownerId: hitOwnerId,
+                targetId: hitTargetId,
+                rect,
+                clipRect,
+                ownerSpan,
+                scrollOffset,
+                layer,
+                visible,
+                pointerEvents,
+                disabled,
+              }) => ({
+                ownerId: hitOwnerId.toString(),
+                targetId: hitTargetId.toString(),
+                rect,
+                clipRect,
+                ownerSpan,
+                scrollOffset,
+                layer,
+                visible,
+                pointerEvents,
+                disabled,
+              }),
+            )
+        : [];
+      const nativeHitRegions = clickedAt
+        ? (geometry?.hitRegions ?? [])
+            .filter(({ rect }) => coversClick(rect))
+            .slice(0, 8)
+            .map(
+              ({
+                owner: nativeOwner,
+                target: nativeTarget,
+                rect,
+                clipRect,
+                ownerSpan,
+                visible,
+                pointerEvents,
+                disabled,
+              }) => ({
+                owner: nativeOwner,
+                target: nativeTarget,
+                rect,
+                clipRect,
+                ownerSpan,
+                visible,
+                pointerEvents,
+                disabled,
+              }),
+            )
+        : [];
+      return {
+        viewport: { columns: renderer.frame.columns, rows: renderer.frame.rows },
+        frame: renderer.screen.captureText().split("\n").slice(0, renderer.frame.rows).join("\n"),
+        target: target
+          ? {
+              nodeId: target.nodeId,
+              role: target.role,
+              name: target.name,
+              state: target.node?.state ?? null,
+              actions: target.node?.actions ?? [],
+              bounds: target.node?.bounds ?? null,
+            }
+          : null,
+        placement: placement ?? null,
+        nativePlacement: nativePlacement ?? null,
+        ancestors,
+        clickedAt: clickedAt ?? null,
+        renderedHitRegions,
+        nativeHitRegions,
+        layoutDiagnostics: layout.diagnostics.filter(({ nodeId }) => ids.has(nodeId)),
+        layoutViewport: layout.viewport,
+        activeConditions: layout.activeConditions,
+        nativeAcknowledgement: renderer.native.acknowledgement,
+      };
+    }
+
+    function assertReachable(
+      role: "button" | "textbox",
+      name: string,
+      columns: number,
+      rows: number,
+    ): void {
+      if (!renderer) throw new Error("native profile editor is not rendered");
+      const target = renderer.screen.getByRole(role, { name });
+      const bounds = target.node?.bounds;
+      const evidence =
+        role === "textbox"
+          ? nativeInputEvidence(name)
+          : {
+              viewport: { columns: renderer.frame.columns, rows: renderer.frame.rows },
+              frame: renderer.screen
+                .captureText()
+                .split("\n")
+                .slice(0, renderer.frame.rows)
+                .join("\n"),
+              target: {
+                nodeId: target.nodeId,
+                role: target.role,
+                name: target.name,
+                state: target.node?.state ?? null,
+                bounds: target.node?.bounds ?? null,
+              },
+            };
+      assert.ok(bounds, `${name} has no native bounds: ${JSON.stringify(evidence)}`);
+      assert.ok(
+        bounds.column >= 0 &&
+          bounds.row >= 0 &&
+          bounds.width > 0 &&
+          bounds.height > 0 &&
+          bounds.column + bounds.width <= columns &&
+          bounds.row + bounds.height <= rows,
+        `${name} is outside the ${columns}x${rows} viewport: ${JSON.stringify(evidence)}`,
+      );
+    }
+
+    function registerProfileActions(): void {
+      if (!peer) return;
+      for (const profile of peer.listProfiles()) {
+        const commandId = peer.profileCommandId(profile.id);
+        actions[commandId] = () => editor?.selectProfile(profile.id);
+      }
+    }
+
+    async function createEditor(profile: {
+      readonly id: string;
+      readonly label: string;
+    }): Promise<void> {
+      if (!peer) throw new Error("private runtime profile peer is unavailable");
+      const runtimePeer = peer;
+      loadedProfileDrafts = new Set();
+      failedProfileDraftLoads = new Map();
+      profileDraftWaiters = new Map();
+      const editorPeer: RemoteProfilePeer = {
+        ...runtimePeer,
+        async loadDraft(profileId) {
+          try {
+            const loaded = await runtimePeer.loadDraft(profileId);
+            markProfileDraftLoaded(profileId);
+            return loaded;
+          } catch (cause) {
+            markProfileDraftFailed(profileId, cause);
+            throw cause;
+          }
+        },
+      };
+      editor = createProfileEditor(
+        profile,
+        editorPeer,
+        () => {},
+        undefined,
+        registerProfileActions,
+      );
+      Object.assign(actions, {
+        "profile.close.request": () => editor?.requestClose(),
+        "profile.close.save": () => editor?.saveAndClose(),
+        "profile.close.discard": () => editor?.discardAndClose(),
+        "profile.close.cancel": () => editor?.cancelClose(),
+        "profile.delete.request": () => editor?.requestDelete(),
+        "profile.delete.confirm": () => editor?.confirmDelete(),
+        "profile.delete.cancel": () => editor?.cancelDelete(),
+        "profile.instructions.section": () => editor?.showInstructionsControls(),
+        "profile.instructions.follow": () => editor?.followInstructionsSource(),
+        "profile.instructions.freeze": () => editor?.freezeInstructions(),
+        "profile.instructions.detach": () => editor?.detachInstructions(),
+        "profile.discard": () => editor?.discard(),
+        "profile.save": () => editor?.save(),
+        "profile.create": () => editor?.create(),
+        "profile.copy": () => editor?.saveAsCopy(),
+        "profile.select.open": () => editor?.openProfileOptions(),
+        "profile.select.close": () => editor?.closeProfileOptions(),
+        "profile.section.toggle": () => editor?.toggleCompactSection(),
+        "profile.theme.toggle": () => editor?.toggleTheme(),
+        "profile.theme.revert": () => editor?.revertTheme(),
+        "profile.appearance.freeze": () => editor?.freezeAppearance(),
+        "profile.appearance.detach": () => editor?.detachAppearance(),
+        "profile.appearance.follow": () => editor?.followAppearanceSource(),
+        "profile.authReferences.freeze": () => editor?.freezeAuthReferences(),
+        "profile.authReferences.detach": () => editor?.detachAuthReferences(),
+        "profile.authReferences.follow": () => editor?.followAuthReferencesSource(),
+        "profile.pluginConfiguration.section": () => editor?.showPluginConfigurationControls(),
+        "profile.pluginConfiguration.freeze": () => editor?.freezePluginConfiguration(),
+        "profile.pluginConfiguration.detach": () => editor?.detachPluginConfiguration(),
+        "profile.pluginConfiguration.follow": () => editor?.followPluginConfigurationSource(),
+        "profile.authReferences.detail.toggle": () => editor?.toggleCompactAuthReferenceDetail(),
+      });
+      registerProfileActions();
+      renderer = testRender(editor.source, { viewport: { columns: 100, rows: 50 }, actions });
+      assert.equal(renderer.native.acknowledgement.accepted, true);
+      const idle = await renderer.user.idle();
+      if (!idle.ok)
+        throw new Error(`Native profile editor did not become idle: ${JSON.stringify(idle.error)}`);
+      await waitForProfileDraft(profile.id);
+      assert.equal(runtimePeer.resolveDraft(profile.id).profileId, profile.id);
+      await editor.source.whenIdle();
+      const nameInput = renderer.screen.getByRole("textbox", { name: "New profile name" });
+      const nameEvidence = nativeInputEvidence("New profile name");
+      const nameNode = nameInput.node;
+      const nameBounds = nameNode?.bounds;
+      if (!nameNode || nameNode.state.disabled || !nameBounds)
+        throw new Error(
+          `New profile name is not an enabled native target: ${JSON.stringify(nameEvidence)}`,
+        );
+      assertReachable("textbox", "New profile name", 100, 50);
+      for (const name of ["Create profile", "Save as copy", "Save", "Discard"])
+        assertReachable("button", name, 100, 50);
+    }
+
+    async function fillTextbox(name: string, value: string): Promise<void> {
+      if (!renderer) throw new Error("native profile editor is not rendered");
+      const target = renderer.screen.getByRole("textbox", { name });
+      const node = target.node;
+      if (!node || node.state.disabled || !node.bounds)
+        throw new Error(
+          `Textbox ${name} is not an enabled native target: ${JSON.stringify(nativeInputEvidence(name))}`,
+        );
+      const focusBefore = renderer.screen.queryFocused();
+      const focused = await renderer.user.clickTarget(target);
+      if (!focused.ok) {
+        const { code, operation, expected, received, remedy, cause } = focused.error;
+        throw new Error(
+          `Native input click failed: ${JSON.stringify({
+            code,
+            operation,
+            expected,
+            received,
+            remedy,
+            cause,
+            evidence: nativeInputEvidence(name),
+            focusBefore,
+            focusAfter: renderer.screen.queryFocused(),
+          })}`,
+        );
+      }
+      const clickReceipt = {
+        route: focused.value.route,
+        commandId: focused.value.command?.commandId ?? null,
+        eventType: focused.value.event.type,
+        clickedAt:
+          focused.value.event.type === "mouse"
+            ? {
+                column: focused.value.event.column,
+                row: focused.value.event.row,
+              }
+            : null,
+        pointerActivated: focused.value.pointer?.activated ?? null,
+        pointerTargetId: focused.value.pointer?.targetId?.toString() ?? null,
+        pointerOwnerId: focused.value.pointer?.ownerId?.toString() ?? null,
+        pointerCancelled: focused.value.pointer?.cancelled ?? null,
+        pointerCaptured: focused.value.pointer?.captured ?? null,
+        targetNodeId: target.nodeId,
+        focusBefore,
+        focusAfter: renderer.screen.queryFocused(),
+      };
+      const filled = await renderer.user.fill(value);
+      if (!filled.ok)
+        throw new Error(
+          `Native input fill failed: ${JSON.stringify(
+            {
+              error: filled.error,
+              clickReceipt,
+              evidence: nativeInputEvidence(name, clickReceipt.clickedAt ?? undefined),
+            },
+            (_key, entry: unknown) => (typeof entry === "bigint" ? entry.toString() : entry),
+          )}`,
+        );
+      await renderer.user.idle();
+      await editor?.source.whenIdle();
+    }
+
+    async function clickButton(name: string, commandId: string): Promise<void> {
+      if (!renderer) throw new Error("native profile editor is not rendered");
+      const result = await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }));
+      if (!result.ok)
+        throw new Error(`${result.error.code}: ${result.error.cause?.message ?? "failed"}`);
+      assert.equal(result.value.command?.commandId, commandId);
+      assert.equal(result.value.pointer?.activated, true);
+      await renderer.user.idle();
+      await editor?.source.whenIdle();
+    }
+
+    async function closeEditor(): Promise<void> {
+      if (renderer) assert.equal(renderer.dispose().ok, true);
+      renderer = undefined;
+      editor?.dispose();
+      editor = undefined;
+      await connection?.close().catch(() => undefined);
+      connection = undefined;
+      if (application) {
+        await application.waitForActiveDispatches();
+        await application.close();
+        application = undefined;
+      }
+    }
+
+    try {
+      application = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
+      connection = await connectPrivateLocalService({
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths.user,
+      });
+      peer = createRemoteProfilePeer(connection);
+      const workspace = await peer.openWorkspace();
+      await createEditor({
+        id: workspace.runtime.profile.id,
+        label: workspace.runtime.profile.label,
+      });
+      await renderer?.screen.waitForText(/Temporary preview · Save to publish/u);
+
+      await fillTextbox("New profile name", "Instruction source");
+      await clickButton("Create profile", "profile.create");
+      await renderer?.screen.waitForText(/Profile: Instruction source/u);
+      const source = peer.listProfiles().find(({ label }) => label === "Instruction source");
+      assert.ok(source);
+      await waitForProfileDraft(source.id);
+      await editor?.source.whenIdle();
+      const sourceText = "Keep replies concise.\nPreserve the user's wording.";
+      await clickButton("Show instructions controls", "profile.instructions.section");
+      await fillTextbox("Profile instructions", sourceText);
+      await clickButton("Save", "profile.save");
+      await renderer?.screen.waitForText(/\bSaved\b/u);
+      assert.ok(renderer?.screen.captureText().includes(sourceText.split("\n")[0] ?? ""));
+
+      await fillTextbox("New profile name", "Instruction child");
+      await clickButton("Create profile", "profile.create");
+      await renderer?.screen.waitForText(/Profile: Instruction child/u);
+      const child = peer.listProfiles().find(({ label }) => label === "Instruction child");
+      assert.ok(child);
+      await waitForProfileDraft(child.id);
+      await editor?.source.whenIdle();
+      if (!renderer) throw new Error("native profile editor is not rendered");
+      const sourceInputReady = await renderer.screen.waitFor(() => {
+        const input = renderer?.screen.queryByRole("textbox", {
+          name: "Instructions follow source ID",
+        });
+        return input?.node?.state.disabled === false ? input : null;
+      });
+      assert.ok(
+        sourceInputReady?.node?.bounds,
+        `Instruction source input is not enabled after the child draft loaded: ${JSON.stringify(
+          nativeInputEvidence("Instructions follow source ID"),
+        )}`,
+      );
+
+      await fillTextbox("Instructions follow source ID", source.id);
+      await clickButton("Follow instructions source", "profile.instructions.follow");
+      await renderer?.screen.waitForText(
+        new RegExp(`Following instructions from ${source.id}`, "u"),
+      );
+      assert.ok(renderer?.screen.captureText().includes(source.id));
+      assert.ok(renderer?.screen.captureText().includes(sourceText.split("\n")[0] ?? ""));
+
+      await clickButton("Freeze instructions", "profile.instructions.freeze");
+      await renderer?.screen.waitForText(/Instructions frozen in draft · Save to publish/u);
+      await clickButton("Detach instructions", "profile.instructions.detach");
+      await renderer?.screen.waitForText(/Instructions detached in draft · Save to publish/u);
+
+      const temporaryText = "This override should be discarded.";
+      await fillTextbox("Profile instructions", temporaryText);
+      await clickButton("Discard", "profile.discard");
+      await renderer?.screen.waitForText(/\bChanges discarded\b/u);
+      assert.equal(peer.resolveDraft(child.id).sections.instructions.values["text"], "");
+      assert.equal(peer.hasUnsavedChanges(child.id), false);
+
+      await fillTextbox("Instructions follow source ID", source.id);
+      await clickButton("Follow instructions source", "profile.instructions.follow");
+      await clickButton("Save", "profile.save");
+      await renderer?.screen.waitForText(/\bSaved\b/u);
+
+      await closeEditor();
+      application = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
+      connection = await connectPrivateLocalService({
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths.user,
+      });
+      peer = createRemoteProfilePeer(connection);
+      await peer.openWorkspace();
+      const selected = await peer.selectProfile(child.id);
+      await createEditor({
+        id: selected.runtime.profile.id,
+        label: selected.runtime.profile.label,
+      });
+      await clickButton("Show instructions controls", "profile.instructions.section");
+      const reopenedInstructions = await renderer?.screen.waitFor(() => {
+        const input = renderer?.screen.queryByRole("textbox", { name: "Profile instructions" });
+        return input?.node?.value === sourceText ? input : null;
+      });
+      assert.ok(
+        reopenedInstructions,
+        `Reopened instructions did not retain the saved value: ${renderer?.screen.captureText()}`,
+      );
+      assert.equal(reopenedInstructions.node?.value, sourceText);
+      const reopenedProfile = peer.resolveDraft(child.id);
+      assert.equal(reopenedProfile.sections.instructions.values["text"], sourceText);
+      const instructionsOrigin = reopenedProfile.sections.instructions.provenance["/text"];
+      const savedSource = peer.listProfiles().find(({ id }) => id === source.id);
+      assert.ok(savedSource);
+      assert.equal(instructionsOrigin?.kind, "saved");
+      assert.equal(instructionsOrigin?.profileId, source.id);
+      assert.equal(instructionsOrigin?.revision, savedSource.revision);
+      if (!renderer) throw new Error("native profile editor is not rendered");
+      const inputBounds = reopenedInstructions.node?.bounds;
+      assert.ok(inputBounds);
+      const inputPlacement = renderer.output.rendered.layout.placements.find(
+        ({ id }) => id === reopenedInstructions.nodeId,
+      );
+      assert.ok(inputPlacement);
+      assert.equal(inputPlacement.rect.x, inputBounds.column);
+      assert.equal(inputPlacement.rect.y, inputBounds.row);
+      const frameRows = renderer.screen.captureText().split("\n");
+      const expectedLines = sourceText.split("\n");
+      const displayedLines = expectedLines.map((_, index) => {
+        const row = frameRows[inputPlacement.contentRect.y + index];
+        assert.ok(row, `Missing rendered instruction row ${index}`);
+        return row
+          .slice(
+            inputPlacement.contentRect.x,
+            inputPlacement.contentRect.x + inputPlacement.contentRect.width,
+          )
+          .replace(/[ \t]+$/u, "");
+      });
+      assert.deepEqual(displayedLines, expectedLines);
+      assert.equal(peer.getInstructionsSourceKind(child.id), "follow");
+      assert.equal(peer.getInstructionsFollowSourceId(child.id), source.id);
+      assert.ok(renderer?.screen.captureText().includes(source.id));
+
+      await clickButton("Show full profile settings", "profile.section.toggle");
+      const compact = await renderer?.user.resize({ columns: 40, rows: 24 });
+      assert.ok(compact?.ok);
+      await renderer?.user.idle();
+      await editor?.source.whenIdle();
+      assertReachable("textbox", "New profile name", 40, 24);
+      for (const name of ["Create profile", "Save as copy", "Save", "Discard"])
+        assertReachable("button", name, 40, 24);
+      await clickButton("Show instructions controls", "profile.instructions.section");
+      assertReachable("textbox", "Profile instructions", 40, 24);
+      assertReachable("textbox", "Instructions follow source ID", 40, 24);
+      for (const name of [
+        "Follow instructions source",
+        "Freeze instructions",
+        "Detach instructions",
+        "Save",
+        "Discard",
+      ])
+        assertReachable("button", name, 40, 24);
+      assert.ok(renderer?.screen.captureText().includes(sourceText.split("\n")[0] ?? ""));
+      assert.ok(renderer?.screen.captureText().includes("Temporary preview · Save to publish"));
+    } catch (cause) {
+      if (renderer) {
+        context.diagnostic(
+          JSON.stringify(
+            {
+              failure: cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
+              profileName: nativeInputEvidence("New profile name"),
+            },
+            (_key, value: unknown) => (typeof value === "bigint" ? value.toString() : value),
+            2,
+          ),
+        );
+      }
+      throw cause;
+    } finally {
+      await closeEditor();
+      rmSync(temporary, { recursive: true, force: true });
+    }
+  },
+);

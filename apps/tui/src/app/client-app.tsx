@@ -630,6 +630,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "profile.pluginConfiguration.section": () => {
       if (!disposed) editor.showPluginConfigurationControls();
     },
+    "profile.instructions.section": () => {
+      if (!disposed) editor.showInstructionsControls();
+    },
+    "profile.instructions.freeze": () => (disposed ? undefined : editor.freezeInstructions()),
+    "profile.instructions.detach": () => (disposed ? undefined : editor.detachInstructions()),
+    "profile.instructions.follow": () => (disposed ? undefined : editor.followInstructionsSource()),
     "profile.authReferences.detail.toggle": () => {
       if (!disposed) editor.toggleCompactAuthReferenceDetail();
     },

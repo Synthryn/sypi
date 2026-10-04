@@ -60,6 +60,27 @@ export function createProfileEditorPeer(
       catalog.freezeFollowedPluginConfiguration(clientId, profileId),
     detachPluginConfigurationSource: (profileId) =>
       catalog.detachPluginConfigurationSource(clientId, profileId),
+    getInstructionsSourceKind: (profileId) =>
+      catalog.getInstructionsSourceKind(clientId, profileId),
+    getInstructionsFollowSourceId: (profileId) =>
+      catalog.getInstructionsFollowSourceId(clientId, profileId),
+    setInstructionsText(profileId, text): void {
+      const draft = catalog.getDraft(clientId, profileId) ?? catalog.openDraft(clientId, profileId);
+      catalog.updateDraft(clientId, profileId, {
+        ...draft.sections,
+        instructions: {
+          ...draft.sections.instructions,
+          local: { ...draft.sections.instructions?.local, text },
+        },
+      });
+    },
+    setInstructionsFollowSource(profileId, sourceProfileId) {
+      catalog.openDraft(clientId, profileId);
+      return catalog.setInstructionsFollowSource(clientId, profileId, sourceProfileId);
+    },
+    freezeFollowedInstructions: (profileId) =>
+      catalog.freezeFollowedInstructions(clientId, profileId),
+    detachInstructionsSource: (profileId) => catalog.detachInstructionsSource(clientId, profileId),
     revertAppearanceTheme(profileId): boolean {
       const draft = catalog.getDraft(clientId, profileId) ?? catalog.openDraft(clientId, profileId);
       const appearance = draft?.sections.appearance;

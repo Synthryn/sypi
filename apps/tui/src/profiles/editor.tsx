@@ -26,6 +26,9 @@ import type {
   ProfileDraftPluginConfigurationDetachResult,
   ProfileDraftPluginConfigurationFollowResult,
   ProfileDraftPluginConfigurationFreezeResult,
+  ProfileDraftInstructionsDetachResult,
+  ProfileDraftInstructionsFollowResult,
+  ProfileDraftInstructionsFreezeResult,
   ProfileDraftCopyResult,
   ProfileDraftCreateResult,
   ProfileDraftNameResult,
@@ -98,6 +101,19 @@ export interface ProfileEditorPeer {
   ):
     | ProfileDraftPluginConfigurationDetachResult
     | Promise<ProfileDraftPluginConfigurationDetachResult>;
+  getInstructionsSourceKind?(profileId: string): "follow" | "snapshot" | "none" | undefined;
+  getInstructionsFollowSourceId?(profileId: string): string | undefined;
+  setInstructionsText?(profileId: string, text: string): void | Promise<void>;
+  setInstructionsFollowSource?(
+    profileId: string,
+    sourceProfileId: string,
+  ): ProfileDraftInstructionsFollowResult | Promise<ProfileDraftInstructionsFollowResult>;
+  freezeFollowedInstructions?(
+    profileId: string,
+  ): ProfileDraftInstructionsFreezeResult | Promise<ProfileDraftInstructionsFreezeResult>;
+  detachInstructionsSource?(
+    profileId: string,
+  ): ProfileDraftInstructionsDetachResult | Promise<ProfileDraftInstructionsDetachResult>;
   revertAppearanceTheme?(profileId: string): boolean | Promise<boolean>;
   discardDraft(profileId: string): boolean | Promise<boolean>;
   saveDraft(profileId: string): ProfileDraftSaveResult | Promise<ProfileDraftSaveResult>;
@@ -114,6 +130,11 @@ export interface ProfileEditorPeer {
 function themeValue(profile: ResolvedProfile | null): string {
   const value = profile?.sections.appearance.values["theme"];
   return typeof value === "string" ? value : "unavailable";
+}
+
+function instructionsValue(profile: ResolvedProfile | null): string {
+  const value = profile?.sections.instructions.values["text"];
+  return typeof value === "string" ? value : "";
 }
 
 function sourceLabel(identity: ProfileEditorIdentity, source: FieldProvenance | undefined): string {
@@ -231,19 +252,28 @@ export function createProfileEditor(
   let appearanceSourceError: string | undefined;
   let authReferencesSourceError: string | undefined;
   let pluginConfigurationSourceError: string | undefined;
-  let compactSection: "appearance" | "authReferences" | "pluginConfiguration" = "appearance";
+  let instructionsSourceError: string | undefined;
+  let compactSection: "appearance" | "authReferences" | "pluginConfiguration" | "instructions" =
+    "appearance";
   let compactAuthReferenceDetail: "credentialReference" | "modelReference" = "credentialReference";
   const profileDeletionStates = new Map<string, "pending" | "deleted" | "unknown">();
   const draftName = new TextInputController({ maxLength: 120 });
   const profileName = new TextInputController({ maxLength: 120 });
+  const instructionsText = new TextInputController({ multiline: true });
   const appearanceSourceId = new TextInputController();
   const authReferencesSourceId = new TextInputController();
   const pluginConfigurationSourceId = new TextInputController();
+  const instructionsSourceId = new TextInputController();
   let suppressDraftNameUpdate = false;
   let lastDraftName = initial.label;
   let draftNameInvalid = false;
   let draftNameUpdateFailed = false;
   let draftNameUpdates = Promise.resolve();
+  let suppressInstructionsUpdate = false;
+  let lastInstructionsText = "";
+  let instructionsUpdateFailed = false;
+  let instructionWriteRevision = 0;
+  let instructionsUpdates = Promise.resolve();
 
   function setDraftNameInput(value: string): void {
     suppressDraftNameUpdate = true;
@@ -252,6 +282,90 @@ export function createProfileEditor(
     lastDraftName = value;
     draftNameInvalid = false;
     draftNameUpdateFailed = false;
+  }
+
+  function setInstructionsInput(value: string): void {
+    suppressInstructionsUpdate = true;
+    instructionsText.setValue(value);
+    suppressInstructionsUpdate = false;
+    lastInstructionsText = value;
+    instructionsUpdateFailed = false;
+  }
+
+  function updateInstructionsFromInput(): void {
+    const text = instructionsText.snapshot.value;
+    if (suppressInstructionsUpdate || text === lastInstructionsText) return;
+    lastInstructionsText = text;
+    instructionsUpdateFailed = false;
+    const profileId = identity.id;
+    const revision = selectionRevision;
+    const writeRevision = ++instructionWriteRevision;
+    instructionsUpdates = instructionsUpdates.then(async () => {
+      if (
+        writeRevision !== instructionWriteRevision ||
+        disposed ||
+        revision !== selectionRevision ||
+        identity.id !== profileId
+      )
+        return undefined;
+      if (!isConnected() || !peer.setInstructionsText) {
+        instructionsUpdateFailed = true;
+        status = !isConnected()
+          ? "Disconnected · profile instructions outcome unknown"
+          : "Instructions editing unsupported · draft kept";
+        refresh();
+        return undefined;
+      }
+      try {
+        await peer.setInstructionsText(profileId, text);
+        if (
+          disposed ||
+          revision !== selectionRevision ||
+          identity.id !== profileId ||
+          writeRevision !== instructionWriteRevision
+        )
+          return undefined;
+        resolved = peer.resolveDraft(profileId);
+        instructionsUpdateFailed = false;
+        status = resolved.draftError
+          ? "Preview rejected · saved value kept"
+          : "Temporary preview · Save to publish";
+      } catch {
+        if (
+          disposed ||
+          revision !== selectionRevision ||
+          identity.id !== profileId ||
+          writeRevision !== instructionWriteRevision
+        )
+          return undefined;
+        instructionsUpdateFailed = true;
+        status = mutationFailure("Instructions update failed · draft kept");
+      }
+      refresh();
+      return undefined;
+    });
+  }
+
+  const unsubscribeInstructions = instructionsText.subscribe?.(updateInstructionsFromInput);
+
+  async function flushInstructions(profileId: string): Promise<boolean> {
+    while (true) {
+      const pending = instructionsUpdates;
+      await pending;
+      if (pending === instructionsUpdates) break;
+    }
+    if (disposed || identity.id !== profileId) return false;
+    if (!isConnected()) {
+      status = "Disconnected · profile instructions outcome unknown";
+      refresh();
+      return false;
+    }
+    if (instructionsUpdateFailed) {
+      status = "Instructions update failed · draft kept";
+      refresh();
+      return false;
+    }
+    return true;
   }
 
   function mutationFailure(message: string): string {
@@ -294,6 +408,7 @@ export function createProfileEditor(
   }
 
   async function flushDraftName(profileId: string): Promise<boolean> {
+    if (!(await flushInstructions(profileId))) return false;
     await draftNameUpdates;
     if (!isConnected()) {
       status = "Disconnected · profile outcome unknown";
@@ -328,9 +443,13 @@ export function createProfileEditor(
       const columns = context?.viewport.columns ?? 80;
       const rows = context?.viewport.rows ?? 24;
       const compact = columns <= 40 || rows < 42;
-      const showAppearanceControls = !compact || compactSection === "appearance";
-      const showAuthReferencesControls = !compact || compactSection === "authReferences";
-      const showPluginConfigurationControls = !compact || compactSection === "pluginConfiguration";
+      const showAllSettings = !compact && compactSection !== "instructions";
+      const showFullInstructions = !compact && compactSection === "instructions";
+      const showAppearanceControls = showAllSettings || compactSection === "appearance";
+      const showAuthReferencesControls = showAllSettings || compactSection === "authReferences";
+      const showPluginConfigurationControls =
+        showAllSettings || compactSection === "pluginConfiguration";
+      const showInstructionsControls = compactSection === "instructions";
       const appearanceSourceInputWidth = Math.min(48, Math.max(10, columns - 22));
       const theme = themeValue(resolved);
       const canWrite = isConnected();
@@ -343,7 +462,8 @@ export function createProfileEditor(
         resolved !== null &&
         resolved.profileId === identity.id &&
         !resolved.draftError &&
-        !appearanceSourceError;
+        !appearanceSourceError &&
+        !instructionsSourceError;
       const canUseCurrent =
         canWrite &&
         profileState === "available" &&
@@ -395,6 +515,13 @@ export function createProfileEditor(
         pluginConfigurationSourceKind,
         pluginConfigurationFollowSourceId,
       );
+      const instructionsSourceKind = peer.getInstructionsSourceKind?.(identity.id);
+      const instructionsFollowSourceId = peer.getInstructionsFollowSourceId?.(identity.id);
+      const instructionsSource = sectionSourceLabel(
+        instructionsSourceKind,
+        instructionsFollowSourceId,
+      );
+      const instructionsProvenance = resolved?.sections.instructions.provenance["/text"];
       const credentialReferenceSource =
         resolved?.sections.authReferences.provenance["/credentialReference"];
       const modelReferenceSource = resolved?.sections.authReferences.provenance["/modelReference"];
@@ -429,6 +556,77 @@ export function createProfileEditor(
         !deletePromptOpen &&
         hasAuthReferencesDetach &&
         (authReferencesSourceKind === "follow" || authReferencesSourceKind === "snapshot");
+      const hasInstructionsFollow = typeof peer.setInstructionsFollowSource === "function";
+      const hasInstructionsFreeze = typeof peer.freezeFollowedInstructions === "function";
+      const hasInstructionsDetach = typeof peer.detachInstructionsSource === "function";
+      const canEditInstructions =
+        canWrite &&
+        profileState === "available" &&
+        resolved !== null &&
+        resolved.profileId === identity.id &&
+        !resolved.draftError &&
+        !instructionsSourceError &&
+        !saving &&
+        !closePromptOpen &&
+        !deletePromptOpen &&
+        typeof peer.setInstructionsText === "function";
+      const canChooseInstructionsSource =
+        canWrite &&
+        profileState === "available" &&
+        resolved !== null &&
+        resolved.profileId === identity.id &&
+        !saving &&
+        !closePromptOpen &&
+        !deletePromptOpen &&
+        hasInstructionsFollow;
+      const canFreezeInstructions =
+        canWrite &&
+        profileState === "available" &&
+        resolved !== null &&
+        resolved.profileId === identity.id &&
+        !resolved.draftError &&
+        !instructionsSourceError &&
+        !saving &&
+        hasInstructionsFreeze &&
+        instructionsSourceKind === "follow";
+      const canDetachInstructions =
+        canWrite &&
+        profileState === "available" &&
+        resolved !== null &&
+        resolved.profileId === identity.id &&
+        !saving &&
+        !closePromptOpen &&
+        !deletePromptOpen &&
+        hasInstructionsDetach &&
+        (instructionsSourceKind === "follow" || instructionsSourceKind === "snapshot");
+      const instructionsFreezeLabel = !hasInstructionsFreeze
+        ? "Instructions snapshot unsupported"
+        : instructionsSourceKind === "follow"
+          ? "Freeze instructions"
+          : instructionsSourceKind === "snapshot"
+            ? "Instructions frozen"
+            : "No followed instructions";
+      const instructionsFreezeText = compact
+        ? instructionsSourceKind === "follow"
+          ? "Freeze"
+          : instructionsSourceKind === "snapshot"
+            ? "Frozen"
+            : "No follow"
+        : instructionsFreezeLabel;
+      const instructionsDetachLabel = !hasInstructionsDetach
+        ? "Instructions detach unsupported"
+        : instructionsSourceKind === "follow" || instructionsSourceKind === "snapshot"
+          ? "Detach instructions"
+          : instructionsSourceKind === "none"
+            ? "Instructions detached"
+            : "Instructions source unavailable";
+      const instructionsDetachText = compact
+        ? instructionsSourceKind === "follow" || instructionsSourceKind === "snapshot"
+          ? "Detach"
+          : instructionsSourceKind === "none"
+            ? "Detached"
+            : "Unavailable"
+        : instructionsDetachLabel;
       const appearanceFreezeLabel = !hasAppearanceFreeze
         ? "Snapshot unsupported"
         : appearanceSourceKind === "follow"
@@ -582,10 +780,17 @@ export function createProfileEditor(
           ? `Appearance: ${theme}`
           : compactSection === "authReferences"
             ? "Auth"
-            : "Plugins";
-      const compactSectionButtonText = compactSection === "appearance" ? "Auth" : "Appearance";
-      const compactSectionButtonLabel =
-        compactSection === "appearance"
+            : compactSection === "pluginConfiguration"
+              ? "Plugins"
+              : "Instructions";
+      const compactSectionButtonText = !compact
+        ? "Settings"
+        : compactSection === "appearance"
+          ? "Auth"
+          : "Appearance";
+      const compactSectionButtonLabel = !compact
+        ? "Show full profile settings"
+        : compactSection === "appearance"
           ? "Show authentication controls"
           : "Show appearance controls";
       const compactAuthReferenceSource =
@@ -630,19 +835,15 @@ export function createProfileEditor(
           statusBar={
             <StatusBar
               columns={columns}
+              compact={compact}
               label="profile status"
               items={[
                 {
                   id: "draft",
                   label: "profile",
-                  value: !canWrite
-                    ? displayStatus
-                    : saving || profileState === "pending"
-                      ? "saving"
-                      : compact && displayStatus !== "Temporary preview · Save to publish"
-                        ? displayStatus
-                        : "temporary",
-                  tone: "accent",
+                  value: displayStatus,
+                  tone: failed ? "danger" : "muted",
+                  required: true,
                 },
               ]}
             />
@@ -705,7 +906,66 @@ export function createProfileEditor(
               placeholder="Profile name"
               {...compactInputProps}
             />
-            {compact ? (
+            <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+              <Button
+                label="Discard"
+                commandId="profile.discard"
+                disabled={
+                  !canWrite || resolved === null || resolved.profileId !== identity.id || saving
+                }
+                className="bg-raised"
+                {...compactButtonProps("Discard")}
+              >
+                Discard
+              </Button>
+              <Button
+                label="Save"
+                commandId="profile.save"
+                disabled={!canEdit || saving}
+                className="bg-accent fg-text"
+                {...compactButtonProps("Save")}
+              >
+                Save
+              </Button>
+              <Button
+                id="profile-editor-delete"
+                label={deleteAvailable ? "Delete profile" : "Delete unsupported"}
+                commandId="profile.delete.request"
+                disabled={!canWrite || !deleteAvailable || profileState !== "available" || saving}
+                className="bg-raised"
+                {...compactButtonProps(deleteAvailable ? "Delete" : "Delete unsupported")}
+              >
+                {deleteAvailable ? "Delete" : "Delete unsupported"}
+              </Button>
+            </Stack>
+            <Input
+              controller={profileName}
+              disabled={!canWrite || saving || profileState === "pending"}
+              label="New profile name"
+              placeholder="Profile name"
+              {...compactInputProps}
+            />
+            <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+              <Button
+                label="Create profile"
+                commandId="profile.create"
+                disabled={!canWrite || saving || profileState === "pending"}
+                className="bg-raised"
+                {...compactButtonProps("Create profile")}
+              >
+                Create profile
+              </Button>
+              <Button
+                label="Save as copy"
+                commandId="profile.copy"
+                disabled={!canUseCurrent || saving}
+                className="bg-raised"
+                {...compactButtonProps("Save as copy")}
+              >
+                Save as copy
+              </Button>
+            </Stack>
+            {compact || showFullInstructions ? (
               <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
                 <Text className="fg-accent bold" text={compactSectionTitle} tone="accent" />
                 {compactSection === "authReferences" ? (
@@ -749,6 +1009,37 @@ export function createProfileEditor(
             ) : (
               <Text text={`Appearance: ${theme}`} />
             )}
+            {compact && compactSection !== "instructions" ? (
+              <Button
+                label="Show instructions controls"
+                commandId="profile.instructions.section"
+                disabled={
+                  saving || profileState !== "available" || closePromptOpen || deletePromptOpen
+                }
+                className="bg-raised"
+                {...compactButtonProps("Instructions")}
+              >
+                Instructions
+              </Button>
+            ) : showAllSettings ? (
+              <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                <Text
+                  className="fg-muted"
+                  text={`Instructions: ${instructionsSource}`}
+                  tone="muted"
+                />
+                <Button
+                  label="Show instructions controls"
+                  commandId="profile.instructions.section"
+                  disabled={
+                    saving || profileState !== "available" || closePromptOpen || deletePromptOpen
+                  }
+                  className="bg-raised"
+                >
+                  Edit instructions
+                </Button>
+              </Stack>
+            ) : null}
             {resolved?.draftError ? (
               <Text
                 className="fg-danger"
@@ -1000,70 +1291,87 @@ export function createProfileEditor(
                 </Stack>
               </>
             ) : null}
-            <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-              <Button
-                label="Discard"
-                commandId="profile.discard"
-                disabled={
-                  !canWrite || resolved === null || resolved.profileId !== identity.id || saving
-                }
-                className="bg-raised"
-                {...compactButtonProps("Discard")}
-              >
-                Discard
-              </Button>
-              <Button
-                label="Save"
-                commandId="profile.save"
-                disabled={!canEdit || saving}
-                className="bg-accent fg-text"
-                {...compactButtonProps("Save")}
-              >
-                Save
-              </Button>
-              <Button
-                id="profile-editor-delete"
-                label={deleteAvailable ? "Delete profile" : "Delete unsupported"}
-                commandId="profile.delete.request"
-                disabled={!canWrite || !deleteAvailable || profileState !== "available" || saving}
-                className="bg-raised"
-                {...compactButtonProps(deleteAvailable ? "Delete" : "Delete unsupported")}
-              >
-                {deleteAvailable ? "Delete" : "Delete unsupported"}
-              </Button>
-            </Stack>
-            <Input
-              controller={profileName}
-              disabled={!canWrite || saving || profileState === "pending"}
-              label="New profile name"
-              placeholder="Profile name"
-              {...compactInputProps}
-            />
-            <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-              <Button
-                label="Create profile"
-                commandId="profile.create"
-                disabled={!canWrite || saving || profileState === "pending"}
-                className="bg-raised"
-                {...compactButtonProps("Create profile")}
-              >
-                Create profile
-              </Button>
-              <Button
-                label="Save as copy"
-                commandId="profile.copy"
-                disabled={!canUseCurrent || saving}
-                className="bg-raised"
-                {...compactButtonProps("Save as copy")}
-              >
-                Save as copy
-              </Button>
-            </Stack>
-            <Text
-              className={failed ? "fg-danger" : "fg-muted"}
-              text={displayStatus}
-              tone={failed ? "danger" : "muted"}
-            />
+            {showInstructionsControls ? (
+              <>
+                {!compact ? <Text text={`Instructions: ${instructionsSource}`} /> : null}
+                <RichText
+                  className="fg-muted"
+                  label="Profile instructions provenance"
+                  columns={Math.max(1, columns - 4)}
+                  wrap
+                  gap={0}
+                  blocks={authReferenceProvenanceBlocks(
+                    "Instructions",
+                    instructionsProvenance,
+                    compact,
+                  )}
+                />
+                {instructionsSourceError ? (
+                  <Text
+                    className="fg-danger"
+                    text="Instructions source rejected · draft kept"
+                    tone="danger"
+                  />
+                ) : null}
+                <Input
+                  controller={instructionsText}
+                  disabled={!canEditInstructions}
+                  label="Profile instructions"
+                  multiline
+                  placeholder="No profile-specific instructions"
+                  style={{
+                    layout: {
+                      height: { kind: "cells", value: compact ? 4 : 6 },
+                      padding: compact ? 0 : 1,
+                    },
+                  }}
+                />
+                <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                  <Button
+                    label={instructionsFreezeLabel}
+                    commandId="profile.instructions.freeze"
+                    disabled={!canFreezeInstructions}
+                    className="bg-raised"
+                    {...compactButtonProps(instructionsFreezeText)}
+                  >
+                    {instructionsFreezeText}
+                  </Button>
+                  <Button
+                    label={instructionsDetachLabel}
+                    commandId="profile.instructions.detach"
+                    disabled={!canDetachInstructions}
+                    className="bg-raised"
+                    {...compactButtonProps(instructionsDetachText)}
+                  >
+                    {instructionsDetachText}
+                  </Button>
+                </Stack>
+                <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                  <Text className="fg-muted" text="Follow ID:" tone="muted" />
+                  <Input
+                    controller={instructionsSourceId}
+                    disabled={!canChooseInstructionsSource}
+                    label="Instructions follow source ID"
+                    placeholder="Saved profile ID"
+                    style={{
+                      layout: {
+                        width: { kind: "cells", value: appearanceSourceInputWidth },
+                        ...compactInputStyle?.layout,
+                      },
+                    }}
+                  />
+                  <Button
+                    label="Follow instructions source"
+                    commandId="profile.instructions.follow"
+                    disabled={!canChooseInstructionsSource}
+                    className="bg-raised"
+                    style={{ layout: { width: { kind: "cells", value: 8 } } }}
+                  >
+                    Set
+                  </Button>
+                </Stack>
+              </>
+            ) : null}
           </Panel>
           <ConfirmDialog
             columns={columns}
@@ -1116,6 +1424,7 @@ export function createProfileEditor(
     appearanceSourceError = undefined;
     authReferencesSourceError = undefined;
     pluginConfigurationSourceError = undefined;
+    instructionsSourceError = undefined;
     if (!isConnected()) {
       resolved = null;
       status = "Disconnected · profile preview unavailable";
@@ -1148,6 +1457,8 @@ export function createProfileEditor(
         } else {
           resolved = current;
           setDraftNameInput(peer.getDraftName?.(profileId) ?? identity.label);
+          setInstructionsInput(instructionsValue(current));
+          instructionsSourceId.setValue(peer.getInstructionsFollowSourceId?.(profileId) ?? "");
           appearanceSourceId.setValue(peer.getAppearanceFollowSourceId?.(profileId) ?? "");
           authReferencesSourceId.setValue(peer.getAuthReferencesFollowSourceId?.(profileId) ?? "");
           pluginConfigurationSourceId.setValue(
@@ -1198,6 +1509,8 @@ export function createProfileEditor(
     }
     resolved = current;
     setDraftNameInput(peer.getDraftName?.(identity.id) ?? identity.label);
+    setInstructionsInput(instructionsValue(current));
+    instructionsSourceId.setValue(peer.getInstructionsFollowSourceId?.(identity.id) ?? "");
     appearanceSourceId.setValue(peer.getAppearanceFollowSourceId?.(identity.id) ?? "");
     authReferencesSourceId.setValue(peer.getAuthReferencesFollowSourceId?.(identity.id) ?? "");
     pluginConfigurationSourceId.setValue(
@@ -1244,6 +1557,10 @@ export function createProfileEditor(
       refresh();
     };
     try {
+      if (!(await flushInstructions(profileId))) {
+        fail("Instructions update failed · draft kept");
+        return;
+      }
       await draftNameUpdates;
       if (!isConnected()) {
         fail("Connection lost · profile outcome unknown");
@@ -1301,6 +1618,8 @@ export function createProfileEditor(
   const source = createControllerSource({
     controllers: {
       profileName,
+      instructionsText,
+      instructionsSourceId,
       appearanceSourceId,
       authReferencesSourceId,
       pluginConfigurationSourceId,
@@ -1459,6 +1778,156 @@ export function createProfileEditor(
     }
   }
 
+  async function changeInstructionsSource(action: "follow" | "freeze" | "detach"): Promise<void> {
+    if (
+      disposed ||
+      closed ||
+      !isConnected() ||
+      saving ||
+      profileState !== "available" ||
+      resolved === null ||
+      resolved.profileId !== identity.id ||
+      (action === "freeze" && (resolved.draftError || instructionsSourceError)) ||
+      (action !== "freeze" && (closePromptOpen || deletePromptOpen))
+    )
+      return;
+
+    const profileId = identity.id;
+    const revision = selectionRevision;
+    let sourceProfileId = "";
+    if (action === "follow") {
+      if (!peer.setInstructionsFollowSource) {
+        instructionsSourceError = "source choice unsupported";
+        status = "Instructions source choice unsupported";
+        refresh();
+        return;
+      }
+      sourceProfileId = instructionsSourceId.snapshot.value;
+      if (!sourceProfileId.trim()) {
+        instructionsSourceError = "source ID required";
+        status = "Instructions source ID required";
+        refresh();
+        return;
+      }
+    } else {
+      const sourceKind = peer.getInstructionsSourceKind?.(profileId);
+      if (action === "freeze") {
+        if (!peer.freezeFollowedInstructions) {
+          status = "Instructions snapshot unsupported";
+          refresh();
+          return;
+        }
+        if (sourceKind !== "follow") {
+          status =
+            sourceKind === "snapshot"
+              ? "Instructions are already frozen"
+              : "No followed instructions to freeze";
+          refresh();
+          return;
+        }
+      } else {
+        if (!peer.detachInstructionsSource) {
+          status = "Instructions detach unsupported";
+          refresh();
+          return;
+        }
+        if (sourceKind !== "follow" && sourceKind !== "snapshot") {
+          status =
+            sourceKind === "none"
+              ? "Instructions already detached"
+              : "Instructions source unavailable";
+          refresh();
+          return;
+        }
+      }
+    }
+
+    const stillSelected = (): boolean =>
+      !disposed && revision === selectionRevision && identity.id === profileId;
+    saving = true;
+    status =
+      action === "follow"
+        ? "Updating instructions source"
+        : action === "freeze"
+          ? "Freezing followed instructions"
+          : "Detaching instructions";
+    refresh();
+    if (!(await flushInstructions(profileId))) {
+      if (stillSelected()) {
+        saving = false;
+        status = "Instructions update failed · draft kept";
+        refresh();
+      }
+      return;
+    }
+    try {
+      const result =
+        action === "follow"
+          ? await (peer.setInstructionsFollowSource?.(profileId, sourceProfileId) ?? {
+              status: "invalid",
+              reason: "invalid-draft",
+              error: "source choice unsupported",
+            })
+          : action === "freeze"
+            ? await (peer.freezeFollowedInstructions?.(profileId) ?? {
+                status: "invalid",
+                error: "snapshot unsupported",
+              })
+            : await (peer.detachInstructionsSource?.(profileId) ?? {
+                status: "invalid",
+                error: "detach unsupported",
+              });
+      if (!stillSelected()) return;
+      saving = false;
+      if (result.status === "conflict") {
+        instructionsSourceError = "source changed since the draft was opened";
+        status = `Instructions ${action} conflict · draft kept`;
+      } else if (result.status === "invalid") {
+        instructionsSourceError = result.error;
+        status =
+          "reason" in result
+            ? `${followSourceRejection(result.reason)} · draft kept`
+            : `Instructions ${action} invalid · draft kept`;
+        try {
+          resolved = peer.resolveDraft(profileId);
+        } catch {
+          status = "Instructions preview unavailable · draft kept";
+        }
+      } else if (
+        result.status === "updated" ||
+        result.status === "frozen" ||
+        result.status === "detached"
+      ) {
+        instructionsSourceError = undefined;
+        instructionsSourceId.setValue(action === "follow" ? sourceProfileId : "");
+        try {
+          resolved = peer.resolveDraft(profileId);
+          setInstructionsInput(instructionsValue(resolved));
+          status = resolved.draftError
+            ? "Instructions source rejected · draft kept"
+            : action === "follow"
+              ? `Following instructions from ${sourceProfileId}`
+              : `Instructions ${action === "freeze" ? "frozen" : "detached"} in draft · Save to publish`;
+        } catch {
+          instructionsSourceError = "preview unavailable";
+          status = "Instructions preview unavailable · draft kept";
+        }
+      } else {
+        status =
+          action === "freeze"
+            ? "No followed instructions to freeze"
+            : "Instructions already detached";
+      }
+      refresh();
+    } catch {
+      if (!stillSelected()) return;
+      saving = false;
+      if (action === "follow") instructionsSourceError = "source update failed";
+      status = mutationFailure(`Instructions ${action} failed · draft kept`);
+      refresh();
+    }
+  }
+
   return {
     source,
     toggleCompactSection(): void {
@@ -1485,6 +1954,19 @@ export function createProfileEditor(
       )
         return;
       compactSection = "pluginConfiguration";
+      refresh();
+    },
+    showInstructionsControls(): void {
+      if (
+        disposed ||
+        closed ||
+        saving ||
+        profileState !== "available" ||
+        closePromptOpen ||
+        deletePromptOpen
+      )
+        return;
+      compactSection = "instructions";
       refresh();
     },
     toggleCompactAuthReferenceDetail(): void {
@@ -1576,9 +2058,11 @@ export function createProfileEditor(
       refresh();
       void Promise.resolve()
         .then(() => draftNameUpdates)
-        .then(() => {
+        .then(async () => {
           if (draftNameInvalid || draftNameUpdateFailed)
             throw new TypeError("profile name is invalid or unavailable");
+          if (!(await flushInstructions(profileId)))
+            throw new TypeError("profile instructions update is unavailable");
           return peer.hasUnsavedChanges(profileId);
         })
         .then(
@@ -1607,7 +2091,9 @@ export function createProfileEditor(
               ? "Profile name required · draft kept"
               : draftNameUpdateFailed
                 ? "Profile name update failed · draft kept"
-                : "Close check failed · draft kept";
+                : instructionsUpdateFailed
+                  ? "Instructions update failed · draft kept"
+                  : "Close check failed · draft kept";
             refresh();
             return null;
           },
@@ -1615,7 +2101,12 @@ export function createProfileEditor(
     },
     async saveAndClose(): Promise<void> {
       if (disposed || closed || saving || !closePromptOpen || !isConnected()) return;
-      if (appearanceSourceError || pluginConfigurationSourceError || resolved?.draftError) {
+      if (
+        appearanceSourceError ||
+        pluginConfigurationSourceError ||
+        instructionsSourceError ||
+        resolved?.draftError
+      ) {
         closeStatus = "Draft invalid · correct the inheritance source before saving";
         status = closeStatus;
         refresh();
@@ -1639,9 +2130,11 @@ export function createProfileEditor(
       try {
         if (!(await flushDraftName(profileId))) {
           fail(
-            draftNameInvalid
-              ? "Profile name required · draft kept"
-              : "Profile name update failed · draft kept",
+            instructionsUpdateFailed
+              ? "Instructions update failed · draft kept"
+              : draftNameInvalid
+                ? "Profile name required · draft kept"
+                : "Profile name update failed · draft kept",
           );
           return;
         }
@@ -1672,7 +2165,10 @@ export function createProfileEditor(
       status = "Discarding profile changes";
       refresh();
       void Promise.resolve()
-        .then(() => peer.discardDraft(profileId))
+        .then(async () => {
+          await instructionsUpdates;
+          return peer.discardDraft(profileId);
+        })
         .then(
           (discarded) => {
             if (disposed || closed || revision !== selectionRevision || identity.id !== profileId)
@@ -1769,27 +2265,32 @@ export function createProfileEditor(
             : "Delete failed · outcome unknown; profile may have changed";
         refresh();
       };
-      let response: void | RemoteWorkspaceSnapshot | Promise<void | RemoteWorkspaceSnapshot>;
-      try {
-        response = peer.deleteProfile(profileId);
-      } catch {
-        settle("unknown");
-        return;
-      }
-      void Promise.resolve(response).then(
-        (snapshot) => {
-          if (snapshot) {
-            onProfilesChanged?.(snapshot);
-            closePresentation();
-          }
-          settle("deleted");
-          return null;
-        },
-        () => {
+      void (async () => {
+        await instructionsUpdates;
+        if (disposed || closed || revision !== selectionRevision || identity.id !== profileId)
+          return;
+        let response: void | RemoteWorkspaceSnapshot | Promise<void | RemoteWorkspaceSnapshot>;
+        try {
+          response = peer.deleteProfile?.(profileId);
+        } catch {
           settle("unknown");
-          return null;
-        },
-      );
+          return;
+        }
+        void Promise.resolve(response).then(
+          (snapshot) => {
+            if (snapshot) {
+              onProfilesChanged?.(snapshot);
+              closePresentation();
+            }
+            settle("deleted");
+            return null;
+          },
+          () => {
+            settle("unknown");
+            return null;
+          },
+        );
+      })();
     },
     cancelDelete(): void {
       if (disposed || closed || saving || !deletePromptOpen) return;
@@ -2334,6 +2835,9 @@ export function createProfileEditor(
     freezePluginConfiguration: () => changePluginConfigurationSource("freeze"),
     detachPluginConfiguration: () => changePluginConfigurationSource("detach"),
     followPluginConfigurationSource: () => changePluginConfigurationSource("follow"),
+    freezeInstructions: () => changeInstructionsSource("freeze"),
+    detachInstructions: () => changeInstructionsSource("detach"),
+    followInstructionsSource: () => changeInstructionsSource("follow"),
     async discard(): Promise<void> {
       if (
         closed ||
@@ -2350,6 +2854,7 @@ export function createProfileEditor(
       refresh();
       try {
         await draftNameUpdates;
+        await instructionsUpdates;
         const discarded = await peer.discardDraft(profileId);
         if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
         if (!discarded) throw new Error("profile draft could not be discarded");
@@ -2364,10 +2869,13 @@ export function createProfileEditor(
           identity.label;
         identity = { id: profileId, label: savedName };
         setDraftNameInput(peer.getDraftName?.(profileId) ?? savedName);
+        setInstructionsInput(instructionsValue(restored));
         saving = false;
         appearanceSourceError = undefined;
         authReferencesSourceError = undefined;
         pluginConfigurationSourceError = undefined;
+        instructionsSourceError = undefined;
+        instructionsSourceId.setValue(peer.getInstructionsFollowSourceId?.(profileId) ?? "");
         appearanceSourceId.setValue(peer.getAppearanceFollowSourceId?.(profileId) ?? "");
         authReferencesSourceId.setValue(peer.getAuthReferencesFollowSourceId?.(profileId) ?? "");
         pluginConfigurationSourceId.setValue(
@@ -2390,6 +2898,7 @@ export function createProfileEditor(
         resolved.draftError ||
         appearanceSourceError ||
         pluginConfigurationSourceError ||
+        instructionsSourceError ||
         saving
       )
         return;
@@ -2401,9 +2910,11 @@ export function createProfileEditor(
       try {
         if (!(await flushDraftName(profileId))) {
           saving = false;
-          status = draftNameInvalid
-            ? "Profile name required · draft kept"
-            : "Profile name update failed · draft kept";
+          status = instructionsUpdateFailed
+            ? "Instructions update failed · draft kept"
+            : draftNameInvalid
+              ? "Profile name required · draft kept"
+              : "Profile name update failed · draft kept";
           refresh();
           return;
         }
@@ -2447,7 +2958,8 @@ export function createProfileEditor(
         resolved === null ||
         resolved.profileId !== identity.id ||
         appearanceSourceError ||
-        pluginConfigurationSourceError
+        pluginConfigurationSourceError ||
+        instructionsSourceError
       )
         return Promise.resolve();
       const profileId = identity.id;
@@ -2483,8 +2995,11 @@ export function createProfileEditor(
       selectionRevision++;
       source.dispose();
       unsubscribeDraftName?.();
+      unsubscribeInstructions?.();
       draftName.dispose();
       profileName.dispose();
+      instructionsText.dispose();
+      instructionsSourceId.dispose();
       appearanceSourceId.dispose();
       authReferencesSourceId.dispose();
       pluginConfigurationSourceId.dispose();

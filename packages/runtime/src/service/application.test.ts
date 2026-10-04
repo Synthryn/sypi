@@ -1801,6 +1801,94 @@ it("profile rename drafts preserve identity and concurrent edits", async () => {
   }
 }, 20_000);
 
+it("instructions draft mutations remain bound to the user", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-instructions-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  let application: PrivateRuntimeApplication | undefined;
+  let client: PrivateLocalConnection | undefined;
+  let modelClient: PrivateLocalConnection | undefined;
+  let pluginClient: PrivateLocalConnection | undefined;
+  try {
+    application = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
+    client = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    modelClient = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.model,
+    });
+    pluginClient = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.plugin,
+    });
+
+    const opened = object(result(await rpc(client, "client.runtime.open", {})));
+    const profileId = object(opened["profile"])["id"];
+    if (typeof profileId !== "string") throw new Error("runtime omitted its profile identity");
+    const profileBefore = object(result(await rpc(client, "client.profile.open", { profileId })));
+    const permissionsBefore = valuesAt(profileAt(profileBefore), "permissionRequests");
+    const instructionText = "Keep replies concise.\nPreserve the user's terms.";
+    if (!modelClient || !pluginClient)
+      throw new Error("runtime did not provide the model and plugin client credentials");
+
+    for (const nonUser of [modelClient, pluginClient]) {
+      for (const [method, params] of [
+        ["client.profile.instructions.set", { profileId, text: "unauthorized" }],
+        ["client.profile.instructions.follow", { profileId, sourceProfileId: profileId }],
+        ["client.profile.instructions.freeze", { profileId }],
+        ["client.profile.instructions.detach", { profileId }],
+      ] as const) {
+        expect(await rpc(nonUser, method, params)).toMatchObject({
+          kind: "response",
+          error: { code: -32001, message: "user principal required" },
+        });
+      }
+    }
+
+    const updated = object(
+      result(
+        await rpc(client, "client.profile.instructions.set", {
+          profileId,
+          text: instructionText,
+        }),
+      ),
+    );
+    expect(valuesAt(profileAt(updated), "instructions")["text"]).toBe(instructionText);
+    expect(valuesAt(profileAt(updated), "permissionRequests")).toEqual(permissionsBefore);
+    expect(updated["hasUnsavedChanges"]).toBe(true);
+
+    const saved = object(result(await rpc(client, "client.profile.save", { profileId })));
+    const savedResult = object(saved["result"]);
+    expect(savedResult["status"]).toBe("saved");
+    const savedDefinition = object(savedResult["profile"]);
+    expect(object(object(savedDefinition["sections"])["instructions"])["local"]).toEqual({
+      text: instructionText,
+    });
+    expect(valuesAt(profileAt(saved), "permissionRequests")).toEqual(permissionsBefore);
+    expect(
+      valuesAt(
+        profileAt(object(result(await rpc(client, "client.profile.open", { profileId })))),
+        "instructions",
+      )["text"],
+    ).toBe(instructionText);
+  } finally {
+    await Promise.all(
+      [client, modelClient, pluginClient]
+        .filter((connection): connection is PrivateLocalConnection => connection !== undefined)
+        .map((connection) => connection.close().catch(() => undefined)),
+    );
+    if (application) {
+      await application.waitForActiveDispatches();
+      await application.close();
+    }
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
 it("configured auth inheritance preserves binding authority and section isolation", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-auth-inheritance-"));
   const stateDirectory = join(temporary, "state");

@@ -35,6 +35,9 @@ import {
   type ProfileDraftPluginConfigurationDetachResult,
   type ProfileDraftPluginConfigurationFreezeResult,
   type ProfileDraftPluginConfigurationFollowResult,
+  type ProfileDraftInstructionsDetachResult,
+  type ProfileDraftInstructionsFreezeResult,
+  type ProfileDraftInstructionsFollowResult,
   type ProfileDraftCopyResult,
   type ProfileDraftCreateResult,
   type ProfileDraftNameResult,
@@ -464,6 +467,8 @@ function resolvedView(
       catalog.getPluginConfigurationSourceKind(clientId, profileId) ?? "none",
     pluginConfigurationFollowSourceId:
       catalog.getPluginConfigurationFollowSourceId(clientId, profileId) ?? null,
+    instructionsSourceKind: catalog.getInstructionsSourceKind(clientId, profileId) ?? "none",
+    instructionsFollowSourceId: catalog.getInstructionsFollowSourceId(clientId, profileId) ?? null,
     hasUnsavedChanges: catalog.hasUnsavedChanges(clientId, profileId),
   };
 }
@@ -868,6 +873,10 @@ export async function startPrivateRuntimeApplication(
       "client.profile.pluginConfiguration.follow",
       "client.profile.pluginConfiguration.freeze",
       "client.profile.pluginConfiguration.detach",
+      "client.profile.instructions.set",
+      "client.profile.instructions.follow",
+      "client.profile.instructions.freeze",
+      "client.profile.instructions.detach",
       "client.profile.theme.revert",
       "client.profile.discard",
       "client.profile.save",
@@ -1074,6 +1083,66 @@ export async function startPrivateRuntimeApplication(
           const profileId = params["profileId"];
           const result: ProfileDraftPluginConfigurationDetachResult =
             profileCatalog.detachPluginConfigurationSource(connectionId, profileId);
+          return response(call, {
+            result,
+            ...resolvedView(profileCatalog, connectionId, profileId, provider),
+          });
+        }
+        case "client.profile.instructions.set": {
+          const params = objectParams(call.params, ["profileId", "text"]);
+          if (!params || !identifier(params["profileId"]) || typeof params["text"] !== "string")
+            return rpcError(call, -32602, "invalid profile instructions");
+          const profileId = params["profileId"];
+          if (profileCatalog.loadProfile(profileId)?.status !== "available")
+            return rpcError(call, -32004, "profile is unavailable");
+          profileCatalog.openDraft(connectionId, profileId);
+          const draft = profileCatalog.getDraft(connectionId, profileId);
+          if (!draft) return rpcError(call, -32004, "profile is unavailable");
+          profileCatalog.updateDraft(connectionId, profileId, {
+            ...draft.sections,
+            instructions: {
+              ...draft.sections.instructions,
+              local: { ...draft.sections.instructions?.local, text: params["text"] },
+            },
+          });
+          return response(call, resolvedView(profileCatalog, connectionId, profileId, provider));
+        }
+        case "client.profile.instructions.follow": {
+          const params = objectParams(call.params, ["profileId", "sourceProfileId"]);
+          if (!params || !identifier(params["profileId"]) || !identifier(params["sourceProfileId"]))
+            return rpcError(call, -32602, "invalid instructions source");
+          const profileId = params["profileId"];
+          profileCatalog.openDraft(connectionId, profileId);
+          const result: ProfileDraftInstructionsFollowResult =
+            profileCatalog.setInstructionsFollowSource(
+              connectionId,
+              profileId,
+              params["sourceProfileId"],
+            );
+          return response(call, {
+            result,
+            ...resolvedView(profileCatalog, connectionId, profileId, provider),
+          });
+        }
+        case "client.profile.instructions.freeze": {
+          const params = objectParams(call.params, ["profileId"]);
+          if (!params || !identifier(params["profileId"]))
+            return rpcError(call, -32602, "invalid profile identity");
+          const profileId = params["profileId"];
+          const result: ProfileDraftInstructionsFreezeResult =
+            profileCatalog.freezeFollowedInstructions(connectionId, profileId);
+          return response(call, {
+            result,
+            ...resolvedView(profileCatalog, connectionId, profileId, provider),
+          });
+        }
+        case "client.profile.instructions.detach": {
+          const params = objectParams(call.params, ["profileId"]);
+          if (!params || !identifier(params["profileId"]))
+            return rpcError(call, -32602, "invalid profile identity");
+          const profileId = params["profileId"];
+          const result: ProfileDraftInstructionsDetachResult =
+            profileCatalog.detachInstructionsSource(connectionId, profileId);
           return response(call, {
             result,
             ...resolvedView(profileCatalog, connectionId, profileId, provider),
