@@ -18,6 +18,7 @@ import {
   type PrivateRuntimeApplication,
 } from "../../../../packages/runtime/src/service/application.ts";
 import { createProfileEditor } from "./editor.tsx";
+import { runPrivateNativeApplication } from "../main.tsx";
 
 void test(
   "profile instructions edit inherit save and reopen",
@@ -573,6 +574,242 @@ void test(
       throw cause;
     } finally {
       await closeEditor();
+      rmSync(temporary, { recursive: true, force: true });
+    }
+  },
+);
+
+void test(
+  "workspace presentations preserve profile instructions navigation",
+  { timeout: 45_000 },
+  async (context) => {
+    const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-workspace-instructions-"));
+    const stateDirectory = join(temporary, "state");
+    const workspaceDirectory = join(temporary, "workspace");
+    mkdirSync(stateDirectory, { mode: 0o700 });
+    mkdirSync(workspaceDirectory, { mode: 0o700 });
+    let renderer: ReturnType<typeof testRender> | undefined;
+    let step = "initializing";
+
+    try {
+      for (const presentation of ["full", "minimal"] as const) {
+        const profileName = `Workspace ${presentation} instructions`;
+        const instructionText = "Use concise replies.";
+        step = `start ${presentation} presentation`;
+        await runPrivateNativeApplication({
+          stateDirectory,
+          workspaceDirectory,
+          presentation,
+          runUi: async (workspace, runtime) => {
+            const view = testRender(workspace.source, {
+              viewport: { columns: 100, rows: 50 },
+              actions: workspace.actions,
+            });
+            renderer = view;
+
+            async function clickButton(name: string, commandId: string): Promise<void> {
+              const result = await view.user.clickTarget(view.screen.getByRole("button", { name }));
+              assert.ok(result.ok, `${name} could not be clicked: ${view.screen.captureText()}`);
+              assert.equal(result.value.command?.commandId, commandId);
+              assert.equal(result.value.pointer?.activated, true);
+              const idle = await view.user.idle();
+              assert.ok(idle.ok, `${name} did not settle: ${view.screen.captureText()}`);
+            }
+
+            async function fillTextbox(name: string, value: string): Promise<void> {
+              const input = await view.screen.waitFor(() => {
+                const candidate = view.screen.queryByRole("textbox", { name });
+                return candidate?.node?.state.disabled === false && candidate.node.bounds
+                  ? candidate
+                  : null;
+              });
+              assert.ok(input, `${name} is unavailable: ${view.screen.captureText()}`);
+              const click = await view.user.clickTarget(input);
+              assert.ok(click.ok, `${name} did not receive focus: ${view.screen.captureText()}`);
+              const fill = await view.user.fill(value);
+              assert.ok(fill.ok, `${name} rejected input: ${view.screen.captureText()}`);
+              assert.ok((await view.user.idle()).ok);
+              assert.equal(view.screen.getByRole("textbox", { name }).node?.value, value);
+            }
+
+            function assertTargets(columns: number, rows: number): void {
+              const targets = [
+                ["textbox", "New profile name"],
+                ["textbox", "Profile instructions"],
+                ["textbox", "Instructions follow source ID"],
+                ["button", "Create profile"],
+                ["button", "Save as copy"],
+                ["button", "Save"],
+                ["button", "Discard"],
+                ["button", "Follow instructions source"],
+                ["button", "No followed instructions"],
+                ["button", "Instructions detached"],
+              ] as const;
+              for (const [role, name] of targets) {
+                const target = view.screen.getByRole(role, { name });
+                const bounds = target.node?.bounds;
+                assert.ok(bounds, `${name} has no native bounds: ${view.screen.captureText()}`);
+                assert.ok(
+                  bounds.column >= 0 &&
+                    bounds.row >= 0 &&
+                    bounds.width > 0 &&
+                    bounds.height > 0 &&
+                    bounds.column + bounds.width <= columns &&
+                    bounds.row + bounds.height <= rows,
+                  `${name} is clipped at ${columns}x${rows}: ${view.screen.captureText()}`,
+                );
+              }
+            }
+
+            async function waitForLoadedInstructions(value: string): Promise<void> {
+              const current = () => {
+                const input = view.screen.queryByRole("textbox", { name: "Profile instructions" });
+                return input?.node?.state.disabled === false && input.node.value === value;
+              };
+              if (current()) return;
+
+              await new Promise<void>((resolve, reject) => {
+                let checking = false;
+                let settled = false;
+                let unsubscribe: (() => void) | undefined;
+                const finish = (cause?: Error): void => {
+                  if (settled) return;
+                  settled = true;
+                  clearTimeout(timeout);
+                  unsubscribe?.();
+                  if (cause) reject(cause);
+                  else resolve();
+                };
+                const check = (): void => {
+                  if (settled || checking) return;
+                  checking = true;
+                  void view.user.idle().then(
+                    (idle) => {
+                      checking = false;
+                      if (!idle.ok)
+                        finish(
+                          new Error(
+                            `Workspace renderer idle failed: ${idle.error.received.join(", ")}`,
+                          ),
+                        );
+                      else if (current()) finish();
+                      return null;
+                    },
+                    (cause: unknown) => {
+                      checking = false;
+                      finish(cause instanceof Error ? cause : new Error(String(cause)));
+                      return null;
+                    },
+                  );
+                };
+                const timeout = setTimeout(
+                  () =>
+                    finish(
+                      new Error(
+                        `Profile reload did not publish the saved instructions\n${view.screen.captureText()}`,
+                      ),
+                    ),
+                  5_000,
+                );
+                unsubscribe = workspace.source.subscribe(check);
+                check();
+              });
+            }
+
+            try {
+              assert.equal(view.native.acknowledgement.accepted, true);
+              assert.equal(view.native.applied.columns, 100);
+              assert.equal(view.native.applied.rows, 50);
+
+              step = `${presentation}: navigate to Profiles`;
+              await clickButton("Profiles", "workspace.profiles");
+              const nameInput = await view.screen.waitFor(() => {
+                const input = view.screen.queryByRole("textbox", { name: "New profile name" });
+                return input?.node?.state.disabled === false ? input : null;
+              });
+              assert.ok(nameInput, `Profiles did not load: ${view.screen.captureText()}`);
+
+              step = `${presentation}: create profile and open instructions`;
+              await fillTextbox("New profile name", profileName);
+              await clickButton("Create profile", "profile.create");
+              await view.screen.waitForText(profileName, { exact: false });
+              await clickButton("Show instructions controls", "profile.instructions.section");
+              assertTargets(100, 50);
+
+              step = `${presentation}: save instructions`;
+              await fillTextbox("Profile instructions", instructionText);
+              await clickButton("Save", "profile.save");
+              await view.screen.waitForText(/\bSaved\b/u);
+
+              step = `${presentation}: verify saved value through a fresh private peer`;
+              if (!runtime) throw new Error("private runtime is unavailable");
+              const verificationConnection = await connectPrivateLocalService({
+                socketPath: runtime.socketPath,
+                credentialPath: runtime.credentialPaths.user,
+              });
+              try {
+                const verificationPeer = createRemoteProfilePeer(verificationConnection);
+                await verificationPeer.openWorkspace();
+                const savedProfile = verificationPeer
+                  .listProfiles()
+                  .find(({ label }) => label === profileName);
+                assert.ok(savedProfile, `Saved profile is missing: ${profileName}`);
+                const persisted = await verificationPeer.loadDraft(savedProfile.id);
+                assert.equal(persisted.sections.instructions.values["text"], instructionText);
+              } finally {
+                await verificationConnection.close();
+              }
+
+              step = `${presentation}: close and reopen the real profile editor`;
+              await clickButton("Close editor", "profile.close.request");
+              const sessionInput = await view.screen.waitFor(() =>
+                view.screen.queryByRole("textbox", { name: "Message input" }),
+              );
+              assert.ok(sessionInput, `Editor did not close: ${view.screen.captureText()}`);
+              await clickButton("Profiles", "workspace.profiles");
+              await clickButton("Show instructions controls", "profile.instructions.section");
+              step = `${presentation}: wait for actual profile reload into the editor`;
+              await waitForLoadedInstructions(instructionText);
+              assert.equal(
+                view.screen.getByRole("textbox", { name: "Profile instructions" }).node?.value,
+                instructionText,
+              );
+              assertTargets(100, 50);
+
+              step = `${presentation}: resize instructions editor to compact viewport`;
+              assert.equal((await view.user.resize({ columns: 40, rows: 24 })).ok, true);
+              assert.ok((await view.user.idle()).ok);
+              assert.equal(view.native.applied.columns, 40);
+              assert.equal(view.native.applied.rows, 24);
+              assert.equal(
+                view.screen.getByRole("textbox", { name: "Profile instructions" }).node?.value,
+                instructionText,
+              );
+              assertTargets(40, 24);
+            } catch (cause) {
+              context.diagnostic(
+                JSON.stringify(
+                  {
+                    presentation,
+                    step,
+                    failure:
+                      cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
+                    frame: view.screen.captureText(),
+                  },
+                  (_key, value: unknown) => (typeof value === "bigint" ? value.toString() : value),
+                  2,
+                ),
+              );
+              throw cause;
+            } finally {
+              assert.equal(view.dispose().ok, true);
+              renderer = undefined;
+            }
+          },
+        });
+      }
+    } finally {
+      renderer?.dispose();
       rmSync(temporary, { recursive: true, force: true });
     }
   },
