@@ -42,32 +42,57 @@ export function createFileApprovalView(
   let scrollColumn = 0;
   let scrollRow = 0;
   let scrollNodeId: string | null = null;
-  let maxScrollColumn: number | null = null;
-  let maxScrollRow: number | null = null;
+  let pendingScroll: {
+    readonly nodeId: string;
+    readonly columnDelta: number;
+    readonly rowDelta: number;
+  } | null = null;
   const appSource = createAppSource({
     initialState: 0,
     render: (_revision, context) => {
       const columns = context?.viewport.columns ?? 80;
       const rows = context?.viewport.rows ?? 24;
       const approval = state.approval;
+      const queuedScroll = pendingScroll;
+      pendingScroll = null;
       const measuredScroll = scrollNodeId ? context?.measuredScrollFor?.(scrollNodeId) : undefined;
       const target = measuredScroll?.target;
       const placement = target
         ? measuredScroll.commit.geometry?.placements.find(
             (candidate) =>
+              candidate.node === scrollNodeId &&
               candidate.node === target.node &&
               candidate.generation === target.generation &&
               candidate.nativeNode === target.nativeNode,
           )
         : undefined;
       if (placement) {
-        maxScrollColumn = Math.max(0, placement.scrollExtent.width - placement.contentRect.width);
-        maxScrollRow = Math.max(0, placement.scrollExtent.height - placement.contentRect.height);
-        scrollColumn = Math.min(scrollColumn, maxScrollColumn);
-        scrollRow = Math.min(scrollRow, maxScrollRow);
+        const maxScrollColumn = Math.max(
+          0,
+          placement.scrollExtent.width - placement.contentRect.width,
+        );
+        const maxScrollRow = Math.max(
+          0,
+          placement.scrollExtent.height - placement.contentRect.height,
+        );
+        if (queuedScroll?.nodeId === scrollNodeId) {
+          scrollColumn = Math.max(
+            0,
+            Math.min(maxScrollColumn, placement.scrollOffset.columns + queuedScroll.columnDelta),
+          );
+          scrollRow = Math.max(
+            0,
+            Math.min(maxScrollRow, placement.scrollOffset.rows + queuedScroll.rowDelta),
+          );
+        } else {
+          scrollColumn = Math.min(scrollColumn, maxScrollColumn);
+          scrollRow = Math.min(scrollRow, maxScrollRow);
+        }
       } else {
-        maxScrollColumn = null;
-        maxScrollRow = null;
+        if (scrollNodeId !== null) {
+          scrollColumn = 0;
+          scrollRow = 0;
+        }
       }
       const textColumns = Math.max(1, columns - 4);
       return (
@@ -106,11 +131,12 @@ export function createFileApprovalView(
         >
           <Panel
             className={cx("col", "gap-1", "p-1", "bg-surface", "border-border", "grow", "min-h-0")}
+            style={{ layout: { width: { kind: "cells", value: columns }, minWidth: 0 } }}
             label="requested file change"
           >
             <ScrollArea
               id="approval-details"
-              className={cx("col", "grow", "min-h-0")}
+              className={cx("col", "grow", "min-h-0", "min-w-0", "w-full")}
               label="approval details"
               offsetColumn={scrollColumn}
               offsetRow={scrollRow}
@@ -299,12 +325,7 @@ export function createFileApprovalView(
     }
 
     if (columnDelta === 0 && rowDelta === 0) return;
-    if (maxScrollColumn !== null) scrollColumn = Math.min(scrollColumn, maxScrollColumn);
-    if (maxScrollRow !== null) scrollRow = Math.min(scrollRow, maxScrollRow);
-    scrollColumn = Math.max(0, scrollColumn + columnDelta);
-    scrollRow = Math.max(0, scrollRow + rowDelta);
-    if (maxScrollColumn !== null) scrollColumn = Math.min(scrollColumn, maxScrollColumn);
-    if (maxScrollRow !== null) scrollRow = Math.min(scrollRow, maxScrollRow);
+    pendingScroll = { nodeId: context.nodeId, columnDelta, rowDelta };
     appSource.updateState((revision) => revision + 1);
   }
 
@@ -322,8 +343,8 @@ export function createFileApprovalView(
       ) {
         scrollColumn = 0;
         scrollRow = 0;
-        maxScrollColumn = null;
-        maxScrollRow = null;
+        scrollNodeId = null;
+        pendingScroll = null;
       }
       state = next;
       appSource.updateState((revision) => revision + 1);
