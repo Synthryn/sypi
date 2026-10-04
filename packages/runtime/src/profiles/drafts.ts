@@ -106,6 +106,33 @@ export type ProfileDraftAuthReferencesFollowResult =
       readonly error: string;
     };
 
+export type ProfileDraftPluginConfigurationFreezeResult =
+  | { readonly status: "frozen" }
+  | { readonly status: "not-followed" }
+  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
+  | { readonly status: "invalid"; readonly error: string };
+
+export type ProfileDraftPluginConfigurationDetachResult =
+  | { readonly status: "detached" }
+  | { readonly status: "not-attached" }
+  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
+  | { readonly status: "invalid"; readonly error: string };
+
+export type ProfileDraftPluginConfigurationFollowResult =
+  | { readonly status: "updated" }
+  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
+  | {
+      readonly status: "invalid";
+      readonly reason:
+        | "missing-source"
+        | "deleted-source"
+        | "unavailable-source"
+        | "identity-mismatch"
+        | "cycle"
+        | "invalid-draft";
+      readonly error: string;
+    };
+
 interface DraftRecord {
   readonly draft: ProfileDraft;
   readonly savedSections: ProfileDefinition["sections"];
@@ -113,6 +140,25 @@ interface DraftRecord {
   readonly savedName: string;
   readonly revisions: ReadonlyMap<string, ProfileRevision>;
 }
+
+type FollowSourceCheck =
+  | { readonly status: "ready"; readonly record: DraftRecord }
+  | {
+      readonly status: "invalid";
+      readonly reason:
+        | "missing-source"
+        | "deleted-source"
+        | "unavailable-source"
+        | "identity-mismatch"
+        | "invalid-draft";
+      readonly error: string;
+    }
+  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] };
+
+type SourceMutationCheck =
+  | { readonly status: "ready"; readonly record: DraftRecord }
+  | { readonly status: "invalid"; readonly error: string }
+  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] };
 
 type CatalogPersistence = {
   create(profile: ProfileDefinition, revisions: readonly ProfileRevision[]): readonly string[];
@@ -307,47 +353,32 @@ export class ProfileDraftCatalog {
     return source?.kind === "follow" ? source.profileId : undefined;
   }
 
+  getPluginConfigurationSourceKind(
+    clientId: string,
+    profileId: string,
+  ): SectionSource["kind"] | undefined {
+    this.#checkId(clientId, "client");
+    this.#checkId(profileId, "profile");
+    const draft = this.#draftRecord(clientId, profileId)?.draft;
+    return draft ? (draft.sections.pluginConfiguration?.source?.kind ?? "none") : undefined;
+  }
+
+  getPluginConfigurationFollowSourceId(clientId: string, profileId: string): string | undefined {
+    this.#checkId(clientId, "client");
+    this.#checkId(profileId, "profile");
+    const source = this.#draftRecord(clientId, profileId)?.draft.sections.pluginConfiguration
+      ?.source;
+    return source?.kind === "follow" ? source.profileId : undefined;
+  }
+
   setAppearanceFollowSource(
     clientId: string,
     profileId: string,
     sourceProfileId: string,
   ): ProfileDraftAppearanceFollowResult {
-    this.#checkId(clientId, "client");
-    this.#checkId(profileId, "profile");
-    this.#checkId(sourceProfileId, "profile");
-    const record = this.#draftRecord(clientId, profileId);
-    if (!record)
-      return {
-        status: "invalid",
-        reason: "invalid-draft",
-        error: `client ${clientId} has no draft for ${profileId}`,
-      };
-
-    const changedProfileIds = this.#changedRevisions(record.revisions);
-    if (changedProfileIds.length > 0)
-      return Object.freeze({
-        status: "conflict",
-        changedProfileIds: Object.freeze(changedProfileIds),
-      });
-
-    const source = this.#profiles.get(sourceProfileId);
-    if (source?.status !== "available")
-      return {
-        status: "invalid",
-        reason:
-          source === undefined
-            ? "missing-source"
-            : source.status === "deleted"
-              ? "deleted-source"
-              : "unavailable-source",
-        error: `appearance source profile ${sourceProfileId} is ${source?.status ?? "missing"}`,
-      };
-    if (source.definition.id !== sourceProfileId)
-      return {
-        status: "invalid",
-        reason: "identity-mismatch",
-        error: `profile identity mismatch for ${sourceProfileId}`,
-      };
+    const check = this.#checkFollowSource(clientId, profileId, sourceProfileId, "appearance");
+    if (check.status !== "ready") return check;
+    const { record } = check;
 
     try {
       const draft = this.updateDraft(clientId, profileId, {
@@ -378,21 +409,11 @@ export class ProfileDraftCatalog {
     clientId: string,
     profileId: string,
   ): ProfileDraftAppearanceFreezeResult {
-    this.#checkId(clientId, "client");
-    this.#checkId(profileId, "profile");
-    const record = this.#draftRecord(clientId, profileId);
-    if (!record)
-      return { status: "invalid", error: `client ${clientId} has no draft for ${profileId}` };
-
-    const changedProfileIds = this.#changedRevisions(record.revisions);
-    if (changedProfileIds.length > 0)
-      return Object.freeze({
-        status: "conflict",
-        changedProfileIds: Object.freeze(changedProfileIds),
-      });
+    const check = this.#checkSourceMutation(clientId, profileId);
+    if (check.status !== "ready") return check;
+    const { record } = check;
 
     try {
-      this.#editableDefinition(profileId);
       if (this.#resolve(profileId, record.draft).draftError)
         return { status: "invalid", error: "profile draft is invalid" };
 
@@ -417,21 +438,11 @@ export class ProfileDraftCatalog {
   }
 
   detachAppearanceSource(clientId: string, profileId: string): ProfileDraftAppearanceDetachResult {
-    this.#checkId(clientId, "client");
-    this.#checkId(profileId, "profile");
-    const record = this.#draftRecord(clientId, profileId);
-    if (!record)
-      return { status: "invalid", error: `client ${clientId} has no draft for ${profileId}` };
-
-    const changedProfileIds = this.#changedRevisions(record.revisions);
-    if (changedProfileIds.length > 0)
-      return Object.freeze({
-        status: "conflict",
-        changedProfileIds: Object.freeze(changedProfileIds),
-      });
+    const check = this.#checkSourceMutation(clientId, profileId);
+    if (check.status !== "ready") return check;
+    const { record } = check;
 
     try {
-      this.#editableDefinition(profileId);
       const appearance = record.draft.sections.appearance;
       if (!appearance?.source || appearance.source.kind === "none")
         return { status: "not-attached" };
@@ -451,42 +462,9 @@ export class ProfileDraftCatalog {
     profileId: string,
     sourceProfileId: string,
   ): ProfileDraftAuthReferencesFollowResult {
-    this.#checkId(clientId, "client");
-    this.#checkId(profileId, "profile");
-    this.#checkId(sourceProfileId, "profile");
-    const record = this.#draftRecord(clientId, profileId);
-    if (!record)
-      return {
-        status: "invalid",
-        reason: "invalid-draft",
-        error: `client ${clientId} has no draft for ${profileId}`,
-      };
-
-    const changedProfileIds = this.#changedRevisions(record.revisions);
-    if (changedProfileIds.length > 0)
-      return Object.freeze({
-        status: "conflict",
-        changedProfileIds: Object.freeze(changedProfileIds),
-      });
-
-    const source = this.#profiles.get(sourceProfileId);
-    if (source?.status !== "available")
-      return {
-        status: "invalid",
-        reason:
-          source === undefined
-            ? "missing-source"
-            : source.status === "deleted"
-              ? "deleted-source"
-              : "unavailable-source",
-        error: `auth reference source profile ${sourceProfileId} is ${source?.status ?? "missing"}`,
-      };
-    if (source.definition.id !== sourceProfileId)
-      return {
-        status: "invalid",
-        reason: "identity-mismatch",
-        error: `profile identity mismatch for ${sourceProfileId}`,
-      };
+    const check = this.#checkFollowSource(clientId, profileId, sourceProfileId, "auth reference");
+    if (check.status !== "ready") return check;
+    const { record } = check;
 
     const sections = {
       ...record.draft.sections,
@@ -518,21 +496,11 @@ export class ProfileDraftCatalog {
     clientId: string,
     profileId: string,
   ): ProfileDraftAuthReferencesFreezeResult {
-    this.#checkId(clientId, "client");
-    this.#checkId(profileId, "profile");
-    const record = this.#draftRecord(clientId, profileId);
-    if (!record)
-      return { status: "invalid", error: `client ${clientId} has no draft for ${profileId}` };
-
-    const changedProfileIds = this.#changedRevisions(record.revisions);
-    if (changedProfileIds.length > 0)
-      return Object.freeze({
-        status: "conflict",
-        changedProfileIds: Object.freeze(changedProfileIds),
-      });
+    const check = this.#checkSourceMutation(clientId, profileId);
+    if (check.status !== "ready") return check;
+    const { record } = check;
 
     try {
-      this.#editableDefinition(profileId);
       if (this.#resolve(profileId, record.draft).draftError)
         return { status: "invalid", error: "profile draft is invalid" };
 
@@ -568,27 +536,122 @@ export class ProfileDraftCatalog {
     clientId: string,
     profileId: string,
   ): ProfileDraftAuthReferencesDetachResult {
-    this.#checkId(clientId, "client");
-    this.#checkId(profileId, "profile");
-    const record = this.#draftRecord(clientId, profileId);
-    if (!record)
-      return { status: "invalid", error: `client ${clientId} has no draft for ${profileId}` };
-
-    const changedProfileIds = this.#changedRevisions(record.revisions);
-    if (changedProfileIds.length > 0)
-      return Object.freeze({
-        status: "conflict",
-        changedProfileIds: Object.freeze(changedProfileIds),
-      });
+    const check = this.#checkSourceMutation(clientId, profileId);
+    if (check.status !== "ready") return check;
+    const { record } = check;
 
     try {
-      this.#editableDefinition(profileId);
       const authReferences = record.draft.sections.authReferences;
       if (!authReferences?.source || authReferences.source.kind === "none")
         return { status: "not-attached" };
       this.updateDraft(clientId, profileId, {
         ...record.draft.sections,
         authReferences: { ...authReferences, source: { kind: "none" } },
+      });
+      return { status: "detached" };
+    } catch (error) {
+      if (error instanceof TypeError) return { status: "invalid", error: error.message };
+      throw error;
+    }
+  }
+
+  setPluginConfigurationFollowSource(
+    clientId: string,
+    profileId: string,
+    sourceProfileId: string,
+  ): ProfileDraftPluginConfigurationFollowResult {
+    const check = this.#checkFollowSource(
+      clientId,
+      profileId,
+      sourceProfileId,
+      "plugin configuration",
+    );
+    if (check.status !== "ready") return check;
+    const { record } = check;
+
+    const sections = {
+      ...record.draft.sections,
+      pluginConfiguration: {
+        ...record.draft.sections.pluginConfiguration,
+        source: {
+          kind: "follow" as const,
+          profileId: sourceProfileId,
+          section: "pluginConfiguration" as const,
+        },
+      },
+    };
+    const candidate = this.#makeDraft(sections);
+    const resolved = this.#resolve(profileId, candidate);
+    if (resolved.draftError)
+      return {
+        status: "invalid",
+        reason: resolved.draftError.startsWith("section inheritance cycle at ")
+          ? "cycle"
+          : "invalid-draft",
+        error: resolved.draftError,
+      };
+
+    this.updateDraft(clientId, profileId, sections);
+    return { status: "updated" };
+  }
+
+  freezeFollowedPluginConfiguration(
+    clientId: string,
+    profileId: string,
+  ): ProfileDraftPluginConfigurationFreezeResult {
+    const check = this.#checkSourceMutation(clientId, profileId);
+    if (check.status !== "ready") return check;
+    const { record } = check;
+
+    try {
+      if (this.#resolve(profileId, record.draft).draftError)
+        return { status: "invalid", error: "profile draft is invalid" };
+
+      const pluginConfiguration = record.draft.sections.pluginConfiguration;
+      const source = pluginConfiguration?.source;
+      if (source?.kind !== "follow") return { status: "not-followed" };
+      if (source.section !== "pluginConfiguration")
+        return { status: "invalid", error: "plugin configuration source uses another section" };
+
+      this.#editableDefinition(source.profileId);
+      const followed = this.#resolve(source.profileId);
+      const sections = {
+        ...record.draft.sections,
+        pluginConfiguration: {
+          ...pluginConfiguration,
+          source: {
+            kind: "snapshot" as const,
+            section: snapshotSection(followed.sections[source.section]),
+          },
+        },
+      };
+      const candidate = this.#makeDraft(sections);
+      if (this.#resolve(profileId, candidate).draftError)
+        return { status: "invalid", error: "profile draft is invalid" };
+
+      this.updateDraft(clientId, profileId, sections);
+      return { status: "frozen" };
+    } catch (error) {
+      if (error instanceof TypeError) return { status: "invalid", error: error.message };
+      throw error;
+    }
+  }
+
+  detachPluginConfigurationSource(
+    clientId: string,
+    profileId: string,
+  ): ProfileDraftPluginConfigurationDetachResult {
+    const check = this.#checkSourceMutation(clientId, profileId);
+    if (check.status !== "ready") return check;
+    const { record } = check;
+
+    try {
+      const pluginConfiguration = record.draft.sections.pluginConfiguration;
+      if (!pluginConfiguration?.source || pluginConfiguration.source.kind === "none")
+        return { status: "not-attached" };
+      this.updateDraft(clientId, profileId, {
+        ...record.draft.sections,
+        pluginConfiguration: { ...pluginConfiguration, source: { kind: "none" } },
       });
       return { status: "detached" };
     } catch (error) {
@@ -832,6 +895,77 @@ export class ProfileDraftCatalog {
     if (this.#persistence && !this.#persistence.delete(profileId))
       throw new TypeError(`profile ${profileId} changed on disk`);
     this.#profiles = new Map(deleteProfileDefinition(this.#profiles, profileId));
+  }
+
+  #checkFollowSource(
+    clientId: string,
+    profileId: string,
+    sourceProfileId: string,
+    sectionName: string,
+  ): FollowSourceCheck {
+    this.#checkId(clientId, "client");
+    this.#checkId(profileId, "profile");
+    this.#checkId(sourceProfileId, "profile");
+    const record = this.#draftRecord(clientId, profileId);
+    if (!record)
+      return {
+        status: "invalid",
+        reason: "invalid-draft",
+        error: `client ${clientId} has no draft for ${profileId}`,
+      };
+
+    const changedProfileIds = this.#changedRevisions(record.revisions);
+    if (changedProfileIds.length > 0)
+      return Object.freeze({
+        status: "conflict",
+        changedProfileIds: Object.freeze(changedProfileIds),
+      });
+
+    const source = this.#profiles.get(sourceProfileId);
+    if (source?.status !== "available") {
+      const reason: Extract<FollowSourceCheck, { status: "invalid" }>["reason"] =
+        source === undefined
+          ? "missing-source"
+          : source.status === "deleted"
+            ? "deleted-source"
+            : "unavailable-source";
+      return {
+        status: "invalid",
+        reason,
+        error: `${sectionName} source profile ${sourceProfileId} is ${source?.status ?? "missing"}`,
+      };
+    }
+    if (source.definition.id !== sourceProfileId)
+      return {
+        status: "invalid",
+        reason: "identity-mismatch",
+        error: `profile identity mismatch for ${sourceProfileId}`,
+      };
+
+    return { status: "ready", record };
+  }
+
+  #checkSourceMutation(clientId: string, profileId: string): SourceMutationCheck {
+    this.#checkId(clientId, "client");
+    this.#checkId(profileId, "profile");
+    const record = this.#draftRecord(clientId, profileId);
+    if (!record)
+      return { status: "invalid", error: `client ${clientId} has no draft for ${profileId}` };
+
+    const changedProfileIds = this.#changedRevisions(record.revisions);
+    if (changedProfileIds.length > 0)
+      return Object.freeze({
+        status: "conflict",
+        changedProfileIds: Object.freeze(changedProfileIds),
+      });
+
+    try {
+      this.#editableDefinition(profileId);
+    } catch (error) {
+      if (error instanceof TypeError) return { status: "invalid", error: error.message };
+      throw error;
+    }
+    return { status: "ready", record };
   }
 
   #resolve(profileId: string, draft?: ProfileDraft, profiles = this.#profiles): ResolvedProfile {

@@ -23,6 +23,9 @@ import type {
   ProfileDraftAppearanceFreezeResult,
   ProfileDraftAppearanceDetachResult,
   ProfileDraftAppearanceFollowResult,
+  ProfileDraftPluginConfigurationDetachResult,
+  ProfileDraftPluginConfigurationFollowResult,
+  ProfileDraftPluginConfigurationFreezeResult,
   ProfileDraftCopyResult,
   ProfileDraftCreateResult,
   ProfileDraftNameResult,
@@ -77,6 +80,24 @@ export interface ProfileEditorPeer {
   detachAppearanceSource?(
     profileId: string,
   ): ProfileDraftAppearanceDetachResult | Promise<ProfileDraftAppearanceDetachResult>;
+  getPluginConfigurationSourceKind?(profileId: string): "follow" | "snapshot" | "none" | undefined;
+  getPluginConfigurationFollowSourceId?(profileId: string): string | undefined;
+  setPluginConfigurationFollowSource?(
+    profileId: string,
+    sourceProfileId: string,
+  ):
+    | ProfileDraftPluginConfigurationFollowResult
+    | Promise<ProfileDraftPluginConfigurationFollowResult>;
+  freezeFollowedPluginConfiguration?(
+    profileId: string,
+  ):
+    | ProfileDraftPluginConfigurationFreezeResult
+    | Promise<ProfileDraftPluginConfigurationFreezeResult>;
+  detachPluginConfigurationSource?(
+    profileId: string,
+  ):
+    | ProfileDraftPluginConfigurationDetachResult
+    | Promise<ProfileDraftPluginConfigurationDetachResult>;
   revertAppearanceTheme?(profileId: string): boolean | Promise<boolean>;
   discardDraft(profileId: string): boolean | Promise<boolean>;
   saveDraft(profileId: string): ProfileDraftSaveResult | Promise<ProfileDraftSaveResult>;
@@ -116,7 +137,7 @@ function sourceText(
   return short.length <= columns - 2 ? short : `Source: from\n${source.profileId}`;
 }
 
-function authReferencesSourceLabel(
+function sectionSourceLabel(
   kind: "follow" | "snapshot" | "none" | undefined,
   profileId: string | undefined,
 ): string {
@@ -126,23 +147,39 @@ function authReferencesSourceLabel(
   return kind === "none" ? "local / configured" : "unavailable";
 }
 
+function pluginConfigurationProvenanceBlocks(
+  profile: ResolvedProfile | null,
+  compact: boolean,
+): readonly { readonly kind: "paragraph"; readonly text: string }[] {
+  const provenance = profile?.sections.pluginConfiguration.provenance;
+  if (!provenance) return [{ kind: "paragraph", text: "Plugin provenance unavailable" }];
+  const namespaces = Object.entries(provenance)
+    .filter(([path]) => path.startsWith("/") && !path.slice(1).includes("/"))
+    .toSorted(([left], [right]) => left.localeCompare(right));
+  if (namespaces.length === 0)
+    return [{ kind: "paragraph", text: "No plugin namespaces configured" }];
+  return namespaces.flatMap(([path, source]) => {
+    const name = path.slice(1).replace(/~1/gu, "/").replace(/~0/gu, "~");
+    return authReferenceProvenanceBlocks(name, source, compact);
+  });
+}
+
 function authReferenceProvenanceBlocks(
   label: string,
   source: FieldProvenance | undefined,
+  compact = false,
 ): readonly { readonly kind: "paragraph"; readonly text: string }[] {
   if (!source) return [{ kind: "paragraph", text: `${label}: unavailable` }];
+  if (compact) return [{ kind: "paragraph", text: `${label}: ${source.kind}` }];
   const owner = source.profileId ?? "configured";
   const state = source.state === "removed" ? " · removed" : "";
-  const identity = `${owner} @ ${source.revision}${state}`;
   return [
     { kind: "paragraph", text: `${label}: ${source.kind}` },
-    { kind: "paragraph", text: identity },
+    { kind: "paragraph", text: `${owner} @ ${source.revision}${state}` },
   ];
 }
 
-function appearanceFollowRejection(
-  reason: Extract<ProfileDraftAppearanceFollowResult, { status: "invalid" }>["reason"],
-): string {
+function followSourceRejection(reason: unknown): string {
   switch (reason) {
     case "missing-source":
       return "Source missing";
@@ -156,24 +193,7 @@ function appearanceFollowRejection(
       return "Source cycle rejected";
     case "invalid-draft":
       return "Source rejected";
-  }
-}
-
-function authReferencesFollowRejection(
-  reason: Extract<ProfileDraftAuthReferencesFollowResult, { status: "invalid" }>["reason"],
-): string {
-  switch (reason) {
-    case "missing-source":
-      return "Source missing";
-    case "deleted-source":
-      return "Source deleted";
-    case "unavailable-source":
-      return "Source unavailable";
-    case "identity-mismatch":
-      return "Source identity mismatch";
-    case "cycle":
-      return "Source cycle rejected";
-    case "invalid-draft":
+    default:
       return "Source rejected";
   }
 }
@@ -210,13 +230,15 @@ export function createProfileEditor(
   let profileState: "available" | "pending" | "deleted" | "unknown" = "available";
   let appearanceSourceError: string | undefined;
   let authReferencesSourceError: string | undefined;
-  let compactSection: "appearance" | "authReferences" = "appearance";
+  let pluginConfigurationSourceError: string | undefined;
+  let compactSection: "appearance" | "authReferences" | "pluginConfiguration" = "appearance";
   let compactAuthReferenceDetail: "credentialReference" | "modelReference" = "credentialReference";
   const profileDeletionStates = new Map<string, "pending" | "deleted" | "unknown">();
   const draftName = new TextInputController({ maxLength: 120 });
   const profileName = new TextInputController({ maxLength: 120 });
   const appearanceSourceId = new TextInputController();
   const authReferencesSourceId = new TextInputController();
+  const pluginConfigurationSourceId = new TextInputController();
   let suppressDraftNameUpdate = false;
   let lastDraftName = initial.label;
   let draftNameInvalid = false;
@@ -308,6 +330,7 @@ export function createProfileEditor(
       const compact = columns <= 40 || rows < 42;
       const showAppearanceControls = !compact || compactSection === "appearance";
       const showAuthReferencesControls = !compact || compactSection === "authReferences";
+      const showPluginConfigurationControls = !compact || compactSection === "pluginConfiguration";
       const appearanceSourceInputWidth = Math.min(48, Math.max(10, columns - 22));
       const theme = themeValue(resolved);
       const canWrite = isConnected();
@@ -360,9 +383,17 @@ export function createProfileEditor(
         hasAppearanceFollow;
       const authReferencesSourceKind = peer.getAuthReferencesSourceKind?.(identity.id);
       const authReferencesFollowSourceId = peer.getAuthReferencesFollowSourceId?.(identity.id);
-      const authReferencesSource = authReferencesSourceLabel(
+      const authReferencesSource = sectionSourceLabel(
         authReferencesSourceKind,
         authReferencesFollowSourceId,
+      );
+      const pluginConfigurationSourceKind = peer.getPluginConfigurationSourceKind?.(identity.id);
+      const pluginConfigurationFollowSourceId = peer.getPluginConfigurationFollowSourceId?.(
+        identity.id,
+      );
+      const pluginConfigurationSource = sectionSourceLabel(
+        pluginConfigurationSourceKind,
+        pluginConfigurationFollowSourceId,
       );
       const credentialReferenceSource =
         resolved?.sections.authReferences.provenance["/credentialReference"];
@@ -459,6 +490,73 @@ export function createProfileEditor(
             ? "Detached"
             : "Unavailable"
         : authReferencesDetachLabel;
+      const hasPluginConfigurationFollow =
+        typeof peer.setPluginConfigurationFollowSource === "function";
+      const hasPluginConfigurationFreeze =
+        typeof peer.freezeFollowedPluginConfiguration === "function";
+      const hasPluginConfigurationDetach =
+        typeof peer.detachPluginConfigurationSource === "function";
+      const canChoosePluginConfigurationSource =
+        canWrite &&
+        profileState === "available" &&
+        resolved !== null &&
+        resolved.profileId === identity.id &&
+        !saving &&
+        !closePromptOpen &&
+        !deletePromptOpen &&
+        hasPluginConfigurationFollow;
+      const canFreezePluginConfiguration =
+        canWrite &&
+        profileState === "available" &&
+        resolved !== null &&
+        resolved.profileId === identity.id &&
+        !resolved.draftError &&
+        !saving &&
+        hasPluginConfigurationFreeze &&
+        pluginConfigurationSourceKind === "follow";
+      const canDetachPluginConfiguration =
+        canWrite &&
+        profileState === "available" &&
+        resolved !== null &&
+        resolved.profileId === identity.id &&
+        !saving &&
+        !closePromptOpen &&
+        !deletePromptOpen &&
+        hasPluginConfigurationDetach &&
+        (pluginConfigurationSourceKind === "follow" ||
+          pluginConfigurationSourceKind === "snapshot");
+      const pluginConfigurationFreezeLabel = !hasPluginConfigurationFreeze
+        ? "Plugin snapshot unsupported"
+        : pluginConfigurationSourceKind === "follow"
+          ? "Freeze plugin configuration"
+          : pluginConfigurationSourceKind === "snapshot"
+            ? "Plugin configuration frozen"
+            : pluginConfigurationSourceKind === "none"
+              ? "No followed plugin configuration"
+              : "Plugin configuration source unavailable";
+      const pluginConfigurationFreezeText = compact
+        ? pluginConfigurationSourceKind === "follow"
+          ? "Freeze"
+          : pluginConfigurationSourceKind === "snapshot"
+            ? "Frozen"
+            : pluginConfigurationSourceKind === "none"
+              ? "No follow"
+              : "Unavailable"
+        : pluginConfigurationFreezeLabel;
+      const pluginConfigurationDetachLabel = !hasPluginConfigurationDetach
+        ? "Plugin detach unsupported"
+        : pluginConfigurationSourceKind === "follow" || pluginConfigurationSourceKind === "snapshot"
+          ? "Detach plugin configuration"
+          : pluginConfigurationSourceKind === "none"
+            ? "Plugin configuration detached"
+            : "Plugin configuration source unavailable";
+      const pluginConfigurationDetachText = compact
+        ? pluginConfigurationSourceKind === "follow" || pluginConfigurationSourceKind === "snapshot"
+          ? "Detach"
+          : pluginConfigurationSourceKind === "none"
+            ? "Detached"
+            : "Unavailable"
+        : pluginConfigurationDetachLabel;
       const hasThemeRevert = typeof peer.revertAppearanceTheme === "function";
       const canRevertTheme =
         canEdit && !saving && hasLocalThemeOverride(identity, resolved) && hasThemeRevert;
@@ -479,7 +577,12 @@ export function createProfileEditor(
         ? { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } }
         : undefined;
       const compactInputProps = compactInputStyle === undefined ? {} : { style: compactInputStyle };
-      const compactSectionTitle = compactSection === "appearance" ? `Appearance: ${theme}` : "Auth";
+      const compactSectionTitle =
+        compactSection === "appearance"
+          ? `Appearance: ${theme}`
+          : compactSection === "authReferences"
+            ? "Auth"
+            : "Plugins";
       const compactSectionButtonText = compactSection === "appearance" ? "Auth" : "Appearance";
       const compactSectionButtonLabel =
         compactSection === "appearance"
@@ -616,6 +719,19 @@ export function createProfileEditor(
                     {...compactButtonProps(compactAuthReferenceToggleText)}
                   >
                     {compactAuthReferenceToggleText}
+                  </Button>
+                ) : null}
+                {compactSection === "appearance" ? (
+                  <Button
+                    label="Show plugin configuration controls"
+                    commandId="profile.pluginConfiguration.section"
+                    disabled={
+                      saving || profileState !== "available" || closePromptOpen || deletePromptOpen
+                    }
+                    className="bg-raised"
+                    {...compactButtonProps("Plugins")}
+                  >
+                    Plugins
                   </Button>
                 ) : null}
                 <Button
@@ -810,6 +926,80 @@ export function createProfileEditor(
                 </Stack>
               </>
             ) : null}
+            {showPluginConfigurationControls ? (
+              <>
+                {!compact ? (
+                  <Text text={`Plugin configuration: ${pluginConfigurationSource}`} />
+                ) : null}
+                <RichText
+                  className="fg-muted"
+                  label="Plugin configuration provenance"
+                  columns={Math.max(1, columns - 4)}
+                  wrap
+                  gap={0}
+                  blocks={pluginConfigurationProvenanceBlocks(resolved, columns <= 40)}
+                />
+                {pluginConfigurationSourceError ? (
+                  <Text
+                    className="fg-danger"
+                    text="Plugin configuration source rejected · draft kept"
+                    tone="danger"
+                  />
+                ) : null}
+                <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                  <Button
+                    label={pluginConfigurationFreezeLabel}
+                    commandId="profile.pluginConfiguration.freeze"
+                    disabled={!canFreezePluginConfiguration}
+                    className="bg-raised"
+                    {...compactButtonProps(pluginConfigurationFreezeText)}
+                  >
+                    {pluginConfigurationFreezeText}
+                  </Button>
+                  <Button
+                    label={pluginConfigurationDetachLabel}
+                    commandId="profile.pluginConfiguration.detach"
+                    disabled={!canDetachPluginConfiguration}
+                    className="bg-raised"
+                    {...compactButtonProps(pluginConfigurationDetachText)}
+                  >
+                    {pluginConfigurationDetachText}
+                  </Button>
+                </Stack>
+                <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                  <Text
+                    className="fg-muted"
+                    text={compact ? "Plugins:" : "Follow plugins:"}
+                    tone="muted"
+                  />
+                  <Input
+                    controller={pluginConfigurationSourceId}
+                    disabled={!canChoosePluginConfigurationSource}
+                    label="Plugin configuration follow source ID"
+                    placeholder="Saved profile ID"
+                    style={{
+                      layout: {
+                        width: { kind: "cells", value: appearanceSourceInputWidth },
+                        ...compactInputStyle?.layout,
+                      },
+                    }}
+                  />
+                  <Button
+                    label={
+                      hasPluginConfigurationFollow
+                        ? "Follow plugin configuration"
+                        : "Plugin configuration source choice unsupported"
+                    }
+                    commandId="profile.pluginConfiguration.follow"
+                    disabled={!canChoosePluginConfigurationSource}
+                    className="bg-raised"
+                    style={{ layout: { width: { kind: "cells", value: 8 } } }}
+                  >
+                    Set
+                  </Button>
+                </Stack>
+              </>
+            ) : null}
             <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
               <Button
                 label="Discard"
@@ -925,6 +1115,7 @@ export function createProfileEditor(
   async function loadProfile(statusAfterLoad?: string): Promise<void> {
     appearanceSourceError = undefined;
     authReferencesSourceError = undefined;
+    pluginConfigurationSourceError = undefined;
     if (!isConnected()) {
       resolved = null;
       status = "Disconnected · profile preview unavailable";
@@ -959,6 +1150,9 @@ export function createProfileEditor(
           setDraftNameInput(peer.getDraftName?.(profileId) ?? identity.label);
           appearanceSourceId.setValue(peer.getAppearanceFollowSourceId?.(profileId) ?? "");
           authReferencesSourceId.setValue(peer.getAuthReferencesFollowSourceId?.(profileId) ?? "");
+          pluginConfigurationSourceId.setValue(
+            peer.getPluginConfigurationFollowSourceId?.(profileId) ?? "",
+          );
           status = current.draftError
             ? "Preview rejected · saved value kept"
             : (statusAfterLoad ?? "Temporary preview · Save to publish");
@@ -1006,6 +1200,9 @@ export function createProfileEditor(
     setDraftNameInput(peer.getDraftName?.(identity.id) ?? identity.label);
     appearanceSourceId.setValue(peer.getAppearanceFollowSourceId?.(identity.id) ?? "");
     authReferencesSourceId.setValue(peer.getAuthReferencesFollowSourceId?.(identity.id) ?? "");
+    pluginConfigurationSourceId.setValue(
+      peer.getPluginConfigurationFollowSourceId?.(identity.id) ?? "",
+    );
   }
 
   function refresh(): void {
@@ -1102,9 +1299,165 @@ export function createProfileEditor(
   void loadProfile();
 
   const source = createControllerSource({
-    controllers: { profileName, appearanceSourceId, authReferencesSourceId },
+    controllers: {
+      profileName,
+      appearanceSourceId,
+      authReferencesSourceId,
+      pluginConfigurationSourceId,
+    },
     source: appSource,
   });
+
+  async function changePluginConfigurationSource(
+    action: "follow" | "freeze" | "detach",
+  ): Promise<void> {
+    if (
+      disposed ||
+      closed ||
+      !isConnected() ||
+      saving ||
+      profileState !== "available" ||
+      resolved === null ||
+      resolved.profileId !== identity.id ||
+      (action === "freeze" && (resolved.draftError || pluginConfigurationSourceError)) ||
+      (action !== "freeze" && (closePromptOpen || deletePromptOpen))
+    )
+      return;
+
+    const profileId = identity.id;
+    const revision = selectionRevision;
+    let sourceProfileId = "";
+    if (action === "follow") {
+      if (!peer.setPluginConfigurationFollowSource) {
+        pluginConfigurationSourceError = "source choice unsupported";
+        status = "Plugin configuration source choice unsupported";
+        refresh();
+        return;
+      }
+      sourceProfileId = pluginConfigurationSourceId.snapshot.value;
+      if (!sourceProfileId.trim()) {
+        pluginConfigurationSourceError = "source ID required";
+        status = "Plugin configuration source ID required";
+        refresh();
+        return;
+      }
+    } else {
+      const sourceKind = peer.getPluginConfigurationSourceKind?.(profileId);
+      if (action === "freeze") {
+        if (!peer.freezeFollowedPluginConfiguration) {
+          status = "Plugin configuration snapshot unsupported";
+          refresh();
+          return;
+        }
+        if (sourceKind !== "follow") {
+          status =
+            sourceKind === "snapshot"
+              ? "Plugin configuration is already frozen"
+              : "No followed plugin configuration to freeze";
+          refresh();
+          return;
+        }
+      } else {
+        if (!peer.detachPluginConfigurationSource) {
+          status = "Plugin configuration detach unsupported";
+          refresh();
+          return;
+        }
+        if (sourceKind !== "follow" && sourceKind !== "snapshot") {
+          status =
+            sourceKind === "none"
+              ? "Plugin configuration already detached"
+              : "Plugin configuration source unavailable";
+          refresh();
+          return;
+        }
+      }
+    }
+
+    const stillSelected = (): boolean =>
+      !disposed && revision === selectionRevision && identity.id === profileId;
+    const preview = (): boolean => {
+      try {
+        resolved = peer.resolveDraft(profileId);
+        return true;
+      } catch {
+        pluginConfigurationSourceError = "preview unavailable";
+        status = "Plugin configuration preview unavailable · draft kept";
+        return false;
+      }
+    };
+    saving = true;
+    status =
+      action === "follow"
+        ? "Updating plugin configuration source"
+        : action === "freeze"
+          ? "Freezing plugin configuration"
+          : "Detaching plugin configuration";
+    refresh();
+    try {
+      const result =
+        action === "follow"
+          ? await (peer.setPluginConfigurationFollowSource?.(profileId, sourceProfileId) ?? {
+              status: "invalid",
+              reason: "invalid-draft",
+              error: "source choice unsupported",
+            })
+          : action === "freeze"
+            ? await (peer.freezeFollowedPluginConfiguration?.(profileId) ?? {
+                status: "invalid",
+                error: "snapshot unsupported",
+              })
+            : await (peer.detachPluginConfigurationSource?.(profileId) ?? {
+                status: "invalid",
+                error: "detach unsupported",
+              });
+      if (!stillSelected()) return;
+      saving = false;
+
+      if (result.status === "conflict") {
+        pluginConfigurationSourceError = "source changed since the draft was opened";
+        status = `Plugin configuration ${action} conflict · draft kept`;
+      } else if (result.status === "invalid") {
+        pluginConfigurationSourceError = result.error;
+        status =
+          "reason" in result
+            ? `${followSourceRejection(result.reason)} · draft kept`
+            : `Plugin configuration ${action} invalid · draft kept`;
+        if (!preview()) {
+          refresh();
+          return;
+        }
+      } else if (
+        result.status === "updated" ||
+        result.status === "frozen" ||
+        result.status === "detached"
+      ) {
+        pluginConfigurationSourceError = undefined;
+        pluginConfigurationSourceId.setValue(action === "follow" ? sourceProfileId : "");
+        if (!preview()) {
+          refresh();
+          return;
+        }
+        status = resolved?.draftError
+          ? "Plugin configuration source rejected · draft kept"
+          : action === "follow"
+            ? `Following plugin configuration from ${sourceProfileId}`
+            : `Plugin configuration ${action === "freeze" ? "frozen" : "detached"} in draft · Save to publish`;
+      } else {
+        status =
+          action === "freeze"
+            ? "No followed plugin configuration to freeze"
+            : "Plugin configuration already detached";
+      }
+      refresh();
+    } catch {
+      if (!stillSelected()) return;
+      saving = false;
+      if (action === "follow") pluginConfigurationSourceError = "source update failed";
+      status = mutationFailure(`Plugin configuration ${action} failed · draft kept`);
+      refresh();
+    }
+  }
 
   return {
     source,
@@ -1119,6 +1472,19 @@ export function createProfileEditor(
       )
         return;
       compactSection = compactSection === "appearance" ? "authReferences" : "appearance";
+      refresh();
+    },
+    showPluginConfigurationControls(): void {
+      if (
+        disposed ||
+        closed ||
+        saving ||
+        profileState !== "available" ||
+        closePromptOpen ||
+        deletePromptOpen
+      )
+        return;
+      compactSection = "pluginConfiguration";
       refresh();
     },
     toggleCompactAuthReferenceDetail(): void {
@@ -1249,8 +1615,8 @@ export function createProfileEditor(
     },
     async saveAndClose(): Promise<void> {
       if (disposed || closed || saving || !closePromptOpen || !isConnected()) return;
-      if (appearanceSourceError || resolved?.draftError) {
-        closeStatus = "Draft invalid · correct the appearance source before saving";
+      if (appearanceSourceError || pluginConfigurationSourceError || resolved?.draftError) {
+        closeStatus = "Draft invalid · correct the inheritance source before saving";
         status = closeStatus;
         refresh();
         return;
@@ -1719,7 +2085,7 @@ export function createProfileEditor(
               result.status === "invalid" ? result.error : (resolved.draftError ?? undefined);
             status =
               result.status === "invalid"
-                ? `${appearanceFollowRejection(result.reason)} · draft kept`
+                ? `${followSourceRejection(result.reason)} · draft kept`
                 : resolved.draftError
                   ? "Appearance source rejected · draft kept"
                   : `Following ${sourceProfileId} · ${themeValue(resolved)} · ${sourceLabel(identity, resolved.sections.appearance.provenance["/theme"])}`;
@@ -1947,7 +2313,7 @@ export function createProfileEditor(
             if (result.status === "updated") authReferencesSourceId.setValue(sourceProfileId);
             status =
               result.status === "invalid"
-                ? `${authReferencesFollowRejection(result.reason)} · draft kept`
+                ? `${followSourceRejection(result.reason)} · draft kept`
                 : resolved.draftError
                   ? "Auth reference source rejected · draft kept"
                   : `Following auth references from ${sourceProfileId}`;
@@ -1965,6 +2331,9 @@ export function createProfileEditor(
           },
         );
     },
+    freezePluginConfiguration: () => changePluginConfigurationSource("freeze"),
+    detachPluginConfiguration: () => changePluginConfigurationSource("detach"),
+    followPluginConfigurationSource: () => changePluginConfigurationSource("follow"),
     async discard(): Promise<void> {
       if (
         closed ||
@@ -1998,8 +2367,12 @@ export function createProfileEditor(
         saving = false;
         appearanceSourceError = undefined;
         authReferencesSourceError = undefined;
+        pluginConfigurationSourceError = undefined;
         appearanceSourceId.setValue(peer.getAppearanceFollowSourceId?.(profileId) ?? "");
         authReferencesSourceId.setValue(peer.getAuthReferencesFollowSourceId?.(profileId) ?? "");
+        pluginConfigurationSourceId.setValue(
+          peer.getPluginConfigurationFollowSourceId?.(profileId) ?? "",
+        );
         status = "Changes discarded";
       } catch {
         if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
@@ -2016,6 +2389,7 @@ export function createProfileEditor(
         resolved.profileId !== identity.id ||
         resolved.draftError ||
         appearanceSourceError ||
+        pluginConfigurationSourceError ||
         saving
       )
         return;
@@ -2072,7 +2446,8 @@ export function createProfileEditor(
         !isConnected() ||
         resolved === null ||
         resolved.profileId !== identity.id ||
-        appearanceSourceError
+        appearanceSourceError ||
+        pluginConfigurationSourceError
       )
         return Promise.resolve();
       const profileId = identity.id;
@@ -2112,6 +2487,7 @@ export function createProfileEditor(
       profileName.dispose();
       appearanceSourceId.dispose();
       authReferencesSourceId.dispose();
+      pluginConfigurationSourceId.dispose();
     },
   };
 }

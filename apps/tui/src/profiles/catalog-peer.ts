@@ -48,6 +48,18 @@ export function createProfileEditorPeer(
     },
     freezeFollowedAppearance: (profileId) => catalog.freezeFollowedAppearance(clientId, profileId),
     detachAppearanceSource: (profileId) => catalog.detachAppearanceSource(clientId, profileId),
+    getPluginConfigurationSourceKind: (profileId) =>
+      catalog.getPluginConfigurationSourceKind(clientId, profileId),
+    getPluginConfigurationFollowSourceId: (profileId) =>
+      catalog.getPluginConfigurationFollowSourceId(clientId, profileId),
+    setPluginConfigurationFollowSource(profileId, sourceProfileId) {
+      catalog.openDraft(clientId, profileId);
+      return catalog.setPluginConfigurationFollowSource(clientId, profileId, sourceProfileId);
+    },
+    freezeFollowedPluginConfiguration: (profileId) =>
+      catalog.freezeFollowedPluginConfiguration(clientId, profileId),
+    detachPluginConfigurationSource: (profileId) =>
+      catalog.detachPluginConfigurationSource(clientId, profileId),
     revertAppearanceTheme(profileId): boolean {
       const draft = catalog.getDraft(clientId, profileId) ?? catalog.openDraft(clientId, profileId);
       const appearance = draft?.sections.appearance;

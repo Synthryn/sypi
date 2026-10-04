@@ -28,6 +28,9 @@ import {
   type ProfileDraftAppearanceDetachResult,
   type ProfileDraftAppearanceFreezeResult,
   type ProfileDraftAppearanceFollowResult,
+  type ProfileDraftPluginConfigurationDetachResult,
+  type ProfileDraftPluginConfigurationFreezeResult,
+  type ProfileDraftPluginConfigurationFollowResult,
   type ProfileDraftCopyResult,
   type ProfileDraftCreateResult,
   type ProfileDraftNameResult,
@@ -446,6 +449,10 @@ function resolvedView(catalog: ProfileDraftCatalog, clientId: string, profileId:
       catalog.getAuthReferencesFollowSourceId(clientId, profileId) ?? null,
     appearanceSourceKind: catalog.getAppearanceSourceKind(clientId, profileId) ?? "none",
     appearanceFollowSourceId: catalog.getAppearanceFollowSourceId(clientId, profileId) ?? null,
+    pluginConfigurationSourceKind:
+      catalog.getPluginConfigurationSourceKind(clientId, profileId) ?? "none",
+    pluginConfigurationFollowSourceId:
+      catalog.getPluginConfigurationFollowSourceId(clientId, profileId) ?? null,
     hasUnsavedChanges: catalog.hasUnsavedChanges(clientId, profileId),
   };
 }
@@ -819,6 +826,9 @@ export async function startPrivateRuntimeApplication(
       "client.profile.appearance.follow",
       "client.profile.appearance.freeze",
       "client.profile.appearance.detach",
+      "client.profile.pluginConfiguration.follow",
+      "client.profile.pluginConfiguration.freeze",
+      "client.profile.pluginConfiguration.detach",
       "client.profile.theme.revert",
       "client.profile.discard",
       "client.profile.save",
@@ -983,6 +993,47 @@ export async function startPrivateRuntimeApplication(
             connectionId,
             profileId,
           );
+          return response(call, {
+            result,
+            ...resolvedView(profileCatalog, connectionId, profileId),
+          });
+        }
+        case "client.profile.pluginConfiguration.follow": {
+          const params = objectParams(call.params, ["profileId", "sourceProfileId"]);
+          if (!params || !identifier(params["profileId"]) || !identifier(params["sourceProfileId"]))
+            return rpcError(call, -32602, "invalid plugin configuration source");
+          const profileId = params["profileId"];
+          profileCatalog.openDraft(connectionId, profileId);
+          const result: ProfileDraftPluginConfigurationFollowResult =
+            profileCatalog.setPluginConfigurationFollowSource(
+              connectionId,
+              profileId,
+              params["sourceProfileId"],
+            );
+          return response(call, {
+            result,
+            ...resolvedView(profileCatalog, connectionId, profileId),
+          });
+        }
+        case "client.profile.pluginConfiguration.freeze": {
+          const params = objectParams(call.params, ["profileId"]);
+          if (!params || !identifier(params["profileId"]))
+            return rpcError(call, -32602, "invalid profile identity");
+          const profileId = params["profileId"];
+          const result: ProfileDraftPluginConfigurationFreezeResult =
+            profileCatalog.freezeFollowedPluginConfiguration(connectionId, profileId);
+          return response(call, {
+            result,
+            ...resolvedView(profileCatalog, connectionId, profileId),
+          });
+        }
+        case "client.profile.pluginConfiguration.detach": {
+          const params = objectParams(call.params, ["profileId"]);
+          if (!params || !identifier(params["profileId"]))
+            return rpcError(call, -32602, "invalid profile identity");
+          const profileId = params["profileId"];
+          const result: ProfileDraftPluginConfigurationDetachResult =
+            profileCatalog.detachPluginConfigurationSource(connectionId, profileId);
           return response(call, {
             result,
             ...resolvedView(profileCatalog, connectionId, profileId),

@@ -207,7 +207,7 @@ void test("profile auth inheritance controls keep independent section sources", 
   let renderer: ReturnType<typeof testRender>;
   try {
     renderer = testRender(editor.source, {
-      viewport: { columns: 100, rows: 40 },
+      viewport: { columns: 100, rows: 48 },
       actions: {
         ...profileSelectionActions,
         "profile.select.open": () => editor.openProfileOptions(),
@@ -284,7 +284,7 @@ void test("profile auth inheritance controls keep independent section sources", 
   try {
     assert.equal(renderer.native.acknowledgement.accepted, true);
     assert.equal(renderer.native.applied.columns, 100);
-    assert.equal(renderer.native.applied.rows, 40);
+    assert.equal(renderer.native.applied.rows, 48);
 
     const profilesControl = await renderer.user.clickTarget(
       renderer.screen.getByRole("button", { name: "Saved profiles" }),

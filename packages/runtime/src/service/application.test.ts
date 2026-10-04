@@ -26,8 +26,14 @@ import {
   type ControlObject,
   type ControlValue,
 } from "../../../protocol/src/session-contract.ts";
-import { openPrivateProfileStore } from "../profiles/private-store.ts";
-import type { ProfileDefinition } from "../profiles/resolve.ts";
+import { ProfileDraftCatalog } from "../profiles/drafts.ts";
+import { openPrivateProfileCatalog, openPrivateProfileStore } from "../profiles/private-store.ts";
+import type {
+  ProfileDefinition,
+  ProfileEntry,
+  ResolutionInput,
+  SectionSchemas,
+} from "../profiles/resolve.ts";
 import { openJournal } from "../storage/journal.ts";
 import type { FileToolDescriptions } from "../context/tool-descriptions.ts";
 import {
@@ -668,6 +674,24 @@ async function closeRuntime(
     await application.waitForActiveDispatches();
     await application.close();
   }
+}
+
+function pluginConfigurationValuesAt(view: unknown): ControlObject {
+  const profile = object(object(view)["profile"]);
+  const sections = object(profile["sections"]);
+  return object(object(sections["pluginConfiguration"])["values"]);
+}
+
+function profileAt(view: unknown): ControlObject {
+  return object(object(view)["profile"]);
+}
+
+function valuesAt(profile: ControlObject, section: string): ControlObject {
+  return object(object(object(profile["sections"])[section])["values"]);
+}
+
+function provenanceAt(profile: ControlObject, section: string, path: string): ControlObject {
+  return object(object(object(profile["sections"])[section])["provenance"])[path] as ControlObject;
 }
 
 it("private runtime binds selected native provider and approved file continuation", async () => {
@@ -1875,14 +1899,6 @@ it("configured auth inheritance preserves binding authority and section isolatio
   let reopenedClient: PrivateLocalConnection | undefined;
   let reopenedNotifications: ReturnType<typeof notificationReader> | undefined;
 
-  const profileAt = (view: unknown): ControlObject => object(object(view)["profile"]);
-  const sectionAt = (profile: ControlObject, section: string): ControlObject =>
-    object(object(profile["sections"])[section]);
-  const valuesAt = (profile: ControlObject, section: string): ControlObject =>
-    object(sectionAt(profile, section)["values"]);
-  const provenanceAt = (profile: ControlObject, section: string, path: string): ControlObject =>
-    object(object(sectionAt(profile, section)["provenance"])[path]);
-
   try {
     application = await startPrivateRuntimeApplication({
       stateDirectory,
@@ -2132,6 +2148,323 @@ it("configured auth inheritance preserves binding authority and section isolatio
     await modelClient?.close().catch(() => undefined);
     await closeRuntime(client, secondClient, notifications, application);
     await closeRuntime(reopenedClient, undefined, reopenedNotifications, reopenedApplication);
+    rmSync(temporary, { recursive: true, force: true });
+  }
+}, 20_000);
+
+it("plugin configuration source controls preserve opaque values and identity", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-plugin-inheritance-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+
+  const profileId = "target-profile";
+  const sourceProfileId = "saved-plugin-source";
+  const cycleProfileId = "cycle-plugin-source";
+  const deletedProfileId = "deleted-plugin-source";
+  const localConfiguration = {
+    "local-workflow": { enabled: true, retained: { nested: ["opaque local value"] } },
+    "unavailable-workflow": { futureValue: [1, true, { retained: "unknown namespace" }] },
+  };
+  const sourceConfiguration = {
+    "parent-workflow": { enabled: false, extension: { field: "opaque source value" } },
+    "unavailable-parent": { version: 7, flags: [false, "retained"] },
+  };
+  const definitions: ProfileDefinition[] = [
+    {
+      id: profileId,
+      displayName: "Target",
+      revision: "target-1",
+      sections: {
+        appearance: { local: { theme: "light" } },
+        pluginConfiguration: { local: localConfiguration },
+      },
+    },
+    {
+      id: sourceProfileId,
+      displayName: "Saved source",
+      revision: "source-1",
+      sections: {
+        appearance: { local: { theme: "dark" } },
+        pluginConfiguration: { local: sourceConfiguration },
+      },
+    },
+    {
+      id: cycleProfileId,
+      displayName: "Cycle source",
+      revision: "cycle-1",
+      sections: {
+        pluginConfiguration: {
+          source: { kind: "follow", profileId, section: "pluginConfiguration" },
+        },
+      },
+    },
+    {
+      id: deletedProfileId,
+      displayName: "Deleted source",
+      revision: "deleted-1",
+      sections: { pluginConfiguration: { local: { "deleted-workflow": { enabled: true } } } },
+    },
+  ];
+  const schemas: SectionSchemas = {
+    authReferences: {
+      kind: "object",
+      fields: {
+        credentialReference: { kind: "string", binding: "credential" },
+        modelReference: { kind: "string", binding: "model" },
+      },
+    },
+    appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
+    permissionRequests: { kind: "object", fields: {} },
+    pluginConfiguration: { kind: "namespaces" },
+  };
+  const builtin: ResolutionInput["builtin"] = {
+    revision: "private-runtime-v1",
+    sections: {
+      authReferences: {},
+      appearance: { theme: "light" },
+      permissionRequests: {},
+      pluginConfiguration: {},
+    },
+  };
+  const bindings = { credential: new Set<string>(), model: new Set<string>() };
+  const store = openPrivateProfileStore({ stateDirectory, workspaceDirectory });
+  for (const definition of definitions) expect(store.create(definition, [])).toEqual([]);
+
+  const entries = new Map<string, ProfileEntry>(
+    definitions.map((definition) => [definition.id, { status: "available", definition }]),
+  );
+  const admissionCatalog = new ProfileDraftCatalog({
+    profiles: entries,
+    schemas,
+    builtin,
+    bindings,
+  });
+  admissionCatalog.openDraft("admission-reader", profileId);
+  expect(
+    admissionCatalog.setPluginConfigurationFollowSource(
+      "admission-reader",
+      profileId,
+      sourceProfileId,
+    ),
+  ).toMatchObject({ status: "updated" });
+  const admission = admissionCatalog.admit("admission-reader", profileId);
+  expect(admission.status).toBe("admitted");
+  if (admission.status !== "admitted") throw new Error("plugin settings were not admitted");
+  const admittedValues = admission.snapshot.profile.sections.pluginConfiguration.values;
+  expect(admittedValues["parent-workflow"]).toEqual(sourceConfiguration["parent-workflow"]);
+  expect(admittedValues["local-workflow"]).toEqual(localConfiguration["local-workflow"]);
+  const changedSourceDraft = admissionCatalog.openDraft("admission-writer", sourceProfileId);
+  const changedSourceConfiguration = {
+    ...sourceConfiguration,
+    "parent-workflow": { enabled: true, extension: { field: "changed after admission" } },
+  };
+  admissionCatalog.updateDraft("admission-writer", sourceProfileId, {
+    ...changedSourceDraft.sections,
+    pluginConfiguration: { local: changedSourceConfiguration },
+  });
+  expect(admissionCatalog.saveDraft("admission-writer", sourceProfileId).status).toBe("saved");
+  expect(admission.snapshot.profile.sections.pluginConfiguration.values["parent-workflow"]).toEqual(
+    sourceConfiguration["parent-workflow"],
+  );
+  expect(
+    admissionCatalog.resolve("admission-reader", profileId).sections.pluginConfiguration.values[
+      "parent-workflow"
+    ],
+  ).toEqual(changedSourceConfiguration["parent-workflow"]);
+
+  let application: PrivateRuntimeApplication | undefined;
+  let client: PrivateLocalConnection | undefined;
+  let modelClient: PrivateLocalConnection | undefined;
+  let pluginClient: PrivateLocalConnection | undefined;
+  let reopenedApplication: PrivateRuntimeApplication | undefined;
+  let reopenedClient: PrivateLocalConnection | undefined;
+  let externalCatalog: ReturnType<typeof openPrivateProfileCatalog> | undefined;
+
+  try {
+    application = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
+    client = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    modelClient = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.model,
+    });
+    pluginClient = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.plugin,
+    });
+    result(await rpc(client, "client.profile.select", { profileId }));
+    result(await rpc(client, "client.profile.open", { profileId }));
+
+    for (const nonUser of [modelClient, pluginClient])
+      expect(
+        await rpc(nonUser, "client.profile.pluginConfiguration.follow", {
+          profileId,
+          sourceProfileId,
+        }),
+      ).toMatchObject({
+        kind: "response",
+        error: { code: -32001, message: "user principal required" },
+      });
+
+    const followed = object(
+      result(
+        await rpc(client, "client.profile.pluginConfiguration.follow", {
+          profileId,
+          sourceProfileId,
+        }),
+      ),
+    );
+    expect(followed["result"]).toMatchObject({ status: "updated" });
+    expect(followed["pluginConfigurationSourceKind"]).toBe("follow");
+    expect(followed["pluginConfigurationFollowSourceId"]).toBe(sourceProfileId);
+    const followedProfile = profileAt(followed);
+    expect(pluginConfigurationValuesAt(followed)).toMatchObject({
+      "parent-workflow": sourceConfiguration["parent-workflow"],
+      "local-workflow": localConfiguration["local-workflow"],
+      "unavailable-workflow": localConfiguration["unavailable-workflow"],
+      "unavailable-parent": sourceConfiguration["unavailable-parent"],
+    });
+    expect(provenanceAt(followedProfile, "pluginConfiguration", "/parent-workflow")).toMatchObject({
+      profileId: sourceProfileId,
+      revision: "source-1",
+      kind: "saved",
+    });
+    expect(provenanceAt(followedProfile, "pluginConfiguration", "/local-workflow")).toMatchObject({
+      profileId,
+      kind: "draft",
+    });
+    expect(valuesAt(followedProfile, "appearance")["theme"]).toBe("light");
+
+    const savedFollow = object(result(await rpc(client, "client.profile.save", { profileId })));
+    expect(object(savedFollow["result"])["status"]).toBe("saved");
+    await pluginClient?.close().catch(() => undefined);
+    await closeRuntime(client, modelClient, undefined, application);
+    application = undefined;
+    client = undefined;
+    modelClient = undefined;
+    pluginClient = undefined;
+
+    reopenedApplication = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+    });
+    reopenedClient = await connectPrivateLocalService({
+      socketPath: reopenedApplication.socketPath,
+      credentialPath: reopenedApplication.credentialPaths.user,
+    });
+    result(await rpc(reopenedClient, "client.profile.select", { profileId }));
+    const reopenedFollow = object(
+      result(await rpc(reopenedClient, "client.profile.open", { profileId })),
+    );
+    expect(reopenedFollow["pluginConfigurationSourceKind"]).toBe("follow");
+    expect(reopenedFollow["pluginConfigurationFollowSourceId"]).toBe(sourceProfileId);
+    expect(pluginConfigurationValuesAt(reopenedFollow)["parent-workflow"]).toEqual(
+      sourceConfiguration["parent-workflow"],
+    );
+
+    const frozen = object(
+      result(await rpc(reopenedClient, "client.profile.pluginConfiguration.freeze", { profileId })),
+    );
+    expect(frozen["result"]).toMatchObject({ status: "frozen" });
+    expect(frozen["pluginConfigurationSourceKind"]).toBe("snapshot");
+    expect(frozen["pluginConfigurationFollowSourceId"]).toBeNull();
+    expect(pluginConfigurationValuesAt(frozen)["local-workflow"]).toEqual(
+      localConfiguration["local-workflow"],
+    );
+    expect(valuesAt(profileAt(frozen), "appearance")["theme"]).toBe("light");
+
+    const detached = object(
+      result(await rpc(reopenedClient, "client.profile.pluginConfiguration.detach", { profileId })),
+    );
+    expect(detached["result"]).toMatchObject({ status: "detached" });
+    expect(detached["pluginConfigurationSourceKind"]).toBe("none");
+    expect(detached["pluginConfigurationFollowSourceId"]).toBeNull();
+    expect(pluginConfigurationValuesAt(detached)).toEqual(localConfiguration);
+    expect(valuesAt(profileAt(detached), "appearance")["theme"]).toBe("light");
+
+    const detachedSave = object(
+      result(await rpc(reopenedClient, "client.profile.save", { profileId })),
+    );
+    expect(object(detachedSave["result"])["status"]).toBe("saved");
+    const savedDefinition = openPrivateProfileStore({
+      stateDirectory,
+      workspaceDirectory,
+    }).loadProfile(profileId);
+    expect(savedDefinition?.status).toBe("available");
+    if (savedDefinition?.status !== "available") throw new Error("saved profile was unavailable");
+    expect(savedDefinition.definition.sections.pluginConfiguration).toEqual({
+      source: { kind: "none" },
+      local: localConfiguration,
+    });
+
+    const cycle = object(
+      result(
+        await rpc(reopenedClient, "client.profile.pluginConfiguration.follow", {
+          profileId,
+          sourceProfileId: cycleProfileId,
+        }),
+      ),
+    );
+    expect(cycle["result"]).toMatchObject({ status: "invalid", reason: "cycle" });
+    expect(cycle["pluginConfigurationFollowSourceId"]).toBeNull();
+    result(await rpc(reopenedClient, "client.profile.delete", { profileId: deletedProfileId }));
+    const deleted = object(
+      result(
+        await rpc(reopenedClient, "client.profile.pluginConfiguration.follow", {
+          profileId,
+          sourceProfileId: deletedProfileId,
+        }),
+      ),
+    );
+    expect(deleted["result"]).toMatchObject({ status: "invalid", reason: "deleted-source" });
+    expect(deleted["pluginConfigurationFollowSourceId"]).toBeNull();
+
+    const casFollow = object(
+      result(
+        await rpc(reopenedClient, "client.profile.pluginConfiguration.follow", {
+          profileId,
+          sourceProfileId,
+        }),
+      ),
+    );
+    expect(casFollow["result"]).toMatchObject({ status: "updated" });
+    externalCatalog = openPrivateProfileCatalog({
+      profiles: new Map(),
+      schemas,
+      builtin,
+      bindings,
+      stateDirectory,
+      workspaceDirectory,
+    });
+    const externalDraft = externalCatalog.openDraft("external-writer", sourceProfileId);
+    externalCatalog.updateDraft("external-writer", sourceProfileId, {
+      ...externalDraft.sections,
+      pluginConfiguration: { local: changedSourceConfiguration },
+    });
+    expect(externalCatalog.saveDraft("external-writer", sourceProfileId).status).toBe("saved");
+    const conflict = object(
+      result(await rpc(reopenedClient, "client.profile.save", { profileId })),
+    );
+    expect(conflict["result"]).toMatchObject({
+      status: "conflict",
+      changedProfileIds: [sourceProfileId],
+    });
+    const preservedDraft = object(
+      result(await rpc(reopenedClient, "client.profile.open", { profileId })),
+    );
+    expect(preservedDraft["hasUnsavedChanges"]).toBe(true);
+    expect(preservedDraft["pluginConfigurationFollowSourceId"]).toBe(sourceProfileId);
+    expect(pluginConfigurationValuesAt(preservedDraft)["local-workflow"]).toEqual(
+      localConfiguration["local-workflow"],
+    );
+  } finally {
+    await pluginClient?.close().catch(() => undefined);
+    await closeRuntime(client, modelClient, undefined, application);
+    await closeRuntime(reopenedClient, undefined, undefined, reopenedApplication);
     rmSync(temporary, { recursive: true, force: true });
   }
 }, 20_000);

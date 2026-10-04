@@ -561,6 +561,15 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "profile.authReferences.follow": () => {
       if (!disposed) editor.followAuthReferencesSource();
     },
+    "profile.pluginConfiguration.freeze": () =>
+      disposed ? undefined : editor.freezePluginConfiguration(),
+    "profile.pluginConfiguration.detach": () =>
+      disposed ? undefined : editor.detachPluginConfiguration(),
+    "profile.pluginConfiguration.follow": () =>
+      disposed ? undefined : editor.followPluginConfigurationSource(),
+    "profile.pluginConfiguration.section": () => {
+      if (!disposed) editor.showPluginConfigurationControls();
+    },
     "profile.authReferences.detail.toggle": () => {
       if (!disposed) editor.toggleCompactAuthReferenceDetail();
     },

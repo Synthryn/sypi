@@ -20,6 +20,9 @@ import type {
   ProfileDraftCopyResult,
   ProfileDraftCreateResult,
   ProfileDraftNameResult,
+  ProfileDraftPluginConfigurationDetachResult,
+  ProfileDraftPluginConfigurationFollowResult,
+  ProfileDraftPluginConfigurationFreezeResult,
   ProfileDraftSaveResult,
 } from "../../runtime/src/profiles/drafts.ts";
 import type { ProfileDefinition, ResolvedProfile } from "../../runtime/src/profiles/resolve.ts";
@@ -48,6 +51,8 @@ interface CachedProfileView {
   readonly authReferencesFollowSourceId: string | undefined;
   readonly sourceKind: "follow" | "snapshot" | "none";
   readonly followSourceId: string | undefined;
+  readonly pluginConfigurationSourceKind: "follow" | "snapshot" | "none";
+  readonly pluginConfigurationFollowSourceId: string | undefined;
   readonly draftName: string;
   readonly hasUnsavedChanges: boolean;
 }
@@ -82,6 +87,20 @@ export interface RemoteProfilePeer {
   ): Promise<ProfileDraftAppearanceFollowResult>;
   freezeFollowedAppearance(profileId: string): Promise<ProfileDraftAppearanceFreezeResult>;
   detachAppearanceSource(profileId: string): Promise<ProfileDraftAppearanceDetachResult>;
+  getPluginConfigurationSourceKind(
+    profileId: string,
+  ): CachedProfileView["pluginConfigurationSourceKind"] | undefined;
+  getPluginConfigurationFollowSourceId(profileId: string): string | undefined;
+  setPluginConfigurationFollowSource(
+    profileId: string,
+    sourceProfileId: string,
+  ): Promise<ProfileDraftPluginConfigurationFollowResult>;
+  freezeFollowedPluginConfiguration(
+    profileId: string,
+  ): Promise<ProfileDraftPluginConfigurationFreezeResult>;
+  detachPluginConfigurationSource(
+    profileId: string,
+  ): Promise<ProfileDraftPluginConfigurationDetachResult>;
   revertAppearanceTheme(profileId: string): Promise<boolean>;
   discardDraft(profileId: string): Promise<boolean>;
   saveDraft(profileId: string): Promise<ProfileDraftSaveResult>;
@@ -330,6 +349,8 @@ export function createRemoteProfilePeer(connection: PrivateLocalConnection): Rem
     const authReferencesSourceId = view["authReferencesFollowSourceId"];
     const sourceKind = view["appearanceSourceKind"];
     const sourceId = view["appearanceFollowSourceId"];
+    const pluginConfigurationSourceKind = view["pluginConfigurationSourceKind"];
+    const pluginConfigurationSourceId = view["pluginConfigurationFollowSourceId"];
     if (
       (authReferencesSourceKind !== "follow" &&
         authReferencesSourceKind !== "snapshot" &&
@@ -337,6 +358,10 @@ export function createRemoteProfilePeer(connection: PrivateLocalConnection): Rem
       (authReferencesSourceId !== null && typeof authReferencesSourceId !== "string") ||
       (sourceKind !== "follow" && sourceKind !== "snapshot" && sourceKind !== "none") ||
       (sourceId !== null && typeof sourceId !== "string") ||
+      (pluginConfigurationSourceKind !== "follow" &&
+        pluginConfigurationSourceKind !== "snapshot" &&
+        pluginConfigurationSourceKind !== "none") ||
+      (pluginConfigurationSourceId !== null && typeof pluginConfigurationSourceId !== "string") ||
       !text(view["draftName"]) ||
       typeof view["hasUnsavedChanges"] !== "boolean"
     ) {
@@ -349,6 +374,9 @@ export function createRemoteProfilePeer(connection: PrivateLocalConnection): Rem
         typeof authReferencesSourceId === "string" ? authReferencesSourceId : undefined,
       sourceKind,
       followSourceId: typeof sourceId === "string" ? sourceId : undefined,
+      pluginConfigurationSourceKind,
+      pluginConfigurationFollowSourceId:
+        typeof pluginConfigurationSourceId === "string" ? pluginConfigurationSourceId : undefined,
       draftName: view["draftName"],
       hasUnsavedChanges: view["hasUnsavedChanges"],
     });
@@ -480,6 +508,38 @@ export function createRemoteProfilePeer(connection: PrivateLocalConnection): Rem
       const value = resultObject(await call("client.profile.appearance.detach", { profileId }));
       cacheView(value);
       return value["result"] as ProfileDraftAppearanceDetachResult;
+    },
+    getPluginConfigurationSourceKind: (profileId) =>
+      views.get(profileId)?.pluginConfigurationSourceKind,
+    getPluginConfigurationFollowSourceId: (profileId) =>
+      views.get(profileId)?.pluginConfigurationFollowSourceId,
+    async setPluginConfigurationFollowSource(
+      profileId,
+      sourceProfileId,
+    ): Promise<ProfileDraftPluginConfigurationFollowResult> {
+      const value = resultObject(
+        await call("client.profile.pluginConfiguration.follow", { profileId, sourceProfileId }),
+      );
+      cacheView(value);
+      return value["result"] as ProfileDraftPluginConfigurationFollowResult;
+    },
+    async freezeFollowedPluginConfiguration(
+      profileId,
+    ): Promise<ProfileDraftPluginConfigurationFreezeResult> {
+      const value = resultObject(
+        await call("client.profile.pluginConfiguration.freeze", { profileId }),
+      );
+      cacheView(value);
+      return value["result"] as ProfileDraftPluginConfigurationFreezeResult;
+    },
+    async detachPluginConfigurationSource(
+      profileId,
+    ): Promise<ProfileDraftPluginConfigurationDetachResult> {
+      const value = resultObject(
+        await call("client.profile.pluginConfiguration.detach", { profileId }),
+      );
+      cacheView(value);
+      return value["result"] as ProfileDraftPluginConfigurationDetachResult;
     },
     async revertAppearanceTheme(profileId): Promise<boolean> {
       const value = resultObject(await call("client.profile.theme.revert", { profileId }));
