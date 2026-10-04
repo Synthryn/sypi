@@ -23,19 +23,19 @@
     "check": "npm run typecheck && npm run lint && npm run format:check"
   },
   "dependencies": {
-    "@sytui/controllers": "file:./.cache/sytui/34dd8e5191ea00e3be8d265206bc414501fcd213/packages/sytui-controllers-0.0.0.tgz",
-    "@sytui/core": "file:./.cache/sytui/34dd8e5191ea00e3be8d265206bc414501fcd213/packages/sytui-core-0.0.0.tgz",
-    "@sytui/extension-host": "file:./.cache/sytui/34dd8e5191ea00e3be8d265206bc414501fcd213/packages/sytui-extension-host-0.0.0.tgz",
-    "@sytui/extension-sdk": "file:./.cache/sytui/34dd8e5191ea00e3be8d265206bc414501fcd213/packages/sytui-extension-sdk-0.0.0.tgz",
-    "@sytui/host-node": "file:./.cache/sytui/34dd8e5191ea00e3be8d265206bc414501fcd213/packages/sytui-host-node-0.0.0.tgz",
-    "@sytui/jsx": "file:./.cache/sytui/34dd8e5191ea00e3be8d265206bc414501fcd213/packages/sytui-jsx-0.0.0.tgz",
-    "@sytui/spec": "file:./.cache/sytui/34dd8e5191ea00e3be8d265206bc414501fcd213/packages/sytui-spec-0.0.0.tgz",
-    "@sytui/ui": "file:./.cache/sytui/34dd8e5191ea00e3be8d265206bc414501fcd213/packages/sytui-ui-0.0.0.tgz",
+    "@sytui/controllers": "file:./.cache/sytui/93cd3eeee59a3675a93bcafdf7ec0cd86caff5e8/packages/sytui-controllers-0.0.0.tgz",
+    "@sytui/core": "file:./.cache/sytui/93cd3eeee59a3675a93bcafdf7ec0cd86caff5e8/packages/sytui-core-0.0.0.tgz",
+    "@sytui/extension-host": "file:./.cache/sytui/93cd3eeee59a3675a93bcafdf7ec0cd86caff5e8/packages/sytui-extension-host-0.0.0.tgz",
+    "@sytui/extension-sdk": "file:./.cache/sytui/93cd3eeee59a3675a93bcafdf7ec0cd86caff5e8/packages/sytui-extension-sdk-0.0.0.tgz",
+    "@sytui/host-node": "file:./.cache/sytui/93cd3eeee59a3675a93bcafdf7ec0cd86caff5e8/packages/sytui-host-node-0.0.0.tgz",
+    "@sytui/jsx": "file:./.cache/sytui/93cd3eeee59a3675a93bcafdf7ec0cd86caff5e8/packages/sytui-jsx-0.0.0.tgz",
+    "@sytui/spec": "file:./.cache/sytui/93cd3eeee59a3675a93bcafdf7ec0cd86caff5e8/packages/sytui-spec-0.0.0.tgz",
+    "@sytui/ui": "file:./.cache/sytui/93cd3eeee59a3675a93bcafdf7ec0cd86caff5e8/packages/sytui-ui-0.0.0.tgz",
     "eventsource-parser": "3.1.0",
-    "sytui": "file:./.cache/sytui/34dd8e5191ea00e3be8d265206bc414501fcd213/packages/sytui-0.0.0.tgz"
+    "sytui": "file:./.cache/sytui/93cd3eeee59a3675a93bcafdf7ec0cd86caff5e8/packages/sytui-0.0.0.tgz"
   },
   "devDependencies": {
-    "@sytui/testing": "file:./.cache/sytui/34dd8e5191ea00e3be8d265206bc414501fcd213/packages/sytui-testing-0.0.0.tgz",
+    "@sytui/testing": "file:./.cache/sytui/93cd3eeee59a3675a93bcafdf7ec0cd86caff5e8/packages/sytui-testing-0.0.0.tgz",
     "@types/node": "^26.1.1",
     "oxfmt": "^0.59.0",
     "oxlint": "^1.73",

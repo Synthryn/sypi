@@ -25,8 +25,16 @@ protected-service operation or full security support.
 ## Development checks
 
 Use Node.js 22.23.2 or newer in the Node 22 line, with SQLite 3.51.3. Prepare
-the qualified SyTUI bundle supplied by the project owner, install the locked
-dependencies, compile, and create the private package archive:
+the SyTUI bundle pinned to source revision
+`93cd3eeee59a3675a93bcafdf7ec0cd86caff5e8`, with manifest SHA-256
+`f71999242fc9a747a08d6bd42a7476b156ad9865239b378161ad4912ff5756c4`. Its
+darwin-arm64 native artifact SHA-256 is
+`2e30add957a2831cf4b7bb7f32353a44e4d5a6b8956beea836a6310387461666`, with
+attestation SHA-256
+`c716b2bcef7daffe2b2e0244d60cb44441f40697cd48d19d046e2d9423b467e9`. This
+pin has scoped packed-consumer scroll qualification; it is not a whole-framework
+readiness or all-platform claim. Install the locked dependencies, compile, and
+create the private package archive:
 
 ```sh
 npm run setup -- --sytui-bundle /path/to/qualified-sytui-bundle

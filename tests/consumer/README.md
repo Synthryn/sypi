@@ -10,8 +10,15 @@ disposal.
 
 ## Reproduction prerequisites
 
-- Use an offline installed public package closure, not workspace source aliases.
-- Use Node 22 with the matching Node-API artifact from that same artifact set.
+- Use the offline package closure pinned to SyTUI source revision
+  `93cd3eeee59a3675a93bcafdf7ec0cd86caff5e8` and manifest SHA-256
+  `f71999242fc9a747a08d6bd42a7476b156ad9865239b378161ad4912ff5756c4`, not
+  workspace source aliases.
+- Use Node 22 with the matching darwin-arm64 Node-API artifact
+  (`2e30add957a2831cf4b7bb7f32353a44e4d5a6b8956beea836a6310387461666`) and
+  attestation (`c716b2bcef7daffe2b2e0244d60cb44441f40697cd48d19d046e2d9423b467e9`)
+  from that same artifact set. This case is scoped consumer evidence, not a
+  whole-framework or all-platform qualification.
 - Compile both fixture files as ESM TSX with the `sytui` JSX runtime and
   `rewriteRelativeImportExtensions`; keep emitted files outside this checkout.
 - Run the emitted built-in Node test from that installed consumer. Do not

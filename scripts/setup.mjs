@@ -13,8 +13,8 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const MANIFEST_SHA256 = "70a2ee4b1ff4c2ccadbe7d00fafd0c84ea8a674535eb990bfcda39a1152ec6db";
-const SOURCE_REVISION = "34dd8e5191ea00e3be8d265206bc414501fcd213";
+const MANIFEST_SHA256 = "f71999242fc9a747a08d6bd42a7476b156ad9865239b378161ad4912ff5756c4";
+const SOURCE_REVISION = "93cd3eeee59a3675a93bcafdf7ec0cd86caff5e8";
 const MATERIALIZED = new Set([
   "sytui",
   "@sytui/controllers",
@@ -105,7 +105,7 @@ function verifyBundle(bundle) {
   for (const name of MATERIALIZED) {
     if (!seen.has(name)) fail(`required SyTUI package missing from manifest: ${name}`);
   }
-  if (seen.size !== MATERIALIZED.size + 1 || seen.has("@sytui/primitives") === false) {
+  if (seen.size !== MATERIALIZED.size + 1 || !seen.has("@sytui/primitives")) {
     fail("SyTUI archive set does not match the qualified input bundle");
   }
   return manifest;
