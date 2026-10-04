@@ -21,6 +21,7 @@ import {
   type WorkspaceView,
 } from "../presentation/select.ts";
 import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application.ts";
+import type { PrivateNextDestination } from "../../../../packages/protocol/src/provider-destination.ts";
 import {
   privateRuntimeActiveStop,
   type RemoteActiveStopTarget,
@@ -35,6 +36,10 @@ export interface ClientWorkspaceOptions {
   readonly requestResync: (reason: string) => void;
   readonly sendFrame: RuntimeClientPeer;
   readonly providerLabel?: string;
+  readonly nextDestination?: PrivateNextDestination;
+  readonly nextDestinationForProfile?: (
+    profileId: string,
+  ) => PrivateNextDestination | null | undefined;
   readonly initialApproval?: PrivateRuntimeApproval;
   readonly initialStopTarget?: RemoteActiveStopTarget;
   readonly approvalPeer?: Pick<RemoteProfilePeer, "decideApproval" | "stopSession">;
@@ -149,6 +154,32 @@ function selectedProfileSnapshot(snapshot: RemoteWorkspaceSnapshot): {
   return { snapshotFrame: snapshot.snapshotFrame, runtime: snapshot.runtime };
 }
 
+function nextDestinationLabel(destination: PrivateNextDestination | undefined): string {
+  if (!destination) return "Next: unknown";
+  switch (destination.status) {
+    case "unavailable":
+      return "Next: unavailable";
+    case "unknown":
+      return "Next: unknown";
+    case "configured": {
+      const family =
+        destination.family === "generate-content"
+          ? "Generate Content"
+          : destination.family === "messages"
+            ? "Messages"
+            : "Responses";
+      return `Next: ${family} · ${destination.model}`;
+    }
+  }
+}
+
+function destinationForProfile(
+  destination: PrivateNextDestination | undefined,
+  profileId: string,
+): PrivateNextDestination | undefined {
+  return destination?.profileId === profileId ? destination : undefined;
+}
+
 /** Owns one runtime session and its persistent session/profile presentations. */
 export function createClientWorkspace(options: ClientWorkspaceOptions) {
   const presentation = options.presentation ?? selectPresentation("full");
@@ -156,7 +187,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let transportAvailable = options.initialSnapshot.connection === "connected";
   let view: WorkspaceView = options.initialApproval ? "approval" : "session";
   let runtimeSnapshot = options.initialSnapshot;
-  let providerLabel = options.providerLabel ?? "No provider binding configured";
+  let nextDestination = options.nextDestination;
   let approval: PrivateRuntimeApproval | null = options.initialApproval ?? null;
   let approvalStatus = approval ? "User decision required" : "";
   let approvalPending = false;
@@ -250,7 +281,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       return;
     }
     runtimeSnapshot = runtime;
-    providerLabel = snapshot.providerLabel;
+    nextDestination = destinationForProfile(snapshot.nextDestination, runtime.profile.id);
     activeStop = snapshot.activeStop;
     shell.updateSnapshot(runtimeSnapshot);
     if (snapshot.pendingApproval) {
@@ -391,6 +422,16 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         !options.approvalPeer ||
         (stopRequest !== undefined &&
           (stopRequest.status !== "stopped" || sameStopTarget(stopRequest.target, activeStop)));
+      const cachedDestination = options.nextDestinationForProfile?.(runtimeSnapshot.profile.id);
+      const currentDestination = options.nextDestinationForProfile
+        ? cachedDestination === undefined
+          ? nextDestination
+          : (cachedDestination ?? undefined)
+        : nextDestination;
+      const shownDestination =
+        transportAvailable && runtimeSnapshot.connection === "connected"
+          ? currentDestination
+          : undefined;
       const frame: WorkspacePresentationFrame = {
         viewport,
         renderContent: (childViewport) => {
@@ -449,7 +490,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                   tone={stopRequest?.status === "unknown" ? "danger" : "muted"}
                 />
               ) : null}
-              <Text className="fg-muted" text={providerLabel} tone="muted" />
+              <Text
+                className="fg-muted"
+                text={nextDestinationLabel(shownDestination)}
+                tone="muted"
+              />
             </Stack>
           );
         },
@@ -714,6 +759,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       frame: Uint8Array,
       pendingApproval: PrivateRuntimeApproval | undefined,
       nextStop: RemoteActiveStopTarget | undefined,
+      currentDestination?: PrivateNextDestination,
     ): void {
       if (disposed) return;
       const runtime = transportAvailable ? next : { ...next, connection: "disconnected" as const };
@@ -724,6 +770,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       }
       runtimeSnapshot = runtime;
       activeStop = nextStop;
+      nextDestination = destinationForProfile(currentDestination, runtime.profile.id);
       shell.updateSnapshot(runtime);
       if (pendingApproval) {
         view = "approval";

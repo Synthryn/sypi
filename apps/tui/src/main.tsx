@@ -366,6 +366,10 @@ export async function runPrivateNativeApplication(
       initialSnapshot: initial.runtime,
       profilePeer,
       providerLabel: initial.providerLabel,
+      ...(initial.nextDestination === undefined
+        ? {}
+        : { nextDestination: initial.nextDestination }),
+      nextDestinationForProfile: (profileId) => profilePeer.getNextDestination(profileId),
       ...(initial.activeStop === undefined ? {} : { initialStopTarget: initial.activeStop }),
       requestResync: (reason) => {
         if (resyncing || !transportAvailable) return;
@@ -379,6 +383,7 @@ export async function runPrivateNativeApplication(
                 snapshot.snapshotFrame,
                 snapshot.pendingApproval,
                 snapshot.activeStop,
+                snapshot.nextDestination,
               );
               return null;
             },

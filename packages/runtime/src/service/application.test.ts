@@ -28,11 +28,12 @@ import {
 } from "../../../protocol/src/session-contract.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import { openPrivateProfileCatalog, openPrivateProfileStore } from "../profiles/private-store.ts";
-import type {
-  ProfileDefinition,
-  ProfileEntry,
-  ResolutionInput,
-  SectionSchemas,
+import {
+  REMOVE,
+  type ProfileDefinition,
+  type ProfileEntry,
+  type ResolutionInput,
+  type SectionSchemas,
 } from "../profiles/resolve.ts";
 import { openJournal } from "../storage/journal.ts";
 import type { FileToolDescriptions } from "../context/tool-descriptions.ts";
@@ -2465,6 +2466,207 @@ it("plugin configuration source controls preserve opaque values and identity", a
     await pluginClient?.close().catch(() => undefined);
     await closeRuntime(client, modelClient, undefined, application);
     await closeRuntime(reopenedClient, undefined, undefined, reopenedApplication);
+    rmSync(temporary, { recursive: true, force: true });
+  }
+}, 20_000);
+
+it("next message destination matches configured admission without hidden requests", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-next-destination-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+
+  const profileId = "profile-ready";
+  const unavailableProfileId = "profile-unavailable";
+  const credentialReference = "credential-destination";
+  const modelReference = "model-destination";
+  const model = "safe-model-01";
+  const store = openPrivateProfileStore({ stateDirectory, workspaceDirectory });
+  expect(
+    store.create(
+      {
+        id: profileId,
+        displayName: "Ready",
+        revision: "ready-1",
+        sections: {
+          authReferences: { local: { credentialReference, modelReference } },
+          appearance: { local: { theme: "light" } },
+        },
+      },
+      [],
+    ),
+  ).toEqual([]);
+  expect(
+    store.create(
+      {
+        id: unavailableProfileId,
+        displayName: "Unavailable",
+        revision: "unavailable-1",
+        sections: {
+          authReferences: {
+            local: { credentialReference: REMOVE, modelReference: REMOVE },
+          },
+          appearance: { local: { theme: "light" } },
+        },
+      },
+      [],
+    ),
+  ).toEqual([]);
+
+  const requests: CapturedRequest[] = [];
+  const provider: PrivateRuntimeProvider = {
+    label: "Synthetic destination provider",
+    credentialReference,
+    modelReference,
+    selection: {
+      accountId: "synthetic-account-237",
+      apiKey: "synthetic-secret-237",
+      model,
+    },
+    fetcher: async (input, init) => {
+      requests.push(captureRequest(input, init));
+      return response(providerEvents("responses", "final").join(""));
+    },
+  };
+  let application: PrivateRuntimeApplication | undefined;
+  let client: PrivateLocalConnection | undefined;
+  let secondClient: PrivateLocalConnection | undefined;
+  let modelClient: PrivateLocalConnection | undefined;
+  let pluginClient: PrivateLocalConnection | undefined;
+  let notifications: ReturnType<typeof notificationReader> | undefined;
+
+  try {
+    application = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      provider,
+    });
+    client = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    secondClient = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    modelClient = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.model,
+    });
+    pluginClient = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.plugin,
+    });
+    notifications = notificationReader(client);
+
+    const opened = object(result(await rpc(client, "client.runtime.open", {})));
+    expect(object(opened["profile"])["id"]).toBe(profileId);
+    const expectedDestination = {
+      profileId,
+      status: "configured",
+      family: "responses",
+      model,
+    };
+    expect(opened["nextDestination"]).toEqual(expectedDestination);
+    expect(Object.keys(object(opened["nextDestination"])).toSorted()).toEqual([
+      "family",
+      "model",
+      "profileId",
+      "status",
+    ]);
+    const projection = JSON.stringify(opened["nextDestination"]);
+    for (const hidden of [
+      "credential-destination",
+      "model-destination",
+      "synthetic-account-237",
+      "synthetic-secret-237",
+    ])
+      expect(projection).not.toContain(hidden);
+    expect(requests).toHaveLength(0);
+
+    const profileView = object(result(await rpc(client, "client.profile.open", { profileId })));
+    expect(profileView["nextDestination"]).toEqual(expectedDestination);
+    expect(requests).toHaveLength(0);
+    for (const principal of [modelClient, pluginClient]) {
+      expect(await rpc(principal, "client.runtime.open", {})).toMatchObject({
+        kind: "response",
+        error: { code: -32001 },
+      });
+    }
+
+    result(await rpc(secondClient, "client.profile.open", { profileId }));
+    result(await rpc(secondClient, "client.profile.theme.set", { profileId, theme: "dark" }));
+    const saved = object(result(await rpc(secondClient, "client.profile.save", { profileId })));
+    expect(object(saved["result"])["status"]).toBe("saved");
+    expect(saved["nextDestination"]).toEqual(expectedDestination);
+    const conflicted = object(result(await rpc(client, "client.runtime.open", {})));
+    expect(conflicted["nextDestination"]).toEqual({
+      profileId,
+      status: "unavailable",
+    });
+    const rejected = result(
+      await rpc(client, "client.session.submit", {
+        sequenceId: "conflicted-next-destination",
+        payload: { text: "use the stale profile draft" },
+        execution: executionOf(conflicted),
+      }),
+    );
+    expect(object(rejected)["status"]).toBe("conflict");
+    expect(requests).toHaveLength(0);
+
+    const discarded = object(result(await rpc(client, "client.profile.discard", { profileId })));
+    expect(discarded["nextDestination"]).toEqual(expectedDestination);
+    const current = object(result(await rpc(client, "client.runtime.open", {})));
+    expect(current["nextDestination"]).toEqual(expectedDestination);
+    expect(requests).toHaveLength(0);
+
+    const accepted = waitForAdmittedTarget(notifications, "configured-next-destination");
+    const submission = object(
+      result(
+        await rpc(client, "client.session.submit", {
+          sequenceId: "configured-next-destination",
+          payload: { text: "use the displayed configured model" },
+          execution: executionOf(current),
+        }),
+      ),
+    );
+    expect(submission["status"]).toBe("admitted");
+    const acceptedTurn = await accepted;
+    expect(object(acceptedTurn["execution"])["profileId"]).toBe(profileId);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.url).toBe("https://api.openai.com/v1/responses");
+    expect(requests[0]?.body["model"]).toBe(model);
+
+    const unbound = object(
+      result(await rpc(client, "client.profile.select", { profileId: unavailableProfileId })),
+    );
+    expect(unbound["nextDestination"]).toEqual({
+      profileId: unavailableProfileId,
+      status: "unavailable",
+    });
+    const unavailableSubmit = object(
+      result(
+        await rpc(client, "client.session.submit", {
+          sequenceId: "unavailable-next-destination",
+          payload: { text: "do not fall back to another model" },
+          execution: executionOf(unbound),
+        }),
+      ),
+    );
+    expect(unavailableSubmit["status"]).toBe("admitted");
+    expect(requests).toHaveLength(1);
+  } finally {
+    notifications?.close();
+    await Promise.all(
+      [client, secondClient, modelClient, pluginClient]
+        .filter((connection): connection is PrivateLocalConnection => connection !== undefined)
+        .map((connection) => connection.close().catch(() => undefined)),
+    );
+    if (application) {
+      await application.waitForActiveDispatches();
+      await application.close();
+    }
     rmSync(temporary, { recursive: true, force: true });
   }
 }, 20_000);

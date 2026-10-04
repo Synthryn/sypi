@@ -4,6 +4,10 @@ import {
   replayEventProjection,
   type EventHistoryIdentity,
 } from "../../protocol/src/event-contract.ts";
+import {
+  parsePrivateNextDestination,
+  type PrivateNextDestination,
+} from "../../protocol/src/provider-destination.ts";
 import { parseControlFrame, type ControlObject } from "../../protocol/src/session-contract.ts";
 import type {
   PrivateRuntimeApproval,
@@ -34,6 +38,7 @@ export interface RemoteWorkspaceSnapshot {
   readonly runtime: RuntimeClientSnapshot;
   readonly profiles: readonly PrivateRuntimeProfileSummary[];
   readonly providerLabel: string;
+  readonly nextDestination?: PrivateNextDestination;
   readonly activeStop?: RemoteActiveStopTarget;
   readonly pendingApproval?: PrivateRuntimeApproval;
 }
@@ -55,6 +60,7 @@ interface CachedProfileView {
   readonly pluginConfigurationFollowSourceId: string | undefined;
   readonly draftName: string;
   readonly hasUnsavedChanges: boolean;
+  readonly nextDestination: PrivateNextDestination | null;
 }
 
 export interface RemoteProfilePeer {
@@ -62,6 +68,7 @@ export interface RemoteProfilePeer {
   selectProfile(profileId: string): Promise<RemoteWorkspaceSnapshot>;
   listProfiles(): readonly PrivateRuntimeProfileSummary[];
   profileCommandId(profileId: string): string;
+  getNextDestination(profileId: string): PrivateNextDestination | null | undefined;
   loadDraft(profileId: string): Promise<ResolvedProfile>;
   openDraft(profileId: string): Promise<void>;
   resolveDraft(profileId: string): ResolvedProfile;
@@ -379,6 +386,8 @@ export function createRemoteProfilePeer(connection: PrivateLocalConnection): Rem
         typeof pluginConfigurationSourceId === "string" ? pluginConfigurationSourceId : undefined,
       draftName: view["draftName"],
       hasUnsavedChanges: view["hasUnsavedChanges"],
+      nextDestination:
+        parsePrivateNextDestination(view["nextDestination"], resolved.profileId) ?? null,
     });
     views.set(resolved.profileId, cached);
     return cached;
@@ -410,12 +419,21 @@ export function createRemoteProfilePeer(connection: PrivateLocalConnection): Rem
     };
     const pendingApproval = privateRuntimeApproval(snapshot["pendingApproval"]);
     const activeStop = privateRuntimeActiveStop(snapshot["activeStop"]);
+    const nextDestination = parsePrivateNextDestination(snapshot["nextDestination"], profile["id"]);
+    const cached = views.get(profile["id"]);
+    if (cached) {
+      views.set(
+        profile["id"],
+        Object.freeze({ ...cached, nextDestination: nextDestination ?? null }),
+      );
+    }
     updateProfiles(snapshot["profiles"]);
     return {
       snapshotFrame,
       runtime,
       profiles,
       providerLabel: snapshot["providerLabel"],
+      ...(nextDestination === undefined ? {} : { nextDestination }),
       ...(activeStop === undefined ? {} : { activeStop }),
       ...(pendingApproval === undefined ? {} : { pendingApproval }),
     };
@@ -435,6 +453,7 @@ export function createRemoteProfilePeer(connection: PrivateLocalConnection): Rem
       return workspace(await call("client.profile.select", { profileId }));
     },
     listProfiles: () => profiles,
+    getNextDestination: (profileId) => views.get(profileId)?.nextDestination,
     profileCommandId(profileId): string {
       let commandId = commandIds.get(profileId);
       if (!commandId) {
@@ -553,6 +572,7 @@ export function createRemoteProfilePeer(connection: PrivateLocalConnection): Rem
     },
     async saveDraft(profileId): Promise<ProfileDraftSaveResult> {
       const value = resultObject(await call("client.profile.save", { profileId }));
+      cacheView(value);
       updateProfiles(value["profiles"]);
       const result = resultObject(value["result"]);
       if (result["status"] === "saved")

@@ -9,6 +9,10 @@ import {
   type LifecycleEvent,
 } from "../../../protocol/src/event-contract.ts";
 import {
+  isDisplayableProviderModelIdentifier,
+  type PrivateNextDestination,
+} from "../../../protocol/src/provider-destination.ts";
+import {
   encodeRpcNotification,
   encodeRpcResponse,
   parseRpcEnvelope,
@@ -142,6 +146,7 @@ export interface PrivateRuntimeSnapshot {
     readonly content: string;
   }[];
   readonly providerLabel: string;
+  readonly nextDestination: PrivateNextDestination;
   readonly pendingApproval?: PrivateRuntimeApproval;
   readonly activeStop?: {
     readonly identity: EventHistoryIdentity;
@@ -440,9 +445,15 @@ function profileSummary(profile: ProfileDefinition): PrivateRuntimeProfileSummar
   return { id: profile.id, label: profile.displayName, revision: profile.revision };
 }
 
-function resolvedView(catalog: ProfileDraftCatalog, clientId: string, profileId: string) {
+function resolvedView(
+  catalog: ProfileDraftCatalog,
+  clientId: string,
+  profileId: string,
+  provider: PrivateRuntimeProvider | undefined,
+) {
   return {
     profile: catalog.resolve(clientId, profileId),
+    nextDestination: nextMessageDestination(catalog, clientId, profileId, provider),
     draftName: catalog.getDraftName(clientId, profileId),
     authReferencesSourceKind: catalog.getAuthReferencesSourceKind(clientId, profileId) ?? "none",
     authReferencesFollowSourceId:
@@ -628,6 +639,7 @@ function snapshotFor(
   catalog: ReturnType<typeof openPrivateProfileCatalog>,
   views: SessionViewStore,
   provider: PrivateRuntimeProvider | undefined,
+  profileDraftClientId: string,
   pendingApproval?: PrivateRuntimeApproval,
   activeStop?: PrivateRuntimeSnapshot["activeStop"],
 ): PrivateRuntimeSnapshot {
@@ -639,6 +651,12 @@ function snapshotFor(
     profiles: catalog.listProfiles().map(profileSummary),
     transcript: transcript(persisted),
     providerLabel: provider?.label ?? "No provider binding configured",
+    nextDestination: nextMessageDestination(
+      catalog,
+      profileDraftClientId,
+      session.profile.id,
+      provider,
+    ),
     ...(pendingApproval === undefined ? {} : { pendingApproval }),
     ...(activeStop === undefined ? {} : { activeStop }),
   };
@@ -694,6 +712,27 @@ function selectionFor(
     default:
       return { provider: "responses", selection: provider.selection };
   }
+}
+
+function nextMessageDestination(
+  catalog: ProfileDraftCatalog,
+  clientId: string,
+  profileId: string,
+  provider: PrivateRuntimeProvider | undefined,
+): PrivateNextDestination {
+  const unavailable = (): PrivateNextDestination => ({ profileId, status: "unavailable" });
+  const admission = catalog.admit(clientId, profileId);
+  if (admission.status !== "admitted") return unavailable();
+  const selection = selectionFor(admission.snapshot.profile, provider);
+  if (!selection) return unavailable();
+  const model = selection.selection.model;
+  if (!isDisplayableProviderModelIdentifier(model)) return { profileId, status: "unknown" };
+  return {
+    profileId,
+    status: "configured",
+    family: selection.provider,
+    model,
+  };
 }
 
 /** Opens the existing private stores and socket without resuming any saved producer work. */
@@ -855,6 +894,7 @@ export async function startPrivateRuntimeApplication(
               profileCatalog,
               views,
               provider,
+              connectionId,
               pendingApprovalSnapshot(),
               activeStopSnapshot(),
             ),
@@ -868,7 +908,7 @@ export async function startPrivateRuntimeApplication(
           if (entry?.status !== "available")
             return rpcError(call, -32004, "profile is unavailable");
           profileCatalog.openDraft(connectionId, profileId);
-          return response(call, resolvedView(profileCatalog, connectionId, profileId));
+          return response(call, resolvedView(profileCatalog, connectionId, profileId, provider));
         }
         case "client.profile.name.set": {
           const params = objectParams(call.params, ["profileId", "displayName"]);
@@ -889,7 +929,7 @@ export async function startPrivateRuntimeApplication(
           );
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId),
+            ...resolvedView(profileCatalog, connectionId, profileId, provider),
           });
         }
         case "client.profile.theme.set": {
@@ -912,7 +952,7 @@ export async function startPrivateRuntimeApplication(
               local: { ...appearance.local, theme: params["theme"] },
             },
           });
-          return response(call, resolvedView(profileCatalog, connectionId, profileId));
+          return response(call, resolvedView(profileCatalog, connectionId, profileId, provider));
         }
         case "client.profile.authReferences.follow": {
           const params = objectParams(call.params, ["profileId", "sourceProfileId"]);
@@ -928,7 +968,7 @@ export async function startPrivateRuntimeApplication(
             );
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId),
+            ...resolvedView(profileCatalog, connectionId, profileId, provider),
           });
         }
         case "client.profile.authReferences.freeze": {
@@ -940,7 +980,7 @@ export async function startPrivateRuntimeApplication(
             profileCatalog.freezeFollowedAuthReferences(connectionId, profileId);
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId),
+            ...resolvedView(profileCatalog, connectionId, profileId, provider),
           });
         }
         case "client.profile.authReferences.detach": {
@@ -952,7 +992,7 @@ export async function startPrivateRuntimeApplication(
             profileCatalog.detachAuthReferencesSource(connectionId, profileId);
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId),
+            ...resolvedView(profileCatalog, connectionId, profileId, provider),
           });
         }
         case "client.profile.appearance.follow": {
@@ -969,7 +1009,7 @@ export async function startPrivateRuntimeApplication(
             );
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId),
+            ...resolvedView(profileCatalog, connectionId, profileId, provider),
           });
         }
         case "client.profile.appearance.freeze": {
@@ -981,7 +1021,7 @@ export async function startPrivateRuntimeApplication(
             profileCatalog.freezeFollowedAppearance(connectionId, profileId);
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId),
+            ...resolvedView(profileCatalog, connectionId, profileId, provider),
           });
         }
         case "client.profile.appearance.detach": {
@@ -995,7 +1035,7 @@ export async function startPrivateRuntimeApplication(
           );
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId),
+            ...resolvedView(profileCatalog, connectionId, profileId, provider),
           });
         }
         case "client.profile.pluginConfiguration.follow": {
@@ -1012,7 +1052,7 @@ export async function startPrivateRuntimeApplication(
             );
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId),
+            ...resolvedView(profileCatalog, connectionId, profileId, provider),
           });
         }
         case "client.profile.pluginConfiguration.freeze": {
@@ -1024,7 +1064,7 @@ export async function startPrivateRuntimeApplication(
             profileCatalog.freezeFollowedPluginConfiguration(connectionId, profileId);
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId),
+            ...resolvedView(profileCatalog, connectionId, profileId, provider),
           });
         }
         case "client.profile.pluginConfiguration.detach": {
@@ -1036,7 +1076,7 @@ export async function startPrivateRuntimeApplication(
             profileCatalog.detachPluginConfigurationSource(connectionId, profileId);
           return response(call, {
             result,
-            ...resolvedView(profileCatalog, connectionId, profileId),
+            ...resolvedView(profileCatalog, connectionId, profileId, provider),
           });
         }
         case "client.profile.theme.revert": {
@@ -1063,7 +1103,7 @@ export async function startPrivateRuntimeApplication(
           }
           return response(call, {
             changed,
-            ...resolvedView(profileCatalog, connectionId, profileId),
+            ...resolvedView(profileCatalog, connectionId, profileId, provider),
           });
         }
         case "client.profile.discard": {
@@ -1075,7 +1115,7 @@ export async function startPrivateRuntimeApplication(
           if (discarded) profileCatalog.openDraft(connectionId, profileId);
           return response(call, {
             discarded,
-            ...resolvedView(profileCatalog, connectionId, profileId),
+            ...resolvedView(profileCatalog, connectionId, profileId, provider),
           });
         }
         case "client.profile.save": {
@@ -1089,6 +1129,7 @@ export async function startPrivateRuntimeApplication(
           return response(call, {
             result,
             profiles: profileCatalog.listProfiles().map(profileSummary),
+            ...resolvedView(profileCatalog, connectionId, params["profileId"], provider),
           });
         }
         case "client.profile.create": {
@@ -1153,6 +1194,7 @@ export async function startPrivateRuntimeApplication(
               profileCatalog,
               views,
               provider,
+              connectionId,
               pendingApprovalSnapshot(),
               activeStopSnapshot(),
             ),
@@ -1177,6 +1219,7 @@ export async function startPrivateRuntimeApplication(
               profileCatalog,
               views,
               provider,
+              connectionId,
               pendingApprovalSnapshot(),
               activeStopSnapshot(),
             ),
@@ -1226,18 +1269,29 @@ export async function startPrivateRuntimeApplication(
             pendingApprovals.delete(approvalId);
             pending.resolve(undefined);
           }
-          const snapshot = snapshotFor(
-            active.session,
-            profileCatalog,
-            views,
-            provider,
-            pendingApprovalSnapshot(),
-            activeStopSnapshot(),
-          );
           if (startedStopping) {
-            notify(active.sendFrame, "runtime.session.stop.state", { snapshot });
-            if (active.connectionId !== connectionId)
-              notify(sendFrame, "runtime.session.stop.state", { snapshot });
+            const activeSnapshot = snapshotFor(
+              active.session,
+              profileCatalog,
+              views,
+              provider,
+              active.connectionId,
+              pendingApprovalSnapshot(),
+              activeStopSnapshot(),
+            );
+            notify(active.sendFrame, "runtime.session.stop.state", { snapshot: activeSnapshot });
+            if (active.connectionId !== connectionId) {
+              const callerSnapshot = snapshotFor(
+                active.session,
+                profileCatalog,
+                views,
+                provider,
+                connectionId,
+                pendingApprovalSnapshot(),
+                activeStopSnapshot(),
+              );
+              notify(sendFrame, "runtime.session.stop.state", { snapshot: callerSnapshot });
+            }
           }
           return response(call, { status: "pending", ...target });
         }
@@ -1288,7 +1342,15 @@ export async function startPrivateRuntimeApplication(
             const selection = selectionFor(admitted.admission.profile.profile, provider);
             if (!selection) {
               await storeView(current, admitted, "provider-failed", undefined, journal, views);
-              finishTurn(current, admitted, actualExecution, "failed", undefined, sendFrame);
+              finishTurn(
+                current,
+                admitted,
+                actualExecution,
+                "failed",
+                undefined,
+                sendFrame,
+                connectionId,
+              );
               return admittedResult.response;
             }
             const activeTurn: ActiveTurn = {
@@ -1311,6 +1373,7 @@ export async function startPrivateRuntimeApplication(
                 profileCatalog,
                 views,
                 provider,
+                connectionId,
                 pendingApprovalSnapshot(),
                 activeStopSnapshot(),
               ),
@@ -1376,6 +1439,7 @@ export async function startPrivateRuntimeApplication(
                 stopped ? "cancelled" : "failed",
                 undefined,
                 sendFrame,
+                connectionId,
               );
               return admittedResult.response;
             }
@@ -1386,6 +1450,7 @@ export async function startPrivateRuntimeApplication(
               stopped ? "cancelled" : status === "completed" ? "completed" : "failed",
               status === "completed" ? text : undefined,
               sendFrame,
+              connectionId,
             );
             return admittedResult.response;
           } catch {
@@ -1468,6 +1533,7 @@ export async function startPrivateRuntimeApplication(
     outcome: "completed" | "failed" | "cancelled",
     text: string | undefined,
     sendFrame: (frame: Uint8Array) => boolean,
+    connectionId: string,
   ): void {
     const submissionId = admitted.admission.scope.submissionId;
     appendEvent(current, { kind: "submission.terminal", submissionId, outcome }, sendFrame);
@@ -1502,6 +1568,7 @@ export async function startPrivateRuntimeApplication(
         profileCatalog,
         views,
         provider,
+        connectionId,
         pendingApprovalSnapshot(),
         activeStopSnapshot(),
       ),
