@@ -52,15 +52,14 @@ export function createFileApprovalView(
       const approval = state.approval;
       const measuredScroll = scrollNodeId ? context?.measuredScrollFor?.(scrollNodeId) : undefined;
       const target = measuredScroll?.target;
-      const placement =
-        target && measuredScroll?.commit.columns === columns && measuredScroll.commit.rows === rows
-          ? measuredScroll.commit.geometry?.placements.find(
-              (candidate) =>
-                candidate.node === target.node &&
-                candidate.generation === target.generation &&
-                candidate.nativeNode === target.nativeNode,
-            )
-          : undefined;
+      const placement = target
+        ? measuredScroll.commit.geometry?.placements.find(
+            (candidate) =>
+              candidate.node === target.node &&
+              candidate.generation === target.generation &&
+              candidate.nativeNode === target.nativeNode,
+          )
+        : undefined;
       if (placement) {
         maxScrollColumn = Math.max(0, placement.scrollExtent.width - placement.contentRect.width);
         maxScrollRow = Math.max(0, placement.scrollExtent.height - placement.contentRect.height);
@@ -73,7 +72,7 @@ export function createFileApprovalView(
       const textColumns = Math.max(1, columns - 4);
       return (
         <AppShell
-          className={cx("col", "gap-1", "bg-canvas")}
+          className={cx("col", "gap-1", "bg-canvas", "grow", "min-h-0")}
           columns={columns}
           rows={rows}
           label="SyPi file approval"

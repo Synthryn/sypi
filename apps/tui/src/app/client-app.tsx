@@ -435,7 +435,22 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       const frame: WorkspacePresentationFrame = {
         viewport,
         renderContent: (childViewport) => {
-          const childContext = { viewport: childViewport };
+          const measuredScrollFor = context?.measuredScrollFor;
+          const childContext = {
+            viewport: childViewport,
+            ...(measuredScrollFor
+              ? {
+                  measuredScrollFor: (publicNodeId: string) => {
+                    const measured = measuredScrollFor(publicNodeId);
+                    return measured &&
+                      measured.commit.columns === viewport.columns &&
+                      measured.commit.rows === viewport.rows
+                      ? measured
+                      : null;
+                  },
+                }
+              : {}),
+          };
           return view === "session"
             ? shell.source.render(shell.source.getSnapshot(), childContext)
             : view === "profiles"

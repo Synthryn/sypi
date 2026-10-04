@@ -3,7 +3,9 @@ import test from "node:test";
 
 import { testRender } from "@sytui/testing";
 import type { AppSource, SytuiMeasuredScroll, UIActionContext } from "sytui";
+import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application.ts";
+import { createClientWorkspace } from "../app/client-app.tsx";
 import { createFileApprovalView } from "./approval.tsx";
 
 type TestRenderer = ReturnType<typeof testRender>;
@@ -435,5 +437,209 @@ void test("pending file approvals keep decisions and disclosure reachable", asyn
   } finally {
     renderer.dispose();
     view.dispose();
+  }
+});
+
+void test("approval details scroll through the full client workspace", async (testContext) => {
+  const replacementLines = Array.from(
+    { length: 18 },
+    (_, index) =>
+      `const approved${String(index + 1).padStart(2, "0")} = "replace-${String(index + 1).padStart(2, "0")}";`,
+  );
+  const approval: PrivateRuntimeApproval = {
+    approvalId: "approval-workspace",
+    approvalBinding: "binding-workspace",
+    grantId: "grant-workspace",
+    execution: {
+      profileId: "profile-workspace-approval",
+      runId: "run-workspace",
+      generation: "generation-workspace",
+      configRevision: "config-workspace",
+    },
+    path: "src/pending-workspace-note.md",
+    resourcePath: "/workspace/approval-review/src/pending-workspace-note.md",
+    expectedRevision: `sha256:${"0123456789abcdef".repeat(4)}`,
+    replacementDigest: `sha256:${"fedcba9876543210".repeat(4)}`,
+    replacement: replacementLines.join("\n"),
+  };
+  const workspaceSnapshotFrame = new TextEncoder().encode(
+    `${JSON.stringify({
+      kind: "snapshot",
+      version: { major: 1, minor: 0 },
+      identity: {
+        runtimeId: "runtime-approval-workspace",
+        historyId: "history-approval-workspace",
+        sessionId: "session-approval-workspace",
+      },
+      cursor: "0",
+      state: {
+        submissions: [
+          {
+            submissionId: "submission-approval-workspace",
+            disposition: "started",
+            execution: approval.execution,
+            terminal: null,
+          },
+        ],
+        completedStreams: [],
+        waitingApprovals: [],
+        runtime: "active",
+      },
+      recent: [],
+    })}\n`,
+  );
+  const projection = replayEventProjection(workspaceSnapshotFrame, []);
+  assert.equal(projection.status, "applied");
+  if (projection.status !== "applied") throw new Error("approval workspace snapshot is invalid");
+  const workspace = createClientWorkspace({
+    initialSnapshotFrame: workspaceSnapshotFrame,
+    initialSnapshot: {
+      connection: "connected",
+      profile: { id: approval.execution.profileId, label: "Approval" },
+      projection: projection.projection,
+      transcript: [],
+    },
+    profilePeer: {
+      openDraft: () => undefined,
+      resolveDraft: () => {
+        throw new Error("approval workspace does not open profile drafts");
+      },
+      hasUnsavedChanges: () => false,
+      setAppearanceTheme: () => undefined,
+      discardDraft: () => false,
+      saveDraft: () => {
+        throw new Error("approval workspace does not save profiles");
+      },
+      createProfile: () => {
+        throw new Error("approval workspace does not create profiles");
+      },
+      saveDraftAsCopy: () => {
+        throw new Error("approval workspace does not copy profiles");
+      },
+    },
+    requestResync: () => {
+      throw new Error("valid approval workspace snapshot requested resync");
+    },
+    sendFrame: async () => undefined,
+    initialApproval: approval,
+  });
+  let renderer: TestRenderer | undefined;
+  try {
+    renderer = testRender(workspace.source, {
+      viewport: { columns: 40, rows: 20 },
+      actions: workspace.actions,
+    });
+    assert.equal(renderer.native.applied.columns, 40);
+    assert.equal(renderer.native.applied.rows, 20);
+    const initialFrame = renderer.screen.captureText();
+    const details = renderer.screen.getByRole("region", { name: "approval details" });
+    const detailsNodeId = details.nodeId;
+    assert.ok(detailsNodeId);
+    const detailsPlacement = () => {
+      const placement = renderer?.native.applied.geometry?.placements.find(
+        (candidate) => candidate.node === detailsNodeId,
+      );
+      assert.ok(placement, "workspace native geometry must include approval details");
+      return placement;
+    };
+    const initialPlacement = detailsPlacement();
+    const initialMaxRow = Math.max(
+      0,
+      initialPlacement.scrollExtent.height - initialPlacement.contentRect.height,
+    );
+    for (
+      let attempt = 0;
+      attempt < 8 && renderer.screen.queryFocused() !== detailsNodeId;
+      attempt += 1
+    ) {
+      await press(renderer, "Tab");
+    }
+    renderer.screen.assertFocus(detailsNodeId);
+
+    const firstDown = await renderer.user.keyboard("ArrowDown");
+    if (!firstDown.ok)
+      throw new Error(`${firstDown.error.code}: ${firstDown.error.received.join(", ")}`);
+    await renderer.user.idle();
+    const firstCommand = firstDown.value.command;
+    const firstTargetId = firstCommand?.targetId;
+    const firstRoute = {
+      commandId: firstCommand?.commandId ?? null,
+      key: firstCommand?.key ?? null,
+      targetId:
+        firstTargetId === null || firstTargetId === undefined ? null : String(firstTargetId),
+    };
+    const firstPlacement = detailsPlacement();
+    const firstFrame = renderer.screen.captureText();
+    const initialEvidence = JSON.stringify({
+      initialRows: initialFrame.split(/\r?\n/u).slice(0, 20),
+      initialBounds: details.node?.bounds,
+      initialPlacement: {
+        contentRect: initialPlacement.contentRect,
+        scrollExtent: initialPlacement.scrollExtent,
+        scrollOffset: initialPlacement.scrollOffset,
+      },
+      initialMaxRow,
+      firstRoute,
+      firstRows: firstFrame.split(/\r?\n/u).slice(0, 20),
+      firstPlacement: {
+        contentRect: firstPlacement.contentRect,
+        scrollExtent: firstPlacement.scrollExtent,
+        scrollOffset: firstPlacement.scrollOffset,
+      },
+    });
+    testContext.diagnostic(initialEvidence);
+    assert.ok(
+      details.node?.bounds,
+      "workspace approval details must have visible cell bounds",
+      initialEvidence,
+    );
+    assert.ok(initialFrame.includes("Review the requested file change"), initialEvidence);
+    assert.ok(initialMaxRow > 0, initialEvidence);
+    assert.equal(firstRoute.commandId, "approval.scroll", initialEvidence);
+    assert.equal(firstRoute.targetId, detailsNodeId, initialEvidence);
+
+    const frames = [initialFrame, firstFrame];
+    let placement = firstPlacement;
+    let maxRow = Math.max(0, placement.scrollExtent.height - placement.contentRect.height);
+    for (let step = 0; step < 64 && placement.scrollOffset.rows < maxRow; step += 1) {
+      await press(renderer, "ArrowDown");
+      frames.push(renderer.screen.captureText());
+      placement = detailsPlacement();
+      maxRow = Math.max(0, placement.scrollExtent.height - placement.contentRect.height);
+    }
+    const bottomEvidence = JSON.stringify({
+      maxRow,
+      placement: {
+        contentRect: placement.contentRect,
+        scrollExtent: placement.scrollExtent,
+        scrollOffset: placement.scrollOffset,
+      },
+      bottomRows: frames.at(-1)?.split(/\r?\n/u).slice(0, 20) ?? [],
+    });
+    testContext.diagnostic(bottomEvidence);
+    assert.equal(placement.scrollOffset.rows, maxRow, bottomEvidence);
+    assert.ok(frames.join("\n").includes("approved18"), bottomEvidence);
+
+    await press(renderer, "ArrowDown");
+    const afterBottomDown = detailsPlacement();
+    await press(renderer, "ArrowUp");
+    const afterBottomUp = detailsPlacement();
+    testContext.diagnostic(
+      JSON.stringify({
+        route: firstRoute,
+        maxRow,
+        afterBottomDown: afterBottomDown.scrollOffset,
+        afterBottomUp: afterBottomUp.scrollOffset,
+      }),
+    );
+    assert.equal(afterBottomDown.scrollOffset.rows, maxRow);
+    assert.equal(
+      afterBottomUp.scrollOffset.rows,
+      maxRow - 1,
+      "full workspace bottom Down then one Up must move immediately",
+    );
+  } finally {
+    renderer?.dispose();
+    workspace.source.dispose();
   }
 });
