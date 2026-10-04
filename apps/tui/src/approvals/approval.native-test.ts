@@ -4,6 +4,7 @@ import test from "node:test";
 import { testRender } from "@sytui/testing";
 import type { AppSource, SytuiMeasuredScroll, UIActionContext } from "sytui";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
+import { encodeRpcNotification } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application.ts";
 import { createClientWorkspace } from "../app/client-app.tsx";
 import { createFileApprovalView } from "./approval.tsx";
@@ -48,6 +49,37 @@ function visibleButton(renderer: TestRenderer, name: string) {
   assert.ok(match.node?.bounds, `${name} must have visible cell bounds`);
   assert.ok(match.node.bounds.width > 0 && match.node.bounds.height > 0);
   return match;
+}
+
+function visibleWrappedTextRows(frame: string, expected: string): readonly string[] {
+  const rows = frame.split(/\r?\n/u).map((row) => row.trim());
+  const prefix = expected.slice(0, Math.min(14, expected.length));
+  const firstRow = rows.findIndex((row) => row.includes(prefix));
+  assert.ok(firstRow >= 0, `visible text must include ${expected}`);
+  const firstColumn = rows[firstRow]?.indexOf(prefix) ?? -1;
+  assert.ok(firstColumn >= 0);
+  let expectedIndex = 0;
+  const visibleRows: string[] = [];
+  for (
+    let rowIndex = firstRow;
+    rowIndex < rows.length && expectedIndex < expected.length;
+    rowIndex += 1
+  ) {
+    if (rowIndex > firstRow && expected.startsWith(" ", expectedIndex)) expectedIndex += 1;
+    const visibleRow =
+      rowIndex === firstRow ? (rows[rowIndex]?.slice(firstColumn) ?? "") : (rows[rowIndex] ?? "");
+    visibleRows.push(visibleRow);
+    for (const character of visibleRow) {
+      if (expectedIndex === expected.length) break;
+      const codePoint = expected.codePointAt(expectedIndex);
+      if (codePoint === undefined) throw new Error("visible text exceeds expected disclosure");
+      const expectedCharacter = String.fromCodePoint(codePoint);
+      assert.equal(expectedCharacter, character);
+      expectedIndex += expectedCharacter.length;
+    }
+  }
+  assert.equal(expectedIndex, expected.length);
+  return visibleRows;
 }
 
 async function press(
@@ -640,6 +672,261 @@ void test("approval details scroll through the full client workspace", async (te
     );
   } finally {
     renderer?.dispose();
+    workspace.source.dispose();
+  }
+});
+
+void test("compact approval decisions remain visible with long runtime status", async (testContext) => {
+  const approval: PrivateRuntimeApproval = {
+    approvalId: "approval-width",
+    approvalBinding: "binding-width",
+    grantId: "grant-width",
+    execution: {
+      profileId: "profile-width",
+      runId: "run-width",
+      generation: "generation-width",
+      configRevision: "config-width",
+    },
+    path: "src/approval-width.txt",
+    resourcePath: "/workspace/approval-width/src/approval-width.txt",
+    expectedRevision: `sha256:${"0123456789abcdef".repeat(4)}`,
+    replacementDigest: `sha256:${"fedcba9876543210".repeat(4)}`,
+    replacement: 'export const approvalWidth = "preserved";',
+  };
+  const snapshotFrame = new TextEncoder().encode(
+    `${JSON.stringify({
+      kind: "snapshot",
+      version: { major: 1, minor: 0 },
+      identity: {
+        runtimeId: "runtime-approval-width",
+        historyId: "history-approval-width",
+        sessionId: "session-approval-width",
+      },
+      cursor: "0",
+      state: {
+        submissions: [],
+        completedStreams: [],
+        waitingApprovals: [],
+        runtime: "active",
+      },
+      recent: [],
+    })}\n`,
+  );
+  const projection = replayEventProjection(snapshotFrame, []);
+  assert.equal(projection.status, "applied");
+  if (projection.status !== "applied") throw new Error("initial approval snapshot is invalid");
+
+  const decisionCalls: string[] = [];
+  const workspace = createClientWorkspace({
+    initialSnapshotFrame: snapshotFrame,
+    initialSnapshot: {
+      connection: "connected",
+      profile: { id: approval.execution.profileId, label: "Approval" },
+      projection: projection.projection,
+      transcript: [],
+    },
+    profilePeer: {
+      openDraft: () => undefined,
+      resolveDraft: () => {
+        throw new Error("approval layout does not open profile drafts");
+      },
+      hasUnsavedChanges: () => false,
+      setAppearanceTheme: () => undefined,
+      discardDraft: () => false,
+      saveDraft: () => {
+        throw new Error("approval layout does not save profiles");
+      },
+      createProfile: () => {
+        throw new Error("approval layout does not create profiles");
+      },
+      saveDraftAsCopy: () => {
+        throw new Error("approval layout does not copy profiles");
+      },
+    },
+    requestResync: (reason) => {
+      throw new Error(`valid approval notification requested resync: ${reason}`);
+    },
+    sendFrame: async () => {
+      throw new Error("approval layout must not submit a message");
+    },
+    approvalPeer: {
+      decideApproval: async (target, decision) => {
+        decisionCalls.push(`${decision}:${target.approvalId}:${target.approvalBinding}`);
+      },
+      stopSession: async () => undefined,
+    },
+  });
+  const renderer = testRender(workspace.source, {
+    viewport: { columns: 100, rows: 32 },
+    actions: workspace.actions,
+  });
+
+  try {
+    assert.equal(renderer.native.acknowledgement.accepted, true);
+    const statusText = "User decision required · model output cannot authorize this edit";
+    workspace.receiveNotification(
+      encodeRpcNotification("runtime.approval.pending", {
+        ...approval,
+        execution: { ...approval.execution },
+      }),
+    );
+    await renderer.user.idle();
+    assert.equal(workspace.getPendingApproval()?.approvalId, approval.approvalId);
+    const wideStatusFrame = renderer.screen.captureText();
+    visibleWrappedTextRows(wideStatusFrame, statusText);
+
+    const wideApprove = visibleButton(renderer, "Approve this file edit");
+    assert.ok(wideApprove.nodeId);
+    for (
+      let attempts = 0;
+      attempts < 16 && renderer.screen.queryFocused() !== wideApprove.nodeId;
+      attempts += 1
+    ) {
+      await press(renderer, "Tab");
+    }
+    renderer.screen.assertFocus(wideApprove.nodeId);
+
+    const resized = await renderer.user.resize({ columns: 40, rows: 24 });
+    assert.ok(resized.ok);
+    await renderer.user.idle();
+    assert.equal(renderer.native.applied.columns, 40);
+    assert.equal(renderer.native.applied.rows, 24);
+
+    const approve = visibleButton(renderer, "Approve this file edit");
+    const deny = visibleButton(renderer, "Deny this file edit");
+    assert.ok(approve.nodeId);
+    assert.ok(deny.nodeId);
+    const frame = renderer.screen.captureText();
+    const details = renderer.screen.getByRole("region", { name: "approval details" });
+    assert.equal(workspace.getPendingApproval()?.approvalId, approval.approvalId);
+    assert.equal(workspace.getPendingApproval()?.approvalBinding, approval.approvalBinding);
+    testContext.diagnostic(
+      JSON.stringify({
+        viewport: { columns: 40, rows: 24 },
+        focusedNodeId: renderer.screen.queryFocused(),
+        decisions: [
+          { name: approve.name, nodeId: approve.nodeId, bounds: approve.node?.bounds },
+          { name: deny.name, nodeId: deny.nodeId, bounds: deny.node?.bounds },
+        ],
+        details: { nodeId: details.nodeId, bounds: details.node?.bounds },
+        visibleRows: frame.split(/\r?\n/u).slice(0, 24),
+      }),
+    );
+    const statusRows = visibleWrappedTextRows(frame, statusText);
+    renderer.screen.assertFocus(approve.nodeId);
+    for (const [name, match] of [
+      ["Approve", approve],
+      ["Deny", deny],
+    ] as const) {
+      const bounds = match.node?.bounds;
+      assert.ok(bounds, `${name} decision must have applied native cell bounds`);
+      assert.ok(bounds.width > 0 && bounds.height > 0);
+      assert.ok(bounds.column >= 0 && bounds.row >= 0);
+      assert.ok(bounds.column + bounds.width <= 40, `${name} must fit the compact width`);
+      assert.ok(bounds.row + bounds.height <= 24, `${name} must fit the compact height`);
+    }
+    assert.equal(approve.name, "Approve this file edit");
+    assert.equal(deny.name, "Deny this file edit");
+    assert.ok(frame.includes("Approve edit"), frame);
+    assert.ok(frame.includes("Deny"), frame);
+    assert.ok(frame.includes("User decision required"), frame);
+    assert.ok(frame.includes("cannot authorize this edit"), frame);
+    renderer.screen.assertFocus(approve.nodeId);
+
+    assert.ok(details.nodeId);
+    for (
+      let attempts = 0;
+      attempts < 16 && renderer.screen.queryFocused() !== details.nodeId;
+      attempts += 1
+    ) {
+      const shifted = await renderer.user.keyboard({ key: "Tab", modifiers: ["shift"] });
+      assert.ok(shifted.ok);
+      await renderer.user.idle();
+    }
+    renderer.screen.assertFocus(details.nodeId);
+    const placement = () => {
+      const current = renderer.native.applied.geometry?.placements.find(
+        (candidate) => candidate.node === details.nodeId,
+      );
+      assert.ok(current, "approval detail scroll must expose current native geometry");
+      return current;
+    };
+    const compactRows = new Map<number, string>();
+    const captureDetailsRows = () => {
+      const current = placement();
+      const screenRows = renderer.screen.captureText().split(/\r?\n/u);
+      for (let row = 0; row < current.contentRect.height; row += 1) {
+        const absoluteRow = current.scrollOffset.rows + row;
+        const cells =
+          screenRows[current.contentRect.row + row]?.slice(
+            current.contentRect.column,
+            current.contentRect.column + current.contentRect.width,
+          ) ?? "";
+        const visibleCells = cells.trimEnd();
+        const previous = compactRows.get(absoluteRow);
+        if (previous !== undefined) assert.equal(previous, visibleCells);
+        else compactRows.set(absoluteRow, visibleCells);
+      }
+    };
+    for (let attempts = 0; attempts < 64 && placement().scrollOffset.rows > 0; attempts += 1) {
+      await press(renderer, "ArrowUp");
+    }
+    assert.equal(placement().scrollOffset.rows, 0);
+    captureDetailsRows();
+    const maxRow = Math.max(0, placement().scrollExtent.height - placement().contentRect.height);
+    for (let attempts = 0; attempts < 64 && placement().scrollOffset.rows < maxRow; attempts += 1) {
+      await press(renderer, "ArrowDown");
+      captureDetailsRows();
+    }
+    assert.equal(placement().scrollOffset.rows, maxRow);
+    const orderedRows = [...compactRows.entries()].toSorted(([left], [right]) => left - right);
+    assert.equal(orderedRows.length, placement().scrollExtent.height);
+    for (let row = 0; row < placement().scrollExtent.height; row += 1) {
+      assert.equal(orderedRows[row]?.[0], row, `native approval row ${row} must be inspectable`);
+    }
+    const compactDisclosure = orderedRows.map(([, cells]) => cells).join("\n");
+    testContext.diagnostic(
+      JSON.stringify({
+        details: {
+          contentRect: placement().contentRect,
+          scrollExtent: placement().scrollExtent,
+          scrollOffset: placement().scrollOffset,
+        },
+        collectedContentRows: orderedRows.map(([, cells]) => cells),
+      }),
+    );
+    for (const field of [
+      `File: ${approval.resourcePath}`,
+      `Workspace path: ${approval.path}`,
+      `Profile: ${approval.execution.profileId}`,
+      `Run: ${approval.execution.runId}`,
+      `Generation: ${approval.execution.generation}`,
+      `Current file revision: ${approval.expectedRevision}`,
+      `Replacement digest: ${approval.replacementDigest}`,
+      approval.replacement,
+    ]) {
+      visibleWrappedTextRows(compactDisclosure, field);
+    }
+    assert.deepEqual(decisionCalls, [], "inspection and resize must not decide the pending edit");
+
+    testContext.diagnostic(
+      JSON.stringify({
+        viewport: { columns: 40, rows: 24 },
+        focusedDecision: approve.name,
+        statusRows,
+        decisions: [
+          { name: approve.name, bounds: approve.node?.bounds },
+          { name: deny.name, bounds: deny.node?.bounds },
+        ],
+        detailsAtBottom: {
+          contentRect: placement().contentRect,
+          scrollExtent: placement().scrollExtent,
+          scrollOffset: placement().scrollOffset,
+        },
+      }),
+    );
+  } finally {
+    assert.equal(renderer.dispose().ok, true);
     workspace.source.dispose();
   }
 });

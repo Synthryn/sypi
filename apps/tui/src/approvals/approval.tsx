@@ -124,10 +124,21 @@ export function createFileApprovalView(
               />
               {approval ? (
                 <>
-                  <Text
-                    className="fg-muted"
-                    text="Use arrow keys or the mouse wheel to inspect all details."
-                    tone="muted"
+                  <RichText
+                    label="approval detail instructions"
+                    columns={textColumns}
+                    wrap
+                    blocks={[
+                      {
+                        kind: "paragraph",
+                        runs: [
+                          {
+                            text: "Use arrow keys or the mouse wheel to inspect all details.",
+                            tone: "muted",
+                          },
+                        ],
+                      },
+                    ]}
                   />
                   <RichText
                     label="file target"
@@ -225,6 +236,7 @@ export function createFileApprovalView(
             {approval ? (
               <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
                 <Button
+                  id="approval-approve"
                   label="Approve this file edit"
                   commandId="approval.approve"
                   disabled={state.pendingDecision}
@@ -233,6 +245,7 @@ export function createFileApprovalView(
                   Approve edit
                 </Button>
                 <Button
+                  id="approval-deny"
                   label="Deny this file edit"
                   commandId="approval.deny"
                   disabled={state.pendingDecision}
@@ -243,7 +256,22 @@ export function createFileApprovalView(
               </Stack>
             ) : null}
             {state.status ? (
-              <Text text={state.status} tone={state.pendingDecision ? "accent" : "muted"} />
+              <RichText
+                label="approval status message"
+                columns={textColumns}
+                wrap
+                blocks={[
+                  {
+                    kind: "paragraph",
+                    runs: [
+                      {
+                        text: state.status,
+                        tone: state.pendingDecision ? "accent" : "muted",
+                      },
+                    ],
+                  },
+                ]}
+              />
             ) : null}
           </Panel>
         </AppShell>
