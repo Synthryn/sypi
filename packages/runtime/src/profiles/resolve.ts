@@ -1,11 +1,17 @@
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 
 // Internal resolution DTOs, not an editable or persisted profile format.
-export type ProfileSection =
-  | "authReferences"
-  | "appearance"
-  | "permissionRequests"
-  | "pluginConfiguration";
+const CONFIGURATION_SECTIONS = [
+  "authReferences",
+  "appearance",
+  "permissionRequests",
+  "pluginConfiguration",
+] as const;
+
+export const PROFILE_SECTIONS = [...CONFIGURATION_SECTIONS, "instructions"] as const;
+
+type ConfigurationSection = (typeof CONFIGURATION_SECTIONS)[number];
+export type ProfileSection = (typeof PROFILE_SECTIONS)[number];
 export type FieldSchema = (
   | { readonly kind: "string" | "number" | "boolean"; readonly binding?: "credential" | "model" }
   | { readonly kind: "object"; readonly fields: Readonly<Record<string, FieldSchema>> }
@@ -14,8 +20,15 @@ export type FieldSchema = (
   | { readonly kind: "namespaces" }
 ) & { readonly nullable?: boolean; readonly required?: boolean };
 export type SectionSchemas = Readonly<
-  Record<ProfileSection, FieldSchema & { readonly kind: "object" | "namespaces" }>
+  Record<ConfigurationSection, FieldSchema & { readonly kind: "object" | "namespaces" }>
 >;
+
+const INSTRUCTIONS_SCHEMA: FieldSchema = {
+  kind: "object",
+  fields: { text: { kind: "string", required: true } },
+};
+const EMPTY_INSTRUCTIONS: ControlObject = { text: "" };
+
 export const REMOVE = Symbol("remove profile field");
 export interface PatchObject {
   readonly [field: string]: PatchValue | undefined;
@@ -67,11 +80,11 @@ export interface ResolutionInput {
   readonly schemas: SectionSchemas;
   readonly builtin: {
     readonly revision: string;
-    readonly sections: Readonly<Record<ProfileSection, ControlObject>>;
+    readonly sections: Readonly<Record<ConfigurationSection, ControlObject>>;
   };
   readonly configured?: {
     readonly revision: string;
-    readonly sections: Readonly<Partial<Record<ProfileSection, PatchObject>>>;
+    readonly sections: Readonly<Partial<Record<ConfigurationSection, PatchObject>>>;
   };
   readonly bindings: Readonly<Record<"credential" | "model", ReadonlySet<string>>>;
   readonly draft?: ProfileDraft;
@@ -87,13 +100,6 @@ export interface ResolvedProfile {
   readonly warnings: readonly ProfileWarning[];
   readonly draftError?: string;
 }
-
-const SECTIONS: readonly ProfileSection[] = [
-  "authReferences",
-  "appearance",
-  "permissionRequests",
-  "pluginConfiguration",
-];
 
 function object(value: unknown): Record<string, unknown> {
   if (
@@ -364,7 +370,7 @@ function removeValue(values: ControlObject, path: string): void {
 
 function checkSections(sections: ProfileDefinition["sections"]): void {
   for (const key of Object.keys(sections))
-    if (!SECTIONS.includes(key as ProfileSection))
+    if (!PROFILE_SECTIONS.includes(key as ProfileSection))
       throw new TypeError(`unknown core section ${key}`);
 }
 
@@ -392,16 +398,23 @@ function resolveCandidate(input: ResolutionInput, draft?: ProfileDraft): Resolve
         profile && profileId === input.profileId ? draft?.sections[section] : undefined;
       const source = currentDraft?.source ?? saved?.source;
       const snapshot = source?.kind === "snapshot" ? source.section : undefined;
-      const schema = input.schemas[section];
+      const schema = section === "instructions" ? INSTRUCTIONS_SCHEMA : input.schemas[section];
       const provenance: Record<string, FieldProvenance> = Object.create(null);
       let values = snapshot
         ? (copyJson(snapshot.values) as ControlObject)
-        : (merge(schema, undefined, input.builtin.sections[section], "", provenance, {
-            kind: "builtin",
-            profileId: null,
-            revision: input.builtin.revision,
-            state: "value",
-          }) as ControlObject);
+        : (merge(
+            schema,
+            undefined,
+            section === "instructions" ? EMPTY_INSTRUCTIONS : input.builtin.sections[section],
+            "",
+            provenance,
+            {
+              kind: "builtin",
+              profileId: null,
+              revision: input.builtin.revision,
+              state: "value",
+            },
+          ) as ControlObject);
       if (snapshot) Object.assign(provenance, structuredClone(snapshot.provenance));
       let orphaned: Set<string> | undefined;
       const apply = (
@@ -426,7 +439,7 @@ function resolveCandidate(input: ResolutionInput, draft?: ProfileDraft): Resolve
             orphaned,
           ) as ControlObject;
       };
-      if (!snapshot)
+      if (!snapshot && section !== "instructions")
         apply(
           input.configured?.sections[section],
           "configured",
@@ -463,10 +476,15 @@ function resolveCandidate(input: ResolutionInput, draft?: ProfileDraft): Resolve
     }
   };
   const sections = Object.fromEntries(
-    SECTIONS.map((section) => [section, resolveSection(input.profileId, section)]),
+    PROFILE_SECTIONS.map((section) => [section, resolveSection(input.profileId, section)]),
   ) as Record<ProfileSection, ResolvedSection>;
-  for (const section of SECTIONS)
-    validate(input.schemas[section], sections[section].values, "", input.bindings);
+  for (const section of PROFILE_SECTIONS)
+    validate(
+      section === "instructions" ? INSTRUCTIONS_SCHEMA : input.schemas[section],
+      sections[section].values,
+      "",
+      input.bindings,
+    );
   return freeze({ profileId: input.profileId, sections, warnings });
 }
 

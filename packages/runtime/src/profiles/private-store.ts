@@ -12,6 +12,7 @@ import {
 import { ProfileDraftCatalog, type ProfileRevision } from "./drafts.ts";
 import {
   REMOVE,
+  PROFILE_SECTIONS,
   type ProfileDefinition,
   type ProfileEntry,
   type ProfileSection,
@@ -20,12 +21,7 @@ import {
 
 const PROFILE_FILE_LIMIT = 1_048_576;
 const VALUE_TAG = "__sypi_private_profile_value_v1__";
-const SECTIONS = new Set<ProfileSection>([
-  "authReferences",
-  "appearance",
-  "permissionRequests",
-  "pluginConfiguration",
-]);
+const SECTIONS = new Set<ProfileSection>(PROFILE_SECTIONS);
 
 type StoredProfile =
   | {
