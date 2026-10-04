@@ -3,7 +3,24 @@ import { Worker } from "node:worker_threads";
 import { isAbsolute, resolve } from "node:path";
 import { parseControlFrame, type ControlValue } from "../../../protocol/src/session-contract.ts";
 import * as journalWorkerModule from "./journal-worker.ts";
+import {
+  decodeConversationCut,
+  decodeConversationRecord,
+  prepareConversationCut,
+  prepareConversationCutRead,
+  prepareConversationScope,
+  prepareConversationWrite,
+  type ConversationRecord,
+  type ConversationRecordInput,
+  type ConversationRequestCut,
+  type ConversationRequestCutInput,
+  type ConversationScope,
+  type ConversationStore,
+  type StoredConversationCut,
+  type StoredConversationRecord,
+} from "./conversation.ts";
 import type {
+  ConversationCompletion,
   JournalBuild,
   JournalCommand,
   JournalEffect,
@@ -18,7 +35,19 @@ import type {
 // Keep worker source in the selected input closure; its main-thread branch is inert.
 void journalWorkerModule;
 
-export type { EffectOutcome, JournalBuild, JournalEffect, JournalScope, JournalSubmission };
+export type {
+  ConversationRecord,
+  ConversationRecordInput,
+  ConversationRequestCut,
+  ConversationRequestCutInput,
+  ConversationScope,
+  ConversationStore,
+  EffectOutcome,
+  JournalBuild,
+  JournalEffect,
+  JournalScope,
+  JournalSubmission,
+};
 
 export interface Journal {
   readonly build: JournalBuild;
@@ -40,6 +69,10 @@ export interface Journal {
   readSubmission(scope: JournalScope): Promise<JournalSubmission | undefined>;
   lastSequence(): Promise<string>;
   close(): Promise<void>;
+}
+
+export interface OpenJournal extends Journal {
+  readonly conversation: ConversationStore;
 }
 
 export class JournalConflictError extends Error {
@@ -107,7 +140,7 @@ function responseError(name: string, message: string): Error {
  * Opens the internal journal candidate. The caller must supply a local-filesystem path;
  * WAL does not support network filesystems, and this candidate makes no power-loss claim.
  */
-export async function openJournal(databasePath: string): Promise<Journal> {
+export async function openJournal(databasePath: string): Promise<OpenJournal> {
   if (!isAbsolute(databasePath) || databasePath.includes("\0")) {
     throw new TypeError("journal database path must be an absolute file path");
   }
@@ -208,8 +241,47 @@ export async function openJournal(databasePath: string): Promise<Journal> {
 
   const build = await ready;
   let closePromise: Promise<void> | undefined;
+  const conversation: ConversationStore = {
+    appendRecord: async (input) => {
+      const write = prepareConversationWrite(input);
+      const record = await request<StoredConversationRecord>({
+        type: "conversation-append",
+        write,
+      });
+      return decodeConversationRecord(record);
+    },
+    completeSubmission: async (unverifiedScope) => {
+      const scope = prepareConversationScope(unverifiedScope);
+      const completion = await request<ConversationCompletion>({
+        type: "conversation-complete",
+        scope,
+      });
+      return completion.completed;
+    },
+    captureRequestCut: async (input) => {
+      const cut = prepareConversationCut(input);
+      const stored = await request<StoredConversationCut>({
+        type: "conversation-capture-cut",
+        request: cut,
+      });
+      return decodeConversationCut(stored);
+    },
+    readRequestCut: async (unverifiedScope, unverifiedRequestId) => {
+      const { scope, requestId } = prepareConversationCutRead({
+        ...unverifiedScope,
+        requestId: unverifiedRequestId,
+      });
+      const stored = await request<StoredConversationCut | undefined>({
+        type: "conversation-read-cut",
+        scope,
+        requestId,
+      });
+      return stored === undefined ? undefined : decodeConversationCut(stored);
+    },
+  };
   return {
     build,
+    conversation,
     admit: async ({ scope: unverifiedScope, payload }) => {
       const scope = checkedScope(unverifiedScope);
       return request<JournalTransition>({ type: "admit", scope, payloadDigest: digest(payload) });

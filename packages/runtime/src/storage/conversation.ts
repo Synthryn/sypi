@@ -1,0 +1,371 @@
+import { parseControlFrame, type ControlValue } from "../../../protocol/src/session-contract.ts";
+import type { JournalScope } from "./journal-worker.ts";
+
+const MAX_IDENTIFIER_LENGTH = 256;
+const MAX_RECORD_BYTES = 1_048_576;
+const MAX_CUT_RECORDS = 128;
+const MAX_CUT_BYTES = 4 * 1_048_576;
+
+export type ConversationRecordKind = "user-message" | "assistant-message" | "tool-result";
+
+export interface ConversationScope extends JournalScope {
+  readonly profileId: string;
+}
+
+export interface ConversationProviderBinding {
+  /** Stable provider identity, not a credential or key. */
+  readonly providerId: string;
+  /** Stable account-binding identity, not credential bytes. */
+  readonly accountBindingId: string;
+}
+
+export interface ConversationRecordInput extends ConversationScope {
+  readonly recordId: string;
+  readonly kind: ConversationRecordKind;
+  /** A tool result is accepted only after this journaled effect has a known result. */
+  readonly effectId?: string;
+  readonly content: ControlValue;
+  readonly provider?: ConversationProviderBinding & {
+    /** Provider-returned history only; authentication material is never accepted here. */
+    readonly opaque?: ControlValue;
+  };
+}
+
+export interface ConversationRecord extends ConversationRecordInput {
+  readonly sequence: string;
+}
+
+export interface ConversationRequestCutInput
+  extends ConversationScope, ConversationProviderBinding {
+  readonly requestId: string;
+}
+
+export interface ConversationRequestCut extends ConversationRequestCutInput {
+  /** Store-local high-water mark; records are the exact membership captured at this point. */
+  readonly sequence: string;
+  readonly records: readonly ConversationRecord[];
+}
+
+export interface ConversationStore {
+  appendRecord(input: ConversationRecordInput): Promise<ConversationRecord>;
+  completeSubmission(scope: ConversationScope): Promise<boolean>;
+  captureRequestCut(input: ConversationRequestCutInput): Promise<ConversationRequestCut>;
+  readRequestCut(
+    scope: ConversationScope,
+    requestId: string,
+  ): Promise<ConversationRequestCut | undefined>;
+}
+
+export interface StoredConversationRecord {
+  readonly scope: ConversationScope;
+  readonly recordId: string;
+  readonly kind: ConversationRecordKind;
+  readonly effectId: string | null;
+  readonly sequence: string;
+  readonly contentJson: string;
+  readonly providerId: string | null;
+  readonly accountBindingId: string | null;
+  readonly opaqueJson: string | null;
+}
+
+export interface StoredConversationCut {
+  readonly scope: ConversationScope;
+  readonly requestId: string;
+  readonly providerId: string;
+  readonly accountBindingId: string;
+  readonly sequence: string;
+  readonly recordSequences: readonly string[];
+  readonly records: readonly StoredConversationRecord[];
+}
+
+export interface ConversationWrite {
+  readonly scope: ConversationScope;
+  readonly recordId: string;
+  readonly kind: ConversationRecordKind;
+  readonly effectId: string | null;
+  readonly contentJson: string;
+  readonly providerId: string | null;
+  readonly accountBindingId: string | null;
+  readonly opaqueJson: string | null;
+}
+
+export interface ConversationCutRequest {
+  readonly scope: ConversationScope;
+  readonly requestId: string;
+  readonly providerId: string;
+  readonly accountBindingId: string;
+}
+
+function identifier(value: unknown, label: string): asserts value is string {
+  if (
+    typeof value !== "string" ||
+    value.length === 0 ||
+    value.length > MAX_IDENTIFIER_LENGTH ||
+    value.includes("\0")
+  ) {
+    throw new TypeError(
+      `${label} must be a non-empty identifier up to ${MAX_IDENTIFIER_LENGTH} characters`,
+    );
+  }
+}
+
+function exactKeys(
+  value: unknown,
+  required: readonly string[],
+  optional: readonly string[] = [],
+): value is Record<string, unknown> {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const keys = Object.keys(value);
+  const allowed = new Set([...required, ...optional]);
+  return (
+    required.every((key) => Object.hasOwn(value, key)) && keys.every((key) => allowed.has(key))
+  );
+}
+
+function checkedScope(scope: ConversationScope): ConversationScope {
+  if (
+    !exactKeys(scope, ["identity", "clientId", "submissionId", "profileId"]) ||
+    !exactKeys(scope.identity, ["runtimeId", "historyId", "sessionId"])
+  ) {
+    throw new TypeError("conversation scope is invalid");
+  }
+  identifier(scope.identity.runtimeId, "runtime id");
+  identifier(scope.identity.historyId, "history id");
+  identifier(scope.identity.sessionId, "session id");
+  identifier(scope.clientId, "client id");
+  identifier(scope.profileId, "profile id");
+  identifier(scope.submissionId, "submission id");
+  return {
+    identity: { ...scope.identity },
+    clientId: scope.clientId,
+    profileId: scope.profileId,
+    submissionId: scope.submissionId,
+  };
+}
+
+export function prepareConversationScope(scope: ConversationScope): ConversationScope {
+  return checkedScope(scope);
+}
+
+function encodeValue(value: ControlValue, label: string): string {
+  let source: string | undefined;
+  try {
+    source = JSON.stringify(value, (_key, item: unknown) => {
+      if (typeof item === "number" && !Number.isFinite(item)) {
+        throw new TypeError("non-finite number");
+      }
+      return item;
+    });
+  } catch {
+    throw new TypeError(`${label} must be JSON-compatible`);
+  }
+  if (source === undefined) throw new TypeError(`${label} must be JSON-compatible`);
+  let parsed;
+  try {
+    parsed = parseControlFrame(new TextEncoder().encode(`${source}\n`));
+  } catch {
+    throw new TypeError(`${label} must be a bounded JSON value`);
+  }
+  return parsed.logicalIdentity;
+}
+
+export function prepareConversationWrite(input: ConversationRecordInput): ConversationWrite {
+  if (
+    !exactKeys(
+      input,
+      ["identity", "clientId", "submissionId", "profileId", "recordId", "kind", "content"],
+      ["provider", "effectId"],
+    )
+  ) {
+    throw new TypeError("conversation record has unsupported fields");
+  }
+  const scope = checkedScope({
+    identity: input.identity,
+    clientId: input.clientId,
+    profileId: input.profileId,
+    submissionId: input.submissionId,
+  });
+  identifier(input.recordId, "conversation record id");
+  if (!(["user-message", "assistant-message", "tool-result"] as const).includes(input.kind)) {
+    throw new TypeError("conversation record kind is invalid");
+  }
+
+  if (input.kind === "tool-result") {
+    identifier(input.effectId, "tool result effect id");
+  } else if (input.effectId !== undefined) {
+    throw new TypeError("only tool-result records may identify a journaled effect");
+  }
+
+  let providerId: string | null = null;
+  let accountBindingId: string | null = null;
+  let opaqueJson: string | null = null;
+  if (input.provider !== undefined) {
+    if (!exactKeys(input.provider, ["providerId", "accountBindingId"], ["opaque"])) {
+      throw new TypeError("conversation provider binding is invalid");
+    }
+    identifier(input.provider.providerId, "provider id");
+    identifier(input.provider.accountBindingId, "provider account binding id");
+    providerId = input.provider.providerId;
+    accountBindingId = input.provider.accountBindingId;
+    if (input.provider.opaque !== undefined)
+      opaqueJson = encodeValue(input.provider.opaque, "opaque provider history");
+  }
+  if (input.kind === "user-message" && input.provider !== undefined) {
+    throw new TypeError("user conversation records cannot contain provider data");
+  }
+  if (input.kind === "assistant-message" && input.provider === undefined) {
+    throw new TypeError("assistant conversation records require provider/account provenance");
+  }
+
+  const contentJson = encodeValue(input.content, "conversation content");
+  const totalBytes =
+    Buffer.byteLength(contentJson) + (opaqueJson === null ? 0 : Buffer.byteLength(opaqueJson));
+  if (totalBytes > MAX_RECORD_BYTES)
+    throw new RangeError("conversation record exceeds its byte limit");
+  // Validate the complete persisted record too, including identity and provenance overhead.
+  const combined = JSON.stringify({
+    identity: scope.identity,
+    clientId: scope.clientId,
+    profileId: scope.profileId,
+    submissionId: scope.submissionId,
+    recordId: input.recordId,
+    kind: input.kind,
+    effectId: input.effectId ?? null,
+    content: JSON.parse(contentJson) as ControlValue,
+    providerId,
+    accountBindingId,
+    opaque: opaqueJson === null ? null : (JSON.parse(opaqueJson) as ControlValue),
+  });
+  if (combined === undefined || Buffer.byteLength(combined) > MAX_RECORD_BYTES) {
+    throw new RangeError("conversation record exceeds its byte limit");
+  }
+  return {
+    scope,
+    recordId: input.recordId,
+    kind: input.kind,
+    effectId: input.effectId ?? null,
+    contentJson,
+    providerId,
+    accountBindingId,
+    opaqueJson,
+  };
+}
+
+export function prepareConversationCut(input: ConversationRequestCutInput): ConversationCutRequest {
+  if (
+    !exactKeys(input, [
+      "identity",
+      "clientId",
+      "submissionId",
+      "profileId",
+      "requestId",
+      "providerId",
+      "accountBindingId",
+    ])
+  ) {
+    throw new TypeError("conversation request cut has unsupported fields");
+  }
+  const scope = checkedScope({
+    identity: input.identity,
+    clientId: input.clientId,
+    profileId: input.profileId,
+    submissionId: input.submissionId,
+  });
+  identifier(input.requestId, "conversation request id");
+  identifier(input.providerId, "provider id");
+  identifier(input.accountBindingId, "provider account binding id");
+  return {
+    scope,
+    requestId: input.requestId,
+    providerId: input.providerId,
+    accountBindingId: input.accountBindingId,
+  };
+}
+
+export function prepareConversationCutRead(
+  input: ConversationScope & { readonly requestId: string },
+): {
+  readonly scope: ConversationScope;
+  readonly requestId: string;
+} {
+  if (!exactKeys(input, ["identity", "clientId", "submissionId", "profileId", "requestId"])) {
+    throw new TypeError("conversation request cut identity is invalid");
+  }
+  const scope = checkedScope({
+    identity: input.identity,
+    clientId: input.clientId,
+    profileId: input.profileId,
+    submissionId: input.submissionId,
+  });
+  identifier(input.requestId, "conversation request id");
+  return { scope, requestId: input.requestId };
+}
+
+export function decodeConversationRecord(record: StoredConversationRecord): ConversationRecord {
+  if ((record.providerId === null) !== (record.accountBindingId === null)) {
+    throw new Error("stored conversation provider provenance is incomplete");
+  }
+  const content = parseStoredValue(record.contentJson, "conversation content");
+  const provider =
+    record.providerId === null || record.accountBindingId === null
+      ? undefined
+      : {
+          providerId: record.providerId,
+          accountBindingId: record.accountBindingId,
+          ...(record.opaqueJson === null
+            ? {}
+            : { opaque: parseStoredValue(record.opaqueJson, "opaque provider history") }),
+        };
+  return freezeTree({
+    ...record.scope,
+    recordId: record.recordId,
+    kind: record.kind,
+    ...(record.effectId === null ? {} : { effectId: record.effectId }),
+    sequence: record.sequence,
+    content,
+    ...(provider === undefined ? {} : { provider }),
+  });
+}
+
+export function decodeConversationCut(cut: StoredConversationCut): ConversationRequestCut {
+  if (cut.records.length !== cut.recordSequences.length || cut.records.length > MAX_CUT_RECORDS) {
+    throw new Error("stored conversation request cut is incomplete");
+  }
+  const records = cut.records.map(decodeConversationRecord);
+  let bytes = 0;
+  for (const record of cut.records) {
+    bytes += Buffer.byteLength(record.contentJson);
+    if (record.opaqueJson !== null) bytes += Buffer.byteLength(record.opaqueJson);
+  }
+  if (bytes > MAX_CUT_BYTES)
+    throw new Error("stored conversation request cut exceeds its byte limit");
+  return freezeTree({
+    ...cut.scope,
+    requestId: cut.requestId,
+    providerId: cut.providerId,
+    accountBindingId: cut.accountBindingId,
+    sequence: cut.sequence,
+    records: Object.freeze(records),
+  });
+}
+
+export function parseStoredValue(source: string, label: string): ControlValue {
+  try {
+    return parseControlFrame(new TextEncoder().encode(`${source}\n`)).value;
+  } catch {
+    throw new Error(`stored ${label} is invalid`);
+  }
+}
+
+function freezeTree<T>(value: T, seen = new Set<object>()): T {
+  if (value === null || typeof value !== "object" || seen.has(value)) return value;
+  seen.add(value);
+  for (const child of Object.values(value)) freezeTree(child, seen);
+  return Object.freeze(value);
+}
+
+export const conversationLimits = Object.freeze({
+  maxRecordBytes: MAX_RECORD_BYTES,
+  maxCutRecords: MAX_CUT_RECORDS,
+  maxCutBytes: MAX_CUT_BYTES,
+});

@@ -1,0 +1,384 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+import {
+  JournalConflictError,
+  openJournal,
+  type ConversationScope,
+  type JournalScope,
+} from "./journal.ts";
+
+const identity = { runtimeId: "runtime-1", historyId: "history-1", sessionId: "session-1" };
+
+function journalScope(scope: ConversationScope): JournalScope {
+  return {
+    identity: scope.identity,
+    clientId: scope.clientId,
+    submissionId: scope.submissionId,
+  };
+}
+
+function conversationScope(submissionId: string, profileId = "profile-a"): ConversationScope {
+  return { identity, clientId: "client-1", submissionId, profileId };
+}
+
+it("conversation records preserve exact provenance and immutable request cuts", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-conversation-records-"));
+  const databasePath = join(root, "journal.sqlite");
+  let journal: Awaited<ReturnType<typeof openJournal>> | undefined;
+  try {
+    journal = await openJournal(databasePath);
+    const predecessor = conversationScope("submission-a");
+    const predecessorScope = journalScope(predecessor);
+    await journal.admit({
+      scope: predecessorScope,
+      payload: { profileId: "profile-a", text: "first" },
+    });
+    await journal.recordIntent(predecessorScope, "effect-a", { kind: "completed-tool" });
+    await journal.recordResult(predecessorScope, "effect-a", "completed");
+    const priorJournalSequence = await journal.lastSequence();
+    await journal.close();
+    journal = undefined;
+
+    // Model an existing supported journal from before the additive conversation tables existed.
+    const { DatabaseSync } = await import("node:sqlite");
+    const legacy = new DatabaseSync(databasePath);
+    try {
+      legacy.exec(
+        "DROP TABLE conversation_cuts_v1; DROP TABLE conversation_records_v1; DROP TABLE conversation_submissions_v1; DROP TABLE conversation_meta_v1;",
+      );
+    } finally {
+      legacy.close();
+    }
+
+    journal = await openJournal(databasePath);
+    expect(await journal.lastSequence()).toBe(priorJournalSequence);
+    expect(await journal.readSubmission(predecessorScope)).toMatchObject({
+      scope: predecessorScope,
+      admissionSequence: "1",
+      effects: [{ effectId: "effect-a", outcome: "completed" }],
+    });
+
+    await journal.conversation.appendRecord({
+      ...predecessor,
+      recordId: "user-a",
+      kind: "user-message",
+      content: { text: "first" },
+    });
+    await journal.recordIntent(predecessorScope, "effect-a-active", { kind: "active-tool" });
+    const current = conversationScope("submission-b");
+    const later = conversationScope("submission-c", "profile-b");
+    const isolated = {
+      ...conversationScope("submission-isolated", "profile-b"),
+      identity: { ...identity, sessionId: "session-2" },
+    };
+    await journal.admit({
+      scope: journalScope(current),
+      payload: { profileId: "profile-a", text: "second" },
+    });
+    await journal.conversation.appendRecord({
+      ...current,
+      recordId: "user-b",
+      kind: "user-message",
+      content: { text: "second" },
+    });
+    await journal.admit({
+      scope: journalScope(isolated),
+      payload: { profileId: "profile-b", text: "isolated" },
+    });
+    await journal.conversation.appendRecord({
+      ...isolated,
+      recordId: "user-isolated",
+      kind: "user-message",
+      content: { text: "isolated" },
+    });
+    await journal.conversation.appendRecord({
+      ...isolated,
+      recordId: "assistant-isolated",
+      kind: "assistant-message",
+      content: { text: "isolated reply" },
+      provider: { providerId: "provider-two", accountBindingId: "account-binding-two" },
+    });
+    expect(await journal.conversation.completeSubmission(isolated)).toBe(true);
+    await journal.admit({
+      scope: journalScope(later),
+      payload: { profileId: "profile-b", text: "later" },
+    });
+    await journal.conversation.appendRecord({
+      ...later,
+      recordId: "user-c",
+      kind: "user-message",
+      content: { text: "later" },
+    });
+    const firstCutInput = {
+      ...current,
+      requestId: "provider-request-1",
+      providerId: "provider-one",
+      accountBindingId: "account-binding-one",
+    };
+    await expect(journal.conversation.completeSubmission(predecessor)).rejects.toBeInstanceOf(
+      JournalConflictError,
+    );
+    await expect(journal.conversation.captureRequestCut(firstCutInput)).rejects.toBeInstanceOf(
+      JournalConflictError,
+    );
+    await journal.recordResult(predecessorScope, "effect-a-active", "completed");
+    await journal.conversation.appendRecord({
+      ...predecessor,
+      recordId: "tool-a",
+      kind: "tool-result",
+      effectId: "effect-a-active",
+      content: { result: "first tool finished" },
+    });
+
+    const opaqueHistory = {
+      parts: [
+        { type: "opaque-block", id: "block-a", bytes: [0, 17, 255] },
+        { type: "signature", value: "original-provider-value" },
+      ],
+    };
+    const predecessorReply = await journal.conversation.appendRecord({
+      ...predecessor,
+      recordId: "assistant-a",
+      kind: "assistant-message",
+      content: { text: "first reply" },
+      provider: {
+        providerId: "provider-one",
+        accountBindingId: "account-binding-one",
+        opaque: opaqueHistory,
+      },
+    });
+    expect({
+      kind: predecessorReply.kind,
+      content: predecessorReply.content,
+      provider: predecessorReply.provider ?? null,
+    }).toEqual({
+      kind: "assistant-message",
+      content: { text: "first reply" },
+      provider: {
+        providerId: "provider-one",
+        accountBindingId: "account-binding-one",
+        opaque: opaqueHistory,
+      },
+    });
+    await expect(
+      journal.conversation.appendRecord({
+        ...predecessor,
+        recordId: "assistant-a",
+        kind: "assistant-message",
+        content: { text: "changed reply" },
+        provider: { providerId: "provider-one", accountBindingId: "account-binding-one" },
+      }),
+    ).rejects.toBeInstanceOf(JournalConflictError);
+    await expect(
+      journal.conversation.appendRecord({
+        ...predecessor,
+        recordId: "credential-shaped-record",
+        kind: "assistant-message",
+        content: { text: "never persisted" },
+        provider: {
+          providerId: "provider-one",
+          accountBindingId: "account-binding-one",
+          opaque: opaqueHistory,
+          apiKey: "not-a-credential",
+        } as unknown as {
+          providerId: string;
+          accountBindingId: string;
+          opaque: typeof opaqueHistory;
+        },
+      }),
+    ).rejects.toThrow("conversation provider binding is invalid");
+    expect(await journal.conversation.completeSubmission(predecessor)).toBe(true);
+    expect(await journal.conversation.completeSubmission(predecessor)).toBe(false);
+    const completedIntentReplay = await journal.recordIntent(predecessorScope, "effect-a", {
+      kind: "completed-tool",
+    });
+    expect(completedIntentReplay).toMatchObject({
+      created: false,
+      sequence: "2",
+      effect: { effectId: "effect-a", outcome: "completed" },
+    });
+    await expect(
+      journal.recordIntent(predecessorScope, "effect-after-completion", { kind: "new-tool" }),
+    ).rejects.toBeInstanceOf(JournalConflictError);
+
+    const firstCut = await journal.conversation.captureRequestCut(firstCutInput);
+    expect([firstCut.providerId, firstCut.accountBindingId]).toStrictEqual([
+      "provider-one",
+      "account-binding-one",
+    ]);
+    expect(
+      firstCut.records.map(({ recordId, kind, content, effectId, provider }) => ({
+        recordId,
+        kind,
+        content,
+        effectId: effectId ?? null,
+        provider: provider ?? null,
+      })),
+    ).toEqual([
+      {
+        recordId: "user-a",
+        kind: "user-message",
+        content: { text: "first" },
+        effectId: null,
+        provider: null,
+      },
+      {
+        recordId: "tool-a",
+        kind: "tool-result",
+        content: { result: "first tool finished" },
+        effectId: "effect-a-active",
+        provider: null,
+      },
+      {
+        recordId: "assistant-a",
+        kind: "assistant-message",
+        content: { text: "first reply" },
+        effectId: null,
+        provider: {
+          providerId: "provider-one",
+          accountBindingId: "account-binding-one",
+          opaque: opaqueHistory,
+        },
+      },
+      {
+        recordId: "user-b",
+        kind: "user-message",
+        content: { text: "second" },
+        effectId: null,
+        provider: null,
+      },
+    ]);
+
+    await journal.recordIntent(journalScope(current), "effect-b", { kind: "pending-tool" });
+    await expect(
+      journal.conversation.appendRecord({
+        ...current,
+        recordId: "tool-b",
+        kind: "tool-result",
+        effectId: "effect-b",
+        content: { result: "unknown" },
+      }),
+    ).rejects.toBeInstanceOf(JournalConflictError);
+    await expect(journal.conversation.completeSubmission(current)).rejects.toBeInstanceOf(
+      JournalConflictError,
+    );
+    await expect(
+      journal.conversation.captureRequestCut({ ...firstCutInput, requestId: "provider-request-2" }),
+    ).rejects.toBeInstanceOf(JournalConflictError);
+
+    await journal.recordResult(journalScope(current), "effect-b", "completed");
+    await journal.conversation.appendRecord({
+      ...current,
+      recordId: "tool-b",
+      kind: "tool-result",
+      effectId: "effect-b",
+      content: { result: "known" },
+    });
+    const secondCutInput = { ...firstCutInput, requestId: "provider-request-2" };
+    const secondCut = await journal.conversation.captureRequestCut(secondCutInput);
+    expect(
+      secondCut.records.map(({ submissionId, recordId, kind, content, effectId }) => [
+        submissionId,
+        recordId,
+        kind,
+        content,
+        effectId ?? null,
+      ]),
+    ).toEqual([
+      ["submission-a", "user-a", "user-message", { text: "first" }, null],
+      [
+        "submission-a",
+        "tool-a",
+        "tool-result",
+        { result: "first tool finished" },
+        "effect-a-active",
+      ],
+      ["submission-a", "assistant-a", "assistant-message", { text: "first reply" }, null],
+      ["submission-b", "user-b", "user-message", { text: "second" }, null],
+      ["submission-b", "tool-b", "tool-result", { result: "known" }, "effect-b"],
+    ]);
+    await expect(
+      journal.conversation.captureRequestCut({
+        ...secondCutInput,
+        accountBindingId: "different-account-binding",
+      }),
+    ).rejects.toBeInstanceOf(JournalConflictError);
+
+    await journal.conversation.appendRecord({
+      ...current,
+      recordId: "assistant-b-followup",
+      kind: "assistant-message",
+      content: { text: "continued" },
+      provider: { providerId: "provider-one", accountBindingId: "account-binding-one" },
+    });
+    expect(await journal.conversation.captureRequestCut(secondCutInput)).toStrictEqual(secondCut);
+    const thirdCut = await journal.conversation.captureRequestCut({
+      ...firstCutInput,
+      requestId: "provider-request-3",
+    });
+    const finalReply = thirdCut.records.at(-1);
+    expect(finalReply && { kind: finalReply.kind, content: finalReply.content }).toEqual({
+      kind: "assistant-message",
+      content: { text: "continued" },
+    });
+    expect(await journal.conversation.completeSubmission(current)).toBe(true);
+
+    const laterCut = await journal.conversation.captureRequestCut({
+      ...later,
+      requestId: "provider-request-c",
+      providerId: "provider-two",
+      accountBindingId: "account-binding-two",
+    });
+    expect([laterCut.providerId, laterCut.accountBindingId]).toStrictEqual([
+      "provider-two",
+      "account-binding-two",
+    ]);
+    expect(laterCut.records.find(({ recordId }) => recordId === "assistant-a")?.provider).toEqual({
+      providerId: "provider-one",
+      accountBindingId: "account-binding-one",
+      opaque: opaqueHistory,
+    });
+    expect(
+      laterCut.records.map(({ submissionId, profileId, recordId }) => [
+        submissionId,
+        profileId,
+        recordId,
+      ]),
+    ).toStrictEqual([
+      ["submission-a", "profile-a", "user-a"],
+      ["submission-a", "profile-a", "tool-a"],
+      ["submission-a", "profile-a", "assistant-a"],
+      ["submission-b", "profile-a", "user-b"],
+      ["submission-b", "profile-a", "tool-b"],
+      ["submission-b", "profile-a", "assistant-b-followup"],
+      ["submission-c", "profile-b", "user-c"],
+    ]);
+
+    await journal.close();
+    journal = await openJournal(databasePath);
+    expect(await journal.conversation.readRequestCut(current, "provider-request-1")).toStrictEqual(
+      firstCut,
+    );
+    expect(await journal.conversation.readRequestCut(current, "provider-request-2")).toStrictEqual(
+      secondCut,
+    );
+    expect(await journal.conversation.readRequestCut(later, "provider-request-c")).toStrictEqual(
+      laterCut,
+    );
+    expect(await journal.readSubmission(predecessorScope)).toMatchObject({
+      admissionSequence: "1",
+      effects: [
+        { effectId: "effect-a", outcome: "completed" },
+        { effectId: "effect-a-active", outcome: "completed" },
+      ],
+    });
+  } finally {
+    try {
+      await journal?.close();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+});

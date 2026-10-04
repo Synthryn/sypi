@@ -1,12 +1,33 @@
 import { parentPort, workerData } from "node:worker_threads";
 import type { DatabaseSync } from "node:sqlite";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
+import type {
+  ConversationCutRequest,
+  ConversationRecordKind,
+  ConversationScope,
+  ConversationWrite,
+  StoredConversationCut,
+  StoredConversationRecord,
+} from "./conversation.ts";
 
 const SQLITE_VERSION = "3.51.3";
 const SQLITE_SOURCE_ID =
   "2026-03-13 10:38:09 737ae4a34738ffa0c3ff7f9bb18df914dd1cad163f28fd6b6e114a344fe6d618";
 const FORMAT = "journal-candidate-v1";
+const CONVERSATION_FORMAT = "conversation-records-v1";
 const MAX_SEQUENCE_DIGITS = 128;
+const MAX_CONVERSATION_RECORDS = 128;
+const MAX_CONVERSATION_BYTES = 4 * 1_048_576;
+const CONVERSATION_TABLES = [
+  "conversation_cuts_v1",
+  "conversation_meta_v1",
+  "conversation_records_v1",
+  "conversation_submissions_v1",
+] as const;
+const CONVERSATION_INDEXES = [
+  "conversation_records_session_profile_sequence_v1",
+  "conversation_submissions_session_order_v1",
+] as const;
 
 export type EffectOutcome = "completed" | "failed" | "cancelled";
 export type RecoveryState = "pending" | "outcome-unknown" | "completed" | "terminal";
@@ -41,6 +62,10 @@ export interface JournalSubmission {
   readonly effects: readonly JournalEffect[];
 }
 
+export interface ConversationCompletion {
+  readonly completed: boolean;
+}
+
 export interface JournalTransition {
   readonly created: boolean;
   readonly sequence: string;
@@ -63,6 +88,14 @@ export type JournalCommand =
       readonly outcome: EffectOutcome;
     }
   | { readonly type: "read"; readonly scope: JournalScope }
+  | { readonly type: "conversation-append"; readonly write: ConversationWrite }
+  | { readonly type: "conversation-complete"; readonly scope: ConversationScope }
+  | { readonly type: "conversation-capture-cut"; readonly request: ConversationCutRequest }
+  | {
+      readonly type: "conversation-read-cut";
+      readonly scope: ConversationScope;
+      readonly requestId: string;
+    }
   | { readonly type: "last-sequence" }
   | { readonly type: "close" };
 
@@ -95,6 +128,36 @@ interface RawEffect {
 
 interface RawSequence {
   readonly value: string;
+}
+
+interface RawConversationSubmission {
+  readonly profile_id: string;
+  readonly admission_sequence: string;
+  readonly completed: number;
+}
+
+interface RawConversationRecord {
+  readonly sequence: string;
+  readonly runtime_id: string;
+  readonly history_id: string;
+  readonly session_id: string;
+  readonly client_id: string;
+  readonly profile_id: string;
+  readonly submission_id: string;
+  readonly record_id: string;
+  readonly kind: ConversationRecordKind;
+  readonly effect_id: string | null;
+  readonly content_json: string;
+  readonly provider_id: string | null;
+  readonly account_binding_id: string | null;
+  readonly opaque_json: string | null;
+}
+
+interface RawConversationCut {
+  readonly provider_id: string;
+  readonly account_binding_id: string;
+  readonly sequence: string;
+  readonly record_sequences_json: string;
 }
 
 class JournalConflictError extends Error {
@@ -281,6 +344,16 @@ function recordIntent(
       return { created: false, sequence: effect.intentSequence, submission, effect };
     }
 
+    const completedConversation = database
+      .prepare(
+        `SELECT 1 AS present FROM conversation_submissions_v1
+         WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND client_id = ?
+           AND submission_id = ? AND completed = 1 LIMIT 1`,
+      )
+      .get(...identityValues(scope));
+    if (completedConversation)
+      conflict("completed conversation submissions cannot start another effect");
+
     const sequence = nextSequence(database);
     database
       .prepare(
@@ -339,6 +412,674 @@ function recordResult(
   });
 }
 
+function conversationScopeValues(scope: ConversationScope): readonly string[] {
+  return [...identityValues(scope), scope.profileId];
+}
+
+function assertConversationScope(scope: ConversationScope): void {
+  const fields = [...identityValues(scope), scope.profileId];
+  if (
+    fields.some(
+      (value) =>
+        typeof value !== "string" ||
+        value.length === 0 ||
+        value.length > 256 ||
+        value.includes("\0"),
+    )
+  ) {
+    throw new TypeError("conversation identity is invalid");
+  }
+}
+
+function conversationSubmission(
+  database: Database,
+  scope: ConversationScope,
+): RawConversationSubmission | undefined {
+  const row = database
+    .prepare(
+      `SELECT profile_id, admission_sequence, completed FROM conversation_submissions_v1
+       WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND client_id = ? AND submission_id = ?`,
+    )
+    .get(...identityValues(scope)) as RawConversationSubmission | undefined;
+  if (row && row.profile_id !== scope.profileId) {
+    conflict("conversation submission is already bound to another profile");
+  }
+  return row;
+}
+
+function ensureConversationSubmission(
+  database: Database,
+  scope: ConversationScope,
+): RawConversationSubmission {
+  assertConversationScope(scope);
+  const journalSubmission = findSubmission(database, scope);
+  if (!journalSubmission) throw new Error("conversation submission is not admitted");
+  const existing = conversationSubmission(database, scope);
+  if (existing) {
+    if (existing.admission_sequence !== journalSubmission.admission_sequence) {
+      throw new Error("conversation submission sequence does not match its journal admission");
+    }
+    return existing;
+  }
+  database
+    .prepare(
+      `INSERT INTO conversation_submissions_v1 (
+        runtime_id, history_id, session_id, client_id, submission_id,
+        profile_id, admission_sequence, completed
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 0)`,
+    )
+    .run(...identityValues(scope), scope.profileId, journalSubmission.admission_sequence);
+  return {
+    profile_id: scope.profileId,
+    admission_sequence: journalSubmission.admission_sequence,
+    completed: 0,
+  };
+}
+
+function conversationSequence(database: Database): string {
+  const row = database
+    .prepare("SELECT value FROM conversation_meta_v1 WHERE key = 'last_sequence'")
+    .get() as RawSequence | undefined;
+  if (!row || !validSequence(row.value)) {
+    throw new Error("conversation sequence metadata is invalid");
+  }
+  return row.value;
+}
+
+function nextConversationSequence(database: Database): string {
+  const next = (BigInt(conversationSequence(database)) + 1n).toString();
+  if (!validSequence(next)) throw new RangeError("conversation sequence exhausted");
+  return next;
+}
+
+function advanceConversationSequence(database: Database, sequence: string): void {
+  const updated = database
+    .prepare("UPDATE conversation_meta_v1 SET value = ? WHERE key = 'last_sequence'")
+    .run(sequence);
+  if (updated.changes !== 1 && updated.changes !== 1n) {
+    throw new Error("conversation sequence metadata is missing");
+  }
+}
+
+function mapConversationRecord(row: RawConversationRecord): StoredConversationRecord {
+  return {
+    scope: {
+      identity: {
+        runtimeId: row.runtime_id,
+        historyId: row.history_id,
+        sessionId: row.session_id,
+      },
+      clientId: row.client_id,
+      profileId: row.profile_id,
+      submissionId: row.submission_id,
+    },
+    recordId: row.record_id,
+    kind: row.kind,
+    effectId: row.effect_id,
+    sequence: row.sequence,
+    contentJson: row.content_json,
+    providerId: row.provider_id,
+    accountBindingId: row.account_binding_id,
+    opaqueJson: row.opaque_json,
+  };
+}
+
+function findConversationRecord(
+  database: Database,
+  scope: ConversationScope,
+  recordId: string,
+): RawConversationRecord | undefined {
+  return database
+    .prepare(
+      `SELECT sequence, runtime_id, history_id, session_id, client_id, profile_id,
+        submission_id, record_id, kind, effect_id, content_json, provider_id, account_binding_id, opaque_json
+       FROM conversation_records_v1
+       WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND client_id = ?
+         AND submission_id = ? AND profile_id = ? AND record_id = ?`,
+    )
+    .get(...conversationScopeValues(scope), recordId) as RawConversationRecord | undefined;
+}
+
+function sameConversationWrite(row: RawConversationRecord, write: ConversationWrite): boolean {
+  return (
+    row.kind === write.kind &&
+    row.effect_id === write.effectId &&
+    row.content_json === write.contentJson &&
+    row.provider_id === write.providerId &&
+    row.account_binding_id === write.accountBindingId &&
+    row.opaque_json === write.opaqueJson
+  );
+}
+
+function appendConversationRecord(
+  database: Database,
+  write: ConversationWrite,
+): StoredConversationRecord {
+  return transaction(database, () => {
+    assertConversationScope(write.scope);
+    if (
+      typeof write.recordId !== "string" ||
+      write.recordId.length === 0 ||
+      write.recordId.length > 256 ||
+      write.recordId.includes("\0")
+    ) {
+      throw new TypeError("conversation record identity is invalid");
+    }
+    if (
+      !(["user-message", "assistant-message", "tool-result"] as const).includes(write.kind) ||
+      typeof write.contentJson !== "string" ||
+      Buffer.byteLength(write.contentJson) > 1_048_576 ||
+      (write.providerId !== null && typeof write.providerId !== "string") ||
+      (write.accountBindingId !== null && typeof write.accountBindingId !== "string") ||
+      (write.opaqueJson !== null && typeof write.opaqueJson !== "string") ||
+      (write.effectId !== null && typeof write.effectId !== "string") ||
+      (write.kind === "tool-result") !== (write.effectId !== null) ||
+      (write.providerId === null) !== (write.accountBindingId === null) ||
+      (write.providerId === null && write.opaqueJson !== null)
+    ) {
+      throw new TypeError("conversation record is invalid");
+    }
+    if (
+      (write.providerId !== null &&
+        (write.providerId.length === 0 ||
+          write.providerId.length > 256 ||
+          write.providerId.includes("\0"))) ||
+      (write.accountBindingId !== null &&
+        (write.accountBindingId.length === 0 ||
+          write.accountBindingId.length > 256 ||
+          write.accountBindingId.includes("\0"))) ||
+      (write.opaqueJson !== null && Buffer.byteLength(write.opaqueJson) > 1_048_576)
+    ) {
+      throw new TypeError("conversation provider data is invalid");
+    }
+
+    const submission = ensureConversationSubmission(database, write.scope);
+    const duplicate = findConversationRecord(database, write.scope, write.recordId);
+    if (duplicate) {
+      if (!sameConversationWrite(duplicate, write)) {
+        conflict("conversation record identity was already stored with different content");
+      }
+      return mapConversationRecord(duplicate);
+    }
+    if (submission.completed !== 0) conflict("completed conversation submissions are immutable");
+    if (write.kind === "user-message") {
+      const existingUser = database
+        .prepare(
+          `SELECT 1 AS present FROM conversation_records_v1
+           WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND client_id = ?
+             AND submission_id = ? AND profile_id = ? AND kind = 'user-message' LIMIT 1`,
+        )
+        .get(...conversationScopeValues(write.scope));
+      if (existingUser) conflict("conversation submission already has its user message");
+    }
+
+    const totalBytes =
+      Buffer.byteLength(write.contentJson) +
+      (write.opaqueJson === null ? 0 : Buffer.byteLength(write.opaqueJson));
+    if (totalBytes > 1_048_576) throw new RangeError("conversation record exceeds its byte limit");
+    if (write.kind === "assistant-message" && write.providerId === null) {
+      throw new TypeError("assistant conversation record requires provider/account provenance");
+    }
+    if (write.kind === "tool-result") {
+      if (write.effectId === null)
+        throw new TypeError("tool-result record requires an effect identity");
+      const result = database
+        .prepare(
+          `SELECT result_sequence, outcome FROM journal_effects
+           WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND client_id = ?
+             AND submission_id = ? AND effect_id = ?`,
+        )
+        .get(...identityValues(write.scope), write.effectId) as
+        | { readonly result_sequence: string | null; readonly outcome: EffectOutcome | null }
+        | undefined;
+      if (!result || result.result_sequence === null || result.outcome === null) {
+        conflict("tool result cannot be stored before its journaled effect has a known result");
+      }
+    }
+    if (write.kind === "user-message" && write.providerId !== null) {
+      throw new TypeError("user conversation record cannot contain provider data");
+    }
+    if (write.opaqueJson !== null && write.providerId === null) {
+      throw new TypeError("opaque provider history requires provider/account provenance");
+    }
+
+    const sequence = nextConversationSequence(database);
+    database
+      .prepare(
+        `INSERT INTO conversation_records_v1 (
+          sequence, runtime_id, history_id, session_id, client_id, submission_id, profile_id,
+          record_id, kind, effect_id, content_json, provider_id, account_binding_id, opaque_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        sequence,
+        ...identityValues(write.scope),
+        write.scope.profileId,
+        write.recordId,
+        write.kind,
+        write.effectId,
+        write.contentJson,
+        write.providerId,
+        write.accountBindingId,
+        write.opaqueJson,
+      );
+    advanceConversationSequence(database, sequence);
+    const record = findConversationRecord(database, write.scope, write.recordId);
+    if (!record) throw new Error("conversation record insert failed");
+    return mapConversationRecord(record);
+  });
+}
+
+function completeConversationSubmission(
+  database: Database,
+  scope: ConversationScope,
+): ConversationCompletion {
+  return transaction(database, () => {
+    const submission = conversationSubmission(database, scope);
+    if (!submission) throw new Error("conversation submission has no stored user message");
+    const journalSubmission = findSubmission(database, scope);
+    if (
+      !journalSubmission ||
+      journalSubmission.admission_sequence !== submission.admission_sequence
+    ) {
+      throw new Error("conversation submission no longer matches its journal admission");
+    }
+    if (submission.completed !== 0) return { completed: false };
+    const user = database
+      .prepare(
+        `SELECT 1 AS present FROM conversation_records_v1
+         WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND client_id = ?
+           AND submission_id = ? AND profile_id = ? AND kind = 'user-message' LIMIT 1`,
+      )
+      .get(...conversationScopeValues(scope));
+    if (!user) throw new Error("conversation submission has no stored user message");
+    const unresolvedEffect = database
+      .prepare(
+        `SELECT 1 AS present FROM journal_effects
+         WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND client_id = ?
+           AND submission_id = ? AND outcome IS NULL LIMIT 1`,
+      )
+      .get(...identityValues(scope));
+    if (unresolvedEffect) conflict("conversation submission has an effect with unknown outcome");
+    const updated = database
+      .prepare(
+        `UPDATE conversation_submissions_v1 SET completed = 1
+         WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND client_id = ?
+           AND submission_id = ? AND profile_id = ? AND completed = 0`,
+      )
+      .run(...conversationScopeValues(scope));
+    if (updated.changes !== 1 && updated.changes !== 1n) {
+      throw new Error("conversation completion state changed unexpectedly");
+    }
+    return { completed: true };
+  });
+}
+
+function assertNoUnknownConversationEffect(database: Database, scope: ConversationScope): void {
+  const unresolvedEffect = database
+    .prepare(
+      `SELECT 1 AS present FROM journal_effects
+       WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND client_id = ?
+         AND submission_id = ? AND outcome IS NULL LIMIT 1`,
+    )
+    .get(...identityValues(scope));
+  if (unresolvedEffect)
+    conflict("conversation request cut cannot include an unknown effect outcome");
+}
+
+function readConversationCut(
+  database: Database,
+  scope: ConversationScope,
+  requestId: string,
+): StoredConversationCut | undefined {
+  const row = database
+    .prepare(
+      `SELECT provider_id, account_binding_id, sequence, record_sequences_json
+       FROM conversation_cuts_v1
+       WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND client_id = ?
+         AND submission_id = ? AND profile_id = ? AND request_id = ?`,
+    )
+    .get(...conversationScopeValues(scope), requestId) as RawConversationCut | undefined;
+  if (!row) return undefined;
+  if (Buffer.byteLength(row.record_sequences_json) > MAX_CONVERSATION_RECORDS * 132) {
+    throw new Error("stored conversation request cut exceeds its identity limit");
+  }
+  let recordSequences: unknown;
+  try {
+    recordSequences = JSON.parse(row.record_sequences_json) as unknown;
+  } catch {
+    throw new Error("stored conversation request cut identity is invalid");
+  }
+  if (
+    !Array.isArray(recordSequences) ||
+    recordSequences.length > MAX_CONVERSATION_RECORDS ||
+    recordSequences.some((sequence) => typeof sequence !== "string" || !validSequence(sequence)) ||
+    new Set(recordSequences).size !== recordSequences.length
+  ) {
+    throw new Error("stored conversation request cut identity is invalid");
+  }
+  const sequences = recordSequences as string[];
+  const rows =
+    sequences.length === 0
+      ? []
+      : (database
+          .prepare(
+            `SELECT sequence, runtime_id, history_id, session_id, client_id, profile_id,
+              submission_id, record_id, kind, effect_id, content_json, provider_id, account_binding_id, opaque_json
+             FROM conversation_records_v1 WHERE sequence IN (${sequences.map(() => "?").join(", ")})
+             ORDER BY length(sequence), sequence`,
+          )
+          .all(...sequences) as unknown as RawConversationRecord[]);
+  if (rows.length !== sequences.length) {
+    throw new Error("stored conversation request cut is incomplete");
+  }
+  const bySequence = new Map(rows.map((record) => [record.sequence, record]));
+  const records: StoredConversationRecord[] = [];
+  let totalBytes = 0;
+  for (const sequence of sequences) {
+    const record = bySequence.get(sequence);
+    if (
+      !record ||
+      record.runtime_id !== scope.identity.runtimeId ||
+      record.history_id !== scope.identity.historyId ||
+      record.session_id !== scope.identity.sessionId
+    ) {
+      throw new Error("stored conversation request cut crossed its session boundary");
+    }
+    totalBytes += Buffer.byteLength(record.content_json);
+    if (record.opaque_json !== null) totalBytes += Buffer.byteLength(record.opaque_json);
+    if (totalBytes > MAX_CONVERSATION_BYTES) {
+      throw new Error("stored conversation request cut exceeds its byte limit");
+    }
+    records.push(mapConversationRecord(record));
+  }
+  return {
+    scope,
+    requestId,
+    providerId: row.provider_id,
+    accountBindingId: row.account_binding_id,
+    sequence: row.sequence,
+    recordSequences: sequences,
+    records,
+  };
+}
+
+function captureConversationCut(
+  database: Database,
+  request: ConversationCutRequest,
+): StoredConversationCut {
+  return transaction(database, () => {
+    assertConversationScope(request.scope);
+    if (
+      typeof request.requestId !== "string" ||
+      request.requestId.length === 0 ||
+      request.requestId.length > 256 ||
+      request.requestId.includes("\0") ||
+      typeof request.providerId !== "string" ||
+      request.providerId.length === 0 ||
+      request.providerId.length > 256 ||
+      request.providerId.includes("\0") ||
+      typeof request.accountBindingId !== "string" ||
+      request.accountBindingId.length === 0 ||
+      request.accountBindingId.length > 256 ||
+      request.accountBindingId.includes("\0")
+    ) {
+      throw new TypeError("conversation request cut identity is invalid");
+    }
+    const existing = readConversationCut(database, request.scope, request.requestId);
+    if (existing) {
+      if (
+        existing.providerId !== request.providerId ||
+        existing.accountBindingId !== request.accountBindingId
+      ) {
+        conflict("conversation request identity was already captured for another provider account");
+      }
+      return existing;
+    }
+
+    const current = ensureConversationSubmission(database, request.scope);
+    if (current.completed !== 0)
+      conflict("completed conversation submissions cannot start another request");
+    const journalSubmission = findSubmission(database, request.scope);
+    if (!journalSubmission || journalSubmission.admission_sequence !== current.admission_sequence) {
+      throw new Error("conversation submission no longer matches its journal admission");
+    }
+    if (!validSequence(current.admission_sequence)) {
+      throw new Error("conversation submission admission sequence is invalid");
+    }
+    assertNoUnknownConversationEffect(database, request.scope);
+
+    const incompletePredecessor = database
+      .prepare(
+        `SELECT 1 AS present
+         FROM journal_submissions AS prior
+         LEFT JOIN conversation_submissions_v1 AS conversation
+           ON conversation.runtime_id = prior.runtime_id
+          AND conversation.history_id = prior.history_id
+          AND conversation.session_id = prior.session_id
+          AND conversation.client_id = prior.client_id
+          AND conversation.submission_id = prior.submission_id
+         WHERE prior.runtime_id = ? AND prior.history_id = ? AND prior.session_id = ?
+           AND (length(prior.admission_sequence) < length(?) OR
+                (length(prior.admission_sequence) = length(?) AND prior.admission_sequence < ?))
+           AND (conversation.submission_id IS NULL OR conversation.completed != 1)
+         LIMIT 1`,
+      )
+      .get(
+        request.scope.identity.runtimeId,
+        request.scope.identity.historyId,
+        request.scope.identity.sessionId,
+        current.admission_sequence,
+        current.admission_sequence,
+        current.admission_sequence,
+      );
+    if (incompletePredecessor) {
+      conflict("conversation request cut is unavailable until every earlier submission completes");
+    }
+
+    const highWater = conversationSequence(database);
+    const recordRows = database
+      .prepare(
+        `SELECT record.sequence, record.runtime_id, record.history_id, record.session_id,
+          record.client_id, record.profile_id, record.submission_id, record.record_id,
+          record.kind, record.effect_id, record.content_json, record.provider_id, record.account_binding_id, record.opaque_json
+         FROM conversation_records_v1 AS record
+         JOIN conversation_submissions_v1 AS submission
+           ON submission.runtime_id = record.runtime_id
+          AND submission.history_id = record.history_id
+          AND submission.session_id = record.session_id
+          AND submission.client_id = record.client_id
+          AND submission.submission_id = record.submission_id
+          AND submission.profile_id = record.profile_id
+         WHERE record.runtime_id = ? AND record.history_id = ? AND record.session_id = ? AND
+           (length(record.sequence) < length(?) OR
+            (length(record.sequence) = length(?) AND record.sequence <= ?))
+           AND (record.client_id = ? AND record.submission_id = ? OR
+                (submission.completed = 1 AND
+                 (length(submission.admission_sequence) < length(?) OR
+                  (length(submission.admission_sequence) = length(?) AND
+                   submission.admission_sequence < ?))))
+         ORDER BY length(submission.admission_sequence), submission.admission_sequence,
+           length(record.sequence), record.sequence LIMIT ?`,
+      )
+      .all(
+        request.scope.identity.runtimeId,
+        request.scope.identity.historyId,
+        request.scope.identity.sessionId,
+        highWater,
+        highWater,
+        highWater,
+        request.scope.clientId,
+        request.scope.submissionId,
+        current.admission_sequence,
+        current.admission_sequence,
+        current.admission_sequence,
+        MAX_CONVERSATION_RECORDS + 1,
+      ) as unknown as RawConversationRecord[];
+    if (recordRows.length > MAX_CONVERSATION_RECORDS) {
+      throw new RangeError("conversation request cut exceeds its record limit");
+    }
+    if (
+      !recordRows.some(
+        (record) =>
+          record.client_id === request.scope.clientId &&
+          record.submission_id === request.scope.submissionId &&
+          record.kind === "user-message",
+      )
+    ) {
+      throw new Error("conversation request cut has no submitted user message");
+    }
+    const totalBytes = recordRows.reduce(
+      (total, record) =>
+        total +
+        Buffer.byteLength(record.content_json) +
+        (record.opaque_json === null ? 0 : Buffer.byteLength(record.opaque_json)),
+      0,
+    );
+    if (totalBytes > MAX_CONVERSATION_BYTES) {
+      throw new RangeError("conversation request cut exceeds its byte limit");
+    }
+    const recordSequences = recordRows.map((record) => record.sequence);
+    database
+      .prepare(
+        `INSERT INTO conversation_cuts_v1 (
+          runtime_id, history_id, session_id, client_id, submission_id, profile_id,
+          request_id, provider_id, account_binding_id, sequence, record_sequences_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        ...conversationScopeValues(request.scope),
+        request.requestId,
+        request.providerId,
+        request.accountBindingId,
+        highWater,
+        JSON.stringify(recordSequences),
+      );
+    const cut = readConversationCut(database, request.scope, request.requestId);
+    if (!cut) throw new Error("conversation request cut insert failed");
+    return cut;
+  });
+}
+
+function createConversationSchema(database: Database): void {
+  database.exec(`
+    CREATE TABLE conversation_meta_v1 (
+      key TEXT PRIMARY KEY CHECK(key IN ('format', 'last_sequence')),
+      value TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE conversation_submissions_v1 (
+      runtime_id TEXT NOT NULL,
+      history_id TEXT NOT NULL,
+      session_id TEXT NOT NULL,
+      client_id TEXT NOT NULL,
+      submission_id TEXT NOT NULL,
+      profile_id TEXT NOT NULL,
+      admission_sequence TEXT NOT NULL,
+      completed INTEGER NOT NULL CHECK(completed IN (0, 1)),
+      PRIMARY KEY(runtime_id, history_id, session_id, client_id, submission_id),
+      UNIQUE(runtime_id, history_id, session_id, client_id, submission_id, profile_id),
+      FOREIGN KEY(runtime_id, history_id, session_id, client_id, submission_id)
+        REFERENCES journal_submissions(runtime_id, history_id, session_id, client_id, submission_id)
+    ) STRICT;
+    CREATE INDEX conversation_submissions_session_order_v1
+      ON conversation_submissions_v1(
+        runtime_id, history_id, session_id, length(admission_sequence), admission_sequence
+      );
+    CREATE TABLE conversation_records_v1 (
+      sequence TEXT PRIMARY KEY CHECK(
+        length(sequence) BETWEEN 1 AND ${MAX_SEQUENCE_DIGITS} AND
+        sequence NOT GLOB '*[^0-9]*' AND (sequence = '0' OR substr(sequence, 1, 1) <> '0')
+      ),
+      runtime_id TEXT NOT NULL,
+      history_id TEXT NOT NULL,
+      session_id TEXT NOT NULL,
+      client_id TEXT NOT NULL,
+      submission_id TEXT NOT NULL,
+      profile_id TEXT NOT NULL,
+      record_id TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK(kind IN ('user-message', 'assistant-message', 'tool-result')),
+      effect_id TEXT,
+      content_json TEXT NOT NULL,
+      provider_id TEXT,
+      account_binding_id TEXT,
+      opaque_json TEXT,
+      UNIQUE(runtime_id, history_id, session_id, client_id, submission_id, profile_id, record_id),
+      CHECK((provider_id IS NULL) = (account_binding_id IS NULL)),
+      CHECK(opaque_json IS NULL OR provider_id IS NOT NULL),
+      CHECK((kind = 'tool-result' AND effect_id IS NOT NULL) OR
+            (kind <> 'tool-result' AND effect_id IS NULL)),
+      CHECK((kind = 'assistant-message' AND provider_id IS NOT NULL) OR
+            (kind <> 'assistant-message' AND provider_id IS NULL OR kind = 'tool-result')),
+      CHECK(kind <> 'user-message' OR provider_id IS NULL),
+      FOREIGN KEY(runtime_id, history_id, session_id, client_id, submission_id, profile_id)
+        REFERENCES conversation_submissions_v1(
+          runtime_id, history_id, session_id, client_id, submission_id, profile_id
+        )
+    ) STRICT;
+    CREATE INDEX conversation_records_session_profile_sequence_v1
+      ON conversation_records_v1(runtime_id, history_id, session_id, profile_id, length(sequence), sequence);
+    CREATE TABLE conversation_cuts_v1 (
+      runtime_id TEXT NOT NULL,
+      history_id TEXT NOT NULL,
+      session_id TEXT NOT NULL,
+      client_id TEXT NOT NULL,
+      submission_id TEXT NOT NULL,
+      profile_id TEXT NOT NULL,
+      request_id TEXT NOT NULL,
+      provider_id TEXT NOT NULL,
+      account_binding_id TEXT NOT NULL,
+      sequence TEXT NOT NULL CHECK(
+        length(sequence) BETWEEN 1 AND ${MAX_SEQUENCE_DIGITS} AND
+        sequence NOT GLOB '*[^0-9]*' AND (sequence = '0' OR substr(sequence, 1, 1) <> '0')
+      ),
+      record_sequences_json TEXT NOT NULL CHECK(length(record_sequences_json) <= ${MAX_CONVERSATION_RECORDS * 132}),
+      PRIMARY KEY(runtime_id, history_id, session_id, client_id, submission_id, profile_id, request_id),
+      FOREIGN KEY(runtime_id, history_id, session_id, client_id, submission_id, profile_id)
+        REFERENCES conversation_submissions_v1(
+          runtime_id, history_id, session_id, client_id, submission_id, profile_id
+        )
+    ) STRICT;
+    INSERT INTO conversation_meta_v1(key, value)
+      VALUES ('format', '${CONVERSATION_FORMAT}'), ('last_sequence', '0');
+  `);
+}
+
+function isExactSchema(
+  objects: readonly { readonly name: string }[],
+  names: readonly string[],
+): boolean {
+  const actual = objects.map(({ name }) => name).toSorted();
+  const expected = [...names].toSorted();
+  return (
+    actual.length === expected.length && actual.every((name, index) => name === expected[index])
+  );
+}
+
+function validateConversationSchema(database: Database): void {
+  const rows = database.prepare("SELECT key, value FROM conversation_meta_v1").all() as {
+    readonly key: string;
+    readonly value: string;
+  }[];
+  const values = new Map(rows.map(({ key, value }) => [key, value]));
+  const sequence = values.get("last_sequence");
+  if (
+    rows.length !== 2 ||
+    values.get("format") !== CONVERSATION_FORMAT ||
+    !sequence ||
+    !validSequence(sequence)
+  ) {
+    throw new Error("unsupported or invalid SQLite conversation schema");
+  }
+  const lastRecord = database
+    .prepare(
+      "SELECT sequence FROM conversation_records_v1 ORDER BY length(sequence) DESC, sequence DESC LIMIT 1",
+    )
+    .get() as { readonly sequence: string } | undefined;
+  if ((lastRecord?.sequence ?? "0") !== sequence) {
+    throw new Error("conversation sequence metadata does not match its records");
+  }
+}
+
 async function openDatabase(
   databasePath: string,
 ): Promise<{ database: Database; build: JournalBuild }> {
@@ -362,12 +1103,19 @@ async function openDatabase(
         "SELECT name FROM sqlite_schema WHERE type IN ('table', 'view', 'trigger', 'index') AND name NOT LIKE 'sqlite_%' ORDER BY name",
       )
       .all() as { readonly name: string }[];
-    const expectedTables = [
+    const baseSchemaObjects = [
       "journal_effects",
       "journal_events",
       "journal_meta",
       "journal_submissions",
     ];
+    const currentConversationSchemaObjects = [
+      ...baseSchemaObjects,
+      ...CONVERSATION_TABLES,
+      ...CONVERSATION_INDEXES,
+    ];
+    const baseSchema = isExactSchema(objects, baseSchemaObjects);
+    const currentConversationSchema = isExactSchema(objects, currentConversationSchemaObjects);
     if (objects.length === 0) {
       const mode = database.prepare("PRAGMA journal_mode = WAL").get() as
         | { readonly journal_mode: string }
@@ -421,11 +1169,9 @@ async function openDatabase(
           INSERT INTO journal_meta(key, value) VALUES ('format', '${FORMAT}'), ('last_sequence', '0');
         `);
       });
+      transaction(database, () => createConversationSchema(database));
     } else {
-      if (
-        objects.length !== expectedTables.length ||
-        objects.some((object, index) => object.name !== expectedTables[index])
-      ) {
+      if (!baseSchema && !currentConversationSchema) {
         throw new Error(
           "unsupported SQLite journal schema; refusing implicit migration or downgrade",
         );
@@ -453,6 +1199,11 @@ async function openDatabase(
         | { readonly journal_mode: string }
         | undefined;
       if (mode?.journal_mode !== "wal") throw new Error("SQLite WAL mode is unavailable");
+      if (baseSchema) {
+        transaction(database, () => createConversationSchema(database));
+      } else {
+        validateConversationSchema(database);
+      }
     }
 
     return {
@@ -509,6 +1260,18 @@ async function startWorker(databasePath: string): Promise<void> {
             break;
           case "read":
             value = readSubmission(database, message.scope);
+            break;
+          case "conversation-append":
+            value = appendConversationRecord(database, message.write);
+            break;
+          case "conversation-complete":
+            value = completeConversationSubmission(database, message.scope);
+            break;
+          case "conversation-capture-cut":
+            value = captureConversationCut(database, message.request);
+            break;
+          case "conversation-read-cut":
+            value = readConversationCut(database, message.scope, message.requestId);
             break;
           case "last-sequence":
             value = sequenceValue(database);
